@@ -55,3 +55,40 @@ def test_rotating_the_polarisation_rotates_the_trap():
 def test_polarisation_matrix():
     assert np.allclose(polarisation_matrix(0.0), np.diag([-1.0, 1.0]))
     assert np.allclose(polarisation_matrix(π/2), [[0.0, -1.0], [-1.0, 0.0]])
+
+
+def test_apodisation_matches_novotny_hecht():
+    fo = FocussingOptics()
+    assert fo._fw(fo.θ_max) == pytest.approx(np.exp(-1 / fo.f0**2))
+    assert fo._fw(0.0) == pytest.approx(1.0)
+    # levisim and novotny apodisations in FocalExpansion now agree
+    fe_lev = _expansion(0.77, 'levisim')
+    fe_nov = _expansion(0.77, 'novotny')
+    assert fe_lev.curvatures == pytest.approx(fe_nov.curvatures)
+
+
+def test_forces_use_particle_or_polarisability():
+    from levisim.core.units import nm
+    from levisim.physics.bead import Bead
+
+    fo = FocussingOptics()
+    small = Bead(r=50 * nm)
+    big = Bead(r=100 * nm)
+    I = np.array([1.0, 2.0, 4.0])
+
+    # Volume (and α) scales as r³ (8×), radiation-reaction Im(α_eff) scales as r⁶ (64×)
+    f_grad_small = fo.F_gradient(I, particle=small)
+    f_grad_big = fo.F_gradient(I, particle=big)
+    assert np.allclose(f_grad_big, 8 * f_grad_small, rtol=1e-3)
+
+    f_scat_small = fo.F_scattering(1.0, particle=small)
+    f_scat_big = fo.F_scattering(1.0, particle=big)
+    assert f_scat_big == pytest.approx(64 * f_scat_small, rel=1e-2)
+
+    # Explicit complex α_eff matches passing particle
+    α_eff = small.α / (1 - 1j * (fo.k**3 / (6 * π * 8.8541878128e-12)) * small.α)
+    assert np.allclose(fo.F_gradient(I, α=α_eff), f_grad_small, rtol=1e-6)
+    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_small, rel=1e-6)
+
+    with pytest.raises(ValueError):
+        fo.F_gradient(I, α=α_eff, particle=small)
