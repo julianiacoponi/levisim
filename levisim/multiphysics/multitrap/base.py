@@ -1767,7 +1767,7 @@ class MultiTrapBase:
     # every toy_params key that setup_toy_parameters reads, besides those of the chosen ΩModel kind
     TOY_PARAMETER_KEYS = frozenset({
         'Ω_model', 'Ωz_to_Ωx_multiplier',
-        'P', 'T', 'm', 'r', 'ρ', 'vth', 'use_Γ_formula', 'toy_Γ', 'Γjn_dict',
+        'P', 'T', 'm', 'r', 'ρ', 'vth', 'use_Γ_formula', 'Γ_formula', 'toy_Γ', 'Γjn_dict',
         'toy_gx', 'toy_gy', 'toy_gz', 'toy_gxy', 'toy_gxz', 'toy_gyz', 'gjn_dict',
         'φ_odd_n', 'φ_even_n', 'φn_dict', 'g_direct',
     })
