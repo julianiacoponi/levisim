@@ -3,6 +3,7 @@ Checks that different calculation methods agree, with the plotting and labelling
 """
 
 import os
+import tempfile
 
 # NOTE: OpenCV is only needed by the image-comparison helpers below, so it is optional.
 # Each function that needs it calls _require_cv2() first.
@@ -159,85 +160,87 @@ def verify_equivalence_of_spectrum_calculation_methods(mtrap, spectrum_types, me
 
     all_image_dicts = {}
     all_values_dict = {}
-    for spectrum_type in spectrum_types:
-        all_image_dicts[spectrum_type] = {}
-        all_values_dict[spectrum_type] = {}
-        for method in methods:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for spectrum_type in spectrum_types:
+            all_image_dicts[spectrum_type] = {}
+            all_values_dict[spectrum_type] = {}
+            for method in methods:
 
-            # optical spectra cannot be calculated with TNT method since it does not account for input-output theory
-            if spectrum_type.is_optical and method == QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL:
-                continue
+                # optical spectra cannot be calculated with TNT method since it does not account for input-output theory
+                if spectrum_type.is_optical and method == QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL:
+                    continue
 
-            logger.debug('🎨 Plotting {!r} via {!r}', spectrum_type, method)
+                logger.debug('🎨 Plotting {!r} via {!r}', spectrum_type, method)
 
-            match spectrum_type:
-                case SpectrumType.HOMODYNE:
-                    label = repr(spectrum_type)
-                    vals = mtrap.homodyne_spectrum(method)
-                    ylabel = '[photons/Hz]'
-                    ylims = kwargs.get('ylims', (1e-3, 1e6))
-                case SpectrumType.HETERODYNE:
-                    label = repr(spectrum_type)
-                    vals = mtrap.heterodyne_spectrum(method)
-                    ylabel = '[photons/Hz]'
-                    ylims = kwargs.get('ylims', (1e-3, 1e6))
-                case SpectrumType.POSITION_PSD:
-                    label = get_latex_labels(mtrap, PSD=True)
-                    zpf_scaled = kwargs.get('zpf_scaled', True)
-                    vals, _ = mtrap.all_position_power_spectra(method, zpf_scaled=zpf_scaled)
-                    ylabel = '[phonons/Hz]' if zpf_scaled else '[m²/Hz]'
-                    ylims = kwargs.get('ylims', (1e-9, 1e6))
+                match spectrum_type:
+                    case SpectrumType.HOMODYNE:
+                        label = repr(spectrum_type)
+                        vals = mtrap.homodyne_spectrum(method)
+                        ylabel = '[photons/Hz]'
+                        ylims = kwargs.get('ylims', (1e-3, 1e6))
+                    case SpectrumType.HETERODYNE:
+                        label = repr(spectrum_type)
+                        vals = mtrap.heterodyne_spectrum(method)
+                        ylabel = '[photons/Hz]'
+                        ylims = kwargs.get('ylims', (1e-3, 1e6))
+                    case SpectrumType.POSITION_PSD:
+                        label = get_latex_labels(mtrap, PSD=True)
+                        zpf_scaled = kwargs.get('zpf_scaled', True)
+                        vals, _ = mtrap.all_position_power_spectra(method, zpf_scaled=zpf_scaled)
+                        ylabel = '[phonons/Hz]' if zpf_scaled else '[m²/Hz]'
+                        ylims = kwargs.get('ylims', (1e-9, 1e6))
 
-                    if kwargs.get('separate_PSDs', False):
-                        # if mtrap.num_traps >= 3 and mtrap.Cartesian_axes_per_trap >= 2:
-                        mosaic = [[dim_label] for dim_label in mtrap.labels]
-                        fig = plt.figure(figsize=(LATEX_FIG_WIDTH, 3.0 * len(mosaic)), dpi=400)
-                        ax_dict = fig.subplot_mosaic(mosaic)
-                        for ii, ax in enumerate(ax_dict.values()):
-                            ax.set_title(rf'zpf-scaled {label[ii]}')
-                            ax.set_xlabel('Frequency [kHz]')
-                            ax.set_ylabel(ylabel)
-                            ax.set_xlim(*xlims)
-                            ax.set_ylim(1e-7, 1e1)
-                            ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
-                            ax.vlines([-_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, color=black, alpha=0.1, ls='--')
-                            dim = mtrap.dimensions[mtrap.labels[ii]]
-                            ax.vlines(dim.Ω / kHz, *ylims, label=dim.Ωj_str, color=RGB_red, alpha=0.5, ls='--', lw=1.25)
-                            ax.plot(mtrap.ω_range / kHz, vals[:, ii], color=colours_50[ii])
-                            ax.set_yscale(yscale)
-                            ax.legend(loc='upper right')
-                            ax.grid(alpha=0.1)
-                        plt.show()
+                        if kwargs.get('separate_PSDs', False):
+                            # if mtrap.num_traps >= 3 and mtrap.Cartesian_axes_per_trap >= 2:
+                            mosaic = [[dim_label] for dim_label in mtrap.labels]
+                            fig = plt.figure(figsize=(LATEX_FIG_WIDTH, 3.0 * len(mosaic)), dpi=400)
+                            ax_dict = fig.subplot_mosaic(mosaic)
+                            for ii, ax in enumerate(ax_dict.values()):
+                                ax.set_title(rf'zpf-scaled {label[ii]}')
+                                ax.set_xlabel('Frequency [kHz]')
+                                ax.set_ylabel(ylabel)
+                                ax.set_xlim(*xlims)
+                                ax.set_ylim(1e-7, 1e1)
+                                ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
+                                ax.vlines([-_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, color=black, alpha=0.1, ls='--')
+                                dim = mtrap.dimensions[mtrap.labels[ii]]
+                                ax.vlines(dim.Ω / kHz, *ylims, label=dim.Ωj_str, color=RGB_red, alpha=0.5, ls='--', lw=1.25)
+                                ax.plot(mtrap.ω_range / kHz, vals[:, ii], color=colours_50[ii])
+                                ax.set_yscale(yscale)
+                                ax.legend(loc='upper right')
+                                ax.grid(alpha=0.1)
+                            plt.show()
 
-            all_values_dict[spectrum_type][repr(method)] = vals
+                all_values_dict[spectrum_type][repr(method)] = vals
 
-            fig_kwargs = kwargs.get('fig_kwargs', dict(figsize=(LATEX_FIG_WIDTH, 3.5), dpi=400))
-            fig, ax = plt.subplots(**fig_kwargs)
-            ax.set_title(kwargs.get('title', ''))
-            ax.set_xlabel('Frequency [kHz]')
-            ax.set_ylabel(ylabel)
-            ax.set_xlim(*xlims)
-            ax.set_ylim(*ylims)
-            ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
-            ax.vlines([-_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, color=black, alpha=0.1, ls='--')
-            if spectrum_type.is_optical:
-                ax.hlines(1, *xlims, color=black, alpha=0.1)
-                ax.plot(mtrap.ω_range / kHz, vals, label=label)
-                ax.set_yscale(yscale)
-            else:
-                for ii in range(mtrap.num_dimensions):
-                    ax.plot(mtrap.ω_range / kHz, vals[:, ii], label=label[ii], color=colours_50[ii])
+                fig_kwargs = kwargs.get('fig_kwargs', dict(figsize=(LATEX_FIG_WIDTH, 3.5), dpi=400))
+                fig, ax = plt.subplots(**fig_kwargs)
+                ax.set_title(kwargs.get('title', ''))
+                ax.set_xlabel('Frequency [kHz]')
+                ax.set_ylabel(ylabel)
+                ax.set_xlim(*xlims)
+                ax.set_ylim(*ylims)
+                ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
+                ax.vlines([-_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, color=black, alpha=0.1, ls='--')
+                if spectrum_type.is_optical:
+                    ax.hlines(1, *xlims, color=black, alpha=0.1)
+                    ax.plot(mtrap.ω_range / kHz, vals, label=label)
                     ax.set_yscale(yscale)
-            ax.legend(loc='upper left', prop=dict(size=8), ncol=1 + mtrap.num_dimensions // 8)
-            ax.grid(alpha=0.1)
+                else:
+                    for ii in range(mtrap.num_dimensions):
+                        ax.plot(mtrap.ω_range / kHz, vals[:, ii], label=label[ii], color=colours_50[ii])
+                        ax.set_yscale(yscale)
+                ax.legend(loc='upper left', prop=dict(size=8), ncol=1 + mtrap.num_dimensions // 8)
+                ax.grid(alpha=0.1)
 
-            figname = f'{str(spectrum_type)} -- {repr(method)}.png'
-            plt.savefig(figname)
-            all_image_dicts[spectrum_type][repr(method)] = cv2.imread(figname)
-            if kwargs.get('show', False):
-                plt.show()
-            else:
-                plt.close(fig)
+                if len(methods) > 1:
+                    figname = os.path.join(tmpdir, f'{str(spectrum_type)} -- {repr(method)}.png')
+                    plt.savefig(figname)
+                    all_image_dicts[spectrum_type][repr(method)] = cv2.imread(figname)
+                if kwargs.get('show', False):
+                    plt.show()
+                else:
+                    plt.close(fig)
 
     if len(methods) > 1:
         for image_dict in all_image_dicts.values():
@@ -247,10 +250,6 @@ def verify_equivalence_of_spectrum_calculation_methods(mtrap, spectrum_types, me
             assert_arrays_agree_within_threshold(mtrap, array_dict, **kwargs)
 
         logger.success('🎉 All spectrum calculation methods are equivalent for {}', mtrap)
-
-    else:
-        # otherwise this is only called inside the test functions
-        delete_local_png_files()
 
     if kwargs.get('return_PSD_temperatures', False) and spectrum_type == SpectrumType.POSITION_PSD:
         temperatures = {}
@@ -279,39 +278,40 @@ def verify_equivalence_of_spectral_functions(mtrap, func_dict, **kwargs):
     ω_range = mtrap.ω_range
     image_dict = {}
     all_values_dict = {}
-    for func_key, func in func_dict.items():
-        logger.debug('🎨 Plotting {!r}', func_key)
-        vals = np.array([func(ω) for ω in ω_range])
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for func_key, func in func_dict.items():
+            logger.debug('🎨 Plotting {!r}', func_key)
+            vals = np.array([func(ω) for ω in ω_range])
 
-        all_values_dict[func_key] = vals
+            all_values_dict[func_key] = vals
 
-        xlims = ω_range.min() / kHz, ω_range.max() / kHz
-        ylim = 1.2 * np.abs(vals).max()
-        yscale = kwargs.get('yscale', 'log')
-        ylims = (-ylim, +ylim) if yscale == 'linear' else (1e-3 * np.abs(vals).min(), 1e3 * ylim)
+            xlims = ω_range.min() / kHz, ω_range.max() / kHz
+            ylim = 1.2 * np.abs(vals).max()
+            yscale = kwargs.get('yscale', 'log')
+            ylims = (-ylim, +ylim) if yscale == 'linear' else (1e-3 * np.abs(vals).min(), 1e3 * ylim)
 
-        fig, ax = plt.subplots(**kwargs.get('fig_kwargs', dict(figsize=(LATEX_FIG_WIDTH, 3.5), dpi=400)))
-        ax.set_title(kwargs.get('title', ''))
-        ax.set_xlabel('Frequency [kHz]')
-        ax.set_ylabel(kwargs.get('ylabel', ''))
-        ax.set_xlim(*xlims)
-        ax.set_ylim(*ylims)
-        ax.plot(ω_range / kHz, np.real(vals), label='Re', alpha=0.5, lw=2, ls='--')
-        ax.plot(ω_range / kHz, np.imag(vals), label='Im', alpha=0.5, lw=2, ls='--')
-        ax.plot(ω_range / kHz, np.abs(vals), label='Abs', alpha=0.3, lw=1.5)
-        ax.hlines(0, *xlims, color=black, alpha=0.1)
-        ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
-        ax.set_yscale(yscale)
-        ax.grid(alpha=0.1)
-        ax.legend(loc='lower right', ncol=2)
+            fig, ax = plt.subplots(**kwargs.get('fig_kwargs', dict(figsize=(LATEX_FIG_WIDTH, 3.5), dpi=400)))
+            ax.set_title(kwargs.get('title', ''))
+            ax.set_xlabel('Frequency [kHz]')
+            ax.set_ylabel(kwargs.get('ylabel', ''))
+            ax.set_xlim(*xlims)
+            ax.set_ylim(*ylims)
+            ax.plot(ω_range / kHz, np.real(vals), label='Re', alpha=0.5, lw=2, ls='--')
+            ax.plot(ω_range / kHz, np.imag(vals), label='Im', alpha=0.5, lw=2, ls='--')
+            ax.plot(ω_range / kHz, np.abs(vals), label='Abs', alpha=0.3, lw=1.5)
+            ax.hlines(0, *xlims, color=black, alpha=0.1)
+            ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
+            ax.set_yscale(yscale)
+            ax.grid(alpha=0.1)
+            ax.legend(loc='lower right', ncol=2)
 
-        figname = f'{func_key}.png'
-        fig.savefig(figname)
-        image_dict[func_key] = cv2.imread(figname)
-        if kwargs.get('show', False):
-            plt.show()
-        else:
-            plt.close(fig)
+            figname = os.path.join(tmpdir, f'{func_key}.png')
+            fig.savefig(figname)
+            image_dict[func_key] = cv2.imread(figname)
+            if kwargs.get('show', False):
+                plt.show()
+            else:
+                plt.close(fig)
 
     assert_arrays_agree_within_threshold(mtrap, all_values_dict, **kwargs)
     assert_images_agree_within_errant_pixels(image_dict, **kwargs)
@@ -396,7 +396,6 @@ def assert_images_agree_within_errant_pixels(image_dict, **kwargs):
 
     logger.info(all_results_msg)
 
-    delete_local_png_files()
     overall_failure = not all(image_diff_results_by_image_pair.values())
 
     # show table if there is a failure or on total success if this kwarg is present
@@ -1216,13 +1215,15 @@ def greyscale_diff(image_A, image_B):
     return cv2.cvtColor(cv2.subtract(image_A, image_B), cv2.COLOR_BGR2GRAY)
 
 
-def delete_local_png_files():
+def delete_local_png_files(paths=None):
     """
-    Delete all local .png files
+    Delete the given .png files. When `paths` is None, does nothing so user figures in the
+    working directory are never removed (comparison images are written to a temporary directory).
     """
-    files = os.listdir()
-    for file in files:
-        if file.endswith('.png'):
+    if not paths:
+        return
+    for file in paths:
+        if str(file).endswith('.png'):
             try:
                 logger.trace('Deleting {}', file)
                 os.remove(file)

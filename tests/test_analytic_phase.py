@@ -127,15 +127,68 @@ def test_thermal_bracket_identity(build):
 
 
 @pytest.mark.parametrize('method', [LAM, ANALYTIC_INSIDE])
-def test_tweezer_phase_sign_convention_is_inert(build, method):
+def test_tweezer_phase_sign_convention_flips_phase(build, make_mtrap, method):
     """
-    The sign multiplies φ_coupling and multiplies it again in G = g·exp(sign·i·φ_coupling), so it
-    cancels: the spectra are bit-identical for sign = ±1 (see the NOTE in Dimension.φ_coupling)
+    `tweezer_phase_sign_convention=-1` selects G_j = g_j exp(-i φ_j), which differs from +1
+    for unequal tweezer phases and matches negating φn_dict under +1 (when Φ_CS = 0).
     """
     plus = spectra(build('unequal phases 2×2', tweezer_phase_sign_convention=+1), method)
     minus = spectra(build('unequal phases 2×2', tweezer_phase_sign_convention=-1), method)
-    for a, b in zip(plus, minus):
-        np.testing.assert_array_equal(a, b)
+    assert any(np.max(np.abs(a - b) / np.maximum(np.abs(a), 1e-30)) > 1e-2 for a, b in zip(plus, minus))
+
+    negated_toy = {
+        **PHASE_DEPENDENT_toy_params,
+        'φn_dict': {k: -v for k, v in PHASE_DEPENDENT_toy_params['φn_dict'].items()},
+    }
+    flipped_mtrap = quietly(
+        make_mtrap, '2×2', ω_range=OMEGA_RANGE, toy_params=negated_toy,
+        tweezer_phase_sign_convention=+1, load_in_power_series=False,
+    )
+    flipped = spectra(flipped_mtrap, method)
+    for a, b in zip(minus, flipped):
+        np.testing.assert_allclose(a, b, rtol=1e-12)
+
+
+def test_toy_gas_damping_matches_trap_epstein_by_default():
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    from levisim.physics.bead import Bead
+    from levisim.physics.gas import Gas
+    from levisim.physics.trap import Trap
+
+    toy = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=1,
+        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        ω_range=np.arange(140, 160, 1.0) * kHz,
+        toy_params=dict(Ω_model='equal spacing', toy_gx=10 * kHz),
+    )
+    phys = Trap(bead=Bead(r=toy.toy_r, ρ=toy.toy_ρ), gas=Gas(**DEFAULT_gas_kwargs))
+    assert toy.toy_Γ_formula == pytest.approx(phys.Γth)
+
+    toy_fortran = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=1,
+        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        ω_range=np.arange(140, 160, 1.0) * kHz,
+        toy_params=dict(Ω_model='equal spacing', toy_gx=10 * kHz, Γ_formula='fortran'),
+    )
+    assert toy_fortran.toy_Γ_formula == pytest.approx(toy_fortran.toy_Γ_formula_from_Tania_fortran)
+
+
+def test_comparison_preserves_user_png_files(tmp_path, monkeypatch):
+    from levisim.multiphysics.utils import comparison
+
+    monkeypatch.chdir(tmp_path)
+    user_fig = tmp_path / 'my_figure.png'
+    user_fig.write_bytes(b'not a levisim figure')
+    comparison.delete_local_png_files()
+    assert user_fig.exists()
+
+    # Explicitly passed path is deleted
+    temp_fig = tmp_path / 'temp_check.png'
+    temp_fig.write_bytes(b'temp')
+    comparison.delete_local_png_files([str(temp_fig)])
+    assert not temp_fig.exists()
+    assert user_fig.exists()
 
 
 def test_exact_resonance_against_high_precision_reference(build):

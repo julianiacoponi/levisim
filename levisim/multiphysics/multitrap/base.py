@@ -1767,7 +1767,7 @@ class MultiTrapBase:
     # every toy_params key that setup_toy_parameters reads, besides those of the chosen ΩModel kind
     TOY_PARAMETER_KEYS = frozenset({
         'Ω_model', 'Ωz_to_Ωx_multiplier',
-        'P', 'T', 'm', 'r', 'ρ', 'vth', 'use_Γ_formula', 'toy_Γ', 'Γjn_dict',
+        'P', 'T', 'm', 'r', 'ρ', 'vth', 'use_Γ_formula', 'Γ_formula', 'toy_Γ', 'Γjn_dict',
         'toy_gx', 'toy_gy', 'toy_gz', 'toy_gxy', 'toy_gxz', 'toy_gyz', 'gjn_dict',
         'φ_odd_n', 'φ_even_n', 'φn_dict', 'g_direct',
     })
@@ -1849,12 +1849,22 @@ class MultiTrapBase:
         self.use_Γ_formula = params.get('use_Γ_formula', True)
         if self.use_Γ_formula:
 
-            self.toy_Γ_formula_from_Antonio_paper = (1 + π/8) * m_air * self.toy_vth * self.toy_P / (kB * self.toy_T) / (self.toy_ρ * self.toy_r)
+            self.toy_Γ_formula_from_Antonio_paper = (1 + π/8) * self.gas.m * self.toy_vth * self.toy_P / (kB * self.toy_T) / (self.toy_ρ * self.toy_r)
             self.toy_Γ_formula_from_Tania_paper = 15 * self.toy_P * self.toy_r**2 / (self.toy_m * self.toy_vth)
             self.toy_Γ_formula_from_Tania_fortran = 16 * self.toy_P / π / self.toy_vth / self.toy_ρ / self.toy_r
 
-            # choose Tania's fortran formula for now
-            self.toy_Γ_formula = self.toy_Γ_formula_from_Tania_fortran
+            # default to the Epstein formula matching Trap.Γth; keep the Fortran formula opt-in
+            self.toy_Γ_formula_name = params.get('Γ_formula', 'epstein')
+            formulas = {
+                'epstein': self.toy_Γ_formula_from_Antonio_paper,
+                'fortran': self.toy_Γ_formula_from_Tania_fortran,
+                'tania': self.toy_Γ_formula_from_Tania_paper,
+            }
+            if self.toy_Γ_formula_name not in formulas:
+                raise ValueError(
+                    f"Unknown Γ_formula={self.toy_Γ_formula_name!r}; expected one of {sorted(formulas)}"
+                )
+            self.toy_Γ_formula = formulas[self.toy_Γ_formula_name]
 
             self.Γjn_dict = {label: self.toy_Γ_formula for label in self.labels}
 
