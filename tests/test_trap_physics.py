@@ -41,7 +41,53 @@ def test_malitson_sellmeier():
 
 def test_gouy_phase():
     tweezer = Tweezer()
-    assert tweezer.Gouy(tweezer.zR) == pytest.approx(π/4)
+    assert tweezer.Gouy(tweezer.zR) == pytest.approx(-π/4)
+    assert tweezer.E_field_phase(0, 1e-9) - tweezer.E_field_phase(0, 0) == pytest.approx(-tweezer.ω * 1e-9)
+    # axial phase gradient at focus matches k - 1/zR
+    dz = 1e-12
+    dphi_dz = (tweezer.E_field_phase(dz, 0) - tweezer.E_field_phase(-dz, 0)) / (2 * dz)
+    assert dphi_dz == pytest.approx(tweezer.k - 1 / tweezer.zR, rel=1e-6)
+
+
+def test_in_place_mutation_updates_derived_properties():
+    from levisim.core.units import mbar
+    from levisim.physics.gas import Gas
+
+    tw = Tweezer()
+    tr = Trap(tweezer=tw)
+    Ωx_initial = tr.Ωx
+    tw.Power = 4 * tw.Power
+    assert tr.Ωx == pytest.approx(2 * Ωx_initial)
+    assert Trap(tweezer=tw).Ωx == pytest.approx(2 * Ωx_initial)
+
+    gas = Gas(P=4e-3 * mbar)
+    tr_gas = Trap(gas=gas)
+    Γ_initial = tr_gas.Γth
+    gas.P = 2 * gas.P
+    assert tr_gas.Γth == pytest.approx(2 * Γ_initial)
+
+    bead = Bead()
+    tr_bead = Trap(bead=bead)
+    m_initial = bead.m
+    bead.r = 2 * bead.r
+    assert bead.m == pytest.approx(8 * m_initial)
+    assert tr_bead.bead.m == pytest.approx(8 * m_initial)
+
+
+def test_gas_mean_free_path_and_collision_rate():
+    from levisim.core.constants import d_air, kB
+    from levisim.core.units import mbar
+    from levisim.physics.gas import Gas
+
+    gas = Gas(P=4e-3 * mbar)
+    tr = Trap(gas=gas)
+    expected_mfp = kB * gas.T / (np.sqrt(2) * π * d_air**2 * gas.P)
+    assert gas.mean_free_path == pytest.approx(expected_mfp)
+    assert tr.mean_free_path == pytest.approx(expected_mfp)
+    # molecular impacts on a sphere of radius r: n * v_th * π r²
+    expected_rate = (gas.P / (kB * gas.T)) * gas.vth * π * tr.bead.r**2
+    assert tr.collision_rate == pytest.approx(expected_rate)
+    assert tr.collision_time == pytest.approx(1 / expected_rate)
 
 
 def test_scattering_force_and_equilibrium():

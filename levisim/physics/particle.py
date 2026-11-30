@@ -190,6 +190,14 @@ class Particle:
         # [C·m]
         self.dipole_moment = dipole_moment
 
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if not isinstance(getattr(type(self), name, None), cached_property):
+            for cls in type(self).__mro__:
+                for attr, descriptor in cls.__dict__.items():
+                    if isinstance(descriptor, cached_property):
+                        self.__dict__.pop(attr, None)
+
     @property
     def orientation(self):
         """
