@@ -109,6 +109,7 @@ FORTRAN_toy_params = dict(
     **FORTRAN_Ω_model_pairs,
     toy_gx=-40*kHz,
     toy_gy=-40*kHz,
+    Γ_formula='fortran',
 )
 
 FORTRAN_Ω_model_equal_spacing_simple = ΩModel(

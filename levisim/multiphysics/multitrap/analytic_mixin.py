@@ -44,11 +44,9 @@ class AnalyticMixin:
         """
         Phase θjn of each dimension's complex light-mech coupling, Gjn = gjn·exp(iθjn)
 
-        θjn = Φjn_CS + φn, where Φjn_CS = 0 for x, y (amplitude quadrature) and π/2 for z (phase
-        quadrature), and φn is the phase of the tweezer trapping bead n. This does not depend on
-        `tweezer_phase_sign_convention`: that sign multiplies `Dimension.φ_coupling` and multiplies
-        it again inside Gjn = gjn·exp(sign·i·φ_coupling), so it cancels (see `Dimension.φ_coupling`).
-        Ordered as `self.labels`.
+        θjn = sign · (Φjn_CS + φn), where Φjn_CS = 0 for x, y (amplitude quadrature) and π/2 for z
+        (phase quadrature), φn is the phase of the tweezer trapping bead n, and sign is
+        `tweezer_phase_sign_convention` (±1). Ordered as `self.labels`.
         [rad]
         """
         return np.array([
