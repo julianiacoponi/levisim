@@ -20,6 +20,10 @@ from levisim.core.units import (
 class FocussingOptics:
     """
     Defines the optics for an incoming Gaussian into a strongly focussed spot
+
+    Follows Novotny & Hecht (Principles of Nano-Optics, §3.6): the beam propagates along +z and is
+    linearly polarised along x at the focus. Note that `Tweezer` is polarised along y by default,
+    so comparing the two requires swapping x and y.
     """
     def __init__(
         self,
@@ -293,13 +297,14 @@ class FocussingOptics:
 
     def _fw(self, θ):
         """
-        Apodisation function (equivalent to a pupil filter)
+        Apodisation function (equivalent to a pupil filter), Novotny & Hecht Eq. 3.52:
+        f_w(θ) = exp(-sin²θ / (f0² sin²θ_max))
         [·]
         """
         return np.exp(
             -(1 / self.f0**2)
             *
-            np.sin(θ)**2 / np.sin(self.θ_max)
+            np.sin(θ)**2 / np.sin(self.θ_max)**2
         )
 
     # ----------------------------------------------------------------------------------------------
@@ -555,21 +560,37 @@ class FocussingOptics:
             ]))
         ))
 
-    def F_gradient(self, I):
+    def _resolve_polarisability(self, α=None, particle=None):
+        """
+        Resolve effective complex polarisability α_eff [Fm²] from an explicit α, a Bead/Particle,
+        or a default Bead at this optics' wavelength.
+        """
+        if α is not None and particle is not None:
+            raise ValueError('Pass either α or particle, not both')
+        if α is not None:
+            return α
+        if particle is None:
+            from levisim.physics.bead import Bead
+            particle = Bead(λ=self.λ)
+        α0 = particle.α
+        return α0 / (1 - 1j * (self.k**3 / (6 * π * ε0)) * α0)
+
+    def F_gradient(self, I, α=None, particle=None):
         """
         Gradient force due to intensity of the focussed electric field on a nanosphere
-        with a given dispersive polarisability
-        [W/m²]
+        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`)
+        [N]
         """
-        Re_α = 5e-33
-        return (Re_α / (2 * ε0 * c))  * np.gradient(I)
+        Re_α = np.real(self._resolve_polarisability(α=α, particle=particle))
+        return (Re_α / (2 * ε0 * c)) * np.gradient(I)
 
-    def F_scattering(self, S):
+    def F_scattering(self, S, α=None, particle=None):
         """
         Scattering force due to radiation pressure of the focussed electric field on a nanosphere
-        with a given dissipitave polarisability
-        [W/m²]
+        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`)
+        [N]
         """
-        Im_α = 4e-34
+        α_val = self._resolve_polarisability(α=α, particle=particle)
+        Im_α = np.imag(α_val) if np.iscomplexobj(α_val) else float(α_val)
         σ_scattering = self.k * Im_α / ε0
         return (σ_scattering / c) * S
