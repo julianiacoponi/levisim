@@ -2,8 +2,6 @@
 The optical tweezer (Tweezer): a focussed, elliptical Gaussian beam
 """
 
-from functools import cached_property
-
 import numpy as np
 
 from levisim.core.constants import c, ħ, ε0, π
@@ -136,7 +134,7 @@ class Tweezer(ForceElement):
     ################################################################################################
     # DERIVED PROPERTIES
     # ----------------------------------------------------------------------------------------------
-    @cached_property
+    @property
     def k(self):
         """
         Angular wavenumber of the tweezer light
@@ -144,7 +142,7 @@ class Tweezer(ForceElement):
         """
         return 2*π / self.λ
 
-    @cached_property
+    @property
     def ω(self):
         """
         Angular frequency of the tweezer light
@@ -152,7 +150,7 @@ class Tweezer(ForceElement):
         """
         return c * self.k
 
-    @cached_property
+    @property
     def w0(self):
         """
         Gaussian beam waist (geometric mean of x, y waists)
@@ -160,7 +158,7 @@ class Tweezer(ForceElement):
         """
         return np.sqrt(self.wx0 * self.wy0)
 
-    @cached_property
+    @property
     def zR(self):
         """
         Rayleigh range for the tweezer beam in its propagation axis (z-axis)
@@ -169,7 +167,7 @@ class Tweezer(ForceElement):
         """
         return π * self.w0**2 / self.λ
 
-    @cached_property
+    @property
     def wz0(self):
         """
         Analogue to wx0, wy0 but for the tweezer's z-axis
@@ -177,7 +175,7 @@ class Tweezer(ForceElement):
         """
         return np.sqrt(2) * self.zR
 
-    @cached_property
+    @property
     def waists(self):
         """
         A dict of each beam waist
@@ -189,7 +187,7 @@ class Tweezer(ForceElement):
             'z': self.wz0,
         }
 
-    @cached_property
+    @property
     def E0(self):
         """
         Magnitude of the electric field at the origin
@@ -197,7 +195,7 @@ class Tweezer(ForceElement):
         """
         return np.sqrt(4 * self.Power / (π * self.w0**2 * ε0 * c))
 
-    @cached_property
+    @property
     def I0(self):
         """
         Magnitude of the electric field intensity at the origin
@@ -205,7 +203,7 @@ class Tweezer(ForceElement):
         """
         return 2 * self.Power / (π * self.w0**2)
 
-    @cached_property
+    @property
     def ellipticity(self):
         """
         Ellipticity of the Gaussian beam
@@ -216,7 +214,7 @@ class Tweezer(ForceElement):
         a, b = max(self.wx0, self.wy0), min(self.wx0, self.wy0)
         return np.sqrt((a**2 - b**2)/a**2)
 
-    @cached_property
+    @property
     def flattening(self):
         """
         Flattening of the Gaussian beam
@@ -275,13 +273,10 @@ class Tweezer(ForceElement):
 
     def Gouy(self, z):
         """
-        The Gouy phase shift
+        The Gouy phase shift, -arctan(z / zR), in the exp i(kz - ωt) wave convention
         [·]
-        NOTE: The lack of minus sign is due to the choice of convention for wave propagation
-        i.e. using the physicists exp i(kz - ωt)
         """
-        # NOTE: this was np.arctan2(z / self.zR), which raises a TypeError (arctan2 needs two arguments)
-        return np.arctan(z / self.zR)
+        return -np.arctan(z / self.zR)
 
     def R(self, z):
         """
@@ -299,12 +294,12 @@ class Tweezer(ForceElement):
 
     def E_field_phase(self, z, t):
         """
-        The time-dependent phase of the electric field
+        The time-dependent phase of the electric field, kz + ψ_G(z) - ωt + φ
         [·]
         """
         # NOTE: this is the only temporal function, but is not actually used
         # since this oscillation is averaged out via the rotating wave approximation
-        return self.k * z + self.Gouy(z) + self.ω * t + self.φ
+        return self.k * z + self.Gouy(z) - self.ω * t + self.φ
 
     def E_field(self, x, y, z, t):
         """

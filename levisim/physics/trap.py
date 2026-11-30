@@ -2,8 +2,6 @@
 Combined physics of a levitated particle held by a list of force elements (Trap)
 """
 
-from functools import cached_property
-
 import numpy as np
 from scipy.optimize import brentq, fsolve
 
@@ -587,7 +585,7 @@ class Trap:
         """
         return isinstance(self.bead, Sphere) or not isinstance(self.bead, Particle)
 
-    @cached_property
+    @property
     def Γth_tensor(self):
         """
         Thermal gas damping-rate tensor of the centre-of-mass motion in the lab frame, for full
@@ -600,7 +598,7 @@ class Trap:
             return self.Γth * np.eye(3)
         return np.asarray(self.bead.lab_translational_damping_tensor(self.gas), dtype=float)
 
-    @cached_property
+    @property
     def Γth_j(self):
         """
         Dict of the thermal gas damping rates of the (x, y, z) motion: Γth on every axis for a
@@ -614,7 +612,7 @@ class Trap:
         diagonal = np.diag(self.Γth_tensor)
         return {axis: float(diagonal[i]) for i, axis in enumerate('xyz')}
 
-    @cached_property
+    @property
     def fth_j(self):
         """
         Dict of the thermal force noises of the (x, y, z) motion, √(2 m kB T Γth,j) (all equal to
@@ -623,7 +621,7 @@ class Trap:
         """
         return {axis: np.sqrt(2 * self.bead.m * kB * self.gas.T * Γ) for axis, Γ in self.Γth_j.items()}
 
-    @cached_property
+    @property
     def Sth_j(self):
         """
         Dict of the thermal force spectral densities of the (x, y, z) motion, fth_j² (all equal to
@@ -632,7 +630,7 @@ class Trap:
         """
         return {axis: f**2 for axis, f in self.fth_j.items()}
 
-    @cached_property
+    @property
     def Γth(self):
         """
         Thermal gas mechanical damping rate (for a non-spherical particle: the mean of the diagonal of
@@ -655,7 +653,7 @@ class Trap:
         gas_factor = (self.gas.m * self.gas.vth * self.gas.P) / (kB * self.gas.T)
         return geometric_factor * bead_factor * gas_factor
 
-    @cached_property
+    @property
     def Γth_2(self):
         """
         (Alternative formula for)
@@ -664,7 +662,7 @@ class Trap:
         """
         return 15 * self.gas.P * self.bead.r**2 / (self.bead.m * self.gas.vth)
 
-    @cached_property
+    @property
     def Γth_3(self):
         """
         (Alternative formula for)
@@ -674,7 +672,7 @@ class Trap:
         return 16 * self.gas.P / (π * self.bead.ρ * self.bead.r * self.gas.vth)
 
 
-    @cached_property
+    @property
     def fth(self):
         """
         Thermal force noise due to gas damping
@@ -689,7 +687,7 @@ class Trap:
         # fth = np.sqrt(4 * m * kB * T * Γ)
         return np.sqrt(2 * self.bead.m * kB * self.gas.T * self.Γth)
 
-    @cached_property
+    @property
     def Sth(self):
         """
         Thermal force spectral density due to gas damping
@@ -697,7 +695,7 @@ class Trap:
         """
         return self.fth**2
 
-    @cached_property
+    @property
     def fdir(self):
         """
         Directed force noise
@@ -705,7 +703,7 @@ class Trap:
         """
         return self.β * self.fth
 
-    @cached_property
+    @property
     def Sdir(self):
         """
         Directed force spectral density
@@ -713,7 +711,7 @@ class Trap:
         """
         return self.fdir**2
 
-    @cached_property
+    @property
     def fdirx(self):
         """
         Directed force noise in the x-axis
@@ -721,7 +719,7 @@ class Trap:
         """
         return self.fdir * np.cos(self.ψ)
 
-    @cached_property
+    @property
     def fdiry(self):
         """
         Directed force noise in the y-axis
@@ -729,7 +727,7 @@ class Trap:
         """
         return self.fdir * np.sin(self.ψ)
 
-    @cached_property
+    @property
     def fdirz(self):
         """
         Directed force noise in the z-axis
@@ -738,7 +736,7 @@ class Trap:
         # not modelling any directed force in z
         return 0
 
-    @cached_property
+    @property
     def fdirj(self):
         """
         Dict of directed force noises in the (x, y, z)-axes
@@ -750,7 +748,7 @@ class Trap:
             'z': self.fdirz,
         }
 
-    @cached_property
+    @property
     def Sdirx(self):
         """
         Directed force spectral density for x-axis motion
@@ -758,7 +756,7 @@ class Trap:
         """
         return self.fdirx**2
 
-    @cached_property
+    @property
     def Sdiry(self):
         """
         Directed force spectral density for y-axis motion
@@ -766,7 +764,7 @@ class Trap:
         """
         return self.fdiry**2
 
-    @cached_property
+    @property
     def Sdirz(self):
         """
         Directed force spectral density for z-axis motion
@@ -774,7 +772,7 @@ class Trap:
         """
         return self.fdirz**2
 
-    @cached_property
+    @property
     def Sdirj(self):
         """
         Dict of directed force spectral density for (x, y, z)-axis motion
@@ -786,7 +784,7 @@ class Trap:
             'z': self.Sdirz,
         }
 
-    @cached_property
+    @property
     def Sψψ(self):
         """
         Angular force spectral density
@@ -811,7 +809,7 @@ class Trap:
             return None
         return sum(np.asarray(element.damping_rates(self.bead), dtype=float) for element in others)
 
-    @cached_property
+    @property
     def Γx(self):
         """
         Total mechanical damping rate of (x, y, z)-motion oscillations
@@ -821,7 +819,7 @@ class Trap:
         extra = self._other_damping_rates
         return Γ if extra is None else Γ + extra[0]
 
-    @cached_property
+    @property
     def Γy(self):
         """
         Total mechanical damping rate of y-motion oscillations
@@ -831,7 +829,7 @@ class Trap:
         extra = self._other_damping_rates
         return Γ if extra is None else Γ + extra[1]
 
-    @cached_property
+    @property
     def Γz(self):
         """
         Total mechanical damping rate of z-motion oscillations
@@ -841,7 +839,7 @@ class Trap:
         extra = self._other_damping_rates
         return Γ if extra is None else Γ + extra[2]
 
-    @cached_property
+    @property
     def Γj(self):
         """
         Dict of total mechanical damping rates for (x, y, z)-motion oscillations
@@ -853,7 +851,7 @@ class Trap:
             'z': self.Γz,
         }
 
-    @cached_property
+    @property
     def τx(self):
         """
         Autocorrelation / thermalisation time for x-motion oscillations
@@ -861,7 +859,7 @@ class Trap:
         """
         return 1 / (self.Γx / Hz)
 
-    @cached_property
+    @property
     def τy(self):
         """
         Autocorrelation / thermalisation time for y-motion oscillations
@@ -869,7 +867,7 @@ class Trap:
         """
         return 1 / (self.Γy / Hz)
 
-    @cached_property
+    @property
     def τz(self):
         """
         Autocorrelation / thermalisation time for z-motion oscillations
@@ -877,7 +875,7 @@ class Trap:
         """
         return 1 / (self.Γz / Hz)
 
-    @cached_property
+    @property
     def τj(self):
         """
         Dict of Autocorrelation / thermalisation times for (x, y, z)-motion oscillations
@@ -889,7 +887,7 @@ class Trap:
             'z': self.τz,
         }
 
-    @cached_property
+    @property
     def stiffness_contributions(self):
         """
         List of (element, stiffness tensor) for every element of `fields`, each tensor
@@ -898,7 +896,7 @@ class Trap:
         """
         return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in self.fields]
 
-    @cached_property
+    @property
     def stiffness_tensor(self):
         """
         Total stiffness tensor of the trap at the linearisation_point, the sum of the elements'
@@ -913,7 +911,7 @@ class Trap:
             total = K if total is None else total + K
         return np.zeros((3, 3)) if total is None else total
 
-    @cached_property
+    @property
     def intra_trap_coupling_stiffness(self):
         """
         Off-diagonal part of `stiffness_tensor` (zero diagonal), K_jk for j ≠ k
@@ -923,7 +921,7 @@ class Trap:
         np.fill_diagonal(K, 0.0)
         return K
 
-    @cached_property
+    @property
     def intra_trap_coupling_matrix(self):
         """
         Direct mechanical couplings between the axes of this trap's particle, in levisim's g
@@ -942,7 +940,7 @@ class Trap:
         # (0.0 - ... rather than unary minus, so that uncoupled entries are +0.0, not -0.0)
         return 0.0 - self.intra_trap_coupling_stiffness * np.outer(zpf, zpf) / ħ
 
-    @cached_property
+    @property
     def intra_trap_couplings(self):
         """
         Dict of the intra-trap mechanical couplings {'xy': gxy, 'yx': gyx, 'xz': ..., 'zx': ...,
@@ -957,7 +955,7 @@ class Trap:
             for j in range(3) for k in range(3) if j != k
         }
 
-    @cached_property
+    @property
     def field_noise_psd(self):
         """
         Sum of the force noises the elements add (e.g. the tweezer's photon-recoil force noise),
@@ -973,7 +971,7 @@ class Trap:
     ################################################################################################
     # ROTATION: librations about the particle's orientation (levisim.physics.rotation)
     # ----------------------------------------------------------------------------------------------
-    @cached_property
+    @property
     def static_torque(self):
         """
         Total torque of the elements on the particle in its current orientation at the
@@ -989,7 +987,7 @@ class Trap:
             total = total + finite_size_torque(*self.finite_size_tensors)
         return total
 
-    @cached_property
+    @property
     def finite_size_tensors(self):
         """
         The pair of tensors that the finite-size torque uses: the translational stiffness tensor
@@ -1006,7 +1004,7 @@ class Trap:
         S_body = second_moment_tensor(self.bead.inertia_tensor) / self.bead.m
         return k, np.asarray(self.bead.lab_tensor(S_body), dtype=float)
 
-    @cached_property
+    @property
     def torque_stiffness_tensor(self):
         """
         Total torque stiffness K_ij = -∂τ_i/∂θ_j of the elements for small rotations θ = (θα, θβ, θγ)
@@ -1021,7 +1019,7 @@ class Trap:
             total = total + finite_size_torque_stiffness(*self.finite_size_tensors)
         return total
 
-    @cached_property
+    @property
     def torque_noise_psd(self):
         """
         Sum of the elements' torque noises (the tweezer's recoil torque noise), two-sided, lab frame
@@ -1032,7 +1030,7 @@ class Trap:
             total = total + element.torque_noise(self.bead, None, self.linearisation_point)
         return total
 
-    @cached_property
+    @property
     def Ij(self):
         """
         Dict of the moments of inertia about the lab axes, {'α': I_xx, 'β': I_yy, 'γ': I_zz} of the
@@ -1042,7 +1040,7 @@ class Trap:
         diagonal = np.diag(np.asarray(self.bead.lab_inertia_tensor, dtype=float))
         return {axis: float(diagonal[i]) for i, axis in enumerate(('α', 'β', 'γ'))}
 
-    @cached_property
+    @property
     def Ωθ(self):
         """
         Dict of the librational frequencies about the lab axes, {'α': Ωα, 'β': Ωβ, 'γ': Ωγ} with
@@ -1059,7 +1057,7 @@ class Trap:
             frequencies[axis] = float(np.sqrt(K[i, i] / self.Ij[axis])) if K[i, i] > 0 else 0.0
         return frequencies
 
-    @cached_property
+    @property
     def Γrot_tensor(self):
         """
         Rotational gas damping-rate tensor in the lab frame, R Γ_rot Rᵀ (Martinetz et al., Phys. Rev. E
@@ -1068,7 +1066,7 @@ class Trap:
         """
         return np.asarray(self.bead.lab_rotational_damping_tensor(self.gas), dtype=float)
 
-    @cached_property
+    @property
     def Γrot_j(self):
         """
         Dict of the rotational gas damping rates about the lab axes, the diagonal of `Γrot_tensor`
@@ -1077,7 +1075,7 @@ class Trap:
         diagonal = np.diag(self.Γrot_tensor)
         return {axis: float(diagonal[i]) for i, axis in enumerate(('α', 'β', 'γ'))}
 
-    @cached_property
+    @property
     def θ_zpf(self):
         """
         Dict of the librational zero-point fluctuations √(ħ/(2 I_j Ωj)) (inf for a free rotation)
@@ -1088,7 +1086,7 @@ class Trap:
             for axis, Ω in self.Ωθ.items()
         }
 
-    @cached_property
+    @property
     def libration_recoil_heating_rates(self):
         """
         Recoil heating rates of the librations, {'α': Γ_rec,α, ...} = S_τ,jj/(2 I_j ħ Ωj) from the
@@ -1101,7 +1099,7 @@ class Trap:
             for i, axis in enumerate(('α', 'β', 'γ'))
         }
 
-    @cached_property
+    @property
     def kx(self):
         """
         Spring constant of the restoring force in the x-axis, the xx element of the total stiffness
@@ -1110,7 +1108,7 @@ class Trap:
         """
         return self.stiffness_tensor[0, 0]
 
-    @cached_property
+    @property
     def ky(self):
         """
         Spring constant of the restoring force in the y-axis, the yy element of the total stiffness
@@ -1119,7 +1117,7 @@ class Trap:
         """
         return self.stiffness_tensor[1, 1]
 
-    @cached_property
+    @property
     def kz(self):
         """
         Spring constant of the restoring force in the z-axis, the zz element of the total stiffness
@@ -1128,7 +1126,7 @@ class Trap:
         """
         return self.stiffness_tensor[2, 2]
 
-    @cached_property
+    @property
     def kj(self):
         """
         Dict of spring constants of the restoring forces in the (x, y, z)-axes (the diagonal of the
@@ -1145,7 +1143,7 @@ class Trap:
     # using classic Hooke's Law result Ω = √(k/m)
     # (ignores photon recoil)
     # allows for manually input frequencies
-    @cached_property
+    @property
     def Ωx(self):
         """
         Resonant frequencies for x-axis oscillation
@@ -1155,7 +1153,7 @@ class Trap:
             return self.override_Ω_dict['x']
         return np.sqrt(self.kj['x'] / self.bead.m)
 
-    @cached_property
+    @property
     def Ωy(self):
         """
         Resonant frequencies for y-axis oscillation
@@ -1165,7 +1163,7 @@ class Trap:
             return self.override_Ω_dict['y']
         return np.sqrt(self.kj['y'] / self.bead.m)
 
-    @cached_property
+    @property
     def Ωz(self):
         """
         Resonant frequencies for z-axis oscillation
@@ -1175,7 +1173,7 @@ class Trap:
             return self.override_Ω_dict['z']
         return np.sqrt(self.kj['z'] / self.bead.m)
 
-    @cached_property
+    @property
     def Ωj(self):
         """
         Resonant frequencies for y-axis oscillation
@@ -1187,7 +1185,7 @@ class Trap:
             'z': self.Ωz,
         }
 
-    @cached_property
+    @property
     def Qx(self):
         """
         Quality factor of the oscillation in the x-axis
@@ -1195,7 +1193,7 @@ class Trap:
         """
         return self.Ωx / self.Γx
 
-    @cached_property
+    @property
     def Qy(self):
         """
         Quality factor of the oscillation in the y-axis
@@ -1203,7 +1201,7 @@ class Trap:
         """
         return self.Ωy / self.Γy
 
-    @cached_property
+    @property
     def Qz(self):
         """
         Quality factor of the oscillation in the z-axis
@@ -1212,7 +1210,7 @@ class Trap:
         return self.Ωz / self.Γz
 
 
-    @cached_property
+    @property
     def Q(self):
         """
         Dict of quality factors of the oscillations in (x, y, z)-axes
@@ -1235,7 +1233,7 @@ class Trap:
     # not a displacement; x_SQL² = 2 x_zpf² is the variance of zero-point motion plus an equal amount
     # of added noise, which is the sense in which √(ħ/mΩ) is often quoted. Likewise Fj_SQL² =
     # 2ħmΓΩ = 2ħ/|χ(Ω)| is a one-sided force PSD on resonance, so its units are N/√Hz (not N).
-    @cached_property
+    @property
     def x_zpf(self):
         """
         Zero-point fluctuation (ground-state rms displacement) of the x-motion, √(ħ/(2mΩx))
@@ -1243,7 +1241,7 @@ class Trap:
         """
         return np.sqrt(ħ / (2 * self.bead.m * self.Ωx))
 
-    @cached_property
+    @property
     def y_zpf(self):
         """
         Zero-point fluctuation (ground-state rms displacement) of the y-motion, √(ħ/(2mΩy))
@@ -1251,7 +1249,7 @@ class Trap:
         """
         return np.sqrt(ħ / (2 * self.bead.m * self.Ωy))
 
-    @cached_property
+    @property
     def z_zpf(self):
         """
         Zero-point fluctuation (ground-state rms displacement) of the z-motion, √(ħ/(2mΩz))
@@ -1259,7 +1257,7 @@ class Trap:
         """
         return np.sqrt(ħ / (2 * self.bead.m * self.Ωz))
 
-    @cached_property
+    @property
     def j_zpf(self):
         """
         Dict of zero-point fluctuations of the (x, y, z)-motions
@@ -1267,7 +1265,7 @@ class Trap:
         """
         return {'x': self.x_zpf, 'y': self.y_zpf, 'z': self.z_zpf}
 
-    @cached_property
+    @property
     def x_SQL(self):
         """
         Standard Quantum Limit displacements for x-motions
@@ -1275,7 +1273,7 @@ class Trap:
         """
         return np.sqrt(ħ / (self.bead.m * self.Ωx))
 
-    @cached_property
+    @property
     def y_SQL(self):
         """
         Standard Quantum Limit displacements for y-motions
@@ -1283,7 +1281,7 @@ class Trap:
         """
         return np.sqrt(ħ / (self.bead.m * self.Ωy))
 
-    @cached_property
+    @property
     def z_SQL(self):
         """
         Standard Quantum Limit displacements for z-motions
@@ -1291,7 +1289,7 @@ class Trap:
         """
         return np.sqrt(ħ / (self.bead.m * self.Ωz))
 
-    @cached_property
+    @property
     def j_SQL(self):
         """
         Standard Quantum Limit displacements for (x, y, z)-motions
@@ -1303,7 +1301,7 @@ class Trap:
             'z': self.z_SQL,
         }
 
-    @cached_property
+    @property
     def Fx_SQL(self):
         """
         Standard Quantum Limit forces in x-axis
@@ -1312,7 +1310,7 @@ class Trap:
         """
         return np.sqrt(2 * ħ * self.bead.m * self.Γx * self.Ωx)
 
-    @cached_property
+    @property
     def Fy_SQL(self):
         """
         Standard Quantum Limit forces in y-axis
@@ -1321,7 +1319,7 @@ class Trap:
         """
         return np.sqrt(2 * ħ * self.bead.m * self.Γy * self.Ωy)
 
-    @cached_property
+    @property
     def Fz_SQL(self):
         """
         Standard Quantum Limit forces in z-axis
@@ -1330,7 +1328,7 @@ class Trap:
         """
         return np.sqrt(2 * ħ * self.bead.m * self.Γz * self.Ωz)
 
-    @cached_property
+    @property
     def Fj_SQL(self):
         """
         Standard Quantum Limit forces in (x, y, z)-axes
@@ -1345,7 +1343,7 @@ class Trap:
     # ----------------------------------------------------------------------------------------------
     # PROPERTIES OF INTERACTIONS OF THE BEAD WITH THE THERMAL GAS
     # ----------------------------------------------------------------------------------------------
-    @cached_property
+    @property
     def F_gas(self):
         """
         Gas pressure multiplied by the bead's surface area
@@ -1353,23 +1351,23 @@ class Trap:
         """
         return self.gas.P * self.bead.A
 
-    @cached_property
+    @property
     def mean_free_path(self):
         """
-        The mean free path for a gas collision into the bead
+        Mean free path of a gas molecule, kB T / (√2 π d² P)
         [m]
         """
-        return kB * self.gas.T / (np.sqrt(2) * self.F_gas)
+        return self.gas.mean_free_path
 
-    @cached_property
+    @property
     def collision_rate(self):
         """
-        Rate of gas collisions into the bead
+        Rate of gas molecules impinging on the particle, (1/4) n 〈v〉 A (= n 〈v〉 π r² for a sphere)
         [Hz]
         """
-        return self.gas.vth / self.mean_free_path
+        return 0.25 * self.gas.number_density * self.gas.vth * self.bead.A
 
-    @cached_property
+    @property
     def collision_time(self):
         """
         Average time between gas collisions into the bead
@@ -1380,7 +1378,7 @@ class Trap:
     # ----------------------------------------------------------------------------------------------
     # OTHER PROPERTIES OF THE TWEEZER TRAP POTENTIAL
     # ----------------------------------------------------------------------------------------------
-    @cached_property
+    @property
     def U_depth(self):
         """
         Energy depth of the tweezer potential well, ``|Utw(0, 0, 0)| = (Re α_eff / 4) E0²``, the
@@ -1391,7 +1389,7 @@ class Trap:
         # the tweezer potential is negative, so this is an absolute depth size
         return np.abs(self.Utw(0, 0, 0))
 
-    @cached_property
+    @property
     def v_escape(self):
         """
         Velocity the bead needs to escape the potential
@@ -1399,7 +1397,7 @@ class Trap:
         """
         return np.sqrt(2 * self.U_depth / self.bead.m)
 
-    @cached_property
+    @property
     def p_escape(self):
         """
         Momentum the bead needs to escape the potential
@@ -1407,7 +1405,7 @@ class Trap:
         """
         return self.bead.m * self.v_escape
 
-    @cached_property
+    @property
     def max_Ftwx(self):
         """
         Maximum force due to the tweezer potential (its steepest slope) in the x-axis
@@ -1416,7 +1414,7 @@ class Trap:
         zR = self.tweezer.zR
         return max(np.array([self.Ftwx(x, 0, 0) for x in np.linspace(-zR, zR, 1000)]))
 
-    @cached_property
+    @property
     def max_Ftwy(self):
         """
         Maximum force due to the tweezer potential (its steepest slope) in the y-axis
@@ -1425,7 +1423,7 @@ class Trap:
         zR = self.tweezer.zR
         return max(np.array([self.Ftwy(0, y, 0) for y in np.linspace(-zR, zR, 1000)]))
 
-    @cached_property
+    @property
     def max_Ftwz(self):
         """
         Maximum force due to the tweezer potential (its steepest slope) in the z-axis
@@ -1444,7 +1442,7 @@ class Trap:
         from levisim.physics.tweezer import _has_scalar_polarisability
         return _has_scalar_polarisability(self.bead)
 
-    @cached_property
+    @property
     def α_eff(self):
         """
         Effective polarisability of the bead that accounts for the radiation reaction force; for a
@@ -1454,7 +1452,7 @@ class Trap:
         """
         return self.tweezer.effective_polarisability(self.bead)
 
-    @cached_property
+    @property
     def photon_recoil_heating_rates(self):
         """
         Photon-recoil heating rates of the bead's centre-of-mass motion, {'x': Γ_rec,x, ...}
@@ -1490,7 +1488,7 @@ class Trap:
             for axis, coefficient in coefficients.items()
         }
 
-    @cached_property
+    @property
     def σ_scattering(self):
         """
         Scattering cross section for tweezer light hitting the bead
@@ -1498,7 +1496,7 @@ class Trap:
         """
         return self.tweezer.k * np.imag(self.α_eff) / ε0
 
-    @cached_property
+    @property
     def z_eq(self):
         """
         Equilibrium point between optical gradient and scattering forces, linearised in z/zR
@@ -1519,7 +1517,7 @@ class Trap:
     # ----------------------------------------------------------------------------------------------
     # SCALE FACTORS FOR FITTING
     # ----------------------------------------------------------------------------------------------
-    @cached_property
+    @property
     def A(self):
         """
         Scaling factor for the theoretical PSD fitting expression, *without* feedback cooling
@@ -1552,7 +1550,7 @@ class Trap:
         """
         return 2 * kB * self.gas.T / self.bead.m
 
-    @cached_property
+    @property
     def A_Hz(self):
         """
         PSD fit amplitude A for a fit done in linear-frequency variables (f, Ω/2π, Γ/2π)
@@ -1569,7 +1567,7 @@ class Trap:
         """
         return self.A / Hz**3
 
-    @cached_property
+    @property
     def A_rad(self):
         """
         Scaling factor for the theoretical PSD fitting expression
@@ -1586,7 +1584,7 @@ class Trap:
         # in the same units and convention as A (×2 if one-sided). Kept for backwards compatibility.
         return kB * self.gas.T / (π * self.bead.m)
 
-    @cached_property
+    @property
     def T_eff(self):
         """
         Dict of effective (motional) temperatures of the (x, y, z)-motions, from equipartition
@@ -1604,7 +1602,7 @@ class Trap:
             for axis in ('x', 'y', 'z')
         }
 
-    @cached_property
+    @property
     def equipartition_factor(self):
         """
         Conversion factor of position variance into temperature
@@ -1700,7 +1698,7 @@ class Trap:
             (4 * z / wz**2) * U * (1 - 2 * ellipse),
         )
 
-    @cached_property
+    @property
     def σ_Rayleigh(self):
         """
         Rayleigh scattering cross section of a small dielectric sphere (no radiation reaction)
@@ -1908,7 +1906,7 @@ class Trap:
         )
         return element.report(self.bead, extra_stiffness=others)
 
-    @cached_property
+    @property
     def z_eq_exact(self):
         """
         On-axis equilibrium point of the gradient + scattering forces, Ftw,z(0, 0, z) + F_scat(0, 0, z) = 0,
@@ -1919,7 +1917,7 @@ class Trap:
             return self.Ftwz(0, 0, z) + self.F_scattering(0, 0, z)
         return brentq(total_Fz, 0, self.tweezer.zR, xtol=1e-16, rtol=1e-14)
 
-    @cached_property
+    @property
     def Ωj_at_z_eq(self):
         """
         Dict of harmonic frequencies about the shifted equilibrium (0, 0, z_eq_exact), from central

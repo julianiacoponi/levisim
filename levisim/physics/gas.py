@@ -3,9 +3,8 @@ The background gas (Gas) that the bead is levitated in
 """
 
 import numpy as np
-from functools import cached_property
 
-from levisim.core.constants import π, c, kB, m_air
+from levisim.core.constants import π, c, d_air, kB, m_air
 from levisim.core.units import (
     eV, keV,
     mbar,
@@ -29,6 +28,11 @@ class Gas:
         # Mass of gas molecule
         # [kg]
         self.m = float(kwargs.get('m', m_air))
+
+        # ------------------------------------------------------------------------------------------
+        # Kinetic diameter of gas molecule
+        # [m]
+        self.d = float(kwargs.get('d', d_air))
 
         # ------------------------------------------------------------------------------------------
         # Gas pressure
@@ -77,7 +81,7 @@ class Gas:
     ################################################################################################
     # DERIVED PROPERTIES
     # ----------------------------------------------------------------------------------------------
-    @cached_property
+    @property
     def vth(self):
         """
         Average speed of a gas molecule
@@ -102,7 +106,7 @@ class Gas:
         factor = 8 / π
         return np.sqrt(factor * kB * self.T / self.m)
 
-    @cached_property
+    @property
     def pth(self):
         """
         Average momentum of a gas molecule
@@ -110,11 +114,27 @@ class Gas:
         """
         return self.m * self.vth
 
-    @cached_property
+    @property
     def KE(self):
         """
         Average kinetic energy of a gas molecule
         [J]
         """
         return 0.5 * self.m * self.vth**2
+
+    @property
+    def number_density(self):
+        """
+        Ideal-gas molecular number density, n = P / (kB T)
+        [m⁻³]
+        """
+        return self.P / (kB * self.T)
+
+    @property
+    def mean_free_path(self):
+        """
+        Mean free path of a gas molecule, kB T / (√2 π d² P)
+        [m]
+        """
+        return kB * self.T / (np.sqrt(2) * π * self.d**2 * self.P)
 
