@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>levisim — Quadrupole Paul Trap Lab</title>
+  <link rel="stylesheet" href="../shared/lab_ui.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <header class="topbar">
+    <div class="topbar-group">
+      <div class="brand">
+        <span class="brand-dot" style="background:var(--accent);box-shadow:0 0 10px var(--accent)"></span>
+        <div>
+          <div class="brand-title">levisim · Quadrupole Paul Trap</div>
+          <div class="brand-sub">PaulTrap · Mathieu Floquet · Micromotion</div>
+        </div>
+      </div>
+      <a class="pill-link" href="../">Labs</a>
+      <button class="pill-btn active" data-cam="bench">Bench</button>
+      <button class="pill-btn" data-cam="focus">Trap Focus</button>
+      <button class="pill-btn" data-cam="monitor">Monitor</button>
+    </div>
+
+    <div class="topbar-group">
+      <span id="stability-pill" class="pill-btn active" style="pointer-events:none">Mathieu Stable</span>
+      <select id="sel-chamber" class="pill-select">
+        <option value="full" selected>Chamber: Full Glass</option>
+        <option value="cutaway">Chamber: Cutaway</option>
+        <option value="open">Chamber: Open</option>
+      </select>
+      <select id="sel-view" class="pill-select">
+        <option value="combined" selected>Plots: PSD + Mathieu</option>
+        <option value="psd">Plots: Motion PSD</option>
+        <option value="mathieu">Plots: Mathieu Stability</option>
+      </select>
+      <select id="sel-theme" class="pill-select">
+        <option value="rf" selected>Screen: RF Analyzer</option>
+        <option value="xmgrace">Screen: levisim xmgrace</option>
+        <option value="glass">Screen: Quantum OLED</option>
+      </select>
+      <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
+      <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
+      <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-schematic" class="pill-btn">Schematic</button>
+      <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
+      <span id="engine-badge" class="engine-badge">60 FPS JS</span>
+      <button id="btn-drawer" class="pill-btn active">Controls</button>
+    </div>
+  </header>
+
+  <aside id="drawer" class="drawer">
+    <div class="drawer-header"><h2>Paul Trap Parameters</h2></div>
+    <div class="drawer-body">
+      <div class="section">
+        <div class="section-title">Presets</div>
+        <div id="preset-grid" class="preset-grid"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Electrode Geometry &amp; RF Drive</div>
+        <div class="ctrl">
+          <select id="sel-trap-type" class="pill-select" style="width:100%">
+            <option value="linear" selected>Linear Quadrupole (4 RF rods + DC endcaps)</option>
+            <option value="ring">3D Ring / Endcap Quadrupole</option>
+          </select>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">RF Amplitude V<sub>rf</sub></span><span id="val-vrf" class="ctrl-val">350 V</span></div>
+          <input id="sl-vrf" type="range" min="20" max="1200" step="5" value="350" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">RF Frequency &Omega;<sub>rf</sub> / 2&pi;</span><span id="val-frf" class="ctrl-val">15.0 kHz</span></div>
+          <input id="sl-frf" type="range" min="4" max="50" step="0.5" value="15" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">DC Endcap / Bias U<sub>dc</sub></span><span id="val-udc" class="ctrl-val">12.0 V</span></div>
+          <input id="sl-udc" type="range" min="-30" max="60" step="0.5" value="12" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Electrode Radius r<sub>0</sub></span><span id="val-r0" class="ctrl-val">1.00 mm</span></div>
+          <input id="sl-r0" type="range" min="0.4" max="3.0" step="0.05" value="1.0" />
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Charged Particle &amp; Stray Field</div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Net Charge Q</span><span id="val-charge" class="ctrl-val">400 e</span></div>
+          <input id="sl-charge" type="range" min="50" max="2000" step="10" value="400" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Bead Radius r</span><span id="val-radius" class="ctrl-val">75 nm</span></div>
+          <input id="sl-radius" type="range" min="30" max="250" step="5" value="75" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Stray Field E<sub>stray</sub></span><span id="val-stray" class="ctrl-val">0 V/m</span></div>
+          <input id="sl-stray" type="range" min="0" max="500" step="5" value="0" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Gas Pressure P<sub>gas</sub></span><span id="val-logp" class="ctrl-val">1.0e-5 mbar</span></div>
+          <input id="sl-logp" type="range" min="-8" max="-1" step="0.1" value="-5" />
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Mathieu &amp; Secular Telemetry</div>
+        <div class="readout-grid">
+          <div class="readout-card"><div class="readout-k">Mathieu Status</div><div id="ro-stable" class="readout-v good">—</div></div>
+          <div class="readout-card"><div class="readout-k">Excess Micromotion</div><div id="ro-mm" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Omega;x / 2&pi;</div><div id="ro-fx" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Omega;y / 2&pi;</div><div id="ro-fy" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Omega;z / 2&pi;</div><div id="ro-fz" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">q<sub>x</sub> / a<sub>x</sub></div><div id="ro-qx" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">q<sub>z</sub> / a<sub>z</sub></div><div id="ro-qz" class="readout-v">—</div></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="popout-overlay" class="popout-overlay">
+    <div class="popout-bar">
+      <span>2D SPECTRUM ANALYZER · Paul Trap Secular &amp; Mathieu Diagram</span>
+      <button id="btn-popout-close" class="pill-btn">Close</button>
+    </div>
+    <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
+  </div>
+
+  <div id="schematic-popout" class="popout-overlay">
+    <div class="popout-bar">
+      <span>OPTICAL BENCH SCHEMATIC · Quadrupole Paul Trap</span>
+      <button id="btn-close-schematic" class="pill-btn">Close</button>
+    </div>
+    <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
+  </div>
+
+  <div id="diegetic-tooltip" class="diegetic-tooltip"></div>
+  <div class="hint-bar">
+    <span><strong>Drag bench hardware:</strong> RF Resonator (V<sub>rf</sub>) · Vacuum gauge (P<sub>gas</sub>)</span>
+    <span>|</span>
+    <span><strong>Click monitor or table schematic</strong> to expand</span>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
