@@ -29,7 +29,8 @@ The suite runs on every push and pull request through GitHub Actions
 | `test_drift_matrix.py` | assembly of the drift matrix $\mathbf A$ for the Linear Amplifier Model |
 | `test_method_equivalence.py` | spectra from the seven calculation methods agree with each other |
 | `test_noise_vector_equivalence.py` | noise vectors agree across methods (marked `slow`) |
-| `test_fortran_reference.py` | spectra against the Fortran reference data |
+| `test_fortran_reference.py` | spectra against the historical Fortran reference data |
+| `test_fortran_bindings.py` | modern Fortran shared library against `FreeSpaceSimulation` and `MultiTrap` |
 | `test_gaussian_states.py` | two-mode Gaussian-state measures (PPT, log-negativity, discord, witnesses) |
 | `test_two_tone.py`, `test_two_tone_traps.py`, `test_focal_expansion.py` | covariance dynamics, the multi-tone Floquet drive, the two-tone scheme, and traps built from the focal field |
 | `test_readme_showcase.py` | the README showcase: each of its snippets runs (the stochastic one is marked `slow`), and the scripts in `docs/guide/scripts/showcase/` give the cancellation point, co-spectrum sign, bright-mode shift and stability window that the README quotes |
@@ -39,15 +40,21 @@ Two markers are registered in `tests/conftest.py`: `slow` (more than about 10 s)
 `needs_power_series` (needs a power-series pickle; the three small ones the suite uses ship with
 the package, in `levisim/multiphysics/power_series_data/`).
 
-## The Fortran reference
+## The Fortran engine and reference data
 
-`fortran/` holds an independent Fortran implementation of the multiparticle spectra, and the
-`.dat` files it wrote. `tests/test_fortran_reference.py` rebuilds the same 8 × 2 system in
-`levisim` (the `FORTRAN_8x2` fixture: eight particles with near-degenerate $x$ and $y$
-frequencies in pairs) and compares the heterodyne spectrum, the homodyne spectrum and all position
-PSDs against `FTanXYZ.dat`, `FTCBM.dat` and `FTanOPT.dat`. Agreement is limited by the files
-themselves: they are written with seven significant figures, and the measured maximum relative
-difference is $7.4 \times 10^{-7}$. The test is skipped when the data files are absent.
+`fortran/` holds a modern Fortran 2008 implementation of `levisim`'s free-space stochastic
+Runge-Kutta integrators and analytic multi-particle cavity QLT spectra (with Python `ctypes`
+bindings), alongside the historical `.dat` reference files in `fortran/reference_data/`.
 
-To regenerate the data, see `fortran/README.md`: `make pairs` (or `equal`, `random`) builds into
-`fortran/build/<variant>/`, which needs `gfortran` and LAPACK.
+- `tests/test_fortran_reference.py` rebuilds the 8 × 2 `FORTRAN_8x2` system in `levisim` and
+  compares its heterodyne spectrum, homodyne spectrum, and position PSDs against
+  `fortran/reference_data/FTanXYZ.dat` and `FTanOPT.dat` (agreement to the seven-significant-digit
+  file format limit, $7.4 \times 10^{-7}$).
+- `tests/test_fortran_bindings.py` cross-checks the compiled `fortran/build/lib/liblevisim_fortran`
+  shared library against `FreeSpaceSimulation` (Kasdin RK4 and Heun) and `MultiTrap` (LAM,
+  Numerical Hybridisation, and drift eigenvalues). It skips cleanly if the library has not been
+  built yet.
+
+To build and test the Fortran engine (requires `gfortran` and LAPACK), see `fortran/README.md`:
+`make -C fortran` builds the shared library and CLI, and `make -C fortran test` runs the Fortran
+self-tests.

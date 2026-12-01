@@ -34,10 +34,6 @@ fortran/build/
 *.mod
 a.out
 *.x
-# the fortran folder also held a scratch notebook and compiled binaries locally
-fortran/*.ipynb
-fortran/symmetric_group
-fortran/symmetric_group_iterative
 
 # python build artefacts
 build/

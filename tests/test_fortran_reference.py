@@ -29,7 +29,7 @@ import pytest
 from levisim.core.units import kHz
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 
-FORTRAN_DIR = Path(__file__).resolve().parent.parent / 'fortran'
+FORTRAN_DIR = Path(__file__).resolve().parent.parent / 'fortran' / 'reference_data'
 PSD_FILE = FORTRAN_DIR / 'FTanXYZ.dat'
 OPTICAL_FILE = FORTRAN_DIR / 'FTanOPT.dat'
 
