@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>levisim — Two-Tone Entanglement Lab</title>
+  <link rel="stylesheet" href="../shared/lab_ui.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <header class="topbar">
+    <div class="topbar-group">
+      <div class="brand">
+        <span class="brand-dot" style="background:#a855f7;box-shadow:0 0 10px #a855f7"></span>
+        <div>
+          <div class="brand-title">levisim · Two-Tone Entanglement</div>
+          <div class="brand-sub">Two-Mode Squeezing · PPT · Deplano 2025</div>
+        </div>
+      </div>
+      <a class="pill-link" href="../">Labs</a>
+      <button class="pill-btn active" data-cam="bench">Bench</button>
+      <button class="pill-btn" data-cam="focus">Cavity Focus</button>
+      <button class="pill-btn" data-cam="monitor">Monitor</button>
+    </div>
+
+    <div class="topbar-group">
+      <span id="stability-pill" class="pill-btn active" style="pointer-events:none">Entangled</span>
+      <select id="sel-chamber" class="pill-select">
+        <option value="full" selected>Chamber: Full Glass</option>
+        <option value="cutaway">Chamber: Cutaway</option>
+        <option value="open">Chamber: Open</option>
+      </select>
+      <select id="sel-view" class="pill-select">
+        <option value="combined" selected>Plots: E_N + PPT ν̃_−</option>
+        <option value="en">Plots: Log-Negativity E_N</option>
+        <option value="ppt">Plots: PPT Symplectic ν̃_−</option>
+      </select>
+      <select id="sel-theme" class="pill-select">
+        <option value="rf" selected>Screen: RF Analyzer</option>
+        <option value="xmgrace">Screen: levisim xmgrace</option>
+        <option value="glass">Screen: Quantum OLED</option>
+      </select>
+      <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
+      <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
+      <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-schematic" class="pill-btn">Schematic</button>
+      <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
+      <span id="engine-badge" class="engine-badge">60 FPS JS</span>
+      <button id="btn-drawer" class="pill-btn active">Controls</button>
+    </div>
+  </header>
+
+  <aside id="drawer" class="drawer">
+    <div class="drawer-header"><h2>Two-Tone Drive &amp; Bath</h2></div>
+    <div class="drawer-body">
+      <div class="section">
+        <div class="section-title">Regime Presets</div>
+        <div id="preset-grid" class="preset-grid"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Dual-Sideband Drive &amp; Cooperativity</div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Blue / Red Ratio G<sub>+</sub> / G<sub>&minus;</sub></span><span id="val-ratio" class="ctrl-val">0.45</span></div>
+          <input id="sl-ratio" type="range" min="0.02" max="1.10" step="0.01" value="0.45" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Heating Rate Scale &Gamma;<sub>scale</sub></span><span id="val-gscale" class="ctrl-val">0.35×</span></div>
+          <input id="sl-gscale" type="range" min="0.05" max="1.50" step="0.01" value="0.35" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Coupling Scale (g<sub>x</sub>, g<sub>y</sub>)</span><span id="val-cscale" class="ctrl-val">1.00×</span></div>
+          <input id="sl-cscale" type="range" min="0.40" max="2.50" step="0.02" value="1.0" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Intensity Beat Visibility v</span><span id="val-beat" class="ctrl-val">0.00</span></div>
+          <input id="sl-beat" type="range" min="0.0" max="1.0" step="0.02" value="0.0" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Cavity Linewidth &kappa; / 2&pi;</span><span id="val-kappa" class="ctrl-val">57 kHz</span></div>
+          <input id="sl-kappa" type="range" min="20" max="200" step="1" value="57" />
+        </div>
+        <label class="toggle-row">
+          <span>Balanced Couplings (G<sub>x</sub> = G<sub>y</sub>)</span>
+          <input id="chk-balanced" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Fixed Total Optical Power</span>
+          <input id="chk-fixedp" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Gaussian Entanglement Telemetry</div>
+        <div class="readout-grid">
+          <div class="readout-card"><div class="readout-k">State</div><div id="ro-stable" class="readout-v good">—</div></div>
+          <div class="readout-card"><div class="readout-k">Log-Negativity E<sub>N</sub></div><div id="ro-en" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">PPT &nu;&#771;<sub>&minus;</sub> (&lt;1 ent.)</div><div id="ro-nu" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Cooperativity C</div><div id="ro-coop" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Phonons n<sub>x</sub> / n<sub>y</sub></div><div id="ro-nxy" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Purity &mu;</div><div id="ro-purity" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Duan Witness (&lt;1)</div><div id="ro-duan" class="readout-v">—</div></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="popout-overlay" class="popout-overlay">
+    <div class="popout-bar">
+      <span>2D ENTANGLEMENT ANALYZER · E_N &amp; PPT Symplectic Eigenvalue</span>
+      <button id="btn-popout-close" class="pill-btn">Close</button>
+    </div>
+    <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
+  </div>
+
+  <div id="schematic-popout" class="popout-overlay">
+    <div class="popout-bar">
+      <span>OPTICAL BENCH SCHEMATIC · Two-Tone Entanglement Cavity</span>
+      <button id="btn-close-schematic" class="pill-btn">Close</button>
+    </div>
+    <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
+  </div>
+
+  <div id="diegetic-tooltip" class="diegetic-tooltip"></div>
+  <div class="hint-bar">
+    <span><strong>Drag bench optics:</strong> Blue-Sideband AOM (G<sub>+</sub>/G<sub>&minus;</sub>)</span>
+    <span>|</span>
+    <span><strong>Click monitor or table schematic</strong> to expand</span>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

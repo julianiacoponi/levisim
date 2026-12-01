@@ -746,6 +746,107 @@ def compute_magnetic_spectra(params: dict) -> dict:
     }
 
 
+def compute_two_tone_state(params: dict) -> dict:
+    """
+    Computes the two-tone coherent-scattering steady-state entanglement (RWA Lyapunov
+    covariance, log-negativity E_N, PPT symplectic eigenvalue, cooperativity, and sweep)
+    via ``levisim.multiphysics.two_tone``.
+    """
+    from levisim.analysis.gaussian_states import (
+        log_negativity,
+        mean_phonon_numbers,
+        partially_transposed_symplectic_eigenvalues,
+        purity as gaussian_purity,
+    )
+    from levisim.multiphysics.two_tone import (
+        analytic_log_negativity,
+        deplano2025_multitrap,
+        quantum_cooperativity,
+        two_tone_rwa_steady_state,
+    )
+
+    ratio = _float_param(params, 'ratio', 0.45, min_value=0.0, max_value=2.0)
+    gamma_scale = _float_param(params, 'gamma_scale', 0.35, min_value=0.01, max_value=10.0)
+    coupling_scale = _float_param(params, 'coupling_scale', 1.0, min_value=0.1, max_value=10.0)
+    balanced = bool(params.get('balanced', True))
+    beat_vis = _float_param(params, 'beat_visibility', 0.0, min_value=0.0, max_value=1.0)
+    fixed_power = bool(params.get('fixed_total_power', True))
+    rel_phase_deg = _float_param(params, 'relative_phase_deg', 0.0, min_value=-360.0, max_value=360.0)
+    ox_kHz = _float_param(params, 'omega_x_kHz', 122.17, min_value=20.0, max_value=500.0)
+    oy_kHz = _float_param(params, 'omega_y_kHz', 109.37, min_value=20.0, max_value=500.0)
+    kappa_kHz = _float_param(params, 'kappa_kHz', 57.0, min_value=5.0, max_value=500.0)
+    num_sweep = int(_float_param(params, 'num_sweep', 64, min_value=8, max_value=200))
+
+    mtrap = deplano2025_multitrap(
+        Γ_scale=gamma_scale,
+        coupling_scale=coupling_scale,
+        balanced=balanced,
+        Ωx=ox_kHz * kHz,
+        Ωy=oy_kHz * kHz,
+        κ=kappa_kHz * kHz,
+    )
+    C = float(quantum_cooperativity(mtrap, include_lorentzian=True))
+    rel_phase = rel_phase_deg * degrees
+
+    def eval_pt(r_val: float):
+        if r_val >= 0.999:
+            return False, 0.0, 99.0, 999.0, 999.0, 0.0, 99.0
+        st, _, Vm = two_tone_rwa_steady_state(
+            mtrap, r_val,
+            relative_phase=rel_phase,
+            beat_visibility=beat_vis,
+            fixed_total_power=fixed_power,
+        )
+        if not st or Vm is None:
+            return False, 0.0, 99.0, 999.0, 999.0, 0.0, 99.0
+        en = float(log_negativity(Vm))
+        nu_t = float(partially_transposed_symplectic_eigenvalues(Vm).min())
+        n_ph = mean_phonon_numbers(Vm)
+        pur = float(gaussian_purity(Vm))
+        duan_p = (Vm[0, 0] + Vm[2, 2] + 2.0 * Vm[0, 2]) + (Vm[1, 1] + Vm[3, 3] - 2.0 * Vm[1, 3])
+        duan_m = (Vm[0, 0] + Vm[2, 2] - 2.0 * Vm[0, 2]) + (Vm[1, 1] + Vm[3, 3] + 2.0 * Vm[1, 3])
+        return True, en, nu_t, float(n_ph[0]), float(n_ph[1]), pur, float(min(duan_p, duan_m) / 4.0)
+
+    stable, en, nu_t, nx, ny, pur, duan_r = eval_pt(ratio)
+
+    ratios = np.linspace(0.02, 0.94, num_sweep)
+    en_rwa, en_an, nu_rwa, nu_an = [], [], [], []
+    for rv in ratios:
+        s_i, e_i, n_i, *_ = eval_pt(float(rv))
+        en_rwa.append(e_i if s_i else 0.0)
+        nu_rwa.append(min(3.0, n_i) if s_i else 3.0)
+        sq_r = float(np.arctanh(min(0.999, float(rv))))
+        e_a = float(analytic_log_negativity(sq_r, C, fixed_total_power=fixed_power))
+        n_add = (np.cosh(2.0 * sq_r) if fixed_power else np.cosh(sq_r) ** 2) / max(1e-12, C)
+        en_an.append(e_a)
+        nu_an.append(float(min(3.0, np.exp(-2.0 * sq_r) + 2.0 * n_add)))
+
+    return {
+        'engine': 'python-levisim',
+        'sweep': {
+            'ratios': ratios.tolist(),
+            'E_N_rwa': en_rwa,
+            'E_N_analytic': en_an,
+            'nu_rwa': nu_rwa,
+            'nu_analytic': nu_an,
+        },
+        'telemetry': {
+            'stable': bool(stable),
+            'is_entangled': bool(stable and en > 1e-6),
+            'E_N': en,
+            'nu_tilde': nu_t,
+            'nx': nx,
+            'ny': ny,
+            'purity': pur,
+            'duan_ratio': duan_r,
+            'cooperativity': C,
+            'threshold_C': float(2.0 + 2.0 * np.sqrt(2.0) if fixed_power else 4.0),
+            'squeezing_r': float(np.arctanh(ratio)) if ratio < 1.0 else None,
+            'nu_bar_kHz': float(0.5 * (ox_kHz + oy_kHz)),
+        },
+    }
+
+
 def dispatch_request(
     method: str,
     path: str,
@@ -768,7 +869,7 @@ def dispatch_request(
 
     if method == 'GET':
         if route == '/api/health':
-            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap']})
+            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement']})
 
         if three_dir is not None and route.startswith('/vendor/three/'):
             rel = route[len('/vendor/three/'):]
@@ -818,6 +919,8 @@ def dispatch_request(
                 return json_resp(200, compute_paul_spectra(payload))
             if route == '/api/magnetic/spectra':
                 return json_resp(200, compute_magnetic_spectra(payload))
+            if route == '/api/two_tone/state':
+                return json_resp(200, compute_two_tone_state(payload))
             return json_resp(404, {'error': f'unknown endpoint: {route}'})
         except ValueError as exc:
             return json_resp(400, {'error': str(exc)})
@@ -909,6 +1012,7 @@ def serve(
         'cavity': '/coherent_scattering_cavity/',
         'paul': '/paul_trap/',
         'magnetic': '/magnetic_trap/',
+        'two_tone': '/two_tone_entanglement/',
         'home': '/',
     }.get(lab, '/')
     url = f'http://{actual_host}:{actual_port}{suffix}'
@@ -933,7 +1037,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--host', default='127.0.0.1', help='Host interface to bind (default: 127.0.0.1)')
     parser.add_argument('--port', type=int, default=8765, help='Port to bind (default: 8765)')
-    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'home'), default='home', help='Initial lab page to open')
+    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'two_tone', 'home'), default='home', help='Initial lab page to open')
     parser.add_argument('--no-open', action='store_true', help='Do not open a browser tab automatically')
     parser.add_argument('--three-dir', type=Path, default=None, help='Local path to the `three` package for offline serving')
     args = parser.parse_args(argv)

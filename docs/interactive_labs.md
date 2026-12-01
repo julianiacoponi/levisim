@@ -9,6 +9,9 @@ and optical spectra directly on an in-game RF spectrum analyzer monitor.
 levisim-web                      # opens http://127.0.0.1:8765/ (lab portal)
 levisim-web --lab tweezer        # open directly to the free-space tweezer lab
 levisim-web --lab cavity         # open directly to the coherent-scattering cavity lab
+levisim-web --lab paul           # open directly to the quadrupole Paul trap lab
+levisim-web --lab magnetic       # open directly to the diamagnetic magnetic trap lab
+levisim-web --lab two_tone       # open directly to the two-tone entanglement lab
 python -m levisim.web --no-open  # serve without launching a browser tab
 ```
 
@@ -25,8 +28,11 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
 ```{raw} html
 <ul>
   <li><a href="labs/index.html">Interactive Labs Portal</a></li>
-  <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>SpectralDensityTheory</code>, PRR 6)</li>
+  <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>SpectralDensityTheory</code>, <code>SpectralDensityEstimate</code>, PRR 6)</li>
   <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, PRR 5 &amp; PRR 8)</li>
+  <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu Floquet stability &amp; micromotion)</li>
+  <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, gravity sag &amp; eddy damping)</li>
+  <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
 </ul>
 ```
 
