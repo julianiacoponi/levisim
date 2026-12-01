@@ -162,3 +162,32 @@ def test_cavity_dispatch_routes_and_validation(tmp_path):
         json.dumps({'mode': 'invalid'}).encode('utf-8'),
     )
     assert status == 400
+
+
+@pytest.mark.parametrize(
+    'params',
+    [
+        {'num_traps': 2, 'axes_per_trap': 1, 'phi_deg_list': [0.0, 40.0], 'theta_deg_list': [35.0, 60.0], 'num_points': 40},
+        {'num_traps': 1, 'axes_per_trap': 3, 'phi_sw_pi': 0.35, 'theta_deg_list': [45.0], 'auto_freq': True, 'num_points': 50},
+        {'num_traps': 2, 'axes_per_trap': 2, 'power_mW': 900.0, 'phi_deg_list': [15.0, 55.0], 'theta_deg_list': [30.0, 65.0], 'auto_freq': True, 'num_points': 40},
+    ],
+)
+def test_js_cavity_1d_3d_per_tweezer_and_auto_freq_match_python(params):
+    """JS cavity_physics.js matches Python MultiTrap for 1D, 3D, per-tweezer phi/theta, and auto_freq."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    py_res = compute_cavity_spectra(params)
+    js_res = _run_js_cavity(params)
+
+    assert np.allclose(js_res['f_kHz'], py_res['f_kHz'], rtol=1e-6, atol=1e-6)
+    assert np.allclose(js_res['S_hh'], py_res['S_hh'], rtol=2e-3, atol=1e-5)
+    assert np.allclose(js_res['S_het'], py_res['S_het'], rtol=2e-3, atol=1e-5)
+    assert js_res['telemetry']['is_stable'] == py_res['telemetry']['is_stable']
+    assert set(js_res['S_pos'].keys()) == set(py_res['S_pos'].keys())
+    if params.get('axes_per_trap') == 3:
+        assert 'z1' in js_res['S_pos']
+        assert np.allclose(js_res['S_pos']['z1'], py_res['S_pos']['z1'], rtol=3e-3, atol=1e-6)
+    if params.get('power_mW') == 900.0:
+        # Auto frequency tracking shifts x-axis above the default 165 kHz window
+        assert max(js_res['f_kHz']) > 190.0
+

@@ -107,6 +107,20 @@
           <div class="ctrl-head"><span class="ctrl-label">Trapped Particles N</span><span id="val-ntrap" class="ctrl-val">2 beads</span></div>
           <input id="sl-ntrap" type="range" min="1" max="8" step="1" value="2" />
         </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Axes per Particle</span><span id="val-axes" class="ctrl-val">2D (x, y)</span></div>
+          <select id="sel-axes" class="pill-select" style="width:100%">
+            <option value="1">1D — x only (N×1)</option>
+            <option value="2" selected>2D — x, y transverse (N×2)</option>
+            <option value="3">3D — x, y, z full (N×3)</option>
+          </select>
+        </div>
+        <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
+          <div class="section-title" style="margin-bottom:6px">
+            <span>Per-Tweezer Phase (&phi;<sub>n</sub>) &amp; Polarisation (&theta;<sub>n</sub>)</span>
+          </div>
+          <div id="per-tweezer-controls" style="display:flex;flex-direction:column;gap:6px;"></div>
+        </div>
       </div>
 
       <div class="section">

@@ -46,6 +46,7 @@ const BUILTIN_PHASES_DEG = [0, 30, 20, 30, 40, 50, 60, 70];
 export const DEFAULT_CAVITY_PARAMS = {
   mode: 'physical', // 'physical' | 'comb'
   num_traps: 2,
+  axes_per_trap: 2, // 1 = 1D (x), 2 = 2D (xy), 3 = 3D (xyz)
   delta_kHz: -450.0,
   finesse: 40000.0,
   L_cm: 0.96,
@@ -54,6 +55,9 @@ export const DEFAULT_CAVITY_PARAMS = {
   theta_tw_deg: 45.0,
   phi_sw_pi: 0.5, // standing-wave phase Φ / π (0 = antinode, 0.5 = node)
   phi2_deg: 30.0, // relative phase of 2nd tweezer (54.4°..125.6° is unstable for 2×2!)
+  phi_deg_list: null, // optional per-tweezer phases [φ1, φ2, ...] (degrees)
+  theta_deg_list: null, // optional per-tweezer polarisation angles [θ1, θ2, ...] (degrees)
+  auto_freq: false, // when true, dynamically tracks active mechanical frequencies on x-axis
   power_mW: 485.0,
   wavelength_nm: 1064.0,
   radius_nm: 60.1,
@@ -401,7 +405,8 @@ export function complexEigenvalues(n, ArIn, AiIn) {
 export function buildCavitySystem(rawParams = {}) {
   const p = { ...DEFAULT_CAVITY_PARAMS, ...rawParams };
   const numTraps = Math.max(1, Math.min(8, Math.round(p.num_traps)));
-  const axesPerTrap = 2; // x and y transverse motions
+  const axesPerTrap = Math.max(1, Math.min(3, Math.round(p.axes_per_trap || 2)));
+  const axisNames = ['x', 'y', 'z'].slice(0, axesPerTrap);
   const numDims = numTraps * axesPerTrap;
   const numOps = 2 * numDims + 2;
 
@@ -436,13 +441,17 @@ export function buildCavitySystem(rawParams = {}) {
     const gVal = p.comb_g_kHz * KHZ;
 
     for (let i = 0; i < numDims; i++) {
-      const trapIdx = Math.floor(i / 2) + 1;
-      const axis = i % 2 === 0 ? 'x' : 'y';
+      const trapIdx = Math.floor(i / axesPerTrap) + 1;
+      const axis = axisNames[i % axesPerTrap];
       const frac = numDims > 1 ? i / (numDims - 1) - 0.5 : 0.0;
       const Omega = omegaMid + frac * omegaSpan;
-      const phi = trapIdx === 2 ? p.phi2_deg * DEG : 0.0;
-      const Gr = gVal * Math.cos(phi);
-      const Gi = gVal * Math.sin(phi);
+      const phiDeg = Array.isArray(p.phi_deg_list) && p.phi_deg_list[trapIdx - 1] !== undefined
+        ? Number(p.phi_deg_list[trapIdx - 1])
+        : (trapIdx === 2 ? p.phi2_deg : 0.0);
+      const phi = phiDeg * DEG;
+      const cPhase = axis === 'z' ? phi + PI / 2 : phi;
+      const Gr = gVal * Math.cos(cPhase);
+      const Gi = gVal * Math.sin(cPhase);
       const nExact = 1.0 / (Math.exp((HBAR * Omega) / (KB * Tgas)) - 1.0);
       const zpf = Math.sqrt(HBAR / (2.0 * m * Omega));
       dims.push({
@@ -455,6 +464,8 @@ export function buildCavitySystem(rawParams = {}) {
         Gr,
         Gi,
         gxy: 0.0,
+        gxz: 0.0,
+        gyz: 0.0,
         nBath: nExact,
         zpf,
         phi,
@@ -463,7 +474,6 @@ export function buildCavitySystem(rawParams = {}) {
   } else {
     // Physical MultiTrap coherent-scattering system (matching MultiTrapBase.setup_levitated_physics)
     const Power = p.power_mW * MW;
-    const thetaTw = p.theta_tw_deg * DEG;
     const Phi = p.phi_sw_pi * PI;
     const rho = 1850.0;
     const epsr = 1.98;
@@ -475,6 +485,7 @@ export function buildCavitySystem(rawParams = {}) {
       const wx0 = wxUm * UM;
       const wy0 = wyUm * UM;
       const w0 = Math.sqrt(wx0 * wy0);
+      const zR = (PI * wx0 * wy0) / lambda;
       const E0tw = Math.sqrt((4.0 * Power) / (PI * w0 * w0 * EPS0 * C));
       const r = (p.radius_nm + 0.1 * t) * NM;
       const Vb = (4.0 / 3.0) * PI * r * r * r;
@@ -484,16 +495,24 @@ export function buildCavitySystem(rawParams = {}) {
       const alphaRe = alpha0 / (1.0 + rad * rad);
       const Ox = Math.sqrt((alphaRe * E0tw * E0tw) / (wx0 * wx0 * m));
       const Oy = Math.sqrt((alphaRe * E0tw * E0tw) / (wy0 * wy0 * m));
+      const Oz = Math.sqrt((alphaRe * E0tw * E0tw) / (2.0 * zR * zR * m));
       const Gth = (1.0 + PI / 8.0) * (1.0 / (rho * r)) * ((M_AIR * vth * Pgas) / (KB * Tgas));
+
+      const thetaDeg = Array.isArray(p.theta_deg_list) && p.theta_deg_list[t] !== undefined
+        ? Number(p.theta_deg_list[t])
+        : p.theta_tw_deg;
+      const thetaTw = thetaDeg * DEG;
 
       const Ed = 0.5 * alpha0 * E0tw * E0Cav;
       const wd = Ed / HBAR;
       wdTotal += wd * Math.sin(thetaTw) * Math.cos(Phi);
 
-      const phiDeg = t === 0 ? 0.0 : (t === 1 ? p.phi2_deg : BUILTIN_PHASES_DEG[t % BUILTIN_PHASES_DEG.length]);
+      const phiDeg = Array.isArray(p.phi_deg_list) && p.phi_deg_list[t] !== undefined
+        ? Number(p.phi_deg_list[t])
+        : (t === 0 ? 0.0 : (t === 1 ? p.phi2_deg : BUILTIN_PHASES_DEG[t % BUILTIN_PHASES_DEG.length]));
       traps.push({
         t: t + 1,
-        m, r, alphaRe, E0tw, Ox, Oy, Gth, wd,
+        m, r, alphaRe, E0tw, zR, Ox, Oy, Oz, Gth, wd,
         thetaTw, Phi,
         phi: phiDeg * DEG,
       });
@@ -506,57 +525,54 @@ export function buildCavitySystem(rawParams = {}) {
     P0 = 2.0 * alphaI;
     nCav = alphaR * alphaR + alphaI * alphaI;
 
-    const sinTh = Math.sin(thetaTw);
-    const cosTh = Math.cos(thetaTw);
     const sinPhi = Math.sin(Phi);
     const cosPhi = Math.cos(Phi);
 
     for (const tr of traps) {
+      const sinTh = Math.sin(tr.thetaTw);
+      const cosTh = Math.cos(tr.thetaTw);
+      const kz = kTw - 1.0 / tr.zR;
       const xzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Ox));
       const yzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Oy));
+      const zzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Oz));
       const wdSin = tr.wd * sinTh;
       const gx = -wdSin * kTw * xzpf * sinPhi * sinTh;
       const gy = -wdSin * kTw * yzpf * sinPhi * cosTh;
-      const gxy = -A0 * wdSin * (kTw * xzpf) * (kTw * yzpf) * sinTh * cosTh * cosPhi;
+      const gz = wdSin * kz * zzpf * cosPhi;
+      const gxy = axesPerTrap >= 2 ? -A0 * wdSin * (kTw * xzpf) * (kTw * yzpf) * sinTh * cosTh * cosPhi : 0.0;
+      const gxz = axesPerTrap >= 3 ? -P0 * wdSin * (kTw * xzpf) * (kz * zzpf) * sinTh * sinPhi : 0.0;
+      const gyz = axesPerTrap >= 3 ? -P0 * wdSin * (kTw * yzpf) * (kz * zzpf) * cosTh * sinPhi : 0.0;
 
       const recPref = (PI / (15.0 * HBAR * EPS0)) * ((tr.alphaRe * tr.E0tw) / (2.0 * PI)) ** 2 * (kTw ** 5);
       const GrecX = recPref * 2.0 * HBAR / (2.0 * tr.m * tr.Ox);
       const GrecY = recPref * 1.0 * HBAR / (2.0 * tr.m * tr.Oy);
+      const GrecZ = recPref * 7.0 * HBAR / (2.0 * tr.m * tr.Oz);
 
       const nx0 = 1.0 / (Math.exp((HBAR * tr.Ox) / (KB * Tgas)) - 1.0);
       const ny0 = 1.0 / (Math.exp((HBAR * tr.Oy) / (KB * Tgas)) - 1.0);
+      const nz0 = 1.0 / (Math.exp((HBAR * tr.Oz) / (KB * Tgas)) - 1.0);
       const nx = p.photon_recoil && tr.Gth > 0 ? nx0 + GrecX / tr.Gth : nx0;
       const ny = p.photon_recoil && tr.Gth > 0 ? ny0 + GrecY / tr.Gth : ny0;
+      const nz = p.photon_recoil && tr.Gth > 0 ? nz0 + GrecZ / tr.Gth : nz0;
 
       const cosP = Math.cos(tr.phi), sinP = Math.sin(tr.phi);
       dims.push({
-        label: `x${tr.t}`,
-        axis: 'x',
-        trapIndex: tr.t,
-        Omega: tr.Ox,
-        Gamma: tr.Gth,
-        g: gx,
-        Gr: gx * cosP,
-        Gi: gx * sinP,
-        gxy,
-        nBath: nx,
-        zpf: xzpf,
-        phi: tr.phi,
+        label: `x${tr.t}`, axis: 'x', trapIndex: tr.t, Omega: tr.Ox, Gamma: tr.Gth,
+        g: gx, Gr: gx * cosP, Gi: gx * sinP, gxy, gxz, gyz, nBath: nx, zpf: xzpf, phi: tr.phi,
       });
-      dims.push({
-        label: `y${tr.t}`,
-        axis: 'y',
-        trapIndex: tr.t,
-        Omega: tr.Oy,
-        Gamma: tr.Gth,
-        g: gy,
-        Gr: gy * cosP,
-        Gi: gy * sinP,
-        gxy,
-        nBath: ny,
-        zpf: yzpf,
-        phi: tr.phi,
-      });
+      if (axesPerTrap >= 2) {
+        dims.push({
+          label: `y${tr.t}`, axis: 'y', trapIndex: tr.t, Omega: tr.Oy, Gamma: tr.Gth,
+          g: gy, Gr: gy * cosP, Gi: gy * sinP, gxy, gxz, gyz, nBath: ny, zpf: yzpf, phi: tr.phi,
+        });
+      }
+      if (axesPerTrap >= 3) {
+        // z couples to cavity phase quadrature: G_z = gz * exp(i * (phi + pi/2))
+        dims.push({
+          label: `z${tr.t}`, axis: 'z', trapIndex: tr.t, Omega: tr.Oz, Gamma: tr.Gth,
+          g: gz, Gr: -gz * sinP, Gi: gz * cosP, gxy, gxz, gyz, nBath: nz, zpf: zzpf, phi: tr.phi,
+        });
+      }
     }
   }
 
@@ -600,18 +616,20 @@ export function buildCavitySystem(rawParams = {}) {
     Dr[ci * numOps + 1] = -iGr;  Di[ci * numOps + 1] = -iGi;
     Dr[ci * numOps + ci] = -0.5 * dim.Gamma; Di[ci * numOps + ci] = dim.Omega;
 
-    // Intra-particle mech-mech coupling gxy (2D x-y pairs)
-    if (dim.gxy !== 0.0) {
-      if (dim.axis === 'x') {
-        Di[ai * numOps + (ai + 2)] = dim.gxy;
-        Di[ai * numOps + (ai + 3)] = dim.gxy;
-        Di[ci * numOps + (ai + 2)] = -dim.gxy;
-        Di[ci * numOps + (ai + 3)] = -dim.gxy;
-      } else {
-        Di[ai * numOps + (ai - 2)] = dim.gxy;
-        Di[ai * numOps + (ai - 1)] = dim.gxy;
-        Di[ci * numOps + (ai - 2)] = -dim.gxy;
-        Di[ci * numOps + (ai - 1)] = -dim.gxy;
+    // Intra-particle mech-mech couplings (gxy, gxz, gyz) for any pair on the same trap
+    for (let d2 = 0; d2 < numDims; d2++) {
+      if (d2 === d || dims[d2].trapIndex !== dim.trapIndex) continue;
+      const ax2 = dims[d2].axis;
+      let gPair = 0.0;
+      if ((dim.axis === 'x' && ax2 === 'y') || (dim.axis === 'y' && ax2 === 'x')) gPair = dim.gxy || 0.0;
+      else if ((dim.axis === 'x' && ax2 === 'z') || (dim.axis === 'z' && ax2 === 'x')) gPair = dim.gxz || 0.0;
+      else if ((dim.axis === 'y' && ax2 === 'z') || (dim.axis === 'z' && ax2 === 'y')) gPair = dim.gyz || 0.0;
+      if (gPair !== 0.0) {
+        const ai2 = 2 + 2 * d2;
+        Di[ai * numOps + ai2] = gPair;
+        Di[ai * numOps + (ai2 + 1)] = gPair;
+        Di[ci * numOps + ai2] = -gPair;
+        Di[ci * numOps + (ai2 + 1)] = -gPair;
       }
     }
   }
@@ -636,7 +654,7 @@ export function buildCavitySystem(rawParams = {}) {
   let modeAngleDeg = 0.0;
   let dynAngleDeg = 0.0;
   let csAngleDeg = 0.0;
-  if (dims.length >= 2) {
+  if (dims.length >= 2 && dims[0].axis === 'x' && dims[1].axis === 'y' && dims[0].trapIndex === dims[1].trapIndex) {
     const dx = dims[0], dy = dims[1];
     const dOmega = dx.Omega - dy.Omega;
     const gDyn = (2.0 * dx.g * dy.g * Delta) / (Delta * Delta + 0.25 * kappa * kappa);
@@ -683,8 +701,16 @@ export function computeCavitySpectraJS(rawParams = {}) {
   const sys = buildCavitySystem(rawParams);
   const p = sys.params;
   const N = Math.max(32, Math.round(p.num_points));
-  const fMin = p.f_min_kHz;
-  const fMax = p.f_max_kHz;
+  let fMin = p.f_min_kHz;
+  let fMax = p.f_max_kHz;
+  if (p.auto_freq && sys.dims.length > 0) {
+    const freqs = sys.dims.map(d => d.Omega / KHZ);
+    const lo = Math.min(...freqs);
+    const hi = Math.max(...freqs);
+    const pad = Math.max(14.0, (hi - lo) * 0.22);
+    fMin = Math.max(2.0, Math.floor(lo - pad));
+    fMax = Math.ceil(hi + pad);
+  }
 
   const f_kHz = new Array(N);
   const S_hh = new Array(N);
@@ -762,7 +788,8 @@ export function computeCavitySpectraJS(rawParams = {}) {
       S_pos[sys.dims[d].label][idx] = psd;
     }
 
-    if (sys.numDims >= 2) {
+    const hasX1Y1 = sys.numDims >= 2 && sys.dims[0].axis === 'x' && sys.dims[1].axis === 'y' && sys.dims[0].trapIndex === sys.dims[1].trapIndex;
+    if (hasX1Y1) {
       let csdRe = 0.0;
       for (let j = 0; j < n; j++) {
         const c = sys.cin[j];
