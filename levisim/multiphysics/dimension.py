@@ -175,6 +175,13 @@ class Dimension:
                 self.gxz = self.mech_mech_coupling('xz')
                 self.gyz = self.mech_mech_coupling('yz')
 
+        if self.gxy is None:
+            self.gxy = 0.0
+        if self.gxz is None:
+            self.gxz = 0.0
+        if self.gyz is None:
+            self.gyz = 0.0
+
         # NOTE: the signs of the couplings are not fixed. For red detuning (Δ < 0), 0 ≤ θ ≤ π/2 and
         # beads with 0 ≤ Φ ≤ π/2 they are gx, gy, gxy, gxz, gyz ≤ 0 and gz ≥ 0 (this used to be
         # asserted), but gx, gy ∝ -sin(Φ), gz ∝ cos(Φ), gxy ∝ -A0·cos(Φ) and gxz, gyz ∝ -P0·sin(Φ) with
@@ -242,7 +249,11 @@ class Dimension:
         # [·]
         ħΩ = ħ * self.Ω
         kBT = kB * self.T
-        self.noise_phonons_exact = (np.exp(ħΩ / kBT) - 1)**(-1)
+        if kBT <= 0:
+            self.noise_phonons_exact = 0.0
+        else:
+            x = ħΩ / kBT
+            self.noise_phonons_exact = 0.0 if x > 700 else 1.0 / np.expm1(x)
         self.noise_phonons_approx = kBT / ħΩ
 
         # NOTE: this is the standard weak-coupling sideband-cooling (optical damping) rate,
@@ -722,10 +733,7 @@ class Dimension:
         return self.multitrap.cavity.χC(ω) * np.sum([
             dim.g**2
             * dim.μm(ω)
-            # NOTE: changing this -2j to 2j means the definition of N_2 with H_dag_2 (and hence U_dag_2)
-            # lines up with the other N_2 definitions.
-            # I don't know why the usual 1j to -1j rule for Hermitian conjugation doesn't work here...
-            * (1 - np.exp(-2j * (self.φ_coupling - dim.φ_coupling)))
+            * (1 - np.exp(2j * (self.φ_coupling - dim.φ_coupling)))
             for dim in self.all_dimensions_in_other_traps
         ])
 

@@ -58,18 +58,16 @@ KICKS_DATA_PATH_ROOT = '/Users/julian/Downloads/jon-kick-data/Kicksforcalibratio
 def save_variable_to_pickle(variable, save_name='default.pickle'):
     """ Save any given python variable to a binary file """
     logger.info('Saving variable to "{}"', save_name)
-    file = open(save_name, 'wb')  # 'wb' = write binary
-    pickle.dump(variable, file)
-    file.close()
+    with open(save_name, 'wb') as file:  # 'wb' = write binary
+        pickle.dump(variable, file)
     return
 
 
 def load_variable_from_pickle(save_name):
     """ Load any previously saved python variable from a binary file """
     logger.debug('Loading variable from "{}"', save_name)
-    file = open(save_name, 'rb')  # 'rb' = read binary
-    variable = pickle.load(file)
-    file.close()
+    with open(save_name, 'rb') as file:  # 'rb' = read binary
+        variable = pickle.load(file)
     return variable
 
 
@@ -121,6 +119,9 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
         logger.debug('Making a {} kHz linewidth IIR peak filter, centred at {} kHz (Q = {})', bandwidth / kiloHz, centre_freq / kiloHz, Q_factor)
         b, a = scipy.signal.iirpeak(centre_freq, Q_factor, fs=2*Nyquist_freq)
         sos = scipy.signal.tf2sos(b, a)
+
+    else:
+        raise ValueError(f"Unknown filter_type {filter_type!r}; expected 'butter' or 'iirpeak'")
 
     if plot:
         # https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.iirpeak.html#scipy.signal.iirpeak
@@ -266,8 +267,8 @@ def find_kicks(
     # arg partition sorts lowest to highest by default so make all the values negative
     kick_indices = np.argpartition(-kick_trace.values, n)[:n]
 
-    # doing the diff means even if the voltage kick is negative, it should be picked out by this sorting
-    kick_indices_2 = np.argpartition(np.diff(-kick_trace.values), n)[:n]
+    # doing the abs diff means even if the voltage kick is negative, it is picked out by this sorting
+    kick_indices_2 = np.argpartition(-np.abs(np.diff(kick_trace.values)), n)[:n]
 
     # cross-check the two index sets: a real kick should be found by both methods within a few samples
     # (the steepest rise sits just before the maximum); detections found by only one are suspect
@@ -290,7 +291,7 @@ def find_kicks(
         # plt.plot(max(kick_data.time.get_array()), 0, '-')
         plt.plot(np.max(kick_trace.time_array), 0, '-')
         plt.plot(kick_times, kick_voltages, 'x', label='max-to-min sorting')
-        plt.plot(kick_times_2, kick_voltages, 'x', label='min-to-max sorting of the diffs' )
+        plt.plot(kick_times_2, kick_trace.values[kick_indices_2], 'x', label='max-to-min sorting of the abs diffs')
         plt.title(f'Looking for {n} kicks...')
         plt.legend()
         plt.show()

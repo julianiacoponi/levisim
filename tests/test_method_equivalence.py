@@ -123,3 +123,69 @@ def test_analytic_position_psds_agree_with_the_rest(make_mtrap, system):
     mtrap = build(make_mtrap, system, load_in_power_series=False)
     methods = [ANALYTIC_INSIDE, ANALYTIC_OUTPUT, LAM, NUMERICAL_H]
     assert_arrays_agree(mtrap, position_psd_arrays(mtrap, methods))
+
+
+def test_tnt_cache_not_mutated_by_zpf_scaled_false(make_mtrap):
+    """Calling all_position_power_spectra(TNT_LAM, zpf_scaled=False) must not mutate the cached array"""
+    mtrap = build(make_mtrap, '1×2', load_in_power_series=False)
+    psd_zpf_1, _ = mtrap.all_position_power_spectra(TNT_LAM, zpf_scaled=True)
+    psd_zpf_1_copy = psd_zpf_1.copy()
+    psd_m2, _ = mtrap.all_position_power_spectra(TNT_LAM, zpf_scaled=False)
+    psd_zpf_2, _ = mtrap.all_position_power_spectra(TNT_LAM, zpf_scaled=True)
+
+    np.testing.assert_array_equal(psd_zpf_2, psd_zpf_1_copy)
+    for dd, dim in enumerate(mtrap.dimensions.values()):
+        np.testing.assert_allclose(psd_m2[:, dd], psd_zpf_1_copy[:, dd] * dim.zpf**2, rtol=1e-14, atol=0)
+
+
+def test_1d_hybridisation_matches_lam_to_machine_precision(make_mtrap):
+    """1×1 NUMERICAL_HYBRIDISATION and POWER_SERIES_HYBRIDISATION match LAM (no 1D squeeze collapse)"""
+    mtrap = build(make_mtrap, '1×1', load_in_power_series=False, generate_power_series=True)
+    ω = 300 * kHz
+    pos_lam = mtrap.hybridised_positions(LAM, ω)
+    pos_num = mtrap.hybridised_positions(NUMERICAL_H, ω)
+    pos_ps = mtrap.hybridised_positions(POWER_SERIES_H, ω)
+    assert pos_num.shape == (1, mtrap.num_operators)
+    assert pos_ps.shape == (1, mtrap.num_operators)
+    np.testing.assert_allclose(pos_num, pos_lam, rtol=1e-13, atol=1e-15)
+    np.testing.assert_allclose(pos_ps, pos_lam, rtol=1e-13, atol=1e-15)
+
+    for method in (NUMERICAL_H, POWER_SERIES_H):
+        np.testing.assert_allclose(
+            mtrap.position_power_spectrum('x1', method),
+            mtrap.position_power_spectrum('x1', LAM),
+            rtol=1e-12, atol=0,
+        )
+        np.testing.assert_allclose(
+            mtrap.homodyne_spectrum(method),
+            mtrap.homodyne_spectrum(LAM),
+            rtol=1e-12, atol=0,
+        )
+        np.testing.assert_allclose(
+            mtrap.heterodyne_spectrum(method),
+            mtrap.heterodyne_spectrum(LAM),
+            rtol=1e-12, atol=0,
+        )
+
+
+def test_uncoupled_gbar_zero_analytic_matches_lam(make_mtrap):
+    """When gbar == 0 (all g_j = 0), ANALYTIC_INSIDE and ANALYTIC_OUTPUT match LAM without NaNs"""
+    uncoupled = {
+        **OFF_NODE_toy_params_pairs,
+        'toy_gx': 0.0,
+        'toy_gy': 0.0,
+        'toy_gz': 0.0,
+    }
+    mtrap = make_mtrap('2×2', ω_range=OMEGA_RANGE, toy_params=uncoupled, load_in_power_series=False)
+    assert mtrap.gbar == 0.0
+    for method in (ANALYTIC_INSIDE, ANALYTIC_OUTPUT):
+        hom = mtrap.homodyne_spectrum(method)
+        het = mtrap.heterodyne_spectrum(method)
+        psd, _ = mtrap.all_position_power_spectra(method)
+        assert np.all(np.isfinite(hom))
+        assert np.all(np.isfinite(het))
+        assert np.all(np.isfinite(psd))
+        np.testing.assert_allclose(hom, mtrap.homodyne_spectrum(LAM), rtol=1e-12, atol=1e-15)
+        np.testing.assert_allclose(het, mtrap.heterodyne_spectrum(LAM), rtol=1e-12, atol=1e-15)
+        psd_lam, _ = mtrap.all_position_power_spectra(LAM)
+        np.testing.assert_allclose(psd, psd_lam, rtol=1e-12, atol=0)

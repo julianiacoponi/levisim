@@ -115,6 +115,11 @@ def thresholds_for_difficulty_level(difficulty_level):
         case 'very hard':
             logger.debug('🤬 Setting difficulty_level={!r}', difficulty_level)
             return (0.005, 1e-12, 0.1)
+        case _:
+            raise ValueError(
+                f"Unknown difficulty_level {difficulty_level!r}; "
+                "expected one of 'very easy', 'easy', 'hard', 'very hard'"
+            )
 
 
 # --------------------------------------------------------------------------------------------------
@@ -160,6 +165,8 @@ def verify_equivalence_of_spectrum_calculation_methods(mtrap, spectrum_types, me
 
     all_image_dicts = {}
     all_values_dict = {}
+    psd_vals = None
+    psd_zpf_scaled = kwargs.get('zpf_scaled', True)
     with tempfile.TemporaryDirectory() as tmpdir:
         for spectrum_type in spectrum_types:
             all_image_dicts[spectrum_type] = {}
@@ -187,6 +194,8 @@ def verify_equivalence_of_spectrum_calculation_methods(mtrap, spectrum_types, me
                         label = get_latex_labels(mtrap, PSD=True)
                         zpf_scaled = kwargs.get('zpf_scaled', True)
                         vals, _ = mtrap.all_position_power_spectra(method, zpf_scaled=zpf_scaled)
+                        psd_vals = vals
+                        psd_zpf_scaled = zpf_scaled
                         ylabel = '[phonons/Hz]' if zpf_scaled else '[m²/Hz]'
                         ylims = kwargs.get('ylims', (1e-9, 1e6))
 
@@ -251,10 +260,12 @@ def verify_equivalence_of_spectrum_calculation_methods(mtrap, spectrum_types, me
 
         logger.success('🎉 All spectrum calculation methods are equivalent for {}', mtrap)
 
-    if kwargs.get('return_PSD_temperatures', False) and spectrum_type == SpectrumType.POSITION_PSD:
+    if kwargs.get('return_PSD_temperatures', False) and psd_vals is not None:
         temperatures = {}
         for ii, label in enumerate(mtrap.labels):
-            temperatures[label] = calculate_temperature_from_position_PSD(mtrap, vals, ii, label)
+            temperatures[label] = calculate_temperature_from_position_PSD(
+                mtrap, psd_vals, ii, label, zpf_scaled=psd_zpf_scaled,
+            )
         return temperatures
 
 
@@ -344,7 +355,7 @@ def assert_images_agree_within_errant_pixels(image_dict, **kwargs):
     for pair in itertools.combinations(image_names, 2):
         image_A, image_B = image_dict[pair[0]], image_dict[pair[1]]
         # greyscale image diff
-        greyscale_image_diff = cv2.cvtColor(cv2.subtract(image_A, image_B), cv2.COLOR_BGR2GRAY)
+        greyscale_image_diff = cv2.cvtColor(cv2.absdiff(image_A, image_B), cv2.COLOR_BGR2GRAY)
         errant_pixels = cv2.countNonZero(greyscale_image_diff)
         success = errant_pixels == 0
 
@@ -400,8 +411,9 @@ def assert_images_agree_within_errant_pixels(image_dict, **kwargs):
 
     # show table if there is a failure or on total success if this kwarg is present
     if kwargs.get('show_pass_fail_matrix_on_success', overall_failure):
-        title = 'PASS/FAIL matrix for\nerrant pixel check in image diffs'
-        plot_pass_fail_matrix(pass_fail_matrix, image_names, **kwargs)
+        plot_kwargs = {**kwargs}
+        plot_kwargs.setdefault('pass_fail_matrix_title', 'PASS/FAIL matrix for\nerrant pixel check in image diffs')
+        plot_pass_fail_matrix(pass_fail_matrix, image_names, **plot_kwargs)
 
     if overall_failure:
         logger.error('🏴‍☠️ Image diff failure present!\n{}', image_diff_results_by_image_pair)
@@ -443,7 +455,12 @@ def assert_arrays_agree_within_threshold(mtrap, array_dict, **kwargs):
     for pair in itertools.combinations(array_names, 2):
         array_A, array_B = array_dict[pair[0]], array_dict[pair[1]]
         diffs = array_B - array_A
-        abs_relative_diffs = np.abs(diffs) / np.abs(array_A)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            abs_relative_diffs = np.where(
+                np.abs(array_A) > 0,
+                np.abs(diffs) / np.abs(array_A),
+                np.where(np.abs(diffs) == 0, 0.0, np.inf),
+            )
 
         failed_points = abs_relative_diffs[abs_relative_diffs > relative_diff_threshold]
         num_failed_points = len(failed_points)
@@ -876,32 +893,36 @@ def visualise_two_noise_component_calculation_methods_over_entire_spectrum(
     HD_ω_step = np.abs(HD_ω_range[1] - HD_ω_range[0])
     SD_ω_step = np.abs(SD_ω_range[1] - SD_ω_range[0])
 
-    ω_range = -HD_ω_range
-    mtrap.ω_range = ω_range
-    vals_A = HD_minus_vals_A[:, dim_index, noise_index]
-    vals_B = HD_minus_vals_B[:, dim_index, noise_index]
-    HD_minus_xlims = np.min(ω_range) / kHz, np.max(ω_range) / kHz
-    HD_minus_ylim = 1.2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
-    HD_minus_ylims = -HD_minus_ylim, +HD_minus_ylim
-    HD_minus_log_ylims = 1e-2 * min(np.abs(vals_A).min(), np.abs(vals_B).min()), 1e2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+    original_ω_range = mtrap.ω_range
+    try:
+        ω_range = -HD_ω_range
+        mtrap.ω_range = ω_range
+        vals_A = HD_minus_vals_A[:, dim_index, noise_index]
+        vals_B = HD_minus_vals_B[:, dim_index, noise_index]
+        HD_minus_xlims = np.min(ω_range) / kHz, np.max(ω_range) / kHz
+        HD_minus_ylim = 1.2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+        HD_minus_ylims = -HD_minus_ylim, +HD_minus_ylim
+        HD_minus_log_ylims = 1e-2 * min(np.abs(vals_A).min(), np.abs(vals_B).min()), 1e2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
 
-    ω_range = SD_ω_range
-    mtrap.ω_range = ω_range
-    vals_A = SD_vals_A[:, dim_index, noise_index]
-    vals_B = SD_vals_B[:, dim_index, noise_index]
-    SD_xlims = np.min(ω_range) / kHz, np.max(ω_range) / kHz
-    SD_ylim = 1.2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
-    SD_ylims = -SD_ylim, +SD_ylim
-    SD_log_ylims = 1e-2 * min(np.abs(vals_A).min(), np.abs(vals_B).min()), 1e2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+        ω_range = SD_ω_range
+        mtrap.ω_range = ω_range
+        vals_A = SD_vals_A[:, dim_index, noise_index]
+        vals_B = SD_vals_B[:, dim_index, noise_index]
+        SD_xlims = np.min(ω_range) / kHz, np.max(ω_range) / kHz
+        SD_ylim = 1.2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+        SD_ylims = -SD_ylim, +SD_ylim
+        SD_log_ylims = 1e-2 * min(np.abs(vals_A).min(), np.abs(vals_B).min()), 1e2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
 
-    ω_range = HD_ω_range
-    mtrap.ω_range = ω_range
-    vals_A = HD_plus_vals_A[:, dim_index, noise_index]
-    vals_B = HD_plus_vals_B[:, dim_index, noise_index]
-    HD_plus_xlims = np.min(ω_range) / kHz, np.max(ω_range) / kHz
-    HD_plus_ylim = 1.2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
-    HD_plus_ylims = -HD_plus_ylim, +HD_plus_ylim
-    HD_plus_log_ylims = 1e-2 * min(np.abs(vals_A).min(), np.abs(vals_B).min()), 1e2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+        ω_range = HD_ω_range
+        mtrap.ω_range = ω_range
+        vals_A = HD_plus_vals_A[:, dim_index, noise_index]
+        vals_B = HD_plus_vals_B[:, dim_index, noise_index]
+        HD_plus_xlims = np.min(ω_range) / kHz, np.max(ω_range) / kHz
+        HD_plus_ylim = 1.2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+        HD_plus_ylims = -HD_plus_ylim, +HD_plus_ylim
+        HD_plus_log_ylims = 1e-2 * min(np.abs(vals_A).min(), np.abs(vals_B).min()), 1e2 * max(np.abs(vals_A).max(), np.abs(vals_B).max())
+    finally:
+        mtrap.ω_range = original_ω_range
 
     all_log_ylims = *HD_minus_log_ylims, *SD_log_ylims, *HD_plus_log_ylims
     overall_log_ylims = min(*all_log_ylims), max(*all_log_ylims)
@@ -1019,7 +1040,7 @@ def visualise_two_noise_component_calculation_methods_over_entire_spectrum(
     ax.set_xlabel('Frequency [kHz]')
     ax.set_xlim(*xlims), ax.set_ylim(*ylims)
     ax.hlines(0, *xlims, color=black, alpha=0.1)
-    ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $-\Omega_j$', color=black, alpha=0.1, ls='--')
+    ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $+\Omega_j$', color=black, alpha=0.1, ls='--')
     ax.plot(ω_range / kHz, np.real(vals_A), label=f'Re[{repr(method_A)}]', color=blue)
     ax.plot(ω_range / kHz, np.real(vals_B), label=f'Re[{repr(method_B)}]', color=blue, ls='--', lw=2)
     ax.plot(ω_range / kHz, np.imag(vals_A), label=f'Im[{repr(method_A)}]', color=orange)
@@ -1034,7 +1055,7 @@ def visualise_two_noise_component_calculation_methods_over_entire_spectrum(
     ax.hlines(0, *xlims, color=black, alpha=0.1)
     if log:
         ax.set_ylim(*overall_log_ylims)
-        ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *overall_log_ylims, label=r'All -$\Omega_j$', color=black, alpha=0.1, ls='--')
+        ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *overall_log_ylims, label=r'All $+\Omega_j$', color=black, alpha=0.1, ls='--')
         ax.set_yscale('log')
     else:
         ax.set_ylim(*ylims)
@@ -1078,7 +1099,12 @@ def visualise_relative_difference_of_two_arrays(
     legend_kwargs = dict(loc='upper center', prop=dict(size=8))
 
     diffs = array_B - array_A
-    abs_relative_diffs = np.abs(diffs) / np.abs(array_A)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        abs_relative_diffs = np.where(
+            np.abs(array_A) > 0,
+            np.abs(diffs) / np.abs(array_A),
+            np.where(np.abs(diffs) == 0, 0.0, np.inf),
+        )
 
     # NOTE: only plot absolute values as complex parts seem to mimic
     # abs_real_relative_diff = np.abs(np.real(diffs) / np.real(array_A))
@@ -1212,7 +1238,7 @@ def greyscale_diff(image_A, image_B):
     Convert the diff of two images into greyscale
     """
     _require_cv2()
-    return cv2.cvtColor(cv2.subtract(image_A, image_B), cv2.COLOR_BGR2GRAY)
+    return cv2.cvtColor(cv2.absdiff(image_A, image_B), cv2.COLOR_BGR2GRAY)
 
 
 def delete_local_png_files(paths=None):
@@ -1231,7 +1257,7 @@ def delete_local_png_files(paths=None):
                 logger.error('Could not delete {}: {}', file, exception)
 
 
-def calculate_temperature_from_position_PSD(mtrap, vals, ii, label):
+def calculate_temperature_from_position_PSD(mtrap, vals, ii, label, zpf_scaled=True):
     """
     Calculates the temperature from the PSD via two methods:
 
@@ -1241,12 +1267,19 @@ def calculate_temperature_from_position_PSD(mtrap, vals, ii, label):
     jn = mtrap.dimensions[label]
     ħΩ = ħ * jn.Ω
 
-    SQQ_area = np.trapezoid(vals[:, ii], mtrap.ω_range / Hz)
+    sidedness_factor = 2.0 if np.min(mtrap.ω_range) >= 0 else 1.0
+    area = sidedness_factor * np.trapezoid(vals[:, ii], mtrap.ω_range / Hz)
+    if zpf_scaled:
+        SQQ_area = area
+        q_variance = SQQ_area * jn.zpf**2
+    else:
+        q_variance = area
+        SQQ_area = q_variance / jn.zpf**2
+
     njn = 0.5 * (SQQ_area - 1)
     T_via_phonons = njn * ħΩ / kB
 
     eqp_f = jn.m * jn.Ω**2 / kB
-    q_variance = SQQ_area * jn.zpf**2
     T_via_variance = eqp_f * q_variance
     logger.debug(
         'n{} = {:.6f} phonons; T{} via phonons = {:.6e} K, via variance = {:.6e} K',
@@ -1373,6 +1406,7 @@ def find_resonances(ω_range, values):
     """
     Find resonance peaks and frequencies
     """
+    import scipy.signal
     resonance_indices = scipy.signal.find_peaks(values)[0]
     ω_peaks = ω_range[resonance_indices]
     peak_values = values[resonance_indices]

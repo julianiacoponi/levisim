@@ -156,3 +156,52 @@ def test_ensemble_argument_checks():
         SpectralDensityEstimate([WhiteSource(), other], 'aa', num_segments=4)
     lean = SpectralDensityEstimate([WhiteSource(), WhiteSource(seed=1)], 'aa', num_segments=4, keep_segments=False)
     assert lean.fft_per_segment_A is None and lean.SDs_per_segment is None
+
+
+def test_parseval_non_divisible_num_samples():
+    """When num_samples is not divisible by num_samples_per_segment, segment_time = m*Δt preserves Parseval"""
+    src = WhiteSource(seed=42)
+    # 2**16 = 65536 is not divisible by 300 (65536 // 300 = 218 segments, 136 leftover samples)
+    est = SpectralDensityEstimate(src, 'aa', num_samples_per_segment=300, one_sided=False)
+    assert est.num_segments == 65536 // 300
+    assert est.segment_time == pytest.approx(300 * Δt, rel=1e-14)
+    assert est.Δf == pytest.approx(1.0 / (300 * Δt), rel=1e-14)
+    used = src.traces['a'].values[:est.num_segments * est.num_samples_per_segment]
+    assert np.sum(np.real(est.values)) * est.Δf == pytest.approx(np.mean(used**2), rel=1e-12)
+
+
+def test_odd_num_samples_per_segment_monotonicity_and_parseval():
+    """Odd segment lengths produce strictly monotonic two-sided freq_range and exact Parseval for both sides"""
+    src = WhiteSource(seed=7)
+    m = 255  # odd
+    two = SpectralDensityEstimate(src, 'aa', num_samples_per_segment=m, one_sided=False)
+    one = SpectralDensityEstimate(src, 'aa', num_samples_per_segment=m, one_sided=True)
+
+    # Two-sided frequency grid must be strictly increasing with DC at halfway_index
+    assert np.all(np.diff(two.freq_range) > 0)
+    assert two.freq_range[two.halfway_index] == 0.0
+    assert np.allclose(np.diff(two.freq_range), two.Δf, rtol=1e-12)
+
+    # One-sided must include the (m-1)/2 bin and match the non-negative half of two-sided
+    assert len(one.freq_range) == (m + 1) // 2
+    assert np.all(np.diff(one.freq_range) > 0)
+    assert np.allclose(one.freq_range, two.freq_range[two.halfway_index:], rtol=1e-12)
+    assert one.values[0] == pytest.approx(two.values[two.halfway_index], rel=1e-12)
+    assert np.allclose(one.values[1:], 2 * two.values[two.halfway_index + 1:], rtol=1e-12)
+
+    # Exact Parseval for both two-sided and one-sided (odd m has no unpaired Nyquist bin)
+    used = src.traces['a'].values[:two.num_segments * m]
+    expected_ms = np.mean(used**2)
+    assert np.sum(np.real(two.values)) * two.Δf == pytest.approx(expected_ms, rel=1e-12)
+    assert np.sum(np.real(one.values)) * one.Δf == pytest.approx(expected_ms, rel=1e-12)
+
+
+@pytest.mark.parametrize('one_sided', [True, False])
+def test_SDs_per_segment_normalised_to_match_values(source, one_sided):
+    """Per-segment SDs are normalised in [A][B]/Hz so their mean equals self.values"""
+    est = SpectralDensityEstimate(source, 'aa', num_segments=16, one_sided=one_sided)
+    np.testing.assert_allclose(np.mean(est.SDs_per_segment, axis=0), est.values, rtol=1e-12, atol=1e-25)
+    # Ensemble average across (members, segments)
+    members = [WhiteSource(seed=s) for s in range(3)]
+    ens = SpectralDensityEstimate(members, 'ab', num_segments=8, one_sided=one_sided)
+    np.testing.assert_allclose(np.mean(ens.SDs_per_segment, axis=(0, 1)), ens.values, rtol=1e-12, atol=1e-25)

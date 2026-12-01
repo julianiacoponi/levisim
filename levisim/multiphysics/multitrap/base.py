@@ -2295,8 +2295,8 @@ class MultiTrapBase:
             heterodyne_value = self.noise_vector_to_power_spectrum(heterodyne_noise_vector_value)
 
             # the value is allowed to be 'broken' < 1 if using the lower order approximations...
-            if method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION and self.evaluation_order != self.num_dimensions:
-                assert heterodyne_value >= 1, f'{heterodyne_value=} < 1 - this should never happen since 1 is the shot noise limit!'
+            if method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION or self.evaluation_order == self.num_dimensions:
+                assert heterodyne_value >= 1 - 1e-12, f'{heterodyne_value=} < 1 - this should never happen since 1 is the shot noise limit!'
 
             homodyne_spectrum.append(homodyne_value)
             heterodyne_spectrum.append(heterodyne_value)
@@ -2326,7 +2326,7 @@ class MultiTrapBase:
 
         if method == QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL:
             # NOTE: this is the only valid place for the TNT method
-            psd_array = self.position_power_spectra_array
+            psd_array = self.position_power_spectra_array.copy()
 
         else:
             num_ω_points = len(self.ω_range)
@@ -2387,7 +2387,7 @@ class MultiTrapBase:
 
         csd = []
         for ω in self.ω_range:
-            if method.is_analytic or method == QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION:
+            if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
                 position_A = self.hybridised_position_noise_vector(label_A, method, ω)
                 position_B = self.hybridised_position_noise_vector(label_B, method, ω)
             else:

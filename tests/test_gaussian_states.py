@@ -127,13 +127,14 @@ def test_hillery_zubairy_ratio_of_two_mode_squeezed_vacuum():
 
 
 def test_phase_averaging_destroys_pair_correlations():
-    """Without a phase reference a two-mode squeezed state is only classically correlated"""
+    """Without a phase reference a two-mode squeezed state loses all second-order correlations"""
     V = two_mode_squeezed_vacuum(0.8)
     V_averaged = common_phase_averaged(V)
     N, M = phonon_moments(V_averaged)
     assert np.isclose(M[0, 1], 0)
     assert not is_entangled(V_averaged)
-    assert mutual_information(V_averaged) > 0
+    # TMSV has N[0, 1] = 0, so averaging out M[0, 1] leaves a diagonal covariance matrix (Gaussian MI = 0)
+    assert np.isclose(mutual_information(V_averaged), 0.0, atol=1e-12)
 
 
 @pytest.mark.parametrize('ratio', [1.117, 3.0])
@@ -175,3 +176,92 @@ def test_optimised_duan_and_hillery_zubairy_are_the_same_test():
         ppt_only += is_entangled(V) and hz <= 1
     assert agree >= 20
     assert ppt_only > 0
+
+
+def test_gaussian_discord_pure_measured_mode_is_zero():
+    """Pure measured mode (B = det(β) = 1) must return 0.0, not NaN from 0/0"""
+    assert gaussian_discord(np.eye(4)) == 0.0
+    assert gaussian_discord(np.eye(4), measured_mode=0) == 0.0
+    # thermal mode 0 + vacuum mode 1 (measured_mode=1 is pure)
+    V_th_vac = thermal_covariance([2.5, 0.0])
+    assert gaussian_discord(V_th_vac, measured_mode=1) == 0.0
+    assert gaussian_discord(V_th_vac, measured_mode=0) == 0.0
+    # squeezed vacuum (still pure, det β = 1) + thermal mode
+    V_sq_th = np.zeros((4, 4))
+    V_sq_th[:2, :2] = thermal_covariance([1.5])
+    V_sq_th[2:, 2:] = single_mode_squeezed(0.9)
+    assert gaussian_discord(V_sq_th, measured_mode=1) == 0.0
+
+
+def test_is_physical_rejects_off_diagonal_heisenberg_violation():
+    """
+    A symmetric positive-definite matrix whose single-mode blocks satisfy det(V_k) >= 1
+    can still violate V + iΩ >= 0 via off-diagonal correlations; is_physical must reject it.
+    """
+    # Each diagonal block is 2*I_2 (det = 4 >= 1), and eigenvalues of V are 2 ± 1.5 > 0,
+    # so V is SPD, yet X1 - X2 has variance 2 + 2 - 3 = 1 and P1 + P2 has variance 2 + 2 - 3 = 1
+    # wait: make correlation 1.8 so eigenvalues of V are 2 ± 1.8 = 0.2, 3.8 (still SPD!),
+    # while the symplectic eigenvalue drops to sqrt(0.2 * 0.2) = 0.2 < 1.
+    c = 1.8
+    V = np.array([
+        [2.0, 0.0, c, 0.0],
+        [0.0, 2.0, 0.0, -c],
+        [c, 0.0, 2.0, 0.0],
+        [0.0, -c, 0.0, 2.0],
+    ])
+    assert np.min(np.linalg.eigvalsh(V)) > 0
+    assert np.linalg.det(V[:2, :2]) >= 1 and np.linalg.det(V[2:, 2:]) >= 1
+    assert symplectic_eigenvalues(V).min() < 1.0
+    assert not is_physical(V)
+
+
+def test_three_mode_gaussian_state_invariants():
+    """N=3 Gaussian state: physicality, symplectic spectrum, reduced states, and bipartition E_N"""
+    from levisim.analysis.gaussian_states import direct_sum
+    r = 0.6
+    V_3 = direct_sum(two_mode_squeezed_vacuum(r), thermal_covariance([1.5]))
+    assert is_physical(V_3)
+    ν = symplectic_eigenvalues(V_3)
+    assert len(ν) == 3
+    assert np.allclose(ν, [1.0, 1.0, 4.0])
+    assert np.isclose(purity(V_3), 1 / 4.0)
+    assert np.isclose(log_negativity(V_3, modes=(0,)), 2 * r)
+    assert np.isclose(log_negativity(V_3, modes=(2,)), 0.0)
+    assert np.isclose(log_negativity(V_3, modes=(0, 1)), 0.0)
+    # Mix modes 1 and 2 with a 50:50 beam splitter so mode 2 shares the entanglement
+    s = 1 / np.sqrt(2)
+    I2 = np.eye(2)
+    BS_12 = np.block([
+        [I2, np.zeros((2, 2)), np.zeros((2, 2))],
+        [np.zeros((2, 2)), s * I2, s * I2],
+        [np.zeros((2, 2)), s * I2, -s * I2],
+    ])
+    V_mixed = BS_12 @ V_3 @ BS_12.T
+    assert is_physical(V_mixed)
+    assert np.allclose(symplectic_eigenvalues(V_mixed), ν)
+    assert np.isclose(von_neumann_entropy(V_mixed), von_neumann_entropy(V_3))
+    assert np.isclose(log_negativity(V_mixed, modes=(0,)), 2 * r)
+
+
+def test_evolve_covariance_preserves_symplectic_invariants_under_unitary_drift():
+    """Under Hamiltonian (symplectic) drift with D=0, covariance_evolution preserves ν_k and purity"""
+    from levisim.multiphysics.covariance import covariance_evolution
+    # Two coupled harmonic oscillators: H = ½(Ω1(X1²+P1²) + Ω2(X2²+P2²)) + g X1 X2
+    # Hamilton's equations du/dt = A u with A Ω + Ω A^T = 0
+    Ω1, Ω2, g = 1.3, 2.1, 0.4
+    A = np.array([
+        [0.0, Ω1, 0.0, 0.0],
+        [-Ω1, 0.0, -g, 0.0],
+        [0.0, 0.0, 0.0, Ω2],
+        [-g, 0.0, -Ω2, 0.0],
+    ])
+    D = np.zeros((4, 4))
+    V0 = beam_splitter(np.diag([np.exp(-0.8), np.exp(0.8), 3.0, 3.0]))
+    ν0 = symplectic_eigenvalues(V0)
+    p0 = purity(V0)
+    times = np.linspace(0.0, 5.0, 11)
+    trajectory = covariance_evolution(A, D, V0, times)
+    for V_t in trajectory:
+        assert is_physical(V_t)
+        assert np.allclose(symplectic_eigenvalues(V_t), ν0, rtol=1e-11, atol=1e-12)
+        assert np.isclose(purity(V_t), p0, rtol=1e-11)

@@ -97,8 +97,13 @@ class HybridisationMixin:
         self.generate_power_series = kwargs.get('generate_power_series', False)
 
         if self.load_in_power_series:
-            N, d = self.num_traps, self.Cartesian_axes_per_trap
-            n , max_order = N * d, self.max_order
+            N = self.num_traps
+            d = (
+                self.Cartesian_axes_per_trap
+                if isinstance(self.Cartesian_axes_per_trap, (int, np.integer))
+                else len(self.Cartesian_axes_per_trap)
+            )
+            n, max_order = self.num_dimensions, self.max_order
             filename = f'{n}D_{N}x{d}_up_to_{max_order}.pickle'
             power_series_file_path = find_power_series_file(filename, kwargs.get('power_series_dir'))
             logger.info('Loading the {}D power series up to order {} from {}', n, max_order, filename)
@@ -382,8 +387,7 @@ class HybridisationMixin:
         `self.labels`.
         """
         hybrid_positions = self.hybridisation_matrix(method, ω) @ self.x1D_noise_vector(ω)
-        # https://stackoverflow.com/questions/3337301/numpy-matrix-to-array#3338368
-        return np.squeeze(np.asarray(hybrid_positions))
+        return np.asarray(hybrid_positions)
 
     def power_series_position_noise_vector(self, label, ω):
         """
