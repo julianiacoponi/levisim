@@ -6,7 +6,9 @@
 import {
   DEFAULT_TWEEZER_PARAMS,
   computeTweezerSpectraJS,
+  estimateSpectralDensityJS,
   generateSyntheticEstimate,
+  simulateFreeSpaceTraceJS,
 } from './tweezer_physics.js';
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
@@ -46,6 +48,126 @@ const state = {
 
 let pendingPythonTimer = null;
 let sceneApp = null;
+let lastSpectra = null;
+let liveTraceTimer = null;
+
+const liveTraceState = {
+  enabled: false,
+  len: 220,
+  t_ms: Array.from({ length: 220 }, (_, i) => (i * 0.05)),
+  x_nm: new Array(220).fill(0),
+  y_nm: new Array(220).fill(0),
+  x: 0, y: 0, vx: 0, vy: 0,
+};
+
+const sdeState = {
+  duration_s: 0.10,
+  fs_Hz: 1_000_000,
+  num_segments: 16,
+  overlap: 0.0,
+  num_segments_to_average: 16,
+  window: 'rectangular',
+  subtract_segment_mean: false,
+  one_sided: true,
+  recordedTrace: null,
+  estimateOverlay: null,
+};
+
+function stepLiveTrace(spectra) {
+  if (!spectra || !spectra.telemetry) return;
+  const tel = spectra.telemetry;
+  const p = state.params;
+  // Physical thermal rms in nm
+  const kB = 1.380649e-23;
+  const m = (4 / 3) * Math.PI * Math.pow(p.radius_nm * 1e-9, 3) * 2200;
+  const wx = 2 * Math.PI * tel.fx_kHz * 1e3;
+  const wy = 2 * Math.PI * tel.fy_kHz * 1e3;
+  const sigX_nm = Math.sqrt((kB * Math.max(1e-3, tel.T_eff_x_K)) / (m * wx * wx)) * 1e9;
+  const sigY_nm = Math.sqrt((kB * Math.max(1e-3, tel.T_eff_y_K)) / (m * wy * wy)) * 1e9;
+  const gTotX = Math.max(20, 2 * Math.PI * (p.gamma_fbx_kHz * 1e3 + tel.gamma_th_Hz));
+  const gTotY = Math.max(20, 2 * Math.PI * (p.gamma_fby_kHz * 1e3 + tel.gamma_th_Hz));
+  const dtVis = 2.0e-6;
+  const psi = (p.psi_deg * Math.PI) / 180;
+  const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-9, Math.random()))) * Math.cos(2 * Math.PI * Math.random());
+
+  for (let k = 0; k < 6; k++) {
+    const nd = randn();
+    const dampX = Math.exp(-gTotX * dtVis * 0.5);
+    const dampY = Math.exp(-gTotY * dtVis * 0.5);
+    const kickX = sigX_nm * wx * Math.sqrt(Math.max(0, 1 - dampX * dampX));
+    const kickY = sigY_nm * wy * Math.sqrt(Math.max(0, 1 - dampY * dampY));
+    liveTraceState.vx = liveTraceState.vx * dampX - wx * wx * liveTraceState.x * dtVis
+      + kickX * (randn() + p.beta * Math.cos(psi) * nd) / Math.sqrt(1 + p.beta * p.beta);
+    liveTraceState.vy = liveTraceState.vy * dampY - wy * wy * liveTraceState.y * dtVis
+      + kickY * (randn() + p.beta * Math.sin(psi) * nd) / Math.sqrt(1 + p.beta * p.beta);
+    liveTraceState.x += liveTraceState.vx * dtVis;
+    liveTraceState.y += liveTraceState.vy * dtVis;
+    liveTraceState.x_nm.shift();
+    liveTraceState.x_nm.push(liveTraceState.x);
+    liveTraceState.y_nm.shift();
+    liveTraceState.y_nm.push(liveTraceState.y);
+  }
+}
+
+function recomputeRecordedEstimate() {
+  const rec = sdeState.recordedTrace;
+  if (!rec) return;
+  const opts = {
+    num_segments: sdeState.num_segments,
+    overlap: sdeState.overlap,
+    window: sdeState.window,
+    subtract_segment_mean: sdeState.subtract_segment_mean,
+    num_segments_to_average: sdeState.num_segments_to_average,
+    one_sided: sdeState.one_sided,
+  };
+  const sxx = estimateSpectralDensityJS(rec.x, rec.x, rec.dt, opts);
+  const syy = estimateSpectralDensityJS(rec.y, rec.y, rec.dt, opts);
+  const sxy = estimateSpectralDensityJS(rec.x, rec.y, rec.dt, opts);
+
+  // Sync max segments-to-average slider with actual available segments
+  const navgSl = document.getElementById('sl-sde-navg');
+  if (navgSl) {
+    navgSl.max = sxx.num_segments;
+    if (sdeState.num_segments_to_average > sxx.num_segments) {
+      sdeState.num_segments_to_average = sxx.num_segments;
+    }
+    navgSl.value = sxx.num_segments_to_average;
+  }
+  const navgVal = document.getElementById('val-sde-navg');
+  if (navgVal) navgVal.textContent = `${sxx.num_segments_to_average} / ${sxx.num_segments}`;
+
+  // Slice to display window [f_min, f_max] and downsample slightly for crisp plotting
+  const fMin = state.params.f_min_kHz;
+  const fMax = state.params.f_max_kHz;
+  const fOut = [], sxxOut = [], syyOut = [], cxyOut = [];
+  const inBand = [];
+  for (let i = 0; i < sxx.freq_kHz.length; i++) {
+    const fk = sxx.freq_kHz[i];
+    if (fk >= fMin && fk <= fMax) inBand.push(i);
+  }
+  const stride = Math.max(1, Math.floor(inBand.length / 260));
+  for (let j = 0; j < inBand.length; j += stride) {
+    const i = inBand[j];
+    fOut.push(sxx.freq_kHz[i]);
+    sxxOut.push(Math.max(1e-36, sxx.values_re[i]));
+    syyOut.push(Math.max(1e-36, syy.values_re[i]));
+    cxyOut.push(sxy.values_re[i]);
+  }
+  sdeState.estimateOverlay = {
+    f_kHz: fOut,
+    Sxx: sxxOut,
+    Syy: syyOut,
+    Cxy: cxyOut,
+    meta: sxx,
+  };
+
+  // Update Periodogram estimator readouts
+  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setTxt('ro-sde-df', `${sxx.df_Hz.toFixed(1)} Hz`);
+  setTxt('ro-sde-tavg', `${sxx.segment_time_ms.toFixed(1)} / ${sxx.averaging_time_ms.toFixed(1)} ms`);
+  setTxt('ro-sde-sigx', `${sxx.sigma_nm.toFixed(2)} nm`);
+  setTxt('ro-sde-bw', `${sxx.measurement_bandwidth_Hz.toFixed(2)} Hz`);
+}
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -69,7 +191,8 @@ function buildMonitorPayload(spectra, simDots) {
       { ys: spectra.Szz, label: 'Szz', colorIndex: 3, dashed: true, lineWidth: 2.0 },
     ];
     if (state.showSimulated && simDots) {
-      psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Sxx, label: 'sim', colorIndex: 0, dots: true });
+      const lbl = sdeState.estimateOverlay ? `Est (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'sim';
+      psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Sxx, label: lbl, colorIndex: 0, dots: true });
       psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Syy, label: '', colorIndex: 1, dots: true });
     }
     const maxVal = Math.max(...spectra.Sxx, ...spectra.Syy, 1e-24);
@@ -132,10 +255,40 @@ function buildMonitorPayload(spectra, simDots) {
     });
   }
 
+  if (state.monitorView === 'traces' || liveTraceState.enabled) {
+    const maxXY = Math.max(
+      1.0,
+      ...liveTraceState.x_nm.map(Math.abs),
+      ...liveTraceState.y_nm.map(Math.abs)
+    ) * 1.2;
+    const tracePanel = {
+      title: 'LIVE STOCHASTIC TIME TRACES · x(t), y(t) (nm)',
+      xLabel: 'Time (ms)',
+      yLabel: 'Displacement (nm)',
+      logY: false,
+      zeroLine: true,
+      yMin: -maxXY,
+      yMax: maxXY,
+      xs: liveTraceState.t_ms,
+      refs: [],
+      series: [
+        { ys: liveTraceState.x_nm, label: 'x(t) nm', colorIndex: 0, lineWidth: 2.2 },
+        { ys: liveTraceState.y_nm, label: 'y(t) nm', colorIndex: 1, lineWidth: 2.2 },
+      ],
+    };
+    if (state.monitorView === 'traces') {
+      panels.push(tracePanel);
+    } else if (panels.length >= 2) {
+      panels[1] = tracePanel;
+    } else {
+      panels.push(tracePanel);
+    }
+  }
+
   const engineTag = spectra.engine === 'python-levisim' ? 'PYTHON LEVISIM' : 'LIVE 60 FPS';
   return {
     title: 'LEVISIM · FREE-SPACE OPTICAL TWEEZER (Trap)',
-    spectrogramResetKey: `${state.monitorView}`,
+    spectrogramResetKey: `${state.monitorView}|${liveTraceState.enabled ? 1 : 0}`,
     statusText: engineTag,
     statusColor: spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981',
     footer:
@@ -184,7 +337,8 @@ function syncSlidersFromState() {
 function recomputeAndRender() {
   // Always update instantaneously at 60 FPS with exact JS physics first
   const spectra = computeTweezerSpectraJS(state.params);
-  const simDots = state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
+  lastSpectra = spectra;
+  const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
 
   sceneApp.syncVisuals(state.params, spectra.telemetry);
   sceneApp.monitor.render(buildMonitorPayload(spectra, simDots));
@@ -411,8 +565,123 @@ function initUI() {
     });
   }
 
+  // Live stochastic time-traces ON/OFF toggle + 20 Hz animation pump
+  const syncTraceTimer = () => {
+    const active = liveTraceState.enabled || state.monitorView === 'traces';
+    if (active && !liveTraceTimer) {
+      liveTraceTimer = setInterval(() => {
+        if (!lastSpectra) return;
+        stepLiveTrace(lastSpectra);
+        const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
+        sceneApp.monitor.render(buildMonitorPayload(lastSpectra, simDots), { skipSpectrogramPush: true });
+      }, 55);
+    } else if (!active && liveTraceTimer) {
+      clearInterval(liveTraceTimer);
+      liveTraceTimer = null;
+    }
+  };
+  const btnTraces = document.getElementById('btn-traces');
+  if (btnTraces) {
+    btnTraces.addEventListener('click', () => {
+      liveTraceState.enabled = !liveTraceState.enabled;
+      btnTraces.textContent = liveTraceState.enabled ? 'Traces: ON' : 'Traces: OFF';
+      btnTraces.classList.toggle('active', liveTraceState.enabled);
+      syncTraceTimer();
+      recomputeAndRender();
+    });
+  }
+  document.getElementById('sel-view').addEventListener('change', () => syncTraceTimer());
+
+  // Record Time Trace (T seconds) + Dynamic Periodogram / Welch Estimator controls
+  const slRecDur = document.getElementById('sl-rec-dur');
+  const selRecFs = document.getElementById('sel-rec-fs');
+  const btnRecord = document.getElementById('btn-record-trace');
+  const recStatus = document.getElementById('rec-status');
+  if (slRecDur) {
+    slRecDur.addEventListener('input', (ev) => {
+      sdeState.duration_s = parseFloat(ev.target.value);
+      document.getElementById('val-rec-dur').textContent = `${sdeState.duration_s.toFixed(2)} s`;
+    });
+  }
+  if (selRecFs) {
+    selRecFs.addEventListener('change', (ev) => {
+      sdeState.fs_Hz = parseInt(ev.target.value, 10);
+    });
+  }
+  if (btnRecord) {
+    btnRecord.addEventListener('click', () => {
+      btnRecord.disabled = true;
+      if (recStatus) recStatus.textContent = 'Recording...';
+      setTimeout(() => {
+        sdeState.recordedTrace = simulateFreeSpaceTraceJS(state.params, {
+          duration_s: sdeState.duration_s,
+          fs_Hz: sdeState.fs_Hz,
+          seed: (Date.now() & 0xffffff) || 2026,
+        });
+        state.showSimulated = true;
+        document.getElementById('chk-sim').checked = true;
+        recomputeRecordedEstimate();
+        if (recStatus) recStatus.textContent = `${(sdeState.recordedTrace.num_samples / 1e3).toFixed(0)}k pts`;
+        btnRecord.disabled = false;
+        recomputeAndRender();
+      }, 10);
+    });
+  }
+
+  const updateEstimate = () => {
+    if (!sdeState.recordedTrace) return;
+    recomputeRecordedEstimate();
+    recomputeAndRender();
+  };
+  const slSegs = document.getElementById('sl-sde-segs');
+  if (slSegs) {
+    slSegs.addEventListener('input', (ev) => {
+      sdeState.num_segments = parseInt(ev.target.value, 10);
+      sdeState.num_segments_to_average = sdeState.num_segments;
+      document.getElementById('val-sde-segs').textContent = String(sdeState.num_segments);
+      updateEstimate();
+    });
+  }
+  const slOv = document.getElementById('sl-sde-ov');
+  if (slOv) {
+    slOv.addEventListener('input', (ev) => {
+      const pct = parseInt(ev.target.value, 10);
+      sdeState.overlap = pct / 100;
+      document.getElementById('val-sde-ov').textContent = pct === 0 ? '0% (Bartlett)' : `${pct}% (Welch)`;
+      updateEstimate();
+    });
+  }
+  const slNavg = document.getElementById('sl-sde-navg');
+  if (slNavg) {
+    slNavg.addEventListener('input', (ev) => {
+      sdeState.num_segments_to_average = parseInt(ev.target.value, 10);
+      updateEstimate();
+    });
+  }
+  const selWin = document.getElementById('sel-sde-win');
+  if (selWin) {
+    selWin.addEventListener('change', (ev) => {
+      sdeState.window = ev.target.value;
+      updateEstimate();
+    });
+  }
+  const chkDemean = document.getElementById('chk-sde-demean');
+  if (chkDemean) {
+    chkDemean.addEventListener('change', (ev) => {
+      sdeState.subtract_segment_mean = ev.target.checked;
+      updateEstimate();
+    });
+  }
+  const chkOneSided = document.getElementById('chk-sde-onesided');
+  if (chkOneSided) {
+    chkOneSided.addEventListener('change', (ev) => {
+      sdeState.one_sided = ev.target.checked;
+      updateEstimate();
+    });
+  }
+
   // Expose testing hook for automated visual/physics checks
-  window.__LEVISIM_TWEEZER__ = { state, sceneApp, recomputeAndRender };
+  window.__LEVISIM_TWEEZER__ = { state, sdeState, liveTraceState, sceneApp, recomputeAndRender };
 
   syncSlidersFromState();
   recomputeAndRender();

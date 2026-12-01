@@ -42,9 +42,11 @@
       </select>
       <select id="sel-view" class="pill-select" title="Monitor Spectra">
         <option value="motional" selected>Plots: Motional + Cxy</option>
-        <option value="optical">Plots: Optical (SNU)</option>
+        <option value="optical">Plots: Optical (Shot-Noise Units)</option>
         <option value="both">Plots: Motional + Optical</option>
+        <option value="traces">Plots: Live Traces x(t), y(t)</option>
       </select>
+      <button id="btn-traces" class="pill-btn">Traces: OFF</button>
       <select id="sel-theme" class="pill-select" title="Monitor Screen Theme">
         <option value="rf" selected>Screen: RF Analyzer</option>
         <option value="xmgrace">Screen: levisim xmgrace</option>
@@ -138,6 +140,64 @@
           <span>Overlay Simulated Estimate Dots</span>
           <input id="chk-sim" type="checkbox" checked />
         </label>
+      </div>
+
+      <div class="section">
+        <div class="section-title">
+          <span>Record Time Trace &amp; Periodogram</span>
+          <span id="rec-status" style="font-size:10px;color:var(--emerald)">Ready</span>
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Record Duration T</span><span id="val-rec-dur" class="ctrl-val">0.10 s</span></div>
+          <input id="sl-rec-dur" type="range" min="0.02" max="0.50" step="0.01" value="0.10" />
+        </div>
+        <div class="ctrl" style="display:flex;gap:6px;align-items:center;">
+          <select id="sel-rec-fs" class="pill-select" style="flex:1">
+            <option value="500000">f_s = 500 kHz</option>
+            <option value="1000000" selected>f_s = 1.0 MHz</option>
+            <option value="2000000">f_s = 2.0 MHz</option>
+          </select>
+          <button id="btn-record-trace" class="pill-btn active" style="flex:1;justify-content:center">Record Trace</button>
+        </div>
+
+        <div id="periodogram-box" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);">
+          <div class="ctrl">
+            <div class="ctrl-head"><span class="ctrl-label">Segments (K)</span><span id="val-sde-segs" class="ctrl-val">16</span></div>
+            <input id="sl-sde-segs" type="range" min="1" max="64" step="1" value="16" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span class="ctrl-label">Welch Overlap</span><span id="val-sde-ov" class="ctrl-val">0% (Bartlett)</span></div>
+            <input id="sl-sde-ov" type="range" min="0" max="75" step="25" value="0" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span class="ctrl-label">Segments to Average</span><span id="val-sde-navg" class="ctrl-val">16 / 16</span></div>
+            <input id="sl-sde-navg" type="range" min="1" max="64" step="1" value="16" />
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span class="ctrl-label">Window Function</span></div>
+            <select id="sel-sde-win" class="pill-select" style="width:100%">
+              <option value="rectangular" selected>Rectangular (None · Bartlett default)</option>
+              <option value="hann">Hann</option>
+              <option value="hamming">Hamming</option>
+              <option value="blackmanharris">Blackman-Harris (-92 dB)</option>
+              <option value="flattop">Flat-Top (amplitude accurate)</option>
+            </select>
+          </div>
+          <label class="toggle-row">
+            <span>Subtract Segment Mean</span>
+            <input id="chk-sde-demean" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>One-Sided Spectrum</span>
+            <input id="chk-sde-onesided" type="checkbox" checked />
+          </label>
+          <div class="readout-grid" style="margin-top:6px">
+            <div class="readout-card"><div class="readout-k">&Delta;f (resolution)</div><div id="ro-sde-df" class="readout-v">—</div></div>
+            <div class="readout-card"><div class="readout-k">T<sub>seg</sub> / T<sub>avg</sub></div><div id="ro-sde-tavg" class="readout-v">—</div></div>
+            <div class="readout-card"><div class="readout-k">&sigma;<sub>x</sub> (via Area)</div><div id="ro-sde-sigx" class="readout-v">—</div></div>
+            <div class="readout-card"><div class="readout-k">BW (1/T<sub>avg</sub>)</div><div id="ro-sde-bw" class="readout-v">—</div></div>
+          </div>
+        </div>
       </div>
 
       <div class="section">
