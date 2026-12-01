@@ -327,12 +327,16 @@ def compute_cavity_spectra(params: dict) -> dict:
         raise ValueError(f'mode must be "physical" or "comb", got {mode!r}')
 
     num_traps = int(_float_param(params, 'num_traps', 2, min_value=1, max_value=8))
+    axes_per_trap = int(_float_param(params, 'axes_per_trap', 2, min_value=1, max_value=3))
     delta_kHz = _float_param(params, 'delta_kHz', -450.0, min_value=-2000.0, max_value=1000.0)
     finesse = _float_param(params, 'finesse', 40_000.0, min_value=1_000.0, max_value=500_000.0)
     L_cm = _float_param(params, 'L_cm', 0.96, min_value=0.1, max_value=10.0)
     waist_um = _float_param(params, 'waist_um', 61.0, min_value=10.0, max_value=300.0)
     theta_hom_deg = _float_param(params, 'theta_hom_deg', 45.0, min_value=-180.0, max_value=180.0)
     phi2_deg = _float_param(params, 'phi2_deg', 30.0, min_value=-180.0, max_value=360.0)
+    phi_deg_list = params.get('phi_deg_list')
+    theta_deg_list = params.get('theta_deg_list')
+    auto_freq = bool(params.get('auto_freq', False))
 
     pressure_mbar = _float_param(params, 'pressure_mbar', 1e-6, min_value=1e-10, max_value=1.0)
     temperature_K = _float_param(params, 'temperature_K', 300.0, min_value=1.0, max_value=1000.0)
@@ -359,20 +363,25 @@ def compute_cavity_spectra(params: dict) -> dict:
         comb_mid_kHz = _float_param(params, 'comb_mid_kHz', 300.0, min_value=20.0, max_value=1000.0)
         comb_span_kHz = _float_param(params, 'comb_span_kHz', 100.0, min_value=1.0, max_value=500.0)
         comb_g_kHz = _float_param(params, 'comb_g_kHz', -40.0, min_value=-200.0, max_value=200.0)
-        φn_dict = {n: (phi2_deg * degrees if n == 2 else 0.0) for n in range(1, num_traps + 1)}
+        if isinstance(phi_deg_list, list) and len(phi_deg_list) >= num_traps:
+            φn_dict = {n: float(phi_deg_list[n - 1]) * degrees for n in range(1, num_traps + 1)}
+        else:
+            φn_dict = {n: (phi2_deg * degrees if n == 2 else 0.0) for n in range(1, num_traps + 1)}
+        toy_kw = dict(
+            Ω_model='equal spacing',
+            Ω_mid=comb_mid_kHz * kHz,
+            Ω_span=comb_span_kHz * kHz,
+            toy_gx=comb_g_kHz * kHz,
+            toy_gy=comb_g_kHz * kHz,
+            toy_gz=comb_g_kHz * kHz,
+            φn_dict=φn_dict,
+        )
         mtrap = MultiTrap(
             num_traps=num_traps,
-            Cartesian_axes_per_trap=2,
+            Cartesian_axes_per_trap=axes_per_trap,
             gas_kwargs=gas_kwargs,
             cavity_kwargs=cavity_kwargs,
-            toy_params=dict(
-                Ω_model='equal spacing',
-                Ω_mid=comb_mid_kHz * kHz,
-                Ω_span=comb_span_kHz * kHz,
-                toy_gx=comb_g_kHz * kHz,
-                toy_gy=comb_g_kHz * kHz,
-                φn_dict=φn_dict,
-            ),
+            toy_params=toy_kw,
             ω_range=ω_range,
         )
     else:
@@ -389,24 +398,27 @@ def compute_cavity_spectra(params: dict) -> dict:
         ]
         builtin_phases = [0.0, phi2_deg, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
 
-        tweezers = [
-            Tweezer(
-                Power=power_mW * mW,
-                λ=wavelength_nm * nm,
-                wx0=builtin_waists[i][0] * μm,
-                wy0=builtin_waists[i][1] * μm,
-                θ=theta_tw_deg * degrees,
-                φ=builtin_phases[i] * degrees,
+        tweezers = []
+        for i in range(num_traps):
+            th_i = float(theta_deg_list[i]) if isinstance(theta_deg_list, list) and i < len(theta_deg_list) else theta_tw_deg
+            ph_i = float(phi_deg_list[i]) if isinstance(phi_deg_list, list) and i < len(phi_deg_list) else builtin_phases[i]
+            tweezers.append(
+                Tweezer(
+                    Power=power_mW * mW,
+                    λ=wavelength_nm * nm,
+                    wx0=builtin_waists[i][0] * μm,
+                    wy0=builtin_waists[i][1] * μm,
+                    θ=th_i * degrees,
+                    φ=ph_i * degrees,
+                )
             )
-            for i in range(num_traps)
-        ]
         beads = [
             Bead(r=(radius_nm + 0.1 * i) * nm, Φ=phi_sw_pi * np.pi)
             for i in range(num_traps)
         ]
         mtrap = MultiTrap(
             num_traps=num_traps,
-            Cartesian_axes_per_trap=2,
+            Cartesian_axes_per_trap=axes_per_trap,
             tweezers=tweezers,
             beads=beads,
             gas_kwargs=gas_kwargs,
@@ -416,10 +428,22 @@ def compute_cavity_spectra(params: dict) -> dict:
             ω_range=ω_range,
         )
 
+    if auto_freq and mtrap.dimensions:
+        freqs = [float(d.Ω / kHz) for d in mtrap.dimensions.values()]
+        lo, hi = min(freqs), max(freqs)
+        pad = max(14.0, (hi - lo) * 0.22)
+        f_min_kHz = max(2.0, float(np.floor(lo - pad)))
+        f_max_kHz = float(np.ceil(hi + pad))
+        f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
+        mtrap.ω_range = f_kHz * kHz
+
     LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
     S_hh, S_het = mtrap.homodyne_and_heterodyne_spectra(LAM)
     _, psd_dict = mtrap.all_position_power_spectra(LAM, zpf_scaled=True)
-    S_x1y1 = mtrap.position_cross_spectrum('x1', 'y1', LAM, zpf_scaled=True).real
+    if 'x1' in mtrap.dimensions and 'y1' in mtrap.dimensions:
+        S_x1y1 = mtrap.position_cross_spectrum('x1', 'y1', LAM, zpf_scaled=True).real
+    else:
+        S_x1y1 = np.zeros_like(f_kHz)
 
     eigs = mtrap.drift_eigenvalues
     kappa = float(mtrap.cavity.κ)
@@ -430,15 +454,18 @@ def compute_cavity_spectra(params: dict) -> dict:
     ]
 
     dim_x1 = mtrap.dimensions['x1']
-    dim_y1 = mtrap.dimensions['y1']
-    dOmega = float(dim_x1.Ω - dim_y1.Ω)
+    dim_y1 = mtrap.dimensions.get('y1')
     Delta = float(mtrap.cavity.Δ)
-    g_dyn = 2.0 * float(dim_x1.g * dim_y1.g) * Delta / (Delta ** 2 + 0.25 * kappa ** 2)
-    g_cs = float(dim_x1.gxy)
-    if abs(dOmega) > 1.0:
-        dyn_angle_deg = float(0.5 * np.arctan2(2.0 * g_dyn, dOmega) / degrees)
-        cs_angle_deg = float(0.5 * np.arctan2(2.0 * g_cs, dOmega) / degrees)
-        mode_angle_deg = float(0.5 * np.arctan2(2.0 * (g_dyn + g_cs), dOmega) / degrees)
+    if dim_y1 is not None:
+        dOmega = float(dim_x1.Ω - dim_y1.Ω)
+        g_dyn = 2.0 * float(dim_x1.g * dim_y1.g) * Delta / (Delta ** 2 + 0.25 * kappa ** 2)
+        g_cs = float(dim_x1.gxy)
+        if abs(dOmega) > 1.0:
+            dyn_angle_deg = float(0.5 * np.arctan2(2.0 * g_dyn, dOmega) / degrees)
+            cs_angle_deg = float(0.5 * np.arctan2(2.0 * g_cs, dOmega) / degrees)
+            mode_angle_deg = float(0.5 * np.arctan2(2.0 * (g_dyn + g_cs), dOmega) / degrees)
+        else:
+            dyn_angle_deg = cs_angle_deg = mode_angle_deg = 0.0
     else:
         dyn_angle_deg = cs_angle_deg = mode_angle_deg = 0.0
 
@@ -460,7 +487,7 @@ def compute_cavity_spectra(params: dict) -> dict:
             'delta_kHz': float(Delta / kHz),
             'n_cav': n_cav,
             'gx1_kHz': float(dim_x1.g / kHz),
-            'gy1_kHz': float(dim_y1.g / kHz),
+            'gy1_kHz': float(dim_y1.g / kHz) if dim_y1 is not None else 0.0,
             'gxy1_kHz': float(dim_x1.gxy / kHz),
             'mode_angle_deg': mode_angle_deg,
             'dyn_angle_deg': dyn_angle_deg,

@@ -72,12 +72,92 @@ const PRESETS = {
 };
 
 const state = {
-  params: { ...PRESETS.quickstart_2x2.params },
+  params: {
+    ...PRESETS.quickstart_2x2.params,
+    axes_per_trap: 2,
+    auto_freq: true,
+    phi_deg_list: [0, 30],
+    theta_deg_list: [45, 45],
+  },
   monitorView: 'combined', // 'optical' | 'motional' | 'combined' | 'cross'
   backendAvailable: false,
   usePythonBackend: false,
   activePreset: 'quickstart_2x2',
 };
+
+function ensurePerTweezerArrays() {
+  const n = state.params.num_traps;
+  const defPhis = [0, state.params.phi2_deg, 20, 30, 40, 50, 60, 70];
+  if (!Array.isArray(state.params.phi_deg_list)) state.params.phi_deg_list = [];
+  if (!Array.isArray(state.params.theta_deg_list)) state.params.theta_deg_list = [];
+  while (state.params.phi_deg_list.length < n) {
+    state.params.phi_deg_list.push(defPhis[state.params.phi_deg_list.length % defPhis.length]);
+  }
+  while (state.params.theta_deg_list.length < n) {
+    state.params.theta_deg_list.push(state.params.theta_tw_deg);
+  }
+  state.params.phi_deg_list = state.params.phi_deg_list.slice(0, n);
+  state.params.theta_deg_list = state.params.theta_deg_list.slice(0, n);
+}
+
+function renderPerTweezerControls() {
+  const box = document.getElementById('per-tweezer-controls');
+  if (!box) return;
+  ensurePerTweezerArrays();
+  const n = state.params.num_traps;
+  box.innerHTML = '';
+  for (let i = 0; i < n; i++) {
+    const row = document.createElement('div');
+    row.className = 'readout-card';
+    row.style.padding = '6px 8px';
+    const phiVal = state.params.phi_deg_list[i];
+    const thVal = state.params.theta_deg_list[i];
+    row.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:10.5px;margin-bottom:4px;">
+        <span style="color:var(--text-strong);font-weight:700;">Tweezer ${i + 1}</span>
+        <span style="color:var(--accent);" id="pt-lbl-${i}">φ=${phiVal.toFixed(0)}° · θ=${thVal.toFixed(0)}°</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center;">
+        <label style="font-size:10px;color:var(--muted);">φ<sub>${i + 1}</sub>
+          <input type="range" min="0" max="360" step="1" value="${phiVal}" data-pt-phi="${i}" style="width:100%;height:4px;accent-color:var(--accent);" />
+        </label>
+        <label style="font-size:10px;color:var(--muted);">θ<sub>${i + 1}</sub>
+          <input type="range" min="5" max="85" step="1" value="${thVal}" data-pt-theta="${i}" style="width:100%;height:4px;accent-color:var(--emerald);" />
+        </label>
+      </div>
+    `;
+    box.appendChild(row);
+  }
+  box.querySelectorAll('[data-pt-phi]').forEach(el => {
+    el.addEventListener('input', (ev) => {
+      const idx = parseInt(ev.target.dataset.ptPhi, 10);
+      const val = parseFloat(ev.target.value);
+      state.params.phi_deg_list[idx] = val;
+      if (idx === 1) {
+        state.params.phi2_deg = val;
+        const sl2 = document.getElementById('sl-phi2');
+        const v2 = document.getElementById('val-phi2');
+        if (sl2) sl2.value = Math.min(180, val);
+        if (v2) v2.textContent = `${val.toFixed(1)}°`;
+      }
+      const lbl = document.getElementById(`pt-lbl-${idx}`);
+      if (lbl) lbl.textContent = `φ=${val.toFixed(0)}° · θ=${state.params.theta_deg_list[idx].toFixed(0)}°`;
+      recomputeAndRender();
+    });
+  });
+  box.querySelectorAll('[data-pt-theta]').forEach(el => {
+    el.addEventListener('input', (ev) => {
+      const idx = parseInt(ev.target.dataset.ptTheta, 10);
+      const val = parseFloat(ev.target.value);
+      state.params.mode = 'physical';
+      state.params.theta_deg_list[idx] = val;
+      if (idx === 0) state.params.theta_tw_deg = val;
+      const lbl = document.getElementById(`pt-lbl-${idx}`);
+      if (lbl) lbl.textContent = `φ=${state.params.phi_deg_list[idx].toFixed(0)}° · θ=${val.toFixed(0)}°`;
+      recomputeAndRender();
+    });
+  });
+}
 
 let pendingPythonTimer = null;
 let sceneApp = null;
@@ -97,15 +177,18 @@ function buildMonitorPayload(spectra) {
   const panels = [];
 
   if (state.monitorView === 'optical' || state.monitorView === 'combined') {
-    const maxOpt = Math.max(20, ...spectra.S_hh, ...spectra.S_het);
-    const minOpt = Math.min(0.5, ...spectra.S_hh, ...spectra.S_het);
+    const optVals = [...spectra.S_hh, ...spectra.S_het].filter(v => Number.isFinite(v) && v > 0);
+    const maxOpt = optVals.length ? Math.max(...optVals) : 100;
+    const minOpt = optVals.length ? Math.min(...optVals) : 0.5;
+    const yMinOpt = Math.floor(Math.log10(Math.max(1e-3, Math.min(0.6, minOpt)))) - 0.15;
+    const yMaxOpt = Math.max(yMinOpt + 1.5, Math.ceil(Math.log10(Math.max(2.0, maxOpt))) + 0.35);
     panels.push({
-      title: `CAVITY OPTICAL OUTPUT · θ_hom=${p.theta_hom_deg.toFixed(0)}° (SNU)`,
+      title: `CAVITY OPTICAL OUTPUT · θ_hom=${p.theta_hom_deg.toFixed(0)}° (Shot-Noise Units, 1 = shot noise)`,
       xLabel: state.monitorView === 'optical' ? 'ω / 2π (kHz)' : '',
-      yLabel: 'S_opt (SNU)',
+      yLabel: 'S_opt (Shot-Noise Units)',
       logY: true,
-      yMin: Math.min(-0.3, Math.floor(Math.log10(Math.max(0.05, minOpt)))),
-      yMax: Math.max(2.5, Math.ceil(Math.log10(maxOpt)) + 0.3),
+      yMin: yMinOpt,
+      yMax: yMaxOpt,
       xs: spectra.f_kHz,
       refs,
       floorValue: 1.0,
@@ -117,17 +200,19 @@ function buildMonitorPayload(spectra) {
   }
 
   if (state.monitorView === 'motional' || state.monitorView === 'combined') {
-    const posLabels = Object.keys(spectra.S_pos || {}).slice(0, 4);
-    const allPosVals = posLabels.flatMap(k => spectra.S_pos[k]);
-    const maxP = Math.max(1e2, ...allPosVals);
-    const minP = Math.max(1e-2, Math.min(...allPosVals));
+    const posLabels = Object.keys(spectra.S_pos || {}).slice(0, 6);
+    const allPosVals = posLabels.flatMap(k => spectra.S_pos[k]).filter(v => Number.isFinite(v) && v > 0);
+    const maxP = allPosVals.length ? Math.max(...allPosVals) : 10;
+    const minP = allPosVals.length ? Math.min(...allPosVals) : 1e-4;
+    const yMaxP = Math.ceil(Math.log10(Math.max(1e-12, maxP))) + 0.35;
+    const yMinP = Math.max(yMaxP - 7.0, Math.floor(Math.log10(Math.max(1e-16, minP))) - 0.35);
     panels.push({
       title: 'HYBRIDISED MOTIONAL PSDs (zpf-scaled)',
       xLabel: 'ω / 2π (kHz)',
       yLabel: 'S_qq (q²/Hz)',
       logY: true,
-      yMin: Math.floor(Math.log10(minP)) - 0.3,
-      yMax: Math.ceil(Math.log10(maxP)) + 0.3,
+      yMin: yMinP,
+      yMax: yMaxP,
       xs: spectra.f_kHz,
       refs,
       series: posLabels.map((lbl, idx) => ({
@@ -140,11 +225,13 @@ function buildMonitorPayload(spectra) {
   }
 
   if (state.monitorView === 'cross') {
-    const maxC = Math.max(1e3, ...spectra.S_x1y1_re.map(Math.abs)) * 1.18;
+    const absCross = (spectra.S_x1y1_re || []).map(v => (Number.isFinite(v) ? Math.abs(v) : 0));
+    const peakC = absCross.length ? Math.max(...absCross) : 0;
+    const maxC = Math.max(1e-6, peakC) * 1.18;
     panels.push({
       title: `PRR 5 CROSS-SPECTRUM · Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.248π)`,
       xLabel: 'ω / 2π (kHz)',
-      yLabel: 'Re S_x1y1',
+      yLabel: 'Re S_x1y1 (q²/Hz)',
       logY: false,
       zeroLine: true,
       yMin: -maxC,
@@ -152,7 +239,7 @@ function buildMonitorPayload(spectra) {
       xs: spectra.f_kHz,
       refs,
       series: [
-        { ys: spectra.S_x1y1_re, label: 'Re S_x1y1 (q-units)', colorIndex: 2 },
+        { ys: spectra.S_x1y1_re, label: 'Re S_x1y1', colorIndex: 2 },
       ],
     });
   }
@@ -160,11 +247,12 @@ function buildMonitorPayload(spectra) {
   const stableTxt = tel.is_stable
     ? (spectra.engine === 'python-levisim' ? 'STABLE · PYTHON' : 'STABLE')
     : `UNSTABLE (+${tel.max_growth_rate.toFixed(0)} /s)`;
-  const modeTag = p.mode === 'comb' ? `${p.num_traps}×2 COMB` : `${p.num_traps}×2 MultiTrap`;
+  const axN = p.axes_per_trap || 2;
+  const modeTag = p.mode === 'comb' ? `${p.num_traps}×${axN} COMB` : `${p.num_traps}×${axN} MultiTrap`;
 
   return {
     title: `LEVISIM · COHERENT SCATTERING CAVITY (${modeTag})`,
-    spectrogramResetKey: `${state.monitorView}|${p.mode}|${p.num_traps}`,
+    spectrogramResetKey: `${state.monitorView}|${p.mode}|${p.num_traps}|${axN}`,
     statusText: stableTxt,
     statusColor: tel.is_stable ? '#10b981' : '#ef4444',
     footer:
@@ -307,17 +395,37 @@ function initUI() {
   bindSlider('sl-delta', v => { state.params.delta_kHz = v; });
   bindSlider('sl-finesse', v => { state.params.finesse = v * 1000; });
   bindSlider('sl-phi-sw', v => { state.params.mode = 'physical'; state.params.phi_sw_pi = v; });
-  bindSlider('sl-theta-tw', v => { state.params.mode = 'physical'; state.params.theta_tw_deg = v; });
+  bindSlider('sl-theta-tw', v => {
+    state.params.mode = 'physical';
+    state.params.theta_tw_deg = v;
+    ensurePerTweezerArrays();
+    state.params.theta_deg_list = state.params.theta_deg_list.map(() => v);
+    renderPerTweezerControls();
+  });
   bindSlider('sl-theta-hom', v => { state.params.theta_hom_deg = v; });
-  bindSlider('sl-phi2', v => { state.params.phi2_deg = v; });
+  bindSlider('sl-phi2', v => {
+    state.params.phi2_deg = v;
+    ensurePerTweezerArrays();
+    if (state.params.phi_deg_list.length > 1) state.params.phi_deg_list[1] = v;
+    renderPerTweezerControls();
+  });
   bindSlider('sl-ntrap', v => {
     state.params.num_traps = Math.round(v);
-    if (state.params.mode === 'physical') {
-      state.params.f_min_kHz = 125;
-      state.params.f_max_kHz = 165;
-    }
+    state.params.auto_freq = true;
+    ensurePerTweezerArrays();
+    renderPerTweezerControls();
   });
-  bindSlider('sl-power', v => { state.params.power_mW = v; });
+  const selAxes = document.getElementById('sel-axes');
+  if (selAxes) {
+    selAxes.addEventListener('change', (ev) => {
+      state.params.axes_per_trap = parseInt(ev.target.value, 10);
+      state.params.auto_freq = true;
+      const lbl = document.getElementById('val-axes');
+      if (lbl) lbl.textContent = state.params.axes_per_trap === 1 ? '1D (x)' : (state.params.axes_per_trap === 3 ? '3D (x, y, z)' : '2D (x, y)');
+      recomputeAndRender();
+    });
+  }
+  bindSlider('sl-power', v => { state.params.power_mW = v; state.params.auto_freq = true; });
   bindSlider('sl-logp', v => { state.params.pressure_mbar = Math.pow(10, v); });
 
   document.getElementById('chk-recoil').addEventListener('change', (ev) => {
@@ -336,7 +444,17 @@ function initUI() {
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
-      state.params = { ...preset.params };
+      state.params = {
+        ...preset.params,
+        axes_per_trap: preset.params.axes_per_trap || 2,
+        auto_freq: true,
+        phi_deg_list: null,
+        theta_deg_list: null,
+      };
+      ensurePerTweezerArrays();
+      renderPerTweezerControls();
+      const selAxesEl = document.getElementById('sel-axes');
+      if (selAxesEl) selAxesEl.value = String(state.params.axes_per_trap);
       presetBox.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       if (key.startsWith('prr5_')) {
@@ -415,6 +533,8 @@ function initUI() {
 
   window.__LEVISIM_CAVITY__ = { state, sceneApp, recomputeAndRender };
 
+  ensurePerTweezerArrays();
+  renderPerTweezerControls();
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();
