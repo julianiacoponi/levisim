@@ -510,3 +510,262 @@ export function createUHVChamber(mats, center, {
 
   return ch;
 }
+
+/**
+ * Creates a benchtop Caution / Instability Warning Sign with hazard stripes,
+ * illuminated plaque, and a pulsing amber/crimson dome beacon that lights up
+ * whenever a dynamical mode becomes linearly unstable (or escapes the trap).
+ */
+export function createWarningSign(mats, position = new THREE.Vector3(-4.6, 0, -2.9), rotationY = 0.25) {
+  const g = new THREE.Group();
+  g.position.copy(position);
+  g.rotation.y = rotationY;
+
+  // Heavy anodized pedestal base + post
+  const base = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.10, 0.72, 3, 0.02), mats.anodizedRing);
+  base.position.y = 0.05;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.78, 16), mats.stainless);
+  post.position.set(0, 0.44, -0.05);
+  post.castShadow = true;
+  g.add(post);
+
+  // Slanted warning plaque housing
+  const housing = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.78, 0.12, 3, 0.02), mats.anodized);
+  housing.position.set(0, 0.94, 0.0);
+  housing.rotation.x = -0.18;
+  housing.castShadow = true;
+  g.add(housing);
+
+  // Dynamic 512x256 canvas plaque texture
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+
+  const plaqueMat = new THREE.MeshStandardMaterial({
+    map: tex,
+    emissiveMap: tex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.14,
+    roughness: 0.42,
+    metalness: 0.08,
+  });
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.40, 0.68), plaqueMat);
+  plaque.position.set(0, 0.94, 0.065);
+  plaque.rotation.x = -0.18;
+  g.add(plaque);
+
+  // Beacon dome on top of plaque
+  const domeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 20), mats.anodizedRing);
+  domeCollar.position.set(0, 1.36, -0.04);
+  g.add(domeCollar);
+
+  const domeMat = new THREE.MeshPhysicalMaterial({
+    color: 0x334155,
+    emissive: new THREE.Color(0x000000),
+    emissiveIntensity: 0.0,
+    roughness: 0.12,
+    metalness: 0.0,
+    transmission: 0.45,
+    transparent: true,
+    opacity: 0.88,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.125, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), domeMat);
+  dome.position.set(0, 1.40, -0.04);
+  g.add(dome);
+
+  const beaconLight = new THREE.PointLight(0xff2a36, 0.0, 5.5, 1.8);
+  beaconLight.position.set(0, 1.56, 0.12);
+  g.add(beaconLight);
+
+  let lastStateKey = '';
+  const drawPlaque = (active, subtitle) => {
+    const key = `${active ? 1 : 0}:${subtitle}`;
+    if (key === lastStateKey) return;
+    lastStateKey = key;
+
+    ctx.fillStyle = active ? '#1a070b' : '#0f1722';
+    ctx.fillRect(0, 0, 512, 256);
+
+    // Hazard stripe border (amber/black when active, muted slate when stable)
+    const stripeH = 26;
+    ctx.save();
+    for (const sy of [0, 256 - stripeH]) {
+      ctx.beginPath();
+      ctx.rect(0, sy, 512, stripeH);
+      ctx.clip();
+      ctx.fillStyle = active ? '#f59e0b' : '#1e293b';
+      ctx.fillRect(0, sy, 512, stripeH);
+      ctx.fillStyle = active ? '#111827' : '#0f172a';
+      for (let x = -40; x < 560; x += 36) {
+        ctx.beginPath();
+        ctx.moveTo(x, sy);
+        ctx.lineTo(x + 18, sy);
+        ctx.lineTo(x + 6, sy + stripeH);
+        ctx.lineTo(x - 12, sy + stripeH);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      ctx.save();
+    }
+    ctx.restore();
+
+    if (active) {
+      // Warning triangle icon on left
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.moveTo(86, 62);
+      ctx.lineTo(138, 152);
+      ctx.lineTo(34, 152);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+
+      ctx.fillStyle = '#111827';
+      ctx.font = '900 58px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', 86, 138);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fca5a5';
+      ctx.font = '800 34px Arial, Helvetica, sans-serif';
+      ctx.fillText('CAUTION: UNSTABLE', 158, 108);
+
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = '700 22px ui-monospace, Menlo, monospace';
+      ctx.fillText(subtitle || 'Re λ > 0 · Mode Growing', 158, 146);
+
+      ctx.fillStyle = '#fb7185';
+      ctx.font = '600 16px Arial, Helvetica, sans-serif';
+      ctx.fillText('REDUCE NON-RECIPROCAL PHASE OR DETUNING', 158, 184);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#34d399';
+      ctx.font = '700 30px Arial, Helvetica, sans-serif';
+      ctx.fillText('INTERLOCK · STABLE', 256, 118);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '600 20px ui-monospace, Menlo, monospace';
+      ctx.fillText(subtitle || 'All eigenmodes damped (Re λ < 0)', 256, 156);
+    }
+    tex.needsUpdate = true;
+  };
+
+  drawPlaque(false, 'All eigenmodes damped (Re λ < 0)');
+
+  g.userData.setWarning = (active, subtitle = '', tSec = 0) => {
+    drawPlaque(Boolean(active), subtitle);
+    if (active) {
+      const pulse = 0.55 + 0.45 * Math.sin(tSec * 7.5);
+      plaqueMat.emissiveIntensity = 0.72 + 0.38 * pulse;
+      domeMat.color.setHex(0xff3344);
+      domeMat.emissive.setHex(0xff1e2d);
+      domeMat.emissiveIntensity = 1.6 + 1.8 * pulse;
+      beaconLight.intensity = 1.6 + 2.2 * pulse;
+    } else {
+      plaqueMat.emissiveIntensity = 0.12;
+      domeMat.color.setHex(0x1e3a32);
+      domeMat.emissive.setHex(0x10b981);
+      domeMat.emissiveIntensity = 0.25;
+      beaconLight.intensity = 0.0;
+    }
+  };
+
+  return g;
+}
+
+/**
+ * Creates a clickable laminated schematic sticker mounted flat on the optical table,
+ * showing the experimental layout in paper-diagram form. Clicking opens a crisp 2D pop-out.
+ */
+export function createBenchSticker(mats, {
+  position = new THREE.Vector3(-4.5, 0.012, 3.05),
+  width = 2.85,
+  depth = 1.78,
+  title = 'OPTICAL BENCH SCHEMATIC',
+  drawSchematic = null,
+} = {}) {
+  const g = new THREE.Group();
+  g.position.copy(position);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 640;
+  const ctx = canvas.getContext('2d');
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 16;
+
+  // Thin laminated backing plate so the sticker looks physically adhered to the breadboard
+  const plate = new THREE.Mesh(
+    new THREE.BoxGeometry(width + 0.08, 0.014, depth + 0.08),
+    mats.anodizedRing
+  );
+  plate.receiveShadow = true;
+  g.add(plate);
+
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.34,
+    metalness: 0.04,
+    emissiveMap: tex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.20,
+  });
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), faceMat);
+  face.rotation.x = -Math.PI / 2;
+  face.position.y = 0.009;
+  face.receiveShadow = true;
+  g.add(face);
+
+  const redraw = (stateInfo = {}) => {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 1024, 640);
+    // Crisp technical border
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(14, 14, 996, 612);
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(24, 24, 976, 592);
+
+    // Header bar
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(24, 24, 976, 54);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '700 22px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(title, 44, 58);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '600 16px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('CLICK TO EXPAND SCHEMATIC', 980, 57);
+
+    if (typeof drawSchematic === 'function') {
+      drawSchematic(ctx, 1024, 640, stateInfo);
+    }
+    tex.needsUpdate = true;
+  };
+
+  redraw({});
+  g.userData.canvas = canvas;
+  g.userData.redraw = redraw;
+  g.userData.copyToCanvas = (targetCanvas) => {
+    if (!targetCanvas) return;
+    targetCanvas.width = canvas.width;
+    targetCanvas.height = canvas.height;
+    targetCanvas.getContext('2d').drawImage(canvas, 0, 0);
+  };
+
+  return g;
+}

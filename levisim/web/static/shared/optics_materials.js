@@ -122,7 +122,7 @@ export function makeKnurlBumpTexture() {
  */
 export function buildDarkroomEnvironment(renderer) {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x080c14);
+  envScene.background = new THREE.Color(0x131c2c);
 
   const addPanel = (w, h, pos, rot, color, intensity) => {
     const mat = new THREE.MeshBasicMaterial({
@@ -136,12 +136,42 @@ export function buildDarkroomEnvironment(renderer) {
   };
 
   // Overhead lab ceiling softboxes + cool cyan and subtle ruby fill accents
-  addPanel(18, 4.0, [-2, 13, 2], [Math.PI / 2, 0, 0], 0xdceaff, 2.0);
-  addPanel(14, 2.5, [6, 12, -4], [Math.PI / 2, 0, 0], 0xbfe3ff, 1.4);
-  addPanel(3.5, 11, [-14, 6, 6], [0, Math.PI / 3, 0], 0x7dd3fc, 1.85);
-  addPanel(3.5, 10, [14, 5, 5], [0, -Math.PI / 3, 0], 0xfecdd3, 1.35);
-  addPanel(9.0, 2.5, [1, 3.5, -14], [0, 0, 0], 0x38bdf8, 1.35);
-  addPanel(8.0, 1.6, [0, 2.2, 11], [0, Math.PI, 0], 0xff2a44, 0.85);
+  addPanel(20, 5.0, [-2, 13, 2], [Math.PI / 2, 0, 0], 0xe2efff, 2.35);
+  addPanel(16, 3.2, [6, 12, -4], [Math.PI / 2, 0, 0], 0xcbe7ff, 1.75);
+  addPanel(4.0, 11, [-14, 6, 6], [0, Math.PI / 3, 0], 0x7dd3fc, 2.0);
+  addPanel(4.0, 10, [14, 5, 5], [0, -Math.PI / 3, 0], 0xfecdd3, 1.55);
+  addPanel(11.0, 3.2, [1, 4.0, -14], [0, 0, 0], 0x60a5fa, 1.65);
+  addPanel(8.0, 1.8, [0, 2.2, 11], [0, Math.PI, 0], 0xff4d64, 0.95);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTex = pmrem.fromScene(envScene, 0.03).texture;
+  pmrem.dispose();
+  return envTex;
+}
+
+/**
+ * Builds a bright studio cleanroom HDR environment map for Light Mode.
+ */
+export function buildCleanroomEnvironment(renderer) {
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0xdbe4f0);
+
+  const addPanel = (w, h, pos, rot, color, intensity) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(...pos);
+    mesh.rotation.set(...rot);
+    envScene.add(mesh);
+  };
+
+  addPanel(24, 10, [0, 13, 0], [Math.PI / 2, 0, 0], 0xffffff, 2.6);
+  addPanel(16, 8, [-14, 6, 4], [0, Math.PI / 2.5, 0], 0xf1f5f9, 1.9);
+  addPanel(16, 8, [14, 6, 4], [0, -Math.PI / 2.5, 0], 0xf8fafc, 1.9);
+  addPanel(20, 8, [0, 5, -14], [0, 0, 0], 0xe2e8f0, 1.6);
+  addPanel(16, 6, [0, 5, 14], [0, Math.PI, 0], 0xf1f5f9, 1.5);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(envScene, 0.03).texture;
@@ -340,12 +370,13 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
  */
 export function buildDarkroomBackdrop(scene) {
   const group = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({ color: 0x090d14, roughness: 0.85, metalness: 0.25 });
-  const panelMat = new THREE.MeshStandardMaterial({ color: 0x0f141e, roughness: 0.88, metalness: 0.2 });
-  const rackMat = new THREE.MeshStandardMaterial({ color: 0x111620, roughness: 0.65, metalness: 0.5 });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.84, metalness: 0.18 });
+  const panelMat = new THREE.MeshStandardMaterial({ color: 0x1f2b40, roughness: 0.86, metalness: 0.16 });
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.58, metalness: 0.45 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.50, metalness: 0.55 });
 
-  // Back wall + side acoustic panels
-  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(54, 26), wallMat);
+  // Back wall + acoustic panels (visible in both slightly brighter dark mode and cleanroom light mode)
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(56, 28), wallMat);
   backWall.position.set(0, 7, -12.5);
   group.add(backWall);
 
@@ -354,6 +385,11 @@ export function buildDarkroomBackdrop(scene) {
     panel.position.set(i * 3.1, 5.2, -12.2);
     group.add(panel);
   }
+
+  // Subtle overhead lab curtain rail / gantry beam for depth perception
+  const gantry = new THREE.Mesh(new THREE.BoxGeometry(28, 0.22, 0.32), trimMat);
+  gantry.position.set(0, 8.8, -11.4);
+  group.add(gantry);
 
   // Background instrument rack silhouette (far left-center)
   const rack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.2, 1.4), rackMat);
@@ -378,8 +414,60 @@ export function buildDarkroomBackdrop(scene) {
     group.add(led);
   }
 
+  group.userData.applyTheme = (mode) => {
+    const isLight = mode === 'light';
+    wallMat.color.setHex(isLight ? 0xe2e8f0 : 0x162033);
+    panelMat.color.setHex(isLight ? 0xcbd5e1 : 0x1f2b40);
+    rackMat.color.setHex(isLight ? 0x94a3b8 : 0x243044);
+    trimMat.color.setHex(isLight ? 0x64748b : 0x334155);
+  };
+
   scene.add(group);
   return group;
+}
+
+/**
+ * Applies Dark Mode (slightly brighter, clearly legible darkroom lab) or Light Mode
+ * (bright cleanroom optical laboratory) to any Three.js lab scene instance.
+ */
+export function applyLabThemeToScene(sceneApp, mode = 'dark') {
+  if (!sceneApp || !sceneApp.scene || !sceneApp.renderer) return;
+  const isLight = mode === 'light';
+
+  if (!sceneApp._envDark) {
+    sceneApp._envDark = sceneApp.scene.environment || buildDarkroomEnvironment(sceneApp.renderer);
+  }
+  if (isLight && !sceneApp._envLight) {
+    sceneApp._envLight = buildCleanroomEnvironment(sceneApp.renderer);
+  }
+
+  const bgHex = isLight ? 0xdde5ef : 0x101827;
+  sceneApp.scene.background = new THREE.Color(bgHex);
+  if (sceneApp.scene.fog) {
+    sceneApp.scene.fog.color.setHex(bgHex);
+    sceneApp.scene.fog.near = isLight ? 22 : 20;
+    sceneApp.scene.fog.far = isLight ? 56 : 52;
+  }
+  sceneApp.scene.environment = isLight ? sceneApp._envLight : sceneApp._envDark;
+  sceneApp.scene.environmentIntensity = isLight ? 1.15 : 1.05;
+  sceneApp.renderer.toneMappingExposure = isLight ? 1.04 : 1.16;
+
+  if (sceneApp.bloomPass) {
+    sceneApp.bloomPass.strength = isLight ? 0.14 : 0.24;
+  }
+  if (sceneApp.backdrop && sceneApp.backdrop.userData && sceneApp.backdrop.userData.applyTheme) {
+    sceneApp.backdrop.userData.applyTheme(mode);
+  }
+  if (sceneApp._themeLights) {
+    const { key, fill, hemi } = sceneApp._themeLights;
+    if (key) key.intensity = isLight ? 1.95 : 1.55;
+    if (fill) fill.intensity = isLight ? 1.15 : 0.72;
+    if (hemi) {
+      hemi.intensity = isLight ? 1.05 : 0.62;
+      hemi.color.setHex(isLight ? 0xffffff : 0x6488b8);
+      hemi.groundColor.setHex(isLight ? 0xcbd5e1 : 0x1a2232);
+    }
+  }
 }
 
 /**

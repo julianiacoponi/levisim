@@ -8,6 +8,7 @@ import {
   computeCavitySpectraJS,
 } from './cavity_physics.js';
 import { CoherentScatteringCavityScene } from './cavity_scene.js';
+import { initSharedLabChrome } from '../shared/lab_common.js';
 
 const PRESETS = {
   quickstart_2x2: {
@@ -163,6 +164,7 @@ function buildMonitorPayload(spectra) {
 
   return {
     title: `LEVISIM · COHERENT SCATTERING CAVITY (${modeTag})`,
+    spectrogramResetKey: `${state.monitorView}|${p.mode}|${p.num_traps}`,
     statusText: stableTxt,
     statusColor: tel.is_stable ? '#10b981' : '#ef4444',
     footer:
@@ -291,7 +293,9 @@ function initUI() {
       syncSlidersFromState();
       recomputeAndRender();
     },
+    onOpenSchematic: () => { if (sharedChrome) sharedChrome.openSchematic(true); },
   });
+  const sharedChrome = initSharedLabChrome(sceneApp);
 
   const bindSlider = (id, handler) => {
     document.getElementById(id).addEventListener('input', (ev) => {
@@ -395,11 +399,11 @@ function initUI() {
     const px = ((ev.clientX - rect.left) / rect.width) * popoutCanvas.width;
     const norm = (px - 94) / (popoutCanvas.width - 120);
     sceneApp.monitor.hoverNormX = norm >= 0 && norm <= 1 ? norm : null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload);
+    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
   });
   popoutCanvas.addEventListener('mouseleave', () => {
     sceneApp.monitor.hoverNormX = null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload);
+    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
   });
 
   const drawer = document.getElementById('drawer');

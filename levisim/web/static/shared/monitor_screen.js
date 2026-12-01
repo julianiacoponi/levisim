@@ -40,7 +40,7 @@ export const MONITOR_THEMES = {
     series: ['#1f77b4', '#d62728', '#2ca02c', '#9467bd', '#ff7f0e'],
     fill: 'rgba(31, 119, 180, 0.06)',
     floor: 'rgba(100, 116, 139, 0.75)',
-    font: 'Georgia, "Times New Roman", serif',
+    font: 'Arial, Helvetica, sans-serif',
     chassisColor: 0x262f3d,
     emissiveIntensity: 0.62,
   },
@@ -78,6 +78,14 @@ export class SpectrumMonitor {
     this.lastPayload = null;
     this.popoutCanvas = null;
     this.hoverNormX = null;
+
+    // Rolling 2D Spectrogram (Time x Frequency density heatmap)
+    this.spectrogramEnabled = false;
+    this.spectrogramHistory = [];
+    this.maxSpectrogramSlices = 84;
+    this.spectrogramBins = 160;
+    this.spectrogramResetKey = '';
+    this.spectrogramRange = { xMin: 0, xMax: 1, yMin: 0, yMax: 1, logY: true, xLabel: 'ω / 2π (kHz)', title: '' };
 
     // Offscreen 2D canvas feeding the 3D monitor CanvasTexture
     this.canvas = document.createElement('canvas');
@@ -192,6 +200,64 @@ export class SpectrumMonitor {
     if (this.lastPayload) this.render(this.lastPayload);
   }
 
+  setSpectrogram(on) {
+    this.spectrogramEnabled = Boolean(on);
+    if (this.spectrogramEnabled && this.lastPayload && this.spectrogramHistory.length === 0) {
+      this._captureSpectrogramSlice(this.lastPayload);
+    }
+    if (this.lastPayload) this.render(this.lastPayload, { skipSpectrogramPush: true });
+  }
+
+  resetSpectrogram() {
+    this.spectrogramHistory = [];
+    if (this.lastPayload) this.render(this.lastPayload, { skipSpectrogramPush: true });
+  }
+
+  _captureSpectrogramSlice(payload) {
+    const panels = payload && payload.panels;
+    if (!panels || panels.length === 0) return;
+    const panel = panels[0];
+    const xs = panel.xs;
+    const s0 = panel.series && panel.series[0];
+    if (!xs || xs.length < 2 || !s0 || !s0.ys || s0.ys.length < 2) return;
+
+    const resetKey = payload.spectrogramResetKey !== undefined
+      ? String(payload.spectrogramResetKey)
+      : `${panel.title || ''}|${panel.logY ? 1 : 0}`;
+    if (resetKey !== this.spectrogramResetKey) {
+      this.spectrogramHistory = [];
+      this.spectrogramResetKey = resetKey;
+    }
+
+    const bins = this.spectrogramBins;
+    const row = new Float32Array(bins);
+    const yMin = panel.yMin;
+    const yMax = panel.yMax;
+    const span = Math.max(1e-9, yMax - yMin);
+    const ys = s0.ys;
+    const n = ys.length;
+    for (let b = 0; b < bins; b++) {
+      const idx = Math.min(n - 1, Math.round((b / (bins - 1)) * (n - 1)));
+      const raw = ys[idx];
+      const v = panel.logY ? Math.log10(Math.max(raw, 1e-40)) : raw;
+      row[b] = Math.max(0, Math.min(1, (v - yMin) / span));
+    }
+
+    this.spectrogramRange = {
+      xMin: xs[0],
+      xMax: xs[xs.length - 1],
+      yMin,
+      yMax,
+      logY: Boolean(panel.logY),
+      xLabel: panel.xLabel || 'ω / 2π (kHz)',
+      title: s0.label || 'Primary Spectrum',
+    };
+    this.spectrogramHistory.push(row);
+    if (this.spectrogramHistory.length > this.maxSpectrogramSlices) {
+      this.spectrogramHistory.shift();
+    }
+  }
+
   _drawStandby(ctx, W, H) {
     ctx.fillStyle = '#070a0f';
     ctx.fillRect(0, 0, W, H);
@@ -229,8 +295,15 @@ export class SpectrumMonitor {
    *   eigenInset?: { eigenvalues: [{ re, im }], isStable: boolean }
    * }
    */
-  render(payload) {
+  render(payload, opts = {}) {
     this.lastPayload = payload;
+    if (payload.spectrogramResetKey !== undefined && String(payload.spectrogramResetKey) !== this.spectrogramResetKey) {
+      this.spectrogramHistory = [];
+      this.spectrogramResetKey = String(payload.spectrogramResetKey);
+    }
+    if (this.spectrogramEnabled && !opts.skipSpectrogramPush) {
+      this._captureSpectrogramSlice(payload);
+    }
     if (!this.powerOn) {
       this._drawStandby(this.ctx, this.width, this.height);
       this.texture.needsUpdate = true;
@@ -248,6 +321,7 @@ export class SpectrumMonitor {
   _drawToContext(ctx, W, H, payload, hoverNormX = null) {
     const th = MONITOR_THEMES[this.themeKey];
     const isLight = this.themeKey === 'xmgrace';
+    const metaFont = isLight ? th.font : 'ui-monospace, Menlo, monospace';
 
     ctx.clearRect(0, 0, W, H);
     ctx.fillStyle = th.bg;
@@ -265,7 +339,7 @@ export class SpectrumMonitor {
     // Status pill (right)
     if (payload.statusText) {
       const col = payload.statusColor || '#10b981';
-      ctx.font = `700 17px ui-monospace, Menlo, monospace`;
+      ctx.font = `700 17px ${metaFont}`;
       const tw = ctx.measureText(payload.statusText).width;
       ctx.fillStyle = col;
       ctx.beginPath();
@@ -276,13 +350,18 @@ export class SpectrumMonitor {
       ctx.fillText(payload.statusText, W - 22, 33);
     }
 
-    // Layout 1 or 2 stacked or side-by-side panels
+    // Layout 1 or 2 stacked panels (or Primary + Live Spectrogram heatmap)
     const panels = payload.panels || [];
     const padL = 94, padR = 26, padT = headerH + 22, padB = 74;
     const availW = W - padL - padR;
     const availH = H - padT - padB;
 
-    if (panels.length === 1) {
+    if (this.spectrogramEnabled && panels.length >= 1) {
+      const gap = 58;
+      const ph = (availH - gap) / 2;
+      this._drawPanel(ctx, th, padL, padT, availW, ph, panels[0], hoverNormX);
+      this._drawSpectrogramPanel(ctx, th, padL, padT + ph + gap, availW, ph);
+    } else if (panels.length === 1) {
       this._drawPanel(ctx, th, padL, padT, availW, availH, panels[0], hoverNormX);
     } else if (panels.length >= 2) {
       const gap = 58;
@@ -300,9 +379,113 @@ export class SpectrumMonitor {
     ctx.fillStyle = th.headerBg;
     ctx.fillRect(0, H - 36, W, 36);
     ctx.fillStyle = th.text;
-    ctx.font = `16px ui-monospace, Menlo, monospace`;
+    ctx.font = `16px ${metaFont}`;
     ctx.textAlign = 'left';
     ctx.fillText(payload.footer || '', 24, H - 12);
+  }
+
+  _colormapRGB(t) {
+    // Inferno-inspired perceptual heatmap ramp (deep navy -> violet -> amber -> bright yellow)
+    const x = Math.max(0, Math.min(1, t));
+    const stops = [
+      [0.00, 8, 12, 36],
+      [0.25, 68, 22, 118],
+      [0.52, 184, 54, 88],
+      [0.78, 245, 146, 28],
+      [1.00, 252, 250, 178],
+    ];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [t0, r0, g0, b0] = stops[i];
+      const [t1, r1, g1, b1] = stops[i + 1];
+      if (x <= t1) {
+        const u = (x - t0) / Math.max(1e-6, t1 - t0);
+        return [
+          Math.round(r0 + u * (r1 - r0)),
+          Math.round(g0 + u * (g1 - g0)),
+          Math.round(b0 + u * (b1 - b0)),
+        ];
+      }
+    }
+    return [252, 250, 178];
+  }
+
+  _drawSpectrogramPanel(ctx, th, x0, y0, w, h) {
+    const isLight = this.themeKey === 'xmgrace';
+    const cbW = 16;
+    const plotW = w - cbW - 22;
+    const hist = this.spectrogramHistory;
+    const r = this.spectrogramRange;
+
+    // Background
+    ctx.fillStyle = isLight ? '#0f172a' : '#050812';
+    ctx.fillRect(x0, y0, plotW, h);
+
+    if (hist.length > 0) {
+      const slices = this.maxSpectrogramSlices;
+      const bins = this.spectrogramBins;
+      const cellW = plotW / bins;
+      const cellH = h / slices;
+      for (let s = 0; s < hist.length; s++) {
+        const row = hist[s];
+        // Newest slice at top (y0), older slices scroll downward
+        const sy = y0 + (hist.length - 1 - s) * cellH;
+        for (let b = 0; b < bins; b++) {
+          const [rr, gg, bb] = this._colormapRGB(row[b]);
+          ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+          ctx.fillRect(x0 + b * cellW, sy, Math.ceil(cellW) + 0.5, Math.ceil(cellH) + 0.5);
+        }
+      }
+    }
+
+    // Border & ticks
+    ctx.strokeStyle = th.axis;
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(x0, y0, plotW, h);
+
+    // Title
+    ctx.fillStyle = th.label;
+    ctx.font = `700 16px ${th.font}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`LIVE SPECTROGRAM · ${r.title} (${hist.length}/${this.maxSpectrogramSlices} frames)`, x0, y0 - 8);
+
+    // X-axis ticks
+    ctx.fillStyle = th.text;
+    ctx.font = `14px ${th.font}`;
+    ctx.textAlign = 'center';
+    for (let i = 0; i <= 6; i++) {
+      const val = r.xMin + (i / 6) * (r.xMax - r.xMin);
+      const px = x0 + (i / 6) * plotW;
+      ctx.fillText(Math.abs(r.xMax - r.xMin) < 10 ? val.toFixed(2) : val.toFixed(0), px, y0 + h + 18);
+    }
+    ctx.fillStyle = th.label;
+    ctx.font = `600 15px ${th.font}`;
+    ctx.fillText(r.xLabel || 'ω / 2π (kHz)', x0 + plotW / 2, y0 + h + 38);
+
+    // Y-axis label (Time history)
+    ctx.save();
+    ctx.translate(x0 - 62, y0 + h / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('Time (newest ↑)', 0, 0);
+    ctx.restore();
+
+    ctx.fillStyle = th.text;
+    ctx.font = `12px ${th.font}`;
+    ctx.textAlign = 'right';
+    ctx.fillText('Now', x0 - 8, y0 + 12);
+    ctx.fillText(`-${this.maxSpectrogramSlices}`, x0 - 8, y0 + h - 4);
+
+    // Right-hand colorbar
+    const cbX = x0 + plotW + 10;
+    for (let py = 0; py < h; py++) {
+      const t = 1 - py / Math.max(1, h - 1);
+      const [rr, gg, bb] = this._colormapRGB(t);
+      ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+      ctx.fillRect(cbX, y0 + py, cbW, 1.5);
+    }
+    ctx.strokeStyle = th.axis;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cbX, y0, cbW, h);
   }
 
   _drawPanel(ctx, th, x0, y0, w, h, panel, hoverNormX) {
