@@ -637,6 +637,115 @@ def compute_paul_spectra(params: dict) -> dict:
     }
 
 
+def compute_magnetic_spectra(params: dict) -> dict:
+    """
+    Computes diamagnetic levitation equilibrium, trap stiffness/frequencies, potential well,
+    and gas + eddy-current damped PSDs via ``MagneticTrap`` and ``LocalFieldExpansion``.
+    """
+    from levisim.core.constants import kB, m_air
+    from levisim.core.units import mm
+    from levisim.physics.fields.magnetic import MagneticTrap
+    from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
+    from levisim.physics.material import Material
+    from levisim.physics.particle import Sphere
+
+    mat_table = {
+        'graphite': ('Pyrolytic Graphite', 2260.0, -4.5e-4, 2.5e5),
+        'bismuth':  ('Bismuth',            9780.0, -1.66e-4, 8.6e5),
+        'diamond':  ('Diamond',            3515.0, -2.2e-5, 0.0),
+        'silica':   ('Fused Silica',       2201.0, -1.128e-5, 0.0),
+    }
+    mat_key = str(params.get('material', 'graphite')).lower()
+    if mat_key not in mat_table:
+        raise ValueError(f'Unknown material {mat_key!r}')
+    mat_name, rho, chi_m, sigma = mat_table[mat_key]
+
+    bp = _float_param(params, 'b_grad_T_m', 380.0, min_value=1.0, max_value=10_000.0)
+    B0 = _float_param(params, 'B0_T', 0.0, min_value=-20.0, max_value=20.0)
+    gap_mm = _float_param(params, 'gap_mm', 1.0, min_value=0.05, max_value=20.0)
+    radius_um = _float_param(params, 'radius_um', 5.0, min_value=0.05, max_value=500.0)
+    gravity_g = _float_param(params, 'gravity_g', 1.0, min_value=0.0, max_value=10.0)
+    pressure_mbar = _float_param(params, 'pressure_mbar', 1e-4, min_value=1e-11, max_value=10.0)
+    temperature_K = _float_param(params, 'temperature_K', 300.0, min_value=1.0, max_value=1000.0)
+    shape_corr = bool(params.get('shape_correction', True))
+    eddy_on = bool(params.get('eddy_damping', True))
+    num_points = int(_float_param(params, 'num_points', 300, min_value=32, max_value=1500))
+
+    mat = Material(mat_name, ρ=rho, χ_m=chi_m)
+    particle = Sphere(r=radius_um * μm, material=mat)
+    source = LocalFieldExpansion(B0=(0.0, 0.0, B0), gradient=np.diag([bp, -2.0 * bp, bp]))
+    mag_trap = MagneticTrap(source, shape_correction=shape_corr)
+
+    K = mag_trap.stiffness((0.0, 0.0, 0.0), particle)
+    kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+    m = float(particle.m)
+    wx, wy, wz = float(np.sqrt(kx / m)), float(np.sqrt(ky / m)), float(np.sqrt(kz / m))
+
+    g_acc = gravity_g * 9.80665
+    d_gap = gap_mm * mm
+    y_eq = -(m * g_acc) / ky
+    lev_margin = (ky * d_gap) / (m * g_acc) if g_acc > 0 else 999.0
+    is_lev = abs(y_eq) < d_gap
+    clearance = max(0.0, d_gap - abs(y_eq))
+    trap_depth_K = (0.5 * ky * clearance ** 2 / kB) if is_lev else 0.0
+
+    r = radius_um * μm
+    Pgas = pressure_mbar * mbar
+    vth = 500.0
+    Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (rho * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
+    eddy_fac = (sigma * r * r) / (5.0 * rho) if (eddy_on and sigma > 0) else 0.0
+    Gamma_eddy_x = eddy_fac * bp ** 2
+    Gamma_eddy_y = eddy_fac * (2.0 * bp) ** 2
+    Gx = max(Gamma_gas + Gamma_eddy_x, 0.05 * Hz)
+    Gy = max(Gamma_gas + Gamma_eddy_y, 0.05 * Hz)
+    Gz = Gx
+
+    fx_Hz, fy_Hz, fz_Hz = wx / Hz, wy / Hz, wz / Hz
+    f_min_Hz = max(0.2, fx_Hz * 0.15)
+    f_max_Hz = max(20.0, fy_Hz * 1.85)
+    f_Hz = np.linspace(f_min_Hz, f_max_Hz, num_points)
+    ω = f_Hz * Hz
+    floor = 1e-24
+
+    Sxx = (4.0 * m * kB * temperature_K * Gx / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
+    Syy = (4.0 * m * kB * temperature_K * Gy / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
+    Szz = (4.0 * m * kB * temperature_K * Gz / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
+
+    y_grid = np.linspace(-d_gap, d_gap, 120)
+    u_min = 0.5 * ky * y_eq ** 2 + m * g_acc * y_eq
+    U_K = (0.5 * ky * y_grid ** 2 + m * g_acc * y_grid - u_min) / kB
+    B_T = np.hypot(2.0 * bp * y_grid, B0)
+    chi_eff = float(mag_trap.body_susceptibility(particle)[0, 0])
+
+    return {
+        'engine': 'python-levisim',
+        'f_Hz': f_Hz.tolist(),
+        'Sxx': Sxx.tolist(),
+        'Syy': Syy.tolist(),
+        'Szz': Szz.tolist(),
+        'potential': {
+            'y_mm': (y_grid / mm).tolist(),
+            'U_K': U_K.tolist(),
+            'B_T': B_T.tolist(),
+            'y_eq_mm': float(y_eq / mm),
+        },
+        'telemetry': {
+            'is_levitated': bool(is_lev),
+            'levitation_margin': float(lev_margin),
+            'y_eq_um': float(y_eq * 1e6),
+            'trap_depth_K': float(trap_depth_K),
+            'fx_Hz': float(fx_Hz),
+            'fy_Hz': float(fy_Hz),
+            'fz_Hz': float(fz_Hz),
+            'gamma_gas_Hz': float(Gamma_gas / Hz),
+            'gamma_eddy_y_Hz': float(Gamma_eddy_y / Hz),
+            'chi_eff': chi_eff,
+            'mass_ng': float(m * 1e12),
+            'material_name': mat_name,
+        },
+    }
+
+
 def dispatch_request(
     method: str,
     path: str,
@@ -659,7 +768,7 @@ def dispatch_request(
 
     if method == 'GET':
         if route == '/api/health':
-            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap']})
+            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap']})
 
         if three_dir is not None and route.startswith('/vendor/three/'):
             rel = route[len('/vendor/three/'):]
@@ -707,6 +816,8 @@ def dispatch_request(
                 return json_resp(200, compute_cavity_spectra(payload))
             if route == '/api/paul/spectra':
                 return json_resp(200, compute_paul_spectra(payload))
+            if route == '/api/magnetic/spectra':
+                return json_resp(200, compute_magnetic_spectra(payload))
             return json_resp(404, {'error': f'unknown endpoint: {route}'})
         except ValueError as exc:
             return json_resp(400, {'error': str(exc)})
@@ -797,6 +908,7 @@ def serve(
         'tweezer': '/free_space_tweezer/',
         'cavity': '/coherent_scattering_cavity/',
         'paul': '/paul_trap/',
+        'magnetic': '/magnetic_trap/',
         'home': '/',
     }.get(lab, '/')
     url = f'http://{actual_host}:{actual_port}{suffix}'
@@ -821,7 +933,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--host', default='127.0.0.1', help='Host interface to bind (default: 127.0.0.1)')
     parser.add_argument('--port', type=int, default=8765, help='Port to bind (default: 8765)')
-    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'home'), default='home', help='Initial lab page to open')
+    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'home'), default='home', help='Initial lab page to open')
     parser.add_argument('--no-open', action='store_true', help='Do not open a browser tab automatically')
     parser.add_argument('--three-dir', type=Path, default=None, help='Local path to the `three` package for offline serving')
     args = parser.parse_args(argv)
