@@ -18,7 +18,7 @@ __all__ = [
 ]
 
 
-@njit(cache=True, fastmath=True)
+@njit(cache=True)
 def _advance_one(Φ, ξ, u, Y, states, store, j):
     nn = ξ.shape[0]
     n = u.shape[1]

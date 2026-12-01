@@ -12,8 +12,10 @@ provides F, G and S can use any integrator without knowing its internals.
 These are the schemes of levisim's free-space `Simulation`, moved here unchanged: the arithmetic is
 written exactly as before, so seeded trajectories are bit-identical to earlier versions.
 
-- `KasdinRK4` ('vector_4'): Kasdin's four-stage stochastic Runge-Kutta method
+- `KasdinRK4` ('vector_4'): Kasdin's four-stage stochastic Runge-Kutta method (3rd-order deterministic)
 - `Heun` ('vector_2'): improved Euler (Heun) scheme for additive noise, strong order 1
+- `BAOAB` ('baoab'): symplectic Langevin splitting integrator (Leimkuhler & Matthews 2013) with exact
+  Ornstein-Uhlenbeck momentum step; reduces to Velocity-Verlet when damping is zero
 """
 
 import numpy as np
@@ -21,6 +23,7 @@ import numpy as np
 from levisim.core.logger import logger
 
 __all__ = [
+    'BAOAB',
     'INTEGRATORS',
     'Heun',
     'Integrator',
@@ -50,7 +53,10 @@ class Integrator:
         """Standard deviations applied to the standard normals of one step [units of √S·√Hz or √S/√s]"""
         raise NotImplementedError
 
-    def integrate(self, drift, G, S, X0, time_array, Δt, noise_chunks, *, debug=False, trace_steps=False, project=None):
+    def integrate(
+        self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
+        debug=False, trace_steps=False, project=None, noise_apply=None,
+    ):
         """
         Integrates dX = drift(t, X) dt + G dW from X0 over the time points in time_array
 
@@ -91,6 +97,12 @@ class KasdinRK4(Integrator):
     Coefficients from N. J. Kasdin, Proceedings of the IEEE 83, 802-827 (1995),
     doi:10.1109/5.381848 (after Eq. 80, with h = Δt): the IID stage noises W_i have variance
     q_i Q/h, where Q is the spectral density of the input white noise.
+
+    Accuracy note: despite having four stages, Kasdin's coefficient set is only 3rd-order
+    deterministically (bᵀ A³ e ≈ 5.586e-5 ≠ 1/24), which introduces a spurious numerical damping
+    Γ_num ≈ (1/12) Ω⁴ Δt³ on an oscillator of angular frequency Ω. In high vacuum where Γ ≲ Γ_num
+    this drains thermal energy and violates equipartition; use `BAOAB` ('baoab') or choose Δt small
+    enough that (1/12) Ω⁴ Δt³ ≪ Γ.
     """
     name = 'vector_4'
     num_stages = 4
@@ -117,20 +129,22 @@ class KasdinRK4(Integrator):
         """
         return np.sqrt(np.outer(self.q, S) / Δt)
 
-    def integrate(self, drift, G, S, X0, time_array, Δt, noise_chunks, *, debug=False, trace_steps=False, project=None):
+    def integrate(
+        self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
+        debug=False, trace_steps=False, project=None, noise_apply=None,
+    ):
         num_steps = len(time_array)
         X = _allocate(X0, num_steps)
         a21, a31, a32, a41, a42, a43 = self.a21, self.a31, self.a32, self.a41, self.a42, self.a43
         α1, α2, α3, α4 = self.α1, self.α2, self.α3, self.α4
         Σ = self.noise_std(S, Δt)
 
-        if debug:
+        if debug and len(S) > 0:
             # here, 1/√Δt is applied to the dW's outside the loop, then Δt in the loop
             # overall: √Δt
             logger.debug(f'Thermal force noise st.devs √(qi.Q/Δt) * Δt: {Σ[:, 0] * Δt}')
             logger.debug(f'Directed force noise st.devs √(qi.Q/Δt) * Δt: {Σ[:, -1] * Δt}')
 
-        # '4th order' = 4 steps of calculation per loop!
         for start, normals in noise_chunks(num_steps, self.num_stages, len(S)):
             # stage forces; equivalent to the per-step dWi = Σ[i] * N(0, 1) of earlier versions,
             # drawn in the same order (dW1[0..K-1], dW2[...], dW3[...], dW4[...] per step)
@@ -138,29 +152,41 @@ class KasdinRK4(Integrator):
             for k in range(len(normals)):
                 n = start + k
                 t = time_array[n]
+                Xn = X[n]
                 dW1, dW2, dW3, dW4 = dW[k]
 
-                # .dot() must be used to apply the noise matrix to the dW vector!
+                if noise_apply is None:
+                    # .dot() must be used to apply the noise matrix to the dW vector!
+                    g1 = G.dot(dW1)
+                    g2 = G.dot(dW2)
+                    g3 = G.dot(dW3)
+                    g4 = G.dot(dW4)
+                else:
+                    g1 = noise_apply(Xn, dW1)
+                    g2 = noise_apply(Xn, dW2)
+                    g3 = noise_apply(Xn, dW3)
+                    g4 = noise_apply(Xn, dW4)
+
                 # step 1
-                K1 = (drift(t, X[n]) + G.dot(dW1))*Δt
+                K1 = (drift(t, Xn) + g1)*Δt
 
                 # step 2
                 t2 = t + a21*Δt
-                X2 = X[n] + a21*K1
-                K2 = (drift(t2, X2) + G.dot(dW2))*Δt
+                X2 = Xn + a21*K1
+                K2 = (drift(t2, X2) + g2)*Δt
 
                 # step 3
                 t3 = t + (a31 + a32)*Δt
-                X3 = X[n] + a31*K1 + a32*K2
-                K3 = (drift(t3, X3) + G.dot(dW3))*Δt
+                X3 = Xn + a31*K1 + a32*K2
+                K3 = (drift(t3, X3) + g3)*Δt
 
                 # step 4
                 t4 = t + (a41 + a42 + a43)*Δt
-                X4 = X[n] + a41*K1 + a42*K2 + a43*K3
-                K4 = (drift(t4, X4) + G.dot(dW4))*Δt
+                X4 = Xn + a41*K1 + a42*K2 + a43*K3
+                K4 = (drift(t4, X4) + g4)*Δt
 
                 # solution
-                X[n + 1] = X[n] + α1*K1 + α2*K2 + α3*K3 + α4*K4
+                X[n + 1] = Xn + α1*K1 + α2*K2 + α3*K3 + α4*K4
                 if project is not None:
                     X[n + 1] = project(X[n + 1])
 
@@ -186,6 +212,11 @@ class Heun(Integrator):
 
     With b = G·√S_k constant (additive noise) the ±S√Δt terms cancel exactly in K1 + K2, so S need
     not be drawn: the scheme reduces to Heun's method with one ΔW per step.
+
+    Stability note: on a harmonic oscillator with damping Γ and frequency Ω, Heun has an
+    amplification factor ``|1 + λΔt + ½(λΔt)²| > 1`` whenever Γ < (1/4) Ω⁴ Δt³, causing exponential
+    numerical blow-up in lightly damped / high-vacuum traps. Use `BAOAB` ('baoab') or `KasdinRK4`
+    ('vector_4') instead.
     """
     name = 'vector_2'
     num_stages = 1
@@ -195,35 +226,190 @@ class Heun(Integrator):
         """σ_k = √(S_k Δt): standard deviations of the increments ΔW_k of one step [√S·√s]"""
         return np.sqrt(Δt * np.asarray(S))
 
-    def integrate(self, drift, G, S, X0, time_array, Δt, noise_chunks, *, debug=False, trace_steps=False, project=None):
+    def integrate(
+        self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
+        debug=False, trace_steps=False, project=None, noise_apply=None,
+    ):
         num_steps = len(time_array)
         X = _allocate(X0, num_steps)
         σ = self.noise_std(S, Δt)
         for start, normals in noise_chunks(num_steps, self.num_stages, len(S)):
-            dP = (normals[:, 0, :] * σ) @ G.T  # noise increments of the state, shape (n, len(X0))
+            if noise_apply is None:
+                dP = (normals[:, 0, :] * σ) @ G.T  # noise increments of the state, shape (n, len(X0))
+            else:
+                dW = normals[:, 0, :] * σ
             for k in range(len(normals)):
                 n = start + k
                 t = time_array[n]
-                K1 = drift(t, X[n])*Δt + dP[k]
-                K2 = drift(t + Δt, X[n] + K1)*Δt + dP[k]
+                dP_k = dP[k] if noise_apply is None else noise_apply(X[n], dW[k])
+                K1 = drift(t, X[n])*Δt + dP_k
+                K2 = drift(t + Δt, X[n] + K1)*Δt + dP_k
                 X[n + 1] = X[n] + 0.5 * (K1 + K2)
                 if project is not None:
                     X[n + 1] = project(X[n + 1])
                 if trace_steps:
-                    logger.trace('Heun loop #{}: dP={}, K1={}, K2={}, X={}', n + 1, dP[k], K1, K2, X[n + 1])
+                    logger.trace('Heun loop #{}: dP={}, K1={}, K2={}, X={}', n + 1, dP_k, K1, K2, X[n + 1])
+        return X
+
+
+def _ou_coefficients(gamma, G_p, S, Δt):
+    """
+    Exact Ornstein-Uhlenbeck step coefficients (c_ou, L_ou) for dp = -diag(gamma) p dt + G_p dW
+    with Var(dW_k) = S_k dt over step Δt.
+
+    Returns c_ou = exp(-gamma Δt) (shape (d,)) and L_ou (shape (d, d)) such that
+    L_ou @ L_ou.T = Σ_OU, where (Σ_OU)_{ab} = D_{ab} * (1 - exp(-(gamma_a + gamma_b) Δt)) / (gamma_a + gamma_b)
+    with D = G_p diag(S) G_p.T (and the exact limit Δt when gamma_a + gamma_b = 0).
+    """
+    gamma = np.asarray(gamma, dtype=float)
+    G_p = np.asarray(G_p, dtype=float)
+    S = np.asarray(S, dtype=float)
+    d = len(gamma)
+    c_ou = np.exp(-gamma * Δt)
+    if len(S) == 0 or not np.any(S):
+        return c_ou, np.zeros((d, d), dtype=float)
+    D = (G_p * S) @ G_p.T
+    gsum = gamma[:, None] + gamma[None, :]
+    x = gsum * Δt
+    safe_gsum = np.where(gsum > 0.0, gsum, 1.0)
+    phi = np.where(
+        np.abs(x) > 1e-8,
+        -np.expm1(-x) / safe_gsum,
+        Δt * (1.0 - 0.5 * x + (x * x) / 6.0),
+    )
+    sigma_ou = 0.5 * (D * phi + (D * phi).T)
+    diag = np.diag(sigma_ou)
+    if np.allclose(sigma_ou, np.diag(diag), rtol=0.0, atol=1e-30 * max(1.0, float(np.max(np.abs(diag))))):
+        return c_ou, np.diag(np.sqrt(np.clip(diag, 0.0, None)))
+    eigvals, eigvecs = np.linalg.eigh(sigma_ou)
+    L_ou = eigvecs * np.sqrt(np.clip(eigvals, 0.0, None))
+    return c_ou, L_ou
+
+
+class BAOAB(Integrator):
+    """
+    Symplectic Langevin splitting integrator ('baoab', Leimkuhler & Matthews 2013)
+
+    Splits canonical Langevin dynamics dq = M⁻¹ p dt, dp = F(t, q) dt - Γ p dt + G_p dW into::
+
+        B (Δt/2):  p ← p + ½ Δt F(t, q)
+        A (Δt/2):  q ← q + ½ Δt M⁻¹ p
+        O (Δt):    p ← exp(-Γ Δt) p + L_OU ξ      (exact Ornstein-Uhlenbeck step)
+        A (Δt/2):  q ← q + ½ Δt M⁻¹ p
+        B (Δt/2):  p ← p + ½ Δt F(t + Δt, q)
+
+    Properties:
+
+    - When Γ = 0 and S = 0, reduces identically to symplectic Velocity-Verlet (zero secular energy
+      drift in harmonic and anharmonic conservative traps).
+    - Preserves exact thermal equipartition ⟨x²⟩ = k_B T / (m Ω²) and ⟨p²⟩ = m k_B T even in
+      ultra-high vacuum (Γ ≪ Ω), avoiding the spurious numerical damping of `KasdinRK4` and the
+      instability of `Heun`.
+    - Requires canonical (q, p) state vectors of length 6N (3D particles) or 2 (1D oscillator), with
+      noise acting only on momenta.
+    """
+    name = 'baoab'
+    num_stages = 1
+    stage_offsets = (0.0, 1.0)
+
+    def noise_std(self, S, Δt):
+        """Standard deviations of the underlying Wiener increments √(S_k Δt) [√S·√s]"""
+        return np.sqrt(Δt * np.asarray(S))
+
+    @staticmethod
+    def _canonical_indices(dim):
+        if dim > 0 and dim % 6 == 0:
+            n_particles = dim // 6
+            q_idx = np.concatenate([np.arange(6 * i, 6 * i + 3) for i in range(n_particles)])
+            p_idx = q_idx + 3
+            return q_idx, p_idx
+        if dim == 2:
+            return np.array([0]), np.array([1])
+        raise ValueError(
+            f'BAOAB requires canonical (r, p) state vectors of length 6N (or 2 for 1D), got dim={dim}'
+        )
+
+    def integrate(
+        self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
+        debug=False, trace_steps=False, project=None, noise_apply=None,
+    ):
+        if noise_apply is not None:
+            raise ValueError('BAOAB does not support state-dependent noise_apply')
+        num_steps = len(time_array)
+        X = _allocate(X0, num_steps)
+        if num_steps == 0:
+            return X
+
+        dim = len(X0)
+        q_idx, p_idx = self._canonical_indices(dim)
+        d_p = len(p_idx)
+        G = np.asarray(G, dtype=float)
+        if np.any(G[q_idx]):
+            raise ValueError('BAOAB requires noise to act only on momenta (G[q_idx] must be zero)')
+
+        # Infer inverse masses M⁻¹ and diagonal damping Γ from the linear p-dependence of drift
+        t0 = float(time_array[0])
+        X_base = np.asarray(X0, dtype=float).copy()
+        X_base[p_idx] = 0.0
+        inv_m = np.empty(d_p, dtype=float)
+        gamma = np.empty(d_p, dtype=float)
+        for i in range(d_p):
+            X_plus = X_base.copy()
+            X_minus = X_base.copy()
+            X_plus[p_idx[i]] = 1.0
+            X_minus[p_idx[i]] = -1.0
+            diff = 0.5 * (drift(t0, X_plus) - drift(t0, X_minus))
+            inv_m[i] = diff[q_idx[i]]
+            gamma[i] = -diff[p_idx[i]]
+
+        c_ou, L_ou = _ou_coefficients(gamma, G[p_idx], S, Δt)
+        half_dt = 0.5 * Δt
+
+        # Initial conservative force F(t_0, q_0) (FSAL: reused at the start of each subsequent step)
+        X_zero_p = X_base.copy()
+        F = np.asarray(drift(t0, X_zero_p), dtype=float)[p_idx]
+
+        for start, normals in noise_chunks(num_steps, self.num_stages, d_p):
+            dP = normals[:, 0, :] @ L_ou.T
+            for k in range(len(normals)):
+                n = start + k
+                q = X[n, q_idx]
+                p = X[n, p_idx]
+
+                # B (half kick)
+                p_half = p + half_dt * F
+                # A (half drift)
+                q_half = q + half_dt * inv_m * p_half
+                # O (exact Ornstein-Uhlenbeck momentum update)
+                p_ou = c_ou * p_half + dP[k]
+                # A (half drift)
+                q_next = q_half + half_dt * inv_m * p_ou
+                # B (half kick at t_{n+1}, q_{n+1})
+                t_next = float(time_array[n + 1]) if n + 1 < num_steps else float(time_array[n]) + Δt
+                X_zero_p[q_idx] = q_next
+                F = np.asarray(drift(t_next, X_zero_p), dtype=float)[p_idx]
+                p_next = p_ou + half_dt * F
+
+                X[n + 1, q_idx] = q_next
+                X[n + 1, p_idx] = p_next
+                if project is not None:
+                    X[n + 1] = project(X[n + 1])
+                if trace_steps:
+                    logger.trace('BAOAB loop #{}: dP={}, X={}', n + 1, dP[k], X[n + 1])
         return X
 
 
 INTEGRATORS = {
     KasdinRK4.name: KasdinRK4(),
     Heun.name: Heun(),
+    BAOAB.name: BAOAB(),
 }
 
 
 def get_integrator(RK_method):
     """
-    The Integrator registered under `RK_method` ('vector_4' or 'vector_2'); an Integrator instance
-    is returned unchanged
+    The Integrator registered under `RK_method` ('vector_4', 'vector_2', or 'baoab'); an Integrator
+    instance is returned unchanged
     """
     if isinstance(RK_method, Integrator):
         return RK_method
@@ -232,7 +418,7 @@ def get_integrator(RK_method):
     if RK_method == 'scalar_2':
         raise ValueError(
             "RK_method='scalar_2' has been removed: it drove x, y, z and the directed force with a "
-            "single Wiener process, i.e. perfectly correlated thermal noise. Use 'vector_2' (improved "
-            "Euler with independent Wiener processes) or 'vector_4' (Kasdin RK4)."
+            "single Wiener process, i.e. perfectly correlated thermal noise. Use 'baoab' (symplectic "
+            "Langevin splitting), 'vector_4' (Kasdin stochastic RK), or 'vector_2' (improved Euler)."
         )
-    raise ValueError(f"Unknown RK_method={RK_method!r}; use 'vector_4' or 'vector_2'")
+    raise ValueError(f"Unknown RK_method={RK_method!r}; use 'baoab', 'vector_4' or 'vector_2'")

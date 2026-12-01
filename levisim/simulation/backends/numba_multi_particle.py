@@ -20,6 +20,10 @@ from numba import njit
 
 from levisim.simulation.backends.numba_binding import binding_forces, encode_binding
 from levisim.simulation.backends.numba_free_space import (
+    _GAMMA_X,
+    _GAMMA_Y,
+    _GAMMA_Z,
+    _M,
     _drift,
     element_program,
     free_space_parameters,
@@ -177,6 +181,47 @@ def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, program, origin
             X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[k, i]))
 
 
+@njit(cache=True, error_model='numpy')
+def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, program, origins, terms, binding):
+    """BAOAB symplectic Langevin splitting over one chunk of steps for N particles, in place on X"""
+    N = P.shape[0]
+    dim = 6 * N
+    half_dt = 0.5 * Δt
+    num_steps = time_array.shape[0]
+    X_zero_p = np.zeros(dim)
+    f = np.empty(dim)
+    p_tmp = np.empty(3 * N)
+    q_tmp = np.empty(3 * N)
+    for k in range(dP.shape[0]):
+        n = start + k
+        Xn = X[n]
+        for j in range(N):
+            inv_m = 1.0 / P[j, _M]
+            for a in range(3):
+                idx = 3 * j + a
+                # B (half kick)
+                p_half = Xn[6 * j + 3 + a] + half_dt * F[idx]
+                # A (half drift)
+                q_half = Xn[6 * j + a] + half_dt * inv_m * p_half
+                # O (exact OU)
+                p_ou = c_ou[idx] * p_half + dP[k, idx]
+                # A (half drift)
+                q_next = q_half + half_dt * inv_m * p_ou
+                p_tmp[idx] = p_ou
+                q_tmp[idx] = q_next
+                X_zero_p[6 * j + a] = q_next
+                X_zero_p[6 * j + 3 + a] = 0.0
+        # B (half kick at t_{n+1}, q_{n+1})
+        t_next = time_array[n + 1] if n + 1 < num_steps else time_array[n] + Δt
+        _multi_drift(t_next, X_zero_p, P, kicks, ranges, program, origins, terms, binding, f)
+        for j in range(N):
+            for a in range(3):
+                idx = 3 * j + a
+                F[idx] = f[6 * j + 3 + a]
+                X[n + 1, 6 * j + a] = q_tmp[idx]
+                X[n + 1, 6 * j + 3 + a] = p_tmp[idx] + half_dt * F[idx]
+
+
 def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
     """
     The compiled equivalent of integrator.integrate(sim.drift, G, S, X0, ...) for a
@@ -210,6 +255,22 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
             dP = np.ascontiguousarray((normals[:, 0, :] * σ) @ G.T)
             _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, arrays, origins, terms, binding)
+    elif integrator.name == 'baoab':
+        if num_steps > 0:
+            from levisim.simulation.integrators import _ou_coefficients
+            N = P.shape[0]
+            p_idx = np.concatenate([np.arange(6 * j + 3, 6 * j + 6) for j in range(N)])
+            gamma = np.concatenate([[P[j, _GAMMA_X], P[j, _GAMMA_Y], P[j, _GAMMA_Z]] for j in range(N)])
+            c_ou, L_ou = _ou_coefficients(gamma, G[p_idx], S, Δt)
+            c_ou = np.ascontiguousarray(c_ou, dtype=np.float64)
+            X_zero_p = np.ascontiguousarray(X0, dtype=np.float64).copy()
+            X_zero_p[p_idx] = 0.0
+            f0 = np.empty(len(X0), dtype=np.float64)
+            _multi_drift(time_array[0], X_zero_p, P, kicks, ranges, arrays, origins, terms, binding, f0)
+            F = np.ascontiguousarray(f0[p_idx], dtype=np.float64)
+            for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, 3 * N):
+                dP = np.ascontiguousarray(normals[:, 0, :] @ L_ou.T)
+                _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, arrays, origins, terms, binding)
     else:
         raise ValueError(f'No compiled kernel for the integrator {integrator!r}')
     return X

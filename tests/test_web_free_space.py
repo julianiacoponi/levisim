@@ -234,3 +234,58 @@ def test_spectral_density_estimate_overlap_validation():
     with pytest.raises(ValueError, match='overlap'):
         SpectralDensityEstimate(src, 'xx', num_segments=4, overlap=1.0, fit=False)
 
+
+def test_run_tweezer_simulation_zero_feedback_stable_and_fmax_validation():
+    """run_tweezer_simulation uses BAOAB (stable at gamma_fb=0 in high vacuum) and validates f_max > f_min."""
+    from levisim.web.server import run_tweezer_simulation
+
+    out = run_tweezer_simulation({
+        'gamma_fbx_kHz': 0.0,
+        'gamma_fby_kHz': 0.0,
+        'pressure_mbar': 1e-6,
+        'num_samples': 6_000,
+        'num_segments': 4,
+    })
+    assert out['engine'] == 'python-levisim-baoab'
+    assert len(out['f_kHz']) > 0
+    assert np.all(np.isfinite(out['Sxx'])) and np.all(np.isfinite(out['Syy'])) and np.all(np.isfinite(out['Cxy']))
+    assert max(out['Sxx']) < 1e-10  # bounded physical PSD, no Heun exponential blow-up
+
+    with pytest.raises(ValueError, match='f_max_kHz'):
+        run_tweezer_simulation({'f_min_kHz': 150.0, 'f_max_kHz': 150.0})
+
+    status, _, _, _ = dispatch_request(
+        'POST', '/api/tweezer/simulate',
+        json.dumps({'f_min_kHz': 200.0, 'f_max_kHz': 100.0}).encode('utf-8'),
+    )
+    assert status == 400
+
+
+def test_do_post_rejects_bad_and_oversized_content_length():
+    """HTTP handler returns 400 for invalid/negative Content-Length and 413 for oversized payloads."""
+    import io
+    from email.message import Message
+
+    from levisim.web.server import MAX_REQUEST_BODY_BYTES, _make_handler_class
+
+    handler_cls = _make_handler_class(STATIC_DIR)
+
+    def invoke_post(content_length_value):
+        h = object.__new__(handler_cls)
+        h.path = '/api/tweezer/spectra'
+        h.request_version = 'HTTP/1.1'
+        h.requestline = 'POST /api/tweezer/spectra HTTP/1.1'
+        h.client_address = ('127.0.0.1', 12345)
+        headers = Message()
+        headers['Content-Length'] = str(content_length_value)
+        h.headers = headers
+        h.rfile = io.BytesIO(b'{}')
+        h.wfile = io.BytesIO()
+        h.do_POST()
+        raw = h.wfile.getvalue().decode('utf-8')
+        status_line = raw.splitlines()[0]
+        return int(status_line.split()[1])
+
+    assert invoke_post('not-an-int') == 400
+    assert invoke_post('-10') == 400
+    assert invoke_post(MAX_REQUEST_BODY_BYTES + 1) == 413

@@ -39,7 +39,8 @@ _M, _GAMMA_X, _GAMMA_Y, _GAMMA_Z = 0, 1, 2, 3
 _OVERRIDE, _OMEGA_X, _OMEGA_Y, _OMEGA_Z = 4, 5, 6, 7
 _E0, _ZR, _WX0, _WY0, _WZ0, _RE_ALPHA, _IM_ALPHA, _K = 8, 9, 10, 11, 12, 13, 14, 15
 _RECOIL, _GRAVITY, _GX, _GY, _GZ = 16, 17, 18, 19, 20
-_NUM_PARAMETERS = 21
+_HAS_TWEEZER = 21
+_NUM_PARAMETERS = 22
 
 
 def free_space_parameters(sim):
@@ -55,6 +56,7 @@ def free_space_parameters(sim):
         P[_OVERRIDE] = 1.0
         P[_OMEGA_X], P[_OMEGA_Y], P[_OMEGA_Z] = (trap.override_Ω_dict[axis] for axis in 'xyz')
     elif trap._element_plan['single_tweezer']:
+        P[_HAS_TWEEZER] = 1.0
         tweezer = trap.tweezer
         α_eff = trap.α_eff
         P[_E0], P[_ZR] = tweezer.E0, tweezer.zR
@@ -116,7 +118,7 @@ def _drift(t, X, P, kicks, start, end, program, out):
         Ftwx = -m * (P[_OMEGA_X])**2 * x
         Ftwy = -m * (P[_OMEGA_Y])**2 * y
         Ftwz = -m * (P[_OMEGA_Z])**2 * z
-    else:
+    elif P[_HAS_TWEEZER] != 0.0:
         w = np.sqrt(1 + (z / P[_ZR])**2)
         wx = P[_WX0] * w
         wy = P[_WY0] * w
@@ -127,6 +129,10 @@ def _drift(t, X, P, kicks, start, end, program, out):
         Ftwx = 0.5 * (4 * x / wx**2) * U
         Ftwy = 0.5 * (4 * y / wy**2) * U
         Ftwz = 0.5 * (4 * z / wz**2) * U * (1 - 2 * ellipse)
+    else:
+        Ftwx = 0.0
+        Ftwy = 0.0
+        Ftwz = 0.0
 
     # as in dynamics_vector, the last active kick wins
     F_kick_x = 0.0
@@ -240,6 +246,50 @@ def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, e0, e1, program):
             X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[k, i]))
 
 
+@njit(cache=True, error_model='numpy')
+def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, e0, e1, program):
+    """BAOAB symplectic Langevin splitting over one chunk of steps, in place on X"""
+    half_dt = 0.5 * Δt
+    inv_m = 1.0 / P[_M]
+    num_steps = time_array.shape[0]
+    X_zero_p = np.zeros(6)
+    f = np.empty(6)
+    for k in range(dP.shape[0]):
+        n = start + k
+        Xn = X[n]
+        # B (half kick)
+        p0 = Xn[3] + half_dt * F[0]
+        p1 = Xn[4] + half_dt * F[1]
+        p2 = Xn[5] + half_dt * F[2]
+        # A (half drift)
+        q0 = Xn[0] + half_dt * inv_m * p0
+        q1 = Xn[1] + half_dt * inv_m * p1
+        q2 = Xn[2] + half_dt * inv_m * p2
+        # O (exact OU)
+        p0 = c_ou[0] * p0 + dP[k, 0]
+        p1 = c_ou[1] * p1 + dP[k, 1]
+        p2 = c_ou[2] * p2 + dP[k, 2]
+        # A (half drift)
+        q0 = q0 + half_dt * inv_m * p0
+        q1 = q1 + half_dt * inv_m * p1
+        q2 = q2 + half_dt * inv_m * p2
+        # B (half kick at t_{n+1}, q_{n+1})
+        t_next = time_array[n + 1] if n + 1 < num_steps else time_array[n] + Δt
+        X_zero_p[0] = q0
+        X_zero_p[1] = q1
+        X_zero_p[2] = q2
+        _drift(t_next, X_zero_p, P, kicks, e0, e1, program, f)
+        F[0] = f[3]
+        F[1] = f[4]
+        F[2] = f[5]
+        X[n + 1, 0] = q0
+        X[n + 1, 1] = q1
+        X[n + 1, 2] = q2
+        X[n + 1, 3] = p0 + half_dt * F[0]
+        X[n + 1, 4] = p1 + half_dt * F[1]
+        X[n + 1, 5] = p2 + half_dt * F[2]
+
+
 def _mark_applied_kicks(sim, integrator, time_array):
     """
     Sets kick.p, F0, Fx, Fy on every Kick that was active at some evaluated stage time, as the NumPy
@@ -295,6 +345,20 @@ def integrate_free_space(sim, integrator, G, S, X0, time_array):
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
             dP = np.ascontiguousarray((normals[:, 0, :] * σ) @ G.T)  # exactly as the NumPy loop
             _heun_chunk(X, start, time_array, dP, Δt, P, kicks, e0, e1, arrays)
+    elif integrator.name == 'baoab':
+        if num_steps > 0:
+            from levisim.simulation.integrators import _ou_coefficients
+            gamma = np.array([P[_GAMMA_X], P[_GAMMA_Y], P[_GAMMA_Z]], dtype=np.float64)
+            c_ou, L_ou = _ou_coefficients(gamma, G[3:6], S, Δt)
+            c_ou = np.ascontiguousarray(c_ou, dtype=np.float64)
+            F = np.empty(3, dtype=np.float64)
+            X_zero_p = np.array([X0[0], X0[1], X0[2], 0.0, 0.0, 0.0], dtype=np.float64)
+            f0 = np.empty(6, dtype=np.float64)
+            _drift(time_array[0], X_zero_p, P, kicks, e0, e1, arrays, f0)
+            F[:] = f0[3:6]
+            for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, 3):
+                dP = np.ascontiguousarray(normals[:, 0, :] @ L_ou.T)
+                _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, e0, e1, arrays)
     else:
         raise ValueError(f'No compiled kernel for the integrator {integrator!r}')
     _mark_applied_kicks(sim, integrator, time_array)

@@ -219,12 +219,46 @@ def _normalise(X, n):
 
 
 @njit(cache=True)
+def _apply_noise_rotated(Xn, G, dW_vec, out):
+    """Applies body-frame gas p-noise rotated by R(q), body-frame L-noise, and optional lab recoil"""
+    qw, qx, qy, qz = Xn[6], Xn[7], Xn[8], Xn[9]
+    norm = np.sqrt(qw*qw + qx*qx + qy*qy + qz*qz)
+    w, a, b, c = qw / norm, qx / norm, qy / norm, qz / norm
+    r00 = 1.0 - 2.0*(b*b + c*c)
+    r01 = 2.0*(a*b - w*c)
+    r02 = 2.0*(a*c + w*b)
+    r10 = 2.0*(a*b + w*c)
+    r11 = 1.0 - 2.0*(a*a + c*c)
+    r12 = 2.0*(b*c - w*a)
+    r20 = 2.0*(a*c - w*b)
+    r21 = 2.0*(b*c + w*a)
+    r22 = 1.0 - 2.0*(a*a + b*b)
+
+    gb0 = G[3, 0]*dW_vec[0] + G[3, 1]*dW_vec[1] + G[3, 2]*dW_vec[2]
+    gb1 = G[4, 0]*dW_vec[0] + G[4, 1]*dW_vec[1] + G[4, 2]*dW_vec[2]
+    gb2 = G[5, 0]*dW_vec[0] + G[5, 1]*dW_vec[1] + G[5, 2]*dW_vec[2]
+
+    for i in range(13):
+        out[i] = 0.0
+    out[3] = r00*gb0 + r01*gb1 + r02*gb2
+    out[4] = r10*gb0 + r11*gb1 + r12*gb2
+    out[5] = r20*gb0 + r21*gb1 + r22*gb2
+    if G.shape[1] > 6:
+        out[3] += G[3, 6]*dW_vec[6] + G[3, 7]*dW_vec[7] + G[3, 8]*dW_vec[8]
+        out[4] += G[4, 6]*dW_vec[6] + G[4, 7]*dW_vec[7] + G[4, 8]*dW_vec[8]
+        out[5] += G[5, 6]*dW_vec[6] + G[5, 7]*dW_vec[7] + G[5, 8]*dW_vec[8]
+    out[10] = G[10, 3]*dW_vec[3] + G[10, 4]*dW_vec[4] + G[10, 5]*dW_vec[5]
+    out[11] = G[11, 3]*dW_vec[3] + G[11, 4]*dW_vec[4] + G[11, 5]*dW_vec[5]
+    out[12] = G[12, 3]*dW_vec[3] + G[12, 4]*dW_vec[4] + G[12, 5]*dW_vec[5]
+
+
+@njit(cache=True)
 def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q):
     a21, a31, a32, a41, a42, a43 = c[0], c[1], c[2], c[3], c[4], c[5]
     α1, α2, α3, α4 = c[6], c[7], c[8], c[9]
     dim = X.shape[1]
-    num_noises = G.shape[1]
     f = np.empty(dim)
+    g = np.empty(dim)
     Xs = np.empty(dim)
     K1 = np.empty(dim)
     K2 = np.empty(dim)
@@ -235,64 +269,59 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q):
         t = time_array[n]
         Xn = X[n]
         _drift(t, Xn, P, A, e, T, Q, f)
+        _apply_noise_rotated(Xn, G, dW[k, 0], g)
         for i in range(dim):
-            g = 0.0
-            for j in range(num_noises):
-                g += G[i, j] * dW[k, 0, j]
-            K1[i] = (f[i] + g)*Δt
+            K1[i] = (f[i] + g[i])*Δt
         for i in range(dim):
             Xs[i] = Xn[i] + a21*K1[i]
         _drift(t + a21*Δt, Xs, P, A, e, T, Q, f)
+        _apply_noise_rotated(Xn, G, dW[k, 1], g)
         for i in range(dim):
-            g = 0.0
-            for j in range(num_noises):
-                g += G[i, j] * dW[k, 1, j]
-            K2[i] = (f[i] + g)*Δt
+            K2[i] = (f[i] + g[i])*Δt
         for i in range(dim):
             Xs[i] = Xn[i] + a31*K1[i] + a32*K2[i]
         _drift(t + (a31 + a32)*Δt, Xs, P, A, e, T, Q, f)
+        _apply_noise_rotated(Xn, G, dW[k, 2], g)
         for i in range(dim):
-            g = 0.0
-            for j in range(num_noises):
-                g += G[i, j] * dW[k, 2, j]
-            K3[i] = (f[i] + g)*Δt
+            K3[i] = (f[i] + g[i])*Δt
         for i in range(dim):
             Xs[i] = Xn[i] + a41*K1[i] + a42*K2[i] + a43*K3[i]
         _drift(t + (a41 + a42 + a43)*Δt, Xs, P, A, e, T, Q, f)
+        _apply_noise_rotated(Xn, G, dW[k, 3], g)
         for i in range(dim):
-            g = 0.0
-            for j in range(num_noises):
-                g += G[i, j] * dW[k, 3, j]
-            K4[i] = (f[i] + g)*Δt
+            K4[i] = (f[i] + g[i])*Δt
         for i in range(dim):
             X[n + 1, i] = Xn[i] + α1*K1[i] + α2*K2[i] + α3*K3[i] + α4*K4[i]
         _normalise(X, n + 1)
 
 
 @njit(cache=True)
-def _heun_chunk(X, start, time_array, dP, Δt, P, A, e, T, Q):
+def _heun_chunk(X, start, time_array, dW, G, Δt, P, A, e, T, Q):
     dim = X.shape[1]
     f = np.empty(dim)
+    dP = np.empty(dim)
     K1 = np.empty(dim)
     Xs = np.empty(dim)
-    for k in range(dP.shape[0]):
+    for k in range(dW.shape[0]):
         n = start + k
         t = time_array[n]
         Xn = X[n]
+        _apply_noise_rotated(Xn, G, dW[k], dP)
         _drift(t, Xn, P, A, e, T, Q, f)
         for i in range(dim):
-            K1[i] = f[i]*Δt + dP[k, i]
+            K1[i] = f[i]*Δt + dP[i]
             Xs[i] = Xn[i] + K1[i]
         _drift(t + Δt, Xs, P, A, e, T, Q, f)
         for i in range(dim):
-            X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[k, i]))
+            X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[i]))
         _normalise(X, n + 1)
 
 
 def integrate_rigid_body(sim, integrator, G, S, X0, time_array):
     """
     The compiled equivalent of integrator.integrate(sim.drift, G, S, X0, time_array, sim.Δt,
-    sim._noise_chunks, project=sim.project_state); returns the states, shape (len(time_array) + 1, 13)
+    sim._noise_chunks, project=sim.project_state, noise_apply=sim.noise_apply); returns the states,
+    shape (len(time_array) + 1, 13)
     """
     Δt = sim.Δt
     num_steps = len(time_array)
@@ -308,13 +337,13 @@ def integrate_rigid_body(sim, integrator, G, S, X0, time_array):
         ], dtype=np.float64)
         Σ = integrator.noise_std(S, Δt)
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
-            dW = normals * Σ
+            dW = np.ascontiguousarray(normals * Σ)
             _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q)
     elif integrator.name == 'vector_2':
         σ = integrator.noise_std(S, Δt)
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
-            dP = np.ascontiguousarray((normals[:, 0, :] * σ) @ G.T)
-            _heun_chunk(X, start, time_array, dP, Δt, P, A, e, T, Q)
+            dW = np.ascontiguousarray(normals[:, 0, :] * σ)
+            _heun_chunk(X, start, time_array, dW, G, Δt, P, A, e, T, Q)
     else:
         raise ValueError(f'No compiled kernel for the integrator {integrator!r}')
     return X

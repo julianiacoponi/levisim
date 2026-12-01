@@ -330,16 +330,22 @@ class NonlinearCavityModel:
                 if label in mtrap.labels:
                     k = mtrap.labels.index(label) + 1
                     Γ_bath = γ[2 * k]
-                    two_n_plus_1 = factors[2 * k] + factors[2 * k + 1]
+                    if Γ_bath > 0:
+                        D = Γ_bath * (factors[2 * k] + factors[2 * k + 1])
+                    else:
+                        D = 0.0
+                        if mtrap.photon_recoil:
+                            Ω = self.Ω[p, a]
+                            Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
+                            D = 2.0 * Γ_rec
                 else:
                     Γ_bath = trap.Γth
                     Ω = self.Ω[p, a]
-                    n_bar = _bose_einstein(Ω, T) if T > 0 else 0.0
-                    if mtrap.photon_recoil and Γ_bath > 0:
+                    n_bar_th = _bose_einstein(Ω, T) if T > 0 else 0.0
+                    D = Γ_bath * (2 * n_bar_th + 1)
+                    if mtrap.photon_recoil:
                         Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
-                        n_bar = n_bar + Γ_rec / Γ_bath
-                    two_n_plus_1 = 2 * n_bar + 1
-                D = Γ_bath * two_n_plus_1        # per quadrature in the symmetric form
+                        D = D + 2.0 * Γ_rec        # per quadrature in the symmetric form
                 iX = 2 + 6 * p + 2 * a
                 col = c + 6 * p + 2 * a
                 if self.damping == 'velocity':

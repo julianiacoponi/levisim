@@ -664,11 +664,19 @@ class CavitySimulation(StochasticSimulation):
         )
         u = self.initial_state()
         Y = np.empty((N, K, q))
-        # instantaneous samples are read from the stored states (kept internally when store_state=False)
+        # instantaneous samples need only the requested columns (idx); avoid allocating the full
+        # (N + 1, K, n) state history when store_state=False
         idx = aug['instantaneous_indices']
-        states = np.empty((N + 1, K, n)) if (self.store_state or len(idx)) else None
+        states = np.empty((N + 1, K, n)) if self.store_state else None
         if states is not None:
             states[0] = u
+        U_buf = None
+        chunk_states = None
+        if not self.store_state and len(idx):
+            U_buf = np.empty((N, K, len(idx)))
+            if N > 0:
+                U_buf[0] = u[:, idx]
+            chunk_states = np.empty((min(self.chunk_size, N), K, n)) if N > 0 else None
 
         self.backend_used = 'numpy'
         kernel = None
@@ -700,6 +708,12 @@ class CavitySimulation(StochasticSimulation):
             L_c = B̃ @ (V * np.sqrt(np.clip(w, 0, None)))      # L_c·L_cᵀ = B̃ÑB̃ᵀ
         for start in range(0, N, self.chunk_size):
             nn = min(self.chunk_size, N - start)
+            if states is not None:
+                chunk_out = states[start + 1:start + nn + 1]
+            elif chunk_states is not None:
+                chunk_out = chunk_states[:nn]
+            else:
+                chunk_out = None
             if self.integrator_name == 'split':
                 normals = self.standard_normals((nn, M + 1, K, n + q))
                 ξ = np.empty_like(normals)
@@ -707,22 +721,24 @@ class CavitySimulation(StochasticSimulation):
                 if M > 1:
                     ξ[:, 1:M] = normals[:, 1:M] @ self.split['L_full'].T
                 if kernel is not None:
-                    u = kernel(self, ξ, u, Y[start:start + nn],
-                               states[start + 1:start + nn + 1] if states is not None else None,
+                    u = kernel(self, ξ, u, Y[start:start + nn], chunk_out,
                                self.threading.axis == 'setups')
                 else:
-                    u = self._split_step_numpy(ξ, u, start, Y[start:start + nn],
-                                               states[start + 1:start + nn + 1] if states is not None else None)
+                    u = self._split_step_numpy(ξ, u, start, Y[start:start + nn], chunk_out)
             else:
                 normals = self.standard_normals((nn, M, K, L_c.shape[1]))
-                u = self._heun_numpy(normals, L_c, u, start, Y[start:start + nn],
-                                     states[start + 1:start + nn + 1] if states is not None else None)
+                u = self._heun_numpy(normals, L_c, u, start, Y[start:start + nn], chunk_out)
+            if U_buf is not None:
+                take = min(nn, N - 1 - start)
+                if take > 0:
+                    U_buf[start + 1:start + 1 + take] = chunk_out[:take, :, idx]
             if not np.all(np.isfinite(u)):
                 logger.warning('The nonlinear simulation diverged (non-finite state) before sample {}', start + nn)
         self.u_final = u
-        U = np.transpose(states[:N][..., idx], (1, 0, 2)) if len(idx) else None
-        if not self.store_state:
-            states = None
+        if len(idx):
+            U = np.transpose(states[:N][..., idx], (1, 0, 2)) if states is not None else np.transpose(U_buf, (1, 0, 2))
+        else:
+            U = None
         self.states = None if states is None else np.transpose(states, (1, 0, 2))
         self.X = self.states
         elapsed = time.perf_counter() - start_time

@@ -236,7 +236,7 @@ def compute_tweezer_spectra(params: dict) -> dict:
 
 def run_tweezer_simulation(params: dict) -> dict:
     """
-    Runs a short stochastic Kasdin RK4 ``Simulation`` and returns Bartlett spectral estimates.
+    Runs a short stochastic BAOAB ``FreeSpaceSimulation`` and returns Bartlett spectral estimates.
 
     Parameters
     ----------
@@ -258,12 +258,14 @@ def run_tweezer_simulation(params: dict) -> dict:
     seed = int(_float_param(params, 'seed', 2026, min_value=0, max_value=1_000_000))
     f_min_kHz = _float_param(params, 'f_min_kHz', 10.0, min_value=0.1, max_value=1000.0)
     f_max_kHz = _float_param(params, 'f_max_kHz', 220.0, min_value=1.0, max_value=2000.0)
+    if f_max_kHz <= f_min_kHz:
+        raise ValueError(f'f_max_kHz ({f_max_kHz}) must exceed f_min_kHz ({f_min_kHz})')
 
     sim = FreeSpaceSimulation(
         trap=trap,
         num_samples=num_samples,
         Δt=0.2 * μs,
-        RK_method='vector_2',
+        RK_method='baoab',
         seed=seed,
         detection_floor=detection_floor,
     )
@@ -275,20 +277,21 @@ def run_tweezer_simulation(params: dict) -> dict:
     mask = (freq_kHz >= f_min_kHz) & (freq_kHz <= f_max_kHz)
 
     return {
-        'engine': 'python-levisim-rk2',
+        'engine': 'python-levisim-baoab',
         'f_kHz': freq_kHz[mask].tolist(),
-        'Sxx': np.asarray(est_xx.S_estimate, dtype=float)[mask].tolist(),
-        'Syy': np.asarray(est_yy.S_estimate, dtype=float)[mask].tolist(),
-        'Cxy': np.real(np.asarray(est_xy.S_estimate, dtype=complex))[mask].tolist(),
+        'Sxx': np.real(np.asarray(est_xx.values, dtype=complex))[mask].tolist(),
+        'Syy': np.real(np.asarray(est_yy.values, dtype=complex))[mask].tolist(),
+        'Cxy': np.real(np.asarray(est_xy.values, dtype=complex))[mask].tolist(),
     }
 
 
-# The cavity lab's browser engine (cavity_physics.js) implements MultiTrap's linearised model as in
-# levisim 0.1, without the static cavity field. The live spectra use the same model, so that the server
-# and the browser agree (tests/test_web_cavity.py).
+# The cavity lab's browser engine (cavity_physics.js) implements MultiTrap's linearised model
+# with complex tweezer phases in the static cavity drive (static_cavity_phases=True) and without
+# static cavity shifts/dispersive coupling. The live spectra use the same model so server and
+# browser agree (tests/test_web_cavity.py).
 WEB_LAB_MULTITRAP_KWARGS = {
     'static_cavity_shifts': False,
-    'static_cavity_phases': False,
+    'static_cavity_phases': True,
     'cavity_dispersive_coupling': False,
     'cavity_envelope': False,
     'cavity_effective_polarisability': False,
@@ -350,7 +353,7 @@ def compute_cavity_spectra(params: dict) -> dict:
     f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
     ω_range = f_kHz * kHz
 
-    gas_kwargs = dict(P=pressure_mbar * mbar, T=temperature_K, vth=500.0)
+    gas_kwargs = dict(P=pressure_mbar * mbar, T=temperature_K)
     cavity_kwargs = dict(
         Δ=delta_kHz * kHz,
         L=L_cm * cm,
@@ -931,11 +934,23 @@ def dispatch_request(
     return json_resp(405, {'error': f'method not allowed: {method}'})
 
 
+MAX_REQUEST_BODY_BYTES = 1_048_576
+
+
 def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
     """Creates a request handler class serving static lab files and JSON physics APIs."""
 
     class LevisimWebHandler(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
+
+        def _send_json(self, status: int, payload: dict):
+            data = json.dumps(payload).encode('utf-8')
+            self.send_response(status)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(data)
 
         def _respond(self, method: str, body: bytes = b''):
             status, content_type, data, cache = dispatch_request(
@@ -952,7 +967,18 @@ def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
             self._respond('GET')
 
         def do_POST(self):
-            length = int(self.headers.get('Content-Length', '0'))
+            raw_length = self.headers.get('Content-Length', '0')
+            try:
+                length = int(raw_length)
+            except ValueError:
+                self._send_json(400, {'error': f'invalid Content-Length: {raw_length!r}'})
+                return
+            if length < 0:
+                self._send_json(400, {'error': f'invalid Content-Length: {length}'})
+                return
+            if length > MAX_REQUEST_BODY_BYTES:
+                self._send_json(413, {'error': f'request body too large (max {MAX_REQUEST_BODY_BYTES} bytes)'})
+                return
             raw_body = self.rfile.read(length) if length > 0 else b'{}'
             self._respond('POST', raw_body)
 

@@ -195,3 +195,130 @@ def test_off_resonance_tail_matches_theory_with_window():
     band = (est.freq_range > 0.8*megaHz) & (est.freq_range < 1.2*megaHz)
     ratio = np.mean(np.real(est.values[band])) / np.mean(trap.theory.Sxx(2*np.pi*est.freq_range[band]))
     assert ratio == pytest.approx(1, rel=0.08)
+
+
+# --------------------------------------------------------------------------------------------------
+# BAOAB symplectic Langevin integrator, Kasdin/Heun edge cases, empty-field Numba parity
+# --------------------------------------------------------------------------------------------------
+def test_baoab_deterministic_energy_conservation_and_numba_parity():
+    """BAOAB reduces to symplectic Velocity-Verlet at Γ=0, preserving energy without secular drift."""
+    from levisim.core.units import μs
+    from levisim.physics import Gas
+    from levisim.simulation import FreeSpaceSimulation
+    from levisim.simulation.backends import numba_available
+
+    trap = Trap(gas=Gas(P=0.0), β=0.0, Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0)
+    assert trap.Γx == 0.0 and trap.Γy == 0.0 and trap.Γz == 0.0
+    X0 = np.array([120e-9, 80e-9, 150e-9, 0.0, 0.0, 0.0])
+    sim_np = FreeSpaceSimulation(
+        trap=trap, num_samples=10_000, Δt=0.1 * μs, X0=X0,
+        RK_method='baoab', seed=1, zero_mean=False, store_momenta=True, backend='numpy',
+    )
+    r = sim_np.X[:, :3]
+    p = sim_np.X[:, 3:]
+    K = 0.5 * np.sum(p**2, axis=1) / trap.bead.m
+    U = np.array([trap.Utw(x, y, z) for x, y, z in r])
+    E = K + U
+    # Bounded symplectic oscillation (~(1/4)(Ω Δt)^2 ≈ 2.4e-3) with zero secular drift
+    E_osc = E[0] - trap.Utw(0.0, 0.0, 0.0)
+    assert np.mean(E[-2000:]) == pytest.approx(np.mean(E[:2000]), rel=1e-5)
+    assert np.ptp(E) / E_osc < 5e-3
+
+    if numba_available():
+        sim_nb = FreeSpaceSimulation(
+            trap=trap, num_samples=10_000, Δt=0.1 * μs, X0=X0,
+            RK_method='baoab', seed=1, zero_mean=False, store_momenta=True, backend='numba',
+        )
+        assert sim_nb.backend_used == 'numba'
+        assert np.allclose(sim_nb.X, sim_np.X, rtol=1e-10, atol=1e-12 * np.abs(sim_np.X).max(axis=0))
+
+
+def test_baoab_uhv_equipartition_position_and_momentum():
+    """BAOAB preserves exact thermal equipartition in UHV where KasdinRK4 drains thermal energy."""
+    from levisim.core.constants import kB
+    from levisim.core.units import mbar, μs
+    from levisim.physics import Gas
+    from levisim.simulation import FreeSpaceSimulation
+
+    T = 300.0
+    trap = Trap(
+        gas=Gas(P=1e-8 * mbar, T=T),  # UHV: Γ ~ 1e-2 s⁻¹
+        β=0.0,
+        Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0,
+        override_Ω_dict={'x': 2 * np.pi * 150e3, 'y': 2 * np.pi * 130e3, 'z': 2 * np.pi * 40e3},
+    )
+    assert trap.Γx < 0.1 and trap.Γy < 0.1 and trap.Γz < 0.1
+    m = trap.bead.m
+    Ω = np.array([trap.Ωj['x'], trap.Ωj['y'], trap.Ωj['z']])
+    σ_x = np.sqrt(kB * T / (m * Ω**2))
+    σ_p = np.sqrt(m * kB * T)
+
+    rng = np.random.default_rng(42)
+    n_traj = 64
+    x_var = np.zeros(3)
+    p_var = np.zeros(3)
+    for k in range(n_traj):
+        X0 = np.concatenate([rng.normal(0.0, σ_x), rng.normal(0.0, σ_p, size=3)])
+        sim = FreeSpaceSimulation(
+            trap=trap, num_samples=10_000, Δt=0.1 * μs, X0=X0,
+            RK_method='baoab', seed=100 + k, zero_mean=False, store_momenta=True, backend='auto',
+        )
+        x_var += np.mean(sim.X[2000:, :3]**2, axis=0)
+        p_var += np.mean(sim.X[2000:, 3:]**2, axis=0)
+    x_var /= n_traj
+    p_var /= n_traj
+
+    assert np.allclose(x_var, σ_x**2, rtol=0.18)
+    assert np.allclose(p_var, σ_p**2, rtol=0.18)
+
+
+def test_empty_fields_and_gravity_only_numpy_numba_parity():
+    """Trap(fields=[]) and Trap(fields=[Gravity()]) produce finite, NumPy/Numba-identical trajectories."""
+    from levisim.core.units import mbar, μs
+    from levisim.physics import Gas, Gravity
+    from levisim.simulation import FreeSpaceSimulation
+    from levisim.simulation.backends import numba_available
+
+    if not numba_available():
+        pytest.skip('needs numba')
+
+    for fields in ([], [Gravity()]):
+        trap = Trap(fields=fields, gas=Gas(P=1e-3 * mbar), β=0.0)
+        for method in ('vector_4', 'vector_2', 'baoab'):
+            sim_np = FreeSpaceSimulation(
+                trap=trap, num_samples=500, Δt=0.1 * μs, RK_method=method,
+                seed=7, zero_mean=False, backend='numpy',
+            )
+            sim_nb = FreeSpaceSimulation(
+                trap=trap, num_samples=500, Δt=0.1 * μs, RK_method=method,
+                seed=7, zero_mean=False, backend='numba',
+            )
+            assert sim_nb.backend_used == 'numba'
+            assert np.all(np.isfinite(sim_nb.X))
+            np.testing.assert_allclose(sim_nb.X, sim_np.X, rtol=1e-11, atol=1e-25)
+
+
+def test_kasdin_debug_empty_noise_and_heun_instability_warning():
+    """KasdinRK4(debug=True) handles len(S)==0 without IndexError; Heun warns in unstable regime."""
+    from levisim.core.units import mbar, μs
+    from levisim.physics import Gas
+    from levisim.simulation import FreeSpaceSimulation
+    from levisim.simulation.integrators import KasdinRK4
+
+    def drift(t, X):
+        return np.array([X[1], -X[0]])
+
+    def chunks(num_steps, num_stages, num_noises):
+        yield 0, np.zeros((num_steps, num_stages, num_noises))
+
+    X = KasdinRK4().integrate(
+        drift, np.zeros((2, 0)), np.zeros(0), np.array([1.0, 0.0]),
+        np.arange(10) * 0.01, 0.01, chunks, debug=True,
+    )
+    assert X.shape == (11, 2) and np.all(np.isfinite(X))
+
+    with pytest.warns(UserWarning, match='linearly unstable'):
+        FreeSpaceSimulation(
+            trap=Trap(gas=Gas(P=1e-6 * mbar), β=0.0),
+            num_samples=50, Δt=0.2 * μs, RK_method='vector_2', seed=1,
+        )
