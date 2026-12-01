@@ -1,4 +1,4 @@
-# Demo notebooks
+# Tutorials
 
 Short tutorials, each self-contained and runnable in under a minute on a laptop. They build on the
 documentation pages linked from each notebook, and they keep their (light) outputs in git, so they

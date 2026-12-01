@@ -48,7 +48,7 @@ The essential lines:
 ```
 
 The paper's figures themselves are recomputed in the research notebook
-`notebooks/multiphysics/mechanical-mode-comb/reproduce_Figs_1_3_4_5.ipynb`.
+`notebooks/cavity_theory/mechanical_mode_comb/2026_iacoponi_nanoparticle_arrays_cavity_prr.ipynb`.
 
 :::{figure} ../guide/figures/showcase/prr8_mode_comb.png
 :width: 100%

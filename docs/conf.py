@@ -97,7 +97,7 @@ nb_merge_streams = True
 # page per folder there; notebooks.md links those pages. A folder with no notebooks yet gets a
 # page saying so, so the build stays warning-free while the gallery fills up.
 GALLERY_FOLDERS = {
-    'demos': ('Demos', 'Short, task-focused walk-throughs of the levisim API.'),
+    'tutorials': ('Tutorials', 'Short, task-focused walk-throughs of the levisim API.'),
     'showcase': ('Showcase', 'A tour of what levisim can do, in one notebook.'),
     'papers': ('Paper reproductions', 'Figures from published papers, recomputed with levisim.'),
 }
@@ -105,7 +105,7 @@ GALLERY_DIR = Path(__file__).resolve().parent / '_notebooks'
 
 
 def build_notebook_gallery(gallery_dir=GALLERY_DIR, notebooks_dir=REPO_ROOT / 'notebooks'):
-    """Copies notebooks/{demos,showcase,papers}/**/*.ipynb into `gallery_dir`, with an index page per folder"""
+    """Copies notebooks/{tutorials,showcase,papers}/**/*.ipynb into `gallery_dir`, with an index page per folder"""
     shutil.rmtree(gallery_dir, ignore_errors=True)
     gallery_dir.mkdir(parents=True)
     for folder, (title, purpose) in GALLERY_FOLDERS.items():
@@ -155,8 +155,8 @@ def rewrite_notebook_docs_links(notebook_json, notebook, target, docs_dir=REPO_R
     """
     Re-points relative links from a notebook's markdown cells into docs/ so they work in its gallery copy
 
-    A notebook in notebooks/demos/ links a documentation page as ../../docs/guide/page.md, which is
-    right on GitHub; its copy in docs/_notebooks/demos/ needs ../../guide/page.md, or MyST cannot
+    A notebook in notebooks/tutorials/ links a documentation page as ../../docs/guide/page.md, which is
+    right on GitHub; its copy in docs/_notebooks/tutorials/ needs ../../guide/page.md, or MyST cannot
     resolve the cross-reference (a warning, which fails the -W build). Links to anything outside
     docs/ (e.g. to a neighbouring gallery notebook) are left alone. The notebook in notebooks/ is
     untouched.
