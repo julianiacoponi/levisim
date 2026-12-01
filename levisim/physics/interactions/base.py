@@ -80,11 +80,26 @@ class Interaction:
     is_reciprocal = True
 
     def __init__(self, pairs=None):
-        self.pairs = None if pairs is None else [tuple(int(index) for index in pair) for pair in pairs]
-        if self.pairs is not None:
-            for j, k in self.pairs:
+        if pairs is None:
+            self.pairs = None
+        else:
+            validated = []
+            seen = set()
+            for pair in pairs:
+                pair = tuple(int(index) for index in pair)
+                if len(pair) != 2:
+                    raise ValueError(f'each interaction pair must have 2 indices, not {pair}')
+                j, k = pair
+                if j < 0 or k < 0:
+                    raise ValueError(f'interaction pair indices must be non-negative, not ({j}, {k})')
                 if j == k:
                     raise ValueError(f'an interaction pair needs two different particles, not ({j}, {k})')
+                key = (min(j, k), max(j, k))
+                if key in seen:
+                    continue
+                seen.add(key)
+                validated.append(pair)
+            self.pairs = validated
 
     @property
     def label(self):
@@ -104,8 +119,8 @@ class Interaction:
         if self.pairs is None:
             return list(itertools.combinations(range(num_particles), 2))
         for j, k in self.pairs:
-            if max(j, k) >= num_particles:
-                raise ValueError(f'pair ({j}, {k}) refers to a particle beyond the {num_particles} given')
+            if j < 0 or k < 0 or max(j, k) >= num_particles:
+                raise ValueError(f'pair ({j}, {k}) refers to a particle outside 0..{num_particles - 1}')
         return list(self.pairs)
 
     def attach_traps(self, traps):

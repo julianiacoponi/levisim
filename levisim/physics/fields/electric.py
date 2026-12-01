@@ -140,7 +140,11 @@ def mathieu_secular_beta(a, q, order='lowest'):
     if order == 'lowest':
         β2 = a + q**2/2
     elif order == 'next':
-        β2 = a - (a - 1)*q**2/(2*(a - 1)**2 - q**2) - (5*a + 7)*q**4/(32*(a - 1)**3*(a - 4))
+        denom1 = 2 * (a - 1)**2 - q**2
+        denom2 = 32 * (a - 1)**3 * (a - 4)
+        if denom1 == 0 or denom2 == 0:
+            return np.nan
+        β2 = a - (a - 1) * q**2 / denom1 - (5 * a + 7) * q**4 / denom2
     elif order == 'exact':
         return mathieu_characteristic_exponent(a, q)
     else:
@@ -527,7 +531,7 @@ class PaulTrap(ForceElement):
         [m]
         """
         _, q = self.mathieu_parameters(particle)
-        return 0.5 * np.abs(q) * np.abs(np.asarray(displacement, dtype=float) - self.centre)
+        return 0.5 * np.abs(q) * np.abs(np.asarray(displacement, dtype=float))
 
     def electric_field_noise_psd(self):
         """
@@ -640,17 +644,35 @@ class UniformElectricField(ForceElement):
 
     def force(self, r, t, particle):
         """
-        F = Q E
+        F = Q E (zero for a neutral particle that couples through a permanent dipole or anisotropic
+        polarisability)
         [N]
         """
-        return _particle_charge(particle, 'UniformElectricField') * self.E
+        if particle is None:
+            _particle_charge(particle, 'UniformElectricField')
+        if particle.q == 0:
+            p0, α = self._dipoles(particle, orientation=None)
+            if p0 is None and α is None:
+                _particle_charge(particle, 'UniformElectricField')
+            return np.zeros(3)
+        return particle.q * self.E
 
-    def potential(self, r, particle):
+    def potential(self, r, particle, orientation=None):
         """
-        U = -Q E·r
+        U = -Q E·r - p0·E - ½ E·α_static·E
         [J]
         """
-        return -_particle_charge(particle, 'UniformElectricField') * float(self.E @ as_position(r))
+        if particle is None:
+            _particle_charge(particle, 'UniformElectricField')
+        p0, α = self._dipoles(particle, orientation)
+        if particle.q == 0 and p0 is None and α is None:
+            _particle_charge(particle, 'UniformElectricField')
+        U = -particle.q * float(self.E @ as_position(r))
+        if p0 is not None:
+            U -= float(p0 @ self.E)
+        if α is not None:
+            U -= 0.5 * float(self.E @ α @ self.E)
+        return U
 
     def stiffness(self, r0=None, particle=None):
         """

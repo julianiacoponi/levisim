@@ -388,3 +388,52 @@ def test_alpha_is_a_scalar_projection_and_alpha_tensor_the_body_tensor_for_every
     # an isotropic sphere: α is the Clausius-Mossotti scalar itself, α_tensor = α·𝟙
     bead = Sphere()
     np.testing.assert_array_equal(bead.α_tensor, bead.α * np.eye(3))
+
+
+def test_dispersive_polarisability_uses_tweezer_wavelength():
+    """#85: effective polarisability evaluates dispersive materials at λ = 2π/k (tweezer λ)."""
+    from levisim.core.constants import π
+    from levisim.physics.tweezer import Tweezer
+
+    tw_532 = Tweezer(λ=532*nm)
+    s_1064 = Sphere(r=60*nm, material=FUSED_SILICA, λ=1064*nm)
+    s_532 = Sphere(r=60*nm, material=FUSED_SILICA, λ=532*nm)
+    assert s_1064.εr != s_532.εr
+
+    assert tw_532.effective_polarisability(s_1064) == pytest.approx(tw_532.effective_polarisability(s_532), rel=1e-13)
+    np.testing.assert_allclose(
+        tw_532.lab_effective_polarisability(s_1064),
+        tw_532.lab_effective_polarisability(s_532),
+        rtol=1e-13,
+    )
+    k_532 = 2 * π / (532 * nm)
+    np.testing.assert_allclose(
+        s_1064.effective_polarisability_tensor(k_532),
+        s_532.effective_polarisability_tensor(k_532),
+        rtol=1e-13,
+    )
+    np.testing.assert_allclose(
+        s_1064.body_effective_polarisability_tensor(k_532),
+        s_532.body_effective_polarisability_tensor(k_532),
+        rtol=1e-13,
+    )
+
+
+def test_negative_permittivity_refractive_index_and_material_validation():
+    """#86, #103: negative real εr gives imaginary n; Material validates conductivity and χ_m symmetry."""
+    metal = Material('drude_metal', ρ=19300.0, permittivity=-4.0)
+    assert metal.refractive_index() == pytest.approx(2j)
+    sphere = Sphere(r=50*nm, material=metal)
+    assert sphere.n == pytest.approx(2j)
+
+    # Anisotropic negative eigenvalue
+    aniso = Material('aniso_neg', ρ=2000.0, permittivity=np.diag([4.0, 9.0, -4.0]))
+    np.testing.assert_allclose(aniso.refractive_index(), [2.0 + 0j, 3.0 + 0j, 2j])
+
+    # Validation (#103)
+    with pytest.raises(ValueError, match='conductivity'):
+        Material('bad_cond', ρ=2000.0, permittivity=2.0, conductivity=-1.0)
+    with pytest.raises(ValueError, match='conductivity'):
+        Material('nan_cond', ρ=2000.0, permittivity=2.0, conductivity=np.nan)
+    with pytest.raises(ValueError, match='symmetric'):
+        Material('bad_chim', ρ=2000.0, permittivity=2.0, χ_m=np.array([[1, 2, 0], [0, 1, 0], [0, 0, 1]]))

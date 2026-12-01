@@ -79,7 +79,8 @@ def mie_coefficients(r, εr, λ, n_max=None):
     x = 2*π * float(r) / float(λ)
     a, b = miepython.coefficients(np.conj(n), x, n_pole=0 if n_max is None else int(n_max))
     a, b = np.atleast_1d(np.asarray(a, dtype=complex)), np.atleast_1d(np.asarray(b, dtype=complex))
-    return a, b
+    # miepython uses the e^{+iωt} convention (m = n - ik); conjugate to convert to Bohren & Huffman's e^{-iωt}.
+    return np.conj(a), np.conj(b)
 
 
 def mie_cross_sections(r, εr, λ):

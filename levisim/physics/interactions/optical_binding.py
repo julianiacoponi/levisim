@@ -456,8 +456,8 @@ class OpticalBinding(Interaction):
             return
         for n, m in pairs:
             for a, b in ((n, m), (m, n)):
-                own = abs(tweezer_field(self.tweezers[a], positions[a] - self.foci[a], order=0)[0]).max()
-                other = abs(tweezer_field(self.tweezers[b], positions[a] - self.foci[b], order=0)[0]).max()
+                own = np.linalg.norm(tweezer_field(self.tweezers[a], positions[a] - self.foci[a], order=0)[0])
+                other = np.linalg.norm(tweezer_field(self.tweezers[b], positions[a] - self.foci[b], order=0)[0])
                 if own > 0 and other / own > self.overlap_tolerance:
                     logger.warning('OpticalBinding: the (neglected) field of tweezer {} at particle {} is {:.3g} of its'
                                    ' own tweezer\'s: the tweezer envelopes overlap (logged once per instance)',

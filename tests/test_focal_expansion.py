@@ -92,3 +92,53 @@ def test_forces_use_particle_or_polarisability():
 
     with pytest.raises(ValueError):
         fo.F_gradient(I, α=α_eff, particle=small)
+
+
+def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
+    """#84, #103: cycle-averaged _I_focus with n, _S_focus signature, F_gradient spacing, real α in F_scattering, cache."""
+    from levisim.core.constants import c, ε0
+    from levisim.core.units import nm
+    from levisim.physics.bead import Bead
+
+    fo = FocussingOptics(n=1.33, NA=0.77)
+    # _S_focus works for scalar and array inputs and returns shape (..., 3)
+    S0 = fo.S_focus(0.0, 0.0, 0.0, 0.0)
+    assert S0.shape == (3,)
+    assert S0[2] > 0 and abs(S0[0]) < 1e-12 * S0[2] and abs(S0[1]) < 1e-12 * S0[2]
+    xs = np.array([0.0, 100 * nm])
+    S_arr = fo.S_focus(xs, 0.0, 0.0, 0.0)
+    assert S_arr.shape == (2, 3)
+
+    # _I_focus is time-averaged 0.5 * n * ε0 * c * |E0|², independent of t, and matches S_z at focus
+    I_t0 = fo.I_focus(0.0, 0.0, 0.0, 0.0)
+    I_tquarter = fo.I_focus(0.0, 0.0, 0.0, fo.T / 4)
+    assert I_t0 == pytest.approx(I_tquarter, rel=1e-14)
+    assert I_t0 == pytest.approx(S0[2], rel=1e-12)
+    E0_mag_sq = sum(abs(fo._E0_focus(comp, 0.0, 0.0, 0.0))**2 for comp in ('x', 'y', 'z'))
+    assert I_t0 == pytest.approx(0.5 * fo.n * ε0 * c * E0_mag_sq, rel=1e-12)
+
+    # F_gradient with explicit grid spacing dx gives exact magnitude and sign
+    bead = Bead(r=50 * nm)
+    dx = 10 * nm
+    x_grid = np.arange(5) * dx
+    slope = -3.5e15  # W/m³
+    I_ramp = 1e12 + slope * x_grid
+    α_eff = bead.α / (1 - 1j * (fo.k**3 / (6 * π * ε0)) * bead.α)
+    expected_f = (np.real(α_eff) / (2 * fo.n * ε0 * c)) * slope
+    f_grad = fo.F_gradient(I_ramp, dx, particle=bead)
+    assert np.allclose(f_grad, expected_f, rtol=1e-12)
+    assert np.all(f_grad < 0)
+
+    # F_scattering with real static α applies radiation reaction instead of using Re(α) as Im(α)
+    f_scat_real = fo.F_scattering(1.0, α=float(bead.α))
+    f_scat_particle = fo.F_scattering(1.0, particle=bead)
+    assert f_scat_real == pytest.approx(f_scat_particle, rel=1e-12)
+    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_particle, rel=1e-12)
+
+    # Cache invalidation on attribute mutation (#103)
+    k_before = fo.k
+    E0_before = fo.E0
+    fo.λ = fo.λ / 2
+    assert fo.k == pytest.approx(2 * k_before, rel=1e-14)
+    fo.Power = 4 * fo.Power
+    assert fo.E0 == pytest.approx(2 * E0_before, rel=1e-14)

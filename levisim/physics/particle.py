@@ -329,7 +329,7 @@ class Particle:
         Refractive index of the (non-magnetic, μr=1) particle at its wavelength λ
         [·]
         """
-        return np.sqrt(self.εr)
+        return self.material.refractive_index(self.λ)
 
     def polarisability_tensor(self, λ=None, radiation_reaction=False):
         """
@@ -389,14 +389,21 @@ class Particle:
         """
         return _as_tensor(self.static_polarisability_tensor())
 
+    def _wavelength_for_k(self, k):
+        """Vacuum wavelength 2π/k if material is dispersive and it differs from self.λ, else None"""
+        if not self.material.is_dispersive:
+            return None
+        λ = 2 * π / float(k)
+        return None if np.isclose(λ, self.λ, rtol=1e-12, atol=0.0) else λ
+
     def effective_polarisability_tensor(self, k):
         """
         Lab-frame polarisability with the radiation reaction at the wavenumber k [1/m] of the light,
-        from the static tensor at the particle's wavelength λ (as `Tweezer.effective_polarisability`
-        does for a sphere): α_eff = α_lab (𝟙 - i k³/(6πε0) α_lab)⁻¹
+        evaluating the material permittivity at λ = 2π/k when dispersive:
+        α_eff = α_lab (𝟙 - i k³/(6πε0) α_lab)⁻¹
         [complex Fm²]
         """
-        return _radiation_reaction(self.lab_polarisability_tensor(), k)
+        return _radiation_reaction(self.lab_polarisability_tensor(self._wavelength_for_k(k)), k)
 
     def effective_polarisability_along(self, direction, k):
         """
@@ -420,11 +427,11 @@ class Particle:
     def body_effective_polarisability_tensor(self, k):
         """
         Body-frame polarisability with the radiation reaction at the wavenumber k [1/m] of the light,
-        α_eff = α (𝟙 - i k³/(6πε0) α)⁻¹ from the static body-frame tensor at the particle's λ (the
+        α_eff = α (𝟙 - i k³/(6πε0) α)⁻¹ evaluated at λ = 2π/k when the material is dispersive (the
         lab-frame tensor of any orientation R is R α_eff Rᵀ)
         [complex Fm²]
         """
-        return _radiation_reaction(_as_tensor(self.polarisability_tensor()), k)
+        return _radiation_reaction(_as_tensor(self.polarisability_tensor(self._wavelength_for_k(k))), k)
 
     def lab_tensor(self, tensor, orientation=None):
         """
@@ -718,16 +725,23 @@ class Sphere(Particle):
         """
         return np.ndim(self._α_body) == 0
 
+    def _scalar_polarisability_at(self, λ=None):
+        """Static scalar Clausius-Mossotti polarisability at λ (fast path when non-dispersive or λ == self.λ)"""
+        if λ is None or not self.material.is_dispersive or np.isclose(λ, self.λ, rtol=1e-12, atol=0.0):
+            return self.α
+        return self._clausius_mossotti(self.V, self.material.εr(float(λ)))
+
     def effective_polarisability_along(self, direction, k):
         """
         Effective polarisability for light polarised along `direction` at wavenumber k [1/m]. For an
-        isotropic material this is the scalar α/(1 - i k³α/(6πε0)) whatever the direction, with
-        exactly the arithmetic of the original `Trap.α_eff`; for an anisotropic material (a 3×3 `α_tensor`)
+        isotropic material this is the scalar α/(1 - i k³α/(6πε0)) whatever the direction, evaluated
+        at λ = 2π/k when the material is dispersive; for an anisotropic material (a 3×3 `α_tensor`)
         it is ê·α_eff·ê of the rotated tensor (see `Particle.effective_polarisability_along`).
         [complex Fm²]
         """
         if self.has_scalar_polarisability:
-            return self.α / (1 - 1j * (k**3 / (6*π*ε0)) * self.α)
+            α = self._scalar_polarisability_at(self._wavelength_for_k(k))
+            return α / (1 - 1j * (k**3 / (6*π*ε0)) * α)
         return super().effective_polarisability_along(direction, k)
 
     def static_polarisability_tensor(self, λ=None):

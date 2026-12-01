@@ -236,7 +236,7 @@ class Cavity:
         detection efficiency η_port
         [·]
         """
-        return self.detected_port_rate / self.κ
+        return 0.0 if self.κ == 0 else self.detected_port_rate / self.κ
 
     ################################################################################################
     # DERIVED PROPERTIES
@@ -247,7 +247,7 @@ class Cavity:
         Cavity energy decay rate
         [2π·Hz]
         """
-        if self.override_κ:
+        if self.override_κ is not None:
             return float(self.override_κ)
         return π * c / (self.Finesse * self.L)
 

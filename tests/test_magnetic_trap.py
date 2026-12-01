@@ -475,3 +475,71 @@ def test_hybrid_magneto_optical_trap_sums_stiffness():
     sim = FreeSpaceSimulation(trap=hybrid, num_samples=200, Δt=0.1e-6, seed=1, backend='auto')
     sim.simulate_dynamics()
     assert sim.backend_used == 'numpy' and np.all(np.isfinite(sim.traces['x'].values))
+
+
+def test_anti_helmholtz_on_axis_field_matches_B():
+    """#87: CoilPair.on_axis_field does not double-negate anti-Helmholtz lower coil."""
+    from levisim.physics.fields.magnetic_sources import CoilPair
+
+    pair = CoilPair.anti_helmholtz(radius=0.02, current=5.0)
+    assert pair.on_axis_field(0.0) == pytest.approx(0.0, abs=1e-15)
+    for s in (-0.015, -0.005, 0.0, 0.005, 0.015):
+        assert pair.on_axis_field(s) == pytest.approx(pair.B([0.0, 0.0, s])[2], rel=1e-12, abs=1e-15)
+
+
+def test_cuboid_magnet_edge_extension_no_nan():
+    """#100: CuboidMagnet.B and gradB are finite and smooth on face edge extensions."""
+    from levisim.physics.fields.magnetic_sources import CuboidMagnet
+
+    mag = CuboidMagnet(dimensions=(2.0, 2.0, 2.0), remanence=1.0)
+    pt = np.array([1.0, -2.0, 1.0])
+    pt_eps = np.array([1.0 + 1e-9, -2.0, 1.0])
+    B_pt = mag.B(pt)
+    B_eps = mag.B(pt_eps)
+    assert np.all(np.isfinite(B_pt))
+    np.testing.assert_allclose(B_pt, B_eps, rtol=1e-7, atol=1e-7)
+
+    J_pt = mag.gradB(pt)
+    J_eps = mag.gradB(pt_eps)
+    assert np.all(np.isfinite(J_pt))
+    np.testing.assert_allclose(J_pt, J_eps, rtol=1e-7, atol=1e-7)
+
+
+def test_magnetic_trap_torque_orientation_stiffness_and_eddy_allclose():
+    """#102: MagneticTrap.torque respects orientation, matches -∂U/∂θ, torque_stiffness matches -∂τ/∂θ."""
+    from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
+    from levisim.physics.materials import PYROLYTIC_GRAPHITE
+    from levisim.physics.rotation import quaternion_from_rotation_vector, quaternion_multiply
+
+    source = LocalFieldExpansion(B0=(0.3, 0.4, 0.5))
+    mt = MagneticTrap(source)
+    assert mt.orientation_dependent_force is True
+    particle = Sphere(r=1e-6, material=PYROLYTIC_GRAPHITE)
+
+    axis_init = np.array([1.0, 2.0, -0.5])
+    q = quaternion_from_rotation_vector(0.7 * axis_init / np.linalg.norm(axis_init))
+    r = np.zeros(3)
+    τ = mt.torque(r, 0.0, particle, orientation=q)
+    τ_unrotated = mt.torque(r, 0.0, particle)
+    assert not np.allclose(τ, τ_unrotated, rtol=1e-3, atol=0)
+
+    # Verify τ = -∂U/∂θ and K_τ = -∂τ/∂θ via central finite differences
+    h = 1e-6
+    τ_fd = np.zeros(3)
+    K_fd = np.zeros((3, 3))
+    for j in range(3):
+        axis = np.zeros(3)
+        axis[j] = 1.0
+        q_plus = quaternion_multiply(quaternion_from_rotation_vector(h * axis), q)
+        q_minus = quaternion_multiply(quaternion_from_rotation_vector(-h * axis), q)
+        τ_fd[j] = -(mt.potential(r, particle, orientation=q_plus) - mt.potential(r, particle, orientation=q_minus)) / (2 * h)
+        K_fd[:, j] = -(mt.torque(r, 0.0, particle, orientation=q_plus) - mt.torque(r, 0.0, particle, orientation=q_minus)) / (2 * h)
+    np.testing.assert_allclose(τ, τ_fd, rtol=1e-6, atol=1e-25)
+    np.testing.assert_allclose(mt.torque_stiffness(particle, orientation=q, r0=r), K_fd, rtol=1e-6, atol=1e-25)
+
+    # EddyCurrentDamping accepts isotropic conductivity tensor with small floating-point noise
+    σ_iso = 1e5 * np.eye(3) + np.diag([0.0, 1e-11, -1e-11])
+    mat_noisy = BISMUTH.replace(conductivity=σ_iso)
+    eddy = EddyCurrentDamping(_quadrupole())
+    rates = eddy.damping_rates(Sphere(r=1e-6, material=mat_noisy))
+    assert np.all(rates > 0)

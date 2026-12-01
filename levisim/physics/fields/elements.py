@@ -97,7 +97,12 @@ class Gravity(ForceElement):
     def __init__(self, g=g_earth, direction=(-1, 0, 0)):
         self.g = float(g)
         direction = np.asarray(direction, dtype=float)
-        self.direction = direction / np.linalg.norm(direction)
+        if direction.shape != (3,) or not np.all(np.isfinite(direction)):
+            raise ValueError(f'direction must be a finite 3-vector, not {direction}')
+        norm = np.linalg.norm(direction)
+        if norm == 0:
+            raise ValueError('direction must be a non-zero 3-vector')
+        self.direction = direction / norm
 
     def force(self, r, t, particle):
         """

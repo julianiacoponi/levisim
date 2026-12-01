@@ -713,7 +713,7 @@ class CoilPair(FieldSum):
         """
         s = np.asarray(s, dtype=float)
         h = self.separation / 2
-        return self.sources[0].on_axis_field(s - h) + self.sources[1].on_axis_field(s + h) * (-1 if self.anti else 1)
+        return self.sources[0].on_axis_field(s - h) + self.sources[1].on_axis_field(s + h)
 
     def __repr__(self):
         return (
@@ -743,8 +743,12 @@ def _corner_coordinates(u, half, M):
 
 
 def _log_sum(A, B2, R):
-    """ln(A + R) with B2 = R² - A², without cancellation for A < 0"""
-    return np.where(A >= 0, np.log(np.abs(A) + R), np.log(B2) - np.log(R + np.abs(A)))
+    """ln(A + R) with B2 = R² - A², without cancellation for A < 0.
+    At exterior points on an edge extension (B2 == 0, A < 0), both corners along the A axis have
+    A < 0 and the same B2, so the singular ln(B2) cancels between them, leaving -ln(R + |A|).
+    """
+    log_B2 = np.where(B2 > 0, np.log(B2), 0.0)
+    return np.where(A >= 0, np.log(np.abs(A) + R), log_B2 - np.log(R + np.abs(A)))
 
 
 def _block_field_Mz(u, half, M):
@@ -758,13 +762,16 @@ def _block_field_Mz(u, half, M):
         R = np.sqrt(X**2 + Y**2 + Z**2)
         Hx = -_log_sum(Y, X**2 + Z**2, R) @ w
         Hy = -_log_sum(X, Y**2 + Z**2, R) @ w
-        Hz = np.arctan(X * Y / (Z * R)) @ w
+        Hz = np.arctan2(X * Y * np.sign(Z), np.abs(Z) * R) @ w
     return np.stack([Hx, Hy, Hz], axis=-1)
 
 
 def _inverse_sum(A, B2, R):
-    """1/(R (R + A)) with B2 = R² - A², without cancellation for A < 0"""
-    return np.where(A >= 0, 1 / (R * (R + np.abs(A))), (R + np.abs(A)) / (R * B2))
+    """1/(R (R + A)) with B2 = R² - A², without cancellation for A < 0.
+    At exterior points on an edge extension (B2 == 0, A < 0), the singular 2/B2 part cancels
+    between the two opposite-sign corners along A, leaving 0 after multiplying by X or Z.
+    """
+    return np.where(A >= 0, 1 / (R * (R + np.abs(A))), np.where(B2 > 0, (R + np.abs(A)) / (R * B2), 0.0))
 
 
 def _block_jacobian_Mz(u, half, M):
@@ -776,13 +783,18 @@ def _block_jacobian_Mz(u, half, M):
     with np.errstate(divide='ignore', invalid='ignore'):
         R2 = X**2 + Y**2 + Z**2
         R = np.sqrt(R2)
-        inv_y = _inverse_sum(Y, X**2 + Z**2, R)  # 1/(R(R + Y))
-        inv_x = _inverse_sum(X, Y**2 + Z**2, R)  # 1/(R(R + X))
+        B2_y = X**2 + Z**2
+        B2_x = Y**2 + Z**2
+        inv_y = _inverse_sum(Y, B2_y, R)  # 1/(R(R + Y))
+        inv_x = _inverse_sum(X, B2_x, R)  # 1/(R(R + X))
+        dHz_dx = np.where(B2_y > 0, Y * Z / (B2_y * R), 0.0)
+        dHz_dy = np.where(B2_x > 0, X * Z / (B2_x * R), 0.0)
+        denom_zz = (X**2 * Y**2 + Z**2 * R2) * R
+        dHz_dz = np.where(denom_zz > 0, -X * Y * (X**2 + Y**2 + 2 * Z**2) / denom_zz, 0.0)
         rows = [
             [-X * inv_y, -1 / R, -Z * inv_y],                                   # H_x ∝ -ln(Y + R)
             [-1 / R, -Y * inv_x, -Z * inv_x],                                   # H_y ∝ -ln(X + R)
-            [Y * Z / ((X**2 + Z**2) * R), X * Z / ((Y**2 + Z**2) * R),          # H_z ∝ arctan(XY/(ZR))
-             -X * Y * (X**2 + Y**2 + 2 * Z**2) / ((X**2 * Y**2 + Z**2 * R2) * R)],
+            [dHz_dx, dHz_dy, dHz_dz],                                           # H_z ∝ arctan(XY/(ZR))
         ]
         return np.stack([np.stack([term @ w for term in row], axis=-1) for row in rows], axis=-2)
 

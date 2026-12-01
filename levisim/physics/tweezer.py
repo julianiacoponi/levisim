@@ -26,6 +26,20 @@ def _has_scalar_polarisability(particle):
     return bool(flag)
 
 
+def _scalar_polarisability(particle, λ):
+    """
+    Static scalar polarisability of a scalar-polarisability particle at vacuum wavelength λ,
+    evaluating the material permittivity at λ when dispersive and λ differs from particle.λ
+    """
+    material = getattr(particle, 'material', None)
+    if material is not None and material.is_dispersive and not np.isclose(λ, particle.λ, rtol=1e-12, atol=0.0):
+        if hasattr(particle, '_scalar_polarisability_at'):
+            return particle._scalar_polarisability_at(λ)
+        α_t = particle.static_polarisability_tensor(λ)
+        return α_t[0, 0] if np.ndim(α_t) == 2 else α_t
+    return particle.α
+
+
 class Tweezer(ForceElement):
     """
     Defines an optical tweezer: a focussed, elliptical Gaussian beam
@@ -280,10 +294,13 @@ class Tweezer(ForceElement):
 
     def R(self, z):
         """
-        The radius of curvature of the wavefront
+        The radius of curvature of the wavefront (∞ at z = 0)
         [m]
         """
-        return z * (1 + self.zR**2 / z**2)
+        z_arr = np.asarray(z, dtype=float)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            result = np.where(z_arr == 0, np.inf, z_arr * (1 + self.zR**2 / z_arr**2))
+        return float(result) if np.ndim(z) == 0 else result
 
     def E_field_amplitude(self, x, y, z):
         """
@@ -391,7 +408,8 @@ class Tweezer(ForceElement):
         [complex Fm²]
         """
         if _has_scalar_polarisability(particle):
-            return (particle.α / (1 - 1j * (self.k**3 / (6*π*ε0)) * particle.α)) * np.eye(3)
+            α = _scalar_polarisability(particle, self.λ)
+            return (α / (1 - 1j * (self.k**3 / (6*π*ε0)) * α)) * np.eye(3)
         return particle.lab_tensor(particle.body_effective_polarisability_tensor(self.k), orientation)
 
     def torque(self, r, t, particle, orientation=None):
@@ -468,33 +486,34 @@ class Tweezer(ForceElement):
         [complex Fm²]
         """
         if _has_scalar_polarisability(particle):
-            return particle.α / (1 - 1j * (self.k**3 / (6*π*ε0)) * particle.α)
+            α = _scalar_polarisability(particle, self.λ)
+            return α / (1 - 1j * (self.k**3 / (6*π*ε0)) * α)
         return particle.effective_polarisability_along(self.polarisation, self.k)
 
     def recoil_coefficients(self, particle):
         """
-        (‖Re α_eff ê‖, (c_x, c_y, c_z)): the polarisability and direction weights of the
-        photon-recoil force noise, S_j = π ħ/(15 ε0)·(‖Re α_eff ê‖·E0/2π)²·k⁵·c_j (see `noise`)
+        (‖α_eff ê‖, (c_x, c_y, c_z)): the polarisability and direction weights of the
+        photon-recoil force noise, S_j = π ħ/(15 ε0)·(‖α_eff ê‖·E0/2π)²·k⁵·c_j (see `noise`)
 
-        The induced dipole p ∝ α_eff ê radiates with the pattern 1 - (p̂·n)², whose mean of n_j² is
-        (2 - p̂_j²)/5; the absorbed tweezer photons add 1 along the beam (z). So ::
+        The induced dipole p ∝ α_eff ê radiates with the pattern ``1 - |p̂·n|²``, whose mean of n_j² is
+        ``(2 - |p̂_j|²)/5``; the absorbed tweezer photons add 1 along the beam (z). So ::
 
-            c_j = 2 - p̂_j² + 5 δ_jz,   p̂_j² = (Re α_eff ê)_j²/‖Re α_eff ê‖²
+            c_j = 2 - |p̂_j|² + 5 δ_jz,   |p̂_j|² = |(α_eff ê)_j|²/‖α_eff ê‖²
 
         which is (2, 1, 7) for a dipole along the polarisation y (an isotropic particle: then the
-        first entry is Re α_eff exactly, as in the original code).
+        first entry is ``|α_eff|``).
         [Fm², ·]
         """
         if self.has_default_polarisation:
             if _has_scalar_polarisability(particle):
-                return np.real(self.effective_polarisability(particle)), np.array([2.0, 1.0, 7.0])
-            p = np.real(particle.effective_polarisability_tensor(self.k) @ self.polarisation)
+                return abs(self.effective_polarisability(particle)), np.array([2.0, 1.0, 7.0])
+            p = particle.effective_polarisability_tensor(self.k) @ self.polarisation
             magnitude = float(np.linalg.norm(p))
-            p_hat2 = (p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
+            p_hat2 = np.abs(p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
             return magnitude, 2 - p_hat2 + np.array([0.0, 0.0, 5.0])
         # a general (complex) polarisation: the cycle-averaged emission pattern of the dipole
-        # p ∝ Re(α_eff) ê gives the weights 2 - |p_j|²/‖p‖² (plus 5 along the beam)
-        p = np.real(self.lab_effective_polarisability(particle)) @ np.asarray(self.polarisation, dtype=complex)
+        # p ∝ α_eff ê gives the weights 2 - |p_j|²/‖p‖² (plus 5 along the beam)
+        p = self.lab_effective_polarisability(particle) @ np.asarray(self.polarisation, dtype=complex)
         magnitude = float(np.linalg.norm(p))
         p_hat2 = np.abs(p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
         return magnitude, 2 - p_hat2 + np.array([0.0, 0.0, 5.0])
@@ -569,7 +588,7 @@ class Tweezer(ForceElement):
         c_j become ‖Re α_eff ê‖ and the weights of `recoil_coefficients`.
         """
         if _has_scalar_polarisability(particle) and self.has_default_polarisation:
-            α = np.real(self.effective_polarisability(particle))
+            α = abs(self.effective_polarisability(particle))
             prefactor = π * ħ / (15 * ε0) * (α * self.E0 / (2*π))**2 * self.k**5
             return np.diag([2 * prefactor, prefactor, 7 * prefactor])
         α, coefficients = self.recoil_coefficients(particle)

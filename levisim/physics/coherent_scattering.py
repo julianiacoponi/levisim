@@ -104,12 +104,12 @@ def _static_lab_polarisability(particle):
 def _lab_polarisability(trap, effective_polarisability=True):
     """
     The real lab-frame polarisability tensor of the cavity terms: Re α_eff at the drive tweezer's
-    wavenumber (`Tweezer.lab_effective_polarisability`), or the static tensor
+    wavenumber (`Tweezer.lab_effective_polarisability`), or the real part of the static tensor
     [Fm²]
     """
     if effective_polarisability:
         return np.real(trap.drive_tweezer.lab_effective_polarisability(trap.bead))
-    return _static_lab_polarisability(trap.bead)
+    return np.real(_static_lab_polarisability(trap.bead))
 
 
 def _uses_scalar_drive(trap):
@@ -134,7 +134,7 @@ def drive_polarisability(trap, effective_polarisability=True):
     if _uses_scalar_drive(trap):
         if effective_polarisability:
             return float(np.real(trap.drive_tweezer.effective_polarisability(trap.bead)))
-        return trap.bead.α
+        return float(np.real(trap.bead.α))
     θ = trap.drive_tweezer.θ
     α_lab = _lab_polarisability(trap, effective_polarisability)
     s = complex(cavity_polarisation(θ) @ α_lab @ np.asarray(trap.drive_tweezer.polarisation, dtype=complex))
@@ -166,7 +166,7 @@ def cavity_mode_polarisability(trap, effective_polarisability=True):
     if _has_scalar_polarisability(trap.bead):
         if effective_polarisability:
             return float(np.real(trap.drive_tweezer.effective_polarisability(trap.bead)))
-        return trap.bead.α
+        return float(np.real(trap.bead.α))
     e_c = cavity_polarisation(trap.drive_tweezer.θ)
     return float(np.real(e_c @ _lab_polarisability(trap, effective_polarisability) @ e_c))
 

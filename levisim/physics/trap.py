@@ -241,8 +241,20 @@ class Trap:
                 ' (put a phase into the tweezer phase φ instead)'
             )
 
-        # to calculate theoretical spectral density curves
-        self.theory = SpectralDensityTheory(
+        ############################################################################################
+        # MULTI-TRAP PROPERTIES
+        # ------------------------------------------------------------------------------------------
+        self.trap_index = kwargs.get('trap_index')
+
+        # Validate that trap parameters and field elements are consistent with the particle
+        _ = self.theory
+
+    @property
+    def theory(self):
+        """
+        Theoretical spectral density curves for the trap's current parameters
+        """
+        return SpectralDensityTheory(
             self.bead.m,
             self.Ωx, self.Ωy, self.Ωz,
             # NOTE: the theory spectra need the *total* damping Γj = Γth + Γfb,j (earlier versions
@@ -250,11 +262,6 @@ class Trap:
             self.Γx, self.Γy, self.Γz,
             self.fth, self.β, self.ψ,
         )
-
-        ############################################################################################
-        # MULTI-TRAP PROPERTIES
-        # ------------------------------------------------------------------------------------------
-        self.trap_index = kwargs.get('trap_index')
 
     @property
     def particle(self):
@@ -464,6 +471,12 @@ class Trap:
     @property
     def info_str(self):
         """A multi-line summary of the trap's parameters"""
+        sphere_damping_lines = ''
+        if hasattr(self.bead, 'r'):
+            sphere_damping_lines = (
+                f'\n    Γth ~ 15Pr²/(m〈v〉) = {self.Γth_2 / Hz:.6e} Hz'
+                f'\n    Γth ~ (8+π)P/(πρr〈v〉) = {self.Γth_3 / Hz:.6e} Hz'
+            )
         return (
             f'Trap(id={id(self)}'
             f'\n    trap_index={self.trap_index}'
@@ -475,8 +488,7 @@ class Trap:
             f'\n    ψ = {self.ψ / degrees:.5f}°'
             f'\n'
             f'\n    Γth = {self.Γth / Hz:.6e} Hz'
-            f'\n    Γth ~ 15Pr²/(m〈v〉) = {self.Γth_2 / Hz:.6e} Hz'
-            f'\n    Γth ~ 16/(πρr〈v〉) = {self.Γth_3 / Hz:.6e} Hz'
+            f'{sphere_damping_lines}'
             f'\n    fth = {self.fth / zN:.5f} zN/√Hz'
             f'\n    Sth = {self.Sth:.5e} N²/Hz'
             f'\n'
@@ -666,10 +678,10 @@ class Trap:
     def Γth_3(self):
         """
         (Alternative formula for)
-        Thermal gas mechanical damping rate
+        Thermal gas mechanical damping rate, (8 + π) P / (π ρ r 〈v〉)
         [2π·Hz]
         """
-        return 16 * self.gas.P / (π * self.bead.ρ * self.bead.r * self.gas.vth)
+        return (8 + π) * self.gas.P / (π * self.bead.ρ * self.bead.r * self.gas.vth)
 
 
     @property
@@ -854,26 +866,26 @@ class Trap:
     @property
     def τx(self):
         """
-        Autocorrelation / thermalisation time for x-motion oscillations
+        Autocorrelation / thermalisation time for x-motion oscillations, 1/Γx
         [s]
         """
-        return 1 / (self.Γx / Hz)
+        return 1 / self.Γx
 
     @property
     def τy(self):
         """
-        Autocorrelation / thermalisation time for y-motion oscillations
+        Autocorrelation / thermalisation time for y-motion oscillations, 1/Γy
         [s]
         """
-        return 1 / (self.Γy / Hz)
+        return 1 / self.Γy
 
     @property
     def τz(self):
         """
-        Autocorrelation / thermalisation time for z-motion oscillations
+        Autocorrelation / thermalisation time for z-motion oscillations, 1/Γz
         [s]
         """
-        return 1 / (self.Γz / Hz)
+        return 1 / self.Γz
 
     @property
     def τj(self):
@@ -1149,7 +1161,7 @@ class Trap:
         Resonant frequencies for x-axis oscillation
         [2π·Hz]
         """
-        if self.override_Ω_dict:
+        if self.override_Ω_dict and 'x' in self.override_Ω_dict:
             return self.override_Ω_dict['x']
         return np.sqrt(self.kj['x'] / self.bead.m)
 
@@ -1159,7 +1171,7 @@ class Trap:
         Resonant frequencies for y-axis oscillation
         [2π·Hz]
         """
-        if self.override_Ω_dict:
+        if self.override_Ω_dict and 'y' in self.override_Ω_dict:
             return self.override_Ω_dict['y']
         return np.sqrt(self.kj['y'] / self.bead.m)
 
@@ -1169,7 +1181,7 @@ class Trap:
         Resonant frequencies for z-axis oscillation
         [2π·Hz]
         """
-        if self.override_Ω_dict:
+        if self.override_Ω_dict and 'z' in self.override_Ω_dict:
             return self.override_Ω_dict['z']
         return np.sqrt(self.kj['z'] / self.bead.m)
 
@@ -1475,7 +1487,7 @@ class Trap:
         is separate and switches on the recoil force in `Simulation`.
         """
         if self.bead_has_scalar_polarisability and self.tweezer.has_default_polarisation:
-            prefactor = π / (15 * ħ * ε0) * (np.real(self.α_eff) * self.tweezer.E0 / (2*π))**2 * self.tweezer.k**5
+            prefactor = π / (15 * ħ * ε0) * (abs(self.α_eff) * self.tweezer.E0 / (2*π))**2 * self.tweezer.k**5
             coefficients = {'x': 2, 'y': 1, 'z': 7}
         else:
             # anisotropic particle: the induced dipole need not lie along the polarisation (see
@@ -1491,7 +1503,22 @@ class Trap:
     @property
     def σ_scattering(self):
         """
-        Scattering cross section for tweezer light hitting the bead
+        Scattering cross section for tweezer light hitting the bead, ``k⁴ |α_eff|² / (6π ε0²)``
+        (equals σ_extinction = k Im(α_eff) / ε0 for a lossless particle by the optical theorem)
+        [m²]
+        """
+        if self.bead_has_scalar_polarisability:
+            p_sq = abs(self.α_eff)**2
+        else:
+            p = self.tweezer.lab_effective_polarisability(self.bead) @ np.asarray(self.tweezer.polarisation, dtype=complex)
+            p_sq = float(np.vdot(p, p).real)
+        return self.tweezer.k**4 * p_sq / (6 * π * ε0**2)
+
+    @property
+    def σ_extinction(self):
+        """
+        Extinction (scattering + absorption) cross section for tweezer light hitting the bead,
+        k Im(α_eff) / ε0
         [m²]
         """
         return self.tweezer.k * np.imag(self.α_eff) / ε0
@@ -1590,15 +1617,22 @@ class Trap:
         Dict of effective (motional) temperatures of the (x, y, z)-motions, from equipartition
         [K]
 
-        The total force PSD on axis j is Sth + Sdir,j = Sth (1 + β² cos²ψ) for x, (1 + β² sin²ψ) for y,
-        (1) for z, and the total damping is Γj = Γth + Γfb,j, so ::
+        The total force PSD on axis j is Sth,j + Sdir,j and the total damping is Γj = Γth,j + Γfb,j, so ::
 
-            T_eff,j = T Γth (1 + Sdir,j / Sth) / Γj
+            T_eff,j = (Sth,j + Sdir,j) / (2 m kB Γj)
 
-        which reduces to the cold-damping result T Γth / (Γth + Γfb,j) when β = 0.
+        which reduces to T Γth,j / (Γth,j + Γfb,j) when β = 0 (and to T for any particle shape when
+        Γfb,j = 0, and to 0 when gas.P == 0 and Γfb,j > 0).
         """
+        Sth_j = self.Sth_j
+        Sdirj = self.Sdirj
+        Γj = self.Γj
+        denom_scale = 2 * self.bead.m * kB
         return {
-            axis: self.gas.T * self.Γth * (1 + self.Sdirj[axis] / self.Sth) / self.Γj[axis]
+            axis: (
+                (Sth_j[axis] + Sdirj[axis]) / (denom_scale * Γj[axis])
+                if Γj[axis] > 0 else np.nan
+            )
             for axis in ('x', 'y', 'z')
         }
 
@@ -1701,19 +1735,23 @@ class Trap:
     @property
     def σ_Rayleigh(self):
         """
-        Rayleigh scattering cross section of a small dielectric sphere (no radiation reaction)
-
-        σR = (8π/3) k⁴ (α/(4πε0))² = (8π/3) (π²V²/λ⁴) χ0², χ0 = 3(εr - 1)/(εr + 2)
-        To leading order in the size it equals σ_scattering = k Im(α_eff)/ε0, which is what
-        F_scattering uses.
+        Rayleigh scattering cross section of a small dielectric particle (no radiation reaction),
+        ``k⁴ ‖α_static ê‖² / (6π ε0²)``; equals ``(8π/3) (π²V²/λ⁴) |χ0|²`` with χ0 = 3(εr - 1)/(εr + 2)
+        for an isotropic sphere.
         [m²]
         """
         λ = self.tweezer.λ
-        V, εr = self.bead.V, self.bead.εr
-
-        # equivalent to α / V.ε0
-        χ0 = 3 * (εr - 1) / (εr + 2)
-        return (8*π/3) * (π**2 * V**2 / λ**4) * χ0**2
+        k = self.tweezer.k
+        if self.bead_has_scalar_polarisability:
+            from levisim.physics.tweezer import _scalar_polarisability
+            α = _scalar_polarisability(self.bead, λ)
+            p_sq = abs(α)**2
+        else:
+            eval_λ = λ if self.bead.material.is_dispersive else None
+            α_lab = self.bead.lab_polarisability_tensor(eval_λ, radiation_reaction=False)
+            p = α_lab @ np.asarray(self.tweezer.polarisation, dtype=complex)
+            p_sq = float(np.vdot(p, p).real)
+        return k**4 * p_sq / (6 * π * ε0**2)
 
     def F_scattering(self, x, y, z):
         """
@@ -1915,6 +1953,12 @@ class Trap:
         """
         def total_Fz(z):
             return self.Ftwz(0, 0, z) + self.F_scattering(0, 0, z)
+        f0 = total_Fz(0.0)
+        f1 = total_Fz(self.tweezer.zR)
+        if f0 * f1 > 0:
+            raise ValueError(
+                'No axial equilibrium in [0, zR]: radiation pressure exceeds the maximum optical gradient force'
+            )
         return brentq(total_Fz, 0, self.tweezer.zR, xtol=1e-16, rtol=1e-14)
 
     @property

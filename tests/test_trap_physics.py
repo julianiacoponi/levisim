@@ -128,3 +128,145 @@ def test_gravity_shifts_x_equilibrium():
     # a custom direction is normalised
     sim = Simulation(trap=trap, num_samples=10, Δt=Δt, seed=9, gravity=True, gravity_direction=(0, 0, -2))
     assert np.allclose(sim.F_gravity, [0, 0, -trap.bead.weight])
+
+
+def test_relaxation_times_equal_inverse_gamma():
+    """#81: τj = 1 / Γj [s], not 2π / Γj."""
+    trap = Trap(Γ_fbx=10*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
+    assert trap.τx == pytest.approx(1 / trap.Γx, rel=1e-14)
+    assert trap.τy == pytest.approx(1 / trap.Γy, rel=1e-14)
+    assert trap.τz == pytest.approx(1 / trap.Γz, rel=1e-14)
+
+
+def test_gas_ke_and_edge_cases():
+    """#82, #103: Gas.KE = (3/2) kB T; P == 0 mean_free_path is inf; vth=0.0 override respected."""
+    from levisim.core.constants import kB
+    from levisim.physics.gas import Gas
+
+    gas = Gas(T=300.0)
+    assert gas.KE == pytest.approx(1.5 * kB * 300.0, rel=1e-14)
+    assert Gas(P=0.0).mean_free_path == np.inf
+    assert Gas(vth=0.0).vth == 0.0
+
+
+def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
+    """#83, #103: T_eff uses per-axis Γth_j / Sth_j, handles P == 0, and Trap.theory stays fresh."""
+    from levisim.core.units import mbar
+    from levisim.physics.gas import Gas
+    from levisim.physics.shapes import Spheroid
+
+    spheroid = Spheroid(150*nm, 50*nm)
+    trap = Trap(bead=spheroid, gas=Gas(P=1e-2*mbar, T=300.0), Γ_fbx=0, Γ_fby=0, Γ_fbz=0, β=0.0)
+    assert trap.Γth_j['x'] != trap.Γth_j['z']
+    for axis in 'xyz':
+        assert trap.T_eff[axis] == pytest.approx(300.0, rel=1e-12)
+
+    # P == 0 with feedback gives T_eff == 0.0 (not NaN); undamped axis gives NaN
+    vac_trap = Trap(gas=Gas(P=0.0), Γ_fbx=10*kHz, Γ_fby=0.0, Γ_fbz=0.0, β=0.0)
+    assert vac_trap.T_eff['x'] == 0.0
+    assert np.isnan(vac_trap.T_eff['y'])
+
+    # Trap.theory reflects in-place mutations
+    tw = Tweezer()
+    g_obj = Gas(P=1e-3*mbar)
+    tr = Trap(tweezer=tw, gas=g_obj, Γ_fbx=0, Γ_fby=0, Γ_fbz=0)
+    Ωx0, Γx0 = tr.theory.Ωx, tr.theory.Γx
+    tw.Power = 4 * tw.Power
+    g_obj.P = 2 * g_obj.P
+    assert tr.theory.Ωx == pytest.approx(2 * Ωx0, rel=1e-12)
+    assert tr.theory.Γx == pytest.approx(2 * Γx0, rel=1e-12)
+
+
+def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering():
+    """#86: real σ_Rayleigh, true σ_scattering vs σ_extinction, |α_eff|² recoil, real static CS."""
+    from levisim.core.constants import ε0
+    from levisim.physics.coherent_scattering import cavity_mode_polarisability, drive_polarisability
+    from levisim.physics.material import Material
+    from levisim.physics.materials import VATERITE
+    from levisim.physics.particle import Sphere
+
+    # Absorbing sphere (complex εr)
+    absorbing = Material('absorbing', ρ=2000.0, permittivity=2.25 + 0.5j)
+    bead_abs = Sphere(r=50*nm, material=absorbing)
+    trap_abs = Trap(bead=bead_abs)
+    assert np.isrealobj(trap_abs.σ_Rayleigh) and trap_abs.σ_Rayleigh > 0
+    expected_scat = trap_abs.tweezer.k**4 * abs(trap_abs.α_eff)**2 / (6 * π * ε0**2)
+    expected_ext = trap_abs.tweezer.k * np.imag(trap_abs.α_eff) / ε0
+    assert trap_abs.σ_scattering == pytest.approx(expected_scat, rel=1e-14)
+    assert trap_abs.σ_extinction == pytest.approx(expected_ext, rel=1e-14)
+    assert trap_abs.σ_extinction > trap_abs.σ_scattering
+
+    # Resonant purely imaginary α_eff (Re α_eff ≈ 0) still has nonzero recoil heating via |α_eff|²
+    resonant = Material('resonant', ρ=2000.0, permittivity=-2.0 + 0.1j)
+    bead_res = Sphere(r=20*nm, material=resonant)
+    tw = Tweezer()
+    noise_res = tw.noise(bead_res)
+    assert noise_res[0, 0] > 0
+    assert noise_res[0, 0] == pytest.approx(
+        2 * π * 1.054571817e-34 / (15 * ε0) * (abs(tw.effective_polarisability(bead_res)) * tw.E0 / (2*π))**2 * tw.k**5,
+        rel=1e-10,
+    )
+
+    # Birefringent sphere: σ_Rayleigh is a real positive scalar
+    trap_bir = Trap(bead=Sphere(r=50*nm, material=VATERITE))
+    assert np.isrealobj(trap_bir.σ_Rayleigh) and trap_bir.σ_Rayleigh > 0
+
+    # coherent_scattering static polarisability returns real float even for absorbing sphere
+    α_drive = drive_polarisability(trap_abs, effective_polarisability=False)
+    α_cav = cavity_mode_polarisability(trap_abs, effective_polarisability=False)
+    assert isinstance(α_drive, float) and α_drive == pytest.approx(np.real(bead_abs.α))
+    assert isinstance(α_cav, float) and α_cav == pytest.approx(np.real(bead_abs.α))
+
+
+def test_trap_tweezer_cavity_gravity_interaction_edge_cases():
+    """#103: info_str on non-sphere, Γth_3, partial override_Ω_dict, R(0), Cavity(κ=0), z_eq_exact, Gravity, pairs."""
+    from levisim.physics.cavity import Cavity
+    from levisim.physics.fields.elements import Gravity
+    from levisim.physics.interactions.base import Interaction
+    from levisim.physics.shapes import Spheroid
+
+    # info_str on non-spherical particle
+    tr_sph = Trap(bead=Spheroid(150*nm, 50*nm))
+    assert 'Trap(' in tr_sph.info_str
+
+    # Γth_3 equals Γth for a sphere
+    tr_def = Trap()
+    assert tr_def.Γth_3 == pytest.approx(tr_def.Γth, rel=1e-13)
+
+    # Partial override_Ω_dict does not KeyError on un-overridden axes
+    tr_partial = Trap(override_Ω_dict={'x': 123*kHz})
+    assert tr_partial.Ωx == 123*kHz
+    assert tr_partial.Ωy == pytest.approx(tr_def.Ωy, rel=1e-12)
+    assert tr_partial.Ωz == pytest.approx(tr_def.Ωz, rel=1e-12)
+
+    # Tweezer.R(0) is inf for scalar and array
+    tw = Tweezer()
+    assert tw.R(0.0) == np.inf
+    r_arr = tw.R(np.array([0.0, tw.zR]))
+    assert np.isinf(r_arr[0]) and r_arr[1] == pytest.approx(2 * tw.zR)
+
+    # Cavity with κ=0.0 override
+    cav = Cavity(κ=0.0)
+    assert cav.κ == 0.0
+    assert cav.detected_port_efficiency == 0.0
+
+    # z_eq_exact raises clear ValueError when radiation pressure exceeds max gradient force
+    big_trap = Trap(bead=Bead(r=500*nm), tweezer=Tweezer(wx0=5*μm, wy0=5*μm))
+    with pytest.raises(ValueError, match='No axial equilibrium'):
+        _ = big_trap.z_eq_exact
+
+    # Gravity direction validation
+    with pytest.raises(ValueError, match='non-zero'):
+        Gravity(direction=(0, 0, 0))
+    with pytest.raises(ValueError, match='3-vector'):
+        Gravity(direction=(1, 0))
+
+    # Interaction pair validation & unordered deduplication
+    class _DummyInteraction(Interaction):
+        def pair_force(self, r_j, r_k, p_j, p_k, t=0.0):
+            return np.zeros(3), np.zeros(3)
+
+    inter = _DummyInteraction(pairs=[(0, 1), (1, 0), (0, 1), (1, 2)])
+    assert inter.pair_indices(3) == [(0, 1), (1, 2)]
+    with pytest.raises(ValueError, match='non-negative'):
+        _DummyInteraction(pairs=[(-1, 1)])

@@ -311,7 +311,10 @@ class Material:
         # [·]
         χ = np.asarray(χ_m)
         if χ.shape == (3, 3):
-            self.χ_m = χ.astype(float)
+            χ = χ.astype(float)
+            if not np.all(np.isfinite(χ)) or not np.allclose(χ, χ.T):
+                raise ValueError('a magnetic susceptibility tensor χ_m must be finite and symmetric')
+            self.χ_m = χ
         elif χ.ndim == 0:
             self.χ_m = float(χ)
         else:
@@ -334,11 +337,14 @@ class Material:
         else:
             σ = np.asarray(conductivity, dtype=float)
             if σ.shape == (3, 3):
-                if not np.allclose(σ, σ.T) or np.any(np.linalg.eigvalsh(σ) < 0):
+                if not np.all(np.isfinite(σ)) or not np.allclose(σ, σ.T) or np.any(np.linalg.eigvalsh(σ) < 0):
                     raise ValueError('a conductivity tensor must be symmetric and positive semi-definite')
                 self.conductivity = σ
             elif σ.ndim == 0:
-                self.conductivity = float(σ)
+                σ_val = float(σ)
+                if not np.isfinite(σ_val) or σ_val < 0:
+                    raise ValueError(f'conductivity must be finite and non-negative, got {σ_val}')
+                self.conductivity = σ_val
             else:
                 raise ValueError(f'conductivity must be a scalar or a 3×3 body-frame tensor, got shape {σ.shape}')
 
@@ -456,19 +462,28 @@ class Material:
 
     def refractive_index(self, λ=None):
         """
-        Refractive index n = √εr (μr = 1) at vacuum wavelength λ; complex (n + iκ) if absorbing.
+        Refractive index n = √εr (μr = 1) at vacuum wavelength λ; complex (n + iκ) if absorbing
+        or if Re(εr) < 0.
         For an anisotropic material, the three principal indices: √ of the diagonal for a tensor that
         is diagonal in the body frame, else √ of its eigenvalues.
         [·]
         """
+        def _sqrt_eps(val):
+            arr = np.asarray(val)
+            if np.iscomplexobj(arr) or np.any(arr < 0):
+                out = np.sqrt(arr.astype(complex))
+                return complex(out) if np.ndim(val) == 0 else out
+            out = np.sqrt(arr)
+            return float(out) if np.ndim(val) == 0 else out
+
         ε = self.εr(λ)
         if np.ndim(ε) == 0:
-            return np.sqrt(ε)
+            return _sqrt_eps(ε)
         if np.all(ε == np.diag(np.diag(ε))):
-            return np.sqrt(np.diag(ε))
+            return _sqrt_eps(np.diag(ε))
         if np.allclose(ε, ε.conj().T):
-            return np.sqrt(np.linalg.eigvalsh(ε).astype(complex if np.iscomplexobj(ε) else float))
-        return np.sqrt(np.linalg.eigvals(ε))
+            return _sqrt_eps(np.linalg.eigvalsh(ε))
+        return np.sqrt(np.linalg.eigvals(ε).astype(complex))
 
     # short alias
     n = refractive_index

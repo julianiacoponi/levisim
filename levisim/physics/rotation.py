@@ -224,7 +224,7 @@ def recoil_torque_noise(α_lab, E, k):
     Re α is used for the scattering amplitudes, as `Tweezer.noise` does.
     [N²·m²/Hz]
     """
-    α = np.real(np.asarray(α_lab))
+    α = np.asarray(α_lab, dtype=complex)
     E = np.asarray(E, dtype=complex)
     p = α @ E
     ε = -GENERATORS  # ε[i, j, k] = ε_ijk

@@ -125,7 +125,15 @@ class FocussingOptics:
         self.Hz_focus = np.vectorize(self._Hz_focus)
         self.magnitude_H_focus = np.vectorize(self._magnitude_H_focus)
 
-        self.S_focus = np.vectorize(self._S_focus)
+        self.S_focus = np.vectorize(self._S_focus, signature='(),(),(),()->(3)')
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        if not isinstance(getattr(type(self), name, None), cached_property):
+            for cls in type(self).__mro__:
+                for attr, descriptor in cls.__dict__.items():
+                    if isinstance(descriptor, cached_property):
+                        self.__dict__.pop(attr, None)
 
     ################################################################################################
     # INFORMATION PRINTING FUNCTIONS
@@ -188,10 +196,10 @@ class FocussingOptics:
     @cached_property
     def k(self):
         """
-        Angular wavenumber of the incoming laser light
+        Angular wavenumber of the laser light in the surrounding medium, 2π n / λ
         [2π/m]
         """
-        return 2*π / self.λ
+        return 2*π * self.n / self.λ
 
     @cached_property
     def ω(self):
@@ -199,7 +207,7 @@ class FocussingOptics:
         Angular frequency of the incoming laser light
         [2π·Hz]
         """
-        return c * self.k
+        return 2*π * c / self.λ
 
     @cached_property
     def T(self):
@@ -212,10 +220,10 @@ class FocussingOptics:
     @cached_property
     def E0(self):
         """
-        Peak electric field value of incoming Gaussian laser beam
+        Peak electric field value of incoming Gaussian laser beam in the surrounding medium
         [V/m]
         """
-        return np.sqrt(4 * self.Power / (π * self.w0**2 * ε0 * c))
+        return np.sqrt(4 * self.Power / (π * self.w0**2 * self.Y_admittance))
 
     @cached_property
     def I0(self):
@@ -462,12 +470,19 @@ class FocussingOptics:
         if component == 'magnitude':
             return self._magnitude_E_focus(x, y, z, t)
 
-    def _I_focus(self, x, y, z, t):
+    def _I_focus(self, x, y, z, t=0.0):
         """
-        Intensity of the focussed electric field
+        Time-averaged intensity of the focussed electric field, ½ (n/μr) ε0 c |E0|²
         [W/m²]
         """
-        return 0.5 * ε0 * self._magnitude_E_focus(x, y, z, t)**2 * c
+        E0_sq = (
+            abs(self._E0_focus('x', x, y, z))**2
+            +
+            abs(self._E0_focus('y', x, y, z))**2
+            +
+            abs(self._E0_focus('z', x, y, z))**2
+        )
+        return 0.5 * self.Y_admittance * E0_sq
 
     # ----------------------------------------------------------------------------------------------
     # FOCUSSED MAGNETISING FIELD
@@ -543,20 +558,21 @@ class FocussingOptics:
     # ----------------------------------------------------------------------------------------------
     # FOCUSSED (TIME-AVERAGED) POYNTING VECTOR
     # ----------------------------------------------------------------------------------------------
-    def _S_focus(self, x, y, z, t):
+    def _S_focus(self, x, y, z, t=0.0):
         """
         The (time-averaged) Poynting vector of the focussed EM fields
+        [W/m²]
         """
         return 0.5 * np.real(np.cross(
             np.array([
-                self._E0_focus('x', x, y, z, t),
-                self._E0_focus('y', x, y, z, t),
-                self._E0_focus('z', x, y, z, t),
+                self._E0_focus('x', x, y, z),
+                self._E0_focus('y', x, y, z),
+                self._E0_focus('z', x, y, z),
             ]),
             np.conjugate(np.array([
-                self._H0_focus('x', x, y, z, t),
-                self._H0_focus('y', x, y, z, t),
-                self._H0_focus('z', x, y, z, t),
+                self._H0_focus('x', x, y, z),
+                self._H0_focus('y', x, y, z),
+                self._H0_focus('z', x, y, z),
             ]))
         ))
 
@@ -575,22 +591,32 @@ class FocussingOptics:
         α0 = particle.α
         return α0 / (1 - 1j * (self.k**3 / (6 * π * ε0)) * α0)
 
-    def F_gradient(self, I, α=None, particle=None):
+    def F_gradient(self, I, *varargs, α=None, particle=None):
         """
         Gradient force due to intensity of the focussed electric field on a nanosphere
-        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`)
+        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`).
+        Optional positional `*varargs` (grid spacings or coordinate arrays) are forwarded to
+        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted).
         [N]
         """
         Re_α = np.real(self._resolve_polarisability(α=α, particle=particle))
-        return (Re_α / (2 * ε0 * c)) * np.gradient(I)
+        grad_I = np.gradient(I, *varargs)
+        factor = Re_α / (2 * self.Y_admittance)
+        if isinstance(grad_I, list):
+            return [factor * g for g in grad_I]
+        return factor * grad_I
 
     def F_scattering(self, S, α=None, particle=None):
         """
         Scattering force due to radiation pressure of the focussed electric field on a nanosphere
-        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`)
+        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`).
+        If a real static polarisability `α` is passed, radiation reaction is applied to obtain
+        α_eff = α / (1 - i k³ α / (6π ε0)).
         [N]
         """
         α_val = self._resolve_polarisability(α=α, particle=particle)
-        Im_α = np.imag(α_val) if np.iscomplexobj(α_val) else float(α_val)
+        if not np.iscomplexobj(α_val):
+            α_val = α_val / (1 - 1j * (self.k**3 / (6 * π * ε0)) * α_val)
+        Im_α = np.imag(α_val)
         σ_scattering = self.k * Im_α / ε0
         return (σ_scattering / c) * S
