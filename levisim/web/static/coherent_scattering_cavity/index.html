@@ -53,7 +53,10 @@
         <option value="glass">Screen: Quantum OLED</option>
       </select>
       <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
+      <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
       <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-schematic" class="pill-btn">Schematic</button>
+      <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
       <span id="engine-badge" class="engine-badge">60 FPS JS</span>
       <button id="btn-drawer" class="pill-btn active">Controls</button>
     </div>
@@ -145,10 +148,19 @@
   <!-- 2D Pop-Out Spectrum Analyzer Dock -->
   <div id="popout-overlay" class="popout-overlay">
     <div class="popout-bar">
-      <span>2D SPECTRUM ANALYZER · Hover plot for exact frequency/SNU readout</span>
+      <span>2D SPECTRUM ANALYZER · Hover plot for exact readout</span>
       <button id="btn-popout-close" class="pill-btn">Close</button>
     </div>
     <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
+  </div>
+
+  <!-- 2D Bench Schematic Pop-Out -->
+  <div id="schematic-popout" class="popout-overlay">
+    <div class="popout-bar">
+      <span>OPTICAL BENCH SCHEMATIC · Coherent-Scattering Cavity (PRR 5 &amp; PRR 8)</span>
+      <button id="btn-close-schematic" class="pill-btn">Close</button>
+    </div>
+    <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
   </div>
 
   <!-- Diegetic Hover Tooltip & Help Strip -->

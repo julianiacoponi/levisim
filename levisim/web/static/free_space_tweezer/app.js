@@ -9,6 +9,7 @@ import {
   generateSyntheticEstimate,
 } from './tweezer_physics.js';
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
+import { initSharedLabChrome } from '../shared/lab_common.js';
 
 const PRESETS = {
   prr6_pos: {
@@ -134,6 +135,7 @@ function buildMonitorPayload(spectra, simDots) {
   const engineTag = spectra.engine === 'python-levisim' ? 'PYTHON LEVISIM' : 'LIVE 60 FPS';
   return {
     title: 'LEVISIM · FREE-SPACE OPTICAL TWEEZER (Trap)',
+    spectrogramResetKey: `${state.monitorView}`,
     statusText: engineTag,
     statusColor: spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981',
     footer:
@@ -258,7 +260,9 @@ function initUI() {
       syncSlidersFromState();
       recomputeAndRender();
     },
+    onOpenSchematic: () => { if (sharedChrome) sharedChrome.openSchematic(true); },
   });
+  const sharedChrome = initSharedLabChrome(sceneApp);
 
   // Wire precision drawer sliders
   const bindSlider = (id, handler) => {
@@ -367,11 +371,11 @@ function initUI() {
     const px = ((ev.clientX - rect.left) / rect.width) * popoutCanvas.width;
     const norm = (px - 94) / (popoutCanvas.width - 120);
     sceneApp.monitor.hoverNormX = norm >= 0 && norm <= 1 ? norm : null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload);
+    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
   });
   popoutCanvas.addEventListener('mouseleave', () => {
     sceneApp.monitor.hoverNormX = null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload);
+    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
   });
 
   // Precision drawer collapse toggle

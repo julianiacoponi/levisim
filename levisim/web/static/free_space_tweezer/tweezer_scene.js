@@ -19,6 +19,7 @@ import {
 import {
   createBeamSegment,
   createBeamSplitterCube,
+  createBenchSticker,
   createCoaxCable,
   createKinematicMirror,
   createLaserHead,
@@ -27,8 +28,10 @@ import {
   createPhotodetector,
   createPostAssembly,
   createUHVChamber,
+  createWarningSign,
   createWaveplateMount,
 } from '../shared/optics_bench.js';
+import { drawTweezerSchematic } from '../shared/lab_common.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
@@ -100,7 +103,7 @@ export class FreeSpaceTweezerScene {
     this.clock = new THREE.Clock();
 
     this._buildLights();
-    buildDarkroomBackdrop(this.scene);
+    this.backdrop = buildDarkroomBackdrop(this.scene);
     this._buildBenchEquipment();
     this._bindDiegeticControls();
 
@@ -109,7 +112,7 @@ export class FreeSpaceTweezerScene {
   }
 
   _buildLights() {
-    const key = new THREE.DirectionalLight(0xfff8f2, 1.35);
+    const key = new THREE.DirectionalLight(0xfff8f2, 1.55);
     key.position.set(7, 13, 9);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
@@ -123,13 +126,18 @@ export class FreeSpaceTweezerScene {
     key.shadow.bias = -0.0004;
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xa5c8ff, 0.58);
+    const fill = new THREE.DirectionalLight(0xa5c8ff, 0.72);
     fill.position.set(-10, 7, 5);
     this.scene.add(fill);
+
+    const hemi = new THREE.HemisphereLight(0x6488b8, 0x1a2232, 0.62);
+    this.scene.add(hemi);
 
     const rim = new THREE.DirectionalLight(0xdbeafe, 1.25);
     rim.position.set(-4, 8, -11);
     this.scene.add(rim);
+
+    this._themeLights = { key, fill, hemi };
 
     // Localized ruby bounce light inside the trapping chamber
     this.trapGlow = new THREE.PointLight(0xff1a34, 2.8, 5.4, 2.0);
@@ -388,6 +396,19 @@ export class FreeSpaceTweezerScene {
       theme: 'rf',
     });
     this.scene.add(this.monitor.group);
+
+    // 11. Benchtop Stability Caution Sign + Clickable Laminated Schematic Sticker
+    this.warningSign = createWarningSign(this.mats, new THREE.Vector3(-5.9, 0, -4.15), 0.30);
+    this.scene.add(this.warningSign);
+
+    this.benchSticker = createBenchSticker(this.mats, {
+      position: new THREE.Vector3(-4.45, 0.012, 3.65),
+      width: 3.10,
+      depth: 1.94,
+      title: 'FREE-SPACE TWEEZER · BENCH LAYOUT (PRR 6)',
+      drawSchematic: drawTweezerSchematic,
+    });
+    this.scene.add(this.benchSticker);
   }
 
   _bindDiegeticControls() {
@@ -462,6 +483,15 @@ export class FreeSpaceTweezerScene {
       hint: 'Click to focus camera onto monitor screen',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: () => this.flyToBookmark('monitor'),
+    });
+
+    // 7. Table Schematic Sticker -> Click to open 2D schematic pop-out
+    this.diegetic.register({
+      object: this.benchSticker,
+      title: 'Optical Bench Schematic',
+      hint: 'Click to expand diagrammatic layout',
+      getValue: () => 'PRR 6 Free-Space Tweezer',
+      onClick: () => { if (this.callbacks.onOpenSchematic) this.callbacks.onOpenSchematic(); },
     });
   }
 
