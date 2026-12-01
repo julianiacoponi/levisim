@@ -58,5 +58,5 @@ def test_mass_prefixes_are_relative_to_grams():
 def test_pressure_conversions():
     assert units.bar == 100_000
     assert units.mbar == pytest.approx(100)
-    assert units.torr == pytest.approx(133.3224)
+    assert units.torr == pytest.approx(101325 / 760)
 

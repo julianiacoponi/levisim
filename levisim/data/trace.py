@@ -63,9 +63,9 @@ class Trace:
         self.source = source
 
     @property
-    def info(self):
-        """ Prints info on the trace """
-        print(
+    def info_str(self):
+        """ String summary of the trace """
+        return (
             f'Trace(id={id(self)}'
             f'\n    start = {self.start_time / ms:.6f} ms'
             f'\n    end = {self.end_time / ms:.6f} ms'
@@ -84,6 +84,11 @@ class Trace:
             f'\n    source = {self.source}'
             f'\n)'
         )
+
+    @property
+    def info(self):
+        """ Prints info on the trace """
+        print(self.info_str)
 
     @property
     def num_samples(self):

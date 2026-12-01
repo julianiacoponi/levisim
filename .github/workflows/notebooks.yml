@@ -36,7 +36,7 @@ jobs:
           # with the [fast] extra: the time limits in notebooks/smoke_list.txt are measured with numba
           # (the NumPy reference path is covered by the test workflow, which installs no numba)
           pip install -e ".[fast]"
-          pip install nbclient nbformat ipykernel
+          pip install nbclient nbformat ipykernel sympy
           python -m ipykernel install --user --name python3
 
       - name: Execute the smoke-test notebooks

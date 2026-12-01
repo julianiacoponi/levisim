@@ -161,15 +161,29 @@ def test_a_static_coupling_only_rotates_the_axes():
 
 
 def test_off_the_node_the_carrier_adds_a_rank_one_stiffness():
+    from levisim.core.constants import ħ
+    from levisim.core.units import nm
     optics, geometry, ω_d, m = deplano2025_tweezer()
     off = CavityGeometry(θ=geometry.θ, Φ=π/2 - 0.4)
-    tones = [TweezerTone(Δ=-115*kHz, amplitude=1.0)]
+    Δ_red = -115*kHz
+    tones = [TweezerTone(Δ=Δ_red, amplitude=1.0)]
     node = tweezer_trap(optics, tones, geometry, ω_d, m, κ=P['κ'])
     trap = tweezer_trap(optics, tones, off, ω_d, m, κ=P['κ'])
     K = lambda t: t.axes[:2, :2] @ np.diag([t.frequencies['x1']**2, t.frequencies['y1']**2]) @ t.axes[:2, :2].T
     ΔK = K(trap) - K(node)
     u = off.axis[:2]
-    # ΔK ∝ u uᵀ: the diagonal shifts come with the x-y term in the ratio sin²θ : sinθcosθ : cos²θ
-    assert ΔK == pytest.approx(ΔK[0, 1] / (u[0] * u[1]) * np.outer(u, u), rel=1e-9)
-    assert abs(ΔK[0, 0]) > abs(ΔK[0, 1]) > 0
-    assert np.sum(np.abs(trap.coherent_amplitudes)**2) > 1e5
+    # exact analytical magnitude and sign:
+    # ΔK = -(2 ħ k² |E_d|² Δ cos²Φ) / (m ((κ/2)² + Δ²)) · u uᵀ
+    k = 2 * π / (1064 * nm)
+    proj = float(tones[0].polarisation[:2] @ off.polarisation[:2])
+    Ed = ω_d * proj * tones[0].amplitude
+    expected_scale = -2 * ħ * k**2 * Ed**2 * Δ_red * np.cos(off.Φ)**2 / (m * ((P['κ'] / 2)**2 + Δ_red**2))
+    assert expected_scale > 0  # red detuning stiffens along the cavity axis
+    np.testing.assert_allclose(ΔK, expected_scale * np.outer(u, u), rtol=1e-11)
+    assert np.sum(np.abs(trap.coherent_amplitudes)**2) == pytest.approx(
+        (Ed * np.cos(off.Φ))**2 / ((P['κ'] / 2)**2 + Δ_red**2), rel=1e-12
+    )
+    # blue detuning reverses the sign of ΔK (softens along u)
+    blue_trap = tweezer_trap(optics, [TweezerTone(Δ=+115*kHz, amplitude=1.0)], off, ω_d, m, κ=P['κ'])
+    ΔK_blue = K(blue_trap) - K(node)
+    np.testing.assert_allclose(ΔK_blue, -ΔK, rtol=1e-11)

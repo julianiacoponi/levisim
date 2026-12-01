@@ -80,7 +80,7 @@ yN = 1e-24  # newtons to yoctonewtons
 # pressure
 bar = 100_000  # pascals to bar
 mbar = 1e-3 * bar  # pascals to millibar
-torr = 133.3224  # pascals to torr, roughly 4/3 mbar!
+torr = 101325 / 760  # pascals to torr (exact SI definition: 1/760 atm)
 
 
 # temperature

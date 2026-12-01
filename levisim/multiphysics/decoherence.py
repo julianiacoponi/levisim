@@ -131,7 +131,12 @@ class DecoherenceBudget(dict):
 
     def to_dataframe(self):
         """The budget as a pandas DataFrame indexed by mode [phonons/s]"""
-        import pandas as pd
+        try:
+            import pandas as pd
+        except ImportError as exc:
+            raise ImportError(
+                'DecoherenceBudget.to_dataframe() requires pandas; install it with `pip install pandas`'
+            ) from exc
         return pd.DataFrame.from_dict(self, orient='index')
 
     def __str__(self):

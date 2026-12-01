@@ -130,6 +130,23 @@ def test_rate_equals_photon_counting_estimate():
         assert trap.photon_recoil_heating_rates[axis] == pytest.approx(estimate, rel=1e-3)
 
 
+@pytest.mark.parametrize('angle_deg, expected_c', [
+    (90.0, (2.0, 1.0, 7.0)),
+    (0.0, (1.0, 2.0, 7.0)),
+    (45.0, (1.5, 1.5, 7.0)),
+])
+def test_recoil_polarisation_dependence(angle_deg, expected_c):
+    """Rotating linear tweezer polarisation swaps (x, y) at 0° and gives c_x = c_y = 1.5 at 45°"""
+    from levisim.physics import Trap, Tweezer
+    angle = np.radians(angle_deg)
+    trap = Trap(tweezer=Tweezer(polarisation=(np.cos(angle), np.sin(angle))))
+    rates = trap.photon_recoil_heating_rates
+    # Γ_rec,j · Ω_j ∝ c_j for an isotropic sphere (same mass and k for all axes)
+    weighted = np.array([rates[a] * trap.Ωj[a] for a in 'xyz'])
+    c_inferred = 7.0 * weighted / weighted[2]
+    np.testing.assert_allclose(c_inferred, expected_c, rtol=1e-12)
+
+
 def test_photon_recoil_needs_physical_parameters():
     toy_params = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100*kHz}, gjn_dict={'x1': -10*kHz})
     with pytest.raises(ValueError, match='needs physical parameters'):

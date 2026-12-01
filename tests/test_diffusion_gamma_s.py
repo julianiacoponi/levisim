@@ -54,6 +54,34 @@ def test_sphere_diffusion_limits():
                                rtol=1e-12, atol=1e-12 * s.translational_diffusion_tensor(GAS, 0.9, 1.7)[0, 0])
 
 
+@pytest.mark.parametrize('αc, γs', [(1.0, 1.5), (0.7, 2.0), (0.3, 0.6), (0.0, 2.0)])
+def test_sphere_diffusion_matches_martinetz_2018_analytical_closed_form(αc, γs):
+    """
+    Independent analytical check of Martinetz et al., Phys. Rev. E 97, 052112 (2018), Eq. (41) / Table I
+    for a sphere of radius R at surface-to-gas speed ratio γs = √(Ts/T):
+
+        D_trans = (4π/3) R² P √(2 m_g kB T / π) · (2 - αc + αc γs² + (π/4) αc γs) · 𝟙
+        D_rot   = (2π/3) R⁴ P √(2 m_g kB T / π) · αc (1 + γs²) · 𝟙
+    """
+    r = 80 * nm
+    sphere = Sphere(r=r)
+    prefactor = np.sqrt(2 * GAS.m * kB * GAS.T / np.pi)
+    expected_trans = (4 * np.pi / 3) * r**2 * GAS.P * prefactor * (2 - αc + αc * γs**2 + (np.pi / 4) * αc * γs)
+    expected_rot = (2 * np.pi / 3) * r**4 * GAS.P * prefactor * αc * (1 + γs**2)
+    np.testing.assert_allclose(
+        sphere.translational_diffusion_tensor(GAS, αc, γs),
+        expected_trans * np.eye(3),
+        rtol=1e-13,
+        atol=1e-13 * expected_trans,
+    )
+    np.testing.assert_allclose(
+        sphere.rotational_diffusion_tensor(GAS, αc, γs),
+        expected_rot * np.eye(3),
+        rtol=1e-13,
+        atol=1e-13 * max(expected_rot, expected_trans * r**2),
+    )
+
+
 def test_tabulated_particle_diffusion_for_any_gamma_s():
     sphere = Sphere(r=70*nm)
     tab = TabulatedParticle.from_particle(sphere, gas=GAS, accommodation=0.8, surface_temperature_ratio=1.6)

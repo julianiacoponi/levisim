@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from levisim.core.logger import set_console_level
-from levisim.core.wrappers import progress_bar, progress_bars_wanted, resolve_variable_path
+from levisim.core.wrappers import profiler, progress_bar, progress_bars_wanted, resolve_variable_path, timer
 
 
 @pytest.fixture(autouse=True)
@@ -104,3 +104,12 @@ def test_progress_bars_are_drawn_at_info_or_more_verbose_only(level, wanted):
         assert progress_bars_wanted() is wanted
     finally:
         logger_module._console_level = previous
+
+
+def test_disabled_decorators_return_function_directly():
+    def f(x):
+        return x + 1
+
+    assert timer(False)(f) is f
+    assert profiler(False)(f) is f
+    assert progress_bar('x', enabled=False)(f) is f

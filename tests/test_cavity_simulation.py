@@ -371,18 +371,22 @@ def test_traces_feed_the_experiment_analysis_path(m1x2):
     assert abs(np.mean(one_sided.values[one_sided.freq_range > 2e6].real) - 2) < 0.06
 
 
-def test_seeded_runs_are_reproducible_and_backends_agree(m1x2):
+def test_seeded_runs_are_reproducible(m1x2):
     a = m1x2.simulate(num_samples=3000, seed=4, num_trajectories=3, backend='numpy', store_state=True)
     b = m1x2.simulate(num_samples=3000, seed=4, num_trajectories=3, backend='numpy', store_state=True)
     for label in a.records:
         assert np.array_equal(a.records[label], b.records[label])
     assert not np.allclose(a.records['homodyne'][0], a.records['homodyne'][1])
-    if numba_available():
-        c = m1x2.simulate(num_samples=3000, seed=4, num_trajectories=3, backend='numba', store_state=True)
-        assert c.backend_used == 'numba'
-        for label in a.records:
-            np.testing.assert_allclose(c.records[label], a.records[label], rtol=1e-9, atol=1e-9 * np.abs(a.records[label]).max())
-        np.testing.assert_allclose(c.states, a.states, rtol=1e-9, atol=1e-9 * np.abs(a.states).max())
+
+
+@pytest.mark.skipif(not numba_available(), reason='numba is not installed')
+def test_numba_and_numpy_backends_agree(m1x2):
+    a = m1x2.simulate(num_samples=3000, seed=4, num_trajectories=3, backend='numpy', store_state=True)
+    c = m1x2.simulate(num_samples=3000, seed=4, num_trajectories=3, backend='numba', store_state=True)
+    assert c.backend_used == 'numba'
+    for label in a.records:
+        np.testing.assert_allclose(c.records[label], a.records[label], rtol=1e-9, atol=1e-9 * np.abs(a.records[label]).max())
+    np.testing.assert_allclose(c.states, a.states, rtol=1e-9, atol=1e-9 * np.abs(a.states).max())
 
 
 def test_initial_states_and_argument_checks(m1x2):

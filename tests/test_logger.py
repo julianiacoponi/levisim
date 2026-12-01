@@ -278,3 +278,17 @@ def test_fresh_import_defaults(tmp_path):
     assert f'LOG_FILE:{tmp_path / "levisim.jsonl"}' in result.stdout
     messages = [r['message'] for r in read_json_lines(tmp_path / 'levisim.jsonl')]
     assert [m for m in messages if m.endswith('-MARK')] == ['DEBUG-MARK', 'INFO-MARK', 'WARNING-MARK']
+
+
+def test_fresh_import_does_not_create_log_file_eagerly(tmp_path):
+    repo_root = str(Path(__file__).resolve().parents[1])
+    env = {k: v for k, v in os.environ.items() if not k.startswith('LEVISIM_')}
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (repo_root, env.get('PYTHONPATH')) if p)
+    log_dir = tmp_path / 'nested' / 'logs'
+    env['LEVISIM_LOG_DIR'] = str(log_dir)
+    result = subprocess.run(
+        [sys.executable, '-c', 'import levisim'],
+        capture_output=True, text=True, timeout=300, env=env,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert not (log_dir / 'levisim.jsonl').exists()

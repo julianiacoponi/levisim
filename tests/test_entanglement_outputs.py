@@ -204,6 +204,20 @@ def test_decoherence_budget_entries():
     x1, x2 = budget['x1'], budget['x2']
     assert x1['blackbody_emission'] / x1['blackbody_absorption'] == pytest.approx((5/3)**6, rel=1e-12)
     assert x2['blackbody_emission'] == pytest.approx(x2['blackbody_absorption'], rel=1e-14)
+    # quantitative absolute blackbody heating rates against independent analytical formula (Romero-Isart 2011)
+    dim1 = mtrap.dimensions['x1']
+    R1 = mtrap.traps[0].bead.r
+    resp = (2.1 + 0.57j - 1) / (2.1 + 0.57j + 2)
+    Λ_sc_1 = math.factorial(8) * 8 * zeta(9) * c * R1**6 / (9 * π) * (kB * 300.0 / (ħ * c))**9 * resp.real**2
+    Λ_em_1 = 16 * π**5 * c * R1**3 / 189 * (kB * 500.0 / (ħ * c))**6 * resp.imag
+    Λ_ab_1 = 16 * π**5 * c * R1**3 / 189 * (kB * 300.0 / (ħ * c))**6 * resp.imag
+    assert x1['blackbody_scattering'] == pytest.approx(ħ * Λ_sc_1 / (dim1.m * dim1.Ω), rel=1e-13)
+    assert x1['blackbody_emission'] == pytest.approx(ħ * Λ_em_1 / (dim1.m * dim1.Ω), rel=1e-13)
+    assert x1['blackbody_absorption'] == pytest.approx(ħ * Λ_ab_1 / (dim1.m * dim1.Ω), rel=1e-13)
+    # literature order-of-magnitude check for room-temperature 60 nm silica at ~150 kHz:
+    # emission/absorption dominates over scattering (R ≪ λ_th) and lies around 1e-5 to 1e-2 phonons/s
+    assert 1e-5 < x2['blackbody_emission'] < 1e-2
+    assert x2['blackbody_scattering'] < 1e-3 * x2['blackbody_emission']
     # the charge-free particle feels no field noise
     assert x2['electric_field_noise'] == 0
     dim = mtrap.dimensions['x1']

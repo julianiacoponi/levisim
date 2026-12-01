@@ -146,19 +146,33 @@ def test_coulomb_normal_modes_and_beating_match_the_stiffness_blocks():
 
 def test_paul_traps_with_electrode_noise_and_coulomb():
     """Multi-particle runs accept per-particle noise blocks wider than 6 × 4 (a PaulTrap's electrode noise)"""
-    import warnings
-
+    from levisim.core.constants import e
     from levisim.physics import Coulomb, Gas, PaulTrap, Sphere, Trap
     from levisim.simulation.multi_particle import MultiParticleFreeSpaceSimulation
+    S_V = 1e-14
+    d_elec = 1e-3
+    charge = 300
     traps = []
     for X in (-150e-6, 150e-6):
-        paul = PaulTrap.ring(V_rf=300.0, Ω_rf=2 * np.pi * 200e3, r0=0.5e-3, voltage_noise_psd=1e-14,
-                             noise_distances=(1e-3, 1e-3, 1e-3))
-        traps.append(Trap(fields=[paul], particle=Sphere(r=200e-9, charge=300), gas=Gas(P=0.1), position=(X, 0, 0)))
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore')
-        sim = MultiParticleFreeSpaceSimulation(traps=traps, interactions=[Coulomb()], num_samples=2000, Δt=0.05e-6,
-                                               seed=1, backend='numpy')
-    assert sim.noise_matrix().shape[0] == 12
-    assert sim.noise_matrix().shape[1] == len(sim.noise_spectral_densities()) > 8
+        paul = PaulTrap.ring(V_rf=300.0, Ω_rf=2 * np.pi * 200e3, r0=0.5e-3, voltage_noise_psd=S_V,
+                             noise_distances=(d_elec, d_elec, d_elec))
+        traps.append(Trap(fields=[paul], particle=Sphere(r=200e-9, charge=charge), gas=Gas(P=0.1), position=(X, 0, 0)))
+    sim = MultiParticleFreeSpaceSimulation(traps=traps, interactions=[Coulomb()], num_samples=2000, Δt=0.05e-6,
+                                           seed=1, backend='numpy')
+    G = sim.noise_matrix()
+    S = sim.noise_spectral_densities()
+    # 2 particles × (3 thermal + 1 directional + 3 electrode) = 14 noise channels on 12 state components
+    assert G.shape == (12, 14)
+    assert len(S) == 14
+    # two-sided force PSD from single-sided electrode voltage noise S_V: S_F = q² S_V / (2 d²)
+    expected_S_elec = (charge * e)**2 * S_V / (2 * d_elec**2)
+    for n, trap in enumerate(traps):
+        row = 6 * n
+        col = 7 * n
+        # position rows have zero noise; momentum rows couple to thermal (cols 0..2) and electrode (cols 4..6)
+        np.testing.assert_array_equal(G[row:row + 3, :], 0.0)
+        np.testing.assert_array_equal(G[row + 3:row + 6, col:col + 3], np.eye(3))
+        np.testing.assert_array_equal(G[row + 3:row + 6, col + 4:col + 7], np.eye(3))
+        np.testing.assert_allclose(S[col:col + 3], trap.Sth, rtol=1e-12)
+        np.testing.assert_allclose(S[col + 4:col + 7], expected_S_elec, rtol=1e-12)
     assert np.all(np.isfinite(sim.traces['x2'].values))

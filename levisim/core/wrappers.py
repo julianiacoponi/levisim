@@ -40,14 +40,15 @@ def timer(enabled, debug=False):
     A `perf_counter` timer decorator, which logs the run time of each call at DEBUG
 
     With `debug` it also logs the call's arguments at DEBUG. Both messages are formatted lazily,
-    so they cost nothing when no sink takes DEBUG.
+    so they cost nothing when no sink takes DEBUG. When `enabled` is False, the decorated function
+    is returned directly with zero per-call overhead.
     """
     def decorator(func):
+        if not enabled:
+            return func
+
         @wraps(func)
         def wrapper(*args, **kwargs):
-            if not enabled:
-                return func(*args, **kwargs)
-
             start_time = time.perf_counter()
             result = func(*args, **kwargs)
             end_time = time.perf_counter()
@@ -61,14 +62,14 @@ def timer(enabled, debug=False):
 
 def profiler(enabled):
     """
-    A cProfile profiling decorator
+    A cProfile profiling decorator; returns `func` directly when `enabled` is False
     """
     def decorator(func):
+        if not enabled:
+            return func
+
         @wraps(func)
         def wrapper(*args, **kwargs):
-            if not enabled:
-                return func(*args, **kwargs)
-
             profiler = cProfile.Profile()
             profiler.enable()
             result = func(*args, **kwargs)
@@ -155,11 +156,14 @@ def progress_bar(loop_variable_path, enabled):
     :param enabled: Boolean to toggle the progress bar on or off
     """
     def decorator(func):
+        if not enabled:
+            return func
+
         signature = inspect.signature(func)
 
         @wraps(func)
         def wrapper(*args, **kwargs):
-            if not enabled or not progress_bars_wanted():
+            if not progress_bars_wanted():
                 return func(*args, **kwargs)
 
             bound = signature.bind(*args, **kwargs)
