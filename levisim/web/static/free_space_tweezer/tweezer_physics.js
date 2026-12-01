@@ -368,3 +368,306 @@ export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026
   }
   return { f_kHz: fOut, Sxx: sxxOut, Syy: syyOut, Cxy: cxyOut };
 }
+
+/**
+ * In-place radix-2 Cooley-Tukey FFT (forward if inverse=false, inverse unscaled if inverse=true).
+ */
+function fftRadix2(re, im, inverse = false) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let tmp = re[i]; re[i] = re[j]; re[j] = tmp;
+      tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+    }
+  }
+  const sign = inverse ? 1 : -1;
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (sign * 2 * PI) / len;
+    const wRe = Math.cos(ang), wIm = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let curRe = 1, curIm = 0;
+      for (let j = 0; j < half; j++) {
+        const uRe = re[i + j], uIm = im[i + j];
+        const vRe = re[i + j + half] * curRe - im[i + j + half] * curIm;
+        const vIm = re[i + j + half] * curIm + im[i + j + half] * curRe;
+        re[i + j] = uRe + vRe;
+        im[i + j] = uIm + vIm;
+        re[i + j + half] = uRe - vRe;
+        im[i + j + half] = uIm - vIm;
+        const nextRe = curRe * wRe - curIm * wIm;
+        curIm = curRe * wIm + curIm * wRe;
+        curRe = nextRe;
+      }
+    }
+  }
+}
+
+/**
+ * Exact arbitrary-length forward FFT (radix-2 fast path + Bluestein chirp-z for non-powers-of-2),
+ * matching numpy.fft.fft to machine precision.
+ */
+export function fftExact(realInput) {
+  const n = realInput.length;
+  if ((n & (n - 1)) === 0) {
+    const re = Float64Array.from(realInput);
+    const im = new Float64Array(n);
+    fftRadix2(re, im, false);
+    return { re, im };
+  }
+  let m = 1;
+  while (m < 2 * n - 1) m <<= 1;
+  const cosT = new Float64Array(n);
+  const sinT = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const ang = (PI * ((k * k) % (2 * n))) / n;
+    cosT[k] = Math.cos(ang);
+    sinT[k] = Math.sin(ang);
+  }
+  const aRe = new Float64Array(m), aIm = new Float64Array(m);
+  const bRe = new Float64Array(m), bIm = new Float64Array(m);
+  for (let k = 0; k < n; k++) {
+    aRe[k] = realInput[k] * cosT[k];
+    aIm[k] = -realInput[k] * sinT[k];
+  }
+  bRe[0] = 1;
+  for (let k = 1; k < n; k++) {
+    bRe[k] = bRe[m - k] = cosT[k];
+    bIm[k] = bIm[m - k] = sinT[k];
+  }
+  fftRadix2(aRe, aIm, false);
+  fftRadix2(bRe, bIm, false);
+  for (let k = 0; k < m; k++) {
+    const r = aRe[k] * bRe[k] - aIm[k] * bIm[k];
+    const i = aRe[k] * bIm[k] + aIm[k] * bRe[k];
+    aRe[k] = r; aIm[k] = i;
+  }
+  fftRadix2(aRe, aIm, true);
+  const re = new Float64Array(n), im = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const ar = aRe[k] / m, ai = aIm[k] / m;
+    re[k] = ar * cosT[k] + ai * sinT[k];
+    im[k] = -ar * sinT[k] + ai * cosT[k];
+  }
+  return { re, im };
+}
+
+/**
+ * Unit-mean-square normalised window matching SpectralDensityEstimate.make_window (fftbins=True).
+ */
+export function makeWindowJS(windowName, n) {
+  const w = new Float64Array(n);
+  const key = (windowName || 'rectangular').toLowerCase();
+  if (key === 'rectangular' || key === 'boxcar' || key === 'none') {
+    w.fill(1.0);
+    return w;
+  }
+  for (let i = 0; i < n; i++) {
+    const phi = (2 * PI * i) / n;
+    if (key === 'hann') {
+      w[i] = 0.5 - 0.5 * Math.cos(phi);
+    } else if (key === 'hamming') {
+      w[i] = 0.54 - 0.46 * Math.cos(phi);
+    } else if (key === 'blackmanharris') {
+      w[i] = 0.35875 - 0.48829 * Math.cos(phi) + 0.14128 * Math.cos(2 * phi) - 0.01168 * Math.cos(3 * phi);
+    } else if (key === 'flattop') {
+      w[i] = 0.21557895 - 0.41663158 * Math.cos(phi) + 0.277263158 * Math.cos(2 * phi)
+        - 0.083578947 * Math.cos(3 * phi) + 0.006947368 * Math.cos(4 * phi);
+    } else {
+      w[i] = 1.0;
+    }
+  }
+  let ms = 0;
+  for (let i = 0; i < n; i++) ms += w[i] * w[i];
+  const rms = Math.sqrt(ms / n);
+  for (let i = 0; i < n; i++) w[i] /= rms;
+  return w;
+}
+
+/**
+ * Simulates a stochastic free-space Langevin time trace of (x, y) for duration_s seconds
+ * at sample rate fs_Hz using symplectic Euler-Maruyama with exact thermal + directional noise.
+ */
+export function simulateFreeSpaceTraceJS(rawParams = {}, {
+  duration_s = 0.15,
+  fs_Hz = 1_000_000,
+  seed = 2026,
+} = {}) {
+  const trap = computeTrapProperties(rawParams);
+  const p = trap.params;
+  const dt = 1.0 / fs_Hz;
+  const numSamples = Math.max(256, Math.round(duration_s * fs_Hz));
+
+  const m = trap.m;
+  const wx = trap.omega_x, wy = trap.omega_y;
+  const gth = trap.gamma_th;
+  const gx = trap.gamma_x, gy = trap.gamma_y;
+  const T = p.temperature_K;
+  const beta = p.beta;
+  const psi = (p.psi_deg * PI) / 180.0;
+
+  // Thermal force std dev per step: sqrt(2 m kB T Gamma_th / dt)
+  const sigTh = Math.sqrt(Math.max(0, 2 * m * KB * T * gth) / dt) / m;
+  const sigDir = beta * sigTh;
+  const cPsi = Math.cos(psi), sPsi = Math.sin(psi);
+
+  // Mulberry32 PRNG + Box-Muller
+  let s = (seed >>> 0) || 1;
+  const rand = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const randn = () => {
+    const u1 = Math.max(1e-12, rand());
+    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * PI * rand());
+  };
+
+  // Start near thermal equilibrium
+  let x = Math.sqrt((KB * T) / (m * wx * wx)) * randn() * 0.4;
+  let y = Math.sqrt((KB * T) / (m * wy * wy)) * randn() * 0.4;
+  let vx = Math.sqrt((KB * T) / m) * randn() * 0.4;
+  let vy = Math.sqrt((KB * T) / m) * randn() * 0.4;
+
+  const xs = new Float64Array(numSamples);
+  const ys = new Float64Array(numSamples);
+
+  for (let i = 0; i < numSamples; i++) {
+    xs[i] = x;
+    ys[i] = y;
+    const nd = randn();
+    const ax = -wx * wx * x - gx * vx + sigTh * randn() + sigDir * cPsi * nd;
+    const ay = -wy * wy * y - gy * vy + sigTh * randn() + sigDir * sPsi * nd;
+    vx += ax * dt;
+    vy += ay * dt;
+    x += vx * dt;
+    y += vy * dt;
+  }
+
+  return {
+    x: xs,
+    y: ys,
+    dt,
+    fs_Hz,
+    duration_s: numSamples * dt,
+    num_samples: numSamples,
+    trap,
+  };
+}
+
+/**
+ * Exact JS port of levisim.analysis.SpectralDensityEstimate (Bartlett / Welch periodogram).
+ * Supports num_segments, overlap [0..0.75], window, subtract_segment_mean,
+ * num_segments_to_average, and one_sided, matching Python to machine precision.
+ */
+export function estimateSpectralDensityJS(traceA, traceB, dt, {
+  num_segments = 16,
+  num_samples_per_segment = null,
+  overlap = 0.0,
+  window = 'rectangular',
+  subtract_segment_mean = false,
+  num_segments_to_average = null,
+  one_sided = true,
+} = {}) {
+  const N = traceA.length;
+  const ov = Math.max(0.0, Math.min(0.9, Number(overlap) || 0.0));
+  const segLen = num_samples_per_segment
+    ? Math.max(16, Math.min(N, Math.floor(num_samples_per_segment)))
+    : Math.max(16, Math.floor(N / Math.max(1, Math.floor(num_segments))));
+  const step = Math.max(1, Math.round(segLen * (1.0 - ov)));
+  const totalSegs = ov > 0 ? Math.max(1, 1 + Math.floor((N - segLen) / step)) : Math.max(1, Math.floor(N / segLen));
+  const nAvg = num_segments_to_average
+    ? Math.max(1, Math.min(totalSegs, Math.floor(num_segments_to_average)))
+    : totalSegs;
+
+  const w = makeWindowJS(window, segLen);
+  const segA = new Float64Array(segLen);
+  const segB = new Float64Array(segLen);
+  const accRe = new Float64Array(segLen);
+  const accIm = new Float64Array(segLen);
+  const sameTrace = traceA === traceB;
+
+  for (let s = 0; s < nAvg; s++) {
+    const start = s * step;
+    let meanA = 0, meanB = 0;
+    if (subtract_segment_mean) {
+      for (let i = 0; i < segLen; i++) {
+        meanA += traceA[start + i];
+        meanB += traceB[start + i];
+      }
+      meanA /= segLen;
+      meanB /= segLen;
+    }
+    for (let i = 0; i < segLen; i++) {
+      segA[i] = (traceA[start + i] - meanA) * w[i];
+      if (!sameTrace) segB[i] = (traceB[start + i] - meanB) * w[i];
+    }
+    const fA = fftExact(segA);
+    const fB = sameTrace ? fA : fftExact(segB);
+    for (let k = 0; k < segLen; k++) {
+      // conj(fA) * fB
+      accRe[k] += fA.re[k] * fB.re[k] + fA.im[k] * fB.im[k];
+      accIm[k] += fA.re[k] * fB.im[k] - fA.im[k] * fB.re[k];
+    }
+  }
+
+  const segTime = segLen * dt;
+  const averagingTime = nAvg * segTime;
+  const norm = (dt * dt) / averagingTime;
+  const df = 1.0 / segTime;
+  const half = Math.floor(segLen / 2);
+
+  let freqHz, valRe, valIm;
+  if (one_sided) {
+    freqHz = new Float64Array(half);
+    valRe = new Float64Array(half);
+    valIm = new Float64Array(half);
+    for (let k = 0; k < half; k++) {
+      freqHz[k] = k * df;
+      const mult = k === 0 ? 1.0 : 2.0;
+      valRe[k] = mult * norm * accRe[k];
+      valIm[k] = mult * norm * accIm[k];
+    }
+  } else {
+    freqHz = new Float64Array(segLen);
+    valRe = new Float64Array(segLen);
+    valIm = new Float64Array(segLen);
+    // Reorder negative freqs first, 0 in middle, then positive (matching SpectralDensityEstimate)
+    for (let i = 0; i < segLen; i++) {
+      const src = (i + half) % segLen;
+      const kSigned = src < half ? src : src - segLen;
+      freqHz[i] = kSigned * df;
+      valRe[i] = norm * accRe[src];
+      valIm[i] = norm * accIm[src];
+    }
+  }
+
+  // Trapezoid area (variance estimate)
+  let area = 0;
+  for (let i = 0; i < freqHz.length - 1; i++) {
+    area += 0.5 * (valRe[i] + valRe[i + 1]) * (freqHz[i + 1] - freqHz[i]);
+  }
+
+  return {
+    freq_Hz: Array.from(freqHz),
+    freq_kHz: Array.from(freqHz, f => f / 1e3),
+    values_re: Array.from(valRe),
+    values_im: Array.from(valIm),
+    num_segments: totalSegs,
+    num_segments_to_average: nAvg,
+    num_samples_per_segment: segLen,
+    segment_time_ms: segTime * 1e3,
+    df_Hz: df,
+    averaging_time_ms: averagingTime * 1e3,
+    measurement_bandwidth_Hz: 1.0 / averagingTime,
+    overlap: ov,
+    window,
+    one_sided,
+    area_m2: area,
+    sigma_nm: Math.sqrt(Math.max(0, area)) * 1e9,
+  };
+}

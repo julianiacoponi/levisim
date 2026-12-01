@@ -157,10 +157,19 @@ class SpectralDensityEstimate:
             self.type = 'CSD'
 
         self.define_averaging_variables(num_segments, num_samples_per_segment, desired_Δf)
+        self.overlap = float(kwargs.get('overlap', 0.0))
+        if not (0.0 <= self.overlap < 1.0):
+            raise ValueError(f'overlap must be in [0, 1), not {self.overlap!r}')
+        self.segment_step = max(1, int(round(self.num_samples_per_segment * (1.0 - self.overlap))))
+        if self.overlap > 0.0:
+            self.num_segments = max(1, 1 + (self.source.num_samples - self.num_samples_per_segment) // self.segment_step)
         self.halfway_index = int(self.num_samples_per_segment // 2)
 
         # include this to be able to use a subset of the segments
-        self.num_segments_to_average = kwargs.get('num_segments_to_average', self.num_segments)
+        self.num_segments_to_average = min(
+            int(kwargs.get('num_segments_to_average', self.num_segments)),
+            self.num_segments,
+        )
         self.averaging_time = self.num_segments_to_average * self.segment_time
         if self.is_ensemble:
             # every member contributes num_segments_to_average periodograms
@@ -203,9 +212,9 @@ class SpectralDensityEstimate:
                 norm_covariances = np.zeros([K, self.num_segments, 2, 2])
 
         for member, (trace_A, trace_B) in enumerate(trace_pairs):
-            start_index = 0
             for segment_index in range(self.num_segments_to_average):
-                end_index = (segment_index + 1) * self.num_samples_per_segment
+                start_index = segment_index * self.segment_step
+                end_index = start_index + self.num_samples_per_segment
 
                 segment_A = trace_A.values[start_index:end_index]
                 segment_B = trace_B.values[start_index:end_index]
@@ -240,8 +249,6 @@ class SpectralDensityEstimate:
                         SDs[member, segment_index, 0] = segment_SD[0]
                     else:
                         SDs[member, segment_index] = segment_SD
-
-                start_index = end_index
 
         if keep_segments:
             # without an ensemble the per-segment arrays keep their single-source shapes
@@ -475,6 +482,8 @@ class SpectralDensityEstimate:
     @property
     def segment_time(self):
         """ Time length of a segment of the time trace that a one-shot spectral density estimate is made from """
+        if getattr(self, 'overlap', 0.0) > 0.0:
+            return self.num_samples_per_segment * self.source.Δt
         return self.source.time_length / self.num_segments
 
     @property

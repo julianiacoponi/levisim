@@ -149,3 +149,88 @@ def test_web_server_binds_and_accepts_http_when_loopback_permitted(tmp_path):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+@pytest.mark.parametrize(
+    'opts',
+    [
+        {'num_segments': 8, 'overlap': 0.0, 'window': 'rectangular', 'subtract_segment_mean': False, 'one_sided': True},
+        {'num_segments': 8, 'overlap': 0.5, 'window': 'hann', 'subtract_segment_mean': True, 'one_sided': True},
+        {'num_segments': 6, 'overlap': 0.25, 'window': 'blackmanharris', 'subtract_segment_mean': True, 'one_sided': False, 'num_segments_to_average': 4},
+    ],
+)
+def test_js_periodogram_matches_python_spectral_density_estimate(opts):
+    """Exact JS Bartlett/Welch estimator matches Python SpectralDensityEstimate across windows and overlap."""
+    if shutil.which('node') is None:
+        pytest.skip('node not installed')
+
+    from types import SimpleNamespace
+    from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
+
+    rng = np.random.default_rng(42)
+    N = 1024
+    dt = 1e-6
+    t = np.arange(N) * dt
+    x = 2e-9 * np.sin(2 * np.pi * 140e3 * t) + 0.5e-9 * rng.standard_normal(N) + 0.3e-9
+    y = 1.5e-9 * np.cos(2 * np.pi * 140e3 * t) + 0.4e-9 * rng.standard_normal(N) - 0.2e-9
+
+    src = SimpleNamespace(
+        Δt=dt,
+        num_samples=N,
+        time_length=N * dt,
+        time_array=t,
+        traces={'x': SimpleNamespace(values=x, axis='x'), 'y': SimpleNamespace(values=y, axis='y')},
+    )
+    py_win = None if opts['window'] == 'rectangular' else opts['window']
+    py_kwargs = {
+        'num_segments': opts['num_segments'],
+        'overlap': opts['overlap'],
+        'window': py_win,
+        'subtract_segment_mean': opts['subtract_segment_mean'],
+        'one_sided': opts['one_sided'],
+        'fit': False,
+    }
+    if 'num_segments_to_average' in opts:
+        py_kwargs['num_segments_to_average'] = opts['num_segments_to_average']
+
+    py_xx = SpectralDensityEstimate(src, 'xx', **py_kwargs)
+    py_xy = SpectralDensityEstimate(src, 'xy', **py_kwargs)
+
+    script = f"""
+    import {{ estimateSpectralDensityJS }} from {json.dumps(str(TWEEZER_JS))};
+    const data = JSON.parse(await new Promise(r => {{
+      let s = ''; process.stdin.on('data', c => s += c); process.stdin.on('end', () => r(s));
+    }}));
+    const xx = estimateSpectralDensityJS(data.x, data.x, data.dt, data.opts);
+    const xy = estimateSpectralDensityJS(data.x, data.y, data.dt, data.opts);
+    console.log(JSON.stringify({{ xx, xy }}));
+    """
+    res = subprocess.run(
+        ['node', '--input-type=module', '-e', script],
+        input=json.dumps({'x': x.tolist(), 'y': y.tolist(), 'dt': dt, 'opts': opts}),
+        capture_output=True, text=True, check=True,
+    )
+    js_out = json.loads(res.stdout)
+
+    assert js_out['xx']['num_segments'] == py_xx.num_segments
+    assert js_out['xx']['num_segments_to_average'] == py_xx.num_segments_to_average
+    assert np.allclose(js_out['xx']['freq_Hz'], py_xx.freq_range, rtol=1e-12, atol=1e-9)
+    assert np.allclose(js_out['xx']['values_re'], py_xx.values.real, rtol=1e-9, atol=1e-35)
+    assert np.allclose(js_out['xy']['values_re'], py_xy.values.real, rtol=1e-9, atol=1e-35)
+    assert np.allclose(js_out['xy']['values_im'], py_xy.values.imag, rtol=1e-9, atol=1e-35)
+
+
+def test_spectral_density_estimate_overlap_validation():
+    from types import SimpleNamespace
+    from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
+
+    N = 256
+    dt = 1e-6
+    t = np.arange(N) * dt
+    src = SimpleNamespace(
+        Δt=dt, num_samples=N, time_length=N * dt, time_array=t,
+        traces={'x': SimpleNamespace(values=np.zeros(N), axis='x')},
+    )
+    with pytest.raises(ValueError, match='overlap'):
+        SpectralDensityEstimate(src, 'xx', num_segments=4, overlap=1.0, fit=False)
+
