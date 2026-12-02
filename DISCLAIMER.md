@@ -59,3 +59,14 @@ Each of its pull requests says which of these it contains.
 The interactive Three.js optical-bench web interfaces (`levisim/web/`), their documentation page
 (`docs/interactive_labs.md`), and their cross-verification test suites (`tests/test_web_*.py`) were
 written with Gemini (Antigravity) at the owner's request. Each pull request states which lab it adds.
+
+## December 2026 update (Fortran 2008 revamp and web lab expansion)
+
+The following additions were written with Gemini (Antigravity) at the owner's request:
+- **Modern Fortran 2008 engine revamp** (`fortran/src/`, `fortran/Makefile`, `fortran/python/levisim_fortran.py`, `fortran/benchmark.ipynb`, `fortran/tests/test_fortran_core.f90`, and `tests/test_fortran_bindings.py`), replacing the legacy fixed-structure scripts with modular double-precision Fortran 2008 cavity and free-space solvers, a C-ABI shared library, Python `ctypes` bindings, and a benchmark notebook while preserving the original reference `.dat` data under `fortran/reference_data/`.
+- **Interactive web lab general upgrades**: mobile-responsive auto-collapsing controls, Light/Dark lab lighting toggle (and brightened darkroom mode), 3D illuminated instability caution sign, clickable paper-style bench schematic stickers with 2D pop-out modals, Arial font for `levisim xmgrace` plots, and a live rolling 2D spectrogram heatmap.
+- **Free-space & cavity web lab upgrades (and matching Python parity)**: live stochastic $x(t), y(t)$ time traces, a "Record Time Trace" & dynamic Bartlett/Welch periodogram workbench with matching `overlap` support in `levisim.analysis.SpectralDensityEstimate`, Shot-Noise Units clarity, 1D/2D/3D per-particle cavity axes, per-tweezer phase ($\phi_n$) and polarisation ($\theta_n$) controls, dynamic x/y plot scaling, and the PRR 5 cross-spectrum y-axis fix.
+- **Three new photorealistic Three.js web labs and Python API endpoints**:
+  - Quadrupole Paul Trap (`levisim/web/static/paul_trap/`, `/api/paul/spectra`, `tests/test_web_paul.py`) backed by `levisim.physics.fields.electric.PaulTrap`.
+  - Diamagnetic Magnetic Trap (`levisim/web/static/magnetic_trap/`, `/api/magnetic/spectra`, `tests/test_web_magnetic.py`) backed by `levisim.physics.fields.magnetic.MagneticTrap`.
+  - Two-Tone Entanglement Cavity (`levisim/web/static/two_tone_entanglement/`, `/api/two_tone/state`, `tests/test_web_two_tone.py`) backed by `levisim.multiphysics.two_tone` and `levisim.analysis.gaussian_states`.
