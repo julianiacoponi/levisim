@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>levisim — Interactive 3D Optical Labs</title>
+  <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <style>
     :root { --bg: #0f1724; --bg2: #172338; --card: #141e30; --border: rgba(148,163,184,0.24); --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
     /* Light Mode follows the labs' cleanroom theme: neutral grey, white cards, ink-black type, laser-red accent */
@@ -15,6 +18,10 @@
       display: flex; align-items: center; justify-content: center; padding: 24px 16px;
     }
     .wrap { max-width: 960px; width: 100%; }
+    .logo { display: inline-block; margin: 0 0 18px -8px; line-height: 0; }
+    .logo img { width: min(340px, 82vw); height: auto; }
+    .logo .on-light, body.theme-light .logo .on-dark { display: none; }
+    body.theme-light .logo .on-light { display: inline; }
     .hdr { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
     .mode-btn {
       appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--text);
@@ -37,8 +44,12 @@
 </head>
 <body>
   <main class="wrap">
+    <a class="logo" href="https://julianiacoponi.github.io/levisim/" title="levisim documentation">
+      <img class="on-dark" src="./brand/levisim_logo_dark.svg" alt="levisim" width="340" height="95" />
+      <img class="on-light" src="./brand/levisim_logo_light.svg" alt="levisim" width="340" height="95" />
+    </a>
     <div class="hdr">
-      <h1><code>levisim</code> · Interactive 3D Optical Bench Labs</h1>
+      <h1>Interactive 3D Optical Bench Labs</h1>
       <button id="btn-portal-theme" class="mode-btn">Mode: Dark</button>
     </div>
     <p class="sub">

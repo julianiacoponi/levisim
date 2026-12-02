@@ -35,6 +35,7 @@ The suite runs on every push and pull request through GitHub Actions
 | `test_two_tone.py`, `test_two_tone_traps.py`, `test_focal_expansion.py` | covariance dynamics, the multi-tone Floquet drive, the two-tone scheme, and traps built from the focal field |
 | `test_readme_showcase.py` | the README showcase: each of its snippets runs (the stochastic one is marked `slow`), and the scripts in `docs/guide/scripts/showcase/` give the cancellation point, co-spectrum sign, bright-mode shift and stability window that the README quotes |
 | `test_output_modes.py` | covariance of filtered (propagating) cavity-output modes: frequency integration against a cascaded filter cavity, several cavity modes on one particle, and the worked example of Deplano et al. (2026), Eq. (S45) |
+| `test_brand.py` | the logo and favicon: every web lab page links the favicon, every file under `levisim/web/static/` is covered by the package-data globs, the copies in the package are byte-identical to `docs/_static/brand/`, `docs/brand/make_brand_assets.py` still draws the tracked SVGs, and the favicon check of the built site finds and fixes a page without a link |
 
 Two markers are registered in `tests/conftest.py`: `slow` (more than about 10 s) and
 `needs_power_series` (needs a power-series pickle; the three small ones the suite uses ship with

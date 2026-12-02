@@ -1,10 +1,22 @@
-# `levisim`
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/_static/brand/levisim_logo_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/_static/brand/levisim_logo_light.svg">
+    <img src="docs/_static/brand/levisim_logo_light.svg" alt="levisim" width="600">
+  </picture>
+</h1>
 
-[![PyPI](https://img.shields.io/pypi/v/levisim)](https://pypi.org/project/levisim/)
-[![Python](https://img.shields.io/pypi/pyversions/levisim)](https://pypi.org/project/levisim/)
-[![tests](https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml/badge.svg)](https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml)
-[![docs](https://github.com/julianiacoponi/levisim/actions/workflows/docs.yml/badge.svg)](https://julianiacoponi.github.io/levisim/)
-[![licence: GPL v3+](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
+<p align="center">
+  <a href="https://pypi.org/project/levisim/"><img src="https://img.shields.io/pypi/v/levisim" alt="PyPI"></a>
+  <a href="https://pypi.org/project/levisim/"><img src="https://img.shields.io/pypi/pyversions/levisim" alt="Python"></a>
+  <a href="https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml"><img src="https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <a href="https://julianiacoponi.github.io/levisim/"><img src="https://github.com/julianiacoponi/levisim/actions/workflows/docs.yml/badge.svg" alt="docs"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue" alt="licence: GPL v3+"></a>
+</p>
+
+<p align="center">
+  <img src="docs/_static/brand/idents/levisim_idents.gif" width="640" alt="An animated logo: the letters of levisim drop between two cavity mirrors, are squeezed by them and spring back, two silica spheres are caught by tweezer beams as the i-dots, and the mirrors fold into the brackets of the ket |levisim⟩">
+</p>
 
 `levisim` simulates levitated optomechanics. Its core is the quantum linear theory (QLT) of several optically levitated nanoparticles coupled by coherent scattering to one shared cavity mode: given the tweezers, the beads, the gas and the cavity, `MultiTrap` calculates the homodyne and heterodyne spectra of the cavity output and the power and cross spectral densities of every particle's motion, by any of seven calculation methods that can be checked against each other. Around that core are a stochastic (Runge-Kutta) simulator of a bead in a free-space tweezer, covariance-matrix tools for steady-state entanglement under a two-tone drive, and a Fortran reference implementation that the Python spectra are tested against.
 

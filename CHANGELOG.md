@@ -8,6 +8,23 @@ from 1.0.0 the public API is stable within a major version).
 ## [Unreleased]
 
 ### Added
+- A logo and a favicon. The logo is the word inside a ket with a terminal cursor, `|levisim█⟩`: its
+  `v` is a focusing tweezer with a silica sphere at its waist, and the favicon is that `v`. The logo
+  heads the README, the PyPI page, the landing page and sidebar of the documentation and the portal
+  of the web labs. Every page of <https://julianiacoponi.github.io/levisim/> links the favicon
+  (documentation pages, web labs and any standalone page), and `levisim-web` serves it, also at
+  `/favicon.ico`.
+- `docs/brand/make_brand_assets.py` draws every brand file (`docs/_static/brand/`, with copies of
+  the favicon and the full logos in `levisim/web/static/`, which ship in the wheel), and
+  `docs/brand/README.md` lists them. Regenerating needs `cairosvg` and `pillow`; installing,
+  testing and building the documentation do not.
+- `docs/check_favicons.py`, run by the docs workflow after each build: fails if a page of the built
+  site has no favicon link or links an icon file that is not there. `tests/test_brand.py` checks
+  the same for the packaged web lab pages, that every file under `levisim/web/static/` is covered by
+  the package-data globs, and that the tracked brand files are what the generator draws.
+- An animated logo ("ident") under the badges of the README: the letters of `levisim` are squeezed
+  between two cavity mirrors, the i-dots are caught by tweezers, and the mirrors fold into the ket
+  (`docs/_static/brand/idents/levisim_idents.gif`, rendered with Mitsuba 3).
 - Web labs: the monitor's plots are chosen freely instead of from fixed combinations. A **Plots**
   button arranges any subset of a lab's plots into tabs (up to four plots a tab, in any order, with
   single curves switched on and off); tabs can be clicked on the 3D screen, and every tab can be

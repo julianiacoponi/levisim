@@ -1,3 +1,17 @@
+```{image} _static/brand/levisim_logo_light.svg
+:alt: levisim
+:class: only-light
+:width: 460px
+:align: center
+```
+
+```{image} _static/brand/levisim_logo_dark.svg
+:alt: levisim
+:class: only-dark
+:width: 460px
+:align: center
+```
+
 # levisim
 
 `levisim` simulates levitated optomechanics. Its core is the quantum linear theory (QLT) of

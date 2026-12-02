@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/julianiacoponi/levisim/main/docs/_static/brand/levisim_logo_light.png" alt="levisim" width="560">
+</p>
+
 # levisim
 
 `levisim` simulates optically levitated nanoparticles.

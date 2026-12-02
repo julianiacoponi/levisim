@@ -15,7 +15,8 @@ from pathlib import Path
 # make the in-tree package importable for autodoc, whether or not it is pip-installed
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
-# local extensions (docs/_ext): showcase_plotly builds the interactive showcase figures
+# local extensions (docs/_ext): showcase_plotly builds the interactive showcase figures, and favicons
+# gives every page of the built site its favicon links
 sys.path.insert(0, str(Path(__file__).resolve().parent / '_ext'))
 
 # ----------------------------------------------------------------------------------------------
@@ -41,6 +42,7 @@ extensions = [
     'sphinx_copybutton',
     'sphinxcontrib.mermaid',
     'showcase_plotly',
+    'favicons',
 ]
 
 # myst_nb parses .md and .ipynb ('myst-nb'). '.rst' must come first: autosummary writes its stub
@@ -56,6 +58,9 @@ exclude_patterns = [
     'requirements.txt',
     'check_sphinx_warnings.py',
     'check_rendered_maths.py',
+    'check_favicons.py',
+    # the logo and favicon generator and its notes (the files it draws are in _static/brand/)
+    'brand',
     'Thumbs.db',
     '.DS_Store',
 ]
@@ -193,10 +198,18 @@ intersphinx_mapping = {} if os.environ.get('LEVISIM_DOCS_OFFLINE') else {
 # ----------------------------------------------------------------------------------------------
 html_theme = 'furo'
 html_title = 'levisim'
+# The logo and the favicon are drawn by docs/brand/make_brand_assets.py into docs/_static/brand/.
+# The sidebar shows the variant with a heavier ket, which holds at the 200 px it is given there; the logo
+# is the name, so the text title beside it is hidden. The theme writes the link to the SVG favicon;
+# docs/_ext/favicons.py adds the .ico and apple-touch links, and covers the pages Sphinx does not write.
+html_favicon = '_static/brand/favicon.svg'
 html_theme_options = {
     'source_repository': 'https://github.com/julianiacoponi/levisim/',
     'source_branch': 'main',
     'source_directory': 'docs/',
+    'light_logo': 'brand/levisim_logo_sidebar_light.svg',
+    'dark_logo': 'brand/levisim_logo_sidebar_dark.svg',
+    'sidebar_hide_name': True,
 }
 copybutton_prompt_text = r'>>> |\.\.\. |\$ '
 copybutton_prompt_is_regexp = True
