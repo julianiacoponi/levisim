@@ -39,11 +39,7 @@
         <option value="cutaway">Chamber: Cutaway</option>
         <option value="open">Chamber: Open</option>
       </select>
-      <select id="sel-view" class="pill-select">
-        <option value="combined" selected>Plots: PSD + Mathieu</option>
-        <option value="psd">Plots: Motion PSD</option>
-        <option value="mathieu">Plots: Mathieu Stability</option>
-      </select>
+      <button id="btn-plots" class="pill-btn">Plots ▾</button>
       <select id="sel-theme" class="pill-select">
         <option value="rf" selected>Screen: RF Analyzer</option>
         <option value="xmgrace">Screen: levisim xmgrace</option>
@@ -51,7 +47,7 @@
       </select>
       <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
       <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
-      <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
       <span id="engine-badge" class="engine-badge">60 FPS JS</span>
@@ -128,14 +124,6 @@
     </div>
   </aside>
 
-  <div id="popout-overlay" class="popout-overlay">
-    <div class="popout-bar">
-      <span>2D SPECTRUM ANALYZER · Paul Trap Secular &amp; Mathieu Diagram</span>
-      <button id="btn-popout-close" class="pill-btn">Close</button>
-    </div>
-    <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
-  </div>
-
   <div id="schematic-popout" class="popout-overlay">
     <div class="popout-bar">
       <span>OPTICAL BENCH SCHEMATIC · Quadrupole Paul Trap</span>
@@ -148,7 +136,7 @@
   <div class="hint-bar">
     <span><strong>Drag bench hardware:</strong> RF Resonator (V<sub>rf</sub>) · Vacuum gauge (P<sub>gas</sub>)</span>
     <span>|</span>
-    <span><strong>Click monitor or table schematic</strong> to expand</span>
+    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
   </div>
 
   <script type="module" src="./app.js"></script>

@@ -23,7 +23,7 @@
         <span class="brand-dot" style="background:var(--emerald);box-shadow:0 0 10px var(--emerald)"></span>
         <div>
           <div class="brand-title">levisim · Magnetic Trap</div>
-          <div class="brand-sub">MagneticTrap · Diamagnetic Levitation</div>
+          <div class="brand-sub">MagneticTrap · Slezak et al. 2018</div>
         </div>
       </div>
       <a class="pill-link" href="../">Labs</a>
@@ -39,11 +39,7 @@
         <option value="cutaway">Chamber: Cutaway</option>
         <option value="open">Chamber: Open</option>
       </select>
-      <select id="sel-view" class="pill-select">
-        <option value="combined" selected>Plots: PSD + Potential U(y)</option>
-        <option value="psd">Plots: Motion PSD</option>
-        <option value="potential">Plots: Potential U(y)</option>
-      </select>
+      <button id="btn-plots" class="pill-btn">Plots ▾</button>
       <select id="sel-theme" class="pill-select">
         <option value="rf" selected>Screen: RF Analyzer</option>
         <option value="xmgrace">Screen: levisim xmgrace</option>
@@ -51,7 +47,7 @@
       </select>
       <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
       <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
-      <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
       <span id="engine-badge" class="engine-badge">60 FPS JS</span>
@@ -63,39 +59,47 @@
     <div class="drawer-header"><h2>Magnetic Trap Parameters</h2></div>
     <div class="drawer-body">
       <div class="section">
-        <div class="section-title">Presets</div>
+        <div class="section-title">Presets from experiments</div>
         <div id="preset-grid" class="preset-grid"></div>
+        <div class="section-title" style="margin-top:10px">Illustrative (ideal quadrupole)</div>
+        <div id="preset-grid-ideal" class="preset-grid"></div>
       </div>
 
       <div class="section">
-        <div class="section-title">Diamagnetic Particle &amp; Magnet Array</div>
+        <div class="section-title">Diamagnetic Particle &amp; Magnets</div>
         <div class="ctrl">
           <select id="sel-material" class="pill-select" style="width:100%">
-            <option value="graphite" selected>Pyrolytic Graphite (&chi; = -4.5×10⁻⁴)</option>
+            <option value="graphite">Pyrolytic Graphite (&chi; = -4.5×10⁻⁴)</option>
             <option value="bismuth">Bismuth (&chi; = -1.66×10⁻⁴)</option>
             <option value="diamond">Diamond (&chi; = -2.2×10⁻⁵)</option>
-            <option value="silica">Fused Silica (&chi; = -1.13×10⁻⁵)</option>
+            <option value="silica" selected>Fused Silica (&chi; = -1.13×10⁻⁵)</option>
           </select>
         </div>
         <div class="ctrl">
-          <div class="ctrl-head"><span class="ctrl-label">Field Gradient b&prime;</span><span id="val-grad" class="ctrl-val">380 T/m</span></div>
-          <input id="sl-grad" type="range" min="30" max="2200" step="10" value="380" />
+          <select id="sel-field" class="pill-select" style="width:100%" title="Field model">
+            <option value="multipole" selected>Field: pole-piece trap (3 multipoles)</option>
+            <option value="quadrupole">Field: ideal linear quadrupole</option>
+          </select>
         </div>
         <div class="ctrl">
-          <div class="ctrl-head"><span class="ctrl-label">Pole Half-Gap d<sub>gap</sub></span><span id="val-gap" class="ctrl-val">1.00 mm</span></div>
-          <input id="sl-gap" type="range" min="0.3" max="2.5" step="0.05" value="1.0" />
+          <div class="ctrl-head"><span id="lbl-grad" class="ctrl-label">Gradient at the field zero</span><span id="val-grad" class="ctrl-val">5780 T/m</span></div>
+          <input id="sl-grad" type="range" min="30" max="12000" step="10" value="5780" />
         </div>
         <div class="ctrl">
-          <div class="ctrl-head"><span class="ctrl-label">Particle Radius r</span><span id="val-radius" class="ctrl-val">5.0 &mu;m</span></div>
-          <input id="sl-radius" type="range" min="0.5" max="30" step="0.5" value="5.0" />
+          <div class="ctrl-head"><span id="lbl-gap" class="ctrl-label">Centre-to-pole distance y₀</span><span id="val-gap" class="ctrl-val">75 &mu;m</span></div>
+          <input id="sl-gap" type="range" min="0.05" max="2.5" step="0.005" value="0.075" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Particle Radius r</span><span id="val-radius" class="ctrl-val">0.77 &mu;m</span></div>
+          <input id="sl-radius" type="range" min="0.1" max="30" step="0.01" value="0.77" />
         </div>
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Gravity (g)</span><span id="val-grav" class="ctrl-val">1.00 g</span></div>
           <input id="sl-grav" type="range" min="0" max="2.0" step="0.05" value="1.0" />
         </div>
         <div class="ctrl">
-          <div class="ctrl-head"><span class="ctrl-label">Gas Pressure P<sub>gas</sub></span><span id="val-logp" class="ctrl-val">1.0e-4 mbar</span></div>
-          <input id="sl-logp" type="range" min="-8" max="-1" step="0.1" value="-4" />
+          <div class="ctrl-head"><span class="ctrl-label">Gas Pressure P<sub>gas</sub></span><span id="val-logp" class="ctrl-val">1.3e-4 mbar</span></div>
+          <input id="sl-logp" type="range" min="-10" max="-1" step="0.1" value="-3.9" />
         </div>
         <label class="toggle-row">
           <span>Eddy-Current Damping (conductors)</span>
@@ -108,9 +112,13 @@
         <div class="readout-grid">
           <div class="readout-card"><div class="readout-k">Levitation</div><div id="ro-stable" class="readout-v good">—</div></div>
           <div class="readout-card"><div class="readout-k">Equilibrium y<sub>eq</sub></div><div id="ro-yeq" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">&Omega;x,z / 2&pi;</div><div id="ro-fx" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">&Omega;y / 2&pi;</div><div id="ro-fy" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Omega;x / 2&pi; (transverse)</div><div id="ro-fx" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Omega;y / 2&pi; (vertical)</div><div id="ro-fy" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Omega;z / 2&pi; (axial)</div><div id="ro-fz" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">|B| at equilibrium</div><div id="ro-beq" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">Trap Depth (K)</div><div id="ro-depth" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Mass</div><div id="ro-mass" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">&Gamma;<sub>gas</sub> / 2&pi;</div><div id="ro-gas" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">&Gamma;<sub>eddy,y</sub> / 2&pi;</div><div id="ro-eddy" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">&chi;<sub>eff</sub></div><div id="ro-chi" class="readout-v">—</div></div>
         </div>
@@ -118,17 +126,9 @@
     </div>
   </aside>
 
-  <div id="popout-overlay" class="popout-overlay">
-    <div class="popout-bar">
-      <span>2D SPECTRUM ANALYZER · Diamagnetic Trap PSD &amp; Potential Well</span>
-      <button id="btn-popout-close" class="pill-btn">Close</button>
-    </div>
-    <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
-  </div>
-
   <div id="schematic-popout" class="popout-overlay">
     <div class="popout-bar">
-      <span>OPTICAL BENCH SCHEMATIC · Diamagnetic Levitation Trap</span>
+      <span>BENCH SCHEMATIC · Magneto-Gravitational Trap</span>
       <button id="btn-close-schematic" class="pill-btn">Close</button>
     </div>
     <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
@@ -138,7 +138,7 @@
   <div class="hint-bar">
     <span><strong>Drag bench hardware:</strong> Gradient Stage (b&prime;) · Vacuum gauge (P<sub>gas</sub>)</span>
     <span>|</span>
-    <span><strong>Click monitor or table schematic</strong> to expand</span>
+    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
   </div>
 
   <script type="module" src="./app.js"></script>

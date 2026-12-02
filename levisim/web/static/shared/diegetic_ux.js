@@ -37,7 +37,7 @@ export class DiegeticController {
 
   /**
    * Registers a 3D object (or Group) as an interactive diegetic optical control.
-   * config: { object, title, hint, getValue, onDrag(dx, dy), onClick() }
+   * config: { object, title, hint, getValue, onDrag(dx, dy), onClick(hit) }
    */
   register(config) {
     const meshes = [];
@@ -93,6 +93,7 @@ export class DiegeticController {
       if (item.object.visible) allMeshes.push(...item.meshes);
     }
     const hits = this.raycaster.intersectObjects(allMeshes, false);
+    this.lastHit = hits.length ? hits[0] : null;
     if (!hits.length) return null;
     return hits[0].object.userData.__diegetic || null;
   }
@@ -156,6 +157,7 @@ export class DiegeticController {
     if (!hit) return;
 
     this.dragging = hit;
+    this.downHit = this.lastHit;
     this.dragStartX = ev.clientX;
     this.dragStartY = ev.clientY;
     this.dragMoved = false;
@@ -171,7 +173,8 @@ export class DiegeticController {
     this.controls.enabled = true;
     this.dom.style.cursor = this.hovered ? (this.hovered.onDrag ? 'ew-resize' : 'pointer') : 'grab';
     if (wasClick && item.onClick) {
-      item.onClick();
+      // the intersection (point, uv, object) lets a control tell where on itself it was clicked
+      item.onClick(this.downHit || null);
     }
   }
 }
