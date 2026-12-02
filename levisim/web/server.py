@@ -506,6 +506,137 @@ def compute_cavity_spectra(params: dict) -> dict:
     }
 
 
+def compute_paul_spectra(params: dict) -> dict:
+    """
+    Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies,
+    excess micromotion, and secular + micromotion sideband PSDs via ``PaulTrap``.
+    """
+    from levisim.core.constants import kB, m_air
+    from levisim.core.units import mm
+    from levisim.physics.fields.electric import (
+        PaulTrap,
+        mathieu_characteristic_exponent,
+        mathieu_first_region_stable,
+        mathieu_floquet_multiplier,
+    )
+    from levisim.physics.particle import Sphere
+
+    trap_type = str(params.get('trap_type', 'linear')).lower()
+    if trap_type not in ('linear', 'ring'):
+        raise ValueError(f'trap_type must be "linear" or "ring", got {trap_type!r}')
+
+    V_rf = _float_param(params, 'V_rf', 120.0, min_value=1.0, max_value=5000.0)
+    f_rf_kHz = _float_param(params, 'f_rf_kHz', 20.0, min_value=0.5, max_value=500.0)
+    U_dc = _float_param(params, 'U_dc', 4.0, min_value=-500.0, max_value=500.0)
+    r0_mm = _float_param(params, 'r0_mm', 1.0, min_value=0.05, max_value=20.0)
+    z0_mm = _float_param(params, 'z0_mm', 2.0, min_value=0.05, max_value=50.0)
+    kappa_geom = _float_param(params, 'kappa_geom', 0.80, min_value=0.05, max_value=2.0)
+    charge_e = int(_float_param(params, 'charge_e', 400, min_value=1, max_value=100_000))
+    radius_nm = _float_param(params, 'radius_nm', 75.0, min_value=10.0, max_value=2000.0)
+    density = _float_param(params, 'density_kg_m3', 2200.0, min_value=500.0, max_value=20000.0)
+    pressure_mbar = _float_param(params, 'pressure_mbar', 1e-5, min_value=1e-11, max_value=10.0)
+    temperature_K = _float_param(params, 'temperature_K', 300.0, min_value=1.0, max_value=1000.0)
+    E_stray = _float_param(params, 'E_stray_V_m', 0.0, min_value=-1e5, max_value=1e5)
+    v_noise = _float_param(params, 'voltage_noise_nV_rtHz', 38.0, min_value=0.0, max_value=1e6)
+    num_points = int(_float_param(params, 'num_points', 320, min_value=32, max_value=1500))
+
+    from levisim.physics.material import Material
+    particle = Sphere(r=radius_nm * nm, material=Material('silica', ρ=density), charge=charge_e)
+    ω_rf = f_rf_kHz * kHz
+    if trap_type == 'ring':
+        paul = PaulTrap.ring(V_rf=V_rf, Ω_rf=ω_rf, r0=r0_mm * mm, U_dc=U_dc, κ_geom=kappa_geom)
+    else:
+        paul = PaulTrap.linear(
+            V_rf=V_rf, Ω_rf=ω_rf, r0=r0_mm * mm, U_endcap=U_dc, z0=z0_mm * mm, κ_geom=kappa_geom,
+        )
+
+    a_arr, q_arr = paul.mathieu_parameters(particle)
+    a_list = [float(x) for x in a_arr]
+    q_list = [float(x) for x in q_arr]
+
+    stable_axes = []
+    beta_list = []
+    omega_sec = []
+    growth_rates = []
+    for aj, qj in zip(a_list, q_list):
+        st = mathieu_first_region_stable(aj, qj)
+        stable_axes.append(bool(st))
+        if st:
+            beta = mathieu_characteristic_exponent(aj, qj)
+            beta_list.append(float(beta))
+            omega_sec.append(0.5 * beta * ω_rf)
+            growth_rates.append(0.0)
+        else:
+            beta_list.append(None)
+            b2 = aj + 0.5 * qj * qj
+            omega_sec.append(0.5 * float(np.sqrt(b2)) * ω_rf if b2 > 0 else 0.1 * ω_rf)
+            mult = mathieu_floquet_multiplier(aj, qj)
+            growth_rates.append(float(np.log(max(1.0, mult)) * (ω_rf / Hz)))
+
+    is_stable = all(stable_axes)
+    max_growth_rate = float(max(growth_rates))
+
+    m = float(particle.m)
+    Q = float(particle.q)
+    r = radius_nm * nm
+    Pgas = pressure_mbar * mbar
+    vth = 500.0
+    Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (density * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
+    Gamma_eff = max(Gamma_gas, 1.0 * Hz)
+
+    Sv = (v_noise * 1e-9) ** 2
+    Sf_tot = 4.0 * m * kB * temperature_K * Gamma_eff + (Q ** 2) * Sv / ((r0_mm * mm) ** 2)
+
+    kx = m * omega_sec[0] ** 2
+    x_eq_stray = (Q * E_stray) / kx if kx > 0 else 0.0
+    x_mm_amp = 0.5 * abs(q_list[0]) * abs(x_eq_stray)
+
+    f_sec_kHz = [w / kHz for w in omega_sec]
+    f_min_kHz = 0.05
+    f_max_kHz = max(f_rf_kHz * 1.35, max(f_sec_kHz) * 2.2)
+    f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
+    ω = f_kHz * kHz
+    floor = 1e-26
+
+    psds = []
+    for j in range(3):
+        w0 = omega_sec[j]
+        qj = q_list[j]
+        sec = (Sf_tot / (m * m)) / ((w0 ** 2 - ω ** 2) ** 2 + (ω * Gamma_eff) ** 2)
+        sb_w = (0.25 * qj) ** 2
+        sb_m = sb_w * (Sf_tot / (m * m)) / ((abs(ω_rf - w0) ** 2 - ω ** 2) ** 2 + (ω * Gamma_eff * 1.5) ** 2)
+        sb_p = sb_w * (Sf_tot / (m * m)) / (((ω_rf + w0) ** 2 - ω ** 2) ** 2 + (ω * Gamma_eff * 1.5) ** 2)
+        excess = np.zeros_like(ω)
+        if j == 0 and x_mm_amp > 0:
+            bw = max(Gamma_eff * 2.0, 0.015 * ω_rf)
+            excess = (x_mm_amp ** 2 / bw) / (1.0 + ((ω - ω_rf) / bw) ** 2)
+        psds.append((sec + sb_m + sb_p + excess + floor).tolist())
+
+    return {
+        'engine': 'python-levisim',
+        'f_kHz': f_kHz.tolist(),
+        'Sxx': psds[0],
+        'Syy': psds[1],
+        'Szz': psds[2],
+        'telemetry': {
+            'is_stable': is_stable,
+            'stable_axes': stable_axes,
+            'max_growth_rate': max_growth_rate,
+            'a': a_list,
+            'q': q_list,
+            'beta': beta_list,
+            'fx_kHz': float(f_sec_kHz[0]),
+            'fy_kHz': float(f_sec_kHz[1]),
+            'fz_kHz': float(f_sec_kHz[2]),
+            'f_rf_kHz': float(f_rf_kHz),
+            'gamma_gas_Hz': float(Gamma_gas / Hz),
+            'mass_fg': float(m * 1e18),
+            'x_eq_stray_um': float(x_eq_stray * 1e6),
+            'x_micromotion_um': float(x_mm_amp * 1e6),
+        },
+    }
+
+
 def dispatch_request(
     method: str,
     path: str,
@@ -528,7 +659,7 @@ def dispatch_request(
 
     if method == 'GET':
         if route == '/api/health':
-            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity']})
+            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap']})
 
         if three_dir is not None and route.startswith('/vendor/three/'):
             rel = route[len('/vendor/three/'):]
@@ -574,6 +705,8 @@ def dispatch_request(
                 return json_resp(200, run_tweezer_simulation(payload))
             if route == '/api/cavity/spectra':
                 return json_resp(200, compute_cavity_spectra(payload))
+            if route == '/api/paul/spectra':
+                return json_resp(200, compute_paul_spectra(payload))
             return json_resp(404, {'error': f'unknown endpoint: {route}'})
         except ValueError as exc:
             return json_resp(400, {'error': str(exc)})
@@ -663,6 +796,7 @@ def serve(
     suffix = {
         'tweezer': '/free_space_tweezer/',
         'cavity': '/coherent_scattering_cavity/',
+        'paul': '/paul_trap/',
         'home': '/',
     }.get(lab, '/')
     url = f'http://{actual_host}:{actual_port}{suffix}'
@@ -687,7 +821,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--host', default='127.0.0.1', help='Host interface to bind (default: 127.0.0.1)')
     parser.add_argument('--port', type=int, default=8765, help='Port to bind (default: 8765)')
-    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'home'), default='home', help='Initial lab page to open')
+    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'home'), default='home', help='Initial lab page to open')
     parser.add_argument('--no-open', action='store_true', help='Do not open a browser tab automatically')
     parser.add_argument('--three-dir', type=Path, default=None, help='Local path to the `three` package for offline serving')
     args = parser.parse_args(argv)
