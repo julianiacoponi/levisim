@@ -585,3 +585,50 @@ def test_finite_size_torque_in_trap_and_rigid_body():
     crossings = np.flatnonzero(np.diff(np.sign(θ)) > 0)
     Ω_sim = 2 * π / (np.diff(crossings).mean() * sim.Δt)
     assert Ω_sim == pytest.approx(extended.Ωθ['α'], rel=2e-3)
+
+
+def test_rotating_anisotropic_nanorod_translational_fdt_and_numba_parity():
+    """Translational noise rotates with R(q(t)), preserving FDT/equipartition and NumPy/Numba parity."""
+    from levisim.simulation.backends import numba_available
+
+    # High-aspect-ratio prolate nanorod (strongly anisotropic translational friction tensor)
+    nanorod = Spheroid(a=150 * nm, b=30 * nm, orientation=body_axis_to_quaternion((1, 0, 0)))
+    trap_free = Trap(fields=[], particle=nanorod, gas=Gas(P=20 * mbar, T=300.0))
+
+    # 1. Exact instantaneous FDT covariance check at an arbitrary rotated orientation q
+    sim_check = RigidBodySimulation(trap=trap_free, num_samples=1, Δt=1e-8, seed=1, backend='numpy')
+    q_rot = axis_angle_quaternion((1.0, 2.0, -1.0), 1.1)
+    R_rot = quaternion_to_rotation_matrix(q_rot)
+    X_rot = sim_check.X0.copy()
+    X_rot[6:10] = q_rot
+    S_vec = sim_check.noise_spectral_densities()
+    # Apply noise_apply to basis vectors scaled by sqrt(S_k) to form instantaneous diffusion matrix
+    L_lab = np.column_stack([sim_check.noise_apply(X_rot, np.eye(len(S_vec))[k] * np.sqrt(S_vec[k]))[3:6] for k in range(3)])
+    D_lab = L_lab @ L_lab.T
+    expected_D_lab = 2 * kB * trap_free.gas.T * nanorod.m * (R_rot @ sim_check.Γ_cm @ R_rot.T)
+    np.testing.assert_allclose(D_lab, expected_D_lab, rtol=1e-12, atol=1e-40)
+
+    # 2. Python vs Numba parity for rotating anisotropic nanorod (both vector_4 and vector_2, with recoil)
+    if numba_available():
+        trap_tw = Trap(tweezer=Tweezer(), particle=nanorod, gas=Gas(P=5 * mbar, T=300.0))
+        for method in ('vector_4', 'vector_2'):
+            common = dict(
+                trap=trap_tw, num_samples=1000, Δt=2e-9, seed=9,
+                RK_method=method, recoil=True, ω0=(3e5, -2e5, 4e5),
+            )
+            run_np = RigidBodySimulation(backend='numpy', **common)
+            run_nb = RigidBodySimulation(backend='numba', **common)
+            assert run_nb.backend_used == 'numba'
+            assert np.allclose(
+                run_nb.X, run_np.X, rtol=1e-9, atol=1e-12 * np.maximum(np.abs(run_np.X).max(axis=0), 1e-30),
+            )
+
+    # 3. Translational & rotational kinetic energy equipartition for freely rotating nanorod
+    sim_eq = RigidBodySimulation(
+        trap=trap_free, num_samples=80_000, Δt=5e-8, seed=17,
+        ω0=(5e5, 3e5, -4e5), backend='auto',
+    )
+    KE_trans = sim_eq.translational_kinetic_energies()[20_000:]
+    KE_rot = sim_eq.rotational_kinetic_energies()[20_000:]
+    assert np.mean(KE_trans) == pytest.approx(1.5 * kB * trap_free.gas.T, rel=0.18)
+    assert np.mean(KE_rot) == pytest.approx(1.5 * kB * trap_free.gas.T, rel=0.18)

@@ -41,7 +41,9 @@ class FreeSpaceSimulation(StochasticSimulation):
         Δt [0.1 μs]: time step [s]
         X0 [zeros]: initial [x, y, z, px, py, pz]
         (photon recoil is switched on with Trap(photon_recoil=True), see Trap.F_scattering)
-        RK_method ['vector_4']: 'vector_4' (Kasdin stochastic RK4) or 'vector_2' (improved Euler)
+        RK_method ['vector_4']: 'baoab' (symplectic Langevin splitting, exact equipartition and
+            energy conservation in high vacuum), 'vector_4' (Kasdin 4-stage stochastic RK, 3rd-order
+            deterministic), or 'vector_2' (improved Euler / Heun)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         gravity [False]: add the bead's weight m·g along gravity_direction [(-1, 0, 0), i.e. -x];
@@ -112,7 +114,22 @@ class FreeSpaceSimulation(StochasticSimulation):
                 warnings.warn(
                     f"FreeSpaceSimulation: RK_method='vector_2' (Heun, second order) shifts the secular "
                     f'frequency of a {element.label} by ~1.6% at 20 steps per rf period: use '
-                    f"RK_method='vector_4' or Δt ≤ {Δt_max / 5:.4g} s (100 steps per period)",
+                    f"RK_method='baoab', RK_method='vector_4', or Δt ≤ {Δt_max / 5:.4g} s (100 steps per period)",
+                    UserWarning,
+                    stacklevel=4,
+                )
+        if heun and (self.trap.override_Ω_dict or self.trap.has_optical_field):
+            Ωj = self.trap.Ωj
+            Γj = {'x': self.trap.Γx, 'y': self.trap.Γy, 'z': self.trap.Γz}
+            unstable = [
+                axis for axis in 'xyz'
+                if Ωj[axis] > 0 and Γj[axis] < 0.25 * (Ωj[axis] ** 4) * (self.Δt ** 3)
+            ]
+            if unstable:
+                warnings.warn(
+                    f"FreeSpaceSimulation: RK_method='vector_2' (Heun) is linearly unstable on axis "
+                    f"{', '.join(unstable)} (Γ < (1/4) Ω⁴ Δt³ at Δt = {self.Δt:.4g} s); use "
+                    f"RK_method='baoab' or a smaller Δt",
                     UserWarning,
                     stacklevel=4,
                 )
@@ -229,7 +246,7 @@ class FreeSpaceSimulation(StochasticSimulation):
     def _compiled_kernel_unsupported_reason(self, integrator, G, X0):
         """Why the compiled kernel cannot reproduce this configuration ('' if it can)"""
         from levisim.physics.tweezer import Tweezer
-        from levisim.simulation.integrators import Heun, KasdinRK4
+        from levisim.simulation.integrators import BAOAB, Heun, KasdinRK4
         cls = type(self)
         for name in ('dynamics_vector', 'drift', 'noise_matrix', 'noise_matrix_RK4',
                      'noise_spectral_densities', 'initial_state', 'F_gravity'):
@@ -246,7 +263,7 @@ class FreeSpaceSimulation(StochasticSimulation):
             for name in names:
                 if getattr(type(obj), name) is not getattr(base, name):
                     return f'{type(obj).__name__} overrides {name}'
-        if type(integrator) not in (KasdinRK4, Heun):
+        if type(integrator) not in (KasdinRK4, Heun, BAOAB):
             return f'no compiled kernel for {integrator!r}'
         if self.rk_loop_debug:
             return 'rk_loop_debug logs every step'

@@ -482,3 +482,35 @@ def test_argument_checks(off_node):
     with pytest.raises(ValueError, match='unstable'):
         physical(2, 2).simulate(model='nonlinear', num_samples=2)
     assert physical(2, 2, φn_dict={2: 30 * degrees}).simulate(model='nonlinear', num_samples=2, seed=0).records
+
+
+def test_photon_recoil_diffusion_at_zero_gas_pressure():
+    """Photon recoil diffusion remains exact and non-zero when gas.P == 0 (Γ_bath == 0)."""
+    mtrap = physical(1, 2, gas_kwargs={'P': 0.0, 'T': 300.0}, photon_recoil=False)
+    mtrap.photon_recoil = True
+    trap = mtrap.traps[0]
+    assert trap.Γth == 0.0
+    for damping, mult in (('symmetric', 2.0), ('velocity', 4.0)):
+        model = NonlinearCavityModel(mtrap, damping=damping)
+        assert np.all(np.isfinite(model.diffusion_per_axis))
+        assert np.all(model.diffusion_per_axis > 0.0)
+        for a, axis in enumerate('xyz'):
+            expected = mult * trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / model.Ω[0, a]
+            assert model.diffusion_per_axis[0, a] == pytest.approx(expected, rel=1e-12)
+
+
+@pytest.mark.parametrize('backend', ['numpy', 'numba'])
+def test_store_state_false_instantaneous_position_matches_store_state_true(off_node, backend):
+    """store_state=False with instantaneous Position records matches store_state=True without full state array."""
+    if backend == 'numba' and not numba_available():
+        pytest.skip('needs numba')
+    common = dict(
+        model='nonlinear', num_samples=400, chunk_size=128, Δt=0.1 * μs, seed=11,
+        num_trajectories=2, backend=backend, detection=[Homodyne(), Position('z1')],
+    )
+    sim_full = CavitySimulation(off_node, store_state=True, **common)
+    sim_slim = CavitySimulation(off_node, store_state=False, **common)
+    assert sim_slim.states is None
+    assert sim_full.states is not None
+    np.testing.assert_array_equal(sim_slim.records['z1'], sim_full.records['z1'])
+    np.testing.assert_array_equal(sim_slim.records['homodyne'], sim_full.records['homodyne'])

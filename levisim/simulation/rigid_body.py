@@ -17,14 +17,15 @@ with the body-frame gas friction tensors Γ_cm, Γ_rot (Martinetz et al., Phys. 
 (2018), from levisim.physics.shapes). The angular momentum is kept in the body frame, so that the
 rotational friction and its diffusion tensor 2 kB T Γ_rot I are constant and the noise is additive
 (constant G in dX = F dt + G dW, as the integrators of levisim.simulation.integrators need); the
-rotational fluctuation-dissipation relation holds exactly. The translational momentum is kept in the
-lab frame (a body-frame momentum would rotate with a spinning particle and force Δt ≪ 1/Ω_rot); its
-noise is the lab-frame diffusion tensor at the INITIAL orientation, 2 kB T m R0 Γ_cm R0ᵀ, while the
-friction follows the orientation. This is exact for a sphere and for librations about the initial
-orientation; for a freely rotating anisotropic particle the translational noise lags the friction
-by the anisotropy of Γ_cm (a few per cent for the shapes of levisim). After every step the
-quaternion is renormalised (a projection method), so ‖q‖ = 1 to round-off; the energy error of the
-deterministic part is that of the integrator (fourth order for 'vector_4').
+rotational fluctuation-dissipation relation holds exactly. The translational momentum is kept in the lab frame (a body-frame momentum would rotate with a
+spinning particle and force Δt ≪ 1/Ω_rot); its gas noise is drawn from the constant body-frame
+diffusion tensor 2 kB T m Γ_cm and rotated to the lab frame at every step by the instantaneous
+orientation R(q(t)), matching the lab-frame friction R Γ_cm Rᵀ p so that the translational
+fluctuation-dissipation relation holds exactly even for freely rotating anisotropic particles.
+Because q has no direct Brownian noise, R(q) is adapted and introduces zero Itô–Stratonovich drift
+on p. After every step the quaternion is renormalised (a projection method), so ‖q‖ = 1 to
+round-off; the energy error of the deterministic part is that of the integrator (third order for
+'vector_4', see `KasdinRK4`).
 """
 
 import numpy as np
@@ -217,25 +218,28 @@ class RigidBodySimulation(StochasticSimulation):
         ]
 
         # gas friction (body frame) and its noise; for a sphere the translational rate is the
-        # Trap's Γth (Epstein), for other shapes Martinetz's tensor. The translational noise is the
-        # lab-frame tensor at the initial orientation (see the module docstring)
+        # Trap's Γth (Epstein), for other shapes Martinetz's tensor. The translational gas noise is
+        # generated in the body frame and rotated by R(q(t)) at every step (see noise_apply)
         if self.gas_damping:
             Γ_lab0 = np.asarray(self.trap.Γth_tensor, dtype=float)
             self.Γ_cm = R0.T @ Γ_lab0 @ R0
             self.Γ_rot = np.asarray(particle.rotational_damping_tensor(self.trap.gas), dtype=float)
             T = self.trap.gas.T if self.gas_noise else 0.0
-            S_p = 2 * kB * T * self.m * Γ_lab0
+            S_p_gas_body = 2 * kB * T * self.m * self.Γ_cm
             S_L = 2 * kB * T * self.Γ_rot @ self.inertia
         else:
             self.Γ_cm = np.zeros((3, 3))
             self.Γ_rot = np.zeros((3, 3))
-            S_p = np.zeros((3, 3))
+            S_p_gas_body = np.zeros((3, 3))
             S_L = np.zeros((3, 3))
+        S_p_recoil = np.zeros((3, 3))
         if self.recoil:
             for tweezer in self.tweezers:
-                S_p = S_p + np.asarray(tweezer.noise(particle), dtype=float)
+                S_p_recoil = S_p_recoil + np.asarray(tweezer.noise(particle), dtype=float)
                 S_L = S_L + R0.T @ tweezer.recoil_torque_noise(particle) @ R0
-        self.momentum_noise_psd = S_p
+        self.gas_momentum_noise_psd = S_p_gas_body
+        self.recoil_momentum_noise_psd = S_p_recoil
+        self.momentum_noise_psd = R0 @ S_p_gas_body @ R0.T + S_p_recoil
         self.angular_momentum_noise_psd = S_L
 
         X0 = kwargs.get('X0')
@@ -376,13 +380,42 @@ class RigidBodySimulation(StochasticSimulation):
         return None
 
     def noise_matrix(self):
-        values_p, vectors_p = _noise_factor(self.momentum_noise_psd)
+        values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
         values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
-        self._noise_psd = np.concatenate([values_p, values_L])
-        G = np.zeros((13, 6))
-        G[3:6, 0:3] = vectors_p
-        G[10:13, 3:6] = vectors_L
+        if self.recoil:
+            values_p_rec, vectors_p_rec = _noise_factor(self.recoil_momentum_noise_psd)
+            self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_rec])
+            G = np.zeros((13, 9))
+            G[3:6, 0:3] = vectors_p_gas
+            G[10:13, 3:6] = vectors_L
+            G[3:6, 6:9] = vectors_p_rec
+        else:
+            self._noise_psd = np.concatenate([values_p_gas, values_L])
+            G = np.zeros((13, 6))
+            G[3:6, 0:3] = vectors_p_gas
+            G[10:13, 3:6] = vectors_L
+        self._G_cache = G
         return G
+
+    def noise_apply(self, X, dW):
+        """
+        Applies the noise matrix at the instantaneous orientation R(q): body-frame translational gas
+        noise (columns 0:3) is rotated to the lab frame by R(q), while body-frame angular momentum
+        noise (columns 3:6) and lab-frame recoil force noise (columns 6:9, when recoil=True) are
+        already in their respective frames.
+        """
+        G = getattr(self, '_G_cache', None)
+        if G is None:
+            G = self.noise_matrix()
+        q = X[6:10]
+        R = _rotation_matrix(q / np.sqrt(q @ q))
+        out = np.zeros(13)
+        g_body = G[3:6, 0:3] @ dW[0:3]
+        out[3:6] = R @ g_body
+        if G.shape[1] > 6:
+            out[3:6] += G[3:6, 6:9] @ dW[6:9]
+        out[10:13] = G[10:13, 3:6] @ dW[3:6]
+        return out
 
     def noise_spectral_densities(self):
         if not hasattr(self, '_noise_psd'):

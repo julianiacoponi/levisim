@@ -191,3 +191,55 @@ def test_js_cavity_1d_3d_per_tweezer_and_auto_freq_match_python(params):
         # Auto frequency tracking shifts x-axis above the default 165 kHz window
         assert max(js_res['f_kHz']) > 190.0
 
+
+def test_cavity_gas_damping_scales_with_temperature_and_matches_js():
+    """Gas damping scales as T^{-1/2} (via vth = sqrt(8 kB T / (pi m_air))) and JS matches Python."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+
+    # Verify JS and Python agree at non-300 K temperatures
+    for T in (100.0, 400.0):
+        params = {'mode': 'comb', 'num_traps': 1, 'temperature_K': T, 'pressure_mbar': 1e-2, 'num_points': 48}
+        py = compute_cavity_spectra(params)
+        js = _run_js_cavity(params)
+        assert np.allclose(js['S_hh'], py['S_hh'], rtol=1e-5, atol=1e-12)
+        assert np.allclose(js['S_pos']['x1'], py['S_pos']['x1'], rtol=1e-5, atol=1e-12)
+
+    # Verify linewidth Γ scales as T^{-1/2} (not T^{-1} as with hardcoded vth=500)
+    # Using comb mode with g=0 isolates pure mechanical gas damping: Re(λ) = -Γ/2
+    low_T = compute_cavity_spectra({'mode': 'comb', 'num_traps': 1, 'comb_g_kHz': 0.0, 'temperature_K': 100.0, 'pressure_mbar': 1e-2, 'num_points': 32})
+    high_T = compute_cavity_spectra({'mode': 'comb', 'num_traps': 1, 'comb_g_kHz': 0.0, 'temperature_K': 400.0, 'pressure_mbar': 1e-2, 'num_points': 32})
+    gamma_100 = -2.0 * low_T['mech_eigenvalues'][0]['re']
+    gamma_400 = -2.0 * high_T['mech_eigenvalues'][0]['re']
+    # T quadruples -> Γ halves (ratio = 2.0, NOT 4.0)
+    assert gamma_100 / gamma_400 == pytest.approx(2.0, rel=1e-6)
+
+
+def test_cavity_two_off_node_traps_phase_180_cancel_destructively():
+    """Complex tweezer phase factors e^{i φ_n} make two off-node traps at φ2=180° cancel destructively."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+
+    common = dict(mode='physical', num_traps=2, delta_kHz=-450.0, phi_sw_pi=0.25, num_points=48)
+    in_phase_py = compute_cavity_spectra({**common, 'phi2_deg': 0.0})
+    anti_phase_py = compute_cavity_spectra({**common, 'phi2_deg': 180.0})
+    anti_phase_js = _run_js_cavity({**common, 'phi2_deg': 180.0})
+
+    # Destructive interference at φ2=180° suppresses n_cav by > 100x relative to φ2=0°
+    assert anti_phase_py['telemetry']['n_cav'] < 1e-2 * in_phase_py['telemetry']['n_cav']
+    assert anti_phase_js['telemetry']['n_cav'] == pytest.approx(anti_phase_py['telemetry']['n_cav'], rel=1e-5)
+    assert np.allclose(anti_phase_js['S_hh'], anti_phase_py['S_hh'], rtol=1e-5, atol=1e-12)
+
+
+def test_cavity_js_photon_recoil_nonzero_at_zero_gas_pressure():
+    """Photon recoil diffusion remains finite and non-zero in cavity_physics.js at pressure_mbar=0."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+
+    base = dict(mode='physical', num_traps=1, delta_kHz=-450.0, phi_sw_pi=0.5, pressure_mbar=0.0, num_points=48)
+    with_rec = _run_js_cavity({**base, 'photon_recoil': True})
+    no_rec = _run_js_cavity({**base, 'photon_recoil': False})
+
+    assert np.all(np.isfinite(with_rec['S_hh']))
+    assert np.all(np.isfinite(with_rec['S_pos']['x1']))
+    assert max(with_rec['S_pos']['x1']) > max(no_rec['S_pos']['x1'])

@@ -323,11 +323,15 @@ def _csr(J):
 
 
 def kernel_arguments(sim):
-    """The arrays the kernel reads from a nonlinear CavitySimulation"""
+    """The arrays the kernel reads from a nonlinear CavitySimulation (cached per discretisation)"""
+    cache_key = (id(sim.split), int(sim.substeps), sim.nonlinear_stage)
+    cached = sim.__dict__.get('_numba_nonlinear_args')
+    if cached is not None and cached[0] == cache_key:
+        return cached[1]
     model = sim.nonlinear_model
     flags = np.array([t in model.nonlinear_terms for t in ('elements', 'coherent_scattering', 'cavity', 'interactions')],
                      dtype=np.bool_)
-    return {
+    args = {
         'Φh': np.ascontiguousarray(sim.split['Φ_half']),
         'Φf': np.ascontiguousarray(sim.split['Φ_full']),
         'M': int(sim.substeps), 'h': float(sim.split['h']),
@@ -340,6 +344,8 @@ def kernel_arguments(sim):
         'rk4': sim.nonlinear_stage == 'rk4',
         'has_nl': bool(model.nonlinear_terms),
     }
+    sim.__dict__['_numba_nonlinear_args'] = (cache_key, args)
+    return args
 
 
 def split_step_chunk(sim, ξ, u, Y, states, threaded):
@@ -355,9 +361,11 @@ def split_step_chunk(sim, ξ, u, Y, states, threaded):
     ξ = np.ascontiguousarray(ξ)
     store = states is not None
     buffer = states if store else np.empty((0, 0, 0))
-    Yc = np.empty(Y.shape)
+    y_is_c = Y.flags.c_contiguous and Y.dtype == np.float64
+    Yc = Y if y_is_c else np.empty(Y.shape, dtype=np.float64)
     run = _parallel if threaded else _serial
     run(a['Φh'], a['Φf'], ξ, u, Yc, buffer, store, a['M'], a['h'], a['U_eq'], a['P'], a['flags'], a['extra'], a['F0'],
         a['J'], a['rk4'], a['has_nl'])
-    Y[...] = Yc
+    if not y_is_c:
+        Y[...] = Yc
     return u

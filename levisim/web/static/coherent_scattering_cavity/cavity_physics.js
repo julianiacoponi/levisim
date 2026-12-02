@@ -420,7 +420,7 @@ export function buildCavitySystem(rawParams = {}) {
 
   const Pgas = p.pressure_mbar * MBAR;
   const Tgas = p.temperature_K;
-  const vth = 500.0; // DEFAULT_gas_kwargs vth=500 m/s
+  const vth = Math.sqrt((8.0 * KB * Tgas) / (PI * M_AIR));
 
   const dims = [];
   let A0 = 0.0, P0 = 0.0, nCav = 0.0;
@@ -467,6 +467,7 @@ export function buildCavitySystem(rawParams = {}) {
         gxz: 0.0,
         gyz: 0.0,
         nBath: nExact,
+        Grec: 0.0,
         zpf,
         phi,
       });
@@ -479,7 +480,8 @@ export function buildCavitySystem(rawParams = {}) {
     const epsr = 1.98;
 
     const traps = [];
-    let wdTotal = 0.0;
+    let wdTotalRe = 0.0;
+    let wdTotalIm = 0.0;
     for (let t = 0; t < numTraps; t++) {
       const [wxUm, wyUm] = BUILTIN_WAISTS_UM[t % BUILTIN_WAISTS_UM.length];
       const wx0 = wxUm * UM;
@@ -505,22 +507,26 @@ export function buildCavitySystem(rawParams = {}) {
 
       const Ed = 0.5 * alpha0 * E0tw * E0Cav;
       const wd = Ed / HBAR;
-      wdTotal += wd * Math.sin(thetaTw) * Math.cos(Phi);
-
       const phiDeg = Array.isArray(p.phi_deg_list) && p.phi_deg_list[t] !== undefined
         ? Number(p.phi_deg_list[t])
         : (t === 0 ? 0.0 : (t === 1 ? p.phi2_deg : BUILTIN_PHASES_DEG[t % BUILTIN_PHASES_DEG.length]));
+      const phiRad = phiDeg * DEG;
+      const drive = wd * Math.sin(thetaTw) * Math.cos(Phi);
+      wdTotalRe += drive * Math.cos(phiRad);
+      wdTotalIm += drive * Math.sin(phiRad);
       traps.push({
         t: t + 1,
         m, r, alphaRe, E0tw, zR, Ox, Oy, Oz, Gth, wd,
         thetaTw, Phi,
-        phi: phiDeg * DEG,
+        phi: phiRad,
       });
     }
 
-    const alphaPref = wdTotal / (Delta * Delta + 0.25 * kappa * kappa);
-    const alphaR = alphaPref * (-Delta);
-    const alphaI = alphaPref * (0.5 * kappa);
+    const denom = Delta * Delta + 0.25 * kappa * kappa;
+    const wr = wdTotalRe / denom;
+    const wi = wdTotalIm / denom;
+    const alphaR = wr * (-Delta) - wi * (0.5 * kappa);
+    const alphaI = wr * (0.5 * kappa) + wi * (-Delta);
     A0 = 2.0 * alphaR;
     P0 = 2.0 * alphaI;
     nCav = alphaR * alphaR + alphaI * alphaI;
@@ -536,41 +542,42 @@ export function buildCavitySystem(rawParams = {}) {
       const yzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Oy));
       const zzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Oz));
       const wdSin = tr.wd * sinTh;
+      const cosP = Math.cos(tr.phi), sinP = Math.sin(tr.phi);
+      const alphaRn = alphaR * cosP + alphaI * sinP;
+      const alphaIn = -alphaR * sinP + alphaI * cosP;
+      const A0n = 2.0 * alphaRn;
+      const P0n = 2.0 * alphaIn;
       const gx = -wdSin * kTw * xzpf * sinPhi * sinTh;
       const gy = -wdSin * kTw * yzpf * sinPhi * cosTh;
       const gz = wdSin * kz * zzpf * cosPhi;
-      const gxy = axesPerTrap >= 2 ? -A0 * wdSin * (kTw * xzpf) * (kTw * yzpf) * sinTh * cosTh * cosPhi : 0.0;
-      const gxz = axesPerTrap >= 3 ? -P0 * wdSin * (kTw * xzpf) * (kz * zzpf) * sinTh * sinPhi : 0.0;
-      const gyz = axesPerTrap >= 3 ? -P0 * wdSin * (kTw * yzpf) * (kz * zzpf) * cosTh * sinPhi : 0.0;
+      const gxy = axesPerTrap >= 2 ? -A0n * wdSin * (kTw * xzpf) * (kTw * yzpf) * sinTh * cosTh * cosPhi : 0.0;
+      const gxz = axesPerTrap >= 3 ? -P0n * wdSin * (kTw * xzpf) * (kz * zzpf) * sinTh * sinPhi : 0.0;
+      const gyz = axesPerTrap >= 3 ? -P0n * wdSin * (kTw * yzpf) * (kz * zzpf) * cosTh * sinPhi : 0.0;
 
       const recPref = (PI / (15.0 * HBAR * EPS0)) * ((tr.alphaRe * tr.E0tw) / (2.0 * PI)) ** 2 * (kTw ** 5);
-      const GrecX = recPref * 2.0 * HBAR / (2.0 * tr.m * tr.Ox);
-      const GrecY = recPref * 1.0 * HBAR / (2.0 * tr.m * tr.Oy);
-      const GrecZ = recPref * 7.0 * HBAR / (2.0 * tr.m * tr.Oz);
+      const GrecX = p.photon_recoil ? recPref * 2.0 * HBAR / (2.0 * tr.m * tr.Ox) : 0.0;
+      const GrecY = p.photon_recoil ? recPref * 1.0 * HBAR / (2.0 * tr.m * tr.Oy) : 0.0;
+      const GrecZ = p.photon_recoil ? recPref * 7.0 * HBAR / (2.0 * tr.m * tr.Oz) : 0.0;
 
-      const nx0 = 1.0 / (Math.exp((HBAR * tr.Ox) / (KB * Tgas)) - 1.0);
-      const ny0 = 1.0 / (Math.exp((HBAR * tr.Oy) / (KB * Tgas)) - 1.0);
-      const nz0 = 1.0 / (Math.exp((HBAR * tr.Oz) / (KB * Tgas)) - 1.0);
-      const nx = p.photon_recoil && tr.Gth > 0 ? nx0 + GrecX / tr.Gth : nx0;
-      const ny = p.photon_recoil && tr.Gth > 0 ? ny0 + GrecY / tr.Gth : ny0;
-      const nz = p.photon_recoil && tr.Gth > 0 ? nz0 + GrecZ / tr.Gth : nz0;
+      const nx0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * tr.Ox) / (KB * Tgas)) - 1.0) : 0.0;
+      const ny0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * tr.Oy) / (KB * Tgas)) - 1.0) : 0.0;
+      const nz0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * tr.Oz) / (KB * Tgas)) - 1.0) : 0.0;
 
-      const cosP = Math.cos(tr.phi), sinP = Math.sin(tr.phi);
       dims.push({
         label: `x${tr.t}`, axis: 'x', trapIndex: tr.t, Omega: tr.Ox, Gamma: tr.Gth,
-        g: gx, Gr: gx * cosP, Gi: gx * sinP, gxy, gxz, gyz, nBath: nx, zpf: xzpf, phi: tr.phi,
+        g: gx, Gr: gx * cosP, Gi: gx * sinP, gxy, gxz, gyz, nBath: nx0, Grec: GrecX, zpf: xzpf, phi: tr.phi,
       });
       if (axesPerTrap >= 2) {
         dims.push({
           label: `y${tr.t}`, axis: 'y', trapIndex: tr.t, Omega: tr.Oy, Gamma: tr.Gth,
-          g: gy, Gr: gy * cosP, Gi: gy * sinP, gxy, gxz, gyz, nBath: ny, zpf: yzpf, phi: tr.phi,
+          g: gy, Gr: gy * cosP, Gi: gy * sinP, gxy, gxz, gyz, nBath: ny0, Grec: GrecY, zpf: yzpf, phi: tr.phi,
         });
       }
       if (axesPerTrap >= 3) {
         // z couples to cavity phase quadrature: G_z = gz * exp(i * (phi + pi/2))
         dims.push({
           label: `z${tr.t}`, axis: 'z', trapIndex: tr.t, Omega: tr.Oz, Gamma: tr.Gth,
-          g: gz, Gr: -gz * sinP, Gi: gz * cosP, gxy, gxz, gyz, nBath: nz, zpf: zzpf, phi: tr.phi,
+          g: gz, Gr: -gz * sinP, Gi: gz * cosP, gxy, gxz, gyz, nBath: nz0, Grec: GrecZ, zpf: zzpf, phi: tr.phi,
         });
       }
     }
@@ -584,6 +591,7 @@ export function buildCavitySystem(rawParams = {}) {
   const cin = new Float64Array(numOps);
 
   gam[0] = kappa; gam[1] = kappa;
+  cin[0] = Math.sqrt(Math.max(0.0, kappa)); cin[1] = cin[0];
   qfac[0] = 1.0; qfac[1] = 0.0;
   Dr[0 * numOps + 0] = -0.5 * kappa; Di[0 * numOps + 0] = Delta;
   Dr[1 * numOps + 1] = -0.5 * kappa; Di[1 * numOps + 1] = -Delta;
@@ -593,7 +601,11 @@ export function buildCavitySystem(rawParams = {}) {
     const ai = 2 + 2 * d;
     const ci = ai + 1;
     gam[ai] = dim.Gamma; gam[ci] = dim.Gamma;
-    qfac[ai] = dim.nBath + 1.0; qfac[ci] = dim.nBath;
+    // Absorb Γ into the mechanical noise spectral weights directly so photon recoil diffusion
+    // (Γ_rec) remains exact even at P_gas = 0 (Γ_bath = 0): D = Γ_bath (2 n_th + 1) + 2 Γ_rec.
+    cin[ai] = 1.0; cin[ci] = 1.0;
+    qfac[ai] = dim.Gamma * (dim.nBath + 1.0) + dim.Grec;
+    qfac[ci] = dim.Gamma * dim.nBath + dim.Grec;
 
     // i*G = (-Gi) + i*(Gr); -i*G* = (-Gi) + i*(-Gr); i*G* = (Gi) + i*(Gr)
     const iGr = -dim.Gi, iGi = dim.Gr;
@@ -633,8 +645,6 @@ export function buildCavitySystem(rawParams = {}) {
       }
     }
   }
-
-  for (let i = 0; i < numOps; i++) cin[i] = Math.sqrt(Math.max(0.0, gam[i]));
 
   // Exact drift-matrix eigenvalues and linear stability metrics
   const eigs = complexEigenvalues(numOps, Dr, Di);
