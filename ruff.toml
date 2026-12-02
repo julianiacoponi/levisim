@@ -1,4 +1,8 @@
 # The code uses match statements (Python 3.10+). Without a target version ruff parses it as
-# Python 3.9 and reports invalid-syntax errors. The rule selection itself lives in
-# .pre-commit-config.yaml (see the reasons given there).
+# Python 3.9 and reports invalid-syntax errors.
 target-version = "py310"
+
+# Canonical rule selection shared by local `ruff check` and pre-commit (see .pre-commit-config.yaml
+# for the rationale behind this deliberately narrow bug-catching rule set).
+[lint]
+select = ["F821", "F811", "F541", "F632", "E711", "E712", "E714", "E722"]

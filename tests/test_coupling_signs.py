@@ -65,8 +65,23 @@ def test_two_beads_mirrored_together_give_the_same_spectra():
 
 
 def test_blue_detuning_off_the_node_builds():
+    from levisim.core.constants import ħ
+    from levisim.physics import coherent_scattering as cs
     mtrap = build([0.3*π], cavity_kwargs=dict(Δ=+300*kHz))
-    assert mtrap.dimensions['x1'].gxy > 0
+    gxy = mtrap.dimensions['x1'].gxy
+    assert gxy > 0
+    # quantitatively verify gxy against the mixed second derivative of optical_potential
+    trap = mtrap.traps[0]
+    cav = mtrap.cavity
+    α_eq = mtrap.static_bead_frame_amplitudes[1]
+    h = 1e-10
+    U = lambda x, y: cs.optical_potential(
+        np.array([x, y, 0.0]), trap, cav.E0, α_eq,
+        terms=('coherent_scattering', 'cavity'), cavity_waist=cav.waist,
+    )
+    d2U_dxdy = (U(h, h) - U(h, -h) - U(-h, h) + U(-h, -h)) / (4 * h**2)
+    gxy_fd = -d2U_dxdy * mtrap.dimensions['x1'].zpf * mtrap.dimensions['y1'].zpf / ħ
+    assert gxy == pytest.approx(gxy_fd, rel=1e-6)
 
 
 def test_toy_couplings_of_either_sign_build():

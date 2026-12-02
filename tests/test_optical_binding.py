@@ -388,6 +388,24 @@ def test_nonlinear_cavity_simulation_uses_the_binding():
     from levisim.simulation import CavitySimulation
     mtrap = rieser_mtrap(3.15*μm, 0.3)
     binding = OpticalBinding()
-    sim = CavitySimulation(mtrap, model='nonlinear', interactions=[binding], num_samples=20, seed=1, backend='auto')
+    sim_with = CavitySimulation(
+        mtrap, model='nonlinear', interactions=[binding], num_samples=20, seed=1,
+        backend='auto', store_state=True,
+    )
+    sim_without = CavitySimulation(
+        mtrap, model='nonlinear', interactions=[], num_samples=20, seed=1,
+        backend='numpy', store_state=True,
+    )
     assert binding.traps == list(mtrap.traps)
-    assert sim.backend_used == 'numpy'
+    assert sim_with.backend_used == 'numpy'
+    # the binding force enters the nonlinear drift exactly
+    model = sim_with.nonlinear_model
+    U = model.u_eq.copy()
+    U[2] += 100.0
+    U[8] -= 50.0
+    F = binding.forces(model.trap_positions + model.positions(U[None])[0], [trap.bead for trap in mtrap.traps])
+    Δdrift = (model.drift(U[None]) - sim_without.nonlinear_model.drift(U[None]))[0]
+    for n in range(len(mtrap.traps)):
+        np.testing.assert_allclose(Δdrift[3 + 6*n:3 + 6*n + 6:2], F[n] * model.parameters[n, 3:6], rtol=1e-12)
+    # and changes the simulated trajectories
+    assert not np.allclose(sim_with.states, sim_without.states)

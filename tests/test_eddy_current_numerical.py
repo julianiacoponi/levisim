@@ -109,12 +109,22 @@ def test_numerical_eddy_currents_reproduce_the_friction_tensor_of_eddy_current_d
 def test_numerical_eddy_damping_of_an_anisotropic_sphere_lies_between_the_principal_bounds():
     rng = np.random.default_rng(3)
     R = 20e-6
-    σ = np.diag([2e5, 2e5, 200.0])                           # pyrolytic graphite, c axis along z
+    σ_lo, σ_hi = 200.0, 2e5
+    σ = np.diag([σ_hi, σ_hi, σ_lo])                          # pyrolytic graphite, c axis along z
     J = _random_gradient(rng)
+    source = LocalFieldExpansion(B0=np.zeros(3), gradient=J)
+    sphere = Sphere(r=R, material=Material('graphite', 2260.0, conductivity=σ))
+    # production EddyCurrentDamping rejects an anisotropic tensor unless an explicit scalar bound is given
+    with pytest.raises(ValueError, match='isotropic'):
+        EddyCurrentDamping(source).friction_tensor(sphere)
+    γ_lo = EddyCurrentDamping(source, conductivity=σ_lo).friction_tensor(sphere)
+    γ_hi = EddyCurrentDamping(source, conductivity=σ_hi).friction_tensor(sphere)
     for _ in range(5):
         v = rng.normal(size=3)
-        P, _ = _dissipation_and_force(R, σ, J, np.zeros(3), v)
-        per_σ = (2 * np.pi / 15) * R**5 * float((J @ v) @ (J @ v))
-        assert 200.0 * per_σ * (1 - 1e-12) <= P <= 2e5 * per_σ * (1 + 1e-12)
+        P, F = _dissipation_and_force(R, σ, J, np.zeros(3), v)
+        P_lo = float(v @ γ_lo @ v)
+        P_hi = float(v @ γ_hi @ v)
+        assert P == pytest.approx(float(-v @ F), rel=1e-9)
+        assert P_lo * (1 - 1e-12) <= P <= P_hi * (1 + 1e-12)
         # the anisotropic sphere is not the isotropic one: currents along z are suppressed
-        assert P < 0.999 * 2e5 * per_σ
+        assert P < 0.999 * P_hi

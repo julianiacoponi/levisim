@@ -26,10 +26,8 @@ repos:
       #
       # What IS enabled are the rules that catch real bugs: an undefined name, a redefined
       # function, a comparison written with the wrong operator, a bare except.
+      # The canonical rule list lives in ruff.toml so local `ruff check` matches pre-commit.
       - id: ruff
-        args:
-          - --select
-          - F821,F811,F541,F632,E711,E712,E714,E722
 
   - repo: https://github.com/kynan/nbstripout
     rev: 0.9.2

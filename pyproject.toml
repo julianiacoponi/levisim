@@ -33,14 +33,13 @@ classifiers = [
 ]
 
 # The floors are the oldest versions the test suite has passed against: Python 3.10 with numpy 2.0.2,
-# scipy 1.13.1, matplotlib 3.8.4, sympy 1.12.1, loguru 0.7.0 and tqdm 4.60.0 (558 passed, Nov 2026).
+# scipy 1.13.1, matplotlib 3.8.4, loguru 0.7.0 and tqdm 4.60.0 (Nov 2026).
 # numpy 2.0 is a hard floor: levisim uses np.trapezoid, which arrived in numpy 2.0. CI tests these
 # floors on Python 3.10 and the newest releases on Python 3.10-3.13.
 dependencies = [
   "numpy>=2.0",
   "scipy>=1.13",
   "matplotlib>=3.8",
-  "sympy>=1.12",
   "loguru>=0.7",
   "tqdm>=4.60",
 ]
@@ -59,11 +58,11 @@ fast = ["numba>=0.59"]
 # miepython>=3 itself requires numba and matplotlib, so this extra also installs numba (see docs/getting_started.md)
 mie = ["miepython>=3.0"]
 # running the notebooks in notebooks/
-notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx"]
+notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
 # building the documentation site
 docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0"]
 # running the test suite and the linter, and building releases
-dev = ["pytest", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
+dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
 
 [project.scripts]
 levisim-logs = "levisim.core.elk:main"

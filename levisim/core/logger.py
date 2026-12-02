@@ -256,16 +256,29 @@ def current_log_file():
     return _log_file
 
 
+def _is_writable_log_path(path):
+    """True if `path` (or its nearest existing ancestor directory) is writable without creating files"""
+    path = Path(path)
+    if path.exists():
+        return path.is_file() and os.access(path, os.W_OK)
+    ancestor = path.parent
+    while not ancestor.exists():
+        parent = ancestor.parent
+        if parent == ancestor:
+            return False
+        ancestor = parent
+    return ancestor.is_dir() and os.access(ancestor, os.W_OK | os.X_OK)
+
+
 def _add_file_sink(path, level=FILE_LEVEL, rotation=LOG_FILE_ROTATION, retention=LOG_FILE_RETENTION):
-    """Adds the JSON-lines file sink at `path`; returns its handler id, or None if not writable"""
+    """Adds the JSON-lines file sink at `path` (opened lazily on first record); returns handler id or None"""
     try:
         path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, 'a', encoding='utf-8'):
-            pass
+        if not _is_writable_log_path(path):
+            return None
         return logger.add(
             str(path), level=level, format=_json_line_format, rotation=rotation,
-            retention=retention, encoding='utf-8',
+            retention=retention, encoding='utf-8', delay=True,
         )
     except Exception:  # unwritable directory, read-only home, odd path: no file sink, no noise
         return None
@@ -311,9 +324,14 @@ def _configure(environ=None):
             if _handler_ids['file'] is not None:
                 _log_file = path
 
-    # Elasticsearch
+    # Elasticsearch (opt-in via LEVISIM_ELASTICSEARCH_URL or LEVISIM_ELASTICSEARCH=1 so bare import
+    # never probes the network)
     _remove_handler('elasticsearch')
-    if elastic_search_client is not None:
+    es_opted_in = (
+        bool(environ.get('LEVISIM_ELASTICSEARCH_URL', '').strip())
+        or environ.get('LEVISIM_ELASTICSEARCH', '').strip().lower() not in _FALSE_STRINGS
+    )
+    if elastic_search_client is not None and es_opted_in:
         _handler_ids['elasticsearch'] = logger.add(send_to_elasticsearch, level=ELASTICSEARCH_LEVEL)
 
 

@@ -17,6 +17,7 @@ from levisim.analysis.gaussian_states import (
     common_phase_averaged,
     gaussian_discord,
     is_entangled,
+    is_physical,
     log_negativity,
     purity,
     symplectic_occupations,
@@ -47,18 +48,27 @@ def rwa_log_negativity(mtrap, ratio, **kwargs):
 # ----------------------------------------------------------------------------------------------
 # 1. single tone
 # ----------------------------------------------------------------------------------------------
+def _sorted_eigenvalues(M):
+    vals = np.linalg.eigvals(M)
+    return vals[np.lexsort((vals.real, vals.imag))]
+
+
 @pytest.mark.parametrize('system', ['1×2', '2×2'])
 def test_quadrature_drift_matrix_is_real(make_phase_dependent_mtrap, system):
     mtrap = make_phase_dependent_mtrap(system, load_in_power_series=False)
     A = quadrature_drift_matrix(mtrap.drift_matrix)
     assert np.isrealobj(A)
     assert A.shape == (mtrap.num_operators, mtrap.num_operators)
+    # A is a unitary similarity transform of drift_matrix, so their spectra match
+    np.testing.assert_allclose(_sorted_eigenvalues(A), _sorted_eigenvalues(mtrap.drift_matrix), rtol=1e-11, atol=1e-9)
 
 
 def test_quadrature_drift_matrix_is_real_with_z_and_physical_couplings(make_mtrap):
     # the phase-dependent toy parameters only define x, y couplings, so use the physics model
     mtrap = make_mtrap('1×3')
-    assert np.isrealobj(quadrature_drift_matrix(mtrap.drift_matrix))
+    A = quadrature_drift_matrix(mtrap.drift_matrix)
+    assert np.isrealobj(A)
+    np.testing.assert_allclose(_sorted_eigenvalues(A), _sorted_eigenvalues(mtrap.drift_matrix), rtol=1e-11, atol=1e-9)
 
 
 def test_single_tone_steady_state_reproduces_deplano2025():
@@ -92,6 +102,8 @@ def test_one_tone_multitone_drive_is_levisims_model_in_the_cavity_frame(make_pha
     steady_state = drive.periodic_steady_state(num_samples=4)
     assert steady_state.stable
     for V in steady_state.covariances:
+        # every sampled covariance over the Floquet period must be a physical Gaussian state
+        assert is_physical(V)
         # the frames differ only in the cavity's rotation, so the mechanical block is identical
         mechanical = slice(2, None)
         assert np.abs(V[mechanical, mechanical] - V_levisim[mechanical, mechanical]).max() < 1e-7 * np.abs(V_levisim).max()

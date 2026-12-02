@@ -249,13 +249,21 @@ def test_nonlinear_drift_with_the_envelope_matches_the_closed_forms():
         np.testing.assert_allclose(out[3 + 6*n:3 + 6*n + 6:2], F * model.parameters[n, 3:6], rtol=1e-10)
         dα = dα + cs.cavity_drive(r[n], trap, mtrap.cavity.E0, α, φ=φ, cavity_waist=mtrap.cavity.waist)
     assert complex(out[0], out[1]) / 2 == pytest.approx(complex(dα), rel=1e-10)
-    if numba_available():
-        from levisim.simulation.backends.numba_nonlinear import _term_drift
-        flags = np.array([False, True, True, False])
-        compiled = np.zeros(model.n)
-        _term_drift(np.ascontiguousarray(U), np.ascontiguousarray(model.parameters), flags,
-                    model.compiled_extra_arguments(), compiled)
-        np.testing.assert_allclose(compiled, out, rtol=1e-12, atol=1e-12 * np.abs(out).max())
+
+
+@pytest.mark.skipif(not numba_available(), reason='numba is not installed')
+def test_nonlinear_drift_with_the_envelope_numba_matches_numpy():
+    from levisim.simulation.backends.numba_nonlinear import _term_drift
+    mtrap = build([0.6, 1.1], [0.0, 40*degrees])
+    model = NonlinearCavityModel(mtrap)
+    rng = np.random.default_rng(3)
+    U = model.u_eq + rng.normal(scale=300.0, size=model.n)
+    out = model.term_drift(U[None], ('coherent_scattering', 'cavity'))[0]
+    flags = np.array([False, True, True, False])
+    compiled = np.zeros(model.n)
+    _term_drift(np.ascontiguousarray(U), np.ascontiguousarray(model.parameters), flags,
+                model.compiled_extra_arguments(), compiled)
+    np.testing.assert_allclose(compiled, out, rtol=1e-12, atol=1e-12 * np.abs(out).max())
 
 
 # --------------------------------------------------------------------------------------------------

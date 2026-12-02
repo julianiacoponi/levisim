@@ -227,15 +227,10 @@ def symmetric_group_with_min_fixed_points(
     begin_with_first_item=None,
 ):
     """
-    Generator for the symmetric group that produces permutations with a minimum number of fixed points
+    Generator for the symmetric group that produces permutations (as tuples of ints)
+    with at least `min_fixed_points` fixed points
     """
-    # imported here, not at the top: sympy takes about a second to import and nothing else in a
-    # MultiTrap build needs it
-    from sympy.combinatorics import Permutation
-
-    items = list(range(order))
-    for perm_tuple in permutations(items):
-
+    for perm_tuple in permutations(range(order)):
         # these clauses are used for the off-diagonal adjugates
         if begin_with_first_item is True:
             if perm_tuple[0] != 0:
@@ -244,11 +239,9 @@ def symmetric_group_with_min_fixed_points(
             if perm_tuple[0] == 0:
                 continue
 
-        perm = Permutation(perm_tuple)
-        fixed_points = sum(1 for ii in range(order) if perm.array_form[ii] == ii)
-
+        fixed_points = sum(1 for ii, val in enumerate(perm_tuple) if val == ii)
         if fixed_points >= min_fixed_points:
-            yield perm
+            yield perm_tuple
 
 
 def _permutation_records(order):
@@ -384,7 +377,7 @@ def generate_deranged_terms(
     [list of HybridisationTerm]
     """
     if dimension_labels is None:
-        dimension_labels = list('abcdefghijklmnopqrstuvwyxz')
+        dimension_labels = list('abcdefghijklmnopqrstuvwxyz')
     dimension_labels = list(dimension_labels[:n])
     if not max_order:
         max_order = n
@@ -398,8 +391,8 @@ def generate_deranged_terms(
             if fixed_points >= n - max_order
         ]
 
-    assert 0 <= i <= (n - 1)
-    assert 0 <= j <= (n - 1)
+    if i is None or j is None or not (0 <= i <= n - 1) or not (0 <= j <= n - 1):
+        raise ValueError(f'adjugate indices i={i!r}, j={j!r} must satisfy 0 <= i, j < {n}')
     if debug:
         logger.debug(f'doing adjD{n}_{dimension_labels[i]}{dimension_labels[j]}')
     return _adjugate_entry_terms(n, i, j, dimension_labels, max_order, _permutation_records(n - 1))
@@ -447,7 +440,10 @@ def generate_all_hybridisation_functions(labels, sign=1):
             all_Rjk.append(Rjk)
 
     n = len(labels)
-    assert len(all_Rjk) == n**2 - n
+    if len(all_Rjk) != n**2 - n:
+        raise ValueError(
+            f'expected {n**2 - n} off-diagonal hybridisation functions for {n} distinct labels, got {len(all_Rjk)}'
+        )
 
     return all_Rjk
 

@@ -6,10 +6,9 @@ Skipped when miepython is not installed.
 import numpy as np
 import pytest
 
-# ImportError, not only ModuleNotFoundError: miepython needs numba, which may fail to import
-miepython = pytest.importorskip('miepython', exc_type=ImportError)
+miepython = pytest.importorskip('miepython')
 
-from levisim.core.constants import π
+from levisim.core.constants import ε0, π
 from levisim.core.units import nm, μm
 from levisim.physics import materials as M
 from levisim.physics.bead import Bead
@@ -72,6 +71,7 @@ def test_dipole_model_fails_for_large_spheres(r, minimum):
 
 
 def test_absorbing_sphere_conventions():
+    k = 2 * π / λ
     s = Sphere(r=40*nm, material=M.GOLD)
     a, b = mie_coefficients(s.r, s.εr, λ)
     assert a[0].real > 0 and b[0].real > 0
@@ -79,6 +79,20 @@ def test_absorbing_sphere_conventions():
     assert α_mie.imag > 0
     σ = dipole_cross_sections(α_mie, λ)
     assert σ['σ_abs'] > 0
+    # exact optical theorem and dipole cross-section formulas
+    assert σ['σ_ext'] == pytest.approx(σ['σ_sca'] + σ['σ_abs'], rel=1e-12)
+    assert σ['σ_ext'] == pytest.approx(k * α_mie.imag / ε0, rel=1e-12)
+    assert σ['σ_sca'] == pytest.approx(k**4 * abs(α_mie)**2 / (6 * π * ε0**2), rel=1e-12)
+
+    # in the small-particle dipole limit (r = 5 nm gold), dipole_cross_sections agrees quantitatively with Mie
+    small = Sphere(r=5*nm, material=M.GOLD)
+    α_eff = small.polarisability_tensor(radiation_reaction=True, λ=λ)[0, 0]
+    σ_dip = dipole_cross_sections(α_eff, λ)
+    σ_mie = mie_cross_sections(small.r, small.εr, λ)
+    assert σ_dip['σ_ext'] == pytest.approx(σ_dip['σ_sca'] + σ_dip['σ_abs'], rel=1e-12)
+    assert σ_dip['σ_ext'] == pytest.approx(σ_mie['σ_ext'], rel=1e-2)
+    assert σ_dip['σ_abs'] == pytest.approx(σ_mie['σ_abs'], rel=1e-2)
+    assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2e-2)
 
 
 def test_anisotropic_material_is_refused():
