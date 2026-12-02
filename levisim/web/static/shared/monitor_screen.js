@@ -3,11 +3,20 @@
  * 1024x640 CanvasTexture + synced 2D pop-out overlay) supporting:
  *   - 3 themes: 'rf' (Keysight/R&S default), 'xmgrace' (levisim publication), 'glass' (Quantum OLED)
  *   - Monitor Power On/Off toggle (physically powers down the 3D screen & LED)
- *   - Dual-panel log/linear plots, bare-Ω dotted reference lines, simulated FFT dots,
- *     detection floor lines, and complex drift-eigenvalue stability insets.
+ *   - One to four log/linear plots per screen, bare-Ω dotted reference lines, simulated FFT dots,
+ *     detection floor lines and shaded half-planes (drift-eigenvalue stability maps).
+ *   - Axes ranged from the data (plot_axes.js), so that no curve is cut off by the frame.
+ *   - A tab strip along the top of the screen; the tabs are managed by plot_workspace.js and can
+ *     be clicked on the 3D screen itself.
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { MAX_PANELS_PER_SCREEN, formatTick, linearTicks, resolvePanelAxes } from './plot_axes.js';
+
+/** Logical size of the screen drawing; pop-out canvases are scaled to it. */
+export const SCREEN_W = 1024;
+export const SCREEN_H = 640;
+export { MAX_PANELS_PER_SCREEN };
 
 export const MONITOR_THEMES = {
   rf: {
@@ -25,7 +34,10 @@ export const MONITOR_THEMES = {
     floor: 'rgba(148, 163, 184, 0.55)',
     font: 'ui-monospace, SFMono-Regular, Menlo, monospace',
     chassisColor: 0x161c26,
+    chassisColorLight: 0xe9edf2,
     emissiveIntensity: 0.90,
+    emissiveIntensityLight: 0.62,
+    light: false,
   },
   xmgrace: {
     name: 'levisim xmgrace',
@@ -42,7 +54,10 @@ export const MONITOR_THEMES = {
     floor: 'rgba(100, 116, 139, 0.75)',
     font: 'Arial, Helvetica, sans-serif',
     chassisColor: 0x262f3d,
+    chassisColorLight: 0xf1f3f6,
     emissiveIntensity: 0.62,
+    emissiveIntensityLight: 0.34,
+    light: true,
   },
   glass: {
     name: 'Quantum OLED',
@@ -59,7 +74,10 @@ export const MONITOR_THEMES = {
     floor: 'rgba(148, 163, 184, 0.45)',
     font: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
     chassisColor: 0x0e1118,
+    chassisColorLight: 0xdfe3e9,
     emissiveIntensity: 0.95,
+    emissiveIntensityLight: 0.66,
+    light: false,
   },
 };
 
@@ -76,8 +94,10 @@ export class SpectrumMonitor {
     this.themeKey = theme;
     this.powerOn = true;
     this.lastPayload = null;
-    this.popoutCanvas = null;
-    this.hoverNormX = null;
+    this.roomMode = 'dark';
+    /** Clickable regions of the tab strip on the 3D screen, in SCREEN_W × SCREEN_H pixels. */
+    this.tabRegions = [];
+    this.onTabClick = null;
 
     // Rolling 2D Spectrogram (Time x Frequency density heatmap)
     this.spectrogramEnabled = false;
@@ -171,33 +191,40 @@ export class SpectrumMonitor {
     this.group.add(foot);
   }
 
+  _applyChassis() {
+    const th = MONITOR_THEMES[this.themeKey];
+    const light = this.roomMode === 'light';
+    this.chassisMat.color.setHex(light ? th.chassisColorLight : th.chassisColor);
+    this.chassisMat.metalness = light ? 0.30 : 0.58;
+    this.chassisMat.roughness = light ? 0.46 : 0.36;
+    // a lit room needs far less glow from the screen before it reads as washed out
+    const glow = light ? th.emissiveIntensityLight : th.emissiveIntensity;
+    this.screenMat.emissiveIntensity = this.powerOn ? glow : (light ? 0.02 : 0.08);
+  }
+
   setTheme(themeKey) {
     if (!MONITOR_THEMES[themeKey]) return;
     this.themeKey = themeKey;
-    const th = MONITOR_THEMES[themeKey];
-    this.chassisMat.color.setHex(th.chassisColor);
-    if (this.powerOn) {
-      this.screenMat.emissiveIntensity = th.emissiveIntensity;
-    }
-    if (this.lastPayload) this.render(this.lastPayload);
+    this._applyChassis();
+    if (this.lastPayload) this.render(this.lastPayload, { skipSpectrogramPush: true });
+  }
+
+  /** 'light' gives the instrument a pale chassis and a dimmer screen for the cleanroom scene. */
+  setRoomMode(mode) {
+    this.roomMode = mode === 'light' ? 'light' : 'dark';
+    this._applyChassis();
   }
 
   setPower(on) {
     this.powerOn = Boolean(on);
-    const th = MONITOR_THEMES[this.themeKey];
     this.powerLedMat.color.setHex(this.powerOn ? 0x22c55e : 0xf59e0b);
-    this.screenMat.emissiveIntensity = this.powerOn ? th.emissiveIntensity : 0.08;
+    this._applyChassis();
     if (this.lastPayload) {
-      this.render(this.lastPayload);
+      this.render(this.lastPayload, { skipSpectrogramPush: true });
     } else {
       this._drawStandby(this.ctx, this.width, this.height);
       this.texture.needsUpdate = true;
     }
-  }
-
-  attachPopoutCanvas(canvasEl) {
-    this.popoutCanvas = canvasEl;
-    if (this.lastPayload) this.render(this.lastPayload);
   }
 
   setSpectrogram(on) {
@@ -214,8 +241,8 @@ export class SpectrumMonitor {
   }
 
   _captureSpectrogramSlice(payload) {
-    const panels = payload && payload.panels;
-    if (!panels || panels.length === 0) return;
+    const panels = ((payload && payload.panels) || []).filter(p => p && p.kind !== 'spectrogram');
+    if (panels.length === 0) return;
     const panel = panels[0];
     const xs = panel.xs;
     const s0 = panel.series && panel.series[0];
@@ -231,15 +258,31 @@ export class SpectrumMonitor {
 
     const bins = this.spectrogramBins;
     const row = new Float32Array(bins);
-    const yMin = panel.yMin;
-    const yMax = panel.yMax;
+    const axes = resolvePanelAxes(panel);
+    const yMin = axes.yMin;
+    const yMax = axes.yMax;
     const span = Math.max(1e-9, yMax - yMin);
     const ys = s0.ys;
-    const n = ys.length;
+    const sxs = s0.xs || xs;
+    const xLo = xs[0];
+    const xHi = xs[xs.length - 1];
+    // each column shows the largest value that falls inside it, so a line narrower than a column
+    // is kept, and a grid that is denser around the resonances does not distort the frequency axis
+    const best = new Float64Array(bins).fill(NaN);
+    for (let i = 0; i < ys.length; i++) {
+      const b = Math.min(bins - 1, Math.max(0, Math.floor(((sxs[i] - xLo) / (xHi - xLo)) * bins)));
+      if (Number.isNaN(best[b]) || ys[i] > best[b]) best[b] = ys[i];
+    }
+    let last = NaN;
     for (let b = 0; b < bins; b++) {
-      const idx = Math.min(n - 1, Math.round((b / (bins - 1)) * (n - 1)));
-      const raw = ys[idx];
-      const v = panel.logY ? Math.log10(Math.max(raw, 1e-40)) : raw;
+      if (Number.isNaN(best[b])) best[b] = last; else last = best[b];
+    }
+    for (let b = bins - 1, next = NaN; b >= 0; b--) {
+      if (Number.isNaN(best[b])) best[b] = next; else next = best[b];
+    }
+    for (let b = 0; b < bins; b++) {
+      const raw = best[b];
+      const v = panel.logY ? Math.log10(Math.max(raw, 1e-300)) : raw;
       row[b] = Math.max(0, Math.min(1, (v - yMin) / span));
     }
 
@@ -270,12 +313,11 @@ export class SpectrumMonitor {
     ctx.fillText('MONITOR STANDBY — POWER OFF', W / 2, H / 2 - 8);
     ctx.font = '16px ui-monospace, Menlo, monospace';
     ctx.fillStyle = 'rgba(148,163,184,0.32)';
-    ctx.fillText('Toggle "Monitor" in top bar or open 2D Analyzer to resume display', W / 2, H / 2 + 26);
+    ctx.fillText('Toggle "Monitor" in the top bar to resume; pop-out windows keep running', W / 2, H / 2 + 26);
   }
 
   /**
-   * Renders a structured spectrum payload onto the 3D in-game monitor CanvasTexture
-   * (and mirrored onto the 2D pop-out canvas whenever visible).
+   * Renders a structured payload onto the 3D in-game monitor CanvasTexture.
    *
    * Payload shape:
    * {
@@ -283,16 +325,20 @@ export class SpectrumMonitor {
    *   statusText: string,
    *   statusColor: '#10b981' | '#ef4444' | '#38bdf8',
    *   footer: string,
-   *   panels: [
+   *   tabs?: [{ id, name, active, poppedOut }],      // tab strip (drawn on the 3D screen only)
+   *   panels: [                                       // one to MAX_PANELS_PER_SCREEN plots
    *     {
-   *       title, xLabel, yLabel, logY, yMin, yMax, zeroLine,
+   *       title, xLabel, yLabel, logY, zeroLine, symmetricY,
+   *       yMin?, yMax?, xMin?, xMax?,                 // a minimum window; the data always widen it
    *       xs: number[],
    *       refs: [{ x, label }],
    *       floorValue?: number,
-   *       series: [{ ys, label, colorIndex, dashed?, fill?, dots? }],
-   *     }, ...
+   *       shadeX?: { from, to?, color?, label? },     // shaded band of x (e.g. the unstable half-plane)
+   *       hoverUnit?: string,
+   *       series: [{ ys, xs?, label, colorIndex, color?, dashed?, fill?, dots?, lineWidth?, hidden? }],
+   *     },
+   *     { kind: 'spectrogram' },                      // rolling heat map of the first plot
    *   ],
-   *   eigenInset?: { eigenvalues: [{ re, im }], isStable: boolean }
    * }
    */
   render(payload, opts = {}) {
@@ -301,26 +347,87 @@ export class SpectrumMonitor {
       this.spectrogramHistory = [];
       this.spectrogramResetKey = String(payload.spectrogramResetKey);
     }
-    if (this.spectrogramEnabled && !opts.skipSpectrogramPush) {
+    const wantsSpectrogram = this.spectrogramEnabled
+      || (payload.panels || []).some(p => p && p.kind === 'spectrogram');
+    if (wantsSpectrogram && !opts.skipSpectrogramPush) {
       this._captureSpectrogramSlice(payload);
     }
     if (!this.powerOn) {
       this._drawStandby(this.ctx, this.width, this.height);
-      this.texture.needsUpdate = true;
     } else {
-      this._drawToContext(this.ctx, this.width, this.height, payload);
-      this.texture.needsUpdate = true;
+      this._drawScreen(this.ctx, this.width, this.height, payload, null, true);
     }
-
-    if (this.popoutCanvas && this.popoutCanvas.offsetParent !== null) {
-      const pCtx = this.popoutCanvas.getContext('2d');
-      this._drawToContext(pCtx, this.popoutCanvas.width, this.popoutCanvas.height, payload, this.hoverNormX);
-    }
+    this.texture.needsUpdate = true;
   }
 
-  _drawToContext(ctx, W, H, payload, hoverNormX = null) {
+  /**
+   * Draws a payload on any 2D canvas (a pop-out window). The drawing keeps the proportions of the
+   * 3D screen at small sizes and gains room, rather than larger type, as the window grows.
+   * `hover` is the pointer position in CSS pixels relative to the canvas, or null.
+   */
+  drawTo(canvas, payload, hover = null) {
+    if (!canvas || !payload) return;
+    const ctx = canvas.getContext('2d');
+    const cssW = canvas.clientWidth || canvas.width;
+    const logicalW = Math.max(820, cssW * 1.35);
+    const scale = canvas.width / logicalW;
+    const logicalH = canvas.height / scale;
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const h = hover ? { x: hover.x * (logicalW / cssW), y: hover.y * (logicalW / cssW) } : null;
+    this._drawScreen(ctx, logicalW, logicalH, payload, h, false);
+    ctx.restore();
+  }
+
+  /**
+   * Handles a click on the 3D instrument. Returns true when the click landed on a tab of the
+   * screen's tab strip (and switches to it through `onTabClick`); otherwise false, and the caller
+   * does its usual thing (fly the camera to the monitor).
+   */
+  handleClick(hit) {
+    if (!hit || hit.object !== this.screenMesh || !hit.uv || !this.powerOn) return false;
+    const id = this.tabAtUV(hit.uv.x, hit.uv.y);
+    if (id === null || !this.onTabClick) return false;
+    this.onTabClick(id);
+    return true;
+  }
+
+  /** Tab under a point of the 3D screen given as texture coordinates (u, v), or null. */
+  tabAtUV(u, v) {
+    const px = u * this.width;
+    const py = (1 - v) * this.height;
+    for (const r of this.tabRegions) {
+      if (px >= r.x0 && px <= r.x1 && py >= r.y0 && py <= r.y1) return r.id;
+    }
+    return null;
+  }
+
+  _layoutCells(n, r) {
+    if (n <= 1) return [r];
+    if (n === 2) {
+      const h = r.h / 2;
+      return [{ x: r.x, y: r.y, w: r.w, h }, { x: r.x, y: r.y + h, w: r.w, h }];
+    }
+    const hw = r.w / 2;
+    const hh = r.h / 2;
+    if (n === 3) {
+      return [
+        { x: r.x, y: r.y, w: hw, h: hh },
+        { x: r.x + hw, y: r.y, w: hw, h: hh },
+        { x: r.x, y: r.y + hh, w: r.w, h: hh },
+      ];
+    }
+    return [
+      { x: r.x, y: r.y, w: hw, h: hh },
+      { x: r.x + hw, y: r.y, w: hw, h: hh },
+      { x: r.x, y: r.y + hh, w: hw, h: hh },
+      { x: r.x + hw, y: r.y + hh, w: hw, h: hh },
+    ];
+  }
+
+  _drawScreen(ctx, W, H, payload, hover, onScreen) {
     const th = MONITOR_THEMES[this.themeKey];
-    const isLight = this.themeKey === 'xmgrace';
+    const isLight = th.light;
     const metaFont = isLight ? th.font : 'ui-monospace, Menlo, monospace';
 
     ctx.clearRect(0, 0, W, H);
@@ -331,16 +438,14 @@ export class SpectrumMonitor {
     const headerH = 52;
     ctx.fillStyle = th.headerBg;
     ctx.fillRect(0, 0, W, headerH);
-    ctx.fillStyle = th.label;
-    ctx.font = `700 20px ${th.font}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(payload.title || 'LEVISIM SPECTRUM ANALYZER', 24, 33);
 
     // Status pill (right)
+    let statusW = 0;
     if (payload.statusText) {
       const col = payload.statusColor || '#10b981';
       ctx.font = `700 17px ${metaFont}`;
       const tw = ctx.measureText(payload.statusText).width;
+      statusW = tw + 58;
       ctx.fillStyle = col;
       ctx.beginPath();
       ctx.arc(W - tw - 40, 27, 6.5, 0, Math.PI * 2);
@@ -349,39 +454,103 @@ export class SpectrumMonitor {
       ctx.textAlign = 'right';
       ctx.fillText(payload.statusText, W - 22, 33);
     }
+    ctx.fillStyle = th.label;
+    ctx.font = `700 20px ${th.font}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(this._fitText(ctx, payload.title || 'LEVISIM SPECTRUM ANALYZER', W - statusW - 40), 24, 33);
 
-    // Layout 1 or 2 stacked panels (or Primary + Live Spectrogram heatmap)
-    const panels = payload.panels || [];
-    const padL = 94, padR = 26, padT = headerH + 22, padB = 74;
-    const availW = W - padL - padR;
-    const availH = H - padT - padB;
-
-    if (this.spectrogramEnabled && panels.length >= 1) {
-      const gap = 58;
-      const ph = (availH - gap) / 2;
-      this._drawPanel(ctx, th, padL, padT, availW, ph, panels[0], hoverNormX);
-      this._drawSpectrogramPanel(ctx, th, padL, padT + ph + gap, availW, ph);
-    } else if (panels.length === 1) {
-      this._drawPanel(ctx, th, padL, padT, availW, availH, panels[0], hoverNormX);
-    } else if (panels.length >= 2) {
-      const gap = 58;
-      const ph = (availH - gap) / 2;
-      this._drawPanel(ctx, th, padL, padT, availW, ph, panels[0], hoverNormX);
-      this._drawPanel(ctx, th, padL, padT + ph + gap, availW, ph, panels[1], hoverNormX);
+    // Tab strip (3D screen only: a pop-out window is one tab and carries its name in its own bar)
+    let top = headerH;
+    const tabs = onScreen ? (payload.tabs || []) : [];
+    if (onScreen) this.tabRegions = [];
+    if (tabs.length > 0) {
+      const stripH = 32;
+      ctx.fillStyle = th.headerBg;
+      ctx.fillRect(0, top, W, stripH);
+      ctx.strokeStyle = th.axis;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, top + stripH - 0.5);
+      ctx.lineTo(W, top + stripH - 0.5);
+      ctx.stroke();
+      ctx.font = `600 15px ${th.font}`;
+      const maxTabW = Math.max(70, (W - 32) / tabs.length - 6);
+      let tx = 16;
+      for (const tab of tabs) {
+        const label = this._fitText(ctx, (tab.poppedOut ? '↗ ' : '') + (tab.name || 'Tab'), maxTabW - 26);
+        const tw = Math.min(maxTabW, ctx.measureText(label).width + 26);
+        if (tab.active) {
+          ctx.fillStyle = th.bg;
+          ctx.fillRect(tx, top + 3, tw, stripH - 3);
+          ctx.fillStyle = th.series[0];
+          ctx.fillRect(tx, top + 3, tw, 3);
+          ctx.strokeStyle = th.axis;
+          ctx.strokeRect(tx + 0.5, top + 3.5, tw - 1, stripH - 3);
+          // the active tab opens onto the plots: erase its bottom edge
+          ctx.fillStyle = th.bg;
+          ctx.fillRect(tx + 1, top + stripH - 2, tw - 2, 3);
+        }
+        ctx.fillStyle = tab.active ? th.label : th.text;
+        ctx.textAlign = 'left';
+        ctx.fillText(label, tx + 13, top + 23);
+        this.tabRegions.push({ id: tab.id, x0: tx, x1: tx + tw, y0: top, y1: top + stripH });
+        tx += tw + 6;
+      }
+      top += stripH;
     }
 
-    // Optional stability complex eigenvalue inset (top-right inside plot 1)
-    if (payload.eigenInset) {
-      this._drawEigenInset(ctx, th, W - 242, padT + 14, 206, 134, payload.eigenInset);
+    // Plots
+    const footerH = 36;
+    const panels = (payload.panels || []).filter(Boolean).slice(0, MAX_PANELS_PER_SCREEN);
+    const area = { x: 0, y: top + 2, w: W, h: H - footerH - top - 2 };
+    if (panels.length === 0) {
+      ctx.fillStyle = th.text;
+      ctx.font = `600 18px ${th.font}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('No plots on this tab: open “Plots” in the top bar to choose some', W / 2, area.y + area.h / 2);
+    } else {
+      const cells = this._layoutCells(panels.length, area);
+      const firstPlot = panels.find(p => p.kind !== 'spectrogram');
+      panels.forEach((panel, i) => {
+        if (panel.kind === 'spectrogram') this._drawSpectrogramPanel(ctx, th, cells[i], firstPlot);
+        else this._drawPanel(ctx, th, cells[i], panel, hover);
+      });
     }
 
     // Footer telemetry strip
     ctx.fillStyle = th.headerBg;
-    ctx.fillRect(0, H - 36, W, 36);
+    ctx.fillRect(0, H - footerH, W, footerH);
     ctx.fillStyle = th.text;
     ctx.font = `16px ${metaFont}`;
     ctx.textAlign = 'left';
-    ctx.fillText(payload.footer || '', 24, H - 12);
+    ctx.fillText(this._fitText(ctx, payload.footer || '', W - 48), 24, H - 12);
+  }
+
+  /** Shortens a string with an ellipsis until it fits `maxWidth` in the current font. */
+  _fitText(ctx, text, maxWidth) {
+    let s = String(text);
+    if (maxWidth <= 0 || ctx.measureText(s).width <= maxWidth) return s;
+    while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
+    return s + '…';
+  }
+
+  /** Draws `base` followed by a raised exponent (10⁻¹², ×10³), honouring ctx.textAlign. */
+  _drawPower(ctx, base, exponent, x, y, sizePx, fontFamily, weight = '') {
+    const align = ctx.textAlign;
+    const expText = String(exponent).replace('-', '−');
+    ctx.font = `${weight} ${sizePx}px ${fontFamily}`.trim();
+    const wBase = ctx.measureText(base).width;
+    ctx.font = `${weight} ${Math.round(sizePx * 0.72)}px ${fontFamily}`.trim();
+    const wExp = ctx.measureText(expText).width;
+    let left = x;
+    if (align === 'right') left = x - wBase - wExp;
+    else if (align === 'center') left = x - (wBase + wExp) / 2;
+    ctx.textAlign = 'left';
+    ctx.fillText(expText, left + wBase + 1, y - sizePx * 0.38);
+    ctx.font = `${weight} ${sizePx}px ${fontFamily}`.trim();
+    ctx.fillText(base, left, y);
+    ctx.textAlign = align;
+    return wBase + wExp + 1;
   }
 
   _colormapRGB(t) {
@@ -409,8 +578,15 @@ export class SpectrumMonitor {
     return [252, 250, 178];
   }
 
-  _drawSpectrogramPanel(ctx, th, x0, y0, w, h) {
-    const isLight = this.themeKey === 'xmgrace';
+  _plotRect(cell) {
+    const m = { l: 92, r: 26, t: 30, b: 48 };
+    return { x0: cell.x + m.l, y0: cell.y + m.t, w: cell.w - m.l - m.r, h: cell.h - m.t - m.b };
+  }
+
+  _drawSpectrogramPanel(ctx, th, cell, sourcePanel) {
+    const isLight = th.light;
+    const { x0, y0, w, h } = this._plotRect(cell);
+    if (w < 60 || h < 30) return;
     const cbW = 16;
     const plotW = w - cbW - 22;
     const hist = this.spectrogramHistory;
@@ -437,7 +613,6 @@ export class SpectrumMonitor {
       }
     }
 
-    // Border & ticks
     ctx.strokeStyle = th.axis;
     ctx.lineWidth = 1.6;
     ctx.strokeRect(x0, y0, plotW, h);
@@ -446,24 +621,24 @@ export class SpectrumMonitor {
     ctx.fillStyle = th.label;
     ctx.font = `700 16px ${th.font}`;
     ctx.textAlign = 'left';
-    ctx.fillText(`LIVE SPECTROGRAM · ${r.title} (${hist.length}/${this.maxSpectrogramSlices} frames)`, x0, y0 - 8);
+    const name = sourcePanel ? (r.title || 'first plot') : 'add a plot to this tab';
+    ctx.fillText(this._fitText(ctx, `LIVE SPECTROGRAM · ${name} (${hist.length}/${this.maxSpectrogramSlices} frames)`, w), x0, y0 - 9);
 
     // X-axis ticks
     ctx.fillStyle = th.text;
     ctx.font = `14px ${th.font}`;
     ctx.textAlign = 'center';
-    for (let i = 0; i <= 6; i++) {
-      const val = r.xMin + (i / 6) * (r.xMax - r.xMin);
-      const px = x0 + (i / 6) * plotW;
-      ctx.fillText(Math.abs(r.xMax - r.xMin) < 10 ? val.toFixed(2) : val.toFixed(0), px, y0 + h + 18);
+    const xt = linearTicks(r.xMin, r.xMax, { target: plotW > 420 ? 6 : 3 });
+    for (const val of xt.ticks) {
+      ctx.fillText(formatTick(val, xt.step), x0 + ((val - r.xMin) / (r.xMax - r.xMin)) * plotW, y0 + h + 18);
     }
     ctx.fillStyle = th.label;
     ctx.font = `600 15px ${th.font}`;
     ctx.fillText(r.xLabel || 'ω / 2π (kHz)', x0 + plotW / 2, y0 + h + 38);
 
-    // Y-axis label (Time history)
+    // Y-axis label (time history)
     ctx.save();
-    ctx.translate(x0 - 62, y0 + h / 2);
+    ctx.translate(cell.x + 26, y0 + h / 2);
     ctx.rotate(-Math.PI / 2);
     ctx.textAlign = 'center';
     ctx.fillText('Time (newest ↑)', 0, 0);
@@ -473,7 +648,7 @@ export class SpectrumMonitor {
     ctx.font = `12px ${th.font}`;
     ctx.textAlign = 'right';
     ctx.fillText('Now', x0 - 8, y0 + 12);
-    ctx.fillText(`-${this.maxSpectrogramSlices}`, x0 - 8, y0 + h - 4);
+    ctx.fillText(`−${this.maxSpectrogramSlices}`, x0 - 8, y0 + h - 4);
 
     // Right-hand colorbar
     const cbX = x0 + plotW + 10;
@@ -488,69 +663,135 @@ export class SpectrumMonitor {
     ctx.strokeRect(cbX, y0, cbW, h);
   }
 
-  _drawPanel(ctx, th, x0, y0, w, h, panel, hoverNormX) {
-    const xs = panel.xs;
-    if (!xs || xs.length < 2) return;
-    const xMin = xs[0];
-    const xMax = xs[xs.length - 1];
-    const yMin = panel.yMin;
-    const yMax = panel.yMax;
-    const isLight = this.themeKey === 'xmgrace';
+  _drawPanel(ctx, th, cell, panel, hover) {
+    const isLight = th.light;
+    const base = this._plotRect(cell);
+    if (base.w < 60 || base.h < 30) return;
+
+    const series = (panel.series || []).filter(s => s && !s.hidden && s.ys && s.ys.length);
+
+    // Legend: beside the title when it fits, otherwise on rows of its own between the title and
+    // the frame. It is never drawn over the plot, where it could hide a peak.
+    const entries = series.filter(s => s.label).map(s => ({
+      text: (s.dots ? '• ' : '— ') + s.label,
+      color: s.color || th.series[(s.colorIndex || 0) % th.series.length],
+    }));
+    ctx.font = `600 15px ${th.font}`;
+    for (const e of entries) e.width = ctx.measureText(e.text).width;
+    const inlineW = entries.reduce((sum, e) => sum + e.width + 16, 0);
+    ctx.font = `700 16px ${th.font}`;
+    const titleFull = panel.title || '';
+    const titleW = ctx.measureText(titleFull).width;
+    const inline = entries.length === 0 || inlineW + Math.min(titleW, base.w * 0.5) + 24 <= base.w;
+    const legendRows = [];
+    if (!inline) {
+      let row = [];
+      let rowW = 0;
+      for (const e of entries) {
+        if (row.length && rowW + e.width + 16 > base.w) { legendRows.push(row); row = []; rowW = 0; }
+        row.push(e);
+        rowW += e.width + 16;
+      }
+      if (row.length) legendRows.push(row);
+      const maxRows = Math.max(1, Math.min(3, Math.floor((base.h - 60) / 18)));
+      if (legendRows.length > maxRows) {
+        const hiddenCount = legendRows.slice(maxRows).reduce((n, r) => n + r.length, 0);
+        legendRows.length = maxRows;
+        legendRows[maxRows - 1].push({ text: `+ ${hiddenCount} more`, color: th.text, width: 70 });
+      }
+    }
+    const legendH = legendRows.length ? legendRows.length * 18 + 3 : 0;
+    const x0 = base.x0;
+    const y0 = base.y0 + legendH;
+    const w = base.w;
+    const h = base.h - legendH;
+    const axes = resolvePanelAxes(panel);
+    const { xMin, xMax, yMin, yMax } = axes;
+    const logY = axes.logY;
 
     const mapX = v => x0 + ((v - xMin) / (xMax - xMin)) * w;
-    const mapY = v => {
-      const val = panel.logY ? Math.log10(Math.max(v, 1e-40)) : v;
-      const clamped = Math.max(yMin, Math.min(yMax, val));
-      return y0 + h - ((clamped - yMin) / (yMax - yMin)) * h;
-    };
+    const mapYAxis = v => y0 + h - ((v - yMin) / (yMax - yMin)) * h;
+    // a non-positive value has no place on a logarithmic axis: it is pinned to the bottom edge
+    const mapY = v => mapYAxis(logY ? (v > 0 ? Math.log10(v) : yMin) : v);
 
-    // Grid lines
+    // Shaded band of x (the unstable half-plane of an eigenvalue map)
+    if (panel.shadeX) {
+      const a = Math.max(xMin, panel.shadeX.from !== undefined ? panel.shadeX.from : xMin);
+      const b = Math.min(xMax, panel.shadeX.to !== undefined ? panel.shadeX.to : xMax);
+      if (b > a) {
+        ctx.fillStyle = panel.shadeX.color || 'rgba(239, 68, 68, 0.14)';
+        ctx.fillRect(mapX(a), y0, mapX(b) - mapX(a), h);
+        if (panel.shadeX.label) {
+          ctx.fillStyle = '#ef4444';
+          ctx.font = `600 13px ${th.font}`;
+          ctx.textAlign = 'right';
+          ctx.fillText(panel.shadeX.label, mapX(b) - 8, y0 + h - 9);
+        }
+      }
+    }
+
+    // Grid lines at the ticks
     ctx.strokeStyle = th.grid;
     ctx.lineWidth = 1.25;
-    const yTicks = 4;
-    for (let i = 0; i <= yTicks; i++) {
-      const gy = y0 + (h * i) / yTicks;
+    for (const yv of axes.yTicks) {
+      const gy = mapYAxis(yv);
       ctx.beginPath();
       ctx.moveTo(x0, gy);
       ctx.lineTo(x0 + w, gy);
       ctx.stroke();
     }
-    const xTicks = 6;
-    for (let i = 0; i <= xTicks; i++) {
-      const gx = x0 + (w * i) / xTicks;
+    for (const xv of axes.xTicks) {
+      const gx = mapX(xv);
       ctx.beginPath();
       ctx.moveTo(gx, y0);
       ctx.lineTo(gx, y0 + h);
       ctx.stroke();
     }
 
-    // Bare mechanical frequency dotted reference lines
+    // Bare mechanical frequency dotted reference lines. A label sits at the top of its line unless
+    // a curve reaches up there (the tip of a resonance), in which case it goes to the bottom.
+    const refDraw = [];
     if (panel.refs && panel.refs.length) {
       ctx.save();
       ctx.strokeStyle = th.ref;
       ctx.setLineDash([5, 5]);
       ctx.lineWidth = 1.8;
-      ctx.font = `600 15px ${th.font}`;
-      ctx.fillStyle = th.refText;
-      ctx.textAlign = 'center';
-      panel.refs.forEach((r, idx) => {
-        if (r.x >= xMin && r.x <= xMax) {
-          const rx = mapX(r.x);
-          ctx.beginPath();
-          ctx.moveTo(rx, y0);
-          ctx.lineTo(rx, y0 + h);
-          ctx.stroke();
-          if (r.label) {
-            ctx.fillText(r.label, rx, y0 + 18 + (idx % 2) * 16);
+      panel.refs.forEach((r) => {
+        if (!(r.x >= xMin && r.x <= xMax)) return;
+        const rx = mapX(r.x);
+        ctx.beginPath();
+        ctx.moveTo(rx, y0);
+        ctx.lineTo(rx, y0 + h);
+        ctx.stroke();
+        if (!r.label) return;
+        let highest = y0 + h;   // smallest pixel y of any curve within a few pixels of the line
+        for (const s of series) {
+          if (s.dots) continue;
+          const sxs = s.xs || panel.xs || [];
+          for (let i = 0; i < s.ys.length; i++) {
+            if (Math.abs(mapX(sxs[i]) - rx) <= 26 && Number.isFinite(s.ys[i])) highest = Math.min(highest, mapY(s.ys[i]));
           }
         }
+        refDraw.push({ label: r.label, rx, atTop: highest > y0 + 44 });
       });
       ctx.restore();
+      // neighbouring labels are stacked on up to three rows instead of printed over each other
+      ctx.font = `600 15px ${th.font}`;
+      const rowEnd = { top: [-Infinity, -Infinity, -Infinity], bottom: [-Infinity, -Infinity, -Infinity] };
+      refDraw.sort((p, q) => p.rx - q.rx);
+      for (const r of refDraw) {
+        const half = ctx.measureText(r.label).width / 2 + 4;
+        const ends = r.atTop ? rowEnd.top : rowEnd.bottom;
+        let row = ends.findIndex(end => end < r.rx - half - 2);
+        if (row < 0) row = 0;
+        ends[row] = r.rx + half;
+        r.y = r.atTop ? y0 + 18 + row * 17 : y0 + h - 10 - row * 17;
+      }
     }
 
     // Optional zero line for bipolar cross-spectra
-    if (panel.zeroLine && yMin < 0 && yMax > 0) {
-      const zy = mapY(0);
+    if (panel.zeroLine && !logY && yMin < 0 && yMax > 0) {
+      const zy = mapYAxis(0);
       ctx.strokeStyle = th.axis;
       ctx.lineWidth = 1.4;
       ctx.beginPath();
@@ -575,23 +816,24 @@ export class SpectrumMonitor {
       }
     }
 
-    // Clip curves cleanly inside frame
+    // Curves (the clip only trims line caps and markers at the frame: the axes contain all the data)
     ctx.save();
     ctx.beginPath();
-    ctx.rect(x0, y0, w, h);
+    ctx.rect(x0 - 1, y0 - 1, w + 2, h + 2);
     ctx.clip();
 
-    for (const s of panel.series) {
-      const col = s.color || th.series[s.colorIndex % th.series.length];
+    for (const s of series) {
+      const col = s.color || th.series[(s.colorIndex || 0) % th.series.length];
+      const sxs = s.xs || panel.xs || [];
       if (s.dots) {
-        // Scatter dots (e.g., simulated Langevin periodogram points)
+        // Scatter dots (e.g., simulated Langevin periodogram points, eigenvalues, operating points)
         ctx.fillStyle = col;
         const step = Math.max(1, Math.floor(s.ys.length / 180));
+        const radius = s.markerSize || (s.ys.length <= 24 ? 4.6 : 2.7);
         for (let i = 0; i < s.ys.length; i += step) {
-          const px = mapX(s.xs ? s.xs[i] : xs[i]);
-          const py = mapY(s.ys[i]);
+          if (!Number.isFinite(sxs[i]) || !Number.isFinite(s.ys[i])) continue;
           ctx.beginPath();
-          ctx.arc(px, py, 2.7, 0, Math.PI * 2);
+          ctx.arc(mapX(sxs[i]), mapY(s.ys[i]), radius, 0, Math.PI * 2);
           ctx.fill();
         }
         continue;
@@ -600,20 +842,25 @@ export class SpectrumMonitor {
       ctx.save();
       if (s.dashed) ctx.setLineDash([7, 5]);
       ctx.beginPath();
-      const sxs = s.xs || xs;
+      let started = false;
+      let firstX = null;
+      let lastX = null;
       for (let i = 0; i < s.ys.length; i++) {
+        if (!Number.isFinite(sxs[i]) || !Number.isFinite(s.ys[i])) { started = false; continue; }
         const px = mapX(sxs[i]);
         const py = mapY(s.ys[i]);
-        if (i === 0) ctx.moveTo(px, py);
+        if (!started) { ctx.moveTo(px, py); started = true; if (firstX === null) firstX = px; }
         else ctx.lineTo(px, py);
+        lastX = px;
       }
       ctx.strokeStyle = col;
       ctx.lineWidth = s.lineWidth || (isLight ? 2.4 : 3.0);
+      ctx.lineJoin = 'round';
       ctx.stroke();
 
-      if (s.fill && !isLight) {
-        ctx.lineTo(mapX(sxs[sxs.length - 1]), y0 + h);
-        ctx.lineTo(mapX(sxs[0]), y0 + h);
+      if (s.fill && !isLight && firstX !== null) {
+        ctx.lineTo(lastX, y0 + h);
+        ctx.lineTo(firstX, y0 + h);
         ctx.closePath();
         const grad = ctx.createLinearGradient(0, y0, 0, y0 + h);
         grad.addColorStop(0, th.fill);
@@ -625,171 +872,170 @@ export class SpectrumMonitor {
     }
     ctx.restore();
 
-    // Frame border + inward ticks (xmgrace style!)
+    ctx.font = `600 15px ${th.font}`;
+    ctx.textAlign = 'center';
+    for (const r of refDraw) {
+      const half = ctx.measureText(r.label).width / 2 + 4;
+      const cx = Math.max(x0 + half, Math.min(x0 + w - half, r.rx));
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.fillStyle = th.bg;
+      ctx.fillRect(cx - half, r.y - 14, 2 * half, 18);
+      ctx.restore();
+      ctx.fillStyle = th.refText;
+      ctx.fillText(r.label, cx, r.y);
+    }
+
+    if (series.length === 0) {
+      ctx.fillStyle = th.text;
+      ctx.font = `600 15px ${th.font}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(panel.emptyText || 'no data for this plot at the current settings', x0 + w / 2, y0 + h / 2);
+    }
+
+    // Frame border + inward ticks (xmgrace style)
     ctx.strokeStyle = th.axis;
     ctx.lineWidth = isLight ? 2.4 : 1.8;
     ctx.strokeRect(x0, y0, w, h);
 
-    // X ticks & labels
+    // X ticks & labels (thinned if they would touch)
     ctx.fillStyle = th.text;
     ctx.font = `15px ${th.font}`;
     ctx.textAlign = 'center';
-    for (let i = 0; i <= xTicks; i++) {
-      const xv = xMin + ((xMax - xMin) * i) / xTicks;
-      const gx = x0 + (w * i) / xTicks;
+    const xLabels = axes.xTicks.map(v => formatTick(v, axes.xStep));
+    const widest = Math.max(1, ...xLabels.map(t => ctx.measureText(t).width));
+    const pitch = axes.xTicks.length > 1 ? Math.abs(mapX(axes.xTicks[1]) - mapX(axes.xTicks[0])) : w;
+    const xSkip = Math.max(1, Math.ceil((widest + 10) / Math.max(1, pitch)));
+    axes.xTicks.forEach((xv, i) => {
+      const gx = mapX(xv);
       ctx.beginPath();
       ctx.moveTo(gx, y0 + h);
       ctx.lineTo(gx, y0 + h - 7);
       ctx.moveTo(gx, y0);
       ctx.lineTo(gx, y0 + 7);
       ctx.stroke();
-      ctx.fillText(xv.toFixed(0), gx, y0 + h + 19);
-    }
+      if (i % xSkip === 0) ctx.fillText(xLabels[i], gx, y0 + h + 19);
+    });
     if (panel.xLabel) {
       ctx.fillStyle = th.label;
       ctx.font = `600 16px ${th.font}`;
-      ctx.fillText(panel.xLabel, x0 + w / 2, y0 + h + 38);
+      ctx.fillText(this._fitText(ctx, panel.xLabel, w + 60), x0 + w / 2, y0 + h + 39);
     }
 
-    // Y ticks & labels
+    // Y ticks & labels. A linear axis of very large or small numbers shares one power of ten,
+    // shown beside the axis title.
+    let yPower = 0;
+    if (!logY) {
+      const maxAbs = Math.max(Math.abs(yMin), Math.abs(yMax));
+      if (maxAbs > 0 && (maxAbs >= 1e4 || maxAbs < 1e-2)) yPower = Math.floor(Math.log10(maxAbs));
+    }
+    const yScale = Math.pow(10, yPower);
     ctx.fillStyle = th.text;
-    ctx.font = `15px ${th.font}`;
     ctx.textAlign = 'right';
-    for (let i = 0; i <= yTicks; i++) {
-      const yv = yMax - ((yMax - yMin) * i) / yTicks;
-      const gy = y0 + (h * i) / yTicks;
+    const ySkip = Math.max(1, Math.ceil(22 / Math.max(1, h / Math.max(1, axes.yTicks.length - 1))));
+    axes.yTicks.forEach((yv, i) => {
+      const gy = mapYAxis(yv);
       ctx.beginPath();
       ctx.moveTo(x0, gy);
       ctx.lineTo(x0 + 7, gy);
       ctx.moveTo(x0 + w, gy);
       ctx.lineTo(x0 + w - 7, gy);
       ctx.stroke();
-      let txt;
-      if (panel.logY) {
-        txt = `10^${Math.round(yv)}`;
-      } else if (Math.abs(yv) < 1e-35) {
-        txt = '0';
-      } else if (Math.abs(yv) >= 1e4 || Math.abs(yv) < 1e-2) {
-        txt = yv.toExponential(1);
+      if (i % ySkip !== 0) return;
+      if (logY) {
+        this._drawPower(ctx, '10', Math.round(yv), x0 - 10, gy + 5, 15, th.font);
       } else {
-        txt = yv.toFixed(1);
+        ctx.font = `15px ${th.font}`;
+        ctx.fillText(formatTick(yv / yScale, axes.yStep / yScale), x0 - 10, gy + 5);
       }
-      ctx.fillText(txt, x0 - 10, gy + 5);
-    }
+    });
 
     // Rotated Y-axis title
-    if (panel.yLabel) {
+    if (panel.yLabel || yPower !== 0) {
       ctx.save();
-      ctx.translate(22, y0 + h / 2);
+      ctx.translate(cell.x + 24, y0 + h / 2);
       ctx.rotate(-Math.PI / 2);
       ctx.fillStyle = th.label;
-      ctx.font = `600 16px ${th.font}`;
       ctx.textAlign = 'center';
-      ctx.fillText(panel.yLabel, 0, 0);
+      ctx.font = `600 16px ${th.font}`;
+      const base = this._fitText(ctx, panel.yLabel || '', h + 40 - (yPower !== 0 ? 56 : 0));
+      if (yPower !== 0) {
+        const wLabel = ctx.measureText(base + '  ').width;
+        ctx.font = `600 16px ${th.font}`;
+        const wPow = ctx.measureText('×10').width + ctx.measureText(String(yPower)).width * 0.72 + 1;
+        const left = -(wLabel + wPow) / 2;
+        ctx.textAlign = 'left';
+        ctx.fillText(base, left, 0);
+        this._drawPower(ctx, '×10', yPower, left + wLabel, 0, 16, th.font, '600');
+      } else {
+        ctx.fillText(base, 0, 0);
+      }
       ctx.restore();
     }
 
-    // Panel title (top-left) and legend (top-right)
+    // Panel title, then the legend (laid out at the top of this method)
     ctx.font = `700 16px ${th.font}`;
     ctx.textAlign = 'left';
     ctx.fillStyle = th.label;
-    if (panel.title) ctx.fillText(panel.title, x0 + 10, y0 - 7);
+    if (titleFull) ctx.fillText(this._fitText(ctx, titleFull, inline ? w - inlineW - 14 : w - 4), x0 + 4, base.y0 - 9);
 
-    let lx = x0 + w;
-    ctx.textAlign = 'right';
     ctx.font = `600 15px ${th.font}`;
-    for (let i = panel.series.length - 1; i >= 0; i--) {
-      const s = panel.series[i];
-      if (!s.label) continue;
-      const col = s.color || th.series[s.colorIndex % th.series.length];
-      const tag = (s.dots ? '• ' : '— ') + s.label;
-      ctx.fillStyle = col;
-      ctx.fillText(tag, lx, y0 - 7);
-      lx -= ctx.measureText(tag).width + 16;
+    if (inline) {
+      let lx = x0 + w;
+      ctx.textAlign = 'right';
+      for (let i = entries.length - 1; i >= 0; i--) {
+        ctx.fillStyle = entries[i].color;
+        ctx.fillText(entries[i].text, lx, base.y0 - 9);
+        lx -= entries[i].width + 16;
+      }
+    } else {
+      ctx.textAlign = 'left';
+      legendRows.forEach((row, i) => {
+        let lx = x0 + 4;
+        for (const e of row) {
+          ctx.fillStyle = e.color;
+          ctx.fillText(this._fitText(ctx, e.text, w - 8), lx, base.y0 + 9 + i * 18);
+          lx += e.width + 16;
+        }
+      });
     }
 
-    // Interactive cursor crosshair on 2D pop-out
-    if (hoverNormX !== null && hoverNormX >= 0 && hoverNormX <= 1) {
-      const idx = Math.min(xs.length - 1, Math.max(0, Math.round(hoverNormX * (xs.length - 1))));
-      const cx = mapX(xs[idx]);
+    // Interactive cursor crosshair (pop-out windows)
+    if (hover && hover.x >= x0 && hover.x <= x0 + w && hover.y >= cell.y && hover.y <= cell.y + cell.h) {
+      const xv = xMin + ((hover.x - x0) / w) * (xMax - xMin);
       ctx.save();
       ctx.strokeStyle = isLight ? 'rgba(15,23,42,0.45)' : 'rgba(248,250,252,0.45)';
       ctx.setLineDash([4, 4]);
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(cx, y0);
-      ctx.lineTo(cx, y0 + h);
+      ctx.moveTo(hover.x, y0);
+      ctx.lineTo(hover.x, y0 + h);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      const primary = panel.series[0];
-      if (primary && primary.ys[idx] !== undefined) {
-        const val = primary.ys[idx];
-        const txt = `${xs[idx].toFixed(2)} kHz · ${Math.abs(val) < 1e-2 || Math.abs(val) > 1e4 ? val.toExponential(2) : val.toFixed(2)}`;
-        ctx.fillStyle = isLight ? 'rgba(15,23,42,0.88)' : 'rgba(15,23,42,0.92)';
-        const bw = ctx.measureText(txt).width + 18;
-        const bx = Math.min(x0 + w - bw - 4, Math.max(x0 + 4, cx + 8));
-        ctx.fillRect(bx, y0 + 6, bw, 24);
-        ctx.fillStyle = '#f8fafc';
-        ctx.textAlign = 'left';
-        ctx.font = '600 13px ui-monospace, Menlo, monospace';
-        ctx.fillText(txt, bx + 9, y0 + 22);
+      const fmt = v => (v !== 0 && (Math.abs(v) < 1e-2 || Math.abs(v) >= 1e4) ? v.toExponential(2) : v.toFixed(2));
+      const lines = [`x = ${formatTick(xv, axes.xStep / 20)}${panel.hoverUnit ? ' ' + panel.hoverUnit : ''}`];
+      for (const s of series) {
+        if (s.dots || lines.length >= 5) continue;
+        const sxs = s.xs || panel.xs || [];
+        let iBest = -1;
+        let dBest = Infinity;
+        for (let i = 0; i < sxs.length; i++) {
+          const d = Math.abs(sxs[i] - xv);
+          if (d < dBest) { dBest = d; iBest = i; }
+        }
+        if (iBest >= 0 && Number.isFinite(s.ys[iBest])) lines.push(`${s.label || 'curve'}: ${fmt(s.ys[iBest])}`);
       }
+      ctx.font = '600 13px ui-monospace, Menlo, monospace';
+      const bw = Math.max(...lines.map(t => ctx.measureText(t).width)) + 18;
+      const bh = lines.length * 17 + 8;
+      const bx = Math.min(x0 + w - bw - 4, Math.max(x0 + 4, hover.x + 10));
+      ctx.fillStyle = 'rgba(15,23,42,0.90)';
+      ctx.fillRect(bx, y0 + 6, bw, bh);
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'left';
+      lines.forEach((t, i) => ctx.fillText(t, bx + 9, y0 + 22 + i * 17));
       ctx.restore();
     }
-  }
-
-  _drawEigenInset(ctx, th, x0, y0, w, h, inset) {
-    const isLight = this.themeKey === 'xmgrace';
-    ctx.save();
-    ctx.fillStyle = isLight ? 'rgba(255,255,255,0.92)' : 'rgba(9,14,22,0.90)';
-    ctx.fillRect(x0, y0, w, h);
-
-    // Unstable right half-plane shading (Re λ > 0)
-    const zeroX = x0 + w * 0.68;
-    ctx.fillStyle = inset.isStable ? 'rgba(239,68,68,0.08)' : 'rgba(239,68,68,0.22)';
-    ctx.fillRect(zeroX, y0, x0 + w - zeroX, h);
-
-    // Stability boundary Re λ = 0
-    ctx.strokeStyle = inset.isStable ? 'rgba(148,163,184,0.6)' : '#ef4444';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(zeroX, y0);
-    ctx.lineTo(zeroX, y0 + h);
-    ctx.stroke();
-
-    // Plot mechanical eigenvalues (Im λ >= 0)
-    const mechs = inset.eigenvalues || [];
-    if (mechs.length) {
-      const fVals = mechs.map(e => Math.abs(e.im));
-      const fMin = Math.min(...fVals) - 8;
-      const fMax = Math.max(...fVals) + 8;
-      const reScale = Math.max(4000, ...mechs.map(e => Math.abs(e.re))) * 1.15;
-
-      for (const ev of mechs) {
-        const px = zeroX + (ev.re / reScale) * (w * 0.56);
-        const py = y0 + h - 18 - ((Math.abs(ev.im) - fMin) / Math.max(1, fMax - fMin)) * (h - 42);
-        const unstable = ev.re > 1e-4;
-        ctx.fillStyle = unstable ? '#ef4444' : '#34d399';
-        ctx.beginPath();
-        ctx.arc(Math.max(x0 + 6, Math.min(x0 + w - 6, px)), py, unstable ? 5.0 : 4.0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.strokeStyle = th.axis;
-    ctx.lineWidth = 1.4;
-    ctx.strokeRect(x0, y0, w, h);
-
-    ctx.fillStyle = th.label;
-    ctx.font = '700 12px ui-monospace, Menlo, monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('DRIFT EIGENVALUES λ', x0 + 8, y0 + 15);
-    ctx.fillStyle = th.text;
-    ctx.font = '11px ui-monospace, Menlo, monospace';
-    ctx.fillText('Re λ < 0', x0 + 8, y0 + h - 6);
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#f87171';
-    ctx.fillText('Re λ > 0', x0 + w - 6, y0 + h - 6);
-    ctx.restore();
   }
 }

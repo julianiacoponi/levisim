@@ -15,6 +15,7 @@ import {
   buildDarkroomBackdrop,
   buildDarkroomEnvironment,
   createOpticsMaterials,
+  syncThemeBlending,
   wavelengthToLaserColors,
 } from '../shared/optics_materials.js';
 import {
@@ -29,14 +30,16 @@ import {
   createPostAssembly,
   createUHVChamber,
   createWarningSign,
+  frontRightPropLayout,
   createWaveplateMount,
 } from '../shared/optics_bench.js';
-import { drawCavitySchematic } from '../shared/lab_common.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { drawCavitySchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const CAVITY_BOOKMARKS = {
-  bench:    { pos: [0.35, 5.9, 13.0],   target: [0.15, 1.75, -0.45] },
+  // framed so that the front edge of the table, with the schematic sticker, is in view
+  bench:    { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
   focus:    { pos: [-1.15, 2.55, 5.15], target: [-1.65, 1.88, 0.85] },
   homodyne: { pos: [5.95, 3.65, 5.65],  target: [3.45, 1.80, 0.75] },
   monitor:  { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
@@ -438,14 +441,14 @@ export class CoherentScatteringCavityScene {
     this.scene.add(this.monitor.group);
 
     // 10. Benchtop Caution / Instability Warning Sign + Clickable Laminated Schematic Sticker
-    this.warningSign = createWarningSign(this.mats, new THREE.Vector3(-4.55, 0, -3.25), 0.28);
+    // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
+    const props = frontRightPropLayout(10.6, { stickerWidth: 2.9, centreX: 1.5 });
+    this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
     this.benchSticker = createBenchSticker(this.mats, {
-      position: new THREE.Vector3(-5.15, 0.012, 3.65),
-      width: 3.10,
-      depth: 1.94,
-      title: 'COHERENT-SCATTERING CAVITY · BENCH LAYOUT (PRR 5 & 8)',
+      ...props.sticker,
+      title: 'COHERENT-SCATTERING CAVITY',
       drawSchematic: drawCavitySchematic,
     });
     this.scene.add(this.benchSticker);
@@ -606,9 +609,9 @@ export class CoherentScatteringCavityScene {
     this.diegetic.register({
       object: this.monitor.group,
       title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click to zoom camera onto monitor screen',
+      hint: 'Click a tab to switch plots, or the screen to zoom in',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
-      onClick: () => this.flyToBookmark('monitor'),
+      onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
 
     // 8. Table Schematic Sticker -> Click to open 2D schematic pop-out
@@ -640,6 +643,7 @@ export class CoherentScatteringCavityScene {
     this.currentTelemetry = telemetry;
 
     this._rebuildParticleArray(params.num_traps);
+    syncThemeBlending(this);   // beams rebuilt for a new particle count take the room's blending
 
     // Laser color & intracavity standing-wave brightness driven by |α|^2 and resonance
     const cols = wavelengthToLaserColors(params.wavelength_nm);

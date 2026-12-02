@@ -9,6 +9,7 @@ import {
 } from './cavity_physics.js';
 import { CoherentScatteringCavityScene } from './cavity_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
+import { PlotWorkspace } from '../shared/plot_workspace.js';
 
 const PRESETS = {
   quickstart_2x2: {
@@ -71,6 +72,22 @@ const PRESETS = {
   },
 };
 
+// Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
+const PLOT_CATALOG = [
+  { id: 'optical', label: 'Cavity output S_hh, S_het (shot-noise units)', short: 'Optical' },
+  { id: 'motional', label: 'Motional spectra, all axes', short: 'Motional' },
+  { id: 'motional_x', label: 'Motional spectra, x axes only', short: 'Motional x' },
+  { id: 'motional_y', label: 'Motional spectra, y axes only', short: 'Motional y' },
+  { id: 'motional_z', label: 'Motional spectra, z axes only', short: 'Motional z', hint: 'needs three axes per particle' },
+  { id: 'cross', label: 'Cross-spectrum Re S_x1y1', short: 'Cross x1y1' },
+  { id: 'eigen', label: 'Drift eigenvalues λ (stability map)', short: 'Eigenvalues' },
+];
+const DEFAULT_TABS = [
+  { panels: ['optical', 'motional'] },
+  { panels: ['cross'] },
+  { panels: ['eigen', 'motional'] },
+];
+
 const state = {
   params: {
     ...PRESETS.quickstart_2x2.params,
@@ -79,7 +96,6 @@ const state = {
     phi_deg_list: [0, 30],
     theta_deg_list: [45, 45],
   },
-  monitorView: 'combined', // 'optical' | 'motional' | 'combined' | 'cross'
   backendAvailable: false,
   usePythonBackend: false,
   activePreset: 'quickstart_2x2',
@@ -161,110 +177,120 @@ function renderPerTweezerControls() {
 
 let pendingPythonTimer = null;
 let sceneApp = null;
+let workspace = null;
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function buildMonitorPayload(spectra) {
+function buildPanels(spectra) {
   const tel = spectra.telemetry;
   const p = state.params;
   const dims = tel.dimensions || [];
   const refs = dims.length <= 6
     ? dims.map(d => ({ x: d.omega_kHz, label: `Ω${d.label}` }))
     : dims.filter((_, i) => i % 2 === 0).map(d => ({ x: d.omega_kHz, label: '' }));
+  const panels = {};
 
-  const panels = [];
+  panels.optical = {
+    title: `CAVITY OUTPUT · θ_hom = ${p.theta_hom_deg.toFixed(0)}° (shot-noise units, 1 = shot noise)`,
+    xLabel: 'ω / 2π (kHz)',
+    yLabel: 'S_opt (shot-noise units)',
+    hoverUnit: 'kHz',
+    logY: true,
+    xs: spectra.f_kHz,
+    refs,
+    floorValue: 1.0,
+    series: [
+      { ys: spectra.S_hh, label: 'S_hh (homodyne)', colorIndex: 0, fill: true },
+      { ys: spectra.S_het, label: 'S_het (heterodyne)', colorIndex: 1, dashed: true, lineWidth: 2.2 },
+    ],
+  };
 
-  if (state.monitorView === 'optical' || state.monitorView === 'combined') {
-    const optVals = [...spectra.S_hh, ...spectra.S_het].filter(v => Number.isFinite(v) && v > 0);
-    const maxOpt = optVals.length ? Math.max(...optVals) : 100;
-    const minOpt = optVals.length ? Math.min(...optVals) : 0.5;
-    const yMinOpt = Math.floor(Math.log10(Math.max(1e-3, Math.min(0.6, minOpt)))) - 0.15;
-    const yMaxOpt = Math.max(yMinOpt + 1.5, Math.ceil(Math.log10(Math.max(2.0, maxOpt))) + 0.35);
-    panels.push({
-      title: `CAVITY OPTICAL OUTPUT · θ_hom=${p.theta_hom_deg.toFixed(0)}° (Shot-Noise Units, 1 = shot noise)`,
-      xLabel: state.monitorView === 'optical' ? 'ω / 2π (kHz)' : '',
-      yLabel: 'S_opt (Shot-Noise Units)',
-      logY: true,
-      yMin: yMinOpt,
-      yMax: yMaxOpt,
-      xs: spectra.f_kHz,
-      refs,
-      floorValue: 1.0,
-      series: [
-        { ys: spectra.S_hh, label: 'S_hh (homodyne)', colorIndex: 0, fill: true },
-        { ys: spectra.S_het, label: 'S_het (heterodyne)', colorIndex: 1, dashed: true, lineWidth: 2.2 },
-      ],
-    });
+  const posLabels = Object.keys(spectra.S_pos || {});
+  const motional = (labels, title) => ({
+    title,
+    xLabel: 'ω / 2π (kHz)',
+    yLabel: 'S_qq (q²/Hz)',
+    hoverUnit: 'kHz',
+    logY: true,
+    xs: spectra.f_kHz,
+    refs,
+    series: labels.map((lbl) => ({
+      ys: spectra.S_pos[lbl],
+      label: `S_${lbl}${lbl}`,
+      colorIndex: posLabels.indexOf(lbl),
+      lineWidth: posLabels.indexOf(lbl) < 2 ? 2.6 : 2.0,
+    })),
+  });
+  if (posLabels.length) panels.motional = motional(posLabels, 'HYBRIDISED MOTIONAL SPECTRA (zero-point units)');
+  for (const axis of ['x', 'y', 'z']) {
+    const labels = posLabels.filter(lbl => lbl.startsWith(axis));
+    if (labels.length) panels[`motional_${axis}`] = motional(labels, `MOTIONAL SPECTRA · ${axis} axes (zero-point units)`);
   }
 
-  if (state.monitorView === 'motional' || state.monitorView === 'combined') {
-    const posLabels = Object.keys(spectra.S_pos || {}).slice(0, 6);
-    const allPosVals = posLabels.flatMap(k => spectra.S_pos[k]).filter(v => Number.isFinite(v) && v > 0);
-    const maxP = allPosVals.length ? Math.max(...allPosVals) : 10;
-    const minP = allPosVals.length ? Math.min(...allPosVals) : 1e-4;
-    const yMaxP = Math.ceil(Math.log10(Math.max(1e-12, maxP))) + 0.35;
-    const yMinP = Math.max(yMaxP - 7.0, Math.floor(Math.log10(Math.max(1e-16, minP))) - 0.35);
-    panels.push({
-      title: 'HYBRIDISED MOTIONAL PSDs (zpf-scaled)',
-      xLabel: 'ω / 2π (kHz)',
-      yLabel: 'S_qq (q²/Hz)',
-      logY: true,
-      yMin: yMinP,
-      yMax: yMaxP,
-      xs: spectra.f_kHz,
-      refs,
-      series: posLabels.map((lbl, idx) => ({
-        ys: spectra.S_pos[lbl],
-        label: `S_${lbl}${lbl}`,
-        colorIndex: idx,
-        lineWidth: idx < 2 ? 2.6 : 2.0,
-      })),
-    });
-  }
-
-  if (state.monitorView === 'cross') {
-    const absCross = (spectra.S_x1y1_re || []).map(v => (Number.isFinite(v) ? Math.abs(v) : 0));
-    const peakC = absCross.length ? Math.max(...absCross) : 0;
-    const maxC = Math.max(1e-6, peakC) * 1.18;
-    panels.push({
-      title: `PRR 5 CROSS-SPECTRUM · Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.248π)`,
+  if (spectra.S_x1y1_re) {
+    panels.cross = {
+      title: `CROSS-SPECTRUM Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.248π)`,
       xLabel: 'ω / 2π (kHz)',
       yLabel: 'Re S_x1y1 (q²/Hz)',
+      hoverUnit: 'kHz',
       logY: false,
       zeroLine: true,
-      yMin: -maxC,
-      yMax: maxC,
+      symmetricY: true,
       xs: spectra.f_kHz,
       refs,
-      series: [
-        { ys: spectra.S_x1y1_re, label: 'Re S_x1y1', colorIndex: 2 },
-      ],
-    });
+      series: [{ ys: spectra.S_x1y1_re, label: 'Re S_x1y1', colorIndex: 2 }],
+    };
   }
 
+  // Mechanical eigenvalues of the drift matrix in the complex plane: a mode right of Re λ = 0 grows
+  const eigs = spectra.mech_eigenvalues || [];
+  if (eigs.length) {
+    const stable = eigs.filter(e => !(e.re > 1e-4));
+    const unstable = eigs.filter(e => e.re > 1e-4);
+    const span = Math.max(1, ...eigs.map(e => Math.abs(e.re)));
+    const series = [{ xs: stable.map(e => e.re), ys: stable.map(e => Math.abs(e.im)), label: 'damped modes', color: '#34d399', dots: true }];
+    if (unstable.length) {
+      series.push({ xs: unstable.map(e => e.re), ys: unstable.map(e => Math.abs(e.im)), label: 'growing modes', color: '#ef4444', dots: true, markerSize: 5.6 });
+    }
+    panels.eigen = {
+      title: 'DRIFT EIGENVALUES λ · mechanical modes',
+      xLabel: 'Re λ (s⁻¹): growth rate',
+      yLabel: 'Im λ / 2π (kHz)',
+      logY: false,
+      // always show a strip of the unstable half-plane, so that the boundary is in view
+      xMin: -0.05 * span,
+      xMax: 0.25 * span,
+      shadeX: { from: 0, label: 'Re λ > 0: unstable' },
+      series,
+    };
+  }
+  return panels;
+}
+
+function buildBase(spectra) {
+  const tel = spectra.telemetry;
+  const p = state.params;
   const stableTxt = tel.is_stable
     ? (spectra.engine === 'python-levisim' ? 'STABLE · PYTHON' : 'STABLE')
     : `UNSTABLE (+${tel.max_growth_rate.toFixed(0)} /s)`;
   const axN = p.axes_per_trap || 2;
   const modeTag = p.mode === 'comb' ? `${p.num_traps}×${axN} COMB` : `${p.num_traps}×${axN} MultiTrap`;
-
   return {
     title: `LEVISIM · COHERENT SCATTERING CAVITY (${modeTag})`,
-    spectrogramResetKey: `${state.monitorView}|${p.mode}|${p.num_traps}|${axN}`,
+    spectrogramResetKey: `${p.mode}|${p.num_traps}|${axN}`,
     statusText: stableTxt,
     statusColor: tel.is_stable ? '#10b981' : '#ef4444',
     footer:
       `Δ/2π=${tel.delta_kHz.toFixed(0)} kHz  κ/2π=${tel.kappa_kHz.toFixed(0)} kHz  |  ` +
       `gx1=${tel.gx1_kHz.toFixed(1)} kHz  gxy=${tel.gxy1_kHz.toFixed(2)} kHz  |  ` +
       `Φ=${p.phi_sw_pi.toFixed(3)}π  φ₂=${p.phi2_deg.toFixed(0)}°  |α|²=${tel.n_cav.toExponential(1)}`,
-    panels,
-    eigenInset: {
-      eigenvalues: spectra.mech_eigenvalues,
-      isStable: tel.is_stable,
-    },
   };
+}
+
+function renderMonitor(spectra, opts = {}) {
+  workspace.render(buildBase(spectra), buildPanels(spectra), opts);
 }
 
 function updateTelemetryDOM(tel) {
@@ -313,7 +339,7 @@ function syncSlidersFromState() {
 function recomputeAndRender() {
   const spectra = computeCavitySpectraJS(state.params);
   sceneApp.syncVisuals(state.params, spectra.telemetry);
-  sceneApp.monitor.render(buildMonitorPayload(spectra));
+  renderMonitor(spectra);
   updateTelemetryDOM(spectra.telemetry);
 
   if (state.backendAvailable && state.usePythonBackend) {
@@ -327,7 +353,7 @@ function recomputeAndRender() {
         });
         if (!res.ok) return;
         const pySpectra = await res.json();
-        sceneApp.monitor.render(buildMonitorPayload(pySpectra));
+        renderMonitor(pySpectra);
         updateTelemetryDOM(pySpectra.telemetry);
       } catch (_) {
         // Stay gracefully on JS engine
@@ -384,6 +410,12 @@ function initUI() {
     onOpenSchematic: () => { if (sharedChrome) sharedChrome.openSchematic(true); },
   });
   const sharedChrome = initSharedLabChrome(sceneApp);
+  workspace = new PlotWorkspace({
+    labKey: 'coherent_scattering_cavity',
+    monitor: sceneApp.monitor,
+    catalog: PLOT_CATALOG,
+    defaultTabs: DEFAULT_TABS,
+  });
 
   const bindSlider = (id, handler) => {
     document.getElementById(id).addEventListener('input', (ev) => {
@@ -457,16 +489,11 @@ function initUI() {
       if (selAxesEl) selAxesEl.value = String(state.params.axes_per_trap);
       presetBox.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      if (key.startsWith('prr5_')) {
-        state.monitorView = 'cross';
-        document.getElementById('sel-view').value = 'cross';
-      } else if (key.startsWith('prr8_')) {
-        state.monitorView = 'optical';
-        document.getElementById('sel-view').value = 'optical';
-      } else {
-        state.monitorView = 'combined';
-        document.getElementById('sel-view').value = 'combined';
-      }
+      // bring the plot that the preset is about into view (without rearranging the user's tabs
+      // when one of them already shows it)
+      if (key.startsWith('prr5_')) workspace.focusPanels(['cross']);
+      else if (key.startsWith('prr8_')) workspace.focusPanels(['optical']);
+      else workspace.focusPanels(['optical', 'motional']);
       syncSlidersFromState();
       recomputeAndRender();
     });
@@ -484,44 +511,12 @@ function initUI() {
 
   document.getElementById('sel-chamber').addEventListener('change', (ev) => sceneApp.setChamberMode(ev.target.value));
   document.getElementById('sel-theme').addEventListener('change', (ev) => sceneApp.monitor.setTheme(ev.target.value));
-  document.getElementById('sel-view').addEventListener('change', (ev) => {
-    state.monitorView = ev.target.value;
-    recomputeAndRender();
-  });
-
   const btnMonPower = document.getElementById('btn-mon-power');
   btnMonPower.addEventListener('click', () => {
     const next = !sceneApp.monitor.powerOn;
     sceneApp.monitor.setPower(next);
     btnMonPower.classList.toggle('active', next);
     btnMonPower.textContent = next ? 'Monitor: ON' : 'Monitor: OFF';
-  });
-
-  // 2D Pop-Out Spectrum Analyzer
-  const popout = document.getElementById('popout-overlay');
-  const popoutCanvas = document.getElementById('popout-canvas');
-  const btnPopout = document.getElementById('btn-popout');
-  sceneApp.monitor.attachPopoutCanvas(popoutCanvas);
-
-  const togglePopout = (force) => {
-    const open = force !== undefined ? force : !popout.classList.contains('open');
-    popout.classList.toggle('open', open);
-    btnPopout.classList.toggle('active', open);
-    if (open) recomputeAndRender();
-  };
-  btnPopout.addEventListener('click', () => togglePopout());
-  document.getElementById('btn-popout-close').addEventListener('click', () => togglePopout(false));
-
-  popoutCanvas.addEventListener('mousemove', (ev) => {
-    const rect = popoutCanvas.getBoundingClientRect();
-    const px = ((ev.clientX - rect.left) / rect.width) * popoutCanvas.width;
-    const norm = (px - 94) / (popoutCanvas.width - 120);
-    sceneApp.monitor.hoverNormX = norm >= 0 && norm <= 1 ? norm : null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
-  });
-  popoutCanvas.addEventListener('mouseleave', () => {
-    sceneApp.monitor.hoverNormX = null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
   });
 
   const drawer = document.getElementById('drawer');
@@ -531,7 +526,7 @@ function initUI() {
     btnDrawer.classList.toggle('active', !collapsed);
   });
 
-  window.__LEVISIM_CAVITY__ = { state, sceneApp, recomputeAndRender };
+  window.__LEVISIM_CAVITY__ = { state, workspace, sceneApp, recomputeAndRender };
 
   ensurePerTweezerArrays();
   renderPerTweezerControls();

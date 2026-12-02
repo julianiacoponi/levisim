@@ -8,6 +8,8 @@
  *     and one-sided secular + micromotion sideband PSDs.
  */
 
+import { resonanceGrid } from '../shared/frequency_grid.js';
+
 export const PI = Math.PI;
 export const E_CHARGE = 1.602176634e-19;
 export const KB = 1.380649e-23;
@@ -214,10 +216,21 @@ export function computePaulSpectraJS(rawParams = {}) {
 
   // Dynamic frequency grid spanning secular frequencies + first RF micromotion sidebands
   const fSecKHz = omegaSec.map(w => w / KHZ);
-  const fMinKHz = 0.05;
+  // the window starts below the slowest secular line, however slow a weak trap makes it
+  const slowest = Math.min(...fSecKHz.filter(f => f > 0), Infinity);
+  const fMinKHz = Math.min(0.05, 0.3 * slowest);
   const fMaxKHz = Math.max(p.f_rf_kHz * 1.35, Math.max(...fSecKHz) * 2.2);
-  const N = Math.max(64, Math.round(p.num_points));
-  const f_kHz = new Array(N);
+  // uniform grid plus points packed around each secular line and its two micromotion sidebands
+  const resonances = [];
+  for (let j = 0; j < 3; j++) {
+    const fs = fSecKHz[j];
+    if (!(fs > 0)) continue;
+    resonances.push([fs, GammaEff / KHZ]);
+    resonances.push([Math.abs(p.f_rf_kHz - fs), (1.5 * GammaEff) / KHZ]);
+    resonances.push([p.f_rf_kHz + fs, (1.5 * GammaEff) / KHZ]);
+  }
+  const f_kHz = resonanceGrid(fMinKHz, fMaxKHz, p.num_points, resonances);
+  const N = f_kHz.length;
   const Sxx = new Array(N);
   const Syy = new Array(N);
   const Szz = new Array(N);
@@ -226,9 +239,7 @@ export function computePaulSpectraJS(rawParams = {}) {
   const lorentz = (w, w0, g) => 1.0 / ((w0 * w0 - w * w) ** 2 + (w * g) ** 2);
 
   for (let i = 0; i < N; i++) {
-    const fk = fMinKHz + ((fMaxKHz - fMinKHz) * i) / (N - 1);
-    const w = fk * KHZ;
-    f_kHz[i] = fk;
+    const w = f_kHz[i] * KHZ;
     const out = [0, 0, 0];
     for (let j = 0; j < 3; j++) {
       const w0 = omegaSec[j];

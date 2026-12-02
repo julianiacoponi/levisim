@@ -40,12 +40,7 @@
         <option value="cutaway">Chamber: Cutaway</option>
         <option value="open">Chamber: Open Focus</option>
       </select>
-      <select id="sel-view" class="pill-select" title="Monitor Spectra">
-        <option value="motional" selected>Plots: Motional + Cxy</option>
-        <option value="optical">Plots: Optical (Shot-Noise Units)</option>
-        <option value="both">Plots: Motional + Optical</option>
-        <option value="traces">Plots: Live Traces x(t), y(t)</option>
-      </select>
+      <button id="btn-plots" class="pill-btn">Plots ▾</button>
       <button id="btn-traces" class="pill-btn">Traces: OFF</button>
       <select id="sel-theme" class="pill-select" title="Monitor Screen Theme">
         <option value="rf" selected>Screen: RF Analyzer</option>
@@ -54,7 +49,7 @@
       </select>
       <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
       <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
-      <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
       <span id="engine-badge" class="engine-badge">60 FPS JS</span>
@@ -217,15 +212,6 @@
   </aside>
 
   <!-- 2D Pop-Out Spectrum Analyzer Dock -->
-  <div id="popout-overlay" class="popout-overlay">
-    <div class="popout-bar">
-      <span>2D SPECTRUM ANALYZER · Hover plot for exact readout</span>
-      <button id="btn-popout-close" class="pill-btn">Close</button>
-    </div>
-    <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
-  </div>
-
-  <!-- 2D Bench Schematic Pop-Out -->
   <div id="schematic-popout" class="popout-overlay">
     <div class="popout-bar">
       <span>OPTICAL BENCH SCHEMATIC · Free-Space Tweezer (PRR 6)</span>
@@ -239,7 +225,7 @@
   <div class="hint-bar">
     <span><strong>Drag bench optics:</strong> Laser power · &lambda;/2 waveplate · 4-electrode &psi; ring · Vacuum gauge · Feedback box</span>
     <span>|</span>
-    <span><strong>Click monitor</strong> to zoom in</span>
+    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
   </div>
 
   <script type="module" src="./app.js"></script>

@@ -509,6 +509,28 @@ def compute_cavity_spectra(params: dict) -> dict:
     }
 
 
+_RESONANCE_GRID_OFFSETS = (0, 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256)
+
+
+def _resonance_grid(f_min: float, f_max: float, num_points: int, resonances) -> np.ndarray:
+    """
+    Uniform frequency grid with extra points packed around each (f0, width) resonance, so that a
+    line far narrower than the grid spacing is still sampled at its peak; the same construction as
+    ``resonanceGrid`` in ``static/shared/frequency_grid.js``
+    [same unit as the arguments]
+    """
+    grid = list(np.linspace(f_min, f_max, max(64, int(round(num_points)))))
+    for f0, width in resonances:
+        if not (f0 > 0 and width > 0):
+            continue
+        for k in _RESONANCE_GRID_OFFSETS:
+            for sign in ((1,) if k == 0 else (-1, 1)):
+                f = f0 + sign * k * width
+                if f_min < f < f_max:
+                    grid.append(f)
+    return np.sort(np.asarray(grid, dtype=float))
+
+
 def compute_paul_spectra(params: dict) -> dict:
     """
     Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies,
@@ -595,9 +617,19 @@ def compute_paul_spectra(params: dict) -> dict:
     x_mm_amp = 0.5 * abs(q_list[0]) * abs(x_eq_stray)
 
     f_sec_kHz = [w / kHz for w in omega_sec]
-    f_min_kHz = 0.05
+    # the window starts below the slowest secular line, however slow a weak trap makes it
+    slowest = min([f for f in f_sec_kHz if f > 0], default=np.inf)
+    f_min_kHz = min(0.05, 0.3 * slowest)
     f_max_kHz = max(f_rf_kHz * 1.35, max(f_sec_kHz) * 2.2)
-    f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
+    # uniform grid plus points packed around each secular line and its two micromotion sidebands
+    resonances = []
+    for f_s in f_sec_kHz:
+        if not f_s > 0:
+            continue
+        resonances.append((f_s, Gamma_eff / kHz))
+        resonances.append((abs(f_rf_kHz - f_s), 1.5 * Gamma_eff / kHz))
+        resonances.append((f_rf_kHz + f_s, 1.5 * Gamma_eff / kHz))
+    f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, resonances)
     ω = f_kHz * kHz
     floor = 1e-26
 
@@ -643,12 +675,19 @@ def compute_paul_spectra(params: dict) -> dict:
 def compute_magnetic_spectra(params: dict) -> dict:
     """
     Computes diamagnetic levitation equilibrium, trap stiffness/frequencies, potential well,
-    and gas + eddy-current damped PSDs via ``MagneticTrap`` and ``LocalFieldExpansion``.
+    and gas + eddy-current damped PSDs via ``MagneticTrap``.
+
+    ``field_model='quadrupole'`` (default) is the axisymmetric linear quadrupole
+    B = (b'x, -2b'y, b'z) + B0 ẑ (``LocalFieldExpansion``). ``field_model='multipole'`` is the
+    pole-piece magneto-gravitational trap of Hsu et al., Sci. Rep. 6, 30125 (2016) and Slezak et al.,
+    New J. Phys. 20, 063028 (2018): the (2,-2), (3,1) and (4,-4) solid harmonics of ``MultipoleField``
+    with reference radius r0 = ``gap_mm``, the quadrupole gradient at the field zero ``b_grad_T_m``
+    and the higher coefficients given as ratios ``a3_over_a2``, ``a4_over_a2``.
     """
     from levisim.core.constants import kB, m_air
     from levisim.core.units import mm
     from levisim.physics.fields.magnetic import MagneticTrap
-    from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
+    from levisim.physics.fields.magnetic_sources import LocalFieldExpansion, MultipoleField
     from levisim.physics.material import Material
     from levisim.physics.particle import Sphere
 
@@ -662,13 +701,22 @@ def compute_magnetic_spectra(params: dict) -> dict:
     if mat_key not in mat_table:
         raise ValueError(f'Unknown material {mat_key!r}')
     mat_name, rho, chi_m, sigma = mat_table[mat_key]
+    if params.get('rho_kg_m3') is not None:
+        rho = _float_param(params, 'rho_kg_m3', rho, min_value=100.0, max_value=30_000.0)
 
-    bp = _float_param(params, 'b_grad_T_m', 380.0, min_value=1.0, max_value=10_000.0)
+    field_model = str(params.get('field_model', 'quadrupole')).lower()
+    if field_model not in ('quadrupole', 'multipole'):
+        raise ValueError(f'Unknown field_model {field_model!r}')
+    multipole = field_model == 'multipole'
+
+    bp = _float_param(params, 'b_grad_T_m', 380.0, min_value=1.0, max_value=50_000.0)
     B0 = _float_param(params, 'B0_T', 0.0, min_value=-20.0, max_value=20.0)
-    gap_mm = _float_param(params, 'gap_mm', 1.0, min_value=0.05, max_value=20.0)
+    gap_mm = _float_param(params, 'gap_mm', 1.0, min_value=0.01, max_value=20.0)
+    a3_over_a2 = _float_param(params, 'a3_over_a2', 0.0, min_value=-10.0, max_value=10.0)
+    a4_over_a2 = _float_param(params, 'a4_over_a2', 0.0, min_value=-10.0, max_value=10.0)
     radius_um = _float_param(params, 'radius_um', 5.0, min_value=0.05, max_value=500.0)
     gravity_g = _float_param(params, 'gravity_g', 1.0, min_value=0.0, max_value=10.0)
-    pressure_mbar = _float_param(params, 'pressure_mbar', 1e-4, min_value=1e-11, max_value=10.0)
+    pressure_mbar = _float_param(params, 'pressure_mbar', 1e-4, min_value=1e-12, max_value=10.0)
     temperature_K = _float_param(params, 'temperature_K', 300.0, min_value=1.0, max_value=1000.0)
     shape_corr = bool(params.get('shape_correction', True))
     eddy_on = bool(params.get('eddy_damping', True))
@@ -676,37 +724,115 @@ def compute_magnetic_spectra(params: dict) -> dict:
 
     mat = Material(mat_name, ρ=rho, χ_m=chi_m)
     particle = Sphere(r=radius_um * μm, material=mat)
-    source = LocalFieldExpansion(B0=(0.0, 0.0, B0), gradient=np.diag([bp, -2.0 * bp, bp]))
-    mag_trap = MagneticTrap(source, shape_correction=shape_corr)
-
-    K = mag_trap.stiffness((0.0, 0.0, 0.0), particle)
-    kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
     m = float(particle.m)
-    wx, wy, wz = float(np.sqrt(kx / m)), float(np.sqrt(ky / m)), float(np.sqrt(kz / m))
-
     g_acc = gravity_g * 9.80665
     d_gap = gap_mm * mm
-    y_eq = -(m * g_acc) / ky
-    lev_margin = (ky * d_gap) / (m * g_acc) if g_acc > 0 else 999.0
-    is_lev = abs(y_eq) < d_gap
-    clearance = max(0.0, d_gap - abs(y_eq))
-    trap_depth_K = (0.5 * ky * clearance ** 2 / kB) if is_lev else 0.0
+    weight = m * g_acc
+
+    if not multipole:
+        source = LocalFieldExpansion(B0=(0.0, 0.0, B0), gradient=np.diag([bp, -2.0 * bp, bp]))
+        mag_trap = MagneticTrap(source, shape_correction=shape_corr)
+        K = mag_trap.stiffness((0.0, 0.0, 0.0), particle)
+        kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+        y_eq = -(m * g_acc) / ky
+        lev_margin = (ky * d_gap) / (m * g_acc) if g_acc > 0 else 999.0
+        is_lev = abs(y_eq) < d_gap
+        clearance = max(0.0, d_gap - abs(y_eq))
+        trap_depth_J = (0.5 * ky * clearance ** 2) if is_lev else 0.0
+        grad_eq = 2.0 * bp
+        B_eq = float(np.hypot(2.0 * bp * y_eq, B0))
+
+        def potential_of(y):
+            return 0.5 * ky * y ** 2 + m * g_acc * y
+
+        def field_of(y):
+            return np.hypot(2.0 * bp * y, B0)
+    else:
+        # the quadrupole gradient at the field zero is ¼ √(15/π) |a2| / r0
+        a2 = -(bp * d_gap) / (np.sqrt(15.0 / np.pi) / 4.0)
+        source = MultipoleField({(2, -2): a2, (3, 1): a2 * a3_over_a2, (4, -4): a2 * a4_over_a2}, r0=d_gap)
+        mag_trap = MagneticTrap(source, shape_correction=shape_corr)
+
+        def at(y):
+            return np.array([0.0, float(y), 0.0])
+
+        # U is even in x and in z, so the equilibrium is on the vertical axis: Newton's method on
+        # F_y(y) = F_magnetic,y - m g = 0 with the exact stiffness, started just below the field zero
+        y_eq = -1.0 * μm if g_acc > 0 else 0.0
+        converged = g_acc == 0
+        for _ in range(80 if g_acc > 0 else 0):
+            F_y = float(mag_trap.force(at(y_eq), 0.0, particle)[1]) - weight
+            K_yy = float(mag_trap.stiffness(at(y_eq), particle)[1, 1])
+            if not K_yy > 0:
+                break
+            step = F_y / K_yy
+            y_eq += step
+            if not np.isfinite(y_eq) or abs(y_eq) > 4.0 * d_gap:
+                break
+            if abs(step) < 1e-15 * d_gap:
+                converged = True
+                break
+        K = mag_trap.stiffness(at(y_eq), particle)
+        kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+
+        def potential_of(y):
+            return np.array([mag_trap.potential(at(yi), particle) for yi in np.atleast_1d(y)]) + weight * np.atleast_1d(y)
+
+        def field_of(y):
+            return np.array([np.linalg.norm(source.B(at(yi))) for yi in np.atleast_1d(y)])
+
+        B_vec = source.B(at(y_eq))
+        B_eq = float(np.linalg.norm(B_vec))
+        # ∂|B|/∂y at the equilibrium
+        grad_eq = float(abs(B_vec @ source.gradB(at(y_eq))[:, 1]) / B_eq) if B_eq > 0 else bp
+
+        # levitation margin as in magnetic_trap_report: the largest upward magnetic force within ± r0
+        # of the equilibrium on the vertical line through it, over the weight
+        F_up = [float(mag_trap.force(at(y_eq + s), 0.0, particle)[1]) for s in np.linspace(-d_gap, d_gap, 801)]
+        lev_margin = float(max(0.0, np.nanmax(F_up)) / weight) if weight > 0 else 999.0
+        is_lev = bool(converged and kx > 0 and ky > 0 and kz > 0 and abs(y_eq) < d_gap)
+
+        # trap depth: the lowest barrier along the six axis rays from the equilibrium to the pole distance
+        trap_depth_J = 0.0
+        if is_lev:
+            r_eq = at(y_eq)
+            U0 = mag_trap.potential(r_eq, particle) + weight * y_eq
+            lowest = np.inf
+            for e in (np.eye(3)[0], -np.eye(3)[0], np.eye(3)[1], -np.eye(3)[1], np.eye(3)[2], -np.eye(3)[2]):
+                barrier = 0.0
+                for i in range(1, 65):
+                    r = r_eq + (i / 64.0) * d_gap * e
+                    barrier = max(barrier, mag_trap.potential(r, particle) + weight * r[1] - U0)
+                lowest = min(lowest, barrier)
+            trap_depth_J = max(0.0, float(lowest))
+
+    trap_depth_K = trap_depth_J / kB
+    wx = float(np.sqrt(kx / m)) if kx > 0 else 0.0
+    wy = float(np.sqrt(ky / m)) if ky > 0 else 0.0
+    wz = float(np.sqrt(kz / m)) if kz > 0 else 0.0
 
     r = radius_um * μm
     Pgas = pressure_mbar * mbar
     vth = 500.0
     Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (rho * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
     eddy_fac = (sigma * r * r) / (5.0 * rho) if (eddy_on and sigma > 0) else 0.0
-    Gamma_eddy_x = eddy_fac * bp ** 2
-    Gamma_eddy_y = eddy_fac * (2.0 * bp) ** 2
+    grad_x = grad_eq if multipole else bp
+    grad_y = grad_eq if multipole else 2.0 * bp
+    Gamma_eddy_x = eddy_fac * grad_x ** 2
+    Gamma_eddy_y = eddy_fac * grad_y ** 2
+    Gamma_eddy_z = 0.0 if multipole else Gamma_eddy_x
+    # the plotted lines are never narrower than 0.05 Hz (see magnetic_physics.js)
     Gx = max(Gamma_gas + Gamma_eddy_x, 0.05 * Hz)
     Gy = max(Gamma_gas + Gamma_eddy_y, 0.05 * Hz)
-    Gz = Gx
+    Gz = max(Gamma_gas + Gamma_eddy_z, 0.05 * Hz)
 
     fx_Hz, fy_Hz, fz_Hz = wx / Hz, wy / Hz, wz / Hz
-    f_min_Hz = max(0.2, fx_Hz * 0.15)
-    f_max_Hz = max(20.0, fy_Hz * 1.85)
-    f_Hz = np.linspace(f_min_Hz, f_max_Hz, num_points)
+    positive = [f for f in (fx_Hz, fy_Hz, fz_Hz) if f > 0]
+    f_low = min(positive) if positive else 1.0
+    f_high = max(positive) if positive else 10.0
+    f_min_Hz = max(0.05, f_low * 0.15) if multipole else max(0.2, fx_Hz * 0.15)
+    f_max_Hz = max(20.0, f_high * 1.85) if multipole else max(20.0, fy_Hz * 1.85)
+    f_Hz = _resonance_grid(f_min_Hz, f_max_Hz, num_points, [(fx_Hz, Gx / Hz), (fy_Hz, Gy / Hz), (fz_Hz, Gz / Hz)])
     ω = f_Hz * Hz
     floor = 1e-24
 
@@ -714,10 +840,10 @@ def compute_magnetic_spectra(params: dict) -> dict:
     Syy = (4.0 * m * kB * temperature_K * Gy / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
     Szz = (4.0 * m * kB * temperature_K * Gz / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
 
-    y_grid = np.linspace(-d_gap, d_gap, 120)
-    u_min = 0.5 * ky * y_eq ** 2 + m * g_acc * y_eq
-    U_K = (0.5 * ky * y_grid ** 2 + m * g_acc * y_grid - u_min) / kB
-    B_T = np.hypot(2.0 * bp * y_grid, B0)
+    y_grid = np.linspace(-d_gap, d_gap, 121)
+    u_min = float(np.atleast_1d(potential_of(y_eq))[0])
+    U_K = (np.atleast_1d(potential_of(y_grid)) - u_min) / kB
+    B_T = np.atleast_1d(field_of(y_grid))
     chi_eff = float(mag_trap.body_susceptibility(particle)[0, 0])
 
     return {
@@ -733,6 +859,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
             'y_eq_mm': float(y_eq / mm),
         },
         'telemetry': {
+            'field_model': field_model,
             'is_levitated': bool(is_lev),
             'levitation_margin': float(lev_margin),
             'y_eq_um': float(y_eq * 1e6),
@@ -740,10 +867,13 @@ def compute_magnetic_spectra(params: dict) -> dict:
             'fx_Hz': float(fx_Hz),
             'fy_Hz': float(fy_Hz),
             'fz_Hz': float(fz_Hz),
+            'B_eq_T': float(B_eq),
+            'grad_eq_T_m': float(grad_eq),
             'gamma_gas_Hz': float(Gamma_gas / Hz),
             'gamma_eddy_y_Hz': float(Gamma_eddy_y / Hz),
             'chi_eff': chi_eff,
             'mass_ng': float(m * 1e12),
+            'mass_kg': float(m),
             'material_name': mat_name,
         },
     }

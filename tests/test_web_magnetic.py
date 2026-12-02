@@ -12,6 +12,24 @@ from levisim.web.server import STATIC_DIR, compute_magnetic_spectra, dispatch_re
 NODE = shutil.which('node')
 MAGNETIC_JS = STATIC_DIR / 'magnetic_trap' / 'magnetic_physics.js'
 
+# the gradient of the quadrupole term at the field zero is ¼ √(15/π) |a2| / r0
+_QUAD = np.sqrt(15.0 / np.pi) / 4.0
+
+
+def _pole_piece_trap(a2, a3, a4, r0_um):
+    return {'field_model': 'multipole', 'b_grad_T_m': _QUAD * abs(a2) / (r0_um * 1e-6), 'gap_mm': r0_um * 1e-3,
+            'a3_over_a2': a3 / a2, 'a4_over_a2': a4 / a2}
+
+
+# Slezak et al., New J. Phys. 20, 063028 (2018): silica, diameter 1.54 μm, (59.6, 96.9, 7.01) Hz; the
+# coefficients are the fit of notebooks/papers/magnetic_and_superconducting/2018_slezak_..._njp.ipynb
+SLEZAK_2018 = {'material': 'silica', **_pole_piece_trap(-0.79363, 0.007238, 0.22319, 75.0), 'radius_um': 0.77,
+               'rho_kg_m3': 2200.0, 'temperature_K': 295.0, 'shape_correction': False,
+               'pressure_mbar': 1.33322e-4, 'num_points': 64}
+# Hsu et al., Sci. Rep. 6, 30125 (2016): published a2, a3, a4 at y0 = 75 μm, 28 pg nanodiamond cluster
+HSU_2016 = {'material': 'diamond', **_pole_piece_trap(-1.3, 0.018, 0.72, 75.0), 'radius_um': 1.24,
+            'temperature_K': 295.0, 'shape_correction': False, 'pressure_mbar': 7e-8, 'num_points': 64}
+
 
 def _run_js_magnetic(params: dict) -> dict:
     script = f"""
@@ -33,6 +51,10 @@ def _run_js_magnetic(params: dict) -> dict:
         {'material': 'silica', 'b_grad_T_m': 1450.0, 'gap_mm': 0.6, 'radius_um': 3.0, 'num_points': 64},
         {'material': 'bismuth', 'b_grad_T_m': 800.0, 'gap_mm': 1.0, 'radius_um': 5.0, 'num_points': 64},
         {'material': 'graphite', 'b_grad_T_m': 90.0, 'gap_mm': 1.0, 'radius_um': 5.0, 'num_points': 64},
+        SLEZAK_2018,
+        {**SLEZAK_2018, 'gravity_g': 0.4, 'shape_correction': True, 'pressure_mbar': 2.7e-10},
+        HSU_2016,
+        {**HSU_2016, 'material': 'bismuth', 'radius_um': 3.0, 'gap_mm': 0.2, 'b_grad_T_m': 3000.0},
     ],
 )
 def test_js_magnetic_matches_python_magnetic_trap(params):
@@ -46,6 +68,13 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     # rtol=1e-7 accommodates the ~5.5e-10..1.1e-9 CODATA 2018 vs 2022 μ0 shift across scipy 1.13–1.17
     assert js_res['telemetry']['fx_Hz'] == pytest.approx(py_res['telemetry']['fx_Hz'], rel=1e-7)
     assert js_res['telemetry']['fy_Hz'] == pytest.approx(py_res['telemetry']['fy_Hz'], rel=1e-7)
+    assert js_res['telemetry']['fz_Hz'] == pytest.approx(py_res['telemetry']['fz_Hz'], rel=1e-7)
+    assert js_res['telemetry']['levitation_margin'] == pytest.approx(py_res['telemetry']['levitation_margin'], rel=1e-7)
+    assert js_res['telemetry']['B_eq_T'] == pytest.approx(py_res['telemetry']['B_eq_T'], rel=1e-7, abs=1e-15)
+    assert len(js_res['f_Hz']) == len(py_res['f_Hz'])
+    assert np.allclose(js_res['f_Hz'], py_res['f_Hz'], rtol=1e-9)
+    assert np.allclose(js_res['Szz'], py_res['Szz'], rtol=1e-7, atol=1e-30)
+    assert np.allclose(js_res['potential']['B_T'], py_res['potential']['B_T'], rtol=1e-7, atol=1e-12)
     assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-7)
     assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-7, abs=1e-12)
     assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12)
@@ -67,3 +96,48 @@ def test_magnetic_dispatch_routes():
     data = json.loads(body.decode('utf-8'))
     assert data['engine'] == 'python-levisim'
     assert data['telemetry']['is_levitated'] is True
+
+
+def test_slezak_2018_preset_gives_the_measured_frequencies():
+    """The pole-piece model with the notebook's fit returns Slezak et al.'s (59.6, 96.9, 7.01) Hz."""
+    tel = compute_magnetic_spectra(SLEZAK_2018)['telemetry']
+    assert tel['field_model'] == 'multipole' and tel['is_levitated'] is True
+    assert (tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']) == pytest.approx((59.6, 96.9, 7.01), rel=2e-5)
+    # the numbers of the notebook's report for the same field
+    assert tel['y_eq_um'] == pytest.approx(-46.6918, abs=2e-3)
+    assert tel['B_eq_T'] == pytest.approx(0.3032, abs=1e-4)
+    assert tel['grad_eq_T_m'] == pytest.approx(7928, rel=1e-3)
+    assert tel['levitation_margin'] == pytest.approx(11.03, abs=0.01)
+    assert tel['trap_depth_K'] == pytest.approx(1675, rel=2e-3)
+    # the frequencies of a magneto-gravitational trap do not depend on the particle size (Hsu Eq. (7))
+    bigger = compute_magnetic_spectra({**SLEZAK_2018, 'radius_um': 2.0})['telemetry']
+    assert bigger['fy_Hz'] == pytest.approx(tel['fy_Hz'], rel=1e-9)
+
+
+def test_hsu_2016_preset_matches_the_published_trap():
+    """Published coefficients give (104, 130, 9.6) Hz and y_eq = -19 μm within their two-figure rounding."""
+    res = compute_magnetic_spectra(HSU_2016)
+    tel = res['telemetry']
+    assert (tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']) == pytest.approx((104.0, 130.0, 9.6), rel=0.025)
+    assert tel['y_eq_um'] == pytest.approx(-19.0, abs=0.2)
+    assert tel['B_eq_T'] == pytest.approx(0.2, abs=0.02)
+    assert tel['mass_kg'] == pytest.approx(28e-15, rel=0.01)   # the paper's 28 pg
+
+
+def test_narrow_lines_are_sampled_at_their_peak():
+    """In ultra-high vacuum the three lines are far narrower than the uniform grid, yet reach full height."""
+    res = compute_magnetic_spectra({**SLEZAK_2018, 'pressure_mbar': 2.7e-10, 'num_points': 300})
+    f = np.array(res['f_Hz'])
+    for key, f0 in (('Sxx', res['telemetry']['fx_Hz']), ('Syy', res['telemetry']['fy_Hz']), ('Szz', res['telemetry']['fz_Hz'])):
+        S = np.array(res[key])
+        assert abs(f[np.argmax(S)] - f0) < 0.02          # the maximum sits on the line (display width 0.05 Hz)
+        assert S.max() / np.median(S) > 1e4
+
+
+def test_magnetic_lab_presets_cite_their_papers():
+    app = (STATIC_DIR / 'magnetic_trap' / 'app.js').read_text(encoding='utf-8')
+    assert "ref: 'Slezak 2018'" in app and "ref: 'Hsu 2016'" in app
+    assert 'multipoleField(-0.79363, 0.007238, 0.22319, 75.0)' in app
+    assert 'multipoleField(-1.3, 0.018, 0.72, 75.0)' in app
+    assert 'doi:10.1088/1367-2630/aacac1' in app and 'doi:10.1038/srep30125' in app
+    assert "params: { ...PRESETS.slezak_thermal.params }" in app   # the lab opens on the paper's trap

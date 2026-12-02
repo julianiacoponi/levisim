@@ -26,12 +26,15 @@ import {
   createPostAssembly,
   createUHVChamber,
   createWarningSign,
+  frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { drawTwoToneSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWO_TONE_BOOKMARKS = {
-  bench:   { pos: [0.35, 5.9, 13.0],   target: [0.15, 1.75, -0.45] },
+  // framed so that the front edge of the table, with the schematic sticker, is in view
+  bench:   { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
   focus:   { pos: [-1.05, 2.55, 4.95], target: [-1.55, 1.88, 0.85] },
   monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
 };
@@ -39,69 +42,6 @@ export const TWO_TONE_BOOKMARKS = {
 const CAV_X = -1.55;
 const CAV_Y = 1.88;
 const CAV_Z = 0.85;
-
-function drawTwoToneSchematic(ctx, W, H, info = {}) {
-  const cy = 330;
-  // Red & Blue AOM tone boxes on left
-  ctx.fillStyle = '#fee2e2'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 3;
-  ctx.fillRect(42, cy - 115, 155, 68); ctx.strokeRect(42, cy - 115, 155, 68);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 15px Arial, Helvetica, sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText('RED TONE (Δ_−)', 119, cy - 84);
-  ctx.font = '600 13px Arial, Helvetica, sans-serif'; ctx.fillText('−Ω̄ cooling (G_−)', 119, cy - 62);
-
-  ctx.fillStyle = '#dbeafe'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 3;
-  ctx.fillRect(42, cy + 46, 155, 68); ctx.strokeRect(42, cy + 46, 155, 68);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 15px Arial, Helvetica, sans-serif';
-  ctx.fillText('BLUE TONE (Δ_+)', 119, cy + 77);
-  ctx.font = '600 13px Arial, Helvetica, sans-serif'; ctx.fillText(`+Ω̄ squeezing (G_+/G_−=${info.ratio || '0.45'})`, 119, cy + 99);
-
-  // Combiner PBS
-  ctx.fillStyle = '#e0f2fe'; ctx.strokeStyle = '#1d4ed8'; ctx.lineWidth = 3;
-  ctx.fillRect(245, cy - 26, 52, 52); ctx.strokeRect(245, cy - 26, 52, 52);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 14px Arial, Helvetica, sans-serif';
-  ctx.fillText('PBS', 271, cy + 5);
-
-  // Beams
-  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(197, cy - 81); ctx.lineTo(271, cy - 81); ctx.lineTo(271, cy - 26); ctx.stroke();
-  ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(197, cy + 80); ctx.lineTo(271, cy + 80); ctx.lineTo(271, cy + 26); ctx.stroke();
-  ctx.strokeStyle = '#9333ea'; ctx.lineWidth = 5;
-  ctx.beginPath(); ctx.moveTo(297, cy); ctx.lineTo(480, cy); ctx.stroke();
-
-  // UHV Cavity + Entangled Bead
-  ctx.save();
-  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
-  ctx.strokeRect(360, 185, 290, 290);
-  ctx.restore();
-  ctx.fillStyle = '#334155'; ctx.font = '700 15px Arial, Helvetica, sans-serif';
-  ctx.fillText(`CAVITY (C = ${info.C || '8.0'}) · BOGOLIUBOV COOLING`, 505, 212);
-
-  // Entangled squeezing ellipse
-  ctx.save();
-  ctx.translate(505, cy); ctx.rotate(-Math.PI / 4);
-  ctx.fillStyle = info.entangled ? 'rgba(16, 185, 129, 0.25)' : 'rgba(148, 163, 184, 0.25)';
-  ctx.strokeStyle = info.entangled ? '#059669' : '#64748b';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.ellipse(0, 0, 58, 22, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.restore();
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`E_N = ${info.E_N || '0.00'} · ν̃_− = ${info.nu || '1.00'}`, 505, cy + 68);
-
-  // Right status box
-  ctx.fillStyle = info.entangled ? '#dcfce7' : '#f1f5f9';
-  ctx.strokeStyle = info.entangled ? '#15803d' : '#475569';
-  ctx.lineWidth = 3;
-  ctx.fillRect(700, cy - 46, 260, 92); ctx.strokeRect(700, cy - 46, 260, 92);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 16px Arial, Helvetica, sans-serif';
-  ctx.fillText('TWO-MODE GAUSSIAN STATE', 830, cy - 12);
-  ctx.font = '700 15px Arial, Helvetica, sans-serif';
-  ctx.fillStyle = info.entangled ? '#059669' : '#475569';
-  ctx.fillText(info.status || 'ENTANGLED', 830, cy + 20);
-
-  ctx.fillStyle = '#475569'; ctx.font = '600 15px Arial, Helvetica, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('levisim · Two-Tone Coherent-Scattering Entanglement (Deplano 2025 / RWA Lyapunov)', 48, 594);
-}
 
 export class TwoToneEntanglementScene {
   constructor(container, tooltipEl, callbacks) {
@@ -272,13 +212,14 @@ export class TwoToneEntanglementScene {
     });
     this.scene.add(this.monitor.group);
 
-    this.warningSign = createWarningSign(this.mats, new THREE.Vector3(-4.55, 0, -3.25), 0.28);
+    // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
+    const props = frontRightPropLayout(10.8);
+    this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
     this.benchSticker = createBenchSticker(this.mats, {
-      position: new THREE.Vector3(-4.85, 0.012, 3.65),
-      width: 3.10, depth: 1.94,
-      title: 'TWO-TONE ENTANGLEMENT · BENCH LAYOUT',
+      ...props.sticker,
+      title: 'TWO-TONE ENTANGLEMENT',
       drawSchematic: drawTwoToneSchematic,
     });
     this.scene.add(this.benchSticker);
@@ -305,9 +246,9 @@ export class TwoToneEntanglementScene {
     this.diegetic.register({
       object: this.monitor.group,
       title: 'In-Game Entanglement Analyzer',
-      hint: 'Click to zoom camera onto monitor screen',
+      hint: 'Click a tab to switch plots, or the screen to zoom in',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
-      onClick: () => this.flyToBookmark('monitor'),
+      onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
 
     this.diegetic.register({

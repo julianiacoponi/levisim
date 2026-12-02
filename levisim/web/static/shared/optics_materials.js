@@ -23,7 +23,7 @@ export function makeBreadboardTextures(variant = 'anodized', repeatX = 3.6, repe
   const gB = cBump.getContext('2d');
 
   const isSilver = variant === 'silver';
-  const baseHex = isSilver ? '#b8c1cc' : '#141820';
+  const baseHex = isSilver ? '#a6aaaf' : '#141820';
   const baseRough = isSilver ? 84 : 92;
 
   gC.fillStyle = baseHex;
@@ -50,7 +50,7 @@ export function makeBreadboardTextures(variant = 'anodized', repeatX = 3.6, repe
     for (let y = step / 2; y < size; y += step) {
       const bevel = gC.createRadialGradient(x, y, 4.4, x, y, 9.6);
       bevel.addColorStop(0, '#05070a');
-      bevel.addColorStop(0.56, isSilver ? '#6d7785' : '#323a47');
+      bevel.addColorStop(0.56, isSilver ? '#5f646b' : '#323a47');
       bevel.addColorStop(1, 'rgba(0,0,0,0)');
       gC.fillStyle = bevel;
       gC.beginPath();
@@ -150,11 +150,14 @@ export function buildDarkroomEnvironment(renderer) {
 }
 
 /**
- * Builds a bright studio cleanroom HDR environment map for Light Mode.
+ * Builds the studio environment map for Light Mode: one large overhead softbox and weak side
+ * cards against a mid-grey room, over a dark floor. The room is deliberately much darker than the
+ * softbox, so that metal and glass keep dark reflections and the scene keeps its contrast (a
+ * uniformly bright environment lifts every surface towards white).
  */
 export function buildCleanroomEnvironment(renderer) {
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0xdbe4f0);
+  envScene.background = new THREE.Color(0x70757c);
 
   const addPanel = (w, h, pos, rot, color, intensity) => {
     const mat = new THREE.MeshBasicMaterial({
@@ -167,11 +170,11 @@ export function buildCleanroomEnvironment(renderer) {
     envScene.add(mesh);
   };
 
-  addPanel(24, 10, [0, 13, 0], [Math.PI / 2, 0, 0], 0xffffff, 2.6);
-  addPanel(16, 8, [-14, 6, 4], [0, Math.PI / 2.5, 0], 0xf1f5f9, 1.9);
-  addPanel(16, 8, [14, 6, 4], [0, -Math.PI / 2.5, 0], 0xf8fafc, 1.9);
-  addPanel(20, 8, [0, 5, -14], [0, 0, 0], 0xe2e8f0, 1.6);
-  addPanel(16, 6, [0, 5, 14], [0, Math.PI, 0], 0xf1f5f9, 1.5);
+  addPanel(20, 9, [0, 13, 1], [Math.PI / 2, 0, 0], 0xffffff, 1.7);
+  addPanel(10, 6, [-14, 6, 4], [0, Math.PI / 2.5, 0], 0xf4f5f6, 0.75);
+  addPanel(10, 6, [14, 6, 4], [0, -Math.PI / 2.5, 0], 0xf4f5f6, 0.6);
+  addPanel(16, 6, [0, 6, -14], [0, 0, 0], 0xe6e8ea, 0.55);
+  addPanel(40, 40, [0, -6, 0], [Math.PI / 2, 0, 0], 0x23262a, 1.0);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envTex = pmrem.fromScene(envScene, 0.03).texture;
@@ -186,7 +189,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
   const bbTex = makeBreadboardTextures('anodized', repeatX, repeatY);
   const knurlBump = makeKnurlBumpTexture();
 
-  return {
+  const mats = {
     breadboard: new THREE.MeshStandardMaterial({
       map: bbTex.map,
       roughnessMap: bbTex.roughnessMap,
@@ -362,6 +365,9 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       side: THREE.DoubleSide,
     }),
   };
+  // kept for the Light Mode table, which swaps the black-anodised top for brushed aluminium
+  mats.breadboard.userData.textures = { dark: bbTex, light: null, repeat: [repeatX, repeatY] };
+  return mats;
 }
 
 /**
@@ -416,23 +422,70 @@ export function buildDarkroomBackdrop(scene) {
 
   group.userData.applyTheme = (mode) => {
     const isLight = mode === 'light';
-    wallMat.color.setHex(isLight ? 0xe2e8f0 : 0x162033);
-    panelMat.color.setHex(isLight ? 0xcbd5e1 : 0x1f2b40);
-    rackMat.color.setHex(isLight ? 0x94a3b8 : 0x243044);
-    trimMat.color.setHex(isLight ? 0x64748b : 0x334155);
+    // Light Mode: a neutral studio sweep, with the rack and gantry kept dark for depth
+    wallMat.color.setHex(isLight ? 0xc9ccd0 : 0x162033);
+    panelMat.color.setHex(isLight ? 0xbbbfc4 : 0x1f2b40);
+    rackMat.color.setHex(isLight ? 0x4e545c : 0x243044);
+    trimMat.color.setHex(isLight ? 0x3d4249 : 0x334155);
   };
 
   scene.add(group);
   return group;
 }
 
+/** Scene settings of the two lab themes (see applyLabThemeToScene). */
+export const LAB_THEMES = {
+  dark: {
+    background: 0x101827, fogNear: 20, fogFar: 52,
+    environmentIntensity: 1.05, toneMapping: THREE.ACESFilmicToneMapping, exposure: 1.16,
+    bloomStrength: 0.24, bloomThreshold: 1.05,
+    key: 1.55, fill: 0.72, hemi: 0.62, hemiSky: 0x6488b8, hemiGround: 0x1a2232,
+  },
+  // Light Mode is a photographic studio rather than a brighter darkroom: a neutral grey sweep, one
+  // strong key light for shadows, little fill, and a tone curve that leaves colours saturated.
+  light: {
+    background: 0xd2d5d9, fogNear: 30, fogFar: 78,
+    environmentIntensity: 0.80, toneMapping: THREE.NeutralToneMapping, exposure: 0.94,
+    bloomStrength: 0.07, bloomThreshold: 1.35,
+    key: 1.45, fill: 0.34, hemi: 0.34, hemiSky: 0xffffff, hemiGround: 0x8d9197,
+  },
+};
+
+/**
+ * Additive blending draws light on a dark room, but on a pale table it only bleaches: a red beam
+ * added to light grey is pale pink. In Light Mode every additive material is therefore drawn with
+ * normal blending, so beams and glows keep their colour.
+ */
+export function applyBlendingForTheme(scene, isLight) {
+  scene.traverse((obj) => {
+    const list = Array.isArray(obj.material) ? obj.material : (obj.material ? [obj.material] : []);
+    for (const mat of list) {
+      if (!mat.userData.__darkBlend) {
+        if (mat.blending !== THREE.AdditiveBlending) continue;
+        mat.userData.__darkBlend = true;
+      }
+      const wasLight = Boolean(mat.userData.__lightBlend);
+      if (isLight && !wasLight) {
+        mat.blending = THREE.NormalBlending;
+        mat.userData.__lightBlend = true;
+        mat.needsUpdate = true;
+      } else if (!isLight && wasLight) {
+        mat.blending = THREE.AdditiveBlending;
+        mat.userData.__lightBlend = false;
+        mat.needsUpdate = true;
+      }
+    }
+  });
+}
+
 /**
  * Applies Dark Mode (slightly brighter, clearly legible darkroom lab) or Light Mode
- * (bright cleanroom optical laboratory) to any Three.js lab scene instance.
+ * (studio-lit cleanroom: brushed-aluminium table, black hardware, saturated beams) to a lab scene.
  */
 export function applyLabThemeToScene(sceneApp, mode = 'dark') {
   if (!sceneApp || !sceneApp.scene || !sceneApp.renderer) return;
   const isLight = mode === 'light';
+  const th = isLight ? LAB_THEMES.light : LAB_THEMES.dark;
 
   if (!sceneApp._envDark) {
     sceneApp._envDark = sceneApp.scene.environment || buildDarkroomEnvironment(sceneApp.renderer);
@@ -441,33 +494,61 @@ export function applyLabThemeToScene(sceneApp, mode = 'dark') {
     sceneApp._envLight = buildCleanroomEnvironment(sceneApp.renderer);
   }
 
-  const bgHex = isLight ? 0xdde5ef : 0x101827;
-  sceneApp.scene.background = new THREE.Color(bgHex);
+  sceneApp.scene.background = new THREE.Color(th.background);
   if (sceneApp.scene.fog) {
-    sceneApp.scene.fog.color.setHex(bgHex);
-    sceneApp.scene.fog.near = isLight ? 22 : 20;
-    sceneApp.scene.fog.far = isLight ? 56 : 52;
+    sceneApp.scene.fog.color.setHex(th.background);
+    sceneApp.scene.fog.near = th.fogNear;
+    sceneApp.scene.fog.far = th.fogFar;
   }
   sceneApp.scene.environment = isLight ? sceneApp._envLight : sceneApp._envDark;
-  sceneApp.scene.environmentIntensity = isLight ? 1.15 : 1.05;
-  sceneApp.renderer.toneMappingExposure = isLight ? 1.04 : 1.16;
+  sceneApp.scene.environmentIntensity = th.environmentIntensity;
+  // with an OutputPass the tone curve is applied there, so it can change without recompiling materials
+  sceneApp.renderer.toneMapping = th.toneMapping;
+  sceneApp.renderer.toneMappingExposure = th.exposure;
 
   if (sceneApp.bloomPass) {
-    sceneApp.bloomPass.strength = isLight ? 0.14 : 0.24;
-  }
-  if (sceneApp.backdrop && sceneApp.backdrop.userData && sceneApp.backdrop.userData.applyTheme) {
-    sceneApp.backdrop.userData.applyTheme(mode);
+    sceneApp.bloomPass.strength = th.bloomStrength;
+    sceneApp.bloomPass.threshold = th.bloomThreshold;
   }
   if (sceneApp._themeLights) {
     const { key, fill, hemi } = sceneApp._themeLights;
-    if (key) key.intensity = isLight ? 1.95 : 1.55;
-    if (fill) fill.intensity = isLight ? 1.15 : 0.72;
+    if (key) key.intensity = th.key;
+    if (fill) fill.intensity = th.fill;
     if (hemi) {
-      hemi.intensity = isLight ? 1.05 : 0.62;
-      hemi.color.setHex(isLight ? 0xffffff : 0x6488b8);
-      hemi.groundColor.setHex(isLight ? 0xcbd5e1 : 0x1a2232);
+      hemi.intensity = th.hemi;
+      hemi.color.setHex(th.hemiSky);
+      hemi.groundColor.setHex(th.hemiGround);
     }
   }
+
+  // Table top: black anodised in the darkroom, brushed aluminium under studio light
+  const board = sceneApp.mats && sceneApp.mats.breadboard;
+  if (board && board.userData.textures) {
+    const tex = board.userData.textures;
+    if (isLight && !tex.light) tex.light = makeBreadboardTextures('silver', tex.repeat[0], tex.repeat[1]);
+    const set = isLight ? tex.light : tex.dark;
+    board.map = set.map;
+    board.roughnessMap = set.roughnessMap;
+    board.bumpMap = set.bumpMap;
+    board.metalness = isLight ? 0.52 : 0.74;
+    board.roughness = isLight ? 0.56 : 0.44;
+    board.envMapIntensity = isLight ? 0.75 : 1.0;
+    board.needsUpdate = true;
+  }
+
+  applyBlendingForTheme(sceneApp.scene, isLight);
+
+  // Self-lit props (monitor, schematic sticker, warning plaque, backdrop) follow the room
+  for (const prop of [sceneApp.backdrop, sceneApp.benchSticker, sceneApp.warningSign]) {
+    if (prop && prop.userData && prop.userData.applyTheme) prop.userData.applyTheme(mode);
+  }
+  if (sceneApp.monitor && sceneApp.monitor.setRoomMode) sceneApp.monitor.setRoomMode(mode);
+  sceneApp.labTheme = mode;
+}
+
+/** Re-applies the theme's blending after a scene has built new beams or glows (e.g. a new trap count). */
+export function syncThemeBlending(sceneApp) {
+  if (sceneApp && sceneApp.scene && sceneApp.labTheme === 'light') applyBlendingForTheme(sceneApp.scene, true);
 }
 
 /**

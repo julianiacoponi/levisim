@@ -41,12 +41,7 @@
         <option value="cutaway">Chamber: Cutaway</option>
         <option value="open">Chamber: Open Cavity</option>
       </select>
-      <select id="sel-view" class="pill-select" title="Monitor Spectra">
-        <option value="combined" selected>Plots: Optical + Motional</option>
-        <option value="optical">Plots: Optical (S_hh, S_het)</option>
-        <option value="motional">Plots: Motional PSDs</option>
-        <option value="cross">Plots: PRR 5 Cross (Re S_x1y1)</option>
-      </select>
+      <button id="btn-plots" class="pill-btn">Plots ▾</button>
       <select id="sel-theme" class="pill-select" title="Monitor Screen Theme">
         <option value="rf" selected>Screen: RF Analyzer</option>
         <option value="xmgrace">Screen: levisim xmgrace</option>
@@ -54,7 +49,7 @@
       </select>
       <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
       <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
-      <button id="btn-popout" class="pill-btn">2D Pop-Out</button>
+      <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
       <span id="engine-badge" class="engine-badge">60 FPS JS</span>
@@ -160,15 +155,6 @@
   </aside>
 
   <!-- 2D Pop-Out Spectrum Analyzer Dock -->
-  <div id="popout-overlay" class="popout-overlay">
-    <div class="popout-bar">
-      <span>2D SPECTRUM ANALYZER · Hover plot for exact readout</span>
-      <button id="btn-popout-close" class="pill-btn">Close</button>
-    </div>
-    <canvas id="popout-canvas" class="popout-canvas" width="1024" height="640"></canvas>
-  </div>
-
-  <!-- 2D Bench Schematic Pop-Out -->
   <div id="schematic-popout" class="popout-overlay">
     <div class="popout-bar">
       <span>OPTICAL BENCH SCHEMATIC · Coherent-Scattering Cavity (PRR 5 &amp; PRR 8)</span>
@@ -182,7 +168,7 @@
   <div class="hint-bar">
     <span><strong>Drag bench optics:</strong> Right mirror (&Delta;) · Left mirror (&Phi;) · &lambda;/2 waveplate (&theta;) · EOM (&phi;<sub>2</sub>) · LO mirror (&theta;<sub>hom</sub>)</span>
     <span>|</span>
-    <span><strong>Click monitor</strong> to zoom in</span>
+    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
   </div>
 
   <script type="module" src="./app.js"></script>

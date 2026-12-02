@@ -24,12 +24,15 @@ import {
   createPostAssembly,
   createUHVChamber,
   createWarningSign,
+  frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { drawPaulSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const PAUL_BOOKMARKS = {
-  bench:   { pos: [0.35, 5.8, 12.8],  target: [0.15, 1.75, -0.45] },
+  // framed so that the front edge of the table, with the schematic sticker, is in view
+  bench:   { pos: [0.35, 6.6, 14.0],  target: [0.15, 1.15, -0.45] },
   focus:   { pos: [-0.85, 2.55, 4.75], target: [-1.45, 1.85, 0.85] },
   monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
 };
@@ -37,66 +40,6 @@ export const PAUL_BOOKMARKS = {
 const TRAP_X = -1.45;
 const TRAP_Y = 1.85;
 const TRAP_Z = 0.85;
-
-function drawPaulSchematic(ctx, W, H, info = {}) {
-  const cx = 420, cy = 330;
-  // UHV dashed chamber
-  ctx.save();
-  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
-  ctx.strokeRect(230, 175, 380, 310);
-  ctx.restore();
-  ctx.fillStyle = '#334155'; ctx.font = '700 16px Arial, Helvetica, sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(`UHV PAUL TRAP (${(info.trap_type || 'linear').toUpperCase()})`, cx, 202);
-
-  // 4 quadrupole RF rods (cross-section / side schematic)
-  const drawRod = (x, y, lbl, col) => {
-    ctx.fillStyle = col; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.arc(x, y, 28, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#0f172a'; ctx.font = '700 15px Arial, Helvetica, sans-serif';
-    ctx.fillText(lbl, x, y + 5);
-  };
-  drawRod(cx - 72, cy - 68, '+V_rf', '#fde68a');
-  drawRod(cx + 72, cy + 68, '+V_rf', '#fde68a');
-  drawRod(cx + 72, cy - 68, '−V_rf', '#bfdbfe');
-  drawRod(cx - 72, cy + 68, '−V_rf', '#bfdbfe');
-
-  // DC Endcaps
-  ctx.fillStyle = '#e2e8f0'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3;
-  ctx.fillRect(cx - 160, cy - 26, 26, 52); ctx.strokeRect(cx - 160, cy - 26, 26, 52);
-  ctx.fillRect(cx + 134, cy - 26, 26, 52); ctx.strokeRect(cx + 134, cy - 26, 26, 52);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 13px Arial, Helvetica, sans-serif';
-  ctx.fillText('U_dc', cx - 147, cy + 44);
-  ctx.fillText('U_dc', cx + 147, cy + 44);
-
-  // Charged trapped nanoparticle
-  ctx.fillStyle = '#0ea5e9';
-  ctx.beginPath(); ctx.arc(cx, cy, 11, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`Q = ${info.charge || '400 e'}`, cx, cy + 32);
-
-  // RF Helical Resonator box on left
-  ctx.fillStyle = '#fef3c7'; ctx.strokeStyle = '#b45309'; ctx.lineWidth = 3;
-  ctx.fillRect(46, cy - 42, 148, 84); ctx.strokeRect(46, cy - 42, 148, 84);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 16px Arial, Helvetica, sans-serif';
-  ctx.fillText('RF RESONATOR', 120, cy - 8);
-  ctx.font = '600 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`${info.V_rf || '350 V'} · ${info.f_rf || '15 kHz'}`, 120, cy + 18);
-
-  // Detection & Mathieu Monitor on right
-  ctx.fillStyle = '#dcfce7'; ctx.strokeStyle = '#15803d'; ctx.lineWidth = 3;
-  ctx.fillRect(675, cy - 42, 275, 84); ctx.strokeRect(675, cy - 42, 275, 84);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 16px Arial, Helvetica, sans-serif';
-  ctx.fillText('SCATTERING PD + RF ANALYZER', 812, cy - 8);
-  ctx.font = '600 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`Status: ${info.stable || 'STABLE'}`, 812, cy + 18);
-
-  ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.moveTo(194, cy); ctx.lineTo(260, cy); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(580, cy); ctx.lineTo(675, cy); ctx.stroke();
-
-  ctx.fillStyle = '#475569'; ctx.font = '600 15px Arial, Helvetica, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('levisim · Quadrupole Paul Trap (levisim.physics.fields.electric.PaulTrap · Mathieu Floquet)', 48, 594);
-}
 
 export class PaulTrapScene {
   constructor(container, tooltipEl, callbacks) {
@@ -287,13 +230,14 @@ export class PaulTrapScene {
     this.scene.add(this.monitor.group);
 
     // 3D Caution Sign + Clickable Table Schematic Sticker
-    this.warningSign = createWarningSign(this.mats, new THREE.Vector3(-4.55, 0, -3.25), 0.28);
+    // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
+    const props = frontRightPropLayout(10.8);
+    this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
     this.benchSticker = createBenchSticker(this.mats, {
-      position: new THREE.Vector3(-4.85, 0.012, 3.65),
-      width: 3.10, depth: 1.94,
-      title: 'QUADRUPOLE PAUL TRAP · BENCH LAYOUT',
+      ...props.sticker,
+      title: 'QUADRUPOLE PAUL TRAP',
       drawSchematic: drawPaulSchematic,
     });
     this.scene.add(this.benchSticker);
@@ -329,9 +273,9 @@ export class PaulTrapScene {
     this.diegetic.register({
       object: this.monitor.group,
       title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click to zoom camera onto monitor screen',
+      hint: 'Click a tab to switch plots, or the screen to zoom in',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
-      onClick: () => this.flyToBookmark('monitor'),
+      onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
 
     this.diegetic.register({

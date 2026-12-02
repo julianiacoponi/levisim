@@ -7,6 +7,30 @@ from 1.0.0 the public API is stable within a major version).
 
 ## [Unreleased]
 
+### Added
+- Web labs: the monitor's plots are chosen freely instead of from fixed combinations. A **Plots**
+  button arranges any subset of a lab's plots into tabs (up to four plots a tab, in any order, with
+  single curves switched on and off); tabs can be clicked on the 3D screen, and every tab can be
+  popped out into its own 2D window, several at a time. New plots: the field `|B|(y)` (magnetic),
+  a zoom on the secular lines (Paul), motional spectra per axis and the drift eigenvalues as a
+  plot of their own (cavity).
+- Magnetic-trap web lab: presets from Slezak et al., New J. Phys. 20, 063028 (2018) and Hsu et al.,
+  Sci. Rep. 6, 30125 (2016), with a pole-piece field model (three multipoles, `MultipoleField`) in
+  the browser engine and in `/api/magnetic/spectra` (`field_model='multipole'`), giving the papers'
+  three distinct frequencies. The ideal quadrupole remains for the illustrative presets.
+- Web labs: bench schematics redrawn as paper-style optics diagrams (own glyphs, in the style of
+  ComponentLibrary), on a sticker at the front of the table with the stability sign behind it.
+
+### Changed
+- Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
+  frequency grids of the magnetic and Paul labs are refined around each resonance, so narrow lines
+  are drawn to their full height; the tweezer lab's frequency window follows its three lines.
+- Web labs: Light Mode is a studio-lit cleanroom (neutral backdrop, brushed-aluminium table, opaque
+  beams, lower exposure) instead of a brighter darkroom, with a matching high-contrast interface.
+- Web labs: the "bench" view is framed to include the front edge of the table and is centred in the
+  part of the window that the controls drawer leaves free; in a narrow window the camera zooms out
+  to keep the same width of table in view.
+
 ## [1.0.0rc1] - 2026-11-26
 
 The first release candidate of levisim 1.0 ("round 5"). levisim now simulates levitated particles
