@@ -5,6 +5,7 @@ import { DEFAULT_PAUL_PARAMS, computePaulSpectraJS } from './paul_physics.js';
 import { PaulTrapScene } from './paul_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   linear_stable: {
@@ -263,6 +264,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -302,6 +304,10 @@ function initUI() {
   });
 
   window.__LEVISIM_PAUL__ = { state, workspace, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'paul_trap', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computePaulSpectraJS,
+  });
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

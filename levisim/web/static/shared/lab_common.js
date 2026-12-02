@@ -14,7 +14,7 @@ const THEME_STORAGE_KEY = 'levisim_web_theme';
 // Narrowest free-area aspect ratio (width / height) that shows a bench view in full, and the
 // furthest the camera may zoom out to keep that width in view.
 export const FREE_ASPECT = 1.4;
-export const MIN_VIEW_ZOOM = 0.7;
+export const MIN_VIEW_ZOOM = 0.55;
 
 /**
  * Initialises mobile auto-collapse, the Light/Dark mode toggle and the 2D Schematic Pop-Out modal
@@ -40,13 +40,17 @@ export function initSharedLabChrome(sceneApp, {
     const w = (sceneApp.container && sceneApp.container.clientWidth) || window.innerWidth;
     const h = (sceneApp.container && sceneApp.container.clientHeight) || window.innerHeight;
     const open = Boolean(drawer) && !drawer.classList.contains('collapsed') && window.innerWidth > 900;
-    const shift = open ? Math.round(((drawer.offsetWidth || 326) + 14) / 2) : 0;
-    if (shift > 0) sceneApp.camera.setViewOffset(w, h, shift, 0, w, h);
+    const right = open ? (drawer.offsetWidth || 326) + 14 : 0;
+    // an optional dock of panels on the left (the UX options) takes its share of the window too
+    const dockEl = document.getElementById('ux-dock');
+    const left = dockEl && window.innerWidth > 900 ? (dockEl.offsetWidth || 348) + 14 : 0;
+    const shift = Math.round((right - left) / 2);
+    if (shift !== 0) sceneApp.camera.setViewOffset(w, h, shift, 0, w, h);
     else sceneApp.camera.clearViewOffset();
     // The bench views are framed for a free area at least FREE_ASPECT wide. In a narrower one the
     // camera zooms out so that the same width of table stays in view, rather than letting the
     // sides (and the sticker) slide under the drawer.
-    const freeAspect = Math.max(w - 2 * shift, 1) / Math.max(h, 1);
+    const freeAspect = Math.max(w - right - left, 1) / Math.max(h, 1);
     sceneApp.camera.zoom = Math.min(1, Math.max(MIN_VIEW_ZOOM, freeAspect / FREE_ASPECT));
     sceneApp.camera.updateProjectionMatrix();
   };

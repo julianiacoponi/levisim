@@ -5,6 +5,7 @@ import { DEFAULT_TWO_TONE_PARAMS, computeTwoToneStateJS } from './two_tone_physi
 import { TwoToneEntanglementScene } from './two_tone_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   entangled_balanced: {
@@ -225,6 +226,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -264,6 +266,10 @@ function initUI() {
   });
 
   window.__LEVISIM_TWO_TONE__ = { state, workspace, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'two_tone_entanglement', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeTwoToneStateJS,
+  });
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

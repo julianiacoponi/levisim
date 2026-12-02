@@ -117,7 +117,14 @@ export function mathieuFloquetMultiplier(a, q) {
  * Analytic approximations of the first Mathieu stability region boundaries a_0(q) and b_1(q)
  * for plotting the (q, a) stability diagram on the in-game monitor.
  */
+// The boundaries depend on nothing but the number of points, so each curve is computed once
+const boundaryCache = new Map();
+
 export function mathieuStabilityBoundaries(numPts = 90) {
+  if (boundaryCache.has(numPts)) {
+    const kept = boundaryCache.get(numPts);
+    return { q: kept.q.slice(), a0: kept.a0.slice(), b1: kept.b1.slice() };
+  }
   const qs = [];
   const a0 = [];
   const b1 = [];
@@ -140,7 +147,8 @@ export function mathieuStabilityBoundaries(numPts = 90) {
     }
     b1.push(0.5 * (lo + hi));
   }
-  return { q: qs, a0, b1 };
+  boundaryCache.set(numPts, { q: qs, a0, b1 });
+  return { q: qs.slice(), a0: a0.slice(), b1: b1.slice() };
 }
 
 /**
