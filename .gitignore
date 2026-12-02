@@ -16,6 +16,9 @@ __pycache__/
 # the figures of the docs pages, made by the scripts next to them (and the schematics in figures/schematics/)
 !docs/**/figures/*.png
 !docs/**/figures/**/*.png
+# the logo and favicon PNGs, drawn by docs/brand/make_brand_assets.py
+!docs/_static/brand/*.png
+!levisim/web/static/apple-touch-icon.png
 
 # notebooks are tracked (see notebooks/README.md). Research and archive notebooks are committed
 # with their outputs stripped (nbstripout in .pre-commit-config.yaml); demo and paper notebooks

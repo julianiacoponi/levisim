@@ -1,0 +1,866 @@
+{
+ "about": "Geometry of the official levisim logo |levisim> in the 1280 x 720 ident frame. px: x right, y down from the top-left corner. em: units of the font size, x right from the pen origin of the 'l', y up from the baseline. px = origin + px_per_em * em (y flipped). The logo SVGs use the px frame as user space; their viewBox is listed under 'files'.",
+ "frame": {
+  "width": 1280,
+  "height": 720,
+  "px_per_em": 227.29579,
+  "pen_origin_px": [
+   113.8913,
+   419.7505
+  ],
+  "baseline_px": 419.7505,
+  "x_height": {
+   "em": 0.5469,
+   "px": 124.302
+  },
+  "ascender": {
+   "em": 0.7598,
+   "px": 172.709
+  },
+  "mid_x_height_px": 357.599
+ },
+ "font": {
+  "family": "DejaVu Sans Mono",
+  "style": "Bold",
+  "file": "DejaVuSansMono-Bold.ttf (bundled with matplotlib)",
+  "licence": "Bitstream Vera / DejaVu fonts licence (free)",
+  "units_per_em": 2048,
+  "word": "levisim",
+  "stem_width_em": 0.1429
+ },
+ "colours": {
+  "ink_light": "#2a2d32",
+  "ink_dark": "#eceef1",
+  "laser": "#e8452c",
+  "cone_top_light": "#f2a08c",
+  "cone_top_dark": "#f07a62",
+  "cursor": "#e8452c",
+  "sphere_edge": "#9aa3ad",
+  "sphere_base": "#dfe3e8",
+  "sphere_highlight": "#ffffff",
+  "ket_light": "#8a9098",
+  "ket_dark": "#7d838b",
+  "dark_ground": "#1d2024",
+  "anodised_dark": "#3b3f45",
+  "anodised_lit": "#55595f",
+  "tile": "#33373d"
+ },
+ "word_ink_bbox": {
+  "em": [
+   0.0439,
+   -0.0142,
+   4.1762,
+   0.7598
+  ],
+  "px": [
+   123.871,
+   247.041,
+   1063.126,
+   422.982
+  ]
+ },
+ "glyphs": [
+  {
+   "index": 0,
+   "char": "l",
+   "pen_x": {
+    "em": 0.0,
+    "px": 113.891
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     0.0439,
+     0.0,
+     0.5342,
+     0.7598
+    ],
+    "px": [
+     123.871,
+     247.041,
+     235.317,
+     419.75
+    ]
+   },
+   "fill": "ink"
+  },
+  {
+   "index": 1,
+   "char": "e",
+   "pen_x": {
+    "em": 0.6021,
+    "px": 250.735
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     0.6471,
+     -0.0142,
+     1.1631,
+     0.56
+    ],
+    "px": [
+     260.963,
+     292.465,
+     378.269,
+     422.982
+    ]
+   },
+   "fill": "ink"
+  },
+  {
+   "index": 2,
+   "char": "v",
+   "pen_x": {
+    "em": 1.2041,
+    "px": 387.578
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     1.2432,
+     0.0,
+     1.7671,
+     0.5469
+    ],
+    "px": [
+     396.457,
+     295.448,
+     515.539,
+     419.75
+    ]
+   },
+   "fill": "cone gradient"
+  },
+  {
+   "index": 3,
+   "char": "i (dotless outline + sphere)",
+   "pen_x": {
+    "em": 1.8062,
+    "px": 524.422
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     1.876,
+     0.0,
+     2.3751,
+     0.5469
+    ],
+    "px": [
+     540.297,
+     295.448,
+     653.732,
+     419.75
+    ]
+   },
+   "fill": "ink"
+  },
+  {
+   "index": 4,
+   "char": "s",
+   "pen_x": {
+    "em": 2.4082,
+    "px": 661.266
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     2.4923,
+     -0.0142,
+     2.9291,
+     0.56
+    ],
+    "px": [
+     680.373,
+     292.465,
+     779.673,
+     422.982
+    ]
+   },
+   "fill": "ink"
+  },
+  {
+   "index": 5,
+   "char": "i (dotless outline + sphere)",
+   "pen_x": {
+    "em": 3.0103,
+    "px": 798.109
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     3.0801,
+     0.0,
+     3.5792,
+     0.5469
+    ],
+    "px": [
+     813.984,
+     295.448,
+     927.419,
+     419.75
+    ]
+   },
+   "fill": "ink"
+  },
+  {
+   "index": 6,
+   "char": "m",
+   "pen_x": {
+    "em": 3.6123,
+    "px": 934.953
+   },
+   "advance_em": 0.6021,
+   "bbox": {
+    "em": [
+     3.6523,
+     0.0,
+     4.1762,
+     0.56
+    ],
+    "px": [
+     944.045,
+     292.465,
+     1063.126,
+     419.75
+    ]
+   },
+   "fill": "ink"
+  }
+ ],
+ "cone": {
+  "glyph_index": 2,
+  "bbox": {
+   "em": [
+    1.2432,
+    0.0,
+    1.7671,
+    0.5469
+   ],
+   "px": [
+    396.457,
+    295.448,
+    515.539,
+    419.75
+   ]
+  },
+  "axis_x": {
+   "em": 1.5051,
+   "px": 455.998
+  },
+  "gradient": "vertical, laser red at the baseline to cone_top at the x-height, t**1.1"
+ },
+ "beam": {
+  "waist_w0_em": 0.0266,
+  "half_angle_rad": 0.4838,
+  "below_focus_em": 0.34,
+  "above_focus_em": 0.4583,
+  "bottom_px": 485.952,
+  "peak_opacity": {
+   "light": 0.55,
+   "dark": 0.7
+  },
+  "halo_peak_opacity": {
+   "light": 0.45,
+   "dark": 0.6
+  },
+  "dot_halo_peak_opacity": {
+   "light": 0.4,
+   "dark": 0.6
+  }
+ },
+ "spheres": [
+  {
+   "name": "focus (waist of the v)",
+   "centre": {
+    "em": [
+     1.5051,
+     0.0487
+    ],
+    "px": [
+     455.998,
+     408.671
+    ]
+   },
+   "radius": {
+    "em": 0.0886,
+    "px": 20.144
+   },
+   "halo_radius": {
+    "em": 0.2038,
+    "px": 46.332
+   }
+  },
+  {
+   "name": "i-dot 1",
+   "centre": {
+    "em": [
+     2.1258,
+     0.7295
+    ],
+    "px": [
+     597.068,
+     253.949
+    ]
+   },
+   "radius": {
+    "em": 0.0852,
+    "px": 19.362
+   },
+   "halo_radius": {
+    "em": 0.1754,
+    "px": 39.864
+   }
+  },
+  {
+   "name": "i-dot 2",
+   "centre": {
+    "em": [
+     3.3299,
+     0.7295
+    ],
+    "px": [
+     870.755,
+     253.949
+    ]
+   },
+   "radius": {
+    "em": 0.0852,
+    "px": 19.362
+   },
+   "halo_radius": {
+    "em": 0.1754,
+    "px": 39.864
+   }
+  }
+ ],
+ "cursor": {
+  "box": {
+   "em": [
+    4.2844,
+    0.0,
+    4.5854,
+    0.5469
+   ],
+   "px": [
+    1087.707,
+    295.448,
+    1156.129,
+    419.75
+   ]
+  },
+  "colour": "#e8452c",
+  "note": "x-height tall, half an advance wide, 0.07 em after the m"
+ },
+ "ket": {
+  "official": "B",
+  "kind": "stroke",
+  "label": "thin grey, 0.034 em",
+  "colour_light": "#8a9098",
+  "colour_dark": "#7d838b",
+  "extent": {
+   "em": [
+    -0.1731,
+    -0.2666,
+    4.9732,
+    0.8134
+   ],
+   "px": [
+    74.548,
+    234.86,
+    1244.279,
+    480.339
+   ]
+  },
+  "stroke_width": {
+   "em": 0.034,
+   "px": 7.728
+  },
+  "linecap": "butt",
+  "linejoin": "miter",
+  "bar_polyline": {
+   "em": [
+    [
+     -0.1561,
+     -0.2666
+    ],
+    [
+     -0.1561,
+     0.8134
+    ]
+   ],
+   "px": [
+    [
+     78.412,
+     480.339
+    ],
+    [
+     78.412,
+     234.86
+    ]
+   ]
+  },
+  "chevron_polyline": {
+   "em": [
+    [
+     4.7854,
+     0.8134
+    ],
+    [
+     4.9554,
+     0.2734
+    ],
+    [
+     4.7854,
+     -0.2666
+    ]
+   ],
+   "px": [
+    [
+     1201.588,
+     234.86
+    ],
+    [
+     1240.228,
+     357.599
+    ],
+    [
+     1201.588,
+     480.339
+    ]
+   ]
+  },
+  "half_height_em": 0.54,
+  "gap_to_ink_em": 0.2,
+  "chevron_depth_em": 0.17
+ },
+ "ket_sidebar_variant": {
+  "kind": "stroke",
+  "label": "sidebar: 0.050 em",
+  "colour_light": "#7c828a",
+  "colour_dark": "#868c94",
+  "extent": {
+   "em": [
+    -0.1511,
+    -0.2666,
+    4.9415,
+    0.8134
+   ],
+   "px": [
+    79.548,
+    234.86,
+    1237.063,
+    480.339
+   ]
+  },
+  "stroke_width": {
+   "em": 0.05,
+   "px": 11.365
+  },
+  "linecap": "butt",
+  "linejoin": "miter",
+  "bar_polyline": {
+   "em": [
+    [
+     -0.1261,
+     -0.2666
+    ],
+    [
+     -0.1261,
+     0.8134
+    ]
+   ],
+   "px": [
+    [
+     85.231,
+     480.339
+    ],
+    [
+     85.231,
+     234.86
+    ]
+   ]
+  },
+  "chevron_polyline": {
+   "em": [
+    [
+     4.7554,
+     0.8134
+    ],
+    [
+     4.9154,
+     0.2734
+    ],
+    [
+     4.7554,
+     -0.2666
+    ]
+   ],
+   "px": [
+    [
+     1194.769,
+     234.86
+    ],
+    [
+     1231.137,
+     357.599
+    ],
+    [
+     1194.769,
+     480.339
+    ]
+   ]
+  },
+  "half_height_em": 0.54,
+  "gap_to_ink_em": 0.17,
+  "chevron_depth_em": 0.16
+ },
+ "ket_alternatives": {
+  "A": {
+   "kind": "stroke",
+   "label": "hairline grey, 0.024 em (round-3 C3)",
+   "colour_light": "#8a9098",
+   "colour_dark": "#7d838b",
+   "extent": {
+    "em": [
+     -0.1681,
+     -0.2666,
+     4.968,
+     0.8134
+    ],
+    "px": [
+     75.684,
+     234.86,
+     1243.088,
+     480.339
+    ]
+   },
+   "stroke_width": {
+    "em": 0.024,
+    "px": 5.455
+   },
+   "linecap": "butt",
+   "linejoin": "miter",
+   "bar_polyline": {
+    "em": [
+     [
+      -0.1561,
+      -0.2666
+     ],
+     [
+      -0.1561,
+      0.8134
+     ]
+    ],
+    "px": [
+     [
+      78.412,
+      480.339
+     ],
+     [
+      78.412,
+      234.86
+     ]
+    ]
+   },
+   "chevron_polyline": {
+    "em": [
+     [
+      4.7854,
+      0.8134
+     ],
+     [
+      4.9554,
+      0.2734
+     ],
+     [
+      4.7854,
+      -0.2666
+     ]
+    ],
+    "px": [
+     [
+      1201.588,
+      234.86
+     ],
+     [
+      1240.228,
+      357.599
+     ],
+     [
+      1201.588,
+      480.339
+     ]
+    ]
+   },
+   "half_height_em": 0.54,
+   "gap_to_ink_em": 0.2,
+   "chevron_depth_em": 0.17
+  },
+  "C": {
+   "kind": "stroke",
+   "label": "medium grey, 0.048 em",
+   "colour_light": "#8a9098",
+   "colour_dark": "#7d838b",
+   "extent": {
+    "em": [
+     -0.1801,
+     -0.2666,
+     4.9805,
+     0.8134
+    ],
+    "px": [
+     72.957,
+     234.86,
+     1245.948,
+     480.339
+    ]
+   },
+   "stroke_width": {
+    "em": 0.048,
+    "px": 10.91
+   },
+   "linecap": "butt",
+   "linejoin": "miter",
+   "bar_polyline": {
+    "em": [
+     [
+      -0.1561,
+      -0.2666
+     ],
+     [
+      -0.1561,
+      0.8134
+     ]
+    ],
+    "px": [
+     [
+      78.412,
+      480.339
+     ],
+     [
+      78.412,
+      234.86
+     ]
+    ]
+   },
+   "chevron_polyline": {
+    "em": [
+     [
+      4.7854,
+      0.8134
+     ],
+     [
+      4.9554,
+      0.2734
+     ],
+     [
+      4.7854,
+      -0.2666
+     ]
+    ],
+    "px": [
+     [
+      1201.588,
+      234.86
+     ],
+     [
+      1240.228,
+      357.599
+     ],
+     [
+      1201.588,
+      480.339
+     ]
+    ]
+   },
+   "half_height_em": 0.54,
+   "gap_to_ink_em": 0.2,
+   "chevron_depth_em": 0.17
+  },
+  "D": {
+   "kind": "stroke",
+   "label": "ink at the font's stem weight, 0.143 em",
+   "colour_light": "#2a2d32",
+   "colour_dark": "#eceef1",
+   "extent": {
+    "em": [
+     -0.2476,
+     -0.2666,
+     5.0711,
+     0.8134
+    ],
+    "px": [
+     57.62,
+     234.86,
+     1266.542,
+     480.339
+    ]
+   },
+   "stroke_width": {
+    "em": 0.1429,
+    "px": 32.491
+   },
+   "linecap": "butt",
+   "linejoin": "miter",
+   "bar_polyline": {
+    "em": [
+     [
+      -0.1761,
+      -0.2666
+     ],
+     [
+      -0.1761,
+      0.8134
+     ]
+    ],
+    "px": [
+     [
+      73.866,
+      480.339
+     ],
+     [
+      73.866,
+      234.86
+     ]
+    ]
+   },
+   "chevron_polyline": {
+    "em": [
+     [
+      4.8054,
+      0.8134
+     ],
+     [
+      4.9954,
+      0.2734
+     ],
+     [
+      4.8054,
+      -0.2666
+     ]
+    ],
+    "px": [
+     [
+      1206.134,
+      234.86
+     ],
+     [
+      1249.32,
+      357.599
+     ],
+     [
+      1206.134,
+      480.339
+     ]
+    ]
+   },
+   "half_height_em": 0.54,
+   "gap_to_ink_em": 0.22,
+   "chevron_depth_em": 0.19
+  },
+  "E": {
+   "kind": "glyph",
+   "label": "the font's own | and ⟩, grey",
+   "colour_light": "#8a9098",
+   "colour_dark": "#7d838b",
+   "extent": {
+    "em": [
+     -0.2269,
+     -0.2358,
+     5.0174,
+     0.7642
+    ],
+    "px": [
+     62.324,
+     246.047,
+     1254.328,
+     473.343
+    ]
+   },
+   "gap_to_ink_em": 0.16,
+   "glyphs": "DejaVu Sans Mono Bold U+007C and U+27E9 at the word's size"
+  },
+  "F": {
+   "kind": "glyph",
+   "label": "the font's own | and ⟩, ink",
+   "colour_light": "#2a2d32",
+   "colour_dark": "#eceef1",
+   "extent": {
+    "em": [
+     -0.2269,
+     -0.2358,
+     5.0174,
+     0.7642
+    ],
+    "px": [
+     62.324,
+     246.047,
+     1254.328,
+     473.343
+    ]
+   },
+   "gap_to_ink_em": 0.16,
+   "glyphs": "DejaVu Sans Mono Bold U+007C and U+27E9 at the word's size"
+  }
+ },
+ "files": {
+  "levisim_logo": {
+   "viewBox": [
+    38,
+    177,
+    1243,
+    346
+   ],
+   "crop_px": {
+    "left": 38,
+    "top": 177,
+    "right": 1281,
+    "bottom": 523
+   }
+  },
+  "levisim_logo_horizontal": {
+   "viewBox": [
+    65,
+    204,
+    1189,
+    292
+   ],
+   "crop_px": {
+    "left": 65,
+    "top": 204,
+    "right": 1254,
+    "bottom": 496
+   }
+  },
+  "levisim_logo_sidebar": {
+   "viewBox": [
+    70,
+    204,
+    1177,
+    292
+   ],
+   "crop_px": {
+    "left": 70,
+    "top": 204,
+    "right": 1247,
+    "bottom": 496
+   }
+  },
+  "levisim_logo_1280x720": {
+   "viewBox": [
+    0,
+    0,
+    1280,
+    720
+   ],
+   "crop_px": {
+    "left": 0,
+    "top": 0,
+    "right": 1280,
+    "bottom": 720
+   }
+  }
+ }
+}

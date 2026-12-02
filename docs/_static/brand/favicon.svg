@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="levisim">
+<title>levisim</title>
+<defs><linearGradient id="fv-cone" gradientUnits="userSpaceOnUse" x1="0" y1="27.5" x2="0" y2="2"><stop offset="0" stop-color="#e8452c"/><stop offset="0.25" stop-color="#e95038"/><stop offset="0.5" stop-color="#eb5d45"/><stop offset="0.75" stop-color="#ec6b53"/><stop offset="1" stop-color="#ee7961"/></linearGradient><radialGradient id="fv-pearl" cx=".5" cy=".5" r=".5" fx="0.3056" fy="0.2917"><stop offset="0" stop-color="#ffffff"/><stop offset="0.2" stop-color="#ffffff"/><stop offset="0.3" stop-color="#f9fafb"/><stop offset="0.4" stop-color="#f4f5f7"/><stop offset="0.5" stop-color="#eff1f3"/><stop offset="0.6" stop-color="#eaedf0"/><stop offset="0.7" stop-color="#e6e9ed"/><stop offset="0.8" stop-color="#e3e6eb"/><stop offset="0.9" stop-color="#e0e4e9"/><stop offset="1" stop-color="#dfe3e8"/></radialGradient></defs>
+<path d="M29 2L20.38 27.5L11.63 27.5L3 2L10.2 2L15.99 21.9L21.8 2L29 2Z" fill="url(#fv-cone)"/><circle cx="16" cy="24.5" r="5.5" fill="#55595f"/><circle cx="16" cy="24.5" r="4.4" fill="url(#fv-pearl)"/>
+</svg>
