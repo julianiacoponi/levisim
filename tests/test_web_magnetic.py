@@ -44,6 +44,25 @@ def _run_js_magnetic(params: dict) -> dict:
     return json.loads(res.stdout)
 
 
+def _psd_close(js_res: dict, py_res: dict, key: str) -> bool:
+    """
+    Compares a PSD of the two engines point by point. The frequency grid has points on each line,
+    where a relative shift δ of the frequency changes the PSD by about 2 Q δ. Between scipy versions
+    μ0 moves by up to 1.1e-9 (CODATA 2018 against 2022), so within 5 Hz of a line (Q up to a few
+    thousand with the displayed linewidth) the tolerance is 1e-5; elsewhere it is 1e-7.
+    """
+    f = np.asarray(py_res['f_Hz'])
+    tel = py_res['telemetry']
+    lines = [tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']]
+    near = np.zeros(f.shape, dtype=bool)
+    for line in lines:
+        near |= np.abs(f - line) < 5.0
+    js = np.asarray(js_res[key])
+    py = np.asarray(py_res[key])
+    return bool(np.allclose(js[~near], py[~near], rtol=1e-7, atol=1e-30)
+                and np.allclose(js[near], py[near], rtol=1e-5, atol=1e-30))
+
+
 @pytest.mark.parametrize(
     'params',
     [
@@ -73,13 +92,13 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     assert js_res['telemetry']['B_eq_T'] == pytest.approx(py_res['telemetry']['B_eq_T'], rel=1e-7, abs=1e-15)
     assert len(js_res['f_Hz']) == len(py_res['f_Hz'])
     assert np.allclose(js_res['f_Hz'], py_res['f_Hz'], rtol=1e-9)
-    assert np.allclose(js_res['Szz'], py_res['Szz'], rtol=1e-7, atol=1e-30)
+    assert _psd_close(js_res, py_res, 'Szz')
     assert np.allclose(js_res['potential']['B_T'], py_res['potential']['B_T'], rtol=1e-7, atol=1e-12)
     assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-7)
     assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-7, abs=1e-12)
     assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12)
-    assert np.allclose(js_res['Sxx'], py_res['Sxx'], rtol=1e-7, atol=1e-30)
-    assert np.allclose(js_res['Syy'], py_res['Syy'], rtol=1e-7, atol=1e-30)
+    assert _psd_close(js_res, py_res, 'Sxx')
+    assert _psd_close(js_res, py_res, 'Syy')
     assert np.allclose(js_res['potential']['U_K'], py_res['potential']['U_K'], rtol=1e-7, atol=1e-3)
 
 
