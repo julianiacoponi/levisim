@@ -102,6 +102,7 @@ class MagneticTrap(ForceElement):
     """
 
     is_conservative = True
+    orientation_dependent_force = True
 
     def __init__(self, source, shape_correction=True, demagnetising_factors=None):
         if not isinstance(source, MagneticFieldSource):
@@ -142,19 +143,24 @@ class MagneticTrap(ForceElement):
         N = self.demagnetising_factors if self.demagnetising_factors is not None else demagnetising_factors_of(particle)
         return effective_susceptibility(χ, N)
 
-    def susceptibility(self, particle):
+    def susceptibility(self, particle, orientation=None):
         """
-        Effective susceptibility tensor of the particle in the lab frame, R χ_eff Rᵀ
+        Effective susceptibility tensor of the particle in the lab frame, R χ_eff Rᵀ, for
+        `orientation` (default the particle's own)
         [·]
         """
-        χ = np.asarray(particle.to_lab_frame(self.body_susceptibility(particle)), dtype=float)
+        χ_body = self.body_susceptibility(particle)
+        χ = np.asarray(particle.lab_tensor(χ_body, orientation), dtype=float)
         return χ * np.eye(3) if χ.ndim == 0 else χ
 
-    def _response(self, particle):
+    def _response(self, particle, orientation=None):
         """
-        V/μ0 and the lab-frame χ_eff, cached for the last particle (recomputed if its material,
-        orientation, volume or this element's settings change), since a simulation calls this every step
+        V/μ0 and the lab-frame χ_eff, cached for the last particle when orientation is None
+        (recomputed if its material, orientation, volume or this element's settings change), since
+        a simulation calls this every step
         """
+        if orientation is not None:
+            return (particle.V / μ0, self.susceptibility(particle, orientation))
         key = (
             id(particle), id(particle.material), particle.orientation.tobytes(), particle.V,
             self.shape_correction, None if self.demagnetising_factors is None else self.demagnetising_factors.tobytes(),
@@ -169,30 +175,30 @@ class MagneticTrap(ForceElement):
     # ----------------------------------------------------------------------------------------------
     # ForceElement interface
     # ----------------------------------------------------------------------------------------------
-    def magnetic_moment(self, r, particle):
+    def magnetic_moment(self, r, particle, orientation=None):
         """
-        Induced magnetic moment V χ_eff B/μ0 at r
+        Induced magnetic moment V χ_eff B/μ0 at r for `orientation` (default the particle's own)
         [A·m²]
         """
-        scale, χ = self._response(particle)
+        scale, χ = self._response(particle, orientation)
         return scale * χ @ self.source.B(as_position(r))
 
-    def potential(self, r, particle):
+    def potential(self, r, particle, orientation=None):
         """
         U = -(V/2μ0) B·χ_eff·B
         [J]
         """
-        scale, χ = self._response(particle)
+        scale, χ = self._response(particle, orientation)
         B = self.source.B(as_position(r))
         return -0.5 * scale * float(B @ χ @ B)
 
-    def force(self, r, t, particle):
+    def force(self, r, t, particle, orientation=None):
         """
         F = (V/μ0) Jᵀ χ_eff B (J_ij = ∂B_i/∂r_j)
         [N]
         """
         r = as_position(r)
-        scale, χ = self._response(particle)
+        scale, χ = self._response(particle, orientation)
         B = self.source.B(r)
         J = self.source.gradB(r)
         return scale * (J.T @ (χ @ B))
@@ -213,12 +219,28 @@ class MagneticTrap(ForceElement):
 
     def torque(self, r, t, particle, orientation=None):
         """
-        Torque m_B × B on the induced moment (zero for an isotropic χ)
+        Torque m_B × B on the induced moment for `orientation` (zero for an isotropic χ)
         [N·m]
         """
         r = as_position(r)
         B = self.source.B(r)
-        return np.cross(self.magnetic_moment(r, particle), B)
+        return np.cross(self.magnetic_moment(r, particle, orientation), B)
+
+    def torque_stiffness(self, particle, orientation=None, r0=None):
+        """
+        Torque stiffness K_ij = -∂τ_i/∂θ_j of `torque` for small rotations θ about the lab axes at
+        `orientation` (default the particle's own) and position r0 (default the origin)
+        [N·m/rad]
+        """
+        from levisim.physics.rotation import rotated_tensor_derivatives
+        r0 = np.zeros(3) if r0 is None else as_position(r0)
+        scale, χ = self._response(particle, orientation)
+        B = self.source.B(r0)
+        dχ, _ = rotated_tensor_derivatives(χ)
+        K = np.zeros((3, 3))
+        for j in range(3):
+            K[:, j] = -scale * np.cross(dχ[j] @ B, B)
+        return K
 
     # ----------------------------------------------------------------------------------------------
     # levitation
@@ -302,7 +324,7 @@ class EddyCurrentDamping(ForceElement):
         σ = self.conductivity if self.conductivity is not None else getattr(particle.material, 'conductivity', None)
         if σ is not None and np.ndim(σ) == 2:
             σ = np.asarray(σ, dtype=float)
-            if not np.all(σ == σ[0, 0] * np.eye(3)):
+            if not np.allclose(σ, σ[0, 0] * np.eye(3)):
                 raise ValueError(
                     'EddyCurrentDamping holds for an isotropic conductivity (E = -½ Ḃ × r needs no surface '
                     'charge only then); the particle material has an anisotropic conductivity tensor, pass '

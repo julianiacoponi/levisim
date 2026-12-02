@@ -553,3 +553,16 @@ def test_info_strings():
                      Dumbbell(5e-8, 3e-8), TabulatedParticle.from_particle(Spheroid(100*nm, 50*nm))]:
         text = particle.info_str
         assert type(particle).__name__ in text and 'mass' in text
+
+
+def test_dumbbell_depolarisation_factors_at_unit_permittivity():
+    """#103: Dumbbell.depolarisation_factors handles εr == 1.0 cleanly without division-by-zero warning."""
+    import warnings
+    from levisim.physics.material import Material
+
+    vac_mat = Material('vacuum_like', ρ=2000.0, permittivity=1.0)
+    db = Dumbbell(50*nm, 50*nm, material=vac_mat)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        L = db.depolarisation_factors
+    assert all(np.isnan(x) for x in L)

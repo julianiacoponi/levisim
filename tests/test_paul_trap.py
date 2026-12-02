@@ -448,3 +448,39 @@ def test_static_force_uses_the_secular_force_only_for_time_dependent_elements():
     expected = np.array(trap.Ftw(*r)) + paul.secular_force(r, trap.bead)
     assert trap.static_force(r, t=1.234e-5) == pytest.approx(expected, rel=1e-14)
     assert not Tweezer.is_time_dependent and PaulTrap.is_time_dependent
+
+
+def test_uniform_electric_field_neutral_dipole_and_anisotropic():
+    """#101: UniformElectricField allows neutral particles with permanent dipole or anisotropic α."""
+    from levisim.physics.shapes import Spheroid
+
+    E = np.array([1e4, -2e4, 3e4])
+    field = UniformElectricField(E)
+
+    # Neutral sphere with permanent dipole
+    p0 = np.array([1e-28, 2e-28, -1e-28])
+    dip_sphere = Sphere(r=100*nm, charge=0, dipole_moment=p0)
+    np.testing.assert_array_equal(field.force((1.0, 2.0, 3.0), 0.0, dip_sphere), np.zeros(3))
+    assert field.potential((1.0, 2.0, 3.0), dip_sphere) == pytest.approx(-float(p0 @ E), rel=1e-14)
+
+    # Neutral anisotropic spheroid
+    sph = Spheroid(150*nm, 50*nm, charge=0)
+    np.testing.assert_array_equal(field.force((0.0, 0.0, 0.0), 0.0, sph), np.zeros(3))
+    α_lab = np.real(sph.lab_polarisability_tensor())
+    assert field.potential((0.0, 0.0, 0.0), sph) == pytest.approx(-0.5 * float(E @ α_lab @ E), rel=1e-14)
+
+
+def test_excess_micromotion_independent_of_centre_and_mathieu_next_poles():
+    """#101: excess_micromotion_amplitude does not subtract centre; mathieu_secular_beta guards poles."""
+    u = np.array([50*nm, -20*nm, 10*nm])
+    trap_origin = ring(0.2, centre=(0.0, 0.0, 0.0))
+    trap_offset = ring(0.2, centre=(1*mm, -2*mm, 3*mm))
+    np.testing.assert_allclose(
+        trap_offset.excess_micromotion_amplitude(u, PARTICLE),
+        trap_origin.excess_micromotion_amplitude(u, PARTICLE),
+        rtol=1e-14,
+    )
+
+    assert np.isnan(mathieu_secular_beta(1.0, 0.2, order='next'))
+    assert np.isnan(mathieu_secular_beta(4.0, 0.2, order='next'))
+    assert np.isnan(mathieu_secular_beta(0.0, np.sqrt(2.0), order='next'))

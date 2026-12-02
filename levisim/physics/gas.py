@@ -87,7 +87,7 @@ class Gas:
         Average speed of a gas molecule
         [m/s]
         """
-        if self.override_vth:
+        if self.override_vth is not None:
             return float(self.override_vth)
 
         # NOTE: https://en.wikipedia.org/wiki/Thermal_velocity#In_three_dimensions
@@ -117,10 +117,10 @@ class Gas:
     @property
     def KE(self):
         """
-        Average kinetic energy of a gas molecule
+        Average kinetic energy of a gas molecule, (3/2) kB T
         [J]
         """
-        return 0.5 * self.m * self.vth**2
+        return 1.5 * kB * self.T
 
     @property
     def number_density(self):
@@ -136,5 +136,7 @@ class Gas:
         Mean free path of a gas molecule, kB T / (√2 π d² P)
         [m]
         """
+        if self.P == 0:
+            return np.inf
         return kB * self.T / (np.sqrt(2) * π * self.d**2 * self.P)
 

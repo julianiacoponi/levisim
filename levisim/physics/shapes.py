@@ -817,7 +817,7 @@ class Dumbbell(_Shape):
         [·]
         """
         εr = self.εr
-        if np.ndim(εr) != 0 or np.iscomplexobj(εr):
+        if np.ndim(εr) != 0 or np.iscomplexobj(εr) or εr == 1.0:
             return (np.nan, np.nan, np.nan)
         α = np.diag(self.static_polarisability_tensor())
         return tuple(float(L) for L in (ε0 * self.V * (εr - 1) / α - 1) / (εr - 1))
