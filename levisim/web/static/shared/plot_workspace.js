@@ -55,6 +55,9 @@ export class PlotWorkspace {
     this.lastBase = null;
     this.lastPanels = {};
     this.windows = new Map();   // tab id -> { root, canvas, hover }
+    this.renderListeners = new Set();
+    this.panelTransform = null;
+    this.rawPanels = {};
     this.popover = null;
     this.seriesSignature = '';
 
@@ -303,9 +306,30 @@ export class PlotWorkspace {
    */
   render(base, panels, opts = {}) {
     this.lastBase = base;
-    this.lastPanels = panels || {};
+    this.rawPanels = panels || {};
+    this.lastPanels = this.panelTransform ? this.panelTransform(this.rawPanels) : this.rawPanels;
     this._redraw(opts);
     this._refreshSeriesChips();
+    for (const listener of this.renderListeners) listener(base, this.rawPanels);
+  }
+
+  /** Calls `listener(base, panels)` after every render; returns a function that removes it. */
+  onRender(listener) {
+    this.renderListeners.add(listener);
+    return () => this.renderListeners.delete(listener);
+  }
+
+  /**
+   * Sets a function applied to the panels of every render before they are drawn (null for none),
+   * and redraws; a layer such as a pinned comparison adds its curves through it.
+   */
+  setPanelTransform(transform) {
+    this.panelTransform = transform || null;
+    if (this.lastBase) {
+      this.lastPanels = this.panelTransform ? this.panelTransform(this.rawPanels || {}) : (this.rawPanels || {});
+      this._redraw({ skipSpectrogramPush: true });
+      this._refreshSeriesChips();
+    }
   }
 
   _redraw(opts = {}) {

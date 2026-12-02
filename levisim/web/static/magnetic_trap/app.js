@@ -5,6 +5,7 @@ import { DEFAULT_MAGNETIC_PARAMS, QUAD_GRADIENT_FACTOR, computeMagneticSpectraJS
 import { MagneticTrapScene } from './magnetic_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 /**
  * Pole-piece trap of a paper: the three multipole coefficients a2, a3, a4 [T] at the reference
@@ -333,6 +334,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     if (preset.ref) {
       const ref = document.createElement('span');
@@ -377,6 +379,10 @@ function initUI() {
   });
 
   window.__LEVISIM_MAGNETIC__ = { state, sceneApp, workspace, recomputeAndRender, PRESETS };
+  publishLab({
+    key: 'magnetic_trap', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeMagneticSpectraJS,
+  });
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

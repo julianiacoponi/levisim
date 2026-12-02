@@ -13,6 +13,7 @@ import {
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   prr6_pos: {
@@ -510,6 +511,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -684,6 +686,10 @@ function initUI() {
 
   // Expose testing hook for automated visual/physics checks
   window.__LEVISIM_TWEEZER__ = { state, workspace, sdeState, liveTraceState, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'free_space_tweezer', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeTweezerSpectraJS,
+  });
 
   syncSlidersFromState();
   recomputeAndRender();

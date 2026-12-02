@@ -10,6 +10,7 @@ import {
 import { CoherentScatteringCavityScene } from './cavity_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   quickstart_2x2: {
@@ -473,6 +474,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -527,6 +529,10 @@ function initUI() {
   });
 
   window.__LEVISIM_CAVITY__ = { state, workspace, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'coherent_scattering_cavity', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeCavitySpectraJS,
+  });
 
   ensurePerTweezerArrays();
   renderPerTweezerControls();

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>levisim web labs · UX options (preview)</title>
+  <style>
+    :root { --bg: #0f1724; --panel: #121b2b; --card: #17223a; --text: #e2e8f0; --strong: #f8fafc; --muted: #94a3b8; --border: rgba(148,163,184,0.24); --accent: #38bdf8; --on: #0b1220; }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #d2d5d9; --panel: #fcfcfb; --card: #f0f1f2; --text: #15181d; --strong: #050608; --muted: #4d5560; --border: rgba(17,20,24,0.2); --accent: #c1121f; --on: #ffffff; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+    main { max-width: 1120px; margin: 0 auto; padding: 32px 22px 60px; }
+    h1 { font-size: 24px; margin: 0 0 6px; color: var(--strong); }
+    h2 { font-size: 17px; margin: 0; color: var(--strong); }
+    p.lead { color: var(--muted); max-width: 78ch; margin: 0 0 22px; }
+    a { color: var(--accent); }
+    .option { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; }
+    .option-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+    .key { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; }
+    .what { margin: 6px 0 10px; max-width: 86ch; }
+    .labs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; }
+    .lab { display: block; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; text-decoration: none; color: var(--text); }
+    .lab:hover { border-color: var(--accent); }
+    .lab b { display: block; color: var(--strong); font-size: 13px; }
+    .lab span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .mix { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-top: 8px; }
+    .mix label { font-size: 13px; }
+    select, button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+    button { background: var(--accent); color: var(--on); border-color: var(--accent); cursor: pointer; font-weight: 600; }
+    .back { font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="back"><a href="../">← all labs</a></p>
+    <h1><code>levisim</code> web labs · UX options</h1>
+    <p class="lead">
+      Six ways of working with the labs, built as layers on top of the existing pages so that they can be tried side by side.
+      Each link opens a lab with one option switched on; inside a lab, the strip at the top left switches further options on and off.
+      Nothing here changes a lab that is opened without <code>?ux=</code> in its address.
+    </p>
+    <div id="options"></div>
+    <section class="option">
+      <div class="option-head"><h2>Combine</h2></div>
+      <p class="what">Options stack in the panel on the left of a lab. Pick any set:</p>
+      <div class="mix" id="mix"></div>
+    </section>
+  </main>
+  <script type="module">
+    import { MAPS, MISSIONS, TOURS } from './content.js';
+
+    const LABS = [
+      ['free_space_tweezer', 'Free-space tweezer'],
+      ['coherent_scattering_cavity', 'Coherent-scattering cavity'],
+      ['paul_trap', 'Paul trap'],
+      ['magnetic_trap', 'Magneto-gravitational trap'],
+      ['two_tone_entanglement', 'Two-tone entanglement'],
+    ];
+    const OPTIONS = [
+      ['map', 'Operating-point map',
+        'A map of one figure of merit over two parameters, with the lab’s operating point on it. Drag the point and both controls move; change anything else and the map is redrawn. For seeing where a setting lies with respect to a boundary, rather than finding the boundary one slider at a time.',
+        (lab) => (MAPS[lab] || []).map(m => m.title).join(' · ')],
+      ['missions', 'Missions',
+        'Three goals per lab, each started from a preset and reached with the lab’s own controls. Progress is read from the live telemetry; a hint and a worked solution are one click away, and reaching the goal shows the physics behind it. For teaching, and for learning a lab by doing.',
+        (lab) => (MISSIONS[lab] || []).map(m => m.title).join(' · ')],
+      ['compare', 'Pin and compare',
+        'Pin the present state (up to three) and keep working: the pinned curves stay on every plot as dashed lines, on the 3D monitor and in the pop-out windows, and a table lists every telemetry value that differs. For before-and-after questions and for comparing presets.',
+        () => 'works on whatever plots the active tab shows'],
+      ['tour', 'Guided tour',
+        'Five steps per lab. Each loads a setting, brings the relevant plots to the monitor, moves the camera, and says in two or three sentences what to look at, with the numbers read live from the lab. For a first visit, and for demonstrations.',
+        (lab) => (TOURS[lab] || []).map(s => s.title).join(' → ')],
+      ['palette', 'Command palette',
+        'Ctrl/⌘ K (or /) opens a list of everything the lab can do, collected from the page itself: presets, views, plot tabs, sliders, selects, switches. Type a few letters to filter; a number after a slider’s name sets it (“pressure 1e-6”). For exact values and for working without the drawer.',
+        () => 'commands are read from the lab’s own controls'],
+      ['listen', 'Listen',
+        'The mechanical frequencies as tones, all transposed by one factor so that ratios, beats and crossings are heard as they are; x is on the left, y on the right, and an unstable system has no steady tone. For hearing two lines approach each other while the eyes are on the bench. Needs a click to start (browsers do not play sound unasked).',
+        () => 'one tone per mechanical line'],
+    ];
+
+    const box = document.getElementById('options');
+    for (const [key, title, what, detail] of OPTIONS) {
+      const section = document.createElement('section');
+      section.className = 'option';
+      const head = document.createElement('div');
+      head.className = 'option-head';
+      const h = document.createElement('h2');
+      h.textContent = title;
+      const k = document.createElement('span');
+      k.className = 'key';
+      k.textContent = `?ux=${key}`;
+      head.append(h, k);
+      const p = document.createElement('p');
+      p.className = 'what';
+      p.textContent = what;
+      const labs = document.createElement('div');
+      labs.className = 'labs';
+      for (const [lab, name] of LABS) {
+        const a = document.createElement('a');
+        a.className = 'lab';
+        a.href = `../${lab}/?ux=${key}`;
+        const b = document.createElement('b');
+        b.textContent = name;
+        const s = document.createElement('span');
+        s.textContent = detail(lab);
+        a.append(b, s);
+        labs.appendChild(a);
+      }
+      section.append(head, p, labs);
+      box.appendChild(section);
+    }
+
+    const mix = document.getElementById('mix');
+    const select = document.createElement('select');
+    for (const [lab, name] of LABS) {
+      const o = document.createElement('option');
+      o.value = lab;
+      o.textContent = name;
+      select.appendChild(o);
+    }
+    mix.appendChild(select);
+    const boxes = OPTIONS.map(([key, title]) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = key;
+      input.checked = key === 'map' || key === 'compare';
+      label.append(input, ` ${title}`);
+      mix.appendChild(label);
+      return input;
+    });
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.textContent = 'Open the lab';
+    go.addEventListener('click', () => {
+      const keys = boxes.filter(b => b.checked).map(b => b.value);
+      window.location.href = `../${select.value}/${keys.length ? '?ux=' + keys.join(',') : ''}`;
+    });
+    mix.appendChild(go);
+  </script>
+</body>
+</html>
