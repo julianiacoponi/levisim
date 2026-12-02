@@ -22,6 +22,9 @@ from 1.0.0 the public API is stable within a major version).
   site has no favicon link or links an icon file that is not there. `tests/test_brand.py` checks
   the same for the packaged web lab pages, that every file under `levisim/web/static/` is covered by
   the package-data globs, and that the tracked brand files are what the generator draws.
+- An animated logo ("ident") under the badges of the README: the letters of `levisim` are squeezed
+  between two cavity mirrors, the i-dots are caught by tweezers, and the mirrors fold into the ket
+  (`docs/_static/brand/idents/levisim_idents.gif`, rendered with Mitsuba 3).
 
 ## [1.0.0rc1] - 2026-11-26
 

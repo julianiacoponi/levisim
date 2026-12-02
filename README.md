@@ -14,7 +14,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue" alt="licence: GPL v3+"></a>
 </p>
 
-<!-- IDENTS: the animated logo idents (a GIF, centred like the badges) go here -->
+<p align="center">
+  <img src="docs/_static/brand/idents/levisim_idents.gif" width="640" alt="An animated logo: the letters of levisim drop between two cavity mirrors, are squeezed by them and spring back, two silica spheres are caught by tweezer beams as the i-dots, and the mirrors fold into the brackets of the ket |levisim⟩">
+</p>
 
 `levisim` simulates levitated optomechanics. Its core is the quantum linear theory (QLT) of several optically levitated nanoparticles coupled by coherent scattering to one shared cavity mode: given the tweezers, the beads, the gas and the cavity, `MultiTrap` calculates the homodyne and heterodyne spectra of the cavity output and the power and cross spectral densities of every particle's motion, by any of seven calculation methods that can be checked against each other. Around that core are a stochastic (Runge-Kutta) simulator of a bead in a free-space tweezer, covariance-matrix tools for steady-state entanglement under a two-tone drive, and a Fortran reference implementation that the Python spectra are tested against.
 
