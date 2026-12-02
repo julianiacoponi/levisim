@@ -234,22 +234,22 @@ Nothing in this analysis, nor in levisim's frequency-domain solution, is specifi
 
 [`notebooks/`](notebooks/) holds worked examples as Jupyter notebooks, indexed with run times in [`notebooks/README.md`](notebooks/README.md):
 
-- [`demos/`](notebooks/demos/): six short walk-throughs of the API - the quickstart system in full, the seven calculation methods side by side, the stochastic free-space simulator, two-tone entanglement, the derangement power series, and parameter sweeps with stability checks;
+- [`tutorials/`](notebooks/tutorials/): six short walk-throughs of the API - the quickstart system in full, the seven calculation methods side by side, the stochastic free-space simulator, two-tone entanglement, the derangement power series, and parameter sweeps with stability checks;
 - [`showcase/`](notebooks/showcase/): a hundred particles in one cavity mode, solved by independent routes;
 - [`papers/`](notebooks/papers/): published experiments rebuilt from their stated parameters and compared with the papers' numbers (listed [below](#published-experiments-reproduced-in-levisim)).
 
-These three folders are stored with their outputs and rendered in the documentation's [notebook gallery](https://julianiacoponi.github.io/levisim/notebooks.html) (source: [`docs/notebooks.md`](docs/notebooks.md)). The research notebooks behind the thesis (`multiphysics/`, `physics/`, `archive/`) are stored without outputs.
+These three folders are stored with their outputs and rendered in the documentation's [notebook gallery](https://julianiacoponi.github.io/levisim/notebooks.html) (source: [`docs/notebooks.md`](docs/notebooks.md)). The research notebooks behind the thesis (`cavity_theory/`, `optics_and_simulation/`, `archive/`) are stored without outputs.
 
 ## Published experiments reproduced in levisim
 
 Each of these notebooks in [`notebooks/papers/`](notebooks/papers/) builds a published experiment from its stated parameters and compares levisim's results with the paper's numbers and figures, ending with a list of the agreements and discrepancies (see [`notebooks/papers/README.md`](notebooks/papers/README.md)):
 
-- U. Delić, M. Reisenbauer, K. Dare, D. Grass, V. Vuletić, N. Kiesel and M. Aspelmeyer, *Cooling of a levitated nanoparticle to the motional quantum ground state*, Science **367**, 892 (2020), [doi:10.1126/science.aba3993](https://doi.org/10.1126/science.aba3993): [`delic2020_ground_state_cooling.ipynb`](notebooks/papers/delic2020_ground_state_cooling.ipynb);
-- J. Piotrowski, D. Windey, J. Vijayan, C. Gonzalez-Ballestero, A. de los Ríos Sommer, N. Meyer, R. Quidant, O. Romero-Isart, R. Reimann and L. Novotny, *Simultaneous ground-state cooling of two mechanical modes of a levitated nanoparticle*, Nat. Phys. **19**, 1009 (2023), [doi:10.1038/s41567-023-01956-1](https://doi.org/10.1038/s41567-023-01956-1): [`piotrowski2023_two_mode_ground_state.ipynb`](notebooks/papers/piotrowski2023_two_mode_ground_state.ipynb);
-- J. Vijayan, J. Piotrowski, C. Gonzalez-Ballestero, K. Weber, O. Romero-Isart and L. Novotny, *Cavity-mediated long-range interactions in levitated optomechanics*, Nat. Phys. **20**, 859 (2024), [doi:10.1038/s41567-024-02405-3](https://doi.org/10.1038/s41567-024-02405-3): [`vijayan2024_cavity_mediated_interactions.ipynb`](notebooks/papers/vijayan2024_cavity_mediated_interactions.ipynb);
-- A. Pontin, Q. Deplano, A. Ranfagni, F. Marino and F. Marin, *Strong coupling and dark modes in the motion of a pair of levitated nanoparticles*, Phys. Rev. Lett. **135**, 073602 (2025), [doi:10.1103/t33b-f1b2](https://doi.org/10.1103/t33b-f1b2): [`pontin2025_pair_dark_modes.ipynb`](notebooks/papers/pontin2025_pair_dark_modes.ipynb);
-- A. Pontin, Q. Deplano, F. Marino and F. Marin, *Optical squeezing mediated by levitated oscillators at their quantum ground state*, Phys. Rev. A **114**, 053704 (2026), [doi:10.1103/hms3-yb2h](https://doi.org/10.1103/hms3-yb2h): [`pontin2026_optical_squeezing.ipynb`](notebooks/papers/pontin2026_optical_squeezing.ipynb);
-- Q. Deplano, A. Pontin, F. Marino and F. Marin, *Stationary entanglement of a levitated oscillator with an optical field*, Science **394**, 113 (2026), [doi:10.1126/science.aeh1375](https://doi.org/10.1126/science.aeh1375): [`deplano2026_stationary_entanglement.ipynb`](notebooks/papers/deplano2026_stationary_entanglement.ipynb).
+- U. Delić, M. Reisenbauer, K. Dare, D. Grass, V. Vuletić, N. Kiesel and M. Aspelmeyer, *Cooling of a levitated nanoparticle to the motional quantum ground state*, Science **367**, 892 (2020), [doi:10.1126/science.aba3993](https://doi.org/10.1126/science.aba3993): [`2020_delic_ground_state_cooling_science.ipynb`](notebooks/papers/cavity_optomechanics/2020_delic_ground_state_cooling_science.ipynb);
+- J. Piotrowski, D. Windey, J. Vijayan, C. Gonzalez-Ballestero, A. de los Ríos Sommer, N. Meyer, R. Quidant, O. Romero-Isart, R. Reimann and L. Novotny, *Simultaneous ground-state cooling of two mechanical modes of a levitated nanoparticle*, Nat. Phys. **19**, 1009 (2023), [doi:10.1038/s41567-023-01956-1](https://doi.org/10.1038/s41567-023-01956-1): [`2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb`](notebooks/papers/cavity_optomechanics/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb);
+- J. Vijayan, J. Piotrowski, C. Gonzalez-Ballestero, K. Weber, O. Romero-Isart and L. Novotny, *Cavity-mediated long-range interactions in levitated optomechanics*, Nat. Phys. **20**, 859 (2024), [doi:10.1038/s41567-024-02405-3](https://doi.org/10.1038/s41567-024-02405-3): [`2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb`](notebooks/papers/cavity_optomechanics/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb);
+- A. Pontin, Q. Deplano, A. Ranfagni, F. Marino and F. Marin, *Strong coupling and dark modes in the motion of a pair of levitated nanoparticles*, Phys. Rev. Lett. **135**, 073602 (2025), [doi:10.1103/t33b-f1b2](https://doi.org/10.1103/t33b-f1b2): [`2025_pontin_strong_coupling_dark_modes_prl.ipynb`](notebooks/papers/cavity_optomechanics/2025_pontin_strong_coupling_dark_modes_prl.ipynb);
+- A. Pontin, Q. Deplano, F. Marino and F. Marin, *Optical squeezing mediated by levitated oscillators at their quantum ground state*, Phys. Rev. A **114**, 053704 (2026), [doi:10.1103/hms3-yb2h](https://doi.org/10.1103/hms3-yb2h): [`2026_pontin_optical_squeezing_ground_state_pra.ipynb`](notebooks/papers/cavity_optomechanics/2026_pontin_optical_squeezing_ground_state_pra.ipynb);
+- Q. Deplano, A. Pontin, F. Marino and F. Marin, *Stationary entanglement of a levitated oscillator with an optical field*, Science **394**, 113 (2026), [doi:10.1126/science.aeh1375](https://doi.org/10.1126/science.aeh1375): [`2026_deplano_stationary_entanglement_optical_field_science.ipynb`](notebooks/papers/cavity_optomechanics/2026_deplano_stationary_entanglement_optical_field_science.ipynb).
 
 ## Repository layout
 
@@ -267,7 +267,7 @@ Each of these notebooks in [`notebooks/papers/`](notebooks/papers/) builds a pub
 | `tests/` | the pytest suite |
 | `fortran/` | the Fortran reference implementation and its reference `.dat` output (see `fortran/README.md`) |
 | `docs/` | the Sphinx documentation site, and the two-tone entanglement studies |
-| `notebooks/` | Jupyter notebooks: demos, a showcase and paper reproductions (stored with their outputs), and the research and archive notebooks (outputs stripped); see `notebooks/README.md` |
+| `notebooks/` | Jupyter notebooks: tutorials, a showcase and paper reproductions (stored with their outputs), and the research and archive notebooks (outputs stripped); see `notebooks/README.md` |
 
 ## Running the tests
 

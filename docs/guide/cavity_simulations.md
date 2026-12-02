@@ -441,7 +441,7 @@ $\Delta/2\pi$ = −111 kHz, $\eta$ = 0.32), the system whose optical squeezing P
 Marino and Marin analyse in Phys. Rev. A 114, 053704 (2026), doi:10.1103/hms3-yb2h, the symmetrised
 homodyne spectrum at the optimal angle $\theta^*$ = −1.5228 rad dips to 0.8707 at 87 kHz (12.9%
 squeezing) for $\eta = 1$, and to 0.9586 for $\eta$ = 0.32. The toy `MultiTrap` is that of
-`notebooks/papers/pontin2026_optical_squeezing.ipynb` (fitted total heating imposed on the gas bath).
+`notebooks/papers/cavity_optomechanics/2026_pontin_optical_squeezing_ground_state_pra.ipynb` (fitted total heating imposed on the gas bath).
 
 ![Squeezing of the cavity output with the Pontin parameters](figures/cavity_pontin_squeezing.png)
 

@@ -9,7 +9,7 @@ indexes every folder, including the research and archive notebooks that are not 
 ```{toctree}
 :maxdepth: 2
 
-_notebooks/demos
+_notebooks/tutorials
 _notebooks/showcase
 _notebooks/papers
 ```

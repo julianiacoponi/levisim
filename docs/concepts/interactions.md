@@ -188,8 +188,8 @@ to ≲ 10⁻¹³ relative. A configuration outside the kernels (two `OpticalBind
 NumPy with `backend='auto'`; an explicit `backend='numba'` raises `UnsupportedBackendError`. One force
 evaluation for two particles takes about 70 μs in NumPy.
 
-Reproductions: `notebooks/papers/rieser2022_optical_binding.ipynb` (coupling against separation,
-optical phase and polarisation) and `notebooks/papers/reisenbauer2024_nonreciprocal_binding.ipynb`
+Reproductions: `notebooks/papers/optical_binding/2022_rieser_tunable_optical_binding_science.ipynb` (coupling against separation,
+optical phase and polarisation) and `notebooks/papers/optical_binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb`
 (exceptional points and limit cycles).
 
 ## Positions
@@ -279,7 +279,7 @@ the tweezer $y$ axis, both with $\Omega_y/2\pi$ = 100 kHz. The stiffness blocks 
 predict normal modes split by 427.76 Hz. A displacement of particle 1 alone passes completely to
 particle 2 after $\pi/\Delta\omega$ = 1.169 ms, to within two oscillation periods, and the spectra of
 the sum and the difference of the two records peak at the predicted normal modes. The notebook
-`notebooks/papers/penny2023_sympathetic_cooling.ipynb` reproduces the normal modes of Penny et al.,
+`notebooks/papers/paul_and_hybrid_traps/2023_penny_sympathetic_cooling_prr.ipynb` reproduces the normal modes of Penny et al.,
 Phys. Rev. Research **5**, 013070 (2023), with both particles in one linear `PaulTrap`, and simulates
 sympathetic cooling.
 
@@ -307,7 +307,7 @@ harmonic traps, the trapped-mass case of Krisnanda et al., npj Quantum Inf. **6*
 check the figure of merit $\eta\omega^2$ = 1.364 × 10⁻⁶ s⁻² (paper 1.36 × 10⁻⁶), the ground-state
 maximum $E_N \approx \eta$ (to $O(\eta^2)$), the thermal amplitudes $\eta - \ln(2n + 1)$ and the
 squeezed maxima $\approx |s_A + s_B|$. The notebook
-`notebooks/papers/krisnanda2020_gravity_entanglement.ipynb` maps where the entanglement survives gas
+`notebooks/papers/quantum_gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb` maps where the entanglement survives gas
 collisions and blackbody radiation. The spin-superposition protocol of Bose et al., Phys. Rev. Lett.
 **119**, 240401 (2017), is not Gaussian and is out of scope.
 
