@@ -70,3 +70,15 @@ The following additions were written with Gemini (Antigravity) at the owner's re
   - Quadrupole Paul Trap (`levisim/web/static/paul_trap/`, `/api/paul/spectra`, `tests/test_web_paul.py`) backed by `levisim.physics.fields.electric.PaulTrap`.
   - Diamagnetic Magnetic Trap (`levisim/web/static/magnetic_trap/`, `/api/magnetic/spectra`, `tests/test_web_magnetic.py`) backed by `levisim.physics.fields.magnetic.MagneticTrap`.
   - Two-Tone Entanglement Cavity (`levisim/web/static/two_tone_entanglement/`, `/api/two_tone/state`, `tests/test_web_two_tone.py`) backed by `levisim.multiphysics.two_tone` and `levisim.analysis.gaussian_states`.
+
+## December 2026 update (logo and favicon)
+
+The logo `|levisim█⟩` and the favicon were designed and drawn by Claude (Anthropic) at the owner's
+request, from drafts the owner chose between. Its work includes:
+- The generator `docs/brand/make_brand_assets.py`, the files it writes (`docs/_static/brand/` and
+  their copies in `levisim/web/static/`), and `docs/brand/README.md`.
+- The favicon links of the documentation site and of the web lab pages (`docs/_ext/favicons.py`,
+  `docs/check_favicons.py`), the logo in the README, the PyPI page, the documentation and the lab
+  portal, and `tests/test_brand.py`.
+
+Its pull request says so too.

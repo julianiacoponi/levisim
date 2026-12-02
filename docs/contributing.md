@@ -176,6 +176,27 @@ regenerate them with `python scripts/generate_power_series_pickles.py` (and conf
 `--check`) if the series code changes. The `package` job in the tests workflow builds the wheel on
 every push, installs it in a clean environment and loads a series from it.
 
+## Logo and favicon
+
+The logo, `|levisim█⟩`, and the favicon, its `v`, are drawn by `docs/brand/make_brand_assets.py`.
+The files it writes are tracked in `docs/_static/brand/` (used by the README, the PyPI page and
+this site), with byte-identical copies of the favicon and the full logos in `levisim/web/static/`
+for `levisim-web`. Do not edit them by hand: change the script, run it, and commit what it writes.
+[`docs/brand/README.md`](https://github.com/julianiacoponi/levisim/blob/main/docs/brand/README.md)
+lists every file and where it is used.
+
+```sh
+pip install cairosvg pillow                       # only needed to regenerate
+python docs/brand/make_brand_assets.py            # rewrites the tracked files
+python docs/brand/make_brand_assets.py --check    # exits 1 if one is out of date (matplotlib only)
+```
+
+This site lives under `/levisim/` on its host, where a browser's default request for `/favicon.ico`
+finds nothing, so every page links the favicon itself. A new web lab page needs the three `<link>`
+lines that the other lab pages have in their `<head>`, and a new file under `levisim/web/static/`
+needs a matching package-data glob in `pyproject.toml`; `tests/test_brand.py` fails with the
+instruction otherwise.
+
 ## Building these docs
 
 ```sh
@@ -194,12 +215,15 @@ find:
 sphinx-build -b html docs docs/_build/html -w docs/_build/warnings.log
 python docs/check_sphinx_warnings.py docs/_build/warnings.log
 python docs/check_rendered_maths.py docs/_build/html
+python docs/check_favicons.py docs/_build/html
 ```
 
-The last line catches what Sphinx does not warn about: maths that MyST did not recognise as
+The third line catches what Sphinx does not warn about: maths that MyST did not recognise as
 maths, which is built into the page as prose typeset as maths and LaTeX printed as text. The two
 causes so far are a `$$` block with no blank line before it (inside a list item it must also be
 indented to the item's text), and a `|` inside maths in a table cell (write `\lvert x \rvert`).
+The last line fails if a page of the built site, a web lab under `labs/` included, has no favicon
+link or links an icon file that is not in the site.
 
 The docstrings are mostly free-form physics notes rather than numpydoc, and they stay that way;
 they only need to be valid reStructuredText. The usual fixes are markup only:
