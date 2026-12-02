@@ -114,6 +114,25 @@ def test_slezak_2018_preset_gives_the_measured_frequencies():
     assert bigger['fy_Hz'] == pytest.approx(tel['fy_Hz'], rel=1e-9)
 
 
+@pytest.mark.parametrize('gradient_T_m', [30.0, 300.0, 3000.0])
+def test_pole_piece_trap_too_weak_to_levitate_is_described_at_the_pole_piece(gradient_T_m):
+    """Below the gradient that holds the weight in the gap, the particle rests on the lower pole piece"""
+    params = {**SLEZAK_2018, 'b_grad_T_m': gradient_T_m}
+    spectra = compute_magnetic_spectra(params)
+    tel = spectra['telemetry']
+    assert tel['is_levitated'] is False and tel['trap_depth_K'] == 0.0
+    # not the root that the octupole term supplies far outside the pole pieces
+    assert tel['y_eq_um'] == pytest.approx(-75.0)
+    assert 0.0 < tel['levitation_margin'] < 1.0
+    assert max(tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']) < 100.0
+    assert np.all(np.isfinite(spectra['Sxx'])) and np.all(np.isfinite(spectra['Syy']))
+    if NODE is not None:
+        js = _run_js_magnetic(params)['telemetry']
+        for key in ('levitation_margin', 'y_eq_um', 'fx_Hz', 'fy_Hz', 'fz_Hz'):
+            assert js[key] == pytest.approx(tel[key], rel=1e-6)
+        assert js['is_levitated'] is False
+
+
 def test_hsu_2016_preset_matches_the_published_trap():
     """Published coefficients give (104, 130, 9.6) Hz and y_eq = -19 μm within their two-figure rounding."""
     res = compute_magnetic_spectra(HSU_2016)

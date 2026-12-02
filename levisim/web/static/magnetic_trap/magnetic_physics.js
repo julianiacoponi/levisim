@@ -210,6 +210,11 @@ export function computeMagneticSpectraJS(rawParams = {}) {
       if (!Number.isFinite(uy) || Math.abs(uy) > 4.0) break;
       if (Math.abs(step) < 1e-15) { converged = true; break; }
     }
+    // The expansion describes the field between the pole pieces only. A root beyond the pole
+    // distance (the octupole term always supplies one, far outside) is not a trapping point: the
+    // particle then rests on the lower pole piece, and the trap is described at that point.
+    const inGap = converged && Math.abs(uy) < 1.0;
+    if (!inGap && gAcc > 0) uy = -1.0;
     yEq = uy * dGap;
     kx = (c * field.hess[0].at(0, uy, 0)) / (dGap * dGap);
     ky = (c * field.hess[1].at(0, uy, 0)) / (dGap * dGap);
@@ -222,15 +227,19 @@ export function computeMagneticSpectraJS(rawParams = {}) {
     gradEq = BEq > 0 ? Math.abs(field.grad[1].at(0, uy, 0)) / (2.0 * BEq * dGap) : bp;
 
     // Levitation margin, as in levisim's magnetic_trap_report: the largest upward magnetic force on
-    // the vertical line through the equilibrium, within ± r0 of it (801 samples), over the weight
+    // the vertical line through the equilibrium, within ± r0 of it (801 samples), over the weight.
+    // Without an equilibrium in the gap the line runs from the lower pole piece to the field zero,
+    // where the force is everywhere short of the weight, so the margin is then below one.
+    const uLo = inGap ? uy - 1.0 : -1.0;
+    const uHi = inGap ? uy + 1.0 : 0.0;
     let maxUp = 0.0;
     for (let i = 0; i <= 800; i++) {
-      const u = uy - 1.0 + (2.0 * i) / 800;
+      const u = uLo + ((uHi - uLo) * i) / 800;
       const Fup = (-c * field.grad[1].at(0, u, 0)) / dGap;
       if (Fup > maxUp) maxUp = Fup;
     }
     levMargin = weight > 0 ? maxUp / weight : 999.0;
-    isLevitated = converged && kx > 0 && ky > 0 && kz > 0 && Math.abs(yEq) < dGap;
+    isLevitated = inGap && kx > 0 && ky > 0 && kz > 0;
 
     // Trap depth: the lowest barrier along the six axis rays from the equilibrium out to the pole
     // distance (an estimate from below where the potential is still rising there)
@@ -279,7 +288,8 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   const positive = [fxHz, fyHz, fzHz].filter(f => f > 0);
   const fLow = positive.length ? Math.min(...positive) : 1.0;
   const fHigh = positive.length ? Math.max(...positive) : 10.0;
-  const fMinHz = multipole ? Math.max(0.05, fLow * 0.15) : Math.max(0.2, fxHz * 0.15);
+  // the window opens below the lowest line however low that is (a weak trap has lines well under 1 Hz)
+  const fMinHz = multipole ? Math.max(1e-3, fLow * 0.15) : Math.max(1e-3, Math.min(Math.max(0.2, fxHz * 0.15), fxHz * 0.5));
   const fMaxHz = multipole ? Math.max(20.0, fHigh * 1.85) : Math.max(20.0, fyHz * 1.85);
   const f_Hz = resonanceGrid(fMinHz, fMaxHz, p.num_points, [[fxHz, Gx / HZ], [fyHz, Gy / HZ], [fzHz, Gz / HZ]]);
   const N = f_Hz.length;

@@ -772,6 +772,12 @@ def compute_magnetic_spectra(params: dict) -> dict:
             if abs(step) < 1e-15 * d_gap:
                 converged = True
                 break
+        # The expansion describes the field between the pole pieces only. A root beyond the pole
+        # distance (the octupole term always supplies one, far outside) is not a trapping point: the
+        # particle then rests on the lower pole piece, and the trap is described at that point.
+        in_gap = bool(converged and abs(y_eq) < d_gap)
+        if not in_gap and g_acc > 0:
+            y_eq = -d_gap
         K = mag_trap.stiffness(at(y_eq), particle)
         kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
 
@@ -787,10 +793,13 @@ def compute_magnetic_spectra(params: dict) -> dict:
         grad_eq = float(abs(B_vec @ source.gradB(at(y_eq))[:, 1]) / B_eq) if B_eq > 0 else bp
 
         # levitation margin as in magnetic_trap_report: the largest upward magnetic force within ± r0
-        # of the equilibrium on the vertical line through it, over the weight
-        F_up = [float(mag_trap.force(at(y_eq + s), 0.0, particle)[1]) for s in np.linspace(-d_gap, d_gap, 801)]
+        # of the equilibrium on the vertical line through it, over the weight. Without an equilibrium
+        # in the gap the line runs from the lower pole piece to the field zero, where the force is
+        # everywhere short of the weight, so the margin is then below one.
+        line = np.linspace(y_eq - d_gap, y_eq + d_gap, 801) if in_gap else np.linspace(-d_gap, 0.0, 801)
+        F_up = [float(mag_trap.force(at(y), 0.0, particle)[1]) for y in line]
         lev_margin = float(max(0.0, np.nanmax(F_up)) / weight) if weight > 0 else 999.0
-        is_lev = bool(converged and kx > 0 and ky > 0 and kz > 0 and abs(y_eq) < d_gap)
+        is_lev = bool(in_gap and kx > 0 and ky > 0 and kz > 0)
 
         # trap depth: the lowest barrier along the six axis rays from the equilibrium to the pole distance
         trap_depth_J = 0.0
@@ -830,7 +839,8 @@ def compute_magnetic_spectra(params: dict) -> dict:
     positive = [f for f in (fx_Hz, fy_Hz, fz_Hz) if f > 0]
     f_low = min(positive) if positive else 1.0
     f_high = max(positive) if positive else 10.0
-    f_min_Hz = max(0.05, f_low * 0.15) if multipole else max(0.2, fx_Hz * 0.15)
+    # the window opens below the lowest line however low that is (a weak trap has lines well under 1 Hz)
+    f_min_Hz = max(1e-3, f_low * 0.15) if multipole else max(1e-3, min(max(0.2, fx_Hz * 0.15), fx_Hz * 0.5))
     f_max_Hz = max(20.0, f_high * 1.85) if multipole else max(20.0, fy_Hz * 1.85)
     f_Hz = _resonance_grid(f_min_Hz, f_max_Hz, num_points, [(fx_Hz, Gx / Hz), (fy_Hz, Gy / Hz), (fz_Hz, Gz / Hz)])
     ω = f_Hz * Hz
