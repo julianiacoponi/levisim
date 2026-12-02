@@ -4,6 +4,7 @@
 import { DEFAULT_PAUL_PARAMS, computePaulSpectraJS } from './paul_physics.js';
 import { PaulTrapScene } from './paul_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
+import { PlotWorkspace } from '../shared/plot_workspace.js';
 
 const PRESETS = {
   linear_stable: {
@@ -28,86 +29,114 @@ const PRESETS = {
   },
 };
 
+// Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
+const PLOT_CATALOG = [
+  { id: 'psd', label: 'Motion spectra Sxx, Syy, Szz', short: 'Spectra' },
+  { id: 'mathieu', label: 'Mathieu stability diagram', short: 'Mathieu' },
+  { id: 'secular', label: 'Secular spectra (zoom on Ωx, Ωy, Ωz)', short: 'Secular zoom' },
+];
+const DEFAULT_TABS = [{ panels: ['psd', 'mathieu'] }, { panels: ['secular'] }];
+
 const state = {
   params: { ...PRESETS.linear_stable.params },
-  monitorView: 'combined',
   backendAvailable: false,
   activePreset: 'linear_stable',
 };
 
 let sceneApp = null;
+let workspace = null;
 let pendingPythonTimer = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
-function buildMonitorPayload(spectra) {
+function buildPanels(spectra) {
   const tel = spectra.telemetry;
-  const p = state.params;
+  const panels = {};
   const refs = [
     { x: tel.fx_kHz, label: 'Ωx' },
     { x: tel.fy_kHz, label: 'Ωy' },
     { x: tel.fz_kHz, label: 'Ωz' },
     { x: tel.f_rf_kHz, label: 'Ω_rf' },
   ];
+  const series = [
+    { ys: spectra.Sxx, label: 'Sxx', colorIndex: 0, fill: true },
+    { ys: spectra.Syy, label: 'Syy', colorIndex: 1 },
+    { ys: spectra.Szz, label: 'Szz', colorIndex: 2, dashed: true },
+  ];
+  panels.psd = {
+    title: 'MOTION SPECTRA · secular lines Ω_j and rf sidebands Ω_rf ± Ω_j',
+    xLabel: 'ω / 2π (kHz)',
+    yLabel: 'PSD (m²/Hz)',
+    hoverUnit: 'kHz',
+    logY: true,
+    xs: spectra.f_kHz,
+    refs,
+    series,
+  };
 
-  const panels = [];
-  if (state.monitorView === 'combined' || state.monitorView === 'psd') {
-    const vals = [...spectra.Sxx, ...spectra.Syy, ...spectra.Szz].filter(v => Number.isFinite(v) && v > 0);
-    const maxV = vals.length ? Math.max(...vals) : 1e-12;
-    const minV = vals.length ? Math.min(...vals) : 1e-24;
-    const yMax = Math.ceil(Math.log10(maxV)) + 0.4;
-    const yMin = Math.max(yMax - 9.0, Math.floor(Math.log10(minV)) - 0.3);
-    panels.push({
-      title: `PAUL TRAP MOTION PSD · Secular (Ω_j) & RF Micromotion Sidebands (Ω_rf ± Ω_j)`,
-      xLabel: state.monitorView === 'psd' ? 'ω / 2π (kHz)' : '',
-      yLabel: 'PSD (m²/Hz)',
-      logY: true,
-      yMin, yMax,
-      xs: spectra.f_kHz,
-      refs,
-      series: [
-        { ys: spectra.Sxx, label: 'Sxx', colorIndex: 0, fill: true },
-        { ys: spectra.Syy, label: 'Syy', colorIndex: 1 },
-        { ys: spectra.Szz, label: 'Szz', colorIndex: 2, dashed: true },
-      ],
-    });
+  // The same spectra, restricted to the band of the three secular frequencies
+  const secular = [tel.fx_kHz, tel.fy_kHz, tel.fz_kHz].filter(f => f > 0);
+  if (secular.length) {
+    const lo = Math.max(spectra.f_kHz[0], Math.min(...secular) * 0.6);
+    const hi = Math.min(spectra.f_kHz[spectra.f_kHz.length - 1], Math.max(...secular) * 1.4);
+    const keep = [];
+    spectra.f_kHz.forEach((f, i) => { if (f >= lo && f <= hi) keep.push(i); });
+    if (keep.length > 2) {
+      panels.secular = {
+        title: 'SECULAR SPECTRA · zoom on Ωx, Ωy, Ωz',
+        xLabel: 'ω / 2π (kHz)',
+        yLabel: 'PSD (m²/Hz)',
+        hoverUnit: 'kHz',
+        logY: true,
+        xs: keep.map(i => spectra.f_kHz[i]),
+        refs: refs.slice(0, 3),
+        series: series.map(s => ({ ...s, ys: keep.map(i => s.ys[i]) })),
+      };
+    }
   }
 
-  if ((state.monitorView === 'combined' || state.monitorView === 'mathieu') && spectra.boundaries) {
+  if (spectra.boundaries) {
     const b = spectra.boundaries;
     const opQx = Math.abs(tel.q[0]), opQy = Math.abs(tel.q[1]), opQz = Math.abs(tel.q[2]);
-    panels.push({
-      title: 'MATHIEU STABILITY DIAGRAM · First Region a₀(q) < a < b₁(q)',
-      xLabel: '|q| (RF Mathieu parameter)',
-      yLabel: 'a (DC parameter)',
+    panels.mathieu = {
+      title: 'MATHIEU STABILITY DIAGRAM · first region a₀(q) < a < b₁(q)',
+      xLabel: '|q| (rf Mathieu parameter)',
+      yLabel: 'a (dc parameter)',
       logY: false,
       zeroLine: true,
       yMin: -0.45,
       yMax: 0.55,
       xs: b.q,
-      refs: [{ x: 0.908, label: 'q_max=0.908' }],
+      refs: [{ x: 0.908, label: 'q_max = 0.908' }],
       series: [
         { ys: b.b1, label: 'b₁(q) upper', colorIndex: 0, lineWidth: 2.4 },
         { ys: b.a0, label: 'a₀(q) lower', colorIndex: 1, lineWidth: 2.4 },
-        { xs: [opQx, opQy, opQz], ys: [tel.a[0], tel.a[1], tel.a[2]], label: 'Operating (|q|, a)', colorIndex: tel.is_stable ? 2 : 4, dots: true },
+        { xs: [opQx, opQy, opQz], ys: [tel.a[0], tel.a[1], tel.a[2]], label: 'operating points (|q|, a)', colorIndex: tel.is_stable ? 2 : 4, dots: true },
       ],
-    });
+    };
   }
+  return panels;
+}
 
+function buildBase(spectra) {
+  const tel = spectra.telemetry;
+  const p = state.params;
   const stableTxt = tel.is_stable
     ? (spectra.engine === 'python-levisim' ? 'MATHIEU STABLE · PYTHON' : 'MATHIEU STABLE')
     : `UNSTABLE (+${tel.max_growth_rate.toFixed(0)} /s)`;
-
   return {
     title: `LEVISIM · QUADRUPOLE PAUL TRAP (${p.trap_type.toUpperCase()})`,
-    spectrogramResetKey: `${state.monitorView}|${p.trap_type}`,
+    spectrogramResetKey: p.trap_type,
     statusText: stableTxt,
     statusColor: tel.is_stable ? '#10b981' : '#ef4444',
     footer:
       `Ωx=${tel.fx_kHz.toFixed(2)} kHz  Ωy=${tel.fy_kHz.toFixed(2)} kHz  Ωz=${tel.fz_kHz.toFixed(2)} kHz  |  ` +
       `q=(${tel.q[0].toFixed(2)}, ${tel.q[1].toFixed(2)}, ${tel.q[2].toFixed(2)})  a_x=${tel.a[0].toFixed(3)}`,
-    panels,
   };
+}
+
+function renderMonitor(spectra, opts = {}) {
+  workspace.render(buildBase(spectra), buildPanels(spectra), opts);
 }
 
 function updateTelemetryDOM(tel) {
@@ -148,7 +177,7 @@ function syncSlidersFromState() {
 function recomputeAndRender() {
   const spectra = computePaulSpectraJS(state.params);
   sceneApp.syncVisuals(state.params, spectra.telemetry);
-  sceneApp.monitor.render(buildMonitorPayload(spectra));
+  renderMonitor(spectra);
   updateTelemetryDOM(spectra.telemetry);
 
   if (state.backendAvailable) {
@@ -162,7 +191,7 @@ function recomputeAndRender() {
         if (!res.ok) return;
         const py = await res.json();
         py.boundaries = spectra.boundaries;
-        sceneApp.monitor.render(buildMonitorPayload(py), { skipSpectrogramPush: true });
+        renderMonitor(py, { skipSpectrogramPush: true });
         updateTelemetryDOM(py.telemetry);
       } catch (_) { /* stay on JS */ }
     }, 95);
@@ -201,6 +230,12 @@ function initUI() {
     onOpenSchematic: () => sharedChrome && sharedChrome.openSchematic(true),
   });
   sharedChrome = initSharedLabChrome(sceneApp);
+  workspace = new PlotWorkspace({
+    labKey: 'paul_trap',
+    monitor: sceneApp.monitor,
+    catalog: PLOT_CATALOG,
+    defaultTabs: DEFAULT_TABS,
+  });
 
   const bind = (id, fn) => {
     document.getElementById(id).addEventListener('input', (ev) => {
@@ -250,7 +285,6 @@ function initUI() {
 
   document.getElementById('sel-chamber').addEventListener('change', (ev) => sceneApp.setChamberMode(ev.target.value));
   document.getElementById('sel-theme').addEventListener('change', (ev) => sceneApp.monitor.setTheme(ev.target.value));
-  document.getElementById('sel-view').addEventListener('change', (ev) => { state.monitorView = ev.target.value; recomputeAndRender(); });
 
   const btnMonPower = document.getElementById('btn-mon-power');
   btnMonPower.addEventListener('click', () => {
@@ -260,19 +294,6 @@ function initUI() {
     btnMonPower.textContent = next ? 'Monitor: ON' : 'Monitor: OFF';
   });
 
-  const popout = document.getElementById('popout-overlay');
-  const popoutCanvas = document.getElementById('popout-canvas');
-  const btnPopout = document.getElementById('btn-popout');
-  sceneApp.monitor.attachPopoutCanvas(popoutCanvas);
-  const togglePopout = (force) => {
-    const open = force !== undefined ? force : !popout.classList.contains('open');
-    popout.classList.toggle('open', open);
-    btnPopout.classList.toggle('active', open);
-    if (open) recomputeAndRender();
-  };
-  btnPopout.addEventListener('click', () => togglePopout());
-  document.getElementById('btn-popout-close').addEventListener('click', () => togglePopout(false));
-
   const drawer = document.getElementById('drawer');
   const btnDrawer = document.getElementById('btn-drawer');
   btnDrawer.addEventListener('click', () => {
@@ -280,7 +301,7 @@ function initUI() {
     btnDrawer.classList.toggle('active', !collapsed);
   });
 
-  window.__LEVISIM_PAUL__ = { state, sceneApp, recomputeAndRender };
+  window.__LEVISIM_PAUL__ = { state, workspace, sceneApp, recomputeAndRender };
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

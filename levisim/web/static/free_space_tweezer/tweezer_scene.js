@@ -29,14 +29,16 @@ import {
   createPostAssembly,
   createUHVChamber,
   createWarningSign,
+  frontRightPropLayout,
   createWaveplateMount,
 } from '../shared/optics_bench.js';
-import { drawTweezerSchematic } from '../shared/lab_common.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { drawTweezerSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWEEZER_BOOKMARKS = {
-  bench:   { pos: [0.20, 6.1, 13.0],  target: [0.25, 1.60, -0.60] },
+  // framed so that the front edge of the table, with the schematic sticker, is in view
+  bench:   { pos: [0.20, 6.7, 14.0],  target: [0.25, 1.15, -0.60] },
   focus:   { pos: [0.95, 2.30, 4.15], target: [0.0, 1.68, 1.25] },
   monitor: { pos: [2.05, 3.15, 1.05], target: [2.42, 2.78, -3.72] },
   optics:  { pos: [-5.8, 3.6, 6.2],   target: [-3.2, 1.55, 1.15] },
@@ -398,14 +400,14 @@ export class FreeSpaceTweezerScene {
     this.scene.add(this.monitor.group);
 
     // 11. Benchtop Stability Caution Sign + Clickable Laminated Schematic Sticker
-    this.warningSign = createWarningSign(this.mats, new THREE.Vector3(-5.9, 0, -4.15), 0.30);
+    // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
+    const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0 });   // clear of the chamber's base
+    this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
     this.benchSticker = createBenchSticker(this.mats, {
-      position: new THREE.Vector3(-4.45, 0.012, 3.65),
-      width: 3.10,
-      depth: 1.94,
-      title: 'FREE-SPACE TWEEZER · BENCH LAYOUT (PRR 6)',
+      ...props.sticker,
+      title: 'FREE-SPACE OPTICAL TWEEZER',
       drawSchematic: drawTweezerSchematic,
     });
     this.scene.add(this.benchSticker);
@@ -480,9 +482,9 @@ export class FreeSpaceTweezerScene {
     this.diegetic.register({
       object: this.monitor.group,
       title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click to focus camera onto monitor screen',
+      hint: 'Click a tab to switch plots, or the screen to zoom in',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
-      onClick: () => this.flyToBookmark('monitor'),
+      onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
 
     // 7. Table Schematic Sticker -> Click to open 2D schematic pop-out

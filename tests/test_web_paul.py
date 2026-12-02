@@ -68,3 +68,19 @@ def test_paul_dispatch_routes():
     data = json.loads(body.decode('utf-8'))
     assert data['engine'] == 'python-levisim'
     assert data['telemetry']['is_stable'] is True
+
+
+def test_paul_spectra_keep_every_secular_line_in_the_window_and_resolved():
+    """A weak trap's slow secular line stays inside the frequency window and is sampled at its peak."""
+    res = compute_paul_spectra({'trap_type': 'linear', 'V_rf': 20.0, 'f_rf_kHz': 60.0, 'U_dc': 0.2, 'charge_e': 50,
+                                'pressure_mbar': 1e-7, 'num_points': 200})
+    f = np.array(res['f_kHz'])
+    tel = res['telemetry']
+    for key, f0 in (('Sxx', tel['fx_kHz']), ('Syy', tel['fy_kHz']), ('Szz', tel['fz_kHz'])):
+        if not f0 > 0:
+            continue
+        assert f[0] < f0 < f[-1]
+        low = f < 0.5 * tel['f_rf_kHz']
+        peak = f[low][np.argmax(np.array(res[key])[low])]
+        assert abs(peak - f0) < 1e-3 * f0
+    assert np.all(np.diff(f) >= 0) and len(f) > 200

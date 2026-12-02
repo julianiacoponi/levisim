@@ -24,12 +24,15 @@ import {
   createPostAssembly,
   createUHVChamber,
   createWarningSign,
+  frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { drawMagneticSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const MAGNETIC_BOOKMARKS = {
-  bench:   { pos: [0.35, 5.8, 12.8],   target: [0.15, 1.75, -0.45] },
+  // framed so that the front edge of the table, with the schematic sticker, is in view
+  bench:   { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
   focus:   { pos: [-0.85, 2.55, 4.75], target: [-1.45, 1.85, 0.85] },
   monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
 };
@@ -37,57 +40,6 @@ export const MAGNETIC_BOOKMARKS = {
 const TRAP_X = -1.45;
 const TRAP_Y = 1.85;
 const TRAP_Z = 0.85;
-
-function drawMagneticSchematic(ctx, W, H, info = {}) {
-  const cx = 420, cy = 330;
-  ctx.save();
-  ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
-  ctx.strokeRect(215, 175, 410, 310);
-  ctx.restore();
-  ctx.fillStyle = '#334155'; ctx.font = '700 16px Arial, Helvetica, sans-serif'; ctx.textAlign = 'center';
-  ctx.fillText(`DIAMAGNETIC QUADRUPOLE TRAP (${info.material || 'Graphite'})`, cx, 202);
-
-  // 4 NdFeB pole pieces (N/S alternating)
-  const pole = (x, y, w, h, lbl, fill) => {
-    ctx.fillStyle = fill; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 3;
-    ctx.fillRect(x - w / 2, y - h / 2, w, h); ctx.strokeRect(x - w / 2, y - h / 2, w, h);
-    ctx.fillStyle = '#fff'; ctx.font = '800 20px Arial, Helvetica, sans-serif';
-    ctx.fillText(lbl, x, y + 7);
-  };
-  pole(cx, cy - 92, 94, 44, 'N', '#dc2626');
-  pole(cx, cy + 92, 94, 44, 'N', '#dc2626');
-  pole(cx - 118, cy, 56, 74, 'S', '#2563eb');
-  pole(cx + 118, cy, 56, 74, 'S', '#2563eb');
-
-  // Magnetic field lines hint + levitated diamagnetic bead
-  ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(cx, cy, 62, 42, 0, 0, Math.PI * 2); ctx.stroke();
-
-  ctx.fillStyle = '#10b981';
-  ctx.beginPath(); ctx.arc(cx, cy + 12, 12, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`y_eq = ${info.yeq || '-12 μm'}`, cx, cy + 44);
-
-  // Left: Gradient & Gravity summary
-  ctx.fillStyle = '#e0f2fe'; ctx.strokeStyle = '#0284c7'; ctx.lineWidth = 3;
-  ctx.fillRect(42, cy - 46, 150, 92); ctx.strokeRect(42, cy - 46, 150, 92);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 15px Arial, Helvetica, sans-serif';
-  ctx.fillText('QUADRUPOLE', 117, cy - 12);
-  ctx.font = '600 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`b' = ${info.grad || '380 T/m'}`, 117, cy + 14);
-  ctx.fillText(`Margin = ${info.margin || '3.2×'}`, 117, cy + 36);
-
-  // Right: Readout PD & Monitor
-  ctx.fillStyle = '#dcfce7'; ctx.strokeStyle = '#15803d'; ctx.lineWidth = 3;
-  ctx.fillRect(675, cy - 44, 285, 88); ctx.strokeRect(675, cy - 44, 285, 88);
-  ctx.fillStyle = '#0f172a'; ctx.font = '700 16px Arial, Helvetica, sans-serif';
-  ctx.fillText('OPTICAL SHADOW PD + MONITOR', 817, cy - 10);
-  ctx.font = '600 14px Arial, Helvetica, sans-serif';
-  ctx.fillText(`Status: ${info.status || 'LEVITATED'}`, 817, cy + 18);
-
-  ctx.fillStyle = '#475569'; ctx.font = '600 15px Arial, Helvetica, sans-serif'; ctx.textAlign = 'left';
-  ctx.fillText('levisim · Diamagnetic Levitation Trap (MagneticTrap + Gravity · Simon & Geim 2000 / Hsu 2016)', 48, 594);
-}
 
 export class MagneticTrapScene {
   constructor(container, tooltipEl, callbacks) {
@@ -203,7 +155,13 @@ export class MagneticTrapScene {
     this.poleBot = makePole([0, -0.72, 0], [0.76, 0.44, 1.28], northMat);
     this.poleLeft = makePole([-0.92, 0, 0], [0.46, 0.68, 1.28], southMat);
     this.poleRight = makePole([0.92, 0, 0], [0.46, 0.68, 1.28], southMat);
-    this.magnetGroup.add(this.poleTop, this.poleBot, this.poleLeft, this.poleRight);
+    // The pole pieces are turned by 45° about the probe axis: the four tips then sit on the
+    // diagonals, as in the quadrupole-like pole pieces of Hsu et al. (2016) and Slezak et al. (2018),
+    // and the probe beam passes through the horizontal gap between them, not through a pole piece.
+    this.poleGroup = new THREE.Group();
+    this.poleGroup.rotation.z = Math.PI / 4;
+    this.poleGroup.add(this.poleTop, this.poleBot, this.poleLeft, this.poleRight);
+    this.magnetGroup.add(this.poleGroup);
 
     // Subtle glowing magnetic field-contour rings
     this.fieldMat = new THREE.MeshBasicMaterial({
@@ -258,13 +216,14 @@ export class MagneticTrapScene {
     });
     this.scene.add(this.monitor.group);
 
-    this.warningSign = createWarningSign(this.mats, new THREE.Vector3(-4.55, 0, -3.25), 0.28);
+    // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
+    const props = frontRightPropLayout(10.8);
+    this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
     this.benchSticker = createBenchSticker(this.mats, {
-      position: new THREE.Vector3(-4.85, 0.012, 3.65),
-      width: 3.10, depth: 1.94,
-      title: 'DIAMAGNETIC LEVITATION TRAP · BENCH LAYOUT',
+      ...props.sticker,
+      title: 'MAGNETO-GRAVITATIONAL TRAP',
       drawSchematic: drawMagneticSchematic,
     });
     this.scene.add(this.benchSticker);
@@ -300,9 +259,9 @@ export class MagneticTrapScene {
     this.diegetic.register({
       object: this.monitor.group,
       title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click to zoom camera onto monitor screen',
+      hint: 'Click a tab to switch plots, or the screen to zoom in',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
-      onClick: () => this.flyToBookmark('monitor'),
+      onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
 
     this.diegetic.register({
@@ -339,7 +298,7 @@ export class MagneticTrapScene {
       this.benchSticker.userData.redraw({
         material: telemetry.material_name,
         grad: `${params.b_grad_T_m.toFixed(0)} T/m`,
-        yeq: `${telemetry.y_eq_um.toFixed(1)} μm`,
+        yeq: `${Math.abs(telemetry.y_eq_um).toFixed(1)} μm`,
         margin: `${telemetry.levitation_margin.toFixed(2)}×`,
         status: telemetry.is_levitated ? 'LEVITATED' : 'DROPPED (M < 1)',
       });

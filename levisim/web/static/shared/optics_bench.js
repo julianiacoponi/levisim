@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { drawStickerSheet } from './schematics.js';
 
 /**
  * Creates a beveled optical breadboard table with M6 hole grid on top.
@@ -516,7 +517,7 @@ export function createUHVChamber(mats, center, {
  * illuminated plaque, and a pulsing amber/crimson dome beacon that lights up
  * whenever a dynamical mode becomes linearly unstable (or escapes the trap).
  */
-export function createWarningSign(mats, position = new THREE.Vector3(-4.6, 0, -2.9), rotationY = 0.25) {
+export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8), rotationY = -0.16) {
   const g = new THREE.Group();
   g.position.copy(position);
   g.rotation.y = rotationY;
@@ -662,17 +663,21 @@ export function createWarningSign(mats, position = new THREE.Vector3(-4.6, 0, -2
 
   drawPlaque(false, 'All eigenmodes damped (Re λ < 0)');
 
+  // under studio light the plaque is lit by the room, so its own glow is turned down
+  let glowScale = 1.0;
+  g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.35 : 1.0; };
+
   g.userData.setWarning = (active, subtitle = '', tSec = 0) => {
     drawPlaque(Boolean(active), subtitle);
     if (active) {
       const pulse = 0.55 + 0.45 * Math.sin(tSec * 7.5);
-      plaqueMat.emissiveIntensity = 0.72 + 0.38 * pulse;
+      plaqueMat.emissiveIntensity = (0.72 + 0.38 * pulse) * glowScale;
       domeMat.color.setHex(0xff3344);
       domeMat.emissive.setHex(0xff1e2d);
       domeMat.emissiveIntensity = 1.6 + 1.8 * pulse;
       beaconLight.intensity = 1.6 + 2.2 * pulse;
     } else {
-      plaqueMat.emissiveIntensity = 0.12;
+      plaqueMat.emissiveIntensity = 0.12 * glowScale;
       domeMat.color.setHex(0x1e3a32);
       domeMat.emissive.setHex(0x10b981);
       domeMat.emissiveIntensity = 0.25;
@@ -684,18 +689,39 @@ export function createWarningSign(mats, position = new THREE.Vector3(-4.6, 0, -2
 }
 
 /**
+ * Where the schematic sticker and the warning sign go: the sticker flat on the table at the front,
+ * to the right of the experiment, and the sign standing just behind it.
+ *
+ * The "bench" camera never sees the true front-right corner of a table as wide as these: with the
+ * controls drawer open the visible strip of the front edge ends near x = 4.4. `centreX` is therefore
+ * chosen per lab so that the whole sticker is in view and clear of the hardware.
+ */
+export function frontRightPropLayout(tableDepth, { stickerWidth = 3.4, centreX = 2.7 } = {}) {
+  const stickerDepth = stickerWidth * 0.625;
+  const z = tableDepth / 2 - stickerDepth / 2 - 0.30;
+  return {
+    sticker: { position: new THREE.Vector3(centreX, 0.012, z), width: stickerWidth, depth: stickerDepth },
+    sign: { position: new THREE.Vector3(centreX, 0, z - stickerDepth / 2 - 0.50), rotationY: -0.10 },
+  };
+}
+
+/**
  * Creates a clickable laminated schematic sticker mounted flat on the optical table,
- * showing the experimental layout in paper-diagram form. Clicking opens a crisp 2D pop-out.
+ * showing the experimental layout as a paper-style diagram (schematics.js). Clicking opens a
+ * crisp 2D pop-out.
  */
 export function createBenchSticker(mats, {
-  position = new THREE.Vector3(-4.5, 0.012, 3.05),
-  width = 2.85,
-  depth = 1.78,
+  position = new THREE.Vector3(5.6, 0.012, 3.65),
+  width = 4.0,
+  depth = 2.5,
+  rotationY = 0,
   title = 'OPTICAL BENCH SCHEMATIC',
+  credit = 'levisim',
   drawSchematic = null,
 } = {}) {
   const g = new THREE.Group();
   g.position.copy(position);
+  g.rotation.y = rotationY;
 
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -716,11 +742,11 @@ export function createBenchSticker(mats, {
 
   const faceMat = new THREE.MeshStandardMaterial({
     map: tex,
-    roughness: 0.34,
-    metalness: 0.04,
+    roughness: 0.42,
+    metalness: 0.0,
     emissiveMap: tex,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.20,
+    emissiveIntensity: 0.30,
   });
   const face = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), faceMat);
   face.rotation.x = -Math.PI / 2;
@@ -728,29 +754,13 @@ export function createBenchSticker(mats, {
   face.receiveShadow = true;
   g.add(face);
 
+  let lastKey = null;
   const redraw = (stateInfo = {}) => {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, 0, 1024, 640);
-    // Crisp technical border
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(14, 14, 996, 612);
-    ctx.strokeStyle = '#94a3b8';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(24, 24, 976, 592);
-
-    // Header bar
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(24, 24, 976, 54);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = '700 22px Arial, Helvetica, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(title, 44, 58);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '600 16px Arial, Helvetica, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText('CLICK TO EXPAND SCHEMATIC', 980, 57);
-
+    // the sticker is redrawn from the render loop's state: skip the work when nothing changed
+    const key = JSON.stringify(stateInfo);
+    if (key === lastKey) return;
+    lastKey = key;
+    drawStickerSheet(ctx, 1024, 640, title, credit);
     if (typeof drawSchematic === 'function') {
       drawSchematic(ctx, 1024, 640, stateInfo);
     }
@@ -760,6 +770,8 @@ export function createBenchSticker(mats, {
   redraw({});
   g.userData.canvas = canvas;
   g.userData.redraw = redraw;
+  // in the darkroom the sheet glows a little so that it can be read; under studio light it is paper
+  g.userData.applyTheme = (mode) => { faceMat.emissiveIntensity = mode === 'light' ? 0.0 : 0.30; };
   g.userData.copyToCanvas = (targetCanvas) => {
     if (!targetCanvas) return;
     targetCanvas.width = canvas.width;

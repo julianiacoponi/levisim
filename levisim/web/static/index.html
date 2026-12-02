@@ -9,7 +9,8 @@
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <style>
     :root { --bg: #0f1724; --bg2: #172338; --card: #141e30; --border: rgba(148,163,184,0.24); --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
-    body.theme-light { --bg: #dce4ee; --bg2: #eef3f9; --card: #ffffff; --border: rgba(15,23,42,0.14); --text: #0f172a; --muted: #475569; --accent: #0284c7; }
+    /* Light Mode follows the labs' cleanroom theme: neutral grey, white cards, ink-black type, laser-red accent */
+    body.theme-light { --bg: #d2d5d9; --bg2: #e4e6e9; --card: #fcfcfb; --border: rgba(17,20,24,0.22); --text: #15181d; --muted: #4d5560; --accent: #c1121f; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       min-height: 100vh; background: radial-gradient(circle at 20% 20%, var(--bg2), var(--bg) 68%);
@@ -82,11 +83,12 @@
         </p>
       </a>
       <a class="card" href="./magnetic_trap/">
-        <span class="tag">MagneticTrap · Diamagnetic Levitation</span>
-        <h2>Diamagnetic Magnetic Trap</h2>
+        <span class="tag">MagneticTrap · Slezak 2018 · Hsu 2016</span>
+        <h2>Magneto-Gravitational Trap</h2>
         <p>
-          4-pole NdFeB quadrupole diamagnetic levitation trap for pyrolytic graphite, bismuth, diamond, and fused silica
-          with gravity sag equilibrium y<sub>eq</sub>, trap depth, eddy-current damping, and live potential well U(y).
+          Diamagnetic levitation between four pole pieces, with presets from Slezak et al. (2018, silica microsphere) and
+          Hsu et al. (2016, nanodiamond): three distinct trap frequencies, gravity sag y<sub>eq</sub>, trap depth,
+          eddy-current damping, and live potential well U(y) and field |B|(y).
         </p>
       </a>
       <a class="card" href="./two_tone_entanglement/">

@@ -12,6 +12,7 @@ import {
 } from './tweezer_physics.js';
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
+import { PlotWorkspace } from '../shared/plot_workspace.js';
 
 const PRESETS = {
   prr6_pos: {
@@ -36,9 +37,17 @@ const PRESETS = {
   },
 };
 
+// Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
+const PLOT_CATALOG = [
+  { id: 'psd', label: 'Motional spectra Sxx, Syy, Szz', short: 'Motional' },
+  { id: 'cross', label: 'Cross-spectra Cxy, Qxy', short: 'Cxy' },
+  { id: 'optical', label: 'Detector spectra (shot-noise units)', short: 'Optical' },
+  { id: 'traces', label: 'Live time traces x(t), y(t)', short: 'Traces' },
+];
+const DEFAULT_TABS = [{ panels: ['psd', 'cross'] }, { panels: ['optical'] }, { panels: ['traces', 'psd'] }];
+
 const state = {
   params: { ...DEFAULT_TWEEZER_PARAMS },
-  monitorView: 'motional', // 'motional' | 'optical' | 'both'
   showSimulated: true,
   backendAvailable: false,
   usePythonBackend: false,
@@ -48,6 +57,7 @@ const state = {
 
 let pendingPythonTimer = null;
 let sceneApp = null;
+let workspace = null;
 let lastSpectra = null;
 let liveTraceTimer = null;
 
@@ -173,7 +183,7 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
-function buildMonitorPayload(spectra, simDots) {
+function buildPanels(spectra, simDots) {
   const tel = spectra.telemetry;
   const p = state.params;
   const refs = [
@@ -181,121 +191,124 @@ function buildMonitorPayload(spectra, simDots) {
     { x: tel.fy_kHz, label: 'Ωy' },
     { x: tel.fx_kHz, label: 'Ωx' },
   ];
+  const panels = {};
 
-  const panels = [];
-
-  if (state.monitorView === 'motional' || state.monitorView === 'both') {
-    const psdSeries = [
-      { ys: spectra.Sxx, label: 'Sxx (m²/Hz)', colorIndex: 0 },
-      { ys: spectra.Syy, label: 'Syy (m²/Hz)', colorIndex: 1 },
-      { ys: spectra.Szz, label: 'Szz', colorIndex: 3, dashed: true, lineWidth: 2.0 },
-    ];
-    if (state.showSimulated && simDots) {
-      const lbl = sdeState.estimateOverlay ? `Est (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'sim';
-      psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Sxx, label: lbl, colorIndex: 0, dots: true });
-      psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Syy, label: '', colorIndex: 1, dots: true });
-    }
-    const maxVal = Math.max(...spectra.Sxx, ...spectra.Syy, 1e-24);
-    const yMax = Math.ceil(Math.log10(maxVal)) + 0.5;
-    const yMin = Math.floor(Math.log10(Math.min(p.detection_floor, maxVal * 1e-5))) - 0.5;
-    panels.push({
-      title: 'MOTIONAL PSD · Sxx, Syy, Szz (one-sided)',
-      xLabel: state.monitorView === 'both' ? '' : '',
-      yLabel: 'PSD (m²/Hz)',
-      logY: true,
-      yMin,
-      yMax,
-      xs: spectra.f_kHz,
-      refs,
-      floorValue: p.detection_floor,
-      series: psdSeries,
-    });
+  const psdSeries = [
+    { ys: spectra.Sxx, label: 'Sxx', colorIndex: 0 },
+    { ys: spectra.Syy, label: 'Syy', colorIndex: 1 },
+    { ys: spectra.Szz, label: 'Szz', colorIndex: 3, dashed: true, lineWidth: 2.0 },
+  ];
+  if (state.showSimulated && simDots) {
+    const lbl = sdeState.estimateOverlay ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'simulated';
+    psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Sxx, label: `${lbl} Sxx`, key: 'sim Sxx', colorIndex: 0, dots: true });
+    psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Syy, label: `${lbl} Syy`, key: 'sim Syy', colorIndex: 1, dots: true });
   }
+  panels.psd = {
+    title: 'MOTIONAL SPECTRA · Sxx, Syy, Szz (one-sided)',
+    xLabel: 'ω / 2π (kHz)',
+    yLabel: 'PSD (m²/Hz)',
+    hoverUnit: 'kHz',
+    logY: true,
+    xs: spectra.f_kHz,
+    refs,
+    floorValue: p.detection_floor,
+    series: psdSeries,
+  };
 
-  if (state.monitorView === 'motional') {
-    const maxC = Math.max(1e-26, ...spectra.Cxy.map(Math.abs), ...spectra.Qxy.map(Math.abs)) * 1.18;
-    const cSeries = [
-      { ys: spectra.Cxy, label: 'Cxy (co-spectrum)', colorIndex: 2 },
-      { ys: spectra.Qxy, label: 'Qxy (quad)', colorIndex: 4, dashed: true, lineWidth: 2.0 },
-    ];
-    if (state.showSimulated && simDots) {
-      cSeries.push({ xs: simDots.f_kHz, ys: simDots.Cxy, label: 'sim Cxy', colorIndex: 2, dots: true });
-    }
-    panels.push({
-      title: `DIRECTIONAL CROSS-SPECTRUM · ψ = ${p.psi_deg >= 0 ? '+' : ''}${p.psi_deg.toFixed(1)}°, β = ${p.beta.toFixed(2)}`,
-      xLabel: 'ω / 2π (kHz)',
-      yLabel: 'Cxy (m²/Hz)',
-      logY: false,
-      zeroLine: true,
-      yMin: -maxC,
-      yMax: maxC,
-      xs: spectra.f_kHz,
-      refs,
-      series: cSeries,
-    });
+  const cSeries = [
+    { ys: spectra.Cxy, label: 'Cxy (co-spectrum)', colorIndex: 2 },
+    { ys: spectra.Qxy, label: 'Qxy (quadrature)', colorIndex: 4, dashed: true, lineWidth: 2.0 },
+  ];
+  if (state.showSimulated && simDots) {
+    cSeries.push({ xs: simDots.f_kHz, ys: simDots.Cxy, label: 'simulated Cxy', key: 'sim Cxy', colorIndex: 2, dots: true });
   }
+  panels.cross = {
+    title: `DIRECTIONAL CROSS-SPECTRUM · ψ = ${p.psi_deg >= 0 ? '+' : ''}${p.psi_deg.toFixed(1)}°, β = ${p.beta.toFixed(2)}`,
+    xLabel: 'ω / 2π (kHz)',
+    yLabel: 'Cxy (m²/Hz)',
+    hoverUnit: 'kHz',
+    logY: false,
+    zeroLine: true,
+    symmetricY: true,
+    xs: spectra.f_kHz,
+    refs,
+    series: cSeries,
+  };
 
-  if (state.monitorView === 'optical' || state.monitorView === 'both') {
-    const maxOpt = Math.max(10, ...spectra.S_opt_x, ...spectra.S_opt_y);
-    panels.push({
-      title: 'OPTICAL BALANCED DETECTOR · Photocurrent PSD (Shot-Noise Units)',
-      xLabel: 'ω / 2π (kHz)',
-      yLabel: 'S_opt (SNU)',
-      logY: true,
-      yMin: -0.2,
-      yMax: Math.max(2.0, Math.ceil(Math.log10(maxOpt)) + 0.4),
-      xs: spectra.f_kHz,
-      refs,
-      floorValue: 1.0,
-      series: [
-        { ys: spectra.S_opt_x, label: 'x-arm (SNU)', colorIndex: 0, fill: true },
-        { ys: spectra.S_opt_y, label: 'y-arm (SNU)', colorIndex: 1 },
-        { ys: spectra.S_opt_z, label: 'z-arm', colorIndex: 3, dashed: true, lineWidth: 2.0 },
-      ],
-    });
-  }
+  panels.optical = {
+    title: 'BALANCED DETECTOR · photocurrent spectra (shot-noise units)',
+    xLabel: 'ω / 2π (kHz)',
+    yLabel: 'S_opt (shot-noise units)',
+    hoverUnit: 'kHz',
+    logY: true,
+    xs: spectra.f_kHz,
+    refs,
+    floorValue: 1.0,
+    series: [
+      { ys: spectra.S_opt_x, label: 'x arm', colorIndex: 0, fill: true },
+      { ys: spectra.S_opt_y, label: 'y arm', colorIndex: 1 },
+      { ys: spectra.S_opt_z, label: 'z arm', colorIndex: 3, dashed: true, lineWidth: 2.0 },
+    ],
+  };
 
-  if (state.monitorView === 'traces' || liveTraceState.enabled) {
-    const maxXY = Math.max(
-      1.0,
-      ...liveTraceState.x_nm.map(Math.abs),
-      ...liveTraceState.y_nm.map(Math.abs)
-    ) * 1.2;
-    const tracePanel = {
-      title: 'LIVE STOCHASTIC TIME TRACES · x(t), y(t) (nm)',
-      xLabel: 'Time (ms)',
-      yLabel: 'Displacement (nm)',
-      logY: false,
-      zeroLine: true,
-      yMin: -maxXY,
-      yMax: maxXY,
-      xs: liveTraceState.t_ms,
-      refs: [],
-      series: [
-        { ys: liveTraceState.x_nm, label: 'x(t) nm', colorIndex: 0, lineWidth: 2.2 },
-        { ys: liveTraceState.y_nm, label: 'y(t) nm', colorIndex: 1, lineWidth: 2.2 },
-      ],
-    };
-    if (state.monitorView === 'traces') {
-      panels.push(tracePanel);
-    } else if (panels.length >= 2) {
-      panels[1] = tracePanel;
-    } else {
-      panels.push(tracePanel);
-    }
-  }
+  panels.traces = {
+    title: 'LIVE STOCHASTIC TIME TRACES · x(t), y(t)',
+    xLabel: 'Time (ms)',
+    yLabel: 'Displacement (nm)',
+    hoverUnit: 'ms',
+    logY: false,
+    zeroLine: true,
+    symmetricY: true,
+    yMin: -1.0,
+    yMax: 1.0,
+    xs: liveTraceState.t_ms,
+    refs: [],
+    series: [
+      { ys: liveTraceState.x_nm, label: 'x(t)', colorIndex: 0, lineWidth: 2.2 },
+      { ys: liveTraceState.y_nm, label: 'y(t)', colorIndex: 1, lineWidth: 2.2 },
+    ],
+  };
+  return panels;
+}
 
+function buildBase(spectra) {
+  const tel = spectra.telemetry;
   const engineTag = spectra.engine === 'python-levisim' ? 'PYTHON LEVISIM' : 'LIVE 60 FPS';
   return {
     title: 'LEVISIM · FREE-SPACE OPTICAL TWEEZER (Trap)',
-    spectrogramResetKey: `${state.monitorView}|${liveTraceState.enabled ? 1 : 0}`,
+    spectrogramResetKey: '',
     statusText: engineTag,
     statusColor: spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981',
     footer:
       `Ωx=${tel.fx_kHz.toFixed(1)} kHz  Ωy=${tel.fy_kHz.toFixed(1)} kHz  Ωz=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
       `Teff,x=${tel.T_eff_x_K.toFixed(2)} K  Teff,y=${tel.T_eff_y_K.toFixed(2)} K  |  γxy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${tel.z_eq_nm.toFixed(1)} nm`,
-    panels,
   };
+}
+
+function renderMonitor(spectra, simDots, opts = {}) {
+  workspace.render(buildBase(spectra), buildPanels(spectra, simDots), opts);
+}
+
+/**
+ * Keeps the three mechanical lines inside the plotted frequency window: when a slider moves one
+ * of them to the edge or out of it (or leaves the window far wider than the lines need), the
+ * window is re-centred on them. Returns true when it changed.
+ */
+function trackFrequencyWindow(tel) {
+  const lines = [tel.fx_kHz, tel.fy_kHz, tel.fz_kHz].filter(f => Number.isFinite(f) && f > 0);
+  if (!lines.length) return false;
+  const lo = Math.min(...lines);
+  const hi = Math.max(...lines);
+  const p = state.params;
+  const span = p.f_max_kHz - p.f_min_kHz;
+  const wantMin = Math.max(1, Math.floor(lo * 0.4));
+  const wantMax = Math.max(wantMin + 10, Math.ceil((hi * 1.4) / 10) * 10);
+  const inside = lo > p.f_min_kHz + 0.03 * span && hi < p.f_max_kHz - 0.08 * span;
+  const tooWide = span > 3.0 * (wantMax - wantMin);
+  if (inside && !tooWide) return false;
+  p.f_min_kHz = wantMin;
+  p.f_max_kHz = wantMax;
+  return true;
 }
 
 function updateTelemetryDOM(tel) {
@@ -334,14 +347,45 @@ function syncSlidersFromState() {
   document.getElementById('chk-sim').checked = Boolean(state.showSimulated);
 }
 
+/**
+ * Live time traces are integrated only while a tab or a pop-out window shows them: a 20 Hz pump
+ * steps the trace and redraws. Also keeps the "Traces" button in step with the active tab.
+ */
+function syncTraceTimer() {
+  if (!workspace) return;
+  const active = workspace.isPanelVisible('traces');
+  liveTraceState.enabled = active;
+  const btnTraces = document.getElementById('btn-traces');
+  if (btnTraces) {
+    const onTab = workspace.activePanelIds().includes('traces');
+    btnTraces.textContent = onTab ? 'Traces: ON' : 'Traces: OFF';
+    btnTraces.classList.toggle('active', onTab);
+  }
+  if (active && !liveTraceTimer) {
+    liveTraceTimer = setInterval(() => {
+      if (!lastSpectra) return;
+      stepLiveTrace(lastSpectra);
+      const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
+      renderMonitor(lastSpectra, simDots, { skipSpectrogramPush: true });
+    }, 55);
+  } else if (!active && liveTraceTimer) {
+    clearInterval(liveTraceTimer);
+    liveTraceTimer = null;
+  }
+}
+
 function recomputeAndRender() {
   // Always update instantaneously at 60 FPS with exact JS physics first
-  const spectra = computeTweezerSpectraJS(state.params);
+  let spectra = computeTweezerSpectraJS(state.params);
+  if (trackFrequencyWindow(spectra.telemetry)) {
+    spectra = computeTweezerSpectraJS(state.params);
+    if (sdeState.recordedTrace) recomputeRecordedEstimate();   // the estimate is cut to the window
+  }
   lastSpectra = spectra;
   const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
 
   sceneApp.syncVisuals(state.params, spectra.telemetry);
-  sceneApp.monitor.render(buildMonitorPayload(spectra, simDots));
+  renderMonitor(spectra, simDots);
   updateTelemetryDOM(spectra.telemetry);
 
   // If connected to local Python levisim-web server and enabled, verify/refresh via Python API
@@ -357,7 +401,7 @@ function recomputeAndRender() {
         if (!res.ok) return;
         const pySpectra = await res.json();
         const pyDots = state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(pySpectra, 40, 2026) : null);
-        sceneApp.monitor.render(buildMonitorPayload(pySpectra, pyDots));
+        renderMonitor(pySpectra, pyDots);
         updateTelemetryDOM(pySpectra.telemetry);
       } catch (_) {
         // Stay gracefully on JS engine if server disconnects
@@ -417,6 +461,13 @@ function initUI() {
     onOpenSchematic: () => { if (sharedChrome) sharedChrome.openSchematic(true); },
   });
   const sharedChrome = initSharedLabChrome(sceneApp);
+  workspace = new PlotWorkspace({
+    labKey: 'free_space_tweezer',
+    monitor: sceneApp.monitor,
+    catalog: PLOT_CATALOG,
+    defaultTabs: DEFAULT_TABS,
+    onLayoutChange: () => syncTraceTimer(),
+  });
 
   // Wire precision drawer sliders
   const bindSlider = (id, handler) => {
@@ -498,40 +549,6 @@ function initUI() {
   const selTheme = document.getElementById('sel-theme');
   selTheme.addEventListener('change', () => sceneApp.monitor.setTheme(selTheme.value));
 
-  // Monitor spectrum tab switcher (Motional+Cxy / Optical / Combined)
-  const selView = document.getElementById('sel-view');
-  selView.addEventListener('change', () => {
-    state.monitorView = selView.value;
-    recomputeAndRender();
-  });
-
-  // 2D Pop-Out Spectrum Analyzer Overlay
-  const popout = document.getElementById('popout-overlay');
-  const popoutCanvas = document.getElementById('popout-canvas');
-  const btnPopout = document.getElementById('btn-popout');
-  sceneApp.monitor.attachPopoutCanvas(popoutCanvas);
-
-  const togglePopout = (force) => {
-    const open = force !== undefined ? force : !popout.classList.contains('open');
-    popout.classList.toggle('open', open);
-    btnPopout.classList.toggle('active', open);
-    if (open) recomputeAndRender();
-  };
-  btnPopout.addEventListener('click', () => togglePopout());
-  document.getElementById('btn-popout-close').addEventListener('click', () => togglePopout(false));
-
-  popoutCanvas.addEventListener('mousemove', (ev) => {
-    const rect = popoutCanvas.getBoundingClientRect();
-    const px = ((ev.clientX - rect.left) / rect.width) * popoutCanvas.width;
-    const norm = (px - 94) / (popoutCanvas.width - 120);
-    sceneApp.monitor.hoverNormX = norm >= 0 && norm <= 1 ? norm : null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
-  });
-  popoutCanvas.addEventListener('mouseleave', () => {
-    sceneApp.monitor.hoverNormX = null;
-    if (sceneApp.monitor.lastPayload) sceneApp.monitor.render(sceneApp.monitor.lastPayload, { skipSpectrogramPush: true });
-  });
-
   // Precision drawer collapse toggle
   const drawer = document.getElementById('drawer');
   const btnDrawer = document.getElementById('btn-drawer');
@@ -565,32 +582,17 @@ function initUI() {
     });
   }
 
-  // Live stochastic time-traces ON/OFF toggle + 20 Hz animation pump
-  const syncTraceTimer = () => {
-    const active = liveTraceState.enabled || state.monitorView === 'traces';
-    if (active && !liveTraceTimer) {
-      liveTraceTimer = setInterval(() => {
-        if (!lastSpectra) return;
-        stepLiveTrace(lastSpectra);
-        const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
-        sceneApp.monitor.render(buildMonitorPayload(lastSpectra, simDots), { skipSpectrogramPush: true });
-      }, 55);
-    } else if (!active && liveTraceTimer) {
-      clearInterval(liveTraceTimer);
-      liveTraceTimer = null;
-    }
-  };
+  // "Traces" button: adds the live time traces to the active tab, or takes them off it
   const btnTraces = document.getElementById('btn-traces');
   if (btnTraces) {
     btnTraces.addEventListener('click', () => {
-      liveTraceState.enabled = !liveTraceState.enabled;
-      btnTraces.textContent = liveTraceState.enabled ? 'Traces: ON' : 'Traces: OFF';
-      btnTraces.classList.toggle('active', liveTraceState.enabled);
-      syncTraceTimer();
+      if (!workspace.togglePanel('traces') && !workspace.activePanelIds().includes('traces')) {
+        workspace.ensureVisible('traces');   // the tab was full: the traces take the last slot
+      }
       recomputeAndRender();
     });
   }
-  document.getElementById('sel-view').addEventListener('change', () => syncTraceTimer());
+  syncTraceTimer();
 
   // Record Time Trace (T seconds) + Dynamic Periodogram / Welch Estimator controls
   const slRecDur = document.getElementById('sl-rec-dur');
@@ -681,7 +683,7 @@ function initUI() {
   }
 
   // Expose testing hook for automated visual/physics checks
-  window.__LEVISIM_TWEEZER__ = { state, sdeState, liveTraceState, sceneApp, recomputeAndRender };
+  window.__LEVISIM_TWEEZER__ = { state, workspace, sdeState, liveTraceState, sceneApp, recomputeAndRender };
 
   syncSlidersFromState();
   recomputeAndRender();

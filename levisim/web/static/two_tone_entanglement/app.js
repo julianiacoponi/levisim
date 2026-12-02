@@ -4,6 +4,7 @@
 import { DEFAULT_TWO_TONE_PARAMS, computeTwoToneStateJS } from './two_tone_physics.js';
 import { TwoToneEntanglementScene } from './two_tone_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
+import { PlotWorkspace } from '../shared/plot_workspace.js';
 
 const PRESETS = {
   entangled_balanced: {
@@ -28,48 +29,49 @@ const PRESETS = {
   },
 };
 
+// Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
+const PLOT_CATALOG = [
+  { id: 'en', label: 'Logarithmic negativity E_N against G+/G−', short: 'E_N' },
+  { id: 'ppt', label: 'PPT symplectic eigenvalue ν̃− against G+/G−', short: 'PPT ν̃−' },
+];
+const DEFAULT_TABS = [{ panels: ['en', 'ppt'] }, { panels: ['en'] }, { panels: ['ppt'] }];
+
 const state = {
   params: { ...PRESETS.entangled_balanced.params },
-  monitorView: 'combined',
   backendAvailable: false,
   activePreset: 'entangled_balanced',
 };
 
 let sceneApp = null;
+let workspace = null;
 let pendingPythonTimer = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
-function buildMonitorPayload(res) {
+function buildPanels(res) {
   const tel = res.telemetry;
   const sw = res.sweep;
   const p = state.params;
-  const refs = [{ x: Math.min(0.94, p.ratio), label: `G+/G−=${p.ratio.toFixed(2)}` }];
-  const panels = [];
-
-  if (state.monitorView === 'combined' || state.monitorView === 'en') {
-    const maxE = Math.max(0.4, ...sw.E_N_rwa, ...sw.E_N_analytic) * 1.18;
-    panels.push({
-      title: `LOGARITHMIC NEGATIVITY E_N(G_+/G_−) · Quantum Cooperativity C = ${tel.cooperativity.toFixed(2)}`,
-      xLabel: state.monitorView === 'en' ? 'Blue / Red Drive Ratio G_+ / G_−' : '',
+  const refs = [{ x: Math.min(0.94, p.ratio), label: `G+/G− = ${p.ratio.toFixed(2)}` }];
+  return {
+    en: {
+      title: `LOGARITHMIC NEGATIVITY E_N(G+/G−) · quantum cooperativity C = ${tel.cooperativity.toFixed(2)}`,
+      xLabel: 'Blue / red drive ratio G+ / G−',
       yLabel: 'E_N (nats)',
       logY: false,
       yMin: 0,
-      yMax: maxE,
+      yMax: 0.4,
       xs: sw.ratios,
       refs,
       series: [
         { ys: sw.E_N_rwa, label: 'RWA Lyapunov E_N', colorIndex: 2, fill: true },
-        { ys: sw.E_N_analytic, label: 'Analytic Ideal E_N', colorIndex: 0, dashed: true },
+        { ys: sw.E_N_analytic, label: 'analytic ideal E_N', colorIndex: 0, dashed: true },
       ],
-    });
-  }
-
-  if (state.monitorView === 'combined' || state.monitorView === 'ppt') {
-    panels.push({
-      title: 'PPT SYMPLECTIC EIGENVALUE ν̃_− (Entangled iff ν̃_− < 1)',
-      xLabel: 'Blue / Red Drive Ratio G_+ / G_−',
-      yLabel: 'ν̃_− (vac = 1)',
+    },
+    ppt: {
+      title: 'PPT SYMPLECTIC EIGENVALUE ν̃− (entangled if and only if ν̃− < 1)',
+      xLabel: 'Blue / red drive ratio G+ / G−',
+      yLabel: 'ν̃− (vacuum = 1)',
       logY: false,
       yMin: 0.0,
       yMax: 2.2,
@@ -77,28 +79,34 @@ function buildMonitorPayload(res) {
       refs,
       floorValue: 1.0,
       series: [
-        { ys: sw.nu_rwa, label: 'RWA ν̃_−', colorIndex: 1 },
-        { ys: sw.nu_analytic, label: 'Analytic ν̃_−', colorIndex: 3, dashed: true },
+        { ys: sw.nu_rwa, label: 'RWA ν̃−', colorIndex: 1 },
+        { ys: sw.nu_analytic, label: 'analytic ν̃−', colorIndex: 3, dashed: true },
       ],
-    });
-  }
+    },
+  };
+}
 
+function buildBase(res) {
+  const tel = res.telemetry;
+  const p = state.params;
   const statusTxt = !tel.stable
     ? 'PARAMETRIC UNSTABLE'
     : (tel.is_entangled
       ? (res.engine === 'python-levisim' ? `ENTANGLED (E_N=${tel.E_N.toFixed(2)}) · PY` : `ENTANGLED (E_N=${tel.E_N.toFixed(2)})`)
       : 'SEPARABLE (E_N = 0)');
-
   return {
     title: 'LEVISIM · TWO-TONE COHERENT-SCATTERING ENTANGLEMENT (RWA)',
-    spectrogramResetKey: `${state.monitorView}|${p.balanced ? 1 : 0}`,
+    spectrogramResetKey: `${p.balanced ? 1 : 0}`,
     statusText: statusTxt,
     statusColor: !tel.stable ? '#ef4444' : (tel.is_entangled ? '#10b981' : '#38bdf8'),
     footer:
-      `E_N=${tel.E_N.toFixed(3)}  ν̃_−=${tel.nu_tilde.toFixed(3)}  |  ` +
+      `E_N=${tel.E_N.toFixed(3)}  ν̃−=${tel.nu_tilde.toFixed(3)}  |  ` +
       `n_x=${tel.nx.toFixed(2)}  n_y=${tel.ny.toFixed(2)}  C=${tel.cooperativity.toFixed(2)}  Duan=${tel.duan_ratio.toFixed(2)}`,
-    panels,
   };
+}
+
+function renderMonitor(res, opts = {}) {
+  workspace.render(buildBase(res), buildPanels(res), opts);
 }
 
 function updateTelemetryDOM(tel) {
@@ -137,7 +145,7 @@ function syncSlidersFromState() {
 function recomputeAndRender() {
   const res = computeTwoToneStateJS(state.params);
   sceneApp.syncVisuals(state.params, res.telemetry);
-  sceneApp.monitor.render(buildMonitorPayload(res));
+  renderMonitor(res);
   updateTelemetryDOM(res.telemetry);
 
   if (state.backendAvailable) {
@@ -150,7 +158,7 @@ function recomputeAndRender() {
         });
         if (!resp.ok) return;
         const py = await resp.json();
-        sceneApp.monitor.render(buildMonitorPayload(py), { skipSpectrogramPush: true });
+        renderMonitor(py, { skipSpectrogramPush: true });
         updateTelemetryDOM(py.telemetry);
       } catch (_) {}
     }, 95);
@@ -184,6 +192,12 @@ function initUI() {
     onOpenSchematic: () => sharedChrome && sharedChrome.openSchematic(true),
   });
   sharedChrome = initSharedLabChrome(sceneApp);
+  workspace = new PlotWorkspace({
+    labKey: 'two_tone_entanglement',
+    monitor: sceneApp.monitor,
+    catalog: PLOT_CATALOG,
+    defaultTabs: DEFAULT_TABS,
+  });
 
   const bind = (id, fn) => {
     document.getElementById(id).addEventListener('input', (ev) => {
@@ -233,7 +247,6 @@ function initUI() {
 
   document.getElementById('sel-chamber').addEventListener('change', (ev) => sceneApp.setChamberMode(ev.target.value));
   document.getElementById('sel-theme').addEventListener('change', (ev) => sceneApp.monitor.setTheme(ev.target.value));
-  document.getElementById('sel-view').addEventListener('change', (ev) => { state.monitorView = ev.target.value; recomputeAndRender(); });
 
   const btnMonPower = document.getElementById('btn-mon-power');
   btnMonPower.addEventListener('click', () => {
@@ -243,19 +256,6 @@ function initUI() {
     btnMonPower.textContent = next ? 'Monitor: ON' : 'Monitor: OFF';
   });
 
-  const popout = document.getElementById('popout-overlay');
-  const popoutCanvas = document.getElementById('popout-canvas');
-  const btnPopout = document.getElementById('btn-popout');
-  sceneApp.monitor.attachPopoutCanvas(popoutCanvas);
-  const togglePopout = (force) => {
-    const open = force !== undefined ? force : !popout.classList.contains('open');
-    popout.classList.toggle('open', open);
-    btnPopout.classList.toggle('active', open);
-    if (open) recomputeAndRender();
-  };
-  btnPopout.addEventListener('click', () => togglePopout());
-  document.getElementById('btn-popout-close').addEventListener('click', () => togglePopout(false));
-
   const drawer = document.getElementById('drawer');
   const btnDrawer = document.getElementById('btn-drawer');
   btnDrawer.addEventListener('click', () => {
@@ -263,7 +263,7 @@ function initUI() {
     btnDrawer.classList.toggle('active', !collapsed);
   });
 
-  window.__LEVISIM_TWO_TONE__ = { state, sceneApp, recomputeAndRender };
+  window.__LEVISIM_TWO_TONE__ = { state, workspace, sceneApp, recomputeAndRender };
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();
