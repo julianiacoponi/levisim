@@ -111,8 +111,8 @@ def quadrature_matrices(mtrap, cavity=True, extra_heating=None):
     D = quadrature_diffusion_matrix(mtrap)
     for label, rate in (extra_heating or {}).items():
         k = mode_index(mtrap, label)
-        if getattr(mtrap, 'brownian_bath', False):
-            # a momentum diffusion, as the Brownian bath's own noise
+        if getattr(mtrap, 'brownian_bath', False) and k > 0:
+            # a momentum diffusion, as the Brownian bath's own noise (mechanical modes only)
             D[2*k + 1, 2*k + 1] += 4 * rate
         else:
             D[2*k, 2*k] += 2 * rate

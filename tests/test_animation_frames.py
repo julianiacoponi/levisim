@@ -79,3 +79,96 @@ def test_unknown_parameter_type_raises():
     unknown.type = 'not a parameter'
     with pytest.raises(ValueError, match='does not know how to set'):
         update_parameter_in_multitrap_kwargs(toy_kwargs(), unknown, 1.0)
+
+
+def test_update_and_calculate_do_not_mutate_caller_kwargs():
+    """Shared multitrap_kwargs / shelf dicts must never be mutated in place"""
+    original = toy_kwargs()
+    snapshot = copy.deepcopy(original)
+    updated = update_parameter_in_multitrap_kwargs(original, PHASE_FRAMES, 45 * degrees)
+    assert original['toy_params'] == snapshot['toy_params']
+    assert original['cavity_kwargs'] == snapshot['cavity_kwargs']
+    assert updated['toy_params']['φn_dict'][2] == 45 * degrees
+
+    calculate_spectra_for_all_frames(
+        original, SpectrumType.HETERODYNE, COUPLING_Y, PHASE_FRAMES,
+        method=QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL,
+    )
+    assert original['toy_params'] == snapshot['toy_params']
+    assert original['cavity_kwargs'] == snapshot['cavity_kwargs']
+
+
+def test_heatmap_frames_pair_titles_and_spectra_in_forward_order():
+    """Frame ii's title must correspond to frame.range[ii], matching all_spectra_by_frame[ii]"""
+    import matplotlib.pyplot as plt
+    from levisim.multiphysics.utils.animations import generate_heatmap_animation_frames
+
+    kwargs = toy_kwargs()
+    all_spectra, limits, info = calculate_spectra_for_all_frames(
+        kwargs, SpectrumType.HETERODYNE, COUPLING_Y, PHASE_FRAMES,
+        method=QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL,
+    )
+    hom_angle = parameter(ParameterType.HOMODYNE_ANGLE, degrees, [0])
+    all_params = {
+        PHASE_FRAMES.type: PHASE_FRAMES,
+        COUPLING_Y.type: COUPLING_Y,
+        hom_angle.type: hom_angle,
+    }
+    fig, frames = generate_heatmap_animation_frames(
+        kwargs, all_params, ω_RANGE / kHz, COUPLING_Y, PHASE_FRAMES,
+        SpectrumType.HETERODYNE, all_spectra, limits, info,
+    )
+    try:
+        assert len(frames) == len(PHASE_FRAMES.range)
+        for ii, (artists, expected_val) in enumerate(zip(frames, PHASE_FRAMES.range)):
+            mesh, title = artists
+            expected_str = f'{expected_val / PHASE_FRAMES.units:{PHASE_FRAMES.format_specifier}}{PHASE_FRAMES.unit_symbol}'
+            assert f'={expected_str}' in title.get_text()
+            np.testing.assert_allclose(mesh.get_array().reshape(all_spectra[ii].shape), all_spectra[ii])
+    finally:
+        plt.close(fig)
+
+
+def test_psd_phonon_and_temperature_helpers_one_sided_vs_two_sided_and_zpf_scaled():
+    """Positive-only ω_range and symmetric two-sided ω_range must give the same T, for both zpf_scaled flags"""
+    from levisim.multiphysics.utils.animations import calculate_phonons_and_temperatures_from_PSD
+    from levisim.multiphysics.utils.comparison import calculate_temperature_from_position_PSD
+
+    T_bath = 300.0
+    Ω0 = 100 * kHz
+    # Uncoupled 1D bead: exact Lorentzian with known variance kB*T/(m*Ω0^2)
+    # Use P=100 Pa so Γ ~ 0.73 kHz is well-resolved by the frequency grid around 100 kHz.
+    toy = dict(
+        Ω_model='custom',
+        toy_Ωjn_dict={'x1': Ω0},
+        toy_gx=0.0,
+    )
+    ω_pos = np.linspace(0, 150, 6001) * kHz
+    ω_sym = np.concatenate([-ω_pos[:0:-1], ω_pos])
+    mtrap_pos = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy, gas_kwargs={'T': T_bath, 'P': 100.0}, ω_range=ω_pos)
+    mtrap_sym = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy, gas_kwargs={'T': T_bath, 'P': 100.0}, ω_range=ω_sym)
+
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    psd_pos_m2, _ = mtrap_pos.all_position_power_spectra(LAM, zpf_scaled=False)
+    psd_sym_m2, _ = mtrap_sym.all_position_power_spectra(LAM, zpf_scaled=False)
+    psd_pos_zpf, _ = mtrap_pos.all_position_power_spectra(LAM, zpf_scaled=True)
+    psd_sym_zpf, _ = mtrap_sym.all_position_power_spectra(LAM, zpf_scaled=True)
+
+    ph_pos, Tph_pos, Tvar_pos = calculate_phonons_and_temperatures_from_PSD(mtrap_pos, psd_pos_m2[:, 0], 'x1', zpf_scaled=False)
+    ph_sym, Tph_sym, Tvar_sym = calculate_phonons_and_temperatures_from_PSD(mtrap_sym, psd_sym_m2[:, 0], 'x1', zpf_scaled=False)
+    ph_zpf, Tph_zpf, Tvar_zpf = calculate_phonons_and_temperatures_from_PSD(mtrap_pos, psd_pos_zpf[:, 0], 'x1', zpf_scaled=True)
+
+    assert Tvar_pos == pytest.approx(Tvar_sym, rel=1e-3)
+    assert Tvar_pos == pytest.approx(T_bath, rel=0.02)
+    assert Tph_pos == pytest.approx(Tph_sym, rel=1e-3)
+    assert ph_zpf == pytest.approx(ph_pos, rel=1e-12)
+    assert Tvar_zpf == pytest.approx(Tvar_pos, rel=1e-12)
+
+    # comparison.py helper with both zpf_scaled=True and zpf_scaled=False
+    comp_pos_zpf = calculate_temperature_from_position_PSD(mtrap_pos, psd_pos_zpf, 0, 'x1', zpf_scaled=True)
+    comp_pos_m2 = calculate_temperature_from_position_PSD(mtrap_pos, psd_pos_m2, 0, 'x1', zpf_scaled=False)
+    comp_sym_zpf = calculate_temperature_from_position_PSD(mtrap_sym, psd_sym_zpf, 0, 'x1', zpf_scaled=True)
+
+    assert comp_pos_zpf['variance'] == pytest.approx(comp_pos_m2['variance'], rel=1e-12)
+    assert comp_pos_zpf['variance'] == pytest.approx(comp_sym_zpf['variance'], rel=1e-3)
+    assert comp_pos_zpf['variance'] == pytest.approx(T_bath, rel=0.02)

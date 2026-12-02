@@ -176,3 +176,82 @@ def test_cavity_derived_properties_follow_their_inputs():
     assert cavity.ω == cavity.ωtw + 300*kHz
     assert cavity.k == cavity.ω / c
     assert cavity.E0 == np.sqrt(ħ * cavity.ω / (2 * ε0 * cavity.V))
+
+
+# --------------------------------------------------------------------------------------------------
+# Issue #104 / #105 regression tests
+# --------------------------------------------------------------------------------------------------
+def test_cavity_extra_heating_on_brownian_bath_is_symmetric(make_mtrap):
+    """extra_heating on 'cavity' must add 2*rate to both cavity quadratures even when brownian_bath=True"""
+    from levisim.multiphysics.covariance import quadrature_matrices
+
+    mtrap = make_mtrap('1×1', ω_range=OMEGA_RANGE, toy_params=shelf.OFF_NODE_toy_params_equal_spacing_simple, brownian_bath=True)
+    _, D_base = quadrature_matrices(mtrap)
+    rate_c, rate_m = 5.0 * kHz, 3.0 * kHz
+    _, D_heated = quadrature_matrices(mtrap, extra_heating={'cavity': rate_c, 'x1': rate_m})
+    ΔD = D_heated - D_base
+    # Cavity mode (indices 0, 1): symmetric 2*rate_c on both quadratures
+    assert ΔD[0, 0] == pytest.approx(2 * rate_c, rel=1e-12)
+    assert ΔD[1, 1] == pytest.approx(2 * rate_c, rel=1e-12)
+    # Mechanical mode x1 (indices 2, 3): Brownian momentum-only 4*rate_m
+    assert ΔD[2, 2] == pytest.approx(0.0, abs=1e-15)
+    assert ΔD[3, 3] == pytest.approx(4 * rate_m, rel=1e-12)
+
+
+def test_dimension_zero_temperature_and_info_str(make_mtrap):
+    """Dimension with T=0 must not raise ZeroDivisionError and info_str must format missing gxz/gyz"""
+    from levisim.multiphysics.dimension import Dimension
+
+    mtrap = make_mtrap('1×2', ω_range=OMEGA_RANGE, toy_params=shelf.OFF_NODE_toy_params_pairs)
+    dim = Dimension(mtrap, 'x1', φ=0.0, T=0.0, m=1e-18, Ω=100 * kHz, Γ=1.0 * kHz, g=0.0, gxy=0.0)
+    assert dim.noise_phonons_exact == 0.0
+    assert dim.noise_phonons_approx == 0.0
+    assert 'gxz = 0.00000 kHz' in dim.info_str
+    assert 'gyz = 0.00000 kHz' in dim.info_str
+
+
+def test_dimension_H_dag_2_matches_K_2(make_mtrap):
+    """Dimension.N_2('H_dag', ω) and N_2('U_dag', ω) must agree with N_2('K', ω)"""
+    mtrap = make_mtrap('2×1', ω_range=OMEGA_RANGE, toy_params=shelf.PHASE_DEPENDENT_toy_params)
+    dim = mtrap.dimensions['x1']
+    ω = 300 * kHz
+    assert np.isclose(dim.N_2('H_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
+    assert np.isclose(dim.N_2('U_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
+
+
+def test_find_resonances_and_invalid_thresholds_and_filter():
+    """find_resonances works without AttributeError; invalid difficulty_level/filter_type raise ValueError"""
+    from levisim.core.utils import apply_filter
+    from levisim.multiphysics.utils.comparison import find_resonances, thresholds_for_difficulty_level
+
+    ω = np.linspace(100, 200, 1001) * kHz
+    vals = 1.0 / ((ω - 130 * kHz)**2 + (2 * kHz)**2) + 0.5 / ((ω - 170 * kHz)**2 + (2 * kHz)**2)
+    ω_peaks, peak_vals = find_resonances(ω, vals)
+    assert len(ω_peaks) == 2
+    assert np.allclose(ω_peaks / kHz, [130.0, 170.0], atol=0.2)
+    assert len(peak_vals) == 2
+
+    with pytest.raises(ValueError, match='Unknown difficulty_level'):
+        thresholds_for_difficulty_level('impossible')
+
+    with pytest.raises(ValueError, match='Unknown filter_type'):
+        apply_filter(np.zeros(100), 500e3, 100e3, 'chebyshev', 10e3, plot=False)
+
+
+def test_experiment_time_array_matches_num_samples(tmp_path):
+    """Experiment.time_array has length num_samples matching Trace.time_array"""
+    from scipy.io import savemat
+    from levisim.data.experiment import Experiment
+
+    n = 128
+    mat = tmp_path / 'sample.mat'
+    savemat(mat, {
+        'Length': np.array([[n]]),
+        'Tinterval': np.array([[1e-6]]),
+        'A': np.zeros((n, 1)),
+        'B': np.zeros((n, 1)),
+        'D': np.zeros((n, 1)),
+    })
+    exp = Experiment(str(mat))
+    assert len(exp.time_array) == n
+    np.testing.assert_allclose(exp.time_array, exp.traces['x'].time_array)

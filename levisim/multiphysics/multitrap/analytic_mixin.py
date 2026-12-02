@@ -584,6 +584,8 @@ class AnalyticMixin:
         Q ∝ Fa·a_in
         [complex 1/√(2π·Hz)]
         """
+        if self.gbar == 0:
+            return 0j
         iκg = 1j * np.sqrt(self.cavity.κ) / self.gbar
         return iκg * (self.cavity.χC(ω) * self.D(0, ω) - self.cavity.ξC(ω) * self.P(ω))
 
@@ -595,6 +597,8 @@ class AnalyticMixin:
         Q† ∝ FFa_dag·a_in†
         [complex 1/√(2π·Hz)]
         """
+        if self.gbar == 0:
+            return 0j
         iκg = 1j * np.sqrt(self.cavity.κ) / self.gbar
         return iκg * (np.conjugate(self.cavity.χC(-ω)) * self.D0_bar(ω) + self.cavity.ξC(ω) * self.P(ω))
 
@@ -606,6 +610,8 @@ class AnalyticMixin:
         Q ∝ Fa_dag·a_in†
         [complex 1/√(2π·Hz)]
         """
+        if self.gbar == 0:
+            return 0j
         iκg = 1j * np.sqrt(self.cavity.κ) / self.gbar
         return iκg * np.conjugate(self.cavity.χC(-ω)) * self.D(2, ω)
 
@@ -617,6 +623,8 @@ class AnalyticMixin:
         i.e. from annihilation operator of cavity input noise photons a_in
         [complex 1/√(2π·Hz)]
         """
+        if self.gbar == 0:
+            return 0j
         iκg = 1j * np.sqrt(self.cavity.κ) / self.gbar
         return iκg * self.cavity.χC(ω) * self.D(-2, ω)
 

@@ -197,7 +197,8 @@ class SpectralDensityEstimate:
 
         # the length of SDs_per_segment depends on whether the final spectral density we want
         # is one-sided or two-sided
-        final_num_samples_per_segment = self.halfway_index if self.one_sided else self.num_samples_per_segment
+        one_sided_len = (self.num_samples_per_segment + 1) // 2
+        final_num_samples_per_segment = one_sided_len if self.one_sided else self.num_samples_per_segment
         if keep_segments:
             # initialise arrays to track each segments FFTs, and times (one row of segments per member)
             fft_A = np.zeros([K, self.num_segments, self.num_samples_per_segment], dtype=complex)
@@ -245,12 +246,14 @@ class SpectralDensityEstimate:
                     if member == 0:
                         self.time_arrays_per_segment[segment_index] = time_array[start_index:end_index]
                     if self.one_sided:
-                        SDs[member, segment_index] = 2 * segment_SD[:self.halfway_index]
+                        SDs[member, segment_index] = 2 * segment_SD[:one_sided_len]
                         SDs[member, segment_index, 0] = segment_SD[0]
                     else:
-                        SDs[member, segment_index] = segment_SD
+                        SDs[member, segment_index] = np.fft.fftshift(segment_SD)
 
         if keep_segments:
+            # normalise per-segment periodograms to [A][B]/Hz matching self.values
+            SDs *= source.Δt**2 / self.segment_time
             # without an ensemble the per-segment arrays keep their single-source shapes
             pick = (lambda a: a) if self.is_ensemble else (lambda a: a[0])
             self.fft_per_segment_A = pick(fft_A)
@@ -299,23 +302,18 @@ class SpectralDensityEstimate:
         # NOTE: Random Data (Bendat, Piersol) bottom of p387 describes how the 0 + Nyquist frequencies suffer from errors and are usually discarded!
         # (the frequencies and values are also available together as the 2D array self.spectrum)
         if self.one_sided:
-            # throw away the second half of the arrays fft and fftfreq return which represent negative frequency values
-            # [0, Δf, 2Δf, ... nΔf], len = n
-            # i.e. 0 first, then positive
-            self.freq_range = fftfreqs[:self.halfway_index]
+            # throw away the negative-frequency bins, keeping [0, Δf, ..., (m-1)/2·Δf] (odd m)
+            # or [0, Δf, ..., (m/2 - 1)·Δf] (even m), length (m + 1) // 2
+            self.freq_range = fftfreqs[:one_sided_len]
             # one-sided spectra double the values of the two-sided spectra at 0 < f < f_Nyq
             # NOTE: the f = 0 bin has no negative-frequency partner, so it is *not* doubled
             # (Bendat & Piersol, Random Data, bottom of p387); earlier versions doubled it too
-            self.values = 2 * two_sided_spectrum[:self.halfway_index]
+            self.values = 2 * two_sided_spectrum[:one_sided_len]
             self.values[0] = two_sided_spectrum[0]
         else:
-            # reorder the frequencies to be:
-            # [ -nΔf, -(n-1)Δf, ..., -2Δf, -Δf, 0, Δf, 2Δf, ... (n-1)Δf, nΔf], len = 2n
-            # negative first, 0 in the middle, then positive
-            self.freq_range = np.concatenate((fftfreqs[self.halfway_index:], fftfreqs[:self.halfway_index]))
-
-            # do the same reordering for the values to match up
-            self.values = np.concatenate((fft_spectrum[self.halfway_index:], fft_spectrum[:self.halfway_index]))
+            # reorder the frequencies monotonically: negative first, 0 in the middle, then positive
+            self.freq_range = np.fft.fftshift(fftfreqs)
+            self.values = np.fft.fftshift(fft_spectrum)
 
         # self.Afit, self.Ωfit, self.Γfit = 0, 0, 0
         # self.Afit_sd, self.Γfit_sd, self.Ωfit_sd = 0, 0, 0
@@ -482,9 +480,7 @@ class SpectralDensityEstimate:
     @property
     def segment_time(self):
         """ Time length of a segment of the time trace that a one-shot spectral density estimate is made from """
-        if getattr(self, 'overlap', 0.0) > 0.0:
-            return self.num_samples_per_segment * self.source.Δt
-        return self.source.time_length / self.num_segments
+        return self.num_samples_per_segment * self.source.Δt
 
     @property
     def Ω(self):

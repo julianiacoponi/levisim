@@ -342,7 +342,9 @@ class MultiToneDrive:
             return np.concatenate([(A @ Φ).ravel(), (A @ W + W @ A.T + self.D).ravel()])
 
         y0 = np.concatenate([np.eye(n).ravel(), np.zeros(n*n)])
-        solution = solve_ivp(rhs, (0.0, self.period), y0, method='DOP853', rtol=rtol, atol=atol)
+        solution = solve_ivp(
+            rhs, (0.0, self.period), y0, method='DOP853', rtol=rtol, atol=atol, max_step=self.period / 20,
+        )
         y = solution.y[:, -1]
         return y[:n*n].reshape(n, n), y[n*n:].reshape(n, n)
 
@@ -380,6 +382,7 @@ class MultiToneDrive:
         multipliers = np.linalg.eigvals(Φ)
         if np.max(np.abs(multipliers)) >= 1:
             return PeriodicSteadyState(False, multipliers, monodromy=Φ)
+        W = 0.5 * (W + W.T)
         V0 = solve_discrete_lyapunov(Φ, W)
         times = np.linspace(0, self.period, num_samples, endpoint=False)
         covariances = [V0] if num_samples == 1 else self.evolve(V0, times)

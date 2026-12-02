@@ -260,14 +260,21 @@ def gaussian_discord(V, measured_mode=1):
     α, β, γ = V[:2, :2], V[2:, 2:], V[:2, 2:]
     A, B, C, D = np.linalg.det(α), np.linalg.det(β), np.linalg.det(γ), np.linalg.det(V)
 
+    if B <= 1 + 1e-12:
+        # Pure measured mode (det β = 1): any physical state with a pure subsystem is a product
+        # state (E_min = A, ν = {1, √A}), so discord is identically 0 (avoids 0/0 in (B - 1)**2).
+        return 0.0
+
     if (D - A*B)**2 <= (1 + B) * C**2 * (A + D):
-        E_min = (2*C**2 + (B - 1)*(D - A) + 2*np.abs(C)*np.sqrt(C**2 + (B - 1)*(D - A))) / (B - 1)**2
+        disc = max(C**2 + (B - 1)*(D - A), 0.0)
+        E_min = (2*C**2 + (B - 1)*(D - A) + 2*np.abs(C)*np.sqrt(disc)) / (B - 1)**2
     else:
-        E_min = (A*B - C**2 + D - np.sqrt(C**4 + (D - A*B)**2 - 2*C**2*(A*B + D))) / (2*B)
+        disc = max(C**4 + (D - A*B)**2 - 2*C**2*(A*B + D), 0.0)
+        E_min = (A*B - C**2 + D - np.sqrt(disc)) / (2*B)
 
     ν_minus, ν_plus = np.maximum(symplectic_eigenvalues(V), 1.0)
     g = lambda x: float(_entropy_function(max(x, 1.0))[0])
-    return g(np.sqrt(B)) - g(ν_minus) - g(ν_plus) + g(np.sqrt(E_min))
+    return g(np.sqrt(B)) - g(ν_minus) - g(ν_plus) + g(np.sqrt(max(E_min, 0.0)))
 
 
 # ----------------------------------------------------------------------------------------------

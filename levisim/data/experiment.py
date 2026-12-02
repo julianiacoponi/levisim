@@ -2,6 +2,8 @@
 Experimental time traces (Experiment), loaded from .mat or .bin files
 """
 
+from pathlib import Path
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -14,7 +16,6 @@ from levisim.core.units import (
     megaHz,
 )
 from levisim.core.logger import logger
-from levisim.core.utils import generate_time_array
 from levisim.physics.trap import Trap
 from levisim.data.trace import Trace
 
@@ -33,8 +34,9 @@ class Experiment:
         self.V_per_m_calibrations_dict = kwargs.get('V_per_m_calibrations_dict', {})
         self.trap = kwargs.get('trap', Trap())
 
-        self.file_name = self.data_path.split('/')[-1]
-        self.file_extension = self.data_path.split('.')[-1]
+        path = Path(self.data_path)
+        self.file_name = path.name
+        self.file_extension = path.suffix.lstrip('.')
 
         self.traces = {}
         self.load_data()
@@ -95,7 +97,7 @@ class Experiment:
     @property
     def time_array(self):
         """ Array of all the time steps in the experimental data """
-        return generate_time_array(0, self.time_length, self.num_samples)
+        return np.arange(self.num_samples) * self.Δt
 
     def load_data(self):
         """
@@ -154,12 +156,13 @@ class Experiment:
             }
 
         # get the streaming parameters - sample rate, number of channels
-        streaming_params_file = self.data_path.replace(self.file_name, '') + 'streaming_parameter.log'
-        for line in open(streaming_params_file, 'r'):
-            _, sample_rate, num_channels, _, _ = line.split(';')[0:]
-            num_channels = int(num_channels)
-            # slightly roundabout way, oh well
-            self.Δt = 1 / float(sample_rate)
+        streaming_params_file = Path(self.data_path).parent / 'streaming_parameter.log'
+        with open(streaming_params_file, 'r') as file:
+            for line in file:
+                _, sample_rate, num_channels, _, _ = line.split(';')[0:]
+                num_channels = int(num_channels)
+                # slightly roundabout way, oh well
+                self.Δt = 1 / float(sample_rate)
 
         data = np.fromfile(self.data_path, dtype='int16')
         # NOTE: num_samples was never set for .bin files, so time_length (used just below) raised

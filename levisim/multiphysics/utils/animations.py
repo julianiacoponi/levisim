@@ -10,7 +10,7 @@ import matplotlib.colors as mcolors
 
 from matplotlib.animation import ArtistAnimation
 from itertools import cycle
-from copy import copy
+from copy import copy, deepcopy
 from tqdm import tqdm
 
 from levisim.core.logger import logger
@@ -70,7 +70,7 @@ def calculate_area(mtrap, values):
     return np.trapezoid(values, mtrap.ω_range / Hz)
 
 
-def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label):
+def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_scaled=False):
     """
     Take the area under the given PSD to find the number of phonons and temperature
 
@@ -92,16 +92,23 @@ def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label):
     jn = mtrap.dimensions[label]
     ħΩ = ħ * jn.Ω
 
+    # MultiTrap position PSDs are two-sided; if ω_range only covers positive frequencies,
+    # double the area to account for the symmetric negative-frequency sideband.
+    sidedness_factor = 2.0 if np.min(mtrap.ω_range) >= 0 else 1.0
     # convert Sqq(Ω)dΩ to Sqq(f)df with Hz = 2π
-    q_variance = np.trapezoid(Sqq_values, mtrap.ω_range / Hz)
+    area = sidedness_factor * np.trapezoid(Sqq_values, mtrap.ω_range / Hz)
 
-    # Convert to Q = q/q_zpf
-    SQQ_area = q_variance / jn.zpf**2
+    if zpf_scaled:
+        SQQ_area = area
+        q_variance = SQQ_area * jn.zpf**2
+    else:
+        q_variance = area
+        SQQ_area = q_variance / jn.zpf**2
+
     phonons = 0.5 * (SQQ_area - 1)
     temperature_via_phonons = phonons * ħΩ / kB
 
     equipartition_factor = jn.m * jn.Ω**2 / kB
-    q_variance = SQQ_area * jn.zpf**2
     temperature_via_variance = equipartition_factor * q_variance
 
     return phonons, temperature_via_phonons, temperature_via_variance
@@ -111,6 +118,7 @@ def update_parameter_in_multitrap_kwargs(multitrap_kwargs, parameter, new_value)
     """
     Updates the given parameter from `Multitrap` instance to the given value
     """
+    multitrap_kwargs = deepcopy(multitrap_kwargs)
     logger.debug(f'Updating {parameter.type} to {new_value / parameter.units:{parameter.format_specifier}}{parameter.unit_symbol}')
 
     if parameter.type == ParameterType.LIGHT_MECH_COUPLING:
@@ -335,7 +343,7 @@ def generate_heatmap_animation_frames(
 
     animation_frames = []
     fig, heatmap_ax = plt.subplots(figsize=(8, 8), dpi=200)
-    for ii, frame_value in enumerate(frame.range[::-1]):
+    for ii, frame_value in enumerate(frame.range):
         heatmap_ax.set_xlabel('Frequency, ω/2π (kHz)')
         heatmap_ax.set_ylabel(f'{y.symbol} {y.unit_string}')
         title_str = title_string_for_one_frame(
@@ -437,7 +445,7 @@ def generate_slices_animation_frames(
 
     figsize = kwargs.get('figsize', (6, 6))
     dpi = kwargs.get('dpi', 150)
-    fig = plt.figure(layout='constrained', figsize=(6, 6), dpi=150)
+    fig = plt.figure(layout='constrained', figsize=figsize, dpi=dpi)
     if spectrum_type.is_optical:
         if spectrum_type == SpectrumType.HETERODYNE:
             colours = discrete_plasma[len(y.axis_range)]
