@@ -384,7 +384,46 @@ export function buildDarkroomBackdrop(scene) {
   // Back wall + acoustic panels (visible in both slightly brighter dark mode and cleanroom light mode)
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(56, 28), wallMat);
   backWall.position.set(0, 7, -12.5);
+  backWall.receiveShadow = true;
   group.add(backWall);
+
+  // A floor under the table and side walls, so that the room has edges (FLOOR_Y in optics_bench.js)
+  const floorY = -4.2;
+  const floorMat = new THREE.MeshStandardMaterial({ color: 0x1a2130, roughness: 0.55, metalness: 0.10 });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(56, 46), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, floorY, 10.5);
+  floor.receiveShadow = true;
+  group.add(floor);
+  // floor tiles: a faint grid of seams, as on an epoxy-coated cleanroom floor
+  const seamMat = new THREE.MeshStandardMaterial({ color: 0x0f141d, roughness: 0.7, metalness: 0.0 });
+  for (let i = -6; i <= 6; i++) {
+    const seamX = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.01, 46), seamMat);
+    seamX.position.set(i * 4.0, floorY + 0.006, 10.5);
+    group.add(seamX);
+  }
+  for (let j = -3; j <= 8; j++) {
+    const seamZ = new THREE.Mesh(new THREE.BoxGeometry(56, 0.01, 0.05), seamMat);
+    seamZ.position.set(0, floorY + 0.006, -12.5 + j * 4.0 + 2.0);
+    group.add(seamZ);
+  }
+  for (const side of [-1, 1]) {
+    const sideWall = new THREE.Mesh(new THREE.PlaneGeometry(46, 28), wallMat);
+    sideWall.rotation.y = -side * Math.PI / 2;
+    sideWall.position.set(side * 28, 7, 10.5);
+    sideWall.receiveShadow = true;
+    group.add(sideWall);
+  }
+  // skirting board along the back and side walls
+  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x2b3547, roughness: 0.5, metalness: 0.3 });
+  const skirtBack = new THREE.Mesh(new THREE.BoxGeometry(56, 0.5, 0.12), skirtMat);
+  skirtBack.position.set(0, floorY + 0.25, -12.44);
+  group.add(skirtBack);
+  for (const side of [-1, 1]) {
+    const skirtSide = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 46), skirtMat);
+    skirtSide.position.set(side * 27.94, floorY + 0.25, 10.5);
+    group.add(skirtSide);
+  }
 
   for (let i = -4; i <= 4; i++) {
     const panel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 5.8, 0.25), panelMat);
@@ -424,6 +463,9 @@ export function buildDarkroomBackdrop(scene) {
     const isLight = mode === 'light';
     // Light Mode: a neutral studio sweep, with the rack and gantry kept dark for depth
     wallMat.color.setHex(isLight ? 0xc9ccd0 : 0x162033);
+    floorMat.color.setHex(isLight ? 0x9a9ea4 : 0x1a2130);
+    seamMat.color.setHex(isLight ? 0x868a90 : 0x0f141d);
+    skirtMat.color.setHex(isLight ? 0x5d636b : 0x2b3547);
     panelMat.color.setHex(isLight ? 0xbbbfc4 : 0x1f2b40);
     rackMat.color.setHex(isLight ? 0x4e545c : 0x243044);
     trimMat.color.setHex(isLight ? 0x3d4249 : 0x334155);

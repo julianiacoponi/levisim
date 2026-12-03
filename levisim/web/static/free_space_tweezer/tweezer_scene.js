@@ -38,9 +38,9 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWEEZER_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.20, 6.7, 14.0],  target: [0.25, 1.15, -0.60] },
+  bench:   { pos: [0.20, 7.5, 15.2],  target: [0.25, 1.75, -0.95] },
   focus:   { pos: [0.95, 2.30, 4.15], target: [0.0, 1.68, 1.25] },
-  monitor: { pos: [2.05, 3.15, 1.05], target: [2.42, 2.78, -3.72] },
+  monitor: { pos: [1.90, 4.13, 2.86], target: [2.45, 3.58, -4.30] },
   optics:  { pos: [-5.8, 3.6, 6.2],   target: [-3.2, 1.55, 1.15] },
 };
 
@@ -391,17 +391,17 @@ export class FreeSpaceTweezerScene {
 
     // 10. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above optics line)
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.78, -3.72),
+      position: new THREE.Vector3(2.45, 3.56, -4.30),
       rotationY: -0.18,
-      width: 4.85,
-      height: 3.12,
+      width: 7.28,
+      height: 4.68,
       theme: 'rf',
     });
     this.scene.add(this.monitor.group);
 
     // 11. Benchtop Stability Caution Sign + Clickable Laminated Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
-    const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0 });   // clear of the chamber's base
+    const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0, signShiftX: 0.4 });   // clear of the chamber's base
     this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 

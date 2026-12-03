@@ -16,6 +16,42 @@ const THEME_STORAGE_KEY = 'levisim_web_theme';
 export const FREE_ASPECT = 1.4;
 export const MIN_VIEW_ZOOM = 0.55;
 
+const TOOLBAR_ZONES = [
+  ['zone-view', 'View', (el) => el.matches('.pill-link, [data-cam], #sel-chamber, #btn-schematic, #btn-light-mode')],
+  ['zone-status', '', (el) => el.matches('#stability-pill, #engine-badge')],
+  ['zone-plots', 'Plots', (el) => el.matches('#btn-plots, #btn-traces, #sel-theme, #btn-mon-power, #btn-spectrogram, #btn-popout')],
+  ['zone-controls', '', (el) => el.matches('#btn-drawer')],
+];
+
+/** Gathers the toolbar's buttons into one cluster per colour zone, keeping their order. */
+export function groupToolbarByZone(root = document) {
+  const bar = root.querySelector('.topbar');
+  if (!bar || bar.dataset.zoned) return;
+  bar.dataset.zoned = '1';
+  const groups = Array.from(bar.querySelectorAll('.topbar-group'));
+  const clusters = {};
+  for (const group of groups) {
+    for (const el of Array.from(group.children)) {
+      const zone = TOOLBAR_ZONES.find(([, , test]) => test(el));
+      if (!zone) continue;
+      const [cls, title] = zone;
+      if (!clusters[cls]) {
+        const box = document.createElement('span');
+        box.className = `zone-cluster ${cls}`;
+        if (title) {
+          const tag = document.createElement('span');
+          tag.className = 'zone-cluster-label';
+          tag.textContent = title;
+          box.appendChild(tag);
+        }
+        clusters[cls] = { box, group };
+        group.insertBefore(box, el);
+      }
+      clusters[cls].box.appendChild(el);
+    }
+  }
+}
+
 /**
  * Initialises mobile auto-collapse, the Light/Dark mode toggle and the 2D Schematic Pop-Out modal
  * for any levisim web lab.
@@ -23,6 +59,10 @@ export const MIN_VIEW_ZOOM = 0.55;
 export function initSharedLabChrome(sceneApp, {
   onThemeChange = null,
 } = {}) {
+
+  // 0. Colour zones of the toolbar: the buttons are gathered into labelled clusters (view, status,
+  // plots, controls) that take the colour of the panel they belong to (lab_ui.css, "Colour zones")
+  groupToolbarByZone();
   const drawer = document.getElementById('drawer') || document.getElementById('controls-drawer');
   const btnDrawer = document.getElementById('btn-drawer');
 

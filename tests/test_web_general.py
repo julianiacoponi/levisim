@@ -216,10 +216,11 @@ def test_schematic_sticker_sits_in_front_with_the_warning_sign_behind_it(lab):
     assert "from '../shared/schematics.js'" in scene
     bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
     layout = bench.split('export function frontRightPropLayout(')[1].split('\n}\n')[0]
-    # right of the table centre, at the front edge, and the sign further back at the same x
+    # right of the table centre, at the front edge, and the sign just behind it, at twice its old size
     assert 'centreX = 2.7' in layout
     assert 'tableDepth / 2 - stickerDepth / 2' in layout
-    assert 'z - stickerDepth / 2 - 0.50' in layout
+    assert 'z - stickerDepth / 2 - 0.30 - 0.36' in layout
+    assert 'export const SIGN_SCALE = 2.0;' in bench
 
 
 def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
@@ -230,13 +231,61 @@ def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
     assert 'sceneApp.camera.zoom = Math.min(1, Math.max(MIN_VIEW_ZOOM, freeAspect / FREE_ASPECT));' in source
 
 
-def test_schematics_are_original_drawings_of_all_five_benches():
+def test_schematics_use_the_component_library_with_its_credit_and_no_live_values():
+    """The five bench sheets draw ComponentLibrary icons, credit them, and show no parameter values"""
     text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
     for name in ('drawTweezerSchematic', 'drawCavitySchematic', 'drawPaulSchematic', 'drawMagneticSchematic',
-                 'drawTwoToneSchematic', 'drawStickerSheet'):
-        assert f'export function {name}(' in text
-    # no third-party artwork is bundled (ComponentLibrary is CC BY-NC, which does not fit the GPL)
-    assert not list(STATIC_DIR.rglob('*.svg')) or all(p.name.startswith(('favicon', 'levisim')) for p in STATIC_DIR.rglob('*.svg'))
+                 'drawTwoToneSchematic'):
+        # the sheets take no state: they show the layout, not values that would not follow the controls
+        assert f'export function {name}(ctx) {{' in text
+    assert 'export function drawStickerSheet(ctx, W, H, title) {' in text
+    benches = text.split('export function drawTweezerSchematic(')[1]
+    assert 'info' not in benches and '${' not in benches
+    icons = (STATIC_DIR / 'shared' / 'component_icons.js').read_text(encoding='utf-8')
+    assert "'Optical components: ComponentLibrary by Alexander Franzen, CC BY-NC 3.0 (gwoptics.org/ComponentLibrary)'" in icons
+    assert 'COMPONENT_LIBRARY_CREDIT' in text
+    folder = STATIC_DIR / 'shared' / 'componentlibrary'
+    licence = (folder / 'LICENSE.txt').read_text(encoding='utf-8')
+    assert 'Alexander Franzen' in licence and 'Attribution-NonCommercial 3.0' in licence
+    for file in re.findall(r"\['([a-z0-9-]+\.png)', \d+, \d+\]", icons):
+        assert (folder / file).is_file(), file
+    # the sticker is printed paper lit by the room, without a glow of its own
+    bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
+    sticker = bench.split('export function createBenchSticker(')[1].split('\n}\n')[0]
+    assert 'emissive:' not in sticker and 'emissiveIntensity' not in sticker
+    assert 'loadComponentIcons().then(draw);' in sticker
     if shutil.which('node') is not None:
-        res = subprocess.run(['node', '--check', str(STATIC_DIR / 'shared' / 'schematics.js')], capture_output=True, text=True)
-        assert res.returncode == 0, res.stderr
+        for name in ('schematics.js', 'component_icons.js'):
+            res = subprocess.run(['node', '--check', str(STATIC_DIR / 'shared' / name)], capture_output=True, text=True)
+            assert res.returncode == 0, res.stderr
+
+
+@pytest.mark.parametrize('lab', ['paul_trap', 'magnetic_trap', 'two_tone_entanglement'])
+def test_every_beam_starts_at_a_laser_head(lab):
+    scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+    assert 'createLaserHeadAt(this.mats, ' in scene
+
+
+def test_table_stands_on_legs_in_a_room_with_a_floor():
+    bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
+    assert 'export const FLOOR_Y = -4.2;' in bench and 'mesh.userData.legs = legs;' in bench
+    room = (STATIC_DIR / 'shared' / 'optics_materials.js').read_text(encoding='utf-8')
+    assert 'const floorY = -4.2;' in room and 'sideWall' in room
+
+
+@pytest.mark.parametrize('lab', ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap',
+                                 'two_tone_entanglement'])
+def test_monitor_is_half_as_large_again(lab):
+    scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+    monitor = scene.split('new SpectrumMonitor(this.mats, {')[1].split('});')[0]
+    assert 'width: 7.28' in monitor and 'height: 4.68' in monitor
+
+
+def test_toolbar_and_panels_have_colour_zones():
+    css = (STATIC_DIR / 'shared' / 'lab_ui.css').read_text(encoding='utf-8')
+    for zone in ('controls', 'plots', 'ux', 'view'):
+        assert f'--zone-{zone}:' in css
+    common = (STATIC_DIR / 'shared' / 'lab_common.js').read_text(encoding='utf-8')
+    assert 'export function groupToolbarByZone(' in common and 'groupToolbarByZone();' in common
+
+
