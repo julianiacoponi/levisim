@@ -22,8 +22,11 @@ from 1.0.0 the public API is stable within a major version).
   site has no favicon link or links an icon file that is not there. `tests/test_brand.py` checks
   the same for the packaged web lab pages, that every file under `levisim/web/static/` is covered by
   the package-data globs, and that the tracked brand files are what the generator draws.
-- An animated logo ("ident") under the badges of the README: the letters of `levisim` are squeezed
-  between two cavity mirrors, the i-dots are caught by tweezers, and the mirrors fold into the ket
+- Five animated logos ("idents") under the badges of the README, one after another in a 47 s loop,
+  each ending on `|levisim⟩`: a push-in from an optical table through a chamber port (Avenir), cavity
+  mirrors that squeeze the word and fold into the ket (Computer Modern), tilted tweezers that trap a
+  thermal bath of letters into italics (Baskerville Italic), a laser that types the word (DejaVu Sans
+  Mono) and a font superposition collapsed by a probe beam, landing on the logo
   (`docs/_static/brand/idents/levisim_idents.gif`, rendered with Mitsuba 3).
 - Web labs: the monitor's plots are chosen freely instead of from fixed combinations. A **Plots**
   button arranges any subset of a lab's plots into tabs (up to four plots a tab, in any order, with
