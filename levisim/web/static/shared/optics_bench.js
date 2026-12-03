@@ -26,8 +26,50 @@ export function createOpticalTable(mats, width = 16.4, depth = 10.2, thickness =
   );
   trim.position.set(0, -0.05, depth / 2 + 0.005);
   mesh.add(trim);
+
+  // Four pneumatic isolator legs, a little in from the corners, standing on the floor, with a
+  // tie frame between them near the bottom
+  const legMat = mats.tableLeg || mats.anodized;
+  const capMat = mats.anodizedRing || mats.anodized;
+  const legs = new THREE.Group();
+  const inX = width / 2 - 1.25;
+  const inZ = depth / 2 - 1.05;
+  const legTop = -thickness / 2;                     // underside of the top, in the table's frame
+  const legBottom = FLOOR_Y + thickness / 2;         // the floor, in the table's frame
+  const legSpan = legTop - legBottom;
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const leg = new THREE.Group();
+    leg.position.set(sx * inX, 0, sz * inZ);
+    const body = new THREE.Mesh(new RoundedBoxGeometry(1.15, legSpan - 0.62, 1.15, 3, 0.05), legMat);
+    body.position.y = legBottom + 0.16 + (legSpan - 0.62) / 2;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    leg.add(body);
+    // isolator cap under the top (the pneumatic chamber) and a foot on the floor
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.50, 0.56, 0.46, 32), capMat);
+    cap.position.y = legTop - 0.23;
+    cap.castShadow = true;
+    leg.add(cap);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.70, 0.16, 32), capMat);
+    foot.position.y = legBottom + 0.08;
+    foot.receiveShadow = true;
+    leg.add(foot);
+    legs.add(leg);
+  }
+  const barY = legBottom + 0.95;
+  for (const [w, d, x, z] of [[2 * inX, 0.32, 0, -inZ], [2 * inX, 0.32, 0, inZ], [0.32, 2 * inZ, -inX, 0], [0.32, 2 * inZ, inX, 0]]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w, 0.32, d), legMat);
+    bar.position.set(x, barY, z);
+    bar.castShadow = true;
+    legs.add(bar);
+  }
+  mesh.add(legs);
+  mesh.userData.legs = legs;
   return mesh;
 }
+
+/** Height of the laboratory floor (the table top is at y = 0). */
+export const FLOOR_Y = -4.2;
 
 /**
  * Creates a Thorlabs-style pedestal base, post holder with brass locking thumbscrew,
@@ -68,22 +110,25 @@ export function createPostAssembly(mats, x, z, topY) {
  * Creates a matte-black anodized 1064 nm trapping laser head with heatsink fins,
  * brushed front plate, power emission LED, and rotatable top power dial.
  */
-export function createLaserHead(mats, pos, rotY = 0) {
+export function createLaserHead(mats, pos, rotY = 0, { scale = 1.0, emitColor = 0xff3b52 } = {}) {
   const g = new THREE.Group();
   g.position.copy(pos);
   g.rotation.y = rotY;
+  g.scale.setScalar(scale);
+  // heights below are in the group's own (scaled) units; the base plate still sits on the table
+  const beamY = pos.y / scale;
 
   // Base mounting plate bolted to breadboard
   const basePlate = new THREE.Mesh(new RoundedBoxGeometry(2.75, 0.16, 1.75, 2, 0.02), mats.anodizedRing);
-  basePlate.position.y = -pos.y + 0.08;
+  basePlate.position.y = -beamY + 0.08;
   basePlate.castShadow = true;
   basePlate.receiveShadow = true;
   g.add(basePlate);
 
   // Support riser
-  const riserH = Math.max(0.1, pos.y - 0.72);
+  const riserH = Math.max(0.1, beamY - 0.72);
   const riser = new THREE.Mesh(new THREE.BoxGeometry(2.2, riserH, 1.25), mats.anodized);
-  riser.position.y = -pos.y + 0.16 + riserH / 2;
+  riser.position.y = -beamY + 0.16 + riserH / 2;
   riser.castShadow = true;
   g.add(riser);
 
@@ -111,7 +156,7 @@ export function createLaserHead(mats, pos, rotY = 0) {
 
   const emitCore = new THREE.Mesh(
     new THREE.CircleGeometry(0.14, 24),
-    new THREE.MeshBasicMaterial({ color: 0xff3b52 })
+    new THREE.MeshBasicMaterial({ color: emitColor })
   );
   emitCore.rotation.y = Math.PI / 2;
   emitCore.position.x = 1.475;
@@ -137,7 +182,20 @@ export function createLaserHead(mats, pos, rotY = 0) {
 
   g.userData.emitCore = emitCore;
   g.userData.powerKnob = knobGroup;
+  // distance from the group origin to the output aperture, along the emission direction
+  g.userData.apertureOffset = 1.475 * scale;
   return g;
+}
+
+/**
+ * A laser head whose output aperture is at `aperture`, emitting along +X turned by `rotY`
+ * (rotY = 0 emits towards +X). Returns the head; place a beam from `aperture` onwards.
+ */
+export function createLaserHeadAt(mats, aperture, rotY = 0, options = {}) {
+  const scale = options.scale || 1.0;
+  const back = 1.475 * scale;
+  const pos = new THREE.Vector3(aperture.x - back * Math.cos(rotY), aperture.y, aperture.z + back * Math.sin(rotY));
+  return createLaserHead(mats, pos, rotY, options);
 }
 
 /**
@@ -517,14 +575,18 @@ export function createUHVChamber(mats, center, {
  * illuminated plaque, and a pulsing amber/crimson dome beacon that lights up
  * whenever a dynamical mode becomes linearly unstable (or escapes the trap).
  */
-export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8), rotationY = -0.16) {
+export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8), rotationY = -0.16, { scale = SIGN_SCALE } = {}) {
   const g = new THREE.Group();
   g.position.copy(position);
   g.rotation.y = rotationY;
+  g.scale.setScalar(scale);
 
   // Heavy anodized pedestal base + post
   const base = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.10, 0.72, 3, 0.02), mats.anodizedRing);
   base.position.y = 0.05;
+  // the sign is drawn larger than life to be read across the room; its pedestal grows only in width,
+  // so that it still fits between the optics on the table (0.72 deep whatever the scale)
+  base.scale.set(Math.min(1, 1.4 / scale), 1, 1 / scale);
   base.castShadow = true;
   base.receiveShadow = true;
   g.add(base);
@@ -696,12 +758,16 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
  * controls drawer open the visible strip of the front edge ends near x = 4.4. `centreX` is therefore
  * chosen per lab so that the whole sticker is in view and clear of the hardware.
  */
-export function frontRightPropLayout(tableDepth, { stickerWidth = 3.4, centreX = 2.7 } = {}) {
+/** The stability sign is drawn at twice its original size, to be read from across the room. */
+export const SIGN_SCALE = 2.0;
+
+export function frontRightPropLayout(tableDepth, { stickerWidth = 3.4, centreX = 2.7, signShiftX = 0, signRotationY = -0.10 } = {}) {
   const stickerDepth = stickerWidth * 0.625;
   const z = tableDepth / 2 - stickerDepth / 2 - 0.30;
   return {
     sticker: { position: new THREE.Vector3(centreX, 0.012, z), width: stickerWidth, depth: stickerDepth },
-    sign: { position: new THREE.Vector3(centreX, 0, z - stickerDepth / 2 - 0.50), rotationY: -0.10 },
+    // the sign's pedestal is 0.72 deep; it stands 0.30 behind the sticker's back edge
+    sign: { position: new THREE.Vector3(centreX + signShiftX, 0, z - stickerDepth / 2 - 0.30 - 0.36), rotationY: signRotationY },
   };
 }
 
@@ -710,14 +776,17 @@ export function frontRightPropLayout(tableDepth, { stickerWidth = 3.4, centreX =
  * showing the experimental layout as a paper-style diagram (schematics.js). Clicking opens a
  * crisp 2D pop-out.
  */
+/** Tint of the sticker's paper: full white under studio light, greyer in the darkroom. */
+export const STICKER_PAPER = { light: 0xffffff, dark: 0x9aa0a8 };
+
 export function createBenchSticker(mats, {
   position = new THREE.Vector3(5.6, 0.012, 3.65),
   width = 4.0,
   depth = 2.5,
   rotationY = 0,
   title = 'OPTICAL BENCH SCHEMATIC',
-  credit = 'levisim',
   drawSchematic = null,
+  layoutOf = null,
 } = {}) {
   const g = new THREE.Group();
   g.position.copy(position);
@@ -740,13 +809,13 @@ export function createBenchSticker(mats, {
   plate.receiveShadow = true;
   g.add(plate);
 
+  // Printed paper under a laminate: lit by the room like everything else, with no glow of its own.
+  // (An emissive sheet read well in the darkroom but bloomed into a white patch.)
   const faceMat = new THREE.MeshStandardMaterial({
     map: tex,
-    roughness: 0.42,
+    roughness: 0.55,
     metalness: 0.0,
-    emissiveMap: tex,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.30,
+    color: new THREE.Color(STICKER_PAPER.dark),
   });
   const face = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), faceMat);
   face.rotation.x = -Math.PI / 2;
@@ -754,24 +823,26 @@ export function createBenchSticker(mats, {
   face.receiveShadow = true;
   g.add(face);
 
-  let lastKey = null;
-  const redraw = (stateInfo = {}) => {
-    // the sticker is redrawn from the render loop's state: skip the work when nothing changed
-    const key = JSON.stringify(stateInfo);
-    if (key === lastKey) return;
-    lastKey = key;
-    drawStickerSheet(ctx, 1024, 640, title, credit);
-    if (typeof drawSchematic === 'function') {
-      drawSchematic(ctx, 1024, 640, stateInfo);
-    }
+  // The schematic shows the layout only. It is drawn once, and again only when `layoutOf(state)`
+  // (e.g. the number of trapped particles) changes, so the scenes' per-frame calls to redraw(state)
+  // cost nothing otherwise; an open pop-out is told to copy the new sheet.
+  let layoutKey;
+  const draw = (state) => {
+    drawStickerSheet(ctx, 1024, 640, title);
+    if (typeof drawSchematic === 'function') drawSchematic(ctx, 1024, 640, state || {});
     tex.needsUpdate = true;
   };
-
-  redraw({});
+  draw();
   g.userData.canvas = canvas;
-  g.userData.redraw = redraw;
-  // in the darkroom the sheet glows a little so that it can be read; under studio light it is paper
-  g.userData.applyTheme = (mode) => { faceMat.emissiveIntensity = mode === 'light' ? 0.0 : 0.30; };
+  g.userData.redraw = (state) => {
+    if (typeof layoutOf !== 'function' || !state) return;
+    const key = JSON.stringify(layoutOf(state));
+    if (key === layoutKey) return;
+    layoutKey = key;
+    draw(state);
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('levisim:schematic-redrawn'));
+  };
+  g.userData.applyTheme = (mode) => { faceMat.color.setHex(mode === 'light' ? STICKER_PAPER.light : STICKER_PAPER.dark); };
   g.userData.copyToCanvas = (targetCanvas) => {
     if (!targetCanvas) return;
     targetCanvas.width = canvas.width;

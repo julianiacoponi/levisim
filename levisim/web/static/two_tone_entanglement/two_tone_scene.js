@@ -18,6 +18,7 @@ import {
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
+  createLaserHeadAt,
   createBeamSplitterCube,
   createBenchSticker,
   createCoaxCable,
@@ -34,9 +35,9 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWO_TONE_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
+  bench:   { pos: [0.35, 7.4, 15.2],   target: [0.15, 1.75, -0.80] },
   focus:   { pos: [-1.05, 2.55, 4.95], target: [-1.55, 1.88, 0.85] },
-  monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 const CAV_X = -1.55;
@@ -167,8 +168,20 @@ export class TwoToneEntanglementScene {
     this.scene.add(this.blueAom);
     this.scene.add(createPostAssembly(this.mats, this.blueAom.position.x, this.blueAom.position.z, CAV_Y - 0.36));
 
+    // The two tones come from two laser heads on the left: the red one straight into the PBS, the
+    // blue one into its AOM, which turns it onto the PBS from the front
+    const redAperture = new THREE.Vector3(-7.0, CAV_Y, CAV_Z);
+    this.redLaser = createLaserHeadAt(this.mats, redAperture, 0, { scale: 0.6, emitColor: 0xff3b52 });
+    this.scene.add(this.redLaser);
+    const blueAperture = new THREE.Vector3(this.blueAom.position.x - 0.75, CAV_Y, this.blueAom.position.z);
+    this.blueLaser = createLaserHeadAt(this.mats, blueAperture, 0, { scale: 0.6, emitColor: 0x38bdf8 });
+    this.scene.add(this.blueLaser);
+    this.scene.add(createBeamSegment(blueAperture, new THREE.Vector3(this.blueAom.position.x - 0.48, CAV_Y, this.blueAom.position.z), {
+      radius: 0.052, opacity: 0.72, outerColor: 0x0284c7, coreColor: 0x7dd3fc,
+    }));
+
     // Red-sideband beam, Blue-sideband beam, and combined intracavity two-tone beam
-    this.scene.add(createBeamSegment(new THREE.Vector3(-7.6, CAV_Y, CAV_Z), pbsPos, {
+    this.scene.add(createBeamSegment(redAperture, pbsPos, {
       radius: 0.052, opacity: 0.78, outerColor: 0xd90b24, coreColor: 0xff8090,
     }));
     this.blueBeam = createBeamSegment(this.blueAom.position, pbsPos, {
@@ -207,8 +220,8 @@ export class TwoToneEntanglementScene {
 
     // Monitor, 3D Caution Sign, and Clickable Schematic Sticker
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.82, -3.75),
-      rotationY: -0.18, width: 4.85, height: 3.12, theme: 'rf',
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
+      rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
     });
     this.scene.add(this.monitor.group);
 

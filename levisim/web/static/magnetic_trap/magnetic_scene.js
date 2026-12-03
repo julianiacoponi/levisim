@@ -17,6 +17,7 @@ import {
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
+  createLaserHeadAt,
   createBenchSticker,
   createCoaxCable,
   createOpticalTable,
@@ -32,9 +33,9 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const MAGNETIC_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
+  bench:   { pos: [0.35, 7.4, 15.2],   target: [0.15, 1.75, -0.80] },
   focus:   { pos: [-0.85, 2.55, 4.75], target: [-1.45, 1.85, 0.85] },
-  monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 const TRAP_X = -1.45;
@@ -186,7 +187,10 @@ export class MagneticTrapScene {
     this.scene.add(this.beadGroup);
 
     // Weak probe beam + shadow detector
-    const bA = new THREE.Vector3(TRAP_X - 4.4, TRAP_Y, TRAP_Z);
+    // the probe laser stands on the table left of the trap, its aperture where the beam starts
+    const bA = new THREE.Vector3(TRAP_X - 4.95, TRAP_Y, TRAP_Z);
+    this.probeLaser = createLaserHeadAt(this.mats, bA, 0, { scale: 0.72, emitColor: 0x34d399 });
+    this.scene.add(this.probeLaser);
     const bB = new THREE.Vector3(TRAP_X + 4.4, TRAP_Y, TRAP_Z);
     this.scene.add(createBeamSegment(bA, bB, { radius: 0.036, opacity: 0.45, outerColor: 0x10b981, coreColor: 0xa7f3d0 }));
     const pdPos = new THREE.Vector3(TRAP_X + 4.5, TRAP_Y, TRAP_Z);
@@ -211,8 +215,8 @@ export class MagneticTrapScene {
 
     // In-Game Monitor, Caution Sign, and Clickable Schematic Sticker
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.82, -3.75),
-      rotationY: -0.18, width: 4.85, height: 3.12, theme: 'rf',
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
+      rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
     });
     this.scene.add(this.monitor.group);
 

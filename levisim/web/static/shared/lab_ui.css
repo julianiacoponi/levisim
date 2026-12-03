@@ -391,3 +391,70 @@ body.theme-light .engine-badge.python { background: #fbf0dc; border-color: rgba(
   .readout-grid { grid-template-columns: 1fr 1fr; gap: 5px; }
   .hint-bar { display: none; }
 }
+
+
+/* ============================================================================
+ * Colour zones. Each part of the interface has one colour family, used on its edges, its header,
+ * its active states and on the toolbar buttons that open it, so that a button and the panel it
+ * belongs to are recognised together:
+ *   controls (the drawer of lab parameters)   amber
+ *   plots (monitor, Plots menu, pop-outs)     cyan
+ *   UX options (the column on the left)       violet, with one hue per option
+ *   view and scene (camera, chamber, mode)    neutral slate
+ *   status (stability, engine)                green / red, as before
+ * ========================================================================== */
+:root {
+  --zone-controls: #f5a524; --zone-controls-bg: rgba(34, 26, 14, 0.92); --zone-controls-soft: rgba(245, 165, 36, 0.13); --zone-controls-ink: #1a1206;
+  --zone-plots: #22d3ee;    --zone-plots-bg: rgba(9, 28, 36, 0.93);     --zone-plots-soft: rgba(34, 211, 238, 0.12);  --zone-plots-ink: #04161b;
+  --zone-ux: #a78bfa;       --zone-ux-bg: rgba(24, 20, 44, 0.92);       --zone-ux-soft: rgba(167, 139, 250, 0.14);    --zone-ux-ink: #140d2b;
+  --zone-view: #a3b0c2;     --zone-view-soft: rgba(148, 163, 184, 0.10); --zone-view-ink: #0b1220;
+  --zone-status-soft: rgba(52, 211, 153, 0.10);
+}
+body.theme-light {
+  --zone-controls: #b45309; --zone-controls-bg: #fffaf1; --zone-controls-soft: #fcebcb; --zone-controls-ink: #ffffff;
+  --zone-plots: #0e7490;    --zone-plots-bg: #f2fbfd;    --zone-plots-soft: #d3f1f7;    --zone-plots-ink: #ffffff;
+  --zone-ux: #6d28d9;       --zone-ux-bg: #faf8ff;       --zone-ux-soft: #ece4ff;       --zone-ux-ink: #ffffff;
+  --zone-view: #3f4652;     --zone-view-soft: #eceef1;   --zone-view-ink: #ffffff;
+  --zone-status-soft: #e3f4ec;
+}
+
+/* toolbar: buttons gathered into clusters by zone (lab_common.js groups them) */
+.zone-cluster {
+  display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  padding: 3px 5px 3px 7px; border-radius: 8px;
+  background: var(--zone-soft); border: 1px solid transparent;
+  border-left: 3px solid var(--zone-c);
+}
+.zone-cluster-label {
+  font-family: var(--mono); font-size: 9px; font-weight: 700; letter-spacing: 0.09em;
+  text-transform: uppercase; color: var(--zone-c); margin-right: 2px; user-select: none;
+}
+.zone-cluster.zone-view     { --zone-c: var(--zone-view);     --zone-soft: var(--zone-view-soft);     --zone-ink: var(--zone-view-ink); }
+.zone-cluster.zone-plots    { --zone-c: var(--zone-plots);    --zone-soft: var(--zone-plots-soft);    --zone-ink: var(--zone-plots-ink); }
+.zone-cluster.zone-controls { --zone-c: var(--zone-controls); --zone-soft: var(--zone-controls-soft); --zone-ink: var(--zone-controls-ink); }
+.zone-cluster.zone-status   { --zone-c: var(--emerald);       --zone-soft: var(--zone-status-soft);   --zone-ink: #04140d; border-left-color: transparent; }
+.zone-cluster .pill-btn.active:not(.warn) { background: var(--zone-c); border-color: var(--zone-c); color: var(--zone-ink); }
+.zone-cluster .pill-btn:hover, .zone-cluster .pill-select:hover { border-color: var(--zone-c); }
+.zone-cluster.zone-status .pill-btn.active { background: transparent; color: var(--emerald); border-color: var(--emerald); }
+
+/* controls drawer: amber */
+.drawer { background: var(--zone-controls-bg); border-color: var(--zone-controls-soft); border-top: 3px solid var(--zone-controls); }
+.drawer-header { background: var(--zone-controls-soft); }
+body.theme-light .drawer-header { background: var(--zone-controls-soft); }
+.drawer-header h2, body.theme-light .drawer-header h2 { color: var(--zone-controls); }
+.drawer .section-title { color: var(--zone-controls); opacity: 0.85; }
+.drawer .ctrl-val { color: var(--zone-controls); }
+.drawer .ctrl input[type="range"], .drawer input[type="checkbox"] { accent-color: var(--zone-controls); }
+.drawer .preset-btn.active { border-color: var(--zone-controls); background: var(--zone-controls); color: var(--zone-controls-ink); }
+.drawer .preset-btn:hover { border-color: var(--zone-controls); }
+
+/* plots: cyan */
+.plots-popover { background: var(--zone-plots-bg); border-color: var(--zone-plots); border-top: 3px solid var(--zone-plots); }
+.plots-popover .pp-title { color: var(--zone-plots); }
+.plots-popover .pp-tab.active { border-color: var(--zone-plots); background: var(--zone-plots); color: var(--zone-plots-ink); }
+.plots-popover .pp-item.on { border-color: var(--zone-plots); }
+.plots-popover .pp-chip.on { border-color: var(--zone-plots); background: var(--zone-plots-soft); }
+.plots-popover .pp-check input { accent-color: var(--zone-plots); }
+.plot-window { border-color: var(--zone-plots); border-top: 3px solid var(--zone-plots); }
+.plot-window-bar { background: var(--zone-plots-soft); }
+.plot-window-title { color: var(--zone-plots); font-weight: 700; }

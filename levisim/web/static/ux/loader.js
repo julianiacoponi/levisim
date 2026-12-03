@@ -26,6 +26,7 @@ function addSwitcher(active) {
     const on = active.includes(name);
     const next = on ? active.filter(n => n !== name) : [...active, name];
     const link = el('a', 'ux-switch' + (on ? ' on' : ''), option.title);
+    link.dataset.option = name;
     link.href = next.length ? `?ux=${next.join(',')}` : '?';
     link.title = on ? 'Switch this option off' : 'Switch this option on as well';
     bar.appendChild(link);

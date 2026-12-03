@@ -39,10 +39,10 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const CAVITY_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:    { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
+  bench:    { pos: [0.35, 7.4, 15.2],   target: [0.15, 1.75, -0.80] },
   focus:    { pos: [-1.15, 2.55, 5.15], target: [-1.65, 1.88, 0.85] },
   homodyne: { pos: [5.95, 3.65, 5.65],  target: [3.45, 1.80, 0.75] },
-  monitor:  { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 const CAV_X = -1.65;
@@ -432,17 +432,17 @@ export class CoherentScatteringCavityScene {
 
     // 9. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above detection optics)
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.82, -3.75),
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18,
-      width: 4.85,
-      height: 3.12,
+      width: 7.28,
+      height: 4.68,
       theme: 'rf',
     });
     this.scene.add(this.monitor.group);
 
     // 10. Benchtop Caution / Instability Warning Sign + Clickable Laminated Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
-    const props = frontRightPropLayout(10.6, { stickerWidth: 2.9, centreX: 1.5 });
+    const props = frontRightPropLayout(10.6, { stickerWidth: 2.9, centreX: 1.5, signShiftX: 0.1, signRotationY: 0 });
     this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
@@ -450,6 +450,8 @@ export class CoherentScatteringCavityScene {
       ...props.sticker,
       title: 'COHERENT-SCATTERING CAVITY',
       drawSchematic: drawCavitySchematic,
+      // the sheet shows one tweezer and one particle per trap, so it follows N
+      layoutOf: (state) => state.num_traps,
     });
     this.scene.add(this.benchSticker);
   }
@@ -710,12 +712,7 @@ export class CoherentScatteringCavityScene {
       this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
     }
     if (this.benchSticker && this.benchSticker.userData.redraw) {
-      this.benchSticker.userData.redraw({
-        num_traps: params.num_traps,
-        finesse: `${(params.finesse / 1000).toFixed(0)}k`,
-        theta_hom: `${params.theta_hom_deg.toFixed(0)}°`,
-        stable: telemetry.is_stable ? 'STABLE' : `UNSTABLE (+${telemetry.max_growth_rate.toFixed(0)}/s)`,
-      });
+      this.benchSticker.userData.redraw({ num_traps: params.num_traps });
     }
   }
 

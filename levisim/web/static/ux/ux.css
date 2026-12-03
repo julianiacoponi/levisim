@@ -123,3 +123,36 @@ kbd.ux-kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(
 .ux-voice-name { width: 44px; color: var(--text-strong); }
 .ux-voice-bar { flex: 1; height: 6px; align-self: center; background: var(--divider); border-radius: 999px; overflow: hidden; }
 .ux-voice-bar > i { display: block; height: 100%; background: var(--accent); }
+
+
+/* ---- Colour zones (see lab_ui.css): the option column is violet; each option has its own hue,
+ * on its panel's stripe, title and main button, and on its switch in the strip at the top. */
+.ux-dock {
+  --ux-map: #a78bfa; --ux-missions: #34d399; --ux-compare: #f472b6;
+  --ux-tour: #60a5fa; --ux-palette: #cbd5e1; --ux-listen: #a3e635;
+}
+body.theme-light .ux-dock {
+  --ux-map: #6d28d9; --ux-missions: #047857; --ux-compare: #be185d;
+  --ux-tour: #1d4ed8; --ux-palette: #475569; --ux-listen: #4d7c0f;
+}
+.ux-switcher { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-top: 3px solid var(--zone-ux); }
+.ux-switcher-label { color: var(--zone-ux); font-weight: 700; }
+.ux-switch[data-option] { border-color: var(--opt); }
+.ux-switch.on[data-option] { background: var(--opt); border-color: var(--opt); color: var(--zone-ux-ink); }
+.ux-switch.gallery { border-color: var(--zone-ux); color: var(--zone-ux); }
+.ux-panel { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-left: 4px solid var(--opt, var(--zone-ux)); }
+.ux-panel-head { background: linear-gradient(90deg, color-mix(in srgb, var(--opt, var(--zone-ux)) 16%, transparent), transparent 75%); border-radius: 0 11px 0 0; }
+.ux-panel-title { color: var(--opt, var(--zone-ux)); }
+.ux-panel .ux-btn.primary { background: var(--opt, var(--zone-ux)); border-color: var(--opt, var(--zone-ux)); color: var(--zone-ux-ink); }
+.ux-panel .ux-mission.active { border-color: var(--opt); }
+.ux-panel .ux-gauge-fill { background: var(--opt, var(--accent)); }
+.ux-panel .ux-tour-dot.on { background: var(--opt); }
+.ux-panel .ux-tour-try::before { color: var(--opt); }
+.ux-panel .ux-voice-bar > i { background: var(--opt); }
+.ux-panel[data-ux="map"],      .ux-switch[data-option="map"]      { --opt: var(--ux-map); }
+.ux-panel[data-ux="missions"], .ux-switch[data-option="missions"] { --opt: var(--ux-missions); }
+.ux-panel[data-ux="compare"],  .ux-switch[data-option="compare"]  { --opt: var(--ux-compare); }
+.ux-panel[data-ux="tour"],     .ux-switch[data-option="tour"]     { --opt: var(--ux-tour); }
+.ux-panel[data-ux="palette"],  .ux-switch[data-option="palette"]  { --opt: var(--ux-palette); }
+.ux-panel[data-ux="listen"],   .ux-switch[data-option="listen"]   { --opt: var(--ux-listen); }
+.ux-palette { border-color: var(--ux-palette, var(--zone-ux)); border-top: 3px solid var(--zone-ux); }

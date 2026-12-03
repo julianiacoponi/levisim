@@ -40,6 +40,9 @@ from 1.0.0 the public API is stable within a major version).
   three distinct frequencies. The ideal quadrupole remains for the illustrative presets.
 - Web labs: bench schematics redrawn as paper-style optics diagrams (own glyphs, in the style of
   ComponentLibrary), on a sticker at the front of the table with the stability sign behind it.
+- Web labs: the cavity lab's schematic follows the number of trapped particles, with one laser split
+  into N tweezers (a tweezer-array icon) and one particle per trap; beams on every schematic run
+  unbroken from laser to detector.
 
 ### Changed
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
