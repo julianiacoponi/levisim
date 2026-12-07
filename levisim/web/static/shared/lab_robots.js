@@ -1,0 +1,605 @@
+/**
+ * Friendly robot lab workers for the levisim web labs: four optional set-dressing characters
+ * that can stand on the optical table (top face at y = 0, about 17 x 9 units) or on the floor.
+ *
+ * Each builder returns a THREE.Group with its feet at y = 0, facing +z, and an animation hook
+ * group.userData.tick(t) taking the time in seconds. The builders use only three.js core
+ * (primitives, LatheGeometry, TubeGeometry, standard and physical materials) and stay well
+ * under 6000 triangles each, so a lab can add one or two without noticing the cost.
+ * None of them is wired into a lab yet: they are here to be chosen from.
+ *
+ *   createGoggleBot  'Alfie'  tracked alignment rover in laser goggles and a lab coat
+ *   createGantryBot  'Kinny'  table-spanning gantry crane carrying a kinematic mirror mount
+ *   createDewarBot   'Ellen'  LN2-dewar droid with a status display and a Paul-trap bubble
+ *   createSpiderBot  'Iris'   breadboard spider on post legs, M6 cap-screw feet and an iris eye
+ */
+import * as THREE from 'three';
+
+const UP = new THREE.Vector3(0, 1, 0);
+const TAU = Math.PI * 2;
+
+function std(color, metalness, roughness, extra = {}) {
+  return new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+}
+
+function glow(color, intensity = 2.0) {
+  // Emissive parts are cloned per robot (they are made fresh here) so that one robot blinking
+  // an LED does not blink the same LED on every other robot in the scene.
+  return std(0x050608, 0.0, 0.6, { emissive: color, emissiveIntensity: intensity });
+}
+
+/**
+ * Materials for the robots. Any of the lab's own optics materials (createOpticsMaterials) that
+ * are passed in replace the defaults of the same name, so a robot matches the hardware on its
+ * bench; everything else (plastic shells, LEDs, goggles) is robot-specific and made fresh.
+ */
+export function createRobotMaterials(mats = {}) {
+  return {
+    shell: std(0xeef1f4, 0.05, 0.38),
+    coat: std(0xf6f6f1, 0.0, 0.85),
+    trim: std(0x2f6fd6, 0.25, 0.4),
+    yellow: std(0xf2b705, 0.2, 0.45),
+    rubber: std(0x18191c, 0.0, 0.9),
+    hole: std(0x030304, 0.0, 0.95),
+    blade: std(0x2a2d33, 0.8, 0.35),
+    mirror: std(0xf4f6f8, 1.0, 0.03),
+    nickel: std(0xc9ced6, 0.95, 0.2),
+    screen: std(0x05080c, 0.3, 0.22),
+    paper: std(0xf2f0e6, 0.0, 0.7),
+    anodized: mats.anodized ?? std(0x191d25, 0.68, 0.34),
+    anodizedRing: mats.anodizedRing ?? std(0x28303d, 0.78, 0.26),
+    anodizedRed: mats.anodizedRed ?? std(0x7f1d28, 0.76, 0.28),
+    stainless: mats.stainless ?? std(0xd9e2ec, 0.94, 0.16),
+    brass: mats.brass ?? std(0xd7a852, 0.93, 0.22),
+    cable: mats.cable ?? std(0x12151a, 0.12, 0.68),
+    goggle: new THREE.MeshPhysicalMaterial({
+      color: 0xff7a1a, metalness: 0.0, roughness: 0.08, transmission: 0.5, transparent: true,
+      opacity: 0.8, emissive: 0x4a1400, emissiveIntensity: 0.6, side: THREE.DoubleSide,
+    }),
+    glass: new THREE.MeshPhysicalMaterial({
+      color: 0xeaf6ff, metalness: 0.0, roughness: 0.02, transmission: 0.95, transparent: true,
+      opacity: 0.28, ior: 1.45, depthWrite: false,
+    }),
+    lens: new THREE.MeshPhysicalMaterial({ color: 0x1b2a4a, metalness: 0.2, roughness: 0.05, clearcoat: 1.0 }),
+    amber: new THREE.MeshPhysicalMaterial({
+      color: 0xffa31a, metalness: 0.0, roughness: 0.1, transmission: 0.6, transparent: true, opacity: 0.7,
+      emissive: 0xff7a00, emissiveIntensity: 0.4,
+    }),
+    ledRed: glow(0xff2a3a, 2.5),
+    ledGreen: glow(0x3dff7a, 2.0),
+    ledCyan: glow(0x38e1ff, 2.2),
+    ledWhite: glow(0xfff4dc, 1.6),
+    ledAmber: glow(0xffa31a, 2.5),
+    phosphor: glow(0xb6f03c, 0.55),
+    bead: glow(0x9ffcff, 4.0),
+  };
+}
+
+function add(parent, geometry, material, position = null, rotation = null, scale = null) {
+  const mesh = new THREE.Mesh(geometry, material);
+  if (position) mesh.position.set(...position);
+  if (rotation) mesh.rotation.set(...rotation);
+  if (scale) mesh.scale.set(...scale);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A cylinder from point a to point b, used for arms, legs and optical posts */
+function rod(parent, a, b, radius, material, segments = 10) {
+  const A = new THREE.Vector3(...a);
+  const dir = new THREE.Vector3(...b).sub(A);
+  const length = dir.length();
+  const mesh = add(parent, new THREE.CylinderGeometry(radius, radius, length, segments), material);
+  mesh.position.copy(A).addScaledVector(dir, 0.5);
+  mesh.quaternion.setFromUnitVectors(UP, dir.normalize());
+  return mesh;
+}
+
+function tube(parent, points, radius, material, tubularSegments = 32, radialSegments = 6) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  return add(parent, new THREE.TubeGeometry(curve, tubularSegments, radius, radialSegments, false), material);
+}
+
+/**
+ * A horizontal arc of a torus (in the xz plane) centred on the direction `centre` (radians
+ * from +z towards +x), for goggle rims and straps that wrap part of the way round a head.
+ */
+function arcTorus(radius, tubeRadius, arc, centre = 0) {
+  const geo = new THREE.TorusGeometry(radius, tubeRadius, 6, 28, arc);
+  geo.rotateZ(Math.PI / 2 - arc / 2 - centre);
+  geo.rotateX(Math.PI / 2);
+  return geo;
+}
+
+/** A BNC plug (nickel barrel, bayonet sleeve and black strain-relief boot) pointing along `dir` */
+function bncPlug(parent, position, dir, m) {
+  const g = new THREE.Group();
+  g.position.set(...position);
+  g.quaternion.setFromUnitVectors(UP, new THREE.Vector3(...dir).normalize());
+  add(g, new THREE.CylinderGeometry(0.034, 0.042, 0.09, 10), m.rubber, [0, 0.045, 0]);
+  add(g, new THREE.CylinderGeometry(0.046, 0.046, 0.07, 12), m.nickel, [0, 0.125, 0]);
+  add(g, new THREE.CylinderGeometry(0.028, 0.028, 0.05, 10), m.nickel, [0, 0.185, 0]);
+  parent.add(g);
+  return g;
+}
+
+/** Number of triangles drawn for an object and its children */
+export function countTriangles(object) {
+  let total = 0;
+  object.traverse((child) => {
+    if (!child.isMesh) return;
+    const geo = child.geometry;
+    total += (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+  });
+  return total;
+}
+
+function finish(group, name, height, tick) {
+  group.name = name;
+  group.userData.robotName = name;
+  group.userData.height = height;
+  group.userData.tick = tick;
+  tick(0);
+  return group;
+}
+
+/**
+ * 'Alfie', the alignment rover: a tracked robot in a lab coat whose camera eye looks through a
+ * pair of orange laser-safety goggles. One hand turns a tiny hex driver (for the adjusters of a
+ * kinematic mirror), the other holds up an IR viewer card with the beam spot on it.
+ * About 1.8 units tall. tick(t) pans the head, spins the driver, blinks the antenna LED and
+ * pulses the camera eye.
+ */
+export function createGoggleBot(mats = {}) {
+  const m = createRobotMaterials(mats);
+  const g = new THREE.Group();
+
+  // Rubber tracks on three road wheels a side
+  for (const s of [-1, 1]) {
+    const x = s * 0.42;
+    add(g, new THREE.CapsuleGeometry(0.17, 0.62, 4, 12), m.rubber, [x, 0.17, 0], [Math.PI / 2, 0, 0], [0.66, 1, 1]);
+    for (const z of [-0.31, 0, 0.31]) {
+      add(g, new THREE.CylinderGeometry(0.12, 0.12, 0.03, 16), m.stainless, [s * 0.54, 0.17, z], [0, 0, Math.PI / 2]);
+      add(g, new THREE.CylinderGeometry(0.045, 0.045, 0.04, 8), m.anodized, [s * 0.56, 0.17, z], [0, 0, Math.PI / 2]);
+    }
+    for (let i = 0; i < 7; i++) {
+      add(g, new THREE.BoxGeometry(0.23, 0.026, 0.05), m.rubber, [x, 0.342, -0.33 + i * 0.11]);
+    }
+  }
+
+  // Chassis with a levisim-blue stripe and two headlamps
+  add(g, new THREE.BoxGeometry(0.6, 0.28, 0.8), m.shell, [0, 0.42, 0]);
+  add(g, new THREE.BoxGeometry(0.62, 0.05, 0.82), m.trim, [0, 0.5, 0]);
+  for (const s of [-1, 1]) {
+    add(g, new THREE.CircleGeometry(0.045, 12), m.ledWhite, [s * 0.18, 0.4, 0.401]);
+  }
+
+  // Torso in a lab coat: blue shirt, red tie, buttons, a pocket with two pens and a name badge
+  const coatProfile = [[0, 0.56], [0.3, 0.56], [0.31, 0.62], [0.29, 0.9], [0.24, 1.02], [0.12, 1.07], [0, 1.08]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  add(g, new THREE.LatheGeometry(coatProfile, 20), m.coat);
+  const vShape = new THREE.Shape([new THREE.Vector2(-0.09, 0.07), new THREE.Vector2(0.09, 0.07), new THREE.Vector2(0, -0.1)]);
+  add(g, new THREE.ShapeGeometry(vShape), m.trim, [0, 0.95, 0.278], [-0.4, 0, 0]);
+  add(g, new THREE.BoxGeometry(0.035, 0.13, 0.012), m.anodizedRed, [0, 0.93, 0.29], [-0.4, 0, 0]);
+  for (const y of [0.64, 0.72, 0.8]) add(g, new THREE.SphereGeometry(0.016, 8, 6), m.anodized, [0, y, 0.305]);
+  add(g, new THREE.BoxGeometry(0.12, 0.1, 0.014), m.paper, [0.15, 0.74, 0.29], [-0.05, 0.45, 0]);
+  add(g, new THREE.CylinderGeometry(0.01, 0.01, 0.12, 6), m.trim, [0.13, 0.8, 0.29]);
+  add(g, new THREE.CylinderGeometry(0.01, 0.01, 0.11, 6), m.anodizedRed, [0.17, 0.79, 0.28]);
+  add(g, new THREE.BoxGeometry(0.1, 0.06, 0.012), m.trim, [-0.15, 0.86, 0.275], [-0.15, -0.45, 0]);
+
+  // Neck and panning head; the camera eye sits behind the goggles, as a careful user's would
+  add(g, new THREE.CylinderGeometry(0.07, 0.07, 0.12, 12), m.stainless, [0, 1.12, 0]);
+  const head = new THREE.Group();
+  head.position.y = 1.14;
+  g.add(head);
+  add(head, new THREE.SphereGeometry(0.27, 24, 16), m.shell, [0, 0.24, 0], null, [1.12, 0.92, 1]);
+  for (const s of [-1, 1]) {
+    add(head, new THREE.CylinderGeometry(0.075, 0.075, 0.06, 14), m.anodized, [s * 0.3, 0.24, 0], [0, 0, Math.PI / 2]);
+  }
+  add(head, new THREE.CylinderGeometry(0.09, 0.09, 0.1, 18), m.anodized, [0, 0.26, 0.235], [Math.PI / 2, 0, 0]);
+  add(head, new THREE.CircleGeometry(0.072, 18), m.lens, [0, 0.26, 0.286]);
+  const pupil = add(head, new THREE.CircleGeometry(0.03, 14), m.ledCyan, [0, 0.26, 0.288]);
+  const visorArc = 2.5;
+  add(head, new THREE.CylinderGeometry(0.3, 0.3, 0.15, 20, 1, true, -visorArc / 2, visorArc), m.goggle,
+    [0, 0.26, 0], null, [1.12, 1, 1]);
+  for (const dy of [-0.075, 0.075]) {
+    add(head, arcTorus(0.3, 0.012, visorArc), m.anodized, [0, 0.26 + dy, 0], null, [1.12, 1, 1]);
+  }
+  add(head, arcTorus(0.296, 0.024, TAU - visorArc, Math.PI), m.rubber, [0, 0.26, 0], null, [1.12, 1, 1]);
+  rod(head, [0.1, 0.44, -0.02], [0.15, 0.64, -0.04], 0.012, m.stainless, 6);
+  const antennaLed = add(head, new THREE.SphereGeometry(0.035, 10, 8), m.ledRed, [0.152, 0.66, -0.04]);
+
+  // Right arm: a hex driver for kinematic-mount adjusters
+  const sR = [0.31, 0.92, 0.02], eR = [0.43, 0.72, 0.24], hR = [0.36, 0.7, 0.48];
+  add(g, new THREE.SphereGeometry(0.07, 12, 8), m.stainless, sR);
+  rod(g, sR, eR, 0.04, m.shell);
+  add(g, new THREE.SphereGeometry(0.05, 10, 8), m.anodized, eR);
+  rod(g, eR, hR, 0.035, m.shell);
+  add(g, new THREE.SphereGeometry(0.052, 10, 8), m.anodized, hR);
+  const driver = new THREE.Group();
+  driver.position.set(...hR);
+  const driverBase = new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(0, -0.3, 1).normalize());
+  add(driver, new THREE.CylinderGeometry(0.03, 0.026, 0.12, 6), m.anodizedRed, [0, 0.04, 0]);
+  add(driver, new THREE.CylinderGeometry(0.009, 0.009, 0.16, 6), m.stainless, [0, 0.18, 0]);
+  g.add(driver);
+
+  // Left arm: an IR viewer card with a glowing beam spot
+  const sL = [-0.31, 0.92, 0.02], eL = [-0.45, 0.78, 0.22], hL = [-0.38, 0.88, 0.42];
+  add(g, new THREE.SphereGeometry(0.07, 12, 8), m.stainless, sL);
+  rod(g, sL, eL, 0.04, m.shell);
+  add(g, new THREE.SphereGeometry(0.05, 10, 8), m.anodized, eL);
+  rod(g, eL, hL, 0.035, m.shell);
+  add(g, new THREE.SphereGeometry(0.052, 10, 8), m.anodized, hL);
+  const card = new THREE.Group();
+  card.position.set(-0.38, 1.0, 0.46);
+  card.rotation.set(-0.2, 0.35, 0.05);
+  add(card, new THREE.BoxGeometry(0.22, 0.15, 0.008), m.anodized);
+  add(card, new THREE.PlaneGeometry(0.16, 0.1), m.phosphor, [0, 0, 0.0045]);
+  const spot = add(card, new THREE.CircleGeometry(0.022, 14), glow(0xfaffb0, 3.0), [0.01, 0.005, 0.005]);
+  g.add(card);
+
+  const spin = new THREE.Quaternion();
+  return finish(g, 'Alfie', 1.8, (t) => {
+    head.rotation.y = 0.4 * Math.sin(0.7 * t);
+    spin.setFromAxisAngle(UP, 3.0 * t);
+    driver.quaternion.copy(driverBase).multiply(spin);
+    antennaLed.material.emissiveIntensity = (t % 1.2) < 0.18 ? 4.0 : 0.25;
+    pupil.material.emissiveIntensity = 1.6 + 0.8 * Math.sin(2.2 * t);
+    spot.material.emissiveIntensity = 2.4 + 0.8 * Math.sin(5.0 * t);
+  });
+}
+
+/**
+ * 'Kinny', the alignment crane: a gantry on two post-and-holder legs with a yellow crossbeam,
+ * a trolley with a screen face (in goggles), a telescopic hoist and a two-finger gripper
+ * holding a kinematic mirror mount ready to drop into the beam path. A rotating amber beacon
+ * marks it as moving machinery and a coiled cord follows the hoist.
+ * About 2.5 units tall and 2.7 wide, sized to straddle part of the table.
+ * tick(t) slides the trolley, raises and lowers the hoist, turns the beacon and blinks the eyes.
+ */
+export function createGantryBot(mats = {}) {
+  const m = createRobotMaterials(mats);
+  const g = new THREE.Group();
+
+  for (const s of [-1, 1]) {
+    const x = s * 1.15;
+    add(g, new THREE.BoxGeometry(0.3, 0.05, 0.8), m.anodized, [x, 0.025, 0]);
+    for (const dx of [-0.1, 0.1]) for (const dz of [-0.33, 0.33]) {
+      add(g, new THREE.CylinderGeometry(0.035, 0.035, 0.03, 8), m.stainless, [x + dx, 0.065, dz]);
+    }
+    for (const z of [-0.25, 0.25]) {
+      add(g, new THREE.CylinderGeometry(0.075, 0.075, 0.5, 14), m.anodized, [x, 0.3, z]);
+      add(g, new THREE.CylinderGeometry(0.03, 0.03, 0.1, 8), m.brass, [x - s * 0.11, 0.45, z], [0, 0, Math.PI / 2]);
+      add(g, new THREE.CylinderGeometry(0.045, 0.045, 1.6, 12), m.stainless, [x, 1.35, z]);
+    }
+    rod(g, [x, 1.2, -0.25], [x, 1.2, 0.25], 0.025, m.anodized, 8);
+    add(g, new THREE.BoxGeometry(0.22, 0.12, 0.7), m.anodized, [x, 2.17, 0]);
+  }
+
+  // Crossbeam with hazard-striped ends and two running rails
+  add(g, new THREE.BoxGeometry(2.7, 0.16, 0.2), m.yellow, [0, 2.31, 0]);
+  for (const s of [-1, 1]) {
+    add(g, new THREE.BoxGeometry(0.04, 0.17, 0.21), m.rubber, [s * 1.36, 2.31, 0]);
+    for (let i = 0; i < 4; i++) {
+      add(g, new THREE.BoxGeometry(0.035, 0.2, 0.004), m.rubber, [s * (1.25 - i * 0.08), 2.31, 0.102], [0, 0, s * Math.PI / 4]);
+    }
+  }
+  for (const z of [-0.07, 0.07]) {
+    add(g, new THREE.CylinderGeometry(0.016, 0.016, 2.5, 6), m.stainless, [0, 2.4, z], [0, 0, Math.PI / 2]);
+  }
+
+  // Beacon on the right end of the beam
+  add(g, new THREE.CylinderGeometry(0.075, 0.075, 0.05, 14), m.anodized, [1.15, 2.415, 0]);
+  add(g, new THREE.CylinderGeometry(0.065, 0.065, 0.08, 14), m.amber, [1.15, 2.48, 0]);
+  add(g, new THREE.SphereGeometry(0.065, 14, 6, 0, TAU, 0, Math.PI / 2), m.amber, [1.15, 2.52, 0]);
+  const reflector = new THREE.Group();
+  reflector.position.set(1.15, 2.49, 0);
+  add(reflector, new THREE.BoxGeometry(0.09, 0.07, 0.01), m.ledAmber);
+  g.add(reflector);
+
+  // Trolley riding on the beam
+  const trolley = new THREE.Group();
+  g.add(trolley);
+  add(trolley, new THREE.BoxGeometry(0.46, 0.3, 0.36), m.shell, [0, 2.07, 0]);
+  add(trolley, new THREE.BoxGeometry(0.47, 0.04, 0.37), m.trim, [0, 2.2, 0]);
+  for (const z of [-0.135, 0.135]) add(trolley, new THREE.BoxGeometry(0.4, 0.26, 0.03), m.anodized, [0, 2.32, z]);
+  for (const x of [-0.12, 0.12]) {
+    add(trolley, new THREE.CylinderGeometry(0.045, 0.045, 0.06, 12), m.rubber, [x, 2.43, 0], [Math.PI / 2, 0, 0]);
+    add(trolley, new THREE.CylinderGeometry(0.012, 0.012, 0.28, 6), m.stainless, [x, 2.43, 0], [Math.PI / 2, 0, 0]);
+  }
+  add(trolley, new THREE.BoxGeometry(0.34, 0.2, 0.012), m.screen, [0, 2.06, 0.181]);
+  const eyes = [];
+  for (const s of [-1, 1]) {
+    eyes.push(add(trolley, new THREE.CapsuleGeometry(0.022, 0.035, 3, 8), m.ledCyan, [s * 0.075, 2.09, 0.19]));
+  }
+  add(trolley, new THREE.TorusGeometry(0.045, 0.009, 4, 12, Math.PI), m.ledCyan, [0, 2.04, 0.19], [0, 0, Math.PI]);
+  add(trolley, new THREE.BoxGeometry(0.3, 0.075, 0.02), m.goggle, [0, 2.09, 0.205]);
+  for (const s of [-1, 1]) add(trolley, new THREE.BoxGeometry(0.03, 0.04, 0.2), m.rubber, [s * 0.235, 2.09, 0.1]);
+
+  // Telescopic hoist: the outer tube hangs from the trolley, the inner tube and gripper move
+  add(trolley, new THREE.CylinderGeometry(0.06, 0.06, 0.45, 14), m.anodized, [0, 1.7, 0]);
+  const hoist = new THREE.Group();
+  trolley.add(hoist);
+  add(hoist, new THREE.CylinderGeometry(0.042, 0.042, 0.55, 12), m.stainless, [0, 0.275, 0]);
+  add(hoist, new THREE.BoxGeometry(0.16, 0.08, 0.16), m.anodized, [0, -0.04, 0]);
+  add(hoist, new THREE.BoxGeometry(0.5, 0.04, 0.08), m.anodized, [0, -0.08, 0]);
+  for (const s of [-1, 1]) {
+    add(hoist, new THREE.BoxGeometry(0.035, 0.32, 0.08), m.anodized, [s * 0.2, -0.24, 0]);
+    add(hoist, new THREE.BoxGeometry(0.04, 0.06, 0.085), m.brass, [s * 0.2, -0.39, 0]);
+  }
+  const mount = new THREE.Group();
+  mount.position.set(0, -0.27, 0);
+  mount.rotation.y = 0.35;
+  hoist.add(mount);
+  add(mount, new THREE.BoxGeometry(0.36, 0.36, 0.05), m.anodized, [0, 0, -0.035]);
+  add(mount, new THREE.BoxGeometry(0.34, 0.34, 0.04), m.anodized, [0, 0, 0.02]);
+  add(mount, new THREE.CylinderGeometry(0.14, 0.14, 0.035, 20), m.stainless, [0, 0, 0.045], [Math.PI / 2, 0, 0]);
+  add(mount, new THREE.CircleGeometry(0.12, 20), m.mirror, [0, 0, 0.064]);
+  for (const [x, y] of [[0.13, 0.13], [-0.13, -0.13], [0.13, -0.13]]) {
+    add(mount, new THREE.CylinderGeometry(0.03, 0.03, 0.09, 10), m.brass, [x, y, -0.1], [Math.PI / 2, 0, 0]);
+  }
+
+  // Coiled cord from trolley to wrist, stretched with the hoist
+  const coil = new THREE.Group();
+  coil.position.set(0.11, 0, 0);
+  trolley.add(coil);
+  const helix = [];
+  for (let i = 0; i <= 96; i++) {
+    const a = (i / 96) * 10 * TAU;
+    helix.push([0.035 * Math.cos(a), -i / 96, 0.035 * Math.sin(a)]);
+  }
+  tube(coil, helix, 0.009, m.cable, 160, 5);
+
+  let blinkPhase = 0;
+  return finish(g, 'Kinny', 2.5, (t) => {
+    trolley.position.x = 0.55 * Math.sin(0.35 * t);
+    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t);
+    coil.position.y = 1.9;
+    coil.scale.y = 1.9 - hoist.position.y - 0.04;
+    reflector.rotation.y = 4.0 * t;
+    blinkPhase = t % 4.0;
+    const open = blinkPhase > 3.85 ? 0.15 : 1.0;
+    for (const eye of eyes) eye.scale.y = open;
+  });
+}
+
+/**
+ * 'Ellen' (LN2), the dewar droid: a stainless liquid-nitrogen dewar on two legs and a centre
+ * foot, frosted at the base, with a cold-status display and a pressure gauge on its front.
+ * Its rotating dome carries a red camera eye, a fill port puffing nitrogen vapour and, on top,
+ * a glass bubble in which a small Paul trap holds a glowing levitated nanoparticle.
+ * About 1.6 units tall. tick(t) turns the dome, lets vapour rise and fade, bobs the particle in
+ * its trap, flickers the gauge needle and fills the level bars.
+ */
+export function createDewarBot(mats = {}) {
+  const m = createRobotMaterials(mats);
+  const frost = std(0xe6f2ff, 0.0, 0.92, { emissive: 0x0d1a26, emissiveIntensity: 0.4 });
+  const g = new THREE.Group();
+
+  const bodyProfile = [[0, 0.2], [0.3, 0.2], [0.35, 0.24], [0.36, 0.3], [0.36, 1.0], [0.35, 1.04], [0, 1.04]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  add(g, new THREE.LatheGeometry(bodyProfile, 28), m.stainless);
+  add(g, new THREE.TorusGeometry(0.355, 0.02, 6, 28), m.anodized, [0, 1.04, 0], [Math.PI / 2, 0, 0]);
+  add(g, new THREE.CylinderGeometry(0.364, 0.364, 0.14, 28, 1, true), frost, [0, 0.31, 0]);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * TAU + 0.2;
+    add(g, new THREE.ConeGeometry(0.018, 0.07 + 0.03 * (i % 3), 6), frost,
+      [0.33 * Math.sin(a), 0.21, 0.33 * Math.cos(a)], [Math.PI, 0, 0]);
+  }
+  // Blue R2-style panels on the body
+  for (const [centre, width, y0, y1] of [[-0.62, 0.42, 0.45, 0.96], [0.62, 0.42, 0.45, 0.96], [Math.PI - 0.5, 0.5, 0.5, 0.95], [Math.PI + 0.5, 0.5, 0.5, 0.95]]) {
+    add(g, new THREE.CylinderGeometry(0.364, 0.364, y1 - y0, 8, 1, true, centre - width / 2, width), m.trim, [0, (y0 + y1) / 2, 0]);
+  }
+
+  // Front status display: a 'cold' asterisk and five level bars
+  add(g, new THREE.BoxGeometry(0.28, 0.18, 0.06), m.anodized, [0, 0.79, 0.34]);
+  add(g, new THREE.BoxGeometry(0.25, 0.15, 0.01), m.screen, [0, 0.79, 0.371]);
+  for (let k = 0; k < 3; k++) {
+    add(g, new THREE.BoxGeometry(0.075, 0.012, 0.004), m.ledCyan, [-0.065, 0.79, 0.378], [0, 0, (k * Math.PI) / 3]);
+  }
+  const bars = [];
+  for (let k = 0; k < 5; k++) {
+    const bar = add(g, new THREE.BoxGeometry(0.018, 0.1, 0.004), glow(0x3dff7a, 1.8), [0.02 + k * 0.03, 0.76, 0.378]);
+    bar.geometry.translate(0, 0.05, 0);
+    bar.position.y = 0.73;
+    bars.push(bar);
+  }
+  // Pressure gauge
+  add(g, new THREE.CylinderGeometry(0.075, 0.075, 0.03, 18), m.stainless, [0, 0.55, 0.37], [Math.PI / 2, 0, 0]);
+  add(g, new THREE.CircleGeometry(0.063, 18), m.paper, [0, 0.55, 0.386]);
+  const needle = add(g, new THREE.BoxGeometry(0.006, 0.055, 0.003), m.anodizedRed, [0, 0.55, 0.389]);
+  needle.geometry.translate(0, 0.025, 0);
+
+  // Two side legs with shoulder hubs, and a centre foot
+  for (const s of [-1, 1]) {
+    add(g, new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16), m.shell, [s * 0.4, 0.9, 0], [0, 0, Math.PI / 2]);
+    add(g, new THREE.CircleGeometry(0.07, 14), m.trim, [s * 0.441, 0.9, 0], [0, s * Math.PI / 2, 0]);
+    add(g, new THREE.BoxGeometry(0.1, 0.86, 0.18), m.shell, [s * 0.49, 0.55, 0]);
+    add(g, new THREE.BoxGeometry(0.104, 0.4, 0.08), m.trim, [s * 0.49, 0.55, 0.06]);
+    add(g, new THREE.BoxGeometry(0.17, 0.12, 0.38), m.anodized, [s * 0.49, 0.06, 0.02]);
+  }
+  add(g, new THREE.BoxGeometry(0.18, 0.2, 0.22), m.anodized, [0, 0.1, 0.06]);
+
+  // BNC cable from the back of the body to the floor
+  tube(g, [[0.22, 0.55, -0.29], [0.36, 0.35, -0.52], [0.46, 0.04, -0.8], [0.8, 0.03, -1.0]], 0.022, m.cable, 32, 6);
+  bncPlug(g, [0.8, 0.03, -1.0], [1, 0, -0.2], m);
+
+  // Rotating dome: eye, fill port with vapour, and the trapped-particle bubble on top
+  const dome = new THREE.Group();
+  dome.position.y = 1.04;
+  g.add(dome);
+  add(dome, new THREE.SphereGeometry(0.355, 28, 10, 0, TAU, 0, Math.PI / 2), m.stainless);
+  for (const phi of [0.6, 2.4, 4.2]) {
+    add(dome, new THREE.SphereGeometry(0.359, 4, 3, phi, 0.5, 0.75, 0.35), m.trim);
+  }
+  const eyeDir = new THREE.Vector3(0, Math.sin(0.55), Math.cos(0.55));
+  const eyeMount = new THREE.Group();
+  eyeMount.position.copy(eyeDir.clone().multiplyScalar(0.34));
+  eyeMount.quaternion.setFromUnitVectors(UP, eyeDir);
+  add(eyeMount, new THREE.CylinderGeometry(0.065, 0.065, 0.06, 16), m.anodized, [0, 0.02, 0]);
+  const eye = add(eyeMount, new THREE.CircleGeometry(0.045, 16), m.ledRed, [0, 0.051, 0], [-Math.PI / 2, 0, 0]);
+  dome.add(eyeMount);
+  add(dome, new THREE.SphereGeometry(0.03, 10, 6), m.ledCyan, [-0.2, 0.2, 0.21]);
+
+  const port = [0.15, 0.3, -0.1];
+  add(dome, new THREE.CylinderGeometry(0.05, 0.05, 0.14, 12), m.stainless, [port[0], port[1] + 0.05, port[2]]);
+  add(dome, new THREE.CylinderGeometry(0.065, 0.065, 0.025, 12), m.stainless, [port[0], port[1] + 0.13, port[2]]);
+  add(dome, new THREE.CylinderGeometry(0.018, 0.018, 0.06, 8), m.brass, [port[0] + 0.07, port[1] + 0.07, port[2]], [0, 0, Math.PI / 2]);
+  const puffs = [];
+  for (let i = 0; i < 6; i++) {
+    const mat = std(0xf2f8ff, 0.0, 1.0, { transparent: true, opacity: 0.4, depthWrite: false, emissive: 0x1a2a3a, emissiveIntensity: 0.5 });
+    puffs.push(add(dome, new THREE.IcosahedronGeometry(0.05, 1), mat));
+  }
+
+  add(dome, new THREE.CylinderGeometry(0.1, 0.11, 0.05, 18), m.anodized, [0, 0.36, 0]);
+  add(dome, new THREE.SphereGeometry(0.11, 20, 14), m.glass, [0, 0.49, 0]);
+  for (const s of [-1, 1]) {
+    add(dome, new THREE.ConeGeometry(0.012, 0.06, 8), m.stainless, [0, 0.49 + s * 0.06, 0], s > 0 ? null : [Math.PI, 0, 0]);
+  }
+  const bead = add(dome, new THREE.SphereGeometry(0.018, 12, 8), m.bead, [0, 0.49, 0]);
+
+  return finish(g, 'Ellen', 1.6, (t) => {
+    dome.rotation.y = 0.6 * Math.sin(0.4 * t);
+    bead.position.y = 0.49 + 0.012 * Math.sin(TAU * 1.3 * t);
+    bead.position.x = 0.006 * Math.sin(TAU * 0.9 * t);
+    eye.material.emissiveIntensity = 1.8 + 1.0 * Math.sin(1.7 * t);
+    needle.rotation.z = -0.6 + 0.08 * Math.sin(9 * t) + 0.04 * Math.sin(23 * t);
+    const level = 0.5 + 0.5 * Math.sin(0.3 * t);
+    bars.forEach((bar, k) => { bar.scale.y = 0.35 + 0.65 * Math.max(0, Math.min(1, level * 5 - k)); });
+    puffs.forEach((puff, i) => {
+      const phase = (t * 0.45 + i / puffs.length) % 1;
+      puff.position.set(port[0] + 0.05 * phase + 0.02 * Math.sin(5 * phase + i), port[1] + 0.2 + 0.45 * phase,
+        port[2] - 0.04 * phase);
+      puff.scale.setScalar(0.6 + 1.6 * phase);
+      puff.material.opacity = 0.45 * (1 - phase);
+    });
+  });
+}
+
+/**
+ * 'Iris', the breadboard crawler: a round optical breadboard with six legs made of optical posts
+ * jointed by right-angle post clamps, each standing on an M6 cap screw whose thread shows when
+ * the leg lifts. Its eye is an iris diaphragm in front of a glowing pupil, it carries a small
+ * kinematic mirror on a post on its back, and it trails a BNC cable as its silk.
+ * About 1.3 units tall, 2.3 across the legs. tick(t) walks the legs in a tripod gait, opens and
+ * closes the iris, turns the mirror and blinks the two small eyes.
+ */
+export function createSpiderBot(mats = {}) {
+  const m = createRobotMaterials(mats);
+  const g = new THREE.Group();
+  const rig = new THREE.Group();
+  g.add(rig);
+  const bodyY = 0.62;
+
+  add(rig, new THREE.CylinderGeometry(0.48, 0.48, 0.07, 32), m.anodized, [0, bodyY, 0]);
+  const holeGeo = new THREE.CircleGeometry(0.022, 8);
+  for (let ix = -4; ix <= 4; ix++) for (let iz = -4; iz <= 4; iz++) {
+    const x = ix * 0.1, z = iz * 0.1;
+    if (x * x + z * z > 0.41 * 0.41) continue;
+    if (Math.abs(x) < 0.12 && z > -0.22 && z < -0.02) continue;
+    if (z > 0.3 && Math.abs(x) < 0.2) continue;
+    add(rig, holeGeo, m.hole, [x, bodyY + 0.0355, z], [-Math.PI / 2, 0, 0]);
+  }
+  const bellyProfile = [[0, 0.33], [0.2, 0.37], [0.38, 0.48], [0.45, 0.585], [0, 0.585]].map(([r, y]) => new THREE.Vector2(r, y));
+  add(rig, new THREE.LatheGeometry(bellyProfile, 20), m.shell);
+  add(rig, new THREE.TorusGeometry(0.46, 0.018, 4, 28), m.trim, [0, 0.585, 0], [Math.PI / 2, 0, 0]);
+
+  // Abdomen with blue bands, trailing a BNC cable
+  add(rig, new THREE.SphereGeometry(0.33, 18, 12), m.shell, [0, 0.72, -0.72], null, [1, 0.8, 1.2]);
+  for (const dz of [-0.12, 0.05]) {
+    const r = 0.33 * Math.sqrt(1 - (dz / 0.396) ** 2);
+    add(rig, new THREE.TorusGeometry(r, 0.02, 4, 20), m.trim, [0, 0.72, -0.72 + dz], null, [1, 0.8, 1]);
+  }
+  tube(rig, [[0, 0.68, -1.1], [0, 0.5, -1.3], [0.1, 0.03, -1.5], [0.4, 0.03, -1.75]], 0.022, m.cable, 32, 6);
+  bncPlug(rig, [0.4, 0.03, -1.75], [1, 0, -0.6], m);
+
+  // Iris-diaphragm eye on a short post at the front edge
+  const eyeC = [0, 0.86, 0.42];
+  rod(rig, [0, bodyY, 0.38], [0, 0.72, 0.4], 0.035, m.stainless, 10);
+  add(rig, new THREE.CylinderGeometry(0.17, 0.17, 0.06, 28), m.anodized, eyeC, [Math.PI / 2, 0, 0]);
+  const pupil = add(rig, new THREE.CircleGeometry(0.15, 24), m.ledCyan, [eyeC[0], eyeC[1], eyeC[2] + 0.031]);
+  const blades = [];
+  const nBlades = 8;
+  for (let k = 0; k < nBlades; k++) {
+    const a = (k / nBlades) * TAU;
+    const pivot = new THREE.Group();
+    pivot.position.set(0.15 * Math.cos(a), eyeC[1] + 0.15 * Math.sin(a), eyeC[2] + 0.034 + k * 0.0012);
+    const blade = add(pivot, new THREE.BoxGeometry(0.13, 0.06, 0.003), m.blade);
+    blade.geometry.translate(-0.065, 0, 0);
+    pivot.userData.angle = a;
+    rig.add(pivot);
+    blades.push(pivot);
+  }
+  add(rig, new THREE.TorusGeometry(0.16, 0.022, 4, 24), m.anodizedRing, [eyeC[0], eyeC[1], eyeC[2] + 0.045]);
+  const lever = add(rig, new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), m.brass);
+  const smallEyes = [];
+  for (const s of [-1, 1]) {
+    smallEyes.push(add(rig, new THREE.SphereGeometry(0.03, 10, 8), m.ledGreen, [s * 0.21, 1.0, 0.38]));
+  }
+
+  // A kinematic mirror carried on a post on its back
+  add(rig, new THREE.CylinderGeometry(0.06, 0.06, 0.16, 14), m.anodized, [0, 0.73, -0.12]);
+  add(rig, new THREE.CylinderGeometry(0.035, 0.035, 0.3, 12), m.stainless, [0, 0.96, -0.12]);
+  const mirrorMount = new THREE.Group();
+  mirrorMount.position.set(0, 1.18, -0.12);
+  rig.add(mirrorMount);
+  add(mirrorMount, new THREE.BoxGeometry(0.24, 0.24, 0.05), m.anodized);
+  add(mirrorMount, new THREE.CircleGeometry(0.085, 18), m.mirror, [0, 0, 0.026]);
+  for (const [x, y] of [[0.085, 0.085], [-0.085, -0.085]]) {
+    add(mirrorMount, new THREE.CylinderGeometry(0.022, 0.022, 0.07, 8), m.brass, [x, y, -0.06], [Math.PI / 2, 0, 0]);
+  }
+
+  // Six legs: optical-post femur and tibia, post-clamp knee, M6 cap-screw foot
+  const legAngles = [50, 95, 140, -50, -95, -140].map((d) => (d * Math.PI) / 180);
+  const legs = [];
+  const hip = 0.44, knee = [0.42, 0.34], footTop = [0.7, 0.07 - bodyY];
+  for (const phi of legAngles) {
+    const leg = new THREE.Group();
+    leg.position.set(hip * Math.sin(phi), bodyY, hip * Math.cos(phi));
+    leg.userData.yaw = phi - Math.PI / 2;
+    add(leg, new THREE.SphereGeometry(0.075, 10, 6), m.trim);
+    rod(leg, [0, 0, 0], [knee[0], knee[1], 0], 0.048, m.stainless, 8);
+    add(leg, new THREE.BoxGeometry(0.13, 0.13, 0.13), m.anodized, [knee[0], knee[1], 0], [0, 0, 0.3]);
+    add(leg, new THREE.CylinderGeometry(0.018, 0.018, 0.08, 6), m.brass, [knee[0], knee[1], 0.09], [Math.PI / 2, 0, 0]);
+    rod(leg, [knee[0], knee[1], 0], [footTop[0], footTop[1], 0], 0.042, m.stainless, 8);
+    add(leg, new THREE.CylinderGeometry(0.075, 0.075, 0.07, 14), m.stainless, [footTop[0], footTop[1] - 0.035, 0]);
+    add(leg, new THREE.CylinderGeometry(0.077, 0.077, 0.025, 14, 1, true), m.anodizedRing, [footTop[0], footTop[1] - 0.03, 0]);
+    add(leg, new THREE.CylinderGeometry(0.03, 0.03, 0.1, 8), m.stainless, [footTop[0], footTop[1] - 0.12, 0]);
+    for (let i = 0; i < 2; i++) {
+      add(leg, new THREE.TorusGeometry(0.031, 0.006, 3, 8), m.stainless, [footTop[0], footTop[1] - 0.1 - 0.03 * i, 0], [Math.PI / 2, 0, 0]);
+    }
+    rig.add(leg);
+    legs.push(leg);
+  }
+
+  return finish(g, 'Iris', 1.3, (t) => {
+    const w = 2.4;
+    const sA = Math.sin(w * t);
+    legs.forEach((leg, i) => {
+      const inA = i === 0 || i === 2 || i === 4;
+      const swing = inA ? sA : -sA;
+      leg.rotation.y = leg.userData.yaw + 0.12 * Math.cos(w * t) * (inA ? 1 : -1);
+      leg.rotation.z = 0.2 * Math.max(0, swing);
+    });
+    rig.position.y = 0.015 * Math.abs(sA);
+    const delta = 0.55 + 0.32 * Math.sin(0.8 * t);
+    for (const pivot of blades) pivot.rotation.z = pivot.userData.angle + delta;
+    const la = Math.PI * 0.3 + delta * 0.5;
+    lever.position.set(0.19 * Math.cos(la), eyeC[1] + 0.19 * Math.sin(la), eyeC[2]);
+    lever.rotation.set(0, 0, la - Math.PI / 2);
+    pupil.material.emissiveIntensity = 1.4 + 1.2 * (1 - (delta - 0.23) / 0.64);
+    mirrorMount.rotation.y = Math.PI / 4 + 0.5 * Math.sin(0.5 * t);
+    const blink = (t % 3.3) < 0.12;
+    for (const e of smallEyes) e.material.emissiveIntensity = blink ? 0.1 : 2.2;
+  });
+}
+
+/** The builders by key, for a lab's options panel or a test that walks them all */
+export const LAB_ROBOTS = {
+  goggleBot: createGoggleBot,
+  gantryBot: createGantryBot,
+  dewarBot: createDewarBot,
+  spiderBot: createSpiderBot,
+};
