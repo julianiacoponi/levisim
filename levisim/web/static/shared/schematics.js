@@ -10,7 +10,7 @@
  * the controls.
  */
 
-import { COMPONENT_LIBRARY_CREDIT, icon } from './component_icons.js';
+import { COMPONENT_LIBRARY_CREDIT, currentIconSet, icon } from './component_icons.js';
 
 const INK = '#16181c';
 const FONT = 'Arial, Helvetica, sans-serif';
@@ -226,7 +226,12 @@ export function drawStickerSheet(ctx, W, H, title) {
   rr(ctx, 8, 8, W - 16, H - 16, 18);
   ctx.stroke();
   label(ctx, title, 34, 44, { size: 25, align: 'left', box: false, weight: 800 });
-  label(ctx, COMPONENT_LIBRARY_CREDIT, 34, H - 30, { size: 13, align: 'left', box: false, weight: 400, color: '#5b626c' });
+  // the credit is needed only while the sheets draw the ComponentLibrary's icons
+  if (currentIconSet() === 'componentlibrary') {
+    label(ctx, COMPONENT_LIBRARY_CREDIT, 34, H - 30, { size: 13, align: 'left', box: false, weight: 400, color: '#5b626c' });
+  } else {
+    label(ctx, 'levisim', 34, H - 30, { size: 15, align: 'left', box: false, weight: 600, color: '#5b626c' });
+  }
   label(ctx, 'click to enlarge', W - 34, H - 30, { size: 15, align: 'right', box: false, weight: 600, color: '#5b626c' });
 }
 
@@ -240,9 +245,9 @@ export function drawStickerSheet(ctx, W, H, title) {
 const LASER_W = 132;
 
 /** A laser icon whose output is at (x, y), emitting along `deg` (0 = right, -90 = up). */
-function laserAt(ctx, x, y, deg = 0, name = 'laser', w = LASER_W) {
+function laserAt(ctx, x, y, deg = 0, name = 'laser', w = LASER_W, tint = undefined) {
   const r = (deg * Math.PI) / 180;
-  icon(ctx, name, x - (w / 2) * Math.cos(r), y - (w / 2) * Math.sin(r), { w, deg });
+  icon(ctx, name, x - (w / 2) * Math.cos(r), y - (w / 2) * Math.sin(r), { w, deg, tint });
 }
 
 /** Free-space optical tweezer: laser, λ/2 and PBS, in-vacuum objective pair, split detection. */
@@ -325,7 +330,7 @@ export function drawCavitySchematic(ctx) {
   label(ctx, '50:50', 800, y + 46, { size: 18 });
   icon(ctx, 'photodiode', 890, y, { h: 70, flip: true });
   icon(ctx, 'photodiode', 742, 136, { h: 70, deg: 90 });
-  laserAt(ctx, 742, 474, -90, 'laser', 104);
+  laserAt(ctx, 742, 474, -90, 'laser', 104, '#ff7a00');
   label(ctx, 'Local oscillator', 800, 534, { size: 18, align: 'left' });
 
   wire(ctx, [[918, y], [950, y], [950, 396]]);
@@ -342,7 +347,7 @@ export function drawPaulSchematic(ctx) {
   beam(ctx, [[172, y], [838, y]], { color: probe, width: 6 });
   chamber(ctx, cx, y, 156);
   beam(ctx, [[cx - 143, y], [cx + 143, y]], { color: probe, width: 6 });
-  laserAt(ctx, 172, y);
+  laserAt(ctx, 172, y, 0, 'laser', LASER_W, probe);
   label(ctx, 'Probe laser', 106, y + 72);
 
   const amber = '#e2a93b';
@@ -429,7 +434,7 @@ export function drawTwoToneSchematic(ctx) {
 
   laserAt(ctx, 150, 470, 0, 'laser', 112);
   label(ctx, 'Red tone (−Ω)', 94, 528, { size: 18 });
-  laserAt(ctx, 150, 370, 0, 'laser', 112);
+  laserAt(ctx, 150, 370, 0, 'laser', 112, blue);
   label(ctx, 'Blue tone (+Ω)', 94, 312, { size: 18 });
   icon(ctx, 'aom', 236, 370, { h: 50 });
   label(ctx, 'AOM', 236, 330, { size: 17 });

@@ -1,6 +1,8 @@
 // Icons of the ComponentLibrary by Alexander Franzen (gwoptics.org/ComponentLibrary, CC BY-NC 3.0),
 // loaded once and drawn onto the bench schematics. See componentlibrary/LICENSE.txt.
 
+import { ICON_ASPECT, drawOpticsIcon } from './optics_icons.js';
+
 export const COMPONENT_LIBRARY_CREDIT =
   'Optical components: ComponentLibrary by Alexander Franzen, CC BY-NC 3.0 (gwoptics.org/ComponentLibrary)';
 
@@ -48,7 +50,32 @@ export function iconsReady() {
  * from the icon's own proportions. `deg` turns it clockwise, `flip` mirrors it left to right
  * before turning. Returns the drawn size, or null while the icon is not loaded.
  */
-export function icon(ctx, name, cx, cy, { h = null, w = null, deg = 0, flip = false } = {}) {
+// Which icons the schematics draw: 'componentlibrary' (the PNGs above), or one of levisim's own
+// drawn sets, 'shaded' or 'flat' (optics_icons.js)
+let iconSet = 'componentlibrary';
+export const ICON_SETS = ['componentlibrary', 'shaded', 'flat'];
+export function useIconSet(name) {
+  if (ICON_SETS.includes(name)) iconSet = name;
+  return iconSet;
+}
+export function currentIconSet() {
+  return iconSet;
+}
+
+export function icon(ctx, name, cx, cy, { h = null, w = null, deg = 0, flip = false, tint = undefined } = {}) {
+  if (iconSet !== 'componentlibrary') {
+    const aspect = ICON_ASPECT[name];
+    if (!aspect) return null;
+    const height = h || (w ? w / aspect : 100);
+    const width = w || height * aspect;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (deg) ctx.rotate((deg * Math.PI) / 180);
+    if (flip) ctx.scale(-1, 1);
+    drawOpticsIcon(ctx, iconSet, name, width, height, tint ? { tint } : {});
+    ctx.restore();
+    return { width, height };
+  }
   const spec = ICONS[name];
   const img = images[name];
   if (!spec || !img) return null;
