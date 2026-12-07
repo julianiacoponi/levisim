@@ -352,7 +352,7 @@ export class PaulTrapScene {
         const msg = stable
           ? `Mathieu OK · q_x=${tel.q[0].toFixed(2)}, a_x=${tel.a[0].toFixed(3)}`
           : `MATHIEU UNSTABLE (+${tel.max_growth_rate.toFixed(0)} /s)`;
-        this.warningSign.userData.setWarning(!stable, msg, t);
+        this.warningSign.userData.setWarning(!stable, msg, t, 'LOWER THE RF VOLTAGE OR RAISE ITS FREQUENCY');
       }
     }
 

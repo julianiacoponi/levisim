@@ -372,7 +372,7 @@ async function detectPythonBackend() {
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('coherent_scattering_cavity')) {
         state.backendAvailable = true;
         state.usePythonBackend = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }

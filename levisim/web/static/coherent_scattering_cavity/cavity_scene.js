@@ -727,7 +727,7 @@ export class CoherentScatteringCavityScene {
       const msg = stable
         ? `Re λ max = ${this.currentTelemetry.max_growth_rate.toFixed(0)} /s`
         : `Re λ = +${this.currentTelemetry.max_growth_rate.toFixed(0)} /s`;
-      this.warningSign.userData.setWarning(!stable, msg, t);
+      this.warningSign.userData.setWarning(!stable, msg, t, 'REDUCE THE NON-RECIPROCAL PHASE OR THE DETUNING');
     }
 
     if (this.currentTelemetry && this.particleAssemblies.length) {

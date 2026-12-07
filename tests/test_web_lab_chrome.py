@@ -1,0 +1,134 @@
+"""Tests of the shared chrome of the web labs: the labs menu, the fixed 3D view, the floating
+windows (stability, telemetry, plots, schematic), the engine badge, the warning sign's text, and
+the free-space tweezer's trace recorder."""
+
+import json
+import shutil
+import subprocess
+
+import pytest
+
+from levisim.web.server import STATIC_DIR
+
+LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement')
+NODE = shutil.which('node')
+
+
+def _read(*parts: str) -> str:
+    return STATIC_DIR.joinpath(*parts).read_text(encoding='utf-8')
+
+
+def test_labs_menu_lists_every_lab_and_the_way_back():
+    common = _read('shared', 'lab_common.js')
+    for lab in LABS:
+        assert f"['{lab}', " in common
+        # each lab's toolbar has the link that the menu replaces
+        assert '<a class="pill-link" href="../">Labs</a>' in _read(lab, 'index.html')
+    assert "home.textContent = '← All labs';" in common
+    assert "item.setAttribute('aria-current', 'page');" in common
+    assert 'installLabMenu();\n  groupToolbarByZone();' in common
+    assert '.lab-nav-menu {' in _read('shared', 'lab_ui.css')
+
+
+def test_folding_a_panel_away_does_not_move_the_3d_view():
+    common = _read('shared', 'lab_common.js')
+    view = common.split('const applyViewOffset = () => {')[1].split('};')[0]
+    assert 'DRAWER_WIDTH + 14' in view and 'TOOL_COLUMN_WIDTH + 14' in view
+    assert 'MutationObserver' not in common.split('const applyViewOffset = () => {')[1].split('// 2. Light')[0]
+
+
+def test_stability_and_telemetry_have_windows_of_their_own():
+    common = _read('shared', 'lab_common.js')
+    assert 'const statusWindows = installStatusWindows(sceneApp);' in common
+    assert "id: 'stability-window'," in common and "id: 'telemetry-window'," in common
+    # the window repeats the warning sign's reason and advice
+    assert 'sign.userData.setWarning = (active, subtitle = \'\', tSec = 0, advice = \'\') => {' in common
+    floating = _read('shared', 'float_window.js')
+    for name in ('export function createFloatWindow(', 'export function addResizeGrip(', 'export function keepInViewport(',
+                 'export function makeDraggable('):
+        assert name in floating
+    for lab in LABS:
+        page = _read(lab, 'index.html')
+        assert 'Telemetry</div>' in page   # the section that moves into the telemetry window
+        if lab != 'free_space_tweezer':
+            assert 'id="stability-pill"' in page
+
+
+def test_plot_and_schematic_popouts_resize_and_follow_the_screen_type():
+    workspace = _read('shared', 'plot_workspace.js')
+    assert 'addResizeGrip(root, { minWidth: 300, minHeight: 220 });' in workspace
+    assert "monitor.setTheme = (key) => { setTheme(key); this._redraw({ skipSpectrogramPush: true }); };" in workspace
+    assert 'keepInViewport(win.root' in workspace
+    common = _read('shared', 'lab_common.js')
+    assert 'addResizeGrip(schemOverlay, { widthOnly: true, minWidth: 360 });' in common
+    css = _read('shared', 'lab_ui.css')
+    assert '.float-grip {' in css and 'resize: both' not in css
+
+
+def test_engine_badge_says_where_the_physics_runs():
+    for lab in LABS:
+        page = _read(lab, 'index.html')
+        assert '>Physics: in browser</span>' in page and 'It is not a frame rate.' in page
+        assert '60 FPS JS' not in page and '60 FPS JS' not in _read(lab, 'app.js')
+
+
+def test_warning_sign_fits_its_text_and_gives_each_lab_its_own_advice():
+    bench = _read('shared', 'optics_bench.js')
+    assert 'function fitText(ctx, text, x, y, maxWidth,' in bench and 'function fitLines(ctx, text, maxWidth,' in bench
+    assert "g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '') => {" in bench
+    assert "ctx.fillText('CAUTION: UNSTABLE'" not in bench
+    for scene in ('coherent_scattering_cavity/cavity_scene.js', 'paul_trap/paul_scene.js',
+                  'magnetic_trap/magnetic_scene.js', 'two_tone_entanglement/two_tone_scene.js'):
+        source = _read(*scene.split('/'))
+        assert ".userData.setWarning(!" in source and ", t, '" in source
+
+
+def test_record_trace_streams_into_the_time_trace_and_can_be_stopped():
+    page = _read('free_space_tweezer', 'index.html')
+    assert 'id="btn-stop-trace"' in page
+    app = _read('free_space_tweezer', 'app.js')
+    assert 'createFreeSpaceTraceRecorder(state.params, {' in app
+    assert 'panels.traces = recordingTracesPanel();' in app
+    assert "if (btnStop) btnStop.addEventListener('click', finishRecording);" in app
+    assert 'computeTrapProperties' not in _read('free_space_tweezer', 'tweezer_physics.js')
+
+
+@pytest.mark.skipif(NODE is None, reason='node is not installed')
+def test_recorded_trace_has_the_trap_frequency_and_thermal_variance(tmp_path):
+    """The exact discretisation reproduces Ω_x and k_B T_eff / (m Ω²) at any sample rate"""
+    for name in ('tweezer_physics.js',):
+        shutil.copy(STATIC_DIR / 'free_space_tweezer' / name, tmp_path / name)
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'check.js').write_text("""
+import * as P from './tweezer_physics.js';
+const KB = 1.380649e-23;
+const out = {};
+for (const fs of [500000, 1000000, 2000000]) {
+  let ratio = 0;
+  for (let k = 0; k < 8; k++) {
+    const r = P.simulateFreeSpaceTraceJS({}, { duration_s: 0.04, fs_Hz: fs, seed: 31 + k });
+    let v = 0; for (let i = 0; i < r.num_samples; i++) v += r.x[i] ** 2;
+    ratio += v / r.num_samples / (KB * r.trap.TeffX / (r.trap.m * r.trap.Ox ** 2)) / 8;
+  }
+  out[fs] = ratio;
+}
+const r = P.simulateFreeSpaceTraceJS({}, { duration_s: 0.1, fs_Hz: 1000000, seed: 5 });
+const est = P.estimateSpectralDensityJS(r.x, r.x, r.dt, { num_segments: 16, overlap: 0, window: 'rectangular',
+  subtract_segment_mean: false, num_segments_to_average: 16, one_sided: true });
+let im = 1; for (let i = 1; i < est.values_re.length; i++) if (est.values_re[i] > est.values_re[im]) im = i;
+out.peak_kHz = est.freq_kHz[im]; out.fx_kHz = r.trap.Ox / 2 / Math.PI / 1e3; out.df_kHz = est.df_Hz / 1e3;
+// recording in chunks gives the same samples as all at once
+const a = P.createFreeSpaceTraceRecorder({}, { duration_s: 0.01, fs_Hz: 1000000, seed: 9 });
+const b = P.createFreeSpaceTraceRecorder({}, { duration_s: 0.01, fs_Hz: 1000000, seed: 9 });
+a.step(a.num_samples); while (!b.done) b.step(777);
+out.chunked_equal = a.x.every((v, i) => v === b.x[i]) && b.count === b.num_samples;
+console.log(JSON.stringify(out));
+""", encoding='utf-8')
+    res = subprocess.run(['node', 'check.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    for fs in ('500000', '1000000', '2000000'):
+        assert out[fs] == pytest.approx(1.0, abs=0.15), (fs, out[fs])
+    # the peak of one noisy periodogram scatters by about the linewidth, not by one bin
+    assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
+    assert out['chunked_equal']

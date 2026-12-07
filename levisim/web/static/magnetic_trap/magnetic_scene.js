@@ -334,7 +334,7 @@ export class MagneticTrapScene {
         const msg = lev
           ? `Levitated · Margin ${tel.levitation_margin.toFixed(2)}×`
           : `GRAVITY ESCAPE · Margin ${tel.levitation_margin.toFixed(2)}× < 1`;
-        this.warningSign.userData.setWarning(!lev, msg, t);
+        this.warningSign.userData.setWarning(!lev, msg, t, 'RAISE THE FIELD GRADIENT OR LIGHTEN THE PARTICLE');
       }
     }
 

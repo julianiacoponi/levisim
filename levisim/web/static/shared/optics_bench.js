@@ -570,6 +570,37 @@ export function createUHVChamber(mats, center, {
   return ch;
 }
 
+const MONO = 'ui-monospace, Menlo, monospace';
+const SANS = 'Arial, Helvetica, sans-serif';
+
+/** Draws `text` in at most `maxWidth`: shrunk to as little as 65 % of `size`, then squeezed. */
+function fitText(ctx, text, x, y, maxWidth, { weight = 700, size = 20, family = SANS } = {}) {
+  let s = size;
+  ctx.font = `${weight} ${s}px ${family}`;
+  while (s > Math.ceil(size * 0.65) && ctx.measureText(text).width > maxWidth) {
+    s -= 1;
+    ctx.font = `${weight} ${s}px ${family}`;
+  }
+  ctx.fillText(text, x, y, maxWidth);
+  return s;
+}
+
+/**
+ * Splits `text` into one line, or two at a space near its middle, at the largest size (down to 65 %
+ * of `size`) at which it fits `maxWidth`; returns { lines, size }.
+ */
+function fitLines(ctx, text, maxWidth, { weight = 700, size = 20, family = SANS } = {}) {
+  const fits = (str, s) => { ctx.font = `${weight} ${s}px ${family}`; return ctx.measureText(str).width <= maxWidth; };
+  const minSize = Math.ceil(size * 0.65);
+  for (let s = size; s >= minSize; s--) if (fits(text, s)) return { lines: [text], size: s };
+  const spaces = [...text.matchAll(/ /g)].map(m => m.index);
+  if (!spaces.length) return { lines: [text], size: minSize };
+  const cut = spaces.reduce((best, i) => (Math.abs(i - text.length / 2) < Math.abs(best - text.length / 2) ? i : best), spaces[0]);
+  const lines = [text.slice(0, cut), text.slice(cut + 1)];
+  for (let s = size; s >= minSize; s--) if (lines.every(l => fits(l, s))) return { lines, size: s };
+  return { lines, size: minSize };
+}
+
 /**
  * Creates a benchtop Caution / Instability Warning Sign with hazard stripes,
  * illuminated plaque, and a pulsing amber/crimson dome beacon that lights up
@@ -649,8 +680,8 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
   g.add(beaconLight);
 
   let lastStateKey = '';
-  const drawPlaque = (active, subtitle) => {
-    const key = `${active ? 1 : 0}:${subtitle}`;
+  const drawPlaque = (active, subtitle, hint = '') => {
+    const key = `${hint}:${active ? 1 : 0}:${subtitle}`;
     if (key === lastStateKey) return;
     lastStateKey = key;
 
@@ -699,26 +730,26 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
       ctx.textAlign = 'center';
       ctx.fillText('!', 86, 138);
 
+      // every line is fitted to the column right of the triangle, so none is cut off
       ctx.textAlign = 'left';
+      const left = 158;
+      const width = 512 - left - 16;
       ctx.fillStyle = '#fca5a5';
-      ctx.font = '800 34px Arial, Helvetica, sans-serif';
-      ctx.fillText('CAUTION: UNSTABLE', 158, 108);
-
+      fitText(ctx, 'CAUTION: UNSTABLE', left, 100, width, { weight: 800, size: 32 });
       ctx.fillStyle = '#fef3c7';
-      ctx.font = '700 22px ui-monospace, Menlo, monospace';
-      ctx.fillText(subtitle || 'Re λ > 0 · Mode Growing', 158, 146);
-
-      ctx.fillStyle = '#fb7185';
-      ctx.font = '600 16px Arial, Helvetica, sans-serif';
-      ctx.fillText('REDUCE NON-RECIPROCAL PHASE OR DETUNING', 158, 184);
+      const sub = subtitle || 'Re λ > 0 · Mode Growing';
+      const subLines = fitLines(ctx, sub, width, { weight: 700, size: 22, family: MONO });
+      subLines.lines.forEach((line, i) => fitText(ctx, line, left, 138 + i * (subLines.size + 4), width, { weight: 700, size: subLines.size, family: MONO }));
+      if (hint) {
+        ctx.fillStyle = '#fb7185';
+        fitText(ctx, hint, left, subLines.lines.length > 1 ? 202 : 184, width, { weight: 600, size: 16 });
+      }
     } else {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#34d399';
-      ctx.font = '700 30px Arial, Helvetica, sans-serif';
-      ctx.fillText('INTERLOCK · STABLE', 256, 118);
+      fitText(ctx, 'INTERLOCK · STABLE', 256, 118, 470, { weight: 700, size: 30 });
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '600 20px ui-monospace, Menlo, monospace';
-      ctx.fillText(subtitle || 'All eigenmodes damped (Re λ < 0)', 256, 156);
+      fitText(ctx, subtitle || 'All eigenmodes damped (Re λ < 0)', 256, 156, 470, { weight: 600, size: 20, family: MONO });
     }
     tex.needsUpdate = true;
   };
@@ -729,8 +760,9 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
   let glowScale = 1.0;
   g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.35 : 1.0; };
 
-  g.userData.setWarning = (active, subtitle = '', tSec = 0) => {
-    drawPlaque(Boolean(active), subtitle);
+  // `hint` is the lab's advice for leaving the unstable region, shown under the reason
+  g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '') => {
+    drawPlaque(Boolean(active), subtitle, hint);
     if (active) {
       const pulse = 0.55 + 0.45 * Math.sin(tSec * 7.5);
       plaqueMat.emissiveIntensity = (0.72 + 0.38 * pulse) * glowScale;
