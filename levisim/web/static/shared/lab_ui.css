@@ -475,7 +475,7 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
 .lab-nav { display: inline-flex; }
 .lab-nav-btn { font-weight: 700; }
 .lab-nav-menu {
-  position: fixed; z-index: 60; width: 320px; padding: 6px;
+  position: fixed; z-index: 100000; width: 320px; padding: 6px;   /* above every floating window */
   background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 12px;
   box-shadow: var(--shadow-strong); font-family: var(--sans);
 }
@@ -488,6 +488,7 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
 .lab-nav-line { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
 .lab-nav-item.current { background: var(--active-bg); box-shadow: inset 3px 0 0 var(--zone-view, var(--accent)); }
 .lab-nav-item.current .lab-nav-name { color: var(--active-text); }
+.lab-nav-item.current .lab-nav-line { color: var(--active-text); opacity: 0.8; }
 
 /* Floating windows (float_window.js): stability and telemetry pop-outs; grip shared with plot windows */
 .float-window {
