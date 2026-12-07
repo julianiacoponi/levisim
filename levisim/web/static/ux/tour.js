@@ -67,6 +67,8 @@ export function attach(lab) {
     const t = ev.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    // the arrow keys belong to the tour only while its panel is in view
+    if (root.classList.contains('ux-off') || root.closest('.ux-dock.minimised')) return;
     if (ev.key === 'ArrowRight') go(state.index + 1);
     else if (ev.key === 'ArrowLeft' && state.index > 0) go(state.index - 1);
   });

@@ -63,7 +63,7 @@ export function parseQuery(query) {
 }
 
 export function attach(lab) {
-  const { body } = dockPanel({ id: 'palette', title: 'Command palette', tag: 'Ctrl/⌘ K' });
+  const { root, body } = dockPanel({ id: 'palette', title: 'Command palette', tag: 'Ctrl/⌘ K' });
   const open = el('button', 'ux-btn primary', 'Open the palette');
   open.type = 'button';
   const note = el('p', 'ux-note');
@@ -143,7 +143,8 @@ export function attach(lab) {
   document.addEventListener('keydown', (ev) => {
     const typing = ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA' || ev.target.isContentEditable);
     if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); if (veil.classList.contains('open')) hide(); else show(); }
-    else if (ev.key === '/' && !typing) { ev.preventDefault(); show(); }
+    // '/' opens the palette only while its panel is shown; Ctrl/⌘ K always does
+    else if (ev.key === '/' && !typing && !root.classList.contains('ux-off')) { ev.preventDefault(); show(); }
   });
 
   return { show, hide, run, view, collect: () => collectCommands(lab) };

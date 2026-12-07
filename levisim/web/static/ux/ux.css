@@ -1,39 +1,56 @@
 /* Styles of the UX options (levisim/web/static/ux); colours come from the lab's own theme variables */
 .ux-dock {
   position: fixed; left: 14px; top: 68px; bottom: 56px; width: 348px; z-index: 22;
-  display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overflow-x: hidden;
   pointer-events: none; scrollbar-width: thin;
 }
 .ux-dock > * { pointer-events: auto; flex: 0 0 auto; }
 @media (max-width: 900px) { .ux-dock { width: calc(100vw - 28px); top: auto; bottom: 56px; max-height: 46vh; } }
 
-.ux-switcher {
-  display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
-  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
-  backdrop-filter: var(--blur); padding: 7px 9px; box-shadow: var(--shadow);
+/* Tools box at the top of the column: one toggle per panel, and a button that minimises the column */
+.ux-tools {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  backdrop-filter: var(--blur); box-shadow: var(--shadow); color: var(--text);
+  font-family: var(--sans); padding: 11px 14px 14px;
 }
-.ux-switcher-label { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 3px; }
-.ux-switch {
-  font-size: 11px; text-decoration: none; color: var(--label); border: 1px solid var(--border);
-  border-radius: 999px; padding: 2px 8px; background: var(--btn-bg);
+.ux-tools-head { display: flex; align-items: center; gap: 10px; }
+.ux-tools-title { font-weight: 700; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+.ux-tools-hint { flex: 1; font-size: 11px; color: var(--muted); }
+.ux-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; margin-top: 12px; }
+.ux-tool {
+  display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 10px;
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer;
+  color: var(--label); background: var(--btn-bg); border: 1px solid var(--border); border-radius: 9px;
 }
-.ux-switch:hover { background: var(--hover-bg); }
-.ux-switch.on { background: var(--active-bg); border-color: var(--active-border); color: var(--active-text); }
-.ux-switch.gallery { border-style: dashed; }
+.ux-tool::before {
+  content: ''; flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%;
+  border: 2px solid var(--opt, var(--border)); background: transparent;
+}
+.ux-tool:hover { background: var(--hover-bg); }
+.ux-tool.on { color: var(--text-strong); }
+.ux-tool.on::before { background: var(--opt, var(--accent)); }
+.ux-panel.ux-off { display: none; }
+/* minimised: the column shrinks to the Tools box's title bar */
+.ux-dock.minimised { width: auto; bottom: auto; }
+.ux-dock.minimised > :not(.ux-tools),
+.ux-dock.minimised .ux-tools-grid,
+.ux-dock.minimised .ux-tools-hint { display: none; }
+.ux-dock.minimised .ux-tools { padding-bottom: 11px; }
 
 .ux-panel {
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
   backdrop-filter: var(--blur); box-shadow: var(--shadow); color: var(--text);
   font-family: var(--sans); font-size: 12px;
 }
-.ux-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 6px 12px; }
-.ux-panel-title { font-weight: 700; font-size: 12px; letter-spacing: 0.03em; color: var(--text-strong); }
-.ux-panel-tag { flex: 1; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ux-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 10px 12px 8px 14px; }
+.ux-panel-title { flex: 1; font-weight: 700; font-size: 12.5px; letter-spacing: 0.03em; color: var(--text-strong); }
+.ux-panel-tag { order: 3; flex: 0 0 100%; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.ux-panel-tag:empty { display: none; }
 .ux-fold {
   width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border); background: var(--btn-bg);
   color: var(--label); cursor: pointer; line-height: 1; font-size: 14px;
 }
-.ux-panel-body { padding: 0 12px 12px; }
+.ux-panel-body { padding: 4px 14px 14px; }
 .ux-panel.folded .ux-panel-body { display: none; }
 .ux-note { color: var(--muted); font-size: 11px; line-height: 1.45; margin: 6px 0 0; }
 .ux-btn {
@@ -125,8 +142,8 @@ kbd.ux-kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(
 .ux-voice-bar > i { display: block; height: 100%; background: var(--accent); }
 
 
-/* ---- Colour zones (see lab_ui.css): the option column is violet; each option has its own hue,
- * on its panel's stripe, title and main button, and on its switch in the strip at the top. */
+/* ---- Colour zones (see lab_ui.css): the tool column is violet; each tool has its own hue,
+ * on its panel's stripe, title and main button, and on its toggle in the Tools box. */
 .ux-dock {
   --ux-map: #a78bfa; --ux-missions: #34d399; --ux-compare: #f472b6;
   --ux-tour: #60a5fa; --ux-palette: #cbd5e1; --ux-listen: #a3e635;
@@ -135,11 +152,10 @@ body.theme-light .ux-dock {
   --ux-map: #6d28d9; --ux-missions: #047857; --ux-compare: #be185d;
   --ux-tour: #1d4ed8; --ux-palette: #475569; --ux-listen: #4d7c0f;
 }
-.ux-switcher { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-top: 3px solid var(--zone-ux); }
-.ux-switcher-label { color: var(--zone-ux); font-weight: 700; }
-.ux-switch[data-option] { border-color: var(--opt); }
-.ux-switch.on[data-option] { background: var(--opt); border-color: var(--opt); color: var(--zone-ux-ink); }
-.ux-switch.gallery { border-color: var(--zone-ux); color: var(--zone-ux); }
+.ux-tools { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-top: 3px solid var(--zone-ux); }
+.ux-tools-title { color: var(--zone-ux); }
+.ux-tool[data-option] { border-color: color-mix(in srgb, var(--opt) 55%, transparent); }
+.ux-tool.on[data-option] { background: color-mix(in srgb, var(--opt) 20%, transparent); border-color: var(--opt); }
 .ux-panel { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-left: 4px solid var(--opt, var(--zone-ux)); }
 .ux-panel-head { background: linear-gradient(90deg, color-mix(in srgb, var(--opt, var(--zone-ux)) 16%, transparent), transparent 75%); border-radius: 0 11px 0 0; }
 .ux-panel-title { color: var(--opt, var(--zone-ux)); }
@@ -149,10 +165,10 @@ body.theme-light .ux-dock {
 .ux-panel .ux-tour-dot.on { background: var(--opt); }
 .ux-panel .ux-tour-try::before { color: var(--opt); }
 .ux-panel .ux-voice-bar > i { background: var(--opt); }
-.ux-panel[data-ux="map"],      .ux-switch[data-option="map"]      { --opt: var(--ux-map); }
-.ux-panel[data-ux="missions"], .ux-switch[data-option="missions"] { --opt: var(--ux-missions); }
-.ux-panel[data-ux="compare"],  .ux-switch[data-option="compare"]  { --opt: var(--ux-compare); }
-.ux-panel[data-ux="tour"],     .ux-switch[data-option="tour"]     { --opt: var(--ux-tour); }
-.ux-panel[data-ux="palette"],  .ux-switch[data-option="palette"]  { --opt: var(--ux-palette); }
-.ux-panel[data-ux="listen"],   .ux-switch[data-option="listen"]   { --opt: var(--ux-listen); }
+.ux-panel[data-ux="map"],      .ux-tool[data-option="map"]      { --opt: var(--ux-map); }
+.ux-panel[data-ux="missions"], .ux-tool[data-option="missions"] { --opt: var(--ux-missions); }
+.ux-panel[data-ux="compare"],  .ux-tool[data-option="compare"]  { --opt: var(--ux-compare); }
+.ux-panel[data-ux="tour"],     .ux-tool[data-option="tour"]     { --opt: var(--ux-tour); }
+.ux-panel[data-ux="palette"],  .ux-tool[data-option="palette"]  { --opt: var(--ux-palette); }
+.ux-panel[data-ux="listen"],   .ux-tool[data-option="listen"]   { --opt: var(--ux-listen); }
 .ux-palette { border-color: var(--ux-palette, var(--zone-ux)); border-top: 3px solid var(--zone-ux); }

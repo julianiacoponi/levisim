@@ -1,4 +1,5 @@
-"""Tests of the UX options of the web labs (levisim/web/static/ux), loaded with ``?ux=`` in a lab's address"""
+"""Tests of the tool panels of the web labs (levisim/web/static/ux): part of every lab, shown or hidden
+from the Tools box, with ``?ux=`` in a lab's address choosing which are shown at first"""
 
 import json
 import re
@@ -32,19 +33,15 @@ def _node(script: str) -> dict:
     return json.loads(res.stdout)
 
 
-def test_ux_gallery_and_modules_are_served():
-    """The gallery page and every option's module come from the same static handler as the labs"""
-    status, ctype, body, _ = dispatch_request('GET', '/ux/')
-    assert status == 200 and ctype.startswith('text/html')
-    page = body.decode('utf-8')
+def test_tool_modules_are_served_and_no_preview_gallery_remains():
+    """Every panel's module comes from the same static handler as the labs; the preview gallery is gone"""
     for option in OPTIONS:
-        assert f"['{option}'," in page
         status, ctype, _, _ = dispatch_request('GET', f'/ux/{option}.js')
         assert status == 200 and 'javascript' in ctype
     for name in ('loader.js', 'core.js', 'content.js', 'ux.css'):
         assert dispatch_request('GET', f'/ux/{name}')[0] == 200
-    # the landing page links to the gallery
-    assert 'href="./ux/"' in _read('index.html')
+    assert not (UX_DIR / 'index.html').exists()
+    assert 'href="./ux/"' not in _read('index.html')
 
 
 def test_loader_knows_every_option():
@@ -56,8 +53,8 @@ def test_loader_knows_every_option():
 
 
 @pytest.mark.parametrize('lab', sorted(LABS))
-def test_each_lab_publishes_its_handle(lab):
-    """A lab without ?ux= loads nothing extra; with it, the options reach the lab through one handle"""
+def test_each_lab_loads_every_tool_panel_through_its_handle(lab):
+    """Every lab loads all the panels; ?ux= only chooses which are shown at first"""
     app = _read(lab, 'app.js')
     assert "import { publishLab } from '../shared/lab_handle.js';" in app
     assert f"key: '{lab}', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState," in app
@@ -65,7 +62,41 @@ def test_each_lab_publishes_its_handle(lab):
     assert 'btn.dataset.preset = key;' in app
     handle = _read('shared', 'lab_handle.js')
     assert "new URLSearchParams(window.location.search).get('ux')" in handle
-    assert "import('../ux/loader.js')" in handle
+    # loaded unconditionally, not only when the address asks for it
+    body = handle.split('export function publishLab(handle) {')[1]
+    assert "handle.uxReady = import('../ux/loader.js')" in body and 'if (wanted)' not in body
+
+
+def test_tools_box_shows_hides_and_minimises_the_panels():
+    """The Tools box has one toggle per panel and a minimise button; the choice is remembered"""
+    loader = _read('ux', 'loader.js')
+    assert "const box = el('section', 'ux-tools');" in loader
+    assert "panel.classList.toggle('ux-off', !on);" in loader
+    assert "dock().classList.toggle('minimised', Boolean(choice.minimised));" in loader
+    assert "window.localStorage.setItem(STORE_KEY, JSON.stringify(choice))" in loader
+    # a hidden panel stops its sound, and the tour and palette leave the keyboard alone
+    assert "attached[name].setOn(false)" in loader
+    assert "root.classList.contains('ux-off') || root.closest('.ux-dock.minimised')" in _read('ux', 'tour.js')
+    assert "!root.classList.contains('ux-off')" in _read('ux', 'palette.js')
+    css = _read('ux', 'ux.css')
+    for rule in ('.ux-panel.ux-off { display: none; }', '.ux-dock.minimised { width: auto; bottom: auto; }',
+                 'grid-template-columns: repeat(2, minmax(0, 1fr));'):
+        assert rule in css
+    # roomier heads: the subtitle has a line of its own instead of being cut off beside the title
+    assert '.ux-panel-tag { order: 3; flex: 0 0 100%;' in css
+    assert 'text-overflow: ellipsis' not in css.split('.ux-panel-tag {')[1].split('}')[0]
+
+
+def test_controls_drawer_can_be_minimised_to_its_title_bar():
+    """The drawer on the right folds to its title bar, and the 3D view then uses the whole width"""
+    common = _read('shared', 'lab_common.js')
+    assert "fold.className = 'drawer-fold';" in common
+    assert "drawer.classList.toggle('minimised')" in common
+    assert "&& !drawer.classList.contains('minimised') && window.innerWidth > 900;" in common
+    css = _read('shared', 'lab_ui.css')
+    assert '.drawer.minimised .drawer-body { display: none; }' in css
+    for lab in LABS:
+        assert 'class="drawer-header"' in _read(lab, 'index.html')
 
 
 @pytest.mark.skipif(NODE is None, reason='node is not installed')

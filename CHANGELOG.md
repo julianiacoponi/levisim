@@ -40,6 +40,9 @@ from 1.0.0 the public API is stable within a major version).
   three distinct frequencies. The ideal quadrupole remains for the illustrative presets.
 - Web labs: bench schematics redrawn as paper-style optics diagrams (own glyphs, in the style of
   ComponentLibrary), on a sticker at the front of the table with the stability sign behind it.
+- Web labs: six tool panels in a column on the left of every lab (operating-point map, missions,
+  pin and compare, guided tour, command palette, listen), shown or hidden from a Tools box that also
+  minimises the column; the controls drawer on the right can be minimised to its title bar.
 - Web labs: the cavity lab's schematic follows the number of trapped particles, with one laser split
   into N tweezers (a tweezer-array icon) and one particle per trap; beams on every schematic run
   unbroken from laser to detector.
