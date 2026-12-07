@@ -162,14 +162,18 @@ export function initSharedLabChrome(sceneApp, {
   if (btnSchem) btnSchem.addEventListener('click', () => openSchematic());
   if (btnCloseSchem) btnCloseSchem.addEventListener('click', () => openSchematic(false));
 
+  const refreshSchematicPopout = () => {
+    if (schemOverlay && schemOverlay.classList.contains('open') && sceneApp && sceneApp.benchSticker && schemCanvas) {
+      sceneApp.benchSticker.userData.copyToCanvas(schemCanvas);
+    }
+  };
+  // a sheet that follows the layout (the cavity's particle number) is redrawn while the pop-out is open
+  document.addEventListener('levisim:schematic-redrawn', refreshSchematicPopout);
+
   return {
     applyMode,
     applyViewOffset,
     openSchematic,
-    refreshSchematicPopout: () => {
-      if (schemOverlay && schemOverlay.classList.contains('open') && sceneApp && sceneApp.benchSticker && schemCanvas) {
-        sceneApp.benchSticker.userData.copyToCanvas(schemCanvas);
-      }
-    },
+    refreshSchematicPopout,
   };
 }

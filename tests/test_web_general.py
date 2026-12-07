@@ -231,33 +231,104 @@ def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
     assert 'sceneApp.camera.zoom = Math.min(1, Math.max(MIN_VIEW_ZOOM, freeAspect / FREE_ASPECT));' in source
 
 
-def test_schematics_use_the_component_library_with_its_credit_and_no_live_values():
-    """The five bench sheets draw ComponentLibrary icons, credit them, and show no parameter values"""
+def test_schematics_use_levisims_own_icons_and_show_no_live_values():
+    """The bench sheets draw levisim's own icons (no third-party artwork) and no parameter values"""
     text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
-    for name in ('drawTweezerSchematic', 'drawCavitySchematic', 'drawPaulSchematic', 'drawMagneticSchematic',
-                 'drawTwoToneSchematic'):
-        # the sheets take no state: they show the layout, not values that would not follow the controls
+    for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic'):
+        # these sheets take no state: they show the layout, not values that would not follow the controls
         assert f'export function {name}(ctx) {{' in text
+    # the cavity sheet takes the number of trapped particles, which changes its layout, and nothing else
+    assert "export function drawCavitySchematic(ctx, W = 1024, H = 640, { num_traps = 2 } = {}) {" in text
     assert 'export function drawStickerSheet(ctx, W, H, title) {' in text
     benches = text.split('export function drawTweezerSchematic(')[1]
-    assert 'info' not in benches and '${' not in benches
+    assert 'info' not in benches
+    cavity = benches.split('export function drawCavitySchematic(')[1].split('\nexport function ')[0]
+    others = benches.replace(cavity, '')
+    assert '${' not in others
+    assert cavity.count('${') == 1 and '`${lay.n} tweezers`' in cavity
+    # no ComponentLibrary artwork, licence or credit is shipped
+    assert not (STATIC_DIR / 'shared' / 'componentlibrary').exists()
     icons = (STATIC_DIR / 'shared' / 'component_icons.js').read_text(encoding='utf-8')
-    assert "'Optical components: ComponentLibrary by Alexander Franzen, CC BY-NC 3.0 (gwoptics.org/ComponentLibrary)'" in icons
-    assert 'COMPONENT_LIBRARY_CREDIT' in text
-    folder = STATIC_DIR / 'shared' / 'componentlibrary'
-    licence = (folder / 'LICENSE.txt').read_text(encoding='utf-8')
-    assert 'Alexander Franzen' in licence and 'Attribution-NonCommercial 3.0' in licence
-    for file in re.findall(r"\['([a-z0-9-]+\.png)', \d+, \d+\]", icons):
-        assert (folder / file).is_file(), file
-    # the sticker is printed paper lit by the room, without a glow of its own
+    drawn = (STATIC_DIR / 'shared' / 'optics_icons.js').read_text(encoding='utf-8')
+    for source in (text, icons, drawn):
+        assert 'ComponentLibrary' not in source and '.png' not in source
+    # the sticker is printed paper lit by the room, without a glow of its own, and is redrawn only
+    # when its layout changes
     bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
     sticker = bench.split('export function createBenchSticker(')[1].split('\n}\n')[0]
     assert 'emissive:' not in sticker and 'emissiveIntensity' not in sticker
-    assert 'loadComponentIcons().then(draw);' in sticker
+    assert 'if (key === layoutKey) return;' in sticker
+    assert "new CustomEvent('levisim:schematic-redrawn')" in sticker
+    common = (STATIC_DIR / 'shared' / 'lab_common.js').read_text(encoding='utf-8')
+    assert "document.addEventListener('levisim:schematic-redrawn', refreshSchematicPopout);" in common
+    scene = (STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_scene.js').read_text(encoding='utf-8')
+    assert 'layoutOf: (state) => state.num_traps,' in scene
+    assert 'this.benchSticker.userData.redraw({ num_traps: params.num_traps });' in scene
     if shutil.which('node') is not None:
-        for name in ('schematics.js', 'component_icons.js'):
+        for name in ('schematics.js', 'component_icons.js', 'optics_icons.js'):
             res = subprocess.run(['node', '--check', str(STATIC_DIR / 'shared' / name)], capture_output=True, text=True)
             assert res.returncode == 0, res.stderr
+
+
+_DRAW_ALL_SHEETS = """
+import * as sch from './schematics.js';
+// a canvas context that draws nothing and counts the beams (strokes of 4 px or more in a beam colour)
+const BEAMS = new Set(['#e0001b', '#ff7a00', '#0ea5e9', '#12a150', '#1f6fe0', '#8a2be2']);
+function mockContext(counter) {
+  const state = { strokeStyle: '#000', lineWidth: 1 };
+  const gradient = { addColorStop() {} };
+  return new Proxy(state, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (prop === 'measureText') return (s) => ({ width: 10 * String(s).length });
+      if (prop.startsWith('create')) return () => gradient;
+      if (prop === 'stroke') return () => { if (BEAMS.has(String(target.strokeStyle)) && target.lineWidth >= 4) counter.beams += 1; };
+      return () => {};
+    },
+    set(target, prop, value) { target[prop] = value; return true; },
+  });
+}
+const out = {};
+for (const name of ['drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic']) {
+  const c = { beams: 0 };
+  const ctx = mockContext(c);
+  sch.drawStickerSheet(ctx, 1024, 640, 'T');
+  sch[name](ctx, 1024, 640);
+  out[name] = c.beams;
+}
+out.cavity = [];
+out.layout = [];
+for (let n = 1; n <= 8; n++) {
+  const c = { beams: 0 };
+  sch.drawCavitySchematic(mockContext(c), 1024, 640, { num_traps: n });
+  out.cavity.push(c.beams);
+  const lay = sch.cavityArrayLayout(n);
+  out.layout.push([lay.n, lay.offsets.length, Math.max(...lay.offsets.map(Math.abs))]);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def test_cavity_sheet_draws_one_tweezer_beam_and_particle_per_trap(tmp_path):
+    """The cavity sheet's tweezer array has one beam per trapped particle for N = 1..8, within the cavity"""
+    if shutil.which('node') is None:
+        pytest.skip('node is not installed')
+    for name in ('schematics.js', 'component_icons.js', 'optics_icons.js'):
+        shutil.copy(STATIC_DIR / 'shared' / name, tmp_path / name)
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'draw_all.js').write_text(_DRAW_ALL_SHEETS, encoding='utf-8')
+    res = subprocess.run(['node', 'draw_all.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    # the other sheets draw their beams too
+    assert all(out[name] > 0 for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic',
+                                          'drawTwoToneSchematic'))
+    # three beams that do not depend on N (cavity output, detector y, local oscillator) plus one per tweezer
+    assert out['cavity'] == [3 + n for n in range(1, 9)]
+    for n, (laid_out, beams, half_span) in enumerate(out['layout'], start=1):
+        assert laid_out == n and beams == n
+        # all particles sit between the cavity mirrors (±100 px of the sheet around the cavity centre)
+        assert half_span <= 80
 
 
 @pytest.mark.parametrize('lab', ['paul_trap', 'magnetic_trap', 'two_tone_entanglement'])

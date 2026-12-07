@@ -130,5 +130,8 @@ Each table carries a **schematic sticker** at the front, right of the experiment
 stability sign standing just behind it. The schematics are drawn in the style of the optics diagrams
 of the field's papers (that of Alexander Franzen's
 [ComponentLibrary](http://www.gwoptics.org/ComponentLibrary/) for Inkscape and Illustrator); the
-glyphs are levisim's own canvas drawings, and none of that library's artwork is included, because its
-CC BY-NC licence does not fit this GPL package.
+icons are levisim's own canvas drawings (`shared/optics_icons.js`), and none of that library's
+artwork is included, because its CC BY-NC licence does not fit this GPL package. Every beam on a
+sheet runs unbroken from its laser into the components it reaches. The cavity lab's sheet follows
+its **Trapped Particles N** slider: one laser split into N tweezers, through one objective, holds N
+particles along the cavity axis, and the sheet (and its pop-out, if open) is redrawn when N changes.

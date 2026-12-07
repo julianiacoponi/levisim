@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { drawStickerSheet } from './schematics.js';
-import { loadComponentIcons } from './component_icons.js';
 
 /**
  * Creates a beveled optical breadboard table with M6 hole grid on top.
@@ -787,6 +786,7 @@ export function createBenchSticker(mats, {
   rotationY = 0,
   title = 'OPTICAL BENCH SCHEMATIC',
   drawSchematic = null,
+  layoutOf = null,
 } = {}) {
   const g = new THREE.Group();
   g.position.copy(position);
@@ -823,17 +823,25 @@ export function createBenchSticker(mats, {
   face.receiveShadow = true;
   g.add(face);
 
-  // The schematic shows the layout only, so it is drawn once, and again when the component icons
-  // have loaded; the scenes' per-frame calls to redraw(state) cost nothing.
-  const draw = () => {
+  // The schematic shows the layout only. It is drawn once, and again only when `layoutOf(state)`
+  // (e.g. the number of trapped particles) changes, so the scenes' per-frame calls to redraw(state)
+  // cost nothing otherwise; an open pop-out is told to copy the new sheet.
+  let layoutKey;
+  const draw = (state) => {
     drawStickerSheet(ctx, 1024, 640, title);
-    if (typeof drawSchematic === 'function') drawSchematic(ctx, 1024, 640);
+    if (typeof drawSchematic === 'function') drawSchematic(ctx, 1024, 640, state || {});
     tex.needsUpdate = true;
   };
   draw();
-  loadComponentIcons().then(draw);
   g.userData.canvas = canvas;
-  g.userData.redraw = () => {};
+  g.userData.redraw = (state) => {
+    if (typeof layoutOf !== 'function' || !state) return;
+    const key = JSON.stringify(layoutOf(state));
+    if (key === layoutKey) return;
+    layoutKey = key;
+    draw(state);
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('levisim:schematic-redrawn'));
+  };
   g.userData.applyTheme = (mode) => { faceMat.color.setHex(mode === 'light' ? STICKER_PAPER.light : STICKER_PAPER.dark); };
   g.userData.copyToCanvas = (targetCanvas) => {
     if (!targetCanvas) return;

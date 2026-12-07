@@ -450,6 +450,8 @@ export class CoherentScatteringCavityScene {
       ...props.sticker,
       title: 'COHERENT-SCATTERING CAVITY',
       drawSchematic: drawCavitySchematic,
+      // the sheet shows one tweezer and one particle per trap, so it follows N
+      layoutOf: (state) => state.num_traps,
     });
     this.scene.add(this.benchSticker);
   }
@@ -710,12 +712,7 @@ export class CoherentScatteringCavityScene {
       this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
     }
     if (this.benchSticker && this.benchSticker.userData.redraw) {
-      this.benchSticker.userData.redraw({
-        num_traps: params.num_traps,
-        finesse: `${(params.finesse / 1000).toFixed(0)}k`,
-        theta_hom: `${params.theta_hom_deg.toFixed(0)}°`,
-        stable: telemetry.is_stable ? 'STABLE' : `UNSTABLE (+${telemetry.max_growth_rate.toFixed(0)}/s)`,
-      });
+      this.benchSticker.userData.redraw({ num_traps: params.num_traps });
     }
   }
 

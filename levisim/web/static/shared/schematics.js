@@ -2,15 +2,14 @@
  * Bench schematics of the levisim web labs, drawn on a 2D canvas for the table sticker and its
  * pop-out.
  *
- * Lasers, mirrors, beamsplitters, waveplates, lenses, detectors and the electronics are the icons
- * of Alexander Franzen's ComponentLibrary (gwoptics.org/ComponentLibrary, CC BY-NC 3.0; see
- * componentlibrary/LICENSE.txt), credited in the corner of every sheet. Parts that the library
- * does not have (vacuum chambers, Paul-trap rods, magnet pole pieces, the particle) are drawn here
- * in the same manner. The sheets show the layout only: no parameter values, which would not follow
- * the controls.
+ * The optics and electronics are levisim's own icons (optics_icons.js); vacuum chambers, Paul-trap
+ * rods, magnet pole pieces and the particles are drawn here in the same manner. Each sheet draws
+ * its chamber first, then the beams, then the components over them, and every beam starts and ends
+ * inside a component, so that no line of light is broken. The sheets show the layout only, with no
+ * parameter values; the cavity sheet follows the number of trapped particles, which changes it.
  */
 
-import { COMPONENT_LIBRARY_CREDIT, currentIconSet, icon } from './component_icons.js';
+import { icon } from './component_icons.js';
 
 const INK = '#16181c';
 const FONT = 'Arial, Helvetica, sans-serif';
@@ -217,7 +216,7 @@ export function pole(ctx, cx, cy, w, h, letter, deg = 0) {
 
 
 
-/** White sticker sheet with a hairline frame, a title, and the ComponentLibrary credit. */
+/** White sticker sheet with a hairline frame, a title and the levisim name. */
 export function drawStickerSheet(ctx, W, H, title) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
@@ -226,39 +225,42 @@ export function drawStickerSheet(ctx, W, H, title) {
   rr(ctx, 8, 8, W - 16, H - 16, 18);
   ctx.stroke();
   label(ctx, title, 34, 44, { size: 25, align: 'left', box: false, weight: 800 });
-  // the credit is needed only while the sheets draw the ComponentLibrary's icons
-  if (currentIconSet() === 'componentlibrary') {
-    label(ctx, COMPONENT_LIBRARY_CREDIT, 34, H - 30, { size: 13, align: 'left', box: false, weight: 400, color: '#5b626c' });
-  } else {
-    label(ctx, 'levisim', 34, H - 30, { size: 15, align: 'left', box: false, weight: 600, color: '#5b626c' });
-  }
+  label(ctx, 'levisim', 34, H - 30, { size: 15, align: 'left', box: false, weight: 600, color: '#5b626c' });
   label(ctx, 'click to enlarge', W - 34, H - 30, { size: 15, align: 'right', box: false, weight: 600, color: '#5b626c' });
 }
 
 /* ============================================================================
  * The five benches (canvas 1024 × 640)
- * Icon orientations as drawn by the library: lasers emit to the right, mirrors reflect to the
- * left, the photodiode takes light from the right, the cube's diagonal runs top-left to
- * bottom-right.
+ * Icon orientations: lasers emit to the right, mirrors reflect to the left, the photodiode takes
+ * light from the right, the cube's diagonal runs top-left to bottom-right. Order of drawing:
+ * chamber, beams, components, particles, labels.
  * ========================================================================== */
 
 const LASER_W = 132;
 
-/** A laser icon whose output is at (x, y), emitting along `deg` (0 = right, -90 = up). */
-function laserAt(ctx, x, y, deg = 0, name = 'laser', w = LASER_W, tint = undefined) {
+/** Centre of a laser icon whose output is at (x, y), emitting along `deg` (0 = right, -90 = up). */
+function laserCentre(x, y, deg = 0, w = LASER_W) {
   const r = (deg * Math.PI) / 180;
-  icon(ctx, name, x - (w / 2) * Math.cos(r), y - (w / 2) * Math.sin(r), { w, deg, tint });
+  return [x - (w / 2) * Math.cos(r), y - (w / 2) * Math.sin(r)];
+}
+
+/** A laser icon whose output is at (x, y), emitting along `deg`. */
+function laserAt(ctx, x, y, deg = 0, name = 'laser', w = LASER_W, tint = undefined) {
+  const [lx, ly] = laserCentre(x, y, deg, w);
+  icon(ctx, name, lx, ly, { w, deg, tint });
 }
 
 /** Free-space optical tweezer: laser, λ/2 and PBS, in-vacuum objective pair, split detection. */
 export function drawTweezerSchematic(ctx) {
   const y = 300;
-  beam(ctx, [[170, y], [455, y]]);
-  beam(ctx, [[605, y], [868, y]]);
-  beam(ctx, [[742, y], [742, 168]]);
+  const [lx] = laserCentre(172, y);
   chamber(ctx, 530, y, 128);
-  focus(ctx, 462, 530, y, 30);
-  focus(ctx, 598, 530, y, 30);
+  // laser to the first objective, second objective to the 50:50 cube, and on to the detectors
+  beam(ctx, [[lx, y], [460, y]]);
+  beam(ctx, [[600, y], [890, y]]);
+  beam(ctx, [[742, y], [742, 146]]);
+  focus(ctx, 460, 530, y, 30);
+  focus(ctx, 600, 530, y, 30);
 
   laserAt(ctx, 172, y);
   label(ctx, 'Trapping laser', 106, y + 72);
@@ -290,16 +292,36 @@ export function drawTweezerSchematic(ctx) {
   wire(ctx, [[597, 486], [530, 486], [530, y + 128]]);
 }
 
-/** Coherent-scattering cavity: tweezers into a Fabry-Pérot cavity, homodyne read-out. */
-export function drawCavitySchematic(ctx) {
+/** Particle positions along the cavity axis, and the drawing sizes that suit their number. */
+export function cavityArrayLayout(numTraps = 2) {
+  const n = Math.max(1, Math.min(8, Math.round(Number(numTraps) || 1)));
+  const pitch = n > 1 ? Math.min(80, 160 / (n - 1)) : 0;
+  const offsets = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * pitch);
+  const spread = pitch * (n - 1);
+  return {
+    n,
+    pitch,
+    offsets,
+    radius: n <= 4 ? 10 : 8,
+    beamWidth: n <= 4 ? 6 : 4.5,
+    lensWidth: Math.min(200, Math.max(128, spread + 70)),
+    arrayWidth: Math.max(90, spread + 50),
+  };
+}
+
+/**
+ * Coherent-scattering cavity: N tweezers from one laser, through one objective, hold N particles
+ * along the axis of a Fabry-Pérot cavity; the cavity output is read out by homodyne detection.
+ */
+export function drawCavitySchematic(ctx, W = 1024, H = 640, { num_traps = 2 } = {}) {
   const y = 270;
   const cx = 400;
-  beam(ctx, [[cx + 116, y], [712, y]]);
-  beam(ctx, [[770, y], [862, y]]);
-  beam(ctx, [[742, y - 29], [742, 156]]);
-  beam(ctx, [[742, 470], [742, y + 29]], { color: '#ff7a00' });
-  chamber(ctx, cx, y, 162);
+  const lay = cavityArrayLayout(num_traps);
+  const arrayY = 520;
+  const lensY = 362;
+  const [, loY] = laserCentre(742, 474, -90, 104);
 
+  chamber(ctx, cx, y, 162);
   // standing wave between the mirrors
   ctx.save();
   ctx.fillStyle = 'rgba(224, 0, 27, 0.20)';
@@ -313,18 +335,22 @@ export function drawCavitySchematic(ctx) {
   }
   ctx.stroke();
   ctx.restore();
+
+  // cavity output to the 50:50 cube and the two detectors; local oscillator from below
+  beam(ctx, [[cx + 112, y], [742, y], [890, y]]);
+  beam(ctx, [[742, y], [742, 136]]);
+  beam(ctx, [[742, loY], [742, y]], { color: '#ff7a00' });
+
+  // N tweezers: one objective, then one beam per particle, drawn over the glass
+  icon(ctx, 'lens', cx, lensY, { h: lay.lensWidth, deg: 90 });
+  for (const dx of lay.offsets) beam(ctx, [[cx + dx, arrayY], [cx + dx, y]], { width: lay.beamWidth });
+  icon(ctx, 'tweezerArray', cx, arrayY + 50, { w: 100, h: lay.arrayWidth, deg: -90, n: lay.n, pitch: lay.pitch });
+  label(ctx, lay.n === 1 ? 'Tweezer' : `${lay.n} tweezers`, cx - lay.arrayWidth / 2 - 16, arrayY + 50, { size: 18, align: 'right' });
+
   icon(ctx, 'curvedMirror', cx - 112, y, { h: 96, flip: true });
   icon(ctx, 'curvedMirror', cx + 112, y, { h: 96 });
+  for (const dx of lay.offsets) sphere(ctx, cx + dx, y, lay.radius);
   label(ctx, 'Cavity', cx, y - 92, { size: 19 });
-
-  // two tweezers from below, through one objective
-  for (const bx of [cx - 40, cx + 40]) {
-    beam(ctx, [[bx, 470], [bx, y + 6]], { width: 6 });
-    sphere(ctx, bx, y, 10);
-  }
-  icon(ctx, 'lens', cx, 384, { h: 128, deg: 90 });
-  laserAt(ctx, cx, 474, -90, 'laser', 110);
-  label(ctx, 'Tweezer lasers', cx - 60, 534, { size: 18, align: 'right' });
 
   icon(ctx, 'cube', 742, y, { h: 62, deg: 90 });
   label(ctx, '50:50', 800, y + 46, { size: 18 });
@@ -344,9 +370,9 @@ export function drawPaulSchematic(ctx) {
   const y = 290;
   const cx = 500;
   const probe = '#0ea5e9';
-  beam(ctx, [[172, y], [838, y]], { color: probe, width: 6 });
+  const [lx] = laserCentre(172, y);
   chamber(ctx, cx, y, 156);
-  beam(ctx, [[cx - 143, y], [cx + 143, y]], { color: probe, width: 6 });
+  beam(ctx, [[lx, y], [866, y]], { color: probe, width: 6 });
   laserAt(ctx, 172, y, 0, 'laser', LASER_W, probe);
   label(ctx, 'Probe laser', 106, y + 72);
 
@@ -376,9 +402,8 @@ export function drawMagneticSchematic(ctx) {
   const y = 290;
   const cx = 500;
   const green = '#12a150';
-  beam(ctx, [[186, y], [838, y]], { color: green, width: 6 });
   chamber(ctx, cx, y, 156);
-  beam(ctx, [[cx - 143, y], [cx + 143, y]], { color: green, width: 6 });
+  beam(ctx, [[120, y], [866, y]], { color: green, width: 6 });
   icon(ctx, 'diodeGreen', 120, y, { w: 132 });
   label(ctx, 'Probe laser', 120, y + 56);
 
@@ -415,18 +440,19 @@ export function drawTwoToneSchematic(ctx) {
   const red = BEAM_RED;
   const blue = '#1f6fe0';
   const both = '#8a2be2';
+  const [lx] = laserCentre(150, 0, 0, 112);
 
-  beam(ctx, [[176, 470], [330, 470]], { color: red });
-  beam(ctx, [[176, 370], [330, 370], [330, 441]], { color: blue });
-  beam(ctx, [[359, 470], [cx, 470], [cx, y + 8]], { color: both });
-  beam(ctx, [[cx + 104, y], [878, y]]);
   chamber(ctx, cx, y, 150);
-  beam(ctx, [[cx, y + 137], [cx, y + 8]], { color: both });
-
   ctx.save();
   ctx.fillStyle = 'rgba(224, 0, 27, 0.20)';
   ctx.fillRect(cx - 92, y - 15, 184, 30);
   ctx.restore();
+
+  beam(ctx, [[lx, 470], [330, 470]], { color: red });
+  beam(ctx, [[lx, 370], [330, 370], [330, 470]], { color: blue });
+  beam(ctx, [[330, 470], [cx, 470], [cx, y]], { color: both });
+  beam(ctx, [[cx + 104, y], [906, y]]);
+
   icon(ctx, 'curvedMirror', cx - 104, y, { h: 92, flip: true });
   icon(ctx, 'curvedMirror', cx + 104, y, { h: 92 });
   sphere(ctx, cx, y, 11);

@@ -1,7 +1,5 @@
-// Original optics icons for the bench schematics, in two styles, drawn with canvas paths only.
-//   'shaded'  soft gradients and highlights, close in feeling to the usual laser-optics clip art
-//   'flat'    outlined line-art with plain fills, in the manner of journal figures
-// Every icon is drawn in a w × h box centred on the origin, in the orientation the schematics
+// Optics icons of the bench schematics, drawn with canvas paths only: soft gradients and highlights
+// in the manner of the usual laser-optics clip art. Every icon is drawn in a w × h box centred on the origin, in the orientation the schematics
 // expect: lasers emit to the right, mirrors reflect to the left, photodiodes take light from the
 // right, the cube's diagonal runs from top-left to bottom-right, the servo points left and the
 // amplifier right. Written for levisim (GPL-3.0); no third-party artwork.
@@ -12,7 +10,7 @@ const INK = '#16181c';
 export const ICON_ASPECT = {
   laser: 1.34, diodeGreen: 1.79, mirror: 0.37, curvedMirror: 0.37, cube: 1.0, halfWave: 0.22,
   lens: 0.40, photodiode: 0.70, spectrumAnalyser: 2.32, servo: 0.87, difference: 1.0,
-  signalGenerator: 1.0, hvAmplifier: 0.87, aom: 1.61,
+  signalGenerator: 1.0, hvAmplifier: 0.87, aom: 1.61, tweezerArray: 0.5,
 };
 
 function rr(ctx, x, y, w, h, r) {
@@ -284,156 +282,62 @@ const SHADED = {
     rr(ctx, -w * 0.05, -h * 0.48, w * 0.10, h * 0.18, h * 0.02);
     ctx.fillStyle = STEEL(ctx, -h * 0.48, -h * 0.30); ctx.fill(); strokeInk(ctx, lw);
   },
-};
 
-/* ------------------------------------------------------------------------------------------ */
-// flat line-art: one ink weight, plain fills
-const F = { glass: '#dceaf7', steel: '#e5e7eb', dark: '#3b4250', amber: '#fcd34d', paper: '#ffffff' };
-function fl(ctx, fill, lw) { if (fill) { ctx.fillStyle = fill; ctx.fill(); } strokeInk(ctx, lw); }
-
-const FLAT = {
-  laser(ctx, w, h, { tint = '#e0001b' } = {}) {
-    const lw = h * 0.05;
-    const bw = w * 0.82;
-    ctx.beginPath(); ctx.rect(-w / 2 + lw, -h * 0.34, bw, h * 0.68); fl(ctx, F.dark, lw);
-    // output nose
-    ctx.beginPath(); ctx.rect(-w / 2 + lw + bw, -h * 0.14, w - 2 * lw - bw, h * 0.28); fl(ctx, F.steel, lw);
-    // the beam inside, as a coloured line with an arrow
-    ctx.beginPath(); ctx.moveTo(-w * 0.32, 0); ctx.lineTo(w * 0.22, 0);
-    ctx.strokeStyle = tint; ctx.lineWidth = h * 0.09; ctx.lineCap = 'butt'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(w * 0.30, 0); ctx.lineTo(w * 0.18, -h * 0.11); ctx.lineTo(w * 0.18, h * 0.11); ctx.closePath();
-    ctx.fillStyle = tint; ctx.fill();
-  },
-  diodeGreen(ctx, w, h, { tint = '#16a34a' } = {}) {
-    const lw = h * 0.06;
-    for (const dy of [-0.15, 0.15]) { ctx.beginPath(); ctx.moveTo(-w / 2 + lw, dy * h); ctx.lineTo(-w * 0.28, dy * h); strokeInk(ctx, lw); }
-    ctx.beginPath(); ctx.rect(-w * 0.28, -h * 0.38, w * 0.08, h * 0.76); fl(ctx, F.steel, lw);
-    ctx.beginPath(); ctx.rect(-w * 0.20, -h * 0.28, w * 0.48, h * 0.56); fl(ctx, F.steel, lw);
-    ctx.beginPath(); ctx.moveTo(w * 0.28, -h * 0.18); ctx.lineTo(w * 0.40, -h * 0.18); ctx.lineTo(w * 0.40, h * 0.18); ctx.lineTo(w * 0.28, h * 0.18); fl(ctx, F.glass, lw);
-    // the diode symbol on the can
-    const cx = w * 0.04;
-    ctx.beginPath(); ctx.moveTo(cx - h * 0.12, -h * 0.13); ctx.lineTo(cx + h * 0.10, 0); ctx.lineTo(cx - h * 0.12, h * 0.13); ctx.closePath();
-    ctx.fillStyle = tint; ctx.fill();
-    ctx.beginPath(); ctx.moveTo(cx + h * 0.10, -h * 0.13); ctx.lineTo(cx + h * 0.10, h * 0.13); ctx.strokeStyle = tint; ctx.lineWidth = lw; ctx.stroke();
-  },
-  mirror(ctx, w, h) {
-    // the textbook mirror: a reflecting line with hatching on its back
-    const lw = h * 0.022;
-    const x = -w * 0.18;
-    ctx.beginPath(); ctx.rect(x - w * 0.14, -h / 2 + lw, w * 0.28, h - 2 * lw); fl(ctx, F.glass, lw);
-    ctx.beginPath(); ctx.moveTo(x - w * 0.14, -h / 2 + lw); ctx.lineTo(x - w * 0.14, h / 2 - lw);
-    ctx.strokeStyle = INK; ctx.lineWidth = w * 0.10; ctx.stroke();
-    ctx.beginPath();
-    for (let y = -h / 2 + h * 0.06; y < h / 2 - h * 0.02; y += h * 0.085) { ctx.moveTo(x + w * 0.14, y); ctx.lineTo(w / 2 - lw, y + h * 0.07); }
+  /**
+   * N tweezers from one laser: a laser body whose light is split (by an AOD or SLM in the head)
+   * into `n` parallel outputs, `pitch` apart across the icon, emitting to the right.
+   */
+  tweezerArray(ctx, w, h, { tint = '#e0001b', n = 2, pitch = 40 } = {}) {
+    const lw = Math.min(w, h) * 0.035;
+    const x0 = -w / 2 + lw;
+    const bodyW = w * 0.66;
+    const y0 = -h / 2 + lw;
+    const bh = h - 2 * lw;
+    rr(ctx, x0, y0, bodyW, bh, w * 0.08);
+    ctx.fillStyle = lin(ctx, x0, 0, x0 + bodyW, 0, [[0, '#5a606b'], [0.3, '#2e333b'], [0.7, '#1c2026'], [1, '#3a3f48']]);
+    ctx.fill();
     strokeInk(ctx, lw);
-  },
-  curvedMirror(ctx, w, h) {
-    const lw = h * 0.022;
-    const x = -w * 0.18;
-    const sag = w * 0.16;
-    ctx.beginPath();
-    ctx.moveTo(x - w * 0.14, -h / 2 + lw);
-    ctx.lineTo(x + w * 0.14, -h / 2 + lw); ctx.lineTo(x + w * 0.14, h / 2 - lw); ctx.lineTo(x - w * 0.14, h / 2 - lw);
-    ctx.quadraticCurveTo(x - w * 0.14 + 2 * sag, 0, x - w * 0.14, -h / 2 + lw);
-    fl(ctx, F.glass, lw);
-    ctx.beginPath(); ctx.moveTo(x - w * 0.14, -h / 2 + lw); ctx.quadraticCurveTo(x - w * 0.14 + 2 * sag, 0, x - w * 0.14, h / 2 - lw);
-    ctx.strokeStyle = INK; ctx.lineWidth = w * 0.10; ctx.stroke();
-    ctx.beginPath();
-    for (let y = -h / 2 + h * 0.06; y < h / 2 - h * 0.02; y += h * 0.085) { ctx.moveTo(x + w * 0.14, y); ctx.lineTo(w / 2 - lw, y + h * 0.07); }
+    // cooling fins along the back
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = w * 0.022;
+    for (let i = 0; i < 6; i++) {
+      const fy = y0 + bh * (0.15 + i * 0.14);
+      ctx.beginPath(); ctx.moveTo(x0 + bodyW * 0.08, fy); ctx.lineTo(x0 + bodyW * 0.26, fy); ctx.stroke();
+    }
+    // the split: one beam fanning out to the n outputs
+    const ys = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * pitch);
+    const fx = x0 + bodyW * 0.36;
+    const hx = x0 + bodyW - lw / 2;
+    ctx.strokeStyle = tint;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = w * 0.035;
+    ctx.lineCap = 'round';
+    for (const yy of ys) { ctx.beginPath(); ctx.moveTo(fx, 0); ctx.lineTo(hx, yy); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(fx, 0, w * 0.05, 0, 2 * Math.PI);
+    ctx.fillStyle = rad(ctx, fx, 0, 0, w * 0.05, [[0, '#ffffff'], [0.5, tint], [1, tint]]); ctx.fill();
+    // status lamp
+    ctx.beginPath(); ctx.arc(x0 + bodyW * 0.18, y0 + bh - w * 0.12, w * 0.045, 0, 2 * Math.PI);
+    ctx.fillStyle = '#34d399'; ctx.fill();
+    // output head across the full width, one aperture per tweezer
+    const hw = w / 2 - hx - lw;
+    rr(ctx, hx, y0 + bh * 0.04, hw, bh * 0.92, w * 0.04);
+    ctx.fillStyle = lin(ctx, hx, 0, hx + hw, 0, [[0, '#c9ced6'], [0.35, '#f3f5f7'], [0.6, '#b9c0c9'], [1, '#8e959f']]);
+    ctx.fill();
     strokeInk(ctx, lw);
-  },
-  cube(ctx, w, h) {
-    const lw = h * 0.045;
-    const s = Math.min(w, h) - 2 * lw;
-    ctx.beginPath(); ctx.rect(-s / 2, -s / 2, s, s); fl(ctx, F.glass, lw);
-    ctx.beginPath(); ctx.moveTo(-s / 2, -s / 2); ctx.lineTo(s / 2, s / 2); strokeInk(ctx, lw * 1.2);
-  },
-  halfWave(ctx, w, h) {
-    const lw = h * 0.02;
-    ctx.beginPath(); ctx.rect(-w / 2 + lw, -h / 2 + lw, w - 2 * lw, h - 2 * lw); fl(ctx, F.amber, lw * 1.5);
-    ctx.beginPath(); ctx.moveTo(0, -h * 0.42); ctx.lineTo(0, h * 0.42);
-    ctx.setLineDash([h * 0.06, h * 0.05]); strokeInk(ctx, lw); ctx.setLineDash([]);
-  },
-  lens(ctx, w, h) {
-    const lw = h * 0.022;
-    const t = w / 2 - lw;
-    ctx.beginPath(); ctx.moveTo(0, -h / 2 + lw); ctx.quadraticCurveTo(t * 2, 0, 0, h / 2 - lw); ctx.quadraticCurveTo(-t * 2, 0, 0, -h / 2 + lw); ctx.closePath();
-    fl(ctx, F.glass, lw * 1.4);
-    ctx.beginPath(); ctx.moveTo(0, -h * 0.42); ctx.lineTo(0, h * 0.42); ctx.strokeStyle = 'rgba(22,24,28,0.35)'; ctx.lineWidth = lw; ctx.stroke();
-  },
-  photodiode(ctx, w, h) {
-    // the D-shaped detector of optics diagrams, flat face towards the light, leads behind
-    const lw = h * 0.035;
-    for (const dy of [-0.14, 0.14]) { ctx.beginPath(); ctx.moveTo(-w / 2 + lw, dy * h); ctx.lineTo(-w * 0.18, dy * h); strokeInk(ctx, lw); }
-    ctx.beginPath();
-    ctx.moveTo(w * 0.40, -h * 0.40); ctx.lineTo(w * 0.40, h * 0.40);
-    ctx.bezierCurveTo(-w * 0.36, h * 0.40, -w * 0.36, -h * 0.40, w * 0.40, -h * 0.40);
-    fl(ctx, F.dark, lw);
-    ctx.beginPath(); ctx.moveTo(w * 0.40, -h * 0.30); ctx.lineTo(w * 0.40, h * 0.30); ctx.strokeStyle = '#a78bfa'; ctx.lineWidth = w * 0.10; ctx.stroke();
-  },
-  spectrumAnalyser(ctx, w, h) {
-    const lw = h * 0.035;
-    ctx.beginPath(); ctx.rect(-w / 2 + lw, -h / 2 + lw, w - 2 * lw, h - 2 * lw); fl(ctx, F.paper, lw);
-    const sx = -w * 0.42;
-    const sw = w * 0.50;
-    ctx.beginPath(); ctx.rect(sx, -h * 0.32, sw, h * 0.64); fl(ctx, F.paper, lw * 0.8);
-    ctx.beginPath();
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60;
-      const x = sx + sw * (0.06 + 0.88 * t);
-      const peak = 1 / (1 + ((t - 0.58) / 0.04) ** 2);
-      const y = h * 0.22 - h * 0.06 * (1 - t) - h * 0.44 * peak;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    const ar = Math.min(w * 0.075, pitch * 0.32);
+    for (const yy of ys) {
+      ctx.beginPath(); ctx.arc(hx + hw * 0.6, yy, ar, 0, 2 * Math.PI);
+      ctx.fillStyle = rad(ctx, hx + hw * 0.6, yy, 0, ar, [[0, '#ffffff'], [0.45, tint], [1, '#3b0a0a']]);
+      ctx.fill();
+      strokeInk(ctx, lw * 0.6);
     }
-    strokeInk(ctx, lw * 0.8);
-    for (const [x, y] of [[w * 0.18, -h * 0.12], [w * 0.32, -h * 0.12], [w * 0.18, h * 0.16], [w * 0.32, h * 0.16]]) {
-      ctx.beginPath(); ctx.arc(x, y, h * 0.08, 0, 2 * Math.PI); fl(ctx, F.steel, lw * 0.8);
-    }
-  },
-  servo(ctx, w, h) {
-    const lw = h * 0.035;
-    ctx.beginPath(); ctx.rect(-w / 2 + lw, -h * 0.34, w - 2 * lw, h * 0.68); fl(ctx, F.paper, lw);
-    ctx.fillStyle = INK; ctx.font = `700 ${Math.round(h * 0.30)}px Arial, Helvetica, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('PID', 0, h * 0.02);
-    // output on the left
-    ctx.beginPath(); ctx.moveTo(-w / 2 + lw, 0); ctx.lineTo(-w / 2 + lw + h * 0.10, -h * 0.08); ctx.lineTo(-w / 2 + lw + h * 0.10, h * 0.08); ctx.closePath(); ctx.fill();
-  },
-  difference(ctx, w, h) {
-    const lw = h * 0.045;
-    const r = Math.min(w, h) / 2 - lw;
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); fl(ctx, F.paper, lw);
-    ctx.beginPath(); ctx.moveTo(-r * 0.5, 0); ctx.lineTo(r * 0.5, 0); strokeInk(ctx, lw * 1.6);
-  },
-  signalGenerator(ctx, w, h) {
-    const lw = h * 0.045;
-    ctx.beginPath(); ctx.rect(-w / 2 + lw, -h * 0.36, w - 2 * lw, h * 0.72); fl(ctx, F.paper, lw);
-    sine(ctx, -w * 0.32, w * 0.32, 0, h * 0.20, 1.5);
-    strokeInk(ctx, lw * 1.2);
-  },
-  hvAmplifier(ctx, w, h) {
-    const lw = h * 0.035;
-    ctx.beginPath(); ctx.moveTo(w / 2 - lw, 0); ctx.lineTo(-w / 2 + lw, -h / 2 + lw); ctx.lineTo(-w / 2 + lw, h / 2 - lw); ctx.closePath();
-    fl(ctx, F.paper, lw);
-    ctx.fillStyle = INK; ctx.font = `700 ${Math.round(h * 0.24)}px Arial, Helvetica, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('HV', -w * 0.14, h * 0.02);
-  },
-  aom(ctx, w, h) {
-    const lw = h * 0.04;
-    ctx.beginPath(); ctx.rect(-w * 0.42, -h * 0.14, w * 0.84, h * 0.58); fl(ctx, F.glass, lw);
-    ctx.beginPath(); ctx.rect(-w * 0.30, -h * 0.30, w * 0.60, h * 0.16); fl(ctx, F.amber, lw);
-    ctx.beginPath(); ctx.moveTo(0, -h * 0.30); ctx.lineTo(0, -h * 0.47); strokeInk(ctx, lw);
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) { const x = -w * 0.30 + i * w * 0.12; ctx.moveTo(x, -h * 0.06); ctx.lineTo(x, h * 0.36); }
-    ctx.strokeStyle = 'rgba(22,24,28,0.45)'; ctx.lineWidth = lw * 0.6; ctx.setLineDash([h * 0.05, h * 0.04]); ctx.stroke(); ctx.setLineDash([]);
   },
 };
 
-export const ICON_STYLES = { shaded: SHADED, flat: FLAT };
-
-/** Draws icon `name` of `style` in a w × h box centred on the origin of the current transform. */
-export function drawOpticsIcon(ctx, style, name, w, h, options = {}) {
-  const set = ICON_STYLES[style];
-  const draw = set && set[name];
+/** Draws icon `name` in a w × h box centred on the origin of the current transform. */
+export function drawOpticsIcon(ctx, name, w, h, options = {}) {
+  const draw = SHADED[name];
   if (!draw) return false;
   ctx.save();
   draw(ctx, w, h, options);
