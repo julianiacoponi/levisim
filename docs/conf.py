@@ -102,15 +102,34 @@ nb_merge_streams = True
 # page per folder there; notebooks.md links those pages. A folder with no notebooks yet gets a
 # page saying so, so the build stays warning-free while the gallery fills up.
 GALLERY_FOLDERS = {
-    'tutorials': ('Tutorials', 'Short, task-focused walk-throughs of the levisim API.'),
-    'showcase': ('Showcase', 'A tour of what levisim can do, in one notebook.'),
-    'papers': ('Paper reproductions', 'Figures from published papers, recomputed with levisim.'),
+    'tutorials': (
+        'Tutorials',
+        'Short, task-focused walk-throughs of the levisim API (`notebooks/tutorials/`).',
+    ),
+    'showcase': (
+        'Showcase',
+        'A tour of what levisim can do (`notebooks/showcase/`).',
+    ),
+    'papers': (
+        'Paper reproductions',
+        'Published levitated-optomechanics experiments recomputed from their stated physical '
+        'parameters (`notebooks/papers/`, organised by topic folder alongside `paper_tools.py` '
+        'and digitised figure data in `data/`).',
+    ),
+}
+PAPER_TOPIC_TITLES = {
+    'cavity': ('Cavity optomechanics', 'Coherent-scattering cooling, dark modes, optical squeezing, and stationary entanglement (`notebooks/papers/cavity/`).'),
+    'rotation': ('Rotation & libration', 'Torsional vibrations, GHz rotation, torque sensing, and 6-DOF libration control (`notebooks/papers/rotation/`).'),
+    'binding': ('Optical binding', 'Reciprocal and non-reciprocal light-induced dipole-dipole interactions (`notebooks/papers/binding/`).'),
+    'paul': ('Paul & hybrid traps', 'Linear and endcap Paul traps, ultrahigh-Q oscillators, and sympathetic cooling (`notebooks/papers/paul/`).'),
+    'magnetic': ('Magnetic & Meissner levitation', 'Diamagnetic magneto-gravitational and superconducting Meissner traps (`notebooks/papers/magnetic/`).'),
+    'gravity': ('Quantum gravity', 'Gravity-mediated Gaussian entanglement and decoherence bounds (`notebooks/papers/gravity/`).'),
 }
 GALLERY_DIR = Path(__file__).resolve().parent / '_notebooks'
 
 
 def build_notebook_gallery(gallery_dir=GALLERY_DIR, notebooks_dir=REPO_ROOT / 'notebooks'):
-    """Copies notebooks/{tutorials,showcase,papers}/**/*.ipynb into `gallery_dir`, with an index page per folder"""
+    """Copies notebooks/{tutorials,showcase,papers}/**/*.ipynb into `gallery_dir`, mirroring topic folders"""
     shutil.rmtree(gallery_dir, ignore_errors=True)
     gallery_dir.mkdir(parents=True)
     for folder, (title, purpose) in GALLERY_FOLDERS.items():
@@ -118,6 +137,35 @@ def build_notebook_gallery(gallery_dir=GALLERY_DIR, notebooks_dir=REPO_ROOT / 'n
         notebooks = sorted(
             path for path in source.rglob('*.ipynb') if '.ipynb_checkpoints' not in path.parts
         ) if source.is_dir() else []
+        if folder == 'papers':
+            # Mirror the topic subfolders of notebooks/papers/ (cavity/, rotation/, binding/, paul/, magnetic/, gravity/)
+            by_topic = {}
+            for notebook in notebooks:
+                relative = notebook.relative_to(source)
+                target = gallery_dir / folder / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                notebook_json = close_notebook_heading_gaps(notebook.read_text(encoding='utf-8'))
+                target.write_text(rewrite_notebook_docs_links(notebook_json, notebook, target), encoding='utf-8')
+                topic = relative.parts[0] if len(relative.parts) > 1 else ''
+                by_topic.setdefault(topic, []).append(relative.with_suffix('').as_posix())
+            topic_order = [t for t in PAPER_TOPIC_TITLES if t in by_topic] + [
+                t for t in sorted(by_topic) if t and t not in PAPER_TOPIC_TITLES
+            ]
+            topic_pages = []
+            for topic in topic_order:
+                t_title, t_desc = PAPER_TOPIC_TITLES.get(
+                    topic, (topic.capitalize(), f'Notebooks in `notebooks/papers/{topic}/`.')
+                )
+                topic_entries = by_topic[topic]
+                t_body = '```{toctree}\n:maxdepth: 1\n\n' + '\n'.join(topic_entries) + '\n```\n'
+                topic_page = gallery_dir / folder / f'{topic}.md'
+                topic_page.parent.mkdir(parents=True, exist_ok=True)
+                topic_page.write_text(f'# {t_title}\n\n{t_desc}\n\n{t_body}', encoding='utf-8')
+                topic_pages.append(f'{folder}/{topic}')
+            body = '```{toctree}\n:maxdepth: 2\n\n' + '\n'.join(topic_pages) + '\n```\n' if topic_pages else f'No notebooks in `notebooks/{folder}/` yet.\n'
+            (gallery_dir / f'{folder}.md').write_text(f'# {title}\n\n{purpose}\n\n{body}', encoding='utf-8')
+            continue
+
         entries = []
         for notebook in notebooks:
             relative = notebook.relative_to(source)

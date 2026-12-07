@@ -6,9 +6,9 @@ tweezer. levisim describes the Paul trap as one more force element, `PaulTrap`, 
 describes the model, its two levels of description (the full time-dependent force for the
 simulations and the secular stiffness for `MultiTrap`), the Mathieu analysis, the noise, and how the
 pieces were checked. The worked examples are the notebooks for
-[Conangla et al. (2020)](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/paul_and_hybrid_traps/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb)
+[Conangla et al. (2020)](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/paul/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb)
 (a hybrid Paul-optical trap) and
-[Dania et al. (2024)](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/paul_and_hybrid_traps/2024_dania_ultrahigh_q_paul_trap_prl.ipynb)
+[Dania et al. (2024)](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/paul/2024_dania_ultrahigh_q_paul_trap_prl.ipynb)
 (a linear Paul trap in ultrahigh vacuum); the figures on this page come from
 `docs/guide/scripts/paul_trap_example.py`.
 
