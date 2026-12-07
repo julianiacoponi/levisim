@@ -3,6 +3,7 @@
  * and darkroom quantum optics lab HDR environment maps for levisim web labs.
  */
 import * as THREE from 'three';
+import { buildLabSurroundings } from './lab_room.js';
 
 /**
  * Generates procedural color, roughness, and bump CanvasTextures for a
@@ -371,15 +372,13 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
 }
 
 /**
- * Adds a moody, dimly lit university quantum optics darkroom laboratory backdrop
- * (dark acoustic panels, equipment racks, faint status LEDs) behind the optical table.
+ * Adds a moody, dimly lit university quantum optics darkroom laboratory backdrop: walls, floor and
+ * skirting, a few acoustic panels, and the furnished room of shared/lab_room.js around the table.
  */
 export function buildDarkroomBackdrop(scene) {
   const group = new THREE.Group();
   const wallMat = new THREE.MeshStandardMaterial({ color: 0x162033, roughness: 0.84, metalness: 0.18 });
   const panelMat = new THREE.MeshStandardMaterial({ color: 0x1f2b40, roughness: 0.86, metalness: 0.16 });
-  const rackMat = new THREE.MeshStandardMaterial({ color: 0x243044, roughness: 0.58, metalness: 0.45 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.50, metalness: 0.55 });
 
   // Back wall + acoustic panels (visible in both slightly brighter dark mode and cleanroom light mode)
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(56, 28), wallMat);
@@ -425,50 +424,27 @@ export function buildDarkroomBackdrop(scene) {
     group.add(skirtSide);
   }
 
-  for (let i = -4; i <= 4; i++) {
+  // Acoustic panels on the stretch of back wall behind the monitor; the rest of the wall is
+  // furnished by buildLabSurroundings (rack, whiteboard, door, cable tray, vacuum cart ...).
+  for (let i = 0; i < 3; i++) {
     const panel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 5.8, 0.25), panelMat);
-    panel.position.set(i * 3.1, 5.2, -12.2);
+    panel.position.set(1.6 + i * 2.8, 5.2, -12.2);
     group.add(panel);
   }
 
-  // Subtle overhead lab curtain rail / gantry beam for depth perception
-  const gantry = new THREE.Mesh(new THREE.BoxGeometry(28, 0.22, 0.32), trimMat);
-  gantry.position.set(0, 8.8, -11.4);
-  group.add(gantry);
-
-  // Background instrument rack silhouette (far left-center)
-  const rack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.2, 1.4), rackMat);
-  rack.position.set(-4.2, 3.6, -10.8);
-  group.add(rack);
-
-  // Subtle instrument rack status LEDs
-  const leds = [
-    [-4.9, 6.2, -10.05, 0x22c55e],
-    [-4.6, 6.2, -10.05, 0x38bdf8],
-    [-4.9, 4.9, -10.05, 0x22c55e],
-    [-3.7, 4.9, -10.05, 0xf59e0b],
-    [-4.9, 3.8, -10.05, 0x38bdf8],
-    [6.6, 5.1, -11.9, 0x22c55e],
-  ];
-  for (const [x, y, z, col] of leds) {
-    const led = new THREE.Mesh(
-      new THREE.SphereGeometry(0.055, 8, 8),
-      new THREE.MeshBasicMaterial({ color: col })
-    );
-    led.position.set(x, y, z);
-    group.add(led);
-  }
+  const surroundings = buildLabSurroundings();
+  group.add(surroundings);
+  group.userData.surroundings = surroundings;
 
   group.userData.applyTheme = (mode) => {
     const isLight = mode === 'light';
-    // Light Mode: a neutral studio sweep, with the rack and gantry kept dark for depth
+    // Light Mode: a neutral studio sweep; the furniture keeps its instruments and metal dark for depth
     wallMat.color.setHex(isLight ? 0xc9ccd0 : 0x162033);
     floorMat.color.setHex(isLight ? 0x9a9ea4 : 0x1a2130);
     seamMat.color.setHex(isLight ? 0x868a90 : 0x0f141d);
     skirtMat.color.setHex(isLight ? 0x5d636b : 0x2b3547);
     panelMat.color.setHex(isLight ? 0xbbbfc4 : 0x1f2b40);
-    rackMat.color.setHex(isLight ? 0x4e545c : 0x243044);
-    trimMat.color.setHex(isLight ? 0x3d4249 : 0x334155);
+    surroundings.userData.applyTheme(mode);
   };
 
   scene.add(group);
