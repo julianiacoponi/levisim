@@ -34,7 +34,7 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
   <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu Floquet stability &amp; micromotion)</li>
   <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, Slezak 2018 &amp; Hsu 2016 presets, gravity sag &amp; eddy damping)</li>
   <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
-  <li><a href="labs/dark_focus_tweezer/index.html">Structured Dark Focus Tweezer Lab</a> (<code>dark_focus</code>, optical bottle beam, non-Gaussian PDF &amp; Almeida 2023)</li>
+  <li><a href="labs/dark_focus_tweezer/index.html">Structured Dark Focus Tweezer Lab</a> (<code>DarkFocusTweezer</code>, optical bottle beam, non-Gaussian PDF &amp; Almeida 2023)</li>
 </ul>
 ```
 

@@ -11,6 +11,7 @@ __all__ = [
     'Cavity',
     'Coulomb',
     'Cylinder',
+    'DarkFocusTweezer',
     'Disk',
     'Dumbbell',
     'EddyCurrentDamping',
@@ -46,6 +47,7 @@ __all__ = [
 
 from levisim.physics.bead import Bead
 from levisim.physics.cavity import Cavity
+from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields import (
     EddyCurrentDamping,
     Feedback,
