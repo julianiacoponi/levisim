@@ -594,3 +594,67 @@ export function drawTwoToneSchematic(ctx, W, H, info = {}) {
   const text = !stable ? 'Unstable' : (info.entangled ? 'Entangled' : 'Separable');
   lamp(ctx, 46, 96, stable && Boolean(info.entangled), text, { size: 20 });
 }
+
+/** Dark focus tweezer (Almeida et al., PRL 2023): 780 nm laser -> PBS -> SLM -> NA obj -> clove oil -> QPD. */
+export function drawDarkFocusSchematic(ctx, W, H, info = {}) {
+  const y = 310;
+  const yTop = 185;
+  const cx = 560;
+  const trapRed = BEAM_RED;
+  const probeAmber = '#d97706';
+
+  // Trap arm: Laser -> PBS -> SLM -> Objective -> Sample
+  beam(ctx, [[165, y], [305, y]], { color: trapRed, width: 9 });
+  beam(ctx, [[305, y], [305, yTop], [420, yTop], [420, y]], { color: trapRed, width: 8 });
+  beam(ctx, [[420, y], [cx - 72, y]], { color: trapRed, width: 9 });
+  // Weak probe arm: PBS straight through to sample -> collection objective -> Pol -> QPD
+  beam(ctx, [[305, y], [cx - 72, y]], { color: probeAmber, width: 5, dashed: true });
+  beam(ctx, [[cx + 72, y], [855, y]], { color: probeAmber, width: 5, dashed: true });
+
+  // Optical bottle focus cones inside sample cell
+  focus(ctx, cx - 70, cx, y, 22, { color: trapRed, waist: 9 });
+  focus(ctx, cx + 70, cx, y, 16, { color: probeAmber, waist: 5 });
+
+  // Sample cuvette (clove oil n_m = 1.53)
+  ctx.save();
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 3;
+  rr(ctx, cx - 54, y - 62, 108, 124, 10);
+  ctx.fill();
+  ctx.stroke();
+  // Dark focus ring + trapped silica sphere
+  ctx.strokeStyle = trapRed;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(cx, y, 22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  const trapped = info.trapped !== undefined ? Boolean(info.trapped) : true;
+  sphere(ctx, cx, y + (trapped ? 0 : 28), 9, trapped ? '#0ea5e9' : '#e0001b');
+  label(ctx, 'Clove oil sample', cx, y - 84, { size: 19 });
+  label(ctx, `NA ${info.na || '0.46'}`, cx - 64, y + 84, { size: 17 });
+  label(ctx, 'NA 0.4', cx + 78, y + 84, { size: 17 });
+
+  // Components
+  laser(ctx, 102, y, { w: 136, h: 62, lines: ['780 nm', 'cw laser'], band: trapRed });
+  cube(ctx, 305, y, 52, { diag: '/' });
+  label(ctx, 'PBS', 305, y + 48, { size: 18 });
+
+  // SLM box on top-left corner
+  box(ctx, 305, yTop, 118, 54, ['SLM', `θ = ${info.theta || '180°'}`], { top: '#e0f2fe', bottom: '#bae6fd', edge: '#0369a1' });
+  mirror(ctx, 420, yTop, -45);
+  cube(ctx, 420, y, 48, { diag: '\\' });
+  label(ctx, 'Mode CCD', 420, y + 54, { size: 17 });
+
+  // Polarizer + QPD + Spectrum analyser
+  box(ctx, 742, y, 42, 68, ['Pol'], { top: '#dcfce7', bottom: '#bbf7d0', edge: '#15803d' });
+  detector(ctx, 868, y);
+  label(ctx, 'QPD', 868, y - 50, { size: 19 });
+  wire(ctx, [[900, y], [932, y], [932, 485]]);
+  box(ctx, 840, 526, 220, 78, ['Spectrum analyser', `f_c = ${info.fc || '13.4 Hz'}`]);
+
+  label(ctx, 'G(0,0) + exp(iθ) LG(0,1) optical bottle', 48, 526, { size: 19, align: 'left' });
+  lamp(ctx, 46, 96, trapped, trapped ? 'Dark Focus Trapped' : 'Trap Lost', { size: 20 });
+}

@@ -33,6 +33,7 @@ __all__ = [
     'THREE_CDN_PREFIX',
     'compute_tweezer_spectra',
     'compute_cavity_spectra',
+    'compute_dark_focus_state',
     'run_tweezer_simulation',
     'dispatch_request',
     'create_server',
@@ -991,6 +992,238 @@ def compute_two_tone_state(params: dict) -> dict:
     }
 
 
+def compute_dark_focus_state(params: dict) -> dict:
+    """
+    Computes the optical bottle intensity, nonharmonic potential landscape, equilibrium
+    non-Gaussian position PDF, and overdamped position PSD of a structured Dark Focus
+    Tweezer (Almeida et al., Phys. Rev. Lett. 131, 163601 (2023); Melo et al.,
+    Phys. Rev. Applied 14, 034069 (2020)).
+
+    The beam is a coherent superposition of a Gaussian mode ``(l=0, p=0)`` and a
+    Laguerre-Gauss mode ``(l=0, p=1)`` with relative phase ``theta`` (``180 deg`` for a
+    dark focus surrounded by a bright barrier in all directions). When the particle
+    refractive index is lower than the medium (``n_p < n_m``, ``m < 1``), the
+    Clausius-Mossotti factor ``alpha = (m^2 - 1)/(m^2 + 2)`` is negative and the
+    gradient force repels the sphere from high intensity into the dark core.
+    """
+    kB = 1.380649e-23
+    c_light = 299792458.0
+
+    power_mW = _float_param(params, 'power_mW', 18.0, min_value=0.5, max_value=500.0)
+    wavelength_nm = _float_param(params, 'wavelength_nm', 780.0, min_value=400.0, max_value=1600.0)
+    na = _float_param(params, 'na', 0.46, min_value=0.20, max_value=1.30)
+    phase_deg = _float_param(params, 'phase_deg', 180.0, min_value=0.0, max_value=360.0)
+    gauss_weight = _float_param(params, 'gauss_weight', 0.50, min_value=0.0, max_value=1.0)
+    radius_nm = _float_param(params, 'radius_nm', 575.0, min_value=20.0, max_value=1200.0)
+    n_particle = _float_param(params, 'n_particle', 1.45, min_value=1.00, max_value=2.50)
+    n_medium = _float_param(params, 'n_medium', 1.53, min_value=1.00, max_value=2.00)
+    viscosity_mPas = _float_param(params, 'viscosity_mPas', 1.55, min_value=0.05, max_value=50.0)
+    temperature_K = _float_param(params, 'temperature_K', 300.0, min_value=50.0, max_value=600.0)
+    detection_floor = _float_param(params, 'detection_floor', 1e-17, min_value=1e-24, max_value=1e-12)
+    f_min_Hz = _float_param(params, 'f_min_Hz', 1.0, min_value=0.1, max_value=500.0)
+    f_max_Hz = _float_param(params, 'f_max_Hz', 300.0, min_value=5.0, max_value=5000.0)
+    if f_max_Hz <= f_min_Hz:
+        raise ValueError(f'f_max_Hz ({f_max_Hz}) must exceed f_min_Hz ({f_min_Hz})')
+    num_freq = int(_float_param(params, 'num_freq', 240, min_value=32, max_value=1000))
+    num_grid = int(_float_param(params, 'num_grid', 161, min_value=41, max_value=401))
+    if num_grid % 2 == 0:
+        num_grid += 1
+
+    lam = wavelength_nm * 1e-9
+    R = radius_nm * 1e-9
+    P0 = power_mW * 1e-3
+    eta = viscosity_mPas * 1e-3
+    theta = phase_deg * np.pi / 180.0
+    kBT = kB * temperature_K
+
+    # Beam geometry (Almeida et al. 2023, p. 1-2)
+    w0 = lam / (np.pi * na)
+    zR = n_medium * lam / (np.pi * na * na)
+    W_bottle = 2.0 * w0
+    H_bottle = 2.0 * zR
+    I0 = 2.0 * P0 / (np.pi * w0 * w0)
+
+    # Refractive index ratio and Clausius-Mossotti factor (negative for n_p < n_m)
+    m = n_particle / n_medium
+    alpha = (m * m - 1.0) / (m * m + 2.0)
+
+    # Finite-size Mie overlap suppression (reduces to 1 in the Rayleigh limit R << w0)
+    mie_factor = 1.0 / (1.0 + (R / w0) ** 2) ** 2
+    V_scale = -(2.0 * np.pi * n_medium * (R ** 3) / c_light) * alpha * I0 * mie_factor
+
+    wg = float(np.sqrt(max(0.0, gauss_weight)))
+    wlg = float(np.sqrt(max(0.0, 1.0 - gauss_weight)))
+
+    def norm_intensity(rho_arr: np.ndarray, z_arr: np.ndarray) -> np.ndarray:
+        zeta = z_arr / zR
+        inv_1pz2 = 1.0 / (1.0 + zeta * zeta)
+        xi2 = (rho_arr * rho_arr) / (w0 * w0) * inv_1pz2
+        gouy = np.arctan(zeta)
+        term_lg = 1.0 - 2.0 * xi2
+        interference = wg * wg + (wlg * wlg) * (term_lg * term_lg) + 2.0 * wg * wlg * term_lg * np.cos(theta - 2.0 * gouy)
+        return inv_1pz2 * np.exp(-2.0 * xi2) * np.maximum(0.0, interference)
+
+    # Grids for radial (x in um) and axial (z in um) cuts
+    x_max = 1.85 * w0
+    z_max = 1.85 * zR
+    x_m = np.linspace(-x_max, x_max, num_grid)
+    z_m = np.linspace(-z_max, z_max, num_grid)
+    zeros_arr = np.zeros_like(x_m)
+
+    I_x_norm = norm_intensity(np.abs(x_m), zeros_arr)
+    I_z_norm = norm_intensity(zeros_arr, z_m)
+    I_origin_norm = float(norm_intensity(np.array([0.0]), np.array([0.0]))[0])
+
+    # Potential relative to origin, in units of kBT
+    V_x_kT = V_scale * (I_x_norm - I_origin_norm) / kBT
+    V_z_kT = V_scale * (I_z_norm - I_origin_norm) / kBT
+
+    # Find barrier height walking outward from origin (index mid)
+    mid = num_grid // 2
+
+    def find_barrier(V_half: np.ndarray, coord_half: np.ndarray) -> tuple[float, float, int]:
+        # If potential slopes immediately negative near origin, origin is a local maximum (unstable)
+        if len(V_half) > 2 and (V_half[1] < -1e-9 or V_half[2] < -1e-9):
+            return 0.0, float(coord_half[0]), 0
+        best_val = 0.0
+        best_idx = 0
+        for idx in range(1, len(V_half)):
+            if V_half[idx] < -1e-6:
+                break
+            if V_half[idx] > best_val:
+                best_val = float(V_half[idx])
+                best_idx = idx
+            elif best_val > 0.5 and V_half[idx] < best_val * 0.995:
+                break
+        return best_val, float(coord_half[best_idx]), best_idx
+
+    bar_rho_kT, rho_bar_m, rho_bar_idx = find_barrier(V_x_kT[mid:], x_m[mid:])
+    bar_z_kT, z_bar_m, z_bar_idx = find_barrier(V_z_kT[mid:], z_m[mid:])
+    trap_depth_kT = min(bar_rho_kT, bar_z_kT)
+    trapped = bool(trap_depth_kT >= 3.0)
+
+    # Quartic & harmonic polynomial coefficients at origin (Eq. 2 at theta = pi, scaled by effective trap curvature)
+    V_abs_J = abs(V_scale)
+    kz_poly = 4.0 * V_abs_J / (zR ** 2) if (trapped and alpha < 0) else 0.0
+    krz_poly = 4.0 * V_abs_J / ((w0 ** 2) * (zR ** 2)) if (trapped and alpha < 0) else 0.0
+    kr_poly = 8.0 * V_abs_J / (w0 ** 4) if (trapped and alpha < 0) else 0.0
+
+    # Stokes drag and thermal diffusion
+    gamma0 = 6.0 * np.pi * eta * R
+    D_th = kBT / gamma0
+
+    # Equilibrium Boltzmann PDF P(x) and P(z) inside the optical bottle
+    pdf_x_um = np.zeros_like(x_m)
+    pdf_x_gauss_um = np.zeros_like(x_m)
+    pdf_z_um = np.zeros_like(z_m)
+
+    if trapped and rho_bar_idx >= 2 and z_bar_idx >= 2:
+        sl_x = slice(mid - rho_bar_idx, mid + rho_bar_idx + 1)
+        Vx_in = np.maximum(0.0, V_x_kT[sl_x])
+        w_x = np.exp(-np.minimum(Vx_in, 700.0))
+        Z_x = float(np.trapezoid(w_x, x_m[sl_x]))
+        if Z_x > 0:
+            p_x_m = w_x / Z_x
+            x_in = x_m[sl_x]
+            x2 = float(np.trapezoid((x_in ** 2) * p_x_m, x_in))
+            x4 = float(np.trapezoid((x_in ** 4) * p_x_m, x_in))
+            x_rms = float(np.sqrt(max(x2, 1e-30)))
+            kurtosis_x = float(x4 / (x2 * x2) - 3.0) if x2 > 0 else 0.0
+            pdf_x_um[sl_x] = p_x_m * 1e-6  # probability density in um^-1
+            pdf_x_gauss_um = (1.0 / (np.sqrt(2.0 * np.pi) * (x_rms * 1e6))) * np.exp(-0.5 * ((x_m * 1e6) / (x_rms * 1e6)) ** 2)
+        else:
+            x_rms = w0
+            kurtosis_x = 0.0
+
+        sl_z = slice(mid - z_bar_idx, mid + z_bar_idx + 1)
+        Vz_in = np.maximum(0.0, V_z_kT[sl_z])
+        w_z = np.exp(-np.minimum(Vz_in, 700.0))
+        Z_z = float(np.trapezoid(w_z, z_m[sl_z]))
+        if Z_z > 0:
+            p_z_m = w_z / Z_z
+            z_in = z_m[sl_z]
+            z2 = float(np.trapezoid((z_in ** 2) * p_z_m, z_in))
+            z_rms = float(np.sqrt(max(z2, 1e-30)))
+            pdf_z_um[sl_z] = p_z_m * 1e-6  # um^-1
+        else:
+            z_rms = zR
+
+        k_eff_x = kBT / max(x_rms * x_rms, 1e-30)
+        k_eff_z = kBT / max(z_rms * z_rms, 1e-30)
+        fc_x_Hz = float(k_eff_x / (2.0 * np.pi * gamma0))
+        fc_z_Hz = float(k_eff_z / (2.0 * np.pi * gamma0))
+    else:
+        x_rms = w0
+        z_rms = zR
+        kurtosis_x = 0.0
+        k_eff_x = 0.0
+        k_eff_z = 0.0
+        fc_x_Hz = 0.0
+        fc_z_Hz = 0.0
+
+    # Overdamped Lorentzian PSDs (one-sided, m^2/Hz) on log-spaced frequency grid
+    f_Hz = np.geomspace(f_min_Hz, f_max_Hz, num_freq)
+    Sxx = D_th / ((np.pi ** 2) * (f_Hz ** 2 + fc_x_Hz ** 2)) + detection_floor
+    Szz = D_th / ((np.pi ** 2) * (f_Hz ** 2 + fc_z_Hz ** 2)) + detection_floor
+    Sbg = np.full_like(f_Hz, detection_floor)
+
+    # Status message
+    if trapped:
+        status = 'TRAPPED IN DARK FOCUS'
+    elif m >= 1.0:
+        status = 'UNSTABLE (n_p >= n_m, ATTRACTIVE)'
+    elif gauss_weight < 0.08:
+        status = 'TRAP LOST (PURE LG BRIGHT CORE)'
+    elif abs(phase_deg - 180.0) > 45.0:
+        status = 'DARK CORE OPEN (PHASE DETUNED)'
+    else:
+        status = 'WEAK BARRIER (< 3 kBT)'
+
+    return {
+        'engine': 'python-levisim',
+        'f_Hz': f_Hz.tolist(),
+        'Sxx': Sxx.tolist(),
+        'Szz': Szz.tolist(),
+        'Sbg': Sbg.tolist(),
+        'x_um': (x_m * 1e6).tolist(),
+        'z_um': (z_m * 1e6).tolist(),
+        'I_x_norm': I_x_norm.tolist(),
+        'I_z_norm': I_z_norm.tolist(),
+        'V_x_kT': V_x_kT.tolist(),
+        'V_z_kT': V_z_kT.tolist(),
+        'pdf_x_um': pdf_x_um.tolist(),
+        'pdf_x_gauss_um': pdf_x_gauss_um.tolist(),
+        'pdf_z_um': pdf_z_um.tolist(),
+        'telemetry': {
+            'trapped': trapped,
+            'status': status,
+            'm_ratio': float(m),
+            'alpha_cm': float(alpha),
+            'w0_um': float(w0 * 1e6),
+            'zR_um': float(zR * 1e6),
+            'bottle_width_um': float(W_bottle * 1e6),
+            'bottle_height_um': float(H_bottle * 1e6),
+            'dark_core_ratio': float(I_origin_norm),
+            'barrier_rho_kT': float(bar_rho_kT),
+            'barrier_z_kT': float(bar_z_kT),
+            'trap_depth_kT': float(trap_depth_kT),
+            'fc_x_Hz': float(fc_x_Hz),
+            'fc_z_Hz': float(fc_z_Hz),
+            'x_rms_nm': float(x_rms * 1e9),
+            'z_rms_nm': float(z_rms * 1e9),
+            'kurtosis_x': float(kurtosis_x),
+            'kz_N_m': float(kz_poly),
+            'krz_N_m3': float(krz_poly),
+            'kr_N_m3': float(kr_poly),
+            'k_eff_x_N_m': float(k_eff_x),
+            'gamma_Ns_m': float(gamma0),
+            'D_um2_s': float(D_th * 1e12),
+            'rho_bar_um': float(rho_bar_m * 1e6),
+            'z_bar_um': float(z_bar_m * 1e6),
+        },
+    }
+
+
 def dispatch_request(
     method: str,
     path: str,
@@ -1013,7 +1246,7 @@ def dispatch_request(
 
     if method == 'GET':
         if route == '/api/health':
-            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement']})
+            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']})
 
         if three_dir is not None and route.startswith('/vendor/three/'):
             rel = route[len('/vendor/three/'):]
@@ -1065,6 +1298,8 @@ def dispatch_request(
                 return json_resp(200, compute_magnetic_spectra(payload))
             if route == '/api/two_tone/state':
                 return json_resp(200, compute_two_tone_state(payload))
+            if route == '/api/dark_focus/state':
+                return json_resp(200, compute_dark_focus_state(payload))
             return json_resp(404, {'error': f'unknown endpoint: {route}'})
         except ValueError as exc:
             return json_resp(400, {'error': str(exc)})
@@ -1180,6 +1415,7 @@ def serve(
         'paul': '/paul_trap/',
         'magnetic': '/magnetic_trap/',
         'two_tone': '/two_tone_entanglement/',
+        'dark_focus': '/dark_focus_tweezer/',
         'home': '/',
     }.get(lab, '/')
     url = f'http://{actual_host}:{actual_port}{suffix}'
@@ -1204,7 +1440,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--host', default='127.0.0.1', help='Host interface to bind (default: 127.0.0.1)')
     parser.add_argument('--port', type=int, default=8765, help='Port to bind (default: 8765)')
-    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'two_tone', 'home'), default='home', help='Initial lab page to open')
+    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'two_tone', 'dark_focus', 'home'), default='home', help='Initial lab page to open')
     parser.add_argument('--no-open', action='store_true', help='Do not open a browser tab automatically')
     parser.add_argument('--three-dir', type=Path, default=None, help='Local path to the `three` package for offline serving')
     args = parser.parse_args(argv)
