@@ -10,6 +10,7 @@
 import { applyLabThemeToScene } from './optics_materials.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
+const DRAWER_MINIMISED_KEY = 'levisim_web_drawer_minimised';
 
 // Narrowest free-area aspect ratio (width / height) that shows a bench view in full, and the
 // furthest the camera may zoom out to keep that width in view.
@@ -72,6 +73,31 @@ export function initSharedLabChrome(sceneApp, {
     if (btnDrawer) btnDrawer.classList.remove('active');
   }
 
+  // 1a. Minimise: a button in the drawer's title bar folds the drawer to that bar, as the tool
+  // panels on the left fold to theirs, so that the bench behind it is free without losing the drawer
+  if (drawer) {
+    const head = drawer.querySelector('.drawer-header');
+    if (head && !head.querySelector('.drawer-fold')) {
+      const fold = document.createElement('button');
+      fold.type = 'button';
+      fold.className = 'drawer-fold';
+      const sync = () => {
+        const minimised = drawer.classList.contains('minimised');
+        fold.textContent = minimised ? '+' : '–';
+        fold.title = minimised ? 'Show the controls' : 'Minimise the controls';
+        fold.setAttribute('aria-expanded', String(!minimised));
+      };
+      try { if (localStorage.getItem(DRAWER_MINIMISED_KEY) === '1') drawer.classList.add('minimised'); } catch (_) { /* ignore */ }
+      fold.addEventListener('click', () => {
+        const minimised = drawer.classList.toggle('minimised');
+        try { localStorage.setItem(DRAWER_MINIMISED_KEY, minimised ? '1' : '0'); } catch (_) { /* ignore */ }
+        sync();
+      });
+      head.appendChild(fold);
+      sync();
+    }
+  }
+
   // 1b. Centre the 3D bench in the part of the window that the controls drawer leaves free.
   // Without this the right-hand quarter of the bench, including the front-right corner with the
   // schematic sticker, sits underneath the drawer.
@@ -79,7 +105,8 @@ export function initSharedLabChrome(sceneApp, {
     if (!sceneApp || !sceneApp.camera || !sceneApp.camera.setViewOffset) return;
     const w = (sceneApp.container && sceneApp.container.clientWidth) || window.innerWidth;
     const h = (sceneApp.container && sceneApp.container.clientHeight) || window.innerHeight;
-    const open = Boolean(drawer) && !drawer.classList.contains('collapsed') && window.innerWidth > 900;
+    const open = Boolean(drawer) && !drawer.classList.contains('collapsed')
+      && !drawer.classList.contains('minimised') && window.innerWidth > 900;
     const right = open ? (drawer.offsetWidth || 326) + 14 : 0;
     // an optional dock of panels on the left (the UX options) takes its share of the window too
     const dockEl = document.getElementById('ux-dock');

@@ -121,6 +121,15 @@ returns, for every tab, the fraction of plotted samples outside each frame (all 
 
 ## Light Mode and the bench schematic
 
+**Tool panels.** A column on the left of every lab holds six tools: an **operating-point map**
+(drag the point across a map of the lab's figure of merit), **missions** (targets to reach with the
+lab's own controls), **pin and compare** (ghost curves and a table of differences against a pinned
+state), a **guided tour**, a **command palette** (Ctrl/⌘ K, or `/`) and **listen** (the spectrum as
+sound). The Tools box at the top of the column shows or hides each panel, and its "–" minimises the
+column to that box; the choice is remembered. `?ux=map,tour` in a lab's address shows just those
+panels at first, and `?ux=none` none of them. The controls drawer on the right has its own "–",
+which folds it to its title bar, so that the bench behind it is in full view.
+
 **Mode: Light** switches the lab from the darkroom to a studio-lit cleanroom: a neutral grey sweep,
 a brushed-aluminium table, black hardware and a white `xmgrace` screen, with a single key light and
 a tone curve that keeps colours saturated. Laser beams are drawn opaque there instead of additively,
