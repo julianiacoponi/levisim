@@ -1,0 +1,735 @@
+/**
+ * The laboratory around the optical table, shared by every levisim web lab: an electronics rack,
+ * a whiteboard and a shelf of optics on the back wall, the door of the laser controlled area with
+ * its warning lamp and goggles, a cable tray, a vacuum cart and a gas cylinder by the wall, a
+ * second (background) optical table, and the ceiling with light panels and filter units.
+ *
+ * The room is scenery: it never casts shadows, it is built from a handful of merged meshes (one
+ * per material) so that it costs a few draw calls, and everything in it stands behind the back
+ * edge of the table (z < -6) or well to its side (|x| > 10), so that from the bench views it can
+ * never come between the camera and the experiment or the monitor. tests/test_web_general.py
+ * checks the triangle budget and the sight lines.
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
+export const ROOM_FLOOR_Y = -4.2;
+export const ROOM_BACK_WALL_Z = -12.5;
+
+/** Most triangles the surroundings may add to a lab (the experiments themselves use 30k to 70k). */
+export const ROOM_TRIANGLE_BUDGET = 9000;
+
+/**
+ * What the room must leave in plain sight from the bench views: the monitor screen (centre and
+ * size; the same in every lab) and the volume above the table where the experiments stand.
+ */
+export const ROOM_KEEP_CLEAR = {
+  monitor: { centre: [2.45, 3.6, -4.3], size: [7.28, 4.68] },
+  experiment: { min: [-8.8, 0.0, -5.4], max: [8.8, 4.5, 5.4] },
+};
+
+// Colours of each room material in Dark Mode and Light Mode. Light Mode is a studio-lit cleanroom
+// (see LAB_THEMES), so painted surfaces go pale there while instruments and metal keep their
+// own colours, which reads as the same room under different light.
+const PALETTE = {
+  rack:        { dark: 0x1a212d, light: 0x3a3f47, roughness: 0.55, metalness: 0.45 },
+  rail:        { dark: 0x7c8595, light: 0x9aa1aa, roughness: 0.35, metalness: 0.85 },
+  handle:      { dark: 0x9aa3b2, light: 0xb4bac2, roughness: 0.30, metalness: 0.90 },
+  rubber:      { dark: 0x0b0e13, light: 0x1c1f24, roughness: 0.90, metalness: 0.00 },
+  frame:       { dark: 0x5f6876, light: 0xa3a9b0, roughness: 0.40, metalness: 0.75 },
+  door:        { dark: 0x243042, light: 0x8e9aa8, roughness: 0.60, metalness: 0.25 },
+  doorFrame:   { dark: 0x313c4f, light: 0x6f7883, roughness: 0.50, metalness: 0.40 },
+  glassDark:   { dark: 0x06080c, light: 0x23272d, roughness: 0.12, metalness: 0.20 },
+  shelf:       { dark: 0x3a4456, light: 0xb9bec4, roughness: 0.55, metalness: 0.35 },
+  boxWhite:    { dark: 0x8f959e, light: 0xf2f3f4, roughness: 0.70, metalness: 0.00 },
+  anodised:    { dark: 0x101318, light: 0x1a1d22, roughness: 0.38, metalness: 0.60 },
+  steel:       { dark: 0x8b939e, light: 0xb7bcc2, roughness: 0.32, metalness: 0.88 },
+  tray:        { dark: 0x56606d, light: 0x8d949c, roughness: 0.45, metalness: 0.75 },
+  cableBlack:  { dark: 0x0c0f14, light: 0x1d2025, roughness: 0.60, metalness: 0.00 },
+  cableBlue:   { dark: 0x1e4f9c, light: 0x2f63c4, roughness: 0.55, metalness: 0.00 },
+  cableYellow: { dark: 0xc9a227, light: 0xe8bb2a, roughness: 0.50, metalness: 0.00 },
+  cylinder:    { dark: 0x1d2129, light: 0x2c3036, roughness: 0.45, metalness: 0.35 },
+  brass:       { dark: 0xa8813a, light: 0xc39a4a, roughness: 0.30, metalness: 0.90 },
+  pumpBody:    { dark: 0x2f3c52, light: 0x3d5a80, roughness: 0.45, metalness: 0.30 },
+  tableSide:   { dark: 0x151a22, light: 0x2d3138, roughness: 0.55, metalness: 0.50 },
+  ceiling:     { dark: 0x121a28, light: 0xdcdfe2, roughness: 0.90, metalness: 0.00 },
+  ceilingGrid: { dark: 0x1c2535, light: 0xbfc3c8, roughness: 0.60, metalness: 0.40 },
+  filterUnit:  { dark: 0x2a3446, light: 0xe8eaec, roughness: 0.50, metalness: 0.30 },
+  goggleLens:  { dark: 0xc2410c, light: 0xea580c, roughness: 0.15, metalness: 0.10 },
+  goggleLens2: { dark: 0x15803d, light: 0x16a34a, roughness: 0.15, metalness: 0.10 },
+};
+
+// Self-lit surfaces: the ceiling panels light the room's look, not the scene (the lab's own lights
+// and environment map do that), so they are emissive materials with no light attached.
+const GLOW = {
+  ceilingPanel: { colour: 0xe8f1ff, dark: 0.85, light: 1.15 },
+};
+
+const HAND = '600 22px "Marker Felt", "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive';
+const MONO = 'ui-monospace, Menlo, Consolas, monospace';
+const SANS = 'Arial, Helvetica, sans-serif';
+
+/** A canvas for a texture, or null where there is no DOM (node tests build the geometry only). */
+function makeCanvas(w, h) {
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c.getContext ? c : null;
+}
+
+function canvasTexture(canvas, { repeat = null } = {}) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  if (repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeat[0], repeat[1]);
+  }
+  return tex;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Canvas drawings (all small: the largest is 512 x 256)
+
+// Layout of the instruments in the rack, in pixels of its 192 x 704 front-panel canvas, top down.
+const RACK_PX = { w: 192, h: 704 };
+const RACK_UNITS = [
+  { name: 'oscilloscope', top: 12, bottom: 172 },
+  { name: 'function generator', top: 178, bottom: 252 },
+  { name: 'lock-in amplifier', top: 258, bottom: 356 },
+  { name: 'BNC patch panel', top: 362, bottom: 394 },
+  { name: 'power supply', top: 400, bottom: 468 },
+  { name: 'piezo driver', top: 474, bottom: 542 },
+  { name: 'vent', top: 548, bottom: 598 },
+  { name: 'control computer', top: 604, bottom: 696 },
+];
+// Indicator LEDs on the rack, [x px, y px, colour], drawn as small glowing beads in front of it.
+const RACK_LEDS = [
+  [176, 160, 0x22c55e], [176, 240, 0x22c55e], [160, 240, 0x38bdf8], [176, 344, 0x22c55e],
+  [160, 344, 0xf59e0b], [176, 456, 0x22c55e], [176, 530, 0xf59e0b], [176, 620, 0x22c55e],
+  [176, 640, 0x38bdf8], [20, 684, 0x22c55e],
+];
+
+function drawRackFront(ctx, glow) {
+  const { w, h } = RACK_PX;
+  // `glow` draws only what is lit (screens, displays), for the emissive map; the rest stays black
+  ctx.fillStyle = glow ? '#000' : '#0c0f14';
+  ctx.fillRect(0, 0, w, h);
+  const panel = (u, colour) => {
+    if (glow) return;
+    ctx.fillStyle = colour;
+    ctx.fillRect(4, u.top, w - 8, u.bottom - u.top);
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(4.5, u.top + 0.5, w - 9, u.bottom - u.top - 1);
+  };
+  const knob = (x, y, r, colour = '#9aa3b2') => {
+    if (glow) return;
+    ctx.fillStyle = '#0b0d11';
+    ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = colour;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+  };
+  const bnc = (x, y) => {
+    if (glow) return;
+    ctx.fillStyle = '#c8ccd2';
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#1b1e23';
+    ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 2 * Math.PI); ctx.fill();
+  };
+  const display = (x, y, dw, dh, text, colour, size = 13) => {
+    ctx.fillStyle = glow ? '#000' : '#05070a';
+    ctx.fillRect(x, y, dw, dh);
+    ctx.fillStyle = colour;
+    ctx.font = `700 ${size}px ${MONO}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + 4, y + dh / 2 + 1);
+  };
+  const [osc, fgen, lockin, patch, psu1, psu2, vent, pc] = RACK_UNITS;
+
+  // Oscilloscope: graticule screen with a ring-down and its drive tone, knobs to the right
+  panel(osc, '#2a3038');
+  const sx = 12, sy = osc.top + 10, sw = 118, sh = 92;
+  ctx.fillStyle = glow ? '#06121c' : '#071019';
+  ctx.fillRect(sx, sy, sw, sh);
+  ctx.strokeStyle = glow ? 'rgba(120,160,200,0.35)' : 'rgba(120,160,200,0.25)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 10; i++) { ctx.beginPath(); ctx.moveTo(sx + (i * sw) / 10, sy); ctx.lineTo(sx + (i * sw) / 10, sy + sh); ctx.stroke(); }
+  for (let j = 1; j < 8; j++) { ctx.beginPath(); ctx.moveTo(sx, sy + (j * sh) / 8); ctx.lineTo(sx + sw, sy + (j * sh) / 8); ctx.stroke(); }
+  const trace = (colour, f) => {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i <= sw; i++) {
+      const y = sy + sh / 2 - f(i / sw) * (sh * 0.4);
+      if (i === 0) ctx.moveTo(sx + i, y); else ctx.lineTo(sx + i, y);
+    }
+    ctx.stroke();
+  };
+  trace('#facc15', t => Math.exp(-3.2 * t) * Math.sin(2 * Math.PI * 9 * t));
+  trace('#22d3ee', t => 0.35 * Math.sin(2 * Math.PI * 9 * t + 0.6) - 0.45);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) knob(148 + j * 20, osc.top + 26 + i * 26, 6);
+  for (let i = 0; i < 4; i++) bnc(20 + i * 30, osc.bottom - 30 + 22);
+  if (!glow) {
+    ctx.fillStyle = '#c7ced8'; ctx.font = `600 9px ${SANS}`; ctx.textAlign = 'left';
+    ctx.fillText('DIGITAL OSCILLOSCOPE  4 GS/s', 12, osc.top + 116);
+  }
+
+  // Function generator: frequency readout, keypad, outputs
+  panel(fgen, '#c9cdd2');
+  display(10, fgen.top + 10, 104, 24, '1.000 000 MHz', '#7dd3fc', 12);
+  if (!glow) {
+    ctx.fillStyle = '#3f4650';
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) ctx.fillRect(122 + j * 13, fgen.top + 8 + i * 15, 10, 11);
+    ctx.fillStyle = '#4b5563'; ctx.font = `700 9px ${SANS}`; ctx.textAlign = 'left';
+    ctx.fillText('FUNCTION / ARB GENERATOR', 10, fgen.top + 50);
+  }
+  knob(92, fgen.top + 58, 8, '#6b7280');
+  bnc(20, fgen.top + 64); bnc(44, fgen.top + 64);
+
+  // Lock-in amplifier: R and theta displays
+  panel(lockin, '#1f252d');
+  display(10, lockin.top + 10, 80, 22, 'R 1.27mV', '#fb923c', 11);
+  display(96, lockin.top + 10, 72, 22, 'θ 12.4°', '#fb923c', 11);
+  for (let i = 0; i < 6; i++) knob(18 + i * 26, lockin.top + 54, 7);
+  for (let i = 0; i < 5; i++) bnc(18 + i * 30, lockin.top + 82);
+  if (!glow) {
+    ctx.fillStyle = '#c7ced8'; ctx.font = `700 8px ${SANS}`; ctx.textAlign = 'left';
+    ctx.fillText('LOCK-IN AMPLIFIER  DC-50 MHz', 96, lockin.top + 82);
+  }
+
+  // Patch panel of BNC feed-throughs
+  panel(patch, '#14181e');
+  for (let i = 0; i < 10; i++) bnc(16 + i * 17, patch.top + 16);
+
+  // Two bench power supplies
+  for (const [u, v, a] of [[psu1, '24.00V', '0.52A'], [psu2, '150.0V', '0.01A']]) {
+    panel(u, '#d4d7db');
+    display(10, u.top + 10, 66, 22, v, '#f87171', 12);
+    display(80, u.top + 10, 58, 22, a, '#4ade80', 12);
+    knob(30, u.top + 50, 8, '#374151'); knob(62, u.top + 50, 8, '#374151');
+    bnc(110, u.top + 50); bnc(130, u.top + 50);
+  }
+
+  // Ventilation blank
+  panel(vent, '#171b21');
+  if (!glow) {
+    ctx.fillStyle = '#07090c';
+    for (let i = 0; i < 14; i++) ctx.fillRect(14 + i * 12, vent.top + 10, 6, vent.bottom - vent.top - 20);
+  }
+
+  // Control computer
+  panel(pc, '#20262e');
+  if (!glow) {
+    ctx.fillStyle = '#0d1014';
+    ctx.fillRect(12, pc.top + 14, 110, 18);
+    ctx.fillRect(12, pc.top + 40, 110, 18);
+    ctx.fillStyle = '#9aa3b2'; ctx.font = `600 9px ${SANS}`; ctx.textAlign = 'left';
+    ctx.fillText('DAQ / CONTROL PC', 12, pc.top + 78);
+  }
+}
+
+function drawWhiteboard(ctx) {
+  const W = 512, H = 256;
+  ctx.fillStyle = '#f7f8f8';
+  ctx.fillRect(0, 0, W, H);
+  // a few faint ghosts of earlier, half-wiped work
+  ctx.strokeStyle = 'rgba(80,90,110,0.10)';
+  ctx.lineWidth = 10;
+  for (const [x, y, w] of [[300, 40, 150], [330, 200, 120], [60, 30, 90]]) {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x + w / 3, y - 8, x + (2 * w) / 3, y + 8, x + w, y); ctx.stroke();
+  }
+  // A Lorentzian (the motional power spectral density) in blue marker, with its width marked
+  const ox = 26, oy = 212, pw = 230, ph = 160;
+  ctx.strokeStyle = '#1d4ed8';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(ox, oy - ph - 6); ctx.lineTo(ox, oy); ctx.lineTo(ox + pw + 8, oy); ctx.stroke();
+  const x0 = ox + pw * 0.52, g = pw * 0.06;
+  ctx.beginPath();
+  for (let i = 0; i <= pw; i += 2) {
+    const d = (ox + i - x0) / g;
+    const y = oy - 4 - (ph - 14) / (1 + d * d) - Math.sin(i * 0.31) * 0.8;
+    if (i === 0) ctx.moveTo(ox + i, y); else ctx.lineTo(ox + i, y);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = '#dc2626';
+  ctx.lineWidth = 2.2;
+  const half = oy - 4 - (ph - 14) / 2;
+  ctx.beginPath(); ctx.moveTo(x0 - g, half); ctx.lineTo(x0 + g, half); ctx.stroke();
+  for (const s of [-1, 1]) {
+    ctx.beginPath(); ctx.moveTo(x0 + s * g, half); ctx.lineTo(x0 + s * (g - 6), half - 5); ctx.moveTo(x0 + s * g, half); ctx.lineTo(x0 + s * (g - 6), half + 5); ctx.stroke();
+  }
+  ctx.fillStyle = '#dc2626';
+  ctx.font = HAND;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText('γ', x0 + g + 6, half + 6);
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillText('Ω', ox + pw + 2, oy + 24);
+  ctx.fillText('Ωz', x0 - 12, oy + 24);
+  ctx.save(); ctx.translate(ox - 8, oy - ph / 2 + 30); ctx.rotate(-Math.PI / 2); ctx.fillText('Sxx(Ω)', 0, 0); ctx.restore();
+  // the formula and the cooling condition, in black and green
+  ctx.fillStyle = '#111827';
+  ctx.font = HAND.replace('22px', '20px');
+  ctx.fillText('Sxx(Ω) ∝ γ / [(Ωz² − Ω²)² + γ²Ω²]', 268, 52);
+  ctx.fillText('Q = Ωz / γ', 300, 92);
+  ctx.fillStyle = '#047857';
+  ctx.fillText('cavity: Δ ≈ −Ωz  → cooling', 268, 140);
+  // a sketch of the cavity with a trapped particle
+  ctx.strokeStyle = '#111827';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(300, 196, 22, -0.9, 0.9); ctx.stroke();
+  ctx.beginPath(); ctx.arc(440, 196, 22, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+  ctx.strokeStyle = 'rgba(220,38,38,0.8)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let x = 324; x <= 416; x += 2) { const y = 196 + 8 * Math.sin((x - 324) * 0.2); if (x === 324) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+  ctx.stroke();
+  ctx.fillStyle = '#111827';
+  ctx.beginPath(); ctx.arc(370, 196, 5, 0, 2 * Math.PI); ctx.fill();
+}
+
+/** ISO 7010 W004-style laser warning triangle, centred at (cx, cy) with side s. */
+function drawLaserTriangle(ctx, cx, cy, s) {
+  const h = (s * Math.sqrt(3)) / 2;
+  ctx.fillStyle = '#facc15';
+  ctx.strokeStyle = '#111';
+  ctx.lineWidth = s * 0.07;
+  ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(cx, cy - (2 * h) / 3); ctx.lineTo(cx + s / 2, cy + h / 3); ctx.lineTo(cx - s / 2, cy + h / 3); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  // starburst with a beam leaving it to the left
+  const r = s * 0.11, sy = cy + h * 0.06;
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(cx + s * 0.06, sy, r * 0.45, 0, 2 * Math.PI); ctx.fill();
+  ctx.lineWidth = s * 0.025;
+  for (let k = 0; k < 12; k++) {
+    const a = (k * Math.PI) / 6, len = k % 2 ? r * 1.0 : r * 1.6;
+    ctx.beginPath(); ctx.moveTo(cx + s * 0.06 + Math.cos(a) * r * 0.6, sy + Math.sin(a) * r * 0.6);
+    ctx.lineTo(cx + s * 0.06 + Math.cos(a) * len, sy + Math.sin(a) * len); ctx.stroke();
+  }
+  ctx.lineWidth = s * 0.04;
+  ctx.beginPath(); ctx.moveTo(cx + s * 0.06 - r * 0.6, sy); ctx.lineTo(cx - s * 0.3, sy); ctx.stroke();
+}
+
+function drawDoorSign(ctx) {
+  const W = 256, H = 160;
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(6, 6, W - 12, H - 12);
+  ctx.fillStyle = '#fde047';
+  ctx.fillRect(10, 10, W - 20, H - 20);
+  drawLaserTriangle(ctx, 56, 70, 76);
+  ctx.fillStyle = '#111';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = `800 21px ${SANS}`;
+  ctx.fillText('LASER', 104, 48);
+  ctx.fillText('CONTROLLED', 104, 72);
+  ctx.fillText('AREA', 104, 96);
+  ctx.font = `700 11px ${SANS}`;
+  ctx.fillText('Authorised personnel only', 22, 126);
+  ctx.fillText('Eye protection must be worn', 22, 142);
+}
+
+function drawLaserLamp(ctx, glow) {
+  const W = 256, H = 96;
+  ctx.fillStyle = glow ? '#000' : '#1a0507';
+  ctx.fillRect(0, 0, W, H);
+  if (!glow) {
+    ctx.strokeStyle = '#3b0d12';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, W - 12, H - 12);
+  }
+  ctx.fillStyle = glow ? '#ff2a3a' : '#ff4655';
+  ctx.font = `900 46px ${SANS}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('LASER ON', W / 2, H / 2 + 2);
+}
+
+function drawBreadboardHole(ctx) {
+  ctx.fillStyle = '#20252d';
+  ctx.fillRect(0, 0, 32, 32);
+  ctx.fillStyle = '#07090c';
+  ctx.beginPath(); ctx.arc(16, 16, 4.5, 0, 2 * Math.PI); ctx.fill();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Geometry collection: every solid part is transformed into room coordinates and binned by
+// material; each bin becomes one merged mesh. Each named item keeps its triangle count and
+// bounding box, for the tests and the report.
+
+class RoomBuilder {
+  constructor() {
+    this.bins = new Map();
+    this.items = [];
+    this.extraMeshes = [];
+    this._m = new THREE.Matrix4();
+    this._q = new THREE.Quaternion();
+    this._e = new THREE.Euler();
+  }
+
+  item(name) {
+    const rec = { name, triangles: 0, box: new THREE.Box3() };
+    this.items.push(rec);
+    this.current = rec;
+    return rec;
+  }
+
+  _record(geo) {
+    geo.computeBoundingBox();
+    this.current.box.union(geo.boundingBox);
+    const n = geo.index ? geo.index.count / 3 : geo.attributes.position.count / 3;
+    this.current.triangles += n;
+  }
+
+  _place(geo, x, y, z, rot = [0, 0, 0]) {
+    this._e.set(rot[0], rot[1], rot[2]);
+    this._q.setFromEuler(this._e);
+    this._m.compose(new THREE.Vector3(x, y, z), this._q, new THREE.Vector3(1, 1, 1));
+    geo.applyMatrix4(this._m);
+    return geo;
+  }
+
+  add(mat, geo, x = 0, y = 0, z = 0, rot) {
+    // merged parts must share attributes: drop anything other than position, normal and uv
+    const g = geo.index ? geo : geo;
+    for (const key of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(key)) g.deleteAttribute(key);
+    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+    this._place(g, x, y, z, rot);
+    this._record(g);
+    if (!this.bins.has(mat)) this.bins.set(mat, []);
+    this.bins.get(mat).push(g);
+    return g;
+  }
+
+  box(mat, w, h, d, x, y, z, rot) { return this.add(mat, new THREE.BoxGeometry(w, h, d), x, y, z, rot); }
+
+  cyl(mat, rTop, rBottom, h, seg, x, y, z, rot) {
+    return this.add(mat, new THREE.CylinderGeometry(rTop, rBottom, h, seg), x, y, z, rot);
+  }
+
+  tube(mat, points, radius, segments = 20, radial = 5) {
+    const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
+    return this.add(mat, new THREE.TubeGeometry(curve, segments, radius, radial, false));
+  }
+
+  /** A separate mesh (a textured face, or an instanced set); counted towards the current item. */
+  mesh(obj) {
+    obj.updateMatrixWorld(true);
+    const g = obj.geometry.clone();
+    if (obj.isInstancedMesh) {
+      const m = new THREE.Matrix4();
+      const per = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      g.computeBoundingBox();
+      for (let i = 0; i < obj.count; i++) {
+        obj.getMatrixAt(i, m);
+        const b = g.boundingBox.clone().applyMatrix4(m);
+        this.current.box.union(b);
+      }
+      this.current.triangles += per * obj.count;
+    } else {
+      g.applyMatrix4(obj.matrixWorld);
+      this._record(g);
+    }
+    this.extraMeshes.push(obj);
+    return obj;
+  }
+}
+
+function texturedPlane(material, w, h, x, y, z, rotY = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+  m.position.set(x, y, z);
+  m.rotation.y = rotY;
+  return m;
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Builds the furnished laboratory around the table. Returns a group with
+ * `userData.applyTheme(mode)` (called by buildDarkroomBackdrop's own applyTheme) and
+ * `userData.items`, a list of { name, triangles, box } for each piece of furniture.
+ */
+export function buildLabSurroundings() {
+  const F = ROOM_FLOOR_Y;
+  const WZ = ROOM_BACK_WALL_Z;
+  const group = new THREE.Group();
+  group.name = 'lab-surroundings';
+  const rb = new RoomBuilder();
+
+  const mats = {};
+  for (const [key, p] of Object.entries(PALETTE)) {
+    mats[key] = new THREE.MeshStandardMaterial({ color: p.dark, roughness: p.roughness, metalness: p.metalness });
+    mats[key].name = `room-${key}`;
+  }
+  const glowMats = {};
+  for (const [key, p] of Object.entries(GLOW)) {
+    glowMats[key] = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: p.colour, emissiveIntensity: p.dark, roughness: 0.9, metalness: 0 });
+    glowMats[key].name = `room-${key}`;
+  }
+  // Textured faces: [material, dark-mode tint, light-mode tint, dark emissive, light emissive]
+  const faces = [];
+  const faceMaterial = (canvas, { glowCanvas = null, emissive = 0xffffff, tint = [0x8d939b, 0xffffff], glow = [0, 0], roughness = 0.6, repeat = null } = {}) => {
+    const mat = new THREE.MeshStandardMaterial({ color: tint[0], roughness, metalness: 0.0 });
+    if (canvas) mat.map = canvasTexture(canvas, { repeat });
+    if (glowCanvas) {
+      mat.emissiveMap = canvasTexture(glowCanvas);
+      mat.emissive = new THREE.Color(emissive);
+      mat.emissiveIntensity = glow[0];
+    }
+    faces.push({ mat, tint, glow });
+    return mat;
+  };
+
+  // --- Electronics rack (back wall, left of the whiteboard) ------------------------------------
+  {
+    rb.item('Electronics rack (oscilloscope, function generator, lock-in, supplies)');
+    const cx = -7.3, w = 2.8, h = 9.0, d = 1.4;
+    const cz = WZ + 0.15 + d / 2;
+    const front = cz + d / 2;
+    rb.box(mats.rack, w, h, d, cx, F + 0.25 + h / 2, cz);
+    // castors, front rails and the handles of each instrument
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) rb.cyl(mats.rubber, 0.12, 0.12, 0.12, 8, cx + sx * (w / 2 - 0.25), F + 0.12, cz + sz * (d / 2 - 0.25), [Math.PI / 2, 0, 0]);
+    const inW = 2.3, inH = 8.4, top = F + 0.25 + h - 0.3;
+    for (const sx of [-1, 1]) rb.box(mats.rail, 0.1, inH + 0.1, 0.06, cx + sx * (inW / 2 + 0.05), top - inH / 2, front + 0.02);
+    for (const u of RACK_UNITS.slice(0, 6)) {
+      const yc = top - ((u.top + u.bottom) / 2 / RACK_PX.h) * inH;
+      const hh = ((u.bottom - u.top) / RACK_PX.h) * inH * 0.6;
+      for (const sx of [-1, 1]) rb.box(mats.handle, 0.05, hh, 0.12, cx + sx * (inW / 2 - 0.06), yc, front + 0.07);
+    }
+    const face = makeCanvas(RACK_PX.w, RACK_PX.h);
+    const glow = makeCanvas(RACK_PX.w, RACK_PX.h);
+    if (face) drawRackFront(face.getContext('2d'), false);
+    if (glow) drawRackFront(glow.getContext('2d'), true);
+    const rackMat = faceMaterial(face, { glowCanvas: glow, tint: [0xb8bec6, 0xffffff], glow: [1.0, 0.85], roughness: 0.45 });
+    rb.mesh(texturedPlane(rackMat, inW, inH, cx, top - inH / 2, front + 0.005));
+    // the indicator LEDs, as one instanced set of beads that bloom in Dark Mode
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    ledMat.name = 'room-leds';
+    const leds = new THREE.InstancedMesh(new THREE.SphereGeometry(0.045, 6, 4), ledMat, RACK_LEDS.length);
+    const m = new THREE.Matrix4();
+    RACK_LEDS.forEach(([px, py, col], i) => {
+      m.makeTranslation(cx - inW / 2 + (px / RACK_PX.w) * inW, top - (py / RACK_PX.h) * inH, front + 0.03);
+      leds.setMatrixAt(i, m);
+      leds.setColorAt(i, new THREE.Color(col).multiplyScalar(1.6));
+    });
+    leds.userData.colours = RACK_LEDS.map(l => l[2]);
+    group.userData.leds = leds;
+    rb.mesh(leds);
+  }
+
+  // --- Whiteboard with a Lorentzian, and a shelf of optics above it ----------------------------
+  {
+    rb.item('Whiteboard (Lorentzian PSD, cavity cooling sketch)');
+    const cx = -3.3, cy = 3.45, w = 4.4, h = 2.3, z = WZ + 0.06;
+    rb.box(mats.frame, w + 0.16, 0.08, 0.1, cx, cy + h / 2 + 0.04, z);
+    rb.box(mats.frame, w + 0.16, 0.08, 0.1, cx, cy - h / 2 - 0.04, z);
+    for (const sx of [-1, 1]) rb.box(mats.frame, 0.08, h, 0.1, cx + sx * (w / 2 + 0.04), cy, z);
+    rb.box(mats.frame, w * 0.7, 0.06, 0.22, cx, cy - h / 2 - 0.1, z + 0.08);     // pen tray
+    rb.box(mats.cableBlue, 0.3, 0.05, 0.05, cx - 0.6, cy - h / 2 - 0.05, z + 0.12);  // markers
+    rb.box(mats.anodised, 0.3, 0.05, 0.05, cx - 0.15, cy - h / 2 - 0.05, z + 0.12);
+    const canvas = makeCanvas(512, 256);
+    if (canvas) drawWhiteboard(canvas.getContext('2d'));
+    const boardMat = faceMaterial(canvas, { tint: [0xa2a8b0, 0xffffff], roughness: 0.25 });
+    rb.mesh(texturedPlane(boardMat, w, h, cx, cy, z + 0.051));
+
+    rb.item('Wall shelf (lens boxes, kinematic mounts, posts)');
+    const sy = 5.3, sw = 4.6, sd = 0.75, sz = WZ + 0.05 + sd / 2;
+    rb.box(mats.shelf, sw, 0.08, sd, cx, sy, sz);
+    for (const sx of [-1, 1]) rb.box(mats.shelf, 0.06, 0.45, 0.6, cx + sx * (sw / 2 - 0.3), sy - 0.26, WZ + 0.35);
+    // lens boxes (white cardboard), a stack of them, a few black mounts and a row of posts
+    const boxes = [[-2.0, 0.42, 0.3], [-1.6, 0.42, 0.3], [-1.2, 0.42, 0.3], [-1.6, 0.42, 0.3, 0.3]];
+    for (const [dx, bw, bh, lift = 0] of boxes) rb.box(mats.boxWhite, bw, bh, 0.42, cx + dx, sy + 0.04 + bh / 2 + lift, sz);
+    for (const dx of [-0.5, 0.0]) {
+      rb.box(mats.anodised, 0.36, 0.36, 0.08, cx + dx, sy + 0.22, sz + 0.05);
+      rb.cyl(mats.anodised, 0.04, 0.04, 0.2, 6, cx + dx, sy + 0.14, sz - 0.1);
+    }
+    for (let i = 0; i < 6; i++) rb.cyl(mats.steel, 0.035, 0.035, 0.5, 6, cx + 0.5 + i * 0.12, sy + 0.29, sz);
+    rb.box(mats.pumpBody, 0.6, 0.22, 0.35, cx + 1.7, sy + 0.15, sz);   // a box of fibre patch cords
+  }
+
+  // --- Door of the laser controlled area, its lamp and goggles ---------------------------------
+  {
+    rb.item('Door with "Laser controlled area" sign');
+    const cx = -13.3, w = 3.9, h = 9.6, z = WZ;
+    const cy = F + h / 2;
+    rb.box(mats.door, w, h, 0.12, cx, cy, z + 0.06);
+    rb.box(mats.doorFrame, 0.22, h + 0.22, 0.28, cx - w / 2 - 0.11, cy + 0.11, z + 0.14);
+    rb.box(mats.doorFrame, 0.22, h + 0.22, 0.28, cx + w / 2 + 0.11, cy + 0.11, z + 0.14);
+    rb.box(mats.doorFrame, w + 0.44, 0.22, 0.28, cx, F + h + 0.11, z + 0.14);
+    rb.box(mats.steel, 0.12, 0.12, 0.2, cx + w / 2 - 0.45, F + 4.5, z + 0.2);          // lever handle
+    rb.box(mats.steel, 0.7, 0.09, 0.09, cx + w / 2 - 0.75, F + 4.5, z + 0.32);
+    rb.box(mats.steel, w - 0.3, 0.9, 0.02, cx, F + 0.55, z + 0.13);                     // kick plate
+    rb.box(mats.glassDark, 0.8, 2.2, 0.02, cx, F + 7.4, z + 0.13);                      // blacked-out vision panel
+    rb.box(mats.doorFrame, 0.9, 2.3, 0.01, cx, F + 7.4, z + 0.125);
+    rb.box(mats.steel, 1.2, 0.18, 0.25, cx - w / 2 + 0.8, F + h - 0.25, z + 0.2);      // door closer
+    const sign = makeCanvas(256, 160);
+    if (sign) drawDoorSign(sign.getContext('2d'));
+    const signMat = faceMaterial(sign, { tint: [0x9aa0a8, 0xffffff], roughness: 0.4 });
+    rb.mesh(texturedPlane(signMat, 1.9, 1.19, cx, F + 5.3, z + 0.125));
+
+    rb.item('"LASER ON" warning lamp');
+    const lx = -10.3, ly = 4.75, lz = WZ + 0.2;
+    rb.box(mats.rack, 1.5, 0.62, 0.3, lx, ly, lz);
+    rb.box(mats.rubber, 0.12, 6.3 - (ly + 0.31), 0.06, lx, (6.3 + ly + 0.31) / 2, WZ + 0.03);   // conduit up to the tray
+    const lamp = makeCanvas(256, 96);
+    const lampGlow = makeCanvas(256, 96);
+    if (lamp) drawLaserLamp(lamp.getContext('2d'), false);
+    if (lampGlow) drawLaserLamp(lampGlow.getContext('2d'), true);
+    const lampMat = faceMaterial(lamp, { glowCanvas: lampGlow, tint: [0xffffff, 0xffffff], glow: [2.2, 1.3], roughness: 0.2 });
+    group.userData.laserLamp = lampMat;
+    rb.mesh(texturedPlane(lampMat, 1.36, 0.51, lx, ly, lz + 0.151));
+
+    rb.item('Laser safety goggles on a hook rail');
+    const gy = 2.4;
+    rb.box(mats.frame, 1.4, 0.1, 0.08, lx, gy + 0.35, WZ + 0.04);
+    for (const [dx, lens] of [[-0.35, mats.goggleLens], [0.35, mats.goggleLens2]]) {
+      rb.cyl(mats.steel, 0.025, 0.025, 0.18, 5, lx + dx, gy + 0.33, WZ + 0.13, [Math.PI / 2, 0, 0]);
+      rb.box(mats.cableBlack, 0.06, 0.34, 0.02, lx + dx, gy + 0.16, WZ + 0.2);       // strap
+      rb.box(lens, 0.56, 0.22, 0.12, lx + dx, gy - 0.08, WZ + 0.2);                  // visor
+      rb.box(mats.cableBlack, 0.6, 0.05, 0.14, lx + dx, gy + 0.04, WZ + 0.2);        // brow
+    }
+  }
+
+  // --- Cable tray along the back wall, with cables down to the rack and the vacuum cart -------
+  {
+    rb.item('Cable tray with cables');
+    const y = 6.4, z = WZ + 0.45, x0 = -16, x1 = 18;
+    for (const dz of [-0.28, 0.28]) rb.box(mats.tray, x1 - x0, 0.22, 0.04, (x0 + x1) / 2, y, z + dz);
+    const rungs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.04, 0.56), mats.tray, Math.floor((x1 - x0) / 1.0));
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < rungs.count; i++) { m.makeTranslation(x0 + 0.5 + i, y - 0.09, z); rungs.setMatrixAt(i, m); }
+    rb.mesh(rungs);
+    for (let i = 0; i < 6; i++) rb.box(mats.tray, 0.05, 0.5, 0.05, x0 + 2 + i * 6.2, y + 0.3, WZ + 0.05);   // hangers
+    // cables lying in the tray and dropping out of it
+    rb.tube(mats.cableBlack, [[x0, y - 0.04, z - 0.1], [-8, y - 0.04, z - 0.1], [0, y - 0.03, z - 0.12], [x1, y - 0.04, z - 0.1]], 0.05, 16, 5);
+    rb.tube(mats.cableBlue, [[x0, y - 0.03, z + 0.1], [-6, y - 0.03, z + 0.08], [6, y - 0.03, z + 0.1], [x1, y - 0.03, z + 0.1]], 0.04, 16, 5);
+    rb.tube(mats.cableBlack, [[-6.6, y - 0.05, z], [-6.75, y - 0.5, z + 0.25], [-6.8, 5.4, WZ + 1.2], [-6.9, 5.07, WZ + 1.0]], 0.045, 10, 5);
+    rb.tube(mats.cableBlue, [[-7.8, y - 0.05, z], [-7.7, y - 0.6, z + 0.3], [-7.75, 5.07, WZ + 0.9]], 0.035, 8, 5);
+    rb.tube(mats.cableYellow, [[-4.0, y - 0.05, z + 0.1], [-4.5, y - 0.6, z + 0.4], [-5.8, 5.9, WZ + 0.9], [-6.3, 5.07, WZ + 1.1]], 0.03, 12, 5);
+    rb.tube(mats.cableBlack, [[11.4, y - 0.05, z], [11.5, y - 1.2, WZ + 0.6], [11.6, 3.0, WZ + 0.6], [11.8, 1.6, WZ + 1.5]], 0.05, 12, 5);
+  }
+
+  // --- Vacuum cart (turbo pump, backing pump) and a gas cylinder by the wall ------------------
+  {
+    rb.item('Turbo pump cart (turbo, backing pump, bellows)');
+    const cx = 11.8, cz = WZ + 2.4, w = 2.4, d = 1.6;
+    for (const yy of [F + 0.55, F + 3.1]) rb.box(mats.steel, w, 0.08, d, cx, yy, cz);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      rb.box(mats.steel, 0.07, 2.75, 0.07, cx + sx * (w / 2 - 0.05), F + 1.75, cz + sz * (d / 2 - 0.05));
+      rb.cyl(mats.rubber, 0.16, 0.16, 0.1, 8, cx + sx * (w / 2 - 0.2), F + 0.16, cz + sz * (d / 2 - 0.2), [Math.PI / 2, 0, 0]);
+    }
+    rb.box(mats.steel, 0.07, 0.07, d, cx - w / 2 - 0.25, F + 3.6, cz);                  // push handle
+    for (const sz of [-1, 1]) rb.box(mats.steel, 0.3, 0.07, 0.07, cx - w / 2 - 0.1, F + 3.6, cz + sz * (d / 2 - 0.05));
+    rb.box(mats.pumpBody, 1.5, 1.0, 1.0, cx + 0.2, F + 1.1, cz);                       // backing (scroll) pump
+    rb.box(mats.boxWhite, 0.9, 0.3, 0.02, cx + 0.2, F + 1.2, cz + 0.51);
+    rb.cyl(mats.steel, 0.42, 0.42, 1.15, 16, cx + 0.3, F + 3.72, cz);                 // turbo pump
+    rb.cyl(mats.steel, 0.58, 0.58, 0.1, 16, cx + 0.3, F + 4.32, cz);                   // ISO-K inlet flange
+    rb.cyl(mats.anodised, 0.44, 0.44, 0.16, 16, cx + 0.3, F + 3.24, cz);
+    rb.box(mats.anodised, 0.6, 0.5, 0.5, cx - 0.65, F + 3.4, cz);                       // turbo controller
+    rb.tube(mats.steel, [[cx + 0.3, F + 3.2, cz + 0.4], [cx + 0.9, F + 2.2, cz + 0.8], [cx + 0.6, F + 1.55, cz + 0.3]], 0.09, 10, 6);  // foreline bellows
+    rb.tube(mats.steel, [[cx + 0.3, F + 4.38, cz], [cx + 0.6, F + 5.1, cz - 0.2], [cx + 1.6, F + 5.0, cz - 0.4], [cx + 2.6, F + 4.7, cz - 0.3]], 0.12, 12, 6);
+
+    rb.item('Gas cylinder (N2) chained to the wall, with regulator');
+    const gx = 9.4, gz = WZ + 0.55, gr = 0.42, gh = 6.2;
+    rb.cyl(mats.cylinder, gr, gr, gh, 14, gx, F + gh / 2, gz);
+    rb.add(mats.cylinder, new THREE.SphereGeometry(gr, 14, 5, 0, 2 * Math.PI, 0, Math.PI / 2), gx, F + gh, gz);
+    rb.cyl(mats.brass, 0.08, 0.1, 0.35, 8, gx, F + gh + gr + 0.1, gz);                 // valve
+    rb.cyl(mats.brass, 0.17, 0.17, 0.14, 10, gx + 0.18, F + gh + gr + 0.25, gz, [0, 0, Math.PI / 2]);  // regulator
+    rb.cyl(mats.steel, 0.13, 0.13, 0.05, 10, gx + 0.18, F + gh + gr + 0.48, gz + 0.06, [Math.PI / 2, 0, 0]);  // gauge
+    for (const yy of [F + 2.2, F + 4.6]) {
+      rb.add(mats.steel, new THREE.TorusGeometry(gr + 0.04, 0.025, 4, 14, Math.PI), gx, yy, gz, [Math.PI / 2, 0, 0]);   // chain
+      rb.box(mats.frame, 1.1, 0.14, 0.1, gx, yy, WZ + 0.05);
+    }
+    rb.tube(mats.cableBlack, [[gx + 0.3, F + gh + gr + 0.25, gz], [gx + 1.0, F + gh, gz + 0.5], [gx + 1.6, F + 4.0, gz + 1.4], [cx - 0.65, F + 3.65, cz]], 0.03, 10, 5);
+  }
+
+  // --- A second optical table in the background (right) -----------------------------------------
+  {
+    rb.item('Background optical table (breadboard, laser, fibre coupler, posts)');
+    const x0 = 13.6, w = 7.2, d = 4.6, z = WZ + 1.0 + d / 2 + 0.2, top = -0.15, th = 0.5;
+    const cx = x0 + w / 2;
+    rb.box(mats.tableSide, w, th, d, cx, top - th / 2, z);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) rb.box(mats.tableSide, 0.8, top - th - F, 0.8, cx + sx * (w / 2 - 0.7), (F + top - th) / 2, z + sz * (d / 2 - 0.6));
+    const hole = makeCanvas(32, 32);
+    if (hole) drawBreadboardHole(hole.getContext('2d'));
+    const boardMat = faceMaterial(hole, { tint: [0xffffff, 0xd6dade], roughness: 0.45, repeat: [w / 0.5, d / 0.5] });
+    boardMat.metalness = 0.6;
+    const board = new THREE.Mesh(new THREE.PlaneGeometry(w, d), boardMat);
+    board.rotation.x = -Math.PI / 2;
+    board.position.set(cx, top + 0.003, z);
+    rb.mesh(board);
+    // a laser head, a few posts with mounts along its beam, and a fibre launch
+    rb.box(mats.boxWhite, 2.2, 0.8, 0.9, x0 + 1.4, top + 0.4, z - 0.9);
+    rb.box(mats.anodised, 0.2, 0.4, 0.4, x0 + 2.6, top + 0.45, z - 0.9);
+    for (const [px, pz] of [[x0 + 3.6, z - 0.9], [x0 + 3.6, z + 0.6], [x0 + 5.2, z + 0.6], [x0 + 5.2, z - 0.9]]) {
+      rb.cyl(mats.steel, 0.07, 0.07, 0.85, 6, px, top + 0.42, pz);
+      rb.box(mats.anodised, 0.38, 0.38, 0.1, px, top + 0.95, pz, [0, Math.PI / 4, 0]);
+    }
+    rb.box(mats.anodised, 0.5, 0.5, 0.5, x0 + 6.3, top + 0.55, z + 0.6);
+    rb.tube(mats.cableYellow, [[x0 + 6.3, top + 0.75, z + 0.85], [x0 + 6.0, top + 1.4, z + 1.6], [x0 + 3.0, top + 0.7, z + 1.9], [x0 + 1.0, top + 0.05, z + 1.4]], 0.035, 14, 5);
+    // a black curtain rail over it (laser enclosure)
+    rb.box(mats.tray, w, 0.1, 0.1, cx, 7.0, z + d / 2);
+    rb.box(mats.tray, 0.1, 0.1, d, x0, 7.0, z);
+    for (const sx of [-1, 1]) rb.box(mats.tray, 0.08, 7.0 - top, 0.08, cx + sx * (w / 2 - 0.05), (7.0 + top) / 2, z + d / 2);
+  }
+
+  // --- Ceiling with light panels and fan filter (HEPA) units --------------------------------------
+  {
+    rb.item('Ceiling with light panels and HEPA fan filter units');
+    const cy = 15.0;
+    const ceiling = new THREE.PlaneGeometry(56, 46);
+    rb.add(mats.ceiling, ceiling, 0, cy, 10.5, [Math.PI / 2, 0, 0]);
+    for (let i = -6; i <= 6; i++) rb.box(mats.ceilingGrid, 0.06, 0.04, 46, i * 4.0, cy - 0.02, 10.5);
+    for (let j = 0; j <= 10; j++) rb.box(mats.ceilingGrid, 56, 0.04, 0.06, 0, cy - 0.02, -10.5 + j * 4.0);
+    for (let i = -2; i <= 2; i++) for (const zc of [-6.5, 1.5, 9.5]) rb.box(glowMats.ceilingPanel, 3.6, 0.06, 1.6, i * 8.0 + 2.0, cy - 0.05, zc);
+    for (const [fx, fz] of [[-10, -2.5], [10, -2.5], [-10, 5.5], [10, 5.5]]) {
+      rb.box(mats.filterUnit, 3.8, 0.5, 3.8, fx, cy - 0.25, fz);
+      rb.box(mats.ceilingGrid, 3.2, 0.02, 3.2, fx, cy - 0.51, fz);
+    }
+  }
+
+  // --- assemble: one mesh per material, plus the textured faces and instanced sets ---------------
+  for (const [mat, geos] of rb.bins) {
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.name = mat.name;
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  }
+  for (const obj of rb.extraMeshes) group.add(obj);
+  group.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
+
+  group.userData.items = rb.items.map(it => ({ name: it.name, triangles: it.triangles, min: it.box.min.toArray(), max: it.box.max.toArray() }));
+  group.userData.applyTheme = (mode) => {
+    const isLight = mode === 'light';
+    for (const [key, p] of Object.entries(PALETTE)) mats[key].color.setHex(isLight ? p.light : p.dark);
+    for (const [key, p] of Object.entries(GLOW)) glowMats[key].emissiveIntensity = isLight ? p.light : p.dark;
+    for (const f of faces) {
+      f.mat.color.setHex(isLight ? f.tint[1] : f.tint[0]);
+      if (f.mat.emissiveMap) f.mat.emissiveIntensity = isLight ? f.glow[1] : f.glow[0];
+    }
+  };
+  return group;
+}
+
+/** Number of triangles drawn by a group (instanced meshes count every instance). */
+export function countTriangles(root) {
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry) return;
+    const g = o.geometry;
+    const per = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+    n += per * (o.isInstancedMesh ? o.count : 1);
+  });
+  return n;
+}
