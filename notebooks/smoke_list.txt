@@ -21,6 +21,13 @@ tutorials/04_two_tone_entanglement.ipynb             180   # [6 s]
 tutorials/05_derangements_and_hybridisation.ipynb    180   # [4 s]
 tutorials/06_parameter_sweeps.ipynb                  180   # [2 s]
 
+# showcase
+showcase/quantum_gravity_horizon.ipynb                        180   # [18 s]
+showcase/nonreciprocal_exceptional_points_and_chaos.ipynb     180   # [20 s]
+showcase/beating_the_standard_quantum_limit.ipynb             180   # [16 s]
+showcase/quantum_to_classical_boundary.ipynb                  300   # [31 s]
+showcase/nanoscale_gyroscopes_and_rotation.ipynb              300   # [40 s]
+
 # paper reproductions — cavity optomechanics
 papers/cavity_optomechanics/2020_delic_ground_state_cooling_science.ipynb                            180   # [1 s]
 papers/cavity_optomechanics/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb             180   # [3 s]
