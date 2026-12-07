@@ -281,7 +281,7 @@ body.theme-light .engine-badge.python { background: #fbf0dc; border-color: rgba(
   max-width: calc(100vw - 16px); max-height: calc(100vh - 16px);
   display: flex; flex-direction: column;
   background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 10px;
-  box-shadow: var(--shadow-strong); overflow: hidden; resize: both;
+  box-shadow: var(--shadow-strong); overflow: hidden;
 }
 .plot-window-bar { cursor: move; user-select: none; touch-action: none; flex: 0 0 auto; }
 .plot-window-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -470,3 +470,56 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
 .plot-window { border-color: var(--zone-plots); border-top: 3px solid var(--zone-plots); }
 .plot-window-bar { background: var(--zone-plots-soft); }
 .plot-window-title { color: var(--zone-plots); font-weight: 700; }
+
+/* Labs menu: back to all labs, or straight to another lab */
+.lab-nav { display: inline-flex; }
+.lab-nav-btn { font-weight: 700; }
+.lab-nav-menu {
+  position: fixed; z-index: 60; width: 320px; padding: 6px;
+  background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: var(--shadow-strong); font-family: var(--sans);
+}
+.lab-nav-menu[hidden] { display: none; }
+.lab-nav-home, .lab-nav-item { display: block; text-decoration: none; border-radius: 8px; padding: 8px 10px; color: var(--text); }
+.lab-nav-home { font-weight: 700; font-size: 13px; color: var(--text-strong); }
+.lab-nav-home:hover, .lab-nav-item:hover { background: var(--hover-bg); }
+.lab-nav-head { margin: 6px 10px 2px; padding-top: 6px; border-top: 1px solid var(--divider); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lab-nav-name { display: block; font-size: 13px; font-weight: 600; color: var(--text-strong); }
+.lab-nav-line { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+.lab-nav-item.current { background: var(--active-bg); box-shadow: inset 3px 0 0 var(--zone-view, var(--accent)); }
+.lab-nav-item.current .lab-nav-name { color: var(--active-text); }
+
+/* Floating windows (float_window.js): stability and telemetry pop-outs; grip shared with plot windows */
+.float-window {
+  position: fixed; z-index: 40; min-width: 200px; display: flex; flex-direction: column;
+  background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 12px;
+  box-shadow: var(--shadow-strong); overflow: hidden; font-family: var(--sans); color: var(--text);
+}
+.float-window[hidden] { display: none; }
+.float-bar {
+  display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 12px; cursor: move; user-select: none;
+  border-bottom: 1px solid var(--border); background: rgba(148, 163, 184, 0.08); flex: 0 0 auto;
+}
+.float-title { flex: 1; font-family: var(--mono); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.float-btn {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--btn-bg); color: var(--label); cursor: pointer; font-size: 15px; line-height: 1; text-align: center; padding: 0;
+}
+.float-btn:hover { background: var(--hover-bg); }
+.float-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 12px 14px; }
+.float-window.minimised { height: auto !important; }
+.float-window.minimised .float-body, .float-window.minimised .float-grip { display: none; }
+.float-window.minimised .float-bar { border-bottom: none; }
+.float-status { border-top: 3px solid var(--emerald); }
+.float-status.alert { border-top-color: var(--crimson); }
+.float-stability #stability-pill { display: block; width: 100%; text-align: center; font-size: 14px; font-weight: 700; padding: 9px 12px; }
+.float-stability-detail { margin-top: 8px; font-family: var(--mono); font-size: 12px; color: var(--text-strong); text-align: center; overflow-wrap: anywhere; }
+.float-stability-hint { margin-top: 4px; font-size: 11px; color: var(--crimson); text-align: center; overflow-wrap: anywhere; }
+.float-stability-hint:empty, .float-stability-detail:empty { display: none; }
+.float-grip {
+  position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; cursor: nwse-resize; z-index: 2;
+  background: linear-gradient(135deg, transparent 0 55%, var(--muted) 55% 62%, transparent 62% 72%, var(--muted) 72% 79%, transparent 79%);
+  opacity: 0.8; touch-action: none;
+}
+.float-grip:hover { opacity: 1; }
+.popout-overlay { resize: none; }

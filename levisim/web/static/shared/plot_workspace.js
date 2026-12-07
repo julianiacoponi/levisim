@@ -12,6 +12,7 @@
  *                                    // panels: { [catalogueId]: panel } (see monitor_screen.js)
  */
 import { MAX_PANELS_PER_SCREEN, clippedFraction, resolvePanelAxes } from './plot_axes.js';
+import { addResizeGrip, keepInViewport, raiseWindow } from './float_window.js';
 
 const STORAGE_PREFIX = 'levisim_web_plots_v1_';
 const SPECTROGRAM_ID = '__spectrogram__';
@@ -64,6 +65,15 @@ export class PlotWorkspace {
     this._load();
 
     if (monitor) monitor.onTabClick = (id) => this.selectTab(id);
+    // a new screen type restyles the popped-out windows at once, not only at the next update
+    if (monitor && typeof monitor.setTheme === 'function') {
+      const setTheme = monitor.setTheme.bind(monitor);
+      monitor.setTheme = (key) => { setTheme(key); this._redraw({ skipSpectrogramPush: true }); };
+    }
+    // windows stay inside the browser window when it is resized (or a phone is turned)
+    window.addEventListener('resize', () => {
+      for (const win of this.windows.values()) keepInViewport(win.root, { minWidth: 300, minHeight: 220 });
+    });
     if (plotsButton) plotsButton.addEventListener('click', (ev) => { ev.stopPropagation(); this.togglePopover(); });
     if (popoutButton) popoutButton.addEventListener('click', () => this.togglePopOut(this.state.active));
     if (spectrogramButton) spectrogramButton.addEventListener('click', () => this.toggleSpectrogram());
@@ -410,6 +420,8 @@ export class PlotWorkspace {
 
     const win = { root, canvas, title, hover: null };
     this.windows.set(tabId, win);
+    // a visible grip at the corner to resize the window (the canvas follows, see fit below)
+    addResizeGrip(root, { minWidth: 300, minHeight: 220 });
 
     const fit = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -465,8 +477,7 @@ export class PlotWorkspace {
   }
 
   _raise(win) {
-    PlotWorkspace.zTop = (PlotWorkspace.zTop || 25) + 1;
-    win.root.style.zIndex = String(PlotWorkspace.zTop);
+    raiseWindow(win.root);   // one stacking order for every floating window of the lab
   }
 
   _closeWindow(tabId) {

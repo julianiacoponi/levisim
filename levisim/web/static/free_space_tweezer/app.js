@@ -6,9 +6,9 @@
 import {
   DEFAULT_TWEEZER_PARAMS,
   computeTweezerSpectraJS,
+  createFreeSpaceTraceRecorder,
   estimateSpectralDensityJS,
   generateSyntheticEstimate,
-  simulateFreeSpaceTraceJS,
 } from './tweezer_physics.js';
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
@@ -84,6 +84,45 @@ const sdeState = {
   estimateOverlay: null,
 };
 
+// A recording in progress: the trace is integrated in chunks, one per animation frame, and the
+// time-trace plot shows its latest samples as they arrive, until it is complete or stopped.
+const recording = { rec: null, frame: 0, chunk: 0 };
+const RECORDING_WINDOW_S = 2.5e-4;   // the stretch of the trace shown while recording
+
+/** The time-trace plot of the recording in progress: its latest samples, in nm. */
+function recordingTracesPanel() {
+  const rec = recording.rec;
+  const n = Math.max(2, Math.min(rec.count, Math.round(RECORDING_WINDOW_S * rec.fs_Hz)));
+  const start = Math.max(0, rec.count - n);
+  const ts = [], xs = [], ys = [];
+  for (let i = start; i < rec.count; i++) {
+    ts.push(i * rec.dt * 1e3);
+    xs.push(rec.x[i] * 1e9);
+    ys.push(rec.y[i] * 1e9);
+  }
+  // fixed vertical range of four standard deviations, so the trace does not jump about
+  const tr = rec.trap;
+  const kB = 1.380649e-23;
+  const sig = Math.max(Math.sqrt((kB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((kB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+  return {
+    title: `RECORDING · x(t), y(t) · ${(rec.count * rec.dt).toFixed(3)} of ${rec.duration_s.toFixed(2)} s`,
+    xLabel: 'Time (ms)',
+    yLabel: 'Displacement (nm)',
+    hoverUnit: 'ms',
+    logY: false,
+    zeroLine: true,
+    symmetricY: true,
+    yMin: -4 * sig,
+    yMax: 4 * sig,
+    xs: ts.length ? ts : [0, RECORDING_WINDOW_S * 1e3],
+    refs: [],
+    series: [
+      { ys: xs.length ? xs : [0, 0], label: 'x(t)', colorIndex: 0, lineWidth: 1.8 },
+      { ys: ys.length ? ys : [0, 0], label: 'y(t)', colorIndex: 1, lineWidth: 1.8 },
+    ],
+  };
+}
+
 function stepLiveTrace(spectra) {
   if (!spectra || !spectra.telemetry) return;
   const tel = spectra.telemetry;
@@ -124,7 +163,8 @@ function recomputeRecordedEstimate() {
   const rec = sdeState.recordedTrace;
   if (!rec) return;
   const opts = {
-    num_segments: sdeState.num_segments,
+    // a stopped recording may be too short for the chosen number of segments
+    num_segments: Math.max(1, Math.min(sdeState.num_segments, Math.floor(rec.num_samples / 256))),
     overlap: sdeState.overlap,
     window: sdeState.window,
     subtract_segment_mean: sdeState.subtract_segment_mean,
@@ -252,6 +292,10 @@ function buildPanels(spectra, simDots) {
     ],
   };
 
+  if (recording.rec) {
+    panels.traces = recordingTracesPanel();
+    return panels;
+  }
   panels.traces = {
     title: 'LIVE STOCHASTIC TIME TRACES · x(t), y(t)',
     xLabel: 'Time (ms)',
@@ -274,7 +318,7 @@ function buildPanels(spectra, simDots) {
 
 function buildBase(spectra) {
   const tel = spectra.telemetry;
-  const engineTag = spectra.engine === 'python-levisim' ? 'PYTHON LEVISIM' : 'LIVE 60 FPS';
+  const engineTag = spectra.engine === 'python-levisim' ? 'PYTHON LEVISIM' : 'BROWSER PHYSICS';
   return {
     title: 'LEVISIM · FREE-SPACE OPTICAL TWEEZER (Trap)',
     spectrogramResetKey: '',
@@ -421,14 +465,14 @@ async function detectPythonBackend() {
       if (info.ok) {
         state.backendAvailable = true;
         state.usePythonBackend = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         if (rkBtn) rkBtn.style.display = 'inline-flex';
         recomputeAndRender();
       }
     }
   } catch (_) {
-    // Pure static GitHub Pages mode — 60 FPS JS engine active
+    // Pure static GitHub Pages mode: the physics runs in the browser only
   }
 }
 
@@ -612,25 +656,71 @@ function initUI() {
       sdeState.fs_Hz = parseInt(ev.target.value, 10);
     });
   }
+  const btnStop = document.getElementById('btn-stop-trace');
+  const setRecordingButtons = (on) => {
+    if (btnRecord) btnRecord.disabled = on;
+    if (btnStop) {
+      btnStop.disabled = !on;
+      btnStop.classList.toggle('active', on);
+    }
+  };
+
+  // ends the recording, complete or stopped, and estimates the spectra from what was recorded
+  const finishRecording = () => {
+    const rec = recording.rec;
+    if (!rec) return;
+    cancelAnimationFrame(recording.frame);
+    recording.rec = null;
+    setRecordingButtons(false);
+    const n = rec.count;
+    if (n < 4096) {
+      if (recStatus) recStatus.textContent = 'Stopped: too short to estimate';
+      recomputeAndRender();
+      return;
+    }
+    sdeState.recordedTrace = { ...rec, x: rec.x.subarray(0, n), y: rec.y.subarray(0, n), num_samples: n, duration_s: n * rec.dt };
+    state.showSimulated = true;
+    document.getElementById('chk-sim').checked = true;
+    recomputeRecordedEstimate();
+    if (recStatus) recStatus.textContent = `${rec.done ? 'Recorded' : 'Stopped at'} ${(n * rec.dt).toFixed(3)} s · ${(n / 1e3).toFixed(0)}k pts`;
+    recomputeAndRender();
+  };
+
+  const recordFrame = () => {
+    const rec = recording.rec;
+    if (!rec) return;
+    rec.step(recording.chunk);
+    if (recStatus) recStatus.textContent = `Recording ${(rec.count * rec.dt).toFixed(3)} / ${rec.duration_s.toFixed(2)} s`;
+    if (lastSpectra) {
+      const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
+      renderMonitor(lastSpectra, simDots, { skipSpectrogramPush: true });
+    }
+    if (rec.done) finishRecording();
+    else recording.frame = requestAnimationFrame(recordFrame);
+  };
+
   if (btnRecord) {
     btnRecord.addEventListener('click', () => {
-      btnRecord.disabled = true;
-      if (recStatus) recStatus.textContent = 'Recording...';
-      setTimeout(() => {
-        sdeState.recordedTrace = simulateFreeSpaceTraceJS(state.params, {
-          duration_s: sdeState.duration_s,
-          fs_Hz: sdeState.fs_Hz,
-          seed: (Date.now() & 0xffffff) || 2026,
-        });
-        state.showSimulated = true;
-        document.getElementById('chk-sim').checked = true;
-        recomputeRecordedEstimate();
-        if (recStatus) recStatus.textContent = `${(sdeState.recordedTrace.num_samples / 1e3).toFixed(0)}k pts`;
-        btnRecord.disabled = false;
-        recomputeAndRender();
-      }, 10);
+      if (recording.rec) return;
+      const rec = createFreeSpaceTraceRecorder(state.params, {
+        duration_s: sdeState.duration_s,
+        fs_Hz: sdeState.fs_Hz,
+        seed: (Date.now() & 0xffffff) || 2026,
+      });
+      recording.rec = rec;
+      // the recording runs over a few seconds of the wall clock, so that the trace can be watched
+      const wallSeconds = Math.min(6, Math.max(2, 20 * rec.duration_s));
+      recording.chunk = Math.max(1, Math.ceil(rec.num_samples / (60 * wallSeconds)));
+      setRecordingButtons(true);
+      // the time-trace plot comes into view on the monitor while recording
+      if (!workspace.isPanelVisible('traces')) {
+        if (!workspace.togglePanel('traces') && !workspace.activePanelIds().includes('traces')) workspace.ensureVisible('traces');
+        syncTraceTimer();
+      }
+      recording.frame = requestAnimationFrame(recordFrame);
     });
   }
+  if (btnStop) btnStop.addEventListener('click', finishRecording);
 
   const updateEstimate = () => {
     if (!sdeState.recordedTrace) return;

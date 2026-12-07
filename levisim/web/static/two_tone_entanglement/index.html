@@ -53,7 +53,7 @@
       <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
-      <span id="engine-badge" class="engine-badge">60 FPS JS</span>
+      <span id="engine-badge" class="engine-badge" title="Where the physics is computed. In browser: the lab's JavaScript port of levisim recomputes the spectra on every change of a control. Python levisim + browser: a local levisim server (python -m levisim.web.server) also computes them, and its results replace the browser's when they arrive. It is not a frame rate.">Physics: in browser</span>
       <button id="btn-drawer" class="pill-btn active">Controls</button>
     </div>
   </header>

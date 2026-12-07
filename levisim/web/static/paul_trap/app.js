@@ -207,7 +207,7 @@ async function detectPythonBackend() {
       const info = await res.json();
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('paul_trap')) {
         state.backendAvailable = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }

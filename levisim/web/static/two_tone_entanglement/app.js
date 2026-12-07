@@ -174,7 +174,7 @@ async function detectPythonBackend() {
       const info = await res.json();
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('two_tone_entanglement')) {
         state.backendAvailable = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }

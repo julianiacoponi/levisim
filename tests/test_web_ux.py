@@ -88,11 +88,12 @@ def test_tools_box_shows_hides_and_minimises_the_panels():
 
 
 def test_controls_drawer_can_be_minimised_to_its_title_bar():
-    """The drawer on the right folds to its title bar, and the 3D view then uses the whole width"""
+    """The drawer on the right folds to its title bar; the 3D view does not move when it does"""
     common = _read('shared', 'lab_common.js')
     assert "fold.className = 'drawer-fold';" in common
     assert "drawer.classList.toggle('minimised')" in common
-    assert "&& !drawer.classList.contains('minimised') && window.innerWidth > 900;" in common
+    view = common.split('const applyViewOffset = () => {')[1].split('};')[0]
+    assert 'minimised' not in view and 'collapsed' not in view and 'offsetWidth' not in view
     css = _read('shared', 'lab_ui.css')
     assert '.drawer.minimised .drawer-body { display: none; }' in css
     for lab in LABS:

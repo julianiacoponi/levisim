@@ -332,7 +332,7 @@ export class TwoToneEntanglementScene {
         const msg = stable
           ? (ent ? `ENTANGLED · E_N = ${tel.E_N.toFixed(3)}` : `Stable · Separable (E_N = 0)`)
           : `PARAMETRIC INSTABILITY (G_+ / G_− = ${this.currentParams.ratio.toFixed(2)})`;
-        this.warningSign.userData.setWarning(!stable, msg, t);
+        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G+ < G−)');
       }
     }
 
