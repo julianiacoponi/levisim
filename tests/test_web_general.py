@@ -1,6 +1,6 @@
 """Tests for shared levisim-web features: mobile UX, light/dark themes, Arial xmgrace, spectrogram,
-3D caution warning sign, clickable bench schematic sticker, data-ranged plot axes, and the plot
-workspace (tabs, free choice of plots, pop-out windows)."""
+3D caution warning sign, clickable bench schematic sticker, data-ranged plot axes, the plot
+workspace (tabs, free choice of plots, pop-out windows), and the furnished lab room around the table."""
 
 from pathlib import Path
 import json
@@ -360,3 +360,113 @@ def test_toolbar_and_panels_have_colour_zones():
     assert 'export function groupToolbarByZone(' in common and 'groupToolbarByZone();' in common
 
 
+def test_every_lab_is_furnished_by_the_shared_lab_room():
+    """All labs build the same room: buildDarkroomBackdrop adds shared/lab_room.js and themes it"""
+    room = (STATIC_DIR / 'shared' / 'lab_room.js').read_text(encoding='utf-8')
+    for name in ('export function buildLabSurroundings(', 'export const ROOM_TRIANGLE_BUDGET',
+                 'export const ROOM_KEEP_CLEAR', 'group.userData.applyTheme = (mode) =>'):
+        assert name in room, name
+    # merged per material, no shadows, small canvases
+    assert 'mergeGeometries(geos, false)' in room
+    assert 'o.castShadow = false; o.receiveShadow = false;' in room
+    for w, h in re.findall(r'makeCanvas\((\d+), (\d+)\)', room):
+        assert int(w) * int(h) <= 512 * 256
+    materials = (STATIC_DIR / 'shared' / 'optics_materials.js').read_text(encoding='utf-8')
+    backdrop = materials.split('export function buildDarkroomBackdrop(')[1].split('\n}\n')[0]
+    assert "import { buildLabSurroundings } from './lab_room.js';" in materials
+    assert 'const surroundings = buildLabSurroundings();' in backdrop
+    assert 'surroundings.userData.applyTheme(mode);' in backdrop
+    for lab in LABS:
+        scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+        assert 'this.backdrop = buildDarkroomBackdrop(this.scene);' in scene, lab
+
+
+def _three_dir():
+    """The `three` npm package: LEVISIM_THREE_DIR (as for the offline server), or ./node_modules"""
+    import os
+    for candidate in (os.environ.get('LEVISIM_THREE_DIR'), Path(__file__).resolve().parents[1] / 'node_modules' / 'three'):
+        if candidate and (Path(candidate) / 'build' / 'three.module.js').exists():
+            return Path(candidate)
+    return None
+
+
+def _bookmarks(lab):
+    scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+    block = re.search(r'_BOOKMARKS = \{(.*?)\n\};', scene, flags=re.S).group(1)
+    views = {}
+    for name, pos, target in re.findall(r'(\w+):\s*\{\s*pos:\s*\[([^\]]+)\],\s*target:\s*\[([^\]]+)\]', block):
+        views[name] = ([float(v) for v in pos.split(',')], [float(v) for v in target.split(',')])
+    fov = float(re.search(r'new THREE\.PerspectiveCamera\(\s*(\d+(?:\.\d+)?)', scene).group(1))
+    return views, fov
+
+
+def test_lab_room_keeps_to_its_budget_and_out_of_every_camera_view_of_the_experiment():
+    """The room adds few triangles, stands behind or beside the table, and hides nothing from any bookmark"""
+    three = _three_dir()
+    if shutil.which('node') is None or three is None:
+        pytest.skip('node or the three package (LEVISIM_THREE_DIR) not available')
+    views = {lab: _bookmarks(lab) for lab in LABS}
+    for lab, (bookmarks, _) in views.items():
+        assert 'bench' in bookmarks, lab
+    hooks = (
+        "export async function resolve(spec, ctx, next) {"
+        f" if (spec === 'three') return {{ url: {json.dumps((three / 'build' / 'three.module.js').as_uri())}, shortCircuit: true }};"
+        f" if (spec.startsWith('three/addons/')) return {{ url: {json.dumps((three / 'examples' / 'jsm').as_uri() + '/')} + spec.slice(13), shortCircuit: true }};"
+        " return next(spec, ctx); }"
+    )
+    room_url = json.dumps((STATIC_DIR / 'shared' / 'lab_room.js').as_uri())
+    out = _node(f"""
+    import {{ register }} from 'node:module';
+    register('data:text/javascript,' + encodeURIComponent({json.dumps(hooks)}));
+    const THREE = await import('three');
+    const R = await import({room_url});
+    const group = R.buildLabSurroundings();
+    group.updateMatrixWorld(true);
+    const meshes = []; group.traverse(o => {{ if (o.isMesh) meshes.push(o); }});
+    const material = meshes.find(m => m.material.name === 'room-door').material;
+    const dark = material.color.getHex(); group.userData.applyTheme('light');
+    const light = material.color.getHex(); group.userData.applyTheme('dark');
+    // targets: a grid over the monitor screen and over the volume above the table
+    const K = R.ROOM_KEEP_CLEAR, pts = [];
+    const [mx, my, mz] = K.monitor.centre, [mw, mh] = K.monitor.size;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 6; j++) pts.push(new THREE.Vector3(mx - mw / 2 + mw * i / 8, my - mh / 2 + mh * j / 6, mz));
+    const lo = K.experiment.min, hi = K.experiment.max;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 3; j++) for (let k = 0; k <= 6; k++)
+      pts.push(new THREE.Vector3(lo[0] + (hi[0] - lo[0]) * i / 8, lo[1] + (hi[1] - lo[1]) * j / 3, lo[2] + (hi[2] - lo[2]) * k / 6));
+    const views = {json.dumps(views)};
+    const rc = new THREE.Raycaster();
+    let rays = 0; const blocked = [];
+    for (const [lab, [bookmarks, fov]] of Object.entries(views)) {{
+      for (const [name, [pos, target]] of Object.entries(bookmarks)) {{
+        for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {{
+          const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 100);
+          cam.zoom = zoom; cam.position.set(...pos); cam.lookAt(new THREE.Vector3(...target));
+          cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+          const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+          for (const p of pts) {{
+            if (!frustum.containsPoint(p)) continue;
+            const dir = p.clone().sub(cam.position); const dist = dir.length();
+            rc.set(cam.position, dir.normalize()); rc.far = dist - 1e-3; rays++;
+            if (rc.intersectObjects(meshes, false).length) blocked.push([lab, name, aspect, zoom, p.toArray()]);
+          }}
+        }}
+      }}
+    }}
+    console.log(JSON.stringify({{ triangles: R.countTriangles(group), budget: R.ROOM_TRIANGLE_BUDGET, items: group.userData.items,
+      drawCalls: meshes.length, dark, light, rays, blocked: blocked.slice(0, 5), nBlocked: blocked.length }}));
+    """)
+    assert 2000 < out['triangles'] <= out['budget']
+    assert out['drawCalls'] <= 40
+    assert out['dark'] != out['light']
+    names = ' '.join(item['name'] for item in out['items'])
+    for word in ('rack', 'Whiteboard', 'shelf', 'Door', 'LASER ON', 'goggles', 'Cable tray', 'Turbo pump',
+                 'Gas cylinder', 'optical table', 'Ceiling'):
+        assert word in names, word
+    for item in out['items']:
+        lo, hi = item['min'], item['max']
+        behind = hi[2] < -6.0
+        beside = lo[0] > 10.0 or hi[0] < -10.0
+        overhead = lo[1] > 10.0
+        assert behind or beside or overhead, item['name']
+    assert out['rays'] > 1000
+    assert out['nBlocked'] == 0, out['blocked']
