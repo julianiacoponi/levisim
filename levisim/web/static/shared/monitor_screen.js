@@ -1211,10 +1211,12 @@ export function createBackStickers(width, height, halfDepth) {
   decal.position.set(0, 0.05, -halfDepth - 0.004);
   decal.renderOrder = 1;
   const canvas = typeof document !== 'undefined' && document.createElement ? document.createElement('canvas') : null;
-  const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
-  if (ctx) {
+  if (canvas) {
     canvas.width = STICKER_PX.width;
     canvas.height = STICKER_PX.height;
+  }
+  const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+  if (ctx) {
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
