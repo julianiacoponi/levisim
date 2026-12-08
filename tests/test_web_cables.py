@@ -33,7 +33,10 @@ ROOM = {
     ('wall:gland-right-3', 'backing-pump:power'),
     ('gas-regulator:outlet', 'turbo:vent'),
     ('turbo:foreline', 'backing-pump:inlet'),
-    ('turbo:inlet', 'test-chamber:port'),
+    ('vacuum-cross:test-line', 'test-chamber:port'),
+    ('vacuum-cross:main-line', 'vacuum-line:elbow-1-in'),
+    ('vacuum-line:elbow-1-out', 'vacuum-line:elbow-2-in'),
+    ('vacuum-line:elbow-2-out', 'under-table:valve'),
     ('fibre-launch:fc', 'fibre-meter:fc'),
 }
 

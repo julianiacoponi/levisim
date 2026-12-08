@@ -469,7 +469,8 @@ def test_lab_room_keeps_to_its_budget_and_out_of_every_camera_view_of_the_experi
         behind = hi[2] < -6.0
         beside = lo[0] > 10.0 or hi[0] < -10.0
         overhead = lo[1] > 10.0
-        assert behind or beside or overhead, item['name']
+        underneath = hi[1] <= -0.5          # under the table's top (the vacuum line to the experiment)
+        assert behind or beside or overhead or underneath, item['name']
     assert out['rays'] > 1000
     assert out['nBlocked'] == 0, out['blocked']
 

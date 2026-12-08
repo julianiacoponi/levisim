@@ -30,7 +30,7 @@ def test_room_sources_wire_the_whiteboards_ceiling_and_inbox():
     materials = (STATIC_DIR / 'shared' / 'optics_materials.js').read_text(encoding='utf-8')
     assert 'export function labKeyFromLocation()' in room
     assert 'export function buildLabSurroundings({ lab = labKeyFromLocation() } = {})' in room
-    assert "drawWhiteboard(canvas.getContext('2d'), lab)" in room
+    assert 'whiteboardFor(lab, (ctx) => drawWhiteboard(ctx, lab))' in room
     assert set(re.findall(r'^  (\w+): drawWhiteboard\w+,$', room, flags=re.M)) == set(LABS)
     assert 'export function installRoomHooks(scene, surroundings)' in room
     assert 'installRoomHooks(scene, surroundings);' in materials
