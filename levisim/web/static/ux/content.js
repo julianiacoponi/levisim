@@ -418,7 +418,7 @@ export const TOURS = {
       preset: 'prr8_4p', plots: ['motional', 'optical'], cam: 'bench',
       holds: (t) => t.is_stable && t.dimensions.length === 8,
       text: (t) => `Four particles with a comb of mechanical frequencies share the cavity mode. Their motions hybridise into collective modes; the slowest of them decays at ${n(-t.max_growth_rate)} s⁻¹.`,
-      tryIt: 'Load the 8-bead comb: one of its collective modes grows.',
+      tryIt: 'Load the 8-bead comb: sixteen collective modes now share the cavity, and every one of them still decays.',
     },
   ],
   paul_trap: [
