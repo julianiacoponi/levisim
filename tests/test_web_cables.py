@@ -1,4 +1,4 @@
-"""Every cable in the web labs' 3D scenes plugs into its ports.
+"""Every cable in the web labs' 3D scenes (and in the lab room around them) plugs into its ports.
 
 Each lab's real scene is built in node (tests/web_scene_harness.py). Every cable carries
 userData.cable = { from, to, curve, radius, ... } (shared/cables.js) and every connector a port
@@ -12,6 +12,7 @@ userData.cable = { from, to, curve, radius, ... } (shared/cables.js) and every c
   its maxSpan between two supports, or, hanging from a connector, for much longer than its fall
   (rigid lines, such as vacuum bellows, are exempt).
 
+The room around the table is the same in every lab, so its cables are checked in one (ROOM_LAB).
 The tests also list each lab's cables, so that one that goes missing is noticed, and check that every
 tube on the bench belongs to a tagged cable.
 """
@@ -22,7 +23,19 @@ import web_scene_harness as harness
 
 pytestmark = pytest.mark.skipif(not harness.available(), reason='needs node and the three npm package')
 
-ROOM = set()     # the lab room's cables, once it has ports
+ROOM = {
+    ('wall:gland-left-1', 'wall:gland-right-1'),
+    ('wall:gland-left-2', 'wall:gland-right-2'),
+    ('wall:gland-left-3', 'rack:entry-1'),
+    ('wall:gland-left-4', 'rack:entry-2'),
+    ('wall:gland-left-5', 'rack:entry-3'),
+    ('laser-lamp:conduit', 'wall:junction-box'),
+    ('wall:gland-right-3', 'backing-pump:power'),
+    ('gas-regulator:outlet', 'turbo:vent'),
+    ('turbo:foreline', 'backing-pump:inlet'),
+    ('turbo:inlet', 'test-chamber:port'),
+    ('fibre-launch:fc', 'fibre-meter:fc'),
+}
 
 EXPECTED = {
     'free_space_tweezer': {

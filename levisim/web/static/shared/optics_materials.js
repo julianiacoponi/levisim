@@ -425,11 +425,14 @@ export function buildDarkroomBackdrop(scene) {
   }
 
   // Acoustic panels on the stretch of back wall behind the monitor; the rest of the wall is
-  // furnished by buildLabSurroundings (rack, whiteboard, door, cable tray, vacuum cart ...).
+  // furnished by buildLabSurroundings (rack, whiteboard, door, cable tray, vacuum cart ...). Each
+  // column is split where the cable tray (y 6.29 to 6.51, see lab_room.js) passes in front of it.
   for (let i = 0; i < 3; i++) {
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.7, 5.8, 0.25), panelMat);
-    panel.position.set(1.6 + i * 2.8, 5.2, -12.2);
-    group.add(panel);
+    for (const [y0, y1] of [[2.3, 6.15], [6.65, 8.1]]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(2.7, y1 - y0, 0.25), panelMat);
+      panel.position.set(1.6 + i * 2.8, (y0 + y1) / 2, -12.2);
+      group.add(panel);
+    }
   }
 
   const surroundings = buildLabSurroundings();
