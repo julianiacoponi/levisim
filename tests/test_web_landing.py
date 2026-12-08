@@ -189,3 +189,12 @@ def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():
     for lab, card in _cards(page).items():
         chips = re.findall(r'<a class="paper kind-(\w+)" href="https://doi.org/([^"]+)"', card)
         assert sorted(doi for _, doi in chips) == sorted(r['doi'] for r in refs if lab in r['labs']), lab
+
+
+def test_paper_summaries_span_the_card_and_the_theme_button_has_the_labs_icons():
+    page = _page()
+    # the <details> of each paper fills its card instead of the narrow column of the key
+    assert 'ol.reflist details.more { grid-column: 1 / -1;' in page
+    # the theme button shows a moon (darkroom) or a sun (studio light), as in the labs
+    assert 'class="mode-btn icon-mode"' in page and 'Mode: Dark' not in page
+    assert "btn.innerHTML = light ? SUN : MOON;" in page

@@ -225,8 +225,6 @@ export function drawStickerSheet(ctx, W, H, title) {
   rr(ctx, 8, 8, W - 16, H - 16, 18);
   ctx.stroke();
   label(ctx, title, 34, 44, { size: 25, align: 'left', box: false, weight: 800 });
-  label(ctx, 'levisim', 34, H - 30, { size: 15, align: 'left', box: false, weight: 600, color: '#5b626c' });
-  label(ctx, 'click to enlarge', W - 34, H - 30, { size: 15, align: 'right', box: false, weight: 600, color: '#5b626c' });
 }
 
 /* ============================================================================
@@ -282,14 +280,14 @@ export function drawTweezerSchematic(ctx) {
   icon(ctx, 'photodiode', 742, 146, { h: 70, deg: 90 });
   label(ctx, 'Detector y', 742, 90);
 
-  wire(ctx, [[918, y], [962, y], [962, 470], [930, 470]]);
-  wire(ctx, [[770, 146], [990, 146], [990, 500], [930, 500]]);
+  wire(ctx, [[912, y], [962, y], [962, 470], [924, 470]]);
+  wire(ctx, [[762, 146], [990, 146], [990, 500], [924, 500]]);
   icon(ctx, 'spectrumAnalyser', 832, 486, { w: 190 });
   label(ctx, 'Spectrum analyser', 832, 548, { size: 18 });
-  wire(ctx, [[737, 486], [664, 486]]);
+  wire(ctx, [[738, 486], [656, 486]]);
   icon(ctx, 'servo', 630, 486, { h: 66 });
   label(ctx, 'Feedback', 630, 540, { size: 18 });
-  wire(ctx, [[597, 486], [530, 486], [530, y + 128]]);
+  wire(ctx, [[603, 486], [530, 486], [530, y + 118]]);
 }
 
 /** Particle positions along the cavity axis, and the drawing sizes that suit their number. */
@@ -359,8 +357,8 @@ export function drawCavitySchematic(ctx, W = 1024, H = 640, { num_traps = 2 } = 
   laserAt(ctx, 742, 474, -90, 'laser', 104, '#ff7a00');
   label(ctx, 'Local oscillator', 800, 534, { size: 18, align: 'left' });
 
-  wire(ctx, [[918, y], [950, y], [950, 396]]);
-  wire(ctx, [[770, 136], [990, 136], [990, 430], [982, 430]]);
+  wire(ctx, [[912, y], [950, y], [950, 400]]);
+  wire(ctx, [[762, 136], [990, 136], [990, 430], [979, 430]]);
   icon(ctx, 'difference', 950, 430, { h: 64 });
   label(ctx, 'Homodyne', 950, 486, { size: 18 });
 }
@@ -379,20 +377,20 @@ export function drawPaulSchematic(ctx) {
   const amber = '#e2a93b';
   const blue = '#6aa3e8';
   const rods = [[-62, -62, amber, '+'], [62, 62, amber, '+'], [62, -62, blue, '−'], [-62, 62, blue, '−']];
-  wire(ctx, [[368, 496], [cx - 62, 496], [cx - 62, y + 90]]);
+  wire(ctx, [[350, 496], [cx - 62, 496], [cx - 62, y + 87]]);
   for (const [dx, dy, col, sign] of rods) rod(ctx, cx + dx, y + dy, 26, { color: col, text: sign });
   sphere(ctx, cx, y, 11);
   label(ctx, 'rf quadrupole', cx, y - 178, { size: 19 });
 
   icon(ctx, 'signalGenerator', 190, 496, { h: 70 });
   label(ctx, 'rf source', 190, 552, { size: 18 });
-  wire(ctx, [[225, 496], [278, 496]]);
+  wire(ctx, [[222, 496], [289, 496]]);
   icon(ctx, 'hvAmplifier', 320, 496, { h: 76 });
   label(ctx, 'HV amplifier', 320, 552, { size: 18 });
 
   icon(ctx, 'photodiode', 866, y, { h: 70, flip: true });
   label(ctx, 'Detector', 868, y - 56);
-  wire(ctx, [[894, y], [930, y], [930, 446]]);
+  wire(ctx, [[888, y], [930, y], [930, 453]]);
   icon(ctx, 'spectrumAnalyser', 860, 492, { w: 190 });
   label(ctx, 'Spectrum analyser', 860, 554, { size: 18 });
 }
@@ -428,7 +426,7 @@ export function drawMagneticSchematic(ctx) {
 
   icon(ctx, 'photodiode', 866, y, { h: 70, flip: true });
   label(ctx, 'Detector', 868, y - 56);
-  wire(ctx, [[894, y], [930, y], [930, 446]]);
+  wire(ctx, [[888, y], [930, y], [930, 453]]);
   icon(ctx, 'spectrumAnalyser', 860, 492, { w: 190 });
   label(ctx, 'Spectrum analyser', 860, 554, { size: 18 });
 }
@@ -527,7 +525,7 @@ export function drawDarkFocusSchematic(ctx) {
 
   icon(ctx, 'photodiode', 890, y, { h: 70, flip: true });
   label(ctx, 'Quadrant detector', 880, y - 58, { size: 18 });
-  wire(ctx, [[918, y], [962, y], [962, 500], [930, 500]]);
+  wire(ctx, [[912, y], [962, y], [962, 500], [924, 500]]);
   icon(ctx, 'spectrumAnalyser', 832, 500, { w: 190 });
   label(ctx, 'Spectrum analyser', 832, 562, { size: 18 });
 

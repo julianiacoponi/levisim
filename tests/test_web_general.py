@@ -472,3 +472,15 @@ def test_lab_room_keeps_to_its_budget_and_out_of_every_camera_view_of_the_experi
         assert behind or beside or overhead, item['name']
     assert out['rays'] > 1000
     assert out['nBlocked'] == 0, out['blocked']
+
+
+def test_schematic_sheets_have_no_footer_text_and_wires_reach_their_devices():
+    text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
+    sheet = text.split('export function drawStickerSheet(')[1].split('\n}\n')[0]
+    assert "'click to enlarge'" not in sheet and "'levisim'" not in sheet
+    # the wire ends were measured against the drawn devices (each overlaps its device by 1-2 px)
+    for call in ('wire(ctx, [[912, y], [962, y], [962, 470], [924, 470]]);',
+                 'wire(ctx, [[603, 486], [530, 486], [530, y + 118]]);',
+                 'wire(ctx, [[350, 496], [cx - 62, 496], [cx - 62, y + 87]]);',
+                 'wire(ctx, [[222, 496], [289, 496]]);'):
+        assert call in text, call
