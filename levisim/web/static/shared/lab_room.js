@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { enableRichText } from './rich_text.js';
 
 /** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
 export const ROOM_FLOOR_Y = -4.2;
@@ -234,6 +235,7 @@ function drawRackFront(ctx, glow) {
 }
 
 function drawWhiteboard(ctx) {
+  enableRichText(ctx);   // 'Ω_z' is written with a real subscript
   const W = 512, H = 256;
   ctx.fillStyle = '#f7f8f8';
   ctx.fillRect(0, 0, W, H);
@@ -271,15 +273,16 @@ function drawWhiteboard(ctx) {
   ctx.fillText('γ', x0 + g + 6, half + 6);
   ctx.fillStyle = '#1d4ed8';
   ctx.fillText('Ω', ox + pw + 2, oy + 24);
-  ctx.fillText('Ωz', x0 - 12, oy + 24);
-  ctx.save(); ctx.translate(ox - 8, oy - ph / 2 + 30); ctx.rotate(-Math.PI / 2); ctx.fillText('Sxx(Ω)', 0, 0); ctx.restore();
+  ctx.fillText('Ω_z', x0 - 12, oy + 24);
+  ctx.save(); ctx.translate(ox - 8, oy - ph / 2 + 30); ctx.rotate(-Math.PI / 2); ctx.fillText('S_xx(Ω)', 0, 0); ctx.restore();
   // the formula and the cooling condition, in black and green
   ctx.fillStyle = '#111827';
+  ctx.font = HAND.replace('22px', '16px');
+  ctx.fillText('S_xx(Ω) ∝ γ / [(Ω_z² − Ω²)² + γ²Ω²]', 262, 52);
   ctx.font = HAND.replace('22px', '20px');
-  ctx.fillText('Sxx(Ω) ∝ γ / [(Ωz² − Ω²)² + γ²Ω²]', 268, 52);
-  ctx.fillText('Q = Ωz / γ', 300, 92);
+  ctx.fillText('Q = Ω_z / γ', 300, 92);
   ctx.fillStyle = '#047857';
-  ctx.fillText('cavity: Δ ≈ −Ωz  → cooling', 268, 140);
+  ctx.fillText('cavity: Δ ≈ −Ω_z  → cooling', 268, 140);
   // a sketch of the cavity with a trapped particle
   ctx.strokeStyle = '#111827';
   ctx.lineWidth = 2.5;
