@@ -231,7 +231,9 @@ for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {
 const monBox = new THREE.Box3().setFromObject(app.monitor.group).expandByScalar(-0.02);
 for (const o of solid) {
   if (within(o, app.monitor.group) || within(o, app.backdrop) || within(o, app.table)) continue;
-  if (o.geometry.type === 'TubeGeometry') continue;
+  // cables (their tubes and the plugs on their ends) plug into the monitor; see test_web_cables.py
+  let cable = false; for (let p = o; p; p = p.parent) if (p.userData.cable) cable = true;
+  if (cable || o.geometry.type === 'TubeGeometry') continue;
   if (new THREE.Box3().setFromObject(o).intersectsBox(monBox)) out.clashes.push(o.geometry.type);
 }
 console.log(JSON.stringify(out));

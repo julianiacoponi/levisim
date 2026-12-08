@@ -20,7 +20,6 @@ import {
   createBeamSegment,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createKinematicMirror,
   createLaserHead,
   createObjectiveBarrel,
@@ -28,11 +27,13 @@ import {
   createPhotodetector,
   createPostAssembly,
   createUHVChamber,
+  addChamberFeedthrough,
   createWarningSign,
   frontRightPropLayout,
   createWaveplateMount,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawTweezerSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
@@ -327,14 +328,17 @@ export class FreeSpaceTweezerScene {
     const pdY1 = new THREE.Vector3(6.25, Y, -1.90);
     const pdY2 = new THREE.Vector3(4.95, Y, -0.55);
 
-    this.scene.add(createPhotodetector(this.mats, pdX1, Math.PI));
+    // each detector's aperture (local -Z) faces the beam coming into it
+    const detX1 = createPhotodetector(this.mats, pdX1, Math.PI, { name: 'pd-x1' });
+    this.scene.add(detX1);
     this.scene.add(createPostAssembly(this.mats, pdX1.x, pdX1.z, Y - 0.36));
-    this.scene.add(createPhotodetector(this.mats, pdX2, Math.PI / 2));
+    this.scene.add(createPhotodetector(this.mats, pdX2, -Math.PI / 2, { name: 'pd-x2' }));
     this.scene.add(createPostAssembly(this.mats, pdX2.x, pdX2.z, Y - 0.36));
 
-    this.scene.add(createPhotodetector(this.mats, pdY1, Math.PI));
+    const detY1 = createPhotodetector(this.mats, pdY1, Math.PI, { name: 'pd-y1' });
+    this.scene.add(detY1);
     this.scene.add(createPostAssembly(this.mats, pdY1.x, pdY1.z, Y - 0.36));
-    this.scene.add(createPhotodetector(this.mats, pdY2, Math.PI / 2));
+    this.scene.add(createPhotodetector(this.mats, pdY2, -Math.PI / 2, { name: 'pd-y2' }));
     this.scene.add(createPostAssembly(this.mats, pdY2.x, pdY2.z, Y - 0.36));
 
     // 7. Cold-Damping Feedback / DAQ Amplifier Box (interactive diegetic for Γ_fb!)
@@ -354,6 +358,9 @@ export class FreeSpaceTweezerScene {
     const daqLed = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
     daqLed.position.set(-0.52, 0.14, 0.60);
     this.daqBox.add(daqLed);
+    // BNC outputs: the feedback drive to the electrodes (front) and a monitor copy (right side)
+    const daqOut = addJack(this.daqBox, this.mats.stainless, 'daq:out', [-0.05, -0.14, 0.59], [0, 0, 1]);
+    const daqMon = addJack(this.daqBox, this.mats.stainless, 'daq:monitor', [0.825, -0.14, -0.25], [1, 0, 0]);
     this.scene.add(this.daqBox);
 
     // 8. Laser Beam Paths across the entire optical bench
@@ -374,30 +381,33 @@ export class FreeSpaceTweezerScene {
     addBeam(m3Pos, pdY1, 0.044, 0.64);
     addBeam(dMirrorY, pdY2, 0.042, 0.58);
 
-    // 9. Braided Coaxial Cables routing signals to DAQ box & RF Spectrum Analyzer
-    const monBack = [2.4, 0.35, -3.5];
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdX1.x, Y, pdX1.z - 0.48], [3.35, 0.25, -2.55], [2.7, 0.08, -3.1], monBack,
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdY1.x, Y, pdY1.z - 0.48], [6.2, 0.22, -2.65], [4.5, 0.06, -3.2], [3.1, 0.35, -3.55],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [0.0, 0.42, -0.35], [-0.15, 0.12, -1.1], [-0.35, 0.32, -1.68],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [0.48, 0.36, -2.25], [1.2, 0.08, -2.95], [1.9, 0.32, -3.45],
-    ]));
-
-    // 10. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above optics line)
+    // 9. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above optics line)
     this.monitor = new SpectrumMonitor(this.mats, {
       position: new THREE.Vector3(2.45, 3.56, -4.30),
       rotationY: -0.18,
       width: 7.28,
       height: 4.68,
       theme: 'rf',
+      inputs: 3,
     });
     this.scene.add(this.monitor.group);
+
+    // 10. Coaxial cables, each from a BNC port to a BNC port, lying on the table in between: the
+    // two detectors and the feedback box to the analyser's inputs, the feedback box to the
+    // electrodes (through a feedthrough on the chamber's bottom flange)
+    const [in1, in2, in3] = this.monitor.inputs;
+    const R = restY();
+    const elecFeed = addChamberFeedthrough(this.mats, this.chamber, 'chamber:electrodes', -Math.PI / 2 - 0.2);
+    this.scene.add(createCable(this.mats, elecFeed, daqOut, { via: [[-0.39, R, -1.12]] }));
+    this.scene.add(createCable(this.mats, detX1.userData.out, in2, {
+      via: [...dropFrom(detX1.userData.out, 0), [3.9, R, -2.95], ...dropFrom(in2, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, detY1.userData.out, in1, {
+      via: [...dropFrom(detY1.userData.out, 0), [5.9, R, -3.1], ...dropFrom(in1, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, daqMon, in3, {
+      via: [...dropFrom(daqMon, 0), [1.4, R, -3.2], [3.3, R, -3.35], ...dropFrom(in3, 0, { reach: 0.1 }).reverse()],
+    }));
 
     // 11. Benchtop Stability Caution Sign + Clickable Laminated Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it

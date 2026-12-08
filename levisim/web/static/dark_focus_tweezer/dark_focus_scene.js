@@ -25,7 +25,6 @@ import {
   createBeamSegment,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createKinematicMirror,
   createLaserHead,
   createObjectiveBarrel,
@@ -37,6 +36,7 @@ import {
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawDarkFocusSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 import { bottleIntensityNorm } from './dark_focus_physics.js';
@@ -437,7 +437,8 @@ export class DarkFocusTweezerScene {
     this.scene.add(createPostAssembly(this.mats, polPos.x, polPos.z, Y - 0.50));
 
     const qpdPos = new THREE.Vector3(4.25, Y, RAIL_Z);
-    this.qpd = createPhotodetector(this.mats, qpdPos, -Math.PI / 2);
+    // aperture (local -Z) facing the collection objective, BNC output on the far side
+    this.qpd = createPhotodetector(this.mats, qpdPos, Math.PI / 2, { name: 'qpd' });
     this.scene.add(this.qpd);
     this.scene.add(createPostAssembly(this.mats, qpdPos.x, qpdPos.z, Y - 0.36));
 
@@ -465,15 +466,7 @@ export class DarkFocusTweezerScene {
     addBeam(mProbe1, new THREE.Vector3(-0.75, Y, RAIL_Z), 0.032, 0.30, true);
     addBeam(new THREE.Vector3(+1.02, Y, RAIL_Z), qpdPos, 0.038, 0.44, true);
 
-    // 13. Coax Cable from QPD to RF Spectrum Analyzer Monitor
-    this.scene.add(createCoaxCable(this.mats, [
-      [qpdPos.x + 0.35, Y, qpdPos.z],
-      [4.55, 0.16, -0.35],
-      [3.65, 0.10, -2.55],
-      [2.65, 0.35, -3.55],
-    ]));
-
-    // 14. In-Game Benchtop RF Spectrum Analyzer Monitor
+    // 13. In-Game Benchtop RF Spectrum Analyzer Monitor
     this.monitor = new SpectrumMonitor(this.mats, {
       position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18,
@@ -482,6 +475,12 @@ export class DarkFocusTweezerScene {
       theme: 'rf',
     });
     this.scene.add(this.monitor.group);
+
+    // 14. Coax cable from the QPD to the analyser, lying on the table
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, this.qpd.userData.out, in1, {
+      via: [...dropFrom(this.qpd.userData.out, 0), [5.3, restY(), -1.0], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // 15. Front-Right Stability Warning Sign + Clickable Schematic Sticker
     const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0 });

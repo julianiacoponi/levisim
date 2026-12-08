@@ -22,7 +22,6 @@ import {
   createBeamSegment,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createKinematicMirror,
   createObjectiveBarrel,
   createOpticalTable,
@@ -34,6 +33,7 @@ import {
   createWaveplateMount,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawCavitySchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
@@ -351,6 +351,9 @@ export class CoherentScatteringCavityScene {
     const eomLed = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 12), this.eomLedMat);
     eomLed.position.set(-0.55, 0.14, 0.47);
     this.eomGroup.add(eomLed);
+    // SMA drive from the driver (the base) to the electrodes on the end of the crystal
+    this.eomDriverOut = addJack(this.eomGroup, this.mats.stainless, 'eom-driver:out', [0.55, 0.31, -0.2], [0, 1, 0], { kind: 'sma', length: 0.05, radius: 0.025 });
+    this.eomCrystalIn = addJack(this.eomGroup, this.mats.stainless, 'eom:crystal', [0.105, 0.46, 0], [1, 0, 0], { kind: 'sma', length: 0.05, radius: 0.025 });
     this.scene.add(this.eomGroup);
 
     // 7. Pontin 2023 3D Mode-Orientation Eigenvector Overlay (follows particle 1 inside the cavity)
@@ -414,21 +417,13 @@ export class CoherentScatteringCavityScene {
     addBeam(bsPos, pd1Pos, 0.046, 0.70);
     addBeam(bsPos, pd2Pos, 0.046, 0.70);
 
-    this.scene.add(createPhotodetector(this.mats, pd1Pos, -Math.PI / 2));
+    // apertures (local -Z) facing the beam splitter, BNC outputs on the far side
+    const pd1 = createPhotodetector(this.mats, pd1Pos, Math.PI / 2, { name: 'pd-1' });
+    this.scene.add(pd1);
     this.scene.add(createPostAssembly(this.mats, pd1Pos.x, pd1Pos.z, CAV_Y - 0.36));
-    this.scene.add(createPhotodetector(this.mats, pd2Pos, Math.PI));
+    const pd2 = createPhotodetector(this.mats, pd2Pos, Math.PI, { name: 'pd-2' });
+    this.scene.add(pd2);
     this.scene.add(createPostAssembly(this.mats, pd2Pos.x, pd2Pos.z, CAV_Y - 0.36));
-
-    // Braided Coaxial Cables to Monitor & EOM
-    this.scene.add(createCoaxCable(this.mats, [
-      [pd1Pos.x + 0.48, CAV_Y, pd1Pos.z], [pd1Pos.x + 0.8, 0.28, -0.4], [4.6, 0.06, -2.5], [3.3, 0.42, -3.5],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pd2Pos.x, CAV_Y, pd2Pos.z - 0.48], [3.75, 0.32, -2.2], [2.95, 0.14, -3.5],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [-1.65, 0.25, 3.18], [-1.65, 0.08, 2.75], [-1.65, 0.25, 2.35],
-    ]));
 
     // 9. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above detection optics)
     this.monitor = new SpectrumMonitor(this.mats, {
@@ -437,8 +432,23 @@ export class CoherentScatteringCavityScene {
       width: 7.28,
       height: 4.68,
       theme: 'rf',
+      inputs: 2,
     });
     this.scene.add(this.monitor.group);
+
+    // Coaxial cables from the homodyne detectors to the analyser, lying on the table, and the
+    // short SMA lead from the EOM's driver to its crystal
+    const [in1, in2] = this.monitor.inputs;
+    const R = restY();
+    this.scene.add(createCable(this.mats, pd1.userData.out, in1, {
+      via: [...dropFrom(pd1.userData.out, 0), [7.0, R, -1.6], [6.2, R, -2.8], ...dropFrom(in1, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, pd2.userData.out, in2, {
+      via: [...dropFrom(pd2.userData.out, 0), [3.9, R, -2.9], ...dropFrom(in2, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, this.eomDriverOut, this.eomCrystalIn, {
+      radius: 0.022, via: [[0.55, 0.62, -0.12], [0.36, 0.66, 0]].map(p => this.eomGroup.localToWorld(new THREE.Vector3(...p))),
+    }));
 
     // 10. Benchtop Caution / Instability Warning Sign + Clickable Laminated Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it

@@ -19,15 +19,16 @@ import {
   createBeamSegment,
   createLaserHeadAt,
   createBenchSticker,
-  createCoaxCable,
   createOpticalTable,
   createPhotodetector,
   createPostAssembly,
   createUHVChamber,
+  addChamberFeedthrough,
   createWarningSign,
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawPaulSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
@@ -200,7 +201,9 @@ export class PaulTrapScene {
       radius: 0.042, opacity: 0.55, outerColor: 0x0ea5e9, coreColor: 0xbae6fd,
     }));
     const pdPos = new THREE.Vector3(TRAP_X + 4.5, TRAP_Y, TRAP_Z);
-    this.scene.add(createPhotodetector(this.mats, pdPos, -Math.PI / 2));
+    // aperture (local -Z) facing the probe laser, BNC output on the side, towards the back
+    const pd = createPhotodetector(this.mats, pdPos, Math.PI / 2, { name: 'pd', output: 'side' });
+    this.scene.add(pd);
     this.scene.add(createPostAssembly(this.mats, pdPos.x, pdPos.z, TRAP_Y - 0.36));
 
     // HV RF Helical Resonator Box (diegetic drag -> V_rf!)
@@ -216,22 +219,27 @@ export class PaulTrapScene {
     dial.rotation.x = Math.PI / 2;
     dial.position.set(0.32, 0.12, 0.72);
     this.rfBox.add(dial);
+    const rfOut = addJack(this.rfBox, this.mats.stainless, 'rf-resonator:out', [0.55, -0.5, 0.675], [0, 0, 1]);
     this.scene.add(this.rfBox);
-
-    // Coax cables
-    this.scene.add(createCoaxCable(this.mats, [
-      [-4.55, 1.1, 0.85], [-3.9, 0.3, 0.85], [-3.5, 1.65, 0.85],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdPos.x + 0.4, TRAP_Y, pdPos.z], [3.5, 0.3, -1.2], [2.8, 0.35, -3.5],
-    ]));
 
     // In-Game Benchtop RF Spectrum Analyzer Monitor
     this.monitor = new SpectrumMonitor(this.mats, {
       position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
+      firstInput: 2,
     });
     this.scene.add(this.monitor.group);
+
+    // Coax cables: the helical resonator's output to the rf feedthrough on the chamber's bottom
+    // flange, and the detector to the analyser, both lying on the table (the latter from the side of
+    // the detector, clear of the robot guide's spot to its right)
+    const R = restY();
+    const rfFeed = addChamberFeedthrough(this.mats, this.chamber, 'chamber:rf', 2.566);
+    this.scene.add(createCable(this.mats, rfOut, rfFeed, { via: [...dropFrom(rfOut, 0), [-4.25, R, 2.45]] }));
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, pd.userData.out, in1, {
+      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.6, R, -2.4], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // 3D Caution Sign + Clickable Table Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it

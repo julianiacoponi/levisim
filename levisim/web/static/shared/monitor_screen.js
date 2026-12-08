@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { addJack } from './cables.js';
 import { MAX_PANELS_PER_SCREEN, formatTick, linearTicks, resolvePanelAxes } from './plot_axes.js';
 import { enableRichText } from './rich_text.js';
 
@@ -89,6 +90,8 @@ export class SpectrumMonitor {
     width = 4.65,
     height = 3.0,
     theme = 'rf',
+    inputs = 1,
+    firstInput = 0,
   } = {}) {
     this.width = 1024;
     this.height = 640;
@@ -174,10 +177,13 @@ export class SpectrumMonitor {
     powerLed.position.set(width / 2 - 0.19, -height / 2 + 0.24, 0.20);
     this.group.add(powerLed);
 
-    const bncPort = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.14, 16), mats.stainless);
-    bncPort.rotation.x = Math.PI / 2;
-    bncPort.position.set(width / 2 - 0.62, -height / 2 + 0.12, 0.20);
-    this.group.add(bncPort);
+    // the BNC inputs along the bottom edge, from the right (from slot `firstInput` on): ports
+    // monitor:in1, monitor:in2 ... at the jacks' tips, for the cables from the detectors
+    this.inputs = [];
+    for (let i = 0; i < inputs; i++) {
+      this.inputs.push(addJack(this.group, mats.stainless, `monitor:in${i + 1}`,
+        [width / 2 - 0.62 - (firstInput + i) * 0.34, -height / 2 + 0.12, 0.13], [0, 0, 1], { length: 0.14, radius: 0.055, segments: 16 }));
+    }
 
     // Heavy machined stand resting on optical breadboard
     const standH = Math.max(0.3, position.y - height / 2);
