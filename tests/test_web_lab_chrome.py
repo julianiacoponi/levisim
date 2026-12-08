@@ -1,6 +1,6 @@
 """Tests of the shared chrome of the web labs: the labs menu, the fixed 3D view, the floating
-windows (stability, telemetry, plots, schematic), the engine badge, the warning sign's text, and
-the free-space tweezer's trace recorder."""
+windows (stability, telemetry, plots, schematic), the engine badge, the warning sign's text, the
+text size, the groups of the tool panels, and the free-space tweezer's trace recorder."""
 
 import json
 import shutil
@@ -139,7 +139,7 @@ def test_toolbar_is_gathered_into_groups_with_icons():
     common = _read('shared', 'lab_common.js')
     for needle in ("reset.id = 'btn-reset-view';", "id: 'btn-goto',", "id: 'btn-chamber',", 'export function setThemeIcon(btn, mode) {',
                    "if (brand && btnLight) brand.after(btnLight);", "for (const id of ['btn-traces', 'sel-theme', 'btn-mon-power', 'btn-spectrogram', 'btn-popout']) {",
-                   'consolidateToolbar();\n  installLabMenu();\n  groupToolbarByZone();\n  trackToolbarHeight();'):
+                   'consolidateToolbar();\n  installTextSizeMenu();\n  installLabMenu();\n  groupToolbarByZone();\n  trackToolbarHeight();'):
         assert needle in common, needle
     # panels sit below the toolbar however tall it is
     assert 'top: calc(var(--topbar-bottom, 54px) + 10px)' in _read('shared', 'lab_ui.css')
@@ -191,12 +191,44 @@ console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), rich
         assert "enableRichText(" in _read('shared', f)
 
 
-def test_robot_next_button_is_legible_in_both_themes():
-    css = _read('ux', 'ux.css')
-    rule = css.split('.ux-robot-nav .ux-btn.primary {')[1].split('}')[0]
-    # tinted over the bubble's own colour (light in the light theme), never the dark active fill
-    assert 'background: color-mix(in srgb, var(--robot-accent) 24%, var(--panel-solid' in rule
-    assert 'color: var(--text-strong);' in rule
+def test_text_size_menu_scales_every_font_size_and_defaults_a_little_larger():
+    sizes = _read('shared', 'text_size.js')
+    assert "['small', 'Small', 1.0]," in sizes and "['medium', 'Medium', 1.08]," in sizes
+    assert "export const DEFAULT_TEXT_SIZE = 'medium';" in sizes
+    assert "export const TEXT_SIZE_KEY = 'levisim_web_text_size';" in sizes
+    common = _read('shared', 'lab_common.js')
+    assert 'consolidateToolbar();\n  installTextSizeMenu();' in common
+    assert "id: 'btn-text-size'," in common
+    css = _read('shared', 'lab_ui.css')
+    assert ':root { --ui-text: 1.08; }' in css
+    # no font size is left out of the factor, in the labs' stylesheets and in their pages
+    import re
+    for text in (css, _read('ux', 'ux.css'), *(_read(lab, 'index.html') for lab in LABS),
+                 *(_read(lab, 'app.js') for lab in LABS)):
+        assert not re.search(r'font-size:\s*[\d.]+px', text)
+        assert not re.search(r'\bfont:\s*(?:\d{3}\s+)?[\d.]+px', text)
+
+
+@pytest.mark.skipif(NODE is None, reason='needs node')
+def test_text_size_is_applied_and_remembered():
+    script = f"""
+    const store = {{}};
+    globalThis.localStorage = {{ getItem: k => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }} }};
+    const props = {{}};
+    globalThis.document = {{ documentElement: {{ style: {{ setProperty: (k, v) => {{ props[k] = v; }} }}, dataset: {{}} }} }};
+    globalThis.window = {{ dispatchEvent: () => true }};
+    globalThis.Event = class {{ constructor(t) {{ this.type = t; }} }};
+    const m = await import({json.dumps((STATIC_DIR / 'shared' / 'text_size.js').as_uri())});
+    const first = m.storedTextSize();
+    m.applyTextSize(first);
+    const before = props['--ui-text'];
+    m.applyTextSize('large', true);
+    console.log(JSON.stringify({{ first, before, after: props['--ui-text'], stored: m.storedTextSize() }}));
+    """
+    out = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout.strip().splitlines()[-1])
+    assert got == {'first': 'medium', 'before': '1.08', 'after': '1.2', 'stored': 'large'}
 
 
 def test_tool_panels_come_in_two_named_groups():

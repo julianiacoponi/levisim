@@ -130,15 +130,15 @@ function renderPerTweezerControls() {
     const phiVal = state.params.phi_deg_list[i];
     const thVal = state.params.theta_deg_list[i];
     row.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:10.5px;margin-bottom:4px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:calc(10.5px * var(--ui-text, 1));margin-bottom:4px;">
         <span style="color:var(--text-strong);font-weight:700;">Tweezer ${i + 1}</span>
         <span style="color:var(--accent);" id="pt-lbl-${i}">φ=${phiVal.toFixed(0)}° · θ=${thVal.toFixed(0)}°</span>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center;">
-        <label style="font-size:10px;color:var(--muted);">φ<sub>${i + 1}</sub>
+        <label style="font-size:calc(10px * var(--ui-text, 1));color:var(--muted);">φ<sub>${i + 1}</sub>
           <input type="range" min="0" max="360" step="1" value="${phiVal}" data-pt-phi="${i}" style="width:100%;height:4px;accent-color:var(--accent);" />
         </label>
-        <label style="font-size:10px;color:var(--muted);">θ<sub>${i + 1}</sub>
+        <label style="font-size:calc(10px * var(--ui-text, 1));color:var(--muted);">θ<sub>${i + 1}</sub>
           <input type="range" min="5" max="85" step="1" value="${thVal}" data-pt-theta="${i}" style="width:100%;height:4px;accent-color:var(--emerald);" />
         </label>
       </div>

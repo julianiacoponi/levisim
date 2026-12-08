@@ -11,6 +11,7 @@ import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
 import { doiUrl, referencesFor } from './references.js';
+import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
 const DRAWER_MINIMISED_KEY = 'levisim_web_drawer_minimised';
@@ -199,6 +200,7 @@ export function installStatusWindows(sceneApp) {
 
 // Small inline icons for the toolbar (stroke icons that take the text colour)
 const ICON = {
+  text: '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M2.5 19 8 5h1.6l5.5 14M4.6 14h8.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.6 19l3.3-8.4h1l3.3 8.4M16.9 16h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   reset: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4 4v4.6h4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   sun: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></g></svg>',
   moon: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
@@ -214,6 +216,31 @@ export function setThemeIcon(btn, mode) {
   btn.title = light ? 'Studio light (click for the darkroom)' : 'Darkroom (click for studio light)';
   btn.setAttribute('aria-label', btn.title);
   btn.classList.add('icon-btn', 'theme-btn');
+}
+
+/** The "Aa" toolbar button: a menu of the text sizes, each shown at its own size. */
+export function installTextSizeMenu(root = document) {
+  if (root.getElementById && root.getElementById('btn-text-size')) return null;
+  applyTextSize(storedTextSize());
+  const btn = menuButton({
+    id: 'btn-text-size',
+    html: ICON.text,
+    title: 'Text size',
+    items: () => TEXT_SIZES.map(([key, name, scale]) => ({
+      label: key === DEFAULT_TEXT_SIZE ? `${name} (default)` : name,
+      scale,
+      active: key === storedTextSize(),
+      run: () => applyTextSize(key, true),
+    })),
+  });
+  btn.classList.add('icon-btn', 'text-size-btn');
+  btn.setAttribute('aria-label', 'Text size');
+  const theme = root.getElementById ? root.getElementById('btn-light-mode') : null;
+  const brand = root.querySelector('.topbar .brand');
+  if (theme) theme.after(btn);
+  else if (brand) brand.after(btn);
+  else return null;
+  return btn;
 }
 
 /** A toolbar button that opens a small menu; `items()` gives [{ label, sub?, active?, run }]. */
@@ -241,6 +268,7 @@ function menuButton({ id, html, title, items }) {
       const name = document.createElement('span');
       name.className = 'lab-nav-name';
       name.textContent = it.label;
+      if (it.scale) name.style.fontSize = `${(13 * it.scale).toFixed(1)}px`;
       a.append(name);
       if (it.sub) {
         const sub = document.createElement('span');
@@ -441,6 +469,7 @@ export function initSharedLabChrome(sceneApp, {
   // colour of the panel they belong to (lab_ui.css, "Colour zones")
   installSubscripts();
   consolidateToolbar();
+  installTextSizeMenu();
   installLabMenu();
   groupToolbarByZone();
   trackToolbarHeight();
