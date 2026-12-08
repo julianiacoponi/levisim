@@ -205,5 +205,11 @@ body.theme-light .ux-dock {
 .ux-robot-try { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
 .ux-robot-nav { display: flex; gap: 6px; margin-top: 10px; }
 .ux-robot-nav .ux-robot-skip { margin-right: auto; }
-.ux-robot-nav .ux-btn.primary { border-color: var(--robot-accent); color: var(--text-strong); }
+/* the Next button: tinted with the robot's colour over the bubble, so its text (the strongest text
+   colour of the theme) reads in light and in dark mode alike */
+.ux-robot-nav .ux-btn.primary {
+  background: color-mix(in srgb, var(--robot-accent) 24%, var(--panel-solid, #121b2b));
+  border-color: var(--robot-accent); color: var(--text-strong); font-weight: 700;
+}
+.ux-robot-nav .ux-btn.primary:hover { background: color-mix(in srgb, var(--robot-accent) 38%, var(--panel-solid, #121b2b)); }
 body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.18), 0 0 0 3px color-mix(in srgb, var(--robot-accent) 18%, transparent); }

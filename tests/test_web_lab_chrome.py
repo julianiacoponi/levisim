@@ -191,6 +191,14 @@ console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), rich
         assert "enableRichText(" in _read('shared', f)
 
 
+def test_robot_next_button_is_legible_in_both_themes():
+    css = _read('ux', 'ux.css')
+    rule = css.split('.ux-robot-nav .ux-btn.primary {')[1].split('}')[0]
+    # tinted over the bubble's own colour (light in the light theme), never the dark active fill
+    assert 'background: color-mix(in srgb, var(--robot-accent) 24%, var(--panel-solid' in rule
+    assert 'color: var(--text-strong);' in rule
+
+
 def test_dark_focus_lab_has_the_shared_chrome():
     app = _read('dark_focus_tweezer', 'app.js')
     assert "key: 'dark_focus_tweezer', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState," in app
