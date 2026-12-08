@@ -1,6 +1,6 @@
 /* Styles of the UX options (levisim/web/static/ux); colours come from the lab's own theme variables */
 .ux-dock {
-  position: fixed; left: 14px; top: 68px; bottom: 56px; width: 348px; z-index: 22;
+  position: fixed; left: 14px; top: calc(var(--topbar-bottom, 54px) + 12px); bottom: 56px; width: 348px; z-index: 22;
   display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overflow-x: hidden;
   pointer-events: none; scrollbar-width: thin;
 }

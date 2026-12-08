@@ -9,6 +9,8 @@
  */
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
+import { installSubscripts } from './rich_text.js';
+import { doiUrl, referencesFor } from './references.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
 const DRAWER_MINIMISED_KEY = 'levisim_web_drawer_minimised';
@@ -100,6 +102,12 @@ export function installLabMenu(root = document) {
   return { nav, menu, open, close };
 }
 
+/** Bottom edge of the toolbar in px (see trackToolbarHeight). */
+function toolbarBottom() {
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-bottom'));
+  return Number.isFinite(v) ? v : 54;
+}
+
 /** The lab's directory name (e.g. 'paul_trap'), from the page address. */
 function currentLabKey() {
   return (LABS.find(([dir]) => window.location.pathname.includes(`/${dir}/`)) || ['lab'])[0];
@@ -132,7 +140,7 @@ export function installStatusWindows(sceneApp) {
       id: 'stability-window',
       title: 'Stability',
       className: 'float-status float-stability',
-      rect: { top: 74, left: Math.max(380, Math.round(window.innerWidth / 2 - 160)), width: 320 },
+      rect: { top: toolbarBottom() + 12, left: Math.max(380, Math.round(window.innerWidth / 2 - 160)), width: 320 },
       storageKey: `levisim_window_stability_${lab}`,
       onToggle: (open) => { if (btn) btn.classList.toggle('active', open); },
     });
@@ -188,10 +196,205 @@ export function installStatusWindows(sceneApp) {
   return out;
 }
 
+// Small inline icons for the toolbar (stroke icons that take the text colour)
+const ICON = {
+  reset: '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4 4v4.6h4.6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M5.3 18.7 7 17M17 7l1.7-1.7"/></g></svg>',
+  moon: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M12 21s-6.5-6.1-6.5-11A6.5 6.5 0 0 1 18.5 10c0 4.9-6.5 11-6.5 11Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="10" r="2.3" fill="currentColor"/></svg>',
+  chamber: '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="12" r="2" fill="currentColor"/></svg>',
+};
+
+/** Sets the theme button's icon: a moon in the darkroom, a sun under studio light. */
+export function setThemeIcon(btn, mode) {
+  if (!btn) return;
+  const light = mode === 'light';
+  btn.innerHTML = light ? ICON.sun : ICON.moon;
+  btn.title = light ? 'Studio light (click for the darkroom)' : 'Darkroom (click for studio light)';
+  btn.setAttribute('aria-label', btn.title);
+  btn.classList.add('icon-btn', 'theme-btn');
+}
+
+/** A toolbar button that opens a small menu; `items()` gives [{ label, sub?, active?, run }]. */
+function menuButton({ id, html, title, items }) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = id;
+  btn.className = 'pill-btn tb-menu-btn';
+  btn.innerHTML = html;
+  btn.title = title;
+  btn.setAttribute('aria-haspopup', 'menu');
+  const menu = document.createElement('div');
+  menu.className = 'lab-nav-menu tb-menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+  document.body.appendChild(menu);
+  const close = () => { menu.hidden = true; btn.classList.remove('open'); };
+  const open = () => {
+    menu.textContent = '';
+    for (const it of items()) {
+      const a = document.createElement('button');
+      a.type = 'button';
+      a.className = 'lab-nav-item tb-menu-item' + (it.active ? ' current' : '');
+      a.setAttribute('role', 'menuitem');
+      const name = document.createElement('span');
+      name.className = 'lab-nav-name';
+      name.textContent = it.label;
+      a.append(name);
+      if (it.sub) {
+        const sub = document.createElement('span');
+        sub.className = 'lab-nav-line';
+        sub.textContent = it.sub;
+        a.append(sub);
+      }
+      a.addEventListener('click', () => { close(); it.run(); });
+      menu.append(a);
+    }
+    const r = btn.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 268))}px`;
+    menu.style.top = `${r.bottom + 6}px`;
+    menu.hidden = false;
+    btn.classList.add('open');
+  };
+  btn.addEventListener('click', (ev) => { ev.stopPropagation(); if (menu.hidden) open(); else close(); });
+  document.addEventListener('pointerdown', (ev) => { if (!menu.hidden && !menu.contains(ev.target) && !btn.contains(ev.target)) close(); });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+  window.addEventListener('resize', close);
+  return btn;
+}
+
+/**
+ * Gathers the toolbar into a few groups: the theme icon beside the title; the view (reset, a menu
+ * of places to look at, a menu of chamber modes, the schematic); the plots (one button: the plot
+ * windows hold the screen type, the monitor, the spectrogram and the traces); the status; the
+ * controls. The original buttons stay in the page, hidden, so every handler of the lab (and of
+ * the tool panels, which click them) keeps working.
+ */
+export function consolidateToolbar(root = document) {
+  const bar = root.querySelector('.topbar');
+  if (!bar || bar.dataset.consolidated) return;
+  bar.dataset.consolidated = '1';
+  const hidden = document.createElement('div');
+  hidden.className = 'toolbar-hidden';
+  hidden.hidden = true;
+  document.body.appendChild(hidden);
+
+  // the theme icon goes beside the title
+  const brand = bar.querySelector('.brand');
+  const btnLight = document.getElementById('btn-light-mode');
+  if (brand && btnLight) brand.after(btnLight);
+
+  // views: "Reset view" (the bench view) and a menu of the other places
+  const cams = Array.from(bar.querySelectorAll('[data-cam]'));
+  const home = cams.find(b => b.dataset.cam === 'bench') || cams[0];
+  const anchor = cams[0] || null;
+  const added = [];
+  if (home) {
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.id = 'btn-reset-view';
+    reset.className = 'pill-btn icon-text-btn';
+    reset.innerHTML = `${ICON.reset}<span>Reset view</span>`;
+    reset.title = 'Back to the view of the whole bench';
+    reset.addEventListener('click', () => home.click());
+    added.push(reset);
+  }
+  const places = cams.filter(b => b !== home);
+  if (places.length) {
+    added.push(menuButton({
+      id: 'btn-goto',
+      html: `${ICON.pin}<span>Go to ▾</span>`,
+      title: 'Look at a part of the experiment',
+      items: () => places.map(b => ({ label: b.textContent.trim(), active: b.classList.contains('active'), run: () => b.click() })),
+    }));
+  }
+  const selChamber = document.getElementById('sel-chamber');
+  if (selChamber) {
+    const label = () => (selChamber.selectedOptions[0] || {}).textContent || '';
+    const short = (t) => t.replace(/^Chamber:\s*/, '');
+    const chamberBtn = menuButton({
+      id: 'btn-chamber',
+      html: `${ICON.chamber}<span>Chamber ▾</span>`,
+      title: 'How the vacuum chamber is drawn',
+      items: () => Array.from(selChamber.options).map(o => ({
+        label: short(o.textContent),
+        active: o.value === selChamber.value,
+        run: () => { selChamber.value = o.value; selChamber.dispatchEvent(new Event('change', { bubbles: true })); },
+      })),
+    });
+    chamberBtn.title = `Vacuum chamber: ${short(label())}`;
+    selChamber.addEventListener('change', () => { chamberBtn.title = `Vacuum chamber: ${short(label())}`; });
+    added.push(chamberBtn);
+  }
+  if (anchor) for (const b of added) anchor.before(b);
+  for (const b of cams) hidden.appendChild(b);
+  if (selChamber) hidden.appendChild(selChamber);
+  // the plot settings live in the plot windows now
+  for (const id of ['btn-traces', 'sel-theme', 'btn-mon-power', 'btn-spectrogram', 'btn-popout']) {
+    const elm = document.getElementById(id);
+    if (elm) hidden.appendChild(elm);
+  }
+}
+
+/**
+ * Keeps the drawer and the tool column below the toolbar, however tall the toolbar is (it wraps
+ * onto more rows in a narrow window): its height is written to the CSS variable --topbar-bottom.
+ */
+export function trackToolbarHeight(root = document) {
+  const bar = root.querySelector('.topbar');
+  if (!bar) return;
+  const update = () => {
+    const r = bar.getBoundingClientRect();
+    document.documentElement.style.setProperty('--topbar-bottom', `${Math.ceil(r.bottom)}px`);
+  };
+  update();
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(update).observe(bar);
+  window.addEventListener('resize', update);
+}
+
+/** A "Papers" section at the end of the controls drawer: the lab's papers, with DOI links. */
+export function installReferences(lab = currentLabKey()) {
+  const drawer = document.getElementById('drawer') || document.getElementById('controls-drawer');
+  const body = drawer && drawer.querySelector('.drawer-body');
+  const refs = referencesFor(lab);
+  if (!body || !refs.length || body.querySelector('.papers-section')) return null;
+  const section = document.createElement('div');
+  section.className = 'section papers-section';
+  const title = document.createElement('div');
+  title.className = 'section-title';
+  title.textContent = 'Papers';
+  section.appendChild(title);
+  const list = document.createElement('ol');
+  list.className = 'papers-list';
+  for (const r of refs) {
+    const li = document.createElement('li');
+    const key = document.createElement('span');
+    key.className = 'paper-key';
+    key.textContent = r.key;
+    const what = document.createElement('span');
+    what.className = 'paper-title';
+    what.textContent = r.title;
+    const where = document.createElement('span');
+    where.className = 'paper-where';
+    where.textContent = `${r.authors}, ${r.journal}`;
+    const link = document.createElement('a');
+    link.className = 'paper-doi';
+    link.href = doiUrl(r.doi);
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = `doi:${r.doi}`;
+    li.append(key, what, where, link);
+    list.appendChild(li);
+  }
+  section.appendChild(list);
+  body.appendChild(section);
+  return section;
+}
+
 const TOOLBAR_ZONES = [
-  ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, [data-cam], #sel-chamber, #btn-schematic, #btn-light-mode')],
+  ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, #btn-reset-view, #btn-goto, #btn-chamber, [data-cam], #sel-chamber, #btn-schematic')],
   ['zone-status', '', (el) => el.matches('#stability-pill, #engine-badge')],
-  ['zone-plots', 'Plots', (el) => el.matches('#btn-plots, #btn-traces, #sel-theme, #btn-mon-power, #btn-spectrogram, #btn-popout')],
+  ['zone-plots', '', (el) => el.matches('#btn-plots, #btn-traces, #sel-theme, #btn-mon-power, #btn-spectrogram, #btn-popout')],
   ['zone-controls', '', (el) => el.matches('#btn-drawer')],
 ];
 
@@ -235,8 +438,11 @@ export function initSharedLabChrome(sceneApp, {
   // 0. The labs menu (back to all labs, or to another lab), then the colour zones of the toolbar:
   // the buttons are gathered into labelled clusters (view, status, plots, controls) that take the
   // colour of the panel they belong to (lab_ui.css, "Colour zones")
+  installSubscripts();
+  consolidateToolbar();
   installLabMenu();
   groupToolbarByZone();
+  trackToolbarHeight();
   const drawer = document.getElementById('drawer') || document.getElementById('controls-drawer');
   const btnDrawer = document.getElementById('btn-drawer');
 
@@ -311,10 +517,7 @@ export function initSharedLabChrome(sceneApp, {
   const applyMode = (mode) => {
     const isLight = mode === 'light';
     document.body.classList.toggle('theme-light', isLight);
-    if (btnLight) {
-      btnLight.textContent = isLight ? 'Mode: Light' : 'Mode: Dark';
-      btnLight.classList.toggle('active', isLight);
-    }
+    setThemeIcon(btnLight, mode);
     applyLabThemeToScene(sceneApp, mode);
     if (!screenChosenByUser && selTheme) {
       if (isLight && selTheme.value === 'rf') setScreen('xmgrace');
@@ -377,6 +580,7 @@ export function initSharedLabChrome(sceneApp, {
   // 4. The stability state and the telemetry, each in a window of its own, apart from the plots and
   // the controls
   const statusWindows = installStatusWindows(sceneApp);
+  installReferences();
 
   return {
     statusWindows,

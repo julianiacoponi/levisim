@@ -32,9 +32,9 @@ const PRESETS = {
 
 // Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
 const PLOT_CATALOG = [
-  { id: 'psd', label: 'Motion spectra Sxx, Syy, Szz', short: 'Spectra' },
+  { id: 'psd', label: 'Motion spectra S_xx, S_yy, S_zz', short: 'Spectra' },
   { id: 'mathieu', label: 'Mathieu stability diagram', short: 'Mathieu' },
-  { id: 'secular', label: 'Secular spectra (zoom on Ωx, Ωy, Ωz)', short: 'Secular zoom' },
+  { id: 'secular', label: 'Secular spectra (zoom on Ω_x, Ω_y, Ω_z)', short: 'Secular zoom' },
 ];
 const DEFAULT_TABS = [{ panels: ['psd', 'mathieu'] }, { panels: ['secular'] }];
 
@@ -54,9 +54,9 @@ function buildPanels(spectra) {
   const tel = spectra.telemetry;
   const panels = {};
   const refs = [
-    { x: tel.fx_kHz, label: 'Ωx' },
-    { x: tel.fy_kHz, label: 'Ωy' },
-    { x: tel.fz_kHz, label: 'Ωz' },
+    { x: tel.fx_kHz, label: 'Ω_x' },
+    { x: tel.fy_kHz, label: 'Ω_y' },
+    { x: tel.fz_kHz, label: 'Ω_z' },
     { x: tel.f_rf_kHz, label: 'Ω_rf' },
   ];
   const series = [

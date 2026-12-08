@@ -258,8 +258,8 @@ export class TwoToneEntanglementScene {
 
     this.diegetic.register({
       object: this.monitor.group,
-      title: 'In-Game Entanglement Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      title: 'Entanglement analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -332,7 +332,7 @@ export class TwoToneEntanglementScene {
         const msg = stable
           ? (ent ? `ENTANGLED · E_N = ${tel.E_N.toFixed(3)}` : `Stable · Separable (E_N = 0)`)
           : `PARAMETRIC INSTABILITY (G_+ / G_− = ${this.currentParams.ratio.toFixed(2)})`;
-        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G+ < G−)');
+        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G_+ < G_−)');
       }
     }
 

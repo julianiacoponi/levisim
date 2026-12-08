@@ -17,11 +17,11 @@ import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   prr6_pos: {
-    label: 'PRR 6 (+45°)',
+    label: 'Gosling 2024 (+45°)',
     params: { ...DEFAULT_TWEEZER_PARAMS, psi_deg: 45, beta: Math.SQRT2, photon_recoil: false },
   },
   prr6_neg: {
-    label: 'PRR 6 (−45°)',
+    label: 'Gosling 2024 (−45°)',
     params: { ...DEFAULT_TWEEZER_PARAMS, psi_deg: -45, beta: Math.SQRT2, photon_recoil: false },
   },
   thermal: {
@@ -40,8 +40,8 @@ const PRESETS = {
 
 // Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
 const PLOT_CATALOG = [
-  { id: 'psd', label: 'Motional spectra Sxx, Syy, Szz', short: 'Motional' },
-  { id: 'cross', label: 'Cross-spectra Cxy, Qxy', short: 'Cxy' },
+  { id: 'psd', label: 'Motional spectra S_xx, S_yy, S_zz', short: 'Motional' },
+  { id: 'cross', label: 'Cross-spectra C_xy, Q_xy', short: 'Cxy' },
   { id: 'optical', label: 'Detector spectra (shot-noise units)', short: 'Optical' },
   { id: 'traces', label: 'Live time traces x(t), y(t)', short: 'Traces' },
 ];
@@ -228,9 +228,9 @@ function buildPanels(spectra, simDots) {
   const tel = spectra.telemetry;
   const p = state.params;
   const refs = [
-    { x: tel.fz_kHz, label: 'Ωz' },
-    { x: tel.fy_kHz, label: 'Ωy' },
-    { x: tel.fx_kHz, label: 'Ωx' },
+    { x: tel.fz_kHz, label: 'Ω_z' },
+    { x: tel.fy_kHz, label: 'Ω_y' },
+    { x: tel.fx_kHz, label: 'Ω_x' },
   ];
   const panels = {};
 
@@ -325,8 +325,8 @@ function buildBase(spectra) {
     statusText: engineTag,
     statusColor: spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981',
     footer:
-      `Ωx=${tel.fx_kHz.toFixed(1)} kHz  Ωy=${tel.fy_kHz.toFixed(1)} kHz  Ωz=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
-      `Teff,x=${tel.T_eff_x_K.toFixed(2)} K  Teff,y=${tel.T_eff_y_K.toFixed(2)} K  |  γxy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${tel.z_eq_nm.toFixed(1)} nm`,
+      `Ω_x=${tel.fx_kHz.toFixed(1)} kHz  Ω_y=${tel.fy_kHz.toFixed(1)} kHz  Ω_z=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
+      `T_{eff,x}=${tel.T_eff_x_K.toFixed(2)} K  T_{eff,y}=${tel.T_eff_y_K.toFixed(2)} K  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${tel.z_eq_nm.toFixed(1)} nm`,
   };
 }
 

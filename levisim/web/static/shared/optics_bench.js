@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { drawStickerSheet } from './schematics.js';
+import { enableRichText } from './rich_text.js';
 
 /**
  * Creates a beveled optical breadboard table with M6 hole grid on top.
@@ -638,7 +639,7 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 256;
-  const ctx = canvas.getContext('2d');
+  const ctx = enableRichText(canvas.getContext('2d'));
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
@@ -827,7 +828,7 @@ export function createBenchSticker(mats, {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 640;
-  const ctx = canvas.getContext('2d');
+  const ctx = enableRichText(canvas.getContext('2d'));
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -879,7 +880,7 @@ export function createBenchSticker(mats, {
     if (!targetCanvas) return;
     targetCanvas.width = canvas.width;
     targetCanvas.height = canvas.height;
-    targetCanvas.getContext('2d').drawImage(canvas, 0, 0);
+    enableRichText(targetCanvas.getContext('2d')).drawImage(canvas, 0, 0);
   };
 
   return g;

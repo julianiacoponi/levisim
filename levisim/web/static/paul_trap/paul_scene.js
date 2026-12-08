@@ -276,8 +276,8 @@ export class PaulTrapScene {
 
     this.diegetic.register({
       object: this.monitor.group,
-      title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });

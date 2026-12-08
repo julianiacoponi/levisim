@@ -91,7 +91,7 @@ const PRESETS = {
 
 // Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
 const PLOT_CATALOG = [
-  { id: 'psd', label: 'Motion spectra Sxx, Syy, Szz', short: 'Spectra' },
+  { id: 'psd', label: 'Motion spectra S_xx, S_yy, S_zz', short: 'Spectra' },
   { id: 'potential', label: 'Potential well U(y)', short: 'Potential' },
   { id: 'field', label: 'Field magnitude |B|(y)', short: 'Field' },
 ];
@@ -121,8 +121,8 @@ function buildPanels(spectra) {
   const panels = {};
 
   const refs = distinctZ
-    ? [{ x: tel.fz_Hz, label: 'Ωz' }, { x: tel.fx_Hz, label: 'Ωx' }, { x: tel.fy_Hz, label: 'Ωy' }]
-    : [{ x: tel.fx_Hz, label: 'Ωx,z' }, { x: tel.fy_Hz, label: 'Ωy' }];
+    ? [{ x: tel.fz_Hz, label: 'Ω_z' }, { x: tel.fx_Hz, label: 'Ω_x' }, { x: tel.fy_Hz, label: 'Ω_y' }]
+    : [{ x: tel.fx_Hz, label: 'Ω_{x,z}' }, { x: tel.fy_Hz, label: 'Ω_y' }];
   const psdSeries = [
     { ys: spectra.Sxx, label: distinctZ ? 'Sxx (transverse)' : 'Sxx = Szz', colorIndex: 0, fill: true },
     { ys: spectra.Syy, label: 'Syy (vertical)', colorIndex: 1 },

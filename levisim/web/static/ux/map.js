@@ -3,6 +3,7 @@
 import { MAPS } from './content.js';
 import { control, controlRange, dockPanel, el, fmt, isLight, onUpdate, setControl, telemetry } from './core.js';
 import { linearTicks } from '../shared/plot_axes.js';
+import { enableRichText } from '../shared/rich_text.js';
 
 const NX = 44;
 const NY = 30;
@@ -48,7 +49,7 @@ export function attach(lab) {
   canvas.width = Math.round(CSS_W * dpr);
   canvas.height = Math.round(CSS_H * dpr);
   canvas.style.aspectRatio = `${CSS_W} / ${CSS_H}`;
-  const ctx = canvas.getContext('2d');
+  const ctx = enableRichText(canvas.getContext('2d'));
 
   const view = {
     def: maps[0],
