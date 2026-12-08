@@ -220,3 +220,34 @@ body.theme-light .ux-dock {
 }
 .ux-robot-nav .ux-btn.primary:hover { background: color-mix(in srgb, var(--robot-accent) 38%, var(--panel-solid, #121b2b)); }
 body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.18), 0 0 0 3px color-mix(in srgb, var(--robot-accent) 18%, transparent); }
+
+/* Robot guide, opening lines: ← and → between what the robot says on arrival */
+.ux-robot-bubble[data-mode="hello"] .ux-robot-nav .ux-btn.primary,
+.ux-robot-bubble[data-mode="job"] .ux-robot-nav .ux-btn.primary { margin-left: auto; }
+.ux-robot-bubble[data-mode="hello"] .ux-robot-nav .ux-btn,
+.ux-robot-bubble[data-mode="job"] .ux-robot-nav .ux-btn,
+.ux-robot-bubble[data-mode="invite"] .ux-robot-nav .ux-btn:first-child { min-width: 38px; font-size: calc(13px * var(--ui-text, 1)); }
+
+/* The robot shelf: what clicking one of its robots offers */
+.ux-shelf-menu {
+  --robot-accent: var(--accent);
+  position: fixed; left: 0; top: 0; z-index: 31; width: 250px; max-width: calc(100vw - 24px);
+  display: none; padding: 10px 12px 12px; border-radius: 12px;
+  background: var(--panel-solid, var(--panel)); color: var(--text); font-family: var(--sans);
+  font-size: calc(12.5px * var(--ui-text, 1)); line-height: 1.45;
+  border: 1.5px solid var(--robot-accent); box-shadow: var(--shadow);
+}
+.ux-shelf-menu.open { display: block; animation: ux-robot-pop 0.18s ease-out; }
+.ux-shelf-name { font-weight: 700; font-size: calc(11px * var(--ui-text, 1)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--robot-accent); }
+.ux-shelf-lab { color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); margin: 2px 0 8px; }
+.ux-shelf-menu .ux-shelf-item {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 6px; text-align: left; text-decoration: none;
+  font-size: calc(12px * var(--ui-text, 1));
+}
+.ux-shelf-menu .ux-shelf-item.primary {
+  background: color-mix(in srgb, var(--robot-accent) 20%, var(--panel-solid, var(--panel)));
+  border-color: var(--robot-accent); color: var(--text-strong, var(--text));
+}
+body.theme-light .ux-shelf-menu .ux-shelf-item.primary {
+  background: color-mix(in srgb, var(--robot-accent) 16%, #ffffff); color: #111827;
+}
