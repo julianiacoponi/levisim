@@ -287,7 +287,8 @@ function stringRope(mesh, a, b) {
 
 /**
  * The parachute's pose after landing, at time w (s) since touch-down, in the robot's own frame:
- * { pos, tilt, flat, size, spin } of the canopy (tilt about the robot's x, so that it lies behind it).
+ * { pos, tilt, flat, size, spin } of the canopy (tilt about the robot's x: it settles a little tipped back,
+ * a flattened dome on the table behind the robot).
  */
 export function parachutePose(w, height, pack) {
   const up = new THREE.Vector3(0, height + 1.1, 0);
@@ -297,16 +298,16 @@ export function parachutePose(w, height, pack) {
     const k = smooth(w / FOLD_S);
     const pos = up.clone().lerp(down, k);
     pos.y += 0.35 * Math.sin(Math.PI * k);   // it billows once as it goes
-    return { pos, tilt: -1.25 * k, flat: 0.55 - 0.43 * k, size: 1 - 0.15 * k, spin: 0 };
+    return { pos, tilt: -0.4 * k, flat: 0.55 - 0.43 * k, size: 1 - 0.15 * k, spin: 0 };
   }
   if (w < REEL_S) {
     const k = (w - FOLD_S) / (REEL_S - FOLD_S);
-    return { pos: down.clone(), tilt: -1.25, flat: 0.12 + 0.02 * Math.sin(6 * Math.PI * k), size: 0.85, spin: 0 };
+    return { pos: down.clone(), tilt: -0.4, flat: 0.12 + 0.02 * Math.sin(6 * Math.PI * k), size: 0.85, spin: 0 };
   }
   const k = smooth((w - REEL_S) / (PARACHUTE_S - REEL_S));
   const pos = down.clone().lerp(bag, k);
   pos.y += 0.5 * Math.sin(Math.PI * k);   // up over its back, and in
-  return { pos, tilt: -1.25 * (1 - k), flat: 0.12, size: Math.max(0.02, 0.85 * (1 - k)), spin: 5 * Math.PI * k };
+  return { pos, tilt: -0.4 * (1 - k), flat: 0.12, size: Math.max(0.02, 0.85 * (1 - k)), spin: 5 * Math.PI * k };
 }
 
 /** Throw-away props of a journey (parachute, crane cables), as children of the robot. */
