@@ -17,7 +17,7 @@ NODE = shutil.which('node')
 NPM = shutil.which('npm')
 THREE_VERSION = '0.187.0'
 TRIANGLE_BUDGET = 6000
-ROBOTS = ('goggleBot', 'gantryBot', 'dewarBot', 'spiderBot')
+ROBOTS = ('goggleBot', 'gantryBot', 'dewarBot', 'spiderBot', 'twinToneBot')
 
 
 @pytest.fixture(scope='module')
@@ -58,7 +58,8 @@ for (const [key, build] of Object.entries(LAB_ROBOTS)) {
     finite = finite && [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z].every(Number.isFinite);
     minY = Math.min(minY, b.min.y); maxY = Math.max(maxY, b.max.y);
   });
-  out[key] = { name: g.userData.robotName, ticks, triangles: countTriangles(g), minY, maxY, finite };
+  out[key] = { name: g.userData.robotName, ticks, triangles: countTriangles(g), minY, maxY, finite,
+    state: typeof g.userData.state === 'object' && g.userData.state !== null };
 }
 console.log(JSON.stringify(out));
 """
@@ -73,14 +74,15 @@ def test_robot_builders_build_animate_and_fit_the_budget(robot_dir):
     for key, robot in report.items():
         assert robot['name'], key
         assert robot['ticks'], key
-        assert robot['finite'], key
+        assert robot['finite'] and robot['state'], key
         assert 0 < robot['triangles'] < TRIANGLE_BUDGET, (key, robot['triangles'])
         # Standing on y = 0 (a foot's screw thread may dip into a table hole) and 1 to 2.6 units tall
         assert -0.15 < robot['minY'] < 0.05, (key, robot['minY'])
         assert 1.0 < robot['maxY'] < 2.7, (key, robot['maxY'])
 
 
-def test_robots_are_not_wired_into_any_lab_yet():
-    """The robots are offered for choosing; no lab imports them until one is picked"""
-    for lab_app in STATIC_DIR.glob('*/app.js'):
-        assert 'lab_robots.js' not in lab_app.read_text(encoding='utf-8'), lab_app.parent.name
+def test_robots_reach_the_labs_only_through_the_robot_guide():
+    """No lab's own code imports the robots: they come in through the Robot guide option alone"""
+    for path in list(STATIC_DIR.glob('*/app.js')) + list(STATIC_DIR.glob('*/*_scene.js')):
+        assert 'lab_robots.js' not in path.read_text(encoding='utf-8'), path
+    assert "from '../shared/lab_robots.js'" in (STATIC_DIR / 'ux' / 'robot.js').read_text(encoding='utf-8')
