@@ -2,16 +2,16 @@
 # notebooks/ or levisim/. One path per line, relative to notebooks/, optionally followed by a
 # per-notebook time limit in seconds (default 600). Blank lines and # comments are ignored.
 #
-# The list holds the tutorial and paper-reproduction notebooks and every research or archive notebook
-# that runs in about half a minute or less, with their animation/size flags at the committed (quick)
-# settings. The bracketed times are the in-process execution times measured in Nov 2026 on an
-# 8-core laptop that was also running other work (starting a kernel and importing levisim add a few
-# seconds per notebook); a GitHub runner is slower, so each limit leaves a wide margin. Not listed, because
-# they take about a minute or more: showcase/many_particles_one_cavity (~80 s),
-# archive/mechanical_mode_comb/{supp_info_figures (~60 s), unequal_couplings_supp_info (~80 s)},
-# cavity_theory/mechanical_mode_comb/plot_vertical_stack_varying_1_parameter (~40 s),
-# cavity_theory/phase_dependence/{visualise_noise_vectors (~80 s), zoo_of_phase_dependent_functions (~50 s)}
-# and optics_and_simulation/focussing_optics_plots (~60 s).
+# The list holds every gallery notebook (all 6 tutorials, the showcase notebook, and all 20 paper
+# reproductions) plus every research or archive notebook that runs in about half a minute or less
+# with its committed (quick) flags (46 of 52 notebooks). The bracketed times are the in-process
+# execution times measured on a laptop (starting a kernel and importing levisim add a few seconds
+# per notebook); a GitHub runner is slower, so each limit leaves a wide margin. Not listed, because
+# they are slower research/archive sweeps (~1-4 min each):
+# archive/comb/{supp_info_figures (~60 s), unequal_couplings_supp_info (~80 s)},
+# cavity/comb/plot_vertical_stack_varying_1_parameter (~40 s),
+# cavity/phases/{visualise_noise_vectors (~80 s), zoo_of_phase_dependent_functions (~50 s)}
+# and optics/focussing_optics_plots (~60 s).
 
 # tutorials
 tutorials/01_quickstart_cavity_spectra.ipynb         180   # [3 s]
@@ -21,39 +21,42 @@ tutorials/04_two_tone_entanglement.ipynb             180   # [6 s]
 tutorials/05_derangements_and_hybridisation.ipynb    180   # [4 s]
 tutorials/06_parameter_sweeps.ipynb                  180   # [2 s]
 
+# showcase
+showcase/many_particles_one_cavity.ipynb             600   # [80 s]
+
 # paper reproductions — cavity optomechanics
-papers/cavity_optomechanics/2020_delic_ground_state_cooling_science.ipynb                            180   # [1 s]
-papers/cavity_optomechanics/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb             180   # [3 s]
-papers/cavity_optomechanics/2023_pontin_six_dof_cavity_cooling_nat_phys.ipynb                        300   # [20 s with numba]
-papers/cavity_optomechanics/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb      180   # [1 s]
-papers/cavity_optomechanics/2025_pontin_strong_coupling_dark_modes_prl.ipynb                         300   # [57 s]
-papers/cavity_optomechanics/2026_pontin_optical_squeezing_ground_state_pra.ipynb                     180   # [2 s]
-papers/cavity_optomechanics/2026_deplano_stationary_entanglement_optical_field_science.ipynb         180   # [7 s]
+papers/cavity/2020_delic_ground_state_cooling_science.ipynb                            180   # [1 s]
+papers/cavity/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb             180   # [3 s]
+papers/cavity/2023_pontin_six_dof_cavity_cooling_nat_phys.ipynb                        300   # [20 s with numba]
+papers/cavity/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb      180   # [1 s]
+papers/cavity/2025_pontin_strong_coupling_dark_modes_prl.ipynb                         300   # [57 s]
+papers/cavity/2026_pontin_optical_squeezing_ground_state_pra.ipynb                     180   # [2 s]
+papers/cavity/2026_deplano_stationary_entanglement_optical_field_science.ipynb         180   # [7 s]
 
 # paper reproductions — rotation and libration
-papers/rotation_and_libration/2016_hoang_torsional_optomechanics_prl.ipynb                           180   # [10 s with numba]
-papers/rotation_and_libration/2018_reimann_ghz_rotation_prl.ipynb                                    180   # [3 s with numba]
-papers/rotation_and_libration/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb         600   # [80 s with numba]
-papers/rotation_and_libration/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb               600   # [90 s with numba]
-papers/rotation_and_libration/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb             600   # [130 s with numba]
+papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb                           180   # [10 s with numba]
+papers/rotation/2018_reimann_ghz_rotation_prl.ipynb                                    180   # [3 s with numba]
+papers/rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb         600   # [80 s with numba]
+papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb               600   # [90 s with numba]
+papers/rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb             600   # [130 s with numba]
 
 # paper reproductions — optical binding
-papers/optical_binding/2022_rieser_tunable_optical_binding_science.ipynb                             180   # [6-8 s]
-papers/optical_binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb                 900   # [10-15 s with numba; 380-680 s NumPy]
+papers/binding/2022_rieser_tunable_optical_binding_science.ipynb                             180   # [6-8 s]
+papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb                 900   # [10-15 s with numba; 380-680 s NumPy]
 
 # paper reproductions — Paul and hybrid traps
-papers/paul_and_hybrid_traps/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb                  600   # [10 s with numba; 55-110 s NumPy]
-papers/paul_and_hybrid_traps/2023_penny_sympathetic_cooling_prr.ipynb                                300   # [50-55 s with numba; 10 s of it the NumPy rf check]
-papers/paul_and_hybrid_traps/2024_dania_ultrahigh_q_paul_trap_prl.ipynb                              300   # [2 s with numba; 32-38 s NumPy]
+papers/paul/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb                  600   # [10 s with numba; 55-110 s NumPy]
+papers/paul/2023_penny_sympathetic_cooling_prr.ipynb                                300   # [50-55 s with numba; 10 s of it the NumPy rf check]
+papers/paul/2024_dania_ultrahigh_q_paul_trap_prl.ipynb                              300   # [2 s with numba; 32-38 s NumPy]
 
 # paper reproductions — magnetic and superconducting
-papers/magnetic_and_superconducting/2018_slezak_magneto_gravitational_trap_njp.ipynb                 300   # [12-15 s with numba; 60-75 s NumPy]
-papers/magnetic_and_superconducting/2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb      300   # [20 s]
+papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb                 300   # [12-15 s with numba; 60-75 s NumPy]
+papers/magnetic/2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb      300   # [20 s]
 
 # paper reproductions — quantum gravity
-papers/quantum_gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb            180   # [15 s]
+papers/gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb            180   # [15 s]
 
-# archive (outputs stripped)
+# archive
 archive/animations/3x2_truncated_heatmap.ipynb                     180   # [6 s]
 archive/animations/homodyne_slice.ipynb                            180   # [1 s]
 archive/animations/spectral_animations.ipynb                       180   # [5 s]
@@ -62,18 +65,18 @@ archive/animations/spectral_heatmap_single_frame.ipynb             180   # [7 s]
 archive/hybridisation/2x2_system.ipynb                             300   # [14 s]
 archive/hybridisation/uniform_hybridisation_approximation.ipynb    180   # [3 s]
 
-# cavity_theory (outputs stripped)
-cavity_theory/hybridisation/animate_hybridisation_solutions.ipynb                  300   # [16 s]
-cavity_theory/hybridisation/animate_hybridisation_terms_grid.ipynb                 180   # [2 s]
-cavity_theory/hybridisation/visualise_eigenvalues_of_hybridisation_matrix.ipynb    180   # [7 s]
-cavity_theory/mechanical_mode_comb/2026_iacoponi_nanoparticle_arrays_cavity_prr.ipynb  180   # [6 s]
-cavity_theory/phase_dependence/analytics_vs_numerics.ipynb                         300   # [22 s]
-cavity_theory/phase_dependence/visualise_spectra.ipynb                             180   # [8 s]
-cavity_theory/power_series/animate_hybridisation_terms.ipynb                       180   # [1 s]
-cavity_theory/power_series/animate_spectra_vs_Rjk_power_series.ipynb               300   # [30 s]
-cavity_theory/power_series/hybridisation_number_theory.ipynb                       180   # [4 s]
-cavity_theory/power_series/visualise_complex_functions.ipynb                       180   # [5 s]
-cavity_theory/power_series/visualise_spectra_by_evaluation_order.ipynb             300   # [13 s]
+# cavity
+cavity/hybridisation/animate_hybridisation_solutions.ipynb                  300   # [16 s]
+cavity/hybridisation/animate_hybridisation_terms_grid.ipynb                 180   # [2 s]
+cavity/hybridisation/visualise_eigenvalues_of_hybridisation_matrix.ipynb    180   # [7 s]
+cavity/comb/2026_iacoponi_nanoparticle_arrays_cavity_prr.ipynb  180   # [6 s]
+cavity/phases/analytics_vs_numerics.ipynb                         300   # [22 s]
+cavity/phases/visualise_spectra.ipynb                             180   # [8 s]
+cavity/series/animate_hybridisation_terms.ipynb                       180   # [1 s]
+cavity/series/animate_spectra_vs_Rjk_power_series.ipynb               300   # [30 s]
+cavity/series/hybridisation_number_theory.ipynb                       180   # [4 s]
+cavity/series/visualise_complex_functions.ipynb                       180   # [5 s]
+cavity/series/visualise_spectra_by_evaluation_order.ipynb             300   # [13 s]
 
-# optics_and_simulation (outputs stripped)
-optics_and_simulation/simulation_analysis.ipynb    300   # [34 s]
+# optics
+optics/simulation_analysis.ipynb    300   # [34 s]

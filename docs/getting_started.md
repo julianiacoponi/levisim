@@ -35,7 +35,7 @@ pip install "levisim[fast]"
 
 Both need Python 3.10 or newer and install the runtime dependencies too. Optional extras: `fast`
 (numba, compiled simulation loops), `elk`
-(ship logs to Elasticsearch, see [Logging](guide/logging.md)), `notify` (desktop notifications
+(ship logs to Elasticsearch, see [Logging](utilities/logging.md)), `notify` (desktop notifications
 from long test runs), `video` (OpenCV, for the image-comparison helpers), `notebooks` (JupyterLab
 and what the notebooks import), `mie` (miepython, exact Mie theory for spheres, see
 [Particles and materials](concepts/particles_and_materials.md)), `docs` (Sphinx, to build these pages)

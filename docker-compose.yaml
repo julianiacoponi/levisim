@@ -1,7 +1,7 @@
 # Elasticsearch + Kibana for levisim's logs, in Docker.
 #
 # This is the FALLBACK. On Apple-silicon Macs and on Linux, `levisim-logs up` runs the same stack
-# natively, without Docker (see docs/guide/logging.md). Use this file where that cannot work:
+# natively, without Docker (see docs/utilities/logging.md). Use this file where that cannot work:
 # Intel Macs (Elasticsearch has published no macOS x86_64 archive since 9.5.4) and Windows.
 #
 # 1. Install Docker (Docker Desktop on macOS and Windows) and start it: `docker ps` must answer.

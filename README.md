@@ -248,38 +248,39 @@ Nothing in this analysis, nor in levisim's frequency-domain solution, is specifi
 
 - [`tutorials/`](notebooks/tutorials/): six short walk-throughs of the API - the quickstart system in full, the seven calculation methods side by side, the stochastic free-space simulator, two-tone entanglement, the derangement power series, and parameter sweeps with stability checks;
 - [`showcase/`](notebooks/showcase/): a hundred particles in one cavity mode, solved by independent routes;
-- [`papers/`](notebooks/papers/): published experiments rebuilt from their stated parameters and compared with the papers' numbers (listed [below](#published-experiments-reproduced-in-levisim)).
+- [`papers/`](notebooks/papers/): 20 published experiments grouped into six single-word topic folders (`cavity/`, `rotation/`, `binding/`, `paul/`, `magnetic/`, `gravity/`) and compared with the papers' numbers (listed [below](#published-experiments-reproduced-in-levisim));
+- [`cavity/`](notebooks/cavity/), [`optics/`](notebooks/optics/), [`archive/`](notebooks/archive/): research and thesis notebooks in single-word subfolders (`comb/`, `hybridisation/`, `phases/`, `series/`, `animations/`).
 
-These three folders are stored with their outputs and rendered in the documentation's [notebook gallery](https://julianiacoponi.github.io/levisim/notebooks.html) (source: [`docs/notebooks.md`](docs/notebooks.md)). The research notebooks behind the thesis (`cavity_theory/`, `optics_and_simulation/`, `archive/`) are stored without outputs.
+All notebooks keep compact visual plots in git; `tutorials/`, `showcase/`, and `papers/` are rendered directly in the documentation's [notebook gallery](https://julianiacoponi.github.io/levisim/notebooks.html) (source: [`docs/notebooks.md`](docs/notebooks.md)).
 
 ## Published experiments reproduced in levisim
 
-Each of these notebooks in [`notebooks/papers/`](notebooks/papers/) builds a published experiment from its stated parameters and compares levisim's results with the paper's numbers and figures, ending with a list of the agreements and discrepancies (see [`notebooks/papers/README.md`](notebooks/papers/README.md)):
+Each of the 20 notebooks in [`notebooks/papers/`](notebooks/papers/) builds a published experiment from its stated parameters and compares levisim's results with the paper's numbers and figures, ending with a list of the agreements and discrepancies (full table in [`notebooks/papers/README.md`](notebooks/papers/README.md)):
 
-- U. Delić, M. Reisenbauer, K. Dare, D. Grass, V. Vuletić, N. Kiesel and M. Aspelmeyer, *Cooling of a levitated nanoparticle to the motional quantum ground state*, Science **367**, 892 (2020), [doi:10.1126/science.aba3993](https://doi.org/10.1126/science.aba3993): [`2020_delic_ground_state_cooling_science.ipynb`](notebooks/papers/cavity_optomechanics/2020_delic_ground_state_cooling_science.ipynb);
-- J. Piotrowski, D. Windey, J. Vijayan, C. Gonzalez-Ballestero, A. de los Ríos Sommer, N. Meyer, R. Quidant, O. Romero-Isart, R. Reimann and L. Novotny, *Simultaneous ground-state cooling of two mechanical modes of a levitated nanoparticle*, Nat. Phys. **19**, 1009 (2023), [doi:10.1038/s41567-023-01956-1](https://doi.org/10.1038/s41567-023-01956-1): [`2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb`](notebooks/papers/cavity_optomechanics/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb);
-- J. Vijayan, J. Piotrowski, C. Gonzalez-Ballestero, K. Weber, O. Romero-Isart and L. Novotny, *Cavity-mediated long-range interactions in levitated optomechanics*, Nat. Phys. **20**, 859 (2024), [doi:10.1038/s41567-024-02405-3](https://doi.org/10.1038/s41567-024-02405-3): [`2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb`](notebooks/papers/cavity_optomechanics/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb);
-- A. Pontin, Q. Deplano, A. Ranfagni, F. Marino and F. Marin, *Strong coupling and dark modes in the motion of a pair of levitated nanoparticles*, Phys. Rev. Lett. **135**, 073602 (2025), [doi:10.1103/t33b-f1b2](https://doi.org/10.1103/t33b-f1b2): [`2025_pontin_strong_coupling_dark_modes_prl.ipynb`](notebooks/papers/cavity_optomechanics/2025_pontin_strong_coupling_dark_modes_prl.ipynb);
-- A. Pontin, Q. Deplano, F. Marino and F. Marin, *Optical squeezing mediated by levitated oscillators at their quantum ground state*, Phys. Rev. A **114**, 053704 (2026), [doi:10.1103/hms3-yb2h](https://doi.org/10.1103/hms3-yb2h): [`2026_pontin_optical_squeezing_ground_state_pra.ipynb`](notebooks/papers/cavity_optomechanics/2026_pontin_optical_squeezing_ground_state_pra.ipynb);
-- Q. Deplano, A. Pontin, F. Marino and F. Marin, *Stationary entanglement of a levitated oscillator with an optical field*, Science **394**, 113 (2026), [doi:10.1126/science.aeh1375](https://doi.org/10.1126/science.aeh1375): [`2026_deplano_stationary_entanglement_optical_field_science.ipynb`](notebooks/papers/cavity_optomechanics/2026_deplano_stationary_entanglement_optical_field_science.ipynb).
+- **Cavity optomechanics (`papers/cavity/`)**: Delić et al., *Science* **367**, 892 (2020) ([`2020_delic_ground_state_cooling_science.ipynb`](notebooks/papers/cavity/2020_delic_ground_state_cooling_science.ipynb)); Piotrowski et al., *Nat. Phys.* **19**, 1009 (2023) ([`2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb`](notebooks/papers/cavity/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb)); Pontin et al., *Nat. Phys.* **19**, 1003 (2023) ([`2023_pontin_six_dof_cavity_cooling_nat_phys.ipynb`](notebooks/papers/cavity/2023_pontin_six_dof_cavity_cooling_nat_phys.ipynb)); Vijayan et al., *Nat. Phys.* **20**, 859 (2024) ([`2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb`](notebooks/papers/cavity/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb)); Pontin et al., *PRL* **135**, 073602 (2025) ([`2025_pontin_strong_coupling_dark_modes_prl.ipynb`](notebooks/papers/cavity/2025_pontin_strong_coupling_dark_modes_prl.ipynb)); Pontin et al., *PRA* **114**, 053704 (2026) ([`2026_pontin_optical_squeezing_ground_state_pra.ipynb`](notebooks/papers/cavity/2026_pontin_optical_squeezing_ground_state_pra.ipynb)); Deplano et al., *Science* **394**, 113 (2026) ([`2026_deplano_stationary_entanglement_optical_field_science.ipynb`](notebooks/papers/cavity/2026_deplano_stationary_entanglement_optical_field_science.ipynb)).
+- **Rotation & libration (`papers/rotation/`)**: Hoang et al., *PRL* **117**, 123604 (2016) ([`2016_hoang_torsional_optomechanics_prl.ipynb`](notebooks/papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb)); Reimann et al., *PRL* **121**, 033602 (2018) ([`2018_reimann_ghz_rotation_prl.ipynb`](notebooks/papers/rotation/2018_reimann_ghz_rotation_prl.ipynb)); Ahn et al., *Nat. Nanotechnol.* **15**, 89 (2020) ([`2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb`](notebooks/papers/rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb)); van der Laan et al., *PRL* **127**, 123605 (2021) ([`2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb`](notebooks/papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb)); Kamba et al., *Nat. Commun.* **14**, 7943 (2023) ([`2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb`](notebooks/papers/rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb)).
+- **Optical binding (`papers/binding/`)**: Rieser et al., *Science* **377**, 987 (2022) ([`2022_rieser_tunable_optical_binding_science.ipynb`](notebooks/papers/binding/2022_rieser_tunable_optical_binding_science.ipynb)); Reisenbauer et al., *Nat. Phys.* **20**, 1629 (2024) ([`2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb`](notebooks/papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb)).
+- **Paul & hybrid traps (`papers/paul/`)**: Conangla et al., *Nano Lett.* **20**, 6018 (2020) ([`2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb`](notebooks/papers/paul/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb)); Penny et al., *PRR* **5**, 013070 (2023) ([`2023_penny_sympathetic_cooling_prr.ipynb`](notebooks/papers/paul/2023_penny_sympathetic_cooling_prr.ipynb)); Dania et al., *PRL* **132**, 133602 (2024) ([`2024_dania_ultrahigh_q_paul_trap_prl.ipynb`](notebooks/papers/paul/2024_dania_ultrahigh_q_paul_trap_prl.ipynb)).
+- **Magnetic & Meissner levitation (`papers/magnetic/`)**: Slezak et al., *New J. Phys.* **20**, 063028 (2018) ([`2018_slezak_magneto_gravitational_trap_njp.ipynb`](notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb)); Vinante et al., *Phys. Rev. Applied* **13**, 064027 (2020) ([`2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb`](notebooks/papers/magnetic/2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb)).
+- **Quantum gravity (`papers/gravity/`)**: Krisnanda et al., *npj Quantum Inf.* **6**, 12 (2020) ([`2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb`](notebooks/papers/gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb)).
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| `levisim/core/` | units (angular: `Hz` is $`2\pi`$), physical constants, plotting style, logging, decorators |
-| `levisim/physics/` | single-trap physics: `Bead`, `Tweezer`, `Gas`, `Cavity`, `Trap`, `Kick`, and the focal-field expansion |
-| `levisim/multiphysics/` | `MultiTrap` (the multiparticle cavity QLT, a base class and one mixin per family of methods in `multitrap/`), `Dimension`, the hybridisation power series, covariance dynamics, multi-tone and two-tone drives |
+| `levisim/core/` | units (angular: `Hz` is $`2\pi`$), physical constants, `xmgrace` plotting style & colour palettes, logging & Kibana (`elk.py`), decorators |
+| `levisim/physics/` | single-particle & pairwise physics: `Material`/`Particle` shapes (`Bead`, `Spheroid`, `Ellipsoid`, `Dumbbell`), Mie scattering, `fields/` (`Tweezer`, `PaulTrap`, `MagneticTrap`, `MeissnerImagePlane`, `Gravity`, `Feedback`, `Kick`), `interactions/` (`Coulomb`, `NewtonianGravity`, `Casimir`, `OpticalBinding`), `Gas`, `Cavity`, `Trap`, `rotation`, focal-field expansion |
+| `levisim/multiphysics/` | `MultiTrap` (multiparticle cavity QLT, a base class and mixins in `multitrap/`), `Dimension`, hybridisation power series, Lyapunov covariance, quadrature squeezing, output modes, multi-tone & two-tone Floquet drives |
 | `levisim/multiphysics/enums/` | `QuantumLinearTheoryMethod`, `SpectrumType`, noise-vector and parameter enums |
 | `levisim/multiphysics/utils/` | `shelf` (default parameters and lazily built example systems), method comparison, animations |
-| `levisim/simulation/` | `FreeSpaceSimulation` (stochastic simulation of a bead in a free-space tweezer) on the `StochasticSimulation` base (time axis, seeding, noise, integrators, recording) |
+| `levisim/simulation/` | `StochasticSimulation` base, `FreeSpaceSimulation`, `CavitySimulation` (linear & nonlinear), `MultiParticleFreeSpaceSimulation`, `RigidBodySimulation` (6-DOF), and Numba JIT `backends/` |
 | `levisim/data/` | `Trace`, experiment data; `Simulation`, the deprecated name of `FreeSpaceSimulation` (removed in 2.0) |
-| `levisim/analysis/` | spectral density estimation and theory, Gaussian-state entanglement measures |
-| `levisim/web/` | interactive Three.js optical-bench web labs (free-space tweezer and coherent-scattering cavity, `levisim-web`) and static assets for GitHub Pages |
+| `levisim/analysis/` | spectral density estimation (Bartlett/Welch with overlap) and theory, Gaussian-state entanglement measures |
+| `levisim/web/` | five interactive Three.js optical-bench web labs (Free-Space Tweezer, Coherent-Scattering Cavity, Paul Trap, Magnetic Trap, Two-Tone Entanglement; `levisim-web`) and static assets for GitHub Pages |
 | `tests/` | the pytest suite |
-| `fortran/` | the Fortran reference implementation and its reference `.dat` output (see `fortran/README.md`) |
-| `docs/` | the Sphinx documentation site, and the two-tone entanglement studies |
-| `notebooks/` | Jupyter notebooks: tutorials, a showcase and paper reproductions (stored with their outputs), and the research and archive notebooks (outputs stripped); see `notebooks/README.md` |
+| `fortran/` | modern Fortran 2008 engine (`fortran/src/`, C-ABI shared library & Python `ctypes` bindings) and original reference `.dat` output |
+| `docs/` | the Sphinx documentation site (user guides, nested physics & theory, utilities, notebook gallery, two-tone entanglement studies) |
+| `notebooks/` | Jupyter notebooks in single-word folders: `tutorials/`, `showcase/`, 20 `papers/`, plus `cavity/`, `optics/`, and `archive/` (all with compact visual plots); see `notebooks/README.md` |
 
 ## Running the tests
 
@@ -487,7 +488,7 @@ levisim-logs down        # stop both
 pip install ".[elk]"     # optional: also send each record to Elasticsearch as it is made
 ```
 
-On an Intel Mac or on Windows, start the same stack with `docker compose up -d` (see [`docker-compose.yaml`](docker-compose.yaml)) and use `levisim-logs ingest` and `levisim-logs open` with it. The documentation's [*Logging*](docs/guide/logging.md) page covers both setups in full, the level each kind of message uses, and the file's fields.
+On an Intel Mac or on Windows, start the same stack with `docker compose up -d` (see [`docker-compose.yaml`](docker-compose.yaml)) and use `levisim-logs ingest` and `levisim-logs open` with it. The documentation's [*Logging*](docs/utilities/logging.md) page covers both setups in full, the level each kind of message uses, and the file's fields.
 
 <!-- MIXINS-START -->
 # Architecture of `MultiTrap`: a base class and three mixins
@@ -505,9 +506,87 @@ On an Intel Mac or on Windows, start the same stack with `docker compose up -d` 
 The dispatch lives on the base class because the light and the positions call each other across mixins: for the methods that solve for the positions first, the light comes from the positions (`light_noise_vectors_from_positions`), whereas for Analytic Cavity Output the intracavity light is obtained by reversing the input-output relations on the closed-form output light. The split moved code without changing any arithmetic: every spectrum, drift matrix and trap quantity of the physical and shelf systems by all seven methods is bit-identical to the single-module version.
 <!-- MIXINS-END -->
 
+# How all the pieces of `levisim` fit together
+
+```mermaid
+flowchart TD
+    classDef core fill:#eef2f7,stroke:#4a607a,stroke-width:1.5px,color:#1a2433
+    classDef physics fill:#e6f4f1,stroke:#1b7a6e,stroke-width:1.5px,color:#0d3b35
+    classDef multi fill:#ede8fb,stroke:#5b3cc4,stroke-width:1.5px,color:#241459
+    classDef sim fill:#fff3e0,stroke:#c46d12,stroke-width:1.5px,color:#4a2600
+    classDef analysis fill:#fce8ef,stroke:#b82e5c,stroke-width:1.5px,color:#4d0f24
+    classDef front fill:#e8f1fd,stroke:#1f5fa8,stroke-width:1.5px,color:#0d2b4d
+
+    subgraph CORE["Core & Utilities  (levisim.core)"]
+        direction LR
+        UNITS["units & constants<br/>(angular Hz = 2π, CODATA)"]:::core
+        PLOT["plotting & colours<br/>(xmgrace style, palettes)"]:::core
+        LOG["logger & elk<br/>(loguru, JSONL, Kibana)"]:::core
+    end
+
+    subgraph PHYS["Single-Particle Physics  (levisim.physics)"]
+        direction LR
+        MAT["Material & Particle<br/>(Sphere/Bead, Spheroid,<br/>Ellipsoid, Dumbbell, Mie)"]:::physics
+        FIELDS["ForceElement Fields<br/>(Tweezer, FocussingOptics,<br/>PaulTrap, MagneticTrap,<br/>Meissner, Gravity, Feedback)"]:::physics
+        TRAP["Trap & Gas & Cavity<br/>(coherent_scattering,<br/>gas_damping, rotation)"]:::physics
+        INTER["Pairwise Interactions<br/>(Coulomb, Gravity,<br/>Casimir, OpticalBinding)"]:::physics
+        MAT --> TRAP
+        FIELDS --> TRAP
+    end
+
+    subgraph MULTI["Multiparticle QLT & Quantum States  (levisim.multiphysics)"]
+        direction LR
+        MTRAP["MultiTrap & Dimension<br/>(7 QLT methods: LAM, Hybrid, TNT,<br/>Numerical & Power-Series Hybridisation,<br/>Analytic Inside & Output)"]:::multi
+        STAB["Linear Stability & Shifts<br/>(drift_eigenvalues,<br/>static_cavity_shifts)"]:::multi
+        QSTATE["Covariance & Multi-Tone<br/>(Lyapunov, Floquet two_tone,<br/>quadrature_squeezing, output_modes)"]:::multi
+        UTILS["Multiphysics Utils<br/>(shelf presets, comparison,<br/>animations)"]:::multi
+        MTRAP --- STAB
+        MTRAP --- QSTATE
+    end
+
+    subgraph SIM["Time-Domain Simulators & Compiled Engines  (levisim.simulation, fortran/)"]
+        direction LR
+        BASE["StochasticSimulation<br/>(integrators, chunked noise,<br/>records -> Trace)"]:::sim
+        SOLV["Solvers<br/>(FreeSpaceSimulation,<br/>CavitySimulation linear/nonlinear,<br/>MultiParticle, RigidBody 6-DOF)"]:::sim
+        ACCEL["Compiled Backends<br/>(Numba JIT loops &<br/>Fortran 2008 C-ABI engine)"]:::sim
+        BASE --> SOLV
+        ACCEL -.-> SOLV
+    end
+
+    subgraph ANA["Spectral & Quantum Analysis  (levisim.analysis, levisim.data)"]
+        direction LR
+        PSD["SpectralDensityEstimate & Theory<br/>(Bartlett/Welch PSDs, co/quad,<br/>Trace & Experiment data)"]:::analysis
+        GAUSS["gaussian_states<br/>(PPT, log-negativity, Duan,<br/>Hillery-Zubairy, discord)"]:::analysis
+    end
+
+    subgraph FRONT["Interactive Labs, Notebooks & Docs  (levisim.web, notebooks/, docs/)"]
+        direction LR
+        WEB["levisim-web (5 Three.js 3D Labs)<br/>(Tweezer, Cavity, Paul,<br/>Magnetic, Two-Tone)"]:::front
+        NBS["notebooks/<br/>(tutorials, showcase, 20 papers,<br/>cavity, optics, archive)"]:::front
+    end
+
+    CORE --> PHYS
+    TRAP --> MTRAP
+    INTER --> MTRAP
+    TRAP --> SOLV
+    INTER --> SOLV
+    MTRAP --> SOLV
+    MTRAP --> PSD
+    SOLV --> PSD
+    QSTATE --> GAUSS
+    MTRAP --> WEB
+    SOLV --> WEB
+    QSTATE --> WEB
+    PSD --> WEB
+    GAUSS --> WEB
+    PSD --> NBS
+    GAUSS --> NBS
+    UTILS -.-> NBS
+```
+
 # Use of LLMs
 
-Parts of this repository were written by Claude (Anthropic) at the owner's request; [`DISCLAIMER.md`](DISCLAIMER.md) records which parts, and the owner's own statement.
+Parts of this repository were written with Claude (Anthropic) and Gemini (Google DeepMind) at the owner's request; [`DISCLAIMER.md`](DISCLAIMER.md) records which parts, and the owner's own statement.
 
 # License
 

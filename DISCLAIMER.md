@@ -82,3 +82,15 @@ request, from drafts the owner chose between. Its work includes:
   portal, and `tests/test_brand.py`.
 
 Its pull request says so too.
+
+## December 2026 update (notebooks polish, documentation reorganisation, and architecture diagram)
+
+The following updates were written with Gemini 4 Neon (Antigravity) at the owner's request:
+- **Notebooks review, single-word folders, saved plots, and smoke list**:
+  - Renamed all multi-word/underscore folders under `notebooks/` to single words without underscores or hyphens (`notebooks/cavity/{comb,hybridisation,phases,series}/`, `notebooks/optics/`, `notebooks/archive/comb/`, and `notebooks/papers/{cavity,rotation,binding,paul,magnetic,gravity}/`) and updated all references across docs, scripts, tests, and `notebooks/smoke_list.txt`.
+  - Executed and reviewed all 25 research, optics, and archive notebooks so every notebook in `notebooks/` carries compact, colourful saved visual plots (`keep_output: true`) while keeping file sizes lightweight.
+  - Audited and updated `notebooks/smoke_list.txt` (adding `showcase/many_particles_one_cavity.ipynb`, 46 of 52 notebooks) and `notebooks/README.md`.
+- **Documentation reorganisation and streamlining**:
+  - Restructured `docs/index.md` and the Sphinx navigation so user guides (`docs/guide/`) appear prominently, physics & theory pages are grouped into nested sections (`docs/concepts/cavity_optomechanics.md` and `docs/concepts/particles_and_traps.md`), and quality-of-life tools are separated into their own `docs/utilities/` section (`docs/utilities/plotting_and_style.md` and `docs/utilities/logging.md`, moved from `docs/guide/logging.md`).
+  - Updated `docs/conf.py` (`build_notebook_gallery`) and `docs/notebooks.md` so the paper-reproduction gallery directly mirrors the six single-word topic folders under `notebooks/papers/`.
+- **Architecture flowchart**: added a full-package Mermaid diagram outlining how `core`, `physics`, `multiphysics`, `simulation`/`fortran`, `analysis`, `web`, and `notebooks` fit together, placed at the start of `docs/index.md` and at the end of `README.md`.

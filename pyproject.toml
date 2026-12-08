@@ -46,7 +46,7 @@ dependencies = [
 
 # optional conveniences - none of these are needed to import levisim or run the physics
 [project.optional-dependencies]
-# ship logs to Elasticsearch/Kibana (see `levisim-logs` and docs/guide/logging.md)
+# ship logs to Elasticsearch/Kibana (see `levisim-logs` and docs/utilities/logging.md)
 elk = ["elasticsearch>=8"]
 # desktop notifications when a long test run starts and finishes (levisim/core/testing.py)
 notify = ["plyer"]
