@@ -377,6 +377,8 @@ export function attach(lab) {
 
   /* --- placing the bubble next to the robot's head, every frame --- */
   const head = new THREE.Vector3();
+  const robotBox = new THREE.Box3();
+  const corner = new THREE.Vector3();
   function placeBubble() {
     if (!state.open || !state.robot) return;
     const canvas = sceneApp.renderer && sceneApp.renderer.domElement;
@@ -399,8 +401,19 @@ export function attach(lab) {
     const inView = head.z < 1 && px > rect.left && px < rect.right && py > rect.top && py < rect.bottom;
     let left, top, side;
     if (inView) {
-      side = px + 30 + w <= maxRight ? 'right' : 'left';
-      left = side === 'right' ? px + 30 : px - 30 - w;
+      // beside the whole robot, not over it: its extent on the screen from its bounding box
+      robotBox.setFromObject(state.robot);
+      let sx0 = px, sx1 = px;
+      for (const x of [robotBox.min.x, robotBox.max.x]) for (const y of [robotBox.min.y, robotBox.max.y]) for (const z of [robotBox.min.z, robotBox.max.z]) {
+        corner.set(x, y, z).project(sceneApp.camera);
+        const cx = rect.left + ((corner.x + 1) / 2) * rect.width;
+        sx0 = Math.min(sx0, cx);
+        sx1 = Math.max(sx1, cx);
+      }
+      const roomRight = maxRight - (sx1 + 18);
+      const roomLeft = (sx0 - 18) - minLeft;
+      side = roomRight >= w || roomRight >= roomLeft ? 'right' : 'left';
+      left = side === 'right' ? sx1 + 18 : sx0 - 18 - w;
       top = py - 0.35 * h;
     } else {
       side = 'none';
