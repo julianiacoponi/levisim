@@ -71,10 +71,17 @@ from 1.0.0 the public API is stable within a major version).
   and a Papers window: each lab's papers in three kinds (Experiments, Proposals, Foundations, in
   the colours of the colour zones), with what the lab takes from each, the abstract of papers
   published under CC BY and a short summary of the others.
-- Web labs: a "Lab Robots" dock in the room where the six lab robots wait. The lab's robot flies
-  from it to the bench and back on little drone rotors; clicking the dock (or "Meet the lab robots" in
-  the Labs menu) zooms in to a character select, from which any robot takes you to its lab.
-- Web labs: a whiteboard for each lab, with that lab's physics.
+- Web labs: a LEVIBOTS dock in the room where the six lab robots wait. The lab's robot flies
+  from it to the bench and back on little drone rotors, on a path planned round the monitor and
+  the bench; clicking the dock (or "Meet the LEVIBOTS" in the Labs menu) zooms in to a character
+  select, from which any robot takes you to its lab. The robots' text moves on only when clicked.
+- Web labs: a whiteboard for each lab, with that lab's physics; click it to draw on it (pens, eraser,
+  restore), which lasts until you leave the lab.
+- Web labs: a PAPERS in-tray and a Papers button in the toolbar open the papers window; Go to lists
+  every clickable place (the tray, whiteboard, LEVIBOTS dock, schematic sticker and stability
+  alarm); clicking the warning sign opens the stability window.
+- Web labs: a vacuum pump station in the room with gauges and valves, its line running under the
+  table to the experiment's chamber, and levisim stickers on the back of the monitor.
 
 ### Changed
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
