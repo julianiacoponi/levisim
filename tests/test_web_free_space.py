@@ -75,7 +75,7 @@ def test_js_tweezer_physics_matches_python_levisim(case_name, params):
 
 
 def test_cospectrum_flips_sign_for_mirrored_force_angle():
-    """Flipping ψ from +45° to -45° mirrors Cxy while leaving Sxx and Syy identical (PRR 6)."""
+    """Flipping ψ from +45° to -45° mirrors Cxy while leaving Sxx and Syy identical (Gosling 2024)."""
     pos = compute_tweezer_spectra({'psi_deg': 45.0, 'num_points': 100})
     neg = compute_tweezer_spectra({'psi_deg': -45.0, 'num_points': 100})
 

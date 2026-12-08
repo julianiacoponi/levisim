@@ -28,8 +28,8 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
 ```{raw} html
 <ul>
   <li><a href="labs/index.html">Interactive Labs Portal</a></li>
-  <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>SpectralDensityTheory</code>, <code>SpectralDensityEstimate</code>, PRR 6)</li>
-  <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, PRR 5 &amp; PRR 8)</li>
+  <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>SpectralDensityTheory</code>, <code>SpectralDensityEstimate</code>, Gosling 2024)</li>
+  <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, Pontin 2023 &amp; Iacoponi 2026)</li>
   <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu Floquet stability &amp; micromotion)</li>
   <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, Slezak 2018 &amp; Hsu 2016 presets, gravity sag &amp; eddy damping)</li>
   <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
@@ -40,7 +40,7 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
 
 Models a 1064 nm elliptical Gaussian optical tweezer inside a darkroom quantum optics lab with a
 sapphire-viewport UHV vacuum chamber, opposing NA 0.77 aspheric objectives, four radial feedback
-and directional-force electrodes (PRR 6), N-BK7 glass PBS and 50/50 beam-splitter cubes, balanced
+and directional-force electrodes (Gosling 2024), N-BK7 glass PBS and 50/50 beam-splitter cubes, balanced
 forward-scattering $x$/$y$ photodetectors, and a benchtop RF spectrum analyzer monitor:
 
 - **Direct 3D diegetic controls**: drag the trapping laser head ($P$), the $\lambda/2$ waveplate
@@ -71,8 +71,8 @@ downstream N-BK7 50/50 beam-splitter balanced homodyne stage, and a benchtop RF 
   eigenvalues $\lambda$ on a live stability plot — flagging non-reciprocal instability
   ($\phi_2 \in [54.4^\circ, 125.6^\circ]$ or blue detuning $\Delta > 0$) both on screen and in 3D.
 - **Presets**: Quickstart $2\times 2$ ($\phi_2 = 30^\circ$ stable and $90^\circ$ unstable),
-  PRR 5 node / cancellation point ($\Phi = 0.248\pi$) / off-node with 3D normal-mode orientation
-  vectors, and PRR 8 4- and 8-particle mechanical mode combs.
+  Pontin 2023 node / cancellation point ($\Phi = 0.248\pi$) / off-node with 3D normal-mode orientation
+  vectors, and Iacoponi 2026 4- and 8-particle mechanical mode combs.
 
 ## Magnetic trap lab
 

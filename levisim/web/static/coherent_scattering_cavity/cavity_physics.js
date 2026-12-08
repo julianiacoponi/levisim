@@ -64,7 +64,7 @@ export const DEFAULT_CAVITY_PARAMS = {
   pressure_mbar: 1e-6,
   temperature_K: 300.0,
   photon_recoil: true,
-  // PRR 8 mode-comb parameters (used when mode === 'comb')
+  // Iacoponi 2026 mode-comb parameters (used when mode === 'comb')
   comb_mid_kHz: 300.0,
   comb_span_kHz: 100.0,
   comb_g_kHz: -40.0,
@@ -431,7 +431,7 @@ export function buildCavitySystem(rawParams = {}) {
   const E0Cav = Math.sqrt((HBAR * omegaCav) / (2.0 * EPS0 * Vc));
 
   if (p.mode === 'comb') {
-    // Exact PRR 8 equal-spacing mode comb (matching ΩModel('equal spacing') + shelf defaults)
+    // Exact Iacoponi 2026 equal-spacing mode comb (matching ΩModel('equal spacing') + shelf defaults)
     const rho = 2200.0;
     const r = 75.0 * NM;
     const m = rho * (4.0 / 3.0) * PI * r * r * r;
@@ -657,7 +657,7 @@ export function buildCavitySystem(rawParams = {}) {
   const maxGrowthRate = eigs[0].re;
   const isStable = maxGrowthRate <= stabTol;
 
-  // Estimate PRR 5 normal-mode rotation angle Θ_mode for particle 1 (x1-y1 coupling)
+  // Estimate Pontin 2023 normal-mode rotation angle Θ_mode for particle 1 (x1-y1 coupling)
   // Effective dynamical coupling between x1 and y1 via cavity: g_dyn ~ g_x g_y * 2Δ / (Δ^2 + (κ/2)^2)
   // Static coherent-scattering coupling: g_xy
   // Net x-y coupling cancels when g_dyn + g_xy ≈ 0 (exact cancellation at Φc ≈ 0.248π!)

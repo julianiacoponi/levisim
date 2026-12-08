@@ -1,7 +1,7 @@
 /**
  * Photorealistic Three.js Darkroom Quantum Optics Lab scene for the
  * Coherent-Scattering Cavity Levitated Optomechanics Trap
- * (levisim MultiTrap / PRR 5, 2023 & PRR 8, 2026 setups).
+ * (levisim MultiTrap / Pontin 2023 & Iacoponi 2026 setups).
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -353,7 +353,7 @@ export class CoherentScatteringCavityScene {
     this.eomGroup.add(eomLed);
     this.scene.add(this.eomGroup);
 
-    // 7. PRR 5 3D Mode-Orientation Eigenvector Overlay (follows particle 1 inside the cavity)
+    // 7. Pontin 2023 3D Mode-Orientation Eigenvector Overlay (follows particle 1 inside the cavity)
     this.modeVecGroup = new THREE.Group();
     const makeAxisArrow = (color, length, opacity = 0.88) => {
       const grp = new THREE.Group();
@@ -607,11 +607,11 @@ export class CoherentScatteringCavityScene {
       onDrag: (dx) => this.callbacks.onDeltaLogPressure(dx * 0.025),
     });
 
-    // 7. In-Game RF Spectrum Analyzer Monitor -> Click to focus
+    // 7. Spectrum analyser Monitor -> Click to focus
     this.diegetic.register({
       object: this.monitor.group,
-      title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -698,7 +698,7 @@ export class CoherentScatteringCavityScene {
     const logP = Math.max(-9, Math.min(-2, Math.log10(Math.max(1e-10, params.pressure_mbar))));
     this.chamber.userData.gaugeNeedle.rotation.z = -((logP + 9) / 7) * Math.PI * 1.35 + Math.PI * 0.65;
 
-    // PRR 5 Mode-Orientation Eigenvectors positioned at Particle 1
+    // Pontin 2023 Mode-Orientation Eigenvectors positioned at Particle 1
     if (this.particleAssemblies.length > 0) {
       const p1 = this.particleAssemblies[0];
       this.modeVecGroup.position.set(CAV_X + p1.unit.position.x, CAV_Y, CAV_Z);
