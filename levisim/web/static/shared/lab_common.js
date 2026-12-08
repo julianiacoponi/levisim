@@ -10,7 +10,8 @@
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
-import { doiUrl, referencesFor } from './references.js';
+import { doiUrl, referencesByKind } from './references.js';
+import { installPapersWindow, kindChip } from './papers_window.js';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
@@ -381,41 +382,67 @@ export function trackToolbarHeight(root = document) {
   window.addEventListener('resize', update);
 }
 
-/** A "Papers" section at the end of the controls drawer: the lab's papers, with DOI links. */
-export function installReferences(lab = currentLabKey()) {
+/**
+ * A "Papers" section at the end of the controls drawer: the lab's papers in groups by kind
+ * (experiments, proposals, foundations, each with its coloured chip), with DOI links; a paper's
+ * name, or "Read the papers", opens the papers window (papers_window.js) at it.
+ */
+export function installReferences(lab = currentLabKey(), papers = null) {
   const drawer = document.getElementById('drawer') || document.getElementById('controls-drawer');
   const body = drawer && drawer.querySelector('.drawer-body');
-  const refs = referencesFor(lab);
-  if (!body || !refs.length || body.querySelector('.papers-section')) return null;
+  const groups = referencesByKind(lab);
+  if (!body || !groups.length || body.querySelector('.papers-section')) return null;
   const section = document.createElement('div');
   section.className = 'section papers-section';
   const title = document.createElement('div');
   title.className = 'section-title';
   title.textContent = 'Papers';
   section.appendChild(title);
-  const list = document.createElement('ol');
-  list.className = 'papers-list';
-  for (const r of refs) {
-    const li = document.createElement('li');
-    const key = document.createElement('span');
-    key.className = 'paper-key';
-    key.textContent = r.key;
-    const what = document.createElement('span');
-    what.className = 'paper-title';
-    what.textContent = r.title;
-    const where = document.createElement('span');
-    where.className = 'paper-where';
-    where.textContent = `${r.authors}, ${r.journal}`;
-    const link = document.createElement('a');
-    link.className = 'paper-doi';
-    link.href = doiUrl(r.doi);
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.textContent = `doi:${r.doi}`;
-    li.append(key, what, where, link);
-    list.appendChild(li);
+  if (papers) {
+    const read = document.createElement('button');
+    read.type = 'button';
+    read.className = 'papers-read-btn';
+    read.textContent = 'Read the papers';
+    read.title = 'Open the papers window: abstracts or summaries, and DOI links';
+    read.addEventListener('click', () => papers.open());
+    section.appendChild(read);
   }
-  section.appendChild(list);
+  for (const g of groups) {
+    const head = document.createElement('div');
+    head.className = 'papers-kind-head';
+    const chip = kindChip(g.kind, g.name);
+    chip.title = g.blurb;
+    head.appendChild(chip);
+    section.appendChild(head);
+    const list = document.createElement('ol');
+    list.className = `papers-list kind-${g.kind}`;
+    for (const r of g.papers) {
+      const li = document.createElement('li');
+      const key = document.createElement(papers ? 'button' : 'span');
+      key.className = 'paper-key';
+      key.textContent = r.key;
+      if (papers) {
+        key.type = 'button';
+        key.title = 'Open this paper in the papers window';
+        key.addEventListener('click', () => papers.open(r.key));
+      }
+      const what = document.createElement('span');
+      what.className = 'paper-title';
+      what.textContent = r.title;
+      const where = document.createElement('span');
+      where.className = 'paper-where';
+      where.textContent = `${r.authors}, ${r.journal}`;
+      const link = document.createElement('a');
+      link.className = 'paper-doi';
+      link.href = doiUrl(r.doi);
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.textContent = `doi:${r.doi}`;
+      li.append(key, what, where, link);
+      list.appendChild(li);
+    }
+    section.appendChild(list);
+  }
   body.appendChild(section);
   return section;
 }
@@ -610,7 +637,7 @@ export function initSharedLabChrome(sceneApp, {
   // 4. The stability state and the telemetry, each in a window of its own, apart from the plots and
   // the controls
   const statusWindows = installStatusWindows(sceneApp);
-  installReferences();
+  installReferences(currentLabKey(), installPapersWindow(currentLabKey()));
 
   return {
     statusWindows,

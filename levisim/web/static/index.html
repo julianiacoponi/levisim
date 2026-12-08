@@ -93,6 +93,11 @@
       background: var(--chip); border-radius: 6px; padding: 2px 8px; border: 1px solid transparent;
     }
     .paper:hover { border-color: var(--accent); color: var(--accent); }
+    /* each paper chip carries the colour of its kind (experiment, proposal, foundation) */
+    .paper.kind-experiment, .paper.kind-proposal, .paper.kind-foundation {
+      border-color: color-mix(in srgb, var(--kind) 50%, transparent); box-shadow: inset 4px 0 0 var(--kind); padding-left: 11px;
+    }
+    .paper.kind-experiment:hover, .paper.kind-proposal:hover, .paper.kind-foundation:hover { border-color: var(--kind); color: var(--kind); }
     .go { margin-top: auto; padding-top: 6px; font-size: 13.5px; font-weight: 700; color: var(--accent); }
     .go span { display: inline-block; transition: transform 0.22s ease; }
     .card:hover, .card:focus-within {
@@ -128,6 +133,20 @@
       ol.reflist li { grid-template-columns: 1fr; }
       ol.reflist .labs { grid-column: 1; }
     }
+
+    /* kinds of paper, in the labs' colour zones: experiments cyan, proposals violet, foundations amber */
+    :root { --k-exp: #22d3ee; --k-pro: #a78bfa; --k-fou: #f5a524; --k-ink: #04161b; }
+    body.theme-light { --k-exp: #0e7490; --k-pro: #6d28d9; --k-fou: #b45309; --k-ink: #ffffff; }
+    @media (prefers-color-scheme: light) { body:not(.theme-dark) { --k-exp: #0e7490; --k-pro: #6d28d9; --k-fou: #b45309; --k-ink: #ffffff; } }
+    .kind-experiment { --kind: var(--k-exp); } .kind-proposal { --kind: var(--k-pro); } .kind-foundation { --kind: var(--k-fou); }
+    .paper-kind { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; background: var(--kind); color: var(--k-ink); vertical-align: 1px; }
+    .ref-kind { margin: 22px 0 8px; font-size: 13px; }
+    .reflist.kind-experiment, .reflist.kind-proposal, .reflist.kind-foundation { border-left: 3px solid var(--kind); }
+    .refs details.more { margin-top: 4px; }
+    .refs details.more summary { cursor: pointer; font-weight: 700; color: var(--kind, var(--text)); font-size: 12.5px; }
+    .refs details.more p { margin: 6px 0; color: var(--muted); line-height: 1.5; }
+    .refs details.more p.lic { font-size: 11.5px; }
+    .refs details.more p.use { color: var(--text); }
   </style>
 </head>
 <body class="glow-bg">
@@ -158,7 +177,7 @@
           <span class="tag">Optical tweezer · split detection</span>
           <h2>Free-space optical tweezer</h2>
           <p>A tightly focused 1064 nm laser holds a silica nanosphere in ultra-high vacuum. Its three motional peaks Ω<sub>x</sub>, Ω<sub>y</sub> and Ω<sub>z</sub> appear in the forward-scattered light, a split detector reads out the x–y cross-spectrum C<sub>xy</sub>, and four electrodes apply feedback or a directional force of your choice.</p>
-          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1103/PhysRevResearch.6.013129" title="Sensing directional noise baths in levitated optomechanics" target="_blank" rel="noopener">Gosling 2024</a><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a><a class="paper" href="https://doi.org/10.1364/JOSA.55.001205" title="Interspecimen comparison of the refractive index of fused silica" target="_blank" rel="noopener">Malitson 1965</a></div>
+          <div class="papers" aria-label="Papers"><a class="paper kind-experiment" href="https://doi.org/10.1103/PhysRevResearch.6.013129" title="Experiment: Sensing directional noise baths in levitated optomechanics" target="_blank" rel="noopener">Gosling 2024</a><a class="paper kind-foundation" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Foundation: Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a><a class="paper kind-foundation" href="https://doi.org/10.1364/JOSA.55.001205" title="Foundation: Interspecimen comparison of the refractive index of fused silica" target="_blank" rel="noopener">Malitson 1965</a></div>
           <span class="go">Open the lab <span aria-hidden="true">→</span></span>
         </div>
       </article>
@@ -169,7 +188,7 @@
           <span class="tag">Cavity optomechanics · 1 to 8 particles</span>
           <h2>Coherent-scattering cavity</h2>
           <p>Tweezers place one to eight nanoparticles in the standing wave of a high-finesse Fabry–Pérot cavity. The light they scatter into the cavity cools their motion and couples them to one another: tune the detuning Δ and watch hybridised modes, homodyne spectra and drift eigenvalues change live.</p>
-          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1103/PhysRevResearch.5.013013" title="Controlling mode orientations and frequencies in levitated cavity optomechanics" target="_blank" rel="noopener">Pontin 2023</a><a class="paper" href="https://doi.org/10.1103/wrd3-t5cf" title="Nanoparticle arrays levitated in a cavity for quantum sensing" target="_blank" rel="noopener">Iacoponi 2026</a><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
+          <div class="papers" aria-label="Papers"><a class="paper kind-experiment" href="https://doi.org/10.1103/PhysRevResearch.5.013013" title="Experiment: Controlling mode orientations and frequencies in levitated cavity optomechanics" target="_blank" rel="noopener">Pontin 2023</a><a class="paper kind-proposal" href="https://doi.org/10.1103/wrd3-t5cf" title="Proposal: Nanoparticle arrays levitated in a cavity for quantum sensing" target="_blank" rel="noopener">Iacoponi 2026</a><a class="paper kind-foundation" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Foundation: Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
           <span class="go">Open the lab <span aria-hidden="true">→</span></span>
         </div>
       </article>
@@ -180,7 +199,7 @@
           <span class="tag">RF trap · Mathieu stability</span>
           <h2>Quadrupole Paul trap</h2>
           <p>No light holds this particle: an oscillating quadrupole field between four rods (or a ring and two endcaps) does. Steer the operating point across the Mathieu (a, q) stability diagram and follow the secular lines Ω<sub>j</sub>, the micromotion sidebands at Ω<sub>RF</sub> ± Ω<sub>j</sub>, and what a stray field does to them.</p>
-          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
+          <div class="papers" aria-label="Papers"><a class="paper kind-experiment" href="https://doi.org/10.1103/PhysRevLett.132.133602" title="Experiment: Ultrahigh quality factor of a levitated nanomechanical oscillator" target="_blank" rel="noopener">Dania 2024</a><a class="paper kind-foundation" href="https://doi.org/10.1103/RevModPhys.75.281" title="Foundation: Quantum dynamics of single trapped ions" target="_blank" rel="noopener">Leibfried 2003</a><a class="paper kind-foundation" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Foundation: Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
           <span class="go">Open the lab <span aria-hidden="true">→</span></span>
         </div>
       </article>
@@ -191,7 +210,7 @@
           <span class="tag">Diamagnetic levitation</span>
           <h2>Magneto-gravitational trap</h2>
           <p>A diamagnetic microsphere floats between four magnetic pole pieces, held up against gravity by the field gradient. Gravity pulls it below the field zero, to y<sub>eq</sub>, where the pole pieces' field gives three distinct trap frequencies; presets reproduce a silica microsphere and a diamond nanocrystal from the experiments.</p>
-          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1088/1367-2630/aacac1" title="Cooling the motion of a silica microsphere in a magneto-gravitational trap in ultra-high vacuum" target="_blank" rel="noopener">Slezak 2018</a><a class="paper" href="https://doi.org/10.1038/srep30125" title="Cooling the motion of diamond nanocrystals in a magneto-gravitational trap in high vacuum" target="_blank" rel="noopener">Hsu 2016</a><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
+          <div class="papers" aria-label="Papers"><a class="paper kind-experiment" href="https://doi.org/10.1088/1367-2630/aacac1" title="Experiment: Cooling the motion of a silica microsphere in a magneto-gravitational trap in ultra-high vacuum" target="_blank" rel="noopener">Slezak 2018</a><a class="paper kind-experiment" href="https://doi.org/10.1038/srep30125" title="Experiment: Cooling the motion of diamond nanocrystals in a magneto-gravitational trap in high vacuum" target="_blank" rel="noopener">Hsu 2016</a><a class="paper kind-experiment" href="https://doi.org/10.1063/1.5051667" title="Experiment: Axisymmetric scalable magneto-gravitational trap for diamagnetic particle levitation" target="_blank" rel="noopener">Houlton 2018</a><a class="paper kind-foundation" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Foundation: Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
           <span class="go">Open the lab <span aria-hidden="true">→</span></span>
         </div>
       </article>
@@ -202,7 +221,7 @@
           <span class="tag">Two-tone drive · x–y entanglement</span>
           <h2>Two-tone entanglement cavity</h2>
           <p>Drive the cavity with two tones, one on the red and one on the blue motional sideband, and the x and y motions of a single particle become two-mode squeezed. See the entanglement grow in the logarithmic negativity E<sub>N</sub>, the PPT symplectic eigenvalue ν̃<sub>−</sub> and the Duan witness.</p>
-          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1038/s41467-025-59213-3" title="High purity two-dimensional levitated mechanical oscillator" target="_blank" rel="noopener">Deplano 2025</a></div>
+          <div class="papers" aria-label="Papers"><a class="paper kind-experiment" href="https://doi.org/10.1038/s41467-025-59213-3" title="Experiment: High purity two-dimensional levitated mechanical oscillator" target="_blank" rel="noopener">Deplano 2025</a><a class="paper kind-foundation" href="https://doi.org/10.1103/PhysRevLett.84.2726" title="Foundation: Peres-Horodecki separability criterion for continuous variable systems" target="_blank" rel="noopener">Simon 2000</a><a class="paper kind-foundation" href="https://doi.org/10.1103/PhysRevLett.84.2722" title="Foundation: Inseparability criterion for continuous variable systems" target="_blank" rel="noopener">Duan 2000</a><a class="paper kind-foundation" href="https://doi.org/10.1103/PhysRevA.65.032314" title="Foundation: Computable measure of entanglement" target="_blank" rel="noopener">Vidal 2002</a></div>
           <span class="go">Open the lab <span aria-hidden="true">→</span></span>
         </div>
       </article>
@@ -213,7 +232,7 @@
           <span class="tag">Optical bottle · non-Gaussian trap</span>
           <h2>Dark focus tweezer</h2>
           <p>Here light pushes the particle away instead of pulling it in: a silica microsphere in a liquid of higher refractive index is caught in a dark focus, an optical bottle that a spatial light modulator makes by setting a Gaussian and a Laguerre–Gauss beam in antiphase. The trap is quartic, not harmonic, so the position distribution is visibly non-Gaussian; turn the phase θ and follow the bottle's shape, the kurtosis and the overdamped corner frequency f<sub>c</sub>.</p>
-          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1103/PhysRevLett.131.163601" title="Trapping microparticles in a structured dark focus" target="_blank" rel="noopener">Almeida 2023</a></div>
+          <div class="papers" aria-label="Papers"><a class="paper kind-experiment" href="https://doi.org/10.1103/PhysRevLett.131.163601" title="Experiment: Trapping microparticles in a structured dark focus" target="_blank" rel="noopener">Almeida 2023</a><a class="paper kind-proposal" href="https://doi.org/10.1103/PhysRevApplied.14.034069" title="Proposal: Optical trapping in a dark focus" target="_blank" rel="noopener">Melo 2020</a></div>
           <span class="go">Open the lab <span aria-hidden="true">→</span></span>
         </div>
       </article>
@@ -221,61 +240,126 @@
 
     <section class="refs" id="papers" aria-labelledby="papers-title">
       <h2 id="papers-title">Papers</h2>
-      <p class="note">The labs are built on these papers, cited in the labs as First Author Year.</p>
-      <ol class="reflist">
-        <li id="ref-pontin-2023">
-          <span class="key">Pontin 2023</span>
-          <span class="cite">A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, “Controlling mode orientations and frequencies in levitated cavity optomechanics”, <i>Phys. Rev. Research 5, 013013 (2023)</i>.
-          <a href="https://doi.org/10.1103/PhysRevResearch.5.013013" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevResearch.5.013013</a></span>
-          <span class="labs"><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a></span>
-        </li>
+      <p class="note"><span class="paper-kind kind-experiment">Experiments</span> measured in a laboratory. <span class="paper-kind kind-proposal">Proposals</span> theory that proposes a scheme. <span class="paper-kind kind-foundation">Foundations</span> the theory, methods and data the models are built on.</p>
+      <h3 class="ref-kind"><span class="paper-kind kind-experiment">Experiments</span></h3>
+      <ol class="reflist kind-experiment">
         <li id="ref-gosling-2024">
           <span class="key">Gosling 2024</span>
           <span class="cite">J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, “Sensing directional noise baths in levitated optomechanics”, <i>Phys. Rev. Research 6, 013129 (2024)</i>.
           <a href="https://doi.org/10.1103/PhysRevResearch.6.013129" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevResearch.6.013129</a></span>
           <span class="labs"><a class="lab-chip" href="./free_space_tweezer/">Free-space optical tweezer</a></span>
+          <details class="more"><summary>Abstract</summary><p>Optomechanical devices are being harnessed as sensors of ultraweak forces for applications ranging from inertial sensing to the search for the elusive dark matter. For the latter, there is a focus on detection of either higher energy single recoils or ultralight, narrow-band sources; a directional signal is expected. However, the possibility of searching for a stochastic stream of weak impulses, or more generally a directional broadband signal, need not be excluded; with this and other applications in mind, we apply Gaussian white noise impulses with a well defined direction Ψ to a levitated nanosphere trapped and 3D cooled in an optical tweezer. We find that cross-correlation power spectra offer a calibration-free distinctive signature of the presence of a directional broadband force and its orientation quadrant, unlike normal power spectral densities (PSDs). We obtain excellent agreement between theoretical and experimental results. With calibration we are able to measure the angle Ψ , akin to a force compass in a plane. We discuss prospects for extending this technique into the quantum regime and compare the expected behavior of quantum baths and classical baths.</p><p class="lic">Abstract from the published paper, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p><p class="use"><b>In the labs:</b> The tweezer lab’s four electrodes and its directional force at ±45° follow this experiment; the co-spectra C<sub>xy</sub> it plots are the signature of the force’s direction.</p></details>
         </li>
-        <li id="ref-iacoponi-2026">
-          <span class="key">Iacoponi 2026</span>
-          <span class="cite">J. H. Iacoponi, M. Rademacher and T. S. Monteiro, “Nanoparticle arrays levitated in a cavity for quantum sensing”, <i>Phys. Rev. Research 8, 033286 (2026)</i>.
-          <a href="https://doi.org/10.1103/wrd3-t5cf" target="_blank" rel="noopener">https://doi.org/10.1103/wrd3-t5cf</a></span>
+        <li id="ref-pontin-2023">
+          <span class="key">Pontin 2023</span>
+          <span class="cite">A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, “Controlling mode orientations and frequencies in levitated cavity optomechanics”, <i>Phys. Rev. Research 5, 013013 (2023)</i>.
+          <a href="https://doi.org/10.1103/PhysRevResearch.5.013013" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevResearch.5.013013</a></span>
           <span class="labs"><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a></span>
+          <details class="more"><summary>Summary</summary><p>Experiment and theory on a nanosphere held by an optical tweezer inside a high-finesse cavity. Coherent scattering into the cavity couples the transverse motions, and the position of the tweezer in the cavity standing wave turns the hybridised normal modes and shifts their frequencies.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The cavity lab’s node, cancellation and off-node presets, and the mode-orientation axes drawn on particle 1.</p></details>
         </li>
         <li id="ref-slezak-2018">
           <span class="key">Slezak 2018</span>
           <span class="cite">B. R. Slezak, C. W. Lewandowski, J.-F. Hsu and B. D’Urso, “Cooling the motion of a silica microsphere in a magneto-gravitational trap in ultra-high vacuum”, <i>New J. Phys. 20, 063028 (2018)</i>.
           <a href="https://doi.org/10.1088/1367-2630/aacac1" target="_blank" rel="noopener">https://doi.org/10.1088/1367-2630/aacac1</a></span>
           <span class="labs"><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+          <details class="more"><summary>Summary</summary><p>A silica microsphere levitated in a magneto-gravitational trap (permanent magnets and pole pieces hold it against gravity), brought to ultra-high vacuum, with the motion of its centre of mass cooled by feedback.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The magnetic lab’s default trap: the multipole field of the pole pieces and the particle.</p></details>
         </li>
         <li id="ref-hsu-2016">
           <span class="key">Hsu 2016</span>
           <span class="cite">J.-F. Hsu, P. Ji, C. W. Lewandowski and B. D’Urso, “Cooling the motion of diamond nanocrystals in a magneto-gravitational trap in high vacuum”, <i>Sci. Rep. 6, 30125 (2016)</i>.
           <a href="https://doi.org/10.1038/srep30125" target="_blank" rel="noopener">https://doi.org/10.1038/srep30125</a></span>
           <span class="labs"><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+          <details class="more"><summary>Abstract</summary><p>Levitated diamond nanocrystals with nitrogen-vacancy (NV) centres in high vacuum have been proposed as a unique system for experiments in fundamental quantum mechanics, including the generation of large quantum superposition states and tests of quantum gravity. This system promises extreme isolation from its environment while providing quantum control and sensing through the NV centre spin. While optical trapping has been the most explored method of levitation, recent results indicate that excessive optical heating of the nanodiamonds under vacuum may make the method impractical with currently available materials. Here, we study an alternative magneto-gravitational trap for diamagnetic particles, such as diamond nanocrystals, with stable levitation from atmospheric pressure to high vacuum. Magnetic field gradients from permanent magnets confine the particle in two dimensions, while confinement in the third dimension is gravitational. We demonstrate that feedback cooling of the centre-of-mass motion of a trapped nanodiamond cluster results in cooling of one degree of freedom to less than 1 K.</p><p class="lic">Abstract from the published paper, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p><p class="use"><b>In the labs:</b> The magnetic lab’s nanodiamond-cluster preset.</p></details>
+        </li>
+        <li id="ref-houlton-2018">
+          <span class="key">Houlton 2018</span>
+          <span class="cite">J. P. Houlton, M. L. Chen, M. D. Brubaker, K. A. Bertness and C. T. Rogers, “Axisymmetric scalable magneto-gravitational trap for diamagnetic particle levitation”, <i>Rev. Sci. Instrum. 89, 125107 (2018)</i>.
+          <a href="https://doi.org/10.1063/1.5051667" target="_blank" rel="noopener">https://doi.org/10.1063/1.5051667</a></span>
+          <span class="labs"><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+          <details class="more"><summary>Summary</summary><p>A magneto-gravitational trap of axisymmetric design for levitating diamagnetic particles, built so that it can be scaled in size.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The density and magnetic susceptibility of silica in the magnetic lab (its Table 1).</p></details>
         </li>
         <li id="ref-deplano-2025">
           <span class="key">Deplano 2025</span>
           <span class="cite">Q. Deplano, A. Pontin, A. Ranfagni, F. Marino and F. Marin, “High purity two-dimensional levitated mechanical oscillator”, <i>Nat. Commun. 16, 4215 (2025)</i>.
           <a href="https://doi.org/10.1038/s41467-025-59213-3" target="_blank" rel="noopener">https://doi.org/10.1038/s41467-025-59213-3</a></span>
           <span class="labs"><a class="lab-chip" href="./two_tone_entanglement/">Two-tone entanglement cavity</a></span>
+          <details class="more"><summary>Summary</summary><p>A nanosphere in an optical tweezer, coupled to a cavity by coherent scattering, with both of its transverse motions cooled at once close to their ground state: a two-dimensional mechanical oscillator in a quantum state of high purity.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The two-tone lab starts from this experiment’s measured parameters (its Table 1): the frequencies, couplings, cavity linewidth and heating rates.</p></details>
         </li>
         <li id="ref-almeida-2023">
           <span class="key">Almeida 2023</span>
           <span class="cite">F. Almeida, I. Sousa, O. Kremer, B. Pinheiro da Silva, D. S. Tasca, A. Z. Khoury, G. Temporão and T. Guerreiro, “Trapping microparticles in a structured dark focus”, <i>Phys. Rev. Lett. 131, 163601 (2023)</i>.
           <a href="https://doi.org/10.1103/PhysRevLett.131.163601" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevLett.131.163601</a></span>
           <span class="labs"><a class="lab-chip" href="./dark_focus_tweezer/">Dark focus tweezer</a></span>
+          <details class="more"><summary>Summary</summary><p>Silica microspheres trapped in the dark focus of structured light. A Gaussian and a Laguerre–Gauss beam, set against each other by a spatial light modulator, cancel at the focus, and a particle of lower refractive index than the liquid around it is held in the dark. The trap is not harmonic, and the measured position distributions are not Gaussian.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The dark-focus lab’s optical bottle, its presets, and the measured corner frequency it is compared with.</p></details>
+        </li>
+        <li id="ref-dania-2024">
+          <span class="key">Dania 2024</span>
+          <span class="cite">L. Dania, D. S. Bykov, F. Goschin, M. Teller, A. Kassid and T. E. Northup, “Ultrahigh quality factor of a levitated nanomechanical oscillator”, <i>Phys. Rev. Lett. 132, 133602 (2024)</i>.
+          <a href="https://doi.org/10.1103/PhysRevLett.132.133602" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevLett.132.133602</a></span>
+          <span class="labs"><a class="lab-chip" href="./paul_trap/">Quadrupole Paul trap</a></span>
+          <details class="more"><summary>Summary</summary><p>A charged silica nanoparticle in a linear Paul trap in ultra-high vacuum, with a mechanical quality factor of about 10¹⁰. The heating of its motion is set by the electric-field noise of the electrodes.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The Paul lab’s heating by electrode voltage noise.</p></details>
+        </li>
+      </ol>
+      <h3 class="ref-kind"><span class="paper-kind kind-proposal">Proposals</span></h3>
+      <ol class="reflist kind-proposal">
+        <li id="ref-iacoponi-2026">
+          <span class="key">Iacoponi 2026</span>
+          <span class="cite">J. H. Iacoponi, M. Rademacher and T. S. Monteiro, “Nanoparticle arrays levitated in a cavity for quantum sensing”, <i>Phys. Rev. Research 8, 033286 (2026)</i>.
+          <a href="https://doi.org/10.1103/wrd3-t5cf" target="_blank" rel="noopener">https://doi.org/10.1103/wrd3-t5cf</a></span>
+          <span class="labs"><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a></span>
+          <details class="more"><summary>Abstract</summary><p>Levitated nanoparticles are being investigated as ultrasensitive quantum sensors of forces and accelerations, with applications ranging from fundamental physics phenomena such as dark matter or quantum gravity to real-world applications. Attention is now turning to multiparticle regimes, and an important question is whether collective effects offer advantages for sensing. We investigate here the spectral characteristics of collective motion of N trapped nanoparticles interacting via the optical mode of a cavity. We find that the collective motion typically exhibits two generic spectral features: a broad spectral feature, the collective bright mode (CBM), which has been previously studied, and a structure of sharp peaks, the mechanical mode comb (MMC). We can describe all the detailed spectral features of the system, with a simple closed-form expression, by reducing the motion to a one-dimensional generic collective mode, which is […]. We show that the MMC is more advantageous than the usual CBM for increased sensitivity in force sensing. We find that the mechanical comb can autonomously repair loss of “teeth” due to particle loss, a feature that may offer robustness in sensing.</p><p class="lic">Abstract from the published paper, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p><p class="use"><b>In the labs:</b> The cavity lab’s 4- and 8-bead mode-comb presets.</p></details>
+        </li>
+        <li id="ref-melo-2020">
+          <span class="key">Melo 2020</span>
+          <span class="cite">B. Melo, I. Brandão, B. Pinheiro da Silva, R. B. Rodrigues, A. Z. Khoury and T. Guerreiro, “Optical trapping in a dark focus”, <i>Phys. Rev. Applied 14, 034069 (2020)</i>.
+          <a href="https://doi.org/10.1103/PhysRevApplied.14.034069" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevApplied.14.034069</a></span>
+          <span class="labs"><a class="lab-chip" href="./dark_focus_tweezer/">Dark focus tweezer</a></span>
+          <details class="more"><summary>Summary</summary><p>The proposal of the dark focus tweezer: a superposition of a Gaussian and a Laguerre–Gauss beam that cancels at the focus and surrounds it with light, a three-dimensional trap for particles of lower refractive index than the medium.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The idea the dark-focus lab is built on.</p></details>
+        </li>
+      </ol>
+      <h3 class="ref-kind"><span class="paper-kind kind-foundation">Foundations</span></h3>
+      <ol class="reflist kind-foundation">
+        <li id="ref-leibfried-2003">
+          <span class="key">Leibfried 2003</span>
+          <span class="cite">D. Leibfried, R. Blatt, C. Monroe and D. Wineland, “Quantum dynamics of single trapped ions”, <i>Rev. Mod. Phys. 75, 281 (2003)</i>.
+          <a href="https://doi.org/10.1103/RevModPhys.75.281" target="_blank" rel="noopener">https://doi.org/10.1103/RevModPhys.75.281</a></span>
+          <span class="labs"><a class="lab-chip" href="./paul_trap/">Quadrupole Paul trap</a></span>
+          <details class="more"><summary>Summary</summary><p>A review of single trapped ions. Its account of the Paul trap (Mathieu’s equation, the stability parameters a and q, secular motion and micromotion) is the standard reference.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The Paul lab’s Mathieu stability diagram, secular frequencies and micromotion.</p></details>
         </li>
         <li id="ref-cavalleri-2010">
           <span class="key">Cavalleri 2010</span>
           <span class="cite">A. Cavalleri, G. Ciani, R. Dolesi, M. Hueller, D. Nicolodi, D. Tombolato, S. Vitale, P. J. Wass and W. J. Weber, “Gas damping force noise on a macroscopic test body in an infinite gas reservoir”, <i>Phys. Lett. A 374, 3365 (2010)</i>.
           <a href="https://doi.org/10.1016/j.physleta.2010.06.041" target="_blank" rel="noopener">https://doi.org/10.1016/j.physleta.2010.06.041</a></span>
           <span class="labs"><a class="lab-chip" href="./free_space_tweezer/">Free-space optical tweezer</a><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a><a class="lab-chip" href="./paul_trap/">Quadrupole Paul trap</a><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+          <details class="more"><summary>Summary</summary><p>The damping and force noise that a rarefied gas exerts on a test body, from the kinetic theory of the molecules striking it (worked out for the test masses of space-borne gravitational-wave detectors).</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The gas damping of the particle in the tweezer, cavity, Paul-trap and magnetic labs.</p></details>
         </li>
         <li id="ref-malitson-1965">
           <span class="key">Malitson 1965</span>
           <span class="cite">I. H. Malitson, “Interspecimen comparison of the refractive index of fused silica”, <i>J. Opt. Soc. Am. 55, 1205 (1965)</i>.
           <a href="https://doi.org/10.1364/JOSA.55.001205" target="_blank" rel="noopener">https://doi.org/10.1364/JOSA.55.001205</a></span>
           <span class="labs"><a class="lab-chip" href="./free_space_tweezer/">Free-space optical tweezer</a></span>
+          <details class="more"><summary>Summary</summary><p>The refractive index of fused silica measured from the ultraviolet to the infrared, with the Sellmeier formula fitted to it.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The refractive index of the silica sphere at the tweezer’s wavelength.</p></details>
+        </li>
+        <li id="ref-simon-2000">
+          <span class="key">Simon 2000</span>
+          <span class="cite">R. Simon, “Peres-Horodecki separability criterion for continuous variable systems”, <i>Phys. Rev. Lett. 84, 2726 (2000)</i>.
+          <a href="https://doi.org/10.1103/PhysRevLett.84.2726" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevLett.84.2726</a></span>
+          <span class="labs"><a class="lab-chip" href="./two_tone_entanglement/">Two-tone entanglement cavity</a></span>
+          <details class="more"><summary>Summary</summary><p>The partial-transpose (Peres–Horodecki) criterion for continuous variables. For two modes in a Gaussian state it is both necessary and sufficient for entanglement.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The two-tone lab’s smallest symplectic eigenvalue of the partial transpose, ν̃<sub>−</sub>.</p></details>
+        </li>
+        <li id="ref-duan-2000">
+          <span class="key">Duan 2000</span>
+          <span class="cite">L.-M. Duan, G. Giedke, J. I. Cirac and P. Zoller, “Inseparability criterion for continuous variable systems”, <i>Phys. Rev. Lett. 84, 2722 (2000)</i>.
+          <a href="https://doi.org/10.1103/PhysRevLett.84.2722" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevLett.84.2722</a></span>
+          <span class="labs"><a class="lab-chip" href="./two_tone_entanglement/">Two-tone entanglement cavity</a></span>
+          <details class="more"><summary>Summary</summary><p>A sufficient condition for entanglement from the variances of a pair of EPR-like combinations of the two modes’ quadratures.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The two-tone lab’s Duan witness.</p></details>
+        </li>
+        <li id="ref-vidal-2002">
+          <span class="key">Vidal 2002</span>
+          <span class="cite">G. Vidal and R. F. Werner, “Computable measure of entanglement”, <i>Phys. Rev. A 65, 032314 (2002)</i>.
+          <a href="https://doi.org/10.1103/PhysRevA.65.032314" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevA.65.032314</a></span>
+          <span class="labs"><a class="lab-chip" href="./two_tone_entanglement/">Two-tone entanglement cavity</a></span>
+          <details class="more"><summary>Summary</summary><p>The negativity and the logarithmic negativity: measures of entanglement computed from the partial transpose of the state.</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p><p class="use"><b>In the labs:</b> The two-tone lab’s logarithmic negativity E<sub>N</sub>.</p></details>
         </li>
       </ol>
     </section>

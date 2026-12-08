@@ -87,7 +87,7 @@ def test_cards_cite_their_labs_papers_as_first_author_year():
     refs = _references()
     cards = _cards(_page())
     for lab, card in cards.items():
-        cited = re.findall(r'<a class="paper" href="https://doi\.org/([^"]+)"[^>]*>([^<]+)</a>', card)
+        cited = re.findall(r'<a class="paper kind-\w+" href="https://doi\.org/([^"]+)"[^>]*>([^<]+)</a>', card)
         expected = [(r['doi'], r['key']) for r in refs if lab in r['labs']]
         assert cited == expected, lab
         for _, key in cited:
@@ -176,3 +176,16 @@ def test_landing_page_counts_six_labs():
     # the brand logo and favicons kept from main
     for asset in ('./brand/levisim_logo_dark.svg', './brand/levisim_logo_light.svg', './favicon.ico', './favicon.svg'):
         assert asset in page
+
+
+def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():
+    page = _page()
+    assert 'cited in the labs as First Author Year' not in page
+    section = re.search(r'<section class="refs" id="papers".*?</section>', page, flags=re.S).group(0)
+    kinds = re.findall(r'<h3 class="ref-kind"><span class="paper-kind kind-(\w+)">', section)
+    assert kinds == ['experiment', 'proposal', 'foundation']
+    # each card's paper chips are the lab's papers, each coloured by its kind
+    refs = _references()
+    for lab, card in _cards(page).items():
+        chips = re.findall(r'<a class="paper kind-(\w+)" href="https://doi.org/([^"]+)"', card)
+        assert sorted(doi for _, doi in chips) == sorted(r['doi'] for r in refs if lab in r['labs']), lab

@@ -1,0 +1,111 @@
+// The papers window: the papers a lab is built on, in groups by kind (experiments, proposals,
+// foundations), each with its authors, journal, DOI link, what the lab takes from it, and its
+// abstract (for papers under CC BY, with the licence) or a short summary of our own. It opens from
+// the paper inbox in the room (which sends the 'levisim:open-papers' event), from the Papers section
+// of the controls drawer, or from code: open(key) shows the window at one paper.
+import { createFloatWindow, raiseWindow } from './float_window.js';
+import { doiUrl, referencesByKind } from './references.js';
+import { richHTML } from './rich_text.js';
+
+export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
+
+function el(tag, className = '', text = '') {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+/** The id of a paper's entry in the page ("ref-pontin-2023"). */
+export function paperAnchor(key) {
+  return `ref-${String(key).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+}
+
+/** A coloured chip naming a kind of paper (the colours are those of the lab's colour zones). */
+export function kindChip(kind, name) {
+  const chip = el('span', `paper-kind kind-${kind}`, name);
+  return chip;
+}
+
+/** One paper as an <article>: reference, use in the lab, abstract or summary (folded). */
+export function paperEntry(paper, kindName) {
+  const item = el('article', `paper-card kind-${paper.kind}`);
+  item.id = `pw-${paperAnchor(paper.key)}`;
+  item.dataset.key = paper.key;
+  const head = el('div', 'paper-card-head');
+  head.append(el('span', 'paper-key', paper.key), kindChip(paper.kind, kindName));
+  const title = el('div', 'paper-title', paper.title);
+  const who = el('div', 'paper-where', `${paper.authors}, ${paper.journal}`);
+  const link = el('a', 'paper-doi', `doi:${paper.doi}`);
+  link.href = doiUrl(paper.doi);
+  link.target = '_blank';
+  link.rel = 'noopener';
+  const use = el('div', 'paper-use');
+  use.innerHTML = `<strong>In the labs:</strong> ${richHTML(paper.use || '')}`;
+  const more = el('details', 'paper-more');
+  const summary = el('summary', '', paper.abstract ? 'Abstract' : 'Summary');
+  const text = el('p', 'paper-text', paper.abstract || paper.summary || '');
+  more.append(summary, text);
+  if (paper.abstract && paper.licence) {
+    const lic = el('p', 'paper-licence');
+    lic.append('Abstract from the published paper, ');
+    const a = el('a', '', paper.licence.name);
+    a.href = paper.licence.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    lic.append(a, '.');
+    more.append(lic);
+  } else {
+    more.append(el('p', 'paper-licence', 'A short summary written for levisim; the abstract is on the publisher’s page (DOI link).'));
+  }
+  item.append(head, title, who, link, use, more);
+  return item;
+}
+
+/**
+ * Builds the papers window of `lab` (closed at first) and listens for the open event; returns
+ * { open(key?), win }.
+ */
+export function installPapersWindow(lab) {
+  const groups = referencesByKind(lab);
+  if (!groups.length) return null;
+  const win = createFloatWindow({
+    id: 'papers-window',
+    title: 'Papers',
+    className: 'float-papers',
+    rect: { top: 96, left: Math.max(8, Math.round(window.innerWidth / 2 - 230)), width: 460, height: Math.min(620, window.innerHeight - 140) },
+    storageKey: `levisim_window_papers_${lab}`,
+    openByDefault: false,
+  });
+  const intro = el('p', 'papers-intro', 'The papers this lab is built on. Open a paper for its abstract or a summary; the DOI links to the paper itself.');
+  const legend = el('div', 'papers-legend');
+  for (const g of groups) {
+    const chip = kindChip(g.kind, g.name);
+    chip.title = g.blurb;
+    legend.append(chip);
+  }
+  win.body.append(intro, legend);
+  for (const g of groups) {
+    const section = el('section', `papers-group kind-${g.kind}`);
+    const h = el('h3', 'papers-group-title');
+    h.append(kindChip(g.kind, g.name), el('span', 'papers-group-blurb', g.blurb));
+    section.append(h);
+    for (const paper of g.papers) section.append(paperEntry(paper, g.name));
+    win.body.append(section);
+  }
+
+  const open = (key = '') => {
+    win.show();
+    raiseWindow(win.root);
+    if (!key) return;
+    const item = win.body.querySelector(`[data-key="${CSS && CSS.escape ? CSS.escape(key) : key}"]`);
+    if (!item) return;
+    const more = item.querySelector('details');
+    if (more) more.open = true;
+    win.body.querySelectorAll('.paper-card.flash').forEach(n => n.classList.remove('flash'));
+    item.classList.add('flash');
+    if (item.scrollIntoView) item.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+  window.addEventListener(OPEN_PAPERS_EVENT, (ev) => open((ev && ev.detail && ev.detail.key) || ''));
+  return { open, win };
+}

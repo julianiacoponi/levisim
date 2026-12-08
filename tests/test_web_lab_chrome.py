@@ -164,12 +164,12 @@ def test_no_prr_citations_and_papers_with_dois():
     import re
     refs = _read('shared', 'references.js')
     dois = re.findall(r"doi: '([^']+)'", refs)
-    assert len(dois) == 9 and '10.1103/wrd3-t5cf' in dois
+    assert len(dois) == len(set(dois)) == 16 and '10.1103/wrd3-t5cf' in dois
     for lab in LABS:
         for path in (STATIC_DIR / lab).glob('*'):
             if path.suffix in ('.js', '.html'):
                 assert 'PRR' not in path.read_text(encoding='utf-8'), path
-    assert 'installReferences();' in _read('shared', 'lab_common.js')
+    assert 'installReferences(currentLabKey(), installPapersWindow(currentLabKey()));' in _read('shared', 'lab_common.js')
 
 
 @pytest.mark.skipif(NODE is None, reason='node is not installed')
@@ -260,3 +260,60 @@ def test_dark_focus_lab_has_the_shared_chrome():
     assert 'width: 7.28,\n      height: 4.68,' in scene
     refs = _read('shared', 'references.js')
     assert "key: 'Almeida 2023'," in refs and "doi: '10.1103/PhysRevLett.131.163601'," in refs
+
+
+def _papers():
+    """REFERENCES of shared/references.js, read in node"""
+    script = f"import({json.dumps((STATIC_DIR / 'shared' / 'references.js').as_uri())}).then(m => " \
+             "console.log(JSON.stringify({ kinds: m.KINDS, refs: m.REFERENCES, " \
+             "byLab: Object.fromEntries(" + json.dumps(list(LABS)) + ".map(l => [l, m.referencesByKind(l).map(g => [g.kind, g.papers.map(p => p.key)])])) })))"
+    out = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(NODE is None, reason='needs node')
+def test_papers_are_sorted_into_kinds_and_each_lab_has_its_own():
+    got = _papers()
+    kinds = [k['id'] for k in got['kinds']]
+    assert kinds == ['experiment', 'proposal', 'foundation']
+    assert [k['name'] for k in got['kinds']] == ['Experiments', 'Proposals', 'Foundations']
+    for r in got['refs']:
+        assert r['kind'] in kinds, r['key']
+        assert r['use'] and set(r['labs']) <= set(LABS), r['key']
+        # an abstract only for a paper under CC BY (with its licence); our own summary otherwise
+        if 'abstract' in r:
+            assert r['licence']['name'].startswith('CC BY ') and 'creativecommons.org/licenses/by/' in r['licence']['url'], r['key']
+            assert 'NC' not in r['licence']['name']
+        else:
+            assert r.get('summary'), r['key']
+    by_lab = got['byLab']
+    # the Paul trap lab is built on a Paul-trap experiment and on the Mathieu theory, not only on gas damping
+    assert by_lab['paul_trap'] == [['experiment', ['Dania 2024']], ['foundation', ['Leibfried 2003', 'Cavalleri 2010']]]
+    assert by_lab['magnetic_trap'][0] == ['experiment', ['Slezak 2018', 'Hsu 2016', 'Houlton 2018']]
+    assert by_lab['dark_focus_tweezer'] == [['experiment', ['Almeida 2023']], ['proposal', ['Melo 2020']]]
+    assert by_lab['coherent_scattering_cavity'][1] == ['proposal', ['Iacoponi 2026']]
+    assert by_lab['two_tone_entanglement'][1] == ['foundation', ['Simon 2000', 'Duan 2000', 'Vidal 2002']]
+    for lab in LABS:
+        # every lab rests on at least one experiment
+        assert by_lab[lab][0][0] == 'experiment', lab
+
+
+def test_papers_window_opens_from_the_inbox_event_and_the_drawer():
+    window = _read('shared', 'papers_window.js')
+    assert "export const OPEN_PAPERS_EVENT = 'levisim:open-papers';" in window
+    assert 'window.addEventListener(OPEN_PAPERS_EVENT, (ev) => open((ev && ev.detail && ev.detail.key) || \'\'));' in window
+    assert "openByDefault: false," in window
+    common = _read('shared', 'lab_common.js')
+    assert 'installReferences(currentLabKey(), installPapersWindow(currentLabKey()));' in common
+    assert "key.addEventListener('click', () => papers.open(r.key));" in common
+    css = _read('shared', 'lab_ui.css')
+    for kind, zone in (('experiment', 'plots'), ('proposal', 'ux'), ('foundation', 'controls')):
+        assert f'.kind-{kind}' in css and f'var(--zone-{zone})' in css.split(f'.kind-{kind}')[1].split('}')[0]
+
+
+def test_plot_window_settings_button_is_labelled():
+    workspace = _read('shared', 'plot_workspace.js')
+    assert "btnSettings.innerHTML = `${GEAR_SVG}<span>Settings</span>`;" in workspace
+    assert "el('button', 'pw-icon', '⚙')" not in workspace
+    assert '.plot-window.settings-open .pw-settings-btn { background: var(--zone-plots);' in _read('shared', 'lab_ui.css')
