@@ -22,6 +22,7 @@ LABS = {
     'paul_trap': ('paul_physics.js', 'computePaulSpectraJS', 'paul_scene.js'),
     'magnetic_trap': ('magnetic_physics.js', 'computeMagneticSpectraJS', 'magnetic_scene.js'),
     'two_tone_entanglement': ('two_tone_physics.js', 'computeTwoToneStateJS', 'two_tone_scene.js'),
+    'dark_focus_tweezer': ('dark_focus_physics.js', 'computeDarkFocusStateJS', 'dark_focus_scene.js'),
 }
 
 # The labs' slider handlers (app.js) for the controls that the scripts set
@@ -41,6 +42,8 @@ const SETTERS = {
   'sl-radius': (p, v, lab) => { if (lab === 'magnetic_trap') p.radius_um = v; else p.radius_nm = v; },
   'sl-grav': (p, v) => { p.gravity_g = v; },
   'sl-ratio': (p, v) => { p.ratio = v; }, 'sl-gscale': (p, v) => { p.gamma_scale = v; }, 'sl-cscale': (p, v) => { p.coupling_scale = v; },
+  'sl-na': (p, v) => { p.na = v; }, 'sl-phase': (p, v) => { p.phase_deg = v; }, 'sl-gw': (p, v) => { p.gauss_weight = v; },
+  'sl-np': (p, v) => { p.n_particle = v; }, 'sl-nm': (p, v) => { p.n_medium = v; }, 'sl-eta': (p, v) => { p.viscosity_mPas = v; },
 };
 """
 
@@ -183,13 +186,16 @@ def placement_dir(tmp_path_factory):
         pytest.skip('node is not installed')
     work = tmp_path_factory.mktemp('robot_guide')
     (work / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
-    for sub, name in (('shared', 'lab_robots.js'), ('shared', 'rich_text.js'), ('ux', 'robot.js'),
-                      ('ux', 'robot_script.js'), ('ux', 'core.js')):
-        (work / sub).mkdir(exist_ok=True)
-        shutil.copy(STATIC_DIR / sub / name, work / sub / name)
+    # the lab scenes and everything they import, without the images
+    shutil.copytree(STATIC_DIR, work, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('*.png', '*.webp', '*.jpg', '*.svg', '*.ico', 'landing', 'brand'))
     existing = os.environ.get('LEVISIM_THREE_NODE_MODULES')
+    three_dir = os.environ.get('LEVISIM_THREE_DIR')   # the three package itself, as for the offline server
     if existing and os.path.isdir(os.path.join(existing, 'three')):
         os.symlink(existing, work / 'node_modules')
+    elif three_dir and os.path.isfile(os.path.join(three_dir, 'package.json')):
+        (work / 'node_modules').mkdir()
+        os.symlink(three_dir, work / 'node_modules' / 'three')
     else:
         if NPM is None:
             pytest.skip('npm is not installed, so three cannot be fetched')
@@ -232,3 +238,65 @@ def test_placement_keeps_the_robot_clear_of_the_experiment(placement_dir):
     assert not res['inFront']['ok'] and 'hides chamber' in res['inFront']['reason']
     assert res['aside']['ok'] and res['aside']['hidden'] == 0
     assert res['chosenX'] == -5
+
+
+# A DOM just big enough for the lab scenes' builders: canvases whose 2D context ignores drawing
+SCENE_STUB = """
+const ctx = new Proxy({}, {
+  get(target, key) {
+    if (key in target) return target[key];
+    if (key === 'measureText') return () => ({ width: 10 });
+    if (key === 'getImageData' || key === 'createImageData') {
+      return (a, b, w, h) => { const W = w ?? a, H = h ?? b; return { width: W, height: H, data: new Uint8ClampedArray(Math.max(1, W * H * 4)) }; };
+    }
+    if (key === 'createLinearGradient' || key === 'createRadialGradient' || key === 'createPattern') return () => ({ addColorStop() {} });
+    return () => {};
+  },
+  set(target, key, value) { target[key] = value; return true; },
+});
+const canvas = () => ({ width: 4, height: 4, style: {}, getContext: () => ctx, addEventListener() {}, removeEventListener() {} });
+globalThis.document = { createElement: (tag) => (String(tag).toLowerCase() === 'canvas' ? canvas() : { style: {}, appendChild() {}, addEventListener() {} }) };
+globalThis.window = { devicePixelRatio: 1, addEventListener() {}, removeEventListener() {} };
+globalThis.requestAnimationFrame = () => 0;
+"""
+
+
+def test_each_robot_has_a_clear_spot_on_its_lab_bench(placement_dir):
+    """Each lab's own bench, built from its scene module, leaves the robot's first spot clear: nothing
+    in its footprint, no scene handle hidden from the bench camera, and the robot itself in view"""
+    files = {lab: entry[2] for lab, entry in LABS.items()}
+    script = SCENE_STUB + f"""
+    const THREE = await import('three');
+    const {{ createOpticsMaterials }} = await import('./shared/optics_materials.js');
+    const {{ benchLayout, checkSpot }} = await import('./ux/robot.js');
+    const {{ ROBOT_GUIDES }} = await import('./ux/robot_script.js');
+    const {{ LAB_ROBOTS }} = await import('./shared/lab_robots.js');
+    const files = {json.dumps(files)};
+    const out = {{}};
+    for (const [lab, file] of Object.entries(files)) {{
+      const mod = await import(`./${{lab}}/${{file}}`);
+      const cls = Object.values(mod).find(v => typeof v === 'function' && v.prototype && v.prototype._animate);
+      const s = Object.create(cls.prototype);
+      Object.assign(s, {{ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 100),
+        mats: createOpticsMaterials(3.8, 2.4), renderer: {{ capabilities: {{ getMaxAnisotropy: () => 8 }}, domElement: {{}} }},
+        callbacks: {{}}, beams: [], probeBeams: [], container: {{ clientWidth: 1600, clientHeight: 900 }} }});
+      const methods = Object.getOwnPropertyNames(cls.prototype).filter(n => n.startsWith('_build'));
+      const order = ['_buildLights', ...methods.filter(m => m !== '_buildLights' && m !== '_buildBenchEquipment'), '_buildBenchEquipment'];
+      for (const m of order) if (methods.includes(m)) s[m]();
+      const bench = Object.entries(mod).find(([k]) => k.endsWith('_BOOKMARKS'))[1].bench;
+      const g = ROBOT_GUIDES[lab];
+      const layout = benchLayout(s);
+      const report = checkSpot(LAB_ROBOTS[g.robot](), g.spots[0], layout, g.bench);
+      out[lab] = {{ ...report, keys: layout.obstacles.filter(o => o.key).length, benchMatches: JSON.stringify(bench) === JSON.stringify(g.bench) }};
+    }}
+    console.log(JSON.stringify(out));
+    """
+    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, cwd=placement_dir)
+    assert res.returncode == 0, res.stderr[-2000:]
+    out = json.loads(res.stdout.strip().splitlines()[-1])
+    assert sorted(out) == sorted(LABS)
+    for lab, report in out.items():
+        assert report['ok'], (lab, report['reason'])
+        # ok means no scene handle is hidden at all; a few points of unnamed objects (at most 12) may be
+        assert report['hidden'] <= 12 and report['visible'] >= 0.7 and report['keys'] >= 5, (lab, report)
+        assert report['benchMatches'], lab

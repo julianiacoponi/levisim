@@ -1,8 +1,8 @@
 """Tests of the optional robot lab workers (levisim/web/static/shared/lab_robots.js): each builder
 runs in node with the same three.js release as the labs, has an animation hook, and stays within
 its triangle budget. The labs load three from a CDN, so the test installs its own copy with npm
-into a temporary directory (or uses LEVISIM_THREE_NODE_MODULES, a node_modules directory that
-already contains three) and is skipped when neither node nor three can be had"""
+into a temporary directory (or uses LEVISIM_THREE_DIR, the three package, or LEVISIM_THREE_NODE_MODULES, a
+node_modules directory that already contains three) and is skipped when neither node nor three can be had"""
 
 import json
 import os
@@ -17,7 +17,7 @@ NODE = shutil.which('node')
 NPM = shutil.which('npm')
 THREE_VERSION = '0.187.0'
 TRIANGLE_BUDGET = 6000
-ROBOTS = ('goggleBot', 'gantryBot', 'dewarBot', 'spiderBot', 'twinToneBot')
+ROBOTS = ('goggleBot', 'gantryBot', 'dewarBot', 'spiderBot', 'twinToneBot', 'nightOwlBot')
 
 
 @pytest.fixture(scope='module')
@@ -28,8 +28,12 @@ def robot_dir(tmp_path_factory):
     (work / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
     shutil.copy(STATIC_DIR / 'shared' / 'lab_robots.js', work / 'lab_robots.js')
     existing = os.environ.get('LEVISIM_THREE_NODE_MODULES')
+    three_dir = os.environ.get('LEVISIM_THREE_DIR')   # the three package itself, as for the offline server
     if existing and (os.path.isdir(os.path.join(existing, 'three'))):
         os.symlink(existing, work / 'node_modules')
+    elif three_dir and os.path.isfile(os.path.join(three_dir, 'package.json')):
+        (work / 'node_modules').mkdir()
+        os.symlink(three_dir, work / 'node_modules' / 'three')
     else:
         if NPM is None:
             pytest.skip('npm is not installed, so three cannot be fetched')

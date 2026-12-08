@@ -173,8 +173,8 @@ export function chooseSpot(robot, spots, layout, bench) {
  * The show: arrival, the job, and the speech bubble
  * ------------------------------------------------------------------------------------------- */
 
-const ARRIVAL_S = { parachute: 3.4, crane: 3.2, vapour: 3.0, thread: 3.6, tunnel: 1.8 };
-const ACTION_S = { tweak: 4.6, lower: 4.4, vent: 4.0, walk: 4.6, tones: 3.0 };
+const ARRIVAL_S = { parachute: 3.4, crane: 3.2, vapour: 3.0, thread: 3.6, tunnel: 1.8, glide: 3.4 };
+const ACTION_S = { tweak: 4.6, lower: 4.4, vent: 4.0, walk: 4.6, tones: 3.0, slm: 5.0 };
 
 const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
 const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u;
@@ -332,6 +332,13 @@ export function attach(lab) {
       const t = telemetry(lab);
       s.entangle = Math.min(1, (t.E_N || 0) / 0.8);
     }
+    if (guide.robot === 'nightOwlBot' && state.mode === 'step') {
+      // Nyx's eyes show the lab's own bottle: their centres are as bright as the lab's dark core
+      // is not, and the wing gratings sit at the lab's phase
+      const t = telemetry(lab);
+      s.core = Math.min(1, Math.max(0, t.dark_core_ratio || 0));
+      s.phase = ((lab.state.params.phase_deg || 0) % 360) / 180;
+    }
   }
 
   function goStep(index) {
@@ -457,6 +464,11 @@ export function attach(lab) {
         const fall = Math.min(1, u / 0.7);
         robot.position.y = 6.5 * (1 - smooth(fall)) + (fall >= 1 ? 0.35 * Math.exp(-6 * (u - 0.7)) * Math.abs(Math.sin(12 * (u - 0.7))) : 0);
         rs.walk = 0;
+      } else if (kind === 'glide') {
+        // a long, flapping glide down from the dark at the back of the room
+        robot.position.set(s.x - 3.0 * (1 - e), 5.5 * (1 - e) * (1 - e), s.z - 4.0 * (1 - e));
+        robot.rotation.z = 0.18 * Math.sin(2.2 * t) * (1 - e);
+        rs.flap = 1 - smooth((u - 0.75) / 0.25);
       } else if (kind === 'tunnel') {
         const k = Math.min(1, u);
         robot.scale.setScalar(scale * Math.max(0.02, k + 0.15 * Math.sin(Math.PI * k)));
@@ -503,11 +515,19 @@ export function attach(lab) {
       } else if (a.kind === 'tones') {
         rs.beams = smooth(w / 1.0);
         rs.entangle = 0.8 * smooth(w / T);
+      } else if (a.kind === 'slm') {
+        // the head turns to the SLM (an owl turns its head, not its body), the wing gratings turn
+        // the phase through half a turn, and the centres of the eyes go dark as θ reaches 180°
+        const turn = smooth(w / 1.0) * (1 - smooth((w - (T - 1.0)) / 1.0));
+        rs.turn = lerpAngle(0, look - s.yaw, turn);
+        rs.phase = smooth((w - 1.0) / (T - 2.2));
+        rs.core = 0.5 * (1 + Math.cos(Math.PI * rs.phase));
       }
       if (w >= T) {
         robot.rotation.y = s.yaw;
         if (a.kind === 'walk') rs.walk = 0;
         if (a.kind === 'tweak') rs.tweak = 0;
+        if (a.kind === 'slm') { rs.turn = 0; rs.core = 0; rs.phase = 1; }
         state.phase = 'ready';
         showBubble('invite');
       }

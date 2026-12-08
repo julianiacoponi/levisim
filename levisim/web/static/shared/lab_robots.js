@@ -1,21 +1,23 @@
 /**
- * Friendly robot lab workers for the levisim web labs: four optional set-dressing characters
+ * Friendly robot lab workers for the levisim web labs: six optional set-dressing characters
  * that can stand on the optical table (top face at y = 0, about 17 x 9 units) or on the floor.
  *
  * Each builder returns a THREE.Group with its feet at y = 0, facing +z, and an animation hook
  * group.userData.tick(t) taking the time in seconds. The builders use only three.js core
  * (primitives, LatheGeometry, TubeGeometry, standard and physical materials) and stay well
  * under 6000 triangles each, so a lab can add one or two without noticing the cost.
- * None of them is wired into a lab yet: they are here to be chosen from.
+ * They reach the labs only through the Robot guide option (ux/robot.js), one robot per lab.
  *
  *   createGoggleBot  'Alfie'  tracked alignment rover in laser goggles and a lab coat
  *   createGantryBot  'Kinny'  table-spanning gantry crane carrying a kinematic mirror mount
  *   createDewarBot   'Ellen'  LN2-dewar droid with a status display and a Paul-trap bubble
  *   createSpiderBot  'Iris'   breadboard spider on post legs, M6 cap-screw feet and an iris eye
  *   createTwinToneBot 'Anti & Stokes'  two-headed sideband twins (a red and a blue tone) on one body
+ *   createNightOwlBot 'Nyx'   night owl on an optical post, bottle-beam eyes and SLM wings
  *
  * group.userData.state holds a few numbers that the tick reads, so that a guide can make a robot
- * perform its lab action (lower the hoist, vent nitrogen, stop walking, fire the two tones)
+ * perform its lab action (lower the hoist, vent nitrogen, stop walking, fire the two tones, turn
+ * the phase)
  * without knowing how the robot is built.
  */
 import * as THREE from 'three';
@@ -728,6 +730,112 @@ export function createTwinToneBot(mats = {}) {
   }, state);
 }
 
+/**
+ * 'Nyx', the night owl of the dark-focus lab: a robot owl perched on an optical post, who prefers
+ * the dark. Each eye is a little optical bottle seen end on: a bright crimson ring of 780 nm light
+ * round a dark core, with a glass bead held in the middle, as in the lab. The wings are two
+ * spatial light modulators whose phase gratings can be turned, a pair of laser goggles is pushed
+ * up on the forehead, and a crimson bow tie finishes the look.
+ * About 1.65 units tall. tick(t) blinks, swivels the head and ruffles the wings;
+ * state.flap (0 to 1) beats the wings, state.turn (radians) turns the head, state.phase (0 to 1)
+ * turns the wing gratings through half a turn, and state.core (0 to 1) is how bright the centre of
+ * each eye is (0 when the phase is right and the core is dark).
+ */
+export function createNightOwlBot(mats = {}) {
+  const m = createRobotMaterials(mats);
+  const navy = std(0x26304a, 0.35, 0.42);
+  const navyLight = std(0x3a4868, 0.3, 0.45);
+  const crimson = std(0xb0203c, 0.2, 0.4);
+  const ring = glow(0xff2a4a, 2.6);
+  const core = glow(0xff2a4a, 0.0);
+  const g = new THREE.Group();
+
+  // The perch: a post holder on its base, a post, and a T-bar to grip
+  add(g, new THREE.CylinderGeometry(0.22, 0.24, 0.06, 20), m.anodized, [0, 0.03, 0]);
+  add(g, new THREE.CylinderGeometry(0.085, 0.085, 0.3, 14), m.anodized, [0, 0.21, 0]);
+  add(g, new THREE.CylinderGeometry(0.028, 0.028, 0.1, 8), m.brass, [0.1, 0.3, 0], [0, 0, Math.PI / 2]);
+  add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.28, 12), m.stainless, [0, 0.5, 0]);
+  add(g, new THREE.CylinderGeometry(0.04, 0.04, 0.56, 12), m.stainless, [0, 0.66, 0], [0, 0, Math.PI / 2]);
+  for (const s of [-1, 1]) {
+    for (let k = -1; k <= 1; k++) {
+      add(g, new THREE.ConeGeometry(0.022, 0.09, 6), m.brass, [s * 0.11 + 0.035 * k, 0.65, 0.05], [1.9, 0, 0.25 * k]);
+    }
+  }
+
+  // Body: a navy egg with a white lab-coat front and a crimson bow tie
+  const bodyProfile = [[0, 0.66], [0.16, 0.68], [0.27, 0.76], [0.31, 0.88], [0.29, 1.02], [0.22, 1.13], [0, 1.17]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  add(g, new THREE.LatheGeometry(bodyProfile, 22), navy);
+  add(g, new THREE.SphereGeometry(0.25, 18, 12), m.coat, [0, 0.9, 0.12], null, [0.84, 1.0, 0.8]);
+  for (let k = 0; k < 4; k++) {
+    add(g, new THREE.TorusGeometry(0.05, 0.011, 4, 10, Math.PI), navyLight, [0, 0.8 + 0.06 * k, 0.315 - 0.01 * Math.abs(k - 1.5)], [-0.15, 0, Math.PI]);
+  }
+  for (const s of [-1, 1]) {
+    add(g, new THREE.ConeGeometry(0.05, 0.1, 8), crimson, [s * 0.05, 1.1, 0.25], [0, 0, -s * Math.PI / 2]);
+  }
+  add(g, new THREE.SphereGeometry(0.025, 8, 6), crimson, [0, 1.1, 0.255]);
+
+  // Wings: two spatial light modulators on the shoulders, each with a turnable phase grating
+  const wings = [];
+  const gratings = [];
+  for (const s of [-1, 1]) {
+    const wing = new THREE.Group();
+    wing.position.set(s * 0.27, 1.04, 0);
+    g.add(wing);
+    add(wing, new THREE.BoxGeometry(0.05, 0.46, 0.3), m.anodized, [s * 0.04, -0.2, 0], [0, 0, s * 0.12]);
+    const grating = new THREE.Group();
+    grating.position.set(s * 0.072, -0.21, 0);
+    grating.rotation.z = s * 0.12;
+    wing.add(grating);
+    for (let k = -3; k <= 3; k++) {
+      add(grating, new THREE.BoxGeometry(0.006, 0.05, 0.24), k % 2 ? m.paper : navyLight, [0, 0.055 * k, 0]);
+    }
+    add(wing, new THREE.SphereGeometry(0.018, 8, 6), m.ledRed, [s * 0.07, -0.02, 0.12]);
+    wings.push(wing);
+    gratings.push(grating);
+  }
+
+  // Head: a turnable navy sphere with bottle-beam eyes, a brass beak, ear tufts and goggles
+  const head = new THREE.Group();
+  head.position.y = 1.15;
+  g.add(head);
+  add(head, new THREE.SphereGeometry(0.27, 22, 16), navy, [0, 0.2, 0], null, [1.12, 0.95, 1]);
+  add(head, new THREE.SphereGeometry(0.22, 18, 12), navyLight, [0, 0.19, 0.1], null, [1.2, 0.9, 0.7]);
+  const eyes = [];
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Group();
+    eye.position.set(s * 0.115, 0.21, 0.245);
+    eye.rotation.y = s * 0.28;
+    head.add(eye);
+    add(eye, new THREE.CircleGeometry(0.098, 20), m.screen);
+    add(eye, new THREE.TorusGeometry(0.066, 0.02, 6, 22), ring, [0, 0, 0.006]);
+    add(eye, new THREE.CircleGeometry(0.044, 16), core, [0, 0, 0.004]);
+    add(eye, new THREE.SphereGeometry(0.016, 10, 8), m.bead, [0, 0, 0.014]);
+    eyes.push(eye);
+  }
+  add(head, new THREE.ConeGeometry(0.04, 0.11, 8), m.brass, [0, 0.11, 0.29], [Math.PI / 2 + 0.5, 0, 0]);
+  for (const s of [-1, 1]) {
+    add(head, new THREE.ConeGeometry(0.075, 0.26, 8), navyLight, [s * 0.22, 0.47, 0.02], [0, 0, -s * 0.5]);
+  }
+  const visorArc = 2.2;
+  add(head, new THREE.CylinderGeometry(0.255, 0.28, 0.085, 20, 1, true, -visorArc / 2, visorArc), m.goggle,
+    [0, 0.37, -0.02], [-0.45, 0, 0], [1.1, 1, 1]);
+  add(head, arcTorus(0.27, 0.014, Math.PI * 2 - visorArc, Math.PI), m.rubber, [0, 0.35, -0.04], [-0.45, 0, 0], [1.1, 1, 1]);
+
+  const state = { flap: 0, turn: 0, phase: 0, core: 0 };
+  return finish(g, 'Nyx', 1.65, (t) => {
+    head.rotation.y = state.turn + 0.18 * Math.sin(0.45 * t);
+    head.rotation.z = 0.06 * Math.sin(0.7 * t + 1);
+    const beat = state.flap * 0.9 * (0.5 + 0.5 * Math.sin(9 * t));
+    wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (beat + 0.04 * Math.sin(1.3 * t)); });
+    gratings.forEach((gr, i) => { gr.rotation.x = Math.PI * state.phase * (i ? 1 : -1); });
+    const blink = (t % 3.7) < 0.14 ? 0.12 : 1;
+    for (const eye of eyes) eye.scale.y = blink;
+    core.emissiveIntensity = 3.0 * state.core;
+    ring.emissiveIntensity = 2.2 + 0.6 * Math.sin(2.1 * t);
+  }, state);
+}
+
 /** The builders by key, for a lab's options panel or a test that walks them all */
 export const LAB_ROBOTS = {
   goggleBot: createGoggleBot,
@@ -735,6 +843,7 @@ export const LAB_ROBOTS = {
   dewarBot: createDewarBot,
   spiderBot: createSpiderBot,
   twinToneBot: createTwinToneBot,
+  nightOwlBot: createNightOwlBot,
 };
 
 /** The robot that guides each lab */
@@ -744,4 +853,5 @@ export const LAB_ROBOT_FOR = {
   paul_trap: 'dewarBot',
   magnetic_trap: 'spiderBot',
   two_tone_entanglement: 'twinToneBot',
+  dark_focus_tweezer: 'nightOwlBot',
 };
