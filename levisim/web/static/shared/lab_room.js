@@ -13,7 +13,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { enableRichText } from './rich_text.js';
-import { createPaperInbox, connectPaperInbox } from './paper_inbox.js';
+import { createPaperInbox, connectPaperInbox, openPapers } from './paper_inbox.js';
+import { WHITEBOARD_PLACE, WhiteboardSession, registerPlace, whiteboardFor } from './whiteboard_draw.js';
 import { addPort, cableGeometries } from './cables.js';
 
 /** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
@@ -23,8 +24,11 @@ export const ROOM_BACK_WALL_Z = -12.5;
 export const ROOM_CEILING_Y = 15.0;
 export const CEILING_MARGIN = 0.75;
 
-/** Most triangles the surroundings may add to a lab (the experiments themselves use 30k to 70k). */
-export const ROOM_TRIANGLE_BUDGET = 9000;
+/**
+ * Most triangles the surroundings may add to a lab (the experiments themselves use 30k to 70k);
+ * raised from 9000 for the pump station's manifold, the vacuum line under the table and the in-tray.
+ */
+export const ROOM_TRIANGLE_BUDGET = 10500;
 
 /**
  * What the room must leave in plain sight from the bench views: the monitor screen (centre and
@@ -34,6 +38,42 @@ export const ROOM_KEEP_CLEAR = {
   monitor: { centre: [2.45, 3.6, -4.3], size: [7.28, 4.68] },
   experiment: { min: [-8.8, 0.0, -5.4], max: [8.8, 4.5, 5.4] },
 };
+
+/**
+ * Where the vacuum line from the pump station comes up under the table: below the experiment's
+ * vacuum chamber, where a gate valve on a feedthrough through the breadboard pumps it; or, in a lab
+ * without a vacuum chamber (the dark focus tweezer traps in a liquid), a closed valve under the
+ * table. x and z of the valve's axis, in the room's (and the table's) frame.
+ */
+export const VACUUM_FEEDTHROUGH = {
+  free_space_tweezer: { x: 0.0, z: 1.22, chamber: true },
+  coherent_scattering_cavity: { x: -1.65, z: 0.85, chamber: true },
+  paul_trap: { x: -1.45, z: 0.85, chamber: true },
+  magnetic_trap: { x: -1.45, z: 0.85, chamber: true },
+  two_tone_entanglement: { x: -1.55, z: 0.85, chamber: true },
+  dark_focus_tweezer: { x: 0.6, z: 1.15, chamber: false },
+  '': { x: -1.45, z: 0.85, chamber: true },
+};
+/** Underside of the optical table's top (the tables are 0.56 thick, their top at y = 0). */
+export const TABLE_UNDERSIDE_Y = -0.56;
+
+/**
+ * Waypoints with tight corners: each corner of the polyline gets a point `r` before it and `r`
+ * after it, so that a smoothPath (which rounds each corner from leg middle to leg middle) bends
+ * there in a short radius rather than sweeping across long legs.
+ */
+function tightCorners(points, r = 0.25) {
+  const v = points.map(p => new THREE.Vector3(...p));
+  const out = [v[0]];
+  for (let i = 1; i < v.length - 1; i++) {
+    const a = v[i - 1], c = v[i], b = v[i + 1];
+    const u1 = c.clone().sub(a), u2 = b.clone().sub(c);
+    const ra = Math.min(r, u1.length() / 2.5), rb2 = Math.min(r, u2.length() / 2.5);
+    out.push(c.clone().addScaledVector(u1.normalize(), -ra), c, c.clone().addScaledVector(u2.normalize(), rb2));
+  }
+  out.push(v[v.length - 1]);
+  return out.map(p => p.toArray());
+}
 
 // Colours of each room material in Dark Mode and Light Mode. Light Mode is a studio-lit cleanroom
 // (see LAB_THEMES), so painted surfaces go pale there while instruments and metal keep their
@@ -63,6 +103,8 @@ const PALETTE = {
   ceiling:     { dark: 0x121a28, light: 0xdcdfe2, roughness: 0.90, metalness: 0.00 },
   ceilingGrid: { dark: 0x1c2535, light: 0xbfc3c8, roughness: 0.60, metalness: 0.40 },
   filterUnit:  { dark: 0x2a3446, light: 0xe8eaec, roughness: 0.50, metalness: 0.30 },
+  valveRed:    { dark: 0xb91c1c, light: 0xdc2626, roughness: 0.40, metalness: 0.20 },
+  gaugeGlass:  { dark: 0x9fb4c8, light: 0xc8d6e2, roughness: 0.10, metalness: 0.10 },
   goggleLens:  { dark: 0xc2410c, light: 0xea580c, roughness: 0.15, metalness: 0.10 },
   goggleLens2: { dark: 0x15803d, light: 0x16a34a, roughness: 0.15, metalness: 0.10 },
 };
@@ -801,10 +843,25 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     rb.box(mats.frame, w * 0.7, 0.06, 0.22, cx, cy - h / 2 - 0.1, z + 0.08);     // pen tray
     rb.box(mats.cableBlue, 0.3, 0.05, 0.05, cx - 0.6, cy - h / 2 - 0.05, z + 0.12);  // markers
     rb.box(mats.anodised, 0.3, 0.05, 0.05, cx - 0.15, cy - h / 2 - 0.05, z + 0.12);
-    const canvas = makeCanvas(512, 256);
-    if (canvas) drawWhiteboard(canvas.getContext('2d'), lab);
-    const boardMat = faceMaterial(canvas, { tint: [0xa2a8b0, 0xffffff], roughness: 0.25 });
-    rb.mesh(texturedPlane(boardMat, w, h, cx, cy, z + 0.051));
+    // the board's picture is the lab's canvas in shared/whiteboard_draw.js, which visitors draw on;
+    // it is kept for the rest of the visit, so a rebuilt room shows what was drawn
+    const board = whiteboardFor(lab, (ctx) => drawWhiteboard(ctx, lab));
+    const boardMat = faceMaterial(null, { tint: [0xa2a8b0, 0xffffff], roughness: 0.25 });
+    if (board) boardMat.map = board.texture;
+    const boardMesh = texturedPlane(boardMat, w, h, cx, cy, z + 0.051);
+    boardMesh.name = 'whiteboard:face';
+    rb.mesh(boardMesh);
+    // the hover highlight: an outline round the frame, shown by the DiegeticController
+    const outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(w + 0.34, h + 0.34, 0.02)),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, toneMapped: false }),
+    );
+    outline.name = 'whiteboard:highlight';
+    outline.position.set(cx, cy, z + 0.08);
+    outline.visible = false;
+    group.add(outline);
+    group.userData.whiteboard = { mesh: boardMesh, board, outline, lab, session: null, connected: false };
+    registerPlace({ ...WHITEBOARD_PLACE, run: () => openWhiteboard(group) });
 
     rb.item('Wall shelf (lens boxes, kinematic mounts, posts)');
     const sy = 5.3, sw = 4.6, sd = 0.75, sz = WZ + 0.05 + sd / 2;
@@ -826,6 +883,12 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     inbox.position.set(cx - 1.45, sy + 0.04, sz + 0.02);
     rb.object(inbox);
     group.userData.paperInbox = inbox;
+    // the Go to menu's entry: the camera flies to the shelf, and the papers window opens
+    const ip = inbox.position;
+    registerPlace({
+      id: 'papers', label: 'Papers tray', order: 40, run: () => openPapers(),
+      view: { pos: [ip.x + 0.4, ip.y + 1.25, ip.z + 3.9], target: [ip.x, ip.y + 0.12, ip.z] },
+    });
   }
 
   // --- Door of the laser controlled area, its lamp and goggles ---------------------------------
@@ -941,6 +1004,7 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
   }
 
   let turboInlet = null;
+  let crossMain = null;
   // --- Vacuum cart (turbo pump, backing pump) and a gas cylinder by the wall ------------------
   {
     rb.item('Turbo pump cart (turbo, backing pump, bellows)');
@@ -971,8 +1035,53 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     // the backing pump's mains lead, on a socket on its back
     rb.box(mats.anodised, 0.3, 0.22, 0.04, cx + 0.2, F + 0.85, cz - 0.52);
     const pumpPower = addPort(group, 'backing-pump:power', [cx + 0.2, F + 0.85, cz - 0.54], [0, 0, -1], { kind: 'power' });
-    // the inlet: a bellows up and over to a small test chamber on the background optical table
-    turboInlet = addPort(group, 'turbo:inlet', [cx + 0.3, F + 4.37, cz], [0, 1, 0], { kind: 'flange' });
+    // on the turbo pump's inlet, a gate valve (pneumatic actuator to the front), and above it a
+    // six-way cross: an ion gauge on top, a Pirani gauge and a dial gauge to the front, the line to
+    // the test chamber to the right and, through a right-angle valve, the line to the bench on the left
+    rb.item('Pump station manifold (gate valve, cross, ion and Pirani gauges, valves, gauge controller)');
+    const tx = cx + 0.3, top = F + 4.37;
+    rb.box(mats.steel, 0.66, 0.24, 0.66, tx, top + 0.12, cz);                            // gate valve
+    rb.box(mats.steel, 0.24, 0.18, 0.28, tx, top + 0.12, cz + 0.46);                     // its bonnet
+    rb.cyl(mats.anodised, 0.09, 0.09, 0.36, 12, tx, top + 0.12, cz + 0.78, [Math.PI / 2, 0, 0]);   // actuator
+    rb.cyl(mats.valveRed, 0.05, 0.05, 0.06, 8, tx, top + 0.12, cz + 0.99, [Math.PI / 2, 0, 0]);
+    const yc = top + 0.6;                                                                  // centre of the cross
+    rb.cyl(mats.steel, 0.15, 0.15, 0.72, 10, tx, yc, cz);                                  // vertical tube
+    for (const yy of [top + 0.26, top + 0.94]) rb.cyl(mats.steel, 0.22, 0.22, 0.04, 10, tx, yy, cz);
+    rb.cyl(mats.steel, 0.15, 0.15, 1.04, 10, tx, yc, cz, [0, 0, Math.PI / 2]);             // left-right tube
+    // the ion gauge: a glass envelope on the top flange, with its cap
+    rb.cyl(mats.gaugeGlass, 0.09, 0.09, 0.34, 12, tx, top + 1.13, cz);
+    rb.cyl(mats.anodised, 0.1, 0.1, 0.08, 12, tx, top + 1.34, cz);
+    // the front arm: a Pirani gauge head and a dial gauge looking at the bench
+    rb.cyl(mats.steel, 0.09, 0.09, 0.34, 12, tx, yc, cz + 0.3, [Math.PI / 2, 0, 0]);
+    rb.cyl(mats.steel, 0.16, 0.16, 0.06, 10, tx, yc, cz + 0.49, [Math.PI / 2, 0, 0]);       // dial gauge
+    rb.cyl(mats.boxWhite, 0.135, 0.135, 0.01, 10, tx, yc, cz + 0.525, [Math.PI / 2, 0, 0]);
+    rb.box(mats.valveRed, 0.016, 0.11, 0.008, tx + 0.02, yc + 0.035, cz + 0.532, [0, 0, -0.6]);
+    rb.cyl(mats.steel, 0.06, 0.06, 0.26, 10, tx + 0.2, yc + 0.17, cz + 0.12, [0, 0, -0.9]);
+    rb.box(mats.anodised, 0.16, 0.16, 0.16, tx + 0.31, yc + 0.27, cz + 0.12);              // Pirani head
+    // the right arm's flange (to the test chamber)
+    rb.cyl(mats.steel, 0.21, 0.21, 0.04, 10, tx + 0.54, yc, cz, [0, 0, Math.PI / 2]);
+    const crossTest = addPort(group, 'vacuum-cross:test-line', [tx + 0.56, yc, cz], [1, 0, 0], { kind: 'flange' });
+    // the left arm: a right-angle valve with its handwheel on top, and the bench line's flange
+    rb.box(mats.steel, 0.3, 0.3, 0.3, tx - 0.67, yc, cz);
+    rb.cyl(mats.steel, 0.035, 0.035, 0.2, 8, tx - 0.67, yc + 0.25, cz);
+    rb.add(mats.valveRed, new THREE.TorusGeometry(0.11, 0.022, 4, 12), tx - 0.67, yc + 0.35, cz, [Math.PI / 2, 0, 0]);
+    rb.cyl(mats.steel, 0.15, 0.15, 0.16, 12, tx - 0.9, yc, cz, [0, 0, Math.PI / 2]);
+    rb.cyl(mats.steel, 0.21, 0.21, 0.04, 10, tx - 0.99, yc, cz, [0, 0, Math.PI / 2]);
+    crossMain = addPort(group, 'vacuum-cross:main-line', [tx - 1.01, yc, cz], [-1, 0, 0], { kind: 'flange' });
+    turboInlet = crossTest;
+    // the gauge controller on the cart's lower shelf, reading the pressure
+    rb.box(mats.anodised, 0.5, 0.34, 0.42, cx - 0.88, F + 0.59 + 0.17, cz);
+    const gface = makeCanvas(128, 48), gglow = makeCanvas(128, 48);
+    const drawGauge = (ctx, glow) => {
+      ctx.fillStyle = glow ? '#000' : '#05070a'; ctx.fillRect(0, 0, 128, 48);
+      ctx.fillStyle = '#4ade80'; ctx.font = `700 20px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('2.1E-7', 64, 18);
+      ctx.fillStyle = glow ? '#16a34a' : '#86efac'; ctx.font = `600 11px ${MONO}`; ctx.fillText('mbar  IG1', 64, 38);
+    };
+    if (gface) drawGauge(gface.getContext('2d'), false);
+    if (gglow) drawGauge(gglow.getContext('2d'), true);
+    const gaugeMat = faceMaterial(gface, { glowCanvas: gglow, tint: [0xffffff, 0xffffff], glow: [1.1, 0.8], roughness: 0.3 });
+    rb.mesh(texturedPlane(gaugeMat, 0.36, 0.135, cx - 0.88, F + 0.59 + 0.2, cz + 0.212));
 
     rb.item('Gas cylinder (N2) chained to the wall, with regulator');
     const gx = 9.4, gz = WZ + 0.55, gr = 0.42, gh = 6.2;
@@ -1059,13 +1168,65 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     rb.cyl(mats.steel, 0.2, 0.2, 0.05, 12, tcx - 0.495, tcy, tcz, [0, 0, Math.PI / 2]);
     const chamberPort = addPort(group, 'test-chamber:port', [tcx - 0.52, tcy, tcz], [-1, 0, 0], { kind: 'flange' });
     rb.cable(mats.cableSteel, turboInlet, chamberPort, {
-      radius: 0.12, radial: 6, rigid: true,
-      via: [[12.1, 0.75, WZ + 2.4], [12.1, 0.95, WZ + 2.6], [12.5, 0.95, tcz], [12.9, tcy, tcz]],
+      radius: 0.1, radial: 6, rigid: true,
+      via: [[12.95, 0.77, WZ + 2.4], [13.15, 0.66, WZ + 2.9], [13.3, tcy + 0.05, tcz - 0.25], [13.55, tcy, tcz]],
     }, mats.steel);
     // a black curtain rail over it (laser enclosure)
     rb.box(mats.tray, w, 0.1, 0.1, cx, 7.0, z + d / 2);
     rb.box(mats.tray, 0.1, 0.1, d, x0, 7.0, z);
     for (const sx of [-1, 1]) rb.box(mats.tray, 0.08, 7.0 - top, 0.08, cx + sx * (w / 2 - 0.05), (7.0 + top) / 2, z + d / 2);
+  }
+
+  // --- The vacuum line: from the pump station's left arm, behind the cart's push handle and down to
+  //     an elbow on the floor; along the floor beside the table to a second elbow; and under the
+  //     table to a gate valve under the experiment's chamber. Each run is a bellows between two
+  //     flanges; the elbows stand on small floor brackets. ------------------------------------------
+  {
+    const vt = VACUUM_FEEDTHROUGH[lab] || VACUUM_FEEDTHROUGH[''];
+    const U = TABLE_UNDERSIDE_Y;
+    const r = 0.11, Fr = F + 0.2, xs = 10.3, zBack = crossMain.position.z - 0.98;
+    const elbow = (name, x, z, inDir, outDir) => {
+      rb.cyl(mats.steel, 0.15, 0.15, 0.22, 10, x, Fr, z);                                   // elbow body
+      rb.box(mats.anodised, 0.4, Fr - F - 0.12, 0.4, x, F + (Fr - F - 0.12) / 2, z);        // floor bracket
+      const fl = (d) => rb.cyl(mats.steel, 0.17, 0.17, 0.04, 10, x + d[0] * 0.2, Fr + d[1] * 0.2, z + d[2] * 0.2,
+        d[1] ? [0, 0, 0] : (d[0] ? [0, 0, Math.PI / 2] : [Math.PI / 2, 0, 0]));
+      fl(inDir); fl(outDir);
+      for (const d of [inDir, outDir]) {
+        rb.cyl(mats.steel, 0.12, 0.12, 0.2, 8, x + d[0] * 0.1, Fr + d[1] * 0.1, z + d[2] * 0.1,
+          d[1] ? [0, 0, 0] : (d[0] ? [0, 0, Math.PI / 2] : [Math.PI / 2, 0, 0]));
+      }
+      return [addPort(group, `vacuum-line:${name}-in`, [x + inDir[0] * 0.22, Fr + inDir[1] * 0.22, z + inDir[2] * 0.22], inDir, { kind: 'flange' }),
+        addPort(group, `vacuum-line:${name}-out`, [x + outDir[0] * 0.22, Fr + outDir[1] * 0.22, z + outDir[2] * 0.22], outDir, { kind: 'flange' })];
+    };
+    const lines = [];
+
+    rb.item('Vacuum line, behind the pump cart (bellows down to a floor elbow)');
+    const [e1in, e1out] = elbow('elbow-1', xs, zBack, [0, 1, 0], [0, 0, 1]);
+    const ys = crossMain.position.y, zs = crossMain.position.z;
+    lines.push(rb.cable(mats.cableSteel, crossMain, e1in, {
+      radius: r, radial: 6, rigid: true,
+      via: tightCorners([[crossMain.position.x - 0.3, ys, zs], [xs, ys, zs], [xs, ys, zBack], [xs, Fr + 0.6, zBack]], 0.25),
+    }, mats.steel));
+
+    rb.item('Vacuum line, along the floor right of the table (bellows between floor elbows)');
+    const [e2in, e2out] = elbow('elbow-2', xs, vt.z, [0, 0, -1], [-1, 0, 0]);
+    lines.push(rb.cable(mats.cableSteel, e1out, e2in, { radius: r, radial: 6, rigid: true }, mats.steel));
+
+    rb.item('Vacuum line, under the table (bellows up to a gate valve under the experiment)');
+    rb.cyl(mats.steel, 0.27, 0.27, 0.04, 12, vt.x, U - 0.02, vt.z);                 // flange under the breadboard
+    rb.cyl(mats.steel, 0.13, 0.13, 0.26, 10, vt.x, U - 0.17, vt.z);                 // nipple
+    rb.cyl(mats.steel, 0.22, 0.22, 0.04, 10, vt.x, U - 0.32, vt.z);
+    rb.box(mats.steel, 0.46, 0.3, 0.46, vt.x, U - 0.49, vt.z);                        // gate valve
+    rb.box(mats.steel, 0.34, 0.16, 0.2, vt.x + 0.39, U - 0.49, vt.z);                 // its bonnet, and the handwheel
+    rb.cyl(mats.steel, 0.03, 0.03, 0.14, 6, vt.x + 0.62, U - 0.49, vt.z, [0, 0, Math.PI / 2]);
+    rb.add(mats.valveRed, new THREE.TorusGeometry(0.13, 0.024, 4, 12), vt.x + 0.69, U - 0.49, vt.z, [0, Math.PI / 2, 0]);
+    rb.cyl(mats.steel, 0.22, 0.22, 0.05, 10, vt.x, U - 0.665, vt.z);
+    const valvePort = addPort(group, 'under-table:valve', [vt.x, U - 0.69, vt.z], [0, -1, 0], { kind: 'flange' });
+    lines.push(rb.cable(mats.cableSteel, e2out, valvePort, {
+      radius: r, radial: 6, rigid: true,
+      via: tightCorners([[xs - 0.5, Fr, vt.z], [vt.x, Fr, vt.z], [vt.x, U - 1.1, vt.z]], 0.3),
+    }, mats.steel));
+    group.userData.vacuumLine = { lines, valve: { x: vt.x, z: vt.z, chamber: vt.chamber }, port: valvePort };
   }
 
   // --- Ceiling with light panels and fan filter (HEPA) units --------------------------------------
@@ -1109,6 +1270,7 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     const isLight = mode === 'light';
     for (const [key, p] of Object.entries(PALETTE)) mats[key].color.setHex(isLight ? p.light : p.dark);
     for (const [key, p] of Object.entries(GLOW)) glowMats[key].emissiveIntensity = isLight ? p.light : p.dark;
+    if (group.userData.paperInbox && group.userData.paperInbox.userData.applyTheme) group.userData.paperInbox.userData.applyTheme(mode);
     for (const f of faces) {
       f.mat.color.setHex(isLight ? f.tint[1] : f.tint[0]);
       if (f.mat.emissiveMap) f.mat.emissiveIntensity = isLight ? f.glow[1] : f.glow[0];
@@ -1130,6 +1292,7 @@ export function installRoomHooks(scene, surroundings) {
   surroundings.userData.hooksInstalled = true;
   const ceiling = surroundings.userData.ceiling;
   const inbox = surroundings.userData.paperInbox;
+  const wb = surroundings.userData.whiteboard;
   const eye = new THREE.Vector3();
   const previous = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, sc, camera, ...rest) {
@@ -1137,14 +1300,49 @@ export function installRoomHooks(scene, surroundings) {
       camera.getWorldPosition(eye);
       ceiling.visible = eye.y < ROOM_CEILING_Y - CEILING_MARGIN;
     }
-    if (inbox && !inbox.userData.connected && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && ((inbox && !inbox.userData.connected) || (wb && !wb.connected))) {
       const handle = window.__LEVISIM_LAB__;
       const app = handle && handle.sceneApp;
-      if (app && app.scene === scene && app.diegetic) connectPaperInbox(inbox, app.diegetic);
+      if (app && app.scene === scene && app.diegetic) {
+        if (inbox && !inbox.userData.connected) connectPaperInbox(inbox, app.diegetic);
+        if (wb && !wb.connected) connectWhiteboard(surroundings, app);
+      }
     }
     if (typeof previous === 'function') return previous.call(this, renderer, sc, camera, ...rest);
     return undefined;
   };
+}
+
+/** The whiteboard's drawing session in the lab of `app` (made on first use). */
+function whiteboardSession(surroundings, app) {
+  const wb = surroundings && surroundings.userData.whiteboard;
+  if (!wb || !wb.board) return null;
+  if (!wb.session && app) wb.session = new WhiteboardSession(app, wb.mesh, wb.board);
+  return wb.session;
+}
+
+/** Registers the whiteboard with the lab's DiegeticController: hover outline and tooltip, click to draw. */
+export function connectWhiteboard(surroundings, app) {
+  const wb = surroundings && surroundings.userData.whiteboard;
+  if (!wb || wb.connected || !app || !app.diegetic || typeof app.diegetic.register !== 'function') return false;
+  app.diegetic.register({
+    object: wb.mesh,
+    highlightRing: wb.outline,
+    title: 'Whiteboard — click to draw',
+    hint: 'Markers, eraser, clear, or put the lab\'s own board back',
+    onClick: () => openWhiteboard(surroundings, app),
+  });
+  wb.connected = true;
+  return true;
+}
+
+/** Flies in to the whiteboard and opens its drawing tools (the Go to menu's 'Whiteboard'). */
+export function openWhiteboard(surroundings, app = null) {
+  const handle = typeof window !== 'undefined' ? window.__LEVISIM_LAB__ : null;
+  const sceneApp = app || (handle && handle.sceneApp);
+  const session = whiteboardSession(surroundings, sceneApp);
+  if (session) session.open();
+  return session;
 }
 
 /** Number of triangles drawn by a group (instanced meshes count every instance). */
