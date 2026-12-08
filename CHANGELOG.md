@@ -67,6 +67,13 @@ from 1.0.0 the public API is stable within a major version).
   larger than before. The 3D view does not move when the text size changes.
 - Web labs: the Dark Focus Tweezer lab has the same chrome, tool panels (maps, missions, a guided
   tour, Listen) and robot guide as the other labs.
+- Web labs: a paper inbox in the room (a letter tray on the back-wall shelf, one stack per paper)
+  and a Papers window: each lab's papers in three kinds (Experiments, Proposals, Foundations, in
+  the colours of the colour zones), with what the lab takes from each, the abstract of papers
+  published under CC BY and a short summary of the others.
+- Web labs: a robot shelf in the room where the six lab robots wait; the lab's robot travels from
+  it to the bench and back, and clicking another lab's robot offers a visit to its lab.
+- Web labs: a whiteboard for each lab, with that lab's physics.
 
 ### Changed
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
@@ -81,6 +88,12 @@ from 1.0.0 the public API is stable within a major version).
   (instead of "Bench"), Go to and Chamber menus, one Plots button; the panels always sit below it,
   however many rows it takes. The tool panels are in two groups, "Guides & missions" and
   "Explore & measure". Subscripts (E_N, θ_hom, G_+ ...) are drawn as real subscripts.
+- Web labs: each lab cites the papers it is built on. The Paul trap lab cited only a paper on gas
+  damping; it now cites Dania 2024 and Leibfried 2003. Houlton 2018, Melo 2020, Simon 2000, Duan
+  2000 and Vidal 2002 were added where the labs use them.
+- Web labs: the robots' opening lines stay up long enough to read, with buttons to step between
+  them; the plot windows' settings button is labelled; the ceiling is hidden when the camera is
+  above it.
 - Web labs: the physics badge says where the physics runs ("Physics: in browser" or "Physics:
   Python levisim + browser") instead of "60 FPS JS", which read as a frame rate.
 - Web labs: Record Trace in the tweezer lab records live into the time-trace plot (an exact discretisation
