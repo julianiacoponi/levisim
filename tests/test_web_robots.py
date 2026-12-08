@@ -158,3 +158,45 @@ console.log(JSON.stringify(out));
         assert r['arms'] >= 2, key
         assert not r['rest']['visible'] and not r['back']['visible'], key
         assert r['open']['visible'] and r['open']['fold'] < 1e-6 and r['spun'], (key, r)
+
+
+def test_magnus_is_a_walking_horseshoe_magnet(robot_dir):
+    """Magnus (magnetic_trap) is magnetic through and through: a horseshoe magnet with a red north and
+    a blue south arm, a diamagnetic bead floating between his pole pieces, field lines with iron
+    filings running along them, and a compass for an eye; his walk is still his lab action"""
+    out = _node(robot_dir, """
+import * as THREE from 'three';
+import { LAB_ROBOTS, LAB_ROBOT_FOR } from './lab_robots.js';
+const g = LAB_ROBOTS.spiderBot();
+g.updateMatrixWorld(true);
+const hex = (o) => o.material && o.material.color ? o.material.color.getHexString() : '';
+let red = 0, blue = 0, fieldLines = 0, cones = { red: 0, blue: 0 };
+g.traverse((o) => {
+  if (!o.isMesh) return;
+  if (hex(o) === 'd8262b') red += 1;
+  if (hex(o) === '2457d6') blue += 1;
+  if (o.name === 'field-line') fieldLines += 1;
+  if (o.geometry.type === 'ConeGeometry') { if (hex(o) === 'd8262b') cones.red += 1; if (hex(o) === '2457d6') cones.blue += 1; }
+});
+const bead = g.userData.bead;
+const filing = (() => { let f = null; g.traverse(o => { if (!f && o.isMesh && hex(o) === '2b2e33') f = o; }); return f; })();
+const at = (t) => { g.userData.tick(t); g.updateMatrixWorld(true); return { bead: bead.getWorldPosition(new THREE.Vector3()).toArray(), filing: filing.position.toArray() }; };
+const a = at(0.2), b = at(1.1);
+const needle = (() => { let n = null; g.traverse(o => { if (!n && o.isGroup && o.children.some(c => c.geometry && c.geometry.type === 'ConeGeometry')) n = o; }); return n; })();
+g.userData.tick(0.2); const n1 = needle.rotation.z; g.userData.tick(0.9); const n2 = needle.rotation.z;
+// the pole pieces: the stainless boxes either side of the bead
+const poles = []; g.traverse(o => { if (o.isMesh && o.geometry.type === 'BoxGeometry' && o.geometry.parameters.width === 0.09 && o.geometry.parameters.depth === 0.13) poles.push(o.getWorldPosition(new THREE.Vector3()).toArray()); });
+console.log(JSON.stringify({ name: g.userData.robotName, key: LAB_ROBOT_FOR.magnetic_trap, red, blue, fieldLines, cones, a, b, poles, needle: [n1, n2], state: g.userData.state }));
+""")
+    assert out['name'] == 'Magnus' and out['key'] == 'spiderBot'
+    assert out['red'] >= 4 and out['blue'] >= 4, out                 # arms, arcs, knees, needle halves
+    assert out['cones'] == {'red': 1, 'blue': 1}                      # the compass needle: north red, south blue
+    assert out['fieldLines'] >= 3
+    poles = out['poles']
+    assert len(poles) == 2 and poles[0][0] * poles[1][0] < 0, poles   # one either side
+    bx, by, bz = out['a']['bead']
+    assert min(p[0] for p in poles) < bx < max(p[0] for p in poles) and abs(by - poles[0][1]) < 0.1, (out['a'], poles)
+    assert out['a']['bead'][1] != out['b']['bead'][1]                 # it bobs in its trap
+    assert out['a']['filing'] != out['b']['filing']                   # the filings run along the field lines
+    assert out['needle'][0] != out['needle'][1]                       # the needle hunts
+    assert 'walk' in out['state'] and 'field' in out['state']
