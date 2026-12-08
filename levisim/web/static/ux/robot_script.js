@@ -22,7 +22,7 @@ export const ROBOT_GUIDES = {
     accent: '#ff7a1a',
     tagline: 'alignment rover, laser goggles always on',
     bench: { pos: [0.20, 7.5, 15.2], target: [0.25, 1.75, -0.95] },
-    spots: [{ x: -5.75, z: -3.75, yaw: -0.096, scale: 1 }, { x: -6.75, z: -4, yaw: 0.747, scale: 1 }, { x: -4.75, z: -4, yaw: 0.252, scale: 1 }],
+    spots: [{ x: -6.25, z: -4, yaw: 0.724, scale: 1 }, { x: -7, z: -4.75, yaw: -0.054, scale: 0.85 }, { x: -3.25, z: 4.25, yaw: 0.305, scale: 0.7 }],
     entrance: 'parachute',
     hello: 'Alfie here, your alignment rover! Sorry about the parachute: I like to drop in on experiments unannounced.',
     action: {
@@ -106,7 +106,7 @@ export const ROBOT_GUIDES = {
     accent: '#f2b705',
     tagline: 'alignment crane, kinematic gripper, very steady hands',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.8] },
-    spots: [{ x: -2.75, z: -3, yaw: 0.569, scale: 1 }, { x: -4, z: -3, yaw: 0.635, scale: 1 }, { x: -5.25, z: -3, yaw: 0.698, scale: 1 }],
+    spots: [{ x: 4.5, z: 4, yaw: 1.571, scale: 0.5 }, { x: -2.75, z: -3, yaw: 0.569, scale: 1 }],
     entrance: 'crane',
     hello: 'Good afternoon! Kinny, alignment crane. I came down from the ceiling; it’s where cranes go for a bit of peace.',
     action: {
@@ -183,7 +183,7 @@ export const ROBOT_GUIDES = {
     accent: '#38e1ff',
     tagline: 'LN₂ dewar, cryo-specialist, keeps a particle of her own',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
-    spots: [{ x: 4.5, z: 1.25, yaw: 0.111, scale: 1 }, { x: 5.25, z: 0.5, yaw: 0.078, scale: 1 }, { x: -5.75, z: -0.75, yaw: 0.765, scale: 1 }],
+    spots: [{ x: 5, z: 1.25, yaw: 0.078, scale: 1 }, { x: 5.5, z: 0, yaw: 0.073, scale: 1 }, { x: 6, z: -1, yaw: 0.064, scale: 0.85 }],
     entrance: 'vapour',
     hello: 'Hello, I’m Ellen! Yes, that was a nitrogen-powered landing. Very efficient, slightly foggy.',
     action: {
@@ -260,7 +260,7 @@ export const ROBOT_GUIDES = {
     accent: '#3dff7a',
     tagline: 'breadboard crawler, six M6 feet, one iris eye',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
-    spots: [{ x: 5, z: 0.5, yaw: 0.094, scale: 1 }, { x: 5.25, z: -0.5, yaw: -0.303, scale: 1 }, { x: -5.5, z: -1.75, yaw: 0.332, scale: 1 }],
+    spots: [{ x: 5, z: 1, yaw: 0.084, scale: 0.85 }, { x: 4.75, z: 2, yaw: -0.322, scale: 0.7 }, { x: 5.5, z: -0.25, yaw: -0.322, scale: 0.85 }],
     entrance: 'thread',
     hello: 'Hello from Iris! I came down on my own BNC cable. Fifty ohms of finest silk.',
     action: {
