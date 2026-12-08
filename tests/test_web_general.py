@@ -374,7 +374,8 @@ def test_every_lab_is_furnished_by_the_shared_lab_room():
         assert int(w) * int(h) <= 512 * 256
     materials = (STATIC_DIR / 'shared' / 'optics_materials.js').read_text(encoding='utf-8')
     backdrop = materials.split('export function buildDarkroomBackdrop(')[1].split('\n}\n')[0]
-    assert "import { buildLabSurroundings } from './lab_room.js';" in materials
+    assert "import { buildLabSurroundings, installRoomHooks } from './lab_room.js';" in materials
+    assert 'installRoomHooks(scene, surroundings);' in backdrop
     assert 'const surroundings = buildLabSurroundings();' in backdrop
     assert 'surroundings.userData.applyTheme(mode);' in backdrop
     for lab in LABS:

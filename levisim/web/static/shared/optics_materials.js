@@ -3,7 +3,7 @@
  * and darkroom quantum optics lab HDR environment maps for levisim web labs.
  */
 import * as THREE from 'three';
-import { buildLabSurroundings } from './lab_room.js';
+import { buildLabSurroundings, installRoomHooks } from './lab_room.js';
 
 /**
  * Generates procedural color, roughness, and bump CanvasTextures for a
@@ -435,6 +435,7 @@ export function buildDarkroomBackdrop(scene) {
   const surroundings = buildLabSurroundings();
   group.add(surroundings);
   group.userData.surroundings = surroundings;
+  installRoomHooks(scene, surroundings);
 
   group.userData.applyTheme = (mode) => {
     const isLight = mode === 'light';
