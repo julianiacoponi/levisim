@@ -8,17 +8,18 @@
  * under 6000 triangles each, so a lab can add one or two without noticing the cost.
  * They reach the labs only through the Robot guide option (ux/robot.js), one robot per lab.
  *
- *   createGoggleBot  'Alfie'  tracked alignment rover in laser goggles and a lab coat
- *   createGantryBot  'Kinny'  table-spanning gantry crane carrying a kinematic mirror mount
- *   createDewarBot   'Ellen'  LN2-dewar droid with a status display and a Paul-trap bubble
- *   createSpiderBot  'Iris'   breadboard spider on post legs, M6 cap-screw feet and an iris eye
+ *   createGoggleBot  'Freida'   tracked alignment rover in laser goggles and a lab coat
+ *   createGantryBot  'Ali'      table-spanning gantry crane carrying a kinematic mirror mount
+ *   createQuadrupoleBot 'Quentin'  a walking linear Paul trap: four golden rods, endcaps, a trapped particle
+ *   createSpiderBot  'Magnus'   breadboard spider on post legs, M6 cap-screw feet and an iris-diaphragm eye
  *   createTwinToneBot 'Anti & Stokes'  two-headed sideband twins (a red and a blue tone) on one body
  *   createNightOwlBot 'Nyx'   night owl on an optical post, bottle-beam eyes and SLM wings
  *
  * group.userData.state holds a few numbers that the tick reads, so that a guide can make a robot
- * perform its lab action (lower the hoist, vent nitrogen, stop walking, fire the two tones, turn
- * the phase)
- * without knowing how the robot is built.
+ * perform its lab action (lower the hoist, turn up the rf, stop walking, fire the two tones, turn
+ * the phase) without knowing how the robot is built. Every robot also has state.rotors (0 to 1):
+ * a set of little drone rotors on arms that unfold out of its body and spin for a flight across the
+ * room, and fold away again (hidden) when it lands.
  */
 import * as THREE from 'three';
 
@@ -143,18 +144,75 @@ export function countTriangles(object) {
   return total;
 }
 
+/**
+ * Little drone rotors for a flight: `count` arms hinged on the body at height y, each with a motor
+ * and a two-bladed propeller. Folded (state.rotors = 0) the arms hang down, shrunk into the body,
+ * and are hidden; as state.rotors rises they swing out level and grow to full length, and the
+ * propellers spin up once they are most of the way out. `pivots` lists [x, z, angle] for each arm
+ * (angle in radians from +x towards +z); by default four arms at the diagonals, `r0` from the axis.
+ */
+function addRotors(group, m, { y, r0 = 0.3, len = 0.42, prop = 0.2, pivots = null } = {}) {
+  const rig = new THREE.Group();
+  rig.name = 'rotors';
+  rig.position.y = y;
+  group.add(rig);
+  const list = pivots || [0, 1, 2, 3].map((k) => {
+    const a = Math.PI / 4 + (k * Math.PI) / 2;
+    return [r0 * Math.cos(a), r0 * Math.sin(a), a];
+  });
+  const blur = new THREE.MeshBasicMaterial({ color: 0xc8d2e0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+  const arms = [];
+  for (const [x, z, a] of list) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, 0, z);
+    pivot.rotation.y = -a;   // the arm's local +x points away from the body
+    rig.add(pivot);
+    const hinge = new THREE.Group();
+    pivot.add(hinge);
+    const arm = add(hinge, new THREE.CylinderGeometry(0.018, 0.022, len, 6), m.anodized, [len / 2, 0, 0], [0, 0, Math.PI / 2]);
+    arm.castShadow = false;
+    add(hinge, new THREE.CylinderGeometry(0.045, 0.05, 0.07, 8), m.stainless, [len, 0.02, 0]);
+    const propeller = new THREE.Group();
+    propeller.position.set(len, 0.065, 0);
+    hinge.add(propeller);
+    add(propeller, new THREE.BoxGeometry(2 * prop, 0.006, 0.04), m.rubber, [0, 0, 0], [0.12, 0, 0]);
+    const disc = add(propeller, new THREE.CircleGeometry(prop, 16), blur, [0, 0.004, 0], [-Math.PI / 2, 0, 0]);
+    disc.castShadow = false;
+    arms.push({ hinge, propeller });
+  }
+  rig.visible = false;
+  group.userData.rotorRig = rig;
+  return { rig, arms, blur };
+}
+
+const smoothstep = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+
 function finish(group, name, height, tick, state = {}) {
   group.name = name;
+  if (!('rotors' in state)) state.rotors = 0;
   group.userData.state = state;
   group.userData.robotName = name;
   group.userData.height = height;
-  group.userData.tick = tick;
-  tick(0);
+  const rotors = group.userData.rotors;
+  group.userData.tick = rotors ? (t) => {
+    tick(t);
+    // the rotors: out and level by state.rotors = 1, spinning once they are mostly out
+    const u = Math.min(1, Math.max(0, state.rotors));
+    rotors.rig.visible = u > 0.01;
+    const spin = smoothstep((u - 0.6) / 0.4);
+    for (const { hinge, propeller } of rotors.arms) {
+      hinge.rotation.z = -1.45 * (1 - smoothstep(u));
+      hinge.scale.setScalar(0.25 + 0.75 * smoothstep(u));
+      propeller.rotation.y = spin * 47 * t;
+    }
+    rotors.blur.opacity = 0.28 * spin;
+  } : tick;
+  group.userData.tick(0);
   return group;
 }
 
 /**
- * 'Alfie', the alignment rover: a tracked robot in a lab coat whose camera eye looks through a
+ * 'Freida', the alignment rover: a tracked robot in a lab coat whose camera eye looks through a
  * pair of orange laser-safety goggles. One hand turns a tiny hex driver (for the adjusters of a
  * kinematic mirror), the other holds up an IR viewer card with the beam spot on it.
  * About 1.8 units tall. tick(t) pans the head, spins the driver, blinks the antenna LED and
@@ -251,7 +309,8 @@ export function createGoggleBot(mats = {}) {
   const spin = new THREE.Quaternion();
   // state.tweak (0 to 1) turns the driver faster and steadies the head on the job in hand
   const state = { tweak: 0 };
-  return finish(g, 'Alfie', 1.8, (t) => {
+  g.userData.rotors = addRotors(g, m, { y: 1.08, r0: 0.3, len: 0.42 });
+  return finish(g, 'Freida', 1.8, (t) => {
     head.rotation.y = 0.4 * Math.sin(0.7 * t) * (1 - 0.8 * state.tweak);
     spin.setFromAxisAngle(UP, (3.0 + 9.0 * state.tweak) * t);
     driver.quaternion.copy(driverBase).multiply(spin);
@@ -262,7 +321,7 @@ export function createGoggleBot(mats = {}) {
 }
 
 /**
- * 'Kinny', the alignment crane: a gantry on two post-and-holder legs with a yellow crossbeam,
+ * 'Ali', the alignment crane: a gantry on two post-and-holder legs with a yellow crossbeam,
  * a trolley with a screen face (in goggles), a telescopic hoist and a two-finger gripper
  * holding a kinematic mirror mount ready to drop into the beam path. A rotating amber beacon
  * marks it as moving machinery and a coiled cord follows the hoist.
@@ -365,7 +424,9 @@ export function createGantryBot(mats = {}) {
   let blinkPhase = 0;
   // state.lower (0 to 1) runs the hoist down to set the optic on the table and parks the trolley
   const state = { lower: 0 };
-  return finish(g, 'Kinny', 2.5, (t) => {
+  g.userData.rotors = addRotors(g, m, { y: 2.42, len: 0.5, prop: 0.24,
+    pivots: [[1.3, 0, 0.6], [1.3, 0, -0.6], [-1.3, 0, Math.PI - 0.6], [-1.3, 0, Math.PI + 0.6]] });
+  return finish(g, 'Ali', 2.5, (t) => {
     const idle = 1 - state.lower;
     trolley.position.x = 0.55 * Math.sin(0.35 * t) * idle;
     hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t) * idle - 0.68 * state.lower;
@@ -379,123 +440,113 @@ export function createGantryBot(mats = {}) {
 }
 
 /**
- * 'Ellen' (LN2), the dewar droid: a stainless liquid-nitrogen dewar on two legs and a centre
- * foot, frosted at the base, with a cold-status display and a pressure gauge on its front.
- * Its rotating dome carries a red camera eye, a fill port puffing nitrogen vapour and, on top,
- * a glass bubble in which a small Paul trap holds a glowing levitated nanoparticle.
- * About 1.6 units tall. tick(t) turns the dome, lets vapour rise and fade, bobs the particle in
- * its trap, flickers the gauge needle and fills the level bars.
+ * 'Quentin', the quadrupole: a linear Paul trap that walks. His body is the trap itself, four
+ * golden rods held between two white ceramic plates, with a golden needle endcap at each end and a
+ * golden ring electrode round his middle like a belt; in the middle of it all floats his own
+ * charged particle, glowing, swinging slowly in the secular motion with a nervous jiggle of
+ * micromotion on top. His head is the rf drive: a box with a screen face whose smile is a sine wave
+ * (the drive itself), a dial on the side for the amplitude, and a BNC connector on top as a hat.
+ * His arms are two coax cables, with a BNC plug for each hand.
+ * About 1.75 units tall. tick(t) swings and jiggles the particle, blinks his eyes and wobbles the
+ * smile; state.rf (0 to 1) is the drive (the rods hum and glow, the smile grows, the dial turns,
+ * the micromotion grows) and state.show (0 to 1) brightens the particle.
  */
-export function createDewarBot(mats = {}) {
+export function createQuadrupoleBot(mats = {}) {
   const m = createRobotMaterials(mats);
-  const frost = std(0xe6f2ff, 0.0, 0.92, { emissive: 0x0d1a26, emissiveIntensity: 0.4 });
+  const gold = std(0xffc83d, 1.0, 0.22, { emissive: 0xff9a00, emissiveIntensity: 0.0 });
+  const ceramic = std(0xf4f1ea, 0.0, 0.55);
+  const navy = std(0x1f3554, 0.35, 0.4);
   const g = new THREE.Group();
 
-  const bodyProfile = [[0, 0.2], [0.3, 0.2], [0.35, 0.24], [0.36, 0.3], [0.36, 1.0], [0.35, 1.04], [0, 1.04]]
-    .map(([r, y]) => new THREE.Vector2(r, y));
-  add(g, new THREE.LatheGeometry(bodyProfile, 28), m.stainless);
-  add(g, new THREE.TorusGeometry(0.355, 0.02, 6, 28), m.anodized, [0, 1.04, 0], [Math.PI / 2, 0, 0]);
-  add(g, new THREE.CylinderGeometry(0.364, 0.364, 0.14, 28, 1, true), frost, [0, 0.31, 0]);
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * TAU + 0.2;
-    add(g, new THREE.ConeGeometry(0.018, 0.07 + 0.03 * (i % 3), 6), frost,
-      [0.33 * Math.sin(a), 0.21, 0.33 * Math.cos(a)], [Math.PI, 0, 0]);
-  }
-  // Blue R2-style panels on the body
-  for (const [centre, width, y0, y1] of [[-0.62, 0.42, 0.45, 0.96], [0.62, 0.42, 0.45, 0.96], [Math.PI - 0.5, 0.5, 0.5, 0.95], [Math.PI + 0.5, 0.5, 0.5, 0.95]]) {
-    add(g, new THREE.CylinderGeometry(0.364, 0.364, y1 - y0, 8, 1, true, centre - width / 2, width), m.trim, [0, (y0 + y1) / 2, 0]);
-  }
-
-  // Front status display: a 'cold' asterisk and five level bars
-  add(g, new THREE.BoxGeometry(0.28, 0.18, 0.06), m.anodized, [0, 0.79, 0.34]);
-  add(g, new THREE.BoxGeometry(0.25, 0.15, 0.01), m.screen, [0, 0.79, 0.371]);
-  for (let k = 0; k < 3; k++) {
-    add(g, new THREE.BoxGeometry(0.075, 0.012, 0.004), m.ledCyan, [-0.065, 0.79, 0.378], [0, 0, (k * Math.PI) / 3]);
-  }
-  const bars = [];
-  for (let k = 0; k < 5; k++) {
-    const bar = add(g, new THREE.BoxGeometry(0.018, 0.1, 0.004), glow(0x3dff7a, 1.8), [0.02 + k * 0.03, 0.76, 0.378]);
-    bar.geometry.translate(0, 0.05, 0);
-    bar.position.y = 0.73;
-    bars.push(bar);
-  }
-  // Pressure gauge
-  add(g, new THREE.CylinderGeometry(0.075, 0.075, 0.03, 18), m.stainless, [0, 0.55, 0.37], [Math.PI / 2, 0, 0]);
-  add(g, new THREE.CircleGeometry(0.063, 18), m.paper, [0, 0.55, 0.386]);
-  const needle = add(g, new THREE.BoxGeometry(0.006, 0.055, 0.003), m.anodizedRed, [0, 0.55, 0.389]);
-  needle.geometry.translate(0, 0.025, 0);
-
-  // Two side legs with shoulder hubs, and a centre foot
+  // Two stubby legs with rounded feet
   for (const s of [-1, 1]) {
-    add(g, new THREE.CylinderGeometry(0.11, 0.11, 0.08, 16), m.shell, [s * 0.4, 0.9, 0], [0, 0, Math.PI / 2]);
-    add(g, new THREE.CircleGeometry(0.07, 14), m.trim, [s * 0.441, 0.9, 0], [0, s * Math.PI / 2, 0]);
-    add(g, new THREE.BoxGeometry(0.1, 0.86, 0.18), m.shell, [s * 0.49, 0.55, 0]);
-    add(g, new THREE.BoxGeometry(0.104, 0.4, 0.08), m.trim, [s * 0.49, 0.55, 0.06]);
-    add(g, new THREE.BoxGeometry(0.17, 0.12, 0.38), m.anodized, [s * 0.49, 0.06, 0.02]);
-  }
-  add(g, new THREE.BoxGeometry(0.18, 0.2, 0.22), m.anodized, [0, 0.1, 0.06]);
-
-  // BNC cable from the back of the body to the floor
-  tube(g, [[0.22, 0.55, -0.29], [0.36, 0.35, -0.52], [0.46, 0.04, -0.8], [0.8, 0.03, -1.0]], 0.022, m.cable, 32, 6);
-  bncPlug(g, [0.8, 0.03, -1.0], [1, 0, -0.2], m);
-
-  // Rotating dome: eye, fill port with vapour, and the trapped-particle bubble on top
-  const dome = new THREE.Group();
-  dome.position.y = 1.04;
-  g.add(dome);
-  add(dome, new THREE.SphereGeometry(0.355, 28, 10, 0, TAU, 0, Math.PI / 2), m.stainless);
-  for (const phi of [0.6, 2.4, 4.2]) {
-    add(dome, new THREE.SphereGeometry(0.359, 4, 3, phi, 0.5, 0.75, 0.35), m.trim);
-  }
-  const eyeDir = new THREE.Vector3(0, Math.sin(0.55), Math.cos(0.55));
-  const eyeMount = new THREE.Group();
-  eyeMount.position.copy(eyeDir.clone().multiplyScalar(0.34));
-  eyeMount.quaternion.setFromUnitVectors(UP, eyeDir);
-  add(eyeMount, new THREE.CylinderGeometry(0.065, 0.065, 0.06, 16), m.anodized, [0, 0.02, 0]);
-  const eye = add(eyeMount, new THREE.CircleGeometry(0.045, 16), m.ledRed, [0, 0.051, 0], [-Math.PI / 2, 0, 0]);
-  dome.add(eyeMount);
-  add(dome, new THREE.SphereGeometry(0.03, 10, 6), m.ledCyan, [-0.2, 0.2, 0.21]);
-
-  const port = [0.15, 0.3, -0.1];
-  add(dome, new THREE.CylinderGeometry(0.05, 0.05, 0.14, 12), m.stainless, [port[0], port[1] + 0.05, port[2]]);
-  add(dome, new THREE.CylinderGeometry(0.065, 0.065, 0.025, 12), m.stainless, [port[0], port[1] + 0.13, port[2]]);
-  add(dome, new THREE.CylinderGeometry(0.018, 0.018, 0.06, 8), m.brass, [port[0] + 0.07, port[1] + 0.07, port[2]], [0, 0, Math.PI / 2]);
-  const puffs = [];
-  for (let i = 0; i < 6; i++) {
-    const mat = std(0xf2f8ff, 0.0, 1.0, { transparent: true, opacity: 0.4, depthWrite: false, emissive: 0x1a2a3a, emissiveIntensity: 0.5 });
-    puffs.push(add(dome, new THREE.IcosahedronGeometry(0.05, 1), mat));
+    add(g, new THREE.CapsuleGeometry(0.075, 0.08, 4, 12), m.anodized, [s * 0.15, 0.075, 0.03], [Math.PI / 2, 0, 0], [1, 1.25, 0.7]);
+    rod(g, [s * 0.14, 0.1, 0], [s * 0.12, 0.25, 0], 0.035, m.stainless, 8);
   }
 
-  add(dome, new THREE.CylinderGeometry(0.1, 0.11, 0.05, 18), m.anodized, [0, 0.36, 0]);
-  add(dome, new THREE.SphereGeometry(0.11, 20, 14), m.glass, [0, 0.49, 0]);
+  // The trap: base plate, four golden rods, top plate
+  const plate = (y) => {
+    add(g, new THREE.CylinderGeometry(0.34, 0.34, 0.06, 28), ceramic, [0, y, 0]);
+    add(g, new THREE.TorusGeometry(0.34, 0.012, 4, 28), gold, [0, y, 0], [Math.PI / 2, 0, 0]);
+  };
+  plate(0.27);
+  plate(1.23);
+  for (const [x, z] of [[0.15, 0.15], [-0.15, 0.15], [0.15, -0.15], [-0.15, -0.15]]) {
+    add(g, new THREE.CapsuleGeometry(0.048, 0.86, 3, 12), gold, [x, 0.75, z]);
+  }
+  // endcaps: golden needles on the axis, pointing in at the particle
+  add(g, new THREE.ConeGeometry(0.035, 0.24, 10), gold, [0, 0.42, 0]);
+  add(g, new THREE.ConeGeometry(0.035, 0.24, 10), gold, [0, 1.08, 0], [Math.PI, 0, 0]);
+  // the ring electrode, worn as a belt
+  add(g, new THREE.TorusGeometry(0.27, 0.022, 6, 28), gold, [0, 0.75, 0], [Math.PI / 2, 0, 0]);
+  // the trapped particle, and a faint halo round it
+  const bead = add(g, new THREE.SphereGeometry(0.04, 14, 10), m.bead, [0, 0.75, 0]);
+  const halo = add(g, new THREE.SphereGeometry(0.095, 14, 10), std(0x9ffcff, 0, 1, {
+    emissive: 0x38e1ff, emissiveIntensity: 0.6, transparent: true, opacity: 0.18, depthWrite: false }), [0, 0.75, 0]);
+  halo.castShadow = false;
+
+  // Head: the rf drive, a box with a screen face
+  const head = new THREE.Group();
+  head.position.y = 1.26;
+  g.add(head);
+  add(head, new THREE.BoxGeometry(0.58, 0.36, 0.4), navy, [0, 0.2, 0]);
+  add(head, new THREE.BoxGeometry(0.6, 0.04, 0.42), gold, [0, 0.02, 0]);
+  add(head, new THREE.BoxGeometry(0.48, 0.25, 0.012), m.screen, [0, 0.21, 0.201]);
+  const eyes = [];
   for (const s of [-1, 1]) {
-    add(dome, new THREE.ConeGeometry(0.012, 0.06, 8), m.stainless, [0, 0.49 + s * 0.06, 0], s > 0 ? null : [Math.PI, 0, 0]);
+    eyes.push(add(head, new THREE.CapsuleGeometry(0.025, 0.04, 3, 8), m.ledCyan, [s * 0.11, 0.26, 0.21]));
   }
-  const bead = add(dome, new THREE.SphereGeometry(0.018, 12, 8), m.bead, [0, 0.49, 0]);
+  // the smile is the drive: a few cycles of a sine wave
+  const smilePts = [];
+  for (let i = 0; i <= 40; i++) {
+    const u = i / 40;
+    smilePts.push(new THREE.Vector3(-0.15 + 0.3 * u, 0.025 * Math.sin(3 * 2 * Math.PI * u) - 0.03 * Math.sin(Math.PI * u), 0));
+  }
+  const smile = new THREE.Group();
+  smile.position.set(0, 0.16, 0.21);
+  head.add(smile);
+  add(smile, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smilePts), 40, 0.008, 5, false), m.ledCyan);
+  // the amplitude dial on his right, and its pointer
+  const dial = new THREE.Group();
+  dial.position.set(0.3, 0.2, 0.04);
+  dial.rotation.z = Math.PI / 2;
+  head.add(dial);
+  add(dial, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 18), m.anodized);
+  const pointer = add(dial, new THREE.BoxGeometry(0.012, 0.045, 0.06), gold, [0, -0.025, 0]);
+  pointer.geometry.translate(0, 0, 0.02);
+  // a BNC connector for a hat, with an LED on a whip antenna
+  bncPlug(head, [0, 0.38, -0.02], [0, 1, 0], m);
+  rod(head, [0.16, 0.38, -0.1], [0.22, 0.62, -0.12], 0.009, m.stainless, 6);
+  const tip = add(head, new THREE.SphereGeometry(0.028, 10, 8), m.ledAmber, [0.222, 0.64, -0.12]);
 
-  // state.vent (0 to 1) is how hard the fill port puffs; state.show (0 to 1) brightens the particle
-  const state = { vent: 0.35, show: 0 };
-  return finish(g, 'Ellen', 1.6, (t) => {
-    dome.rotation.y = 0.6 * Math.sin(0.4 * t) * (1 - state.show);
-    bead.material.emissiveIntensity = 4.0 + 8.0 * state.show;
-    bead.position.y = 0.49 + 0.012 * Math.sin(TAU * 1.3 * t);
-    bead.position.x = 0.006 * Math.sin(TAU * 0.9 * t);
-    eye.material.emissiveIntensity = 1.8 + 1.0 * Math.sin(1.7 * t);
-    needle.rotation.z = -0.6 + 0.08 * Math.sin(9 * t) + 0.04 * Math.sin(23 * t);
-    const level = 0.5 + 0.5 * Math.sin(0.3 * t);
-    bars.forEach((bar, k) => { bar.scale.y = 0.35 + 0.65 * Math.max(0, Math.min(1, level * 5 - k)); });
-    puffs.forEach((puff, i) => {
-      const phase = (t * (0.3 + 0.5 * state.vent) + i / puffs.length) % 1;
-      puff.position.set(port[0] + 0.05 * phase + 0.02 * Math.sin(5 * phase + i), port[1] + 0.2 + 0.45 * phase,
-        port[2] - 0.04 * phase);
-      puff.scale.setScalar(0.6 + 1.6 * phase);
-      puff.material.opacity = (0.1 + 0.6 * state.vent) * (1 - phase);
-    });
+  // Arms: two coax cables from the plates out to BNC hands
+  for (const s of [-1, 1]) {
+    tube(g, [[s * 0.33, 1.18, 0], [s * 0.46, 1.0, 0.05], [s * 0.5, 0.78, 0.12], [s * 0.45, 0.6, 0.2]], 0.024, m.cable, 28, 6);
+    bncPlug(g, [s * 0.45, 0.6, 0.2], [s * 0.15, -1, 0.35], m);
+  }
+
+  g.userData.rotors = addRotors(g, m, { y: 1.27, r0: 0.3, len: 0.42 });
+  const state = { rf: 0.4, show: 0 };
+  return finish(g, 'Quentin', 1.9, (t) => {
+    const rf = Math.min(1, Math.max(0, state.rf));
+    // secular motion: a slow ellipse; micromotion: a fast jiggle that grows with the drive
+    const jig = 0.006 + 0.016 * rf;
+    bead.position.set(0.045 * Math.sin(1.9 * t) + jig * Math.sin(53 * t), 0.75 + 0.03 * Math.sin(1.3 * t + 0.7),
+      0.035 * Math.cos(1.6 * t) + jig * Math.cos(53 * t + 0.4));
+    halo.position.copy(bead.position);
+    bead.material.emissiveIntensity = 3.2 + 6.0 * state.show + 1.2 * rf;
+    gold.emissiveIntensity = 0.06 + 0.3 * rf * (0.75 + 0.25 * Math.sin(12 * t));
+    smile.scale.set(1, 0.6 + 0.9 * rf, 1);
+    dial.rotation.y = -2.2 + 3.6 * rf;
+    head.rotation.y = 0.18 * Math.sin(0.6 * t);
+    const blink = (t % 3.9) < 0.13 ? 0.15 : 1;
+    for (const e of eyes) e.scale.set(1, blink, 1);
+    tip.material.emissiveIntensity = (t % 1.6) < 0.2 ? 4 : 0.3;
   }, state);
 }
 
 /**
- * 'Iris', the breadboard crawler: a round optical breadboard with six legs made of optical posts
+ * 'Magnus', the breadboard crawler: a round optical breadboard with six legs made of optical posts
  * jointed by right-angle post clamps, each standing on an M6 cap screw whose thread shows when
  * the leg lifts. Its eye is an iris diaphragm in front of a glowing pupil, it carries a small
  * kinematic mirror on a post on its back, and it trails a BNC cable as its silk.
@@ -531,7 +582,7 @@ export function createSpiderBot(mats = {}) {
   tube(rig, [[0, 0.68, -1.1], [0, 0.5, -1.3], [0.1, 0.03, -1.5], [0.4, 0.03, -1.75]], 0.022, m.cable, 32, 6);
   bncPlug(rig, [0.4, 0.03, -1.75], [1, 0, -0.6], m);
 
-  // Iris-diaphragm eye on a short post at the front edge
+  // An iris-diaphragm eye on a short post at the front edge
   const eyeC = [0, 0.86, 0.42];
   rod(rig, [0, bodyY, 0.38], [0, 0.72, 0.4], 0.035, m.stainless, 10);
   add(rig, new THREE.CylinderGeometry(0.17, 0.17, 0.06, 28), m.anodized, eyeC, [Math.PI / 2, 0, 0]);
@@ -590,9 +641,10 @@ export function createSpiderBot(mats = {}) {
     legs.push(leg);
   }
 
-  // state.walk (0 to 1) is the stride; at 0 Iris stands on all six screws
+  // state.walk (0 to 1) is the stride; at 0 Magnus stands on all six screws
   const state = { walk: 1 };
-  return finish(g, 'Iris', 1.3, (t) => {
+  g.userData.rotors = addRotors(g, m, { y: 0.7, r0: 0.36, len: 0.42 });
+  return finish(g, 'Magnus', 1.3, (t) => {
     const w = 2.4;
     const sA = Math.sin(w * t) * state.walk;
     legs.forEach((leg, i) => {
@@ -710,6 +762,7 @@ export function createTwinToneBot(mats = {}) {
   }
 
   const state = { beams: 0, entangle: 0.15 };
+  g.userData.rotors = addRotors(g, m, { y: 1.0, r0: 0.32, len: 0.4 });
   return finish(g, 'Anti & Stokes', 1.75, (t) => {
     // two modes at nearby frequencies: the particle draws a slowly turning Lissajous figure
     bead.position.set(beadHome.x, beadHome.y + 0.018 * Math.sin(TAU * 0.9 * t), beadHome.z + 0.018 * Math.sin(TAU * 1.05 * t + 0.6));
@@ -823,6 +876,7 @@ export function createNightOwlBot(mats = {}) {
   add(head, arcTorus(0.27, 0.014, Math.PI * 2 - visorArc, Math.PI), m.rubber, [0, 0.35, -0.04], [-0.45, 0, 0], [1.1, 1, 1]);
 
   const state = { flap: 0, turn: 0, phase: 0, core: 0 };
+  g.userData.rotors = addRotors(g, m, { y: 1.14, r0: 0.26, len: 0.4 });
   return finish(g, 'Nyx', 1.65, (t) => {
     head.rotation.y = state.turn + 0.18 * Math.sin(0.45 * t);
     head.rotation.z = 0.06 * Math.sin(0.7 * t + 1);
@@ -840,7 +894,7 @@ export function createNightOwlBot(mats = {}) {
 export const LAB_ROBOTS = {
   goggleBot: createGoggleBot,
   gantryBot: createGantryBot,
-  dewarBot: createDewarBot,
+  quadBot: createQuadrupoleBot,
   spiderBot: createSpiderBot,
   twinToneBot: createTwinToneBot,
   nightOwlBot: createNightOwlBot,
@@ -850,7 +904,7 @@ export const LAB_ROBOTS = {
 export const LAB_ROBOT_FOR = {
   free_space_tweezer: 'goggleBot',
   coherent_scattering_cavity: 'gantryBot',
-  paul_trap: 'dewarBot',
+  paul_trap: 'quadBot',
   magnetic_trap: 'spiderBot',
   two_tone_entanglement: 'twinToneBot',
   dark_focus_tweezer: 'nightOwlBot',

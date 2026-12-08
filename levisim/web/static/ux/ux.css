@@ -229,25 +229,50 @@ body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.1
 .ux-robot-bubble[data-mode="invite"] .ux-robot-nav .ux-btn:first-child { min-width: 38px; font-size: calc(13px * var(--ui-text, 1)); }
 
 /* The robot shelf: what clicking one of its robots offers */
-.ux-shelf-menu {
+/* The robot dock's character select: six cards along the bottom of the screen, under the dock */
+.ux-dock-select {
   --robot-accent: var(--accent);
-  position: fixed; left: 0; top: 0; z-index: 31; width: 250px; max-width: calc(100vw - 24px);
-  display: none; padding: 10px 12px 12px; border-radius: 12px;
-  background: var(--panel-solid, var(--panel)); color: var(--text); font-family: var(--sans);
-  font-size: calc(12.5px * var(--ui-text, 1)); line-height: 1.45;
-  border: 1.5px solid var(--robot-accent); box-shadow: var(--shadow);
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 31;
+  width: min(1040px, calc(100vw - 24px)); box-sizing: border-box;
+  display: none; padding: 12px 14px 14px; border-radius: 14px;
+  background: color-mix(in srgb, var(--panel-solid, var(--panel)) 92%, transparent); color: var(--text); font-family: var(--sans);
+  font-size: calc(12.5px * var(--ui-text, 1)); line-height: 1.4;
+  border: 1.5px solid var(--robot-accent); box-shadow: var(--shadow), 0 0 24px color-mix(in srgb, var(--robot-accent) 25%, transparent);
+  backdrop-filter: blur(6px);
 }
-.ux-shelf-menu.open { display: block; animation: ux-robot-pop 0.18s ease-out; }
-.ux-shelf-name { font-weight: 700; font-size: calc(11px * var(--ui-text, 1)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--robot-accent); }
-.ux-shelf-lab { color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); margin: 2px 0 8px; }
-.ux-shelf-menu .ux-shelf-item {
-  display: block; width: 100%; box-sizing: border-box; margin-top: 6px; text-align: left; text-decoration: none;
-  font-size: calc(12px * var(--ui-text, 1));
+.ux-dock-select.open { display: block; animation: ux-robot-pop 0.2s ease-out; }
+.ux-dock-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.ux-dock-title { font-weight: 800; font-size: calc(15px * var(--ui-text, 1)); letter-spacing: 0.14em; text-transform: uppercase; color: var(--robot-accent); }
+.ux-dock-hint { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); }
+.ux-dock-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.ux-dock-card {
+  --robot-accent: var(--accent);
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; cursor: pointer;
+  padding: 9px 10px 10px; border-radius: 10px; font: inherit; color: var(--text);
+  background: var(--panel-solid, var(--panel)); border: 1.5px solid var(--divider, rgba(127, 127, 127, 0.3));
+  border-top: 4px solid var(--robot-accent); transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
 }
-.ux-shelf-menu .ux-shelf-item.primary {
-  background: color-mix(in srgb, var(--robot-accent) 20%, var(--panel-solid, var(--panel)));
+.ux-dock-card:hover { background: var(--hover-bg); }
+.ux-dock-card.selected {
+  border-color: var(--robot-accent); transform: translateY(-4px);
+  background: color-mix(in srgb, var(--robot-accent) 16%, var(--panel-solid, var(--panel)));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--robot-accent) 45%, transparent), 0 6px 18px color-mix(in srgb, var(--robot-accent) 30%, transparent);
+}
+.ux-dock-card:focus-visible { outline: 2px solid var(--robot-accent); outline-offset: 2px; }
+.ux-dock-name { font-weight: 800; font-size: calc(14px * var(--ui-text, 1)); color: var(--robot-accent); }
+.ux-dock-lab { font-weight: 600; font-size: calc(11px * var(--ui-text, 1)); color: var(--text-strong, var(--text)); }
+.ux-dock-bio { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); line-height: 1.35; }
+.ux-dock-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; }
+.ux-dock-go {
+  font-size: calc(12.5px * var(--ui-text, 1));
+  background: color-mix(in srgb, var(--robot-accent) 22%, var(--panel-solid, var(--panel)));
   border-color: var(--robot-accent); color: var(--text-strong, var(--text));
 }
-body.theme-light .ux-shelf-menu .ux-shelf-item.primary {
-  background: color-mix(in srgb, var(--robot-accent) 16%, #ffffff); color: #111827;
-}
+.ux-dock-back { font-size: calc(12.5px * var(--ui-text, 1)); }
+body.theme-light .ux-dock-select { background: color-mix(in srgb, #ffffff 94%, transparent); box-shadow: 0 10px 28px rgba(20, 30, 45, 0.18); }
+body.theme-light .ux-dock-card { background: #ffffff; color: #111827; }
+body.theme-light .ux-dock-card.selected { background: color-mix(in srgb, var(--robot-accent) 14%, #ffffff); }
+body.theme-light .ux-dock-name { color: color-mix(in srgb, var(--robot-accent) 62%, #111827); }
+body.theme-light .ux-dock-title { color: color-mix(in srgb, var(--robot-accent) 62%, #111827); }
+body.theme-light .ux-dock-go { background: color-mix(in srgb, var(--robot-accent) 16%, #ffffff); color: #111827; }
+@media (max-width: 900px) { .ux-dock-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ux-dock-bio { display: none; } }
