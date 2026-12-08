@@ -10,7 +10,8 @@ import pytest
 
 from levisim.web.server import STATIC_DIR
 
-LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement')
+LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement',
+        'dark_focus_tweezer')
 NODE = shutil.which('node')
 
 
@@ -163,7 +164,7 @@ def test_no_prr_citations_and_papers_with_dois():
     import re
     refs = _read('shared', 'references.js')
     dois = re.findall(r"doi: '([^']+)'", refs)
-    assert len(dois) == 8 and '10.1103/wrd3-t5cf' in dois
+    assert len(dois) == 9 and '10.1103/wrd3-t5cf' in dois
     for lab in LABS:
         for path in (STATIC_DIR / lab).glob('*'):
             if path.suffix in ('.js', '.html'):
@@ -188,3 +189,15 @@ console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), rich
     assert 'installSubscripts();' in common
     for f in ('monitor_screen.js', 'optics_bench.js'):
         assert "enableRichText(" in _read('shared', f)
+
+
+def test_dark_focus_lab_has_the_shared_chrome():
+    app = _read('dark_focus_tweezer', 'app.js')
+    assert "key: 'dark_focus_tweezer', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState," in app
+    assert 'btn.dataset.preset = key;' in app
+    scene = _read('dark_focus_tweezer', 'dark_focus_scene.js')
+    assert 'userData.setState' not in scene and 'this.warningSign.userData.setWarning(!trapped' in scene
+    assert 'handleScreenClick' not in scene and 'this.monitor.handleClick(hit)' in scene
+    assert 'width: 7.28,\n      height: 4.68,' in scene
+    refs = _read('shared', 'references.js')
+    assert "key: 'Almeida 2023'," in refs and "doi: '10.1103/PhysRevLett.131.163601'," in refs

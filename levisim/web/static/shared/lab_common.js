@@ -23,13 +23,14 @@ const TOOL_COLUMN_WIDTH = 348;
 export const FREE_ASPECT = 1.4;
 export const MIN_VIEW_ZOOM = 0.55;
 
-// The five labs, for the menu that switches between them: [directory, name, one line on it]
+// The labs, for the menu that switches between them: [directory, name, one line on it]
 export const LABS = [
   ['free_space_tweezer', 'Free-space optical tweezer', 'One particle, feedback cooling, split detection'],
   ['coherent_scattering_cavity', 'Coherent-scattering cavity', 'N tweezers along a cavity, homodyne read-out'],
   ['paul_trap', 'Quadrupole Paul trap', 'Mathieu stability of a charged particle'],
   ['magnetic_trap', 'Magneto-gravitational trap', 'A diamagnet levitated between pole pieces'],
   ['two_tone_entanglement', 'Two-tone entanglement', 'Red and blue tones, Gaussian entanglement'],
+  ['dark_focus_tweezer', 'Dark focus tweezer', 'A low-index sphere held in an optical bottle'],
 ];
 
 /**

@@ -51,6 +51,14 @@ export const REFERENCES = [
     labs: ['two_tone_entanglement'],
   },
   {
+    key: 'Almeida 2023',
+    authors: 'F. Almeida, I. Sousa, O. Kremer, B. Pinheiro da Silva, D. S. Tasca, A. Z. Khoury, G. Temporão and T. Guerreiro',
+    title: 'Trapping microparticles in a structured dark focus',
+    journal: 'Phys. Rev. Lett. 131, 163601 (2023)',
+    doi: '10.1103/PhysRevLett.131.163601',
+    labs: ['dark_focus_tweezer'],
+  },
+  {
     key: 'Cavalleri 2010',
     authors: 'A. Cavalleri, G. Ciani, R. Dolesi, M. Hueller, D. Nicolodi, D. Tombolato, S. Vitale, P. J. Wass and W. J. Weber',
     title: 'Gas damping force noise on a macroscopic test body in an infinite gas reservoir',

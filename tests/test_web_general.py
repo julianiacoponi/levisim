@@ -50,7 +50,7 @@ def test_light_mode_and_mobile_css_present():
     assert 'applyLabThemeToScene' in common
 
 
-LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement')
+LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer')
 
 
 def _node(script: str) -> dict:
@@ -234,7 +234,8 @@ def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
 def test_schematics_use_levisims_own_icons_and_show_no_live_values():
     """The bench sheets draw levisim's own icons (no third-party artwork) and no parameter values"""
     text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
-    for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic'):
+    for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic',
+                 'drawDarkFocusSchematic'):
         # these sheets take no state: they show the layout, not values that would not follow the controls
         assert f'export function {name}(ctx) {{' in text
     # the cavity sheet takes the number of trapped particles, which changes its layout, and nothing else
