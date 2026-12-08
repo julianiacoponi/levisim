@@ -427,7 +427,8 @@ function drawWhiteboardPaul(ctx) {
   text(ctx, 'x and y stable', X(0.44), Y(-0.035), BLUE, 14);
   text(ctx, 'b_1(q)', X(0.8), Y(0.17), BLUE, 15); text(ctx, '−a_0(q)', X(0.26), Y(0.15), BLUE, 15);
   // secular frequency for a = 0, q ≪ 1
-  text(ctx, 'q = 4QV / (mr_0²Ω_rf²)', 300, 44, INK, 18);
+  // as in paul_physics.js: κ is the trap's geometric efficiency (κ_geom), V the rf amplitude
+  text(ctx, 'q = 2κQV / (mr_0²Ω_rf²)', 296, 44, INK, 18);
   text(ctx, 'a = 0,  q ≪ 1:', 300, 92, INK, 18);
   text(ctx, 'Ω ≈ (q / 2√2) Ω_rf', 316, 126, GREEN, 21);
   text(ctx, 'sidebands at Ω_rf ± Ω', 300, 176, ORANGE, 18);

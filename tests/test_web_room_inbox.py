@@ -15,7 +15,7 @@ LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnet
 WHITEBOARD_MARK = {
     'free_space_tweezer': 'Ω_z < Ω_y < Ω_x',
     'coherent_scattering_cavity': 'N beads → N normal modes',
-    'paul_trap': 'q_max ≈ 0.908',
+    'paul_trap': 'q = 2κQV / (mr_0²Ω_rf²)',
     'magnetic_trap': 'U = −χVB²/(2μ_0) + mgy',
     'two_tone_entanglement': 'tanh r = G₊ / G₋',
     'dark_focus_tweezer': 'V ∝ ρ⁴  (quartic)',
