@@ -13,10 +13,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { enableRichText } from './rich_text.js';
+import { createPaperInbox, connectPaperInbox } from './paper_inbox.js';
 
 /** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
 export const ROOM_FLOOR_Y = -4.2;
 export const ROOM_BACK_WALL_Z = -12.5;
+/** Height of the ceiling, and how far below it the camera must be for the ceiling to be drawn. */
+export const ROOM_CEILING_Y = 15.0;
+export const CEILING_MARGIN = 0.75;
 
 /** Most triangles the surroundings may add to a lab (the experiments themselves use 30k to 70k). */
 export const ROOM_TRIANGLE_BUDGET = 9000;
@@ -234,67 +238,292 @@ function drawRackFront(ctx, glow) {
   }
 }
 
-function drawWhiteboard(ctx) {
+// --- Whiteboards: one for each lab, in marker on a 512 x 256 board ------------------------------
+
+/** The labs, by the folder each is served from (also their keys in shared/references.js). */
+export const LAB_KEYS = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap',
+  'two_tone_entanglement', 'dark_focus_tweezer'];
+
+/** The lab of the page this runs in (from its address, e.g. /paul_trap/), or '' outside a lab. */
+export function labKeyFromLocation() {
+  const path = (typeof location !== 'undefined' && location && location.pathname) || '';
+  return path.split('/').find(part => LAB_KEYS.includes(part)) || '';
+}
+
+const BLUE = '#1d4ed8', RED = '#dc2626', INK = '#111827', GREEN = '#047857', ORANGE = '#c2410c';
+const hand = (px) => HAND.replace('22px', `${px}px`);
+
+/** The board itself: off-white, with faint ghosts of earlier, half-wiped work. */
+function boardBase(ctx) {
   enableRichText(ctx);   // 'Ω_z' is written with a real subscript
-  const W = 512, H = 256;
   ctx.fillStyle = '#f7f8f8';
-  ctx.fillRect(0, 0, W, H);
-  // a few faint ghosts of earlier, half-wiped work
+  ctx.fillRect(0, 0, 512, 256);
   ctx.strokeStyle = 'rgba(80,90,110,0.10)';
   ctx.lineWidth = 10;
-  for (const [x, y, w] of [[300, 40, 150], [330, 200, 120], [60, 30, 90]]) {
+  for (const [x, y, w] of [[300, 40, 150], [330, 222, 120], [60, 20, 90]]) {
     ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x + w / 3, y - 8, x + (2 * w) / 3, y + 8, x + w, y); ctx.stroke();
   }
-  // A Lorentzian (the motional power spectral density) in blue marker, with its width marked
-  const ox = 26, oy = 212, pw = 230, ph = 160;
-  ctx.strokeStyle = '#1d4ed8';
-  ctx.lineWidth = 3;
   ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(ox, oy - ph - 6); ctx.lineTo(ox, oy); ctx.lineTo(ox + pw + 8, oy); ctx.stroke();
-  const x0 = ox + pw * 0.52, g = pw * 0.06;
-  ctx.beginPath();
-  for (let i = 0; i <= pw; i += 2) {
-    const d = (ox + i - x0) / g;
-    const y = oy - 4 - (ph - 14) / (1 + d * d) - Math.sin(i * 0.31) * 0.8;
-    if (i === 0) ctx.moveTo(ox + i, y); else ctx.lineTo(ox + i, y);
-  }
-  ctx.stroke();
-  ctx.strokeStyle = '#dc2626';
-  ctx.lineWidth = 2.2;
-  const half = oy - 4 - (ph - 14) / 2;
-  ctx.beginPath(); ctx.moveTo(x0 - g, half); ctx.lineTo(x0 + g, half); ctx.stroke();
-  for (const s of [-1, 1]) {
-    ctx.beginPath(); ctx.moveTo(x0 + s * g, half); ctx.lineTo(x0 + s * (g - 6), half - 5); ctx.moveTo(x0 + s * g, half); ctx.lineTo(x0 + s * (g - 6), half + 5); ctx.stroke();
-  }
-  ctx.fillStyle = '#dc2626';
-  ctx.font = HAND;
+  ctx.lineJoin = 'round';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.fillText('γ', x0 + g + 6, half + 6);
-  ctx.fillStyle = '#1d4ed8';
-  ctx.fillText('Ω', ox + pw + 2, oy + 24);
-  ctx.fillText('Ω_z', x0 - 12, oy + 24);
-  ctx.save(); ctx.translate(ox - 8, oy - ph / 2 + 30); ctx.rotate(-Math.PI / 2); ctx.fillText('S_xx(Ω)', 0, 0); ctx.restore();
-  // the formula and the cooling condition, in black and green
-  ctx.fillStyle = '#111827';
-  ctx.font = HAND.replace('22px', '16px');
-  ctx.fillText('S_xx(Ω) ∝ γ / [(Ω_z² − Ω²)² + γ²Ω²]', 262, 52);
-  ctx.font = HAND.replace('22px', '20px');
-  ctx.fillText('Q = Ω_z / γ', 300, 92);
-  ctx.fillStyle = '#047857';
-  ctx.fillText('cavity: Δ ≈ −Ω_z  → cooling', 268, 140);
-  // a sketch of the cavity with a trapped particle
-  ctx.strokeStyle = '#111827';
-  ctx.lineWidth = 2.5;
+}
+
+function text(ctx, s, x, y, colour = INK, px = 20) {
+  ctx.fillStyle = colour;
+  ctx.font = hand(px);
+  ctx.fillText(s, x, y);
+}
+
+function axes(ctx, ox, oy, w, h, colour = BLUE) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(ox, oy - h); ctx.lineTo(ox, oy); ctx.lineTo(ox + w, oy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ox + w - 7, oy - 4); ctx.lineTo(ox + w, oy); ctx.lineTo(ox + w - 7, oy + 4); ctx.stroke();
+}
+
+/** Marker curve of y = f(t), t in [0, 1], over the box (ox, oy) - (ox + w, oy - h), slightly shaky. */
+function curve(ctx, f, ox, oy, w, h, colour, width = 2.8, dash = null) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.setLineDash(dash || []);
+  ctx.beginPath();
+  for (let i = 0; i <= 120; i++) {
+    const t = i / 120;
+    const y = oy - h * f(t) - 0.6 * Math.sin(37 * t + w);
+    if (i === 0) ctx.moveTo(ox + w * t, y); else ctx.lineTo(ox + w * t, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function arrow(ctx, x0, y0, x1, y1, colour, width = 2.2) {
+  ctx.strokeStyle = colour;
+  ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+  const a = Math.atan2(y1 - y0, x1 - x0);
+  ctx.beginPath();
+  ctx.moveTo(x1 - 8 * Math.cos(a - 0.45), y1 - 8 * Math.sin(a - 0.45)); ctx.lineTo(x1, y1);
+  ctx.lineTo(x1 - 8 * Math.cos(a + 0.45), y1 - 8 * Math.sin(a + 0.45));
+  ctx.stroke();
+}
+
+function dot(ctx, x, y, r, colour = INK) {
+  ctx.fillStyle = colour;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fill();
+}
+
+const lorentz = (t, t0, g) => 1 / (1 + ((t - t0) / g) ** 2);
+
+/** Generic board (outside a lab): a Lorentzian with its width, and the cavity cooling condition. */
+function drawWhiteboardGeneric(ctx) {
+  boardBase(ctx);
+  const ox = 26, oy = 212, pw = 230, ph = 160;
+  axes(ctx, ox, oy, pw + 8, ph + 6);
+  curve(ctx, t => 0.03 + 0.9 * lorentz(t, 0.52, 0.06), ox, oy, pw, ph, BLUE);
+  const x0 = ox + pw * 0.52, g = pw * 0.06, half = oy - ph * 0.48;
+  arrow(ctx, x0, half, x0 + g, half, RED); arrow(ctx, x0, half, x0 - g, half, RED);
+  text(ctx, 'γ', x0 + g + 6, half + 6, RED);
+  text(ctx, 'Ω', ox + pw + 2, oy + 24, BLUE);
+  text(ctx, 'Ω_z', x0 - 12, oy + 24, BLUE);
+  ctx.save(); ctx.translate(ox - 8, oy - ph / 2 + 30); ctx.rotate(-Math.PI / 2); text(ctx, 'S_xx(Ω)', 0, 0, BLUE); ctx.restore();
+  text(ctx, 'S_xx(Ω) ∝ γ / [(Ω_z² − Ω²)² + γ²Ω²]', 262, 52, INK, 16);
+  text(ctx, 'Q = Ω_z / γ', 300, 92);
+  text(ctx, 'cavity: Δ ≈ −Ω_z  → cooling', 268, 140, GREEN);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
   ctx.beginPath(); ctx.arc(300, 196, 22, -0.9, 0.9); ctx.stroke();
   ctx.beginPath(); ctx.arc(440, 196, 22, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
-  ctx.strokeStyle = 'rgba(220,38,38,0.8)';
-  ctx.lineWidth = 2;
+  curve(ctx, t => 0.5 + 0.5 * Math.sin(2 * Math.PI * 2.3 * t), 324, 204, 92, 16, 'rgba(220,38,38,0.8)', 2);
+  dot(ctx, 370, 196, 5);
+}
+
+/** Free-space tweezer: the harmonic well, the three motional peaks, feedback, and a directional force. */
+function drawWhiteboardTweezer(ctx) {
+  boardBase(ctx);
+  // harmonic well with the particle at the bottom
+  curve(ctx, t => 4 * (t - 0.5) ** 2, 22, 120, 110, 90, BLUE);
+  dot(ctx, 77, 118, 6, RED);
+  text(ctx, 'U = ½mΩ_x²x²', 18, 24, BLUE, 17);
+  // the PSD: three Lorentzians, Ω_z (axial, lowest) < Ω_y < Ω_x
+  const ox = 160, oy = 120, w = 190, h = 92;
+  axes(ctx, ox, oy, w, h + 4);
+  curve(ctx, t => 0.04 + 0.85 * lorentz(t, 0.16, 0.025) + 0.7 * lorentz(t, 0.66, 0.025) + 0.95 * lorentz(t, 0.8, 0.025), ox, oy, w - 6, h, BLUE);
+  text(ctx, 'Ω_z', ox + 18, oy + 20, BLUE, 16); text(ctx, 'Ω_y', ox + 113, oy + 20, BLUE, 16); text(ctx, 'Ω_x', ox + 143, oy + 20, BLUE, 16);
+  text(ctx, 'S_qq(Ω)', ox + 6, oy - h - 4, BLUE, 16);
+  text(ctx, 'Ω_z < Ω_y < Ω_x', 372, 40, INK, 18);
+  // feedback loop: detector -> filter -> electrodes -> particle
+  ctx.strokeStyle = GREEN; ctx.lineWidth = 2.4;
+  ctx.strokeRect(372, 66, 56, 26); ctx.strokeRect(446, 66, 56, 26);
+  text(ctx, 'QPD', 380, 86, GREEN, 16); text(ctx, 'phase', 450, 86, GREEN, 15);
+  arrow(ctx, 428, 79, 446, 79, GREEN);
+  arrow(ctx, 474, 92, 474, 120, GREEN); arrow(ctx, 474, 120, 400, 120, GREEN); arrow(ctx, 400, 120, 400, 92, GREEN);
+  text(ctx, 'feedback cooling', 398, 140, GREEN, 15);
+  // directional force noise (Gosling 2024)
+  arrow(ctx, 60, 214, 112, 178, RED);
+  ctx.strokeStyle = INK; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(60, 214); ctx.lineTo(126, 214); ctx.stroke();
+  ctx.beginPath(); ctx.arc(60, 214, 30, -0.6, 0); ctx.stroke();
+  text(ctx, 'ψ', 96, 208, INK, 16); text(ctx, 'F', 116, 178, RED, 18);
+  text(ctx, 'force along ψ:  S_{FxFy} = ½ S_FF sin 2ψ', 150, 200, INK, 17);
+  text(ctx, '→ x–y cross-spectrum  (Gosling 2024)', 150, 232, RED, 16);
+}
+
+/** Cavity: tweezer array along the cavity axis, coherent scattering, and the comb of normal modes. */
+function drawWhiteboardCavity(ctx) {
+  boardBase(ctx);
+  // cavity mirrors, standing wave and three tweezers from below
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.8;
+  ctx.beginPath(); ctx.arc(14, 70, 40, -0.75, 0.75); ctx.stroke();
+  ctx.beginPath(); ctx.arc(254, 70, 40, Math.PI - 0.75, Math.PI + 0.75); ctx.stroke();
+  curve(ctx, t => 0.5 + 0.5 * Math.sin(2 * Math.PI * 4.5 * t), 54, 80, 160, 20, 'rgba(220,38,38,0.85)', 2.2);
+  for (const x of [88, 134, 180]) {
+    ctx.strokeStyle = 'rgba(220,38,38,0.55)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x - 12, 136); ctx.lineTo(x, 70); ctx.lineTo(x + 12, 136); ctx.stroke();
+    dot(ctx, x, 70, 5);
+  }
+  text(ctx, 'κ', 222, 34, INK, 20);
+  text(ctx, 'tweezers scatter into the cavity', 20, 160, RED, 15);
+  text(ctx, 'Δ = ω_L − ω_c', 290, 34);
+  text(ctx, 'κ: cavity linewidth', 290, 62, INK, 17);
+  text(ctx, 'Δ ≈ −Ω: cools the beads', 290, 90, GREEN, 17);
+  // N beads -> N hybridised normal modes: a comb of peaks
+  const ox = 292, oy = 222, w = 200, h = 82;
+  axes(ctx, ox, oy, w, h);
+  curve(ctx, t => 0.04 + 0.8 * lorentz(t, 0.25, 0.02) + 0.5 * lorentz(t, 0.42, 0.02) + 0.65 * lorentz(t, 0.58, 0.02) + 0.9 * lorentz(t, 0.8, 0.02), ox, oy, w - 6, h - 6, BLUE);
+  text(ctx, 'N beads → N normal modes', 290, 128, BLUE, 17);
+  text(ctx, 'Ω', ox + w - 6, oy + 20, BLUE, 16);
+  text(ctx, 'hybridised', 30, 210, BLUE, 16);
+  arrow(ctx, 120, 205, 286, 190, BLUE, 1.8);
+}
+
+/** Paul trap: the first stability region of a linear trap (x and y together) and the secular frequency. */
+function drawWhiteboardPaul(ctx) {
+  boardBase(ctx);
+  // x is stable for a_0(q) < a < b_1(q), and y (a → −a) for −b_1(q) < a < −a_0(q); both together
+  // fill the lens between ±min(b_1(q), −a_0(q)), whose tip is q_max ≈ 0.908 on a = 0
+  const ox = 34, oy = 128, sx = 240, sy = 300;            // q in [0, 1.05], a in [-0.33, 0.33]
+  const X = q => ox + sx * q, Y = a => oy - sy * a;
+  const a0 = q => -q * q / 2 + 7 * q ** 4 / 128;
+  const b1 = q => 1 - q - q * q / 8 + q ** 3 / 64 - q ** 4 / 1536;
+  const top = q => Math.max(0, Math.min(b1(q), -a0(q)));
+  ctx.fillStyle = 'rgba(29,78,216,0.18)';
   ctx.beginPath();
-  for (let x = 324; x <= 416; x += 2) { const y = 196 + 8 * Math.sin((x - 324) * 0.2); if (x === 324) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-  ctx.stroke();
-  ctx.fillStyle = '#111827';
-  ctx.beginPath(); ctx.arc(370, 196, 5, 0, 2 * Math.PI); ctx.fill();
+  for (let i = 0; i <= 80; i++) { const q = 0.908 * i / 80; if (i === 0) ctx.moveTo(X(q), Y(top(q))); else ctx.lineTo(X(q), Y(top(q))); }
+  for (let i = 80; i >= 0; i--) { const q = 0.908 * i / 80; ctx.lineTo(X(q), Y(-top(q))); }
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = BLUE; ctx.lineWidth = 2.6;
+  for (const sgn of [1, -1]) {
+    ctx.beginPath();
+    for (let i = 0; i <= 80; i++) { const q = 0.908 * i / 80; const yy = Y(sgn * top(q)); if (i === 0) ctx.moveTo(X(q), yy); else ctx.lineTo(X(q), yy); }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(X(0), Y(0.33)); ctx.lineTo(X(0), Y(-0.33)); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1.05), Y(0)); ctx.stroke();
+  dot(ctx, X(0.908), Y(0), 5, RED);
+  dot(ctx, X(0.3), Y(0), 4, GREEN);
+  text(ctx, 'q_max ≈ 0.908', X(0.6), Y(0) + 76, RED, 17);
+  arrow(ctx, X(0.82), Y(0) + 58, X(0.9), Y(0) + 8, RED, 1.8);
+  text(ctx, 'q', X(1.05) + 4, Y(0) + 6, INK); text(ctx, 'a', X(0) - 20, Y(0.29), INK);
+  text(ctx, 'x and y stable', X(0.44), Y(-0.035), BLUE, 14);
+  text(ctx, 'b_1(q)', X(0.8), Y(0.17), BLUE, 15); text(ctx, '−a_0(q)', X(0.26), Y(0.15), BLUE, 15);
+  // secular frequency for a = 0, q ≪ 1
+  text(ctx, 'q = 4QV / (mr_0²Ω_rf²)', 300, 44, INK, 18);
+  text(ctx, 'a = 0,  q ≪ 1:', 300, 92, INK, 18);
+  text(ctx, 'Ω ≈ (q / 2√2) Ω_rf', 316, 126, GREEN, 21);
+  text(ctx, 'sidebands at Ω_rf ± Ω', 300, 176, ORANGE, 18);
+  text(ctx, 'micromotion ∝ stray E', 300, 208, ORANGE, 17);
+}
+
+/** Magnetic trap: the diamagnetic energy, the field of the pole pieces, and the sagged well. */
+function drawWhiteboardMagnetic(ctx) {
+  boardBase(ctx);
+  text(ctx, 'U = −χVB²/(2μ_0) + mgy', 18, 36, INK, 21);
+  text(ctx, 'χ < 0: drawn to low |B|', 22, 66, GREEN, 17);
+  // four pole pieces round the gap, and field lines
+  ctx.strokeStyle = INK; ctx.lineWidth = 2.6;
+  for (const [x, y, rot] of [[60, 110, 0.785], [150, 110, -0.785], [60, 200, -0.785], [150, 200, 0.785]]) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.strokeRect(-20, -14, 40, 28); ctx.restore();
+  }
+  text(ctx, 'N', 52, 117, RED, 16); text(ctx, 'S', 143, 117, BLUE, 16); text(ctx, 'S', 52, 207, BLUE, 16); text(ctx, 'N', 143, 207, RED, 16);
+  ctx.strokeStyle = 'rgba(29,78,216,0.6)'; ctx.lineWidth = 1.8;
+  for (const k of [0, 1]) {
+    ctx.beginPath(); ctx.moveTo(78, 128 + k * 54); ctx.quadraticCurveTo(105, 155, 132, 128 + k * 54); ctx.stroke();
+  }
+  dot(ctx, 105, 166, 5, GREEN);
+  arrow(ctx, 105, 170, 105, 196, INK, 1.8); text(ctx, 'g', 110, 196, INK, 15);
+  text(ctx, 'pole-piece multipoles', 22, 246, INK, 15);
+  // the well U(y): a parabola tilted by gravity, its minimum below the field zero
+  const ox = 250, oy = 226, w = 230, h = 108;
+  axes(ctx, ox, oy, w, h);
+  const yeq = 0.38;
+  curve(ctx, t => Math.min(1, 3.4 * (t - 0.5) ** 2 + 0.9 * (t - 0.5) + 0.25), ox, oy, w - 6, h - 8, BLUE);
+  ctx.setLineDash([5, 5]); ctx.strokeStyle = RED; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(ox + (w - 6) * yeq, oy); ctx.lineTo(ox + (w - 6) * yeq, oy - h + 10); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(ox + (w - 6) * 0.5, oy); ctx.lineTo(ox + (w - 6) * 0.5, oy - 12); ctx.strokeStyle = INK; ctx.stroke();
+  text(ctx, 'y_eq', ox + (w - 6) * yeq - 30, oy + 22, RED, 17); text(ctx, 'B = 0', ox + (w - 6) * 0.5 - 4, oy + 22, INK, 15);
+  text(ctx, 'y', ox + w - 4, oy + 20, BLUE); text(ctx, 'U(y)', ox + 6, oy - h - 4, BLUE, 17);
+  text(ctx, 'gravity: y_eq below the zero', 252, 64, RED, 16);
+  text(ctx, '→ Ω_x, Ω_y, Ω_z all distinct', 252, 90, BLUE, 16);
+}
+
+/** Two-tone: red and blue tones about the cavity, the Bogoliubov mode, and the entanglement. */
+function drawWhiteboardTwoTone(ctx) {
+  boardBase(ctx);
+  const ox = 24, oy = 120, w = 250, h = 80;
+  axes(ctx, ox, oy, w, h + 6, INK);
+  curve(ctx, t => 0.04 + 0.9 * lorentz(t, 0.5, 0.07), ox, oy, w - 8, h, 'rgba(17,24,39,0.7)', 2.2);
+  const xr = ox + (w - 8) * 0.24, xb = ox + (w - 8) * 0.76, xc = ox + (w - 8) * 0.5;
+  arrow(ctx, xr, oy, xr, oy - h - 4, RED, 3); arrow(ctx, xb, oy, xb, oy - h - 4, BLUE, 3);
+  text(ctx, 'ω_c − Ω_m', xr - 34, oy + 22, RED, 16); text(ctx, 'ω_c + Ω_m', xb - 30, oy + 22, BLUE, 16);
+  text(ctx, 'ω_c', xc - 10, oy + 22, INK, 16);
+  text(ctx, 'G₋', xr + 6, oy - h + 6, RED, 18); text(ctx, 'G₊', xb + 6, oy - h + 6, BLUE, 18);
+  text(ctx, 'Ω_m = (Ω_x + Ω_y)/2', 300, 36, INK, 18);
+  text(ctx, 'β = a cosh r + b† sinh r', 300, 70, BLUE, 17);
+  text(ctx, 'tanh r = G₊ / G₋', 300, 104, BLUE, 19);
+  text(ctx, 'β cooled → x, y two-mode squeezed', 24, 172, GREEN, 17);
+  text(ctx, 'E_N = 2r', 40, 222, RED, 26);
+  text(ctx, '(ideal, RWA)', 162, 222, INK, 16);
+  text(ctx, 'PPT: entangled ⇔ ν₋ < 1', 300, 214, INK, 17);
+  ctx.strokeStyle = RED; ctx.lineWidth = 2.2; ctx.strokeRect(30, 194, 116, 38);
+}
+
+/** Dark focus: the bottle beam's dark core, the repulsion of a low-index particle, the quartic well. */
+function drawWhiteboardDarkFocus(ctx) {
+  boardBase(ctx);
+  // intensity across the focus: a ring with a dark core, I ∝ ρ⁴ near the axis
+  const ox = 24, oy = 110, w = 200, h = 80;
+  axes(ctx, ox, oy, w, h + 6, INK);
+  const ring = t => { const r = (t - 0.5) * 4.4; return Math.min(1, 0.55 * r ** 4 * Math.exp(-r * r + 2) / 2.2); };
+  curve(ctx, ring, ox, oy, w - 8, h, ORANGE);
+  dot(ctx, ox + (w - 8) * 0.5, oy - 8, 6, BLUE);
+  text(ctx, 'I(ρ)', ox + 6, oy - h - 2, ORANGE, 17); text(ctx, 'ρ', ox + w - 4, oy + 18, INK, 17);
+  text(ctx, 'dark core', ox + (w - 8) * 0.5 - 38, oy + 22, BLUE, 15);
+  text(ctx, 'Gauss + LG (p = 1), phase θ = π', 250, 30, INK, 17);
+  text(ctx, 'n_p < n_m: pushed to the dark', 250, 62, GREEN, 18);
+  text(ctx, 'V ∝ ρ⁴  (quartic)', 250, 96, BLUE, 20);
+  // flat-topped position distribution against a Gaussian
+  const px = 260, py = 226, pw = 220, ph = 80;
+  axes(ctx, px, py, pw, ph + 4, INK);
+  curve(ctx, t => Math.exp(-(((t - 0.5) * 3.2) ** 4)), px, py, pw - 8, ph, BLUE);
+  curve(ctx, t => Math.exp(-(((t - 0.5) * 3.2) ** 2) * 1.25), px, py, pw - 8, ph, 'rgba(17,24,39,0.5)', 2, [6, 5]);
+  text(ctx, 'P(x) ∝ exp(−V/k_BT): flat-topped', 24, 160, BLUE, 17);
+  text(ctx, 'kurtosis < 3', 24, 196, RED, 20);
+  text(ctx, 'Gaussian', 404, 156, 'rgba(17,24,39,0.6)', 14);
+}
+
+const WHITEBOARDS = {
+  free_space_tweezer: drawWhiteboardTweezer,
+  coherent_scattering_cavity: drawWhiteboardCavity,
+  paul_trap: drawWhiteboardPaul,
+  magnetic_trap: drawWhiteboardMagnetic,
+  two_tone_entanglement: drawWhiteboardTwoTone,
+  dark_focus_tweezer: drawWhiteboardDarkFocus,
+};
+
+/** Draws the whiteboard of `lab` (or the generic one) on a 512 x 256 context. */
+export function drawWhiteboard(ctx, lab = '') {
+  (WHITEBOARDS[lab] || drawWhiteboardGeneric)(ctx);
 }
 
 /** ISO 7010 W004-style laser warning triangle, centred at (cx, cy) with side s. */
@@ -424,6 +653,19 @@ class RoomBuilder {
     return this.add(mat, new THREE.TubeGeometry(curve, segments, radius, radial, false));
   }
 
+  /** A separate group of meshes (kept as it is, e.g. an interactive prop); counted towards the current item. */
+  object(obj) {
+    obj.updateMatrixWorld(true);
+    obj.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone();
+      g.applyMatrix4(o.matrixWorld);
+      this._record(g);
+    });
+    this.extraMeshes.push(obj);
+    return obj;
+  }
+
   /** A separate mesh (a textured face, or an instanced set); counted towards the current item. */
   mesh(obj) {
     obj.updateMatrixWorld(true);
@@ -461,7 +703,7 @@ function texturedPlane(material, w, h, x, y, z, rotY = 0) {
  * `userData.applyTheme(mode)` (called by buildDarkroomBackdrop's own applyTheme) and
  * `userData.items`, a list of { name, triangles, box } for each piece of furniture.
  */
-export function buildLabSurroundings() {
+export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
   const F = ROOM_FLOOR_Y;
   const WZ = ROOM_BACK_WALL_Z;
   const group = new THREE.Group();
@@ -531,7 +773,7 @@ export function buildLabSurroundings() {
 
   // --- Whiteboard with a Lorentzian, and a shelf of optics above it ----------------------------
   {
-    rb.item('Whiteboard (Lorentzian PSD, cavity cooling sketch)');
+    rb.item(`Whiteboard (${lab ? lab.replace(/_/g, ' ') : 'Lorentzian PSD, cavity cooling'} notes)`);
     const cx = -3.3, cy = 3.45, w = 4.4, h = 2.3, z = WZ + 0.06;
     rb.box(mats.frame, w + 0.16, 0.08, 0.1, cx, cy + h / 2 + 0.04, z);
     rb.box(mats.frame, w + 0.16, 0.08, 0.1, cx, cy - h / 2 - 0.04, z);
@@ -540,7 +782,7 @@ export function buildLabSurroundings() {
     rb.box(mats.cableBlue, 0.3, 0.05, 0.05, cx - 0.6, cy - h / 2 - 0.05, z + 0.12);  // markers
     rb.box(mats.anodised, 0.3, 0.05, 0.05, cx - 0.15, cy - h / 2 - 0.05, z + 0.12);
     const canvas = makeCanvas(512, 256);
-    if (canvas) drawWhiteboard(canvas.getContext('2d'));
+    if (canvas) drawWhiteboard(canvas.getContext('2d'), lab);
     const boardMat = faceMaterial(canvas, { tint: [0xa2a8b0, 0xffffff], roughness: 0.25 });
     rb.mesh(texturedPlane(boardMat, w, h, cx, cy, z + 0.051));
 
@@ -548,15 +790,22 @@ export function buildLabSurroundings() {
     const sy = 5.3, sw = 4.6, sd = 0.75, sz = WZ + 0.05 + sd / 2;
     rb.box(mats.shelf, sw, 0.08, sd, cx, sy, sz);
     for (const sx of [-1, 1]) rb.box(mats.shelf, 0.06, 0.45, 0.6, cx + sx * (sw / 2 - 0.3), sy - 0.26, WZ + 0.35);
-    // lens boxes (white cardboard), a stack of them, a few black mounts and a row of posts
-    const boxes = [[-2.0, 0.42, 0.3], [-1.6, 0.42, 0.3], [-1.2, 0.42, 0.3], [-1.6, 0.42, 0.3, 0.3]];
-    for (const [dx, bw, bh, lift = 0] of boxes) rb.box(mats.boxWhite, bw, bh, 0.42, cx + dx, sy + 0.04 + bh / 2 + lift, sz);
-    for (const dx of [-0.5, 0.0]) {
+    // the paper inbox takes the left end of the shelf; then a few black mounts, a stack of lens
+    // boxes (white cardboard), a row of posts and a box of fibre patch cords
+    for (const dx of [-0.35, 0.05]) {
       rb.box(mats.anodised, 0.36, 0.36, 0.08, cx + dx, sy + 0.22, sz + 0.05);
       rb.cyl(mats.anodised, 0.04, 0.04, 0.2, 6, cx + dx, sy + 0.14, sz - 0.1);
     }
-    for (let i = 0; i < 6; i++) rb.cyl(mats.steel, 0.035, 0.035, 0.5, 6, cx + 0.5 + i * 0.12, sy + 0.29, sz);
-    rb.box(mats.pumpBody, 0.6, 0.22, 0.35, cx + 1.7, sy + 0.15, sz);   // a box of fibre patch cords
+    const boxes = [[0.5, 0.42, 0.3], [0.92, 0.42, 0.3], [0.71, 0.42, 0.3, 0.3]];
+    for (const [dx, bw, bh, lift = 0] of boxes) rb.box(mats.boxWhite, bw, bh, 0.42, cx + dx, sy + 0.04 + bh / 2 + lift, sz);
+    for (let i = 0; i < 3; i++) rb.cyl(mats.steel, 0.035, 0.035, 0.5, 6, cx + 1.2 + i * 0.12, sy + 0.29, sz);
+    rb.box(mats.pumpBody, 0.5, 0.22, 0.35, cx + 1.85, sy + 0.15, sz);
+
+    rb.item('Paper inbox (one stack per paper of the lab, coloured by kind)');
+    const inbox = createPaperInbox(lab);
+    inbox.position.set(cx - 1.45, sy + 0.04, sz + 0.02);
+    rb.object(inbox);
+    group.userData.paperInbox = inbox;
   }
 
   // --- Door of the laser controlled area, its lamp and goggles ---------------------------------
@@ -617,7 +866,7 @@ export function buildLabSurroundings() {
     rb.tube(mats.cableBlue, [[x0, y - 0.03, z + 0.1], [-6, y - 0.03, z + 0.08], [6, y - 0.03, z + 0.1], [x1, y - 0.03, z + 0.1]], 0.04, 16, 5);
     rb.tube(mats.cableBlack, [[-6.6, y - 0.05, z], [-6.75, y - 0.5, z + 0.25], [-6.8, 5.4, WZ + 1.2], [-6.9, 5.07, WZ + 1.0]], 0.045, 10, 5);
     rb.tube(mats.cableBlue, [[-7.8, y - 0.05, z], [-7.7, y - 0.6, z + 0.3], [-7.75, 5.07, WZ + 0.9]], 0.035, 8, 5);
-    rb.tube(mats.cableYellow, [[-4.0, y - 0.05, z + 0.1], [-4.5, y - 0.6, z + 0.4], [-5.8, 5.9, WZ + 0.9], [-6.3, 5.07, WZ + 1.1]], 0.03, 12, 5);
+    rb.tube(mats.cableYellow, [[-6.0, y - 0.05, z + 0.1], [-6.1, y - 0.5, z + 0.35], [-6.25, 5.5, WZ + 1.2], [-6.3, 5.07, WZ + 1.1]], 0.03, 10, 5);
     rb.tube(mats.cableBlack, [[11.4, y - 0.05, z], [11.5, y - 1.2, WZ + 0.6], [11.6, 3.0, WZ + 0.6], [11.8, 1.6, WZ + 1.5]], 0.05, 12, 5);
   }
 
@@ -688,7 +937,7 @@ export function buildLabSurroundings() {
   // --- Ceiling with light panels and fan filter (HEPA) units --------------------------------------
   {
     rb.item('Ceiling with light panels and HEPA fan filter units');
-    const cy = 15.0;
+    const cy = ROOM_CEILING_Y;
     const ceiling = new THREE.PlaneGeometry(56, 46);
     rb.add(mats.ceiling, ceiling, 0, cy, 10.5, [Math.PI / 2, 0, 0]);
     for (let i = -6; i <= 6; i++) rb.box(mats.ceilingGrid, 0.06, 0.04, 46, i * 4.0, cy - 0.02, 10.5);
@@ -701,17 +950,25 @@ export function buildLabSurroundings() {
   }
 
   // --- assemble: one mesh per material, plus the textured faces and instanced sets ---------------
+  // The ceiling's materials are its own, so its merged meshes form a group of their own, which
+  // installRoomHooks hides whenever the camera is at or above the ceiling.
+  const ceilingMats = new Set([mats.ceiling, mats.ceilingGrid, mats.filterUnit, glowMats.ceilingPanel]);
+  const ceilingGroup = new THREE.Group();
+  ceilingGroup.name = 'lab-ceiling';
+  group.add(ceilingGroup);
+  group.userData.ceiling = ceilingGroup;
   for (const [mat, geos] of rb.bins) {
     const merged = mergeGeometries(geos, false);
     for (const g of geos) g.dispose();
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = mat.name;
     mesh.matrixAutoUpdate = false;
-    group.add(mesh);
+    (ceilingMats.has(mat) ? ceilingGroup : group).add(mesh);
   }
   for (const obj of rb.extraMeshes) group.add(obj);
   group.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
 
+  group.userData.lab = lab;
   group.userData.items = rb.items.map(it => ({ name: it.name, triangles: it.triangles, min: it.box.min.toArray(), max: it.box.max.toArray() }));
   group.userData.applyTheme = (mode) => {
     const isLight = mode === 'light';
@@ -723,6 +980,36 @@ export function buildLabSurroundings() {
     }
   };
   return group;
+}
+
+/**
+ * Hooks the room into the scene's rendering: before each render (also through an EffectComposer,
+ * whose RenderPass calls renderer.render), the ceiling is hidden when the camera is at or above
+ * it, so that a view from above looks into the room rather than at the back of the ceiling; and
+ * the paper inbox is registered with the lab's DiegeticController as soon as the lab has published
+ * its handle (window.__LEVISIM_LAB__, see shared/lab_handle.js). Chains any earlier
+ * scene.onBeforeRender.
+ */
+export function installRoomHooks(scene, surroundings) {
+  if (!scene || !surroundings || surroundings.userData.hooksInstalled) return;
+  surroundings.userData.hooksInstalled = true;
+  const ceiling = surroundings.userData.ceiling;
+  const inbox = surroundings.userData.paperInbox;
+  const eye = new THREE.Vector3();
+  const previous = scene.onBeforeRender;
+  scene.onBeforeRender = function (renderer, sc, camera, ...rest) {
+    if (ceiling && camera) {
+      camera.getWorldPosition(eye);
+      ceiling.visible = eye.y < ROOM_CEILING_Y - CEILING_MARGIN;
+    }
+    if (inbox && !inbox.userData.connected && typeof window !== 'undefined') {
+      const handle = window.__LEVISIM_LAB__;
+      const app = handle && handle.sceneApp;
+      if (app && app.scene === scene && app.diegetic) connectPaperInbox(inbox, app.diegetic);
+    }
+    if (typeof previous === 'function') return previous.call(this, renderer, sc, camera, ...rest);
+    return undefined;
+  };
 }
 
 /** Number of triangles drawn by a group (instanced meshes count every instance). */
