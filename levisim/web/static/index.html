@@ -3,125 +3,287 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>levisim — Interactive 3D Optical Labs</title>
+  <title>levisim — interactive 3D levitation labs</title>
+  <meta name="description" content="Five interactive 3D laboratories for levitated optomechanics, run by levisim's physics models in the browser." />
   <link rel="icon" href="./favicon.ico" sizes="16x16 32x32 48x48" />
   <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <style>
-    :root { --bg: #0f1724; --bg2: #172338; --card: #141e30; --border: rgba(148,163,184,0.24); --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; }
-    /* Light Mode follows the labs' cleanroom theme: neutral grey, white cards, ink-black type, laser-red accent */
-    body.theme-light { --bg: #d2d5d9; --bg2: #e4e6e9; --card: #fcfcfb; --border: rgba(17,20,24,0.22); --text: #15181d; --muted: #4d5560; --accent: #c1121f; }
+    /* Dark by default; light under prefers-color-scheme: light unless the visitor chose dark (and the
+       script below applies the choice stored by the labs under 'levisim_web_theme'). */
+    :root {
+      --bg: #0b1120; --bg2: #16203a; --card: #121a2c; --card2: #172238; --border: rgba(148,163,184,0.22);
+      --text: #e5ebf3; --muted: #9aa7ba; --ink: #ffffff; --chip: rgba(148,163,184,0.14); --shadow: rgba(0,0,0,0.45);
+    }
+    body.theme-light {
+      --bg: #e9ebee; --bg2: #f7f7f5; --card: #ffffff; --card2: #f4f5f7; --border: rgba(17,20,24,0.14);
+      --text: #15181d; --muted: #4d5560; --ink: #0b0d10; --chip: rgba(17,20,24,0.07); --shadow: rgba(17,20,24,0.18);
+    }
+    @media (prefers-color-scheme: light) {
+      body:not(.theme-dark) {
+        --bg: #e9ebee; --bg2: #f7f7f5; --card: #ffffff; --card2: #f4f5f7; --border: rgba(17,20,24,0.14);
+        --text: #15181d; --muted: #4d5560; --ink: #0b0d10; --chip: rgba(17,20,24,0.07); --shadow: rgba(17,20,24,0.18);
+      }
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      min-height: 100vh; background: radial-gradient(circle at 20% 20%, var(--bg2), var(--bg) 68%);
-      color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+      min-height: 100vh; color: var(--text); background: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; line-height: 1.5;
     }
-    .wrap { max-width: 960px; width: 100%; }
-    .logo { display: inline-block; margin: 0 0 18px -8px; line-height: 0; }
-    .logo img { width: min(340px, 82vw); height: auto; }
+    .glow-bg {
+      background:
+        radial-gradient(40rem 22rem at 8% -4%, rgba(244,63,94,0.20), transparent 70%),
+        radial-gradient(36rem 20rem at 50% -8%, rgba(245,158,11,0.16), transparent 70%),
+        radial-gradient(40rem 24rem at 94% 0%, rgba(168,85,247,0.20), transparent 70%),
+        linear-gradient(180deg, var(--bg2), var(--bg) 36rem);
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 20px 56px; }
+    header.hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 26px; }
+    .eyebrow { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+    h1 { font-size: clamp(26px, 4.4vw, 42px); letter-spacing: -0.025em; line-height: 1.12; margin: 6px 0 10px; color: var(--ink); }
+    h1 .spectrum { color: #f59e0b; }
+    @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+      h1 .spectrum {
+        background: linear-gradient(90deg, #f43f5e, #f59e0b 30%, #10b981 55%, #38bdf8 75%, #a855f7);
+        -webkit-background-clip: text; background-clip: text; color: transparent;
+      }
+    }
+    p.lede { max-width: 720px; color: var(--muted); font-size: 16px; }
+    .hero-links { margin-top: 12px; display: flex; gap: 14px; flex-wrap: wrap; font-size: 14px; }
+    .hero-links a { color: var(--text); text-decoration: none; border-bottom: 1px solid var(--border); }
+    .hero-links a:hover { border-color: currentColor; }
+    .logo { display: inline-block; margin: 0 0 14px -8px; line-height: 0; }
+    .logo img { width: min(300px, 78vw); height: auto; }
     .logo .on-light, body.theme-light .logo .on-dark { display: none; }
     body.theme-light .logo .on-light { display: inline; }
-    .hdr { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
     .mode-btn {
       appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--text);
-      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      padding: 7px 13px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
     }
-    .mode-btn:hover { border-color: var(--accent); }
-    h1 { font-size: clamp(22px, 4vw, 28px); letter-spacing: -0.02em; }
-    p.sub { color: var(--muted); line-height: 1.55; margin-bottom: 24px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .mode-btn:hover { border-color: var(--text); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 22px; }
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
-      padding: 22px; text-decoration: none; color: inherit; transition: transform 0.16s, border-color 0.16s;
-      display: flex; flex-direction: column; gap: 10px;
+      position: relative; display: flex; flex-direction: column; overflow: hidden;
+      background: linear-gradient(180deg, var(--card), var(--card2)); border: 1px solid var(--border);
+      border-top: 3px solid var(--accent); border-radius: 16px;
+      box-shadow: 0 10px 28px -18px var(--shadow);
+      transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
     }
-    .card:hover { transform: translateY(-2px); border-color: var(--accent); }
-    .tag { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--accent); text-transform: uppercase; letter-spacing: 0.08em; }
-    .card h2 { font-size: 18px; }
-    .card p { font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+    .card-link { position: absolute; inset: 0; z-index: 1; border-radius: inherit; }
+    .card-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .shot { position: relative; aspect-ratio: 16 / 10; overflow: hidden; background: #05070c; }
+    .shot img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s ease, filter 0.3s ease; }
+    .shot::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(180deg, transparent 60%, rgba(5,7,12,0.55)), radial-gradient(120% 90% at 50% 120%, var(--accent), transparent 55%);
+      mix-blend-mode: normal; opacity: 0.35; transition: opacity 0.3s ease;
+    }
+    .body { display: flex; flex-direction: column; gap: 9px; padding: 16px 18px 18px; flex: 1; }
+    .tag {
+      align-self: flex-start; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; letter-spacing: 0.06em;
+      text-transform: uppercase; color: var(--accent); background: var(--chip); border: 1px solid var(--accent);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 2px 9px;
+    }
+    .card h2 { font-size: 20px; letter-spacing: -0.01em; color: var(--ink); }
+    .card p { font-size: 14px; color: var(--muted); }
+    .papers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .paper {
+      position: relative; z-index: 2; font-size: 12px; font-weight: 600; text-decoration: none; color: var(--text);
+      background: var(--chip); border-radius: 6px; padding: 2px 8px; border: 1px solid transparent;
+    }
+    .paper:hover { border-color: var(--accent); color: var(--accent); }
+    .go { margin-top: auto; padding-top: 6px; font-size: 13.5px; font-weight: 700; color: var(--accent); }
+    .go span { display: inline-block; transition: transform 0.22s ease; }
+    .card:hover, .card:focus-within {
+      transform: translateY(-6px); border-color: var(--accent);
+      box-shadow: 0 18px 40px -14px var(--accent), 0 0 0 1px var(--accent);
+      box-shadow: 0 18px 40px -14px color-mix(in srgb, var(--accent) 55%, transparent), 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+    }
+    .card:hover .shot img, .card:focus-within .shot img { transform: scale(1.06); filter: saturate(1.15) brightness(1.06); }
+    .card:hover .shot::after { opacity: 0.55; }
+    .card:hover .go span { transform: translateX(4px); }
+    @media (prefers-reduced-motion: reduce) {
+      .card, .shot img, .go span, .shot::after { transition: none; }
+      .card:hover, .card:focus-within { transform: none; }
+      .card:hover .shot img, .card:focus-within .shot img { transform: none; }
+      .card:hover .go span { transform: none; }
+    }
+    section.refs { margin-top: 48px; }
+    section.refs h2 { font-size: 24px; letter-spacing: -0.01em; color: var(--ink); margin-bottom: 4px; }
+    section.refs p.note { color: var(--muted); font-size: 14px; margin-bottom: 16px; }
+    ol.reflist { list-style: none; display: grid; gap: 10px; }
+    ol.reflist li {
+      display: grid; grid-template-columns: 9.5rem 1fr; gap: 4px 16px; padding: 12px 14px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; font-size: 14px;
+    }
+    ol.reflist .key { font-weight: 700; color: var(--ink); }
+    ol.reflist .cite a { color: inherit; word-break: break-all; }
+    ol.reflist .labs { grid-column: 2; display: flex; flex-wrap: wrap; gap: 6px; }
+    .lab-chip { font-size: 11.5px; color: var(--muted); text-decoration: none; background: var(--chip); border-radius: 6px; padding: 1px 7px; }
+    .lab-chip:hover { color: var(--text); }
+    footer { margin-top: 36px; color: var(--muted); font-size: 13px; }
+    footer a { color: inherit; }
+    @media (max-width: 560px) {
+      ol.reflist li { grid-template-columns: 1fr; }
+      ol.reflist .labs { grid-column: 1; }
+    }
   </style>
 </head>
-<body>
+<body class="glow-bg">
   <main class="wrap">
-    <a class="logo" href="https://julianiacoponi.github.io/levisim/" title="levisim documentation">
-      <img class="on-dark" src="./brand/levisim_logo_dark.svg" alt="levisim" width="340" height="95" />
-      <img class="on-light" src="./brand/levisim_logo_light.svg" alt="levisim" width="340" height="95" />
-    </a>
-    <div class="hdr">
-      <h1>Interactive 3D Optical Bench Labs</h1>
-      <button id="btn-portal-theme" class="mode-btn">Mode: Dark</button>
-    </div>
-    <p class="sub">
-      Photorealistic Three.js quantum optomechanics laboratories powered by <code>levisim</code>'s exact physics models
-      with live in-game RF spectrum analyzer monitors and direct 3D optic controls.
-    </p>
+    <header class="hero">
+      <div>
+        <a class="logo" href="https://julianiacoponi.github.io/levisim/" title="levisim documentation">
+          <img class="on-dark" src="./brand/levisim_logo_dark.svg" alt="levisim" width="340" height="95" />
+          <img class="on-light" src="./brand/levisim_logo_light.svg" alt="levisim" width="340" height="95" />
+        </a>
+        <div class="eyebrow">levisim · web labs</div>
+        <h1>Levitate a particle, <span class="spectrum">five different ways</span></h1>
+        <p class="lede">
+          Interactive 3D laboratories for levitated optomechanics. Every lab runs <code>levisim</code>'s physics
+          models in your browser: move the optics, change the pressure or the drive, and the spectra on the
+          bench monitor follow.
+        </p>
+        <div class="hero-links"><a href="#papers">The papers behind the labs</a><a href="https://github.com/julianiacoponi/levisim">levisim on GitHub</a></div>
+      </div>
+      <button id="btn-portal-theme" class="mode-btn" type="button">Mode: Dark</button>
+    </header>
+
     <div class="grid">
-      <a class="card" href="./free_space_tweezer/">
-        <span class="tag">Trap · SpectralDensityTheory · PRR 6</span>
-        <h2>Free-Space Optical Tweezer Trap</h2>
-        <p>
-          1064 nm elliptical Gaussian tweezer, UHV sapphire chamber with four feedback &amp; directional-force electrodes,
-          balanced forward-scattering detection, live motional PSDs, co-spectra C<sub>xy</sub>(&omega;), and optical shot-noise spectra.
-        </p>
-      </a>
-      <a class="card" href="./coherent_scattering_cavity/">
-        <span class="tag">MultiTrap · QLT · PRR 5 &amp; PRR 8</span>
-        <h2>Coherent-Scattering Cavity Trap</h2>
-        <p>
-          High-finesse Fabry-P&eacute;rot cavity with fused-silica curved mirrors, glowing standing-wave nodes,
-          1&ndash;8 vertical tweezer traps, balanced homodyne detection, live S<sub>hh</sub>/S<sub>het</sub> &amp; motional spectra,
-          PRR 5 mode-orientation cancellation, and real-time drift-eigenvalue stability.
-        </p>
-      </a>
-      <a class="card" href="./paul_trap/">
-        <span class="tag">PaulTrap · Mathieu Floquet · Micromotion</span>
-        <h2>Quadrupole Paul Trap</h2>
-        <p>
-          Linear 4-rod and 3D ring/endcap RF quadrupole Paul trap inside a sapphire UHV chamber with HV helical resonator,
-          live secular &amp; RF micromotion sideband PSDs, exact Mathieu (a, q) Floquet stability diagram, and stray-field micromotion.
-        </p>
-      </a>
-      <a class="card" href="./magnetic_trap/">
-        <span class="tag">MagneticTrap · Slezak 2018 · Hsu 2016</span>
-        <h2>Magneto-Gravitational Trap</h2>
-        <p>
-          Diamagnetic levitation between four pole pieces, with presets from Slezak et al. (2018, silica microsphere) and
-          Hsu et al. (2016, nanodiamond): three distinct trap frequencies, gravity sag y<sub>eq</sub>, trap depth,
-          eddy-current damping, and live potential well U(y) and field |B|(y).
-        </p>
-      </a>
-      <a class="card" href="./two_tone_entanglement/">
-        <span class="tag">Two-Tone Drive · Gaussian Entanglement · Deplano 2025</span>
-        <h2>Two-Tone Entanglement Cavity</h2>
-        <p>
-          Red- and blue-sideband coherent-scattering cavity drive generating stationary x&ndash;y two-mode squeezing,
-          live RWA Lyapunov logarithmic negativity E<sub>N</sub>, PPT symplectic eigenvalue &nu;&#771;<sub>&minus;</sub>, and Duan witness.
-        </p>
-      </a>
-      <a class="card" href="./dark_focus_tweezer/">
-        <span class="tag">Dark Focus · Optical Bottle · Almeida 2023</span>
-        <h2>Structured Dark Focus Tweezer</h2>
-        <p>
-          780 nm Gaussian + LG<sub>01</sub> optical bottle beam trapping a low-index SiO<sub>2</sub> microsphere in clove oil:
-          SLM phase tuning, quartic radial potential &prop;&rho;<sup>4</sup>, non-Gaussian PDF, overdamped QPD PSD, and optical shielding.
-        </p>
-      </a>
+      <article class="card" style="--accent: #f43f5e; --accent2: #fb7185;">
+        <a class="card-link" href="./free_space_tweezer/" aria-label="Open the Free-space optical tweezer lab"></a>
+        <div class="shot"><img src="./landing/free_space_tweezer.webp" width="960" height="600" loading="lazy" alt="A focused red tweezer beam forms a bright waist on a nanoparticle inside an open vacuum chamber; the monitor behind shows the motional spectra." /></div>
+        <div class="body">
+          <span class="tag">Optical tweezer · split detection</span>
+          <h2>Free-space optical tweezer</h2>
+          <p>A tightly focused 1064 nm laser holds a silica nanosphere in ultra-high vacuum. Its three motional peaks Ω<sub>x</sub>, Ω<sub>y</sub> and Ω<sub>z</sub> appear in the forward-scattered light, a split detector reads out the x–y cross-spectrum C<sub>xy</sub>, and four electrodes apply feedback or a directional force of your choice.</p>
+          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1103/PhysRevResearch.6.013129" title="Sensing directional noise baths in levitated optomechanics" target="_blank" rel="noopener">Gosling 2024</a><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a><a class="paper" href="https://doi.org/10.1364/JOSA.55.001205" title="Interspecimen comparison of the refractive index of fused silica" target="_blank" rel="noopener">Malitson 1965</a></div>
+          <span class="go">Open the lab <span aria-hidden="true">→</span></span>
+        </div>
+      </article>
+      <article class="card" style="--accent: #f59e0b; --accent2: #fbbf24;">
+        <a class="card-link" href="./coherent_scattering_cavity/" aria-label="Open the Coherent-scattering cavity lab"></a>
+        <div class="shot"><img src="./landing/coherent_scattering_cavity.webp" width="960" height="600" loading="lazy" alt="Two red tweezer beams rise from their objectives into the glowing standing wave of an optical cavity, each holding a nanoparticle." /></div>
+        <div class="body">
+          <span class="tag">Cavity optomechanics · 1 to 8 particles</span>
+          <h2>Coherent-scattering cavity</h2>
+          <p>Tweezers place one to eight nanoparticles in the standing wave of a high-finesse Fabry–Pérot cavity. The light they scatter into the cavity cools their motion and couples them to one another: tune the detuning Δ and watch hybridised modes, homodyne spectra and drift eigenvalues change live.</p>
+          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1103/PhysRevResearch.5.013013" title="Controlling mode orientations and frequencies in levitated cavity optomechanics" target="_blank" rel="noopener">Pontin 2023</a><a class="paper" href="https://doi.org/10.1103/wrd3-t5cf" title="Nanoparticle arrays levitated in a cavity for quantum sensing" target="_blank" rel="noopener">Iacoponi 2026</a><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
+          <span class="go">Open the lab <span aria-hidden="true">→</span></span>
+        </div>
+      </article>
+      <article class="card" style="--accent: #38bdf8; --accent2: #7dd3fc;">
+        <a class="card-link" href="./paul_trap/" aria-label="Open the Quadrupole Paul trap lab"></a>
+        <div class="shot"><img src="./landing/paul_trap.webp" width="960" height="600" loading="lazy" alt="Four golden rods of a linear Paul trap surround a glowing blue particle, with a blue laser beam running along the trap axis." /></div>
+        <div class="body">
+          <span class="tag">RF trap · Mathieu stability</span>
+          <h2>Quadrupole Paul trap</h2>
+          <p>No light holds this particle: an oscillating quadrupole field between four rods (or a ring and two endcaps) does. Steer the operating point across the Mathieu (a, q) stability diagram and follow the secular lines Ω<sub>j</sub>, the micromotion sidebands at Ω<sub>RF</sub> ± Ω<sub>j</sub>, and what a stray field does to them.</p>
+          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
+          <span class="go">Open the lab <span aria-hidden="true">→</span></span>
+        </div>
+      </article>
+      <article class="card" style="--accent: #10b981; --accent2: #34d399;">
+        <a class="card-link" href="./magnetic_trap/" aria-label="Open the Magneto-gravitational trap lab"></a>
+        <div class="shot"><img src="./landing/magnetic_trap.webp" width="960" height="600" loading="lazy" alt="Four tilted magnetic pole pieces with red and blue pole markings surround a small green particle, crossed by a green probe beam." /></div>
+        <div class="body">
+          <span class="tag">Diamagnetic levitation</span>
+          <h2>Magneto-gravitational trap</h2>
+          <p>A diamagnetic microsphere floats between four magnetic pole pieces, held up against gravity by the field gradient. Gravity pulls it below the field zero, to y<sub>eq</sub>, where the pole pieces' field gives three distinct trap frequencies; presets reproduce a silica microsphere and a diamond nanocrystal from the experiments.</p>
+          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1088/1367-2630/aacac1" title="Cooling the motion of a silica microsphere in a magneto-gravitational trap in ultra-high vacuum" target="_blank" rel="noopener">Slezak 2018</a><a class="paper" href="https://doi.org/10.1038/srep30125" title="Cooling the motion of diamond nanocrystals in a magneto-gravitational trap in high vacuum" target="_blank" rel="noopener">Hsu 2016</a><a class="paper" href="https://doi.org/10.1016/j.physleta.2010.06.041" title="Gas damping force noise on a macroscopic test body in an infinite gas reservoir" target="_blank" rel="noopener">Cavalleri 2010</a></div>
+          <span class="go">Open the lab <span aria-hidden="true">→</span></span>
+        </div>
+      </article>
+      <article class="card" style="--accent: #a855f7; --accent2: #c084fc;">
+        <a class="card-link" href="./two_tone_entanglement/" aria-label="Open the Two-tone entanglement cavity lab"></a>
+        <div class="shot"><img src="./landing/two_tone_entanglement.webp" width="960" height="600" loading="lazy" alt="A red and a blue laser beam merge into one violet beam that enters the cavity around a single levitated particle." /></div>
+        <div class="body">
+          <span class="tag">Two-tone drive · x–y entanglement</span>
+          <h2>Two-tone entanglement cavity</h2>
+          <p>Drive the cavity with two tones, one on the red and one on the blue motional sideband, and the x and y motions of a single particle become two-mode squeezed. See the entanglement grow in the logarithmic negativity E<sub>N</sub>, the PPT symplectic eigenvalue ν̃<sub>−</sub> and the Duan witness.</p>
+          <div class="papers" aria-label="Papers"><a class="paper" href="https://doi.org/10.1038/s41467-025-59213-3" title="High purity two-dimensional levitated mechanical oscillator" target="_blank" rel="noopener">Deplano 2025</a></div>
+          <span class="go">Open the lab <span aria-hidden="true">→</span></span>
+        </div>
+      </article>
     </div>
+
+    <section class="refs" id="papers" aria-labelledby="papers-title">
+      <h2 id="papers-title">Papers</h2>
+      <p class="note">The labs are built on these papers, cited in the labs as First Author Year.</p>
+      <ol class="reflist">
+        <li id="ref-pontin-2023">
+          <span class="key">Pontin 2023</span>
+          <span class="cite">A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, “Controlling mode orientations and frequencies in levitated cavity optomechanics”, <i>Phys. Rev. Research 5, 013013 (2023)</i>.
+          <a href="https://doi.org/10.1103/PhysRevResearch.5.013013" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevResearch.5.013013</a></span>
+          <span class="labs"><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a></span>
+        </li>
+        <li id="ref-gosling-2024">
+          <span class="key">Gosling 2024</span>
+          <span class="cite">J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, “Sensing directional noise baths in levitated optomechanics”, <i>Phys. Rev. Research 6, 013129 (2024)</i>.
+          <a href="https://doi.org/10.1103/PhysRevResearch.6.013129" target="_blank" rel="noopener">https://doi.org/10.1103/PhysRevResearch.6.013129</a></span>
+          <span class="labs"><a class="lab-chip" href="./free_space_tweezer/">Free-space optical tweezer</a></span>
+        </li>
+        <li id="ref-iacoponi-2026">
+          <span class="key">Iacoponi 2026</span>
+          <span class="cite">J. H. Iacoponi, M. Rademacher and T. S. Monteiro, “Nanoparticle arrays levitated in a cavity for quantum sensing”, <i>Phys. Rev. Research 8, 033286 (2026)</i>.
+          <a href="https://doi.org/10.1103/wrd3-t5cf" target="_blank" rel="noopener">https://doi.org/10.1103/wrd3-t5cf</a></span>
+          <span class="labs"><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a></span>
+        </li>
+        <li id="ref-slezak-2018">
+          <span class="key">Slezak 2018</span>
+          <span class="cite">B. R. Slezak, C. W. Lewandowski, J.-F. Hsu and B. D’Urso, “Cooling the motion of a silica microsphere in a magneto-gravitational trap in ultra-high vacuum”, <i>New J. Phys. 20, 063028 (2018)</i>.
+          <a href="https://doi.org/10.1088/1367-2630/aacac1" target="_blank" rel="noopener">https://doi.org/10.1088/1367-2630/aacac1</a></span>
+          <span class="labs"><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+        </li>
+        <li id="ref-hsu-2016">
+          <span class="key">Hsu 2016</span>
+          <span class="cite">J.-F. Hsu, P. Ji, C. W. Lewandowski and B. D’Urso, “Cooling the motion of diamond nanocrystals in a magneto-gravitational trap in high vacuum”, <i>Sci. Rep. 6, 30125 (2016)</i>.
+          <a href="https://doi.org/10.1038/srep30125" target="_blank" rel="noopener">https://doi.org/10.1038/srep30125</a></span>
+          <span class="labs"><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+        </li>
+        <li id="ref-deplano-2025">
+          <span class="key">Deplano 2025</span>
+          <span class="cite">Q. Deplano, A. Pontin, A. Ranfagni, F. Marino and F. Marin, “High purity two-dimensional levitated mechanical oscillator”, <i>Nat. Commun. 16, 4215 (2025)</i>.
+          <a href="https://doi.org/10.1038/s41467-025-59213-3" target="_blank" rel="noopener">https://doi.org/10.1038/s41467-025-59213-3</a></span>
+          <span class="labs"><a class="lab-chip" href="./two_tone_entanglement/">Two-tone entanglement cavity</a></span>
+        </li>
+        <li id="ref-cavalleri-2010">
+          <span class="key">Cavalleri 2010</span>
+          <span class="cite">A. Cavalleri, G. Ciani, R. Dolesi, M. Hueller, D. Nicolodi, D. Tombolato, S. Vitale, P. J. Wass and W. J. Weber, “Gas damping force noise on a macroscopic test body in an infinite gas reservoir”, <i>Phys. Lett. A 374, 3365 (2010)</i>.
+          <a href="https://doi.org/10.1016/j.physleta.2010.06.041" target="_blank" rel="noopener">https://doi.org/10.1016/j.physleta.2010.06.041</a></span>
+          <span class="labs"><a class="lab-chip" href="./free_space_tweezer/">Free-space optical tweezer</a><a class="lab-chip" href="./coherent_scattering_cavity/">Coherent-scattering cavity</a><a class="lab-chip" href="./paul_trap/">Quadrupole Paul trap</a><a class="lab-chip" href="./magnetic_trap/">Magneto-gravitational trap</a></span>
+        </li>
+        <li id="ref-malitson-1965">
+          <span class="key">Malitson 1965</span>
+          <span class="cite">I. H. Malitson, “Interspecimen comparison of the refractive index of fused silica”, <i>J. Opt. Soc. Am. 55, 1205 (1965)</i>.
+          <a href="https://doi.org/10.1364/JOSA.55.001205" target="_blank" rel="noopener">https://doi.org/10.1364/JOSA.55.001205</a></span>
+          <span class="labs"><a class="lab-chip" href="./free_space_tweezer/">Free-space optical tweezer</a></span>
+        </li>
+      </ol>
+    </section>
+
+    <footer>
+      The previews are rendered offline from each lab's own 3D scene and monitor plots.
+      levisim is free software under the GPL-3.0.
+    </footer>
   </main>
   <script>
     (function () {
+      // the labs store the visitor's theme under 'levisim_web_theme'; without it, follow the system
       const btn = document.getElementById('btn-portal-theme');
-      const apply = (mode) => {
+      const apply = (mode, store) => {
         const light = mode === 'light';
         document.body.classList.toggle('theme-light', light);
+        document.body.classList.toggle('theme-dark', !light);
         btn.textContent = light ? 'Mode: Light' : 'Mode: Dark';
-        try { localStorage.setItem('levisim_web_theme', mode); } catch (_) {}
+        if (store) { try { localStorage.setItem('levisim_web_theme', mode); } catch (_) {} }
       };
-      let saved = 'dark';
-      try { if (localStorage.getItem('levisim_web_theme') === 'light') saved = 'light'; } catch (_) {}
-      apply(saved);
-      btn.addEventListener('click', () => apply(document.body.classList.contains('theme-light') ? 'dark' : 'light'));
+      let stored = null;
+      try { stored = localStorage.getItem('levisim_web_theme'); } catch (_) {}
+      const system = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      apply(stored === 'light' || stored === 'dark' ? stored : system, false);
+      btn.addEventListener('click', () => apply(document.body.classList.contains('theme-light') ? 'dark' : 'light', true));
     })();
   </script>
 </body>
