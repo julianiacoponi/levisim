@@ -136,6 +136,7 @@ def test_robot_steps_hold_on_the_lab_physics(lab):
     import fs from 'fs';
     import * as phys from {json.dumps(str(STATIC_DIR / lab / module))};
     import {{ ROBOT_GUIDES }} from {json.dumps(str(UX_DIR / 'robot_script.js'))};
+    import {{ richHTML }} from {json.dumps(str(STATIC_DIR / 'shared' / 'rich_text.js'))};
     {SETTERS}
     const app = fs.readFileSync({json.dumps(str(STATIC_DIR / lab / 'app.js'))}, 'utf8');
     const starts = ['function multipoleField', 'const SLEZAK_2018', 'const PRESETS'].map(k => app.indexOf(k)).filter(i => i >= 0);
@@ -150,12 +151,16 @@ def test_robot_steps_hold_on_the_lab_physics(lab):
       for (const [id, v] of step.set || []) SETTERS[id](p, v, {json.dumps(lab)});
       const t = phys.{function}({{ ...p, num_points: 24, num_sweep: 8 }}).telemetry;
       const text = step.say(t, p);
-      out.push({{ title: step.title, holds: step.holds ? Boolean(step.holds(t, p)) : true, text }});
+      const shown = [step.title, text, step.quip, step.tryIt || ''].map(richHTML).join(' ');
+      out.push({{ title: step.title, holds: step.holds ? Boolean(step.holds(t, p)) : true, text, underscores: shown.includes('_') }});
     }}
+    const g = ROBOT_GUIDES[{json.dumps(lab)}];
+    out.push({{ title: 'lines', holds: true, text: '0', underscores: [g.hello, g.action.line, g.invite, g.farewell, g.tagline].map(richHTML).join(' ').includes('_') }});
     console.log(JSON.stringify(out));
     """
     for step in _node(script):
         assert step['holds'], (lab, step['title'], step['text'])
+        assert not step['underscores'], (lab, step['title'])     # every subscript is shown as one
         assert 'NaN' not in step['text'] and 'undefined' not in step['text'] and 'PRR' not in step['text'], step
         assert re.search(r'\d', step['text']) or step['title'] == 'What the detector sees', step
 
