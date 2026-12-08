@@ -9,7 +9,7 @@ them, which git ignores.
 | Folder | What is in it | Outputs in git |
 | --- | --- | --- |
 | [`tutorials/`](tutorials/) | Short, task-focused walk-throughs of the levisim API, each a few minutes to read and run. Rendered in the docs [notebook gallery](../docs/notebooks.md). | kept (light) |
-| [`showcase/`](showcase/) | One notebook touring what levisim can do. Rendered in the docs gallery. | kept (light) |
+| [`showcase/`](showcase/) | Six notebooks touring fundamental physics across levisim. Rendered in the docs gallery. | kept (light) |
 | [`papers/`](papers/) | Published experiments recomputed with levisim, grouped by topic (`cavity/`, `rotation/`, `binding/`, `paul/`, `magnetic/`, `gravity/`) and named `<year>_<first_author>_<title>_<journal>.ipynb`. Rendered in the docs gallery. | kept (light) |
 | [`cavity/`](cavity/) | Research notebooks on several levitated particles in one cavity: `comb/` (mechanical mode comb), `hybridisation/`, `phases/` (phase dependence), and `series/` (derangement power series). The three power-series pickles that `MultiTrap(load_in_power_series=True)` reads ship with the package in `levisim/multiphysics/power_series_data/` (regenerate or extend them with `scripts/generate_power_series_pickles.py`). | kept (compact) |
 | [`optics/`](optics/) | Single-particle physics: the focal field of a lens (`focussing_optics_plots`) and spectral analysis of a simulated trace (`simulation_analysis`). | kept (compact) |
@@ -39,7 +39,7 @@ them, which git ignores.
 
 [`smoke_list.txt`](smoke_list.txt) lists the notebooks that the `notebooks` GitHub workflow
 (`.github/workflows/notebooks.yml`) executes on every pull request that touches `notebooks/` or
-`levisim/`, each with a time limit: the tutorials, all 20 paper reproductions, and every research or
+`levisim/`, each with a time limit: the tutorials, all 6 showcase notebooks, all 20 paper reproductions, and every research or
 archive notebook that runs in about half a minute or less. Add a notebook there if it runs that fast.
 
 ## Every notebook
@@ -63,6 +63,11 @@ importing levisim adds a second or two. ✓ marks the notebooks in the CI smoke 
 | Notebook | What it shows | Runtime | CI |
 | --- | --- | --- | --- |
 | [`many_particles_one_cavity`](showcase/many_particles_one_cavity.ipynb) | a 100-particle comb in one cavity mode: superradiant and subradiant modes, cross-checked by independent routes | ~1.5 min | ✓ |
+| [`quantum_gravity_horizon`](showcase/quantum_gravity_horizon.ipynb) | gravity vs. Casimir/optical-binding/Coulomb, Meissner levitation decoherence relief, and the 2D $(R, d)$ gravitational entanglement window | ~18 s | ✓ |
+| [`nonreciprocal_exceptional_points_and_chaos`](showcase/nonreciprocal_exceptional_points_and_chaos.ipynb) | non-reciprocal cavity coupling, exceptional points and $2\pi$ mode swapping, Hopf bifurcation, and nonlinear optomechanical chaos | ~20 s | ✓ |
+| [`beating_the_standard_quantum_limit`](showcase/beating_the_standard_quantum_limit.ipynb) | Heisenberg trade-off & SQL, ponderomotive squeezing, variational readout, loss/phase-noise fragility, and sub-SQL recoil `Kick` sensing | ~16 s | ✓ |
+| [`quantum_to_classical_boundary`](showcase/quantum_to_classical_boundary.ipynb) | decoherence waterfall ($30\text{ nm}$–$2\,\mu\text{m}$), Mie scattering beyond the dipole limit, CSL bounds, and vanishing entanglement | ~31 s | ✓ |
+| [`nanoscale_gyroscopes_and_rotation`](showcase/nanoscale_gyroscopes_and_rotation.ipynb) | shape anisotropy, Adler libration-to-spinning transition, gyroscopic stabilization & nutation, and non-equilibrium recoil-torque thermodynamics | ~40 s | ✓ |
 
 **[`papers/`](papers/)** (outputs kept; full comparison tables in [`papers/README.md`](papers/README.md))
 

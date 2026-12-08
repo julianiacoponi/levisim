@@ -2,9 +2,9 @@
 # notebooks/ or levisim/. One path per line, relative to notebooks/, optionally followed by a
 # per-notebook time limit in seconds (default 600). Blank lines and # comments are ignored.
 #
-# The list holds every gallery notebook (all 6 tutorials, the showcase notebook, and all 20 paper
+# The list holds every gallery notebook (all 6 tutorials, all 6 showcase notebooks, and all 20 paper
 # reproductions) plus every research or archive notebook that runs in about half a minute or less
-# with its committed (quick) flags (46 of 52 notebooks). The bracketed times are the in-process
+# with its committed (quick) flags (51 of 57 notebooks). The bracketed times are the in-process
 # execution times measured on a laptop (starting a kernel and importing levisim add a few seconds
 # per notebook); a GitHub runner is slower, so each limit leaves a wide margin. Not listed, because
 # they are slower research/archive sweeps (~1-4 min each):
@@ -22,7 +22,12 @@ tutorials/05_derangements_and_hybridisation.ipynb    180   # [4 s]
 tutorials/06_parameter_sweeps.ipynb                  180   # [2 s]
 
 # showcase
-showcase/many_particles_one_cavity.ipynb             600   # [80 s]
+showcase/many_particles_one_cavity.ipynb                      600   # [80 s]
+showcase/quantum_gravity_horizon.ipynb                        180   # [18 s]
+showcase/nonreciprocal_exceptional_points_and_chaos.ipynb     180   # [20 s]
+showcase/beating_the_standard_quantum_limit.ipynb             180   # [16 s]
+showcase/quantum_to_classical_boundary.ipynb                  300   # [31 s]
+showcase/nanoscale_gyroscopes_and_rotation.ipynb              300   # [40 s]
 
 # paper reproductions — cavity optomechanics
 papers/cavity/2020_delic_ground_state_cooling_science.ipynb                            180   # [1 s]

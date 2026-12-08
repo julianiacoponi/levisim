@@ -1,10 +1,38 @@
 # Showcase
 
-[`many_particles_one_cavity`](many_particles_one_cavity.ipynb): a comb of 100 levitated particles
-coupled to one cavity mode, solved exactly in the linearised quantum theory and cross-checked by
-independent routes (LAM, TNT and the closed form for the spectra; the Lyapunov equation against
-the integrated spectra for the occupations; an exact sum rule; an analytic instability threshold).
-It shows the comb turning collective - one superradiant mode, the rest subradiant - once the
-particles' summed cooling rate exceeds the spread of their frequencies, and what that costs in
-phonons. Runtime: about a minute and a half (83 s on the 8-core laptop that produced the stored
-outputs). Outputs are kept in git (`"keep_output": true`).
+Self-contained notebooks that explore fundamental-physics questions across `levisim`'s toolkit,
+cross-checking independent analytical, covariance, and time-domain routes. Outputs are kept in git
+(`"keep_output": true`).
+
+- [`many_particles_one_cavity`](many_particles_one_cavity.ipynb): a comb of 100 levitated particles
+  coupled to one cavity mode, solved exactly in the linearised quantum theory and cross-checked by
+  independent routes (LAM, TNT and the closed form for the spectra; the Lyapunov equation against
+  the integrated spectra for the occupations; an exact sum rule; an analytic instability threshold).
+  It shows the comb turning collective - one superradiant mode, the rest subradiant - once the
+  particles' summed cooling rate exceeds the spread of their frequencies, and what that costs in
+  phonons (~83 s).
+- [`quantum_gravity_horizon`](quantum_gravity_horizon.ipynb): can two levitated spheres entangle
+  through gravity? Compares `NewtonianGravity`, `Casimir`, `OpticalBinding`, and `Coulomb` forces,
+  uses `DecoherenceBudget` and `MeissnerImagePlane` to contrast optical vs. superconducting magnetic
+  levitation, cross-checks dynamical vs. steady-state gravitational entanglement (`log_negativity`),
+  and maps the 2D $(R, d)$ quantum-gravity window (~18 s).
+- [`nonreciprocal_exceptional_points_and_chaos`](nonreciprocal_exceptional_points_and_chaos.ipynb):
+  broken Newton's third law, second-order exceptional points (eigenvector coalescence and $2\pi$
+  Riemann-sheet mode swapping in `MultiTrap`), Hopf bifurcation where linear theory breaks down,
+  and the transition from limit cycles to optomechanical chaos in `NonlinearCavityModel` with
+  maximal Lyapunov exponents (~20 s).
+- [`beating_the_standard_quantum_limit`](beating_the_standard_quantum_limit.ipynb): the Heisenberg
+  imprecision–back-action trade-off and exact Standard Quantum Limit (SQL), ponderomotive squeezing
+  and variational readout (`quadrature_squeezing`), degradation by detection efficiency and phase
+  noise, and sub-SQL matched-filter detection of a calibrated recoil `Kick` in `CavitySimulation`
+  (~16 s).
+- [`quantum_to_classical_boundary`](quantum_to_classical_boundary.ipynb): a decoherence waterfall
+  across $30\text{ nm}$–$2\,\mu\text{m}$ radii (`DecoherenceBudget`), Mie scattering and recoil
+  sweet spots beyond the dipole limit, Continuous Spontaneous Localization (CSL) bounds, and
+  watching stationary light–mechanics entanglement (`output_mode_covariance`, `log_negativity`)
+  vanish across the classical boundary (~31 s).
+- [`nanoscale_gyroscopes_and_rotation`](nanoscale_gyroscopes_and_rotation.ipynb): shape anisotropy
+  and depolarisation factors (`Spheroid`, `Dumbbell`, `Rod`, `Disk`), the Adler libration-to-spinning
+  transition in elliptically polarized light (`RigidBodySimulation`), gyroscopic stabilization and
+  precession/nutation sidebands, and non-equilibrium rotational thermodynamics with `recoil_torque_noise`
+  (~40 s).
