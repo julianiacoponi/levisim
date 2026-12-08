@@ -102,7 +102,9 @@ def test_every_lab_has_a_robot_and_a_script_that_fits_its_page():
         assert g['robot'] in builders, lab
         assert f"  {lab}: '{g['robot']}'," in robots_js      # LAB_ROBOT_FOR agrees
         assert re.fullmatch(r'#[0-9a-f]{6}', g['accent'])
-        assert f"{g['entrance']}:" in robot_js and f"{g['action']}:" in robot_js
+        # the ways of travelling are in the shelf module, the jobs in the guide
+        assert re.search(rf"\b{g['entrance']}: [\d.]+", _read('shared', 'robot_shelf.js').split('export const TRAVEL_S')[1].split('};')[0])
+        assert f"{g['action']}:" in robot_js
         assert all(isinstance(t, str) and len(t) > 15 for t in g['lines']), lab
         # the bench camera from which the spots were checked is the lab's own bench bookmark
         scene = _read(lab, LABS[lab][2])
@@ -300,3 +302,270 @@ def test_each_robot_has_a_clear_spot_on_its_lab_bench(placement_dir):
         # ok means no scene handle is hidden at all; a few points of unnamed objects (at most 12) may be
         assert report['hidden'] <= 12 and report['visible'] >= 0.7 and report['keys'] >= 5, (lab, report)
         assert report['benchMatches'], lab
+
+
+
+# ---------------------------------------------------------------------------------------------
+# The robot shelf (shared/robot_shelf.js) and the journeys to and from it
+# ---------------------------------------------------------------------------------------------
+
+def test_shelf_is_built_in_every_lab_whatever_the_guide_shows():
+    """robot.js puts the shelf in the scene as soon as it is attached, which the loader does in every
+    lab even when the Robot guide is hidden; the labs' own code never builds it"""
+    robot = _read('ux', 'robot.js')
+    body = robot.split('export function attach(lab) {')[1]
+    head = body.split('function setStatus()')[0]
+    assert 'shelf = createRobotShelf(sceneApp.mats || {});' in head and 'sceneApp.scene.add(shelf);' in head
+    assert "robot:    { title: 'Robot guide'" in _read('ux', 'loader.js')
+    for path in list(STATIC_DIR.glob('*/app.js')) + list(STATIC_DIR.glob('*/*_scene.js')):
+        assert 'robot_shelf.js' not in path.read_text(encoding='utf-8'), path
+    # the titles of the shelf's menu are those of the labs menu
+    common = _read('shared', 'lab_common.js')
+    shelf = _read('shared', 'robot_shelf.js')
+    for lab, title in re.findall(r"^  \['(\w+)', '([^']+)',", common, flags=re.M):
+        assert f"  {lab}: '{title}'," in shelf, lab
+
+
+def test_shelf_holds_the_six_robots_at_a_stated_cost(placement_dir):
+    script = """
+    import * as THREE from 'three';
+    import { createRobotShelf, SHELF, SHELF_SLOTS, ROBOT_NAMES } from './shared/robot_shelf.js';
+    import { LAB_ROBOT_FOR } from './shared/lab_robots.js';
+    const shelf = createRobotShelf();
+    const out = { triangles: shelf.userData.triangles, drawCalls: shelf.userData.drawCalls, slots: {} };
+    shelf.updateMatrixWorld(true);
+    for (const [lab, slot] of Object.entries(shelf.userData.slots)) {
+      const local = new THREE.Box3().setFromObject(slot.robot);
+      out.slots[lab] = { key: slot.key, expected: LAB_ROBOT_FOR[lab], docked: slot.docked, scale: slot.scale,
+        height: local.max.y - local.min.y, name: ROBOT_NAMES[slot.key], baked: slot.baked, ticks: typeof slot.robot.userData.tick === 'function' };
+    }
+    for (let t = 0; t < 3; t += 0.5) shelf.userData.tick(t);
+    out.slotHeight = SHELF.slotHeight;
+    out.tiers = Object.values(SHELF_SLOTS).map(([tier, side]) => `${tier}${side}`).sort();
+    console.log(JSON.stringify(out));
+    """
+    res = _node(script, cwd=placement_dir)
+    assert sorted(res['slots']) == sorted(LABS)
+    assert len(set(res['tiers'])) == 6          # one place each
+    for lab, slot in res['slots'].items():
+        assert slot['key'] == slot['expected'] and slot['docked'] and slot['ticks'] and slot['name'], (lab, slot)
+        assert 0.2 < slot['scale'] <= 0.6 and slot['height'] <= res['slotHeight'] + 1e-6, (lab, slot)
+        assert slot['baked']['after'] < slot['baked']['before'], (lab, slot['baked'])
+    # the cost of the shelf with its robots, in every lab: about 29k triangles in about 220 meshes
+    assert res['triangles'] < 30000 and res['drawCalls'] < 240, res
+
+
+def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement_dir):
+    """In every lab, with the room: the shelf is on the right-hand side, clear of the table, the room's
+    furniture and what must stay in view; from the bench camera (free view 1.4 or 1.8 wide) the head
+    and middle of every robot on it are in the view and in plain sight, and the shelf hides nothing
+    of the experiment"""
+    files = {lab: entry[2] for lab, entry in LABS.items()}
+    script = SCENE_STUB + f"""
+    const THREE = await import('three');
+    const {{ createOpticsMaterials, buildDarkroomBackdrop }} = await import('./shared/optics_materials.js');
+    const {{ ROOM_KEEP_CLEAR }} = await import('./shared/lab_room.js');
+    const {{ benchLayout }} = await import('./ux/robot.js');
+    const {{ createRobotShelf }} = await import('./shared/robot_shelf.js');
+    const files = {json.dumps(files)};
+    const finite = (o) => {{ const b = new THREE.Box3().setFromObject(o); return Number.isFinite(b.min.x) && Number.isFinite(b.max.y); }};
+    const out = {{}};
+    for (const [lab, file] of Object.entries(files)) {{
+      const mod = await import(`./${{lab}}/${{file}}`);
+      const cls = Object.values(mod).find(v => typeof v === 'function' && v.prototype && v.prototype._animate);
+      const s = Object.create(cls.prototype);
+      Object.assign(s, {{ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 100),
+        mats: createOpticsMaterials(3.8, 2.4), renderer: {{ capabilities: {{ getMaxAnisotropy: () => 8 }}, domElement: {{}} }},
+        callbacks: {{}}, beams: [], probeBeams: [], container: {{ clientWidth: 1600, clientHeight: 900 }} }});
+      const methods = Object.getOwnPropertyNames(cls.prototype).filter(n => n.startsWith('_build'));
+      const order = ['_buildLights', ...methods.filter(m => m !== '_buildLights' && m !== '_buildBenchEquipment'), '_buildBenchEquipment'];
+      for (const m of order) if (methods.includes(m)) s[m]();
+      const backdrop = buildDarkroomBackdrop(s.scene);
+      const layout = benchLayout(s);
+      const shelf = createRobotShelf(s.mats);
+      s.scene.add(shelf);
+      s.scene.updateMatrixWorld(true);
+      const bench = Object.entries(mod).find(([k]) => k.endsWith('_BOOKMARKS'))[1].bench;
+      const camPos = new THREE.Vector3(...bench.pos);
+      const box = new THREE.Box3().setFromObject(shelf);
+      const items = (backdrop.userData.surroundings || backdrop.children.find(c => c.userData.items) || {{ userData: {{ items: [] }} }}).userData.items;
+      const overlaps = items.filter(it => box.intersectsBox(new THREE.Box3(new THREE.Vector3(...it.min), new THREE.Vector3(...it.max)))).map(it => it.name);
+      const exp = ROOM_KEEP_CLEAR.experiment;
+      const inExperiment = box.intersectsBox(new THREE.Box3(new THREE.Vector3(...exp.min), new THREE.Vector3(...exp.max)));
+      const shelfMeshes = new Set(); shelf.traverse(o => {{ if (o.isMesh) shelfMeshes.add(o); }});
+      const others = []; s.scene.traverse(o => {{ if (o.isMesh && o.visible && !shelfMeshes.has(o) && finite(o)) others.push(o); }});
+      const rc = new THREE.Raycaster();
+      const cams = [1.4, 1.8].map(a => {{ const c = new THREE.PerspectiveCamera(34, a, 0.1, 100); c.position.copy(camPos); c.lookAt(...bench.target); c.updateMatrixWorld(); c.updateProjectionMatrix(); return c; }});
+      const robots = {{}};
+      for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {{
+        const b = new THREE.Box3().setFromObject(slot.robot);
+        const pts = [b.getCenter(new THREE.Vector3()), new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + 0.85 * (b.max.y - b.min.y), (b.min.z + b.max.z) / 2)];
+        let inView = true, clear = true;
+        for (const p of pts) {{
+          for (const c of cams) {{ const v = p.clone().project(c); if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) inView = false; }}
+          rc.set(camPos, p.clone().sub(camPos).normalize()); rc.far = p.distanceTo(camPos) - 0.05;
+          if (rc.intersectObjects(others, false).length) clear = false;
+        }}
+        robots[slotLab] = {{ inView, clear }};
+      }}
+      // what the shelf could hide: the sample points of everything on the table
+      let hidden = 0;
+      const shelfList = [...shelfMeshes];
+      for (const o of layout.obstacles) for (const p of o.pts) {{
+        rc.set(camPos, p.clone().sub(camPos).normalize()); rc.far = p.distanceTo(camPos) - 1e-3;
+        if (rc.intersectObjects(shelfList, false).length) hidden += 1;
+      }}
+      out[lab] = {{ min: box.min.toArray(), max: box.max.toArray(), table: [layout.table.min.toArray(), layout.table.max.toArray()],
+        overlaps, inExperiment, robots, hidden, items: items.length, obstacles: layout.obstacles.length }};
+    }}
+    console.log(JSON.stringify(out));
+    """
+    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, cwd=placement_dir)
+    assert res.returncode == 0, res.stderr[-2000:]
+    out = json.loads(res.stdout.strip().splitlines()[-1])
+    assert sorted(out) == sorted(LABS)
+    for lab, r in out.items():
+        (x0, y0, z0), (x1, y1, z1) = r['min'], r['max']
+        (tx0, _, tz0), (tx1, _, tz1) = r['table']
+        assert x0 > 0, (lab, 'the shelf belongs on the right-hand side of the room')
+        assert x0 > tx1 - 2 and z1 < tz0 - 2, (lab, 'clear of the table')   # behind it and to its right
+        assert not r['overlaps'] and not r['inExperiment'], (lab, r['overlaps'])
+        assert r['hidden'] == 0, (lab, r['hidden'])
+        assert r['items'] >= 8 and r['obstacles'] >= 50 and len(r['robots']) == 6, (lab, r['items'], r['obstacles'])
+        for slot_lab, seen in r['robots'].items():
+            assert seen['inView'] and seen['clear'], (lab, slot_lab, seen)
+
+
+def _shelf_logic(script_body, cwd):
+    script = """
+    import { travelPose, TRAVEL_S, shelfMenu, LAB_TITLES, ROBOT_NAMES } from './shared/robot_shelf.js';
+    import { OpeningSequence, readingSeconds } from './ux/robot.js';
+    import { ROBOT_GUIDES } from './ux/robot_script.js';
+    """ + script_body
+    return _node(script, cwd=cwd)
+
+
+def test_each_robot_travels_in_its_own_way(placement_dir):
+    """Every journey starts where the robot is and ends at its place; on the way Alfie is under a
+    canopy, Kinny hangs from crane cables, Ellen rides on vapour, Iris walks her cable, Anti & Stokes
+    vanish and reappear, and Nyx flaps"""
+    res = _shelf_logic("""
+    const from = { pos: [8.6, 3.0, -9.0], yaw: -0.33, scale: 0.5 };
+    const to = { pos: [-5, 0, -3], yaw: 0.7, scale: 1 };
+    const out = {};
+    for (const [lab, g] of Object.entries(ROBOT_GUIDES)) {
+      const kind = g.entrance;
+      const samples = Array.from({ length: 41 }, (_, i) => travelPose(kind, from, to, i / 40));
+      const start = travelPose(kind, from, to, 0), end = travelPose(kind, from, to, 1);
+      const dist = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+      out[lab] = { kind, seconds: TRAVEL_S[kind],
+        startOk: dist(start.pos, from.pos) < 1e-6 && Math.abs(start.scale - from.scale) < 1e-6,
+        endOk: dist(end.pos, to.pos) < 1e-6 && Math.abs(end.scale - to.scale) < 1e-6 && Math.abs(Math.sin(end.yaw - to.yaw)) < 1e-6,
+        maxY: Math.max(...samples.map(p => p.pos[1])), minScale: Math.min(...samples.map(p => p.scale)),
+        canopy: samples.some(p => p.canopy > 0), canopyBeforeApex: samples.slice(0, 14).some(p => p.canopy > 0),
+        cables: samples.slice(1, 40).every(p => p.cables), cable: samples.slice(1, 40).every(p => p.cable),
+        vent: samples.slice(1, 40).every(p => p.vent), walk: samples.slice(1, 40).every(p => p.walk), flap: samples.slice(1, 30).every(p => p.flap > 0.9) };
+    }
+    console.log(JSON.stringify(out));
+    """, placement_dir)
+    expected = {'free_space_tweezer': 'parachute', 'coherent_scattering_cavity': 'crane', 'paul_trap': 'vapour',
+                'magnetic_trap': 'thread', 'two_tone_entanglement': 'tunnel', 'dark_focus_tweezer': 'glide'}
+    for lab, r in res.items():
+        assert r['kind'] == expected[lab] and r['startOk'] and r['endOk'] and 1.5 <= r['seconds'] <= 6, (lab, r)
+    assert res['free_space_tweezer']['canopy'] and not res['free_space_tweezer']['canopyBeforeApex']
+    assert res['free_space_tweezer']['maxY'] > 6.9
+    assert res['coherent_scattering_cavity']['cables'] and abs(res['coherent_scattering_cavity']['maxY'] - 6.5) < 1e-9
+    assert res['paul_trap']['vent'] and res['paul_trap']['maxY'] > 3
+    assert res['magnetic_trap']['cable'] and res['magnetic_trap']['walk'] and res['magnetic_trap']['maxY'] <= 3.0 + 1e-9
+    assert res['two_tone_entanglement']['minScale'] < 0.01
+    assert res['dark_focus_tweezer']['flap'] and res['dark_focus_tweezer']['maxY'] > 2
+
+
+def test_opening_lines_stay_up_long_enough_to_read(placement_dir):
+    """Each opening line moves on by itself only after its reading time (3.5 s and 60 ms a character)
+    and after its motion is over; the invitation waits for the visitor"""
+    res = _shelf_logic("""
+    const out = {};
+    for (const [lab, g] of Object.entries(ROBOT_GUIDES)) {
+      const lines = [{ key: 'hello', text: g.hello, motion: 1.6 }, { key: 'job', text: g.action.line, motion: 4.6 }, { key: 'invite', text: g.invite, motion: 0 }];
+      const seq = new OpeningSequence(lines);
+      const events = [...seq.start(0)];
+      const changes = [];
+      let key = seq.key;
+      for (let t = 0; t <= 60; t += 1 / 60) {
+        events.push(...seq.update(t));
+        if (seq.key !== key) { changes.push([seq.key, t]); key = seq.key; }
+      }
+      out[lab] = { events, changes, hello: readingSeconds(g.hello), job: readingSeconds(g.action.line), last: seq.key };
+    }
+    console.log(JSON.stringify({ out, short: (() => { const s = new OpeningSequence([{ key: 'a', text: 'Hi', motion: 9 }, { key: 'b', text: 'Ok', motion: 0 }]);
+      s.start(0); let at = null; for (let t = 0; t <= 20; t += 0.05) { s.update(t); if (at === null && s.key === 'b') at = t; } return at; })(),
+      rate: readingSeconds('x'.repeat(100)) - readingSeconds('') }));
+    """, placement_dir)
+    assert abs(res['rate'] - 6.0) < 1e-9          # 60 ms a character, on top of 3.5 s
+    assert res['short'] >= 9 - 1e-9                # a short line still waits for its motion
+    for lab, r in res['out'].items():
+        assert r['events'] == ['begin:hello', 'begin:job'], (lab, r['events'])
+        (k1, t1), (k2, t2) = r['changes']
+        assert k1 == 'job' and t1 >= max(r['hello'], 1.6) - 1e-9 and t1 >= 3.5, (lab, r)
+        assert k2 == 'invite' and t2 - t1 >= max(r['job'], 4.6) - 1e-9, (lab, r)
+        assert r['last'] == 'invite', lab
+
+
+def test_opening_lines_go_back_and_forth(placement_dir):
+    """→ steps on early and cuts the motion it leaves short; ← shows an earlier line again without
+    replaying anything and holds the lines there until the visitor steps on"""
+    res = _shelf_logic("""
+    const lines = [{ key: 'hello', text: 'Hello there, I am a robot.', motion: 1.6 }, { key: 'job', text: 'Just a moment, I am doing my job.', motion: 4.6 }, { key: 'invite', text: 'Shall I show you?', motion: 0 }];
+    const s = new OpeningSequence(lines);
+    const log = [];
+    log.push(['start', s.start(0), s.key]);
+    log.push(['forward at 0.5', s.forward(0.5), s.key]);    // hello's landing still running, job starts
+    log.push(['back at 1', s.back(1), s.key]);
+    log.push(['held', s.update(30), s.key]);
+    log.push(['forward at 31', s.forward(31), s.key]);     // back to job: no new begin
+    log.push(['forward at 31.2', s.forward(31.2), s.key]); // job's motion already over
+    log.push(['back at 32', s.back(32), s.key]);
+    log.push(['forward at 33', s.forward(33), s.key]);
+    log.push(['at the end', s.forward(34), s.key]);
+    const s2 = new OpeningSequence(lines); s2.start(0); s2.update(10);   // job reached at 10
+    log.push(['early from job', s2.forward(11), s2.key]);
+    console.log(JSON.stringify(log));
+    """, placement_dir)
+    got = {name: (events, key) for name, events, key in res}
+    assert got['start'] == (['begin:hello'], 'hello')
+    assert got['forward at 0.5'] == (['finish:hello', 'begin:job'], 'job')
+    assert got['back at 1'] == ([], 'hello')
+    assert got['held'] == ([], 'hello')
+    assert got['forward at 31'] == ([], 'job')
+    assert got['forward at 31.2'] == ([], 'invite')
+    assert got['back at 32'] == ([], 'job') and got['forward at 33'] == ([], 'invite')
+    assert got['at the end'] == ([], 'invite')
+    assert got['early from job'] == (['finish:job'], 'invite')
+    # the buttons and the arrow keys do the same in the page
+    robot = _read('ux', 'robot.js')
+    assert "if (state.mode === 'hello' || state.mode === 'job') openingForward();" in robot
+    assert "if (OPENING_MODES.includes(state.mode)) openingBack();" in robot
+    assert "else if (ev.key === 'ArrowLeft' && back.style.display !== 'none' && !back.disabled) back.click();" in robot
+
+
+def test_shelf_menu_offers_a_visit_or_a_call(placement_dir):
+    res = _shelf_logic("""
+    const out = {};
+    for (const here of Object.keys(LAB_TITLES)) for (const lab of Object.keys(LAB_TITLES)) out[`${here}>${lab}`] = shelfMenu(here, lab);
+    console.log(JSON.stringify({ out, names: ROBOT_NAMES, guides: Object.fromEntries(Object.entries(ROBOT_GUIDES).map(([k, g]) => [k, g.name])) }));
+    """, placement_dir)
+    for pair, items in res['out'].items():
+        here, lab = pair.split('>')
+        name = res['guides'][lab]
+        if here == lab:
+            assert items == [{'kind': 'call', 'label': f'Call {name}'}], pair
+        else:
+            visit, stay = items
+            assert visit['kind'] == 'visit' and name in visit['label'] and visit['label'].startswith('Visit ')
+            assert visit['href'] == f'../{lab}/?ux=robot' and (STATIC_DIR / lab / 'index.html').exists()
+            assert stay == {'kind': 'stay', 'label': 'Stay here'}
+    robot = _read('ux', 'robot.js')
+    # a click on the shelf goes through the scene's own hover and click handling where there is one
+    assert 'diegetic.register(config)' in robot and 'highlightRing: slot.ring' in robot
+    assert "document.querySelector('.ux-tool[data-option=\"robot\"]')" in robot
