@@ -1,6 +1,6 @@
-// Loads the lab's tool panels (map, missions, compare, tour, palette, listen) into the column on
-// the left of the window, with a Tools box at the top that shows or hides each panel and minimises
-// the whole column.
+// Loads the lab's tool panels (map, missions, compare, tour, palette, listen, robot) into the column
+// on the left of the window, with a Tools box at the top that shows or hides each panel and minimises
+// the whole column. An option with defaultShown: false is hidden for a visitor who has not chosen yet.
 import { dock, el } from './core.js';
 
 export const UX_OPTIONS = {
@@ -10,7 +10,13 @@ export const UX_OPTIONS = {
   tour:     { title: 'Guided tour',         short: 'Tour',     load: () => import('./tour.js') },
   palette:  { title: 'Command palette',     short: 'Commands', load: () => import('./palette.js') },
   listen:   { title: 'Listen',              short: 'Listen',   load: () => import('./listen.js') },
+  robot:    { title: 'Robot guide',         short: 'Robot',    load: () => import('./robot.js'), defaultShown: false },
 };
+
+/** The options shown to a visitor who has not chosen yet. */
+export function defaultShown() {
+  return Object.keys(UX_OPTIONS).filter(name => UX_OPTIONS[name].defaultShown !== false);
+}
 
 const STORE_KEY = 'levisim-tool-panels';
 
@@ -62,6 +68,8 @@ function addTools(choice, attached) {
       toggles[name].setAttribute('aria-pressed', String(on));
       // a hidden panel stops what it was doing (the sound, for one)
       if (!on && attached[name] && typeof attached[name].setOn === 'function') attached[name].setOn(false);
+      // a shown panel that does something on arrival (the robot) is told so
+      if (on && attached[name] && typeof attached[name].shown === 'function') attached[name].shown();
     }
     dock().classList.toggle('minimised', Boolean(choice.minimised));
     fold.textContent = choice.minimised ? '+' : '–';
@@ -99,7 +107,7 @@ export async function attachUX(lab, shown = null) {
   addStylesheet();
   const all = Object.keys(UX_OPTIONS);
   const choice = shown === null
-    ? (loadChoice() || { shown: all, minimised: false })
+    ? (loadChoice() || { shown: defaultShown(), minimised: false })
     : { shown: shown.includes('all') ? all : shown.filter(n => UX_OPTIONS[n]), minimised: false };
   document.body.classList.add('ux-on');
   const attached = {};

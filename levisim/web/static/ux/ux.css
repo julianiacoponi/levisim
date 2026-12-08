@@ -172,3 +172,38 @@ body.theme-light .ux-dock {
 .ux-panel[data-ux="palette"],  .ux-tool[data-option="palette"]  { --opt: var(--ux-palette); }
 .ux-panel[data-ux="listen"],   .ux-tool[data-option="listen"]   { --opt: var(--ux-listen); }
 .ux-palette { border-color: var(--ux-palette, var(--zone-ux)); border-top: 3px solid var(--zone-ux); }
+
+/* Robot guide: a speech bubble that follows the robot on the screen, in the robot's own colour */
+.ux-robot-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ux-robot-bubble {
+  --robot-accent: var(--accent);
+  position: fixed; left: 0; top: 0; z-index: 30; width: 330px; max-width: calc(100vw - 32px);
+  display: none; padding: 11px 14px 11px; border-radius: 16px;
+  background: var(--panel-solid, var(--panel)); color: var(--text); font-family: var(--sans); font-size: 12.5px; line-height: 1.5;
+  border: 1.5px solid var(--robot-accent); box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--robot-accent) 16%, transparent);
+  backdrop-filter: var(--blur);
+}
+.ux-robot-bubble.open { display: block; animation: ux-robot-pop 0.22s ease-out; }
+@keyframes ux-robot-pop { from { transform: scale(0.92); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+/* the tail points at the robot's head; --tail-y is set every frame */
+.ux-robot-bubble::before {
+  content: ''; position: absolute; top: calc(var(--tail-y, 40px) - 9px); width: 16px; height: 16px;
+  background: inherit; border: inherit; border-width: 0 0 1.5px 1.5px; transform: rotate(45deg); backdrop-filter: none;
+}
+.ux-robot-bubble[data-tail="right"]::before { left: -9.5px; }
+.ux-robot-bubble[data-tail="left"]::before { right: -9.5px; transform: rotate(-135deg); }
+.ux-robot-bubble[data-tail="none"]::before { display: none; }
+.ux-robot-who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.ux-robot-name { font-weight: 700; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--robot-accent); }
+.ux-robot-count { margin-left: auto; font-size: 11px; color: var(--muted); }
+.ux-robot-title { font-weight: 700; font-size: 13.5px; color: var(--text-strong); margin-bottom: 3px; }
+.ux-robot-say sub, .ux-robot-quip sub, .ux-robot-try sub { font-size: 0.75em; line-height: 0; }
+.ux-robot-quip {
+  margin-top: 7px; padding: 6px 9px; border-radius: 10px; font-style: italic; color: var(--text-strong);
+  background: color-mix(in srgb, var(--robot-accent) 13%, transparent);
+}
+.ux-robot-try { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+.ux-robot-nav { display: flex; gap: 6px; margin-top: 10px; }
+.ux-robot-nav .ux-robot-skip { margin-right: auto; }
+.ux-robot-nav .ux-btn.primary { border-color: var(--robot-accent); color: var(--text-strong); }
+body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.18), 0 0 0 3px color-mix(in srgb, var(--robot-accent) 18%, transparent); }
