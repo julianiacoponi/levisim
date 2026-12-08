@@ -40,7 +40,7 @@ from 1.0.0 the public API is stable within a major version).
   three distinct frequencies. The ideal quadrupole remains for the illustrative presets.
 - Web labs: bench schematics redrawn as paper-style optics diagrams (own glyphs, in the style of
   ComponentLibrary), on a sticker at the front of the table with the stability sign behind it.
-- Web labs: a furnished lab around the optical table, shared by all five labs
+- Web labs: a furnished lab around the optical table, shared by every lab
   (`shared/lab_room.js`): an electronics rack, a whiteboard and a shelf of optics, the door of the
   laser controlled area with a LASER ON lamp and goggles, a cable tray, a turbo pump cart, a gas
   cylinder, a background optical table, and a ceiling with light panels and filter units. It adds
@@ -53,6 +53,21 @@ from 1.0.0 the public API is stable within a major version).
   into N tweezers (a tweezer-array icon) and one particle per trap; beams on every schematic run
   unbroken from laser to detector.
 
+- Web labs: a Robot guide in the Tools box (off until chosen): each lab has its own robot (Alfie,
+  Kinny, Ellen, Iris, Anti & Stokes and Nyx) that arrives on a free spot of the table, does a job on
+  the bench and leads a tutorial of the lab's physics in speech bubbles, with live numbers from the
+  lab's engine and a joke at every step.
+- Web labs: a colourful landing page with a rendered preview of every lab, and a Papers section
+  listing each paper the labs are built on with its DOI; in the labs, papers are cited as First
+  Author Year, with the DOIs at the end of each lab's controls (`shared/references.js`).
+- Web labs: a menu of the labs in the toolbar; stability, telemetry and plots in floating windows
+  that can be moved and resized; clicking the monitor opens a plot window with its own tabs, a
+  settings panel (plots, curves, spectrogram, screen type) and a button for another window.
+- Web labs: a text size menu ("Aa", beside the theme icon) with four sizes; the default is a little
+  larger than before. The 3D view does not move when the text size changes.
+- Web labs: the Dark Focus Tweezer lab has the same chrome, tool panels (maps, missions, a guided
+  tour, Listen) and robot guide as the other labs.
+
 ### Changed
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
   frequency grids of the magnetic and Paul labs are refined around each resonance, so narrow lines
@@ -62,6 +77,15 @@ from 1.0.0 the public API is stable within a major version).
 - Web labs: the "bench" view is framed to include the front edge of the table and is centred in the
   part of the window that the controls drawer leaves free; in a narrow window the camera zooms out
   to keep the same width of table in view.
+- Web labs: the toolbar is gathered into groups: the theme icon beside the title, Reset view
+  (instead of "Bench"), Go to and Chamber menus, one Plots button; the panels always sit below it,
+  however many rows it takes. The tool panels are in two groups, "Guides & missions" and
+  "Explore & measure". Subscripts (E_N, θ_hom, G_+ ...) are drawn as real subscripts.
+- Web labs: the physics badge says where the physics runs ("Physics: in browser" or "Physics:
+  Python levisim + browser") instead of "60 FPS JS", which read as a frame rate.
+- Web labs: Record Trace in the tweezer lab records live into the time-trace plot (an exact discretisation
+  of the damped, thermally driven oscillator) and can be stopped; it called a function that no longer
+  existed.
 
 ## [1.0.0rc1] - 2026-11-26
 
