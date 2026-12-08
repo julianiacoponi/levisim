@@ -12,7 +12,8 @@ import pytest
 
 from levisim.web.server import STATIC_DIR, dispatch_request
 
-LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement')
+LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement',
+        'dark_focus_tweezer')
 MAX_PREVIEW_BYTES = 120_000
 
 
@@ -163,3 +164,15 @@ def test_landing_previews_ship_with_the_package():
 def test_every_card_link_resolves_to_a_lab_page(lab):
     status, ctype, body, _ = dispatch_request('GET', f'/{lab}/')
     assert status == 200 and 'text/html' in ctype
+
+
+def test_landing_page_counts_six_labs():
+    """The hero and the description count the labs there are, and the grid fills whole rows of three"""
+    page = _page()
+    assert len(_cards(page)) == len(LABS) == 6
+    assert 'six different ways' in page and 'content="Six interactive 3D laboratories' in page
+    assert not re.search(r'\b[Ff]ive\b', page)
+    assert 'grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))' in page and 'max-width: 1180px' in page
+    # the brand logo and favicons kept from main
+    for asset in ('./brand/levisim_logo_dark.svg', './brand/levisim_logo_light.svg', './favicon.ico', './favicon.svg'):
+        assert asset in page
