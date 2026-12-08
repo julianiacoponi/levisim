@@ -237,7 +237,7 @@ export function cableGeometries(from, to, {
   const sleeves = [];
   const boots = [];
   for (const p of [a, b]) {
-    const { sleeve, boot } = plugGeometries(p, radius, Math.max(8, radial));
+    const { sleeve, boot } = plugGeometries(p, radius, radial);
     if (sleeve) sleeves.push(sleeve);
     if (boot) boots.push(boot);
   }

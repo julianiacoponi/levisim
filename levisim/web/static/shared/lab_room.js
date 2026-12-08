@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { enableRichText } from './rich_text.js';
 import { createPaperInbox, connectPaperInbox } from './paper_inbox.js';
+import { addPort, cableGeometries } from './cables.js';
 
 /** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
 export const ROOM_FLOOR_Y = -4.2;
@@ -54,6 +55,7 @@ const PALETTE = {
   cableBlack:  { dark: 0x0c0f14, light: 0x1d2025, roughness: 0.60, metalness: 0.00 },
   cableBlue:   { dark: 0x1e4f9c, light: 0x2f63c4, roughness: 0.55, metalness: 0.00 },
   cableYellow: { dark: 0xc9a227, light: 0xe8bb2a, roughness: 0.50, metalness: 0.00 },
+  cableSteel:  { dark: 0x8b939e, light: 0xb7bcc2, roughness: 0.32, metalness: 0.88 },
   cylinder:    { dark: 0x1d2129, light: 0x2c3036, roughness: 0.45, metalness: 0.35 },
   brass:       { dark: 0xa8813a, light: 0xc39a4a, roughness: 0.30, metalness: 0.90 },
   pumpBody:    { dark: 0x2f3c52, light: 0x3d5a80, roughness: 0.45, metalness: 0.30 },
@@ -604,6 +606,7 @@ class RoomBuilder {
     this.bins = new Map();
     this.items = [];
     this.extraMeshes = [];
+    this.cableMarkers = [];
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._e = new THREE.Euler();
@@ -652,6 +655,22 @@ class RoomBuilder {
   tube(mat, points, radius, segments = 20, radial = 5) {
     const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)));
     return this.add(mat, new THREE.TubeGeometry(curve, segments, radius, radial, false));
+  }
+
+  /**
+   * A cable from port `from` to port `to` (see shared/cables.js): its tube and boots in `mat`, its
+   * plugs in `plugMat`. An empty marker object carries its userData.cable, for the tests.
+   */
+  cable(mat, from, to, options = {}, plugMat = mat) {
+    const { tube, sleeves, boots, meta } = cableGeometries(from, to, { radial: 5, maxTurn: 0.45, ...options });
+    this.add(mat, tube);
+    for (const g of sleeves) this.add(plugMat, g);
+    for (const g of boots) this.add(mat, g);
+    const marker = new THREE.Object3D();
+    marker.name = `cable:${meta.from}->${meta.to}`;
+    marker.userData.cable = meta;
+    this.cableMarkers.push(marker);
+    return meta;
   }
 
   /** A separate group of meshes (kept as it is, e.g. an interactive prop); counted towards the current item. */
@@ -832,7 +851,11 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     rb.item('"LASER ON" warning lamp');
     const lx = -10.3, ly = 4.75, lz = WZ + 0.2;
     rb.box(mats.rack, 1.5, 0.62, 0.3, lx, ly, lz);
-    rb.box(mats.rubber, 0.12, 6.3 - (ly + 0.31), 0.06, lx, (6.3 + ly + 0.31) / 2, WZ + 0.03);   // conduit up to the tray
+    // its supply: a conduit up the wall from the top of the lamp into a junction box under the tray
+    rb.box(mats.rack, 0.3, 0.3, 0.14, lx, 6.1, WZ + 0.07);
+    const lampConduit = addPort(group, 'laser-lamp:conduit', [lx, ly + 0.31, WZ + 0.08], [0, 1, 0], { kind: 'gland' });
+    const junction = addPort(group, 'wall:junction-box', [lx, 5.95, WZ + 0.08], [0, -1, 0], { kind: 'gland' });
+    rb.cable(mats.cableBlack, lampConduit, junction, { radius: 0.05, clipped: true });
     const lamp = makeCanvas(256, 96);
     const lampGlow = makeCanvas(256, 96);
     if (lamp) drawLaserLamp(lamp.getContext('2d'), false);
@@ -852,25 +875,72 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     }
   }
 
-  // --- Cable tray along the back wall, with cables down to the rack and the vacuum cart -------
+  // --- Cable tray along the back wall. Its cables come out of the wall through glands just past the
+  //     ends of the tray and lie on its rungs, each in its own lane; three drop out of it, between
+  //     the rungs, into the top of the rack, and one runs down the wall to the vacuum cart -------
+  const trayY = 6.4, trayZ = WZ + 0.45, trayX0 = -16, trayX1 = 18;
+  const rungTop = trayY - 0.09 + 0.02;
+  const onRungs = (r) => rungTop + r + 0.003;
+  const gland = (name, x, y, r) => {
+    rb.cyl(mats.tray, r + 0.04, r + 0.04, 0.06, 6, x, y, WZ + 0.03, [Math.PI / 2, 0, 0]);
+    return addPort(group, name, [x, y, WZ + 0.06], [0, 0, 1], { kind: 'gland' });
+  };
+  // [left gland, lane (z), radius, material]; glands further from the end of the tray serve lanes
+  // further from the wall, so that no two cables cross on their way to the wall
+  const lanes = {
+    yellowRack: { z: WZ + 0.24, r: 0.03, mat: mats.cableYellow, left: 1 },
+    black:      { z: WZ + 0.36, r: 0.05, mat: mats.cableBlack, left: 2, right: 1 },
+    blackDrop:  { z: WZ + 0.465, r: 0.045, mat: mats.cableBlack, left: 3, right: 2 },
+    blue:       { z: WZ + 0.56, r: 0.04, mat: mats.cableBlue, left: 4, right: 3 },
+    blueRack:   { z: WZ + 0.65, r: 0.035, mat: mats.cableBlue, left: 5 },
+  };
+  const leftGlandX = (k) => trayX0 - 0.05 - 0.2 * k;
+  const rightGlandX = (k) => trayX1 + 0.05 + 0.2 * k;
+  // waypoints out of a gland at `gx` into `lane` (round a tight corner) and along the tray to `xEnd`
+  const intoTray = (gx, lane, xEnd) => {
+    const y = onRungs(lane.r), s = Math.sign(xEnd - gx);
+    return [[gx, y, lane.z - 0.07], [gx, y, lane.z], [gx + 0.07 * s, y, lane.z], [xEnd, y, lane.z]];
+  };
   {
     rb.item('Cable tray with cables');
-    const y = 6.4, z = WZ + 0.45, x0 = -16, x1 = 18;
+    const y = trayY, z = trayZ, x0 = trayX0, x1 = trayX1;
     for (const dz of [-0.28, 0.28]) rb.box(mats.tray, x1 - x0, 0.22, 0.04, (x0 + x1) / 2, y, z + dz);
     const rungs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 0.04, 0.56), mats.tray, Math.floor((x1 - x0) / 1.0));
     const m = new THREE.Matrix4();
     for (let i = 0; i < rungs.count; i++) { m.makeTranslation(x0 + 0.5 + i, y - 0.09, z); rungs.setMatrixAt(i, m); }
     rb.mesh(rungs);
     for (let i = 0; i < 6; i++) rb.box(mats.tray, 0.05, 0.5, 0.05, x0 + 2 + i * 6.2, y + 0.3, WZ + 0.05);   // hangers
-    // cables lying in the tray and dropping out of it
-    rb.tube(mats.cableBlack, [[x0, y - 0.04, z - 0.1], [-8, y - 0.04, z - 0.1], [0, y - 0.03, z - 0.12], [x1, y - 0.04, z - 0.1]], 0.05, 16, 5);
-    rb.tube(mats.cableBlue, [[x0, y - 0.03, z + 0.1], [-6, y - 0.03, z + 0.08], [6, y - 0.03, z + 0.1], [x1, y - 0.03, z + 0.1]], 0.04, 16, 5);
-    rb.tube(mats.cableBlack, [[-6.6, y - 0.05, z], [-6.75, y - 0.5, z + 0.25], [-6.8, 5.4, WZ + 1.2], [-6.9, 5.07, WZ + 1.0]], 0.045, 10, 5);
-    rb.tube(mats.cableBlue, [[-7.8, y - 0.05, z], [-7.7, y - 0.6, z + 0.3], [-7.75, 5.07, WZ + 0.9]], 0.035, 8, 5);
-    rb.tube(mats.cableYellow, [[-6.0, y - 0.05, z + 0.1], [-6.1, y - 0.5, z + 0.35], [-6.25, 5.5, WZ + 1.2], [-6.3, 5.07, WZ + 1.1]], 0.03, 10, 5);
-    rb.tube(mats.cableBlack, [[11.4, y - 0.05, z], [11.5, y - 1.2, WZ + 0.6], [11.6, 3.0, WZ + 0.6], [11.8, 1.6, WZ + 1.5]], 0.05, 12, 5);
+
+    // two cables along the whole tray, wall to wall
+    const names = { black: 1, blue: 2 };
+    for (const key of ['black', 'blue']) {
+      const lane = lanes[key];
+      const gl = leftGlandX(lane.left), gr = rightGlandX(lane.right);
+      const a = gland(`wall:gland-left-${names[key]}`, gl, onRungs(lane.r), lane.r);
+      const b = gland(`wall:gland-right-${names[key]}`, gr, onRungs(lane.r), lane.r);
+      rb.cable(lane.mat, a, b, {
+        radius: lane.r, clipped: true,
+        via: [...intoTray(gl, lane, x0 + 0.05), ...intoTray(gr, lane, x1 - 0.05).reverse()],
+      });
+    }
+
+    // three cables from the left glands, out between the rungs into a brush strip on top of the rack
+    const rackTop = F + 0.25 + 9.0;
+    rb.box(mats.rubber, 0.9, 0.03, 0.62, -7.0, rackTop + 0.015, WZ + 0.45);
+    [['blackDrop', -7.0, 1], ['blueRack', -7.2, 2], ['yellowRack', -6.8, 3]].forEach(([key, dx, k]) => {
+      const lane = lanes[key];
+      const gl = leftGlandX(lane.left);
+      const yl = onRungs(lane.r);
+      const a = gland(`wall:gland-left-${k + 2}`, gl, yl, lane.r);
+      const b = addPort(group, `rack:entry-${k}`, [dx, rackTop + 0.03, lane.z], [0, 1, 0], { kind: 'gland' });
+      rb.cable(lane.mat, a, b, {
+        radius: lane.r, clipped: true,
+        via: [...intoTray(gl, lane, x0 + 0.05), [dx - 0.3, yl, lane.z], [dx, yl, lane.z], [dx, yl - 0.3, lane.z], [dx, rackTop + 0.45, lane.z]],
+      });
+    });
   }
 
+  let turboInlet = null;
   // --- Vacuum cart (turbo pump, backing pump) and a gas cylinder by the wall ------------------
   {
     rb.item('Turbo pump cart (turbo, backing pump, bellows)');
@@ -888,8 +958,21 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     rb.cyl(mats.steel, 0.58, 0.58, 0.1, 16, cx + 0.3, F + 4.32, cz);                   // ISO-K inlet flange
     rb.cyl(mats.anodised, 0.44, 0.44, 0.16, 16, cx + 0.3, F + 3.24, cz);
     rb.box(mats.anodised, 0.6, 0.5, 0.5, cx - 0.65, F + 3.4, cz);                       // turbo controller
-    rb.tube(mats.steel, [[cx + 0.3, F + 3.2, cz + 0.4], [cx + 0.9, F + 2.2, cz + 0.8], [cx + 0.6, F + 1.55, cz + 0.3]], 0.09, 10, 6);  // foreline bellows
-    rb.tube(mats.steel, [[cx + 0.3, F + 4.38, cz], [cx + 0.6, F + 5.1, cz - 0.2], [cx + 1.6, F + 5.0, cz - 0.4], [cx + 2.6, F + 4.7, cz - 0.3]], 0.12, 12, 6);
+    // the foreline: a flexible bellows from the side of the turbo pump, round the outside of the
+    // shelves, into the side of the backing pump
+    rb.cyl(mats.steel, 0.12, 0.12, 0.08, 12, cx + 0.3 + 0.46, F + 3.32, cz, [0, 0, Math.PI / 2]);
+    rb.cyl(mats.steel, 0.12, 0.12, 0.08, 12, cx + 0.95 + 0.04, F + 1.3, cz, [0, 0, Math.PI / 2]);
+    const foreline = addPort(group, 'turbo:foreline', [cx + 0.3 + 0.5, F + 3.32, cz], [1, 0, 0], { kind: 'flange' });
+    const pumpInlet = addPort(group, 'backing-pump:inlet', [cx + 0.95 + 0.08, F + 1.3, cz], [1, 0, 0], { kind: 'flange' });
+    rb.cable(mats.cableSteel, foreline, pumpInlet, {
+      radius: 0.09, radial: 6, rigid: true,
+      via: [[cx + 1.45, F + 3.32, cz], [cx + 1.45, F + 2.9, cz], [cx + 1.45, F + 1.7, cz], [cx + 1.45, F + 1.3, cz]],
+    }, mats.steel);
+    // the backing pump's mains lead, on a socket on its back
+    rb.box(mats.anodised, 0.3, 0.22, 0.04, cx + 0.2, F + 0.85, cz - 0.52);
+    const pumpPower = addPort(group, 'backing-pump:power', [cx + 0.2, F + 0.85, cz - 0.54], [0, 0, -1], { kind: 'power' });
+    // the inlet: a bellows up and over to a small test chamber on the background optical table
+    turboInlet = addPort(group, 'turbo:inlet', [cx + 0.3, F + 4.37, cz], [0, 1, 0], { kind: 'flange' });
 
     rb.item('Gas cylinder (N2) chained to the wall, with regulator');
     const gx = 9.4, gz = WZ + 0.55, gr = 0.42, gh = 6.2;
@@ -902,7 +985,35 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
       rb.add(mats.steel, new THREE.TorusGeometry(gr + 0.04, 0.025, 4, 14, Math.PI), gx, yy, gz, [Math.PI / 2, 0, 0]);   // chain
       rb.box(mats.frame, 1.1, 0.14, 0.1, gx, yy, WZ + 0.05);
     }
-    rb.tube(mats.cableBlack, [[gx + 0.3, F + gh + gr + 0.25, gz], [gx + 1.0, F + gh, gz + 0.5], [gx + 1.6, F + 4.0, gz + 1.4], [cx - 0.65, F + 3.65, cz]], 0.03, 10, 5);
+    // the purge line: a hose from the regulator's outlet down beside the cylinder, over the back of
+    // the cart's upper shelf to the vent valve on the back of the turbo pump
+    const ry = F + gh + gr + 0.25;
+    rb.cyl(mats.brass, 0.04, 0.04, 0.08, 8, gx + 0.29, ry, gz, [0, 0, Math.PI / 2]);
+    const outlet = addPort(group, 'gas-regulator:outlet', [gx + 0.33, ry, gz], [1, 0, 0], { kind: 'hose' });
+    rb.cyl(mats.brass, 0.06, 0.06, 0.1, 8, cx + 0.3, F + 3.55, cz - 0.45, [Math.PI / 2, 0, 0]);
+    const vent = addPort(group, 'turbo:vent', [cx + 0.3, F + 3.55, cz - 0.5], [0, 0, -1], { kind: 'hose' });
+    const shelfTop = F + 3.14;
+    rb.cable(mats.cableBlack, outlet, vent, {
+      radius: 0.03,
+      via: [[gx + 0.62, ry - 0.1, gz], [gx + 0.62, ry - 0.6, gz + 0.05], [gx + 0.62, shelfTop + 0.5, gz + 0.1],
+        [cx - 0.1, shelfTop + 0.12, cz - 0.72], [cx + 0.1, shelfTop + 0.033, cz - 0.7], [cx + 0.3, shelfTop + 0.033, cz - 0.7]],
+    }, mats.brass);
+    // the cart's mains lead: from the right-hand glands along the tray, down the wall, along the
+    // floor under the cart and up into the backing pump
+    {
+      const lane = lanes.blackDrop;
+      const gr = rightGlandX(lane.right);
+      const yl = onRungs(lane.r);
+      const a = gland('wall:gland-right-3', gr, yl, lane.r);
+      const px = cx + 0.2, wallZ = WZ + 0.06, skirtZ = WZ + 0.19;
+      rb.cable(mats.cableBlack, a, pumpPower, {
+        radius: lane.r, clipped: true,
+        via: [...intoTray(gr, lane, trayX1 - 0.05),
+          [px + 0.3, yl, lane.z], [px, yl, lane.z], [px, yl - 0.3, lane.z], [px, yl - 0.55, wallZ],
+          [px, yl - 0.9, wallZ], [px, F + 0.75, wallZ], [px, F + 0.6, skirtZ], [px, F + lane.r + 0.003, skirtZ],
+          [px, F + lane.r + 0.003, WZ + 0.6], [px, F + lane.r + 0.003, cz - 1.0], [px, F + 0.85, cz - 1.0]],
+      });
+    }
   }
 
   // --- A second optical table in the background (right) -----------------------------------------
@@ -928,7 +1039,29 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
       rb.box(mats.anodised, 0.38, 0.38, 0.1, px, top + 0.95, pz, [0, Math.PI / 4, 0]);
     }
     rb.box(mats.anodised, 0.5, 0.5, 0.5, x0 + 6.3, top + 0.55, z + 0.6);
-    rb.tube(mats.cableYellow, [[x0 + 6.3, top + 0.75, z + 0.85], [x0 + 6.0, top + 1.4, z + 1.6], [x0 + 3.0, top + 0.7, z + 1.9], [x0 + 1.0, top + 0.05, z + 1.4]], 0.035, 14, 5);
+    // a fibre from the launch to a fibre-coupled power meter at the front-left of the table
+    rb.box(mats.anodised, 0.5, 0.3, 0.4, x0 + 2.0, top + 0.15, z + 1.4);
+    rb.cyl(mats.steel, 0.03, 0.03, 0.05, 8, x0 + 6.3, top + 0.5, z + 0.875, [Math.PI / 2, 0, 0]);
+    rb.cyl(mats.steel, 0.03, 0.03, 0.05, 8, x0 + 2.275, top + 0.15, z + 1.4, [0, 0, Math.PI / 2]);
+    const launch = addPort(group, 'fibre-launch:fc', [x0 + 6.3, top + 0.5, z + 0.9], [0, 0, 1], { kind: 'fc' });
+    const meter = addPort(group, 'fibre-meter:fc', [x0 + 2.3, top + 0.15, z + 1.4], [1, 0, 0], { kind: 'fc' });
+    const fy = top + 0.035 + 0.003;
+    rb.cable(mats.cableYellow, launch, meter, {
+      radius: 0.035,
+      via: [[x0 + 6.3, top + 0.3, z + 1.3], [x0 + 6.3, fy, z + 1.4], [x0 + 5.9, fy, z + 1.4], [x0 + 3.0, fy, z + 1.4]],
+    }, mats.steel);
+    // a small test chamber pumped by the turbo cart: a pot on a stand, with a side port and a viewport
+    const tcx = x0 + 0.8, tcz = z + 0.1, tcy = top + 0.5;
+    rb.cyl(mats.anodised, 0.16, 0.2, 0.15, 10, tcx, top + 0.075, tcz);
+    rb.cyl(mats.steel, 0.3, 0.3, 0.6, 10, tcx, tcy, tcz);
+    rb.cyl(mats.steel, 0.36, 0.36, 0.06, 10, tcx, tcy + 0.33, tcz);
+    rb.cyl(mats.steel, 0.12, 0.12, 0.2, 10, tcx - 0.38, tcy, tcz, [0, 0, Math.PI / 2]);
+    rb.cyl(mats.steel, 0.2, 0.2, 0.05, 12, tcx - 0.495, tcy, tcz, [0, 0, Math.PI / 2]);
+    const chamberPort = addPort(group, 'test-chamber:port', [tcx - 0.52, tcy, tcz], [-1, 0, 0], { kind: 'flange' });
+    rb.cable(mats.cableSteel, turboInlet, chamberPort, {
+      radius: 0.12, radial: 6, rigid: true,
+      via: [[12.1, 0.75, WZ + 2.4], [12.1, 0.95, WZ + 2.6], [12.5, 0.95, tcz], [12.9, tcy, tcz]],
+    }, mats.steel);
     // a black curtain rail over it (laser enclosure)
     rb.box(mats.tray, w, 0.1, 0.1, cx, 7.0, z + d / 2);
     rb.box(mats.tray, 0.1, 0.1, d, x0, 7.0, z);
@@ -967,6 +1100,7 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     (ceilingMats.has(mat) ? ceilingGroup : group).add(mesh);
   }
   for (const obj of rb.extraMeshes) group.add(obj);
+  for (const marker of rb.cableMarkers) group.add(marker);
   group.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
 
   group.userData.lab = lab;
