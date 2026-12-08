@@ -5,7 +5,7 @@
 // so the visitor sees what the robot is talking about. The scripts are in robot_script.js.
 import * as THREE from 'three';
 import { LAB_ROBOT_FOR } from '../shared/lab_robots.js';
-import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, shelfMenu, travelPose } from '../shared/robot_shelf.js';
+import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
 import { ROBOT_GUIDES } from './robot_script.js';
 import { clickPreset, dockPanel, el, flyTo, onUpdate, setControl, telemetry } from './core.js';
@@ -76,6 +76,69 @@ export function benchLayout(sceneApp, exclude = null) {
     obstacles.push({ box, pts, key: Boolean(keyName) || box.max.y > 3.0, name: keyName || root.name || o.name || 'object' });
   }
   return { table, obstacles };
+}
+
+/**
+ * What a robot travelling between the dock and the bench must keep out of: the boxes ({ min, max,
+ * name }) of every shown mesh of the scene, the chamber, the monitor, the sign, the props on the
+ * table and the room's furniture, but not the table top, the floor, walls and ceiling (wider than
+ * 12), the light of the beams (additive glows), nor what is in `exclude` (the dock, the robot).
+ */
+export function travelSolids(sceneApp, exclude = []) {
+  const scene = sceneApp.scene;
+  scene.updateMatrixWorld(true);
+  const skip = new Set();
+  for (const root of exclude) if (root) root.traverse((o) => skip.add(o));
+  const solids = [];
+  scene.traverse((o) => {
+    if (!o.isMesh || skip.has(o) || !shownInScene(o)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (mats.every(m => m && (m.blending === THREE.AdditiveBlending || (m.transparent && m.opacity < 0.3)))) return;
+    const box = new THREE.Box3().setFromObject(o);
+    if (box.isEmpty() || ![box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z].every(Number.isFinite)) return;
+    if (box.max.x - box.min.x > 12 || box.max.z - box.min.z > 12) return;   // table top, floor, walls, ceiling
+    if (box.max.y < 0.22) return;   // flat on the table (cables lying on it, base plates), or under it: stepped over
+    const root = topAncestor(o, scene);
+    solids.push({ min: box.min.toArray(), max: box.max.toArray(), name: [o.name, o.parent && o.parent.name, root.name].filter(Boolean).join('<') || ('mesh@' + box.getCenter(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join(',')) });
+  });
+  return solids;
+}
+
+/**
+ * A robot's shape at scale 1 for its journeys: its body, a box from x0 to x1 and z0 to z1 (along
+ * its own x and z) and of height `height` with the rotors folded away; and the rotors when out, a thin
+ * slab of half-width rotorR from rotorY0 to rotorY1 (all relative to its feet).
+ */
+export function robotSize(robot) {
+  const keep = { pos: robot.position.clone(), rot: robot.rotation.clone(), scale: robot.scale.clone(), rotors: robot.userData.state.rotors || 0 };
+  const parent = robot.parent;
+  if (parent) parent.remove(robot);
+  robot.position.set(0, 0, 0); robot.rotation.set(0, 0, 0); robot.scale.setScalar(1);
+  const rig = robot.userData.rotorRig || null;
+  const inRig = (o) => { for (let p = o; p; p = p.parent) if (p === rig) return true; return false; };
+  const v = new THREE.Vector3();
+  const each = (want, fn) => robot.traverse((o) => {
+    if (!o.isMesh || !shownInScene(o) || want !== inRig(o)) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 2) fn(v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+  });
+  robot.userData.state.rotors = 0;
+  robot.userData.tick(0);
+  robot.updateMatrixWorld(true);
+  const out = { x0: 0, x1: 0, z0: 0, z1: 0, height: 0, rotorR: 0, rotorY0: Infinity, rotorY1: -Infinity };
+  each(false, (p) => { out.x0 = Math.min(out.x0, p.x); out.x1 = Math.max(out.x1, p.x); out.z0 = Math.min(out.z0, p.z); out.z1 = Math.max(out.z1, p.z); out.height = Math.max(out.height, p.y); });
+  if (rig) {
+    robot.userData.state.rotors = 1;
+    robot.userData.tick(0);
+    robot.updateMatrixWorld(true);
+    each(true, (p) => { out.rotorR = Math.max(out.rotorR, Math.hypot(p.x, p.z)); out.rotorY0 = Math.min(out.rotorY0, p.y); out.rotorY1 = Math.max(out.rotorY1, p.y); });
+  }
+  if (!Number.isFinite(out.rotorY0)) { out.rotorY0 = 0; out.rotorY1 = 0; }
+  robot.userData.state.rotors = keep.rotors;
+  robot.userData.tick(0);
+  robot.position.copy(keep.pos); robot.rotation.copy(keep.rot); robot.scale.copy(keep.scale);
+  if (parent) parent.add(robot);
+  return out;
 }
 
 /** Puts `robot` at `spot` ({ x, z, yaw, scale }) and returns its bounding box. */
@@ -171,7 +234,7 @@ export function chooseSpot(robot, spots, layout, bench) {
 }
 
 /* ---------------------------------------------------------------------------------------------
- * The show: the journey from the shelf, the job, and the speech bubble
+ * The show: the journey from the dock, the job, and the speech bubble
  * ------------------------------------------------------------------------------------------- */
 
 const ACTION_S = { tweak: 4.6, lower: 4.4, rf: 4.2, walk: 4.6, tones: 3.0, slm: 5.0 };
@@ -181,82 +244,73 @@ const LANDING_S = 1.6;
 const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
 const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u;
 
-/** How long an opening line stays up before it moves on by itself: time to read it, at least. */
-export function readingSeconds(text) {
-  return 3.5 + 0.06 * String(text || '').length;
-}
-
 /**
- * The robot's opening lines (hello, the line said during its job, the invitation) and what moves
- * them on. A line moves on by itself only once it has been up long enough to read and the motion
- * that goes with it is over, and only while it is the newest line; the visitor can step forward at
- * any time (which finishes the motion of the line being left) and back to an earlier line (which
- * shows it again without replaying anything, and holds the lines until they step forward again).
- *   lines   [{ key, text, motion }]: motion in seconds, started when the line is first reached
- * update(t), forward(t) and back(t) return the events for the caller: 'begin:<key>' when a line's
- * motion should start, 'finish:<key>' when it should be cut short.
+ * The robot's opening lines (hello, the line said during its job, the invitation). They move on
+ * only when the visitor clicks → (or presses the arrow key), never by themselves, and ← shows an
+ * earlier line again. What the robot does (landing, its job) runs on its own clock, whichever
+ * line is on show.
+ *   lines   [{ key, text }]
  */
 export class OpeningSequence {
   constructor(lines) {
     this.lines = lines;
     this.index = -1;
-    this.reached = -1;
-    this.shownAt = 0;
-    this.motionEnds = lines.map(() => null);
   }
 
   get key() { return this.index >= 0 ? this.lines[this.index].key : null; }
 
-  _reach(i, t, events) {
-    if (i > this.reached) {
-      this.reached = i;
-      this.motionEnds[i] = t + (this.lines[i].motion || 0);
-      if (this.lines[i].motion) events.push(`begin:${this.lines[i].key}`);
-    }
-    this.index = i;
-    this.shownAt = t;
-    return events;
+  start() { this.index = 0; return this.key; }
+
+  /** Shows line `i` (as when the job is replayed). */
+  show(i) { this.index = Math.max(0, Math.min(this.lines.length - 1, i)); return this.key; }
+
+  forward() { if (this.index < this.lines.length - 1) this.index += 1; return this.key; }
+
+  back() { if (this.index > 0) this.index -= 1; return this.key; }
+}
+
+// After a parachute landing: the canopy comes down behind the robot and collapses (to FOLD_S),
+// lies there a moment, then is reeled back into the pack on its back (from REEL_S to PARACHUTE_S)
+const FOLD_S = 1.1;
+const REEL_S = 1.6;
+const PARACHUTE_S = 2.9;
+const CANOPY_LINES = 6;
+
+/** Strings rope `mesh` (a unit-high cylinder) between two points of its parent. */
+function stringRope(mesh, a, b) {
+  const d = b.clone().sub(a);
+  const len = Math.max(1e-4, d.length());
+  mesh.position.copy(a).addScaledVector(d, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.multiplyScalar(1 / len));
+  mesh.scale.set(1, len, 1);
+}
+
+/**
+ * The parachute's pose after landing, at time w (s) since touch-down, in the robot's own frame:
+ * { pos, tilt, flat, size, spin } of the canopy (tilt about the robot's x, so that it lies behind it).
+ */
+export function parachutePose(w, height, pack) {
+  const up = new THREE.Vector3(0, height + 1.1, 0);
+  const down = new THREE.Vector3(0, 0.14, -1.35);   // on the table, behind the robot
+  const bag = new THREE.Vector3(...pack);
+  if (w < FOLD_S) {
+    const k = smooth(w / FOLD_S);
+    const pos = up.clone().lerp(down, k);
+    pos.y += 0.35 * Math.sin(Math.PI * k);   // it billows once as it goes
+    return { pos, tilt: -1.25 * k, flat: 0.55 - 0.43 * k, size: 1 - 0.15 * k, spin: 0 };
   }
-
-  start(t) { this.index = -1; this.reached = -1; this.motionEnds = this.lines.map(() => null); return this._reach(0, t, []); }
-
-  /** Jumps straight to line `i` (as when the job is replayed), starting its motion again. */
-  replay(i, t) {
-    this.reached = i - 1;
-    return this._reach(i, t, []);
+  if (w < REEL_S) {
+    const k = (w - FOLD_S) / (REEL_S - FOLD_S);
+    return { pos: down.clone(), tilt: -1.25, flat: 0.12 + 0.02 * Math.sin(6 * Math.PI * k), size: 0.85, spin: 0 };
   }
-
-  /** The motion of the line on show is still running at time t */
-  moving(t) { return this.index >= 0 && this.motionEnds[this.index] !== null && t < this.motionEnds[this.index]; }
-
-  ready(t) {
-    const line = this.lines[this.index];
-    return this.index === this.reached && this.index < this.lines.length - 1
-      && t - this.shownAt >= readingSeconds(line.text) && !this.moving(t);
-  }
-
-  update(t) { return this.ready(t) ? this._reach(this.index + 1, t, []) : []; }
-
-  forward(t) {
-    if (this.index >= this.lines.length - 1) return [];
-    const events = [];
-    if (this.index === this.reached && this.moving(t)) {
-      events.push(`finish:${this.lines[this.index].key}`);
-      this.motionEnds[this.index] = t;
-    }
-    return this._reach(this.index + 1, t, events);
-  }
-
-  back(t) {
-    if (this.index <= 0) return [];
-    this.index -= 1;
-    this.shownAt = t;
-    return [];
-  }
+  const k = smooth((w - REEL_S) / (PARACHUTE_S - REEL_S));
+  const pos = down.clone().lerp(bag, k);
+  pos.y += 0.5 * Math.sin(Math.PI * k);   // up over its back, and in
+  return { pos, tilt: -1.25 * (1 - k), flat: 0.12, size: Math.max(0.02, 0.85 * (1 - k)), spin: 5 * Math.PI * k };
 }
 
 /** Throw-away props of a journey (parachute, crane cables), as children of the robot. */
-function travelProps(kind, height) {
+function travelProps(kind, height, pack = null) {
   const g = new THREE.Group();
   if (kind === 'parachute') {
     const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2),
@@ -266,16 +320,27 @@ function travelProps(kind, height) {
     canopy.name = 'canopy';
     g.add(canopy);
     const line = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.6 });
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      const top = new THREE.Vector3(0.9 * Math.cos(a), height + 1.1, 0.9 * Math.sin(a));
-      const bottom = new THREE.Vector3(0, height * 0.75, 0);
-      const dir = top.clone().sub(bottom);
-      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, dir.length(), 4), line);
-      rope.position.copy(bottom).addScaledVector(dir, 0.5);
-      rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    const ropes = [];
+    for (let k = 0; k < CANOPY_LINES; k++) {
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1, 4), line);
+      rope.name = 'canopy-line';
       g.add(rope);
+      ropes.push(rope);
     }
+    const harness = new THREE.Vector3(...(pack || [0, height * 0.75, 0]));
+    const rim = new THREE.Vector3();
+    g.userData.layout = (pose) => {
+      canopy.position.copy(pose.pos);
+      canopy.rotation.set(pose.tilt, pose.spin, 0, 'YXZ');
+      canopy.scale.set(pose.size, pose.flat * pose.size, pose.size);
+      canopy.updateMatrix();
+      ropes.forEach((rope, k) => {
+        const a = (k / CANOPY_LINES) * Math.PI * 2;
+        rim.set(0.9 * Math.cos(a), 0, 0.9 * Math.sin(a)).applyMatrix4(canopy.matrix);
+        stringRope(rope, harness, rim);
+      });
+    };
+    g.userData.layout({ pos: new THREE.Vector3(0, height + 1.1, 0), tilt: 0, flat: 0.55, size: 1, spin: 0 });
   } else if (kind === 'crane') {
     const mat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.6, roughness: 0.4 });
     for (const x of [-1.15, 1.15]) {
@@ -290,14 +355,15 @@ function travelProps(kind, height) {
   return g;
 }
 
-/** Magnus's cable, strung from where he starts to where he is going, sagging a little. */
-function threadCable(from, to) {
-  const a = new THREE.Vector3(...from.pos).add(new THREE.Vector3(0, 0.3 * from.scale, 0));
-  const b = new THREE.Vector3(...to.pos).add(new THREE.Vector3(0, 0.3 * to.scale, 0));
-  const mid = a.clone().lerp(b, 0.5);
-  mid.y -= 0.12 * a.distanceTo(b);
-  const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.02, 5, false),
+/** Magnus's cable, strung along his route from where he starts to where he is going. */
+function threadCable(kind, from, to, route) {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) {
+    const p = travelPose(kind, from, to, i / 40, route);
+    pts.push(new THREE.Vector3(...p.pos).add(new THREE.Vector3(0, 0.3 * p.scale, 0)));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.02, 5, false),
     new THREE.MeshStandardMaterial({ color: 0x12151a, roughness: 0.6 }));
   mesh.name = 'thread-cable';
   return mesh;
@@ -349,13 +415,13 @@ export function attach(lab) {
   const sceneApp = lab.sceneApp;
   const state = {
     robot: null, spot: null, report: null, phase: 'away', step: -1, open: false,
-    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, opening: null,
+    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null,
   };
   const now = () => (window.performance ? window.performance.now() : Date.now()) / 1000;
   const opening = guide ? new OpeningSequence([
-    { key: 'hello', text: guide.hello, motion: LANDING_S },
-    { key: 'job', text: guide.action.line, motion: ACTION_S[guide.action.kind] },
-    { key: 'invite', text: guide.invite, motion: 0 },
+    { key: 'hello', text: guide.hello },
+    { key: 'job', text: guide.action.line },
+    { key: 'invite', text: guide.invite },
   ]) : null;
   state.opening = opening;
 
@@ -369,8 +435,8 @@ export function attach(lab) {
   function setStatus() {
     if (!guide) { status.textContent = 'This lab has no robot guide.'; return; }
     const out = state.robot && state.phase !== 'travel-out';
-    if (!state.robot) status.textContent = `${guide.name} is on the robot shelf. Call ${guide.name} (or click ${guide.name} on the shelf) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
-    else if (!out) status.textContent = `${guide.name} is on the way back to the shelf.`;
+    if (!state.robot) status.textContent = `${guide.name} is on the LEVIBOTS dock. Call ${guide.name} (or click ${guide.name} on the dock) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
+    else if (!out) status.textContent = `${guide.name} is on the way back to the LEVIBOTS dock.`;
     else status.textContent = `${guide.name} is on the bench${state.report && !state.report.ok ? ` (the usual spots are taken: ${state.report.reason})` : ''}. Use ← → in the speech bubble, or Esc to close it.`;
     callBtn.textContent = out ? `Send ${guide.name} home` : `Call ${guide.name}`;
     jobBtn.disabled = !out || state.phase === 'travel-in';
@@ -438,13 +504,19 @@ export function attach(lab) {
       next.textContent = state.step === steps.length - 1 ? 'Finish' : 'Next →';
       next.title = '';
     } else if (state.mode === 'bye') {
+      // the end of the tutorial: the farewell, and the way home
       setText(say, guide.farewell);
-      next.textContent = 'Start again';
-      skip.textContent = 'Back to the shelf';
+      back.textContent = '←';
+      back.title = 'Back to the last step';
+      back.style.display = '';
+      skip.textContent = 'Start again';
       skip.style.display = '';
+      next.textContent = 'Back to the dock';
+      next.title = `${guide.name} flies back to the LEVIBOTS dock`;
     } else if (state.mode === 'later') {
       setText(say, `No rush! Press Tutorial in the Robot guide panel whenever you like. I’ll be right here.`);
-      next.style.display = 'none';
+      next.textContent = 'OK';
+      next.title = '';
     }
   }
 
@@ -479,34 +551,31 @@ export function attach(lab) {
     poseRobot();
   }
 
-  /* --- the opening lines --- */
-  function handleEvents(events) {
-    for (const ev of events) {
-      if (ev === 'begin:job') startJobMotion();
-      else if (ev === 'finish:job') finishJobMotion();
-    }
-  }
+  /* --- the opening lines: they move on only when the visitor clicks (or presses an arrow key) --- */
   function showOpening() {
     if (opening && opening.key) showBubble(opening.key);
   }
-  function openingForward() { handleEvents(opening.forward(now())); showOpening(); }
-  function openingBack() { opening.back(now()); showOpening(); }
+  function openingForward() { opening.forward(); showOpening(); }
+  function openingBack() { opening.back(); showOpening(); }
+  function finishTutorial() { flyTo('bench'); showBubble('bye'); }
 
   next.addEventListener('click', () => {
     if (state.mode === 'hello' || state.mode === 'job') openingForward();
     else if (state.mode === 'invite') goStep(0);
     else if (state.mode === 'step') {
       if (state.step < guide.steps.length - 1) goStep(state.step + 1);
-      else { flyTo('bench'); showBubble('bye'); }
-    } else if (state.mode === 'bye') goStep(0);
+      else finishTutorial();   // Finish
+    } else if (state.mode === 'bye') sendHome();   // back to the dock
+    else if (state.mode === 'later') closeBubble();
   });
   back.addEventListener('click', () => {
     if (OPENING_MODES.includes(state.mode)) openingBack();
     else if (state.mode === 'step' && state.step > 0) goStep(state.step - 1);
+    else if (state.mode === 'bye') goStep(guide.steps.length - 1);
   });
   skip.addEventListener('click', () => {
-    if (state.mode === 'invite') { showBubble('later'); window.setTimeout(() => { if (state.mode === 'later') closeBubble(); }, 4500); }
-    else if (state.mode === 'bye') sendHome();   // the tutorial is over: back to the shelf
+    if (state.mode === 'invite') showBubble('later');
+    else if (state.mode === 'bye') goStep(0);   // start again
     else closeBubble();
   });
 
@@ -634,7 +703,7 @@ export function attach(lab) {
     }
   }
 
-  /* --- journeys between the shelf and the table --- */
+  /* --- journeys between the dock and the table --- */
   function clearProps() {
     if (state.props) { if (state.props.parent) state.props.parent.remove(state.props); disposeTree(state.props); state.props = null; }
     if (state.cable) { if (state.cable.parent) state.cable.parent.remove(state.cable); disposeTree(state.cable); state.cable = null; }
@@ -642,16 +711,19 @@ export function attach(lab) {
   function startTravel(dir, from, to) {
     clearProps();
     const kind = guide.entrance;
-    state.travel = { dir, kind, from, to, t0: now(), T: TRAVEL_S[kind] };
-    state.props = travelProps(kind, state.robot.userData.height);
+    // round the monitor, the chamber and everything else in the way (see planRoute)
+    if (!state.size) state.size = robotSize(state.robot);
+    const route = planRoute(kind, from, to, travelSolids(sceneApp, [shelf, state.robot]), state.size);
+    state.travel = { dir, kind, from, to, route, t0: now(), T: TRAVEL_S[kind] };
+    state.props = travelProps(kind, state.robot.userData.height, state.robot.userData.backpack || null);
     state.robot.add(state.props);
-    if (kind === 'thread') { state.cable = threadCable(from, to); sceneApp.scene.add(state.cable); }
+    if (kind === 'thread') { state.cable = threadCable(kind, from, to, route); sceneApp.scene.add(state.cable); }
     state.phase = dir === 'in' ? 'travel-in' : 'travel-out';
   }
   function travelFrame(t) {
     const tr = state.travel;
     const u = (t - tr.t0) / tr.T;
-    const pose = travelPose(tr.kind, tr.from, tr.to, u);
+    const pose = travelPose(tr.kind, tr.from, tr.to, u, tr.route);
     const robot = state.robot;
     const rs = robot.userData.state;
     robot.position.fromArray(pose.pos);
@@ -675,7 +747,8 @@ export function attach(lab) {
     state.phase = 'landed';
     state.landedAt = t;
     if (state.cable) { sceneApp.scene.remove(state.cable); disposeTree(state.cable); state.cable = null; }
-    handleEvents(opening.start(t));
+    opening.start();
+    state.jobDue = true;   // the job starts once the landing is over, whatever is on show
     showOpening();
     setStatus();
   }
@@ -683,9 +756,16 @@ export function attach(lab) {
     // the parachute folds and the crane cables go back up while the robot says hello
     const v = (t - state.landedAt) / LANDING_S;
     if (state.props) {
-      if (guide.entrance === 'parachute') state.props.scale.set(1, Math.max(0.02, 1 - v), 1);
-      else state.props.position.y += 0.08;
-      if (v >= 1) clearProps();
+      if (guide.entrance === 'parachute') {
+        // down behind the robot, a moment on the table, then reeled into its pack
+        const w = t - state.landedAt;
+        state.props.scale.setScalar(1);
+        state.props.userData.layout(parachutePose(w, state.robot.userData.height, state.robot.userData.backpack || [0, state.robot.userData.height * 0.75, 0]));
+        if (w >= PARACHUTE_S) clearProps();
+      } else {
+        state.props.position.y += 0.08;
+        if (v >= 1) clearProps();
+      }
     }
     const rs = state.robot.userData.state;
     rs.rotors = 0;
@@ -707,7 +787,7 @@ export function attach(lab) {
     setStatus();
   }
 
-  /* --- every frame: the shelf idles, and the robot that is out does what it is doing --- */
+  /* --- every frame: the dock idles, and the robot that is out does what it is doing --- */
   function frame() {
     state.raf = 0;
     const t = now();
@@ -716,12 +796,9 @@ export function attach(lab) {
     if (robot) {
       if (state.travel) travelFrame(t);
       else {
-        if (state.phase === 'landed' && t - state.landedAt < LANDING_S + 0.1) landingFrame(t);
+        if (state.phase === 'landed' && (state.props || t - state.landedAt < LANDING_S + 0.1)) landingFrame(t);
+        if (state.jobDue && t - state.landedAt >= (guide.entrance === 'parachute' ? PARACHUTE_S : LANDING_S)) { state.jobDue = false; startJobMotion(); }
         if (state.jobT0 !== null) jobFrame(t);
-        if (OPENING_MODES.includes(state.mode)) {
-          const events = opening.update(t);
-          if (events.length || opening.key !== state.mode) { handleEvents(events); showOpening(); }
-        }
       }
       if (state.robot) state.robot.userData.tick(t);
       placeBubble();
@@ -749,6 +826,7 @@ export function attach(lab) {
     robot.scale.setScalar(from.scale);
     if (guide.robot === 'spiderBot') robot.userData.state.walk = 0;
     state.jobT0 = null;
+    state.jobDue = false;
     closeBubble();
     flyTo('bench');
     startTravel('in', from, { pos: [spot.x, 0, spot.z], yaw: spot.yaw || 0, scale: spot.scale || 1 });
@@ -758,6 +836,7 @@ export function attach(lab) {
   function sendHome() {
     if (!state.robot || state.phase === 'travel-out' || !shelf) return;
     finishJobMotion();
+    state.jobDue = false;
     closeBubble();
     const rs = state.robot.userData.state;
     if (guide.robot === 'twinToneBot') rs.beams = 0;
@@ -768,12 +847,15 @@ export function attach(lab) {
   callBtn.addEventListener('click', () => (state.robot && state.phase !== 'travel-out' ? sendHome() : call()));
   jobBtn.addEventListener('click', () => {
     if (!state.robot || state.travel) return;
-    handleEvents(opening.replay(1, now()));
+    finishJobMotion();
+    startJobMotion();
+    opening.show(1);
     showOpening();
   });
   tutBtn.addEventListener('click', () => { if (state.robot && !state.travel) goStep(0); });
 
-  /* --- the robot dock: clicking it (or 'Meet the lab robots' in the Labs menu) flies the camera to
+  /* --- the LEVIBOTS dock: clicking it (or 'Meet the LEVIBOTS' in the Labs menu, or 'LEVIBOTS dock' in
+   * the Go to menu) flies the camera to
    * the dock and opens a character select, one card per robot; the arrow keys or a click move the
    * highlight (the highlighted robot does a little flourish on its tier), Enter or the button visits
    * that robot's lab with it as the guide (or calls this lab's robot to the bench), and Escape or
@@ -782,9 +864,9 @@ export function attach(lab) {
   const select = { open: false, index: 0, cards: [] };
   const menu = el('div', 'ux-dock-select');
   menu.setAttribute('role', 'dialog');
-  menu.setAttribute('aria-label', 'Lab Robots: choose a robot');
+  menu.setAttribute('aria-label', 'LEVIBOTS: choose a robot');
   const menuHead = el('div', 'ux-dock-head');
-  menuHead.append(el('span', 'ux-dock-title', 'Lab Robots'), el('span', 'ux-dock-hint', '← → choose · Enter go · Esc back'));
+  menuHead.append(el('span', 'ux-dock-title', 'LEVIBOTS'), el('span', 'ux-dock-hint', '← → choose · Enter go · Esc back'));
   const cardRow = el('div', 'ux-dock-cards');
   cardRow.setAttribute('role', 'listbox');
   const menuFoot = el('div', 'ux-dock-foot');
@@ -880,6 +962,11 @@ export function attach(lab) {
     if (handled) { ev.preventDefault(); ev.stopPropagation(); }
   }, true);
   window.addEventListener('levisim:open-robot-dock', () => openRobotDock(lab.key));
+  // a place of the toolbar's Go to menu (shared/lab_common.js reads window.levisimPlaces when it opens)
+  if (shelf) {
+    window.levisimPlaces = (window.levisimPlaces || []).filter(p => p.id !== 'levibots');
+    window.levisimPlaces.push({ id: 'levibots', label: 'LEVIBOTS dock', order: 60, run: () => openRobotDock(lab.key) });
+  }
 
   if (shelf) {
     const diegetic = sceneApp.diegetic;
@@ -887,8 +974,8 @@ export function attach(lab) {
     if (frameObj && diegetic && typeof diegetic.register === 'function') {
       diegetic.register({
         object: frameObj,
-        title: 'Lab Robots',
-        hint: 'Click to meet the lab robots',
+        title: 'LEVIBOTS',
+        hint: 'Click to meet the levibots',
         getValue: () => `${Object.values(shelf.userData.slots).filter(sl => sl.docked).length} on the dock`,
         onClick: () => openRobotDock(lab.key),
       });
@@ -899,7 +986,7 @@ export function attach(lab) {
         object: slot.robot,
         title: name,
         hint: slotLab === lab.key ? `Click to meet ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to meet`,
-        getValue: () => (slot.docked ? 'On the robot dock' : 'Out guiding'),
+        getValue: () => (slot.docked ? 'On the LEVIBOTS dock' : 'Out guiding'),
         highlightRing: slot.ring,
         onClick: () => openRobotDock(slotLab),
       };
@@ -933,7 +1020,7 @@ export function attach(lab) {
 
   return {
     guide, state, shelf, opening, call, sendHome, goStep, openRobotDock, closeRobotDock, selectTarget, select, menu, bubble,
-    /** called by the Tools box when the panel is hidden: the robot goes back to the shelf */
+    /** called by the Tools box when the panel is hidden: the robot goes back to the dock */
     setOn(on) { if (!on) { state.shown = false; sendHome(); } },
     /** called by the Tools box whenever the panel is shown: the robot comes when it was hidden before */
     shown() {

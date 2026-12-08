@@ -1,5 +1,5 @@
 /**
- * The robot shelf: a free-standing dock, 'Lab Robots', in the right-hand corner of the lab room where
+ * The robot shelf: a free-standing dock, LEVIBOTS, in the right-hand corner of the lab room where
  * the six lab robots (shared/lab_robots.js) stand when they are not guiding, two to a tier. It is in every lab
  * whenever the page is open; the Robot guide (ux/robot.js) takes the lab's own robot from it and
  * puts it back. Its place was chosen with ray tests from the bench camera of every lab (see
@@ -176,7 +176,7 @@ export function setRobotShadows(robot, on) {
  * ------------------------------------------------------------------------------------------- */
 
 /** What the sign on top of the dock says */
-export const SIGN_TEXT = 'Lab Robots';
+export const SIGN_TEXT = 'LEVIBOTS';
 
 function signTexture() {
   if (typeof document === 'undefined') return null;
@@ -189,7 +189,8 @@ function signTexture() {
   ctx.fillRect(0, 0, 256, 48);
   ctx.fillStyle = '#ffd24a';
   for (let i = -2; i < 18; i++) { ctx.beginPath(); ctx.moveTo(i * 16, 48); ctx.lineTo(i * 16 + 8, 48); ctx.lineTo(i * 16 + 20, 40); ctx.lineTo(i * 16 + 12, 40); ctx.fill(); }
-  ctx.font = '700 22px Arial, Helvetica, sans-serif';
+  ctx.font = '800 24px Arial, Helvetica, sans-serif';
+  if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#e8eef8';
@@ -243,7 +244,9 @@ export function createRobotShelf(mats = {}) {
   // the sign on top
   const signTex = signTexture();
   const signMat = new THREE.MeshStandardMaterial({ color: signTex ? 0xffffff : 0x0b1018, map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: signTex ? 0.55 : 0, roughness: 0.6 });
-  addFrame(new THREE.BoxGeometry(W * 0.9, W * 0.9 * 48 / 256 * 1.15, 0.05), signMat, 0, top + 0.06 + W * 0.9 * 48 / 256 * 0.575, D / 2 - 0.1);
+  // the name on the front face only (+z, the dock's front): the back, edges and top are plain
+  const sign = addFrame(new THREE.BoxGeometry(W * 0.9, W * 0.9 * 48 / 256 * 1.15, 0.05), [frame, frame, frame, frame, signMat, frame], 0, top + 0.06 + W * 0.9 * 48 / 256 * 0.575, D / 2 - 0.1);
+  sign.name = 'dock-sign';
 
   const slots = {};
   const tmp = new THREE.Box3();
@@ -359,7 +362,7 @@ const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) 
  * Where a robot is at fraction `u` (0 to 1) of a journey from `from` to `to` ({ pos, yaw, scale }),
  * travelling as `kind`: { pos, yaw, roll, scale, rotors, canopy, cables, cable, jiggle, flap, walk }.
  * Every robot flies on its little rotors: they unfold over the first eighth of the journey, spin
- * on the way, and fold away over the last eighth (rotors, 0 to 1). The way it travels keeps its
+ * on the way, and fold away as it comes in to land, before the last tenth (rotors, 0 to 1). The way it travels keeps its
  * character on top of that:
  *   parachute  a hop up from the start, then down under a canopy as well (Freida)
  *   crane      up on two cables to the ceiling, across, and down (Ali)
@@ -368,55 +371,151 @@ const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) 
  *   tunnel     an arc, with a quantum tunnel through the middle of it: gone, and back (Anti & Stokes)
  *   glide      a flapping glide (Nyx)
  */
-export function travelPose(kind, from, to, u) {
+export function travelPose(kind, from, to, u, route = null) {
   const t = Math.min(1, Math.max(0, u));
   const e = smooth(t);
   const [x0, y0, z0] = from.pos;
   const [x1, y1, z1] = to.pos;
-  const heading = Math.atan2(x1 - x0, z1 - z0);
-  const out = { pos: [lerp(x0, x1, e), lerp(y0, y1, e), lerp(z0, z1, e)], yaw: from.yaw, roll: 0,
-    scale: lerp(from.scale, to.scale, e), rotors: smooth(t / 0.125) * (1 - smooth((t - 0.875) / 0.125)),
+  const lift = (route && route.lift) || 0;
+  // the ground track: straight, or bent round an obstacle through route.via ([x, z]), a quadratic
+  // curve whose middle passes through via
+  const via = route && route.via;
+  const cx = via ? 2 * via[0] - (x0 + x1) / 2 : (x0 + x1) / 2;
+  const cz = via ? 2 * via[1] - (z0 + z1) / 2 : (z0 + z1) / 2;
+  const tx = (h) => (1 - h) * (1 - h) * x0 + 2 * (1 - h) * h * cx + h * h * x1;
+  const tz = (h) => (1 - h) * (1 - h) * z0 + 2 * (1 - h) * h * cz + h * h * z1;
+  const heading = Math.atan2(2 * (1 - e) * (cx - x0) + 2 * e * (x1 - cx), 2 * (1 - e) * (cz - z0) + 2 * e * (z1 - cz));
+  const out = { pos: [tx(e), lerp(y0, y1, e), tz(e)], yaw: from.yaw, roll: 0,
+    scale: lerp(from.scale, to.scale, e), rotors: smooth(t / 0.12) * (1 - smooth((t - 0.8) / 0.12)),
     canopy: 0, cables: false, cable: false, jiggle: 0, flap: 0, walk: 0 };
   // turn to face the way, and at the end the way the robot stands
   out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth(t / 0.2)), to.yaw, smooth((t - 0.8) / 0.2));
+  const arc = Math.sin(Math.PI * t);
   if (kind === 'parachute') {
-    const apex = Math.max(y0, y1) + 4.0;
+    const apex = Math.max(y0, y1) + 4.0 + lift;
     if (t < 0.35) {
       const k = t / 0.35;
       const h = 0.4 * smooth(k);
-      out.pos = [lerp(x0, x1, h), lerp(y0, apex, Math.sin(k * Math.PI / 2)), lerp(z0, z1, h)];
+      out.pos = [tx(h), lerp(y0, apex, Math.sin(k * Math.PI / 2)), tz(h)];
     } else {
       const k = (t - 0.35) / 0.65;
       const h = 0.4 + 0.6 * smooth(k);
-      out.pos = [lerp(x0, x1, h), lerp(apex, y1, smooth(k)), lerp(z0, z1, h)];
+      out.pos = [tx(h), lerp(apex, y1, smooth(k)), tz(h)];
       out.canopy = Math.min(1, (t - 0.35) / 0.06);
       out.roll = 0.12 * Math.sin(9 * t) * (1 - k);
     }
   } else if (kind === 'crane') {
-    const high = 6.5;
+    const high = 6.5 + lift;
     const h = smooth((t - 0.3) / 0.4);
     const y = t < 0.3 ? lerp(y0, high, smooth(t / 0.3)) : t < 0.7 ? high : lerp(high, y1, smooth((t - 0.7) / 0.3));
-    out.pos = [lerp(x0, x1, h), y, lerp(z0, z1, h)];
+    out.pos = [tx(h), y, tz(h)];
     out.cables = true;
+    // the rotors open only up high, for the crossing: the cables do the lifting and lowering
+    out.rotors = smooth((t - 0.22) / 0.1) * (1 - smooth((t - 0.62) / 0.1));
+    // a crane turns its load only up high: after the lift, and before it lowers it on to its place
+    out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t - 0.25) / 0.1)), to.yaw, smooth((t - 0.58) / 0.1));
   } else if (kind === 'jiggle') {
-    const arc = Math.sin(Math.PI * t);
-    out.pos[1] += 2.5 * arc;
+    out.pos[1] += (2.5 + lift) * arc;
     out.pos[0] += 0.07 * arc * Math.sin(41 * t);
     out.pos[2] += 0.07 * arc * Math.cos(37 * t);
     out.jiggle = 1;
   } else if (kind === 'thread') {
+    out.pos[1] += lift * arc;
+    // a spider walks any way it likes: it turns little by little, not on the spot
+    out.yaw = lerpAngle(from.yaw, to.yaw, e);
     out.cable = true;
     out.walk = 1;
   } else if (kind === 'tunnel') {
     // the arc of a flight, but through the middle of it they tunnel: gone, and back further on
-    out.pos[1] += 2.2 * Math.sin(Math.PI * t);
+    out.pos[1] += (2.2 + lift) * arc;
     const gone = smooth((t - 0.36) / 0.08) * (1 - smooth((t - 0.56) / 0.08));
     out.scale *= Math.max(0.001, 1 - gone);
     out.yaw += 4 * Math.PI * smooth((t - 0.36) / 0.28);
   } else if (kind === 'glide') {
-    out.pos[1] += 2.0 * Math.sin(Math.PI * t);
+    out.pos[1] += (2.0 + lift) * arc;
     out.flap = t < 0.85 ? 1 : 1 - smooth((t - 0.85) / 0.15);
     out.roll = 0.18 * Math.sin(2.6 * Math.PI * t) * (1 - e);
   }
   return out;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Routes round what is in the way. A journey is sampled, and at each sample the robot is a box:
+ * its footprint (wider while its rotors are out) times its height, at the scale it has there. A
+ * route is clear when no such box meets a solid of the room or the bench (boxes { min, max }; the
+ * caller leaves out the dock and the robot itself). The routes tried bend the ground track to one
+ * side or the other and lift the flight, cheapest first.
+ * ------------------------------------------------------------------------------------------- */
+
+const ROUTE_SAMPLES = 96;
+const ROUTE_MARGIN = 0.06;
+
+/**
+ * The boxes that a robot of shape `size` (see robotSize in ux/robot.js: its body, and its rotors
+ * when out) fills at a pose: [{ min, max }], the body's footprint turned with the robot.
+ */
+export function poseBoxes(pose, size) {
+  if (pose.scale < 0.05) return [];   // tunnelling: not there at all
+  const k = pose.scale, m = ROUTE_MARGIN;
+  const [x, y, z] = pose.pos;
+  const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const lx of [size.x0, size.x1]) for (const lz of [size.z0, size.z1]) {
+    const wx = c * lx + s * lz, wz = -s * lx + c * lz;   // turned by the robot's yaw
+    x0 = Math.min(x0, wx); x1 = Math.max(x1, wx); z0 = Math.min(z0, wz); z1 = Math.max(z1, wz);
+  }
+  const boxes = [{ min: [x + x0 * k - m, y, z + z0 * k - m], max: [x + x1 * k + m, y + size.height * k, z + z1 * k + m] }];
+  if (pose.rotors > 0.01 && size.rotorR > 0) {
+    const r = size.rotorR * (0.25 + 0.75 * pose.rotors) * k + m;   // the arms swing out as they unfold
+    boxes.push({ min: [x - r, y + size.rotorY0 * k - m, z - r], max: [x + r, y + size.rotorY1 * k + m, z + r] });
+  }
+  return boxes;
+}
+
+/** The solids that the robot meets at fraction u of the journey: [name, ...] (empty when clear). */
+export function routeHits(kind, from, to, route, solids, size, u) {
+  const hits = [];
+  for (const a of poseBoxes(travelPose(kind, from, to, u, route), size)) {
+    for (const b of solids) {
+      if (a.max[0] > b.min[0] && a.min[0] < b.max[0] && a.max[1] > b.min[1] && a.min[1] < b.max[1] && a.max[2] > b.min[2] && a.min[2] < b.max[2]) hits.push(b.name || 'solid');
+    }
+  }
+  return hits;
+}
+
+/** Every sample of the journey that meets a solid: [{ u, hits }] (the very ends are left out: the robot stands there). */
+export function journeyHits(kind, from, to, route, solids, size, { ends = 0.04 } = {}) {
+  const out = [];
+  for (let i = 0; i <= ROUTE_SAMPLES; i++) {
+    const u = i / ROUTE_SAMPLES;
+    if (u < ends || u > 1 - ends) continue;
+    const hits = routeHits(kind, from, to, route, solids, size, u);
+    if (hits.length) out.push({ u, hits });
+  }
+  return out;
+}
+
+/**
+ * The cheapest clear route of a journey: { via, lift, clear }. via is null for the straight track;
+ * when nothing tried is clear, the route that meets least is returned with clear = false.
+ */
+export function planRoute(kind, from, to, solids, size) {
+  const [x0, , z0] = from.pos;
+  const [x1, , z1] = to.pos;
+  const dx = x1 - x0, dz = z1 - z0;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = -dz / len, nz = dx / len;   // across the straight track
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+  const sides = [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6];
+  const lifts = kind === 'thread' ? [0, 0.5, 1] : [0, 1, 2, 3.5, 5];
+  const tries = [];
+  for (const d of sides) for (const lift of lifts) tries.push({ via: d ? [mx + d * nx, mz + d * nz] : null, lift, cost: Math.abs(d) + 1.2 * lift });
+  tries.sort((a, b) => a.cost - b.cost);
+  let best = null;
+  for (const tr of tries) {
+    const hits = journeyHits(kind, from, to, tr, solids, size);
+    if (!hits.length) return { via: tr.via, lift: tr.lift, clear: true };
+    if (!best || hits.length < best.n) best = { via: tr.via, lift: tr.lift, clear: false, n: hits.length };
+  }
+  return { via: best.via, lift: best.lift, clear: false };
 }
