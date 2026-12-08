@@ -199,6 +199,25 @@ def test_robot_next_button_is_legible_in_both_themes():
     assert 'color: var(--text-strong);' in rule
 
 
+def test_tool_panels_come_in_two_named_groups():
+    loader = _read('ux', 'loader.js')
+    assert "{ id: 'guides',  title: 'Guides & missions'," in loader
+    assert "{ id: 'explore', title: 'Explore & measure'," in loader
+    import re
+    groups = dict(re.findall(r"^  (\w+):\s+\{[^\n]*group: '(\w+)'", loader, re.M))
+    assert groups == {'tour': 'guides', 'robot': 'guides', 'missions': 'guides',
+                      'map': 'explore', 'compare': 'explore', 'listen': 'explore', 'palette': 'explore'}
+    assert ".ux-tools-group-title {" in _read('ux', 'ux.css')
+
+
+def test_robot_next_button_is_legible_in_both_themes():
+    css = _read('ux', 'ux.css')
+    rule = css.split('.ux-robot-nav .ux-btn.primary {')[1].split('}')[0]
+    # tinted over the bubble's own colour (light in the light theme), never the dark active fill
+    assert 'background: color-mix(in srgb, var(--robot-accent) 24%, var(--panel-solid' in rule
+    assert 'color: var(--text-strong);' in rule
+
+
 def test_dark_focus_lab_has_the_shared_chrome():
     app = _read('dark_focus_tweezer', 'app.js')
     assert "key: 'dark_focus_tweezer', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState," in app

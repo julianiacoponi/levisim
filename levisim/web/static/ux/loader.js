@@ -1,16 +1,24 @@
-// Loads the lab's tool panels (map, missions, compare, tour, palette, listen, robot) into the column
-// on the left of the window, with a Tools box at the top that shows or hides each panel and minimises
-// the whole column. An option with defaultShown: false is hidden for a visitor who has not chosen yet.
+// Loads the lab's tool panels (tour, robot, missions; map, compare, listen, palette) into the column
+// on the left of the window, with a Tools box at the top that shows or hides each panel, in two
+// groups, and minimises the whole column. An option with defaultShown: false is hidden for a visitor who has not chosen yet.
 import { dock, el } from './core.js';
 
+// The tool panels, in two groups: guides that lead the visitor through the lab (a tour, the robot,
+// missions to solve), and tools to explore the parameters and measure (a map of the operating
+// point, pinned curves to compare, the spectra as sound, a command palette).
+export const UX_GROUPS = [
+  { id: 'guides',  title: 'Guides & missions', hint: 'be shown round, or set a goal' },
+  { id: 'explore', title: 'Explore & measure', hint: 'map, compare, listen, command' },
+];
+
 export const UX_OPTIONS = {
-  map:      { title: 'Operating-point map', short: 'Map',      load: () => import('./map.js') },
-  missions: { title: 'Missions',            short: 'Missions', load: () => import('./missions.js') },
-  compare:  { title: 'Pin and compare',     short: 'Compare',  load: () => import('./compare.js') },
-  tour:     { title: 'Guided tour',         short: 'Tour',     load: () => import('./tour.js') },
-  palette:  { title: 'Command palette',     short: 'Commands', load: () => import('./palette.js') },
-  listen:   { title: 'Listen',              short: 'Listen',   load: () => import('./listen.js') },
-  robot:    { title: 'Robot guide',         short: 'Robot',    load: () => import('./robot.js'), defaultShown: false },
+  tour:     { title: 'Guided tour',         short: 'Tour',     group: 'guides',  load: () => import('./tour.js') },
+  robot:    { title: 'Robot guide',         short: 'Robot',    group: 'guides',  load: () => import('./robot.js'), defaultShown: false },
+  missions: { title: 'Missions',            short: 'Missions', group: 'guides',  load: () => import('./missions.js') },
+  map:      { title: 'Operating-point map', short: 'Map',      group: 'explore', load: () => import('./map.js') },
+  compare:  { title: 'Pin and compare',     short: 'Compare',  group: 'explore', load: () => import('./compare.js') },
+  listen:   { title: 'Listen',              short: 'Listen',   group: 'explore', load: () => import('./listen.js') },
+  palette:  { title: 'Command palette',     short: 'Commands', group: 'explore', load: () => import('./palette.js') },
 };
 
 /** The options shown to a visitor who has not chosen yet. */
@@ -55,8 +63,19 @@ function addTools(choice, attached) {
   const fold = el('button', 'ux-fold', '–');
   fold.type = 'button';
   head.append(title, hint, fold);
-  const grid = el('div', 'ux-tools-grid');
-  box.append(head, grid);
+  box.append(head);
+  // one labelled row of toggles per group
+  const grids = {};
+  for (const group of UX_GROUPS) {
+    const section = el('div', 'ux-tools-group');
+    section.dataset.group = group.id;
+    const label = el('div', 'ux-tools-group-title', group.title);
+    label.title = group.hint;
+    const grid = el('div', 'ux-tools-grid');
+    section.append(label, grid);
+    box.append(section);
+    grids[group.id] = grid;
+  }
 
   const toggles = {};
   const apply = () => {
@@ -88,7 +107,7 @@ function addTools(choice, attached) {
       apply();
     });
     toggles[name] = t;
-    grid.appendChild(t);
+    (grids[option.group] || grids[UX_GROUPS[0].id]).appendChild(t);
   }
   fold.addEventListener('click', () => {
     choice.minimised = !choice.minimised;
