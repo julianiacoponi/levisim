@@ -1,6 +1,6 @@
 /**
  * Photorealistic Three.js Darkroom Quantum Optics Lab scene for the
- * Free-Space Optical Tweezer Trap (levisim Trap / PRR 6, 2024 setup).
+ * Free-Space Optical Tweezer Trap (levisim Trap / Gosling 2024 setup).
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -248,7 +248,7 @@ export class FreeSpaceTweezerScene {
     this.coneRight.position.set(+0.25, Y, RAIL_Z);
     this.scene.add(this.coneRight);
 
-    // 4 Cylindrical Stainless-Steel Electrodes (PRR 6 setup_b geometry in transverse x-y plane)
+    // 4 Cylindrical Stainless-Steel Electrodes (Gosling 2024 setup_b geometry in transverse x-y plane)
     this.electrodeGroup = new THREE.Group();
     this.electrodeGroup.position.copy(focusCenter);
     const elecAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
@@ -448,7 +448,7 @@ export class FreeSpaceTweezerScene {
     this.diegetic.register({
       object: this.electrodeGroup,
       highlightRing: addRing(this.electrodeGroup, 0.72, [0, Math.PI / 2, 0]),
-      title: '4-Electrode Force Stage (PRR 6)',
+      title: '4-Electrode Force Stage (Gosling 2024)',
       hint: 'Drag to rotate directed noise angle ψ (flips Cxy sign!)',
       getValue: () => this.currentParams
         ? `ψ = ${this.currentParams.psi_deg >= 0 ? '+' : ''}${this.currentParams.psi_deg.toFixed(1)}° (β = ${this.currentParams.beta.toFixed(2)})`
@@ -478,11 +478,11 @@ export class FreeSpaceTweezerScene {
       onDrag: (dx) => this.callbacks.onDeltaFeedback(dx * 0.045),
     });
 
-    // 6. In-Game RF Spectrum Analyzer Monitor -> Click to zoom in
+    // 6. Spectrum analyser Monitor -> Click to zoom in
     this.diegetic.register({
       object: this.monitor.group,
-      title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -492,7 +492,7 @@ export class FreeSpaceTweezerScene {
       object: this.benchSticker,
       title: 'Optical Bench Schematic',
       hint: 'Click to expand diagrammatic layout',
-      getValue: () => 'PRR 6 Free-Space Tweezer',
+      getValue: () => 'Gosling 2024 Free-Space Tweezer',
       onClick: () => { if (this.callbacks.onOpenSchematic) this.callbacks.onOpenSchematic(); },
     });
   }

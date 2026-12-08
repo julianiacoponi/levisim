@@ -4,8 +4,8 @@ Tests for the coherent-scattering cavity Three.js web interface and backend API.
 Verifies that:
   - the standalone JavaScript LAM + complex Hessenberg QR engine (`cavity_physics.js`)
     agrees with Python `MultiTrap(QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL)`
-    across 1x2 (PRR 5 node & cancellation point), 2x2 (Quickstart stable & unstable),
-    and 8x2 (PRR 8 equal-spacing mechanical mode comb);
+    across 1x2 (Pontin 2023 node & cancellation point), 2x2 (Quickstart stable & unstable),
+    and 8x2 (Iacoponi 2026 equal-spacing mechanical mode comb);
   - linear stability (`is_stable`, `max_growth_rate`) matches `MultiTrap.drift_eigenvalues`;
   - the `/api/cavity/spectra` HTTP dispatch route validates inputs and returns exact spectra.
 """
@@ -125,7 +125,7 @@ def test_prr5_cross_spectrum_flips_sign_across_cancellation_point():
     node_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.35, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
     anti_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.15, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
 
-    # Dominant peak near y1 (~135 kHz) flips sign across the PRR 5 cancellation point Φc ≈ 0.248π
+    # Dominant peak near y1 (~135 kHz) flips sign across the Pontin 2023 cancellation point Φc ≈ 0.248π
     idx_y = int(np.argmin(np.abs(np.asarray(node_side['f_kHz']) - 135.0)))
     band = slice(max(0, idx_y - 10), min(120, idx_y + 10))
     peak_node = node_side['S_x1y1_re'][band][int(np.argmax(np.abs(node_side['S_x1y1_re'][band])))]

@@ -56,7 +56,7 @@ def test_stability_and_telemetry_have_windows_of_their_own():
 
 def test_plot_and_schematic_popouts_resize_and_follow_the_screen_type():
     workspace = _read('shared', 'plot_workspace.js')
-    assert 'addResizeGrip(root, { minWidth: 300, minHeight: 220 });' in workspace
+    assert 'addResizeGrip(root, { minWidth: 360, minHeight: 240 });' in workspace
     assert "monitor.setTheme = (key) => { setTheme(key); this._redraw({ skipSpectrogramPush: true }); };" in workspace
     assert 'keepInViewport(win.root' in workspace
     common = _read('shared', 'lab_common.js')
@@ -132,3 +132,59 @@ console.log(JSON.stringify(out));
     # the peak of one noisy periodogram scatters by about the linewidth, not by one bin
     assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
     assert out['chunked_equal']
+
+
+def test_toolbar_is_gathered_into_groups_with_icons():
+    common = _read('shared', 'lab_common.js')
+    for needle in ("reset.id = 'btn-reset-view';", "id: 'btn-goto',", "id: 'btn-chamber',", 'export function setThemeIcon(btn, mode) {',
+                   "if (brand && btnLight) brand.after(btnLight);", "for (const id of ['btn-traces', 'sel-theme', 'btn-mon-power', 'btn-spectrogram', 'btn-popout']) {",
+                   'consolidateToolbar();\n  installLabMenu();\n  groupToolbarByZone();\n  trackToolbarHeight();'):
+        assert needle in common, needle
+    # panels sit below the toolbar however tall it is
+    assert 'top: calc(var(--topbar-bottom, 54px) + 10px)' in _read('shared', 'lab_ui.css')
+    assert 'top: calc(var(--topbar-bottom, 54px) + 12px)' in _read('ux', 'ux.css')
+
+
+def test_monitor_click_opens_a_plot_window_with_tabs_and_settings():
+    monitor = _read('shared', 'monitor_screen.js')
+    assert 'if (this.onScreenClick) {\n      this.onScreenClick();' in monitor
+    workspace = _read('shared', 'plot_workspace.js')
+    for needle in ('monitor.onScreenClick = () => this.openWindow(this.state.active);', "const strip = el('div', 'pw-tabs');",
+                   "const settings = el('aside', 'pw-settings');", "section('This tab')", "section('Screen')", "section('All tabs')",
+                   "btnNew.title = 'Open another window (on another tab)';"):
+        assert needle in workspace, needle
+    assert '_buildPopover' not in workspace and 'plots-popover' not in _read('shared', 'lab_ui.css')
+    for lab in LABS:
+        assert "hint: 'Click a tab to switch plots, or the screen to open the plots in a window'," in \
+            next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+
+
+def test_no_prr_citations_and_papers_with_dois():
+    import re
+    refs = _read('shared', 'references.js')
+    dois = re.findall(r"doi: '([^']+)'", refs)
+    assert len(dois) == 8 and '10.1103/wrd3-t5cf' in dois
+    for lab in LABS:
+        for path in (STATIC_DIR / lab).glob('*'):
+            if path.suffix in ('.js', '.html'):
+                assert 'PRR' not in path.read_text(encoding='utf-8'), path
+    assert 'installReferences();' in _read('shared', 'lab_common.js')
+
+
+@pytest.mark.skipif(NODE is None, reason='node is not installed')
+def test_subscripts_are_real_subscripts(tmp_path):
+    shutil.copy(STATIC_DIR / 'shared' / 'rich_text.js', tmp_path / 'rich_text.js')
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'check.js').write_text("""
+import { richHTML, unicodeSubscripts } from './rich_text.js';
+console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), richHTML('T_{eff,x}'), richHTML('num_traps'),
+  richHTML('θ_hom'), unicodeSubscripts('f_s = 1 MHz'), unicodeSubscripts('g_y')]));
+""", encoding='utf-8')
+    res = subprocess.run(['node', 'check.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == ['E<sub>N</sub> = 0.3', 'G<sub>+</sub> / G<sub>−</sub>', 'T<sub>eff,x</sub>', 'num_traps',
+                                      'θ<sub>hom</sub>', 'fₛ = 1 MHz', 'g_y']
+    common = _read('shared', 'lab_common.js')
+    assert 'installSubscripts();' in common
+    for f in ('monitor_screen.js', 'optics_bench.js'):
+        assert "enableRichText(" in _read('shared', f)

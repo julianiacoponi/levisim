@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MAX_PANELS_PER_SCREEN, formatTick, linearTicks, resolvePanelAxes } from './plot_axes.js';
+import { enableRichText } from './rich_text.js';
 
 /** Logical size of the screen drawing; pop-out canvases are scaled to it. */
 export const SCREEN_W = 1024;
@@ -98,6 +99,7 @@ export class SpectrumMonitor {
     /** Clickable regions of the tab strip on the 3D screen, in SCREEN_W × SCREEN_H pixels. */
     this.tabRegions = [];
     this.onTabClick = null;
+    this.onScreenClick = null;   // set by the plot workspace: opens the plots in a window
 
     // Rolling 2D Spectrogram (Time x Frequency density heatmap)
     this.spectrogramEnabled = false;
@@ -111,7 +113,7 @@ export class SpectrumMonitor {
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.width;
     this.canvas.height = this.height;
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = enableRichText(this.canvas.getContext('2d'));
 
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -367,7 +369,7 @@ export class SpectrumMonitor {
    */
   drawTo(canvas, payload, hover = null) {
     if (!canvas || !payload) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = enableRichText(canvas.getContext('2d'));
     const cssW = canvas.clientWidth || canvas.width;
     const logicalW = Math.max(820, cssW * 1.35);
     const scale = canvas.width / logicalW;
@@ -380,16 +382,24 @@ export class SpectrumMonitor {
   }
 
   /**
-   * Handles a click on the 3D instrument. Returns true when the click landed on a tab of the
-   * screen's tab strip (and switches to it through `onTabClick`); otherwise false, and the caller
+   * Handles a click on the 3D instrument. A click on a tab of the screen's tab strip switches to
+   * that tab (through `onTabClick`); any other click on the instrument opens the plots in a window
+   * (through `onScreenClick`). Returns true when it did either; otherwise false, and the caller
    * does its usual thing (fly the camera to the monitor).
    */
   handleClick(hit) {
-    if (!hit || hit.object !== this.screenMesh || !hit.uv || !this.powerOn) return false;
-    const id = this.tabAtUV(hit.uv.x, hit.uv.y);
-    if (id === null || !this.onTabClick) return false;
-    this.onTabClick(id);
-    return true;
+    if (hit && hit.object === this.screenMesh && hit.uv && this.powerOn && this.onTabClick) {
+      const id = this.tabAtUV(hit.uv.x, hit.uv.y);
+      if (id !== null) {
+        this.onTabClick(id);
+        return true;
+      }
+    }
+    if (this.onScreenClick) {
+      this.onScreenClick();
+      return true;
+    }
+    return false;
   }
 
   /** Tab under a point of the 3D screen given as texture coordinates (u, v), or null. */

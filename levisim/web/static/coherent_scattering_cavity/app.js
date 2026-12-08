@@ -30,7 +30,7 @@ const PRESETS = {
     },
   },
   prr5_node: {
-    label: 'PRR 5 Node (Φ=0.5π)',
+    label: 'Pontin 2023 Node (Φ=0.5π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.5, phi2_deg: 0,
@@ -38,7 +38,7 @@ const PRESETS = {
     },
   },
   prr5_cancel: {
-    label: 'PRR 5 Cancel (Φ=0.248π)',
+    label: 'Pontin 2023 Cancel (Φ=0.248π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.248, phi2_deg: 0,
@@ -46,7 +46,7 @@ const PRESETS = {
     },
   },
   prr5_anti: {
-    label: 'PRR 5 Off-Node (Φ=0.15π)',
+    label: 'Pontin 2023 Off-Node (Φ=0.15π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.15, phi2_deg: 0,
@@ -54,7 +54,7 @@ const PRESETS = {
     },
   },
   prr8_4p: {
-    label: 'PRR 8 · 4-Bead Comb',
+    label: 'Iacoponi 2026 · 4-Bead Comb',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'comb', num_traps: 4, delta_kHz: -450, phi2_deg: 0,
@@ -63,7 +63,7 @@ const PRESETS = {
     },
   },
   prr8_8p: {
-    label: 'PRR 8 · 8-Bead Comb',
+    label: 'Iacoponi 2026 · 8-Bead Comb',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'comb', num_traps: 8, delta_kHz: -450, phi2_deg: 0,

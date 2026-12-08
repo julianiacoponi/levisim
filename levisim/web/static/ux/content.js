@@ -20,7 +20,7 @@ export const MAPS = {
       x: { control: 'sl-logp', label: 'Gas pressure (mbar)', short: 'P', set: (p, v) => { p.pressure_mbar = 10 ** v; }, tick: pow10 },
       y: { control: 'sl-gfbx', label: 'Cold damping Γfb,x (kHz)', short: 'Γfb,x', set: (p, v) => { p.gamma_fbx_kHz = v; } },
       value: (t) => log10(t.T_eff_x_K),
-      valueLabel: 'log₁₀ T_eff,x (K)',
+      valueLabel: 'log₁₀ T_{eff,x} (K)',
       contour: { level: -3, label: '1 mK' },
       blurb: 'Effective temperature of the x motion. Feedback buys most where the gas heats least; the line is 1 mK.',
     },
@@ -117,7 +117,7 @@ export const MAPS = {
     {
       id: 'ratio_heating',
       title: 'Entanglement: drive ratio × heating',
-      x: { control: 'sl-ratio', label: 'Drive ratio G+/G−', short: 'G+/G−', set: (p, v) => { p.ratio = v; } },
+      x: { control: 'sl-ratio', label: 'Drive ratio G_+/G_−', short: 'G_+/G_−', set: (p, v) => { p.ratio = v; } },
       y: { control: 'sl-gscale', label: 'Heating-rate scale', short: 'Γ scale', set: (p, v) => { p.gamma_scale = v; } },
       value: (t) => t.E_N,
       bad: (t) => !t.stable,
@@ -129,7 +129,7 @@ export const MAPS = {
     {
       id: 'ratio_coupling',
       title: 'Entanglement: drive ratio × coupling',
-      x: { control: 'sl-ratio', label: 'Drive ratio G+/G−', short: 'G+/G−', set: (p, v) => { p.ratio = v; } },
+      x: { control: 'sl-ratio', label: 'Drive ratio G_+/G_−', short: 'G_+/G_−', set: (p, v) => { p.ratio = v; } },
       y: { control: 'sl-cscale', label: 'Coupling scale', short: 'g scale', set: (p, v) => { p.coupling_scale = v; } },
       value: (t) => t.E_N,
       bad: (t) => !t.stable,
@@ -156,7 +156,7 @@ export const MISSIONS = {
       brief: 'Cool the x motion from room-temperature gas to under 1 mK.',
       start: { preset: 'thermal' },
       metric: (t) => t.T_eff_x_K, target: 1e-3, direction: 'below', log: true,
-      show: (v) => `T_eff,x = ${n(v)} K`,
+      show: (v) => `T_{eff,x} = ${n(v)} K`,
       hint: 'Two knobs matter: feedback adds damping, and a lower pressure removes the heating it has to fight.',
       solution: [['sl-logp', -7], ['sl-gfbx', 15]],
       debrief: 'T_eff = T · Γ_gas / (Γ_gas + Γ_fb): the temperature falls with the ratio of gas damping to total damping, so pumping down and damping harder multiply.',
@@ -328,7 +328,7 @@ export const MISSIONS = {
       show: (v) => `E_N = ${n(v)}`,
       hint: 'The blue tone squeezes, the red tone cools. Too little of the first, or too little of the second, and nothing is left.',
       solution: [['sl-ratio', 0.56]],
-      debrief: 'E_N has a maximum in G+/G−: the two-mode squeezing grows with the blue tone, but so does the heating of the mode that the red tone must keep cold, up to the instability at G+ = G−.',
+      debrief: 'E_N has a maximum in G_+/G_−: the two-mode squeezing grows with the blue tone, but so does the heating of the mode that the red tone must keep cold, up to the instability at G+ = G−.',
     },
     {
       id: 'coldest',
@@ -382,7 +382,7 @@ export const TOURS = {
       title: 'What the detector sees',
       plots: ['optical', 'traces'], cam: 'optics',
       text: () => 'The balanced detectors record photocurrents, here in units of shot noise, and the time traces are the simulated motion at the present parameters. The detection floor decides which of the lines can be measured at all.',
-      tryIt: 'Open the Plots menu and put the optical and motional spectra side by side on a tab of your own.',
+      tryIt: 'Click the monitor to open the plots in a window, then use its ⚙ settings to put the optical and motional spectra side by side on a tab of your own.',
     },
   ],
   coherent_scattering_cavity: [
@@ -499,7 +499,7 @@ export const TOURS = {
       title: 'Two tones, two modes',
       preset: 'entangled_balanced', cam: 'bench', plots: ['en', 'ppt'],
       holds: (t) => t.is_entangled,
-      text: (t, p) => `The x and y motions of one particle (${n(p.omega_x_kHz, 5)} and ${n(p.omega_y_kHz, 5)} kHz) are driven through the cavity by a red and a blue tone. At G+/G− = ${n(p.ratio)} their steady state is entangled: E_N = ${n(t.E_N)}.`,
+      text: (t, p) => `The x and y motions of one particle (${n(p.omega_x_kHz, 5)} and ${n(p.omega_y_kHz, 5)} kHz) are driven through the cavity by a red and a blue tone. At G_+/G_− = ${n(p.ratio)} their steady state is entangled: E_N = ${n(t.E_N)}.`,
       tryIt: 'Move the drive ratio and follow the marker along the E_N curve.',
     },
     {
@@ -507,7 +507,7 @@ export const TOURS = {
       preset: 'entangled_balanced', set: [['sl-ratio', 0.05]], plots: ['en', 'ppt'], cam: 'monitor',
       holds: (t) => t.stable && !t.is_entangled,
       text: (t) => `Almost all red: the modes are cold, n_x = ${n(t.nx)}, and separable, E_N = ${n(t.E_N)}. The blue tone is what correlates them, and what heats them.`,
-      tryIt: 'Raise G+/G− slowly and note where E_N first leaves zero.',
+      tryIt: 'Raise G_+/G_− slowly and note where E_N first leaves zero.',
     },
     {
       title: 'The measured system',
@@ -528,7 +528,7 @@ export const TOURS = {
       preset: 'parametric_unstable', plots: ['en'], cam: 'bench',
       holds: (t) => !t.stable,
       text: (t) => `Once the blue tone matches the red one the amplification wins over the cooling and there is no steady state${t.stable ? '' : ': the lab marks the system unstable'}.`,
-      tryIt: 'Come back below G+/G− = 1 and find the largest stable E_N.',
+      tryIt: 'Come back below G_+/G_− = 1 and find the largest stable E_N.',
     },
   ],
 };

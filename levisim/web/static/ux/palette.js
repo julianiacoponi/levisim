@@ -45,7 +45,7 @@ function collectCommands(lab) {
     if (!box.id) continue;
     add('switch', controlLabel(box.id), () => setControl(box.id, !box.checked), box.checked ? 'on' : 'off');
   }
-  for (const [id, text] of [['btn-light-mode', 'Light / dark room'], ['btn-plots', 'Open the Plots menu'], ['btn-drawer', 'Show / hide the controls']]) {
+  for (const [id, text] of [['btn-light-mode', 'Light / dark room'], ['btn-plots', 'Open the plots window'], ['btn-drawer', 'Show / hide the controls']]) {
     const btn = document.getElementById(id);
     if (btn) add('do', text, () => btn.click());
   }
