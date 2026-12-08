@@ -85,6 +85,19 @@ export function installLabMenu(root = document) {
     }
     menu.appendChild(item);
   }
+  // the robots of the labs: the robot dock of this room, with its character select
+  const robots = document.createElement('button');
+  robots.type = 'button';
+  robots.className = 'lab-nav-item lab-nav-robots';
+  robots.setAttribute('role', 'menuitem');
+  const robotsName = document.createElement('span');
+  robotsName.className = 'lab-nav-name';
+  robotsName.textContent = 'Meet the lab robots';
+  const robotsLine = document.createElement('span');
+  robotsLine.className = 'lab-nav-line';
+  robotsLine.textContent = 'the robot dock: pick a guide, visit their lab';
+  robots.append(robotsName, robotsLine);
+  menu.append(Object.assign(document.createElement('div'), { className: 'lab-nav-head', textContent: 'Robots' }), robots);
   nav.append(btn);
   link.replaceWith(nav);
   document.body.appendChild(menu);   // outside the toolbar, which scrolls sideways on phones
@@ -102,6 +115,7 @@ export function installLabMenu(root = document) {
   document.addEventListener('pointerdown', (ev) => { if (!menu.hidden && !menu.contains(ev.target) && !btn.contains(ev.target)) close(); });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
   window.addEventListener('resize', close);
+  robots.addEventListener('click', () => { close(); window.dispatchEvent(new CustomEvent('levisim:open-robot-dock')); });
   return { nav, menu, open, close };
 }
 

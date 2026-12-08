@@ -17,7 +17,7 @@ NODE = shutil.which('node')
 NPM = shutil.which('npm')
 THREE_VERSION = '0.187.0'
 TRIANGLE_BUDGET = 6000
-ROBOTS = ('goggleBot', 'gantryBot', 'dewarBot', 'spiderBot', 'twinToneBot', 'nightOwlBot')
+ROBOTS = ('goggleBot', 'gantryBot', 'quadBot', 'spiderBot', 'twinToneBot', 'nightOwlBot')
 
 
 @pytest.fixture(scope='module')
@@ -90,3 +90,71 @@ def test_robots_reach_the_labs_only_through_the_robot_guide():
     for path in list(STATIC_DIR.glob('*/app.js')) + list(STATIC_DIR.glob('*/*_scene.js')):
         assert 'lab_robots.js' not in path.read_text(encoding='utf-8'), path
     assert "from '../shared/lab_robots.js'" in (STATIC_DIR / 'ux' / 'robot.js').read_text(encoding='utf-8')
+
+
+def _node(work, script):
+    res = subprocess.run([NODE, '--input-type=module', '-e', script], cwd=work, capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+def test_quentin_is_a_quadrupole_trap_with_four_golden_rods(robot_dir):
+    """Quentin (paul_trap) is built round four parallel golden rods at the corners of a square, with
+    a golden ring electrode and endcaps, and his rf drive (state.rf) makes the rods glow and his
+    particle jiggle harder"""
+    out = _node(robot_dir, """
+import * as THREE from 'three';
+import { LAB_ROBOTS, LAB_ROBOT_FOR } from './lab_robots.js';
+const g = LAB_ROBOTS.quadBot();
+g.updateMatrixWorld(true);
+const gold = (o) => o.material && o.material.color && o.material.color.getHexString() === 'ffc83d';
+const rods = [], gilded = { torus: 0, cone: 0 };
+g.traverse((o) => {
+  if (!o.isMesh || !gold(o)) return;
+  const t = o.geometry.type, p = o.geometry.parameters;
+  const len = p.height ?? p.length;   // 'height' since three r170
+  if (t === 'CapsuleGeometry' && len > 0.6) {
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(o.getWorldQuaternion(new THREE.Quaternion()));
+    const c = o.getWorldPosition(new THREE.Vector3());
+    rods.push({ x: c.x, z: c.z, vertical: Math.abs(up.y) > 0.999, length: len });
+  }
+  if (t === 'TorusGeometry') gilded.torus += 1;
+  if (t === 'ConeGeometry') gilded.cone += 1;
+});
+const rodMat = (() => { let m = null; g.traverse(o => { if (!m && o.isMesh && gold(o) && o.geometry.type === 'CapsuleGeometry') m = o.material; }); return m; })();
+const glow = (rf) => { g.userData.state.rf = rf; g.userData.tick(0.3); return rodMat.emissiveIntensity; };
+console.log(JSON.stringify({ name: g.userData.robotName, lab: LAB_ROBOT_FOR.paul_trap, rods, gilded,
+  state: g.userData.state, low: glow(0), high: glow(1) }));
+""")
+    assert out['name'] == 'Quentin' and out['lab'] == 'quadBot'
+    rods = out['rods']
+    assert len(rods) == 4 and all(r['vertical'] for r in rods), rods
+    radii = [(r['x'] ** 2 + r['z'] ** 2) ** 0.5 for r in rods]
+    assert max(radii) - min(radii) < 1e-6 and min(radii) > 0.1          # the corners of a square round the axis
+    assert sorted((r['x'] > 0, r['z'] > 0) for r in rods) == [(False, False), (False, True), (True, False), (True, True)]
+    assert out['gilded']['torus'] >= 1 and out['gilded']['cone'] >= 2    # ring electrode, endcaps
+    assert 'rf' in out['state'] and out['high'] > out['low']
+
+
+def test_every_robot_unfolds_its_rotors_and_folds_them_away(robot_dir):
+    """Each robot carries a drone rig: hidden at rest (state.rotors = 0), arms swung out and
+    propellers spinning when state.rotors = 1, and folded away again afterwards"""
+    out = _node(robot_dir, """
+import { LAB_ROBOTS } from './lab_robots.js';
+const out = {};
+for (const [key, build] of Object.entries(LAB_ROBOTS)) {
+  const g = build();
+  const rig = g.userData.rotorRig;
+  const props = []; rig.traverse(o => { if (o.isGroup && o.parent && o.parent.parent && o.parent.parent.parent === rig) props.push(o); });
+  const look = (u, t) => { g.userData.state.rotors = u; g.userData.tick(t);
+    const hinges = rig.children.map(p => p.children[0]);
+    return { visible: rig.visible, fold: Math.max(...hinges.map(h => Math.abs(h.rotation.z))), spin: props.map(p => p.rotation.y) }; };
+  const rest = look(0, 1.0), out1 = look(1, 2.0), out2 = look(1, 2.05), back = look(0, 3.0);
+  out[key] = { arms: rig.children.length, rest, open: out1, spun: out2.spin.some((v, i) => Math.abs(v - out1.spin[i]) > 1e-3), back };
+}
+console.log(JSON.stringify(out));
+""")
+    assert sorted(out) == sorted(ROBOTS)
+    for key, r in out.items():
+        assert r['arms'] >= 2, key
+        assert not r['rest']['visible'] and not r['back']['visible'], key
+        assert r['open']['visible'] and r['open']['fold'] < 1e-6 and r['spun'], (key, r)

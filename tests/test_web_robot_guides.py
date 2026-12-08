@@ -111,7 +111,7 @@ def test_every_lab_has_a_robot_and_a_script_that_fits_its_page():
         bench = re.search(r"^  bench:\s+\{ pos: \[([^\]]+)\],\s+target: \[([^\]]+)\] \}", scene, flags=re.M)
         assert [float(v) for v in bench.group(1).split(',')] == pytest.approx(g['bench']['pos'])
         assert [float(v) for v in bench.group(2).split(',')] == pytest.approx(g['bench']['target'])
-        assert g['spots'] and all(abs(s['x']) < 8.6 and abs(s['z']) < 5.3 and 0.5 <= s['scale'] <= 1 for s in g['spots'])
+        assert g['spots'] and all(abs(s['x']) < 8.6 and abs(s['z']) < 5.3 and 0.5 <= s['scale'] <= 1.6 for s in g['spots'])
         # controls, presets, plots and views named by the steps exist in the lab
         page = _read(lab, 'index.html')
         app = _read(lab, 'app.js')
@@ -349,10 +349,15 @@ def test_shelf_holds_the_six_robots_at_a_stated_cost(placement_dir):
     assert len(set(res['tiers'])) == 6          # one place each
     for lab, slot in res['slots'].items():
         assert slot['key'] == slot['expected'] and slot['docked'] and slot['ticks'] and slot['name'], (lab, slot)
-        assert 0.2 < slot['scale'] <= 0.6 and slot['height'] <= res['slotHeight'] + 1e-6, (lab, slot)
+        assert 0.4 < slot['scale'] <= 1.0 and slot['height'] <= res['slotHeight'] + 1e-6, (lab, slot)
         assert slot['baked']['after'] < slot['baked']['before'], (lab, slot['baked'])
-    # the cost of the shelf with its robots, in every lab: about 29k triangles in about 220 meshes
-    assert res['triangles'] < 30000 and res['drawCalls'] < 240, res
+    # bigger than the first shelf (robots at most 0.6 of their size, 0.33 to 0.6), most of them near
+    # full size; the narrow ones are held back by the slot height, the wide ones by its width
+    scales = sorted(slot['scale'] for slot in res['slots'].values())
+    assert scales[0] > 0.4 and scales[2] > 0.9, scales
+    # the cost of the dock with its robots, in every lab: about 31k triangles in about 310 meshes
+    # (the rotor rigs are kept apart, as they move; they are hidden while the robots stand on the dock)
+    assert res['triangles'] < 33000 and res['drawCalls'] < 320, res
 
 
 def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement_dir):
@@ -366,7 +371,7 @@ def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement
     const {{ createOpticsMaterials, buildDarkroomBackdrop }} = await import('./shared/optics_materials.js');
     const {{ ROOM_KEEP_CLEAR }} = await import('./shared/lab_room.js');
     const {{ benchLayout }} = await import('./ux/robot.js');
-    const {{ createRobotShelf }} = await import('./shared/robot_shelf.js');
+    const {{ createRobotShelf, dockView }} = await import('./shared/robot_shelf.js');
     const files = {json.dumps(files)};
     const finite = (o) => {{ const b = new THREE.Box3().setFromObject(o); return Number.isFinite(b.min.x) && Number.isFinite(b.max.y); }};
     const out = {{}};
@@ -400,13 +405,16 @@ def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement
       for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {{
         const b = new THREE.Box3().setFromObject(slot.robot);
         const pts = [b.getCenter(new THREE.Vector3()), new THREE.Vector3((b.min.x + b.max.x) / 2, b.min.y + 0.85 * (b.max.y - b.min.y), (b.min.z + b.max.z) / 2)];
-        let inView = true, clear = true;
+        let inView = true, clear = true, fromDock = true;
+        const dockCam = new THREE.Vector3(...dockView().pos);
         for (const p of pts) {{
+          rc.set(dockCam, p.clone().sub(dockCam).normalize()); rc.far = p.distanceTo(dockCam) - 0.05;
+          if (rc.intersectObjects(others, false).length) fromDock = false;
           for (const c of cams) {{ const v = p.clone().project(c); if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) inView = false; }}
           rc.set(camPos, p.clone().sub(camPos).normalize()); rc.far = p.distanceTo(camPos) - 0.05;
           if (rc.intersectObjects(others, false).length) clear = false;
         }}
-        robots[slotLab] = {{ inView, clear }};
+        robots[slotLab] = {{ inView, clear, fromDock }};
       }}
       // what the shelf could hide: the sample points of everything on the table
       let hidden = 0;
@@ -434,6 +442,7 @@ def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement
         assert r['items'] >= 8 and r['obstacles'] >= 50 and len(r['robots']) == 6, (lab, r['items'], r['obstacles'])
         for slot_lab, seen in r['robots'].items():
             assert seen['inView'] and seen['clear'], (lab, slot_lab, seen)
+            assert seen['fromDock'], (lab, slot_lab, 'seen from the camera of the character select')
 
 
 def _shelf_logic(script_body, cwd):
@@ -446,9 +455,10 @@ def _shelf_logic(script_body, cwd):
 
 
 def test_each_robot_travels_in_its_own_way(placement_dir):
-    """Every journey starts where the robot is and ends at its place; on the way Alfie is under a
-    canopy, Kinny hangs from crane cables, Ellen rides on vapour, Iris walks her cable, Anti & Stokes
-    vanish and reappear, and Nyx flaps"""
+    """Every journey starts where the robot is and ends at its place, flown on drone rotors that
+    unfold on take-off and fold away on landing; on the way Freida is also under a canopy, Ali hangs
+    from crane cables, Quentin jiggles with micromotion, Magnus walks his cable, Anti & Stokes
+    vanish through a tunnel and reappear, and Nyx flaps"""
     res = _shelf_logic("""
     const from = { pos: [8.6, 3.0, -9.0], yaw: -0.33, scale: 0.5 };
     const to = { pos: [-5, 0, -3], yaw: 0.7, scale: 1 };
@@ -464,18 +474,28 @@ def test_each_robot_travels_in_its_own_way(placement_dir):
         maxY: Math.max(...samples.map(p => p.pos[1])), minScale: Math.min(...samples.map(p => p.scale)),
         canopy: samples.some(p => p.canopy > 0), canopyBeforeApex: samples.slice(0, 14).some(p => p.canopy > 0),
         cables: samples.slice(1, 40).every(p => p.cables), cable: samples.slice(1, 40).every(p => p.cable),
-        vent: samples.slice(1, 40).every(p => p.vent), walk: samples.slice(1, 40).every(p => p.walk), flap: samples.slice(1, 30).every(p => p.flap > 0.9) };
+        jiggle: samples.slice(4, 37).every(p => p.jiggle > 0), walk: samples.slice(1, 40).every(p => p.walk), flap: samples.slice(1, 30).every(p => p.flap > 0.9),
+        rotors: samples.map(p => p.rotors) };
     }
     console.log(JSON.stringify(out));
     """, placement_dir)
-    expected = {'free_space_tweezer': 'parachute', 'coherent_scattering_cavity': 'crane', 'paul_trap': 'vapour',
+    expected = {'free_space_tweezer': 'parachute', 'coherent_scattering_cavity': 'crane', 'paul_trap': 'jiggle',
                 'magnetic_trap': 'thread', 'two_tone_entanglement': 'tunnel', 'dark_focus_tweezer': 'glide'}
     for lab, r in res.items():
         assert r['kind'] == expected[lab] and r['startOk'] and r['endOk'] and 1.5 <= r['seconds'] <= 6, (lab, r)
     assert res['free_space_tweezer']['canopy'] and not res['free_space_tweezer']['canopyBeforeApex']
     assert res['free_space_tweezer']['maxY'] > 6.9
     assert res['coherent_scattering_cavity']['cables'] and abs(res['coherent_scattering_cavity']['maxY'] - 6.5) < 1e-9
-    assert res['paul_trap']['vent'] and res['paul_trap']['maxY'] > 3
+    assert res['paul_trap']['jiggle'] and res['paul_trap']['maxY'] > 3
+    for lab, r in res.items():
+        rotors = r['rotors']   # 41 samples over the journey
+        assert rotors[0] == 0 and rotors[-1] == 0, (lab, 'rotors folded at both ends')
+        assert all(abs(u - 1) < 1e-9 for u in rotors[6:35]), (lab, 'rotors out and spinning in flight')
+        assert all(0 <= u <= 1 for u in rotors), lab
+        assert all(rotors[i + 1] >= rotors[i] - 1e-12 for i in range(20)), (lab, 'unfold on take-off')
+        assert all(rotors[i + 1] <= rotors[i] + 1e-12 for i in range(20, 40)), (lab, 'fold on landing')
+    robot = _read('ux', 'robot.js')
+    assert 'rs.rotors = pose.rotors;' in robot and robot.count('rs.rotors = 0;') >= 2   # in flight; landed and docked
     assert res['magnetic_trap']['cable'] and res['magnetic_trap']['walk'] and res['magnetic_trap']['maxY'] <= 3.0 + 1e-9
     assert res['two_tone_entanglement']['minScale'] < 0.01
     assert res['dark_focus_tweezer']['flap'] and res['dark_focus_tweezer']['maxY'] > 2
@@ -566,6 +586,198 @@ def test_shelf_menu_offers_a_visit_or_a_call(placement_dir):
             assert visit['href'] == f'../{lab}/?ux=robot' and (STATIC_DIR / lab / 'index.html').exists()
             assert stay == {'kind': 'stay', 'label': 'Stay here'}
     robot = _read('ux', 'robot.js')
-    # a click on the shelf goes through the scene's own hover and click handling where there is one
+    # a click on the dock goes through the scene's own hover and click handling where there is one
     assert 'diegetic.register(config)' in robot and 'highlightRing: slot.ring' in robot
+    assert 'object: frameObj,' in robot and "title: 'Lab Robots'," in robot
     assert "document.querySelector('.ux-tool[data-option=\"robot\"]')" in robot
+
+
+# ---------------------------------------------------------------------------------------------
+# Round three: new names, a bigger 'Lab Robots' dock and its character select
+# ---------------------------------------------------------------------------------------------
+
+OLD_NAMES = ('Alfie', 'Kinny', 'Ellen', 'Iris', 'dewarBot', 'createDewarBot')
+NEW_NAMES = {'free_space_tweezer': 'Freida', 'coherent_scattering_cavity': 'Ali', 'paul_trap': 'Quentin',
+             'magnetic_trap': 'Magnus', 'two_tone_entanglement': 'Anti & Stokes', 'dark_focus_tweezer': 'Nyx'}
+
+
+def test_robots_go_by_their_new_names_everywhere():
+    """No page, script or style of the web labs, nor any test but this one, still uses the old names"""
+    paths = [p for p in STATIC_DIR.rglob('*') if p.is_file() and p.suffix in ('.js', '.html', '.css', '.md', '.json')
+             and 'node_modules' not in p.parts]
+    paths += [p for p in (STATIC_DIR.parents[2] / 'tests').glob('*.py') if p.name != 'test_web_robot_guides.py']
+    for path in paths:
+        text = path.read_text(encoding='utf-8', errors='ignore')
+        for name in OLD_NAMES:
+            assert not re.search(rf'\b{name}\b', text), (path.name, name)
+    content = _script_summary()
+    assert {lab: g['name'] for lab, g in content.items()} == NEW_NAMES
+    shelf = _read('shared', 'robot_shelf.js')
+    for name in NEW_NAMES.values():
+        assert f"'{name}'" in shelf, name
+    script = _read('ux', 'robot_script.js')
+    # Freida is a she, Ali, Quentin and Magnus are he
+    assert 'Free-space Freida' in script and 'Ali for short, alignment for long' in script
+
+
+def test_robots_stand_bigger_on_their_benches():
+    """The first spot of every robot is at least as big as before; all but Ali (whose gantry spans
+    most of the crowded cavity bench) are bigger"""
+    before = {'free_space_tweezer': 1, 'coherent_scattering_cavity': 0.5, 'paul_trap': 1, 'magnetic_trap': 0.85,
+              'two_tone_entanglement': 1, 'dark_focus_tweezer': 1}
+    content = _script_summary()
+    for lab, g in content.items():
+        scale = g['spots'][0]['scale']
+        assert scale >= before[lab], lab
+        if lab != 'coherent_scattering_cavity':
+            assert scale > before[lab], lab
+
+
+def test_dock_is_labelled_lab_robots_and_frames_a_camera_view(placement_dir):
+    res = _node(SCENE_STUB + """
+    const THREE = await import('three');
+    const { createRobotShelf, SHELF, SIGN_TEXT, dockView } = await import('./shared/robot_shelf.js');
+    const shelf = createRobotShelf();
+    shelf.updateMatrixWorld(true);
+    const frame = shelf.userData.frame;
+    const view = dockView();
+    const cam = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 100);
+    cam.position.fromArray(view.pos); cam.lookAt(...view.target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    const box = new THREE.Box3().setFromObject(shelf);
+    const corners = [];
+    // from just below the lowest tier (the legs below it may run off the screen) to the top of the sign
+    for (const x of [box.min.x, box.max.x]) for (const y of [SHELF.tiers[0] - 0.4, box.max.y]) for (const z of [box.min.z, box.max.z]) corners.push(new THREE.Vector3(x, y, z).project(cam));
+    console.log(JSON.stringify({ sign: SIGN_TEXT, frameMeshes: (() => { let n = 0; frame.traverse(o => { if (o.isMesh) n += 1; }); return n; })(),
+      inFrame: frame.parent === shelf, width: SHELF.width, top: SHELF.top,
+      span: [Math.min(...corners.map(c => c.y)), Math.max(...corners.map(c => c.y))],
+      inView: corners.every(c => Math.abs(c.x) < 1 && Math.abs(c.y) < 1), setFlourish: typeof shelf.userData.setFlourish }));
+    """, cwd=placement_dir)
+    assert res['sign'] == 'Lab Robots'
+    assert res['inFrame'] and res['frameMeshes'] >= 3 and res['setFlourish'] == 'function'
+    assert res['width'] > 2.3 and res['top'] > 4.35            # bigger than the first shelf
+    # the dock fills the upper part of the view, above the cards of the menu (the lower quarter)
+    assert res['inView'] and res['span'][0] > -0.5 and res['span'][1] - res['span'][0] > 1.2, {k: res[k] for k in ('span', 'inView')}
+
+
+FAKE_DOM = r"""
+class FakeEl {
+  constructor(tag) { this.tagName = String(tag).toUpperCase(); this.children = []; this.parentNode = null; this.listeners = {};
+    this.dataset = {}; this.attrs = {}; this._text = ''; this.id = ''; this.type = ''; this.href = '';
+    const self = this; this._cls = new Set();
+    this.classList = { add: (...c) => c.forEach(x => self._cls.add(x)), remove: (...c) => c.forEach(x => self._cls.delete(x)),
+      contains: (c) => self._cls.has(c), toggle: (c, f) => { const on = f === undefined ? !self._cls.has(c) : f; if (on) self._cls.add(c); else self._cls.delete(c); return on; } };
+    this.style = { setProperty(k, v) { this[k] = v; } }; }
+  get className() { return [...this._cls].join(' '); }
+  set className(v) { this._cls = new Set(String(v).split(/\s+/).filter(Boolean)); }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set textContent(v) { this._text = String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
+  set innerHTML(v) { this.textContent = String(v).replace(/<[^>]*>/g, ''); }
+  get innerHTML() { return this.textContent; }
+  appendChild(n) { if (n.parentNode) n.parentNode.removeChild(n); n.parentNode = this; this.children.push(n); return n; }
+  append(...ns) { ns.forEach(n => this.appendChild(typeof n === 'string' ? Object.assign(new FakeEl('#text'), { _text: n }) : n)); }
+  removeChild(n) { this.children = this.children.filter(c => c !== n); n.parentNode = null; return n; }
+  contains(n) { while (n) { if (n === this) return true; n = n.parentNode; } return false; }
+  setAttribute(k, v) { this.attrs[k] = String(v); } getAttribute(k) { return this.attrs[k] ?? null; }
+  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); } removeEventListener() {}
+  dispatch(t, ev = {}) { for (const f of this.listeners[t] || []) f(ev); }
+  click() { this.dispatch('click', { target: this }); } focus() {}
+  get offsetWidth() { return 200; } get offsetHeight() { return 100; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 }; }
+  querySelector() { return null; } querySelectorAll() { return []; }
+  all() { return [this, ...this.children.flatMap(c => c.all())]; }
+}
+const camClicks = [];
+const body = new FakeEl('body');
+const benchBtn = new FakeEl('button'); benchBtn.dataset.cam = 'bench'; benchBtn.click = () => camClicks.push('bench');
+globalThis.document = { body, createElement: (t) => new FakeEl(t),
+  getElementById: (id) => body.all().find(n => n.id === id) || null,
+  querySelector: (sel) => (sel === '[data-cam="bench"]' ? benchBtn : null), querySelectorAll: () => [], addEventListener() {} };
+const winListeners = {};
+const assigned = [];
+globalThis.window = globalThis;
+Object.assign(globalThis, { innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1,
+  addEventListener: (t, f) => { (winListeners[t] = winListeners[t] || []).push(f); }, removeEventListener() {},
+  dispatchEvent: (ev) => { for (const f of winListeners[ev.type] || []) { f(ev); if (ev._stopped) break; } return true; },
+  requestAnimationFrame: () => 0 });
+Object.defineProperty(globalThis, 'location', { value: { pathname: '/paul_trap/', search: '', assign: (h) => assigned.push(h) }, configurable: true });
+const key = (k) => { const ev = { type: 'keydown', key: k, target: body, preventDefault() {}, stopPropagation() { ev._stopped = true; } }; window.dispatchEvent(ev); };
+"""
+
+
+def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
+    """Clicking the dock (its frame or a robot on it) or the Labs menu's 'Meet the lab robots' flies
+    the camera to the dock and opens six cards; ←/→ (and click) move the highlight, which makes that
+    robot flourish; Enter visits that robot's lab with it as the guide, or calls this lab's own robot;
+    Escape or Back flies back to the bench"""
+    res = _node(FAKE_DOM + """
+    const THREE = await import('three');
+    const { attach } = await import('./ux/robot.js');
+    const { dockView, LAB_TITLES } = await import('./shared/robot_shelf.js');
+    const regs = [], flights = [];
+    const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 100);
+    const sceneApp = { scene: new THREE.Scene(), mats: {}, camera, controls: { target: new THREE.Vector3(), update() {} },
+      diegetic: { register: (c) => regs.push(c), flyTo: (pos, target) => flights.push([pos, target]) } };
+    const lab = { key: 'paul_trap', sceneApp, workspace: { onRender: () => () => {} } };
+    const g = attach(lab);
+    const slots = g.shelf.userData.slots;
+    const flourishing = () => Object.entries(slots).filter(([, s]) => s.flourish).map(([k]) => k);
+    const look = () => ({ open: g.select.open, shown: g.menu.parentNode === document.body, lab: g.select.cards[g.select.index].dataset.lab,
+      go: g.menu.all().find(n => n.classList.contains('ux-dock-go')).textContent, flourish: flourishing() });
+    const log = {};
+    log.titles = regs.map(r => r.title);
+    log.cards = g.select.cards.map(c => ({ lab: c.dataset.lab, accent: c.style['--robot-accent'], text: c.children.map(n => n.textContent) }));
+    regs.find(r => r.title === 'Lab Robots').onClick({});
+    log.frameClick = { ...look(), flight: flights[flights.length - 1], view: dockView() };
+    key('ArrowRight'); log.right = look();
+    key('Enter'); log.enter = { ...look(), assigned: [...assigned] };
+    window.dispatchEvent(new CustomEvent('levisim:open-robot-dock')); log.event = look();
+    key('Escape'); log.escape = { ...look(), camClicks: [...camClicks] };
+    regs.find(r => r.title === 'Anti & Stokes').onClick({}); log.robotClick = look();
+    key('ArrowLeft'); key('ArrowLeft'); key('ArrowLeft'); key('ArrowLeft'); key('ArrowLeft'); log.wrap = look();
+    g.select.cards[3].click(); log.cardClick = look();
+    g.menu.all().find(n => n.classList.contains('ux-dock-back')).click(); log.back = { ...look(), camClicks: [...camClicks] };
+    log.targets = Object.fromEntries(g.select.cards.map((c, i) => [c.dataset.lab, g.selectTarget(i)]));
+    log.titlesMap = LAB_TITLES;
+    console.log(JSON.stringify(log));
+    process.exit(0);
+    """, cwd=placement_dir)
+    order = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']
+    assert res['titles'][0] == 'Lab Robots' and sorted(res['titles'][1:]) == sorted(NEW_NAMES.values())
+    assert [c['lab'] for c in res['cards']] == order
+    for card in res['cards']:
+        name, title, bio = card['text']
+        assert name == NEW_NAMES[card['lab']] and title.startswith(res['titlesMap'][card['lab']]) and len(bio) > 30, card
+        assert re.fullmatch(r'#[0-9a-f]{6}', card['accent']), card
+    f = res['frameClick']
+    assert f['open'] and f['shown'] and f['lab'] == 'paul_trap' and f['go'] == 'Call Quentin' and f['flourish'] == ['paul_trap']
+    assert f['flight'] == [f['view']['pos'], f['view']['target']]
+    assert res['right']['lab'] == 'magnetic_trap' and res['right']['flourish'] == ['magnetic_trap']
+    assert res['right']['go'] == 'Visit Magneto-gravitational trap with Magnus'
+    assert res['enter']['assigned'] == ['../magnetic_trap/?ux=robot'] and not res['enter']['open']
+    assert res['event']['open'] and res['event']['lab'] == 'paul_trap'          # the Labs-menu entry
+    assert not res['escape']['open'] and not res['escape']['shown'] and res['escape']['flourish'] == [] and res['escape']['camClicks'] == ['bench']
+    assert res['robotClick']['lab'] == 'two_tone_entanglement' and res['robotClick']['go'] == 'Visit Two-tone entanglement with Anti & Stokes'
+    assert res['wrap']['lab'] == 'dark_focus_tweezer'                           # five steps left from 4 wraps round to 5
+    assert res['cardClick']['lab'] == 'magnetic_trap'
+    assert not res['back']['open'] and res['back']['camClicks'] == ['bench', 'bench']
+    for lab, target in res['targets'].items():
+        if lab == 'paul_trap':
+            assert target == {'kind': 'call', 'label': 'Call Quentin'}
+        else:
+            assert target['kind'] == 'visit' and target['href'] == f'../{lab}/?ux=robot', target
+
+
+def test_labs_menu_has_meet_the_lab_robots():
+    common = _read('shared', 'lab_common.js')
+    menu = common.split('export function installLabMenu')[1].split('\n}\n')[0]
+    assert "robotsName.textContent = 'Meet the lab robots';" in menu
+    assert "window.dispatchEvent(new CustomEvent('levisim:open-robot-dock'))" in menu
+    assert "robots.className = 'lab-nav-item lab-nav-robots';" in menu
+    robot = _read('ux', 'robot.js')
+    assert "window.addEventListener('levisim:open-robot-dock', () => openRobotDock(lab.key));" in robot
+    css = _read('ux', 'ux.css')
+    for cls in ('.ux-dock-select', '.ux-dock-card', '.ux-dock-card.selected', 'body.theme-light .ux-dock-card'):
+        assert cls in css, cls
+    block = css.split('.ux-dock-select {')[1].split('@media')[0]
+    sizes = re.findall(r'font-size:\s*([^;]+);', block)
+    assert sizes and all(v.startswith('calc(') and 'var(--ui-text, 1)' in v for v in sizes), sizes

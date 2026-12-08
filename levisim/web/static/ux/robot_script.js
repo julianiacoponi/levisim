@@ -8,7 +8,9 @@
 //   bench      the lab's bench camera (its 'bench' bookmark), from which the spot is checked
 //   spots      [{ x, z, yaw, scale }]: free places on the table, best first; the guide takes the
 //              first one that is still clear of the experiment when it arrives (robot.js)
-//   entrance   'parachute' | 'crane' | 'vapour' | 'thread' | 'tunnel'
+//   bio        one line for the character select of the robot dock
+//   entrance   'parachute' | 'crane' | 'jiggle' | 'thread' | 'tunnel' | 'glide': how it flies (on its
+//              rotors, see shared/robot_shelf.js travelPose) between the dock and the bench
 //   action     { kind, look?, line }: the robot's job on arrival, and what it says while doing it
 //   steps      { title, preset?, set?, cam?, plots?, say(telemetry, params), quip, tryIt?, pose?, holds? }
 import { fmt } from './core.js';
@@ -18,13 +20,14 @@ const n = (v, d = 3) => fmt(v, d);
 export const ROBOT_GUIDES = {
   free_space_tweezer: {
     robot: 'goggleBot',
-    name: 'Alfie',
+    name: 'Freida',
     accent: '#ff7a1a',
     tagline: 'alignment rover, laser goggles always on',
+    bio: 'Tracked alignment rover in a lab coat. Never takes her goggles off, not even for photographs.',
     bench: { pos: [0.20, 7.5, 15.2], target: [0.25, 1.75, -0.95] },
-    spots: [{ x: -6.25, z: -4, yaw: 0.724, scale: 1 }, { x: -7, z: -4.75, yaw: -0.054, scale: 0.85 }, { x: -3.25, z: 4.25, yaw: 0.305, scale: 0.7 }],
+    spots: [{ x: -6.5, z: -4.5, yaw: -0.072, scale: 1.3 }, { x: -6.25, z: -4, yaw: 0.724, scale: 1 }, { x: -3.25, z: 4.25, yaw: 0.305, scale: 0.7 }],
     entrance: 'parachute',
-    hello: 'Alfie here, your alignment rover! Sorry about the parachute: I like to drop in on experiments unannounced.',
+    hello: 'Freida here: Free-space Freida, the postdocs call me. Sorry about the rotors and the parachute; I believe in belt and braces.',
     action: {
       kind: 'tweak',
       look: [-6.95, 1.7, -2.45],
@@ -102,13 +105,14 @@ export const ROBOT_GUIDES = {
 
   coherent_scattering_cavity: {
     robot: 'gantryBot',
-    name: 'Kinny',
+    name: 'Ali',
     accent: '#f2b705',
     tagline: 'alignment crane, kinematic gripper, very steady hands',
+    bio: 'Gantry crane with a kinematic gripper. Ali is short for alignment, and he will tell you so.',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.8] },
     spots: [{ x: 4.5, z: 4, yaw: 1.571, scale: 0.5 }, { x: -2.75, z: -3, yaw: 0.569, scale: 1 }],
     entrance: 'crane',
-    hello: 'Good afternoon! Kinny, alignment crane. I came down from the ceiling; it’s where cranes go for a bit of peace.',
+    hello: 'Good afternoon! Ali, alignment crane: Ali for short, alignment for long. I came in over the ceiling; it’s where cranes go for a bit of peace.',
     action: {
       kind: 'lower',
       line: 'Delivery! One kinematic mirror, lowered slowly, gently, and with no fingerprints. Cavity mirrors are terribly sensitive about fingerprints.',
@@ -178,47 +182,48 @@ export const ROBOT_GUIDES = {
   },
 
   paul_trap: {
-    robot: 'dewarBot',
-    name: 'Ellen',
+    robot: 'quadBot',
+    name: 'Quentin',
     accent: '#38e1ff',
-    tagline: 'LN₂ dewar, cryo-specialist, keeps a particle of her own',
+    tagline: 'a linear Paul trap on legs: four golden rods and a particle of his own',
+    bio: 'A linear Paul trap on legs. Four golden rods, a ring electrode for a belt, and a particle he never lets go of.',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
-    spots: [{ x: 5, z: 1.25, yaw: 0.078, scale: 1 }, { x: 5.5, z: 0, yaw: 0.073, scale: 1 }, { x: 6, z: -1, yaw: 0.064, scale: 0.85 }],
-    entrance: 'vapour',
-    hello: 'Hello, I’m Ellen! Yes, that was a nitrogen-powered landing. Very efficient, slightly foggy.',
+    spots: [{ x: 5, z: 1, yaw: -0.716, scale: 1.3 }, { x: 5.5, z: 0, yaw: -0.727, scale: 1.15 }, { x: 5, z: 1.25, yaw: 0.078, scale: 1 }],
+    entrance: 'jiggle',
+    hello: 'Quentin, at your service: Q to my friends, like the Mathieu parameter, which is no coincidence. Sorry about the jiggly landing; micromotion runs in the family.',
     action: {
-      kind: 'vent',
-      line: 'Just letting off a little steam. Well, nitrogen. And look in my dome: my own Paul trap, with my own particle. We go everywhere together.',
+      kind: 'rf',
+      line: 'Let me just turn up the rf on my rods… there: twenty kilohertz of gentle encouragement. And look between my rods: my very own trapped particle. We go everywhere together.',
     },
-    invite: 'Would you like to know how an oscillating field can hold something still?',
-    farewell: 'That’s the lot! I’ll be here keeping cool. It’s rather the point of me.',
+    invite: 'Would you like to know how a field that never stops changing can hold something perfectly still?',
+    farewell: 'That’s the lot! I’ll be on the dock, holding on to my particle. It’s what I’m for.',
     steps: [
       {
         title: 'Secular motion',
         preset: 'linear_stable', cam: 'bench', plots: ['psd', 'mathieu'],
         say: (t, p) => `A silica sphere carrying ${n(p.charge_e)} electron charges sits in a quadrupole field that flips at Ω_rf/2π = ${n(t.f_rf_kHz)} kHz. It flips too fast for the sphere to follow, and on average it pushes the sphere back to the centre: slow, secular oscillations at Ω_x/2π = ${n(t.fx_kHz, 4)} kHz radially and Ω_z/2π = ${n(t.fz_kHz, 4)} kHz along the axis.`,
-        quip: 'I live at 77 K and my particle gets shaken thousands of times a second. We both find it very calming.',
+        quip: 'My particle and I have been together since the day I was wired up. It gets shaken thousands of times a second; we both find it very calming.',
         holds: (t) => t.is_stable,
       },
       {
         title: 'The Mathieu q',
         preset: 'linear_stable', set: [['sl-vrf', 400]], cam: 'monitor', plots: ['psd', 'mathieu'],
         say: (t, p) => `The strength of the rf is measured by the Mathieu parameter q, which grows with the voltage and the charge-to-mass ratio and falls as 1/Ω_rf². At V_rf = ${n(p.V_rf)} V, q = ${n(Math.abs(t.q[0]))} and the secular frequency has risen to ${n(t.fx_kHz, 4)} kHz.`,
-        quip: 'q stands for “quite enough shaking, thank you”. Officially it doesn’t, but it should.',
+        quip: 'q stands for “quite enough shaking, thank you”. And, between ourselves, for Quentin.',
         holds: (t) => t.is_stable && Math.abs(t.q[0]) > 0.6,
       },
       {
         title: 'Riding the edge',
         preset: 'linear_stable', set: [['sl-vrf', 520]], cam: 'monitor', plots: ['mathieu', 'psd'],
         say: (t) => `At q = ${n(Math.abs(t.q[0]))} the operating point is close to the end of the first stable region, q = 0.908. The secular frequency, ${n(t.fx_kHz, 4)} kHz, has climbed towards half the drive frequency, and the motion is no longer a slow oscillation with a small ripple on top.`,
-        quip: 'Living on the edge is fine for a particle. For a dewar it’s how you end up on the floor.',
+        quip: 'Living on the edge is fine for a particle. For a robot standing on four golden rods, it’s how you end up on the floor.',
         holds: (t) => t.is_stable && Math.abs(t.q[0]) > 0.85 && Math.abs(t.q[0]) < 0.908,
       },
       {
         title: 'Over the edge',
         preset: 'linear_stable', set: [['sl-vrf', 570]], cam: 'focus', plots: ['mathieu', 'psd'],
         say: (t) => `At q = ${n(Math.abs(t.q[0]))} the motion is unbounded: every rf cycle adds to the amplitude, and the particle is lost.`,
-        quip: 'Particle gone. I’ll put the kettle on; it boils very quickly next to me.',
+        quip: 'Particle gone. My rods have never felt so empty. Let’s win it back, shall we?',
         tryIt: 'Win it back by raising the rf frequency instead of lowering the voltage.',
         holds: (t) => !t.is_stable && Math.abs(t.q[0]) > 0.908,
       },
@@ -248,7 +253,7 @@ export const ROBOT_GUIDES = {
         title: 'A ring trap',
         preset: 'ring_3d', cam: 'bench', plots: ['psd', 'mathieu'],
         say: (t) => `In a ring-and-endcap trap the rf confines all three axes, with q_z = −2q_x: here q_x = ${n(t.q[0])} and q_z = ${n(t.q[2])}, with no dc bias at all. The axial frequency, ${n(t.fz_kHz, 4)} kHz, is now the larger one.`,
-        quip: 'A ring trap: a hug from every direction, delivered twenty-two thousand times a second.',
+        quip: 'A ring trap: a hug from every direction, delivered twenty-two thousand times a second. I wear my ring electrode as a belt, so I would know.',
         holds: (t) => t.is_stable && Math.abs(t.q[2] + 2 * t.q[0]) < 1e-9 && t.fz_kHz > t.fx_kHz,
       },
     ],
@@ -256,17 +261,18 @@ export const ROBOT_GUIDES = {
 
   magnetic_trap: {
     robot: 'spiderBot',
-    name: 'Iris',
+    name: 'Magnus',
     accent: '#3dff7a',
-    tagline: 'breadboard crawler, six M6 feet, one iris eye',
+    tagline: 'breadboard crawler, six M6 feet, one iris-diaphragm eye',
+    bio: 'Breadboard spider on six optical posts, with an iris-diaphragm eye. Born for the magnetic trap: just look at his name.',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
-    spots: [{ x: 5, z: 1, yaw: 0.084, scale: 0.85 }, { x: 4.75, z: 2, yaw: -0.322, scale: 0.7 }, { x: 5.5, z: -0.25, yaw: -0.322, scale: 0.85 }],
+    spots: [{ x: 5, z: 0.75, yaw: 0.089, scale: 0.9 }, { x: 5.5, z: -0.5, yaw: -0.317, scale: 0.9 }, { x: 5, z: 1, yaw: 0.084, scale: 0.85 }],
     entrance: 'thread',
-    hello: 'Hello from Iris! I came down on my own BNC cable. Fifty ohms of finest silk.',
+    hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over on my own BNC cable: fifty ohms of finest silk.',
     action: {
       kind: 'walk',
       look: [-1.45, 1.85, 0.85],
-      line: 'Let me take a look at those pole pieces… *clicks iris*. Ooh, a field zero. A sphere could get very comfortable in there.',
+      line: 'Let me take a look at those pole pieces… *opens the iris diaphragm*. Ooh, a field zero. A sphere could get very comfortable in there.',
     },
     invite: 'Shall I show you how a magnet holds a glass sphere without touching it?',
     farewell: 'That’s my web spun! I’ll be on the breadboard. Mind my feet; they’re M6 and they’re everywhere.',
@@ -343,8 +349,9 @@ export const ROBOT_GUIDES = {
     name: 'Anti & Stokes',
     accent: '#b04dff',
     tagline: 'the sideband twins: Anti (red, cools) and Stokes (blue, squeezes)',
+    bio: 'Anti cools, Stokes squeezes: one body, two heads, and a chest bar that shows how entangled they are getting.',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
-    spots: [{ x: 5, z: 2.25, yaw: -0.745, scale: 1 }, { x: 5.25, z: 1.25, yaw: -0.738, scale: 1 }, { x: 5.75, z: 0.25, yaw: -0.747, scale: 1 }],
+    spots: [{ x: 5, z: 1, yaw: -0.716, scale: 1.45 }, { x: 5.5, z: 0, yaw: 0.073, scale: 1.3 }, { x: 5, z: 2.25, yaw: -0.745, scale: 1 }],
     entrance: 'tunnel',
     hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We tunnelled in!” Anti: “We used the door. He just likes saying that.”',
     action: {
@@ -426,8 +433,9 @@ export const ROBOT_GUIDES = {
     name: 'Nyx',
     accent: '#ff4d6d',
     tagline: 'night owl on a post: bottle-beam eyes, SLM wings',
+    bio: 'Night owl on an optical post, with bottle-beam eyes and SLM wings. Does her best work in the dark.',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
-    spots: [{ x: -3.75, z: 4.25, yaw: 0.758, scale: 1 }, { x: -4.25, z: 3.25, yaw: 0.767, scale: 1 }, { x: 5.25, z: 2, yaw: -0.755, scale: 1 }],
+    spots: [{ x: -4, z: 4, yaw: 0.77, scale: 1.15 }, { x: -3.75, z: 4.25, yaw: 0.758, scale: 1 }, { x: 5.25, z: 2, yaw: -0.755, scale: 1 }],
     entrance: 'glide',
     hello: 'Hoo’s there? Only me: Nyx, night owl. I glided in from the dark at the back of the room; it’s where I do my best work.',
     action: {

@@ -5,7 +5,7 @@
 // so the visitor sees what the robot is talking about. The scripts are in robot_script.js.
 import * as THREE from 'three';
 import { LAB_ROBOT_FOR } from '../shared/lab_robots.js';
-import { LAB_TITLES, ROBOT_NAMES, TRAVEL_S, createRobotShelf, shelfMenu, travelPose } from '../shared/robot_shelf.js';
+import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, shelfMenu, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
 import { ROBOT_GUIDES } from './robot_script.js';
 import { clickPreset, dockPanel, el, flyTo, onUpdate, setControl, telemetry } from './core.js';
@@ -174,7 +174,7 @@ export function chooseSpot(robot, spots, layout, bench) {
  * The show: the journey from the shelf, the job, and the speech bubble
  * ------------------------------------------------------------------------------------------- */
 
-const ACTION_S = { tweak: 4.6, lower: 4.4, vent: 4.0, walk: 4.6, tones: 3.0, slm: 5.0 };
+const ACTION_S = { tweak: 4.6, lower: 4.4, rf: 4.2, walk: 4.6, tones: 3.0, slm: 5.0 };
 // after landing, the parachute folds (or the cables go back up) while the robot says hello
 const LANDING_S = 1.6;
 
@@ -290,7 +290,7 @@ function travelProps(kind, height) {
   return g;
 }
 
-/** Iris's cable, strung from where she starts to where she is going, sagging a little. */
+/** Magnus's cable, strung from where he starts to where he is going, sagging a little. */
 function threadCable(from, to) {
   const a = new THREE.Vector3(...from.pos).add(new THREE.Vector3(0, 0.3 * from.scale, 0));
   const b = new THREE.Vector3(...to.pos).add(new THREE.Vector3(0, 0.3 * to.scale, 0));
@@ -299,7 +299,7 @@ function threadCable(from, to) {
   const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
   const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, 0.02, 5, false),
     new THREE.MeshStandardMaterial({ color: 0x12151a, roughness: 0.6 }));
-  mesh.name = 'iris-cable';
+  mesh.name = 'thread-cable';
   return mesh;
 }
 
@@ -513,7 +513,7 @@ export function attach(lab) {
   // The arrow keys belong to the bubble only while it is open; the capture phase keeps them from
   // also stepping the guided tour underneath.
   window.addEventListener('keydown', (ev) => {
-    if (!state.open || !state.robot) return;
+    if (!state.open || !state.robot || select.open) return;
     const t = ev.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
@@ -591,7 +591,7 @@ export function attach(lab) {
     if (a.kind === 'walk') rs.walk = 0;
     if (a.kind === 'tweak') rs.tweak = 0;
     if (a.kind === 'lower') rs.lower = 0;
-    if (a.kind === 'vent') { rs.vent = 0.35; rs.show = 0; }
+    if (a.kind === 'rf') { rs.rf = 0.4; rs.show = 0; }
     if (a.kind === 'tones') { rs.beams = 1; rs.entangle = 0.8; }
     if (a.kind === 'slm') { rs.turn = 0; rs.core = 0; rs.phase = 1; }
     state.jobT0 = null;
@@ -611,9 +611,12 @@ export function attach(lab) {
       rs.tweak = w > 0.8 && w < T - 0.9 ? 1 : 0;
     } else if (a.kind === 'lower') {
       rs.lower = smooth(w / 1.5) * (1 - smooth((w - (T - 1.5)) / 1.5));
-    } else if (a.kind === 'vent') {
-      rs.vent = w < T - 0.5 ? 1 : 0.35;
-      rs.show = smooth(w / 0.8) * (1 - smooth((w - (T - 0.8)) / 0.8));
+    } else if (a.kind === 'rf') {
+      // the rf drive turns up (the rods glow, the particle jiggles harder, the smile grows), the
+      // particle is lit for show, and the drive goes back to where it idles
+      const up = smooth(w / 1.0) * (1 - smooth((w - (T - 1.0)) / 1.0));
+      rs.rf = 0.4 + 0.6 * up;
+      rs.show = smooth((w - 0.4) / 0.8) * (1 - smooth((w - (T - 0.8)) / 0.8));
     } else if (a.kind === 'walk') {
       const turn = smooth(w / 1.8) * (1 - smooth((w - (T - 1.8)) / 1.8));
       robot.rotation.y = lerpAngle(s.yaw, look, turn);
@@ -654,7 +657,7 @@ export function attach(lab) {
     robot.position.fromArray(pose.pos);
     robot.rotation.set(0, pose.yaw, pose.roll);
     robot.scale.setScalar(Math.max(0.001, pose.scale));
-    if ('vent' in rs) rs.vent = pose.vent ? 1 : 0.35;
+    rs.rotors = pose.rotors;
     if ('flap' in rs) rs.flap = pose.flap;
     if ('walk' in rs) rs.walk = pose.walk;
     if (state.props) {
@@ -685,7 +688,7 @@ export function attach(lab) {
       if (v >= 1) clearProps();
     }
     const rs = state.robot.userData.state;
-    if (guide.entrance === 'vapour') rs.vent = 0.35 + 0.65 * (1 - Math.min(1, v));
+    rs.rotors = 0;
     if (guide.entrance === 'thread') rs.walk = 0;
     if (guide.entrance === 'glide') rs.flap = 0;
   }
@@ -694,7 +697,7 @@ export function attach(lab) {
     const rs = state.robot.userData.state;
     if ('walk' in rs) rs.walk = 0;
     if ('flap' in rs) rs.flap = 0;
-    if ('vent' in rs) rs.vent = 0.35;
+    rs.rotors = 0;
     if (shelf) shelf.userData.dock(lab.key);
     state.robot = null;
     state.phase = 'away';
@@ -770,77 +773,140 @@ export function attach(lab) {
   });
   tutBtn.addEventListener('click', () => { if (state.robot && !state.travel) goStep(0); });
 
-  /* --- clicking a robot on the shelf --- */
-  const menu = el('div', 'ux-shelf-menu');
-  menu.setAttribute('role', 'menu');
-  function closeMenu() { menu.classList.remove('open'); if (menu.parentNode) menu.parentNode.removeChild(menu); }
-  function openShelfMenu(slotLab, clientX = null, clientY = null) {
-    if (!shelf) return;
-    const slot = shelf.userData.slots[slotLab];
-    if (!slot || !slot.docked) return;
-    const key = LAB_ROBOT_FOR[slotLab];
-    const accent = (ROBOT_GUIDES[slotLab] && ROBOT_GUIDES[slotLab].accent) || '#8ab4ff';
-    menu.textContent = '';
-    menu.style.setProperty('--robot-accent', accent);
-    menu.append(el('div', 'ux-shelf-name', ROBOT_NAMES[key]), el('div', 'ux-shelf-lab', slotLab === lab.key ? 'Guide of this lab' : `Guide of the ${LAB_TITLES[slotLab]} lab`));
-    for (const item of shelfMenu(lab.key, slotLab)) {
-      let node;
-      if (item.kind === 'visit') {
-        node = el('a', 'ux-btn primary ux-shelf-item', item.label);
-        node.href = item.href;
-      } else {
-        node = el('button', `ux-btn ux-shelf-item${item.kind === 'call' ? ' primary' : ''}`, item.label);
-        node.type = 'button';
-        node.addEventListener('click', () => {
-          closeMenu();
-          if (item.kind === 'call') callFromShelf();
-        });
-      }
-      node.dataset.kind = item.kind;
-      menu.appendChild(node);
-    }
-    document.body.appendChild(menu);
-    menu.classList.add('open');
-    // beside the robot on the screen (or where the click was)
-    let x = clientX, y = clientY;
-    const rect = screenRect();
-    if ((x === null || y === null) && rect) {
-      const p = new THREE.Vector3(0, slot.robot.userData.height, 0);
-      slot.robot.localToWorld(p);
-      p.project(sceneApp.camera);
-      x = rect.left + ((p.x + 1) / 2) * rect.width;
-      y = rect.top + ((1 - p.y) / 2) * rect.height;
-    }
-    const w = menu.offsetWidth || 240;
-    const h = menu.offsetHeight || 120;
-    menu.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, (x || 0) - w - 16)))}px`;
-    menu.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - h - 8, (y || 0) - h / 2)))}px`;
+  /* --- the robot dock: clicking it (or 'Meet the lab robots' in the Labs menu) flies the camera to
+   * the dock and opens a character select, one card per robot; the arrow keys or a click move the
+   * highlight (the highlighted robot does a little flourish on its tier), Enter or the button visits
+   * that robot's lab with it as the guide (or calls this lab's robot to the bench), and Escape or
+   * Back flies the camera back to the bench --- */
+  const DOCK_LABS = Object.keys(SHELF_SLOTS);
+  const select = { open: false, index: 0, cards: [] };
+  const menu = el('div', 'ux-dock-select');
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'Lab Robots: choose a robot');
+  const menuHead = el('div', 'ux-dock-head');
+  menuHead.append(el('span', 'ux-dock-title', 'Lab Robots'), el('span', 'ux-dock-hint', '← → choose · Enter go · Esc back'));
+  const cardRow = el('div', 'ux-dock-cards');
+  cardRow.setAttribute('role', 'listbox');
+  const menuFoot = el('div', 'ux-dock-foot');
+  const goBtn = el('button', 'ux-btn primary ux-dock-go');
+  goBtn.type = 'button';
+  const backBtn = el('button', 'ux-btn ux-dock-back', '← Back');
+  backBtn.type = 'button';
+  menuFoot.append(backBtn, goBtn);
+  menu.append(menuHead, cardRow, menuFoot);
+  for (const [i, slotLab] of DOCK_LABS.entries()) {
+    const g = ROBOT_GUIDES[slotLab] || {};
+    const card = el('button', 'ux-dock-card');
+    card.type = 'button';
+    card.setAttribute('role', 'option');
+    card.dataset.lab = slotLab;
+    card.style.setProperty('--robot-accent', g.accent || '#8ab4ff');
+    card.append(
+      el('span', 'ux-dock-name', ROBOT_NAMES[LAB_ROBOT_FOR[slotLab]]),
+      el('span', 'ux-dock-lab', slotLab === lab.key ? `${LAB_TITLES[slotLab]} · this lab` : LAB_TITLES[slotLab]),
+      el('span', 'ux-dock-bio', g.bio || ''),
+    );
+    card.addEventListener('click', () => { if (select.index === i) activate(); else highlight(i); });
+    cardRow.appendChild(card);
+    select.cards.push(card);
   }
+
+  /** What Enter does for the highlighted robot: { kind: 'call' | 'visit', label, href? } */
+  function selectTarget(index = select.index) {
+    return shelfMenu(lab.key, DOCK_LABS[index])[0];
+  }
+  function highlight(index) {
+    select.index = (index + DOCK_LABS.length) % DOCK_LABS.length;
+    const slotLab = DOCK_LABS[select.index];
+    select.cards.forEach((c, i) => { c.classList.toggle('selected', i === select.index); c.setAttribute('aria-selected', String(i === select.index)); });
+    menu.style.setProperty('--robot-accent', (ROBOT_GUIDES[slotLab] || {}).accent || '#8ab4ff');
+    const target = selectTarget();
+    goBtn.textContent = target.label;
+    goBtn.dataset.kind = target.kind;
+    if (shelf) shelf.userData.setFlourish(slotLab);
+  }
+  function flyCamera(pos, target) {
+    const d = sceneApp && sceneApp.diegetic;
+    if (d && typeof d.flyTo === 'function') { d.flyTo(pos, target, 900); return; }
+    if (sceneApp && sceneApp.camera) {
+      sceneApp.camera.position.fromArray(pos);
+      if (sceneApp.controls && sceneApp.controls.target) { sceneApp.controls.target.fromArray(target); if (sceneApp.controls.update) sceneApp.controls.update(); }
+      else sceneApp.camera.lookAt(...target);
+    }
+  }
+  function openRobotDock(slotLab = lab.key) {
+    if (!shelf) return;
+    closeBubble();
+    const i = DOCK_LABS.indexOf(slotLab);
+    const view = dockView();
+    flyCamera(view.pos, view.target);
+    if (!menu.parentNode) document.body.appendChild(menu);
+    menu.classList.add('open');
+    select.open = true;
+    highlight(i >= 0 ? i : 0);
+    (select.cards[select.index].focus || (() => {})).call(select.cards[select.index]);
+  }
+  function closeRobotDock(toBench = true) {
+    if (!select.open) return;
+    select.open = false;
+    menu.classList.remove('open');
+    if (menu.parentNode) menu.parentNode.removeChild(menu);
+    if (shelf) shelf.userData.setFlourish(null);
+    if (toBench) flyTo('bench');
+  }
+  function activate() {
+    const target = selectTarget();
+    if (target.kind === 'visit') { closeRobotDock(false); window.location.assign(target.href); return; }
+    closeRobotDock(true);
+    callFromShelf();
+  }
+  goBtn.addEventListener('click', activate);
+  backBtn.addEventListener('click', () => closeRobotDock(true));
   function callFromShelf() {
     // the guide starts with its panel shown, as when it is switched on in the Tools box
     const toggle = document.querySelector('.ux-tool[data-option="robot"]');
     if (root.classList.contains('ux-off') && toggle) toggle.click();
     else call();
   }
-  window.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && menu.parentNode) closeMenu(); });
-  window.addEventListener('pointerdown', (ev) => { if (menu.parentNode && !menu.contains(ev.target)) closeMenu(); }, true);
+  window.addEventListener('keydown', (ev) => {
+    if (!select.open) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    let handled = true;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') highlight(select.index + 1);
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') highlight(select.index - 1);
+    else if (ev.key === 'Enter' || ev.key === ' ') activate();
+    else if (ev.key === 'Escape') closeRobotDock(true);
+    else handled = false;
+    if (handled) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+  window.addEventListener('levisim:open-robot-dock', () => openRobotDock(lab.key));
 
   if (shelf) {
     const diegetic = sceneApp.diegetic;
+    const frameObj = shelf.userData.frame;
+    if (frameObj && diegetic && typeof diegetic.register === 'function') {
+      diegetic.register({
+        object: frameObj,
+        title: 'Lab Robots',
+        hint: 'Click to meet the lab robots',
+        getValue: () => `${Object.values(shelf.userData.slots).filter(sl => sl.docked).length} on the dock`,
+        onClick: () => openRobotDock(lab.key),
+      });
+    }
     for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {
       const name = ROBOT_NAMES[slot.key];
       const config = {
         object: slot.robot,
         title: name,
-        hint: slotLab === lab.key ? `Click to call ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to visit`,
-        getValue: () => (slot.docked ? 'On the robot shelf' : 'Out guiding'),
+        hint: slotLab === lab.key ? `Click to meet ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to meet`,
+        getValue: () => (slot.docked ? 'On the robot dock' : 'Out guiding'),
         highlightRing: slot.ring,
-        onClick: (hit) => openShelfMenu(slotLab, null, null),
+        onClick: () => openRobotDock(slotLab),
       };
       if (diegetic && typeof diegetic.register === 'function') diegetic.register(config);
       slot.config = config;
     }
-    // without the scene's diegetic controls, a click on a robot of the shelf is found here
+    // without the scene's diegetic controls, a click on the dock is found here
     const canvas = sceneApp.renderer && sceneApp.renderer.domElement;
     if ((!diegetic || typeof diegetic.register !== 'function') && canvas && canvas.addEventListener) {
       const ray = new THREE.Raycaster();
@@ -853,8 +919,9 @@ export function attach(lab) {
         ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
         ray.setFromCamera(ndc, sceneApp.camera);
         for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {
-          if (slot.docked && ray.intersectObject(slot.robot, true).length) { openShelfMenu(slotLab, ev.clientX, ev.clientY); break; }
+          if (slot.docked && ray.intersectObject(slot.robot, true).length) { openRobotDock(slotLab); return; }
         }
+        if (frameObj && ray.intersectObject(frameObj, true).length) openRobotDock(lab.key);
       });
     }
   }
@@ -865,7 +932,7 @@ export function attach(lab) {
   frame();
 
   return {
-    guide, state, shelf, opening, call, sendHome, goStep, openShelfMenu, menu, bubble,
+    guide, state, shelf, opening, call, sendHome, goStep, openRobotDock, closeRobotDock, selectTarget, select, menu, bubble,
     /** called by the Tools box when the panel is hidden: the robot goes back to the shelf */
     setOn(on) { if (!on) { state.shown = false; sendHome(); } },
     /** called by the Tools box whenever the panel is shown: the robot comes when it was hidden before */
