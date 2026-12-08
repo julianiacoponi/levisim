@@ -92,10 +92,10 @@ export function installLabMenu(root = document) {
   robots.setAttribute('role', 'menuitem');
   const robotsName = document.createElement('span');
   robotsName.className = 'lab-nav-name';
-  robotsName.textContent = 'Meet the lab robots';
+  robotsName.textContent = 'Meet the LEVIBOTS';
   const robotsLine = document.createElement('span');
   robotsLine.className = 'lab-nav-line';
-  robotsLine.textContent = 'the robot dock: pick a guide, visit their lab';
+  robotsLine.textContent = 'the levibots’ dock: pick a guide, visit their lab';
   robots.append(robotsName, robotsLine);
   menu.append(Object.assign(document.createElement('div'), { className: 'lab-nav-head', textContent: 'Robots' }), robots);
   nav.append(btn);

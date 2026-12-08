@@ -25,7 +25,7 @@ export const ROBOT_GUIDES = {
     tagline: 'alignment rover, laser goggles always on',
     bio: 'Tracked alignment rover in a lab coat. Never takes her goggles off, not even for photographs.',
     bench: { pos: [0.20, 7.5, 15.2], target: [0.25, 1.75, -0.95] },
-    spots: [{ x: -6.5, z: -4.5, yaw: -0.072, scale: 1.3 }, { x: -6.25, z: -4, yaw: 0.724, scale: 1 }, { x: -3.25, z: 4.25, yaw: 0.305, scale: 0.7 }],
+    spots: [{ x: -3.25, z: 4.25, yaw: 0.305, scale: 0.7 }, { x: -4.125, z: 4.125, yaw: 0.072, scale: 0.7 }],   // the front of the table, where she lands in plain view
     entrance: 'parachute',
     hello: 'Freida here: Free-space Freida, the postdocs call me. Sorry about the rotors and the parachute; I believe in belt and braces.',
     action: {
@@ -263,19 +263,19 @@ export const ROBOT_GUIDES = {
     robot: 'spiderBot',
     name: 'Magnus',
     accent: '#3dff7a',
-    tagline: 'breadboard crawler, six M6 feet, one iris-diaphragm eye',
-    bio: 'Breadboard spider on six optical posts, with an iris-diaphragm eye. Born for the magnetic trap: just look at his name.',
+    tagline: 'a walking horseshoe magnet: north arm red, south arm blue, compass for an eye',
+    bio: 'A horseshoe magnet on six optical-post legs, with a diamagnetic bead floating between his pole pieces and a compass for an eye.',
     bench: { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] },
     spots: [{ x: 5, z: 0.75, yaw: 0.089, scale: 0.9 }, { x: 5.5, z: -0.5, yaw: -0.317, scale: 0.9 }, { x: 5, z: 1, yaw: 0.084, scale: 0.85 }],
     entrance: 'thread',
-    hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over on my own BNC cable: fifty ohms of finest silk.',
+    hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over walking my own BNC cable: fifty ohms, and not one stray field.',
     action: {
       kind: 'walk',
       look: [-1.45, 1.85, 0.85],
-      line: 'Let me take a look at those pole pieces… *opens the iris diaphragm*. Ooh, a field zero. A sphere could get very comfortable in there.',
+      line: 'Let me take a look at those pole pieces… *compass needle spins*. Ooh, a field zero. A sphere could get very comfortable in there; mine certainly has, between my own poles.',
     },
     invite: 'Shall I show you how a magnet holds a glass sphere without touching it?',
-    farewell: 'That’s my web spun! I’ll be on the breadboard. Mind my feet; they’re M6 and they’re everywhere.',
+    farewell: 'That’s the field mapped! I’ll be on the LEVIBOTS dock, poles up. Mind my feet; they’re M6 and they’re everywhere.',
     steps: [
       {
         title: 'Diamagnetism',

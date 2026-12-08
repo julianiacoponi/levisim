@@ -448,7 +448,7 @@ def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement
 def _shelf_logic(script_body, cwd):
     script = """
     import { travelPose, TRAVEL_S, shelfMenu, LAB_TITLES, ROBOT_NAMES } from './shared/robot_shelf.js';
-    import { OpeningSequence, readingSeconds } from './ux/robot.js';
+    import { OpeningSequence } from './ux/robot.js';
     import { ROBOT_GUIDES } from './ux/robot_script.js';
     """ + script_body
     return _node(script, cwd=cwd)
@@ -490,80 +490,39 @@ def test_each_robot_travels_in_its_own_way(placement_dir):
     for lab, r in res.items():
         rotors = r['rotors']   # 41 samples over the journey
         assert rotors[0] == 0 and rotors[-1] == 0, (lab, 'rotors folded at both ends')
-        assert all(abs(u - 1) < 1e-9 for u in rotors[6:35]), (lab, 'rotors out and spinning in flight')
+        assert all(abs(u - 1) < 1e-9 for u in rotors[16:25]), (lab, 'rotors out and spinning in flight')
+        if r['kind'] != 'crane':   # Ali's cables do the lifting and lowering: his rotors open only up high
+            assert all(abs(u - 1) < 1e-9 for u in rotors[6:32]), (lab, 'rotors out for most of the way')
         assert all(0 <= u <= 1 for u in rotors), lab
         assert all(rotors[i + 1] >= rotors[i] - 1e-12 for i in range(20)), (lab, 'unfold on take-off')
         assert all(rotors[i + 1] <= rotors[i] + 1e-12 for i in range(20, 40)), (lab, 'fold on landing')
     robot = _read('ux', 'robot.js')
     assert 'rs.rotors = pose.rotors;' in robot and robot.count('rs.rotors = 0;') >= 2   # in flight; landed and docked
+    assert 'travelPose(tr.kind, tr.from, tr.to, u, tr.route)' in robot   # along the planned route
     assert res['magnetic_trap']['cable'] and res['magnetic_trap']['walk'] and res['magnetic_trap']['maxY'] <= 3.0 + 1e-9
     assert res['two_tone_entanglement']['minScale'] < 0.01
     assert res['dark_focus_tweezer']['flap'] and res['dark_focus_tweezer']['maxY'] > 2
 
 
-def test_opening_lines_stay_up_long_enough_to_read(placement_dir):
-    """Each opening line moves on by itself only after its reading time (3.5 s and 60 ms a character)
-    and after its motion is over; the invitation waits for the visitor"""
+def test_opening_lines_move_only_when_the_visitor_says_so(placement_dir):
+    """The opening lines (hello, job, invitation) never move on by themselves: → steps on, ← back,
+    and nothing else changes the line on show; robot.js keeps no timer on the text"""
     res = _shelf_logic("""
-    const out = {};
-    for (const [lab, g] of Object.entries(ROBOT_GUIDES)) {
-      const lines = [{ key: 'hello', text: g.hello, motion: 1.6 }, { key: 'job', text: g.action.line, motion: 4.6 }, { key: 'invite', text: g.invite, motion: 0 }];
-      const seq = new OpeningSequence(lines);
-      const events = [...seq.start(0)];
-      const changes = [];
-      let key = seq.key;
-      for (let t = 0; t <= 60; t += 1 / 60) {
-        events.push(...seq.update(t));
-        if (seq.key !== key) { changes.push([seq.key, t]); key = seq.key; }
-      }
-      out[lab] = { events, changes, hello: readingSeconds(g.hello), job: readingSeconds(g.action.line), last: seq.key };
-    }
-    console.log(JSON.stringify({ out, short: (() => { const s = new OpeningSequence([{ key: 'a', text: 'Hi', motion: 9 }, { key: 'b', text: 'Ok', motion: 0 }]);
-      s.start(0); let at = null; for (let t = 0; t <= 20; t += 0.05) { s.update(t); if (at === null && s.key === 'b') at = t; } return at; })(),
-      rate: readingSeconds('x'.repeat(100)) - readingSeconds('') }));
-    """, placement_dir)
-    assert abs(res['rate'] - 6.0) < 1e-9          # 60 ms a character, on top of 3.5 s
-    assert res['short'] >= 9 - 1e-9                # a short line still waits for its motion
-    for lab, r in res['out'].items():
-        assert r['events'] == ['begin:hello', 'begin:job'], (lab, r['events'])
-        (k1, t1), (k2, t2) = r['changes']
-        assert k1 == 'job' and t1 >= max(r['hello'], 1.6) - 1e-9 and t1 >= 3.5, (lab, r)
-        assert k2 == 'invite' and t2 - t1 >= max(r['job'], 4.6) - 1e-9, (lab, r)
-        assert r['last'] == 'invite', lab
-
-
-def test_opening_lines_go_back_and_forth(placement_dir):
-    """→ steps on early and cuts the motion it leaves short; ← shows an earlier line again without
-    replaying anything and holds the lines there until the visitor steps on"""
-    res = _shelf_logic("""
-    const lines = [{ key: 'hello', text: 'Hello there, I am a robot.', motion: 1.6 }, { key: 'job', text: 'Just a moment, I am doing my job.', motion: 4.6 }, { key: 'invite', text: 'Shall I show you?', motion: 0 }];
+    const lines = [{ key: 'hello', text: 'Hello there.' }, { key: 'job', text: 'Doing my job.' }, { key: 'invite', text: 'Shall I show you?' }];
     const s = new OpeningSequence(lines);
-    const log = [];
-    log.push(['start', s.start(0), s.key]);
-    log.push(['forward at 0.5', s.forward(0.5), s.key]);    // hello's landing still running, job starts
-    log.push(['back at 1', s.back(1), s.key]);
-    log.push(['held', s.update(30), s.key]);
-    log.push(['forward at 31', s.forward(31), s.key]);     // back to job: no new begin
-    log.push(['forward at 31.2', s.forward(31.2), s.key]); // job's motion already over
-    log.push(['back at 32', s.back(32), s.key]);
-    log.push(['forward at 33', s.forward(33), s.key]);
-    log.push(['at the end', s.forward(34), s.key]);
-    const s2 = new OpeningSequence(lines); s2.start(0); s2.update(10);   // job reached at 10
-    log.push(['early from job', s2.forward(11), s2.key]);
-    console.log(JSON.stringify(log));
+    const log = [['start', s.start()]];
+    log.push(['back at the start', s.back()]);
+    log.push(['forward', s.forward()]);
+    log.push(['forward', s.forward()]);
+    log.push(['forward at the end', s.forward()]);
+    log.push(['back', s.back()]);
+    log.push(['show the job again', s.show(1)]);
+    console.log(JSON.stringify({ log, update: typeof s.update }));
     """, placement_dir)
-    got = {name: (events, key) for name, events, key in res}
-    assert got['start'] == (['begin:hello'], 'hello')
-    assert got['forward at 0.5'] == (['finish:hello', 'begin:job'], 'job')
-    assert got['back at 1'] == ([], 'hello')
-    assert got['held'] == ([], 'hello')
-    assert got['forward at 31'] == ([], 'job')
-    assert got['forward at 31.2'] == ([], 'invite')
-    assert got['back at 32'] == ([], 'job') and got['forward at 33'] == ([], 'invite')
-    assert got['at the end'] == ([], 'invite')
-    assert got['early from job'] == (['finish:job'], 'invite')
-    # the buttons and the arrow keys do the same in the page
+    assert res['update'] == 'undefined'          # no clock-driven update any more
+    assert [k for _, k in res['log']] == ['hello', 'hello', 'job', 'invite', 'invite', 'job', 'job']
     robot = _read('ux', 'robot.js')
+    assert 'readingSeconds' not in robot and 'setTimeout(' not in robot and 'opening.update' not in robot
     assert "if (state.mode === 'hello' || state.mode === 'job') openingForward();" in robot
     assert "if (OPENING_MODES.includes(state.mode)) openingBack();" in robot
     assert "else if (ev.key === 'ArrowLeft' && back.style.display !== 'none' && !back.disabled) back.click();" in robot
@@ -588,12 +547,12 @@ def test_shelf_menu_offers_a_visit_or_a_call(placement_dir):
     robot = _read('ux', 'robot.js')
     # a click on the dock goes through the scene's own hover and click handling where there is one
     assert 'diegetic.register(config)' in robot and 'highlightRing: slot.ring' in robot
-    assert 'object: frameObj,' in robot and "title: 'Lab Robots'," in robot
+    assert 'object: frameObj,' in robot and "title: 'LEVIBOTS'," in robot
     assert "document.querySelector('.ux-tool[data-option=\"robot\"]')" in robot
 
 
 # ---------------------------------------------------------------------------------------------
-# Round three: new names, a bigger 'Lab Robots' dock and its character select
+# Round three: new names, a bigger LEVIBOTS dock and its character select
 # ---------------------------------------------------------------------------------------------
 
 OLD_NAMES = ('Alfie', 'Kinny', 'Ellen', 'Iris', 'dewarBot', 'createDewarBot')
@@ -622,11 +581,15 @@ def test_robots_go_by_their_new_names_everywhere():
 
 def test_robots_stand_bigger_on_their_benches():
     """The first spot of every robot is at least as big as before; all but Ali (whose gantry spans
-    most of the crowded cavity bench) are bigger"""
+    most of the crowded cavity bench) are bigger, and Freida, who lands at the front of her table
+    where the room is for her at 0.7 of her size only"""
     before = {'free_space_tweezer': 1, 'coherent_scattering_cavity': 0.5, 'paul_trap': 1, 'magnetic_trap': 0.85,
               'two_tone_entanglement': 1, 'dark_focus_tweezer': 1}
     content = _script_summary()
     for lab, g in content.items():
+        if lab == 'free_space_tweezer':
+            assert all(sp['z'] > 3.5 for sp in g['spots']) and g['spots'][0]['scale'] >= 0.7, g['spots']   # the front
+            continue
         scale = g['spots'][0]['scale']
         assert scale >= before[lab], lab
         if lab != 'coherent_scattering_cavity':
@@ -652,7 +615,7 @@ def test_dock_is_labelled_lab_robots_and_frames_a_camera_view(placement_dir):
       span: [Math.min(...corners.map(c => c.y)), Math.max(...corners.map(c => c.y))],
       inView: corners.every(c => Math.abs(c.x) < 1 && Math.abs(c.y) < 1), setFlourish: typeof shelf.userData.setFlourish }));
     """, cwd=placement_dir)
-    assert res['sign'] == 'Lab Robots'
+    assert res['sign'] == 'LEVIBOTS'
     assert res['inFrame'] and res['frameMeshes'] >= 3 and res['setFlourish'] == 'function'
     assert res['width'] > 2.3 and res['top'] > 4.35            # bigger than the first shelf
     # the dock fills the upper part of the view, above the cards of the menu (the lower quarter)
@@ -705,7 +668,7 @@ const key = (k) => { const ev = { type: 'keydown', key: k, target: body, prevent
 
 
 def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
-    """Clicking the dock (its frame or a robot on it) or the Labs menu's 'Meet the lab robots' flies
+    """Clicking the dock (its frame or a robot on it) or the Labs menu's 'Meet the LEVIBOTS' flies
     the camera to the dock and opens six cards; ←/→ (and click) move the highlight, which makes that
     robot flourish; Enter visits that robot's lab with it as the guide, or calls this lab's own robot;
     Escape or Back flies back to the bench"""
@@ -726,7 +689,7 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     const log = {};
     log.titles = regs.map(r => r.title);
     log.cards = g.select.cards.map(c => ({ lab: c.dataset.lab, accent: c.style['--robot-accent'], text: c.children.map(n => n.textContent) }));
-    regs.find(r => r.title === 'Lab Robots').onClick({});
+    regs.find(r => r.title === 'LEVIBOTS').onClick({});
     log.frameClick = { ...look(), flight: flights[flights.length - 1], view: dockView() };
     key('ArrowRight'); log.right = look();
     key('Enter'); log.enter = { ...look(), assigned: [...assigned] };
@@ -742,7 +705,7 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     process.exit(0);
     """, cwd=placement_dir)
     order = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']
-    assert res['titles'][0] == 'Lab Robots' and sorted(res['titles'][1:]) == sorted(NEW_NAMES.values())
+    assert res['titles'][0] == 'LEVIBOTS' and sorted(res['titles'][1:]) == sorted(NEW_NAMES.values())
     assert [c['lab'] for c in res['cards']] == order
     for card in res['cards']:
         name, title, bio = card['text']
@@ -770,7 +733,7 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
 def test_labs_menu_has_meet_the_lab_robots():
     common = _read('shared', 'lab_common.js')
     menu = common.split('export function installLabMenu')[1].split('\n}\n')[0]
-    assert "robotsName.textContent = 'Meet the lab robots';" in menu
+    assert "robotsName.textContent = 'Meet the LEVIBOTS';" in menu
     assert "window.dispatchEvent(new CustomEvent('levisim:open-robot-dock'))" in menu
     assert "robots.className = 'lab-nav-item lab-nav-robots';" in menu
     robot = _read('ux', 'robot.js')
@@ -781,3 +744,173 @@ def test_labs_menu_has_meet_the_lab_robots():
     block = css.split('.ux-dock-select {')[1].split('@media')[0]
     sizes = re.findall(r'font-size:\s*([^;]+);', block)
     assert sizes and all(v.startswith('calc(') and 'var(--ui-text, 1)' in v for v in sizes), sizes
+
+
+# ---------------------------------------------------------------------------------------------
+# Round four: the LEVIBOTS, text that waits for the visitor, a working Finish, routes round the bench
+# ---------------------------------------------------------------------------------------------
+
+def _lab_scene_js(lab):
+    """JS that builds `lab`'s scene from its scene module into `s` (as the placement tests do)."""
+    return f"""
+    const THREE = await import('three');
+    const {{ createOpticsMaterials, buildDarkroomBackdrop }} = await import('./shared/optics_materials.js');
+    const mod = await import('./{lab}/{LABS[lab][2]}');
+    const cls = Object.values(mod).find(v => typeof v === 'function' && v.prototype && v.prototype._animate);
+    const s = Object.create(cls.prototype);
+    Object.assign(s, {{ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 100),
+      mats: createOpticsMaterials(3.8, 2.4), renderer: {{ capabilities: {{ getMaxAnisotropy: () => 8 }}, domElement: {{}} }},
+      callbacks: {{}}, beams: [], probeBeams: [], container: {{ clientWidth: 1600, clientHeight: 900 }} }});
+    const methods = Object.getOwnPropertyNames(cls.prototype).filter(n => n.startsWith('_build'));
+    const order = ['_buildLights', ...methods.filter(m => m !== '_buildLights' && m !== '_buildBenchEquipment'), '_buildBenchEquipment'];
+    for (const m of order) if (methods.includes(m)) s[m]();
+    buildDarkroomBackdrop(s.scene);
+    """
+
+
+CANVAS_IN_FAKE_DOM = r"""
+const ctx2d = new Proxy({}, { get(t, k) { if (k in t) return t[k]; if (k === 'measureText') return () => ({ width: 10 });
+  if (k === 'getImageData' || k === 'createImageData') return (a, b, w, h) => { const W = w ?? a, H = h ?? b; return { width: W, height: H, data: new Uint8ClampedArray(Math.max(1, W * H * 4)) }; };
+  if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern') return () => ({ addColorStop() {} });
+  return () => {}; }, set(t, k, v) { t[k] = v; return true; } });
+const makeEl = document.createElement;
+document.createElement = (tag) => (String(tag).toLowerCase() === 'canvas' ? Object.assign(makeEl('canvas'), { width: 4, height: 4, getContext: () => ctx2d }) : makeEl(tag));
+let clock = 100; const frames = [];
+Object.defineProperty(globalThis, 'performance', { value: { now: () => clock * 1000 }, configurable: true });
+globalThis.requestAnimationFrame = (fn) => { frames.push(fn); return frames.length; };
+const run = (sec) => { for (let i = 0, n = Math.round(sec * 60); i < n; i++) { clock += 1 / 60; const f = frames.shift(); if (f) f(); } };
+"""
+
+
+def test_robot_lands_waits_for_clicks_finishes_and_goes_home(placement_dir):
+    """In the free-space tweezer lab, as the page runs it: Freida flies in round the bench and lands at
+    the front of the table; her parachute comes down behind her, lies there, and is reeled into her
+    pack; her job starts once it is in, while her first line stays up until the visitor clicks. The
+    visitor clicks through the tutorial to Finish, which ends it with the farewell, and 'Back to the
+    dock' flies her home. The dock is a place of the toolbar's Go to menu"""
+    res = _node(FAKE_DOM + CANVAS_IN_FAKE_DOM + _lab_scene_js('free_space_tweezer') + """
+    const { attach } = await import('./ux/robot.js');
+    const T = new Proxy({}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 1 : 1) });
+    const lab = { key: 'free_space_tweezer', sceneApp: s, state: { params: new Proxy({}, { get: () => 1 }) },
+      compute: () => ({ telemetry: T }), workspace: { onRender: () => () => {}, focusPanels() {} } };
+    const ui = attach(lab);
+    const out = { canopy: [] };
+    const shown = () => ui.bubble.all().filter(n => n.parentNode && n.parentNode.classList.contains('ux-robot-nav') && n.style.display !== 'none').map(n => n.textContent);
+    const button = (label) => ui.bubble.all().find(n => n.tagName === 'BUTTON' && n.textContent === label && n.style.display !== 'none');
+    run(0.2);
+    ui.shown();
+    out.route = ui.state.travel.route;
+    let landed = null;
+    for (let i = 0; i < 60 * 12 && ui.state.phase !== 'landed'; i++) run(1 / 60);
+    landed = clock;
+    out.spot = ui.state.spot;
+    let jobAt = null;
+    for (let i = 0; i < 60 * 4; i++) {
+      run(1 / 60);
+      const w = clock - landed;
+      const c = ui.state.props && ui.state.props.getObjectByName('canopy');
+      if (c) {
+        const p = c.getWorldPosition(new THREE.Vector3());
+        const local = ui.state.robot.worldToLocal(p.clone());
+        out.canopy.push([w, local.z, p.y, c.scale.x]);
+      }
+      if (jobAt === null && ui.state.jobT0 !== null) jobAt = w;
+    }
+    out.jobAt = jobAt;
+    out.propsGone = ui.state.props === null;
+    run(60);
+    out.after60 = ui.state.mode;
+    out.helloButtons = shown();
+    button('→').click(); out.second = ui.state.mode;
+    button('→').click(); out.third = ui.state.mode;
+    button('Show me').click(); out.firstStep = [ui.state.mode, ui.state.step];
+    const n = ui.guide.steps.length;
+    for (let k = 1; k < n; k++) button('Next →').click();
+    out.lastStep = [ui.state.step, shown()];
+    button('Finish').click();
+    out.bye = { mode: ui.state.mode, open: ui.state.open, say: ui.bubble.all().find(x => x.classList.contains('ux-robot-say')).textContent, buttons: shown() };
+    out.farewell = ui.guide.farewell;
+    button('Back to the dock').click();
+    out.home = ui.state.phase;
+    run(8);
+    out.docked = [ui.state.phase, ui.shelf.userData.slots.free_space_tweezer.docked];
+    const place = (window.levisimPlaces || []).find(p => p.id === 'levibots');
+    out.place = place && { label: place.label, order: place.order };
+    place.run(); out.placeOpens = ui.select.open;
+    console.log(JSON.stringify(out));
+    process.exit(0);
+    """, cwd=placement_dir)
+    assert res['route']['clear'], res['route']
+    assert res['spot']['z'] > 3.5, res['spot']                     # the front of the table
+    # the parachute: behind her and down on the table, then reeled up into her pack, and gone
+    behind = [c for c in res['canopy'] if 0.9 <= c[0] <= 1.5]
+    assert behind and all(z < -0.8 and y < 0.4 for _, z, y, _ in behind), behind
+    reel = [c for c in res['canopy'] if c[0] > 2.3]
+    assert reel and reel[-1][3] < 0.3 and reel[-1][1] > -0.7, reel[-1:]   # small, and at her back
+    assert res['propsGone'] and 2.8 <= res['jobAt'] <= 3.1, res['jobAt']   # the job once it is in
+    # the text waits for the visitor
+    assert res['after60'] == 'hello' and res['helloButtons'] == ['→']
+    assert res['second'] == 'job' and res['third'] == 'invite' and res['firstStep'] == ['step', 0]
+    assert res['lastStep'][1] == ['← Back', 'Skip', 'Finish']
+    bye = res['bye']
+    assert bye['mode'] == 'bye' and bye['open'] and bye['say'] == res['farewell'], bye
+    assert bye['buttons'] == ['←', 'Start again', 'Back to the dock'], bye
+    assert res['home'] == 'travel-out' and res['docked'] == ['away', True]
+    assert res['place'] == {'label': 'LEVIBOTS dock', 'order': 60} and res['placeOpens']
+
+
+@pytest.mark.parametrize('lab', sorted(LABS))
+def test_journeys_go_round_what_is_in_the_way(placement_dir, lab):
+    """Both ways between the dock and the robot's first spot, the robot (its body turned as it flies,
+    and its rotors while they are out) meets none of the solids of the room or the bench: not the
+    monitor, the chamber, the sign or the props. The straight way would, in all but the cavity lab"""
+    res = _node(SCENE_STUB + _lab_scene_js(lab) + f"""
+    const {{ createRobotShelf, journeyHits, planRoute }} = await import('./shared/robot_shelf.js');
+    const {{ travelSolids, robotSize }} = await import('./ux/robot.js');
+    const {{ ROBOT_GUIDES }} = await import('./ux/robot_script.js');
+    const shelf = createRobotShelf(s.mats); s.scene.add(shelf); shelf.userData.tick(0);
+    const g = ROBOT_GUIDES['{lab}'];
+    const dock = shelf.userData.placeOf('{lab}');
+    const robot = shelf.userData.undock('{lab}');
+    const size = robotSize(robot);
+    const sp = g.spots[0];
+    const spot = {{ pos: [sp.x, 0, sp.z], yaw: sp.yaw, scale: sp.scale }};
+    const solids = travelSolids(s, [shelf, robot]);
+    const out = {{ solids: solids.length, straight: 0, ways: {{}} }};
+    for (const [way, a, b] of [['in', dock, spot], ['out', spot, dock]]) {{
+      const route = planRoute(g.entrance, a, b, solids, size);
+      out.straight += journeyHits(g.entrance, a, b, null, solids, size).length;
+      out.ways[way] = {{ route, hits: journeyHits(g.entrance, a, b, route, solids, size) }};
+    }}
+    console.log(JSON.stringify(out));
+    """, cwd=placement_dir)
+    assert res['solids'] > 100
+    for way, r in res['ways'].items():
+        assert r['route']['clear'] and r['hits'] == [], (lab, way, r)
+    if lab != 'coherent_scattering_cavity':   # Ali's crane goes over everything anyway
+        assert res['straight'] > 0, lab   # elsewhere the routes are needed
+
+
+def test_levibots_sign_is_on_the_front_face_only(placement_dir):
+    res = _node(SCENE_STUB + """
+    const THREE = await import('three');
+    const { createRobotShelf, SIGN_TEXT } = await import('./shared/robot_shelf.js');
+    const shelf = createRobotShelf();
+    const sign = shelf.getObjectByName('dock-sign');
+    const mats = Array.isArray(sign.material) ? sign.material : [sign.material];
+    console.log(JSON.stringify({ text: SIGN_TEXT, n: mats.length, maps: mats.map(m => Boolean(m.map)), front: sign.position.z > 0 }));
+    """, cwd=placement_dir)
+    assert res['text'] == 'LEVIBOTS'
+    # BoxGeometry faces: +x, -x, +y, -y, +z (the dock's front), -z (its back)
+    assert res['n'] == 6 and res['maps'] == [False, False, False, False, True, False] and res['front'], res
+
+
+def test_speech_bubble_and_select_stand_above_floating_windows():
+    """The plot and status windows count their z-index up from 41 each time one is raised, so the
+    bubble (with its Finish button) and the character select stand far above them, under the menus"""
+    css = _read('ux', 'ux.css')
+    for sel in ('.ux-robot-bubble {', '.ux-dock-select {'):
+        block = css.split(sel)[1].split('}')[0]
+        z = int(re.search(r'z-index:\s*(\d+)', block).group(1))
+        assert 10000 <= z < 100000, (sel, z)
+    assert 'let zTop = 40;' in _read('shared', 'float_window.js')
