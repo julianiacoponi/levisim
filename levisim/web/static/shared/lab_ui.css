@@ -563,7 +563,12 @@ button.lab-nav-item.current { background: var(--active-bg); }
   background: var(--kind); color: var(--kind-ink); border: 1px solid var(--kind);
 }
 .papers-kind-head { margin: 10px 0 6px; }
-.papers-list { border-left: 2px solid var(--kind, var(--border)); padding-left: 14px; }
+/* the numbers sit in a gutter sized in em, so they clear the coloured line at every text size */
+.papers-list {
+  border-left: 2px solid var(--kind, var(--border)); font-size: calc(11px * var(--ui-text, 1));
+  padding-left: calc(2.1em + 4px); list-style-position: outside;
+}
+.papers-list li::marker { color: var(--muted); font-weight: 700; }
 button.paper-key {
   font: inherit; font-weight: 700; color: var(--text-strong); background: none; border: none; padding: 0; cursor: pointer;
   text-decoration: underline dotted var(--kind, var(--muted)); text-underline-offset: 3px;

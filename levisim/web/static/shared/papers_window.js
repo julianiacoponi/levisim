@@ -69,6 +69,8 @@ export function paperEntry(paper, kindName) {
 export function installPapersWindow(lab) {
   const groups = referencesByKind(lab);
   if (!groups.length) return null;
+  // a "Papers" button in the toolbar, beside Plots and Controls, opens and closes the window
+  let toolbarBtn = null;
   const win = createFloatWindow({
     id: 'papers-window',
     title: 'Papers',
@@ -76,7 +78,18 @@ export function installPapersWindow(lab) {
     rect: { top: 96, left: Math.max(8, Math.round(window.innerWidth / 2 - 230)), width: 460, height: Math.min(620, window.innerHeight - 140) },
     storageKey: `levisim_window_papers_${lab}`,
     openByDefault: false,
+    onToggle: (isOpen) => { if (toolbarBtn) toolbarBtn.classList.toggle('active', isOpen); },
   });
+  const drawerBtn = document.getElementById('btn-drawer');
+  if (drawerBtn && drawerBtn.parentNode && !document.getElementById('btn-papers')) {
+    toolbarBtn = el('button', 'pill-btn papers-btn', 'Papers');
+    toolbarBtn.id = 'btn-papers';
+    toolbarBtn.type = 'button';
+    toolbarBtn.title = 'The papers this lab is built on: abstracts, summaries and DOI links';
+    toolbarBtn.classList.toggle('active', win.isOpen());
+    toolbarBtn.addEventListener('click', () => win.toggle());
+    drawerBtn.parentNode.insertBefore(toolbarBtn, drawerBtn);
+  }
   const intro = el('p', 'papers-intro', 'The papers this lab is built on. Open a paper for its abstract or a summary; the DOI links to the paper itself.');
   const legend = el('div', 'papers-legend');
   for (const g of groups) {

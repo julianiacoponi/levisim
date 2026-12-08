@@ -210,6 +210,22 @@ export function installStatusWindows(sceneApp) {
   const cluster = document.querySelector('.zone-cluster.zone-status')
     || (document.getElementById('engine-badge') || {}).parentElement;
   for (const b of buttons) if (cluster) cluster.appendChild(b);
+  // clicking the warning sign on the table opens the stability window (the telemetry window in a
+  // lab without one); the sign is also a place of the Go to menu
+  const signObj = sceneApp && sceneApp.warningSign;
+  const signWindow = out.stability || out.telemetry;
+  if (signObj && signWindow) {
+    const d = sceneApp.diegetic;
+    if (d && typeof d.register === 'function') {
+      d.register({
+        object: signObj,
+        title: out.stability ? 'Stability alarm' : 'Status sign',
+        hint: out.stability ? 'Click to open the stability window' : 'Click to open the telemetry window',
+        onClick: () => signWindow.show(),
+      });
+    }
+    registerPlace({ id: 'stability-sign', label: out.stability ? 'Stability alarm' : 'Status sign', order: 30, run: () => signWindow.show() });
+  }
   return out;
 }
 
@@ -256,6 +272,36 @@ export function installTextSizeMenu(root = document) {
   else if (brand) brand.after(btn);
   else return null;
   return btn;
+}
+
+// The scene of the page, once initSharedLabChrome has run (the Go to menu flies its camera)
+let chromeScene = null;
+
+/**
+ * The clickable places that modules registered for the Go to menu: each pushes
+ * { id, label, order?, run?, view?: { pos, target } } onto window.levisimPlaces, at any time. A
+ * later entry with the same id replaces an earlier one; the menu lists them by order. With a view,
+ * the camera flies there first; run() then does the rest (opens the board, the papers...).
+ */
+export function registeredPlaces() {
+  const list = (typeof window !== 'undefined' && Array.isArray(window.levisimPlaces)) ? window.levisimPlaces : [];
+  const byId = new Map();
+  for (const p of list) if (p && p.id && p.label) byId.set(p.id, p);
+  return Array.from(byId.values())
+    .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+    .map(p => ({
+      label: p.label,
+      run: () => {
+        const d = chromeScene && chromeScene.diegetic;
+        if (p.view && d && typeof d.flyTo === 'function') d.flyTo(p.view.pos, p.view.target, 680);
+        if (typeof p.run === 'function') p.run();
+      },
+    }));
+}
+
+/** Adds a place to the Go to menu (see registeredPlaces). */
+export function registerPlace(place) {
+  (window.levisimPlaces = window.levisimPlaces || []).push(place);
 }
 
 /** A toolbar button that opens a small menu; `items()` gives [{ label, sub?, active?, run }]. */
@@ -348,8 +394,11 @@ export function consolidateToolbar(root = document) {
     added.push(menuButton({
       id: 'btn-goto',
       html: `${ICON.pin}<span>Go to ▾</span>`,
-      title: 'Look at a part of the experiment',
-      items: () => places.map(b => ({ label: b.textContent.trim(), active: b.classList.contains('active'), run: () => b.click() })),
+      title: 'Look at a part of the experiment, or go to something you can click in the room',
+      items: () => [
+        ...places.map(b => ({ label: b.textContent.trim(), active: b.classList.contains('active'), run: () => b.click() })),
+        ...registeredPlaces(),
+      ],
     }));
   }
   const selChamber = document.getElementById('sel-chamber');
@@ -504,6 +553,7 @@ export function groupToolbarByZone(root = document) {
 export function initSharedLabChrome(sceneApp, {
   onThemeChange = null,
 } = {}) {
+  chromeScene = sceneApp;
 
   // 0. The labs menu (back to all labs, or to another lab), then the colour zones of the toolbar:
   // the buttons are gathered into labelled clusters (view, status, plots, controls) that take the
@@ -629,6 +679,7 @@ export function initSharedLabChrome(sceneApp, {
   };
 
   if (btnSchem) btnSchem.addEventListener('click', () => openSchematic());
+  registerPlace({ id: 'schematic', label: 'Schematic sticker', order: 20, run: () => openSchematic(true) });
   if (btnCloseSchem) btnCloseSchem.addEventListener('click', () => openSchematic(false));
 
   // the schematic pop-out can be moved by its title bar and resized from its corner (the drawing

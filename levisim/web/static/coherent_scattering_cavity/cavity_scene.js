@@ -619,7 +619,7 @@ export class CoherentScatteringCavityScene {
 
     // 7. Spectrum analyser Monitor -> Click to focus
     this.diegetic.register({
-      object: this.monitor.group,
+      object: this.monitor.screenMesh,   // only the screen is clickable, not the stand
       title: 'Spectrum analyser',
       hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',

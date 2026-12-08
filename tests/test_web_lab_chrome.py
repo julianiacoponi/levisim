@@ -317,3 +317,56 @@ def test_plot_window_settings_button_is_labelled():
     assert "btnSettings.innerHTML = `${GEAR_SVG}<span>Settings</span>`;" in workspace
     assert "el('button', 'pw-icon', '⚙')" not in workspace
     assert '.plot-window.settings-open .pw-settings-btn { background: var(--zone-plots);' in _read('shared', 'lab_ui.css')
+
+
+def test_warning_sign_opens_the_stability_window_and_only_the_monitor_screen_is_clickable():
+    common = _read('shared', 'lab_common.js')
+    status = common.split('export function installStatusWindows(')[1].split('\n}\n')[0]
+    assert 'const signWindow = out.stability || out.telemetry;' in status
+    assert 'onClick: () => signWindow.show(),' in status
+    for lab in LABS:
+        scenes = [p for p in (STATIC_DIR / lab).glob('*_scene.js')]
+        assert scenes, lab
+        text = scenes[0].read_text(encoding='utf-8')
+        assert 'object: this.monitor.screenMesh,' in text, lab
+        assert 'object: this.monitor.group,' not in text, lab
+
+
+def test_go_to_menu_lists_every_registered_place():
+    common = _read('shared', 'lab_common.js')
+    assert '...registeredPlaces(),' in common
+    assert "registerPlace({ id: 'schematic', label: 'Schematic sticker'" in common
+    assert "registerPlace({ id: 'stability-sign'," in common
+
+
+@pytest.mark.skipif(NODE is None, reason='needs node')
+def test_registered_places_are_unique_sorted_and_fly_the_camera():
+    script = f"""
+    const flown = [];
+    globalThis.window = {{ levisimPlaces: [
+      {{ id: 'b', label: 'B', order: 50, run: () => flown.push('run b') }},
+      {{ id: 'a', label: 'A', order: 10, view: {{ pos: [1, 2, 3], target: [0, 0, 0] }}, run: () => flown.push('run a') }},
+      {{ id: 'b', label: 'B2', order: 5, run: () => flown.push('run b2') }},
+    ] }};
+    const src = (await import('fs')).readFileSync({json.dumps(str(STATIC_DIR / 'shared' / 'lab_common.js'))}, 'utf8');
+    const body = src.split('export function registeredPlaces() {{')[1].split('\\n}}\\n')[0];
+    const chromeScene = {{ diegetic: {{ flyTo: (pos) => flown.push('fly ' + pos.join(',')) }} }};
+    const registeredPlaces = new Function('chromeScene', 'window', body);
+    const items = registeredPlaces(chromeScene, globalThis.window);
+    items.forEach(it => it.run());
+    console.log(JSON.stringify({{ labels: items.map(i => i.label), flown }}));
+    """
+    out = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    got = json.loads(out.stdout.strip().splitlines()[-1])
+    assert got == {'labels': ['B2', 'A'], 'flown': ['run b2', 'fly 1,2,3', 'run a']}
+
+
+def test_papers_has_its_own_toolbar_button_and_the_numbers_clear_the_line():
+    window = _read('shared', 'papers_window.js')
+    assert "toolbarBtn.id = 'btn-papers';" in window
+    assert 'drawerBtn.parentNode.insertBefore(toolbarBtn, drawerBtn);' in window
+    assert "onToggle: (isOpen) => { if (toolbarBtn) toolbarBtn.classList.toggle('active', isOpen); }," in window
+    css = _read('shared', 'lab_ui.css')
+    rule = css.split('.papers-list {\n  border-left:')[1].split('}')[0]
+    assert 'padding-left: calc(2.1em + 4px);' in rule and 'font-size: calc(11px * var(--ui-text, 1));' in rule
