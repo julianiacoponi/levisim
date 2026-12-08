@@ -19,15 +19,16 @@ import {
   createBeamSegment,
   createLaserHeadAt,
   createBenchSticker,
-  createCoaxCable,
   createOpticalTable,
   createPhotodetector,
   createPostAssembly,
   createUHVChamber,
+  addChamberFeedthrough,
   createWarningSign,
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawMagneticSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
@@ -194,7 +195,9 @@ export class MagneticTrapScene {
     const bB = new THREE.Vector3(TRAP_X + 4.4, TRAP_Y, TRAP_Z);
     this.scene.add(createBeamSegment(bA, bB, { radius: 0.036, opacity: 0.45, outerColor: 0x10b981, coreColor: 0xa7f3d0 }));
     const pdPos = new THREE.Vector3(TRAP_X + 4.5, TRAP_Y, TRAP_Z);
-    this.scene.add(createPhotodetector(this.mats, pdPos, -Math.PI / 2));
+    // aperture (local -Z) facing the probe laser, BNC output on the side, towards the back
+    const pd = createPhotodetector(this.mats, pdPos, Math.PI / 2, { name: 'pd', output: 'side' });
+    this.scene.add(pd);
     this.scene.add(createPostAssembly(this.mats, pdPos.x, pdPos.z, TRAP_Y - 0.36));
 
     // Current / Magnet-Gap Micrometer Controller Box on left (diegetic drag -> b' gradient!)
@@ -207,18 +210,27 @@ export class MagneticTrapScene {
     knob.rotation.x = Math.PI / 2;
     knob.position.set(0.28, 0.10, 0.68);
     this.gradBox.add(knob);
+    const gapOut = addJack(this.gradBox, this.mats.stainless, 'gap-controller:out', [0.5, -0.45, 0.625], [0, 0, 1]);
     this.scene.add(this.gradBox);
-
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdPos.x + 0.4, TRAP_Y, pdPos.z], [3.5, 0.3, -1.2], [2.8, 0.35, -3.5],
-    ]));
 
     // In-Game Monitor, Caution Sign, and Clickable Schematic Sticker
     this.monitor = new SpectrumMonitor(this.mats, {
       position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
+      firstInput: 2,
     });
     this.scene.add(this.monitor.group);
+
+    // Cables: the controller to the gap actuator (through a feedthrough on the chamber's bottom
+    // flange), and the detector to the analyser, both lying on the table (the latter from the side of
+    // the detector, clear of the robot guide's spot to its right)
+    const R = restY();
+    const gapFeed = addChamberFeedthrough(this.mats, this.chamber, 'chamber:gap-drive', 2.566);
+    this.scene.add(createCable(this.mats, gapOut, gapFeed, { via: [...dropFrom(gapOut, 0), [-4.25, R, 2.45]] }));
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, pd.userData.out, in1, {
+      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.6, R, -2.4], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
     const props = frontRightPropLayout(10.8);

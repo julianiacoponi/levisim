@@ -21,7 +21,6 @@ import {
   createLaserHeadAt,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createOpticalTable,
   createPhotodetector,
   createPostAssembly,
@@ -30,6 +29,7 @@ import {
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawTwoToneSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
@@ -212,18 +212,24 @@ export class TwoToneEntanglementScene {
     this.scene.add(createBeamSegment(new THREE.Vector3(CAV_X + 2.95, CAV_Y, CAV_Z), pdPos, {
       radius: 0.048, opacity: 0.65, outerColor: 0xa855f7, coreColor: 0xf3e8ff,
     }));
-    this.scene.add(createPhotodetector(this.mats, pdPos, -Math.PI / 2));
+    // aperture (local -Z) facing the cavity output, BNC output on the side, towards the back
+    const pd = createPhotodetector(this.mats, pdPos, Math.PI / 2, { name: 'pd', output: 'side' });
+    this.scene.add(pd);
     this.scene.add(createPostAssembly(this.mats, pdPos.x, pdPos.z, CAV_Y - 0.36));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdPos.x + 0.4, CAV_Y, pdPos.z], [3.6, 0.3, -1.2], [2.8, 0.35, -3.5],
-    ]));
 
     // Monitor, 3D Caution Sign, and Clickable Schematic Sticker
     this.monitor = new SpectrumMonitor(this.mats, {
       position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
+      firstInput: 2,
     });
     this.scene.add(this.monitor.group);
+
+    // Coax cable from the detector to the analyser, lying on the table
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, pd.userData.out, in1, {
+      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.9, restY(), -2.4], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
     const props = frontRightPropLayout(10.8);

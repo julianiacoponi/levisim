@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { addJack } from './cables.js';
 import { drawStickerSheet } from './schematics.js';
 import { enableRichText } from './rich_text.js';
 
@@ -349,10 +350,13 @@ export function createObjectiveBarrel(mats, pos, axisDir = new THREE.Vector3(0, 
 
 /**
  * Creates a balanced photodetector module with recessed stainless aperture and rear BNC port.
- * Aperture faces local -Z.
+ * Aperture faces local -Z; the BNC output stands out of the back (+Z), or with output 'side' out of
+ * the side (+X) near the back, with a port at its tip named `${name}:out` (g.userData.out) for the
+ * cable to the monitor.
  */
-export function createPhotodetector(mats, pos, rotY = 0) {
+export function createPhotodetector(mats, pos, rotY = 0, { name = 'photodetector', output = 'back' } = {}) {
   const g = new THREE.Group();
+  g.name = name;
   g.position.copy(pos);
   g.rotation.y = rotY;
 
@@ -370,26 +374,15 @@ export function createPhotodetector(mats, pos, rotY = 0) {
   photodiode.position.z = -0.466;
   g.add(photodiode);
 
-  const bnc = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.20, 16), mats.stainless);
-  bnc.rotation.x = Math.PI / 2;
-  bnc.position.z = 0.48;
-  g.add(bnc);
+  g.userData.out = output === 'side'
+    ? addJack(g, mats.stainless, `${name}:out`, [0.32, -0.1, 0.2], [1, 0, 0], { length: 0.12, radius: 0.055, segments: 16 })
+    : addJack(g, mats.stainless, `${name}:out`, [0, 0, 0.38], [0, 0, 1], { length: 0.20, radius: 0.055, segments: 16 });
 
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
   led.position.set(0.22, 0.22, 0.41);
   g.add(led);
 
   return g;
-}
-
-/**
- * Creates a smooth Catmull-Rom coaxial cable connecting electronics and detectors.
- */
-export function createCoaxCable(mats, points, radius = 0.036) {
-  const curve = new THREE.CatmullRomCurve3(points.map(p => (p.isVector3 ? p : new THREE.Vector3(...p))));
-  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 44, radius, 10, false), mats.cable);
-  mesh.castShadow = true;
-  return mesh;
 }
 
 /**
@@ -551,6 +544,8 @@ export function createUHVChamber(mats, center, {
   ch.add(upperGroup);
 
   ch.userData.gaugeGroup = gaugeGroup;
+  ch.userData.radius = radius;
+  ch.userData.baseY = baseY;
   ch.userData.gaugeNeedle = needle;
   ch.userData.setMode = (mode) => {
     if (mode === 'open') {
@@ -569,6 +564,25 @@ export function createUHVChamber(mats, center, {
   };
 
   return ch;
+}
+
+/**
+ * Adds an electrical feedthrough to the bottom ConFlat flange of a chamber from createUHVChamber:
+ * a small boss on the side of the flange, at `angle` (radians, from +X towards +Z, about the
+ * chamber's axis), with a BNC jack pointing straight out and a port named `name` at its tip.
+ * Returns the port.
+ */
+export function addChamberFeedthrough(mats, chamber, name, angle, { height = 0.14 } = {}) {
+  const { radius, baseY } = chamber.userData;
+  const dir = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
+  // the flange's side runs from radius + 0.38 at its foot to radius + 0.28 at its top (0.28 up)
+  const r = radius + 0.38 - 0.10 * (height / 0.28);
+  const base = dir.clone().multiplyScalar(r - 0.02).setY(baseY + height);
+  const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 16), mats.stainless);
+  boss.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  boss.position.copy(base).addScaledVector(dir, 0.035);
+  chamber.add(boss);
+  return addJack(chamber, mats.stainless, name, base.clone().addScaledVector(dir, 0.07), dir, { length: 0.09, radius: 0.045 });
 }
 
 const MONO = 'ui-monospace, Menlo, monospace';
