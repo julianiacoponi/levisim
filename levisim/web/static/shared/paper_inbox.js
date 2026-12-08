@@ -13,7 +13,7 @@ export const KIND_COLOURS = {
   proposal: 0xf59e0b,
   foundation: 0x16a34a,
 };
-export const NEUTRAL_COLOUR = 0xe5e7eb;
+export const NEUTRAL_COLOUR = 0x94a3b8;
 export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
 
 /** Size of the tray (x along the shelf, y up, z into the room). */
@@ -62,7 +62,7 @@ export function createPaperInbox(lab, { papers = null } = {}) {
   const group = new THREE.Group();
   group.name = 'paper-inbox';
 
-  const plastic = new THREE.MeshStandardMaterial({ color: 0x1f2329, roughness: 0.45, metalness: 0.1, name: 'inbox-tray' });
+  const plastic = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.45, metalness: 0.1, name: 'inbox-tray' });
   const paperMat = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.85, metalness: 0.0, name: 'inbox-paper' });
   const box = (mat, w, h, d, x, y, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
