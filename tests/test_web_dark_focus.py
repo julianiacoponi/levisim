@@ -112,3 +112,154 @@ def test_dark_focus_dispatch_routes_and_js_syntax():
         for path in sorted((STATIC_DIR / 'dark_focus_tweezer').glob('*.js')):
             res = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True)
             assert res.returncode == 0, f'JS syntax error in {path}: {res.stderr}'
+
+
+def _three_dir():
+    """The `three` npm package: LEVISIM_THREE_DIR (as for the offline server), or ./node_modules"""
+    import os
+    from pathlib import Path
+    for candidate in (os.environ.get('LEVISIM_THREE_DIR'), Path(__file__).resolve().parents[1] / 'node_modules' / 'three'):
+        if candidate and (Path(candidate) / 'build' / 'three.module.js').exists():
+            return Path(candidate)
+    return None
+
+
+# Builds a lab's 3D scene in node, with stand-ins for WebGL, the orbit controls, the bloom passes
+# and the canvas (every 2D drawing call is a no-op), so that the scene's geometry can be ray-cast.
+_SCENE_HARNESS = r"""
+import { register } from 'node:module';
+const [THREE_URL, ADDONS, SCENE_URL] = process.argv.slice(-3);
+const stub = (src) => 'data:text/javascript,' + encodeURIComponent(src);
+const threeStub = stub(`export * from ${JSON.stringify(THREE_URL)};
+  import * as T from ${JSON.stringify(THREE_URL)};
+  export class WebGLRenderer { constructor() { this.domElement = globalThis.document.createElement('div'); this.shadowMap = {}; this.capabilities = { getMaxAnisotropy: () => 8 }; }
+    setPixelRatio() {} setSize() {} render() {} setClearColor() {} dispose() {} getPixelRatio() { return 1; } }
+  export class PMREMGenerator { fromScene() { return { texture: new T.Texture() }; } dispose() {} }`);
+const orbitStub = stub(`import { Vector3, EventDispatcher } from 'three';
+  export class OrbitControls extends EventDispatcher { constructor(c) { super(); this.object = c; this.target = new Vector3(); } update() { this.object.lookAt(this.target); } dispose() {} }`);
+const postStub = stub(`export class EffectComposer { addPass() {} render() {} setSize() {} setPixelRatio() {} }
+  export class RenderPass {} export class OutputPass {}
+  export class UnrealBloomPass { constructor(r, s, rad, t) { this.strength = s; this.threshold = t; } }`);
+register(stub(`export async function resolve(spec, ctx, next) {
+  if (spec === 'three' && ctx.parentURL !== ${JSON.stringify(threeStub)}) return { url: ${JSON.stringify(threeStub)}, shortCircuit: true };
+  if (spec === 'three') return { url: ${JSON.stringify(THREE_URL)}, shortCircuit: true };
+  if (spec === 'three/addons/controls/OrbitControls.js') return { url: ${JSON.stringify(orbitStub)}, shortCircuit: true };
+  if (spec.startsWith('three/addons/postprocessing/')) return { url: ${JSON.stringify(postStub)}, shortCircuit: true };
+  if (spec.startsWith('three/addons/')) return { url: ${JSON.stringify(ADDONS)} + spec.slice(13), shortCircuit: true };
+  return next(spec, ctx); }`));
+const noop = () => {};
+const ctx2d = () => new Proxy({}, {
+  get(t, k) {
+    if (k in t) return t[k];
+    if (k === 'measureText') return (s) => ({ width: 7 * String(s).length, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 });
+    if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern') return () => ({ addColorStop: noop });
+    if (k === 'getImageData' || k === 'createImageData') return (a, b, w, h) => { w = w ?? a; h = h ?? b; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; };
+    return noop;
+  },
+  set(t, k, v) { t[k] = v; return true; },
+});
+const element = (tag) => {
+  const el = { tagName: tag, style: {}, width: 300, height: 150, clientWidth: 1440, clientHeight: 900, children: [],
+    classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
+    addEventListener: noop, removeEventListener: noop, appendChild: noop, append: noop, remove: noop, setAttribute: noop,
+    setPointerCapture: noop, releasePointerCapture: noop, querySelector: () => null, querySelectorAll: () => [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }) };
+  if (tag === 'canvas') { const c = ctx2d(); el.getContext = () => { c.canvas = el; return c; }; }
+  return el;
+};
+globalThis.document = { createElement: element, createElementNS: (ns, t) => element(t), getElementById: () => null,
+  querySelector: () => null, querySelectorAll: () => [], addEventListener: noop, dispatchEvent: noop, body: element('body') };
+globalThis.window = globalThis;
+Object.assign(globalThis, { devicePixelRatio: 1, innerWidth: 1440, innerHeight: 900, addEventListener: noop, removeEventListener: noop,
+  requestAnimationFrame: () => 0, cancelAnimationFrame: noop });
+if (!globalThis.CustomEvent) globalThis.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } };
+const THREE = await import('three');
+const mod = await import(SCENE_URL);
+const Scene = Object.values(mod).find(v => typeof v === 'function' && /Scene$/.test(v.name));
+const bookmarks = Object.entries(mod).find(([k]) => k.endsWith('_BOOKMARKS'))[1];
+const app = new Scene(element('div'), element('div'), {});
+app.scene.updateMatrixWorld(true);
+const visible = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const within = (o, g) => { for (let p = o; p; p = p.parent) if (p === g) return true; return false; };
+const solid = [];
+app.scene.traverse(o => {
+  if (!o.isMesh || !visible(o)) return;
+  const ms = Array.isArray(o.material) ? o.material : [o.material];
+  if (ms.some(m => m.isShaderMaterial) || ms.every(m => m.transparent && (m.opacity < 0.5 || m.blending === THREE.AdditiveBlending))) return;
+  solid.push(o);
+});
+const faces = (g) => { const out = []; g.traverse(o => { if (o.isMesh && o.material && o.material.map && o.geometry.type === 'PlaneGeometry') out.push(o); }); return out; };
+const targets = { monitor: [app.monitor.group, [app.monitor.screenMesh]], sticker: [app.benchSticker, faces(app.benchSticker)], sign: [app.warningSign, faces(app.warningSign)] };
+const room = app.backdrop.userData.surroundings;
+const roomMeshes = solid.filter(o => within(o, room));
+const rc = new THREE.Raycaster();
+const out = { views: [], clashes: [] };
+for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {
+  const cam = new THREE.PerspectiveCamera(app.camera.fov, aspect, 0.1, 100); cam.zoom = zoom;
+  cam.position.set(...bookmarks.bench.pos); cam.lookAt(new THREE.Vector3(...bookmarks.bench.target));
+  cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  const view = { aspect, zoom };
+  for (const [name, [group, meshes]] of Object.entries(targets)) {
+    let n = 0, seen = 0; const hiddenBy = [];
+    for (const mesh of meshes) {
+      mesh.geometry.computeBoundingBox(); const b = mesh.geometry.boundingBox;
+      for (let i = 0; i <= 10; i++) for (let j = 0; j <= 6; j++) {
+        const p = new THREE.Vector3(b.min.x + (b.max.x - b.min.x) * (0.04 + 0.092 * i), b.min.y + (b.max.y - b.min.y) * (0.04 + 0.92 * j / 6), b.max.z + 0.002).applyMatrix4(mesh.matrixWorld);
+        n++; if (!fr.containsPoint(p)) continue;
+        const dir = p.clone().sub(cam.position); const dist = dir.length(); rc.set(cam.position, dir.normalize()); rc.far = dist - 0.01;
+        const hit = rc.intersectObjects(solid, false).find(h => !within(h.object, group));
+        if (hit) hiddenBy.push(hit.object.geometry.type); else seen++;
+      }
+    }
+    view[name] = { n, seen, hiddenBy: hiddenBy.slice(0, 5) };
+  }
+  let rays = 0, blocked = 0; const v = new THREE.Vector3();
+  for (const o of solid) {
+    if (within(o, app.backdrop)) continue;
+    const P = o.geometry.attributes.position; const step = Math.max(1, Math.floor(P.count / 20));
+    for (let i = 0; i < P.count; i += step) {
+      const p = v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld).clone(); if (!fr.containsPoint(p)) continue;
+      const dir = p.clone().sub(cam.position); const dist = dir.length(); rc.set(cam.position, dir.normalize()); rc.far = dist - 0.01; rays++;
+      if (rc.intersectObjects(roomMeshes, false).length) blocked++;
+    }
+  }
+  view.room = { rays, blocked };
+  out.views.push(view);
+}
+// the monitor's body must not cut through any optics (its own cable, which plugs into it, aside)
+const monBox = new THREE.Box3().setFromObject(app.monitor.group).expandByScalar(-0.02);
+for (const o of solid) {
+  if (within(o, app.monitor.group) || within(o, app.backdrop) || within(o, app.table)) continue;
+  if (o.geometry.type === 'TubeGeometry') continue;
+  if (new THREE.Box3().setFromObject(o).intersectsBox(monBox)) out.clashes.push(o.geometry.type);
+}
+console.log(JSON.stringify(out));
+process.exit(0);
+"""
+
+
+@pytest.mark.parametrize('lab', ['dark_focus_tweezer'])
+def test_dark_focus_bench_view_shows_monitor_sign_and_sticker(lab):
+    """From the bench camera the monitor, the warning sign and the sticker are in view and unhidden
+    by the dark-focus optics (CCD mode monitor, SLM, cuvette, laser), the monitor cuts through no
+    optics, and the furnished room hides none of the experiment"""
+    three = _three_dir()
+    if NODE is None or three is None:
+        pytest.skip('node or the three package (LEVISIM_THREE_DIR) not available')
+    scene = next((STATIC_DIR / lab).glob('*_scene.js'))
+    res = subprocess.run(
+        ['node', '--input-type=module', '-e', _SCENE_HARNESS, (three / 'build' / 'three.module.js').as_uri(),
+         (three / 'examples' / 'jsm').as_uri() + '/', scene.as_uri()],
+        capture_output=True, text=True, timeout=180,
+    )
+    assert res.returncode == 0, res.stderr[-2000:]
+    out = json.loads(res.stdout.strip().splitlines()[-1])
+    assert len(out['views']) == 4
+    for view in out['views']:
+        for name in ('monitor', 'sticker', 'sign'):
+            target = view[name]
+            assert target['n'] >= 77, (name, view['aspect'])
+            assert target['seen'] == target['n'], (name, view['aspect'], view['zoom'], target['hiddenBy'])
+        assert view['room']['rays'] > 1000 and view['room']['blocked'] == 0, view
+    assert out['clashes'] == []
