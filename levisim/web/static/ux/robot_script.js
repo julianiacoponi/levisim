@@ -45,7 +45,7 @@ export const ROBOT_GUIDES = {
         preset: 'thermal', set: [['sl-power', 970]], cam: 'monitor', plots: ['psd'],
         say: (t, p) => `I’ve doubled the power to ${n(p.power_mW)} mW. The trap’s spring constant grows in proportion to the power, so each frequency grows as its square root: every line moved up by √2, and Ω_x/2π is now ${n(t.fx_kHz, 4)} kHz.`,
         quip: 'More power, more spring in its step. I asked for a pay rise on the same principle; apparently it doesn’t scale.',
-        tryIt: 'Slide the power down to 120 mW and watch all three lines halve.',
+        tryIt: 'Slide the power to 120 mW, a quarter of where it began: every line falls to half its first value.',
         holds: (t, p) => p.power_mW === 970 && t.fx_kHz > 220 && t.fx_kHz < 222,
       },
       {
