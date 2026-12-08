@@ -157,7 +157,7 @@ def test_landing_previews_ship_with_the_package():
     data = pyproject['tool']['setuptools']['package-data']['levisim.web']
     assert 'static/landing/*' in data
     shipped = sorted(p.name for p in (STATIC_DIR / 'landing').iterdir())
-    assert shipped == sorted(f'{lab}.webp' for lab in LABS)
+    assert shipped == sorted([f'{lab}.webp' for lab in LABS] + [f'{lab}_loop.webp' for lab in LABS])
 
 
 @pytest.mark.parametrize('lab', LABS)
