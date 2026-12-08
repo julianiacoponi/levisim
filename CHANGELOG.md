@@ -99,6 +99,14 @@ from 1.0.0 the public API is stable within a major version).
 - Web labs: Record Trace in the tweezer lab records live into the time-trace plot (an exact discretisation
   of the damped, thermally driven oscillator) and can be stopped; it called a function that no longer
   existed.
+- Web labs: every cable plugs into its connectors. On the bench, the detectors, feedback box, rf
+  resonator and gap controller are cabled to BNC inputs on the monitor and to feedthroughs on the
+  chamber's flange, with plugs on each end, lying on the table in between (the magnetic trap's gap
+  controller has a cable of its own); in the room, the tray's cables come out of the wall and go
+  into the rack and the vacuum cart, the pumps are joined by bellows, and the fibre, the nitrogen
+  hose and the lamp's conduit end on their devices. Detectors that faced away from their beam now
+  face it. `tests/test_web_cables.py` checks that every cable ends on its ports and passes through
+  nothing.
 
 ## [1.0.0rc1] - 2026-11-26
 
