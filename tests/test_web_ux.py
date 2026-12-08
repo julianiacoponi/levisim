@@ -21,6 +21,7 @@ LABS = {
     'paul_trap': ('paul_physics.js', 'computePaulSpectraJS', 'DEFAULT_PAUL_PARAMS'),
     'magnetic_trap': ('magnetic_physics.js', 'computeMagneticSpectraJS', 'DEFAULT_MAGNETIC_PARAMS'),
     'two_tone_entanglement': ('two_tone_physics.js', 'computeTwoToneStateJS', 'DEFAULT_TWO_TONE_PARAMS'),
+    'dark_focus_tweezer': ('dark_focus_physics.js', 'computeDarkFocusStateJS', 'DEFAULT_DARK_FOCUS_PARAMS'),
 }
 
 
@@ -175,6 +176,89 @@ def test_maps_evaluate_on_the_lab_physics(lab):
         assert result['untouched'], result
         assert result['finite'] + result['excluded'] == result['total'], result
         assert result['finite'] >= 5, result
+
+
+# The labs' slider handlers (app.js), for the controls that the tours and missions set
+CONTROL_SETTERS = """
+const SETTERS = {
+  'sl-power': (p, v, lab) => { p.power_mW = v; if (lab !== 'dark_focus_tweezer' && 'auto_freq' in p) p.auto_freq = true; },
+  'sl-wx': (p, v) => { p.wx0_um = v; }, 'sl-wy': (p, v) => { p.wy0_um = v; },
+  'sl-logp': (p, v) => { p.pressure_mbar = 10 ** v; },
+  'sl-gfbx': (p, v) => { p.gamma_fbx_kHz = v; }, 'sl-gfby': (p, v) => { p.gamma_fby_kHz = v; },
+  'sl-psi': (p, v) => { p.psi_deg = v; }, 'sl-beta': (p, v) => { p.beta = v; },
+  'sl-delta': (p, v) => { p.delta_kHz = v; },
+  'sl-phi-sw': (p, v) => { p.mode = 'physical'; p.phi_sw_pi = v; },
+  'sl-theta-tw': (p, v) => { p.mode = 'physical'; p.theta_tw_deg = v; if (Array.isArray(p.theta_deg_list)) p.theta_deg_list = p.theta_deg_list.map(() => v); },
+  'sl-phi2': (p, v) => { p.phi2_deg = v; if (Array.isArray(p.phi_deg_list) && p.phi_deg_list.length > 1) { p.phi_deg_list = [...p.phi_deg_list]; p.phi_deg_list[1] = v; } },
+  'sl-vrf': (p, v) => { p.V_rf = v; }, 'sl-frf': (p, v) => { p.f_rf_kHz = v; }, 'sl-udc': (p, v) => { p.U_dc = v; },
+  'sl-charge': (p, v) => { p.charge_e = Math.round(v); }, 'sl-stray': (p, v) => { p.E_stray_V_m = v; },
+  'sl-grad': (p, v) => { p.b_grad_T_m = v; }, 'sl-gap': (p, v) => { p.gap_mm = v; },
+  'sl-radius': (p, v, lab) => { if (lab === 'magnetic_trap') p.radius_um = v; else p.radius_nm = v; },
+  'sl-grav': (p, v) => { p.gravity_g = v; },
+  'sl-ratio': (p, v) => { p.ratio = v; }, 'sl-gscale': (p, v) => { p.gamma_scale = v; }, 'sl-cscale': (p, v) => { p.coupling_scale = v; },
+  'sl-na': (p, v) => { p.na = v; }, 'sl-phase': (p, v) => { p.phase_deg = v; }, 'sl-gw': (p, v) => { p.gauss_weight = v; },
+  'sl-np': (p, v) => { p.n_particle = v; }, 'sl-nm': (p, v) => { p.n_medium = v; }, 'sl-eta': (p, v) => { p.viscosity_mPas = v; },
+};
+"""
+
+
+def _evaluate_content(lab):
+    module, function, _ = LABS[lab]
+    script = f"""
+    import fs from 'fs';
+    import * as phys from {json.dumps(str(STATIC_DIR / lab / module))};
+    import {{ MISSIONS, TOURS, VOICES }} from {json.dumps(str(UX_DIR / 'content.js'))};
+    {CONTROL_SETTERS}
+    const lab = {json.dumps(lab)};
+    const app = fs.readFileSync({json.dumps(str(STATIC_DIR / lab / 'app.js'))}, 'utf8');
+    const starts = ['function multipoleField', 'const SLEZAK_2018', 'const PRESETS'].map(k => app.indexOf(k)).filter(i => i >= 0);
+    const chunk = app.slice(Math.min(...starts), app.indexOf('const PLOT_CATALOG'));
+    const names = Object.keys(phys);
+    const PRESETS = new Function(...names, chunk + '\\nreturn PRESETS;')(...names.map(k => phys[k]));
+    const run = (preset, set) => {{
+      const p = structuredClone(PRESETS[preset].params);
+      for (const [id, v] of set || []) SETTERS[id](p, v, lab);
+      return {{ p, t: phys.{function}({{ ...p, num_points: 24, num_sweep: 8 }}).telemetry }};
+    }};
+    let preset = null;
+    const tour = TOURS[lab].map((step) => {{
+      if (step.preset) preset = step.preset;
+      const {{ p, t }} = run(preset, step.set);
+      const text = step.text(t, p);
+      return {{ title: step.title, holds: step.holds ? Boolean(step.holds(t, p)) : null, text }};
+    }});
+    const missions = MISSIONS[lab].map((m) => {{
+      const met = ({{ p, t }}) => {{
+        const v = m.metric(t, p);
+        return (m.direction === 'below' ? v < m.target : v > m.target) && (!m.also || Boolean(m.also(t, p)));
+      }};
+      const start = run(m.start.preset, m.start.set);
+      const solved = run(m.start.preset, [...(m.start.set || []), ...m.solution]);
+      return {{ id: m.id, startMet: met(start), solved: met(solved) }};
+    }});
+    const base = run(Object.keys(PRESETS)[0]);
+    const v = VOICES[lab](base.t, base.p);
+    const voices = {{ factor: v.factor > 0, ok: v.voices.every(x => typeof x.name === 'string' && Number.isFinite(x.hz) && Math.abs(x.pan) <= 1) }};
+    console.log(JSON.stringify({{ tour, missions, voices }}));
+    """
+    return _node(script)
+
+
+@pytest.mark.skipif(NODE is None, reason='node is not installed')
+@pytest.mark.parametrize('lab', sorted(LABS))
+def test_tours_missions_and_voices_hold_on_the_lab_physics(lab):
+    """Each tour step says what the lab's physics does there (every step of the dark-focus tour states
+    what it takes for granted), every mission starts unsolved and is solved by its own solution, and
+    Listen has voices to play"""
+    res = _evaluate_content(lab)
+    for step in res['tour']:
+        assert step['holds'] is not False, (lab, step)
+        if lab == 'dark_focus_tweezer':
+            assert step['holds'] is True, step
+        assert 'NaN' not in step['text'] and 'undefined' not in step['text'], step
+    for mission in res['missions']:
+        assert not mission['startMet'] and mission['solved'], (lab, mission)
+    assert res['voices'] == {'factor': True, 'ok': True}
 
 
 def test_plot_workspace_has_the_hooks_the_options_use():

@@ -139,6 +139,30 @@ export const MAPS = {
       blurb: 'The same, against the optomechanical coupling. More coupling is not always more entanglement.',
     },
   ],
+  dark_focus_tweezer: [
+    {
+      id: 'power_na',
+      title: 'Corner frequency: power × NA',
+      x: { control: 'sl-power', label: 'Trap power (mW)', short: 'P', set: (p, v) => { p.power_mW = v; } },
+      y: { control: 'sl-na', label: 'Numerical aperture', short: 'NA', set: (p, v) => { p.na = v; } },
+      value: (t) => log10(t.fc_x_Hz),
+      bad: (t) => !t.trapped,
+      badLabel: 'not trapped',
+      valueLabel: 'log₁₀ f_{c,x} (Hz)',
+      blurb: 'Radial corner frequency of the overdamped motion. More power makes the walls of the bottle steeper; a higher NA makes the bottle smaller.',
+    },
+    {
+      id: 'indices',
+      title: 'Which spheres stay in the dark: n_p × n_m',
+      x: { control: 'sl-np', label: 'Sphere index n_p', short: 'n_p', set: (p, v) => { p.n_particle = v; } },
+      y: { control: 'sl-nm', label: 'Medium index n_m', short: 'n_m', set: (p, v) => { p.n_medium = v; } },
+      value: (t) => log10(t.trap_depth_kT),
+      bad: (t) => !t.trapped,
+      badLabel: 'not trapped',
+      valueLabel: 'log₁₀ barrier (k_BT)',
+      blurb: 'Depth of the bottle for each pair of indices. Only a sphere of lower index than its liquid is pushed into the dark; the black half of the map is where it is pulled out towards the light.',
+    },
+  ],
 };
 
 /* ---------------------------------------------------------------------------------------------
@@ -344,6 +368,45 @@ export const MISSIONS = {
       debrief: 'With the red tone alone the modes are as cold as the cavity can make them, and separable. Entanglement costs occupation: the entangled state is warmer than the coldest one.',
     },
   ],
+  dark_focus_tweezer: [
+    {
+      id: 'close_bottle',
+      title: 'Close the bottle',
+      brief: 'The phase between the two modes is off and the sphere is loose. Trap it again.',
+      start: { preset: 'phase_detuned' },
+      metric: (t) => (t.trapped ? 1 : 0), target: 0.5, direction: 'above',
+      show: (v, t) => t.status,
+      hint: 'The Gaussian and the LG_{01} mode have to cancel exactly at the focus. How exactly? To within a degree.',
+      solution: [['sl-phase', 180]],
+      debrief: 'At θ = 180° the two modes are in antiphase at the focus and cancel; a degree or two away the centre is a faint hill of light instead of a hollow, and a low-index sphere slides off it.',
+    },
+    {
+      id: 'shallow',
+      title: 'A shallow bottle',
+      brief: 'Lower the barrier below 10 k_BT without losing the sphere.',
+      start: { preset: 'almeida2023' },
+      metric: (t) => t.trap_depth_kT, target: 10, direction: 'below',
+      also: (t) => t.trapped,
+      alsoText: 'still trapped',
+      show: (v) => `barrier = ${n(v)} k_BT`,
+      hint: 'The walls of the bottle are made of light.',
+      solution: [['sl-power', 1.0]],
+      debrief: 'The barrier is proportional to the power: the potential energy of the sphere is a fixed fraction of the local intensity. The lab counts a barrier under 3 k_BT as no trap at all.',
+    },
+    {
+      id: 'slow_corner',
+      title: 'A slow corner',
+      brief: 'Bring the radial corner frequency f_{c,x} below 3 Hz while the barrier stays above 100 k_BT.',
+      start: { preset: 'almeida2023' },
+      metric: (t) => t.fc_x_Hz, target: 3, direction: 'below',
+      also: (t) => t.trapped && t.trap_depth_kT > 100,
+      alsoText: 'barrier > 100 k_BT',
+      show: (v) => `f_{c,x} = ${n(v)} Hz`,
+      hint: 'Lowering the power lowers the barrier too. What else sets how fast the sphere relaxes?',
+      solution: [['sl-eta', 6]],
+      debrief: 'In a liquid the motion is overdamped and relaxes at f_c = k/(2πγ), with the Stokes drag γ = 6πηR. A thicker oil raises γ and slows the relaxation; the well itself is unchanged.',
+    },
+  ],
 };
 
 /* ---------------------------------------------------------------------------------------------
@@ -531,6 +594,43 @@ export const TOURS = {
       tryIt: 'Come back below G_+/G_− = 1 and find the largest stable E_N.',
     },
   ],
+  dark_focus_tweezer: [
+    {
+      title: 'A bottle of darkness',
+      preset: 'almeida2023', cam: 'bench', plots: ['intensity', 'potential'],
+      holds: (t) => t.trapped && t.dark_core_ratio < 1e-9,
+      text: (t) => `The beam is shaped into a bottle of light, ${n(t.bottle_width_um)} μm wide and ${n(t.bottle_height_um)} μm long, which is dark inside. A silica sphere sits in the dark, held by walls ${n(t.trap_depth_kT)} k_BT high (Almeida 2023).`,
+      tryIt: 'Open the intensity plot: the light is zero at the centre and rises on every side.',
+    },
+    {
+      title: 'Why the dark',
+      preset: 'almeida2023', cam: 'focus', plots: ['potential'],
+      holds: (t) => t.trapped && t.m_ratio < 1 && t.alpha_cm < 0,
+      text: (t, p) => `Silica (n_p = ${n(p.n_particle)}) has a lower index than clove oil (n_m = ${n(p.n_medium)}), so its Clausius–Mossotti factor is negative, ${n(t.alpha_cm)}. Its energy then rises with the intensity, and it is pushed towards the darkest place it can reach: the inside of the bottle.`,
+      tryIt: 'Raise n_p above n_m: the status turns UNSTABLE, since the sphere is now pulled towards the light.',
+    },
+    {
+      title: 'The phase',
+      preset: 'almeida2023', set: [['sl-phase', 178]], cam: 'slm', plots: ['intensity', 'potential'],
+      holds: (t) => !t.trapped && t.barrier_rho_kT === 0,
+      text: (t, p) => `The SLM sets the phase θ between a Gaussian and an LG_{01} mode. At θ = 180° they cancel at the focus; at ${n(p.phase_deg)}° the centre already holds ${n(100 * t.dark_core_ratio)} % of I_0 and is a faint hill of light, not a hollow, and the barrier is gone.`,
+      tryIt: 'Set θ back to 180° and the barrier returns.',
+    },
+    {
+      title: 'Not a Gaussian',
+      preset: 'almeida2023', cam: 'monitor', plots: ['pdf'],
+      holds: (t) => t.trapped && t.kurtosis_x < -0.5,
+      text: (t) => `Near its centre the bottle is quartic, V ∝ r⁴, with a flat floor. The positions of the sphere are spread over it, x_{rms} = ${n(t.x_rms_nm)} nm, more evenly than a Gaussian would be: excess kurtosis ${n(t.kurtosis_x)}.`,
+      tryIt: 'Double the power: the barrier doubles, but x_{rms} shrinks only by the fourth root of two.',
+    },
+    {
+      title: 'Overdamped',
+      preset: 'almeida2023', cam: 'monitor', plots: ['psd'],
+      holds: (t) => t.trapped && t.fc_z_Hz > t.fc_x_Hz,
+      text: (t) => `In oil the sphere does not oscillate: its spectrum is a Lorentzian that rolls off above the corner frequencies f_{c,x} = ${n(t.fc_x_Hz)} Hz and f_{c,z} = ${n(t.fc_z_Hz)} Hz, set by the stiffness of the walls and the Stokes drag.`,
+      tryIt: 'Make the oil thicker: the corners move down, the barrier stays.',
+    },
+  ],
 };
 
 /* ---------------------------------------------------------------------------------------------
@@ -567,5 +667,11 @@ export const VOICES = {
       { name: 'E_N', hz: 1e3 * t.nu_bar_kHz, pan: 0, level: Math.min(1, 2 * (t.E_N || 0)) },
     ],
     unstable: !t.stable,
+  }),
+  // overdamped motion has no resonance: the two corner frequencies are what is played
+  dark_focus_tweezer: (t) => ({
+    factor: 20,
+    voices: [{ name: 'f_{c,x}', hz: t.fc_x_Hz, pan: -0.6 }, { name: 'f_{c,z}', hz: t.fc_z_Hz, pan: 0.6 }],
+    unstable: !t.trapped,
   }),
 };
