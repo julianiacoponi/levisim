@@ -475,7 +475,15 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
   color: var(--label); background: var(--btn-bg); border: 1px solid var(--border);
 }
 .pw-icon:hover { background: var(--hover-bg); border-color: var(--zone-plots); }
-.plot-window.settings-open .pw-icon:first-child { background: var(--zone-plots); color: var(--zone-plots-ink); border-color: var(--zone-plots); }
+.pw-settings-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 7px; border-radius: 7px; cursor: pointer;
+  font: 700 calc(11.5px * var(--ui-text, 1)) var(--sans); letter-spacing: 0.02em;
+  border: 1.5px solid var(--zone-plots); background: var(--zone-plots-soft); color: var(--zone-plots);
+}
+.pw-settings-btn svg { flex: 0 0 auto; }
+.pw-settings-btn:hover { background: color-mix(in srgb, var(--zone-plots) 24%, transparent); }
+.plot-window.settings-open .pw-settings-btn { background: var(--zone-plots); color: var(--zone-plots-ink); }
+.plot-window.settings-open .pw-settings-btn svg { transform: rotate(30deg); }
 .pw-main { flex: 1 1 auto; min-height: 0; display: flex; }
 .pw-main .plot-window-canvas { flex: 1 1 auto; min-width: 0; width: auto; height: 100%; }
 .pw-settings {

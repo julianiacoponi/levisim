@@ -14,6 +14,9 @@
 import { MAX_PANELS_PER_SCREEN, clippedFraction, resolvePanelAxes } from './plot_axes.js';
 import { addResizeGrip, keepInViewport, makeDraggable, raiseWindow } from './float_window.js';
 
+// A gear for the plot windows' settings button (drawn, so it is crisp at every size and theme)
+const GEAR_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6a7.6 7.6 0 0 1 1.9 1.1l2.5-.9 1.7 2.9-2 1.7a7.6 7.6 0 0 1 0 2.2l2 1.7-1.7 2.9-2.5-.9a7.6 7.6 0 0 1-1.9 1.1l-.5 2.6h-3.4l-.5-2.6a7.6 7.6 0 0 1-1.9-1.1l-2.5.9-1.7-2.9 2-1.7a7.6 7.6 0 0 1 0-2.2l-2-1.7 1.7-2.9 2.5.9a7.6 7.6 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>';
+
 const STORAGE_PREFIX = 'levisim_web_plots_v1_';
 const SPECTROGRAM_ID = '__spectrogram__';
 
@@ -430,8 +433,14 @@ export class PlotWorkspace {
     const bar = el('div', 'plot-window-bar');
     const strip = el('div', 'pw-tabs');
     const buttons = el('span', 'plot-window-buttons');
-    const btnSettings = el('button', 'pw-icon', '⚙');
-    btnSettings.title = 'Plots and display: choose what this tab shows';
+    // the settings button is labelled (a gear and the word), in the plots' colour, and filled while
+    // the settings are open
+    const btnSettings = el('button', 'pw-settings-btn');
+    btnSettings.type = 'button';
+    btnSettings.innerHTML = `${GEAR_SVG}<span>Settings</span>`;
+    btnSettings.title = 'Plot settings: what this tab shows, the curves, the spectrogram and the screen';
+    btnSettings.setAttribute('aria-label', 'Plot settings');
+    btnSettings.setAttribute('aria-expanded', 'false');
     const btnNew = el('button', 'pw-icon', '⧉');
     btnNew.title = 'Open another window (on another tab)';
     const btnClose = el('button', 'pw-icon', '×');
@@ -492,6 +501,8 @@ export class PlotWorkspace {
   _setSettingsOpen(win, open) {
     win.settingsOpen = Boolean(open);
     win.root.classList.toggle('settings-open', win.settingsOpen);
+    const btn = win.root.querySelector('.pw-settings-btn');
+    if (btn) btn.setAttribute('aria-expanded', String(win.settingsOpen));
     this._buildWindowChrome(win, { force: true });
   }
 
