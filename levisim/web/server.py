@@ -33,6 +33,7 @@ __all__ = [
     'THREE_CDN_PREFIX',
     'compute_tweezer_spectra',
     'compute_cavity_spectra',
+    'compute_dark_focus_state',
     'run_tweezer_simulation',
     'dispatch_request',
     'create_server',
@@ -991,6 +992,100 @@ def compute_two_tone_state(params: dict) -> dict:
     }
 
 
+def compute_dark_focus_state(params: dict) -> dict:
+    """
+    Computes the optical bottle intensity, nonharmonic potential landscape, equilibrium
+    non-Gaussian position PDF, and overdamped position PSD of a structured Dark Focus
+    Tweezer by delegating to :class:`levisim.physics.DarkFocusTweezer` and
+    :class:`levisim.physics.Bead`.
+    """
+    from levisim.physics.bead import Bead
+    from levisim.physics.dark_focus import DarkFocusTweezer
+
+    power_mW = _float_param(params, 'power_mW', 18.0, min_value=0.5, max_value=500.0)
+    wavelength_nm = _float_param(params, 'wavelength_nm', 780.0, min_value=400.0, max_value=1600.0)
+    na = _float_param(params, 'na', 0.46, min_value=0.20, max_value=1.30)
+    phase_deg = _float_param(params, 'phase_deg', 180.0, min_value=0.0, max_value=360.0)
+    gauss_weight = _float_param(params, 'gauss_weight', 0.50, min_value=0.0, max_value=1.0)
+    radius_nm = _float_param(params, 'radius_nm', 575.0, min_value=20.0, max_value=1200.0)
+    n_particle = _float_param(params, 'n_particle', 1.45, min_value=1.00, max_value=2.50)
+    n_medium = _float_param(params, 'n_medium', 1.53, min_value=1.00, max_value=2.00)
+    viscosity_mPas = _float_param(params, 'viscosity_mPas', 1.55, min_value=0.05, max_value=50.0)
+    temperature_K = _float_param(params, 'temperature_K', 300.0, min_value=50.0, max_value=600.0)
+    detection_floor = _float_param(params, 'detection_floor', 1e-17, min_value=1e-24, max_value=1e-12)
+    f_min_Hz = _float_param(params, 'f_min_Hz', 1.0, min_value=0.1, max_value=500.0)
+    f_max_Hz = _float_param(params, 'f_max_Hz', 300.0, min_value=5.0, max_value=5000.0)
+    if f_max_Hz <= f_min_Hz:
+        raise ValueError(f'f_max_Hz ({f_max_Hz}) must exceed f_min_Hz ({f_min_Hz})')
+    num_freq = int(_float_param(params, 'num_freq', 240, min_value=32, max_value=1000))
+    num_grid = int(_float_param(params, 'num_grid', 161, min_value=41, max_value=401))
+
+    dft = DarkFocusTweezer(
+        Power=power_mW * mW,
+        λ=wavelength_nm * nm,
+        NA=na,
+        n_medium=n_medium,
+        θ=phase_deg * degrees,
+        gauss_weight=gauss_weight,
+        mie_overlap=True,
+    )
+    bead = Bead(r=radius_nm * nm, λ=wavelength_nm * nm, εr=n_particle ** 2)
+    res = dft.analyze(
+        bead,
+        T=temperature_K,
+        viscosity=viscosity_mPas * 1e-3,
+        detection_floor=detection_floor,
+        f_min_Hz=f_min_Hz,
+        f_max_Hz=f_max_Hz,
+        num_freq=num_freq,
+        num_grid=num_grid,
+    )
+
+    return {
+        'engine': 'python-levisim',
+        'f_Hz': res['f_Hz'].tolist(),
+        'Sxx': res['Sxx'].tolist(),
+        'Szz': res['Szz'].tolist(),
+        'Sbg': res['Sbg'].tolist(),
+        'x_um': (res['x_m'] * 1e6).tolist(),
+        'z_um': (res['z_m'] * 1e6).tolist(),
+        'I_x_norm': res['I_x_norm'].tolist(),
+        'I_z_norm': res['I_z_norm'].tolist(),
+        'V_x_kT': res['V_x_kT'].tolist(),
+        'V_z_kT': res['V_z_kT'].tolist(),
+        'pdf_x_um': (res['pdf_x_m'] * 1e-6).tolist(),
+        'pdf_x_gauss_um': (res['pdf_x_gauss_m'] * 1e-6).tolist(),
+        'pdf_z_um': (res['pdf_z_m'] * 1e-6).tolist(),
+        'telemetry': {
+            'trapped': res['trapped'],
+            'status': res['status'],
+            'm_ratio': res['m_ratio'],
+            'alpha_cm': res['alpha_cm'],
+            'w0_um': res['w0'] * 1e6,
+            'zR_um': res['zR'] * 1e6,
+            'bottle_width_um': res['bottle_width'] * 1e6,
+            'bottle_height_um': res['bottle_height'] * 1e6,
+            'dark_core_ratio': res['dark_core_ratio'],
+            'barrier_rho_kT': res['barrier_rho_kT'],
+            'barrier_z_kT': res['barrier_z_kT'],
+            'trap_depth_kT': res['trap_depth_kT'],
+            'fc_x_Hz': res['fc_x_Hz'],
+            'fc_z_Hz': res['fc_z_Hz'],
+            'x_rms_nm': res['x_rms'] * 1e9,
+            'z_rms_nm': res['z_rms'] * 1e9,
+            'kurtosis_x': res['kurtosis_x'],
+            'kz_N_m': res['kz_N_m'],
+            'krz_N_m3': res['krz_N_m3'],
+            'kr_N_m3': res['kr_N_m3'],
+            'k_eff_x_N_m': res['k_eff_x_N_m'],
+            'gamma_Ns_m': res['gamma_Ns_m'],
+            'D_um2_s': res['D_m2_s'] * 1e12,
+            'rho_bar_um': res['rho_bar_m'] * 1e6,
+            'z_bar_um': res['z_bar_m'] * 1e6,
+        },
+    }
+
+
 def dispatch_request(
     method: str,
     path: str,
@@ -1013,7 +1108,7 @@ def dispatch_request(
 
     if method == 'GET':
         if route == '/api/health':
-            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement']})
+            return json_resp(200, {'ok': True, 'engine': 'python-levisim', 'labs': ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']})
 
         if three_dir is not None and route.startswith('/vendor/three/'):
             rel = route[len('/vendor/three/'):]
@@ -1065,6 +1160,8 @@ def dispatch_request(
                 return json_resp(200, compute_magnetic_spectra(payload))
             if route == '/api/two_tone/state':
                 return json_resp(200, compute_two_tone_state(payload))
+            if route == '/api/dark_focus/state':
+                return json_resp(200, compute_dark_focus_state(payload))
             return json_resp(404, {'error': f'unknown endpoint: {route}'})
         except ValueError as exc:
             return json_resp(400, {'error': str(exc)})
@@ -1180,6 +1277,7 @@ def serve(
         'paul': '/paul_trap/',
         'magnetic': '/magnetic_trap/',
         'two_tone': '/two_tone_entanglement/',
+        'dark_focus': '/dark_focus_tweezer/',
         'home': '/',
     }.get(lab, '/')
     url = f'http://{actual_host}:{actual_port}{suffix}'
@@ -1204,7 +1302,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument('--host', default='127.0.0.1', help='Host interface to bind (default: 127.0.0.1)')
     parser.add_argument('--port', type=int, default=8765, help='Port to bind (default: 8765)')
-    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'two_tone', 'home'), default='home', help='Initial lab page to open')
+    parser.add_argument('--lab', choices=('tweezer', 'cavity', 'paul', 'magnetic', 'two_tone', 'dark_focus', 'home'), default='home', help='Initial lab page to open')
     parser.add_argument('--no-open', action='store_true', help='Do not open a browser tab automatically')
     parser.add_argument('--three-dir', type=Path, default=None, help='Local path to the `three` package for offline serving')
     args = parser.parse_args(argv)

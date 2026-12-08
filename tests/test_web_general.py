@@ -50,7 +50,7 @@ def test_light_mode_and_mobile_css_present():
     assert 'applyLabThemeToScene' in common
 
 
-LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement')
+LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer')
 
 
 def _node(script: str) -> dict:
@@ -230,10 +230,10 @@ def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
     assert 'sceneApp.camera.zoom = Math.min(1, Math.max(MIN_VIEW_ZOOM, freeAspect / FREE_ASPECT));' in source
 
 
-def test_schematics_are_original_drawings_of_all_five_benches():
+def test_schematics_are_original_drawings_of_all_benches():
     text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
     for name in ('drawTweezerSchematic', 'drawCavitySchematic', 'drawPaulSchematic', 'drawMagneticSchematic',
-                 'drawTwoToneSchematic', 'drawStickerSheet'):
+                 'drawTwoToneSchematic', 'drawDarkFocusSchematic', 'drawStickerSheet'):
         assert f'export function {name}(' in text
     # no third-party artwork is bundled (ComponentLibrary is CC BY-NC, which does not fit the GPL)
     assert not list(STATIC_DIR.rglob('*.svg')) or all(p.name.startswith(('favicon', 'levisim')) for p in STATIC_DIR.rglob('*.svg'))

@@ -12,6 +12,7 @@ levisim-web --lab cavity         # open directly to the coherent-scattering cavi
 levisim-web --lab paul           # open directly to the quadrupole Paul trap lab
 levisim-web --lab magnetic       # open directly to the diamagnetic magnetic trap lab
 levisim-web --lab two_tone       # open directly to the two-tone entanglement lab
+levisim-web --lab dark_focus     # open directly to the structured dark focus tweezer lab
 python -m levisim.web --no-open  # serve without launching a browser tab
 ```
 
@@ -33,6 +34,7 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
   <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu Floquet stability &amp; micromotion)</li>
   <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, Slezak 2018 &amp; Hsu 2016 presets, gravity sag &amp; eddy damping)</li>
   <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
+  <li><a href="labs/dark_focus_tweezer/index.html">Structured Dark Focus Tweezer Lab</a> (<code>DarkFocusTweezer</code>, optical bottle beam, non-Gaussian PDF &amp; Almeida 2023)</li>
 </ul>
 ```
 
@@ -99,6 +101,27 @@ diamagnetic particle between four pole pieces, held up against gravity by the fi
   $\lvert\mathbf{B}\rvert(y)$ on the vertical axis. Lines narrower than 0.05 Hz are drawn 0.05 Hz
   wide (in ultra-high vacuum the gas-limited width is far below anything a screen can show); the gas
   damping itself is in the telemetry.
+
+## Dark focus tweezer lab
+
+Models the structured dark focus tweezer (optical bottle beam) of Almeida et al., Phys. Rev. Lett.
+131, 163601 (2023), [doi:10.1103/PhysRevLett.131.163601](https://doi.org/10.1103/PhysRevLett.131.163601):
+a 780 nm superposition of a Gaussian $(\ell=0, p=0)$ and a Laguerre-Gauss $(\ell=0, p=1)$ mode
+modulated by a spatial light modulator (SLM) with relative phase $\theta = \pi$, trapping a
+low-refractive-index $\mathrm{SiO}_2$ microsphere ($R = 575$ nm, $n_p = 1.45$) immersed in clove oil
+($n_m = 1.53$, $m = n_p/n_m < 1$) via repulsive optical gradient forces.
+
+- **Direct 3D diegetic controls**: drag the 780 nm laser head ($P_0$), the Holoeye SLM (relative
+  phase $\theta$ with live Mode-Monitor CCD profile), the trapping objective ($\mathrm{NA}$), or the
+  clove-oil sample cuvette ($n_m$).
+- **Optical shielding & trap loss**: toggle the passing microdumbbell to see repulsive optical
+  shielding by the bright bottle barrier; switch to the *Pure LG01 Mode* or *Silica in Water*
+  ($n_p > n_m$) presets to observe trap loss when the dark core fills in or the gradient force turns
+  attractive.
+- **Plots**: overdamped QPD position PSD $S_{xx}(f), S_{zz}(f)$ with effective corner frequency
+  $f_{c,\mathrm{DFT}} \approx 13.4$ Hz, anharmonic bottle potential $V(\rho, 0) \propto \rho^4$ vs
+  axial $V(0, z) \propto z^2$, non-Gaussian Boltzmann PDF $P(x)$ (platykurtic, excess kurtosis
+  $\kappa \approx -0.81$) against a matched Gaussian, and bottle intensity profiles $I(x), I(z)$.
 
 ## Monitor plots, tabs and pop-out windows
 

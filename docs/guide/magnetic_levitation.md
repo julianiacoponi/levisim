@@ -8,7 +8,7 @@ so the same `Trap` gives the equilibrium, the stiffness tensor and the frequenci
 runs in `FreeSpaceSimulation`. This page covers stage 1, induced magnetisation in a static field; a
 magnet or a superconductor as the levitated particle (stage 2) is described at the end. The worked
 example is the notebook for
-[Slezak et al. (2018)](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic_and_superconducting/2018_slezak_magneto_gravitational_trap_njp.ipynb);
+[Slezak et al. (2018)](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb);
 the figures on this page come from `docs/guide/scripts/magnetic_levitation_example.py`.
 
 ## The energy of a magnetisable particle

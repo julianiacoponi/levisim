@@ -9,7 +9,7 @@ g/2π = 14.13, 10.37 kHz, heating (decoherence) rates Γ/2π = 4.03, 3.05 kHz; �
 Δ/2π = −111 kHz, detection efficiency η = 0.32 (all in the text and Table 1); 250 mW tweezer and
 3 × 10⁻⁸ mbar (text). The same system is analysed for optical squeezing in A. Pontin, Q. Deplano,
 F. Marino and F. Marin, Phys. Rev. A 114, 053704 (2026), doi:10.1103/hms3-yb2h, reproduced in
-notebooks/papers/cavity_optomechanics/2026_pontin_optical_squeezing_ground_state_pra.ipynb, whose toy MultiTrap (fitted total heating
+notebooks/papers/cavity/2026_pontin_optical_squeezing_ground_state_pra.ipynb, whose toy MultiTrap (fitted total heating
 imposed on top of the gas bath) is used here unchanged. The silica density is not stated; it only
 sets x_zpf, which does not enter optical records in shot-noise units.
 
@@ -61,7 +61,7 @@ BEAD = Bead(r=50 * nm, Φ=π / 2)
 
 
 def pontin_multitrap():
-    """The toy MultiTrap of notebooks/papers/cavity_optomechanics/2026_pontin_optical_squeezing_ground_state_pra.ipynb"""
+    """The toy MultiTrap of notebooks/papers/cavity/2026_pontin_optical_squeezing_ground_state_pra.ipynb"""
     physical = MultiTrap(tweezers=[Tweezer(Power=0.25, λ=1064 * nm, θ=π / 4)], beads=[BEAD],
                          trap_kwargs=[{'override_Ω_dict': {'x': Ω_X, 'y': Ω_Y, 'z': 21.4 * kHz}}],
                          Cartesian_axes_per_trap=2, gas_kwargs={'P': 3e-8 * mbar, 'T': 300.0},

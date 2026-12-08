@@ -20,7 +20,7 @@ Elasticsearch
     Elasticsearch and Kibana locally and loads the log file into them, so nothing is lost while
     they are down.
 
-The level meanings levisim's own messages follow are in docs/guide/logging.md.
+The level meanings levisim's own messages follow are in docs/utilities/logging.md.
 """
 import hashlib
 import json

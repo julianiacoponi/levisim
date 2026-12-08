@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>levisim — Dark Focus Tweezer Lab</title>
+  <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48" />
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+  <link rel="stylesheet" href="../shared/lab_ui.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <header class="topbar">
+    <div class="topbar-group">
+      <div class="brand">
+        <span class="brand-dot" style="background:#f43f5e;box-shadow:0 0 10px #f43f5e"></span>
+        <div>
+          <div class="brand-title">levisim · Dark Focus Tweezer</div>
+          <div class="brand-sub">Optical Bottle · Non-Gaussian · Almeida 2023</div>
+        </div>
+      </div>
+      <a class="pill-link" href="../">Labs</a>
+      <button class="pill-btn active" data-cam="bench">Bench</button>
+      <button class="pill-btn" data-cam="focus">Bottle Focus</button>
+      <button class="pill-btn" data-cam="slm">SLM &amp; Mode</button>
+      <button class="pill-btn" data-cam="monitor">Monitor</button>
+    </div>
+
+    <div class="topbar-group">
+      <span id="stability-pill" class="pill-btn active" style="pointer-events:none">Dark Focus Trapped</span>
+      <select id="sel-chamber" class="pill-select">
+        <option value="full" selected>Cuvette: Full Glass</option>
+        <option value="cutaway">Cuvette: Cutaway</option>
+        <option value="open">Cuvette: Open</option>
+      </select>
+      <button id="btn-plots" class="pill-btn">Plots ▾</button>
+      <select id="sel-theme" class="pill-select">
+        <option value="rf" selected>Screen: RF Analyzer</option>
+        <option value="xmgrace">Screen: levisim xmgrace</option>
+        <option value="glass">Screen: Quantum OLED</option>
+      </select>
+      <button id="btn-mon-power" class="pill-btn active">Monitor: ON</button>
+      <button id="btn-spectrogram" class="pill-btn">Spectrogram: OFF</button>
+      <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
+      <button id="btn-schematic" class="pill-btn">Schematic</button>
+      <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
+      <span id="engine-badge" class="engine-badge">60 FPS JS</span>
+      <button id="btn-drawer" class="pill-btn active">Controls</button>
+    </div>
+  </header>
+
+  <aside id="drawer" class="drawer">
+    <div class="drawer-header"><h2>Dark Focus Tweezer (DFT)</h2></div>
+    <div class="drawer-body">
+      <div class="section">
+        <div class="section-title">Experimental Presets</div>
+        <div id="preset-grid" class="preset-grid"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Structured Optical Bottle Beam</div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Trap Power P<sub>0</sub></span><span id="val-power" class="ctrl-val">18.0 mW</span></div>
+          <input id="sl-power" type="range" min="1.0" max="120.0" step="0.5" value="18.0" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Numerical Aperture NA</span><span id="val-na" class="ctrl-val">0.46</span></div>
+          <input id="sl-na" type="range" min="0.25" max="1.10" step="0.01" value="0.46" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">SLM Relative Phase &theta;</span><span id="val-phase" class="ctrl-val">180&deg;</span></div>
+          <input id="sl-phase" type="range" min="0" max="360" step="1" value="180" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Gaussian Weight (0=LG, 0.5=DFT)</span><span id="val-gw" class="ctrl-val">0.50</span></div>
+          <input id="sl-gw" type="range" min="0.0" max="1.0" step="0.02" value="0.50" />
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Microparticle &amp; Medium</div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Sphere Radius R</span><span id="val-radius" class="ctrl-val">575 nm</span></div>
+          <input id="sl-radius" type="range" min="100" max="900" step="5" value="575" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Particle Index n<sub>p</sub> (SiO<sub>2</sub>)</span><span id="val-np" class="ctrl-val">1.45</span></div>
+          <input id="sl-np" type="range" min="1.20" max="1.75" step="0.01" value="1.45" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Medium Index n<sub>m</sub> (Clove Oil)</span><span id="val-nm" class="ctrl-val">1.53</span></div>
+          <input id="sl-nm" type="range" min="1.00" max="1.75" step="0.01" value="1.53" />
+        </div>
+        <div class="ctrl">
+          <div class="ctrl-head"><span class="ctrl-label">Viscosity &eta;</span><span id="val-eta" class="ctrl-val">1.55 mPa&middot;s</span></div>
+          <input id="sl-eta" type="range" min="0.20" max="15.0" step="0.05" value="1.55" />
+        </div>
+        <label class="toggle-row">
+          <span>Shielding Demo (Passing Dumbbell)</span>
+          <input id="chk-shielding" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div class="section">
+        <div class="section-title">Trap &amp; Non-Gaussian Telemetry</div>
+        <div class="readout-grid">
+          <div class="readout-card"><div class="readout-k">Trap State</div><div id="ro-status" class="readout-v good">—</div></div>
+          <div class="readout-card"><div class="readout-k">Corner f<sub>c,x</sub></div><div id="ro-fc" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Excess Kurtosis &kappa;</div><div id="ro-kurt" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Bottle W &times; H</div><div id="ro-bottle" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Barrier Depth</div><div id="ro-depth" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">RMS &sigma;<sub>x</sub> / &sigma;<sub>z</sub></div><div id="ro-rms" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Quartic k<sub>&rho;</sub></div><div id="ro-kr" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Ratio m = n<sub>p</sub>/n<sub>m</sub></div><div id="ro-m" class="readout-v">—</div></div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div id="schematic-popout" class="popout-overlay">
+    <div class="popout-bar">
+      <span>OPTICAL BENCH SCHEMATIC · Dark Focus Tweezer (Almeida et al., PRL 2023)</span>
+      <button id="btn-close-schematic" class="pill-btn">Close</button>
+    </div>
+    <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
+  </div>
+
+  <div id="diegetic-tooltip" class="diegetic-tooltip"></div>
+  <div class="hint-bar">
+    <span><strong>Drag bench optics:</strong> 780 nm Laser (P<sub>0</sub>) · SLM (&theta;) · Objective (NA) · Cuvette (n<sub>m</sub>)</span>
+    <span>|</span>
+    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

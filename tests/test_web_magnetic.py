@@ -22,7 +22,7 @@ def _pole_piece_trap(a2, a3, a4, r0_um):
 
 
 # Slezak et al., New J. Phys. 20, 063028 (2018): silica, diameter 1.54 μm, (59.6, 96.9, 7.01) Hz; the
-# coefficients are the fit of notebooks/papers/magnetic_and_superconducting/2018_slezak_..._njp.ipynb
+# coefficients are the fit of notebooks/papers/magnetic/2018_slezak_..._njp.ipynb
 SLEZAK_2018 = {'material': 'silica', **_pole_piece_trap(-0.79363, 0.007238, 0.22319, 75.0), 'radius_um': 0.77,
                'rho_kg_m3': 2200.0, 'temperature_K': 295.0, 'shape_correction': False,
                'pressure_mbar': 1.33322e-4, 'num_points': 64}
