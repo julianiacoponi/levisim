@@ -217,7 +217,7 @@ export class MagneticTrapScene {
     this.monitor = new SpectrumMonitor(this.mats, {
       position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
-      firstInput: 2,
+      firstInput: 5,
     });
     this.scene.add(this.monitor.group);
 
@@ -229,7 +229,7 @@ export class MagneticTrapScene {
     this.scene.add(createCable(this.mats, gapOut, gapFeed, { via: [...dropFrom(gapOut, 0), [-4.25, R, 2.45]] }));
     const in1 = this.monitor.inputs[0];
     this.scene.add(createCable(this.mats, pd.userData.out, in1, {
-      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.6, R, -2.4], ...dropFrom(in1, 0).reverse()],
+      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.45, R, -2.4], ...dropFrom(in1, 0).reverse()],
     }));
 
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
