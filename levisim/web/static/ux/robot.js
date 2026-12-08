@@ -87,11 +87,12 @@ export function placeRobot(robot, spot) {
 }
 
 /**
- * Whether the robot may stand at `spot`: { ok, reason, hidden, height } where `hidden` counts the
- * sample points of other objects that it hides from the bench camera `bench` ({ pos, target }) and
- * `height` is its height on the screen (a fraction of the view).
+ * Whether the robot may stand at `spot`: { ok, reason, hidden, height, visible } where `hidden`
+ * counts the sample points of other objects that it hides from the bench camera `bench`
+ * ({ pos, target }), `height` is its height on the screen (a fraction of the view) and `visible` the
+ * fraction of the robot that the camera sees.
  */
-export function checkSpot(robot, spot, layout, bench, { margin = 0.15, aspects = [1.4, 1.8], maxHidden = 12, maxFraction = 0.05 } = {}) {
+export function checkSpot(robot, spot, layout, bench, { margin = 0.15, aspects = [1.4, 1.8], maxHidden = 12, maxFraction = 0.05, minVisible = 0.7 } = {}) {
   const rb = placeRobot(robot, spot);
   const { table, obstacles } = layout;
   if (rb.min.x < table.min.x + 0.1 || rb.max.x > table.max.x - 0.1 || rb.min.z < table.min.z + 0.1 || rb.max.z > table.max.z - 0.1) {
@@ -133,7 +134,29 @@ export function checkSpot(robot, spot, layout, bench, { margin = 0.15, aspects =
     if (k && (o.key || k / o.pts.length > maxFraction)) return { ok: false, reason: `hides ${o.name}`, hidden };
   }
   if (hidden > maxHidden) return { ok: false, reason: 'hides too much', hidden };
-  return { ok: true, reason: '', hidden, height };
+  // and the robot itself must be seen: its head, and most of it, in clear view of the bench camera
+  // (each object counts as its whole bounding box here, so a robot behind a glass chamber is out)
+  const own = [];
+  robot.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    const stride = Math.max(1, Math.floor(pos.count / 3));
+    for (let i = 0; i < pos.count; i += stride) own.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+  });
+  const headPoint = robot.localToWorld(new THREE.Vector3(0, robot.userData.height * 0.92, 0));
+  const blocked = (p) => {
+    ray.origin.copy(camPos);
+    ray.direction.copy(p).sub(camPos).normalize();
+    const d = p.distanceTo(camPos) - 0.05;
+    return obstacles.some(o => o.box.max.y > 0.05 && ray.intersectBox(o.box, hit) && hit.distanceTo(camPos) < d);
+  };
+  if (blocked(headPoint)) return { ok: false, reason: 'its head is out of sight', hidden };
+  const step = Math.max(1, Math.floor(own.length / 80));
+  let seen = 0, total = 0;
+  for (let i = 0; i < own.length; i += step) { total += 1; if (!blocked(own[i])) seen += 1; }
+  const visible = total ? seen / total : 1;
+  if (visible < minVisible) return { ok: false, reason: 'mostly out of sight', hidden, visible };
+  return { ok: true, reason: '', hidden, height, visible };
 }
 
 /** The first of `spots` at which the robot may stand ({ spot, report }), or the first spot if none. */
