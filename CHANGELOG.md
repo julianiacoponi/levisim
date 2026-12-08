@@ -53,8 +53,8 @@ from 1.0.0 the public API is stable within a major version).
   into N tweezers (a tweezer-array icon) and one particle per trap; beams on every schematic run
   unbroken from laser to detector.
 
-- Web labs: a Robot guide in the Tools box (off until chosen): each lab has its own robot (Alfie,
-  Kinny, Ellen, Iris, Anti & Stokes and Nyx) that arrives on a free spot of the table, does a job on
+- Web labs: a Robot guide in the Tools box (off until chosen): each lab has its own robot (Freida,
+  Ali, Quentin, Magnus, Anti & Stokes and Nyx) that arrives on a free spot of the table, does a job on
   the bench and leads a tutorial of the lab's physics in speech bubbles, with live numbers from the
   lab's engine and a joke at every step.
 - Web labs: a colourful landing page with a rendered preview of every lab, and a Papers section
@@ -71,8 +71,9 @@ from 1.0.0 the public API is stable within a major version).
   and a Papers window: each lab's papers in three kinds (Experiments, Proposals, Foundations, in
   the colours of the colour zones), with what the lab takes from each, the abstract of papers
   published under CC BY and a short summary of the others.
-- Web labs: a robot shelf in the room where the six lab robots wait; the lab's robot travels from
-  it to the bench and back, and clicking another lab's robot offers a visit to its lab.
+- Web labs: a "Lab Robots" dock in the room where the six lab robots wait. The lab's robot flies
+  from it to the bench and back on little drone rotors; clicking the dock (or "Meet the lab robots" in
+  the Labs menu) zooms in to a character select, from which any robot takes you to its lab.
 - Web labs: a whiteboard for each lab, with that lab's physics.
 
 ### Changed
