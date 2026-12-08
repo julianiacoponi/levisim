@@ -11,7 +11,7 @@
  *   createGoggleBot  'Freida'   tracked alignment rover in laser goggles and a lab coat
  *   createGantryBot  'Ali'      table-spanning gantry crane carrying a kinematic mirror mount
  *   createQuadrupoleBot 'Quentin'  a walking linear Paul trap: four golden rods, endcaps, a trapped particle
- *   createSpiderBot  'Magnus'   breadboard spider on post legs, M6 cap-screw feet and an iris-diaphragm eye
+ *   createSpiderBot  'Magnus'   walking horseshoe magnet on post legs, a floating bead, field lines, a compass eye
  *   createTwinToneBot 'Anti & Stokes'  two-headed sideband twins (a red and a blue tone) on one body
  *   createNightOwlBot 'Nyx'   night owl on an optical post, bottle-beam eyes and SLM wings
  *
@@ -309,6 +309,12 @@ export function createGoggleBot(mats = {}) {
   const spin = new THREE.Quaternion();
   // state.tweak (0 to 1) turns the driver faster and steadies the head on the job in hand
   const state = { tweak: 0 };
+  // A parachute pack on her back, with the reel that winds the canopy back in after a landing
+  add(g, new THREE.BoxGeometry(0.34, 0.3, 0.13), m.trim, [0, 0.84, -0.33]);
+  add(g, new THREE.BoxGeometry(0.36, 0.08, 0.15), std(0xff7a1a, 0.0, 0.7), [0, 1.0, -0.33]);
+  add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.2, 10), m.stainless, [0, 0.84, -0.41], [0, 0, Math.PI / 2]);
+  for (const s of [-1, 1]) add(g, new THREE.BoxGeometry(0.035, 0.36, 0.02), m.rubber, [s * 0.12, 0.86, -0.25]);
+  g.userData.backpack = [0, 1.0, -0.36];   // where the canopy's lines start, and where it is reeled in
   g.userData.rotors = addRotors(g, m, { y: 1.08, r0: 0.3, len: 0.42 });
   return finish(g, 'Freida', 1.8, (t) => {
     head.rotation.y = 0.4 * Math.sin(0.7 * t) * (1 - 0.8 * state.tweak);
@@ -546,12 +552,13 @@ export function createQuadrupoleBot(mats = {}) {
 }
 
 /**
- * 'Magnus', the breadboard crawler: a round optical breadboard with six legs made of optical posts
- * jointed by right-angle post clamps, each standing on an M6 cap screw whose thread shows when
- * the leg lifts. Its eye is an iris diaphragm in front of a glowing pupil, it carries a small
- * kinematic mirror on a post on its back, and it trails a BNC cable as its silk.
- * About 1.3 units tall, 2.3 across the legs. tick(t) walks the legs in a tripod gait, opens and
- * closes the iris, turns the mirror and blinks the two small eyes.
+ * 'Magnus', the walking magnet: a horseshoe magnet standing open-end up on a round breadboard, its
+ * north arm red and its south arm blue, with silver pole pieces facing each other across a gap in
+ * which a diamagnetic bead floats. Field lines loop over the top like antennae, with iron filings
+ * running along them, and his eye is a compass whose needle never quite settles. He walks on six
+ * legs made of optical posts jointed by post clamps (red and blue, north and south), each on an M6
+ * cap screw. About 1.9 units tall to the top of his field lines, 2.4 across the legs.
+ * state.walk (0 to 1) is the stride; state.field (0 to 1) how strongly his field lines glow.
  */
 export function createSpiderBot(mats = {}) {
   const m = createRobotMaterials(mats);
@@ -559,92 +566,114 @@ export function createSpiderBot(mats = {}) {
   const rig = new THREE.Group();
   g.add(rig);
   const bodyY = 0.62;
+  const north = std(0xd8262b, 0.25, 0.4);
+  const south = std(0x2457d6, 0.25, 0.4);
+  const field = new THREE.MeshStandardMaterial({ color: 0x3dff7a, emissive: 0x3dff7a, emissiveIntensity: 1.2, transparent: true, opacity: 0.75, roughness: 0.4 });
+  const iron = std(0x2b2e33, 0.8, 0.45);
+  const beadMat = new THREE.MeshStandardMaterial({ color: 0xe8fff0, emissive: 0x7dffb0, emissiveIntensity: 2.4, roughness: 0.3 });
 
-  add(rig, new THREE.CylinderGeometry(0.48, 0.48, 0.07, 32), m.anodized, [0, bodyY, 0]);
-  const holeGeo = new THREE.CircleGeometry(0.022, 8);
+  // The breadboard he stands on, with its tapped holes, over a rounded belly
+  add(rig, new THREE.CylinderGeometry(0.48, 0.48, 0.07, 24), m.anodized, [0, bodyY, 0]);
+  const holeGeo = new THREE.CircleGeometry(0.022, 6);
   for (let ix = -4; ix <= 4; ix++) for (let iz = -4; iz <= 4; iz++) {
     const x = ix * 0.1, z = iz * 0.1;
     if (x * x + z * z > 0.41 * 0.41) continue;
-    if (Math.abs(x) < 0.12 && z > -0.22 && z < -0.02) continue;
+    if (Math.abs(x) < 0.36 && Math.abs(z) < 0.14) continue;   // under the magnet
     if (z > 0.3 && Math.abs(x) < 0.2) continue;
     add(rig, holeGeo, m.hole, [x, bodyY + 0.0355, z], [-Math.PI / 2, 0, 0]);
   }
   const bellyProfile = [[0, 0.33], [0.2, 0.37], [0.38, 0.48], [0.45, 0.585], [0, 0.585]].map(([r, y]) => new THREE.Vector2(r, y));
   add(rig, new THREE.LatheGeometry(bellyProfile, 20), m.shell);
-  add(rig, new THREE.TorusGeometry(0.46, 0.018, 4, 28), m.trim, [0, 0.585, 0], [Math.PI / 2, 0, 0]);
+  add(rig, new THREE.TorusGeometry(0.46, 0.018, 4, 20), m.trim, [0, 0.585, 0], [Math.PI / 2, 0, 0]);
 
-  // Abdomen with blue bands, trailing a BNC cable
-  add(rig, new THREE.SphereGeometry(0.33, 18, 12), m.shell, [0, 0.72, -0.72], null, [1, 0.8, 1.2]);
-  for (const dz of [-0.12, 0.05]) {
-    const r = 0.33 * Math.sqrt(1 - (dz / 0.396) ** 2);
-    add(rig, new THREE.TorusGeometry(r, 0.02, 4, 20), m.trim, [0, 0.72, -0.72 + dz], null, [1, 0.8, 1]);
+  // The horseshoe magnet, open end up: a U of two arcs (north half red, south half blue), two arms
+  const R = 0.27, r = 0.085, base = bodyY + 0.37, armTop = base + 0.36;
+  add(rig, new THREE.CylinderGeometry(0.09, 0.12, base - R - bodyY - 0.03, 12), m.stainless, [0, (bodyY + base - R) / 2 + 0.02, 0]);
+  add(rig, new THREE.TorusGeometry(R, r, 10, 12, Math.PI / 2), north, [0, base, 0], [0, 0, -Math.PI / 2]);
+  add(rig, new THREE.TorusGeometry(R, r, 10, 12, Math.PI / 2), south, [0, base, 0], [0, 0, Math.PI]);
+  add(rig, new THREE.CylinderGeometry(r, r, armTop - base, 12), north, [R, (base + armTop) / 2, 0]);
+  add(rig, new THREE.CylinderGeometry(r, r, armTop - base, 12), south, [-R, (base + armTop) / 2, 0]);
+  // white bands near the tips, as on a classroom magnet, and the silver pole pieces facing in
+  for (const sx of [-1, 1]) {
+    add(rig, new THREE.CylinderGeometry(r + 0.004, r + 0.004, 0.04, 12), m.coat, [sx * R, armTop - 0.08, 0]);
+    add(rig, new THREE.CylinderGeometry(r, r, 0.05, 12), m.stainless, [sx * R, armTop + 0.025, 0]);
+    add(rig, new THREE.BoxGeometry(0.09, 0.11, 0.13), m.stainless, [sx * (R - 0.1), armTop - 0.01, 0]);
   }
-  tube(rig, [[0, 0.68, -1.1], [0, 0.5, -1.3], [0.1, 0.03, -1.5], [0.4, 0.03, -1.75]], 0.022, m.cable, 32, 6);
-  bncPlug(rig, [0.4, 0.03, -1.75], [1, 0, -0.6], m);
+  // N and S, raised on the front of the arms
+  const nPts = [[-0.03, -0.045], [-0.03, 0.045], [0.03, -0.045], [0.03, 0.045]];
+  for (let k = 0; k < 3; k++) rod(rig, [R + nPts[k][0], base + 0.17 + nPts[k][1], r - 0.004], [R + nPts[k + 1][0], base + 0.17 + nPts[k + 1][1], r - 0.004], 0.008, m.coat, 4);
+  // S: two loops, the upper one open to the right and the lower one open to the left
+  const rho = 0.023, arcS = (250 * Math.PI) / 180;
+  add(rig, new THREE.TorusGeometry(rho, 0.008, 4, 12, arcS), m.coat, [-R, base + 0.17 + rho, r - 0.004], [0, 0, (20 * Math.PI) / 180]);
+  add(rig, new THREE.TorusGeometry(rho, 0.008, 4, 12, arcS), m.coat, [-R, base + 0.17 - rho, r - 0.004], [0, 0, (200 * Math.PI) / 180]);
 
-  // An iris-diaphragm eye on a short post at the front edge
-  const eyeC = [0, 0.86, 0.42];
-  rod(rig, [0, bodyY, 0.38], [0, 0.72, 0.4], 0.035, m.stainless, 10);
-  add(rig, new THREE.CylinderGeometry(0.17, 0.17, 0.06, 28), m.anodized, eyeC, [Math.PI / 2, 0, 0]);
-  const pupil = add(rig, new THREE.CircleGeometry(0.15, 24), m.ledCyan, [eyeC[0], eyeC[1], eyeC[2] + 0.031]);
-  const blades = [];
-  const nBlades = 8;
-  for (let k = 0; k < nBlades; k++) {
-    const a = (k / nBlades) * TAU;
-    const pivot = new THREE.Group();
-    pivot.position.set(0.15 * Math.cos(a), eyeC[1] + 0.15 * Math.sin(a), eyeC[2] + 0.034 + k * 0.0012);
-    const blade = add(pivot, new THREE.BoxGeometry(0.13, 0.06, 0.003), m.blade);
-    blade.geometry.translate(-0.065, 0, 0);
-    pivot.userData.angle = a;
-    rig.add(pivot);
-    blades.push(pivot);
-  }
-  add(rig, new THREE.TorusGeometry(0.16, 0.022, 4, 24), m.anodizedRing, [eyeC[0], eyeC[1], eyeC[2] + 0.045]);
-  const lever = add(rig, new THREE.CylinderGeometry(0.012, 0.012, 0.07, 6), m.brass);
-  const smallEyes = [];
-  for (const s of [-1, 1]) {
-    smallEyes.push(add(rig, new THREE.SphereGeometry(0.03, 10, 8), m.ledGreen, [s * 0.21, 1.0, 0.38]));
-  }
+  // The diamagnetic bead, floating in the gap between the pole pieces
+  const beadY = armTop - 0.01;
+  const bead = add(rig, new THREE.SphereGeometry(0.045, 14, 10), beadMat, [0, beadY, 0]);
+  const halo = add(rig, new THREE.SphereGeometry(0.075, 12, 8), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.22, depthWrite: false }), [0, beadY, 0]);
 
-  // A kinematic mirror carried on a post on its back
-  add(rig, new THREE.CylinderGeometry(0.06, 0.06, 0.16, 14), m.anodized, [0, 0.73, -0.12]);
-  add(rig, new THREE.CylinderGeometry(0.035, 0.035, 0.3, 12), m.stainless, [0, 0.96, -0.12]);
-  const mirrorMount = new THREE.Group();
-  mirrorMount.position.set(0, 1.18, -0.12);
-  rig.add(mirrorMount);
-  add(mirrorMount, new THREE.BoxGeometry(0.24, 0.24, 0.05), m.anodized);
-  add(mirrorMount, new THREE.CircleGeometry(0.085, 18), m.mirror, [0, 0, 0.026]);
-  for (const [x, y] of [[0.085, 0.085], [-0.085, -0.085]]) {
-    add(mirrorMount, new THREE.CylinderGeometry(0.022, 0.022, 0.07, 8), m.brass, [x, y, -0.06], [Math.PI / 2, 0, 0]);
+  // Field lines looping from the north pole over to the south pole, and iron filings running along them
+  const lines = [];
+  for (const [h, w] of [[0.32, 1.0], [0.55, 1.35], [0.8, 1.7]]) {
+    const a = new THREE.Vector3(R, armTop + 0.05, 0), b = new THREE.Vector3(-R, armTop + 0.05, 0);
+    const curve = new THREE.CubicBezierCurve3(a, new THREE.Vector3(R * w + 0.05, armTop + h, 0), new THREE.Vector3(-R * w - 0.05, armTop + h, 0), b);
+    rig.add(Object.assign(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.009, 4, false), field), { name: 'field-line' }));
+    lines.push(curve);
+  }
+  const filings = [];
+  for (let k = 0; k < 12; k++) {
+    const f = add(rig, new THREE.BoxGeometry(0.045, 0.011, 0.011), iron);
+    f.userData = { line: lines[k % 3], phase: k / 12 };
+    filings.push(f);
   }
 
-  // Six legs: optical-post femur and tibia, post-clamp knee, M6 cap-screw foot
+  // The compass eye, on a short post at the front: a white dial in a brass bezel, a red and blue needle
+  const eyeC = [0, 0.9, 0.42];
+  rod(rig, [0, bodyY, 0.38], [0, 0.78, 0.4], 0.035, m.stainless, 10);
+  add(rig, new THREE.CylinderGeometry(0.16, 0.16, 0.05, 28), m.brass, eyeC, [Math.PI / 2, 0, 0]);
+  add(rig, new THREE.CircleGeometry(0.135, 28), m.paper, [eyeC[0], eyeC[1], eyeC[2] + 0.026]);
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU;
+    add(rig, new THREE.BoxGeometry(0.008, k % 2 ? 0.02 : 0.035, 0.002), m.trim, [0.115 * Math.sin(a), eyeC[1] + 0.115 * Math.cos(a), eyeC[2] + 0.028], [0, 0, -a]);
+  }
+  add(rig, new THREE.TorusGeometry(0.145, 0.014, 4, 28), m.brass, [eyeC[0], eyeC[1], eyeC[2] + 0.03]);
+  add(rig, new THREE.CircleGeometry(0.14, 24), m.glass, [eyeC[0], eyeC[1], eyeC[2] + 0.04]);
+  const needle = new THREE.Group();
+  needle.position.set(eyeC[0], eyeC[1], eyeC[2] + 0.032);
+  rig.add(needle);
+  add(needle, new THREE.ConeGeometry(0.025, 0.11, 4), north, [0, 0.055, 0]);
+  add(needle, new THREE.ConeGeometry(0.025, 0.11, 4), south, [0, -0.055, 0], [0, 0, Math.PI]);
+  add(needle, new THREE.CylinderGeometry(0.016, 0.016, 0.012, 10), m.brass, [0, 0, 0.004], [Math.PI / 2, 0, 0]);
+
+  // Six legs: optical-post femur and tibia, a post-clamp knee (red or blue), M6 cap-screw foot
   const legAngles = [50, 95, 140, -50, -95, -140].map((d) => (d * Math.PI) / 180);
   const legs = [];
   const hip = 0.44, knee = [0.42, 0.34], footTop = [0.7, 0.07 - bodyY];
-  for (const phi of legAngles) {
+  legAngles.forEach((phi, i) => {
     const leg = new THREE.Group();
     leg.position.set(hip * Math.sin(phi), bodyY, hip * Math.cos(phi));
     leg.userData.yaw = phi - Math.PI / 2;
     add(leg, new THREE.SphereGeometry(0.075, 10, 6), m.trim);
     rod(leg, [0, 0, 0], [knee[0], knee[1], 0], 0.048, m.stainless, 8);
-    add(leg, new THREE.BoxGeometry(0.13, 0.13, 0.13), m.anodized, [knee[0], knee[1], 0], [0, 0, 0.3]);
+    add(leg, new THREE.BoxGeometry(0.13, 0.13, 0.13), phi > 0 ? north : south, [knee[0], knee[1], 0], [0, 0, 0.3]);
     add(leg, new THREE.CylinderGeometry(0.018, 0.018, 0.08, 6), m.brass, [knee[0], knee[1], 0.09], [Math.PI / 2, 0, 0]);
     rod(leg, [knee[0], knee[1], 0], [footTop[0], footTop[1], 0], 0.042, m.stainless, 8);
-    add(leg, new THREE.CylinderGeometry(0.075, 0.075, 0.07, 14), m.stainless, [footTop[0], footTop[1] - 0.035, 0]);
-    add(leg, new THREE.CylinderGeometry(0.077, 0.077, 0.025, 14, 1, true), m.anodizedRing, [footTop[0], footTop[1] - 0.03, 0]);
+    add(leg, new THREE.CylinderGeometry(0.075, 0.075, 0.07, 10), m.stainless, [footTop[0], footTop[1] - 0.035, 0]);
+    add(leg, new THREE.CylinderGeometry(0.077, 0.077, 0.025, 10, 1, true), m.anodizedRing, [footTop[0], footTop[1] - 0.03, 0]);
     add(leg, new THREE.CylinderGeometry(0.03, 0.03, 0.1, 8), m.stainless, [footTop[0], footTop[1] - 0.12, 0]);
-    for (let i = 0; i < 2; i++) {
-      add(leg, new THREE.TorusGeometry(0.031, 0.006, 3, 8), m.stainless, [footTop[0], footTop[1] - 0.1 - 0.03 * i, 0], [Math.PI / 2, 0, 0]);
+    for (let k = 0; k < 2; k++) {
+      add(leg, new THREE.TorusGeometry(0.031, 0.006, 3, 8), m.stainless, [footTop[0], footTop[1] - 0.1 - 0.03 * k, 0], [Math.PI / 2, 0, 0]);
     }
     rig.add(leg);
     legs.push(leg);
-  }
+  });
 
   // state.walk (0 to 1) is the stride; at 0 Magnus stands on all six screws
-  const state = { walk: 1 };
+  const state = { walk: 1, field: 0.6 };
   g.userData.rotors = addRotors(g, m, { y: 0.7, r0: 0.36, len: 0.42 });
-  return finish(g, 'Magnus', 1.3, (t) => {
+  g.userData.bead = bead;
+  const pt = new THREE.Vector3(), ahead = new THREE.Vector3();
+  return finish(g, 'Magnus', 1.9, (t) => {
     const w = 2.4;
     const sA = Math.sin(w * t) * state.walk;
     legs.forEach((leg, i) => {
@@ -654,15 +683,21 @@ export function createSpiderBot(mats = {}) {
       leg.rotation.z = 0.2 * Math.max(0, swing);
     });
     rig.position.y = 0.015 * Math.abs(sA);
-    const delta = 0.55 + 0.32 * Math.sin(0.8 * t);
-    for (const pivot of blades) pivot.rotation.z = pivot.userData.angle + delta;
-    const la = Math.PI * 0.3 + delta * 0.5;
-    lever.position.set(0.19 * Math.cos(la), eyeC[1] + 0.19 * Math.sin(la), eyeC[2]);
-    lever.rotation.set(0, 0, la - Math.PI / 2);
-    pupil.material.emissiveIntensity = 1.4 + 1.2 * (1 - (delta - 0.23) / 0.64);
-    mirrorMount.rotation.y = Math.PI / 4 + 0.5 * Math.sin(0.5 * t);
-    const blink = (t % 3.3) < 0.12;
-    for (const e of smallEyes) e.material.emissiveIntensity = blink ? 0.1 : 2.2;
+    // the bead bobs in its trap, the field lines pulse, the filings run from north to south
+    const f = Math.min(1, Math.max(0, state.field));
+    bead.position.y = beadY + 0.018 * Math.sin(3.1 * t);
+    halo.position.y = bead.position.y;
+    halo.material.opacity = 0.12 + 0.2 * f;
+    field.emissiveIntensity = 0.5 + 1.6 * f * (0.8 + 0.2 * Math.sin(4 * t));
+    for (const fl of filings) {
+      const u = (fl.userData.phase + 0.12 * t) % 1;
+      fl.userData.line.getPoint(u, pt);
+      fl.userData.line.getPoint(Math.min(1, u + 0.02), ahead);
+      fl.position.copy(pt);
+      fl.rotation.set(0, 0, Math.atan2(ahead.y - pt.y, ahead.x - pt.x));
+    }
+    // the compass needle hunts round north and jitters while he walks
+    needle.rotation.z = 0.35 * Math.sin(1.3 * t) + 0.25 * state.walk * Math.sin(9 * t);
   }, state);
 }
 
