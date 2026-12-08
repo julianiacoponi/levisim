@@ -12,6 +12,11 @@
  *   createGantryBot  'Kinny'  table-spanning gantry crane carrying a kinematic mirror mount
  *   createDewarBot   'Ellen'  LN2-dewar droid with a status display and a Paul-trap bubble
  *   createSpiderBot  'Iris'   breadboard spider on post legs, M6 cap-screw feet and an iris eye
+ *   createTwinToneBot 'Anti & Stokes'  two-headed sideband twins (a red and a blue tone) on one body
+ *
+ * group.userData.state holds a few numbers that the tick reads, so that a guide can make a robot
+ * perform its lab action (lower the hoist, vent nitrogen, stop walking, fire the two tones)
+ * without knowing how the robot is built.
  */
 import * as THREE from 'three';
 
@@ -136,8 +141,9 @@ export function countTriangles(object) {
   return total;
 }
 
-function finish(group, name, height, tick) {
+function finish(group, name, height, tick, state = {}) {
   group.name = name;
+  group.userData.state = state;
   group.userData.robotName = name;
   group.userData.height = height;
   group.userData.tick = tick;
@@ -241,14 +247,16 @@ export function createGoggleBot(mats = {}) {
   g.add(card);
 
   const spin = new THREE.Quaternion();
+  // state.tweak (0 to 1) turns the driver faster and steadies the head on the job in hand
+  const state = { tweak: 0 };
   return finish(g, 'Alfie', 1.8, (t) => {
-    head.rotation.y = 0.4 * Math.sin(0.7 * t);
-    spin.setFromAxisAngle(UP, 3.0 * t);
+    head.rotation.y = 0.4 * Math.sin(0.7 * t) * (1 - 0.8 * state.tweak);
+    spin.setFromAxisAngle(UP, (3.0 + 9.0 * state.tweak) * t);
     driver.quaternion.copy(driverBase).multiply(spin);
     antennaLed.material.emissiveIntensity = (t % 1.2) < 0.18 ? 4.0 : 0.25;
     pupil.material.emissiveIntensity = 1.6 + 0.8 * Math.sin(2.2 * t);
     spot.material.emissiveIntensity = 2.4 + 0.8 * Math.sin(5.0 * t);
-  });
+  }, state);
 }
 
 /**
@@ -322,7 +330,7 @@ export function createGantryBot(mats = {}) {
   add(trolley, new THREE.CylinderGeometry(0.06, 0.06, 0.45, 14), m.anodized, [0, 1.7, 0]);
   const hoist = new THREE.Group();
   trolley.add(hoist);
-  add(hoist, new THREE.CylinderGeometry(0.042, 0.042, 0.55, 12), m.stainless, [0, 0.275, 0]);
+  add(hoist, new THREE.CylinderGeometry(0.042, 0.042, 0.95, 12), m.stainless, [0, 0.475, 0]);
   add(hoist, new THREE.BoxGeometry(0.16, 0.08, 0.16), m.anodized, [0, -0.04, 0]);
   add(hoist, new THREE.BoxGeometry(0.5, 0.04, 0.08), m.anodized, [0, -0.08, 0]);
   for (const s of [-1, 1]) {
@@ -353,16 +361,19 @@ export function createGantryBot(mats = {}) {
   tube(coil, helix, 0.009, m.cable, 160, 5);
 
   let blinkPhase = 0;
+  // state.lower (0 to 1) runs the hoist down to set the optic on the table and parks the trolley
+  const state = { lower: 0 };
   return finish(g, 'Kinny', 2.5, (t) => {
-    trolley.position.x = 0.55 * Math.sin(0.35 * t);
-    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t);
+    const idle = 1 - state.lower;
+    trolley.position.x = 0.55 * Math.sin(0.35 * t) * idle;
+    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t) * idle - 0.68 * state.lower;
     coil.position.y = 1.9;
     coil.scale.y = 1.9 - hoist.position.y - 0.04;
     reflector.rotation.y = 4.0 * t;
     blinkPhase = t % 4.0;
     const open = blinkPhase > 3.85 ? 0.15 : 1.0;
     for (const eye of eyes) eye.scale.y = open;
-  });
+  }, state);
 }
 
 /**
@@ -460,8 +471,11 @@ export function createDewarBot(mats = {}) {
   }
   const bead = add(dome, new THREE.SphereGeometry(0.018, 12, 8), m.bead, [0, 0.49, 0]);
 
+  // state.vent (0 to 1) is how hard the fill port puffs; state.show (0 to 1) brightens the particle
+  const state = { vent: 0.35, show: 0 };
   return finish(g, 'Ellen', 1.6, (t) => {
-    dome.rotation.y = 0.6 * Math.sin(0.4 * t);
+    dome.rotation.y = 0.6 * Math.sin(0.4 * t) * (1 - state.show);
+    bead.material.emissiveIntensity = 4.0 + 8.0 * state.show;
     bead.position.y = 0.49 + 0.012 * Math.sin(TAU * 1.3 * t);
     bead.position.x = 0.006 * Math.sin(TAU * 0.9 * t);
     eye.material.emissiveIntensity = 1.8 + 1.0 * Math.sin(1.7 * t);
@@ -469,13 +483,13 @@ export function createDewarBot(mats = {}) {
     const level = 0.5 + 0.5 * Math.sin(0.3 * t);
     bars.forEach((bar, k) => { bar.scale.y = 0.35 + 0.65 * Math.max(0, Math.min(1, level * 5 - k)); });
     puffs.forEach((puff, i) => {
-      const phase = (t * 0.45 + i / puffs.length) % 1;
+      const phase = (t * (0.3 + 0.5 * state.vent) + i / puffs.length) % 1;
       puff.position.set(port[0] + 0.05 * phase + 0.02 * Math.sin(5 * phase + i), port[1] + 0.2 + 0.45 * phase,
         port[2] - 0.04 * phase);
       puff.scale.setScalar(0.6 + 1.6 * phase);
-      puff.material.opacity = 0.45 * (1 - phase);
+      puff.material.opacity = (0.1 + 0.6 * state.vent) * (1 - phase);
     });
-  });
+  }, state);
 }
 
 /**
@@ -574,13 +588,15 @@ export function createSpiderBot(mats = {}) {
     legs.push(leg);
   }
 
+  // state.walk (0 to 1) is the stride; at 0 Iris stands on all six screws
+  const state = { walk: 1 };
   return finish(g, 'Iris', 1.3, (t) => {
     const w = 2.4;
-    const sA = Math.sin(w * t);
+    const sA = Math.sin(w * t) * state.walk;
     legs.forEach((leg, i) => {
       const inA = i === 0 || i === 2 || i === 4;
       const swing = inA ? sA : -sA;
-      leg.rotation.y = leg.userData.yaw + 0.12 * Math.cos(w * t) * (inA ? 1 : -1);
+      leg.rotation.y = leg.userData.yaw + 0.12 * state.walk * Math.cos(w * t) * (inA ? 1 : -1);
       leg.rotation.z = 0.2 * Math.max(0, swing);
     });
     rig.position.y = 0.015 * Math.abs(sA);
@@ -593,7 +609,123 @@ export function createSpiderBot(mats = {}) {
     mirrorMount.rotation.y = Math.PI / 4 + 0.5 * Math.sin(0.5 * t);
     const blink = (t % 3.3) < 0.12;
     for (const e of smallEyes) e.material.emissiveIntensity = blink ? 0.1 : 2.2;
-  });
+  }, state);
+}
+
+/**
+ * 'Anti & Stokes', the sideband twins: one body on two wheels in a shared lab coat, with two heads.
+ * Anti, the red head, is the red-detuned tone that scatters anti-Stokes light and cools (calm,
+ * with a snowflake antenna); Stokes, the blue head, is the blue-detuned tone that scatters Stokes
+ * light, squeezes and heats (excitable, with a flame). Between them a tiny two-mirror cavity holds
+ * one glowing particle whose x and y motions trace a Lissajous figure, the two modes of the lab,
+ * and the chest display shows a purple entanglement bar.
+ * About 1.75 units tall. tick(t) moves the particle, turns the heads towards each other and
+ * blinks; state.beams (0 to 1) fires the two tones at the particle and state.entangle (0 to 1)
+ * fills the bar.
+ */
+export function createTwinToneBot(mats = {}) {
+  const m = createRobotMaterials(mats);
+  const redShell = std(0xc8323c, 0.15, 0.35);
+  const blueShell = std(0x2f5fd6, 0.15, 0.35);
+  const redBeam = glow(0xff2a3a, 0.0);
+  const blueBeam = glow(0x3a6bff, 0.0);
+  redBeam.transparent = true;
+  blueBeam.transparent = true;
+  const g = new THREE.Group();
+
+  // Two wheels and an axle housing
+  for (const s of [-1, 1]) {
+    add(g, new THREE.CylinderGeometry(0.22, 0.22, 0.1, 20), m.rubber, [s * 0.36, 0.22, 0], [0, 0, Math.PI / 2]);
+    add(g, new THREE.CylinderGeometry(0.12, 0.12, 0.11, 14), s < 0 ? redShell : blueShell, [s * 0.365, 0.22, 0], [0, 0, Math.PI / 2]);
+    add(g, new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), m.stainless, [s * 0.375, 0.22, 0], [0, 0, Math.PI / 2]);
+  }
+  add(g, new THREE.BoxGeometry(0.56, 0.14, 0.3), m.anodized, [0, 0.28, 0]);
+
+  // The shared lab coat, a split red/blue belt, and the entanglement display on the chest
+  const coatProfile = [[0, 0.32], [0.34, 0.32], [0.35, 0.38], [0.32, 0.84], [0.2, 0.93], [0, 0.94]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  add(g, new THREE.LatheGeometry(coatProfile, 20), m.coat);
+  add(g, new THREE.CylinderGeometry(0.352, 0.352, 0.05, 20, 1, true, 0, Math.PI), blueShell, [0, 0.45, 0]);
+  add(g, new THREE.CylinderGeometry(0.352, 0.352, 0.05, 20, 1, true, Math.PI, Math.PI), redShell, [0, 0.45, 0]);
+  add(g, new THREE.BoxGeometry(0.34, 0.2, 0.05), m.anodized, [0, 0.66, 0.31], [-0.06, 0, 0]);
+  add(g, new THREE.BoxGeometry(0.3, 0.16, 0.01), m.screen, [0, 0.66, 0.337], [-0.06, 0, 0]);
+  const bar = add(g, new THREE.BoxGeometry(0.24, 0.04, 0.006), glow(0xb04dff, 2.2), [-0.12, 0.69, 0.342], [-0.06, 0, 0]);
+  bar.geometry.translate(0.12, 0, 0);
+  for (let k = 0; k <= 4; k++) {
+    add(g, new THREE.BoxGeometry(0.004, 0.025, 0.004), m.paper, [-0.12 + 0.06 * k, 0.64, 0.343], [-0.06, 0, 0]);
+  }
+  for (const y of [0.52, 0.58]) add(g, new THREE.SphereGeometry(0.015, 8, 6), m.anodized, [0, y, 0.33]);
+
+  // Shoulder yoke and necks
+  add(g, new THREE.BoxGeometry(0.78, 0.07, 0.2), m.stainless, [0, 0.96, 0]);
+  const heads = [];
+  for (const s of [-1, 1]) {
+    rod(g, [s * 0.28, 0.98, 0], [s * 0.36, 1.2, 0], 0.035, s < 0 ? m.anodizedRed : m.trim, 8);
+    const head = new THREE.Group();
+    head.position.set(s * 0.38, 1.22, 0);
+    g.add(head);
+    heads.push(head);
+    const shell = s < 0 ? redShell : blueShell;
+    add(head, new THREE.CapsuleGeometry(0.15, 0.06, 4, 14), shell, [0, 0.17, 0], [0, 0, Math.PI / 2], [1, 1.12, 1.05]);
+    add(head, new THREE.BoxGeometry(0.22, 0.13, 0.02), m.screen, [0, 0.17, 0.152]);
+    // a lens on the inner cheek, aimed at the particle between the heads
+    add(head, new THREE.CylinderGeometry(0.04, 0.04, 0.06, 12), m.anodized, [-s * 0.19, 0.12, 0.03], [0, 0, Math.PI / 2]);
+    add(head, new THREE.CircleGeometry(0.03, 12), s < 0 ? m.ledRed : glow(0x3a6bff, 2.2), [-s * 0.221, 0.12, 0.03], [0, -s * Math.PI / 2, 0]);
+  }
+  const [antiHead, stokesHead] = heads;
+  // Anti: calm half-closed eyes and a level mouth, and a snowflake antenna (it cools)
+  const antiEyes = [];
+  for (const dx of [-0.05, 0.05]) {
+    antiEyes.push(add(antiHead, new THREE.CapsuleGeometry(0.014, 0.04, 2, 6), m.ledCyan, [dx, 0.185, 0.163], [0, 0, Math.PI / 2]));
+  }
+  add(antiHead, new THREE.BoxGeometry(0.05, 0.01, 0.004), m.ledCyan, [0, 0.135, 0.163]);
+  rod(antiHead, [0, 0.33, 0], [0, 0.42, 0], 0.01, m.stainless, 6);
+  for (let k = 0; k < 3; k++) {
+    add(antiHead, new THREE.BoxGeometry(0.09, 0.014, 0.014), glow(0x9fe8ff, 2.0), [0, 0.46, 0], [0, 0, (k * Math.PI) / 3]);
+  }
+  // Stokes: wide round eyes, an open smile, and a flame antenna (it heats)
+  const stokesEyes = [];
+  for (const dx of [-0.05, 0.05]) {
+    stokesEyes.push(add(stokesHead, new THREE.SphereGeometry(0.026, 10, 8), m.ledCyan, [dx, 0.19, 0.16], null, [1, 1, 0.4]));
+  }
+  add(stokesHead, new THREE.TorusGeometry(0.03, 0.007, 4, 10, Math.PI), m.ledCyan, [0, 0.145, 0.163], [0, 0, Math.PI]);
+  rod(stokesHead, [0, 0.33, 0], [0, 0.42, 0], 0.01, m.stainless, 6);
+  const flame = add(stokesHead, new THREE.ConeGeometry(0.035, 0.09, 8), glow(0xff8a1a, 2.6), [0, 0.47, 0]);
+
+  // The tiny cavity between the heads, and its particle
+  for (const s of [-1, 1]) {
+    rod(g, [s * 0.13, 0.99, 0.05], [s * 0.13, 1.28, 0.05], 0.012, m.stainless, 6);
+    add(g, new THREE.TorusGeometry(0.045, 0.012, 4, 14), m.anodized, [s * 0.13, 1.32, 0.05], [0, Math.PI / 2, 0]);
+    add(g, new THREE.CircleGeometry(0.04, 14), m.mirror, [s * 0.122, 1.32, 0.05], [0, -s * Math.PI / 2, 0]);
+  }
+  const bead = add(g, new THREE.SphereGeometry(0.02, 12, 8), m.bead, [0, 1.32, 0.05]);
+  const beadHome = new THREE.Vector3(0, 1.32, 0.05);
+  const beams = [];
+  for (const s of [-1, 1]) {
+    const from = new THREE.Vector3(s * 0.161, 1.34, 0.08);
+    const beam = rod(g, from.toArray(), beadHome.toArray(), 0.01, s < 0 ? redBeam : blueBeam, 6);
+    beams.push(beam);
+  }
+
+  const state = { beams: 0, entangle: 0.15 };
+  return finish(g, 'Anti & Stokes', 1.75, (t) => {
+    // two modes at nearby frequencies: the particle draws a slowly turning Lissajous figure
+    bead.position.set(beadHome.x, beadHome.y + 0.018 * Math.sin(TAU * 0.9 * t), beadHome.z + 0.018 * Math.sin(TAU * 1.05 * t + 0.6));
+    bead.material.emissiveIntensity = 4.0 + 6.0 * state.beams;
+    antiHead.rotation.y = 0.25 + 0.08 * Math.sin(0.5 * t);
+    stokesHead.rotation.y = -0.25 - 0.15 * Math.sin(1.3 * t);
+    stokesHead.position.y = 1.22 + 0.012 * Math.abs(Math.sin(3.1 * t));
+    flame.scale.set(1, 0.8 + 0.4 * Math.abs(Math.sin(7 * t)), 1);
+    const blinkA = (t % 5.0) < 0.15 ? 0.2 : 1;
+    const blinkS = (t % 2.3) < 0.1 ? 0.15 : 1;
+    for (const e of antiEyes) e.scale.y = blinkA;
+    for (const e of stokesEyes) e.scale.y = blinkS;
+    redBeam.emissiveIntensity = 3.0 * state.beams;
+    blueBeam.emissiveIntensity = 3.0 * state.beams;
+    redBeam.opacity = blueBeam.opacity = Math.min(1, state.beams * 1.5);
+    for (const beam of beams) beam.visible = state.beams > 0.02;
+    bar.scale.x = Math.max(0.02, Math.min(1, state.entangle));
+  }, state);
 }
 
 /** The builders by key, for a lab's options panel or a test that walks them all */
@@ -602,4 +734,14 @@ export const LAB_ROBOTS = {
   gantryBot: createGantryBot,
   dewarBot: createDewarBot,
   spiderBot: createSpiderBot,
+  twinToneBot: createTwinToneBot,
+};
+
+/** The robot that guides each lab */
+export const LAB_ROBOT_FOR = {
+  free_space_tweezer: 'goggleBot',
+  coherent_scattering_cavity: 'gantryBot',
+  paul_trap: 'dewarBot',
+  magnetic_trap: 'spiderBot',
+  two_tone_entanglement: 'twinToneBot',
 };
