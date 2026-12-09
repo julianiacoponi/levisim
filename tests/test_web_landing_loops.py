@@ -1,6 +1,6 @@
 """Tests of the landing page's hover loops: each lab card lays a strip of rendered frames, in which
 the trapped particles move, exactly over the crop of its still round the particles, and steps
-through it on hover or keyboard focus (not at all under prefers-reduced-motion)"""
+through it on hover or keyboard focus"""
 
 import io
 import re
@@ -29,10 +29,13 @@ def _loops() -> dict[str, dict]:
         m = re.search(
             r'<div class="shot"><div class="frame"><img src="\./landing/(\w+)\.webp" width="960" height="600" class="still"[^>]*/>'
             r'<span class="loop" style="--x: ([\d.]+)%; --y: ([\d.]+)%; --w: ([\d.]+)%; --h: ([\d.]+)%; --n: (\d+); --t: ([\d.]+)s;" aria-hidden="true">'
-            r'<img src="\./landing/(\w+)\.webp" width="(\d+)" height="(\d+)" alt="" loading="lazy" decoding="async" /></span></div></div>',
+            r'<img src="\./landing/(\w+)\.webp" width="(\d+)" height="(\d+)" alt="" decoding="async" '
+            r'style="animation: lab-loop ([\d.]+)s steps\((\d+)\) infinite paused;" /></span></div></div>',
             card)
         assert m, lab
-        still, x, y, w, h, n, t, strip, sw, sh = m.groups()
+        still, x, y, w, h, n, t, strip, sw, sh, t_img, n_img = m.groups()
+        # the image's own (paused) animation has the loop's duration and frame count
+        assert (float(t_img), int(n_img)) == (float(t), int(n)), lab
         out[lab] = dict(still=still, x=float(x), y=float(y), w=float(w), h=float(h), n=int(n), t=float(t),
                         strip=strip, sw=int(sw), sh=int(sh))
     return out
@@ -95,16 +98,21 @@ def test_loops_start_on_the_still_and_move_the_particles():
         assert np.abs(edge - ref).mean() < 6.0, lab
 
 
-def test_loops_play_on_hover_and_focus_and_never_under_reduced_motion():
+def test_loops_play_on_hover_and_focus():
     page = _page()
     css = page.split('<style>')[1].split('</style>')[0]
     assert '@keyframes lab-loop { to { transform: translateX(-100%); } }' in css
-    assert '.card:hover .shot .loop img, .card:focus-within .shot .loop img { animation: lab-loop var(--t) steps(var(--n)) infinite; }' in css
+    # each strip's animation is set on the image itself, paused; pointing at the card only sets it running
+    assert '.card:hover .shot .loop img, .card:focus-within .shot .loop img { animation-play-state: running !important; }' in css
+    assert 'steps(var(' not in css
     assert '.card:hover .shot .loop, .card:focus-within .shot .loop { opacity: 1; }' in css
     assert 'width: calc(var(--n) * 100%)' in css and 'mask-image: radial-gradient(' in css
     # the loop zooms with the still: both are in the frame that the hover scales
     assert '.card:hover .shot .frame, .card:focus-within .shot .frame { transform: scale(1.06);' in css
+    # under reduced motion the card neither lifts nor zooms, but the loop, which plays only while the
+    # visitor points at the card, still shows
     reduced = css.split('@media (prefers-reduced-motion: reduce)')[1].split('\n    }\n')[0]
-    assert '.shot .loop { display: none; }' in reduced and 'animation: none' in reduced
+    assert '.card:hover, .card:focus-within { transform: none; }' in reduced
+    assert '.shot .loop' not in reduced
     # the cards stay keyboard-reachable: the whole-card link takes the focus that starts the loop
     assert page.count('<a class="card-link" href="./') == len(LABS)

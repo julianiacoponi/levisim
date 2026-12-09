@@ -80,11 +80,11 @@
        first frame is the still, so it starts without a jump; the soft mask hides its edges. */
     .shot .loop {
       position: absolute; left: var(--x); top: var(--y); width: var(--w); height: var(--h);
-      overflow: hidden; opacity: 0; pointer-events: none;
+      overflow: hidden; opacity: 0; pointer-events: none; z-index: 1; will-change: opacity;
       -webkit-mask-image: radial-gradient(closest-side, #000 74%, transparent);
       mask-image: radial-gradient(closest-side, #000 74%, transparent);
     }
-    .shot .loop img { display: block; height: 100%; width: calc(var(--n) * 100%); max-width: none; }
+    .shot .loop img { display: block; height: 100%; width: calc(var(--n) * 100%); max-width: none; will-change: transform; }
     @keyframes lab-loop { to { transform: translateX(-100%); } }
     .shot::after {
       content: ""; position: absolute; inset: 0; pointer-events: none;
@@ -120,15 +120,13 @@
     }
     .card:hover .shot .frame, .card:focus-within .shot .frame { transform: scale(1.06); filter: saturate(1.15) brightness(1.06); }
     .card:hover .shot .loop, .card:focus-within .shot .loop { opacity: 1; }
-    .card:hover .shot .loop img, .card:focus-within .shot .loop img { animation: lab-loop var(--t) steps(var(--n)) infinite; }
+    .card:hover .shot .loop img, .card:focus-within .shot .loop img { animation-play-state: running !important; }
     .card:hover .shot::after { opacity: 0.55; }
     .card:hover .go span { transform: translateX(4px); }
     @media (prefers-reduced-motion: reduce) {
       .card, .shot .frame, .go span, .shot::after { transition: none; }
       .card:hover, .card:focus-within { transform: none; }
       .card:hover .shot .frame, .card:focus-within .shot .frame { transform: none; }
-      .shot .loop { display: none; }
-      .card:hover .shot .loop img, .card:focus-within .shot .loop img { animation: none; }
       .card:hover .go span { transform: none; }
     }
     section.refs { margin-top: 48px; }
@@ -191,7 +189,7 @@
     <div class="grid">
       <article class="card" style="--accent: #f43f5e; --accent2: #fb7185;">
         <a class="card-link" href="./free_space_tweezer/" aria-label="Open the Free-space optical tweezer lab"></a>
-        <div class="shot"><div class="frame"><img src="./landing/free_space_tweezer.webp" width="960" height="600" class="still" loading="lazy" alt="A focused red tweezer beam forms a bright waist on a nanoparticle inside an open vacuum chamber; the monitor behind shows the motional spectra." /><span class="loop" style="--x: 30.4167%; --y: 47.6667%; --w: 11.8750%; --h: 18.6667%; --n: 16; --t: 1.2s;" aria-hidden="true"><img src="./landing/free_space_tweezer_loop.webp" width="1824" height="112" alt="" loading="lazy" decoding="async" /></span></div></div>
+        <div class="shot"><div class="frame"><img src="./landing/free_space_tweezer.webp" width="960" height="600" class="still" loading="lazy" alt="A focused red tweezer beam forms a bright waist on a nanoparticle inside an open vacuum chamber; the monitor behind shows the motional spectra." /><span class="loop" style="--x: 30.4167%; --y: 47.6667%; --w: 11.8750%; --h: 18.6667%; --n: 16; --t: 1.2s;" aria-hidden="true"><img src="./landing/free_space_tweezer_loop.webp" width="1824" height="112" alt="" decoding="async" style="animation: lab-loop 1.2s steps(16) infinite paused;" /></span></div></div>
         <div class="body">
           <span class="tag">Optical tweezer · split detection</span>
           <h2>Free-space optical tweezer</h2>
@@ -202,7 +200,7 @@
       </article>
       <article class="card" style="--accent: #f59e0b; --accent2: #fbbf24;">
         <a class="card-link" href="./coherent_scattering_cavity/" aria-label="Open the Coherent-scattering cavity lab"></a>
-        <div class="shot"><div class="frame"><img src="./landing/coherent_scattering_cavity.webp" width="960" height="600" class="still" loading="lazy" alt="Two red tweezer beams rise from their objectives into the glowing standing wave of an optical cavity, each holding a nanoparticle." /><span class="loop" style="--x: 38.7500%; --y: 42.0000%; --w: 25.6250%; --h: 19.6667%; --n: 16; --t: 1.2s;" aria-hidden="true"><img src="./landing/coherent_scattering_cavity_loop.webp" width="3936" height="118" alt="" loading="lazy" decoding="async" /></span></div></div>
+        <div class="shot"><div class="frame"><img src="./landing/coherent_scattering_cavity.webp" width="960" height="600" class="still" loading="lazy" alt="Two red tweezer beams rise from their objectives into the glowing standing wave of an optical cavity, each holding a nanoparticle." /><span class="loop" style="--x: 38.7500%; --y: 42.0000%; --w: 25.6250%; --h: 19.6667%; --n: 16; --t: 1.2s;" aria-hidden="true"><img src="./landing/coherent_scattering_cavity_loop.webp" width="3936" height="118" alt="" decoding="async" style="animation: lab-loop 1.2s steps(16) infinite paused;" /></span></div></div>
         <div class="body">
           <span class="tag">Cavity optomechanics · 1 to 8 particles</span>
           <h2>Coherent-scattering cavity</h2>
@@ -213,7 +211,7 @@
       </article>
       <article class="card" style="--accent: #38bdf8; --accent2: #7dd3fc;">
         <a class="card-link" href="./paul_trap/" aria-label="Open the Quadrupole Paul trap lab"></a>
-        <div class="shot"><div class="frame"><img src="./landing/paul_trap.webp" width="960" height="600" class="still" loading="lazy" alt="Four golden rods of a linear Paul trap surround a glowing blue particle, with a blue laser beam running along the trap axis." /><span class="loop" style="--x: 43.1250%; --y: 47.3333%; --w: 11.8750%; --h: 19.0000%; --n: 24; --t: 1.6s;" aria-hidden="true"><img src="./landing/paul_trap_loop.webp" width="2736" height="114" alt="" loading="lazy" decoding="async" /></span></div></div>
+        <div class="shot"><div class="frame"><img src="./landing/paul_trap.webp" width="960" height="600" class="still" loading="lazy" alt="Four golden rods of a linear Paul trap surround a glowing blue particle, with a blue laser beam running along the trap axis." /><span class="loop" style="--x: 43.1250%; --y: 47.3333%; --w: 11.8750%; --h: 19.0000%; --n: 24; --t: 1.6s;" aria-hidden="true"><img src="./landing/paul_trap_loop.webp" width="2736" height="114" alt="" decoding="async" style="animation: lab-loop 1.6s steps(24) infinite paused;" /></span></div></div>
         <div class="body">
           <span class="tag">RF trap · Mathieu stability</span>
           <h2>Quadrupole Paul trap</h2>
@@ -224,7 +222,7 @@
       </article>
       <article class="card" style="--accent: #10b981; --accent2: #34d399;">
         <a class="card-link" href="./magnetic_trap/" aria-label="Open the Magneto-gravitational trap lab"></a>
-        <div class="shot"><div class="frame"><img src="./landing/magnetic_trap.webp" width="960" height="600" class="still" loading="lazy" alt="Four tilted magnetic pole pieces with red and blue pole markings surround a small green particle, crossed by a green probe beam." /><span class="loop" style="--x: 44.1667%; --y: 40.6667%; --w: 11.6667%; --h: 18.6667%; --n: 16; --t: 2.0s;" aria-hidden="true"><img src="./landing/magnetic_trap_loop.webp" width="1792" height="112" alt="" loading="lazy" decoding="async" /></span></div></div>
+        <div class="shot"><div class="frame"><img src="./landing/magnetic_trap.webp" width="960" height="600" class="still" loading="lazy" alt="Four tilted magnetic pole pieces with red and blue pole markings surround a small green particle, crossed by a green probe beam." /><span class="loop" style="--x: 44.1667%; --y: 40.6667%; --w: 11.6667%; --h: 18.6667%; --n: 16; --t: 2.0s;" aria-hidden="true"><img src="./landing/magnetic_trap_loop.webp" width="1792" height="112" alt="" decoding="async" style="animation: lab-loop 2.0s steps(16) infinite paused;" /></span></div></div>
         <div class="body">
           <span class="tag">Diamagnetic levitation</span>
           <h2>Magneto-gravitational trap</h2>
@@ -235,7 +233,7 @@
       </article>
       <article class="card" style="--accent: #a855f7; --accent2: #c084fc;">
         <a class="card-link" href="./two_tone_entanglement/" aria-label="Open the Two-tone entanglement cavity lab"></a>
-        <div class="shot"><div class="frame"><img src="./landing/two_tone_entanglement.webp" width="960" height="600" class="still" loading="lazy" alt="A red and a blue laser beam merge into one violet beam that enters the cavity around a single levitated particle." /><span class="loop" style="--x: 56.4583%; --y: 30.3333%; --w: 11.6667%; --h: 19.0000%; --n: 16; --t: 1.4s;" aria-hidden="true"><img src="./landing/two_tone_entanglement_loop.webp" width="1792" height="114" alt="" loading="lazy" decoding="async" /></span></div></div>
+        <div class="shot"><div class="frame"><img src="./landing/two_tone_entanglement.webp" width="960" height="600" class="still" loading="lazy" alt="A red and a blue laser beam merge into one violet beam that enters the cavity around a single levitated particle." /><span class="loop" style="--x: 56.4583%; --y: 30.3333%; --w: 11.6667%; --h: 19.0000%; --n: 16; --t: 1.4s;" aria-hidden="true"><img src="./landing/two_tone_entanglement_loop.webp" width="1792" height="114" alt="" decoding="async" style="animation: lab-loop 1.4s steps(16) infinite paused;" /></span></div></div>
         <div class="body">
           <span class="tag">Two-tone drive · x–y entanglement</span>
           <h2>Two-tone entanglement cavity</h2>
@@ -246,7 +244,7 @@
       </article>
       <article class="card" style="--accent: #84cc16; --accent2: #a3e635;">
         <a class="card-link" href="./dark_focus_tweezer/" aria-label="Open the Dark focus tweezer lab"></a>
-        <div class="shot"><div class="frame"><img src="./landing/dark_focus_tweezer.webp" width="960" height="600" class="still" loading="lazy" alt="A red trapping beam leaves a spatial light modulator; beside it a mode monitor shows the glowing ring of the bottle beam, and two objectives face each other at the dark focus." /><span class="loop" style="--x: 61.0417%; --y: 42.6667%; --w: 11.6667%; --h: 19.0000%; --n: 16; --t: 1.6s;" aria-hidden="true"><img src="./landing/dark_focus_tweezer_loop.webp" width="1792" height="114" alt="" loading="lazy" decoding="async" /></span></div></div>
+        <div class="shot"><div class="frame"><img src="./landing/dark_focus_tweezer.webp" width="960" height="600" class="still" loading="lazy" alt="A red trapping beam leaves a spatial light modulator; beside it a mode monitor shows the glowing ring of the bottle beam, and two objectives face each other at the dark focus." /><span class="loop" style="--x: 61.0417%; --y: 42.6667%; --w: 11.6667%; --h: 19.0000%; --n: 16; --t: 1.6s;" aria-hidden="true"><img src="./landing/dark_focus_tweezer_loop.webp" width="1792" height="114" alt="" decoding="async" style="animation: lab-loop 1.6s steps(16) infinite paused;" /></span></div></div>
         <div class="body">
           <span class="tag">Optical bottle · non-Gaussian trap</span>
           <h2>Dark focus tweezer</h2>
