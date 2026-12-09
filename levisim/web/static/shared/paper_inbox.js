@@ -191,7 +191,7 @@ export function createPaperInbox(lab, { papers = null } = {}) {
     new THREE.EdgesGeometry(new THREE.BoxGeometry(W + 0.06, H + 0.12, D + 0.08)),
     new THREE.LineBasicMaterial({ color: 0x38bdf8, toneMapped: false }),
   );
-  outline.position.y = (H + 0.12) / 2 - 0.02;
+  outline.position.y = (H + 0.12) / 2;   // from the surface it stands on, not into it
   outline.visible = false;
   group.add(outline);
 

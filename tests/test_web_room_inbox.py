@@ -36,8 +36,11 @@ def test_room_sources_wire_the_whiteboards_ceiling_and_inbox():
     assert 'installRoomHooks(scene, surroundings);' in materials
     assert "from './references.js'" in inbox and 'referencesFor(lab)' in inbox
     assert "OPEN_PAPERS_EVENT = 'levisim:open-papers'" in inbox
-    # the room and the inbox stay off the robots' table top and off the robot shelf on the right
-    assert 'inbox.position.set(cx - 1.45, sy + 0.04, sz + 0.02);' in room
+    # the PAPERS tray stands on the optical table, a prop of the bench: placed by placePapersTray,
+    # added to the bench's group by buildDarkroomBackdrop, and the Go to menu flies to it
+    assert 'placePapersTray(inbox, trayPlace);' in room and 'view: papersTrayView(trayPlace) });' in room
+    assert 'rb.object(inbox)' not in room
+    assert 'if (surroundings.userData.paperInbox) group.add(surroundings.userData.paperInbox);' in materials
 
 
 def test_three_calls_the_scene_hook_before_projecting_also_through_the_composer():
@@ -102,14 +105,23 @@ out.papers = inbox.userData.papers.map(p => [p.key, p.colour]);
 out.expected = refs.map(r => [r.key, PI.KIND_COLOURS[r.kind] ?? PI.NEUTRAL_COLOUR]);
 const box = new THREE.Box3().setFromObject(inbox);
 out.inboxBox = [box.min.toArray(), box.max.toArray()];
+const RB = await import(SHARED_DIR + '../ux/robot.js');
+const R = await import(SHARED_DIR + 'lab_room.js');
+out.inRoomGroup = within(inbox, room);
+out.onBackdrop = inbox.parent === app.backdrop;
+const layoutAll = RB.benchLayout(app);
+const layoutBench = RB.benchLayout(app, app.backdrop);
+const T = layoutAll.table;
+out.table = [T.min.toArray(), T.max.toArray()];
+const camPos = new THREE.Vector3(...bookmarks.bench.pos);
 
-// clear of everything but the shelf it stands on: no triangle of any other mesh enters its box
+// no triangle of any other mesh enters the tray's box (the table top is below its inner box)
 const inner = box.clone().expandByScalar(-0.01);
 const tri = new THREE.Triangle(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), m = new THREE.Matrix4();
 out.clashes = [];
 app.scene.updateMatrixWorld(true);
 app.scene.traverse(o => {
-  if (!o.isMesh || within(o, inbox) || !visible(o) || (o.material && o.material.name === 'room-shelf')) return;
+  if (!o.isMesh || within(o, inbox) || !visible(o)) return;
   const g = o.geometry, P = g.attributes.position, I = g.index;
   const n = I ? I.count : P.count;
   const mats = [];
@@ -127,6 +139,65 @@ app.scene.traverse(o => {
     }
   }
 });
+// and keeps 0.1 clear of everything on the bench (the robots' planner's boxes)
+const pad = box.clone().expandByVector(new THREE.Vector3(0.1, 0, 0.1));
+out.benchClash = layoutBench.obstacles.filter(o => o.box.max.y > -0.02 && o.box.min.y < box.max.y
+  && pad.min.x < o.box.max.x && pad.max.x > o.box.min.x && pad.min.z < o.box.max.z && pad.max.z > o.box.min.z).map(o => o.name);
+// it hides nothing that matters from the bench camera: no point of a key object (chamber, monitor,
+// sign, sticker), at most 5% of any other
+const ray = new THREE.Ray(), hit = new THREE.Vector3();
+out.keys = layoutBench.obstacles.filter(o => o.key).map(o => o.name);
+out.hides = [];
+for (const o of layoutBench.obstacles) {
+  let k = 0;
+  for (const p of o.pts) {
+    ray.origin.copy(camPos); ray.direction.copy(p).sub(camPos).normalize();
+    if (ray.intersectBox(box, hit) && hit.distanceTo(camPos) < p.distanceTo(camPos) - 1e-3) k += 1;
+  }
+  if (k && (o.key || k / o.pts.length > 0.05)) out.hides.push([o.name, k, o.pts.length]);
+}
+
+// the PAPERS label is turned to the bench camera
+const label = inbox.userData.label;
+const labelC = new THREE.Vector3().setFromMatrixPosition(label.matrixWorld);
+const labelN = new THREE.Vector3(0, 0, 1).transformDirection(label.matrixWorld);
+const toCam = camPos.clone().sub(labelC).normalize();
+out.labelFacing = +labelN.dot(toCam).toFixed(3);
+out.labelFacingPlan = +new THREE.Vector2(labelN.x, labelN.z).normalize().dot(new THREE.Vector2(toCam.x, toCam.z).normalize()).toFixed(4);
+out.castShadow = inbox.children.filter(o => o.isMesh && o.castShadow).map(o => o.name).sort();
+
+// the robots: which of the lab's spots the tray takes (only fallbacks may be taken), and, as the
+// page does it (the whole scene, tray included), the first spot is still its spot, clear of the tray
+const { ROBOT_GUIDES } = await import(SHARED_DIR + '../ux/robot_script.js');
+const { LAB_ROBOTS } = await import(SHARED_DIR + 'lab_robots.js');
+const guide = ROBOT_GUIDES[LAB];
+out.spotOverlaps = guide.spots.map((sp, i) => {
+  const rb = RB.placeRobot(LAB_ROBOTS[guide.robot](), sp).clone().expandByVector(new THREE.Vector3(0.15, 0, 0.15));
+  return rb.min.x < box.max.x && rb.max.x > box.min.x && rb.min.z < box.max.z && rb.max.z > box.min.z ? i : -1;
+}).filter(i => i >= 0);
+const spotReport = RB.checkSpot(LAB_ROBOTS[guide.robot](), guide.spots[0], layoutAll, guide.bench);
+out.spot0 = { ok: spotReport.ok, reason: spotReport.reason };
+const chosen = RB.chooseSpot(LAB_ROBOTS[guide.robot](), guide.spots, layoutAll, guide.bench).spot;
+out.chosen = guide.spots.indexOf(chosen);
+const chosenBox = RB.placeRobot(LAB_ROBOTS[guide.robot](), chosen).clone();
+out.chosenClearOfTray = !(chosenBox.min.x < box.max.x && chosenBox.max.x > box.min.x && chosenBox.min.z < box.max.z && chosenBox.max.z > box.min.z);
+// and its journeys from the dock and back miss the tray and everything else in the scene
+const S = await import(SHARED_DIR + 'robot_shelf.js');
+const shelf = S.createRobotShelf(app.mats); app.scene.add(shelf); shelf.userData.tick(0);
+const dock = shelf.userData.placeOf(LAB);
+const bot = shelf.userData.undock(LAB);
+const size = RB.robotSize(bot);
+const sp0 = guide.spots[0];
+const spot = { pos: [sp0.x, 0, sp0.z], yaw: sp0.yaw, scale: sp0.scale };
+const solidsAll = RB.travelSolids(app, [shelf, bot]);
+out.traySolid = solidsAll.some(sv => /inbox/.test(sv.name));
+out.trayMeshTop = Math.max(...inbox.children.filter(o => o.isMesh).map(o => new THREE.Box3().setFromObject(o).max.y));
+out.routes = {};
+for (const [way, from, to] of [['in', dock, spot], ['out', spot, dock]]) {
+  const route = S.planRoute(guide.entrance, from, to, solidsAll, size);
+  out.routes[way] = { clear: route.clear, hits: S.journeyHits(guide.entrance, from, to, route, solidsAll, size).length };
+}
+app.scene.remove(shelf);
 
 // in view from the bench camera, and hidden by nothing: covers and label sampled
 const solid = [];
@@ -142,24 +213,35 @@ for (const s of inbox.userData.papers) {
   for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++)
     targets.push(new THREE.Vector3(bb.min.x + (bb.max.x - bb.min.x) * (0.1 + 0.2 * i), bb.max.y + 0.001, bb.min.z + (bb.max.z - bb.min.z) * (0.1 + 0.2 * j)).applyMatrix4(s.mesh.matrixWorld));
 }
-const label = inbox.children.find(o => o.material && o.material.name === 'inbox-label');
+const labelPts = [];
 for (let i = 0; i <= 4; i++) for (let j = 0; j <= 2; j++)
-  targets.push(new THREE.Vector3(-0.25 + 0.125 * i, -0.05 + 0.05 * j, 0.001).applyMatrix4(label.matrixWorld));
+  labelPts.push(new THREE.Vector3(-0.25 + 0.125 * i, -0.05 + 0.05 * j, 0.001).applyMatrix4(label.matrixWorld));
+targets.push(...labelPts);
 const rc = new THREE.Raycaster();
-out.views = [];
-for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {
-  const cam = new THREE.PerspectiveCamera(app.camera.fov, aspect, 0.1, 100); cam.zoom = zoom;
-  cam.position.set(...bookmarks.bench.pos); cam.lookAt(new THREE.Vector3(...bookmarks.bench.target));
-  cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+const seenFrom = (cam, pts) => {
   const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
   let inView = 0, seen = 0;
-  for (const p of targets) {
+  for (const p of pts) {
     if (!fr.containsPoint(p)) continue; inView++;
     const dir = p.clone().sub(cam.position); const dist = dir.length(); rc.set(cam.position, dir.normalize()); rc.far = dist - 0.005;
     if (!rc.intersectObjects(solid, false).some(h => !within(h.object, inbox))) seen++;
   }
-  out.views.push({ aspect, zoom, n: targets.length, inView, seen });
+  return { inView, seen };
+};
+const camAt = (pos, target, aspect, zoom = 1, fov = app.camera.fov) => {
+  const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 100); cam.zoom = zoom;
+  cam.position.set(...pos); cam.lookAt(new THREE.Vector3(...target));
+  cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  return cam;
+};
+out.views = [];
+for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {
+  out.views.push({ aspect, zoom, n: targets.length, ...seenFrom(camAt(bookmarks.bench.pos, bookmarks.bench.target, aspect, zoom), targets) });
 }
+// the Go to menu's view looks at the tray, and the label faces it
+const view = R.papersTrayView(R.papersTrayPlace(LAB));
+out.goTo = { view, n: targets.length, ...seenFrom(camAt(view.pos, view.target, 1.6, 1, 40), targets),
+  facing: +labelN.dot(new THREE.Vector3(...view.pos).sub(labelC).normalize()).toFixed(3) };
 
 // hover and click through the lab's DiegeticController, once the lab has published its handle
 const renderCam = new THREE.PerspectiveCamera(); renderCam.position.set(...bookmarks.bench.pos); renderCam.updateMatrixWorld();
@@ -202,12 +284,33 @@ def test_paper_inbox_and_ceiling_in_each_lab(lab):
     # one stack per paper of the lab, in the colour of its kind (neutral while kinds are missing)
     assert out['papers'] == out['expected'] and len(out['papers']) >= 1
     lo, hi = out['inboxBox']
-    assert hi[2] < -11.0 and lo[0] < -4.0 and hi[0] < -3.9, out['inboxBox']     # back wall shelf, left of centre
-    assert lo[1] > 5.0                                                          # above the table and its robots
-    assert out['clashes'] == []
+    (tx0, _, tz0), (tx1, _, tz1) = out['table']
+    # on the optical table: its feet on the top, inside the edges, in the front-right quarter
+    assert abs(lo[1]) < 0.01 and hi[1] < 0.5, out['inboxBox']
+    assert tx0 + 0.15 < lo[0] and hi[0] < tx1 - 0.15 and tz0 + 0.15 < lo[2] and hi[2] < tz1 - 0.15, (out['inboxBox'], out['table'])
+    assert lo[0] > (tx0 + tx1) / 2 and lo[2] > (tz0 + tz1) / 2, out['inboxBox']
+    assert out['onBackdrop'] and not out['inRoomGroup']
+    assert out['clashes'] == [] and out['benchClash'] == [], (out['clashes'], out['benchClash'])
+    # it hides nothing that matters from the bench camera, and nothing hides it
+    assert len(out['keys']) >= 3 and out['hides'] == [], out['hides']
     for view in out['views']:
         assert view['inView'] == view['n'], view
-        assert view['seen'] >= 0.9 * view['n'], view
+        assert view['seen'] >= 0.95 * view['n'], view
+    # the label is turned to the bench camera, and seen from above at a readable angle (under 45°)
+    assert out['labelFacingPlan'] > 0.995 and out['labelFacing'] > 0.7, (out['labelFacingPlan'], out['labelFacing'])
+    assert 'inbox-rim' in out['castShadow'] and 'inbox-tray' not in out['castShadow']
+    # the robots: the tray takes at most a fallback spot (never the first), the first spot is chosen,
+    # stands clear of the tray, and the journeys there and back (round the tray too) are clear
+    assert 0 not in out['spotOverlaps'], out['spotOverlaps']
+    assert set(out['spotOverlaps']) <= ({2} if lab in ('two_tone_entanglement', 'dark_focus_tweezer') else set()), out['spotOverlaps']
+    assert out['spot0']['ok'] and out['chosen'] == 0 and out['chosenClearOfTray'], out['spot0']
+    # (the planner steps over what is under 0.22 high, as the smaller tray of the cavity lab is)
+    assert out['traySolid'] or out['trayMeshTop'] < 0.22, out['trayMeshTop']
+    for way, r in out['routes'].items():
+        assert r['clear'] and r['hits'] == 0, (way, r)
+    # the Go to menu's view of the tray sees it all, the label facing the camera
+    g = out['goTo']
+    assert g['inView'] == g['n'] and g['seen'] >= 0.95 * g['n'] and g['facing'] > 0.8, g
     # hover and click
     assert out['connectedWithoutHandle'] is False and out['connected'] is True
     assert out['registrations'] == 1

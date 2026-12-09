@@ -438,6 +438,8 @@ export function buildDarkroomBackdrop(scene) {
   const surroundings = buildLabSurroundings();
   group.add(surroundings);
   group.userData.surroundings = surroundings;
+  // the PAPERS tray is built with the room but stands on the optical table, a prop of the bench
+  if (surroundings.userData.paperInbox) group.add(surroundings.userData.paperInbox);
   installRoomHooks(scene, surroundings);
 
   group.userData.applyTheme = (mode) => {
