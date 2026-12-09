@@ -458,7 +458,7 @@ def test_lab_room_keeps_to_its_budget_and_out_of_every_camera_view_of_the_experi
       drawCalls: meshes.length, dark, light, rays, blocked: blocked.slice(0, 5), nBlocked: blocked.length }}));
     """)
     assert 2000 < out['triangles'] <= out['budget']
-    assert out['drawCalls'] <= 41                    # (the under-table valve's handwheel is its own mesh)
+    assert out['drawCalls'] <= 40
     assert out['dark'] != out['light']
     names = ' '.join(item['name'] for item in out['items'])
     for word in ('rack', 'Whiteboard', 'shelf', 'Door', 'LASER ON', 'goggles', 'Cable tray', 'Turbo pump',

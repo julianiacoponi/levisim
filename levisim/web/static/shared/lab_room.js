@@ -54,6 +54,62 @@ export const VACUUM_FEEDTHROUGH = {
   dark_focus_tweezer: { x: 0.6, z: 1.15, chamber: false },
   '': { x: -1.45, z: 0.85, chamber: true },
 };
+/**
+ * Where the PAPERS tray stands on the optical table: in the table's front-right quarter, just right
+ * of the warning sign and behind the right end of the schematic sticker, at 0.6 of its size, turned
+ * to face the bench camera (`faces`). The front-right corner itself is the sticker's, and further
+ * right is out of the narrowest bench view. The place keeps clear of the bench's optics, cables,
+ * chamber, monitor, sign and sticker and of each robot's first spot and its journeys, hides none of
+ * them from the bench camera and is hidden by none (tests/test_web_room_inbox.py).
+ */
+export const PAPERS_TRAY_ON_TABLE = { x: 5.25, z: 2.4, scale: 0.6, faces: [0.35, 7.4, 15.2] };
+
+/**
+ * Labs whose tray stands elsewhere. The cavity's robot stands at (4.5, 4), in front of the common
+ * place as the bench camera sees it, and further right is out of the narrowest bench view; so there
+ * the tray stands left of the robot, between the warning sign and the cavity's optics, a little
+ * smaller (the only place in the cavity's front-right quarter where every check of the tests holds).
+ */
+export const PAPERS_TRAY_LAB_PLACES = {
+  coherent_scattering_cavity: { ...PAPERS_TRAY_ON_TABLE, x: 3.25, z: 2.0, scale: 0.55 },
+};
+
+/** The tray's place in `lab` (the common place unless the lab has its own). */
+export function papersTrayPlace(lab) {
+  return PAPERS_TRAY_LAB_PLACES[lab] || PAPERS_TRAY_ON_TABLE;
+}
+
+/**
+ * Stands the PAPERS tray at `place` on the table, its feet on the table top (y = 0), turned so its
+ * front (and the PAPERS label) faces the bench camera; its opaque parts cast shadows on the table.
+ */
+export function placePapersTray(tray, place = PAPERS_TRAY_ON_TABLE) {
+  const [fx, , fz] = place.faces;
+  tray.position.set(place.x, 0, place.z);
+  tray.rotation.set(0, Math.atan2(fx - place.x, fz - place.z), 0);
+  tray.scale.setScalar(place.scale);
+  tray.traverse((o) => {
+    if (!o.isMesh) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    o.castShadow = ms.every(m => !m.transparent);
+    o.receiveShadow = true;
+  });
+  tray.updateMatrixWorld(true);
+  return tray;
+}
+
+/** The Go to menu's view of the tray at `place`: from in front of it, a little above, towards the camera. */
+export function papersTrayView(place = PAPERS_TRAY_ON_TABLE) {
+  const [fx, , fz] = place.faces;
+  const dx = fx - place.x, dz = fz - place.z;
+  const d = Math.hypot(dx, dz);
+  const r = 3.0;
+  return {
+    pos: [+(place.x + r * dx / d).toFixed(3), 1.5, +(place.z + r * dz / d).toFixed(3)],
+    target: [place.x, 0.12, place.z],
+  };
+}
+
 /** Underside of the optical table's top (the tables are 0.56 thick, their top at y = 0). */
 export const TABLE_UNDERSIDE_Y = -0.56;
 
@@ -870,28 +926,24 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     const sy = 5.3, sw = 4.6, sd = 0.75, sz = WZ + 0.05 + sd / 2;
     rb.box(mats.shelf, sw, 0.08, sd, cx, sy, sz);
     for (const sx of [-1, 1]) rb.box(mats.shelf, 0.06, 0.45, 0.6, cx + sx * (sw / 2 - 0.3), sy - 0.26, WZ + 0.35);
-    // the paper inbox takes the left end of the shelf; then a few black mounts, a stack of lens
-    // boxes (white cardboard), a row of posts and a box of fibre patch cords
-    for (const dx of [-0.35, 0.05]) {
+    // lens boxes (white cardboard), a stack of them, a few black mounts, a row of posts and a box
+    // of fibre patch cords (the PAPERS tray stands on the optical table, see placePapersTray)
+    const boxes = [[-2.0, 0.42, 0.3], [-1.6, 0.42, 0.3], [-1.2, 0.42, 0.3], [-1.6, 0.42, 0.3, 0.3]];
+    for (const [dx, bw, bh, lift = 0] of boxes) rb.box(mats.boxWhite, bw, bh, 0.42, cx + dx, sy + 0.04 + bh / 2 + lift, sz);
+    for (const dx of [-0.5, 0.0]) {
       rb.box(mats.anodised, 0.36, 0.36, 0.08, cx + dx, sy + 0.22, sz + 0.05);
       rb.cyl(mats.anodised, 0.04, 0.04, 0.2, 6, cx + dx, sy + 0.14, sz - 0.1);
     }
-    const boxes = [[0.5, 0.42, 0.3], [0.92, 0.42, 0.3], [0.71, 0.42, 0.3, 0.3]];
-    for (const [dx, bw, bh, lift = 0] of boxes) rb.box(mats.boxWhite, bw, bh, 0.42, cx + dx, sy + 0.04 + bh / 2 + lift, sz);
-    for (let i = 0; i < 3; i++) rb.cyl(mats.steel, 0.035, 0.035, 0.5, 6, cx + 1.2 + i * 0.12, sy + 0.29, sz);
-    rb.box(mats.pumpBody, 0.5, 0.22, 0.35, cx + 1.85, sy + 0.15, sz);
+    for (let i = 0; i < 6; i++) rb.cyl(mats.steel, 0.035, 0.035, 0.5, 6, cx + 0.5 + i * 0.12, sy + 0.29, sz);
+    rb.box(mats.pumpBody, 0.6, 0.22, 0.35, cx + 1.7, sy + 0.15, sz);   // a box of fibre patch cords
 
-    rb.item('Paper inbox (one stack per paper of the lab, coloured by kind)');
+    // the PAPERS tray: on the optical table, not in the room's group, since it is a prop of the
+    // bench (buildDarkroomBackdrop adds it to the bench's group); the Go to menu flies to it
     const inbox = createPaperInbox(lab);
-    inbox.position.set(cx - 1.45, sy + 0.04, sz + 0.02);
-    rb.object(inbox);
+    const trayPlace = papersTrayPlace(lab);
+    placePapersTray(inbox, trayPlace);
     group.userData.paperInbox = inbox;
-    // the Go to menu's entry: the camera flies to the shelf, and the papers window opens
-    const ip = inbox.position;
-    registerPlace({
-      id: 'papers', label: 'Papers tray', order: 40, run: () => openPapers(),
-      view: { pos: [ip.x + 0.4, ip.y + 1.25, ip.z + 3.9], target: [ip.x, ip.y + 0.12, ip.z] },
-    });
+    registerPlace({ id: 'papers', label: 'Papers tray', order: 40, run: () => openPapers(), view: papersTrayView(trayPlace) });
   }
 
   // --- Door of the laser controlled area, its lamp and goggles ---------------------------------
