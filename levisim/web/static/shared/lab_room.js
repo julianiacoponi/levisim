@@ -104,6 +104,9 @@ const PALETTE = {
   ceilingGrid: { dark: 0x1c2535, light: 0xbfc3c8, roughness: 0.60, metalness: 0.40 },
   filterUnit:  { dark: 0x2a3446, light: 0xe8eaec, roughness: 0.50, metalness: 0.30 },
   valveRed:    { dark: 0xb91c1c, light: 0xdc2626, roughness: 0.40, metalness: 0.20 },
+  // the same red for the under-table valve's handwheel, as its own material so that it is not merged
+  // with the pump station's handwheels into one mesh that spans the table (and stands on the bench)
+  valveRedLow: { dark: 0xb91c1c, light: 0xdc2626, roughness: 0.40, metalness: 0.20 },
   gaugeGlass:  { dark: 0x9fb4c8, light: 0xc8d6e2, roughness: 0.10, metalness: 0.10 },
   goggleLens:  { dark: 0xc2410c, light: 0xea580c, roughness: 0.15, metalness: 0.10 },
   goggleLens2: { dark: 0x15803d, light: 0x16a34a, roughness: 0.15, metalness: 0.10 },
@@ -1219,7 +1222,7 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     rb.box(mats.steel, 0.46, 0.3, 0.46, vt.x, U - 0.49, vt.z);                        // gate valve
     rb.box(mats.steel, 0.34, 0.16, 0.2, vt.x + 0.39, U - 0.49, vt.z);                 // its bonnet, and the handwheel
     rb.cyl(mats.steel, 0.03, 0.03, 0.14, 6, vt.x + 0.62, U - 0.49, vt.z, [0, 0, Math.PI / 2]);
-    rb.add(mats.valveRed, new THREE.TorusGeometry(0.13, 0.024, 4, 12), vt.x + 0.69, U - 0.49, vt.z, [0, Math.PI / 2, 0]);
+    rb.add(mats.valveRedLow, new THREE.TorusGeometry(0.13, 0.024, 4, 12), vt.x + 0.69, U - 0.49, vt.z, [0, Math.PI / 2, 0]);
     rb.cyl(mats.steel, 0.22, 0.22, 0.05, 10, vt.x, U - 0.665, vt.z);
     const valvePort = addPort(group, 'under-table:valve', [vt.x, U - 0.69, vt.z], [0, -1, 0], { kind: 'flange' });
     lines.push(rb.cable(mats.cableSteel, e2out, valvePort, {

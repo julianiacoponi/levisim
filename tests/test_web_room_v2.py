@@ -381,3 +381,28 @@ def test_vacuum_line_runs_from_the_pump_station_under_the_table_to_the_experimen
         assert x0 + 0.5 < x < x1 - 0.5 and z0 + 0.5 < z < z1 - 0.5, (out['valvePort'], out['chamber'])
     else:
         assert lab == 'dark_focus_tweezer' and 'chamber' not in out
+
+
+_ROOM_ON_BENCH_PROBE = r"""
+const RB = await import(SHARED_DIR + '../ux/robot.js');
+const room = app.backdrop.userData.surroundings;
+const inbox = room.userData.paperInbox;
+const within = (o, g) => { for (let p = o; p; p = p.parent) if (p === g) return true; return false; };
+const layout = RB.benchLayout(app);
+const roomBoxes = [];
+room.traverse(o => { if (o.isMesh && !(inbox && within(o, inbox))) roomBoxes.push([o.material.name || o.name, new THREE.Box3().setFromObject(o)]); });
+out.onBench = [];
+for (const ob of layout.obstacles) {
+  for (const [name, b] of roomBoxes) if (b.equals(ob.box)) out.onBench.push([name, b.min.toArray(), b.max.toArray()]);
+}
+"""
+
+
+@needs_node
+@pytest.mark.parametrize('lab', LABS)
+def test_no_room_object_but_the_papers_tray_stands_on_the_bench(lab):
+    """The robot's planner (ux/robot.js benchLayout) counts every mesh over the table that reaches up to
+    its top as an obstacle on the bench, so no mesh of the room may: the pump station's handwheels and
+    the under-table valve's handwheel once merged into one red mesh that spanned the table."""
+    out = harness.run(lab, _ROOM_ON_BENCH_PROBE, timeout=600)
+    assert out['onBench'] == [], out['onBench']
