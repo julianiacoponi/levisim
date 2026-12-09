@@ -57,9 +57,9 @@ from 1.0.0 the public API is stable within a major version).
   Ali, Quentin, Magnus, Anti & Stokes and Nyx) that arrives on a free spot of the table, does a job on
   the bench and leads a tutorial of the lab's physics in speech bubbles, with live numbers from the
   lab's engine and a joke at every step.
-- Web labs: a colourful landing page with a rendered preview of every lab, and a Papers section
-  listing each paper the labs are built on with its DOI; in the labs, papers are cited as First
-  Author Year, with the DOIs at the end of each lab's controls (`shared/references.js`).
+- Web labs: a colourful landing page with a rendered preview of every lab, whose particles move in
+  a short loop while the mouse is over its card (or it has keyboard focus), and a Papers section
+  listing each paper the labs are built on with its DOI (`shared/references.js`).
 - Web labs: a menu of the labs in the toolbar; stability, telemetry and plots in floating windows
   that can be moved and resized; clicking the monitor opens a plot window with its own tabs, a
   settings panel (plots, curves, spectrogram, screen type) and a button for another window.
@@ -77,9 +77,10 @@ from 1.0.0 the public API is stable within a major version).
   select, from which any robot takes you to its lab. The robots' text moves on only when clicked.
 - Web labs: a whiteboard for each lab, with that lab's physics; click it to draw on it (pens, eraser,
   restore), which lasts until you leave the lab.
-- Web labs: a PAPERS in-tray and a Papers button in the toolbar open the papers window; Go to lists
-  every clickable place (the tray, whiteboard, LEVIBOTS dock, schematic sticker and stability
-  alarm); clicking the warning sign opens the stability window.
+- Web labs: a PAPERS in-tray on the front right of the optical table and a Papers button in the
+  toolbar open the papers window; Go to lists every clickable place (the tray, whiteboard,
+  LEVIBOTS dock, schematic sticker and stability alarm); clicking the warning sign opens the
+  stability window.
 - Web labs: a vacuum pump station in the room with gauges and valves, its line running under the
   table to the experiment's chamber, and levisim stickers on the back of the monitor.
 
