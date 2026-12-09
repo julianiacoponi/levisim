@@ -55,6 +55,28 @@ def _webp_size(data: bytes) -> tuple[int, int]:
     raise AssertionError(f'unknown WebP chunk {chunk!r}')
 
 
+def _travel(frames, np, ndimage) -> float:
+    """Peak-to-peak travel, in pixels of the strip, of the moving bright blobs of a loop: each blob is
+    found where the frames rise above their darkest (the background), and tracked by its brightness
+    weighted centroid; the travel is the largest distance between two of a blob's centroids."""
+    lum = np.stack([f @ np.array([0.2126, 0.7152, 0.0722]) for f in frames])
+    fg = lum - lum.min(0)
+    path = ndimage.gaussian_filter(fg.max(0), 1.0)
+    blobs, nb = ndimage.label(path > 0.35 * path.max())
+    yy, xx = np.indices(path.shape)
+    best = 0.0
+    for b in range(1, nb + 1):
+        m = blobs == b
+        if m.sum() < 6:
+            continue
+        w = np.where(m[None], fg, 0.0) ** 2
+        if (w.sum(axis=(1, 2)) <= 0).any():
+            continue
+        cs = np.stack([(w * xx).sum(axis=(1, 2)), (w * yy).sum(axis=(1, 2))], axis=1) / w.sum(axis=(1, 2))[:, None]
+        best = max(best, float(np.max(np.linalg.norm(cs[:, None] - cs[None], axis=-1))))
+    return best
+
+
 def test_every_card_has_a_loop_laid_exactly_over_its_still():
     loops = _loops()
     assert sorted(loops) == sorted(LABS)
@@ -79,6 +101,7 @@ def test_every_card_has_a_loop_laid_exactly_over_its_still():
 def test_loops_start_on_the_still_and_move_the_particles():
     Image = pytest.importorskip('PIL.Image')
     np = pytest.importorskip('numpy')
+    ndimage = pytest.importorskip('scipy.ndimage')
     for lab, lp in _loops().items():
         still = np.asarray(Image.open(STATIC_DIR / 'landing' / f'{lab}.webp').convert('RGB'), dtype=float)
         strip = np.asarray(Image.open(io.BytesIO((STATIC_DIR / 'landing' / f'{lab}_loop.webp').read_bytes())).convert('RGB'), dtype=float)
@@ -92,6 +115,10 @@ def test_loops_start_on_the_still_and_move_the_particles():
         # the particles move: every later frame differs from the first somewhere, by a lot
         moved = [np.abs(f - frames[0]).max() for f in frames[1:]]
         assert min(moved) > 40, (lab, moved)
+        # by a lot: the particles travel at least 10 px peak to peak on a 380 px wide card
+        travel_px = _travel(frames, np, ndimage)
+        on_card = travel_px * (lp['w'] / 100 * STILL[0] / fw) * 380 / STILL[0]
+        assert on_card >= 10, (lab, round(travel_px, 1), round(on_card, 1))
         # and the edges, which the mask fades out, stay as in the still
         edge = np.concatenate([f[:3].ravel() for f in frames] + [f[-3:].ravel() for f in frames])
         ref = np.concatenate([crop[:3].ravel()] * n + [crop[-3:].ravel()] * n)
