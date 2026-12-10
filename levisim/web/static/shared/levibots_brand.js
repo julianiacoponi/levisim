@@ -1,23 +1,53 @@
 /**
- * The LEVIBOTS brand, drawn on a 2D canvas: the logo, in the style of levisim's (a ket round the
- * word, set in heavy lowercase, with the tweezer 'v' and its trapped pearl, and a terminal cursor),
- * whose 'o' is a robot's head; and two stickers for each lab's robot, for the back of the monitor:
- * a die-cut round badge with the robot's emblem, and a rectangular label with its name in a ket.
- * Used by the LEVIBOTS dock's sign (shared/robot_shelf.js), the character select (ux/robot.js)
+ * The levibots brand: the logo, |levibots⟩, drawn by docs/brand/make_levibots_logo.py in levisim's
+ * own font and style (brand/levibots_logo_{light,dark}.svg: the focus-v at the x-height with its
+ * trapped pearl, the pearl dots of the i, the red cursor, and a robot's head for the 'o'), put on a
+ * canvas by drawLevibotsLogo (a drawn stand-in until the SVG has loaded); and two stickers for each
+ * lab's robot, for the back of the monitor: a die-cut round badge with the robot's emblem, and a
+ * rectangular label with its name in a ket. Both stickers end the name with levisim's red cursor.
+ * Used by the levibots dock's sign (shared/robot_shelf.js), the character select (ux/robot.js)
  * and the monitor's back (shared/monitor_screen.js).
  */
 
 /** Each lab's robot: its name, its accent (as in ux/robot_script.js), and a motto for its label. */
 export const LEVIBOT_CARDS = {
-  free_space_tweezer: { name: 'Freida', accent: '#ff7a1a', motto: 'BELT & BRACES', lab: 'FREE-SPACE TWEEZER' },
-  coherent_scattering_cavity: { name: 'Ali', accent: '#f2b705', motto: 'ALIGNMENT FOR LONG', lab: 'CS CAVITY' },
+  free_space_tweezer: { name: 'Freida', accent: '#ff7a1a', motto: 'FREEDOM IS A TRAP', lab: 'FREE-SPACE TWEEZER' },
+  coherent_scattering_cavity: { name: 'Ali', accent: '#f2b705', motto: 'KEEPS YOU IN LINE', lab: 'CS CAVITY' },
   paul_trap: { name: 'Quentin', accent: '#38e1ff', motto: 'MIND THE MICROMOTION', lab: 'PAUL TRAP' },
   magnetic_trap: { name: 'Magnus', accent: '#3dff7a', motto: 'POLES APART', lab: 'MAGNETIC TRAP' },
   two_tone_entanglement: { name: 'Anti & Stokes', accent: '#b04dff', motto: 'COLD · HOT · CORRELATED', lab: 'TWO-TONE' },
-  dark_focus_tweezer: { name: 'Nyx', accent: '#ff4d6d', motto: 'DOES IT IN THE DARK', lab: 'DARK FOCUS' },
+  dark_focus_tweezer: { name: 'Nyx', accent: '#ff4d6d', motto: 'NIGHT VISIONARY', lab: 'DARK FOCUS' },
 };
 
-const MONO = '"JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+const MONO = '"DejaVu Sans Mono", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace';
+/** levisim's red: the laser, and the cursor at the end of a name */
+export const CURSOR_RED = '#e8452c';
+
+/** The logo's files (docs/brand/make_levibots_logo.py writes them), for <img> and for canvases. */
+export const LEVIBOTS_LOGO_URLS = {
+  light: new URL('../brand/levibots_logo_light.svg', import.meta.url).href,
+  dark: new URL('../brand/levibots_logo_dark.svg', import.meta.url).href,
+};
+const logoImages = {};
+const logoWaiting = [];
+function loadLogos() {
+  if (typeof Image === 'undefined' || typeof document === 'undefined' || logoImages.dark) return;
+  for (const [k, url] of Object.entries(LEVIBOTS_LOGO_URLS)) {
+    const img = new Image();
+    img.onload = () => {
+      img.ready = true;
+      if (Object.values(logoImages).every(i => i.ready)) logoWaiting.splice(0).forEach(fn => { try { fn(); } catch (e) { /* a canvas that is gone */ } });
+    };
+    img.src = url;
+    logoImages[k] = img;
+  }
+}
+/** Calls fn once the logo's SVGs have loaded (canvases drawn before then redraw with it). */
+export function whenLevibotsLogoReady(fn) {
+  loadLogos();
+  if (logoImages.dark && Object.values(logoImages).every(i => i.ready)) fn();
+  else logoWaiting.push(fn);
+}
 const SANS = 'Arial, Helvetica, sans-serif';
 
 /** levisim's tweezer 'v': a red cone narrowing to its focus, with a pearl trapped there. */
@@ -87,10 +117,17 @@ function drawBotHead(ctx, x, base, h, { ink, eye = '#38e1ff', led = '#ff4d6d' })
 }
 
 /**
- * Draws the LEVIBOTS logo centred at (cx, cy), `height` tall (the ket's), on a dark ground when
+ * Draws the levibots logo centred at (cx, cy), `height` tall (the ket's), on a dark ground when
  * `dark` (light letters) or a light one: |le v ib (head) ts █⟩. Returns its width.
  */
 export function drawLevibotsLogo(ctx, cx, cy, height, { dark = true, cursor = true } = {}) {
+  loadLogos();
+  const img = logoImages[dark ? 'dark' : 'light'];
+  if (img && img.ready && img.naturalWidth && typeof ctx.drawImage === 'function') {
+    const w = height * img.naturalWidth / img.naturalHeight;
+    ctx.drawImage(img, cx - w / 2, cy - height / 2, w, height);
+    return w;
+  }
   const ink = dark ? '#eceef1' : '#1c2230';
   const ketInk = '#7d838b';
   const size = height * 0.42;            // the letters' x-height-ish font size
@@ -119,8 +156,9 @@ export function drawLevibotsLogo(ctx, cx, cy, height, { dark = true, cursor = tr
   let x = x0 + ketPad;
   for (const ch of glyphs) {
     const mid = x + adv / 2;
-    if (ch === 'V') drawV(ctx, mid, base, size * 0.74);
-    else if (ch === 'O') drawBotHead(ctx, mid, base, size * 0.74, { ink });
+    // the v and the head stand at the x-height, as levisim's v does: no taller than the e
+    if (ch === 'V') drawV(ctx, mid, base, size * 0.55);
+    else if (ch === 'O') drawBotHead(ctx, mid, base, size * 0.55, { ink });
     else {
       ctx.fillStyle = ink;
       ctx.fillText(ch, x, base);
@@ -138,8 +176,8 @@ export function drawLevibotsLogo(ctx, cx, cy, height, { dark = true, cursor = tr
     x += adv + gap;
   }
   if (cursor) {
-    ctx.fillStyle = dark ? '#e8452c' : '#c2361f';
-    ctx.fillRect(x + adv * 0.08, base - size * 0.74, adv * 0.62, size * 0.86);
+    ctx.fillStyle = CURSOR_RED;
+    ctx.fillRect(x + adv * 0.08, base - size * 0.55, adv * 0.5, size * 0.55);
   }
   ctx.restore();
   return totalW;
@@ -208,8 +246,8 @@ export function drawBotEmblem(ctx, lab, r) {
     b.addColorStop(0, '#ffffff'); b.addColorStop(1, 'rgba(125, 255, 176, 0)');
     circle(0, -12, 16, b);
   } else if (lab === 'two_tone_entanglement') {
-    // Anti & Stokes: an icy head with a snowflake and a lava head with a flame, linked by a beam
-    circle(-38, 14, 36, '#bfe6ff'); circle(38, 14, 36, '#ff5a1f');
+    // Anti & Stokes: red Anti with a snowflake (the cold one) and blue Stokes with a flame (the hot one)
+    circle(-38, 14, 36, '#c8323c'); circle(38, 14, 36, '#2f5fd6');
     for (const s of [-1, 1]) { ctx.fillStyle = '#0a1220'; ctx.fillRect(s * 38 - 22, 4, 44, 18); ctx.fillStyle = '#7ff3ff'; circle(s * 38 - 9, 13, 4, '#7ff3ff'); circle(s * 38 + 9, 13, 4, '#7ff3ff'); }
     ctx.strokeStyle = '#d6f3ff'; ctx.lineWidth = 4;
     for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; ctx.beginPath(); ctx.moveTo(-38 - 16 * Math.cos(a), -44 - 16 * Math.sin(a)); ctx.lineTo(-38 + 16 * Math.cos(a), -44 + 16 * Math.sin(a)); ctx.stroke(); }
@@ -234,6 +272,13 @@ export function drawBotEmblem(ctx, lab, r) {
     ctx.beginPath(); ctx.moveTo(-9, 26); ctx.lineTo(9, 26); ctx.lineTo(0, 46); ctx.closePath(); ctx.fill();
   }
   ctx.restore();
+}
+
+/** levisim's red block cursor, w by h, its top-left at (x, y); with a dark rim when `rim`. */
+function drawCursor(ctx, x, y, w, h, rim = true) {
+  if (rim) { ctx.fillStyle = '#0b1018'; ctx.fillRect(x - 1.5, y - 1.5, w + 3, h + 3); }
+  ctx.fillStyle = CURSOR_RED;
+  ctx.fillRect(x, y, w, h);
 }
 
 /** Sticker style A for `lab`'s robot: a round die-cut badge, its emblem, and its name on a ribbon. */
@@ -265,8 +310,14 @@ export function drawBotBadge(ctx, lab, r) {
   ctx.textBaseline = 'middle';
   let fs = rh * 0.62;
   ctx.font = `900 ${fs}px ${SANS}`;
-  while (fs > 8 && ctx.measureText(c.name.toUpperCase()).width > rw * 0.78) { fs -= 1; ctx.font = `900 ${fs}px ${SANS}`; }
-  ctx.fillText(c.name.toUpperCase(), 0, ry + rh / 2 + 1);
+  const nameW = () => ctx.measureText(c.name.toUpperCase()).width + fs * 0.75;
+  while (fs > 8 && nameW() > rw * 0.78) { fs -= 1; ctx.font = `900 ${fs}px ${SANS}`; }
+  // the name, then levisim's red cursor (with a dark rim, so it holds on a red or orange ribbon)
+  const tw = ctx.measureText(c.name.toUpperCase()).width;
+  const x0 = -(tw + fs * 0.75) / 2;
+  ctx.textAlign = 'left';
+  ctx.fillText(c.name.toUpperCase(), x0, ry + rh / 2 + 1);
+  drawCursor(ctx, x0 + tw + fs * 0.15, ry + rh / 2 - fs * 0.36, fs * 0.5, fs * 0.72);
   ctx.restore();
 }
 
@@ -293,19 +344,30 @@ export function drawBotLabel(ctx, lab, w, h) {
   ctx.textBaseline = 'middle';
   let hs = h * 0.11;
   ctx.font = `800 ${hs}px ${SANS}`;
-  const head = `LEVIBOT · ${c.lab}`;
+  const head = `levibot · ${c.lab}`;
   while (hs > 7 && ctx.measureText(head).width > w * 0.94 - h * 0.7) { hs -= 0.5; ctx.font = `800 ${hs}px ${SANS}`; }
   ctx.fillText(head, -w / 2 + w * 0.06, -h / 2 + sh + h * 0.12);
   // the name in a ket, as in the logo
+  // the name in a ket with levisim's red cursor before the ⟩: |freida█⟩
   let fs = h * 0.3;
   ctx.font = `800 ${fs}px ${MONO}`;
   const text = c.name.toLowerCase().replace(/ & /g, '&');
-  while (fs > 10 && ctx.measureText(`|${text}⟩`).width > w * 0.62) { fs -= 1; ctx.font = `800 ${fs}px ${MONO}`; }
+  const textRoom = w * 0.88 - h * 0.66;   // from the left margin to the emblem
+  const width = () => ctx.measureText(`|${text}`).width + fs * 0.62 + ctx.measureText('⟩').width;
+  while (fs > 10 && width() > textRoom) { fs -= 1; ctx.font = `800 ${fs}px ${MONO}`; }
+  const x0 = -w / 2 + w * 0.06;
   ctx.fillStyle = '#1c2230';
-  ctx.fillText(`|${text}⟩`, -w / 2 + w * 0.06, h * 0.08);
+  ctx.fillText(`|${text}`, x0, h * 0.08);
+  const xc = x0 + ctx.measureText(`|${text}`).width + fs * 0.06;
+  drawCursor(ctx, xc, h * 0.08 - fs * 0.3, fs * 0.46, fs * 0.6, false);
+  ctx.fillStyle = '#1c2230';
+  ctx.fillText('⟩', xc + fs * 0.56, h * 0.08);
+  // the motto, made to fit beside the emblem
   ctx.fillStyle = c.accent;
-  ctx.font = `800 ${h * 0.1}px ${SANS}`;
-  ctx.fillText(c.motto, -w / 2 + w * 0.06, h * 0.34);
+  let ms = h * 0.1;
+  ctx.font = `800 ${ms}px ${SANS}`;
+  while (ms > 6 && ctx.measureText(c.motto).width > textRoom) { ms -= 0.5; ctx.font = `800 ${ms}px ${SANS}`; }
+  ctx.fillText(c.motto, x0, h * 0.34);
   // the emblem on the right
   ctx.save();
   ctx.translate(w / 2 - h * 0.36, h * 0.08);

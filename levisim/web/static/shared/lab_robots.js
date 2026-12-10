@@ -793,8 +793,6 @@ export function createTwinToneBot(mats = {}) {
   const m = createRobotMaterials(mats);
   const redShell = std(0xc8323c, 0.15, 0.35);
   const blueShell = std(0x2f5fd6, 0.15, 0.35);
-  const frostShell = std(0xbfe6ff, 0.05, 0.18, { emissive: 0x3a8fd0, emissiveIntensity: 0.25 });
-  const lavaShell = std(0xff5a1f, 0.1, 0.35, { emissive: 0xff3a00, emissiveIntensity: 0.55 });
   const redBeam = glow(0xff2a3a, 0.0);
   const blueBeam = glow(0x3a6bff, 0.0);
   redBeam.transparent = true;
@@ -833,9 +831,9 @@ export function createTwinToneBot(mats = {}) {
     head.position.set(s * 0.38, 1.22, 0);
     g.add(head);
     heads.push(head);
-    // the heads say who is cold and who is hot: Anti's frosted ice blue, Stokes's glowing lava
-    // orange (their tones stay on their lenses, beams, belt and wheels: red for Anti, blue for Stokes)
-    const shell = s < 0 ? frostShell : lavaShell;
+    // the heads keep their tones' colours, red for Anti and blue for Stokes; the frost on Anti and
+    // the fire on Stokes say who is cold and who is hot (yes, the cold one is red: it confuses everyone)
+    const shell = s < 0 ? redShell : blueShell;
     add(head, new THREE.CapsuleGeometry(0.15, 0.06, 4, 14), shell, [0, 0.17, 0], [0, 0, Math.PI / 2], [1, 1.12, 1.05]);
     add(head, new THREE.BoxGeometry(0.22, 0.13, 0.02), m.screen, [0, 0.17, 0.152]);
     // a lens on the inner cheek, aimed at the particle between the heads
@@ -931,6 +929,11 @@ export function createTwinToneBot(mats = {}) {
 
   // (no rotors: they travel by quantum jumps: see ux/robot.js)
   const state = { beams: 0, entangle: 0.15 };
+  // each head answers to its own name when the pointer is over it (ux/robot.js)
+  g.userData.heads = [
+    { name: 'Anti', object: antiHead, colour: '#ff5a64', note: 'the red one: red-detuned, anti-Stokes, cools (and freezes)' },
+    { name: 'Stokes', object: stokesHead, colour: '#6f9bff', note: 'the blue one: blue-detuned, Stokes, heats (and melts)' },
+  ];
   return finish(g, 'Anti & Stokes', 1.75, (t) => {
     // the fire licks and flickers, embers rise and fade, and drops run down Stokes's head
     tongues.forEach((tg, i) => {

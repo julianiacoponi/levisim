@@ -250,7 +250,8 @@ def test_whiteboard_draws_rubs_out_clears_restores_and_keeps_the_drawing_in_a_vi
     assert out['restoreFill'] == '#f7f8f8 0,0,1024,512' and out['restoreTexts'] > 3 and out['editedAfterRestore'] is False
     assert out['closed'] and out['flyBack'] == out['startPos']
     assert out['reopened'] and out['sameBoardAfterRebuild']
-    assert out['storageTouched'] == []
+    # the room only reads (the trophy podium reads which missions are done); it never writes
+    assert all(k == 'localStorage.getItem' for k in out['storageTouched']), out['storageTouched']
 
 
 @needs_node
@@ -356,7 +357,9 @@ def test_monitor_has_levisim_and_levibot_stickers_on_its_back_only(lab):
     assert out['texts'] == ['SIX LABS', 'levisim']
     card = out['card']
     assert card['name'].upper() in out['allTexts'] and card['motto'] in out['allTexts']
-    assert any(t.startswith('|') and t.endswith('⟩') for t in out['allTexts'])
+    # the label's name in a ket, |name█⟩, with levisim's red cursor before the ⟩
+    name = card['name'].lower().replace(' & ', '&')
+    assert f'|{name}' in out['allTexts'] and '⟩' in out['allTexts']
 
 
 _VACUUM_PROBE = 'const CHECK_ROOM = true;\n' + cables_test.PROBE + r"""

@@ -1,5 +1,5 @@
 /**
- * The robot shelf: a free-standing dock, LEVIBOTS, in the right-hand corner of the lab room where
+ * The robot shelf: a free-standing dock, levibots, in the right-hand corner of the lab room where
  * the six lab robots (shared/lab_robots.js) stand when they are not guiding, two to a tier. It is in every lab
  * whenever the page is open; the Robot guide (ux/robot.js) takes the lab's own robot from it and
  * puts it back. Its place was chosen with ray tests from the bench camera of every lab (see
@@ -12,7 +12,7 @@
  * triangles and cuts the draw calls.
  */
 import * as THREE from 'three';
-import { drawLevibotsLogo } from './levibots_brand.js';
+import { drawLevibotsLogo, whenLevibotsLogoReady } from './levibots_brand.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAB_ROBOTS, LAB_ROBOT_FOR, countTriangles } from './lab_robots.js';
 
@@ -177,7 +177,7 @@ export function setRobotShadows(robot, on) {
  * ------------------------------------------------------------------------------------------- */
 
 /** What the sign on top of the dock says */
-export const SIGN_TEXT = 'LEVIBOTS';
+export const SIGN_TEXT = 'levibots';
 
 function signTexture() {
   if (typeof document === 'undefined') return null;
@@ -186,13 +186,18 @@ function signTexture() {
   canvas.height = 110;
   const ctx = canvas.getContext && canvas.getContext('2d');
   if (!ctx || typeof ctx.fillText !== 'function') return null;
-  ctx.fillStyle = '#0b1018';
-  ctx.fillRect(0, 0, 512, 110);
-  ctx.fillStyle = '#ffd24a';
-  for (let i = -2; i < 36; i++) { ctx.beginPath(); ctx.moveTo(i * 16, 110); ctx.lineTo(i * 16 + 8, 110); ctx.lineTo(i * 16 + 20, 100); ctx.lineTo(i * 16 + 12, 100); ctx.fill(); }
-  // the LEVIBOTS logo, in the style of levisim's (shared/levibots_brand.js)
-  drawLevibotsLogo(ctx, 256, 50, 84, { dark: true });
+  const draw = () => {
+    ctx.fillStyle = '#0b1018';
+    ctx.fillRect(0, 0, 512, 110);
+    ctx.fillStyle = '#ffd24a';
+    for (let i = -2; i < 36; i++) { ctx.beginPath(); ctx.moveTo(i * 16, 110); ctx.lineTo(i * 16 + 8, 110); ctx.lineTo(i * 16 + 20, 100); ctx.lineTo(i * 16 + 12, 100); ctx.fill(); }
+    // the levibots logo, in levisim's font and style (shared/levibots_brand.js)
+    drawLevibotsLogo(ctx, 256, 50, 82, { dark: true });
+  };
+  draw();
   const tex = new THREE.CanvasTexture(canvas);
+  // drawn again with the logo's SVG once it has loaded
+  whenLevibotsLogoReady(() => { draw(); tex.needsUpdate = true; });
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
@@ -303,7 +308,7 @@ export function createRobotShelf(mats = {}) {
     for (const [key, slot] of Object.entries(slots)) slot.flourish = key === lab;
   };
   group.userData.frame = frameGroup;
-  /** the LEVIBOTS sign: with the robots, the only parts of the dock that take a click */
+  /** the levibots sign: with the robots, the only parts of the dock that take a click */
   group.userData.sign = sign;
   group.userData.placeOf = (lab) => {
     const slot = slots[lab];

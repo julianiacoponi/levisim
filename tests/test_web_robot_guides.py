@@ -560,12 +560,12 @@ def test_shelf_menu_offers_a_visit_or_a_call(placement_dir):
     robot = _read('ux', 'robot.js')
     # a click on the dock goes through the scene's own hover and click handling where there is one
     assert 'diegetic.register(config)' in robot and 'highlightRing: slot.ring' in robot
-    assert 'object: frameObj,' in robot and "title: 'LEVIBOTS'," in robot
+    assert 'object: frameObj,' in robot and "title: 'levibots'," in robot
     assert "document.querySelector('.ux-tool[data-option=\"robot\"]')" in robot
 
 
 # ---------------------------------------------------------------------------------------------
-# Round three: new names, a bigger LEVIBOTS dock and its character select
+# Round three: new names, a bigger levibots dock and its character select
 # ---------------------------------------------------------------------------------------------
 
 OLD_NAMES = ('Alfie', 'Kinny', 'Ellen', 'Iris', 'dewarBot', 'createDewarBot')
@@ -628,7 +628,7 @@ def test_dock_is_labelled_lab_robots_and_frames_a_camera_view(placement_dir):
       span: [Math.min(...corners.map(c => c.y)), Math.max(...corners.map(c => c.y))],
       inView: corners.every(c => Math.abs(c.x) < 1 && Math.abs(c.y) < 1), setFlourish: typeof shelf.userData.setFlourish }));
     """, cwd=placement_dir)
-    assert res['sign'] == 'LEVIBOTS'
+    assert res['sign'] == 'levibots'
     assert res['inFrame'] and res['frameMeshes'] >= 3 and res['setFlourish'] == 'function'
     assert res['width'] > 2.3 and res['top'] > 4.35            # bigger than the first shelf
     # the dock fills the upper part of the view, above the cards of the menu (the lower quarter)
@@ -681,7 +681,7 @@ const key = (k) => { const ev = { type: 'keydown', key: k, target: body, prevent
 
 
 def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
-    """Clicking the dock (its frame or a robot on it) or the Labs menu's 'Meet the LEVIBOTS' flies
+    """Clicking the dock (its frame or a robot on it) or the Labs menu's 'Meet the levibots' flies
     the camera to the dock and opens six cards; ←/→ (and click) move the highlight, which makes that
     robot flourish; Enter visits that robot's lab with it as the guide, or calls this lab's own robot;
     Escape or Back flies back to the bench"""
@@ -701,9 +701,9 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
       go: g.menu.all().find(n => n.classList.contains('ux-dock-go')).textContent, flourish: flourishing() });
     const log = {};
     log.titles = regs.map(r => r.title);
-    log.dockTarget = regs.find(r => r.title === 'LEVIBOTS').object.name;
+    log.dockTarget = regs.find(r => r.title === 'levibots').object.name;
     log.cards = g.select.cards.map(c => ({ lab: c.dataset.lab, accent: c.style['--robot-accent'], text: c.children.map(n => n.textContent) }));
-    regs.find(r => r.title === 'LEVIBOTS').onClick({});
+    regs.find(r => r.title === 'levibots').onClick({});
     log.frameClick = { ...look(), flight: flights[flights.length - 1], view: dockView() };
     key('ArrowRight'); log.right = look();
     key('Enter'); log.enter = { ...look(), assigned: [...assigned] };
@@ -711,7 +711,11 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     key('Escape'); log.escape = { ...look(), camClicks: [...camClicks] };
     regs.find(r => r.title === 'Anti & Stokes').onClick({}); log.robotClick = look();
     key('ArrowLeft'); key('ArrowLeft'); key('ArrowLeft'); key('ArrowLeft'); key('ArrowLeft'); log.wrap = look();
-    g.select.cards[3].click(); log.cardClick = look();
+    g.select.cards[3].click(); log.cardClick = { ...look(), bio: g.select.cards[3].classList.contains('show-bio') };
+    g.select.cards[3].click(); log.bioAgain = g.select.cards[3].classList.contains('show-bio');
+    const arrows = g.menu.all().filter(n => n.classList.contains('ux-dock-arrow'));
+    log.arrows = arrows.length; arrows[1].click(); log.nextArrow = look(); arrows[0].click(); log.prevArrow = look();
+    log.front = g.select.cards[3].style.transform; log.side = g.select.cards[0].style.transform;
     g.menu.all().find(n => n.classList.contains('ux-dock-back')).click(); log.back = { ...look(), camClicks: [...camClicks] };
     log.targets = Object.fromEntries(g.select.cards.map((c, i) => [c.dataset.lab, g.selectTarget(i)]));
     log.titlesMap = LAB_TITLES;
@@ -719,8 +723,11 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     process.exit(0);
     """, cwd=placement_dir)
     order = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']
-    assert res['titles'][0] == 'LEVIBOTS' and sorted(res['titles'][1:]) == sorted(NEW_NAMES.values())
-    # of the dock itself only the LEVIBOTS sign takes a click (not the cabinet or its shelves)
+    heads = [t for t in res['titles'] if '<span' in t]
+    assert res['titles'][0] == 'levibots' and sorted(t for t in res['titles'][1:] if t not in heads) == sorted(NEW_NAMES.values())
+    # each of Anti & Stokes's heads names itself, in its tone's colour
+    assert len(heads) == 2 and '>Anti</span>' in heads[0] and '>Stokes</span>' in heads[1]
+    # of the dock itself only the levibots sign takes a click (not the cabinet or its shelves)
     assert res['dockTarget'] == 'dock-sign'
     assert [c['lab'] for c in res['cards']] == order
     for card in res['cards']:
@@ -737,7 +744,10 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     assert not res['escape']['open'] and not res['escape']['shown'] and res['escape']['flourish'] == [] and res['escape']['camClicks'] == ['bench']
     assert res['robotClick']['lab'] == 'two_tone_entanglement' and res['robotClick']['go'] == 'Visit Two-tone entanglement with Anti & Stokes'
     assert res['wrap']['lab'] == 'dark_focus_tweezer'                           # five steps left from 4 wraps round to 5
-    assert res['cardClick']['lab'] == 'magnetic_trap'
+    assert res['cardClick']['lab'] == 'magnetic_trap' and res['cardClick']['bio'] and not res['bioAgain']
+    # a turntable: ‹ › arrows turn it, the robot at the front stands in the middle and the rest round it
+    assert res['arrows'] == 2 and res['nextArrow']['lab'] == 'two_tone_entanglement' and res['prevArrow']['lab'] == 'magnetic_trap'
+    assert 'translate3d(0.0px, 0.0px, 0.0px) scale(1.000)' in res['front'] and 'scale(1.000)' not in res['side']
     assert not res['back']['open'] and res['back']['camClicks'] == ['bench', 'bench']
     for lab, target in res['targets'].items():
         if lab == 'paul_trap':
@@ -749,7 +759,7 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
 def test_labs_menu_has_meet_the_lab_robots():
     common = _read('shared', 'lab_common.js')
     menu = common.split('export function installLabMenu')[1].split('\n}\n')[0]
-    assert "robotsName.textContent = 'Meet the LEVIBOTS';" in menu
+    assert "robotsName.textContent = 'Meet the levibots';" in menu
     assert "window.dispatchEvent(new CustomEvent('levisim:open-robot-dock'))" in menu
     assert "robots.className = 'lab-nav-item lab-nav-robots';" in menu
     robot = _read('ux', 'robot.js')
@@ -763,7 +773,7 @@ def test_labs_menu_has_meet_the_lab_robots():
 
 
 # ---------------------------------------------------------------------------------------------
-# Round four: the LEVIBOTS, text that waits for the visitor, a working Finish, routes round the bench
+# Round four: the levibots, text that waits for the visitor, a working Finish, routes round the bench
 # ---------------------------------------------------------------------------------------------
 
 def _lab_scene_js(lab):
@@ -872,7 +882,7 @@ def test_robot_lands_waits_for_clicks_finishes_and_goes_home(placement_dir):
     assert bye['mode'] == 'bye' and bye['open'] and bye['say'] == res['farewell'], bye
     assert bye['buttons'] == ['←', 'Start again', 'Back to the dock'], bye
     assert res['home'] == 'travel-out' and res['docked'] == ['away', True]
-    assert res['place'] == {'label': 'LEVIBOTS dock', 'order': 60} and res['placeOpens']
+    assert res['place'] == {'label': 'levibots dock', 'order': 60} and res['placeOpens']
 
 
 @pytest.mark.parametrize('lab', sorted(LABS))
@@ -916,7 +926,7 @@ def test_levibots_sign_is_on_the_front_face_only(placement_dir):
     const mats = Array.isArray(sign.material) ? sign.material : [sign.material];
     console.log(JSON.stringify({ text: SIGN_TEXT, n: mats.length, maps: mats.map(m => Boolean(m.map)), front: sign.position.z > 0 }));
     """, cwd=placement_dir)
-    assert res['text'] == 'LEVIBOTS'
+    assert res['text'] == 'levibots'
     # BoxGeometry faces: +x, -x, +y, -y, +z (the dock's front), -z (its back)
     assert res['n'] == 6 and res['maps'] == [False, False, False, False, True, False] and res['front'], res
 
@@ -977,4 +987,5 @@ def test_levibot_cards_match_the_robots():
     for lab, (name, accent) in out['guides'].items():
         assert out['cards'][lab]['name'] == name and out['cards'][lab]['accent'] == accent, lab
     shelf = _read('shared', 'robot_shelf.js')
-    assert 'drawLevibotsLogo(ctx, 256, 50, 84, { dark: true });' in shelf
+    assert 'drawLevibotsLogo(ctx, 256, 50, 82, { dark: true });' in shelf
+    assert 'whenLevibotsLogoReady(() => { draw(); tex.needsUpdate = true; });' in shelf

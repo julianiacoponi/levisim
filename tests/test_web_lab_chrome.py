@@ -97,6 +97,14 @@ def test_record_trace_streams_into_the_time_trace_and_can_be_stopped():
     assert 'createFreeSpaceTraceRecorder(state.params, {' in app
     assert 'panels.traces = recordingTracesPanel();' in app
     assert "if (btnStop) btnStop.addEventListener('click', finishRecording);" in app
+    # a Time Trace panel of its own: live, paused, recording (the plot fills out the whole duration)
+    # and recorded (frozen until 'Resume live trace')
+    for id_ in ('trace-mode', 'btn-trace-pause', 'btn-trace-live', 'trace-progress'):
+        assert f'id="{id_}"' in page, id_
+    assert "if (!lastSpectra || traceView.mode !== 'live') return;" in app
+    assert "setTraceView('recorded');" in app and "panels.traces = recordedTracesPanel();" in app
+    assert 'xMax: rec.duration_s * 1e3,' in app
+    assert "const divider = el('span', 'pw-divider');" in _read('shared', 'plot_workspace.js')
     assert 'computeTrapProperties' not in _read('free_space_tweezer', 'tweezer_physics.js')
 
 
@@ -145,7 +153,7 @@ def test_toolbar_is_gathered_into_groups_with_icons():
     common = _read('shared', 'lab_common.js')
     for needle in ("reset.id = 'btn-reset-view';", "id: 'btn-goto',", "id: 'btn-chamber',", 'export function setThemeIcon(btn, mode) {',
                    "if (brand && btnLight) brand.after(btnLight);", "for (const id of ['btn-traces', 'sel-theme', 'btn-mon-power', 'btn-spectrogram', 'btn-popout']) {",
-                   'consolidateToolbar();\n  installTextSizeMenu();\n  installLabMenu();\n  groupToolbarByZone();\n  trackToolbarHeight();'):
+                   'consolidateToolbar();\n  installTextSizeMenu();\n  installBrandLinks();\n  installLabMenu();\n  groupToolbarByZone();\n  trackToolbarHeight();'):
         assert needle in common, needle
     # panels sit below the toolbar however tall it is
     assert 'top: calc(var(--topbar-bottom, 54px) + 10px)' in _read('shared', 'lab_ui.css')
@@ -429,7 +437,7 @@ def test_plot_windows_resize_from_any_corner_export_and_size_their_text():
     for c in ('.float-grip-sw {', '.float-grip-ne {', '.float-grip-nw {', '.pw-export-btn {', '.pw-export-menu {'):
         assert c in css
     workspace = _read('shared', 'plot_workspace.js')
-    assert 'buttons.append(btnExport, textBox, btnSettings, btnNew, btnClose);' in workspace
+    assert 'buttons.append(divider, btnExport, textBox, btnSettings, btnNew, btnClose);' in workspace
     assert "[['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']]" in workspace
     assert 'exportWindow(win, format = ' in workspace and 'a.download = name;' in workspace
     assert 'export const PLOT_TEXT_SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];' in workspace
