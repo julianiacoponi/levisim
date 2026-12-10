@@ -110,7 +110,8 @@ export const ROBOT_GUIDES = {
     tagline: 'alignment crane, kinematic gripper, very steady hands',
     bio: 'Gantry crane with a kinematic gripper. Ali is short for alignment, and he will tell you so.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 4.5, z: 4, yaw: 1.571, scale: 0.5 }, { x: -2.75, z: -3, yaw: 0.569, scale: 1 }],
+    // at 0.9 scale Ali stands about as tall as the beamsplitter cube on its post (2.33 to its top)
+    spots: [{ x: -6.5, z: 3.25, yaw: 1.571, scale: 0.9 }, { x: -6.5, z: 3.75, yaw: 1.27, scale: 0.9 }],
     entrance: 'crane',
     hello: 'Good afternoon! Ali, alignment crane: Ali for short, alignment for long. I came in over the ceiling; it’s where cranes go for a bit of peace.',
     action: {
