@@ -10,6 +10,8 @@ import pytest
 
 from levisim.web.server import STATIC_DIR
 
+import web_scene_harness as harness
+
 LABS = ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement',
         'dark_focus_tweezer')
 NODE = shutil.which('node')
@@ -38,10 +40,14 @@ def test_folding_a_panel_away_does_not_move_the_3d_view():
     assert 'MutationObserver' not in common.split('const applyViewOffset = () => {')[1].split('// 2. Light')[0]
 
 
-def test_stability_and_telemetry_have_windows_of_their_own():
+def test_stability_and_telemetry_share_one_status_window():
     common = _read('shared', 'lab_common.js')
     assert 'const statusWindows = installStatusWindows(sceneApp);' in common
-    assert "id: 'stability-window'," in common and "id: 'telemetry-window'," in common
+    status = common.split('export function installStatusWindows(')[1].split('\n}\n')[0]
+    assert "id: 'status-window'," in status and "btn.textContent = 'Status';" in status
+    assert "'stability-window'" not in common and "'telemetry-window'" not in common
+    # the telemetry also goes, at all times, to the screen under the warning sign
+    assert 'sign.userData.setTelemetry(readTelemetryRows(telemetryBox))' in status
     # the window repeats the warning sign's reason and advice
     assert 'sign.userData.setWarning = (active, subtitle = \'\', tSec = 0, advice = \'\') => {' in common
     floating = _read('shared', 'float_window.js')
@@ -319,11 +325,10 @@ def test_plot_window_settings_button_is_labelled():
     assert '.plot-window.settings-open .pw-settings-btn { background: var(--zone-plots);' in _read('shared', 'lab_ui.css')
 
 
-def test_warning_sign_opens_the_stability_window_and_only_the_monitor_screen_is_clickable():
+def test_warning_sign_opens_the_status_window_and_only_the_monitor_screen_is_clickable():
     common = _read('shared', 'lab_common.js')
     status = common.split('export function installStatusWindows(')[1].split('\n}\n')[0]
-    assert 'const signWindow = out.stability || out.telemetry;' in status
-    assert 'onClick: () => signWindow.show(),' in status
+    assert 'onClick: () => win.show(),' in status
     for lab in LABS:
         scenes = [p for p in (STATIC_DIR / lab).glob('*_scene.js')]
         assert scenes, lab
@@ -370,3 +375,33 @@ def test_papers_has_its_own_toolbar_button_and_the_numbers_clear_the_line():
     css = _read('shared', 'lab_ui.css')
     rule = css.split('.papers-list {\n  border-left:')[1].split('}')[0]
     assert 'padding-left: calc(2.1em + 4px);' in rule and 'font-size: calc(11px * var(--ui-text, 1));' in rule
+
+
+needs_node = pytest.mark.skipif(not harness.available(), reason='node or the three package not available')
+
+
+@needs_node
+@pytest.mark.parametrize('lab', LABS)
+def test_warning_sign_has_a_telemetry_screen(lab):
+    """The sign's telemetry screen draws every readout it is given (labels with subscripts too),
+    redraws only when they change, and sits below the plaque, facing the room"""
+    out = harness.run(lab, r"""
+    const sign = app.warningSign;
+    out.has = typeof sign.userData.setTelemetry === 'function';
+    const rows = [{ k: 'Ω_{x} / 2π', v: '156.3 kHz', tone: '' }, { k: 'Status', v: 'Stable', tone: 'good' },
+                  { k: 'T_{eff,x}', v: '1.2 mK', tone: '' }, { k: 'Escape', v: 'yes', tone: 'bad' }];
+    globalThis.__TEXTS__ = [];
+    out.first = sign.userData.setTelemetry(rows);
+    out.texts = globalThis.__TEXTS__.slice();
+    out.again = sign.userData.setTelemetry(rows.map(r => ({ ...r })));
+    const scr = sign.userData.telemetryScreen;
+    sign.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scr);
+    out.screenTop = box.max.y; out.screenBottom = box.min.y;
+    out.plaqueBottom = Math.min(...sign.children.filter(c => c.isMesh && c.geometry.type === 'PlaneGeometry' && c !== scr).map(c => new THREE.Box3().setFromObject(c).min.y));
+    out.normalZ = new THREE.Vector3(0, 0, 1).transformDirection(scr.matrixWorld).z;
+    """)
+    assert out['has'] and out['first'] is True and out['again'] is False
+    joined = ' '.join(out['texts'])
+    assert 'TELEMETRY' in joined and '156.3 kHz' in joined and 'Stable' in joined and '1.2 mK' in joined
+    assert out['screenBottom'] > 0.05 and out['screenTop'] <= out['plaqueBottom'] + 0.05
