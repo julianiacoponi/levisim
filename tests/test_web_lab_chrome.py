@@ -409,3 +409,17 @@ def test_warning_sign_has_one_screen_for_state_and_telemetry(lab):
     unstable = ' '.join(out['unstableTexts'])
     assert 'CAUTION: UNSTABLE' in unstable and 'Re λ = +12 /s' in unstable and 'Lower the drive' in unstable and '156.3 kHz' in unstable
     assert out['screens'] == 1 and out['stableGlow'] >= 0.4
+
+def test_plot_windows_resize_from_any_corner_export_and_size_their_text():
+    floating = _read('shared', 'float_window.js')
+    assert "corners = ['se', 'sw', 'ne', 'nw']" in floating
+    css = _read('shared', 'lab_ui.css')
+    for c in ('.float-grip-sw {', '.float-grip-ne {', '.float-grip-nw {', '.pw-export-btn {', '.pw-export-menu {'):
+        assert c in css
+    workspace = _read('shared', 'plot_workspace.js')
+    assert 'buttons.append(btnExport, textBox, btnSettings, btnNew, btnClose);' in workspace
+    assert "[['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']]" in workspace
+    assert 'exportWindow(win, format = ' in workspace and 'a.download = name;' in workspace
+    assert 'export const PLOT_TEXT_SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];' in workspace
+    assert "{ textScale: this.plotTextScale() }" in workspace
+    assert 'const logicalW = Math.max(820, cssW * 1.35) / Math.max(0.5, textScale);' in _read('shared', 'monitor_screen.js')

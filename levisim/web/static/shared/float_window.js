@@ -69,40 +69,60 @@ export function makeDraggable(root, handle, { onEnd = null } = {}) {
 }
 
 /**
- * Adds a grip at the bottom-right corner that resizes `root` (its width only, when `widthOnly`,
- * for content whose height follows its width, such as a schematic).
+ * Adds grips at the four corners of `root` that resize it from that corner (the opposite corner
+ * stays put); only its width when `widthOnly`, for content whose height follows its width, such as
+ * a schematic. Returns the bottom-right grip.
  */
-export function addResizeGrip(root, { minWidth = 260, minHeight = 160, widthOnly = false, onResize = null, onEnd = null } = {}) {
-  const grip = el('span', 'float-grip');
-  grip.title = 'Drag to resize';
-  grip.setAttribute('aria-hidden', 'true');
-  root.appendChild(grip);
-  let start = null;
-  grip.addEventListener('pointerdown', (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    const r = root.getBoundingClientRect();
-    start = { x: ev.clientX, y: ev.clientY, w: r.width, h: r.height, left: r.left, top: r.top };
-    grip.setPointerCapture(ev.pointerId);
-    raiseWindow(root);
-  });
-  grip.addEventListener('pointermove', (ev) => {
-    if (!start) return;
-    const maxW = window.innerWidth - start.left - 4;
-    const maxH = window.innerHeight - start.top - 4;
-    root.style.width = `${Math.max(minWidth, Math.min(maxW, start.w + ev.clientX - start.x))}px`;
-    if (!widthOnly) root.style.height = `${Math.max(minHeight, Math.min(maxH, start.h + ev.clientY - start.y))}px`;
-    if (onResize) onResize();
-  });
-  const end = (ev) => {
-    if (!start) return;
-    start = null;
-    try { grip.releasePointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
-    if (onEnd) onEnd();
-  };
-  grip.addEventListener('pointerup', end);
-  grip.addEventListener('pointercancel', end);
-  return grip;
+export function addResizeGrip(root, { minWidth = 260, minHeight = 160, widthOnly = false, onResize = null, onEnd = null,
+  corners = ['se', 'sw', 'ne', 'nw'] } = {}) {
+  let main = null;
+  for (const corner of corners) {
+    const grip = el('span', corner === 'se' ? 'float-grip' : `float-grip float-grip-${corner}`);
+    grip.dataset.corner = corner;
+    grip.title = 'Drag to resize';
+    grip.setAttribute('aria-hidden', 'true');
+    root.appendChild(grip);
+    if (corner === 'se') main = grip;
+    const west = corner.includes('w'), north = corner.includes('n');
+    let start = null;
+    grip.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const r = root.getBoundingClientRect();
+      start = { x: ev.clientX, y: ev.clientY, w: r.width, h: r.height, left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      root.style.left = `${r.left}px`;
+      root.style.top = `${r.top}px`;
+      root.style.right = 'auto';
+      root.style.bottom = 'auto';
+      grip.setPointerCapture(ev.pointerId);
+      raiseWindow(root);
+    });
+    grip.addEventListener('pointermove', (ev) => {
+      if (!start) return;
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      // the edges that move follow the pointer; the opposite edges stay where they were
+      const maxW = west ? start.right - 4 : window.innerWidth - start.left - 4;
+      const w = Math.max(minWidth, Math.min(maxW, start.w + (west ? -dx : dx)));
+      root.style.width = `${w}px`;
+      if (west) root.style.left = `${start.right - w}px`;
+      if (!widthOnly) {
+        const maxH = north ? start.bottom - 4 : window.innerHeight - start.top - 4;
+        const h = Math.max(minHeight, Math.min(maxH, start.h + (north ? -dy : dy)));
+        root.style.height = `${h}px`;
+        if (north) root.style.top = `${start.bottom - h}px`;
+      }
+      if (onResize) onResize();
+    });
+    const end = (ev) => {
+      if (!start) return;
+      start = null;
+      try { grip.releasePointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
+      if (onEnd) onEnd();
+    };
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  }
+  return main;
 }
 
 /**

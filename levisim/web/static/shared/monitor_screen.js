@@ -378,11 +378,13 @@ export class SpectrumMonitor {
    * 3D screen at small sizes and gains room, rather than larger type, as the window grows.
    * `hover` is the pointer position in CSS pixels relative to the canvas, or null.
    */
-  drawTo(canvas, payload, hover = null) {
+  drawTo(canvas, payload, hover = null, { textScale = 1, cssWidth = null } = {}) {
     if (!canvas || !payload) return;
     const ctx = enableRichText(canvas.getContext('2d'));
-    const cssW = canvas.clientWidth || canvas.width;
-    const logicalW = Math.max(820, cssW * 1.35);
+    const cssW = cssWidth || canvas.clientWidth || canvas.width;
+    // the plots are laid out on a logical canvas this wide; a larger text scale lays them out on a
+    // narrower one, so that the text (and the lines) come out larger in the same window
+    const logicalW = Math.max(820, cssW * 1.35) / Math.max(0.5, textScale);
     const scale = canvas.width / logicalW;
     const logicalH = canvas.height / scale;
     ctx.save();
