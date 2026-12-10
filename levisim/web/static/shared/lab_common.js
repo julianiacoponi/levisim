@@ -174,6 +174,8 @@ export function installStatusWindows(sceneApp) {
     className: 'float-status float-stability float-telemetry',
     rect: { top: toolbarBottom() + 12, left: Math.max(380, Math.round(window.innerWidth / 2 - 170)), width: 340 },
     storageKey: `levisim_window_status_${lab}`,
+    // closed until asked for: the sign on the table shows the stability and telemetry already
+    openByDefault: false,
     onToggle: (open) => { if (btn) btn.classList.toggle('active', open); },
   });
   btn = document.createElement('button');

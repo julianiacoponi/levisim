@@ -307,8 +307,9 @@ export function createGoggleBot(mats = {}) {
   g.add(card);
 
   const spin = new THREE.Quaternion();
-  // state.tweak (0 to 1) turns the driver faster and steadies the head on the job in hand
-  const state = { tweak: 0 };
+  // state.tweak (0 to 1) turns the driver faster and steadies the head on the job in hand;
+  // state.thrust (0 to 1) fires the jets under her pack
+  const state = { tweak: 0, thrust: 0 };
   // A parachute pack on her back, with the reel that winds the canopy back in after a landing
   add(g, new THREE.BoxGeometry(0.34, 0.3, 0.13), m.trim, [0, 0.84, -0.33]);
   add(g, new THREE.BoxGeometry(0.36, 0.08, 0.15), std(0xff7a1a, 0.0, 0.7), [0, 1.0, -0.33]);
@@ -316,7 +317,41 @@ export function createGoggleBot(mats = {}) {
   for (const s of [-1, 1]) add(g, new THREE.BoxGeometry(0.035, 0.36, 0.02), m.rubber, [s * 0.12, 0.86, -0.25]);
   g.userData.backpack = [0, 1.0, -0.36];   // where the canopy's lines start, and where it is reeled in
   g.userData.rotors = addRotors(g, m, { y: 1.08, r0: 0.3, len: 0.42 });
+
+  // Two little jet thrusters under the chassis, between the tracks, for take-off and landing:
+  // state.thrust (0 to 1) lights their flames, which flicker and grow with it
+  const jets = [];
+  const flameOuter = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const flameInner = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  for (const s of [-1, 1]) {
+    const x = 0, y = 0.24, z = s * 0.2;
+    add(g, new THREE.CylinderGeometry(0.05, 0.07, 0.08, 14), m.stainless, [x, y + 0.02, z]);
+    add(g, new THREE.CylinderGeometry(0.075, 0.05, 0.08, 14, 1, true), m.anodized, [x, y - 0.05, z]);
+    const flame = new THREE.Group();
+    flame.position.set(x, y - 0.09, z);
+    const outer = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.55, 14, 1, true), flameOuter);
+    outer.rotation.x = Math.PI;
+    outer.position.y = -0.275;
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.3, 12, 1, true), flameInner);
+    inner.rotation.x = Math.PI;
+    inner.position.y = -0.15;
+    for (const f of [outer, inner]) { f.castShadow = false; f.name = 'jet-flame'; }
+    flame.add(outer, inner);
+    // unlit, the flames shrink to a point, so that they count in no measure of her size
+    flame.visible = false;
+    flame.scale.setScalar(1e-4);
+    g.add(flame);
+    jets.push(flame);
+  }
+  g.userData.jets = jets;
   return finish(g, 'Freida', 1.8, (t) => {
+    const th = Math.min(1, Math.max(0, state.thrust));
+    jets.forEach((flame, i) => {
+      flame.visible = th > 0.02;
+      if (!flame.visible) { flame.scale.setScalar(1e-4); return; }
+      const flick = 0.82 + 0.18 * Math.sin(53 * t + 2.1 * i) * Math.sin(31 * t + i);
+      flame.scale.set(0.7 + 0.3 * th, (0.35 + 0.9 * th) * flick, 0.7 + 0.3 * th);
+    });
     head.rotation.y = 0.4 * Math.sin(0.7 * t) * (1 - 0.8 * state.tweak);
     spin.setFromAxisAngle(UP, (3.0 + 9.0 * state.tweak) * t);
     driver.quaternion.copy(driverBase).multiply(spin);
