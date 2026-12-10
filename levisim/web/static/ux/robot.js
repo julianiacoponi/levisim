@@ -628,7 +628,13 @@ export function attach(lab) {
       const d = dockEl.getBoundingClientRect();
       if (d.right > minLeft && d.width < rect.width * 0.6) minLeft = d.right + 10;
     }
-    const maxRight = Math.min(rect.right, window.innerWidth) - 8;
+    let maxRight = Math.min(rect.right, window.innerWidth) - 8;
+    // and left of the controls drawer, when it is open
+    const drawerEl = document.getElementById('drawer') || document.getElementById('controls-drawer');
+    if (drawerEl && !drawerEl.classList.contains('collapsed') && !drawerEl.classList.contains('minimised')) {
+      const d = drawerEl.getBoundingClientRect();
+      if (d.width > 0 && d.left < maxRight && d.width < rect.width * 0.6) maxRight = d.left - 10;
+    }
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
     head.set(0, state.robot.userData.height * 0.92, 0);
