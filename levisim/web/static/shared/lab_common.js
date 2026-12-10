@@ -130,47 +130,73 @@ function currentLabKey() {
   return (LABS.find(([dir]) => window.location.pathname.includes(`/${dir}/`)) || ['lab'])[0];
 }
 
+/** A readout card's label as text, its <sub>s written _{…} for the canvas's rich text. */
+function readoutLabel(el) {
+  let out = '';
+  for (const n of el.childNodes) {
+    if (n.nodeType === 3) out += n.textContent;
+    else if (n.tagName === 'SUB') out += `_{${n.textContent}}`;
+    else out += readoutLabel(n);
+  }
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/** The readouts of `root` (its .readout-card elements) as [{ k, v, tone }] for the sign's screen. */
+export function readTelemetryRows(root) {
+  if (!root) return [];
+  return Array.from(root.querySelectorAll('.readout-card')).map((card) => {
+    const k = card.querySelector('.readout-k'), v = card.querySelector('.readout-v');
+    const cls = v ? v.className : '';
+    const tone = /\bbad\b/.test(cls) ? 'bad' : (/\bgood\b/.test(cls) ? 'good' : (/\bwarn\b/.test(cls) ? 'warn' : ''));
+    return { k: k ? readoutLabel(k) : '', v: v ? v.textContent.replace(/\s+/g, ' ').trim() : '', tone };
+  });
+}
+
 /**
  * Moves the lab's stability state (the toolbar pill, with the reason and advice of the warning
- * sign) and its telemetry (the drawer section) into floating windows, with a toolbar button for
- * each that opens or closes it. Returns { stability, telemetry } (either may be null).
+ * sign) and its telemetry (the drawer section) into one floating Status window, with one toolbar
+ * button that opens or closes it. The telemetry is also shown, at all times, on the screen under
+ * the warning sign on the table. Returns { status, stability, telemetry } (the window, or null;
+ * stability and telemetry name the same window, kept for older callers).
  */
 export function installStatusWindows(sceneApp) {
   const lab = currentLabKey();
-  const out = { stability: null, telemetry: null };
-  const buttons = [];
-  const toggleButton = (label, win, title) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'pill-btn status-window-btn';
-    btn.textContent = label;
-    btn.title = title;
-    btn.addEventListener('click', () => win.toggle());
-    buttons.push(btn);
-    return btn;
-  };
-
   const pill = document.getElementById('stability-pill');
+  const drawer = document.getElementById('drawer') || document.getElementById('controls-drawer');
+  const section = drawer && Array.from(drawer.querySelectorAll('.section'))
+    .find(sec => /telemetry/i.test((sec.querySelector('.section-title') || {}).textContent || ''));
+  const out = { status: null, stability: null, telemetry: null };
+  if (!pill && !section) return out;
+
+  let btn = null;
+  const win = createFloatWindow({
+    id: 'status-window',
+    title: pill ? 'Stability & telemetry' : 'Telemetry',
+    className: 'float-status float-stability float-telemetry',
+    rect: { top: toolbarBottom() + 12, left: Math.max(380, Math.round(window.innerWidth / 2 - 170)), width: 340 },
+    storageKey: `levisim_window_status_${lab}`,
+    onToggle: (open) => { if (btn) btn.classList.toggle('active', open); },
+  });
+  btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pill-btn status-window-btn';
+  btn.textContent = 'Status';
+  btn.title = pill ? 'Show or hide the stability and telemetry window' : 'Show or hide the telemetry window';
+  btn.addEventListener('click', () => win.toggle());
+  btn.classList.toggle('active', win.isOpen());
+
+  const sign = sceneApp && sceneApp.warningSign;
   if (pill) {
-    let btn = null;
-    const win = createFloatWindow({
-      id: 'stability-window',
-      title: 'Stability',
-      className: 'float-status float-stability',
-      rect: { top: toolbarBottom() + 12, left: Math.max(380, Math.round(window.innerWidth / 2 - 160)), width: 320 },
-      storageKey: `levisim_window_stability_${lab}`,
-      onToggle: (open) => { if (btn) btn.classList.toggle('active', open); },
-    });
-    btn = toggleButton('Stability', win, 'Show or hide the stability window');
-    btn.classList.toggle('active', win.isOpen());
-    win.body.appendChild(pill);
+    const head = document.createElement('div');
+    head.className = 'float-status-head';
+    head.textContent = 'Stability';
+    win.body.append(head, pill);
     const detail = document.createElement('div');
     detail.className = 'float-stability-detail';
     const hint = document.createElement('div');
     hint.className = 'float-stability-hint';
     win.body.append(detail, hint);
     // the window repeats what the warning sign on the table says: the reason, and the advice
-    const sign = sceneApp && sceneApp.warningSign;
     if (sign && typeof sign.userData.setWarning === 'function') {
       const setWarning = sign.userData.setWarning;
       sign.userData.setWarning = (active, subtitle = '', tSec = 0, advice = '') => {
@@ -181,50 +207,54 @@ export function installStatusWindows(sceneApp) {
         win.root.classList.toggle('alert', Boolean(active));
       };
     }
-    out.stability = win;
   }
-
-  const drawer = document.getElementById('drawer') || document.getElementById('controls-drawer');
-  const section = drawer && Array.from(drawer.querySelectorAll('.section'))
-    .find(sec => /telemetry/i.test((sec.querySelector('.section-title') || {}).textContent || ''));
+  let telemetryBox = null;
   if (section) {
-    let btn = null;
     const titleEl = section.querySelector('.section-title');
-    const win = createFloatWindow({
-      id: 'telemetry-window',
-      title: titleEl ? titleEl.textContent.replace(/\s+/g, ' ').trim() : 'Telemetry',
-      className: 'float-status float-telemetry',
-      rect: { top: Math.max(120, window.innerHeight - 330), left: Math.min(376, Math.max(8, window.innerWidth - 340)), width: 330 },
-      storageKey: `levisim_window_telemetry_${lab}`,
-      onToggle: (open) => { if (btn) btn.classList.toggle('active', open); },
-    });
-    btn = toggleButton('Telemetry', win, 'Show or hide the telemetry window');
-    btn.classList.toggle('active', win.isOpen());
+    const head = document.createElement('div');
+    head.className = 'float-status-head';
+    head.textContent = titleEl ? titleEl.textContent.replace(/\s+/g, ' ').trim() : 'Telemetry';
+    telemetryBox = document.createElement('div');
+    telemetryBox.className = 'float-telemetry-body';
     if (titleEl) titleEl.remove();
-    while (section.firstChild) win.body.appendChild(section.firstChild);
+    while (section.firstChild) telemetryBox.appendChild(section.firstChild);
     section.remove();
-    out.telemetry = win;
+    win.body.append(head, telemetryBox);
+  }
+  out.status = out.stability = out.telemetry = win;
+
+  // the telemetry screen under the warning sign follows the readouts, whether the window is open or not
+  if (sign && telemetryBox && typeof sign.userData.setTelemetry === 'function') {
+    const push = () => sign.userData.setTelemetry(readTelemetryRows(telemetryBox));
+    push();
+    if (typeof MutationObserver !== 'undefined') {
+      let queued = false;
+      new MutationObserver(() => {
+        if (queued) return;
+        queued = true;
+        (window.requestAnimationFrame || setTimeout)(() => { queued = false; push(); });
+      }).observe(telemetryBox, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+    }
+    out.pushTelemetry = push;
   }
 
-  // the buttons join the status cluster of the toolbar (with the engine badge)
+  // the button joins the status cluster of the toolbar (with the engine badge)
   const cluster = document.querySelector('.zone-cluster.zone-status')
     || (document.getElementById('engine-badge') || {}).parentElement;
-  for (const b of buttons) if (cluster) cluster.appendChild(b);
-  // clicking the warning sign on the table opens the stability window (the telemetry window in a
-  // lab without one); the sign is also a place of the Go to menu
-  const signObj = sceneApp && sceneApp.warningSign;
-  const signWindow = out.stability || out.telemetry;
-  if (signObj && signWindow) {
+  if (cluster) cluster.appendChild(btn);
+  // clicking the warning sign on the table opens the window; the sign is also a place of the Go to menu
+  if (sign) {
     const d = sceneApp.diegetic;
+    const label = pill ? 'Stability alarm' : 'Status sign';
     if (d && typeof d.register === 'function') {
       d.register({
-        object: signObj,
-        title: out.stability ? 'Stability alarm' : 'Status sign',
-        hint: out.stability ? 'Click to open the stability window' : 'Click to open the telemetry window',
-        onClick: () => signWindow.show(),
+        object: sign,
+        title: label,
+        hint: pill ? 'Click to open the stability & telemetry window' : 'Click to open the telemetry window',
+        onClick: () => win.show(),
       });
     }
-    registerPlace({ id: 'stability-sign', label: out.stability ? 'Stability alarm' : 'Status sign', order: 30, run: () => signWindow.show() });
+    registerPlace({ id: 'stability-sign', label, order: 30, run: () => win.show() });
   }
   return out;
 }
@@ -699,8 +729,8 @@ export function initSharedLabChrome(sceneApp, {
   // a sheet that follows the layout (the cavity's particle number) is redrawn while the pop-out is open
   document.addEventListener('levisim:schematic-redrawn', refreshSchematicPopout);
 
-  // 4. The stability state and the telemetry, each in a window of its own, apart from the plots and
-  // the controls
+  // 4. The stability state and the telemetry, together in one Status window, apart from the plots
+  // and the controls (and the telemetry on the screen under the warning sign)
   const statusWindows = installStatusWindows(sceneApp);
   installReferences(currentLabKey(), installPapersWindow(currentLabKey()));
 

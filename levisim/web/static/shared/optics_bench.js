@@ -771,9 +771,75 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
 
   drawPlaque(false, 'All eigenmodes damped (Re λ < 0)');
 
+  // the telemetry screen: a dark readout panel below the plaque, on the post, which always shows the
+  // lab's telemetry (setTelemetry), stable or not
+  const telCanvas = document.createElement('canvas');
+  telCanvas.width = 1024;
+  telCanvas.height = 320;
+  const telCtx = enableRichText(telCanvas.getContext('2d'));
+  const telTex = new THREE.CanvasTexture(telCanvas);
+  telTex.colorSpace = THREE.SRGBColorSpace;
+  telTex.anisotropy = 8;
+  const telBezel = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.50, 0.08, 3, 0.02), mats.anodized);
+  telBezel.position.set(0, 0.34, 0.03);
+  telBezel.rotation.x = -0.10;
+  telBezel.castShadow = true;
+  telBezel.name = 'telemetry-bezel';
+  g.add(telBezel);
+  const telMat = new THREE.MeshStandardMaterial({
+    map: telTex, emissiveMap: telTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.22, roughness: 0.4, metalness: 0.05,
+  });
+  const telScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.44), telMat);
+  telScreen.position.set(0, 0.34, 0.072);
+  telScreen.rotation.x = -0.10;
+  telScreen.name = 'telemetry-screen';
+  g.add(telScreen);
+  let lastTelKey = null;
+  const TONES = { good: '#34d399', bad: '#f87171', warn: '#fbbf24' };
+  const drawTelemetry = (rows) => {
+    const key = JSON.stringify(rows);
+    if (key === lastTelKey) return false;
+    lastTelKey = key;
+    const W = 1024, H = 320;
+    telCtx.fillStyle = '#060b12';
+    telCtx.fillRect(0, 0, W, H);
+    telCtx.fillStyle = '#0e7490';
+    telCtx.fillRect(0, 0, W, 34);
+    telCtx.fillStyle = '#ecfeff';
+    telCtx.textAlign = 'left';
+    fitText(telCtx, 'TELEMETRY', 16, 25, 300, { weight: 800, size: 22 });
+    if (!rows || !rows.length) {
+      telCtx.fillStyle = '#64748b';
+      telCtx.textAlign = 'center';
+      fitText(telCtx, 'waiting for the lab…', W / 2, 190, W - 40, { weight: 600, size: 26, family: MONO });
+      telTex.needsUpdate = true;
+      return true;
+    }
+    const cols = rows.length > 9 ? 4 : (rows.length > 4 ? 3 : Math.max(1, rows.length));
+    const nRows = Math.ceil(rows.length / cols);
+    const cw = W / cols, top = 40, rh = (H - top - 4) / nRows;
+    const kSize = Math.min(24, Math.floor(rh * 0.30)), vSize = Math.min(34, Math.floor(rh * 0.40));
+    rows.forEach((r, i) => {
+      const cx = (i % cols) * cw, cy = top + Math.floor(i / cols) * rh;
+      telCtx.fillStyle = '#0f1722';
+      telCtx.fillRect(cx + 5, cy + 3, cw - 10, rh - 6);
+      telCtx.textAlign = 'left';
+      telCtx.fillStyle = '#94a3b8';
+      fitText(telCtx, r.k, cx + 14, cy + 6 + kSize, cw - 28, { weight: 600, size: kSize });
+      telCtx.fillStyle = TONES[r.tone] || '#e2e8f0';
+      fitText(telCtx, r.v, cx + 14, cy + rh - 12, cw - 28, { weight: 700, size: vSize, family: MONO });
+    });
+    telTex.needsUpdate = true;
+    return true;
+  };
+  drawTelemetry([]);
+  /** Shows `rows` ([{ k, v, tone? }], tone one of good, bad, warn) on the telemetry screen; true if it changed */
+  g.userData.setTelemetry = (rows) => drawTelemetry(rows || []);
+  g.userData.telemetryScreen = telScreen;
+
   // under studio light the plaque is lit by the room, so its own glow is turned down
   let glowScale = 1.0;
-  g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.35 : 1.0; };
+  g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.35 : 1.0; telMat.emissiveIntensity = mode === 'light' ? 0.08 : 0.22; };
 
   // `hint` is the lab's advice for leaving the unstable region, shown under the reason
   g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '') => {
