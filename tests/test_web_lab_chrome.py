@@ -197,16 +197,19 @@ console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), rich
         assert "enableRichText(" in _read('shared', f)
 
 
-def test_text_size_menu_scales_every_font_size_and_defaults_a_little_larger():
+def test_text_size_menu_has_five_sizes_round_a_larger_standard():
     sizes = _read('shared', 'text_size.js')
-    assert "['small', 'Small', 1.0]," in sizes and "['medium', 'Medium', 1.08]," in sizes
-    assert "export const DEFAULT_TEXT_SIZE = 'medium';" in sizes
-    assert "export const TEXT_SIZE_KEY = 'levisim_web_text_size';" in sizes
+    # the standard is the old 'Extra large' (1.35), with two sizes below it and two above
+    for row in ("['smaller', 'Smaller', 1.08],", "['small', 'Small', 1.2],", "['standard', 'Standard', 1.35],",
+                "['large', 'Large', 1.5],", "['larger', 'Larger', 1.68],"):
+        assert row in sizes
+    assert "export const DEFAULT_TEXT_SIZE = 'standard';" in sizes
+    assert "export const TEXT_SIZE_KEY = 'levisim_web_text_size_v2';" in sizes
     common = _read('shared', 'lab_common.js')
     assert 'consolidateToolbar();\n  installTextSizeMenu();' in common
     assert "id: 'btn-text-size'," in common
     css = _read('shared', 'lab_ui.css')
-    assert ':root { --ui-text: 1.08; }' in css
+    assert ':root { --ui-text: 1.35; }' in css
     # no font size is left out of the factor, in the labs' stylesheets and in their pages
     import re
     for text in (css, _read('ux', 'ux.css'), *(_read(lab, 'index.html') for lab in LABS),
@@ -234,7 +237,7 @@ def test_text_size_is_applied_and_remembered():
     out = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got == {'first': 'medium', 'before': '1.08', 'after': '1.2', 'stored': 'large'}
+    assert got == {'first': 'standard', 'before': '1.35', 'after': '1.5', 'stored': 'large'}
 
 
 def test_tool_panels_come_in_two_named_groups():

@@ -2,7 +2,7 @@
 /* Text size: every font size of the page is calc(<px> * var(--ui-text)). The toolbar's "Aa" menu
    (lab_common.js, installTextSizeMenu) sets it; 1.08, a little larger than the sizes written here,
    is the default. Panel widths do not follow it, so the 3D view stays where it is. */
-:root { --ui-text: 1.08; }
+:root { --ui-text: 1.35; }
 
 :root {
   --bg: #0f1724;
@@ -233,7 +233,9 @@ body.theme-light .pill-btn.warn { color: #ffffff; background: var(--crimson); bo
   background: var(--panel); border: 1px solid var(--border);
   backdrop-filter: var(--blur); border-radius: 8px;
   padding: 7px 12px; font-size: calc(11px * var(--ui-text, 1)); color: var(--muted);
-  display: flex; align-items: center; gap: 10px;
+  display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap;
+  /* clear of the controls drawer, wrapping onto a second line rather than running under it */
+  max-width: calc(100vw - 326px - 14px - 28px);
 }
 .hint-bar strong { color: var(--text); font-weight: 600; }
 
