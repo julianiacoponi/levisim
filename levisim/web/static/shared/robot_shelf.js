@@ -354,7 +354,7 @@ export function createRobotShelf(mats = {}) {
  * ------------------------------------------------------------------------------------------- */
 
 /** Seconds that each way of travelling takes */
-export const TRAVEL_S = { parachute: 4.4, crane: 4.8, jiggle: 4.2, thread: 4.6, tunnel: 3.8, glide: 4.0 };
+export const TRAVEL_S = { parachute: 4.4, crane: 4.8, jiggle: 4.2, thread: 4.6, tunnel: 3.8, glide: 4.0, maglev: 4.6, swoop: 4.4, apparate: 3.6 };
 
 const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
 const lerp = (a, b, u) => a + (b - a) * u;
@@ -389,7 +389,7 @@ export function travelPose(kind, from, to, u, route = null) {
   const heading = Math.atan2(2 * (1 - e) * (cx - x0) + 2 * e * (x1 - cx), 2 * (1 - e) * (cz - z0) + 2 * e * (z1 - cz));
   const out = { pos: [tx(e), lerp(y0, y1, e), tz(e)], yaw: from.yaw, roll: 0,
     scale: lerp(from.scale, to.scale, e), rotors: smooth(t / 0.12) * (1 - smooth((t - 0.8) / 0.12)),
-    canopy: 0, cables: false, cable: false, jiggle: 0, flap: 0, walk: 0 };
+    canopy: 0, cables: false, cable: false, jiggle: 0, flap: 0, walk: 0, spread: 0, pitch: 0, lev: 0, spook: 0 };
   // turn to face the way, and at the end the way the robot stands
   out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth(t / 0.2)), to.yaw, smooth((t - 0.8) / 0.2));
   const arc = Math.sin(Math.PI * t);
@@ -433,6 +433,60 @@ export function travelPose(kind, from, to, u, route = null) {
     const gone = smooth((t - 0.36) / 0.08) * (1 - smooth((t - 0.56) / 0.08));
     out.scale *= Math.max(0.001, 1 - gone);
     out.yaw += 4 * Math.PI * smooth((t - 0.36) / 0.28);
+  } else if (kind === 'maglev') {
+    // Magnus rises on his own field, floats across on it, and settles: no rotors
+    const bump = smooth(t / 0.2) * (1 - smooth((t - 0.8) / 0.2));
+    const h = smooth((t - 0.15) / 0.7);
+    out.pos = [tx(h), lerp(y0, y1, h) + (1.5 + lift) * bump + 0.06 * Math.sin(7 * Math.PI * t) * bump, tz(h)];
+    out.scale = lerp(from.scale, to.scale, h);
+    out.rotors = 0;
+    out.lev = smooth(t / 0.06) * (1 - smooth((t - 0.94) / 0.06));
+    // he turns only once he is up and moving, and back to his stance before he settles
+    out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t - 0.15) / 0.15)), to.yaw, smooth((t - 0.68) / 0.12));
+  } else if (kind === 'swoop') {
+    // an owl's flight, on its wings alone: a drop off the perch and a few beats up, a long glide
+    // with the wings held out, a stoop (the dive, wings half tucked) and a flare, nose up, to land
+    const A = 2.4 + lift;
+    let off, pitch = 0;
+    out.flap = 0;
+    out.spread = 0;
+    if (t < 0.3) {
+      off = A * Math.sin((Math.PI / 2) * (t / 0.3)) - 0.4 * Math.sin(Math.PI * (t / 0.3));
+      out.flap = 1;
+      pitch = -0.2 * Math.sin(Math.PI * (t / 0.3));
+    } else if (t < 0.62) {
+      off = A * (1 - 0.15 * smooth((t - 0.3) / 0.32));
+      out.spread = 1;
+    } else if (t < 0.9) {
+      const k = (t - 0.62) / 0.28;
+      off = A * 0.85 * (1 - smooth(k)) - 0.15 * Math.sin(Math.PI * k);
+      out.spread = 0.35;
+      pitch = 0.5 * Math.sin(Math.PI * k);
+    } else {
+      const k = (t - 0.9) / 0.1;
+      off = 0.12 * Math.sin(Math.PI * k);
+      out.flap = 1 - smooth((k - 0.6) / 0.4);
+      out.spread = 0.8 * (1 - k);
+      pitch = -0.35 * Math.sin(Math.PI * k);
+    }
+    out.pos[1] = lerp(y0, y1, e) + off;
+    out.pitch = pitch;
+    out.roll = 0.22 * Math.sin(2 * Math.PI * t) * smooth((t - 0.25) / 0.1) * (1 - smooth((t - 0.6) / 0.1));
+    out.rotors = 0;
+  } else if (kind === 'apparate') {
+    // a quantum jump: they shimmer, twist and shrink to nothing where they are, and pop out of
+    // nothing where they are going, with nothing in between
+    const gone = t >= 0.5;
+    const [px, py, pz] = gone ? to.pos : from.pos;
+    out.pos = [px, py, pz];
+    const vanish = smooth((t - 0.16) / 0.2);
+    const appear = smooth((t - 0.62) / 0.2);
+    const pop = 1 + 0.18 * Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.76) / 0.16)));
+    const k = gone ? appear * (t > 0.76 ? pop : 1) : 1 - vanish;
+    out.scale = Math.max(0, k) * (gone ? to.scale : from.scale);
+    out.yaw = gone ? to.yaw - 3 * Math.PI * (1 - appear) : from.yaw + 3 * Math.PI * vanish;
+    out.spook = Math.max(Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.06) / 0.36))), Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.56) / 0.36))));
+    out.rotors = 0;
   } else if (kind === 'glide') {
     out.pos[1] += (2.0 + lift) * arc;
     out.flap = t < 0.85 ? 1 : 1 - smooth((t - 0.85) / 0.15);

@@ -4,7 +4,7 @@
 // step sets the lab up through the same helpers as the guided tour (preset, controls, plots, camera),
 // so the visitor sees what the robot is talking about. The scripts are in robot_script.js.
 import * as THREE from 'three';
-import { LAB_ROBOT_FOR } from '../shared/lab_robots.js';
+import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
 import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
 import { ROBOT_GUIDES } from './robot_script.js';
@@ -319,6 +319,98 @@ export function jetThrust(u) {
   if (u < 0.22) return 1 - smooth((u - 0.12) / 0.1);
   if (u > 0.8) return smooth((u - 0.8) / 0.2);
   return 0;
+}
+
+/**
+ * The sparkle of a quantum jump at `pos` (world): a swirl of red and blue motes that spiral in (as
+ * they vanish) or burst out (as they appear), a ring that snaps out, and a flash. set(k) poses it
+ * for k from 0 to 1 (0 and 1: nothing to see); `inward` makes the swirl collapse instead of burst.
+ */
+export function quantumSparkle(pos, size = 1, inward = false) {
+  const g = new THREE.Group();
+  g.name = 'quantum-sparkle';
+  g.position.set(...pos);
+  const mat = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const motes = [];
+  const moteGeo = new THREE.SphereGeometry(0.035 * size, 6, 4);
+  const mats = [mat(0xff3a4a), mat(0x4a7bff), mat(0xc47bff), mat(0xe6f4ff)];
+  for (let i = 0; i < 36; i++) {
+    const m = new THREE.Mesh(moteGeo, mats[i % 4]);
+    m.userData = { a: (i / 36) * Math.PI * 2 * 3.7, r: (0.35 + 0.65 * ((i * 7) % 11) / 11) * size, y: (0.15 + 1.4 * ((i * 5) % 13) / 13) * size };
+    g.add(m);
+    motes.push(m);
+  }
+  const ringMat = mat(0xb48cff);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5 * size, 0.02 * size, 6, 40), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.05;
+  g.add(ring);
+  const flashMat = mat(0xffffff);
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.35 * size, 14, 10), flashMat);
+  flash.position.y = 0.8 * size;
+  g.add(flash);
+  g.userData.set = (k) => {
+    const on = k > 0 && k < 1;
+    g.visible = on;
+    if (!on) return;
+    const env = Math.sin(Math.PI * k);
+    const w = inward ? 1 - k : k;
+    for (const m of motes) {
+      const a = m.userData.a + (inward ? 1 : -1) * 6 * k;
+      const r = m.userData.r * (inward ? 1.6 * (1 - k) + 0.05 : 0.2 + 1.4 * k);
+      m.position.set(r * Math.cos(a), m.userData.y * (inward ? 0.4 + 0.6 * (1 - k) : 0.4 + 0.6 * k), r * Math.sin(a));
+    }
+    for (const mm of mats) mm.opacity = env;
+    ring.scale.setScalar(0.2 + 1.6 * w);
+    ringMat.opacity = env * (1 - w);
+    const f = Math.max(0, 1 - Math.abs(k - (inward ? 0.85 : 0.15)) / 0.12);
+    flash.scale.setScalar(0.3 + 1.2 * f);
+    flashMat.opacity = 0.8 * f;
+  };
+  g.userData.set(0);
+  return g;
+}
+
+/**
+ * Nyx's perch on the bench, Thunderbirds-style: at `spot` a hatch in the table top slides open and
+ * the perch rises out of the table on its post; set(u) poses it (0: closed and down; 1: up).
+ */
+export function perchLift(spot, mats = {}) {
+  const g = new THREE.Group();
+  g.name = 'perch-lift';
+  g.position.set(spot.x, 0, spot.z);
+  g.rotation.y = spot.yaw || 0;
+  g.scale.setScalar(spot.scale || 1);
+  const m = createRobotMaterials(mats);
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ color: 0x020305 }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.y = 0.003;
+  g.add(hole);
+  const doorMat = m.anodized;
+  const doors = [-1, 1].map((sx) => {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.02, 0.64), doorMat);
+    d.position.set(sx * 0.155, 0.012, 0);
+    d.userData.sx = sx;
+    g.add(d);
+    return d;
+  });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.012, 4, 4), m.stainless);
+  rim.rotation.set(Math.PI / 2, 0, Math.PI / 4);
+  rim.position.y = 0.006;
+  g.add(rim);
+  const perch = buildOwlPerch(new THREE.Group(), m);
+  g.add(perch);
+  g.userData.perch = perch;
+  g.userData.set = (u) => {
+    const k = Math.min(1, Math.max(0, u));
+    const open = smooth(k / 0.3);
+    for (const d of doors) d.position.x = d.userData.sx * (0.155 + 0.33 * open);
+    hole.visible = open > 0.01;
+    perch.position.y = -0.78 * (1 - smooth((k - 0.3) / 0.7));
+    perch.visible = k > 0.25;
+  };
+  g.userData.set(0);
+  return g;
 }
 
 /** Throw-away props of a journey (parachute, crane cables), as children of the robot. */
@@ -780,6 +872,19 @@ export function attach(lab) {
     state.props = travelProps(kind, state.robot.userData.height, state.robot.userData.backpack || null);
     state.robot.add(state.props);
     if (kind === 'thread') { state.cable = threadCable(kind, from, to, route); sceneApp.scene.add(state.cable); }
+    // a quantum jump leaves a sparkle where they vanish and one where they appear
+    if (kind === 'apparate') {
+      const sz = Math.max(0.6, Math.max(from.scale, to.scale));
+      state.fx = [quantumSparkle(from.pos, sz * (from.scale / Math.max(from.scale, to.scale)), true), quantumSparkle(to.pos, sz * (to.scale / Math.max(from.scale, to.scale)), false)];
+      for (const fx of state.fx) sceneApp.scene.add(fx);
+    }
+    // Nyx's perch rises out of the table for an arrival (it is already up for a departure); the
+    // robot's own perch stays on the dock
+    if (guide.robot === 'nightOwlBot') {
+      const spot = dir === 'in' ? state.spot : { x: from.pos[0], z: from.pos[2], yaw: from.yaw, scale: from.scale };
+      if (!state.perchLift) { state.perchLift = perchLift(spot, sceneApp.mats || {}); sceneApp.scene.add(state.perchLift); }
+      if (state.robot.userData.perch) state.robot.userData.perch.visible = false;
+    }
     state.phase = dir === 'in' ? 'travel-in' : 'travel-out';
   }
   function travelFrame(t) {
@@ -789,9 +894,25 @@ export function attach(lab) {
     const robot = state.robot;
     const rs = robot.userData.state;
     robot.position.fromArray(pose.pos);
-    robot.rotation.set(0, pose.yaw, pose.roll);
+    robot.rotation.set(pose.pitch || 0, pose.yaw, pose.roll, 'YXZ');
     robot.scale.setScalar(Math.max(0.001, pose.scale));
     rs.rotors = pose.rotors;
+    // Magnus rides his field lines, which reach down to the lower of the two surfaces of the journey
+    if ('lev' in rs) {
+      rs.lev = pose.lev || 0;
+      rs.levReach = Math.max(0, pose.pos[1] - Math.min(tr.from.pos[1], tr.to.pos[1])) / Math.max(0.05, pose.scale);
+    }
+    if ('spread' in rs) rs.spread = pose.spread || 0;
+    if (state.fx) {
+      const k = Math.min(1, Math.max(0, u));
+      state.fx[0].userData.set(k / 0.5);
+      state.fx[1].userData.set((k - 0.5) / 0.5);
+    }
+    if (state.perchLift) {
+      const k = Math.min(1, Math.max(0, u));
+      // up before the owl comes in to land; down once it has flown
+      state.perchLift.userData.set(tr.dir === 'in' ? (k - 0.2) / 0.5 : 1 - (k - 0.25) / 0.45);
+    }
     // jets (Freida's): a burst to lift off, and a burn to slow the last of the descent
     if ('thrust' in rs) rs.thrust = jetThrust(Math.min(1, Math.max(0, u)));
     if ('flap' in rs) rs.flap = pose.flap;
@@ -801,8 +922,11 @@ export function attach(lab) {
       if (tr.kind === 'parachute') state.props.scale.setScalar(Math.max(0.05, pose.canopy));
     }
     if (u >= 1) {
-      robot.rotation.set(0, tr.to.yaw, 0);
+      robot.rotation.set(0, tr.to.yaw, 0, 'YXZ');
       state.travel = null;
+      if (state.fx) { for (const fx of state.fx) { sceneApp.scene.remove(fx); disposeTree(fx); } state.fx = null; }
+      if ('lev' in rs) rs.lev = 0;
+      if ('spread' in rs) rs.spread = 0;
       if (tr.dir === 'in') land(t);
       else docked();
     }
@@ -845,7 +969,7 @@ export function attach(lab) {
     // the landing burn dies away just after touch-down
     if ('thrust' in rs) rs.thrust = Math.max(0, 1 - (t - state.landedAt) / 0.45);
     if (guide.entrance === 'thread') rs.walk = 0;
-    if (guide.entrance === 'glide') rs.flap = 0;
+    if (guide.entrance === 'glide' || guide.entrance === 'swoop') rs.flap = 0;
   }
   function docked() {
     clearProps();
@@ -854,6 +978,12 @@ export function attach(lab) {
     if ('flap' in rs) rs.flap = 0;
     rs.rotors = 0;
     if ('thrust' in rs) rs.thrust = 0;
+    if (state.perchLift) {   // its materials are the scene's own: only its geometry is let go
+      sceneApp.scene.remove(state.perchLift);
+      state.perchLift.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      state.perchLift = null;
+    }
+    if (state.robot.userData.perch) state.robot.userData.perch.visible = true;
     if (shelf) shelf.userData.dock(lab.key);
     state.robot = null;
     state.closed = null;

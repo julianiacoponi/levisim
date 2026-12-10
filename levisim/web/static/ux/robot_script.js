@@ -9,7 +9,8 @@
 //   spots      [{ x, z, yaw, scale }]: free places on the table, best first; the guide takes the
 //              first one that is still clear of the experiment when it arrives (robot.js)
 //   bio        one line for the character select of the robot dock
-//   entrance   'parachute' | 'crane' | 'jiggle' | 'thread' | 'tunnel' | 'glide': how it flies (on its
+//   entrance   'parachute' | 'crane' | 'jiggle' | 'maglev' | 'apparate' | 'swoop' (or the older 'thread',
+//              'tunnel', 'glide'): how it travels (on its
 //              rotors, see shared/robot_shelf.js travelPose) between the dock and the bench
 //   action     { kind, look?, line }: the robot's job on arrival, and what it says while doing it
 //   steps      { title, preset?, set?, cam?, plots?, say(telemetry, params), quip, tryIt?, pose?, holds? }
@@ -268,8 +269,8 @@ export const ROBOT_GUIDES = {
     bio: 'A horseshoe magnet on six optical-post legs, with a diamagnetic bead floating between his pole pieces and a compass for an eye.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
     spots: [{ x: 5, z: 0.75, yaw: 0.089, scale: 0.9 }, { x: 5.5, z: -0.5, yaw: -0.317, scale: 0.9 }, { x: 5, z: 1, yaw: 0.084, scale: 0.85 }],
-    entrance: 'thread',
-    hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over walking my own BNC cable: fifty ohms, and not one stray field.',
+    entrance: 'maglev',
+    hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over on my own field lines: no rotors, no wheels, just a little diamagnetism and a lot of confidence.',
     action: {
       kind: 'walk',
       look: [-1.45, 1.85, 0.85],
@@ -350,11 +351,11 @@ export const ROBOT_GUIDES = {
     name: 'Anti & Stokes',
     accent: '#b04dff',
     tagline: 'the sideband twins: Anti (red, cools) and Stokes (blue, squeezes)',
-    bio: 'Anti cools, Stokes squeezes: one body, two heads, and a chest bar that shows how entangled they are getting.',
+    bio: 'Anti (frosty, calm, low energy) cools; Stokes (on fire, melting, high energy) squeezes: one body, two heads, and a chest bar that shows how entangled they are getting.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 5, z: 1, yaw: -0.716, scale: 1.45 }, { x: 5.5, z: 0, yaw: 0.073, scale: 1.3 }, { x: 5, z: 2.25, yaw: -0.745, scale: 1 }],
-    entrance: 'tunnel',
-    hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We tunnelled in!” Anti: “We used the door. He just likes saying that.”',
+    spots: [{ x: 5, z: 1, yaw: 0.3, scale: 1.2 }, { x: 5, z: 0.5, yaw: 0.3, scale: 1.2 }, { x: 5, z: 2.25, yaw: -0.745, scale: 1 }],
+    entrance: 'apparate',
+    hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We jumped! Quantum jump! Gone there, here now!” Anti: “Spooky travel at a distance. Mind the frost; I’m the cold one.” Stokes: “And I’m the hot one. Sorry about the drips.”',
     action: {
       kind: 'tones',
       line: 'Stokes: “Ready?” Anti: “Ready.” Both: “Tones on!” Red from Anti, blue from Stokes, and our particle lights up in between.',
@@ -437,8 +438,8 @@ export const ROBOT_GUIDES = {
     bio: 'Night owl on an optical post, with bottle-beam eyes and SLM wings. Does her best work in the dark.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
     spots: [{ x: -5, z: 4.5, yaw: 0.8, scale: 1.15 }, { x: -5, z: 4, yaw: 0.8, scale: 1 }, { x: 5.25, z: 2, yaw: -0.755, scale: 1 }],
-    entrance: 'glide',
-    hello: 'Hoo’s there? Only me: Nyx, night owl. I glided in from the dark at the back of the room; it’s where I do my best work.',
+    entrance: 'swoop',
+    hello: 'Hoo’s there? Only me: Nyx, night owl. I swooped in from the dark at the back of the room, and the lab keeps a perch for me under the table. Very discreet. Very owl.',
     action: {
       kind: 'slm',
       look: [-3.55, 1.68, 1.15],

@@ -477,12 +477,17 @@ def test_each_robot_travels_in_its_own_way(placement_dir):
         canopy: samples.some(p => p.canopy > 0), canopyBeforeApex: samples.slice(0, 14).some(p => p.canopy > 0),
         cables: samples.slice(1, 40).every(p => p.cables), cable: samples.slice(1, 40).every(p => p.cable),
         jiggle: samples.slice(4, 37).every(p => p.jiggle > 0), walk: samples.slice(1, 40).every(p => p.walk), flap: samples.slice(1, 30).every(p => p.flap > 0.9),
-        rotors: samples.map(p => p.rotors) };
+        rotors: samples.map(p => p.rotors),
+        lev: samples.slice(2, 39).every(p => p.lev > 0.9),
+        onlyEnds: samples.every(p => dist(p.pos, from.pos) < 1e-9 || dist(p.pos, to.pos) < 1e-9),
+        spook: samples.some(p => p.spook > 0.5),
+        flapStart: samples.slice(1, 11).every(p => p.flap > 0.9), spreadMid: samples.slice(13, 24).every(p => p.spread > 0.9),
+        dive: samples.slice(26, 36).some(p => p.pitch > 0.3), flare: samples.slice(37, 40).some(p => p.pitch < -0.1) };
     }
     console.log(JSON.stringify(out));
     """, placement_dir)
     expected = {'free_space_tweezer': 'parachute', 'coherent_scattering_cavity': 'crane', 'paul_trap': 'jiggle',
-                'magnetic_trap': 'thread', 'two_tone_entanglement': 'tunnel', 'dark_focus_tweezer': 'glide'}
+                'magnetic_trap': 'maglev', 'two_tone_entanglement': 'apparate', 'dark_focus_tweezer': 'swoop'}
     for lab, r in res.items():
         assert r['kind'] == expected[lab] and r['startOk'] and r['endOk'] and 1.5 <= r['seconds'] <= 6, (lab, r)
     assert res['free_space_tweezer']['canopy'] and not res['free_space_tweezer']['canopyBeforeApex']
@@ -491,6 +496,9 @@ def test_each_robot_travels_in_its_own_way(placement_dir):
     assert res['paul_trap']['jiggle'] and res['paul_trap']['maxY'] > 3
     for lab, r in res.items():
         rotors = r['rotors']   # 41 samples over the journey
+        if r['kind'] in ('maglev', 'swoop', 'apparate'):
+            assert all(u == 0 for u in rotors), (lab, 'no rotors: field lines, wings or a quantum jump')
+            continue
         assert rotors[0] == 0 and rotors[-1] == 0, (lab, 'rotors folded at both ends')
         assert all(abs(u - 1) < 1e-9 for u in rotors[16:25]), (lab, 'rotors out and spinning in flight')
         if r['kind'] != 'crane':   # Ali's cables do the lifting and lowering: his rotors open only up high
@@ -501,9 +509,12 @@ def test_each_robot_travels_in_its_own_way(placement_dir):
     robot = _read('ux', 'robot.js')
     assert 'rs.rotors = pose.rotors;' in robot and robot.count('rs.rotors = 0;') >= 2   # in flight; landed and docked
     assert 'travelPose(tr.kind, tr.from, tr.to, u, tr.route)' in robot   # along the planned route
-    assert res['magnetic_trap']['cable'] and res['magnetic_trap']['walk'] and res['magnetic_trap']['maxY'] <= 3.0 + 1e-9
-    assert res['two_tone_entanglement']['minScale'] < 0.01
-    assert res['dark_focus_tweezer']['flap'] and res['dark_focus_tweezer']['maxY'] > 2
+    m = res['magnetic_trap']
+    assert m['lev'] and m['maxY'] > 1.5 and not m['walk']
+    a = res['two_tone_entanglement']
+    assert a['minScale'] < 0.01 and a['onlyEnds'] and a['spook']
+    n = res['dark_focus_tweezer']
+    assert n['maxY'] > 2 and n['flapStart'] and n['spreadMid'] and n['dive'] and n['flare']
 
 
 def test_opening_lines_move_only_when_the_visitor_says_so(placement_dir):
@@ -892,7 +903,7 @@ def test_journeys_go_round_what_is_in_the_way(placement_dir, lab):
     assert res['solids'] > 100
     for way, r in res['ways'].items():
         assert r['route']['clear'] and r['hits'] == [], (lab, way, r)
-    if lab != 'coherent_scattering_cavity':   # Ali's crane goes over everything anyway
+    if lab not in ('coherent_scattering_cavity', 'two_tone_entanglement'):   # Ali's crane goes over everything, and Anti & Stokes jump
         assert res['straight'] > 0, lab   # elsewhere the routes are needed
 
 
