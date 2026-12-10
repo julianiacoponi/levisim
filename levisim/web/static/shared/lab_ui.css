@@ -619,6 +619,13 @@ button.paper-key:hover { color: var(--kind, var(--accent)); }
 .papers-intro { margin: 0 0 8px; font-size: calc(11.5px * var(--ui-text, 1)); color: var(--muted); line-height: 1.45; }
 .papers-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .papers-group { margin-top: 12px; }
+.kind-group { --kind: #94a3b8; --kind-soft: rgba(148,163,184,0.16); --kind-ink: #cbd5e1; }
+.group-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.group-item { padding: 7px 9px; border: 1px solid var(--line, rgba(148,163,184,0.25)); border-radius: 8px; font-size: calc(11px * var(--ui-text, 1)); }
+.group-link { color: var(--accent, #7dd3fc); font-weight: 600; text-decoration: none; }
+.group-link:hover { text-decoration: underline; }
+.group-place { color: var(--muted); }
+.group-focus { color: var(--muted); margin-top: 2px; }
 .papers-group-title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: calc(11px * var(--ui-text, 1)); font-weight: 400; }
 .papers-group-blurb { color: var(--muted); }
 .paper-card {

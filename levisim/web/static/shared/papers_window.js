@@ -4,7 +4,7 @@
 // the paper inbox in the room (which sends the 'levisim:open-papers' event), from the Papers section
 // of the controls drawer, or from code: open(key) shows the window at one paper.
 import { createFloatWindow, raiseWindow } from './float_window.js';
-import { doiUrl, referencesByKind } from './references.js';
+import { doiUrl, groupsFor, referencesByKind } from './references.js';
 import { richHTML } from './rich_text.js';
 
 export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
@@ -18,7 +18,7 @@ function el(tag, className = '', text = '') {
 
 /** The id of a paper's entry in the page ("ref-pontin-2023"). */
 export function paperAnchor(key) {
-  return `ref-${String(key).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+  return `ref-${String(key).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 }
 
 /** A coloured chip naming a kind of paper (the colours are those of the lab's colour zones). */
@@ -60,6 +60,27 @@ export function paperEntry(paper, kindName) {
   }
   item.append(head, title, who, link, use, more);
   return item;
+}
+
+/** The research groups behind a lab's papers, each linking to the group's own page. */
+export function groupsSection(groups) {
+  const section = el('section', 'papers-group papers-groups');
+  section.id = 'pw-groups';
+  const h = el('h3', 'papers-group-title');
+  h.append(el('span', 'paper-kind kind-group', 'Groups'), el('span', 'papers-group-blurb', 'the labs doing this physics today'));
+  section.append(h);
+  const list = el('ul', 'group-list');
+  for (const g of groups) {
+    const li = el('li', 'group-item');
+    const a = el('a', 'group-link', g.name);
+    a.href = g.url;
+    a.target = '_blank';
+    a.rel = 'noopener';
+    li.append(a, el('span', 'group-place', ` · ${g.place}`), el('div', 'group-focus', g.focus));
+    list.append(li);
+  }
+  section.append(list);
+  return section;
 }
 
 /**
@@ -106,6 +127,8 @@ export function installPapersWindow(lab) {
     for (const paper of g.papers) section.append(paperEntry(paper, g.name));
     win.body.append(section);
   }
+  const labGroups = groupsFor(lab);
+  if (labGroups.length) win.body.append(groupsSection(labGroups));
 
   const open = (key = '') => {
     win.show();

@@ -30,6 +30,7 @@ def _references() -> list[dict]:
         for field in ('authors', 'title', 'journal', 'doi'):
             rec[field] = re.search(rf"{field}: '([^']+)'", block).group(1)
         rec['labs'] = re.findall(r"'([a-z_]+)'", re.search(r'labs: \[([^\]]*)\]', block).group(1))
+        rec['core'] = bool(re.search(r'\n\s*core: true,', block))
         records.append(rec)
     return records
 
@@ -88,10 +89,13 @@ def test_cards_cite_their_labs_papers_as_first_author_year():
     cards = _cards(_page())
     for lab, card in cards.items():
         cited = re.findall(r'<a class="paper kind-\w+" href="https://doi\.org/([^"]+)"[^>]*>([^<]+)</a>', card)
-        expected = [(r['doi'], r['key']) for r in refs if lab in r['labs']]
-        assert cited == expected, lab
-        for _, key in cited:
-            assert re.fullmatch(r"[A-Z][A-Za-z’' -]+ \d{4}", key)
+        # the card cites the papers its models are built on directly, then links to the rest
+        core = [r for r in refs if lab in r['labs'] and r['core']]
+        assert cited == [(r['doi'], r['key']) for r in core], lab
+        more = sum(1 for r in refs if lab in r['labs']) - len(core)
+        assert f'href="#papers"' in card and f'+{more} more' in card, lab
+    for r in refs:
+        assert re.fullmatch(r"[A-Z][^\W\d_]+(?:[-’' ][^\W\d_]+)* \d{4}", r['key']), r['key']
 
 
 def test_papers_section_lists_every_reference_in_full():
@@ -106,6 +110,15 @@ def test_papers_section_lists_every_reference_in_full():
         for field in ('key', 'authors', 'title', 'journal'):
             assert r[field] in text, (r['key'], field)
     assert section.count('<li id="ref-') == len(refs)
+
+
+def test_landing_page_links_the_research_groups():
+    page = _page()
+    section = re.search(r'<section class="refs groups" id="groups".*?</section>', page, flags=re.S).group(0)
+    links = re.findall(r'<li><a href="(https://[^"]+)" target="_blank" rel="noopener">', section)
+    assert len(links) >= 10
+    for site in ('ucloptomechanics.com', 'romeroisartgroup.com', 'univie.ac.at', 'ethz.ch', 'kcl.ac.uk', 'warwick.ac.uk'):
+        assert any(site in u for u in links), site
 
 
 def test_landing_page_has_no_prr_or_underscore_subscripts():
@@ -184,11 +197,11 @@ def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():
     section = re.search(r'<section class="refs" id="papers".*?</section>', page, flags=re.S).group(0)
     kinds = re.findall(r'<h3 class="ref-kind"><span class="paper-kind kind-(\w+)">', section)
     assert kinds == ['experiment', 'proposal', 'foundation']
-    # each card's paper chips are the lab's papers, each coloured by its kind
+    # each card's paper chips are the papers its models are built on, each coloured by its kind
     refs = _references()
     for lab, card in _cards(page).items():
         chips = re.findall(r'<a class="paper kind-(\w+)" href="https://doi.org/([^"]+)"', card)
-        assert sorted(doi for _, doi in chips) == sorted(r['doi'] for r in refs if lab in r['labs']), lab
+        assert sorted(doi for _, doi in chips) == sorted(r['doi'] for r in refs if lab in r['labs'] and r['core']), lab
 
 
 def test_paper_summaries_span_the_card_and_the_theme_button_has_the_labs_icons():
