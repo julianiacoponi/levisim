@@ -69,12 +69,12 @@ def test_each_lab_loads_every_tool_panel_through_its_handle(lab):
 
 
 def test_tools_box_shows_hides_and_minimises_the_panels():
-    """The Tools box has one toggle per panel and a minimise button; the choice is remembered"""
+    """The Tools box has one toggle per panel and a minimise button; each lab starts afresh"""
     loader = _read('ux', 'loader.js')
     assert "const box = el('section', 'ux-tools');" in loader
     assert "panel.classList.toggle('ux-off', !on);" in loader
     assert "dock().classList.toggle('minimised', Boolean(choice.minimised));" in loader
-    assert "window.localStorage.setItem(STORE_KEY, JSON.stringify(choice))" in loader
+    assert 'localStorage' not in loader
     # a hidden panel stops its sound, and the tour and palette leave the keyboard alone
     assert "attached[name].setOn(false)" in loader
     assert "root.classList.contains('ux-off') || root.closest('.ux-dock.minimised')" in _read('ux', 'tour.js')

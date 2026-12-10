@@ -75,19 +75,21 @@ def _script_summary():
     return _node(script)
 
 
-def test_robot_option_is_registered_and_off_by_default():
+def test_every_lab_opens_with_only_the_robot_shown():
     loader = _read('ux', 'loader.js')
     assert re.search(r"\brobot:\s+\{ title: 'Robot guide'", loader)
-    assert "import('./robot.js')" in loader and 'defaultShown: false' in loader
+    assert "import('./robot.js')" in loader and 'defaultShown: true' in loader
     assert 'export function attach(lab)' in _read('ux', 'robot.js')
-    # a visitor's remembered choice is kept; without one, the defaults leave the robot out
-    assert '(loadChoice() || { shown: defaultShown(), minimised: false })' in loader
+    # no remembered choice: each lab opens with the column open and the robot alone shown
+    assert '? { shown: defaultShown(), minimised: false }' in loader
+    assert 'localStorage' not in loader
     assert "attached[name].shown()" in loader and "attached[name].setOn(false)" in loader
+    # and the controls drawer open (not restored minimised)
+    assert 'DRAWER_MINIMISED_KEY' not in _read('shared', 'lab_common.js')
     if NODE is not None:
         shown = _node(f"import {{ defaultShown, UX_OPTIONS }} from {json.dumps(str(UX_DIR / 'loader.js'))};"
                       "console.log(JSON.stringify({ shown: defaultShown(), all: Object.keys(UX_OPTIONS) }));")
-        assert 'robot' in shown['all'] and 'robot' not in shown['shown']
-        assert set(shown['all']) - set(shown['shown']) == {'robot'}
+        assert shown['shown'] == ['robot'] and len(shown['all']) == 7
 
 
 @pytest.mark.skipif(NODE is None, reason='node is not installed')
