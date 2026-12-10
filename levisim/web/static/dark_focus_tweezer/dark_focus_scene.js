@@ -42,7 +42,7 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 import { bottleIntensityNorm } from './dark_focus_physics.js';
 
 export const DARK_FOCUS_BOOKMARKS = {
-  bench:   { pos: [0.35, 7.4, 15.2],  target: [0.15, 1.75, -0.80] },
+  bench:   { pos: [0.69, 9.94, 22.4],  target: [0.40, 1.75, -0.80] },
   focus:   { pos: [1.05, 2.38, 3.85], target: [0.0, 1.68, 1.15] },
   slm:     { pos: [-5.1, 3.10, 4.95], target: [-3.95, 1.72, 0.25] },
   monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
@@ -86,7 +86,7 @@ export class DarkFocusTweezerScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.0;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 30;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);

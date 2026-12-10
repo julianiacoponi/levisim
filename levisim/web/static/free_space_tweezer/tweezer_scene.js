@@ -39,7 +39,7 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWEEZER_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.20, 7.5, 15.2],  target: [0.25, 1.75, -0.95] },
+  bench:   { pos: [0.43, 10.03, 22.31], target: [0.50, 1.75, -0.95] },
   focus:   { pos: [0.95, 2.30, 4.15], target: [0.0, 1.68, 1.25] },
   monitor: { pos: [1.90, 4.13, 2.86], target: [2.45, 3.58, -4.30] },
   optics:  { pos: [-5.8, 3.6, 6.2],   target: [-3.2, 1.55, 1.15] },
@@ -83,7 +83,7 @@ export class FreeSpaceTweezerScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 30;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);

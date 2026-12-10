@@ -39,7 +39,7 @@ import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const CAVITY_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:    { pos: [0.35, 7.4, 15.2],   target: [0.15, 1.75, -0.80] },
+  bench:    { pos: [0.69, 9.94, 22.4],   target: [0.40, 1.75, -0.80] },
   focus:    { pos: [-1.15, 2.55, 5.15], target: [-1.65, 1.88, 0.85] },
   homodyne: { pos: [5.95, 3.65, 5.65],  target: [3.45, 1.80, 0.75] },
   monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
@@ -89,7 +89,7 @@ export class CoherentScatteringCavityScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 25;
+    this.controls.maxDistance = 30;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);
