@@ -688,6 +688,7 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
       go: g.menu.all().find(n => n.classList.contains('ux-dock-go')).textContent, flourish: flourishing() });
     const log = {};
     log.titles = regs.map(r => r.title);
+    log.dockTarget = regs.find(r => r.title === 'LEVIBOTS').object.name;
     log.cards = g.select.cards.map(c => ({ lab: c.dataset.lab, accent: c.style['--robot-accent'], text: c.children.map(n => n.textContent) }));
     regs.find(r => r.title === 'LEVIBOTS').onClick({});
     log.frameClick = { ...look(), flight: flights[flights.length - 1], view: dockView() };
@@ -706,6 +707,8 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     """, cwd=placement_dir)
     order = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']
     assert res['titles'][0] == 'LEVIBOTS' and sorted(res['titles'][1:]) == sorted(NEW_NAMES.values())
+    # of the dock itself only the LEVIBOTS sign takes a click (not the cabinet or its shelves)
+    assert res['dockTarget'] == 'dock-sign'
     assert [c['lab'] for c in res['cards']] == order
     for card in res['cards']:
         name, title, bio = card['text']

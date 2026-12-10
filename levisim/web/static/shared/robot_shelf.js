@@ -305,6 +305,8 @@ export function createRobotShelf(mats = {}) {
     for (const [key, slot] of Object.entries(slots)) slot.flourish = key === lab;
   };
   group.userData.frame = frameGroup;
+  /** the LEVIBOTS sign: with the robots, the only parts of the dock that take a click */
+  group.userData.sign = sign;
   group.userData.placeOf = (lab) => {
     const slot = slots[lab];
     group.updateMatrixWorld(true);
