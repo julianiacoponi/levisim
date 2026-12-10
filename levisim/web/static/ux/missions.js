@@ -3,6 +3,9 @@ import { MISSIONS } from './content.js';
 import { clickPreset, controlRange, dockPanel, el, onUpdate, setControl, telemetry } from './core.js';
 
 const STORE_KEY = 'levisim_ux_missions_v1';
+// a lab's missions are bronze, silver and gold, in order (shared/trophy_podium.js: MEDALS)
+export const MEDAL_NAMES = ['Bronze', 'Silver', 'Gold'];
+const medalName = (i) => MEDAL_NAMES[Math.min(MEDAL_NAMES.length - 1, i)];
 // each mission's title, for the plaque of its trophy on the podium above the whiteboard
 const TITLES_KEY = 'levisim_ux_mission_titles_v1';
 
@@ -16,7 +19,7 @@ export function attach(lab) {
   const tag = root.querySelector('.ux-panel-tag');
   const store = loadDone();
   const done = new Set(store[lab.key] || []);
-  const run = { index: -1, startValue: NaN, reached: false, hintShown: false, timer: null };
+  const run = { index: -1, startValue: NaN, reached: false, hintShown: false, timer: null, confirming: false };
 
   const list = el('div', 'ux-mission-list');
   const detail = el('div');
@@ -52,47 +55,98 @@ export function attach(lab) {
     return Math.min(1, Math.max(0, (f(value) - f(run.startValue)) / span));
   };
 
+  const medalTag = (i) => {
+    const name = medalName(i);
+    const tagEl = el('span', `ux-medal ux-medal-${name.toLowerCase()}`, name);
+    tagEl.title = `${name} mission: its trophy is ${name.toLowerCase()}`;
+    return tagEl;
+  };
+
   const renderList = () => {
     list.textContent = '';
     missions.forEach((m, i) => {
       const btn = el('button', 'ux-mission' + (i === run.index ? ' active' : ''));
       btn.type = 'button';
       const title = el('div', 'ux-mission-title');
-      title.append(el('span', 'ux-mission-tick', done.has(m.id) ? '✓' : ''), el('span', '', m.title));
+      title.append(el('span', 'ux-mission-tick', done.has(m.id) ? '✓' : ''), medalTag(i), el('span', '', m.title));
       btn.append(title);
-      if (i === run.index) btn.append(el('div', 'ux-mission-brief', m.brief));
+      if (i === run.index) btn.append(el('div', 'ux-mission-brief', `${medalName(i)} mission. ${m.brief}`));
       btn.addEventListener('click', () => start(i));
       list.appendChild(btn);
     });
     tag.textContent = `${done.size} of ${missions.length} done`;
   };
 
-  const renderDetail = () => {
-    detail.textContent = '';
+  /** Forgets every mission done in this lab, so that its trophies leave the podium. */
+  const resetAll = () => {
+    done.clear();
+    saveDone();
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('levisim:missions-reset', { detail: { lab: lab.key } }));
+    }
+  };
+
+  // the gauge and its text change with every update of the lab; the buttons are made once for each
+  // state of the mission, so that they stay under the pointer and take a click
+  const view = { gauge: null, fill: null, text: null, key: '' };
+  const updateGauge = (state) => {
     const m = missions[run.index];
+    if (!m || !view.fill) return;
+    view.fill.className = 'ux-gauge-fill' + (run.reached ? ' done' : '');
+    view.fill.style.width = `${Math.round(100 * (run.reached ? 1 : fraction(m, state.value)))}%`;
+    const text = m.show(state.value, state.tel) + (m.also ? `   [${m.alsoText}: ${state.extra ? 'yes' : 'no'}]` : '');
+    if (view.text.textContent !== text) view.text.textContent = text;
+  };
+
+  const renderDetail = (state = null) => {
+    const m = missions[run.index];
+    const key = `${run.index}|${run.reached}|${run.hintShown}|${run.confirming}`;
+    if (m && view.key === key && view.fill) { updateGauge(state || evaluate(m)); return; }
+    view.key = key;
+    detail.textContent = '';
     if (!m) {
-      detail.append(el('p', 'ux-note', 'Pick a mission. Each one starts from a preset and is solved with the controls on the right.'));
+      view.fill = null;
+      detail.append(el('p', 'ux-note', 'Pick a mission. Each one starts from a preset and is solved with the controls on the right. Bronze, silver and gold: each mission done puts a trophy on the podium above the whiteboard.'));
       return;
     }
-    const state = evaluate(m);
-    const gauge = el('div', 'ux-gauge');
-    const fill = el('div', 'ux-gauge-fill' + (run.reached ? ' done' : ''));
-    fill.style.width = `${Math.round(100 * (run.reached ? 1 : fraction(m, state.value)))}%`;
-    gauge.appendChild(fill);
-    const text = el('div', 'ux-gauge-text', m.show(state.value, state.tel) + (m.also ? `   [${m.alsoText}: ${state.extra ? 'yes' : 'no'}]` : ''));
+    view.gauge = el('div', 'ux-gauge');
+    view.fill = el('div', 'ux-gauge-fill');
+    view.gauge.appendChild(view.fill);
+    view.text = el('div', 'ux-gauge-text', '');
     const row = el('div', 'ux-row');
     row.style.marginTop = '8px';
     const restart = el('button', 'ux-btn', 'Restart');
     const hint = el('button', 'ux-btn', 'Hint');
     const show = el('button', 'ux-btn', 'Show me');
     for (const b of [restart, hint, show]) b.type = 'button';
-    restart.addEventListener('click', () => start(run.index));
+    restart.title = done.size ? 'Start again: every mission of this lab, and its trophies, are reset' : 'Start this mission again';
+    // with trophies won, Restart resets the missions and the trophies, after a warning
+    restart.addEventListener('click', () => {
+      if (done.size) { run.confirming = true; renderDetail(); }
+      else start(run.index);
+    });
     hint.addEventListener('click', () => { run.hintShown = true; renderDetail(); });
     show.addEventListener('click', () => showSolution());
     row.append(restart, hint, show);
-    detail.append(gauge, text, row);
+    detail.append(view.gauge, view.text, row);
+    if (run.confirming) {
+      const box = el('div', 'ux-confirm');
+      box.setAttribute('role', 'alertdialog');
+      box.append(el('div', 'ux-confirm-text', `Are you sure you want to reset? Your trophies will be removed (${done.size} in this lab), and every mission here starts again.`));
+      const yes = el('button', 'ux-btn ux-btn-danger', 'Reset missions and trophies');
+      const no = el('button', 'ux-btn', 'Cancel');
+      yes.type = 'button';
+      no.type = 'button';
+      yes.addEventListener('click', () => { run.confirming = false; resetAll(); start(run.index); });
+      no.addEventListener('click', () => { run.confirming = false; renderDetail(); });
+      const r2 = el('div', 'ux-row');
+      r2.append(yes, no);
+      box.append(r2);
+      detail.append(box);
+    }
     if (run.hintShown && !run.reached) detail.append(el('div', 'ux-hint', m.hint));
-    if (run.reached) detail.append(el('div', 'ux-debrief', m.debrief));
+    if (run.reached) detail.append(el('div', 'ux-debrief', `${medalName(run.index)} trophy won. ${m.debrief}`));
+    updateGauge(state || evaluate(m));
   };
 
   const check = () => {
@@ -114,7 +168,7 @@ export function attach(lab) {
       }
       renderList();
     }
-    renderDetail();
+    renderDetail(state);
     return state;
   };
 
@@ -124,6 +178,8 @@ export function attach(lab) {
     run.index = index;
     run.reached = false;
     run.hintShown = false;
+    run.confirming = false;
+    view.key = '';
     if (m.start && m.start.preset) clickPreset(m.start.preset);
     for (const [id, value] of (m.start && m.start.set) || []) setControl(id, value);
     run.startValue = m.metric(telemetry(lab), lab.state.params);
@@ -156,5 +212,5 @@ export function attach(lab) {
   onUpdate(lab, check);
   renderList();
   renderDetail();
-  return { missions, run, done, start, check, showSolution, evaluate };
+  return { missions, run, done, start, check, showSolution, evaluate, resetAll };
 }

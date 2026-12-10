@@ -820,8 +820,19 @@ export function referencesFor(lab = '') {
 /** The papers of a lab in groups by kind: [{ kind, name, blurb, papers }], empty groups left out. */
 export function referencesByKind(lab = '') {
   const refs = referencesFor(lab);
-  return KINDS.map(k => ({ kind: k.id, name: k.name, blurb: k.blurb, papers: refs.filter(r => r.kind === k.id) }))
+  return KINDS.map(k => ({ kind: k.id, name: k.name, blurb: k.blurb, papers: byYear(refs.filter(r => r.kind === k.id)) }))
     .filter(g => g.papers.length);
+}
+
+/** The year of a paper (from its key, "Delić 2020"). */
+export function paperYear(r) {
+  const m = /(\d{4})\s*$/.exec(r.key);
+  return m ? Number(m[1]) : 0;
+}
+
+/** Papers in the order of a timeline: oldest first, and by key within a year. */
+export function byYear(papers) {
+  return papers.slice().sort((a, b) => paperYear(a) - paperYear(b) || a.key.localeCompare(b.key));
 }
 
 /** The papers a lab's models are built on directly (`core`), for its card on the landing page. */

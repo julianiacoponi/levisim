@@ -195,8 +195,14 @@ def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():
     page = _page()
     assert 'cited in the labs as First Author Year' not in page
     section = re.search(r'<section class="refs" id="papers".*?</section>', page, flags=re.S).group(0)
-    kinds = re.findall(r'<h3 class="ref-kind"><span class="paper-kind kind-(\w+)">', section)
+    kinds = re.findall(r'<details class="ref-group kind-(\w+)" open>\s*<summary class="ref-kind"><span class="paper-kind kind-\1">', section)
     assert kinds == ['experiment', 'proposal', 'foundation']
+    # each kind is a timeline, oldest first, with each year marked once
+    for kind in kinds:
+        part = re.search(rf'<ol class="reflist timeline kind-{kind}">(.*?)</ol>', section, flags=re.S).group(1)
+        years = [int(y) for y in re.findall(r'data-year="(\d{4})"', part)]
+        assert years == sorted(years)
+        assert re.findall(r'<span class="tl-year" aria-hidden="true">(\d{4})</span>', part) == [str(y) for y in sorted(set(years))]
     # each card's paper chips are the papers its models are built on, each coloured by its kind
     refs = _references()
     for lab, card in _cards(page).items():

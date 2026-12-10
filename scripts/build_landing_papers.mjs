@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const stat = path.join(root, 'levisim/web/static');
 const refs = await import(pathToFileURL(path.join(stat, 'shared/references.js')));
 const { richHTML } = await import(pathToFileURL(path.join(stat, 'shared/rich_text.js')));
-const { KINDS, REFERENCES, GROUPS, coreReferencesFor, referencesFor, doiUrl } = refs;
+const { KINDS, REFERENCES, GROUPS, byYear, coreReferencesFor, paperYear, referencesFor, doiUrl } = refs;
 
 const LABS = [
   ['free_space_tweezer', 'Free-space optical tweezer'],
@@ -35,12 +35,13 @@ function cardPapers(lab) {
   return `<div class="papers" aria-label="Papers">${core.map(chip).join('')}${tail}</div>`;
 }
 
-function entry(r) {
+function entry(r, newYear) {
   const labs = r.labs.map(l => `<a class="lab-chip" href="./${l}/">${esc(labName[l])}</a>`).join('');
   const text = r.abstract
     ? `<summary>Abstract</summary><p>${esc(r.abstract)}</p><p class="lic">Abstract from the published paper, <a href="${r.licence.url}" target="_blank" rel="noopener">${esc(r.licence.name)}</a>.</p>`
     : `<summary>Summary</summary><p>${esc(r.summary)}</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p>`;
-  return `        <li id="${anchor(r.key)}">
+  const y = paperYear(r);
+  return `        <li id="${anchor(r.key)}" data-year="${y}"${newYear ? ' class="new-year"' : ''}>${newYear ? `<span class="tl-year" aria-hidden="true">${y}</span>` : ''}
           <span class="key">${esc(r.key)}</span>
           <span class="cite">${esc(r.authors)}, “${esc(r.title)}”, <i>${esc(r.journal)}</i>.
           <a href="${doiUrl(r.doi)}" target="_blank" rel="noopener">${doiUrl(r.doi)}</a></span>
@@ -54,14 +55,18 @@ function papersSection() {
   const note = KINDS.map(k => `<span class="paper-kind kind-${k.id}">${k.name}</span> ${k.blurb}.`).join(' ');
   let html = `    <section class="refs" id="papers" aria-labelledby="papers-title">
       <h2 id="papers-title">Papers</h2>
-      <p class="note">${note}</p>
+      <p class="note">${note} Click a kind to fold its papers away; each kind runs as a timeline, oldest first.</p>
 `;
+  // each kind folds away under its chip (a <details>), its papers a timeline, oldest first
   for (const k of KINDS) {
-    const list = REFERENCES.filter(r => r.kind === k.id);
+    const list = byYear(REFERENCES.filter(r => r.kind === k.id));
     if (!list.length) continue;
-    html += `      <h3 class="ref-kind"><span class="paper-kind kind-${k.id}">${k.name}</span></h3>
-      <ol class="reflist kind-${k.id}">
-${list.map(entry).join('')}      </ol>
+    const ys = list.map(paperYear);
+    html += `      <details class="ref-group kind-${k.id}" open>
+      <summary class="ref-kind"><span class="paper-kind kind-${k.id}">${k.name}</span> <span class="ref-count">${list.length} papers · ${Math.min(...ys)}–${Math.max(...ys)}</span></summary>
+      <ol class="reflist timeline kind-${k.id}">
+${list.map((r, i) => entry(r, i === 0 || paperYear(list[i - 1]) !== paperYear(r))).join('')}      </ol>
+      </details>
 `;
   }
   html += `    </section>

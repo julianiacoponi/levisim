@@ -105,8 +105,22 @@ from 1.0.0 the public API is stable within a major version).
   time-trace plot over its whole duration and then stays frozen on it until 'Resume live trace'.
 - Web labs: the levisim logo heads the toolbar, and the descriptors under a lab's name link to where
   the documentation explains them, or to the paper they cite.
+- Web labs: the levibots live in a hangar of twelve bays (six to spare) in the laser-enclosure frame
+  at the back on the right, and every lab opens on an overview from above and to the left of the
+  table that takes it in; the first robot of a visit is watched flying from it before the view comes
+  down to the bench (Go to ▸ Overview goes back). The character select is now a foreground over the
+  lab, which goes out of focus, with the spotlight coming down from the ceiling.
+- Web labs: missions are bronze, silver and gold, and their trophies are made of the medal's metal,
+  with a cup in the lab's own colour and handles that float beside it on a crackle of current.
+  Restart now works (its buttons were rebuilt on every update and missed clicks); with trophies won
+  it asks before it resets the lab's missions and takes the trophies off the podium.
+- Web labs: the papers fold away by kind with a click on the kind's chip, and each kind runs as a
+  timeline, oldest first, on the landing page, in the controls drawer and in the papers window.
 
 ### Changed
+- Web labs: 'Physics: …' has an island of its own in the middle of the toolbar; the title at its top
+  left is plain text again (no logo, no link); Nyx, picked in the character select, beats its wings
+  and turns its head right round and back on a perch that stays still.
 - Web labs: Anti and Stokes have their red and blue heads back (with the frost and the fire), each
   head names itself under the pointer, and their lines in a speech bubble are in their colours; the
   levibots are written in lower case everywhere; the stickers end each robot's name with levisim's

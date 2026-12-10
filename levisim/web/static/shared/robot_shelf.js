@@ -1,11 +1,10 @@
 /**
- * The robot shelf: a free-standing dock, levibots, in the right-hand corner of the lab room where
- * the six lab robots (shared/lab_robots.js) stand when they are not guiding, two to a tier. It is in every lab
- * whenever the page is open; the Robot guide (ux/robot.js) takes the lab's own robot from it and
- * puts it back. Its place was chosen with ray tests from the bench camera of every lab (see
- * tests/test_web_robot_guides.py): in the band of the room between the right-hand edge of the
- * monitor and the right-hand edge of the view, behind the table, clear of the gas cylinder and the
- * vacuum cart, so that it hides nothing of the experiment and every robot on it can be seen.
+ * The levibots hangar: a big dock of bays in the laser-enclosure frame in the right-hand back corner
+ * of the lab room, where the lab robots (shared/lab_robots.js) stand when they are not guiding, with
+ * bays to spare for more robots. It is in every lab whenever the page is open; the Robot guide
+ * (ux/robot.js) takes the lab's own robot from it and puts it back. It is in sight from the lab's
+ * opening view (OVERVIEW_CAMERA), from above and to the left of the table, and the character
+ * select looks at it (dockView).
  *
  * Small robots seen from across the room do not need a hundred separate meshes each: the parts of
  * a robot that never move are merged into one mesh per material (bakeStaticParts), which keeps the
@@ -40,47 +39,57 @@ export const ACCENTS = {
   spiderBot: 0x3dff7a, twinToneBot: 0xb04dff, nightOwlBot: 0xff4d6d,
 };
 
-// The shelf stands on the floor, turned to face the bench camera.
+/**
+ * The view a lab opens on: from above and to the left of the table, far enough back to take in the
+ * whole bench and, in the distance on the right, the levibots hangar. Reset view goes to the bench.
+ */
+export const OVERVIEW_CAMERA = { pos: [-13.0, 14.0, 20.0], target: [7.6, 0.3, -6.0] };
+
+// The hangar stands on the floor in the laser-enclosure frame at the back on the right (where the
+// background optical table was), turned a little towards the room.
 const FLOOR_Y = -4.2;
-const CENTRE = [8.4, -8.6];
+const CENTRE = [18.0, -9.35];
 export const SHELF = {
   centre: CENTRE,
-  yaw: Math.atan2(BENCH_CAMERA.pos[0] - CENTRE[0], BENCH_CAMERA.pos[2] - CENTRE[1]),
-  width: 2.5,              // outer width
-  depth: 0.85,
+  yaw: -0.2,
+  columns: 4,              // bays across each tier
+  columnWidth: 1.45,
+  width: 4 * 1.45 + 0.3,   // outer width
+  depth: 0.95,
   tiers: [-0.2, 1.7, 3.6], // heights of the three tier surfaces
   top: 5.5,
-  slotWidth: 1.13,         // most width and height a robot may take on its tier
+  slotWidth: 1.13,         // most width and height a robot may take in its bay
   slotHeight: 1.78,
   scaleCap: 1.0,           // and the most it is scaled to
 };
 
 /**
- * The camera of the character select: { pos, target } from which the dock, from just below its
- * lowest tier to the top of its sign, fills the upper part of a 34° view, the lower part being left
- * to the menu's cards. The camera stands off to the right of the dock's front, beyond the table's
- * right-hand edge, from where nothing of any lab's bench is between it and the robots (checked in
- * tests/test_web_robot_guides.py).
+ * The camera of the character select: { pos, target }, in front of the hangar and a little to its
+ * left, looking at the bays, which are behind the turntable of the select, out of focus.
  */
-export function dockView({ distance = 16, turn = 0.4, rise = 2 } = {}) {
+export function dockView({ distance = 14.5, turn = -0.15, rise = 0.5 } = {}) {
   const [cx, cz] = SHELF.centre;
   const low = SHELF.tiers[0] - 0.4;
-  const high = SHELF.top + 0.55;   // the sign
+  const high = SHELF.top + 0.9;   // the sign
   const midY = (low + high) / 2;
-  const half = Math.tan((17 * Math.PI) / 180) * distance;   // half the height of the view there
   const a = SHELF.yaw + turn;
-  return { pos: [cx + distance * Math.sin(a), midY + rise, cz + distance * Math.cos(a)], target: [cx, midY - 0.24 * half, cz] };
+  return { pos: [cx + distance * Math.sin(a), midY + rise, cz + distance * Math.cos(a)], target: [cx, midY, cz] };
 }
 
-/** Where each lab's robot stands: [tier, side], side -1 on the left and +1 on the right */
+/** Where each lab's robot stands: [tier, bay], bays counted from the left; the rest are free */
 export const SHELF_SLOTS = {
-  free_space_tweezer: [2, -1],
+  free_space_tweezer: [2, 0],
   coherent_scattering_cavity: [2, 1],
-  paul_trap: [1, -1],
-  magnetic_trap: [1, 1],
-  two_tone_entanglement: [0, -1],
-  dark_focus_tweezer: [0, 1],
+  paul_trap: [2, 2],
+  magnetic_trap: [2, 3],
+  two_tone_entanglement: [1, 1],
+  dark_focus_tweezer: [1, 2],
 };
+
+/** The x of a bay's centre, in the hangar's frame */
+export function bayX(bay) {
+  return (bay - (SHELF.columns - 1) / 2) * SHELF.columnWidth;
+}
 
 /**
  * What clicking a robot on the shelf offers, from the lab `here`: for the lab's own robot a call to
@@ -203,6 +212,12 @@ function signTexture() {
   return tex;
 }
 
+/** An owl's look behind: 0 to 1 (half a turn) and back over u = 0 to 1, holding at the back */
+export function owlTurn(u) {
+  const sm = (v) => { const x = Math.min(1, Math.max(0, v)); return x * x * (3 - 2 * x); };
+  return u < 0.3 ? sm(u / 0.3) : u < 0.7 ? 1 : sm((1 - u) / 0.3);
+}
+
 /**
  * Builds the shelf with every lab's robot on it. `mats` are the lab's optics materials (the robots
  * use them too). Returns a group whose userData has:
@@ -232,28 +247,42 @@ export function createRobotShelf(mats = {}) {
   const addFrame = addTo(frameGroup);
   const add = addTo(group);
 
-  // a closed cabinet below the first tier (out of sight behind the table), posts and boards above
+  // a closed cabinet below the first tier, then posts at the ends and between the bays, a back
+  // panel and the tier boards above; strip lights under each board light the bay below
   const base = -FLOOR_Y + SHELF.tiers[0] - 0.06;
   addFrame(new THREE.BoxGeometry(W, base, D), frame, 0, base / 2, 0);
-  for (const s of [-1, 1]) addFrame(new THREE.BoxGeometry(0.03, base - 0.3, 0.02), board, s * W / 4, base / 2, D / 2 + 0.01);
-  for (const s of [-1, 1]) addFrame(new THREE.BoxGeometry(0.06, 0.22, 0.05), brass, s * 0.12, base * 0.62, D / 2 + 0.03);
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    addFrame(new THREE.CylinderGeometry(0.045, 0.045, top - base, 10), post, sx * (W / 2 - 0.06), (top + base) / 2, sz * (D / 2 - 0.06));
+  for (let c = 0; c < SHELF.columns; c++) addFrame(new THREE.BoxGeometry(0.03, base - 0.3, 0.02), board, bayX(c), base / 2, D / 2 + 0.01);
+  for (let c = 0; c <= SHELF.columns; c++) {
+    const x = (c - SHELF.columns / 2) * SHELF.columnWidth;
+    const r = c === 0 || c === SHELF.columns ? 0.055 : 0.03;
+    for (const sz of [-1, 1]) addFrame(new THREE.CylinderGeometry(r, r, top - base, 8), post, x, (top + base) / 2, sz * (D / 2 - 0.06));
   }
   addFrame(new THREE.BoxGeometry(W, top - base, 0.03), frame, 0, (top + base) / 2, -D / 2 + 0.015);
   for (const y of [...SHELF.tiers.slice(1), SHELF.top]) addFrame(new THREE.BoxGeometry(W, 0.07, D), board, 0, y - FLOOR_Y - 0.035, 0);
   addFrame(new THREE.BoxGeometry(W, 0.07, D), board, 0, base + 0.035, 0);
+  const strip = new THREE.MeshBasicMaterial({ color: 0xbfe3ff });
+  for (const y of [...SHELF.tiers.slice(1), SHELF.top]) addFrame(new THREE.BoxGeometry(W - 0.3, 0.02, 0.05), strip, 0, y - FLOOR_Y - 0.08, D / 2 - 0.12);
 
   // the sign on top
   const signTex = signTexture();
   const signMat = new THREE.MeshStandardMaterial({ color: signTex ? 0xffffff : 0x0b1018, map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: signTex ? 0.55 : 0, roughness: 0.6 });
   // the name on the front face only (+z, the dock's front): the back, edges and top are plain
-  const sign = addFrame(new THREE.BoxGeometry(W * 0.9, W * 0.9 * 48 / 256 * 1.15, 0.05), [frame, frame, frame, frame, signMat, frame], 0, top + 0.06 + W * 0.9 * 48 / 256 * 0.575, D / 2 - 0.1);
+  const signW = 3.4, signH = signW * 110 / 512;
+  const sign = addFrame(new THREE.BoxGeometry(signW, signH, 0.05), [frame, frame, frame, frame, signMat, frame], 0, top + 0.06 + signH / 2, D / 2 - 0.1);
   sign.name = 'dock-sign';
+
+  // the bays to spare: a dim pad each, for the robots still to come
+  const taken = new Set(Object.values(SHELF_SLOTS).map(([t, c]) => `${t}:${c}`));
+  const spareMat = new THREE.MeshStandardMaterial({ color: 0x0c1118, emissive: 0x4a5568, emissiveIntensity: 0.18, roughness: 0.5 });
+  const spareGeo = new THREE.CylinderGeometry(0.4, 0.42, 0.025, 20);
+  for (let t = 0; t < SHELF.tiers.length; t++) for (let c = 0; c < SHELF.columns; c++) {
+    if (taken.has(`${t}:${c}`)) continue;
+    addFrame(spareGeo, spareMat, bayX(c), SHELF.tiers[t] - FLOOR_Y + 0.012, 0.04).name = 'dock-spare-bay';
+  }
 
   const slots = {};
   const tmp = new THREE.Box3();
-  for (const [lab, [tier, side]] of Object.entries(SHELF_SLOTS)) {
+  for (const [lab, [tier, bay]] of Object.entries(SHELF_SLOTS)) {
     const key = LAB_ROBOT_FOR[lab];
     const robot = LAB_ROBOTS[key](mats);
     const baked = bakeStaticParts(robot);
@@ -263,7 +292,7 @@ export function createRobotShelf(mats = {}) {
     const h = tmp.max.y - tmp.min.y;
     const scale = Math.min(SHELF.scaleCap, SHELF.slotWidth / w, SHELF.slotHeight / h);
     const y = SHELF.tiers[tier] - FLOOR_Y;
-    const x = side * W / 4;
+    const x = bayX(bay);
     // the robot's own origin, set so that its footprint is centred on its place
     const anchor = new THREE.Group();
     anchor.position.set(x - scale * (tmp.min.x + tmp.max.x) / 2, y, -scale * (tmp.min.z + tmp.max.z) / 2 + 0.04);
@@ -292,13 +321,27 @@ export function createRobotShelf(mats = {}) {
       // an empty place breathes in its robot's colour, waiting for it to come back
       slot.pad.material.emissiveIntensity = slot.docked ? 0.15 : 0.5 + 0.4 * Math.sin(3 * t);
       if (slot.docked) {
-        slot.robot.userData.tick(t + 1.7 * k);
-        // the robot picked in the character select shows off: a hop and a little twirl
         const f = slot.flourish ? 1 : 0;
         slot.flourishLevel = (slot.flourishLevel || 0) + (f - (slot.flourishLevel || 0)) * 0.15;
         const level = slot.flourishLevel;
-        slot.robot.position.y = level * 0.18 * Math.abs(Math.sin(5.5 * t)) / slot.scale;
-        slot.robot.rotation.y = level * 0.45 * Math.sin(2.6 * t);
+        if (slot.key === 'nightOwlBot') {
+          // Nyx, picked, stays on the perch: a short beat of the wings, then the head turns right
+          // round, as an owl's does, and back, every few seconds
+          const rs = slot.robot.userData.state;
+          if (slot.flourish && slot.flourishT0 == null) slot.flourishT0 = t;
+          if (!slot.flourish) slot.flourishT0 = null;
+          const p = slot.flourishT0 == null ? -1 : (t - slot.flourishT0) % 3.6;
+          rs.flap = p >= 0 && p < 0.8 ? Math.sin(Math.PI * p / 0.8) : 0;
+          rs.turn = p >= 1.0 && p < 3.0 ? Math.PI * owlTurn((p - 1.0) / 2.0) : 0;
+          slot.robot.userData.tick(t + 1.7 * k);
+          slot.robot.position.y = 0;
+          slot.robot.rotation.y = 0;
+        } else {
+          slot.robot.userData.tick(t + 1.7 * k);
+          // the robot picked in the character select shows off: a hop and a little twirl
+          slot.robot.position.y = level * 0.18 * Math.abs(Math.sin(5.5 * t)) / slot.scale;
+          slot.robot.rotation.y = level * 0.45 * Math.sin(2.6 * t);
+        }
         slot.ring.visible = slot.flourish || slot.hovered || false;
       }
     }

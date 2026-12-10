@@ -11,7 +11,8 @@ import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
 import { REFERENCES, doiUrl, referencesByKind } from './references.js';
-import { installPapersWindow, kindChip } from './papers_window.js';
+import { OVERVIEW_CAMERA } from './robot_shelf.js';
+import { appendTimeline, installPapersWindow, kindChip, makeCollapsible } from './papers_window.js';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
@@ -68,34 +69,11 @@ export function brandLink(term) {
 }
 
 /**
- * The top left of the toolbar: the levisim logo (light or dark with the theme) in place of the word,
- * linking to the docs, and each descriptor under the lab's title a link to where the docs explain it
- * or to the paper it cites.
+ * Under the lab's title at the top left of the toolbar (which stays plain text): each descriptor a
+ * link to where the docs explain it, or to the paper it cites.
  */
 export function installBrandLinks(root = document) {
-  const title = root.querySelector('.topbar .brand-title');
   const sub = root.querySelector('.topbar .brand-sub');
-  if (title && !title.querySelector('.brand-logo') && /^levisim\s*·\s*/.test(title.textContent)) {
-    const rest = title.textContent.replace(/^levisim\s*·\s*/, '');
-    const logo = document.createElement('a');
-    logo.className = 'brand-logo';
-    logo.href = DOCS_URL;
-    logo.target = '_blank';
-    logo.rel = 'noopener';
-    logo.title = 'levisim: the documentation';
-    for (const k of ['dark', 'light']) {
-      const img = document.createElement('img');
-      img.className = `brand-logo-${k}`;
-      img.src = `../brand/levisim_logo_${k}.svg`;
-      img.alt = k === 'dark' ? 'levisim' : '';
-      logo.appendChild(img);
-    }
-    const name = document.createElement('span');
-    name.className = 'brand-lab';
-    name.textContent = rest;
-    title.textContent = '';
-    title.append(logo, name);
-  }
   if (sub && !sub.querySelector('a')) {
     const parts = sub.textContent.split(/\s*·\s*/);
     sub.textContent = '';
@@ -606,15 +584,17 @@ export function installReferences(lab = currentLabKey(), papers = null) {
     section.appendChild(read);
   }
   for (const g of groups) {
+    // each kind folds away under its chip (a click on the chip's row), and lists its papers as a timeline
+    const part = document.createElement('div');
+    part.className = `papers-kind-part kind-${g.kind}`;
     const head = document.createElement('div');
     head.className = 'papers-kind-head';
     const chip = kindChip(g.kind, g.name);
     chip.title = g.blurb;
     head.appendChild(chip);
-    section.appendChild(head);
     const list = document.createElement('ol');
     list.className = `papers-list kind-${g.kind}`;
-    for (const r of g.papers) {
+    appendTimeline(list, g.papers, (r) => {
       const li = document.createElement('li');
       const key = document.createElement(papers ? 'button' : 'span');
       key.className = 'paper-key';
@@ -637,9 +617,11 @@ export function installReferences(lab = currentLabKey(), papers = null) {
       link.rel = 'noopener';
       link.textContent = `doi:${r.doi}`;
       li.append(key, what, where, link);
-      list.appendChild(li);
-    }
-    section.appendChild(list);
+      return li;
+    });
+    part.append(head, list);
+    makeCollapsible(part, head, g.papers);
+    section.appendChild(part);
   }
   body.appendChild(section);
   return section;
@@ -679,6 +661,31 @@ export function groupToolbarByZone(root = document) {
       clusters[cls].box.appendChild(el);
     }
   }
+  // where the physics is computed gets an island of its own, between the title's and the panels'
+  const badge = document.getElementById('engine-badge');
+  if (badge && groups.length > 1) {
+    const island = document.createElement('div');
+    island.className = 'topbar-group topbar-physics';
+    island.appendChild(badge);
+    groups[0].after(island);
+  }
+}
+
+/** Puts the camera on the opening overview of the lab, and adds 'Overview' to the Go to menu. */
+export function openOnOverview(sceneApp) {
+  if (!sceneApp || !sceneApp.camera) return false;
+  registerPlace({
+    id: 'overview', label: 'Overview: the lab and the levibots hangar', order: 1, view: OVERVIEW_CAMERA,
+  });
+  const params = typeof window !== 'undefined' && window.location ? new URLSearchParams(window.location.search || '') : null;
+  if (params && params.get('view') === 'bench') return false;
+  sceneApp.camera.position.fromArray(OVERVIEW_CAMERA.pos);
+  if (sceneApp.controls && sceneApp.controls.target) {
+    sceneApp.controls.target.fromArray(OVERVIEW_CAMERA.target);
+    if (sceneApp.controls.update) sceneApp.controls.update();
+  } else sceneApp.camera.lookAt(...OVERVIEW_CAMERA.target);
+  if (typeof window !== 'undefined') window.__LEVISIM_OPENED_ON_OVERVIEW__ = true;
+  return true;
 }
 
 /**
@@ -756,6 +763,10 @@ export function initSharedLabChrome(sceneApp, {
   };
   applyViewOffset();
   window.addEventListener('resize', applyViewOffset);
+
+  // 1c. The lab opens on the overview: from above and to the left of the table, with the levibots
+  // hangar in the distance (Reset view goes to the bench); the overview is in the Go to menu too
+  openOnOverview(sceneApp);
 
   // 2. Light / Dark Mode toggle (persisted across labs)
   const btnLight = document.getElementById('btn-light-mode');

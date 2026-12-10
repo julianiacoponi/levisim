@@ -536,7 +536,7 @@ export function attach(lab) {
   const sceneApp = lab.sceneApp;
   const state = {
     robot: null, spot: null, report: null, phase: 'away', step: -1, open: false,
-    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null,
+    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null, calls: 0, benchOnLand: false,
   };
   const now = () => (window.performance ? window.performance.now() : Date.now()) / 1000;
   const opening = guide ? new OpeningSequence([
@@ -556,8 +556,8 @@ export function attach(lab) {
   function setStatus() {
     if (!guide) { status.textContent = 'This lab has no robot guide.'; return; }
     const out = state.robot && state.phase !== 'travel-out';
-    if (!state.robot) status.textContent = `${guide.name} is on the levibots dock. Call ${guide.name} (or click ${guide.name} on the dock) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
-    else if (!out) status.textContent = `${guide.name} is on the way back to the levibots dock.`;
+    if (!state.robot) status.textContent = `${guide.name} is in the levibots hangar. Call ${guide.name} (or click ${guide.name} in the hangar) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
+    else if (!out) status.textContent = `${guide.name} is on the way back to the levibots hangar.`;
     else status.textContent = `${guide.name} is on the bench${state.report && !state.report.ok ? ` (the usual spots are taken: ${state.report.reason})` : ''}. Use ← → in the speech bubble, or Esc to close it.`;
     callBtn.textContent = out ? `Send ${guide.name} home` : `Call ${guide.name}`;
     jobBtn.disabled = !out || state.phase === 'travel-in';
@@ -652,8 +652,8 @@ export function attach(lab) {
       back.style.display = '';
       skip.textContent = 'Start again';
       skip.style.display = '';
-      next.textContent = 'Back to the dock';
-      next.title = `${guide.name} flies back to the levibots dock`;
+      next.textContent = 'Back to the hangar';
+      next.title = `${guide.name} flies back to the levibots hangar`;
     } else if (state.mode === 'later') {
       setText(say, `No rush! Press Tutorial in the Robot guide panel whenever you like. I’ll be right here.`);
       next.textContent = 'OK';
@@ -951,6 +951,7 @@ export function attach(lab) {
   function land(t) {
     state.phase = 'landed';
     state.landedAt = t;
+    if (state.benchOnLand) { state.benchOnLand = false; flyTo('bench'); }
     // the robot's resting box, widened to the same reach whichever way it turns (see placeBubble)
     const props = state.props && state.props.parent === state.robot ? state.props : null;
     if (props) state.robot.remove(props);   // the parachute or cables are not the robot
@@ -1052,7 +1053,10 @@ export function attach(lab) {
     state.jobT0 = null;
     state.jobDue = false;
     closeBubble();
-    flyTo('bench');
+    // the first call, as the lab opens, leaves the camera on the opening overview, so that the robot
+    // is seen to come from the hangar; the camera comes down to the bench once it has landed
+    if (state.calls++ === 0 && window.__LEVISIM_OPENED_ON_OVERVIEW__) state.benchOnLand = true;
+    else flyTo('bench');
     startTravel('in', from, { pos: [spot.x, 0, spot.z], yaw: spot.yaw || 0, scale: spot.scale || 1 });
     setStatus();
   }
@@ -1104,7 +1108,9 @@ export function attach(lab) {
   menuHead.append(logoBox, dockTitle, el('span', 'ux-dock-hint', '← → or drag to turn · click a robot for its story · Enter go · Esc back'));
   // the carousel: the robots stand on a turntable, the one at the front under a spotlight
   const stage = el('div', 'ux-dock-stage');
-  stage.append(el('div', 'ux-dock-spot'), el('div', 'ux-dock-floor'));
+  stage.append(el('div', 'ux-dock-floor'));
+  // the spotlight comes down from the lab's ceiling, out of focus behind, onto the robot in front
+  const spot = el('div', 'ux-dock-spot');
   const cardRow = el('div', 'ux-dock-cards');
   cardRow.setAttribute('role', 'listbox');
   const prevBtn = el('button', 'ux-dock-arrow prev', '‹');
@@ -1120,7 +1126,7 @@ export function attach(lab) {
   const backBtn = el('button', 'ux-btn ux-dock-back', '← Back');
   backBtn.type = 'button';
   menuFoot.append(backBtn, goBtn);
-  menu.append(menuHead, stage, menuFoot);
+  menu.append(spot, menuHead, stage, menuFoot);
   for (const [i, slotLab] of DOCK_LABS.entries()) {
     const g = ROBOT_GUIDES[slotLab] || {};
     const card = el('button', 'ux-dock-card');
@@ -1151,7 +1157,7 @@ export function attach(lab) {
   /** Places the robots round the turntable for a turn of `rot` (in robots; the front one is rot). */
   function layoutCarousel(rot = select.rot) {
     const n = DOCK_LABS.length;
-    const R = Math.min(380, 0.3 * (window.innerWidth || 1200));
+    const R = Math.min(470, 0.3 * (window.innerWidth || 1200));
     select.cards.forEach((card, i) => {
       let d = ((i - rot) % n + n) % n;
       if (d > n / 2) d -= n;
@@ -1194,10 +1200,10 @@ export function attach(lab) {
       if (!canvas.getContext || typeof THREE.WebGLRenderer !== 'function') throw new Error('no WebGL');
       renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
       renderer.setPixelRatio(1);
-      renderer.setSize(300, 360, false);
+      renderer.setSize(375, 450, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      const camera = new THREE.PerspectiveCamera(26, 300 / 360, 0.05, 60);
+      const camera = new THREE.PerspectiveCamera(26, 375 / 450, 0.05, 60);
       for (const [i, slotLab] of DOCK_LABS.entries()) {
         const slot = shelf.userData.slots[slotLab];
         if (!slot || !slot.robot) continue;
@@ -1222,7 +1228,7 @@ export function attach(lab) {
         const box = new THREE.Box3().setFromObject(bot);
         const c = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
-        const h = Math.max(size.y, size.x * 360 / 300) * 1.12;
+        const h = Math.max(size.y, size.x * 450 / 375) * 1.12;
         const dist = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
         camera.position.set(c.x, c.y + 0.08 * h, c.z + dist);
         camera.lookAt(c);
@@ -1340,7 +1346,7 @@ export function attach(lab) {
   // a place of the toolbar's Go to menu (shared/lab_common.js reads window.levisimPlaces when it opens)
   if (shelf) {
     window.levisimPlaces = (window.levisimPlaces || []).filter(p => p.id !== 'levibots');
-    window.levisimPlaces.push({ id: 'levibots', label: 'levibots dock', order: 60, run: () => openRobotDock(lab.key) });
+    window.levisimPlaces.push({ id: 'levibots', label: 'levibots hangar', order: 60, run: () => openRobotDock(lab.key) });
   }
 
   if (shelf) {
@@ -1352,7 +1358,7 @@ export function attach(lab) {
         object: frameObj,
         title: 'levibots',
         hint: 'Click to meet the levibots',
-        getValue: () => `${Object.values(shelf.userData.slots).filter(sl => sl.docked).length} on the dock`,
+        getValue: () => `${Object.values(shelf.userData.slots).filter(sl => sl.docked).length} in the hangar`,
         onClick: () => openRobotDock(lab.key),
       });
     }
@@ -1362,7 +1368,7 @@ export function attach(lab) {
         object: slot.robot,
         title: name,
         hint: slotLab === lab.key ? `Click to meet ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to meet`,
-        getValue: () => (slot.docked ? 'On the levibots dock' : (slotLab === lab.key && state.robot && !state.open ? 'Click to hear more' : 'Out guiding')),
+        getValue: () => (slot.docked ? 'In the levibots hangar' : (slotLab === lab.key && state.robot && !state.open ? 'Click to hear more' : 'Out guiding')),
         highlightRing: slot.ring,
         // this lab's robot, out on the bench: a click brings back its speech bubble
         onClick: () => {
