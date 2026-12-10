@@ -971,7 +971,8 @@ export function attach(lab) {
 
   if (shelf) {
     const diegetic = sceneApp.diegetic;
-    const frameObj = shelf.userData.frame;
+    // only the LEVIBOTS sign and the robots take a click: the cabinet and its shelves do not
+    const frameObj = shelf.userData.sign || shelf.userData.frame;
     if (frameObj && diegetic && typeof diegetic.register === 'function') {
       diegetic.register({
         object: frameObj,
