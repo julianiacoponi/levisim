@@ -282,3 +282,7 @@ body.theme-light .ux-dock-name { color: color-mix(in srgb, var(--robot-accent) 6
 body.theme-light .ux-dock-title { color: color-mix(in srgb, var(--robot-accent) 62%, #111827); }
 body.theme-light .ux-dock-go { background: color-mix(in srgb, var(--robot-accent) 16%, #ffffff); color: #111827; }
 @media (max-width: 900px) { .ux-dock-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ux-dock-bio { display: none; } }
+
+/* the LEVIBOTS logo at the head of the character select */
+.ux-dock-logo { height: calc(40px * var(--ui-text, 1)); width: auto; display: block; }
+.ux-dock-title-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
 import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
+import { drawLevibotsLogo } from '../shared/levibots_brand.js';
 import { ROBOT_GUIDES } from './robot_script.js';
 import { clickPreset, dockPanel, el, flyTo, onUpdate, setControl, telemetry } from './core.js';
 
@@ -1073,7 +1074,19 @@ export function attach(lab) {
   menu.setAttribute('role', 'dialog');
   menu.setAttribute('aria-label', 'LEVIBOTS: choose a robot');
   const menuHead = el('div', 'ux-dock-head');
-  menuHead.append(el('span', 'ux-dock-title', 'LEVIBOTS'), el('span', 'ux-dock-hint', '← → choose · Enter go · Esc back'));
+  // the LEVIBOTS logo heads the character select (the word stays as text for readers and tests)
+  const dockTitle = el('span', 'ux-dock-title', 'LEVIBOTS');
+  const logo = document.createElement('canvas');
+  if (logo.getContext) {
+    logo.className = 'ux-dock-logo';
+    logo.width = 520;
+    logo.height = 110;
+    logo.setAttribute('role', 'img');
+    logo.setAttribute('aria-label', 'LEVIBOTS');
+    const lctx = logo.getContext('2d');
+    if (lctx && typeof lctx.measureText === 'function') { drawLevibotsLogo(lctx, 260, 55, 92, { dark: true }); dockTitle.classList.add('ux-dock-title-hidden'); }
+  }
+  menuHead.append(logo, dockTitle, el('span', 'ux-dock-hint', '← → choose · Enter go · Esc back'));
   const cardRow = el('div', 'ux-dock-cards');
   cardRow.setAttribute('role', 'listbox');
   const menuFoot = el('div', 'ux-dock-foot');

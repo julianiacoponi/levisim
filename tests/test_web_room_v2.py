@@ -338,18 +338,25 @@ out.benchHitsDecal = first ? first.object === decal : null;
 // nothing else of the stickers is on the monitor's front
 out.decals = []; mon.group.traverse(o => { if (o.isMesh && o.material && o.material.name === 'monitor-stickers') out.decals.push(o.name); });
 out.texts = ['|levisim⟩', 'SIX LABS', 'levisim'].filter(t => globalThis.__TEXTS__.includes(t));
+out.allTexts = globalThis.__TEXTS__.slice();
+const { LEVIBOT_CARDS } = await import(SHARED_DIR + 'levibots_brand.js');
+out.card = LEVIBOT_CARDS[LAB];
 """
 
 
 @needs_node
 @pytest.mark.parametrize('lab', LABS)
-def test_monitor_has_levisim_stickers_on_its_back_only(lab):
+def test_monitor_has_levisim_and_levibot_stickers_on_its_back_only(lab):
     out = harness.run(lab, _STICKER_PROBE)
     assert out['name'] == 'monitor:back-stickers' and out['decals'] == ['monitor:back-stickers']
     assert out['dot'] < -0.99 and out['localZ'] < -0.18 and out['frontSide']
     assert out['facesAwayFromBench'] and out['benchHitsDecal'] is False
     assert out['seenFromBehind'][0] >= 8
-    assert out['texts'] == ['|levisim⟩', 'SIX LABS', 'levisim']
+    # the logo, the six labs, and the lab's own robot twice (a badge and a label); no |levisim⟩ any more
+    assert out['texts'] == ['SIX LABS', 'levisim']
+    card = out['card']
+    assert card['name'].upper() in out['allTexts'] and card['motto'] in out['allTexts']
+    assert any(t.startswith('|') and t.endswith('⟩') for t in out['allTexts'])
 
 
 _VACUUM_PROBE = 'const CHECK_ROOM = true;\n' + cables_test.PROBE + r"""

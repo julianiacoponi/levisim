@@ -963,3 +963,18 @@ def test_bubble_has_a_close_box_and_the_robot_brings_it_back():
     # turning at its job (Freida) does not pull the buttons away from the pointer
     assert "const rest = state.phase === 'landed' ? state.restBox : null;" in robot
     assert '.ux-robot-close {' in _read('ux', 'ux.css')
+
+
+def test_levibot_cards_match_the_robots():
+    if NODE is None:
+        pytest.skip('node is not installed')
+    out = _node(f"""
+    import {{ LEVIBOT_CARDS }} from {json.dumps(str(STATIC_DIR / 'shared' / 'levibots_brand.js'))};
+    import {{ ROBOT_GUIDES }} from {json.dumps(str(STATIC_DIR / 'ux' / 'robot_script.js'))};
+    console.log(JSON.stringify({{ cards: LEVIBOT_CARDS, guides: Object.fromEntries(Object.entries(ROBOT_GUIDES).map(([k, g]) => [k, [g.name, g.accent]])) }}));
+    """)
+    assert set(out['cards']) == set(out['guides'])
+    for lab, (name, accent) in out['guides'].items():
+        assert out['cards'][lab]['name'] == name and out['cards'][lab]['accent'] == accent, lab
+    shelf = _read('shared', 'robot_shelf.js')
+    assert 'drawLevibotsLogo(ctx, 256, 50, 84, { dark: true });' in shelf

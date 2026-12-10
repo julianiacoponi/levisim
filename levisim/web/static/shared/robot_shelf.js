@@ -12,6 +12,7 @@
  * triangles and cuts the draw calls.
  */
 import * as THREE from 'three';
+import { drawLevibotsLogo } from './levibots_brand.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAB_ROBOTS, LAB_ROBOT_FOR, countTriangles } from './lab_robots.js';
 
@@ -181,22 +182,19 @@ export const SIGN_TEXT = 'LEVIBOTS';
 function signTexture() {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 48;
+  canvas.width = 512;
+  canvas.height = 110;
   const ctx = canvas.getContext && canvas.getContext('2d');
   if (!ctx || typeof ctx.fillText !== 'function') return null;
   ctx.fillStyle = '#0b1018';
-  ctx.fillRect(0, 0, 256, 48);
+  ctx.fillRect(0, 0, 512, 110);
   ctx.fillStyle = '#ffd24a';
-  for (let i = -2; i < 18; i++) { ctx.beginPath(); ctx.moveTo(i * 16, 48); ctx.lineTo(i * 16 + 8, 48); ctx.lineTo(i * 16 + 20, 40); ctx.lineTo(i * 16 + 12, 40); ctx.fill(); }
-  ctx.font = '800 24px Arial, Helvetica, sans-serif';
-  if ('letterSpacing' in ctx) ctx.letterSpacing = '3px';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#e8eef8';
-  ctx.fillText(SIGN_TEXT, 128, 20);
+  for (let i = -2; i < 36; i++) { ctx.beginPath(); ctx.moveTo(i * 16, 110); ctx.lineTo(i * 16 + 8, 110); ctx.lineTo(i * 16 + 20, 100); ctx.lineTo(i * 16 + 12, 100); ctx.fill(); }
+  // the LEVIBOTS logo, in the style of levisim's (shared/levibots_brand.js)
+  drawLevibotsLogo(ctx, 256, 50, 84, { dark: true });
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
