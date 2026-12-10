@@ -385,26 +385,27 @@ needs_node = pytest.mark.skipif(not harness.available(), reason='node or the thr
 
 @needs_node
 @pytest.mark.parametrize('lab', LABS)
-def test_warning_sign_has_a_telemetry_screen(lab):
-    """The sign's telemetry screen draws every readout it is given (labels with subscripts too),
-    redraws only when they change, and sits below the plaque, facing the room"""
+def test_warning_sign_has_one_screen_for_state_and_telemetry(lab):
+    """The sign's one screen draws the state (STABLE or CAUTION: UNSTABLE, with the reason) and the
+    telemetry readouts together, redraws only when either changes, and is lit when stable too"""
     out = harness.run(lab, r"""
     const sign = app.warningSign;
-    out.has = typeof sign.userData.setTelemetry === 'function';
     const rows = [{ k: 'Ω_{x} / 2π', v: '156.3 kHz', tone: '' }, { k: 'Status', v: 'Stable', tone: 'good' },
                   { k: 'T_{eff,x}', v: '1.2 mK', tone: '' }, { k: 'Escape', v: 'yes', tone: 'bad' }];
     globalThis.__TEXTS__ = [];
     out.first = sign.userData.setTelemetry(rows);
-    out.texts = globalThis.__TEXTS__.slice();
+    out.stableTexts = globalThis.__TEXTS__.slice();
     out.again = sign.userData.setTelemetry(rows.map(r => ({ ...r })));
-    const scr = sign.userData.telemetryScreen;
-    sign.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(scr);
-    out.screenTop = box.max.y; out.screenBottom = box.min.y;
-    out.plaqueBottom = Math.min(...sign.children.filter(c => c.isMesh && c.geometry.type === 'PlaneGeometry' && c !== scr).map(c => new THREE.Box3().setFromObject(c).min.y));
-    out.normalZ = new THREE.Vector3(0, 0, 1).transformDirection(scr.matrixWorld).z;
+    const screen = sign.userData.screen;
+    out.stableGlow = screen.material.emissiveIntensity;
+    globalThis.__TEXTS__ = [];
+    sign.userData.setWarning(true, 'Re λ = +12 /s', 0, 'Lower the drive');
+    out.unstableTexts = globalThis.__TEXTS__.slice();
+    out.screens = sign.children.filter(c => c.isMesh && c.geometry.type === 'PlaneGeometry').length;
     """)
-    assert out['has'] and out['first'] is True and out['again'] is False
-    joined = ' '.join(out['texts'])
-    assert 'TELEMETRY' in joined and '156.3 kHz' in joined and 'Stable' in joined and '1.2 mK' in joined
-    assert out['screenBottom'] > 0.05 and out['screenTop'] <= out['plaqueBottom'] + 0.05
+    assert out['first'] is True and out['again'] is False
+    stable = ' '.join(out['stableTexts'])
+    assert 'STABLE' in stable and 'TELEMETRY' in stable and '156.3 kHz' in stable and '1.2 mK' in stable
+    unstable = ' '.join(out['unstableTexts'])
+    assert 'CAUTION: UNSTABLE' in unstable and 'Re λ = +12 /s' in unstable and 'Lower the drive' in unstable and '156.3 kHz' in unstable
+    assert out['screens'] == 1 and out['stableGlow'] >= 0.4

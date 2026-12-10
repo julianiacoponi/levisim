@@ -645,9 +645,12 @@ function fitLines(ctx, text, maxWidth, { weight = 700, size = 20, family = SANS 
 }
 
 /**
- * Creates a benchtop Caution / Instability Warning Sign with hazard stripes,
- * illuminated plaque, and a pulsing amber/crimson dome beacon that lights up
- * whenever a dynamical mode becomes linearly unstable (or escapes the trap).
+ * Creates the benchtop stability sign: one screen in a housing on a post, with a beacon dome on
+ * top. The screen shows the stability state (a big STABLE with a tick, lit green, or CAUTION:
+ * UNSTABLE with a warning triangle, pulsing red), the reason in the colour of the state, the lab's
+ * advice when unstable, and below them the lab's telemetry readouts, at all times.
+ * userData.setWarning(active, subtitle, tSec, hint) sets the state; userData.setTelemetry(rows)
+ * the readouts ([{ k, v, tone }], tone one of good, bad, warn).
  */
 export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8), rotationY = -0.16, { scale = SIGN_SCALE } = {}) {
   const g = new THREE.Group();
@@ -665,228 +668,197 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
   base.receiveShadow = true;
   g.add(base);
 
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.78, 16), mats.stainless);
-  post.position.set(0, 0.44, -0.05);
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.3, 16), mats.stainless);
+  post.position.set(0, 0.2, -0.05);
   post.castShadow = true;
   g.add(post);
 
-  // Slanted warning plaque housing
-  const housing = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.78, 0.12, 3, 0.02), mats.anodized);
-  housing.position.set(0, 0.94, 0.0);
-  housing.rotation.x = -0.18;
+  // One slanted housing, and one screen in it for the state and the telemetry
+  const H_BOT = 0.3, H_TOP = 1.36, TILT = -0.12;
+  const hh = H_TOP - H_BOT, hy = (H_TOP + H_BOT) / 2;
+  const housing = new THREE.Mesh(new RoundedBoxGeometry(1.54, hh, 0.12, 3, 0.02), mats.anodized);
+  housing.position.set(0, hy, 0.0);
+  housing.rotation.x = TILT;
   housing.castShadow = true;
+  housing.name = 'sign-housing';
   g.add(housing);
 
-  // Dynamic 512x256 canvas plaque texture
+  const W = 1024, H = 720;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = enableRichText(canvas.getContext('2d'));
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-
-  const plaqueMat = new THREE.MeshStandardMaterial({
-    map: tex,
-    emissiveMap: tex,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.14,
-    roughness: 0.42,
-    metalness: 0.08,
+  const screenMat = new THREE.MeshStandardMaterial({
+    map: tex, emissiveMap: tex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.3, roughness: 0.42, metalness: 0.08,
   });
-  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(1.40, 0.68), plaqueMat);
-  plaque.position.set(0, 0.94, 0.065);
-  plaque.rotation.x = -0.18;
-  g.add(plaque);
+  const screenH = hh - 0.08, screenW = screenH * W / H;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(Math.min(1.44, screenW), screenH), screenMat);
+  screen.position.set(0, hy, 0.065);
+  screen.rotation.x = TILT;
+  screen.name = 'sign-screen';
+  g.add(screen);
 
-  // Beacon dome on top of plaque
+  // Beacon dome on top of the housing
+  const domeY = H_TOP + 0.06;
   const domeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 20), mats.anodizedRing);
-  domeCollar.position.set(0, 1.36, -0.04);
+  domeCollar.position.set(0, domeY - 0.04, -0.06);
   g.add(domeCollar);
-
   const domeMat = new THREE.MeshPhysicalMaterial({
-    color: 0x334155,
-    emissive: new THREE.Color(0x000000),
-    emissiveIntensity: 0.0,
-    roughness: 0.12,
-    metalness: 0.0,
-    transmission: 0.45,
-    transparent: true,
-    opacity: 0.88,
+    color: 0x334155, emissive: new THREE.Color(0x000000), emissiveIntensity: 0.0, roughness: 0.12, metalness: 0.0,
+    transmission: 0.45, transparent: true, opacity: 0.88,
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(0.125, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.62), domeMat);
-  dome.position.set(0, 1.40, -0.04);
+  dome.position.set(0, domeY, -0.06);
   g.add(dome);
-
   const beaconLight = new THREE.PointLight(0xff2a36, 0.0, 5.5, 1.8);
-  beaconLight.position.set(0, 1.56, 0.12);
+  beaconLight.position.set(0, domeY + 0.16, 0.1);
   g.add(beaconLight);
 
-  let lastStateKey = '';
-  const drawPlaque = (active, subtitle, hint = '') => {
-    const key = `${hint}:${active ? 1 : 0}:${subtitle}`;
-    if (key === lastStateKey) return;
-    lastStateKey = key;
+  const TONES = { good: '#34d399', bad: '#f87171', warn: '#fbbf24' };
+  let state = { active: false, subtitle: 'All eigenmodes damped (Re λ < 0)', hint: '' };
+  let rows = [];
+  let lastKey = '';
+  const SPLIT = 312;   // the state above, the telemetry below
 
-    ctx.fillStyle = active ? '#1a070b' : '#0f1722';
-    ctx.fillRect(0, 0, 512, 256);
-
-    // Hazard stripe border (amber/black when active, muted slate when stable)
-    const stripeH = 26;
+  const drawStripes = (y, h, on, dark) => {
     ctx.save();
-    for (const sy of [0, 256 - stripeH]) {
+    ctx.beginPath();
+    ctx.rect(0, y, W, h);
+    ctx.clip();
+    ctx.fillStyle = on;
+    ctx.fillRect(0, y, W, h);
+    ctx.fillStyle = dark;
+    for (let x = -40; x < W + 60; x += 44) {
       ctx.beginPath();
-      ctx.rect(0, sy, 512, stripeH);
-      ctx.clip();
-      ctx.fillStyle = active ? '#f59e0b' : '#1e293b';
-      ctx.fillRect(0, sy, 512, stripeH);
-      ctx.fillStyle = active ? '#111827' : '#0f172a';
-      for (let x = -40; x < 560; x += 36) {
-        ctx.beginPath();
-        ctx.moveTo(x, sy);
-        ctx.lineTo(x + 18, sy);
-        ctx.lineTo(x + 6, sy + stripeH);
-        ctx.lineTo(x - 12, sy + stripeH);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
-      ctx.save();
+      ctx.moveTo(x, y); ctx.lineTo(x + 22, y); ctx.lineTo(x + 8, y + h); ctx.lineTo(x - 14, y + h);
+      ctx.closePath();
+      ctx.fill();
     }
     ctx.restore();
+  };
 
+  const draw = () => {
+    const key = JSON.stringify([state, rows]);
+    if (key === lastKey) return false;
+    lastKey = key;
+    const { active, subtitle, hint } = state;
+    ctx.fillStyle = active ? '#1a070b' : '#06140f';
+    ctx.fillRect(0, 0, W, H);
+    drawStripes(0, 28, active ? '#f59e0b' : '#065f46', active ? '#111827' : '#04261c');
+
+    // the state: a big icon, a big word, the reason in the state's colour, the advice
+    const left = 236, width = W - left - 28;
     if (active) {
-      // Warning triangle icon on left
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
-      ctx.moveTo(86, 62);
-      ctx.lineTo(138, 152);
-      ctx.lineTo(34, 152);
+      ctx.moveTo(118, 58); ctx.lineTo(196, 196); ctx.lineTo(40, 196);
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#ef4444';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 6;
       ctx.stroke();
-
       ctx.fillStyle = '#111827';
-      ctx.font = '900 58px Arial, Helvetica, sans-serif';
+      ctx.font = '900 92px Arial, Helvetica, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('!', 86, 138);
-
-      // every line is fitted to the column right of the triangle, so none is cut off
-      ctx.textAlign = 'left';
-      const left = 158;
-      const width = 512 - left - 16;
-      ctx.fillStyle = '#fca5a5';
-      fitText(ctx, 'CAUTION: UNSTABLE', left, 100, width, { weight: 800, size: 32 });
-      ctx.fillStyle = '#fef3c7';
-      const sub = subtitle || 'Re λ > 0 · Mode Growing';
-      const subLines = fitLines(ctx, sub, width, { weight: 700, size: 22, family: MONO });
-      subLines.lines.forEach((line, i) => fitText(ctx, line, left, 138 + i * (subLines.size + 4), width, { weight: 700, size: subLines.size, family: MONO }));
-      if (hint) {
-        ctx.fillStyle = '#fb7185';
-        fitText(ctx, hint, left, subLines.lines.length > 1 ? 202 : 184, width, { weight: 600, size: 16 });
-      }
+      ctx.fillText('!', 118, 180);
     } else {
+      ctx.fillStyle = '#10b981';
+      ctx.beginPath();
+      ctx.arc(118, 132, 76, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#a7f3d0';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.strokeStyle = '#04261c';
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(80, 134); ctx.lineTo(108, 164); ctx.lineTo(160, 98);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = active ? '#fca5a5' : '#6ee7b7';
+    fitText(ctx, active ? 'CAUTION: UNSTABLE' : 'STABLE', left, 118, width, { weight: 900, size: active ? 64 : 84 });
+    const sub = subtitle || (active ? 'Re λ > 0 · Mode Growing' : 'All eigenmodes damped (Re λ < 0)');
+    ctx.fillStyle = active ? '#fbbf24' : '#34d399';
+    const subLines = fitLines(ctx, sub, width, { weight: 700, size: 34, family: MONO });
+    subLines.lines.forEach((line, i) => fitText(ctx, line, left, 176 + i * (subLines.size + 6), width, { weight: 700, size: subLines.size, family: MONO }));
+    if (active && hint) {
+      ctx.fillStyle = '#fb7185';
+      fitText(ctx, hint, left, subLines.lines.length > 1 ? 274 : 246, width, { weight: 600, size: 26 });
+    }
+
+    // the telemetry
+    ctx.fillStyle = active ? '#2a0d12' : '#0b1f19';
+    ctx.fillRect(0, SPLIT, W, 2);
+    ctx.fillStyle = '#0e7490';
+    ctx.fillRect(0, SPLIT + 2, W, 40);
+    ctx.fillStyle = '#ecfeff';
+    ctx.textAlign = 'left';
+    fitText(ctx, 'TELEMETRY', 20, SPLIT + 32, 400, { weight: 800, size: 28 });
+    const top = SPLIT + 50;
+    if (!rows.length) {
+      ctx.fillStyle = '#64748b';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#34d399';
-      fitText(ctx, 'INTERLOCK · STABLE', 256, 118, 470, { weight: 700, size: 30 });
-      ctx.fillStyle = '#94a3b8';
-      fitText(ctx, subtitle || 'All eigenmodes damped (Re λ < 0)', 256, 156, 470, { weight: 600, size: 20, family: MONO });
+      fitText(ctx, 'waiting for the lab…', W / 2, (top + H) / 2, W - 40, { weight: 600, size: 32, family: MONO });
+    } else {
+      const cols = rows.length > 9 ? 4 : (rows.length > 4 ? 3 : Math.max(1, rows.length));
+      const nRows = Math.ceil(rows.length / cols);
+      const cw = W / cols, rh = (H - top - 8) / nRows;
+      const kSize = Math.min(28, Math.floor(rh * 0.30)), vSize = Math.min(40, Math.floor(rh * 0.40));
+      rows.forEach((r, i) => {
+        const cx = (i % cols) * cw, cy = top + Math.floor(i / cols) * rh;
+        ctx.fillStyle = '#0f1722';
+        ctx.fillRect(cx + 6, cy + 4, cw - 12, rh - 8);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#94a3b8';
+        fitText(ctx, r.k, cx + 16, cy + 8 + kSize, cw - 32, { weight: 600, size: kSize });
+        ctx.fillStyle = TONES[r.tone] || '#e2e8f0';
+        fitText(ctx, r.v, cx + 16, cy + rh - 14, cw - 32, { weight: 700, size: vSize, family: MONO });
+      });
     }
     tex.needsUpdate = true;
-  };
-
-  drawPlaque(false, 'All eigenmodes damped (Re λ < 0)');
-
-  // the telemetry screen: a dark readout panel below the plaque, on the post, which always shows the
-  // lab's telemetry (setTelemetry), stable or not
-  const telCanvas = document.createElement('canvas');
-  telCanvas.width = 1024;
-  telCanvas.height = 320;
-  const telCtx = enableRichText(telCanvas.getContext('2d'));
-  const telTex = new THREE.CanvasTexture(telCanvas);
-  telTex.colorSpace = THREE.SRGBColorSpace;
-  telTex.anisotropy = 8;
-  const telBezel = new THREE.Mesh(new RoundedBoxGeometry(1.52, 0.50, 0.08, 3, 0.02), mats.anodized);
-  telBezel.position.set(0, 0.34, 0.03);
-  telBezel.rotation.x = -0.10;
-  telBezel.castShadow = true;
-  telBezel.name = 'telemetry-bezel';
-  g.add(telBezel);
-  const telMat = new THREE.MeshStandardMaterial({
-    map: telTex, emissiveMap: telTex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.22, roughness: 0.4, metalness: 0.05,
-  });
-  const telScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.42, 0.44), telMat);
-  telScreen.position.set(0, 0.34, 0.072);
-  telScreen.rotation.x = -0.10;
-  telScreen.name = 'telemetry-screen';
-  g.add(telScreen);
-  let lastTelKey = null;
-  const TONES = { good: '#34d399', bad: '#f87171', warn: '#fbbf24' };
-  const drawTelemetry = (rows) => {
-    const key = JSON.stringify(rows);
-    if (key === lastTelKey) return false;
-    lastTelKey = key;
-    const W = 1024, H = 320;
-    telCtx.fillStyle = '#060b12';
-    telCtx.fillRect(0, 0, W, H);
-    telCtx.fillStyle = '#0e7490';
-    telCtx.fillRect(0, 0, W, 34);
-    telCtx.fillStyle = '#ecfeff';
-    telCtx.textAlign = 'left';
-    fitText(telCtx, 'TELEMETRY', 16, 25, 300, { weight: 800, size: 22 });
-    if (!rows || !rows.length) {
-      telCtx.fillStyle = '#64748b';
-      telCtx.textAlign = 'center';
-      fitText(telCtx, 'waiting for the lab…', W / 2, 190, W - 40, { weight: 600, size: 26, family: MONO });
-      telTex.needsUpdate = true;
-      return true;
-    }
-    const cols = rows.length > 9 ? 4 : (rows.length > 4 ? 3 : Math.max(1, rows.length));
-    const nRows = Math.ceil(rows.length / cols);
-    const cw = W / cols, top = 40, rh = (H - top - 4) / nRows;
-    const kSize = Math.min(24, Math.floor(rh * 0.30)), vSize = Math.min(34, Math.floor(rh * 0.40));
-    rows.forEach((r, i) => {
-      const cx = (i % cols) * cw, cy = top + Math.floor(i / cols) * rh;
-      telCtx.fillStyle = '#0f1722';
-      telCtx.fillRect(cx + 5, cy + 3, cw - 10, rh - 6);
-      telCtx.textAlign = 'left';
-      telCtx.fillStyle = '#94a3b8';
-      fitText(telCtx, r.k, cx + 14, cy + 6 + kSize, cw - 28, { weight: 600, size: kSize });
-      telCtx.fillStyle = TONES[r.tone] || '#e2e8f0';
-      fitText(telCtx, r.v, cx + 14, cy + rh - 12, cw - 28, { weight: 700, size: vSize, family: MONO });
-    });
-    telTex.needsUpdate = true;
     return true;
   };
-  drawTelemetry([]);
-  /** Shows `rows` ([{ k, v, tone? }], tone one of good, bad, warn) on the telemetry screen; true if it changed */
-  g.userData.setTelemetry = (rows) => drawTelemetry(rows || []);
-  g.userData.telemetryScreen = telScreen;
+  draw();
 
-  // under studio light the plaque is lit by the room, so its own glow is turned down
+  // under studio light the screen is lit by the room, so its own glow is turned down
   let glowScale = 1.0;
-  g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.35 : 1.0; telMat.emissiveIntensity = mode === 'light' ? 0.08 : 0.22; };
+  g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.4 : 1.0; };
 
   // `hint` is the lab's advice for leaving the unstable region, shown under the reason
   g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '') => {
-    drawPlaque(Boolean(active), subtitle, hint);
+    state = { active: Boolean(active), subtitle, hint: active ? hint : '' };
+    draw();
     if (active) {
       const pulse = 0.55 + 0.45 * Math.sin(tSec * 7.5);
-      plaqueMat.emissiveIntensity = (0.72 + 0.38 * pulse) * glowScale;
+      screenMat.emissiveIntensity = (0.72 + 0.38 * pulse) * glowScale;
       domeMat.color.setHex(0xff3344);
       domeMat.emissive.setHex(0xff1e2d);
       domeMat.emissiveIntensity = 1.6 + 1.8 * pulse;
+      beaconLight.color.setHex(0xff2a36);
       beaconLight.intensity = 1.6 + 2.2 * pulse;
     } else {
-      plaqueMat.emissiveIntensity = 0.12 * glowScale;
-      domeMat.color.setHex(0x1e3a32);
+      // stable is lit too: a steady green screen and beacon
+      screenMat.emissiveIntensity = 0.55 * glowScale;
+      domeMat.color.setHex(0x34d399);
       domeMat.emissive.setHex(0x10b981);
-      domeMat.emissiveIntensity = 0.25;
-      beaconLight.intensity = 0.0;
+      domeMat.emissiveIntensity = 1.4;
+      beaconLight.color.setHex(0x34d399);
+      beaconLight.intensity = 0.6;
     }
   };
+  /** Shows `rows` ([{ k, v, tone? }]) in the telemetry part of the screen; true if it changed */
+  g.userData.setTelemetry = (next) => { rows = next || []; return draw(); };
+  g.userData.telemetryScreen = screen;
+  g.userData.screen = screen;
+  g.userData.state = () => ({ ...state });
+  g.userData.setWarning(false, 'All eigenmodes damped (Re λ < 0)');
 
   return g;
 }
