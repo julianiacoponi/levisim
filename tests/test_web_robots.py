@@ -135,15 +135,17 @@ console.log(JSON.stringify({ name: g.userData.robotName, lab: LAB_ROBOT_FOR.paul
     assert 'rf' in out['state'] and out['high'] > out['low']
 
 
-def test_every_robot_unfolds_its_rotors_and_folds_them_away(robot_dir):
-    """Each robot carries a drone rig: hidden at rest (state.rotors = 0), arms swung out and
-    propellers spinning when state.rotors = 1, and folded away again afterwards"""
+def test_robots_that_fly_on_rotors_unfold_them_and_fold_them_away(robot_dir):
+    """Freida, Ali and Quentin carry a drone rig: hidden at rest (state.rotors = 0), arms swung out
+    and propellers spinning when state.rotors = 1, and folded away again afterwards. Magnus rides his
+    own field lines, Nyx flies on her wings and Anti & Stokes jump: they have no rotors"""
     out = _node(robot_dir, """
 import { LAB_ROBOTS } from './lab_robots.js';
 const out = {};
 for (const [key, build] of Object.entries(LAB_ROBOTS)) {
   const g = build();
   const rig = g.userData.rotorRig;
+  if (!rig) { out[key] = null; continue; }
   const props = []; rig.traverse(o => { if (o.isGroup && o.parent && o.parent.parent && o.parent.parent.parent === rig) props.push(o); });
   const look = (u, t) => { g.userData.state.rotors = u; g.userData.tick(t);
     const hinges = rig.children.map(p => p.children[0]);
@@ -154,10 +156,34 @@ for (const [key, build] of Object.entries(LAB_ROBOTS)) {
 console.log(JSON.stringify(out));
 """)
     assert sorted(out) == sorted(ROBOTS)
+    assert {k for k, r in out.items() if r is None} == {'spiderBot', 'nightOwlBot', 'twinToneBot'}
     for key, r in out.items():
+        if r is None:
+            continue
         assert r['arms'] >= 2, key
         assert not r['rest']['visible'] and not r['back']['visible'], key
         assert r['open']['visible'] and r['open']['fold'] < 1e-6 and r['spun'], (key, r)
+
+
+def test_magnus_levitates_nyx_spreads_her_wings_and_anti_and_stokes_are_cold_and_hot(robot_dir):
+    out = _node(robot_dir, """
+import * as THREE from 'three';
+import { LAB_ROBOTS } from './lab_robots.js';
+const mag = LAB_ROBOTS.spiderBot();
+const lev = mag.userData.levitation;
+mag.userData.tick(1); const restVisible = lev.visible;
+mag.userData.state.lev = 1; mag.userData.state.levReach = 2; mag.userData.tick(1.2);
+const owl = LAB_ROBOTS.nightOwlBot();
+owl.userData.state.spread = 1; owl.userData.tick(0.3);
+const wings = []; owl.traverse(o => { if (o.isGroup && Math.abs(o.position.x) > 0.2 && Math.abs(o.position.y - 1.04) < 1e-6) wings.push(Math.abs(o.rotation.z)); });
+const twin = LAB_ROBOTS.twinToneBot();
+let ice = 0, fire = 0;
+twin.traverse(o => { if (o.isMesh && o.material && o.material.transmission > 0) ice += 1; if (o.isMesh && o.material && o.material.blending === THREE.AdditiveBlending && /ff/.test(o.material.color.getHexString())) fire += 1; });
+console.log(JSON.stringify({ restVisible, levVisible: lev.visible, reach: lev.scale.y, perch: Boolean(owl.userData.perch), wings, ice, fire }));
+""")
+    assert out['restVisible'] is False and out['levVisible'] and out['reach'] > 2
+    assert out['perch'] and len(out['wings']) == 2 and min(out['wings']) > 1.0
+    assert out['ice'] >= 8 and out['fire'] >= 8
 
 
 def test_magnus_is_a_walking_horseshoe_magnet(robot_dir):

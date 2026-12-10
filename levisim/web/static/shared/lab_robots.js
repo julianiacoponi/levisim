@@ -703,9 +703,37 @@ export function createSpiderBot(mats = {}) {
     legs.push(leg);
   });
 
+  // Levitation: glowing field lines that loop from his poles down to the surface below him and
+  // back up, the same green as his own, which he rides on to travel (no rotors: he is a magnet).
+  // state.lev (0 to 1) lights and fills them; state.levReach is how far below his feet the surface
+  // is, in his own units (the loops stretch down to it)
+  const levRig = new THREE.Group();
+  levRig.name = 'levitation';
+  const levMat = new THREE.MeshBasicMaterial({ color: 0x5dff96, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const levLoops = [];
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + Math.PI / 4;
+    const loop = new THREE.Group();
+    loop.rotation.y = a;
+    // a unit loop: from the belly (y = 0) out and down to y = -1, and back in
+    const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(0.16, 0, 0), new THREE.Vector3(0.75, -0.1, 0), new THREE.Vector3(0.62, -1.0, 0), new THREE.Vector3(0.0, -1.0, 0));
+    loop.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.016, 4, false), levMat));
+    levRig.add(loop);
+    levLoops.push(loop);
+  }
+  const padMat = new THREE.MeshBasicMaterial({ color: 0x5dff96, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
+  const pad = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.62, 24), padMat);
+  pad.rotation.x = -Math.PI / 2;
+  pad.position.y = -1;
+  levRig.add(pad);
+  levRig.position.y = bodyY - 0.28;
+  levRig.visible = false;
+  levRig.scale.setScalar(1e-4);   // unlit, it shrinks to a point, so that it counts in no measure of his size
+  g.add(levRig);
+  g.userData.levitation = levRig;
+
   // state.walk (0 to 1) is the stride; at 0 Magnus stands on all six screws
-  const state = { walk: 1, field: 0.6 };
-  g.userData.rotors = addRotors(g, m, { y: 0.7, r0: 0.36, len: 0.42 });
+  const state = { walk: 1, field: 0.6, lev: 0, levReach: 0 };
   g.userData.bead = bead;
   const pt = new THREE.Vector3(), ahead = new THREE.Vector3();
   return finish(g, 'Magnus', 1.9, (t) => {
@@ -733,6 +761,20 @@ export function createSpiderBot(mats = {}) {
     }
     // the compass needle hunts round north and jitters while he walks
     needle.rotation.z = 0.35 * Math.sin(1.3 * t) + 0.25 * state.walk * Math.sin(9 * t);
+    // levitating: the loops reach down to the surface, pulse, and turn slowly; his own field glows hard
+    const lev = Math.min(1, Math.max(0, state.lev));
+    levRig.visible = lev > 0.01;
+    if (!levRig.visible) levRig.scale.setScalar(1e-4);
+    else {
+      const reach = Math.max(0.05, (bodyY - 0.28) + state.levReach);
+      levRig.scale.set(1, reach, 1);
+      levRig.rotation.y = 0.6 * t;
+      levMat.opacity = lev * (0.55 + 0.3 * Math.sin(11 * t));
+      padMat.opacity = lev * (0.35 + 0.25 * Math.sin(7 * t + 1));
+      levLoops.forEach((loop, k) => { loop.scale.x = 1 + 0.12 * Math.sin(5 * t + k); });
+      field.emissiveIntensity += 2.2 * lev;
+      halo.material.opacity = Math.min(0.6, halo.material.opacity + 0.3 * lev);
+    }
   }, state);
 }
 
@@ -751,6 +793,8 @@ export function createTwinToneBot(mats = {}) {
   const m = createRobotMaterials(mats);
   const redShell = std(0xc8323c, 0.15, 0.35);
   const blueShell = std(0x2f5fd6, 0.15, 0.35);
+  const frostShell = std(0xbfe6ff, 0.05, 0.18, { emissive: 0x3a8fd0, emissiveIntensity: 0.25 });
+  const lavaShell = std(0xff5a1f, 0.1, 0.35, { emissive: 0xff3a00, emissiveIntensity: 0.55 });
   const redBeam = glow(0xff2a3a, 0.0);
   const blueBeam = glow(0x3a6bff, 0.0);
   redBeam.transparent = true;
@@ -789,7 +833,9 @@ export function createTwinToneBot(mats = {}) {
     head.position.set(s * 0.38, 1.22, 0);
     g.add(head);
     heads.push(head);
-    const shell = s < 0 ? redShell : blueShell;
+    // the heads say who is cold and who is hot: Anti's frosted ice blue, Stokes's glowing lava
+    // orange (their tones stay on their lenses, beams, belt and wheels: red for Anti, blue for Stokes)
+    const shell = s < 0 ? frostShell : lavaShell;
     add(head, new THREE.CapsuleGeometry(0.15, 0.06, 4, 14), shell, [0, 0.17, 0], [0, 0, Math.PI / 2], [1, 1.12, 1.05]);
     add(head, new THREE.BoxGeometry(0.22, 0.13, 0.02), m.screen, [0, 0.17, 0.152]);
     // a lens on the inner cheek, aimed at the particle between the heads
@@ -814,7 +860,59 @@ export function createTwinToneBot(mats = {}) {
   }
   add(stokesHead, new THREE.TorusGeometry(0.03, 0.007, 4, 10, Math.PI), m.ledCyan, [0, 0.145, 0.163], [0, 0, Math.PI]);
   rod(stokesHead, [0, 0.33, 0], [0, 0.42, 0], 0.01, m.stainless, 6);
-  const flame = add(stokesHead, new THREE.ConeGeometry(0.035, 0.09, 8), glow(0xff8a1a, 2.6), [0, 0.47, 0]);
+  // Stokes's fire: layered flickering tongues of flame (white-hot core, yellow, orange, red tips),
+  // embers rising off them, and his head melting a little: drops that run down it and fall
+  const fireMats = [0xfff4c2, 0xffd23a, 0xff8a1a, 0xff3b1a].map((c, i) => new THREE.MeshBasicMaterial({
+    color: c, transparent: true, opacity: [0.95, 0.85, 0.75, 0.6][i], blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  const fire = new THREE.Group();
+  fire.position.set(0, 0.42, 0);
+  stokesHead.add(fire);
+  const tongues = [];
+  [[0, 0, 0.065, 0.3, 0], [0.045, 0.01, 0.045, 0.22, 1], [-0.045, -0.01, 0.045, 0.21, 1], [0.025, -0.04, 0.038, 0.18, 2],
+    [-0.025, 0.04, 0.038, 0.19, 2], [0.06, -0.02, 0.028, 0.14, 3], [-0.06, 0.02, 0.028, 0.14, 3], [0, 0, 0.03, 0.16, 0]].forEach(([x, z, r, h, k], i) => {
+    const tongue = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8, 1, true), fireMats[i === 0 ? 2 : (i === 7 ? 0 : k)]);
+    tongue.geometry.translate(0, h / 2, 0);
+    tongue.position.set(x, 0, z);
+    tongue.userData = { h, phase: i * 1.7, x, z };
+    fire.add(tongue);
+    tongues.push(tongue);
+  });
+  const flame = tongues[0];
+  const embers = [];
+  for (let k = 0; k < 6; k++) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(0.008, 5, 4), fireMats[1]);
+    e.userData.phase = k / 6;
+    fire.add(e);
+    embers.push(e);
+  }
+  const dripMat = new THREE.MeshStandardMaterial({ color: 0xffb02e, roughness: 0.2, metalness: 0.3, emissive: 0xff6a00, emissiveIntensity: 1.6 });
+  const drips = [];
+  for (let k = 0; k < 3; k++) {
+    const d = add(stokesHead, new THREE.SphereGeometry(0.014, 8, 6), dripMat, [0, 0, 0], null, [1, 1.5, 1]);
+    d.userData.phase = k / 3;
+    d.userData.angle = -0.9 + 0.9 * k;
+    drips.push(d);
+  }
+
+  // Anti's frost: an icy cap on his head, icicles under his chin, and cold mist sinking off him
+  const ice = new THREE.MeshPhysicalMaterial({ color: 0xd6f3ff, roughness: 0.08, metalness: 0.0, transmission: 0.5, transparent: true, opacity: 0.85, emissive: 0x6fc8ff, emissiveIntensity: 0.35 });
+  add(antiHead, new THREE.SphereGeometry(0.16, 16, 10, 0, TAU, 0, Math.PI * 0.42), ice, [0, 0.235, 0], null, [1.12, 0.9, 1.08]);
+  for (let k = 0; k < 7; k++) {
+    const x = -0.12 + 0.04 * k;
+    const h = 0.035 + 0.03 * ((k * 5) % 3);
+    add(antiHead, new THREE.ConeGeometry(0.011, h, 6), ice, [x, 0.04 - h / 2, 0.11 - 0.02 * Math.abs(k - 3) / 3], [Math.PI, 0, 0]);
+  }
+  for (const [x, y, z] of [[-0.14, 0.12, 0.12], [0.13, 0.2, 0.13], [0.02, 0.29, 0.14]]) {
+    add(antiHead, new THREE.OctahedronGeometry(0.018), ice, [x, y, z]);
+  }
+  const mistMat = new THREE.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false });
+  const mist = [];
+  for (let k = 0; k < 5; k++) {
+    const p = add(antiHead, new THREE.SphereGeometry(0.035, 8, 6), mistMat);
+    p.userData.phase = k / 5;
+    p.userData.x = -0.1 + 0.05 * k;
+    mist.push(p);
+  }
 
   // The tiny cavity between the heads, and its particle
   for (const s of [-1, 1]) {
@@ -831,16 +929,44 @@ export function createTwinToneBot(mats = {}) {
     beams.push(beam);
   }
 
+  // (no rotors: they travel by quantum jumps: see ux/robot.js)
   const state = { beams: 0, entangle: 0.15 };
-  g.userData.rotors = addRotors(g, m, { y: 1.0, r0: 0.32, len: 0.4 });
   return finish(g, 'Anti & Stokes', 1.75, (t) => {
+    // the fire licks and flickers, embers rise and fade, and drops run down Stokes's head
+    tongues.forEach((tg, i) => {
+      const f = 0.75 + 0.25 * Math.sin(13 * t + tg.userData.phase) * Math.sin(7.3 * t + 2 * tg.userData.phase);
+      tg.scale.set(0.9 + 0.15 * Math.sin(9 * t + i), f * (1 + 0.15 * Math.sin(17 * t + i)), 0.9 + 0.15 * Math.cos(11 * t + i));
+      tg.rotation.z = 0.12 * Math.sin(5 * t + tg.userData.phase);
+      tg.rotation.x = 0.1 * Math.sin(4.3 * t + 2 * tg.userData.phase);
+    });
+    embers.forEach((e) => {
+      const u = (t * 0.7 + e.userData.phase) % 1;
+      e.position.set(0.04 * Math.sin(9 * u + 6 * e.userData.phase), 0.08 + 0.3 * u, 0.03 * Math.cos(7 * u + 5 * e.userData.phase));
+      e.scale.setScalar(1.2 * (1 - u));
+    });
+    drips.forEach((d) => {
+      const u = (t * 0.45 + d.userData.phase) % 1;
+      const a = d.userData.angle;
+      // over the head's front to its chin, then falling
+      const yHead = 0.3 - 0.28 * Math.min(1, u / 0.7);
+      const fall = u > 0.7 ? (u - 0.7) / 0.3 : 0;
+      d.position.set(0.16 * Math.sin(a) * 1.05, yHead - 0.25 * fall * fall, 0.155 * Math.cos(a) * 0.95 + 0.01);
+      d.visible = u < 0.98;
+    });
+    mist.forEach((p) => {
+      const u = (t * 0.25 + p.userData.phase) % 1;
+      p.position.set(p.userData.x + 0.03 * Math.sin(3 * t + 7 * p.userData.phase), 0.06 - 0.45 * u, 0.12 + 0.05 * u);
+      p.scale.setScalar(0.6 + 1.4 * u);
+      p.material.opacity = 0.3;
+      p.visible = true;
+    });
+    mistMat.opacity = 0.22;
     // two modes at nearby frequencies: the particle draws a slowly turning Lissajous figure
     bead.position.set(beadHome.x, beadHome.y + 0.018 * Math.sin(TAU * 0.9 * t), beadHome.z + 0.018 * Math.sin(TAU * 1.05 * t + 0.6));
     bead.material.emissiveIntensity = 4.0 + 6.0 * state.beams;
     antiHead.rotation.y = 0.25 + 0.08 * Math.sin(0.5 * t);
     stokesHead.rotation.y = -0.25 - 0.15 * Math.sin(1.3 * t);
     stokesHead.position.y = 1.22 + 0.012 * Math.abs(Math.sin(3.1 * t));
-    flame.scale.set(1, 0.8 + 0.4 * Math.abs(Math.sin(7 * t)), 1);
     const blinkA = (t % 5.0) < 0.15 ? 0.2 : 1;
     const blinkS = (t % 2.3) < 0.1 ? 0.15 : 1;
     for (const e of antiEyes) e.scale.y = blinkA;
@@ -864,6 +990,16 @@ export function createTwinToneBot(mats = {}) {
  * turns the wing gratings through half a turn, and state.core (0 to 1) is how bright the centre of
  * each eye is (0 when the phase is right and the core is dark).
  */
+/** Nyx's perch, into `parent`: a post holder on its base, a post and a T-bar (0.7 tall). */
+export function buildOwlPerch(parent, m) {
+  add(parent, new THREE.CylinderGeometry(0.22, 0.24, 0.06, 20), m.anodized, [0, 0.03, 0]);
+  add(parent, new THREE.CylinderGeometry(0.085, 0.085, 0.3, 14), m.anodized, [0, 0.21, 0]);
+  add(parent, new THREE.CylinderGeometry(0.028, 0.028, 0.1, 8), m.brass, [0.1, 0.3, 0], [0, 0, Math.PI / 2]);
+  add(parent, new THREE.CylinderGeometry(0.05, 0.05, 0.28, 12), m.stainless, [0, 0.5, 0]);
+  add(parent, new THREE.CylinderGeometry(0.04, 0.04, 0.56, 12), m.stainless, [0, 0.66, 0], [0, 0, Math.PI / 2]);
+  return parent;
+}
+
 export function createNightOwlBot(mats = {}) {
   const m = createRobotMaterials(mats);
   const navy = std(0x26304a, 0.35, 0.42);
@@ -873,12 +1009,14 @@ export function createNightOwlBot(mats = {}) {
   const core = glow(0xff2a4a, 0.0);
   const g = new THREE.Group();
 
-  // The perch: a post holder on its base, a post, and a T-bar to grip
-  add(g, new THREE.CylinderGeometry(0.22, 0.24, 0.06, 20), m.anodized, [0, 0.03, 0]);
-  add(g, new THREE.CylinderGeometry(0.085, 0.085, 0.3, 14), m.anodized, [0, 0.21, 0]);
-  add(g, new THREE.CylinderGeometry(0.028, 0.028, 0.1, 8), m.brass, [0.1, 0.3, 0], [0, 0, Math.PI / 2]);
-  add(g, new THREE.CylinderGeometry(0.05, 0.05, 0.28, 12), m.stainless, [0, 0.5, 0]);
-  add(g, new THREE.CylinderGeometry(0.04, 0.04, 0.56, 12), m.stainless, [0, 0.66, 0], [0, 0, Math.PI / 2]);
+  // The perch: a post holder on its base, a post, and a T-bar to grip; a group of its own, which
+  // stays behind when Nyx flies (on the bench a perch rises out of the table for him instead)
+  const perch = new THREE.Group();
+  perch.name = 'perch';
+  g.add(perch);
+  buildOwlPerch(perch, m);
+  g.userData.perch = perch;
+  // the talons, on the T-bar: they go with Nyx
   for (const s of [-1, 1]) {
     for (let k = -1; k <= 1; k++) {
       add(g, new THREE.ConeGeometry(0.022, 0.09, 6), m.brass, [s * 0.11 + 0.035 * k, 0.65, 0.05], [1.9, 0, 0.25 * k]);
@@ -945,13 +1083,15 @@ export function createNightOwlBot(mats = {}) {
     [0, 0.37, -0.02], [-0.45, 0, 0], [1.1, 1, 1]);
   add(head, arcTorus(0.27, 0.014, Math.PI * 2 - visorArc, Math.PI), m.rubber, [0, 0.35, -0.04], [-0.45, 0, 0], [1.1, 1, 1]);
 
-  const state = { flap: 0, turn: 0, phase: 0, core: 0 };
-  g.userData.rotors = addRotors(g, m, { y: 1.14, r0: 0.26, len: 0.4 });
+  // state.flap (0 to 1) beats the wings; state.spread (0 to 1) holds them out, as an owl glides
+  // (no rotors: an owl flies on its wings)
+  const state = { flap: 0, spread: 0, turn: 0, phase: 0, core: 0 };
   return finish(g, 'Nyx', 1.65, (t) => {
     head.rotation.y = state.turn + 0.18 * Math.sin(0.45 * t);
     head.rotation.z = 0.06 * Math.sin(0.7 * t + 1);
     const beat = state.flap * 0.9 * (0.5 + 0.5 * Math.sin(9 * t));
-    wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (beat + 0.04 * Math.sin(1.3 * t)); });
+    const spread = 1.25 * Math.min(1, Math.max(0, state.spread));
+    wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (Math.max(beat, spread) + 0.04 * Math.sin(1.3 * t)); });
     gratings.forEach((gr, i) => { gr.rotation.x = Math.PI * state.phase * (i ? 1 : -1); });
     const blink = (t % 3.7) < 0.14 ? 0.12 : 1;
     for (const eye of eyes) eye.scale.y = blink;
