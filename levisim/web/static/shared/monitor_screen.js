@@ -10,6 +10,7 @@
  *     be clicked on the 3D screen itself.
  */
 import * as THREE from 'three';
+import { LEVIBOT_CARDS, drawBotBadge, drawBotLabel } from './levibots_brand.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { addJack } from './cables.js';
 import { MAX_PANELS_PER_SCREEN, formatTick, linearTicks, resolvePanelAxes } from './plot_axes.js';
@@ -1075,6 +1076,12 @@ const STICKER_FONT = 'Arial, Helvetica, sans-serif';
 // the six labs' landing-page accents, for the hexagonal 'six labs' sticker
 const LAB_ACCENTS = ['#f43f5e', '#f59e0b', '#38bdf8', '#10b981', '#a855f7', '#84cc16'];
 
+/** The lab of the page (its directory), or '' (in node, or on the landing page). */
+function labOfPage() {
+  const path = (typeof location !== 'undefined' && location.pathname) || '';
+  return Object.keys(LEVIBOT_CARDS).find(k => path.includes(`/${k}/`)) || '';
+}
+
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -1134,12 +1141,13 @@ export function drawBrandMark(ctx, x, y, size) {
 }
 
 /**
- * Draws the stickers on a transparent STICKER_PX sheet: the full logo, the favicon's 'v', the
- * bra-ket |levisim⟩, and a hexagon with the six labs' colours round the 'v'. `art.logo` and
+ * Draws the stickers on a transparent STICKER_PX sheet: the full logo, the favicon's 'v', a
+ * hexagon with the six labs' colours round the 'v', and two stickers of `lab`'s LEVIBOT (a badge
+ * and a label; none for a page that is not a lab's). `art.logo` and
  * `art.favicon` (images of brand/levisim_logo_dark.svg and favicon.svg), when given, are drawn on
  * their stickers; until then the logo's wordmark is set in type and the 'v' drawn from its paths.
  */
-export function drawMonitorStickers(ctx, art = {}) {
+export function drawMonitorStickers(ctx, art = {}, lab = labOfPage()) {
   const { width: W, height: H } = STICKER_PX;
   ctx.clearRect(0, 0, W, H);
   // 1. the full logo, on a dark navy sticker
@@ -1161,15 +1169,12 @@ export function drawMonitorStickers(ctx, art = {}) {
     if (art.favicon) c.drawImage(art.favicon, -75, -75, 150, 150);
     else drawBrandMark(c, 0, 0, 150);
   });
-  // 3. the bra-ket |levisim⟩
-  const bw = 420, bh = 128;
-  sticker(ctx, 318, 452, -0.04, (c, g) => roundRect(c, -bw / 2 - g, -bh / 2 - g, bw + 2 * g, bh + 2 * g, 18 + g), '#fef3c7', (c) => {
-    c.fillStyle = '#111827';
-    c.font = `700 72px "Cambria Math", "STIX Two Math", "Times New Roman", serif`;
-    c.textAlign = 'center';
-    c.textBaseline = 'middle';
-    c.fillText('|levisim⟩', 0, 4);
-  });
+  // 3. the lab's own robot, twice: a round badge and a label (shared/levibots_brand.js)
+  if (LEVIBOT_CARDS[lab]) {
+    sticker(ctx, 196, 468, 0.12, (c, g) => { c.beginPath(); c.arc(0, 0, 112 + g, 0, 2 * Math.PI); }, '#0b1018', (c) => drawBotBadge(c, lab, 112));
+    const bw = 330, bh = 150;
+    sticker(ctx, 512, 432, -0.07, (c, g) => roundRect(c, -bw / 2 - g, -bh / 2 - g, bw + 2 * g, bh + 2 * g, 14 + g), '#f5f1e6', (c) => drawBotLabel(c, lab, bw, bh));
+  }
   // 4. six labs: a hexagon with the labs' colours round the 'v'
   const hexPath = (c, g) => {
     c.beginPath();
