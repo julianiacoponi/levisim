@@ -120,6 +120,15 @@ from 1.0.0 the public API is stable within a major version).
   robots and the sign take a click; the robots' speech bubbles hold still under the pointer and
   stay clear of the controls drawer; Ali stands as tall as the cavity's beamsplitter; the default
   text size is the former "Extra large", with two smaller and two larger sizes.
+- Web labs: the stability sign is one screen, the state (a green-lit STABLE with a tick, or
+  CAUTION: UNSTABLE) and its reason in the state's colour above the telemetry; plot windows resize
+  from any corner, export their tab as PNG, JPEG or WebP, and set the plots' text size; the robots'
+  speech bubbles have a close box, and clicking the robot brings them back where they were; in the
+  cavity lab the first tweezer's top lens fades when looked down on through the chamber's new top
+  porthole (Go to ▸ Above the first trap), and the mode angles are shown for one trap only by
+  default; Magnus levitates on his field lines, Nyx swoops in on her wings to a perch that rises out
+  of the table, and Anti (frosted, cold) & Stokes (molten, hot) travel by quantum jump; LEVIBOTS
+  has a logo in the style of levisim's, and each lab's robot has two stickers on the monitor's back.
 - Web labs: every cable plugs into its connectors. On the bench, the detectors, feedback box, rf
   resonator and gap controller are cabled to BNC inputs on the monitor and to feedthroughs on the
   chamber's flange, with plugs on each end, lying on the table in between (the magnetic trap's gap
