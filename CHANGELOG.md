@@ -83,6 +83,11 @@ from 1.0.0 the public API is stable within a major version).
   stability window.
 - Web labs: a vacuum pump station in the room with gauges and valves, its line running under the
   table to the experiment's chamber, and levisim stickers on the back of the monitor.
+- Web labs: a telemetry screen under the warning sign shows the lab's readouts at all times; the
+  cavity lab's mode-orientation arrows at the focus carry floating labels, with arcs marking the
+  dynamic (Θ_dyn) and static (Θ_CS) twists of the mode axis and their true angles; every vacuum
+  chamber has a glass porthole in its top flange; Freida fires little jet thrusters to take off
+  and land.
 
 ### Changed
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
@@ -108,6 +113,13 @@ from 1.0.0 the public API is stable within a major version).
 - Web labs: Record Trace in the tweezer lab records live into the time-trace plot (an exact discretisation
   of the damped, thermally driven oscillator) and can be stopped; it called a function that no longer
   existed.
+- Web labs: stability and telemetry share one Status window (closed until asked for); the PAPERS
+  tray is as big as the schematic sticker and stands in the table's front-right corner, and the
+  bench view pulls back to show the whole front of the table; each lab opens with the controls
+  drawer and the tool column open and only the robot guide shown; of the LEVIBOTS dock only the
+  robots and the sign take a click; the robots' speech bubbles hold still under the pointer and
+  stay clear of the controls drawer; Ali stands as tall as the cavity's beamsplitter; the default
+  text size is the former "Extra large", with two smaller and two larger sizes.
 - Web labs: every cable plugs into its connectors. On the bench, the detectors, feedback box, rf
   resonator and gap controller are cabled to BNC inputs on the monitor and to feedthroughs on the
   chamber's flange, with plugs on each end, lying on the table in between (the magnetic trap's gap
