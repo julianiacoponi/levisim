@@ -204,6 +204,12 @@ body.theme-light .ux-dock {
 .ux-robot-who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .ux-robot-name { font-weight: 700; font-size: calc(11px * var(--ui-text, 1)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--robot-accent); }
 .ux-robot-count { margin-left: auto; font-size: calc(11px * var(--ui-text, 1)); color: var(--muted); }
+.ux-robot-close {
+  margin-left: 4px; width: calc(22px * var(--ui-text, 1)); height: calc(22px * var(--ui-text, 1)); padding: 0;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.35)); border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: calc(15px * var(--ui-text, 1)); line-height: 1; cursor: pointer; align-self: center;
+}
+.ux-robot-close:hover { color: var(--text-strong); border-color: var(--robot-accent); background: rgba(148, 163, 184, 0.12); }
 .ux-robot-title { font-weight: 700; font-size: calc(13.5px * var(--ui-text, 1)); color: var(--text-strong); margin-bottom: 3px; }
 .ux-robot-say sub, .ux-robot-quip sub, .ux-robot-try sub { font-size: 0.75em; line-height: 0; }
 .ux-robot-quip {

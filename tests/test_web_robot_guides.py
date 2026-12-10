@@ -938,3 +938,17 @@ def test_ali_stands_as_tall_as_the_cavity_optics():
     """)
     assert out['cube'] > 1.5, out
     assert abs(out['ali'] - out['cube']) < 0.12 * out['cube'], out
+
+
+def test_bubble_has_a_close_box_and_the_robot_brings_it_back():
+    robot = _read('ux', 'robot.js')
+    assert "const closeX = el('button', 'ux-robot-close', '×');" in robot
+    assert 'who.append(whoName, whoStep, closeX);' in robot
+    assert "else if (ev.key === 'Escape') dismissBubble();" in robot
+    # clicking this lab's robot on the bench reopens the bubble at the same step and place
+    assert 'if (!state.open && !reopenBubble())' in robot
+    assert 'bubble.style.left = c.left; bubble.style.top = c.top;' in robot
+    # the bubble is placed from the robot's resting box while it is on the bench, so that a robot
+    # turning at its job (Freida) does not pull the buttons away from the pointer
+    assert "const rest = state.phase === 'landed' ? state.restBox : null;" in robot
+    assert '.ux-robot-close {' in _read('ux', 'ux.css')

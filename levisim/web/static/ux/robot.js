@@ -410,7 +410,12 @@ export function attach(lab) {
   const who = el('div', 'ux-robot-who');
   const whoName = el('span', 'ux-robot-name', guide ? guide.name : '');
   const whoStep = el('span', 'ux-robot-count');
-  who.append(whoName, whoStep);
+  // × closes the bubble but leaves the robot on the bench: clicking the robot brings it back
+  const closeX = el('button', 'ux-robot-close', '×');
+  closeX.type = 'button';
+  closeX.title = 'Close (click the robot to bring this back)';
+  closeX.setAttribute('aria-label', 'Close the speech bubble');
+  who.append(whoName, whoStep, closeX);
   const title = el('div', 'ux-robot-title');
   const say = el('div', 'ux-robot-say');
   const quip = el('div', 'ux-robot-quip');
@@ -463,6 +468,25 @@ export function attach(lab) {
     bubble.classList.add('open');
     renderBubble();
   }
+  /** Closes the bubble on purpose (× or Esc): what it said, and where it was, are kept for reopenBubble. */
+  function dismissBubble() {
+    if (!state.open) return;
+    state.closed = { mode: state.mode, place: state.bubblePlace ? { ...state.bubblePlace } : null,
+      left: bubble.style.left, top: bubble.style.top, tail: bubble.dataset.tail };
+    closeBubble();
+  }
+  /** Brings back the bubble closed by dismissBubble, at the same step and the same place on the screen. */
+  function reopenBubble() {
+    const c = state.closed;
+    if (!c || !state.robot || state.phase !== 'landed') return false;
+    state.closed = null;
+    showBubble(c.mode);
+    poseRobot();
+    if (c.left) { bubble.style.left = c.left; bubble.style.top = c.top; bubble.dataset.tail = c.tail || 'none'; }
+    state.bubblePlace = c.place;
+    return true;
+  }
+  closeX.addEventListener('click', (ev) => { ev.stopPropagation(); dismissBubble(); });
   function closeBubble() {
     state.open = false;
     state.bubblePlace = null;
@@ -602,7 +626,7 @@ export function attach(lab) {
     let handled = true;
     if (ev.key === 'ArrowRight' && next.style.display !== 'none') next.click();
     else if (ev.key === 'ArrowLeft' && back.style.display !== 'none' && !back.disabled) back.click();
-    else if (ev.key === 'Escape') closeBubble();
+    else if (ev.key === 'Escape') dismissBubble();
     else handled = false;
     if (handled) { ev.preventDefault(); ev.stopPropagation(); }
   }, true);
@@ -637,8 +661,11 @@ export function attach(lab) {
     }
     const w = bubble.offsetWidth;
     const h = bubble.offsetHeight;
-    head.set(0, state.robot.userData.height * 0.92, 0);
-    state.robot.localToWorld(head);
+    // On the bench the bubble is placed from the robot's resting box, not from where its parts are
+    // this frame: a robot that turns or bobs at its job must not drag its buttons away from the pointer
+    const rest = state.phase === 'landed' ? state.restBox : null;
+    if (rest) head.set((rest.min.x + rest.max.x) / 2, rest.min.y + 0.92 * (rest.max.y - rest.min.y), (rest.min.z + rest.max.z) / 2);
+    else { head.set(0, state.robot.userData.height * 0.92, 0); state.robot.localToWorld(head); }
     head.project(sceneApp.camera);
     const px = rect.left + ((head.x + 1) / 2) * rect.width;
     const py = rect.top + ((1 - head.y) / 2) * rect.height;
@@ -646,7 +673,7 @@ export function attach(lab) {
     let left, top, side;
     if (inView) {
       // beside the whole robot, not over it: its extent on the screen from its bounding box
-      robotBox.setFromObject(state.robot);
+      if (rest) robotBox.copy(rest); else robotBox.setFromObject(state.robot);
       let sx0 = px, sx1 = px;
       for (const x of [robotBox.min.x, robotBox.max.x]) for (const y of [robotBox.min.y, robotBox.max.y]) for (const z of [robotBox.min.z, robotBox.max.z]) {
         corner.set(x, y, z).project(sceneApp.camera);
@@ -783,6 +810,15 @@ export function attach(lab) {
   function land(t) {
     state.phase = 'landed';
     state.landedAt = t;
+    // the robot's resting box, widened to the same reach whichever way it turns (see placeBubble)
+    const props = state.props && state.props.parent === state.robot ? state.props : null;
+    if (props) state.robot.remove(props);   // the parachute or cables are not the robot
+    state.robot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(state.robot);
+    if (props) state.robot.add(props);
+    const c = box.getCenter(new THREE.Vector3());
+    const reach = Math.max(box.max.x - c.x, box.max.z - c.z, c.x - box.min.x, c.z - box.min.z);
+    state.restBox = new THREE.Box3(new THREE.Vector3(c.x - reach, box.min.y, c.z - reach), new THREE.Vector3(c.x + reach, box.max.y, c.z + reach));
     if (state.cable) { sceneApp.scene.remove(state.cable); disposeTree(state.cable); state.cable = null; }
     opening.start();
     state.jobDue = true;   // the job starts once the landing is over, whatever is on show
@@ -820,6 +856,7 @@ export function attach(lab) {
     if ('thrust' in rs) rs.thrust = 0;
     if (shelf) shelf.userData.dock(lab.key);
     state.robot = null;
+    state.closed = null;
     state.phase = 'away';
     state.jobT0 = null;
     closeBubble();
@@ -1027,9 +1064,16 @@ export function attach(lab) {
         object: slot.robot,
         title: name,
         hint: slotLab === lab.key ? `Click to meet ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to meet`,
-        getValue: () => (slot.docked ? 'On the LEVIBOTS dock' : 'Out guiding'),
+        getValue: () => (slot.docked ? 'On the LEVIBOTS dock' : (slotLab === lab.key && state.robot && !state.open ? 'Click to hear more' : 'Out guiding')),
         highlightRing: slot.ring,
-        onClick: () => openRobotDock(slotLab),
+        // this lab's robot, out on the bench: a click brings back its speech bubble
+        onClick: () => {
+          if (slotLab === lab.key && state.robot && !slot.docked && state.phase === 'landed') {
+            if (!state.open && !reopenBubble()) { if (state.step >= 0) showBubble('step'); else { opening.start(); showOpening(); } }
+            return;
+          }
+          openRobotDock(slotLab);
+        },
       };
       if (diegetic && typeof diegetic.register === 'function') diegetic.register(config);
       slot.config = config;
