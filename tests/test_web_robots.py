@@ -200,3 +200,32 @@ console.log(JSON.stringify({ name: g.userData.robotName, key: LAB_ROBOT_FOR.magn
     assert out['a']['filing'] != out['b']['filing']                   # the filings run along the field lines
     assert out['needle'][0] != out['needle'][1]                       # the needle hunts
     assert 'walk' in out['state'] and 'field' in out['state']
+
+
+def test_freida_fires_her_jets_for_take_off_and_landing(robot_dir):
+    """Freida's two jets are dark at rest and lit, flickering, at full thrust; the journey's thrust
+    is full at lift-off and touch-down and off in mid-flight"""
+    script = """
+import { LAB_ROBOTS } from './lab_robots.js';
+const g = LAB_ROBOTS.goggleBot();
+const lit = () => g.userData.jets.map(j => j.visible);
+const out = { jets: g.userData.jets.length, thrust0: g.userData.state.thrust };
+g.userData.tick(0.5); out.rest = lit();
+g.userData.state.thrust = 1; g.userData.tick(0.5); out.full = lit();
+const a = g.userData.jets[0].scale.y; g.userData.tick(0.53); out.flicker = Math.abs(g.userData.jets[0].scale.y - a) > 1e-4;
+console.log(JSON.stringify(out));
+"""
+    res = subprocess.run([NODE, '--input-type=module', '-e', script], cwd=robot_dir, capture_output=True, text=True, timeout=120)
+    assert res.returncode == 0, res.stderr[-2000:]
+    out = json.loads(res.stdout.strip().splitlines()[-1])
+    assert out['jets'] == 2 and out['thrust0'] == 0
+    assert out['rest'] == [False, False] and out['full'] == [True, True] and out['flicker']
+    src = (STATIC_DIR / 'ux' / 'robot.js').read_text(encoding='utf-8')
+    body = src.split('export function jetThrust(u) {')[1].split('\n}\n')[0]
+    thrust = {}
+    for u in (0.0, 0.1, 0.5, 0.99, 1.0):
+        res = subprocess.run([NODE, '-e', f'const smooth = (u) => {{ const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); }};'
+                              f'function jetThrust(u) {{{body}\n}}; console.log(jetThrust({u}))'], capture_output=True, text=True, timeout=30)
+        thrust[u] = float(res.stdout)
+    assert thrust[0.0] == 1 and thrust[0.1] == 1 and thrust[0.5] == 0 and thrust[0.99] > 0.9 and thrust[1.0] == 1
+    assert "if ('thrust' in rs) rs.thrust = jetThrust(" in src

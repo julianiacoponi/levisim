@@ -310,6 +310,17 @@ export function parachutePose(w, height, pack) {
   return { pos, tilt: -0.4 * (1 - k), flat: 0.12, size: Math.max(0.02, 0.85 * (1 - k)), spin: 5 * Math.PI * k };
 }
 
+/**
+ * The thrust of a robot's jets over a journey (u from 0 to 1): full for the lift-off (to u = 0.12)
+ * and dying away by u = 0.22; off in mid-flight; building from u = 0.8 to full at touch-down.
+ */
+export function jetThrust(u) {
+  if (u < 0.12) return 1;
+  if (u < 0.22) return 1 - smooth((u - 0.12) / 0.1);
+  if (u > 0.8) return smooth((u - 0.8) / 0.2);
+  return 0;
+}
+
 /** Throw-away props of a journey (parachute, crane cables), as children of the robot. */
 function travelProps(kind, height, pack = null) {
   const g = new THREE.Group();
@@ -454,6 +465,7 @@ export function attach(lab) {
   }
   function closeBubble() {
     state.open = false;
+    state.bubblePlace = null;
     state.mode = 'none';
     bubble.classList.remove('open');
   }
@@ -603,6 +615,9 @@ export function attach(lab) {
     const canvas = sceneApp && sceneApp.renderer && sceneApp.renderer.domElement;
     return canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
   }
+  // a typical bubble's height (px), from which its fixed bottom edge is set beside the robot's head
+  const BUBBLE_REF_H = 190;
+  let pointerOnBubble = false;
   function placeBubble() {
     if (!state.open || !state.robot) return;
     const rect = screenRect();
@@ -637,7 +652,9 @@ export function attach(lab) {
       const roomLeft = (sx0 - 18) - minLeft;
       side = roomRight >= w || roomRight >= roomLeft ? 'right' : 'left';
       left = side === 'right' ? sx1 + 18 : sx0 - 18 - w;
-      top = py - 0.35 * h;
+      // the bubble hangs from a fixed bottom edge, so that its buttons stay put as its text grows
+      // or shrinks from one step to the next
+      top = py + 0.35 * BUBBLE_REF_H - h;
     } else {
       side = 'none';
       left = minLeft;
@@ -645,11 +662,22 @@ export function attach(lab) {
     }
     left = Math.max(minLeft, Math.min(maxRight - w, left));
     top = Math.max(rect.top + 8, Math.min(Math.min(rect.bottom, window.innerHeight) - h - 8, top));
+    const bottom = top + h;
+    // Keep still while the pointer is on the bubble (or a button is held down), and do not follow the
+    // robot's small idle motions: a button that moves between press and release loses its click.
+    const last = state.bubblePlace;
+    if (last && (pointerOnBubble || (Math.abs(left - last.left) < 14 && Math.abs(bottom - last.bottom) < 14 && side === last.side))) {
+      if (last.h !== h) { bubble.style.top = `${Math.round(last.bottom - h)}px`; last.h = h; }
+      return;
+    }
+    state.bubblePlace = { left, bottom, side, h };
     bubble.style.left = `${Math.round(left)}px`;
     bubble.style.top = `${Math.round(top)}px`;
     bubble.dataset.tail = side;
     bubble.style.setProperty('--tail-y', `${Math.round(Math.max(18, Math.min(h - 18, py - top)))}px`);
   }
+  bubble.addEventListener('pointerenter', () => { pointerOnBubble = true; });
+  bubble.addEventListener('pointerleave', () => { pointerOnBubble = false; });
 
   /* --- the job on the bench --- */
   function startJobMotion() { state.jobT0 = now(); }
@@ -731,6 +759,8 @@ export function attach(lab) {
     robot.rotation.set(0, pose.yaw, pose.roll);
     robot.scale.setScalar(Math.max(0.001, pose.scale));
     rs.rotors = pose.rotors;
+    // jets (Freida's): a burst to lift off, and a burn to slow the last of the descent
+    if ('thrust' in rs) rs.thrust = jetThrust(Math.min(1, Math.max(0, u)));
     if ('flap' in rs) rs.flap = pose.flap;
     if ('walk' in rs) rs.walk = pose.walk;
     if (state.props) {
@@ -770,6 +800,8 @@ export function attach(lab) {
     }
     const rs = state.robot.userData.state;
     rs.rotors = 0;
+    // the landing burn dies away just after touch-down
+    if ('thrust' in rs) rs.thrust = Math.max(0, 1 - (t - state.landedAt) / 0.45);
     if (guide.entrance === 'thread') rs.walk = 0;
     if (guide.entrance === 'glide') rs.flap = 0;
   }
@@ -779,6 +811,7 @@ export function attach(lab) {
     if ('walk' in rs) rs.walk = 0;
     if ('flap' in rs) rs.flap = 0;
     rs.rotors = 0;
+    if ('thrust' in rs) rs.thrust = 0;
     if (shelf) shelf.userData.dock(lab.key);
     state.robot = null;
     state.phase = 'away';
