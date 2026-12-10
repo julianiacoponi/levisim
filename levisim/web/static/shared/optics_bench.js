@@ -451,10 +451,36 @@ export function createUHVChamber(mats, center, {
   const upperGroup = new THREE.Group();
   const topY = baseY + height;
 
-  const flangeTop = new THREE.Mesh(new THREE.CylinderGeometry(radius + 0.26, radius + 0.26, 0.24, 48), mats.stainless);
+  // The top flange is a ring round a glass porthole, so that the trap (and the angles drawn at it)
+  // can be seen from above too: a sapphire window set just below the flange's top face, held by a
+  // bolted bezel ring
+  const rWin = Math.min(1.1, radius * 0.6);
+  const flangeProfile = [[rWin, -0.12], [radius + 0.26, -0.12], [radius + 0.26, 0.12], [rWin, 0.12], [rWin, -0.12]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const flangeTop = new THREE.Mesh(new THREE.LatheGeometry(flangeProfile, 64), mats.stainless);
   flangeTop.position.y = topY;
   flangeTop.castShadow = true;
+  flangeTop.name = 'chamber-top-flange';
   upperGroup.add(flangeTop);
+  const porthole = new THREE.Group();
+  porthole.name = 'chamber-porthole';
+  const topWindow = new THREE.Mesh(new THREE.CylinderGeometry(rWin + 0.01, rWin + 0.01, 0.04, 64), mats.sapphireViewport);
+  topWindow.position.y = topY + 0.06;
+  topWindow.renderOrder = 6;
+  topWindow.name = 'chamber-top-window';
+  porthole.add(topWindow);
+  const topBezel = new THREE.Mesh(new THREE.TorusGeometry(rWin + 0.05, 0.06, 14, 64), mats.stainless);
+  topBezel.rotation.x = Math.PI / 2;
+  topBezel.position.y = topY + 0.13;
+  topBezel.castShadow = true;
+  porthole.add(topBezel);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + Math.PI / 12;
+    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.06, 6), mats.titanium);
+    b.position.set(Math.cos(a) * (rWin + 0.05), topY + 0.2, Math.sin(a) * (rWin + 0.05));
+    porthole.add(b);
+  }
+  upperGroup.add(porthole);
 
   // Top & bottom ConFlat hex bolts
   const numBolts = 16;
@@ -544,6 +570,8 @@ export function createUHVChamber(mats, center, {
   ch.add(upperGroup);
 
   ch.userData.gaugeGroup = gaugeGroup;
+  ch.userData.porthole = porthole;
+  ch.userData.portholeRadius = rWin;
   ch.userData.radius = radius;
   ch.userData.baseY = baseY;
   ch.userData.gaugeNeedle = needle;
