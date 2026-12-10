@@ -4,10 +4,21 @@
 // step sets the lab up through the same helpers as the guided tour (preset, controls, plots, camera),
 // so the visitor sees what the robot is talking about. The scripts are in robot_script.js.
 import * as THREE from 'three';
+// the optical table's half width and half depth (shared/optics_bench.js: 16.4 by 10.2) and the floor
+const TABLE_HALF = [8.2, 5.1];
+const ROOM_FLOOR = -4.2;
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
 import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
-import { drawLevibotsLogo } from '../shared/levibots_brand.js';
+
+// Lines with speakers ("Anti: “…” Stokes: “…”"): each speaker's line in their own colour, Anti in
+// red and Stokes in blue (the colours of their tones), and lines said together in purple.
+const SPEAKER_CLASS = { Anti: 'spk-anti', Stokes: 'spk-stokes', Both: 'spk-both' };
+export function speakersHTML(html) {
+  return String(html).replace(/\b(Anti|Stokes|Both): “([^”]*)”/g,
+    (m, who, said) => `<span class="spk ${SPEAKER_CLASS[who]}"><b>${who}:</b> “${said}”</span>`);
+}
+import { LEVIBOTS_LOGO_URLS, drawBotEmblem } from '../shared/levibots_brand.js';
 import { ROBOT_GUIDES } from './robot_script.js';
 import { clickPreset, dockPanel, el, flyTo, onUpdate, setControl, telemetry } from './core.js';
 
@@ -545,8 +556,8 @@ export function attach(lab) {
   function setStatus() {
     if (!guide) { status.textContent = 'This lab has no robot guide.'; return; }
     const out = state.robot && state.phase !== 'travel-out';
-    if (!state.robot) status.textContent = `${guide.name} is on the LEVIBOTS dock. Call ${guide.name} (or click ${guide.name} on the dock) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
-    else if (!out) status.textContent = `${guide.name} is on the way back to the LEVIBOTS dock.`;
+    if (!state.robot) status.textContent = `${guide.name} is on the levibots dock. Call ${guide.name} (or click ${guide.name} on the dock) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
+    else if (!out) status.textContent = `${guide.name} is on the way back to the levibots dock.`;
     else status.textContent = `${guide.name} is on the bench${state.report && !state.report.ok ? ` (the usual spots are taken: ${state.report.reason})` : ''}. Use ← → in the speech bubble, or Esc to close it.`;
     callBtn.textContent = out ? `Send ${guide.name} home` : `Call ${guide.name}`;
     jobBtn.disabled = !out || state.phase === 'travel-in';
@@ -587,7 +598,7 @@ export function attach(lab) {
     bubble.classList.remove('open');
   }
 
-  function setText(node, text) { node.innerHTML = text ? richHTML(text) : ''; node.style.display = text ? '' : 'none'; }
+  function setText(node, text) { node.innerHTML = text ? speakersHTML(richHTML(text)) : ''; node.style.display = text ? '' : 'none'; }
 
   const OPENING_MODES = ['hello', 'job', 'invite'];
   function renderBubble() {
@@ -642,7 +653,7 @@ export function attach(lab) {
       skip.textContent = 'Start again';
       skip.style.display = '';
       next.textContent = 'Back to the dock';
-      next.title = `${guide.name} flies back to the LEVIBOTS dock`;
+      next.title = `${guide.name} flies back to the levibots dock`;
     } else if (state.mode === 'later') {
       setText(say, `No rush! Press Tutorial in the Robot guide panel whenever you like. I’ll be right here.`);
       next.textContent = 'OK';
@@ -901,7 +912,12 @@ export function attach(lab) {
     // Magnus rides his field lines, which reach down to the lower of the two surfaces of the journey
     if ('lev' in rs) {
       rs.lev = pose.lev || 0;
-      rs.levReach = Math.max(0, pose.pos[1] - Math.min(tr.from.pos[1], tr.to.pos[1])) / Math.max(0.05, pose.scale);
+      // over the table they reach down to its top; off it (leaving the dock, or coming back to it) they
+      // reach all the way down to the floor
+      const overTable = Math.abs(pose.pos[0]) < TABLE_HALF[0] && Math.abs(pose.pos[2]) < TABLE_HALF[1];
+      const benchEnd = tr.dir === 'in' ? tr.to : tr.from;
+      const ground = overTable ? Math.min(benchEnd.pos[1], pose.pos[1]) : ROOM_FLOOR;
+      rs.levReach = Math.max(0, pose.pos[1] - ground) / Math.max(0.05, pose.scale);
     }
     if ('spread' in rs) rs.spread = pose.spread || 0;
     if (state.fx) {
@@ -1062,40 +1078,49 @@ export function attach(lab) {
   });
   tutBtn.addEventListener('click', () => { if (state.robot && !state.travel) goStep(0); });
 
-  /* --- the LEVIBOTS dock: clicking it (or 'Meet the LEVIBOTS' in the Labs menu, or 'LEVIBOTS dock' in
+  /* --- the levibots dock: clicking it (or 'Meet the levibots' in the Labs menu, or 'levibots dock' in
    * the Go to menu) flies the camera to
    * the dock and opens a character select, one card per robot; the arrow keys or a click move the
    * highlight (the highlighted robot does a little flourish on its tier), Enter or the button visits
    * that robot's lab with it as the guide (or calls this lab's robot to the bench), and Escape or
    * Back flies the camera back to the bench --- */
   const DOCK_LABS = Object.keys(SHELF_SLOTS);
-  const select = { open: false, index: 0, cards: [] };
+  const select = { open: false, index: 0, rot: 0, cards: [], dragging: false };
   const menu = el('div', 'ux-dock-select');
   menu.setAttribute('role', 'dialog');
-  menu.setAttribute('aria-label', 'LEVIBOTS: choose a robot');
+  menu.setAttribute('aria-label', 'levibots: choose a robot');
   const menuHead = el('div', 'ux-dock-head');
-  // the LEVIBOTS logo heads the character select (the word stays as text for readers and tests)
-  const dockTitle = el('span', 'ux-dock-title', 'LEVIBOTS');
-  const logo = document.createElement('canvas');
-  if (logo.getContext) {
-    logo.className = 'ux-dock-logo';
-    logo.width = 520;
-    logo.height = 110;
-    logo.setAttribute('role', 'img');
-    logo.setAttribute('aria-label', 'LEVIBOTS');
-    const lctx = logo.getContext('2d');
-    if (lctx && typeof lctx.measureText === 'function') { drawLevibotsLogo(lctx, 260, 55, 92, { dark: true }); dockTitle.classList.add('ux-dock-title-hidden'); }
+  // the levibots logo heads the character select, light or dark with the theme (the word stays as
+  // text for readers and tests)
+  const dockTitle = el('span', 'ux-dock-title ux-dock-title-hidden', 'levibots');
+  const logoBox = el('span', 'ux-dock-logo');
+  for (const k of ['dark', 'light']) {
+    const img = document.createElement('img');
+    img.className = `ux-dock-logo-${k}`;
+    img.alt = k === 'dark' ? 'levibots' : '';
+    img.src = LEVIBOTS_LOGO_URLS[k];
+    logoBox.appendChild(img);
   }
-  menuHead.append(logo, dockTitle, el('span', 'ux-dock-hint', '← → choose · Enter go · Esc back'));
+  menuHead.append(logoBox, dockTitle, el('span', 'ux-dock-hint', '← → or drag to turn · click a robot for its story · Enter go · Esc back'));
+  // the carousel: the robots stand on a turntable, the one at the front under a spotlight
+  const stage = el('div', 'ux-dock-stage');
+  stage.append(el('div', 'ux-dock-spot'), el('div', 'ux-dock-floor'));
   const cardRow = el('div', 'ux-dock-cards');
   cardRow.setAttribute('role', 'listbox');
+  const prevBtn = el('button', 'ux-dock-arrow prev', '‹');
+  prevBtn.type = 'button';
+  prevBtn.setAttribute('aria-label', 'Turn to the previous robot');
+  const nextBtn = el('button', 'ux-dock-arrow next', '›');
+  nextBtn.type = 'button';
+  nextBtn.setAttribute('aria-label', 'Turn to the next robot');
+  stage.append(cardRow, prevBtn, nextBtn);
   const menuFoot = el('div', 'ux-dock-foot');
   const goBtn = el('button', 'ux-btn primary ux-dock-go');
   goBtn.type = 'button';
   const backBtn = el('button', 'ux-btn ux-dock-back', '← Back');
   backBtn.type = 'button';
   menuFoot.append(backBtn, goBtn);
-  menu.append(menuHead, cardRow, menuFoot);
+  menu.append(menuHead, stage, menuFoot);
   for (const [i, slotLab] of DOCK_LABS.entries()) {
     const g = ROBOT_GUIDES[slotLab] || {};
     const card = el('button', 'ux-dock-card');
@@ -1103,14 +1128,131 @@ export function attach(lab) {
     card.setAttribute('role', 'option');
     card.dataset.lab = slotLab;
     card.style.setProperty('--robot-accent', g.accent || '#8ab4ff');
+    const portrait = el('span', 'ux-dock-portrait');
+    card.portrait = portrait;
     card.append(
       el('span', 'ux-dock-name', ROBOT_NAMES[LAB_ROBOT_FOR[slotLab]]),
       el('span', 'ux-dock-lab', slotLab === lab.key ? `${LAB_TITLES[slotLab]} · this lab` : LAB_TITLES[slotLab]),
       el('span', 'ux-dock-bio', g.bio || ''),
     );
-    card.addEventListener('click', () => { if (select.index === i) activate(); else highlight(i); });
+    card.insertBefore ? card.insertBefore(portrait, card.firstChild) : null;
+    // a click on a robot at the side turns it to the front and tells its story; a click on the robot
+    // at the front shows or hides its story
+    card.addEventListener('click', () => {
+      if (select.dragMoved) return;
+      if (select.index === i) card.classList.toggle('show-bio');
+      else { highlight(i); card.classList.add('show-bio'); }
+    });
     cardRow.appendChild(card);
     select.cards.push(card);
+  }
+  prevBtn.addEventListener('click', () => highlight(select.index - 1));
+  nextBtn.addEventListener('click', () => highlight(select.index + 1));
+  /** Places the robots round the turntable for a turn of `rot` (in robots; the front one is rot). */
+  function layoutCarousel(rot = select.rot) {
+    const n = DOCK_LABS.length;
+    const R = Math.min(380, 0.3 * (window.innerWidth || 1200));
+    select.cards.forEach((card, i) => {
+      let d = ((i - rot) % n + n) % n;
+      if (d > n / 2) d -= n;
+      const a = (d / n) * 2 * Math.PI;
+      const x = Math.sin(a) * R, z = (Math.cos(a) - 1) * R * 0.9;
+      const front = Math.max(0, Math.cos(a));
+      card.style.transform = `translate(-50%, 0) translate3d(${x.toFixed(1)}px, ${(-z * 0.12).toFixed(1)}px, ${z.toFixed(1)}px) scale(${(0.7 + 0.3 * front).toFixed(3)})`;
+      card.style.zIndex = String(Math.round(100 + 100 * Math.cos(a)));
+      card.style.opacity = (0.15 + 0.85 * (0.5 + 0.5 * Math.cos(a)) ** 1.5).toFixed(3);
+      card.style.setProperty('--front', front.toFixed(3));
+    });
+  }
+  // dragging the turntable turns it; letting go settles on the nearest robot
+  const SPACING = 150;
+  stage.addEventListener('pointerdown', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('.ux-dock-arrow')) return;
+    select.dragging = { x: ev.clientX, rot: select.rot };
+    select.dragMoved = false;
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (!select.dragging || !select.open) return;
+    const dx = ev.clientX - select.dragging.x;
+    if (Math.abs(dx) > 6) { select.dragMoved = true; menu.classList.add('dragging'); }
+    if (select.dragMoved) { select.rot = select.dragging.rot - dx / SPACING; layoutCarousel(); }
+  });
+  window.addEventListener('pointerup', () => {
+    if (!select.dragging) return;
+    const moved = select.dragMoved;
+    select.dragging = false;
+    menu.classList.remove('dragging');
+    if (moved) highlight(Math.round(select.rot));   // (the click that ends a drag is ignored; the next press clears it)
+  });
+  /** Portraits of the robots for the turntable, rendered once from the dock's own models. */
+  function renderPortraits() {
+    if (select.portraits || !shelf || typeof document === 'undefined') return;
+    select.portraits = true;
+    let renderer = null;
+    try {
+      const canvas = document.createElement('canvas');
+      if (!canvas.getContext || typeof THREE.WebGLRenderer !== 'function') throw new Error('no WebGL');
+      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(300, 360, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      const camera = new THREE.PerspectiveCamera(26, 300 / 360, 0.05, 60);
+      for (const [i, slotLab] of DOCK_LABS.entries()) {
+        const slot = shelf.userData.slots[slotLab];
+        if (!slot || !slot.robot) continue;
+        const scene = new THREE.Scene();
+        const accent = new THREE.Color((ROBOT_GUIDES[slotLab] || {}).accent || '#8ab4ff');
+        scene.add(new THREE.HemisphereLight(0xe8eeff, 0x2a3140, 2.4));
+        const key = new THREE.DirectionalLight(0xffffff, 3.4);
+        key.position.set(2, 4, 5);
+        scene.add(key);
+        const rim = new THREE.DirectionalLight(accent, 2.2);
+        rim.position.set(-3, 2, -4);
+        scene.add(rim);
+        // the robot itself sits for its portrait (its userData is not cloneable) and goes straight back
+        const bot = slot.robot;
+        const home = { parent: bot.parent, pos: bot.position.clone(), rot: bot.rotation.clone(), scale: bot.scale.clone(), visible: bot.visible };
+        bot.position.set(0, 0, 0);
+        bot.rotation.set(0, 0.35, 0);
+        bot.scale.setScalar(1);
+        bot.visible = true;
+        scene.add(bot);
+        bot.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(bot);
+        const c = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const h = Math.max(size.y, size.x * 360 / 300) * 1.12;
+        const dist = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+        camera.position.set(c.x, c.y + 0.08 * h, c.z + dist);
+        camera.lookAt(c);
+        try { renderer.render(scene, camera); } finally {
+          scene.remove(bot);
+          if (home.parent) home.parent.add(bot);
+          bot.position.copy(home.pos); bot.rotation.copy(home.rot); bot.scale.copy(home.scale); bot.visible = home.visible;
+          bot.updateMatrixWorld(true);
+        }
+        const img = document.createElement('img');
+        img.alt = '';
+        img.src = canvas.toDataURL('image/png');
+        select.cards[i].portrait.appendChild(img);
+        select.cards[i].classList.add('has-portrait');
+      }
+    } catch (e) {
+      // no WebGL here: each robot's emblem stands in for its portrait
+      for (const [i, slotLab] of DOCK_LABS.entries()) {
+        const cv = document.createElement('canvas');
+        if (!cv.getContext) continue;
+        cv.width = 220; cv.height = 220;
+        const ctx = cv.getContext('2d');
+        if (!ctx || typeof ctx.arc !== 'function') continue;
+        ctx.translate(110, 110);
+        drawBotEmblem(ctx, slotLab, 90);
+        select.cards[i].portrait.appendChild(cv);
+      }
+    } finally {
+      if (renderer) { renderer.dispose(); if (renderer.forceContextLoss) renderer.forceContextLoss(); }
+    }
   }
 
   /** What Enter does for the highlighted robot: { kind: 'call' | 'visit', label, href? } */
@@ -1118,9 +1260,20 @@ export function attach(lab) {
     return shelfMenu(lab.key, DOCK_LABS[index])[0];
   }
   function highlight(index) {
-    select.index = (index + DOCK_LABS.length) % DOCK_LABS.length;
+    const n = DOCK_LABS.length;
+    // the turntable turns the short way round to the robot, from wherever it is now
+    let step = ((index - select.rot) % n + n) % n;
+    if (step > n / 2) step -= n;
+    select.rot += step;
+    select.index = (index % n + n) % n;
     const slotLab = DOCK_LABS[select.index];
-    select.cards.forEach((c, i) => { c.classList.toggle('selected', i === select.index); c.setAttribute('aria-selected', String(i === select.index)); });
+    select.cards.forEach((c, i) => {
+      c.classList.toggle('selected', i === select.index);
+      c.setAttribute('aria-selected', String(i === select.index));
+      if (i !== select.index) c.classList.remove('show-bio');
+    });
+    layoutCarousel();
+    if (select.open && select.cards[select.index].focus) select.cards[select.index].focus({ preventScroll: true });
     menu.style.setProperty('--robot-accent', (ROBOT_GUIDES[slotLab] || {}).accent || '#8ab4ff');
     const target = selectTarget();
     goBtn.textContent = target.label;
@@ -1145,6 +1298,8 @@ export function attach(lab) {
     if (!menu.parentNode) document.body.appendChild(menu);
     menu.classList.add('open');
     select.open = true;
+    renderPortraits();
+    select.rot = i >= 0 ? i : 0;
     highlight(i >= 0 ? i : 0);
     (select.cards[select.index].focus || (() => {})).call(select.cards[select.index]);
   }
@@ -1185,17 +1340,17 @@ export function attach(lab) {
   // a place of the toolbar's Go to menu (shared/lab_common.js reads window.levisimPlaces when it opens)
   if (shelf) {
     window.levisimPlaces = (window.levisimPlaces || []).filter(p => p.id !== 'levibots');
-    window.levisimPlaces.push({ id: 'levibots', label: 'LEVIBOTS dock', order: 60, run: () => openRobotDock(lab.key) });
+    window.levisimPlaces.push({ id: 'levibots', label: 'levibots dock', order: 60, run: () => openRobotDock(lab.key) });
   }
 
   if (shelf) {
     const diegetic = sceneApp.diegetic;
-    // only the LEVIBOTS sign and the robots take a click: the cabinet and its shelves do not
+    // only the levibots sign and the robots take a click: the cabinet and its shelves do not
     const frameObj = shelf.userData.sign || shelf.userData.frame;
     if (frameObj && diegetic && typeof diegetic.register === 'function') {
       diegetic.register({
         object: frameObj,
-        title: 'LEVIBOTS',
+        title: 'levibots',
         hint: 'Click to meet the levibots',
         getValue: () => `${Object.values(shelf.userData.slots).filter(sl => sl.docked).length} on the dock`,
         onClick: () => openRobotDock(lab.key),
@@ -1207,7 +1362,7 @@ export function attach(lab) {
         object: slot.robot,
         title: name,
         hint: slotLab === lab.key ? `Click to meet ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to meet`,
-        getValue: () => (slot.docked ? 'On the LEVIBOTS dock' : (slotLab === lab.key && state.robot && !state.open ? 'Click to hear more' : 'Out guiding')),
+        getValue: () => (slot.docked ? 'On the levibots dock' : (slotLab === lab.key && state.robot && !state.open ? 'Click to hear more' : 'Out guiding')),
         highlightRing: slot.ring,
         // this lab's robot, out on the bench: a click brings back its speech bubble
         onClick: () => {
@@ -1218,7 +1373,19 @@ export function attach(lab) {
           openRobotDock(slotLab);
         },
       };
-      if (diegetic && typeof diegetic.register === 'function') diegetic.register(config);
+      if (diegetic && typeof diegetic.register === 'function') {
+        diegetic.register(config);
+        // a two-headed robot: each head names itself under the pointer (registered after the body,
+        // so the head's meshes answer with the head's name)
+        for (const head of slot.robot.userData.heads || []) {
+          diegetic.register({
+            ...config,
+            object: head.object,
+            title: `<span style="color:${head.colour}">${head.name}</span> <span class="dt-of">of ${name}</span>`,
+            getValue: () => head.note,
+          });
+        }
+      }
       slot.config = config;
     }
     // without the scene's diegetic controls, a click on the dock is found here

@@ -15,6 +15,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { enableRichText } from './rich_text.js';
 import { createPaperInbox, connectPaperInbox, openPapers } from './paper_inbox.js';
 import { WHITEBOARD_PLACE, WhiteboardSession, registerPlace, whiteboardFor } from './whiteboard_draw.js';
+import { TROPHY_PLACE, createTrophyPodium } from './trophy_podium.js';
 import { addPort, cableGeometries } from './cables.js';
 
 /** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
@@ -915,20 +916,17 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     group.userData.whiteboard = { mesh: boardMesh, board, outline, lab, session: null, connected: false };
     registerPlace({ ...WHITEBOARD_PLACE, run: () => openWhiteboard(group) });
 
-    rb.item('Wall shelf (lens boxes, kinematic mounts, posts)');
+    rb.item('Trophy shelf: the podium of the lab\'s missions, a trophy for each one done');
     const sy = 5.3, sw = 4.6, sd = 0.75, sz = WZ + 0.05 + sd / 2;
     rb.box(mats.shelf, sw, 0.08, sd, cx, sy, sz);
     for (const sx of [-1, 1]) rb.box(mats.shelf, 0.06, 0.45, 0.6, cx + sx * (sw / 2 - 0.3), sy - 0.26, WZ + 0.35);
-    // lens boxes (white cardboard), a stack of them, a few black mounts, a row of posts and a box
-    // of fibre patch cords (the PAPERS tray stands on the optical table, see placePapersTray)
-    const boxes = [[-2.0, 0.42, 0.3], [-1.6, 0.42, 0.3], [-1.2, 0.42, 0.3], [-1.6, 0.42, 0.3, 0.3]];
-    for (const [dx, bw, bh, lift = 0] of boxes) rb.box(mats.boxWhite, bw, bh, 0.42, cx + dx, sy + 0.04 + bh / 2 + lift, sz);
-    for (const dx of [-0.5, 0.0]) {
-      rb.box(mats.anodised, 0.36, 0.36, 0.08, cx + dx, sy + 0.22, sz + 0.05);
-      rb.cyl(mats.anodised, 0.04, 0.04, 0.2, 6, cx + dx, sy + 0.14, sz - 0.1);
-    }
-    for (let i = 0; i < 6; i++) rb.cyl(mats.steel, 0.035, 0.035, 0.5, 6, cx + 0.5 + i * 0.12, sy + 0.29, sz);
-    rb.box(mats.pumpBody, 0.6, 0.22, 0.35, cx + 1.7, sy + 0.15, sz);   // a box of fibre patch cords
+    // the podium stands on the shelf (shared/trophy_podium.js); a click on it opens the Missions,
+    // and the Go to menu flies to it
+    const podium = createTrophyPodium(lab, { slots: 3 });
+    podium.position.set(cx, sy + 0.04, sz);
+    group.add(podium);
+    group.userData.trophyPodium = podium;
+    registerPlace({ ...TROPHY_PLACE, run: () => openTrophyPodium(group), view: trophyPodiumView(podium) });
 
     // the PAPERS tray: on the optical table, not in the room's group, since it is a prop of the
     // bench (buildDarkroomBackdrop adds it to the bench's group); the Go to menu flies to it
@@ -1341,6 +1339,7 @@ export function installRoomHooks(scene, surroundings) {
   const ceiling = surroundings.userData.ceiling;
   const inbox = surroundings.userData.paperInbox;
   const wb = surroundings.userData.whiteboard;
+  const podium = surroundings.userData.trophyPodium;
   const eye = new THREE.Vector3();
   const previous = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, sc, camera, ...rest) {
@@ -1348,12 +1347,13 @@ export function installRoomHooks(scene, surroundings) {
       camera.getWorldPosition(eye);
       ceiling.visible = eye.y < ROOM_CEILING_Y - CEILING_MARGIN;
     }
-    if (typeof window !== 'undefined' && ((inbox && !inbox.userData.connected) || (wb && !wb.connected))) {
+    if (typeof window !== 'undefined' && ((inbox && !inbox.userData.connected) || (wb && !wb.connected) || (podium && !podium.userData.connected))) {
       const handle = window.__LEVISIM_LAB__;
       const app = handle && handle.sceneApp;
       if (app && app.scene === scene && app.diegetic) {
         if (inbox && !inbox.userData.connected) connectPaperInbox(inbox, app.diegetic);
         if (wb && !wb.connected) connectWhiteboard(surroundings, app);
+        if (podium && !podium.userData.connected) connectTrophyPodium(surroundings, app);
       }
     }
     if (typeof previous === 'function') return previous.call(this, renderer, sc, camera, ...rest);
@@ -1382,6 +1382,43 @@ export function connectWhiteboard(surroundings, app) {
   });
   wb.connected = true;
   return true;
+}
+
+/** Where the camera stands to look at the trophy podium on its shelf above the whiteboard. */
+export function trophyPodiumView(podium) {
+  const p = podium.position;
+  return { pos: [+(p.x + 0.5).toFixed(3), +(p.y + 1.5).toFixed(3), +(p.z + 5.8).toFixed(3)], target: [p.x, +(p.y + 0.5).toFixed(3), p.z] };
+}
+
+/** Registers the trophy podium with the lab's DiegeticController: a click flies to it and opens the Missions. */
+export function connectTrophyPodium(surroundings, app) {
+  const podium = surroundings && surroundings.userData.trophyPodium;
+  if (!podium || podium.userData.connected || !app || !app.diegetic || typeof app.diegetic.register !== 'function') return false;
+  app.diegetic.register({
+    object: podium,
+    highlightRing: podium.userData.outline,
+    title: 'Trophy podium',
+    getValue: () => `${podium.userData.count} of ${podium.userData.tops.length} missions done`,
+    hint: 'A trophy for each mission done. Click to fly here and open the Missions',
+    onClick: () => openTrophyPodium(surroundings, app),
+  });
+  podium.userData.connected = true;
+  return true;
+}
+
+/** Flies to the trophy podium and opens the Missions panel (the Go to menu's 'Trophy podium'). */
+export function openTrophyPodium(surroundings, app = null) {
+  const podium = surroundings && surroundings.userData.trophyPodium;
+  if (!podium) return;
+  const handle = typeof window !== 'undefined' ? window.__LEVISIM_LAB__ : null;
+  const sceneApp = app || (handle && handle.sceneApp);
+  const view = trophyPodiumView(podium);
+  if (sceneApp && sceneApp.diegetic && typeof sceneApp.diegetic.flyTo === 'function') sceneApp.diegetic.flyTo(view.pos, view.target, 800);
+  if (typeof document !== 'undefined') {
+    const toggle = document.querySelector('.ux-tool[data-option="missions"]');
+    const panel = document.querySelector('.ux-panel[data-ux="missions"]');
+    if (toggle && (!panel || panel.classList.contains('ux-off'))) toggle.click();
+  }
 }
 
 /** Flies in to the whiteboard and opens its drawing tools (the Go to menu's 'Whiteboard'). */

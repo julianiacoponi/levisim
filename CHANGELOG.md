@@ -88,8 +88,31 @@ from 1.0.0 the public API is stable within a major version).
   dynamic (Θ_dyn) and static (Θ_CS) twists of the mode axis and their true angles; every vacuum
   chamber has a glass porthole in its top flange; Freida fires little jet thrusters to take off
   and land.
+- Web labs, papers: the papers behind the labs, 62 of them (DOIs checked against Crossref), are now
+  mostly the levitated-optomechanics work since 2010 (Vienna, Zurich, Barcelona and Innsbruck, UCL,
+  King's, Florence, Warwick, Southampton and the US groups) with the foundations of optical trapping,
+  cavity cooling, magnetic levitation and entanglement. A Research groups list links twelve groups'
+  own pages, in each lab's Papers window and on the landing page, whose paper chips and Papers
+  section `scripts/build_landing_papers.mjs` now regenerates from `shared/references.js`.
+- Web labs: a trophy podium on the shelf above the whiteboard, three steps for a lab's three
+  missions, with a levisim trophy (the logo's red cone and its trapped pearl) and a plaque naming the
+  achievement for each mission done. It is in the Go to menu, and a click on it opens the Missions.
+- Web labs: the levibots logo, `|levibots⟩`, in levisim's own font and style (light and dark,
+  `docs/brand/make_levibots_logo.py`), its 'o' a robot's head; the character select is now a
+  turntable of the robots, the one at the front under a spotlight, turned by ‹ › buttons, the arrow
+  keys or a drag, with each robot's story shown when it is clicked.
+- Free-space tweezer lab: a Time Trace panel. The live trace can be paused; a recording fills the
+  time-trace plot over its whole duration and then stays frozen on it until 'Resume live trace'.
+- Web labs: the levisim logo heads the toolbar, and the descriptors under a lab's name link to where
+  the documentation explains them, or to the paper they cite.
 
 ### Changed
+- Web labs: Anti and Stokes have their red and blue heads back (with the frost and the fire), each
+  head names itself under the pointer, and their lines in a speech bubble are in their colours; the
+  levibots are written in lower case everywhere; the stickers end each robot's name with levisim's
+  red cursor, with new mottos for Freida, Ali and Nyx; the plot window has a rule between its tabs
+  and its buttons; Magnus's field lines reach the floor when he is off the table; and the Status
+  window looks like the sign's screen on the table, dark or light with the theme.
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
   frequency grids of the magnetic and Paul labs are refined around each resonance, so narrow lines
   are drawn to their full height; the tweezer lab's frequency window follows its three lines.

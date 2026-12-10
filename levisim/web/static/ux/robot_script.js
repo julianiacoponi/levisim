@@ -277,7 +277,7 @@ export const ROBOT_GUIDES = {
       line: 'Let me take a look at those pole pieces… *compass needle spins*. Ooh, a field zero. A sphere could get very comfortable in there; mine certainly has, between my own poles.',
     },
     invite: 'Shall I show you how a magnet holds a glass sphere without touching it?',
-    farewell: 'That’s the field mapped! I’ll be on the LEVIBOTS dock, poles up. Mind my feet; they’re M6 and they’re everywhere.',
+    farewell: 'That’s the field mapped! I’ll be on the levibots dock, poles up. Mind my feet; they’re M6 and they’re everywhere.',
     steps: [
       {
         title: 'Diamagnetism',
@@ -355,7 +355,7 @@ export const ROBOT_GUIDES = {
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
     spots: [{ x: 5, z: 1, yaw: 0.3, scale: 1.2 }, { x: 5, z: 0.5, yaw: 0.3, scale: 1.2 }, { x: 5, z: 2.25, yaw: -0.745, scale: 1 }],
     entrance: 'apparate',
-    hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We jumped! Quantum jump! Gone there, here now!” Anti: “Spooky travel at a distance. Mind the frost; I’m the cold one.” Stokes: “And I’m the hot one. Sorry about the drips.”',
+    hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We tunnelled in!” Anti: “We used the door. He just likes saying that.” Stokes: “And yes: the red one is the cold one, and the blue one is the hot one.” Anti: “Everyone finds that confusing. Blame the spectroscopists.”',
     action: {
       kind: 'tones',
       line: 'Stokes: “Ready?” Anti: “Ready.” Both: “Tones on!” Red from Anti, blue from Stokes, and our particle lights up in between.',

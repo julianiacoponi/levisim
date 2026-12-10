@@ -10,7 +10,7 @@
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
-import { doiUrl, referencesByKind } from './references.js';
+import { REFERENCES, doiUrl, referencesByKind } from './references.js';
 import { installPapersWindow, kindChip } from './papers_window.js';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
 
@@ -38,6 +38,86 @@ export const LABS = [
  * Replaces the toolbar's plain "Labs" link with a menu: back to the page of all labs, or straight
  * to another lab, with the present one marked.
  */
+/** The documentation site, and where in it each descriptor under a lab's title is explained. */
+export const DOCS_URL = 'https://julianiacoponi.github.io/levisim/';
+const API = (mod, cls) => `_autosummary/${mod}.html${cls ? `#${mod}.${cls}` : ''}`;
+export const BRAND_LINKS = {
+  Trap: API('levisim.physics.trap', 'Trap'),
+  SpectralDensityTheory: API('levisim.analysis.spectral_density_theory', 'SpectralDensityTheory'),
+  MultiTrap: API('levisim.multiphysics.multitrap', 'MultiTrap'),
+  QLT: 'concepts/cavity_optomechanics.html',
+  PaulTrap: API('levisim.physics.fields.electric', 'PaulTrap'),
+  'Mathieu Floquet': 'guide/paul_traps.html#mathieu-parameters-and-stability',
+  Micromotion: 'guide/paul_traps.html#micromotion-sag-and-stray-fields',
+  MagneticTrap: API('levisim.physics.fields.magnetic', 'MagneticTrap'),
+  'Two-Mode Squeezing': 'two_tone_entanglement/README.html',
+  'Optical Bottle': 'interactive_labs.html#dark-focus-tweezer-lab',
+  'Non-Gaussian': 'interactive_labs.html#dark-focus-tweezer-lab',
+};
+// descriptors that name an idea from a paper rather than from the docs
+const BRAND_PAPERS = { PPT: 'Simon 2000' };
+
+/** The address a descriptor under a lab's title links to: a page of the docs, or a paper's DOI. */
+export function brandLink(term) {
+  const t = String(term).trim();
+  if (BRAND_LINKS[t]) return { href: DOCS_URL + BRAND_LINKS[t], kind: 'docs', title: `${t} in the levisim docs` };
+  const key = BRAND_PAPERS[t] || t.replace(/\s+et al\.?/, '');
+  const paper = REFERENCES.find(r => r.key === key);
+  if (paper) return { href: doiUrl(paper.doi), kind: 'paper', title: `${paper.key}: ${paper.title}` };
+  return null;
+}
+
+/**
+ * The top left of the toolbar: the levisim logo (light or dark with the theme) in place of the word,
+ * linking to the docs, and each descriptor under the lab's title a link to where the docs explain it
+ * or to the paper it cites.
+ */
+export function installBrandLinks(root = document) {
+  const title = root.querySelector('.topbar .brand-title');
+  const sub = root.querySelector('.topbar .brand-sub');
+  if (title && !title.querySelector('.brand-logo') && /^levisim\s*·\s*/.test(title.textContent)) {
+    const rest = title.textContent.replace(/^levisim\s*·\s*/, '');
+    const logo = document.createElement('a');
+    logo.className = 'brand-logo';
+    logo.href = DOCS_URL;
+    logo.target = '_blank';
+    logo.rel = 'noopener';
+    logo.title = 'levisim: the documentation';
+    for (const k of ['dark', 'light']) {
+      const img = document.createElement('img');
+      img.className = `brand-logo-${k}`;
+      img.src = `../brand/levisim_logo_${k}.svg`;
+      img.alt = k === 'dark' ? 'levisim' : '';
+      logo.appendChild(img);
+    }
+    const name = document.createElement('span');
+    name.className = 'brand-lab';
+    name.textContent = rest;
+    title.textContent = '';
+    title.append(logo, name);
+  }
+  if (sub && !sub.querySelector('a')) {
+    const parts = sub.textContent.split(/\s*·\s*/);
+    sub.textContent = '';
+    parts.forEach((part, i) => {
+      if (i) sub.append(' · ');
+      part.split(/\s*&\s*/).forEach((term, j) => {
+        if (j) sub.append(' & ');
+        const target = brandLink(term);
+        if (!target) { sub.append(term); return; }
+        const a = document.createElement('a');
+        a.className = `brand-link brand-link-${target.kind}`;
+        a.href = target.href;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.title = target.title;
+        a.textContent = term;
+        sub.append(a);
+      });
+    });
+  }
+}
+
 export function installLabMenu(root = document) {
   const link = root.querySelector('.topbar a.pill-link[href="../"]');
   if (!link || root.querySelector('.lab-nav')) return null;
@@ -91,7 +171,7 @@ export function installLabMenu(root = document) {
   robots.setAttribute('role', 'menuitem');
   const robotsName = document.createElement('span');
   robotsName.className = 'lab-nav-name';
-  robotsName.textContent = 'Meet the LEVIBOTS';
+  robotsName.textContent = 'Meet the levibots';
   const robotsLine = document.createElement('span');
   robotsLine.className = 'lab-nav-line';
   robotsLine.textContent = 'the levibots’ dock: pick a guide, visit their lab';
@@ -187,16 +267,33 @@ export function installStatusWindows(sceneApp) {
   btn.classList.toggle('active', win.isOpen());
 
   const sign = sceneApp && sceneApp.warningSign;
+  // the window looks like the sign's screen on the table: the state in big letters with its icon
+  // (a tick for STABLE, a warning triangle for CAUTION: UNSTABLE), the reason and the advice in the
+  // state's colour, and the telemetry below a rule; dark like the sign, or light with the theme
+  const screen = document.createElement('div');
+  screen.className = 'status-screen';
+  win.body.append(screen);
+  win.root.dataset.state = 'stable';
   if (pill) {
     const head = document.createElement('div');
     head.className = 'float-status-head';
     head.textContent = 'Stability';
-    win.body.append(head, pill);
+    const stateRow = document.createElement('div');
+    stateRow.className = 'status-state';
+    const icon = document.createElement('span');
+    icon.className = 'status-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '✓';
+    const word = document.createElement('span');
+    word.className = 'status-word';
+    word.textContent = 'STABLE';
+    stateRow.append(icon, word);
+    screen.append(head, stateRow, pill);
     const detail = document.createElement('div');
     detail.className = 'float-stability-detail';
     const hint = document.createElement('div');
     hint.className = 'float-stability-hint';
-    win.body.append(detail, hint);
+    screen.append(detail, hint);
     // the window repeats what the warning sign on the table says: the reason, and the advice
     if (sign && typeof sign.userData.setWarning === 'function') {
       const setWarning = sign.userData.setWarning;
@@ -206,6 +303,12 @@ export function installStatusWindows(sceneApp) {
         const h = active ? advice : '';
         if (hint.textContent !== h) hint.textContent = h;
         win.root.classList.toggle('alert', Boolean(active));
+        const st = active ? 'unstable' : 'stable';
+        if (win.root.dataset.state !== st) {
+          win.root.dataset.state = st;
+          icon.textContent = active ? '⚠' : '✓';
+          word.textContent = active ? 'CAUTION: UNSTABLE' : 'STABLE';
+        }
       };
     }
   }
@@ -220,7 +323,8 @@ export function installStatusWindows(sceneApp) {
     if (titleEl) titleEl.remove();
     while (section.firstChild) telemetryBox.appendChild(section.firstChild);
     section.remove();
-    win.body.append(head, telemetryBox);
+    if (pill) head.classList.add('status-rule');
+    screen.append(head, telemetryBox);
   }
   out.status = out.stability = out.telemetry = win;
 
@@ -592,6 +696,7 @@ export function initSharedLabChrome(sceneApp, {
   installSubscripts();
   consolidateToolbar();
   installTextSizeMenu();
+  installBrandLinks();
   installLabMenu();
   groupToolbarByZone();
   trackToolbarHeight();

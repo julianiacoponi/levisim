@@ -1142,7 +1142,7 @@ export function drawBrandMark(ctx, x, y, size) {
 
 /**
  * Draws the stickers on a transparent STICKER_PX sheet: the full logo, the favicon's 'v', a
- * hexagon with the six labs' colours round the 'v', and two stickers of `lab`'s LEVIBOT (a badge
+ * hexagon with the six labs' colours round the 'v', and two stickers of `lab`'s levibot (a badge
  * and a label; none for a page that is not a lab's). `art.logo` and
  * `art.favicon` (images of brand/levisim_logo_dark.svg and favicon.svg), when given, are drawn on
  * their stickers; until then the logo's wordmark is set in type and the 'v' drawn from its paths.

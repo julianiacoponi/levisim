@@ -644,3 +644,63 @@ button.paper-key:hover { color: var(--kind, var(--accent)); }
 .paper-licence { margin: 0; font-size: calc(10.5px * var(--ui-text, 1)); color: var(--muted); }
 .paper-licence a { color: inherit; }
 
+.dt-title .dt-of { font-weight: 400; opacity: 0.75; }
+/* the tweezer lab's Time Trace panel: what the time-trace plot shows, and its pause and resume */
+.trace-box { border-left: 3px solid var(--zone-plots, #22d3ee); padding-left: 10px; }
+.trace-mode { font: 700 calc(10.5px * var(--ui-text, 1)) var(--mono); padding: 1px 8px; border-radius: 999px; letter-spacing: 0.04em; }
+.trace-mode[data-mode="live"] { color: #10b981; background: rgba(16, 185, 129, 0.14); }
+.trace-mode[data-mode="paused"] { color: #f59e0b; background: rgba(245, 158, 11, 0.14); }
+.trace-mode[data-mode="recording"] { color: #ef4444; background: rgba(239, 68, 68, 0.14); animation: trace-blink 1s steps(2) infinite; }
+.trace-mode[data-mode="recorded"] { color: #38bdf8; background: rgba(56, 189, 248, 0.14); }
+@keyframes trace-blink { 50% { opacity: 0.45; } }
+.trace-help { margin: 4px 0 8px; color: var(--muted); font-size: calc(10.5px * var(--ui-text, 1)); line-height: 1.4; }
+.trace-row { display: flex; gap: 6px; }
+.trace-row .pill-btn { flex: 1; justify-content: center; }
+.trace-progress { width: 100%; height: 6px; margin-top: 6px; accent-color: #ef4444; }
+.trace-status-row { margin-top: 4px; }
+/* the plot window: a rule between its tabs and its own buttons */
+.pw-divider { display: inline-block; width: 1px; align-self: stretch; min-height: 20px; margin: 2px 8px 2px 4px; background: color-mix(in srgb, var(--text, #e5e7eb) 28%, transparent); }
+/* The Status window, styled as the sign's screen on the table: dark (as the sign), or light */
+.float-status .float-body { padding: 0; }
+.status-screen {
+  --st-bg: #0b1220; --st-ink: #e6edf6; --st-muted: #8b9bb0; --st-rule: rgba(139, 155, 176, 0.28);
+  --st-good: #6ee7b7; --st-bad: #fca5a5; --st-warn: #fcd34d; --st-card: rgba(255, 255, 255, 0.04);
+  background: radial-gradient(130% 80% at 50% 0%, #142238, var(--st-bg)); color: var(--st-ink);
+  padding: 12px 14px 14px; min-height: 100%; box-sizing: border-box;
+}
+body.theme-light .status-screen {
+  --st-bg: #f4f7fb; --st-ink: #0f172a; --st-muted: #4b5a6e; --st-rule: rgba(15, 23, 42, 0.16);
+  --st-good: #047857; --st-bad: #b91c1c; --st-warn: #a16207; --st-card: rgba(15, 23, 42, 0.04);
+  background: radial-gradient(130% 80% at 50% 0%, #ffffff, var(--st-bg));
+}
+.status-screen .float-status-head { color: var(--st-muted); }
+.status-screen .status-rule { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--st-rule); }
+.status-state { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 0 2px; }
+.status-icon {
+  display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: 50%;
+  font-size: calc(18px * var(--ui-text, 1)); font-weight: 900; color: var(--st-bg); background: var(--st-good);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--st-good) 55%, transparent);
+}
+.status-word { font: 900 calc(24px * var(--ui-text, 1)) / 1.1 var(--sans); letter-spacing: 0.06em; color: var(--st-good); text-shadow: 0 0 14px color-mix(in srgb, var(--st-good) 45%, transparent); }
+.float-status[data-state="unstable"] .status-icon { background: none; color: var(--st-bad); box-shadow: none; border-radius: 0; font-size: calc(30px * var(--ui-text, 1)); }
+.float-status[data-state="unstable"] .status-word { color: var(--st-bad); font-size: calc(19px * var(--ui-text, 1)); text-shadow: 0 0 14px color-mix(in srgb, var(--st-bad) 45%, transparent); }
+.status-screen #stability-pill { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); padding: 0; border: 0; }
+.status-screen .float-stability-detail { color: var(--st-good); }
+.float-status[data-state="unstable"] .status-screen .float-stability-detail { color: var(--st-warn); }
+.status-screen .float-stability-hint { color: var(--st-bad); }
+.status-screen .readout-card { background: var(--st-card); border: 1px solid var(--st-rule); border-radius: 8px; padding: 6px 8px; margin: 0; }
+.status-screen .readout-k { color: var(--st-muted); }
+.status-screen .readout-v { color: var(--st-ink); font-family: var(--mono); }
+.status-screen .readout-v.good { color: var(--st-good); }
+.status-screen .readout-v.bad { color: var(--st-bad); }
+.status-screen .readout-v.warn { color: var(--st-warn); }
+/* the top left of the toolbar: the levisim logo, then the lab's name; the descriptors link to the docs */
+.brand-title { display: flex; align-items: center; gap: 8px; }
+.brand-logo { display: inline-flex; align-items: center; height: calc(20px * var(--ui-text, 1)); }
+.brand-logo img { height: 100%; width: auto; display: block; }
+.brand-logo-light { display: none !important; }
+body.theme-light .brand-logo-light { display: block !important; }
+body.theme-light .brand-logo-dark { display: none; }
+.brand-sub a.brand-link { color: inherit; text-decoration: underline dotted color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
+.brand-sub a.brand-link:hover { color: var(--text-strong, var(--text)); text-decoration-style: solid; }
+.brand-sub a.brand-link-paper:hover { color: var(--zone-plots, #22d3ee); }

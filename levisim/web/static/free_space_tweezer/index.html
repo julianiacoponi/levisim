@@ -140,10 +140,15 @@
         </label>
       </div>
 
-      <div class="section">
+      <div class="section trace-box" id="trace-box">
         <div class="section-title">
-          <span>Record Time Trace &amp; Periodogram</span>
-          <span id="rec-status" style="font-size:calc(10px * var(--ui-text, 1));color:var(--emerald)">Ready</span>
+          <span>Time Trace</span>
+          <span id="trace-mode" class="trace-mode" data-mode="live">● Live</span>
+        </div>
+        <p class="trace-help">The time-trace plot runs live. Pause it to look closely; record a trace and the plot fills with the recording, then stays frozen on it until you go back to the live trace.</p>
+        <div class="ctrl trace-row">
+          <button id="btn-trace-pause" class="pill-btn" type="button">❚❚ Pause</button>
+          <button id="btn-trace-live" class="pill-btn active" type="button" hidden title="Leave the recorded trace and let the live trace run again">▶ Resume live trace</button>
         </div>
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Record Duration T</span><span id="val-rec-dur" class="ctrl-val">0.10 s</span></div>
@@ -155,11 +160,18 @@
             <option value="1000000" selected>f_s = 1.0 MHz</option>
             <option value="2000000">f_s = 2.0 MHz</option>
           </select>
-          <button id="btn-record-trace" class="pill-btn active" style="flex:1;justify-content:center">Record Trace</button>
-          <button id="btn-stop-trace" class="pill-btn" style="justify-content:center" disabled title="Stop the recording here and estimate the spectra from what was recorded">Stop</button>
+          <button id="btn-record-trace" class="pill-btn active" style="flex:1;justify-content:center">● Record Trace</button>
+          <button id="btn-stop-trace" class="pill-btn" style="justify-content:center" disabled title="Stop the recording here and estimate the spectra from what was recorded">■ Stop</button>
         </div>
+        <progress id="trace-progress" class="trace-progress" max="1" value="0" hidden></progress>
+        <div class="trace-status-row"><span id="rec-status" style="font-size:calc(10px * var(--ui-text, 1));color:var(--emerald)">Ready</span></div>
+      </div>
 
-        <div id="periodogram-box" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);">
+      <div class="section">
+        <div class="section-title">
+          <span>Periodogram of the Recorded Trace</span>
+        </div>
+        <div id="periodogram-box">
           <div class="ctrl">
             <div class="ctrl-head"><span class="ctrl-label">Segments (K)</span><span id="val-sde-segs" class="ctrl-val">16</span></div>
             <input id="sl-sde-segs" type="range" min="1" max="64" step="1" value="16" />

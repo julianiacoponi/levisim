@@ -527,7 +527,10 @@ export class PlotWorkspace {
     btnNew.title = 'Open another window (on another tab)';
     const btnClose = el('button', 'pw-icon', '×');
     btnClose.title = 'Close this window';
-    buttons.append(btnExport, textBox, btnSettings, btnNew, btnClose);
+    // a rule between the tabs and the window's own buttons, so Export does not read as a tab
+    const divider = el('span', 'pw-divider');
+    divider.setAttribute('aria-hidden', 'true');
+    buttons.append(divider, btnExport, textBox, btnSettings, btnNew, btnClose);
     bar.append(strip, buttons);
 
     const main = el('div', 'pw-main');

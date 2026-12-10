@@ -3,6 +3,8 @@ import { MISSIONS } from './content.js';
 import { clickPreset, controlRange, dockPanel, el, onUpdate, setControl, telemetry } from './core.js';
 
 const STORE_KEY = 'levisim_ux_missions_v1';
+// each mission's title, for the plaque of its trophy on the podium above the whiteboard
+const TITLES_KEY = 'levisim_ux_mission_titles_v1';
 
 function loadDone() {
   try { return JSON.parse(window.localStorage.getItem(STORE_KEY)) || {}; } catch (_) { return {}; }
@@ -19,6 +21,15 @@ export function attach(lab) {
   const list = el('div', 'ux-mission-list');
   const detail = el('div');
   body.append(list, detail);
+
+  // the titles of missions done on earlier visits, for their trophies' plaques
+  try {
+    const titles = JSON.parse(window.localStorage.getItem(TITLES_KEY)) || {};
+    const mine = { ...(titles[lab.key] || {}) };
+    for (const m of missions) if (done.has(m.id)) mine[m.id] = m.title;
+    titles[lab.key] = mine;
+    window.localStorage.setItem(TITLES_KEY, JSON.stringify(titles));
+  } catch (_) { /* private mode */ }
 
   const saveDone = () => {
     store[lab.key] = [...done];
@@ -92,6 +103,15 @@ export function attach(lab) {
       run.reached = true;
       done.add(m.id);
       saveDone();
+      // a trophy for the podium above the whiteboard (shared/trophy_podium.js)
+      try {
+        const titles = JSON.parse(window.localStorage.getItem(TITLES_KEY)) || {};
+        titles[lab.key] = { ...(titles[lab.key] || {}), [m.id]: m.title };
+        window.localStorage.setItem(TITLES_KEY, JSON.stringify(titles));
+      } catch (_) { /* private mode */ }
+      if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        window.dispatchEvent(new CustomEvent('levisim:mission-done', { detail: { lab: lab.key, id: m.id, title: m.title } }));
+      }
       renderList();
     }
     renderDetail();

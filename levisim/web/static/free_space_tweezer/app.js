@@ -85,27 +85,50 @@ const sdeState = {
 };
 
 // A recording in progress: the trace is integrated in chunks, one per animation frame, and the
-// time-trace plot shows its latest samples as they arrive, until it is complete or stopped.
+// time-trace plot fills from left to right with it, over the whole duration, until it is complete or
+// stopped; then the plot stays frozen on the recorded trace until the live trace is resumed.
 const recording = { rec: null, frame: 0, chunk: 0 };
-const RECORDING_WINDOW_S = 2.5e-4;   // the stretch of the trace shown while recording
+// what the time-trace plot shows: 'live' (the running trace), 'paused' (the live trace, frozen),
+// 'recording' (filling with the recording) or 'recorded' (the finished recording, frozen)
+const traceView = { mode: 'live' };
+const TRACE_POINTS = 1400;   // buckets of the recorded trace drawn (a min and a max per bucket)
 
-/** The time-trace plot of the recording in progress: its latest samples, in nm. */
-function recordingTracesPanel() {
-  const rec = recording.rec;
-  const n = Math.max(2, Math.min(rec.count, Math.round(RECORDING_WINDOW_S * rec.fs_Hz)));
-  const start = Math.max(0, rec.count - n);
+/** A recorded trace (or the part recorded so far) as plot points: a min and a max of x and y per
+ *  bucket, in ms and nm, so that a long trace keeps its envelope. */
+function bucketTrace(rec, count) {
+  const per = Math.max(1, Math.ceil(count / TRACE_POINTS));
   const ts = [], xs = [], ys = [];
-  for (let i = start; i < rec.count; i++) {
-    ts.push(i * rec.dt * 1e3);
-    xs.push(rec.x[i] * 1e9);
-    ys.push(rec.y[i] * 1e9);
+  for (let b = 0; b < count; b += per) {
+    const e = Math.min(count, b + per);
+    let xlo = Infinity, xhi = -Infinity, ylo = Infinity, yhi = -Infinity;
+    for (let i = b; i < e; i++) {
+      const x = rec.x[i], y = rec.y[i];
+      if (x < xlo) xlo = x; if (x > xhi) xhi = x;
+      if (y < ylo) ylo = y; if (y > yhi) yhi = y;
+    }
+    const t0 = b * rec.dt * 1e3, t1 = (e - 1) * rec.dt * 1e3;
+    if (per === 1) { ts.push(t0); xs.push(xlo * 1e9); ys.push(ylo * 1e9); continue; }
+    ts.push(t0, t1);
+    xs.push(xlo * 1e9, xhi * 1e9);
+    ys.push(ylo * 1e9, yhi * 1e9);
   }
-  // fixed vertical range of four standard deviations, so the trace does not jump about
+  return { ts, xs, ys };
+}
+
+/** The vertical range of a recorded trace: four of its larger standard deviations either side. */
+function traceSigma_nm(rec) {
   const tr = rec.trap;
   const kB = 1.380649e-23;
-  const sig = Math.max(Math.sqrt((kB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((kB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+  return Math.max(Math.sqrt((kB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((kB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+}
+
+/** The time-trace plot of the recording in progress: it fills out the whole duration as it grows. */
+function recordingTracesPanel() {
+  const rec = recording.rec;
+  const { ts, xs, ys } = bucketTrace(rec, rec.count);
+  const sig = traceSigma_nm(rec);
   return {
-    title: `RECORDING · x(t), y(t) · ${(rec.count * rec.dt).toFixed(3)} of ${rec.duration_s.toFixed(2)} s`,
+    title: `● RECORDING · x(t), y(t) · ${(rec.count * rec.dt).toFixed(3)} of ${rec.duration_s.toFixed(2)} s`,
     xLabel: 'Time (ms)',
     yLabel: 'Displacement (nm)',
     hoverUnit: 'ms',
@@ -114,11 +137,37 @@ function recordingTracesPanel() {
     symmetricY: true,
     yMin: -4 * sig,
     yMax: 4 * sig,
-    xs: ts.length ? ts : [0, RECORDING_WINDOW_S * 1e3],
+    xMin: 0,
+    xMax: rec.duration_s * 1e3,
+    xs: ts.length ? ts : [0, 0],
     refs: [],
     series: [
-      { ys: xs.length ? xs : [0, 0], label: 'x(t)', colorIndex: 0, lineWidth: 1.8 },
-      { ys: ys.length ? ys : [0, 0], label: 'y(t)', colorIndex: 1, lineWidth: 1.8 },
+      { ys: xs.length ? xs : [0, 0], label: 'x(t)', colorIndex: 0, lineWidth: 1.4 },
+      { ys: ys.length ? ys : [0, 0], label: 'y(t)', colorIndex: 1, lineWidth: 1.4 },
+    ],
+  };
+}
+
+/** The finished recording, frozen on the time-trace plot until the live trace is resumed. */
+function recordedTracesPanel() {
+  const rec = sdeState.recordedTrace;
+  const { ts, xs, ys } = bucketTrace(rec, rec.num_samples);
+  const sig = traceSigma_nm(rec);
+  return {
+    title: `■ RECORDED · x(t), y(t) · ${rec.duration_s.toFixed(3)} s at ${(rec.fs_Hz / 1e6).toFixed(1)} MHz (frozen)`,
+    xLabel: 'Time (ms)',
+    yLabel: 'Displacement (nm)',
+    hoverUnit: 'ms',
+    logY: false,
+    zeroLine: true,
+    symmetricY: true,
+    yMin: -4 * sig,
+    yMax: 4 * sig,
+    xs: ts,
+    refs: [],
+    series: [
+      { ys: xs, label: 'x(t)', colorIndex: 0, lineWidth: 1.4 },
+      { ys: ys, label: 'y(t)', colorIndex: 1, lineWidth: 1.4 },
     ],
   };
 }
@@ -296,8 +345,12 @@ function buildPanels(spectra, simDots) {
     panels.traces = recordingTracesPanel();
     return panels;
   }
+  if (traceView.mode === 'recorded' && sdeState.recordedTrace) {
+    panels.traces = recordedTracesPanel();
+    return panels;
+  }
   panels.traces = {
-    title: 'LIVE STOCHASTIC TIME TRACES · x(t), y(t)',
+    title: traceView.mode === 'paused' ? '❚❚ PAUSED · LIVE STOCHASTIC TIME TRACES · x(t), y(t)' : '● LIVE STOCHASTIC TIME TRACES · x(t), y(t)',
     xLabel: 'Time (ms)',
     yLabel: 'Displacement (nm)',
     hoverUnit: 'ms',
@@ -408,7 +461,7 @@ function syncTraceTimer() {
   }
   if (active && !liveTraceTimer) {
     liveTraceTimer = setInterval(() => {
-      if (!lastSpectra) return;
+      if (!lastSpectra || traceView.mode !== 'live') return;   // paused, recording or recorded: frozen
       stepLiveTrace(lastSpectra);
       const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
       renderMonitor(lastSpectra, simDots, { skipSpectrogramPush: true });
@@ -640,6 +693,32 @@ function initUI() {
   }
   syncTraceTimer();
 
+  // The time trace's own controls: what the plot shows (live, paused, recording, recorded), a pause
+  // button for the live trace, and a button back to the live trace after a recording
+  const traceMode = document.getElementById('trace-mode');
+  const btnTracePause = document.getElementById('btn-trace-pause');
+  const btnTraceLive = document.getElementById('btn-trace-live');
+  const traceProgress = document.getElementById('trace-progress');
+  const TRACE_MODE_TEXT = { live: '● Live', paused: '❚❚ Paused', recording: '● Recording', recorded: '■ Recorded (frozen)' };
+  const setTraceView = (mode) => {
+    traceView.mode = mode;
+    if (traceMode) { traceMode.textContent = TRACE_MODE_TEXT[mode]; traceMode.dataset.mode = mode; }
+    if (btnTracePause) {
+      btnTracePause.disabled = mode === 'recording' || mode === 'recorded';
+      btnTracePause.textContent = mode === 'paused' ? '▶ Resume' : '❚❚ Pause';
+      btnTracePause.title = mode === 'paused' ? 'Let the live trace run again' : 'Freeze the live trace where it is';
+    }
+    if (btnTraceLive) btnTraceLive.hidden = mode !== 'recorded';
+    if (traceProgress) traceProgress.hidden = mode !== 'recording';
+    if (lastSpectra) {
+      const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
+      renderMonitor(lastSpectra, simDots, { skipSpectrogramPush: true });
+    }
+  };
+  if (btnTracePause) btnTracePause.addEventListener('click', () => setTraceView(traceView.mode === 'paused' ? 'live' : 'paused'));
+  if (btnTraceLive) btnTraceLive.addEventListener('click', () => setTraceView('live'));
+  setTraceView('live');
+
   // Record Time Trace (T seconds) + Dynamic Periodogram / Welch Estimator controls
   const slRecDur = document.getElementById('sl-rec-dur');
   const selRecFs = document.getElementById('sel-rec-fs');
@@ -675,10 +754,13 @@ function initUI() {
     const n = rec.count;
     if (n < 4096) {
       if (recStatus) recStatus.textContent = 'Stopped: too short to estimate';
+      setTraceView('live');
       recomputeAndRender();
       return;
     }
     sdeState.recordedTrace = { ...rec, x: rec.x.subarray(0, n), y: rec.y.subarray(0, n), num_samples: n, duration_s: n * rec.dt };
+    // the time-trace plot freezes on the finished recording until 'Resume live trace'
+    setTraceView('recorded');
     state.showSimulated = true;
     document.getElementById('chk-sim').checked = true;
     recomputeRecordedEstimate();
@@ -691,6 +773,7 @@ function initUI() {
     if (!rec) return;
     rec.step(recording.chunk);
     if (recStatus) recStatus.textContent = `Recording ${(rec.count * rec.dt).toFixed(3)} / ${rec.duration_s.toFixed(2)} s`;
+    if (traceProgress) traceProgress.value = rec.count / rec.num_samples;
     if (lastSpectra) {
       const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
       renderMonitor(lastSpectra, simDots, { skipSpectrogramPush: true });
@@ -712,6 +795,7 @@ function initUI() {
       const wallSeconds = Math.min(6, Math.max(2, 20 * rec.duration_s));
       recording.chunk = Math.max(1, Math.ceil(rec.num_samples / (60 * wallSeconds)));
       setRecordingButtons(true);
+      setTraceView('recording');
       // the time-trace plot comes into view on the monitor while recording
       if (!workspace.isPanelVisible('traces')) {
         if (!workspace.togglePanel('traces') && !workspace.activePanelIds().includes('traces')) workspace.ensureVisible('traces');
