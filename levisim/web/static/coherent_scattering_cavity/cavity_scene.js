@@ -514,7 +514,18 @@ export class CoherentScatteringCavityScene {
 
       // Bottom high-NA trapping objective & top condenser lens barrel
       unit.add(createObjectiveBarrel(this.mats, new THREE.Vector3(0, -objDist, 0), new THREE.Vector3(0, 1, 0), scale));
-      unit.add(createObjectiveBarrel(this.mats, new THREE.Vector3(0, +objDist, 0), new THREE.Vector3(0, -1, 0), scale));
+      const topBarrel = createObjectiveBarrel(this.mats, new THREE.Vector3(0, +objDist, 0), new THREE.Vector3(0, -1, 0), scale);
+      unit.add(topBarrel);
+      // the first tweezer's top lens fades out when the camera looks down on it (see _fadeTopLens),
+      // so the angles drawn at its focus can be seen from above: it gets materials of its own
+      if (i === 0) {
+        topBarrel.traverse((o) => {
+          if (!o.isMesh) return;
+          o.material = o.material.clone();
+          o.material.userData.fade = { opacity: o.material.opacity, transparent: o.material.transparent, depthWrite: o.material.depthWrite };
+        });
+        this.firstTopLens = topBarrel;
+      }
 
       // Vertical translucent crimson Gaussian focus cones
       const coneTop = new THREE.Mesh(
@@ -667,6 +678,8 @@ export class CoherentScatteringCavityScene {
     this.chamber.userData.setMode(mode);
   }
 
+  /** Shows or hides the mode-orientation angles at the first trap (the visitor's choice, kept
+   * until the number of traps changes, when it goes back to shown for one trap, hidden for more). */
   setShowModeVectors(visible) {
     this.showModeVectors = Boolean(visible);
     this.modeVecGroup.visible = this.showModeVectors;
@@ -744,6 +757,14 @@ export class CoherentScatteringCavityScene {
       this._layoutModeLabels(baseRot, telemetry);
       this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
     }
+    // the angles are those of a single particle in the plane (Pontin 2023): shown by default for one
+    // trap, hidden for more, each time the number of traps changes
+    if (params.num_traps !== this._anglesForN) {
+      this._anglesForN = params.num_traps;
+      this.setShowModeVectors(params.num_traps === 1);
+      this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
+      if (this.callbacks.onModeVectorsDefault) this.callbacks.onModeVectorsDefault(this.showModeVectors);
+    }
     if (this.benchSticker && this.benchSticker.userData.redraw) {
       this.benchSticker.userData.redraw({ num_traps: params.num_traps });
     }
@@ -752,14 +773,14 @@ export class CoherentScatteringCavityScene {
   /** Puts the arrows' labels at their tips, and the twist arcs (and their angles) between them. */
   _layoutModeLabels(baseRot, telemetry) {
     if (!this.modeLabels) return;
-    // each label at its arrow's tip, at a height of its own: the arrows run nearly together, so
-    // the labels are stacked (mode axis on top) rather than drawn over one another
-    const tip = (arrow, len, y) => planeDirection(arrow.rotation.y).multiplyScalar(len / 2 + 0.26).setY(y);
-    this.modeLabels.net.position.copy(tip(this.vecNet, 1.04, 0.56));
-    this.modeLabels.dyn.position.copy(tip(this.vecDyn, 0.92, 0.39));
-    this.modeLabels.cs.position.copy(tip(this.vecCs, 0.92, 0.22));
-    this.modeLabels.bareX.position.copy(tip(this.vecBareX, 0.85, 0.02));
-    this.modeLabels.bareY.position.copy(tip(this.vecBareY, 0.85, 0.06));
+    // the arrows run nearly together, so their labels go out along them at distances of their own
+    // (and a little apart in height): they keep apart whether seen from the side or from above
+    const along = (arrow, r, y) => planeDirection(arrow.rotation.y).multiplyScalar(r).setY(y);
+    this.modeLabels.net.position.copy(along(this.vecNet, 0.86, 0.16));
+    this.modeLabels.dyn.position.copy(along(this.vecDyn, 1.18, 0.08));
+    this.modeLabels.cs.position.copy(along(this.vecCs, 1.5, 0.0));
+    this.modeLabels.bareX.position.copy(along(this.vecBareX, -0.78, 0.04));
+    this.modeLabels.bareY.position.copy(along(this.vecBareY, 0.66, 0.04));
     for (const key of ['dyn', 'cs']) {
       const arrow = key === 'dyn' ? this.vecDyn : this.vecCs;
       const deg = key === 'dyn' ? telemetry.dyn_angle_deg : telemetry.cs_angle_deg;
@@ -769,8 +790,46 @@ export class CoherentScatteringCavityScene {
       label.visible = arc.visible;
       label.userData.setText(`${key === 'dyn' ? 'Θ_dyn' : 'Θ_CS'} = ${signedDegrees(deg)}`);
       // the angles below the plane of the arrows, beside their arcs
-      arc.userData.mid(label.position).multiplyScalar(1.1).setY(key === 'dyn' ? -0.17 : -0.33);
+      arc.userData.mid(label.position).multiplyScalar(key === 'dyn' ? 1.12 : 1.0).setY(key === 'dyn' ? -0.12 : -0.24);
+      // beside its arc, on the side away from the arrows' labels
+      label.position.add(planeDirection(arrow.rotation.y + Math.PI / 2).multiplyScalar(key === 'dyn' ? -0.2 : -0.42));
     }
+  }
+
+  /**
+   * Fades the first tweezer's top lens as the view turns to look straight down on it (from about
+   * 50° below the horizontal to about 70°), to 12% opacity: from above, it is the angles at its
+   * focus that one wants to see. Returns the opacity factor.
+   */
+  _fadeTopLens() {
+    const lens = this.firstTopLens;
+    if (!lens) return 1;
+    this.camera.getWorldDirection(this._viewDir || (this._viewDir = new THREE.Vector3()));
+    const down = -this._viewDir.y;   // sin of the angle below the horizontal
+    const u = Math.min(1, Math.max(0, (down - 0.77) / (0.94 - 0.77)));
+    const k = 1 - 0.97 * u * u * (3 - 2 * u);
+    if (this._lensFade !== k) {
+      this._lensFade = k;
+      lens.traverse((o) => {
+        if (!o.isMesh) return;
+        const f = o.material.userData.fade;
+        if (!f) return;
+        const faded = k < 0.999;
+        o.material.transparent = faded || f.transparent;
+        o.material.opacity = f.opacity * k;
+        o.material.depthWrite = faded ? false : f.depthWrite;
+        o.castShadow = !faded;
+      });
+      lens.visible = k > 0.05;   // looking straight down, the lens is not drawn at all
+    }
+    return k;
+  }
+
+  /** Flies the camera to look straight down through the top porthole on the first trap. */
+  flyToTrapTop() {
+    const p1 = this.particleAssemblies[0];
+    const x = CAV_X + (p1 ? p1.unit.position.x : 0);
+    this.diegetic.flyTo([x + 0.02, CAV_Y + 4.6, CAV_Z + 0.55], [x, CAV_Y, CAV_Z], 680);
   }
 
   _animate() {
@@ -778,6 +837,7 @@ export class CoherentScatteringCavityScene {
     const t = this.clock.getElapsedTime();
     this.controls.update();
     this.diegetic.update();
+    this._fadeTopLens();
 
     if (this.currentTelemetry && this.warningSign) {
       const stable = this.currentTelemetry.is_stable;

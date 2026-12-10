@@ -263,12 +263,39 @@ def test_focus_arrows_have_labels_and_twist_arcs():
     // at the node there is no static twist, and its arc hides
     turn({ ...tel, cs_angle_deg: 0 });
     out.csAtNode = app.modeArcs.cs.visible;
-    // the stacked labels keep apart
-    const ys = Object.values(app.modeLabels).map(l => l.position.y).sort((a, b) => a - b);
-    out.minGap = Math.min(...ys.slice(1).map((y, i) => y - ys[i]));
+    // the labels keep apart seen from above (in the plane of the arrows)
+    turn(tel);
+    const ls = [...Object.values(app.modeLabels), ...Object.values(app.modeArcLabels)].map(l => l.position);
+    let gap = Infinity;
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) gap = Math.min(gap, Math.hypot(ls[i].x - ls[j].x, ls[i].z - ls[j].z));
+    out.minGap = gap;
     """)
     assert out['inGroup']
     assert out['tips']['net'] == 'mode axis' and out['tips']['dyn'].startswith('Θ_dyn') and out['tips']['cs'].startswith('Θ_CS')
     assert out['arcText'] == {'dyn': 'Θ_dyn = −1.14°', 'cs': 'Θ_CS = −4.36°'}
     assert out['arcVisible'] == {'dyn': True, 'cs': True} and out['csAtNode'] is False
-    assert out['minGap'] >= 0.039
+    assert out['minGap'] >= 0.15, out['minGap']
+
+
+def test_top_lens_fades_from_above_and_angles_follow_the_number_of_traps():
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('coherent_scattering_cavity', r"""
+    app._rebuildParticleArray(1);
+    const look = (pos, tgt) => { app.camera.position.set(...pos); app.camera.lookAt(new THREE.Vector3(...tgt)); app.camera.updateMatrixWorld(); return app._fadeTopLens(); };
+    out.bench = look([0.69, 9.94, 22.4], [0.4, 1.75, -0.8]);
+    out.benchVisible = app.firstTopLens.visible;
+    out.above = look([-1.63, 6.48, 1.4], [-1.65, 1.88, 0.85]);
+    out.aboveVisible = app.firstTopLens.visible;
+    // shared materials are not touched: the other tweezers' lenses stay opaque
+    out.sharedOpacity = app.mats.anodized ? app.mats.anodized.opacity : 1;
+    out.places = typeof app.flyToTrapTop === 'function';
+    """)
+    assert out['bench'] == 1 and out['benchVisible']
+    assert out['above'] < 0.1 and not out['aboveVisible']
+    assert out['sharedOpacity'] == 1 and out['places']
+    app = (STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_scene.js').read_text(encoding='utf-8')
+    assert 'this.setShowModeVectors(params.num_traps === 1);' in app
+    js = (STATIC_DIR / 'coherent_scattering_cavity' / 'app.js').read_text(encoding='utf-8')
+    assert "label: 'Above the first trap'" in js and 'onModeVectorsDefault' in js
