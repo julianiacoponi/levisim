@@ -243,3 +243,32 @@ def test_cavity_js_photon_recoil_nonzero_at_zero_gas_pressure():
     assert np.all(np.isfinite(with_rec['S_hh']))
     assert np.all(np.isfinite(with_rec['S_pos']['x1']))
     assert max(with_rec['S_pos']['x1']) > max(no_rec['S_pos']['x1'])
+
+
+def test_focus_arrows_have_labels_and_twist_arcs():
+    """The mode-orientation arrows at the focus carry floating labels, and two arcs (with their
+    true angles) mark the dynamic and static twists of the mode axis from the tweezer's x axis"""
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('coherent_scattering_cavity', r"""
+    const tel = { dyn_angle_deg: -1.14, cs_angle_deg: -4.36, mode_angle_deg: -5.5, is_stable: true };
+    const turn = (t) => { app.vecDyn.rotation.y = 3 * t.dyn_angle_deg * Math.PI / 180; app.vecCs.rotation.y = 3 * t.cs_angle_deg * Math.PI / 180;
+      app.vecNet.rotation.y = 3 * t.mode_angle_deg * Math.PI / 180; app._layoutModeLabels(0, t); };
+    turn(tel);
+    out.tips = Object.fromEntries(Object.entries(app.modeLabels).map(([k, l]) => [k, l.userData.text]));
+    out.arcText = Object.fromEntries(Object.entries(app.modeArcLabels).map(([k, l]) => [k, l.userData.text]));
+    out.arcVisible = Object.fromEntries(Object.entries(app.modeArcs).map(([k, a]) => [k, a.visible]));
+    out.inGroup = [...Object.values(app.modeLabels), ...Object.values(app.modeArcs)].every(o => o.parent === app.modeVecGroup);
+    // at the node there is no static twist, and its arc hides
+    turn({ ...tel, cs_angle_deg: 0 });
+    out.csAtNode = app.modeArcs.cs.visible;
+    // the stacked labels keep apart
+    const ys = Object.values(app.modeLabels).map(l => l.position.y).sort((a, b) => a - b);
+    out.minGap = Math.min(...ys.slice(1).map((y, i) => y - ys[i]));
+    """)
+    assert out['inGroup']
+    assert out['tips']['net'] == 'mode axis' and out['tips']['dyn'].startswith('Θ_dyn') and out['tips']['cs'].startswith('Θ_CS')
+    assert out['arcText'] == {'dyn': 'Θ_dyn = −1.14°', 'cs': 'Θ_CS = −4.36°'}
+    assert out['arcVisible'] == {'dyn': True, 'cs': True} and out['csAtNode'] is False
+    assert out['minGap'] >= 0.039

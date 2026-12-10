@@ -36,6 +36,7 @@ import { SpectrumMonitor } from '../shared/monitor_screen.js';
 import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawCavitySchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
+import { createAngleArc, createFloatingLabel, planeDirection, signedDegrees } from '../shared/axis_labels.js';
 
 export const CAVITY_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
@@ -379,6 +380,27 @@ export class CoherentScatteringCavityScene {
     this.vecCs  = makeAxisArrow(0xc084fc, 0.92, 0.92); // static coherent scattering Θ_CS (purple)
     this.vecNet = makeAxisArrow(0x34d399, 1.04, 0.96); // net hybridised normal-mode axis (emerald)
     this.modeVecGroup.add(this.vecBareX, this.vecBareY, this.vecDyn, this.vecCs, this.vecNet);
+    // Floating labels at the arrows' tips, and arcs that mark the two twists of the mode axis away
+    // from the bare tweezer x axis: the dynamic one (cavity backaction, Θ_dyn) and the static one
+    // (coherent scattering between the beads, Θ_CS); the arcs' labels give the true angles
+    this.modeLabels = {
+      bareX: createFloatingLabel('x (tweezer)', { color: '#cbd5e1', height: 0.115, name: 'mode-label-x' }),
+      bareY: createFloatingLabel('y', { color: '#cbd5e1', height: 0.115, name: 'mode-label-y' }),
+      dyn: createFloatingLabel('Θ_dyn · cavity', { color: '#7dd3fc', height: 0.12, name: 'mode-label-dyn' }),
+      cs: createFloatingLabel('Θ_CS · static', { color: '#d8b4fe', height: 0.12, name: 'mode-label-cs' }),
+      net: createFloatingLabel('mode axis', { color: '#6ee7b7', height: 0.125, name: 'mode-label-net' }),
+    };
+    this.modeArcs = {
+      dyn: createAngleArc({ radius: 0.34, color: 0x38bdf8, tube: 0.014, name: 'mode-arc-dyn' }),
+      cs: createAngleArc({ radius: 0.24, color: 0xc084fc, tube: 0.014, name: 'mode-arc-cs' }),
+    };
+    this.modeArcLabels = {
+      dyn: createFloatingLabel('', { color: '#7dd3fc', height: 0.105, name: 'mode-arc-label-dyn' }),
+      cs: createFloatingLabel('', { color: '#d8b4fe', height: 0.105, name: 'mode-arc-label-cs' }),
+    };
+    this.modeScaleNote = createFloatingLabel('twists drawn ×3', { color: '#94a3b8', height: 0.085, name: 'mode-label-note' });
+    this.modeScaleNote.position.set(0, -0.5, 0.0);
+    this.modeVecGroup.add(...Object.values(this.modeLabels), ...Object.values(this.modeArcs), ...Object.values(this.modeArcLabels), this.modeScaleNote);
     this.modeVecGroup.position.set(CAV_X, CAV_Y, CAV_Z);
     this.scene.add(this.modeVecGroup);
 
@@ -719,10 +741,35 @@ export class CoherentScatteringCavityScene {
       this.vecDyn.rotation.y = baseRot + ((telemetry.dyn_angle_deg * 3.0) * Math.PI) / 180;
       this.vecCs.rotation.y  = baseRot + ((telemetry.cs_angle_deg * 3.0) * Math.PI) / 180;
       this.vecNet.rotation.y = baseRot + ((telemetry.mode_angle_deg * 3.0) * Math.PI) / 180;
+      this._layoutModeLabels(baseRot, telemetry);
       this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
     }
     if (this.benchSticker && this.benchSticker.userData.redraw) {
       this.benchSticker.userData.redraw({ num_traps: params.num_traps });
+    }
+  }
+
+  /** Puts the arrows' labels at their tips, and the twist arcs (and their angles) between them. */
+  _layoutModeLabels(baseRot, telemetry) {
+    if (!this.modeLabels) return;
+    // each label at its arrow's tip, at a height of its own: the arrows run nearly together, so
+    // the labels are stacked (mode axis on top) rather than drawn over one another
+    const tip = (arrow, len, y) => planeDirection(arrow.rotation.y).multiplyScalar(len / 2 + 0.26).setY(y);
+    this.modeLabels.net.position.copy(tip(this.vecNet, 1.04, 0.56));
+    this.modeLabels.dyn.position.copy(tip(this.vecDyn, 0.92, 0.39));
+    this.modeLabels.cs.position.copy(tip(this.vecCs, 0.92, 0.22));
+    this.modeLabels.bareX.position.copy(tip(this.vecBareX, 0.85, 0.02));
+    this.modeLabels.bareY.position.copy(tip(this.vecBareY, 0.85, 0.06));
+    for (const key of ['dyn', 'cs']) {
+      const arrow = key === 'dyn' ? this.vecDyn : this.vecCs;
+      const deg = key === 'dyn' ? telemetry.dyn_angle_deg : telemetry.cs_angle_deg;
+      const arc = this.modeArcs[key];
+      arc.userData.set(baseRot, arrow.rotation.y);
+      const label = this.modeArcLabels[key];
+      label.visible = arc.visible;
+      label.userData.setText(`${key === 'dyn' ? 'Θ_dyn' : 'Θ_CS'} = ${signedDegrees(deg)}`);
+      // the angles below the plane of the arrows, beside their arcs
+      arc.userData.mid(label.position).multiplyScalar(1.1).setY(key === 'dyn' ? -0.17 : -0.33);
     }
   }
 

@@ -119,6 +119,10 @@ export async function attachUX(lab, shown = null) {
     try {
       const module = await UX_OPTIONS[name].load();
       attached[name] = module.attach(lab);
+      // hidden at once unless it is to be shown, so that the column does not flash every panel
+      // while the rest load
+      const panel = panelOf(name);
+      if (panel) panel.classList.toggle('ux-off', !choice.shown.includes(name));
     } catch (err) {
       console.error(`levisim: tool panel "${name}" failed to start`, err);
     }
