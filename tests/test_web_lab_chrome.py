@@ -170,7 +170,12 @@ def test_no_prr_citations_and_papers_with_dois():
     import re
     refs = _read('shared', 'references.js')
     dois = re.findall(r"doi: '([^']+)'", refs)
-    assert len(dois) == len(set(dois)) == 16 and '10.1103/wrd3-t5cf' in dois
+    assert len(dois) == len(set(dois)) >= 50 and '10.1103/wrd3-t5cf' in dois
+    # most of the papers come from the levitated-optomechanics community since 2010
+    years = [int(y) for y in re.findall(r"key: '[^']+ (\d{4})'", refs)]
+    assert sum(y >= 2010 for y in years) > 0.6 * len(years)
+    for site in ('https://www.ucloptomechanics.com/', 'https://romeroisartgroup.com/'):
+        assert f"url: '{site}'" in refs
     for lab in LABS:
         for path in (STATIC_DIR / lab).glob('*'):
             if path.suffix in ('.js', '.html'):
@@ -298,11 +303,18 @@ def test_papers_are_sorted_into_kinds_and_each_lab_has_its_own():
             assert r.get('summary'), r['key']
     by_lab = got['byLab']
     # the Paul trap lab is built on a Paul-trap experiment and on the Mathieu theory, not only on gas damping
-    assert by_lab['paul_trap'] == [['experiment', ['Dania 2024']], ['foundation', ['Leibfried 2003', 'Cavalleri 2010']]]
-    assert by_lab['magnetic_trap'][0] == ['experiment', ['Slezak 2018', 'Hsu 2016', 'Houlton 2018']]
-    assert by_lab['dark_focus_tweezer'] == [['experiment', ['Almeida 2023']], ['proposal', ['Melo 2020']]]
-    assert by_lab['coherent_scattering_cavity'][1] == ['proposal', ['Iacoponi 2026']]
-    assert by_lab['two_tone_entanglement'][1] == ['foundation', ['Simon 2000', 'Duan 2000', 'Vidal 2002']]
+    def has(lab, kind, keys):
+        got_keys = dict((k, v) for k, v in by_lab[lab]).get(kind, [])
+        return all(k in got_keys for k in keys)
+    assert has('paul_trap', 'experiment', ['Dania 2024', 'Millen 2015', 'Dania 2022'])
+    assert has('paul_trap', 'foundation', ['Paul 1990', 'Leibfried 2003', 'Cavalleri 2010'])
+    assert has('magnetic_trap', 'experiment', ['Slezak 2018', 'Hsu 2016', 'Houlton 2018', 'Hofer 2023'])
+    assert has('magnetic_trap', 'foundation', ['Berry 1997'])
+    assert has('dark_focus_tweezer', 'experiment', ['Almeida 2023']) and has('dark_focus_tweezer', 'proposal', ['Melo 2020'])
+    assert has('coherent_scattering_cavity', 'experiment', ['Pontin 2023', 'Delić 2019', 'Windey 2019', 'Delić 2020', 'Ranfagni 2021'])
+    assert has('coherent_scattering_cavity', 'proposal', ['Iacoponi 2026'])
+    assert has('two_tone_entanglement', 'foundation', ['Simon 2000', 'Duan 2000', 'Vidal 2002', 'Einstein 1935'])
+    assert has('free_space_tweezer', 'experiment', ['Gosling 2024', 'Gieseler 2012', 'Tebbenjohanns 2021', 'Magrini 2021'])
     for lab in LABS:
         # every lab rests on at least one experiment
         assert by_lab[lab][0][0] == 'experiment', lab
