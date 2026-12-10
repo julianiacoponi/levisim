@@ -409,8 +409,13 @@ function initUI() {
       recomputeAndRender();
     },
     onOpenSchematic: () => { if (sharedChrome) sharedChrome.openSchematic(true); },
+    // the angles at the first trap go back to shown for one trap, hidden for more, when N changes
+    onModeVectorsDefault: (shown) => { const box = document.getElementById('chk-mode-vec'); if (box) box.checked = shown; },
   });
   const sharedChrome = initSharedLabChrome(sceneApp);
+  // Go to ▸ Above the first trap: looking down through the top porthole on the angles at its focus
+  window.levisimPlaces = (window.levisimPlaces || []).filter(pl => pl.id !== 'trap-top');
+  window.levisimPlaces.push({ id: 'trap-top', label: 'Above the first trap', order: 12, run: () => sceneApp.flyToTrapTop() });
   workspace = new PlotWorkspace({
     labKey: 'coherent_scattering_cavity',
     monitor: sceneApp.monitor,

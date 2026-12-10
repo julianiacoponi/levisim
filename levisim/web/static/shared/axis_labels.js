@@ -40,7 +40,7 @@ export function createFloatingLabel(text, { color = '#e2e8f0', height = 0.1, nam
     ctx.font = '700 56px Arial, Helvetica, sans-serif';
     const w = Math.min(W - 8, Math.max(80, ctx.measureText(t).width + 44));
     const x0 = (W - w) / 2;
-    ctx.fillStyle = 'rgba(6, 11, 18, 0.78)';
+    ctx.fillStyle = 'rgba(6, 11, 18, 0.94)';
     ctx.strokeStyle = color;
     ctx.lineWidth = 4;
     ctx.beginPath();

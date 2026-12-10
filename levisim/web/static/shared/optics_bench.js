@@ -464,7 +464,14 @@ export function createUHVChamber(mats, center, {
   upperGroup.add(flangeTop);
   const porthole = new THREE.Group();
   porthole.name = 'chamber-porthole';
-  const topWindow = new THREE.Mesh(new THREE.CylinderGeometry(rWin + 0.01, rWin + 0.01, 0.04, 64), mats.sapphireViewport);
+  // a clearer glass than the walls': seen from above, the walls' clearcoat and iridescence mirror
+  // the ceiling lights and wash out the view of the trap
+  const windowMat = mats.sapphireViewport.clone();
+  windowMat.opacity = 0.07;
+  windowMat.clearcoat = 0.2;
+  windowMat.iridescence = 0;
+  windowMat.envMapIntensity = 0.15;
+  const topWindow = new THREE.Mesh(new THREE.CylinderGeometry(rWin + 0.01, rWin + 0.01, 0.04, 64), windowMat);
   topWindow.position.y = topY + 0.06;
   topWindow.renderOrder = 6;
   topWindow.name = 'chamber-top-window';
