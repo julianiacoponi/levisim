@@ -15,7 +15,6 @@ import { installPapersWindow, kindChip } from './papers_window.js';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
-const DRAWER_MINIMISED_KEY = 'levisim_web_drawer_minimised';
 // full widths (px) of the controls drawer (lab_ui.css .drawer) and of the tool column (ux.css .ux-dock)
 const DRAWER_WIDTH = 326;
 const TOOL_COLUMN_WIDTH = 348;
@@ -617,10 +616,9 @@ export function initSharedLabChrome(sceneApp, {
         fold.title = minimised ? 'Show the controls' : 'Minimise the controls';
         fold.setAttribute('aria-expanded', String(!minimised));
       };
-      try { if (localStorage.getItem(DRAWER_MINIMISED_KEY) === '1') drawer.classList.add('minimised'); } catch (_) { /* ignore */ }
+      // every lab opens with the drawer open (on a wide window): a fold lasts until the page is left
       fold.addEventListener('click', () => {
         const minimised = drawer.classList.toggle('minimised');
-        try { localStorage.setItem(DRAWER_MINIMISED_KEY, minimised ? '1' : '0'); } catch (_) { /* ignore */ }
         sync();
       });
       head.appendChild(fold);

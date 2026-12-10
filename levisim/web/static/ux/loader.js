@@ -1,6 +1,7 @@
 // Loads the lab's tool panels (tour, robot, missions; map, compare, listen, palette) into the column
 // on the left of the window, with a Tools box at the top that shows or hides each panel, in two
-// groups, and minimises the whole column. An option with defaultShown: false is hidden for a visitor who has not chosen yet.
+// groups, and minimises the whole column. Every lab opens with the column open and only the panels
+// marked defaultShown (the robot guide) shown; the visitor's toggles last until the page is left.
 import { dock, el } from './core.js';
 
 // The tool panels, in two groups: guides that lead the visitor through the lab (a tour, the robot,
@@ -13,7 +14,7 @@ export const UX_GROUPS = [
 
 export const UX_OPTIONS = {
   tour:     { title: 'Guided tour',         short: 'Tour',     group: 'guides',  load: () => import('./tour.js') },
-  robot:    { title: 'Robot guide',         short: 'Robot',    group: 'guides',  load: () => import('./robot.js'), defaultShown: false },
+  robot:    { title: 'Robot guide',         short: 'Robot',    group: 'guides',  load: () => import('./robot.js'), defaultShown: true },
   missions: { title: 'Missions',            short: 'Missions', group: 'guides',  load: () => import('./missions.js') },
   map:      { title: 'Operating-point map', short: 'Map',      group: 'explore', load: () => import('./map.js') },
   compare:  { title: 'Pin and compare',     short: 'Compare',  group: 'explore', load: () => import('./compare.js') },
@@ -21,23 +22,9 @@ export const UX_OPTIONS = {
   palette:  { title: 'Command palette',     short: 'Commands', group: 'explore', load: () => import('./palette.js') },
 };
 
-/** The options shown to a visitor who has not chosen yet. */
+/** The panels a lab opens with (only the robot guide): the column is open, the rest hidden. */
 export function defaultShown() {
-  return Object.keys(UX_OPTIONS).filter(name => UX_OPTIONS[name].defaultShown !== false);
-}
-
-const STORE_KEY = 'levisim-tool-panels';
-
-function loadChoice() {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(STORE_KEY));
-    if (saved && Array.isArray(saved.shown)) return saved;
-  } catch (_) { /* no storage */ }
-  return null;
-}
-
-function saveChoice(choice) {
-  try { window.localStorage.setItem(STORE_KEY, JSON.stringify(choice)); } catch (_) { /* no storage */ }
+  return Object.keys(UX_OPTIONS).filter(name => UX_OPTIONS[name].defaultShown === true);
 }
 
 function addStylesheet() {
@@ -103,7 +90,6 @@ function addTools(choice, attached) {
     t.addEventListener('click', () => {
       choice.shown = choice.shown.includes(name) ? choice.shown.filter(n => n !== name) : [...choice.shown, name];
       choice.minimised = false;
-      saveChoice(choice);
       apply();
     });
     toggles[name] = t;
@@ -111,7 +97,6 @@ function addTools(choice, attached) {
   }
   fold.addEventListener('click', () => {
     choice.minimised = !choice.minimised;
-    saveChoice(choice);
     apply();
   });
   dock().prepend(box);
@@ -119,14 +104,14 @@ function addTools(choice, attached) {
 }
 
 /**
- * Loads every panel into the lab and shows those in `shown` (all of them when null, unless the
- * visitor chose otherwise before); returns { name: instance }.
+ * Loads every panel into the lab and shows those in `shown` (when null, those of defaultShown(): the
+ * robot guide alone), with the column open; returns { name: instance }.
  */
 export async function attachUX(lab, shown = null) {
   addStylesheet();
   const all = Object.keys(UX_OPTIONS);
   const choice = shown === null
-    ? (loadChoice() || { shown: defaultShown(), minimised: false })
+    ? { shown: defaultShown(), minimised: false }
     : { shown: shown.includes('all') ? all : shown.filter(n => UX_OPTIONS[n]), minimised: false };
   document.body.classList.add('ux-on');
   const attached = {};
