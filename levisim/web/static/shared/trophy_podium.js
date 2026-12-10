@@ -14,11 +14,13 @@ export const TROPHY_TITLES_KEY = 'levisim_ux_mission_titles_v1';
 export const MISSION_DONE_EVENT = 'levisim:mission-done';
 export const TROPHY_PLACE = { id: 'trophies', label: 'Trophy podium', order: 45 };
 
-// the steps, in mission order: 1st in the middle (tallest), 2nd on the left, 3rd on the right
+// the steps, in mission order: 1st in the middle (tallest), 2nd on the left, 3rd on the right; low
+// enough that the trophies clear the cable tray along the wall above the shelf
+const TROPHY_SCALE = 0.8;
 const STEPS = [
-  { x: 0, h: 0.42, label: '1' },
-  { x: -0.86, h: 0.28, label: '2' },
-  { x: 0.86, h: 0.18, label: '3' },
+  { x: 0, h: 0.26, label: '1' },
+  { x: -0.86, h: 0.17, label: '2' },
+  { x: 0.86, h: 0.1, label: '3' },
 ];
 const STEP_W = 0.84, STEP_D = 0.56;
 
@@ -176,7 +178,7 @@ export function createTrophyPodium(lab, { slots = 3 } = {}) {
     const n = steps.length;
     const faces = new THREE.Mesh(
       mergeParts(steps.map((st, i) => {
-        const a = Math.min(0.2, st.h * 0.8);
+        const a = Math.min(0.16, st.h * 0.8);
         return { geo: new THREE.PlaneGeometry(a, a), at: [st.x, st.h * 0.45, STEP_D / 2 + 0.002], uv: [i / n, 1 / n] };
       })),
       new THREE.MeshStandardMaterial({ map: numbers, roughness: 0.5 }),
@@ -187,10 +189,10 @@ export function createTrophyPodium(lab, { slots = 3 } = {}) {
   const tops = steps.map(st => ({ x: st.x, y: st.h, trophy: null }));
   // the outline the pointer lights (the DiegeticController shows it)
   const outline = new THREE.LineSegments(
-    new THREE.EdgesGeometry(new THREE.BoxGeometry(STEP_W * 3 + 0.3, 1.2, STEP_D + 0.2)),
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(STEP_W * 3 + 0.3, 0.85, STEP_D + 0.2)),
     new THREE.LineBasicMaterial({ color: 0xfacc15, toneMapped: false }),
   );
-  outline.position.y = 0.6;
+  outline.position.y = 0.42;
   outline.visible = false;
   outline.name = 'trophy-podium:highlight';
   group.add(outline);
@@ -208,6 +210,7 @@ export function createTrophyPodium(lab, { slots = 3 } = {}) {
         top.trophy.userData.missionId = m.id;
         top.trophy.userData.title = m.title;
         top.trophy.position.set(top.x, top.y, 0.02);
+        top.trophy.scale.setScalar(TROPHY_SCALE);
         group.add(top.trophy);
       } else if (!m && top.trophy) {
         group.remove(top.trophy);
