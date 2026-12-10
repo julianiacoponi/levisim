@@ -919,3 +919,22 @@ def test_speech_bubble_and_select_stand_above_floating_windows():
         z = int(re.search(r'z-index:\s*(\d+)', block).group(1))
         assert 10000 <= z < 100000, (sel, z)
     assert 'let zTop = 40;' in _read('shared', 'float_window.js')
+
+
+def test_ali_stands_as_tall_as_the_cavity_optics():
+    """On the cavity bench Ali is about as tall as the beamsplitter cube on its post"""
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('coherent_scattering_cavity', r"""
+    const { ROBOT_GUIDES } = await import(SHARED_DIR + '../ux/robot_script.js');
+    const { LAB_ROBOTS } = await import(SHARED_DIR + 'lab_robots.js');
+    const spot = ROBOT_GUIDES[LAB].spots[0];
+    const ali = LAB_ROBOTS.gantryBot();
+    out.ali = new THREE.Box3().setFromObject(ali).max.y * spot.scale;
+    let top = 0;
+    app.scene.traverse(o => { if (o.isMesh && o.material === app.mats.pbsGlass) top = Math.max(top, new THREE.Box3().setFromObject(o).max.y); });
+    out.cube = top;
+    """)
+    assert out['cube'] > 1.5, out
+    assert abs(out['ali'] - out['cube']) < 0.12 * out['cube'], out
