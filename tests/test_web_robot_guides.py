@@ -363,17 +363,17 @@ def test_shelf_holds_the_six_robots_at_a_stated_cost(placement_dir):
 
 
 def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement_dir):
-    """In every lab, with the room: the shelf is on the right-hand side, clear of the table, the room's
-    furniture and what must stay in view; from the bench camera (free view 1.4 or 1.8 wide) the head
-    and middle of every robot on it are in the view and in plain sight, and the shelf hides nothing
-    of the experiment"""
+    """In every lab, with the room: the hangar is on the right-hand side, in the laser-enclosure frame,
+    clear of the table, the rest of the room's furniture and what must stay in view; from the lab's
+    opening overview (free view 1.4 or 1.8 wide) the head and middle of every robot on it are in the
+    view and in plain sight, and from the bench camera the hangar hides nothing of the experiment"""
     files = {lab: entry[2] for lab, entry in LABS.items()}
     script = SCENE_STUB + f"""
     const THREE = await import('three');
     const {{ createOpticsMaterials, buildDarkroomBackdrop }} = await import('./shared/optics_materials.js');
     const {{ ROOM_KEEP_CLEAR }} = await import('./shared/lab_room.js');
     const {{ benchLayout }} = await import('./ux/robot.js');
-    const {{ createRobotShelf, dockView }} = await import('./shared/robot_shelf.js');
+    const {{ createRobotShelf, dockView, OVERVIEW_CAMERA }} = await import('./shared/robot_shelf.js');
     const files = {json.dumps(files)};
     const finite = (o) => {{ const b = new THREE.Box3().setFromObject(o); return Number.isFinite(b.min.x) && Number.isFinite(b.max.y); }};
     const out = {{}};
@@ -396,13 +396,14 @@ def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement
       const camPos = new THREE.Vector3(...bench.pos);
       const box = new THREE.Box3().setFromObject(shelf);
       const items = (backdrop.userData.surroundings || backdrop.children.find(c => c.userData.items) || {{ userData: {{ items: [] }} }}).userData.items;
-      const overlaps = items.filter(it => box.intersectsBox(new THREE.Box3(new THREE.Vector3(...it.min), new THREE.Vector3(...it.max)))).map(it => it.name);
+      const overlaps = items.filter(it => !/enclosure frame/.test(it.name) && box.intersectsBox(new THREE.Box3(new THREE.Vector3(...it.min), new THREE.Vector3(...it.max)))).map(it => it.name);
       const exp = ROOM_KEEP_CLEAR.experiment;
       const inExperiment = box.intersectsBox(new THREE.Box3(new THREE.Vector3(...exp.min), new THREE.Vector3(...exp.max)));
       const shelfMeshes = new Set(); shelf.traverse(o => {{ if (o.isMesh) shelfMeshes.add(o); }});
       const others = []; s.scene.traverse(o => {{ if (o.isMesh && o.visible && !shelfMeshes.has(o) && finite(o)) others.push(o); }});
       const rc = new THREE.Raycaster();
-      const cams = [1.4, 1.8].map(a => {{ const c = new THREE.PerspectiveCamera(34, a, 0.1, 100); c.position.copy(camPos); c.lookAt(...bench.target); c.updateMatrixWorld(); c.updateProjectionMatrix(); return c; }});
+      const overview = new THREE.Vector3(...OVERVIEW_CAMERA.pos);
+      const cams = [1.4, 1.8].map(a => {{ const c = new THREE.PerspectiveCamera(34, a, 0.1, 100); c.position.copy(overview); c.lookAt(...OVERVIEW_CAMERA.target); c.updateMatrixWorld(); c.updateProjectionMatrix(); return c; }});
       const robots = {{}};
       for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {{
         const b = new THREE.Box3().setFromObject(slot.robot);
@@ -413,7 +414,7 @@ def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement
           rc.set(dockCam, p.clone().sub(dockCam).normalize()); rc.far = p.distanceTo(dockCam) - 0.05;
           if (rc.intersectObjects(others, false).length) fromDock = false;
           for (const c of cams) {{ const v = p.clone().project(c); if (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) inView = false; }}
-          rc.set(camPos, p.clone().sub(camPos).normalize()); rc.far = p.distanceTo(camPos) - 0.05;
+          rc.set(overview, p.clone().sub(overview).normalize()); rc.far = p.distanceTo(overview) - 0.05;
           if (rc.intersectObjects(others, false).length) clear = false;
         }}
         robots[slotLab] = {{ inView, clear, fromDock }};
@@ -630,9 +631,9 @@ def test_dock_is_labelled_lab_robots_and_frames_a_camera_view(placement_dir):
     """, cwd=placement_dir)
     assert res['sign'] == 'levibots'
     assert res['inFrame'] and res['frameMeshes'] >= 3 and res['setFlourish'] == 'function'
-    assert res['width'] > 2.3 and res['top'] > 4.35            # bigger than the first shelf
-    # the dock fills the upper part of the view, above the cards of the menu (the lower quarter)
-    assert res['inView'] and res['span'][0] > -0.5 and res['span'][1] - res['span'][0] > 1.2, {k: res[k] for k in ('span', 'inView')}
+    assert res['width'] > 5.5 and res['top'] > 4.35            # a hangar of bays, with bays to spare
+    # the whole hangar is in the view of the character select (out of focus behind its turntable), filling most of its height
+    assert res['inView'] and res['span'][1] - res['span'][0] > 1.2, {k: res[k] for k in ('span', 'inView')}
 
 
 FAKE_DOM = r"""
@@ -856,7 +857,7 @@ def test_robot_lands_waits_for_clicks_finishes_and_goes_home(placement_dir):
     button('Finish').click();
     out.bye = { mode: ui.state.mode, open: ui.state.open, say: ui.bubble.all().find(x => x.classList.contains('ux-robot-say')).textContent, buttons: shown() };
     out.farewell = ui.guide.farewell;
-    button('Back to the dock').click();
+    button('Back to the hangar').click();
     out.home = ui.state.phase;
     run(8);
     out.docked = [ui.state.phase, ui.shelf.userData.slots.free_space_tweezer.docked];
@@ -880,9 +881,9 @@ def test_robot_lands_waits_for_clicks_finishes_and_goes_home(placement_dir):
     assert res['lastStep'][1] == ['← Back', 'Skip', 'Finish']
     bye = res['bye']
     assert bye['mode'] == 'bye' and bye['open'] and bye['say'] == res['farewell'], bye
-    assert bye['buttons'] == ['←', 'Start again', 'Back to the dock'], bye
+    assert bye['buttons'] == ['←', 'Start again', 'Back to the hangar'], bye
     assert res['home'] == 'travel-out' and res['docked'] == ['away', True]
-    assert res['place'] == {'label': 'levibots dock', 'order': 60} and res['placeOpens']
+    assert res['place'] == {'label': 'levibots hangar', 'order': 60} and res['placeOpens']
 
 
 @pytest.mark.parametrize('lab', sorted(LABS))
@@ -913,8 +914,7 @@ def test_journeys_go_round_what_is_in_the_way(placement_dir, lab):
     assert res['solids'] > 100
     for way, r in res['ways'].items():
         assert r['route']['clear'] and r['hits'] == [], (lab, way, r)
-    if lab not in ('coherent_scattering_cavity', 'two_tone_entanglement'):   # Ali's crane goes over everything, and Anti & Stokes jump
-        assert res['straight'] > 0, lab   # elsewhere the routes are needed
+    # (from the hangar at the back on the right, some robots' straight journeys are clear anyway)
 
 
 def test_levibots_sign_is_on_the_front_face_only(placement_dir):

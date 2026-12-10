@@ -1173,40 +1173,16 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
 
   // --- A second optical table in the background (right) -----------------------------------------
   {
-    rb.item('Background optical table (breadboard, laser, fibre coupler, posts)');
-    const x0 = 13.6, w = 7.2, d = 4.6, z = WZ + 1.0 + d / 2 + 0.2, top = -0.15, th = 0.5;
+    rb.item('Test chamber on a stand, in the laser-enclosure frame that houses the levibots hangar');
+    // the frame of a laser enclosure, where a background optical table stood: the levibots hangar
+    // (shared/robot_shelf.js) stands in it now, with the small test chamber at its left
+    const x0 = 13.6, w = 7.8, d = 4.6, z = WZ + 1.0 + d / 2 + 0.2, top = -0.15;
     const cx = x0 + w / 2;
-    rb.box(mats.tableSide, w, th, d, cx, top - th / 2, z);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) rb.box(mats.tableSide, 0.8, top - th - F, 0.8, cx + sx * (w / 2 - 0.7), (F + top - th) / 2, z + sz * (d / 2 - 0.6));
-    const hole = makeCanvas(32, 32);
-    if (hole) drawBreadboardHole(hole.getContext('2d'));
-    const boardMat = faceMaterial(hole, { tint: [0xffffff, 0xd6dade], roughness: 0.45, repeat: [w / 0.5, d / 0.5] });
-    boardMat.metalness = 0.6;
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(w, d), boardMat);
-    board.rotation.x = -Math.PI / 2;
-    board.position.set(cx, top + 0.003, z);
-    rb.mesh(board);
-    // a laser head, a few posts with mounts along its beam, and a fibre launch
-    rb.box(mats.boxWhite, 2.2, 0.8, 0.9, x0 + 1.4, top + 0.4, z - 0.9);
-    rb.box(mats.anodised, 0.2, 0.4, 0.4, x0 + 2.6, top + 0.45, z - 0.9);
-    for (const [px, pz] of [[x0 + 3.6, z - 0.9], [x0 + 3.6, z + 0.6], [x0 + 5.2, z + 0.6], [x0 + 5.2, z - 0.9]]) {
-      rb.cyl(mats.steel, 0.07, 0.07, 0.85, 6, px, top + 0.42, pz);
-      rb.box(mats.anodised, 0.38, 0.38, 0.1, px, top + 0.95, pz, [0, Math.PI / 4, 0]);
-    }
-    rb.box(mats.anodised, 0.5, 0.5, 0.5, x0 + 6.3, top + 0.55, z + 0.6);
-    // a fibre from the launch to a fibre-coupled power meter at the front-left of the table
-    rb.box(mats.anodised, 0.5, 0.3, 0.4, x0 + 2.0, top + 0.15, z + 1.4);
-    rb.cyl(mats.steel, 0.03, 0.03, 0.05, 8, x0 + 6.3, top + 0.5, z + 0.875, [Math.PI / 2, 0, 0]);
-    rb.cyl(mats.steel, 0.03, 0.03, 0.05, 8, x0 + 2.275, top + 0.15, z + 1.4, [0, 0, Math.PI / 2]);
-    const launch = addPort(group, 'fibre-launch:fc', [x0 + 6.3, top + 0.5, z + 0.9], [0, 0, 1], { kind: 'fc' });
-    const meter = addPort(group, 'fibre-meter:fc', [x0 + 2.3, top + 0.15, z + 1.4], [1, 0, 0], { kind: 'fc' });
-    const fy = top + 0.035 + 0.003;
-    rb.cable(mats.cableYellow, launch, meter, {
-      radius: 0.035,
-      via: [[x0 + 6.3, top + 0.3, z + 1.3], [x0 + 6.3, fy, z + 1.4], [x0 + 5.9, fy, z + 1.4], [x0 + 3.0, fy, z + 1.4]],
-    }, mats.steel);
+    rb.cyl(mats.steel, 0.05, 0.05, top - F, 6, x0 + 0.8, (top + F) / 2, z + 1.5);
+    rb.cyl(mats.anodised, 0.4, 0.45, 0.06, 12, x0 + 0.8, F + 0.03, z + 1.5);
+    rb.box(mats.anodised, 0.7, 0.05, 0.7, x0 + 0.8, top - 0.025, z + 1.5);
     // a small test chamber pumped by the turbo cart: a pot on a stand, with a side port and a viewport
-    const tcx = x0 + 0.8, tcz = z + 0.1, tcy = top + 0.5;
+    const tcx = x0 + 0.8, tcz = z + 1.5, tcy = top + 0.5;
     rb.cyl(mats.anodised, 0.16, 0.2, 0.15, 10, tcx, top + 0.075, tcz);
     rb.cyl(mats.steel, 0.3, 0.3, 0.6, 10, tcx, tcy, tcz);
     rb.cyl(mats.steel, 0.36, 0.36, 0.06, 10, tcx, tcy + 0.33, tcz);
@@ -1217,10 +1193,11 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
       radius: 0.1, radial: 6, rigid: true,
       via: [[12.95, 0.77, WZ + 2.4], [13.15, 0.66, WZ + 2.9], [13.3, tcy + 0.05, tcz - 0.25], [13.55, tcy, tcz]],
     }, mats.steel);
-    // a black curtain rail over it (laser enclosure)
+    rb.item('Laser-enclosure frame (curtain rail on posts), which houses the levibots hangar');
+    // the black curtain rail of the enclosure, on posts from the floor
     rb.box(mats.tray, w, 0.1, 0.1, cx, 7.0, z + d / 2);
     rb.box(mats.tray, 0.1, 0.1, d, x0, 7.0, z);
-    for (const sx of [-1, 1]) rb.box(mats.tray, 0.08, 7.0 - top, 0.08, cx + sx * (w / 2 - 0.05), (7.0 + top) / 2, z + d / 2);
+    for (const sx of [-1, 1]) rb.box(mats.tray, 0.08, 7.0 - F, 0.08, cx + sx * (w / 2 - 0.05), (7.0 + F) / 2, z + d / 2);
   }
 
   // --- The vacuum line: from the pump station's left arm, behind the cart's push handle and down to

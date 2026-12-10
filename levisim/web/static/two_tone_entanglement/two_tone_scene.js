@@ -73,7 +73,7 @@ export class TwoToneEntanglementScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.0;
-    this.controls.maxDistance = 30;
+    this.controls.maxDistance = 42;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);

@@ -1,21 +1,44 @@
 /**
- * The trophy podium above the whiteboard: a three-step podium (1st in the middle, 2nd on the left,
- * 3rd on the right) with a place for each of the lab's missions, and a trophy on a step for each
- * mission done. Every trophy is the same levisim cup: a red tweezer cone, as in the logo's 'v', with
- * its pearl trapped at the focus, on a gold stem and a dark base with a plaque that names what was
- * achieved. Missions done are read from the Missions panel's store (ux/missions.js, which also keeps
- * each mission's title for the plaques and sends 'levisim:mission-done' when one is done), so the
- * podium is right on every visit, with or without the Missions panel open.
+ * The trophy podium above the whiteboard: a three-step podium with a place for each of the lab's
+ * missions, which are bronze, silver and gold in their order in the Missions panel: gold on the
+ * middle step (the tallest), silver on the left, bronze on the right. A trophy stands on its step
+ * once its mission is done. Every trophy is the same levisim cup, in the lab's own colour, as in the
+ * logo's 'v': a cone open upwards with its pearl trapped at the focus, its stem, base and rim in the
+ * medal's metal, its two handles floating beside it, held there by a crackle of current, and a
+ * plaque that names the achievement. Missions done are read from the Missions panel's store
+ * (ux/missions.js, which sends 'levisim:mission-done' when one is done, and 'levisim:missions-reset'
+ * when the missions are reset), so the podium is right on every visit, with or without the panel.
  */
 import * as THREE from 'three';
+import { MISSIONS } from '../ux/content.js';
 
 export const MISSIONS_STORE_KEY = 'levisim_ux_missions_v1';
 export const TROPHY_TITLES_KEY = 'levisim_ux_mission_titles_v1';
 export const MISSION_DONE_EVENT = 'levisim:mission-done';
+export const MISSIONS_RESET_EVENT = 'levisim:missions-reset';
+
+/** The medals, in the order of a lab's missions */
+export const MEDALS = [
+  { id: 'bronze', name: 'Bronze', color: 0xc07a3a, css: '#cd7f32' },
+  { id: 'silver', name: 'Silver', color: 0xd4d9df, css: '#c0c6cc' },
+  { id: 'gold', name: 'Gold', color: 0xe0b23c, css: '#e5b93b' },
+];
+/** The medal of the i-th mission of a lab */
+export function medalOf(i) { return MEDALS[Math.min(MEDALS.length - 1, Math.max(0, i))]; }
+
+/** Each lab's own colour (its card on the landing page), for the cups of its trophies */
+export const LAB_COLOURS = {
+  free_space_tweezer: 0xf43f5e,
+  coherent_scattering_cavity: 0xf59e0b,
+  paul_trap: 0x38bdf8,
+  magnetic_trap: 0x10b981,
+  two_tone_entanglement: 0xa855f7,
+  dark_focus_tweezer: 0x84cc16,
+};
 export const TROPHY_PLACE = { id: 'trophies', label: 'Trophy podium', order: 45 };
 
-// the steps, in mission order: 1st in the middle (tallest), 2nd on the left, 3rd on the right; low
-// enough that the trophies clear the cable tray along the wall above the shelf
+// the steps: 1st (gold) in the middle and tallest, 2nd (silver) on the left, 3rd (bronze) on the
+// right; low enough that the trophies clear the cable tray along the wall above the shelf
 const TROPHY_SCALE = 0.8;
 const STEPS = [
   { x: 0, h: 0.26, label: '1' },
@@ -28,12 +51,17 @@ function readJSON(key) {
   try { return JSON.parse(window.localStorage.getItem(key)) || {}; } catch (_) { return {}; }
 }
 
-/** The missions done in `lab`, in the order they were done: [{ id, title }]. */
+/** The missions done in `lab`, in the order of the lab's missions: [{ id, title, index, medal }]. */
 export function missionsDone(lab) {
   if (typeof window === 'undefined') return [];
-  const ids = (readJSON(MISSIONS_STORE_KEY)[lab] || []);
+  const ids = new Set(readJSON(MISSIONS_STORE_KEY)[lab] || []);
   const titles = readJSON(TROPHY_TITLES_KEY)[lab] || {};
-  return ids.map(id => ({ id, title: titles[id] || String(id).replace(/_/g, ' ') }));
+  const list = MISSIONS[lab] || [];
+  const known = list.map((m, index) => ({ id: m.id, title: m.title, index, medal: medalOf(index) })).filter(m => ids.has(m.id));
+  // (a mission no longer in the panel keeps its trophy, after the others)
+  const extra = [...ids].filter(id => !list.some(m => m.id === id))
+    .map((id, k) => ({ id, title: titles[id] || String(id).replace(/_/g, ' '), index: list.length + k, medal: medalOf(list.length + k) }));
+  return [...known, ...extra];
 }
 
 function canvasTexture(w, h, draw) {
@@ -49,11 +77,12 @@ function canvasTexture(w, h, draw) {
   return tex;
 }
 
-/** The plaque on a trophy's base: brass, with 'MISSION n' and what was achieved. */
-function plaqueTexture(n, title) {
+/** The plaque on a trophy's base, in the medal's metal: '|gold⟩' (or silver, bronze) and what was achieved. */
+function plaqueTexture(medal, title) {
+  const tones = { bronze: ['#e8b07a', '#c07a3a', '#8a5222'], silver: ['#f4f6f8', '#c5cbd2', '#98a0a9'], gold: ['#f3dc8a', '#d4ac3e', '#a8842a'] }[medal.id];
   return canvasTexture(320, 120, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, w, h);
-    g.addColorStop(0, '#e9cf7a'); g.addColorStop(0.5, '#c9a43f'); g.addColorStop(1, '#a8842a');
+    g.addColorStop(0, tones[0]); g.addColorStop(0.5, tones[1]); g.addColorStop(1, tones[2]);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#6b5214'; ctx.lineWidth = 5; ctx.strokeRect(5, 5, w - 10, h - 10);
@@ -61,7 +90,7 @@ function plaqueTexture(n, title) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = '800 22px "DejaVu Sans Mono", ui-monospace, monospace';
-    ctx.fillText(`|mission ${n}⟩`, w / 2, 30);
+    ctx.fillText(`|${medal.id}⟩`, w / 2, 30);
     // the achievement, in up to two lines that fit
     const words = String(title).split(/\s+/);
     let size = 30, lines;
@@ -84,11 +113,12 @@ function stepNumbersTexture(labels) {
   return canvasTexture(128 * labels.length, 128, (ctx, w, h) => {
     ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#e8452c';
     ctx.font = '900 84px "DejaVu Sans Mono", ui-monospace, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    labels.forEach((l, i) => ctx.fillText(l, 128 * i + 64, h / 2 + 4));
+    // each number in its step's medal: 1 gold, 2 silver, 3 bronze
+    const ink = ['#e5b93b', '#c0c6cc', '#cd7f32'];
+    labels.forEach((l, i) => { ctx.fillStyle = ink[i] || '#e8452c'; ctx.fillText(l, 128 * i + 64, h / 2 + 4); });
   });
 }
 
@@ -111,39 +141,58 @@ function mergeParts(parts) {
   return out;
 }
 
-/** One levisim trophy, about 0.62 tall, standing on y = 0; `plaque` is its plaque's texture. */
-export function createTrophy(plaque = null) {
+/**
+ * One levisim trophy, about 0.62 tall, standing on y = 0: its cup in `cupColour` (the lab's), its
+ * metal in `metal` (the medal's), `plaque` its plaque's texture. The handles float free of the cup
+ * with a flicker of current between them; userData.animate(t) moves them (the podium calls it as it
+ * is drawn).
+ */
+export function createTrophy(plaque = null, { cupColour = 0xe8452c, metal = 0xd8b24a } = {}) {
   const g = new THREE.Group();
   g.name = 'trophy';
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd8b24a, metalness: 0.95, roughness: 0.28 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: metal, metalness: 0.95, roughness: 0.26 });
   const base = new THREE.MeshStandardMaterial({ color: 0x1b2230, metalness: 0.3, roughness: 0.6 });
-  const red = new THREE.MeshStandardMaterial({ color: 0xe8452c, emissive: 0xe8452c, emissiveIntensity: 0.45, metalness: 0.2, roughness: 0.35, transparent: true, opacity: 0.9 });
-  const pearl = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, emissive: 0xffd9cc, emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.1 });
-  const add = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; g.add(m); return m; };
-  add(new THREE.BoxGeometry(0.34, 0.12, 0.26), base, 0.06);
+  const cup = new THREE.MeshStandardMaterial({ color: cupColour, emissive: cupColour, emissiveIntensity: 0.4, metalness: 0.2, roughness: 0.35, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
+  const pearl = new THREE.MeshStandardMaterial({ color: 0xf2f4f7, emissive: 0xffe7dc, emissiveIntensity: 0.35, roughness: 0.15, metalness: 0.1 });
+  const add = (parent, geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; parent.add(m); return m; };
+  add(g, new THREE.BoxGeometry(0.34, 0.12, 0.26), base, 0.06);
   if (plaque) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.1), new THREE.MeshStandardMaterial({ map: plaque, metalness: 0.6, roughness: 0.4 }));
     p.position.set(0, 0.06, 0.131);
     p.name = 'trophy:plaque';
     g.add(p);
   }
-  add(new THREE.CylinderGeometry(0.1, 0.12, 0.03, 16), gold, 0.135);
-  add(new THREE.CylinderGeometry(0.022, 0.035, 0.16, 10), gold, 0.23);
-  add(new THREE.SphereGeometry(0.035, 10, 8), gold, 0.31);
-  // the cup: the logo's red cone, open upwards, narrowing to its focus, with a gold rim and handles
-  add(new THREE.CylinderGeometry(0.15, 0.03, 0.24, 20, 1, true), red, 0.45).material.side = THREE.DoubleSide;
-  add(new THREE.TorusGeometry(0.15, 0.012, 6, 24), gold, 0.57).rotation.x = Math.PI / 2;
+  add(g, new THREE.CylinderGeometry(0.1, 0.12, 0.03, 16), metalMat, 0.135);
+  add(g, new THREE.CylinderGeometry(0.022, 0.035, 0.16, 10), metalMat, 0.23);
+  add(g, new THREE.SphereGeometry(0.035, 10, 8), metalMat, 0.31);
+  // the cup: the logo's cone, open upwards, narrowing to its focus, with a rim of the medal's metal
+  add(g, new THREE.CylinderGeometry(0.15, 0.03, 0.24, 20, 1, true), cup, 0.45);
+  add(g, new THREE.TorusGeometry(0.15, 0.012, 6, 24), metalMat, 0.57).rotation.x = Math.PI / 2;
+  // the handles, free of the cup: each a C of metal floating a little way out, bobbing and tilting,
+  // tied to the cup by two flickering threads of current
+  const handles = [];
+  const sparkMat = new THREE.LineBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0.9, toneMapped: false });
   for (const s of [-1, 1]) {
-    const h = add(new THREE.TorusGeometry(0.06, 0.012, 6, 14, Math.PI * 1.2), gold, 0.47);
-    h.position.x = s * 0.15;
+    const h = add(g, new THREE.TorusGeometry(0.06, 0.012, 6, 14, Math.PI * 1.2), metalMat, 0.47);
+    h.position.x = s * 0.2;
     h.rotation.z = s > 0 ? -Math.PI * 0.6 : Math.PI * 0.4;
+    h.name = 'trophy:handle';
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * 4 * 2 * 3), 3));
+    const spark = new THREE.LineSegments(geo, sparkMat);
+    spark.name = 'trophy:current';
+    spark.frustumCulled = false;
+    g.add(spark);
+    handles.push({ mesh: h, side: s, spark, seed: s > 0 ? 1.7 : 0.3 });
   }
-  // the pearl, trapped at the focus, and its soft red light
-  const bead = add(new THREE.SphereGeometry(0.035, 14, 10), pearl, 0.37);
+  // the pearl, trapped at the focus, and its soft light
+  const bead = add(g, new THREE.SphereGeometry(0.035, 14, 10), pearl, 0.37);
   bead.name = 'trophy:pearl';
+  const c = new THREE.Color(cupColour);
   const glowTex = canvasTexture(64, 64, (ctx, w, h) => {
     const rg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
-    rg.addColorStop(0, 'rgba(255,120,90,0.8)'); rg.addColorStop(1, 'rgba(232,69,44,0)');
+    rg.addColorStop(0, `rgba(${Math.round(255 * c.r)},${Math.round(255 * c.g)},${Math.round(255 * c.b)},0.8)`);
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
   });
   if (glowTex) {
@@ -152,6 +201,34 @@ export function createTrophy(plaque = null) {
     glow.position.y = 0.37;
     g.add(glow);
   }
+  /** moves the floating handles and redraws the current that holds them, at time t (s) */
+  g.userData.animate = (t) => {
+    for (const hd of handles) {
+      const bob = 0.012 * Math.sin(2.2 * t + hd.seed * 3);
+      const out = 0.2 + 0.008 * Math.sin(1.3 * t + hd.seed);
+      hd.mesh.position.set(hd.side * out, 0.47 + bob, 0);
+      hd.mesh.rotation.y = 0.12 * Math.sin(1.7 * t + hd.seed);
+      // two jagged threads from the cup's side to the handle, re-drawn a few times a second
+      const arr = hd.spark.geometry.attributes.position.array;
+      const tick = Math.floor(t * 14 + hd.seed * 10);
+      let k = 0;
+      for (const dy of [0.05, -0.05]) {
+        const x0 = hd.side * 0.125, x1 = hd.side * (out - 0.05), y0 = 0.47 + dy * 0.8, y1 = 0.47 + bob + dy;
+        let px = x0, py = y0, pz = 0;
+        for (let i = 1; i <= 4; i++) {
+          const u = i / 4;
+          const r = (n) => { const v = Math.sin((tick + n) * 12.9898 + hd.seed * 78.233 + dy * 100) * 43758.5453; return v - Math.floor(v) - 0.5; };
+          const nx = x0 + (x1 - x0) * u, ny = y0 + (y1 - y0) * u + (i < 4 ? 0.025 * r(i) : 0), nz = i < 4 ? 0.025 * r(i + 7) : 0;
+          arr[k++] = px; arr[k++] = py; arr[k++] = pz;
+          arr[k++] = nx; arr[k++] = ny; arr[k++] = nz;
+          px = nx; py = ny; pz = nz;
+        }
+      }
+      hd.spark.geometry.attributes.position.needsUpdate = true;
+      hd.spark.material.opacity = 0.55 + 0.45 * Math.abs(Math.sin(31 * t + hd.seed));
+    }
+  };
+  g.userData.animate(0);
   g.userData.height = 0.62;
   return g;
 }
@@ -200,15 +277,24 @@ export function createTrophyPodium(lab, { slots = 3 } = {}) {
   group.userData.tops = tops;
   group.userData.count = 0;
   group.userData.lab = lab;
+  // the steps by medal: gold in the middle (step 0), silver on the left (1), bronze on the right (2)
+  const STEP_OF = { gold: 0, silver: 1, bronze: 2 };
+  const cupColour = LAB_COLOURS[lab] || 0xe8452c;
   group.userData.refresh = () => {
-    const done = missionsDone(lab).slice(0, tops.length);
+    const done = missionsDone(lab);
+    const onStep = new Map();
+    for (const m of done) {
+      const i = STEP_OF[m.medal.id];
+      if (i != null && i < tops.length && !onStep.has(i)) onStep.set(i, m);
+    }
     tops.forEach((top, i) => {
-      const m = done[i];
+      const m = onStep.get(i);
       if (m && (!top.trophy || top.trophy.userData.missionId !== m.id)) {
         if (top.trophy) group.remove(top.trophy);
-        top.trophy = createTrophy(plaqueTexture(i + 1, m.title));
+        top.trophy = createTrophy(plaqueTexture(m.medal, m.title), { cupColour, metal: m.medal.color });
         top.trophy.userData.missionId = m.id;
         top.trophy.userData.title = m.title;
+        top.trophy.userData.medal = m.medal.id;
         top.trophy.position.set(top.x, top.y, 0.02);
         top.trophy.scale.setScalar(TROPHY_SCALE);
         group.add(top.trophy);
@@ -220,9 +306,16 @@ export function createTrophyPodium(lab, { slots = 3 } = {}) {
     group.userData.count = done.length;
     return done.length;
   };
+  // the floating handles move as the podium is drawn (the steps' mesh is drawn every frame it is in view)
+  const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+  blocks.onBeforeRender = () => {
+    const t = clock();
+    for (const top of tops) if (top.trophy) top.trophy.userData.animate(t);
+  };
   group.userData.refresh();
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener(MISSION_DONE_EVENT, () => group.userData.refresh());
+    window.addEventListener(MISSIONS_RESET_EVENT, () => group.userData.refresh());
     window.addEventListener('storage', (ev) => { if (!ev || ev.key === MISSIONS_STORE_KEY) group.userData.refresh(); });
   }
   return group;

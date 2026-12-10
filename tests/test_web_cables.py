@@ -37,7 +37,6 @@ ROOM = {
     ('vacuum-cross:main-line', 'vacuum-line:elbow-1-in'),
     ('vacuum-line:elbow-1-out', 'vacuum-line:elbow-2-in'),
     ('vacuum-line:elbow-2-out', 'under-table:valve'),
-    ('fibre-launch:fc', 'fibre-meter:fc'),
 }
 
 EXPECTED = {

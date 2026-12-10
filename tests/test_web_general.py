@@ -462,7 +462,7 @@ def test_lab_room_keeps_to_its_budget_and_out_of_every_camera_view_of_the_experi
     assert out['dark'] != out['light']
     names = ' '.join(item['name'] for item in out['items'])
     for word in ('rack', 'Whiteboard', 'shelf', 'Door', 'LASER ON', 'goggles', 'Cable tray', 'Turbo pump',
-                 'Gas cylinder', 'optical table', 'Ceiling'):
+                 'Gas cylinder', 'levibots hangar', 'Ceiling'):
         assert word in names, word
     for item in out['items']:
         lo, hi = item['min'], item['max']

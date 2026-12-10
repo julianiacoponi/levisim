@@ -43,18 +43,28 @@ def test_trophy_podium_has_three_steps_and_a_trophy_per_mission_done():
     for (const f of listeners[P.MISSION_DONE_EVENT] || []) f({{}});
     out.after = g.userData.count;
     const trophies = g.children.filter(c => c.name === 'trophy');
-    out.trophies = trophies.map(t => [t.userData.missionId, t.userData.title, +t.position.x.toFixed(2)]);
+    out.trophies = trophies.map(t => [t.userData.missionId, t.userData.title, t.userData.medal, +t.position.x.toFixed(2)]).sort((a, b) => a[3] - b[3]);
+    const cup = trophies[0].children.find(c => c.geometry && c.geometry.type === 'CylinderGeometry' && c.material.transparent);
+    out.cup = cup.material.color.getHex();
+    out.handles = trophies[0].children.filter(c => c.name === 'trophy:handle').map(h => h.position.y);
+    trophies[0].userData.animate(1.234);
+    out.handles2 = trophies[0].children.filter(c => c.name === 'trophy:handle').map(h => h.position.y);
+    out.currents = trophies[0].children.filter(c => c.name === 'trophy:current').length;
     out.height = trophies[0].userData.height;
     out.meshes = 0; g.traverse(o => {{ if (o.isMesh && o.parent === g && o.name !== 'trophy') out.meshes++; }});
     out.place = P.TROPHY_PLACE;
     console.log(JSON.stringify(out));
     """)
-    # a podium: the first step in the middle and highest, the second on the left, the third on the right
+    # a podium: the first step (gold) in the middle and highest, the second (silver) on the left, the third (bronze) on the right
     (x1, y1), (x2, y2), (x3, y3) = out['steps']
     assert x1 == 0 and x2 < 0 < x3 and y1 > y2 > y3
     assert out['start'] == 0 and out['trophies0'] == 0
     assert out['after'] == 2
-    assert out['trophies'] == [['edge', 'Walk the stability edge', 0], ['slow_loss', 'slow loss', -0.86]]
+    # the lab's missions are bronze, silver and gold in order: the first two done stand on the
+    # silver step (left) and the bronze step (right), named from the Missions panel
+    assert out['trophies'] == [['slow_loss', 'Lose it at small q', 'silver', -0.86], ['edge', 'Ride the edge', 'bronze', 0.86]]
+    assert out['cup'] == 0x38bdf8                       # the Paul trap's own colour
+    assert out['currents'] == 2 and out['handles'] != out['handles2']   # the handles float, held by current
     assert out['meshes'] <= 3      # the podium itself is three draw calls (steps, bands, numbers)
     assert out['place'] == {'id': 'trophies', 'label': 'Trophy podium', 'order': 45}
 
@@ -69,7 +79,7 @@ def test_podium_stands_above_the_whiteboard_and_opens_the_missions():
 
 
 @needs_node
-def test_toolbar_has_the_logo_and_its_descriptors_link_to_the_docs_or_the_papers():
+def test_toolbar_title_is_plain_and_its_descriptors_link_to_the_docs_or_the_papers():
     common = json.dumps(str(STATIC_DIR / 'shared' / 'lab_common.js'))
     labs = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']
     subs = {lab: re.search(r'class="brand-sub">([^<]*)<', _read(lab, 'index.html')).group(1).replace('&amp;', '&') for lab in labs}
@@ -86,9 +96,10 @@ def test_toolbar_has_the_logo_and_its_descriptors_link_to_the_docs_or_the_papers
             assert target, (lab, term)
             assert target['href'].startswith(('https://julianiacoponi.github.io/levisim/', 'https://doi.org/10.')), (lab, term, target)
     common = _read('shared', 'lab_common.js')
-    assert 'installBrandLinks();' in common and "img.src = `../brand/levisim_logo_${k}.svg`;" in common
-    css = _read('shared', 'lab_ui.css')
-    assert 'body.theme-light .brand-logo-light { display: block !important; }' in css
+    # the title at the top left stays plain text, not a logo or a link
+    assert 'installBrandLinks();' in common and 'brand-logo' not in common
+    # where the physics is computed has an island of its own in the toolbar
+    assert "island.className = 'topbar-group topbar-physics';" in common
 
 
 def test_status_window_looks_like_the_signs_screen_in_dark_and_light():

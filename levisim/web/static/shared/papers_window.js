@@ -4,7 +4,7 @@
 // the paper inbox in the room (which sends the 'levisim:open-papers' event), from the Papers section
 // of the controls drawer, or from code: open(key) shows the window at one paper.
 import { createFloatWindow, raiseWindow } from './float_window.js';
-import { doiUrl, groupsFor, referencesByKind } from './references.js';
+import { doiUrl, groupsFor, paperYear, referencesByKind } from './references.js';
 import { richHTML } from './rich_text.js';
 
 export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
@@ -25,6 +25,56 @@ export function paperAnchor(key) {
 export function kindChip(kind, name) {
   const chip = el('span', `paper-kind kind-${kind}`, name);
   return chip;
+}
+
+/**
+ * Appends `papers` (in the order of a timeline) to `list` as a timeline: each item from
+ * makeItem(paper), with the year marked on the line where a new year begins.
+ */
+export function appendTimeline(list, papers, makeItem) {
+  list.classList.add('paper-timeline');
+  let year = null;
+  for (const p of papers) {
+    const y = paperYear(p);
+    const item = makeItem(p);
+    item.classList.add('tl-item');
+    item.dataset.year = String(y);
+    if (y !== year) {
+      item.classList.add('tl-new-year');
+      const mark = el('span', 'tl-year', String(y));
+      mark.setAttribute('aria-hidden', 'true');
+      item.prepend(mark);
+      year = y;
+    }
+    list.append(item);
+  }
+  return list;
+}
+
+/**
+ * Makes `section` fold away under its heading `head`: a click on the heading (or Enter or Space on
+ * it) hides or shows the rest of the section, and the heading says how many papers and years it holds.
+ */
+export function makeCollapsible(section, head, papers = null) {
+  head.classList.add('papers-fold-head');
+  head.setAttribute('role', 'button');
+  head.tabIndex = 0;
+  if (papers && papers.length) {
+    const ys = papers.map(paperYear).filter(Boolean);
+    const span = ys.length ? (Math.min(...ys) === Math.max(...ys) ? `${ys[0]}` : `${Math.min(...ys)}–${Math.max(...ys)}`) : '';
+    head.append(el('span', 'papers-fold-count', `${papers.length} · ${span}`));
+  }
+  head.append(el('span', 'papers-fold-caret', '▾'));
+  const sync = () => head.setAttribute('aria-expanded', String(!section.classList.contains('collapsed')));
+  const toggle = (ev) => {
+    if (ev && ev.target && ev.target.closest && ev.target.closest('a')) return;
+    section.classList.toggle('collapsed');
+    sync();
+  };
+  head.addEventListener('click', toggle);
+  head.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); toggle(ev); } });
+  sync();
+  return section;
 }
 
 /** One paper as an <article>: reference, use in the lab, abstract or summary (folded). */
@@ -80,6 +130,7 @@ export function groupsSection(groups) {
     list.append(li);
   }
   section.append(list);
+  makeCollapsible(section, h);
   return section;
 }
 
@@ -123,8 +174,10 @@ export function installPapersWindow(lab) {
     const section = el('section', `papers-group kind-${g.kind}`);
     const h = el('h3', 'papers-group-title');
     h.append(kindChip(g.kind, g.name), el('span', 'papers-group-blurb', g.blurb));
-    section.append(h);
-    for (const paper of g.papers) section.append(paperEntry(paper, g.name));
+    const list = el('div', 'papers-group-body');
+    appendTimeline(list, g.papers, (paper) => paperEntry(paper, g.name));
+    section.append(h, list);
+    makeCollapsible(section, h, g.papers);
     win.body.append(section);
   }
   const labGroups = groupsFor(lab);
@@ -136,6 +189,8 @@ export function installPapersWindow(lab) {
     if (!key) return;
     const item = win.body.querySelector(`[data-key="${CSS && CSS.escape ? CSS.escape(key) : key}"]`);
     if (!item) return;
+    const sec = item.closest && item.closest('.papers-group');
+    if (sec && sec.classList.contains('collapsed')) { sec.classList.remove('collapsed'); const hd = sec.querySelector('.papers-fold-head'); if (hd) hd.setAttribute('aria-expanded', 'true'); }
     const more = item.querySelector('details');
     if (more) more.open = true;
     win.body.querySelectorAll('.paper-card.flash').forEach(n => n.classList.remove('flash'));
