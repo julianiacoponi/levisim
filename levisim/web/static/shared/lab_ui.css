@@ -460,6 +460,11 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
   opacity: 0.8; touch-action: none;
 }
 .float-grip:hover { opacity: 1; }
+/* the other three corners: hidden marks, a resize cursor on hover (the title bar sits over the top ones) */
+.float-grip-sw, .float-grip-ne, .float-grip-nw { background: none; width: 14px; height: 14px; z-index: 3; }
+.float-grip-sw { right: auto; left: 0; bottom: 0; cursor: nesw-resize; }
+.float-grip-ne { bottom: auto; top: 0; right: 0; cursor: nesw-resize; }
+.float-grip-nw { bottom: auto; right: auto; top: 0; left: 0; cursor: nwse-resize; }
 .popout-overlay { resize: none; }
 
 /* Plot windows: a strip of tabs like the 3D screen's, and a settings panel beside the plots */
@@ -486,6 +491,30 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
   border: 1.5px solid var(--zone-plots); background: var(--zone-plots-soft); color: var(--zone-plots);
 }
 .pw-settings-btn svg { flex: 0 0 auto; }
+/* Export (prominent, beside Settings) and the plots' text size */
+.pw-export-btn {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0 7px; border-radius: 7px; cursor: pointer;
+  font: 700 calc(11.5px * var(--ui-text, 1)) var(--sans); letter-spacing: 0.02em;
+  border: 1.5px solid var(--zone-plots); background: var(--zone-plots); color: var(--zone-plots-ink);
+}
+.pw-export-btn:hover, .pw-export-btn.active { filter: brightness(1.12); }
+.pw-text-size { display: inline-flex; align-items: center; gap: 3px; }
+.pw-text-size .pw-icon { width: auto; padding: 0 6px; font-weight: 700; font-size: calc(11.5px * var(--ui-text, 1)); }
+.pw-text-size .pw-icon:disabled { opacity: 0.4; cursor: default; }
+.pw-text-value { min-width: 3.2em; text-align: center; font: 600 calc(11px * var(--ui-text, 1)) var(--mono); color: var(--label); }
+.pw-export-menu {
+  position: absolute; top: 40px; right: 10px; z-index: 5; padding: 10px; border-radius: 10px; min-width: 220px;
+  background: var(--panel-solid); border: 1px solid var(--zone-plots); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  display: flex; flex-direction: column; gap: 8px; font-family: var(--sans);
+}
+.pw-export-menu[hidden] { display: none; }
+.pw-export-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pw-export-label { min-width: 4em; font-size: calc(11px * var(--ui-text, 1)); color: var(--muted); }
+.pw-export-menu .pw-chip { text-decoration: none; opacity: 1; cursor: pointer; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--btn-bg); color: var(--label);
+  font: 600 calc(11.5px * var(--ui-text, 1)) var(--sans); }
+.pw-export-menu .pw-chip.on { border-color: var(--zone-plots); background: var(--zone-plots-soft); color: var(--zone-plots); }
+.pw-export-save { cursor: pointer; padding: 6px 10px; border-radius: 7px; border: none; background: var(--zone-plots); color: var(--zone-plots-ink);
+  font: 700 calc(12px * var(--ui-text, 1)) var(--sans); }
 .pw-settings-btn:hover { background: color-mix(in srgb, var(--zone-plots) 24%, transparent); }
 .plot-window.settings-open .pw-settings-btn { background: var(--zone-plots); color: var(--zone-plots-ink); }
 .plot-window.settings-open .pw-settings-btn svg { transform: rotate(30deg); }

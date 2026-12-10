@@ -15,6 +15,10 @@ import { MAX_PANELS_PER_SCREEN, clippedFraction, resolvePanelAxes } from './plot
 import { addResizeGrip, keepInViewport, makeDraggable, raiseWindow } from './float_window.js';
 
 // A gear for the plot windows' settings button (drawn, so it is crisp at every size and theme)
+// the plots' text sizes in the windows (factors), and where the choice is remembered
+export const PLOT_TEXT_SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];
+const PLOT_TEXT_KEY = 'levisim_plot_text_scale';
+const EXPORT_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v11m0 0-4.5-4.5M12 14l4.5-4.5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const GEAR_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6a7.6 7.6 0 0 1 1.9 1.1l2.5-.9 1.7 2.9-2 1.7a7.6 7.6 0 0 1 0 2.2l2 1.7-1.7 2.9-2.5-.9a7.6 7.6 0 0 1-1.9 1.1l-.5 2.6h-3.4l-.5-2.6a7.6 7.6 0 0 1-1.9-1.1l-2.5.9-1.7-2.9 2-1.7a7.6 7.6 0 0 1 0-2.2l-2-1.7 1.7-2.9 2.5.9a7.6 7.6 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>';
 
 const STORAGE_PREFIX = 'levisim_web_plots_v1_';
@@ -359,7 +363,69 @@ export class PlotWorkspace {
     if (!win || !tab || !this.lastBase || !this.monitor) return;
     // the rolling spectrogram belongs to the 3D screen's active tab; a window shows its plots only
     const isActive = tab.id === this.state.active;
-    this.monitor.drawTo(win.canvas, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, win.hover);
+    this.monitor.drawTo(win.canvas, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, win.hover,
+      { textScale: this.plotTextScale() });
+  }
+
+  /** The text size of the plots in the windows (a factor; see PLOT_TEXT_SCALES), remembered per browser. */
+  plotTextScale() {
+    if (this._plotTextScale) return this._plotTextScale;
+    let v = NaN;
+    try { v = parseFloat(this.storage.getItem(PLOT_TEXT_KEY)); } catch (_) { /* ignore */ }
+    this._plotTextScale = PLOT_TEXT_SCALES.includes(v) ? v : 1;
+    return this._plotTextScale;
+  }
+
+  /** Steps the plots' text size up (+1) or down (-1); redraws every window. */
+  stepPlotTextScale(dir) {
+    const i = PLOT_TEXT_SCALES.indexOf(this.plotTextScale());
+    const next = PLOT_TEXT_SCALES[Math.max(0, Math.min(PLOT_TEXT_SCALES.length - 1, i + dir))];
+    this._plotTextScale = next;
+    try { this.storage.setItem(PLOT_TEXT_KEY, String(next)); } catch (_) { /* ignore */ }
+    for (const win of this.windows.values()) { this._drawWindow(win); this._syncTextButtons(win); }
+    return next;
+  }
+
+  _syncTextButtons(win) {
+    const k = this.plotTextScale();
+    const label = win.root.querySelector('.pw-text-value');
+    if (label) label.textContent = `${Math.round(k * 100)}%`;
+    const down = win.root.querySelector('.pw-text-down'), up = win.root.querySelector('.pw-text-up');
+    if (down) down.disabled = k <= PLOT_TEXT_SCALES[0];
+    if (up) up.disabled = k >= PLOT_TEXT_SCALES[PLOT_TEXT_SCALES.length - 1];
+  }
+
+  /**
+   * Draws the window's tab into a new canvas `scale` times the window's size and saves it as an
+   * image file of `format` ('png', 'jpeg' or 'webp'). Returns the file name.
+   */
+  exportWindow(win, format = 'png', scale = 2) {
+    const tab = this.state.tabs.find(t => t.id === win.tabId);
+    if (!tab || !this.lastBase || !this.monitor) return null;
+    const cssW = Math.max(200, win.canvas.clientWidth || 800), cssH = Math.max(140, win.canvas.clientHeight || 460);
+    const out = document.createElement('canvas');
+    out.width = Math.round(cssW * scale);
+    out.height = Math.round(cssH * scale);
+    const isActive = tab.id === this.state.active;
+    this.monitor.drawTo(out, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, null,
+      { textScale: this.plotTextScale(), cssWidth: cssW });
+    const type = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[format] || 'image/png';
+    const ext = format === 'jpeg' ? 'jpg' : (type === 'image/png' ? 'png' : format);
+    const safe = (str) => String(str).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plots';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const name = `levisim-${safe(this.labKey)}-${safe(this._tabName(tab))}-${stamp}.${ext}`;
+    const save = (url, revoke) => {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      if (revoke) setTimeout(() => URL.revokeObjectURL(url), 4000);
+    };
+    if (out.toBlob) out.toBlob((blob) => { if (blob) save(URL.createObjectURL(blob), true); }, type, 0.95);
+    else save(out.toDataURL(type, 0.95), false);
+    return name;
   }
 
   /** { tabName: { plotTitle: fraction of samples outside the frame } } for every tab. */
@@ -441,11 +507,27 @@ export class PlotWorkspace {
     btnSettings.title = 'Plot settings: what this tab shows, the curves, the spectrogram and the screen';
     btnSettings.setAttribute('aria-label', 'Plot settings');
     btnSettings.setAttribute('aria-expanded', 'false');
+    // Export: this tab as an image, in a format (and at a size) chosen from a small menu
+    const btnExport = el('button', 'pw-export-btn');
+    btnExport.type = 'button';
+    btnExport.innerHTML = `${EXPORT_SVG}<span>Export</span>`;
+    btnExport.title = 'Save this tab as an image file';
+    btnExport.setAttribute('aria-haspopup', 'menu');
+    // the plots' text size: smaller, the size now, larger
+    const textBox = el('span', 'pw-text-size');
+    textBox.title = 'Text size of the plots';
+    const btnTextDown = el('button', 'pw-icon pw-text-down', 'A−');
+    btnTextDown.title = 'Smaller text in the plots';
+    const textValue = el('span', 'pw-text-value', '100%');
+    const btnTextUp = el('button', 'pw-icon pw-text-up', 'A+');
+    btnTextUp.title = 'Larger text in the plots';
+    for (const b of [btnTextDown, btnTextUp, btnExport]) b.type = 'button';
+    textBox.append(btnTextDown, textValue, btnTextUp);
     const btnNew = el('button', 'pw-icon', '⧉');
     btnNew.title = 'Open another window (on another tab)';
     const btnClose = el('button', 'pw-icon', '×');
     btnClose.title = 'Close this window';
-    buttons.append(btnSettings, btnNew, btnClose);
+    buttons.append(btnExport, textBox, btnSettings, btnNew, btnClose);
     bar.append(strip, buttons);
 
     const main = el('div', 'pw-main');
@@ -475,6 +557,57 @@ export class PlotWorkspace {
       win.observer.observe(canvas);
     }
 
+    btnTextDown.addEventListener('click', () => this.stepPlotTextScale(-1));
+    btnTextUp.addEventListener('click', () => this.stepPlotTextScale(+1));
+    const exportMenu = el('div', 'pw-export-menu');
+    exportMenu.setAttribute('role', 'menu');
+    exportMenu.hidden = true;
+    const fmtRow = el('div', 'pw-export-row');
+    fmtRow.append(el('span', 'pw-export-label', 'Format'));
+    const fmts = {};
+    for (const [key, label] of [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']]) {
+      const b = el('button', 'pw-chip', label);
+      b.type = 'button';
+      b.addEventListener('click', () => { win.exportFormat = key; syncExport(); });
+      fmts[key] = b;
+      fmtRow.append(b);
+    }
+    const sizeRow = el('div', 'pw-export-row');
+    sizeRow.append(el('span', 'pw-export-label', 'Size'));
+    const sizes = {};
+    for (const k of [1, 2, 3]) {
+      const b = el('button', 'pw-chip', `${k}×`);
+      b.type = 'button';
+      b.title = `${k} times the window's size on screen`;
+      b.addEventListener('click', () => { win.exportScale = k; syncExport(); });
+      sizes[k] = b;
+      sizeRow.append(b);
+    }
+    const btnSave = el('button', 'pw-export-save', 'Save image');
+    btnSave.type = 'button';
+    exportMenu.append(fmtRow, sizeRow, btnSave);
+    root.appendChild(exportMenu);
+    win.exportFormat = 'png';
+    win.exportScale = 2;
+    const syncExport = () => {
+      for (const [k, b] of Object.entries(fmts)) b.classList.toggle('on', k === win.exportFormat);
+      for (const [k, b] of Object.entries(sizes)) b.classList.toggle('on', Number(k) === win.exportScale);
+    };
+    syncExport();
+    btnExport.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      exportMenu.hidden = !exportMenu.hidden;
+      btnExport.classList.toggle('active', !exportMenu.hidden);
+    });
+    btnSave.addEventListener('click', () => {
+      this.exportWindow(win, win.exportFormat, win.exportScale);
+      exportMenu.hidden = true;
+      btnExport.classList.remove('active');
+    });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!exportMenu.hidden && !exportMenu.contains(ev.target) && !btnExport.contains(ev.target)) { exportMenu.hidden = true; btnExport.classList.remove('active'); }
+    });
+    this._syncTextButtons(win);
     btnClose.addEventListener('click', () => { this._closeWindow(id); this._changed({ rebuild: false }); });
     btnSettings.addEventListener('click', () => this._setSettingsOpen(win, !win.settingsOpen));
     btnNew.addEventListener('click', () => {
