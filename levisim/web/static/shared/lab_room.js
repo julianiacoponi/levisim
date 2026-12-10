@@ -55,24 +55,19 @@ export const VACUUM_FEEDTHROUGH = {
   '': { x: -1.45, z: 0.85, chamber: true },
 };
 /**
- * Where the PAPERS tray stands on the optical table: in the table's front-right quarter, just right
- * of the warning sign and behind the right end of the schematic sticker, at 0.6 of its size, turned
- * to face the bench camera (`faces`). The front-right corner itself is the sticker's, and further
- * right is out of the narrowest bench view. The place keeps clear of the bench's optics, cables,
- * chamber, monitor, sign and sticker and of each robot's first spot and its journeys, hides none of
- * them from the bench camera and is hidden by none (tests/test_web_room_inbox.py).
+ * Where the PAPERS tray stands on the optical table: square in the table's front-right corner, as
+ * big as the schematic sticker (about 3.2 wide), its front 0.25 in from the table's front edge and
+ * its right side 0.25 in from the right edge (the tables are 17.2-17.6 by 10.6-10.8). `yaw` turns
+ * it about the vertical (0: its front, and the PAPERS label, face the room's front, +z). The bench
+ * views are framed to take in the whole front of the table, corner included. The place keeps clear
+ * of the bench's optics, cables, chamber, monitor, sign and sticker and of each robot's first spot
+ * and its journeys, hides none of them from the bench camera and is hidden by none
+ * (tests/test_web_room_inbox.py).
  */
-export const PAPERS_TRAY_ON_TABLE = { x: 5.25, z: 2.4, scale: 0.6, faces: [0.35, 7.4, 15.2] };
+export const PAPERS_TRAY_ON_TABLE = { x: 6.75, z: 4.36, scale: 2.13, yaw: 0 };
 
-/**
- * Labs whose tray stands elsewhere. The cavity's robot stands at (4.5, 4), in front of the common
- * place as the bench camera sees it, and further right is out of the narrowest bench view; so there
- * the tray stands left of the robot, between the warning sign and the cavity's optics, a little
- * smaller (the only place in the cavity's front-right quarter where every check of the tests holds).
- */
-export const PAPERS_TRAY_LAB_PLACES = {
-  coherent_scattering_cavity: { ...PAPERS_TRAY_ON_TABLE, x: 3.25, z: 2.0, scale: 0.55 },
-};
+/** Labs whose tray stands elsewhere (none at present: the corner is clear in all six). */
+export const PAPERS_TRAY_LAB_PLACES = {};
 
 /** The tray's place in `lab` (the common place unless the lab has its own). */
 export function papersTrayPlace(lab) {
@@ -80,13 +75,13 @@ export function papersTrayPlace(lab) {
 }
 
 /**
- * Stands the PAPERS tray at `place` on the table, its feet on the table top (y = 0), turned so its
- * front (and the PAPERS label) faces the bench camera; its opaque parts cast shadows on the table.
+ * Stands the PAPERS tray at `place` on the table, its feet on the table top (y = 0), turned by
+ * `place.yaw` (or, for a place with `faces`, towards that point); its opaque parts cast shadows.
  */
 export function placePapersTray(tray, place = PAPERS_TRAY_ON_TABLE) {
-  const [fx, , fz] = place.faces;
   tray.position.set(place.x, 0, place.z);
-  tray.rotation.set(0, Math.atan2(fx - place.x, fz - place.z), 0);
+  const yaw = place.faces ? Math.atan2(place.faces[0] - place.x, place.faces[2] - place.z) : (place.yaw || 0);
+  tray.rotation.set(0, yaw, 0);
   tray.scale.setScalar(place.scale);
   tray.traverse((o) => {
     if (!o.isMesh) return;
@@ -100,13 +95,11 @@ export function placePapersTray(tray, place = PAPERS_TRAY_ON_TABLE) {
 
 /** The Go to menu's view of the tray at `place`: from in front of it, a little above, towards the camera. */
 export function papersTrayView(place = PAPERS_TRAY_ON_TABLE) {
-  const [fx, , fz] = place.faces;
-  const dx = fx - place.x, dz = fz - place.z;
-  const d = Math.hypot(dx, dz);
-  const r = 3.0;
+  const yaw = place.faces ? Math.atan2(place.faces[0] - place.x, place.faces[2] - place.z) : (place.yaw || 0);
+  const r = 5.6;
   return {
-    pos: [+(place.x + r * dx / d).toFixed(3), 1.5, +(place.z + r * dz / d).toFixed(3)],
-    target: [place.x, 0.12, place.z],
+    pos: [+(place.x + r * Math.sin(yaw) - 0.5).toFixed(3), 2.6, +(place.z + r * Math.cos(yaw)).toFixed(3)],
+    target: [place.x, 0.3, place.z],
   };
 }
 

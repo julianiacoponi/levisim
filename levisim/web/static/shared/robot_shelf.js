@@ -16,7 +16,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAB_ROBOTS, LAB_ROBOT_FOR, countTriangles } from './lab_robots.js';
 
 /** The bench camera of every lab (each scene's 'bench' bookmark) */
-export const BENCH_CAMERA = { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.80] };
+export const BENCH_CAMERA = { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] };
 
 /** The labs by directory, with the titles of the labs menu (lab_common.js) */
 export const LAB_TITLES = {

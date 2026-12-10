@@ -224,7 +224,7 @@ def test_placement_keeps_the_robot_clear_of_the_experiment(placement_dir):
     chamber.position.set(0, 0.5, 0);
     scene.add(chamber);
     const sceneApp = { scene, chamber };
-    const bench = { pos: [0.35, 7.4, 15.2], target: [0.15, 1.75, -0.8] };
+    const bench = { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] };
     const layout = benchLayout(sceneApp);
     const robot = LAB_ROBOTS.goggleBot();
     const onIt = checkSpot(robot, { x: 0.5, z: 0.5, yaw: 0, scale: 1 }, layout, bench);

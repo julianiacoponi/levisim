@@ -286,9 +286,12 @@ def test_paper_inbox_and_ceiling_in_each_lab(lab):
     lo, hi = out['inboxBox']
     (tx0, _, tz0), (tx1, _, tz1) = out['table']
     # on the optical table: its feet on the top, inside the edges, in the front-right quarter
-    assert abs(lo[1]) < 0.01 and hi[1] < 0.5, out['inboxBox']
+    assert abs(lo[1]) < 0.01 and hi[1] < 1.0, out['inboxBox']
     assert tx0 + 0.15 < lo[0] and hi[0] < tx1 - 0.15 and tz0 + 0.15 < lo[2] and hi[2] < tz1 - 0.15, (out['inboxBox'], out['table'])
     assert lo[0] > (tx0 + tx1) / 2 and lo[2] > (tz0 + tz1) / 2, out['inboxBox']
+    # in the front-right corner itself, as wide as the schematic sticker
+    assert hi[0] > tx1 - 0.4 and hi[2] > tz1 - 0.4, (out['inboxBox'], out['table'])
+    assert hi[0] - lo[0] > 2.9, out['inboxBox']
     assert out['onBackdrop'] and not out['inRoomGroup']
     assert out['clashes'] == [] and out['benchClash'] == [], (out['clashes'], out['benchClash'])
     # it hides nothing that matters from the bench camera, and nothing hides it
@@ -296,8 +299,8 @@ def test_paper_inbox_and_ceiling_in_each_lab(lab):
     for view in out['views']:
         assert view['inView'] == view['n'], view
         assert view['seen'] >= 0.95 * view['n'], view
-    # the label is turned to the bench camera, and seen from above at a readable angle (under 45°)
-    assert out['labelFacingPlan'] > 0.995 and out['labelFacing'] > 0.7, (out['labelFacingPlan'], out['labelFacing'])
+    # the label faces the front of the room (the tray stands square in its corner), towards the bench camera
+    assert out['labelFacingPlan'] > 0.9 and out['labelFacing'] > 0.6, (out['labelFacingPlan'], out['labelFacing'])
     assert 'inbox-rim' in out['castShadow'] and 'inbox-tray' not in out['castShadow']
     # the robots: the tray takes at most a fallback spot (never the first), the first spot is chosen,
     # stands clear of the tray, and the journeys there and back (round the tray too) are clear
