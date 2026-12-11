@@ -5,7 +5,9 @@ _"While in early 2025 I dabbled with using ChatGPT and DeepSeek to give me start
 The above is what I had written before my access to Opus and then Fable in late October 2026.
 I think it's fair to say that at some point in 2026 (probably not until mid-late summer), these models became super-intelligent at coding and maths, and therefore most theoretical science (at least: they removed the main bottleneck of actually producing accurate work).
 
-Below  is a record of which parts of the repository Claude has since written at my request, and what those sessions found; each describes the repository as it was at the time.
+**In short: everything added to this repository since late October 2026 was written with heavy use of Claude (Anthropic) and Gemini (Google DeepMind), at my request and under my review.** Commit messages from then on don't name the model or the session one by one; this file is the record of it instead.
+
+Below is a record of which parts of the repository Claude has since written at my request, and what those sessions found; each describes the repository as it was at the time.
 
 (For extra clarity, the last commit I made without Claude's help is https://github.com/julianiacoponi/levisim/commit/247fb55ee1f19ddab5675de858cb6490cbf2a249).
 
@@ -82,6 +84,14 @@ request, from drafts the owner chose between. Its work includes:
   portal, and `tests/test_brand.py`.
 
 Its pull request says so too.
+
+## December 2026 update (web lab robots, room and papers)
+
+The rounds of changes to the web labs on the `web-labs-update` branch (pull request #132) were
+written with Claude (Anthropic) at the owner's request: the levibots robot guides, their hangar,
+character select and logo, the lab room (trophy podium, papers tray, whiteboard, status sign), the
+Missions panel's medals, the plot window's export and time-trace controls, and the papers list of
+`levisim/web/static/shared/references.js` with its research groups and the landing page's papers.
 
 ## December 2026 update (notebooks polish, documentation reorganisation, and architecture diagram)
 
