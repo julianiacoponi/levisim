@@ -1,0 +1,1478 @@
+// UX option "robot": the lab's robot guide. When it is switched on, the robot of the lab
+// (shared/lab_robots.js) arrives on a free spot of the optical table, does a small job on the bench,
+// and then leads a tutorial of the lab's physics in speech bubbles that follow it on the screen. Each
+// step sets the lab up through the same helpers as the guided tour (preset, controls, plots, camera),
+// so the visitor sees what the robot is talking about. The scripts are in robot_script.js.
+import * as THREE from 'three';
+// the optical table's half width and half depth (shared/optics_bench.js: 16.4 by 10.2) and the floor
+const TABLE_HALF = [8.2, 5.1];
+const ROOM_FLOOR = -4.2;
+import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
+import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, travelPose } from '../shared/robot_shelf.js';
+import { richHTML } from '../shared/rich_text.js';
+
+// Lines with speakers ("Anti: “…” Stokes: “…”"): each speaker's line in their own colour, Anti in
+// red and Stokes in blue (the colours of their tones), and lines said together in purple.
+const SPEAKER_CLASS = { Anti: 'spk-anti', Stokes: 'spk-stokes', Both: 'spk-both' };
+export function speakersHTML(html) {
+  return String(html).replace(/\b(Anti|Stokes|Both): “([^”]*)”/g,
+    (m, who, said) => `<span class="spk ${SPEAKER_CLASS[who]}"><b>${who}:</b> “${said}”</span>`);
+}
+import { LEVIBOTS_LOGO_URLS, drawBotEmblem } from '../shared/levibots_brand.js';
+import { ROBOT_GUIDES } from './robot_script.js';
+import { clickPreset, dockPanel, el, flyTo, onUpdate, setControl, telemetry } from './core.js';
+
+/* ---------------------------------------------------------------------------------------------
+ * Where the robot may stand: on the table top, clear of every object on it (beams included), in
+ * view of the bench camera, and hiding nothing of the experiment from that camera. The same check
+ * is used offline to choose the spots in robot_script.js and in the page when the robot arrives,
+ * so a spot that a later change to the bench has filled is passed over for the next one.
+ * ------------------------------------------------------------------------------------------- */
+
+// properties of a lab scene that are not things on the bench
+const NOT_EQUIPMENT = new Set(['scene', 'camera', 'renderer', 'controls', 'composer', 'container', 'callbacks',
+  'mats', 'clock', 'diegetic', 'bloomPass', 'backdrop', 'room']);
+
+function topAncestor(obj, scene) {
+  let o = obj;
+  while (o.parent && o.parent !== scene) o = o.parent;
+  return o;
+}
+
+function shownInScene(obj) {
+  for (let o = obj; o; o = o.parent) if (o.visible === false) return false;
+  return true;
+}
+
+/**
+ * The table top and the objects on it, from the lab's scene: { table: Box3, obstacles: [{ box, pts,
+ * key, name }] }. `key` objects (those the scene keeps a handle on, such as the chamber, the monitor,
+ * the sign and the sticker) may not be hidden at all; `pts` are sample points of each object.
+ */
+export function benchLayout(sceneApp, exclude = null) {
+  const scene = sceneApp.scene;
+  scene.updateMatrixWorld(true);
+  const keyRoots = new Map();
+  for (const [prop, value] of Object.entries(sceneApp)) {
+    if (!value || NOT_EQUIPMENT.has(prop)) continue;
+    for (const c of [value, value.group, value.mesh, value.root]) {
+      if (c && c.isObject3D && c !== scene && c.parent) keyRoots.set(topAncestor(c, scene), prop);
+    }
+  }
+  let table = null;
+  const meshes = [];
+  scene.traverse((o) => {
+    if (!o.isMesh || !shownInScene(o)) return;
+    if (exclude && topAncestor(o, scene) === exclude) return;
+    const box = new THREE.Box3().setFromObject(o);
+    if (box.isEmpty() || !Number.isFinite(box.min.x) || !Number.isFinite(box.max.y)) return;
+    if (box.max.x - box.min.x > 12 && Math.abs(box.max.y) < 0.05) {
+      table = table ? table.union(box) : box.clone();
+      return;
+    }
+    meshes.push([o, box]);
+  });
+  if (!table) return null;
+  const obstacles = [];
+  const centre = new THREE.Vector3();
+  for (const [o, box] of meshes) {
+    box.getCenter(centre);
+    if (box.max.y < -0.02 || box.max.x - box.min.x > 12) continue;   // the table's legs, the floor
+    if (centre.x < table.min.x || centre.x > table.max.x || centre.z < table.min.z || centre.z > table.max.z) continue;   // the room
+    const pos = o.geometry.attributes.position;
+    const pts = [centre.clone()];
+    const stride = Math.max(1, Math.floor(pos.count / 24));
+    for (let i = 0; i < pos.count; i += stride) pts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+    const root = topAncestor(o, scene);
+    const keyName = keyRoots.get(root);
+    obstacles.push({ box, pts, key: Boolean(keyName) || box.max.y > 3.0, name: keyName || root.name || o.name || 'object' });
+  }
+  return { table, obstacles };
+}
+
+/**
+ * What a robot travelling between the dock and the bench must keep out of: the boxes ({ min, max,
+ * name }) of every shown mesh of the scene, the chamber, the monitor, the sign, the props on the
+ * table and the room's furniture, but not the table top, the floor, walls and ceiling (wider than
+ * 12), the light of the beams (additive glows), nor what is in `exclude` (the dock, the robot).
+ */
+export function travelSolids(sceneApp, exclude = []) {
+  const scene = sceneApp.scene;
+  scene.updateMatrixWorld(true);
+  const skip = new Set();
+  for (const root of exclude) if (root) root.traverse((o) => skip.add(o));
+  const solids = [];
+  scene.traverse((o) => {
+    if (!o.isMesh || skip.has(o) || !shownInScene(o)) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    if (mats.every(m => m && (m.blending === THREE.AdditiveBlending || (m.transparent && m.opacity < 0.3)))) return;
+    const box = new THREE.Box3().setFromObject(o);
+    if (box.isEmpty() || ![box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z].every(Number.isFinite)) return;
+    if (box.max.x - box.min.x > 12 || box.max.z - box.min.z > 12) return;   // table top, floor, walls, ceiling
+    if (box.max.y < 0.22) return;   // flat on the table (cables lying on it, base plates), or under it: stepped over
+    const root = topAncestor(o, scene);
+    solids.push({ min: box.min.toArray(), max: box.max.toArray(), name: [o.name, o.parent && o.parent.name, root.name].filter(Boolean).join('<') || ('mesh@' + box.getCenter(new THREE.Vector3()).toArray().map(v => v.toFixed(1)).join(',')) });
+  });
+  return solids;
+}
+
+/**
+ * A robot's shape at scale 1 for its journeys: its body, a box from x0 to x1 and z0 to z1 (along
+ * its own x and z) and of height `height` with the rotors folded away; and the rotors when out, a thin
+ * slab of half-width rotorR from rotorY0 to rotorY1 (all relative to its feet).
+ */
+export function robotSize(robot) {
+  const keep = { pos: robot.position.clone(), rot: robot.rotation.clone(), scale: robot.scale.clone(), rotors: robot.userData.state.rotors || 0 };
+  const parent = robot.parent;
+  if (parent) parent.remove(robot);
+  robot.position.set(0, 0, 0); robot.rotation.set(0, 0, 0); robot.scale.setScalar(1);
+  const rig = robot.userData.rotorRig || null;
+  const inRig = (o) => { for (let p = o; p; p = p.parent) if (p === rig) return true; return false; };
+  const v = new THREE.Vector3();
+  const each = (want, fn) => robot.traverse((o) => {
+    if (!o.isMesh || !shownInScene(o) || want !== inRig(o)) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 2) fn(v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+  });
+  robot.userData.state.rotors = 0;
+  robot.userData.tick(0);
+  robot.updateMatrixWorld(true);
+  const out = { x0: 0, x1: 0, z0: 0, z1: 0, height: 0, rotorR: 0, rotorY0: Infinity, rotorY1: -Infinity };
+  each(false, (p) => { out.x0 = Math.min(out.x0, p.x); out.x1 = Math.max(out.x1, p.x); out.z0 = Math.min(out.z0, p.z); out.z1 = Math.max(out.z1, p.z); out.height = Math.max(out.height, p.y); });
+  if (rig) {
+    robot.userData.state.rotors = 1;
+    robot.userData.tick(0);
+    robot.updateMatrixWorld(true);
+    each(true, (p) => { out.rotorR = Math.max(out.rotorR, Math.hypot(p.x, p.z)); out.rotorY0 = Math.min(out.rotorY0, p.y); out.rotorY1 = Math.max(out.rotorY1, p.y); });
+  }
+  if (!Number.isFinite(out.rotorY0)) { out.rotorY0 = 0; out.rotorY1 = 0; }
+  robot.userData.state.rotors = keep.rotors;
+  robot.userData.tick(0);
+  robot.position.copy(keep.pos); robot.rotation.copy(keep.rot); robot.scale.copy(keep.scale);
+  if (parent) parent.add(robot);
+  return out;
+}
+
+/** Puts `robot` at `spot` ({ x, z, yaw, scale }) and returns its bounding box. */
+export function placeRobot(robot, spot) {
+  robot.position.set(spot.x, 0, spot.z);
+  robot.rotation.set(0, spot.yaw || 0, 0);
+  robot.scale.setScalar(spot.scale || 1);
+  robot.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(robot);
+}
+
+/**
+ * Whether the robot may stand at `spot`: { ok, reason, hidden, height, visible } where `hidden`
+ * counts the sample points of other objects that it hides from the bench camera `bench`
+ * ({ pos, target }), `height` is its height on the screen (a fraction of the view) and `visible` the
+ * fraction of the robot that the camera sees.
+ */
+export function checkSpot(robot, spot, layout, bench, { margin = 0.15, aspects = [1.4, 1.8], maxHidden = 12, maxFraction = 0.05, minVisible = 0.7 } = {}) {
+  const rb = placeRobot(robot, spot);
+  const { table, obstacles } = layout;
+  if (rb.min.x < table.min.x + 0.1 || rb.max.x > table.max.x - 0.1 || rb.min.z < table.min.z + 0.1 || rb.max.z > table.max.z - 0.1) {
+    return { ok: false, reason: 'off the table' };
+  }
+  const g = rb.clone().expandByVector(new THREE.Vector3(margin, 0, margin));
+  for (const o of obstacles) {
+    if (g.min.x < o.box.max.x && g.max.x > o.box.min.x && g.min.z < o.box.max.z && g.max.z > o.box.min.z && o.box.min.y < rb.max.y) {
+      return { ok: false, reason: `in the way of ${o.name}` };
+    }
+  }
+  const camPos = new THREE.Vector3(...bench.pos);
+  let height = 0;
+  for (const aspect of aspects) {
+    const cam = new THREE.PerspectiveCamera(34, aspect, 0.1, 100);
+    cam.position.copy(camPos);
+    cam.lookAt(...bench.target);
+    cam.updateMatrixWorld();
+    let y0 = Infinity, y1 = -Infinity;
+    for (const x of [rb.min.x, rb.max.x]) for (const y of [rb.min.y, rb.max.y]) for (const z of [rb.min.z, rb.max.z]) {
+      const v = new THREE.Vector3(x, y, z).project(cam);
+      if (Math.abs(v.x) > 0.94 || Math.abs(v.y) > 0.94) return { ok: false, reason: 'out of the bench view' };
+      y0 = Math.min(y0, v.y);
+      y1 = Math.max(y1, v.y);
+    }
+    height = (y1 - y0) / 2;
+  }
+  const ray = new THREE.Ray();
+  const hit = new THREE.Vector3();
+  let hidden = 0;
+  for (const o of obstacles) {
+    let k = 0;
+    for (const p of o.pts) {
+      ray.origin.copy(camPos);
+      ray.direction.copy(p).sub(camPos).normalize();
+      if (ray.intersectBox(rb, hit) && hit.distanceTo(camPos) < p.distanceTo(camPos) - 1e-3) k += 1;
+    }
+    hidden += k;
+    if (k && (o.key || k / o.pts.length > maxFraction)) return { ok: false, reason: `hides ${o.name}`, hidden };
+  }
+  if (hidden > maxHidden) return { ok: false, reason: 'hides too much', hidden };
+  // and the robot itself must be seen: its head, and most of it, in clear view of the bench camera
+  // (each object counts as its whole bounding box here, so a robot behind a glass chamber is out)
+  const own = [];
+  robot.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    const stride = Math.max(1, Math.floor(pos.count / 3));
+    for (let i = 0; i < pos.count; i += stride) own.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+  });
+  const headPoint = robot.localToWorld(new THREE.Vector3(0, robot.userData.height * 0.92, 0));
+  const blocked = (p) => {
+    ray.origin.copy(camPos);
+    ray.direction.copy(p).sub(camPos).normalize();
+    const d = p.distanceTo(camPos) - 0.05;
+    return obstacles.some(o => o.box.max.y > 0.05 && ray.intersectBox(o.box, hit) && hit.distanceTo(camPos) < d);
+  };
+  if (blocked(headPoint)) return { ok: false, reason: 'its head is out of sight', hidden };
+  const step = Math.max(1, Math.floor(own.length / 80));
+  let seen = 0, total = 0;
+  for (let i = 0; i < own.length; i += step) { total += 1; if (!blocked(own[i])) seen += 1; }
+  const visible = total ? seen / total : 1;
+  if (visible < minVisible) return { ok: false, reason: 'mostly out of sight', hidden, visible };
+  return { ok: true, reason: '', hidden, height, visible };
+}
+
+/** The first of `spots` at which the robot may stand ({ spot, report }), or the first spot if none. */
+export function chooseSpot(robot, spots, layout, bench) {
+  if (!layout) return { spot: spots[0], report: { ok: false, reason: 'no table found' } };
+  for (const spot of spots) {
+    const report = checkSpot(robot, spot, layout, bench);
+    if (report.ok) return { spot, report };
+  }
+  return { spot: spots[0], report: checkSpot(robot, spots[0], layout, bench) };
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The show: the journey from the dock, the job, and the speech bubble
+ * ------------------------------------------------------------------------------------------- */
+
+const ACTION_S = { tweak: 4.6, lower: 4.4, rf: 4.2, walk: 4.6, tones: 3.0, slm: 5.0 };
+// after landing, the parachute folds (or the cables go back up) while the robot says hello
+const LANDING_S = 1.6;
+
+const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u;
+
+/**
+ * The robot's opening lines (hello, the line said during its job, the invitation). They move on
+ * only when the visitor clicks → (or presses the arrow key), never by themselves, and ← shows an
+ * earlier line again. What the robot does (landing, its job) runs on its own clock, whichever
+ * line is on show.
+ *   lines   [{ key, text }]
+ */
+export class OpeningSequence {
+  constructor(lines) {
+    this.lines = lines;
+    this.index = -1;
+  }
+
+  get key() { return this.index >= 0 ? this.lines[this.index].key : null; }
+
+  start() { this.index = 0; return this.key; }
+
+  /** Shows line `i` (as when the job is replayed). */
+  show(i) { this.index = Math.max(0, Math.min(this.lines.length - 1, i)); return this.key; }
+
+  forward() { if (this.index < this.lines.length - 1) this.index += 1; return this.key; }
+
+  back() { if (this.index > 0) this.index -= 1; return this.key; }
+}
+
+// After a parachute landing: the canopy comes down behind the robot and collapses (to FOLD_S),
+// lies there a moment, then is reeled back into the pack on its back (from REEL_S to PARACHUTE_S)
+const FOLD_S = 1.1;
+const REEL_S = 1.6;
+const PARACHUTE_S = 2.9;
+const CANOPY_LINES = 6;
+
+/** Strings rope `mesh` (a unit-high cylinder) between two points of its parent. */
+function stringRope(mesh, a, b) {
+  const d = b.clone().sub(a);
+  const len = Math.max(1e-4, d.length());
+  mesh.position.copy(a).addScaledVector(d, 0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.multiplyScalar(1 / len));
+  mesh.scale.set(1, len, 1);
+}
+
+/**
+ * The parachute's pose after landing, at time w (s) since touch-down, in the robot's own frame:
+ * { pos, tilt, flat, size, spin } of the canopy (tilt about the robot's x: it settles a little tipped back,
+ * a flattened dome on the table behind the robot).
+ */
+export function parachutePose(w, height, pack) {
+  const up = new THREE.Vector3(0, height + 1.1, 0);
+  const down = new THREE.Vector3(0, 0.14, -1.35);   // on the table, behind the robot
+  const bag = new THREE.Vector3(...pack);
+  if (w < FOLD_S) {
+    const k = smooth(w / FOLD_S);
+    const pos = up.clone().lerp(down, k);
+    pos.y += 0.35 * Math.sin(Math.PI * k);   // it billows once as it goes
+    return { pos, tilt: -0.4 * k, flat: 0.55 - 0.43 * k, size: 1 - 0.15 * k, spin: 0 };
+  }
+  if (w < REEL_S) {
+    const k = (w - FOLD_S) / (REEL_S - FOLD_S);
+    return { pos: down.clone(), tilt: -0.4, flat: 0.12 + 0.02 * Math.sin(6 * Math.PI * k), size: 0.85, spin: 0 };
+  }
+  const k = smooth((w - REEL_S) / (PARACHUTE_S - REEL_S));
+  const pos = down.clone().lerp(bag, k);
+  pos.y += 0.5 * Math.sin(Math.PI * k);   // up over its back, and in
+  return { pos, tilt: -0.4 * (1 - k), flat: 0.12, size: Math.max(0.02, 0.85 * (1 - k)), spin: 5 * Math.PI * k };
+}
+
+/**
+ * The thrust of a robot's jets over a journey (u from 0 to 1): full for the lift-off (to u = 0.12)
+ * and dying away by u = 0.22; off in mid-flight; building from u = 0.8 to full at touch-down.
+ */
+export function jetThrust(u) {
+  if (u < 0.12) return 1;
+  if (u < 0.22) return 1 - smooth((u - 0.12) / 0.1);
+  if (u > 0.8) return smooth((u - 0.8) / 0.2);
+  return 0;
+}
+
+/**
+ * The sparkle of a quantum jump at `pos` (world): a swirl of red and blue motes that spiral in (as
+ * they vanish) or burst out (as they appear), a ring that snaps out, and a flash. set(k) poses it
+ * for k from 0 to 1 (0 and 1: nothing to see); `inward` makes the swirl collapse instead of burst.
+ */
+export function quantumSparkle(pos, size = 1, inward = false) {
+  const g = new THREE.Group();
+  g.name = 'quantum-sparkle';
+  g.position.set(...pos);
+  const mat = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  const motes = [];
+  const moteGeo = new THREE.SphereGeometry(0.035 * size, 6, 4);
+  const mats = [mat(0xff3a4a), mat(0x4a7bff), mat(0xc47bff), mat(0xe6f4ff)];
+  for (let i = 0; i < 36; i++) {
+    const m = new THREE.Mesh(moteGeo, mats[i % 4]);
+    m.userData = { a: (i / 36) * Math.PI * 2 * 3.7, r: (0.35 + 0.65 * ((i * 7) % 11) / 11) * size, y: (0.15 + 1.4 * ((i * 5) % 13) / 13) * size };
+    g.add(m);
+    motes.push(m);
+  }
+  const ringMat = mat(0xb48cff);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5 * size, 0.02 * size, 6, 40), ringMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = 0.05;
+  g.add(ring);
+  const flashMat = mat(0xffffff);
+  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.35 * size, 14, 10), flashMat);
+  flash.position.y = 0.8 * size;
+  g.add(flash);
+  g.userData.set = (k) => {
+    const on = k > 0 && k < 1;
+    g.visible = on;
+    if (!on) return;
+    const env = Math.sin(Math.PI * k);
+    const w = inward ? 1 - k : k;
+    for (const m of motes) {
+      const a = m.userData.a + (inward ? 1 : -1) * 6 * k;
+      const r = m.userData.r * (inward ? 1.6 * (1 - k) + 0.05 : 0.2 + 1.4 * k);
+      m.position.set(r * Math.cos(a), m.userData.y * (inward ? 0.4 + 0.6 * (1 - k) : 0.4 + 0.6 * k), r * Math.sin(a));
+    }
+    for (const mm of mats) mm.opacity = env;
+    ring.scale.setScalar(0.2 + 1.6 * w);
+    ringMat.opacity = env * (1 - w);
+    const f = Math.max(0, 1 - Math.abs(k - (inward ? 0.85 : 0.15)) / 0.12);
+    flash.scale.setScalar(0.3 + 1.2 * f);
+    flashMat.opacity = 0.8 * f;
+  };
+  g.userData.set(0);
+  return g;
+}
+
+/**
+ * Nyx's perch on the bench, Thunderbirds-style: at `spot` a hatch in the table top slides open and
+ * the perch rises out of the table on its post; set(u) poses it (0: closed and down; 1: up).
+ */
+export function perchLift(spot, mats = {}) {
+  const g = new THREE.Group();
+  g.name = 'perch-lift';
+  g.position.set(spot.x, 0, spot.z);
+  g.rotation.y = spot.yaw || 0;
+  g.scale.setScalar(spot.scale || 1);
+  const m = createRobotMaterials(mats);
+  const hole = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ color: 0x020305 }));
+  hole.rotation.x = -Math.PI / 2;
+  hole.position.y = 0.003;
+  g.add(hole);
+  const doorMat = m.anodized;
+  const doors = [-1, 1].map((sx) => {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.02, 0.64), doorMat);
+    d.position.set(sx * 0.155, 0.012, 0);
+    d.userData.sx = sx;
+    g.add(d);
+    return d;
+  });
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.012, 4, 4), m.stainless);
+  rim.rotation.set(Math.PI / 2, 0, Math.PI / 4);
+  rim.position.y = 0.006;
+  g.add(rim);
+  const perch = buildOwlPerch(new THREE.Group(), m);
+  g.add(perch);
+  g.userData.perch = perch;
+  g.userData.set = (u) => {
+    const k = Math.min(1, Math.max(0, u));
+    const open = smooth(k / 0.3);
+    for (const d of doors) d.position.x = d.userData.sx * (0.155 + 0.33 * open);
+    hole.visible = open > 0.01;
+    perch.position.y = -0.78 * (1 - smooth((k - 0.3) / 0.7));
+    perch.visible = k > 0.25;
+  };
+  g.userData.set(0);
+  return g;
+}
+
+/** Throw-away props of a journey (parachute, crane cables), as children of the robot. */
+function travelProps(kind, height, pack = null) {
+  const g = new THREE.Group();
+  if (kind === 'parachute') {
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.95, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xff7a1a, roughness: 0.7, side: THREE.DoubleSide }));
+    canopy.position.y = height + 1.1;
+    canopy.scale.set(1, 0.55, 1);
+    canopy.name = 'canopy';
+    g.add(canopy);
+    const line = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.6 });
+    const ropes = [];
+    for (let k = 0; k < CANOPY_LINES; k++) {
+      const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1, 4), line);
+      rope.name = 'canopy-line';
+      g.add(rope);
+      ropes.push(rope);
+    }
+    const harness = new THREE.Vector3(...(pack || [0, height * 0.75, 0]));
+    const rim = new THREE.Vector3();
+    g.userData.layout = (pose) => {
+      canopy.position.copy(pose.pos);
+      canopy.rotation.set(pose.tilt, pose.spin, 0, 'YXZ');
+      canopy.scale.set(pose.size, pose.flat * pose.size, pose.size);
+      canopy.updateMatrix();
+      ropes.forEach((rope, k) => {
+        const a = (k / CANOPY_LINES) * Math.PI * 2;
+        rim.set(0.9 * Math.cos(a), 0, 0.9 * Math.sin(a)).applyMatrix4(canopy.matrix);
+        stringRope(rope, harness, rim);
+      });
+    };
+    g.userData.layout({ pos: new THREE.Vector3(0, height + 1.1, 0), tilt: 0, flat: 0.55, size: 1, spin: 0 });
+  } else if (kind === 'crane') {
+    const mat = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, metalness: 0.6, roughness: 0.4 });
+    for (const x of [-1.15, 1.15]) {
+      const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 5), mat);
+      cable.geometry.translate(0, 0.5, 0);
+      cable.position.set(x, height - 0.2, 0);
+      cable.scale.y = 30;
+      g.add(cable);
+    }
+  }
+  g.visible = false;
+  return g;
+}
+
+/** Magnus's cable, strung along his route from where he starts to where he is going. */
+function threadCable(kind, from, to, route) {
+  const pts = [];
+  for (let i = 0; i <= 40; i++) {
+    const p = travelPose(kind, from, to, i / 40, route);
+    pts.push(new THREE.Vector3(...p.pos).add(new THREE.Vector3(0, 0.3 * p.scale, 0)));
+  }
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.02, 5, false),
+    new THREE.MeshStandardMaterial({ color: 0x12151a, roughness: 0.6 }));
+  mesh.name = 'thread-cable';
+  return mesh;
+}
+
+function disposeTree(obj) {
+  obj.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
+  });
+}
+
+/** The robot's pose as a journey's start: { pos, yaw, scale } */
+function poseOf(robot) {
+  return { pos: robot.position.toArray(), yaw: robot.rotation.y, scale: robot.scale.x };
+}
+
+export function attach(lab) {
+  const guide = ROBOT_GUIDES[lab.key] || null;
+  const { root, body } = dockPanel({ id: 'robot', title: 'Robot guide', tag: guide ? `${guide.name}: ${guide.tagline}` : 'no robot works in this lab' });
+  const status = el('div', 'ux-note');
+  const row = el('div', 'ux-robot-row');
+  const callBtn = el('button', 'ux-btn primary', guide ? `Call ${guide.name}` : 'No robot');
+  const jobBtn = el('button', 'ux-btn', 'Replay the job');
+  const tutBtn = el('button', 'ux-btn', 'Tutorial');
+  for (const b of [callBtn, jobBtn, tutBtn]) b.type = 'button';
+  row.append(callBtn, jobBtn, tutBtn);
+  body.append(status, row);
+
+  const bubble = el('div', 'ux-robot-bubble');
+  bubble.setAttribute('role', 'dialog');
+  const who = el('div', 'ux-robot-who');
+  const whoName = el('span', 'ux-robot-name', guide ? guide.name : '');
+  const whoStep = el('span', 'ux-robot-count');
+  // × closes the bubble but leaves the robot on the bench: clicking the robot brings it back
+  const closeX = el('button', 'ux-robot-close', '×');
+  closeX.type = 'button';
+  closeX.title = 'Close (click the robot to bring this back)';
+  closeX.setAttribute('aria-label', 'Close the speech bubble');
+  who.append(whoName, whoStep, closeX);
+  const title = el('div', 'ux-robot-title');
+  const say = el('div', 'ux-robot-say');
+  const quip = el('div', 'ux-robot-quip');
+  const tryIt = el('div', 'ux-robot-try');
+  const nav = el('div', 'ux-robot-nav');
+  const back = el('button', 'ux-btn', '← Back');
+  const skip = el('button', 'ux-btn ux-robot-skip', 'Skip');
+  const next = el('button', 'ux-btn primary', 'Next →');
+  for (const b of [back, skip, next]) b.type = 'button';
+  nav.append(back, skip, next);
+  bubble.append(who, title, say, quip, tryIt, nav);
+  if (guide) bubble.style.setProperty('--robot-accent', guide.accent);
+
+  const sceneApp = lab.sceneApp;
+  const state = {
+    robot: null, spot: null, report: null, phase: 'away', step: -1, open: false,
+    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null, calls: 0, benchOnLand: false,
+  };
+  const now = () => (window.performance ? window.performance.now() : Date.now()) / 1000;
+  const opening = guide ? new OpeningSequence([
+    { key: 'hello', text: guide.hello },
+    { key: 'job', text: guide.action.line },
+    { key: 'invite', text: guide.invite },
+  ]) : null;
+  state.opening = opening;
+
+  // The shelf, with every lab's robot on it, is part of the room whether or not the guide is shown
+  let shelf = null;
+  if (sceneApp && sceneApp.scene) {
+    shelf = createRobotShelf(sceneApp.mats || {});
+    sceneApp.scene.add(shelf);
+  }
+
+  function setStatus() {
+    if (!guide) { status.textContent = 'This lab has no robot guide.'; return; }
+    const out = state.robot && state.phase !== 'travel-out';
+    if (!state.robot) status.textContent = `${guide.name} is in the levibots hangar. Call ${guide.name} (or click ${guide.name} in the hangar) to watch the journey to the bench, the job there, and a tutorial of this lab.`;
+    else if (!out) status.textContent = `${guide.name} is on the way back to the levibots hangar.`;
+    else status.textContent = `${guide.name} is on the bench${state.report && !state.report.ok ? ` (the usual spots are taken: ${state.report.reason})` : ''}. Use ← → in the speech bubble, or Esc to close it.`;
+    callBtn.textContent = out ? `Send ${guide.name} home` : `Call ${guide.name}`;
+    jobBtn.disabled = !out || state.phase === 'travel-in';
+    tutBtn.disabled = !out || state.phase === 'travel-in';
+  }
+
+  /* --- the bubble --- */
+  function showBubble(mode) {
+    state.mode = mode;
+    state.open = true;
+    if (!bubble.parentNode) document.body.appendChild(bubble);
+    bubble.classList.add('open');
+    renderBubble();
+  }
+  /** Closes the bubble on purpose (× or Esc): what it said, and where it was, are kept for reopenBubble. */
+  function dismissBubble() {
+    if (!state.open) return;
+    state.closed = { mode: state.mode, place: state.bubblePlace ? { ...state.bubblePlace } : null,
+      left: bubble.style.left, top: bubble.style.top, tail: bubble.dataset.tail };
+    closeBubble();
+  }
+  /** Brings back the bubble closed by dismissBubble, at the same step and the same place on the screen. */
+  function reopenBubble() {
+    const c = state.closed;
+    if (!c || !state.robot || state.phase !== 'landed') return false;
+    state.closed = null;
+    showBubble(c.mode);
+    poseRobot();
+    if (c.left) { bubble.style.left = c.left; bubble.style.top = c.top; bubble.dataset.tail = c.tail || 'none'; }
+    state.bubblePlace = c.place;
+    return true;
+  }
+  closeX.addEventListener('click', (ev) => { ev.stopPropagation(); dismissBubble(); });
+  function closeBubble() {
+    state.open = false;
+    state.bubblePlace = null;
+    state.mode = 'none';
+    bubble.classList.remove('open');
+  }
+
+  function setText(node, text) { node.innerHTML = text ? speakersHTML(richHTML(text)) : ''; node.style.display = text ? '' : 'none'; }
+
+  const OPENING_MODES = ['hello', 'job', 'invite'];
+  function renderBubble() {
+    if (!guide || !state.open) return;
+    const steps = guide.steps;
+    back.style.display = 'none';
+    skip.style.display = 'none';
+    next.style.display = '';
+    back.disabled = false;
+    whoStep.textContent = '';
+    setText(title, '');
+    setText(quip, '');
+    setText(tryIt, '');
+    bubble.dataset.mode = state.mode;
+    if (OPENING_MODES.includes(state.mode)) {
+      // the opening lines: ← and → step between them, as do the arrow keys
+      const i = OPENING_MODES.indexOf(state.mode);
+      whoStep.textContent = `${i + 1} / ${OPENING_MODES.length}`;
+      setText(say, state.mode === 'hello' ? guide.hello : state.mode === 'job' ? guide.action.line : guide.invite);
+      back.textContent = '←';
+      back.title = 'Back to what I said before';
+      back.style.display = i > 0 ? '' : 'none';
+      if (state.mode === 'invite') {
+        next.textContent = 'Show me';
+        skip.textContent = 'Not now';
+        skip.style.display = '';
+      } else {
+        next.textContent = '→';
+        next.title = 'On to what I say next';
+      }
+    } else if (state.mode === 'step') {
+      const step = steps[state.step];
+      whoStep.textContent = `${state.step + 1} / ${steps.length}`;
+      setText(title, step.title);
+      setText(say, step.say(telemetry(lab), lab.state.params));
+      setText(quip, step.quip);
+      setText(tryIt, step.tryIt ? `Try it: ${step.tryIt}` : '');
+      back.textContent = '← Back';
+      back.title = '';
+      back.style.display = '';
+      back.disabled = state.step === 0;
+      skip.textContent = 'Skip';
+      skip.style.display = '';
+      next.textContent = state.step === steps.length - 1 ? 'Finish' : 'Next →';
+      next.title = '';
+    } else if (state.mode === 'bye') {
+      // the end of the tutorial: the farewell, and the way home
+      setText(say, guide.farewell);
+      back.textContent = '←';
+      back.title = 'Back to the last step';
+      back.style.display = '';
+      skip.textContent = 'Start again';
+      skip.style.display = '';
+      next.textContent = 'Back to the hangar';
+      next.title = `${guide.name} flies back to the levibots hangar`;
+    } else if (state.mode === 'later') {
+      setText(say, `No rush! Press Tutorial in the Robot guide panel whenever you like. I’ll be right here.`);
+      next.textContent = 'OK';
+      next.title = '';
+    }
+  }
+
+  function poseRobot() {
+    if (!state.robot || !guide) return;
+    const s = state.robot.userData.state;
+    const step = state.mode === 'step' ? guide.steps[state.step] : null;
+    if (step && step.pose) Object.assign(s, step.pose);
+    if (guide.robot === 'twinToneBot' && state.mode === 'step') {
+      const t = telemetry(lab);
+      s.entangle = Math.min(1, (t.E_N || 0) / 0.8);
+    }
+    if (guide.robot === 'nightOwlBot' && state.mode === 'step') {
+      // Nyx's eyes show the lab's own bottle: their centres are as bright as the lab's dark core
+      // is not, and the wing gratings sit at the lab's phase
+      const t = telemetry(lab);
+      s.core = Math.min(1, Math.max(0, t.dark_core_ratio || 0));
+      s.phase = ((lab.state.params.phase_deg || 0) % 360) / 180;
+    }
+  }
+
+  function goStep(index) {
+    if (!guide) return;
+    const steps = guide.steps;
+    state.step = Math.max(0, Math.min(steps.length - 1, index));
+    const step = steps[state.step];
+    if (step.preset) clickPreset(step.preset);
+    for (const [id, value] of step.set || []) setControl(id, value);
+    if (step.plots && lab.workspace.focusPanels) lab.workspace.focusPanels(step.plots);
+    if (step.cam) flyTo(step.cam);
+    showBubble('step');
+    poseRobot();
+  }
+
+  /* --- the opening lines: they move on only when the visitor clicks (or presses an arrow key) --- */
+  function showOpening() {
+    if (opening && opening.key) showBubble(opening.key);
+  }
+  function openingForward() { opening.forward(); showOpening(); }
+  function openingBack() { opening.back(); showOpening(); }
+  function finishTutorial() { flyTo('bench'); showBubble('bye'); }
+
+  next.addEventListener('click', () => {
+    if (state.mode === 'hello' || state.mode === 'job') openingForward();
+    else if (state.mode === 'invite') goStep(0);
+    else if (state.mode === 'step') {
+      if (state.step < guide.steps.length - 1) goStep(state.step + 1);
+      else finishTutorial();   // Finish
+    } else if (state.mode === 'bye') sendHome();   // back to the dock
+    else if (state.mode === 'later') closeBubble();
+  });
+  back.addEventListener('click', () => {
+    if (OPENING_MODES.includes(state.mode)) openingBack();
+    else if (state.mode === 'step' && state.step > 0) goStep(state.step - 1);
+    else if (state.mode === 'bye') goStep(guide.steps.length - 1);
+  });
+  skip.addEventListener('click', () => {
+    if (state.mode === 'invite') showBubble('later');
+    else if (state.mode === 'bye') goStep(0);   // start again
+    else closeBubble();
+  });
+
+  // The arrow keys belong to the bubble only while it is open; the capture phase keeps them from
+  // also stepping the guided tour underneath.
+  window.addEventListener('keydown', (ev) => {
+    if (!state.open || !state.robot || select.open) return;
+    const t = ev.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    let handled = true;
+    if (ev.key === 'ArrowRight' && next.style.display !== 'none') next.click();
+    else if (ev.key === 'ArrowLeft' && back.style.display !== 'none' && !back.disabled) back.click();
+    else if (ev.key === 'Escape') dismissBubble();
+    else handled = false;
+    if (handled) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+
+  /* --- placing the bubble next to the robot's head, every frame --- */
+  const head = new THREE.Vector3();
+  const robotBox = new THREE.Box3();
+  const corner = new THREE.Vector3();
+  function screenRect() {
+    const canvas = sceneApp && sceneApp.renderer && sceneApp.renderer.domElement;
+    return canvas && canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
+  }
+  // a typical bubble's height (px), from which its fixed bottom edge is set beside the robot's head
+  const BUBBLE_REF_H = 190;
+  let pointerOnBubble = false;
+  function placeBubble() {
+    if (!state.open || !state.robot) return;
+    const rect = screenRect();
+    if (!rect) return;
+    let minLeft = rect.left + 8;
+    const dockEl = document.getElementById('ux-dock');
+    if (dockEl && !dockEl.classList.contains('minimised')) {
+      const d = dockEl.getBoundingClientRect();
+      if (d.right > minLeft && d.width < rect.width * 0.6) minLeft = d.right + 10;
+    }
+    let maxRight = Math.min(rect.right, window.innerWidth) - 8;
+    // and left of the controls drawer, when it is open
+    const drawerEl = document.getElementById('drawer') || document.getElementById('controls-drawer');
+    if (drawerEl && !drawerEl.classList.contains('collapsed') && !drawerEl.classList.contains('minimised')) {
+      const d = drawerEl.getBoundingClientRect();
+      if (d.width > 0 && d.left < maxRight && d.width < rect.width * 0.6) maxRight = d.left - 10;
+    }
+    const w = bubble.offsetWidth;
+    const h = bubble.offsetHeight;
+    // On the bench the bubble is placed from the robot's resting box, not from where its parts are
+    // this frame: a robot that turns or bobs at its job must not drag its buttons away from the pointer
+    const rest = state.phase === 'landed' ? state.restBox : null;
+    if (rest) head.set((rest.min.x + rest.max.x) / 2, rest.min.y + 0.92 * (rest.max.y - rest.min.y), (rest.min.z + rest.max.z) / 2);
+    else { head.set(0, state.robot.userData.height * 0.92, 0); state.robot.localToWorld(head); }
+    head.project(sceneApp.camera);
+    const px = rect.left + ((head.x + 1) / 2) * rect.width;
+    const py = rect.top + ((1 - head.y) / 2) * rect.height;
+    const inView = head.z < 1 && px > rect.left && px < rect.right && py > rect.top && py < rect.bottom;
+    let left, top, side;
+    if (inView) {
+      // beside the whole robot, not over it: its extent on the screen from its bounding box
+      if (rest) robotBox.copy(rest); else robotBox.setFromObject(state.robot);
+      let sx0 = px, sx1 = px;
+      for (const x of [robotBox.min.x, robotBox.max.x]) for (const y of [robotBox.min.y, robotBox.max.y]) for (const z of [robotBox.min.z, robotBox.max.z]) {
+        corner.set(x, y, z).project(sceneApp.camera);
+        const cx = rect.left + ((corner.x + 1) / 2) * rect.width;
+        sx0 = Math.min(sx0, cx);
+        sx1 = Math.max(sx1, cx);
+      }
+      const roomRight = maxRight - (sx1 + 18);
+      const roomLeft = (sx0 - 18) - minLeft;
+      side = roomRight >= w || roomRight >= roomLeft ? 'right' : 'left';
+      left = side === 'right' ? sx1 + 18 : sx0 - 18 - w;
+      // the bubble hangs from a fixed bottom edge, so that its buttons stay put as its text grows
+      // or shrinks from one step to the next
+      top = py + 0.35 * BUBBLE_REF_H - h;
+    } else {
+      side = 'none';
+      left = minLeft;
+      top = rect.bottom - h - 70;
+    }
+    left = Math.max(minLeft, Math.min(maxRight - w, left));
+    top = Math.max(rect.top + 8, Math.min(Math.min(rect.bottom, window.innerHeight) - h - 8, top));
+    const bottom = top + h;
+    // Keep still while the pointer is on the bubble (or a button is held down), and do not follow the
+    // robot's small idle motions: a button that moves between press and release loses its click.
+    const last = state.bubblePlace;
+    if (last && (pointerOnBubble || (Math.abs(left - last.left) < 14 && Math.abs(bottom - last.bottom) < 14 && side === last.side))) {
+      if (last.h !== h) { bubble.style.top = `${Math.round(last.bottom - h)}px`; last.h = h; }
+      return;
+    }
+    state.bubblePlace = { left, bottom, side, h };
+    bubble.style.left = `${Math.round(left)}px`;
+    bubble.style.top = `${Math.round(top)}px`;
+    bubble.dataset.tail = side;
+    bubble.style.setProperty('--tail-y', `${Math.round(Math.max(18, Math.min(h - 18, py - top)))}px`);
+  }
+  bubble.addEventListener('pointerenter', () => { pointerOnBubble = true; });
+  bubble.addEventListener('pointerleave', () => { pointerOnBubble = false; });
+
+  /* --- the job on the bench --- */
+  function startJobMotion() { state.jobT0 = now(); }
+  function finishJobMotion() {
+    if (!state.robot || state.jobT0 === null) return;
+    const a = guide.action;
+    const rs = state.robot.userData.state;
+    state.robot.rotation.y = state.spot.yaw;
+    if (a.kind === 'walk') rs.walk = 0;
+    if (a.kind === 'tweak') rs.tweak = 0;
+    if (a.kind === 'lower') rs.lower = 0;
+    if (a.kind === 'rf') { rs.rf = 0.4; rs.show = 0; }
+    if (a.kind === 'tones') { rs.beams = 1; rs.entangle = 0.8; }
+    if (a.kind === 'slm') { rs.turn = 0; rs.core = 0; rs.phase = 1; }
+    state.jobT0 = null;
+  }
+  function jobFrame(t) {
+    const a = guide.action;
+    const w = t - state.jobT0;
+    const T = ACTION_S[a.kind];
+    if (w >= T) { finishJobMotion(); return; }
+    const robot = state.robot;
+    const s = state.spot;
+    const rs = robot.userData.state;
+    const look = a.look ? Math.atan2(a.look[0] - s.x, a.look[2] - s.z) : s.yaw;
+    if (a.kind === 'tweak') {
+      const turn = smooth(w / 0.8) * (1 - smooth((w - (T - 0.9)) / 0.8));
+      robot.rotation.y = lerpAngle(s.yaw, look, turn);
+      rs.tweak = w > 0.8 && w < T - 0.9 ? 1 : 0;
+    } else if (a.kind === 'lower') {
+      rs.lower = smooth(w / 1.5) * (1 - smooth((w - (T - 1.5)) / 1.5));
+    } else if (a.kind === 'rf') {
+      // the rf drive turns up (the rods glow, the particle jiggles harder, the smile grows), the
+      // particle is lit for show, and the drive goes back to where it idles
+      const up = smooth(w / 1.0) * (1 - smooth((w - (T - 1.0)) / 1.0));
+      rs.rf = 0.4 + 0.6 * up;
+      rs.show = smooth((w - 0.4) / 0.8) * (1 - smooth((w - (T - 0.8)) / 0.8));
+    } else if (a.kind === 'walk') {
+      const turn = smooth(w / 1.8) * (1 - smooth((w - (T - 1.8)) / 1.8));
+      robot.rotation.y = lerpAngle(s.yaw, look, turn);
+      rs.walk = w < 1.8 || w > T - 1.8 ? 1 : 0;
+    } else if (a.kind === 'tones') {
+      rs.beams = smooth(w / 1.0);
+      rs.entangle = 0.8 * smooth(w / T);
+    } else if (a.kind === 'slm') {
+      // the head turns to the SLM (an owl turns its head, not its body), the wing gratings turn
+      // the phase through half a turn, and the centres of the eyes go dark as θ reaches 180°
+      const turn = smooth(w / 1.0) * (1 - smooth((w - (T - 1.0)) / 1.0));
+      rs.turn = lerpAngle(0, look - s.yaw, turn);
+      rs.phase = smooth((w - 1.0) / (T - 2.2));
+      rs.core = 0.5 * (1 + Math.cos(Math.PI * rs.phase));
+    }
+  }
+
+  /* --- journeys between the dock and the table --- */
+  function clearProps() {
+    if (state.props) { if (state.props.parent) state.props.parent.remove(state.props); disposeTree(state.props); state.props = null; }
+    if (state.cable) { if (state.cable.parent) state.cable.parent.remove(state.cable); disposeTree(state.cable); state.cable = null; }
+  }
+  function startTravel(dir, from, to) {
+    clearProps();
+    const kind = guide.entrance;
+    // round the monitor, the chamber and everything else in the way (see planRoute)
+    if (!state.size) state.size = robotSize(state.robot);
+    const route = planRoute(kind, from, to, travelSolids(sceneApp, [shelf, state.robot]), state.size);
+    state.travel = { dir, kind, from, to, route, t0: now(), T: TRAVEL_S[kind] };
+    state.props = travelProps(kind, state.robot.userData.height, state.robot.userData.backpack || null);
+    state.robot.add(state.props);
+    if (kind === 'thread') { state.cable = threadCable(kind, from, to, route); sceneApp.scene.add(state.cable); }
+    // a quantum jump leaves a sparkle where they vanish and one where they appear
+    if (kind === 'apparate') {
+      const sz = Math.max(0.6, Math.max(from.scale, to.scale));
+      state.fx = [quantumSparkle(from.pos, sz * (from.scale / Math.max(from.scale, to.scale)), true), quantumSparkle(to.pos, sz * (to.scale / Math.max(from.scale, to.scale)), false)];
+      for (const fx of state.fx) sceneApp.scene.add(fx);
+    }
+    // Nyx's perch rises out of the table for an arrival (it is already up for a departure); the
+    // robot's own perch stays on the dock
+    if (guide.robot === 'nightOwlBot') {
+      const spot = dir === 'in' ? state.spot : { x: from.pos[0], z: from.pos[2], yaw: from.yaw, scale: from.scale };
+      if (!state.perchLift) { state.perchLift = perchLift(spot, sceneApp.mats || {}); sceneApp.scene.add(state.perchLift); }
+      if (state.robot.userData.perch) state.robot.userData.perch.visible = false;
+    }
+    state.phase = dir === 'in' ? 'travel-in' : 'travel-out';
+  }
+  function travelFrame(t) {
+    const tr = state.travel;
+    const u = (t - tr.t0) / tr.T;
+    const pose = travelPose(tr.kind, tr.from, tr.to, u, tr.route);
+    const robot = state.robot;
+    const rs = robot.userData.state;
+    robot.position.fromArray(pose.pos);
+    robot.rotation.set(pose.pitch || 0, pose.yaw, pose.roll, 'YXZ');
+    robot.scale.setScalar(Math.max(0.001, pose.scale));
+    rs.rotors = pose.rotors;
+    // Magnus rides his field lines, which reach down to the lower of the two surfaces of the journey
+    if ('lev' in rs) {
+      rs.lev = pose.lev || 0;
+      // over the table they reach down to its top; off it (leaving the dock, or coming back to it) they
+      // reach all the way down to the floor
+      const overTable = Math.abs(pose.pos[0]) < TABLE_HALF[0] && Math.abs(pose.pos[2]) < TABLE_HALF[1];
+      const benchEnd = tr.dir === 'in' ? tr.to : tr.from;
+      const ground = overTable ? Math.min(benchEnd.pos[1], pose.pos[1]) : ROOM_FLOOR;
+      rs.levReach = Math.max(0, pose.pos[1] - ground) / Math.max(0.05, pose.scale);
+    }
+    if ('spread' in rs) rs.spread = pose.spread || 0;
+    if (state.fx) {
+      const k = Math.min(1, Math.max(0, u));
+      state.fx[0].userData.set(k / 0.5);
+      state.fx[1].userData.set((k - 0.5) / 0.5);
+    }
+    if (state.perchLift) {
+      const k = Math.min(1, Math.max(0, u));
+      // up before the owl comes in to land; down once it has flown
+      state.perchLift.userData.set(tr.dir === 'in' ? (k - 0.2) / 0.5 : 1 - (k - 0.25) / 0.45);
+    }
+    // jets (Freida's): a burst to lift off, and a burn to slow the last of the descent
+    if ('thrust' in rs) rs.thrust = jetThrust(Math.min(1, Math.max(0, u)));
+    if ('flap' in rs) rs.flap = pose.flap;
+    if ('walk' in rs) rs.walk = pose.walk;
+    if (state.props) {
+      state.props.visible = tr.kind === 'parachute' ? pose.canopy > 0 : pose.cables;
+      if (tr.kind === 'parachute') state.props.scale.setScalar(Math.max(0.05, pose.canopy));
+    }
+    if (u >= 1) {
+      robot.rotation.set(0, tr.to.yaw, 0, 'YXZ');
+      state.travel = null;
+      if (state.fx) { for (const fx of state.fx) { sceneApp.scene.remove(fx); disposeTree(fx); } state.fx = null; }
+      if ('lev' in rs) rs.lev = 0;
+      if ('spread' in rs) rs.spread = 0;
+      if (tr.dir === 'in') land(t);
+      else docked();
+    }
+  }
+  function land(t) {
+    state.phase = 'landed';
+    state.landedAt = t;
+    if (state.benchOnLand) { state.benchOnLand = false; flyTo('bench'); }
+    // the robot's resting box, widened to the same reach whichever way it turns (see placeBubble)
+    const props = state.props && state.props.parent === state.robot ? state.props : null;
+    if (props) state.robot.remove(props);   // the parachute or cables are not the robot
+    state.robot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(state.robot);
+    if (props) state.robot.add(props);
+    const c = box.getCenter(new THREE.Vector3());
+    const reach = Math.max(box.max.x - c.x, box.max.z - c.z, c.x - box.min.x, c.z - box.min.z);
+    state.restBox = new THREE.Box3(new THREE.Vector3(c.x - reach, box.min.y, c.z - reach), new THREE.Vector3(c.x + reach, box.max.y, c.z + reach));
+    if (state.cable) { sceneApp.scene.remove(state.cable); disposeTree(state.cable); state.cable = null; }
+    opening.start();
+    state.jobDue = true;   // the job starts once the landing is over, whatever is on show
+    showOpening();
+    setStatus();
+  }
+  function landingFrame(t) {
+    // the parachute folds and the crane cables go back up while the robot says hello
+    const v = (t - state.landedAt) / LANDING_S;
+    if (state.props) {
+      if (guide.entrance === 'parachute') {
+        // down behind the robot, a moment on the table, then reeled into its pack
+        const w = t - state.landedAt;
+        state.props.scale.setScalar(1);
+        state.props.userData.layout(parachutePose(w, state.robot.userData.height, state.robot.userData.backpack || [0, state.robot.userData.height * 0.75, 0]));
+        if (w >= PARACHUTE_S) clearProps();
+      } else {
+        state.props.position.y += 0.08;
+        if (v >= 1) clearProps();
+      }
+    }
+    const rs = state.robot.userData.state;
+    rs.rotors = 0;
+    // the landing burn dies away just after touch-down
+    if ('thrust' in rs) rs.thrust = Math.max(0, 1 - (t - state.landedAt) / 0.45);
+    if (guide.entrance === 'thread') rs.walk = 0;
+    if (guide.entrance === 'glide' || guide.entrance === 'swoop') rs.flap = 0;
+  }
+  function docked() {
+    clearProps();
+    const rs = state.robot.userData.state;
+    if ('walk' in rs) rs.walk = 0;
+    if ('flap' in rs) rs.flap = 0;
+    rs.rotors = 0;
+    if ('thrust' in rs) rs.thrust = 0;
+    if (state.perchLift) {   // its materials are the scene's own: only its geometry is let go
+      sceneApp.scene.remove(state.perchLift);
+      state.perchLift.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      state.perchLift = null;
+    }
+    if (state.robot.userData.perch) state.robot.userData.perch.visible = true;
+    if (shelf) shelf.userData.dock(lab.key);
+    state.robot = null;
+    state.closed = null;
+    state.phase = 'away';
+    state.jobT0 = null;
+    closeBubble();
+    if (bubble.parentNode) bubble.parentNode.removeChild(bubble);
+    setStatus();
+  }
+
+  /* --- every frame: the dock idles, and the robot that is out does what it is doing --- */
+  function frame() {
+    state.raf = 0;
+    const t = now();
+    if (shelf) shelf.userData.tick(t);
+    if (select.open) renderLivePortraits();
+    const robot = state.robot;
+    if (robot) {
+      if (state.travel) travelFrame(t);
+      else {
+        if (state.phase === 'landed' && (state.props || t - state.landedAt < LANDING_S + 0.1)) landingFrame(t);
+        if (state.jobDue && t - state.landedAt >= (guide.entrance === 'parachute' ? PARACHUTE_S : LANDING_S)) { state.jobDue = false; startJobMotion(); }
+        if (state.jobT0 !== null) jobFrame(t);
+      }
+      if (state.robot) state.robot.userData.tick(t);
+      placeBubble();
+    }
+    state.raf = (window.requestAnimationFrame || setTimeout)(frame);
+  }
+
+  function call() {
+    if (!guide || !sceneApp || !sceneApp.scene || !shelf) return;
+    if (state.robot && state.phase !== 'travel-out') return;
+    let from;
+    if (!state.robot) {
+      state.robot = shelf.userData.undock(lab.key);
+      from = shelf.userData.placeOf(lab.key);
+    } else {
+      from = poseOf(state.robot);   // turned round on the way home
+    }
+    const robot = state.robot;
+    const layout = benchLayout(sceneApp);
+    const { spot, report } = chooseSpot(robot, guide.spots, layout, guide.bench);
+    state.spot = spot;
+    state.report = report;
+    robot.position.fromArray(from.pos);
+    robot.rotation.set(0, from.yaw, 0);
+    robot.scale.setScalar(from.scale);
+    if (guide.robot === 'spiderBot') robot.userData.state.walk = 0;
+    state.jobT0 = null;
+    state.jobDue = false;
+    closeBubble();
+    // the first call, as the lab opens, leaves the camera on the opening overview, so that the robot
+    // is seen to come from the hangar; the camera comes down to the bench once it has landed
+    if (state.calls++ === 0 && window.__LEVISIM_OPENED_ON_OVERVIEW__) state.benchOnLand = true;
+    else flyTo('bench');
+    startTravel('in', from, { pos: [spot.x, 0, spot.z], yaw: spot.yaw || 0, scale: spot.scale || 1 });
+    setStatus();
+  }
+
+  function sendHome() {
+    if (!state.robot || state.phase === 'travel-out' || !shelf) return;
+    finishJobMotion();
+    state.jobDue = false;
+    closeBubble();
+    const rs = state.robot.userData.state;
+    if (guide.robot === 'twinToneBot') rs.beams = 0;
+    startTravel('out', poseOf(state.robot), shelf.userData.placeOf(lab.key));
+    setStatus();
+  }
+
+  callBtn.addEventListener('click', () => (state.robot && state.phase !== 'travel-out' ? sendHome() : call()));
+  jobBtn.addEventListener('click', () => {
+    if (!state.robot || state.travel) return;
+    finishJobMotion();
+    startJobMotion();
+    opening.show(1);
+    showOpening();
+  });
+  tutBtn.addEventListener('click', () => { if (state.robot && !state.travel) goStep(0); });
+
+  /* --- the levibots dock: clicking it (or 'Meet the levibots' in the Labs menu, or 'levibots dock' in
+   * the Go to menu) flies the camera to
+   * the dock and opens a character select, one card per robot; the arrow keys or a click move the
+   * highlight (the highlighted robot does a little flourish on its tier), Enter or the button visits
+   * that robot's lab with it as the guide (or calls this lab's robot to the bench), and Escape or
+   * Back flies the camera back to the bench --- */
+  const DOCK_LABS = Object.keys(SHELF_SLOTS);
+  const select = { open: false, index: 0, rot: 0, cards: [], dragging: false };
+  const menu = el('div', 'ux-dock-select');
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'levibots: choose a robot');
+  const menuHead = el('div', 'ux-dock-head');
+  // the levibots logo heads the character select, light or dark with the theme (the word stays as
+  // text for readers and tests)
+  const dockTitle = el('span', 'ux-dock-title ux-dock-title-hidden', 'levibots');
+  const logoBox = el('span', 'ux-dock-logo');
+  for (const k of ['dark', 'light']) {
+    const img = document.createElement('img');
+    img.className = `ux-dock-logo-${k}`;
+    img.alt = k === 'dark' ? 'levibots' : '';
+    img.src = LEVIBOTS_LOGO_URLS[k];
+    logoBox.appendChild(img);
+  }
+  menuHead.append(logoBox, dockTitle, el('span', 'ux-dock-hint', '← → or drag to turn · click a robot for its story · Enter go · Esc back'));
+  // the carousel: the robots stand on a turntable, the one at the front under a spotlight
+  const stage = el('div', 'ux-dock-stage');
+  stage.append(el('div', 'ux-dock-floor'));
+  // the spotlight comes down from the lab's ceiling, out of focus behind, onto the robot in front
+  const spot = el('div', 'ux-dock-spot');
+  const cardRow = el('div', 'ux-dock-cards');
+  cardRow.setAttribute('role', 'listbox');
+  const prevBtn = el('button', 'ux-dock-arrow prev', '‹');
+  prevBtn.type = 'button';
+  prevBtn.setAttribute('aria-label', 'Turn to the previous robot');
+  const nextBtn = el('button', 'ux-dock-arrow next', '›');
+  nextBtn.type = 'button';
+  nextBtn.setAttribute('aria-label', 'Turn to the next robot');
+  stage.append(cardRow, prevBtn, nextBtn);
+  const menuFoot = el('div', 'ux-dock-foot');
+  const goBtn = el('button', 'ux-btn primary ux-dock-go');
+  goBtn.type = 'button';
+  const backBtn = el('button', 'ux-btn ux-dock-back', '← Back');
+  backBtn.type = 'button';
+  menuFoot.append(backBtn, goBtn);
+  menu.append(spot, menuHead, stage, menuFoot);
+  for (const [i, slotLab] of DOCK_LABS.entries()) {
+    const g = ROBOT_GUIDES[slotLab] || {};
+    const card = el('button', 'ux-dock-card');
+    card.type = 'button';
+    card.setAttribute('role', 'option');
+    card.dataset.lab = slotLab;
+    card.style.setProperty('--robot-accent', g.accent || '#8ab4ff');
+    const portrait = el('span', 'ux-dock-portrait');
+    card.portrait = portrait;
+    card.append(
+      el('span', 'ux-dock-name', ROBOT_NAMES[LAB_ROBOT_FOR[slotLab]]),
+      el('span', 'ux-dock-lab', slotLab === lab.key ? `${LAB_TITLES[slotLab]} · this lab` : LAB_TITLES[slotLab]),
+      el('span', 'ux-dock-bio', g.bio || ''),
+    );
+    card.insertBefore ? card.insertBefore(portrait, card.firstChild) : null;
+    // a click on a robot at the side turns it to the front and tells its story; a click on the robot
+    // at the front shows or hides its story
+    card.addEventListener('click', () => {
+      if (select.dragMoved) return;
+      if (select.index === i) card.classList.toggle('show-bio');
+      else { highlight(i); card.classList.add('show-bio'); }
+    });
+    cardRow.appendChild(card);
+    select.cards.push(card);
+  }
+  prevBtn.addEventListener('click', () => highlight(select.index - 1));
+  nextBtn.addEventListener('click', () => highlight(select.index + 1));
+  /** Places the robots round the turntable for a turn of `rot` (in robots; the front one is rot). */
+  function layoutCarousel(rot = select.rot) {
+    const n = DOCK_LABS.length;
+    const R = Math.min(470, 0.3 * (window.innerWidth || 1200));
+    select.cards.forEach((card, i) => {
+      let d = ((i - rot) % n + n) % n;
+      if (d > n / 2) d -= n;
+      const a = (d / n) * 2 * Math.PI;
+      const x = Math.sin(a) * R, z = (Math.cos(a) - 1) * R * 0.9;
+      const front = Math.max(0, Math.cos(a));
+      card.style.transform = `translate(-50%, 0) translate3d(${x.toFixed(1)}px, ${(-z * 0.12).toFixed(1)}px, ${z.toFixed(1)}px) scale(${(0.7 + 0.3 * front).toFixed(3)})`;
+      card.style.zIndex = String(Math.round(100 + 100 * Math.cos(a)));
+      card.style.opacity = (0.15 + 0.85 * (0.5 + 0.5 * Math.cos(a)) ** 1.5).toFixed(3);
+      card.style.setProperty('--front', front.toFixed(3));
+    });
+  }
+  // dragging the turntable turns it; letting go settles on the nearest robot
+  const SPACING = 150;
+  stage.addEventListener('pointerdown', (ev) => {
+    if (ev.target && ev.target.closest && ev.target.closest('.ux-dock-arrow')) return;
+    select.dragging = { x: ev.clientX, rot: select.rot };
+    select.dragMoved = false;
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (!select.dragging || !select.open) return;
+    const dx = ev.clientX - select.dragging.x;
+    if (Math.abs(dx) > 6) { select.dragMoved = true; menu.classList.add('dragging'); }
+    if (select.dragMoved) { select.rot = select.dragging.rot - dx / SPACING; layoutCarousel(); }
+  });
+  window.addEventListener('pointerup', () => {
+    if (!select.dragging) return;
+    const moved = select.dragMoved;
+    select.dragging = false;
+    menu.classList.remove('dragging');
+    if (moved) highlight(Math.round(select.rot));   // (the click that ends a drag is ignored; the next press clears it)
+  });
+  /**
+   * The robots on the turntable are their own models, live: each frame the select is open, every
+   * robot sits for a moment in a small studio of its own (lights in its colour, a camera framed on
+   * it), moving as it does in the hangar, the picked one showing off; the picture goes to its card,
+   * and the robot goes straight back. Without WebGL, each robot's emblem stands in.
+   */
+  function renderPortraits() {
+    if (select.studio || !shelf || typeof document === 'undefined') return;
+    select.studio = { shots: [], frame: 0 };
+    try {
+      const canvas = document.createElement('canvas');
+      if (!canvas.getContext || typeof THREE.WebGLRenderer !== 'function') throw new Error('no WebGL');
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+      renderer.setPixelRatio(1);
+      renderer.setSize(375, 450, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      select.studio.renderer = renderer;
+      for (const [i, slotLab] of DOCK_LABS.entries()) {
+        const slot = shelf.userData.slots[slotLab];
+        if (!slot || !slot.robot) continue;
+        const scene = new THREE.Scene();
+        const accent = new THREE.Color((ROBOT_GUIDES[slotLab] || {}).accent || '#8ab4ff');
+        scene.add(new THREE.HemisphereLight(0xe8eeff, 0x2a3140, 2.4));
+        const key = new THREE.DirectionalLight(0xffffff, 3.4);
+        key.position.set(2, 4, 5);
+        scene.add(key);
+        const rim = new THREE.DirectionalLight(accent, 2.2);
+        rim.position.set(-3, 2, -4);
+        scene.add(rim);
+        const holder = new THREE.Group();
+        holder.rotation.y = 0.35;
+        scene.add(holder);
+        const camera = new THREE.PerspectiveCamera(26, 375 / 450, 0.05, 60);
+        // framed once, on the robot at rest
+        const shot = { slot, scene, holder, camera, ctx: null };
+        sit(shot, (bot) => {
+          bot.position.set(0, 0, 0);
+          bot.rotation.set(0, 0, 0);
+          holder.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(bot);
+          const c = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+          const h = Math.max(size.y * 1.12, size.x * 450 / 375) * 1.15;
+          const dist = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+          camera.position.set(c.x, c.y + 0.1 * h, c.z + dist);
+          camera.lookAt(c);
+        });
+        const cv = document.createElement('canvas');
+        cv.width = 375; cv.height = 450;
+        shot.ctx = cv.getContext('2d');
+        select.cards[i].portrait.appendChild(cv);
+        select.cards[i].classList.add('has-portrait');
+        select.studio.shots.push(shot);
+      }
+      renderLivePortraits(true);
+    } catch (e) {
+      select.studio.shots = [];
+      for (const [i, slotLab] of DOCK_LABS.entries()) {
+        const cv = document.createElement('canvas');
+        if (!cv.getContext) continue;
+        cv.width = 220; cv.height = 220;
+        const ctx = cv.getContext('2d');
+        if (!ctx || typeof ctx.arc !== 'function') continue;
+        ctx.translate(110, 110);
+        drawBotEmblem(ctx, slotLab, 90);
+        select.cards[i].portrait.appendChild(cv);
+      }
+    }
+  }
+
+  /** Puts a robot in a studio's holder for `fn`, keeping its own hop and turn, then puts it back. */
+  function sit(shot, fn) {
+    const bot = shot.slot.robot;
+    const home = { parent: bot.parent, pos: bot.position.clone(), rot: bot.rotation.clone(), scale: bot.scale.clone(), visible: bot.visible };
+    const docked = shot.slot.docked;
+    bot.position.set(0, docked ? home.pos.y : 0, 0);
+    bot.rotation.set(0, docked ? home.rot.y : 0, 0);
+    bot.scale.setScalar(1);
+    bot.visible = true;
+    shot.holder.add(bot);
+    try { fn(bot); } finally {
+      shot.holder.remove(bot);
+      if (home.parent) home.parent.add(bot);
+      bot.position.copy(home.pos); bot.rotation.copy(home.rot); bot.scale.copy(home.scale); bot.visible = home.visible;
+      bot.updateMatrixWorld(true);
+    }
+  }
+
+  /** Renders the live robots onto their cards (every other frame, as they move at their own pace). */
+  function renderLivePortraits(now = false) {
+    const studio = select.studio;
+    if (!studio || !studio.renderer || !studio.shots.length) return;
+    studio.frame += 1;
+    if (!now && studio.frame % 2) return;
+    const r = studio.renderer;
+    for (const shot of studio.shots) {
+      sit(shot, () => { shot.holder.updateMatrixWorld(true); r.render(shot.scene, shot.camera); });
+      shot.ctx.clearRect(0, 0, 375, 450);
+      shot.ctx.drawImage(r.domElement, 0, 0);
+    }
+  }
+
+
+  /** What Enter does for the highlighted robot: { kind: 'call' | 'visit', label, href? } */
+  function selectTarget(index = select.index) {
+    return shelfMenu(lab.key, DOCK_LABS[index])[0];
+  }
+  function highlight(index) {
+    const n = DOCK_LABS.length;
+    // the turntable turns the short way round to the robot, from wherever it is now
+    let step = ((index - select.rot) % n + n) % n;
+    if (step > n / 2) step -= n;
+    select.rot += step;
+    select.index = (index % n + n) % n;
+    const slotLab = DOCK_LABS[select.index];
+    select.cards.forEach((c, i) => {
+      c.classList.toggle('selected', i === select.index);
+      c.setAttribute('aria-selected', String(i === select.index));
+      if (i !== select.index) c.classList.remove('show-bio');
+    });
+    layoutCarousel();
+    if (select.open && select.cards[select.index].focus) select.cards[select.index].focus({ preventScroll: true });
+    menu.style.setProperty('--robot-accent', (ROBOT_GUIDES[slotLab] || {}).accent || '#8ab4ff');
+    const target = selectTarget();
+    goBtn.textContent = target.label;
+    goBtn.dataset.kind = target.kind;
+    if (shelf) shelf.userData.setFlourish(slotLab);
+  }
+  function flyCamera(pos, target) {
+    const d = sceneApp && sceneApp.diegetic;
+    if (d && typeof d.flyTo === 'function') { d.flyTo(pos, target, 900); return; }
+    if (sceneApp && sceneApp.camera) {
+      sceneApp.camera.position.fromArray(pos);
+      if (sceneApp.controls && sceneApp.controls.target) { sceneApp.controls.target.fromArray(target); if (sceneApp.controls.update) sceneApp.controls.update(); }
+      else sceneApp.camera.lookAt(...target);
+    }
+  }
+  function openRobotDock(slotLab = lab.key) {
+    if (!shelf) return;
+    closeBubble();
+    const i = DOCK_LABS.indexOf(slotLab);
+    const view = dockView();
+    flyCamera(view.pos, view.target);
+    if (!menu.parentNode) document.body.appendChild(menu);
+    menu.classList.add('open');
+    select.open = true;
+    if (document.body && document.body.classList) document.body.classList.add('ux-dock-select-open');
+    renderPortraits();
+    select.rot = i >= 0 ? i : 0;
+    highlight(i >= 0 ? i : 0);
+    (select.cards[select.index].focus || (() => {})).call(select.cards[select.index]);
+  }
+  function closeRobotDock(toBench = true) {
+    if (!select.open) return;
+    select.open = false;
+    menu.classList.remove('open');
+    if (document.body && document.body.classList) document.body.classList.remove('ux-dock-select-open');
+    if (menu.parentNode) menu.parentNode.removeChild(menu);
+    if (shelf) shelf.userData.setFlourish(null);
+    if (toBench) flyTo('bench');
+  }
+  function activate() {
+    const target = selectTarget();
+    if (target.kind === 'visit') { closeRobotDock(false); window.location.assign(target.href); return; }
+    closeRobotDock(true);
+    callFromShelf();
+  }
+  goBtn.addEventListener('click', activate);
+  // the toolbar stays in use above the select: a place, a view or a lab picked there leaves the select
+  // (the camera goes where it was asked to, not back to the bench); the theme and text size do not
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', (ev) => {
+      if (!select.open || !ev.target || !ev.target.closest) return;
+      if (ev.target.closest('.tb-menu-item, .lab-nav-item, #btn-reset-view, [data-cam], #btn-schematic, .pill-link')) closeRobotDock(false);
+    }, true);
+  }
+  backBtn.addEventListener('click', () => closeRobotDock(true));
+  function callFromShelf() {
+    // the guide starts with its panel shown, as when it is switched on in the Tools box
+    const toggle = document.querySelector('.ux-tool[data-option="robot"]');
+    if (root.classList.contains('ux-off') && toggle) toggle.click();
+    else call();
+  }
+  window.addEventListener('keydown', (ev) => {
+    if (!select.open) return;
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    let handled = true;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') highlight(select.index + 1);
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') highlight(select.index - 1);
+    else if (ev.key === 'Enter' || ev.key === ' ') activate();
+    else if (ev.key === 'Escape') closeRobotDock(true);
+    else handled = false;
+    if (handled) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+  window.addEventListener('levisim:open-robot-dock', () => openRobotDock(lab.key));
+  // a place of the toolbar's Go to menu (shared/lab_common.js reads window.levisimPlaces when it opens)
+  if (shelf) {
+    window.levisimPlaces = (window.levisimPlaces || []).filter(p => p.id !== 'levibots');
+    window.levisimPlaces.push({ id: 'levibots', label: 'levibots hangar', order: 60, run: () => openRobotDock(lab.key) });
+  }
+
+  if (shelf) {
+    const diegetic = sceneApp.diegetic;
+    // the whole hangar (its frame, bays and sign) takes a click to the character select; a robot on
+    // it is registered after it, so a click on a robot is the robot's
+    const frameObj = shelf.userData.frame || shelf.userData.sign;
+    if (frameObj && diegetic && typeof diegetic.register === 'function') {
+      diegetic.register({
+        object: frameObj,
+        title: 'levibots',
+        hint: 'Click to meet the levibots',
+        getValue: () => `${Object.values(shelf.userData.slots).filter(sl => sl.docked).length} in the hangar`,
+        onClick: () => openRobotDock(lab.key),
+      });
+    }
+    for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {
+      const name = ROBOT_NAMES[slot.key];
+      const config = {
+        object: slot.robot,
+        title: name,
+        hint: slotLab === lab.key ? `Click to meet ${name}` : `Guide of the ${LAB_TITLES[slotLab]} lab. Click to meet`,
+        getValue: () => (slot.docked ? 'In the levibots hangar' : (slotLab === lab.key && state.robot && !state.open ? 'Click to hear more' : 'Out guiding')),
+        highlightRing: slot.ring,
+        // this lab's robot, out on the bench: a click brings back its speech bubble
+        onClick: () => {
+          if (slotLab === lab.key && state.robot && !slot.docked && state.phase === 'landed') {
+            if (!state.open && !reopenBubble()) { if (state.step >= 0) showBubble('step'); else { opening.start(); showOpening(); } }
+            return;
+          }
+          openRobotDock(slotLab);
+        },
+      };
+      if (diegetic && typeof diegetic.register === 'function') {
+        diegetic.register(config);
+        // a two-headed robot: each head names itself under the pointer (registered after the body,
+        // so the head's meshes answer with the head's name)
+        for (const head of slot.robot.userData.heads || []) {
+          diegetic.register({
+            ...config,
+            object: head.object,
+            title: `<span style="color:${head.colour}">${head.name}</span> <span class="dt-of">of ${name}</span>`,
+            getValue: () => head.note,
+          });
+        }
+      }
+      slot.config = config;
+    }
+    // without the scene's diegetic controls, a click on the dock is found here
+    const canvas = sceneApp.renderer && sceneApp.renderer.domElement;
+    if ((!diegetic || typeof diegetic.register !== 'function') && canvas && canvas.addEventListener) {
+      const ray = new THREE.Raycaster();
+      const ndc = new THREE.Vector2();
+      let down = null;
+      canvas.addEventListener('pointerdown', (ev) => { down = [ev.clientX, ev.clientY]; });
+      canvas.addEventListener('pointerup', (ev) => {
+        if (!down || Math.hypot(ev.clientX - down[0], ev.clientY - down[1]) > 4) return;
+        const rect = canvas.getBoundingClientRect();
+        ndc.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, -((ev.clientY - rect.top) / rect.height) * 2 + 1);
+        ray.setFromCamera(ndc, sceneApp.camera);
+        for (const [slotLab, slot] of Object.entries(shelf.userData.slots)) {
+          if (slot.docked && ray.intersectObject(slot.robot, true).length) { openRobotDock(slotLab); return; }
+        }
+        if (frameObj && ray.intersectObject(frameObj, true).length) openRobotDock(lab.key);
+      });
+    }
+  }
+
+  // numbers in the bubble follow the lab, as in the tour
+  onUpdate(lab, () => { if (state.mode === 'step') { renderBubble(); poseRobot(); } });
+  setStatus();
+  frame();
+
+  return {
+    guide, state, shelf, opening, call, sendHome, goStep, openRobotDock, closeRobotDock, selectTarget, select, menu, bubble,
+    /** called by the Tools box when the panel is hidden: the robot goes back to the dock */
+    setOn(on) { if (!on) { state.shown = false; sendHome(); } },
+    /** called by the Tools box whenever the panel is shown: the robot comes when it was hidden before */
+    shown() {
+      if (state.shown || root.classList.contains('ux-off')) return;
+      state.shown = true;
+      call();
+    },
+  };
+}

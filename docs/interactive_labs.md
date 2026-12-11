@@ -29,8 +29,8 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
 ```{raw} html
 <ul>
   <li><a href="labs/index.html">Interactive Labs Portal</a></li>
-  <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>SpectralDensityTheory</code>, <code>SpectralDensityEstimate</code>, PRR 6)</li>
-  <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, PRR 5 &amp; PRR 8)</li>
+  <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>SpectralDensityTheory</code>, <code>SpectralDensityEstimate</code>, Gosling 2024)</li>
+  <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, Pontin 2023 &amp; Iacoponi 2026)</li>
   <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu Floquet stability &amp; micromotion)</li>
   <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, Slezak 2018 &amp; Hsu 2016 presets, gravity sag &amp; eddy damping)</li>
   <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
@@ -42,7 +42,7 @@ Every build of this documentation copies `levisim/web/static/` to `labs/`:
 
 Models a 1064 nm elliptical Gaussian optical tweezer inside a darkroom quantum optics lab with a
 sapphire-viewport UHV vacuum chamber, opposing NA 0.77 aspheric objectives, four radial feedback
-and directional-force electrodes (PRR 6), N-BK7 glass PBS and 50/50 beam-splitter cubes, balanced
+and directional-force electrodes (Gosling 2024), N-BK7 glass PBS and 50/50 beam-splitter cubes, balanced
 forward-scattering $x$/$y$ photodetectors, and a benchtop RF spectrum analyzer monitor:
 
 - **Direct 3D diegetic controls**: drag the trapping laser head ($P$), the $\lambda/2$ waveplate
@@ -73,8 +73,8 @@ downstream N-BK7 50/50 beam-splitter balanced homodyne stage, and a benchtop RF 
   eigenvalues $\lambda$ on a live stability plot — flagging non-reciprocal instability
   ($\phi_2 \in [54.4^\circ, 125.6^\circ]$ or blue detuning $\Delta > 0$) both on screen and in 3D.
 - **Presets**: Quickstart $2\times 2$ ($\phi_2 = 30^\circ$ stable and $90^\circ$ unstable),
-  PRR 5 node / cancellation point ($\Phi = 0.248\pi$) / off-node with 3D normal-mode orientation
-  vectors, and PRR 8 4- and 8-particle mechanical mode combs.
+  Pontin 2023 node / cancellation point ($\Phi = 0.248\pi$) / off-node with 3D normal-mode orientation
+  vectors, and Iacoponi 2026 4- and 8-particle mechanical mode combs.
 
 ## Magnetic trap lab
 
@@ -144,6 +144,15 @@ returns, for every tab, the fraction of plotted samples outside each frame (all 
 
 ## Light Mode and the bench schematic
 
+**Tool panels.** A column on the left of every lab holds six tools: an **operating-point map**
+(drag the point across a map of the lab's figure of merit), **missions** (targets to reach with the
+lab's own controls), **pin and compare** (ghost curves and a table of differences against a pinned
+state), a **guided tour**, a **command palette** (Ctrl/⌘ K, or `/`) and **listen** (the spectrum as
+sound). The Tools box at the top of the column shows or hides each panel, and its "–" minimises the
+column to that box; the choice is remembered. `?ux=map,tour` in a lab's address shows just those
+panels at first, and `?ux=none` none of them. The controls drawer on the right has its own "–",
+which folds it to its title bar, so that the bench behind it is in full view.
+
 **Mode: Light** switches the lab from the darkroom to a studio-lit cleanroom: a neutral grey sweep,
 a brushed-aluminium table, black hardware and a white `xmgrace` screen, with a single key light and
 a tone curve that keeps colours saturated. Laser beams are drawn opaque there instead of additively,
@@ -153,5 +162,8 @@ Each table carries a **schematic sticker** at the front, right of the experiment
 stability sign standing just behind it. The schematics are drawn in the style of the optics diagrams
 of the field's papers (that of Alexander Franzen's
 [ComponentLibrary](http://www.gwoptics.org/ComponentLibrary/) for Inkscape and Illustrator); the
-glyphs are levisim's own canvas drawings, and none of that library's artwork is included, because its
-CC BY-NC licence does not fit this GPL package.
+icons are levisim's own canvas drawings (`shared/optics_icons.js`), and none of that library's
+artwork is included, because its CC BY-NC licence does not fit this GPL package. Every beam on a
+sheet runs unbroken from its laser into the components it reaches. The cavity lab's sheet follows
+its **Trapped Particles N** slider: one laser split into N tweezers, through one objective, holds N
+particles along the cavity axis, and the sheet (and its pop-out, if open) is redrawn when N changes.

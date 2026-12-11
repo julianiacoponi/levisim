@@ -1,6 +1,6 @@
 /**
  * Photorealistic Three.js Darkroom Quantum Optics Lab scene for the
- * Free-Space Optical Tweezer Trap (levisim Trap / PRR 6, 2024 setup).
+ * Free-Space Optical Tweezer Trap (levisim Trap / Gosling 2024 setup).
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -20,7 +20,6 @@ import {
   createBeamSegment,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createKinematicMirror,
   createLaserHead,
   createObjectiveBarrel,
@@ -28,19 +27,21 @@ import {
   createPhotodetector,
   createPostAssembly,
   createUHVChamber,
+  addChamberFeedthrough,
   createWarningSign,
   frontRightPropLayout,
   createWaveplateMount,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawTweezerSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWEEZER_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.20, 6.7, 14.0],  target: [0.25, 1.15, -0.60] },
+  bench:   { pos: [0.43, 10.03, 22.31], target: [0.50, 1.75, -0.95] },
   focus:   { pos: [0.95, 2.30, 4.15], target: [0.0, 1.68, 1.25] },
-  monitor: { pos: [2.05, 3.15, 1.05], target: [2.42, 2.78, -3.72] },
+  monitor: { pos: [1.90, 4.13, 2.86], target: [2.45, 3.58, -4.30] },
   optics:  { pos: [-5.8, 3.6, 6.2],   target: [-3.2, 1.55, 1.15] },
 };
 
@@ -82,7 +83,7 @@ export class FreeSpaceTweezerScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 42;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);
@@ -248,7 +249,7 @@ export class FreeSpaceTweezerScene {
     this.coneRight.position.set(+0.25, Y, RAIL_Z);
     this.scene.add(this.coneRight);
 
-    // 4 Cylindrical Stainless-Steel Electrodes (PRR 6 setup_b geometry in transverse x-y plane)
+    // 4 Cylindrical Stainless-Steel Electrodes (Gosling 2024 setup_b geometry in transverse x-y plane)
     this.electrodeGroup = new THREE.Group();
     this.electrodeGroup.position.copy(focusCenter);
     const elecAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
@@ -327,14 +328,17 @@ export class FreeSpaceTweezerScene {
     const pdY1 = new THREE.Vector3(6.25, Y, -1.90);
     const pdY2 = new THREE.Vector3(4.95, Y, -0.55);
 
-    this.scene.add(createPhotodetector(this.mats, pdX1, Math.PI));
+    // each detector's aperture (local -Z) faces the beam coming into it
+    const detX1 = createPhotodetector(this.mats, pdX1, Math.PI, { name: 'pd-x1' });
+    this.scene.add(detX1);
     this.scene.add(createPostAssembly(this.mats, pdX1.x, pdX1.z, Y - 0.36));
-    this.scene.add(createPhotodetector(this.mats, pdX2, Math.PI / 2));
+    this.scene.add(createPhotodetector(this.mats, pdX2, -Math.PI / 2, { name: 'pd-x2' }));
     this.scene.add(createPostAssembly(this.mats, pdX2.x, pdX2.z, Y - 0.36));
 
-    this.scene.add(createPhotodetector(this.mats, pdY1, Math.PI));
+    const detY1 = createPhotodetector(this.mats, pdY1, Math.PI, { name: 'pd-y1' });
+    this.scene.add(detY1);
     this.scene.add(createPostAssembly(this.mats, pdY1.x, pdY1.z, Y - 0.36));
-    this.scene.add(createPhotodetector(this.mats, pdY2, Math.PI / 2));
+    this.scene.add(createPhotodetector(this.mats, pdY2, -Math.PI / 2, { name: 'pd-y2' }));
     this.scene.add(createPostAssembly(this.mats, pdY2.x, pdY2.z, Y - 0.36));
 
     // 7. Cold-Damping Feedback / DAQ Amplifier Box (interactive diegetic for Γ_fb!)
@@ -354,6 +358,9 @@ export class FreeSpaceTweezerScene {
     const daqLed = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
     daqLed.position.set(-0.52, 0.14, 0.60);
     this.daqBox.add(daqLed);
+    // BNC outputs: the feedback drive to the electrodes (front) and a monitor copy (right side)
+    const daqOut = addJack(this.daqBox, this.mats.stainless, 'daq:out', [-0.05, -0.14, 0.59], [0, 0, 1]);
+    const daqMon = addJack(this.daqBox, this.mats.stainless, 'daq:monitor', [0.825, -0.14, -0.25], [1, 0, 0]);
     this.scene.add(this.daqBox);
 
     // 8. Laser Beam Paths across the entire optical bench
@@ -374,34 +381,37 @@ export class FreeSpaceTweezerScene {
     addBeam(m3Pos, pdY1, 0.044, 0.64);
     addBeam(dMirrorY, pdY2, 0.042, 0.58);
 
-    // 9. Braided Coaxial Cables routing signals to DAQ box & RF Spectrum Analyzer
-    const monBack = [2.4, 0.35, -3.5];
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdX1.x, Y, pdX1.z - 0.48], [3.35, 0.25, -2.55], [2.7, 0.08, -3.1], monBack,
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdY1.x, Y, pdY1.z - 0.48], [6.2, 0.22, -2.65], [4.5, 0.06, -3.2], [3.1, 0.35, -3.55],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [0.0, 0.42, -0.35], [-0.15, 0.12, -1.1], [-0.35, 0.32, -1.68],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [0.48, 0.36, -2.25], [1.2, 0.08, -2.95], [1.9, 0.32, -3.45],
-    ]));
-
-    // 10. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above optics line)
+    // 9. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above optics line)
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.78, -3.72),
+      position: new THREE.Vector3(2.45, 3.56, -4.30),
       rotationY: -0.18,
-      width: 4.85,
-      height: 3.12,
+      width: 7.28,
+      height: 4.68,
       theme: 'rf',
+      inputs: 3,
     });
     this.scene.add(this.monitor.group);
 
+    // 10. Coaxial cables, each from a BNC port to a BNC port, lying on the table in between: the
+    // two detectors and the feedback box to the analyser's inputs, the feedback box to the
+    // electrodes (through a feedthrough on the chamber's bottom flange)
+    const [in1, in2, in3] = this.monitor.inputs;
+    const R = restY();
+    const elecFeed = addChamberFeedthrough(this.mats, this.chamber, 'chamber:electrodes', -Math.PI / 2 - 0.2);
+    this.scene.add(createCable(this.mats, elecFeed, daqOut, { via: [[-0.39, R, -1.12]] }));
+    this.scene.add(createCable(this.mats, detX1.userData.out, in2, {
+      via: [...dropFrom(detX1.userData.out, 0), [3.9, R, -2.95], ...dropFrom(in2, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, detY1.userData.out, in1, {
+      via: [...dropFrom(detY1.userData.out, 0), [5.9, R, -3.1], ...dropFrom(in1, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, daqMon, in3, {
+      via: [...dropFrom(daqMon, 0), [1.4, R, -3.2], [3.3, R, -3.35], ...dropFrom(in3, 0, { reach: 0.1 }).reverse()],
+    }));
+
     // 11. Benchtop Stability Caution Sign + Clickable Laminated Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
-    const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0 });   // clear of the chamber's base
+    const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0, signShiftX: 0.4 });   // clear of the chamber's base
     this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
@@ -448,7 +458,7 @@ export class FreeSpaceTweezerScene {
     this.diegetic.register({
       object: this.electrodeGroup,
       highlightRing: addRing(this.electrodeGroup, 0.72, [0, Math.PI / 2, 0]),
-      title: '4-Electrode Force Stage (PRR 6)',
+      title: '4-Electrode Force Stage (Gosling 2024)',
       hint: 'Drag to rotate directed noise angle ψ (flips Cxy sign!)',
       getValue: () => this.currentParams
         ? `ψ = ${this.currentParams.psi_deg >= 0 ? '+' : ''}${this.currentParams.psi_deg.toFixed(1)}° (β = ${this.currentParams.beta.toFixed(2)})`
@@ -478,11 +488,11 @@ export class FreeSpaceTweezerScene {
       onDrag: (dx) => this.callbacks.onDeltaFeedback(dx * 0.045),
     });
 
-    // 6. In-Game RF Spectrum Analyzer Monitor -> Click to zoom in
+    // 6. Spectrum analyser Monitor -> Click to zoom in
     this.diegetic.register({
-      object: this.monitor.group,
-      title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      object: this.monitor.screenMesh,   // only the screen is clickable, not the stand
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -492,7 +502,7 @@ export class FreeSpaceTweezerScene {
       object: this.benchSticker,
       title: 'Optical Bench Schematic',
       hint: 'Click to expand diagrammatic layout',
-      getValue: () => 'PRR 6 Free-Space Tweezer',
+      getValue: () => 'Gosling 2024 Free-Space Tweezer',
       onClick: () => { if (this.callbacks.onOpenSchematic) this.callbacks.onOpenSchematic(); },
     });
   }

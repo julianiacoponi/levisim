@@ -25,7 +25,6 @@ import {
   createBeamSegment,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createKinematicMirror,
   createLaserHead,
   createObjectiveBarrel,
@@ -37,15 +36,16 @@ import {
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawDarkFocusSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 import { bottleIntensityNorm } from './dark_focus_physics.js';
 
 export const DARK_FOCUS_BOOKMARKS = {
-  bench:   { pos: [0.35, 6.7, 14.0],  target: [0.25, 1.15, -0.55] },
+  bench:   { pos: [0.69, 9.94, 22.4],  target: [0.40, 1.75, -0.80] },
   focus:   { pos: [1.05, 2.38, 3.85], target: [0.0, 1.68, 1.15] },
   slm:     { pos: [-5.1, 3.10, 4.95], target: [-3.95, 1.72, 0.25] },
-  monitor: { pos: [2.05, 3.15, 1.05], target: [2.42, 2.78, -3.72] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 export class DarkFocusTweezerScene {
@@ -86,7 +86,7 @@ export class DarkFocusTweezerScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.0;
-    this.controls.maxDistance = 24;
+    this.controls.maxDistance = 42;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);
@@ -437,7 +437,8 @@ export class DarkFocusTweezerScene {
     this.scene.add(createPostAssembly(this.mats, polPos.x, polPos.z, Y - 0.50));
 
     const qpdPos = new THREE.Vector3(4.25, Y, RAIL_Z);
-    this.qpd = createPhotodetector(this.mats, qpdPos, -Math.PI / 2);
+    // aperture (local -Z) facing the collection objective, BNC output on the far side
+    this.qpd = createPhotodetector(this.mats, qpdPos, Math.PI / 2, { name: 'qpd' });
     this.scene.add(this.qpd);
     this.scene.add(createPostAssembly(this.mats, qpdPos.x, qpdPos.z, Y - 0.36));
 
@@ -465,23 +466,21 @@ export class DarkFocusTweezerScene {
     addBeam(mProbe1, new THREE.Vector3(-0.75, Y, RAIL_Z), 0.032, 0.30, true);
     addBeam(new THREE.Vector3(+1.02, Y, RAIL_Z), qpdPos, 0.038, 0.44, true);
 
-    // 13. Coax Cable from QPD to RF Spectrum Analyzer Monitor
-    this.scene.add(createCoaxCable(this.mats, [
-      [qpdPos.x + 0.35, Y, qpdPos.z],
-      [4.55, 0.16, -0.35],
-      [3.65, 0.10, -2.55],
-      [2.65, 0.35, -3.55],
-    ]));
-
-    // 14. In-Game Benchtop RF Spectrum Analyzer Monitor
+    // 13. In-Game Benchtop RF Spectrum Analyzer Monitor
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.78, -3.72),
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18,
-      width: 4.85,
-      height: 3.12,
+      width: 7.28,
+      height: 4.68,
       theme: 'rf',
     });
     this.scene.add(this.monitor.group);
+
+    // 14. Coax cable from the QPD to the analyser, lying on the table
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, this.qpd.userData.out, in1, {
+      via: [...dropFrom(this.qpd.userData.out, 0), [5.3, restY(), -1.0], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // 15. Front-Right Stability Warning Sign + Clickable Schematic Sticker
     const props = frontRightPropLayout(10.6, { stickerWidth: 3.2, centreX: 3.0 });
@@ -551,13 +550,11 @@ export class DarkFocusTweezerScene {
 
     // 5. Monitor -> click to focus / click tabs
     this.diegetic.register({
-      object: this.monitor.screenMesh,
-      title: 'RF Spectrum Analyzer Monitor',
-      hint: 'Click a tab to switch plots, or click screen to focus',
-      onClick: (hit) => {
-        if (hit && hit.uv && this.monitor.handleScreenClick(hit.uv)) return;
-        this.flyToBookmark('monitor');
-      },
+      object: this.monitor.screenMesh,   // only the screen is clickable, not the stand
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
+      getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
+      onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
 
     // 6. Bench Schematic Sticker -> click to enlarge
@@ -637,28 +634,15 @@ export class DarkFocusTweezerScene {
     // Dumbbell shielding visibility
     this.dumbbellGroup.visible = Boolean(params.shielding_demo);
 
-    // Warning sign state
-    if (this.warningSign && this.warningSign.userData && this.warningSign.userData.setState) {
-      this.warningSign.userData.setState(
-        trapped ? 'STABLE' : 'UNSTABLE',
-        trapped ? `DARK FOCUS · fc = ${telemetry.fc_x_Hz.toFixed(1)} Hz` : (telemetry ? telemetry.status : 'TRAP LOST')
-      );
+    // Warning sign: lit when the particle is not held in the bottle
+    if (this.warningSign && this.warningSign.userData && this.warningSign.userData.setWarning) {
+      const msg = telemetry ? telemetry.status : 'TRAP LOST';
+      this.warningSign.userData.setWarning(!trapped, msg, performance.now() / 1000,
+        'KEEP n_p BELOW n_m, θ NEAR 180° AND SOME GAUSSIAN WEIGHT');
     }
 
     // Update Mode-Monitor CCD canvas (Fig. 1b)
     this._updateModeMonitorCanvas(params);
-
-    // Update bench schematic sticker live readouts
-    if (this.benchSticker && this.benchSticker.userData && this.benchSticker.userData.redraw) {
-      this.benchSticker.userData.redraw({
-        wavelength: `${params.wavelength_nm.toFixed(0)} nm`,
-        na: `${params.na.toFixed(2)}`,
-        theta: `${params.phase_deg.toFixed(0)}°`,
-        fc: telemetry ? `${telemetry.fc_x_Hz.toFixed(1)} Hz` : '13.4 Hz',
-        trapped,
-        status: telemetry ? telemetry.status : 'TRAPPED',
-      });
-    }
   }
 
   resize() {

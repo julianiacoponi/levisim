@@ -12,6 +12,14 @@
  *                                    // panels: { [catalogueId]: panel } (see monitor_screen.js)
  */
 import { MAX_PANELS_PER_SCREEN, clippedFraction, resolvePanelAxes } from './plot_axes.js';
+import { addResizeGrip, keepInViewport, makeDraggable, raiseWindow } from './float_window.js';
+
+// A gear for the plot windows' settings button (drawn, so it is crisp at every size and theme)
+// the plots' text sizes in the windows (factors), and where the choice is remembered
+export const PLOT_TEXT_SCALES = [0.8, 1, 1.2, 1.4, 1.7, 2];
+const PLOT_TEXT_KEY = 'levisim_plot_text_scale';
+const EXPORT_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3v11m0 0-4.5-4.5M12 14l4.5-4.5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const GEAR_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6a7.6 7.6 0 0 1 1.9 1.1l2.5-.9 1.7 2.9-2 1.7a7.6 7.6 0 0 1 0 2.2l2 1.7-1.7 2.9-2.5-.9a7.6 7.6 0 0 1-1.9 1.1l-.5 2.6h-3.4l-.5-2.6a7.6 7.6 0 0 1-1.9-1.1l-2.5.9-1.7-2.9 2-1.7a7.6 7.6 0 0 1 0-2.2l-2-1.7 1.7-2.9 2.5.9a7.6 7.6 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>';
 
 const STORAGE_PREFIX = 'levisim_web_plots_v1_';
 const SPECTROGRAM_ID = '__spectrogram__';
@@ -55,22 +63,27 @@ export class PlotWorkspace {
     this.lastBase = null;
     this.lastPanels = {};
     this.windows = new Map();   // tab id -> { root, canvas, hover }
-    this.popover = null;
-    this.seriesSignature = '';
+    this.renderListeners = new Set();
+    this.panelTransform = null;
+    this.rawPanels = {};
 
     this._load();
 
     if (monitor) monitor.onTabClick = (id) => this.selectTab(id);
-    if (plotsButton) plotsButton.addEventListener('click', (ev) => { ev.stopPropagation(); this.togglePopover(); });
+    // a new screen type restyles the popped-out windows at once, not only at the next update
+    if (monitor && typeof monitor.setTheme === 'function') {
+      const setTheme = monitor.setTheme.bind(monitor);
+      monitor.setTheme = (key) => { setTheme(key); this._redraw({ skipSpectrogramPush: true }); };
+    }
+    // windows stay inside the browser window when it is resized (or a phone is turned)
+    window.addEventListener('resize', () => {
+      for (const win of this.windows.values()) keepInViewport(win.root, { minWidth: 300, minHeight: 220 });
+    });
+    if (plotsButton) plotsButton.addEventListener('click', (ev) => { ev.stopPropagation(); this.openWindow(this.state.active); });
+    // a click on the 3D monitor (outside its tab strip) opens the plots in a window
+    if (monitor) monitor.onScreenClick = () => this.openWindow(this.state.active);
     if (popoutButton) popoutButton.addEventListener('click', () => this.togglePopOut(this.state.active));
     if (spectrogramButton) spectrogramButton.addEventListener('click', () => this.toggleSpectrogram());
-    document.addEventListener('pointerdown', (ev) => {
-      if (!this.popover || !this.popover.classList.contains('open')) return;
-      if (this.popover.contains(ev.target) || (plotsButton && plotsButton.contains(ev.target))) return;
-      this.togglePopover(false);
-    });
-    document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') this.togglePopover(false); });
-    window.addEventListener('resize', () => this._positionPopover());
 
     // Console helper: fraction of plotted samples outside each frame (all zeros when nothing is cut off).
     window.__LEVISIM_PLOT_AUDIT__ = () => this.audit();
@@ -130,7 +143,7 @@ export class PlotWorkspace {
   _changed({ rebuild = true } = {}) {
     this._save();
     this._syncButtons();
-    if (rebuild) this._buildPopover();
+    for (const win of this.windows.values()) this._buildWindowChrome(win, { force: rebuild });
     this._redraw({ skipSpectrogramPush: true });
     if (this.onLayoutChange) this.onLayoutChange(this);
   }
@@ -140,7 +153,7 @@ export class PlotWorkspace {
   /** Catalogue ids currently drawn somewhere: on the active tab or in a pop-out window. */
   visiblePanelIds() {
     const ids = new Set(this._tab().panels);
-    for (const tabId of this.windows.keys()) {
+    for (const tabId of this._windowTabIds()) {
       const tab = this.state.tabs.find(t => t.id === tabId);
       if (tab) tab.panels.forEach(id => ids.add(id));
     }
@@ -181,9 +194,11 @@ export class PlotWorkspace {
     if (this.state.tabs.length <= 1) return;
     const idx = this.state.tabs.findIndex(t => t.id === id);
     if (idx < 0) return;
-    this._closeWindow(id);
     this.state.tabs.splice(idx, 1);
-    if (this.state.active === id) this.state.active = this.state.tabs[Math.max(0, idx - 1)].id;
+    const fallback = this.state.tabs[Math.max(0, idx - 1)].id;
+    if (this.state.active === id) this.state.active = fallback;
+    // a window on the removed tab moves to the tab before it
+    for (const win of this.windows.values()) if (win.tabId === id) win.tabId = fallback;
     this._changed();
   }
 
@@ -193,7 +208,7 @@ export class PlotWorkspace {
     tab.name = clean;
     tab.auto = clean === '';
     this._changed({ rebuild: false });
-    this._refreshTabLabels();
+    for (const win of this.windows.values()) this._buildWindowChrome(win);
   }
 
   _slotsUsed(tab) {
@@ -303,9 +318,30 @@ export class PlotWorkspace {
    */
   render(base, panels, opts = {}) {
     this.lastBase = base;
-    this.lastPanels = panels || {};
+    this.rawPanels = panels || {};
+    this.lastPanels = this.panelTransform ? this.panelTransform(this.rawPanels) : this.rawPanels;
     this._redraw(opts);
-    this._refreshSeriesChips();
+    for (const win of this.windows.values()) this._buildWindowChrome(win);   // new curves give new chips
+    for (const listener of this.renderListeners) listener(base, this.rawPanels);
+  }
+
+  /** Calls `listener(base, panels)` after every render; returns a function that removes it. */
+  onRender(listener) {
+    this.renderListeners.add(listener);
+    return () => this.renderListeners.delete(listener);
+  }
+
+  /**
+   * Sets a function applied to the panels of every render before they are drawn (null for none),
+   * and redraws; a layer such as a pinned comparison adds its curves through it.
+   */
+  setPanelTransform(transform) {
+    this.panelTransform = transform || null;
+    if (this.lastBase) {
+      this.lastPanels = this.panelTransform ? this.panelTransform(this.rawPanels || {}) : (this.rawPanels || {});
+      this._redraw({ skipSpectrogramPush: true });
+      for (const win of this.windows.values()) this._buildWindowChrome(win);   // new curves give new chips
+    }
   }
 
   _redraw(opts = {}) {
@@ -315,21 +351,81 @@ export class PlotWorkspace {
       this.monitor.render({
         ...this.lastBase,
         spectrogramResetKey: `${this.lastBase.spectrogramResetKey || ''}|${active.id}|${active.panels[0] || ''}`,
-        tabs: this.state.tabs.map(t => ({ id: t.id, name: this._tabName(t), active: t.id === active.id, poppedOut: this.windows.has(t.id) })),
+        tabs: this.state.tabs.map(t => ({ id: t.id, name: this._tabName(t), active: t.id === active.id, poppedOut: this._windowTabIds().has(t.id) })),
         panels: this._panelsFor(active),
       }, opts);
     }
-    for (const tabId of this.windows.keys()) this._drawWindow(tabId);
+    for (const win of this.windows.values()) this._drawWindow(win);
   }
 
-  _drawWindow(tabId) {
-    const win = this.windows.get(tabId);
-    const tab = this.state.tabs.find(t => t.id === tabId);
+  _drawWindow(win) {
+    const tab = this.state.tabs.find(t => t.id === win.tabId);
     if (!win || !tab || !this.lastBase || !this.monitor) return;
-    win.title.textContent = this._tabName(tab);
     // the rolling spectrogram belongs to the 3D screen's active tab; a window shows its plots only
-    const isActive = tabId === this.state.active;
-    this.monitor.drawTo(win.canvas, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, win.hover);
+    const isActive = tab.id === this.state.active;
+    this.monitor.drawTo(win.canvas, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, win.hover,
+      { textScale: this.plotTextScale() });
+  }
+
+  /** The text size of the plots in the windows (a factor; see PLOT_TEXT_SCALES), remembered per browser. */
+  plotTextScale() {
+    if (this._plotTextScale) return this._plotTextScale;
+    let v = NaN;
+    try { v = parseFloat(this.storage.getItem(PLOT_TEXT_KEY)); } catch (_) { /* ignore */ }
+    this._plotTextScale = PLOT_TEXT_SCALES.includes(v) ? v : 1;
+    return this._plotTextScale;
+  }
+
+  /** Steps the plots' text size up (+1) or down (-1); redraws every window. */
+  stepPlotTextScale(dir) {
+    const i = PLOT_TEXT_SCALES.indexOf(this.plotTextScale());
+    const next = PLOT_TEXT_SCALES[Math.max(0, Math.min(PLOT_TEXT_SCALES.length - 1, i + dir))];
+    this._plotTextScale = next;
+    try { this.storage.setItem(PLOT_TEXT_KEY, String(next)); } catch (_) { /* ignore */ }
+    for (const win of this.windows.values()) { this._drawWindow(win); this._syncTextButtons(win); }
+    return next;
+  }
+
+  _syncTextButtons(win) {
+    const k = this.plotTextScale();
+    const label = win.root.querySelector('.pw-text-value');
+    if (label) label.textContent = `${Math.round(k * 100)}%`;
+    const down = win.root.querySelector('.pw-text-down'), up = win.root.querySelector('.pw-text-up');
+    if (down) down.disabled = k <= PLOT_TEXT_SCALES[0];
+    if (up) up.disabled = k >= PLOT_TEXT_SCALES[PLOT_TEXT_SCALES.length - 1];
+  }
+
+  /**
+   * Draws the window's tab into a new canvas `scale` times the window's size and saves it as an
+   * image file of `format` ('png', 'jpeg' or 'webp'). Returns the file name.
+   */
+  exportWindow(win, format = 'png', scale = 2) {
+    const tab = this.state.tabs.find(t => t.id === win.tabId);
+    if (!tab || !this.lastBase || !this.monitor) return null;
+    const cssW = Math.max(200, win.canvas.clientWidth || 800), cssH = Math.max(140, win.canvas.clientHeight || 460);
+    const out = document.createElement('canvas');
+    out.width = Math.round(cssW * scale);
+    out.height = Math.round(cssH * scale);
+    const isActive = tab.id === this.state.active;
+    this.monitor.drawTo(out, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, null,
+      { textScale: this.plotTextScale(), cssWidth: cssW });
+    const type = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[format] || 'image/png';
+    const ext = format === 'jpeg' ? 'jpg' : (type === 'image/png' ? 'png' : format);
+    const safe = (str) => String(str).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plots';
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const name = `levisim-${safe(this.labKey)}-${safe(this._tabName(tab))}-${stamp}.${ext}`;
+    const save = (url, revoke) => {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      if (revoke) setTimeout(() => URL.revokeObjectURL(url), 4000);
+    };
+    if (out.toBlob) out.toBlob((blob) => { if (blob) save(URL.createObjectURL(blob), true); }, type, 0.95);
+    else save(out.toDataURL(type, 0.95), false);
+    return name;
   }
 
   /** { tabName: { plotTitle: fraction of samples outside the frame } } for every tab. */
@@ -345,112 +441,390 @@ export class PlotWorkspace {
     return report;
   }
 
-  // ---------------------------------------------------------------- pop-out windows
+  // ---------------------------------------------------------------- plot windows
+  //
+  // A plot window shows one tab at a time, chosen from its own strip of tabs (as the 3D screen
+  // does), and has a settings panel with everything about the plots: which plots and curves a tab
+  // shows and in which order, the tab's name, the spectrogram, the screen type and the monitor.
+  // Several windows can be open, each on a tab of its own choosing.
+
+  /** Ids of the tabs that some window shows. */
+  _windowTabIds() {
+    return new Set([...this.windows.values()].map(w => w.tabId));
+  }
+
+  _windowShowing(tabId) {
+    for (const win of this.windows.values()) if (win.tabId === tabId) return win;
+    return null;
+  }
+
+  /** Opens a window on `tabId` (or brings forward the one that shows it); returns it. */
+  openWindow(tabId = this.state.active, { settings = false } = {}) {
+    let win = this._windowShowing(tabId);
+    if (!win) win = this._openWindow(tabId);
+    if (!win) return null;
+    if (settings) this._setSettingsOpen(win, true);
+    this._raise(win);
+    this._changed({ rebuild: false });
+    return win;
+  }
 
   togglePopOut(tabId = this.state.active) {
-    if (this.windows.has(tabId)) this._closeWindow(tabId);
+    const win = this._windowShowing(tabId);
+    if (win) this._closeWindow(win.id);
     else this._openWindow(tabId);
     this._changed();
   }
 
   popOutAll() {
-    for (const tab of this.state.tabs) if (!this.windows.has(tab.id)) this._openWindow(tab.id);
+    for (const tab of this.state.tabs) if (!this._windowShowing(tab.id)) this._openWindow(tab.id);
     this._changed();
   }
 
   _openWindow(tabId) {
     const tab = this.state.tabs.find(t => t.id === tabId);
-    if (!tab) return;
+    if (!tab) return null;
     const k = this.windows.size;
-    const width = Math.max(320, Math.min(720, window.innerWidth - 380));
-    const height = Math.round(width * 0.625) + 38;
+    const width = Math.max(420, Math.min(860, window.innerWidth - 420));
+    const height = Math.round(width * 0.58) + 44;
+    PlotWorkspace.windowSeq = (PlotWorkspace.windowSeq || 0) + 1;
+    const id = `w${PlotWorkspace.windowSeq}`;
 
     const root = el('div', 'plot-window');
     root.style.width = `${width}px`;
     root.style.height = `${height}px`;
-    root.style.left = `${14 + 30 * k}px`;
-    root.style.top = `${Math.max(64, window.innerHeight - height - 54 - 30 * k)}px`;
+    root.style.left = `${Math.max(8, Math.round((window.innerWidth - width) / 2) + 30 * k)}px`;
+    root.style.top = `${Math.max(70, window.innerHeight - height - 60 - 30 * k)}px`;
 
-    const bar = el('div', 'popout-bar plot-window-bar');
-    const title = el('span', 'plot-window-title', this._tabName(tab));
+    const bar = el('div', 'plot-window-bar');
+    const strip = el('div', 'pw-tabs');
     const buttons = el('span', 'plot-window-buttons');
-    const btnEdit = el('button', 'pill-btn', 'Plots');
-    const btnClose = el('button', 'pill-btn', 'Close');
-    btnEdit.title = 'Choose the plots of this window';
-    buttons.append(btnEdit, btnClose);
-    bar.append(title, buttons);
+    // the settings button is labelled (a gear and the word), in the plots' colour, and filled while
+    // the settings are open
+    const btnSettings = el('button', 'pw-settings-btn');
+    btnSettings.type = 'button';
+    btnSettings.innerHTML = `${GEAR_SVG}<span>Settings</span>`;
+    btnSettings.title = 'Plot settings: what this tab shows, the curves, the spectrogram and the screen';
+    btnSettings.setAttribute('aria-label', 'Plot settings');
+    btnSettings.setAttribute('aria-expanded', 'false');
+    // Export: this tab as an image, in a format (and at a size) chosen from a small menu
+    const btnExport = el('button', 'pw-export-btn');
+    btnExport.type = 'button';
+    btnExport.innerHTML = `${EXPORT_SVG}<span>Export</span>`;
+    btnExport.title = 'Save this tab as an image file';
+    btnExport.setAttribute('aria-haspopup', 'menu');
+    // the plots' text size: smaller, the size now, larger
+    const textBox = el('span', 'pw-text-size');
+    textBox.title = 'Text size of the plots';
+    const btnTextDown = el('button', 'pw-icon pw-text-down', 'A−');
+    btnTextDown.title = 'Smaller text in the plots';
+    const textValue = el('span', 'pw-text-value', '100%');
+    const btnTextUp = el('button', 'pw-icon pw-text-up', 'A+');
+    btnTextUp.title = 'Larger text in the plots';
+    for (const b of [btnTextDown, btnTextUp, btnExport]) b.type = 'button';
+    textBox.append(btnTextDown, textValue, btnTextUp);
+    const btnNew = el('button', 'pw-icon', '⧉');
+    btnNew.title = 'Open another window (on another tab)';
+    const btnClose = el('button', 'pw-icon', '×');
+    btnClose.title = 'Close this window';
+    // a rule between the tabs and the window's own buttons, so Export does not read as a tab
+    const divider = el('span', 'pw-divider');
+    divider.setAttribute('aria-hidden', 'true');
+    buttons.append(divider, btnExport, textBox, btnSettings, btnNew, btnClose);
+    bar.append(strip, buttons);
 
+    const main = el('div', 'pw-main');
     const canvas = el('canvas', 'popout-canvas plot-window-canvas');
-    root.append(bar, canvas);
+    const settings = el('aside', 'pw-settings');
+    main.append(canvas, settings);
+    root.append(bar, main);
     document.body.appendChild(root);
 
-    const win = { root, canvas, title, hover: null };
-    this.windows.set(tabId, win);
+    const win = { id, tabId, root, canvas, strip, settings, settingsOpen: false, hover: null, signature: '' };
+    this.windows.set(id, win);
+    addResizeGrip(root, { minWidth: 360, minHeight: 240 });
+    makeDraggable(root, bar);
 
     const fit = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(200, canvas.clientWidth || width);
-      const h = Math.max(140, canvas.clientHeight || (height - 38));
+      const h = Math.max(140, canvas.clientHeight || (height - 44));
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
       }
-      this._drawWindow(tabId);
+      this._drawWindow(win);
     };
     if (typeof ResizeObserver !== 'undefined') {
       win.observer = new ResizeObserver(fit);
-      win.observer.observe(root);
+      win.observer.observe(canvas);
     }
-    fit();
 
-    btnClose.addEventListener('click', () => { this._closeWindow(tabId); this._changed(); });
-    btnEdit.addEventListener('click', (ev) => {
+    btnTextDown.addEventListener('click', () => this.stepPlotTextScale(-1));
+    btnTextUp.addEventListener('click', () => this.stepPlotTextScale(+1));
+    const exportMenu = el('div', 'pw-export-menu');
+    exportMenu.setAttribute('role', 'menu');
+    exportMenu.hidden = true;
+    const fmtRow = el('div', 'pw-export-row');
+    fmtRow.append(el('span', 'pw-export-label', 'Format'));
+    const fmts = {};
+    for (const [key, label] of [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']]) {
+      const b = el('button', 'pw-chip', label);
+      b.type = 'button';
+      b.addEventListener('click', () => { win.exportFormat = key; syncExport(); });
+      fmts[key] = b;
+      fmtRow.append(b);
+    }
+    const sizeRow = el('div', 'pw-export-row');
+    sizeRow.append(el('span', 'pw-export-label', 'Size'));
+    const sizes = {};
+    for (const k of [1, 2, 3]) {
+      const b = el('button', 'pw-chip', `${k}×`);
+      b.type = 'button';
+      b.title = `${k} times the window's size on screen`;
+      b.addEventListener('click', () => { win.exportScale = k; syncExport(); });
+      sizes[k] = b;
+      sizeRow.append(b);
+    }
+    const btnSave = el('button', 'pw-export-save', 'Save image');
+    btnSave.type = 'button';
+    exportMenu.append(fmtRow, sizeRow, btnSave);
+    root.appendChild(exportMenu);
+    win.exportFormat = 'png';
+    win.exportScale = 2;
+    const syncExport = () => {
+      for (const [k, b] of Object.entries(fmts)) b.classList.toggle('on', k === win.exportFormat);
+      for (const [k, b] of Object.entries(sizes)) b.classList.toggle('on', Number(k) === win.exportScale);
+    };
+    syncExport();
+    btnExport.addEventListener('click', (ev) => {
       ev.stopPropagation();
-      this.state.active = tabId;
-      this._changed();
-      this.togglePopover(true);
+      exportMenu.hidden = !exportMenu.hidden;
+      btnExport.classList.toggle('active', !exportMenu.hidden);
+    });
+    btnSave.addEventListener('click', () => {
+      this.exportWindow(win, win.exportFormat, win.exportScale);
+      exportMenu.hidden = true;
+      btnExport.classList.remove('active');
+    });
+    document.addEventListener('pointerdown', (ev) => {
+      if (!exportMenu.hidden && !exportMenu.contains(ev.target) && !btnExport.contains(ev.target)) { exportMenu.hidden = true; btnExport.classList.remove('active'); }
+    });
+    this._syncTextButtons(win);
+    btnClose.addEventListener('click', () => { this._closeWindow(id); this._changed({ rebuild: false }); });
+    btnSettings.addEventListener('click', () => this._setSettingsOpen(win, !win.settingsOpen));
+    btnNew.addEventListener('click', () => {
+      // the new window opens on a tab that no window shows yet (a new one if every tab is shown)
+      const shown = this._windowTabIds();
+      const free = this.state.tabs.find(t => !shown.has(t.id));
+      const next = free ? free.id : this.addTab();
+      if (next) this.openWindow(next);
     });
     root.addEventListener('pointerdown', () => this._raise(win));
-
-    // drag by the title bar
-    let drag = null;
-    bar.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('button')) return;
-      drag = { x: ev.clientX, y: ev.clientY, left: root.offsetLeft, top: root.offsetTop };
-      bar.setPointerCapture(ev.pointerId);
-    });
-    bar.addEventListener('pointermove', (ev) => {
-      if (!drag) return;
-      const left = Math.max(-root.offsetWidth + 80, Math.min(window.innerWidth - 80, drag.left + ev.clientX - drag.x));
-      const top = Math.max(0, Math.min(window.innerHeight - 38, drag.top + ev.clientY - drag.y));
-      root.style.left = `${left}px`;
-      root.style.top = `${top}px`;
-    });
-    const endDrag = (ev) => { if (drag) { drag = null; try { bar.releasePointerCapture(ev.pointerId); } catch (_) { /* ignore */ } } };
-    bar.addEventListener('pointerup', endDrag);
-    bar.addEventListener('pointercancel', endDrag);
-
-    // cursor read-out
     canvas.addEventListener('pointermove', (ev) => {
       const rect = canvas.getBoundingClientRect();
       win.hover = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
-      this._drawWindow(tabId);
+      this._drawWindow(win);
     });
-    canvas.addEventListener('pointerleave', () => { win.hover = null; this._drawWindow(tabId); });
+    canvas.addEventListener('pointerleave', () => { win.hover = null; this._drawWindow(win); });
+
+    this._buildWindowChrome(win);
+    fit();
     this._raise(win);
+    return win;
+  }
+
+  _setSettingsOpen(win, open) {
+    win.settingsOpen = Boolean(open);
+    win.root.classList.toggle('settings-open', win.settingsOpen);
+    const btn = win.root.querySelector('.pw-settings-btn');
+    if (btn) btn.setAttribute('aria-expanded', String(win.settingsOpen));
+    this._buildWindowChrome(win, { force: true });
+  }
+
+  /** Shows `tabId` in the window (the 3D screen keeps its own tab). */
+  _showInWindow(win, tabId) {
+    if (!this.state.tabs.some(t => t.id === tabId)) return;
+    win.tabId = tabId;
+    this._changed();
+  }
+
+  /** The tab strip and, when open, the settings panel of a window. */
+  _buildWindowChrome(win, { force = false } = {}) {
+    const tab = this.state.tabs.find(t => t.id === win.tabId) || this._tab();
+    win.tabId = tab.id;
+    const stripSig = this.state.tabs.map(t => `${t.id}:${this._tabName(t)}`).join('|') + `#${win.tabId}`;
+    if (force || stripSig !== win.stripSignature) {
+      win.stripSignature = stripSig;
+      win.strip.textContent = '';
+      const count = el('span', 'pw-tab-count', `${this.state.tabs.length} tab${this.state.tabs.length === 1 ? '' : 's'}`);
+      count.title = 'How many tabs there are; each one narrows to fit, none goes out of sight';
+      win.strip.append(count);
+      for (const t of this.state.tabs) {
+        const b = el('button', 'pw-tab' + (t.id === win.tabId ? ' active' : ''), this._tabName(t));
+        b.title = `${this._tabName(t)}: ` + (t.id === this.state.active ? 'also on the 3D screen' : 'show this tab here');
+        if (t.id === this.state.active) b.classList.add('on-screen');
+        b.addEventListener('click', () => this._showInWindow(win, t.id));
+        win.strip.append(b);
+      }
+      const add = el('button', 'pw-tab pw-tab-add', '+');
+      add.title = 'Add a tab and show it here';
+      add.disabled = this.state.tabs.length >= 8;
+      add.addEventListener('click', () => {
+        const before = this.state.active;
+        const id = this.addTab();
+        if (id) { this.state.active = before; win.tabId = id; this._changed(); }
+      });
+      win.strip.append(add);
+    }
+    if (!win.settingsOpen) { win.settings.textContent = ''; win.signature = ''; return; }
+    const sig = `${stripSig}|${tab.panels.join(',')}|${tab.spectrogram}|${JSON.stringify(tab.hidden)}|`
+      + tab.panels.map(id => this._seriesKeys(id).map(s => s.key).join(',')).join(';') + `|${this.windows.size}`;
+    if (!force && sig === win.signature) return;
+    win.signature = sig;
+    this._buildSettings(win, tab);
+  }
+
+  _buildSettings(win, tab) {
+    const box = win.settings;
+    const focusName = document.activeElement && document.activeElement.classList.contains('pw-name') && box.contains(document.activeElement);
+    box.textContent = '';
+    const section = (title) => { const s = el('section', 'pw-section'); s.append(el('h4', 'pw-section-title', title)); box.append(s); return s; };
+
+    // this tab: name, plots in order, curves, spectrogram
+    const tabSec = section('This tab');
+    const name = el('input', 'pw-name');
+    name.type = 'text';
+    name.maxLength = 28;
+    name.placeholder = this._tabName({ ...tab, auto: true });
+    name.value = tab.auto ? '' : tab.name;
+    name.title = 'Name of this tab (leave empty to name it after its plots)';
+    name.addEventListener('input', () => this.renameTab(tab.id, name.value));
+    tabSec.append(name);
+    const full = this._slotsUsed(tab) >= MAX_PANELS_PER_SCREEN;
+    const list = el('div', 'pw-list');
+    const ordered = [...tab.panels.map(id => this.catalogById[id]), ...this.catalog.filter(c => !tab.panels.includes(c.id))];
+    for (const item of ordered) {
+      const position = tab.panels.indexOf(item.id);
+      const on = position >= 0;
+      const line = el('div', 'pw-item' + (on ? ' on' : ''));
+      const label = el('label', 'pw-check');
+      const check = el('input');
+      check.type = 'checkbox';
+      check.checked = on;
+      check.disabled = !on && full;
+      check.addEventListener('change', () => this.togglePanel(item.id, tab.id));
+      label.append(check, el('span', 'pw-order', on ? String(position + 1) : ''), el('span', 'pw-label', item.label));
+      line.append(label);
+      if (on && tab.panels.length > 1) {
+        const up = el('button', 'pw-mini', '↑');
+        const down = el('button', 'pw-mini', '↓');
+        up.title = 'Move earlier';
+        down.title = 'Move later';
+        up.disabled = position === 0;
+        down.disabled = position === tab.panels.length - 1;
+        up.addEventListener('click', () => this.movePanel(item.id, -1, tab.id));
+        down.addEventListener('click', () => this.movePanel(item.id, +1, tab.id));
+        line.append(up, down);
+      }
+      list.append(line);
+      if (on) {
+        const keys = this._seriesKeys(item.id);
+        if (keys.length > 1) {
+          const chips = el('div', 'pw-chips');
+          const hidden = tab.hidden[item.id] || [];
+          for (const sk of keys) {
+            const chip = el('button', 'pw-chip' + (hidden.includes(sk.key) ? '' : ' on'), sk.label);
+            chip.title = 'Show or hide this curve';
+            chip.addEventListener('click', () => this.toggleSeries(item.id, sk.key, tab.id));
+            chips.append(chip);
+          }
+          list.append(chips);
+        }
+      }
+    }
+    const sLine = el('div', 'pw-item' + (tab.spectrogram ? ' on' : ''));
+    const sLabel = el('label', 'pw-check');
+    const sBox = el('input');
+    sBox.type = 'checkbox';
+    sBox.checked = tab.spectrogram;
+    sBox.disabled = !tab.spectrogram && full;
+    sBox.addEventListener('change', () => this.toggleSpectrogram(tab.id));
+    sLabel.append(sBox, el('span', 'pw-order', ''), el('span', 'pw-label', 'Live spectrogram of plot 1'));
+    sLine.append(sLabel);
+    list.append(sLine);
+    tabSec.append(list);
+    tabSec.append(el('p', 'pw-note', full ? `This tab is full (${MAX_PANELS_PER_SCREEN} plots): add a tab with + for more.`
+      : `Up to ${MAX_PANELS_PER_SCREEN} plots per tab.`));
+    const tabRow = el('div', 'pw-row');
+    const onScreen = el('button', 'pill-btn' + (tab.id === this.state.active ? ' active' : ''), tab.id === this.state.active ? 'On the 3D screen' : 'Show on the 3D screen');
+    onScreen.addEventListener('click', () => this.selectTab(tab.id));
+    tabRow.append(onScreen);
+    if (this.state.tabs.length > 1) {
+      const remove = el('button', 'pill-btn', 'Remove tab');
+      remove.addEventListener('click', () => this.removeTab(tab.id));
+      tabRow.append(remove);
+    }
+    tabSec.append(tabRow);
+
+    // the monitor: screen type, power, live traces where the lab has them
+    const scr = section('Screen');
+    const selTheme = document.getElementById('sel-theme');
+    if (selTheme) {
+      const sel = el('select', 'pill-select pw-select');
+      for (const o of selTheme.options) {
+        const opt = el('option', '', o.textContent.replace(/^Screen:\s*/, ''));
+        opt.value = o.value;
+        sel.append(opt);
+      }
+      sel.value = selTheme.value;
+      sel.title = 'Look of the screen and of these windows';
+      sel.addEventListener('change', () => {
+        selTheme.value = sel.value;
+        selTheme.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      const lab = el('label', 'pw-field');
+      lab.append(el('span', 'pw-field-k', 'Screen type'), sel);
+      scr.append(lab);
+    }
+    const scrRow = el('div', 'pw-row');
+    for (const [btnId, text] of [['btn-mon-power', null], ['btn-traces', null]]) {
+      const src = document.getElementById(btnId);
+      if (!src) continue;
+      const b = el('button', 'pill-btn' + (src.classList.contains('active') ? ' active' : ''), text || src.textContent);
+      b.addEventListener('click', () => { src.click(); this._buildWindowChrome(win, { force: true }); });
+      scrRow.append(b);
+    }
+    if (scrRow.childNodes.length) scr.append(scrRow);
+
+    // layout of all tabs
+    const lay = section('All tabs');
+    const layRow = el('div', 'pw-row');
+    const all = el('button', 'pill-btn', 'A window for every tab');
+    all.addEventListener('click', () => this.popOutAll());
+    const reset = el('button', 'pill-btn', 'Reset tabs');
+    reset.title = 'Back to the default tabs of this lab';
+    reset.addEventListener('click', () => this.reset());
+    layRow.append(all, reset);
+    lay.append(layRow);
+    lay.append(el('p', 'pw-note', 'Click the monitor in the lab to open a window; its tabs can also be clicked on the 3D screen.'));
+
+    if (focusName) {
+      const again = box.querySelector('.pw-name');
+      if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
+    }
   }
 
   _raise(win) {
-    PlotWorkspace.zTop = (PlotWorkspace.zTop || 25) + 1;
-    win.root.style.zIndex = String(PlotWorkspace.zTop);
+    raiseWindow(win.root);   // one stacking order for every floating window of the lab
   }
 
-  _closeWindow(tabId) {
-    const win = this.windows.get(tabId);
+  _closeWindow(winId) {
+    const win = this.windows.get(winId);
     if (!win) return;
     if (win.observer) win.observer.disconnect();
     win.root.remove();
-    this.windows.delete(tabId);
+    this.windows.delete(winId);
   }
 
   // ---------------------------------------------------------------- top-bar buttons
@@ -458,11 +832,12 @@ export class PlotWorkspace {
   _syncButtons() {
     const tab = this._tab();
     if (this.plotsButton) {
-      this.plotsButton.textContent = `Plots: ${this._tabName(tab)} ▾`;
-      this.plotsButton.title = 'Choose which plots the monitor shows, arrange them in tabs and pop tabs out';
+      this.plotsButton.textContent = 'Plots';
+      this.plotsButton.title = 'Open the plots in a window, with their tabs and settings';
+      this.plotsButton.classList.toggle('active', this.windows.size > 0);
     }
     if (this.popoutButton) {
-      const out = this.windows.has(tab.id);
+      const out = Boolean(this._windowShowing(tab.id));
       this.popoutButton.textContent = out ? 'Dock Tab' : 'Pop Out Tab';
       this.popoutButton.classList.toggle('active', out);
     }
@@ -472,42 +847,10 @@ export class PlotWorkspace {
     }
   }
 
-  // ---------------------------------------------------------------- popover
-
+  /** The old "Plots" menu: now the settings panel of a plot window. */
   togglePopover(force) {
-    if (!this.popover) {
-      this.popover = el('div', 'plots-popover');
-      document.body.appendChild(this.popover);
-    }
-    const open = force !== undefined ? Boolean(force) : !this.popover.classList.contains('open');
-    this.popover.classList.toggle('open', open);
-    if (this.plotsButton) this.plotsButton.classList.toggle('active', open);
-    if (open) {
-      this._buildPopover();
-      this._positionPopover();
-    }
-  }
-
-  _positionPopover() {
-    if (!this.popover || !this.popover.classList.contains('open') || !this.plotsButton) return;
-    if (window.innerWidth <= 900) {
-      this.popover.style.left = '';
-      this.popover.style.top = '';
-      return;
-    }
-    const r = this.plotsButton.getBoundingClientRect();
-    const width = this.popover.offsetWidth || 380;
-    this.popover.style.left = `${Math.max(10, Math.min(window.innerWidth - width - 10, r.left))}px`;
-    this.popover.style.top = `${r.bottom + 10}px`;
-  }
-
-  _refreshTabLabels() {
-    if (!this.popover) return;
-    this.popover.querySelectorAll('.pp-tab').forEach(btn => {
-      const tab = this.state.tabs.find(t => t.id === btn.dataset.tab);
-      const label = btn.querySelector('.pp-tab-name');
-      if (tab && label) label.textContent = (this.windows.has(tab.id) ? '↗ ' : '') + this._tabName(tab);
-    });
+    if (force === false) return;
+    this.openWindow(this.state.active, { settings: true });
   }
 
   _seriesKeys(panelId) {
@@ -522,145 +865,5 @@ export class PlotWorkspace {
       out.push({ key, label: s.label || key });
     }
     return out;
-  }
-
-  _refreshSeriesChips() {
-    if (!this.popover || !this.popover.classList.contains('open')) return;
-    const tab = this._tab();
-    const signature = tab.panels.map(id => `${id}:${this._seriesKeys(id).map(s => s.key).join(',')}`).join('|');
-    if (signature !== this.seriesSignature) this._buildPopover();
-  }
-
-  _buildPopover() {
-    if (!this.popover || !this.popover.classList.contains('open')) return;
-    const pop = this.popover;
-    const tab = this._tab();
-    const focusName = document.activeElement && document.activeElement.classList.contains('pp-name');
-    pop.textContent = '';
-    this.seriesSignature = tab.panels.map(id => `${id}:${this._seriesKeys(id).map(s => s.key).join(',')}`).join('|');
-
-    const head = el('div', 'pp-head');
-    head.append(el('span', 'pp-title', 'Monitor plots'));
-    const close = el('button', 'pp-icon', '×');
-    close.title = 'Close';
-    close.addEventListener('click', () => this.togglePopover(false));
-    head.append(close);
-    pop.append(head);
-
-    // tabs
-    const strip = el('div', 'pp-tabs');
-    for (const t of this.state.tabs) {
-      const btn = el('button', 'pp-tab' + (t.id === tab.id ? ' active' : ''));
-      btn.dataset.tab = t.id;
-      btn.append(el('span', 'pp-tab-name', (this.windows.has(t.id) ? '↗ ' : '') + this._tabName(t)));
-      btn.addEventListener('click', () => this.selectTab(t.id));
-      if (this.state.tabs.length > 1) {
-        const x = el('span', 'pp-tab-x', '×');
-        x.title = 'Remove this tab';
-        x.addEventListener('click', (ev) => { ev.stopPropagation(); this.removeTab(t.id); });
-        btn.append(x);
-      }
-      strip.append(btn);
-    }
-    const add = el('button', 'pp-tab pp-tab-add', '+ Tab');
-    add.title = 'Add a tab';
-    add.disabled = this.state.tabs.length >= 8;
-    add.addEventListener('click', () => this.addTab());
-    strip.append(add);
-    pop.append(strip);
-
-    // name + pop out
-    const row = el('div', 'pp-row');
-    const name = el('input', 'pp-name');
-    name.type = 'text';
-    name.maxLength = 28;
-    name.placeholder = this._tabName({ ...tab, auto: true });
-    name.value = tab.auto ? '' : tab.name;
-    name.title = 'Name of this tab (leave empty to name it after its plots)';
-    name.addEventListener('input', () => this.renameTab(tab.id, name.value));
-    const pop1 = el('button', 'pill-btn' + (this.windows.has(tab.id) ? ' active' : ''), this.windows.has(tab.id) ? 'Dock' : 'Pop out');
-    pop1.title = 'Open this tab in its own 2D window (several tabs can be open at once)';
-    pop1.addEventListener('click', () => this.togglePopOut(tab.id));
-    const popAll = el('button', 'pill-btn', 'Pop out all');
-    popAll.title = 'Open every tab in its own window';
-    popAll.addEventListener('click', () => this.popOutAll());
-    row.append(name, pop1, popAll);
-    pop.append(row);
-
-    // plots of this tab, in order, then the rest of the catalogue
-    const full = this._slotsUsed(tab) >= MAX_PANELS_PER_SCREEN;
-    const list = el('div', 'pp-list');
-    const ordered = [...tab.panels.map(id => this.catalogById[id]), ...this.catalog.filter(c => !tab.panels.includes(c.id))];
-    for (const item of ordered) {
-      const position = tab.panels.indexOf(item.id);
-      const on = position >= 0;
-      const line = el('div', 'pp-item' + (on ? ' on' : ''));
-      const label = el('label', 'pp-check');
-      const box = el('input');
-      box.type = 'checkbox';
-      box.checked = on;
-      box.disabled = !on && full;
-      box.addEventListener('change', () => this.togglePanel(item.id));
-      label.append(box, el('span', 'pp-order', on ? String(position + 1) : ''), el('span', 'pp-label', item.label));
-      line.append(label);
-      if (on && tab.panels.length > 1) {
-        const move = el('span', 'pp-move');
-        const up = el('button', 'pp-icon', '↑');
-        const down = el('button', 'pp-icon', '↓');
-        up.title = 'Move earlier';
-        down.title = 'Move later';
-        up.disabled = position === 0;
-        down.disabled = position === tab.panels.length - 1;
-        up.addEventListener('click', () => this.movePanel(item.id, -1));
-        down.addEventListener('click', () => this.movePanel(item.id, +1));
-        move.append(up, down);
-        line.append(move);
-      }
-      list.append(line);
-      if (item.hint && !on) {
-        list.append(el('div', 'pp-hint', item.hint));
-      }
-      if (on) {
-        const keys = this._seriesKeys(item.id);
-        if (keys.length > 1) {
-          const chips = el('div', 'pp-series');
-          const hidden = tab.hidden[item.id] || [];
-          for (const s of keys) {
-            const chip = el('button', 'pp-chip' + (hidden.includes(s.key) ? '' : ' on'), s.label);
-            chip.title = 'Show or hide this curve';
-            chip.addEventListener('click', () => this.toggleSeries(item.id, s.key));
-            chips.append(chip);
-          }
-          list.append(chips);
-        }
-      }
-    }
-    // the spectrogram is one more thing a tab can show
-    const sLine = el('div', 'pp-item' + (tab.spectrogram ? ' on' : ''));
-    const sLabel = el('label', 'pp-check');
-    const sBox = el('input');
-    sBox.type = 'checkbox';
-    sBox.checked = tab.spectrogram;
-    sBox.disabled = !tab.spectrogram && full;
-    sBox.addEventListener('change', () => this.toggleSpectrogram());
-    sLabel.append(sBox, el('span', 'pp-order', ''), el('span', 'pp-label', 'Live spectrogram of plot 1'));
-    sLine.append(sLabel);
-    list.append(sLine);
-    pop.append(list);
-
-    const foot = el('div', 'pp-foot');
-    foot.append(el('span', 'pp-note', full ? `This tab is full (${MAX_PANELS_PER_SCREEN} plots): add a tab for more`
-      : `Up to ${MAX_PANELS_PER_SCREEN} plots per tab; tabs can also be clicked on the 3D screen`));
-    const reset = el('button', 'pill-btn', 'Reset');
-    reset.title = 'Back to the default tabs of this lab';
-    reset.addEventListener('click', () => this.reset());
-    foot.append(reset);
-    pop.append(foot);
-
-    if (focusName) {
-      const again = pop.querySelector('.pp-name');
-      if (again) { again.focus(); again.setSelectionRange(again.value.length, again.value.length); }
-    }
-    this._positionPopover();
   }
 }

@@ -5,6 +5,7 @@ import { DEFAULT_PAUL_PARAMS, computePaulSpectraJS } from './paul_physics.js';
 import { PaulTrapScene } from './paul_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   linear_stable: {
@@ -31,9 +32,9 @@ const PRESETS = {
 
 // Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
 const PLOT_CATALOG = [
-  { id: 'psd', label: 'Motion spectra Sxx, Syy, Szz', short: 'Spectra' },
+  { id: 'psd', label: 'Motion spectra S_xx, S_yy, S_zz', short: 'Spectra' },
   { id: 'mathieu', label: 'Mathieu stability diagram', short: 'Mathieu' },
-  { id: 'secular', label: 'Secular spectra (zoom on Ωx, Ωy, Ωz)', short: 'Secular zoom' },
+  { id: 'secular', label: 'Secular spectra (zoom on Ω_x, Ω_y, Ω_z)', short: 'Secular zoom' },
 ];
 const DEFAULT_TABS = [{ panels: ['psd', 'mathieu'] }, { panels: ['secular'] }];
 
@@ -53,9 +54,9 @@ function buildPanels(spectra) {
   const tel = spectra.telemetry;
   const panels = {};
   const refs = [
-    { x: tel.fx_kHz, label: 'Ωx' },
-    { x: tel.fy_kHz, label: 'Ωy' },
-    { x: tel.fz_kHz, label: 'Ωz' },
+    { x: tel.fx_kHz, label: 'Ω_x' },
+    { x: tel.fy_kHz, label: 'Ω_y' },
+    { x: tel.fz_kHz, label: 'Ω_z' },
     { x: tel.f_rf_kHz, label: 'Ω_rf' },
   ];
   const series = [
@@ -206,7 +207,7 @@ async function detectPythonBackend() {
       const info = await res.json();
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('paul_trap')) {
         state.backendAvailable = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }
@@ -263,6 +264,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -302,6 +304,10 @@ function initUI() {
   });
 
   window.__LEVISIM_PAUL__ = { state, workspace, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'paul_trap', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computePaulSpectraJS,
+  });
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

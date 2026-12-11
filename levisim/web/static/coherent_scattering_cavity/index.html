@@ -27,7 +27,7 @@
         <span class="brand-dot"></span>
         <div>
           <div class="brand-title">levisim · Coherent-Scattering Cavity</div>
-          <div class="brand-sub">MultiTrap · QLT · PRR 5 &amp; PRR 8</div>
+          <div class="brand-sub">MultiTrap · QLT · Pontin 2023 &amp; Iacoponi 2026</div>
         </div>
       </div>
       <a class="pill-link" href="../">Labs</a>
@@ -55,7 +55,7 @@
       <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
-      <span id="engine-badge" class="engine-badge">60 FPS JS</span>
+      <span id="engine-badge" class="engine-badge" title="Where the physics is computed. In browser: the lab's JavaScript port of levisim recomputes the spectra on every change of a control. Python levisim + browser: a local levisim server (python -m levisim.web.server) also computes them, and its results replace the browser's when they arrive. It is not a frame rate.">Physics: in browser</span>
       <button id="btn-drawer" class="pill-btn active">Controls</button>
     </div>
   </header>
@@ -93,11 +93,13 @@
           <div class="ctrl-head"><span class="ctrl-label">Standing-Wave Phase &Phi;</span><span id="val-phi-sw" class="ctrl-val">0.500&pi; (node)</span></div>
           <input id="sl-phi-sw" type="range" min="0.04" max="0.50" step="0.002" value="0.50" />
         </div>
-        <div class="ctrl">
+        <!-- the polarisation and the second tweezer's phase are set per tweezer below; these two stay,
+             hidden, for the missions and the Compare tool, and follow the per-tweezer controls -->
+        <div class="ctrl ctrl-linked" hidden>
           <div class="ctrl-head"><span class="ctrl-label">Polarisation Angle &theta;</span><span id="val-theta-tw" class="ctrl-val">45.0&deg;</span></div>
           <input id="sl-theta-tw" type="range" min="5" max="85" step="0.5" value="45" />
         </div>
-        <div class="ctrl">
+        <div class="ctrl ctrl-linked" hidden>
           <div class="ctrl-head"><span class="ctrl-label">2nd Tweezer Phase &phi;<sub>2</sub></span><span id="val-phi2" class="ctrl-val">30.0&deg;</span></div>
           <input id="sl-phi2" type="range" min="0" max="180" step="0.5" value="30" />
         </div>
@@ -115,7 +117,7 @@
         </div>
         <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
           <div class="section-title" style="margin-bottom:6px">
-            <span>Per-Tweezer Phase (&phi;<sub>n</sub>) &amp; Polarisation (&theta;<sub>n</sub>)</span>
+            <span>Phase (&phi;<sub>n</sub>) &amp; Polarisation (&theta;<sub>n</sub>) of Each Tweezer</span>
           </div>
           <div id="per-tweezer-controls" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>
@@ -136,7 +138,7 @@
           <input id="chk-recoil" type="checkbox" checked />
         </label>
         <label class="toggle-row">
-          <span>3D Mode-Orientation Axes (PRR 5)</span>
+          <span title="The mode-orientation arrows and twist angles at the first trap (a single particle in the plane, as in Pontin 2023). Shown by default for one trap, hidden for more. Go to ▸ Above the first trap looks down on them.">Mode angles at trap 1 (one particle, Pontin 2023)</span>
           <input id="chk-mode-vec" type="checkbox" checked />
         </label>
       </div>
@@ -151,7 +153,7 @@
           <div class="readout-card"><div class="readout-k">g<sub>x1</sub> / 2&pi;</div><div id="ro-gx" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">g<sub>y1</sub> / 2&pi;</div><div id="ro-gy" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">g<sub>xy</sub> / 2&pi;</div><div id="ro-gxy" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">PRR 5 Mode Tilt</div><div id="ro-rot" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Pontin 2023 Mode Tilt</div><div id="ro-rot" class="readout-v">—</div></div>
         </div>
       </div>
     </div>
@@ -160,7 +162,7 @@
   <!-- 2D Pop-Out Spectrum Analyzer Dock -->
   <div id="schematic-popout" class="popout-overlay">
     <div class="popout-bar">
-      <span>OPTICAL BENCH SCHEMATIC · Coherent-Scattering Cavity (PRR 5 &amp; PRR 8)</span>
+      <span>OPTICAL BENCH SCHEMATIC · Coherent-Scattering Cavity (Pontin 2023 &amp; Iacoponi 2026)</span>
       <button id="btn-close-schematic" class="pill-btn">Close</button>
     </div>
     <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
@@ -171,7 +173,7 @@
   <div class="hint-bar">
     <span><strong>Drag bench optics:</strong> Right mirror (&Delta;) · Left mirror (&Phi;) · &lambda;/2 waveplate (&theta;) · EOM (&phi;<sub>2</sub>) · LO mirror (&theta;<sub>hom</sub>)</span>
     <span>|</span>
-    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
+    <span><strong>Click the monitor</strong> to open the plots in a window · <strong>click the table schematic</strong> to enlarge</span>
   </div>
 
   <script type="module" src="./app.js"></script>

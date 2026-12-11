@@ -17,24 +17,26 @@ import {
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
+  createLaserHeadAt,
   createBenchSticker,
-  createCoaxCable,
   createOpticalTable,
   createPhotodetector,
   createPostAssembly,
   createUHVChamber,
+  addChamberFeedthrough,
   createWarningSign,
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawPaulSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const PAUL_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.35, 6.6, 14.0],  target: [0.15, 1.15, -0.45] },
+  bench:   { pos: [0.69, 9.94, 22.4],  target: [0.40, 1.75, -0.80] },
   focus:   { pos: [-0.85, 2.55, 4.75], target: [-1.45, 1.85, 0.85] },
-  monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 const TRAP_X = -1.45;
@@ -70,7 +72,7 @@ export class PaulTrapScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.0;
-    this.controls.maxDistance = 25;
+    this.controls.maxDistance = 42;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);
@@ -190,13 +192,18 @@ export class PaulTrapScene {
     this.scene.add(this.beadGroup);
 
     // Illumination imaging laser beam + detector
-    const beamStart = new THREE.Vector3(TRAP_X - 4.5, TRAP_Y, TRAP_Z);
+    // the probe laser stands on the table left of the trap, its aperture where the beam starts
+    const beamStart = new THREE.Vector3(TRAP_X - 4.95, TRAP_Y, TRAP_Z);
+    this.probeLaser = createLaserHeadAt(this.mats, beamStart, 0, { scale: 0.72, emitColor: 0x38bdf8 });
+    this.scene.add(this.probeLaser);
     const beamEnd = new THREE.Vector3(TRAP_X + 4.4, TRAP_Y, TRAP_Z);
     this.scene.add(createBeamSegment(beamStart, beamEnd, {
       radius: 0.042, opacity: 0.55, outerColor: 0x0ea5e9, coreColor: 0xbae6fd,
     }));
     const pdPos = new THREE.Vector3(TRAP_X + 4.5, TRAP_Y, TRAP_Z);
-    this.scene.add(createPhotodetector(this.mats, pdPos, -Math.PI / 2));
+    // aperture (local -Z) facing the probe laser, BNC output on the side, towards the back
+    const pd = createPhotodetector(this.mats, pdPos, Math.PI / 2, { name: 'pd', output: 'side' });
+    this.scene.add(pd);
     this.scene.add(createPostAssembly(this.mats, pdPos.x, pdPos.z, TRAP_Y - 0.36));
 
     // HV RF Helical Resonator Box (diegetic drag -> V_rf!)
@@ -212,22 +219,27 @@ export class PaulTrapScene {
     dial.rotation.x = Math.PI / 2;
     dial.position.set(0.32, 0.12, 0.72);
     this.rfBox.add(dial);
+    const rfOut = addJack(this.rfBox, this.mats.stainless, 'rf-resonator:out', [0.55, -0.5, 0.675], [0, 0, 1]);
     this.scene.add(this.rfBox);
-
-    // Coax cables
-    this.scene.add(createCoaxCable(this.mats, [
-      [-4.55, 1.1, 0.85], [-3.9, 0.3, 0.85], [-3.5, 1.65, 0.85],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdPos.x + 0.4, TRAP_Y, pdPos.z], [3.5, 0.3, -1.2], [2.8, 0.35, -3.5],
-    ]));
 
     // In-Game Benchtop RF Spectrum Analyzer Monitor
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.82, -3.75),
-      rotationY: -0.18, width: 4.85, height: 3.12, theme: 'rf',
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
+      rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
+      firstInput: 2,
     });
     this.scene.add(this.monitor.group);
+
+    // Coax cables: the helical resonator's output to the rf feedthrough on the chamber's bottom
+    // flange, and the detector to the analyser, both lying on the table (the latter from the side of
+    // the detector, clear of the robot guide's spot to its right)
+    const R = restY();
+    const rfFeed = addChamberFeedthrough(this.mats, this.chamber, 'chamber:rf', 2.566);
+    this.scene.add(createCable(this.mats, rfOut, rfFeed, { via: [...dropFrom(rfOut, 0), [-4.25, R, 2.45]] }));
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, pd.userData.out, in1, {
+      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.6, R, -2.4], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // 3D Caution Sign + Clickable Table Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
@@ -271,9 +283,9 @@ export class PaulTrapScene {
     });
 
     this.diegetic.register({
-      object: this.monitor.group,
-      title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      object: this.monitor.screenMesh,   // only the screen is clickable, not the stand
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -348,7 +360,7 @@ export class PaulTrapScene {
         const msg = stable
           ? `Mathieu OK · q_x=${tel.q[0].toFixed(2)}, a_x=${tel.a[0].toFixed(3)}`
           : `MATHIEU UNSTABLE (+${tel.max_growth_rate.toFixed(0)} /s)`;
-        this.warningSign.userData.setWarning(!stable, msg, t);
+        this.warningSign.userData.setWarning(!stable, msg, t, 'LOWER THE RF VOLTAGE OR RAISE ITS FREQUENCY');
       }
     }
 

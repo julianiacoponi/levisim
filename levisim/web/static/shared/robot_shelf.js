@@ -1,0 +1,623 @@
+/**
+ * The levibots hangar: a big dock of bays in the laser-enclosure frame in the right-hand back corner
+ * of the lab room, where the lab robots (shared/lab_robots.js) stand when they are not guiding, with
+ * bays to spare for more robots. It is in every lab whenever the page is open; the Robot guide
+ * (ux/robot.js) takes the lab's own robot from it and puts it back. It is in sight from the lab's
+ * opening view (OVERVIEW_CAMERA), from above and to the left of the table, and the character
+ * select looks at it (dockView).
+ *
+ * Small robots seen from across the room do not need a hundred separate meshes each: the parts of
+ * a robot that never move are merged into one mesh per material (bakeStaticParts), which keeps the
+ * triangles and cuts the draw calls.
+ */
+import * as THREE from 'three';
+import { drawLevibotsLogo, whenLevibotsLogoReady } from './levibots_brand.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LAB_ROBOTS, LAB_ROBOT_FOR, countTriangles } from './lab_robots.js';
+
+/** The bench camera of every lab (each scene's 'bench' bookmark) */
+export const BENCH_CAMERA = { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] };
+
+/** The labs by directory, with the titles of the labs menu (lab_common.js) */
+export const LAB_TITLES = {
+  free_space_tweezer: 'Free-space optical tweezer',
+  coherent_scattering_cavity: 'Coherent-scattering cavity',
+  paul_trap: 'Quadrupole Paul trap',
+  magnetic_trap: 'Magneto-gravitational trap',
+  two_tone_entanglement: 'Two-tone entanglement',
+  dark_focus_tweezer: 'Dark focus tweezer',
+};
+
+/** Names of the robots, as in their guides */
+export const ROBOT_NAMES = {
+  goggleBot: 'Freida', gantryBot: 'Ali', quadBot: 'Quentin', spiderBot: 'Magnus', twinToneBot: 'Anti & Stokes', nightOwlBot: 'Nyx',
+};
+
+/** Accent colour of each robot, as in its guide (ux/robot_script.js) */
+export const ACCENTS = {
+  goggleBot: 0xff7a1a, gantryBot: 0xf2b705, quadBot: 0x38e1ff,
+  spiderBot: 0x3dff7a, twinToneBot: 0xb04dff, nightOwlBot: 0xff4d6d,
+};
+
+/**
+ * The view a lab opens on: from above and to the left of the table, far enough back to take in the
+ * whole bench and, in the distance on the right, the levibots hangar. Reset view goes to the bench.
+ */
+export const OVERVIEW_CAMERA = { pos: [-13.0, 14.0, 20.0], target: [7.6, 0.3, -6.0] };
+
+// The hangar stands on the floor in the laser-enclosure frame at the back on the right (where the
+// background optical table was), turned a little towards the room.
+const FLOOR_Y = -4.2;
+const CENTRE = [18.0, -9.35];
+export const SHELF = {
+  centre: CENTRE,
+  yaw: -0.2,
+  columns: 4,              // bays across each tier
+  columnWidth: 1.45,
+  width: 4 * 1.45 + 0.3,   // outer width
+  depth: 0.95,
+  tiers: [-0.2, 1.7, 3.6], // heights of the three tier surfaces
+  top: 5.5,
+  slotWidth: 1.13,         // most width and height a robot may take in its bay
+  slotHeight: 1.78,
+  scaleCap: 1.0,           // and the most it is scaled to
+};
+
+/**
+ * The camera of the character select: { pos, target }, in front of the hangar and a little to its
+ * left, looking at the bays, which are behind the turntable of the select, out of focus.
+ */
+export function dockView({ distance = 14, turn = -0.12, rise = 0.15 } = {}) {
+  const [cx, cz] = SHELF.centre;
+  const low = SHELF.tiers[0] - 0.4;
+  const high = SHELF.top + 0.9;   // the sign
+  const midY = (low + high) / 2;
+  const a = SHELF.yaw + turn;
+  return { pos: [cx + distance * Math.sin(a), midY + rise, cz + distance * Math.cos(a)], target: [cx, midY, cz] };
+}
+
+/** Where each lab's robot stands: [tier, bay], bays counted from the left; the rest are free */
+export const SHELF_SLOTS = {
+  free_space_tweezer: [2, 0],
+  coherent_scattering_cavity: [2, 1],
+  paul_trap: [2, 2],
+  magnetic_trap: [2, 3],
+  two_tone_entanglement: [1, 1],
+  dark_focus_tweezer: [1, 2],
+};
+
+/** The x of a bay's centre, in the hangar's frame */
+export function bayX(bay) {
+  return (bay - (SHELF.columns - 1) / 2) * SHELF.columnWidth;
+}
+
+/**
+ * What clicking a robot on the shelf offers, from the lab `here`: for the lab's own robot a call to
+ * start the guide, for another lab's a visit to that lab with its guide started, or staying here.
+ */
+export function shelfMenu(here, lab) {
+  const name = ROBOT_NAMES[LAB_ROBOT_FOR[lab]];
+  if (lab === here) return [{ kind: 'call', label: `Call ${name}` }];
+  return [
+    { kind: 'visit', label: `Visit ${LAB_TITLES[lab]} with ${name}`, href: `../${lab}/?ux=robot` },
+    { kind: 'stay', label: 'Stay here' },
+  ];
+}
+
+
+/* ---------------------------------------------------------------------------------------------
+ * Merging what does not move
+ * ------------------------------------------------------------------------------------------- */
+
+function localKey(mesh) {
+  mesh.updateMatrix();
+  return `${mesh.visible ? 1 : 0}|${mesh.matrix.elements.map(v => v.toFixed(5)).join(',')}`;
+}
+
+/**
+ * Merges the meshes of `robot` that no tick moves, scales or hides within their own group, under
+ * any of the robot's states, into one mesh per material and group (a head that turns keeps its
+ * eyes, merged into the head); what moves on its own is left as it is. Materials are shared, not
+ * copied, so a tick that dims an LED still dims it. Returns { before, after }, the numbers of meshes.
+ */
+export function bakeStaticParts(robot) {
+  const state = robot.userData.state || {};
+  const initial = { ...state };
+  const variants = [initial, Object.fromEntries(Object.keys(initial).map(k => [k, 0])), Object.fromEntries(Object.keys(initial).map(k => [k, 1]))];
+  const times = [0, 0.37, 1.13, 2.9, 4.41, 7.3, 11.05];
+  const meshes = [];
+  robot.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const keys = new Map();
+  const moving = new Set();
+  for (const variant of variants) {
+    Object.assign(state, variant);
+    for (const t of times) {
+      robot.userData.tick(t);
+      for (const m of meshes) {
+        if (moving.has(m)) continue;
+        const k = localKey(m);
+        if (!keys.has(m)) keys.set(m, k);
+        else if (keys.get(m) !== k) moving.add(m);
+      }
+    }
+  }
+  Object.assign(state, initial);
+  robot.userData.tick(0);
+
+  const bins = new Map();   // parent -> material -> geometries
+  for (const m of meshes) {
+    if (moving.has(m) || !m.visible || Array.isArray(m.material) || !m.parent) continue;
+    m.updateMatrix();
+    const g = m.geometry.clone();
+    g.applyMatrix4(m.matrix);
+    for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
+    g.clearGroups();
+    if (!bins.has(m.parent)) bins.set(m.parent, new Map());
+    const byMat = bins.get(m.parent);
+    if (!byMat.has(m.material)) byMat.set(m.material, []);
+    byMat.get(m.material).push(g);
+    m.parent.remove(m);
+  }
+  for (const [parent, byMat] of bins) {
+    for (const [material, geos] of byMat) {
+      const merged = new THREE.Mesh(geos.length > 1 ? mergeGeometries(geos, false) : geos[0], material);
+      if (geos.length > 1) for (const g of geos) g.dispose();
+      merged.name = 'baked';
+      merged.castShadow = true;
+      merged.receiveShadow = true;
+      parent.add(merged);
+    }
+  }
+  robot.updateMatrixWorld(true);
+  let after = 0;
+  robot.traverse((o) => { if (o.isMesh) after += 1; });
+  return { before: meshes.length, after };
+}
+
+/** Sets whether a robot casts and receives shadows (on in the experiment, off on the shelf). */
+export function setRobotShadows(robot, on) {
+  robot.traverse((o) => { if (o.isMesh) { o.castShadow = on; o.receiveShadow = on; } });
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * The shelf
+ * ------------------------------------------------------------------------------------------- */
+
+/** What the sign on top of the dock says */
+export const SIGN_TEXT = 'levibots';
+
+function signTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 110;
+  const ctx = canvas.getContext && canvas.getContext('2d');
+  if (!ctx || typeof ctx.fillText !== 'function') return null;
+  const draw = () => {
+    ctx.fillStyle = '#0b1018';
+    ctx.fillRect(0, 0, 512, 110);
+    ctx.fillStyle = '#ffd24a';
+    for (let i = -2; i < 36; i++) { ctx.beginPath(); ctx.moveTo(i * 16, 110); ctx.lineTo(i * 16 + 8, 110); ctx.lineTo(i * 16 + 20, 100); ctx.lineTo(i * 16 + 12, 100); ctx.fill(); }
+    // the levibots logo, in levisim's font and style (shared/levibots_brand.js)
+    drawLevibotsLogo(ctx, 256, 50, 82, { dark: true });
+  };
+  draw();
+  const tex = new THREE.CanvasTexture(canvas);
+  // drawn again with the logo's SVG once it has loaded
+  whenLevibotsLogoReady(() => { draw(); tex.needsUpdate = true; });
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** An owl's look behind: 0 to 1 (half a turn) and back over u = 0 to 1, holding at the back */
+export function owlTurn(u) {
+  const sm = (v) => { const x = Math.min(1, Math.max(0, v)); return x * x * (3 - 2 * x); };
+  return u < 0.3 ? sm(u / 0.3) : u < 0.7 ? 1 : sm((1 - u) / 0.3);
+}
+
+/**
+ * Builds the shelf with every lab's robot on it. `mats` are the lab's optics materials (the robots
+ * use them too). Returns a group whose userData has:
+ *   slots     { lab: { robot, anchor, scale, ring, pad, docked } }
+ *   tick(t)   idles the robots that are on the shelf, and lights the empty places
+ *   placeOf(lab)  { pos, yaw, scale } of a robot's place, in the room
+ *   undock(lab)   takes the robot off the shelf into the scene, keeping where it is; returns it
+ *   dock(lab)     puts it back in its place
+ *   triangles, drawCalls
+ */
+export function createRobotShelf(mats = {}) {
+  const group = new THREE.Group();
+  group.name = 'robot-shelf';
+  group.position.set(SHELF.centre[0], FLOOR_Y, SHELF.centre[1]);
+  group.rotation.y = SHELF.yaw;
+
+  const frame = new THREE.MeshStandardMaterial({ color: 0x1a2130, metalness: 0.55, roughness: 0.4 });
+  const board = new THREE.MeshStandardMaterial({ color: 0x232b38, metalness: 0.6, roughness: 0.35 });
+  const post = mats.stainless || new THREE.MeshStandardMaterial({ color: 0xd9e2ec, metalness: 0.94, roughness: 0.16 });
+  const brass = mats.brass || new THREE.MeshStandardMaterial({ color: 0xd7a852, metalness: 0.93, roughness: 0.22 });
+  const W = SHELF.width, D = SHELF.depth, top = SHELF.top - FLOOR_Y;
+  // the frame and sign are one group, so that a click on them can be told from a click on a robot
+  const frameGroup = new THREE.Group();
+  frameGroup.name = 'dock-frame';
+  group.add(frameGroup);
+  const addTo = (parent) => (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
+  const addFrame = addTo(frameGroup);
+  const add = addTo(group);
+
+  // a closed cabinet below the first tier, then posts at the ends and between the bays, a back
+  // panel and the tier boards above; strip lights under each board light the bay below
+  const base = -FLOOR_Y + SHELF.tiers[0] - 0.06;
+  addFrame(new THREE.BoxGeometry(W, base, D), frame, 0, base / 2, 0);
+  for (let c = 0; c < SHELF.columns; c++) addFrame(new THREE.BoxGeometry(0.03, base - 0.3, 0.02), board, bayX(c), base / 2, D / 2 + 0.01);
+  for (let c = 0; c <= SHELF.columns; c++) {
+    const x = (c - SHELF.columns / 2) * SHELF.columnWidth;
+    const r = c === 0 || c === SHELF.columns ? 0.055 : 0.03;
+    for (const sz of [-1, 1]) addFrame(new THREE.CylinderGeometry(r, r, top - base, 8), post, x, (top + base) / 2, sz * (D / 2 - 0.06));
+  }
+  addFrame(new THREE.BoxGeometry(W, top - base, 0.03), frame, 0, (top + base) / 2, -D / 2 + 0.015);
+  for (const y of [...SHELF.tiers.slice(1), SHELF.top]) addFrame(new THREE.BoxGeometry(W, 0.07, D), board, 0, y - FLOOR_Y - 0.035, 0);
+  addFrame(new THREE.BoxGeometry(W, 0.07, D), board, 0, base + 0.035, 0);
+  const strip = new THREE.MeshBasicMaterial({ color: 0xbfe3ff });
+  for (const y of [...SHELF.tiers.slice(1), SHELF.top]) addFrame(new THREE.BoxGeometry(W - 0.3, 0.02, 0.05), strip, 0, y - FLOOR_Y - 0.08, D / 2 - 0.12);
+
+  // the sign on top
+  const signTex = signTexture();
+  const signMat = new THREE.MeshStandardMaterial({ color: signTex ? 0xffffff : 0x0b1018, map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: signTex ? 0.55 : 0, roughness: 0.6 });
+  // the name on the front face only (+z, the dock's front): the back, edges and top are plain
+  const signW = 3.4, signH = signW * 110 / 512;
+  const sign = addFrame(new THREE.BoxGeometry(signW, signH, 0.05), [frame, frame, frame, frame, signMat, frame], 0, top + 0.06 + signH / 2, D / 2 - 0.1);
+  sign.name = 'dock-sign';
+
+  // the bays to spare: a dim pad each, for the robots still to come
+  const taken = new Set(Object.values(SHELF_SLOTS).map(([t, c]) => `${t}:${c}`));
+  const spareMat = new THREE.MeshStandardMaterial({ color: 0x0c1118, emissive: 0x4a5568, emissiveIntensity: 0.18, roughness: 0.5 });
+  const spareGeo = new THREE.CylinderGeometry(0.4, 0.42, 0.025, 20);
+  for (let t = 0; t < SHELF.tiers.length; t++) for (let c = 0; c < SHELF.columns; c++) {
+    if (taken.has(`${t}:${c}`)) continue;
+    addFrame(spareGeo, spareMat, bayX(c), SHELF.tiers[t] - FLOOR_Y + 0.012, 0.04).name = 'dock-spare-bay';
+  }
+
+  const slots = {};
+  const tmp = new THREE.Box3();
+  for (const [lab, [tier, bay]] of Object.entries(SHELF_SLOTS)) {
+    const key = LAB_ROBOT_FOR[lab];
+    const robot = LAB_ROBOTS[key](mats);
+    const baked = bakeStaticParts(robot);
+    robot.updateMatrixWorld(true);
+    tmp.setFromObject(robot);
+    const w = Math.max(tmp.max.x - tmp.min.x, 0.6 * (tmp.max.z - tmp.min.z));
+    const h = tmp.max.y - tmp.min.y;
+    const scale = Math.min(SHELF.scaleCap, SHELF.slotWidth / w, SHELF.slotHeight / h);
+    const y = SHELF.tiers[tier] - FLOOR_Y;
+    const x = bayX(bay);
+    // the robot's own origin, set so that its footprint is centred on its place
+    const anchor = new THREE.Group();
+    anchor.position.set(x - scale * (tmp.min.x + tmp.max.x) / 2, y, -scale * (tmp.min.z + tmp.max.z) / 2 + 0.04);
+    anchor.scale.setScalar(scale);
+    group.add(anchor);
+    const accent = ACCENTS[key] || 0xffffff;
+    const padR = Math.min(0.48, SHELF.slotWidth * 0.42);
+    const pad = add(new THREE.CylinderGeometry(padR, padR + 0.02, 0.025, 24), new THREE.MeshStandardMaterial({ color: 0x0c1118, emissive: accent, emissiveIntensity: 0.15, roughness: 0.5 }), x, y + 0.012, 0.04);
+    const ring = add(new THREE.TorusGeometry(padR + 0.06, 0.025, 6, 32), new THREE.MeshBasicMaterial({ color: accent }), x, y + 0.03, 0.04);
+    ring.rotation.x = Math.PI / 2;
+    ring.visible = false;
+    anchor.add(robot);
+    setRobotShadows(robot, false);
+    if (key === 'spiderBot') robot.userData.state.walk = 0;
+    slots[lab] = { robot, anchor, scale, pad, ring, docked: true, key, baked };
+  }
+
+  const world = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  group.userData.slots = slots;
+  group.userData.tick = (t) => {
+    let k = 0;
+    for (const slot of Object.values(slots)) {
+      k += 1;
+      // an empty place breathes in its robot's colour, waiting for it to come back
+      slot.pad.material.emissiveIntensity = slot.docked ? 0.15 : 0.5 + 0.4 * Math.sin(3 * t);
+      if (slot.docked) {
+        const f = slot.flourish ? 1 : 0;
+        slot.flourishLevel = (slot.flourishLevel || 0) + (f - (slot.flourishLevel || 0)) * 0.15;
+        const level = slot.flourishLevel;
+        if (slot.key === 'nightOwlBot') {
+          // Nyx, picked, stays on the perch: a short beat of the wings, then the head turns right
+          // round, as an owl's does, and back, every few seconds
+          const rs = slot.robot.userData.state;
+          if (slot.flourish && slot.flourishT0 == null) slot.flourishT0 = t;
+          if (!slot.flourish) slot.flourishT0 = null;
+          const p = slot.flourishT0 == null ? -1 : (t - slot.flourishT0) % 3.6;
+          rs.flap = p >= 0 && p < 0.8 ? Math.sin(Math.PI * p / 0.8) : 0;
+          rs.turn = p >= 1.0 && p < 3.0 ? Math.PI * owlTurn((p - 1.0) / 2.0) : 0;
+          slot.robot.userData.tick(t + 1.7 * k);
+          slot.robot.position.y = 0;
+          slot.robot.rotation.y = 0;
+        } else {
+          slot.robot.userData.tick(t + 1.7 * k);
+          // the robot picked in the character select shows off: a hop and a little twirl
+          slot.robot.position.y = level * 0.18 * Math.abs(Math.sin(5.5 * t)) / slot.scale;
+          slot.robot.rotation.y = level * 0.45 * Math.sin(2.6 * t);
+        }
+        slot.ring.visible = slot.flourish || slot.hovered || false;
+      }
+    }
+  };
+  /** Marks `lab`'s robot as the one picked in the character select (null for none) */
+  group.userData.setFlourish = (lab) => {
+    for (const [key, slot] of Object.entries(slots)) slot.flourish = key === lab;
+  };
+  group.userData.frame = frameGroup;
+  /** the levibots sign: with the robots, the only parts of the dock that take a click */
+  group.userData.sign = sign;
+  group.userData.placeOf = (lab) => {
+    const slot = slots[lab];
+    group.updateMatrixWorld(true);
+    slot.anchor.getWorldPosition(world);
+    slot.anchor.getWorldQuaternion(quat);
+    euler.setFromQuaternion(quat, 'YXZ');
+    return { pos: world.toArray(), yaw: euler.y, scale: slot.scale };
+  };
+  group.userData.undock = (lab) => {
+    const slot = slots[lab];
+    if (!slot.docked) return slot.robot;
+    const scene = group.parent;
+    group.updateMatrixWorld(true);
+    const place = group.userData.placeOf(lab);
+    slot.anchor.remove(slot.robot);
+    if (scene) scene.add(slot.robot);
+    slot.robot.position.fromArray(place.pos);
+    slot.robot.rotation.set(0, place.yaw, 0);
+    slot.robot.scale.setScalar(place.scale);
+    slot.robot.updateMatrixWorld(true);
+    slot.docked = false;
+    setRobotShadows(slot.robot, true);
+    return slot.robot;
+  };
+  group.userData.dock = (lab) => {
+    const slot = slots[lab];
+    if (slot.docked) return;
+    if (slot.robot.parent) slot.robot.parent.remove(slot.robot);
+    slot.robot.position.set(0, 0, 0);
+    slot.robot.rotation.set(0, 0, 0);
+    slot.robot.scale.setScalar(1);
+    slot.anchor.add(slot.robot);
+    slot.docked = true;
+    setRobotShadows(slot.robot, false);
+  };
+  group.userData.triangles = countTriangles(group);
+  let calls = 0;
+  group.traverse((o) => { if (o.isMesh) calls += 1; });
+  group.userData.drawCalls = calls;
+  return group;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Travelling between the shelf and the table, each robot in its own way
+ * ------------------------------------------------------------------------------------------- */
+
+/** Seconds that each way of travelling takes */
+export const TRAVEL_S = { parachute: 4.4, crane: 4.8, jiggle: 4.2, thread: 4.6, tunnel: 3.8, glide: 4.0, maglev: 4.6, swoop: 4.4, apparate: 3.6 };
+
+const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+const lerp = (a, b, u) => a + (b - a) * u;
+const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u;
+
+/**
+ * Where a robot is at fraction `u` (0 to 1) of a journey from `from` to `to` ({ pos, yaw, scale }),
+ * travelling as `kind`: { pos, yaw, roll, scale, rotors, canopy, cables, cable, jiggle, flap, walk }.
+ * Every robot flies on its little rotors: they unfold over the first eighth of the journey, spin
+ * on the way, and fold away as it comes in to land, before the last tenth (rotors, 0 to 1). The way it travels keeps its
+ * character on top of that:
+ *   parachute  a hop up from the start, then down under a canopy as well (Freida)
+ *   crane      up on two cables to the ceiling, across, and down (Ali)
+ *   jiggle     an arc with a nervous jiggle of micromotion on it (Quentin)
+ *   thread     along his own cable, strung from start to end, legs walking (Magnus)
+ *   tunnel     an arc, with a quantum tunnel through the middle of it: gone, and back (Anti & Stokes)
+ *   glide      a flapping glide (Nyx)
+ */
+export function travelPose(kind, from, to, u, route = null) {
+  const t = Math.min(1, Math.max(0, u));
+  const e = smooth(t);
+  const [x0, y0, z0] = from.pos;
+  const [x1, y1, z1] = to.pos;
+  const lift = (route && route.lift) || 0;
+  // the ground track: straight, or bent round an obstacle through route.via ([x, z]), a quadratic
+  // curve whose middle passes through via
+  const via = route && route.via;
+  const cx = via ? 2 * via[0] - (x0 + x1) / 2 : (x0 + x1) / 2;
+  const cz = via ? 2 * via[1] - (z0 + z1) / 2 : (z0 + z1) / 2;
+  const tx = (h) => (1 - h) * (1 - h) * x0 + 2 * (1 - h) * h * cx + h * h * x1;
+  const tz = (h) => (1 - h) * (1 - h) * z0 + 2 * (1 - h) * h * cz + h * h * z1;
+  const heading = Math.atan2(2 * (1 - e) * (cx - x0) + 2 * e * (x1 - cx), 2 * (1 - e) * (cz - z0) + 2 * e * (z1 - cz));
+  const out = { pos: [tx(e), lerp(y0, y1, e), tz(e)], yaw: from.yaw, roll: 0,
+    scale: lerp(from.scale, to.scale, e), rotors: smooth(t / 0.12) * (1 - smooth((t - 0.8) / 0.12)),
+    canopy: 0, cables: false, cable: false, jiggle: 0, flap: 0, walk: 0, spread: 0, pitch: 0, lev: 0, spook: 0 };
+  // turn to face the way, and at the end the way the robot stands
+  out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth(t / 0.2)), to.yaw, smooth((t - 0.8) / 0.2));
+  const arc = Math.sin(Math.PI * t);
+  if (kind === 'parachute') {
+    const apex = Math.max(y0, y1) + 4.0 + lift;
+    if (t < 0.35) {
+      const k = t / 0.35;
+      const h = 0.4 * smooth(k);
+      out.pos = [tx(h), lerp(y0, apex, Math.sin(k * Math.PI / 2)), tz(h)];
+    } else {
+      const k = (t - 0.35) / 0.65;
+      const h = 0.4 + 0.6 * smooth(k);
+      out.pos = [tx(h), lerp(apex, y1, smooth(k)), tz(h)];
+      out.canopy = Math.min(1, (t - 0.35) / 0.06);
+      out.roll = 0.12 * Math.sin(9 * t) * (1 - k);
+    }
+  } else if (kind === 'crane') {
+    const high = 6.5 + lift;
+    const h = smooth((t - 0.3) / 0.4);
+    const y = t < 0.3 ? lerp(y0, high, smooth(t / 0.3)) : t < 0.7 ? high : lerp(high, y1, smooth((t - 0.7) / 0.3));
+    out.pos = [tx(h), y, tz(h)];
+    out.cables = true;
+    // the rotors open only up high, for the crossing: the cables do the lifting and lowering
+    out.rotors = smooth((t - 0.22) / 0.1) * (1 - smooth((t - 0.62) / 0.1));
+    // a crane turns its load only up high: after the lift, and before it lowers it on to its place
+    out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t - 0.25) / 0.1)), to.yaw, smooth((t - 0.58) / 0.1));
+  } else if (kind === 'jiggle') {
+    out.pos[1] += (2.5 + lift) * arc;
+    out.pos[0] += 0.07 * arc * Math.sin(41 * t);
+    out.pos[2] += 0.07 * arc * Math.cos(37 * t);
+    out.jiggle = 1;
+  } else if (kind === 'thread') {
+    out.pos[1] += lift * arc;
+    // a spider walks any way it likes: it turns little by little, not on the spot
+    out.yaw = lerpAngle(from.yaw, to.yaw, e);
+    out.cable = true;
+    out.walk = 1;
+  } else if (kind === 'tunnel') {
+    // the arc of a flight, but through the middle of it they tunnel: gone, and back further on
+    out.pos[1] += (2.2 + lift) * arc;
+    const gone = smooth((t - 0.36) / 0.08) * (1 - smooth((t - 0.56) / 0.08));
+    out.scale *= Math.max(0.001, 1 - gone);
+    out.yaw += 4 * Math.PI * smooth((t - 0.36) / 0.28);
+  } else if (kind === 'maglev') {
+    // Magnus rises on his own field, floats across on it, and settles: no rotors
+    const bump = smooth(t / 0.2) * (1 - smooth((t - 0.8) / 0.2));
+    const h = smooth((t - 0.15) / 0.7);
+    out.pos = [tx(h), lerp(y0, y1, h) + (1.5 + lift) * bump + 0.06 * Math.sin(7 * Math.PI * t) * bump, tz(h)];
+    out.scale = lerp(from.scale, to.scale, h);
+    out.rotors = 0;
+    out.lev = smooth(t / 0.06) * (1 - smooth((t - 0.94) / 0.06));
+    // he turns only once he is up and moving, and back to his stance before he settles
+    out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t - 0.15) / 0.15)), to.yaw, smooth((t - 0.68) / 0.12));
+  } else if (kind === 'swoop') {
+    // an owl's flight, on its wings alone: a drop off the perch and a few beats up, a long glide
+    // with the wings held out, a stoop (the dive, wings half tucked) and a flare, nose up, to land
+    const A = 2.4 + lift;
+    let off, pitch = 0;
+    out.flap = 0;
+    out.spread = 0;
+    if (t < 0.3) {
+      off = A * Math.sin((Math.PI / 2) * (t / 0.3)) - 0.4 * Math.sin(Math.PI * (t / 0.3));
+      out.flap = 1;
+      pitch = -0.2 * Math.sin(Math.PI * (t / 0.3));
+    } else if (t < 0.62) {
+      off = A * (1 - 0.15 * smooth((t - 0.3) / 0.32));
+      out.spread = 1;
+    } else if (t < 0.9) {
+      const k = (t - 0.62) / 0.28;
+      off = A * 0.85 * (1 - smooth(k)) - 0.15 * Math.sin(Math.PI * k);
+      out.spread = 0.35;
+      pitch = 0.5 * Math.sin(Math.PI * k);
+    } else {
+      const k = (t - 0.9) / 0.1;
+      off = 0.12 * Math.sin(Math.PI * k);
+      out.flap = 1 - smooth((k - 0.6) / 0.4);
+      out.spread = 0.8 * (1 - k);
+      pitch = -0.35 * Math.sin(Math.PI * k);
+    }
+    out.pos[1] = lerp(y0, y1, e) + off;
+    out.pitch = pitch;
+    out.roll = 0.22 * Math.sin(2 * Math.PI * t) * smooth((t - 0.25) / 0.1) * (1 - smooth((t - 0.6) / 0.1));
+    out.rotors = 0;
+  } else if (kind === 'apparate') {
+    // a quantum jump: they shimmer, twist and shrink to nothing where they are, and pop out of
+    // nothing where they are going, with nothing in between
+    const gone = t >= 0.5;
+    const [px, py, pz] = gone ? to.pos : from.pos;
+    out.pos = [px, py, pz];
+    const vanish = smooth((t - 0.16) / 0.2);
+    const appear = smooth((t - 0.62) / 0.2);
+    const pop = 1 + 0.18 * Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.76) / 0.16)));
+    const k = gone ? appear * (t > 0.76 ? pop : 1) : 1 - vanish;
+    out.scale = Math.max(0, k) * (gone ? to.scale : from.scale);
+    out.yaw = gone ? to.yaw - 3 * Math.PI * (1 - appear) : from.yaw + 3 * Math.PI * vanish;
+    out.spook = Math.max(Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.06) / 0.36))), Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.56) / 0.36))));
+    out.rotors = 0;
+  } else if (kind === 'glide') {
+    out.pos[1] += (2.0 + lift) * arc;
+    out.flap = t < 0.85 ? 1 : 1 - smooth((t - 0.85) / 0.15);
+    out.roll = 0.18 * Math.sin(2.6 * Math.PI * t) * (1 - e);
+  }
+  return out;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Routes round what is in the way. A journey is sampled, and at each sample the robot is a box:
+ * its footprint (wider while its rotors are out) times its height, at the scale it has there. A
+ * route is clear when no such box meets a solid of the room or the bench (boxes { min, max }; the
+ * caller leaves out the dock and the robot itself). The routes tried bend the ground track to one
+ * side or the other and lift the flight, cheapest first.
+ * ------------------------------------------------------------------------------------------- */
+
+const ROUTE_SAMPLES = 96;
+const ROUTE_MARGIN = 0.06;
+
+/**
+ * The boxes that a robot of shape `size` (see robotSize in ux/robot.js: its body, and its rotors
+ * when out) fills at a pose: [{ min, max }], the body's footprint turned with the robot.
+ */
+export function poseBoxes(pose, size) {
+  if (pose.scale < 0.05) return [];   // tunnelling: not there at all
+  const k = pose.scale, m = ROUTE_MARGIN;
+  const [x, y, z] = pose.pos;
+  const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const lx of [size.x0, size.x1]) for (const lz of [size.z0, size.z1]) {
+    const wx = c * lx + s * lz, wz = -s * lx + c * lz;   // turned by the robot's yaw
+    x0 = Math.min(x0, wx); x1 = Math.max(x1, wx); z0 = Math.min(z0, wz); z1 = Math.max(z1, wz);
+  }
+  const boxes = [{ min: [x + x0 * k - m, y, z + z0 * k - m], max: [x + x1 * k + m, y + size.height * k, z + z1 * k + m] }];
+  if (pose.rotors > 0.01 && size.rotorR > 0) {
+    const r = size.rotorR * (0.25 + 0.75 * pose.rotors) * k + m;   // the arms swing out as they unfold
+    boxes.push({ min: [x - r, y + size.rotorY0 * k - m, z - r], max: [x + r, y + size.rotorY1 * k + m, z + r] });
+  }
+  return boxes;
+}
+
+/** The solids that the robot meets at fraction u of the journey: [name, ...] (empty when clear). */
+export function routeHits(kind, from, to, route, solids, size, u) {
+  const hits = [];
+  for (const a of poseBoxes(travelPose(kind, from, to, u, route), size)) {
+    for (const b of solids) {
+      if (a.max[0] > b.min[0] && a.min[0] < b.max[0] && a.max[1] > b.min[1] && a.min[1] < b.max[1] && a.max[2] > b.min[2] && a.min[2] < b.max[2]) hits.push(b.name || 'solid');
+    }
+  }
+  return hits;
+}
+
+/** Every sample of the journey that meets a solid: [{ u, hits }] (the very ends are left out: the robot stands there). */
+export function journeyHits(kind, from, to, route, solids, size, { ends = 0.04 } = {}) {
+  const out = [];
+  for (let i = 0; i <= ROUTE_SAMPLES; i++) {
+    const u = i / ROUTE_SAMPLES;
+    if (u < ends || u > 1 - ends) continue;
+    const hits = routeHits(kind, from, to, route, solids, size, u);
+    if (hits.length) out.push({ u, hits });
+  }
+  return out;
+}
+
+/**
+ * The cheapest clear route of a journey: { via, lift, clear }. via is null for the straight track;
+ * when nothing tried is clear, the route that meets least is returned with clear = false.
+ */
+export function planRoute(kind, from, to, solids, size) {
+  const [x0, , z0] = from.pos;
+  const [x1, , z1] = to.pos;
+  const dx = x1 - x0, dz = z1 - z0;
+  const len = Math.hypot(dx, dz) || 1;
+  const nx = -dz / len, nz = dx / len;   // across the straight track
+  const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+  const sides = [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6];
+  const lifts = kind === 'thread' ? [0, 0.5, 1] : [0, 1, 2, 3.5, 5];
+  const tries = [];
+  for (const d of sides) for (const lift of lifts) tries.push({ via: d ? [mx + d * nx, mz + d * nz] : null, lift, cost: Math.abs(d) + 1.2 * lift });
+  tries.sort((a, b) => a.cost - b.cost);
+  let best = null;
+  for (const tr of tries) {
+    const hits = journeyHits(kind, from, to, tr, solids, size);
+    if (!hits.length) return { via: tr.via, lift: tr.lift, clear: true };
+    if (!best || hits.length < best.n) best = { via: tr.via, lift: tr.lift, clear: false, n: hits.length };
+  }
+  return { via: best.via, lift: best.lift, clear: false };
+}
