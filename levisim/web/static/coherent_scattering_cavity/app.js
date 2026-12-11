@@ -512,7 +512,10 @@ function initUI() {
     btn.addEventListener('click', () => {
       document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      sceneApp.flyToBookmark(btn.dataset.cam);
+      // with one particle, the cavity focus is seen from straight above (through the top porthole),
+      // where the mode angles in the plane of the trap are seen true (Pontin 2023)
+      if (btn.dataset.cam === 'focus' && state.params.num_traps === 1) sceneApp.flyToTrapTop();
+      else sceneApp.flyToBookmark(btn.dataset.cam);
     });
   });
 

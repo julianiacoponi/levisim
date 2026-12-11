@@ -67,7 +67,7 @@ export const SHELF = {
  * The camera of the character select: { pos, target }, in front of the hangar and a little to its
  * left, looking at the bays, which are behind the turntable of the select, out of focus.
  */
-export function dockView({ distance = 14.5, turn = -0.15, rise = 0.5 } = {}) {
+export function dockView({ distance = 14, turn = -0.12, rise = 0.15 } = {}) {
   const [cx, cz] = SHELF.centre;
   const low = SHELF.tiers[0] - 0.4;
   const high = SHELF.top + 0.9;   // the sign

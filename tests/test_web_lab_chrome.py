@@ -47,7 +47,7 @@ def test_stability_and_telemetry_share_one_status_window():
     assert "id: 'status-window'," in status and "btn.textContent = 'Status';" in status
     assert "'stability-window'" not in common and "'telemetry-window'" not in common
     # the telemetry also goes, at all times, to the screen under the warning sign
-    assert 'sign.userData.setTelemetry(readTelemetryRows(telemetryBox))' in status
+    assert 'sign.userData.setTelemetry([...readTelemetryRows(telemetryBox), ...engineRow()])' in status
     # the window repeats the warning sign's reason and advice
     assert 'sign.userData.setWarning = (active, subtitle = \'\', tSec = 0, advice = \'\') => {' in common
     floating = _read('shared', 'float_window.js')
@@ -362,7 +362,7 @@ def test_warning_sign_opens_the_status_window_and_only_the_monitor_screen_is_cli
 
 def test_go_to_menu_lists_every_registered_place():
     common = _read('shared', 'lab_common.js')
-    assert '...registeredPlaces(),' in common
+    assert 'registeredPlaces(),\n      ),' in common
     assert "registerPlace({ id: 'schematic', label: 'Schematic sticker'" in common
     assert "registerPlace({ id: 'stability-sign'," in common
 
@@ -382,12 +382,12 @@ def test_registered_places_are_unique_sorted_and_fly_the_camera():
     const registeredPlaces = new Function('chromeScene', 'window', body);
     const items = registeredPlaces(chromeScene, globalThis.window);
     items.forEach(it => it.run());
-    console.log(JSON.stringify({{ labels: items.map(i => i.label), flown }}));
+    console.log(JSON.stringify({{ labels: items.map(i => i.label), sections: items.map(i => i.section), flown }}));
     """
     out = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout.strip().splitlines()[-1])
-    assert got == {'labels': ['B2', 'A'], 'flown': ['run b2', 'fly 1,2,3', 'run a']}
+    assert got['labels'] == ['B2', 'A'] and got['flown'] == ['run b2', 'fly 1,2,3', 'run a']
 
 
 def test_papers_has_its_own_toolbar_button_and_the_numbers_clear_the_line():

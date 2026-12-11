@@ -275,7 +275,7 @@ inbox.updateMatrixWorld(true);
 const plastic = inbox.children.find(o => o.isMesh && o.material.name === 'inbox-tray');
 out.plastic = plastic ? { transparent: plastic.material.transparent, opacity: plastic.material.opacity } : null;
 // the shape, in the tray's own frame: tall at the back, low at the front, with a scooped notch
-const P = plastic.geometry.attributes.position, D = PI.INBOX_SIZE.depth, W = PI.INBOX_SIZE.width;
+const P = plastic.geometry.attributes.position, D = inbox.userData.depth || PI.INBOX_SIZE.depth, W = PI.INBOX_SIZE.width;
 let back = 0, frontSide = 0, frontMid = 0;
 for (let i = 0; i < P.count; i++) {
   const x = P.getX(i), y = P.getY(i), z = P.getZ(i);

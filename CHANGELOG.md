@@ -116,8 +116,20 @@ from 1.0.0 the public API is stable within a major version).
   it asks before it resets the lab's missions and takes the trophies off the podium.
 - Web labs: the papers fold away by kind with a click on the kind's chip, and each kind runs as a
   timeline, oldest first, on the landing page, in the controls drawer and in the papers window.
+- Web labs: the character select's robots are their own models, live, moving as they do in the
+  hangar, with the hangar plainer to see behind them; a 'levibots hangar' button in the toolbar (in
+  place of Schematic, which still opens from the sticker or Go to); the Go to menu in sections (the
+  experiment, around the room, the lab and the levibots); Escape leaves the whiteboard.
 
 ### Changed
+- Web labs: papers run newest first; a mission's Restart resets that mission alone (warning that its
+  trophy goes, if it was won); the whole hangar takes a click, not only its sign; the plot window's
+  tabs narrow to fit, with a count, so none is out of sight; 'Physics: …' is on the telemetry screens
+  (the Status window and the sign) instead of the toolbar; the PAPERS tray holds a stack per kind of
+  paper with a sticky note in the kind's colour, and is deeper.
+- Coherent-scattering cavity lab: the phase and polarisation are set per tweezer (the standalone
+  polarisation and second-phase sliders are gone, even for one trap); with one particle, Cavity Focus
+  looks straight down on it, against a dark plate and without the porthole's glass.
 - Web labs: 'Physics: …' has an island of its own in the middle of the toolbar; the title at its top
   left is plain text again (no logo, no link); Nyx, picked in the character select, beats its wings
   and turns its head right round and back on a perch that stays still.

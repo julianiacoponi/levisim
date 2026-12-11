@@ -729,7 +729,7 @@ def test_dock_character_select_moves_and_goes_where_it_says(placement_dir):
     # each of Anti & Stokes's heads names itself, in its tone's colour
     assert len(heads) == 2 and '>Anti</span>' in heads[0] and '>Stokes</span>' in heads[1]
     # of the dock itself only the levibots sign takes a click (not the cabinet or its shelves)
-    assert res['dockTarget'] == 'dock-sign'
+    assert res['dockTarget'] == 'dock-frame'   # the whole hangar takes a click
     assert [c['lab'] for c in res['cards']] == order
     for card in res['cards']:
         name, title, bio = card['text']

@@ -830,9 +830,9 @@ export function paperYear(r) {
   return m ? Number(m[1]) : 0;
 }
 
-/** Papers in the order of a timeline: oldest first, and by key within a year. */
+/** Papers in the order of a timeline: newest first, and by key within a year. */
 export function byYear(papers) {
-  return papers.slice().sort((a, b) => paperYear(a) - paperYear(b) || a.key.localeCompare(b.key));
+  return papers.slice().sort((a, b) => paperYear(b) - paperYear(a) || a.key.localeCompare(b.key));
 }
 
 /** The papers a lab's models are built on directly (`core`), for its card on the landing page. */

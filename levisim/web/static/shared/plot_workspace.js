@@ -657,9 +657,12 @@ export class PlotWorkspace {
     if (force || stripSig !== win.stripSignature) {
       win.stripSignature = stripSig;
       win.strip.textContent = '';
+      const count = el('span', 'pw-tab-count', `${this.state.tabs.length} tab${this.state.tabs.length === 1 ? '' : 's'}`);
+      count.title = 'How many tabs there are; each one narrows to fit, none goes out of sight';
+      win.strip.append(count);
       for (const t of this.state.tabs) {
         const b = el('button', 'pw-tab' + (t.id === win.tabId ? ' active' : ''), this._tabName(t));
-        b.title = t.id === this.state.active ? 'Also on the 3D screen' : 'Show this tab here';
+        b.title = `${this._tabName(t)}: ` + (t.id === this.state.active ? 'also on the 3D screen' : 'show this tab here');
         if (t.id === this.state.active) b.classList.add('on-screen');
         b.addEventListener('click', () => this._showInWindow(win, t.id));
         win.strip.append(b);

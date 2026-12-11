@@ -244,11 +244,17 @@ export class WhiteboardSession {
     this._fly(boardView(this.mesh, { fov: cam.fov || 34 }));
     if (controls) controls.enabled = false;
     if (this.doc) this._buildOverlay();
+    // Escape leaves the whiteboard, wherever the focus is
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      this._onKey = (ev) => { if (ev.key === 'Escape' && this.isOpen) { ev.preventDefault(); this.close(); } };
+      window.addEventListener('keydown', this._onKey);
+    }
   }
 
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
+    if (this._onKey && typeof window !== 'undefined') { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
     this.stroke = null;
     if (this.overlay) { this.overlay.remove(); this.overlay = null; }
     if (this.app.controls) this.app.controls.enabled = true;

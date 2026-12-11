@@ -98,8 +98,8 @@ def test_toolbar_title_is_plain_and_its_descriptors_link_to_the_docs_or_the_pape
     common = _read('shared', 'lab_common.js')
     # the title at the top left stays plain text, not a logo or a link
     assert 'installBrandLinks();' in common and 'brand-logo' not in common
-    # where the physics is computed has an island of its own in the toolbar
-    assert "island.className = 'topbar-group topbar-physics';" in common
+    # where the physics is computed is on the telemetry screens (the Status window and the sign), not the toolbar
+    assert "row.className = 'status-engine';" in common and '...engineRow()' in common
 
 
 def test_status_window_looks_like_the_signs_screen_in_dark_and_light():
