@@ -149,3 +149,20 @@ def test_cavity_lab_sets_phase_and_polarisation_per_tweezer_and_looks_down_on_on
 def test_paper_tray_has_a_stack_and_sticky_note_per_kind():
     inbox = _read('shared', 'paper_inbox.js')
     assert "note.name = 'inbox-note';" in inbox and 'export const INBOX_SIZE = { width: 1.5, height: 0.32, depth: 0.74 };' in inbox
+
+
+# Round G
+
+def test_select_leaves_the_toolbar_usable_and_names_stand_out():
+    css = _read('ux', 'ux.css')
+    assert 'top: calc(var(--topbar-bottom, 70px) + 4px); z-index: 50001;' in css
+    assert 'body.ux-dock-select-open .tb-menu, body.ux-dock-select-open .lab-nav-menu { z-index: 50010; }' in css
+    assert 'body.theme-light .ux-dock-name { background: rgba(255, 255, 255, 0.94);' in css
+    robot = _read('ux', 'robot.js')
+    assert "closest('.tb-menu-item, .lab-nav-item, #btn-reset-view, [data-cam], #btn-schematic, .pill-link')) closeRobotDock(false);" in robot
+
+
+def test_podium_bands_sit_below_the_step_tops_and_groups_lead_the_landing_papers():
+    assert 'at: [st.x, st.h - 0.022, 0]' in _read('shared', 'trophy_podium.js')
+    page = _read('index.html')
+    assert page.index('id="groups"') < page.index('id="papers"')

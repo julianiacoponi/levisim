@@ -1338,6 +1338,7 @@ export function attach(lab) {
     if (!menu.parentNode) document.body.appendChild(menu);
     menu.classList.add('open');
     select.open = true;
+    if (document.body && document.body.classList) document.body.classList.add('ux-dock-select-open');
     renderPortraits();
     select.rot = i >= 0 ? i : 0;
     highlight(i >= 0 ? i : 0);
@@ -1347,6 +1348,7 @@ export function attach(lab) {
     if (!select.open) return;
     select.open = false;
     menu.classList.remove('open');
+    if (document.body && document.body.classList) document.body.classList.remove('ux-dock-select-open');
     if (menu.parentNode) menu.parentNode.removeChild(menu);
     if (shelf) shelf.userData.setFlourish(null);
     if (toBench) flyTo('bench');
@@ -1358,6 +1360,14 @@ export function attach(lab) {
     callFromShelf();
   }
   goBtn.addEventListener('click', activate);
+  // the toolbar stays in use above the select: a place, a view or a lab picked there leaves the select
+  // (the camera goes where it was asked to, not back to the bench); the theme and text size do not
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('click', (ev) => {
+      if (!select.open || !ev.target || !ev.target.closest) return;
+      if (ev.target.closest('.tb-menu-item, .lab-nav-item, #btn-reset-view, [data-cam], #btn-schematic, .pill-link')) closeRobotDock(false);
+    }, true);
+  }
   backBtn.addEventListener('click', () => closeRobotDock(true));
   function callFromShelf() {
     // the guide starts with its panel shown, as when it is switched on in the Tools box

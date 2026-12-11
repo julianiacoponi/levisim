@@ -122,6 +122,10 @@ from 1.0.0 the public API is stable within a major version).
   experiment, around the room, the lab and the levibots); Escape leaves the whiteboard.
 
 ### Changed
+- Web labs: the character select starts below the toolbar, which stays in use (a view, place or lab
+  picked there leaves the select); the robots' names sit on pills that hold in light mode; the
+  podium's gold bands sit below its step tops, which no longer flicker; on the landing page the
+  research groups come before the papers.
 - Web labs: papers run newest first; a mission's Restart resets that mission alone (warning that its
   trophy goes, if it was won); the whole hangar takes a click, not only its sign; the plot window's
   tabs narrow to fit, with a count, so none is out of sight; 'Physics: …' is on the telemetry screens

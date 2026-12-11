@@ -51,6 +51,18 @@ function entry(r, newYear) {
 `;
 }
 
+function groupsSection() {
+  return `    <section class="refs groups" id="groups" aria-labelledby="groups-title">
+      <h2 id="groups-title">Research groups</h2>
+      <p class="note">The labs doing this physics today, in Europe and America: their own pages, with their people, papers and news.</p>
+      <ul class="grouplist">
+${GROUPS.map(g => `        <li><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a> <span class="place">${esc(g.place)}</span><span class="focus">${esc(g.focus)}</span><span class="labs">${g.labs.map(l => `<a class="lab-chip" href="./${l}/">${esc(labName[l])}</a>`).join('')}</span></li>
+`).join('')}      </ul>
+    </section>
+
+`;
+}
+
 function papersSection() {
   const note = KINDS.map(k => `<span class="paper-kind kind-${k.id}">${k.name}</span> ${k.blurb}.`).join(' ');
   let html = `    <section class="refs" id="papers" aria-labelledby="papers-title">
@@ -70,14 +82,6 @@ ${list.map((r, i) => entry(r, i === 0 || paperYear(list[i - 1]) !== paperYear(r)
 `;
   }
   html += `    </section>
-
-    <section class="refs groups" id="groups" aria-labelledby="groups-title">
-      <h2 id="groups-title">Research groups</h2>
-      <p class="note">The labs doing this physics today, in Europe and America: their own pages, with their people, papers and news.</p>
-      <ul class="grouplist">
-${GROUPS.map(g => `        <li><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a> <span class="place">${esc(g.place)}</span><span class="focus">${esc(g.focus)}</span><span class="labs">${g.labs.map(l => `<a class="lab-chip" href="./${l}/">${esc(labName[l])}</a>`).join('')}</span></li>
-`).join('')}      </ul>
-    </section>
 `;
   return html;
 }
@@ -89,9 +93,10 @@ for (const [lab] of LABS) {
   if (!re.test(page)) throw new Error(`no card for ${lab}`);
   page = page.replace(re, (m, head) => head + cardPapers(lab));
 }
-const start = page.indexOf('    <section class="refs" id="papers"');
+const starts = [page.indexOf('    <section class="refs groups" id="groups"'), page.indexOf('    <section class="refs" id="papers"')].filter(i => i >= 0);
+const start = starts.length ? Math.min(...starts) : -1;
 const endMark = page.indexOf('\n    <footer>');
 if (start < 0 || endMark < 0) throw new Error('no Papers section');
-page = page.slice(0, start) + papersSection() + page.slice(endMark);
+page = page.slice(0, start) + groupsSection() + papersSection() + page.slice(endMark);
 writeFileSync(file, page);
 console.log(`${REFERENCES.length} papers, ${GROUPS.length} groups`);
