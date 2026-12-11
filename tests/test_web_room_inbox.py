@@ -99,10 +99,10 @@ const visible = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return
 out.lab = room.userData.lab;
 out.whiteboard = room.userData.items.find(it => it.name.startsWith('Whiteboard')).name;
 
-// the inbox: one stack per paper, coloured by kind
+// the inbox: a stack per kind of paper, its sticky note in the kind's colour
 const refs = referencesFor(LAB);
-out.papers = inbox.userData.papers.map(p => [p.key, p.colour]);
-out.expected = refs.map(r => [r.key, PI.KIND_COLOURS[r.kind] ?? PI.NEUTRAL_COLOUR]);
+out.papers = inbox.userData.papers.map(p => [p.kind, p.colour, p.count]);
+out.expected = ['experiment', 'proposal', 'foundation'].map(k => [k, PI.KIND_COLOURS[k], refs.filter(r => r.kind === k).length]).filter(e => e[2] > 0);
 const box = new THREE.Box3().setFromObject(inbox);
 out.inboxBox = [box.min.toArray(), box.max.toArray()];
 const RB = await import(SHARED_DIR + '../ux/robot.js');
@@ -281,8 +281,8 @@ out.ceiling = { bench: at(...bookmarks.bench.pos), below: at(0, 2, 4), near: at(
 def test_paper_inbox_and_ceiling_in_each_lab(lab):
     out = harness.run(lab, _PROBE)
     assert out['lab'] == lab
-    # one stack per paper of the lab, in the colour of its kind (neutral while kinds are missing)
-    assert out['papers'] == out['expected'] and len(out['papers']) >= 1
+    # a stack per kind of paper of the lab (two or three), its sticky note in the kind's colour
+    assert out['papers'] == out['expected'] and 2 <= len(out['papers']) <= 3
     lo, hi = out['inboxBox']
     (tx0, _, tz0), (tx1, _, tz1) = out['table']
     # on the optical table: its feet on the top, inside the edges, in the front-right quarter
@@ -318,7 +318,7 @@ def test_paper_inbox_and_ceiling_in_each_lab(lab):
     assert out['connectedWithoutHandle'] is False and out['connected'] is True
     assert out['registrations'] == 1
     assert out['title'] == 'Papers — click to read'
-    assert out['hint'] == ' · '.join(p[0] for p in out['papers'])
+    assert out['hint'] == ' · '.join(f"{p[2]} {p[0]}s" for p in out['papers'])   # e.g. '12 experiments · 3 foundations'
     assert out['highlightIsOutline'] and not out['highlightBefore'] and out['highlightOnHover']
     assert out['events'] == ['levisim:open-papers']
     assert out['hoverHit'], out['hoverDebug']
@@ -336,6 +336,7 @@ def test_inbox_colours_by_kind_with_a_neutral_fallback_and_chains_the_scene_hook
     const inbox = PI.createPaperInbox('', { papers });
     out.colours = inbox.userData.papers.map(p => p.colour);
     out.expected = [PI.KIND_COLOURS.experiment, PI.KIND_COLOURS.proposal, PI.KIND_COLOURS.foundation, PI.NEUTRAL_COLOUR];
+    out.counts = inbox.userData.papers.map(p => p.count);
     // an earlier scene.onBeforeRender keeps running after installRoomHooks
     const scene = new THREE.Scene();
     let earlier = 0;

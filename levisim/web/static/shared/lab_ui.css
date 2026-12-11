@@ -468,17 +468,20 @@ body.theme-light .drawer-header { background: var(--zone-controls-soft); }
 .popout-overlay { resize: none; }
 
 /* Plot windows: a strip of tabs like the 3D screen's, and a settings panel beside the plots */
-.pw-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+.pw-tabs { flex: 1 1 auto; min-width: 0; display: flex; gap: 3px; overflow: hidden; align-items: center; }
 .pw-tabs::-webkit-scrollbar { display: none; }
 .pw-tab {
-  flex: 0 0 auto; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font: 600 calc(11.5px * var(--ui-text, 1)) var(--sans); padding: 5px 11px; border-radius: 8px 8px 3px 3px; cursor: pointer;
+  flex: 0 1 auto; min-width: 2.4em; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 600 calc(11.5px * var(--ui-text, 1)) var(--sans); padding: 5px 9px; border-radius: 8px 8px 3px 3px; cursor: pointer;
   color: var(--label); background: var(--btn-bg); border: 1px solid var(--border);
 }
 .pw-tab:hover:not(:disabled) { background: var(--hover-bg); }
 .pw-tab.active { color: var(--zone-plots-ink); background: var(--zone-plots); border-color: var(--zone-plots); }
 .pw-tab.on-screen:not(.active) { border-bottom: 2px solid var(--zone-plots); }
-.pw-tab-add { border-style: dashed; padding: 5px 9px; }
+.pw-tab-add { border-style: dashed; padding: 5px 9px; flex: 0 0 auto; min-width: 0; }
+/* every tab stays in the strip: the tabs narrow (the active one least), and a count says how many */
+.pw-tab.active { flex-shrink: 0.25; min-width: 4em; }
+.pw-tab-count { flex: 0 0 auto; font: 700 calc(10px * var(--ui-text, 1)) var(--mono); color: var(--muted); padding: 0 4px 0 2px; white-space: nowrap; }
 .pw-tab-add:disabled { opacity: 0.4; cursor: default; }
 .pw-icon {
   flex: 0 0 auto; width: 26px; height: 26px; border-radius: 7px; padding: 0; cursor: pointer; font-size: calc(14px * var(--ui-text, 1)); line-height: 1;
@@ -699,8 +702,6 @@ body.theme-light .status-screen {
 .brand-sub a.brand-link:hover { color: var(--text-strong, var(--text)); text-decoration-style: solid; }
 .brand-sub a.brand-link-paper:hover { color: var(--zone-plots, #22d3ee); }
 /* where the physics is computed: an island of its own in the middle of the toolbar */
-.topbar-physics { padding: 6px 8px; }
-.topbar-physics .engine-badge { margin: 0; }
 .zone-cluster.zone-status:empty { display: none; }
 /* Papers as timelines, each kind folding away under its heading (drawer and papers window) */
 .papers-fold-head { cursor: pointer; display: flex; align-items: center; gap: 8px; user-select: none; border-radius: 6px; }
@@ -724,5 +725,11 @@ body.theme-light .status-screen {
 .papers-list.paper-timeline { font-size: calc(11px * var(--ui-text, 1)); }
 .papers-group-body.paper-timeline .tl-item::before { top: 14px; }
 .papers-group-body.paper-timeline .tl-year { top: 11px; }
-.topbar-physics .engine-badge { white-space: nowrap; }
 .papers-fold-count { white-space: nowrap; }
+/* the Go to menu's sections */
+.tb-menu-header { padding: 8px 10px 3px; font: 700 calc(10px * var(--ui-text, 1)) var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--border); }
+.tb-menu-header:first-child { border-top: none; padding-top: 4px; }
+/* where the physics is computed, at the foot of the Status window's screen */
+.status-engine { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--st-rule); display: flex; justify-content: center; }
+.status-engine .engine-badge { white-space: nowrap; margin: 0; }
+.ctrl-linked[hidden] { display: none !important; }

@@ -77,9 +77,9 @@ export function attach(lab) {
     tag.textContent = `${done.size} of ${missions.length} done`;
   };
 
-  /** Forgets every mission done in this lab, so that its trophies leave the podium. */
-  const resetAll = () => {
-    done.clear();
+  /** Forgets one mission done (its trophy leaves the podium), or every mission of the lab with no id. */
+  const resetAll = (id = null) => {
+    if (id) done.delete(id); else done.clear();
     saveDone();
     if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       window.dispatchEvent(new CustomEvent('levisim:missions-reset', { detail: { lab: lab.key } }));
@@ -119,10 +119,11 @@ export function attach(lab) {
     const hint = el('button', 'ux-btn', 'Hint');
     const show = el('button', 'ux-btn', 'Show me');
     for (const b of [restart, hint, show]) b.type = 'button';
-    restart.title = done.size ? 'Start again: every mission of this lab, and its trophies, are reset' : 'Start this mission again';
-    // with trophies won, Restart resets the missions and the trophies, after a warning
+    const won = done.has(m.id);
+    restart.title = won ? `Start this mission again: its ${medalName(run.index).toLowerCase()} trophy is taken off the podium` : 'Start this mission again';
+    // Restart starts this mission again; if it was done, it warns first that its trophy goes
     restart.addEventListener('click', () => {
-      if (done.size) { run.confirming = true; renderDetail(); }
+      if (done.has(m.id)) { run.confirming = true; renderDetail(); }
       else start(run.index);
     });
     hint.addEventListener('click', () => { run.hintShown = true; renderDetail(); });
@@ -132,12 +133,12 @@ export function attach(lab) {
     if (run.confirming) {
       const box = el('div', 'ux-confirm');
       box.setAttribute('role', 'alertdialog');
-      box.append(el('div', 'ux-confirm-text', `Are you sure you want to reset? Your trophies will be removed (${done.size} in this lab), and every mission here starts again.`));
-      const yes = el('button', 'ux-btn ux-btn-danger', 'Reset missions and trophies');
+      box.append(el('div', 'ux-confirm-text', `Are you sure you want to reset this mission? Your ${medalName(run.index).toLowerCase()} trophy for it will be removed (the other missions keep theirs).`));
+      const yes = el('button', 'ux-btn ux-btn-danger', 'Reset this mission');
       const no = el('button', 'ux-btn', 'Cancel');
       yes.type = 'button';
       no.type = 'button';
-      yes.addEventListener('click', () => { run.confirming = false; resetAll(); start(run.index); });
+      yes.addEventListener('click', () => { run.confirming = false; resetAll(m.id); renderList(); start(run.index); });
       no.addEventListener('click', () => { run.confirming = false; renderDetail(); });
       const r2 = el('div', 'ux-row');
       r2.append(yes, no);

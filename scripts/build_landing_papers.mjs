@@ -55,15 +55,15 @@ function papersSection() {
   const note = KINDS.map(k => `<span class="paper-kind kind-${k.id}">${k.name}</span> ${k.blurb}.`).join(' ');
   let html = `    <section class="refs" id="papers" aria-labelledby="papers-title">
       <h2 id="papers-title">Papers</h2>
-      <p class="note">${note} Click a kind to fold its papers away; each kind runs as a timeline, oldest first.</p>
+      <p class="note">${note} Click a kind to fold its papers away; each kind runs as a timeline, newest first.</p>
 `;
-  // each kind folds away under its chip (a <details>), its papers a timeline, oldest first
+  // each kind folds away under its chip (a <details>), its papers a timeline, newest first
   for (const k of KINDS) {
     const list = byYear(REFERENCES.filter(r => r.kind === k.id));
     if (!list.length) continue;
     const ys = list.map(paperYear);
     html += `      <details class="ref-group kind-${k.id}" open>
-      <summary class="ref-kind"><span class="paper-kind kind-${k.id}">${k.name}</span> <span class="ref-count">${list.length} papers · ${Math.min(...ys)}–${Math.max(...ys)}</span></summary>
+      <summary class="ref-kind"><span class="paper-kind kind-${k.id}">${k.name}</span> <span class="ref-count">${list.length} papers · ${Math.max(...ys)}–${Math.min(...ys)}</span></summary>
       <ol class="reflist timeline kind-${k.id}">
 ${list.map((r, i) => entry(r, i === 0 || paperYear(list[i - 1]) !== paperYear(r))).join('')}      </ol>
       </details>

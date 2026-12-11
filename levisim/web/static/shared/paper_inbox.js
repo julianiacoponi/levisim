@@ -1,7 +1,8 @@
 /**
  * The paper inbox: a stackable office in-tray of translucent plastic, labelled PAPERS, on the
- * back-wall shelf of the lab room, with one stack of paper for each paper the lab is built on
- * (shared/references.js), its top sheet coloured by the paper's kind.
+ * optical table, with a stack of paper for each kind of paper the lab is built on (experiments,
+ * proposals, foundations: two or three stacks, from shared/references.js), each as tall as its
+ * papers are many, with a sticky note on top in the kind's colour (the colours of the Papers lists).
  * Hovering it shows "Papers — click to read"; clicking it asks the page to open its papers window
  * (the event 'levisim:open-papers' on window).
  */
@@ -9,17 +10,20 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { referencesFor } from './references.js';
 
-/** Colours of the top sheet of a stack, by the kind of paper; NEUTRAL when a paper has no kind. */
+/** Colours of the sticky note on a stack, by the kind of paper (as in the Papers lists: experiments
+ *  cyan, proposals violet, foundations amber); NEUTRAL for papers with no kind. */
 export const KIND_COLOURS = {
-  experiment: 0x2563eb,
-  proposal: 0xf59e0b,
-  foundation: 0x16a34a,
+  experiment: 0x22d3ee,
+  proposal: 0xa78bfa,
+  foundation: 0xf5a524,
 };
+const KIND_ORDER = ['experiment', 'proposal', 'foundation'];
+const KIND_NOTES = { experiment: 'Experiments', proposal: 'Proposals', foundation: 'Foundations' };
 export const NEUTRAL_COLOUR = 0x94a3b8;
 export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
 
 /** Size of the tray (x along the shelf, y up, z into the room). */
-export const INBOX_SIZE = { width: 1.5, height: 0.32, depth: 0.62 };
+export const INBOX_SIZE = { width: 1.5, height: 0.32, depth: 0.74 };
 
 export function kindColour(paper) {
   return (paper && KIND_COLOURS[paper.kind]) ?? NEUTRAL_COLOUR;
@@ -53,6 +57,30 @@ function labelTexture() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText('PAPERS', 128, 34);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** A sticky note: the kind's colour, its name and how many papers are in the stack, in pen. */
+function noteTexture(text, colour, count) {
+  if (typeof document === 'undefined' || !document.createElement) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext && canvas.getContext('2d');
+  if (!ctx || typeof ctx.fillText !== 'function') return null;
+  ctx.fillStyle = `#${colour.toString(16).padStart(6, '0')}`;
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(0,0,0,0.08)';
+  ctx.fillRect(0, 0, 128, 18);   // the gummed strip
+  ctx.fillStyle = '#111827';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 19px "Comic Sans MS", "Segoe Print", cursive, sans-serif';
+  ctx.fillText(text, 64, 58);
+  ctx.font = '700 30px "Comic Sans MS", "Segoe Print", cursive, sans-serif';
+  ctx.fillText(String(count), 64, 94);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -94,9 +122,10 @@ function lipShape(W, Hf, scoopHalf, scoopDepth) {
  * office in-tray in translucent coloured plastic, with sides sweeping down to a low front lip with a
  * scooped finger notch, a 'PAPERS' label on the lip, and one stack of paper per paper of the lab.
  */
-export function createPaperInbox(lab, { papers = null } = {}) {
+export function createPaperInbox(lab, { papers = null, depth = null } = {}) {
   const list = papers || (lab ? referencesFor(lab) : []);
-  const { width: W, height: H, depth: D } = INBOX_SIZE;
+  const { width: W, height: H } = INBOX_SIZE;
+  const D = depth || INBOX_SIZE.depth;
   const Hf = 0.17, t = 0.025;
   const group = new THREE.Group();
   group.name = 'paper-inbox';
@@ -143,31 +172,38 @@ export function createPaperInbox(lab, { papers = null } = {}) {
       sx * (W / 4 + 0.17), 0.012 + Hf * Math.cos(0.12), D / 2 - t / 2 + Hf * Math.sin(0.12), [0, 0, Math.PI / 2]);
   }
 
-  // one stack for each paper, side by side, a little uneven, its top sheet in the colour of its kind
-  // (the top sheets are meshes of their own, which the tests sample; the flaps are merged by colour)
-  const n = Math.max(1, list.length);
-  const gap = 0.05;
-  const sw = Math.min(0.62, (W - 2 * t - gap * (n + 1)) / n);
+  // a stack for each kind of paper, side by side, a little uneven, as tall as it has papers, with a
+  // sticky note in the kind's colour on its top sheet (the top sheets are meshes of their own, which
+  // the tests sample)
+  const kinds = [...KIND_ORDER.filter(k => list.some(p => p.kind === k)), ...(list.some(p => !KIND_COLOURS[p.kind]) ? [null] : [])];
+  const n = Math.max(1, kinds.length);
+  const gap = 0.07;
+  const sw = Math.min(0.42, (W - 2 * t - gap * (n + 1)) / n);
   const stacks = [];
   const floor = 0.012 + t;
-  const coverMats = new Map();
-  list.forEach((paper, i) => {
+  kinds.forEach((kind, i) => {
+    const papersHere = list.filter(p => (kind ? p.kind === kind : !KIND_COLOURS[p.kind]));
     const used = n * sw + (n + 1) * gap;
     const x = -used / 2 + gap + sw / 2 + i * (sw + gap);
-    const h = 0.07 + 0.035 * ((i * 7) % 3);
-    const turn = 0.04 * (i % 2 ? 1 : -1);
-    box(paperMat, sw, h, D * 0.74, x, floor + h / 2, -0.02, [0, turn, 0]);
-    const colour = kindColour(paper);
-    if (!coverMats.has(colour)) coverMats.set(colour, new THREE.MeshStandardMaterial({ color: colour, roughness: 0.6, metalness: 0.0, name: 'inbox-cover' }));
-    const coverMat = coverMats.get(colour);
-    const cover = new THREE.Mesh(new THREE.BoxGeometry(sw * 1.01, 0.012, D * 0.75), coverMat);
-    cover.position.set(x, floor + h + 0.006, -0.02);
-    cover.rotation.y = turn;
-    cover.name = 'inbox-cover';
-    group.add(cover);
-    // the paper's first page lifts a little at the front, as on a real stack
-    box(coverMat, sw * 0.98, 0.012, 0.12, x, floor + h + 0.025, D * 0.3, [-0.25, 0, 0]);
-    stacks.push({ key: paper.key, kind: paper.kind || null, colour, mesh: cover });
+    const h = Math.min(H * 0.8, 0.035 + 0.009 * papersHere.length);
+    const turn = 0.05 * (i % 2 ? 1 : -1);
+    const sd = D * 0.62;
+    box(paperMat, sw, h, sd, x, floor + h / 2, -0.02, [0, turn, 0]);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(sw * 1.01, 0.006, sd * 1.01), paperMat);
+    top.position.set(x, floor + h + 0.003, -0.02);
+    top.rotation.y = turn;
+    top.name = 'inbox-cover';
+    group.add(top);
+    // the sticky note, in the kind's colour, with the kind written on it, stuck on at a slant
+    const colour = kind ? KIND_COLOURS[kind] : NEUTRAL_COLOUR;
+    const noteTex = noteTexture(kind ? KIND_NOTES[kind] : 'Papers', colour, papersHere.length);
+    const note = new THREE.Mesh(new THREE.PlaneGeometry(sw * 0.8, sw * 0.8),
+      new THREE.MeshStandardMaterial({ color: noteTex ? 0xffffff : colour, map: noteTex, roughness: 0.7, name: 'inbox-note' }));
+    note.rotation.set(-Math.PI / 2, 0, turn + 0.12 * (i % 2 ? -1 : 1));
+    note.position.set(x, floor + h + 0.008, 0.02);
+    note.name = 'inbox-note';
+    group.add(note);
+    stacks.push({ kind, colour, count: papersHere.length, keys: papersHere.map(p => p.key), mesh: top, note });
   });
   for (const [mat, geos] of parts) {
     const merged = new THREE.Mesh(mergeGeometries(geos, false), mat);
@@ -197,6 +233,7 @@ export function createPaperInbox(lab, { papers = null } = {}) {
 
   group.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
   group.userData.lab = lab;
+  group.userData.depth = D;
   group.userData.papers = stacks;
   group.userData.highlight = outline;
   group.userData.label = label;
@@ -207,7 +244,7 @@ export function createPaperInbox(lab, { papers = null } = {}) {
 
 /** The tooltip and the click of the tray, as a DiegeticController item (see shared/diegetic_ux.js). */
 export function paperInboxControl(inbox) {
-  const keys = inbox.userData.papers.map(p => p.key).join(' · ');
+  const keys = inbox.userData.papers.map(p => `${p.count} ${p.kind ? KIND_NOTES[p.kind].toLowerCase() : 'papers'}`).join(' · ');
   return {
     object: inbox,
     highlightRing: inbox.userData.highlight,

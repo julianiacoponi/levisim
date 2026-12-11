@@ -61,7 +61,7 @@ export function makeCollapsible(section, head, papers = null) {
   head.tabIndex = 0;
   if (papers && papers.length) {
     const ys = papers.map(paperYear).filter(Boolean);
-    const span = ys.length ? (Math.min(...ys) === Math.max(...ys) ? `${ys[0]}` : `${Math.min(...ys)}–${Math.max(...ys)}`) : '';
+    const span = ys.length ? (Math.min(...ys) === Math.max(...ys) ? `${ys[0]}` : `${Math.max(...ys)}–${Math.min(...ys)}`) : '';
     head.append(el('span', 'papers-fold-count', `${papers.length} · ${span}`));
   }
   head.append(el('span', 'papers-fold-caret', '▾'));

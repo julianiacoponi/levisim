@@ -65,10 +65,10 @@ export const VACUUM_FEEDTHROUGH = {
  * and its journeys, hides none of them from the bench camera and is hidden by none
  * (tests/test_web_room_inbox.py).
  */
-export const PAPERS_TRAY_ON_TABLE = { x: 6.75, z: 4.36, scale: 2.13, yaw: 0 };
+export const PAPERS_TRAY_ON_TABLE = { x: 6.75, z: 4.23, scale: 2.13, yaw: 0 };
 
 /** Labs whose tray stands elsewhere (none at present: the corner is clear in all six). */
-export const PAPERS_TRAY_LAB_PLACES = {};
+export const PAPERS_TRAY_LAB_PLACES = { free_space_tweezer: { x: 6.75, z: 4.36, scale: 2.13, yaw: 0, depth: 0.62 } };
 
 /** The tray's place in `lab` (the common place unless the lab has its own). */
 export function papersTrayPlace(lab) {
@@ -930,8 +930,9 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
 
     // the PAPERS tray: on the optical table, not in the room's group, since it is a prop of the
     // bench (buildDarkroomBackdrop adds it to the bench's group); the Go to menu flies to it
-    const inbox = createPaperInbox(lab);
     const trayPlace = papersTrayPlace(lab);
+    // (the tray is shallower where a deeper one would hide part of the experiment from the bench)
+    const inbox = createPaperInbox(lab, { depth: trayPlace.depth });
     placePapersTray(inbox, trayPlace);
     group.userData.paperInbox = inbox;
     registerPlace({ id: 'papers', label: 'Papers tray', order: 40, run: () => openPapers(), view: papersTrayView(trayPlace) });

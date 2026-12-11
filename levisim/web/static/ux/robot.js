@@ -1017,6 +1017,7 @@ export function attach(lab) {
     state.raf = 0;
     const t = now();
     if (shelf) shelf.userData.tick(t);
+    if (select.open) renderLivePortraits();
     const robot = state.robot;
     if (robot) {
       if (state.travel) travelFrame(t);
@@ -1190,20 +1191,24 @@ export function attach(lab) {
     menu.classList.remove('dragging');
     if (moved) highlight(Math.round(select.rot));   // (the click that ends a drag is ignored; the next press clears it)
   });
-  /** Portraits of the robots for the turntable, rendered once from the dock's own models. */
+  /**
+   * The robots on the turntable are their own models, live: each frame the select is open, every
+   * robot sits for a moment in a small studio of its own (lights in its colour, a camera framed on
+   * it), moving as it does in the hangar, the picked one showing off; the picture goes to its card,
+   * and the robot goes straight back. Without WebGL, each robot's emblem stands in.
+   */
   function renderPortraits() {
-    if (select.portraits || !shelf || typeof document === 'undefined') return;
-    select.portraits = true;
-    let renderer = null;
+    if (select.studio || !shelf || typeof document === 'undefined') return;
+    select.studio = { shots: [], frame: 0 };
     try {
       const canvas = document.createElement('canvas');
       if (!canvas.getContext || typeof THREE.WebGLRenderer !== 'function') throw new Error('no WebGL');
-      renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
       renderer.setPixelRatio(1);
       renderer.setSize(375, 450, false);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      const camera = new THREE.PerspectiveCamera(26, 375 / 450, 0.05, 60);
+      select.studio.renderer = renderer;
       for (const [i, slotLab] of DOCK_LABS.entries()) {
         const slot = shelf.userData.slots[slotLab];
         if (!slot || !slot.robot) continue;
@@ -1216,36 +1221,34 @@ export function attach(lab) {
         const rim = new THREE.DirectionalLight(accent, 2.2);
         rim.position.set(-3, 2, -4);
         scene.add(rim);
-        // the robot itself sits for its portrait (its userData is not cloneable) and goes straight back
-        const bot = slot.robot;
-        const home = { parent: bot.parent, pos: bot.position.clone(), rot: bot.rotation.clone(), scale: bot.scale.clone(), visible: bot.visible };
-        bot.position.set(0, 0, 0);
-        bot.rotation.set(0, 0.35, 0);
-        bot.scale.setScalar(1);
-        bot.visible = true;
-        scene.add(bot);
-        bot.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(bot);
-        const c = box.getCenter(new THREE.Vector3());
-        const size = box.getSize(new THREE.Vector3());
-        const h = Math.max(size.y, size.x * 450 / 375) * 1.12;
-        const dist = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-        camera.position.set(c.x, c.y + 0.08 * h, c.z + dist);
-        camera.lookAt(c);
-        try { renderer.render(scene, camera); } finally {
-          scene.remove(bot);
-          if (home.parent) home.parent.add(bot);
-          bot.position.copy(home.pos); bot.rotation.copy(home.rot); bot.scale.copy(home.scale); bot.visible = home.visible;
-          bot.updateMatrixWorld(true);
-        }
-        const img = document.createElement('img');
-        img.alt = '';
-        img.src = canvas.toDataURL('image/png');
-        select.cards[i].portrait.appendChild(img);
+        const holder = new THREE.Group();
+        holder.rotation.y = 0.35;
+        scene.add(holder);
+        const camera = new THREE.PerspectiveCamera(26, 375 / 450, 0.05, 60);
+        // framed once, on the robot at rest
+        const shot = { slot, scene, holder, camera, ctx: null };
+        sit(shot, (bot) => {
+          bot.position.set(0, 0, 0);
+          bot.rotation.set(0, 0, 0);
+          holder.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(bot);
+          const c = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+          const h = Math.max(size.y * 1.12, size.x * 450 / 375) * 1.15;
+          const dist = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+          camera.position.set(c.x, c.y + 0.1 * h, c.z + dist);
+          camera.lookAt(c);
+        });
+        const cv = document.createElement('canvas');
+        cv.width = 375; cv.height = 450;
+        shot.ctx = cv.getContext('2d');
+        select.cards[i].portrait.appendChild(cv);
         select.cards[i].classList.add('has-portrait');
+        select.studio.shots.push(shot);
       }
+      renderLivePortraits(true);
     } catch (e) {
-      // no WebGL here: each robot's emblem stands in for its portrait
+      select.studio.shots = [];
       for (const [i, slotLab] of DOCK_LABS.entries()) {
         const cv = document.createElement('canvas');
         if (!cv.getContext) continue;
@@ -1256,10 +1259,41 @@ export function attach(lab) {
         drawBotEmblem(ctx, slotLab, 90);
         select.cards[i].portrait.appendChild(cv);
       }
-    } finally {
-      if (renderer) { renderer.dispose(); if (renderer.forceContextLoss) renderer.forceContextLoss(); }
     }
   }
+
+  /** Puts a robot in a studio's holder for `fn`, keeping its own hop and turn, then puts it back. */
+  function sit(shot, fn) {
+    const bot = shot.slot.robot;
+    const home = { parent: bot.parent, pos: bot.position.clone(), rot: bot.rotation.clone(), scale: bot.scale.clone(), visible: bot.visible };
+    const docked = shot.slot.docked;
+    bot.position.set(0, docked ? home.pos.y : 0, 0);
+    bot.rotation.set(0, docked ? home.rot.y : 0, 0);
+    bot.scale.setScalar(1);
+    bot.visible = true;
+    shot.holder.add(bot);
+    try { fn(bot); } finally {
+      shot.holder.remove(bot);
+      if (home.parent) home.parent.add(bot);
+      bot.position.copy(home.pos); bot.rotation.copy(home.rot); bot.scale.copy(home.scale); bot.visible = home.visible;
+      bot.updateMatrixWorld(true);
+    }
+  }
+
+  /** Renders the live robots onto their cards (every other frame, as they move at their own pace). */
+  function renderLivePortraits(now = false) {
+    const studio = select.studio;
+    if (!studio || !studio.renderer || !studio.shots.length) return;
+    studio.frame += 1;
+    if (!now && studio.frame % 2) return;
+    const r = studio.renderer;
+    for (const shot of studio.shots) {
+      sit(shot, () => { shot.holder.updateMatrixWorld(true); r.render(shot.scene, shot.camera); });
+      shot.ctx.clearRect(0, 0, 375, 450);
+      shot.ctx.drawImage(r.domElement, 0, 0);
+    }
+  }
+
 
   /** What Enter does for the highlighted robot: { kind: 'call' | 'visit', label, href? } */
   function selectTarget(index = select.index) {
@@ -1351,8 +1385,9 @@ export function attach(lab) {
 
   if (shelf) {
     const diegetic = sceneApp.diegetic;
-    // only the levibots sign and the robots take a click: the cabinet and its shelves do not
-    const frameObj = shelf.userData.sign || shelf.userData.frame;
+    // the whole hangar (its frame, bays and sign) takes a click to the character select; a robot on
+    // it is registered after it, so a click on a robot is the robot's
+    const frameObj = shelf.userData.frame || shelf.userData.sign;
     if (frameObj && diegetic && typeof diegetic.register === 'function') {
       diegetic.register({
         object: frameObj,

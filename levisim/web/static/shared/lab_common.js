@@ -306,10 +306,22 @@ export function installStatusWindows(sceneApp) {
   }
   out.status = out.stability = out.telemetry = win;
 
+  // where the physics is computed is shown on the telemetry screens (this window and the sign), not
+  // in the toolbar
+  const badge = document.getElementById('engine-badge');
+  if (badge) {
+    const row = document.createElement('div');
+    row.className = 'status-engine';
+    row.appendChild(badge);
+    screen.append(row);
+  }
+  const engineRow = () => (badge ? [{ k: 'Physics', v: badge.textContent.replace(/^Physics:\s*/, ''), tone: badge.classList.contains('python') ? 'good' : '' }] : []);
+
   // the telemetry screen under the warning sign follows the readouts, whether the window is open or not
   if (sign && telemetryBox && typeof sign.userData.setTelemetry === 'function') {
-    const push = () => sign.userData.setTelemetry(readTelemetryRows(telemetryBox));
+    const push = () => sign.userData.setTelemetry([...readTelemetryRows(telemetryBox), ...engineRow()]);
     push();
+    if (badge && typeof MutationObserver !== 'undefined') new MutationObserver(() => push()).observe(badge, { childList: true, characterData: true, subtree: true, attributes: true });
     if (typeof MutationObserver !== 'undefined') {
       let queued = false;
       new MutationObserver(() => {
@@ -400,16 +412,46 @@ export function registeredPlaces() {
   const list = (typeof window !== 'undefined' && Array.isArray(window.levisimPlaces)) ? window.levisimPlaces : [];
   const byId = new Map();
   for (const p of list) if (p && p.id && p.label) byId.set(p.id, p);
+  // the section of the Go to menu of each place that does not say its own (see GOTO_SECTIONS)
+  const sections = {
+    'trap-top': 'experiment', schematic: 'experiment',
+    'stability-sign': 'room', papers: 'room', trophies: 'room', whiteboard: 'room',
+    overview: 'lab', levibots: 'lab',
+  };
   return Array.from(byId.values())
     .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
     .map(p => ({
       label: p.label,
+      section: p.section || sections[p.id] || 'room',
       run: () => {
         const d = chromeScene && chromeScene.diegetic;
         if (p.view && d && typeof d.flyTo === 'function') d.flyTo(p.view.pos, p.view.target, 680);
         if (typeof p.run === 'function') p.run();
       },
     }));
+}
+
+/**
+ * The sections of the Go to menu, in order, and the section of each place that does not say its own:
+ * the experiment (views of it, and its schematic), the room around it, and the lab as a whole.
+ */
+export const GOTO_SECTIONS = [
+  ['experiment', 'The experiment'],
+  ['room', 'Around the room'],
+  ['lab', 'The lab and the levibots'],
+];
+
+/** The Go to menu's items in its sections, each section headed by its name. */
+export function gotoItems(cameraItems, places) {
+  const all = [...cameraItems.map(it => ({ ...it, section: 'experiment' })), ...places];
+  const out = [];
+  for (const [id, name] of GOTO_SECTIONS) {
+    const items = all.filter(it => (it.section || 'room') === id);
+    if (!items.length) continue;
+    out.push({ header: name });
+    out.push(...items);
+  }
+  return out;
 }
 
 /** Adds a place to the Go to menu (see registeredPlaces). */
@@ -435,6 +477,13 @@ function menuButton({ id, html, title, items }) {
   const open = () => {
     menu.textContent = '';
     for (const it of items()) {
+      if (it.header) {
+        const h = document.createElement('div');
+        h.className = 'tb-menu-header';
+        h.textContent = it.header;
+        menu.append(h);
+        continue;
+      }
       const a = document.createElement('button');
       a.type = 'button';
       a.className = 'lab-nav-item tb-menu-item' + (it.active ? ' current' : '');
@@ -508,10 +557,10 @@ export function consolidateToolbar(root = document) {
       id: 'btn-goto',
       html: `${ICON.pin}<span>Go to ▾</span>`,
       title: 'Look at a part of the experiment, or go to something you can click in the room',
-      items: () => [
-        ...places.map(b => ({ label: b.textContent.trim(), active: b.classList.contains('active'), run: () => b.click() })),
-        ...registeredPlaces(),
-      ],
+      items: () => gotoItems(
+        places.map(b => ({ label: b.textContent.trim(), active: b.classList.contains('active'), run: () => b.click() })),
+        registeredPlaces(),
+      ),
     }));
   }
   const selChamber = document.getElementById('sel-chamber');
@@ -532,6 +581,18 @@ export function consolidateToolbar(root = document) {
     selChamber.addEventListener('change', () => { chamberBtn.title = `Vacuum chamber: ${short(label())}`; });
     added.push(chamberBtn);
   }
+  // the levibots hangar has a button of its own, where the schematic's was (the schematic opens from
+  // the sticker on the table, or Go to ▸ Schematic sticker)
+  const hangar = document.createElement('button');
+  hangar.type = 'button';
+  hangar.id = 'btn-hangar';
+  hangar.className = 'pill-btn';
+  hangar.textContent = 'levibots hangar';
+  hangar.title = 'Go to the levibots hangar and pick a robot';
+  hangar.addEventListener('click', () => window.dispatchEvent(new CustomEvent('levisim:open-robot-dock')));
+  const schem = document.getElementById('btn-schematic');
+  if (schem) { schem.after(hangar); hidden.appendChild(schem); }
+  else added.push(hangar);
   if (anchor) for (const b of added) anchor.before(b);
   for (const b of cams) hidden.appendChild(b);
   if (selChamber) hidden.appendChild(selChamber);
@@ -628,7 +689,7 @@ export function installReferences(lab = currentLabKey(), papers = null) {
 }
 
 const TOOLBAR_ZONES = [
-  ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, #btn-reset-view, #btn-goto, #btn-chamber, [data-cam], #sel-chamber, #btn-schematic')],
+  ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, #btn-reset-view, #btn-goto, #btn-chamber, [data-cam], #sel-chamber, #btn-schematic, #btn-hangar')],
   ['zone-status', '', (el) => el.matches('#stability-pill, #engine-badge')],
   ['zone-plots', '', (el) => el.matches('#btn-plots, #btn-traces, #sel-theme, #btn-mon-power, #btn-spectrogram, #btn-popout')],
   ['zone-controls', '', (el) => el.matches('#btn-drawer')],
@@ -660,14 +721,6 @@ export function groupToolbarByZone(root = document) {
       }
       clusters[cls].box.appendChild(el);
     }
-  }
-  // where the physics is computed gets an island of its own, between the title's and the panels'
-  const badge = document.getElementById('engine-badge');
-  if (badge && groups.length > 1) {
-    const island = document.createElement('div');
-    island.className = 'topbar-group topbar-physics';
-    island.appendChild(badge);
-    groups[0].after(island);
   }
 }
 

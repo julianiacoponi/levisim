@@ -93,11 +93,13 @@
           <div class="ctrl-head"><span class="ctrl-label">Standing-Wave Phase &Phi;</span><span id="val-phi-sw" class="ctrl-val">0.500&pi; (node)</span></div>
           <input id="sl-phi-sw" type="range" min="0.04" max="0.50" step="0.002" value="0.50" />
         </div>
-        <div class="ctrl">
+        <!-- the polarisation and the second tweezer's phase are set per tweezer below; these two stay,
+             hidden, for the missions and the Compare tool, and follow the per-tweezer controls -->
+        <div class="ctrl ctrl-linked" hidden>
           <div class="ctrl-head"><span class="ctrl-label">Polarisation Angle &theta;</span><span id="val-theta-tw" class="ctrl-val">45.0&deg;</span></div>
           <input id="sl-theta-tw" type="range" min="5" max="85" step="0.5" value="45" />
         </div>
-        <div class="ctrl">
+        <div class="ctrl ctrl-linked" hidden>
           <div class="ctrl-head"><span class="ctrl-label">2nd Tweezer Phase &phi;<sub>2</sub></span><span id="val-phi2" class="ctrl-val">30.0&deg;</span></div>
           <input id="sl-phi2" type="range" min="0" max="180" step="0.5" value="30" />
         </div>
@@ -115,7 +117,7 @@
         </div>
         <div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
           <div class="section-title" style="margin-bottom:6px">
-            <span>Per-Tweezer Phase (&phi;<sub>n</sub>) &amp; Polarisation (&theta;<sub>n</sub>)</span>
+            <span>Phase (&phi;<sub>n</sub>) &amp; Polarisation (&theta;<sub>n</sub>) of Each Tweezer</span>
           </div>
           <div id="per-tweezer-controls" style="display:flex;flex-direction:column;gap:6px;"></div>
         </div>

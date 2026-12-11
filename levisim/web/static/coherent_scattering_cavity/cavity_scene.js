@@ -822,6 +822,26 @@ export class CoherentScatteringCavityScene {
       });
       lens.visible = k > 0.05;   // looking straight down, the lens is not drawn at all
     }
+    // looking down through the porthole, a dark disc under the trap (as a beam dump plate would be)
+    // gives the arrows and the angles something to stand out against, instead of the bright floor
+    if (!this._topBackdrop) {
+      const r = 2.05;   // the chamber's inside
+      this._topBackdrop = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: 0x05080d, transparent: true, opacity: 0, depthWrite: false }));
+      this._topBackdrop.rotation.x = -Math.PI / 2;
+      this._topBackdrop.position.set(CAV_X, CAV_Y - 0.3, CAV_Z);
+      this._topBackdrop.name = 'top-view-backdrop';
+      this._topBackdrop.renderOrder = -1;
+      this.scene.add(this._topBackdrop);
+    }
+    const dark = Math.min(1, Math.max(0, (0.6 - k) / 0.5));
+    this._topBackdrop.material.opacity = 0.93 * dark;
+    this._topBackdrop.visible = dark > 0.01 && this.showModeVectors !== false;
+    // and the porthole's glass, which would veil the view, is left out while looking straight down
+    if (!this._portholeGlass) {
+      this._portholeGlass = [];
+      this.chamber.traverse((o) => { if (o.name === 'chamber-porthole' || o.name === 'chamber-top-window') this._portholeGlass.push(o); });
+    }
+    for (const o of this._portholeGlass) o.visible = dark < 0.5;
     return k;
   }
 
