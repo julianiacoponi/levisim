@@ -107,6 +107,22 @@ class Poly {
   }
 
   at(x, y, z) {
+    if (x === 0 && z === 0) {
+      // on the vertical axis only the pure powers of y are left: a dense polynomial, kept and
+      // evaluated by Horner's rule (the equilibrium search and the margin scan stay on this axis)
+      if (!this.axisCoefficients) {
+        const coefficients = [];
+        for (const [key, c] of this.terms) {
+          const [i, j, k] = key.split(',').map(Number);
+          if (i === 0 && k === 0) coefficients[j] = (coefficients[j] || 0.0) + c;
+        }
+        for (let j = 0; j < coefficients.length; j++) coefficients[j] = coefficients[j] || 0.0;
+        this.axisCoefficients = coefficients;
+      }
+      let value = 0.0;
+      for (let j = this.axisCoefficients.length - 1; j >= 0; j--) value = value * y + this.axisCoefficients[j];
+      return value;
+    }
     let sum = 0.0;
     for (const [key, c] of this.terms) {
       const [i, j, k] = key.split(',').map(Number);

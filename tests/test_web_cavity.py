@@ -4,8 +4,8 @@ Tests for the coherent-scattering cavity Three.js web interface and backend API.
 Verifies that:
   - the standalone JavaScript LAM + complex Hessenberg QR engine (`cavity_physics.js`)
     agrees with Python `MultiTrap(QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL)`
-    across 1x2 (PRR 5 node & cancellation point), 2x2 (Quickstart stable & unstable),
-    and 8x2 (PRR 8 equal-spacing mechanical mode comb);
+    across 1x2 (Pontin 2023 node & cancellation point), 2x2 (Quickstart stable & unstable),
+    and 8x2 (Iacoponi 2026 equal-spacing mechanical mode comb);
   - linear stability (`is_stable`, `max_growth_rate`) matches `MultiTrap.drift_eigenvalues`;
   - the `/api/cavity/spectra` HTTP dispatch route validates inputs and returns exact spectra.
 """
@@ -125,7 +125,7 @@ def test_prr5_cross_spectrum_flips_sign_across_cancellation_point():
     node_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.35, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
     anti_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.15, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
 
-    # Dominant peak near y1 (~135 kHz) flips sign across the PRR 5 cancellation point Φc ≈ 0.248π
+    # Dominant peak near y1 (~135 kHz) flips sign across the Pontin 2023 cancellation point Φc ≈ 0.248π
     idx_y = int(np.argmin(np.abs(np.asarray(node_side['f_kHz']) - 135.0)))
     band = slice(max(0, idx_y - 10), min(120, idx_y + 10))
     peak_node = node_side['S_x1y1_re'][band][int(np.argmax(np.abs(node_side['S_x1y1_re'][band])))]
@@ -243,3 +243,59 @@ def test_cavity_js_photon_recoil_nonzero_at_zero_gas_pressure():
     assert np.all(np.isfinite(with_rec['S_hh']))
     assert np.all(np.isfinite(with_rec['S_pos']['x1']))
     assert max(with_rec['S_pos']['x1']) > max(no_rec['S_pos']['x1'])
+
+
+def test_focus_arrows_have_labels_and_twist_arcs():
+    """The mode-orientation arrows at the focus carry floating labels, and two arcs (with their
+    true angles) mark the dynamic and static twists of the mode axis from the tweezer's x axis"""
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('coherent_scattering_cavity', r"""
+    const tel = { dyn_angle_deg: -1.14, cs_angle_deg: -4.36, mode_angle_deg: -5.5, is_stable: true };
+    const turn = (t) => { app.vecDyn.rotation.y = 3 * t.dyn_angle_deg * Math.PI / 180; app.vecCs.rotation.y = 3 * t.cs_angle_deg * Math.PI / 180;
+      app.vecNet.rotation.y = 3 * t.mode_angle_deg * Math.PI / 180; app._layoutModeLabels(0, t); };
+    turn(tel);
+    out.tips = Object.fromEntries(Object.entries(app.modeLabels).map(([k, l]) => [k, l.userData.text]));
+    out.arcText = Object.fromEntries(Object.entries(app.modeArcLabels).map(([k, l]) => [k, l.userData.text]));
+    out.arcVisible = Object.fromEntries(Object.entries(app.modeArcs).map(([k, a]) => [k, a.visible]));
+    out.inGroup = [...Object.values(app.modeLabels), ...Object.values(app.modeArcs)].every(o => o.parent === app.modeVecGroup);
+    // at the node there is no static twist, and its arc hides
+    turn({ ...tel, cs_angle_deg: 0 });
+    out.csAtNode = app.modeArcs.cs.visible;
+    // the labels keep apart seen from above (in the plane of the arrows)
+    turn(tel);
+    const ls = [...Object.values(app.modeLabels), ...Object.values(app.modeArcLabels)].map(l => l.position);
+    let gap = Infinity;
+    for (let i = 0; i < ls.length; i++) for (let j = i + 1; j < ls.length; j++) gap = Math.min(gap, Math.hypot(ls[i].x - ls[j].x, ls[i].z - ls[j].z));
+    out.minGap = gap;
+    """)
+    assert out['inGroup']
+    assert out['tips']['net'] == 'mode axis' and out['tips']['dyn'].startswith('Θ_dyn') and out['tips']['cs'].startswith('Θ_CS')
+    assert out['arcText'] == {'dyn': 'Θ_dyn = −1.14°', 'cs': 'Θ_CS = −4.36°'}
+    assert out['arcVisible'] == {'dyn': True, 'cs': True} and out['csAtNode'] is False
+    assert out['minGap'] >= 0.15, out['minGap']
+
+
+def test_top_lens_fades_from_above_and_angles_follow_the_number_of_traps():
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('coherent_scattering_cavity', r"""
+    app._rebuildParticleArray(1);
+    const look = (pos, tgt) => { app.camera.position.set(...pos); app.camera.lookAt(new THREE.Vector3(...tgt)); app.camera.updateMatrixWorld(); return app._fadeTopLens(); };
+    out.bench = look([0.69, 9.94, 22.4], [0.4, 1.75, -0.8]);
+    out.benchVisible = app.firstTopLens.visible;
+    out.above = look([-1.63, 6.48, 1.4], [-1.65, 1.88, 0.85]);
+    out.aboveVisible = app.firstTopLens.visible;
+    // shared materials are not touched: the other tweezers' lenses stay opaque
+    out.sharedOpacity = app.mats.anodized ? app.mats.anodized.opacity : 1;
+    out.places = typeof app.flyToTrapTop === 'function';
+    """)
+    assert out['bench'] == 1 and out['benchVisible']
+    assert out['above'] < 0.1 and not out['aboveVisible']
+    assert out['sharedOpacity'] == 1 and out['places']
+    app = (STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_scene.js').read_text(encoding='utf-8')
+    assert 'this.setShowModeVectors(params.num_traps === 1);' in app
+    js = (STATIC_DIR / 'coherent_scattering_cavity' / 'app.js').read_text(encoding='utf-8')
+    assert "label: 'Above the first trap'" in js and 'onModeVectorsDefault' in js

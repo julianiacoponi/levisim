@@ -1,6 +1,6 @@
 """Tests for shared levisim-web features: mobile UX, light/dark themes, Arial xmgrace, spectrogram,
-3D caution warning sign, clickable bench schematic sticker, data-ranged plot axes, and the plot
-workspace (tabs, free choice of plots, pop-out windows)."""
+3D caution warning sign, clickable bench schematic sticker, data-ranged plot axes, the plot
+workspace (tabs, free choice of plots, pop-out windows), and the furnished lab room around the table."""
 
 from pathlib import Path
 import json
@@ -216,10 +216,11 @@ def test_schematic_sticker_sits_in_front_with_the_warning_sign_behind_it(lab):
     assert "from '../shared/schematics.js'" in scene
     bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
     layout = bench.split('export function frontRightPropLayout(')[1].split('\n}\n')[0]
-    # right of the table centre, at the front edge, and the sign further back at the same x
+    # right of the table centre, at the front edge, and the sign just behind it, at twice its old size
     assert 'centreX = 2.7' in layout
     assert 'tableDepth / 2 - stickerDepth / 2' in layout
-    assert 'z - stickerDepth / 2 - 0.50' in layout
+    assert 'z - stickerDepth / 2 - 0.30 - 0.36' in layout
+    assert 'export const SIGN_SCALE = 2.0;' in bench
 
 
 def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
@@ -230,13 +231,257 @@ def test_bench_view_is_centred_and_fitted_to_the_area_the_drawer_leaves_free():
     assert 'sceneApp.camera.zoom = Math.min(1, Math.max(MIN_VIEW_ZOOM, freeAspect / FREE_ASPECT));' in source
 
 
-def test_schematics_are_original_drawings_of_all_benches():
+def test_schematics_use_levisims_own_icons_and_show_no_live_values():
+    """The bench sheets draw levisim's own icons (no third-party artwork) and no parameter values"""
     text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
-    for name in ('drawTweezerSchematic', 'drawCavitySchematic', 'drawPaulSchematic', 'drawMagneticSchematic',
-                 'drawTwoToneSchematic', 'drawDarkFocusSchematic', 'drawStickerSheet'):
-        assert f'export function {name}(' in text
-    # no third-party artwork is bundled (ComponentLibrary is CC BY-NC, which does not fit the GPL)
-    assert not list(STATIC_DIR.rglob('*.svg')) or all(p.name.startswith(('favicon', 'levisim')) for p in STATIC_DIR.rglob('*.svg'))
+    for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic',
+                 'drawDarkFocusSchematic'):
+        # these sheets take no state: they show the layout, not values that would not follow the controls
+        assert f'export function {name}(ctx) {{' in text
+    # the cavity sheet takes the number of trapped particles, which changes its layout, and nothing else
+    assert "export function drawCavitySchematic(ctx, W = 1024, H = 640, { num_traps = 2 } = {}) {" in text
+    assert 'export function drawStickerSheet(ctx, W, H, title) {' in text
+    benches = text.split('export function drawTweezerSchematic(')[1]
+    assert 'info' not in benches
+    cavity = benches.split('export function drawCavitySchematic(')[1].split('\nexport function ')[0]
+    others = benches.replace(cavity, '')
+    assert '${' not in others
+    assert cavity.count('${') == 1 and '`${lay.n} tweezers`' in cavity
+    # no ComponentLibrary artwork, licence or credit is shipped
+    assert not (STATIC_DIR / 'shared' / 'componentlibrary').exists()
+    icons = (STATIC_DIR / 'shared' / 'component_icons.js').read_text(encoding='utf-8')
+    drawn = (STATIC_DIR / 'shared' / 'optics_icons.js').read_text(encoding='utf-8')
+    for source in (text, icons, drawn):
+        assert 'ComponentLibrary' not in source and '.png' not in source
+    # the sticker is printed paper lit by the room, without a glow of its own, and is redrawn only
+    # when its layout changes
+    bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
+    sticker = bench.split('export function createBenchSticker(')[1].split('\n}\n')[0]
+    assert 'emissive:' not in sticker and 'emissiveIntensity' not in sticker
+    assert 'if (key === layoutKey) return;' in sticker
+    assert "new CustomEvent('levisim:schematic-redrawn')" in sticker
+    common = (STATIC_DIR / 'shared' / 'lab_common.js').read_text(encoding='utf-8')
+    assert "document.addEventListener('levisim:schematic-redrawn', refreshSchematicPopout);" in common
+    scene = (STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_scene.js').read_text(encoding='utf-8')
+    assert 'layoutOf: (state) => state.num_traps,' in scene
+    assert 'this.benchSticker.userData.redraw({ num_traps: params.num_traps });' in scene
     if shutil.which('node') is not None:
-        res = subprocess.run(['node', '--check', str(STATIC_DIR / 'shared' / 'schematics.js')], capture_output=True, text=True)
-        assert res.returncode == 0, res.stderr
+        for name in ('schematics.js', 'component_icons.js', 'optics_icons.js'):
+            res = subprocess.run(['node', '--check', str(STATIC_DIR / 'shared' / name)], capture_output=True, text=True)
+            assert res.returncode == 0, res.stderr
+
+
+_DRAW_ALL_SHEETS = """
+import * as sch from './schematics.js';
+// a canvas context that draws nothing and counts the beams (strokes of 4 px or more in a beam colour)
+const BEAMS = new Set(['#e0001b', '#ff7a00', '#0ea5e9', '#12a150', '#1f6fe0', '#8a2be2']);
+function mockContext(counter) {
+  const state = { strokeStyle: '#000', lineWidth: 1 };
+  const gradient = { addColorStop() {} };
+  return new Proxy(state, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (prop === 'measureText') return (s) => ({ width: 10 * String(s).length });
+      if (prop.startsWith('create')) return () => gradient;
+      if (prop === 'stroke') return () => { if (BEAMS.has(String(target.strokeStyle)) && target.lineWidth >= 4) counter.beams += 1; };
+      return () => {};
+    },
+    set(target, prop, value) { target[prop] = value; return true; },
+  });
+}
+const out = {};
+for (const name of ['drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic']) {
+  const c = { beams: 0 };
+  const ctx = mockContext(c);
+  sch.drawStickerSheet(ctx, 1024, 640, 'T');
+  sch[name](ctx, 1024, 640);
+  out[name] = c.beams;
+}
+out.cavity = [];
+out.layout = [];
+for (let n = 1; n <= 8; n++) {
+  const c = { beams: 0 };
+  sch.drawCavitySchematic(mockContext(c), 1024, 640, { num_traps: n });
+  out.cavity.push(c.beams);
+  const lay = sch.cavityArrayLayout(n);
+  out.layout.push([lay.n, lay.offsets.length, Math.max(...lay.offsets.map(Math.abs))]);
+}
+console.log(JSON.stringify(out));
+"""
+
+
+def test_cavity_sheet_draws_one_tweezer_beam_and_particle_per_trap(tmp_path):
+    """The cavity sheet's tweezer array has one beam per trapped particle for N = 1..8, within the cavity"""
+    if shutil.which('node') is None:
+        pytest.skip('node is not installed')
+    for name in ('schematics.js', 'component_icons.js', 'optics_icons.js'):
+        shutil.copy(STATIC_DIR / 'shared' / name, tmp_path / name)
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'draw_all.js').write_text(_DRAW_ALL_SHEETS, encoding='utf-8')
+    res = subprocess.run(['node', 'draw_all.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    # the other sheets draw their beams too
+    assert all(out[name] > 0 for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic',
+                                          'drawTwoToneSchematic'))
+    # three beams that do not depend on N (cavity output, detector y, local oscillator) plus one per tweezer
+    assert out['cavity'] == [3 + n for n in range(1, 9)]
+    for n, (laid_out, beams, half_span) in enumerate(out['layout'], start=1):
+        assert laid_out == n and beams == n
+        # all particles sit between the cavity mirrors (±100 px of the sheet around the cavity centre)
+        assert half_span <= 80
+
+
+@pytest.mark.parametrize('lab', ['paul_trap', 'magnetic_trap', 'two_tone_entanglement'])
+def test_every_beam_starts_at_a_laser_head(lab):
+    scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+    assert 'createLaserHeadAt(this.mats, ' in scene
+
+
+def test_table_stands_on_legs_in_a_room_with_a_floor():
+    bench = (STATIC_DIR / 'shared' / 'optics_bench.js').read_text(encoding='utf-8')
+    assert 'export const FLOOR_Y = -4.2;' in bench and 'mesh.userData.legs = legs;' in bench
+    room = (STATIC_DIR / 'shared' / 'optics_materials.js').read_text(encoding='utf-8')
+    assert 'const floorY = -4.2;' in room and 'sideWall' in room
+
+
+@pytest.mark.parametrize('lab', ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap',
+                                 'two_tone_entanglement'])
+def test_monitor_is_half_as_large_again(lab):
+    scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+    monitor = scene.split('new SpectrumMonitor(this.mats, {')[1].split('});')[0]
+    assert 'width: 7.28' in monitor and 'height: 4.68' in monitor
+
+
+def test_toolbar_and_panels_have_colour_zones():
+    css = (STATIC_DIR / 'shared' / 'lab_ui.css').read_text(encoding='utf-8')
+    for zone in ('controls', 'plots', 'ux', 'view'):
+        assert f'--zone-{zone}:' in css
+    common = (STATIC_DIR / 'shared' / 'lab_common.js').read_text(encoding='utf-8')
+    assert 'export function groupToolbarByZone(' in common and 'groupToolbarByZone();' in common
+
+
+def test_every_lab_is_furnished_by_the_shared_lab_room():
+    """All labs build the same room: buildDarkroomBackdrop adds shared/lab_room.js and themes it"""
+    room = (STATIC_DIR / 'shared' / 'lab_room.js').read_text(encoding='utf-8')
+    for name in ('export function buildLabSurroundings(', 'export const ROOM_TRIANGLE_BUDGET',
+                 'export const ROOM_KEEP_CLEAR', 'group.userData.applyTheme = (mode) =>'):
+        assert name in room, name
+    # merged per material, no shadows, small canvases
+    assert 'mergeGeometries(geos, false)' in room
+    assert 'o.castShadow = false; o.receiveShadow = false;' in room
+    for w, h in re.findall(r'makeCanvas\((\d+), (\d+)\)', room):
+        assert int(w) * int(h) <= 512 * 256
+    materials = (STATIC_DIR / 'shared' / 'optics_materials.js').read_text(encoding='utf-8')
+    backdrop = materials.split('export function buildDarkroomBackdrop(')[1].split('\n}\n')[0]
+    assert "import { buildLabSurroundings, installRoomHooks } from './lab_room.js';" in materials
+    assert 'installRoomHooks(scene, surroundings);' in backdrop
+    assert 'const surroundings = buildLabSurroundings();' in backdrop
+    assert 'surroundings.userData.applyTheme(mode);' in backdrop
+    for lab in LABS:
+        scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+        assert 'this.backdrop = buildDarkroomBackdrop(this.scene);' in scene, lab
+
+
+def _three_dir():
+    """The `three` npm package: LEVISIM_THREE_DIR (as for the offline server), or ./node_modules"""
+    import os
+    for candidate in (os.environ.get('LEVISIM_THREE_DIR'), Path(__file__).resolve().parents[1] / 'node_modules' / 'three'):
+        if candidate and (Path(candidate) / 'build' / 'three.module.js').exists():
+            return Path(candidate)
+    return None
+
+
+def _bookmarks(lab):
+    scene = next((STATIC_DIR / lab).glob('*_scene.js')).read_text(encoding='utf-8')
+    block = re.search(r'_BOOKMARKS = \{(.*?)\n\};', scene, flags=re.S).group(1)
+    views = {}
+    for name, pos, target in re.findall(r'(\w+):\s*\{\s*pos:\s*\[([^\]]+)\],\s*target:\s*\[([^\]]+)\]', block):
+        views[name] = ([float(v) for v in pos.split(',')], [float(v) for v in target.split(',')])
+    fov = float(re.search(r'new THREE\.PerspectiveCamera\(\s*(\d+(?:\.\d+)?)', scene).group(1))
+    return views, fov
+
+
+def test_lab_room_keeps_to_its_budget_and_out_of_every_camera_view_of_the_experiment():
+    """The room adds few triangles, stands behind or beside the table, and hides nothing from any bookmark"""
+    three = _three_dir()
+    if shutil.which('node') is None or three is None:
+        pytest.skip('node or the three package (LEVISIM_THREE_DIR) not available')
+    views = {lab: _bookmarks(lab) for lab in LABS}
+    for lab, (bookmarks, _) in views.items():
+        assert 'bench' in bookmarks, lab
+    hooks = (
+        "export async function resolve(spec, ctx, next) {"
+        f" if (spec === 'three') return {{ url: {json.dumps((three / 'build' / 'three.module.js').as_uri())}, shortCircuit: true }};"
+        f" if (spec.startsWith('three/addons/')) return {{ url: {json.dumps((three / 'examples' / 'jsm').as_uri() + '/')} + spec.slice(13), shortCircuit: true }};"
+        " return next(spec, ctx); }"
+    )
+    room_url = json.dumps((STATIC_DIR / 'shared' / 'lab_room.js').as_uri())
+    out = _node(f"""
+    import {{ register }} from 'node:module';
+    register('data:text/javascript,' + encodeURIComponent({json.dumps(hooks)}));
+    const THREE = await import('three');
+    const R = await import({room_url});
+    const group = R.buildLabSurroundings();
+    group.updateMatrixWorld(true);
+    const meshes = []; group.traverse(o => {{ if (o.isMesh) meshes.push(o); }});
+    const material = meshes.find(m => m.material.name === 'room-door').material;
+    const dark = material.color.getHex(); group.userData.applyTheme('light');
+    const light = material.color.getHex(); group.userData.applyTheme('dark');
+    // targets: a grid over the monitor screen and over the volume above the table
+    const K = R.ROOM_KEEP_CLEAR, pts = [];
+    const [mx, my, mz] = K.monitor.centre, [mw, mh] = K.monitor.size;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 6; j++) pts.push(new THREE.Vector3(mx - mw / 2 + mw * i / 8, my - mh / 2 + mh * j / 6, mz));
+    const lo = K.experiment.min, hi = K.experiment.max;
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 3; j++) for (let k = 0; k <= 6; k++)
+      pts.push(new THREE.Vector3(lo[0] + (hi[0] - lo[0]) * i / 8, lo[1] + (hi[1] - lo[1]) * j / 3, lo[2] + (hi[2] - lo[2]) * k / 6));
+    const views = {json.dumps(views)};
+    const rc = new THREE.Raycaster();
+    let rays = 0; const blocked = [];
+    for (const [lab, [bookmarks, fov]] of Object.entries(views)) {{
+      for (const [name, [pos, target]] of Object.entries(bookmarks)) {{
+        for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {{
+          const cam = new THREE.PerspectiveCamera(fov, aspect, 0.1, 100);
+          cam.zoom = zoom; cam.position.set(...pos); cam.lookAt(new THREE.Vector3(...target));
+          cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+          const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+          for (const p of pts) {{
+            if (!frustum.containsPoint(p)) continue;
+            const dir = p.clone().sub(cam.position); const dist = dir.length();
+            rc.set(cam.position, dir.normalize()); rc.far = dist - 1e-3; rays++;
+            if (rc.intersectObjects(meshes, false).length) blocked.push([lab, name, aspect, zoom, p.toArray()]);
+          }}
+        }}
+      }}
+    }}
+    console.log(JSON.stringify({{ triangles: R.countTriangles(group), budget: R.ROOM_TRIANGLE_BUDGET, items: group.userData.items,
+      drawCalls: meshes.length, dark, light, rays, blocked: blocked.slice(0, 5), nBlocked: blocked.length }}));
+    """)
+    assert 2000 < out['triangles'] <= out['budget']
+    assert out['drawCalls'] <= 40
+    assert out['dark'] != out['light']
+    names = ' '.join(item['name'] for item in out['items'])
+    for word in ('rack', 'Whiteboard', 'shelf', 'Door', 'LASER ON', 'goggles', 'Cable tray', 'Turbo pump',
+                 'Gas cylinder', 'levibots hangar', 'Ceiling'):
+        assert word in names, word
+    for item in out['items']:
+        lo, hi = item['min'], item['max']
+        behind = hi[2] < -6.0
+        beside = lo[0] > 10.0 or hi[0] < -10.0
+        overhead = lo[1] > 10.0
+        underneath = hi[1] <= -0.5          # under the table's top (the vacuum line to the experiment)
+        assert behind or beside or overhead or underneath, item['name']
+    assert out['rays'] > 1000
+    assert out['nBlocked'] == 0, out['blocked']
+
+
+def test_schematic_sheets_have_no_footer_text_and_wires_reach_their_devices():
+    text = (STATIC_DIR / 'shared' / 'schematics.js').read_text(encoding='utf-8')
+    sheet = text.split('export function drawStickerSheet(')[1].split('\n}\n')[0]
+    assert "'click to enlarge'" not in sheet and "'levisim'" not in sheet
+    # the wire ends were measured against the drawn devices (each overlaps its device by 1-2 px)
+    for call in ('wire(ctx, [[912, y], [962, y], [962, 470], [924, 470]]);',
+                 'wire(ctx, [[603, 486], [530, 486], [530, y + 118]]);',
+                 'wire(ctx, [[350, 496], [cx - 62, 496], [cx - 62, y + 87]]);',
+                 'wire(ctx, [[222, 496], [289, 496]]);'):
+        assert call in text, call

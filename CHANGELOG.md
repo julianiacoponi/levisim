@@ -40,8 +40,109 @@ from 1.0.0 the public API is stable within a major version).
   three distinct frequencies. The ideal quadrupole remains for the illustrative presets.
 - Web labs: bench schematics redrawn as paper-style optics diagrams (own glyphs, in the style of
   ComponentLibrary), on a sticker at the front of the table with the stability sign behind it.
+- Web labs: a furnished lab around the optical table, shared by every lab
+  (`shared/lab_room.js`): an electronics rack, a whiteboard and a shelf of optics, the door of the
+  laser controlled area with a LASER ON lamp and goggles, a cable tray, a turbo pump cart, a gas
+  cylinder, a background optical table, and a ceiling with light panels and filter units. It adds
+  about 5k triangles, follows the Dark/Light theme, and stays behind or beside the table, out of
+  every camera bookmark's view of the experiment and the monitor.
+- Web labs: six tool panels in a column on the left of every lab (operating-point map, missions,
+  pin and compare, guided tour, command palette, listen), shown or hidden from a Tools box that also
+  minimises the column; the controls drawer on the right can be minimised to its title bar.
+- Web labs: the cavity lab's schematic follows the number of trapped particles, with one laser split
+  into N tweezers (a tweezer-array icon) and one particle per trap; beams on every schematic run
+  unbroken from laser to detector.
+
+- Web labs: a Robot guide in the Tools box (off until chosen): each lab has its own robot (Freida,
+  Ali, Quentin, Magnus, Anti & Stokes and Nyx) that arrives on a free spot of the table, does a job on
+  the bench and leads a tutorial of the lab's physics in speech bubbles, with live numbers from the
+  lab's engine and a joke at every step.
+- Web labs: a colourful landing page with a rendered preview of every lab, whose particles move in
+  a short loop while the mouse is over its card (or it has keyboard focus), and a Papers section
+  listing each paper the labs are built on with its DOI (`shared/references.js`).
+- Web labs: a menu of the labs in the toolbar; stability, telemetry and plots in floating windows
+  that can be moved and resized; clicking the monitor opens a plot window with its own tabs, a
+  settings panel (plots, curves, spectrogram, screen type) and a button for another window.
+- Web labs: a text size menu ("Aa", beside the theme icon) with four sizes; the default is a little
+  larger than before. The 3D view does not move when the text size changes.
+- Web labs: the Dark Focus Tweezer lab has the same chrome, tool panels (maps, missions, a guided
+  tour, Listen) and robot guide as the other labs.
+- Web labs: a paper inbox in the room (a letter tray on the back-wall shelf, one stack per paper)
+  and a Papers window: each lab's papers in three kinds (Experiments, Proposals, Foundations, in
+  the colours of the colour zones), with what the lab takes from each, the abstract of papers
+  published under CC BY and a short summary of the others.
+- Web labs: a LEVIBOTS dock in the room where the six lab robots wait. The lab's robot flies
+  from it to the bench and back on little drone rotors, on a path planned round the monitor and
+  the bench; clicking the dock (or "Meet the LEVIBOTS" in the Labs menu) zooms in to a character
+  select, from which any robot takes you to its lab. The robots' text moves on only when clicked.
+- Web labs: a whiteboard for each lab, with that lab's physics; click it to draw on it (pens, eraser,
+  restore), which lasts until you leave the lab.
+- Web labs: a PAPERS in-tray on the front right of the optical table and a Papers button in the
+  toolbar open the papers window; Go to lists every clickable place (the tray, whiteboard,
+  LEVIBOTS dock, schematic sticker and stability alarm); clicking the warning sign opens the
+  stability window.
+- Web labs: a vacuum pump station in the room with gauges and valves, its line running under the
+  table to the experiment's chamber, and levisim stickers on the back of the monitor.
+- Web labs: a telemetry screen under the warning sign shows the lab's readouts at all times; the
+  cavity lab's mode-orientation arrows at the focus carry floating labels, with arcs marking the
+  dynamic (Θ_dyn) and static (Θ_CS) twists of the mode axis and their true angles; every vacuum
+  chamber has a glass porthole in its top flange; Freida fires little jet thrusters to take off
+  and land.
+- Web labs, papers: the papers behind the labs, 62 of them (DOIs checked against Crossref), are now
+  mostly the levitated-optomechanics work since 2010 (Vienna, Zurich, Barcelona and Innsbruck, UCL,
+  King's, Florence, Warwick, Southampton and the US groups) with the foundations of optical trapping,
+  cavity cooling, magnetic levitation and entanglement. A Research groups list links twelve groups'
+  own pages, in each lab's Papers window and on the landing page, whose paper chips and Papers
+  section `scripts/build_landing_papers.mjs` now regenerates from `shared/references.js`.
+- Web labs: a trophy podium on the shelf above the whiteboard, three steps for a lab's three
+  missions, with a levisim trophy (the logo's red cone and its trapped pearl) and a plaque naming the
+  achievement for each mission done. It is in the Go to menu, and a click on it opens the Missions.
+- Web labs: the levibots logo, `|levibots⟩`, in levisim's own font and style (light and dark,
+  `docs/brand/make_levibots_logo.py`), its 'o' a robot's head; the character select is now a
+  turntable of the robots, the one at the front under a spotlight, turned by ‹ › buttons, the arrow
+  keys or a drag, with each robot's story shown when it is clicked.
+- Free-space tweezer lab: a Time Trace panel. The live trace can be paused; a recording fills the
+  time-trace plot over its whole duration and then stays frozen on it until 'Resume live trace'.
+- Web labs: the levisim logo heads the toolbar, and the descriptors under a lab's name link to where
+  the documentation explains them, or to the paper they cite.
+- Web labs: the levibots live in a hangar of twelve bays (six to spare) in the laser-enclosure frame
+  at the back on the right, and every lab opens on an overview from above and to the left of the
+  table that takes it in; the first robot of a visit is watched flying from it before the view comes
+  down to the bench (Go to ▸ Overview goes back). The character select is now a foreground over the
+  lab, which goes out of focus, with the spotlight coming down from the ceiling.
+- Web labs: missions are bronze, silver and gold, and their trophies are made of the medal's metal,
+  with a cup in the lab's own colour and handles that float beside it on a crackle of current.
+  Restart now works (its buttons were rebuilt on every update and missed clicks); with trophies won
+  it asks before it resets the lab's missions and takes the trophies off the podium.
+- Web labs: the papers fold away by kind with a click on the kind's chip, and each kind runs as a
+  timeline, oldest first, on the landing page, in the controls drawer and in the papers window.
+- Web labs: the character select's robots are their own models, live, moving as they do in the
+  hangar, with the hangar plainer to see behind them; a 'levibots hangar' button in the toolbar (in
+  place of Schematic, which still opens from the sticker or Go to); the Go to menu in sections (the
+  experiment, around the room, the lab and the levibots); Escape leaves the whiteboard.
 
 ### Changed
+- Web labs: the character select starts below the toolbar, which stays in use (a view, place or lab
+  picked there leaves the select); the robots' names sit on pills that hold in light mode; the
+  podium's gold bands sit below its step tops, which no longer flicker; on the landing page the
+  research groups come before the papers.
+- Web labs: papers run newest first; a mission's Restart resets that mission alone (warning that its
+  trophy goes, if it was won); the whole hangar takes a click, not only its sign; the plot window's
+  tabs narrow to fit, with a count, so none is out of sight; 'Physics: …' is on the telemetry screens
+  (the Status window and the sign) instead of the toolbar; the PAPERS tray holds a stack per kind of
+  paper with a sticky note in the kind's colour, and is deeper.
+- Coherent-scattering cavity lab: the phase and polarisation are set per tweezer (the standalone
+  polarisation and second-phase sliders are gone, even for one trap); with one particle, Cavity Focus
+  looks straight down on it, against a dark plate and without the porthole's glass.
+- Web labs: 'Physics: …' has an island of its own in the middle of the toolbar; the title at its top
+  left is plain text again (no logo, no link); Nyx, picked in the character select, beats its wings
+  and turns its head right round and back on a perch that stays still.
+- Web labs: Anti and Stokes have their red and blue heads back (with the frost and the fire), each
+  head names itself under the pointer, and their lines in a speech bubble are in their colours; the
+  levibots are written in lower case everywhere; the stickers end each robot's name with levisim's
+  red cursor, with new mottos for Freida, Ali and Nyx; the plot window has a rule between its tabs
+  and its buttons; Magnus's field lines reach the floor when he is off the table; and the Status
+  window looks like the sign's screen on the table, dark or light with the theme.
 - Web labs: every plot is ranged from its data, so curves are no longer cut off by the frame; the
   frequency grids of the magnetic and Paul labs are refined around each resonance, so narrow lines
   are drawn to their full height; the tweezer lab's frequency window follows its three lines.
@@ -50,6 +151,45 @@ from 1.0.0 the public API is stable within a major version).
 - Web labs: the "bench" view is framed to include the front edge of the table and is centred in the
   part of the window that the controls drawer leaves free; in a narrow window the camera zooms out
   to keep the same width of table in view.
+- Web labs: the toolbar is gathered into groups: the theme icon beside the title, Reset view
+  (instead of "Bench"), Go to and Chamber menus, one Plots button; the panels always sit below it,
+  however many rows it takes. The tool panels are in two groups, "Guides & missions" and
+  "Explore & measure". Subscripts (E_N, θ_hom, G_+ ...) are drawn as real subscripts.
+- Web labs: each lab cites the papers it is built on. The Paul trap lab cited only a paper on gas
+  damping; it now cites Dania 2024 and Leibfried 2003. Houlton 2018, Melo 2020, Simon 2000, Duan
+  2000 and Vidal 2002 were added where the labs use them.
+- Web labs: the robots' opening lines stay up long enough to read, with buttons to step between
+  them; the plot windows' settings button is labelled; the ceiling is hidden when the camera is
+  above it.
+- Web labs: the physics badge says where the physics runs ("Physics: in browser" or "Physics:
+  Python levisim + browser") instead of "60 FPS JS", which read as a frame rate.
+- Web labs: Record Trace in the tweezer lab records live into the time-trace plot (an exact discretisation
+  of the damped, thermally driven oscillator) and can be stopped; it called a function that no longer
+  existed.
+- Web labs: stability and telemetry share one Status window (closed until asked for); the PAPERS
+  tray is as big as the schematic sticker and stands in the table's front-right corner, and the
+  bench view pulls back to show the whole front of the table; each lab opens with the controls
+  drawer and the tool column open and only the robot guide shown; of the LEVIBOTS dock only the
+  robots and the sign take a click; the robots' speech bubbles hold still under the pointer and
+  stay clear of the controls drawer; Ali stands as tall as the cavity's beamsplitter; the default
+  text size is the former "Extra large", with two smaller and two larger sizes.
+- Web labs: the stability sign is one screen, the state (a green-lit STABLE with a tick, or
+  CAUTION: UNSTABLE) and its reason in the state's colour above the telemetry; plot windows resize
+  from any corner, export their tab as PNG, JPEG or WebP, and set the plots' text size; the robots'
+  speech bubbles have a close box, and clicking the robot brings them back where they were; in the
+  cavity lab the first tweezer's top lens fades when looked down on through the chamber's new top
+  porthole (Go to ▸ Above the first trap), and the mode angles are shown for one trap only by
+  default; Magnus levitates on his field lines, Nyx swoops in on her wings to a perch that rises out
+  of the table, and Anti (frosted, cold) & Stokes (molten, hot) travel by quantum jump; LEVIBOTS
+  has a logo in the style of levisim's, and each lab's robot has two stickers on the monitor's back.
+- Web labs: every cable plugs into its connectors. On the bench, the detectors, feedback box, rf
+  resonator and gap controller are cabled to BNC inputs on the monitor and to feedthroughs on the
+  chamber's flange, with plugs on each end, lying on the table in between (the magnetic trap's gap
+  controller has a cable of its own); in the room, the tray's cables come out of the wall and go
+  into the rack and the vacuum cart, the pumps are joined by bellows, and the fibre, the nitrogen
+  hose and the lamp's conduit end on their devices. Detectors that faced away from their beam now
+  face it. `tests/test_web_cables.py` checks that every cable ends on its ports and passes through
+  nothing.
 
 ## [1.0.0rc1] - 2026-11-26
 

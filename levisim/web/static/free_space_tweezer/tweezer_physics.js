@@ -487,34 +487,107 @@ export function makeWindowJS(windowName, n) {
   return w;
 }
 
+/* Small dense-matrix helpers for the exact discretisation below (row-major arrays of arrays). */
+function matMul(A, B) {
+  const n = A.length, m = B[0].length, k = B.length;
+  const C = Array.from({ length: n }, () => new Array(m).fill(0));
+  for (let i = 0; i < n; i++) for (let l = 0; l < k; l++) {
+    const a = A[i][l];
+    if (a === 0) continue;
+    for (let j = 0; j < m; j++) C[i][j] += a * B[l][j];
+  }
+  return C;
+}
+
+/** Matrix exponential by scaling and squaring of a Taylor series (for small, well-scaled matrices). */
+function matExp(M) {
+  const n = M.length;
+  let norm = 0;
+  for (const row of M) norm = Math.max(norm, row.reduce((acc, v) => acc + Math.abs(v), 0));
+  const squarings = Math.max(0, Math.ceil(Math.log2(norm / 0.25)));
+  const scale = 2 ** -squarings;
+  const X = M.map(row => row.map(v => v * scale));
+  let E = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+  let term = E.map(row => row.slice());
+  for (let k = 1; k <= 18; k++) {
+    term = matMul(term, X).map(row => row.map(v => v / k));
+    E = E.map((row, i) => row.map((v, j) => v + term[i][j]));
+  }
+  for (let s = 0; s < squarings; s++) E = matMul(E, E);
+  return E;
+}
+
+/** Lower-triangular Cholesky factor of a symmetric positive semi-definite matrix. */
+function cholesky(Q) {
+  const n = Q.length;
+  const L = Array.from({ length: n }, () => new Array(n).fill(0));
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j <= i; j++) {
+      let sum = Q[i][j];
+      for (let k = 0; k < j; k++) sum -= L[i][k] * L[j][k];
+      if (i === j) L[i][i] = Math.sqrt(Math.max(sum, 0));
+      else L[i][j] = L[j][j] > 0 ? sum / L[j][j] : 0;
+    }
+  }
+  return L;
+}
+
 /**
- * Simulates a stochastic free-space Langevin time trace of (x, y) for duration_s seconds
- * at sample rate fs_Hz using symplectic Euler-Maruyama with exact thermal + directional noise.
+ * A stochastic free-space Langevin time trace of (x, y), recorded in chunks so that the lab can
+ * show it while it is being recorded. The motion of each axis is a damped oscillator driven by the
+ * thermal force noise and by the directional (ψ, β) force noise, which is common to x and y. It is
+ * stepped with the exact discretisation of that linear system at the sample interval (Van Loan's
+ * method: one matrix exponential, once), so the trace has the trap's frequencies, damping and
+ * variances at any sample rate, at one step per sample.
+ *
+ * Returns { x, y (Float64Array, metres), dt, fs_Hz, num_samples, trap, count, done, step(n) }:
+ * step(n) adds up to n more samples and returns how many it added.
  */
-export function simulateFreeSpaceTraceJS(rawParams = {}, {
+export function createFreeSpaceTraceRecorder(rawParams = {}, {
   duration_s = 0.15,
   fs_Hz = 1_000_000,
   seed = 2026,
 } = {}) {
-  const trap = computeTrapProperties(rawParams);
-  const p = trap.params;
+  const tr = buildTrapPhysics(rawParams);
+  const p = tr.params;
   const dt = 1.0 / fs_Hz;
   const numSamples = Math.max(256, Math.round(duration_s * fs_Hz));
-
-  const m = trap.m;
-  const wx = trap.omega_x, wy = trap.omega_y;
-  const gth = trap.gamma_th;
-  const gx = trap.gamma_x, gy = trap.gamma_y;
-  const T = p.temperature_K;
+  const wx = tr.Ox, wy = tr.Oy;
+  const gx = tr.Gx, gy = tr.Gy;
   const beta = p.beta;
   const psi = (p.psi_deg * PI) / 180.0;
+  const c = Math.cos(psi), sn = Math.sin(psi);
+  // velocity diffusion of the thermal force, 2 kB T Γ_th / m (m² s⁻³)
+  const D = (2 * KB * p.temperature_K * tr.Gth) / tr.m;
 
-  // Thermal force std dev per step: sqrt(2 m kB T Gamma_th / dt)
-  const sigTh = Math.sqrt(Math.max(0, 2 * m * KB * T * gth) / dt) / m;
-  const sigDir = beta * sigTh;
-  const cPsi = Math.cos(psi), sPsi = Math.sin(psi);
+  // state s = (x, vx/ωx, y, vy/ωy), scaled so that every entry of A·dt is of order one
+  const A = [
+    [0, wx, 0, 0],
+    [-wx, -gx, 0, 0],
+    [0, 0, 0, wy],
+    [0, 0, -wy, -gy],
+  ];
+  const Q = [
+    [0, 0, 0, 0],
+    [0, (D * (1 + beta * beta * c * c)) / (wx * wx), 0, (D * beta * beta * c * sn) / (wx * wy)],
+    [0, 0, 0, 0],
+    [0, (D * beta * beta * c * sn) / (wx * wy), 0, (D * (1 + beta * beta * sn * sn)) / (wy * wy)],
+  ];
+  // Van Loan: exp([[-A, Q], [0, Aᵀ]] dt) = [[·, F⁻¹ Qd], [0, Fᵀ]]
+  const M = Array.from({ length: 8 }, () => new Array(8).fill(0));
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+    M[i][j] = -A[i][j] * dt;
+    M[i][j + 4] = Q[i][j] * dt;
+    M[i + 4][j + 4] = A[j][i] * dt;
+  }
+  const E = matExp(M);
+  const F = Array.from({ length: 4 }, (_, i) => Array.from({ length: 4 }, (_, j) => E[j + 4][i + 4]));
+  const E12 = Array.from({ length: 4 }, (_, i) => E[i].slice(4, 8));
+  const Qd = matMul(F, E12);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) { const v = 0.5 * (Qd[i][j] + Qd[j][i]); Qd[i][j] = v; Qd[j][i] = v; }
+  const L = cholesky(Qd);
 
-  // Mulberry32 PRNG + Box-Muller
+  // Mulberry32 PRNG + Box-Muller (both outputs used)
   let s = (seed >>> 0) || 1;
   const rand = () => {
     s = (s + 0x6D2B79F5) >>> 0;
@@ -522,41 +595,57 @@ export function simulateFreeSpaceTraceJS(rawParams = {}, {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  let spare = null;
   const randn = () => {
-    const u1 = Math.max(1e-12, rand());
-    return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * PI * rand());
+    if (spare !== null) { const v = spare; spare = null; return v; }
+    const r = Math.sqrt(-2.0 * Math.log(Math.max(1e-12, rand())));
+    const a = 2.0 * PI * rand();
+    spare = r * Math.sin(a);
+    return r * Math.cos(a);
   };
 
-  // Start near thermal equilibrium
-  let x = Math.sqrt((KB * T) / (m * wx * wx)) * randn() * 0.4;
-  let y = Math.sqrt((KB * T) / (m * wy * wy)) * randn() * 0.4;
-  let vx = Math.sqrt((KB * T) / m) * randn() * 0.4;
-  let vy = Math.sqrt((KB * T) / m) * randn() * 0.4;
+  // start in the stationary state: thermal equilibrium at the trap's effective temperatures
+  const sx = Math.sqrt((KB * tr.TeffX) / (tr.m * wx * wx));
+  const sy = Math.sqrt((KB * tr.TeffY) / (tr.m * wy * wy));
+  let st = [sx * randn(), sx * randn(), sy * randn(), sy * randn()];
 
-  const xs = new Float64Array(numSamples);
-  const ys = new Float64Array(numSamples);
-
-  for (let i = 0; i < numSamples; i++) {
-    xs[i] = x;
-    ys[i] = y;
-    const nd = randn();
-    const ax = -wx * wx * x - gx * vx + sigTh * randn() + sigDir * cPsi * nd;
-    const ay = -wy * wy * y - gy * vy + sigTh * randn() + sigDir * sPsi * nd;
-    vx += ax * dt;
-    vy += ay * dt;
-    x += vx * dt;
-    y += vy * dt;
-  }
-
-  return {
-    x: xs,
-    y: ys,
+  const rec = {
+    x: new Float64Array(numSamples),
+    y: new Float64Array(numSamples),
     dt,
     fs_Hz,
     duration_s: numSamples * dt,
     num_samples: numSamples,
-    trap,
+    trap: tr,
+    count: 0,
+    done: false,
+    step(n = numSamples) {
+      const end = Math.min(numSamples, rec.count + Math.max(0, Math.floor(n)));
+      for (let i = rec.count; i < end; i++) {
+        rec.x[i] = st[0];
+        rec.y[i] = st[2];
+        const w0 = randn(), w1 = randn(), w2 = randn(), w3 = randn();
+        const next = [0, 0, 0, 0];
+        for (let r = 0; r < 4; r++) {
+          next[r] = F[r][0] * st[0] + F[r][1] * st[1] + F[r][2] * st[2] + F[r][3] * st[3]
+            + L[r][0] * w0 + L[r][1] * w1 + L[r][2] * w2 + L[r][3] * w3;
+        }
+        st = next;
+      }
+      const added = end - rec.count;
+      rec.count = end;
+      rec.done = end >= numSamples;
+      return added;
+    },
   };
+  return rec;
+}
+
+/** The whole trace at once (see createFreeSpaceTraceRecorder). */
+export function simulateFreeSpaceTraceJS(rawParams = {}, options = {}) {
+  const rec = createFreeSpaceTraceRecorder(rawParams, options);
+  rec.step(rec.num_samples);
+  return rec;
 }
 
 /**
