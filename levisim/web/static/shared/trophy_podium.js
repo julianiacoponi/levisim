@@ -244,10 +244,11 @@ export function createTrophyPodium(lab, { slots = 3 } = {}) {
   const stone = new THREE.MeshStandardMaterial({ color: 0xe9edf2, roughness: 0.55, metalness: 0.05 });
   const trim = new THREE.MeshStandardMaterial({ color: 0xd8b24a, metalness: 0.9, roughness: 0.3 });
   const steps = STEPS.slice(0, Math.max(1, Math.min(STEPS.length, slots)));
-  // the steps, their gold bands and their numbers: three meshes in all
+  // the steps, their gold bands and their numbers: three meshes in all (each band's top a little
+  // below its step's top, so that the two never share a plane and flicker)
   const blocks = new THREE.Mesh(mergeParts(steps.map(st => ({ geo: new THREE.BoxGeometry(STEP_W, st.h, STEP_D), at: [st.x, st.h / 2, 0] }))), stone);
   blocks.name = 'trophy-podium:steps';
-  const bands = new THREE.Mesh(mergeParts(steps.map(st => ({ geo: new THREE.BoxGeometry(STEP_W + 0.01, 0.025, STEP_D + 0.01), at: [st.x, st.h - 0.0125, 0] }))), trim);
+  const bands = new THREE.Mesh(mergeParts(steps.map(st => ({ geo: new THREE.BoxGeometry(STEP_W + 0.01, 0.025, STEP_D + 0.01), at: [st.x, st.h - 0.022, 0] }))), trim);
   bands.name = 'trophy-podium:bands';
   group.add(blocks, bands);
   const numbers = stepNumbersTexture(steps.map(st => st.label));

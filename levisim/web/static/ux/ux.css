@@ -240,8 +240,8 @@ body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.1
    arrow keys or a drag turn it */
 .ux-dock-select {
   --robot-accent: var(--accent);
-  position: fixed; inset: 0; z-index: 50001; box-sizing: border-box;
-  display: none; flex-direction: column; padding: calc(var(--topbar-bottom, 70px) + 6px) 24px 22px;
+  position: fixed; inset: 0; top: calc(var(--topbar-bottom, 70px) + 4px); z-index: 50001; box-sizing: border-box;
+  display: none; flex-direction: column; padding: 6px 24px 22px;
   background: radial-gradient(70% 60% at 50% 62%, rgba(6, 10, 16, 0), rgba(4, 7, 12, 0.32));
   backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px);
   color: #e5e9f0; font-family: var(--sans);
@@ -290,8 +290,12 @@ body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.1
 @keyframes ux-dock-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 .ux-dock-card:focus-visible { outline: none; }
 .ux-dock-card.selected:focus-visible .ux-dock-name { text-decoration: underline; text-underline-offset: 3px; }
-.ux-dock-name { font-weight: 800; font-size: calc(17px * var(--ui-text, 1)); color: var(--robot-accent); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85); }
-.ux-dock-lab { font-weight: 600; font-size: calc(12px * var(--ui-text, 1)); color: #e2e8f0; opacity: var(--front); text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85); }
+.ux-dock-name {
+  font-weight: 800; font-size: calc(17px * var(--ui-text, 1)); color: var(--robot-accent);
+  padding: 2px 12px; border-radius: 999px; background: rgba(6, 10, 16, 0.82);
+  border: 1.5px solid color-mix(in srgb, var(--robot-accent) 75%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.ux-dock-lab { font-weight: 600; font-size: calc(12px * var(--ui-text, 1)); color: #e2e8f0; opacity: var(--front); padding: 1px 10px; border-radius: 8px; background: rgba(6, 10, 16, 0.7); margin-top: 3px; }
 .ux-dock-card:not(.selected) .ux-dock-lab { display: none; }
 /* a robot's story comes up when it is clicked: a small caption over its portrait, not a big box */
 .ux-dock-bio {
@@ -323,7 +327,10 @@ body.theme-light .ux-dock-logo-light { display: block !important; }
 body.theme-light .ux-dock-logo-dark { display: none; }
 body.theme-light .ux-dock-hint { color: #4b5563; }
 body.theme-light .ux-dock-card { color: #111827; }
-body.theme-light .ux-dock-name, body.theme-light .ux-dock-lab, body.theme-light .ux-dock-hint { text-shadow: 0 1px 5px rgba(255, 255, 255, 0.9); }
+body.theme-light .ux-dock-hint { text-shadow: 0 1px 5px rgba(255, 255, 255, 0.9); }
+/* in light mode the names sit on white pills, in a darker shade of the robot's colour */
+body.theme-light .ux-dock-name { background: rgba(255, 255, 255, 0.94); box-shadow: 0 2px 10px rgba(20, 30, 45, 0.18); }
+body.theme-light .ux-dock-lab { background: rgba(255, 255, 255, 0.88); color: #1f2937; }
 body.theme-light .ux-dock-card.selected { color: #111827; }
 body.theme-light .ux-dock-lab { color: #374151; }
 body.theme-light .ux-dock-name { color: color-mix(in srgb, var(--robot-accent) 62%, #111827); }
@@ -349,3 +356,5 @@ body.theme-light .ux-robot-bubble .spk-both { color: #7b2fd0; }
 .ux-confirm-text { margin-bottom: 6px; line-height: 1.4; }
 .ux-btn.ux-btn-danger { border-color: #f87171; color: #fca5a5; }
 body.theme-light .ux-btn.ux-btn-danger { color: #b91c1c; }
+/* the toolbar stays in use above the character select, its menus over it */
+body.ux-dock-select-open .tb-menu, body.ux-dock-select-open .lab-nav-menu { z-index: 50010; }
