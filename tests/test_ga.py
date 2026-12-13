@@ -376,3 +376,16 @@ def test_trap_frequencies_from_the_bivector_field_match_the_gradient_force():
         stiffness = -(force[4] - force[2]) / (2 * h)
         assert np.isclose(Ω[index], np.sqrt(stiffness / bead.m), rtol=2e-3)
     assert Ω[2] < Ω[0] < Ω[1]            # weakest along the beam; tighter across the polarisation than along it
+
+
+def test_gas_damping_scales_as_pressure_over_density_times_radius():
+    """The page takes one constant from levisim and scales it as P / (ρ r): levisim's sphere damping does scale so"""
+    from levisim.core.units import mbar
+    from levisim.physics.bead import Bead
+    from levisim.physics.gas import Gas
+
+    def rate(r, P):
+        return float(np.asarray(Bead(λ=1064e-9, r=r).translational_damping_tensor(Gas(P=P * mbar, T=300.0)))[0, 0])
+
+    assert np.isclose(rate(100e-9, 1e-3) / rate(100e-9, 1e-6), 1e3)
+    assert np.isclose(rate(200e-9, 1e-3) / rate(100e-9, 1e-3), 0.5)

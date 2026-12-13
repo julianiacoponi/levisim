@@ -89,11 +89,11 @@
     // the energy across the focus, in kT, with the sphere on it
     (function () {
       var bx0 = 10 * px, bw = 0.46 * w, bh = 0.27 * w, by0 = h - bh - 26 * px, top = Math.max(12, 1.15 * fl.side), base = by0 + bh - 14 * px, hgt = bh - 40 * px, q, n = 70;
-      var XX = function (x) { return bx0 + bw / 2 + x / HX * (bw / 2 - 5 * px); }, YY = function (u) { return base - Math.max(0, Math.min(1.05, u / top)) * hgt; };
+      var XX = function (x) { return bx0 + bw / 2 + x / HX * (bw / 2 - 5 * px); }, YY = function (u) { return base - u / top * hgt; };
       var here = intensity(0, 0), lowest = 0, r0; for (r0 = 0; r0 <= HX; r0 += 0.02) lowest = Math.min(lowest, intensity(r0, 0) - here);   // where the centre is a hill, measure from the lowest point so that the hill shows
       var Uof = function (x) { return (intensity(Math.abs(x), 0) - here - lowest) * D.potential_scale_kT; }; top = Math.max(top, -1.15 * lowest * D.potential_scale_kT);
       ctx.fillStyle = GA.css(GA.colours.ground, 0.84); ctx.fillRect(bx0, by0, bw, bh); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.strokeRect(bx0, by0, bw, bh);
-      ctx.save(); ctx.beginPath(); ctx.rect(bx0, by0, bw, bh); ctx.clip();
+      ctx.save(); ctx.beginPath(); ctx.rect(bx0 + 1 * px, by0 + 30 * px, bw - 2 * px, bh - 31 * px); ctx.clip();
       ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * HX; if (q) ctx.lineTo(XX(xs), YY(Uof(xs))); else ctx.moveTo(XX(xs), YY(Uof(xs))); }
       ctx.strokeStyle = GA.css(fl.trouble ? GA.colours.magnetic : GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(bx0, YY(10)); ctx.lineTo(bx0 + bw, YY(10)); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);

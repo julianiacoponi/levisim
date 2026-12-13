@@ -11,7 +11,7 @@
   var field = { W: W, H: H, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, clock = 0;
 
   var PARA = { aluminium: { name: 'Aluminium', chi: 2.2e-5, rho: 2700 } }, B_MAGNET = 1.4;   // tesla: about the remanence of NdFeB magnets
-  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, fall = 0;
+  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, gas = { shown: 40 }, fall = 0;
   function material(key) { return D.materials[key] || PARA[key]; }
   // stability: a paramagnet (χ > 0) is drawn to strong field and a static field has no maximum in free space (Earnshaw); a
   // diamagnet always has a resting point below the zero, but the field there, 2 b′ · sag, must be one that magnets can make
@@ -53,7 +53,7 @@
     flow.draw(ctx, w, h, px, dt, field, { alpha: 0.55, speed: 0.45 });
     // the field zero, and the particle: let go at the zero, it rings down to the resting point
     // the particle: thermal motion about the resting point (drawn far larger than life), twice as fast vertically as sideways
-    mote.step(dt, cool.method, cool.G);
+    mote.Q = gas.shown; mote.step(dt, cool.method, cool.G);
     var xb = 0.2 * n.sag * mote.x[0], yb = -n.sag + 0.1 * n.sag * mote.x[1], trouble = stability(b, state.material);
     if (n.unstable) { fall = (fall + dt) % 2.4; xb = 0.12 * n.sag * Math.exp(1.5 * fall); yb = -0.2 * n.sag * Math.exp(2.1 * fall); }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.8); ctx.lineWidth = 1.2 * px;
@@ -104,7 +104,7 @@
     if (el) el.innerHTML = n.unstable ? '<div><dt>Trap frequencies</dt><dd>none</dd></div><div><dt>Susceptibility</dt><dd>χ = +' + material(state.material).chi.toExponential(1) + '</dd></div>' :
       '<div><dt>Sideways, ωₓ/2π</dt><dd>' + n.fx.toPrecision(3) + ' Hz</dd></div><div><dt>Vertical, ω_y/2π</dt><dd>' + n.fy.toPrecision(3) + ' Hz</dd></div><div><dt>Sag below the zero</dt><dd>' + length(n.sag) + '</dd></div>' +
       '<div><dt>Field at the resting point</dt><dd>' + (2 * b * n.sag * 1e-6 >= 0.1 ? (2 * b * n.sag * 1e-6).toFixed(2) + ' T' : (2e3 * b * n.sag * 1e-6).toFixed(0) + ' mT') + '</dd></div><div><dt>Energy of the motion</dt><dd>' + GA.cooledText(cool.method, cool.G) + '</dd></div>';
-    GA.warn('magnetic-warning', stability(b, state.material));
+    GA.warn('magnetic-warning', stability(b, state.material)); if (gas.update) gas.update();
     scene.chartDirty = true; scene.dirty = true;
   }
   if ('ResizeObserver' in window && chart) new ResizeObserver(function () { scene.chartDirty = true; }).observe(chart);
@@ -114,6 +114,7 @@
     if (logb !== state.logb) { state.logb = logb; sync(); }
   };
   scene.duration = 21;
+  gas = GA.pressureControl('magnetic', scene, function () { var m = material(state.material); return { rho: m.rho, radius: 1e-6, what: 'a ' + m.name.toLowerCase() + ' sphere of 1 μm radius' }; }, function () { return numbers(Math.pow(10, state.logb), state.material).fx; }, 0.7, 40);
   cool = GA.coolingControls('magnetic', scene, ['none', 'cold'], function () { sync(); });
   selectMaterial(state.material); sync();
   GA.register('magnetic', scene);

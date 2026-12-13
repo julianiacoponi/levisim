@@ -197,6 +197,8 @@ pre .c { color: var(--dim); }
         <button type="button" data-value="cavity">Cavity</button>
       </div></div>
     <div class="row"><label for="focus-gain">Feedback gain</label><input type="range" id="focus-gain" data-bind="focus-gain" min="0" max="1" step="0.01" value="0.5"><output data-out="focus-gain" for="focus-gain"></output></div>
+    <div class="row"><label for="focus-pressure">Gas pressure</label><input type="range" id="focus-pressure" data-bind="focus-pressure" min="-9" max="1" step="0.05" value="-6"><output data-out="focus-pressure" for="focus-pressure"></output></div>
+    <p class="preset-note" id="focus-gas-note" aria-live="polite"></p>
     <div><p class="group-label">Apertures used in experiments</p>
       <div class="presets" id="focus-presets">
         <button type="button" data-na="0.77" data-note="NA 0.77 (nominal) at 1064 nm: Pontin et al., Nat. Phys. 19, 1003 (2023), UCL, where a cavity cools all six degrees of freedom of a silica nanoparticle. Also levisim&rsquo;s default lens."><b>2023 Pontin <i>UCL</i></b><small>NA = 0.77</small></button>
@@ -448,6 +450,8 @@ F = u * plane_wave(1.0, z, x)                                            <span c
         <button type="button" data-value="cavity">Cavity</button>
       </div></div>
     <div class="row"><label for="paul-gain">Feedback gain</label><input type="range" id="paul-gain" data-bind="paul-gain" min="0" max="1" step="0.01" value="0.5"><output data-out="paul-gain" for="paul-gain"></output></div>
+    <div class="row"><label for="paul-pressure">Gas pressure</label><input type="range" id="paul-pressure" data-bind="paul-pressure" min="-9" max="1" step="0.05" value="-6"><output data-out="paul-pressure" for="paul-pressure"></output></div>
+    <p class="preset-note" id="paul-gas-note" aria-live="polite"></p>
     <div><p class="group-label">Working points</p>
       <div class="presets" id="paul-presets">
         <button type="button" data-q="0.187" data-a="0" data-note="q &asymp; 0.19, a = 0: Millen et al., Phys. Rev. Lett. 114, 123602 (2015), UCL, a charged silica sphere of 209 nm radius in a Paul trap inside an optical cavity. The paper gives a 100 Hz secular frequency for its 1.5 kHz drive; q is worked out here from that ratio and is not quoted in the paper. Fonseca et al., Phys. Rev. Lett. 117, 173602 (2016), UCL, use the same trap."><b>2015 Millen <i>UCL</i></b><small>q &asymp; 0.19, a = 0</small></button>
@@ -505,6 +509,8 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
         <button type="button" data-value="cold">Cold damping</button>
       </div></div>
     <div class="row"><label for="magnetic-gain">Feedback gain</label><input type="range" id="magnetic-gain" data-bind="magnetic-gain" min="0" max="1" step="0.01" value="0.5"><output data-out="magnetic-gain" for="magnetic-gain"></output></div>
+    <div class="row"><label for="magnetic-pressure">Gas pressure</label><input type="range" id="magnetic-pressure" data-bind="magnetic-pressure" min="-9" max="1" step="0.05" value="-6"><output data-out="magnetic-pressure" for="magnetic-pressure"></output></div>
+    <p class="preset-note" id="magnetic-gas-note" aria-live="polite"></p>
     <div><p class="group-label">Settings</p>
       <div class="presets" id="magnetic-presets">
         <button type="button" data-b="380" data-material="graphite" data-note="Pyrolytic graphite at 380 T/m: the default of levisim&rsquo;s magnetic trap lab."><b>levisim lab default</b><small>graphite, b&prime; = 380 T/m</small></button>

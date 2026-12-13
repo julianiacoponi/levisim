@@ -218,6 +218,11 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   kT/(1 + G); parametric feedback changes the stiffness by an amount proportional to x·v and
   leaves kT(√(1 + 4G) − 1)/(2G). These ignore measurement noise and quantum back-action, so they
   have no floor. The four-traps scene shows which law is used with which trap.
+- **Pressure.** The focus, Paul and diamagnetic scenes have a pressure slider. The gas damping of
+  the scene's sphere is levisim's free-molecular rate, Γ = k P / (ρ r), with k taken from
+  `Particle.translational_damping_tensor` (a test checks the scaling). Real quality factors are
+  far beyond what an animation can show, so the motion is drawn with Q capped (at 40, or 18 in the
+  Paul trap) and the true Γ and Q are quoted under the slider. The dark focus is in oil and has none.
 - **Lost particles.** `array_modes.output_spectrum` and `homodyne_spectrum` are closed forms for
   the light leaving the cavity: the motions enter through Z = Σ g_j(b_j + b_j†), which is divided
   by the secular function at λ = −iω. They equal levisim's spectra (tested with and without

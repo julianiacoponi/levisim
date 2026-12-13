@@ -14,7 +14,7 @@
   var state = { NA: D.NA_default, layer: 'field', tracers: true };
   // the bead's own motion in the trap this focus makes: levisim.ga.tweezer_focus.trap_frequencies,
   // exported against the aperture, with the thermal spread of a 100 nm silica bead at 300 K
-  var TRAP = D.trap, SLOW = 2 * Math.PI * 1.15, SHOWN = 4, mote = new GA.Mote([SLOW, SLOW * 0.31], 17), cool = { method: 'none', G: 0 };
+  var TRAP = D.trap, SLOW = 2 * Math.PI * 1.15, SHOWN = 4, mote = new GA.Mote([SLOW, SLOW * 0.31], 17), cool = { method: 'none', G: 0 }, gas = { shown: 40 };
   function trap() {
     var u = (state.NA - TRAP.NA[0]) / (TRAP.NA[TRAP.NA.length - 1] - TRAP.NA[0]) * (TRAP.NA.length - 1), i = Math.max(0, Math.min(TRAP.NA.length - 2, Math.floor(u))), t = u - i;
     var mix = function (table, k) { return table[i][k] * (1 - t) + table[i + 1][k] * t; };
@@ -182,7 +182,7 @@
     GA.scrim(ctx, w, 86 * px);
 
     // the bead, to scale: a glass sphere of 100 nm radius
-    var tr = trap(); mote.rates[1] = SLOW * tr.f[2] / tr.f[0]; mote.step(dt, cool.method, cool.G);
+    var tr = trap(); mote.rates[1] = SLOW * tr.f[2] / tr.f[0]; mote.Q = gas.shown; mote.step(dt, cool.method, cool.G);
     // where the bead is: its thermal motion along x (fast) and along the beam (slow), drawn SHOWN times larger
     var beadR = BEAD_UM / (2 * HX) * w, cx = w / 2 + SHOWN * tr.sigma[0] / 1000 * mote.x[0] / (2 * HX) * w, cy = h / 2 - SHOWN * tr.sigma[2] / 1000 * mote.x[1] / (2 * HX) * w;
     var glass = ctx.createRadialGradient(cx - 0.35 * beadR, cy - 0.4 * beadR, 0.05 * beadR, cx, cy, beadR);
@@ -243,7 +243,7 @@
   var tracers = document.getElementById('focus-tracers');
   var showNA = GA.bind('focus-na', function (v) { state.NA = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('focus-presets', 'focus-preset-note', function (d) { state.NA = +d.na; sync(); });
-  function sync() { showNA(state.NA, state.NA.toFixed(2)); readout(); scene.dirty = true; }
+  function sync() { showNA(state.NA, state.NA.toFixed(2)); readout(); if (gas.update) gas.update(); scene.dirty = true; }
   if (tracers) tracers.addEventListener('click', function () { state.tracers = !state.tracers; tracers.setAttribute('aria-pressed', state.tracers ? 'true' : 'false'); flow.clear(); scene.dirty = true; });
   scene.tour = function (t) {
     var layer = t < 3.4 ? 'field' : t < 7.0 ? 'flow' : t < 9.4 ? 'balance' : t < 12.0 ? 'spin' : 'flow';
@@ -257,6 +257,7 @@
   };
   scene.duration = 18.7;   // 11 optical cycles, so the film loops
   selectLayer(state.layer); sync();
+  gas = GA.pressureControl('focus', scene, { rho: D.gas.bead_density, radius: 1e-7, what: 'this 100 nm silica bead' }, function () { return 1e3 * trap().f[0]; }, 0.7, 40);
   cool = GA.coolingControls('focus', scene, ['none', 'parametric', 'cold', 'cavity'], function () { readout(); });
   GA.register('focus', scene);
 })();
