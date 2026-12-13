@@ -98,7 +98,7 @@
     GA.label(ctx, 'y', cx + 6 * px, 0.14 * top + 8 * px, px, { size: 11, colour: GA.css(GA.colours.dim) });
 
     // the directed force: a double-headed arrow along u = R x R~, with a soft glow
-    var reach = 0.42 * w, head = 13 * px, half = 6 * px, strength = Math.min(1, 0.35 + 0.3 * beta);
+    var reach = 0.36 * w, head = 13 * px, half = 6 * px, strength = Math.min(1, 0.35 + 0.3 * beta);
     var x1 = cx - ux * reach, y1 = cy + uy * reach, x2 = cx + ux * reach, y2 = cy - uy * reach;
     var shaft = ctx.createLinearGradient(x1, y1, x2, y2);
     shaft.addColorStop(0, GA.css(GA.colours.electric, strength)); shaft.addColorStop(0.5, GA.css(GA.colours.electric, 0.28 * strength)); shaft.addColorStop(1, GA.css(GA.colours.electric, strength));
@@ -140,7 +140,7 @@
     function xOf(f) { return left + (f - F0) / (F1 - F0) * (right - left); }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.14); ctx.lineWidth = 1 * px;
     [D.fy_kHz, D.fx_kHz].forEach(function (f) { ctx.beginPath(); ctx.moveTo(xOf(f), top + 4 * px); ctx.lineTo(xOf(f), bottom + 4 * px); ctx.stroke(); });
-    [130, 140, 150, 160, 170].forEach(function (f) { GA.label(ctx, f === 170 ? '\u03c9/2\u03c0 = 170 kHz' : String(f), f === 170 ? right : xOf(f), bottom + 19 * px, px, { align: f === 170 ? 'right' : 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
+    [130, 140, 150, 170].forEach(function (f) { GA.label(ctx, f === 170 ? '\u03c9/2\u03c0 = 170 kHz' : String(f), f === 170 ? right : xOf(f), bottom + 19 * px, px, { align: f === 170 ? 'right' : 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     GA.label(ctx, '\u03a9y/2\u03c0', xOf(D.fy_kHz) + 4 * px, top + 14 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
     GA.label(ctx, '\u03a9x/2\u03c0', xOf(D.fx_kHz) + 4 * px, top + 14 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
 
@@ -159,7 +159,7 @@
     var y2a = top + l1 + 10 * px, y2b = top + l1 + l2 - 20 * px, started = false;
     ctx.beginPath();
     for (f = F0; f <= F1; f += 0.2) {
-      S = spectral(f, psi, beta); var v = (Math.log(S[0] + S[1]) - reference.lo) / (reference.hi - reference.lo), yy = y2b - Math.max(0, Math.min(1, v)) * (y2b - y2a);
+      S = spectral(f, psi, beta); var v = (Math.log(S[0] + S[1]) - reference.lo) / (reference.hi - reference.lo); if (window.GA_AUDIT && (v > 1.0001 || v < -0.0001)) window.GA_AUDIT['noise-lane2'] = Math.max(window.GA_AUDIT['noise-lane2'] || 0, v > 1 ? v - 1 : -v); var yy = y2b - Math.max(0, Math.min(1, v)) * (y2b - y2a);
       if (started) ctx.lineTo(xOf(f), yy); else { ctx.moveTo(xOf(f), yy); started = true; }
     }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 1.5 * px; ctx.stroke();
@@ -169,7 +169,7 @@
     var y3 = top + l1 + l2 + (l3 - 16 * px) / 2, amp = (l3 - 16 * px) / 2 - 4 * px;
     [[1, GA.colours.electric], [-1, GA.colours.magnetic]].forEach(function (part) {
       ctx.beginPath(); ctx.moveTo(xOf(F0), y3);
-      for (var g = F0; g <= F1; g += 0.2) { var val = spectral(g, psi, beta)[2] / reference.cmax; val = (val < 0 ? -1 : 1) * Math.sqrt(Math.min(1, Math.abs(val))); ctx.lineTo(xOf(g), y3 - (val * part[0] > 0 ? val : 0) * amp); }
+      for (var g = F0; g <= F1; g += 0.2) { var val = spectral(g, psi, beta)[2] / reference.cmax; if (window.GA_AUDIT && Math.abs(val) > 1.0001) window.GA_AUDIT['noise-lane3'] = Math.max(window.GA_AUDIT['noise-lane3'] || 0, Math.abs(val) - 1); val = (val < 0 ? -1 : 1) * Math.sqrt(Math.min(1, Math.abs(val))); ctx.lineTo(xOf(g), y3 - (val * part[0] > 0 ? val : 0) * amp); }
       ctx.lineTo(xOf(F1), y3); ctx.closePath(); ctx.fillStyle = GA.css(part[1], 0.85); ctx.fill();
     });
     ctx.beginPath(); ctx.moveTo(left, y3); ctx.lineTo(right, y3); ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.stroke();

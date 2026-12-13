@@ -272,6 +272,7 @@
     });
     spec.series.forEach(function (series) {
       var started = false; ctx.beginPath();
+      if (window.GA_AUDIT) series.y.forEach(function (v, q) { if (v !== null && series.x[q] >= spec.x[0] && series.x[q] <= spec.x[1] && (v < spec.y[0] || v > spec.y[1])) { var k = canvas.id; window.GA_AUDIT[k] = Math.max(window.GA_AUDIT[k] || 0, v > spec.y[1] ? (v - spec.y[1]) / (spec.y[1] - spec.y[0]) : (spec.y[0] - v) / (spec.y[1] - spec.y[0])); } });
       for (var q = 0; q < series.x.length; q++) {
         var v = series.y[q];
         if (v === null || v < spec.y[0] || v > spec.y[1]) { started = false; continue; }
