@@ -17,6 +17,7 @@ import { createPaperInbox, connectPaperInbox, openPapers } from './paper_inbox.j
 import { WHITEBOARD_PLACE, WhiteboardSession, registerPlace, whiteboardFor } from './whiteboard_draw.js';
 import { TROPHY_PLACE, createTrophyPodium } from './trophy_podium.js';
 import { addPort, cableGeometries } from './cables.js';
+import { TIMETABLE_PLACE, TIMETABLE_PX, drawTimetable, openTimetable } from './ga_timetable.js';
 
 /** Height of the floor and position of the back wall (as in buildDarkroomBackdrop). */
 export const ROOM_FLOOR_Y = -4.2;
@@ -958,6 +959,30 @@ export function buildLabSurroundings({ lab = labKeyFromLocation() } = {}) {
     const signMat = faceMaterial(sign, { tint: [0x9aa0a8, 0xffffff], roughness: 0.4 });
     rb.mesh(texturedPlane(signMat, 1.9, 1.19, cx, F + 5.3, z + 0.125));
 
+    // the timetable taped to the door (shared/ga_timetable.js): the ten geometric-algebra scenes as
+    // a morning of seminars, this lab's ones highlighted; a click flies here and opens it to read
+    rb.item('Timetable of the geometric-algebra seminars, taped to the door');
+    const sheet = makeCanvas(TIMETABLE_PX.w, TIMETABLE_PX.h);
+    if (sheet) drawTimetable(sheet.getContext('2d'), lab);
+    const sheetMat = faceMaterial(sheet, { tint: [0xb4b9c0, 0xffffff], roughness: 0.75 });
+    const tw = 1.5, th = 2.0, tx = cx - 0.4, ty = F + 3.15;
+    const sheetMesh = texturedPlane(sheetMat, tw, th, tx, ty, z + 0.128);
+    sheetMesh.rotation.z = -0.035;
+    sheetMesh.name = 'timetable:sheet';
+    rb.mesh(sheetMesh);
+    const sheetOutline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(tw + 0.16, th + 0.16, 0.02)),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, toneMapped: false }),
+    );
+    sheetOutline.name = 'timetable:highlight';
+    sheetOutline.position.set(tx, ty, z + 0.15);
+    sheetOutline.rotation.z = -0.035;
+    sheetOutline.visible = false;
+    group.add(sheetOutline);
+    group.userData.timetable = { mesh: sheetMesh, outline: sheetOutline, lab, connected: false,
+      view: { pos: [+(tx + 0.5).toFixed(3), +(ty + 0.3).toFixed(3), +(z + 4.4).toFixed(3)], target: [tx, ty, z] } };
+    registerPlace({ ...TIMETABLE_PLACE, run: () => openDoorTimetable(group), view: group.userData.timetable.view });
+
     rb.item('"LASER ON" warning lamp');
     const lx = -10.3, ly = 4.75, lz = WZ + 0.2;
     rb.box(mats.rack, 1.5, 0.62, 0.3, lx, ly, lz);
@@ -1318,6 +1343,7 @@ export function installRoomHooks(scene, surroundings) {
   const inbox = surroundings.userData.paperInbox;
   const wb = surroundings.userData.whiteboard;
   const podium = surroundings.userData.trophyPodium;
+  const sheet = surroundings.userData.timetable;
   const eye = new THREE.Vector3();
   const previous = scene.onBeforeRender;
   scene.onBeforeRender = function (renderer, sc, camera, ...rest) {
@@ -1325,13 +1351,14 @@ export function installRoomHooks(scene, surroundings) {
       camera.getWorldPosition(eye);
       ceiling.visible = eye.y < ROOM_CEILING_Y - CEILING_MARGIN;
     }
-    if (typeof window !== 'undefined' && ((inbox && !inbox.userData.connected) || (wb && !wb.connected) || (podium && !podium.userData.connected))) {
+    if (typeof window !== 'undefined' && ((inbox && !inbox.userData.connected) || (wb && !wb.connected) || (podium && !podium.userData.connected) || (sheet && !sheet.connected))) {
       const handle = window.__LEVISIM_LAB__;
       const app = handle && handle.sceneApp;
       if (app && app.scene === scene && app.diegetic) {
         if (inbox && !inbox.userData.connected) connectPaperInbox(inbox, app.diegetic);
         if (wb && !wb.connected) connectWhiteboard(surroundings, app);
         if (podium && !podium.userData.connected) connectTrophyPodium(surroundings, app);
+        if (sheet && !sheet.connected) connectTimetable(surroundings, app);
       }
     }
     if (typeof previous === 'function') return previous.call(this, renderer, sc, camera, ...rest);
@@ -1397,6 +1424,31 @@ export function openTrophyPodium(surroundings, app = null) {
     const panel = document.querySelector('.ux-panel[data-ux="missions"]');
     if (toggle && (!panel || panel.classList.contains('ux-off'))) toggle.click();
   }
+}
+
+/** Registers the door's timetable with the lab's DiegeticController: hover outline and tooltip, click to read it. */
+export function connectTimetable(surroundings, app) {
+  const sheet = surroundings && surroundings.userData.timetable;
+  if (!sheet || sheet.connected || !app || !app.diegetic || typeof app.diegetic.register !== 'function') return false;
+  app.diegetic.register({
+    object: sheet.mesh,
+    highlightRing: sheet.outline,
+    title: 'Timetable on the door',
+    hint: 'Geometric-algebra seminars: click to read it, then pick one to open its animation in a new tab',
+    onClick: () => openDoorTimetable(surroundings, app),
+  });
+  sheet.connected = true;
+  return true;
+}
+
+/** Flies to the door and opens the timetable to read (the Go to menu's 'Door timetable'). */
+export function openDoorTimetable(surroundings, app = null) {
+  const sheet = surroundings && surroundings.userData.timetable;
+  if (!sheet) return null;
+  const handle = typeof window !== 'undefined' ? window.__LEVISIM_LAB__ : null;
+  const sceneApp = app || (handle && handle.sceneApp);
+  if (sceneApp && sceneApp.diegetic && typeof sceneApp.diegetic.flyTo === 'function') sceneApp.diegetic.flyTo(sheet.view.pos, sheet.view.target, 800);
+  return openTimetable(sheet.lab);
 }
 
 /** Flies in to the whiteboard and opens its drawing tools (the Go to menu's 'Whiteboard'). */

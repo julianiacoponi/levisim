@@ -145,9 +145,13 @@ input[type="range"] { width: 100%; accent-color: var(--electric); min-width: 0; 
 figure.chart { margin-top: 24px; }
 .presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .presets button { display: grid; gap: 4px; text-align: left; font: 500 0.8125rem/1.1 var(--body); color: var(--ink); background: transparent; border: 1px solid var(--rule); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+.presets button b i { font: 600 0.625rem/1 var(--mono); font-style: normal; letter-spacing: 0.04em; border: 1px solid currentColor; border-radius: 4px; padding: 1px 4px; margin-left: 4px; opacity: 0.75; vertical-align: 1px; }
 .presets button small { font: 400 0.75rem/1.1 var(--mono); color: var(--dim); white-space: nowrap; }
 .presets button[aria-pressed="true"] small { color: var(--ground); }
 .presets button[aria-pressed="true"] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.lab-link { font-size: 0.8125rem; color: var(--dim); margin: -4px 0 14px; }
+.lab-link span { font: 600 0.6875rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; border: 1px solid var(--rule); border-radius: 999px; padding: 3px 8px; margin-right: 6px; }
+.lab-link a { color: var(--ink); }
 .preset-note { font-size: 0.8125rem; color: var(--dim); margin: 8px 0 0; min-height: 1.3em; max-width: 64ch; }
 figure.chart .row { margin-top: 12px; }
 .plain { font: 500 0.8125rem/1 var(--body); color: var(--ink); background: transparent; border: 1px solid var(--rule); border-radius: 6px; padding: 9px 11px; cursor: pointer; justify-self: start; }
@@ -167,6 +171,7 @@ pre .c { color: var(--dim); }
   <p class="eyebrow">Electromagnetism &middot; scene 1</p>
   <h2>Anatomy of a tweezer focus</h2>
   <p class="lede">A 1064 nm beam squeezed through a high-NA lens, seen in the plane that holds the optical axis and the polarisation. The white streaks are energy flowing through the focus. The bead at the centre, 100 nm in radius, is drawn to scale.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="focus-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Animated map of the focused tweezer field in the x-z plane, with the bead at the focus, the Gouy phase along the right edge and an inset of the focal-plane intensity"></canvas>
   </figure>
@@ -181,6 +186,8 @@ pre .c { color: var(--dim); }
     <div class="row"><label for="focus-na">Numerical aperture</label><input type="range" id="focus-na" data-bind="focus-na" min="0.3" max="0.95" step="0.01" value="0.77"><output data-out="focus-na" for="focus-na"></output></div>
     <div><p class="group-label">Apertures used in experiments</p>
       <div class="presets" id="focus-presets">
+        <button type="button" data-na="0.77" data-note="NA 0.77 (nominal) at 1064 nm: Pontin et al., Nat. Phys. 19, 1003 (2023), UCL, where a cavity cools all six degrees of freedom of a silica nanoparticle. Also levisim&rsquo;s default lens."><b>2023 Pontin <i>UCL</i></b><small>NA = 0.77</small></button>
+        <button type="button" data-na="0.8" data-note="NA 0.80: Rahman and Barker, Nat. Photon. 11, 634 (2017), UCL, where Yb:YLF nanocrystals are refrigerated, aligned and rotated in a tweezer. Rademacher et al., Appl. Phys. Lett. 121, 221102 (2022), UCL, also trap at NA 0.8."><b>2017 Rahman <i>UCL</i></b><small>NA = 0.80</small></button>
         <button type="button" data-na="0.75" data-note="NA 0.75: Piotrowski et al., Nat. Phys. 19, 1009 (2023), two-mode ground-state cooling (1550 nm tweezer)."><b>2023 Piotrowski</b><small>NA = 0.75</small></button>
         <button type="button" data-na="0.77" data-note="NA 0.77: Reisenbauer et al., Nat. Phys. 20, 1629 (2024), non-reciprocal optical binding. Also levisim&rsquo;s default lens."><b>2024 Reisenbauer</b><small>NA = 0.77</small></button>
         <button type="button" data-na="0.8" data-note="NA 0.80: Rieser et al., Science 377, 987 (2022), tunable optical binding."><b>2022 Rieser</b><small>NA = 0.80</small></button>
@@ -209,6 +216,7 @@ turning = spin(F)                                    <span class="c"># conjugate
   <p class="eyebrow">Cavity optomechanics &middot; scene 2</p>
   <h2>Coherent scattering into a cavity</h2>
   <p class="lede">Looking down the tweezer. The bead is a dipole swinging along the tweezer polarisation, and the cavity is empty except for the light the bead scatters into its mode. The streaks follow the energy leaving the bead, and curl into small vortices where the scattered wave and the standing wave interfere. The curved marks are the mirrors, drawn at the edge of the view.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/coherent_scattering_cavity/index.html" target="_blank" rel="noopener">Coherent-scattering cavity</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="scatter-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Animated map of the dipole radiation of the bead and the cavity standing wave, with gauges for the light scattered into the mode and for the coupling to motion"></canvas>
   </figure>
@@ -221,10 +229,11 @@ turning = spin(F)                                    <span class="c"># conjugate
     <div class="row"><label for="scatter-theta">Cavity axis from the polarisation, &theta;</label><input type="range" id="scatter-theta" data-bind="scatter-theta" min="0" max="90" step="1" value="45"><output data-out="scatter-theta" for="scatter-theta"></output></div>
     <div><p class="group-label">Geometries used in experiments</p>
       <div class="presets" id="scatter-presets">
+        <button type="button" data-theta="45" data-phi="0.5" data-note="&theta; = 45&deg;, at a node: Toro&scaron;, Deli&#263;, Hales and Monteiro, Phys. Rev. Research 3, 023071 (2021), UCL theory with Vienna. Turning the polarisation to 45&deg; couples x and y equally, the setting proposed there for cooling both at once."><b>2021 Toro&scaron; <i>UCL</i></b><small>&theta; = 45&deg;, &Phi; = &pi;/2</small></button>
         <button type="button" data-theta="90" data-phi="0.5" data-note="&theta; = 90&deg;, at a node: Deli&#263; et al., Science 367, 892 (2020), ground-state cooling. Vijayan et al., Nat. Phys. 20, 859 (2024) place both particles the same way."><b>2020 Deli&#263;</b><small>&theta; = 90&deg;, &Phi; = &pi;/2</small></button>
         <button type="button" data-theta="45" data-phi="0.5" data-note="&theta; = 45&deg;, at a node: Piotrowski et al., Nat. Phys. 19, 1009 (2023), where x and y couple equally and both are cooled."><b>2023 Piotrowski</b><small>&theta; = 45&deg;, &Phi; = &pi;/2</small></button>
-        <button type="button" data-theta="45" data-phi="0.247" data-note="&theta; = 45&deg;, &Phi; = 0.247&pi;: the cancellation point of Pontin et al., Phys. Rev. Research 5, 013013 (2023), as levisim computes it for a detuning &Delta;/2&pi; = &minus;450 kHz."><b>2023 Pontin (PRR)</b><small>&theta; = 45&deg;, &Phi; = 0.247&pi;</small></button>
-        <button type="button" data-theta="90" data-phi="0.31" data-note="&Phi; = 0.31&pi; (0.155 &lambda; from an antinode): Pontin et al., Nat. Phys. 19, 1003 (2023), six-dimensional cooling. &theta; = 90&deg; is the assumption levisim&rsquo;s reproduction makes; the paper gives the angle in its supplement."><b>2023 Pontin (Nat. Phys.)</b><small>&theta; = 90&deg;, &Phi; = 0.31&pi;</small></button>
+        <button type="button" data-theta="45" data-phi="0.247" data-note="&theta; = 45&deg;, &Phi; = 0.247&pi;: the cancellation point of Pontin et al., Phys. Rev. Research 5, 013013 (2023), as levisim computes it for a detuning &Delta;/2&pi; = &minus;450 kHz."><b>2023 Pontin (PRR) <i>UCL</i></b><small>&theta; = 45&deg;, &Phi; = 0.247&pi;</small></button>
+        <button type="button" data-theta="90" data-phi="0.31" data-note="&Phi; = 0.31&pi; (0.155 &lambda; from an antinode): Pontin et al., Nat. Phys. 19, 1003 (2023), six-dimensional cooling. &theta; = 90&deg; is the assumption levisim&rsquo;s reproduction makes; the paper gives the angle in its supplement."><b>2023 Pontin (Nat. Phys.) <i>UCL</i></b><small>&theta; = 90&deg;, &Phi; = 0.31&pi;</small></button>
       </div>
       <p class="preset-note" id="scatter-preset-note" aria-live="polite"></p></div>
     <div class="toolbar">
@@ -276,6 +285,7 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
   <p class="eyebrow">Stochastic mechanics &middot; scene 3</p>
   <h2>A directional noise bath</h2>
   <p class="lede">A feedback-cooled bead in a free-space tweezer, kicked by gas from every side and by one extra random force along a fixed direction. Drag in the upper panel to turn that direction.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="noise-canvas" style="aspect-ratio: 358 / 704" role="img" aria-label="Top: the bead moving in the x-y plane with the direction of the extra force. Bottom: motion ellipses against frequency, the summed power spectrum and the co-spectrum"></canvas>
   </figure>
@@ -284,8 +294,8 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
     <div class="row"><label for="noise-beta">Strength, &beta;</label><input type="range" id="noise-beta" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta"></output></div>
     <div><p class="group-label">Settings of levisim&rsquo;s showcase of the experiment</p>
       <div class="presets" id="noise-presets">
-        <button type="button" data-psi="45" data-beta="1.4142" data-note="&psi; = +45&deg;, &beta; = &radic;2 (a directed force with twice the thermal force spectrum): levisim&rsquo;s showcase of Gosling et al., Phys. Rev. Research 6, 013129 (2024)."><b>2024 Gosling</b><small>&psi; = +45&deg;, &beta; = &radic;2</small></button>
-        <button type="button" data-psi="-45" data-beta="1.4142" data-note="&psi; = &minus;45&deg;, &beta; = &radic;2: the mirrored force of the same showcase. The power spectra match the +45&deg; case; the co-spectrum is reversed."><b>2024 Gosling, mirrored</b><small>&psi; = &minus;45&deg;, &beta; = &radic;2</small></button>
+        <button type="button" data-psi="45" data-beta="1.4142" data-note="&psi; = +45&deg;, &beta; = &radic;2 (a directed force with twice the thermal force spectrum): levisim&rsquo;s showcase of Gosling et al., Phys. Rev. Research 6, 013129 (2024)."><b>2024 Gosling <i>UCL</i></b><small>&psi; = +45&deg;, &beta; = &radic;2</small></button>
+        <button type="button" data-psi="-45" data-beta="1.4142" data-note="&psi; = &minus;45&deg;, &beta; = &radic;2: the mirrored force of the same showcase. The power spectra match the +45&deg; case; the co-spectrum is reversed."><b>2024 Gosling, mirrored <i>UCL</i></b><small>&psi; = &minus;45&deg;, &beta; = &radic;2</small></button>
         <button type="button" data-psi="45" data-beta="0" data-note="&beta; = 0: gas alone, the thermal reference. The co-spectrum vanishes."><b>Thermal only</b><small>&beta; = 0</small></button>
       </div>
       <p class="preset-note" id="noise-preset-note" aria-live="polite"></p></div>
@@ -313,6 +323,7 @@ circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bive
   <p class="eyebrow">Collective optomechanics &middot; scene 4</p>
   <h2>The bright mode of an array</h2>
   <p class="lede">A row of particles in one cavity mode, seen from above, with the tweezers coming out of the page. Each particle has two motions at slightly different frequencies, which together make a comb. Pick a mode and watch who moves, and whether the cavity lights up.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/coherent_scattering_cavity/index.html" target="_blank" rel="noopener">Coherent-scattering cavity</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="array-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="Top: particles between two cavity mirrors moving in the selected mode, with light leaking to a detector. Middle: the shape of the mode. Bottom: the heterodyne spectrum with the bare frequencies and the modes marked"></canvas>
   </figure>
@@ -334,8 +345,9 @@ circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bive
     <div class="row" id="array-hom-row"><label for="array-hom">Homodyne angle, &theta;<sub>hom</sub></label><input type="range" id="array-hom" data-bind="array-hom" min="0" max="180" step="1" value="45"><output data-out="array-hom" for="array-hom"></output></div>
     <div><p class="group-label">Cases from the paper&rsquo;s comb</p>
       <div class="presets" id="array-presets">
-        <button type="button" data-n="8" data-mode="0" data-note="N = 8, the collective bright mode at 156.9 kHz: the toy comb of Iacoponi et al., Phys. Rev. Research 8, 033286 (2026), Fig. 1, as in levisim&rsquo;s showcase."><b>2026 Iacoponi, bright</b><small>N = 8, &Omega;/2&pi; = 156.9 kHz</small></button>
-        <button type="button" data-n="8" data-mode="8" data-note="N = 8, one of the fifteen nearly dark modes of the same comb, at 300.4 kHz and 0.74 kHz wide."><b>2026 Iacoponi, dark</b><small>N = 8, &Omega;/2&pi; = 300.4 kHz</small></button>
+        <button type="button" data-n="4" data-mode="0" data-note="N = 4, the bright mode of the four-particle comb of Iacoponi et al., Phys. Rev. Research 8, 033286 (2026), UCL: the comb that levisim&rsquo;s cavity lab also offers."><b>2026 Iacoponi, N = 4 <i>UCL</i></b><small>N = 4, &Omega;/2&pi; = 237.6 kHz</small></button>
+        <button type="button" data-n="8" data-mode="0" data-note="N = 8, the collective bright mode at 156.9 kHz: the toy comb of Iacoponi et al., Phys. Rev. Research 8, 033286 (2026), Fig. 1, as in levisim&rsquo;s showcase."><b>2026 Iacoponi, bright <i>UCL</i></b><small>N = 8, &Omega;/2&pi; = 156.9 kHz</small></button>
+        <button type="button" data-n="8" data-mode="8" data-note="N = 8, one of the fifteen nearly dark modes of the same comb, at 300.4 kHz and 0.74 kHz wide."><b>2026 Iacoponi, dark <i>UCL</i></b><small>N = 8, &Omega;/2&pi; = 300.4 kHz</small></button>
         <button type="button" data-n="1" data-mode="0" data-note="N = 1: a single particle&rsquo;s x and y hybridise into one bright mode at 286.7 kHz and one nearly dark mode."><b>One particle</b><small>N = 1, &Omega;/2&pi; = 286.7 kHz</small></button>
       </div>
       <p class="preset-note" id="array-preset-note" aria-live="polite"></p></div>
@@ -361,6 +373,7 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
   <p class="eyebrow">Structured light &middot; scene 5</p>
   <h2>The dark focus</h2>
   <p class="lede">A bottle beam: two laser modes added so that they cancel at the focus and nowhere else. A silica sphere in clove oil is pushed away from light, so it sits in the dark core and jitters there. The vertical axis is compressed.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html" target="_blank" rel="noopener">Dark-focus tweezer</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="dark-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Map of the bottle beam in a plane through the optical axis, with a sphere moving in its dark core"></canvas>
   </figure>
@@ -377,7 +390,8 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
         <button type="button" data-theta="0" data-weight="0.5" data-note="&theta; = 0: the same two modes add at the focus instead of cancelling, and the bottle turns inside out."><b>In phase</b><small>&theta; = 0, Gaussian share = 50%</small></button>
         <button type="button" data-theta="1" data-weight="1" data-note="All the power in the Gaussian mode: an ordinary bright focus, which pushes this sphere out."><b>Gaussian only</b><small>Gaussian share = 100%</small></button>
       </div>
-      <p class="preset-note" id="dark-preset-note" aria-live="polite"></p></div>
+      <p class="preset-note" id="dark-preset-note" aria-live="polite"></p>
+      <p class="preset-note">From UCL: Almeida and Barker, Phys. Rev. A (2026), <a href="https://doi.org/10.1103/cw4f-wp7g" target="_blank" rel="noopener">doi:10.1103/cw4f-wp7g</a>, calculate dark trapping of larger particles with azimuthally polarised vortex beams. That is a different beam from this two-mode bottle, so it has no preset here.</p></div>
   </div>
   <dl class="readout" id="dark-readout"></dl>
   <div class="prose">
@@ -399,6 +413,7 @@ F = u * plane_wave(1.0, z, x)                                            <span c
   <p class="eyebrow">Electrodynamic trapping &middot; scene 6</p>
   <h2>The Paul trap</h2>
   <p class="lede">Looking along the axis of a linear Paul trap. The four rods swap sign at the radio frequency, so the particle is pushed in along one axis and out along the other, then the reverse. It survives on the average.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/paul_trap/index.html" target="_blank" rel="noopener">Paul trap</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="paul-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Animated map of the rf potential between four rods with a charged particle's path"></canvas>
   </figure>
@@ -407,6 +422,7 @@ F = u * plane_wave(1.0, z, x)                                            <span c
     <div class="row"><label for="paul-a">Static field, a</label><input type="range" id="paul-a" data-bind="paul-a" min="-0.3" max="0.3" step="0.005" value="0"><output data-out="paul-a" for="paul-a"></output></div>
     <div><p class="group-label">Working points</p>
       <div class="presets" id="paul-presets">
+        <button type="button" data-q="0.187" data-a="0" data-note="q &asymp; 0.19, a = 0: Millen et al., Phys. Rev. Lett. 114, 123602 (2015), UCL, a charged silica sphere of 209 nm radius in a Paul trap inside an optical cavity. The paper gives a 100 Hz secular frequency for its 1.5 kHz drive; q is worked out here from that ratio and is not quoted in the paper. Fonseca et al., Phys. Rev. Lett. 117, 173602 (2016), UCL, use the same trap."><b>2015 Millen <i>UCL</i></b><small>q &asymp; 0.19, a = 0</small></button>
         <button type="button" data-q="0.297" data-a="0" data-note="q = 0.297, a = 0: the strong axis of the endcap trap in levisim&rsquo;s reproduction of Conangla et al., Nano Lett. 20, 6018 (2020): 150 charges, 900 V at &Omega;<sub>rf</sub>/2&pi; = 20 kHz, giving a secular frequency of 2.14 kHz."><b>2020 Conangla</b><small>q = 0.297, a = 0</small></button>
         <button type="button" data-q="0.9" data-a="0" data-note="q = 0.90: just inside the edge at q = 0.908. The secular motion is nearly as fast as it can be, half the radio frequency."><b>Near the edge</b><small>q = 0.90, a = 0</small></button>
         <button type="button" data-q="0.95" data-a="0" data-note="q = 0.95: past the edge. |tr M| exceeds 2 and the motion grows without bound."><b>Past the edge</b><small>q = 0.95, a = 0</small></button>
@@ -439,6 +455,7 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
   <p class="eyebrow">Magnetic trapping &middot; scene 7</p>
   <h2>Diamagnetic levitation</h2>
   <p class="lede">A diamagnetic particle is pushed towards weak field, so it is drawn to the zero of a quadrupole magnet. Gravity pulls it below the zero until the two balance. Each time the particle is let go at the zero, it rings down to its resting point.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/magnetic_trap/index.html" target="_blank" rel="noopener">Magnetic trap</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="magnetic-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="Energy landscape and field lines around the zero of a quadrupole magnetic field, with a particle hanging below the zero"></canvas>
   </figure>
@@ -484,6 +501,7 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
   <p class="eyebrow">Comparison &middot; scene 8</p>
   <h2>Four traps, one grammar</h2>
   <p class="lede">The same drawing rules for four different ways of holding a particle: the energy along one line through each trap, and a particle moving in it. The strip underneath puts levisim&rsquo;s frequencies for all four on one axis.</p>
+  <p class="lab-link"><span>Web labs</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a>, <a href="https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html" target="_blank" rel="noopener">Dark-focus tweezer</a>, <a href="https://julianiacoponi.github.io/levisim/labs/paul_trap/index.html" target="_blank" rel="noopener">Paul trap</a>, <a href="https://julianiacoponi.github.io/levisim/labs/magnetic_trap/index.html" target="_blank" rel="noopener">Magnetic trap</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="traps-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="Four tiles showing the energy profile of an optical tweezer, a dark focus, a Paul trap and a diamagnetic trap, each with a moving particle, above a logarithmic frequency axis"></canvas>
   </figure>
@@ -501,6 +519,7 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
   <p class="eyebrow">Light-mediated forces &middot; scene 9</p>
   <h2>Optical binding</h2>
   <p class="lede">Two particles in two tweezers, seen along the beams. Each is a dipole, and each sits in the light the other scatters. Change the distance between them, or the phase between their tweezers, and watch the forces.</p>
+  <p class="lab-link"><span>Web lab</span> none yet for this scene. <a href="https://julianiacoponi.github.io/levisim/labs/index.html" target="_blank" rel="noopener">All labs</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="binding-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Animated map of the light scattered by two dipoles, with arrows for the force on each and on the pair"></canvas>
   </figure>
@@ -543,13 +562,17 @@ F2 = +0.5 * p**2 * real(exp(+1j * dphi) * dG)
   <p class="eyebrow">Rotational optomechanics &middot; scene 10</p>
   <h2>Libration and rotation</h2>
   <p class="lede">A dumbbell of two silica spheres, seen along the beam. It polarises more easily along its length, so linearly polarised light holds it along the polarisation and it rocks about that direction. Make the light elliptical and the grip weakens; make it circular and the particle spins.</p>
+  <p class="lab-link"><span>Web lab</span> none yet for this scene. <a href="https://julianiacoponi.github.io/levisim/labs/index.html" target="_blank" rel="noopener">All labs</a> &#8599;</p>
   <figure>
-    <canvas class="stage" id="libration-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="A dumbbell rocking about the axis of the polarisation ellipse, with the torque shown as a shaded sector and the energy against angle below"></canvas>
+    <canvas class="stage" id="libration-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="A dumbbell rocking about the axis of the polarisation ellipse, with the torque shown as a shaded sector and the energy against angle below"></canvas>
   </figure>
   <div class="controls">
     <div class="row"><label for="libration-eps">Ellipticity, &epsilon;: linear to circular</label><input type="range" id="libration-eps" data-bind="libration-eps" min="0" max="45" step="0.1" value="0"><output data-out="libration-eps" for="libration-eps"></output></div>
     <div><p class="group-label">Polarisations used in experiments</p>
       <div class="presets" id="libration-presets">
+        <button type="button" data-eps="14.5" data-note="Ellipticity 14.5&deg; &plusmn; 1&deg;: Pontin et al., Nat. Phys. 19, 1003 (2023), UCL. A slightly elliptical tweezer lets the cavity cool the librations of a silica ellipsoid along with its translations; its libration peaks are at 357 and 377 kHz. The paper&rsquo;s ellipticity angle is taken as &epsilon; here."><b>2023 Pontin <i>UCL</i></b><small>&epsilon; = 14.5&deg;, elliptical</small></button>
+        <button type="button" data-eps="0" data-note="Linear polarisation: Rademacher et al., Appl. Phys. Lett. 121, 221102 (2022), UCL. The trapping light aligns the particle and turning the polarisation turns it, which reveals its shape; an octahedral nanocrystal librates at about 1 MHz."><b>2022 Rademacher <i>UCL</i></b><small>&epsilon; = 0&deg;, linear</small></button>
+        <button type="button" data-eps="45" data-note="Circular polarisation: Rahman and Barker, Nat. Photon. 11, 634 (2017), UCL. A quarter-wave plate takes a Yb:YLF nanocrystal from pendular motion in linear light to continuous rotation in circular light."><b>2017 Rahman <i>UCL</i></b><small>&epsilon; = 45&deg;, circular</small></button>
         <button type="button" data-eps="0" data-note="Linear polarisation: Hoang et al., Phys. Rev. Lett. 117, 123604 (2016), the first torsional vibration of a levitated non-spherical nanoparticle (a nanodiamond librating at about 1 MHz)."><b>2016 Hoang</b><small>&epsilon; = 0&deg;, linear</small></button>
         <button type="button" data-eps="0" data-note="Linear polarisation: van der Laan et al., Phys. Rev. Lett. 127, 123605 (2021). For their silica dumbbell at 1050 mW levisim gives &Omega;/2&pi; = 802 kHz; they measure 757 kHz."><b>2021 van der Laan</b><small>&epsilon; = 0&deg;, &Omega;/2&pi; = 802 kHz</small></button>
         <button type="button" data-eps="45" data-note="Circular polarisation: Reimann et al., Phys. Rev. Lett. 121, 033602 (2018), where a 100 nm silica particle spins at more than 1 GHz."><b>2018 Reimann</b><small>&epsilon; = 45&deg;, circular</small></button>

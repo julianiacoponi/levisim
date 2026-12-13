@@ -207,7 +207,7 @@ def export_array():
 
     prr8.quiet_console()
     LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
-    f_het, f_hom = np.arange(-450, 450.01, 0.5), np.arange(100, 400.01, 0.5)
+    f_het, f_hom = np.arange(-450, 450.01, 0.5), np.arange(0, 400.01, 0.5)
 
     def frequencies(model, N):
         """toy_params of the frequency model: the paper's comb, levisim's default pairs, or random within the comb's span"""

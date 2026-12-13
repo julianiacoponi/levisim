@@ -1,0 +1,48 @@
+"""Checks that no plotted line leaves its axes on the geometric-algebra page (docs/ga/index.html).
+
+The page records, in ``window.GA_AUDIT``, every chart value that falls outside the chart's range
+(GA.chart in js/ga.js, and the spectra drawn inside the array and noise scenes). This script opens
+each scene in a headless browser, moves every slider over a grid of its range for every choice of
+its option buttons, and prints what was recorded: nothing but ``errors []`` means no line clips.
+
+    python docs/guide/scripts/ga/audit_plots.py
+
+Needs playwright with chromium.
+"""
+import asyncio
+import itertools
+from pathlib import Path
+
+from playwright.async_api import async_playwright
+URL = (Path(__file__).resolve().parents[3] / 'ga' / 'index.html').as_uri()
+async def main():
+    async with async_playwright() as pw:
+        b=await pw.chromium.launch(); pg=await b.new_page(viewport={'width':390,'height':844})
+        errs=[]; pg.on('pageerror', lambda e: errs.append(str(e)))
+        await pg.add_init_script('window.GA_AUDIT={}')
+        await pg.goto(URL); await pg.wait_for_timeout(800)
+        ids=await pg.evaluate("Array.from(document.querySelectorAll('section.scene')).map(s=>s.id)")
+        out={}
+        for sid in ids:
+            await pg.evaluate(f"location.hash='#{sid}'"); await pg.wait_for_timeout(500)
+            sl=await pg.evaluate(f"""(()=>{{const m={{}};document.querySelectorAll('#{sid} input[type=range]').forEach(e=>{{m[e.dataset.bind]=[+e.min,+e.max,+e.step||1]}});return m}})()""")
+            segs=await pg.evaluate(f"""Array.from(document.querySelectorAll('#{sid} .segmented, #{sid} [role=radiogroup]')).map(g=>[g.id,Array.from(g.querySelectorAll('button')).map(b=>b.dataset.value||b.textContent.trim())])""")
+            names=list(sl); G=5 if len(sl)<4 else 3
+            grids=[[sl[n][0]+k*(sl[n][1]-sl[n][0])/(G-1) for k in range(G)] if n!="array-n" else list(range(1,17)) for n in names]
+            segopts=[list(range(len(o))) for _,o in segs] or [[0]]
+            for segc in itertools.product(*segopts):
+                for (gid,o),k in zip(segs,segc):
+                    await pg.evaluate(f"document.querySelectorAll('#{gid} button')[{k}].click()")
+                for combo in itertools.product(*grids):
+                    await pg.evaluate("window.GA_AUDIT={}")
+                    for n,v in zip(names,combo):
+                        await pg.evaluate(f"""(()=>{{const e=document.querySelector('#{sid} input[data-bind="{n}"]');e.value={v};e.dispatchEvent(new Event('input',{{bubbles:true}}))}})()""")
+                    await pg.wait_for_timeout(60)
+                    a=await pg.evaluate("window.GA_AUDIT")
+                    for k,v in a.items():
+                        key=(sid,k)
+                        if key not in out or v>out[key][0]: out[key]=(round(v,3),dict(zip(names,combo)),segc)
+        for k,v in out.items(): print(k,v)
+        print('errors', errs[:3])
+        await b.close()
+asyncio.run(main())

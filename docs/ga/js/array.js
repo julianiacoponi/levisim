@@ -10,7 +10,7 @@
   var GA = window.GA, D = window.GA_ARRAY, canvas = document.getElementById('array-canvas');
   if (!canvas || !D) return;
   var TWO_PI = 2 * Math.PI, S2 = Math.SQRT1_2;
-  var HET = D.het_kHz, HOM = D.hom_kHz, HET_AXIS = [0, 800], Y_LO = -0.45, Y_HI = 4.4;
+  var HET = D.het_kHz, HOM = D.hom_kHz, HET_AXIS = [0, 800], Y_LO = -0.7, Y_HI = 4.5;
   var state = { N: 8, mode: 0, model: 'equal', detect: 'het', het: 400, hom: D.theta_hom_default_deg };
   var phase = 0, growth = 0, rng = GA.random(88), photons = [], cache = {};
 
@@ -131,7 +131,9 @@
         var f = axis[0] + q / (n - 1) * (axis[1] - axis[0]), S;
         if (het) S = Saa(data, state.het - f) + Saa(data, -f - state.het) - 1;
         else { var u = (f - HOM[0]) / (HOM[1] - HOM[0]) * (HOM[2] - 1), i0 = Math.min(HOM[2] - 2, Math.floor(u)), tt = u - i0, pick = function (arr) { return arr[i0] * (1 - tt) + arr[i0 + 1] * tt; }, s0 = pick(data.hom0), s45 = pick(data.hom45), s90 = pick(data.hom90); S = s0 * cth * cth + s90 * sth * sth + (2 * s45 - s0 - s90) * sth * cth; }
-        xs2[q] = xOf(f); ys2[q] = yOf(Math.log(Math.max(1e-3, S)) / Math.LN10);
+        var lg = Math.log(Math.max(1e-3, S)) / Math.LN10;
+        if (window.GA_AUDIT && (lg > Y_HI || lg < Y_LO)) window.GA_AUDIT['array-spectrum'] = Math.max(window.GA_AUDIT['array-spectrum'] || 0, lg > Y_HI ? lg - Y_HI : Y_LO - lg);
+        xs2[q] = xOf(f); ys2[q] = yOf(lg);
       }
       ctx.beginPath(); ctx.moveTo(xs2[0], pBot); for (q = 0; q < n; q++) ctx.lineTo(xs2[q], ys2[q]); ctx.lineTo(xs2[n - 1], pBot); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.electric, 0.22); ctx.fill();
       ctx.beginPath(); for (q = 0; q < n; q++) { if (q) ctx.lineTo(xs2[q], ys2[q]); else ctx.moveTo(xs2[q], ys2[q]); }
@@ -143,12 +145,12 @@
     }
     set.modes.forEach(function (m, index) {
       places(m.f).forEach(function (g) {
-        if (g < axis[0] || g > axis[1]) return;
+        if (g < axis[0] || g > axis[1]) { if (window.GA_AUDIT && set.stable && !het) window.GA_AUDIT['array-mode-off-axis'] = Math.max(window.GA_AUDIT['array-mode-off-axis'] || 0, g < axis[0] ? axis[0] - g : g - axis[1]); return; }
         ctx.beginPath(); ctx.arc(xOf(g), pBot, (index === state.mode ? 4.6 : M > 20 ? 1.9 : 2.6) * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ink, index === state.mode ? 1 : 0.6); ctx.fill();
       });
     });
     places(mode.f).forEach(function (g) { if (g < axis[0] || g > axis[1]) return; ctx.beginPath(); ctx.moveTo(xOf(g), pTop + 12 * px); ctx.lineTo(xOf(g), pBot); ctx.strokeStyle = GA.css(GA.colours.ink, 0.95); ctx.lineWidth = 1.3 * px; ctx.stroke(); });
-    var ticks = het ? [0, 200, 400, 800] : [100, 200, 300, 400];
+    var ticks = het ? [0, 200, 400, 800] : [0, 100, 200, 300, 400];
     ticks.forEach(function (f, index) { GA.label(ctx, index === ticks.length - 1 ? 'ω/2π = ' + f + ' kHz' : String(f), xOf(f), h - 8 * px, px, { align: index === 0 ? 'left' : index === ticks.length - 1 ? 'right' : 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     GA.label(ctx, (het ? 'heterodyne spectrum, Ωhet/2π = ' + state.het.toFixed(0) + ' kHz' : 'homodyne spectrum, θhom = ' + state.hom.toFixed(0) + '°') + ' (log scale)', left, pTop - 6 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.7) });
     scene.places = function (f) { return places(f); }; scene.axis = axis;

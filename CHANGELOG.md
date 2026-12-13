@@ -20,6 +20,9 @@ from 1.0.0 the public API is stable within a major version).
   documentation site at `ga/` and linked from the showcase and the README; a film of each scene in
   `docs/ga/media/`; and the scripts that export its data and record the films
   (`docs/guide/scripts/ga/`).
+- A timetable of the ten geometric-algebra scenes taped to the door of every web lab
+  (`shared/ga_timetable.js`): a click opens it to read, and each row opens its scene in a new tab.
+  The page links back to the lab for each scene.
 - A logo and a favicon. The logo is the word inside a ket with a terminal cursor, `|levisim█⟩`: its
   `v` is a focusing tweezer with a silica sphere at its waist, and the favicon is that `v`. The logo
   heads the README, the PyPI page, the landing page and sidebar of the documentation and the portal

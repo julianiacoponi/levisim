@@ -34,6 +34,13 @@ bath into an ellipse (the co-spectrum) and a bivector (the quad-spectrum), and t
 an array into a diagonal part and the one dyad through which the light acts. The full account is
 in [`levisim/ga/README.md`](https://github.com/julianiacoponi/levisim/blob/main/levisim/ga/README.md).
 
+The page and the [web labs](../interactive_labs.md) point at each other. Each scene links to the lab
+that simulates the same physics, and in every lab a timetable of "geometric algebra seminars" is
+taped to the door of the laser controlled area: click it to read it, then pick a seminar to open
+its scene in a new tab. The seminars that belong to the lab you are in are highlighted. Presets
+marked UCL come from papers of the UCL optomechanics groups (Barker, Monteiro), from 2015 on.
+
 The page's data is exported by `docs/guide/scripts/ga/export_scenes.py`, a film of each scene is
 recorded by `docs/guide/scripts/ga/film_scenes.py` into `docs/ga/media/`, and `tests/test_ga.py`
-checks every module against levisim.
+checks every module against levisim. `docs/guide/scripts/ga/audit_plots.py` sweeps every slider and
+reports any plotted line that leaves its axes.

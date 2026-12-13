@@ -89,15 +89,18 @@
     GA.label(ctx, '\u03bb = 1064 nm', w - 12 * px, h - 24 * px, px, { align: 'right', size: 10.5 });
   }
 
-  var chart = document.getElementById('binding-chart');
+  var chart = document.getElementById('binding-chart'), chartMax = 0;
   function drawChart() {
     if (!chart) return;
+    // scaled to the largest value that any separation and phase reach, so that no curve leaves the plot
+    if (!chartMax) { for (var e = 0; e <= 40; e++) for (var dd = 0.7; dd <= 6.001; dd += 0.02) { var G = forces(dd, -Math.PI + e * Math.PI / 20); chartMax = Math.max(chartMax, Math.abs(0.5 * (G[1] - G[0]) * dd), Math.abs(0.5 * (G[0] + G[1]) * dd)); } }
+    function squash(v) { return v / chartMax; }
     var ds = [], bind = [], net = [];
-    for (var d = 0.7; d <= 6.001; d += 0.02) { var F = forces(d, state.dphi); ds.push(d); bind.push(0.5 * (F[1] - F[0]) * d / 40); net.push(0.5 * (F[0] + F[1]) * d / 40); }   // times d, to undo the 1/d fall
+    for (var d = 0.7; d <= 6.001; d += 0.02) { var F = forces(d, state.dphi); ds.push(d); bind.push(squash(0.5 * (F[1] - F[0]) * d)); net.push(squash(0.5 * (F[0] + F[1]) * d)); }   // times d, to undo the 1/d fall
     var F0 = forces(state.d, state.dphi);
-    GA.chart(chart, { x: [0.7, 6], y: [-1.15, 1.15], yLabel: 'force × d  (scaled)', yTicks: [[-1, '−1'], [0, '0'], [1, '+1']], xTicks: [[1, 'd = 1 λ'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6 λ']], mark: state.d,
+    GA.chart(chart, { x: [0.7, 6], y: [-1.1, 1.45], yLabel: 'force × d  (scaled to its largest value)', yTicks: [[-1, '−1'], [0, '0'], [1, '+1']], xTicks: [[1, 'd = 1 λ'], [2, '2'], [3, '3'], [4, '4'], [5, '5'], [6, '6 λ']], mark: state.d,
       series: [{ x: ds, y: bind, colour: GA.colours.electric }, { x: ds, y: net, colour: GA.colours.magnetic }],
-      markDots: [[0.5 * (F0[1] - F0[0]) * state.d / 40, GA.colours.electric], [0.5 * (F0[0] + F0[1]) * state.d / 40, GA.colours.magnetic]] });
+      markDots: [[squash(0.5 * (F0[1] - F0[0]) * state.d), GA.colours.electric], [squash(0.5 * (F0[0] + F0[1]) * state.d), GA.colours.magnetic]] });
   }
   var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); } }, onTheme: function () { scene.chartDirty = true; } };
   var showD = GA.bind('binding-d', function (v) { state.d = v; clearPreset(); sync(); });

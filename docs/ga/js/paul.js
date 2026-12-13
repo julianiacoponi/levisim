@@ -73,7 +73,8 @@
     var qs = [], lower = [], upper = [], mirrorLower = [], mirrorUpper = [];
     D.q.forEach(function (q, k) { if (D.a_upper[k] >= D.a_lower[k]) { qs.push(q); lower.push(D.a_lower[k]); upper.push(D.a_upper[k]); mirrorLower.push(-D.a_upper[k]); mirrorUpper.push(-D.a_lower[k]); } });
     // x is stable between lower and upper; y, with a and q reversed, between their mirror images
-    GA.chart(chart, { x: [0, 1.4], y: [-0.7, 0.7], yLabel: 'a', yTicks: [[-0.5, '−0.5'], [0, '0'], [0.5, '0.5']], xTicks: [[0, 'q = 0'], [0.5, '0.5'], [0.908, '0.908'], [1.4, '1.4']], mark: state.q,
+    var top = 0; qs.forEach(function (q, k) { if (q <= 1.4) top = Math.max(top, Math.abs(lower[k]), Math.abs(upper[k])); }); top = Math.ceil(top * 10.5) / 10;
+    GA.chart(chart, { x: [0, 1.4], y: [-top, top], yLabel: 'a', yTicks: [[-1, '−1'], [-0.5, '−0.5'], [0, '0'], [0.5, '0.5'], [1, '1']].filter(function (t) { return Math.abs(t[0]) <= top; }), xTicks: [[0, 'q = 0'], [0.5, '0.5'], [0.908, '0.908'], [1.4, '1.4']], mark: state.q,
       series: [{ x: qs, y: lower, colour: GA.colours.electric }, { x: qs, y: upper, colour: GA.colours.electric }, { x: qs, y: mirrorLower, colour: GA.colours.magnetic }, { x: qs, y: mirrorUpper, colour: GA.colours.magnetic }],
       markDots: [[state.a, GA.colours.ink]] });
   }

@@ -26,6 +26,14 @@ reproduces. A film of each scene is in [`docs/ga/media/`](../../docs/ga/media/).
 exported by `docs/guide/scripts/ga/export_scenes.py`, the films are that page recorded by
 `docs/guide/scripts/ga/film_scenes.py`, and the tests are in `tests/test_ga.py`.
 
+Each scene links to the web lab that simulates the same physics, and each lab links back: a
+timetable of the ten scenes is taped to the lab's door (`levisim/web/static/shared/ga_timetable.js`).
+Presets marked UCL are from papers of the UCL optomechanics groups: Millen et al. (2015) and Fonseca
+et al. (2016) for the Paul trap, Rahman and Barker (2017) and Rademacher et al. (2022) for the
+tweezer and for alignment and rotation, Toroš et al. (2021) and Pontin et al. (2023, twice) for the
+cavity, Gosling et al. (2024) for the directional bath, Iacoponi et al. (2026) for arrays. The
+Paul-trap q for Millen et al. is worked out from the secular and drive frequencies the paper states.
+
 ## Why the translation is short
 
 levisim's electromagnetism is written with two vector fields, E and H, and a separate formula for
@@ -167,7 +175,7 @@ follows from that alone:
 The page runs N from 1 to 16 for three sets of bare frequencies (the paper's comb, levisim's default
 `'pairs'` model, and random within the comb's span) and shows levisim's heterodyne spectrum at any
 local-oscillator detuning, S_aa(Ω_het − ω) + S_aa(−ω − Ω_het) − 1, or its homodyne spectrum at any
-angle. Past N = 12 for the comb (N = 9 for pairs) the lowest eigenvalue of K(0) is negative, levisim's
+angle (from zero frequency, since the bright mode softens towards zero before the array gives way). Past N = 12 for the comb (N = 9 for pairs) the lowest eigenvalue of K(0) is negative, levisim's
 `is_stable` is False, and the page shows the bright mode as a runaway.
 
 The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 kHz for N = 1, 3 and
