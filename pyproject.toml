@@ -57,10 +57,12 @@ fast = ["numba>=0.59"]
 # Mie theory for spheres beyond the dipole limit, see levisim.physics.mie (miepython: MIT licence);
 # miepython>=3 itself requires numba and matplotlib, so this extra also installs numba (see docs/getting_started.md)
 mie = ["miepython>=3.0"]
+# geometric algebra with extensors for levisim.ga (numga: MIT licence), see levisim/ga/README.md
+ga = ["numga"]
 # running the notebooks in notebooks/
 notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
 # building the documentation site
-docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0"]
+docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numga"]
 # running the test suite and the linter, and building releases
 dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
 

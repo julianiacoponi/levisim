@@ -1,0 +1,358 @@
+// Shared helpers for the levisim geometric-algebra pages: decoding the fields exported by
+// levisim.ga (numga), colour maps, canvas set-up and one animation loop for every scene.
+(function () {
+  'use strict';
+  var GA = window.GA = { scenes: {}, order: [] };
+
+  // --- data ---------------------------------------------------------------------------------------
+  GA.decode = function (packed) {
+    var bin = atob(packed.b), n = bin.length >> 1, out = new Float32Array(n), k = packed.s / 32767;
+    for (var i = 0; i < n; i++) {
+      var v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+      out[i] = (v > 32767 ? v - 65536 : v) * k;
+    }
+    return out;
+  };
+
+  GA.decode8 = function (packed) {
+    var bin = atob(packed.b8), out = new Float32Array(bin.length), k = (packed.hi - packed.lo) / 255;
+    for (var i = 0; i < bin.length; i++) out[i] = packed.lo + bin.charCodeAt(i) * k;
+    return out;
+  };
+
+  // bilinear resampling of a [ny, nx] grid onto [H, W]; row 0 of the source is the bottom of the picture
+  GA.upsample = function (src, nx, ny, W, H) {
+    var out = new Float32Array(W * H);
+    for (var j = 0; j < H; j++) {
+      var v = (1 - j / (H - 1)) * (ny - 1), j0 = Math.min(ny - 2, Math.floor(v)), fv = v - j0;
+      for (var i = 0; i < W; i++) {
+        var u = i / (W - 1) * (nx - 1), i0 = Math.min(nx - 2, Math.floor(u)), fu = u - i0, a = j0 * nx + i0;
+        out[j * W + i] = (src[a] * (1 - fu) + src[a + 1] * fu) * (1 - fv) + (src[a + nx] * (1 - fu) + src[a + nx + 1] * fu) * fv;
+      }
+    }
+    return out;
+  };
+
+  // --- colour -------------------------------------------------------------------------------------
+  // two themes: night (an optical table in the dark) and day (ink on paper). Warm is electric or
+  // positive, cool is magnetic or negative, in both.
+  var THEMES = {
+    dark: {
+      ground: [11, 15, 34], electric: [255, 178, 72], magnetic: [64, 208, 232], ink: [236, 238, 247], dim: [138, 146, 178],
+      warm: [[84, 44, 40], [196, 104, 38], [255, 178, 72], [255, 240, 214]], cool: [[18, 54, 92], [26, 122, 168], [64, 208, 232], [222, 250, 255]],
+      sequence: [[40, 32, 96], [118, 52, 132], [214, 92, 96], [255, 178, 72], [255, 244, 222]]
+    },
+    light: {
+      ground: [247, 244, 237], electric: [192, 94, 0], magnetic: [0, 118, 146], ink: [24, 30, 62], dim: [96, 102, 132],
+      warm: [[247, 216, 166], [232, 150, 52], [182, 86, 0], [92, 38, 0]], cool: [[178, 224, 236], [62, 170, 200], [0, 106, 136], [0, 46, 72]],
+      sequence: [[226, 212, 238], [180, 124, 198], [198, 72, 112], [124, 32, 62], [44, 12, 42]]
+    }
+  };
+  GA.colours = {}; GA.theme = null; GA.themeVersion = 0;
+  function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function ramp(stops, t) {
+    t = Math.max(0, Math.min(1, t)) * (stops.length - 1);
+    var i = Math.min(stops.length - 2, Math.floor(t));
+    return mix(stops[i], stops[i + 1], t - i);
+  }
+  function lut(fn) {
+    var table = new Uint32Array(512), little = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+    for (var i = 0; i < 512; i++) {
+      var c = fn(i / 511), r = c[0] | 0, g = c[1] | 0, b = c[2] | 0;
+      table[i] = little ? (255 << 24) | (b << 16) | (g << 8) | r : (r << 24) | (g << 16) | (b << 8) | 255;
+    }
+    return table;
+  }
+  GA.setTheme = function (name) {
+    var T = THEMES[name] || THEMES.dark;
+    GA.theme = THEMES[name] ? name : 'dark'; GA.themeVersion += 1;
+    ['ground', 'electric', 'magnetic', 'ink', 'dim'].forEach(function (key) { GA.colours[key] = T[key]; });
+    var warm = [T.ground].concat(T.warm), cool = [T.ground].concat(T.cool);
+    // index 0..511: -1..+1, magnetic (cool) below zero and electric (warm) above
+    GA.diverging = lut(function (t) { var s = 2 * t - 1; return s >= 0 ? ramp(warm, s) : ramp(cool, -s); });
+    GA.sequential = lut(function (t) { return ramp([T.ground].concat(T.sequence), t); });
+    flows.forEach(function (flow) { flow.clear(); });
+    GA.order.forEach(function (n) { GA.scenes[n].dirty = true; if (GA.scenes[n].onTheme) GA.scenes[n].onTheme(); });
+  };
+  var flows = [];
+  GA.css = function (c, a) { return 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + (a === undefined ? 1 : a) + ')'; };
+
+  // seeded random numbers, so that filmed frames are reproducible
+  GA.random = function (seed) {
+    var a = seed >>> 0;
+    var uniform = function () {
+      a = (a + 0x6D2B79F5) >>> 0; var t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    uniform.normal = function () { return Math.sqrt(-2 * Math.log(1 - uniform())) * Math.cos(2 * Math.PI * uniform()); };
+    return uniform;
+  };
+
+  GA.order = GA.order || [];
+  GA.setTheme(window.GA_FILM ? 'dark' : (document.documentElement.getAttribute('data-theme') || 'dark'));
+
+  // --- canvas -------------------------------------------------------------------------------------
+  // a field buffer [H, W] painted through a colour table and stretched over a rectangle of the canvas
+  GA.Raster = function (W, H) {
+    this.W = W; this.H = H;
+    this.canvas = document.createElement('canvas'); this.canvas.width = W; this.canvas.height = H;
+    this.ctx = this.canvas.getContext('2d');
+    this.image = this.ctx.createImageData(W, H);
+    this.pixels = new Uint32Array(this.image.data.buffer);
+  };
+  GA.Raster.prototype.paint = function (ctx, x, y, w, h) {
+    this.ctx.putImageData(this.image, 0, 0);
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this.canvas, x, y, w, h);
+  };
+
+  GA.fit = function (canvas) {
+    var filming = !!window.GA_FILM, ratio = filming ? (window.GA_FILM_SCALE || 2) : Math.min(2, window.devicePixelRatio || 1);
+    var box = canvas.getBoundingClientRect(), w = Math.max(1, Math.round(box.width * ratio)), h = Math.max(1, Math.round(box.height * ratio));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    return { ctx: canvas.getContext('2d'), w: w, h: h, px: ratio };
+  };
+
+  // a soft dark band behind captions at the top of a canvas
+  GA.scrim = function (ctx, w, height) {
+    var g = ctx.createLinearGradient(0, 0, 0, height);
+    g.addColorStop(0, GA.css(GA.colours.ground, 0.78)); g.addColorStop(0.65, GA.css(GA.colours.ground, 0.5)); g.addColorStop(1, GA.css(GA.colours.ground, 0));
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, height);
+  };
+
+  GA.label = function (ctx, text, x, y, px, options) {
+    options = options || {};
+    ctx.font = (options.weight || 400) + ' ' + Math.round((options.size || 11.5) * px) + 'px "IBM Plex Sans", system-ui, sans-serif';
+    ctx.textAlign = options.align || 'left'; ctx.textBaseline = options.baseline || 'alphabetic';
+    ctx.fillStyle = options.colour || GA.css(GA.colours.ink, 0.86);
+    // captions in the top band leave room for the play / pause symbol in the corner
+    var room = (options.align || 'left') === 'left' && y < 60 * px ? ctx.canvas.width - x - 50 * px : undefined;
+    if (room) ctx.fillText(text, x, y, room); else ctx.fillText(text, x, y);
+  };
+
+  // --- scenes and the loop ------------------------------------------------------------------------
+  // a scene: { canvas, state, draw(t, dt) } with t in seconds; drawn only while on screen and playing
+  GA.register = function (name, scene) {
+    // with the system's reduced-motion setting the scenes start paused; Play still starts them
+    scene.name = name; scene.visible = true; scene.playing = true; scene.clock = 0;
+    GA.scenes[name] = scene; GA.order.push(name);
+    if ('IntersectionObserver' in window && !window.GA_FILM) {
+      scene.visible = false;
+      // a scene plays while it is on screen and rests while it is not; scrolling back to it starts it again
+      new IntersectionObserver(function (entries) {
+        var on = entries[entries.length - 1].isIntersecting;
+        if (on && !scene.visible) GA.toggle(scene, true);
+        scene.visible = on;
+      }, { rootMargin: '0px' }).observe(scene.canvas);
+    }
+    if ('ResizeObserver' in window) new ResizeObserver(function () { scene.dirty = true; }).observe(scene.canvas);
+    // the play / pause symbol in the top right corner of the canvas is a button
+    scene.canvas.addEventListener('pointerdown', function (ev) {
+      var box = scene.canvas.getBoundingClientRect(), dx = ev.clientX - (box.right - ICON.inset), dy = ev.clientY - (box.top + ICON.inset);
+      if (dx * dx + dy * dy > ICON.reach * ICON.reach) return;
+      ev.stopImmediatePropagation(); ev.preventDefault(); GA.toggle(scene);
+    }, true);
+  };
+  var ICON = { inset: 26, radius: 15, reach: 26 };
+  GA.toggle = function (scene, playing) {
+    scene.playing = playing === undefined ? !scene.playing : playing; scene.dirty = true;
+    if (scene.onPlayChange) scene.onPlayChange();
+  };
+  function drawPlayIcon(scene) {
+    var c = scene.canvas, ctx = c.getContext('2d'), px = c.width / Math.max(1, c.getBoundingClientRect().width);
+    var x = c.width - ICON.inset * px, y = ICON.inset * px, r = ICON.radius * px;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground, 0.72); ctx.fill();
+    ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 1.4 * px; ctx.stroke();
+    ctx.fillStyle = GA.css(GA.colours.ink, 0.96);
+    if (scene.playing) { ctx.fillRect(x - 5.2 * px, y - 6 * px, 3.6 * px, 12 * px); ctx.fillRect(x + 1.6 * px, y - 6 * px, 3.6 * px, 12 * px); }
+    else { ctx.beginPath(); ctx.moveTo(x - 4.2 * px, y - 7 * px); ctx.lineTo(x + 7 * px, y); ctx.lineTo(x - 4.2 * px, y + 7 * px); ctx.closePath(); ctx.fill(); }
+    ctx.restore();
+  }
+  GA.redraw = function (name) { var s = GA.scenes[name]; if (s) s.dirty = true; };
+
+  var last = null, sweeps = [];
+  function tick(now) {
+    var dt = last === null ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
+    sweeps.forEach(function (sweep) { sweep.step(dt); });
+    GA.order.forEach(function (name) {
+      var s = GA.scenes[name];
+      if (s.always) s.always();
+      if (!s.visible || !s.canvas.offsetParent) return;      // off screen, or its scene is not the one shown
+      var moving = s.playing;
+      if (moving) s.clock += dt;
+      if (moving || s.dirty) { s.dirty = false; s.draw(s.clock, moving ? dt : 0); drawPlayIcon(s); }
+    });
+    requestAnimationFrame(tick);
+  }
+  GA.start = function () {
+    GA.order.forEach(function (name) { GA.scenes[name].dirty = true; });
+    if (!window.GA_FILM) requestAnimationFrame(tick);
+  };
+
+  // filming: step one scene's own scripted tour to time t (seconds) at a fixed frame interval
+  GA.film = function (name, t, dt) {
+    var s = GA.scenes[name];
+    if (s.tour) s.tour(t);
+    s.clock = t; s.draw(t, dt);
+  };
+
+  // --- flow tracers: particles that follow a vector field sampled on a [H, W] buffer ------------------
+  // field: { W, H, Sx, Sy (up is positive), scale } ; the trail fades on its own canvas
+  GA.Flow = function (count, seed) { this.count = count; this.rng = GA.random(seed); this.points = null; this.trail = null; flows.push(this); };
+  GA.Flow.prototype.clear = function () { if (this.tctx) this.tctx.clearRect(0, 0, this.trail.width, this.trail.height); this.points = null; };
+  GA.Flow.prototype.draw = function (ctx, w, h, px, dt, field, options) {
+    options = options || {};
+    var W = field.W, H = field.H, rng = this.rng, i, spawn = options.spawn || function () { return [rng() * (W - 1), rng() * (H - 1)]; };
+    if (!this.trail || this.trail.width !== w || this.trail.height !== h) {
+      this.trail = document.createElement('canvas'); this.trail.width = w; this.trail.height = h; this.tctx = this.trail.getContext('2d'); this.points = null;
+    }
+    if (!this.points) { this.points = []; for (i = 0; i < this.count; i++) { var s0 = spawn(); this.points.push({ x: s0[0], y: s0[1], age: rng() * 240 }); } }
+    var t = this.tctx, sx = w / (W - 1), sy = h / (H - 1), steps = dt > 0 ? Math.max(1, Math.round(dt * 60)) : 0, speed = (options.speed || 0.55) * W / 190;
+    function at(a, x, y) {
+      var i0 = Math.max(0, Math.min(W - 2, Math.floor(x))), j0 = Math.max(0, Math.min(H - 2, Math.floor(y))), fx = x - i0, fy = y - j0, k = j0 * W + i0;
+      return (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + W] * (1 - fx) + a[k + W + 1] * fx) * fy;
+    }
+    for (var s = 0; s < steps; s++) {
+      t.globalCompositeOperation = 'destination-out'; t.fillStyle = 'rgba(0,0,0,' + (options.fade || 0.045) + ')'; t.fillRect(0, 0, w, h);
+      t.globalCompositeOperation = 'source-over'; t.lineWidth = 1.1 * px; t.lineCap = 'round';
+      for (i = 0; i < this.points.length; i++) {
+        var p = this.points[i], vx = at(field.Sx, p.x, p.y), vy = at(field.Sy, p.x, p.y), mag = Math.sqrt(vx * vx + vy * vy), rel = mag / field.scale;
+        var step = speed * Math.pow(rel + 1e-9, 0.3), nx = p.x + vx / (mag + 1e-20) * step, ny = p.y - vy / (mag + 1e-20) * step;
+        t.strokeStyle = GA.css(GA.colours.ink, 0.1 + 0.75 * Math.pow(Math.min(1, rel * 2), 0.4));
+        t.beginPath(); t.moveTo(p.x * sx, p.y * sy); t.lineTo(nx * sx, ny * sy); t.stroke();
+        p.x = nx; p.y = ny; p.age += 1;
+        if (p.age > 260 || nx < 0 || nx > W - 1 || ny < 0 || ny > H - 1 || rel < 1e-5) { var q = spawn(); p.x = q[0]; p.y = q[1]; p.age = 0; }
+      }
+    }
+    ctx.save(); ctx.globalAlpha = options.alpha === undefined ? 1 : options.alpha; ctx.drawImage(this.trail, 0, 0); ctx.restore();
+  };
+
+  // Gauss-Legendre nodes and weights on [-1, 1]
+  GA.gaussLegendre = function (n) {
+    var x = new Float64Array(n), w = new Float64Array(n);
+    for (var i = 0; i < n; i++) {
+      var z = Math.cos(Math.PI * (i + 0.75) / (n + 0.5)), pp = 1;
+      for (var it = 0; it < 60; it++) {
+        var p1 = 1, p2 = 0;
+        for (var j = 0; j < n; j++) { var p3 = p2; p2 = p1; p1 = ((2 * j + 1) * z * p2 - j * p3) / (j + 1); }
+        pp = n * (z * p1 - p2) / (z * z - 1);
+        var dz = p1 / pp; z -= dz; if (Math.abs(dz) < 1e-15) break;
+      }
+      x[i] = z; w[i] = 2 / ((1 - z * z) * pp * pp);
+    }
+    return { x: x, w: w };
+  };
+  // Bessel functions J_n(x) of integer order by their power series (accurate to 1e-11 for x < 12)
+  GA.besselJ = function (n, x) {
+    var half = x / 2, term = 1, k;
+    for (k = 1; k <= n; k++) term *= half / k;
+    var sum = term, h2 = half * half;
+    for (k = 1; k < 60; k++) { term *= -h2 / (k * (k + n)); sum += term; if (Math.abs(term) < 1e-17 * Math.abs(sum) + 1e-300) break; }
+    return sum;
+  };
+
+  // a small line chart with a scanning line; legends and titles stay in the page's HTML
+  GA.chart = function (canvas, spec) {
+    var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px;
+    var left = 46 * px, right = w - 14 * px, top = 12 * px, bottom = h - 28 * px;
+    function xOf(v) { return left + (v - spec.x[0]) / (spec.x[1] - spec.x[0]) * (right - left); }
+    function yOf(v) { return bottom - (v - spec.y[0]) / (spec.y[1] - spec.y[0]) * (bottom - top); }
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 1 * px;
+    spec.yTicks.forEach(function (tick) {
+      ctx.strokeStyle = GA.css(GA.colours.ink, tick[0] === 0 ? 0.3 : 0.1);
+      ctx.beginPath(); ctx.moveTo(left, yOf(tick[0])); ctx.lineTo(right, yOf(tick[0])); ctx.stroke();
+      GA.label(ctx, tick[1], left - 7 * px, yOf(tick[0]) + 4 * px, px, { align: 'right', size: 10.5, colour: GA.css(GA.colours.dim) });
+    });
+    spec.xTicks.forEach(function (tick) {
+      var X = xOf(tick[0]), align = X - left < 20 * px ? 'left' : right - X < 20 * px ? 'right' : 'center';
+      GA.label(ctx, tick[1], X, h - 9 * px, px, { align: align, size: 10.5, colour: GA.css(GA.colours.dim) });
+    });
+    spec.series.forEach(function (series) {
+      var started = false; ctx.beginPath();
+      for (var q = 0; q < series.x.length; q++) {
+        var v = series.y[q];
+        if (v === null || v < spec.y[0] || v > spec.y[1]) { started = false; continue; }
+        if (started) ctx.lineTo(xOf(series.x[q]), yOf(v)); else { ctx.moveTo(xOf(series.x[q]), yOf(v)); started = true; }
+      }
+      ctx.strokeStyle = GA.css(series.colour); ctx.lineWidth = 1.9 * px; ctx.lineJoin = 'round'; ctx.stroke();
+      (series.dots || []).forEach(function (dot) { ctx.beginPath(); ctx.arc(xOf(dot[0]), yOf(dot[1]), 3.4 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(series.colour); ctx.fill(); });
+    });
+    if (spec.yLabel) GA.label(ctx, spec.yLabel, left + 6 * px, top + 9 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
+    if (spec.mark !== undefined) {
+      var m = xOf(Math.max(spec.x[0], Math.min(spec.x[1], spec.mark)));
+      ctx.beginPath(); ctx.moveTo(m, top - 4 * px); ctx.lineTo(m, bottom); ctx.strokeStyle = GA.css(GA.colours.ink, 0.95); ctx.lineWidth = 1.3 * px; ctx.stroke();
+      (spec.markDots || []).forEach(function (dot) { ctx.beginPath(); ctx.arc(m, yOf(dot[0]), 3.6 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(dot[1]); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ground); ctx.lineWidth = 1.2 * px; ctx.stroke(); });
+    }
+  };
+
+
+  // preset buttons: each carries its values in data-* attributes and a citation in data-note
+  GA.presets = function (rootId, noteId, apply) {
+    var root = document.getElementById(rootId), note = document.getElementById(noteId);
+    if (!root) return function () {};
+    var buttons = Array.prototype.slice.call(root.querySelectorAll('button'));
+    buttons.forEach(function (b) {
+      b.addEventListener('click', function () {
+        buttons.forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+        if (note) note.textContent = b.dataset.note || '';
+        apply(b.dataset);
+      });
+    });
+    // call when a slider moves, so that no preset stays marked as chosen
+    return function () { buttons.forEach(function (o) { o.setAttribute('aria-pressed', 'false'); }); if (note) note.textContent = ''; };
+  };
+  // every control bound to one parameter (the sliders are repeated beside the plots they move).
+  // Each slider also gets a small play / pause button that sweeps the parameter back and forth.
+  var PLAY_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>';
+  var PAUSE_SVG = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z" fill="currentColor"/></svg>';
+  GA.bind = function (name, onInput) {
+    var inputs = Array.prototype.slice.call(document.querySelectorAll('[data-bind="' + name + '"]')), outs = Array.prototype.slice.call(document.querySelectorAll('[data-out="' + name + '"]'));
+    var sweep = { playing: false, direction: 1, value: null, buttons: [] };
+    function show() { sweep.buttons.forEach(function (b) { b.innerHTML = sweep.playing ? PAUSE_SVG : PLAY_SVG; b.setAttribute('aria-pressed', sweep.playing ? 'true' : 'false'); }); }
+    sweep.step = function (dt) {
+      if (!sweep.playing || !inputs.length) return;
+      var el = inputs[0], lo = +el.min, hi = +el.max, step = +el.step || 1, count = Math.max(1, Math.round((hi - lo) / step));
+      var period = count <= 40 ? Math.max(2.5, 0.7 * count) : 9;            // seconds for one pass
+      if (sweep.value === null) sweep.value = +el.value;
+      sweep.value += sweep.direction * (hi - lo) / period * dt;
+      if (sweep.value >= hi) { sweep.value = hi; sweep.direction = -1; }
+      if (sweep.value <= lo) { sweep.value = lo; sweep.direction = 1; }
+      var snapped = Math.min(hi, Math.max(lo, lo + Math.round((sweep.value - lo) / step) * step));
+      if (snapped !== +el.value) onInput(+snapped.toFixed(6));
+    };
+    sweeps.push(sweep);
+    // a sweep stops when all of its sliders have left the screen, and stays stopped on return
+    var seen = inputs.map(function () { return true; });
+    if ('IntersectionObserver' in window) inputs.forEach(function (el, index) {
+      new IntersectionObserver(function (entries) {
+        seen[index] = entries[entries.length - 1].isIntersecting;
+        if (sweep.playing && !seen.some(Boolean)) { sweep.playing = false; sweep.value = null; show(); }
+      }).observe(el);
+    });
+    inputs.forEach(function (el) {
+      el.addEventListener('input', function () { sweep.playing = false; sweep.value = null; show(); onInput(+el.value); });   // a hand on the slider stops the sweep
+      var button = document.createElement('button');
+      button.type = 'button'; button.className = 'sweep';
+      var label = el.closest('.row') && el.closest('.row').querySelector('label');
+      button.setAttribute('aria-label', 'Sweep ' + (label ? label.textContent : name));
+      button.addEventListener('click', function () { sweep.playing = !sweep.playing; sweep.value = null; show(); });
+      el.insertAdjacentElement('afterend', button); sweep.buttons.push(button);
+    });
+    show();
+    return function (value, text) { inputs.forEach(function (el) { el.value = value; }); outs.forEach(function (el) { el.textContent = text; }); };
+  };
+
+  // small UI helpers
+  GA.segmented = function (root, onChange) {
+    var buttons = Array.prototype.slice.call(root.querySelectorAll('button'));
+    function select(value) {
+      buttons.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.value === value ? 'true' : 'false'); });
+    }
+    buttons.forEach(function (b) { b.addEventListener('click', function () { select(b.dataset.value); onChange(b.dataset.value); }); });
+    return select;
+  };
+  GA.ease = function (t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+})();
