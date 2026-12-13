@@ -20,6 +20,12 @@ from 1.0.0 the public API is stable within a major version).
   documentation site at `ga/` and linked from the showcase and the README; a film of each scene in
   `docs/ga/media/`; and the scripts that export its data and record the films
   (`docs/guide/scripts/ga/`).
+- On the geometric-algebra page: the bead's thermal motion in the tweezer focus, from
+  `tweezer_focus.trap_frequencies`; three ways of cooling (parametric feedback, cold damping, a
+  cavity) shown acting on each trap's well; stability warnings for the dark focus, the Paul trap,
+  the diamagnetic trap and unstable arrays; and "lose a random particle" in the array scene, solved
+  in the page with `array_modes.output_spectrum` and `homodyne_spectrum`, closed forms that equal
+  levisim's spectra.
 - A timetable of the ten geometric-algebra scenes taped to the door of every web lab
   (`shared/ga_timetable.js`): a click opens it to read, and each row opens its scene in a new tab.
   The page links back to the lab for each scene.

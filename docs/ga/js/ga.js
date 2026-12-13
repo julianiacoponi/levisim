@@ -355,5 +355,74 @@
     buttons.forEach(function (b) { b.addEventListener('click', function () { select(b.dataset.value); onChange(b.dataset.value); }); });
     return select;
   };
+  // ---- cooling: three ways of taking energy out of a trapped particle ------------------------------
+  // A particle in a trap is, near its resting point, a set of oscillators. `GA.Mote` follows them in
+  // thermal units (position 1 = the thermal spread, with gas damping Ω/Q and the matching kicks) and
+  // applies one of three feedback laws, each with a gain G = the damping it adds in units of the gas
+  // damping. `GA.cooled` is the mean energy that results, in units of kT; `GA.well` draws what the
+  // law does to the well the particle sits in.
+  GA.COOLING = {
+    none: { name: 'No cooling', does: 'the gas alone sets the temperature' },
+    parametric: { name: 'Parametric feedback', does: 'the well is stiffened while the particle climbs and loosened while it falls back' },
+    cold: { name: 'Cold damping', does: 'a force against the measured velocity: the well tilts against the motion' },
+    cavity: { name: 'Cavity cooling', does: 'the cavity’s light answers late, so the well lags behind the particle' }
+  };
+  GA.gain = function (s) { return Math.pow(10, 2 * s) - 1; };          // slider 0..1 → G from 0 to 99
+  GA.cooled = function (method, G) { return method === 'none' || !(G > 0) ? 1 : method === 'parametric' ? (Math.sqrt(1 + 4 * G) - 1) / (2 * G) : 1 / (1 + G); };
+  GA.cooledText = function (method, G) { var e = GA.cooled(method, G); return method === 'none' || !(G > 0) ? 'kT (the gas temperature)' : (e >= 0.1 ? (100 * e).toFixed(0) : (100 * e).toFixed(1)) + '% of kT'; };
+  GA.gainText = function (method, G) { return method === 'none' ? 'off' : G < 0.005 ? '0' : (G < 10 ? G.toFixed(1) : G.toFixed(0)) + ' × gas damping'; };
+  GA.Mote = function (rates, seed, quality) {
+    this.rates = rates.slice(); this.Q = quality || 40; this.rng = GA.random(seed || 5);
+    this.x = rates.map(function () { return 0; }); this.v = rates.map(function () { return 0; });
+    this.mod = rates.map(function () { return 0; }); this.push = rates.map(function () { return 0; });
+    for (var i = 0; i < rates.length; i++) { this.x[i] = this.rng.normal(); this.v[i] = rates[i] * this.rng.normal(); }
+  };
+  GA.Mote.prototype.step = function (dt, method, G) {
+    if (!(dt > 0)) return;
+    var top = Math.max.apply(null, this.rates), n = Math.max(1, Math.ceil(dt * top / 0.12)), h = dt / n;
+    for (var m = 0; m < n; m++) for (var i = 0; i < this.rates.length; i++) {
+      var w = this.rates[i], g0 = w / this.Q, x = this.x[i], v = this.v[i], extra = 0, mod = 0;
+      if (method === 'cold' || method === 'cavity') extra = -G * g0 * v;
+      else if (method === 'parametric') { mod = Math.max(-0.5, Math.min(0.5, 2 * G * g0 * x * v / (w * w))); extra = -w * w * mod * x; }
+      v += (-w * w * x - g0 * v + extra) * h + Math.sqrt(2 * g0 * w * w * h) * this.rng.normal(); x += v * h;
+      this.x[i] = x; this.v[i] = v; this.mod[i] = mod; this.push[i] = extra / (w * w);
+    }
+  };
+  // the well along one direction, with the particle on it: o = { x, mod, push, method, G, title, colour }
+  GA.well = function (ctx, box, px, o) {
+    var R = 3.3, TOP = 0.5 * R * R, x0 = box.x, y0 = box.y, bw = box.w, bh = box.h, base = y0 + bh - 16 * px, height = bh - 44 * px, q, n = 60;
+    var X = function (x) { return x0 + bw / 2 + x / R * (bw / 2 - 6 * px); }, Y = function (u) { return base - Math.max(-0.12, Math.min(1.05, u / TOP)) * height; };
+    var mod = o.method === 'parametric' ? o.mod : 0, push = o.method === 'cold' || o.method === 'cavity' ? Math.max(-1.6, Math.min(1.6, o.push)) : 0;
+    var U = o.method === 'cavity' ? function (x) { return 0.5 * (x - push) * (x - push); } : function (x) { return 0.5 * (1 + mod) * x * x - push * x; };
+    ctx.fillStyle = GA.css(GA.colours.ground, 0.84); ctx.fillRect(x0, y0, bw, bh); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.strokeRect(x0, y0, bw, bh);
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, bw, bh); ctx.clip();
+    ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xs), Y(0.5 * xs * xs)); else ctx.moveTo(X(xs), Y(0.5 * xs * xs)); }
+    ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); for (q = 0; q <= n; q++) { var xl = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xl), Y(U(xl))); else ctx.moveTo(X(xl), Y(U(xl))); }
+    ctx.strokeStyle = GA.css(o.colour || GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.stroke();
+    var xb = Math.max(-R, Math.min(R, o.x));
+    ctx.beginPath(); ctx.arc(X(xb), Y(U(xb)) - 4.5 * px, 4 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    ctx.restore();
+    GA.label(ctx, o.title, x0 + 6 * px, y0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
+    GA.label(ctx, GA.COOLING[o.method].name + (o.method === 'none' ? '' : ': ' + GA.cooledText(o.method, o.G)), x0 + 6 * px, y0 + 25 * px, px, { size: 9.5, colour: GA.css(o.method === 'none' ? GA.colours.dim : GA.colours.electric) });
+  };
+  // a warning across the foot of a canvas (the same text goes to the page with GA.warn)
+  GA.banner = function (ctx, w, y, px, text) {
+    ctx.font = '600 ' + Math.round(11 * px) + 'px "IBM Plex Sans", system-ui, sans-serif'; var tw = Math.min(w - 16 * px, ctx.measureText(text).width + 22 * px);
+    ctx.fillStyle = GA.css(GA.colours.magnetic, 0.92); ctx.fillRect((w - tw) / 2, y - 14 * px, tw, 21 * px);
+    GA.label(ctx, text, w / 2, y, px, { align: 'center', size: 11, weight: 600, colour: GA.css(GA.colours.ground) });
+  };
+  GA.warn = function (id, text) { var el = document.getElementById(id); if (!el) return; if (el.textContent !== (text || '')) el.textContent = text || ''; el.hidden = !text; };
+  // the two cooling controls of a scene: a row of methods and a gain slider; returns { method, G } kept up to date
+  GA.coolingControls = function (prefix, scene, methods, onChange) {
+    var cool = { method: methods[0], G: 0, s: 0.5 }, root = document.getElementById(prefix + '-cool');
+    var show = GA.bind(prefix + '-gain', function (v) { cool.s = v; update(); });
+    function update() { cool.G = cool.method === 'none' ? 0 : GA.gain(cool.s); show(cool.s, GA.gainText(cool.method, cool.G)); scene.dirty = true; if (onChange) onChange(cool); }
+    cool.select = root ? GA.segmented(root, function (v) { cool.method = v; update(); }) : function () {};
+    cool.set = function (method, s) { cool.method = method; if (s !== undefined) cool.s = s; cool.select(method); update(); };
+    cool.select(cool.method); update();
+    return cool;
+  };
+
   GA.ease = function (t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 })();

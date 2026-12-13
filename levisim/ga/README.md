@@ -206,6 +206,28 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   dyad along the long axis n = R x R~, and the torque is the bivector ½ Re(p\* ∧ E): a restoring
   part ∝ cos 2ε sin 2θ that vanishes for circular light, leaving the spin torque ∝ sin 2ε.
 
+## Motion, cooling and stability on the page
+
+- **The bead in the focus.** `tweezer_focus.trap_frequencies` takes the stiffness of the trap from
+  the curvature of the electric part of F at the focus, -(α/4) ∂²⟨E E*⟩, and agrees with the slope
+  of levisim's gradient force. For 0.5 W at NA 0.77 it gives 197, 234 and 62 kHz (x, y, z). The
+  page animates the bead's thermal motion with these.
+- **Cooling.** The trap scenes share one model (`GA.Mote` in `docs/ga/js/ga.js`): oscillators with
+  gas damping and the matching thermal kicks, plus one of three feedback laws with a gain G, the
+  damping added in units of the gas damping. Cold damping and cavity cooling add a drag and leave
+  kT/(1 + G); parametric feedback changes the stiffness by an amount proportional to x·v and
+  leaves kT(√(1 + 4G) − 1)/(2G). These ignore measurement noise and quantum back-action, so they
+  have no floor. The four-traps scene shows which law is used with which trap.
+- **Lost particles.** `array_modes.output_spectrum` and `homodyne_spectrum` are closed forms for
+  the light leaving the cavity: the motions enter through Z = Σ g_j(b_j + b_j†), which is divided
+  by the secular function at λ = −iω. They equal levisim's spectra (tested with and without
+  particles removed), and the page uses the same formulas to solve an array from which particles
+  have been lost with the others' frequencies unchanged.
+- **Stability.** The dark focus is tested for a minimum of light at its centre and for a wall of
+  at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap by the sign of χ and by whether
+  the field at the resting point, 2b′ × sag, is within what permanent magnets give (taken as 1.4 T);
+  the array by the sign of its static stiffness.
+
 ## Limits
 
 - The dipole is a point dipole, and the focus is the scalar-apodised Richards-Wolf model of

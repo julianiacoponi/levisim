@@ -31,7 +31,8 @@ from numga import Algebra, NumpyContext
 
 __all__ = [
     'configuration_space', 'coupling_vector', 'oscillator_map', 'cavity_response', 'dynamical_map',
-    'secular', 'interlacing_guesses', 'mode_eigenvalues', 'mode_shape', 'brightness', 'static_modes', 'from_multitrap',
+    'secular', 'interlacing_guesses', 'mode_eigenvalues', 'mode_shape', 'brightness', 'static_modes',
+    'output_rows', 'output_spectrum', 'homodyne_spectrum', 'from_multitrap',
 ]
 
 _NAMES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -155,6 +156,56 @@ def static_modes(Ω, g, Δ, κ):
     """
     K = dynamical_map(Ω, 0.0, g, Δ, κ, 0.0)
     return np.linalg.eigh(np.real(K.kernel))
+
+
+def output_rows(Ω, Γ, g, Δ, κ, ω):
+    """
+    The light leaving the cavity as a sum over the vacuum and thermal inputs, at each frequency ω:
+    the coefficients of a_out(ω) and of a_out†(ω) on (a_in, a_in†, b_in,1, b_in,1†, ...), two arrays
+    of shape [ω, 2 + 2M]. The motions enter only through Z = Σ g_j (b_j + b_j†), and the same
+    scalar that gives the modes divides it: Z = (...) / secular(λ = -iω). So a spectrum needs no
+    matrix inverse, only the dyad once more.
+    """
+    Ω, g = np.asarray(Ω, dtype=float), np.asarray(g, dtype=float)
+    Γ = np.broadcast_to(np.asarray(Γ, dtype=float), Ω.shape)
+    ω = np.atleast_1d(np.asarray(ω, dtype=float))[:, None]
+    χ, χc = 1 / (Γ / 2 - 1j * (ω - Ω)), 1 / (Γ / 2 - 1j * (ω + Ω))                # b_j and b_j† respond
+    η, ηc = 1 / (κ / 2 - 1j * (ω + Δ)), 1 / (κ / 2 - 1j * (ω - Δ))                # a and a† respond
+    Σ = np.sum(g**2 * (χ - χc), axis=1, keepdims=True)
+    D = 1 + Σ * (η - ηc)                                                           # secular(λ = -iω)
+    Z = np.empty((len(ω), 2 + 2 * len(Ω)), dtype=complex)                          # Z on each input
+    Z[:, 0:1], Z[:, 1:2] = 1j * Σ * np.sqrt(κ) * η / D, 1j * Σ * np.sqrt(κ) * ηc / D
+    Z[:, 2::2], Z[:, 3::2] = g * np.sqrt(Γ) * χ / D, g * np.sqrt(Γ) * χc / D
+    a_out, a_out_dagger = -1j * np.sqrt(κ) * η * Z, 1j * np.sqrt(κ) * ηc * Z
+    a_out[:, 0] += (1 - κ * η)[:, 0]
+    a_out_dagger[:, 1] += (1 - κ * ηc)[:, 0]
+    return a_out, a_out_dagger
+
+
+def _input_weights(occupancy):
+    """⟨in in†⟩ of each input: 1 and 0 for the optical vacuum, n + 1 and n for each thermal bath"""
+    occupancy = np.asarray(occupancy, dtype=float)
+    return np.concatenate([[1.0, 0.0], np.column_stack([occupancy + 1, occupancy]).ravel()])
+
+
+def output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω):
+    """
+    S_aout,aout(ω), two-sided, 1 for vacuum: levisim's `MultiTrap.heterodyne_spectrum` for motions
+    that couple only through the cavity, with `occupancy` the thermal occupancy of each motion
+    [1]
+    """
+    a_out, _ = output_rows(Ω, Γ, g, Δ, κ, ω)
+    return np.sum(abs(a_out)**2 * _input_weights(occupancy), axis=1)
+
+
+def homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ):
+    """
+    The spectrum of the quadrature e^{iθ} a_out + e^{-iθ} a_out†, 1 for vacuum: levisim's
+    `MultiTrap.homodyne_spectrum` at the homodyne angle θ
+    [1]
+    """
+    a_out, a_out_dagger = output_rows(Ω, Γ, g, Δ, κ, ω)
+    return np.sum(abs(np.exp(1j * θ) * a_out + np.exp(-1j * θ) * a_out_dagger)**2 * _input_weights(occupancy), axis=1)
 
 
 def from_multitrap(mtrap):

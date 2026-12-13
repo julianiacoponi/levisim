@@ -12,6 +12,14 @@
   var HX = D.half_x_um, HZ = D.half_z_um, K = 2 * Math.PI * D.n_medium / (D.wavelength_nm / 1000);
   var raster = new GA.Raster(W, H), flow = new GA.Flow(460, 7);
   var state = { NA: D.NA_default, layer: 'field', tracers: true };
+  // the bead's own motion in the trap this focus makes: levisim.ga.tweezer_focus.trap_frequencies,
+  // exported against the aperture, with the thermal spread of a 100 nm silica bead at 300 K
+  var TRAP = D.trap, SLOW = 2 * Math.PI * 1.15, SHOWN = 4, mote = new GA.Mote([SLOW, SLOW * 0.31], 17), cool = { method: 'none', G: 0 };
+  function trap() {
+    var u = (state.NA - TRAP.NA[0]) / (TRAP.NA[TRAP.NA.length - 1] - TRAP.NA[0]) * (TRAP.NA.length - 1), i = Math.max(0, Math.min(TRAP.NA.length - 2, Math.floor(u))), t = u - i;
+    var mix = function (table, k) { return table[i][k] * (1 - t) + table[i + 1][k] * t; };
+    return { f: [mix(TRAP.f_kHz, 0), mix(TRAP.f_kHz, 1), mix(TRAP.f_kHz, 2)], sigma: [mix(TRAP.sigma_nm, 0), mix(TRAP.sigma_nm, 1), mix(TRAP.sigma_nm, 2)] };
+  }
   var PERIOD = 1.7, BEAD_UM = 0.1, GL = GA.gaussLegendre(64);
 
   // I0n(ρ, z) on radii rho[] and heights z[]: returns {re, im}[n][iz * nr + ir]
@@ -174,14 +182,15 @@
     GA.scrim(ctx, w, 86 * px);
 
     // the bead, to scale: a glass sphere of 100 nm radius
-    var beadR = BEAD_UM / (2 * HX) * w, cx = w / 2, cy = h / 2;
+    var tr = trap(); mote.rates[1] = SLOW * tr.f[2] / tr.f[0]; mote.step(dt, cool.method, cool.G);
+    // where the bead is: its thermal motion along x (fast) and along the beam (slow), drawn SHOWN times larger
+    var beadR = BEAD_UM / (2 * HX) * w, cx = w / 2 + SHOWN * tr.sigma[0] / 1000 * mote.x[0] / (2 * HX) * w, cy = h / 2 - SHOWN * tr.sigma[2] / 1000 * mote.x[1] / (2 * HX) * w;
     var glass = ctx.createRadialGradient(cx - 0.35 * beadR, cy - 0.4 * beadR, 0.05 * beadR, cx, cy, beadR);
     glass.addColorStop(0, 'rgba(255,255,255,0.95)'); glass.addColorStop(0.35, GA.css(GA.colours.ink, 0.42)); glass.addColorStop(1, GA.css(GA.colours.ink, 0.16));
     ctx.beginPath(); ctx.arc(cx, cy, beadR + 2.2 * px, 0, 2 * Math.PI); ctx.strokeStyle = GA.css(GA.colours.ground, 0.9); ctx.lineWidth = 2.4 * px; ctx.stroke();
     ctx.beginPath(); ctx.arc(cx, cy, beadR, 0, 2 * Math.PI); ctx.fillStyle = glass; ctx.fill();
     ctx.strokeStyle = GA.css(GA.colours.ink, 1); ctx.lineWidth = 1.8 * px; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx + beadR * 0.8, cy + beadR * 0.8); ctx.lineTo(cx + beadR + 16 * px, cy + beadR + 16 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.7); ctx.lineWidth = 1 * px; ctx.stroke();
-    GA.label(ctx, 'bead, 100 nm radius', cx + beadR + 19 * px, cy + beadR + 22 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.92) });
+    GA.label(ctx, 'bead, 100 nm radius · motion ×' + SHOWN, Math.max(80 * px, Math.min(w - 80 * px, cx)), cy + beadR + 17 * px, px, { align: 'center', size: 10.5, colour: GA.css(GA.colours.ink, 0.92) });
 
     // Gouy phase of the on-axis field (its lag behind a plane wave e^{ikz}), against the same z axis;
     // the two faint lines mark -π/2 and +π/2
@@ -205,6 +214,9 @@
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.strokeRect(ix, iy, iw, iw);
     GA.label(ctx, 'focal plane, |E|²', ix, iy + iw + 15 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.75) });
 
+    // the well along the polarisation, and what the chosen cooling does to it
+    GA.well(ctx, { x: ix + iw + 10 * px, y: iy, w: w - (ix + iw + 10 * px) - 62 * px, h: iw }, px, { x: mote.x[0], mod: mote.mod[0], push: mote.push[0], method: cool.method, G: cool.G, title: 'the well along x, Ω/2π = ' + tr.f[0].toFixed(0) + ' kHz' });
+
     // scale bar (500 nm) and captions
     var bar = 0.5 / (2 * HX) * w;
     ctx.beginPath(); ctx.moveTo(w - 46 * px - bar, h - 20 * px); ctx.lineTo(w - 46 * px, h - 20 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 2 * px; ctx.lineCap = 'butt'; ctx.stroke();
@@ -220,7 +232,10 @@
     el.innerHTML =
       '<div><dt>Lens half-angle</dt><dd>' + fl.thetaMax.toFixed(1) + '°</dd></div>' +
       '<div><dt>Width of |E|² (FWHM)</dt><dd>' + Math.round(fl.fwhmX) + ' × ' + Math.round(fl.fwhmY) + ' nm</dd></div>' +
-      '<div><dt>Largest longitudinal field</dt><dd>' + (100 * fl.ezmax).toFixed(0) + '% of E at focus</dd></div>';
+      '<div><dt>Largest longitudinal field</dt><dd>' + (100 * fl.ezmax).toFixed(0) + '% of E at focus</dd></div>' +
+      (function () { var tr = trap(); return '<div><dt>Trap frequencies x, y, z (' + TRAP.power_W + ' W)</dt><dd>' + tr.f.map(function (v) { return v.toFixed(0); }).join(', ') + ' kHz</dd></div>' +
+        '<div><dt>Thermal spread x, z at 300 K</dt><dd>' + tr.sigma[0].toFixed(0) + ', ' + tr.sigma[2].toFixed(0) + ' nm</dd></div>' +
+        '<div><dt>Energy of the motion</dt><dd>' + GA.cooledText(cool.method, cool.G) + '</dd></div>'; })();
   }
 
   var scene = { canvas: canvas, state: state, draw: draw };
@@ -233,6 +248,8 @@
   scene.tour = function (t) {
     var layer = t < 3.4 ? 'field' : t < 7.0 ? 'flow' : t < 9.4 ? 'balance' : t < 12.0 ? 'spin' : 'flow';
     if (layer !== state.layer) { state.layer = layer; selectLayer(layer); flow.clear(); }
+    var method = t >= 3.4 && t < 7.0 ? 'parametric' : t >= 7.0 && t < 9.4 ? 'cold' : t >= 9.4 && t < 12.0 ? 'cavity' : 'none';   // each way of cooling in turn
+    if (method !== cool.method) cool.set(method, 0.75);
     // the last part sweeps the numerical aperture down and back
     var NA = D.NA_default;
     if (t >= 12.0) { var s = (t - 12.0) / 6.7; NA = s < 0.5 ? D.NA_default - (D.NA_default - 0.35) * GA.ease(s / 0.45) : 0.35 + (0.95 - 0.35) * GA.ease((s - 0.5) / 0.3) - (0.95 - D.NA_default) * GA.ease((s - 0.82) / 0.18); }
@@ -240,5 +257,6 @@
   };
   scene.duration = 18.7;   // 11 optical cycles, so the film loops
   selectLayer(state.layer); sync();
+  cool = GA.coolingControls('focus', scene, ['none', 'parametric', 'cold', 'cavity'], function () { readout(); });
   GA.register('focus', scene);
 })();

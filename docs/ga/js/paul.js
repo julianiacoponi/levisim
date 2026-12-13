@@ -25,12 +25,13 @@
   function beta(a, q) { var tr = trace(a, q); return Math.abs(tr) < 2 ? Math.acos(tr / 2) / Math.PI : NaN; }
   (function () { var worst = 0; D.check.forEach(function (c) { worst = Math.max(worst, Math.abs(beta(c[0], c[1]) - c[2])); }); canvas.dataset.check = worst < 1e-6 ? 'ok' : 'differs by ' + worst.toExponential(2); })();
 
+  var GAS = 0.012, cool = { method: 'none', G: 0 };
   function advance(dtau) {
-    var gamma = 0.012, n = Math.max(1, Math.ceil(dtau / 0.03)), h = dtau / n;
+    var gamma = GAS * (1 + (cool.method === 'none' ? 0 : cool.G)), n = Math.max(1, Math.ceil(dtau / 0.03)), h = dtau / n;   // cooling adds damping: a force against the velocity, from the electrodes or from a cavity
     for (var m = 0; m < n; m++) {
       var c = 2 * state.q * Math.cos(2 * tau), kick = 0.0016 * Math.sqrt(h);
       p.vx += (-(state.a - c) * p.x - gamma * p.vx) * h + kick * rng.normal(); p.vy += (-(-state.a + c) * p.y - gamma * p.vy) * h + kick * rng.normal();
-      p.x += p.vx * h; p.y += p.vy * h; tau += h;
+      p.x += p.vx * h; p.y += p.vy * h; tau += h; p.slow = (p.slow || 0) + (p.vx - (p.slow || 0)) * Math.min(1, h / 3);   // the velocity of the slow (secular) motion, the rf wobble averaged away
     }
     if (Math.abs(p.x) > 0.8 * HALF || Math.abs(p.y) > 0.8 * HALF) { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; trail.length = 0; lost = 1.2; }
   }
@@ -59,6 +60,12 @@
     ctx.lineWidth = 1.5 * px; ctx.lineCap = 'round';
     for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.8 * k / trail.length); ctx.beginPath(); ctx.moveTo(cx + trail[k - 2] * s, cy - trail[k - 1] * s); ctx.lineTo(cx + trail[k] * s, cy - trail[k + 1] * s); ctx.stroke(); }
     ctx.beginPath(); ctx.arc(cx + p.x * s, cy - p.y * s, 4.6 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    // the time-averaged well along x, tilted or shifted by the cooling force; the thermal spread of the secular motion is the unit
+    if (stable) {
+      var spread = 0.0016 / Math.sqrt(2 * GAS) / Math.max(0.05, bx), force = cool.method === 'none' ? 0 : -cool.G * GAS * (p.slow || 0) / (bx * bx);
+      GA.well(ctx, { x: 10 * px, y: h - 0.26 * w - 10 * px, w: 0.44 * w, h: 0.26 * w }, px, { x: p.x / spread, mod: 0, push: force / spread, method: cool.method, G: cool.G, title: 'time-averaged well along x' });
+    } else GA.banner(ctx, w, h - 16 * px, px, 'UNSTABLE: ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' outside the stable region');
+    GA.warn('paul-warning', stable ? '' : 'At q = ' + state.q.toFixed(3) + ', a = ' + state.a.toFixed(3) + ' the motion along ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' grows without bound (|tr M| > 2 over one rf period): the working point is outside the region bounded by the curves in the diagram below. No cooling rescues it; lower q or bring a back towards zero.');
     GA.scrim(ctx, w, 80 * px);
     lost = Math.max(0, lost - dt);
     GA.label(ctx, lost > 0 ? 'Lost: the particle is put back' : stable ? 'A saddle that flips before the particle can fall' : 'Unstable: the particle is thrown out', 12 * px, 22 * px, px, { weight: 600, size: 13 });
@@ -91,6 +98,7 @@
     if (q !== state.q || a !== state.a) { state.q = q; state.a = a; sync(); }
   };
   scene.duration = 19.5;
+  cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity']);
   sync();
   GA.register('paul', scene);
 })();
