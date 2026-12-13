@@ -42,6 +42,16 @@ async def main():
                     for k,v in a.items():
                         key=(sid,k)
                         if key not in out or v>out[key][0]: out[key]=(round(v,3),dict(zip(names,combo)),segc)
+        # arrays with particles lost, in both detections
+        await pg.evaluate("location.hash='#array-bright-mode'"); await pg.wait_for_timeout(400)
+        await pg.evaluate("window.GA_AUDIT={}")
+        for N in range(2, 17):
+            for trial in range(4):
+                lost = sorted({(7 * N + 3 * trial + 5 * k) % N for k in range(1 + (N + trial) % max(1, N // 2))})[:N // 2]
+                for detect in ('het', 'hom'):
+                    await pg.evaluate(f"""(()=>{{const e=document.querySelector('input[data-bind="array-n"]');e.value={N};e.dispatchEvent(new Event('input',{{bubbles:true}}));document.querySelector('#array-detect button[data-value="{detect}"]').click();GA.scenes.array.lose({lost})}})()""")
+                    await pg.wait_for_timeout(40)
+        for k, v in (await pg.evaluate("window.GA_AUDIT")).items(): out[('array-bright-mode, with losses', k)] = (round(v, 3),)
         for k,v in out.items(): print(k,v)
         print('errors', errs[:3])
         await b.close()

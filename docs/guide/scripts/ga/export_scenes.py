@@ -89,6 +89,19 @@ def export_focus():
             'Hy_re': flat(np.real(ZH[..., 1] / E0)), 'Hy_im': flat(np.imag(ZH[..., 1] / E0)),
             'Sz': flat(S[..., 2] / abs(E0)**2), 'spin': flat(spin / abs(E0)**2),
         }
+    # the trap that each aperture makes for the page's bead (100 nm radius, silica, 300 K): frequencies from the
+    # curvature of the bivector field, and the thermal spread of the bead in each direction
+    from scipy.constants import k as k_B
+    from levisim.physics.bead import Bead
+    bead = Bead(λ=reference.λ, r=100e-9)
+    apertures = np.round(np.arange(0.30, 0.951, 0.05), 2)
+    rates = np.array([tweezer_focus.trap_frequencies(FocussingOptics(NA=NA), bead) for NA in apertures])
+    payload['trap'] = {
+        'NA': [float(v) for v in apertures], 'power_W': float(reference.Power), 'temperature_K': 300.0, 'radius_nm': 100.0,
+        'f_kHz': [[round(float(v), 3) for v in row] for row in rates / (2e3 * np.pi)],
+        'sigma_nm': [[round(float(v), 3) for v in row] for row in 1e9 * np.sqrt(k_B * 300.0 / bead.m) / rates],
+    }
+    print(f"  trap at NA {reference.NA}: {np.round(tweezer_focus.trap_frequencies(reference, bead) / (2e3 * np.pi), 1)} kHz")
     write('focus.js', 'GA_FOCUS', payload)
 
 
@@ -269,6 +282,8 @@ def export_array():
     three = [np.real(build('equal', 4, f_hom * kHz, θ).homodyne_spectrum(LAM)) for θ in (0.0, np.pi / 4, np.pi / 2)]
     c, s = np.cos(np.radians(30)), np.sin(np.radians(30))
     assert np.allclose(three[0] * c * c + three[2] * s * s + (2 * three[1] - three[0] - three[2]) * s * c, np.real(check), rtol=1e-9)
+    # the page solves arrays with particles removed itself (array_modes.output_spectrum in JavaScript), for which it needs Γ and T
+    payload.update(gamma_kHz=float(Γ[0] / kHz), temperature_K=float(DEFAULT_gas_kwargs['T']))
     payload.update(g_kHz=float(g[0] / kHz), delta_kHz=float(Δ / kHz), kappa_kHz=float(κ / kHz), spacing_kHz=prr8.SPACING,
                    theta_hom_default_deg=float(np.degrees(DEFAULT_cavity_kwargs['θhom'])))
     write('array.js', 'GA_ARRAY', payload)

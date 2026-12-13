@@ -19,7 +19,7 @@ import numpy as np
 
 from levisim.ga import algebra
 
-__all__ = ['focal_integrals', 'focus_field', 'plane_wave', 'gouy_phase']
+__all__ = ['focal_integrals', 'focus_field', 'plane_wave', 'trap_frequencies', 'gouy_phase']
 
 
 def focal_integrals(optics, ρ, z, num_nodes=200):
@@ -63,6 +63,30 @@ def plane_wave(amplitude, direction, polarisation):
     n = algebra.relative(np.asarray(direction, dtype=float))
     E = algebra.relative(amplitude * np.asarray(polarisation, dtype=complex))
     return E + (n * E).select_subspace(algebra.STA.subspace.bivector())
+
+
+def trap_frequencies(optics, particle=None, step=2e-9):
+    """
+    (Ω_x, Ω_y, Ω_z) of a small sphere held at this focus: the gradient force is the slope of the
+    electric part of F squared, so the stiffness along each axis is -(α/4) ∂²⟨E E*⟩ at the focus,
+    taken here by central differences of the bivector field over `step`. `particle` defaults to
+    levisim's `Bead` at the wavelength of the optics
+    [2π·Hz]
+    """
+    from levisim.physics.bead import Bead
+    particle = Bead(λ=optics.λ) if particle is None else particle
+    α = np.real(particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), optics.k))
+
+    def electric_squared(point):
+        E = algebra.electric(focus_field(optics, *np.asarray(point, dtype=float)))
+        return float(np.sum(abs(E)**2))
+
+    centre = electric_squared((0.0, 0.0, 0.0))
+    rates = []
+    for axis in np.eye(3):
+        curvature = (electric_squared(step * axis) - 2 * centre + electric_squared(-step * axis)) / step**2
+        rates.append(np.sqrt(-α * curvature / (4 * particle.m)))
+    return np.array(rates)
 
 
 def gouy_phase(optics, z, num_nodes=200):

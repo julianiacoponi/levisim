@@ -12,10 +12,111 @@
   var TWO_PI = 2 * Math.PI, S2 = Math.SQRT1_2;
   var HET = D.het_kHz, HOM = D.hom_kHz, HET_AXIS = [0, 800], Y_LO = -0.7, Y_HI = 4.5;
   var state = { N: 8, mode: 0, model: 'equal', detect: 'het', het: 400, hom: D.theta_hom_default_deg };
-  var phase = 0, growth = 0, rng = GA.random(88), photons = [], cache = {};
+  var phase = 0, growth = 0, rng = GA.random(88), photons = [], cache = {}, lost = [], pick = GA.random(2026);
+
+  // ---- an array with particles removed, solved here (levisim.ga.array_modes in JavaScript) --------
+  // Complex numbers are [re, im]. All rates are ω/2π in kHz; only the thermal occupancy needs SI.
+  function cmul(a, b) { return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]; }
+  function cinv(a) { var d = a[0] * a[0] + a[1] * a[1]; return [a[0] / d, -a[1] / d]; }
+  var G_C = D.g_kHz, DELTA = D.delta_kHz, KAPPA = D.kappa_kHz, GAMMA = D.gamma_kHz, OCC = 1.380649e-23 * D.temperature_K / (1.054571817e-34 * TWO_PI * 1e3);
+  // the secular function 1 + c(λ) (q | K0(λ)⁻¹ q) and its derivative; its roots are the modes
+  function secular(lam, Om) {
+    var lk = [lam[0] + KAPPA / 2, lam[1]], lg = [lam[0] + GAMMA / 2, lam[1]], den = cmul(lk, lk); den[0] += DELTA * DELTA;
+    var c = cinv(den); c = [DELTA * c[0], DELTA * c[1]];
+    var dc = cmul(cmul(c, c), [-2 * lk[0] / DELTA, -2 * lk[1] / DELTA]), lg2 = cmul(lg, lg), S = [0, 0], dS = [0, 0];
+    for (var j = 0; j < Om.length; j++) {
+      var q2 = 4 * G_C * G_C * Om[j], ik = cinv([lg2[0] + Om[j] * Om[j], lg2[1]]), t = cmul(cmul(ik, ik), lg);
+      S[0] += q2 * ik[0]; S[1] += q2 * ik[1]; dS[0] -= 2 * q2 * t[0]; dS[1] -= 2 * q2 * t[1];
+    }
+    var cS = cmul(c, S), a = cmul(dc, S), b = cmul(c, dS);
+    return { f: [1 + cS[0], cS[1]], df: [a[0] + b[0], a[1] + b[1]] };
+  }
+  function newton(lam, Om) {
+    for (var k = 0; k < 80; k++) {
+      var s = secular(lam, Om), step = cmul(s.f, cinv(s.df));
+      lam = [lam[0] - step[0], lam[1] - step[1]];
+      if (!isFinite(lam[0]) || !isFinite(lam[1])) return null;
+      if (Math.hypot(step[0], step[1]) < 1e-11 * (Math.hypot(lam[0], lam[1]) + 1)) return lam;
+    }
+    return null;
+  }
+  // the coefficients of a_out and a_out† on each input at ω/2π = f, as their weighted squares: S_aa and the homodyne spectrum at 0°, 45°, 90°
+  function spectraAt(f, Om) {
+    var eta = cinv([KAPPA / 2, -(f + DELTA)]), etc = cinv([KAPPA / 2, -(f - DELTA)]), M = Om.length, chi = [], chc = [], Sig = [0, 0], j;
+    for (j = 0; j < M; j++) { chi[j] = cinv([GAMMA / 2, -(f - Om[j])]); chc[j] = cinv([GAMMA / 2, -(f + Om[j])]); Sig[0] += G_C * G_C * (chi[j][0] - chc[j][0]); Sig[1] += G_C * G_C * (chi[j][1] - chc[j][1]); }
+    var Dn = cmul(Sig, [eta[0] - etc[0], eta[1] - etc[1]]); Dn[0] += 1; var iD = cinv(Dn), rk = Math.sqrt(KAPPA), rg = Math.sqrt(GAMMA);
+    var out = [0, 0, 0, 0], ROT = [[1, 0], [S2, S2], [0, 1]];
+    function add(z, weight, extraA, extraD) {            // one input: its coefficient z on Z, its weight, and what it adds directly to a_out or a_out†
+      var a = cmul([eta[1] * rk, -eta[0] * rk], z), d = cmul([-etc[1] * rk, etc[0] * rk], z);   // -i√κ η Z and +i√κ η̃ Z
+      if (extraA) { a[0] += extraA[0]; a[1] += extraA[1]; }
+      if (extraD) { d[0] += extraD[0]; d[1] += extraD[1]; }
+      out[0] += weight * (a[0] * a[0] + a[1] * a[1]);
+      for (var r = 0; r < 3; r++) { var e = ROT[r], u = cmul(e, a), v = cmul([e[0], -e[1]], d), re = u[0] + v[0], im = u[1] + v[1]; out[1 + r] += weight * (re * re + im * im); }
+    }
+    var iSig = [-Sig[1], Sig[0]];
+    add(cmul(cmul(iSig, [rk * eta[0], rk * eta[1]]), iD), 1, [1 - KAPPA * eta[0], -KAPPA * eta[1]], null);
+    add(cmul(cmul(iSig, [rk * etc[0], rk * etc[1]]), iD), 0, null, [1 - KAPPA * etc[0], -KAPPA * etc[1]]);
+    for (j = 0; j < M; j++) {
+      var n = OCC / Om[j];
+      add(cmul([G_C * rg * chi[j][0], G_C * rg * chi[j][1]], iD), n + 1, null, null);
+      add(cmul([G_C * rg * chc[j][0], G_C * rg * chc[j][1]], iD), n, null, null);
+    }
+    return out;
+  }
+  // the modes, their shapes and the spectra of the particles in `keep` (indices into the full array), frequencies unchanged
+  function solve(full, keep) {
+    var Om = [], index = [], j, k;
+    keep.forEach(function (p) { Om.push(full.bare_kHz[2 * p], full.bare_kHz[2 * p + 1]); index.push(2 * p, 2 * p + 1); });
+    var M = Om.length, sorted = Om.slice().sort(function (a, b) { return a - b; }), roots = [];
+    function push(lam) { if (lam && !roots.some(function (r) { return Math.hypot(r[0] - lam[0], r[1] - lam[1]) < 1e-6; })) { roots.push(lam); return true; } return false; }
+    for (j = 0; j + 1 < M; j++) {                       // one nearly dark mode between each pair of neighbouring teeth
+      var lo = sorted[j], hi = sorted[j + 1], found = false;
+      [0.5, 0.3, 0.7, 0.15, 0.85, 0.05, 0.95].forEach(function (u) { if (!found) { var r = newton([-GAMMA / 2, -(lo + u * (hi - lo))], Om); if (r && -r[1] > lo - 1e-9 && -r[1] < hi + 1e-9) found = push(r); } });
+    }
+    // the bright mode: start from its static frequency, where 1 + c(0) Σ q²/(Ω² - μ) = 0
+    var c0 = DELTA / (KAPPA * KAPPA / 4 + DELTA * DELTA);
+    function stat(mu) { var v = 1; for (var m = 0; m < M; m++) v += c0 * 4 * G_C * G_C * Om[m] / (Om[m] * Om[m] - mu); return v; }
+    var stable = stat(0) > 0, a = -1e7, b = sorted[0] * sorted[0] * (1 - 1e-12);
+    for (k = 0; k < 200; k++) { var mid = 0.5 * (a + b); if (stat(mid) > 0) a = mid; else b = mid; }
+    if (stable) {
+      var bright = newton([-0.05 * KAPPA, -Math.sqrt(Math.max(a, 0.04 * sorted[0] * sorted[0]))], Om);
+      if (bright && -bright[1] < sorted[0] && bright[0] < 0) push([bright[0], Math.min(bright[1], 0)]);
+    } else {                                            // past the static limit one root is real and positive: the runaway
+      var x0 = 0, x1 = 1e4;
+      for (k = 0; k < 200; k++) { var xm = 0.5 * (x0 + x1); if (secular([xm, 0], Om).f[0] < 0) x0 = xm; else x1 = xm; }
+      push([x0, 0]);
+    }
+    roots.sort(function (r1, r2) { return r2[1] - r1[1]; });   // lowest frequency first (Im λ = -Ω)
+    var modes = [], amp = new Float32Array(roots.length * M), ph = new Float32Array(roots.length * M);
+    roots.forEach(function (lam, r) {
+      var lg = [lam[0] + GAMMA / 2, lam[1]], lg2 = cmul(lg, lg), u = [], norm = 0, ov = [0, 0], q2 = 0, top = 0, at = 0;
+      for (j = 0; j < M; j++) { var qj = 2 * G_C * Math.sqrt(Om[j]), uj = cinv([lg2[0] + Om[j] * Om[j], lg2[1]]); uj = [qj * uj[0], qj * uj[1]]; u.push(uj); norm += uj[0] * uj[0] + uj[1] * uj[1]; ov[0] += qj * uj[0]; ov[1] += qj * uj[1]; q2 += qj * qj; }
+      for (j = 0; j < M; j++) { var mag = Math.sqrt(Om[j]) * Math.hypot(u[j][0], u[j][1]); if (mag > top) { top = mag; at = j; } }
+      var ref = Math.atan2(u[at][1], u[at][0]);
+      for (j = 0; j < M; j++) { amp[r * M + j] = Math.sqrt(Om[j]) * Math.hypot(u[j][0], u[j][1]) / top; ph[r * M + j] = Math.atan2(u[j][1], u[j][0]) - ref; }
+      modes.push({ f: Math.abs(lam[1]) < 1e-7 ? 0 : -lam[1], width: -2 * lam[0], bright: (ov[0] * ov[0] + ov[1] * ov[1]) / (q2 * norm) });
+    });
+    var data = { amp: amp, phase: ph };
+    if (stable) {
+      data.Saa = new Float32Array(HET[2]); data.hom0 = new Float32Array(HOM[2]); data.hom45 = new Float32Array(HOM[2]); data.hom90 = new Float32Array(HOM[2]);
+      for (k = 0; k < HET[2]; k++) data.Saa[k] = spectraAt(HET[0] + k * (HET[1] - HET[0]) / (HET[2] - 1), Om)[0];
+      var peak = 1;
+      for (k = 0; k < HOM[2]; k++) { var sp = spectraAt(HOM[0] + k * (HOM[1] - HOM[0]) / (HOM[2] - 1), Om); data.hom0[k] = sp[1]; data.hom45[k] = sp[2]; data.hom90[k] = sp[3]; peak = Math.max(peak, sp[1], sp[3], 2 * sp[2]); }
+      for (k = 0; k < HET[2]; k++) peak = Math.max(peak, 2 * data.Saa[k]);
+      data.top = Math.log(peak) / Math.LN10 + 0.15;   // a comb with gaps can have sharper peaks than the full one: the axis grows to hold them
+    }
+    return { set: { bare_kHz: Om, modes: modes, stable: stable, index: index }, data: data };
+  }
 
   function current() {
     var key = state.model + '/' + state.N, set = D.models[state.model][String(state.N)];
+    if (lost.length) {
+      key += '/' + lost.join(',');
+      if (!cache[key]) { var keep = []; for (var p = 0; p < state.N; p++) if (lost.indexOf(p) < 0) keep.push(p); cache[key] = solve(set, keep); }
+      var hit = cache[key];
+      state.mode = Math.max(0, Math.min(hit.set.modes.length - 1, state.mode));
+      return { set: hit.set, data: hit.data, M: hit.set.bare_kHz.length };
+    }
     if (!cache[key]) {
       var c = { amp: GA.decode(set.amp), phase: GA.decode(set.phase) };
       if (set.stable) {
@@ -71,8 +172,14 @@
 
     // the particles: each moves by x_j along one diagonal and y_j along the other
     var spacing = L / (N + 1), A = Math.min(0.42 * spacing, 0.075 * w), dot = (N > 10 ? 3.1 : 4.4) * px, glow = Math.min(0.05 * w, 0.62 * spacing);
+    var seat = 0;
     for (j = 0; j < N; j++) {
-      var bx = mL + (j + 1) * spacing, ax = amp(2 * j), ay = amp(2 * j + 1), pxj = ph(2 * j), pyj = ph(2 * j + 1);
+      var bx = mL + (j + 1) * spacing;
+      if (lost.indexOf(j) >= 0) {                        // an empty site: the particle that was here has been lost
+        ctx.beginPath(); ctx.arc(bx, y0, 1.6 * dot, 0, TWO_PI); ctx.strokeStyle = GA.css(GA.colours.ink, 0.45); ctx.lineWidth = 1 * px; ctx.setLineDash([2 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
+        continue;
+      }
+      var ax = amp(2 * seat), ay = amp(2 * seat + 1), pxj = ph(2 * seat), pyj = ph(2 * seat + 1); seat++;
       var halo = ctx.createRadialGradient(bx, y0, 0, bx, y0, glow);
       halo.addColorStop(0, GA.css(GA.colours.magnetic, 0.32)); halo.addColorStop(1, GA.css(GA.colours.magnetic, 0));
       ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(bx, y0, glow, 0, TWO_PI); ctx.fill();
@@ -103,7 +210,7 @@
     GA.label(ctx, runaway ? 'No steady state' : bright ? 'The collective bright mode' : 'A nearly dark mode', 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, runaway ? 'the light’s pull has beaten the traps: the array slides apart' : bright ? 'every particle swings along the cavity axis, and the light follows' : 'the motions cancel in the direction the light can see', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
     var numbers = runaway ? 'growth rate/2π ' + (-mode.width / 2).toFixed(1) + ' kHz' : 'Ω/2π ' + mode.f.toFixed(1) + ' kHz  ·  Γ/2π ' + (Math.abs(mode.width) < 10 ? mode.width.toFixed(2) : mode.width.toFixed(1)) + ' kHz';
-    GA.label(ctx, 'N = ' + N + '  ·  ' + numbers + '  ·  ' + (100 * mode.bright).toFixed(mode.bright < 0.1 ? 1 : 0) + '% along q' + (unstable && !runaway ? '  ·  array unstable' : ''), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+    GA.label(ctx, 'N = ' + N + (lost.length ? ' − ' + lost.length + ' lost' : '') + '  ·  ' + numbers + '  ·  ' + (100 * mode.bright).toFixed(mode.bright < 0.1 ? 1 : 0) + '% along q' + (unstable && !runaway ? '  ·  array unstable' : ''), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
 
     // --- the mode shape: the component of the mode along each motion --------------------------------
     var left = 14 * px, right = w - 14 * px, sTop = 0.69 * w, sMid = sTop + 0.07 * w, sAmp = 0.06 * w, slot = (right - left) / M;
@@ -112,19 +219,21 @@
       var val = amp(q) * Math.cos(ph(q)), bw = Math.min(0.6 * slot, 16 * px), cxq = left + (q + 0.5) * slot;
       ctx.fillStyle = GA.css(val >= 0 ? GA.colours.electric : GA.colours.magnetic, 0.9);
       ctx.fillRect(cxq - bw / 2, sMid - Math.max(0, val) * sAmp, bw, Math.abs(val) * sAmp);
-      if (M <= 16) GA.label(ctx, label(q), cxq, sMid + sAmp + 9 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.dim) });
+      if (M <= 16) GA.label(ctx, label(set.index ? set.index[q] : q), cxq, sMid + sAmp + 9 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.dim) });
     }
     GA.label(ctx, 'mode shape: how far each motion swings, and which way', left, sTop - 6 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.7) });
 
     // --- the spectrum of the light leaving the cavity ----------------------------------------------
     var pTop = 0.915 * w, pBot = h - 26 * px, het = state.detect === 'het', axis = het ? HET_AXIS : [HOM[0], HOM[1]];
     function xOf(f) { return left + (f - axis[0]) / (axis[1] - axis[0]) * (right - left); }
-    function yOf(v) { return pBot - (Math.max(Y_LO, Math.min(Y_HI, v)) - Y_LO) / (Y_HI - Y_LO) * (pBot - pTop - 14 * px); }
+    var yHi = Math.max(Y_HI, data.top || 0);
+    function yOf(v) { return pBot - (Math.max(Y_LO, Math.min(yHi, v)) - Y_LO) / (yHi - Y_LO) * (pBot - pTop - 14 * px); }
     // where a mechanical frequency f shows up on this axis: both sidebands of a heterodyne record, or f itself
     function places(f) { return het ? [Math.abs(state.het - f), state.het + f] : [f]; }
     set.bare_kHz.forEach(function (f) {
       places(f).forEach(function (g) { if (g < axis[0] || g > axis[1]) return; ctx.beginPath(); ctx.moveTo(xOf(g), pTop); ctx.lineTo(xOf(g), pTop + 9 * px); ctx.strokeStyle = GA.css(GA.colours.magnetic, 0.95); ctx.lineWidth = (M > 20 ? 1 : 1.6) * px; ctx.stroke(); });
     });
+    if (lost.length) lost.forEach(function (p0) { [2 * p0, 2 * p0 + 1].forEach(function (k0) { places(D.models[state.model][String(N)].bare_kHz[k0]).forEach(function (g) { if (g < axis[0] || g > axis[1]) return; ctx.beginPath(); ctx.moveTo(xOf(g), pTop); ctx.lineTo(xOf(g), pTop + 9 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.4); ctx.lineWidth = 1 * px; ctx.setLineDash([2 * px, 2 * px]); ctx.stroke(); ctx.setLineDash([]); }); }); });
     if (set.stable) {
       var n = 1201, xs2 = new Float32Array(n), ys2 = new Float32Array(n), th = state.hom * Math.PI / 180, cth = Math.cos(th), sth = Math.sin(th);
       for (q = 0; q < n; q++) {
@@ -132,7 +241,7 @@
         if (het) S = Saa(data, state.het - f) + Saa(data, -f - state.het) - 1;
         else { var u = (f - HOM[0]) / (HOM[1] - HOM[0]) * (HOM[2] - 1), i0 = Math.min(HOM[2] - 2, Math.floor(u)), tt = u - i0, pick = function (arr) { return arr[i0] * (1 - tt) + arr[i0 + 1] * tt; }, s0 = pick(data.hom0), s45 = pick(data.hom45), s90 = pick(data.hom90); S = s0 * cth * cth + s90 * sth * sth + (2 * s45 - s0 - s90) * sth * cth; }
         var lg = Math.log(Math.max(1e-3, S)) / Math.LN10;
-        if (window.GA_AUDIT && (lg > Y_HI || lg < Y_LO)) window.GA_AUDIT['array-spectrum'] = Math.max(window.GA_AUDIT['array-spectrum'] || 0, lg > Y_HI ? lg - Y_HI : Y_LO - lg);
+        if (window.GA_AUDIT && (lg > yHi || lg < Y_LO)) window.GA_AUDIT['array-spectrum'] = Math.max(window.GA_AUDIT['array-spectrum'] || 0, lg > yHi ? lg - yHi : Y_LO - lg);
         xs2[q] = xOf(f); ys2[q] = yOf(lg);
       }
       ctx.beginPath(); ctx.moveTo(xs2[0], pBot); for (q = 0; q < n; q++) ctx.lineTo(xs2[q], ys2[q]); ctx.lineTo(xs2[n - 1], pBot); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.electric, 0.22); ctx.fill();
@@ -150,7 +259,7 @@
       });
     });
     places(mode.f).forEach(function (g) { if (g < axis[0] || g > axis[1]) return; ctx.beginPath(); ctx.moveTo(xOf(g), pTop + 12 * px); ctx.lineTo(xOf(g), pBot); ctx.strokeStyle = GA.css(GA.colours.ink, 0.95); ctx.lineWidth = 1.3 * px; ctx.stroke(); });
-    var ticks = het ? [0, 200, 400, 800] : [0, 100, 200, 300, 400];
+    var ticks = het ? [0, 200, 400, 800] : [0, 100, 200, 400];
     ticks.forEach(function (f, index) { GA.label(ctx, index === ticks.length - 1 ? 'ω/2π = ' + f + ' kHz' : String(f), xOf(f), h - 8 * px, px, { align: index === 0 ? 'left' : index === ticks.length - 1 ? 'right' : 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     GA.label(ctx, (het ? 'heterodyne spectrum, Ωhet/2π = ' + state.het.toFixed(0) + ' kHz' : 'homodyne spectrum, θhom = ' + state.hom.toFixed(0) + '°') + ' (log scale)', left, pTop - 6 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.7) });
     scene.places = function (f) { return places(f); }; scene.axis = axis;
@@ -158,15 +267,27 @@
 
   var scene = { canvas: canvas, state: state, draw: draw };
   var mIn = document.getElementById('array-mode'), hetRow = document.getElementById('array-het-row'), homRow = document.getElementById('array-hom-row');
-  var showN = GA.bind('array-n', function (v) { state.N = v; clearPreset(); sync(); });
+  var showN = GA.bind('array-n', function (v) { state.N = v; lost = []; clearPreset(); sync(); });
   var showMode = GA.bind('array-mode', function (v) { state.mode = v; clearPreset(); sync(); });
   var showHet = GA.bind('array-het', function (v) { state.het = v; sync(); });
   var showHom = GA.bind('array-hom', function (v) { state.hom = v; sync(); });
-  var clearPreset = GA.presets('array-presets', 'array-preset-note', function (d) { state.N = +d.n; state.mode = +d.mode; state.model = 'equal'; selectModel('equal'); sync(); });
-  var selectModel = GA.segmented(document.getElementById('array-model'), function (v) { state.model = v; clearPreset(); sync(); });
+  var clearPreset = GA.presets('array-presets', 'array-preset-note', function (d) { state.N = +d.n; state.mode = +d.mode; state.model = 'equal'; lost = []; selectModel('equal'); sync(); });
+  var selectModel = GA.segmented(document.getElementById('array-model'), function (v) { state.model = v; lost = []; clearPreset(); sync(); });
   var selectDetect = GA.segmented(document.getElementById('array-detect'), function (v) { state.detect = v; sync(); });
+  var loseBtn = document.getElementById('array-lose'), backBtn = document.getElementById('array-reinstate'), lossNote = document.getElementById('array-loss-note');
+  // up to half of the particles (rounded down) can be lost; each keeps its place empty and the others keep their frequencies
+  if (loseBtn) loseBtn.addEventListener('click', function () {
+    var present = []; for (var p = 0; p < state.N; p++) if (lost.indexOf(p) < 0) present.push(p);
+    if (lost.length >= Math.floor(state.N / 2)) return;
+    lost.push(present[Math.floor(pick() * present.length)]); clearPreset(); sync();
+  });
+  if (backBtn) backBtn.addEventListener('click', function () { lost.pop(); clearPreset(); sync(); });
   function sync() {
-    var cur = current();
+    var cur = current(), most = Math.floor(state.N / 2);
+    GA.warn('array-warning', cur.set.stable ? '' : 'With ' + (state.N - lost.length) + ' particles at this coupling the light pulls the bright mode harder than the traps hold it: its static stiffness is negative, one root of the secular equation is real and positive, and the array has no steady state. Fewer particles restore it' + (lost.length ? '.' : ': try losing some.'));
+    if (loseBtn) loseBtn.disabled = lost.length >= most;
+    if (backBtn) backBtn.hidden = !lost.length;
+    if (lossNote) lossNote.textContent = most === 0 ? 'needs at least two particles' : lost.length ? 'lost ' + lost.map(function (p) { return p + 1; }).join(', ') + ' (' + lost.length + ' of at most ' + most + '); the rest keep their frequencies' : 'up to ' + most + ' of ' + state.N + ' can be lost';
     if (mIn) mIn.max = cur.set.modes.length - 1;
     showN(state.N, String(state.N));
     showMode(state.mode, state.mode === 0 ? (cur.set.stable ? 'bright' : 'runaway') : 'mode ' + (state.mode + 1));
@@ -190,12 +311,20 @@
     else if (t >= 12.5 && t < 16) { detect = 'hom'; hom = 180 * GA.ease((t - 12.6) / 3.2); }
     else if (t >= 16) N = Math.min(13, 8 + Math.floor((t - 16) / 0.75));
     if (N !== state.N || mode !== state.mode || het !== state.het || detect !== state.detect || hom !== state.hom) {
-      state.N = N; state.mode = mode; state.het = het; state.hom = hom;
+      state.N = N; state.mode = mode; state.het = het; state.hom = hom; lost = [];
       if (detect !== state.detect) { state.detect = detect; selectDetect(detect); }
       sync();
     }
   };
   scene.duration = 22;
+  // check: solving the full comb of eight here must give levisim's exported modes and spectrum
+  (function () {
+    var full = D.models.equal['8'], keep = [0, 1, 2, 3, 4, 5, 6, 7], mine = solve(full, keep), worst = mine.set.modes.length === full.modes.length ? 0 : 1;
+    mine.set.modes.forEach(function (m, k) { if (full.modes[k]) worst = Math.max(worst, Math.abs(m.f - full.modes[k].f) / 300, Math.abs(m.width - full.modes[k].width) / 300); });
+    var ref = GA.decode8(full.log10_Saa); for (var k = 0; k < HET[2]; k += 7) worst = Math.max(worst, Math.abs(Math.log(mine.data.Saa[k]) / Math.LN10 - ref[k]) / 20);
+    canvas.dataset.check = worst < 2e-3 ? 'ok' : 'differs by ' + worst.toExponential(2);
+  })();
+  scene.solve = solve; scene.lose = function (list) { lost = list.slice(); sync(); };
   selectModel(state.model); selectDetect(state.detect); sync();
   GA.register('array', scene);
 })();

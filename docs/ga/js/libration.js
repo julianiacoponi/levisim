@@ -6,14 +6,14 @@
   'use strict';
   var GA = window.GA, D = window.GA_MORE && window.GA_MORE.libration, canvas = document.getElementById('libration-canvas');
   if (!canvas || !D) return;
-  var TWO_PI = 2 * Math.PI, SPIN = 0.05, GAMMA = 0.05, OMEGA = TWO_PI * 0.55;   // screen units: the spin torque is drawn stronger than levisim's
-  var state = { eps: 0 }, rng = GA.random(41), body = { th: 0.7, w: 0 }, turns = 0;
+  var TWO_PI = 2 * Math.PI, SPIN = 0.05, OMEGA = TWO_PI * 0.55;   // screen units: the spin torque is drawn stronger than levisim's
+  var state = { eps: 0, damp: -1.3 }, rng = GA.random(41), body = { th: 0.7, w: 0 }, turns = 0;
   canvas.dataset.check = 'ok';   // the closed form is checked against the bivector torque in the export script
 
   function torque(th, eps) { return OMEGA * OMEGA * (-0.5 * Math.cos(2 * eps) * Math.sin(2 * th) + SPIN * Math.sin(2 * eps)); }
   function step(dt) {
-    var eps = state.eps * Math.PI / 180, n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n;
-    for (var m = 0; m < n; m++) { body.w += (torque(body.th, eps) - GAMMA * OMEGA * body.w) * h + 0.35 * Math.sqrt(h) * rng.normal(); body.th += body.w * h; }
+    var eps = state.eps * Math.PI / 180, n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n, GAMMA = Math.pow(10, state.damp);   // damping by the gas, in units of the libration rate: the kicks grow with it, so the temperature stays the same
+    for (var m = 0; m < n; m++) { body.w += (torque(body.th, eps) - GAMMA * OMEGA * body.w) * h + 0.35 * Math.sqrt(GAMMA / 0.05) * Math.sqrt(h) * rng.normal(); body.th += body.w * h; }
   }
   function potential(th, eps) { return -0.25 * Math.cos(2 * eps) * Math.cos(2 * th) - SPIN * Math.sin(2 * eps) * th; }
 
@@ -92,11 +92,13 @@
   }
   var scene = { canvas: canvas, state: state, draw: draw };
   var showEps = GA.bind('libration-eps', function (v) { state.eps = v; clearPreset(); sync(); });
+  var showDamp = GA.bind('libration-damp', function (v) { state.damp = v; sync(); });
   var clearPreset = GA.presets('libration-presets', 'libration-preset-note', function (d) { state.eps = +d.eps; sync(); });
   function sync() {
     var eps = state.eps * Math.PI / 180, el = document.getElementById('libration-readout'), f = D.f_lib_kHz * Math.sqrt(Math.max(0, Math.cos(2 * eps)));
     showEps(state.eps, state.eps.toFixed(1) + '°');
-    if (el) el.innerHTML = '<div><dt>Libration, Ω/2π</dt><dd>' + f.toFixed(0) + ' kHz</dd></div><div><dt>Restoring torque</dt><dd>' + (100 * Math.cos(2 * eps)).toFixed(0) + '% of linear</dd></div><div><dt>Spin torque</dt><dd>' + (100 * Math.sin(2 * eps)).toFixed(0) + '% of circular</dd></div>';
+    var gas = Math.pow(10, state.damp); showDamp(state.damp, 'Γ = ' + gas.toFixed(gas < 0.1 ? 3 : 2) + ' Ω');
+    if (el) el.innerHTML = '<div><dt>Libration, Ω/2π</dt><dd>' + f.toFixed(0) + ' kHz</dd></div><div><dt>Restoring torque</dt><dd>' + (100 * Math.cos(2 * eps)).toFixed(0) + '% of linear</dd></div><div><dt>Spin torque</dt><dd>' + (100 * Math.sin(2 * eps)).toFixed(0) + '% of circular</dd></div><div><dt>Spin the gas allows (drawn scale)</dt><dd>' + (SPIN * Math.sin(2 * eps) / gas < 0.005 ? 'none' : (SPIN * Math.sin(2 * eps) / gas).toFixed(2) + ' × Ω') + '</dd></div>';
     scene.dirty = true;
   }
   scene.tour = function (t) {

@@ -8,7 +8,7 @@ import pytest
 
 pytest.importorskip('numga')
 
-from scipy.constants import c, epsilon_0 as ε0  # noqa: E402
+from scipy.constants import c, epsilon_0 as ε0, hbar, k as k_B  # noqa: E402
 
 from levisim.core.units import kHz  # noqa: E402
 from levisim.ga import (  # noqa: E402
@@ -330,3 +330,49 @@ def test_torque_bivector_agrees_with_optical_torque_and_the_closed_form(elliptic
     assert np.allclose(libration.torque(α, E), optical_torque(α, E), rtol=1e-12, atol=1e-40)
     assert np.isclose(libration.torque(α, E)[2], libration.restoring_torque(α_par - α_perp, E0, ellipticity, θ), rtol=1e-9, atol=1e-36)
     assert np.allclose(libration.long_axis(θ), [np.cos(θ), np.sin(θ), 0])
+
+
+@pytest.mark.parametrize('lost', [(), (1,), (0, 3)])
+def test_output_spectra_match_levisim_with_and_without_lost_particles(lost):
+    """The closed-form spectra equal levisim's, for the full comb of four and with particles removed, frequencies unchanged"""
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    Ω_full, _, _, _, _ = array_modes.from_multitrap(_comb(4))
+    keep = [j for j in range(4) if j not in lost]
+    Ω_kept = np.array([Ω_full[2 * j + k] for j in keep for k in (0, 1)])
+    labels = [f'{axis}{n}' for n in range(1, len(keep) + 1) for axis in 'xy']
+    ω = np.arange(-440, 441, 20.5) * kHz
+
+    def build(θhom):
+        return MultiTrap(
+            num_traps=len(keep), Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=dict(DEFAULT_cavity_kwargs, θhom=θhom),
+            toy_params=dict(Ω_model='custom', toy_Ωjn_dict=dict(zip(labels, Ω_kept)), toy_gx=-40 * kHz, toy_gy=-40 * kHz), ω_range=ω,
+        )
+
+    mtrap = build(0.0)
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
+    assert np.allclose(Ω, Ω_kept)
+    occupancy = k_B * DEFAULT_gas_kwargs['T'] / (hbar * Ω)
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-7)
+    for θ in (0.0, 0.6, np.pi / 2):
+        assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ), np.real(build(θ).homodyne_spectrum(LAM)), rtol=1e-7)
+    # the scalar that divides the spectra is the one whose roots are the modes
+    a_out, _ = array_modes.output_rows(Ω, Γ, g, Δ, κ, ω[:1])
+    assert a_out.shape == (1, 2 + 2 * len(Ω))
+
+
+def test_trap_frequencies_from_the_bivector_field_match_the_gradient_force():
+    """The stiffness -(α/4) ∂²⟨E E*⟩ equals the slope of levisim's gradient force, along each axis"""
+    from levisim.physics.bead import Bead
+    optics = FocussingOptics()
+    bead = Bead(λ=optics.λ)
+    Ω = tweezer_focus.trap_frequencies(optics, bead)
+    h, line = 2e-9, np.arange(-3, 4) * 2e-9
+    for index, axis in enumerate(np.eye(3)):
+        intensity = np.real(np.array([optics.I_focus(*(s * axis)) for s in line])).ravel()
+        force = np.asarray(optics.F_gradient(intensity, line, particle=bead)).ravel()
+        stiffness = -(force[4] - force[2]) / (2 * h)
+        assert np.isclose(Ω[index], np.sqrt(stiffness / bead.m), rtol=2e-3)
+    assert Ω[2] < Ω[0] < Ω[1]            # weakest along the beam; tighter across the polarisation than along it

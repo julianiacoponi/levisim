@@ -97,24 +97,27 @@
     GA.label(ctx, 'x', 0.94 * w + 4 * px, cy + 4 * px, px, { size: 11, colour: GA.css(GA.colours.dim) });
     GA.label(ctx, 'y', cx + 6 * px, 0.14 * top + 8 * px, px, { size: 11, colour: GA.css(GA.colours.dim) });
 
-    // the directed force: a double-headed arrow along u = R x R~, with a soft glow
-    var reach = 0.36 * w, head = 13 * px, half = 6 * px, strength = Math.min(1, 0.35 + 0.3 * beta);
+    // the directed force: a double-headed arrow along u = R x R~, as long as the force is strong (β, up to the slider's 3); none when β = 0
+    if (beta > 0.004) {
+    var reach = 0.36 * w * beta / 3, head = Math.min(13 * px, 0.45 * reach), half = Math.min(6 * px, 0.5 * head), strength = Math.min(1, 0.55 + 0.15 * beta);
     var x1 = cx - ux * reach, y1 = cy + uy * reach, x2 = cx + ux * reach, y2 = cy - uy * reach;
     var shaft = ctx.createLinearGradient(x1, y1, x2, y2);
     shaft.addColorStop(0, GA.css(GA.colours.electric, strength)); shaft.addColorStop(0.5, GA.css(GA.colours.electric, 0.28 * strength)); shaft.addColorStop(1, GA.css(GA.colours.electric, strength));
     ctx.lineCap = 'butt';
     ctx.beginPath(); ctx.moveTo(x1 + ux * head, y1 - uy * head); ctx.lineTo(x2 - ux * head, y2 + uy * head);
-    ctx.strokeStyle = GA.css(GA.colours.electric, 0.1 * strength); ctx.lineWidth = 11 * px; ctx.stroke();
-    ctx.strokeStyle = shaft; ctx.lineWidth = 2.4 * px; ctx.stroke();
+    ctx.strokeStyle = GA.css(GA.colours.electric, 0.1 * strength); ctx.lineWidth = (5 + 2 * beta) * px; ctx.stroke();
+    ctx.strokeStyle = shaft; ctx.lineWidth = (1.6 + 0.5 * beta) * px; ctx.stroke();
     [[x2, y2, 1], [x1, y1, -1]].forEach(function (tip) {
       var bxh = tip[0] - tip[2] * ux * head, byh = tip[1] + tip[2] * uy * head;
       ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.lineTo(bxh - uy * half, byh - ux * half); ctx.lineTo(bxh + uy * half, byh + ux * half); ctx.closePath();
       ctx.fillStyle = GA.css(GA.colours.electric, strength); ctx.fill();
     });
     // its label runs along the arrow, near the upper head
-    ctx.save(); ctx.translate(cx + ux * reach * 0.6, cy - uy * reach * 0.6); ctx.rotate(-Math.atan2(uy, ux)); if (ux < 0) ctx.rotate(Math.PI);
-    GA.label(ctx, 'directed force', 0, -9 * px, px, { align: 'center', size: 10.5, colour: GA.css(GA.colours.electric) });
+    var along = Math.max(reach * 0.6, Math.min(reach + 0.12 * w, 0.2 * w));   // beside a long arrow, beyond the tip of a short one
+    ctx.save(); ctx.translate(cx + ux * along, cy - uy * along); ctx.rotate(-Math.atan2(uy, ux)); if (ux < 0) ctx.rotate(Math.PI);
+    GA.label(ctx, 'directed force, β = ' + beta.toFixed(2), 0, -9 * px, px, { align: 'center', size: 10.5, colour: GA.css(GA.colours.electric) });
     ctx.restore();
+    }
 
     // 1σ ellipse of the cloud
     var e = ellipse([C.xx, C.yy, C.xy, 0]), k1 = sigma / Math.sqrt(covRef) * unit;

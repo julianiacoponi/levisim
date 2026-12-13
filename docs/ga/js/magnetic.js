@@ -10,8 +10,22 @@
   var state = { logb: Math.log(380) / Math.LN10, material: 'graphite' };
   var field = { W: W, H: H, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, clock = 0;
 
+  var PARA = { aluminium: { name: 'Aluminium', chi: 2.2e-5, rho: 2700 } }, B_MAGNET = 1.4;   // tesla: about the remanence of NdFeB magnets
+  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, fall = 0;
+  function material(key) { return D.materials[key] || PARA[key]; }
+  // stability: a paramagnet (χ > 0) is drawn to strong field and a static field has no maximum in free space (Earnshaw); a
+  // diamagnet always has a resting point below the zero, but the field there, 2 b′ · sag, must be one that magnets can make
+  function stability(b, key) {
+    var m = material(key);
+    if (m.chi >= 0) return 'χ > 0: ' + m.name.toLowerCase() + ' is paramagnetic and is pulled towards strong field. A static field has no maximum in free space, so there is no point of rest (Earnshaw’s theorem).';
+    var n = numbers(b, key), field = 2 * b * n.sag * 1e-6;
+    if (field > B_MAGNET) return 'At this gradient ' + m.name.toLowerCase() + ' would rest ' + length(n.sag) + ' below the zero, where the field is ' + field.toFixed(1) + ' T: more than permanent magnets give (about ' + B_MAGNET + ' T). Raise the gradient above ' + (b * field / B_MAGNET).toPrecision(2) + ' T/m.';
+    return '';
+  }
   function numbers(b, key) {
-    var m = D.materials[key], w = Math.sqrt(-m.chi / (MU0 * m.rho)) * b;      // ω_x; ω_y = 2 ω_x
+    var m = material(key);
+    if (m.chi >= 0) return { fx: NaN, fy: NaN, sag: 100, unstable: true };
+    var w = Math.sqrt(-m.chi / (MU0 * m.rho)) * b;      // ω_x; ω_y = 2 ω_x
     return { fx: w / (2 * Math.PI), fy: 2 * w / (2 * Math.PI), sag: G0 / (4 * w * w) * 1e6 };   // Hz, Hz, μm
   }
   (function () {
@@ -30,6 +44,7 @@
     for (var j = 0; j < H; j++) for (var i = 0; i < W; i++) {
       var x = (i / (W - 1) - 0.5) * 2 * halfW, y = (zeroY / h - j / (H - 1)) * 2 * halfH; k = j * W + i;
       var U = (x * x + 4 * y * y) / (8 * n.sag) + y + n.sag / 2;                 // zero at the resting point
+      if (n.unstable) U = 1.1 * n.sag * Math.max(0, 1 - (x * x + 4 * y * y) / (4 * halfH * halfH));   // a paramagnet: the energy falls away from the zero in every direction but one, and gravity does the rest
       P[k] = GA.sequential[Math.min(511, (Math.pow(Math.min(1, U / (2.6 * n.sag)), 0.5) * 511) | 0)];
       field.Sx[k] = x; field.Sy[k] = -2 * y;                                     // B = b' (x, -2y)
     }
@@ -37,15 +52,19 @@
     ctx.clearRect(0, 0, w, h); raster.paint(ctx, 0, 0, w, h);
     flow.draw(ctx, w, h, px, dt, field, { alpha: 0.55, speed: 0.45 });
     // the field zero, and the particle: let go at the zero, it rings down to the resting point
-    clock += dt; if (clock > 7) clock = 0;
-    var swing = Math.exp(-clock / 1.6), yb = -n.sag * (1 - swing * Math.cos(2 * Math.PI * clock / 0.9)), xb = 0.35 * n.sag * swing * Math.cos(2 * Math.PI * clock / 1.8);
+    // the particle: thermal motion about the resting point (drawn far larger than life), twice as fast vertically as sideways
+    mote.step(dt, cool.method, cool.G);
+    var xb = 0.2 * n.sag * mote.x[0], yb = -n.sag + 0.1 * n.sag * mote.x[1], trouble = stability(b, state.material);
+    if (n.unstable) { fall = (fall + dt) % 2.4; xb = 0.12 * n.sag * Math.exp(1.5 * fall); yb = -0.2 * n.sag * Math.exp(2.1 * fall); }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.8); ctx.lineWidth = 1.2 * px;
     ctx.beginPath(); ctx.moveTo(w / 2 - 7 * px, zeroY); ctx.lineTo(w / 2 + 7 * px, zeroY); ctx.moveTo(w / 2, zeroY - 7 * px); ctx.lineTo(w / 2, zeroY + 7 * px); ctx.stroke();
     GA.label(ctx, 'B = 0', w / 2 + 11 * px, zeroY - 6 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.85) });
     var restY = toY(-n.sag), dimX = w / 2 - 0.16 * w;
+    if (!n.unstable) {
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.6); ctx.lineWidth = 1 * px;
     ctx.beginPath(); ctx.moveTo(dimX, zeroY); ctx.lineTo(dimX, restY); ctx.moveTo(dimX - 4 * px, zeroY); ctx.lineTo(dimX + 4 * px, zeroY); ctx.moveTo(dimX - 4 * px, restY); ctx.lineTo(dimX + 4 * px, restY); ctx.stroke();
     GA.label(ctx, 'sag ' + length(n.sag), dimX - 7 * px, (zeroY + restY) / 2 + 4 * px, px, { align: 'right', size: 10.5 });
+    }
     // gravity
     var gx = w - 30 * px, gy = 0.42 * h;
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.85); ctx.lineWidth = 1.8 * px; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + 34 * px); ctx.stroke();
@@ -58,10 +77,12 @@
     var bar = nice(0.5 * halfW), bw = bar / (2 * halfW) * w;
     ctx.beginPath(); ctx.moveTo(14 * px, h - 20 * px); ctx.lineTo(14 * px + bw, h - 20 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 2 * px; ctx.stroke();
     GA.label(ctx, length(bar), 14 * px + bw / 2, h - 26 * px, px, { align: 'center', size: 10.5 });
+    if (!n.unstable) GA.well(ctx, { x: w - 0.46 * w - 10 * px, y: h - 0.26 * w - 10 * px, w: 0.46 * w, h: 0.26 * w }, px, { x: mote.x[1], mod: 0, push: mote.push[1], method: cool.method, G: cool.G, title: 'the well along the vertical' });
+    if (trouble) GA.banner(ctx, w, n.unstable ? h - 60 * px : h - 0.26 * w - 22 * px, px, n.unstable ? 'UNSTABLE: a paramagnet has no resting point' : 'NOT REALISABLE: needs more field than magnets give');
     GA.scrim(ctx, w, 80 * px);
-    GA.label(ctx, 'Hanging below the field zero', 12 * px, 22 * px, px, { weight: 600, size: 13 });
+    GA.label(ctx, n.unstable ? 'No point of rest' : 'Hanging below the field zero', 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, 'glow: energy above the resting point · streaks: field lines of B', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
-    GA.label(ctx, D.materials[state.material].name + '  ·  b′ = ' + (b >= 1000 ? (b / 1000).toFixed(1) + ' kT/m' : b.toFixed(0) + ' T/m') + '  ·  ω/2π = ' + n.fx.toPrecision(3) + ', ' + n.fy.toPrecision(3) + ' Hz', 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+    GA.label(ctx, material(state.material).name + '  ·  b′ = ' + (b >= 1000 ? (b / 1000).toFixed(1) + ' kT/m' : b.toFixed(0) + ' T/m') + (n.unstable ? '  ·  χ > 0' : '  ·  ω/2π = ' + n.fx.toPrecision(3) + ', ' + n.fy.toPrecision(3) + ' Hz'), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
   }
 
   // vertical frequency against gradient for the four materials, on logarithmic axes
@@ -71,7 +92,7 @@
     var xs = [1.7, 4.3], palette = [GA.colours.electric, GA.colours.magnetic, GA.colours.ink, GA.colours.dim];
     GA.chart(chart, { x: xs, y: [-0.3, 3.7], yLabel: 'ω_y / 2π  (Hz)', yTicks: [[0, '1'], [1, '10'], [2, '100'], [3, '1000']], xTicks: [[2, "b′ = 100 T/m"], [3, '1000'], [4, '10⁴']], mark: state.logb,
       series: KEYS.map(function (key, index) { return { x: xs, y: xs.map(function (lb) { return Math.log(numbers(Math.pow(10, lb), key).fy) / Math.LN10; }), colour: palette[index] }; }),
-      markDots: [[Math.log(numbers(Math.pow(10, state.logb), state.material).fy) / Math.LN10, palette[KEYS.indexOf(state.material)]]] });
+      markDots: KEYS.indexOf(state.material) < 0 ? [] : [[Math.log(numbers(Math.pow(10, state.logb), state.material).fy) / Math.LN10, palette[KEYS.indexOf(state.material)]]] });
   }
   var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); } }, onTheme: function () { scene.chartDirty = true; } };
   var showB = GA.bind('magnetic-b', function (v) { state.logb = v; clearPreset(); sync(); });
@@ -80,7 +101,10 @@
   function sync() {
     var b = Math.pow(10, state.logb), n = numbers(b, state.material), el = document.getElementById('magnetic-readout');
     showB(state.logb, b >= 1000 ? (b / 1000).toFixed(1) + ' kT/m' : b.toFixed(0) + ' T/m');
-    if (el) el.innerHTML = '<div><dt>Sideways, ωₓ/2π</dt><dd>' + n.fx.toPrecision(3) + ' Hz</dd></div><div><dt>Vertical, ω_y/2π</dt><dd>' + n.fy.toPrecision(3) + ' Hz</dd></div><div><dt>Sag below the zero</dt><dd>' + length(n.sag) + '</dd></div>';
+    if (el) el.innerHTML = n.unstable ? '<div><dt>Trap frequencies</dt><dd>none</dd></div><div><dt>Susceptibility</dt><dd>χ = +' + material(state.material).chi.toExponential(1) + '</dd></div>' :
+      '<div><dt>Sideways, ωₓ/2π</dt><dd>' + n.fx.toPrecision(3) + ' Hz</dd></div><div><dt>Vertical, ω_y/2π</dt><dd>' + n.fy.toPrecision(3) + ' Hz</dd></div><div><dt>Sag below the zero</dt><dd>' + length(n.sag) + '</dd></div>' +
+      '<div><dt>Field at the resting point</dt><dd>' + (2 * b * n.sag * 1e-6 >= 0.1 ? (2 * b * n.sag * 1e-6).toFixed(2) + ' T' : (2e3 * b * n.sag * 1e-6).toFixed(0) + ' mT') + '</dd></div><div><dt>Energy of the motion</dt><dd>' + GA.cooledText(cool.method, cool.G) + '</dd></div>';
+    GA.warn('magnetic-warning', stability(b, state.material));
     scene.chartDirty = true; scene.dirty = true;
   }
   if ('ResizeObserver' in window && chart) new ResizeObserver(function () { scene.chartDirty = true; }).observe(chart);
@@ -90,6 +114,7 @@
     if (logb !== state.logb) { state.logb = logb; sync(); }
   };
   scene.duration = 21;
+  cool = GA.coolingControls('magnetic', scene, ['none', 'cold'], function () { sync(); });
   selectMaterial(state.material); sync();
   GA.register('magnetic', scene);
 })();
