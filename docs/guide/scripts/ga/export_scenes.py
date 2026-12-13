@@ -89,10 +89,17 @@ def export_focus():
             'Hy_re': flat(np.real(ZH[..., 1] / E0)), 'Hy_im': flat(np.imag(ZH[..., 1] / E0)),
             'Sz': flat(S[..., 2] / abs(E0)**2), 'spin': flat(spin / abs(E0)**2),
         }
-    # the trap that each aperture makes for the page's bead (100 nm radius, silica, 300 K): frequencies from the
-    # curvature of the bivector field, and the thermal spread of the bead in each direction
     from scipy.constants import k as k_B
     from levisim.physics.bead import Bead
+    # gas damping of a sphere in the free-molecular regime, from levisim: Γ = k P / (ρ r). The page uses k for every sphere.
+    from levisim.core.units import mbar
+    from levisim.physics.gas import Gas
+    probe = Bead(λ=reference.λ, r=100e-9)
+    rate = float(np.asarray(probe.translational_damping_tensor(Gas(P=1 * mbar, T=300.0)))[0, 0])
+    density = probe.m / (4 / 3 * np.pi * probe.r**3)
+    payload['gas'] = {'k_Hz_kg_per_m2_mbar': rate / (2 * np.pi) * density * probe.r, 'temperature_K': 300.0, 'bead_density': density}
+    # the trap that each aperture makes for the page's bead (100 nm radius, silica, 300 K): frequencies from the
+    # curvature of the bivector field, and the thermal spread of the bead in each direction
     bead = Bead(λ=reference.λ, r=100e-9)
     apertures = np.round(np.arange(0.30, 0.951, 0.05), 2)
     rates = np.array([tweezer_focus.trap_frequencies(FocussingOptics(NA=NA), bead) for NA in apertures])

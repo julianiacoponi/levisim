@@ -30,7 +30,7 @@
     GA.label(ctx, cool.method === 'none' ? 'no cooling: every particle keeps the energy set above' : GA.COOLING[cool.method].name + ': ' + GA.COOLING[cool.method].does, 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(cool.method === 'none' ? GA.colours.dim : GA.colours.electric) });
     TILES.forEach(function (tile, index) {
       var x0 = (index % 2) * tw + 12 * px, y0 = top + Math.floor(index / 2) * th + 8 * px, ww = tw - 24 * px, hh = th - 20 * px, base = y0 + hh - 30 * px, height = hh - 74 * px;
-      var X = function (x) { return x0 + ww / 2 + x / tile.span * ww / 2; }, Y = function (u) { return base - Math.min(1.08, u) * height; };
+      var X = function (x) { return x0 + ww / 2 + x / tile.span * ww / 2; }, Y = function (u) { return base - u * height; };
       ctx.strokeStyle = GA.css(GA.colours.ink, 0.16); ctx.lineWidth = 1 * px; ctx.strokeRect(x0 - 6 * px, y0, ww + 12 * px, hh);
       GA.label(ctx, tile.name, x0, y0 + 18 * px, px, { weight: 600, size: 12 });
 
@@ -43,6 +43,7 @@
       // second line of the tile: what the trap is, or how this cooling reaches it; the energy it leaves at the top right
       GA.label(ctx, cool.method === 'none' ? tile.note : how || tile.why, x0, y0 + 33 * px, px, { size: 10, colour: GA.css(how ? GA.colours.electric : GA.colours.ink, how ? 1 : 0.7) });
       if (how) GA.label(ctx, GA.cooledText(cool.method, cool.G), x0 + ww, y0 + 18 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.electric) });
+      ctx.save(); ctx.beginPath(); ctx.rect(x0 - 5 * px, y0 + 40 * px, ww + 10 * px, base - y0 - 40 * px + 1 * px); ctx.clip();   // the curves leave through the top of the plot; they are never flattened to fit
       var q, n = 80;
       if (how) { ctx.beginPath(); for (q = 0; q <= n; q++) { var xg = (q / n * 2 - 1) * tile.span; if (q) ctx.lineTo(X(xg), Y(bare(xg, t))); else ctx.moveTo(X(xg), Y(bare(xg, t))); } ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.setLineDash([2 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]); }
       ctx.beginPath(); ctx.moveTo(X(-tile.span), base);
@@ -60,6 +61,7 @@
       else { phases[index] += dt * TWO_PI * tile.freq; pos = centre + amp * Math.cos(phases[index]) * (tile.micromotion ? 1 + 0.22 * Math.cos(TWO_PI * t / 0.55) : 1); }
       pos = Math.max(-0.96 * tile.span, Math.min(0.96 * tile.span, pos));
       ctx.beginPath(); ctx.arc(X(pos), Y(live(pos, t)) - 5.5 * px, 5 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+      ctx.restore();
       var f = tile.f, text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
       GA.label(ctx, (tile.overdamped ? 'corner frequency ' : 'Ω/2π = ') + text, x0, y0 + hh - 9 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.85) });
     });

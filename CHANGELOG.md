@@ -25,7 +25,7 @@ from 1.0.0 the public API is stable within a major version).
   cavity) shown acting on each trap's well; stability warnings for the dark focus, the Paul trap,
   the diamagnetic trap and unstable arrays; and "lose a random particle" in the array scene, solved
   in the page with `array_modes.output_spectrum` and `homodyne_spectrum`, closed forms that equal
-  levisim's spectra.
+  levisim's spectra. A pressure slider in the trap scenes quotes levisim's gas damping of the sphere.
 - A timetable of the ten geometric-algebra scenes taped to the door of every web lab
   (`shared/ga_timetable.js`): a click opens it to read, and each row opens its scene in a new tab.
   The page links back to the lab for each scene.

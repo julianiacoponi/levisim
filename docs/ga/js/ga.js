@@ -391,11 +391,11 @@
   // the well along one direction, with the particle on it: o = { x, mod, push, method, G, title, colour }
   GA.well = function (ctx, box, px, o) {
     var R = 3.3, TOP = 0.5 * R * R, x0 = box.x, y0 = box.y, bw = box.w, bh = box.h, base = y0 + bh - 16 * px, height = bh - 44 * px, q, n = 60;
-    var X = function (x) { return x0 + bw / 2 + x / R * (bw / 2 - 6 * px); }, Y = function (u) { return base - Math.max(-0.12, Math.min(1.05, u / TOP)) * height; };
+    var X = function (x) { return x0 + bw / 2 + x / R * (bw / 2 - 6 * px); }, Y = function (u) { return base - u / TOP * height; };
     var mod = o.method === 'parametric' ? o.mod : 0, push = o.method === 'cold' || o.method === 'cavity' ? Math.max(-1.6, Math.min(1.6, o.push)) : 0;
     var U = o.method === 'cavity' ? function (x) { return 0.5 * (x - push) * (x - push); } : function (x) { return 0.5 * (1 + mod) * x * x - push * x; };
     ctx.fillStyle = GA.css(GA.colours.ground, 0.84); ctx.fillRect(x0, y0, bw, bh); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.strokeRect(x0, y0, bw, bh);
-    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, bw, bh); ctx.clip();
+    ctx.save(); ctx.beginPath(); ctx.rect(x0 + 1 * px, y0 + 30 * px, bw - 2 * px, bh - 31 * px); ctx.clip();   // the curve may leave through the top of the plot; it is never flattened to fit
     ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xs), Y(0.5 * xs * xs)); else ctx.moveTo(X(xs), Y(0.5 * xs * xs)); }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); for (q = 0; q <= n; q++) { var xl = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xl), Y(U(xl))); else ctx.moveTo(X(xl), Y(U(xl))); }
@@ -405,6 +405,26 @@
     ctx.restore();
     GA.label(ctx, o.title, x0 + 6 * px, y0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
     GA.label(ctx, GA.COOLING[o.method].name + (o.method === 'none' ? '' : ': ' + GA.cooledText(o.method, o.G)), x0 + 6 * px, y0 + 25 * px, px, { size: 9.5, colour: GA.css(o.method === 'none' ? GA.colours.dim : GA.colours.electric) });
+  };
+  // ---- the gas: damping of a sphere at a pressure, from levisim (free-molecular: Γ = k P / (ρ r)) -----
+  GA.gasRate = function (P_mbar, rho, radius) { var g = window.GA_FOCUS && window.GA_FOCUS.gas; return g ? g.k_Hz_kg_per_m2_mbar * P_mbar / (rho * radius) : NaN; };   // Γ/2π in Hz
+  GA.pressureText = function (P) { var e = Math.floor(Math.log(P) / Math.LN10 + 1e-9), m = P / Math.pow(10, e); return (e >= -2 && e <= 2 ? P.toPrecision(2) : m.toFixed(1) + '×10' + String(e).replace('-', '⁻').replace(/\d/g, function (d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]; })) + ' mbar'; };
+  GA.rateText = function (hz) { return hz >= 1e3 ? (hz / 1e3).toPrecision(3) + ' kHz' : hz >= 1 ? hz.toPrecision(3) + ' Hz' : hz >= 1e-3 ? (hz * 1e3).toPrecision(3) + ' mHz' : (hz * 1e6).toPrecision(3) + ' μHz'; };
+  // a scene's pressure slider and the note under it: sphere = { rho, radius, what }, frequency() the motion's Ω/2π in Hz.
+  // Returns { P, rate, Q, shown }: shown is the quality factor the animation uses, which is the real one kept between `least` and `most`
+  GA.pressureControl = function (prefix, scene, sphere, frequency, least, most, onChange) {
+    var gas = { logP: -6, P: 1e-6, rate: 0, Q: Infinity, shown: most }, note = document.getElementById(prefix + '-gas-note');
+    var show = GA.bind(prefix + '-pressure', function (v) { gas.logP = v; gas.update(); });
+    gas.update = function () {
+      var s = typeof sphere === 'function' ? sphere() : sphere, f = frequency();
+      gas.P = Math.pow(10, gas.logP); gas.rate = GA.gasRate(gas.P, s.rho, s.radius); gas.Q = f / gas.rate; gas.shown = isFinite(gas.Q) ? Math.max(least, Math.min(most, gas.Q)) : most;
+      show(gas.logP, GA.pressureText(gas.P));
+      if (note) note.textContent = 'Gas damping of ' + s.what + ': Γ/2π = ' + GA.rateText(gas.rate) + (isFinite(gas.Q) ? ', so the motion at ' + GA.rateText(f) + ' has Q = ' + (gas.Q >= 1000 ? gas.Q.toExponential(1).replace('e+', '×10^') : gas.Q.toPrecision(2)) : '') + '. ' +
+        (gas.Q > most ? 'The animation cannot show a ring-down that slow and draws Q = ' + most + '.' : gas.Q < 0.5 ? 'The motion is overdamped.' : '') + (gas.P > 3 ? ' Above a few mbar the gas is no longer free-molecular for a sphere this size and the true damping is lower.' : '');
+      scene.dirty = true; if (onChange) onChange(gas);
+    };
+    gas.update();
+    return gas;
   };
   // a warning across the foot of a canvas (the same text goes to the page with GA.warn)
   GA.banner = function (ctx, w, y, px, text) {
