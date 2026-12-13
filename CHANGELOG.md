@@ -8,6 +8,18 @@ from 1.0.0 the public API is stable within a major version).
 ## [Unreleased]
 
 ### Added
+- `levisim.ga`, an optional subpackage (`pip install "levisim[ga]"`) that restates ten pieces of
+  levisim's physics in geometric algebra with [numga](https://github.com/EelcoHoogendoorn/numga):
+  `tweezer_focus`, `coherent_scattering`, `directional_noise`, `array_modes`, `dark_focus`,
+  `paul_trap`, `diamagnetic`, `optical_binding` and `libration`, on the shared `algebra`.
+  `tests/test_ga.py` checks each against the existing code (`FocussingOptics`,
+  `scattering_amplitude`, `SpectralDensityTheory`, `MultiTrap.drift_matrix`, `DarkFocusTweezer`,
+  `PaulTrap`, `MagneticTrap`, the optical-binding Green function and `optical_torque`).
+  `levisim/ga/README.md` gives the mathematics.
+- `docs/ga/index.html`, an interactive page of ten scenes built on `levisim.ga`, copied into the
+  documentation site at `ga/` and linked from the showcase and the README; a film of each scene in
+  `docs/ga/media/`; and the scripts that export its data and record the films
+  (`docs/guide/scripts/ga/`).
 - A logo and a favicon. The logo is the word inside a ket with a terminal cursor, `|levisim█⟩`: its
   `v` is a focusing tweezer with a silica sphere at its waist, and the favicon is that `v`. The logo
   heads the README, the PyPI page, the landing page and sidebar of the documentation and the portal
@@ -122,6 +134,8 @@ from 1.0.0 the public API is stable within a major version).
   experiment, around the room, the lab and the levibots); Escape leaves the whiteboard.
 
 ### Changed
+- `DISCLAIMER.md` is now a short summary of which LLM did what; the detail is in the commit and
+  pull-request history.
 - Web labs: the character select starts below the toolbar, which stays in use (a view, place or lab
   picked there leaves the select); the robots' names sit on pills that hold in light mode; the
   podium's gold bands sit below its step tops, which no longer flicker; on the landing page the

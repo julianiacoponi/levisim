@@ -350,8 +350,21 @@ def _copy_web_labs(app, exception):
     shutil.copytree(src, dst)
 
 
+def _copy_ga_pages(app, exception):
+    """Copies docs/ga (the geometric-algebra scenes: page, scripts, data, films) into <outdir>/ga/"""
+    if exception is not None or app.builder.format != 'html':
+        return
+    src = Path(__file__).resolve().parent / 'ga'
+    if not src.is_dir():
+        return
+    dst = Path(app.outdir) / 'ga'
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+
+
 def setup(app):
     app.connect('source-read', _convert_source)
     app.connect('include-read', _convert_include)
     app.connect('autodoc-process-docstring', _point_reexported_instances_to_their_docs)
     app.connect('build-finished', _copy_web_labs)
+    app.connect('build-finished', _copy_ga_pages)

@@ -1,0 +1,116 @@
+// Scene 5: the dark focus, a bottle beam (Almeida et al. 2023). levisim's DarkFocusTweezer adds a
+// Gaussian mode and the Laguerre-Gauss mode (0, 1) with relative phase θ. The page evaluates the
+// closed-form envelope of levisim.ga.dark_focus and checks it on load against that module (numga).
+// A silica sphere in clove oil is repelled by light, so it is held in the dark core.
+(function () {
+  'use strict';
+  var GA = window.GA, D = window.GA_MORE && window.GA_MORE.dark, canvas = document.getElementById('dark-canvas');
+  if (!canvas || !D) return;
+  var HX = 1.7, HZ = 5.1, W = 121, H = 181, N = W * H, raster = new GA.Raster(W, H);     // half-widths in μm: z is drawn compressed
+  var K = 2 * Math.PI * D.n_medium / (D.wavelength_nm / 1000), PERIOD = 1.6;
+  var state = { theta: D.theta_default, weight: D.gauss_weight_default, layer: 'intensity' };
+  var rng = GA.random(31), bead = { x: 0.02, z: 0.1 }, trail = [];
+
+  // envelope without the carrier exp(ikz): [re, im] at radius rho and height z (μm)
+  function envelope(rho, z, theta, weight) {
+    var zeta = z / D.zR_um, spread = 1 / (1 + zeta * zeta), xi2 = rho * rho / (D.w0_um * D.w0_um) * spread, psi = Math.atan(zeta);
+    var wg = Math.sqrt(weight), wl = Math.sqrt(1 - weight) * (1 - 2 * xi2), a = Math.sqrt(spread) * Math.exp(-xi2), curve = xi2 * zeta;
+    var re = wg * Math.cos(-psi) + wl * Math.cos(theta - 3 * psi), im = wg * Math.sin(-psi) + wl * Math.sin(theta - 3 * psi);
+    return [a * (re * Math.cos(curve) - im * Math.sin(curve)), a * (re * Math.sin(curve) + im * Math.cos(curve))];
+  }
+  function intensity(rho, z) { var u = envelope(rho, z, state.theta, state.weight); return u[0] * u[0] + u[1] * u[1]; }
+
+  (function () {   // check against levisim.ga
+    var worst = 0, q = 0, C = D.check;
+    C.z_over_zR.forEach(function (zz) { C.rho_over_w0.forEach(function (rr) {
+      var u = envelope(rr * D.w0_um, zz * D.zR_um, D.theta_default, D.gauss_weight_default);
+      worst = Math.max(worst, Math.abs(u[0] - C.re[q]), Math.abs(u[1] - C.im[q])); q++;
+    }); });
+    canvas.dataset.check = worst < 1e-5 ? 'ok' : 'differs by ' + worst.toExponential(2);
+  })();
+
+  var f = null, key = '';
+  function fields() {
+    var id = state.theta.toFixed(4) + '/' + state.weight.toFixed(4);
+    if (f && id === key) return f; key = id;
+    f = { re: new Float32Array(N), im: new Float32Array(N), I: new Float32Array(N), max: 0 };
+    for (var j = 0; j < H; j++) for (var i = 0; i < W; i++) {
+      var x = (i / (W - 1) * 2 - 1) * HX, z = (1 - j / (H - 1) * 2) * HZ, u = envelope(Math.abs(x), z, state.theta, state.weight), k = j * W + i;
+      f.re[k] = u[0]; f.im[k] = u[1]; f.I[k] = u[0] * u[0] + u[1] * u[1]; f.max = Math.max(f.max, f.I[k]);
+    }
+    // barriers that hold the sphere: the least intensity it must cross to leave, sideways and along the beam
+    var side = 0, along = 0, r, here = intensity(0, 0);
+    for (r = 0; r <= 3; r += 0.01) side = Math.max(side, intensity(r, 0));
+    for (r = 0; r <= 9; r += 0.02) along = Math.max(along, intensity(0, r));
+    f.side = (side - here) * D.potential_scale_kT; f.along = (along - here) * D.potential_scale_kT; f.core = here;
+    return f;
+  }
+
+  // overdamped Brownian motion of the sphere in U = potential_scale · I (units of kT), D in μm²/s
+  var DIFF = 0.2465, DT = 1e-4;
+  function step() {
+    var h = 0.004, r = Math.abs(bead.x), sgn = bead.x < 0 ? -1 : 1;
+    var fx = -D.potential_scale_kT * (intensity(r + h, bead.z) - intensity(Math.abs(r - h), bead.z)) / (2 * h) * sgn;
+    var fz = -D.potential_scale_kT * (intensity(r, bead.z + h) - intensity(r, bead.z - h)) / (2 * h), kick = Math.sqrt(2 * DIFF * DT);
+    bead.x += DIFF * DT * Math.max(-4e4, Math.min(4e4, fx)) + kick * rng.normal(); bead.z += DIFF * DT * Math.max(-4e4, Math.min(4e4, fz)) + kick * rng.normal();
+    if (Math.abs(bead.x) > HX * 0.97 || Math.abs(bead.z) > HZ * 0.97) { bead.x = 0.02; bead.z = 0.1; trail.length = 0; state.escaped = (state.escaped || 0) + 1; }
+  }
+
+  var CAPTIONS = {
+    intensity: ['A bottle of light', 'glow: intensity |u|² · the sphere is pushed away from the light'],
+    field: ['Two modes, two Gouy phases', 'colour: the field through one optical cycle']
+  };
+
+  function draw(t, dt) {
+    var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, fl = fields(), P = raster.pixels, k, v;
+    if (state.layer === 'intensity') for (k = 0; k < N; k++) P[k] = GA.sequential[Math.min(511, (Math.pow(fl.I[k] / fl.max, 0.6) * 511) | 0)];
+    else {
+      var phase = 2 * Math.PI * t / PERIOD, norm = 1 / Math.sqrt(fl.max);
+      for (var j = 0; j < H; j++) { var z = (1 - j / (H - 1) * 2) * HZ, cs = Math.cos(K * z - phase), sn = Math.sin(K * z - phase);
+        for (var i = 0; i < W; i++) { k = j * W + i; v = (fl.re[k] * cs - fl.im[k] * sn) * norm; P[k] = GA.diverging[Math.max(0, Math.min(511, (255.5 + 255.5 * v) | 0))]; } }
+    }
+    ctx.clearRect(0, 0, w, h); raster.paint(ctx, 0, 0, w, h);
+    var sx = w / (2 * HX), sz = h / (2 * HZ), X = function (x) { return w / 2 + x * sx; }, Z = function (z) { return h / 2 - z * sz; };
+    var steps = dt > 0 ? Math.round(dt * 3600) : 0;                      // 0.36 of real time
+    for (k = 0; k < steps; k++) { step(); if (k % 12 === 0) { trail.push(bead.x, bead.z); if (trail.length > 360) trail.splice(0, 2); } }
+    ctx.lineWidth = 1.1 * px; ctx.lineCap = 'round';
+    for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.6 * k / trail.length); ctx.beginPath(); ctx.moveTo(X(trail[k - 2]), Z(trail[k - 1])); ctx.lineTo(X(trail[k]), Z(trail[k + 1])); ctx.stroke(); }
+    // the sphere to scale (an ellipse here, because the vertical axis is compressed)
+    ctx.beginPath(); ctx.ellipse(X(bead.x), Z(bead.z), D.bead_radius_um * sx, D.bead_radius_um * sz, 0, 0, 2 * Math.PI);
+    ctx.fillStyle = GA.css(GA.colours.ink, 0.14); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink, 0.95); ctx.lineWidth = 1.6 * px; ctx.stroke();
+    ctx.beginPath(); ctx.arc(X(bead.x), Z(bead.z), 2 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    GA.scrim(ctx, w, 86 * px);
+    GA.label(ctx, CAPTIONS[state.layer][0], 12 * px, 22 * px, px, { weight: 600, size: 13 });
+    GA.label(ctx, CAPTIONS[state.layer][1], 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
+    GA.label(ctx, 'θ = ' + (state.theta / Math.PI).toFixed(2) + 'π  ·  Gaussian share ' + (100 * state.weight).toFixed(0) + '%  ·  beam travels up', 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+    // two scale bars: the axes have different scales
+    var bx = w - 16 * px, by = h - 20 * px;
+    ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 2 * px; ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(bx - 1 * sx, by); ctx.lineTo(bx, by); ctx.moveTo(bx, by); ctx.lineTo(bx, by - 2 * sz); ctx.stroke();
+    GA.label(ctx, '1 μm', bx - 0.5 * sx, by + 14 * px, px, { align: 'center', size: 10.5 });
+    GA.label(ctx, '2 μm', bx - 6 * px, by - 1 * sz, px, { align: 'right', size: 10.5 });
+    GA.label(ctx, 'sphere, 575 nm radius, to scale', 12 * px, h - 12 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.75) });
+  }
+
+  function readout() {
+    var fl = fields(), el = document.getElementById('dark-readout'); if (!el) return;
+    var fmt = function (v) { return v > 0.5 ? Math.round(v) + ' kT' : 'none'; };
+    el.innerHTML = '<div><dt>Barrier sideways</dt><dd>' + fmt(fl.side) + '</dd></div><div><dt>Barrier along the beam</dt><dd>' + fmt(fl.along) + '</dd></div><div><dt>Light at the centre</dt><dd>' + (100 * fl.core / Math.max(1e-9, fl.max)).toFixed(0) + '% of peak</dd></div>';
+  }
+  var scene = { canvas: canvas, state: state, draw: draw };
+  var showTheta = GA.bind('dark-theta', function (v) { state.theta = v * Math.PI; clearPreset(); sync(); });
+  var showWeight = GA.bind('dark-weight', function (v) { state.weight = v; clearPreset(); sync(); });
+  var clearPreset = GA.presets('dark-presets', 'dark-preset-note', function (d) { state.theta = +d.theta * Math.PI; state.weight = +d.weight; sync(); });
+  var selectLayer = GA.segmented(document.getElementById('dark-layer'), function (v) { state.layer = v; scene.dirty = true; });
+  function sync() { showTheta(state.theta / Math.PI, (state.theta / Math.PI).toFixed(2) + 'π'); showWeight(state.weight, (100 * state.weight).toFixed(0) + '%'); readout(); scene.dirty = true; }
+  scene.tour = function (t) {
+    var layer = t < 5 ? 'intensity' : t < 8 ? 'field' : 'intensity', theta = Math.PI, weight = 0.5;
+    if (t >= 8 && t < 13) theta = Math.PI * (1 + 0.9 * Math.sin(2 * Math.PI * (t - 8) / 5));
+    if (t >= 13) weight = 0.5 + 0.45 * Math.sin(2 * Math.PI * (t - 13) / 5);
+    if (layer !== state.layer) { state.layer = layer; selectLayer(layer); }
+    if (theta !== state.theta || weight !== state.weight) { state.theta = theta; state.weight = weight; sync(); }
+  };
+  scene.duration = 18;
+  selectLayer(state.layer); sync();
+  GA.register('dark', scene);
+})();

@@ -1,0 +1,244 @@
+// Scene 1: the focus of a tweezer in the plane that holds the optical axis and the polarisation.
+// There the Faraday bivector is F = (E_x, E_z) + Z H_y e_zx: a vector in the plane and a multiple
+// of the plane itself. The page evaluates the Richards-Wolf integrals I00, I01, I02 of levisim's
+// FocussingOptics itself, so that the numerical aperture can be a slider, checks them on load
+// against levisim.ga.tweezer_focus (numga) at three apertures, and then forms the same bilinear
+// products of F that levisim.ga.algebra does.
+(function () {
+  'use strict';
+  var GA = window.GA, D = window.GA_FOCUS, canvas = document.getElementById('focus-canvas');
+  if (!canvas || !D) return;
+  var NX = 65, NZ = 97, SCALE = 3, W = (NX - 1) * SCALE + 1, H = (NZ - 1) * SCALE + 1, N = W * H;
+  var HX = D.half_x_um, HZ = D.half_z_um, K = 2 * Math.PI * D.n_medium / (D.wavelength_nm / 1000);
+  var raster = new GA.Raster(W, H), flow = new GA.Flow(460, 7);
+  var state = { NA: D.NA_default, layer: 'field', tracers: true };
+  var PERIOD = 1.7, BEAD_UM = 0.1, GL = GA.gaussLegendre(64);
+
+  // I0n(ρ, z) on radii rho[] and heights z[]: returns {re, im}[n][iz * nr + ir]
+  function integrals(NA, rho, zs) {
+    var tmax = Math.asin(NA / D.n_medium), f0 = D.w0_over_f / Math.sin(tmax), nr = rho.length, nz = zs.length, nt = GL.x.length;
+    var out = [0, 1, 2].map(function () { return { re: new Float64Array(nr * nz), im: new Float64Array(nr * nz) }; });
+    var cosT = new Float64Array(nt), weight = [new Float64Array(nt), new Float64Array(nt), new Float64Array(nt)], J = [[], [], []], t, n, ir, iz;
+    for (t = 0; t < nt; t++) {
+      var th = 0.5 * tmax * (GL.x[t] + 1), s = Math.sin(th), c = Math.cos(th);
+      var common = 0.5 * tmax * GL.w[t] * Math.exp(-(s * s) / (f0 * f0 * Math.sin(tmax) * Math.sin(tmax))) * Math.sqrt(c);
+      cosT[t] = c; weight[0][t] = common * s * (1 + c); weight[1][t] = common * s * s; weight[2][t] = common * s * (1 - c);
+      for (n = 0; n < 3; n++) { J[n][t] = new Float64Array(nr); for (ir = 0; ir < nr; ir++) J[n][t][ir] = GA.besselJ(n, K * rho[ir] * s); }
+    }
+    for (iz = 0; iz < nz; iz++) for (t = 0; t < nt; t++) {
+      var ph = K * zs[iz] * cosT[t], cr = Math.cos(ph), ci = Math.sin(ph);
+      for (n = 0; n < 3; n++) {
+        var wr = weight[n][t] * cr, wi = weight[n][t] * ci, Jn = J[n][t], re = out[n].re, im = out[n].im, base = iz * nr;
+        for (ir = 0; ir < nr; ir++) { re[base + ir] += Jn[ir] * wr; im[base + ir] += Jn[ir] * wi; }
+      }
+    }
+    return out;
+  }
+
+  // the phasors E_x, E_z, Z H_y on the [NZ, NX] grid of the plane y = 0 (row 0 at the bottom), E at the focus = 1
+  function phasors(NA) {
+    var nr = (NX + 1) / 2, nzh = (NZ + 1) / 2, rho = [], zs = [], i, j;
+    for (i = 0; i < nr; i++) rho.push(i / (nr - 1) * HX);
+    for (j = 0; j < nzh; j++) zs.push(j / (nzh - 1) * HZ);
+    var I = integrals(NA, rho, zs), norm = I[0].re[0], g = {};   // I00(0, 0) is real
+    ['Exr', 'Exi', 'Ezr', 'Ezi', 'Hyr', 'Hyi'].forEach(function (name) { g[name] = new Float32Array(NX * NZ); });
+    for (j = 0; j < NZ; j++) for (i = 0; i < NX; i++) {
+      var ir = Math.abs(i - (nr - 1)), jz = Math.abs(j - (nzh - 1)), sgnz = j >= nzh - 1 ? 1 : -1, sgnx = i >= nr - 1 ? 1 : -1, a = jz * nr + ir, k = j * NX + i;
+      var r0 = I[0].re[a] / norm, i0 = sgnz * I[0].im[a] / norm, r1 = I[1].re[a] / norm, i1 = sgnz * I[1].im[a] / norm, r2 = I[2].re[a] / norm, i2 = sgnz * I[2].im[a] / norm;
+      g.Exr[k] = r0 + r2; g.Exi[k] = i0 + i2;                 // E_x = I00 + I02 cos 2φ
+      g.Ezr[k] = 2 * i1 * sgnx; g.Ezi[k] = -2 * r1 * sgnx;    // E_z = -2i I01 cos φ
+      g.Hyr[k] = r0 - r2; g.Hyi[k] = i0 - i2;                 // Z H_y = I00 - I02 cos 2φ
+    }
+    return g;
+  }
+
+  // check the browser's integrals against the values exported by levisim.ga (numga)
+  (function () {
+    var worst = 0;
+    Object.keys(D.check.NA).forEach(function (key) {
+      var g = phasors(+key), ref = D.check.NA[key], q = 0;
+      for (var b = 0; b < 13; b++) for (var a = 0; a < 9; a++, q++) {
+        var k = (b * 8) * NX + a * 8;
+        worst = Math.max(worst, Math.abs(g.Exr[k] - ref.Ex_re[q]), Math.abs(g.Exi[k] - ref.Ex_im[q]), Math.abs(g.Ezr[k] - ref.Ez_re[q]), Math.abs(g.Ezi[k] - ref.Ez_im[q]), Math.abs(g.Hyr[k] - ref.Hy_re[q]), Math.abs(g.Hyi[k] - ref.Hy_im[q]));
+        worst = Math.max(worst, Math.abs(0.5 * (g.Exr[k] * g.Hyr[k] + g.Exi[k] * g.Hyi[k]) - ref.Sz[q]), Math.abs(2 * (g.Ezr[k] * g.Exi[k] - g.Ezi[k] * g.Exr[k]) - ref.spin[q]));
+      }
+    });
+    canvas.dataset.check = worst < 2e-5 ? 'ok' : 'differs by ' + worst.toExponential(2);
+    if (worst >= 2e-5 && window.console) console.warn('levisim.ga check failed', worst);
+  })();
+
+  var f = null, key = '';
+  function fields() {
+    var id = state.NA.toFixed(3) + '/' + GA.themeVersion;
+    if (f && key === id) return f; key = id;
+    var g = phasors(state.NA), k;
+    f = { W: W, H: H };
+    Object.keys(g).forEach(function (name) { f[name] = GA.upsample(g[name], NX, NZ, W, H); });
+    f.u = new Float32Array(N); f.Sx = new Float32Array(N); f.Sy = new Float32Array(N); f.balance = new Float32Array(N); f.spin = new Float32Array(N);
+    var umax = 0, bmax = 0, smax = 0, ezmax = 0;
+    for (k = 0; k < N; k++) {
+      var E2 = f.Exr[k] * f.Exr[k] + f.Exi[k] * f.Exi[k] + f.Ezr[k] * f.Ezr[k] + f.Ezi[k] * f.Ezi[k], H2 = f.Hyr[k] * f.Hyr[k] + f.Hyi[k] * f.Hyi[k];
+      f.u[k] = 0.25 * (E2 + H2);                                   // ¼ Re(F e_t F*), time part
+      f.Sy[k] = 0.5 * (f.Exr[k] * f.Hyr[k] + f.Exi[k] * f.Hyi[k]); // ½ Re(E × ZH*) along the beam
+      f.Sx[k] = -0.5 * (f.Ezr[k] * f.Hyr[k] + f.Ezi[k] * f.Hyi[k]);
+      f.balance[k] = 0.5 * (E2 - H2);                              // ½ Re(F F*), scalar part
+      f.spin[k] = 2 * (f.Ezr[k] * f.Exi[k] - f.Ezi[k] * f.Exr[k]); // Im(E* ∧ E) on the zx plane
+      umax = Math.max(umax, f.u[k]); bmax = Math.max(bmax, Math.abs(f.balance[k])); smax = Math.max(smax, Math.abs(f.spin[k]));
+      ezmax = Math.max(ezmax, Math.sqrt(f.Ezr[k] * f.Ezr[k] + f.Ezi[k] * f.Ezi[k]));
+    }
+    f.umax = umax; f.scale = umax; f.bmax = bmax; f.smax = smax; f.ezmax = ezmax;
+
+    // focal plane: |E|² from the radial integrals at z = 0, its widths, and the Gouy phase on the axis
+    var nr = 161, rho = [], q; for (q = 0; q < nr; q++) rho.push(q / (nr - 1) * HX);
+    var R = integrals(state.NA, rho, [0]), n0 = R[0].re[0];
+    function along(q, cos2, cosp2) { var a = R[0].re[q] / n0, b = R[2].re[q] / n0, c1 = R[1].re[q] / n0; return (a + b * cos2) * (a + b * cos2) + (1 - cos2 * cos2) * b * b + 4 * c1 * c1 * cosp2; }
+    function fwhm(cos2, cosp2) { for (var q = 1; q < nr; q++) { var v0 = along(q - 1, cos2, cosp2), v1 = along(q, cos2, cosp2); if (v1 < 0.5) return 2000 * (rho[q - 1] + (v0 - 0.5) / (v0 - v1) * (rho[1] - rho[0])); } return NaN; }
+    f.fwhmX = fwhm(1, 1); f.fwhmY = fwhm(-1, 0);
+    var M = 49; f.focal = new GA.Raster(M, M);
+    for (var b = 0; b < M; b++) for (var a = 0; a < M; a++) {
+      var x = (a / (M - 1) * 2 - 1) * HX, y = (b / (M - 1) * 2 - 1) * HX, r = Math.sqrt(x * x + y * y), phi = Math.atan2(y, x), qi = Math.min(nr - 1, Math.round(r / HX * (nr - 1)));
+      var v = r > HX ? 0 : along(qi, Math.cos(2 * phi), Math.cos(phi) * Math.cos(phi));
+      f.focal.pixels[b * M + a] = GA.sequential[Math.min(511, (Math.pow(Math.min(1, v), 0.8) * 511) | 0)];
+    }
+    var mid = (NX - 1) / 2, raw = [], prev = 0;
+    for (q = 0; q < NZ; q++) { var z = (q / (NZ - 1) * 2 - 1) * HZ, p = Math.atan2(g.Exi[q * NX + mid], g.Exr[q * NX + mid]) - K * z; raw.push(p); }
+    f.gouy = raw.slice(); var centre = (NZ - 1) / 2;
+    for (q = centre + 1; q < NZ; q++) { while (f.gouy[q] - f.gouy[q - 1] > Math.PI) f.gouy[q] -= 2 * Math.PI; while (f.gouy[q] - f.gouy[q - 1] < -Math.PI) f.gouy[q] += 2 * Math.PI; }
+    for (q = centre - 1; q >= 0; q--) { while (f.gouy[q] - f.gouy[q + 1] > Math.PI) f.gouy[q] -= 2 * Math.PI; while (f.gouy[q] - f.gouy[q + 1] < -Math.PI) f.gouy[q] += 2 * Math.PI; }
+    var g0 = f.gouy[centre]; for (q = 0; q < NZ; q++) f.gouy[q] -= g0;
+    f.thetaMax = Math.asin(state.NA / D.n_medium) * 180 / Math.PI;
+    return f;
+  }
+
+  function sample(a, x, y) {
+    var i = Math.max(0, Math.min(W - 2, Math.floor(x))), j = Math.max(0, Math.min(H - 2, Math.floor(y))), fx = x - i, fy = y - j, k = j * W + i;
+    return (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + W] * (1 - fx) + a[k + W + 1] * fx) * fy;
+  }
+  function glyphGrid(cb) {
+    var nx = 9, nz = 13;
+    for (var b = 0; b < nz; b++) for (var a = 0; a < nx; a++) cb((a + 0.5) / nx * (W - 1), (b + 0.5) / nz * (H - 1));
+  }
+
+  var CAPTIONS = {
+    field: ['The field through one optical cycle', 'colour: E along the polarisation · strokes: the electric vector'],
+    flow: ['Energy density and its flow', 'glow: u · tracers follow S, both from ½ F eₜ F*'],
+    balance: ['Where the light is not null', 'scalar part of ½ F F*: electric (warm) against magnetic (cool)'],
+    spin: ['The electric vector cartwheels', 'bivector E* ∧ E in this plane · dots trace E through the cycle']
+  };
+
+  function draw(t, dt) {
+    var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, fl = fields();
+    var phase = 2 * Math.PI * t / PERIOD, cs = Math.cos(phase), sn = Math.sin(phase), k, v;
+    var P = raster.pixels, layer = state.layer;
+    if (layer === 'field') {
+      for (k = 0; k < N; k++) { v = fl.Exr[k] * cs + fl.Exi[k] * sn; v = v < 0 ? -Math.pow(-v, 0.75) : Math.pow(v, 0.75); P[k] = GA.diverging[Math.max(0, Math.min(511, (255.5 + 255.5 * v) | 0))]; }
+    } else if (layer === 'flow') {
+      for (k = 0; k < N; k++) P[k] = GA.sequential[Math.min(511, (Math.pow(fl.u[k] / fl.umax, 0.55) * 511) | 0)];
+    } else if (layer === 'balance') {
+      for (k = 0; k < N; k++) { v = fl.balance[k] / fl.bmax; v = v < 0 ? -Math.pow(-v, 0.6) : Math.pow(v, 0.6); P[k] = GA.diverging[Math.max(0, Math.min(511, (255.5 + 255.5 * v) | 0))]; }
+    } else {
+      for (k = 0; k < N; k++) { v = fl.spin[k] / fl.smax; v = v < 0 ? -Math.pow(-v, 0.7) : Math.pow(v, 0.7); P[k] = GA.diverging[Math.max(0, Math.min(511, (255.5 + 255.5 * v) | 0))]; }
+    }
+    ctx.clearRect(0, 0, w, h);
+    raster.paint(ctx, 0, 0, w, h);
+    var sx = w / (W - 1), sy = h / (H - 1);
+
+    // energy flowing through the focus: tracers that follow S, in every view
+    if (state.tracers || layer === 'flow') {
+      flow.draw(ctx, w, h, px, dt, fl, { alpha: layer === 'flow' ? 1 : 0.5, spawn: function () { var r = flow.rng; return [r() * (W - 1), H - 1 - r() * r() * (H - 1)]; } });
+    }
+
+    if (layer === 'field' || layer === 'spin') {
+      // the in-plane electric vector at a grid of points: its ellipse over the cycle, and where it is now
+      var reach = 0.42 * w / 9;
+      glyphGrid(function (gx, gy) {
+        var exr = sample(fl.Exr, gx, gy), exi = sample(fl.Exi, gx, gy), ezr = sample(fl.Ezr, gx, gy), ezi = sample(fl.Ezi, gx, gy);
+        var amp = Math.sqrt(exr * exr + exi * exi + ezr * ezr + ezi * ezi), X = gx * sx, Y = gy * sy;
+        if (amp < 0.03 || Y < 64 * px || (X < 0.33 * w && Y > h - 0.33 * w - 34 * px)) return;   // keep captions and inset clear
+        if (Math.abs(X - w / 2) < 0.06 * w && Math.abs(Y - h / 2) < 0.06 * w) return;            // and the bead
+        var len = reach * Math.pow(Math.min(1, amp), 0.45) / amp, ex = exr * cs + exi * sn, ez = ezr * cs + ezi * sn;
+        if (layer === 'spin') {
+          ctx.beginPath();
+          for (var q = 0; q <= 32; q++) {
+            var a = q / 32 * 2 * Math.PI, ca = Math.cos(a), sa = Math.sin(a), qx = X + (exr * ca + exi * sa) * len, qy = Y - (ezr * ca + ezi * sa) * len;
+            if (q) ctx.lineTo(qx, qy); else ctx.moveTo(qx, qy);
+          }
+          ctx.strokeStyle = GA.css(GA.colours.ink, 0.5); ctx.lineWidth = 1 * px; ctx.stroke();
+          ctx.beginPath(); ctx.arc(X + ex * len, Y - ez * len, 2.1 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink, 0.95); ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.moveTo(X - ex * len, Y + ez * len); ctx.lineTo(X + ex * len, Y - ez * len);
+          ctx.strokeStyle = GA.css(GA.colours.ink, 0.2 + 0.6 * Math.min(1, amp)); ctx.lineWidth = 1.3 * px; ctx.lineCap = 'round'; ctx.stroke();
+        }
+      });
+    }
+    GA.scrim(ctx, w, 86 * px);
+
+    // the bead, to scale: a glass sphere of 100 nm radius
+    var beadR = BEAD_UM / (2 * HX) * w, cx = w / 2, cy = h / 2;
+    var glass = ctx.createRadialGradient(cx - 0.35 * beadR, cy - 0.4 * beadR, 0.05 * beadR, cx, cy, beadR);
+    glass.addColorStop(0, 'rgba(255,255,255,0.95)'); glass.addColorStop(0.35, GA.css(GA.colours.ink, 0.42)); glass.addColorStop(1, GA.css(GA.colours.ink, 0.16));
+    ctx.beginPath(); ctx.arc(cx, cy, beadR + 2.2 * px, 0, 2 * Math.PI); ctx.strokeStyle = GA.css(GA.colours.ground, 0.9); ctx.lineWidth = 2.4 * px; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, beadR, 0, 2 * Math.PI); ctx.fillStyle = glass; ctx.fill();
+    ctx.strokeStyle = GA.css(GA.colours.ink, 1); ctx.lineWidth = 1.8 * px; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + beadR * 0.8, cy + beadR * 0.8); ctx.lineTo(cx + beadR + 16 * px, cy + beadR + 16 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.7); ctx.lineWidth = 1 * px; ctx.stroke();
+    GA.label(ctx, 'bead, 100 nm radius', cx + beadR + 19 * px, cy + beadR + 22 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.92) });
+
+    // Gouy phase of the on-axis field (its lag behind a plane wave e^{ikz}), against the same z axis;
+    // the two faint lines mark -π/2 and +π/2
+    var g = fl.gouy, gx0 = w - 34 * px, gw = 11 * px, started = false;
+    ctx.strokeStyle = GA.css(GA.colours.ink, 0.22); ctx.lineWidth = 1 * px;
+    ctx.beginPath(); ctx.moveTo(gx0 - gw, 0.16 * h); ctx.lineTo(gx0 - gw, 0.86 * h); ctx.moveTo(gx0 + gw, 0.16 * h); ctx.lineTo(gx0 + gw, 0.86 * h); ctx.stroke();
+    ctx.beginPath();
+    for (k = 0; k < g.length; k++) {
+      var zy = h - k / (g.length - 1) * h;
+      if (zy < 0.16 * h || zy > 0.86 * h) continue;
+      var gxv = gx0 + Math.max(-2, Math.min(2, g[k] / (Math.PI / 2))) * gw;
+      if (started) ctx.lineTo(gxv, zy); else { ctx.moveTo(gxv, zy); started = true; }
+    }
+    ctx.strokeStyle = GA.css(GA.colours.ink, 0.85); ctx.lineWidth = 1.4 * px; ctx.stroke();
+    GA.label(ctx, 'Gouy phase', w - 12 * px, 0.16 * h - 19 * px, px, { align: 'right', size: 10.5, colour: GA.css(GA.colours.ink, 0.8) });
+    GA.label(ctx, '−π/2   +π/2', gx0, 0.16 * h - 5 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.ink, 0.6) });
+
+    // focal-plane inset: electric intensity |E|², elongated along the polarisation
+    var iw = 0.27 * w, ix = 12 * px, iy = h - iw - 30 * px;
+    ctx.save(); ctx.beginPath(); ctx.rect(ix, iy, iw, iw); ctx.clip(); fl.focal.paint(ctx, ix, iy, iw, iw); ctx.restore();
+    ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.strokeRect(ix, iy, iw, iw);
+    GA.label(ctx, 'focal plane, |E|²', ix, iy + iw + 15 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.75) });
+
+    // scale bar (500 nm) and captions
+    var bar = 0.5 / (2 * HX) * w;
+    ctx.beginPath(); ctx.moveTo(w - 46 * px - bar, h - 20 * px); ctx.lineTo(w - 46 * px, h - 20 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 2 * px; ctx.lineCap = 'butt'; ctx.stroke();
+    GA.label(ctx, '500 nm', w - 46 * px - bar / 2, h - 26 * px, px, { align: 'center', size: 10.5 });
+    GA.label(ctx, CAPTIONS[layer][0], 12 * px, 22 * px, px, { weight: 600, size: 13 });
+    GA.label(ctx, CAPTIONS[layer][1], 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
+    GA.label(ctx, 'NA ' + state.NA.toFixed(2) + '  ·  beam travels up, polarised left–right', 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+  }
+
+  function readout() {
+    var fl = fields(), el = document.getElementById('focus-readout');
+    if (!el) return;
+    el.innerHTML =
+      '<div><dt>Lens half-angle</dt><dd>' + fl.thetaMax.toFixed(1) + '°</dd></div>' +
+      '<div><dt>Width of |E|² (FWHM)</dt><dd>' + Math.round(fl.fwhmX) + ' × ' + Math.round(fl.fwhmY) + ' nm</dd></div>' +
+      '<div><dt>Largest longitudinal field</dt><dd>' + (100 * fl.ezmax).toFixed(0) + '% of E at focus</dd></div>';
+  }
+
+  var scene = { canvas: canvas, state: state, draw: draw };
+  var selectLayer = GA.segmented(document.getElementById('focus-layer'), function (v) { state.layer = v; flow.clear(); scene.dirty = true; });
+  var tracers = document.getElementById('focus-tracers');
+  var showNA = GA.bind('focus-na', function (v) { state.NA = v; clearPreset(); sync(); });
+  var clearPreset = GA.presets('focus-presets', 'focus-preset-note', function (d) { state.NA = +d.na; sync(); });
+  function sync() { showNA(state.NA, state.NA.toFixed(2)); readout(); scene.dirty = true; }
+  if (tracers) tracers.addEventListener('click', function () { state.tracers = !state.tracers; tracers.setAttribute('aria-pressed', state.tracers ? 'true' : 'false'); flow.clear(); scene.dirty = true; });
+  scene.tour = function (t) {
+    var layer = t < 3.4 ? 'field' : t < 7.0 ? 'flow' : t < 9.4 ? 'balance' : t < 12.0 ? 'spin' : 'flow';
+    if (layer !== state.layer) { state.layer = layer; selectLayer(layer); flow.clear(); }
+    // the last part sweeps the numerical aperture down and back
+    var NA = D.NA_default;
+    if (t >= 12.0) { var s = (t - 12.0) / 6.7; NA = s < 0.5 ? D.NA_default - (D.NA_default - 0.35) * GA.ease(s / 0.45) : 0.35 + (0.95 - 0.35) * GA.ease((s - 0.5) / 0.3) - (0.95 - D.NA_default) * GA.ease((s - 0.82) / 0.18); }
+    if (Math.abs(NA - state.NA) > 1e-4) { state.NA = NA; sync(); }
+  };
+  scene.duration = 18.7;   // 11 optical cycles, so the film loops
+  selectLayer(state.layer); sync();
+  GA.register('focus', scene);
+})();

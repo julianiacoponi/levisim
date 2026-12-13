@@ -1,0 +1,95 @@
+// Scene 6: the Paul trap. In the radial plane of a linear trap the rf field is the position
+// reflected in one axis, E ∝ -cos(Ωt) e_x r e_x (levisim.ga.paul_trap). The particle obeys the
+// Mathieu equation; whether it stays is decided by the trace of the map over one rf period, which
+// this page integrates itself and checks on load against levisim.ga (numga).
+(function () {
+  'use strict';
+  var GA = window.GA, D = window.GA_MORE && window.GA_MORE.paul, canvas = document.getElementById('paul-canvas');
+  if (!canvas || !D) return;
+  var B = 97, N = B * B, raster = new GA.Raster(B, B), flow = new GA.Flow(260, 17), HALF = 1.0;
+  var state = { q: D.conangla.q, a: 0 }, RF = 0.75;     // seconds of screen time per rf period
+  var field = { W: B, H: B, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, X = new Float32Array(N), Y = new Float32Array(N);
+  for (var j = 0; j < B; j++) for (var i = 0; i < B; i++) { X[j * B + i] = (i / (B - 1) * 2 - 1) * HALF; Y[j * B + i] = (1 - j / (B - 1) * 2) * HALF; }
+  var rng = GA.random(5), p = { x: 0.26, vx: 0, y: 0.16, vy: 0 }, trail = [], tau = 0, lost = 0;
+
+  // one rf period of x'' + (a - 2q cos 2τ) x = 0 by RK4: returns tr M
+  function trace(a, q) {
+    var n = 400, h = Math.PI / n, y = [1, 0, 0, 1];
+    function d(t, s) { var k = -(a - 2 * q * Math.cos(2 * t)); return [s[1], k * s[0], s[3], k * s[2]]; }
+    for (var m = 0; m < n; m++) {
+      var t = m * h, k1 = d(t, y), k2 = d(t + h / 2, y.map(function (v, c) { return v + h / 2 * k1[c]; })), k3 = d(t + h / 2, y.map(function (v, c) { return v + h / 2 * k2[c]; })), k4 = d(t + h, y.map(function (v, c) { return v + h * k3[c]; }));
+      y = y.map(function (v, c) { return v + h / 6 * (k1[c] + 2 * k2[c] + 2 * k3[c] + k4[c]); });
+    }
+    return y[0] + y[3];
+  }
+  function beta(a, q) { var tr = trace(a, q); return Math.abs(tr) < 2 ? Math.acos(tr / 2) / Math.PI : NaN; }
+  (function () { var worst = 0; D.check.forEach(function (c) { worst = Math.max(worst, Math.abs(beta(c[0], c[1]) - c[2])); }); canvas.dataset.check = worst < 1e-6 ? 'ok' : 'differs by ' + worst.toExponential(2); })();
+
+  function advance(dtau) {
+    var gamma = 0.012, n = Math.max(1, Math.ceil(dtau / 0.03)), h = dtau / n;
+    for (var m = 0; m < n; m++) {
+      var c = 2 * state.q * Math.cos(2 * tau), kick = 0.0016 * Math.sqrt(h);
+      p.vx += (-(state.a - c) * p.x - gamma * p.vx) * h + kick * rng.normal(); p.vy += (-(-state.a + c) * p.y - gamma * p.vy) * h + kick * rng.normal();
+      p.x += p.vx * h; p.y += p.vy * h; tau += h;
+    }
+    if (Math.abs(p.x) > 0.8 * HALF || Math.abs(p.y) > 0.8 * HALF) { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; trail.length = 0; lost = 1.2; }
+  }
+
+  function draw(t, dt) {
+    var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, P = raster.pixels, k;
+    advance(dt * Math.PI / RF);
+    var drive = Math.cos(2 * tau), bx = beta(state.a, state.q), by = beta(-state.a, -state.q), stable = !isNaN(bx) && !isNaN(by);
+    for (k = 0; k < N; k++) {
+      var v = (X[k] * X[k] - Y[k] * Y[k]) * drive;                       // the rf potential: a saddle that flips
+      P[k] = GA.diverging[Math.max(0, Math.min(511, (255.5 + 235 * v) | 0))];
+      field.Sx[k] = -X[k] * drive; field.Sy[k] = Y[k] * drive;            // E = -cos(Ωt) e_x r e_x
+    }
+    field.scale = Math.max(0.05, Math.abs(drive));
+    ctx.clearRect(0, 0, w, h); raster.paint(ctx, 0, 0, w, h);
+    flow.draw(ctx, w, h, px, dt, field, { alpha: 0.7, speed: 0.5 * Math.max(0.15, Math.abs(drive)) });
+    var s = w / (2 * HALF), cx = w / 2, cy = h / 2;
+    // the four rods, alternately positive and negative
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (rod, index) {
+      var sign = (index < 2 ? 1 : -1) * drive;
+      ctx.beginPath(); ctx.arc(cx + rod[0] * 0.9 * HALF * s, cy - rod[1] * 0.9 * HALF * s, 0.085 * HALF * s, 0, 2 * Math.PI);
+      ctx.fillStyle = GA.css(sign >= 0 ? GA.colours.electric : GA.colours.magnetic, 0.25 + 0.7 * Math.abs(sign)); ctx.fill();
+      ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 1.4 * px; ctx.stroke();
+    });
+    trail.push(p.x, p.y); if (trail.length > 900) trail.splice(0, 2);
+    ctx.lineWidth = 1.5 * px; ctx.lineCap = 'round';
+    for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.8 * k / trail.length); ctx.beginPath(); ctx.moveTo(cx + trail[k - 2] * s, cy - trail[k - 1] * s); ctx.lineTo(cx + trail[k] * s, cy - trail[k + 1] * s); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(cx + p.x * s, cy - p.y * s, 4.6 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    GA.scrim(ctx, w, 80 * px);
+    lost = Math.max(0, lost - dt);
+    GA.label(ctx, lost > 0 ? 'Lost: the particle is put back' : stable ? 'A saddle that flips before the particle can fall' : 'Unstable: the particle is thrown out', 12 * px, 22 * px, px, { weight: 600, size: 13 });
+    GA.label(ctx, 'colour: rf potential · streaks: the field eₓ r eₓ, reversing each half period', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
+    GA.label(ctx, 'q = ' + state.q.toFixed(3) + '  ·  a = ' + state.a.toFixed(3) + (stable ? '  ·  secular / rf frequency: ' + (bx / 2).toFixed(3) + ' (x), ' + (by / 2).toFixed(3) + ' (y)' : '  ·  |tr M| > 2'), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+  }
+
+  // the stability diagram, with the working point
+  var chart = document.getElementById('paul-chart');
+  function drawChart() {
+    if (!chart) return;
+    var qs = [], lower = [], upper = [], mirrorLower = [], mirrorUpper = [];
+    D.q.forEach(function (q, k) { if (D.a_upper[k] >= D.a_lower[k]) { qs.push(q); lower.push(D.a_lower[k]); upper.push(D.a_upper[k]); mirrorLower.push(-D.a_upper[k]); mirrorUpper.push(-D.a_lower[k]); } });
+    // x is stable between lower and upper; y, with a and q reversed, between their mirror images
+    GA.chart(chart, { x: [0, 1.4], y: [-0.7, 0.7], yLabel: 'a', yTicks: [[-0.5, '−0.5'], [0, '0'], [0.5, '0.5']], xTicks: [[0, 'q = 0'], [0.5, '0.5'], [0.908, '0.908'], [1.4, '1.4']], mark: state.q,
+      series: [{ x: qs, y: lower, colour: GA.colours.electric }, { x: qs, y: upper, colour: GA.colours.electric }, { x: qs, y: mirrorLower, colour: GA.colours.magnetic }, { x: qs, y: mirrorUpper, colour: GA.colours.magnetic }],
+      markDots: [[state.a, GA.colours.ink]] });
+  }
+  var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); } }, onTheme: function () { scene.chartDirty = true; } };
+  var showQ = GA.bind('paul-q', function (v) { state.q = v; clearPreset(); sync(); });
+  var showA = GA.bind('paul-a', function (v) { state.a = v; clearPreset(); sync(); });
+  var clearPreset = GA.presets('paul-presets', 'paul-preset-note', function (d) { state.q = +d.q; state.a = +d.a; sync(); });
+  function sync() { showQ(state.q, state.q.toFixed(3)); showA(state.a, state.a.toFixed(3)); scene.chartDirty = true; scene.dirty = true; }
+  if ('ResizeObserver' in window && chart) new ResizeObserver(function () { scene.chartDirty = true; }).observe(chart);
+  scene.tour = function (t) {
+    var q = D.conangla.q, a = 0;
+    if (t >= 6 && t < 14) q = D.conangla.q + (0.96 - D.conangla.q) * GA.ease((t - 6) / 5);
+    if (t >= 14) { q = 0.96 - (0.96 - 0.5) * GA.ease((t - 14) / 2); a = 0.12 * GA.ease((t - 15) / 2); }
+    if (q !== state.q || a !== state.a) { state.q = q; state.a = a; sync(); }
+  };
+  scene.duration = 19.5;
+  sync();
+  GA.register('paul', scene);
+})();
