@@ -239,6 +239,14 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   by the secular function at λ = −iω. They equal levisim's spectra (tested with and without
   particles removed), and the page uses the same formulas to solve an array from which particles
   have been lost with the others' frequencies unchanged.
+- **Does the tweezer hold?** `tweezer_focus.trap_depth` is (α/4)⟨E E*⟩ at the focus (tested equal
+  to the work against levisim's gradient force) and `axial_force_ratio` is the largest restoring
+  gradient force on the axis over levisim's scattering force at the focus. For a 100 nm silica
+  bead the ratio passes 1 near NA 0.66, whatever the power; the depth at NA 0.77 and 0.5 W is
+  380 kT at 300 K.
+- **Working points.** The tweezer, dark focus, Paul trap and diamagnetic trap each have a map of
+  their two deciding settings, coloured by the verdict, which sets both when tapped, and a plot of
+  the criterion itself (margins, lowest wall, Floquet growth rate, field at the resting point).
 - **Stability.** The dark focus is tested for a minimum of light at its centre and for a wall of
   at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap by the sign of χ and by whether
   the field at the resting point, 2b′ × sag, is within what permanent magnets give (taken as 1.4 T);

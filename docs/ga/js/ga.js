@@ -48,7 +48,16 @@
       sequence: [[226, 212, 238], [180, 124, 198], [198, 72, 112], [124, 32, 62], [44, 12, 42]]
     }
   };
-  GA.colours = {}; GA.theme = null; GA.themeVersion = 0;
+  // a second palette for each theme: rose and green in place of amber and cyan, with its own ramps
+  var SECOND = {
+    dark: { electric: [255, 122, 184], magnetic: [126, 224, 129],
+      warm: [[78, 30, 62], [182, 58, 122], [255, 122, 184], [255, 230, 242]], cool: [[20, 66, 42], [44, 146, 78], [126, 224, 129], [232, 255, 234]],
+      sequence: [[26, 44, 96], [30, 112, 146], [58, 176, 134], [196, 224, 112], [255, 251, 214]] },
+    light: { electric: [176, 18, 107], magnetic: [24, 122, 58],
+      warm: [[246, 208, 228], [222, 112, 170], [168, 16, 100], [80, 0, 44]], cool: [[198, 232, 204], [94, 180, 114], [20, 116, 54], [0, 56, 22]],
+      sequence: [[212, 232, 226], [122, 192, 180], [52, 132, 142], [42, 72, 122], [30, 20, 62]] }
+  };
+  GA.colours = {}; GA.theme = null; GA.palette = 'a'; GA.themeVersion = 0;
   function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
   function ramp(stops, t) {
     t = Math.max(0, Math.min(1, t)) * (stops.length - 1);
@@ -63,9 +72,10 @@
     }
     return table;
   }
-  GA.setTheme = function (name) {
-    var T = THEMES[name] || THEMES.dark;
-    GA.theme = THEMES[name] ? name : 'dark'; GA.themeVersion += 1;
+  GA.setTheme = function (name, palette) {
+    GA.theme = THEMES[name] ? name : 'dark'; if (palette) GA.palette = palette === 'b' ? 'b' : 'a'; GA.themeVersion += 1;
+    var T = {}, base = THEMES[GA.theme], other = GA.palette === 'b' ? SECOND[GA.theme] : {};
+    Object.keys(base).forEach(function (key) { T[key] = other[key] || base[key]; });
     ['ground', 'electric', 'magnetic', 'ink', 'dim'].forEach(function (key) { GA.colours[key] = T[key]; });
     var warm = [T.ground].concat(T.warm), cool = [T.ground].concat(T.cool);
     // index 0..511: -1..+1, magnetic (cool) below zero and electric (warm) above
@@ -90,7 +100,7 @@
   };
 
   GA.order = GA.order || [];
-  GA.setTheme(window.GA_FILM ? 'dark' : (document.documentElement.getAttribute('data-theme') || 'dark'));
+  GA.setTheme(window.GA_FILM ? 'dark' : (document.documentElement.getAttribute('data-theme') || 'dark'), window.GA_FILM ? 'a' : document.documentElement.getAttribute('data-palette'));
 
   // --- canvas -------------------------------------------------------------------------------------
   // a field buffer [H, W] painted through a colour table and stretched over a rectangle of the canvas
@@ -469,6 +479,71 @@
     else { var d = 0.62 * r; ctx.beginPath(); ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d); ctx.moveTo(x - d, y + d); ctx.lineTo(x + d, y - d); ctx.stroke(); }
     GA.label(ctx, o.third, x - 9 * px, y + 15 * px, px, { align: 'center', size: 10.5, colour: ink });
     ctx.restore();
+  };
+  // set a slider from code as if the reader had moved it (every slider bound to the same name follows)
+  GA.setValue = function (name, value) {
+    var input = document.querySelector('input[data-bind="' + name + '"]'); if (!input) return;
+    input.value = value; input.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  GA.getValue = function (name) { var input = document.querySelector('input[data-bind="' + name + '"]'); return input ? +input.value : NaN; };
+  // A working-point chooser: the plane of the two settings that decide whether a trap holds, coloured by the verdict at each
+  // point, with the present setting marked. Tap or drag in it to move both settings at once.
+  //   spec.x, spec.y = { bind (slider name) or get() and set(v), min, max, ticks: [[value, label]], label }
+  //   spec.rows (instead of a continuous y): [{ label, value }] with spec.y.get / set taking those values
+  //   spec.classify(x, y) -> index into spec.classes = [{ name, colour: 'electric' | 'magnetic' | 'dim' | 'ground', alpha }]
+  //   spec.key() -> a string that changes when the map must be worked out again; spec.overlay(ctx, X, Y, px) draws on top
+  GA.workingPoint = function (canvas, scene, spec) {
+    var cache = { key: null, image: null }, NX = spec.nx || 56, NY = spec.rows ? spec.rows.length : (spec.ny || 40), box = null;
+    function axisGet(a) { return a.get ? a.get() : GA.getValue(a.bind); }
+    function axisSet(a, v) { if (a.set) a.set(v); else GA.setValue(a.bind, v); }
+    function yAt(j) { return spec.rows ? spec.rows[j].value : spec.y.max - (j + 0.5) / NY * (spec.y.max - spec.y.min); }
+    function build() {
+      var small = document.createElement('canvas'); small.width = NX; small.height = NY;
+      var c2 = small.getContext('2d'), img = c2.createImageData(NX, NY), g = GA.colours.ground;
+      for (var j = 0; j < NY; j++) for (var i = 0; i < NX; i++) {
+        var cls = spec.classes[spec.classify(spec.x.min + (i + 0.5) / NX * (spec.x.max - spec.x.min), yAt(j))], col = GA.colours[cls.colour] || g, a = cls.alpha, k = 4 * (j * NX + i);
+        img.data[k] = g[0] + (col[0] - g[0]) * a; img.data[k + 1] = g[1] + (col[1] - g[1]) * a; img.data[k + 2] = g[2] + (col[2] - g[2]) * a; img.data[k + 3] = 255;
+      }
+      c2.putImageData(img, 0, 0); return small;
+    }
+    function draw() {
+      var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, key = spec.key() + '/' + GA.themeVersion;
+      if (cache.key !== key) { cache.key = key; cache.image = build(); }
+      var left = (spec.rows ? 92 : 44) * px, right = w - 10 * px, top = 26 * px, bottom = h - 30 * px;
+      box = { left: left / px, right: right / px, top: top / px, bottom: bottom / px };
+      var X = function (x) { return left + (x - spec.x.min) / (spec.x.max - spec.x.min) * (right - left); };
+      var Y = function (y) { if (spec.rows) { for (var r = 0; r < NY; r++) if (spec.rows[r].value === y) return top + (r + 0.5) / NY * (bottom - top); return top; } return bottom - (y - spec.y.min) / (spec.y.max - spec.y.min) * (bottom - top); };
+      ctx.clearRect(0, 0, w, h); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, w, h);
+      ctx.imageSmoothingEnabled = !spec.rows; ctx.drawImage(cache.image, left, top, right - left, bottom - top);
+      if (spec.overlay) { ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip(); spec.overlay(ctx, X, Y, px); ctx.restore(); }
+      ctx.strokeStyle = GA.css(GA.colours.ink, 0.4); ctx.lineWidth = 1 * px; ctx.strokeRect(left, top, right - left, bottom - top);
+      spec.x.ticks.forEach(function (t) { GA.label(ctx, t[1], X(t[0]), bottom + 14 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
+      if (spec.rows) spec.rows.forEach(function (r) { GA.label(ctx, r.label, left - 6 * px, Y(r.value) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.ink, 0.85) }); });
+      else spec.y.ticks.forEach(function (t) { GA.label(ctx, t[1], left - 6 * px, Y(t[0]) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.dim) }); });
+      GA.label(ctx, spec.x.label, right, bottom + 26 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.ink, 0.8) });
+      if (spec.y.label) GA.label(ctx, spec.y.label, left, top - 8 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.8) });
+      // the working point: a ring with cross-hairs
+      var mx = X(Math.max(spec.x.min, Math.min(spec.x.max, axisGet(spec.x)))), my = Y(spec.rows ? axisGet(spec.y) : Math.max(spec.y.min, Math.min(spec.y.max, axisGet(spec.y))));
+      ctx.strokeStyle = GA.css(GA.colours.ink, 0.55); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]);
+      ctx.beginPath(); ctx.moveTo(mx, top); ctx.lineTo(mx, bottom); ctx.moveTo(left, my); ctx.lineTo(right, my); ctx.stroke(); ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(mx, my, 6.5 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink); ctx.lineWidth = 2.2 * px; ctx.stroke();
+      ctx.beginPath(); ctx.arc(mx, my, 2.2 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    }
+    function point(ev) {
+      if (!box) return;
+      var r = canvas.getBoundingClientRect(), fx = (ev.clientX - r.left - box.left) / (box.right - box.left), fy = (ev.clientY - r.top - box.top) / (box.bottom - box.top);
+      fx = Math.max(0, Math.min(1, fx)); fy = Math.max(0, Math.min(1, fy));
+      axisSet(spec.x, spec.x.min + fx * (spec.x.max - spec.x.min));
+      if (spec.rows) axisSet(spec.y, spec.rows[Math.min(NY - 1, Math.floor(fy * NY))].value); else axisSet(spec.y, spec.y.max - fy * (spec.y.max - spec.y.min));
+      scene.mapDirty = true;
+    }
+    var held = false;
+    canvas.style.touchAction = 'none'; canvas.style.cursor = 'crosshair';
+    canvas.addEventListener('pointerdown', function (ev) { held = true; try { canvas.setPointerCapture(ev.pointerId); } catch (error) {} point(ev); ev.preventDefault(); });
+    canvas.addEventListener('pointermove', function (ev) { if (held) point(ev); });
+    ['pointerup', 'pointercancel'].forEach(function (name) { canvas.addEventListener(name, function () { held = false; }); });
+    if ('ResizeObserver' in window) new ResizeObserver(function () { scene.mapDirty = true; }).observe(canvas);
+    return draw;
   };
   // a warning across the foot of a canvas (the same text goes to the page with GA.warn)
   GA.banner = function (ctx, w, y, px, text) {

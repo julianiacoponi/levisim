@@ -389,3 +389,17 @@ def test_gas_damping_scales_as_pressure_over_density_times_radius():
 
     assert np.isclose(rate(100e-9, 1e-3) / rate(100e-9, 1e-6), 1e3)
     assert np.isclose(rate(200e-9, 1e-3) / rate(100e-9, 1e-3), 0.5)
+
+
+def test_trap_depth_is_the_work_against_the_gradient_force_and_high_apertures_hold_axially():
+    """The depth (α/4)⟨E E*⟩ equals the work done against levisim's gradient force from the focus outwards"""
+    from levisim.physics.bead import Bead
+    optics = FocussingOptics()
+    bead = Bead(λ=optics.λ, r=100e-9)
+    line = np.linspace(0.0, 6e-6, 3001)
+    intensity = np.real(np.array([optics.I_focus(s, 0.0, 0.0) for s in line])).ravel()
+    force = np.asarray(optics.F_gradient(intensity, line, particle=bead)).ravel()
+    work = -np.sum(0.5 * (force[1:] + force[:-1]) * np.diff(line))
+    assert np.isclose(tweezer_focus.trap_depth(optics, bead), work, rtol=2e-2)
+    # for a sphere of 100 nm radius the gradient force wins on the axis at a high aperture and loses at a low one
+    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.95), bead) > 1 > tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.4), bead)

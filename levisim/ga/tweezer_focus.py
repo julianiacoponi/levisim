@@ -19,7 +19,7 @@ import numpy as np
 
 from levisim.ga import algebra
 
-__all__ = ['focal_integrals', 'focus_field', 'plane_wave', 'trap_frequencies', 'gouy_phase']
+__all__ = ['focal_integrals', 'focus_field', 'plane_wave', 'trap_frequencies', 'trap_depth', 'axial_force_ratio', 'gouy_phase']
 
 
 def focal_integrals(optics, ρ, z, num_nodes=200):
@@ -87,6 +87,40 @@ def trap_frequencies(optics, particle=None, step=2e-9):
         curvature = (electric_squared(step * axis) - 2 * centre + electric_squared(-step * axis)) / step**2
         rates.append(np.sqrt(-α * curvature / (4 * particle.m)))
     return np.array(rates)
+
+
+def _polarisability(optics, particle):
+    from levisim.physics.bead import Bead
+    particle = Bead(λ=optics.λ) if particle is None else particle
+    return particle, np.real(particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), optics.k))
+
+
+def trap_depth(optics, particle=None):
+    """
+    The depth of the well at the focus, (α/4)⟨E E*⟩ there: the energy a small sphere must gain to
+    leave sideways. A trap holds against thermal motion when this is many kT
+    [J]
+    """
+    particle, α = _polarisability(optics, particle)
+    E = algebra.electric(focus_field(optics, 0.0, 0.0, 0.0))
+    return float(α / 4 * np.sum(abs(E)**2))
+
+
+def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
+    """
+    The largest restoring gradient force on the beam axis, downstream of the focus, divided by the
+    scattering force at the focus (levisim's `F_scattering` of the energy flow, the vector part of
+    F e_t F* there). Above 1 the gradient force can hold the sphere against the push of the light;
+    below 1 the sphere is driven out along the beam
+    [1]
+    """
+    particle, α = _polarisability(optics, particle)
+    z = np.linspace(0.0, reach, samples)
+    energy = np.array([-α / 4 * np.sum(abs(algebra.electric(focus_field(optics, 0.0, 0.0, height)))**2) for height in z])
+    restoring = np.max(np.gradient(energy, z))                      # dU/dz > 0 pulls back towards the focus
+    _, flow = algebra.mean_energy_flow(focus_field(optics, 0.0, 0.0, 0.0))
+    push = float(np.real(np.ravel(optics.F_scattering(float(np.ravel(flow)[2]) / optics.Z_impedance, particle=particle))[0]))
+    return float(restoring / push)
 
 
 def gouy_phase(optics, z, num_nodes=200):
