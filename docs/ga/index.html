@@ -180,6 +180,9 @@ pre .c { color: var(--dim); }
   <figure>
     <canvas class="stage" id="focus-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Animated map of the focused tweezer field in the x-z plane, with the bead at the focus, the Gouy phase along the right edge and an inset of the focal-plane intensity"></canvas>
   </figure>
+  <figure>
+    <canvas class="stage" id="focus-side" style="aspect-ratio: 15 / 8" role="img" aria-label="Left: the focal plane, electric intensity, with the bead moving in it. Right: the well along the chosen axis with the bead on it, deformed by the chosen cooling."></canvas>
+  </figure>
   <div class="controls">
     <div><p class="group-label">Product of F to show</p>
       <div class="segmented" id="focus-layer">
@@ -189,6 +192,12 @@ pre .c { color: var(--dim); }
         <button type="button" data-value="spin">Spin</button>
       </div></div>
     <div class="row"><label for="focus-na">Numerical aperture</label><input type="range" id="focus-na" data-bind="focus-na" min="0.3" max="0.95" step="0.01" value="0.77"><output data-out="focus-na" for="focus-na"></output></div>
+    <div><p class="group-label">Well shown along</p>
+      <div class="segmented" id="focus-axis">
+        <button type="button" data-value="0">x (polarisation)</button>
+        <button type="button" data-value="1">y</button>
+        <button type="button" data-value="2">z (beam)</button>
+      </div></div>
     <div><p class="group-label">Cooling the bead</p>
       <div class="segmented" id="focus-cool">
         <button type="button" data-value="none">None</button>
@@ -218,7 +227,8 @@ pre .c { color: var(--dim); }
     <p>In this plane the field has three components and they fit together as one thing: an electric vector lying in the plane, and a magnetic part that is a multiple of the plane itself. A plane wave is a null bivector, <span class="m">F&sup2; = 0</span>. A focus is a sum of plane waves from every angle the lens admits, and the sum is no longer null.</p>
     <p><strong>Electric vs magnetic</strong> shows where. On the axis the two stay balanced. Beside it, to the left and right, the electric field gains a component along the beam and the light turns electric. That longitudinal component is a quarter cycle out of step with the transverse one, so there the electric vector rolls like a wheel: <strong>Spin</strong> shows the bivector <span class="m">E* &and; E</span>, with opposite senses on the two sides.</p>
     <p>The bead responds to <span class="m">|E|&sup2;</span> alone, which is why the trap is stiffer across the polarisation than along it: the inset is not round, although the total energy density is.</p>
-    <p><strong>The bead moves.</strong> The dip in energy at the focus is a trap, and the bead rings in it: fast across the beam, several times slower along it, because the focus is longer than it is wide. The frequencies come from the curvature of the electric part of F at the focus (<code>tweezer_focus.trap_frequencies</code>, checked against levisim&rsquo;s gradient force), for 0.5 W and silica; the motion is thermal, at 300 K, and drawn four times larger than life. Raise the aperture and the trap stiffens and the motion shrinks.</p>
+    <p><strong>Which picture is the trap?</strong> Not the energy flow. The flow is where the light&rsquo;s energy and momentum go; it gives the scattering force, a steady push along the beam that shifts the bead slightly downstream. The trap is the gradient force, and its potential is minus the electric part of F squared, &minus;(&alpha;/4)&lang;E E*&rang;: the focal-plane picture beside the animation, turned upside down, and the well drawn next to it. The two look alike near the focus because the light is brightest where most of it flows, but they are different products of F.</p>
+      <p><strong>The bead moves.</strong> The dip in energy at the focus is a trap, and the bead rings in it: fast across the beam, several times slower along it, because the focus is longer than it is wide. The frequencies come from the curvature of the electric part of F at the focus (<code>tweezer_focus.trap_frequencies</code>, checked against levisim&rsquo;s gradient force), for 0.5 W and silica; the motion is thermal, at 300 K, and drawn four times larger than life. Raise the aperture and the trap stiffens and the motion shrinks.</p>
     <p><strong>Cooling.</strong> Three ways of taking that energy out act on the same well in three ways, shown in the inset. Parametric feedback changes the laser power at twice the motion: the well is stiffer while the bead climbs and looser while it falls back. Cold damping pushes on the bead&rsquo;s charge against its measured velocity, which tilts the well against the motion. In a detuned cavity the scattered light answers late, so the well lags behind the bead. The last two are the same force, a drag; they differ in where it comes from. The gain is the damping added, in units of the gas damping, and the energy quoted ignores the noise that a real measurement adds.</p>
   </div>
 <pre><span class="c"># levisim/ga/tweezer_focus.py and algebra.py</span>
@@ -304,7 +314,14 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
   <p class="lede">A feedback-cooled bead in a free-space tweezer, kicked by gas from every side and by one extra random force along a fixed direction. Drag in the upper panel to turn that direction.</p>
   <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a> &#8599;</p>
   <figure>
-    <canvas class="stage" id="noise-canvas" style="aspect-ratio: 358 / 704" role="img" aria-label="Top: the bead moving in the x-y plane with the direction of the extra force. Bottom: motion ellipses against frequency, the summed power spectrum and the co-spectrum"></canvas>
+    <canvas class="stage" id="noise-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Top: the bead moving in the x-y plane with the direction of the extra force. Bottom: motion ellipses against frequency, the summed power spectrum and the co-spectrum"></canvas>
+  </figure>
+  <div class="controls" id="noise-top-controls">
+    <div class="row"><label for="noise-psi-top">Force direction, &psi;</label><input type="range" id="noise-psi-top" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi-top"></output></div>
+    <div class="row"><label for="noise-beta-top">Strength, &beta;</label><input type="range" id="noise-beta-top" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta-top"></output></div>
+  </div>
+  <figure>
+    <canvas class="stage" id="noise-lanes" style="aspect-ratio: 358 / 344" role="img" aria-label="The path of the motion in each frequency band, the summed power spectrum, and the co-spectrum, against frequency."></canvas>
   </figure>
   <div class="controls">
     <div class="row"><label for="noise-psi">Force direction, &psi;</label><input type="range" id="noise-psi" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi"></output></div>
@@ -420,6 +437,7 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
     <p>In this paraxial model the beam is one null bivector, <span class="m">(1 + z) x</span>, multiplied by a complex envelope. It stays null everywhere, in the dark as in the bright: there is no longitudinal field and no imbalance between electric and magnetic parts. Compare scene 1, where a tight focus breaks exactly that.</p>
     <p>The sphere here is as large as the dark core, so the point-dipole picture of scene 1 is not enough. levisim corrects the depth of the trap with a finite-size factor fitted to the experiment, and this page uses that corrected depth; a full Mie treatment is not in this scene.</p>
     <p><strong>When it holds.</strong> The inset draws the energy across the focus with the sphere on it. Two things can fail. If the centre is not a minimum of the light, there is no trap, and the page says so. If it is a minimum but the wall around it is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
+    <p><strong>Rings of darkness.</strong> At some settings the darkest place is not the centre but a ring around the axis, between a bright core and an outer ring of light: the two lobes of the energy curve are that ring cut through. The page looks for it and measures its three walls, towards the axis, outwards and along the beam. Where the lowest is 10 kT or more it reports the sphere held in the ring, and the simulated sphere does settle there. One caution: the energy used is that of a point particle, and these rings are about half a micron across, no larger than this 575 nm sphere. A sphere that size feels the light averaged over its volume, so for it the rings are shallower than the curve says; they are a real trap for a particle a few times smaller.</p>
   </div>
 <pre><span class="c"># levisim/ga/dark_focus.py</span>
 modes = wg * exp(-1j*psi) + wlg * (1 - 2*xi2) * exp(1j*(theta - 3*psi))   <span class="c"># Gouy phases psi and 3 psi</span>
@@ -439,6 +457,9 @@ F = u * plane_wave(1.0, z, x)                                            <span c
   <figure>
     <canvas class="stage" id="paul-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Animated map of the rf potential between four rods with a charged particle's path"></canvas>
   <p class="warning" id="paul-warning" role="status" hidden></p>
+  </figure>
+  <figure>
+    <canvas class="stage" id="paul-side" style="aspect-ratio: 5 / 2" role="img" aria-label="The time-averaged well along x and along y with the particle on each, deformed by the chosen cooling."></canvas>
   </figure>
   <div class="controls">
     <div class="row"><label for="paul-q">rf strength, q</label><input type="range" id="paul-q" data-bind="paul-q" min="0.05" max="1.2" step="0.005" value="0.3"><output data-out="paul-q" for="paul-q"></output></div>
@@ -492,6 +513,9 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
   <figure>
     <canvas class="stage" id="magnetic-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="Energy landscape and field lines around the zero of a quadrupole magnetic field, with a particle hanging below the zero"></canvas>
   <p class="warning" id="magnetic-warning" role="status" hidden></p>
+  </figure>
+  <figure>
+    <canvas class="stage" id="magnetic-side" style="aspect-ratio: 5 / 2" role="img" aria-label="The well sideways and along the vertical with the particle on each, deformed by the chosen cooling."></canvas>
   </figure>
   <div class="controls">
     <div><p class="group-label">Material</p>
@@ -667,17 +691,17 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=f4dec7bd"></script>
 <script src="data/more.js?v=b2bc1fe2"></script>
-<script src="js/ga.js?v=45bf19c0"></script>
-<script src="js/focus.js?v=3db775ba"></script>
-<script src="js/scatter.js?v=68d43d0a"></script>
-<script src="js/noise.js?v=e0b348b7"></script>
-<script src="js/array.js?v=13cdceff"></script>
-<script src="js/dark.js?v=61abfaaf"></script>
-<script src="js/paul.js?v=c1813fd9"></script>
-<script src="js/magnetic.js?v=aab20459"></script>
-<script src="js/traps.js?v=4af06ac7"></script>
-<script src="js/binding.js?v=b5077894"></script>
-<script src="js/libration.js?v=b1d48c40"></script>
+<script src="js/ga.js?v=4257b0bb"></script>
+<script src="js/focus.js?v=bf92475c"></script>
+<script src="js/scatter.js?v=23577a43"></script>
+<script src="js/noise.js?v=978e7a92"></script>
+<script src="js/array.js?v=f01f6ec9"></script>
+<script src="js/dark.js?v=8f5b32e8"></script>
+<script src="js/paul.js?v=29f526a0"></script>
+<script src="js/magnetic.js?v=048e0539"></script>
+<script src="js/traps.js?v=41ed60c1"></script>
+<script src="js/binding.js?v=58712b65"></script>
+<script src="js/libration.js?v=611f30b3"></script>
 <script>
 // one scene at a time, chosen from the menu or by the page's #name; and the day / night switch
 (function () {

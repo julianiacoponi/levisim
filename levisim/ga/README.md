@@ -223,6 +223,12 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   `Particle.translational_damping_tensor` (a test checks the scaling). Real quality factors are
   far beyond what an animation can show, so the motion is drawn with Q capped (at 40, or 18 in the
   Paul trap) and the true Γ and Q are quoted under the slider. The dark focus is in oil and has none.
+- **Rings in the dark focus.** Besides the centre, the page looks for a minimum of the light away
+  from the axis (a ring) and measures its walls towards the axis, outwards and along the beam. In
+  phase with equal powers there is one 0.54 μm out with a lowest wall of 16 kT. The energy is a
+  point particle's; the page's 575 nm sphere is larger than these rings and would feel them less.
+- **Axes.** Every scene marks its Cartesian axes; the axis normal to the page is a dot in a circle
+  when it points out and a cross when it points in.
 - **Lost particles.** `array_modes.output_spectrum` and `homodyne_spectrum` are closed forms for
   the light leaving the cavity: the motions enter through Z = Σ g_j(b_j + b_j†), which is divided
   by the secular function at λ = −iω. They equal levisim's spectra (tested with and without

@@ -79,6 +79,7 @@
       var swing = 13 * px * Math.cos(phase - (index ? -0.5 : 0.5) * state.dphi);
       ctx.beginPath(); ctx.moveTo(x, cy - swing); ctx.lineTo(x, cy + swing); ctx.strokeStyle = GA.css(GA.colours.ink); ctx.lineWidth = 2 * px; ctx.stroke();
     });
+    GA.axes(ctx, 26 * px, h - 26 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out' });   // the tweezers travel along z, out of the page
     GA.scrim(ctx, w, 80 * px);
     var net = Math.abs(F[0] + F[1]) > 0.02 * (Math.abs(F[0]) + Math.abs(F[1]) + 1e-9);
     GA.label(ctx, net ? 'Unequal forces: the pair is pushed' : (F[1] - F[0] < 0 ? 'Bound: the particles pull together' : 'The particles push apart'), 12 * px, 22 * px, px, { weight: 600, size: 13 });

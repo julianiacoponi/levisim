@@ -25,6 +25,7 @@
   function beta(a, q) { var tr = trace(a, q); return Math.abs(tr) < 2 ? Math.acos(tr / 2) / Math.PI : NaN; }
   (function () { var worst = 0; D.check.forEach(function (c) { worst = Math.max(worst, Math.abs(beta(c[0], c[1]) - c[2])); }); canvas.dataset.check = worst < 1e-6 ? 'ok' : 'differs by ' + worst.toExponential(2); })();
 
+  var side = document.getElementById('paul-side');
   var GAS = 0.012, cool = { method: 'none', G: 0 }, gas = null;   // GAS: damping per unit of τ = Ω_rf t / 2, set by the pressure and kept within what the animation can show
   function advance(dtau) {
     var bq = beta(state.a, state.q); if (gas && !isNaN(bq)) GAS = bq / gas.shown;
@@ -32,7 +33,7 @@
     for (var m = 0; m < n; m++) {
       var c = 2 * state.q * Math.cos(2 * tau), kick = 0.0016 * Math.sqrt(GAS / 0.012) * Math.sqrt(h);
       p.vx += (-(state.a - c) * p.x - gamma * p.vx) * h + kick * rng.normal(); p.vy += (-(-state.a + c) * p.y - gamma * p.vy) * h + kick * rng.normal();
-      p.x += p.vx * h; p.y += p.vy * h; tau += h; p.slow = (p.slow || 0) + (p.vx - (p.slow || 0)) * Math.min(1, h / 3);   // the velocity of the slow (secular) motion, the rf wobble averaged away
+      p.x += p.vx * h; p.y += p.vy * h; tau += h; p.slow = (p.slow || 0) + (p.vx - (p.slow || 0)) * Math.min(1, h / 3); p.slowY = (p.slowY || 0) + (p.vy - (p.slowY || 0)) * Math.min(1, h / 3);   // the velocity of the slow (secular) motion, the rf wobble averaged away
     }
     if (Math.abs(p.x) > 0.8 * HALF || Math.abs(p.y) > 0.8 * HALF) { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; trail.length = 0; lost = 1.2; }
   }
@@ -62,10 +63,17 @@
     for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.8 * k / trail.length); ctx.beginPath(); ctx.moveTo(cx + trail[k - 2] * s, cy - trail[k - 1] * s); ctx.lineTo(cx + trail[k] * s, cy - trail[k + 1] * s); ctx.stroke(); }
     ctx.beginPath(); ctx.arc(cx + p.x * s, cy - p.y * s, 4.6 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
     // the time-averaged well along x, tilted or shifted by the cooling force; the thermal spread of the secular motion is the unit
-    if (stable) {
-      var spread = 0.0016 / Math.sqrt(2 * 0.012) / Math.max(0.05, bx), force = cool.method === 'none' ? 0 : -cool.G * GAS * (p.slow || 0) / (bx * bx);
-      GA.well(ctx, { x: 10 * px, y: h - 0.26 * w - 10 * px, w: 0.44 * w, h: 0.26 * w }, px, { x: p.x / spread, mod: 0, push: force / spread, method: cool.method, G: cool.G, title: 'time-averaged well along x' });
-    } else GA.banner(ctx, w, h - 16 * px, px, 'UNSTABLE: ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' outside the stable region');
+    GA.axes(ctx, 26 * px, h - 26 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out' });
+    if (side) {     // beside the animation: the time-averaged wells along x and y
+      var sc = GA.fit(side), sx = sc.ctx, sw = sc.w, sh = sc.h, m = 10 * px, bw = (sw - 3 * m) / 2;
+      sx.clearRect(0, 0, sw, sh); sx.fillStyle = GA.css(GA.colours.ground); sx.fillRect(0, 0, sw, sh);
+      if (stable) [[bx, p.x, p.slow, 'x'], [by, p.y, p.slowY, 'y']].forEach(function (d, k) {
+        var spread = 0.0016 / Math.sqrt(2 * 0.012) / Math.max(0.05, d[0]), force = cool.method === 'none' ? 0 : -cool.G * GAS * (d[2] || 0) / (d[0] * d[0]);
+        GA.well(sx, { x: m + k * (bw + m), y: m, w: bw, h: sh - 2 * m }, px, { x: d[1] / spread, mod: 0, push: force / spread, method: cool.method, G: cool.G, title: 'time-averaged well along ' + d[3] });
+      });
+      else GA.label(sx, 'no time-averaged well: the motion is unstable', sw / 2, sh / 2 + 4 * px, px, { align: 'center', size: 11, colour: GA.css(GA.colours.ink, 0.75) });
+    }
+    if (!stable) GA.banner(ctx, w, h - 16 * px, px, 'UNSTABLE: ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' outside the stable region');
     GA.warn('paul-warning', stable ? '' : 'At q = ' + state.q.toFixed(3) + ', a = ' + state.a.toFixed(3) + ' the motion along ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' grows without bound (|tr M| > 2 over one rf period): the working point is outside the region bounded by the curves in the diagram below. No cooling rescues it; lower q or bring a back towards zero.');
     GA.scrim(ctx, w, 80 * px);
     lost = Math.max(0, lost - dt);
@@ -99,6 +107,7 @@
     if (q !== state.q || a !== state.a) { state.q = q; state.a = a; sync(); }
   };
   scene.duration = 19.5;
+  if (side) scene.also = [side];
   gas = GA.pressureControl('paul', scene, { rho: 1850, radius: 2e-7, what: 'a silica sphere of 200 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18);
   cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity']);
   sync();

@@ -11,10 +11,10 @@
   var NX = 65, NZ = 97, SCALE = 3, W = (NX - 1) * SCALE + 1, H = (NZ - 1) * SCALE + 1, N = W * H;
   var HX = D.half_x_um, HZ = D.half_z_um, K = 2 * Math.PI * D.n_medium / (D.wavelength_nm / 1000);
   var raster = new GA.Raster(W, H), flow = new GA.Flow(460, 7);
-  var state = { NA: D.NA_default, layer: 'field', tracers: true };
+  var state = { NA: D.NA_default, layer: 'field', tracers: true, axis: 0 };
   // the bead's own motion in the trap this focus makes: levisim.ga.tweezer_focus.trap_frequencies,
   // exported against the aperture, with the thermal spread of a 100 nm silica bead at 300 K
-  var TRAP = D.trap, SLOW = 2 * Math.PI * 1.15, SHOWN = 4, mote = new GA.Mote([SLOW, SLOW * 0.31], 17), cool = { method: 'none', G: 0 }, gas = { shown: 40 };
+  var TRAP = D.trap, SLOW = 2 * Math.PI * 1.15, SHOWN = 4, mote = new GA.Mote([SLOW, SLOW * 1.19, SLOW * 0.31], 17), side = document.getElementById('focus-side'), AXES = ['x', 'y', 'z'], cool = { method: 'none', G: 0 }, gas = { shown: 40 };
   function trap() {
     var u = (state.NA - TRAP.NA[0]) / (TRAP.NA[TRAP.NA.length - 1] - TRAP.NA[0]) * (TRAP.NA.length - 1), i = Math.max(0, Math.min(TRAP.NA.length - 2, Math.floor(u))), t = u - i;
     var mix = function (table, k) { return table[i][k] * (1 - t) + table[i + 1][k] * t; };
@@ -182,9 +182,9 @@
     GA.scrim(ctx, w, 86 * px);
 
     // the bead, to scale: a glass sphere of 100 nm radius
-    var tr = trap(); mote.rates[1] = SLOW * tr.f[2] / tr.f[0]; mote.Q = gas.shown; mote.step(dt, cool.method, cool.G);
+    var tr = trap(); mote.rates[1] = SLOW * tr.f[1] / tr.f[0]; mote.rates[2] = SLOW * tr.f[2] / tr.f[0]; mote.Q = gas.shown; mote.step(dt, cool.method, cool.G);
     // where the bead is: its thermal motion along x (fast) and along the beam (slow), drawn SHOWN times larger
-    var beadR = BEAD_UM / (2 * HX) * w, cx = w / 2 + SHOWN * tr.sigma[0] / 1000 * mote.x[0] / (2 * HX) * w, cy = h / 2 - SHOWN * tr.sigma[2] / 1000 * mote.x[1] / (2 * HX) * w;
+    var beadR = BEAD_UM / (2 * HX) * w, cx = w / 2 + SHOWN * tr.sigma[0] / 1000 * mote.x[0] / (2 * HX) * w, cy = h / 2 - SHOWN * tr.sigma[2] / 1000 * mote.x[2] / (2 * HX) * w;
     var glass = ctx.createRadialGradient(cx - 0.35 * beadR, cy - 0.4 * beadR, 0.05 * beadR, cx, cy, beadR);
     glass.addColorStop(0, 'rgba(255,255,255,0.95)'); glass.addColorStop(0.35, GA.css(GA.colours.ink, 0.42)); glass.addColorStop(1, GA.css(GA.colours.ink, 0.16));
     ctx.beginPath(); ctx.arc(cx, cy, beadR + 2.2 * px, 0, 2 * Math.PI); ctx.strokeStyle = GA.css(GA.colours.ground, 0.9); ctx.lineWidth = 2.4 * px; ctx.stroke();
@@ -208,14 +208,21 @@
     GA.label(ctx, 'Gouy phase', w - 12 * px, 0.16 * h - 19 * px, px, { align: 'right', size: 10.5, colour: GA.css(GA.colours.ink, 0.8) });
     GA.label(ctx, '−π/2   +π/2', gx0, 0.16 * h - 5 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.ink, 0.6) });
 
-    // focal-plane inset: electric intensity |E|², elongated along the polarisation
-    var iw = 0.27 * w, ix = 12 * px, iy = h - iw - 30 * px;
-    ctx.save(); ctx.beginPath(); ctx.rect(ix, iy, iw, iw); ctx.clip(); fl.focal.paint(ctx, ix, iy, iw, iw); ctx.restore();
-    ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.strokeRect(ix, iy, iw, iw);
-    GA.label(ctx, 'focal plane, |E|²', ix, iy + iw + 15 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.75) });
-
-    // the well along the polarisation, and what the chosen cooling does to it
-    GA.well(ctx, { x: ix + iw + 10 * px, y: iy, w: w - (ix + iw + 10 * px) - 62 * px, h: iw }, px, { x: mote.x[0], mod: mote.mod[0], push: mote.push[0], method: cool.method, G: cool.G, title: 'the well along x, Ω/2π = ' + tr.f[0].toFixed(0) + ' kHz' });
+    GA.axes(ctx, 26 * px, h - 26 * px, px, { right: 'x', up: 'z', third: 'y', sense: 'in' });
+    // beside the animation: the focal plane with the bead moving in it, and the well along one axis
+    if (side) {
+      var sc = GA.fit(side), sx = sc.ctx, sw = sc.w, sh = sc.h, m = 10 * px, fp = sh - 2 * m - 16 * px, ax = state.axis;
+      sx.clearRect(0, 0, sw, sh); sx.fillStyle = GA.css(GA.colours.ground); sx.fillRect(0, 0, sw, sh);
+      sx.save(); sx.beginPath(); sx.rect(m, m, fp, fp); sx.clip(); fl.focal.paint(sx, m, m, fp, fp);
+      var gx = m + fp / 2 + SHOWN * tr.sigma[0] / 1000 * mote.x[0] / (2 * HX) * fp, gy = m + fp / 2 - SHOWN * tr.sigma[1] / 1000 * mote.x[1] / (2 * HX) * fp, gr = BEAD_UM / (2 * HX) * fp;
+      var shine = sx.createRadialGradient(gx - 0.35 * gr, gy - 0.4 * gr, 0.05 * gr, gx, gy, gr); shine.addColorStop(0, 'rgba(255, 255, 255, 0.98)'); shine.addColorStop(0.4, 'rgba(200, 212, 232, 0.92)'); shine.addColorStop(1, 'rgba(70, 86, 120, 0.95)');
+      sx.beginPath(); sx.arc(gx, gy, gr, 0, 2 * Math.PI); sx.fillStyle = shine; sx.fill(); sx.strokeStyle = GA.css(GA.colours.ground, 0.9); sx.lineWidth = 1.6 * px; sx.stroke();
+      sx.restore();
+      sx.strokeStyle = GA.css(GA.colours.ink, 0.35); sx.lineWidth = 1 * px; sx.strokeRect(m, m, fp, fp);
+      GA.axes(sx, m + 16 * px, m + fp - 16 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out', length: 18 });
+      GA.label(sx, 'focal plane, |E|²: the trap is this, upside down', m, sh - 8 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.75) });
+      GA.well(sx, { x: 2 * m + fp, y: m, w: sw - fp - 3 * m, h: fp }, px, { x: mote.x[ax], mod: mote.mod[ax], push: mote.push[ax], method: cool.method, G: cool.G, title: 'the well along ' + AXES[ax] + ', Ω/2π = ' + tr.f[ax].toFixed(0) + ' kHz' });
+    }
 
     // scale bar (500 nm) and captions
     var bar = 0.5 / (2 * HX) * w;
@@ -258,6 +265,8 @@
   scene.duration = 18.7;   // 11 optical cycles, so the film loops
   selectLayer(state.layer); sync();
   gas = GA.pressureControl('focus', scene, { rho: D.gas.bead_density, radius: 1e-7, what: 'this 100 nm silica bead' }, function () { return 1e3 * trap().f[0]; }, 0.7, 40);
+  if (side) scene.also = [side];
+  var axisRoot = document.getElementById('focus-axis'), selectAxis = axisRoot ? GA.segmented(axisRoot, function (v) { state.axis = +v; scene.dirty = true; }) : null; if (selectAxis) selectAxis('0');
   cool = GA.coolingControls('focus', scene, ['none', 'parametric', 'cold', 'cavity'], function () { readout(); });
   GA.register('focus', scene);
 })();

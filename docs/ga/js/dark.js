@@ -46,10 +46,26 @@
     // stability: the stiffness at the centre in each direction (kT per μm²), then the height of the wall
     var e = 0.15;   // μm: a perfect dark focus is flat at its very centre (the light grows as the fourth power), so the test is made a little way out
     f.kSide = D.potential_scale_kT * (intensity(e, 0) - here) * 2 / (e * e); f.kAlong = D.potential_scale_kT * (intensity(0, 3 * e) - here) * 2 / (9 * e * e);
-    var low = Math.min(f.side, f.along), which = f.side <= f.along ? 'sideways' : 'along the beam';
-    f.trouble = f.kSide <= 0 || f.kAlong <= 0 ? 'The centre is not a minimum of the light ' + (f.kSide <= 0 && f.kAlong <= 0 ? 'in any direction' : f.kSide <= 0 ? 'sideways' : 'along the beam') + ': a sphere that light repels is pushed out of it. There is no trap at this setting.' :
-      low < 10 ? 'The wall of light is only ' + low.toFixed(1) + ' kT high ' + which + '. Thermal kicks carry the sphere over a wall of a few kT, so it escapes; about 10 kT or more is needed to hold it.' : '';
-    f.verdict = f.kSide <= 0 || f.kAlong <= 0 ? 'UNSTABLE: the centre is not dark enough' : low < 10 ? 'WEAK: the sphere escapes over a ' + low.toFixed(1) + ' kT wall' : '';
+    // minima of the light away from the axis, in the focal plane: a ring around the axis where a sphere that light repels
+    // could also rest. Its walls: towards the axis, outwards, and along the beam at that radius (the lowest decides).
+    f.ring = null;
+    for (r = 0.06; r <= 2.6; r += 0.01) {
+      var at = intensity(r, 0);
+      if (at < intensity(r - 0.01, 0) && at <= intensity(r + 0.01, 0)) {
+        var inner = 0, outer = 0, up = 0, q;
+        for (q = 0; q <= r; q += 0.01) inner = Math.max(inner, intensity(q, 0));
+        for (q = r; q <= 4; q += 0.01) outer = Math.max(outer, intensity(q, 0));
+        for (q = 0; q <= 9; q += 0.02) up = Math.max(up, intensity(r, q));
+        var depth = (Math.min(inner, outer, up) - at) * D.potential_scale_kT;
+        if (!f.ring || depth > f.ring.depth) f.ring = { r: r, depth: depth, weakest: inner <= outer && inner <= up ? 'towards the axis' : outer <= up ? 'outwards' : 'along the beam' };
+      }
+    }
+    var low = Math.min(f.side, f.along), which = f.side <= f.along ? 'sideways' : 'along the beam', centre = f.kSide > 0 && f.kAlong > 0, ringHolds = f.ring && f.ring.depth >= 10;
+    var ringText = f.ring && f.ring.depth > 0.5 ? ' There is a ring of darkness ' + f.ring.r.toFixed(2) + ' μm from the axis' + (ringHolds ? ', with walls of at least ' + Math.round(f.ring.depth) + ' kT: a small enough sphere is held there instead.' : ', but its lowest wall (' + f.ring.weakest + ') is only ' + f.ring.depth.toFixed(1) + ' kT.') : '';
+    f.held = centre && low >= 10 ? 'centre' : ringHolds ? 'ring' : '';
+    f.trouble = f.held === 'centre' ? '' : (!centre ? 'The centre is not a minimum of the light ' + (f.kSide <= 0 && f.kAlong <= 0 ? 'in any direction' : f.kSide <= 0 ? 'sideways' : 'along the beam') + ': a sphere that light repels is pushed out of it.' :
+      'The wall of light around the centre is only ' + low.toFixed(1) + ' kT high ' + which + '. Thermal kicks carry the sphere over a wall of a few kT; about 10 kT or more is needed to hold it.') + ringText + (f.held ? '' : ' Nothing holds the sphere at this setting.');
+    f.verdict = f.held === 'centre' ? '' : f.held === 'ring' ? 'OFF AXIS: held in a ring ' + f.ring.r.toFixed(2) + ' μm out, not at the centre' : !centre ? 'UNSTABLE: the centre is not dark enough' : 'WEAK: the sphere escapes over a ' + low.toFixed(1) + ' kT wall';
     return f;
   }
 
@@ -88,14 +104,14 @@
     ctx.beginPath(); ctx.arc(X(bead.x), Z(bead.z), 2 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
     // the energy across the focus, in kT, with the sphere on it
     (function () {
-      var bx0 = 10 * px, bw = 0.46 * w, bh = 0.27 * w, by0 = h - bh - 26 * px, top = Math.max(12, 1.15 * fl.side), base = by0 + bh - 14 * px, hgt = bh - 40 * px, q, n = 70;
+      var bx0 = 10 * px, bw = 0.46 * w, bh = 0.27 * w, by0 = h - bh - 26 * px, top = Math.max(12, 1.15 * fl.side), base = by0 + bh - 14 * px, hgt = bh - 40 * px, q, n = Math.max(200, Math.round(bw / px));   // one sample per pixel, so that sharp walls stay smooth
       var XX = function (x) { return bx0 + bw / 2 + x / HX * (bw / 2 - 5 * px); }, YY = function (u) { return base - u / top * hgt; };
       var here = intensity(0, 0), lowest = 0, r0; for (r0 = 0; r0 <= HX; r0 += 0.02) lowest = Math.min(lowest, intensity(r0, 0) - here);   // where the centre is a hill, measure from the lowest point so that the hill shows
       var Uof = function (x) { return (intensity(Math.abs(x), 0) - here - lowest) * D.potential_scale_kT; }; top = Math.max(top, -1.15 * lowest * D.potential_scale_kT);
       ctx.fillStyle = GA.css(GA.colours.ground, 0.84); ctx.fillRect(bx0, by0, bw, bh); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.strokeRect(bx0, by0, bw, bh);
       ctx.save(); ctx.beginPath(); ctx.rect(bx0 + 1 * px, by0 + 30 * px, bw - 2 * px, bh - 31 * px); ctx.clip();
       ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * HX; if (q) ctx.lineTo(XX(xs), YY(Uof(xs))); else ctx.moveTo(XX(xs), YY(Uof(xs))); }
-      ctx.strokeStyle = GA.css(fl.trouble ? GA.colours.magnetic : GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.stroke();
+      ctx.strokeStyle = GA.css(fl.held === 'centre' ? GA.colours.electric : GA.colours.magnetic); ctx.lineWidth = 1.8 * px; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(bx0, YY(10)); ctx.lineTo(bx0 + bw, YY(10)); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
       var xb = Math.max(-HX, Math.min(HX, bead.x)); ctx.beginPath(); ctx.arc(XX(xb), YY(Uof(xb)) - 4.5 * px, 4 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
       ctx.restore();
@@ -103,6 +119,7 @@
       GA.label(ctx, 'wall ' + (fl.side > 0.5 ? Math.round(fl.side) + ' kT' : 'none') + ' · dashes: 10 kT', bx0 + 6 * px, by0 + 25 * px, px, { size: 9.5, colour: GA.css(GA.colours.dim) });
     })();
     if (fl.verdict) GA.banner(ctx, w, h - 0.27 * w - 40 * px, px, fl.verdict);
+    GA.axes(ctx, w - 52 * px, 0.3 * h, px, { right: 'x', up: 'z', third: 'y', sense: 'in', length: 20 });
     GA.scrim(ctx, w, 86 * px);
     GA.label(ctx, CAPTIONS[state.layer][0], 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, CAPTIONS[state.layer][1], 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
@@ -120,7 +137,7 @@
     var fl = fields(), el = document.getElementById('dark-readout'); if (!el) return;
     var fmt = function (v) { return v > 0.5 ? Math.round(v) + ' kT' : 'none'; };
     el.innerHTML = '<div><dt>Barrier sideways</dt><dd>' + fmt(fl.side) + '</dd></div><div><dt>Barrier along the beam</dt><dd>' + fmt(fl.along) + '</dd></div><div><dt>Light at the centre</dt><dd>' + (100 * fl.core / Math.max(1e-9, fl.max)).toFixed(0) + '% of peak</dd></div>' +
-      '<div><dt>Mean stiffness within 150 nm, sideways</dt><dd>' + (fl.kSide > 0 ? fl.kSide.toPrecision(2) + ' kT/μm²' : 'negative') + '</dd></div><div><dt>Verdict</dt><dd>' + (fl.verdict ? fl.verdict.split(':')[0].toLowerCase() : 'stable') + '</dd></div>';
+      '<div><dt>Mean stiffness within 150 nm, sideways</dt><dd>' + (fl.kSide > 0 ? fl.kSide.toPrecision(2) + ' kT/μm²' : 'negative') + '</dd></div><div><dt>Ring of darkness off the axis</dt><dd>' + (fl.ring && fl.ring.depth > 0.5 ? fl.ring.r.toFixed(2) + ' μm out, lowest wall ' + (fl.ring.depth >= 10 ? Math.round(fl.ring.depth) : fl.ring.depth.toFixed(1)) + ' kT' : 'none') + '</dd></div><div><dt>Verdict</dt><dd>' + (fl.held === 'centre' ? 'held at the centre' : fl.held === 'ring' ? 'held in the ring' : 'not held') + '</dd></div>';
     GA.warn('dark-warning', fl.trouble);
   }
   var scene = { canvas: canvas, state: state, draw: draw };

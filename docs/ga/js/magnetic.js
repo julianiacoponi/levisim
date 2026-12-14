@@ -11,7 +11,7 @@
   var field = { W: W, H: H, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, clock = 0;
 
   var PARA = { aluminium: { name: 'Aluminium', chi: 2.2e-5, rho: 2700 } }, B_MAGNET = 1.4;   // tesla: about the remanence of NdFeB magnets
-  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, gas = { shown: 40 }, fall = 0;
+  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, gas = { shown: 40 }, fall = 0, side = document.getElementById('magnetic-side');
   function material(key) { return D.materials[key] || PARA[key]; }
   // stability: a paramagnet (χ > 0) is drawn to strong field and a static field has no maximum in free space (Earnshaw); a
   // diamagnet always has a resting point below the zero, but the field there, 2 b′ · sag, must be one that magnets can make
@@ -77,8 +77,16 @@
     var bar = nice(0.5 * halfW), bw = bar / (2 * halfW) * w;
     ctx.beginPath(); ctx.moveTo(14 * px, h - 20 * px); ctx.lineTo(14 * px + bw, h - 20 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 2 * px; ctx.stroke();
     GA.label(ctx, length(bar), 14 * px + bw / 2, h - 26 * px, px, { align: 'center', size: 10.5 });
-    if (!n.unstable) GA.well(ctx, { x: w - 0.46 * w - 10 * px, y: h - 0.26 * w - 10 * px, w: 0.46 * w, h: 0.26 * w }, px, { x: mote.x[1], mod: 0, push: mote.push[1], method: cool.method, G: cool.G, title: 'the well along the vertical' });
-    if (trouble) GA.banner(ctx, w, n.unstable ? h - 60 * px : h - 0.26 * w - 22 * px, px, n.unstable ? 'UNSTABLE: a paramagnet has no resting point' : 'NOT REALISABLE: needs more field than magnets give');
+    GA.axes(ctx, w - 58 * px, h - 26 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out' });
+    if (side) {     // beside the animation: the wells sideways and along the vertical
+      var sc = GA.fit(side), sx = sc.ctx, sw = sc.w, sh = sc.h, mg = 10 * px, bw = (sw - 3 * mg) / 2;
+      sx.clearRect(0, 0, sw, sh); sx.fillStyle = GA.css(GA.colours.ground); sx.fillRect(0, 0, sw, sh);
+      if (!n.unstable) [['sideways (x), ' + n.fx.toPrecision(3) + ' Hz', 0], ['vertical (y), ' + n.fy.toPrecision(3) + ' Hz', 1]].forEach(function (d, k2) {
+        GA.well(sx, { x: mg + k2 * (bw + mg), y: mg, w: bw, h: sh - 2 * mg }, px, { x: mote.x[d[1]], mod: 0, push: mote.push[d[1]], method: cool.method, G: cool.G, title: 'the well ' + d[0] });
+      });
+      else GA.label(sx, 'no well: a paramagnet has no point of rest', sw / 2, sh / 2 + 4 * px, px, { align: 'center', size: 11, colour: GA.css(GA.colours.ink, 0.75) });
+    }
+    if (trouble) GA.banner(ctx, w, h - 60 * px, px, n.unstable ? 'UNSTABLE: a paramagnet has no resting point' : 'NOT REALISABLE: needs more field than magnets give');
     GA.scrim(ctx, w, 80 * px);
     GA.label(ctx, n.unstable ? 'No point of rest' : 'Hanging below the field zero', 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, 'glow: energy above the resting point · streaks: field lines of B', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
@@ -114,6 +122,7 @@
     if (logb !== state.logb) { state.logb = logb; sync(); }
   };
   scene.duration = 21;
+  if (side) scene.also = [side];
   gas = GA.pressureControl('magnetic', scene, function () { var m = material(state.material); return { rho: m.rho, radius: 1e-6, what: 'a ' + m.name.toLowerCase() + ' sphere of 1 μm radius' }; }, function () { return numbers(Math.pow(10, state.logb), state.material).fx; }, 0.7, 40);
   cool = GA.coolingControls('magnetic', scene, ['none', 'cold'], function () { sync(); });
   selectMaterial(state.material); sync();
