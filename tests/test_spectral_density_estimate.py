@@ -6,9 +6,9 @@ import pytest
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
 from levisim.core.units import Hz
-from levisim.data.simulation import Simulation
 from levisim.data.trace import Trace
 from levisim.physics.trap import Trap
+from levisim.simulation import FreeSpaceSimulation
 
 
 Δt = 1e-6
@@ -101,7 +101,7 @@ def test_momentum_spectrum_and_radial_trace():
     from levisim.core.constants import kB
     from levisim.core.units import kHz
     trap = Trap(β=0.0, Γ_fbx=20*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
-    sim = Simulation(trap=trap, num_samples=100_000, Δt=1e-7, seed=13, store_momenta=True, store_radial=True)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=1e-7, seed=13, store_momenta=True, store_radial=True)
     assert set(sim.traces) == {'x', 'y', 'z', 'px', 'py', 'pz', 'r'}
     m = trap.bead.m
     assert np.var(sim.px.values) / (m * kB) == pytest.approx(trap.T_eff['x'], rel=0.1)

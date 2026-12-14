@@ -12,8 +12,8 @@ from scipy.integrate import trapezoid
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
 from levisim.core.units import kHz, megaHz, Hz
-from levisim.data.simulation import Simulation
 from levisim.physics.trap import Trap
+from levisim.simulation import FreeSpaceSimulation
 
 
 Δt = 1e-7
@@ -24,7 +24,7 @@ COLD = dict(Γ_fbx=20*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
 @pytest.fixture(scope='module')
 def cold_sim():
     """β = 0 (no directed force): pure cold damping, T_eff = T Γth / (Γth + Γfb)"""
-    return Simulation(trap=Trap(β=0.0, **COLD), num_samples=200_000, Δt=Δt, seed=3)
+    return FreeSpaceSimulation(trap=Trap(β=0.0, **COLD), num_samples=200_000, Δt=Δt, seed=3)
 
 
 def legacy_vector_4(trap, num_samples, Δt):
@@ -80,23 +80,23 @@ def test_vector_4_bit_identical_to_legacy_loop():
     np.random.seed(1234)
     X_legacy = legacy_vector_4(trap, 300, Δt)
     np.random.seed(1234)
-    sim = Simulation(trap=trap, num_samples=300, Δt=Δt, zero_mean=False)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=300, Δt=Δt, zero_mean=False)
     assert np.array_equal(sim.X, X_legacy)
 
 
 def test_seed_makes_runs_reproducible():
-    a = Simulation(num_samples=2000, Δt=Δt, seed=7)
-    b = Simulation(num_samples=2000, Δt=Δt, seed=7)
-    c = Simulation(num_samples=2000, Δt=Δt, seed=8)
+    a = FreeSpaceSimulation(num_samples=2000, Δt=Δt, seed=7)
+    b = FreeSpaceSimulation(num_samples=2000, Δt=Δt, seed=7)
+    c = FreeSpaceSimulation(num_samples=2000, Δt=Δt, seed=8)
     assert np.array_equal(a.X, b.X)
     assert not np.array_equal(a.X, c.X)
 
 
 def test_rk_method_validation():
     with pytest.raises(ValueError, match='scalar_2'):
-        Simulation(num_samples=10, Δt=Δt, RK_method='scalar_2')
+        FreeSpaceSimulation(num_samples=10, Δt=Δt, RK_method='scalar_2')
     with pytest.raises(ValueError, match='Unknown'):
-        Simulation(num_samples=10, Δt=Δt, RK_method='vector_3')
+        FreeSpaceSimulation(num_samples=10, Δt=Δt, RK_method='vector_3')
 
 
 def test_T_eff_formula():
@@ -129,14 +129,14 @@ def test_equipartition_cold_damping(cold_sim):
 
 def test_equipartition_improved_euler():
     trap = Trap(β=0.0, **COLD)
-    sim = Simulation(trap=trap, num_samples=200_000, Δt=Δt, RK_method='vector_2', seed=11)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=Δt, RK_method='vector_2', seed=11)
     for axis in 'xy':
         assert sim.temperature_via_variance(axis) == pytest.approx(trap.T_eff[axis], rel=0.08)
 
 
 def test_equipartition_with_directed_force():
     trap = Trap(β=np.sqrt(2), ψ=np.pi/4, **COLD)
-    sim = Simulation(trap=trap, num_samples=200_000, Δt=Δt, seed=4)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=Δt, seed=4)
     for axis in 'xy':
         assert sim.temperature_via_variance(axis) == pytest.approx(trap.T_eff[axis], rel=0.08)
     # the shared directed force correlates x and y: theory gives Cov(x, y) = ∫ Cxy df > 0 for ψ = 45°
@@ -170,15 +170,15 @@ def test_psd_matches_theory(cold_sim):
 def test_detection_floor_is_measurement_noise_only():
     """The floor is added to the recorded traces, not the state, and sets the far-off-resonance PSD"""
     G_floor = 1e-26  # one-sided [m²/Hz], ~3 orders above the motional PSD at > 1 MHz
-    clean = Simulation(num_samples=100_000, Δt=Δt, seed=21)
-    noisy = Simulation(num_samples=100_000, Δt=Δt, seed=21, detection_floor=G_floor)
+    clean = FreeSpaceSimulation(num_samples=100_000, Δt=Δt, seed=21)
+    noisy = FreeSpaceSimulation(num_samples=100_000, Δt=Δt, seed=21, detection_floor=G_floor)
     # same seed => identical dynamics: the floor did not feed back into X
     assert np.array_equal(clean.X, noisy.X)
     est = SpectralDensityEstimate(noisy, 'xx', num_segments=10)
     band = (est.freq_range > 1*megaHz) & (est.freq_range < 4.5*megaHz)
     assert np.mean(np.real(est.values[band])) == pytest.approx(G_floor, rel=0.03)
     # per-axis dict: only y gets a floor
-    per_axis = Simulation(num_samples=1000, Δt=Δt, seed=21, detection_floor={'y': G_floor})
+    per_axis = FreeSpaceSimulation(num_samples=1000, Δt=Δt, seed=21, detection_floor={'y': G_floor})
     assert np.array_equal(per_axis.position_values['x'], per_axis.X[:, 0])
     assert not np.array_equal(per_axis.position_values['y'], per_axis.X[:, 1])
 
@@ -190,7 +190,7 @@ def test_off_resonance_tail_matches_theory_with_window():
     band by ~60% for these settings)
     """
     trap = Trap()
-    sim = Simulation(trap=trap, num_samples=40_000, Δt=Δt, seed=1)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=40_000, Δt=Δt, seed=1)
     est = SpectralDensityEstimate(sim, 'xx', num_segments=4, window='blackmanharris')
     band = (est.freq_range > 0.8*megaHz) & (est.freq_range < 1.2*megaHz)
     ratio = np.mean(np.real(est.values[band])) / np.mean(trap.theory.Sxx(2*np.pi*est.freq_range[band]))

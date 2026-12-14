@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.fortran
+
 FORTRAN_PYTHON_DIR = Path(__file__).resolve().parent.parent / 'fortran' / 'python'
 if str(FORTRAN_PYTHON_DIR) not in sys.path:
     sys.path.insert(0, str(FORTRAN_PYTHON_DIR))
