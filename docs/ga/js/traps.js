@@ -29,7 +29,7 @@
     GA.label(ctx, 'each curve: energy along one line through the trap, same rules in every tile', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
     GA.label(ctx, cool.method === 'none' ? 'no cooling: every particle keeps the energy set above' : GA.COOLING[cool.method].name + ': ' + GA.COOLING[cool.method].does, 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(cool.method === 'none' ? GA.colours.dim : GA.colours.electric) });
     TILES.forEach(function (tile, index) {
-      var x0 = (index % 2) * tw + 12 * px, y0 = top + Math.floor(index / 2) * th + 8 * px, ww = tw - 24 * px, hh = th - 20 * px, base = y0 + hh - 30 * px, height = hh - 74 * px;
+      var x0 = (index % 2) * tw + 12 * px, y0 = top + Math.floor(index / 2) * th + 8 * px, ww = tw - 24 * px, hh = th - 20 * px, base = y0 + hh - 44 * px, height = hh - 88 * px;
       var X = function (x) { return x0 + ww / 2 + x / tile.span * ww / 2; }, Y = function (u) { return base - u * height; };
       ctx.strokeStyle = GA.css(GA.colours.ink, 0.16); ctx.lineWidth = 1 * px; ctx.strokeRect(x0 - 6 * px, y0, ww + 12 * px, hh);
       GA.label(ctx, tile.name, x0, y0 + 18 * px, px, { weight: 600, size: 12 });
@@ -60,9 +60,13 @@
       if (tile.overdamped) { walk[index] += dt * (-2.5 * Math.pow(walk[index], 3) / Math.max(0.05, state.energy)) + Math.sqrt(dt) * 0.55 * rng.normal(); walk[index] = Math.max(-0.8, Math.min(0.8, walk[index])); pos = walk[index] * 0.55 * tile.span * Math.sqrt(0.3 + state.energy); }
       else { phases[index] += dt * TWO_PI * tile.freq; pos = centre + amp * Math.cos(phases[index]) * (tile.micromotion ? 1 + 0.22 * Math.cos(TWO_PI * t / 0.55) : 1); }
       pos = Math.max(-0.96 * tile.span, Math.min(0.96 * tile.span, pos));
-      ctx.beginPath(); ctx.arc(X(pos), Y(live(pos, t)) - 5.5 * px, 5 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+      GA.bead(ctx, X(pos), Y(live(pos, t)) - 5.5 * px, 5 * px, px, index === 3 ? 'graphite' : 'glass');
       ctx.restore();
-      GA.label(ctx, ['x →', 'x →', 'x →', 'y ↑ (vertical)'][index], x0 + ww, base + 12 * px, px, { align: 'right', size: 9.5, colour: GA.css(GA.colours.dim) });
+      GA.label(ctx, ['x →', 'x →', 'x →', 'y ↑'][index], x0 + ww, base + 12 * px, px, { align: 'right', size: 9.5, colour: GA.css(GA.colours.dim) });
+      // a length scale for this tile
+      var rule = [[1, '1 μm'], [1, '1 μm'], [0.5, '0.5 r₀ = 0.5 mm'], [1, 'sag = 107 μm']][index], rl = rule[0] / tile.span * ww / 2;
+      ctx.beginPath(); ctx.moveTo(x0, base + 8 * px); ctx.lineTo(x0 + rl, base + 8 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.8); ctx.lineWidth = 1.6 * px; ctx.stroke();
+      GA.label(ctx, rule[1], x0 + rl + 5 * px, base + 12 * px, px, { size: 9.5, colour: GA.css(GA.colours.dim) });
       var f = tile.f, text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
       GA.label(ctx, (tile.overdamped ? 'corner frequency ' : 'Ω/2π = ') + text, x0, y0 + hh - 9 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.85) });
     });

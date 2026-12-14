@@ -70,8 +70,10 @@
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.85); ctx.lineWidth = 1.8 * px; ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + 34 * px); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(gx, gy + 42 * px); ctx.lineTo(gx - 5 * px, gy + 32 * px); ctx.lineTo(gx + 5 * px, gy + 32 * px); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.ink, 0.85); ctx.fill();
     GA.label(ctx, 'g', gx - 10 * px, gy + 22 * px, px, { align: 'right', size: 11.5 });
-    ctx.beginPath(); ctx.arc(toX(xb), toY(yb), 6 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
-    ctx.strokeStyle = GA.css(GA.colours.ground, 0.9); ctx.lineWidth = 1.4 * px; ctx.stroke();
+    // the sphere, in the look of its material; 1 μm in radius, it is drawn to scale where that is at least a few pixels and larger than life otherwise
+    var true_px = 1 / (2 * halfW) * w, drawn = Math.max(5.5 * px, true_px);
+    GA.bead(ctx, toX(xb), toY(yb), drawn, px, state.material === 'silica' ? 'glass' : state.material);
+    GA.label(ctx, true_px >= 5.5 * px ? 'sphere, 1 μm radius, to scale' : 'sphere (1 μm radius) drawn ×' + (drawn / true_px).toFixed(0), drawn > 30 * px ? toX(xb) : toX(xb) + drawn + 6 * px, drawn > 30 * px ? toY(yb) + drawn + 14 * px : toY(yb) + 4 * px, px, { align: drawn > 30 * px ? 'center' : 'left', size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
     // scale bar, on a band of the ground colour so that it reads over the glow
     var band = ctx.createLinearGradient(0, h - 52 * px, 0, h); band.addColorStop(0, GA.css(GA.colours.ground, 0)); band.addColorStop(1, GA.css(GA.colours.ground, 0.8)); ctx.fillStyle = band; ctx.fillRect(0, h - 52 * px, w, 52 * px);
     var bar = nice(0.5 * halfW), bw = bar / (2 * halfW) * w;

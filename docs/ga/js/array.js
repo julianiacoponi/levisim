@@ -196,7 +196,7 @@
         ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.stroke();
         xn = ax * Math.cos(phase + pxj); yn = ay * Math.cos(phase + pyj);
       }
-      ctx.beginPath(); ctx.arc(bx + A * S2 * (xn + yn), y0 - A * S2 * (xn - yn), dot, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+      GA.bead(ctx, bx + A * S2 * (xn + yn), y0 - A * S2 * (xn - yn), 1.25 * dot, px);
     }
     // the two directions of motion, drawn once at the left
     var kx = 0.05 * w, ky = 0.585 * w, arm = 0.03 * w;
@@ -204,10 +204,10 @@
       ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(kx + arm * dir[0], ky - arm * dir[1]); ctx.strokeStyle = GA.css(GA.colours.dim); ctx.lineWidth = 1.2 * px; ctx.stroke();
       GA.label(ctx, dir[2], kx + (arm + 5 * px) * dir[0], ky - (arm + 5 * px) * dir[1] + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
     });
-    GA.label(ctx, 'cavity axis →', kx + 0.11 * w, ky + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
-    // the third axis: the tweezers travel along z, out of the page
-    var zx = kx + 0.42 * w; ctx.beginPath(); ctx.arc(zx, ky, 5.2 * px, 0, TWO_PI); ctx.strokeStyle = GA.css(GA.colours.dim); ctx.lineWidth = 1.3 * px; ctx.stroke(); ctx.beginPath(); ctx.arc(zx, ky, 1.7 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.dim); ctx.fill();
-    GA.label(ctx, 'z: tweezers, out of the page', zx + 10 * px, ky + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
+    GA.label(ctx, 'cavity axis →  ' + D.cavity_length_mm + ' mm long · not to scale', kx + 0.11 * w, ky + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
+    // the third axis, at the corner where x and y meet: the tweezers travel along z, out of the page
+    ctx.beginPath(); ctx.arc(kx, ky, 4.6 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.dim); ctx.lineWidth = 1.2 * px; ctx.stroke(); ctx.beginPath(); ctx.arc(kx, ky, 1.5 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.dim); ctx.fill();
+    GA.label(ctx, 'z', kx - 9 * px, ky + 4 * px, px, { align: 'center', size: 10.5, colour: GA.css(GA.colours.dim) });
 
     var bright = state.mode === 0 || mode.bright > 0.5;
     GA.label(ctx, runaway ? 'No steady state' : bright ? 'The collective bright mode' : 'A nearly dark mode', 12 * px, 22 * px, px, { weight: 600, size: 13 });

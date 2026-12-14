@@ -75,7 +75,7 @@
     arrow(ctx, w / 2, cy + 34 * px, clamp(F[0] + F[1]), px, GA.css(GA.colours.ink));
     if (Math.abs(clamp(F[0] + F[1])) > 6 * px) GA.label(ctx, 'net force on the pair', w / 2, cy + 54 * px, px, { align: 'center', size: 10.5 });
     [x1, x2].forEach(function (x, index) {
-      ctx.beginPath(); ctx.arc(x, cy, 5.5 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground, 0.9); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink); ctx.lineWidth = 1.4 * px; ctx.stroke();
+      GA.bead(ctx, x, cy, 6 * px, px);
       var swing = 13 * px * Math.cos(phase - (index ? -0.5 : 0.5) * state.dphi);
       ctx.beginPath(); ctx.moveTo(x, cy - swing); ctx.lineTo(x, cy + swing); ctx.strokeStyle = GA.css(GA.colours.ink); ctx.lineWidth = 2 * px; ctx.stroke();
     });

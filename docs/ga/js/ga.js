@@ -405,7 +405,7 @@
     ctx.beginPath(); for (q = 0; q <= n; q++) { var xl = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xl), Y(U(xl))); else ctx.moveTo(X(xl), Y(U(xl))); }
     ctx.strokeStyle = GA.css(o.colour || GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.lineJoin = 'round'; ctx.stroke();
     var xb = Math.max(-R, Math.min(R, o.x));
-    ctx.beginPath(); ctx.arc(X(xb), Y(U(xb)) - 4.5 * px, 4 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    GA.bead(ctx, X(xb), Y(U(xb)) - 4.8 * px, 4.4 * px, px, o.bead);
     ctx.restore();
     GA.label(ctx, o.title, x0 + 6 * px, y0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
     GA.label(ctx, GA.COOLING[o.method].name + (o.method === 'none' ? '' : ': ' + GA.cooledText(o.method, o.G)), x0 + 6 * px, y0 + 25 * px, px, { size: 9.5, colour: GA.css(o.method === 'none' ? GA.colours.dim : GA.colours.electric) });
@@ -430,12 +430,33 @@
     gas.update();
     return gas;
   };
+  // a particle: a shaded sphere whose look says what it is made of (glass unless told otherwise)
+  GA.BEADS = {
+    glass: ['rgba(255, 255, 255, 0.98)', 'rgba(196, 208, 230, 0.95)', 'rgba(62, 76, 108, 0.96)'],
+    graphite: ['rgba(176, 178, 186, 1)', 'rgba(66, 68, 76, 1)', 'rgba(14, 14, 18, 1)'],
+    bismuth: ['rgba(255, 244, 250, 1)', 'rgba(206, 170, 204, 1)', 'rgba(84, 92, 150, 1)'],
+    diamond: ['rgba(255, 255, 255, 1)', 'rgba(186, 236, 255, 0.92)', 'rgba(70, 150, 200, 0.95)'],
+    aluminium: ['rgba(255, 255, 255, 1)', 'rgba(198, 202, 208, 1)', 'rgba(96, 102, 112, 1)']
+  };
+  GA.bead = function (ctx, x, y, r, px, kind, ry) {
+    var tones = GA.BEADS[kind] || GA.BEADS.glass, squash = (ry || r) / r;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, squash);
+    var g = ctx.createRadialGradient(-0.36 * r, -0.4 * r, 0.05 * r, 0, 0, r); g.addColorStop(0, tones[0]); g.addColorStop(0.42, tones[1]); g.addColorStop(1, tones[2]);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI); ctx.fillStyle = g; ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * squash, 0, 0, 2 * Math.PI); ctx.strokeStyle = GA.css(GA.colours.ground, 0.85); ctx.lineWidth = 1.2 * px; ctx.stroke();
+    if (kind === 'diamond') { ctx.beginPath(); ctx.ellipse(x, y, r - 1.2 * px, (r - 1.2 * px) * squash, 0, 0, 2 * Math.PI); ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)'; ctx.lineWidth = 0.8 * px; ctx.stroke(); }
+  };
+  // a length scale: a bar of `length` pixels ending at (x, y), with its label above
+  GA.scaleBar = function (ctx, x, y, length, px, text) {
+    ctx.beginPath(); ctx.moveTo(x - length, y); ctx.lineTo(x, y); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 2 * px; ctx.lineCap = 'butt'; ctx.stroke();
+    GA.label(ctx, text, x - length / 2, y - 6 * px, px, { align: 'center', size: 10.5 });
+  };
   // the Cartesian axes of a view: two arrows in the page, and the third axis as a dot in a circle
   // (out of the page, towards you) or a cross in a circle (into the page). o = { right, up, third, sense: 'out' | 'in' }
   GA.axes = function (ctx, x, y, px, o) {
     var L = (o.length || 24) * px, r = 5.2 * px, ink = GA.css(GA.colours.ink, 0.92);
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.fillStyle = GA.css(GA.colours.ground, 0.6); ctx.beginPath(); ctx.arc(x + 0.35 * L, y - 0.35 * L, 1.02 * L, 0, 2 * Math.PI); ctx.fill();
     ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 1.5 * px;
     [[1, 0, o.right], [0, -1, o.up]].forEach(function (a) {
       var tx = x + a[0] * L, ty = y + a[1] * L;
