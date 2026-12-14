@@ -3,7 +3,7 @@ Sphinx configuration for the levisim documentation
 
 Build from the repo root with:
     pip install -r docs/requirements.txt
-    sphinx-build -b html docs docs/_build/html
+    sphinx-build -b html -d docs/_build/doctrees docs docs/_build/html
 """
 import json
 import os
@@ -25,6 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / '_ext'))
 project = 'levisim'
 author = 'Julian Iacoponi'
 copyright = '2025-2026, Julian Iacoponi'
+version = '1.0.0'
+release = '1.0.0'
 
 # ----------------------------------------------------------------------------------------------
 # extensions
@@ -61,6 +63,10 @@ exclude_patterns = [
     'check_favicons.py',
     # the logo and favicon generator and its notes (the files it draws are in _static/brand/)
     'brand',
+    # standalone HTML/JS/media geometric-algebra showcase copied by _copy_ga_pages
+    'ga',
+    # orphan partial tables, if any
+    'guide/tables',
     'Thumbs.db',
     '.DS_Store',
 ]
@@ -80,8 +86,8 @@ autosummary_generate = True
 autosummary_imported_members = False
 autodoc_member_order = 'bysource'
 autodoc_typehints = 'description'
-# optional dependencies used by a few helpers only; mocked so autodoc can import every module
-autodoc_mock_imports = ['cv2', 'elasticsearch', 'plyer']
+# optional dependencies used by a few helpers/backends only; mocked so autodoc can import every module
+autodoc_mock_imports = ['cv2', 'elasticsearch', 'plyer', 'numba', 'miepython', 'numga']
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 
@@ -204,6 +210,19 @@ def close_notebook_heading_gaps(notebook_json):
 _RELATIVE_LINK = re.compile(r'\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#|/)([^)\s#]+)(#[^)\s]*)?\)')
 
 
+# Retired doc paths mapped to their 1.0 locations so committed notebooks never break gallery builds
+_RETIRED_DOC_TARGETS = {
+    'two_tone_entanglement/README.md': 'guide/two_tone_entanglement.md',
+    'two_tone_entanglement/polarisation_and_two_particles.md': 'guide/two_tone_entanglement.md',
+    'guide/stability.md': 'concepts/stability.md',
+    'utilities/logging.md': 'utilities.md',
+    'utilities/plotting_and_style.md': 'utilities.md',
+    'utilities/index.md': 'utilities.md',
+    'showcase/index.md': 'showcase.md',
+    'showcase/geometric_algebra.md': 'showcase.md',
+}
+
+
 def rewrite_notebook_docs_links(notebook_json, notebook, target, docs_dir=REPO_ROOT / 'docs'):
     """
     Re-points relative links from a notebook's markdown cells into docs/ so they work in its gallery copy
@@ -219,6 +238,9 @@ def rewrite_notebook_docs_links(notebook_json, notebook, target, docs_dir=REPO_R
         resolved = (notebook.parent / path).resolve()
         if docs_dir not in resolved.parents:
             return match.group(0)
+        rel_in_docs = resolved.relative_to(docs_dir).as_posix()
+        if rel_in_docs in _RETIRED_DOC_TARGETS:
+            resolved = docs_dir / _RETIRED_DOC_TARGETS[rel_in_docs]
         return '](' + Path(os.path.relpath(resolved, target.parent)).as_posix() + anchor + ')'
 
     nb = json.loads(notebook_json)
@@ -274,7 +296,7 @@ _GITHUB_INLINE_MATH = re.compile(r'\$`(.+?)`\$')
 _HEADING = re.compile(r'^(#{1,6})([ \t].*)$')
 
 # pages written for GitHub, rendered as they are on disk apart from these in-memory conversions
-GITHUB_PAGES = ('two_tone_entanglement/',)
+GITHUB_PAGES = ()
 
 
 def github_math_to_myst(text):
@@ -334,8 +356,9 @@ def _point_reexported_instances_to_their_docs(app, what, name, obj, options, lin
     lines[:] = [f'An instance of ``{cls.__qualname__}`` from ``{package}``; see that package\'s documentation.']
 
 
-# after close_heading_level_gaps is defined, which the gallery copies use
-build_notebook_gallery()
+def _build_notebook_gallery_hook(app):
+    """Builds docs/_notebooks/ on Sphinx builder-inited rather than at conf.py import time"""
+    build_notebook_gallery()
 
 
 def _copy_web_labs(app, exception):
@@ -363,6 +386,7 @@ def _copy_ga_pages(app, exception):
 
 
 def setup(app):
+    app.connect('builder-inited', _build_notebook_gallery_hook)
     app.connect('source-read', _convert_source)
     app.connect('include-read', _convert_include)
     app.connect('autodoc-process-docstring', _point_reexported_instances_to_their_docs)

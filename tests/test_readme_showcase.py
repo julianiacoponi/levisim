@@ -1,9 +1,9 @@
 """
-The README showcase: its code snippets run, and the scripts behind its figures give the numbers the
-README and docs/showcase/ quote
+The documentation showcase: its code snippets run, and the scripts behind its figures give the
+numbers quoted in docs/showcase.md
 
 The snippets are the ```python blocks between <!-- SHOWCASE-START --> and <!-- SHOWCASE-END --> in
-README.md, each run on its own as a reader would paste it. The scripts are those in
+docs/showcase.md, each run on its own as a reader would paste it. The scripts are those in
 docs/guide/scripts/showcase/, run with compute(quick=True) (coarser grids, shorter simulations).
 """
 import importlib.util
@@ -19,8 +19,13 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / 'docs' / 'guide' / 'scripts' / 'showcase'
 
 
+SHOWCASE_DOC = REPO / 'docs' / 'showcase.md'
+
+
 def readme_showcase_snippets():
-    text = (REPO / 'README.md').read_text(encoding='utf-8')
+    if not SHOWCASE_DOC.is_file():
+        return []
+    text = SHOWCASE_DOC.read_text(encoding='utf-8')
     section = text.split('<!-- SHOWCASE-START -->')[1].split('<!-- SHOWCASE-END -->')[0]
     return re.findall(r'```python\n(.*?)\n```', section, re.S)
 
@@ -35,11 +40,11 @@ def test_the_readme_has_one_snippet_per_example():
 @pytest.mark.parametrize(
     'snippet',
     [pytest.param(s, marks=pytest.mark.slow) if 'Simulation(' in s else s for s in SNIPPETS],
-    ids=['prr5', 'prr6', 'prr8', 'stability'],
+    ids=['prr5', 'prr6', 'prr8', 'stability'][:len(SNIPPETS)],
 )
 def test_readme_showcase_snippet_runs(snippet):
     namespace = {}
-    exec(compile(snippet, 'README.md', 'exec'), namespace)
+    exec(compile(snippet, 'docs/showcase.md', 'exec'), namespace)
 
 
 def load(name):

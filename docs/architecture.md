@@ -1,15 +1,14 @@
 # Architecture
 
-`levisim` is built in layers: the core utilities; the physics of a single particle (materials,
-force fields, traps, gas damping and the cavity); the multiparticle quantum linear theory and the
-quantum states built on it; the time-domain simulators and their compiled engines; the spectral and
-quantum analysis of their output; and, on top, the interactive labs, notebooks and documentation.
+`levisim` is built in layers: core utilities; single-particle physics (materials, force fields,
+traps, gas damping, and cavity); multiparticle quantum linear theory and quantum states;
+time-domain simulators and compiled engines; spectral and Gaussian-state analysis; and the
+interactive 3D web labs, notebooks, and documentation.
 
 ## How the pieces fit together
 
-Each panel is a package (named in brackets) and each box in it a group of its modules. An arrow
-points from a part to the parts built on it; the dashed arrows are optional links (the compiled
-Numba and Fortran back-ends of the solvers, and the helper utilities used by the notebooks).
+Each panel is a package (named in brackets) and each box is a group of modules. Solid arrows show
+core dependencies; dashed arrows show optional compiled backends and notebook helpers.
 
 ```mermaid
 flowchart TD
@@ -24,13 +23,13 @@ flowchart TD
         direction LR
         UNITS["units & constants<br/>(angular Hz = 2π, CODATA)"]:::core
         PLOT["plotting & colours<br/>(xmgrace style, palettes)"]:::core
-        LOG["logger & elk<br/>(loguru, JSONL, Kibana)"]:::core
+        LOG["logger & wrappers<br/>(loguru, JSONL, timing)"]:::core
     end
 
     subgraph PHYS["Single-Particle Physics  (levisim.physics)"]
         direction LR
         MAT["Material & Particle<br/>(Sphere/Bead, Spheroid,<br/>Ellipsoid, Dumbbell, Mie)"]:::physics
-        FIELDS["ForceElement Fields<br/>(Tweezer, FocussingOptics,<br/>PaulTrap, MagneticTrap,<br/>Meissner, Gravity, Feedback)"]:::physics
+        FIELDS["ForceElement Fields<br/>(Tweezer, DarkFocusTweezer,<br/>FocussingOptics, PaulTrap,<br/>MagneticTrap, Meissner, Gravity)"]:::physics
         TRAP["Trap & Gas & Cavity<br/>(coherent_scattering,<br/>gas_damping, rotation)"]:::physics
         INTER["Pairwise Interactions<br/>(Coulomb, Gravity,<br/>Casimir, OpticalBinding)"]:::physics
         MAT --> TRAP
@@ -42,7 +41,7 @@ flowchart TD
         MTRAP["MultiTrap & Dimension<br/>(7 QLT methods: LAM, Hybrid, TNT,<br/>Numerical & Power-Series Hybridisation,<br/>Analytic Inside & Output)"]:::multi
         STAB["Linear Stability & Shifts<br/>(drift_eigenvalues,<br/>static_cavity_shifts)"]:::multi
         QSTATE["Covariance & Multi-Tone<br/>(Lyapunov, Floquet two_tone,<br/>quadrature_squeezing, output_modes)"]:::multi
-        UTILS["Multiphysics Utils<br/>(shelf presets, comparison,<br/>animations)"]:::multi
+        UTILS["Multiphysics Utils<br/>(shelf presets, animations)"]:::multi
         MTRAP --- STAB
         MTRAP --- QSTATE
     end
@@ -64,8 +63,8 @@ flowchart TD
 
     subgraph FRONT["Interactive Labs, Notebooks & Docs  (levisim.web, notebooks/, docs/)"]
         direction LR
-        WEB["levisim-web (5 Three.js 3D Labs)<br/>(Tweezer, Cavity, Paul,<br/>Magnetic, Two-Tone)"]:::front
-        NBS["notebooks/<br/>(tutorials, showcase, 20 papers,<br/>cavity, optics, archive)"]:::front
+        WEB["levisim-web (6 Three.js 3D Labs)<br/>(Cavity, Tweezer, Two-Tone,<br/>Paul, Magnetic, Dark-Focus)"]:::front
+        NBS["notebooks/<br/>(tutorials, showcase, 20 papers,<br/>cavity, optics, fortran)"]:::front
     end
 
     CORE --> PHYS
@@ -86,3 +85,21 @@ flowchart TD
     GAUSS --> NBS
     UTILS -.-> NBS
 ```
+
+## Architecture of `MultiTrap`: base class and mixins
+
+`MultiTrap` lives in `levisim/multiphysics/multitrap/`, assembled as
+`class MultiTrap(LinearAmplifierMixin, HybridisationMixin, AnalyticMixin, MultiTrapBase)` so each
+QLT method family owns its own module:
+
+| Module | Class | Owns |
+|---|---|---|
+| `base.py` | `MultiTrapBase` | Construction (physical traps or toy parameters, `dimensions`, `cavity`, `ω_range`, noise prefactors), `.info`, spectrum entry points (`homodyne_spectrum`, `all_position_power_spectra`, `position_cross_spectrum`, …), and cross-mixin dispatch (`light_noise_vectors`, `output_light_noise_vectors`, `hybridised_positions`) |
+| `linear_amplifier_mixin.py` | `LinearAmplifierMixin` | Methods (1)–(3): `drift_matrix`, `T_matrix`, `c_noise_vector`, operator slicing from $\hat{\mathbf{c}}$, and TNT array spectra (`quantum_operator_spectral_density_array`) |
+| `hybridisation_mixin.py` | `HybridisationMixin` | Methods (4)–(5): `derangement_matrix`, `hybridisation_matrix`, `deranged_determinant`, `deranged_adjugate_matrix_entry`, `x1D_noise_vector`, and power-series loading (numerical and power-series inversion of $\mathbf{D}$) |
+| `analytic_mixin.py` | `AnalyticMixin` | Methods (6)–(7): `gbar`, `analytic_kernel`, `D`, `P`, `M_norm`, $\mathbb{F}$ / $\overline{\mathbb{F}}$ transduction functions, and closed-form noise vectors |
+| `omega_model.py` | `ΩModel` | Toy-parameter mechanical frequency spacing models |
+
+Dispatch lives on `MultiTrapBase` because optical and mechanical quantities call across mixins:
+position-first methods derive intracavity light via `light_noise_vectors_from_positions`, whereas
+Analytic Cavity Output reverses the input–output relations from the closed-form output field.
