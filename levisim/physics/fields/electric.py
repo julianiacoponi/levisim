@@ -19,6 +19,7 @@ the Floquet monodromy matrix, and the first stability region a_0(q) < a < b_1(q)
 characteristic values (scipy.special.mathieu_a, mathieu_b).
 
 References:
+
 - P. K. Ghosh, *Ion Traps*, Int. Series of Monographs on Physics Vol. 90 (Clarendon Press, Oxford,
   1995), Ch. 2 (Paul trap confinement, Mathieu equation & stability regions).
 - R. E. March, *J. Mass Spectrom.* **32**, 351–369 (1997) (quadrupole stability & β expansion).

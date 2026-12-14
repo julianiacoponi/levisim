@@ -9,6 +9,7 @@ a shape. A small library of materials, each number with its source, is in
 `levisim.physics.materials`.
 
 References:
+
 - I. H. Malitson, *J. Opt. Soc. Am.* **55**, 1205 (1965) (fused silica Sellmeier dispersion).
 - C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley,
   1983), Ch. 2 & Ch. 5 (complex refractive index n + iκ and dielectric permittivity conventions).

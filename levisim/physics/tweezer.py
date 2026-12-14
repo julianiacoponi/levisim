@@ -2,6 +2,7 @@
 The optical tweezer (Tweezer): a focussed, elliptical Gaussian beam
 
 References:
+
 - B. E. A. Saleh & M. C. Teich, *Fundamentals of Photonics*, Ch. 3; A. E. Siegman, *Lasers*
   (Univ. Science Books, 1986), Ch. 16–17 (paraxial Gaussian beams).
 - L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),

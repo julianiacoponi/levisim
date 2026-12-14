@@ -1,5 +1,5 @@
 """
-Regression tests for PR 1 analysis, TracePair, comparison, animation, and parameter fixes (#154):
+Regression tests for analysis, TracePair, comparison, animation, and parameter fixes (#154):
 - SpectralDensityEstimate two-sided Ω/Γ (PC-M7), area DC-bin Parseval (PC-m4),
   fit=False / missing .trap / dynamic fit_range cap (AP-B6)
 - TracePair ordered pair without same-axis overwrite (AP-B7)

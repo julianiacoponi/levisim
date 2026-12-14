@@ -34,6 +34,7 @@ closed forms of Table I of the paper are in `Sphere` and `Cylinder`, and the tes
 against these integrals.
 
 References:
+
 - L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018).
 - P. S. Epstein, *Phys. Rev.* **23**, 710–733 (1924); E. Cunningham, *Proc. R. Soc. A* **83**, 357
   (1910); S. A. Beresnev, V. G. Chernyak & G. A. Fomyagin, *J. Fluid Mech.* **219**, 405–421 (1990);

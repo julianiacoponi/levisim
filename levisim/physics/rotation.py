@@ -48,6 +48,7 @@ which is the rotational recoil heating of Rudolph et al., Phys. Rev. A 103, 0435
 (their ξ_q = S_τ,q·θ_zpf²/ħ², with the photon scattering rate γsc ε² χ² written as k³‖α‖²E0²/(12π ε0 ħ)).
 
 References:
+
 - H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (Addison-Wesley, 2002),
   Ch. 4 (rigid-body kinematics & quaternions) and Ch. 5 (inertia tensor & Euler's equations).
 - B. A. Stickler, K. Hornberger & M. S. Kim, *Nat. Rev. Phys.* **3**, 589–597 (2021) (quantum
