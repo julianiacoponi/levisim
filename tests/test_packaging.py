@@ -20,11 +20,14 @@ SHIPPED = ['2D_1x2_up_to_2.pickle', '4D_2x2_up_to_4.pickle', '6D_3x2_up_to_6.pic
 
 
 def read_pyproject():
+    pyproject = REPO_ROOT / 'pyproject.toml'
+    if not pyproject.is_file():
+        pytest.skip('pyproject.toml not present (e.g. installed wheel run)')
     try:
         import tomllib  # Python 3.11+
     except ImportError:  # Python 3.10
         tomllib = pytest.importorskip('tomli')
-    with open(REPO_ROOT / 'pyproject.toml', 'rb') as file:
+    with open(pyproject, 'rb') as file:
         return tomllib.load(file)
 
 
@@ -76,9 +79,34 @@ def test_multitrap_loads_a_series_from_power_series_dir(tmp_path):
 def test_citation_and_changelog_agree_with_the_version():
     """The release workflow refuses to upload unless these agree, so check them on every push"""
     import re
+    citation_path = REPO_ROOT / 'CITATION.cff'
+    changelog_path = REPO_ROOT / 'CHANGELOG.md'
+    if not citation_path.is_file() or not changelog_path.is_file():
+        pytest.skip('CITATION.cff or CHANGELOG.md not present (e.g. sdist/wheel run)')
     version = read_pyproject()['project']['version']
-    citation = (REPO_ROOT / 'CITATION.cff').read_text()
+    citation = citation_path.read_text()
     assert f'\nversion: {version}\n' in citation
     assert re.search(r'^date-released: \d{4}-\d{2}-\d{2}$', citation, re.M)
-    changelog = (REPO_ROOT / 'CHANGELOG.md').read_text()
+    changelog = changelog_path.read_text()
     assert re.search(rf'^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$', changelog, re.M)
+
+
+def test_shipped_optical_data_tables_and_web_assets_exist():
+    """Optical refractive-index CSVs and web lab static files ship inside the installed package."""
+    pkg_dir = Path(levisim.__file__).resolve().parent
+    optical_dir = pkg_dir / 'physics' / 'optical_data'
+    assert optical_dir.is_dir()
+    csvs = list(optical_dir.glob('*.csv'))
+    assert len(csvs) >= 3, f'Expected optical_data/*.csv tables, found {csvs}'
+    web_static = pkg_dir / 'web' / 'static'
+    assert (web_static / 'index.html').is_file()
+    for lab in ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer'):
+        assert (web_static / lab / 'index.html').is_file()
+
+
+def test_web_cli_help_runs():
+    """`levisim-web --help` exits cleanly without starting a server."""
+    from levisim.web.server import main as web_main
+    with pytest.raises(SystemExit) as exc:
+        web_main(['--help'])
+    assert exc.value.code == 0

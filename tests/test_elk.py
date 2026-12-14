@@ -257,7 +257,10 @@ def test_written_configs_are_valid_yaml(tmp_path):
 
 
 def test_docker_compose_file_uses_matching_multiarch_version_tags():
-    text = (Path(__file__).resolve().parents[1] / 'docker-compose.yaml').read_text()
+    compose = Path(__file__).resolve().parents[1] / 'docker-compose.yaml'
+    if not compose.is_file():
+        pytest.skip('docker-compose.yaml not present (e.g. sdist/wheel run)')
+    text = compose.read_text()
     assert 'docker.elastic.co/elasticsearch/elasticsearch:9.5.6' in text
     assert 'docker.elastic.co/kibana/kibana:9.5.6' in text
     assert 'sha256' not in text  # digests pin a single architecture

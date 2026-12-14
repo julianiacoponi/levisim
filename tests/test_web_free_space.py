@@ -289,3 +289,42 @@ def test_do_post_rejects_bad_and_oversized_content_length():
     assert invoke_post('not-an-int') == 400
     assert invoke_post('-10') == 400
     assert invoke_post(MAX_REQUEST_BODY_BYTES + 1) == 413
+
+
+def test_recorded_trace_has_the_trap_frequency_and_thermal_variance(tmp_path):
+    """The JS exact discretisation reproduces Ω_x and k_B T_eff / (m Ω²) at any sample rate."""
+    if shutil.which('node') is None:
+        pytest.skip('node is not installed')
+    shutil.copy(STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js', tmp_path / 'tweezer_physics.js')
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'check.js').write_text("""
+import * as P from './tweezer_physics.js';
+const KB = 1.380649e-23;
+const out = {};
+for (const fs of [500000, 1000000, 2000000]) {
+  let ratio = 0;
+  for (let k = 0; k < 8; k++) {
+    const r = P.simulateFreeSpaceTraceJS({}, { duration_s: 0.04, fs_Hz: fs, seed: 31 + k });
+    let v = 0; for (let i = 0; i < r.num_samples; i++) v += r.x[i] ** 2;
+    ratio += v / r.num_samples / (KB * r.trap.TeffX / (r.trap.m * r.trap.Ox ** 2)) / 8;
+  }
+  out[fs] = ratio;
+}
+const r = P.simulateFreeSpaceTraceJS({}, { duration_s: 0.1, fs_Hz: 1000000, seed: 5 });
+const est = P.estimateSpectralDensityJS(r.x, r.x, r.dt, { num_segments: 16, overlap: 0, window: 'rectangular',
+  subtract_segment_mean: false, num_segments_to_average: 16, one_sided: true });
+let im = 1; for (let i = 1; i < est.values_re.length; i++) if (est.values_re[i] > est.values_re[im]) im = i;
+out.peak_kHz = est.freq_kHz[im]; out.fx_kHz = r.trap.Ox / 2 / Math.PI / 1e3; out.df_kHz = est.df_Hz / 1e3;
+const a = P.createFreeSpaceTraceRecorder({}, { duration_s: 0.01, fs_Hz: 1000000, seed: 9 });
+const b = P.createFreeSpaceTraceRecorder({}, { duration_s: 0.01, fs_Hz: 1000000, seed: 9 });
+a.step(a.num_samples); while (!b.done) b.step(777);
+out.chunked_equal = a.x.every((v, i) => v === b.x[i]) && b.count === b.num_samples;
+console.log(JSON.stringify(out));
+""", encoding='utf-8')
+    res = subprocess.run(['node', 'check.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    for fs in ('500000', '1000000', '2000000'):
+        assert out[fs] == pytest.approx(1.0, abs=0.15), (fs, out[fs])
+    assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
+    assert out['chunked_equal']
