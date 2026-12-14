@@ -56,6 +56,7 @@ export const DEFAULT_CAVITY_PARAMS = {
   phi_sw_pi: 0.5, // standing-wave phase Φ / π (0 = antinode, 0.5 = node)
   phi2_deg: 30.0, // relative phase of 2nd tweezer (54.4°..125.6° is unstable for 2×2!)
   phi_deg_list: null, // optional per-tweezer phases [φ1, φ2, ...] (degrees)
+  tweezer_waists_um: null, // optional [wx0, wy0] (μm) for every tweezer, in place of the built-in waists
   theta_deg_list: null, // optional per-tweezer polarisation angles [θ1, θ2, ...] (degrees)
   auto_freq: false, // when true, dynamically tracks active mechanical frequencies on x-axis
   power_mW: 485.0,
@@ -483,7 +484,9 @@ export function buildCavitySystem(rawParams = {}) {
     let wdTotalRe = 0.0;
     let wdTotalIm = 0.0;
     for (let t = 0; t < numTraps; t++) {
-      const [wxUm, wyUm] = BUILTIN_WAISTS_UM[t % BUILTIN_WAISTS_UM.length];
+      const [wxUm, wyUm] = Array.isArray(p.tweezer_waists_um) && p.tweezer_waists_um.length === 2
+        ? p.tweezer_waists_um.map(Number)
+        : BUILTIN_WAISTS_UM[t % BUILTIN_WAISTS_UM.length];
       const wx0 = wxUm * UM;
       const wy0 = wyUm * UM;
       const w0 = Math.sqrt(wx0 * wy0);
@@ -703,6 +706,128 @@ export function buildCavitySystem(rawParams = {}) {
   };
 }
 
+
+/* ---------------------------------------------------------------------------
+ * Steady-state occupations: the covariance V of the quadratures solves
+ * A V + V Aᵀ + D = 0 (levisim.multiphysics.covariance.steady_state_covariance),
+ * with A the drift matrix in quadratures (x = b + b†, p = -i(b - b†)) and
+ * D = diag(γ_k (2n_k + 1) + 2Γ_rec,k) on both quadratures of each mode. Solved by
+ * Smith's doubling after a Cayley transform, which converges for any stable A.
+ * --------------------------------------------------------------------------- */
+function realMatMul(n, A, B) {
+  const C = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) {
+    const a = A[i * n + k];
+    if (a === 0) continue;
+    for (let j = 0; j < n; j++) C[i * n + j] += a * B[k * n + j];
+  }
+  return C;
+}
+function realTranspose(n, A) {
+  const T = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) T[j * n + i] = A[i * n + j];
+  return T;
+}
+function realInverse(n, A) {
+  const M = new Float64Array(n * 2 * n);
+  for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) M[i * 2 * n + j] = A[i * n + j]; M[i * 2 * n + n + i] = 1; }
+  for (let c = 0; c < n; c++) {
+    let piv = c, best = Math.abs(M[c * 2 * n + c]);
+    for (let r = c + 1; r < n; r++) { const v = Math.abs(M[r * 2 * n + c]); if (v > best) { best = v; piv = r; } }
+    if (best === 0) throw new Error('singular matrix');
+    if (piv !== c) for (let j = 0; j < 2 * n; j++) { const t = M[c * 2 * n + j]; M[c * 2 * n + j] = M[piv * 2 * n + j]; M[piv * 2 * n + j] = t; }
+    const d = M[c * 2 * n + c];
+    for (let j = 0; j < 2 * n; j++) M[c * 2 * n + j] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = M[r * 2 * n + c];
+      if (f === 0) continue;
+      for (let j = 0; j < 2 * n; j++) M[r * 2 * n + j] -= f * M[c * 2 * n + j];
+    }
+  }
+  const out = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) out[i * n + j] = M[i * 2 * n + n + j];
+  return out;
+}
+
+/** The drift matrix of `sys` in quadratures (real), and its diffusion matrix: { n, A, D } */
+export function quadratureMatrices(sys) {
+  const n = sys.numOps;
+  const A = new Float64Array(n * n);
+  // per pair: T = [[1, 1], [-i, i]], T⁻¹ = [[1/2, i/2], [1/2, -i/2]]; A_q = T A T⁻¹ (real)
+  const tR = [[1, 1], [0, 0]], tI = [[0, 0], [-1, 1]];
+  const uR = [[0.5, 0], [0.5, 0]], uI = [[0, 0.5], [0, -0.5]];
+  for (let P = 0; P < n / 2; P++) for (let Q = 0; Q < n / 2; Q++) {
+    // M = A_PQ (2x2 complex), then T M T⁻¹
+    const mR = [[0, 0], [0, 0]], mI = [[0, 0], [0, 0]];
+    for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+      mR[a][b] = sys.Dr[(2 * P + a) * n + 2 * Q + b];
+      mI[a][b] = sys.Di[(2 * P + a) * n + 2 * Q + b];
+    }
+    for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+      let re = 0;
+      for (let k = 0; k < 2; k++) for (let l = 0; l < 2; l++) {
+        // (t[a][k] m[k][l] u[l][b]).re
+        const xr = tR[a][k] * mR[k][l] - tI[a][k] * mI[k][l];
+        const xi = tR[a][k] * mI[k][l] + tI[a][k] * mR[k][l];
+        re += xr * uR[l][b] - xi * uI[l][b];
+      }
+      A[(2 * P + a) * n + 2 * Q + b] = re;
+    }
+  }
+  const D = new Float64Array(n * n);
+  for (let k = 0; k < n / 2; k++) {
+    const c0 = sys.cin[2 * k], c1 = sys.cin[2 * k + 1];
+    const dk = c0 * c0 * sys.qfac[2 * k] + c1 * c1 * sys.qfac[2 * k + 1];
+    D[(2 * k) * n + 2 * k] = dk;
+    D[(2 * k + 1) * n + 2 * k + 1] = dk;
+  }
+  return { n, A, D };
+}
+
+/** Solves A V + V Aᵀ + D = 0 for a stable real A (Smith's doubling after a Cayley transform) */
+export function solveLyapunov(n, A, D, shift) {
+  // Cayley: Ā = (A + qI)(A − qI)⁻¹ has spectral radius < 1; V = Ā V Āᵀ + 2q B D Bᵀ, B = (A − qI)⁻¹
+  const q = shift;
+  const AmQ = new Float64Array(A), ApQ = new Float64Array(A);
+  for (let i = 0; i < n; i++) { AmQ[i * n + i] -= q; ApQ[i * n + i] += q; }
+  const B = realInverse(n, AmQ);
+  let Ab = realMatMul(n, ApQ, B);
+  let V = realMatMul(n, realMatMul(n, B, D), realTranspose(n, B));
+  for (let i = 0; i < n * n; i++) V[i] *= 2 * q;
+  for (let it = 0; it < 80; it++) {
+    const AV = realMatMul(n, realMatMul(n, Ab, V), realTranspose(n, Ab));
+    let dmax = 0, vmax = 0;
+    for (let i = 0; i < n * n; i++) { V[i] += AV[i]; dmax = Math.max(dmax, Math.abs(AV[i])); vmax = Math.max(vmax, Math.abs(V[i])); }
+    Ab = realMatMul(n, Ab, Ab);
+    if (dmax <= 1e-14 * vmax) break;
+  }
+  // symmetrise
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const v = 0.5 * (V[i * n + j] + V[j * n + i]); V[i * n + j] = v; V[j * n + i] = v; }
+  return V;
+}
+
+/**
+ * Mean phonon number of every motional dimension, and the cavity's photons, in the steady state
+ * of a stable system ({ label: n }; null when unstable): n = (V_xx + V_pp)/4 − 1/2, as
+ * levisim.analysis.gaussian_states.mean_phonon_numbers.
+ */
+export function steadyStateOccupations(sys) {
+  if (!sys.isStable || sys.maxGrowthRate >= 0) return null;
+  const { n, A, D } = quadratureMatrices(sys);
+  // the shift: the geometric mean of the fastest and slowest decay rates
+  const rates = sys.eigs.map(e => Math.hypot(e.re, e.im)).filter(r => r > 0);
+  const lo = Math.max(1e-6, Math.min(...sys.eigs.map(e => Math.abs(e.re)).filter(r => r > 0)));
+  const hi = Math.max(...rates);
+  const V = solveLyapunov(n, A, D, Math.sqrt(lo * hi));
+  const out = { cavity: (V[0] + V[n + 1]) / 4 - 0.5 };
+  sys.dims.forEach((d, i) => {
+    const k = i + 1;
+    out[d.label] = (V[(2 * k) * n + 2 * k] + V[(2 * k + 1) * n + 2 * k + 1]) / 4 - 0.5;
+  });
+  return out;
+}
+
 /**
  * Computes live coherent-scattering cavity optical (S_hh, S_het) and motional
  * (S_x1x1, S_y1y1, ..., Re S_x1y1) spectra plus drift eigenvalues via exact LAM.
@@ -853,6 +978,8 @@ export function computeCavitySpectraJS(rawParams = {}) {
       dyn_angle_deg: sys.dynAngleDeg,
       cs_angle_deg: sys.csAngleDeg,
       dimensions: dimSummary,
+      // steady-state phonon numbers (Lyapunov), for 1 to 4 traps; null when unstable or larger
+      occupations: sys.numOps <= 26 ? steadyStateOccupations(sys) : null,
     },
   };
 }

@@ -41,6 +41,9 @@ export const TWO_TONE_BOOKMARKS = {
 };
 
 const CAV_X = -1.55;
+// the state of the two modes, in the sign's text and the bubble at the focus (red when unstable)
+const ENTANGLED_HEX = 0xa855f7, ENTANGLED_CSS = '#c084fc';
+const SEPARABLE_HEX = 0xf97316, SEPARABLE_CSS = '#fb923c';
 const CAV_Y = 1.88;
 const CAV_Z = 0.85;
 
@@ -188,6 +191,12 @@ export class TwoToneEntanglementScene {
       radius: 0.052, opacity: 0.72, outerColor: 0x0284c7, coreColor: 0x7dd3fc,
     });
     this.scene.add(this.blueBeam);
+    // the two tones leave the PBS together, as one purple beam, into the cavity's input mirror
+    this.combinedBeam = createBeamSegment(pbsPos, new THREE.Vector3(CAV_X - 2.98, CAV_Y, CAV_Z), {
+      radius: 0.06, opacity: 0.78, outerColor: 0x9333ea, coreColor: 0xe9d5ff,
+    });
+    this.combinedBeam.name = 'two-tone combined beam';
+    this.scene.add(this.combinedBeam);
     this.scene.add(createBeamSegment(new THREE.Vector3(CAV_X - 2.6, CAV_Y, CAV_Z), new THREE.Vector3(CAV_X + 2.6, CAV_Y, CAV_Z), {
       radius: 0.14, opacity: 0.48, outerColor: 0x9333ea, coreColor: 0xe9d5ff,
     }));
@@ -323,22 +332,25 @@ export class TwoToneEntanglementScene {
         this.squeezeMat.opacity = 0.25 + 0.35 * pulse;
         this.entGlow.color.setHex(0xff2233);
       } else if (ent) {
-        this.squeezeMat.color.setHex(0x34d399);
-        this.squeezeMat.emissive.setHex(0x10b981);
-        this.squeezeMat.opacity = 0.38;
-        this.entGlow.color.setHex(0x34d399);
+        // entangled: purple, as on the stability sign
+        this.squeezeMat.color.setHex(ENTANGLED_HEX);
+        this.squeezeMat.emissive.setHex(0x9333ea);
+        this.squeezeMat.opacity = 0.4;
+        this.entGlow.color.setHex(ENTANGLED_HEX);
       } else {
-        this.squeezeMat.color.setHex(0x94a3b8);
-        this.squeezeMat.emissive.setHex(0x475569);
-        this.squeezeMat.opacity = 0.22;
-        this.entGlow.color.setHex(0x38bdf8);
+        // stable but separable: orange
+        this.squeezeMat.color.setHex(SEPARABLE_HEX);
+        this.squeezeMat.emissive.setHex(0xea580c);
+        this.squeezeMat.opacity = 0.32;
+        this.entGlow.color.setHex(SEPARABLE_HEX);
       }
 
       if (this.warningSign) {
         const msg = stable
-          ? (ent ? `ENTANGLED · E_N = ${tel.E_N.toFixed(3)}` : `Stable · Separable (E_N = 0)`)
+          ? (ent ? `ENTANGLED · E_N = ${tel.E_N.toFixed(3)}` : `SEPARABLE · E_N = 0`)
           : `PARAMETRIC INSTABILITY (G_+ / G_− = ${this.currentParams.ratio.toFixed(2)})`;
-        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G_+ < G_−)');
+        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G_+ < G_−)',
+          { colour: ent ? ENTANGLED_CSS : SEPARABLE_CSS, big: true });
       }
     }
 

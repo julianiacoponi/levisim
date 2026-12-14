@@ -49,7 +49,7 @@ def test_stability_and_telemetry_share_one_status_window():
     # the telemetry also goes, at all times, to the screen under the warning sign
     assert 'sign.userData.setTelemetry([...readTelemetryRows(telemetryBox), ...engineRow()])' in status
     # the window repeats the warning sign's reason and advice
-    assert 'sign.userData.setWarning = (active, subtitle = \'\', tSec = 0, advice = \'\') => {' in common
+    assert 'sign.userData.setWarning = (active, subtitle = \'\', tSec = 0, advice = \'\', look = {}) => {' in common
     floating = _read('shared', 'float_window.js')
     for name in ('export function createFloatWindow(', 'export function addResizeGrip(', 'export function keepInViewport(',
                  'export function makeDraggable('):
@@ -82,7 +82,7 @@ def test_engine_badge_says_where_the_physics_runs():
 def test_warning_sign_fits_its_text_and_gives_each_lab_its_own_advice():
     bench = _read('shared', 'optics_bench.js')
     assert 'function fitText(ctx, text, x, y, maxWidth,' in bench and 'function fitLines(ctx, text, maxWidth,' in bench
-    assert "g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '') => {" in bench
+    assert "g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '', look = null) => {" in bench
     assert "ctx.fillText('CAUTION: UNSTABLE'" not in bench
     for scene in ('coherent_scattering_cavity/cavity_scene.js', 'paul_trap/paul_scene.js',
                   'magnetic_trap/magnetic_scene.js', 'two_tone_entanglement/two_tone_scene.js'):

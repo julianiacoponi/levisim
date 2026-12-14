@@ -424,7 +424,10 @@ export function createGantryBot(mats = {}) {
   for (const s of [-1, 1]) {
     eyes.push(add(trolley, new THREE.CapsuleGeometry(0.022, 0.035, 3, 8), m.ledCyan, [s * 0.075, 2.09, 0.19]));
   }
-  add(trolley, new THREE.TorusGeometry(0.045, 0.009, 4, 12, Math.PI), m.ledCyan, [0, 2.04, 0.19], [0, 0, Math.PI]);
+  const mouth = add(trolley, new THREE.TorusGeometry(0.045, 0.009, 4, 12, Math.PI), m.ledCyan, [0, 2.04, 0.19], [0, 0, Math.PI]);
+  // an 'O' for a surprised face, hidden unless state.face asks for it
+  const mouthO = add(trolley, new THREE.RingGeometry(0.016, 0.03, 12), m.ledCyan, [0, 2.035, 0.191]);
+  mouthO.visible = false;
   add(trolley, new THREE.BoxGeometry(0.3, 0.075, 0.02), m.goggle, [0, 2.09, 0.205]);
   for (const s of [-1, 1]) add(trolley, new THREE.BoxGeometry(0.03, 0.04, 0.2), m.rubber, [s * 0.235, 2.09, 0.1]);
 
@@ -463,20 +466,39 @@ export function createGantryBot(mats = {}) {
   tube(coil, helix, 0.009, m.cable, 160, 5);
 
   let blinkPhase = 0;
-  // state.lower (0 to 1) runs the hoist down to set the optic on the table and parks the trolley
-  const state = { lower: 0 };
+  // state.lower (0 to 1) runs the hoist down to set the optic on the table and parks the trolley;
+  // state.play (0 to 1) bounces the hoist on its coiled spring, and state.face (0 to 4) pulls a face:
+  // 0 a smile, 1 a wink, 2 surprise, 3 a big grin, 4 a cheeky squint
+  const state = { lower: 0, play: 0, face: 0 };
   g.userData.rotors = addRotors(g, m, { y: 2.42, len: 0.5, prop: 0.24,
     pivots: [[1.3, 0, 0.6], [1.3, 0, -0.6], [-1.3, 0, Math.PI - 0.6], [-1.3, 0, Math.PI + 0.6]] });
   return finish(g, 'Ali', 2.5, (t) => {
     const idle = 1 - state.lower;
     trolley.position.x = 0.55 * Math.sin(0.35 * t) * idle;
-    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t) * idle - 0.68 * state.lower;
+    const play = Math.min(1, Math.max(0, state.play));
+    trolley.position.x *= 1 - play;
+    // at play the hoist springs up and down on its cord, the gripper and its optic bouncing
+    const boing = Math.abs(Math.sin(3.4 * t)) * Math.exp(-0.25 * ((3.4 * t / Math.PI) % 3));
+    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t) * idle * (1 - play) - 0.68 * state.lower + play * (0.38 * boing - 0.12);
     coil.position.y = 1.9;
     coil.scale.y = 1.9 - hoist.position.y - 0.04;
     reflector.rotation.y = 4.0 * t;
     blinkPhase = t % 4.0;
     const open = blinkPhase > 3.85 ? 0.15 : 1.0;
-    for (const eye of eyes) eye.scale.y = open;
+    const face = play > 0.02 ? Math.round(state.face) % 5 : 0;
+    eyes.forEach((eye, i) => {
+      let sx = 1, sy = open;
+      if (face === 1 && i === 0) sy = 0.15;               // a wink
+      if (face === 2) { sx = 1.35; sy = 1.35 * open; }    // eyes wide
+      if (face === 3) sy = 0.4;                           // grinning, eyes screwed up
+      if (face === 4) sy = i ? 0.35 : 0.8;                // a cheeky squint
+      eye.scale.set(sx, sy, 1);
+    });
+    mouth.visible = face !== 2;
+    mouthO.visible = face === 2;
+    mouth.scale.set(face === 3 ? 1.5 : 1, face === 3 ? 1.6 : 1, 1);
+    mouth.rotation.z = Math.PI + (face === 1 ? 0.25 : face === 4 ? -0.3 : 0);
+    mouthO.scale.set(1, 1 + 0.25 * Math.sin(9 * t) * (face === 2 ? 1 : 0), 1);
   }, state);
 }
 
@@ -560,28 +582,53 @@ export function createQuadrupoleBot(mats = {}) {
   rod(head, [0.16, 0.38, -0.1], [0.22, 0.62, -0.12], 0.009, m.stainless, 6);
   const tip = add(head, new THREE.SphereGeometry(0.028, 10, 8), m.ledAmber, [0.222, 0.64, -0.12]);
 
-  // Arms: two coax cables from the plates out to BNC hands
+  // Arms: two coax cables from the plates out to BNC hands, each hung from its shoulder so that it
+  // can swing up and plug into the side of his head (state.plug)
+  const arms = [];
   for (const s of [-1, 1]) {
-    tube(g, [[s * 0.33, 1.18, 0], [s * 0.46, 1.0, 0.05], [s * 0.5, 0.78, 0.12], [s * 0.45, 0.6, 0.2]], 0.024, m.cable, 28, 6);
-    bncPlug(g, [s * 0.45, 0.6, 0.2], [s * 0.15, -1, 0.35], m);
+    const arm = new THREE.Group();
+    arm.position.set(s * 0.33, 1.18, 0);
+    g.add(arm);
+    const rel = ([x, y, z]) => [x - s * 0.33, y - 1.18, z];
+    tube(arm, [[s * 0.33, 1.18, 0], [s * 0.46, 1.0, 0.05], [s * 0.5, 0.78, 0.12], [s * 0.45, 0.6, 0.2]].map(rel), 0.024, m.cable, 28, 6);
+    bncPlug(arm, rel([s * 0.45, 0.6, 0.2]), [s * 0.15, -1, 0.35], m);
+    arm.userData.side = s;
+    arms.push(arm);
   }
 
   g.userData.rotors = addRotors(g, m, { y: 1.27, r0: 0.3, len: 0.42 });
-  const state = { rf: 0.4, show: 0 };
+  // state.plug (0 to 1) swings his arms up into his head; state.lost (0 to 1) is how far his particle
+  // has got away from him (out of the front of the trap, and back); state.sad (0 to 1) his frown
+  const state = { rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0 };
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
   return finish(g, 'Quentin', 1.9, (t) => {
     const rf = Math.min(1, Math.max(0, state.rf));
+    const plug = clamp01(state.plug), lost = clamp01(state.lost), sad = clamp01(state.sad);
     // secular motion: a slow ellipse; micromotion: a fast jiggle that grows with the drive
     const jig = 0.006 + 0.016 * rf;
     bead.position.set(0.045 * Math.sin(1.9 * t) + jig * Math.sin(53 * t), 0.75 + 0.03 * Math.sin(1.3 * t + 0.7),
       0.035 * Math.cos(1.6 * t) + jig * Math.cos(53 * t + 0.4));
+    // lost: out between the rods and away in front of him, wandering, then back home
+    bead.position.x += lost * (0.42 + 0.06 * Math.sin(2.3 * t));
+    bead.position.y += lost * (0.22 + 0.05 * Math.sin(3.1 * t));
+    bead.position.z += lost * 0.55;
     halo.position.copy(bead.position);
     bead.material.emissiveIntensity = 3.2 + 6.0 * state.show + 1.2 * rf;
     gold.emissiveIntensity = 0.06 + 0.3 * rf * (0.75 + 0.25 * Math.sin(12 * t));
-    smile.scale.set(1, 0.6 + 0.9 * rf, 1);
+    smile.scale.set(1, (0.6 + 0.9 * rf) * (1 - 2 * sad), 1);
+    smile.position.y = 0.16 - 0.02 * sad;
     dial.rotation.y = -2.2 + 3.6 * rf;
-    head.rotation.y = 0.18 * Math.sin(0.6 * t);
+    head.rotation.y = 0.18 * Math.sin(0.6 * t) * (1 - sad);
+    head.rotation.x = 0.28 * sad;
+    head.rotation.z = 0.1 * sad;
     const blink = (t % 3.9) < 0.13 ? 0.15 : 1;
-    for (const e of eyes) e.scale.set(1, blink, 1);
+    for (const e of eyes) e.scale.set(1, blink * (1 - 0.45 * sad), 1);
+    // the arms: up and round to the sides of his head (the cable gathers up, so the arm shortens)
+    const k = plug * plug * (3 - 2 * plug);
+    for (const arm of arms) {
+      arm.rotation.z = arm.userData.side * 2.84 * k;
+      arm.scale.setScalar(1 - 0.46 * k);
+    }
     tip.material.emissiveIntensity = (t % 1.6) < 0.2 ? 4 : 0.3;
   }, state);
 }
@@ -733,7 +780,8 @@ export function createSpiderBot(mats = {}) {
   g.userData.levitation = levRig;
 
   // state.walk (0 to 1) is the stride; at 0 Magnus stands on all six screws
-  const state = { walk: 1, field: 0.6, lev: 0, levReach: 0 };
+  // state.splay (0 to 1) sticks his legs straight out of his body, as he does before a hover
+  const state = { walk: 1, field: 0.6, lev: 0, levReach: 0, splay: 0 };
   g.userData.bead = bead;
   const pt = new THREE.Vector3(), ahead = new THREE.Vector3();
   return finish(g, 'Magnus', 1.9, (t) => {
@@ -743,7 +791,7 @@ export function createSpiderBot(mats = {}) {
       const inA = i === 0 || i === 2 || i === 4;
       const swing = inA ? sA : -sA;
       leg.rotation.y = leg.userData.yaw + 0.12 * state.walk * Math.cos(w * t) * (inA ? 1 : -1);
-      leg.rotation.z = 0.2 * Math.max(0, swing);
+      leg.rotation.z = 0.2 * Math.max(0, swing) + 0.75 * Math.min(1, Math.max(0, state.splay));
     });
     rig.position.y = 0.015 * Math.abs(sA);
     // the bead bobs in its trap, the field lines pulse, the filings run from north to south
@@ -806,6 +854,7 @@ export function createTwinToneBot(mats = {}) {
     add(g, new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), m.stainless, [s * 0.375, 0.22, 0], [0, 0, Math.PI / 2]);
   }
   add(g, new THREE.BoxGeometry(0.56, 0.14, 0.3), m.anodized, [0, 0.28, 0]);
+  const nLower = g.children.length;   // the wheels and the axle housing; the rest turns as the top half
 
   // The shared lab coat, a split red/blue belt, and the entanglement display on the chest
   const coatProfile = [[0, 0.32], [0.34, 0.32], [0.35, 0.38], [0.32, 0.84], [0.2, 0.93], [0, 0.94]]
@@ -927,8 +976,13 @@ export function createTwinToneBot(mats = {}) {
     beams.push(beam);
   }
 
+  // the top half (coat, heads, cavity) on a turntable of its own: state.spin (radians) turns it
+  const upper = new THREE.Group();
+  upper.name = 'top-half';
+  for (const c of g.children.slice(nLower)) upper.add(c);
+  g.add(upper);
   // (no rotors: they travel by quantum jumps: see ux/robot.js)
-  const state = { beams: 0, entangle: 0.15 };
+  const state = { beams: 0, entangle: 0.15, spin: 0 };
   // each head answers to its own name when the pointer is over it (ux/robot.js)
   g.userData.heads = [
     { name: 'Anti', object: antiHead, colour: '#ff5a64', note: 'the red one: red-detuned, anti-Stokes, cools (and freezes)' },
@@ -979,6 +1033,7 @@ export function createTwinToneBot(mats = {}) {
     redBeam.opacity = blueBeam.opacity = Math.min(1, state.beams * 1.5);
     for (const beam of beams) beam.visible = state.beams > 0.02;
     bar.scale.x = Math.max(0.02, Math.min(1, state.entangle));
+    upper.rotation.y = state.spin;
   }, state);
 }
 
@@ -1088,11 +1143,13 @@ export function createNightOwlBot(mats = {}) {
 
   // state.flap (0 to 1) beats the wings; state.spread (0 to 1) holds them out, as an owl glides
   // (no rotors: an owl flies on its wings)
-  const state = { flap: 0, spread: 0, turn: 0, phase: 0, core: 0 };
+  // state.beat is the wingbeat's angular frequency (rad/s) and state.lift (0 to 1) how high a beat
+  // lifts the wings, for a slow, showy flap
+  const state = { flap: 0, spread: 0, turn: 0, phase: 0, core: 0, beat: 9, lift: 0 };
   return finish(g, 'Nyx', 1.65, (t) => {
     head.rotation.y = state.turn + 0.18 * Math.sin(0.45 * t);
     head.rotation.z = 0.06 * Math.sin(0.7 * t + 1);
-    const beat = state.flap * 0.9 * (0.5 + 0.5 * Math.sin(9 * t));
+    const beat = state.flap * (0.9 + 0.75 * Math.min(1, Math.max(0, state.lift))) * (0.5 + 0.5 * Math.sin((state.beat || 9) * t));
     const spread = 1.25 * Math.min(1, Math.max(0, state.spread));
     wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (Math.max(beat, spread) + 0.04 * Math.sin(1.3 * t)); });
     gratings.forEach((gr, i) => { gr.rotation.x = Math.PI * state.phase * (i ? 1 : -1); });

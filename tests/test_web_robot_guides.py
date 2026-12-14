@@ -358,8 +358,10 @@ def test_shelf_holds_the_six_robots_at_a_stated_cost(placement_dir):
     scales = sorted(slot['scale'] for slot in res['slots'].values())
     assert scales[0] > 0.4 and scales[2] > 0.9, scales
     # the cost of the dock with its robots, in every lab: about 31k triangles in about 310 meshes
-    # (the rotor rigs are kept apart, as they move; they are hidden while the robots stand on the dock)
-    assert res['triangles'] < 33000 and res['drawCalls'] < 320, res
+    # (the rotor rigs are kept apart, as they move; they are hidden while the robots stand on the dock;
+    # the parts that move in the character select's shows, Ali's faces, Quentin's arms and the twins'
+    # top half, are kept apart too)
+    assert res['triangles'] < 33100 and res['drawCalls'] < 330, res
 
 
 def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement_dir):
@@ -595,14 +597,15 @@ def test_robots_go_by_their_new_names_everywhere():
 
 def test_robots_stand_bigger_on_their_benches():
     """The first spot of every robot is at least as big as before; all but Ali (whose gantry spans
-    most of the crowded cavity bench) are bigger, and Freida, who lands at the front of her table
-    where the room is for her at 0.7 of her size only"""
+    most of the crowded cavity bench) are bigger, and Freida, who stands on the right of her table at
+    0.84 of her size (the front of the table, where she stood at 0.7, is her fallback)"""
     before = {'free_space_tweezer': 1, 'coherent_scattering_cavity': 0.5, 'paul_trap': 1, 'magnetic_trap': 0.85,
               'two_tone_entanglement': 1, 'dark_focus_tweezer': 1}
     content = _script_summary()
     for lab, g in content.items():
         if lab == 'free_space_tweezer':
-            assert all(sp['z'] > 3.5 for sp in g['spots']) and g['spots'][0]['scale'] >= 0.7, g['spots']   # the front
+            # a size up on the right of the table, with the front of the table (0.7) as the fallbacks
+            assert g['spots'][0]['scale'] >= 0.84 and all(sp['z'] > 3.5 for sp in g['spots'][1:]), g['spots']
             continue
         scale = g['spots'][0]['scale']
         assert scale >= before[lab], lab
@@ -958,7 +961,8 @@ def test_ali_stands_as_tall_as_the_cavity_optics():
     out.cube = top;
     """)
     assert out['cube'] > 1.5, out
-    assert abs(out['ali'] - out['cube']) < 0.12 * out['cube'], out
+    # a head taller than the cube: the robots stand a size up on the table, to read well from the bench
+    assert out['cube'] < out['ali'] < 1.4 * out['cube'], out
 
 
 def test_bubble_has_a_close_box_and_the_robot_brings_it_back():

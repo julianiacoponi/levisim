@@ -186,8 +186,8 @@ def test_landing_page_counts_six_labs():
     assert 'six different ways' in page and 'content="Six interactive 3D laboratories' in page
     assert not re.search(r'\b[Ff]ive\b', page)
     assert 'grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))' in page and 'max-width: 1180px' in page
-    # the brand logo and favicons kept from main
-    for asset in ('./brand/levisim_logo_dark.svg', './brand/levisim_logo_light.svg', './favicon.ico', './favicon.svg'):
+    # the labs' own logo (levilabs, in the spectrum of the six labs) and its favicons
+    for asset in ('./brand/levilabs_logo_dark.svg', './brand/levilabs_logo_light.svg', './brand/levilabs_favicon.ico', './brand/levilabs_favicon.svg'):
         assert asset in page
 
 
