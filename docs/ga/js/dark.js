@@ -159,6 +159,7 @@
     classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.45 }, { colour: 'magnetic', alpha: 0.5 }],
     classify: function (th, wt) { var A = analyse(th * Math.PI, wt, 0.04); return A.held === 'centre' ? 0 : A.held === 'ring' ? 1 : 2; } });
   if (side) scene.also = [side];
+  scene.reset = function () { bead.x = 0.02; bead.z = 0.1; trail.length = 0; };
   var showTheta = GA.bind('dark-theta', function (v) { state.theta = v * Math.PI; clearPreset(); sync(); });
   var showWeight = GA.bind('dark-weight', function (v) { state.weight = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('dark-presets', 'dark-preset-note', function (d) { state.theta = +d.theta * Math.PI; state.weight = +d.weight; sync(); });

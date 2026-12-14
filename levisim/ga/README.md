@@ -10,13 +10,13 @@ already has. It is optional: `pip install "levisim[ga]"`. Nothing else in levisi
 | | Scene | Module | Checked against |
 |---|---|---|---|
 | 1 | Anatomy of a tweezer focus | `tweezer_focus` | `FocussingOptics` (E, H and S to 15 digits) |
-| 2 | Coherent scattering into a cavity | `coherent_scattering` | `scattering_amplitude`, the Larmor power |
-| 3 | A directional noise bath | `directional_noise` | `SpectralDensityTheory` (S_xx, S_yy, S_xy, Q_xy) |
-| 4 | The bright mode of an array | `array_modes` | eigenvalues of `MultiTrap.drift_matrix` (to 1e-12 kHz) |
-| 5 | The dark focus | `dark_focus` | `DarkFocusTweezer.normalized_intensity` |
-| 6 | The Paul trap | `paul_trap` | `PaulTrap.force`, `mathieu_characteristic_exponent` |
-| 7 | Diamagnetic levitation | `diamagnetic` | `MagneticTrap` force, energy and stiffness |
-| 8 | Four traps, one grammar | (the four above) | levisim's frequencies for each trap |
+| 2 | The dark focus | `dark_focus` | `DarkFocusTweezer.normalized_intensity` |
+| 3 | The Paul trap | `paul_trap` | `PaulTrap.force`, `mathieu_characteristic_exponent` |
+| 4 | Diamagnetic levitation | `diamagnetic` | `MagneticTrap` force, energy and stiffness |
+| 5 | Four traps, one grammar | (the four above) | levisim's frequencies for each trap |
+| 6 | Coherent scattering into a cavity | `coherent_scattering` | `scattering_amplitude`, the Larmor power |
+| 7 | A directional noise bath | `directional_noise` | `SpectralDensityTheory` (S_xx, S_yy, S_xy, Q_xy) |
+| 8 | The bright mode of an array | `array_modes` | eigenvalues of `MultiTrap.drift_matrix` (to 1e-12 kHz) |
 | 9 | Optical binding | `optical_binding` | `interactions.optical_binding.dipole_field` |
 | 10 | Libration and rotation | `libration` | `optical_torque`, `Trap.Ωθ` |
 
@@ -247,6 +247,9 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
 - **Working points.** The tweezer, dark focus, Paul trap and diamagnetic trap each have a map of
   their two deciding settings, coloured by the verdict, which sets both when tapped, and a plot of
   the criterion itself (margins, lowest wall, Floquet growth rate, field at the resting point).
+  The scattering scene has one for PRR 5: trap position against detuning, coloured by the sense of
+  the x mode's rotation, with the cancellation line between (exported from levisim on a 51 × 51 grid).
+  The diamagnetic map is gradient against feedback gain or gas pressure.
 - **Stability.** The dark focus is tested for a minimum of light at its centre and for a wall of
   at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap by the sign of χ and by whether
   the field at the resting point, 2b′ × sag, is within what permanent magnets give (taken as 1.4 T);

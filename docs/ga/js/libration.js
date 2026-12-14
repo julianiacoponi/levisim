@@ -94,6 +94,7 @@
   }
   var scene = { canvas: canvas, state: state, draw: draw };
   var showEps = GA.bind('libration-eps', function (v) { state.eps = v; clearPreset(); sync(); });
+  scene.reset = function () { body.th = 0.7; body.w = 0; };
   var showDamp = GA.bind('libration-damp', function (v) { state.damp = v; sync(); });
   var clearPreset = GA.presets('libration-presets', 'libration-preset-note', function (d) { state.eps = +d.eps; sync(); });
   function sync() {
