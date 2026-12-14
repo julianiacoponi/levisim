@@ -1,5 +1,5 @@
 """
-PR 3 regression and unit tests (`refactor/v1-debloat-api-and-perf`, closes #145):
+Regression and unit tests for package de-bloat, lazy API, vectorised solvers, and toy/physical parameter round-trips:
 - Lazy PEP-562 top-level import latency, zero heavy eager imports, curated exports, no cycles
 - Strict unknown-kwarg TypeError validation across all 10 **kwargs constructors
 - Polite logging defaults & opt-in configure_logging(level=..., file=..., json=...)
@@ -172,15 +172,15 @@ def test_display_gif_renders_valid_gif_image():
 
 
 def test_configure_logging_json_and_file(tmp_path):
-    log_path = tmp_path / 'pr3_test.jsonl'
+    log_path = tmp_path / 'structured_test.jsonl'
     try:
         cfg = configure_logging(level='WARNING', file=log_path, json=True)
         assert cfg['level'] == 'WARNING'
         assert cfg['file'] == log_path
         assert current_log_file() == log_path
-        logger.info('pr3-structured-entry')
+        logger.info('structured-test-entry')
         content = log_path.read_text(encoding='utf-8')
-        assert 'pr3-structured-entry' in content
+        assert 'structured-test-entry' in content
     finally:
         configure_logging(level='WARNING', file=None)
 

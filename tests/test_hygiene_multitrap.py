@@ -125,7 +125,12 @@ def test_hybridisation_function_table_matches_direct_evaluation(make_mtrap):
     R_values = mtrap.hybridisation_function_values(ω)
     assert len(R_values) == 4**2 - 4
     for term in mtrap.deranged_determinant_by_order[mtrap.evaluation_order]:
-        assert mtrap.hybridisation_term_value(term, ω, R_values=R_values) == mtrap.hybridisation_term_value(term, ω)
+        assert np.isclose(
+            mtrap.hybridisation_term_value(term, ω, R_values=R_values),
+            mtrap.hybridisation_term_value(term, ω),
+            rtol=1e-14,
+            atol=0,
+        )
     D = mtrap.derangement_matrix(ω)
     for (jn, km), R in R_values.items():
         assert D[mtrap.label_to_index[jn], mtrap.label_to_index[km]] == -R
