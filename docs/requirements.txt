@@ -12,7 +12,6 @@ plotly>=5.0
 numpy
 scipy
 matplotlib
-sympy
 loguru
 tqdm
 # the compiled kernels (levisim.simulation.backends.numba_*) import numba at module level, and autosummary
