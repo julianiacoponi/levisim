@@ -34,8 +34,8 @@ SCENES = {
     'magnetic': ('diamagnetic_levitation', 'diamagnetic-levitation', 3.0), 'traps': ('four_traps', 'four-traps', 2.0),
     'binding': ('optical_binding', 'optical-binding', 12.0), 'libration': ('libration', 'libration', 2.0),
 }
-# the order of the page's menu: traps, then the scenes from the author's papers, then the rest
-SCENES = {key: SCENES[key] for key in ('focus', 'dark', 'paul', 'magnetic', 'traps', 'scatter', 'noise', 'array', 'binding', 'libration')}
+# the order of the page's menu: traps, then the two cavity scenes, then forces and motions
+SCENES = {key: SCENES[key] for key in ('focus', 'dark', 'paul', 'magnetic', 'traps', 'scatter', 'array', 'noise', 'binding', 'libration')}
 NAMES = {key: value[0] for key, value in SCENES.items()}
 
 

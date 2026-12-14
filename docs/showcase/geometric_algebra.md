@@ -11,7 +11,7 @@ against the vector-calculus code in the rest of the package. It is optional:
 `pip install "levisim[ga]"`.
 
 <a href="../ga/index.html"><strong>Open the interactive page</strong></a>: ten live scenes, one at
-a time from a menu (traps first, then the scenes from the author's papers, then the rest), in a day or a night theme, each with sliders, presets from the published
+a time from a menu (traps first, then the two cavity scenes, then forces and motions), in a day or a night theme, each with sliders, presets from the published
 experiments that levisim reproduces, a short explanation and the lines of `levisim.ga` behind it.
 
 | | Scene | Module of `levisim.ga` | Paper |
@@ -22,8 +22,8 @@ experiments that levisim reproduces, a short explanation and the lines of `levis
 | 4 | Diamagnetic levitation | `diamagnetic` | Slezak et al. (2018) |
 | 5 | Four traps, one grammar | | |
 | 6 | Coherent scattering into a cavity | `coherent_scattering` | PRR 5, 013013 (2023) |
-| 7 | A directional noise bath | `directional_noise` | PRR 6, 013129 (2024) |
-| 8 | The bright mode of an array | `array_modes` | PRR 8, 033286 (2026) |
+| 7 | The bright mode of an array | `array_modes` | PRR 8, 033286 (2026) |
+| 8 | A directional noise bath | `directional_noise` | PRR 6, 013129 (2024) |
 | 9 | Optical binding | `optical_binding` | Rieser et al. (2022), Reisenbauer et al. (2024) |
 | 10 | Libration and rotation | `libration` | Hoang et al. (2016), Reimann et al. (2018), van der Laan et al. (2021) |
 

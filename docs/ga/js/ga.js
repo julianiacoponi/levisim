@@ -147,19 +147,7 @@
     // with the system's reduced-motion setting the scenes start paused; Play still starts them
     scene.name = name; scene.visible = true; scene.playing = true; scene.clock = 0;
     GA.scenes[name] = scene; GA.order.push(name);
-    if ('IntersectionObserver' in window && !window.GA_FILM) {
-      scene.visible = false;
-      // a scene plays while it is on screen and rests while it is not; scrolling back to it starts it again
-      // (a scene may draw on further canvases, listed in scene.also: it is on screen while any of them is)
-      var targets = [scene.canvas].concat(scene.also || []), seen = targets.map(function () { return false; });
-      var watcher = new IntersectionObserver(function (entries) {
-        entries.forEach(function (entry) { seen[targets.indexOf(entry.target)] = entry.isIntersecting; });
-        var on = seen.some(function (v) { return v; });
-        if (on && !scene.visible) GA.toggle(scene, true);
-        scene.visible = on;
-      }, { rootMargin: '0px' });
-      targets.forEach(function (target) { watcher.observe(target); });
-    }
+    // a scene keeps playing whether or not it is on screen; only the scene that is shown is drawn
     if ('ResizeObserver' in window) { var sizes = new ResizeObserver(function () { scene.dirty = true; }); [scene.canvas].concat(scene.also || []).forEach(function (target) { sizes.observe(target); }); }
     // the play / pause symbol in the top right corner of the canvas is a button
     scene.canvas.addEventListener('pointerdown', function (ev) {
@@ -212,7 +200,7 @@
     GA.order.forEach(function (name) {
       var s = GA.scenes[name];
       if (s.always) s.always();
-      if (!s.visible || !s.canvas.offsetParent) return;      // off screen, or its scene is not the one shown
+      if (!s.canvas.offsetParent) return;      // its scene is not the one shown
       var moving = s.playing;
       if (moving) s.clock += dt;
       if (moving || s.dirty) { s.dirty = false; s.draw(s.clock, moving ? dt : 0); drawPlayIcon(s); }
@@ -361,14 +349,7 @@
       if (snapped !== +el.value) onInput(+snapped.toFixed(6));
     };
     sweeps.push(sweep);
-    // a sweep stops when all of its sliders have left the screen, and stays stopped on return
-    var seen = inputs.map(function () { return true; });
-    if ('IntersectionObserver' in window) inputs.forEach(function (el, index) {
-      new IntersectionObserver(function (entries) {
-        seen[index] = entries[entries.length - 1].isIntersecting;
-        if (sweep.playing && !seen.some(Boolean)) { sweep.playing = false; sweep.value = null; show(); }
-      }).observe(el);
-    });
+    // a sweep keeps going when its sliders leave the screen or are folded away
     inputs.forEach(function (el) {
       el.addEventListener('input', function () { sweep.playing = false; sweep.value = null; show(); onInput(+el.value); });   // a hand on the slider stops the sweep
       var button = document.createElement('button');
