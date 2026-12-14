@@ -66,6 +66,15 @@ Approximations:
 The traps (for the tweezers and their foci) are given with ``OpticalBinding(traps=[...])`` or are
 attached by the host: `MultiTrap(interactions=[...])`, `MultiParticleFreeSpaceSimulation` and the
 nonlinear `CavitySimulation` call `attach_traps` with their own traps.
+
+References:
+- J. D. Jackson, *Classical Electrodynamics*, 3rd ed. (Wiley, 1999), Ch. 9 §9.2, Eq. (9.18);
+  L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (2012), Ch. 2 §2.10 (dyadic Green's
+  function & electric dipole radiation field).
+- K. Dholakia & P. Zemánek, *Rev. Mod. Phys.* **82**, 1767 (2010) (optical binding review).
+- J. Rieser et al., *Science* **377**, 987 (2022); M. Reisenbauer et al., *Nat. Phys.* **20**,
+  1629–1635 (2024); H. Rudolph, U. Delić, K. Hornberger & B. A. Stickler, *Phys. Rev. Lett.*
+  **133**, 233603 (2024) & *Phys. Rev. A* **110**, 063507 (2024) (non-reciprocal optical binding).
 """
 
 import numpy as np

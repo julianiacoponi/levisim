@@ -12,7 +12,10 @@ surrounded by a bright optical barrier in all directions:
   *Trapping Microparticles in a Structured Dark Focus*,
   Phys. Rev. Lett. **131**, 163601 (2023), doi:10.1103/PhysRevLett.131.163601.
 - B. Melo, I. Brandão, B. P. da Silva, R. Rodrigues, A. Z. Khoury, and
-  T. Guerreiro, Phys. Rev. Applied **14**, 034069 (2020).
+  T. Guerreiro, *Optical Trapping in a Dark Focus*,
+  Phys. Rev. Applied **14**, 034069 (2020).
+- B. E. A. Saleh and M. C. Teich, *Fundamentals of Photonics*, Ch. 3;
+  A. E. Siegman, *Lasers* (1986), Ch. 16–17 (Gaussian & Laguerre-Gauss modes).
 
 ``DarkFocusTweezer`` subclasses :class:`~levisim.physics.fields.base.ForceElement`
 so it can be composed directly inside a :class:`~levisim.physics.trap.Trap`
@@ -190,9 +193,8 @@ class DarkFocusTweezer(ForceElement):
     # ------------------------------------------------------------------
     # Particle coupling & ForceElement interface
     # ------------------------------------------------------------------
-    @staticmethod
-    def _particle_radius_and_index(particle) -> tuple[float, float]:
-        """Extracts ``(radius [m], refractive_index n_p)`` from a ``Bead``/``Particle``."""
+    def _particle_radius_and_index(self, particle) -> tuple[float, float]:
+        """Extracts ``(radius [m], refractive_index n_p)`` from a ``Bead``/``Particle`` at ``self.λ``."""
         if hasattr(particle, 'r'):
             R = float(particle.r)
         elif hasattr(particle, 'radius'):
@@ -202,13 +204,35 @@ class DarkFocusTweezer(ForceElement):
 
         if hasattr(particle, 'n_particle'):
             n_p = float(particle.n_particle)
-        elif hasattr(particle, 'εr'):
-            eps = float(np.real(particle.εr))
-            n_p = float(np.sqrt(max(eps, 1.0)))
-        elif hasattr(particle, 'n'):
-            n_p = float(np.real(particle.n))
         else:
-            raise AttributeError('particle must define `εr`, `n_particle`, or `n`')
+            material = getattr(particle, 'material', None)
+            if material is not None and getattr(material, 'has_permittivity', False):
+                eps_val = material.εr(self.λ)
+            elif hasattr(particle, 'εr'):
+                eps_val = particle.εr
+            elif hasattr(particle, 'n'):
+                n_val = particle.n
+                if np.ndim(n_val) != 0:
+                    raise ValueError(
+                        'DarkFocusTweezer requires an isotropic scalar refractive index; '
+                        f'got non-scalar particle.n of shape {np.shape(n_val)}'
+                    )
+                return R, float(np.real(n_val))
+            else:
+                raise AttributeError('particle must define `εr`, `n_particle`, or `n`')
+
+            if np.ndim(eps_val) != 0:
+                from levisim.physics.material import _is_isotropic
+                eps_arr = np.asarray(eps_val)
+                if eps_arr.shape == (3, 3) and _is_isotropic(eps_arr):
+                    eps_val = eps_arr[0, 0]
+                else:
+                    raise ValueError(
+                        'DarkFocusTweezer requires an isotropic scalar permittivity; '
+                        f'got anisotropic tensor εr of shape {eps_arr.shape}'
+                    )
+            eps = float(np.real(eps_val))
+            n_p = float(np.sqrt(max(eps, 1.0)))
         return R, n_p
 
     def refractive_index_ratio(self, particle) -> float:
@@ -287,15 +311,27 @@ class DarkFocusTweezer(ForceElement):
     # ------------------------------------------------------------------
     def quartic_coefficients(self, particle) -> tuple[float, float, float]:
         """
-        Returns ``(k_z [N/m], k_ρz [N/m³], k_ρ [N/m³])`` from Eq. (2) of
-        Almeida et al. (2023): ``V(ρ, z) ≈ (k_z/2) z² − k_ρz ρ²z² + (k_ρ/4) ρ⁴``.
+        Returns ``(k_z [N/m], k_ρz [N/m³], k_ρ [N/m³])`` from the exact Taylor
+        expansion of ``V(ρ, z)`` at the origin, matching
+        ``(k_z/2) z² − k_ρz ρ²z² + (k_ρ/4) ρ⁴`` (Eq. (2) of Almeida et al., 2023).
+
+        At the ideal dark focus (``θ = π``, ``gauss_weight = 0.5``), lower-order
+        terms vanish and ``k_z = 4 V_scale / zR²``, ``k_ρz = 8 V_scale / (w0² zR²)``
+        (including the Gaussian-envelope cross term), ``k_ρ = 8 V_scale / w0⁴``.
+        For general ``(θ, gauss_weight)``, returns the exact origin derivatives
+        ``(∂²V/∂z², −¼ ∂⁴V/(∂ρ²∂z²), (1/6) ∂⁴V/∂ρ⁴)``; note that lower-order
+        terms ``V(0,0)``, ``(∂V/∂z) z`` (when ``sin θ ≠ 0``), and ``(k_ρ2/2) ρ²``
+        are also nonzero away from ``(π, 0.5)``.
         """
         V_scale = self.potential_scale(particle)
         if V_scale <= 0:
             return 0.0, 0.0, 0.0
-        kz = 4.0 * V_scale / (self.zR ** 2)
-        krz = 4.0 * V_scale / ((self.w0 ** 2) * (self.zR ** 2))
-        kr = 8.0 * V_scale / (self.w0 ** 4)
+        wg = self.wg
+        wlg = self.wlg
+        c_th = float(np.cos(self.θ))
+        kz = -2.0 * (1.0 + 6.0 * wg * wlg * c_th) * V_scale / (self.zR ** 2)
+        krz = -(4.0 + 8.0 * (wlg ** 2) + 32.0 * wg * wlg * c_th) * V_scale / ((self.w0 ** 2) * (self.zR ** 2))
+        kr = 4.0 * (2.0 + 12.0 * (wlg ** 2) + 12.0 * wg * wlg * c_th) * V_scale / (self.w0 ** 4)
         return float(kz), float(krz), float(kr)
 
     @staticmethod
@@ -328,7 +364,9 @@ class DarkFocusTweezer(ForceElement):
     ) -> dict:
         """
         Computes bottle profiles, barrier depths, exact 1D equilibrium Boltzmann
-        PDFs (including radial excess kurtosis), and overdamped position PSDs.
+        PDFs (including radial excess kurtosis), and one-sided overdamped position
+        PSDs ``G_xx(f) = D / [π² (f² + f_c²)]`` (note: one-sided, twice the
+        two-sided PSD convention used elsewhere in ``levisim``).
 
         Parameters
         ----------

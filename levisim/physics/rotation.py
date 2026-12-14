@@ -46,6 +46,17 @@ noise (`Tweezer.noise`, (2, 1, 7)·ħ k⁵ ‖α‖² E0²/(60π ε0)). In the p
 rotation about axis i (j, k the other two) it is ħ k³ (α_j - α_k)² (‖E_j‖² + ‖E_k‖²)/(12π ε0),
 which is the rotational recoil heating of Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)
 (their ξ_q = S_τ,q·θ_zpf²/ħ², with the photon scattering rate γsc ε² χ² written as k³‖α‖²E0²/(12π ε0 ħ)).
+
+References:
+- H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (Addison-Wesley, 2002),
+  Ch. 4 (rigid-body kinematics & quaternions) and Ch. 5 (inertia tensor & Euler's equations).
+- B. A. Stickler, K. Hornberger & M. S. Kim, *Nat. Rev. Phys.* **3**, 589–597 (2021) (quantum
+  rotations of nanoparticles).
+- P. C. Chaumet & A. Rahmani, *Opt. Express* **17**, 2224–2234 (2009) (optical dipole torque).
+- T. M. Hoang et al., *Phys. Rev. Lett.* **117**, 123604 (2016); R. Reimann et al., *Phys. Rev.
+  Lett.* **121**, 033602 (2018); M. Rashid et al., *Phys. Rev. Lett.* **121**, 253601 (2018);
+  F. van der Laan et al., *Phys. Rev. Lett.* **127**, 123605 (2021); M. Kamba, R. Shimizu &
+  K. Aikawa, *Nat. Commun.* **14**, 7943 (2023) (levitated libration & rotation).
 """
 
 import numpy as np
@@ -174,8 +185,9 @@ def optical_torque(α_lab, E, k=None):
 
         τ = ½ Re(p* × E) - k³/(12π ε0) Im(p* × p)
 
-    The second term, the recoil of the angular momentum the dipole radiates, needs the wavenumber k
-    [1/m]; with k=None only the first is returned (the torque of the incident field alone).
+    The second term, the recoil of the angular momentum the dipole radiates (Chaumet & Rahmani,
+    *Opt. Express* **17**, 2224–2234 (2009), Eq. (5)), needs the wavenumber k [1/m]; with k=None
+    only the first is returned (the torque of the incident field alone).
     [N·m]
     """
     E = np.asarray(E, dtype=complex)
@@ -221,7 +233,7 @@ def recoil_torque_noise(α_lab, E, k):
 
         S_τ = ħ k³/(12π ε0) · Re(M M†),   M_il = ε_ijk α_jl E_k + ε_ijl p_j,   p = α E
 
-    Re α is used for the scattering amplitudes, as `Tweezer.noise` does.
+    The full complex α_lab is used for the scattering amplitudes, matching `Tweezer.noise`.
     [N²·m²/Hz]
     """
     α = np.asarray(α_lab, dtype=complex)

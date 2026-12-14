@@ -12,8 +12,9 @@ field E_in = [𝟙 + L(ε - 𝟙)]⁻¹ E0, so its polarisability is ::
 
     α = ε0 V (ε - 𝟙) [𝟙 + L (ε - 𝟙)]⁻¹,   L = diag(L_x, L_y, L_z),   L_x + L_y + L_z = 1
 
-(Bohren and Huffman, Absorption and Scattering of Light by Small Particles (Wiley, 1983), §5.3;
-Landau and Lifshitz, Electrodynamics of Continuous Media, §4), with depolarisation factors ::
+(Bohren and Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley, 1983), Ch. 5 §5.1–5.3;
+Landau and Lifshitz, *Electrodynamics of Continuous Media*, Vol. 8, 2nd ed. (Pergamon, 1984), Ch. II §4 & §8;
+rigid-body inertia tensors: H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (2002), Ch. 5), with depolarisation factors ::
 
     L_i = (a_x a_y a_z / 2) ∫₀^∞ ds / [(s + a_i²) √((s + a_x²)(s + a_y²)(s + a_z²))]
         = (a_x a_y a_z / 3) R_D(a_j², a_k², a_i²)                         (Carlson's integral)
@@ -437,11 +438,12 @@ class Ellipsoid(_Shape):
     def effective_polarisability_along(self, direction, k):
         """
         ê·α_eff·ê (`Particle.effective_polarisability_along`); for a sphere of an isotropic material
-        the scalar of `Sphere.effective_polarisability_along`
+        the scalar of `Sphere.effective_polarisability_along` (evaluated at λ = 2π/k when dispersive)
         [complex Fm²]
         """
         if self.has_scalar_polarisability:
-            α = self.α
+            λ = self._wavelength_for_k(k)
+            α = self.α if λ is None else Sphere._clausius_mossotti(self.V, self.material.εr(λ))
             return α / (1 - 1j * (k**3 / (6*π*ε0)) * α)
         return super().effective_polarisability_along(direction, k)
 
