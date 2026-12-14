@@ -291,6 +291,7 @@ def export_array():
     assert np.allclose(three[0] * c * c + three[2] * s * s + (2 * three[1] - three[0] - three[2]) * s * c, np.real(check), rtol=1e-9)
     # the page solves arrays with particles removed itself (array_modes.output_spectrum in JavaScript), for which it needs Γ and T
     payload.update(gamma_kHz=float(Γ[0] / kHz), temperature_K=float(DEFAULT_gas_kwargs['T']))
+    payload.update(cavity_length_mm=float(mtrap.cavity.L * 1e3), cavity_waist_um=float(mtrap.cavity.waist * 1e6), wavelength_nm=float(mtrap.cavity.λ * 1e9))
     payload.update(g_kHz=float(g[0] / kHz), delta_kHz=float(Δ / kHz), kappa_kHz=float(κ / kHz), spacing_kHz=prr8.SPACING,
                    theta_hom_default_deg=float(np.degrees(DEFAULT_cavity_kwargs['θhom'])))
     write('array.js', 'GA_ARRAY', payload)

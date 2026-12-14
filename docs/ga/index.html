@@ -394,7 +394,8 @@ circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bive
     <p>On the spectrum, the blue ticks are the bare frequencies and the dots along the bottom are the modes. Tap it to pick the mode nearest a frequency. Slide N down with the bright mode selected and it climbs back into the comb. Slide it up and the light&rsquo;s pull keeps growing until the bright mode reaches zero frequency: past N = 12 for the comb the array has no steady state, and the picture shows it sliding apart.</p>
     <p><strong>Frequencies.</strong> Equal spacing is the paper&rsquo;s comb. Pairs is levisim&rsquo;s default: each particle&rsquo;s x and y sit 1.5 kHz apart, and the particles 15 kHz apart, stepping down from 300 kHz, so large arrays reach low frequencies and go unstable sooner (past N = 9). Random scatters the 2N frequencies over the comb&rsquo;s span, with a fixed seed. In all three, one mode is trapped between each pair of neighbouring frequencies and one bright mode is pushed out.</p>
     <p><strong>Detection.</strong> A heterodyne record beats the output against a local oscillator detuned by &Omega;<sub>het</sub>, so each mode appears twice, at &Omega;<sub>het</sub> &minus; &Omega; and &Omega;<sub>het</sub> + &Omega;. The two sidebands are not equal: with the cavity red-detuned, the one that takes energy from the motion is the stronger. At &Omega;<sub>het</sub> = 0 they fold onto each other. A homodyne record measures one quadrature of the light at the angle &theta;<sub>hom</sub>, and turning the angle moves the spectrum between the amplitude and phase quadratures, dipping below the shot-noise line where the light is squeezed.</p>
-    <p><strong>Losing particles.</strong> &ldquo;Lose a random particle&rdquo; empties one site and leaves every other particle at its own frequency, up to half of the array. The page then solves the smaller array itself, with the same dyad: the modes are the roots of the secular equation, and the spectrum divides by the same scalar (<code>array_modes.output_spectrum</code>, which a test and a check on loading hold equal to levisim&rsquo;s). The missing teeth are drawn dashed above the spectrum. The bright mode moves back up, since fewer particles pull on the light, and the dark modes rearrange between the teeth that remain: the paper reports that the comb repairs itself after such a loss.</p>
+    <p><strong>Sizes.</strong> The picture is not to scale. levisim&rsquo;s cavity is 9.6 mm long, and the particles in it are a tenth of a micron across, held by tweezers a few microns to tens of microns apart. Where along the cavity can they sit? The mode is narrowest at its waist, 61 &mu;m, and widens over the Rayleigh range &pi;w&#8320;&sup2;/&lambda; = 11 mm, which is longer than the cavity itself. So the mode is nearly as tight at the mirrors as at the centre (9% wider), and a particle couples almost equally well anywhere along the axis: the usable range is the whole length, about 10 mm, thousands of times more than an array needs. What does change from site to site, on the scale of half a wavelength, is where each particle sits in the standing wave.</p>
+      <p><strong>Losing particles.</strong> &ldquo;Lose a random particle&rdquo; empties one site and leaves every other particle at its own frequency, up to half of the array. The page then solves the smaller array itself, with the same dyad: the modes are the roots of the secular equation, and the spectrum divides by the same scalar (<code>array_modes.output_spectrum</code>, which a test and a check on loading hold equal to levisim&rsquo;s). The missing teeth are drawn dashed above the spectrum. The bright mode moves back up, since fewer particles pull on the light, and the dark modes rearrange between the teeth that remain: the paper reports that the comb repairs itself after such a loss.</p>
   </div>
 <pre><span class="c"># levisim/ga/array_modes.py</span>
 q = vector(2 * g * sqrt(Omega))                        <span class="c"># one basis vector per motion</span>
@@ -414,6 +415,9 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
   <figure>
     <canvas class="stage" id="dark-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Map of the bottle beam in a plane through the optical axis, with a sphere moving in its dark core"></canvas>
   <p class="warning" id="dark-warning" role="status" hidden></p>
+  </figure>
+  <figure>
+    <canvas class="stage" id="dark-side" style="aspect-ratio: 5 / 2" role="img" aria-label="The energy of the sphere across the focus, in units of kT, with the sphere on the curve and a dashed line at 10 kT."></canvas>
   </figure>
   <div class="controls">
     <div class="segmented" id="dark-layer">
@@ -436,7 +440,7 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
     <p>The two modes are a Gaussian and the first radial Laguerre&ndash;Gauss mode. Passing through a focus, every beam slips in phase relative to a plane wave (the Gouy phase), and the second mode slips three times as much as the first. So their relative phase changes along the axis: opposed at the focus, where they cancel, and in step about one Rayleigh range either side, where they add. The dark spot is closed off above and below as well as at the sides.</p>
     <p>In this paraxial model the beam is one null bivector, <span class="m">(1 + z) x</span>, multiplied by a complex envelope. It stays null everywhere, in the dark as in the bright: there is no longitudinal field and no imbalance between electric and magnetic parts. Compare scene 1, where a tight focus breaks exactly that.</p>
     <p>The sphere here is as large as the dark core, so the point-dipole picture of scene 1 is not enough. levisim corrects the depth of the trap with a finite-size factor fitted to the experiment, and this page uses that corrected depth; a full Mie treatment is not in this scene.</p>
-    <p><strong>When it holds.</strong> The inset draws the energy across the focus with the sphere on it. Two things can fail. If the centre is not a minimum of the light, there is no trap, and the page says so. If it is a minimum but the wall around it is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
+    <p><strong>When it holds.</strong> The plot under the animation draws the energy across the focus with the sphere on it. Two things can fail. If the centre is not a minimum of the light, there is no trap, and the page says so. If it is a minimum but the wall around it is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
     <p><strong>Rings of darkness.</strong> At some settings the darkest place is not the centre but a ring around the axis, between a bright core and an outer ring of light: the two lobes of the energy curve are that ring cut through. The page looks for it and measures its three walls, towards the axis, outwards and along the beam. Where the lowest is 10 kT or more it reports the sphere held in the ring, and the simulated sphere does settle there. One caution: the energy used is that of a point particle, and these rings are about half a micron across, no larger than this 575 nm sphere. A sphere that size feels the light averaged over its volume, so for it the rings are shallower than the curve says; they are a real trap for a particle a few times smaller.</p>
   </div>
 <pre><span class="c"># levisim/ga/dark_focus.py</span>
@@ -571,7 +575,7 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
   <p class="lede">The same drawing rules for four different ways of holding a particle: the energy along one line through each trap, and a particle moving in it. The strip underneath puts levisim&rsquo;s frequencies for all four on one axis.</p>
   <p class="lab-link"><span>Web labs</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a>, <a href="https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html" target="_blank" rel="noopener">Dark-focus tweezer</a>, <a href="https://julianiacoponi.github.io/levisim/labs/paul_trap/index.html" target="_blank" rel="noopener">Paul trap</a>, <a href="https://julianiacoponi.github.io/levisim/labs/magnetic_trap/index.html" target="_blank" rel="noopener">Magnetic trap</a> &#8599;</p>
   <figure>
-    <canvas class="stage" id="traps-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="Four tiles showing the energy profile of an optical tweezer, a dark focus, a Paul trap and a diamagnetic trap, each with a moving particle, above a logarithmic frequency axis"></canvas>
+    <canvas class="stage" id="traps-canvas" style="aspect-ratio: 3 / 4" role="img" aria-label="Four tiles showing the energy profile of an optical tweezer, a dark focus, a Paul trap and a diamagnetic trap, each with a moving particle, above a logarithmic frequency axis"></canvas>
   </figure>
   <div class="controls">
     <div class="row"><label for="traps-energy">Energy of the particle</label><input type="range" id="traps-energy" data-bind="traps-energy" min="0.05" max="1" step="0.01" value="0.35"><output data-out="traps-energy" for="traps-energy"></output></div>
@@ -689,19 +693,19 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
 <script src="data/focus.js?v=ea6bde52"></script>
 <script src="data/scatter.js?v=a3e7a88f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
-<script src="data/array.js?v=f4dec7bd"></script>
+<script src="data/array.js?v=120443a6"></script>
 <script src="data/more.js?v=b2bc1fe2"></script>
-<script src="js/ga.js?v=4257b0bb"></script>
+<script src="js/ga.js?v=570e7062"></script>
 <script src="js/focus.js?v=bf92475c"></script>
-<script src="js/scatter.js?v=23577a43"></script>
-<script src="js/noise.js?v=978e7a92"></script>
-<script src="js/array.js?v=f01f6ec9"></script>
-<script src="js/dark.js?v=8f5b32e8"></script>
-<script src="js/paul.js?v=29f526a0"></script>
-<script src="js/magnetic.js?v=048e0539"></script>
-<script src="js/traps.js?v=41ed60c1"></script>
-<script src="js/binding.js?v=58712b65"></script>
-<script src="js/libration.js?v=611f30b3"></script>
+<script src="js/scatter.js?v=8345724c"></script>
+<script src="js/noise.js?v=48520c16"></script>
+<script src="js/array.js?v=9d480eab"></script>
+<script src="js/dark.js?v=97285926"></script>
+<script src="js/paul.js?v=1d88144a"></script>
+<script src="js/magnetic.js?v=7223792c"></script>
+<script src="js/traps.js?v=3d2cbdc5"></script>
+<script src="js/binding.js?v=934ac22f"></script>
+<script src="js/libration.js?v=7ecd97ee"></script>
 <script>
 // one scene at a time, chosen from the menu or by the page's #name; and the day / night switch
 (function () {

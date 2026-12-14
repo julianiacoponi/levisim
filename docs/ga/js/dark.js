@@ -9,6 +9,7 @@
   var HX = 1.7, HZ = 5.1, W = 121, H = 181, N = W * H, raster = new GA.Raster(W, H);     // half-widths in μm: z is drawn compressed
   var K = 2 * Math.PI * D.n_medium / (D.wavelength_nm / 1000), PERIOD = 1.6;
   var state = { theta: D.theta_default, weight: D.gauss_weight_default, layer: 'intensity' };
+  var side = document.getElementById('dark-side');
   var rng = GA.random(31), bead = { x: 0.02, z: 0.1 }, trail = [];
 
   // envelope without the carrier exp(ikz): [re, im] at radius rho and height z (μm)
@@ -99,12 +100,12 @@
     ctx.lineWidth = 1.1 * px; ctx.lineCap = 'round';
     for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.6 * k / trail.length); ctx.beginPath(); ctx.moveTo(X(trail[k - 2]), Z(trail[k - 1])); ctx.lineTo(X(trail[k]), Z(trail[k + 1])); ctx.stroke(); }
     // the sphere to scale (an ellipse here, because the vertical axis is compressed)
-    ctx.beginPath(); ctx.ellipse(X(bead.x), Z(bead.z), D.bead_radius_um * sx, D.bead_radius_um * sz, 0, 0, 2 * Math.PI);
-    ctx.fillStyle = GA.css(GA.colours.ink, 0.14); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink, 0.95); ctx.lineWidth = 1.6 * px; ctx.stroke();
-    ctx.beginPath(); ctx.arc(X(bead.x), Z(bead.z), 2 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    ctx.globalAlpha = 0.72; GA.bead(ctx, X(bead.x), Z(bead.z), D.bead_radius_um * sx, px, 'glass', D.bead_radius_um * sz); ctx.globalAlpha = 1;   // see-through glass, so the light behind it shows
+    ctx.beginPath(); ctx.arc(X(bead.x), Z(bead.z), 1.8 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fill();
     // the energy across the focus, in kT, with the sphere on it
-    (function () {
-      var bx0 = 10 * px, bw = 0.46 * w, bh = 0.27 * w, by0 = h - bh - 26 * px, top = Math.max(12, 1.15 * fl.side), base = by0 + bh - 14 * px, hgt = bh - 40 * px, q, n = Math.max(200, Math.round(bw / px));   // one sample per pixel, so that sharp walls stay smooth
+    if (side) (function (ctx, sw, sh) {
+      ctx.clearRect(0, 0, sw, sh); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, sw, sh);
+      var bx0 = 10 * px, bw = sw - 20 * px, bh = sh - 20 * px, by0 = 10 * px, top = Math.max(12, 1.15 * fl.side), base = by0 + bh - 14 * px, hgt = bh - 40 * px, q, n = Math.max(200, Math.round(bw / px));   // one sample per pixel, so that sharp walls stay smooth
       var XX = function (x) { return bx0 + bw / 2 + x / HX * (bw / 2 - 5 * px); }, YY = function (u) { return base - u / top * hgt; };
       var here = intensity(0, 0), lowest = 0, r0; for (r0 = 0; r0 <= HX; r0 += 0.02) lowest = Math.min(lowest, intensity(r0, 0) - here);   // where the centre is a hill, measure from the lowest point so that the hill shows
       var Uof = function (x) { return (intensity(Math.abs(x), 0) - here - lowest) * D.potential_scale_kT; }; top = Math.max(top, -1.15 * lowest * D.potential_scale_kT);
@@ -113,12 +114,13 @@
       ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * HX; if (q) ctx.lineTo(XX(xs), YY(Uof(xs))); else ctx.moveTo(XX(xs), YY(Uof(xs))); }
       ctx.strokeStyle = GA.css(fl.held === 'centre' ? GA.colours.electric : GA.colours.magnetic); ctx.lineWidth = 1.8 * px; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(bx0, YY(10)); ctx.lineTo(bx0 + bw, YY(10)); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
-      var xb = Math.max(-HX, Math.min(HX, bead.x)); ctx.beginPath(); ctx.arc(XX(xb), YY(Uof(xb)) - 4.5 * px, 4 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+      var xb = Math.max(-HX, Math.min(HX, bead.x)); GA.bead(ctx, XX(xb), YY(Uof(xb)) - 4.8 * px, 4.4 * px, px);
       ctx.restore();
-      GA.label(ctx, 'energy across the focus', bx0 + 6 * px, by0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
+      GA.label(ctx, 'energy across the focus (x), in kT', bx0 + 6 * px, by0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
       GA.label(ctx, 'wall ' + (fl.side > 0.5 ? Math.round(fl.side) + ' kT' : 'none') + ' · dashes: 10 kT', bx0 + 6 * px, by0 + 25 * px, px, { size: 9.5, colour: GA.css(GA.colours.dim) });
-    })();
-    if (fl.verdict) GA.banner(ctx, w, h - 0.27 * w - 40 * px, px, fl.verdict);
+      [-1, 0, 1].forEach(function (um) { GA.label(ctx, um === 1 ? 'x = 1 μm' : String(um), XX(um), by0 + bh - 3 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.dim) }); });
+    })(GA.fit(side).ctx, side.width, side.height);
+    if (fl.verdict) GA.banner(ctx, w, h - 62 * px, px, fl.verdict);
     GA.axes(ctx, w - 52 * px, 0.3 * h, px, { right: 'x', up: 'z', third: 'y', sense: 'in', length: 20 });
     GA.scrim(ctx, w, 86 * px);
     GA.label(ctx, CAPTIONS[state.layer][0], 12 * px, 22 * px, px, { weight: 600, size: 13 });
@@ -141,6 +143,7 @@
     GA.warn('dark-warning', fl.trouble);
   }
   var scene = { canvas: canvas, state: state, draw: draw };
+  if (side) scene.also = [side];
   var showTheta = GA.bind('dark-theta', function (v) { state.theta = v * Math.PI; clearPreset(); sync(); });
   var showWeight = GA.bind('dark-weight', function (v) { state.weight = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('dark-presets', 'dark-preset-note', function (d) { state.theta = +d.theta * Math.PI; state.weight = +d.weight; sync(); });

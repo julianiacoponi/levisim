@@ -30,7 +30,10 @@ async def main():
             names=list(sl); G=5 if len(sl)<4 else 3
             grids=[[sl[n][0]+k*(sl[n][1]-sl[n][0])/(G-1) for k in range(G)] if n!="array-n" else list(range(1,17)) for n in names]
             segopts=[list(range(len(o))) for _,o in segs] or [[0]]
-            for segc in itertools.product(*segopts):
+            # every option of each group in turn, the others at their first option (their product grows too fast)
+            singles = [tuple(0 for _ in segopts)] + [tuple(k if g == i else 0 for g in range(len(segopts))) for i, o in enumerate(segopts) for k in o[1:]]
+            if len(names) >= 3: grids = [[g[0], g[len(g) // 2], g[-1]] if n != 'array-n' else g for n, g in zip(names, grids)]
+            for segc in singles:
                 for (gid,o),k in zip(segs,segc):
                     await pg.evaluate(f"document.querySelectorAll('#{gid} button')[{k}].click()")
                 for combo in itertools.product(*grids):

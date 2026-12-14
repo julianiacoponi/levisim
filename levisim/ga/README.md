@@ -227,6 +227,11 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   from the axis (a ring) and measures its walls towards the axis, outwards and along the beam. In
   phase with equal powers there is one 0.54 μm out with a lowest wall of 16 kT. The energy is a
   point particle's; the page's 575 nm sphere is larger than these rings and would feel them less.
+- **Sizes.** Every animation carries a length scale. Where a particle cannot be drawn to scale
+  (60 nm against a 3 nm thermal spread in the noise scene; 100 nm in a Paul trap with r₀ = 1 mm;
+  1 μm against a sag of a hundred) the page says so. levisim's cavity is 9.6 mm long with a 61 μm
+  waist, so its Rayleigh range, 11 mm, exceeds its length: a particle couples almost equally well
+  anywhere along the axis.
 - **Axes.** Every scene marks its Cartesian axes; the axis normal to the page is a dot in a circle
   when it points out and a cross when it points in.
 - **Lost particles.** `array_modes.output_spectrum` and `homodyne_spectrum` are closed forms for

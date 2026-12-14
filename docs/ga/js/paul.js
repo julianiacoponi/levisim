@@ -61,7 +61,10 @@
     trail.push(p.x, p.y); if (trail.length > 900) trail.splice(0, 2);
     ctx.lineWidth = 1.5 * px; ctx.lineCap = 'round';
     for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.8 * k / trail.length); ctx.beginPath(); ctx.moveTo(cx + trail[k - 2] * s, cy - trail[k - 1] * s); ctx.lineTo(cx + trail[k] * s, cy - trail[k + 1] * s); ctx.stroke(); }
-    ctx.beginPath(); ctx.arc(cx + p.x * s, cy - p.y * s, 4.6 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
+    GA.bead(ctx, cx + p.x * s, cy - p.y * s, 5 * px, px);
+    // the trap's size: the electrodes are r₀ = 1 mm from the axis (the trap of the 2020 Conangla preset); the particle (100 nm) and its motion are drawn far larger than life
+    GA.scaleBar(ctx, w - 14 * px, h - 14 * px, 0.5 * 0.815 * HALF * s, px, '0.5 mm');
+    GA.label(ctx, 'particle not to scale', w - 14 * px, h - 34 * px, px, { align: 'right', size: 9.5, colour: GA.css(GA.colours.ink, 0.8) });
     // the time-averaged well along x, tilted or shifted by the cooling force; the thermal spread of the secular motion is the unit
     GA.axes(ctx, 26 * px, h - 26 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out' });
     if (side) {     // beside the animation: the time-averaged wells along x and y
@@ -108,7 +111,7 @@
   };
   scene.duration = 19.5;
   if (side) scene.also = [side];
-  gas = GA.pressureControl('paul', scene, { rho: 1850, radius: 2e-7, what: 'a silica sphere of 200 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18);
+  gas = GA.pressureControl('paul', scene, { rho: 1850, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18);
   cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity']);
   sync();
   GA.register('paul', scene);

@@ -103,8 +103,7 @@
     });
 
     // the bead and its dipole moment (along the tweezer polarisation, y)
-    ctx.beginPath(); ctx.arc(cx, cy, 5 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ground, 0.85); ctx.fill();
-    ctx.strokeStyle = GA.css(GA.colours.ink, 0.95); ctx.lineWidth = 1.3 * px; ctx.stroke();
+    GA.bead(ctx, cx, cy, 5.5 * px, px);
     var swing = 13 * px * Math.cos(phase);
     ctx.beginPath(); ctx.moveTo(cx, cy - swing); ctx.lineTo(cx, cy + swing); ctx.strokeStyle = GA.css(GA.colours.ink, 1); ctx.lineWidth = 2 * px; ctx.stroke();
 
