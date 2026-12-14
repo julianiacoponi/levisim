@@ -87,7 +87,7 @@ autosummary_imported_members = False
 autodoc_member_order = 'bysource'
 autodoc_typehints = 'description'
 # optional dependencies used by a few helpers/backends only; mocked so autodoc can import every module
-autodoc_mock_imports = ['cv2', 'elasticsearch', 'plyer', 'numba', 'miepython', 'numga']
+autodoc_mock_imports = ['cv2', 'elasticsearch', 'plyer', 'numba', 'miepython']
 napoleon_google_docstring = True
 napoleon_numpy_docstring = True
 
