@@ -22,6 +22,19 @@ The method-specific calculations are in the mixins, which `MultiTrap` combines w
 
 `MultiTrapBase` is not meant to be built on its own: its constructor calls
 `setup_linear_amplifier_model_matrices` and `setup_hybridisation` from the mixins.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4, 9
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- C. Gonzalez-Ballestero et al., *Science* **374**, eabg3027 (2021)
+- C. Gonzalez-Ballestero et al., *Phys. Rev. A* **100**, 013805 (2019)
+- D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*
+  **122**, 123602 (2019) & *Science* **367**, 892 (2020)
+- A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Vijayan et al.,
+  *Nat. Nanotechnol.* **18**, 49 (2023); J. Piotrowski et al., *Nat. Phys.* **19**, 1009 (2023)
+- J. Iacoponi, M. Rademacher & T. S. Monteiro, *Phys. Rev. Research* **8**, 033286 (2026)
 """
 
 import itertools
@@ -193,16 +206,22 @@ class MultiTrapBase:
             msg = f'librational axes {self.librational_axes} need physical parameters, not toy_params'
             logger.error(msg)
             raise ValueError(msg)
-        # ω_range is either one array of angular frequencies, or a list/tuple of arrays that are
-        # stitched into one sorted array without duplicates - e.g. a fine grid around each
-        # resonance plus a coarse background grid - kept per segment in self.ω_ranges
+        # ω_range is either one array/sequence of scalar angular frequencies, or a list/tuple of
+        # 1D segment arrays that are stitched into one sorted array without duplicates - e.g. a fine
+        # grid around each resonance plus a coarse background grid - kept per segment in self.ω_ranges
         ω_range = kwargs.get('ω_range', np.arange(-400, 400, 0.5) * kHz)
         if isinstance(ω_range, (list, tuple)):
-            self.ω_ranges = [np.asarray(segment, dtype=float) for segment in ω_range]
-            self.ω_range = np.unique(np.concatenate(self.ω_ranges))
+            if len(ω_range) == 0 or all(np.ndim(segment) == 0 for segment in ω_range):
+                arr = np.asarray(ω_range, dtype=float)
+                self.ω_ranges = [arr]
+                self.ω_range = arr
+            else:
+                self.ω_ranges = [np.atleast_1d(np.asarray(segment, dtype=float)) for segment in ω_range]
+                self.ω_range = np.unique(np.concatenate(self.ω_ranges))
         else:
-            self.ω_ranges = [ω_range]
-            self.ω_range = ω_range
+            arr = np.atleast_1d(np.asarray(ω_range, dtype=float))
+            self.ω_ranges = [arr]
+            self.ω_range = arr
         # NOTE: for a stitched range this is the step of the first segment only; it is used for
         # logging and plot labels, never in a calculation
         self.ω_step = self.ω_ranges[0][1] - self.ω_ranges[0][0] if len(self.ω_ranges[0]) > 1 else 0.0
@@ -1270,8 +1289,9 @@ class MultiTrapBase:
             prefactor = total_drive / denominator
             return prefactor * (-Δ_eff), prefactor * (self.cavity.κ/2)
 
+        sign = self.tweezer_phase_sign_convention
         if self.static_cavity_phases:
-            φs = [float(trap.tweezer.φ) for trap in self.traps]
+            φs = [sign * float(trap.tweezer.φ) for trap in self.traps]
             cavity_frame_drive = sum(c * np.exp(1j * φ) for c, φ in zip(drives, φs))
             self.static_bead_frame_amplitudes = {}
             for trap, φn in zip(self.traps, φs):
@@ -1289,7 +1309,7 @@ class MultiTrapBase:
             αR, αI = α_eq.real, α_eq.imag
             self.cavity.dispersive_shift = float(self.equilibrium_linearisation['dispersive_shift'])
             self.static_bead_frame_amplitudes = {
-                trap.trap_index: α_eq * np.exp(-1j * float(trap.tweezer.φ)) for trap in self.traps
+                trap.trap_index: α_eq * np.exp(-1j * sign * float(trap.tweezer.φ)) for trap in self.traps
             }
 
         # Real part of the static part of the photon annihilation operator (cavity frame)
@@ -1690,6 +1710,7 @@ class MultiTrapBase:
         kc_wanted = self.cavity.k if self.cavity_wavenumber else None
         ᾱ = complex(self.cavity.αR, self.cavity.αI)
         effective = self.cavity_effective_polarisability
+        sign = self.tweezer_phase_sign_convention
         for trap in self.traps:
             n = trap.trap_index
             drive = trap.drive_tweezer
@@ -1701,7 +1722,9 @@ class MultiTrapBase:
             αn = self.static_bead_frame_amplitudes[n]
             A0, P0 = 2 * αn.real, 2 * αn.imag
             Ed = trap.Ed
-            # the coherent-scattering couplings: ∇D at the centre and the off-diagonal Hessian
+            # the coherent-scattering couplings: ∇D in the cavity frame (with e^{i·sign·φn} to match ᾱ)
+            # and the off-diagonal Hessian
+            phase_factor = np.exp(1j * sign * trap.tweezer.φ)
             grad_D = s_ * (-k * np.sin(Φ) * d + np.array([0.0, 0.0, 1j * kz * np.cos(Φ)]))
             K = np.array(self.static_cavity_hessians[n], dtype=float)
             K = K - np.diag(np.diag(K))
@@ -1712,7 +1735,7 @@ class MultiTrapBase:
             zpf = {axis: np.sqrt(ħ / 2 / (trap.bead.m * self.static_shifted_Ωj[n][axis])) for axis in 'xyz'}
             for axis in dropped:
                 a = 'xyz'.index(axis)
-                G = abs(trap.ωd * grad_D[a] * zpf[axis] - δ * k * np.sin(2 * Φ) * d[a] * zpf[axis] * ᾱ)
+                G = abs(trap.ωd * grad_D[a] * phase_factor * zpf[axis] - δ * k * np.sin(2 * Φ) * d[a] * zpf[axis] * ᾱ)
                 g = max([abs(hessian_to_coupling_rate(K[a, 'xyz'.index(b)], zpf[axis], zpf[b])) for b in modelled] or [0.0])
                 couplings[f'{axis}{n}'] = (float(G), float(g))
         return couplings
@@ -1843,7 +1866,12 @@ class MultiTrapBase:
         # THERMAL BATH
         self.toy_P = params.get('P', self.gas.P)
         self.toy_T = params.get('T', self.gas.T)
-        self.toy_vth = params.get('vth', self.gas.vth)
+        if 'vth' in params:
+            self.toy_vth = params['vth']
+        elif 'T' in params and self.toy_T != self.gas.T:
+            self.toy_vth = np.sqrt(8 * kB * self.toy_T / (π * self.gas.m))
+        else:
+            self.toy_vth = self.gas.vth
 
         # define damping rate either with formula
         self.use_Γ_formula = params.get('use_Γ_formula', True)
@@ -2294,8 +2322,12 @@ class MultiTrapBase:
             homodyne_value = self.noise_vector_to_power_spectrum(homodyne_noise_vector_value)
             heterodyne_value = self.noise_vector_to_power_spectrum(heterodyne_noise_vector_value)
 
-            # the value is allowed to be 'broken' < 1 if using the lower order approximations...
-            if method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION or self.evaluation_order == self.num_dimensions:
+            # the value is allowed to be 'broken' < 1 if using the lower order approximations, or
+            # under the white-noise Brownian bath (not completely positive at low T)...
+            if (
+                not getattr(self, 'brownian_bath', False)
+                and (method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION or self.evaluation_order == self.num_dimensions)
+            ):
                 assert heterodyne_value >= 1 - 1e-12, f'{heterodyne_value=} < 1 - this should never happen since 1 is the shot noise limit!'
 
             homodyne_spectrum.append(homodyne_value)

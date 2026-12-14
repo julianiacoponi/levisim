@@ -5,6 +5,11 @@ The levitated nanoparticle (Bead): a `Sphere` with the original keyword argument
 is built from the original keywords `ρ`, `εr` and `permittivity_model`. Every number it gives is the
 same as before the `Material`/`Particle` refactor. The refractive index of fused silica now lives in
 `levisim.physics.material` and is re-exported here.
+
+References:
+- C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley,
+  1983), Ch. 5 §5.1–5.3 (small-sphere Clausius-Mossotti polarisability).
+- I. H. Malitson, *J. Opt. Soc. Am.* **55**, 1205 (1965) (fused silica Sellmeier dispersion).
 """
 
 from levisim.core.constants import π

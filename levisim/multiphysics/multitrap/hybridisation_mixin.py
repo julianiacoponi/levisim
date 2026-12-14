@@ -7,6 +7,12 @@ derangement matrix, x = R·x + x1D, D·x = x1D, D = I - R. They differ only in h
 NUMERICAL_HYBRIDISATION inverts the (N×N) matrix D at each frequency, POWER_SERIES_HYBRIDISATION
 evaluates D⁻¹ = adj(D)/det(D) from the power series of deranged cycles and path-cycles
 (`levisim.multiphysics.hybridisation`), loaded from a pickle or generated at construction.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 9 (*Arrays of Optomechanical Systems*)
+- J. Iacoponi, M. Rademacher & T. S. Monteiro, *Phys. Rev. Research* **8**, 033286 (2026)
+- A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Vijayan et al., *Nat. Nanotechnol.* **18**, 49 (2023)
 """
 
 import numpy as np
@@ -274,7 +280,7 @@ class HybridisationMixin:
             gjk = gjk_matrix if gjk_matrix != 0 else 0
 
             if self.compare_Rjk_calculations:
-                φnm = dim_jn.φ - dim_km.φ
+                φnm = self.tweezer_phase_sign_convention * (dim_jn.φ - dim_km.φ)
 
                 # amplitude-amplitude coupling or phase-phase coupling
                 if jk in ['xy', 'yx', 'xx', 'yy'] or jk in ['zz']:

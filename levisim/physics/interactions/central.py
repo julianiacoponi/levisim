@@ -8,6 +8,11 @@ Each is a power law in a (possibly shifted) distance, ::
 with r the centre-to-centre distance. `PowerLawPairInteraction` evaluates U, U' and U'' from the
 triple (C, s, n), which is also what the compiled multi-particle kernel reads, so the NumPy and
 numba time loops share one definition of each force.
+
+References:
+- H. B. G. Casimir & D. Polder, *Phys. Rev.* **73**, 360 (1948) (retarded dipole interaction).
+- G. L. Klimchitskaya, U. Mohideen & V. M. Mostepanenko, *Rev. Mod. Phys.* **81**, 1827 (2009)
+  (Lifshitz theory & proximity-force approximation).
 """
 
 import numpy as np

@@ -1,5 +1,17 @@
 """
 The optical tweezer (Tweezer): a focussed, elliptical Gaussian beam
+
+References:
+- B. E. A. Saleh & M. C. Teich, *Fundamentals of Photonics*, Ch. 3; A. E. Siegman, *Lasers*
+  (Univ. Science Books, 1986), Ch. 16–17 (paraxial Gaussian beams).
+- L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
+  Ch. 3 §3.5–3.6 & Ch. 14 §14.1–14.3 (optical dipole & scattering forces).
+- A. Ashkin, J. M. Dziedzic, J. E. Bjorkholm & S. Chu, *Opt. Lett.* **11**, 288–290 (1986);
+  Y. Harada & T. Asakura, *Opt. Commun.* **124**, 529–541 (1996) (Rayleigh optical trapping).
+- P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
+  S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & forces).
+- V. Jain et al., *Phys. Rev. Lett.* **116**, 243601 (2016);
+  J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating).
 """
 
 import numpy as np
@@ -45,7 +57,7 @@ class Tweezer(ForceElement):
     Defines an optical tweezer: a focussed, elliptical Gaussian beam
 
     A Tweezer is the optical `ForceElement` of a `Trap`: `force` is the time-averaged gradient force
-    (the same arithmetic as `Trap.Ftw`), `potential` the dipole energy ``-(Re α_eff/2)|E|²``, `stiffness`
+    (the same arithmetic as `Trap.Ftw`), `potential` the dipole energy ``-(Re α_eff/4)|E|²``, `stiffness`
     the Hessian (closed form at the focus) and `noise` the photon-recoil force noise.
 
     The light is polarised along the lab y axis (`polarisation`). For a non-spherical or
@@ -579,13 +591,14 @@ class Tweezer(ForceElement):
 
         ::
 
-            S_j = π ħ/(15 ε0) · (Re α_eff · E0/2π)² · k⁵ · c_j,   (c_x, c_y, c_z) = (2, 1, 7)
+            S_j = π ħ/(15 ε0) · (|α_eff| · E0/2π)² · k⁵ · c_j,   (c_x, c_y, c_z) = (2, 1, 7)
 
         It is the force noise that heats a mode of frequency Ωj at the rate S_j/(2 m ħ Ωj) phonons
-        per second, `Trap.photon_recoil_heating_rates` (Piotrowski et al., Nat. Phys. 19, 1009
-        (2023), Eq. (4)). Not used by FreeSpaceSimulation, which models no recoil heating. For an
-        anisotropic particle the induced dipole need not lie along the polarisation, and Re α_eff and
-        c_j become ‖Re α_eff ê‖ and the weights of `recoil_coefficients`.
+        per second, `Trap.photon_recoil_heating_rates` (Jain et al., Phys. Rev. Lett. 116, 243601
+        (2016); Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4)). Not used by
+        FreeSpaceSimulation, which models no recoil heating. For an anisotropic particle the induced
+        dipole need not lie along the polarisation, and ``|α_eff|`` and c_j become ``‖α_eff ê‖`` and
+        the weights of `recoil_coefficients`.
         """
         if _has_scalar_polarisability(particle) and self.has_default_polarisation:
             α = abs(self.effective_polarisability(particle))

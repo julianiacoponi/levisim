@@ -1,5 +1,11 @@
 """
 The background gas (Gas) that the bead is levitated in
+
+References:
+- E. Cunningham, *Proc. R. Soc. A* **83**, 357 (1910); P. S. Epstein, *Phys. Rev.* **23**,
+  710–733 (1924) (free-molecular drag & slip correction).
+- S. A. Beresnev, V. G. Chernyak & G. A. Fomyagin, *J. Fluid Mech.* **219**, 405–421 (1990);
+  A. Cavalleri et al., *Phys. Lett. A* **374**, 3365–3369 (2010) (rarefied-gas damping & force noise).
 """
 
 import numpy as np

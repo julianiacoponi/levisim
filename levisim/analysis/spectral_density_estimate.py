@@ -1,5 +1,12 @@
 """
 Spectral density estimates (PSDs and CSDs) of recorded time traces, by Bartlett's method
+
+References:
+    - Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (Wiley, 2010),
+      Ch. 5 (§5.2), Ch. 9 (Table 9.6), Ch. 11 (§§11.2, 11.5–11.6)
+    - Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Sec. II (classical vs. quantum
+      symmetrised/unsymmetrised spectral densities)
+    - Gosling et al., *Phys. Rev. Research* **6**, 013129 (2024) (directional cross-spectra)
 """
 
 import numpy as np
@@ -105,7 +112,8 @@ class SpectralDensityEstimate:
 
 
         # NOTE: One-sided vs. Two-sided spectra
-        # Bendat, Piersol - Random Data Analysis and Measurement Procedures - Chapter 5
+        # Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (2010), Ch. 5 (§5.2)
+        # See also Clerk et al., *Rev. Mod. Phys.* 82, 1155 (2010), Sec. II for quantum symmetrised/unsymmetrised PSDs
 
         # Spectra calculated directly from FFTs are 'two-sided'
         # i.e. with (classically symmetrical!) positive and negative frequency parts
@@ -383,15 +391,23 @@ class SpectralDensityEstimate:
         """
         fit_str = ''
         if self.type == 'PSD':
-            fit_str = (
-                f'\n    Afit = {self.Afit:.3e} ± {self.Afit_sd:.3e} m²/s²'
-                f'\n    Ωfit = {self.Ωfit / kHz:.3f} ± {self.Ωfit_sd / kHz:.3f} kHz'
-                f'\n    Γfit = {self.Γfit / kHz:.3f} ± {self.Γfit_sd / kHz:.3f} kHz'
-                f'\n'
-                f'\n    temperature_via_area = {self.temperature_via_area:.3f} K'
-                f'\n    temperature_via_fit = {self.temperature_via_fit:.3f} K'
-                f'\n'
-            )
+            if hasattr(self, 'Afit'):
+                fit_str += (
+                    f'\n    Afit = {self.Afit:.3e} ± {self.Afit_sd:.3e} m²/s²'
+                    f'\n    Ωfit = {self.Ωfit / kHz:.3f} ± {self.Ωfit_sd / kHz:.3f} kHz'
+                    f'\n    Γfit = {self.Γfit / kHz:.3f} ± {self.Γfit_sd / kHz:.3f} kHz'
+                    f'\n'
+                )
+            T_area = self.temperature_via_area
+            T_fit = self.temperature_via_fit
+            if T_area is not None:
+                fit_str += f'\n    temperature_via_area = {T_area:.3f} K'
+            if T_fit is not None:
+                fit_str += f'\n    temperature_via_fit = {T_fit:.3f} K'
+            if fit_str:
+                fit_str += '\n'
+        area = self.area
+        σ = np.sqrt(area) if area >= 0 else np.nan
         print(
             f'SpectralDensityEstimate(id={id(self)}'
             f'\n    S_AB = S_{self.AB}'
@@ -411,8 +427,8 @@ class SpectralDensityEstimate:
             f'\n    measurement_bandwidth = {self.measurement_bandwidth:.3f} Hz'
             f'\n    window = {self.window}'
             f'\n'
-            f'\n    Var = Area = {self.area / nm**2:.3f} nm²'
-            f'\n    σ = √Area = {np.sqrt(self.area) / nm:.3f} nm'
+            f'\n    Var = Area = {area / nm**2:.3f} nm²'
+            f'\n    σ = √Area = {σ / nm:.3f} nm'
             f'\n'
             f'{fit_str}'
             f'\n    type(source)={type(self.source)}'
@@ -486,28 +502,35 @@ class SpectralDensityEstimate:
     def Ω(self):
         """
         Estimates the resonant frequency (rad/s)
-        by finding the numerical peak of the spectrum
+        by finding the numerical peak of the spectrum on strictly positive frequencies (skipping DC)
         """
         if self.type != 'PSD':
             return None
-        # ignore the first point which, at least for Szz, seems to be very high...
-        ignore = 1
-        vals = self.values[ignore:]
-        return np.abs(self.freq_range[vals.argmax() + ignore] * Hz)
+        # skip the DC bin (index 0 if one_sided, halfway_index if fftshift-ed two_sided)
+        # and search the positive-frequency half
+        start = 1 if self.one_sided else self.halfway_index + 1
+        vals = np.real(self.values[start:])
+        if len(vals) == 0:
+            return None
+        return np.abs(self.freq_range[vals.argmax() + start] * Hz)
 
     @property
     def Γ(self):
         """
         Estimates the full-width half maximum (rad/s)
         by calculating the difference between the two values closest to half the spectral peak value
+        on the positive-frequency half of the spectrum
         """
         if self.type != 'PSD':
             return None
 
-        # ignore the first point which, at least for Szz, seems to be very high...
-        ignore = 1
-        vals = self.values[ignore:]
-        halfmax = max(vals) / 2
+        # skip the DC bin and restrict the FWHM search to positive frequencies so a two-sided
+        # spectrum measures the width of the +Ω peak rather than the ~2Ω span between ±Ω
+        start = 1 if self.one_sided else self.halfway_index + 1
+        vals = np.real(self.values[start:])
+        if len(vals) == 0:
+            return None
+        halfmax = np.max(vals) / 2
 
         # this should pick out the indices of the values closest to Ωj ± Γj/2
         self.Γ_indices, = np.where(np.isclose(
@@ -515,9 +538,9 @@ class SpectralDensityEstimate:
             halfmax,
             atol=halfmax / 5,
         ))
-        self.Γ_indices += ignore
+        self.Γ_indices += start
 
-        # hence, the linewidth can be estiamted as the largest of the diffs of these values
+        # hence, the linewidth can be estimated as the largest of the diffs of these values
         try:
             return max(np.diff(self.freq_range[self.Γ_indices])) * Hz
         except ValueError:
@@ -531,17 +554,17 @@ class SpectralDensityEstimate:
     @property
     def area(self):
         """
-        Area under the curve of the values across the frequency range (trapezoidal rule)
-        NOTE: np.trapz was removed in NumPy 2.4, which made this (and temperature_via_area) raise;
-        scipy.integrate.trapezoid is the same algorithm.
+        Discrete Parseval area under the spectral density estimate: Σ Re(S(f_k)) Δf.
+        Uses a Riemann sum rather than the trapezoidal rule so the DC bin (f = 0) is not halved.
         [units of the trace]²
         """
-        return trapezoid(np.real(self.values), self.freq_range)
+        return float(np.sum(np.real(self.values)) * self.Δf)
 
     @property
     def temperature_via_area(self):
         """
-        NOTE: Bendat, Piersol -- Random Data - Analysis and Measurement Procedures, p147, Eq 5.125 ::
+        NOTE: Bendat, Piersol -- Random Data - Analysis and Measurement Procedures, 4th ed. (2010),
+        Ch. 5 (§5.2), p147, Eq 5.125 ::
 
             Area under PSD = Var(x) =〈x²〉
             〈x²〉= (1/2π) ∫ Sxx(Ω)dΩ
@@ -562,9 +585,19 @@ class SpectralDensityEstimate:
         if self.type != 'PSD':
             return None
 
+        trap = getattr(self.source, 'trap', None)
+        if trap is None:
+            return None
+
         axis = self.A.axis
-        # equipartition_factor = self.source.trap.bead.m * self.source.trap.Ωj[axis]**2 / kB
-        equipartition_factor = self.source.trap.bead.m * self.Ωfit**2 / kB
+        if hasattr(self, 'Ωfit'):
+            Ω = self.Ωfit
+        elif axis in trap.Ωj:
+            Ω = trap.Ωj[axis]
+        else:
+            return None
+
+        equipartition_factor = trap.bead.m * Ω**2 / kB
         return equipartition_factor * (self.area)
 
     def frequency_to_index(
@@ -580,9 +613,10 @@ class SpectralDensityEstimate:
         # the maximum frequency that can be estimated (for a given sample rate = 1/Δt) is the Nyquist frequency = sample_rate / 2
         f_Nyq = self.source.Nyquist_frequency
 
-        # the lower bound, if negative, can be equal to the Nyquist frequency
+        # the lower bound, if negative, can be equal to the Nyquist frequency;
+        # the upper bound may equal f_Nyq (slicing up to the highest retained frequency bin)
         assert -f_Nyq <= lower_bound_Hz < f_Nyq
-        assert -f_Nyq < upper_bound_Hz < f_Nyq
+        assert -f_Nyq < upper_bound_Hz <= f_Nyq
 
         # Δf converts index-to-frequency(Hz)
         # 1/Δf converts frequency(Hz)-to-index
@@ -624,8 +658,8 @@ class SpectralDensityEstimate:
         A0=None,
         Γ0=None,
         Ω0=None,
-        # the range of Hz values in which to fit
-        fit_range=(1_000, 500_000),
+        # the range of Hz values in which to fit; None defaults to (1 kHz, min(500 kHz, f_Nyq))
+        fit_range=None,
         # error tolerance on the function evaluations
         ftol=1e-10,
         # maximum number of function evaluations
@@ -640,15 +674,29 @@ class SpectralDensityEstimate:
             """ Function to fitting 1 response curve """
             return A * Γ / ((Ω**2 - ω**2)**2 + (Γ*ω)**2)
 
+        if fit_range is None:
+            f_Nyq = self.source.Nyquist_frequency
+            f_max = min(500_000.0, f_Nyq)
+            f_min = 1_000.0 if f_max > 1_000.0 else min(self.Δf, 0.1 * f_max)
+            fit_range = (f_min, f_max)
+
         self.fit_range = fit_range
 
         sidedness = 2 if self.one_sided else 1
+        trap = getattr(self.source, 'trap', None)
         if A0 is None:
+            if trap is None or self.A.axis not in trap.T_eff:
+                raise ValueError(
+                    'fit_PSD requires an explicit A0 starting guess when source has no trap for this axis'
+                )
             # amplitude in Hz variables: A_Hz = 2 kB T_eff / m / (2π)³, doubled if one-sided (see Trap.A_Hz)
-            trap = self.source.trap
             A0 = sidedness * trap.A_Hz * trap.T_eff[self.A.axis] / trap.gas.T
         if Γ0 is None:
-            Γ0 = self.source.trap.Γj[self.A.axis] / Hz
+            if trap is None or self.A.axis not in trap.Γj:
+                raise ValueError(
+                    'fit_PSD requires an explicit Γ0 starting guess when source has no trap for this axis'
+                )
+            Γ0 = trap.Γj[self.A.axis] / Hz
         if Ω0 is None:
             Ω0 = self.Ω / Hz
 
@@ -698,7 +746,10 @@ class SpectralDensityEstimate:
         Afit = 2 kB T_eff / m (two-sided), 4 kB T_eff / m (one-sided)
         [K]
         """
-        if self.type != 'PSD':
+        if self.type != 'PSD' or not hasattr(self, 'Afit'):
+            return None
+        trap = getattr(self.source, 'trap', None)
+        if trap is None:
             return None
         sidedness = 2 if self.one_sided else 1
-        return self.source.trap.bead.m * self.Afit / (2 * sidedness * kB)
+        return trap.bead.m * self.Afit / (2 * sidedness * kB)

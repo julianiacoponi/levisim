@@ -32,6 +32,13 @@ Two independent routes give the filtered-mode covariance:
   to the drift matrix; its intracavity mode IS the temporal mode with the Lorentzian envelope of
   `lorentzian_filter`, so a single Lyapunov solve gives the same covariance. The tests check the
   two routes against each other.
+
+References
+----------
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 12 (*Cascaded Quantum Systems*)
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5 & Ch. 11
+- C. Genes, A. Mari, P. Tombesi & D. Vitali, *Phys. Rev. A* **78**, 032316 (2008)
+- A. Deplano et al., *Nat. Commun.* **16**, 4215 (2025) & *Science* **394**, 113 (2026)
 """
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -439,7 +446,8 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
     V_cavity = system.steady_state_covariance()
     state_indices = np.ravel([system.quadrature_indices(label) for label in modes])
 
-    points = [*spectral_filter.breakpoints, *[-p for p in spectral_filter.breakpoints], *extra_breakpoints]
+    base_points = [*spectral_filter.breakpoints, *extra_breakpoints]
+    points = [*base_points, *[-p for p in base_points]]
     if spectral_filter.support is not None:
         intervals = list(spectral_filter.support) + [(-hi, -lo) for lo, hi in spectral_filter.support]
         intervals = _split_at(_merge_intervals(intervals), points)
@@ -449,12 +457,26 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
         ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
     else:
         assert spectral_filter.scale is not None, 'a filter without compact support needs ω_limits or a scale'
-        c, a = spectral_filter.center, spectral_filter.scale
-        θ_points = [np.arctan((p - c) / a) for p in points]
-        intervals = _split_at([(-np.pi/2, np.pi/2)], θ_points)
-        θ, θ_weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
-        ω = c + a*np.tan(θ)
-        weights = θ_weights * a / np.cos(θ)**2
+        c, a = float(spectral_filter.center), float(spectral_filter.scale)
+        if c == 0.0:
+            θ_points = [np.arctan(p / a) for p in points]
+            intervals = _split_at([(-np.pi/2, np.pi/2)], θ_points)
+            θ, θ_weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
+            ω = a * np.tan(θ)
+            weights = θ_weights * a / np.cos(θ)**2
+        else:
+            # Split the real axis at ω = 0 so both ξ(ω) (centered at +c) and its mirror
+            # ξ̄(ω) = ξ*(−ω) (centered at −c) are resolved with dedicated tan-mappings.
+            c_abs = abs(c)
+            θ_zero = np.arctan(c_abs / a)
+            neg_points = [-c_abs, *(p for p in points if p < 0)]
+            pos_points = [c_abs, *(p for p in points if p > 0)]
+            neg_intervals = _split_at([(-np.pi/2, θ_zero)], [np.arctan((p + c_abs) / a) for p in neg_points])
+            pos_intervals = _split_at([(-θ_zero, np.pi/2)], [np.arctan((p - c_abs) / a) for p in pos_points])
+            θ_neg, w_neg = _gauss_legendre_nodes(neg_intervals, points_per_panel, panels)
+            θ_pos, w_pos = _gauss_legendre_nodes(pos_intervals, points_per_panel, panels)
+            ω = np.concatenate([-c_abs + a * np.tan(θ_neg), c_abs + a * np.tan(θ_pos)])
+            weights = np.concatenate([w_neg * a / np.cos(θ_neg)**2, w_pos * a / np.cos(θ_pos)**2])
 
     m = system.B.shape[1]
     R = _output_transfer(system, cavity, ω, η)
