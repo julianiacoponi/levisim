@@ -4,7 +4,7 @@
 // the paper inbox in the room (which sends the 'levisim:open-papers' event), from the Papers section
 // of the controls drawer, or from code: open(key) shows the window at one paper.
 import { createFloatWindow, raiseWindow } from './float_window.js';
-import { doiUrl, groupsFor, paperYear, referencesByKind } from './references.js';
+import { doiUrl, groupsFor, notebooksFor, paperYear, referencesByKind } from './references.js';
 import { richHTML } from './rich_text.js';
 
 export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
@@ -86,10 +86,30 @@ export function paperEntry(paper, kindName) {
   head.append(el('span', 'paper-key', paper.key), kindChip(paper.kind, kindName));
   const title = el('div', 'paper-title', paper.title);
   const who = el('div', 'paper-where', `${paper.authors}, ${paper.journal}`);
+  const nbs = notebooksFor(paper);
+  item.dataset.hasNotebook = nbs.length ? '1' : '0';
+  const actions = el('div', 'paper-actions');
   const link = el('a', 'paper-doi', `doi:${paper.doi}`);
   link.href = doiUrl(paper.doi);
   link.target = '_blank';
   link.rel = 'noopener';
+  actions.append(link);
+  for (const nb of nbs) {
+    const nbLink = el('a', 'paper-nb-link', nb.label);
+    nbLink.href = nb.docsUrl || nb.githubUrl;
+    nbLink.target = '_blank';
+    nbLink.rel = 'noopener';
+    nbLink.title = 'Open rendered Jupyter notebook';
+    actions.append(nbLink);
+    if (nb.docsUrl) {
+      const ghLink = el('a', 'paper-nb-gh', 'GitHub');
+      ghLink.href = nb.githubUrl;
+      ghLink.target = '_blank';
+      ghLink.rel = 'noopener';
+      ghLink.title = 'View notebook source on GitHub';
+      actions.append(ghLink);
+    }
+  }
   const use = el('div', 'paper-use');
   use.innerHTML = `<strong>In the labs:</strong> ${richHTML(paper.use || '')}`;
   const more = el('details', 'paper-more');
@@ -108,7 +128,7 @@ export function paperEntry(paper, kindName) {
   } else {
     more.append(el('p', 'paper-licence', 'A short summary written for levisim; the abstract is on the publisher’s page (DOI link).'));
   }
-  item.append(head, title, who, link, use, more);
+  item.append(head, title, who, actions, use, more);
   return item;
 }
 
@@ -169,6 +189,20 @@ export function installPapersWindow(lab) {
     chip.title = g.blurb;
     legend.append(chip);
   }
+  const nbCount = groups.reduce((acc, g) => acc + g.papers.filter(p => notebooksFor(p).length > 0).length, 0);
+  let nbFilterBtn = null;
+  if (nbCount > 0) {
+    nbFilterBtn = el('button', 'papers-nb-filter', `With notebook (${nbCount})`);
+    nbFilterBtn.type = 'button';
+    nbFilterBtn.title = 'Show only papers that have a Jupyter notebook';
+    nbFilterBtn.setAttribute('aria-pressed', 'false');
+    nbFilterBtn.addEventListener('click', () => {
+      const active = win.body.classList.toggle('only-notebooks');
+      nbFilterBtn.classList.toggle('active', active);
+      nbFilterBtn.setAttribute('aria-pressed', String(active));
+    });
+    legend.append(nbFilterBtn);
+  }
   win.body.append(intro, legend);
   for (const g of groups) {
     const section = el('section', `papers-group kind-${g.kind}`);
@@ -189,6 +223,13 @@ export function installPapersWindow(lab) {
     if (!key) return;
     const item = win.body.querySelector(`[data-key="${CSS && CSS.escape ? CSS.escape(key) : key}"]`);
     if (!item) return;
+    if (win.body.classList.contains('only-notebooks') && item.dataset.hasNotebook === '0') {
+      win.body.classList.remove('only-notebooks');
+      if (nbFilterBtn) {
+        nbFilterBtn.classList.remove('active');
+        nbFilterBtn.setAttribute('aria-pressed', 'false');
+      }
+    }
     const sec = item.closest && item.closest('.papers-group');
     if (sec && sec.classList.contains('collapsed')) { sec.classList.remove('collapsed'); const hd = sec.querySelector('.papers-fold-head'); if (hd) hd.setAttribute('aria-expanded', 'true'); }
     const more = item.querySelector('details');

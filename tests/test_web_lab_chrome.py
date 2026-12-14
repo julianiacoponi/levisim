@@ -336,6 +336,10 @@ def test_papers_window_opens_from_the_inbox_event_and_the_drawer():
     common = _read('shared', 'lab_common.js')
     assert 'installReferences(currentLabKey(), installPapersWindow(currentLabKey()));' in common
     assert "key.addEventListener('click', () => papers.open(r.key));" in common
+    assert 'paper-nb-inline' in common
+    assert 'papers-nb-filter' in window and 'paper-nb-link' in window and 'paper-nb-gh' in window
+    inbox = _read('shared', 'paper_inbox.js')
+    assert 'notebookCount' in inbox and 'notebooksFor' in inbox
     css = _read('shared', 'lab_ui.css')
     for kind, zone in (('experiment', 'plots'), ('proposal', 'ux'), ('foundation', 'controls')):
         assert f'.kind-{kind}' in css and f'var(--zone-{zone})' in css.split(f'.kind-{kind}')[1].split('}')[0]

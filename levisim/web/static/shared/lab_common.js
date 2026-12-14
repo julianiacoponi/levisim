@@ -10,7 +10,7 @@
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
-import { REFERENCES, doiUrl, referencesByKind } from './references.js';
+import { REFERENCES, doiUrl, notebooksFor, referencesByKind } from './references.js';
 import { OVERVIEW_CAMERA } from './robot_shelf.js';
 import { appendTimeline, installPapersWindow, kindChip, makeCollapsible } from './papers_window.js';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
@@ -678,6 +678,17 @@ export function installReferences(lab = currentLabKey(), papers = null) {
       link.rel = 'noopener';
       link.textContent = `doi:${r.doi}`;
       li.append(key, what, where, link);
+      const nbs = notebooksFor(r);
+      if (nbs.length) {
+        const nbLink = document.createElement('a');
+        nbLink.className = 'paper-nb-inline';
+        nbLink.href = nbs[0].docsUrl || nbs[0].githubUrl;
+        nbLink.target = '_blank';
+        nbLink.rel = 'noopener';
+        nbLink.title = 'Open rendered Jupyter notebook';
+        nbLink.textContent = 'Notebook ↗';
+        li.append(' ', nbLink);
+      }
       return li;
     });
     part.append(head, list);
