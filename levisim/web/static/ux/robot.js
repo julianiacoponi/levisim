@@ -1126,7 +1126,7 @@ export function attach(lab) {
   goBtn.type = 'button';
   const backBtn = el('button', 'ux-btn ux-dock-back', '← Back');
   backBtn.type = 'button';
-  menuFoot.append(backBtn, goBtn);
+  menuFoot.append(backBtn);
   menu.append(spot, menuHead, stage, menuFoot);
   for (const [i, slotLab] of DOCK_LABS.entries()) {
     const g = ROBOT_GUIDES[slotLab] || {};
@@ -1137,10 +1137,13 @@ export function attach(lab) {
     card.style.setProperty('--robot-accent', g.accent || '#8ab4ff');
     const portrait = el('span', 'ux-dock-portrait');
     card.portrait = portrait;
+    // the robot's story, which comes up when it is clicked, holds the button that calls it or visits its lab
+    const bio = el('span', 'ux-dock-bio', g.bio || '');
+    card.bio = bio;
     card.append(
       el('span', 'ux-dock-name', ROBOT_NAMES[LAB_ROBOT_FOR[slotLab]]),
       el('span', 'ux-dock-lab', slotLab === lab.key ? `${LAB_TITLES[slotLab]} · this lab` : LAB_TITLES[slotLab]),
-      el('span', 'ux-dock-bio', g.bio || ''),
+      bio,
     );
     card.insertBefore ? card.insertBefore(portrait, card.firstChild) : null;
     // a click on a robot at the side turns it to the front and tells its story; a click on the robot
@@ -1318,6 +1321,8 @@ export function attach(lab) {
     const target = selectTarget();
     goBtn.textContent = target.label;
     goBtn.dataset.kind = target.kind;
+    const front = select.cards[select.index];
+    if (front && front.bio && goBtn.parentNode !== front.bio) front.bio.appendChild(goBtn);
     if (shelf) shelf.userData.setFlourish(slotLab);
   }
   function flyCamera(pos, target) {
@@ -1359,7 +1364,7 @@ export function attach(lab) {
     closeRobotDock(true);
     callFromShelf();
   }
-  goBtn.addEventListener('click', activate);
+  goBtn.addEventListener('click', (ev) => { if (ev && ev.stopPropagation) ev.stopPropagation(); activate(); });
   // the toolbar stays in use above the select: a place, a view or a lab picked there leaves the select
   // (the camera goes where it was asked to, not back to the bench); the theme and text size do not
   if (typeof document !== 'undefined' && document.addEventListener) {

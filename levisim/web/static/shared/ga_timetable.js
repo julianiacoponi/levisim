@@ -131,13 +131,15 @@ function el(tag, className = '', text = '') {
 export function openTimetable(lab = '') {
   if (typeof document === 'undefined') return null;
   if (!timetableWindow) {
-    const width = Math.min(440, Math.max(280, window.innerWidth - 24));
+    // it opens small (the sheet scrolls inside it); it can be dragged larger from a corner
+    const width = Math.min(340, Math.max(260, window.innerWidth - 24));
+    const height = Math.min(400, Math.max(260, window.innerHeight - 160));
     timetableWindow = createFloatWindow({
       id: 'ga-timetable', title: 'Door timetable', className: 'float-timetable', openByDefault: false,
-      rect: { left: Math.max(12, Math.round((window.innerWidth - width) / 2)), top: 64, width },
+      rect: { left: Math.max(12, Math.round((window.innerWidth - width) / 2)), top: 84, width, height },
     });
     const sheet = el('div', 'timetable-sheet');
-    sheet.append(el('p', 'timetable-kicker', 'levisim in'), el('h2', 'timetable-title', 'Geometric algebra'),
+    sheet.append(el('p', 'timetable-kicker', 'levirotor · levisim in'), el('h2', 'timetable-title', 'Geometric algebra'),
       el('p', 'timetable-sub', 'Ten seminars in room GA. Each opens its animated scene in a new tab.'));
     const list = el('ol', 'timetable-list');
     const mine = new Set(scenesFor(lab).map(s => s.id));

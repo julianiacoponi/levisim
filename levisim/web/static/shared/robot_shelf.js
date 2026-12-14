@@ -218,6 +218,94 @@ export function owlTurn(u) {
   return u < 0.3 ? sm(u / 0.3) : u < 0.7 ? 1 : sm((1 - u) / 0.3);
 }
 
+const ease = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+/** 0 to 1 over [a, b] of p, eased; 0 before, 1 after */
+const span = (p, a, b) => ease((p - a) / (b - a));
+/** up over [a, b], down over [c, d] */
+const hump = (p, a, b, c, d) => span(p, a, b) * (1 - span(p, c, d));
+
+/**
+ * The show each robot puts on when it is picked in the character select, `p` seconds after it was
+ * picked (-1 for none), faded in and out by `level` (0 to 1). Sets the robot's own state and its
+ * pose in its place (position, turn and size, in its own units), before its tick:
+ *   Freida   rolls back and forth on her tracks, twirls right round, and bounces on her jets
+ *   Ali      no hop: the hoist bounces on its spring and the screen pulls one face after another
+ *   Quentin  plugs his cable arms into his head, which loses him his particle; he looks sad, unplugs,
+ *            and the particle zips back in
+ *   Magnus   sticks his legs out of his body, then hovers on his field lines, as when he travels
+ *   Anti & Stokes  apparate into their place, then spin their top half right round, now and again
+ *   Nyx      a slow beat of the wings, held high, then the head turns slowly right round
+ */
+export function showOff(slot, p, level = 1) {
+  const r = slot.robot, rs = r.userData.state || {};
+  const L = Math.min(1, Math.max(0, level));
+  r.position.set(0, 0, 0);
+  r.rotation.set(0, 0, 0);
+  r.scale.setScalar(1);
+  const on = p >= 0 && L > 0.001;
+  switch (slot.key) {
+    case 'goggleBot': {
+      const q = on ? p % 6.0 : -1;
+      const roll = q >= 0 && q < 1.8 ? Math.sin(2 * Math.PI * q / 0.9) * Math.sin(Math.PI * q / 1.8) : 0;
+      r.position.z = L * 0.3 * roll;
+      r.rotation.x = L * 0.06 * roll;
+      r.rotation.y = L * 2 * Math.PI * span(q, 1.9, 3.1);
+      const jets = q >= 3.2 && q < 4.9 ? 1 : 0;
+      rs.thrust = L * jets * (0.55 + 0.45 * hump(q, 3.2, 3.35, 4.7, 4.9));
+      r.position.y = L * jets * 0.32 * Math.abs(Math.sin(Math.PI * (q - 3.2) / 0.85));
+      break;
+    }
+    case 'gantryBot': {
+      rs.play = on ? L : 0;
+      rs.face = on ? Math.floor(p / 1.3) % 5 : 0;
+      break;
+    }
+    case 'quadBot': {
+      const q = on ? p % 7.2 : -1;
+      rs.plug = L * hump(q, 0, 1.0, 3.9, 4.7);
+      rs.lost = L * (span(q, 1.4, 2.4) * (1 - span(q, 4.7, 5.0)));
+      rs.sad = L * hump(q, 2.0, 2.8, 4.7, 5.1);
+      rs.rf = 0.4 + 0.6 * L * hump(q, 0.9, 1.1, 1.3, 1.6);
+      // a little hop for joy when it is back
+      r.position.y = L * 0.12 * Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (q - 5.05) / 0.45))));
+      break;
+    }
+    case 'spiderBot': {
+      const q = on ? p % 6.4 : -1;
+      rs.splay = L * hump(q, 0, 0.8, 4.6, 5.4);
+      const hover = L * hump(q, 1.0, 1.6, 3.8, 4.5);
+      rs.lev = hover;
+      r.position.y = hover * (0.45 + 0.04 * Math.sin(5 * p));
+      r.rotation.y = hover * 0.5 * Math.sin(Math.PI * Math.min(1, Math.max(0, (q - 1.0) / 3.5)));
+      rs.levReach = r.position.y;
+      break;
+    }
+    case 'twinToneBot': {
+      // a quantum jump into their own place: from nothing, twisting, with a pop
+      const a = on ? span(p, 0, 0.7) : 1;
+      const pop = on && p > 0.55 ? 1 + 0.18 * Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.55) / 0.3))) : 1;
+      r.scale.setScalar(Math.max(1e-3, a * pop));
+      r.rotation.y = -3 * Math.PI * (1 - a);
+      const q = on && p > 1.0 ? (p - 1.0) % 3.6 : -1;
+      rs.spin = L * 2 * Math.PI * span(q, 0.3, 1.9);
+      break;
+    }
+    case 'nightOwlBot': {
+      // Nyx stays on the perch: a slow beat of the wings held high, then the head turns right round
+      const q = on ? p % 6.8 : -1;
+      rs.flap = L * hump(q, 0, 0.25, 2.1, 2.5);
+      rs.beat = 9 - 4.8 * L;
+      rs.lift = L;
+      rs.turn = L * 2 * Math.PI * span(q, 2.7, 6.2);
+      break;
+    }
+    default: {
+      r.position.y = L * 0.18 * Math.abs(Math.sin(5.5 * Math.max(0, p)));
+      r.rotation.y = L * 0.45 * Math.sin(2.6 * Math.max(0, p));
+    }
+  }
+}
+
 /**
  * Builds the shelf with every lab's robot on it. `mats` are the lab's optics materials (the robots
  * use them too). Returns a group whose userData has:
@@ -323,25 +411,12 @@ export function createRobotShelf(mats = {}) {
       if (slot.docked) {
         const f = slot.flourish ? 1 : 0;
         slot.flourishLevel = (slot.flourishLevel || 0) + (f - (slot.flourishLevel || 0)) * 0.15;
-        const level = slot.flourishLevel;
-        if (slot.key === 'nightOwlBot') {
-          // Nyx, picked, stays on the perch: a short beat of the wings, then the head turns right
-          // round, as an owl's does, and back, every few seconds
-          const rs = slot.robot.userData.state;
-          if (slot.flourish && slot.flourishT0 == null) slot.flourishT0 = t;
-          if (!slot.flourish) slot.flourishT0 = null;
-          const p = slot.flourishT0 == null ? -1 : (t - slot.flourishT0) % 3.6;
-          rs.flap = p >= 0 && p < 0.8 ? Math.sin(Math.PI * p / 0.8) : 0;
-          rs.turn = p >= 1.0 && p < 3.0 ? Math.PI * owlTurn((p - 1.0) / 2.0) : 0;
-          slot.robot.userData.tick(t + 1.7 * k);
-          slot.robot.position.y = 0;
-          slot.robot.rotation.y = 0;
-        } else {
-          slot.robot.userData.tick(t + 1.7 * k);
-          // the robot picked in the character select shows off: a hop and a little twirl
-          slot.robot.position.y = level * 0.18 * Math.abs(Math.sin(5.5 * t)) / slot.scale;
-          slot.robot.rotation.y = level * 0.45 * Math.sin(2.6 * t);
-        }
+        // the clock of the show starts when the robot is picked, and runs on while it winds down
+        if (slot.flourish && slot.flourishT0 == null) slot.flourishT0 = t;
+        if (!slot.flourish && slot.flourishLevel < 0.01) slot.flourishT0 = null;
+        const p = slot.flourishT0 == null ? -1 : t - slot.flourishT0;
+        showOff(slot, p, slot.flourishLevel);
+        slot.robot.userData.tick(t + 1.7 * k);
         slot.ring.visible = slot.flourish || slot.hovered || false;
       }
     }
@@ -364,6 +439,10 @@ export function createRobotShelf(mats = {}) {
   group.userData.undock = (lab) => {
     const slot = slots[lab];
     if (!slot.docked) return slot.robot;
+    // the show stops: the robot leaves with its state at rest
+    showOff(slot, -1, 0);
+    slot.flourishT0 = null;
+    slot.flourishLevel = 0;
     const scene = group.parent;
     group.updateMatrixWorld(true);
     const place = group.userData.placeOf(lab);

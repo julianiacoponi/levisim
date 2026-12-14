@@ -44,14 +44,14 @@ def test_hangar_has_bays_to_spare_and_nyx_looks_round_on_its_perch():
     g.userData.setFlourish('dark_focus_tweezer');
     const nyx = g.userData.slots.dark_focus_tweezer;
     const seen = [];
-    for (let i = 0; i <= 80; i++) {{ g.userData.tick(10 + i * 0.05); const rs = nyx.robot.userData.state; seen.push([+rs.flap.toFixed(3), +rs.turn.toFixed(3), nyx.robot.position.y, nyx.robot.rotation.y]); }}
+    for (let i = 0; i <= 160; i++) {{ g.userData.tick(10 + i * 0.05); const rs = nyx.robot.userData.state; seen.push([+rs.flap.toFixed(3), +rs.turn.toFixed(3), nyx.robot.position.y, nyx.robot.rotation.y]); }}
     console.log(JSON.stringify({{ spare, bays: S.SHELF.columns * S.SHELF.tiers.length, slots: Object.keys(S.SHELF_SLOTS).length,
       flap: Math.max(...seen.map(s => s[0])), turn: Math.max(...seen.map(s => s[1])), still: seen.every(s => s[2] === 0 && s[3] === 0), last: seen[seen.length - 1],
       overview: S.OVERVIEW_CAMERA }}));
     """)
     assert out['bays'] == 12 and out['slots'] == 6 and out['spare'] == 6
-    # Nyx beats its wings, turns its head half round and back, and the perch stays put (no hop, no twirl)
-    assert out['flap'] > 0.9 and abs(out['turn'] - 3.1416) < 0.01 and out['still']
+    # Nyx beats its wings, turns its head slowly right round, and the perch stays put (no hop, no twirl)
+    assert out['flap'] > 0.9 and abs(out['turn'] - 6.2832) < 0.02 and out['still']
     # the overview is above and to the left of the table
     assert out['overview']['pos'][0] < -8 and out['overview']['pos'][1] > 10
 

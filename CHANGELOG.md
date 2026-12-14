@@ -50,6 +50,20 @@ from 1.0.0 the public API is stable within a major version).
   thermal bath of letters into italics (Baskerville Italic), a laser that types the word (DejaVu Sans
   Mono) and a font superposition collapsed by a probe beam, landing on the logo
   (`docs/_static/brand/idents/levisim_idents.gif`, rendered with Mitsuba 3).
+- Web labs, round H: the labs' own logo, `|levilabs⟩`, in the spectrum of the six labs (the
+  landing page and every lab's favicon), the levibots logo in the same spectrum, and `|levirotor⟩`
+  in orange for the geometric-algebra page (`docs/brand/make_lab_logos.py`). The levibots button
+  stands in its own box in the toolbar; the Labs menu shows each lab's levibot sticker. In the
+  character select each robot has its own show (Freida rolls, twirls and hops on her jets; Ali's
+  hoist bounces on its spring as he pulls faces; Quentin plugs his arms into his head and loses his
+  particle; Magnus splays his legs and hovers; Anti & Stokes apparate and spin their top half; Nyx
+  beats its wings high and turns its head right round), and the Visit/Call button sits in the
+  robot's story. The robots stand bigger on the benches. Papers and research groups carry the
+  institution of the group or the paper's first author, with the groups first. The two-tone lab
+  shows its combined beam from the beamsplitter to the cavity, and ENTANGLED in purple or SEPARABLE
+  in orange on its sign and at the focus. The cavity lab gives the steady-state phonon number of
+  each motion (Lyapunov equation, in the browser and in the Python engine) and two ground-state
+  presets: Delić 2020 (1D) and Piotrowski 2023 (2D), added to the papers.
 - Web labs: the monitor's plots are chosen freely instead of from fixed combinations. A **Plots**
   button arranges any subset of a lab's plots into tabs (up to four plots a tab, in any order, with
   single curves switched on and off); tabs can be clicked on the 3D screen, and every tab can be
