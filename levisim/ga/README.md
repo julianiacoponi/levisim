@@ -15,8 +15,8 @@ already has. It is optional: `pip install "levisim[ga]"`. Nothing else in levisi
 | 4 | Diamagnetic levitation | `diamagnetic` | `MagneticTrap` force, energy and stiffness |
 | 5 | Four traps, one grammar | (the four above) | levisim's frequencies for each trap |
 | 6 | Coherent scattering into a cavity | `coherent_scattering` | `scattering_amplitude`, the Larmor power |
-| 7 | A directional noise bath | `directional_noise` | `SpectralDensityTheory` (S_xx, S_yy, S_xy, Q_xy) |
-| 8 | The bright mode of an array | `array_modes` | eigenvalues of `MultiTrap.drift_matrix` (to 1e-12 kHz) |
+| 7 | The bright mode of an array | `array_modes` | eigenvalues of `MultiTrap.drift_matrix` (to 1e-12 kHz) |
+| 8 | A directional noise bath | `directional_noise` | `SpectralDensityTheory` (S_xx, S_yy, S_xy, Q_xy) |
 | 9 | Optical binding | `optical_binding` | `interactions.optical_binding.dipole_field` |
 | 10 | Libration and rotation | `libration` | `optical_torque`, `Trap.Ωθ` |
 

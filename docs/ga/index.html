@@ -86,14 +86,14 @@ code, pre { font-family: var(--mono); }
           <li><a href="#diamagnetic-levitation"><span class="n">4</span>Diamagnetic levitation</a></li>
           <li><a href="#four-traps"><span class="n">5</span>Four traps, one grammar</a></li>
         </ol>
-        <p class="segment">From my papers</p>
+        <p class="segment">In a cavity</p>
         <ol>
           <li><a href="#coherent-scattering"><span class="n">6</span>Coherent scattering into a cavity</a></li>
-          <li><a href="#directional-noise"><span class="n">7</span>A directional noise bath</a></li>
-          <li><a href="#array-bright-mode"><span class="n">8</span>The bright mode of an array</a></li>
+          <li><a href="#array-bright-mode"><span class="n">7</span>The bright mode of an array</a></li>
         </ol>
-        <p class="segment">Other forces and motions</p>
+        <p class="segment">Forces and motions</p>
         <ol>
+          <li><a href="#directional-noise"><span class="n">8</span>A directional noise bath</a></li>
           <li><a href="#optical-binding"><span class="n">9</span>Optical binding</a></li>
           <li><a href="#libration"><span class="n">10</span>Libration and rotation</a></li>
         </ol>
@@ -552,53 +552,8 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
   </ul>
   <p class="source">The mode is drawn in phase with the dipole and with amplitude &prop; sin &theta; cos &Phi;. Its true amplitude and phase lag depend on the detuning and linewidth, and the mirrors are 4.8 mm from the bead. Couplings are for levisim&rsquo;s defaults: &Delta;/2&pi; = &minus;450 kHz, &kappa;/2&pi; = 390 kHz.</p>
 </section>
-<section class="scene" id="directional-noise">
-  <p class="eyebrow">Stochastic mechanics &middot; scene 7</p>
-  <h2>A directional noise bath</h2>
-  <p class="lede">A feedback-cooled bead in a free-space tweezer, kicked by gas from every side and by one extra random force along a fixed direction. Drag in the upper panel to turn that direction.</p>
-  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a> &#8599;</p>
-  <figure>
-    <canvas class="stage" id="noise-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Top: the bead moving in the x-y plane with the direction of the extra force. Bottom: motion ellipses against frequency, the summed power spectrum and the co-spectrum"></canvas>
-  </figure>
-  <div class="controls" id="noise-top-controls">
-    <div class="row"><label for="noise-psi-top">Force direction, &psi;</label><input type="range" id="noise-psi-top" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi-top"></output></div>
-    <div class="row"><label for="noise-beta-top">Strength, &beta;</label><input type="range" id="noise-beta-top" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta-top"></output></div>
-  </div>
-  <figure>
-    <canvas class="stage" id="noise-lanes" style="aspect-ratio: 358 / 344" role="img" aria-label="The path of the motion in each frequency band, the summed power spectrum, and the co-spectrum, against frequency."></canvas>
-  </figure>
-  <div class="controls">
-    <div class="row"><label for="noise-psi">Force direction, &psi;</label><input type="range" id="noise-psi" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi"></output></div>
-    <div class="row"><label for="noise-beta">Strength, &beta;</label><input type="range" id="noise-beta" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta"></output></div>
-    <div><p class="group-label">Settings of levisim&rsquo;s showcase of the experiment</p>
-      <div class="presets" id="noise-presets">
-        <button type="button" data-psi="45" data-beta="1.4142" data-note="&psi; = +45&deg;, &beta; = &radic;2 (a directed force with twice the thermal force spectrum): levisim&rsquo;s showcase of Gosling et al., Phys. Rev. Research 6, 013129 (2024)."><b>2024 Gosling <i>UCL</i></b><small>&psi; = +45&deg;, &beta; = &radic;2</small></button>
-        <button type="button" data-psi="-45" data-beta="1.4142" data-note="&psi; = &minus;45&deg;, &beta; = &radic;2: the mirrored force of the same showcase. The power spectra match the +45&deg; case; the co-spectrum is reversed."><b>2024 Gosling, mirrored <i>UCL</i></b><small>&psi; = &minus;45&deg;, &beta; = &radic;2</small></button>
-        <button type="button" data-psi="45" data-beta="0" data-note="&beta; = 0: gas alone, the thermal reference. The co-spectrum vanishes."><b>Thermal only</b><small>&beta; = 0</small></button>
-      </div>
-      <p class="preset-note" id="noise-preset-note" aria-live="polite"></p></div>
-    <div class="toolbar">
-      <button type="button" class="plain" id="noise-mirror">Mirror the force: &psi; &rarr; &minus;&psi;</button>
-    </div>
-  </div>
-  <div class="prose">
-    <p>Mirror the force and watch what does not change. The cloud the bead draws stays almost round, with a correlation under one per cent, because x and y ring at different frequencies and the shared kicks average away. The power spectra are identical for <span class="m">+&psi;</span> and <span class="m">&minus;&psi;</span>.</p>
-    <p>The direction survives only band by band. Imagine listening to the bead through a narrow filter, a few kHz wide in &omega;/2&pi;, centred on one frequency. What gets through is a nearly pure tone in x and a nearly pure tone in y at that same frequency, and two tones of one frequency always trace an ellipse. The row of ellipses under the trap shows that path for thirteen bands with &omega;/2&pi; from 122 to 170 kHz, each drawn at a similar size so the faint ones can be read.</p>
-    <p>Three things about each ellipse carry information. Its <strong>long axis</strong> shows which motion dominates: upright near &Omega;<sub>y</sub>, where y rings, and flat near &Omega;<sub>x</sub>. Its <strong>tilt</strong> shows whether x and y move together or opposed in that band, which is the sign of the co-spectrum plotted at the bottom: leaning one way outside the two resonances and the other way between them, because an oscillator follows a force below its resonance and opposes it above. Its <strong>fill</strong> shows which way round the bead goes (warm anticlockwise, cool clockwise), strongest near the resonances, where one motion lags the other by a quarter cycle.</p>
-    <p>In the algebra these are the two halves of one object. The spectral map <span class="m">S = &chi;* D &chi;&#7488;</span> has a symmetric part, which is the ellipse, and an antisymmetric part, which is a bivector: an oriented piece of the x&ndash;y plane whose sign is the sense of turning. Mirror the force and both the tilt and the turning reverse in every band, so the quadrant of the force can be read without calibrating anything.</p>
-  </div>
-<pre><span class="c"># levisim/ga/directional_noise.py</span>
-u = (xy * (-psi / 2)).exp() >> x                      <span class="c"># the direction: x turned by a rotor</span>
-D = Sth * (Vector + beta**2 * u * (u | Vector))        <span class="c"># Vector &lt;- Vector: identity plus one dyad</span>
-S = chi_conjugate(D(chi))                             <span class="c"># [frequencies] Vector &lt;- Vector</span>
-circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bivector part: the quad-spectrum</span></pre>
-  <ul class="refs">
-    <li>J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, <cite>Sensing directional noise baths in levitated optomechanics</cite>, Phys. Rev. Research 6, 013129 (2024). <a href="https://doi.org/10.1103/PhysRevResearch.6.013129">doi:10.1103/PhysRevResearch.6.013129</a></li>
-  </ul>
-  <p class="source">levisim&rsquo;s default trap: &Omega;<sub>x</sub>/2&pi; = 156.3 kHz, &Omega;<sub>y</sub>/2&pi; = 135.8 kHz, 4&times;10<sup>&minus;3</sup> mbar, cooled to 1.2 K and 1.0 K, with linewidths &Gamma;/2&pi; of 2.1 and 2.5 kHz. The spectra equal <code>SpectralDensityTheory</code> to machine precision; the moving bead is a simulation in the browser with the same two oscillators.</p>
-</section>
 <section class="scene" id="array-bright-mode">
-  <p class="eyebrow">Collective optomechanics &middot; scene 8</p>
+  <p class="eyebrow">Collective optomechanics &middot; scene 7</p>
   <h2>The bright mode of an array</h2>
   <p class="lede">A row of particles in one cavity mode, seen from above, with the tweezers coming out of the page. Each particle has two motions at slightly different frequencies, which together make a comb. Pick a mode and watch who moves, and whether the cavity lights up.</p>
   <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/coherent_scattering_cavity/index.html" target="_blank" rel="noopener">Coherent-scattering cavity</a> &#8599;</p>
@@ -650,6 +605,51 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
     <li>J. H. Iacoponi, M. Rademacher and T. S. Monteiro, <cite>Nanoparticle arrays levitated in a cavity for quantum sensing</cite>, Phys. Rev. Research 8, 033286 (2026). <a href="https://doi.org/10.1103/wrd3-t5cf">doi:10.1103/wrd3-t5cf</a></li>
   </ul>
   <p class="source">The paper&rsquo;s toy parameters, as in levisim&rsquo;s showcase: 2N frequencies &Omega;<sub>j</sub>/2&pi; spaced 6.67 kHz apart about 300 kHz, g/2&pi; = 40 kHz for every motion, detuning &Delta;/2&pi; = &minus;450 kHz, cavity linewidth &kappa;/2&pi; = 390 kHz, all particles at the node. The mode frequencies equal the eigenvalues of levisim&rsquo;s drift matrix to 10<sup>&minus;12</sup> kHz. The heterodyne spectrum is S<sub>aa</sub>(&Omega;<sub>het</sub> &minus; &omega;) + S<sub>aa</sub>(&minus;&omega; &minus; &Omega;<sub>het</sub>) &minus; 1 from levisim&rsquo;s two-sided output spectrum, and the homodyne spectrum at any angle is built from levisim&rsquo;s at 0&deg;, 45&deg; and 90&deg;. The motion is slowed and its size is not to scale.</p>
+</section>
+<section class="scene" id="directional-noise">
+  <p class="eyebrow">Stochastic mechanics &middot; scene 8</p>
+  <h2>A directional noise bath</h2>
+  <p class="lede">A feedback-cooled bead in a free-space tweezer, kicked by gas from every side and by one extra random force along a fixed direction. Drag in the upper panel to turn that direction.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a> &#8599;</p>
+  <figure>
+    <canvas class="stage" id="noise-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Top: the bead moving in the x-y plane with the direction of the extra force. Bottom: motion ellipses against frequency, the summed power spectrum and the co-spectrum"></canvas>
+  </figure>
+  <div class="controls" id="noise-top-controls">
+    <div class="row"><label for="noise-psi-top">Force direction, &psi;</label><input type="range" id="noise-psi-top" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi-top"></output></div>
+    <div class="row"><label for="noise-beta-top">Strength, &beta;</label><input type="range" id="noise-beta-top" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta-top"></output></div>
+  </div>
+  <figure>
+    <canvas class="stage" id="noise-lanes" style="aspect-ratio: 358 / 344" role="img" aria-label="The path of the motion in each frequency band, the summed power spectrum, and the co-spectrum, against frequency."></canvas>
+  </figure>
+  <div class="controls">
+    <div class="row"><label for="noise-psi">Force direction, &psi;</label><input type="range" id="noise-psi" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi"></output></div>
+    <div class="row"><label for="noise-beta">Strength, &beta;</label><input type="range" id="noise-beta" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta"></output></div>
+    <div><p class="group-label">Settings of levisim&rsquo;s showcase of the experiment</p>
+      <div class="presets" id="noise-presets">
+        <button type="button" data-psi="45" data-beta="1.4142" data-note="&psi; = +45&deg;, &beta; = &radic;2 (a directed force with twice the thermal force spectrum): levisim&rsquo;s showcase of Gosling et al., Phys. Rev. Research 6, 013129 (2024)."><b>2024 Gosling <i>UCL</i></b><small>&psi; = +45&deg;, &beta; = &radic;2</small></button>
+        <button type="button" data-psi="-45" data-beta="1.4142" data-note="&psi; = &minus;45&deg;, &beta; = &radic;2: the mirrored force of the same showcase. The power spectra match the +45&deg; case; the co-spectrum is reversed."><b>2024 Gosling, mirrored <i>UCL</i></b><small>&psi; = &minus;45&deg;, &beta; = &radic;2</small></button>
+        <button type="button" data-psi="45" data-beta="0" data-note="&beta; = 0: gas alone, the thermal reference. The co-spectrum vanishes."><b>Thermal only</b><small>&beta; = 0</small></button>
+      </div>
+      <p class="preset-note" id="noise-preset-note" aria-live="polite"></p></div>
+    <div class="toolbar">
+      <button type="button" class="plain" id="noise-mirror">Mirror the force: &psi; &rarr; &minus;&psi;</button>
+    </div>
+  </div>
+  <div class="prose">
+    <p>Mirror the force and watch what does not change. The cloud the bead draws stays almost round, with a correlation under one per cent, because x and y ring at different frequencies and the shared kicks average away. The power spectra are identical for <span class="m">+&psi;</span> and <span class="m">&minus;&psi;</span>.</p>
+    <p>The direction survives only band by band. Imagine listening to the bead through a narrow filter, a few kHz wide in &omega;/2&pi;, centred on one frequency. What gets through is a nearly pure tone in x and a nearly pure tone in y at that same frequency, and two tones of one frequency always trace an ellipse. The row of ellipses under the trap shows that path for thirteen bands with &omega;/2&pi; from 122 to 170 kHz, each drawn at a similar size so the faint ones can be read.</p>
+    <p>Three things about each ellipse carry information. Its <strong>long axis</strong> shows which motion dominates: upright near &Omega;<sub>y</sub>, where y rings, and flat near &Omega;<sub>x</sub>. Its <strong>tilt</strong> shows whether x and y move together or opposed in that band, which is the sign of the co-spectrum plotted at the bottom: leaning one way outside the two resonances and the other way between them, because an oscillator follows a force below its resonance and opposes it above. Its <strong>fill</strong> shows which way round the bead goes (warm anticlockwise, cool clockwise), strongest near the resonances, where one motion lags the other by a quarter cycle.</p>
+    <p>In the algebra these are the two halves of one object. The spectral map <span class="m">S = &chi;* D &chi;&#7488;</span> has a symmetric part, which is the ellipse, and an antisymmetric part, which is a bivector: an oriented piece of the x&ndash;y plane whose sign is the sense of turning. Mirror the force and both the tilt and the turning reverse in every band, so the quadrant of the force can be read without calibrating anything.</p>
+  </div>
+<pre><span class="c"># levisim/ga/directional_noise.py</span>
+u = (xy * (-psi / 2)).exp() >> x                      <span class="c"># the direction: x turned by a rotor</span>
+D = Sth * (Vector + beta**2 * u * (u | Vector))        <span class="c"># Vector &lt;- Vector: identity plus one dyad</span>
+S = chi_conjugate(D(chi))                             <span class="c"># [frequencies] Vector &lt;- Vector</span>
+circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bivector part: the quad-spectrum</span></pre>
+  <ul class="refs">
+    <li>J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, <cite>Sensing directional noise baths in levitated optomechanics</cite>, Phys. Rev. Research 6, 013129 (2024). <a href="https://doi.org/10.1103/PhysRevResearch.6.013129">doi:10.1103/PhysRevResearch.6.013129</a></li>
+  </ul>
+  <p class="source">levisim&rsquo;s default trap: &Omega;<sub>x</sub>/2&pi; = 156.3 kHz, &Omega;<sub>y</sub>/2&pi; = 135.8 kHz, 4&times;10<sup>&minus;3</sup> mbar, cooled to 1.2 K and 1.0 K, with linewidths &Gamma;/2&pi; of 2.1 and 2.5 kHz. The spectra equal <code>SpectralDensityTheory</code> to machine precision; the moving bead is a simulation in the browser with the same two oscillators.</p>
 </section>
 <section class="scene" id="optical-binding">
   <p class="eyebrow">Light-mediated forces &middot; scene 9</p>
@@ -749,7 +749,7 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
 <script src="data/more.js?v=b2bc1fe2"></script>
-<script src="js/ga.js?v=a4ac264d"></script>
+<script src="js/ga.js?v=fc79d82e"></script>
 <script src="js/focus.js?v=170a8f43"></script>
 <script src="js/scatter.js?v=1afb58b7"></script>
 <script src="js/noise.js?v=48520c16"></script>
@@ -818,7 +818,7 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
         if (el === main) { seen = true; return; }
         if (!seen || el.classList.contains('warning')) return;
         var fold = document.createElement('details'), head = document.createElement('summary');
-        fold.className = 'fold'; fold.open = true; head.textContent = title(el);
+        fold.className = 'fold'; fold.open = false; head.textContent = title(el);
         section.insertBefore(fold, el); fold.appendChild(head); fold.appendChild(el);
       });
     });
