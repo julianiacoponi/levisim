@@ -88,7 +88,8 @@ def head_svg(f, G, style, dark):
     return f'<g id="robot-o">{"".join(out)}</g>'
 
 
-def levibots_svg(style=HEAD_DEFAULT, dark=False, theme='rainbow'):
+def levibots_svg(style=HEAD_DEFAULT, dark=False, theme=None):
+    theme = theme or L.BOTS_THEME
     f = B.Font()
     G = B.word_geometry(f)
     K = B.ket_geometry(f, G, B.OFFICIAL_KET)
@@ -97,6 +98,8 @@ def levibots_svg(style=HEAD_DEFAULT, dark=False, theme='rainbow'):
     Gl = dict(G, glyphs=[g for g in G['glyphs'] if g['ch'] != 'o'])
     svg = B.logo_svg(Gl, K, dark=dark, view=view, title='levibots')
     out = str(svg).replace('</svg>', head_svg(f, G, style, dark) + '\n</svg>')
+    if theme in L.THEMES:
+        return L.themed(out, theme, dark=dark)
     return L.rainbow(out) if theme == 'rainbow' else out
 
 

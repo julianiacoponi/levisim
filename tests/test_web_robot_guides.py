@@ -360,8 +360,8 @@ def test_shelf_holds_the_six_robots_at_a_stated_cost(placement_dir):
     # the cost of the dock with its robots, in every lab: about 31k triangles in about 310 meshes
     # (the rotor rigs are kept apart, as they move; they are hidden while the robots stand on the dock;
     # the parts that move in the character select's shows, Ali's faces, Quentin's arms and the twins'
-    # top half, are kept apart too)
-    assert res['triangles'] < 33100 and res['drawCalls'] < 330, res
+    # top half, are kept apart too; Quentin's cables are redrawn as his hands move, and his jacks spark)
+    assert res['triangles'] < 33700 and res['drawCalls'] < 330, res
 
 
 def test_shelf_stands_clear_on_the_right_and_every_robot_on_it_is_seen(placement_dir):

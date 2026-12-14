@@ -5,6 +5,7 @@ with the steady-state phonon numbers behind them.
 """
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -29,23 +30,27 @@ def _node(script):
 def test_lab_logos_and_favicons_are_drawn_from_levisims_own():
     for name in ('levilabs_logo_light.svg', 'levilabs_logo_dark.svg', 'levilabs_favicon.svg', 'levilabs_favicon.ico'):
         assert (STATIC / 'brand' / name).is_file(), name
-    for name in ('levirotor_logo_light.svg', 'levirotor_logo_dark.svg', 'levirotor_favicon.svg'):
+    for name in ('levigwedgea_logo_light.svg', 'levigwedgea_logo_dark.svg', 'levigwedgea_favicon.svg'):
         assert (ROOT / 'docs' / 'ga' / 'brand' / name).is_file(), name
     labs = (STATIC / 'brand' / 'levilabs_logo_dark.svg').read_text(encoding='utf-8')
-    # the spectrum of the landing page: rose to violet, up the cone and across the cursor
-    assert '#f43f5e' in labs and '#a855f7' in labs and 'url(#lv-cursor)' in labs
+    # the theme in use: letters in a smooth spectrum, the cursor in its palette, and a bloom behind
+    assert 'fill="url(#lv-word)"' in labs and 'url(#lv-cursor)' in labs and 'id="lv-bloom"' in labs
+    # one spectrum across the word, tilted a little, the v in it too
+    assert re.search(r'<linearGradient id="lv-word" [^>]*y1="([0-9.]+)"[^>]*y2="([0-9.]+)"', labs)
+    assert '<path id="cone" fill-opacity="1" d=' in labs and 'fill="url(#lv-word)"/>' in labs
     bots = (STATIC / 'brand' / 'levibots_logo_dark.svg').read_text(encoding='utf-8')
-    assert 'url(#lv-cursor)' in bots and '#e8452c"/>' not in bots
-    ga = (ROOT / 'docs' / 'ga' / 'brand' / 'levirotor_logo_light.svg').read_text(encoding='utf-8')
-    assert '#f97316' in ga
+    assert 'url(#lv-cursor)' in bots and 'id="lv-bloom"' in bots and '#e8452c"/>' not in bots
+    ga = (ROOT / 'docs' / 'ga' / 'brand' / 'levigwedgea_logo_light.svg').read_text(encoding='utf-8')
+    # |levig∧a>: the wedge in its own orange gradient, the v's laser in orange, a bloom behind
+    assert 'id="wedge"' in ga and 'url(#lv-wedge)' in ga and 'id="lv-bloom"' in ga
     page = (ROOT / 'docs' / 'ga' / 'index.html').read_text(encoding='utf-8')
-    assert './brand/levirotor_logo_dark.svg' in page and './brand/levirotor_favicon.svg' in page
+    assert './brand/levigwedgea_logo_dark.svg' in page and './brand/levigwedgea_favicon.svg' in page
 
 
 def test_levibots_button_stands_alone_and_the_labs_menu_wears_stickers():
     common = _read('shared', 'lab_common.js')
-    assert "['zone-bots', '', (el) => el.matches('#btn-hangar')]" in common
-    assert "clusters['zone-view'].box.after(clusters['zone-bots'].box)" in common
+    # its own box, between the toolbar's two
+    assert "box.className = 'topbar-group topbar-bots';" in common and 'groups[0].after(box);' in common
     assert "hangar.textContent = 'levibots hangar';" not in common and 'LEVIBOTS_LOGO_URLS[tone]' in common
     assert 'item.append(labBotSticker(dir), text);' in common and 'head.innerHTML = BOT_HEAD_SVG;' in common
 

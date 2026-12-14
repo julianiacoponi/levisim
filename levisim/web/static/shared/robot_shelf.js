@@ -129,6 +129,8 @@ export function bakeStaticParts(robot) {
   robot.traverse((o) => { if (o.isMesh) meshes.push(o); });
   const keys = new Map();
   const moving = new Set();
+  // meshes whose geometry a tick rebuilds (Quentin's cables) are never merged
+  for (const m of meshes) if (m.userData.live) moving.add(m);
   for (const variant of variants) {
     Object.assign(state, variant);
     for (const t of times) {
@@ -257,17 +259,21 @@ export function showOff(slot, p, level = 1) {
     }
     case 'gantryBot': {
       rs.play = on ? L : 0;
+      rs.rail = on ? Math.sin(1.1 * p) : 0;
       rs.face = on ? Math.floor(p / 1.3) % 5 : 0;
       break;
     }
     case 'quadBot': {
-      const q = on ? p % 7.2 : -1;
-      rs.plug = L * hump(q, 0, 1.0, 3.9, 4.7);
-      rs.lost = L * (span(q, 1.4, 2.4) * (1 - span(q, 4.7, 5.0)));
-      rs.sad = L * hump(q, 2.0, 2.8, 4.7, 5.1);
-      rs.rf = 0.4 + 0.6 * L * hump(q, 0.9, 1.1, 1.3, 1.6);
+      // up go the hands (1.4 s), click into the jacks: a jolt; the particle slips away; a sulk;
+      // the hands come down and the particle zips back home
+      const q = on ? p % 7.6 : -1;
+      rs.plug = L * hump(q, 0, 1.4, 4.4, 5.2);
+      rs.shock = L * hump(q, 1.3, 1.42, 1.9, 2.4);
+      rs.lost = L * (span(q, 1.7, 2.6) * (1 - span(q, 5.2, 5.45)));
+      rs.sad = L * hump(q, 2.5, 3.1, 5.2, 5.6);
+      rs.rf = 0.4 + 0.6 * L * hump(q, 1.3, 1.45, 1.6, 2.0);
       // a little hop for joy when it is back
-      r.position.y = L * 0.12 * Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (q - 5.05) / 0.45))));
+      r.position.y = L * 0.12 * Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (q - 5.5) / 0.45))));
       break;
     }
     case 'spiderBot': {
@@ -286,8 +292,17 @@ export function showOff(slot, p, level = 1) {
       const pop = on && p > 0.55 ? 1 + 0.18 * Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.55) / 0.3))) : 1;
       r.scale.setScalar(Math.max(1e-3, a * pop));
       r.rotation.y = -3 * Math.PI * (1 - a);
-      const q = on && p > 1.0 ? (p - 1.0) % 3.6 : -1;
-      rs.spin = L * 2 * Math.PI * span(q, 0.3, 1.9);
+      // then, over and over: (1) the top half spins twice round, and the heads, carried round at
+      // half its rate like a spin-½, have swapped sides after one turn and are home only after two;
+      // (2) the top half alone vanishes and reappears with the heads swapped; (3) and again, home
+      const q = on && p > 1.0 ? (p - 1.0) % 8.4 : -1;
+      const theta = 4 * Math.PI * span(q, 0.2, 3.6);
+      const gone1 = hump(q, 4.2, 4.6, 4.6, 5.0), gone2 = hump(q, 6.4, 6.8, 6.8, 7.2);
+      const gone = Math.max(gone1, gone2);
+      const swapped = q >= 4.6 && q < 6.8;
+      rs.spin = L * (theta - 3 * Math.PI * gone);
+      rs.swap = L * (q < 3.8 ? theta / 2 : swapped ? Math.PI : 0);
+      rs.top = 1 - L * gone;
       break;
     }
     case 'nightOwlBot': {

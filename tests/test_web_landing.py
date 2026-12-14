@@ -187,8 +187,11 @@ def test_landing_page_counts_six_labs():
     assert not re.search(r'\b[Ff]ive\b', page)
     assert 'grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))' in page and 'max-width: 1180px' in page
     # the labs' own logo (levilabs, in the spectrum of the six labs) and its favicons
-    for asset in ('./brand/levilabs_logo_dark.svg', './brand/levilabs_logo_light.svg', './brand/levilabs_favicon.ico', './brand/levilabs_favicon.svg'):
+    for asset in ('./brand/levilabs_favicon.ico', './brand/levilabs_favicon.svg'):
         assert asset in page
+    # the logo is drawn inline: |levisim>, which becomes |levilabs> on hover (sim lifted away, labs lowered in)
+    assert page.count('class="lg-logo on-') == 2 and "logo.classList.add('play')" in page
+    assert '.play #lgd .lg-out {' in page and '.play #lgd .lg-in {' in page
 
 
 def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():

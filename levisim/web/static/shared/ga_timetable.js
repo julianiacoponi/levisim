@@ -85,7 +85,7 @@ export function drawTimetable(ctx, lab = '') {
   ctx.font = `800 25px ${SANS}`;
   ctx.fillText('GEOMETRIC ALGEBRA', 24, 62);
   ctx.font = `700 15px ${SANS}`;
-  ctx.fillText('seminars · room GA', 24, 84);
+  ctx.fillText('seminars · room GA · beautiful data visualisation', 24, 84, W - 48);
   ctx.fillStyle = '#b45309';
   ctx.fillRect(24, 94, W - 48, 3);
   // the ten rows
@@ -135,12 +135,12 @@ export function openTimetable(lab = '') {
     const width = Math.min(340, Math.max(260, window.innerWidth - 24));
     const height = Math.min(400, Math.max(260, window.innerHeight - 160));
     timetableWindow = createFloatWindow({
-      id: 'ga-timetable', title: 'Door timetable', className: 'float-timetable', openByDefault: false,
+      id: 'ga-timetable', title: 'Timetable', className: 'float-timetable', openByDefault: false,
       rect: { left: Math.max(12, Math.round((window.innerWidth - width) / 2)), top: 84, width, height },
     });
     const sheet = el('div', 'timetable-sheet');
-    sheet.append(el('p', 'timetable-kicker', 'levirotor · levisim in'), el('h2', 'timetable-title', 'Geometric algebra'),
-      el('p', 'timetable-sub', 'Ten seminars in room GA. Each opens its animated scene in a new tab.'));
+    sheet.append(el('p', 'timetable-kicker', 'levig∧a · levisim in'), el('h2', 'timetable-title', 'Geometric algebra'),
+      el('p', 'timetable-sub', 'Ten seminars in room GA on levisim’s physics in geometric algebra, each with beautiful data visualisation: animated scenes, working-point maps and live plots. Each opens in a new tab.'));
     const list = el('ol', 'timetable-list');
     const mine = new Set(scenesFor(lab).map(s => s.id));
     GA_SCENES.forEach((scene, index) => {
@@ -170,4 +170,4 @@ export function openTimetable(lab = '') {
 }
 
 /** The timetable's entry in the "Go to" menu (lab_room.js adds `run` and `view`). */
-export const TIMETABLE_PLACE = { id: 'timetable', label: 'Door timetable', order: 45 };
+export const TIMETABLE_PLACE = { id: 'timetable', label: 'Timetable', order: 45 };
