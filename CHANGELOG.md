@@ -5,10 +5,10 @@ All notable changes to `levisim` are recorded here. The format follows
 [Semantic Versioning](https://semver.org/) (0.x and pre-releases such as 1.0.0rc1: the API may still change;
 from 1.0.0 the public API is stable within a major version).
 
-## [1.0.0] - 2026-12-12
+## [Unreleased]
 
-First stable release of `levisim` — a complete Python (and Fortran 2008) simulation platform for
-levitated optomechanics.
+Upcoming `1.0.0` stable release of `levisim` — a complete Python (and Fortran 2008) simulation
+platform for levitated optomechanics.
 
 ### Highlights since `1.0.0rc1`
 - **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite, compressed
