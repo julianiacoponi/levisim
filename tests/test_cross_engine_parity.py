@@ -389,7 +389,7 @@ def test_ga_array_comb_4way_parity(N):
         f_mech = f_mech[np.argsort(-f_mech.imag)]
         np.testing.assert_allclose(f_mech, mech, rtol=1e-11, atol=1e-9 * kHz)
         f_spec = lf.cavity_spectra(mtrap, method='lam')
-        np.testing.assert_allclose(f_spec['S_het'], s_aa_py, rtol=1e-12)
+        np.testing.assert_allclose(f_spec['heterodyne'], s_aa_py, rtol=1e-12)
 
 
 # ==================================================================================================
@@ -416,7 +416,7 @@ def test_ga_numga_4way_array_and_noise_parity():
 
     lf = _try_load_fortran()
     if lf is not None:
-        np.testing.assert_allclose(s_ga, lf.cavity_spectra(mtrap, method='lam')['S_het'], rtol=1e-12)
+        np.testing.assert_allclose(s_ga, lf.cavity_spectra(mtrap, method='lam')['heterodyne'], rtol=1e-12)
 
     trap = Trap()
     ω_n = np.linspace(125, 165, 9) * kHz
