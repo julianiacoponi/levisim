@@ -205,6 +205,9 @@
       GA.label(ctx, dir[2], kx + (arm + 5 * px) * dir[0], ky - (arm + 5 * px) * dir[1] + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
     });
     GA.label(ctx, 'cavity axis →', kx + 0.11 * w, ky + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
+    // the third axis: the tweezers travel along z, out of the page
+    var zx = kx + 0.42 * w; ctx.beginPath(); ctx.arc(zx, ky, 5.2 * px, 0, TWO_PI); ctx.strokeStyle = GA.css(GA.colours.dim); ctx.lineWidth = 1.3 * px; ctx.stroke(); ctx.beginPath(); ctx.arc(zx, ky, 1.7 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.dim); ctx.fill();
+    GA.label(ctx, 'z: tweezers, out of the page', zx + 10 * px, ky + 4 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
 
     var bright = state.mode === 0 || mode.bright > 0.5;
     GA.label(ctx, runaway ? 'No steady state' : bright ? 'The collective bright mode' : 'A nearly dark mode', 12 * px, 22 * px, px, { weight: 600, size: 13 });

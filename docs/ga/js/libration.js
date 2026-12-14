@@ -46,6 +46,7 @@
     path(ring(1.28 * R, 1.28 * R, 0)); ctx.fillStyle = GA.css(GA.colours.ink, 0.07); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.stroke();
     path(ring(0.64 * R, 0.64 * R, 0)); ctx.strokeStyle = GA.css(GA.colours.ink, 0.12); ctx.stroke();
     [[1, 0], [0, 1]].forEach(function (d) { a = P(-1.28 * R * d[0], -1.28 * R * d[1], 0); b = P(1.28 * R * d[0], 1.28 * R * d[1], 0); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = GA.css(GA.colours.ink, 0.14); ctx.stroke(); });
+    [[1.36, 0, 'x'], [0, 1.36, 'y']].forEach(function (d) { var e2 = P(d[0] * R, d[1] * R, 0); GA.label(ctx, d[2], e2[0], e2[1] + 4 * px, px, { align: 'center', size: 11, colour: GA.css(GA.colours.ink, 0.85) }); });
     // the polarisation ellipse lying in it
     path(ring(ae, Math.max(0.004 * R, be), 0)); ctx.strokeStyle = GA.css(GA.colours.electric, 0.95); ctx.lineWidth = 1.8 * px; ctx.stroke();
     // the torque bivector: a sector of the plane, from the long axis towards where it is being turned
@@ -72,7 +73,7 @@
     GA.label(ctx, 'E', b[0] + 8 * px, b[1] + 4 * px, px, { size: 11, colour: GA.css(GA.colours.electric) });
     axis(lift + rad, Z, 0.3); wave(lift + 1.25 * rad, Z, 1);
     a = P(0, 0, Z); ctx.beginPath(); ctx.moveTo(a[0], a[1] - 9 * px); ctx.lineTo(a[0] - 4.5 * px, a[1]); ctx.lineTo(a[0] + 4.5 * px, a[1]); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.ink, 0.55); ctx.fill();
-    GA.label(ctx, 'beam', a[0] + 9 * px, a[1] - 2 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.7) });
+    GA.label(ctx, 'z (beam)', a[0] + 9 * px, a[1] - 2 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.7) });
     var spinning = Math.abs(body.w) > 1.2 * OMEGA * Math.sqrt(Math.max(0.02, Math.cos(2 * eps))) && SPIN * Math.sin(2 * eps) > 0.5 * Math.cos(2 * eps);
     var fLib = D.f_lib_kHz * Math.sqrt(Math.max(0, Math.cos(2 * eps)));
     GA.scrim(ctx, w, 80 * px);

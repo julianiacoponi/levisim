@@ -140,13 +140,17 @@
     if ('IntersectionObserver' in window && !window.GA_FILM) {
       scene.visible = false;
       // a scene plays while it is on screen and rests while it is not; scrolling back to it starts it again
-      new IntersectionObserver(function (entries) {
-        var on = entries[entries.length - 1].isIntersecting;
+      // (a scene may draw on further canvases, listed in scene.also: it is on screen while any of them is)
+      var targets = [scene.canvas].concat(scene.also || []), seen = targets.map(function () { return false; });
+      var watcher = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) { seen[targets.indexOf(entry.target)] = entry.isIntersecting; });
+        var on = seen.some(function (v) { return v; });
         if (on && !scene.visible) GA.toggle(scene, true);
         scene.visible = on;
-      }, { rootMargin: '0px' }).observe(scene.canvas);
+      }, { rootMargin: '0px' });
+      targets.forEach(function (target) { watcher.observe(target); });
     }
-    if ('ResizeObserver' in window) new ResizeObserver(function () { scene.dirty = true; }).observe(scene.canvas);
+    if ('ResizeObserver' in window) { var sizes = new ResizeObserver(function () { scene.dirty = true; }); [scene.canvas].concat(scene.also || []).forEach(function (target) { sizes.observe(target); }); }
     // the play / pause symbol in the top right corner of the canvas is a button
     scene.canvas.addEventListener('pointerdown', function (ev) {
       var box = scene.canvas.getBoundingClientRect(), dx = ev.clientX - (box.right - ICON.inset), dy = ev.clientY - (box.top + ICON.inset);
@@ -390,7 +394,7 @@
   };
   // the well along one direction, with the particle on it: o = { x, mod, push, method, G, title, colour }
   GA.well = function (ctx, box, px, o) {
-    var R = 3.3, TOP = 0.5 * R * R, x0 = box.x, y0 = box.y, bw = box.w, bh = box.h, base = y0 + bh - 16 * px, height = bh - 44 * px, q, n = 60;
+    var R = 3.3, TOP = 0.5 * R * R, x0 = box.x, y0 = box.y, bw = box.w, bh = box.h, base = y0 + bh - 16 * px, height = bh - 44 * px, q, n = Math.max(120, Math.round(bw / px));   // one sample per pixel: no visible corners
     var X = function (x) { return x0 + bw / 2 + x / R * (bw / 2 - 6 * px); }, Y = function (u) { return base - u / TOP * height; };
     var mod = o.method === 'parametric' ? o.mod : 0, push = o.method === 'cold' || o.method === 'cavity' ? Math.max(-1.6, Math.min(1.6, o.push)) : 0;
     var U = o.method === 'cavity' ? function (x) { return 0.5 * (x - push) * (x - push); } : function (x) { return 0.5 * (1 + mod) * x * x - push * x; };
@@ -399,7 +403,7 @@
     ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xs), Y(0.5 * xs * xs)); else ctx.moveTo(X(xs), Y(0.5 * xs * xs)); }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); for (q = 0; q <= n; q++) { var xl = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xl), Y(U(xl))); else ctx.moveTo(X(xl), Y(U(xl))); }
-    ctx.strokeStyle = GA.css(o.colour || GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.stroke();
+    ctx.strokeStyle = GA.css(o.colour || GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.lineJoin = 'round'; ctx.stroke();
     var xb = Math.max(-R, Math.min(R, o.x));
     ctx.beginPath(); ctx.arc(X(xb), Y(U(xb)) - 4.5 * px, 4 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
     ctx.restore();
@@ -425,6 +429,25 @@
     };
     gas.update();
     return gas;
+  };
+  // the Cartesian axes of a view: two arrows in the page, and the third axis as a dot in a circle
+  // (out of the page, towards you) or a cross in a circle (into the page). o = { right, up, third, sense: 'out' | 'in' }
+  GA.axes = function (ctx, x, y, px, o) {
+    var L = (o.length || 24) * px, r = 5.2 * px, ink = GA.css(GA.colours.ink, 0.92);
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.fillStyle = GA.css(GA.colours.ground, 0.6); ctx.beginPath(); ctx.arc(x + 0.35 * L, y - 0.35 * L, 1.02 * L, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = ink; ctx.fillStyle = ink; ctx.lineWidth = 1.5 * px;
+    [[1, 0, o.right], [0, -1, o.up]].forEach(function (a) {
+      var tx = x + a[0] * L, ty = y + a[1] * L;
+      ctx.beginPath(); ctx.moveTo(x + a[0] * r, y + a[1] * r); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tx + a[0] * 5 * px, ty + a[1] * 5 * px); ctx.lineTo(tx - a[1] * 3.4 * px, ty + a[0] * 3.4 * px); ctx.lineTo(tx + a[1] * 3.4 * px, ty - a[0] * 3.4 * px); ctx.closePath(); ctx.fill();
+      GA.label(ctx, a[2], tx + a[0] * 11 * px + (a[1] ? 7 * px : 0), ty + a[1] * 7 * px + 4 * px, px, { align: 'center', size: 10.5, colour: ink });
+    });
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+    if (o.sense === 'out') { ctx.beginPath(); ctx.arc(x, y, 1.7 * px, 0, 2 * Math.PI); ctx.fill(); }
+    else { var d = 0.62 * r; ctx.beginPath(); ctx.moveTo(x - d, y - d); ctx.lineTo(x + d, y + d); ctx.moveTo(x - d, y + d); ctx.lineTo(x + d, y - d); ctx.stroke(); }
+    GA.label(ctx, o.third, x - 9 * px, y + 15 * px, px, { align: 'center', size: 10.5, colour: ink });
+    ctx.restore();
   };
   // a warning across the foot of a canvas (the same text goes to the page with GA.warn)
   GA.banner = function (ctx, w, y, px, text) {

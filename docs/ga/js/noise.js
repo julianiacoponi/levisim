@@ -75,8 +75,15 @@
 
   var samples = (function () { var r = GA.random(11), out = []; for (var q = 0; q < 5200; q++) out.push(r.normal()); return out; })();
 
+  var lanes = document.getElementById('noise-lanes'), buffer = null, SHAPE = 704 / 358;
+  if (lanes && window.GA_FILM) { lanes.parentNode.hidden = true; canvas.style.aspectRatio = '358 / 704'; var topRows = document.getElementById('noise-top-controls'); if (topRows) topRows.hidden = true; lanes = null; }   // a film shows the whole scene in one frame
   function draw(t, dt) {
-    var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px;
+    var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, shown = c;
+    if (lanes) {     // the page shows the animation and the spectra as two canvases with the sliders between: paint both into one buffer, then copy each part out
+      if (!buffer) buffer = document.createElement('canvas');
+      h = Math.round(w * SHAPE); if (buffer.width !== w || buffer.height !== h) { buffer.width = w; buffer.height = h; }
+      ctx = buffer.getContext('2d');
+    }
     var psi = state.psi * Math.PI / 180, beta = state.beta, ux = Math.cos(psi), uy = Math.sin(psi);
     var top = w, cx = w / 2, cy = top / 2, view = 4.6 * sigma, unit = (top / 2) / view;
     ctx.clearRect(0, 0, w, h);
@@ -177,6 +184,11 @@
     });
     ctx.beginPath(); ctx.moveTo(left, y3); ctx.lineTo(right, y3); ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.stroke();
     GA.label(ctx, 'co-spectrum C\u2093\u1d67 (square-root scale): flips with the sign of \u03c8', left, bottom - 2 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.7) });
+    GA.axes(ctx, 24 * px, w - 22 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out', length: 18 });
+    if (lanes) {
+      shown.ctx.clearRect(0, 0, shown.w, shown.h); shown.ctx.drawImage(buffer, 0, 0, w, shown.h, 0, 0, shown.w, shown.h);
+      var lc = GA.fit(lanes); lc.ctx.clearRect(0, 0, lc.w, lc.h); lc.ctx.drawImage(buffer, 0, w, w, h - w, 0, 0, lc.w, lc.h);
+    }
   }
 
   var scene = { canvas: canvas, state: state, draw: draw };
@@ -205,5 +217,6 @@
   scene.tour = function (t) { state.psi = 45 * Math.cos(TWO_PI * t / 12); sync(); };
   scene.duration = 12;
   sync();
+  if (lanes) scene.also = [lanes];
   GA.register('noise', scene);
 })();

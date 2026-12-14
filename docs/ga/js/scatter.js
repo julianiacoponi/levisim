@@ -109,6 +109,7 @@
     ctx.beginPath(); ctx.moveTo(cx, cy - swing); ctx.lineTo(cx, cy + swing); ctx.strokeStyle = GA.css(GA.colours.ink, 1); ctx.lineWidth = 2 * px; ctx.stroke();
 
     // captions and gauges sit top-left: the cavity axis never passes there for 0 ≤ θ ≤ 90°
+    GA.axes(ctx, 26 * px, h - 26 * px, px, { right: 'x', up: 'y', third: 'z', sense: 'out' });   // the tweezer travels along z, out of the page
     GA.scrim(ctx, w, 150 * px);
     GA.label(ctx, CAPTIONS[state.layer][0], 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, CAPTIONS[state.layer][1], 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });

@@ -44,7 +44,7 @@
       GA.label(ctx, cool.method === 'none' ? tile.note : how || tile.why, x0, y0 + 33 * px, px, { size: 10, colour: GA.css(how ? GA.colours.electric : GA.colours.ink, how ? 1 : 0.7) });
       if (how) GA.label(ctx, GA.cooledText(cool.method, cool.G), x0 + ww, y0 + 18 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.electric) });
       ctx.save(); ctx.beginPath(); ctx.rect(x0 - 5 * px, y0 + 40 * px, ww + 10 * px, base - y0 - 40 * px + 1 * px); ctx.clip();   // the curves leave through the top of the plot; they are never flattened to fit
-      var q, n = 80;
+      var q, n = Math.max(160, Math.round(ww / px)); ctx.lineJoin = 'round';   // one sample per pixel: sharp walls stay smooth
       if (how) { ctx.beginPath(); for (q = 0; q <= n; q++) { var xg = (q / n * 2 - 1) * tile.span; if (q) ctx.lineTo(X(xg), Y(bare(xg, t))); else ctx.moveTo(X(xg), Y(bare(xg, t))); } ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.setLineDash([2 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]); }
       ctx.beginPath(); ctx.moveTo(X(-tile.span), base);
       for (q = 0; q <= n; q++) { var x = (q / n * 2 - 1) * tile.span; ctx.lineTo(X(x), Y(live(x, t))); }
@@ -62,6 +62,7 @@
       pos = Math.max(-0.96 * tile.span, Math.min(0.96 * tile.span, pos));
       ctx.beginPath(); ctx.arc(X(pos), Y(live(pos, t)) - 5.5 * px, 5 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
       ctx.restore();
+      GA.label(ctx, ['x →', 'x →', 'x →', 'y ↑ (vertical)'][index], x0 + ww, base + 12 * px, px, { align: 'right', size: 9.5, colour: GA.css(GA.colours.dim) });
       var f = tile.f, text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
       GA.label(ctx, (tile.overdamped ? 'corner frequency ' : 'Ω/2π = ') + text, x0, y0 + hh - 9 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.85) });
     });
