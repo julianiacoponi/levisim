@@ -14,6 +14,8 @@
   var saved = null; try { saved = localStorage.getItem('levisim-ga-theme'); } catch (error) {}
   var root = document.documentElement, host = root.getAttribute('data-theme');
   root.setAttribute('data-theme', saved === 'light' || saved === 'dark' ? saved : host === 'light' ? 'light' : 'dark');
+  var colours = null; try { colours = localStorage.getItem('levisim-ga-palette'); } catch (error) {}
+  root.setAttribute('data-palette', colours === 'b' ? 'b' : 'a');
 })();
 </script>
 <style>
@@ -33,6 +35,8 @@
   --ground: #0b0f22; --panel: #121733; --rule: #262d55; --ink: #eceef7; --dim: #8a92b2;
   --electric: #ffb248; --magnetic: #40d0e8;
 }
+:root[data-palette="b"] { --electric: #b0126b; --magnetic: #187a3a; }
+:root[data-theme="dark"][data-palette="b"] { --electric: #ff7ab8; --magnetic: #7ee081; }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: 64px; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 400 16px/1.6 var(--body); }
@@ -94,6 +98,7 @@ code, pre { font-family: var(--mono); }
     </details>
     <button type="button" class="step" id="go-previous" aria-label="Previous scene"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3L5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
     <button type="button" class="step" id="go-next" aria-label="Next scene"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+    <button type="button" class="theme" id="palette-toggle" aria-label="Switch between the two colour palettes"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><circle cx="7" cy="10" r="5" fill="var(--electric)"/><circle cx="13" cy="10" r="5" fill="var(--magnetic)" fill-opacity="0.85"/></svg></button>
     <button type="button" class="theme" id="theme-toggle" aria-label="Switch between day and night"><svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><g class="sun" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v2.2M10 16v2.2M1.8 10H4M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6"/></g><path class="moon" d="M15.5 12.2A6.6 6.6 0 0 1 7.8 4.5a6.6 6.6 0 1 0 7.7 7.7z" fill="currentColor"/></svg></button>
   </div>
 </div>
@@ -179,6 +184,7 @@ pre .c { color: var(--dim); }
   <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html" target="_blank" rel="noopener">Free-space tweezer</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="focus-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Animated map of the focused tweezer field in the x-z plane, with the bead at the focus, the Gouy phase along the right edge and an inset of the focal-plane intensity"></canvas>
+  <p class="warning" id="focus-warning" role="status" hidden></p>
   </figure>
   <figure>
     <canvas class="stage" id="focus-side" style="aspect-ratio: 15 / 8" role="img" aria-label="Left: the focal plane, electric intensity, with the bead moving in it. Right: the well along the chosen axis with the bead on it, deformed by the chosen cooling."></canvas>
@@ -192,6 +198,7 @@ pre .c { color: var(--dim); }
         <button type="button" data-value="spin">Spin</button>
       </div></div>
     <div class="row"><label for="focus-na">Numerical aperture</label><input type="range" id="focus-na" data-bind="focus-na" min="0.3" max="0.95" step="0.01" value="0.77"><output data-out="focus-na" for="focus-na"></output></div>
+    <div class="row"><label for="focus-power">Laser power</label><input type="range" id="focus-power" data-bind="focus-power" min="-3" max="0" step="0.01" value="-0.3"><output data-out="focus-power" for="focus-power"></output></div>
     <div><p class="group-label">Well shown along</p>
       <div class="segmented" id="focus-axis">
         <button type="button" data-value="0">x (polarisation)</button>
@@ -223,11 +230,22 @@ pre .c { color: var(--dim); }
     </div>
   </div>
   <dl class="readout" id="focus-readout"></dl>
+  <figure class="chart">
+    <p class="group-label">Working point: tap or drag to set the aperture and the power together. Does the focus hold a 100 nm silica bead at 300 K?</p>
+    <canvas class="stage" id="focus-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of numerical aperture against laser power, coloured by whether the trap holds, with the current setting marked"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">holds</span><span style="--swatch: var(--dim)">too shallow: under 10 kT</span><span style="--swatch: var(--magnetic)">pushed out along the beam</span></div>
+  </figure>
+  <figure class="chart">
+    <p class="group-label">The two conditions against the aperture, at this power. Each must be above the line.</p>
+    <canvas class="stage" id="focus-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="Two stability margins against numerical aperture: the depth of the well over 10 kT, and the gradient force over the scattering force"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">depth of the well &divide; 10 kT</span><span style="--swatch: var(--magnetic)">gradient force &divide; scattering force, on the axis</span></div>
+  </figure>
   <div class="prose">
     <p>In this plane the field has three components and they fit together as one thing: an electric vector lying in the plane, and a magnetic part that is a multiple of the plane itself. A plane wave is a null bivector, <span class="m">F&sup2; = 0</span>. A focus is a sum of plane waves from every angle the lens admits, and the sum is no longer null.</p>
     <p><strong>Electric vs magnetic</strong> shows where. On the axis the two stay balanced. Beside it, to the left and right, the electric field gains a component along the beam and the light turns electric. That longitudinal component is a quarter cycle out of step with the transverse one, so there the electric vector rolls like a wheel: <strong>Spin</strong> shows the bivector <span class="m">E* &and; E</span>, with opposite senses on the two sides.</p>
     <p>The bead responds to <span class="m">|E|&sup2;</span> alone, which is why the trap is stiffer across the polarisation than along it: the inset is not round, although the total energy density is.</p>
     <p><strong>Which picture is the trap?</strong> Not the energy flow. The flow is where the light&rsquo;s energy and momentum go; it gives the scattering force, a steady push along the beam that shifts the bead slightly downstream. The trap is the gradient force, and its potential is minus the electric part of F squared, &minus;(&alpha;/4)&lang;E E*&rang;: the focal-plane picture beside the animation, turned upside down, and the well drawn next to it. The two look alike near the focus because the light is brightest where most of it flows, but they are different products of F.</p>
+      <p><strong>Does it hold?</strong> Two conditions, both from the field. The well must be deep: its depth is (&alpha;/4)&lang;E E*&rang; at the focus (<code>tweezer_focus.trap_depth</code>), and thermal motion empties a well of a few kT, so the page asks for 10 kT. And along the beam the gradient force must beat the push of the scattered light (<code>axial_force_ratio</code>, with levisim&rsquo;s scattering force). The first grows with the power; the second does not, because both forces do. For this 100 nm bead the push wins below an aperture of about 0.66, however much power there is: that is why single-beam traps for particles this size use strong lenses. A smaller bead is easier, since the push falls as the sixth power of its radius and the gradient force as the third. The map shows both conditions over aperture and power; tap it to move there.</p>
       <p><strong>The bead moves.</strong> The dip in energy at the focus is a trap, and the bead rings in it: fast across the beam, several times slower along it, because the focus is longer than it is wide. The frequencies come from the curvature of the electric part of F at the focus (<code>tweezer_focus.trap_frequencies</code>, checked against levisim&rsquo;s gradient force), for 0.5 W and silica; the motion is thermal, at 300 K, and drawn four times larger than life. Raise the aperture and the trap stiffens and the motion shrinks.</p>
     <p><strong>Cooling.</strong> Three ways of taking that energy out act on the same well in three ways, shown in the inset. Parametric feedback changes the laser power at twice the motion: the well is stiffer while the bead climbs and looser while it falls back. Cold damping pushes on the bead&rsquo;s charge against its measured velocity, which tilts the well against the motion. In a detuned cavity the scattered light answers late, so the well lags behind the bead. The last two are the same force, a drag; they differ in where it comes from. The gain is the damping added, in units of the gas damping, and the energy quoted ignores the noise that a real measurement adds.</p>
   </div>
@@ -436,6 +454,16 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
       <p class="preset-note">From UCL: Almeida and Barker, Phys. Rev. A (2026), <a href="https://doi.org/10.1103/cw4f-wp7g" target="_blank" rel="noopener">doi:10.1103/cw4f-wp7g</a>, calculate dark trapping of larger particles with azimuthally polarised vortex beams. That is a different beam from this two-mode bottle, so it has no preset here.</p></div>
   </div>
   <dl class="readout" id="dark-readout"></dl>
+  <figure class="chart">
+    <p class="group-label">Working point: tap or drag to set the phase and the Gaussian share together.</p>
+    <canvas class="stage" id="dark-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of the phase between the modes against the share of power in the Gaussian mode, coloured by where the sphere is held, with the current setting marked"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">held at the centre</span><span style="--swatch: var(--dim)">held in a ring off the axis</span><span style="--swatch: var(--magnetic)">not held</span></div>
+  </figure>
+  <figure class="chart">
+    <p class="group-label">The lowest wall around the sphere against the phase, at this share of power. It must clear 10 kT.</p>
+    <canvas class="stage" id="dark-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="The lowest wall of the central trap and of the ring trap against the phase between the modes, with a line at 10 kT"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">centre</span><span style="--swatch: var(--magnetic)">ring off the axis</span><span style="--swatch: var(--dim)">10 kT</span></div>
+  </figure>
   <div class="prose">
     <p>The two modes are a Gaussian and the first radial Laguerre&ndash;Gauss mode. Passing through a focus, every beam slips in phase relative to a plane wave (the Gouy phase), and the second mode slips three times as much as the first. So their relative phase changes along the axis: opposed at the focus, where they cancel, and in step about one Rayleigh range either side, where they add. The dark spot is closed off above and below as well as at the sides.</p>
     <p>In this paraxial model the beam is one null bivector, <span class="m">(1 + z) x</span>, multiplied by a complex envelope. It stays null everywhere, in the dark as in the bright: there is no longitudinal field and no imbalance between electric and magnetic parts. Compare scene 1, where a tight focus breaks exactly that.</p>
@@ -487,11 +515,16 @@ F = u * plane_wave(1.0, z, x)                                            <span c
       <p class="preset-note" id="paul-preset-note" aria-live="polite"></p></div>
   </div>
   <figure class="chart">
-    <p class="group-label">Where the motion stays bounded: between the warm curves for x, between the cool curves for y. The dot is the working point.</p>
+    <p class="group-label">Working point: tap or drag to set q and a together. The motion is bounded in the tinted region: between the first pair of curves for x, between the second pair for y.</p>
     <canvas class="stage" id="paul-chart" style="aspect-ratio: 5 / 3" role="img" aria-label="Stability diagram of the Mathieu equation in the plane of q and a, with the current working point"></canvas>
     <div class="legend"><span style="--swatch: var(--electric)">x stable between these</span><span style="--swatch: var(--magnetic)">y stable between these</span></div>
     <div class="row"><label for="paul-q-2">rf strength, q</label><input type="range" id="paul-q-2" data-bind="paul-q" min="0.05" max="1.2" step="0.005" value="0.3"><output data-out="paul-q" for="paul-q-2"></output></div>
     <div class="row"><label for="paul-a-2">Static field, a</label><input type="range" id="paul-a-2" data-bind="paul-a" min="-0.3" max="0.3" step="0.005" value="0"><output data-out="paul-a" for="paul-a-2"></output></div>
+  </figure>
+  <figure class="chart">
+    <p class="group-label">How fast the motion grows, against q at this a. Zero means bounded; above zero it grows by that factor each unit of rf phase.</p>
+    <canvas class="stage" id="paul-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="Growth rate of the motion along x and along y against the rf strength q"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">growth rate along x</span><span style="--swatch: var(--magnetic)">growth rate along y</span></div>
   </figure>
   <div class="prose">
     <p>The field at any moment is the particle&rsquo;s position reflected in one axis, <span class="m">E &prop; &minus;cos(&Omega;t) e<sub>x</sub> r e<sub>x</sub></span>: the sandwich product sends (x, y) to (x, &minus;y). That is a saddle, and no static saddle can trap. Reversing it at the radio frequency can, because the particle is always a little further out when the push is inward than when it is outward. The slow orbit you see is that net effect, the secular motion, and the fast ripple on it is the micromotion.</p>
@@ -552,6 +585,16 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
     <canvas class="stage" id="magnetic-chart" style="aspect-ratio: 5 / 3" role="img" aria-label="Vertical trap frequency against field gradient for graphite, bismuth, diamond and silica, with a line at the current gradient"></canvas>
     <div class="legend"><span style="--swatch: var(--electric)">graphite</span><span style="--swatch: var(--magnetic)">bismuth</span><span style="--swatch: var(--ink)">diamond</span><span style="--swatch: var(--dim)">silica</span></div>
     <div class="row"><label for="magnetic-b-2">Field gradient, b&prime;</label><input type="range" id="magnetic-b-2" data-bind="magnetic-b" min="1.7" max="4.3" step="0.01" value="2.58"><output data-out="magnetic-b" for="magnetic-b-2"></output></div>
+  </figure>
+  <figure class="chart">
+    <p class="group-label">Working point: tap or drag to set the material and the gradient together.</p>
+    <canvas class="stage" id="magnetic-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of material against field gradient, coloured by whether the particle can be held, with the current setting marked"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">held</span><span style="--swatch: var(--dim)">needs more field than magnets give</span><span style="--swatch: var(--magnetic)">no point of rest</span></div>
+  </figure>
+  <figure class="chart">
+    <p class="group-label">The field at the resting point against the gradient, for this material. It must stay under what magnets give.</p>
+    <canvas class="stage" id="magnetic-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="The magnetic field at the resting point against the field gradient, with a line at 1.4 tesla"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">field at the resting point</span><span style="--swatch: var(--dim)">1.4 T</span></div>
   </figure>
   <div class="prose">
     <p>Near its zero the field is a linear map of position, <span class="m">B = G(r)</span>, and the particle&rsquo;s energy is <span class="m">&minus;(&chi;V/2&mu;<sub>0</sub>)(B|B) + m g y</span>. With &chi; negative, the square of the field is a bowl. The stiffness is the map G applied twice, so the axis with twice the gradient is four times as stiff, and the frequencies come out as <span class="m">&radic;(&minus;&chi;/&mu;<sub>0</sub>&rho;) b&prime; &times; (1, 2, 1)</span>.</p>
@@ -687,22 +730,22 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
 </style>
 <footer>
   <p>Every scene is computed by <code>levisim.ga</code> or checked against it when the page loads, and <code>levisim.ga</code> is tested against levisim&rsquo;s existing vector-calculus code.</p>
-  <p>Geometric algebra by <a href="https://github.com/EelcoHoogendoorn/numga">numga</a> (Eelco Hoogendoorn). Physics by <a href="https://github.com/julianiacoponi/levisim">levisim</a>.</p>
+  <p>Geometric algebra by <a href="https://github.com/EelcoHoogendoorn/numga">numga</a>. Physics by <a href="https://github.com/julianiacoponi/levisim">levisim</a>.</p>
 </footer>
 
-<script src="data/focus.js?v=ea6bde52"></script>
+<script src="data/focus.js?v=da0a9ddf"></script>
 <script src="data/scatter.js?v=a3e7a88f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
 <script src="data/more.js?v=b2bc1fe2"></script>
-<script src="js/ga.js?v=570e7062"></script>
-<script src="js/focus.js?v=bf92475c"></script>
+<script src="js/ga.js?v=990ea46a"></script>
+<script src="js/focus.js?v=170a8f43"></script>
 <script src="js/scatter.js?v=8345724c"></script>
 <script src="js/noise.js?v=48520c16"></script>
 <script src="js/array.js?v=9d480eab"></script>
-<script src="js/dark.js?v=97285926"></script>
-<script src="js/paul.js?v=1d88144a"></script>
-<script src="js/magnetic.js?v=7223792c"></script>
+<script src="js/dark.js?v=c5c728ef"></script>
+<script src="js/paul.js?v=4c7b93bb"></script>
+<script src="js/magnetic.js?v=e3883ecc"></script>
 <script src="js/traps.js?v=3d2cbdc5"></script>
 <script src="js/binding.js?v=934ac22f"></script>
 <script src="js/libration.js?v=7ecd97ee"></script>
@@ -733,6 +776,12 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
     document.documentElement.setAttribute('data-theme', next);
     try { localStorage.setItem('levisim-ga-theme', next); } catch (error) {}
     GA.setTheme(next);
+  });
+  document.getElementById('palette-toggle').addEventListener('click', function () {
+    var next = document.documentElement.getAttribute('data-palette') === 'b' ? 'a' : 'b';
+    document.documentElement.setAttribute('data-palette', next);
+    try { localStorage.setItem('levisim-ga-palette', next); } catch (error) {}
+    GA.setTheme(document.documentElement.getAttribute('data-theme'), next);
   });
   show(false);
   GA.start();

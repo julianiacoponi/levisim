@@ -107,6 +107,9 @@ def export_focus():
         'NA': [float(v) for v in apertures], 'power_W': float(reference.Power), 'temperature_K': 300.0, 'radius_nm': 100.0,
         'f_kHz': [[round(float(v), 3) for v in row] for row in rates / (2e3 * np.pi)],
         'sigma_nm': [[round(float(v), 3) for v in row] for row in 1e9 * np.sqrt(k_B * 300.0 / bead.m) / rates],
+        # stability: the depth of the well (in kelvin, at this power) and the axial gradient force over the scattering force
+        'depth_K': [round(tweezer_focus.trap_depth(FocussingOptics(NA=NA), bead) / k_B, 1) for NA in apertures],
+        'axial_ratio': [round(tweezer_focus.axial_force_ratio(FocussingOptics(NA=NA), bead), 4) for NA in apertures],
     }
     print(f"  trap at NA {reference.NA}: {np.round(tweezer_focus.trap_frequencies(reference, bead) / (2e3 * np.pi), 1)} kHz")
     write('focus.js', 'GA_FOCUS', payload)

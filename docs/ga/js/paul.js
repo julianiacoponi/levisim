@@ -85,18 +85,45 @@
     GA.label(ctx, 'q = ' + state.q.toFixed(3) + '  ·  a = ' + state.a.toFixed(3) + (stable ? '  ·  secular / rf frequency: ' + (bx / 2).toFixed(3) + ' (x), ' + (by / 2).toFixed(3) + ' (y)' : '  ·  |tr M| > 2'), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
   }
 
-  // the stability diagram, with the working point
-  var chart = document.getElementById('paul-chart');
-  function drawChart() {
-    if (!chart) return;
-    var qs = [], lower = [], upper = [], mirrorLower = [], mirrorUpper = [];
-    D.q.forEach(function (q, k) { if (D.a_upper[k] >= D.a_lower[k]) { qs.push(q); lower.push(D.a_lower[k]); upper.push(D.a_upper[k]); mirrorLower.push(-D.a_upper[k]); mirrorUpper.push(-D.a_lower[k]); } });
-    // x is stable between lower and upper; y, with a and q reversed, between their mirror images
-    var top = 0; qs.forEach(function (q, k) { if (q <= 1.4) top = Math.max(top, Math.abs(lower[k]), Math.abs(upper[k])); }); top = Math.ceil(top * 10.5) / 10;
-    GA.chart(chart, { x: [0, 1.4], y: [-top, top], yLabel: 'a', yTicks: [[-1, '−1'], [-0.5, '−0.5'], [0, '0'], [0.5, '0.5'], [1, '1']].filter(function (t) { return Math.abs(t[0]) <= top; }), xTicks: [[0, 'q = 0'], [0.5, '0.5'], [0.908, '0.908'], [1.4, '1.4']], mark: state.q,
-      series: [{ x: qs, y: lower, colour: GA.colours.electric }, { x: qs, y: upper, colour: GA.colours.electric }, { x: qs, y: mirrorLower, colour: GA.colours.magnetic }, { x: qs, y: mirrorUpper, colour: GA.colours.magnetic }],
-      markDots: [[state.a, GA.colours.ink]] });
+  // the stability diagram is the working-point chooser; below it, how fast the motion grows against q
+  var chart = document.getElementById('paul-chart'), critCanvas = document.getElementById('paul-criterion'), drawMap = null;
+  function fastTrace(a, q) {      // tr M by RK4 with plain numbers, for the map (the scene itself uses the finer `trace`)
+    var n = 140, h = Math.PI / n, x1 = 1, v1 = 0, x2 = 0, v2 = 1;
+    for (var m = 0; m < n; m++) {
+      var t = m * h, k0 = -(a - 2 * q * Math.cos(2 * t)), km = -(a - 2 * q * Math.cos(2 * t + h)), k1 = -(a - 2 * q * Math.cos(2 * (t + h)));
+      [0, 1].forEach(function (which) {
+        var x = which ? x2 : x1, v = which ? v2 : v1;
+        var a1 = v, b1 = k0 * x, a2 = v + h / 2 * b1, b2 = km * (x + h / 2 * a1), a3 = v + h / 2 * b2, b3 = km * (x + h / 2 * a2), a4 = v + h * b3, b4 = k1 * (x + h * a3);
+        x += h / 6 * (a1 + 2 * a2 + 2 * a3 + a4); v += h / 6 * (b1 + 2 * b2 + 2 * b3 + b4);
+        if (which) { x2 = x; v2 = v; } else { x1 = x; v1 = v; }
+      });
+    }
+    return x1 + v2;
   }
+  function growth(a, q) { var tr = Math.abs(fastTrace(a, q)); return tr <= 2 ? 0 : Math.log(tr / 2 + Math.sqrt(tr * tr / 4 - 1)) / Math.PI; }   // Re of the Floquet exponent, per unit of τ = Ω_rf t / 2
+  function drawChart() {
+    if (drawMap) drawMap();
+    if (!critCanvas) return;
+    var qs = [], gx = [], gy = [], top = 0.05;
+    for (var q = 0.05; q <= 1.2001; q += 0.005) { qs.push(q); gx.push(growth(state.a, q)); gy.push(growth(-state.a, -q)); top = Math.max(top, gx[gx.length - 1], gy[gy.length - 1]); }
+    top = Math.ceil(top * 11) / 10;
+    var ticks = [[0, '0']]; for (var v = 0.1; v <= top + 1e-9; v += top > 0.45 ? 0.2 : 0.1) ticks.push([v, v.toFixed(1)]);
+    GA.chart(critCanvas, { x: [0.05, 1.2], y: [-0.06 * top, top], yLabel: 'growth rate, Re μ', yTicks: ticks, xTicks: [[0.05, 'q = 0.05'], [0.5, '0.5'], [0.908, '0.908'], [1.2, '1.2']], mark: state.q,
+      series: [{ x: qs, y: gx, colour: GA.colours.electric }, { x: qs, y: gy, colour: GA.colours.magnetic }],
+      markDots: [[growth(state.a, state.q), GA.colours.electric], [growth(-state.a, -state.q), GA.colours.magnetic]] });
+  }
+  if (chart) drawMap = GA.workingPoint(chart, { set mapDirty(v) { if (v && scene) scene.chartDirty = true; } }, { nx: 58, ny: 40, key: function () { return 'paul'; },
+    x: { bind: 'paul-q', min: 0.05, max: 1.2, label: 'rf strength, q', ticks: [[0.05, '0.05'], [0.5, '0.5'], [0.908, '0.908'], [1.2, '1.2']] },
+    y: { bind: 'paul-a', min: -0.3, max: 0.3, label: 'static field, a', ticks: [[-0.3, '−0.3'], [0, '0'], [0.3, '0.3']] },
+    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.4 }, { colour: 'magnetic', alpha: 0.5 }],
+    classify: function (q, a) { var sx = Math.abs(fastTrace(a, q)) <= 2, sy = Math.abs(fastTrace(-a, -q)) <= 2; return sx && sy ? 0 : sx || sy ? 1 : 2; },
+    overlay: function (ctx, X, Y, px) {      // the exact edges of the region for x (first pair) and for y (their mirror images)
+      [[D.a_lower, 1, GA.colours.electric], [D.a_upper, 1, GA.colours.electric], [D.a_upper, -1, GA.colours.magnetic], [D.a_lower, -1, GA.colours.magnetic]].forEach(function (c) {
+        ctx.beginPath(); var started = false;
+        D.q.forEach(function (q, k) { if (D.a_upper[k] < D.a_lower[k]) return; if (started) ctx.lineTo(X(q), Y(c[1] * c[0][k])); else { ctx.moveTo(X(q), Y(c[1] * c[0][k])); started = true; } });
+        ctx.strokeStyle = GA.css(c[2]); ctx.lineWidth = 1.6 * px; ctx.stroke();
+      });
+    } });
   var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); } }, onTheme: function () { scene.chartDirty = true; } };
   var showQ = GA.bind('paul-q', function (v) { state.q = v; clearPreset(); sync(); });
   var showA = GA.bind('paul-a', function (v) { state.a = v; clearPreset(); sync(); });

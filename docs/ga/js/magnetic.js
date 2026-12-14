@@ -104,7 +104,26 @@
       series: KEYS.map(function (key, index) { return { x: xs, y: xs.map(function (lb) { return Math.log(numbers(Math.pow(10, lb), key).fy) / Math.LN10; }), colour: palette[index] }; }),
       markDots: KEYS.indexOf(state.material) < 0 ? [] : [[Math.log(numbers(Math.pow(10, state.logb), state.material).fy) / Math.LN10, palette[KEYS.indexOf(state.material)]]] });
   }
-  var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); } }, onTheme: function () { scene.chartDirty = true; } };
+  // the working-point chooser (material against gradient) and the field at the resting point against the gradient
+  var mapCanvas = document.getElementById('magnetic-map'), critCanvas = document.getElementById('magnetic-criterion'), drawMap = null, ROWS = ['graphite', 'bismuth', 'diamond', 'silica', 'aluminium'];
+  function restField(b, key) { var m = material(key); return m.chi >= 0 ? NaN : G0 * MU0 * m.rho / (2 * -m.chi * b); }   // tesla: 2 b′ × sag
+  function drawCriterion() {
+    if (!critCanvas) return;
+    var xs = [], ys = [], lo = Math.log(B_MAGNET) / Math.LN10, hi = lo, unstable = material(state.material).chi >= 0;
+    for (var lb = 1.7; lb <= 4.3001; lb += 0.05) { xs.push(lb); var v = Math.log(restField(Math.pow(10, lb), state.material)) / Math.LN10; ys.push(unstable ? null : v); if (!unstable) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+    lo = Math.floor(lo - 0.2); hi = Math.ceil(hi + 0.2);
+    var ticks = []; for (var d = lo; d <= hi; d++) ticks.push([d, d === 0 ? '1 T' : d === -3 ? '1 mT' : d === -6 ? '1 μT' : '10' + String(d).replace('-', '⁻').replace(/\d/g, function (c) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]; }) + ' T']);
+    var now = unstable ? [] : [[Math.log(restField(Math.pow(10, state.logb), state.material)) / Math.LN10, GA.colours.electric]];
+    GA.chart(critCanvas, { x: [1.7, 4.3], y: [lo, hi], yLabel: unstable ? 'no resting point: a paramagnet' : 'field at the resting point', yTicks: ticks, xTicks: [[2, "b′ = 100 T/m"], [3, '1000'], [4, '10⁴']], mark: state.logb,
+      series: [{ x: [1.7, 4.3], y: [Math.log(B_MAGNET) / Math.LN10, Math.log(B_MAGNET) / Math.LN10], colour: GA.colours.dim }].concat(unstable ? [] : [{ x: xs, y: ys, colour: GA.colours.electric }]), markDots: now });
+  }
+  var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); if (drawMap) drawMap(); drawCriterion(); } }, onTheme: function () { scene.chartDirty = true; } };
+  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 60, key: function () { return 'magnetic'; },
+    x: { bind: 'magnetic-b', min: 1.7, max: 4.3, label: 'field gradient, b′', ticks: [[2, '100 T/m'], [3, '1000'], [4, '10⁴']] },
+    y: { get: function () { return state.material; }, set: function (key) { if (key !== state.material) { state.material = key; selectMaterial(key); clearPreset(); sync(); } } },
+    rows: ROWS.map(function (key) { return { value: key, label: (function (n) { return n.charAt(0).toUpperCase() + n.slice(1); })(material(key).name.replace('Pyrolytic ', '').replace('Fused ', '')) }; }),
+    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.45 }, { colour: 'magnetic', alpha: 0.5 }],
+    classify: function (lb, key) { return material(key).chi >= 0 ? 2 : stability(Math.pow(10, lb), key) ? 1 : 0; } });
   var showB = GA.bind('magnetic-b', function (v) { state.logb = v; clearPreset(); sync(); });
   var selectMaterial = GA.segmented(document.getElementById('magnetic-material'), function (v) { state.material = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('magnetic-presets', 'magnetic-preset-note', function (d) { state.logb = Math.log(+d.b) / Math.LN10; state.material = d.material; selectMaterial(d.material); sync(); });
