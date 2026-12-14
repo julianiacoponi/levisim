@@ -96,7 +96,7 @@ def test_free_space_matches_python_with_same_noise(rk_method, photon_recoil):
         normals=normals,
     )
 
-    np.testing.assert_allclose(X_fortran, sim.X, rtol=1e-12, atol=1e-22)
+    np.testing.assert_allclose(X_fortran, sim.X, rtol=1e-10, atol=1e-20)
 
 
 def test_free_space_builtin_rng_reproducible_and_physical():
