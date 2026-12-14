@@ -265,3 +265,29 @@ def test_dark_focus_bench_view_shows_monitor_sign_and_sticker(lab):
             assert target['seen'] == target['n'], (name, view['aspect'], view['zoom'], target['hiddenBy'])
         assert view['room']['rays'] > 1000 and view['room']['blocked'] == 0, view
     assert out['clashes'] == []
+
+
+def test_js_dark_focus_krz_matches_2d_finite_difference():
+    """JS quartic cross-coupling k_rho_z uses factor 8.0, matching 2D mixed finite differences of V(rho, z)."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    from levisim.core.units import mW, nm
+    from levisim.physics.bead import Bead
+    from levisim.physics.dark_focus import DarkFocusTweezer
+
+    params = {'power_mW': 18.0, 'wavelength_nm': 780.0, 'na': 0.46, 'phase_deg': 180.0,
+              'gauss_weight': 0.50, 'radius_nm': 575.0, 'n_particle': 1.45, 'n_medium': 1.53}
+    js_res = _run_js_dark_focus(params)
+    dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53,
+                           θ=np.pi, gauss_weight=0.50, mie_overlap=True)
+    bead = Bead(r=575.0 * nm, λ=780.0 * nm, εr=1.45 ** 2)
+
+    # V(rho, z) ≈ (k_z/2) z^2 - k_rz rho^2 z^2 + (k_r/4) rho^4 (Almeida 2023 Eq. 2)
+    # Using even symmetry in rho and z: [V(h,h) - V(h,0) - V(0,h) + V(0,0)] / h^4 = -k_rz
+    h = 1e-8
+    v_pp = dft.potential((h, 0.0, h), bead)
+    v_p0 = dft.potential((h, 0.0, 0.0), bead)
+    v_0p = dft.potential((0.0, 0.0, h), bead)
+    v_00 = dft.potential((0.0, 0.0, 0.0), bead)
+    krz_fd = -(v_pp - v_p0 - v_0p + v_00) / (h ** 4)
+    assert js_res['telemetry']['krz_N_m3'] == pytest.approx(krz_fd, rel=1e-3)
