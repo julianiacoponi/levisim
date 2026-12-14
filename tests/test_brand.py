@@ -83,8 +83,9 @@ def test_every_web_lab_page_links_the_favicon(favicons):
 
 def test_lab_portal_shows_the_logo_in_both_themes():
     portal = (STATIC_DIR / 'index.html').read_text(encoding='utf-8')
+    # inline, so that it can play |levisim> becoming |levilabs> on hover; one drawing per theme
+    assert 'id="lgd" class="lg-logo on-dark"' in portal and 'id="lgl" class="lg-logo on-light"' in portal
     for name in ('brand/levilabs_logo_dark.svg', 'brand/levilabs_logo_light.svg'):
-        assert f'src="./{name}"' in portal
         assert (STATIC_DIR / name).is_file()
 
 

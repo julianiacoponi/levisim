@@ -8,7 +8,7 @@ import * as THREE from 'three';
 const TABLE_HALF = [8.2, 5.1];
 const ROOM_FLOOR = -4.2;
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
-import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, travelPose } from '../shared/robot_shelf.js';
+import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
 
 // Lines with speakers ("Anti: “…” Stokes: “…”"): each speaker's line in their own colour, Anti in
@@ -1234,13 +1234,16 @@ export function attach(lab) {
           bot.position.set(0, 0, 0);
           bot.rotation.set(0, 0, 0);
           holder.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(bot);
+          // framed on what shows (the folded rotors and unlit jets would make a robot look small)
+          const box = new THREE.Box3();
+          bot.traverseVisible((o) => { if (o.isMesh) box.expandByObject(o); });
           const c = box.getCenter(new THREE.Vector3());
           const size = box.getSize(new THREE.Vector3());
-          const h = Math.max(size.y * 1.12, size.x * 450 / 375) * 1.15;
+          const h = Math.max(size.y, size.x * 450 / 375) * 1.1;
           const dist = h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
-          camera.position.set(c.x, c.y + 0.1 * h, c.z + dist);
-          camera.lookAt(c);
+          // a little room above, for hops and hovers
+          camera.position.set(c.x, c.y + 0.16 * h, c.z + dist);
+          camera.lookAt(c.x, c.y + 0.07 * h, c.z);
         });
         const cv = document.createElement('canvas');
         cv.width = 375; cv.height = 450;
@@ -1270,9 +1273,9 @@ export function attach(lab) {
     const bot = shot.slot.robot;
     const home = { parent: bot.parent, pos: bot.position.clone(), rot: bot.rotation.clone(), scale: bot.scale.clone(), visible: bot.visible };
     const docked = shot.slot.docked;
-    bot.position.set(0, docked ? home.pos.y : 0, 0);
-    bot.rotation.set(0, docked ? home.rot.y : 0, 0);
-    bot.scale.setScalar(1);
+    // docked, it keeps the pose of its show in the hangar (a roll, a hop, a twirl, a quantum jump)
+    if (docked) { bot.position.copy(home.pos); bot.rotation.copy(home.rot); bot.scale.copy(home.scale); }
+    else { bot.position.set(0, 0, 0); bot.rotation.set(0, 0, 0); bot.scale.setScalar(1); }
     bot.visible = true;
     shot.holder.add(bot);
     try { fn(bot); } finally {
@@ -1290,8 +1293,22 @@ export function attach(lab) {
     studio.frame += 1;
     if (!now && studio.frame % 2) return;
     const r = studio.renderer;
+    const nowS = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
     for (const shot of studio.shots) {
-      sit(shot, () => { shot.holder.updateMatrixWorld(true); r.render(shot.scene, shot.camera); });
+      // the robot that is out guiding (not on its shelf) puts on its show for its portrait alone: its
+      // state is set for the picture and put back after, so the robot on the bench is left as it was
+      const out = !shot.slot.docked && shelf.userData.slots[DOCK_LABS[select.index]] === shot.slot;
+      sit(shot, (bot) => {
+        let keep = null;
+        if (out && bot.userData.state) {
+          keep = { ...bot.userData.state };
+          showOff(shot.slot, nowS - (select.pickedAt || nowS), 1);
+          bot.userData.tick(nowS);
+        }
+        shot.holder.updateMatrixWorld(true);
+        r.render(shot.scene, shot.camera);
+        if (keep) { Object.assign(bot.userData.state, keep); showOff(shot.slot, -1, 0); Object.assign(bot.userData.state, keep); }
+      });
       shot.ctx.clearRect(0, 0, 375, 450);
       shot.ctx.drawImage(r.domElement, 0, 0);
     }
@@ -1309,6 +1326,7 @@ export function attach(lab) {
     if (step > n / 2) step -= n;
     select.rot += step;
     select.index = (index % n + n) % n;
+    select.pickedAt = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
     const slotLab = DOCK_LABS[select.index];
     select.cards.forEach((c, i) => {
       c.classList.toggle('selected', i === select.index);

@@ -275,7 +275,7 @@ body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.1
 .ux-dock-cards { position: absolute; inset: 0; transform-style: preserve-3d; }
 .ux-dock-card {
   --front: 0;
-  position: absolute; left: 50%; bottom: 52px; width: 270px; box-sizing: border-box;
+  position: absolute; left: 50%; bottom: 52px; width: 330px; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 4px;
   background: none; border: 0; color: inherit; font: inherit; text-align: center; cursor: pointer;
   transition: transform 0.45s cubic-bezier(.2,.8,.2,1), opacity 0.45s ease, filter 0.45s ease;
@@ -283,7 +283,7 @@ body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.1
 }
 .ux-dock-select.dragging .ux-dock-card { transition: none; }
 .ux-dock-card:hover { filter: brightness(calc(0.65 + 0.45 * var(--front))); }
-.ux-dock-portrait { display: block; width: 250px; height: 300px; }
+.ux-dock-portrait { display: block; width: 320px; height: 384px; }
 .ux-dock-portrait img, .ux-dock-portrait canvas { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
 .ux-dock-card:not(.has-portrait) .ux-dock-portrait { width: 140px; height: 140px; margin: 40px 0 36px; }
 .ux-dock-card.selected .ux-dock-portrait { animation: ux-dock-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--robot-accent) 55%, transparent)); }

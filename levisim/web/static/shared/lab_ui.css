@@ -759,14 +759,19 @@ body.theme-light .status-screen {
 .papers-list .inst-tag { margin: 0 4px 0 2px; }
 .drawer-groups { margin: 6px 0 10px; }
 .drawer-groups .papers-group-title { margin: 0 0 6px; font-size: inherit; }
-/* the levibots button: the levibots logo in a box of its own between the view and the status */
-.zone-cluster.zone-bots { --zone-c: transparent; --zone-soft: var(--zone-view-soft); border-left-width: 1px; padding: 2px 4px;
-  background-image: linear-gradient(90deg, rgba(244,63,94,0.10), rgba(245,158,11,0.10) 30%, rgba(16,185,129,0.10) 55%, rgba(56,189,248,0.10) 75%, rgba(168,85,247,0.10)); }
-.pill-btn.levibots-btn { padding: 3px 8px; line-height: 0; display: inline-flex; align-items: center; }
-.levibots-btn-logo { height: calc(17px * var(--ui-text, 1)); width: auto; display: block; }
+/* the levibots button: the levibots logo in a box of its own between the toolbar's two boxes */
+.topbar-group.topbar-bots { padding: 4px 6px; }
+/* three boxes: none of them squashed (on a narrow screen the last drops to a row of its own) */
+@media (min-width: 901px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .topbar > .topbar-group { flex: 0 0 auto; flex-wrap: nowrap; }
+  .topbar > .topbar-group:last-child { margin-left: auto; }
+}
+.pill-btn.levibots-btn { padding: 2px 6px; line-height: 0; display: inline-flex; align-items: center; }
+.levibots-btn-logo { height: calc(19px * var(--ui-text, 1)); width: auto; display: block; }
 .levibots-btn-logo.on-light, body.theme-light .levibots-btn-logo.on-dark { display: none; }
 body.theme-light .levibots-btn-logo.on-light { display: block; }
-.zone-cluster.zone-bots .pill-btn.levibots-btn:hover { border-color: #a855f7; }
+.topbar-bots .pill-btn.levibots-btn:hover { border-color: #a855f7; }
 /* each lab in the Labs menu wears its levibot's sticker; "Meet the levibots" the levibots' 'o' */
 .lab-nav-item.with-sticker { display: flex; align-items: center; gap: 10px; }
 .lab-nav-text { display: flex; flex-direction: column; min-width: 0; }

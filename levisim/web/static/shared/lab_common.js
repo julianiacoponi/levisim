@@ -748,7 +748,6 @@ export function installReferences(lab = currentLabKey(), papers = null) {
 
 const TOOLBAR_ZONES = [
   ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, #btn-reset-view, #btn-goto, #btn-chamber, [data-cam], #sel-chamber, #btn-schematic')],
-  ['zone-bots', '', (el) => el.matches('#btn-hangar')],
   ['zone-status', '', (el) => el.matches('#stability-pill, #engine-badge')],
   ['zone-plots', '', (el) => el.matches('#btn-plots, #btn-traces, #sel-theme, #btn-mon-power, #btn-spectrogram, #btn-popout')],
   ['zone-controls', '', (el) => el.matches('#btn-drawer')],
@@ -781,8 +780,14 @@ export function groupToolbarByZone(root = document) {
       clusters[cls].box.appendChild(el);
     }
   }
-  // the levibots button stands in a box of its own, just after the view's
-  if (clusters['zone-bots'] && clusters['zone-view']) clusters['zone-view'].box.after(clusters['zone-bots'].box);
+  // the levibots button stands in a box of its own, between the toolbar's two boxes
+  const hangar = bar.querySelector('#btn-hangar');
+  if (hangar && groups.length) {
+    const box = document.createElement('div');
+    box.className = 'topbar-group topbar-bots';
+    box.appendChild(hangar);
+    groups[0].after(box);
+  }
 }
 
 /** Puts the camera on the opening overview of the lab, and adds 'Overview' to the Go to menu. */
