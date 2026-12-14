@@ -30,6 +30,7 @@ from functools import lru_cache
 __all__ = [
     'AUTO_NUMBA_MIN_STEPS',
     'BACKENDS',
+    'MIN_THREADED_WORK',
     'ThreadingPlan',
     'UnsupportedBackendError',
     'choose_threading',
@@ -123,9 +124,12 @@ class ThreadingPlan:
 # at N = 8 and N = 64 (thread start-up per step dominates) and won only at N = 256 (1.4x)
 MIN_SETUPS_TO_THREAD = 8
 MIN_PARTICLES_TO_THREAD = 128
+# Minimum count * num_steps work required before enabling prange threading, preventing
+# OpenMP/TBB barrier overhead regressions on short runs (e.g. K=8, N=1024).
+MIN_THREADED_WORK = 2**15
 
 
-def choose_threading(num_setups=1, num_particles=1, max_threads=None):
+def choose_threading(num_setups=1, num_particles=1, max_threads=None, num_steps=None):
     """
     Chooses the threading of a compiled kernel from the problem's shape
 
@@ -133,14 +137,19 @@ def choose_threading(num_setups=1, num_particles=1, max_threads=None):
       which share nothing and scale almost linearly
     - one setup with many particles: thread over the particles (pair forces accumulated into
       per-particle local scalars, never into a shared array inside the inner loop)
-    - otherwise (e.g. one free-space bead): serial, since there is nothing worth a thread
+    - otherwise (e.g. one free-space bead, or a short run below ``MIN_THREADED_WORK``): serial,
+      since thread-barrier overhead would outweigh the parallel work
 
-    max_threads defaults to NUMBA_NUM_THREADS if set, else os.cpu_count().
+    ``num_steps`` is optional: when given, threading is only enabled if
+    ``count * num_steps >= MIN_THREADED_WORK``.
+    ``max_threads`` defaults to ``NUMBA_NUM_THREADS`` if set, else ``os.cpu_count()``.
     """
     if max_threads is None:
         max_threads = int(os.environ.get('NUMBA_NUM_THREADS', '0') or '0') or os.cpu_count() or 1
     if num_setups >= MIN_SETUPS_TO_THREAD and max_threads > 1:
-        return ThreadingPlan('setups', min(max_threads, num_setups))
+        if num_steps is None or (num_setups * num_steps >= MIN_THREADED_WORK):
+            return ThreadingPlan('setups', min(max_threads, num_setups))
     if num_setups == 1 and num_particles >= MIN_PARTICLES_TO_THREAD and max_threads > 1:
-        return ThreadingPlan('particles', max_threads)
+        if num_steps is None or (num_particles * num_steps >= MIN_THREADED_WORK):
+            return ThreadingPlan('particles', max_threads)
     return ThreadingPlan('serial', 1)

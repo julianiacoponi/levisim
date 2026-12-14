@@ -263,15 +263,21 @@ class Dimension:
 
         # ------------------------------------------------------------------------------------------
         # Number of phonons due to the thermal bath, via the Bose-Einstein distribution
+        # (or direct toy override via toy_params['n_bath_dict'] / toy_params['toy_n_bath'])
         # [·]
         ħΩ = ħ * self.Ω
         kBT = kB * self.T
-        if kBT <= 0:
-            self.noise_phonons_exact = 0.0
+        toy_n_bath = getattr(self.multitrap, 'toy_n_bath_dict', None)
+        if self.multitrap.toy_params and toy_n_bath is not None and self.label in toy_n_bath:
+            self.noise_phonons_exact = float(toy_n_bath[self.label])
+            self.noise_phonons_approx = self.noise_phonons_exact
         else:
-            x = ħΩ / kBT
-            self.noise_phonons_exact = 0.0 if x > 700 else 1.0 / np.expm1(x)
-        self.noise_phonons_approx = kBT / ħΩ
+            if kBT <= 0:
+                self.noise_phonons_exact = 0.0
+            else:
+                x = ħΩ / kBT
+                self.noise_phonons_exact = 0.0 if x > 700 else 1.0 / np.expm1(x)
+            self.noise_phonons_approx = kBT / ħΩ
 
         # NOTE: this is the standard weak-coupling sideband-cooling (optical damping) rate,
         #   Γ_opt = |G|²·κ·[1/((Δ + Ω)² + (κ/2)²) - 1/((Δ - Ω)² + (κ/2)²)] = A₋ - A₊
@@ -730,6 +736,8 @@ class Dimension:
                 return self.multitrap.cavity.ηm(ω) - np.conjugate(self.multitrap.cavity.χC(-ω)) * self.H_dag(ω)
             case 'U_dag':
                 return self.multitrap.cavity.χC(ω) - np.conjugate(self.multitrap.cavity.χC(-ω)) * self.U_dag(ω)
+            case _:
+                raise ValueError(f"Unknown N option {option!r}; expected 'K', 'H', 'U', 'H_dag', or 'U_dag'")
 
     def K_2(self, ω):
         """
@@ -797,6 +805,8 @@ class Dimension:
                 return self.multitrap.cavity.ηm(ω) - np.conjugate(self.multitrap.cavity.χC(-ω)) * self.H_dag_2(ω)
             case 'U_dag':
                 return self.multitrap.cavity.χC(ω) - np.conjugate(self.multitrap.cavity.χC(-ω)) * self.U_dag_2(ω)
+            case _:
+                raise ValueError(f"Unknown N_2 option {option!r}; expected 'K', 'H', 'U', 'H_dag', or 'U_dag'")
 
     def P(self, ω):
         """

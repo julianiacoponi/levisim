@@ -281,7 +281,8 @@ class MultiToneDrive:
                 K_bar[ii, 0] = -1j * G_star
                 K[ii, 1] = -1j * G
         K, K_bar = T @ K @ T_inverse, T @ K_bar @ T_inverse
-        assert np.allclose(K_bar, np.conjugate(K)), 'coupling split is inconsistent'
+        if not np.allclose(K_bar, np.conjugate(K)):
+            raise ValueError('coupling split is inconsistent')
         return K
 
     def _potential_matrices(self):

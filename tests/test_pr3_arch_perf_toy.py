@@ -1,0 +1,419 @@
+"""
+PR 3 regression and unit tests (`refactor/v1-debloat-api-and-perf`, closes #145):
+- Lazy PEP-562 top-level import latency, zero heavy eager imports, curated exports, no cycles
+- Strict unknown-kwarg TypeError validation across all 10 **kwargs constructors
+- Polite logging defaults & opt-in configure_logging(level=..., file=..., json=...)
+- display_gif(anim, fps=12, dpi=85) GitHub-native GIF output
+- Vectorized MultiTrap QLT solvers, SpectralDensityEstimate rfft, Trap stiffness cache,
+  FocussingOptics Gauss-Legendre quadrature, choose_threading work floor, Numba BAOAB parity
+- Full-physics <-> toy-model 1.0.0 quick wins: effective_params, to_toy_params,
+  n_bath_dict/Γ_heating_dict, auto-inferred use_Γ_formula, Gas.from_damping,
+  Tweezer.from_frequencies, PaulTrap.from_mathieu, MagneticFieldSource.local_expansion
+"""
+import os
+import subprocess
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+import scipy.integrate as integrate
+
+import levisim
+from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
+from levisim.analysis.spectral_density_theory import SpectralDensityTheory
+from levisim.core.constants import ħ, π
+from levisim.core.logger import configure_logging, current_log_file, logger
+from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
+from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod as QLT
+from levisim.multiphysics.multitrap import MultiTrap
+from levisim.multiphysics.utils.animations import display_gif
+from levisim.multiphysics.utils.shelf import (
+    DEFAULT_cavity_kwargs,
+    DEFAULT_gas_kwargs,
+    OFF_NODE_toy_params_pairs,
+)
+from levisim.physics.bead import Bead
+from levisim.physics.cavity import Cavity
+from levisim.physics.fields.electric import PaulTrap
+from levisim.physics.fields.magnetic_sources import CoilPair
+from levisim.physics.focussing_optics import FocussingOptics
+from levisim.physics.gas import Gas
+from levisim.physics.kick import Kick
+from levisim.physics.particle import Sphere
+from levisim.physics.trap import Trap
+from levisim.physics.tweezer import Tweezer
+from levisim.simulation.backends import (
+    MIN_THREADED_WORK,
+    ThreadingPlan,
+    choose_threading,
+    numba_available,
+)
+from levisim.simulation.base import StochasticSimulation
+from levisim.simulation.free_space import FreeSpaceSimulation
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _run_fresh_python(script: str, extra_env: dict | None = None) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if not k.startswith('LEVISIM_')}
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (str(REPO_ROOT), env.get('PYTHONPATH')) if p)
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(
+        [sys.executable, '-B', '-c', script],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+    )
+
+
+# --------------------------------------------------------------------------------------------------
+# 1. Lazy import latency, zero heavy eager imports, curated exports, cycle-free layers
+# --------------------------------------------------------------------------------------------------
+def test_lazy_import_is_fast_and_loads_no_heavy_deps():
+    script = (
+        'import sys, time\n'
+        't0 = time.perf_counter()\n'
+        'import levisim\n'
+        'dt_ms = (time.perf_counter() - t0) * 1000\n'
+        'loaded = [m for m in ("matplotlib", "elasticsearch", "cv2", "scipy", "numpy", "loguru") if m in sys.modules]\n'
+        'print(f"MS={dt_ms:.2f}")\n'
+        'print("LOADED=" + ",".join(loaded))\n'
+        'print("AIR_PRESSURE=" + str(hasattr(levisim, "air_pressure")))\n'
+    )
+    res = _run_fresh_python(script)
+    assert res.returncode == 0, res.stderr[-2000:]
+    lines = dict(line.split('=', 1) for line in res.stdout.splitlines() if '=' in line)
+    assert float(lines['MS']) < 250.0, f"import levisim too slow: {lines['MS']} ms"
+    assert lines['LOADED'] == '', f"Unexpected eager imports: {lines['LOADED']}"
+    assert lines['AIR_PRESSURE'] == 'False'
+
+
+def test_curated_v1_exports_and_no_bloat_modules():
+    for name in (
+        'MeissnerImagePlane', 'NonlinearCavityModel', 'output_modes', 'quadrature_squeezing',
+        'mie', 'materials', 'rotation', 'gas_damping', 'coherent_scattering',
+        'display_gif', 'configure_logging', 'ΩModel', 'MultiTrap', 'Trap',
+    ):
+        assert name in levisim.__all__
+        assert hasattr(levisim, name)
+
+    # Mutable animation Parameter objects must not leak into top-level levisim
+    for leaked in ('air_pressure', 'cavity_detuning', 'homodyne_angle', 'air_temperature'):
+        assert leaked not in levisim.__all__
+        assert not hasattr(levisim, leaked)
+
+    # Personal paths and deleted bloat modules are gone
+    import levisim.core.utils as core_utils
+    assert not hasattr(core_utils, 'DIRECTED_FORCE_DATA_PATH_ROOT')
+    assert not hasattr(core_utils, 'KICKS_DATA_PATH_ROOT')
+    assert not hasattr(core_utils, 'kick_data_path')
+
+
+def test_layer_cycles_are_broken():
+    script = (
+        'import sys\n'
+        'import levisim.core\n'
+        'assert "levisim.physics" not in sys.modules, "core imported physics!"\n'
+        'assert "matplotlib" not in sys.modules, "core imported matplotlib!"\n'
+        'import levisim.data.trace\n'
+        'assert "levisim.simulation" not in sys.modules, "data.trace imported simulation!"\n'
+        'from levisim.physics.trap import Trap\n'
+        't = Trap()\n'
+        'assert "levisim.analysis" not in sys.modules, "Trap() eagerly imported analysis!"\n'
+        'print("CYCLES_BROKEN_OK")\n'
+    )
+    res = _run_fresh_python(script)
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert 'CYCLES_BROKEN_OK' in res.stdout
+
+
+# --------------------------------------------------------------------------------------------------
+# 2. Strict unknown-kwarg TypeError validation across all 10 **kwargs constructors
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('call', [
+    lambda: Cavity(finesse=10_000, w0=50*μm, length=1e-2),
+    lambda: Trap(bogus_kwarg=123),
+    lambda: Bead(radius=50*nm),
+    lambda: Tweezer(power=0.5),
+    lambda: Gas(pressure=1e-3*mbar),
+    lambda: Kick(angle=0.5),
+    lambda: MultiTrap(cavity=Cavity(), traps=[Trap()]),
+    lambda: FreeSpaceSimulation(trap=Trap(), num_steps=16),
+    lambda: StochasticSimulation(num_steps=16),
+    lambda: SpectralDensityTheory(1e-18, 1e5, 1e5, 1e4, 1.0, 1.0, 1.0, 1e-20, 0.0, 0.0, bad_opt=True),
+    lambda: FocussingOptics(wavelength=1064*nm),
+])
+def test_unknown_kwargs_raise_type_error(call):
+    with pytest.raises(TypeError, match='unexpected keyword argument'):
+        call()
+
+
+# --------------------------------------------------------------------------------------------------
+# 3. display_gif helper & configure_logging
+# --------------------------------------------------------------------------------------------------
+def test_display_gif_renders_valid_gif_image():
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import FuncAnimation
+
+    fig, ax = plt.subplots(figsize=(2, 2))
+    (line,) = ax.plot([0, 1], [0, 0])
+    anim = FuncAnimation(fig, lambda i: (line.set_ydata([0, i]),), frames=3, interval=100)
+    result = display_gif(anim, fps=10, dpi=50)
+    data = result.data if hasattr(result, 'data') else result
+    assert isinstance(data, (bytes, bytearray))
+    assert data[:6] in (b'GIF87a', b'GIF89a')
+    assert len(data) > 100
+
+
+def test_configure_logging_json_and_file(tmp_path):
+    log_path = tmp_path / 'pr3_test.jsonl'
+    try:
+        cfg = configure_logging(level='WARNING', file=log_path, json=True)
+        assert cfg['level'] == 'WARNING'
+        assert cfg['file'] == log_path
+        assert current_log_file() == log_path
+        logger.info('pr3-structured-entry')
+        content = log_path.read_text(encoding='utf-8')
+        assert 'pr3-structured-entry' in content
+    finally:
+        configure_logging(level='WARNING', file=None)
+
+
+# --------------------------------------------------------------------------------------------------
+# 4. Vectorized QLT solvers, Trap stiffness cache, FocussingOptics, threading floor, Numba BAOAB
+# --------------------------------------------------------------------------------------------------
+def test_vectorized_qlt_methods_agree_to_machine_precision():
+    ω_range = np.linspace(260, 320, 61) * kHz
+    mt = MultiTrap(
+        num_traps=2,
+        Cartesian_axes_per_trap=2,
+        ω_range=ω_range,
+        gas_kwargs=DEFAULT_gas_kwargs,
+        cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=OFF_NODE_toy_params_pairs,
+        load_in_power_series=True,
+    )
+    hom_lam, het_lam = mt.homodyne_and_heterodyne_spectra(QLT.LINEAR_AMPLIFIER_MODEL)
+    psd_lam, _ = mt.all_position_power_spectra(QLT.LINEAR_AMPLIFIER_MODEL)
+
+    for method in (
+        QLT.HYBRID_LINEAR_AMPLIFIER_MODEL,
+        QLT.NUMERICAL_HYBRIDISATION,
+        QLT.POWER_SERIES_HYBRIDISATION,
+        QLT.ANALYTIC_INSIDE_CAVITY,
+        QLT.ANALYTIC_CAVITY_OUTPUT,
+    ):
+        hom, het = mt.homodyne_and_heterodyne_spectra(method)
+        psd, _ = mt.all_position_power_spectra(method)
+        np.testing.assert_allclose(hom, hom_lam, rtol=1e-11, atol=1e-12)
+        np.testing.assert_allclose(het, het_lam, rtol=1e-11, atol=1e-12)
+        np.testing.assert_allclose(psd, psd_lam, rtol=1e-11, atol=1e-12)
+
+    psd_tnt, _ = mt.all_position_power_spectra(QLT.TNT_LINEAR_AMPLIFIER_MODEL)
+    np.testing.assert_allclose(psd_tnt, psd_lam, rtol=1e-12, atol=1e-12)
+
+
+def test_trap_stiffness_cache_invalidates_on_mutations():
+    tw = Tweezer()
+    trap = Trap(tweezer=tw)
+    K1 = trap.stiffness_tensor
+    # Accessing info_str & Ωj uses the cache without changing K
+    _ = trap.info_str
+    np.testing.assert_array_equal(trap.stiffness_tensor, K1)
+    # In-place mutation of tweezer power must invalidate cache
+    tw.Power *= 4.0
+    K2 = trap.stiffness_tensor
+    np.testing.assert_allclose(K2, 4.0 * K1, rtol=1e-14)
+
+
+def test_focussing_optics_gauss_legendre_matches_scipy_quad():
+    fo = FocussingOptics()
+    for ρ, z in [(0.0, 0.0), (0.4*μm, 0.7*μm), (2.5*μm, 4.0*μm)]:
+        for n, fn in [(0, fo.I00), (1, fo.I01), (2, fo.I02)]:
+            re = integrate.quad(lambda th: np.real(fo._I0n_integrand(n, ρ, z, th)), 0, fo.θ_max, epsabs=1e-14, epsrel=1e-13)[0]
+            im = integrate.quad(lambda th: np.imag(fo._I0n_integrand(n, ρ, z, th)), 0, fo.θ_max, epsabs=1e-14, epsrel=1e-13)[0]
+            assert abs(fn(ρ, z) - (re + 1j * im)) < 1e-13
+
+    # Vectorized 2D evaluation works directly without np.vectorize
+    grid = np.linspace(-0.5*μm, 0.5*μm, 5)
+    X, Y = np.meshgrid(grid, grid)
+    I_grid = fo.I_focus(X, Y, 0.0)
+    S_grid = fo.S_focus(X, Y, 0.0)
+    assert I_grid.shape == (5, 5)
+    assert S_grid.shape == (5, 5, 3)
+
+
+def test_spectral_density_estimate_defaults_to_keep_segments_false():
+    sim = FreeSpaceSimulation(trap=Trap(β=0.0), num_samples=2048, seed=11, backend='numpy')
+    est = SpectralDensityEstimate(sim, 'xx', num_segments=8, fit=False)
+    assert est.fft_per_segment_A is None
+    assert est.SDs_per_segment is None
+    est_kept = SpectralDensityEstimate(sim, 'xx', num_segments=8, fit=False, keep_segments=True)
+    assert est_kept.SDs_per_segment.shape == (8, len(est_kept.freq_range))
+    np.testing.assert_allclose(est.values, est_kept.values, rtol=1e-13)
+
+
+def test_choose_threading_work_floor():
+    # Short run: K=8, N=1024 => 8192 < MIN_THREADED_WORK => stays serial
+    assert choose_threading(num_setups=8, max_threads=8, num_steps=1024) == ThreadingPlan('serial', 1)
+    # Long run: K=8, N=MIN_THREADED_WORK//8 => threads over setups
+    assert choose_threading(num_setups=8, max_threads=8, num_steps=MIN_THREADED_WORK // 8) == ThreadingPlan('setups', 8)
+    # Short particle run stays serial, long particle run threads
+    assert choose_threading(num_setups=1, num_particles=128, max_threads=8, num_steps=64) == ThreadingPlan('serial', 1)
+    assert choose_threading(num_setups=1, num_particles=128, max_threads=8, num_steps=MIN_THREADED_WORK // 128) == ThreadingPlan('particles', 8)
+
+
+@pytest.mark.skipif(not numba_available(), reason='numba not installed')
+def test_numba_baoab_matches_numpy_baoab():
+    trap = Trap(β=0.0, Γ_fbx=5*kHz, Γ_fby=5*kHz, Γ_fbz=1*kHz)
+    sim_np = FreeSpaceSimulation(trap=trap, num_samples=512, RK_method='baoab', seed=42, backend='numpy')
+    sim_nb = FreeSpaceSimulation(trap=trap, num_samples=512, RK_method='baoab', seed=42, backend='numba')
+    assert sim_nb.backend_used == 'numba'
+    for ax in ('x', 'y', 'z'):
+        np.testing.assert_allclose(sim_nb.traces[ax].values, sim_np.traces[ax].values, rtol=1e-12, atol=1e-22)
+
+
+# --------------------------------------------------------------------------------------------------
+# 5. Full-physics <-> toy-model 1.0.0 quick wins
+# --------------------------------------------------------------------------------------------------
+def test_multitrap_effective_params_and_to_toy_params_round_trip():
+    ω_range = np.linspace(120, 260, 51) * kHz
+    phys = MultiTrap(
+        num_traps=2,
+        Cartesian_axes_per_trap=2,
+        ω_range=ω_range,
+        φn_dict={1: 0*degrees, 2: 30*degrees},
+        gas_kwargs={'P': 1e-5*mbar, 'T': 300.0},
+        cavity_kwargs={'Δ': -250*kHz, 'Finesse': 30_000},
+        photon_recoil=True,
+    )
+    eff = phys.effective_params
+    assert eff['labels'] == ['x1', 'y1', 'x2', 'y2']
+    assert eff['Δ_eff'] == pytest.approx(phys.cavity.Δ_eff)
+    assert all(eff['photon_recoil_rates'][l] > 0 for l in eff['labels'])
+
+    toy_params, cav_kwargs = phys.to_toy_params()
+    rebuilt = MultiTrap(
+        num_traps=phys.num_traps,
+        Cartesian_axes_per_trap=phys.Cartesian_axes_per_trap,
+        ω_range=phys.ω_range,
+        toy_params=toy_params,
+        cavity_kwargs=cav_kwargs,
+        tweezer_phase_sign_convention=phys.tweezer_phase_sign_convention,
+    )
+    np.testing.assert_allclose(rebuilt.drift_matrix, phys.drift_matrix, rtol=1e-12, atol=1e-12)
+    h_phys, e_phys = phys.homodyne_and_heterodyne_spectra(QLT.LINEAR_AMPLIFIER_MODEL)
+    h_toy, e_toy = rebuilt.homodyne_and_heterodyne_spectra(QLT.LINEAR_AMPLIFIER_MODEL)
+    np.testing.assert_allclose(h_toy, h_phys, rtol=1e-11, atol=1e-12)
+    np.testing.assert_allclose(e_toy, e_phys, rtol=1e-11, atol=1e-12)
+
+    # "Start physical, tweak one effective knob"
+    toy_params['gjn_dict']['x1'] *= 1.5
+    toy_params['g_direct'] = {('x1', 'x2'): (2*kHz, -2*kHz)}
+    tweaked = MultiTrap(
+        num_traps=phys.num_traps,
+        Cartesian_axes_per_trap=phys.Cartesian_axes_per_trap,
+        ω_range=phys.ω_range,
+        toy_params=toy_params,
+        cavity_kwargs=cav_kwargs,
+    )
+    assert tweaked.dimensions['x1'].g == pytest.approx(1.5 * phys.dimensions['x1'].g)
+    assert tweaked.mechanical_coupling_matrix[0, 2] == pytest.approx(2*kHz)
+    assert tweaked.mechanical_coupling_matrix[2, 0] == pytest.approx(-2*kHz)
+
+
+def test_multitrap_toy_n_bath_heating_and_auto_infer_gamma():
+    # Passing toy_Γ without use_Γ_formula=False must auto-infer use_Γ_formula=False
+    mt = MultiTrap(
+        num_traps=1,
+        Cartesian_axes_per_trap=2,
+        ω_range=np.linspace(280, 320, 21) * kHz,
+        toy_params={
+            'Ω_model': 'custom',
+            'toy_Ωjn_dict': {'x1': 300*kHz, 'y1': 310*kHz},
+            'toy_Γ': 5.0 * Hz,
+            'n_bath_dict': {'x1': 10.0, 'y1': 20.0},
+            'Γ_heating_dict': {'x1': 25.0 * Hz, 'y1': 0.0},
+            'toy_gx': -20*kHz,
+            'toy_gy': -20*kHz,
+        },
+        cavity_kwargs=DEFAULT_cavity_kwargs,
+    )
+    assert mt.use_Γ_formula is False
+    assert mt.dimensions['x1'].Γ == pytest.approx(5.0 * Hz)
+    assert mt.dimensions['x1'].noise_phonons_exact == pytest.approx(10.0)
+    assert mt.dimensions['y1'].noise_phonons_exact == pytest.approx(20.0)
+    # Effective occupation for x1: n_bath + Γ_heating / Γ = 10 + 25/5 = 15 -> [16, 15]
+    assert mt.quantum_factor_per_noise_operator[2] == pytest.approx(16.0)
+    assert mt.quantum_factor_per_noise_operator[3] == pytest.approx(15.0)
+    assert mt.quantum_factor_per_noise_operator[4] == pytest.approx(21.0)
+    assert mt.quantum_factor_per_noise_operator[5] == pytest.approx(20.0)
+
+    # Cavity(κ=...) info_str clearly flags the override
+    cav = Cavity(κ=57*kHz, Δ=-111*kHz)
+    assert 'overridden' in cav.info_str
+
+
+def test_trap_effective_params_and_inverse_constructors():
+    bead = Bead(r=70*nm)
+
+    # Trap.effective_params
+    trap = Trap(bead=bead)
+    eff = trap.effective_params
+    assert eff['m'] == pytest.approx(bead.m)
+    assert eff['Ω']['x'] == pytest.approx(trap.Ωx)
+    assert eff['Γ']['x'] == pytest.approx(trap.Γx)
+    np.testing.assert_allclose(eff['K'], trap.stiffness_tensor)
+
+    # Gas.from_damping exact Epstein inversion
+    Γ_target = 12.5 * Hz
+    gas = Gas.from_damping(Γ_target, bead, T=300.0)
+    assert Trap(bead=bead, gas=gas).Γth == pytest.approx(Γ_target, rel=1e-13)
+    with pytest.warns(UserWarning, match='Knudsen'):
+        Gas.from_damping(1e6 * Hz, bead, T=300.0)
+
+    # Tweezer.from_frequencies exact inversion (Ωz, Power, and w0 modes)
+    tw_3d = Tweezer.from_frequencies(150*kHz, 120*kHz, bead, Ωz=35*kHz)
+    tr_3d = Trap(tweezer=tw_3d, bead=bead)
+    assert tr_3d.Ωx == pytest.approx(150*kHz, rel=1e-13)
+    assert tr_3d.Ωy == pytest.approx(120*kHz, rel=1e-13)
+    assert tr_3d.Ωz == pytest.approx(35*kHz, rel=1e-13)
+
+    tw_p = Tweezer.from_frequencies(160*kHz, 140*kHz, bead, Power=300*mW)
+    tr_p = Trap(tweezer=tw_p, bead=bead)
+    assert tr_p.Ωx == pytest.approx(160*kHz, rel=1e-13)
+    assert tr_p.Ωy == pytest.approx(140*kHz, rel=1e-13)
+    assert tw_p.Power == pytest.approx(300*mW)
+
+    tw_w = Tweezer.from_frequencies(160*kHz, 140*kHz, bead, w0=1.0*μm)
+    tr_w = Trap(tweezer=tw_w, bead=bead)
+    assert tr_w.Ωx == pytest.approx(160*kHz, rel=1e-13)
+    assert tr_w.Ωy == pytest.approx(140*kHz, rel=1e-13)
+    assert tw_w.w0 == pytest.approx(1.0*μm, rel=1e-13)
+
+    # PaulTrap.from_mathieu exact inversion (linear and ring)
+    charged = Sphere(r=100*nm, charge=500)
+    paul_lin = PaulTrap.from_mathieu(a=0.01, q=0.25, Ω_rf=20*kHz, particle=charged, kind='linear', r0=1*mm)
+    a_got, q_got = paul_lin.mathieu_parameters(charged)
+    np.testing.assert_allclose(a_got, [-0.005, -0.005, 0.01], rtol=1e-13, atol=1e-15)
+    np.testing.assert_allclose(q_got, [0.25, -0.25, 0.0], rtol=1e-13, atol=1e-15)
+
+    paul_ring = PaulTrap.from_mathieu(a=-0.01, q=0.2, Ω_rf=20*kHz, particle=charged, kind='ring', r0=1*mm)
+    a_r, q_r = paul_ring.mathieu_parameters(charged)
+    np.testing.assert_allclose(a_r, [-0.01, -0.01, 0.02], rtol=1e-13, atol=1e-15)
+    np.testing.assert_allclose(q_r, [0.2, 0.2, -0.4], rtol=1e-13, atol=1e-15)
+
+    # MagneticFieldSource.local_expansion(r0) exact Taylor projection
+    coils = CoilPair.anti_helmholtz(radius=10*mm, current=10.0)
+    r0 = np.array([0.0, 0.0, 1*mm])
+    local = coils.local_expansion(r0)
+    np.testing.assert_allclose(local.B(r0), coils.B(r0), rtol=1e-13, atol=1e-15)
+    np.testing.assert_allclose(local.gradB(r0), coils.gradB(r0), rtol=1e-12, atol=1e-15)
+    H_sym = 0.5 * (coils.hessB(r0) + np.swapaxes(coils.hessB(r0), 1, 2))
+    np.testing.assert_allclose(local.hessB(r0), H_sym, rtol=1e-12, atol=1e-12)

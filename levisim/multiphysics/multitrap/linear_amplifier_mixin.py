@@ -253,16 +253,41 @@ class LinearAmplifierMixin:
         Used by LINEAR_AMPLIFIER_MODEL and HYBRID_LINEAR_AMPLIFIER_MODEL. Rows are ordered as
         `self.labels`.
         """
-        hybrid_positions = np.zeros((self.num_dimensions, self.num_operators), dtype=np.complex128)
         c = self.c_noise_vector(ω)
-        for ii, label in enumerate(self.labels):
-            # annihlation operator index
-            ai = self.label_to_noise_index[label]
-            # creation operator index
-            ci = ai + 1
-            # qjn(ω) = bjn(ω)† + bjn(ω)
-            hybrid_positions[ii] = c[ci] + c[ai]
-        return hybrid_positions
+        return c[2::2] + c[3::2]
+
+    def T_matrix_batch(self, ω_array):
+        """
+        Batched transfer matrix T(ω) = (-iω·I - A)⁻¹ over a 1D array of angular frequencies.
+        Shape: (len(ω_array), num_operators, num_operators).
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        M = -1j * ω[:, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+        return np.linalg.inv(M)
+
+    def c_noise_vector_batch(self, ω_array):
+        """
+        Batched operator noise vectors c(ω) = (-iω·I - A)⁻¹ @ c_in over a 1D frequency array.
+        Uses batched LAPACK solve instead of per-frequency Python loops.
+        Shape: (len(ω_array), num_operators, num_operators).
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        M = -1j * ω[:, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+        if getattr(self, 'brownian_bath', False):
+            rhs = np.broadcast_to(self.noise_input_matrix, (len(ω), self.num_operators, self.num_operators))
+        else:
+            rhs = np.broadcast_to(np.diag(self.c_in), (len(ω), self.num_operators, self.num_operators))
+        return np.linalg.solve(M, rhs)
+
+    def linear_amplifier_light_noise_vectors_batch(self, ω_array):
+        """Batched intracavity light noise vectors (a(ω), a†(ω)), each shape (N_ω, num_operators)."""
+        c = self.c_noise_vector_batch(ω_array)
+        return c[:, 0, :], c[:, 1, :]
+
+    def linear_amplifier_hybridised_positions_batch(self, ω_array):
+        """Batched hybridised position noise vectors q_jn(ω), shape (N_ω, num_dimensions, num_operators)."""
+        c = self.c_noise_vector_batch(ω_array)
+        return c[:, 2::2, :] + c[:, 3::2, :]
 
     ################################################################################################
     # TNT LINEAR AMPLIFIER MODEL: ALL SPECTRA AT ONCE
@@ -281,12 +306,8 @@ class LinearAmplifierMixin:
         """
         logger.debug('🧮 Calculating Scc†(ω) = T(ω)·N·T(ω)† via the TNT method over {} ω points', len(self.ω_range))
 
-        N_ops = self.num_operators
-        Scc_array = np.zeros((len(self.ω_range), N_ops, N_ops), dtype=np.complex128)
-        for ii, ω in enumerate(self.ω_range):
-            T = self.T_matrix(ω)
-            Scc_array[ii] = T @ self.noise_matrix @ T.conj().T
-        return Scc_array
+        T = self.T_matrix_batch(self.ω_range)
+        return (T @ self.noise_matrix) @ T.conj().swapaxes(-1, -2)
 
     @cached_property
     def position_power_spectra_array(self):

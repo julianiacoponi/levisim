@@ -61,10 +61,3 @@ def test_scattering_force_uses_the_instance_wavenumber():
     green = FocussingOptics(λ=532e-9)
     assert green.k > red.k
     assert green.F_scattering(S=1.0) > red.F_scattering(S=1.0)
-
-
-def test_comparison_module_exposes_colours_50():
-    """comparison.py plotted with colours_50 but never imported it"""
-    from levisim.multiphysics.utils import comparison
-    assert len(comparison.colours_50) >= 10
-    assert all(colour.startswith('#') for colour in comparison.colours_50)

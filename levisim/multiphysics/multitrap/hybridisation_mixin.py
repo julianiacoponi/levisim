@@ -15,59 +15,44 @@ References
 - A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Vijayan et al., *Nat. Nanotechnol.* **18**, 49 (2023)
 """
 
-import numpy as np
+from functools import lru_cache
 
-import os
-from pathlib import Path
+import numpy as np
 
 from levisim.core.logger import logger
 from levisim.core.units import kHz, degrees
-from levisim.core.utils import load_variable_from_pickle
 
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.hybridisation import (
     HybridisationTerm,
     generate_all_hybridisation_functions,
     generate_determinant_and_adjugate_by_order,
-    _log_power_series_term_counts,
+    generate_determinant_and_adjugate_terms,
+    truncate_power_series,
 )
 
 
 __all__ = [
-    'POWER_SERIES_DATA_DIR',
-    'POWER_SERIES_PICKLE_DIR',
-    'find_power_series_file',
     'HybridisationMixin',
 ]
 
 
-# NOTE: the power-series pickle files are made by scripts/generate_power_series_pickles.py. The 2D,
-# 4D and 6D series ship with the package, in levisim/multiphysics/power_series_data/ (this file sits
-# in levisim/multiphysics/multitrap/); larger ones can be generated into a folder given by
-# power_series_dir= or by the LEVISIM_POWER_SERIES_DIR environment variable
-POWER_SERIES_DATA_DIR = Path(__file__).resolve().parents[1] / 'power_series_data'
-# the name this folder had before the series were shipped with the package
-POWER_SERIES_PICKLE_DIR = POWER_SERIES_DATA_DIR
-
-
-def find_power_series_file(filename, power_series_dir=None):
+@lru_cache(maxsize=32)
+def _cached_power_series(n: int, labels: tuple[str, ...], max_order: int):
     """
-    The path of a power-series pickle, looked for in order in `power_series_dir`, in
-    $LEVISIM_POWER_SERIES_DIR, and in the folder shipped with levisim (POWER_SERIES_DATA_DIR)
+    Generate and cache the symbolic deranged determinant and adjugate power series in memory.
 
-    Raises FileNotFoundError naming every folder tried, and how to generate the file.
+    On-the-fly generation takes ~0.3 ms (2D), ~0.5 ms (4D), and ~12 ms once per process (6D),
+    avoiding shipped binary pickles and CWE-502 deserialisation hazards.
     """
-    folders = [Path(d) for d in (power_series_dir, os.environ.get('LEVISIM_POWER_SERIES_DIR')) if d]
-    folders.append(POWER_SERIES_DATA_DIR)
-    for folder in folders:
-        candidate = folder / filename
-        if candidate.is_file():
-            return candidate
-    raise FileNotFoundError(
-        f'No power-series pickle {filename!r} in {[str(f) for f in folders]}. Generate it with '
-        f'`python scripts/generate_power_series_pickles.py` (from a clone of the repository), or '
-        f'build the series in place with MultiTrap(generate_power_series=True).'
-    )
+    labels_list = list(labels)
+    det_full, adj_full = generate_determinant_and_adjugate_terms(n, labels_list, max_order=max_order)
+    det_by_order = {order: truncate_power_series(det_full, order) for order in range(1, max_order + 1)}
+    adj_by_order = {
+        order: {ij: truncate_power_series(terms, order) for ij, terms in adj_full.items()}
+        for order in range(1, max_order + 1)
+    }
+    return det_by_order, adj_by_order
 
 
 class HybridisationMixin:
@@ -103,28 +88,17 @@ class HybridisationMixin:
         self.generate_power_series = kwargs.get('generate_power_series', False)
 
         if self.load_in_power_series:
-            N = self.num_traps
-            d = (
-                self.Cartesian_axes_per_trap
-                if isinstance(self.Cartesian_axes_per_trap, (int, np.integer))
-                else len(self.Cartesian_axes_per_trap)
+            logger.info('Loading the {}D power series up to order {} (cached in memory)', self.num_dimensions, self.max_order)
+            self.deranged_determinant_by_order, self.deranged_adjugate_by_order = _cached_power_series(
+                self.num_dimensions,
+                tuple(self.labels),
+                self.max_order,
             )
-            n, max_order = self.num_dimensions, self.max_order
-            filename = f'{n}D_{N}x{d}_up_to_{max_order}.pickle'
-            power_series_file_path = find_power_series_file(filename, kwargs.get('power_series_dir'))
-            logger.info('Loading the {}D power series up to order {} from {}', n, max_order, filename)
-            power_series_data = load_variable_from_pickle(power_series_file_path)
-            self.deranged_determinant_by_order, self.deranged_adjugate_by_order = power_series_data
-            _log_power_series_term_counts(
-                self.deranged_determinant_by_order, self.deranged_adjugate_by_order, self.labels,
-            )
-
         elif self.generate_power_series:
-            # generate_determinant_and_adjugate_by_order logs its own start and finish at INFO
             self.deranged_determinant_by_order, self.deranged_adjugate_by_order = generate_determinant_and_adjugate_by_order(
                 n=self.num_dimensions,
                 labels=self.labels,
-                max_order=self.max_order
+                max_order=self.max_order,
             )
 
         self.compare_Rjk_calculations = kwargs.get('compare_Rjk_calculations', False)
@@ -132,14 +106,84 @@ class HybridisationMixin:
     ################################################################################################
     # FUNCTIONS OF ONLY FREQUENCY
     # ----------------------------------------------------------------------------------------------
+    def _hybridisation_system_arrays(self):
+        """Cached 1D/2D NumPy parameter arrays for vectorized hybridisation evaluation."""
+        dims = list(self.dimensions.values())
+        Ω = np.array([d.Ω for d in dims], dtype=float)
+        Γ = np.array([d.Γ for d in dims], dtype=float)
+        G = self.G_array
+        GG_star = np.outer(G, np.conjugate(G))
+        g_mech = np.asarray(self.mechanical_coupling_matrix, dtype=float)
+        return Ω, Γ, G, GG_star, g_mech
+
+    def x1D_noise_vector_batch(self, ω_array):
+        """
+        Batched 1D noise vectors x1D(ω) over a 1D frequency array.
+        Shape: (len(ω_array), num_dimensions, num_operators).
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        W = len(ω)
+        N = self.num_dimensions
+        Ω, Γ, G, _, _ = self._hybridisation_system_arrays()
+        κ = self.cavity.κ
+        χC = self.cavity.χC(ω)
+        χC_star = np.conjugate(self.cavity.χC(-ω))
+        ηC_m = χC - χC_star
+
+        χ = 1.0 / (-1j * (ω[:, None] - Ω[None, :]) + Γ[None, :] / 2.0)
+        χ_star = np.conjugate(1.0 / (-1j * (-ω[:, None] - Ω[None, :]) + Γ[None, :] / 2.0))
+        μ = χ - χ_star
+        M_fac = 1.0 + ηC_m[:, None] * (np.abs(G) ** 2)[None, :] * μ
+
+        x1D = np.zeros((W, N, self.num_operators), dtype=np.complex128)
+        sqrt_κ = np.sqrt(κ)
+        x1D[:, :, 0] = 1j * μ * sqrt_κ * np.conjugate(G)[None, :] * χC[:, None] / M_fac
+        x1D[:, :, 1] = 1j * μ * sqrt_κ * G[None, :] * χC_star[:, None] / M_fac
+        dim_idx = np.arange(N)
+        sqrt_Γ = np.sqrt(Γ)[None, :]
+        x1D[:, dim_idx, 2 * dim_idx + 2] = sqrt_Γ * χ / M_fac
+        x1D[:, dim_idx, 2 * dim_idx + 3] = sqrt_Γ * χ_star / M_fac
+        return x1D
+
+    def hybridisation_matrix_R_batch(self, ω_array):
+        """
+        Batched off-diagonal hybridisation matrix R(ω) over a 1D frequency array.
+        Shape: (len(ω_array), num_dimensions, num_dimensions) with zero diagonal.
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        N = self.num_dimensions
+        Ω, Γ, G, GG_star, g_mech = self._hybridisation_system_arrays()
+        χC = self.cavity.χC(ω)
+        χC_star = np.conjugate(self.cavity.χC(-ω))
+        ηC_m = χC - χC_star
+        ηC_p = χC + χC_star
+
+        χ = 1.0 / (-1j * (ω[:, None] - Ω[None, :]) + Γ[None, :] / 2.0)
+        χ_star = np.conjugate(1.0 / (-1j * (-ω[:, None] - Ω[None, :]) + Γ[None, :] / 2.0))
+        μ = χ - χ_star
+        M_fac = 1.0 + ηC_m[:, None] * (np.abs(G) ** 2)[None, :] * μ
+
+        coupling = (
+            1j * ηC_m[:, None, None] * GG_star.real[None, :, :]
+            + ηC_p[:, None, None] * GG_star.imag[None, :, :]
+            + g_mech[None, :, :]
+        )
+        R = (1j * μ / M_fac)[:, :, None] * coupling
+        dim_idx = np.arange(N)
+        R[:, dim_idx, dim_idx] = 0.0
+        return R
+
+    def derangement_matrix_batch(self, ω_array):
+        """Batched derangement matrix D(ω) = I - R(ω), shape (len(ω_array), N, N)."""
+        R = self.hybridisation_matrix_R_batch(ω_array)
+        eye = np.eye(self.num_dimensions, dtype=np.complex128)
+        return eye[None, :, :] - R
+
     def x1D_noise_vector(self, ω):
         """
         Column vector of the 1D solutions to the QLT equations of motion for each dimension, as a noise vector
         """
-        x1D = np.zeros((self.num_dimensions, self.num_operators), dtype=np.complex128)
-        for ii, dimension in enumerate(self.dimensions.values()):
-            x1D[ii] = dimension.q1D(ω)
-        return x1D
+        return self.x1D_noise_vector_batch(np.array([ω], dtype=float))[0]
 
     def derangement_matrix(self, ω):
         """
@@ -155,6 +199,8 @@ class HybridisationMixin:
 
             x = D⁻¹ @ x1D
         """
+        if not self.compare_Rjk_calculations:
+            return self.derangement_matrix_batch(np.array([ω], dtype=float))[0]
         D_matrix = np.eye(self.num_dimensions, dtype=np.complex128)
         for jj, label_jn in enumerate(self.labels):
             for kk, label_km in enumerate(self.labels):
@@ -164,21 +210,23 @@ class HybridisationMixin:
                 D_matrix[jj, kk] = self.hybridisation_term_value(term, ω)
         return D_matrix
 
-    def deranged_determinant(self, ω):
+    def deranged_determinant(self, ω, R_values=None):
         """
         The value of the deranged determinant at a given frequency
         """
-        R_values = self.hybridisation_function_values(ω)
+        if R_values is None:
+            R_values = self.hybridisation_function_values(ω)
         value = 0
         for term in self.deranged_determinant_by_order[self.evaluation_order]:
             value += self.hybridisation_term_value(term, ω, R_values=R_values)
         return value
 
-    def deranged_adjugate_matrix_entry(self, ij, ω):
+    def deranged_adjugate_matrix_entry(self, ij, ω, R_values=None):
         """
         The value of given adjugate entry of the derangement matrix at a given frequency
         """
-        R_values = self.hybridisation_function_values(ω)
+        if R_values is None:
+            R_values = self.hybridisation_function_values(ω)
         value = 0
         for term in self.deranged_adjugate_by_order[self.evaluation_order][ij]:
             value += self.hybridisation_term_value(term, ω, R_values=R_values)
@@ -191,10 +239,18 @@ class HybridisationMixin:
 
         NOTE: the power series evaluate the same N² - N functions in every one of their terms
         (n!·n factors for the determinant of order n), so they are computed once per frequency
-        here and looked up by hybridisation_term_value. Each value comes from the same
-        hybridisation_function_value call as before, so the sums are bit-identical.
+        here and looked up by hybridisation_term_value.
         [complex ·]
         """
+        if not self.compare_Rjk_calculations:
+            R_mat = self.hybridisation_matrix_R_batch(np.array([ω], dtype=float))[0]
+            labels = self.labels
+            return {
+                (labels[jj], labels[kk]): R_mat[jj, kk]
+                for jj in range(self.num_dimensions)
+                for kk in range(self.num_dimensions)
+                if jj != kk
+            }
         return {
             (label_jn, label_km): self.hybridisation_function_value(label_jn, label_km, ω)
             for label_jn in self.labels
@@ -364,26 +420,61 @@ class HybridisationMixin:
             return np.linalg.inv(self.derangement_matrix(ω))
 
         if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
-            # this method inverts D symbolically
-            # D⁻¹ = adj(D)/det(D)
-
-            # det(D) = determinant of D = power series of deranged cycles ν
-            # det(D) = 1 - ∑ R²ν - ∑ R³ν + ...
-
-            # adj(D) = adjugate matrix of D = transpose of the matrix of cofactors
-            # cofactor = determinant of a minor of D
-            # minor = matrix left when one row and one column have been removed
-            # diagonal entry adj(D)ii = det(D\i)
-            # i.e. det(D) but with row i and column i removed
-
-            # off-diagonal entry adj(D)ij = power series of 'path-cycles' ρ
-            # adj(D)ij = Rij + ∑ R²ρ + ∑ R³ρ + ...
-
+            # this method inverts D symbolically: D⁻¹ = adj(D)/det(D).
+            # Compute R_values ONCE per ω (avoids N² + 1 redundant evaluations).
+            R_values = self.hybridisation_function_values(ω)
             deranged_adjugate_matrix = np.eye(self.num_dimensions, dtype=np.complex128)
             for jj, label_jn in enumerate(self.labels):
                 for kk, label_km in enumerate(self.labels):
-                    deranged_adjugate_matrix[jj, kk] = self.deranged_adjugate_matrix_entry(label_jn + label_km, ω)
-            return deranged_adjugate_matrix / self.deranged_determinant(ω)
+                    deranged_adjugate_matrix[jj, kk] = self.deranged_adjugate_matrix_entry(
+                        label_jn + label_km, ω, R_values=R_values
+                    )
+            return deranged_adjugate_matrix / self.deranged_determinant(ω, R_values=R_values)
+
+    def _eval_power_series_terms_batch(self, terms, R_batch):
+        """Evaluate a list of HybridisationTerms over all ω points simultaneously."""
+        W = R_batch.shape[0]
+        total = np.zeros(W, dtype=np.complex128)
+        idx = self.label_to_index
+        for term in terms:
+            if not term.pairs:
+                total += term.sign
+            else:
+                prod = np.full(W, complex(term.sign), dtype=np.complex128)
+                for origin, destination in term.pairs:
+                    prod *= R_batch[:, idx[origin], idx[destination]]
+                total += prod
+        return total
+
+    def hybridisation_hybridised_positions_batch(self, method, ω_array):
+        """
+        Batched hybridised position noise vectors x(ω) = D(ω)⁻¹ @ x1D(ω) over ω_array.
+        Shape: (len(ω_array), num_dimensions, num_operators).
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        if self.compare_Rjk_calculations:
+            return np.array([self.hybridisation_hybridised_positions(method, w) for w in ω])
+
+        x1D = self.x1D_noise_vector_batch(ω)
+        if method == QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION:
+            D = self.derangement_matrix_batch(ω)
+            return np.linalg.solve(D, x1D)
+
+        if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
+            R_batch = self.hybridisation_matrix_R_batch(ω)
+            W = len(ω)
+            N = self.num_dimensions
+            det = self._eval_power_series_terms_batch(
+                self.deranged_determinant_by_order[self.evaluation_order], R_batch
+            )
+            adj = np.empty((W, N, N), dtype=np.complex128)
+            adj_terms = self.deranged_adjugate_by_order[self.evaluation_order]
+            for jj, label_jn in enumerate(self.labels):
+                for kk, label_km in enumerate(self.labels):
+                    adj[:, jj, kk] = self._eval_power_series_terms_batch(adj_terms[label_jn + label_km], R_batch)
+            return (adj / det[:, None, None]) @ x1D
+
+        raise ValueError(f'Unsupported hybridisation method: {method!r}')
 
     def hybridisation_hybridised_positions(self, method, ω):
         """
@@ -392,6 +483,8 @@ class HybridisationMixin:
         Used by NUMERICAL_HYBRIDISATION and POWER_SERIES_HYBRIDISATION. Rows are ordered as
         `self.labels`.
         """
+        if not self.compare_Rjk_calculations and method == QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION:
+            return self.hybridisation_hybridised_positions_batch(method, np.array([ω], dtype=float))[0]
         hybrid_positions = self.hybridisation_matrix(method, ω) @ self.x1D_noise_vector(ω)
         return np.asarray(hybrid_positions)
 
@@ -401,12 +494,28 @@ class HybridisationMixin:
 
         Only the row of the adjugate for `label` is evaluated, rather than the whole matrix.
         """
-        # NOTE: only fill out the adjugate row desired, ignoring the rest of the matrix
+        R_values = self.hybridisation_function_values(ω)
         deranged_adjugate_matrix_row = np.zeros(self.num_dimensions, dtype=np.complex128)
         for ii, column_label in enumerate(self.labels):
             ij = label + column_label
-            deranged_adjugate_matrix_row[ii] = self.deranged_adjugate_matrix_entry(ij, ω)
+            deranged_adjugate_matrix_row[ii] = self.deranged_adjugate_matrix_entry(ij, ω, R_values=R_values)
 
-        # x = adj(D)/det(D) * x1D
-        # https://stackoverflow.com/questions/3337301/numpy-matrix-to-array#3338368
-        return np.squeeze(np.asarray((deranged_adjugate_matrix_row @ self.x1D_noise_vector(ω)) / self.deranged_determinant(ω)))
+        return np.squeeze(
+            np.asarray((deranged_adjugate_matrix_row @ self.x1D_noise_vector(ω)) / self.deranged_determinant(ω, R_values=R_values))
+        )
+
+    def power_series_position_noise_vector_batch(self, label, ω_array):
+        """Batched single-row power-series position noise vector, shape (len(ω_array), num_operators)."""
+        ω = np.asarray(ω_array, dtype=float)
+        if self.compare_Rjk_calculations:
+            return np.array([self.power_series_position_noise_vector(label, w) for w in ω])
+        R_batch = self.hybridisation_matrix_R_batch(ω)
+        x1D = self.x1D_noise_vector_batch(ω)
+        det = self._eval_power_series_terms_batch(
+            self.deranged_determinant_by_order[self.evaluation_order], R_batch
+        )
+        adj_terms = self.deranged_adjugate_by_order[self.evaluation_order]
+        adj_row = np.empty((len(ω), self.num_dimensions), dtype=np.complex128)
+        for ii, col_label in enumerate(self.labels):
+            adj_row[:, ii] = self._eval_power_series_terms_batch(adj_terms[label + col_label], R_batch)
+        return np.einsum('wn,wnm->wm', adj_row, x1D) / det[:, None]

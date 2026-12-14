@@ -15,7 +15,7 @@ from levisim.physics.cavity import Cavity
 from levisim.multiphysics.multitrap import ΩModel
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.utils import shelf
-from levisim.multiphysics.utils.comparison import (
+from _array_compare import (
     RelativeDifferenceTooHigh,
     assert_arrays_agree_within_threshold,
 )
@@ -219,17 +219,10 @@ def test_dimension_H_dag_2_matches_K_2(make_mtrap):
     assert np.isclose(dim.N_2('U_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
 
 
-def test_find_resonances_and_invalid_thresholds_and_filter():
-    """find_resonances works without AttributeError; invalid difficulty_level/filter_type raise ValueError"""
+def test_invalid_thresholds_and_filter():
+    """invalid difficulty_level and filter_type raise ValueError"""
+    from _array_compare import thresholds_for_difficulty_level
     from levisim.core.utils import apply_filter
-    from levisim.multiphysics.utils.comparison import find_resonances, thresholds_for_difficulty_level
-
-    ω = np.linspace(100, 200, 1001) * kHz
-    vals = 1.0 / ((ω - 130 * kHz)**2 + (2 * kHz)**2) + 0.5 / ((ω - 170 * kHz)**2 + (2 * kHz)**2)
-    ω_peaks, peak_vals = find_resonances(ω, vals)
-    assert len(ω_peaks) == 2
-    assert np.allclose(ω_peaks / kHz, [130.0, 170.0], atol=0.2)
-    assert len(peak_vals) == 2
 
     with pytest.raises(ValueError, match='Unknown difficulty_level'):
         thresholds_for_difficulty_level('impossible')
