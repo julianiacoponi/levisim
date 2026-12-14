@@ -50,7 +50,9 @@ def test_constants_reexports_are_listed():
 @pytest.mark.parametrize('name', [
     # a representative slice of the surface notebooks rely on
     'MultiTrap', 'Trap', 'Cavity', 'Bead', 'Gas', 'Tweezer', 'FocussingOptics', 'Kick',
-    'Dimension', 'Simulation', 'Experiment', 'Trace', 'Test', 'logger',
+    'Dimension', 'Simulation', 'Experiment', 'Trace', 'logger', 'configure_logging', 'display_gif',
+    'MeissnerImagePlane', 'NonlinearCavityModel', 'output_modes', 'quadrature_squeezing',
+    'mie', 'materials', 'rotation', 'gas_damping', 'coherent_scattering',
     'kHz', 'MHz', 'Hz', 'ms', 'ns', 'mbar', 'fg', 'ħ', 'kB', 'π',
     'QuantumLinearTheoryMethod', 'SpectrumType', 'NoiseVectorType',
     'DEFAULT_gas_kwargs', 'DEFAULT_cavity_kwargs', 'PHASE_DEPENDENT_toy_params',

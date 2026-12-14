@@ -25,17 +25,17 @@ __all__ = [
     'brown',
     'c',
     'calculate_contrast',
-    'CALIBRATION_DATA_PATH_ROOT',
     'cm',
     'colours_50',
+    'configure_logging',
     'current_log_file',
     'd_air',
     'dark_yellow',
     'darksalmon_16',
     'darkslategray_16',
     'deeppink_16',
+    'default_log_dir',
     'degrees',
-    'DIRECTED_FORCE_DATA_PATH_ROOT',
     'discrete_magma',
     'discrete_plasma',
     'discrete_viridis',
@@ -43,15 +43,11 @@ __all__ = [
     'dodgerblue_16',
     'dreamlands',
     'e',
-    'elastic_search_client',
-    'elastic_search_index',
     'eV',
     'fg',
-    'find_kicks',
     'fN',
     'fuchsia_16',
     'g',
-    'generate_kick_list',
     'generate_time_array',
     'get_latex_doc_lims',
     'GHz',
@@ -68,14 +64,14 @@ __all__ = [
     'keV',
     'kg',
     'kHz',
-    'kick_data_path',
-    'KICKS_DATA_PATH_ROOT',
     'kiloHz',
     'LATEX_FIG_WIDTH',
     'light_blue',
     'light_purple',
     'lime_16',
     'load_variable_from_pickle',
+    'log_record_to_dict',
+    'log_record_to_json',
     'logger',
     'm_air',
     'mA',
@@ -123,7 +119,6 @@ __all__ = [
     'shot_noise',
     'T_lab',
     'teraHz',
-    'Test',
     'THz',
     'time_slice',
     'torr',
@@ -148,6 +143,13 @@ from levisim.core.colours import *
 from levisim.core.constants import *
 from levisim.core.logger import *
 from levisim.core.plotting import *
-from levisim.core.testing import *
 from levisim.core.units import *
 from levisim.core.utils import *
+
+
+def __getattr__(name):
+    """Lazy compatibility re-export for kick helpers moved to `levisim.physics.kick`."""
+    if name in ('generate_kick_list', 'cross_check_kick_indices', 'find_kicks'):
+        from levisim.physics import kick
+        return getattr(kick, name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')

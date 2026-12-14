@@ -99,31 +99,37 @@ class AnalyticMixin:
         or gyz (plus any toy `g_direct` within a bead). Ordered as `self.labels` on both axes.
         [2π·Hz]
         """
-        couplings = np.array(self.mechanical_coupling_matrix, dtype=float)
+        raw = np.asarray(self.mechanical_coupling_matrix, dtype=float)
+        cached = getattr(self, '_intra_bead_coupling_cache', None)
+        if cached is not None and cached[0] == raw.tobytes():
+            return cached[1]
+        couplings = raw.copy()
         trap_indices = np.array([self.dimensions[label].trap_index for label in self.labels])
         couplings[trap_indices[:, None] != trap_indices[None, :]] = 0.0
+        self._intra_bead_coupling_cache = (raw.tobytes(), couplings)
         return couplings
 
     def mechanical_coupling_structure(self):
         """
         (is_bead_local, groups) of `mechanical_coupling_matrix`
 
-        - is_bead_local: True if every direct coupling is between dimensions of one bead and the
-          matrix is symmetric. The analytic closed form then uses its original evaluation (W
-          symmetric and block diagonal per bead), whose numbers are unchanged.
-        - groups: the dimension indices of each group of directly coupled dimensions (the connected
-          components of the coupling graph, every bead's dimensions joined), in the order of their
-          first dimension. W is block diagonal over these groups. With an interaction between all
-          particles there is a single group.
-
+        Cached against `mechanical_coupling_matrix` contents so repeated frequency evaluations
+        never re-run the connected-component BFS.
         [bool, list of int arrays]
         """
         couplings = np.asarray(self.mechanical_coupling_matrix, dtype=float)
+        key = couplings.tobytes()
+        cached = getattr(self, '_coupling_structure_cache', None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+
         trap_indices = np.array([self.dimensions[label].trap_index for label in self.labels])
         same_bead = trap_indices[:, None] == trap_indices[None, :]
         is_bead_local = bool(not np.any(couplings[~same_bead]) and np.array_equal(couplings, couplings.T))
         if is_bead_local:
-            return True, list(self.trap_dimension_indices)
+            result = (True, list(self.trap_dimension_indices))
+            self._coupling_structure_cache = (key, result)
+            return result
         connected = same_bead | (couplings != 0) | (couplings.T != 0)
         group_of = -np.ones(self.num_dimensions, dtype=int)
         groups = []
@@ -140,7 +146,9 @@ class AnalyticMixin:
             indices = np.array(sorted(members))
             group_of[indices] = len(groups)
             groups.append(indices)
-        return False, groups
+        result = (False, groups)
+        self._coupling_structure_cache = (key, result)
+        return result
 
     ################################################################################################
     # FUNCTIONS OF ONLY FREQUENCY
@@ -870,4 +878,228 @@ class AnalyticMixin:
             index = dim.noise_index
             positions[:, index] = thermal_response[:, kk] * np.sqrt(dim.Γ) * dim.χ(ω)
             positions[:, index + 1] = thermal_response[:, kk] * np.sqrt(dim.Γ) * np.conjugate(dim.χ(-ω))
+        return positions
+
+    ################################################################################################
+    # BATCHED VECTORIZED ANALYTIC SOLVERS OVER ω_range
+    # ----------------------------------------------------------------------------------------------
+    def _analytic_kernel_batch(self, ω_array):
+        """
+        Vectorized `analytic_kernel` evaluated over a 1D array of angular frequencies.
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        W_len = len(ω)
+        N = self.num_dimensions
+
+        χC = self.cavity.χC(ω)
+        χC_star = np.conjugate(self.cavity.χC(-ω))
+        ηm = χC - χC_star
+        ξC = χC * χC_star
+
+        dims = list(self.dimensions.values())
+        Ω = np.array([d.Ω for d in dims], dtype=float)
+        Γ = np.array([d.Γ for d in dims], dtype=float)
+        χ = 1.0 / (-1j * (ω[:, None] - Ω[None, :]) + Γ[None, :] / 2.0)
+        χ_star = np.conjugate(1.0 / (-1j * (-ω[:, None] - Ω[None, :]) + Γ[None, :] / 2.0))
+        μ = χ - χ_star
+
+        G = self.G_array
+        G_star = np.conjugate(G)
+        I = self.coupling_quadrature_overlap_matrix
+        is_bead_local, groups = self.mechanical_coupling_structure()
+
+        g_mat = self.intra_bead_coupling_matrix if is_bead_local else np.asarray(self.mechanical_coupling_matrix, dtype=float)
+        W = np.zeros((W_len, N, N), dtype=np.complex128)
+        B_inv = np.zeros((W_len, N, N), dtype=np.complex128)
+        dim_idx = np.arange(N)
+        if is_bead_local:
+            W[:, dim_idx, dim_idx] = μ
+            B_inv[:, dim_idx, dim_idx] = 1.0
+
+        W_inv_blocks = []
+        for indices in groups:
+            k = len(indices)
+            g_sub = g_mat[np.ix_(indices, indices)]
+            W_inv_n = np.zeros((W_len, k, k), dtype=np.complex128)
+            local_idx = np.arange(k)
+            W_inv_n[:, local_idx, local_idx] = 1.0 / μ[:, indices]
+            W_inv_n -= 1j * g_sub[None, :, :]
+            W_inv_blocks.append(W_inv_n)
+            if (not is_bead_local) or np.any(g_sub):
+                W_n = np.linalg.inv(W_inv_n)
+                W[:, indices[:, None], indices[None, :]] = W_n
+                B_inv[:, indices[:, None], indices[None, :]] = W_n / μ[:, None, indices]
+
+        h = np.einsum('wij,j->wi', W, G)
+        h_tilde = np.einsum('wij,j->wi', W, G_star)
+        if is_bead_local:
+            h_left, h_tilde_left = h, h_tilde
+        else:
+            h_left = np.einsum('wji,j->wi', W, G)
+            h_tilde_left = np.einsum('wji,j->wi', W, G_star)
+
+        D0 = h_tilde @ G
+        D0_bar = D0 if is_bead_local else (h @ G_star)
+        D2 = h @ G
+        Dm2 = h_tilde @ G_star
+        P = 2j * np.einsum('wi,ij,wj->w', h_left, I, h_tilde_left)
+        M_norm = (1.0 + ηm * D0 - ξC * P) if is_bead_local else (1.0 + χC * D0 - χC_star * D0_bar - ξC * P)
+
+        # I.T @ h per ω == h @ I
+        thermal_a = np.einsum('wji,wj->wi', B_inv, G[None, :] - 2j * χC_star[:, None] * (h @ I))
+        thermal_a_dag = np.einsum('wji,wj->wi', B_inv, G_star[None, :] - 2j * χC[:, None] * (h_tilde @ I))
+
+        return {
+            'χC': χC, 'χC_star': χC_star, 'ηm': ηm, 'ξC': ξC,
+            'Γ': Γ, 'χ': χ, 'χ_star': χ_star, 'μ': μ,
+            'W': W, 'W_inv_blocks': W_inv_blocks,
+            'h': h, 'h_tilde': h_tilde, 'h_left': h_left, 'h_tilde_left': h_tilde_left,
+            'D0': D0, 'D0_bar': D0_bar, 'D2': D2, 'Dm2': Dm2,
+            'P': P, 'M_norm': M_norm,
+            'thermal_a': thermal_a, 'thermal_a_dag': thermal_a_dag,
+            'groups': groups, 'is_bead_local': is_bead_local,
+        }
+
+    def analytic_output_light_noise_vectors_batch(self, ω_array):
+        """Batched output light noise vectors (a_out, a_out†) for ANALYTIC_CAVITY_OUTPUT."""
+        k = self._analytic_kernel_batch(ω_array)
+        W_len = len(k['χC'])
+        κ = self.cavity.κ
+        sqrt_κ = np.sqrt(κ)
+        χC, χC_star, ξC = k['χC'], k['χC_star'], k['ξC']
+        M_norm_m1 = 1.0 / k['M_norm']
+        sqrt_Γ = np.sqrt(k['Γ'])[None, :]
+
+        # gbar * Fa = i√κ (χC D0 - ξC P), etc. (exact even when gbar == 0)
+        gFa = 1j * sqrt_κ * (χC * k['D0'] - ξC * k['P'])
+        gFa_dag = 1j * sqrt_κ * χC_star * k['D2']
+        gFFa = 1j * sqrt_κ * χC * k['Dm2']
+        gFFa_dag = 1j * sqrt_κ * (χC_star * k['D0_bar'] + ξC * k['P'])
+
+        a_out_hat = np.zeros((W_len, self.num_operators), dtype=np.complex128)
+        a_out_dag = np.zeros((W_len, self.num_operators), dtype=np.complex128)
+
+        coeff_a = (-1j * sqrt_κ * χC * M_norm_m1)[:, None] * k['thermal_a']
+        a_out_hat[:, 2::2] = coeff_a * sqrt_Γ * k['χ']
+        a_out_hat[:, 3::2] = coeff_a * sqrt_Γ * k['χ_star']
+        a_out_hat[:, 0] = -1j * sqrt_κ * χC * M_norm_m1 * gFa + 1.0 - κ * χC
+        a_out_hat[:, 1] = -1j * sqrt_κ * χC * M_norm_m1 * gFa_dag
+
+        coeff_adag = (1j * sqrt_κ * χC_star * M_norm_m1)[:, None] * k['thermal_a_dag']
+        a_out_dag[:, 2::2] = coeff_adag * sqrt_Γ * k['χ']
+        a_out_dag[:, 3::2] = coeff_adag * sqrt_Γ * k['χ_star']
+        a_out_dag[:, 0] = 1j * sqrt_κ * χC_star * M_norm_m1 * gFFa
+        a_out_dag[:, 1] = 1j * sqrt_κ * χC_star * M_norm_m1 * gFFa_dag + 1.0 - κ * χC_star
+        return a_out_hat, a_out_dag
+
+    def analytic_inside_cavity_light_noise_vectors_batch(self, ω_array):
+        """Batched intracavity light noise vectors (a, a†) for ANALYTIC_INSIDE_CAVITY."""
+        k = self._analytic_kernel_batch(ω_array)
+        W_len = len(k['χC'])
+        κ = self.cavity.κ
+        sqrt_κ = np.sqrt(κ)
+        χC, χC_star, ξC = k['χC'], k['χC_star'], k['ξC']
+        M_norm_m1 = 1.0 / k['M_norm']
+        sqrt_Γ = np.sqrt(k['Γ'])[None, :]
+
+        gFa = 1j * sqrt_κ * (χC * k['D0'] - ξC * k['P'])
+        gFa_dag = 1j * sqrt_κ * χC_star * k['D2']
+        gFFa = 1j * sqrt_κ * χC * k['Dm2']
+        gFFa_dag = 1j * sqrt_κ * (χC_star * k['D0_bar'] + ξC * k['P'])
+
+        a_hat = np.zeros((W_len, self.num_operators), dtype=np.complex128)
+        a_dag = np.zeros((W_len, self.num_operators), dtype=np.complex128)
+
+        coeff_a = (1j * χC * M_norm_m1)[:, None] * k['thermal_a']
+        a_hat[:, 2::2] = coeff_a * sqrt_Γ * k['χ']
+        a_hat[:, 3::2] = coeff_a * sqrt_Γ * k['χ_star']
+        a_hat[:, 0] = χC * (1j * M_norm_m1 * gFa + sqrt_κ)
+        a_hat[:, 1] = χC * 1j * M_norm_m1 * gFa_dag
+
+        coeff_adag = (-1j * χC_star * M_norm_m1)[:, None] * k['thermal_a_dag']
+        a_dag[:, 2::2] = coeff_adag * sqrt_Γ * k['χ']
+        a_dag[:, 3::2] = coeff_adag * sqrt_Γ * k['χ_star']
+        a_dag[:, 0] = χC_star * -1j * M_norm_m1 * gFFa
+        a_dag[:, 1] = χC_star * (-1j * M_norm_m1 * gFFa_dag + sqrt_κ)
+        return a_hat, a_dag
+
+    def analytic_hybridised_positions_batch(self, ω_array):
+        """Batched hybridised position noise vectors for ANALYTIC_INSIDE_CAVITY / ANALYTIC_CAVITY_OUTPUT."""
+        k = self._analytic_kernel_batch(ω_array)
+        W_len = len(k['χC'])
+        N = self.num_dimensions
+        κ = self.cavity.κ
+        sqrt_κ = np.sqrt(κ)
+        χC, χC_star, ηm, ξC = k['χC'], k['χC_star'], k['ηm'], k['ξC']
+        G, G_star = self.G_array, np.conjugate(self.G_array)
+        I = self.coupling_quadrature_overlap_matrix
+        μ, W, M_norm = k['μ'], k['W'], k['M_norm']
+        is_bead_local = k['is_bead_local']
+        groups = k['groups']
+
+        # Batched analytic_response_matrix H
+        C = (
+            1j * χC[:, None, None] * np.outer(G_star, G)[None, :, :]
+            - 1j * χC_star[:, None, None] * np.outer(G, G_star)[None, :, :]
+        )
+        W_for_phi = W if is_bead_local else W.swapaxes(-1, -2)
+        Φ = 1j * C - 4.0 * ξC[:, None, None] * ((I[None, :, :] @ W_for_phi) @ I[None, :, :])
+        H = W + ((W @ Φ) @ W) / M_norm[:, None, None]
+
+        # On-group Schur complement blocks (cancellation-free on resonance)
+        num_groups = len(groups)
+        D0_per_group = np.array([k['h_tilde'][:, n] @ G[n] for n in groups])  # (G, W_len)
+        if not is_bead_local:
+            D0_bar_per_group = np.array([k['h'][:, n] @ G_star[n] for n in groups])
+        h_L = k['h'] if is_bead_local else k['h_left']
+        h_tL = k['h_tilde'] if is_bead_local else k['h_tilde_left']
+        P_per_pair = np.empty((num_groups, num_groups, W_len), dtype=np.complex128)
+        for ii, n in enumerate(groups):
+            for jj, m in enumerate(groups):
+                P_per_pair[ii, jj] = 2j * np.einsum('wi,ij,wj->w', h_L[:, n], I[np.ix_(n, m)], h_tL[:, m])
+
+        for ii, n in enumerate(groups):
+            other_groups = [jj for jj in range(num_groups) if jj != ii]
+            if other_groups:
+                others = np.concatenate([groups[jj] for jj in other_groups])
+                sum_P = P_per_pair[np.ix_(other_groups, other_groups)].sum(axis=(0, 1))
+                if is_bead_local:
+                    M_norm_without_n = 1.0 + ηm * D0_per_group[other_groups].sum(axis=0) - ξC * sum_P
+                    W_others = W[:, others[:, None], others[None, :]]
+                else:
+                    M_norm_without_n = (
+                        1.0
+                        + χC * D0_per_group[other_groups].sum(axis=0)
+                        - χC_star * D0_bar_per_group[other_groups].sum(axis=0)
+                        - ξC * sum_P
+                    )
+                    W_others = W[:, others[:, None], others[None, :]].swapaxes(-1, -2)
+                I_no = I[np.ix_(n, others)]
+                I_on = I[np.ix_(others, n)]
+                Φ_nn_without_n = (
+                    1j * C[:, n[:, None], n[None, :]]
+                    - 4.0 * ξC[:, None, None] * ((I_no[None, :, :] @ W_others) @ I_on[None, :, :])
+                )
+            else:
+                M_norm_without_n = np.ones(W_len, dtype=np.complex128)
+                Φ_nn_without_n = 1j * C[:, n[:, None], n[None, :]]
+            H[:, n[:, None], n[None, :]] = np.linalg.inv(
+                k['W_inv_blocks'][ii] - Φ_nn_without_n / M_norm_without_n[:, None, None]
+            )
+
+        positions = np.zeros((W_len, N, self.num_operators), dtype=np.complex128)
+        positions[:, :, 0] = np.einsum(
+            'wij,wj->wi',
+            W,
+            (1j * χC * sqrt_κ / M_norm)[:, None] * (G_star[None, :] + 2j * χC_star[:, None] * (k['h_tilde_left'] @ I)),
+        )
+        positions[:, :, 1] = np.einsum(
+            'wij,wj->wi',
+            W,
+            (1j * χC_star * sqrt_κ / M_norm)[:, None] * (G[None, :] + 2j * χC[:, None] * (k['h_left'] @ I)),
+        )
+        thermal_response = H / μ[:, None, :]
+        sqrt_Γ = np.sqrt(k['Γ'])[None, :]
+        positions[:, :, 2::2] = thermal_response * (sqrt_Γ * k['χ'])[:, None, :]
+        positions[:, :, 3::2] = thermal_response * (sqrt_Γ * k['χ_star'])[:, None, :]
         return positions

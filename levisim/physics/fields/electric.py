@@ -362,6 +362,108 @@ class PaulTrap(ForceElement):
             dc_r0=r0 if z0 is None else z0, κ_dc=κ_endcap, **kwargs,
         )
 
+    @classmethod
+    def from_mathieu(
+        cls,
+        a,
+        q,
+        Ω_rf: float,
+        particle,
+        *,
+        kind: str = 'linear',
+        r0: float = 1*mm,
+        z0: float | None = None,
+        axis: str = 'z',
+        κ_geom: float = 1.0,
+        κ_dc: float | None = None,
+        **kwargs,
+    ) -> 'PaulTrap':
+        """
+        Inverse Mathieu constructor: build a physical `PaulTrap` whose Mathieu parameters on
+        `particle` equal ``(a, q)`` at RF drive angular frequency ``Ω_rf`` [rad/s].
+
+        - ``kind='linear'``: scalar ``a`` is the axial Mathieu parameter ``a_axis`` (so radial
+          ``a_r = -a/2``), and scalar ``q`` is the radial Mathieu parameter ``q_r`` (``q = (q_r, -q_r, 0)``).
+        - ``kind='ring'`` (or ``'endcap'``): scalar ``a`` and ``q`` are the radial parameters
+          (so axial ``a_axis = -2 a``, ``q_axis = -2 q``).
+        - Passing a 3-sequence for ``a`` or ``q`` specifies the full `(x, y, z)` vector (checked
+          against Laplace's equation ``Σ a_j = 0``, ``Σ q_j = 0``).
+
+        Emits `UserWarning` if the target working point is outside the first Mathieu stability
+        region or violates the adiabaticity condition ``|q| <= 0.4``.
+        """
+        Q = _particle_charge(particle)
+        if Q == 0:
+            raise ValueError('PaulTrap.from_mathieu requires a charged particle (charge != 0)')
+        m = float(particle.m)
+        Ω_rf = float(Ω_rf)
+        r0 = float(r0)
+        κ_geom = float(κ_geom)
+        κ_dc_eff = κ_geom if κ_dc is None else float(κ_dc)
+        idx = _axis_index(axis)
+        radial = _RADIAL_AXES[axis]
+
+        a_arr = np.asarray(a, dtype=float)
+        q_arr = np.asarray(q, dtype=float)
+
+        if kind == 'linear':
+            if a_arr.ndim == 0:
+                a_axis = float(a_arr)
+            else:
+                if a_arr.shape != (3,) or not np.isclose(np.sum(a_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'a must be a scalar or a traceless 3-vector (Laplace Σa=0), got {a!r}')
+                a_axis = float(a_arr[idx])
+            if q_arr.ndim == 0:
+                q_r = float(q_arr)
+            else:
+                if q_arr.shape != (3,) or not np.isclose(np.sum(q_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'q must be a scalar or a traceless 3-vector (Laplace Σq=0), got {q!r}')
+                q_r = float(q_arr[radial[0]])
+            z0_eff = r0 if z0 is None else float(z0)
+            V_rf = q_r * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+            U_endcap = a_axis * m * z0_eff**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+            trap = cls.linear(
+                V_rf, Ω_rf, r0=r0, U_endcap=U_endcap, z0=z0, axis=axis,
+                κ_geom=κ_geom, κ_endcap=κ_dc, **kwargs,
+            )
+        elif kind in ('ring', 'endcap'):
+            if a_arr.ndim == 0:
+                a_r = float(a_arr)
+            else:
+                if a_arr.shape != (3,) or not np.isclose(np.sum(a_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'a must be a scalar or a traceless 3-vector (Laplace Σa=0), got {a!r}')
+                a_r = float(a_arr[radial[0]])
+            if q_arr.ndim == 0:
+                q_r = float(q_arr)
+            else:
+                if q_arr.shape != (3,) or not np.isclose(np.sum(q_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'q must be a scalar or a traceless 3-vector (Laplace Σq=0), got {q!r}')
+                q_r = float(q_arr[radial[0]])
+            V_rf = q_r * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+            U_dc = a_r * m * r0**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+            trap = cls.ring(
+                V_rf, Ω_rf, r0=r0, U_dc=U_dc, axis=axis,
+                κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+            )
+        else:
+            raise ValueError(f"Unknown PaulTrap kind {kind!r}; expected 'linear' or 'ring'")
+
+        a_check, q_check = trap.mathieu_parameters(particle)
+        if not all(mathieu_first_region_stable(float(aj), float(qj)) for aj, qj in zip(a_check, q_check)):
+            warnings.warn(
+                f'PaulTrap.from_mathieu: (a={a_check}, q={q_check}) is outside the first Mathieu stability region.',
+                UserWarning,
+                stacklevel=2,
+            )
+        if float(np.max(np.abs(q_check))) > 0.4:
+            warnings.warn(
+                f'PaulTrap.from_mathieu: max|q| = {float(np.max(np.abs(q_check))):.3f} > 0.4 '
+                '(pseudopotential adiabaticity approximation degrades).',
+                UserWarning,
+                stacklevel=2,
+            )
+        return trap
+
     # ----------------------------------------------------------------------------------------------
     # curvatures and Mathieu parameters
     # ----------------------------------------------------------------------------------------------

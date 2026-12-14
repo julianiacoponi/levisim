@@ -290,7 +290,8 @@ def tweezer_trap(
     coherent_static = np.zeros((n_axes, n_axes))
     coherent_terms = []
     if coherent_field and not np.isclose(cosΦ, 0):
-        assert κ is not None, 'κ is needed for the coherent intracavity field off a node'
+        if κ is None:
+            raise ValueError('κ is needed for the coherent intracavity field off a node')
         D = 2 * ω_d * projections * c
         coherent = 1j * ω_d * projections * c * cosΦ / (κ/2 - 1j * Δs)
         for a in range(len(tones)):
@@ -321,7 +322,8 @@ def tweezer_trap(
         # keep each axis within 90° of the tweezer axis it continues
         if eigenvectors[col, col] < 0:
             eigenvectors[:, col] *= -1
-    assert np.all(eigenvalues > 0), 'the static potential does not trap'
+    if not np.all(eigenvalues > 0):
+        raise ValueError('the static potential does not trap')
     E = np.eye(n_axes)
     E[:2, :2] = eigenvectors
     axes_angle = float(np.arctan2(eigenvectors[1, 0], eigenvectors[0, 0]))
@@ -385,7 +387,8 @@ def multitone_drive(traps, κ, heating_rates, T=300*K, frame_offset=0.0, period=
     Returns (mtrap, drive).
     """
     axes = {len(trap.labels) for trap in traps}
-    assert len(axes) == 1, 'all traps need the same number of axes'
+    if len(axes) != 1:
+        raise ValueError('all traps need the same number of axes')
     frequencies = {label: Ω for trap in traps for label, Ω in trap.frequencies.items()}
     n_BE = lambda Ω: 1 / (np.exp(ħ * Ω / (1.380649e-23 * T)) - 1)
     toy_params = {

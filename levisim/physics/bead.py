@@ -48,13 +48,20 @@ class Bead(Sphere):
     `Material` is built from the keywords. See that material for the sources of the defaults and the
     open question about their mutual consistency.
     """
+    _ALLOWED_KWARGS = frozenset({
+        'r', 'ρ', 'εr', 'permittivity_model', 'λ', 'Φ', 'charge', 'material',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Bead instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Bead() got unexpected keyword argument(s): {sorted(unknown)}')
         from levisim.physics.materials import LEVISIM_DEFAULT_SILICA
 
         material = kwargs.get('material', None)
