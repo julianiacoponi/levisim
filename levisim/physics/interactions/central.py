@@ -10,6 +10,7 @@ triple (C, s, n), which is also what the compiled multi-particle kernel reads, s
 numba time loops share one definition of each force.
 
 References:
+
 - H. B. G. Casimir & D. Polder, *Phys. Rev.* **73**, 360 (1948) (retarded dipole interaction).
 - G. L. Klimchitskaya, U. Mohideen & V. M. Mostepanenko, *Rev. Mod. Phys.* **81**, 1827 (2009)
   (Lifshitz theory & proximity-force approximation).

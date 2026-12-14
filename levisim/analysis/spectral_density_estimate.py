@@ -2,6 +2,7 @@
 Spectral density estimates (PSDs and CSDs) of recorded time traces, by Bartlett's method
 
 References:
+
     - Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (Wiley, 2010),
       Ch. 5 (§5.2), Ch. 9 (Table 9.6), Ch. 11 (§§11.2, 11.5–11.6)
     - Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Sec. II (classical vs. quantum

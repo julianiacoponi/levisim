@@ -1,5 +1,5 @@
 """
-Regression tests for PR 1 core physics, magnetic sources, RigidBodySimulation and NonlinearCavityModel:
+Regression tests for core physics, magnetic sources, RigidBodySimulation and NonlinearCavityModel:
 - CuboidMagnet Numba exterior edge-extension guards & face-plane continuity (PT-C7)
 - MagneticTrap.required_B_gradB zero-susceptibility guard (PT-m8)
 - RigidBodySimulation: Kick gas forwarding, EddyCurrentDamping & PaulTrap damping/noise/FDT,

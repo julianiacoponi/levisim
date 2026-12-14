@@ -2,6 +2,7 @@
 The Richards-Wolf focal field of a strongly focussed Gaussian beam (FocussingOptics)
 
 References:
+
 - B. Richards & E. Wolf, *Proc. R. Soc. A* **253**, 358–379 (1959) (vectorial diffraction).
 - L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
   Ch. 3 §3.5–3.6 (focusing & focal fields) and Ch. 14 §14.1–14.3 (optical dipole forces).
@@ -479,7 +480,7 @@ class FocussingOptics:
 
     def _I_focus(self, x, y, z, t=0.0):
         """
-        Time-averaged intensity of the focussed electric field, ½ (n/μr) ε0 c |E0|²
+        Time-averaged intensity of the focussed electric field, ½ (n/μr) ε0 c ``|E0|²``
         [W/m²]
         """
         E0_sq = (

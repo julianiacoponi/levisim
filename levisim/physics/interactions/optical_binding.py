@@ -68,6 +68,7 @@ attached by the host: `MultiTrap(interactions=[...])`, `MultiParticleFreeSpaceSi
 nonlinear `CavitySimulation` call `attach_traps` with their own traps.
 
 References:
+
 - J. D. Jackson, *Classical Electrodynamics*, 3rd ed. (Wiley, 1999), Ch. 9 §9.2, Eq. (9.18);
   L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (2012), Ch. 2 §2.10 (dyadic Green's
   function & electric dipole radiation field).

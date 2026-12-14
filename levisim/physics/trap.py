@@ -2,6 +2,7 @@
 Combined physics of a levitated particle held by a list of force elements (Trap)
 
 References:
+
 - J. Millen, T. S. Monteiro, R. Pettit & A. N. Vamivakas, *Rep. Prog. Phys.* **83**, 026401 (2020);
   C. Gonzalez-Ballestero, M. Aspelmeyer, L. Novotny, R. Quidant & O. Romero-Isart, *Science* **374**,
   eabg3027 (2021) (levitated optomechanics reviews).

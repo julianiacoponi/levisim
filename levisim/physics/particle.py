@@ -11,6 +11,7 @@ orientation (a unit quaternion) that turns body-frame tensors into lab-frame one
 dynamics are in levisim.physics.rotation and levisim.simulation.rigid_body.
 
 References:
+
 - C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley,
   1983), Ch. 5 §5.1–5.3 (quasi-static polarisability & Clausius-Mossotti).
 - B. T. Draine, *Astrophys. J.* **333**, 848 (1988); P. C. Chaumet & M. Nieto-Vesperinas,

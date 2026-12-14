@@ -1,5 +1,5 @@
 """
-Regression tests for PR 1 cavity, MultiTrap, decoherence, two-tone, and Gaussian-state fixes
+Regression tests for cavity, MultiTrap, decoherence, two-tone, and Gaussian-state fixes
 (#135, #147, #149, #150, and Cavity/Dimension minor fixes from #154).
 """
 import numpy as np

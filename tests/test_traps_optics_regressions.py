@@ -1,5 +1,5 @@
 """
-Regression tests for PR 1 traps, optics, particles, materials, and electric fields fixes
+Regression tests for traps, optics, particles, materials, and electric fields fixes
 (#136, #137, #138, #148, #151, and docstring/citation hygiene).
 """
 
