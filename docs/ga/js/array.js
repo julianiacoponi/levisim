@@ -327,6 +327,7 @@
     var ref = GA.decode8(full.log10_Saa); for (var k = 0; k < HET[2]; k += 7) worst = Math.max(worst, Math.abs(Math.log(mine.data.Saa[k]) / Math.LN10 - ref[k]) / 20);
     canvas.dataset.check = worst < 2e-3 ? 'ok' : 'differs by ' + worst.toExponential(2);
   })();
+  scene.reset = function () { lost = []; phase = 0; growth = 0; photons.length = 0; sync(); };
   scene.solve = solve; scene.lose = function (list) { lost = list.slice(); sync(); };
   selectModel(state.model); selectDetect(state.detect); sync();
   GA.register('array', scene);

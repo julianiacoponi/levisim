@@ -115,6 +115,24 @@ def export_focus():
     write('focus.js', 'GA_FOCUS', payload)
 
 
+def prr5_rotation_map(prr5):
+    """
+    PRR 5 over the plane of trap position and detuning: the rotation of the x-like mode [degrees] on a
+    grid of Φ (columns) and Δ/2π (rows), None where levisim finds the trap unstable. Its zero is the
+    cancellation line.
+    """
+    from levisim.core.units import kHz
+    phases, detunings = np.linspace(0.0, 0.5, 51), np.linspace(-600.0, -100.0, 51)
+    grid = []
+    for Δ_kHz in detunings:
+        row = []
+        for Φ in phases * np.pi:
+            mtrap = prr5.one_particle(Φ, Δ=Δ_kHz * kHz)
+            row.append(round(float(prr5.mode_rotations(mtrap)[0][1]), 2) if mtrap.is_stable else None)
+        grid.append(row)
+    return {'phi_over_pi': [round(float(v), 4) for v in phases], 'delta_kHz': [round(float(v), 1) for v in detunings], 'rotation_deg': grid}
+
+
 def export_scatter():
     from levisim.core.units import kHz
     from levisim.ga import algebra, coherent_scattering
@@ -164,6 +182,7 @@ def export_scatter():
         crossing = next((p0 - a0 * (p1 - p0) / (a1 - a0) for (p0, a0), (p1, a1) in zip(valid, valid[1:]) if a0 * a1 < 0), None)
         print(f'  PRR 5, Δ/2π = {Δ_kHz} kHz: rotation zero at Φ = {crossing / np.pi:.3f}π' if crossing else '  no crossing')
         rotation[f'{Δ_kHz}_zero_over_pi'] = None if crossing is None else round(float(crossing / np.pi), 4)
+    rotation_map = prr5_rotation_map(prr5)
     # light-mechanical couplings of the three motions over the trap position Φ and the angle θ
     from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
     from levisim.physics.tweezer import Tweezer
@@ -183,7 +202,7 @@ def export_scatter():
         'n': n, 'half_wavelengths': half,
         'Ex': pack_complex(E[..., 0] / norm), 'Ey': pack_complex(E[..., 1] / norm), 'Hz': pack_complex(ZH[..., 2] / norm),
         'theta_default_deg': float(np.degrees(trap.drive_tweezer.θ)),
-        'prr5': {'phi_over_pi': [round(float(p / np.pi), 4) for p in Φs], 'rotation_deg': rotation},
+        'prr5': {'phi_over_pi': [round(float(p / np.pi), 4) for p in Φs], 'rotation_deg': rotation, 'map': rotation_map},
     })
 
 

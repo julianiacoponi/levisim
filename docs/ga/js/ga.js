@@ -164,11 +164,24 @@
     // the play / pause symbol in the top right corner of the canvas is a button
     scene.canvas.addEventListener('pointerdown', function (ev) {
       var box = scene.canvas.getBoundingClientRect(), dx = ev.clientX - (box.right - ICON.inset), dy = ev.clientY - (box.top + ICON.inset);
+      var ry = ev.clientY - (box.top + ICON.inset + ICON.gap);
+      if (dx * dx + ry * ry <= ICON.small * ICON.small * 1.7) { ev.stopImmediatePropagation(); ev.preventDefault(); GA.reset(scene); return; }
       if (dx * dx + dy * dy > ICON.reach * ICON.reach) return;
       ev.stopImmediatePropagation(); ev.preventDefault(); GA.toggle(scene);
     }, true);
   };
-  var ICON = { inset: 26, radius: 15, reach: 26 };
+  var ICON = { inset: 26, radius: 15, reach: 26, gap: 36, small: 12 };
+  // put a scene back as it was when the page opened: its sliders and choices, its clock, and whatever it was simulating
+  GA.reset = function (scene) {
+    var section = scene.canvas.closest ? scene.canvas.closest('section') : null, done = {};
+    if (section) {
+      Array.prototype.forEach.call(section.querySelectorAll('.sweep[aria-pressed="true"]'), function (b) { b.click(); });
+      Array.prototype.forEach.call(section.querySelectorAll('.segmented'), function (root) { var first = root.querySelector('button[data-default]'); if (first && first.getAttribute('aria-pressed') !== 'true') first.click(); });
+      Array.prototype.forEach.call(section.querySelectorAll('input[type=range][data-bind]'), function (input) { var name = input.dataset.bind; if (!done[name]) { done[name] = true; GA.setValue(name, input.defaultValue); } });
+    }
+    if (scene.reset) scene.reset();
+    scene.clock = 0; scene.dirty = true; GA.toggle(scene, true);
+  };
   GA.toggle = function (scene, playing) {
     scene.playing = playing === undefined ? !scene.playing : playing; scene.dirty = true;
     if (scene.onPlayChange) scene.onPlayChange();
@@ -182,6 +195,12 @@
     ctx.fillStyle = GA.css(GA.colours.ink, 0.96);
     if (scene.playing) { ctx.fillRect(x - 5.2 * px, y - 6 * px, 3.6 * px, 12 * px); ctx.fillRect(x + 1.6 * px, y - 6 * px, 3.6 * px, 12 * px); }
     else { ctx.beginPath(); ctx.moveTo(x - 4.2 * px, y - 7 * px); ctx.lineTo(x + 7 * px, y); ctx.lineTo(x - 4.2 * px, y + 7 * px); ctx.closePath(); ctx.fill(); }
+    // below it, the reset symbol: an arrow going round
+    var ry = y + ICON.gap * px, rr = ICON.small * px;
+    ctx.beginPath(); ctx.arc(x, ry, rr, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground, 0.72); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 1.2 * px; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, ry, 5.6 * px, -0.35 * Math.PI, 1.25 * Math.PI); ctx.lineWidth = 1.6 * px; ctx.stroke();
+    var ax = x + 5.6 * px * Math.cos(-0.35 * Math.PI), ay = ry + 5.6 * px * Math.sin(-0.35 * Math.PI);
+    ctx.beginPath(); ctx.moveTo(ax + 3.4 * px, ay + 2.6 * px); ctx.lineTo(ax - 1.6 * px, ay - 3.6 * px); ctx.lineTo(ax - 3.8 * px, ay + 2.4 * px); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.ink, 0.96); ctx.fill();
     ctx.restore();
   }
   GA.redraw = function (name) { var s = GA.scenes[name]; if (s) s.dirty = true; };
@@ -201,6 +220,9 @@
     requestAnimationFrame(tick);
   }
   GA.start = function () {
+    // remember which choice of each group was on when the page opened, for GA.reset
+    Array.prototype.forEach.call(document.querySelectorAll('.segmented button[aria-pressed="true"]'), function (b) { b.setAttribute('data-default', ''); });
+    Array.prototype.forEach.call(document.querySelectorAll('input[type=range][data-bind]'), function (input) { input.defaultValue = input.value; });
     GA.order.forEach(function (name) { GA.scenes[name].dirty = true; });
     if (!window.GA_FILM) requestAnimationFrame(tick);
   };
@@ -381,7 +403,7 @@
     cold: { name: 'Cold damping', does: 'a force against the measured velocity: the well tilts against the motion' },
     cavity: { name: 'Cavity cooling', does: 'the cavity’s light answers late, so the well lags behind the particle' }
   };
-  GA.gain = function (s) { return Math.pow(10, 2 * s) - 1; };          // slider 0..1 → G from 0 to 99
+  GA.gain = function (s) { return s < 0 ? 0 : Math.pow(10, 2 * s) - 1; };          // slider 0..1 → G from 0 to 99
   GA.cooled = function (method, G) { return method === 'none' || !(G > 0) ? 1 : method === 'parametric' ? (Math.sqrt(1 + 4 * G) - 1) / (2 * G) : 1 / (1 + G); };
   GA.cooledText = function (method, G) { var e = GA.cooled(method, G); return method === 'none' || !(G > 0) ? 'kT (the gas temperature)' : (e >= 0.1 ? (100 * e).toFixed(0) : (100 * e).toFixed(1)) + '% of kT'; };
   GA.gainText = function (method, G) { return method === 'none' ? 'off' : G < 0.005 ? '0' : (G < 10 ? G.toFixed(1) : G.toFixed(0)) + ' × gas damping'; };
@@ -494,9 +516,10 @@
   //   spec.key() -> a string that changes when the map must be worked out again; spec.overlay(ctx, X, Y, px) draws on top
   GA.workingPoint = function (canvas, scene, spec) {
     var cache = { key: null, image: null }, NX = spec.nx || 56, NY = spec.rows ? spec.rows.length : (spec.ny || 40), box = null;
+    function yA() { return typeof spec.y === 'function' ? spec.y() : spec.y; }
     function axisGet(a) { return a.get ? a.get() : GA.getValue(a.bind); }
     function axisSet(a, v) { if (a.set) a.set(v); else GA.setValue(a.bind, v); }
-    function yAt(j) { return spec.rows ? spec.rows[j].value : spec.y.max - (j + 0.5) / NY * (spec.y.max - spec.y.min); }
+    function yAt(j) { return spec.rows ? spec.rows[j].value : yA().max - (j + 0.5) / NY * (yA().max - yA().min); }
     function build() {
       var small = document.createElement('canvas'); small.width = NX; small.height = NY;
       var c2 = small.getContext('2d'), img = c2.createImageData(NX, NY), g = GA.colours.ground;
@@ -512,18 +535,18 @@
       var left = (spec.rows ? 92 : 44) * px, right = w - 10 * px, top = 26 * px, bottom = h - 30 * px;
       box = { left: left / px, right: right / px, top: top / px, bottom: bottom / px };
       var X = function (x) { return left + (x - spec.x.min) / (spec.x.max - spec.x.min) * (right - left); };
-      var Y = function (y) { if (spec.rows) { for (var r = 0; r < NY; r++) if (spec.rows[r].value === y) return top + (r + 0.5) / NY * (bottom - top); return top; } return bottom - (y - spec.y.min) / (spec.y.max - spec.y.min) * (bottom - top); };
+      var Y = function (y) { if (spec.rows) { for (var r = 0; r < NY; r++) if (spec.rows[r].value === y) return top + (r + 0.5) / NY * (bottom - top); return top; } return bottom - (y - yA().min) / (yA().max - yA().min) * (bottom - top); };
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, w, h);
       ctx.imageSmoothingEnabled = !spec.rows; ctx.drawImage(cache.image, left, top, right - left, bottom - top);
       if (spec.overlay) { ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip(); spec.overlay(ctx, X, Y, px); ctx.restore(); }
       ctx.strokeStyle = GA.css(GA.colours.ink, 0.4); ctx.lineWidth = 1 * px; ctx.strokeRect(left, top, right - left, bottom - top);
       spec.x.ticks.forEach(function (t) { GA.label(ctx, t[1], X(t[0]), bottom + 14 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
       if (spec.rows) spec.rows.forEach(function (r) { GA.label(ctx, r.label, left - 6 * px, Y(r.value) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.ink, 0.85) }); });
-      else spec.y.ticks.forEach(function (t) { GA.label(ctx, t[1], left - 6 * px, Y(t[0]) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.dim) }); });
+      else yA().ticks.forEach(function (t) { GA.label(ctx, t[1], left - 6 * px, Y(t[0]) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.dim) }); });
       GA.label(ctx, spec.x.label, right, bottom + 26 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.ink, 0.8) });
-      if (spec.y.label) GA.label(ctx, spec.y.label, left, top - 8 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.8) });
+      if (yA().label) GA.label(ctx, yA().label, left, top - 8 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.8) });
       // the working point: a ring with cross-hairs
-      var mx = X(Math.max(spec.x.min, Math.min(spec.x.max, axisGet(spec.x)))), my = Y(spec.rows ? axisGet(spec.y) : Math.max(spec.y.min, Math.min(spec.y.max, axisGet(spec.y))));
+      var mx = X(Math.max(spec.x.min, Math.min(spec.x.max, axisGet(spec.x)))), my = Y(spec.rows ? axisGet(yA()) : Math.max(yA().min, Math.min(yA().max, axisGet(yA()))));
       ctx.strokeStyle = GA.css(GA.colours.ink, 0.55); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]);
       ctx.beginPath(); ctx.moveTo(mx, top); ctx.lineTo(mx, bottom); ctx.moveTo(left, my); ctx.lineTo(right, my); ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath(); ctx.arc(mx, my, 6.5 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink); ctx.lineWidth = 2.2 * px; ctx.stroke();
@@ -534,7 +557,7 @@
       var r = canvas.getBoundingClientRect(), fx = (ev.clientX - r.left - box.left) / (box.right - box.left), fy = (ev.clientY - r.top - box.top) / (box.bottom - box.top);
       fx = Math.max(0, Math.min(1, fx)); fy = Math.max(0, Math.min(1, fy));
       axisSet(spec.x, spec.x.min + fx * (spec.x.max - spec.x.min));
-      if (spec.rows) axisSet(spec.y, spec.rows[Math.min(NY - 1, Math.floor(fy * NY))].value); else axisSet(spec.y, spec.y.max - fy * (spec.y.max - spec.y.min));
+      if (spec.rows) axisSet(yA(), spec.rows[Math.min(NY - 1, Math.floor(fy * NY))].value); else axisSet(yA(), yA().max - fy * (yA().max - yA().min));
       scene.mapDirty = true;
     }
     var held = false;

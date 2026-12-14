@@ -9,7 +9,7 @@
   if (!canvas || !D) return;
   var SCALE = 2, B = (D.n - 1) * SCALE + 1, N = B * B, HALF = D.half_wavelengths, TWO_PI = 2 * Math.PI;
   var raster = new GA.Raster(B, B), flow = new GA.Flow(300, 5);
-  var state = { theta: D.theta_default_deg, phi: 0.0, layer: 'field', tracers: true };
+  var state = { theta: D.theta_default_deg, phi: 0.0, layer: 'field', tracers: true , delta: -450 };
   var PERIOD = 1.9, GAIN = 3.4, MODE = 0.85;
 
   // undo the flattening (kr)³/(1 + (kr)²) applied for storage, giving the dipole's true phasors
@@ -148,23 +148,47 @@
         series: [['-450', GA.colours.electric], ['-150', GA.colours.magnetic]].map(function (sr) {
           var zero = R.rotation_deg[sr[0] + '_zero_over_pi'];
           return { x: R.phi_over_pi, y: R.rotation_deg[sr[0]], colour: sr[1], dots: zero === null ? [] : [[zero, 0]] };
-        }) });
+        }).concat([{ x: R.map.phi_over_pi, y: R.map.phi_over_pi.map(function (f) { return rotationAt(f, state.delta); }), colour: GA.colours.ink }]),
+        markDots: [[rotationAt(p, state.delta), GA.colours.ink]] });
     }
+    if (drawMap) drawMap();
+    var zeroOut = document.getElementById('scatter-zero-out'), zero = cancellation(state.delta);
+    if (zeroOut) zeroOut.textContent = 'at Δ/2π = ' + state.delta.toFixed(0) + ' kHz the rotation vanishes at Φ = ' + (zero === null ? 'no point' : zero.toFixed(3) + 'π') + '; here it is ' + rotationAt(p, state.delta).toFixed(1) + '°';
     var out = document.getElementById('scatter-g-out');
     if (out) out.textContent = 'g/2\u03c0:  x ' + table('x', ia, ib).toFixed(1) + '   y ' + table('y', ia, ib).toFixed(1) + '   z ' + table('z', ia, ib).toFixed(1) + ' kHz';
   }
 
+  // PRR 5 over the plane of trap position and detuning (levisim, exported): the rotation of the x mode, bilinear between grid points
+  var MAP = D.prr5.map;
+  function rotationAt(phiOverPi, delta) {
+    var a = Math.max(0, Math.min(MAP.phi_over_pi.length - 1.0001, phiOverPi / 0.5 * (MAP.phi_over_pi.length - 1))), n = MAP.delta_kHz.length;
+    var b = Math.max(0, Math.min(n - 1.0001, (delta - MAP.delta_kHz[0]) / (MAP.delta_kHz[n - 1] - MAP.delta_kHz[0]) * (n - 1))), a0 = Math.floor(a), b0 = Math.floor(b), fa = a - a0, fb = b - b0, T = MAP.rotation_deg;
+    return (T[b0][a0] * (1 - fa) + T[b0][a0 + 1] * fa) * (1 - fb) + (T[b0 + 1][a0] * (1 - fa) + T[b0 + 1][a0 + 1] * fa) * fb;
+  }
+  function cancellation(delta) {     // the position, in units of π, at which the rotation changes sign at this detuning
+    var prev = rotationAt(0, delta);
+    for (var f = 0.002; f <= 0.5; f += 0.002) { var now = rotationAt(f, delta); if (prev * now <= 0) return f - 0.002 + 0.002 * prev / (prev - now); prev = now; }
+    return null;
+  }
+  var mapCanvas = document.getElementById('scatter-map'), drawMap = null;
   var scene = { canvas: canvas, state: state, draw: draw,
     // the charts follow the sliders even while the main canvas is off screen
     always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawCharts(); } } };
   var showTheta = GA.bind('scatter-theta', function (v) { state.theta = v; clearPreset(); sync(); });
+  var showDelta = GA.bind('scatter-delta', function (v) { state.delta = v; sync(); });
   var showPhi = GA.bind('scatter-phi', function (v) { state.phi = v * Math.PI; clearPreset(); sync(); });
   var clearPreset = GA.presets('scatter-presets', 'scatter-preset-note', function (d) { state.theta = +d.theta; state.phi = +d.phi * Math.PI; sync(); });
   function sync() {
     showTheta(state.theta, state.theta.toFixed(0) + '\u00b0');
     showPhi(state.phi / Math.PI, (state.phi / Math.PI).toFixed(3).replace(/0$/, '') + '\u03c0');
+    showDelta(state.delta, state.delta.toFixed(0) + ' kHz');
     scene.chartDirty = true; scene.dirty = true;
   }
+  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 51, ny: 51, key: function () { return 'scatter'; },
+    x: { bind: 'scatter-phi', min: 0, max: 0.5, label: 'bead position, Φ', ticks: [[0, 'antinode'], [0.25, 'π/4'], [0.5, 'node']] },
+    y: { bind: 'scatter-delta', min: -600, max: -100, label: 'detuning, Δ/2π (kHz)', ticks: [[-600, '−600'], [-450, '−450'], [-300, '−300'], [-150, '−150']] },
+    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'ink', alpha: 0.75 }, { colour: 'magnetic', alpha: 0.5 }],
+    classify: function (f, delta) { var r = rotationAt(f, delta); return r > 0.25 ? 0 : r < -0.25 ? 2 : 1; } });
   var selectLayer = GA.segmented(document.getElementById('scatter-layer'), function (v) { state.layer = v; scene.dirty = true; });
   if ('ResizeObserver' in window) Object.keys(charts).forEach(function (name) { if (charts[name]) new ResizeObserver(function () { scene.chartDirty = true; scene.dirty = true; }).observe(charts[name]); });
   var tracers = document.getElementById('scatter-tracers');

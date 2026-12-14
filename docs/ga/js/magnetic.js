@@ -11,7 +11,7 @@
   var field = { W: W, H: H, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, clock = 0;
 
   var PARA = { aluminium: { name: 'Aluminium', chi: 2.2e-5, rho: 2700 } }, B_MAGNET = 1.4;   // tesla: about the remanence of NdFeB magnets
-  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, gas = { shown: 40 }, fall = 0, side = document.getElementById('magnetic-side');
+  var mote = new GA.Mote([2 * Math.PI * 0.55, 2 * Math.PI * 1.1], 23), cool = { method: 'none', G: 0 }, gas = { shown: 40, logP: -6 }, fall = 0, side = document.getElementById('magnetic-side');
   function material(key) { return D.materials[key] || PARA[key]; }
   // stability: a paramagnet (χ > 0) is drawn to strong field and a static field has no maximum in free space (Earnshaw); a
   // diamagnet always has a resting point below the zero, but the field there, 2 b′ · sag, must be one that magnets can make
@@ -118,12 +118,24 @@
       series: [{ x: [1.7, 4.3], y: [Math.log(B_MAGNET) / Math.LN10, Math.log(B_MAGNET) / Math.LN10], colour: GA.colours.dim }].concat(unstable ? [] : [{ x: xs, y: ys, colour: GA.colours.electric }]), markDots: now });
   }
   var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); if (drawMap) drawMap(); drawCriterion(); } }, onTheme: function () { scene.chartDirty = true; } };
-  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 60, key: function () { return 'magnetic'; },
+  // the chooser: the gradient against the feedback gain or the gas pressure (a button picks which), for the chosen material.
+  // The verdict: held and ringing (Q above ½), held but overdamped, or not held at all.
+  var mapMode = 'gain', modeRoot = document.getElementById('magnetic-map-mode');
+  function quality(lb, gainS, logP) { var b = Math.pow(10, lb), m = material(state.material); return numbers(b, state.material).fx / (GA.gasRate(Math.pow(10, logP), m.rho, 1e-6) * (1 + GA.gain(gainS))); }
+  var Y_AXES = {
+    gain: { get: function () { return cool.method === 'none' ? 0 : cool.s; }, set: function (v) { cool.set('cold', v); }, min: 0, max: 1, label: 'feedback gain (cold damping)', ticks: [[0, 'off'], [0.5, '×9'], [1, '×99']] },
+    pressure: { bind: 'magnetic-pressure', min: -9, max: 1, label: 'gas pressure (mbar)', ticks: [[-9, '10⁻⁹'], [-6, '10⁻⁶'], [-3, '10⁻³'], [0, '1']] }
+  };
+  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 60, ny: 40,
+    key: function () { return mapMode + '/' + state.material + '/' + (mapMode === 'gain' ? gas.logP : cool.method === 'none' ? 0 : cool.s); },
     x: { bind: 'magnetic-b', min: 1.7, max: 4.3, label: 'field gradient, b′', ticks: [[2, '100 T/m'], [3, '1000'], [4, '10⁴']] },
-    y: { get: function () { return state.material; }, set: function (key) { if (key !== state.material) { state.material = key; selectMaterial(key); clearPreset(); sync(); } } },
-    rows: ROWS.map(function (key) { return { value: key, label: (function (n) { return n.charAt(0).toUpperCase() + n.slice(1); })(material(key).name.replace('Pyrolytic ', '').replace('Fused ', '')) }; }),
+    y: function () { return Y_AXES[mapMode]; },
     classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.45 }, { colour: 'magnetic', alpha: 0.5 }],
-    classify: function (lb, key) { return material(key).chi >= 0 ? 2 : stability(Math.pow(10, lb), key) ? 1 : 0; } });
+    classify: function (lb, y) {
+      if (material(state.material).chi >= 0 || stability(Math.pow(10, lb), state.material)) return 2;
+      return quality(lb, mapMode === 'gain' ? y : (cool.method === 'none' ? -1e9 : cool.s), mapMode === 'gain' ? gas.logP : y) >= 0.5 ? 0 : 1;
+    } });
+  if (modeRoot) { var pickMode = GA.segmented(modeRoot, function (v) { mapMode = v; scene.chartDirty = true; }); pickMode(mapMode); }
   var showB = GA.bind('magnetic-b', function (v) { state.logb = v; clearPreset(); sync(); });
   var selectMaterial = GA.segmented(document.getElementById('magnetic-material'), function (v) { state.material = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('magnetic-presets', 'magnetic-preset-note', function (d) { state.logb = Math.log(+d.b) / Math.LN10; state.material = d.material; selectMaterial(d.material); sync(); });
@@ -144,8 +156,8 @@
   };
   scene.duration = 21;
   if (side) scene.also = [side];
-  gas = GA.pressureControl('magnetic', scene, function () { var m = material(state.material); return { rho: m.rho, radius: 1e-6, what: 'a ' + m.name.toLowerCase() + ' sphere of 1 μm radius' }; }, function () { return numbers(Math.pow(10, state.logb), state.material).fx; }, 0.7, 40);
-  cool = GA.coolingControls('magnetic', scene, ['none', 'cold'], function () { sync(); });
+  gas = GA.pressureControl('magnetic', scene, function () { var m = material(state.material); return { rho: m.rho, radius: 1e-6, what: 'a ' + m.name.toLowerCase() + ' sphere of 1 μm radius' }; }, function () { return numbers(Math.pow(10, state.logb), state.material).fx; }, 0.7, 40, function () { if (scene) scene.chartDirty = true; });
+  cool = GA.coolingControls('magnetic', scene, ['none', 'cold'], function () { sync(); scene.chartDirty = true; });
   selectMaterial(state.material); sync();
   GA.register('magnetic', scene);
 })();
