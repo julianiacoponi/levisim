@@ -14,6 +14,7 @@ prr5_mode_orientations
 prr6_directional_force
 prr8_mode_comb
 stability_tweezer_phase
+geometric_algebra
 ```
 
 The schematics are renders of my Blender scenes for the thesis, labelled as in its figures.
