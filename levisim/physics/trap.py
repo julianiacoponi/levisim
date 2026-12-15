@@ -1,9 +1,20 @@
 """
 Combined physics of a levitated particle held by a list of force elements (Trap)
+
+References:
+
+- J. Millen, T. S. Monteiro, R. Pettit & A. N. Vamivakas, *Rep. Prog. Phys.* **83**, 026401 (2020);
+  C. Gonzalez-Ballestero, M. Aspelmeyer, L. Novotny, R. Quidant & O. Romero-Isart, *Science* **374**,
+  eabg3027 (2021) (levitated optomechanics reviews).
+- L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (2012), Ch. 14 §14.1–14.3 (optical forces).
+- H. Risken, *The Fokker-Planck Equation*, 2nd ed. (Springer, 1989), Ch. 3 & Ch. 4–5 §5.3 (Langevin & FDT).
+- V. Jain et al., *Phys. Rev. Lett.* **116**, 243601 (2016); M. Toroš, U. Delić, F. Hales &
+  T. S. Monteiro, *Phys. Rev. Research* **3**, 023071 (2021); J. Piotrowski et al., *Nat. Phys.*
+  **19**, 1009–1013 (2023) (photon recoil & radiation-pressure equilibrium).
 """
 
 import numpy as np
-from scipy.optimize import brentq, fsolve
+from scipy.optimize import fsolve
 
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
 from levisim.core.constants import kB, ħ, ε0, π
@@ -27,6 +38,26 @@ from levisim.physics.tweezer import Tweezer
 
 class MissingOpticalFieldError(ValueError):
     """Raised when an optical-only quantity is asked of a Trap whose fields hold no optical element"""
+
+
+class _PerAxisSpectralDensityTheory(SpectralDensityTheory):
+    """SpectralDensityTheory with per-axis two-sided uncorrelated force PSD (Sth_j + field noise)."""
+
+    def __init__(self, m, Ωx, Ωy, Ωz, Γx, Γy, Γz, fth, β, ψ, S_uncorr, **kwargs):
+        super().__init__(m, Ωx, Ωy, Ωz, Γx, Γy, Γz, fth, β, ψ, **kwargs)
+        self._S_uncorr = tuple(float(s) for s in S_uncorr)
+
+    @property
+    def Sffx(self):
+        return (2 if self.one_sided else 1) * self._S_uncorr[0] + self.Sdirx
+
+    @property
+    def Sffy(self):
+        return (2 if self.one_sided else 1) * self._S_uncorr[1] + self.Sdiry
+
+    @property
+    def Sffz(self):
+        return (2 if self.one_sided else 1) * self._S_uncorr[2] + self.Sdirz
 
 
 class FieldList(list):
@@ -108,7 +139,7 @@ class Trap:
     - Stochastic, directed force noise in the x-y plane, fdir = β·fth at angle ψ (default β = √2 for the
     tweezer shorthand, the historical value; β = 0 for a trap built with fields=[...])
     - The finite-size alignment torque of an extended particle (`finite_size_torque`, default on for
-    a non-spherical particle and off for a sphere)
+    a non-spherical particle in an optical gradient trap, off for a sphere or non-optical traps)
     - Kicks at specified times (step-like impulses) in the x-y plane (to be used in Simulation, or deduced from Experiment)
     - Photon recoil (turned on or off)
     - Overriding the Tweezer potential's natural frequencies
@@ -214,11 +245,12 @@ class Trap:
         # Override resonant frequencies (that ignore Tweezer properties)
         # useful to get SpectralDensityTheory curves to match Experiment or Simulation data
         self.override_Ω_dict = kwargs.get('override_Ω_dict', None)
-        # Finite-size alignment torque of an extended particle in the anisotropic trap
+        # Finite-size alignment torque of an extended particle in an optical gradient trap
         # (levisim.physics.rotation.finite_size_potential): on by default for a non-spherical
-        # particle, off for a sphere (whose torque it is zero anyway); finite_size_torque=False keeps
-        # the point-dipole torques alone
-        finite_size_default = not _is_spherical(self.bead)
+        # particle when optical gradient elements (Tweezer, DarkFocusTweezer) are present, off
+        # for spheres and non-optical traps (PaulTrap, MagneticTrap, ...); finite_size_torque=False
+        # keeps the point-dipole torques alone
+        finite_size_default = (not _is_spherical(self.bead)) and bool(self._optical_gradient_elements)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', finite_size_default))
 
         # ------------------------------------------------------------------------------------------
@@ -252,8 +284,24 @@ class Trap:
     @property
     def theory(self):
         """
-        Theoretical spectral density curves for the trap's current parameters
+        Theoretical spectral density curves for the trap's current parameters (including per-axis
+        thermal gas noise Sth_j and any field elements with ``noise_in_simulation=True`` such as
+        ``EddyCurrentDamping`` or ``PaulTrap`` electrode noise)
         """
+        extra_noise = self._simulation_field_noise_diag
+        Sth_j = self.Sth_j
+        has_extra = extra_noise is not None and bool(np.any(extra_noise > 0.0))
+        anisotropic_gas = (Sth_j['x'] != Sth_j['y']) or (Sth_j['x'] != Sth_j['z'])
+        if has_extra or anisotropic_gas:
+            ex = np.zeros(3) if extra_noise is None else extra_noise
+            S_uncorr = (Sth_j['x'] + float(ex[0]), Sth_j['y'] + float(ex[1]), Sth_j['z'] + float(ex[2]))
+            return _PerAxisSpectralDensityTheory(
+                self.bead.m,
+                self.Ωx, self.Ωy, self.Ωz,
+                self.Γx, self.Γy, self.Γz,
+                self.fth, self.β, self.ψ,
+                S_uncorr=S_uncorr,
+            )
         return SpectralDensityTheory(
             self.bead.m,
             self.Ωx, self.Ωy, self.Ωz,
@@ -525,9 +573,9 @@ class Trap:
             f'\n    y_SQL = {self.y_SQL:.5e} m'
             f'\n    z_SQL = {self.z_SQL:.5e} m'
             f'\n'
-            f'\n    Fx_SQL = {self.Fx_SQL:.5e} N'
-            f'\n    Fy_SQL = {self.Fy_SQL:.5e} N'
-            f'\n    Fz_SQL = {self.Fz_SQL:.5e} N'
+            f'\n    Fx_SQL = {self.Fx_SQL:.5e} N/√Hz'
+            f'\n    Fy_SQL = {self.Fy_SQL:.5e} N/√Hz'
+            f'\n    Fz_SQL = {self.Fz_SQL:.5e} N/√Hz'
             f'\n'
             f'{self._fields_info_str}'
             f'\n    id(bead) = {id(self.bead)}'
@@ -606,6 +654,8 @@ class Trap:
         (`Particle.lab_translational_damping_tensor`)
         [2π·Hz]
         """
+        if self.gas.P == 0:
+            return np.zeros((3, 3))
         if self._uses_sphere_gas_damping:
             return self.Γth * np.eye(3)
         return np.asarray(self.bead.lab_translational_damping_tensor(self.gas), dtype=float)
@@ -649,6 +699,10 @@ class Trap:
         `Γth_tensor`, i.e. its trace/3; the per-axis rates are `Γth_j`)
         [2π·Hz]
         """
+        if self.gas.P == 0:
+            return 0.0
+        if self.gas.T <= 0:
+            raise ValueError(f'Gas temperature T must be positive when P > 0, got T = {self.gas.T}')
         if not self._uses_sphere_gas_damping:
             tensor = self.Γth_tensor
             if np.all(tensor == tensor[0, 0] * np.eye(3)):
@@ -672,6 +726,8 @@ class Trap:
         Thermal gas mechanical damping rate
         [2π·Hz]
         """
+        if self.gas.P == 0:
+            return 0.0
         return 15 * self.gas.P * self.bead.r**2 / (self.bead.m * self.gas.vth)
 
     @property
@@ -681,6 +737,8 @@ class Trap:
         Thermal gas mechanical damping rate, (8 + π) P / (π ρ r 〈v〉)
         [2π·Hz]
         """
+        if self.gas.P == 0:
+            return 0.0
         return (8 + π) * self.gas.P / (π * self.bead.ρ * self.bead.r * self.gas.vth)
 
 
@@ -968,6 +1026,20 @@ class Trap:
         }
 
     @property
+    def _simulation_field_noise_diag(self):
+        """
+        Summed diagonal of the two-sided force noise PSD [N²/Hz] of elements with
+        ``noise_in_simulation=True`` (e.g. ``EddyCurrentDamping``, ``PaulTrap``), or None if none
+        """
+        elements = [element for element in self.fields if element.noise_in_simulation]
+        if not elements:
+            return None
+        total = np.zeros(3, dtype=float)
+        for element in elements:
+            total = total + np.diag(np.asarray(element.noise(self.bead), dtype=float))
+        return total
+
+    @property
     def field_noise_psd(self):
         """
         Sum of the force noises the elements add (e.g. the tweezer's photon-recoil force noise),
@@ -1000,19 +1072,34 @@ class Trap:
         return total
 
     @property
+    def _optical_gradient_elements(self):
+        """Optical gradient elements (Tweezer, DarkFocusTweezer) that drive Rayleigh-Gans finite-size torque."""
+        from levisim.physics.dark_focus import DarkFocusTweezer
+        return [
+            element for element in self.fields
+            if element.is_optical or isinstance(element, DarkFocusTweezer)
+        ]
+
+    @property
     def finite_size_tensors(self):
         """
-        The pair of tensors that the finite-size torque uses: the translational stiffness tensor
-        (m·Ωj² from `override_Ω_dict` when it gives x, y and z, else `stiffness_tensor`) and the
-        particle's lab-frame mass-weighted second moment ⟨r rᵀ⟩ = S/m
-        (`levisim.physics.rotation.second_moment_tensor`)
+        The pair of tensors that the finite-size torque uses: the optical gradient stiffness tensor
+        (m·Ωj² from `override_Ω_dict` when it gives x, y and z and an optical gradient element is
+        present, else the summed stiffness of optical gradient elements `Tweezer` and
+        `DarkFocusTweezer` at `linearisation_point`) and the particle's lab-frame mass-weighted
+        second moment ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`)
         [N/m], [m²]
         """
         from levisim.physics.rotation import second_moment_tensor
-        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz'):
+        optical_elements = self._optical_gradient_elements
+        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz') and optical_elements:
             k = self.bead.m * np.diag([float(self.override_Ω_dict[axis])**2 for axis in 'xyz'])
         else:
-            k = np.asarray(self.stiffness_tensor, dtype=float)
+            k = sum(
+                (np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float)
+                 for element in optical_elements),
+                np.zeros((3, 3)),
+            )
         S_body = second_moment_tensor(self.bead.inertia_tensor) / self.bead.m
         return k, np.asarray(self.bead.lab_tensor(S_body), dtype=float)
 
@@ -1344,7 +1431,8 @@ class Trap:
     def Fj_SQL(self):
         """
         Standard Quantum Limit forces in (x, y, z)-axes
-        [N]
+        (one-sided force noise on resonance, see the NOTE above x_zpf)
+        [N/√Hz]
         """
         return {
             'x': self.Fx_SQL,
@@ -1478,10 +1566,11 @@ class Trap:
         along the polarisation (levisim's tweezer y axis), 2 perpendicular to it in the focal plane
         (x), and 7 along the beam (z), 2 from the dipole emission pattern plus 5 from the momentum
         of the absorbed tweezer photons. This is Eq. (4) of Piotrowski et al., Nat. Phys. 19, 1009
-        (2023), whose polarisation is along their x. Eq. (B33) of Gonzalez-Ballestero et al.,
+        (2023), whose polarisation is along their x (see also Jain et al., Phys. Rev. Lett. 116,
+        243601 (2016)). Eq. (B33) of Gonzalez-Ballestero et al.,
         Phys. Rev. A 100, 013805 (2019) has π/30 because its Γ(r) is the rate of the dissipator
-        -Γ(r)·[q, [q, ρ]], which heats at 2Γ(r) phonons per second. α is Re(α_eff), as in the trap
-        stiffness, and x_zpf uses the trap frequencies Ωj (override_Ω_dict if given).
+        -Γ(r)·[q, [q, ρ]], which heats at 2Γ(r) phonons per second. α is ``|α_eff|`` (or ``‖α_eff ê‖``
+        for an anisotropic particle), and x_zpf uses the trap frequencies Ωj (override_Ω_dict if given).
 
         These are used by `MultiTrap(photon_recoil=True)` (the default with physical parameters); the `photon_recoil` flag of this class
         is separate and switches on the recoil force in `Simulation`.
@@ -1532,7 +1621,8 @@ class Trap:
         Balancing F_scattering (on axis, ``∝ |E|² (k - 1/zR)`` at z = 0, the 1/zR being the Gouy-phase
         gradient) against the linearised gradient force -(Re α/2) E0² z / zR² gives
         z_eq = (Im α / Re α) k (zR² - zR/k).
-        This agrees with Eq. (A4) of Toroš et al., arXiv:2012.15822, z0 = (εr-1)/(εr+2) (2k⁴zR²/3) R³,
+        This agrees with Eq. (A4) of Toroš, Delić, Hales & Monteiro,
+        Phys. Rev. Research 3, 023071 (2021), z0 = (εr-1)/(εr+2) (2k⁴zR²/3) R³,
         to leading order in the particle size (``Im α ≈ k³|α|²/6πε0``), apart from the factor (1 - 1/(k zR)),
         because Eq. (A2) uses the plane-wave scattering force without the Gouy phase. Since
         z_eq/zR is not tiny for 100 nm-scale beads (≈ 0.12 for the defaults), see z_eq_exact for the
@@ -1617,23 +1707,28 @@ class Trap:
         Dict of effective (motional) temperatures of the (x, y, z)-motions, from equipartition
         [K]
 
-        The total force PSD on axis j is Sth,j + Sdir,j and the total damping is Γj = Γth,j + Γfb,j, so ::
+        The total force PSD on axis j is ``Sth,j + Sdir,j + Sfield,j`` (where ``Sfield,j`` sums
+        ``element.noise(bead)[j, j]`` over elements with ``noise_in_simulation=True``, e.g.
+        ``EddyCurrentDamping`` Johnson-Nyquist noise or ``PaulTrap`` electrode noise) and the total
+        damping is ``Γj = Γth,j + Γfb,j + Γother,j``, so ::
 
-            T_eff,j = (Sth,j + Sdir,j) / (2 m kB Γj)
+            T_eff,j = (Sth,j + Sdir,j + Sfield,j) / (2 m kB Γj)
 
-        which reduces to T Γth,j / (Γth,j + Γfb,j) when β = 0 (and to T for any particle shape when
-        Γfb,j = 0, and to 0 when gas.P == 0 and Γfb,j > 0).
+        which satisfies the fluctuation-dissipation theorem (T_eff = T when all dissipative baths
+        share temperature T and Γfb = β = 0, and 0 when gas.P == 0, Sfield = 0 and Γfb,j > 0).
         """
         Sth_j = self.Sth_j
         Sdirj = self.Sdirj
         Γj = self.Γj
+        extra_noise = self._simulation_field_noise_diag
         denom_scale = 2 * self.bead.m * kB
         return {
             axis: (
-                (Sth_j[axis] + Sdirj[axis]) / (denom_scale * Γj[axis])
+                (Sth_j[axis] + Sdirj[axis] + (0.0 if extra_noise is None else float(extra_noise[i])))
+                / (denom_scale * Γj[axis])
                 if Γj[axis] > 0 else np.nan
             )
-            for axis in ('x', 'y', 'z')
+            for i, axis in enumerate(('x', 'y', 'z'))
         }
 
     @property
@@ -1747,7 +1842,11 @@ class Trap:
             α = _scalar_polarisability(self.bead, λ)
             p_sq = abs(α)**2
         else:
-            eval_λ = λ if self.bead.material.is_dispersive else None
+            eval_λ = (
+                self.bead._wavelength_for_k(k)
+                if hasattr(self.bead, '_wavelength_for_k')
+                else (λ if self.bead.material.is_dispersive else None)
+            )
             α_lab = self.bead.lab_polarisability_tensor(eval_λ, radiation_reaction=False)
             p = α_lab @ np.asarray(self.tweezer.polarisation, dtype=complex)
             p_sq = float(np.vdot(p, p).real)
@@ -1891,7 +1990,7 @@ class Trap:
             return find_static_equilibrium(self, r_guess, magnetic[0].source.length_scale)
         scale = 1e-9  # solve in nm
         # residuals in units of the force of a 1 nm displacement (stiffness at the origin)
-        K0 = sum(element.stiffness(None, self.bead) for element in self.fields)
+        K0 = sum((element.stiffness(None, self.bead) for element in self.fields), np.zeros((3, 3)))
         force_scale = max(float(np.max(np.abs(np.diag(K0)))) * scale, 1e-30)
 
         def residual(u):
@@ -1947,19 +2046,34 @@ class Trap:
     @property
     def z_eq_exact(self):
         """
-        On-axis equilibrium point of the gradient + scattering forces, Ftw,z(0, 0, z) + F_scat(0, 0, z) = 0,
-        found numerically in (0, zR) (no z/zR ≪ 1 assumption; compare z_eq)
+        On-axis equilibrium point of the gradient + scattering forces,
+        Ftw,z(0, 0, z) + F_scat(0, 0, z) = 0, from the exact closed-form quadratic ::
+
+            (η k zR) ζ² - ζ + η (k zR - 1) = 0,    ζ = z / zR,   η = Im(α_eff) / Re(α_eff)
+
+        (no z/zR ≪ 1 assumption; compare `z_eq`). Raises ValueError when the particle is untrapped
+        (Re(α_eff) ≤ 0 or discriminant 1 - 4 η² k zR (k zR - 1) < 0).
         [m]
         """
-        def total_Fz(z):
-            return self.Ftwz(0, 0, z) + self.F_scattering(0, 0, z)
-        f0 = total_Fz(0.0)
-        f1 = total_Fz(self.tweezer.zR)
-        if f0 * f1 > 0:
+        α_eff = self.α_eff
+        re_α = float(np.real(α_eff))
+        im_α = float(np.imag(α_eff))
+        if re_α <= 0.0:
             raise ValueError(
-                'No axial equilibrium in [0, zR]: radiation pressure exceeds the maximum optical gradient force'
+                'No axial equilibrium (untrapped): Re(α_eff) <= 0 (optical gradient force is not restoring)'
             )
-        return brentq(total_Fz, 0, self.tweezer.zR, xtol=1e-16, rtol=1e-14)
+        zR = self.tweezer.zR
+        kzR = self.tweezer.k * zR
+        η = im_α / re_α
+        discriminant = 1.0 - 4.0 * (η ** 2) * kzR * (kzR - 1.0)
+        if discriminant < 0.0:
+            raise ValueError(
+                'No axial equilibrium (untrapped): radiation pressure exceeds the maximum optical gradient force'
+            )
+        # Rationalised (Citardauq) form of (1 - sqrt(discriminant)) / (2 η k zR), avoiding
+        # cancellation for small η and handling η == 0 smoothly:
+        ζ_eq = 2.0 * η * (kzR - 1.0) / (1.0 + np.sqrt(discriminant))
+        return float(ζ_eq * zR)
 
     @property
     def Ωj_at_z_eq(self):

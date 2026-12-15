@@ -32,12 +32,25 @@ Gas collisions and photon recoil are force noises, which diffuse only the moment
 heating rate dn/dt the two choices give identical occupations at weak coupling, but different
 spectra away from the mechanical resonance: the symmetric bath drives X(ω) with weight
 (ω² + Ω²)/(2Ω²) relative to a force noise. ``noise='force'`` moves each mechanical mode's position
-diffusion onto its momentum (same dn/dt), which is the model of Deplano et al., Nat. Commun. 16,
-4215 (2025), Eq. (3), and of the PRA's Appendix A. The cavity's diffusion is unchanged.
+diffusion onto its momentum (same dn/dt) and pairs it with Brownian mechanical damping
+(``A_XX = 0, A_PP = -Γ``), which is the model of Deplano et al., Nat. Commun. 16, 4215 (2025),
+Eq. (3), and of the PRA's Appendix A. The cavity's diffusion is unchanged. Note that the
+white-noise Brownian force bath is exact for uncoupled oscillators and in the high-Q / high-n
+regime, but is not completely positive at ultra-low T and low Q (Giovannetti & Vitali, PRA 63,
+023812 (2001)).
+
+References
+----------
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5–6 (*Spectrum of Squeezing*, *Squeezed Light*)
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 10 (*Squeezing*)
+- V. Giovannetti & D. Vitali, *Phys. Rev. A* **63**, 023812 (2001)
+- A. Deplano et al., *Nat. Commun.* **16**, 4215 (2025)
+- A. Pontin, A. Deplano, F. Marino & F. Marin, *Phys. Rev. A* **114**, 053704 (2026)
 """
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
+from levisim.core.logger import logger
 from levisim.multiphysics.covariance import (
     quadrature_diffusion_matrix,
     quadrature_drift_matrix,
@@ -78,19 +91,50 @@ def diffusion_matrix(mtrap, noise='levisim'):
     return D
 
 
+def _drift_matrix(mtrap, noise):
+    """
+    Quadrature drift matrix A matching the noise model `noise`
+
+    With ``noise='force'``, mechanical damping is placed entirely on the momentum quadrature
+    (Brownian damping: ``A_XX = 0, A_PP = -Γ``) so that uncoupled oscillators satisfy exact
+    equipartition and the uncertainty principle ``V = (2n + 1)I`` at every Q and n.
+    """
+    if noise not in NOISE_MODELS:
+        raise ValueError(f'{noise=} should be one of {NOISE_MODELS}')
+    A = quadrature_drift_matrix(mtrap.drift_matrix).astype(float)
+    if noise == 'force':
+        for k in range(1, A.shape[0] // 2):     # mode 0 is the cavity
+            γ_total = -(A[2*k, 2*k] + A[2*k + 1, 2*k + 1])
+            A[2*k, 2*k] = 0.0
+            A[2*k + 1, 2*k + 1] = -γ_total
+    return A
+
+
 def steady_state_covariance_with_noise(mtrap, noise='levisim'):
     """
     Steady-state quadrature covariance V (vacuum = identity) for the noise model `noise`
 
-    Solves A·V + V·Aᵀ + D = 0 with levisim's drift matrix and `diffusion_matrix(mtrap, noise)`;
-    with noise='levisim' this is `levisim.multiphysics.covariance.steady_state_covariance`.
+    Solves A·V + V·Aᵀ + D = 0 with the matched drift matrix (`_drift_matrix`, Brownian damping for
+    ``noise='force'``) and `diffusion_matrix(mtrap, noise)`; with ``noise='levisim'`` this is
+    `levisim.multiphysics.covariance.steady_state_covariance`.
     Raises ValueError if the drift matrix is unstable.
     """
-    A = quadrature_drift_matrix(mtrap.drift_matrix)
+    A = _drift_matrix(mtrap, noise)
     largest_growth_rate = np.max(np.linalg.eigvals(A).real)
     if largest_growth_rate >= 0:
         raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
-    return solve_continuous_lyapunov(A, -diffusion_matrix(mtrap, noise))
+    V = solve_continuous_lyapunov(A, -diffusion_matrix(mtrap, noise))
+    if noise == 'force':
+        from levisim.analysis.gaussian_states import symplectic_eigenvalues
+        ν_min = float(symplectic_eigenvalues(V).min())
+        if ν_min < 1.0 - 1e-9:
+            logger.warning(
+                "steady_state_covariance_with_noise(..., noise='force'): white Brownian force noise "
+                "violates complete positivity in this low-Q/low-n coupled regime (ν_min = {:.6f} < 1); "
+                "use noise='levisim' for a completely positive quantum bath.",
+                ν_min,
+            )
+    return V
 
 
 def output_quadrature_spectra(mtrap, ω, noise='levisim'):
@@ -105,7 +149,7 @@ def output_quadrature_spectra(mtrap, ω, noise='levisim'):
     ω: angular frequencies [2π·Hz] (scalar or array)
     """
     ω = np.atleast_1d(np.asarray(ω, dtype=float))
-    A = quadrature_drift_matrix(mtrap.drift_matrix)
+    A = _drift_matrix(mtrap, noise)
     D = diffusion_matrix(mtrap, noise)
     n = A.shape[0]
     κ = mtrap.cavity.κ
@@ -149,8 +193,10 @@ def phase_noise_averaged(S_QQ, S_PP, S_QP, σθ2):
     if σθ2 < 0:
         raise ValueError(f'{σθ2=} should be ≥ 0')
     S_QQ, S_PP, S_QP = (np.asarray(S, dtype=float) for S in (S_QQ, S_PP, S_QP))
-    e1, ch, sh = np.exp(-σθ2), np.cosh(σθ2), np.sinh(σθ2)
-    return e1 * (S_QQ * ch + S_PP * sh), e1 * (S_PP * ch + S_QQ * sh), np.exp(-2 * σθ2) * S_QP
+    d = np.exp(-2 * σθ2)
+    c_plus = 0.5 * (1.0 + d)
+    c_minus = 0.5 * (1.0 - d)
+    return c_plus * S_QQ + c_minus * S_PP, c_plus * S_PP + c_minus * S_QQ, d * S_QP
 
 
 def quadrature_spectrum(S_QQ, S_PP, S_QP, φ, σθ2=0.0):

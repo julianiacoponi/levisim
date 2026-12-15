@@ -9,8 +9,9 @@ the compiled drifts read (`encode_elements`):
 - `MagneticTrap`: F = (V/μ0) Jᵀ χ_eff B, with B and J = ∂B/∂r of its source, which may be a
   `LocalFieldExpansion` or `MultipoleField` (polynomials, exact derivatives), a `CurrentLoop`
   (complete elliptic integrals by the arithmetic-geometric mean, J by the same fourth-order central
-  differences as NumPy), a `CuboidMagnet` (closed form B and J), or a `FieldSum`/`CoilPair` of these,
-  each placed by its centre and rotation
+  differences as NumPy), a `CuboidMagnet` (closed form B and J; Furlani, Permanent Magnet and
+  Electromechanical Devices (Academic Press, 2001), Ch. 4 §4.2.1, p. 208), or a `FieldSum`/`CoilPair`
+  of these, each placed by its centre and rotation
 - `HarmonicPotential` (F = -K·(r - c)) and `UniformElectricField` (F = Q·E)
 
 Every expression is that of the element's NumPy `force`, so the compiled and NumPy forces agree to
@@ -264,21 +265,24 @@ def _loop_BJ_local(u, a, current, h, μ0, B, J):
 
 @njit(cache=True, error_model='numpy')
 def _log_sum(A, B2, R):
-    if A >= 0:
+    if A >= 0.0:
         return math.log(abs(A) + R)
-    return math.log(B2) - math.log(R + abs(A))
+    log_B2 = math.log(B2) if B2 > 0.0 else 0.0
+    return log_B2 - math.log(R + abs(A))
 
 
 @njit(cache=True, error_model='numpy')
 def _inverse_sum(A, B2, R):
-    if A >= 0:
-        return 1 / (R * (R + abs(A)))
-    return (R + abs(A)) / (R * B2)
+    if A >= 0.0:
+        return 1.0 / (R * (R + abs(A)))
+    if B2 > 0.0:
+        return (R + abs(A)) / (R * B2)
+    return 0.0
 
 
 @njit(cache=True, error_model='numpy')
 def _block_Mz(u0, u1, u2, ha, hb, hc, M, H, Jp):
-    """H field and Jacobian of a block magnetised along z (_block_field_Mz, _block_jacobian_Mz)"""
+    """H field and Jacobian of a block magnetised along z (Furlani 2001, Ch. 4 §4.2.1; _block_field_Mz, _block_jacobian_Mz)"""
     for i in range(3):
         H[i] = 0.0
         for j in range(3):
@@ -294,20 +298,35 @@ def _block_Mz(u0, u1, u2, ha, hb, hc, M, H, Jp):
         Z = u2 - zs
         R2 = X**2 + Y**2 + Z**2
         R = math.sqrt(R2)
-        H[0] += -_log_sum(Y, X**2 + Z**2, R) * w
-        H[1] += -_log_sum(X, Y**2 + Z**2, R) * w
-        H[2] += math.atan(X * Y / (Z * R)) * w
-        inv_y = _inverse_sum(Y, X**2 + Z**2, R)
-        inv_x = _inverse_sum(X, Y**2 + Z**2, R)
+        B2_y = X**2 + Z**2
+        B2_x = Y**2 + Z**2
+        H[0] += -_log_sum(Y, B2_y, R) * w
+        H[1] += -_log_sum(X, B2_x, R) * w
+        if X == 0.0 or Y == 0.0:
+            xy_term = 0.0
+        elif Z > 0.0:
+            xy_term = X * Y
+        elif Z < 0.0:
+            xy_term = -X * Y
+        else:
+            # exterior face-plane limit: Z -> 0+ on top face (zs > 0), Z -> 0- on bottom face (zs < 0)
+            xy_term = X * Y if zs > 0.0 else -X * Y
+        H[2] += math.atan2(xy_term, abs(Z) * R) * w
+        inv_y = _inverse_sum(Y, B2_y, R)
+        inv_x = _inverse_sum(X, B2_x, R)
         Jp[0, 0] += -X * inv_y * w
-        Jp[0, 1] += -1 / R * w
+        Jp[0, 1] += -1.0 / R * w
         Jp[0, 2] += -Z * inv_y * w
-        Jp[1, 0] += -1 / R * w
+        Jp[1, 0] += -1.0 / R * w
         Jp[1, 1] += -Y * inv_x * w
         Jp[1, 2] += -Z * inv_x * w
-        Jp[2, 0] += Y * Z / ((X**2 + Z**2) * R) * w
-        Jp[2, 1] += X * Z / ((Y**2 + Z**2) * R) * w
-        Jp[2, 2] += -X * Y * (X**2 + Y**2 + 2 * Z**2) / ((X**2 * Y**2 + Z**2 * R2) * R) * w
+        if B2_y > 0.0:
+            Jp[2, 0] += Y * Z / (B2_y * R) * w
+        if B2_x > 0.0:
+            Jp[2, 1] += X * Z / (B2_x * R) * w
+        denom_zz = (X**2 * Y**2 + Z**2 * R2) * R
+        if denom_zz > 0.0:
+            Jp[2, 2] += -X * Y * (X**2 + Y**2 + 2 * Z**2) / denom_zz * w
 
 
 @njit(cache=True, error_model='numpy')

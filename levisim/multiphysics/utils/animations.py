@@ -76,14 +76,15 @@ def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_sc
 
     ::
 
-        - area under zpf-normalised PSD = 2n + 1, where n = phonon occupation
-            area = 2n + 1
+        - MultiTrap's position PSD S_QQ(ω) is an unsymmetrized quantum PSD:
+            ∫_0^∞ S_QQ(ω) dω/(2π) = n + 1   (Stokes / emission sideband)
+            ∫_{-∞}^0 S_QQ(ω) dω/(2π) = n    (anti-Stokes / absorption sideband)
+            ∫_{-∞}^∞ S_QQ(ω) dω/(2π) = 2n + 1
             ∴
-            n = ½(area - 1)
+            n = area_+ - 1  (positive-only ω_range)
+            n = ½(area - 1) (two-sided ω_range)
         - area under (two-sided) PSD of variable = variance of variable
-            〈q²〉= (1/2π) ∫ Sqq(Ω)dΩ
-            ∴
-            〈q²〉= ∫ Sxx(f)df
+            〈q²〉= (1/2π) ∫ Sqq(Ω)dΩ = (2n + 1) x_zpf²
         - equipartition theorem states: kinetic energy from oscillation = thermal energy
             ½mΩ²〈q²〉 = ½kB×T
             ∴
@@ -92,20 +93,24 @@ def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_sc
     jn = mtrap.dimensions[label]
     ħΩ = ħ * jn.Ω
 
-    # MultiTrap position PSDs are two-sided; if ω_range only covers positive frequencies,
-    # double the area to account for the symmetric negative-frequency sideband.
-    sidedness_factor = 2.0 if np.min(mtrap.ω_range) >= 0 else 1.0
     # convert Sqq(Ω)dΩ to Sqq(f)df with Hz = 2π
-    area = sidedness_factor * np.trapezoid(Sqq_values, mtrap.ω_range / Hz)
+    raw_area = np.trapezoid(Sqq_values, mtrap.ω_range / Hz)
+    raw_SQQ = raw_area if zpf_scaled else raw_area / jn.zpf**2
 
-    if zpf_scaled:
-        SQQ_area = area
-        q_variance = SQQ_area * jn.zpf**2
+    if np.min(mtrap.ω_range) >= 0:
+        # positive-frequency (Stokes) sideband integrates to n + 1, not (2n + 1)/2
+        phonons = raw_SQQ - 1.0
+        SQQ_area = 2.0 * phonons + 1.0
+    elif np.max(mtrap.ω_range) <= 0:
+        # negative-frequency (anti-Stokes) sideband integrates to n
+        phonons = raw_SQQ
+        SQQ_area = 2.0 * phonons + 1.0
     else:
-        q_variance = area
-        SQQ_area = q_variance / jn.zpf**2
+        # two-sided integral spans both ±Ω sidebands: ∫_{-∞}^∞ S_QQ dω/(2π) = 2n + 1
+        SQQ_area = raw_SQQ
+        phonons = 0.5 * (SQQ_area - 1.0)
 
-    phonons = 0.5 * (SQQ_area - 1)
+    q_variance = SQQ_area * jn.zpf**2
     temperature_via_phonons = phonons * ħΩ / kB
 
     equipartition_factor = jn.m * jn.Ω**2 / kB

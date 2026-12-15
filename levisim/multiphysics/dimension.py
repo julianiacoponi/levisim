@@ -1,5 +1,17 @@
 """
 One mechanical degree of freedom (Dimension) of a multi-particle cavity trap
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- C. Gonzalez-Ballestero, P. Maurer, D. Windey, L. Novotny, R. Reimann & O. Romero-Isart,
+  *Phys. Rev. A* **100**, 013805 (2019)
+- D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*
+  **122**, 123602 (2019) & *Science* **367**, 892 (2020)
+- A. Pontin, H. Fu, M. Toroš, T. S. Monteiro & P. F. Barker, *Phys. Rev. Research* **5**, 013013 (2023)
+- B. A. Stickler et al., *Phys. Rev. A* **94**, 033818 (2016); H. Rudolph, J. Schäfer, B. A. Stickler
+  & K. Hornberger, *Phys. Rev. A* **103**, 043514 (2021), Eq. (D5)
 """
 
 import numpy as np
@@ -198,16 +210,19 @@ class Dimension:
         # ------------------------------------------------------------------------------------------
         # Linear coupling of (x, y, z)-motion to the cavity light quadratures with tweezer phase included
         # [2π·Hz]
-        # the phase of G beyond Φjn_CS + φ that the dispersive coupling below adds (see φ_coupling)
+        # `tweezer_phase_sign_convention` (±1) applies ONLY to the tweezer phase φ (selecting
+        # G = g·exp(i·(Φjn_CS + sign·φ))), NOT to the fixed coherent-scattering quadrature phase
+        # Φjn_CS (0 for x, y; +π/2 for z).
+        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling)
         self.coupling_phase_offset = 0.0
-        if not self.φ and round(sign * Φjn_CS / (π/2)) * (π/2) == sign * Φjn_CS:
+        if not self.φ and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
             # NOTE: exact cos and sin of Φjn_CS = 0 or ±π/2, since np.cos(π/2) = 6.1e-17 would leave a
             # spurious amplitude-quadrature coupling of z (these are the values sympy gave, which was
             # used here before; it took about a second to import)
-            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(sign * Φjn_CS / (π/2))]
+            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2))]
             self.G = self.g * (cos_Φ + 1j * sin_Φ)
         else:
-            self.G = self.g * np.exp(sign * 1j * self.φ_coupling)
+            self.G = self.g * np.exp(1j * self.φ_coupling)
 
         # the dynamical coupling of the cavity's own standing-wave potential along the cavity axis
         # (MultiTrap(cavity_dispersive_coupling=True), see dispersive_light_mech_coupling): it adds to
@@ -221,10 +236,10 @@ class Dimension:
             if self.g != 0:
                 ratio = G_total / self.G
                 self.g = self.g * abs(ratio)
-                self.coupling_phase_offset = sign * float(np.angle(ratio))
+                self.coupling_phase_offset = float(np.angle(ratio))
             else:
                 self.g = abs(G_total)
-                self.coupling_phase_offset = sign * float(np.angle(G_total)) - float(Φjn_CS + self.φ)
+                self.coupling_phase_offset = float(np.angle(G_total)) - float(Φjn_CS + sign * self.φ)
             self.G = G_total
 
         # MultiTrap.from_nonlinear_equilibrium: the coupling of the linearisation at the equilibrium
@@ -233,7 +248,9 @@ class Dimension:
             G_eq = complex(equilibrium['G'][self.label])
             self.dispersive_G = 0.0
             self.g = abs(G_eq)
-            self.coupling_phase_offset = sign * float(np.angle(G_eq)) - float(Φjn_CS + self.φ) if G_eq != 0 else -float(Φjn_CS + self.φ)
+            self.coupling_phase_offset = (
+                float(np.angle(G_eq)) - float(Φjn_CS + sign * self.φ) if G_eq != 0 else -float(Φjn_CS + sign * self.φ)
+            )
             self.G = G_eq
 
         # NOTE: "+1" convention is what the majority of my code's derivation implies: G = g·exp(iφ)
@@ -271,9 +288,20 @@ class Dimension:
         Cp = 1 / ((Δ + self.Ω)**2 + (κ/2)**2)
         Cm = 1 / ((Δ - self.Ω)**2 + (κ/2)**2)
         self.cooling_rate = κ * np.abs(self.G)**2 * (Cp - Cm)
-        self.cooling_factor = self.Γ / (self.Γ + self.cooling_rate)
-        self.noise_phonons_with_cooling = self.noise_phonons_approx * self.cooling_factor
-        self.T_with_cooling = ħΩ * self.noise_phonons_with_cooling / kB
+        total_damping = self.Γ + self.cooling_rate
+        if total_damping > 0:
+            self.cooling_factor = self.Γ / total_damping
+            self.noise_phonons_with_cooling = self.noise_phonons_approx * self.cooling_factor
+            self.T_with_cooling = ħΩ * self.noise_phonons_with_cooling / kB
+        elif self.Γ == 0 and self.cooling_rate == 0:
+            self.cooling_factor = 1.0
+            self.noise_phonons_with_cooling = self.noise_phonons_approx
+            self.T_with_cooling = self.T
+        else:
+            # Blue-detuned anti-damping (Γ + Γ_opt <= 0): unstable, no cooled steady state
+            self.cooling_factor = np.inf
+            self.noise_phonons_with_cooling = np.inf
+            self.T_with_cooling = np.inf
 
         self.zpf = np.sqrt(ħ/2 / (self.m * self.Ω))
 
@@ -293,6 +321,7 @@ class Dimension:
         A string with information on the dimension
         """
         Φ_str = '' if not self.Φ else f'\n    (Φ{self.trap_index}/2π) = (x0/λ) = {self.Φ / (2*π):.5f}'
+        zpf_unit = 'rad' if self.is_libration else 'm'
         return (
             f'Dimension('
             f'\n    jn = label = {self.label}'
@@ -323,7 +352,7 @@ class Dimension:
             f'\n    gxz = {self.gxz / kHz:.5f} kHz'
             f'\n    gyz = {self.gyz / kHz:.5f} kHz'
             f'\n'
-            f'\n    {self.label}_zpf = {self.zpf:.5e} m'
+            f'\n    {self.label}_zpf = {self.zpf:.5e} {zpf_unit}'
             f'\n)'
         )
 
@@ -372,11 +401,12 @@ class Dimension:
 
         [rad]
         """
-        # `tweezer_phase_sign_convention` is applied once when forming G = g·exp(sign·i·φ_coupling)
-        # (and in `MultiTrap.coupling_phases`), so φ_coupling itself stays unsigned.
+        # Total phase θ of G = g·exp(iθ): `tweezer_phase_sign_convention` (±1) applies to the
+        # tweezer phase φ only, never to the fixed coherent-scattering quadrature phase Φjn_CS.
         Φjn_CS = self.linearised_coherent_scattering_coupling_phase
+        sign = self.multitrap.tweezer_phase_sign_convention
         # coupling_phase_offset: the phase the cavity's dispersive coupling adds (0 without it)
-        return float(Φjn_CS + self.φ + getattr(self, 'coupling_phase_offset', 0.0))
+        return float(Φjn_CS + sign * self.φ + getattr(self, 'coupling_phase_offset', 0.0))
 
     @property
     def dispersive_light_mech_coupling(self):
@@ -739,7 +769,7 @@ class Dimension:
 
     def U_2(self, ω):
         """
-        Alternative definition of U_dag
+        Alternative definition of U
         [complex]
         """
         return 1 + self.H_2(ω)

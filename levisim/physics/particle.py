@@ -9,6 +9,14 @@ arguments and numbers. The non-spherical shapes (Spheroid, Ellipsoid, Cylinder, 
 are in levisim.physics.shapes and `TabulatedParticle` in levisim.physics.tabulated. A particle has a
 orientation (a unit quaternion) that turns body-frame tensors into lab-frame ones; the rotational
 dynamics are in levisim.physics.rotation and levisim.simulation.rigid_body.
+
+References:
+
+- C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley,
+  1983), Ch. 5 §5.1–5.3 (quasi-static polarisability & Clausius-Mossotti).
+- B. T. Draine, *Astrophys. J.* **333**, 848 (1988); P. C. Chaumet & M. Nieto-Vesperinas,
+  *Opt. Lett.* **25**, 1065 (2000) (radiative-reaction dressing & optical theorem).
+- L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018) (gas damping).
 """
 
 from functools import cached_property

@@ -6,6 +6,14 @@ All three solve the linearised quantum Langevin equations dc/dt = A·c + c_in fo
 operators c = (a, a†, ..., bjn, bjn†, ...) by inverting (-iω·I - A) at each frequency. They take the
 positions (and, for the LAM, the light operators) by slicing c; the TNT LAM builds every spectrum at
 once as T·N·T†.
+
+References
+----------
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5
+- M. J. Collett & C. W. Gardiner, *Phys. Rev. A* **30**, 1386 (1984); C. W. Gardiner & M. J. Collett, *Phys. Rev. A* **31**, 3761 (1985)
+- A. A. Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Secs. II & V
+- M. Toroš & T. S. Monteiro, *Phys. Rev. Research* **2**, 023228 (2020), App. A
 """
 
 import numpy as np

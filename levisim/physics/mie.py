@@ -15,7 +15,8 @@ For larger spheres this module evaluates the exact Mie solution with the `miepyt
   (a₁ ≈ -i(2x³/3)(εr - 1)/(εr + 2) + ...). It is the polarisability that sets the gradient force on
   a sphere in a weakly focused beam as long as the higher multipoles (b₁, a₂, ...) are negligible.
 
-Conventions: Bohren and Huffman's coefficients with levisim's e^{-iωt} time dependence, so an
+Conventions: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
+(Wiley, 1983), Ch. 4 (Mie scattering by a sphere), with levisim's e^{-iωt} time dependence, so an
 absorbing material has Im εr > 0 and Im α > 0. miepython takes the refractive index as m = n - iκ,
 so the conjugate of levisim's index is passed. The sphere is in vacuum (or a dilute gas).
 

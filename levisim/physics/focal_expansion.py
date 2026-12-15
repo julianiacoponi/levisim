@@ -1,8 +1,9 @@
 """
 Second-order expansion of a tightly focused tweezer about its focus, for any linear polarisation
 
-FocussingOptics evaluates the Richards-Wolf focal field (Novotny & Hecht, Principles of
-Nano-Optics, §3.6) by quadrature at every point. Near the focus its three Bessel integrals
+FocussingOptics evaluates the Richards-Wolf focal field (B. Richards & E. Wolf, *Proc. R. Soc. A*
+**253**, 358–379 (1959); L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (2012), Ch. 3
+§3.5–3.6) by quadrature at every point. Near the focus its three Bessel integrals
 I00, I01, I02 have Taylor expansions whose coefficients are single θ-integrals ('moments')
 ⟨g⟩ = ∫₀^θmax f_w(θ)·cos^½θ·g(θ) dθ. For x-polarised input light, with Σ the field prefactor::
 
@@ -61,9 +62,9 @@ class FocalExpansion:
     Taylor coefficients of a FocussingOptics focal field about the focus
 
         - optics: a FocussingOptics instance (wavelength, NA, filling factor, apodisation)
-        - apodisation: 'levisim' uses FocussingOptics._fw as it stands; 'novotny' uses
-          exp(-sin²θ / (f0²·sin²θmax)) (Novotny & Hecht Eq. 3.52). The two differ by sinθmax in the
-          exponent, i.e. by an effective filling factor f0·sinθmax^½.
+        - apodisation: 'levisim' uses FocussingOptics._fw; 'novotny' evaluates
+          exp(-sin²θ / (f0²·sin²θmax)) (Novotny & Hecht Eq. 3.52) directly. Both give identical
+          weights and curvatures (kept for backward compatibility).
     """
     def __init__(self, optics, apodisation='levisim'):
         assert apodisation in ('levisim', 'novotny'), f'{apodisation=}'
