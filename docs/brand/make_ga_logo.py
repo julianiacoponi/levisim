@@ -269,7 +269,8 @@ def ident_svg(dark, period=7.0):
         kf('cur', [(0, 'opacity:1'), (1.5, 'opacity:1'), (2.0, 'opacity:0'), (6.45, 'opacity:0'), (6.99, 'opacity:1'), (T, 'opacity:1')]),
         kf('stage', [(0, 'opacity:1'), (6.0, 'opacity:1', 'inout'), (6.4, 'opacity:0'), (6.68, 'opacity:0'), (6.99, 'opacity:1'), (T, 'opacity:1')]),
     ]
-    a = lambda name: f'animation:{pid}-{name} {T}s linear infinite'
+    # 'both': a part that starts late (a, the third letter...) keeps its first keyframe until it starts
+    a = lambda name: f'animation:{pid}-{name} {T}s linear infinite both'
     gx_, gy_ = Gm['grow_c']
     css = '\n'.join(styles) + f'''
 #{pid} .lift {{ {a("lift")}; }} #{pid} .lift.l2 {{ animation-delay:0.08s; }} #{pid} .lift.l3 {{ animation-delay:0.16s; }}

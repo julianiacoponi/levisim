@@ -112,6 +112,6 @@ def test_g_wedge_a_logo_favicons_and_ident():
         pid = 'idd' if tone == 'dark' else 'idl'
         # levisim's letters lift away, the v turns round into the wedge, |g∧a> grows, g and a drop in; it loops
         for part in ('lift', 'turn', 'grow', 'drop', 'stage'):
-            assert f'@keyframes {pid}-{part} ' in ident and f'animation:{pid}-{part} 7.0s linear infinite' in ident
+            assert f'@keyframes {pid}-{part} ' in ident and f'animation:{pid}-{part} 7.0s linear infinite both' in ident
         assert ident.count('class="lift ') == 6 and ident.count('class="drop ') == 2
         assert (ROOT / 'docs' / '_static' / 'brand' / 'idents' / f'ga_ident_{tone}.gif').is_file()
