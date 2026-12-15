@@ -139,7 +139,7 @@ export function openTimetable(lab = '') {
       rect: { left: Math.max(12, Math.round((window.innerWidth - width) / 2)), top: 84, width, height },
     });
     const sheet = el('div', 'timetable-sheet');
-    sheet.append(el('p', 'timetable-kicker', 'levig∧a · levisim in'), el('h2', 'timetable-title', 'Geometric algebra'),
+    sheet.append(el('p', 'timetable-kicker', 'g∧a · levisim in'), el('h2', 'timetable-title', 'Geometric algebra'),
       el('p', 'timetable-sub', 'Ten seminars in room GA on levisim’s physics in geometric algebra, each with beautiful data visualisation: animated scenes, working-point maps and live plots. Each opens in a new tab.'));
     const list = el('ol', 'timetable-list');
     const mine = new Set(scenesFor(lab).map(s => s.id));

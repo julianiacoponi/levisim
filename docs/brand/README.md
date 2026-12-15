@@ -87,3 +87,14 @@ themselves are part of `levisim` and are covered by its licence.
 
 Colours: ink `#2a2d32` (`#eceef1` on dark grounds), laser red `#e8452c`, ket grey `#8a9098`
 (`#7d838b` on dark), anodised aluminium `#3b3f45` / `#55595f`, dark ground `#1d2024`.
+
+
+## The web labs and the geometric-algebra page
+
+- `make_lab_logos.py` draws `|levilabs⟩` (and the landing page's hover, `|levisim⟩` becoming
+  `|levilabs⟩`) and the labs' favicon; `--options DIR` draws every colour theme side by side.
+- `make_levibots_logo.py` draws `|levibots⟩`.
+- `make_ga_logo.py` draws `|g∧a⟩` for the geometric-algebra page: g and a in Newsreader italic
+  (`fonts/`, SIL Open Font Licence), the wedge levisim's own v turned round, in orange; the light
+  and dark favicons (the page links each for the browser's own mode); and the ident in which
+  `|levisim⟩` becomes `|g∧a⟩` (animated SVGs, and GIFs via `record_ga_ident.js`).

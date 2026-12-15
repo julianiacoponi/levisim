@@ -30,7 +30,7 @@ def _node(script):
 def test_lab_logos_and_favicons_are_drawn_from_levisims_own():
     for name in ('levilabs_logo_light.svg', 'levilabs_logo_dark.svg', 'levilabs_favicon.svg', 'levilabs_favicon.ico'):
         assert (STATIC / 'brand' / name).is_file(), name
-    for name in ('levigwedgea_logo_light.svg', 'levigwedgea_logo_dark.svg', 'levigwedgea_favicon.svg'):
+    for name in ('ga_logo_light.svg', 'ga_logo_dark.svg', 'ga_favicon_light.svg', 'ga_favicon_dark.svg', 'ga_favicon.ico'):
         assert (ROOT / 'docs' / 'ga' / 'brand' / name).is_file(), name
     labs = (STATIC / 'brand' / 'levilabs_logo_dark.svg').read_text(encoding='utf-8')
     # the theme in use: letters in a smooth spectrum, the cursor in its palette, and a bloom behind
@@ -40,11 +40,14 @@ def test_lab_logos_and_favicons_are_drawn_from_levisims_own():
     assert '<path id="cone" fill-opacity="1" d=' in labs and 'fill="url(#lv-word)"/>' in labs
     bots = (STATIC / 'brand' / 'levibots_logo_dark.svg').read_text(encoding='utf-8')
     assert 'url(#lv-cursor)' in bots and 'id="lv-bloom"' in bots and '#e8452c"/>' not in bots
-    ga = (ROOT / 'docs' / 'ga' / 'brand' / 'levigwedgea_logo_light.svg').read_text(encoding='utf-8')
-    # |levig∧a>: the wedge in its own orange gradient, the v's laser in orange, a bloom behind
-    assert 'id="wedge"' in ga and 'url(#lv-wedge)' in ga and 'id="lv-bloom"' in ga
+    ga = (ROOT / 'docs' / 'ga' / 'brand' / 'ga_logo_light.svg').read_text(encoding='utf-8')
+    # |g∧a>: the wedge is levisim's v turned half round, in an orange gradient, with a glow
+    assert 'rotate(180 ' in ga and 'url(#gal-w)' in ga and 'id="gal-glow"' in ga
     page = (ROOT / 'docs' / 'ga' / 'index.html').read_text(encoding='utf-8')
-    assert './brand/levigwedgea_logo_dark.svg' in page and './brand/levigwedgea_favicon.svg' in page
+    assert './brand/ga_logo_dark.svg' in page and './brand/ga_logo_light.svg' in page
+    # the favicon follows the browser's own light or dark mode
+    assert 'href="./brand/ga_favicon_light.svg" type="image/svg+xml" media="(prefers-color-scheme: light)"' in page
+    assert 'href="./brand/ga_favicon_dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)"' in page
 
 
 def test_levibots_button_stands_alone_and_the_labs_menu_wears_stickers():
