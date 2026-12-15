@@ -7,6 +7,12 @@ modes Q, Q† through the response sums D(0), D(±2) and the normalisation M_nor
 `AnalyticMixin.analytic_kernel`), and never invert an N×N matrix. They share the hybridised positions
 and differ only in which end of the input-output relations is solved first: ANALYTIC_INSIDE_CAVITY
 gives the intracavity light from the 𝔽 transduction functions, ANALYTIC_CAVITY_OUTPUT the output light.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 9 (*Arrays of Optomechanical Systems*)
+- J. Iacoponi, M. Rademacher & T. S. Monteiro, *Phys. Rev. Research* **8**, 033286 (2026)
+- A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Vijayan et al., *Nat. Nanotechnol.* **18**, 49 (2023)
 """
 
 import numpy as np
@@ -44,13 +50,13 @@ class AnalyticMixin:
         """
         Phase θjn of each dimension's complex light-mech coupling, Gjn = gjn·exp(iθjn)
 
-        θjn = sign · (Φjn_CS + φn), where Φjn_CS = 0 for x, y (amplitude quadrature) and π/2 for z
-        (phase quadrature), φn is the phase of the tweezer trapping bead n, and sign is
-        `tweezer_phase_sign_convention` (±1). Ordered as `self.labels`.
+        θjn = Φjn_CS + sign·φn + coupling_phase_offset, where Φjn_CS = 0 for x, y (amplitude
+        quadrature) and π/2 for z (phase quadrature), φn is the phase of the tweezer trapping
+        bead n, and sign is `tweezer_phase_sign_convention` (±1). Ordered as `self.labels`.
         [rad]
         """
         return np.array([
-            self.tweezer_phase_sign_convention * dim.φ_coupling
+            dim.φ_coupling
             for dim in self.dimensions.values()
         ])
 

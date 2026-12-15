@@ -1,5 +1,11 @@
 """
 Power-series expansion of the hybridisation matrix H = D⁻¹ in terms of the hybridisation functions
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 9 (*Arrays of Optomechanical Systems*)
+- J. Iacoponi, M. Rademacher & T. S. Monteiro, *Phys. Rev. Research* **8**, 033286 (2026)
+- A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Vijayan et al., *Nat. Nanotechnol.* **18**, 49 (2023)
 """
 
 import time

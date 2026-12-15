@@ -77,6 +77,18 @@ __all__ = [
 ]
 
 
+_NON_INTERACTIVE_BACKENDS = frozenset({'agg', 'cairo', 'pdf', 'pgf', 'ps', 'svg', 'template'})
+
+
+def _show_or_close(fig=None, show=True):
+    """Show the figure on interactive backends, otherwise close it without Agg warnings."""
+    backend = matplotlib.get_backend().lower()
+    if show and backend not in _NON_INTERACTIVE_BACKENDS:
+        plt.show()
+    else:
+        plt.close(fig if fig is not None else plt.gcf())
+
+
 def _require_cv2():
     """
     Raises a helpful error if OpenCV is not installed
@@ -213,12 +225,12 @@ def verify_equivalence_of_spectrum_calculation_methods(mtrap, spectrum_types, me
                                 ax.vlines([_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, label=r'All $\Omega_j$', color=black, alpha=0.1, ls='--')
                                 ax.vlines([-_.Ω / kHz for _ in mtrap.dimensions.values()], *ylims, color=black, alpha=0.1, ls='--')
                                 dim = mtrap.dimensions[mtrap.labels[ii]]
-                                ax.vlines(dim.Ω / kHz, *ylims, label=dim.Ωj_str, color=RGB_red, alpha=0.5, ls='--', lw=1.25)
+                                ax.vlines(dim.Ω / kHz, *ylims, label=rf'${dim.latex_Ω}$', color=RGB_red, alpha=0.5, ls='--', lw=1.25)
                                 ax.plot(mtrap.ω_range / kHz, vals[:, ii], color=colours_50[ii])
                                 ax.set_yscale(yscale)
                                 ax.legend(loc='upper right')
                                 ax.grid(alpha=0.1)
-                            plt.show()
+                            _show_or_close(fig, show=kwargs.get('show', False))
 
                 all_values_dict[spectrum_type][repr(method)] = vals
 
@@ -1149,7 +1161,7 @@ def visualise_relative_difference_of_two_arrays(
         # np.finfo(float).eps = 2.220446049250313e-16
         ax.axhline(np.finfo(float).eps, lw=3, ls='-', color=RGB_magenta, label=f'{np.finfo(float).eps=:.2e}', alpha=0.5)
         ax.legend(**legend_kwargs)
-    plt.show()
+    _show_or_close(fig, show=kwargs.get('show', True))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1187,7 +1199,7 @@ def plot_pass_fail_matrix(matrix, names, **kwargs):
     ax.set_title(kwargs.get('pass_fail_matrix_title', ''))
     ax.spines[['top', 'bottom', 'left', 'right']].set_visible(False)
     ax.tick_params(top=False, bottom=False, left=False, right=False)
-    plt.show()
+    _show_or_close(fig, show=kwargs.get('show', True))
 
 
 def plot_mean_abs_relative_diffs_matrix(matrix, names, **kwargs):
@@ -1207,7 +1219,8 @@ def plot_mean_abs_relative_diffs_matrix(matrix, names, **kwargs):
     upper_triangle_mask = np.triu(np.ones_like(matrix, dtype=bool))
     matrix = np.ma.array(matrix, mask=upper_triangle_mask)
 
-    vals = np.log10(np.abs(matrix))
+    with np.errstate(divide='ignore'):
+        vals = np.ma.log10(np.abs(matrix))
     # np.finfo(float).precision = 16
     im = ax.imshow(vals, vmin=-17, vmax=-3)
 
@@ -1227,7 +1240,7 @@ def plot_mean_abs_relative_diffs_matrix(matrix, names, **kwargs):
     ax.set_title(f'{title}\n' + r'$\mathrm{log}_{10}($mean of absolute relative difference$)$')
     ax.spines[['top', 'bottom', 'left', 'right']].set_visible(False)
     ax.tick_params(top=False, bottom=False, left=False, right=False)
-    plt.show()
+    _show_or_close(fig, show=kwargs.get('show', True))
 
 
 # --------------------------------------------------------------------------------------------------
@@ -1263,20 +1276,30 @@ def calculate_temperature_from_position_PSD(mtrap, vals, ii, label, zpf_scaled=T
 
         - phonons
         - variance
+
+    Accounts for the Stokes/anti-Stokes asymmetry of MultiTrap's unsymmetrized quantum PSD:
+    ∫_0^∞ S_QQ dω/(2π) = n + 1, ∫_{-∞}^0 S_QQ dω/(2π) = n, ∫_{-∞}^∞ S_QQ dω/(2π) = 2n + 1.
     """
     jn = mtrap.dimensions[label]
     ħΩ = ħ * jn.Ω
 
-    sidedness_factor = 2.0 if np.min(mtrap.ω_range) >= 0 else 1.0
-    area = sidedness_factor * np.trapezoid(vals[:, ii], mtrap.ω_range / Hz)
-    if zpf_scaled:
-        SQQ_area = area
-        q_variance = SQQ_area * jn.zpf**2
-    else:
-        q_variance = area
-        SQQ_area = q_variance / jn.zpf**2
+    raw_area = np.trapezoid(vals[:, ii], mtrap.ω_range / Hz)
+    raw_SQQ = raw_area if zpf_scaled else raw_area / jn.zpf**2
 
-    njn = 0.5 * (SQQ_area - 1)
+    if np.min(mtrap.ω_range) >= 0:
+        # positive-frequency (Stokes) sideband integrates to n + 1, not (2n + 1)/2
+        njn = raw_SQQ - 1.0
+        SQQ_area = 2.0 * njn + 1.0
+    elif np.max(mtrap.ω_range) <= 0:
+        # negative-frequency (anti-Stokes) sideband integrates to n
+        njn = raw_SQQ
+        SQQ_area = 2.0 * njn + 1.0
+    else:
+        # two-sided integral spans both ±Ω sidebands: ∫_{-∞}^∞ S_QQ dω/(2π) = 2n + 1
+        SQQ_area = raw_SQQ
+        njn = 0.5 * (SQQ_area - 1.0)
+
+    q_variance = SQQ_area * jn.zpf**2
     T_via_phonons = njn * ħΩ / kB
 
     eqp_f = jn.m * jn.Ω**2 / kB

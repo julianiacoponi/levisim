@@ -47,6 +47,14 @@ Lyapunov equation): with Φ = 𝒯exp∫A and W the noise accumulated over one p
 
 which is a discrete Lyapunov equation. NOTE: the trap frequencies Ω_j are taken from the
 MultiTrap as given. Keep Σ_k c_k² = 1 (total tweezer power fixed) for this to be consistent.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 4–5
+- A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 6–7
+- M. J. Woolley & A. A. Clerk, *Phys. Rev. A* **89**, 063805 (2014)
+- C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
+- A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
 import math
 import itertools

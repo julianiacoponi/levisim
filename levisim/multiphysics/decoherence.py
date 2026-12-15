@@ -30,6 +30,16 @@ where levisim's linear Gaussian model applies. The blackbody rates are those of 
 valid for spheres much smaller than the thermal wavelength, R·kB·T/(ħc) ≪ 1 (ħc/kB·T = 0.57 mm at
 4 K, 7.6 μm at 300 K); above 0.1 `decoherence_budget` logs a WARNING and lists the modes in
 `DecoherenceBudget.warnings`, since the R⁶ scattering term then grossly overestimates the rate.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 3 & 10
+- C. Gonzalez-Ballestero et al., *Science* **374**, eabg3027 (2021)
+- O. Romero-Isart, *Phys. Rev. A* **84**, 052121 (2011), Eqs. (28)–(29) & Table III
+- M. Brownnutt, M. Kumph, P. Rabl & R. Blatt, *Rev. Mod. Phys.* **87**, 1419 (2015), Eq. (10)
+- P. S. Epstein, *Phys. Rev.* **23**, 710 (1924); A. Cavalleri et al., *Phys. Lett. A* **374**, 3365 (2010)
+- C. Gonzalez-Ballestero et al., *Phys. Rev. A* **100**, 013805 (2019), Eq. (B33)
+- J. Piotrowski et al., *Nat. Phys.* **19**, 1009 (2023), Eq. (4)
 """
 
 import math
@@ -63,7 +73,11 @@ def blackbody_localisation_parameters(R, T_environment, T_internal=None, ε_bb=D
     Localisation parameters (Λ_sc, Λ_e, Λ_a) of a dielectric sphere of radius R by blackbody
     radiation: scattering of and absorption from the environment at T_environment, and emission at
     the particle's internal temperature T_internal (default T_environment); Romero-Isart, Phys. Rev.
-    A 84, 052121 (2011), Eqs. (28)-(29)
+    A 84, 052121 (2011), Eqs. (28)-(29).
+
+    Note: ``Λ_sc`` follows Romero-Isart (2011) Eq. (28) literally with ``Re[(ε_bb - 1)/(ε_bb + 2)]²``;
+    exact Rayleigh scattering cross-sections use ``|(ε_bb - 1)/(ε_bb + 2)|²`` (a ~12.5% difference for
+    ``ε_bb = 2.1 + 0.57j``, negligible where absorption/emission dominate in the dipole limit).
     [1/(m²·s) each]
     """
     T_internal = T_environment if T_internal is None else T_internal
@@ -157,8 +171,10 @@ def decoherence_budget(mtrap, T_environment=None, T_internal=None, ε_bb=DEFAULT
 
     Each rate uses the mode's frequency `Dimension.Ω` (with any static shifts) and its x_zpf. The
     photon recoil is reported whether or not the MultiTrap includes it in its noise
-    (`DecoherenceBudget.included` lists those that are). Mechanisms, formulas and sources are in
-    the module docstring.
+    (`DecoherenceBudget.included` lists those that are). For librational modes (`'α'`, `'β'`, `'γ'`),
+    rotational gas damping and `Trap.libration_recoil_heating_rates` are used; the translational
+    blackbody-localisation and point-charge electric-field-noise formulas are omitted (reported as 0).
+    Mechanisms, formulas and sources are in the module docstring.
     [DecoherenceBudget of phonons/s]
     """
     if mtrap.toy_params:
@@ -175,23 +191,37 @@ def decoherence_budget(mtrap, T_environment=None, T_internal=None, ε_bb=DEFAULT
         R = getattr(particle, 'r', None)
         rates = dict.fromkeys(MECHANISMS, 0.0)
         rates['gas'] = dim.Γ * dim.noise_phonons_exact
-        try:
-            rates['photon_recoil'] = trap.photon_recoil_heating_rates[dim.axis] * trap.Ωj[dim.axis] / dim.Ω
-        except ValueError:  # a trap without an optical element scatters no tweezer light
-            rates['photon_recoil'] = 0.0
-        if R is not None:
-            size_parameter = R * kB * max(T_environment, T_environment if T_i is None else T_i) / (ħ * c)
-            if size_parameter > 0.1:
-                warnings.append(
-                    f'{label}: R·kB·T/(ħc) = {size_parameter:.3g} > 0.1, outside the dipole limit of the blackbody rates'
-                )
-            Λ_sc, Λ_e, Λ_a = blackbody_localisation_parameters(R, T_environment, T_i, ε_bb)
-            rates['blackbody_scattering'] = localisation_heating_rate(Λ_sc, dim.m, dim.Ω)
-            rates['blackbody_emission'] = localisation_heating_rate(Λ_e, dim.m, dim.Ω)
-            rates['blackbody_absorption'] = localisation_heating_rate(Λ_a, dim.m, dim.Ω)
-        S_E = electric_field_noise.get(n, 0.0) if isinstance(electric_field_noise, dict) else electric_field_noise
-        if S_E and particle.q:
-            rates['electric_field_noise'] = electric_field_noise_heating_rate(particle.q, S_E, dim.m, dim.Ω)
+        if dim.is_libration:
+            from levisim.physics.rotation import LIBRATION_AXIS_INDEX
+            try:
+                Γ_rec = trap.libration_recoil_heating_rates[dim.axis]
+                Ω_bare = trap.Ωθ[dim.axis]
+                if Ω_bare > 0 and dim.Ω != Ω_bare:
+                    Γ_rec = Γ_rec * Ω_bare / dim.Ω
+                elif not Ω_bare > 0:
+                    S = np.diag(trap.torque_noise_psd)[LIBRATION_AXIS_INDEX[dim.axis]]
+                    Γ_rec = S / (2 * dim.m * ħ * dim.Ω)
+                rates['photon_recoil'] = float(Γ_rec)
+            except ValueError:  # a trap without an optical element scatters no tweezer light
+                rates['photon_recoil'] = 0.0
+        else:
+            try:
+                rates['photon_recoil'] = trap.photon_recoil_heating_rates[dim.axis] * trap.Ωj[dim.axis] / dim.Ω
+            except ValueError:  # a trap without an optical element scatters no tweezer light
+                rates['photon_recoil'] = 0.0
+            if R is not None:
+                size_parameter = R * kB * max(T_environment, T_environment if T_i is None else T_i) / (ħ * c)
+                if size_parameter > 0.1:
+                    warnings.append(
+                        f'{label}: R·kB·T/(ħc) = {size_parameter:.3g} > 0.1, outside the dipole limit of the blackbody rates'
+                    )
+                Λ_sc, Λ_e, Λ_a = blackbody_localisation_parameters(R, T_environment, T_i, ε_bb)
+                rates['blackbody_scattering'] = localisation_heating_rate(Λ_sc, dim.m, dim.Ω)
+                rates['blackbody_emission'] = localisation_heating_rate(Λ_e, dim.m, dim.Ω)
+                rates['blackbody_absorption'] = localisation_heating_rate(Λ_a, dim.m, dim.Ω)
+            S_E = electric_field_noise.get(n, 0.0) if isinstance(electric_field_noise, dict) else electric_field_noise
+            if S_E and particle.q:
+                rates['electric_field_noise'] = electric_field_noise_heating_rate(particle.q, S_E, dim.m, dim.Ω)
         rates['total'] = sum(rates[name] for name in MECHANISMS)
         budget[label] = rates
     budget.warnings = tuple(warnings)
