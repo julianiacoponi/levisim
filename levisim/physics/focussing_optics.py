@@ -1,5 +1,13 @@
 """
 The Richards-Wolf focal field of a strongly focussed Gaussian beam (FocussingOptics)
+
+References:
+
+- B. Richards & E. Wolf, *Proc. R. Soc. A* **253**, 358–379 (1959) (vectorial diffraction).
+- L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
+  Ch. 3 §3.5–3.6 (focusing & focal fields) and Ch. 14 §14.1–14.3 (optical dipole forces).
+- P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
+  S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & dipole forces).
 """
 
 import numpy as np
@@ -184,7 +192,7 @@ class FocussingOptics:
             f'\n        θ_max = sin⁻¹(NA/n) = {self.θ_max / degrees:.2f}°'
             f'\n        aperture radius, a = f sin(θ_max) = {self.aperture_radius / mm:.3f} mm'
             f'\n        filling factor, f0 = w0/a = {self.f0:.3f}'
-            f'\n        Fresnel number, F = a²/fλ = {self.Fresnel_number:.3f}'
+            f'\n        Fresnel number, F = a²/(f·λ/n) = {self.Fresnel_number:.3f}'
             f'\n        Σ = {self.Σ / (Volt / μm):.3e} V/m'
             f'\n        Σ / Z_imp = {self.Σ / self.Z_impedance:.3e} A/m'
             f'\n)'
@@ -284,10 +292,10 @@ class FocussingOptics:
     @cached_property
     def Fresnel_number(self):
         """
-        Fresnel number of focussing lens for the given wavelength of incoming laser light
+        Fresnel number of focussing lens in the surrounding medium, a² / (f · λ/n)
         [·]
         """
-        return self.aperture_radius**2 / (self.focal_length * self.λ)
+        return self.aperture_radius**2 / (self.focal_length * (self.λ / self.n))
 
     @cached_property
     def Σ(self):
@@ -472,7 +480,7 @@ class FocussingOptics:
 
     def _I_focus(self, x, y, z, t=0.0):
         """
-        Time-averaged intensity of the focussed electric field, ½ (n/μr) ε0 c |E0|²
+        Time-averaged intensity of the focussed electric field, ½ (n/μr) ε0 c ``|E0|²``
         [W/m²]
         """
         E0_sq = (
@@ -578,8 +586,9 @@ class FocussingOptics:
 
     def _resolve_polarisability(self, α=None, particle=None):
         """
-        Resolve effective complex polarisability α_eff [Fm²] from an explicit α, a Bead/Particle,
-        or a default Bead at this optics' wavelength.
+        Resolve effective complex polarisability α_eff [Fm²] along the beam polarisation (lab x)
+        from an explicit α, a Bead/Particle (evaluated at this optics' vacuum wavelength λ with
+        medium radiative reaction k³ / (6π ε0 n²)), or a default Bead at this optics' wavelength.
         """
         if α is not None and particle is not None:
             raise ValueError('Pass either α or particle, not both')
@@ -588,8 +597,15 @@ class FocussingOptics:
         if particle is None:
             from levisim.physics.bead import Bead
             particle = Bead(λ=self.λ)
+        if np.isclose(self.n, 1.0, rtol=0.0, atol=1e-15) and hasattr(particle, 'effective_polarisability_along'):
+            return particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), self.k)
+        rr_factor = self.k**3 / (6 * π * ε0 * self.n**2)
+        if hasattr(particle, 'lab_polarisability_tensor'):
+            α_lab = np.asarray(particle.lab_polarisability_tensor(self.λ, radiation_reaction=False))
+            α_eff_lab = α_lab @ np.linalg.inv(np.eye(3) - 1j * rr_factor * α_lab)
+            return complex(α_eff_lab[0, 0])
         α0 = particle.α
-        return α0 / (1 - 1j * (self.k**3 / (6 * π * ε0)) * α0)
+        return α0 / (1 - 1j * rr_factor * α0)
 
     def F_gradient(self, I, *varargs, α=None, particle=None):
         """
@@ -608,15 +624,16 @@ class FocussingOptics:
 
     def F_scattering(self, S, α=None, particle=None):
         """
-        Scattering force due to radiation pressure of the focussed electric field on a nanosphere
-        with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`).
-        If a real static polarisability `α` is passed, radiation reaction is applied to obtain
-        α_eff = α / (1 - i k³ α / (6π ε0)).
+        Scattering (extinction / radiation-pressure) force of the focussed electric field on a
+        dipole with effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`),
+        in a medium of refractive index n: σ_ext = k Im(α_eff) / (ε0 n²), F = (n σ_ext / c) S.
+        If a real static polarisability `α` is passed, medium radiation reaction is applied to obtain
+        α_eff = α / (1 - i k³ α / (6π ε0 n²)).
         [N]
         """
         α_val = self._resolve_polarisability(α=α, particle=particle)
         if not np.iscomplexobj(α_val):
-            α_val = α_val / (1 - 1j * (self.k**3 / (6 * π * ε0)) * α_val)
+            α_val = α_val / (1 - 1j * (self.k**3 / (6 * π * ε0 * self.n**2)) * α_val)
         Im_α = np.imag(α_val)
-        σ_scattering = self.k * Im_α / ε0
-        return (σ_scattering / c) * S
+        σ_ext = self.k * Im_α / (ε0 * self.n**2)
+        return (self.n * σ_ext / c) * S

@@ -7,9 +7,10 @@ web labs), with a zero-dependency Python `ctypes` interface and a unified CLI:
    - 3D elliptical Gaussian optical tweezer potential (or harmonic frequency override), gas +
      cold-feedback damping, optional axial photon-recoil radiation pressure, and arbitrary additive
      white noise channels (thermal + directed force).
-   - Both `levisim` stochastic integrators: **Kasdin RK4** (`vector_4`) and **Heun / improved
-     Euler** (`vector_2`), with either a fast built-in `xoshiro256` + Marsaglia polar Gaussian PRNG
-     or externally supplied normal variates for bit-for-bit verification against NumPy/Numba.
+   - All three `levisim` stochastic integrators: **Kasdin RK4** (`vector_4`), **Heun / improved
+     Euler** (`vector_2`), and symplectic **BAOAB** (`baoab`), with either a fast built-in
+     `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG or externally supplied
+     normal variates for bit-for-bit verification against NumPy/Numba.
 2. **Analytic multi-particle coherent-scattering cavity QLT spectra** (`src/cavity_spectra.f90`):
    - **Linear Amplifier Model (LAM)** solving $(-i\omega I - A) C = \operatorname{diag}(\sqrt{\gamma})$
      via LAPACK `ZGESV` for arbitrary $N$ traps, arbitrary tweezer phases $\phi_n$, and
@@ -47,8 +48,8 @@ make LDFLAGS="-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib" LDLIBS="-llapack
 # Analytic 8x2 cavity reference comb (presets: pairs, equal, random; methods: lam, hybrid)
 ./build/bin/levisim-fortran cavity pairs --method hybrid --out build/out
 
-# Free-space 3D Gaussian tweezer stochastic simulation (methods: rk4, heun)
-./build/bin/levisim-fortran free-space --steps 100000 --dt-us 0.2 --method rk4 --seed 2026
+# Free-space 3D Gaussian tweezer stochastic simulation (methods: rk4, heun, baoab)
+./build/bin/levisim-fortran free-space --steps 100000 --dt-us 0.2 --method baoab --seed 2026
 ```
 
 ## Python Bindings (`ctypes`)
@@ -89,8 +90,8 @@ RK4/Heun and multi-particle cavity QLT spectra.
 | Path | Purpose |
 |---|---|
 | `src/constants.f90` | Double-precision (`real64`) constants, units, and Kasdin RK4 coefficients |
-| `src/rng.f90` | Re-entrant bitwise `xoshiro256` + Marsaglia polar Gaussian PRNG |
-| `src/free_space.f90` | 3D Gaussian/harmonic tweezer drift, Kasdin RK4, and Heun integrators |
+| `src/rng.f90` | Re-entrant `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG |
+| `src/free_space.f90` | 3D Gaussian/harmonic tweezer drift, Kasdin RK4, Heun, and symplectic BAOAB integrators |
 | `src/cavity_spectra.f90` | Arbitrary-dimension cavity LAM, Numerical Hybridisation, and `ZGEEV` eigenvalues |
 | `src/cavity_presets.f90` | `pairs`/`equal`/`random` 8×2 combs and physical coherent-scattering builder |
 | `src/c_api.f90` | Standard Fortran 2003 `iso_c_binding` C ABI for zero-copy NumPy arrays |

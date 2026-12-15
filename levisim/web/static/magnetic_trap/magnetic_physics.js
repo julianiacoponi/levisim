@@ -31,9 +31,12 @@ export const MM = 1e-3;
 export const UM = 1e-6;
 export const MBAR = 100.0;
 
+// Aligned with levisim/physics/materials.py (PYROLYTIC_GRAPHITE, BISMUTH, DIAMOND, FUSED_SILICA).
+// For isotropic sphere modelling, pyrolytic graphite uses its c-axis susceptibility (-450e-6) and
+// in-plane conductivity (2.0e5 S/m, upper bound per materials.py); diamond uses -2.2e-5 (Hsu 2016).
 export const DIAMAGNETIC_MATERIALS = {
-  graphite: { name: 'Pyrolytic Graphite', rho: 2260.0, chi_m: -4.5e-4, sigma: 2.5e5 },
-  bismuth:  { name: 'Bismuth',            rho: 9780.0, chi_m: -1.66e-4, sigma: 8.6e5 },
+  graphite: { name: 'Pyrolytic Graphite', rho: 2200.0, chi_m: -4.5e-4, sigma: 2.0e5 },
+  bismuth:  { name: 'Bismuth',            rho: 9747.0, chi_m: -1.70e-4, sigma: 8.7e5 },
   diamond:  { name: 'Diamond',            rho: 3515.0, chi_m: -2.2e-5, sigma: 0.0 },
   silica:   { name: 'Fused Silica',       rho: 2201.0, chi_m: -1.128e-5, sigma: 0.0 },
 };
@@ -190,19 +193,24 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   if (!multipole) {
     // Axisymmetric quadrupole: B = (bp*x, -2*bp*y, bp*z + B0)
     // U(x,y,z) = (V |chi_eff| / 2 mu0) * (bp^2 x^2 + 4 bp^2 y^2 + (bp z + B0)^2) + m g y
+    // Equilibrium is shifted by B0 to r_eq = (0, -m g / ky, -B0 / bp), where B_z = 0.
     // Stiffness: kx = kz = (V |chi_eff| / mu0) bp^2,  ky = 4 (V |chi_eff| / mu0) bp^2
     kx = (V * absChi / MU0) * bp * bp;
     ky = 4.0 * kx;
     kz = kx;
     yEq = -(m * gAcc) / ky; // negative = sagging downward below magnetic null
-    levMargin = gAcc > 0 ? (ky * dGap) / (m * gAcc) : 999.0;
     isLevitated = Math.abs(yEq) < dGap;
-    const clearance = Math.max(0.0, dGap - Math.abs(yEq));
-    trapDepthJ = isLevitated ? 0.5 * ky * clearance * clearance : 0.0;
+    // Matches magnetic_trap_report: scan ±dGap around y_eq when levitated, or [-dGap, 0] when dropped
+    levMargin = gAcc > 0
+      ? (isLevitated ? 1.0 + (ky * dGap) / (m * gAcc) : (ky * dGap) / (m * gAcc))
+      : 999.0;
+    // 6-ray escape barrier from r_eq out to ±dGap along ±x, ±y, ±z (minimum is along horizontal x/z)
+    trapDepthJ = isLevitated ? 0.5 * Math.min(kx, ky, kz) * dGap * dGap : 0.0;
     gradEq = 2.0 * bp;
-    BEq = Math.hypot(2.0 * bp * yEq, p.B0_T);
+    // On the vertical line through equilibrium (0, y, z_eq = -B0 / bp), B_z = 0 so |B| = |2 bp y|
+    BEq = Math.abs(2.0 * bp * yEq);
     potentialOf = (y) => 0.5 * ky * y * y + m * gAcc * y;
-    fieldOf = (y) => Math.hypot(2.0 * bp * y, p.B0_T);
+    fieldOf = (y) => Math.abs(2.0 * bp * y);
   } else {
     // Three multipoles about the trap centre, reference radius r0 = dGap. The sliders set the
     // quadrupole gradient at the field zero and r0; the hexapole and octupole keep their ratio to it.
@@ -265,8 +273,8 @@ export function computeMagneticSpectraJS(rawParams = {}) {
       let lowest = Infinity;
       for (const [ex, ey, ez] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
         let barrier = 0.0;
-        for (let i = 1; i <= 64; i++) {
-          const s = i / 64;
+        for (let i = 1; i <= 399; i++) {
+          const s = i / 399;
           const U = c * field.B2.at(ex * s, uy + ey * s, ez * s) + weight * (yEq + ey * s * dGap);
           if (U - U0 > barrier) barrier = U - U0;
         }
@@ -282,22 +290,26 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   const wz = kz > 0 ? Math.sqrt(kz / m) : 0.0;
 
   // Epstein gas damping + Eddy-current damping for conducting diamagnets
+  // EddyCurrentDamping: Gamma = sigma r^2 J^T J / (10 rho) (Xiong et al. 2025 Eq. 4)
   const Pgas = p.pressure_mbar * MBAR;
   const Tgas = p.temperature_K;
-  const vth = 500.0;
+  const vth = Math.sqrt((8.0 * KB * Tgas) / (PI * M_AIR));
   const GammaGas = (1.0 + PI / 8.0) * (1.0 / (rho * r)) * ((M_AIR * vth * Pgas) / (KB * Tgas));
-  const eddyFactor = p.eddy_damping && mat.sigma > 0 ? (mat.sigma * r * r) / (5.0 * rho) : 0.0;
+  const eddyFactor = p.eddy_damping && mat.sigma > 0 ? (mat.sigma * r * r) / (10.0 * rho) : 0.0;
   const gradX = multipole ? gradEq : bp;
   const gradY = multipole ? gradEq : 2.0 * bp;
   const GammaEddyX = eddyFactor * gradX * gradX;
   const GammaEddyY = eddyFactor * gradY * gradY;
   const GammaEddyZ = multipole ? 0.0 : GammaEddyX;
 
-  // The plotted lines are never narrower than 0.05 Hz (in ultra-high vacuum the true width is far
-  // below anything a screen can show); the gas damping itself is reported in the telemetry.
-  const Gx = Math.max(GammaGas + GammaEddyX, 0.05 * HZ);
-  const Gy = Math.max(GammaGas + GammaEddyY, 0.05 * HZ);
-  const Gz = Math.max(GammaGas + GammaEddyZ, 0.05 * HZ);
+  // Physical total damping sets the thermal force PSD (fluctuation-dissipation); the 0.05 Hz display
+  // floor broadens only the plotted susceptibility width so UHV lines remain visible without inflating Sth.
+  const GxPhys = GammaGas + GammaEddyX;
+  const GyPhys = GammaGas + GammaEddyY;
+  const GzPhys = GammaGas + GammaEddyZ;
+  const Gx = Math.max(GxPhys, 0.05 * HZ);
+  const Gy = Math.max(GyPhys, 0.05 * HZ);
+  const Gz = Math.max(GzPhys, 0.05 * HZ);
 
   // Motional one-sided PSDs: from well below the lowest resonance to well above the highest
   const fxHz = wx / HZ, fyHz = wy / HZ, fzHz = wz / HZ;
@@ -314,9 +326,9 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   const Szz = new Array(N);
   const floor = 1e-24;
 
-  const SthX = 4.0 * m * KB * Tgas * Gx;
-  const SthY = 4.0 * m * KB * Tgas * Gy;
-  const SthZ = 4.0 * m * KB * Tgas * Gz;
+  const SthX = 4.0 * m * KB * Tgas * GxPhys;
+  const SthY = 4.0 * m * KB * Tgas * GyPhys;
+  const SthZ = 4.0 * m * KB * Tgas * GzPhys;
 
   for (let i = 0; i < N; i++) {
     const w = f_Hz[i] * HZ;

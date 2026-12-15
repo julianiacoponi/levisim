@@ -19,6 +19,18 @@ Gaussian state (Simon, PRL 84, 2726 (2000)), so E_N > 0 if and only if the state
 The other quantities here (Duan and Hillery-Zubairy witnesses, mutual information, discord,
 purity) are provided because they are often used in its place, and docs/two_tone_entanglement
 shows where each of them gives the wrong answer for levitated-particle states.
+
+References
+----------
+- A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 3 (*Gaussian States*)
+  & Ch. 7 (*Entanglement of CV Systems*)
+- C. Weedbrook et al., *Rev. Mod. Phys.* **84**, 621 (2012)
+- R. Simon, *Phys. Rev. Lett.* **84**, 2726 (2000)
+- G. Vidal & R. F. Werner, *Phys. Rev. A* **65**, 032314 (2002); M. B. Plenio, *Phys. Rev. Lett.*
+  **95**, 090503 (2005)
+- L.-M. Duan, G. Giedke, J. I. Cirac & P. Zoller, *Phys. Rev. Lett.* **84**, 2722 (2000)
+- M. Hillery & M. S. Zubairy, *Phys. Rev. Lett.* **96**, 050503 (2006)
+- G. Adesso & A. Datta, *Phys. Rev. Lett.* **105**, 030501 (2010)
 """
 import numpy as np
 
@@ -76,12 +88,22 @@ def symplectic_eigenvalues(V):
     """
     The symplectic eigenvalues ν_k of a covariance matrix, sorted in ascending order
 
-    They are the moduli of the eigenvalues of iΩV, which come in pairs ±ν_k. A physical state
-    has every ν_k ≥ 1, with equality for every mode only if the state is pure.
+    They are the moduli of the eigenvalues of iΩV, which come in pairs ±ν_k. For positive-definite
+    symmetric V, the Hermitian similarity i LᵀΩL (with V = L Lᵀ) yields the exact spectrum via
+    `eigvalsh`. A physical state has every ν_k ≥ 1, with equality for every mode only if pure.
     """
     num_modes = _modes_of(V)
-    eigenvalues = np.linalg.eigvals(1j * symplectic_form(num_modes) @ np.asarray(V, dtype=float))
-    return np.sort(np.abs(eigenvalues))[::2]
+    V = np.asarray(V, dtype=float)
+    diag = np.diag(V)
+    if np.array_equal(V, np.diag(diag)):
+        return np.sort(np.sqrt(np.abs(diag[0::2] * diag[1::2])))
+    Ω = symplectic_form(num_modes)
+    try:
+        L = np.linalg.cholesky(0.5 * (V + V.T))
+        return np.linalg.eigvalsh(1j * (L.T @ Ω @ L))[num_modes:]
+    except np.linalg.LinAlgError:
+        eigenvalues = np.linalg.eigvals(1j * Ω @ V)
+        return np.sort(np.abs(eigenvalues))[::2]
 
 
 def is_physical(V, tolerance=1e-9):
@@ -377,16 +399,28 @@ def rotate_transverse_axes(V, Ω1, Ω2, φ):
 
     Mode 1 and mode 2 must be the motions of ONE particle along orthogonal principal axes with
     frequencies Ω1 and Ω2. Positions and momenta are rotated together (a point transformation),
-    and each new axis is renormalised; local renormalisation does not change entanglement.
+    and each new axis is renormalised to its rotated trap frequency
+    ``Ω1' = √(Ω1² cos²φ + Ω2² sin²φ)``, ``Ω2' = √(Ω1² sin²φ + Ω2² cos²φ)`` via ``S_new⁻¹``;
+    local renormalisation is symplectic and does not change entanglement, while keeping the
+    output well-conditioned and restoring ``rotate_transverse_axes(V, Ω1, Ω2, 0) == V``.
 
     Because the two zero-point widths differ when Ω1 ≠ Ω2, the trap's product ground state looks
     entangled along rotated axes - exactly E_N = ½|ln(Ω1/Ω2)| at 45° - so 'x-y entanglement' is
     only meaningful for a stated partition, normally the principal axes.
     """
-    S = np.diag([1/np.sqrt(2*Ω1), np.sqrt(Ω1/2), 1/np.sqrt(2*Ω2), np.sqrt(Ω2/2)])
     c, s = np.cos(φ), np.sin(φ)
-    R = np.array([[c, 0, s, 0], [0, c, 0, s], [-s, 0, c, 0], [0, -s, 0, c]])
-    return R @ (2 * S @ np.asarray(V, dtype=float) @ S.T) @ R.T
+    Ω1_new = np.hypot(Ω1 * c, Ω2 * s)
+    Ω2_new = np.hypot(Ω1 * s, Ω2 * c)
+    # Build M = S_new^{-1} @ R @ S directly from frequency ratios so that φ = 0 is bit-exact I_4
+    r11, r12 = np.sqrt(Ω1_new / Ω1), np.sqrt(Ω1_new / Ω2)
+    r21, r22 = np.sqrt(Ω2_new / Ω1), np.sqrt(Ω2_new / Ω2)
+    M = np.array([
+        [c * r11, 0.0, s * r12, 0.0],
+        [0.0, c / r11, 0.0, s / r12],
+        [-s * r21, 0.0, c * r22, 0.0],
+        [0.0, -s / r21, 0.0, c / r22],
+    ])
+    return M @ np.asarray(V, dtype=float) @ M.T
 
 
 # ----------------------------------------------------------------------------------------------
