@@ -28,6 +28,12 @@ HERE = pathlib.Path(__file__).resolve().parent
 FONT = HERE / 'fonts' / 'Newsreader-MediumItalic-latin.woff'
 n = B.n
 
+EASE = {
+    'inout': 'cubic-bezier(.45,0,.55,1)', 'out': 'cubic-bezier(.2,.7,.3,1)',
+    'pull': 'cubic-bezier(.6,-0.05,.8,.4)',          # slow start, then away
+    'spring': 'cubic-bezier(.34,1.42,.5,1)',         # past the mark and back
+    'fall': 'cubic-bezier(.55,0,.9,.55)', 'up': 'cubic-bezier(.1,.45,.45,1)',   # gravity: down speeding up, up slowing
+}
 STYLE = {
     # the light page (cream, navy and orange, as its title) and the dark one (the wedge lit like levisim's laser)
     False: dict(ink='#1c2340', ket='#8a8f98', w0='#f0a050', w1='#c0692c', glow=0.35, tile='#f4f2ec'),
@@ -219,7 +225,12 @@ def ident_svg(dark, period=7.0):
     pc = lambda t: f'{100 * t / T:.2f}%'   # seconds to keyframe percent
 
     def kf(name, frames):
-        return f'@keyframes {pid}-{name} {{ ' + ' '.join(f'{pc(t)} {{ {v} }}' for t, v in frames) + ' }'
+        """keyframes at times (s); a third element eases the stretch that starts there"""
+        def one(fr):
+            t, v = fr[0], fr[1]
+            ease = f'animation-timing-function:{EASE[fr[2]]};' if len(fr) > 2 else ''
+            return f'{pc(t)} {{ {v};{ease} }}'
+        return f'@keyframes {pid}-{name} {{ ' + ' '.join(one(fr) for fr in frames) + ' }'
 
     # times (s): levisim holds; its letters lift away (1.5 to 2.4); the v turns into the wedge and |g∧a⟩
     # grows to fill the frame (2.0 to 3.2); the ket closes in (2.3 to 3.2); g and a come down (2.8 to 3.7);
@@ -229,23 +240,34 @@ def ident_svg(dark, period=7.0):
     G_ = Gm['grow']
     styles = [
         kf('beam', [(0, 'opacity:0'), (1.0, 'opacity:0'), (1.4, 'opacity:1'), (2.2, 'opacity:1'), (2.5, 'opacity:0'), (T, 'opacity:0')]),
-        kf('lift', [(0, 'transform:none;opacity:1'), (1.5, 'transform:none;opacity:1'), (2.4, f'transform:{UP};opacity:0'),
-                    (6.45, f'transform:{UP};opacity:0'), (6.5, 'transform:none;opacity:0'), (7.0 - 0.01, 'transform:none;opacity:1'), (T, 'transform:none;opacity:1')]),
-        kf('red', [(0, 'opacity:1'), (2.0, 'opacity:1'), (2.9, 'opacity:0'), (6.45, 'opacity:0'), (6.5, 'opacity:1'), (T, 'opacity:1')]),
-        kf('orange', [(0, 'opacity:0'), (2.0, 'opacity:0'), (2.9, 'opacity:1'), (6.45, 'opacity:1'), (6.5, 'opacity:0'), (T, 'opacity:0')]),
-        kf('turn', [(0, 'transform:none'), (2.0, 'transform:none'), (3.1, f'transform:{_css_turn(Gm)}'), (6.45, f'transform:{_css_turn(Gm)}'),
-                    (6.5, 'transform:none'), (T, 'transform:none')]),
-        kf('grow', [(0, 'transform:none'), (2.0, 'transform:none'), (3.2, f'transform:scale({G_})'), (6.45, f'transform:scale({G_})'),
-                    (6.5, 'transform:none'), (T, 'transform:none')]),
-        kf('bar', [(0, 'transform:none'), (2.3, 'transform:none'), (3.2, f'transform:translateX({n(Gm["bar_dx"])}px)'),
+        # each letter sinks a little before it is lifted (anticipation), then is pulled up and away
+        kf('lift', [(0, 'transform:none;opacity:1'), (1.3, 'transform:none;opacity:1', 'inout'),
+                    (1.55, f'transform:translateY({n(0.1 * Gm["h"])}px);opacity:1', 'pull'), (2.45, f'transform:{UP};opacity:0'),
+                    (6.45, f'transform:{UP};opacity:0'), (6.5, 'transform:none;opacity:0', 'inout'), (6.99, 'transform:none;opacity:1'),
+                    (T, 'transform:none;opacity:1')]),
+        kf('red', [(0, 'opacity:1'), (2.0, 'opacity:1', 'inout'), (2.9, 'opacity:0'), (6.45, 'opacity:0'), (6.5, 'opacity:1'), (T, 'opacity:1')]),
+        kf('orange', [(0, 'opacity:0'), (2.0, 'opacity:0', 'inout'), (2.9, 'opacity:1'), (6.45, 'opacity:1'), (6.5, 'opacity:0'), (T, 'opacity:0')]),
+        # the v swings round past the half turn and settles back (a springy overshoot)
+        kf('turn', [(0, 'transform:none'), (2.0, 'transform:none', 'spring'), (3.2, f'transform:{_css_turn(Gm)}'),
+                    (6.45, f'transform:{_css_turn(Gm)}'), (6.5, 'transform:none'), (T, 'transform:none')]),
+        kf('grow', [(0, 'transform:none'), (2.1, 'transform:none', 'spring'), (3.35, f'transform:scale({G_})'),
+                    (6.45, f'transform:scale({G_})'), (6.5, 'transform:none'), (T, 'transform:none')]),
+        kf('bar', [(0, 'transform:none'), (2.3, 'transform:none', 'spring'), (3.3, f'transform:translateX({n(Gm["bar_dx"])}px)'),
                    (6.45, f'transform:translateX({n(Gm["bar_dx"])}px)'), (6.5, 'transform:none'), (T, 'transform:none')]),
-        kf('chev', [(0, 'transform:none'), (2.3, 'transform:none'), (3.2, f'transform:translateX({n(Gm["chev_dx"])}px)'),
+        kf('chev', [(0, 'transform:none'), (2.3, 'transform:none', 'spring'), (3.3, f'transform:translateX({n(Gm["chev_dx"])}px)'),
                     (6.45, f'transform:translateX({n(Gm["chev_dx"])}px)'), (6.5, 'transform:none'), (T, 'transform:none')]),
-        kf('drop', [(0, f'transform:{UP};opacity:0'), (2.8, f'transform:{UP};opacity:0'), (3.7, 'transform:none;opacity:1'),
+        # g and a fall (gathering speed), land and bounce twice
+        kf('drop', [(0, f'transform:{UP};opacity:0'), (2.8, f'transform:{UP};opacity:0', 'fall'), (3.45, 'transform:none;opacity:1', 'up'),
+                    (3.62, f'transform:translateY({n(-0.2 * Gm["h"])}px);opacity:1', 'fall'), (3.78, 'transform:none;opacity:1', 'up'),
+                    (3.86, f'transform:translateY({n(-0.06 * Gm["h"])}px);opacity:1', 'fall'), (3.94, 'transform:none;opacity:1'),
                     (6.45, 'transform:none;opacity:1'), (6.5, f'transform:{UP};opacity:0'), (T, f'transform:{UP};opacity:0')]),
+        # and squash as they land
+        kf('land', [(0, 'transform:none'), (3.43, 'transform:none', 'out'), (3.5, 'transform:scale(1.12,0.84)', 'inout'),
+                    (3.62, 'transform:scale(0.95,1.07)', 'inout'), (3.78, 'transform:scale(1.05,0.93)', 'inout'),
+                    (3.88, 'transform:none'), (T, 'transform:none')]),
         kf('obeam', [(0, 'opacity:0'), (2.7, 'opacity:0'), (3.1, 'opacity:1'), (3.8, 'opacity:1'), (4.3, 'opacity:0'), (T, 'opacity:0')]),
         kf('cur', [(0, 'opacity:1'), (1.5, 'opacity:1'), (2.0, 'opacity:0'), (6.45, 'opacity:0'), (6.99, 'opacity:1'), (T, 'opacity:1')]),
-        kf('stage', [(0, 'opacity:1'), (6.0, 'opacity:1'), (6.4, 'opacity:0'), (6.68, 'opacity:0'), (6.99, 'opacity:1'), (T, 'opacity:1')]),
+        kf('stage', [(0, 'opacity:1'), (6.0, 'opacity:1', 'inout'), (6.4, 'opacity:0'), (6.68, 'opacity:0'), (6.99, 'opacity:1'), (T, 'opacity:1')]),
     ]
     a = lambda name: f'animation:{pid}-{name} {T}s linear infinite'
     gx_, gy_ = Gm['grow_c']
@@ -257,6 +279,7 @@ def ident_svg(dark, period=7.0):
 #{pid} .stage {{ {a("stage")}; }}
 #{pid} .bar {{ {a("bar")}; }} #{pid} .chev {{ {a("chev")}; }} #{pid} .drop {{ {a("drop")}; }} #{pid} .drop.l2 {{ animation-delay:0.12s; }}
 #{pid} .obeam {{ {a("obeam")}; }} #{pid} .cur {{ {a("cur")}; }}
+#{pid} .land {{ {a("land")}; transform-box: fill-box; transform-origin: 50% 100%; }} #{pid} .drop.l2 .land {{ animation-delay:0.12s; }}
 @media (prefers-reduced-motion: reduce) {{ #{pid} * {{ animation-play-state: paused !important; }} }}'''
 
     def beam(x, colour, i, cls):
@@ -293,7 +316,7 @@ def ident_svg(dark, period=7.0):
     arrive = ''
     for k, (d, box) in enumerate(((Gm['g'], Gm['gbox']), (Gm['a'], Gm['abox']))):
         x = 0.5 * (box[0] + box[2])
-        arrive += f'<g class="drop l{k + 1}">{beam(x, STYLE[dark]["w1"], f"o{k}", "obeam")}<path d="{d}" fill="{s["ink"]}"/></g>'
+        arrive += f'<g class="drop l{k + 1}">{beam(x, STYLE[dark]["w1"], f"o{k}", "obeam")}<path class="land" d="{d}" fill="{s["ink"]}"/></g>'
     return (f'<svg id="{pid}" xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {x1 - x0} {y1 - y0}" width="{n((x1 - x0) / 3)}" '
             f'height="{n((y1 - y0) / 3)}" style="overflow:visible" role="img" aria-label="levisim becomes g wedge a">\n<title>|levisim⟩ → |g∧a⟩</title>\n'
             f'<style>{css}</style>\n<defs>{lv_defs}{_wedge_defs(pid, dark, Gm)}{_pearl_defs(pid)}'
@@ -319,7 +342,7 @@ def gif(root):
         frames = sorted((root / 'build' / 'ga_ident' / tone).glob('*.png'))
         ims = [Image.open(f).convert('RGB').quantize(colors=160, method=Image.Quantize.MEDIANCUT) for f in frames]
         ims[0].save(root / 'docs' / '_static' / 'brand' / 'idents' / f'ga_ident_{tone}.gif', save_all=True,
-                    append_images=ims[1:], duration=50, loop=0)
+                    append_images=ims[1:], duration=30, loop=0)
 
 
 def main():

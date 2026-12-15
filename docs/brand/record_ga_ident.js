@@ -1,4 +1,4 @@
-// Frames of the |levisim> -> |g∧a> ident (docs/ga/brand/ga_ident_{light,dark}.svg), 50 ms apart over its
+// Frames of the |levisim> -> |g∧a> ident (docs/ga/brand/ga_ident_{light,dark}.svg), 30 ms apart over its
 // 7 s loop, for docs/_static/brand/idents/ga_ident_{light,dark}.gif. From the repo root, with Playwright:
 //   node docs/brand/record_ga_ident.js && python docs/brand/make_ga_logo.py --gif
 const { chromium } = require('playwright');
@@ -14,7 +14,7 @@ const fs = require('fs');
     await p.evaluate(() => document.getAnimations().forEach(a => a.pause()));
     fs.mkdirSync(`build/ga_ident/${tone}`, { recursive: true });
     let k = 0;
-    for (let t = 0; t < 7000; t += 50, k++) {
+    for (let t = 0; t < 7000; t += 30, k++) {
       await p.evaluate((t) => document.getAnimations().forEach(a => { a.currentTime = t; }), t);
       await p.screenshot({ path: `build/ga_ident/${tone}/${String(k).padStart(3, '0')}.png` });
     }
