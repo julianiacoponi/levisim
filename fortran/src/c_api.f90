@@ -8,7 +8,8 @@ module levisim_c_api
     use levisim_constants, only: dp, i64
     use levisim_free_space, only: free_space_params, integrate_kasdin_rk4, &
                                   integrate_kasdin_rk4_noise, integrate_heun, &
-                                  integrate_heun_noise
+                                  integrate_heun_noise, integrate_baoab, &
+                                  integrate_baoab_noise
     use levisim_cavity_spectra, only: cavity_system, allocate_cavity_system, &
                                       deallocate_cavity_system, compute_lam_spectra, &
                                       compute_hybridisation_spectra, compute_drift_eigenvalues
@@ -19,6 +20,8 @@ module levisim_c_api
     public :: levisim_free_space_rk4_noise
     public :: levisim_free_space_heun
     public :: levisim_free_space_heun_noise
+    public :: levisim_free_space_baoab
+    public :: levisim_free_space_baoab_noise
     public :: levisim_cavity_lam_spectra
     public :: levisim_cavity_hybrid_spectra
     public :: levisim_cavity_drift_eigenvalues
@@ -127,6 +130,46 @@ contains
         G_f = transpose(G_c)
         call integrate_heun_noise(X0, p, num_noises, G_f, S, dt, num_steps, normals, X_out)
     end subroutine levisim_free_space_heun_noise
+
+    subroutine levisim_free_space_baoab(X0, p_vec, num_noises, G_c, S, dt, num_steps, seed, X_out) &
+        bind(C, name="levisim_free_space_baoab")
+        real(c_double), intent(in)     :: X0(6)
+        real(c_double), intent(in)     :: p_vec(17)
+        integer(c_int), value          :: num_noises
+        real(c_double), intent(in)     :: G_c(num_noises, 6)
+        real(c_double), intent(in)     :: S(num_noises)
+        real(c_double), value          :: dt
+        integer(c_int), value          :: num_steps
+        integer(c_int64_t), value      :: seed
+        real(c_double), intent(out)    :: X_out(6, num_steps + 1)
+
+        type(free_space_params) :: p
+        real(dp) :: G_f(6, num_noises)
+
+        p   = unpack_free_space_params(p_vec)
+        G_f = transpose(G_c)
+        call integrate_baoab(X0, p, num_noises, G_f, S, dt, num_steps, int(seed, i64), X_out)
+    end subroutine levisim_free_space_baoab
+
+    subroutine levisim_free_space_baoab_noise(X0, p_vec, num_noises, G_c, S, dt, num_steps, normals, X_out) &
+        bind(C, name="levisim_free_space_baoab_noise")
+        real(c_double), intent(in)  :: X0(6)
+        real(c_double), intent(in)  :: p_vec(17)
+        integer(c_int), value       :: num_noises
+        real(c_double), intent(in)  :: G_c(num_noises, 6)
+        real(c_double), intent(in)  :: S(num_noises)
+        real(c_double), value       :: dt
+        integer(c_int), value       :: num_steps
+        real(c_double), intent(in)  :: normals(3, num_steps)
+        real(c_double), intent(out) :: X_out(6, num_steps + 1)
+
+        type(free_space_params) :: p
+        real(dp) :: G_f(6, num_noises)
+
+        p   = unpack_free_space_params(p_vec)
+        G_f = transpose(G_c)
+        call integrate_baoab_noise(X0, p, num_noises, G_f, S, dt, num_steps, normals, X_out)
+    end subroutine levisim_free_space_baoab_noise
 
     subroutine pack_cavity_system(num_dims, delta, kappa, theta_hom, noise_photons, &
                                   omega_m, gamma_m, g_light, phase, n_bath, g_mech_c, sys)

@@ -124,37 +124,58 @@ export function buildTrapPhysics(rawParams = {}) {
 
   // Linearised and exact on-axis photon-recoil equilibrium z_eq
   const zEqLinear = (alphaIm / alphaRe) * k * (zR * zR - zR / k);
+  let trapped = true;
   let zEqExact = 0.0;
   let Ox = Ox0, Oy = Oy0, Oz = Oz0;
 
   if (p.photon_recoil) {
-    // Bisection root finder in [0, zR] matching scipy.optimize.brentq(Ftwz + Fscat)
+    // Exact closed-form quadratic for Ftwz(0, 0, z) + Fscat(0, 0, z) = 0 in u = z / zR:
+    //   (alphaIm * k * zR) u^2 - alphaRe * u + alphaIm * (k * zR - 1) = 0
+    // Smaller root u1 is the stable equilibrium; larger root u2 is the unstable escape barrier.
     const totalFz = z => Ftwz(0, 0, z) + Fscat(0, 0, z);
-    let lo = 0.0, hi = zR;
-    let flo = totalFz(lo);
-    for (let iter = 0; iter < 80; iter++) {
-      const mid = 0.5 * (lo + hi);
-      const fmid = totalFz(mid);
-      if (Math.abs(fmid) < 1e-34 || (hi - lo) < 1e-17) {
-        zEqExact = mid;
-        break;
-      }
-      if ((flo > 0 && fmid > 0) || (flo < 0 && fmid < 0)) {
-        lo = mid;
-        flo = fmid;
+    const kzR = k * zR;
+    if (alphaIm === 0.0) {
+      zEqExact = 0.0;
+    } else if (alphaRe <= 0.0) {
+      trapped = false;
+      zEqExact = null;
+    } else {
+      const aQuad = alphaIm * kzR;
+      const cQuad = alphaIm * (kzR - 1.0);
+      const disc = alphaRe * alphaRe - 4.0 * aQuad * cQuad;
+      if (disc <= 0.0) {
+        // Radiation pressure exceeds the maximum optical gradient force (axial blowout)
+        trapped = false;
+        zEqExact = null;
       } else {
-        hi = mid;
+        // Numerically stable Citardauq form for the smaller (stable) root u1
+        const u1 = (2.0 * cQuad) / (alphaRe + Math.sqrt(disc));
+        zEqExact = u1 * zR;
       }
-      zEqExact = mid;
     }
-    // Central-difference shifted harmonic frequencies at z_eq_exact (Trap.Ωj_at_z_eq)
-    const h = 1e-4 * w0;
-    const kxShift = -(Ftwx(h, 0, zEqExact) - Ftwx(-h, 0, zEqExact)) / (2.0 * h);
-    const kyShift = -(Ftwy(0, h, zEqExact) - Ftwy(0, -h, zEqExact)) / (2.0 * h);
-    const kzShift = -(totalFz(zEqExact + h) - totalFz(zEqExact - h)) / (2.0 * h);
-    Ox = Math.sqrt(Math.max(1e-30, kxShift / m));
-    Oy = Math.sqrt(Math.max(1e-30, kyShift / m));
-    Oz = Math.sqrt(Math.max(1e-30, kzShift / m));
+
+    if (trapped) {
+      // Central-difference shifted harmonic frequencies at z_eq_exact (Trap.Ωj_at_z_eq)
+      const h = 1e-4 * w0;
+      const kxShift = -(Ftwx(h, 0, zEqExact) - Ftwx(-h, 0, zEqExact)) / (2.0 * h);
+      const kyShift = -(Ftwy(0, h, zEqExact) - Ftwy(0, -h, zEqExact)) / (2.0 * h);
+      const kzShift = -(totalFz(zEqExact + h) - totalFz(zEqExact - h)) / (2.0 * h);
+      if (!(kxShift > 0 && kyShift > 0 && kzShift > 0)) {
+        trapped = false;
+        zEqExact = null;
+        Ox = 0.0;
+        Oy = 0.0;
+        Oz = 0.0;
+      } else {
+        Ox = Math.sqrt(kxShift / m);
+        Oy = Math.sqrt(kyShift / m);
+        Oz = Math.sqrt(kzShift / m);
+      }
+    } else {
+      Ox = 0.0;
+      Oy = 0.0;
+      Oz = 0.0;
+    }
   }
 
   // Gas damping (Epstein drag, Cavalleri et al. 2010)
@@ -196,14 +217,17 @@ export function buildTrapPhysics(rawParams = {}) {
   const Bcoh = 1.0 + beta * beta;
   const gammaXY = Math.sqrt(Xcoh / (Xcoh + Bcoh));
 
-  // Photon recoil heating rates (Trap.photon_recoil_heating_rates)
-  const recPref = (PI / (15.0 * HBAR * EPS0)) * ((alphaRe * E0) / (2.0 * PI)) ** 2 * (k ** 5);
+  // Photon recoil heating rates (Trap.photon_recoil_heating_rates, using |α_eff|^2)
+  // One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
+  const alphaAbs = Math.hypot(alphaRe, alphaIm);
+  const recPref = (PI / (15.0 * HBAR * EPS0)) * ((alphaAbs * E0) / (2.0 * PI)) ** 2 * (k ** 5);
   const recX = recPref * 2.0 * HBAR / (2.0 * m * Ox0);
   const xZpf = Math.sqrt(HBAR / (2.0 * m * Ox0));
-  const sImpSqlX = recX > 0 ? (xZpf * xZpf) / (4.0 * recX) : 0.0;
+  const sImpSqlX = recX > 0 ? (xZpf * xZpf) / (2.0 * recX) : 0.0;
 
   return {
     params: p,
+    trapped,
     m, r, V, rho, epsr, lambda, k, w0, wx0, wy0, wz0, zR, E0,
     alphaRe, alphaIm,
     Ox, Oy, Oz, Ox0, Oy0, Oz0,
@@ -246,6 +270,20 @@ export function computeTweezerSpectraJS(rawParams = {}) {
 
   for (let i = 0; i < N; i++) {
     const fk = fMin + ((fMax - fMin) * i) / (N - 1);
+    f_kHz[i] = fk;
+    if (!tr.trapped) {
+      Sxx[i] = floor;
+      Syy[i] = floor;
+      Szz[i] = floor;
+      Sxx_th[i] = 0.0;
+      Syy_th[i] = 0.0;
+      Cxy[i] = 0.0;
+      Qxy[i] = 0.0;
+      S_opt_x[i] = 1.0;
+      S_opt_y[i] = 1.0;
+      S_opt_z[i] = 1.0;
+      continue;
+    }
     const w = fk * KHZ;
     const w2 = w * w;
 
@@ -261,7 +299,6 @@ export function computeTweezerSpectraJS(rawParams = {}) {
     const syyPure = tr.Sffy / dy;
     const szzPure = tr.Sffz / dz;
 
-    f_kHz[i] = fk;
     Sxx[i] = sxxPure + floor;
     Syy[i] = syyPure + floor;
     Szz[i] = szzPure + floor;
@@ -290,6 +327,7 @@ export function computeTweezerSpectraJS(rawParams = {}) {
     S_opt_x, S_opt_y, S_opt_z,
     detection_floor: floor,
     telemetry: {
+      trapped: tr.trapped,
       fx_kHz: tr.Ox / KHZ,
       fy_kHz: tr.Oy / KHZ,
       fz_kHz: tr.Oz / KHZ,
@@ -301,7 +339,7 @@ export function computeTweezerSpectraJS(rawParams = {}) {
       T_eff_y_K: tr.TeffY,
       T_eff_z_K: tr.TeffZ,
       coherence_xy: tr.gammaXY,
-      z_eq_nm: tr.zEqExact / NM,
+      z_eq_nm: tr.trapped ? tr.zEqExact / NM : null,
       z_eq_linear_nm: tr.zEqLinear / NM,
       mass_fg: tr.m * 1e18,
       x_zpf_pm: tr.xZpf * 1e12,
@@ -708,14 +746,16 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
   const averagingTime = nAvg * segTime;
   const norm = (dt * dt) / averagingTime;
   const df = 1.0 / segTime;
-  const half = Math.floor(segLen / 2);
+  // Number of non-negative frequency bins matching SpectralDensityEstimate: (segLen + 1) // 2
+  // Even segLen=2m -> [0, ..., m-1] (len m); odd segLen=2m+1 -> [0, ..., m] (len m+1)
+  const nOne = Math.floor((segLen + 1) / 2);
 
   let freqHz, valRe, valIm;
   if (one_sided) {
-    freqHz = new Float64Array(half);
-    valRe = new Float64Array(half);
-    valIm = new Float64Array(half);
-    for (let k = 0; k < half; k++) {
+    freqHz = new Float64Array(nOne);
+    valRe = new Float64Array(nOne);
+    valIm = new Float64Array(nOne);
+    for (let k = 0; k < nOne; k++) {
       freqHz[k] = k * df;
       const mult = k === 0 ? 1.0 : 2.0;
       valRe[k] = mult * norm * accRe[k];
@@ -725,10 +765,11 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
     freqHz = new Float64Array(segLen);
     valRe = new Float64Array(segLen);
     valIm = new Float64Array(segLen);
-    // Reorder negative freqs first, 0 in middle, then positive (matching SpectralDensityEstimate)
+    // Exact np.fft.fftshift ordering for both even and odd segLen:
+    // negative freqs [nOne .. segLen-1] first, then [0 .. nOne-1]
     for (let i = 0; i < segLen; i++) {
-      const src = (i + half) % segLen;
-      const kSigned = src < half ? src : src - segLen;
+      const src = (i + nOne) % segLen;
+      const kSigned = src < nOne ? src : src - segLen;
       freqHz[i] = kSigned * df;
       valRe[i] = norm * accRe[src];
       valIm[i] = norm * accIm[src];
