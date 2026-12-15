@@ -94,3 +94,24 @@ def test_levibots_box_and_the_timetable():
     timetable = (STATIC / 'shared' / 'ga_timetable.js').read_text(encoding='utf-8')
     assert "title: 'Timetable'" in timetable and "label: 'Timetable'" in timetable and 'Door timetable' not in timetable
     assert 'beautiful data visualisation' in timetable
+
+
+def test_g_wedge_a_logo_favicons_and_ident():
+    sys.path.insert(0, str(ROOT / 'docs' / 'brand'))
+    try:
+        import make_ga_logo as GA
+    finally:
+        sys.path.pop(0)
+    Gm = GA.geometry()
+    # g and a stand the same ink gap from the wedge
+    left = Gm['cone_c'][0] + Gm['dx'] - Gm['w'] / 2
+    right = Gm['cone_c'][0] + Gm['dx'] + Gm['w'] / 2
+    assert abs((left - Gm['gbox'][2]) - (Gm['abox'][0] - right)) < 1.0
+    for tone in ('light', 'dark'):
+        ident = (ROOT / 'docs' / 'ga' / 'brand' / f'ga_ident_{tone}.svg').read_text(encoding='utf-8')
+        pid = 'idd' if tone == 'dark' else 'idl'
+        # levisim's letters lift away, the v turns round into the wedge, |g∧a> grows, g and a drop in; it loops
+        for part in ('lift', 'turn', 'grow', 'drop', 'stage'):
+            assert f'@keyframes {pid}-{part} ' in ident and f'animation:{pid}-{part} 7.0s linear infinite' in ident
+        assert ident.count('class="lift ') == 6 and ident.count('class="drop ') == 2
+        assert (ROOT / 'docs' / '_static' / 'brand' / 'idents' / f'ga_ident_{tone}.gif').is_file()

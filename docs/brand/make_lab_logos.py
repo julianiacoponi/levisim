@@ -26,7 +26,7 @@ ORANGE = '#f97316'
 ORANGE_TOP, ORANGE_TOP_DARK = '#fdba74', '#fb923c'
 SENTINEL = '#e8452c'
 GA_NAME = 'levirotor'   # (a candidate name, no longer used)
-GA_FILE = 'levigwedgea'  # |levig∧a>: the geometric-algebra page's logo files
+# the geometric-algebra page's logo, favicons and ident: docs/brand/make_ga_logo.py (|g∧a>)
 GA_CANDIDATES = {
     'levirotor': 'a rotor, R = exp(-B θ/2), is how geometric algebra turns things; and rotor reads both ways',
     'levispin': 'rotors are spinors: the even algebra that turns a beam or a bead',
@@ -346,14 +346,10 @@ def main(argv):
                 (out / f'{name}_logo_{"dark" if dark else "light"}.svg').write_text(ga_svg(name, dark))
         return
     brand = root / 'levisim' / 'web' / 'static' / 'brand'
-    ga = root / 'docs' / 'ga' / 'brand'
-    ga.mkdir(parents=True, exist_ok=True)
     for dark in (False, True):
         tone = 'dark' if dark else 'light'
         (brand / f'levilabs_logo_{tone}.svg').write_text(levilabs_svg(dark))
-        (ga / f'{GA_FILE}_logo_{tone}.svg').write_text(wedge_svg(dark))
     (brand / 'levilabs_favicon.svg').write_text(favicon('rainbow'))
-    (ga / f'{GA_FILE}_favicon.svg').write_text(favicon('orange'))
     # the landing page's logo, inline (it animates on hover)
     page = root / 'levisim' / 'web' / 'static' / 'index.html'
     html = page.read_text(encoding='utf-8')
@@ -365,7 +361,6 @@ def main(argv):
         page.write_text(html, encoding='utf-8')
     try:
         write_ico(favicon('rainbow'), brand / 'levilabs_favicon.ico')
-        write_ico(favicon('orange'), ga / f'{GA_FILE}_favicon.ico')
     except ImportError:
         print('cairosvg is not installed: the .ico files were not written')
 
