@@ -372,14 +372,16 @@ function buildPanels(spectra, simDots) {
 function buildBase(spectra) {
   const tel = spectra.telemetry;
   const engineTag = spectra.engine === 'python-levisim' ? 'PYTHON LEVISIM' : 'BROWSER PHYSICS';
+  const untrapped = tel.trapped === false;
+  const zEqStr = tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped';
   return {
     title: 'LEVISIM · FREE-SPACE OPTICAL TWEEZER (Trap)',
     spectrogramResetKey: '',
-    statusText: engineTag,
-    statusColor: spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981',
+    statusText: untrapped ? 'UNTRAPPED (BLOWOUT)' : engineTag,
+    statusColor: untrapped ? '#ef4444' : (spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981'),
     footer:
       `Ω_x=${tel.fx_kHz.toFixed(1)} kHz  Ω_y=${tel.fy_kHz.toFixed(1)} kHz  Ω_z=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
-      `T_{eff,x}=${tel.T_eff_x_K.toFixed(2)} K  T_{eff,y}=${tel.T_eff_y_K.toFixed(2)} K  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${tel.z_eq_nm.toFixed(1)} nm`,
+      `T_{eff,x}=${tel.T_eff_x_K.toFixed(2)} K  T_{eff,y}=${tel.T_eff_y_K.toFixed(2)} K  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${zEqStr}`,
   };
 }
 
@@ -417,7 +419,7 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-ty').textContent = tel.T_eff_y_K < 0.01 ? `${(tel.T_eff_y_K * 1e3).toFixed(2)} mK` : `${tel.T_eff_y_K.toFixed(2)} K`;
   document.getElementById('ro-gth').textContent = tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`;
   document.getElementById('ro-coh').textContent = tel.coherence_xy.toFixed(3);
-  document.getElementById('ro-zeq').textContent = `${tel.z_eq_nm.toFixed(1)} nm`;
+  document.getElementById('ro-zeq').textContent = tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped';
 }
 
 function syncSlidersFromState() {

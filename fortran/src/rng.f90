@@ -1,12 +1,18 @@
-!> Fast, reproducible, self-contained PRNG (xoshiro256 + Marsaglia polar Gaussian).
-!> Uses only bitwise operations (ieor/ishft) so it is 100% standard Fortran 2008 with zero
-!> signed-integer overflow undefined behaviour, and is re-entrant via `rng_state`.
+!> Fast, reproducible, self-contained PRNG (xoshiro256++ + Marsaglia polar Gaussian).
+!>
+!> Implements the standard xoshiro256++ generator of Blackman & Vigna,
+!> "Scrambled Linear Pseudorandom Number Generators", ACM Trans. Math. Softw. 47(4),
+!> Article 36 (2021), DOI: 10.1145/3460772.
+!>
+!> Modular 64-bit unsigned addition is implemented via 32-bit halves (`u64_add`) so that
+!> every operation is 100% standard Fortran 2008 with zero signed-integer overflow
+!> undefined behaviour, and state is fully re-entrant via `rng_state`.
 module levisim_rng
     use levisim_constants, only: dp, i64
     implicit none
     private
 
-    public :: rng_state, rng_seed, rng_uniform, rng_normal
+    public :: rng_state, rng_seed, rng_next_u64, rng_uniform, rng_normal
 
     type :: rng_state
         integer(i64) :: s(4) = [ &
@@ -26,6 +32,22 @@ contains
         integer(i64)             :: res
         res = ior(ishft(x, k), ishft(x, k - 64))
     end function rotl
+
+    !> Exact modular 64-bit unsigned addition (a + b) mod 2^64 without signed-integer overflow.
+    pure function u64_add(a, b) result(res)
+        integer(i64), intent(in) :: a, b
+        integer(i64)             :: res
+        integer(i64), parameter  :: mask32 = int(z'00000000ffffffff', i64)
+        integer(i64)             :: a_lo, b_lo, a_hi, b_hi, sum_lo, sum_hi
+
+        a_lo   = iand(a, mask32)
+        b_lo   = iand(b, mask32)
+        a_hi   = ishft(a, -32)
+        b_hi   = ishft(b, -32)
+        sum_lo = a_lo + b_lo
+        sum_hi = a_hi + b_hi + ishft(sum_lo, -32)
+        res    = ior(iand(sum_lo, mask32), ishft(sum_hi, 32))
+    end function u64_add
 
     !> Pure bitwise xorshift64 step (zero signed-overflow UB) to expand a 64-bit seed.
     pure function xorshift64(x) result(z)
@@ -52,18 +74,20 @@ contains
         end do
         ! Warm up state
         do i = 1, 16
-            x = next_u64(state)
+            x = rng_next_u64(state)
         end do
         state%has_spare = .false.
         state%spare = 0.0_dp
     end subroutine rng_seed
 
-    !> Next 64-bit pseudo-random word using xoshiro256 state transition + bitwise mixing.
-    function next_u64(state) result(res)
+    !> Next 64-bit pseudo-random word using xoshiro256++:
+    !>   result = rotl(s[0] + s[3], 23) + s[0]  (mod 2^64)
+    !> Blackman & Vigna, ACM Trans. Math. Softw. 47(4), Article 36 (2021).
+    function rng_next_u64(state) result(res)
         type(rng_state), intent(inout) :: state
         integer(i64) :: res, t
 
-        res = ieor(rotl(ieor(state%s(1), state%s(4)), 23), state%s(2))
+        res = u64_add(rotl(u64_add(state%s(1), state%s(4)), 23), state%s(1))
         t   = ishft(state%s(2), 17)
 
         state%s(3) = ieor(state%s(3), state%s(1))
@@ -72,7 +96,7 @@ contains
         state%s(1) = ieor(state%s(1), state%s(4))
         state%s(3) = ieor(state%s(3), t)
         state%s(4) = rotl(state%s(4), 45)
-    end function next_u64
+    end function rng_next_u64
 
     !> Uniform double-precision variate in [0, 1).
     function rng_uniform(state) result(u)
@@ -81,7 +105,7 @@ contains
         integer(i64) :: bits
         real(dp), parameter :: scale = 1.0_dp / real(ishft(1_i64, 53), dp)
 
-        bits = ishft(next_u64(state), -11)
+        bits = ishft(rng_next_u64(state), -11)
         u = real(bits, dp) * scale
     end function rng_uniform
 

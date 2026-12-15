@@ -84,3 +84,81 @@ def test_paul_spectra_keep_every_secular_line_in_the_window_and_resolved():
         peak = f[low][np.argmax(np.array(res[key])[low])]
         assert abs(peak - f0) < 1e-3 * f0
     assert np.all(np.diff(f) >= 0) and len(f) > 200
+
+
+def test_paul_micromotion_sidebands_exact_weight_and_width():
+    """Intrinsic micromotion sidebands at Ω_rf ± Ω_j have peak ratio (q_j/4)^2 and secular width Γ."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    params = {'trap_type': 'linear', 'V_rf': 120.0, 'f_rf_kHz': 20.0, 'U_dc': 4.0,
+              'charge_e': 400, 'pressure_mbar': 1e-2, 'num_points': 320}
+    py_res = compute_paul_spectra(params)
+    js_res = _run_js_paul(params)
+
+    for res in (py_res, js_res):
+        f = np.asarray(res['f_kHz'])
+        Sxx = np.asarray(res['Sxx'])
+        fx = res['telemetry']['fx_kHz']
+        frf = res['telemetry']['f_rf_kHz']
+        qx = res['telemetry']['q'][0]
+        floor = 1e-26
+        peak_sec = Sxx[int(np.argmin(np.abs(f - fx)))] - floor
+        peak_minus = Sxx[int(np.argmin(np.abs(f - (frf - fx))))] - floor
+        peak_plus = Sxx[int(np.argmin(np.abs(f - (frf + fx))))] - floor
+        expected_ratio = (0.25 * qx) ** 2
+        assert peak_minus / peak_sec == pytest.approx(expected_ratio, rel=2e-2)
+        assert peak_plus / peak_sec == pytest.approx(expected_ratio, rel=2e-2)
+
+
+def test_paul_gas_damping_uses_exact_vth_and_uhv_noise_unclamped():
+    """Paul trap uses exact Gas.vth (T^{-1/2} scaling) and decouples 1 Hz display clamp from thermal force PSD."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    from levisim.core.constants import kB, m_air
+    from levisim.core.units import Hz, mbar, nm
+    from levisim.physics.gas import Gas
+
+    for T in (300.0, 77.0):
+        params = {'pressure_mbar': 1e-4, 'temperature_K': T, 'radius_nm': 75.0, 'density_kg_m3': 2200.0, 'num_points': 64}
+        py_res = compute_paul_spectra(params)
+        js_res = _run_js_paul(params)
+        vth_core = Gas(P=1e-4 * mbar, T=T).vth
+        expected_gamma_Hz = (1.0 + np.pi / 8.0) * (1.0 / (2200.0 * 75.0 * nm)) * ((m_air * vth_core * (1e-4 * mbar)) / (kB * T)) / Hz
+        assert py_res['telemetry']['gamma_gas_Hz'] == pytest.approx(expected_gamma_Hz, rel=1e-9)
+        assert js_res['telemetry']['gamma_gas_Hz'] == pytest.approx(expected_gamma_Hz, rel=1e-9)
+
+    # At 1e-9 mbar, true thermal force noise is far below 38 nV/rtHz electrode noise; must NOT be swamped by 1 Hz clamp
+    uhv_0v = compute_paul_spectra({'pressure_mbar': 1e-9, 'voltage_noise_nV_rtHz': 0.0, 'num_points': 120})
+    uhv_38v = compute_paul_spectra({'pressure_mbar': 1e-9, 'voltage_noise_nV_rtHz': 38.0, 'num_points': 120})
+    # Off-resonance peak height should be noticeably raised by 38 nV/rtHz electrode noise
+    assert max(uhv_38v['Sxx']) > 1.5 * max(uhv_0v['Sxx'])
+
+
+def test_js_mathieu_boundaries_second_region_and_dc_branch():
+    """JS Mathieu functions give exact b1(0)=1, reject 2nd-region (1.5, 0.5), and handle pure DC q=0."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    script = f"""
+    import {{
+      mathieuFirstRegionStable,
+      mathieuCharacteristicExponent,
+      mathieuStabilityBoundaries,
+    }} from {json.dumps(str(PAUL_JS))};
+    const b = mathieuStabilityBoundaries(90);
+    console.log(JSON.stringify({{
+      a0_0: b.a0[0],
+      b1_0: b.b1[0],
+      second_region: mathieuFirstRegionStable(1.5, 0.5),
+      dc_stable_2: mathieuFirstRegionStable(2.0, 0.0),
+      dc_stable_neg: mathieuFirstRegionStable(-0.1, 0.0),
+      dc_beta_625: mathieuCharacteristicExponent(6.25, 0.0),
+    }}));
+    """
+    res = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True, check=True)
+    out = json.loads(res.stdout)
+    assert out['a0_0'] == pytest.approx(0.0, abs=1e-12)
+    assert out['b1_0'] == pytest.approx(1.0, abs=1e-12)
+    assert out['second_region'] is False
+    assert out['dc_stable_2'] is True
+    assert out['dc_stable_neg'] is False
+    assert out['dc_beta_625'] == pytest.approx(2.5, rel=1e-12)

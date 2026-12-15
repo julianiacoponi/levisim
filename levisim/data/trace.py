@@ -137,25 +137,53 @@ class Trace:
 
 class TracePair:
     """
-    Class to represent a pair of Traces, to help calculate
+    Class to represent an ordered pair of Traces, to help calculate
 
     - PSDs, trace_1 = trace_2
     - CSDs, trace_1 ≠ trace_2
     """
     def __init__(self, trace_1, trace_2=None):
+        if trace_2 is None:
+            trace_2 = trace_1
+
+        if trace_2.num_samples != trace_1.num_samples or trace_2.Δt != trace_1.Δt:
+            raise ValueError('TracePair requires both traces to have the same num_samples and Δt')
+
+        self.trace_1 = trace_1
+        self.trace_2 = trace_2
+        self.pair = (trace_1, trace_2)
 
         self.num_samples = trace_1.num_samples
         self.Δt = trace_1.Δt
         self.time_length = trace_1.time_length
         self.time_array = trace_1.time_array
+        self.min_Δf = trace_1.min_Δf
 
         self.Nyquist_frequency = trace_1.Nyquist_frequency
-        self.trap = trace_1.source.trap
+        self.trap = getattr(trace_1.source, 'trap', None)
 
-        if trace_2 is None:
-            trace_2 = trace_1
+        if trace_2 is trace_1:
+            self.axes = (trace_1.axis, trace_1.axis)
+            self.traces = {trace_1.axis: trace_1}
+        elif trace_1.axis == trace_2.axis:
+            # distinct traces sharing an axis name: disambiguate keys so trace_1 is not overwritten
+            self.axes = (f'{trace_1.axis}_1', f'{trace_2.axis}_2')
+            self.traces = {
+                self.axes[0]: trace_1,
+                self.axes[1]: trace_2,
+            }
+        else:
+            self.axes = (trace_1.axis, trace_2.axis)
+            self.traces = {
+                trace_1.axis: trace_1,
+                trace_2.axis: trace_2,
+            }
 
-        self.traces = {
-            trace_1.axis: trace_1,
-            trace_2.axis: trace_2,
-        }
+    def __len__(self):
+        return 2
+
+    def __iter__(self):
+        return iter(self.pair)
+
+    def __getitem__(self, index):
+        return self.pair[index]

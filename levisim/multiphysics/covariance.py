@@ -24,6 +24,13 @@ their direct couplings and the static shifts, as if the cavity were removed. Ent
 particles is `particle_log_negativity`, for the steady state (`steady_state_covariance`) or along a
 protocol that starts from a product state (`product_state_covariance`, `evolve_covariance`, which
 solves dV/dt = A·V + V·Aᵀ + D exactly between the requested times).
+
+References
+----------
+- A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 5–6 (*Gaussian Operations*, *Diffusive Dynamics*)
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3 (Quantum Brownian motion)
+- C. F. Van Loan, *IEEE Trans. Autom. Control* **23**, 395–404 (1978)
+- V. Giovannetti & D. Vitali, *Phys. Rev. A* **63**, 023812 (2001)
 """
 import numpy as np
 

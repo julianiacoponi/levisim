@@ -33,6 +33,9 @@ __all__ = [
     'THREE_CDN_PREFIX',
     'compute_tweezer_spectra',
     'compute_cavity_spectra',
+    'compute_paul_spectra',
+    'compute_magnetic_spectra',
+    'compute_two_tone_state',
     'compute_dark_focus_state',
     'run_tweezer_simulation',
     'dispatch_request',
@@ -55,6 +58,7 @@ MIME_OVERRIDES = {
     '.png': 'image/png',
     '.ico': 'image/x-icon',
     '.jpg': 'image/jpeg',
+    '.webp': 'image/webp',
 }
 
 
@@ -80,6 +84,37 @@ def _float_param(params: dict, key: str, default: float, *, min_value: float | N
         logger.error(msg)
         raise ValueError(msg)
     return value
+
+
+def _float_list_param(params: dict, key: str) -> list[float] | None:
+    """
+    Extracts an optional list of finite numbers from a request dict.
+
+    Returns ``None`` when the key is absent or ``None``; raises ``ValueError`` (HTTP 400) when the
+    value is not a list or any entry is not a finite number (e.g. JSON ``null``).
+    """
+    raw = params.get(key)
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)):
+        msg = f'parameter {key!r} must be a list of numbers, got {raw!r}'
+        logger.error(msg)
+        raise ValueError(msg)
+    values = []
+    for i, item in enumerate(raw):
+        if isinstance(item, bool):
+            item_value = None
+        else:
+            try:
+                item_value = float(item)
+            except (TypeError, ValueError):
+                item_value = None
+        if item_value is None or not np.isfinite(item_value):
+            msg = f'parameter {key!r}[{i}] must be a finite number, got {item!r}'
+            logger.error(msg)
+            raise ValueError(msg)
+        values.append(item_value)
+    return values
 
 
 def _build_trap_from_params(params: dict):
@@ -198,7 +233,8 @@ def compute_tweezer_spectra(params: dict) -> dict:
     S_opt_z = 1.0 + theory.Szz(ω) / detection_floor
 
     recoil_rates = trap.photon_recoil_heating_rates
-    S_imp_sql_x = float(trap.x_zpf ** 2 / (4.0 * recoil_rates['x'])) if recoil_rates['x'] > 0 else 0.0
+    # One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
+    S_imp_sql_x = float(trap.x_zpf ** 2 / (2.0 * recoil_rates['x'])) if recoil_rates['x'] > 0 else 0.0
 
     return {
         'engine': 'python-levisim',
@@ -215,6 +251,7 @@ def compute_tweezer_spectra(params: dict) -> dict:
         'S_opt_z': S_opt_z.tolist(),
         'detection_floor': detection_floor,
         'telemetry': {
+            'trapped': True,
             'fx_kHz': float(omega_eff['x'] / kHz),
             'fy_kHz': float(omega_eff['y'] / kHz),
             'fz_kHz': float(omega_eff['z'] / kHz),
@@ -287,16 +324,15 @@ def run_tweezer_simulation(params: dict) -> dict:
     }
 
 
-# The cavity lab's browser engine (cavity_physics.js) implements MultiTrap's linearised model
-# with complex tweezer phases in the static cavity drive (static_cavity_phases=True) and without
-# static cavity shifts/dispersive coupling. The live spectra use the same model so server and
-# browser agree (tests/test_web_cavity.py).
+# Both the browser engine (cavity_physics.js) and the live server use MultiTrap's levisim 1.0
+# defaults (static cavity shifts, complex tweezer phases in the static cavity drive, cavity
+# dispersive coupling, cavity transverse envelope, and effective polarisability).
 WEB_LAB_MULTITRAP_KWARGS = {
-    'static_cavity_shifts': False,
+    'static_cavity_shifts': True,
     'static_cavity_phases': True,
-    'cavity_dispersive_coupling': False,
-    'cavity_envelope': False,
-    'cavity_effective_polarisability': False,
+    'cavity_dispersive_coupling': True,
+    'cavity_envelope': True,
+    'cavity_effective_polarisability': True,
     # the lab's traps have two axes by design
     'dropped_axis_warning': False,
 }
@@ -339,8 +375,8 @@ def compute_cavity_spectra(params: dict) -> dict:
     waist_um = _float_param(params, 'waist_um', 61.0, min_value=10.0, max_value=300.0)
     theta_hom_deg = _float_param(params, 'theta_hom_deg', 45.0, min_value=-180.0, max_value=180.0)
     phi2_deg = _float_param(params, 'phi2_deg', 30.0, min_value=-180.0, max_value=360.0)
-    phi_deg_list = params.get('phi_deg_list')
-    theta_deg_list = params.get('theta_deg_list')
+    phi_deg_list = _float_list_param(params, 'phi_deg_list')
+    theta_deg_list = _float_list_param(params, 'theta_deg_list')
     auto_freq = bool(params.get('auto_freq', False))
 
     pressure_mbar = _float_param(params, 'pressure_mbar', 1e-6, min_value=1e-10, max_value=1.0)
@@ -467,14 +503,22 @@ def compute_cavity_spectra(params: dict) -> dict:
     dim_x1 = mtrap.dimensions['x1']
     dim_y1 = mtrap.dimensions.get('y1')
     Delta = float(mtrap.cavity.Δ)
+    Delta_eff = float(mtrap.cavity.Δ_eff)
     if dim_y1 is not None:
         dOmega = float(dim_x1.Ω - dim_y1.Ω)
-        g_dyn = 2.0 * float(dim_x1.g * dim_y1.g) * Delta / (Delta ** 2 + 0.25 * kappa ** 2)
+        w_bar = 0.5 * float(dim_x1.Ω + dim_y1.Ω)
+        half_k = 0.5 * kappa
+        Gx, Gy = complex(dim_x1.G), complex(dim_y1.G)
+        c_eff = -1j * (
+            -np.conj(Gx) * Gy / (half_k - 1j * (w_bar + Delta_eff))
+            + Gx * np.conj(Gy) / (half_k - 1j * (w_bar - Delta_eff))
+        )
+        g_dyn = float(np.real(c_eff))
         g_cs = float(dim_x1.gxy)
         if abs(dOmega) > 1.0:
-            dyn_angle_deg = float(0.5 * np.arctan2(2.0 * g_dyn, dOmega) / degrees)
-            cs_angle_deg = float(0.5 * np.arctan2(2.0 * g_cs, dOmega) / degrees)
-            mode_angle_deg = float(0.5 * np.arctan2(2.0 * (g_dyn + g_cs), dOmega) / degrees)
+            dyn_angle_deg = float(0.5 * np.arctan2(-2.0 * g_dyn, dOmega) / degrees)
+            cs_angle_deg = float(0.5 * np.arctan2(-2.0 * g_cs, dOmega) / degrees)
+            mode_angle_deg = float(0.5 * np.arctan2(-2.0 * (g_dyn + g_cs), dOmega) / degrees)
         else:
             dyn_angle_deg = cs_angle_deg = mode_angle_deg = 0.0
     else:
@@ -565,6 +609,7 @@ def compute_paul_spectra(params: dict) -> dict:
         mathieu_first_region_stable,
         mathieu_floquet_multiplier,
     )
+    from levisim.physics.gas import Gas
     from levisim.physics.particle import Sphere
 
     trap_type = str(params.get('trap_type', 'linear')).lower()
@@ -605,11 +650,14 @@ def compute_paul_spectra(params: dict) -> dict:
     omega_sec = []
     growth_rates = []
     for aj, qj in zip(a_list, q_list):
-        st = mathieu_first_region_stable(aj, qj)
+        if qj == 0.0:
+            st = aj > 0.0
+        else:
+            st = mathieu_first_region_stable(aj, qj)
         stable_axes.append(bool(st))
         if st:
-            beta = mathieu_characteristic_exponent(aj, qj)
-            beta_list.append(float(beta))
+            beta = float(np.sqrt(aj)) if qj == 0.0 else float(mathieu_characteristic_exponent(aj, qj))
+            beta_list.append(beta)
             omega_sec.append(0.5 * beta * ω_rf)
             growth_rates.append(0.0)
         else:
@@ -626,12 +674,14 @@ def compute_paul_spectra(params: dict) -> dict:
     Q = float(particle.q)
     r = radius_nm * nm
     Pgas = pressure_mbar * mbar
-    vth = 500.0
+    gas = Gas(P=Pgas, T=temperature_K)
+    vth = float(gas.vth)
     Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (density * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
-    Gamma_eff = max(Gamma_gas, 1.0 * Hz)
+    Gamma_disp = max(Gamma_gas, 1.0 * Hz)
 
+    # Decouple display linewidth floor from physical thermal force PSD
     Sv = (v_noise * 1e-9) ** 2
-    Sf_tot = 4.0 * m * kB * temperature_K * Gamma_eff + (Q ** 2) * Sv / ((r0_mm * mm) ** 2)
+    Sf_tot = 4.0 * m * kB * temperature_K * Gamma_gas + (Q ** 2) * Sv / ((r0_mm * mm) ** 2)
 
     kx = m * omega_sec[0] ** 2
     x_eq_stray = (Q * E_stray) / kx if kx > 0 else 0.0
@@ -647,26 +697,29 @@ def compute_paul_spectra(params: dict) -> dict:
     for f_s in f_sec_kHz:
         if not f_s > 0:
             continue
-        resonances.append((f_s, Gamma_eff / kHz))
-        resonances.append((abs(f_rf_kHz - f_s), 1.5 * Gamma_eff / kHz))
-        resonances.append((f_rf_kHz + f_s, 1.5 * Gamma_eff / kHz))
+        resonances.append((f_s, Gamma_disp / kHz))
+        resonances.append((abs(f_rf_kHz - f_s), Gamma_disp / kHz))
+        resonances.append((f_rf_kHz + f_s, Gamma_disp / kHz))
     f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, resonances)
     ω = f_kHz * kHz
     floor = 1e-26
+
+    def _lorentz(w_eval, w0, g_val):
+        return 1.0 / ((w0 ** 2 - w_eval ** 2) ** 2 + (w_eval * g_val) ** 2)
 
     psds = []
     for j in range(3):
         w0 = omega_sec[j]
         qj = q_list[j]
-        sec = (Sf_tot / (m * m)) / ((w0 ** 2 - ω ** 2) ** 2 + (ω * Gamma_eff) ** 2)
+        sec = (Sf_tot / (m * m)) * _lorentz(ω, w0, Gamma_disp)
         sb_w = (0.25 * qj) ** 2
-        sb_m = sb_w * (Sf_tot / (m * m)) / ((abs(ω_rf - w0) ** 2 - ω ** 2) ** 2 + (ω * Gamma_eff * 1.5) ** 2)
-        sb_p = sb_w * (Sf_tot / (m * m)) / (((ω_rf + w0) ** 2 - ω ** 2) ** 2 + (ω * Gamma_eff * 1.5) ** 2)
+        sb_diff = sb_w * (Sf_tot / (m * m)) * _lorentz(np.abs(ω - ω_rf), w0, Gamma_disp)
+        sb_sum = sb_w * (Sf_tot / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
         excess = np.zeros_like(ω)
         if j == 0 and x_mm_amp > 0:
-            bw = max(Gamma_eff * 2.0, 0.015 * ω_rf)
+            bw = max(Gamma_disp * 2.0, 0.015 * ω_rf)
             excess = (x_mm_amp ** 2 / bw) / (1.0 + ((ω - ω_rf) / bw) ** 2)
-        psds.append((sec + sb_m + sb_p + excess + floor).tolist())
+        psds.append((sec + sb_diff + sb_sum + excess + floor).tolist())
 
     return {
         'engine': 'python-levisim',
@@ -707,16 +760,40 @@ def compute_magnetic_spectra(params: dict) -> dict:
     """
     from levisim.core.constants import kB, m_air
     from levisim.core.units import mm
-    from levisim.physics.fields.magnetic import MagneticTrap
+    from levisim.physics.fields.elements import Gravity
+    from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
     from levisim.physics.fields.magnetic_sources import LocalFieldExpansion, MultipoleField
+    from levisim.physics.gas import Gas
     from levisim.physics.material import Material
+    from levisim.physics.materials import BISMUTH, DIAMOND, FUSED_SILICA, PYROLYTIC_GRAPHITE
     from levisim.physics.particle import Sphere
+    from levisim.physics.trap import Trap
 
     mat_table = {
-        'graphite': ('Pyrolytic Graphite', 2260.0, -4.5e-4, 2.5e5),
-        'bismuth':  ('Bismuth',            9780.0, -1.66e-4, 8.6e5),
-        'diamond':  ('Diamond',            3515.0, -2.2e-5, 0.0),
-        'silica':   ('Fused Silica',       2201.0, -1.128e-5, 0.0),
+        'graphite': (
+            'Pyrolytic Graphite',
+            float(PYROLYTIC_GRAPHITE.ρ),
+            float(np.min(np.diag(PYROLYTIC_GRAPHITE.χ_m))),
+            float(np.max(np.diag(PYROLYTIC_GRAPHITE.conductivity))),
+        ),
+        'bismuth': (
+            'Bismuth',
+            float(BISMUTH.ρ),
+            float(BISMUTH.χ_m),
+            float(BISMUTH.conductivity),
+        ),
+        'diamond': (
+            'Diamond',
+            float(DIAMOND.ρ),
+            -2.2e-5,
+            0.0,
+        ),
+        'silica': (
+            'Fused Silica',
+            float(FUSED_SILICA.ρ),
+            float(FUSED_SILICA.χ_m),
+            0.0,
+        ),
     }
     mat_key = str(params.get('material', 'graphite')).lower()
     if mat_key not in mat_table:
@@ -743,36 +820,53 @@ def compute_magnetic_spectra(params: dict) -> dict:
     eddy_on = bool(params.get('eddy_damping', True))
     num_points = int(_float_param(params, 'num_points', 300, min_value=32, max_value=1500))
 
-    mat = Material(mat_name, ρ=rho, χ_m=chi_m)
+    mat = Material(mat_name, ρ=rho, χ_m=chi_m, conductivity=(sigma if sigma > 0 else None))
     particle = Sphere(r=radius_um * μm, material=mat)
     m = float(particle.m)
     g_acc = gravity_g * 9.80665
     d_gap = gap_mm * mm
     weight = m * g_acc
+    gas = Gas(P=pressure_mbar * mbar, T=temperature_K)
 
     if not multipole:
         source = LocalFieldExpansion(B0=(0.0, 0.0, B0), gradient=np.diag([bp, -2.0 * bp, bp]))
         mag_trap = MagneticTrap(source, shape_correction=shape_corr)
-        K = mag_trap.stiffness((0.0, 0.0, 0.0), particle)
+        fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
+        trap_obj = Trap(fields=fields, bead=particle, gas=gas)
+        report = trap_obj.magnetic_trap_report(
+            r_guess=(0.0, 0.0, -B0 / bp),
+            scan_range=d_gap,
+            trap_depth_method='rays',
+        )
+        r_eq = np.asarray(report['equilibrium'], dtype=float)
+        y_eq = float(r_eq[1])
+        z_eq = float(r_eq[2])
+        K = report['stiffness']
         kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-        y_eq = -(m * g_acc) / ky
-        lev_margin = (ky * d_gap) / (m * g_acc) if g_acc > 0 else 999.0
-        is_lev = abs(y_eq) < d_gap
-        clearance = max(0.0, d_gap - abs(y_eq))
-        trap_depth_J = (0.5 * ky * clearance ** 2) if is_lev else 0.0
+        is_lev = bool(abs(y_eq) < d_gap and report['stable'])
+        if is_lev:
+            lev_margin = float(report['levitation_margin']) if report['levitation_margin'] is not None else 999.0
+            trap_depth_J = max(0.0, float(report['trap_depth']))
+        else:
+            lev_margin = (ky * d_gap) / weight if weight > 0 else 999.0
+            trap_depth_J = 0.0
         grad_eq = 2.0 * bp
-        B_eq = float(np.hypot(2.0 * bp * y_eq, B0))
+        B_eq = float(report['B_magnitude'])
 
         def potential_of(y):
-            return 0.5 * ky * y ** 2 + m * g_acc * y
+            ys = np.atleast_1d(y)
+            return np.array([mag_trap.potential((0.0, float(yi), z_eq), particle) for yi in ys]) + weight * ys
 
         def field_of(y):
-            return np.hypot(2.0 * bp * y, B0)
+            ys = np.atleast_1d(y)
+            return np.array([np.linalg.norm(source.B((0.0, float(yi), z_eq))) for yi in ys])
     else:
         # the quadrupole gradient at the field zero is ¼ √(15/π) |a2| / r0
         a2 = -(bp * d_gap) / (np.sqrt(15.0 / np.pi) / 4.0)
         source = MultipoleField({(2, -2): a2, (3, 1): a2 * a3_over_a2, (4, -4): a2 * a4_over_a2}, r0=d_gap)
         mag_trap = MagneticTrap(source, shape_correction=shape_corr)
+        fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
+        trap_obj = Trap(fields=fields, bead=particle, gas=gas)
 
         def at(y):
             return np.array([0.0, float(y), 0.0])
@@ -797,44 +891,42 @@ def compute_magnetic_spectra(params: dict) -> dict:
         # distance (the octupole term always supplies one, far outside) is not a trapping point: the
         # particle then rests on the lower pole piece, and the trap is described at that point.
         in_gap = bool(converged and abs(y_eq) < d_gap)
-        if not in_gap and g_acc > 0:
-            y_eq = -d_gap
-        K = mag_trap.stiffness(at(y_eq), particle)
-        kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+        if in_gap:
+            report = trap_obj.magnetic_trap_report(
+                r_guess=at(y_eq),
+                scan_range=d_gap,
+                trap_depth_method='rays',
+            )
+            r_eq = np.asarray(report['equilibrium'], dtype=float)
+            y_eq = float(r_eq[1])
+            K = report['stiffness']
+            kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+            B_vec = report['B']
+            B_eq = float(report['B_magnitude'])
+            grad_eq = float(abs(B_vec @ report['gradB'][:, 1]) / B_eq) if B_eq > 0 else bp
+            lev_margin = float(report['levitation_margin']) if report['levitation_margin'] is not None else 999.0
+            is_lev = bool(abs(y_eq) < d_gap and kx > 0 and ky > 0 and kz > 0)
+            trap_depth_J = max(0.0, float(report['trap_depth'])) if is_lev else 0.0
+        else:
+            if g_acc > 0:
+                y_eq = -d_gap
+            r_eq = at(y_eq)
+            K = mag_trap.stiffness(r_eq, particle)
+            kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+            B_vec = source.B(r_eq)
+            B_eq = float(np.linalg.norm(B_vec))
+            grad_eq = float(abs(B_vec @ source.gradB(r_eq)[:, 1]) / B_eq) if B_eq > 0 else bp
+            line = np.linspace(-d_gap, 0.0, 801)
+            F_up = [float(mag_trap.force(at(y), 0.0, particle)[1]) for y in line]
+            lev_margin = float(max(0.0, np.nanmax(F_up)) / weight) if weight > 0 else 999.0
+            is_lev = False
+            trap_depth_J = 0.0
 
         def potential_of(y):
             return np.array([mag_trap.potential(at(yi), particle) for yi in np.atleast_1d(y)]) + weight * np.atleast_1d(y)
 
         def field_of(y):
             return np.array([np.linalg.norm(source.B(at(yi))) for yi in np.atleast_1d(y)])
-
-        B_vec = source.B(at(y_eq))
-        B_eq = float(np.linalg.norm(B_vec))
-        # ∂|B|/∂y at the equilibrium
-        grad_eq = float(abs(B_vec @ source.gradB(at(y_eq))[:, 1]) / B_eq) if B_eq > 0 else bp
-
-        # levitation margin as in magnetic_trap_report: the largest upward magnetic force within ± r0
-        # of the equilibrium on the vertical line through it, over the weight. Without an equilibrium
-        # in the gap the line runs from the lower pole piece to the field zero, where the force is
-        # everywhere short of the weight, so the margin is then below one.
-        line = np.linspace(y_eq - d_gap, y_eq + d_gap, 801) if in_gap else np.linspace(-d_gap, 0.0, 801)
-        F_up = [float(mag_trap.force(at(y), 0.0, particle)[1]) for y in line]
-        lev_margin = float(max(0.0, np.nanmax(F_up)) / weight) if weight > 0 else 999.0
-        is_lev = bool(in_gap and kx > 0 and ky > 0 and kz > 0)
-
-        # trap depth: the lowest barrier along the six axis rays from the equilibrium to the pole distance
-        trap_depth_J = 0.0
-        if is_lev:
-            r_eq = at(y_eq)
-            U0 = mag_trap.potential(r_eq, particle) + weight * y_eq
-            lowest = np.inf
-            for e in (np.eye(3)[0], -np.eye(3)[0], np.eye(3)[1], -np.eye(3)[1], np.eye(3)[2], -np.eye(3)[2]):
-                barrier = 0.0
-                for i in range(1, 65):
-                    r = r_eq + (i / 64.0) * d_gap * e
-                    barrier = max(barrier, mag_trap.potential(r, particle) + weight * r[1] - U0)
-                lowest = min(lowest, barrier)
-            trap_depth_J = max(0.0, float(lowest))
 
     trap_depth_K = trap_depth_J / kB
     wx = float(np.sqrt(kx / m)) if kx > 0 else 0.0
@@ -843,18 +935,23 @@ def compute_magnetic_spectra(params: dict) -> dict:
 
     r = radius_um * μm
     Pgas = pressure_mbar * mbar
-    vth = 500.0
+    vth = float(gas.vth)
     Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (rho * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
-    eddy_fac = (sigma * r * r) / (5.0 * rho) if (eddy_on and sigma > 0) else 0.0
-    grad_x = grad_eq if multipole else bp
-    grad_y = grad_eq if multipole else 2.0 * bp
-    Gamma_eddy_x = eddy_fac * grad_x ** 2
-    Gamma_eddy_y = eddy_fac * grad_y ** 2
-    Gamma_eddy_z = 0.0 if multipole else Gamma_eddy_x
-    # the plotted lines are never narrower than 0.05 Hz (see magnetic_physics.js)
-    Gx = max(Gamma_gas + Gamma_eddy_x, 0.05 * Hz)
-    Gy = max(Gamma_gas + Gamma_eddy_y, 0.05 * Hz)
-    Gz = max(Gamma_gas + Gamma_eddy_z, 0.05 * Hz)
+    if eddy_on and sigma > 0:
+        eddy = EddyCurrentDamping(source, position=r_eq, conductivity=sigma, temperature=temperature_K)
+        eddy_rates = eddy.damping_rates(particle)
+        Gamma_eddy_x, Gamma_eddy_y, Gamma_eddy_z = (float(eddy_rates[0]), float(eddy_rates[1]), float(eddy_rates[2]))
+    else:
+        Gamma_eddy_x = Gamma_eddy_y = Gamma_eddy_z = 0.0
+
+    # Physical total damping enters the thermal force PSD; the 0.05 Hz display floor broadens only
+    # the plotted susceptibility width so UHV peaks remain visible without inflating Sth.
+    Gx_phys = Gamma_gas + Gamma_eddy_x
+    Gy_phys = Gamma_gas + Gamma_eddy_y
+    Gz_phys = Gamma_gas + Gamma_eddy_z
+    Gx = max(Gx_phys, 0.05 * Hz)
+    Gy = max(Gy_phys, 0.05 * Hz)
+    Gz = max(Gz_phys, 0.05 * Hz)
 
     fx_Hz, fy_Hz, fz_Hz = wx / Hz, wy / Hz, wz / Hz
     positive = [f for f in (fx_Hz, fy_Hz, fz_Hz) if f > 0]
@@ -867,9 +964,9 @@ def compute_magnetic_spectra(params: dict) -> dict:
     ω = f_Hz * Hz
     floor = 1e-24
 
-    Sxx = (4.0 * m * kB * temperature_K * Gx / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
-    Syy = (4.0 * m * kB * temperature_K * Gy / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
-    Szz = (4.0 * m * kB * temperature_K * Gz / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
+    Sxx = (4.0 * m * kB * temperature_K * Gx_phys / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
+    Syy = (4.0 * m * kB * temperature_K * Gy_phys / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
+    Szz = (4.0 * m * kB * temperature_K * Gz_phys / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
 
     y_grid = np.linspace(-d_gap, d_gap, 121)
     u_min = float(np.atleast_1d(potential_of(y_eq))[0])
@@ -1123,7 +1220,7 @@ def dispatch_request(
     route = parsed.path
 
     def json_resp(status: int, obj: dict) -> tuple[int, str, bytes, str]:
-        return status, 'application/json; charset=utf-8', json.dumps(obj).encode('utf-8'), 'no-cache'
+        return status, 'application/json; charset=utf-8', json.dumps(obj, allow_nan=False).encode('utf-8'), 'no-cache'
 
     if method == 'GET':
         if route == '/api/health':
@@ -1201,7 +1298,7 @@ def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
         protocol_version = 'HTTP/1.1'
 
         def _send_json(self, status: int, payload: dict):
-            data = json.dumps(payload).encode('utf-8')
+            data = json.dumps(payload, allow_nan=False).encode('utf-8')
             self.send_response(status)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
