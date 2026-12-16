@@ -41,7 +41,7 @@
 | **Pairwise interactions** | `OpticalBinding` (free-space dyadic Green's tensor, reciprocal & non-reciprocal), `Coulomb`, `NewtonianGravity`, `Casimir`, correlated `brownian_bath`, and `decoherence_budget`. |
 | **Quantum states & two-tone entanglement** | Van Loan / Lyapunov covariance, exact multi-tone Floquet drives (`multitone`, `two_tone`, `two_tone_traps`), quadrature squeezing, filtered propagating `output_modes`, and PPT log-negativity (`gaussian_states`). |
 | **Stochastic, nonlinear & compiled backends** | `FreeSpaceSimulation`, exact linear & split-step nonlinear `CavitySimulation`, `MultiParticleFreeSpaceSimulation`, and `SpectralDensityEstimate`, accelerated by **Numba JIT** (`levisim[fast]`, ~100× speedup) and an optional **Fortran 2008** C-ABI engine. |
-| **Web labs, geometric algebra & reproductions** | **6 zero-install Three.js 3D web labs** (`levisim-web`), optional **`levisim.ga`** geometric-algebra formulation with [10 interactive scenes](https://julianiacoponi.github.io/levisim/ga/index.html) ([`levisim/ga/README.md`](levisim/ga/README.md)), animated spectral plots, and **20 published paper reproductions**. |
+| **Web labs, geometric algebra & reproductions** | **6 zero-install Three.js 3D web labs** (`levisim-web`), optional **`levisim.ga`** geometric-algebra formulation with [11 interactive scenes](https://julianiacoponi.github.io/levisim/ga/index.html) ([`levisim/ga/README.md`](levisim/ga/README.md)), animated spectral plots, and **20 published paper reproductions**. |
 
 ## Quickstart
 
@@ -105,7 +105,7 @@ Explore all six Three.js optical-bench laboratories in your browser with **zero 
 
 ## Origin papers & notebooks
 
-`levisim` grew out of the calculations for three papers — interactive Plotly versions of all showcase figures (plus the 10-scene [`levisim.ga`](https://julianiacoponi.github.io/levisim/ga/index.html) geometric-algebra showcase) live on the [Showcase page](https://julianiacoponi.github.io/levisim/showcase.html):
+`levisim` grew out of the calculations for three papers — interactive Plotly versions of all showcase figures (plus the 11-scene [`levisim.ga`](https://julianiacoponi.github.io/levisim/ga/index.html) geometric-algebra showcase) live on the [Showcase page](https://julianiacoponi.github.io/levisim/showcase.html):
 
 - **Mode orientations & cancellation point** — Pontin, Fu, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **5**, 013013 (2023), [doi:10.1103/PhysRevResearch.5.013013](https://doi.org/10.1103/PhysRevResearch.5.013013).
 - **Directional noise-bath sensing** — Gosling, Pontin, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **6**, 013129 (2024), [doi:10.1103/PhysRevResearch.6.013129](https://doi.org/10.1103/PhysRevResearch.6.013129).

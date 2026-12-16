@@ -1,14 +1,16 @@
 """
 Optical binding: each particle in the other's dipole field
 
-Two particles a distance d apart along x, each a dipole p_j = α E_0 exp(iφ_j) polarised along y
-(Rieser et al., Science 377, 987 (2022); Reisenbauer et al., Nat. Phys. 20, 1629 (2024)). Each sits
-in the other's field, `levisim.ga.coherent_scattering.dipole_field`, whose transverse part at
+Two particles a distance d apart along x, each a dipole p_j = α E_0 exp(iφ_j) along y, a spatial
+direction (Rieser et al., Science 377, 987 (2022); Reisenbauer et al., Nat. Phys. 20, 1629 (2024)).
+Each sits in the other's field, `levisim.ga.coherent_scattering.dipole_field`, and its energy is
+that field read on the patch its own dipole sweeps in time. For the two dipoles here the reading at
 distance d is p G(d) with
 
     G(d) = e^{ikd}/(4πε0) (k²/d + ik/d² - 1/d³)
 
-The force on a dipole is ½ Re(p* ∇E), so along the line joining them
+The force is how that reading changes as the particle is displaced, ½ Re(p* ∂G), so along the line
+joining them
 
     F_1 = -½ p² Re(e^{-iΔφ} G'(d)),     F_2 = +½ p² Re(e^{+iΔφ} G'(d)),     Δφ = φ_1 - φ_2
 
@@ -27,13 +29,13 @@ __all__ = ['transverse_green', 'transverse_green_derivative', 'pair_forces']
 
 def transverse_green(d, k):
     """
-    G(d): the field along y, per unit dipole moment along y, a distance d away along x, read off the
-    bivector field of `dipole_field`
+    G(d): the field of a unit dipole along y, a distance d away along x, read on the patch swept by
+    a second unit dipole along y there (`field & (dipole & time)`)
     [V/m per C·m]
     """
     d = np.asarray(d, dtype=float)
     r = np.stack([d, np.zeros_like(d), np.zeros_like(d)], axis=-1)
-    return algebra.electric(dipole_field([0.0, 1.0, 0.0], r, k))[..., 1]
+    return algebra.dipole_energy(dipole_field([0.0, 1.0, 0.0], r, k), algebra.axes[1])
 
 
 def transverse_green_derivative(d, k):

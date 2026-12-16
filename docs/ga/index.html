@@ -3,8 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>levisim in geometric algebra</title>
-<meta name="claude:search" content="Ten live physics scenes from the levisim levitated-optomechanics simulator, computed with the numga geometric algebra library: the focus of an optical tweezer as a Faraday bivector field, coherent scattering of a nanoparticle's dipole radiation into a cavity standing wave, a directional noise bath, the bright mode of a nanoparticle array, a dark-focus bottle beam, a Paul trap, diamagnetic levitation, optical binding and libration. One scene at a time from a menu, in a day or night theme, with animated canvases, sliders, presets from published experiments, short explanations and the Python lines behind each scene.">
+<title>g∧a · levisim in geometric algebra</title>
+<!-- the browser's own light or dark mode picks the favicon (docs/brand/make_ga_logo.py) -->
+<link rel="icon" href="./brand/ga_favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" href="./brand/ga_favicon_light.svg" type="image/svg+xml" media="(prefers-color-scheme: light)">
+<link rel="icon" href="./brand/ga_favicon_dark.svg" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+<meta name="claude:search" content="Eleven live physics scenes from the levisim levitated-optomechanics simulator, computed with the numga geometric algebra library: a tweezer focus, a dark focus, a Paul trap, diamagnetic levitation, coherent scattering into a cavity, an array's bright mode, a directional noise bath, optical binding, libration, and two masses entangled by gravity. One scene at a time from a menu, in a day or night theme, with animated canvases, sliders, presets from published experiments, short explanations and the Python lines behind each scene.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
@@ -81,9 +85,9 @@ code, pre { font-family: var(--mono); }
         <p class="segment">Traps and their potentials</p>
         <ol>
           <li><a href="#tweezer-focus"><span class="n">1</span>Anatomy of a tweezer focus</a></li>
-          <li><a href="#dark-focus"><span class="n">2</span>The dark focus</a></li>
-          <li><a href="#paul-trap"><span class="n">3</span>The Paul trap</a></li>
-          <li><a href="#diamagnetic-levitation"><span class="n">4</span>Diamagnetic levitation</a></li>
+          <li><a href="#paul-trap"><span class="n">2</span>The Paul trap</a></li>
+          <li><a href="#diamagnetic-levitation"><span class="n">3</span>Diamagnetic levitation</a></li>
+          <li><a href="#dark-focus"><span class="n">4</span>The dark focus</a></li>
           <li><a href="#four-traps"><span class="n">5</span>Four traps, one grammar</a></li>
         </ol>
         <p class="segment">In a cavity</p>
@@ -96,6 +100,7 @@ code, pre { font-family: var(--mono); }
           <li><a href="#directional-noise"><span class="n">8</span>A directional noise bath</a></li>
           <li><a href="#optical-binding"><span class="n">9</span>Optical binding</a></li>
           <li><a href="#libration"><span class="n">10</span>Libration and rotation</a></li>
+          <li><a href="#gravity-entanglement"><span class="n">11</span>Entangled by gravity</a></li>
         </ol>
       </nav>
     </details>
@@ -108,6 +113,9 @@ code, pre { font-family: var(--mono); }
 
 <style>
 header.top { padding: 28px 0 0; }
+.ga-logo { display: inline-block; margin: 0 0 10px -6px; line-height: 0; }
+.ga-logo img { width: min(220px, 50vw); height: auto; }
+:root[data-theme="dark"] .ga-logo .on-light, :root[data-theme="light"] .ga-logo .on-dark { display: none; }
 header.top h1 { font-size: clamp(2rem, 7vw, 2.9rem); line-height: 1.08; }
 header.top h1 em { font-style: italic; color: var(--electric); }
 header.top p { max-width: 60ch; color: var(--ink); margin: 14px 0 0; }
@@ -118,8 +126,9 @@ nav.scenes a:hover { border-color: var(--dim); }
 .key span::before { content: ""; display: inline-block; width: 22px; height: 8px; border-radius: 2px; margin-right: 7px; vertical-align: 1px; background: var(--swatch); }
 </style>
 <header class="top">
+  <a class="ga-logo" href="https://github.com/julianiacoponi/levisim" title="|g∧a⟩: levisim in geometric algebra"><img class="on-dark" src="./brand/ga_logo_dark.svg" alt="g∧a" width="220" height="119"><img class="on-light" src="./brand/ga_logo_light.svg" alt="g∧a" width="220" height="119"></a>
   <h1>levisim in <em>geometric algebra</em></h1>
-  <p>Ten pieces of levitated optomechanics, each computed by <a href="https://github.com/julianiacoponi/levisim">levisim</a> through <a href="https://numga.org/">numga</a>. The electromagnetic field is one object here, the bivector F = E + I&middot;ZH, and what the simulator needs comes out of products of it. Frequencies, linewidths and couplings are angular quantities divided by 2&pi; and quoted in kHz or Hz.</p>
+  <p>Eleven pieces of levitated optomechanics, each computed by <a href="https://github.com/julianiacoponi/levisim">levisim</a> through <a href="https://numga.org/">numga</a>. Every quantity keeps the grade and the orientation that its construction gives it. The electromagnetic field is one object, a bivector of spacetime, and it is never a vector: an electric reading is the field paired with the patch that a direction sweeps out in time. Positions, dipoles and forces are carried directions; wavefronts and detectors&rsquo; readouts are the planes that measure them; and every number on the page is one of the first kind paired with one of the second. Frequencies, linewidths and couplings are angular quantities divided by 2&pi; and quoted in kHz or Hz.</p>
   <div class="key" aria-label="Colour key"><span style="--swatch: var(--electric)">electric, or positive</span><span style="--swatch: var(--magnetic)">magnetic, or negative</span></div>
 </header>
 
@@ -242,9 +251,8 @@ pre .c { color: var(--dim); }
   </div>
   <dl class="readout" id="focus-readout"></dl>
   <figure class="chart">
-    <p class="group-label">Working point: tap or drag to set the aperture and the power together. Does the focus hold a 100 nm silica bead at 300 K?</p>
     <canvas class="stage" id="focus-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of numerical aperture against laser power, coloured by whether the trap holds, with the current setting marked"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">holds</span><span style="--swatch: var(--dim)">too shallow: under 10 kT</span><span style="--swatch: var(--magnetic)">pushed out along the beam</span></div>
+    <p class="preset-note">For a 100 nm silica bead at 300 K. Tap or drag to set both settings.</p>
   </figure>
   <figure class="chart">
     <p class="group-label">The two conditions against the aperture, at this power. Each must be above the line.</p>
@@ -252,8 +260,8 @@ pre .c { color: var(--dim); }
     <div class="legend"><span style="--swatch: var(--electric)">depth of the well &divide; 10 kT</span><span style="--swatch: var(--magnetic)">gradient force &divide; scattering force, on the axis</span></div>
   </figure>
   <div class="prose">
-    <p>In this plane the field has three components and they fit together as one thing: an electric vector lying in the plane, and a magnetic part that is a multiple of the plane itself. A plane wave is a null bivector, <span class="m">F&sup2; = 0</span>. A focus is a sum of plane waves from every angle the lens admits, and the sum is no longer null.</p>
-    <p><strong>Electric vs magnetic</strong> shows where. On the axis the two stay balanced. Beside it, to the left and right, the electric field gains a component along the beam and the light turns electric. That longitudinal component is a quarter cycle out of step with the transverse one, so there the electric vector rolls like a wheel: <strong>Spin</strong> shows the bivector <span class="m">E* &and; E</span>, with opposite senses on the two sides.</p>
+    <p>In this plane the field has three components and they fit together as one thing: two planes that contain time, which an observer reads as an electric field lying in the picture, and the plane of the picture itself, which is the magnetic part. A plane wave is the wedge of its polarisation plane with its wavevector, <span class="m">e &and; (t &minus; n)</span>, and is null because its wavevector is. A focus is a sum of plane waves from every angle the lens admits, and the sum is no longer null.</p>
+    <p><strong>Electric vs magnetic</strong> shows where. On the axis the two stay balanced. Beside it, to the left and right, the electric field gains a component along the beam and the light turns electric. That longitudinal component is a quarter cycle out of step with the transverse one, so there the electric direction rolls like a wheel: <strong>Spin</strong> shows the patch it sweeps, the join <span class="m">E* &amp; E</span> of the direction with its conjugate, with opposite senses on the two sides.</p>
     <p>The bead responds to <span class="m">|E|&sup2;</span> alone, which is why the trap is stiffer across the polarisation than along it: the inset is not round, although the total energy density is.</p>
     <p><strong>Which picture is the trap?</strong> Not the energy flow. The flow is where the light&rsquo;s energy and momentum go; it gives the scattering force, a steady push along the beam that shifts the bead slightly downstream. The trap is the gradient force, and its potential is minus the electric part of F squared, &minus;(&alpha;/4)&lang;E E*&rang;: the focal-plane picture beside the animation, turned upside down, and the well drawn next to it. The two look alike near the focus because the light is brightest where most of it flows, but they are different products of F.</p>
       <p><strong>Does it hold?</strong> Two conditions, both from the field. The well must be deep: its depth is (&alpha;/4)&lang;E E*&rang; at the focus (<code>tweezer_focus.trap_depth</code>), and thermal motion empties a well of a few kT, so the page asks for 10 kT. And along the beam the gradient force must beat the push of the scattered light (<code>axial_force_ratio</code>, with levisim&rsquo;s scattering force). The first grows with the power; the second does not, because both forces do. For this 100 nm bead the push wins at the gradient peak below an aperture of about 0.51, however much power there is: that is why single-beam traps for particles this size use strong lenses. A smaller bead is easier, since the push falls as the sixth power of its radius and the gradient force as the third. The map shows both conditions over aperture and power; tap it to move there.</p>
@@ -261,69 +269,17 @@ pre .c { color: var(--dim); }
     <p><strong>Cooling.</strong> Three ways of taking that energy out act on the same well in three ways, shown in the inset. Parametric feedback changes the laser power at twice the motion: the well is stiffer while the bead climbs and looser while it falls back. Cold damping pushes on the bead&rsquo;s charge against its measured velocity, which tilts the well against the motion. In a detuned cavity the scattered light answers late, so the well lags behind the bead. The last two are the same force, a drag; they differ in where it comes from. The gain is the damping added, in units of the gas damping, and the energy quoted ignores the noise that a real measurement adds.</p>
   </div>
 <pre><span class="c"># levisim/ga/tweezer_focus.py and algebra.py</span>
-F = focus_field(FocussingOptics(NA=NA), x, 0, z)      <span class="c"># [nz, nx] Bivector, complex phasor</span>
-u, S = mean_energy_flow(F)                           <span class="c"># from  F * time * conjugate(F) / 4</span>
-balance, _ = mean_invariants(F)                      <span class="c"># grade 0 of  F * conjugate(F) / 2</span>
-turning = spin(F)                                    <span class="c"># conjugate(E).commutator(E)</span></pre>
+radial = (xy * (-phi / 2)).exp() &gt;&gt; x                       <span class="c"># [...] Vector+: the wavefront at azimuth phi</span>
+field = I00 * (x ^ (t - z)) + I02 * (turn2 &gt;&gt; (x ^ (t + z))) \
+      - 2j * I01 * ((radial | x) * (z ^ t) + (x ^ radial))  <span class="c"># [...] Bivector+</span>
+E_along_x = field &amp; (axes[0] &amp; time)                        <span class="c"># [...] Scalar+: read on a swept patch</span>
+current = Covector &amp; stress_energy(field, vacuum(conjugate(field)))
+u, S = current(t, time) / 2, current(covectors, time) / 2   <span class="c"># energy density and flow</span>
+turning = conjugate(d) &amp; d                                  <span class="c"># [...] Antibivector-: d the electric direction</span></pre>
   <p class="source">Fields: Richards&ndash;Wolf integrals of levisim&rsquo;s <code>FocussingOptics</code> (Novotny &amp; Hecht, <cite>Principles of Nano-Optics</cite>, &sect;3.6), reproduced by <code>levisim.ga</code> to 15 digits. So that the aperture can slide, this page evaluates the same integrals in the browser and checks them against <code>levisim.ga</code> at three apertures when it loads. levisim&rsquo;s default bead has a radius of 60 nm; the one drawn is 100 nm. A preset sets the aperture only: the wavelength stays 1064 nm, in air, with levisim&rsquo;s overfilled lens.</p>
 </section>
-<section class="scene" id="dark-focus">
-  <p class="eyebrow">Structured light &middot; scene 2</p>
-  <h2>The dark focus</h2>
-  <p class="lede">A bottle beam: two laser modes added so that they cancel at the focus and nowhere else. A silica sphere in clove oil is pushed away from light, so it sits in the dark core and jitters there.</p>
-  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html" target="_blank" rel="noopener">Dark-focus tweezer</a> &#8599;</p>
-  <figure>
-    <canvas class="stage" id="dark-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Map of the bottle beam in a plane through the optical axis, with a sphere moving in its dark core"></canvas>
-  <p class="warning" id="dark-warning" role="status" hidden></p>
-  </figure>
-  <figure>
-    <canvas class="stage" id="dark-side" style="aspect-ratio: 5 / 2" role="img" aria-label="The energy of the sphere across the focus, in units of kT, with the sphere on the curve and a dashed line at 10 kT."></canvas>
-  </figure>
-  <div class="controls">
-    <div class="segmented" id="dark-layer">
-      <button type="button" data-value="intensity">Intensity</button>
-      <button type="button" data-value="field">Field</button>
-    </div>
-    <div class="row"><label for="dark-theta">Phase between the modes, &theta;</label><input type="range" id="dark-theta" data-bind="dark-theta" min="0" max="2" step="0.01" value="1"><output data-out="dark-theta" for="dark-theta"></output></div>
-    <div class="row"><label for="dark-weight">Share of power in the Gaussian mode</label><input type="range" id="dark-weight" data-bind="dark-weight" min="0" max="1" step="0.01" value="0.5"><output data-out="dark-weight" for="dark-weight"></output></div>
-    <div><p class="group-label">Settings used in experiments</p>
-      <div class="presets" id="dark-presets">
-        <button type="button" data-theta="1" data-weight="0.5" data-note="&theta; = &pi; with equal power in the two modes: Almeida et al., Phys. Rev. Lett. 131, 163601 (2023). A 780 nm beam at NA 0.46 holds a silica sphere of 575 nm radius in clove oil."><b>2023 Almeida <i>PUC-Rio</i></b><small>&theta; = &pi;, Gaussian share = 50%</small></button>
-        <button type="button" data-theta="0" data-weight="0.5" data-note="&theta; = 0: the same two modes add at the focus instead of cancelling, and the bottle turns inside out."><b>In phase</b><small>&theta; = 0, Gaussian share = 50%</small></button>
-        <button type="button" data-theta="1" data-weight="1" data-note="All the power in the Gaussian mode: an ordinary bright focus, which pushes this sphere out."><b>Gaussian only</b><small>Gaussian share = 100%</small></button>
-      </div>
-      <p class="preset-note" id="dark-preset-note" aria-live="polite"></p>
-      <p class="preset-note">From UCL: Almeida and Barker, Phys. Rev. A (2026), <a href="https://doi.org/10.1103/cw4f-wp7g" target="_blank" rel="noopener">doi:10.1103/cw4f-wp7g</a>, calculate dark trapping of larger particles with azimuthally polarised vortex beams. That is a different beam from this two-mode bottle, so it has no preset here.</p></div>
-  </div>
-  <dl class="readout" id="dark-readout"></dl>
-  <figure class="chart">
-    <p class="group-label">Working point: tap or drag to set the phase and the Gaussian share together.</p>
-    <canvas class="stage" id="dark-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of the phase between the modes against the share of power in the Gaussian mode, coloured by where the sphere is held, with the current setting marked"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">held at the centre</span><span style="--swatch: var(--dim)">held in a ring off the axis</span><span style="--swatch: var(--magnetic)">not held</span></div>
-  </figure>
-  <figure class="chart">
-    <p class="group-label">The lowest wall around the sphere against the phase, at this share of power. It must clear 10 kT.</p>
-    <canvas class="stage" id="dark-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="The lowest wall of the central trap and of the ring trap against the phase between the modes, with a line at 10 kT"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">centre</span><span style="--swatch: var(--magnetic)">ring off the axis</span><span style="--swatch: var(--dim)">10 kT</span></div>
-  </figure>
-  <div class="prose">
-    <p>The two modes are a Gaussian and the first radial Laguerre&ndash;Gauss mode. Passing through a focus, every beam slips in phase relative to a plane wave (the Gouy phase), and the second mode slips three times as much as the first. So their relative phase changes along the axis: opposed at the focus, where they cancel, and in step about one Rayleigh range either side, where they add. The dark spot is closed off above and below as well as at the sides.</p>
-    <p>In this paraxial model the beam is one null bivector, <span class="m">(1 + z) x</span>, multiplied by a complex envelope. It stays null everywhere, in the dark as in the bright: there is no longitudinal field and no imbalance between electric and magnetic parts. Compare scene 1, where a tight focus breaks exactly that.</p>
-    <p>The sphere here is as large as the dark core, so the point-dipole picture of scene 1 is not enough. levisim corrects the depth of the trap with a finite-size factor fitted to the experiment, and this page uses that corrected depth; a full Mie treatment is not in this scene.</p>
-    <p><strong>When it holds.</strong> The plot under the animation draws the energy across the focus with the sphere on it. Two things can fail. If the centre is not a minimum of the light, there is no trap, and the page says so. If it is a minimum but the wall around it is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
-    <p><strong>Rings of darkness.</strong> At some settings the darkest place is not the centre but a ring around the axis, between a bright core and an outer ring of light: the two lobes of the energy curve are that ring cut through. The page looks for it and measures its three walls, towards the axis, outwards and along the beam. Where the lowest is 10 kT or more it reports the sphere held in the ring, and the simulated sphere does settle there. One caution: the energy used is that of a point particle, and these rings are about half a micron across, no larger than this 575 nm sphere. A sphere that size feels the light averaged over its volume, so for it the rings are shallower than the curve says; they are a real trap for a particle a few times smaller.</p>
-  </div>
-<pre><span class="c"># levisim/ga/dark_focus.py</span>
-modes = wg * exp(-1j*psi) + wlg * (1 - 2*xi2) * exp(1j*(theta - 3*psi))   <span class="c"># Gouy phases psi and 3 psi</span>
-u = sqrt(spread) * exp(-xi2) * modes * wavefront                         <span class="c"># |u|&sup2; = levisim's intensity</span>
-F = u * plane_wave(1.0, z, x)                                            <span class="c"># (1 + z) x u: null everywhere</span></pre>
-  <ul class="refs">
-    <li>F. Almeida, I. Sousa, O. Kremer, B. Pinheiro da Silva, D. S. Tasca, A. Z. Khoury, G. Tempor&atilde;o and T. Guerreiro, <cite>Trapping microparticles in a structured dark focus</cite>, Phys. Rev. Lett. 131, 163601 (2023).</li>
-  </ul>
-  <p class="source">levisim&rsquo;s <code>DarkFocusTweezer</code> with its Almeida preset: w<sub>0</sub> = 0.54 &mu;m, z<sub>R</sub> = 1.80 &mu;m, a potential of 446 k<sub>B</sub>T per unit of peak Gaussian intensity at 300 K. The sphere&rsquo;s motion is overdamped Brownian motion simulated in the browser at about a third of real time; levisim puts its corner frequencies at 11 Hz across the beam and 22 Hz along it.</p>
-</section>
 <section class="scene" id="paul-trap">
-  <p class="eyebrow">Electrodynamic trapping &middot; scene 3</p>
+  <p class="eyebrow">Electrodynamic trapping &middot; scene 2</p>
   <h2>The Paul trap</h2>
   <p class="lede">Looking along the axis of a linear Paul trap. The four rods swap sign at the radio frequency, so the particle is pushed in along one axis and out along the other, then the reverse. It survives on the average.</p>
   <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/paul_trap/index.html" target="_blank" rel="noopener">Paul trap</a> &#8599;</p>
@@ -356,11 +312,8 @@ F = u * plane_wave(1.0, z, x)                                            <span c
       <p class="preset-note" id="paul-preset-note" aria-live="polite"></p></div>
   </div>
   <figure class="chart">
-    <p class="group-label">Working point: tap or drag to set q and a together. The motion is bounded in the tinted region: between the first pair of curves for x, between the second pair for y.</p>
     <canvas class="stage" id="paul-chart" style="aspect-ratio: 5 / 3" role="img" aria-label="Stability diagram of the Mathieu equation in the plane of q and a, with the current working point"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">x stable between these</span><span style="--swatch: var(--magnetic)">y stable between these</span></div>
-    <div class="row"><label for="paul-q-2">rf strength, q</label><input type="range" id="paul-q-2" data-bind="paul-q" min="0.05" max="1.2" step="0.005" value="0.3"><output data-out="paul-q" for="paul-q-2"></output></div>
-    <div class="row"><label for="paul-a-2">Static field, a</label><input type="range" id="paul-a-2" data-bind="paul-a" min="-0.3" max="0.3" step="0.005" value="0"><output data-out="paul-a" for="paul-a-2"></output></div>
+    <p class="preset-note">With q and a as the axes, the lines are the exact edges of the bounded region for x and (the other colour) for y. Tap or drag to set both settings.</p>
   </figure>
   <figure class="chart">
     <p class="group-label">How fast the motion grows, against q at this a. Zero means bounded; above zero it grows by that factor each unit of rf phase.</p>
@@ -368,22 +321,24 @@ F = u * plane_wave(1.0, z, x)                                            <span c
     <div class="legend"><span style="--swatch: var(--electric)">growth rate along x</span><span style="--swatch: var(--magnetic)">growth rate along y</span></div>
   </figure>
   <div class="prose">
-    <p>The field at any moment is the particle&rsquo;s position reflected in one axis, <span class="m">E &prop; &minus;cos(&Omega;t) e<sub>x</sub> r e<sub>x</sub></span>: the sandwich product sends (x, y) to (x, &minus;y). That is a saddle, and no static saddle can trap. Reversing it at the radio frequency can, because the particle is always a little further out when the push is inward than when it is outward. The slow orbit you see is that net effect, the secular motion, and the fast ripple on it is the micromotion.</p>
+    <p>The potential at any moment is a saddle, and a saddle is a quadric: a map from the particle&rsquo;s position to the slope of the potential there, <span class="m">c (x (x &amp; r) &minus; y (y &amp; r))</span>. It is the position mirrored in one axis, (x, y) to (x, &minus;y), turned into a slope, and the field is that slope wedged with time. No static saddle can trap. Reversing it at the radio frequency can, because the particle is always a little further out when the push is inward than when it is outward. The slow orbit you see is that net effect, the secular motion, and the fast ripple on it is the micromotion.</p>
     <p>Whether it works is one question about one linear map. Over a single rf period the equation of motion carries position and velocity to M applied to them. If <span class="m">|tr M| &lt; 2</span> the map is a rotation in disguise and the motion stays bounded, with <span class="m">tr M = 2 cos &pi;&beta;</span> giving the secular frequency &beta;&Omega;<sub>rf</sub>/2. Otherwise it stretches, and the particle leaves. The curves in the diagram are where the trace equals &plusmn;2.</p>
     <p><strong>Cooling, and its limit.</strong> A charged particle can be cooled by a voltage on the electrodes that opposes its measured velocity, or by a cavity around the trap as in Millen et al. (2015). Both add a drag, and the inset shows the time-averaged well tilting or lagging accordingly. What shrinks is the slow, secular motion. The fast wobble at the rf frequency is driven, not thermal: it is proportional to the distance from the centre, so it shrinks only because the particle stays closer to the centre. Outside the stable region no gain helps; the page warns when the working point is there.</p>
   </div>
-<pre><span class="c"># levisim/ga/paul_trap.py</span>
-reflected = x * vector(r) * x                          <span class="c"># e_x r e_x: (x, y) -> (x, -y)</span>
-E = -(kappa * V_rf / r0**2) * cos(Omega_rf * t) * reflected
-M = monodromy(a, q)                                    <span class="c"># (x, x') over one rf period</span>
-beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded when |tr M| &lt; 2</span></pre>
+<pre><span class="c"># levisim/ga/paul_trap.py, in the algebra x+ y+ t-</span>
+saddle = c * (x * (x &amp; Position) - y * (y &amp; Position))   <span class="c"># Vector+ &lt;- Antivector-: a quadric</span>
+potential = (saddle(r) &amp; r) / 2                          <span class="c"># [] Scalar+</span>
+field = cos(Omega_rf * time_s) * (t ^ saddle(r))         <span class="c"># [] Bivector+</span>
+E_along = field &amp; (step &amp; time)                          <span class="c"># [] Scalar+: minus the change of potential</span>
+M = monodromy(a, q)                                      <span class="c"># (x, x') over one rf period</span>
+beta = arccos(trace(M) / 2) / pi                         <span class="c"># bounded when |tr M| &lt; 2</span></pre>
   <ul class="refs">
     <li>G. P. Conangla, R. A. Rica and R. Quidant, <cite>Extending vacuum trapping to absorbing objects with hybrid Paul-optical traps</cite>, Nano Lett. 20, 6018 (2020).</li>
   </ul>
   <p class="source">The field equals that of levisim&rsquo;s <code>PaulTrap.linear</code>, and &beta; equals <code>mathieu_characteristic_exponent</code> to 10<sup>&minus;8</sup>. The page integrates the same equation in the browser, with a little damping and noise so that the path keeps moving; a lost particle is put back.</p>
 </section>
 <section class="scene" id="diamagnetic-levitation">
-  <p class="eyebrow">Magnetic trapping &middot; scene 4</p>
+  <p class="eyebrow">Magnetic trapping &middot; scene 3</p>
   <h2>Diamagnetic levitation</h2>
   <p class="lede">A diamagnetic particle is pushed towards weak field, so it is drawn to the zero of a quadrupole magnet. Gravity pulls it below the zero until the two balance. Each time the particle is let go at the zero, it rings down to its resting point.</p>
   <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/magnetic_trap/index.html" target="_blank" rel="noopener">Magnetic trap</a> &#8599;</p>
@@ -411,6 +366,7 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
       </div></div>
     <div class="row"><label for="magnetic-gain">Feedback gain</label><input type="range" id="magnetic-gain" data-bind="magnetic-gain" min="0" max="1" step="0.01" value="0.5"><output data-out="magnetic-gain" for="magnetic-gain"></output></div>
     <div class="row"><label for="magnetic-pressure">Gas pressure</label><input type="range" id="magnetic-pressure" data-bind="magnetic-pressure" min="-9" max="1" step="0.05" value="-6"><output data-out="magnetic-pressure" for="magnetic-pressure"></output></div>
+    <div class="row"><label for="magnetic-radius">Radius of the sphere</label><input type="range" id="magnetic-radius" data-bind="magnetic-radius" min="-1" max="2" step="0.01" value="0"><output data-out="magnetic-radius" for="magnetic-radius"></output></div>
     <p class="preset-note" id="magnetic-gas-note" aria-live="polite"></p>
     <div><p class="group-label">Settings</p>
       <div class="presets" id="magnetic-presets">
@@ -427,10 +383,8 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
     <div class="row"><label for="magnetic-b-2">Field gradient, b&prime;</label><input type="range" id="magnetic-b-2" data-bind="magnetic-b" min="1.7" max="4.3" step="0.01" value="2.58"><output data-out="magnetic-b" for="magnetic-b-2"></output></div>
   </figure>
   <figure class="chart">
-    <p class="group-label">Working point: tap or drag to set the gradient together with the feedback gain or the gas pressure, for the material chosen above.</p>
-    <div class="segmented" id="magnetic-map-mode"><button type="button" data-value="gain">Against feedback gain</button><button type="button" data-value="pressure">Against gas pressure</button></div>
     <canvas class="stage" id="magnetic-map" style="aspect-ratio: 4 / 3; margin-top: 10px" role="img" aria-label="Map of field gradient against feedback gain or gas pressure, coloured by whether the particle is held and whether its motion rings or is overdamped, with the current setting marked"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">held, and it rings</span><span style="--swatch: var(--dim)">held, overdamped</span><span style="--swatch: var(--magnetic)">not held</span></div>
+    <p class="preset-note">For the material chosen. Tap or drag to set both settings.</p>
   </figure>
   <figure class="chart">
     <p class="group-label">The field at the resting point against the gradient, for this material. It must stay under what magnets give.</p>
@@ -442,15 +396,72 @@ beta = arccos(trace(M) / 2) / pi                       <span class="c"># bounded
     <p>Nothing in that depends on the size of the particle: a speck and a bead of the same material ring at the same frequency and hang at the same depth, g/&omega;<sub>y</sub>&sup2; below the zero. Only the material and the gradient matter. Weakly diamagnetic silica needs a gradient some forty times stronger than graphite for the same frequency.</p>
     <p><strong>When it holds.</strong> A diamagnet always has a resting point below the zero of a quadrupole, but the field there, 2 b&prime; times the sag, has to be one that magnets can make: weakly diamagnetic silica at a few hundred T/m would need several tesla, and the page warns. A paramagnet (aluminium here) cannot be held at all: it is drawn to strong field, and a static field has no maximum in free space. Feedback against the measured velocity cools the motion as it does in the other traps; the particle&rsquo;s thermal motion is drawn far larger than life.</p>
   </div>
-<pre><span class="c"># levisim/ga/diamagnetic.py</span>
-G = (array([1, -2, 1]) * b * axes * (axes | Vector)).sum()   <span class="c"># Vector &lt;- Vector: the field gradient</span>
-B = G(vector(r)) + vector(B0)
-U = -chi * V / (2 * mu0) * (B | B) + m * g * y
-F = chi * V / mu0 * G(B) - m * g * e_y</pre>
+<pre><span class="c"># levisim/ga/diamagnetic.py, in the algebra x+ y+ z+</span>
+gradient = (w * b * planes * (covectors &amp; Position)).sum()   <span class="c"># Bivector+ &lt;- Antivector-</span>
+field = gradient(r) + field_0                                <span class="c"># [] Bivector+</span>
+moment = chi * V / mu0 * field.dual()                        <span class="c"># [] Antibivector-: the metric enters here</span>
+energy = -(field &amp; moment) / 2 + m * g * (y &amp; r)             <span class="c"># [] Scalar+</span>
+slope = m * g * y - gradient.adjugate()(moment)              <span class="c"># [] Vector+: slope &amp; step = work</span></pre>
   <ul class="refs">
     <li>B. R. Slezak, C. W. Lewandowski, J.-F. Hsu and B. D&rsquo;Urso, <cite>Cooling the motion of a silica microsphere in a magneto-gravitational trap in ultra-high vacuum</cite>, New J. Phys. 20, 063028 (2018).</li>
   </ul>
   <p class="source">Force, energy and frequencies equal those of levisim&rsquo;s <code>MagneticTrap</code> with a <code>LocalFieldExpansion</code> source. Susceptibilities and densities are those of levisim&rsquo;s magnetic trap lab. The ring-down is slowed and its damping is chosen for the picture.</p>
+</section>
+<section class="scene" id="dark-focus">
+  <p class="eyebrow">Structured light &middot; scene 4</p>
+  <h2>The dark focus</h2>
+  <p class="lede">A bottle beam: two laser modes added so that they cancel at the focus and nowhere else. A silica sphere in clove oil is pushed away from light, so it sits in the dark core and jitters there.</p>
+  <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html" target="_blank" rel="noopener">Dark-focus tweezer</a> &#8599;</p>
+  <figure>
+    <canvas class="stage" id="dark-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Map of the bottle beam in a plane through the optical axis, with a sphere moving in its dark core"></canvas>
+  <p class="warning" id="dark-warning" role="status" hidden></p>
+  </figure>
+  <figure>
+    <canvas class="stage" id="dark-side" style="aspect-ratio: 5 / 2" role="img" aria-label="The energy of the sphere across the focus, in units of kT, with the sphere on the curve and a dashed line at 10 kT."></canvas>
+  </figure>
+  <div class="controls">
+    <div class="segmented" id="dark-layer" data-title="Shown">
+      <button type="button" data-value="intensity">Intensity</button>
+      <button type="button" data-value="field">Field</button>
+    </div>
+    <div class="row"><label for="dark-theta">Phase between the modes, &theta;</label><input type="range" id="dark-theta" data-bind="dark-theta" min="0" max="2" step="0.01" value="1"><output data-out="dark-theta" for="dark-theta"></output></div>
+    <div class="row"><label for="dark-weight">Share of power in the Gaussian mode</label><input type="range" id="dark-weight" data-bind="dark-weight" min="0" max="1" step="0.01" value="0.5"><output data-out="dark-weight" for="dark-weight"></output></div>
+    <div class="row"><label for="dark-power">Laser power, relative to the default</label><input type="range" id="dark-power" data-bind="dark-power" min="-1.5" max="0.5" step="0.01" value="0"><output data-out="dark-power" for="dark-power"></output></div>
+    <div class="row"><label for="dark-temp">Temperature of the liquid</label><input type="range" id="dark-temp" data-bind="dark-temp" min="270" max="370" step="1" value="300"><output data-out="dark-temp" for="dark-temp"></output></div>
+    <div><p class="group-label">Settings used in experiments</p>
+      <div class="presets" id="dark-presets">
+        <button type="button" data-theta="1" data-weight="0.5" data-note="&theta; = &pi; with equal power in the two modes: Almeida et al., Phys. Rev. Lett. 131, 163601 (2023). A 780 nm beam at NA 0.46 holds a silica sphere of 575 nm radius in clove oil."><b>2023 Almeida <i>PUC-Rio</i></b><small>&theta; = &pi;, Gaussian share = 50%</small></button>
+        <button type="button" data-theta="0" data-weight="0.5" data-note="&theta; = 0: the same two modes add at the focus instead of cancelling, and the bottle turns inside out."><b>In phase</b><small>&theta; = 0, Gaussian share = 50%</small></button>
+        <button type="button" data-theta="1" data-weight="1" data-note="All the power in the Gaussian mode: an ordinary bright focus, which pushes this sphere out."><b>Gaussian only</b><small>Gaussian share = 100%</small></button>
+      </div>
+      <p class="preset-note" id="dark-preset-note" aria-live="polite"></p>
+      <p class="preset-note">From UCL: Almeida and Barker, Phys. Rev. A (2026), <a href="https://doi.org/10.1103/cw4f-wp7g" target="_blank" rel="noopener">doi:10.1103/cw4f-wp7g</a>, calculate dark trapping of larger particles with azimuthally polarised vortex beams. That is a different beam from this two-mode bottle, so it has no preset here.</p></div>
+  </div>
+  <dl class="readout" id="dark-readout"></dl>
+  <figure class="chart">
+    <canvas class="stage" id="dark-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of the phase between the modes against the share of power in the Gaussian mode, coloured by where the sphere is held, with the current setting marked"></canvas>
+    <p class="preset-note">For the 575 nm sphere in oil. Tap or drag to set both settings.</p>
+  </figure>
+  <figure class="chart">
+    <p class="group-label">The lowest wall around the sphere against the phase, at this share of power. It must clear 10 kT.</p>
+    <canvas class="stage" id="dark-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="The lowest wall of the central trap and of the ring trap against the phase between the modes, with a line at 10 kT"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">centre</span><span style="--swatch: var(--magnetic)">ring off the axis</span><span style="--swatch: var(--dim)">10 kT</span></div>
+  </figure>
+  <div class="prose">
+    <p>The two modes are a Gaussian and the first radial Laguerre&ndash;Gauss mode. Passing through a focus, every beam slips in phase relative to a plane wave (the Gouy phase), and the second mode slips three times as much as the first. So their relative phase changes along the axis: opposed at the focus, where they cancel, and in step about one Rayleigh range either side, where they add. The dark spot is closed off above and below as well as at the sides.</p>
+    <p>In this paraxial model the beam is one plane wave, <span class="m">x &and; (t &minus; z)</span>, the wedge of its polarisation plane with its null wavevector, multiplied by a complex envelope. It stays null everywhere, in the dark as in the bright: there is no longitudinal field and no imbalance between electric and magnetic parts. Compare scene 1, where a tight focus breaks exactly that.</p>
+    <p>The sphere here is as large as the dark core, so the point-dipole picture of scene 1 is not enough. levisim corrects the depth of the trap with a finite-size factor fitted to the experiment, and this page uses that corrected depth; a full Mie treatment is not in this scene.</p>
+    <p><strong>When it holds.</strong> The plot under the animation draws the energy across the focus with the sphere on it. Two things can fail. If the centre is not a minimum of the light, there is no trap, and the page says so. If it is a minimum but the wall around it is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
+    <p><strong>Rings of darkness.</strong> At some settings the darkest place is not the centre but a ring around the axis, between a bright core and an outer ring of light: the two lobes of the energy curve are that ring cut through. The page looks for it and measures its three walls, towards the axis, outwards and along the beam. Where the lowest is 10 kT or more it reports the sphere held in the ring, and the simulated sphere does settle there. One caution: the energy used is that of a point particle, and these rings are about half a micron across, no larger than this 575 nm sphere. A sphere that size feels the light averaged over its volume, so for it the rings are shallower than the curve says; they are a real trap for a particle a few times smaller.</p>
+  </div>
+<pre><span class="c"># levisim/ga/dark_focus.py</span>
+modes = wg * exp(-1j*psi) + wlg * (1 - 2*xi2) * exp(1j*(theta - 3*psi))   <span class="c"># Gouy phases psi and 3 psi</span>
+u = sqrt(spread) * exp(-xi2) * modes * wavefront                         <span class="c"># |u|² = levisim's intensity</span>
+field = u * (x ^ (t - z))                                                <span class="c"># [...] Bivector+: null everywhere</span></pre>
+  <ul class="refs">
+    <li>F. Almeida, I. Sousa, O. Kremer, B. Pinheiro da Silva, D. S. Tasca, A. Z. Khoury, G. Tempor&atilde;o and T. Guerreiro, <cite>Trapping microparticles in a structured dark focus</cite>, Phys. Rev. Lett. 131, 163601 (2023).</li>
+  </ul>
+  <p class="source">levisim&rsquo;s <code>DarkFocusTweezer</code> with its Almeida preset: w<sub>0</sub> = 0.54 &mu;m, z<sub>R</sub> = 1.80 &mu;m, a potential of 446 k<sub>B</sub>T per unit of peak Gaussian intensity at 300 K. The sphere&rsquo;s motion is overdamped Brownian motion simulated in the browser at about a third of real time; levisim puts its corner frequencies at 11 Hz across the beam and 22 Hz along it.</p>
 </section>
 <section class="scene" id="four-traps">
   <p class="eyebrow">Comparison &middot; scene 5</p>
@@ -460,8 +471,14 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
   <figure>
     <canvas class="stage" id="traps-canvas" style="aspect-ratio: 3 / 4" role="img" aria-label="Four tiles showing the energy profile of an optical tweezer, a dark focus, a Paul trap and a diamagnetic trap, each with a moving particle, above a logarithmic frequency axis"></canvas>
   </figure>
+  <figure class="chart">
+    <canvas id="traps-map" style="aspect-ratio: 4 / 3" aria-label="Map of two of this scene's settings"></canvas>
+    <p class="preset-note">How far up its well each particle swings, from its energy (as the cooling leaves it) and the strength of the traps. Tap or drag to set both settings.</p>
+  </figure>
   <div class="controls">
     <div class="row"><label for="traps-energy">Energy of the particle</label><input type="range" id="traps-energy" data-bind="traps-energy" min="0.05" max="1" step="0.01" value="0.35"><output data-out="traps-energy" for="traps-energy"></output></div>
+    <div class="row"><label for="traps-strength">Strength of every trap</label><input type="range" id="traps-strength" data-bind="traps-strength" min="-0.6" max="0.6" step="0.01" value="0"><output data-out="traps-strength" for="traps-strength"></output></div>
+    <div class="row"><label for="traps-pressure">Gas pressure</label><input type="range" id="traps-pressure" data-bind="traps-pressure" min="-9" max="1" step="0.05" value="-6"><output data-out="traps-pressure" for="traps-pressure"></output></div>
     <div><p class="group-label">Way of cooling</p>
       <div class="segmented" id="traps-cool">
         <button type="button" data-value="none">None</button>
@@ -487,12 +504,14 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
     <canvas class="stage" id="scatter-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Animated map of the dipole radiation of the bead and the cavity standing wave, with gauges for the light scattered into the mode and for the coupling to motion"></canvas>
   </figure>
   <div class="controls">
-    <div class="segmented" id="scatter-layer">
+    <div class="segmented" id="scatter-layer" data-title="Shown">
       <button type="button" data-value="field">Field</button>
       <button type="button" data-value="balance">Electric vs magnetic</button>
     </div>
     <div class="row"><label for="scatter-phi">Bead on the standing wave: antinode to node</label><input type="range" id="scatter-phi" data-bind="scatter-phi" min="0" max="0.5" step="0.001" value="0"><output data-out="scatter-phi" for="scatter-phi"></output></div>
     <div class="row"><label for="scatter-theta">Cavity axis from the polarisation, &theta;</label><input type="range" id="scatter-theta" data-bind="scatter-theta" min="0" max="90" step="1" value="45"><output data-out="scatter-theta" for="scatter-theta"></output></div>
+    <div class="row"><label for="scatter-delta">Detuning, &Delta;/2&pi;</label><input type="range" id="scatter-delta" data-bind="scatter-delta" min="-600" max="-100" step="5" value="-450"><output data-out="scatter-delta" for="scatter-delta"></output></div>
+    <div class="row"><label for="scatter-radius">Radius of the bead</label><input type="range" id="scatter-radius" data-bind="scatter-radius" min="30" max="120" step="0.1" value="60.1"><output data-out="scatter-radius" for="scatter-radius"></output></div>
     <div><p class="group-label">Geometries used in experiments</p>
       <div class="presets" id="scatter-presets">
         <button type="button" data-theta="45" data-phi="0.5" data-note="&theta; = 45&deg;, at a node: Toro&scaron;, Deli&#263;, Hales and Monteiro, Phys. Rev. Research 3, 023071 (2021), UCL theory with Vienna. Turning the polarisation to 45&deg; couples x and y equally, the setting proposed there for cooling both at once."><b>2021 Toro&scaron; <i>UCL</i></b><small>&theta; = 45&deg;, &Phi; = &pi;/2</small></button>
@@ -508,7 +527,7 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
   </div>
   <div class="prose">
     <p>A dipole does not radiate along its own axis, so a cavity lined up with the polarisation collects nothing, and one across it collects the most: that is the factor <span class="m">sin &theta;</span>. The second factor is where the bead sits. At an antinode of the mode&rsquo;s electric field the scattered light feeds the mode fully. At a node the mode stays dark, but the amount scattered changes fastest with position, so that is where the light reads out the bead&rsquo;s motion most strongly.</p>
-    <p>A standing wave is two null bivectors added, and the sum is not null. Its electric and magnetic energy sit in alternate fringes a quarter wavelength apart, which <strong>Electric vs magnetic</strong> shows. The amplitude levisim calls <span class="m">D(r)</span> is the pairing of the electric part of the tweezer field with the electric part of the mode.</p>
+    <p>A standing wave is two plane waves added. Each is null, like its wavevector, and the sum is not. Its electric and magnetic energy sit in alternate fringes a quarter wavelength apart, which <strong>Electric vs magnetic</strong> shows. The amplitude levisim calls <span class="m">D(r)</span> is the pairing of the electric part of the tweezer field with the electric part of the mode.</p>
   </div>
   <figure class="chart">
     <p class="group-label">How strongly each motion couples to the light as the bead moves along the standing wave, at the &theta; set above</p>
@@ -532,20 +551,19 @@ F = chi * V / mu0 * G(B) - m * g * e_y</pre>
     <div class="row"><label for="scatter-phi-3">Bead position, &Phi;</label><input type="range" id="scatter-phi-3" data-bind="scatter-phi" min="0" max="0.5" step="0.001" value="0"><output data-out="scatter-phi" for="scatter-phi-3"></output></div>
   </figure>
   <figure class="chart">
-    <p class="group-label">Working point: tap or drag to set the bead&rsquo;s position and the detuning together. The pale band is where the rotation of the x mode cancels.</p>
     <canvas class="stage" id="scatter-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of bead position against cavity detuning, coloured by the sense in which the x mode is turned, with the band where the rotation cancels and the current setting marked"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">turned one way</span><span style="--swatch: var(--ink)">cancelled (under 0.25&deg;)</span><span style="--swatch: var(--magnetic)">turned the other way</span><output id="scatter-zero-out"></output></div>
-    <div class="row"><label for="scatter-delta">Detuning, &Delta;/2&pi;</label><input type="range" id="scatter-delta" data-bind="scatter-delta" min="-600" max="-100" step="5" value="-450"><output data-out="scatter-delta" for="scatter-delta"></output></div>
+    <p class="preset-note"><output id="scatter-zero-out"></output> levisim computed this map over position and detuning at &theta; = 45&deg; for a 60 nm sphere; along the other two settings it is drawn unchanged (in levisim the line moves by under 0.01&pi; between 40 and 90 nm, and by up to 0.03&pi; between &theta; = 20&deg; and 70&deg;).</p>
   </figure>
   <div class="prose">
     <p>Two couplings turn the bead&rsquo;s x&ndash;y modes in opposite directions: the cavity field acting back on the bead, and the static scattered field. Where they cancel the modes keep their own axes. levisim puts that point at <span class="m">&Phi; = 0.247&pi;</span> for a detuning &Delta;/2&pi; = &minus;450 kHz and <span class="m">0.313&pi;</span> for &minus;150 kHz.</p>
   </div>
 <pre><span class="c"># levisim/ga/coherent_scattering.py</span>
-plane = n.commutator(p)                               <span class="c"># n&and;p: the magnetic field is this plane</span>
-F = radiation * n * plane + radiation * (1 - 1/(1j*k*r)) * plane \
-    + near * (3 * n * p * n + p) / 2                  <span class="c"># n p n: the dipole mirrored in the line of sight</span>
-mode = exp(1j*u) * (1 + d) * e/2 + exp(-1j*u) * (1 - d) * e/2
-D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># = sin&theta; f cos(k d&middot;r + &Phi;) e^{i&psi;}</span></pre>
+mirrored = (sight &gt;&gt; Direction)(dipole)                 <span class="c"># [...] Antivector-: reversed along the line of sight</span>
+field = radiation * field_along((dipole + mirrored) / 2) \
+      + radiation * (1 - 1/(1j*k*r)) * (sight.dual_inverse() ^ dipole.dual_inverse()) \
+      + near * field_along((dipole - 3 * mirrored) / 2)  <span class="c"># [...] Bivector+</span>
+mode = exp(1j*u) * (e ^ (t - d)) / 2 + exp(-1j*u) * (e ^ (t + d)) / 2
+D = conjugate(mode) &amp; (electric_direction(tweezer) &amp; time)   <span class="c"># [...] Scalar+ = sinθ f cos(k d·r + Φ) e^{iψ}</span></pre>
   <ul class="refs">
     <li>A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, <cite>Controlling mode orientations and frequencies in levitated cavity optomechanics</cite>, Phys. Rev. Research 5, 013013 (2023). <a href="https://doi.org/10.1103/PhysRevResearch.5.013013">doi:10.1103/PhysRevResearch.5.013013</a></li>
     <li>J. H. Iacoponi, M. Rademacher and T. S. Monteiro, <cite>Nanoparticle arrays levitated in a cavity for quantum sensing</cite>, Phys. Rev. Research 8, 033286 (2026). <a href="https://doi.org/10.1103/wrd3-t5cf">doi:10.1103/wrd3-t5cf</a></li>
@@ -560,6 +578,10 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
   <figure>
     <canvas class="stage" id="array-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="Top: particles between two cavity mirrors moving in the selected mode, with light leaking to a detector. Middle: the shape of the mode. Bottom: the heterodyne spectrum with the bare frequencies and the modes marked"></canvas>
   <p class="warning" id="array-warning" role="status" hidden></p>
+  </figure>
+  <figure class="chart">
+    <canvas id="array-map" style="aspect-ratio: 4 / 3" aria-label="Map of two of this scene's settings"></canvas>
+    <p class="preset-note">For the set of bare frequencies chosen, with no particle lost. Tap or drag to set both settings.</p>
   </figure>
   <div class="controls">
     <div><p class="group-label">Bare frequencies of the 2N motions</p>
@@ -588,8 +610,8 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
       <p class="preset-note" id="array-preset-note" aria-live="polite"></p></div>
   </div>
   <div class="prose">
-    <p>The light cannot tell the particles apart. It responds to one combination of all their motions, the coupling vector <span class="m">q</span>, and so it acts on the array through a single dyad, <span class="m">q (q | &middot;)</span>. Everything on this page follows from that. Motion along <span class="m">q</span> is the bright mode: every particle swings together along the cavity axis, the light follows, and the light pushes back. That pulls the mode far below the comb and broadens it, from &Omega;/2&pi; = 286.7 kHz with one particle to 156.9 kHz with eight.</p>
-    <p>All the other modes live in the hyperplane dual to <span class="m">q</span>, the directions the light cannot see. In each one, two neighbouring teeth of the comb swing against each other and the rest barely move, so the cavity stays almost dark and the mode keeps a linewidth &Gamma;/2&pi; under 1 kHz. Because the map is diagonal plus one dyad, its determinant factorises and the mode frequencies are the roots of one scalar equation, with one dark mode trapped between each pair of teeth.</p>
+    <p>The light cannot tell the particles apart. It reads one combination of all their motions, a single readout <span class="m">q</span>, and so it acts on the array through a single dyad, <span class="m">q (q &amp; &middot;)</span>: the readout, times what it reads of the motion. Everything on this page follows from that. The motion that <span class="m">q</span> reads best is the bright mode: every particle swings together along the cavity axis, the light follows, and the light pushes back. That pulls the mode far below the comb and broadens it, from &Omega;/2&pi; = 286.7 kHz with one particle to 156.9 kHz with eight.</p>
+    <p>All the other modes live in the hyperplane that the readout <span class="m">q</span> is: the motions it reads as zero, which the light cannot see. In each one, two neighbouring teeth of the comb swing against each other and the rest barely move, so the cavity stays almost dark and the mode keeps a linewidth &Gamma;/2&pi; under 1 kHz. Because the map is diagonal plus one dyad, its determinant factorises and the mode frequencies are the roots of one scalar equation, with one dark mode trapped between each pair of teeth.</p>
     <p>On the spectrum, the blue ticks are the bare frequencies and the dots along the bottom are the modes. Tap it to pick the mode nearest a frequency. Slide N down with the bright mode selected and it climbs back into the comb. Slide it up and the light&rsquo;s pull keeps growing until the bright mode reaches zero frequency: past N = 12 for the comb the array has no steady state, and the picture shows it sliding apart.</p>
     <p><strong>Frequencies.</strong> Equal spacing is the paper&rsquo;s comb. Pairs is levisim&rsquo;s default: each particle&rsquo;s x and y sit 1.5 kHz apart, and the particles 15 kHz apart, stepping down from 300 kHz, so large arrays reach low frequencies and go unstable sooner (past N = 9). Random scatters the 2N frequencies over the comb&rsquo;s span, with a fixed seed. In all three, one mode is trapped between each pair of neighbouring frequencies and one bright mode is pushed out.</p>
     <p><strong>Detection.</strong> A heterodyne record beats the output against a local oscillator detuned by &Omega;<sub>het</sub>, so each mode appears twice, at &Omega;<sub>het</sub> &minus; &Omega; and &Omega;<sub>het</sub> + &Omega;. The two sidebands are not equal: with the cavity red-detuned, the one that takes energy from the motion is the stronger. At &Omega;<sub>het</sub> = 0 they fold onto each other. A homodyne record measures one quadrature of the light at the angle &theta;<sub>hom</sub>, and turning the angle moves the spectrum between the amplitude and phase quadratures, dipping below the shot-noise line where the light is squeezed.</p>
@@ -597,10 +619,10 @@ D = electric_part(tweezer) * electric_part(conjugate(mode))   <span class="c"># 
       <p><strong>Losing particles.</strong> &ldquo;Lose a random particle&rdquo; empties one site and leaves every other particle at its own frequency, up to half of the array. The page then solves the smaller array itself, with the same dyad: the modes are the roots of the secular equation, and the spectrum divides by the same scalar (<code>array_modes.output_spectrum</code>, which a test and a check on loading hold equal to levisim&rsquo;s). The missing teeth are drawn dashed above the spectrum. The bright mode moves back up, since fewer particles pull on the light, and the dark modes rearrange between the teeth that remain: the paper reports that the comb repairs itself after such a loss.</p>
   </div>
 <pre><span class="c"># levisim/ga/array_modes.py</span>
-q = vector(2 * g * sqrt(Omega))                        <span class="c"># one basis vector per motion</span>
-K0 = (stiffness * axes * (axes | Vector)).sum()       <span class="c"># Vector &lt;- Vector, the comb alone</span>
-K = K0 + cavity_response * q * (q | Vector)           <span class="c"># plus the one dyad the light acts through</span>
-secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / det K0: its roots are the modes</span></pre>
+q = (planes * 2 * g * sqrt(Omega)).sum()                 <span class="c"># [] Vector+: the light's readout of the array</span>
+K0 = (stiffness * planes * (planes &amp; Motion)).sum()      <span class="c"># Vector+ &lt;- Antivector-: the comb alone</span>
+K = K0 + cavity_response * q * (q &amp; Motion)              <span class="c"># plus the one dyad the light acts through</span>
+secular = 1 + cavity_response * (q &amp; K0.solve(q))        <span class="c"># [] Scalar+: its roots are the modes</span></pre>
   <ul class="refs">
     <li>J. H. Iacoponi, M. Rademacher and T. S. Monteiro, <cite>Nanoparticle arrays levitated in a cavity for quantum sensing</cite>, Phys. Rev. Research 8, 033286 (2026). <a href="https://doi.org/10.1103/wrd3-t5cf">doi:10.1103/wrd3-t5cf</a></li>
   </ul>
@@ -614,9 +636,15 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
   <figure>
     <canvas class="stage" id="noise-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Top: the bead moving in the x-y plane with the direction of the extra force. Bottom: motion ellipses against frequency, the summed power spectrum and the co-spectrum"></canvas>
   </figure>
+  <figure class="chart">
+    <canvas id="noise-map" style="aspect-ratio: 4 / 3" aria-label="Map of two of this scene's settings"></canvas>
+    <p class="preset-note">The sign of the co-spectrum of x and y, which goes as &beta;&sup2; sin 2&psi;. Tap or drag to set both settings.</p>
+  </figure>
   <div class="controls" id="noise-top-controls">
     <div class="row"><label for="noise-psi-top">Force direction, &psi;</label><input type="range" id="noise-psi-top" data-bind="noise-psi" min="-90" max="90" step="1" value="45"><output data-out="noise-psi" for="noise-psi-top"></output></div>
     <div class="row"><label for="noise-beta-top">Strength, &beta;</label><input type="range" id="noise-beta-top" data-bind="noise-beta" min="0" max="3" step="0.01" value="1.41"><output data-out="noise-beta" for="noise-beta-top"></output></div>
+    <div class="row"><label for="noise-fy">Frequency of the y motion, &Omega;<sub>y</sub>/2&pi;</label><input type="range" id="noise-fy" data-bind="noise-fy" min="120" max="154" step="0.1" value="135.8"><output data-out="noise-fy" for="noise-fy"></output></div>
+    <div class="row"><label for="noise-gas">Gas pressure, relative to the experiment&rsquo;s</label><input type="range" id="noise-gas" data-bind="noise-gas" min="-1" max="1.5" step="0.01" value="0"><output data-out="noise-gas" for="noise-gas"></output></div>
   </div>
   <figure>
     <canvas class="stage" id="noise-lanes" style="aspect-ratio: 358 / 344" role="img" aria-label="The path of the motion in each frequency band, the summed power spectrum, and the co-spectrum, against frequency."></canvas>
@@ -639,13 +667,13 @@ secular = 1 + cavity_response * (q | K0.solve(q))     <span class="c"># det K / 
     <p>Mirror the force and watch what does not change. The cloud the bead draws stays almost round, with a correlation under one per cent, because x and y ring at different frequencies and the shared kicks average away. The power spectra are identical for <span class="m">+&psi;</span> and <span class="m">&minus;&psi;</span>.</p>
     <p>The direction survives only band by band. Imagine listening to the bead through a narrow filter, a few kHz wide in &omega;/2&pi;, centred on one frequency. What gets through is a nearly pure tone in x and a nearly pure tone in y at that same frequency, and two tones of one frequency always trace an ellipse. The row of ellipses under the trap shows that path for thirteen bands with &omega;/2&pi; from 122 to 170 kHz, each drawn at a similar size so the faint ones can be read.</p>
     <p>Three things about each ellipse carry information. Its <strong>long axis</strong> shows which motion dominates: upright near &Omega;<sub>y</sub>, where y rings, and flat near &Omega;<sub>x</sub>. Its <strong>tilt</strong> shows whether x and y move together or opposed in that band, which is the sign of the co-spectrum plotted at the bottom: leaning one way outside the two resonances and the other way between them, because an oscillator follows a force below its resonance and opposes it above. Its <strong>fill</strong> shows which way round the bead goes (warm anticlockwise, cool clockwise), strongest near the resonances, where one motion lags the other by a quarter cycle.</p>
-    <p>In the algebra these are the two halves of one object. The spectral map <span class="m">S = &chi;* D &chi;&#7488;</span> has a symmetric part, which is the ellipse, and an antisymmetric part, which is a bivector: an oriented piece of the x&ndash;y plane whose sign is the sense of turning. Mirror the force and both the tilt and the turning reverse in every band, so the quadrant of the force can be read without calibrating anything.</p>
+    <p>In the algebra these are the two halves of one object. The spectral map <span class="m">S = &chi;* D &chi;&#7488;</span> has a symmetric part, which is the ellipse, and an antisymmetric part, whose sign is the sense of turning in the x&ndash;y plane. The noise is a covariance in the sense of the algebra: a map from one detector readout to a displacement, which a second readout then measures. Mirror the force and both the tilt and the turning reverse in every band, so the quadrant of the force can be read without calibrating anything.</p>
   </div>
 <pre><span class="c"># levisim/ga/directional_noise.py</span>
-u = (xy * (-psi / 2)).exp() >> x                      <span class="c"># the direction: x turned by a rotor</span>
-D = Sth * (Vector + beta**2 * u * (u | Vector))        <span class="c"># Vector &lt;- Vector: identity plus one dyad</span>
-S = chi_conjugate(D(chi))                             <span class="c"># [frequencies] Vector &lt;- Vector</span>
-circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bivector part: the quad-spectrum</span></pre>
+u = (xy * (-psi / 2)).exp() &gt;&gt; axes[0]                   <span class="c"># [] Antivector-: the force direction</span>
+D = Sth * (Readout.dual() + beta**2 * u * (Readout &amp; u)) <span class="c"># Antivector- &lt;- Vector+: a covariance</span>
+S = chi_conjugate(D(chi.adjugate()))                     <span class="c"># [frequencies] Antivector- &lt;- Vector+</span>
+S_xy = x &amp; S(y)                                          <span class="c"># [frequencies] Scalar+: readout &amp; covariance(readout)</span></pre>
   <ul class="refs">
     <li>J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, <cite>Sensing directional noise baths in levitated optomechanics</cite>, Phys. Rev. Research 6, 013129 (2024). <a href="https://doi.org/10.1103/PhysRevResearch.6.013129">doi:10.1103/PhysRevResearch.6.013129</a></li>
   </ul>
@@ -659,9 +687,15 @@ circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bive
   <figure>
     <canvas class="stage" id="binding-canvas" style="aspect-ratio: 1 / 1" role="img" aria-label="Animated map of the light scattered by two dipoles, with arrows for the force on each and on the pair"></canvas>
   </figure>
+  <figure class="chart">
+    <canvas id="binding-map" style="aspect-ratio: 4 / 3" aria-label="Map of two of this scene's settings"></canvas>
+    <p class="preset-note">The sign of the binding force, the difference of the forces on the two particles along the line joining them. Tap or drag to set both settings.</p>
+  </figure>
   <div class="controls">
     <div class="row"><label for="binding-d">Separation, d</label><input type="range" id="binding-d" data-bind="binding-d" min="0.7" max="6" step="0.01" value="2.96"><output data-out="binding-d" for="binding-d"></output></div>
     <div class="row"><label for="binding-phi">Phase between the tweezers, &Delta;&phi;</label><input type="range" id="binding-phi" data-bind="binding-phi" min="-1" max="1" step="0.01" value="0"><output data-out="binding-phi" for="binding-phi"></output></div>
+    <div class="row"><label for="binding-chi">Polarisation, from the line joining them, &chi;</label><input type="range" id="binding-chi" data-bind="binding-chi" min="0" max="90" step="1" value="90"><output data-out="binding-chi" for="binding-chi"></output></div>
+    <div class="row"><label for="binding-ratio">Power of tweezer 2 over tweezer 1</label><input type="range" id="binding-ratio" data-bind="binding-ratio" min="-0.6" max="0.6" step="0.01" value="0"><output data-out="binding-ratio" for="binding-ratio"></output></div>
     <div><p class="group-label">Settings used in experiments</p>
       <div class="presets" id="binding-presets">
         <button type="button" data-d="2.96" data-phi="0" data-note="d = 3.15 &mu;m (2.96 &lambda;), &Delta;&phi; = 0: Rieser et al., Science 377, 987 (2022). In phase, the coupling is conservative: equal and opposite forces."><b>2022 Rieser <i>Vienna</i></b><small>d = 2.96 &lambda;, &Delta;&phi; = 0</small></button>
@@ -679,14 +713,15 @@ circulation = (axes ^ S(axes)).sum() / 2              <span class="c"># its bive
     <div class="row"><label for="binding-phi-2">Phase, &Delta;&phi;</label><input type="range" id="binding-phi-2" data-bind="binding-phi" min="-1" max="1" step="0.01" value="0"><output data-out="binding-phi" for="binding-phi-2"></output></div>
   </figure>
   <div class="prose">
-    <p>The field of each dipole is the same bivector as in scene 2. At the other particle it is the dipole moment times a single complex number <span class="m">G(d)</span>, which turns in phase once per wavelength and falls off as 1/d. So the force between the particles alternates between attraction and repulsion every half wavelength, and they can lock at a spacing where it changes sign.</p>
+    <p>The field of each dipole is the same field as in the scattering scene, and each particle&rsquo;s energy is that field read on the patch its own dipole sweeps in time. At the other particle it is the dipole moment times a single complex number <span class="m">G(d)</span>, which turns in phase once per wavelength and falls off as 1/d. So the force between the particles alternates between attraction and repulsion every half wavelength, and they can lock at a spacing where it changes sign.</p>
     <p>With the tweezers in phase the two forces are equal and opposite, as for any ordinary interaction. Shift the phase and they are not: the pair as a whole is pushed. Nothing is violated, because the pair now scatters more light to one side than the other, and the streaks show that lopsided flow. At &Delta;&phi; = &pi;/2 the binding force is gone altogether and only this one-sided, non-reciprocal coupling is left.</p>
   </div>
 <pre><span class="c"># levisim/ga/optical_binding.py</span>
-G = electric(dipole_field(y, d * x, k))[..., 1]        <span class="c"># read off the bivector field of scene 2</span>
-F1 = -0.5 * p**2 * real(exp(-1j * dphi) * dG)          <span class="c"># dG = G'(d)</span>
+field = dipole_field(y_axis, d * x_axis, k)              <span class="c"># [...] Bivector+, the field of scene 6</span>
+G = field &amp; (axes[1] &amp; time)                             <span class="c"># read on the patch the second dipole sweeps</span>
+F1 = -0.5 * p**2 * real(exp(-1j * dphi) * dG)            <span class="c"># dG = G'(d)</span>
 F2 = +0.5 * p**2 * real(exp(+1j * dphi) * dG)
-<span class="c"># F2 - F1 = p&sup2; cos(dphi) Re dG      F1 + F2 = -p&sup2; sin(dphi) Im dG</span></pre>
+<span class="c"># F2 - F1 = p² cos(dphi) Re dG      F1 + F2 = -p² sin(dphi) Im dG</span></pre>
   <ul class="refs">
     <li>J. Rieser, M. A. Ciampini, H. Rudolph, N. Kiesel, K. Hornberger, B. A. Stickler, M. Aspelmeyer and U. Deli&#263;, <cite>Tunable light-induced dipole-dipole interaction between optically levitated nanoparticles</cite>, Science 377, 987 (2022).</li>
     <li>M. Reisenbauer, H. Rudolph, L. Egyed, K. Hornberger, A. V. Zasedatelev, M. Abuzarli, B. A. Stickler and U. Deli&#263;, <cite>Non-Hermitian dynamics and non-reciprocity of optically coupled nanoparticles</cite>, Nat. Phys. 20, 1629 (2024).</li>
@@ -701,9 +736,15 @@ F2 = +0.5 * p**2 * real(exp(+1j * dphi) * dG)
   <figure>
     <canvas class="stage" id="libration-canvas" style="aspect-ratio: 4 / 5" role="img" aria-label="A dumbbell rocking about the axis of the polarisation ellipse, with the torque shown as a shaded sector and the energy against angle below"></canvas>
   </figure>
+  <figure class="chart">
+    <canvas id="libration-map" style="aspect-ratio: 4 / 3" aria-label="Map of two of this scene's settings"></canvas>
+    <p class="preset-note">Whether the restoring torque still leaves a well (cos 2&epsilon; against the spin torque), and whether the libration then rings. Tap or drag to set both settings.</p>
+  </figure>
   <div class="controls">
     <div class="row"><label for="libration-eps">Ellipticity, &epsilon;: linear to circular</label><input type="range" id="libration-eps" data-bind="libration-eps" min="0" max="45" step="0.1" value="0"><output data-out="libration-eps" for="libration-eps"></output></div>
     <div class="row"><label for="libration-damp">Gas damping (pressure)</label><input type="range" id="libration-damp" data-bind="libration-damp" min="-2.3" max="-0.3" step="0.01" value="-1.3"><output data-out="libration-damp" for="libration-damp"></output></div>
+    <div class="row"><label for="libration-power">Laser power</label><input type="range" id="libration-power" data-bind="libration-power" min="-1" max="0.5" step="0.01" value="0"><output data-out="libration-power" for="libration-power"></output></div>
+    <div class="row"><label for="libration-temp">Temperature of the gas</label><input type="range" id="libration-temp" data-bind="libration-temp" min="1.5" max="3" step="0.01" value="2.477"><output data-out="libration-temp" for="libration-temp"></output></div>
     <div><p class="group-label">Polarisations used in experiments</p>
       <div class="presets" id="libration-presets">
         <button type="button" data-eps="14.5" data-note="Ellipticity 14.5&deg; &plusmn; 1&deg;: Pontin et al., Nat. Phys. 19, 1003 (2023), UCL. A slightly elliptical tweezer lets the cavity cool the librations of a silica ellipsoid along with its translations; its libration peaks are at 357 and 377 kHz. The paper&rsquo;s ellipticity angle is taken as &epsilon; here."><b>2023 Pontin <i>UCL</i></b><small>&epsilon; = 14.5&deg;, elliptical</small></button>
@@ -717,21 +758,117 @@ F2 = +0.5 * p**2 * real(exp(+1j * dphi) * dG)
   </div>
   <dl class="readout" id="libration-readout"></dl>
   <div class="prose">
-    <p>The particle&rsquo;s polarisability is a scalar plus one dyad along its long axis <span class="m">n</span>, and <span class="m">n</span> is a fixed vector turned by a rotor. The dipole the light induces therefore leans towards <span class="m">n</span>, away from the field, and the torque is the plane the two span: the bivector <span class="m">&frac12; Re(p* &and; E)</span>, drawn as the shaded sector. It closes up when the long axis lies along the major axis of the ellipse.</p>
+    <p>The particle&rsquo;s polarisability is a scalar plus one dyad along its long axis <span class="m">n</span>, and <span class="m">n</span> is a fixed direction turned by a rotor. The dipole the light induces therefore leans towards <span class="m">n</span>, away from the field, and the torque is the patch the two span, their join <span class="m">&frac12; Re(p* &amp; E)</span>, drawn as the shaded sector. A torque is carried by the particle, like an angular momentum, and a rate of turning pairs with it to give the power the light delivers, the same in a mirror. It closes up when the long axis lies along the major axis of the ellipse.</p>
     <p>That restoring torque goes as <span class="m">cos 2&epsilon; &middot; sin 2&theta;</span>. It weakens as the ellipse opens and vanishes for circular light, which has no axis to align to. What is left is a small steady torque from the spin of the light the particle scatters, going as <span class="m">sin 2&epsilon;</span>. The curve under the picture is the energy against angle: a washboard that tilts as the ellipse opens, until the particle rolls over the bumps and keeps going. In vacuum there is almost nothing to stop it.</p>
     <p><strong>The gas.</strong> The second slider is the damping by the gas, set by its pressure. With little gas the dumbbell rings for a long time about the polarisation; with much it creeps. In circular light the gas is also what limits the spin: the dumbbell speeds up until the drag balances the torque, so the lower the pressure, the faster it turns.</p>
   </div>
 <pre><span class="c"># levisim/ga/libration.py</span>
-n = (xy * (-theta / 2)).exp() >> x                     <span class="c"># the long axis, turned by a rotor</span>
-alpha = a_perp * identity + (a_par - a_perp) * outer(n, n)
-torque = 0.5 * real(conjugate(p).commutator(E))        <span class="c"># &frac12; Re(p* &and; E), a bivector</span>
-<span class="c"># = -(a_par - a_perp) E0&sup2; cos(2 eps) sin(2 theta) / 4  on e_xy</span></pre>
+n = (xy * (-theta / 2)).exp() &gt;&gt; axes[0]                 <span class="c"># [] Antivector-: the long axis</span>
+response = a_perp * electric_direction + (a_par - a_perp) * n * (Field &amp; (n &amp; time))
+dipole = response(field)                                 <span class="c"># [] Antivector-</span>
+torque = real(conjugate(dipole) &amp; electric_direction(field)) / 2   <span class="c"># [] Antibivector-</span>
+power = rate &amp; torque                                    <span class="c"># [] Scalar+: the same in a mirror</span></pre>
   <ul class="refs">
     <li>T. M. Hoang, Y. Ma, J. Ahn, J. Bang, F. Robicheaux, Z.-Q. Yin and T. Li, <cite>Torsional optomechanics of a levitated nonspherical nanoparticle</cite>, Phys. Rev. Lett. 117, 123604 (2016).</li>
     <li>R. Reimann, M. Doderer, E. Hebestreit, R. Diehl, M. Frimmer, D. Windey, F. Tebbenjohanns and L. Novotny, <cite>GHz rotation of an optically trapped nanoparticle in vacuum</cite>, Phys. Rev. Lett. 121, 033602 (2018).</li>
     <li>F. van der Laan, F. Tebbenjohanns, R. Reimann, J. Vijayan, L. Novotny and M. Frimmer, <cite>Sub-kelvin feedback cooling and heating dynamics of an optically levitated librator</cite>, Phys. Rev. Lett. 127, 123605 (2021).</li>
   </ul>
   <p class="source">The torque equals levisim&rsquo;s <code>optical_torque</code>, and the libration frequency is <code>Trap.&Omega;&theta;</code> for the van der Laan dumbbell. For that particle levisim puts the spin torque at 7.4&times;10<sup>&minus;4</sup> of the restoring torque, so the handover to rotation happens within a twentieth of a degree of circular. Here the spin torque is drawn 134 times stronger so that the handover can be seen, and the damping is chosen for the picture.</p>
+</section>
+
+<section class="scene" id="gravity-entanglement">
+  <p class="eyebrow">Gravity &middot; scene 11</p>
+  <h2>Entangled by gravity</h2>
+  <p class="lede">Two masses, each held in its own trap, pull on each other. If gravity can carry quantum information, that pull alone will entangle them. Each mass has a phase plane, position against momentum, and gravity is one more turn that mixes the two planes. The strands join partner points of the two planes and brighten as the motions become correlated.</p>
+  <p class="lab-link"><span>Notebook</span> <a href="https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb" target="_blank" rel="noopener">Gravity-mediated entanglement</a> &#8599; &nbsp; <a href="https://julianiacoponi.github.io/levisim/labs/index.html" target="_blank" rel="noopener">All labs</a> &#8599;</p>
+  <figure>
+    <canvas class="stage" id="gravity-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Two spheres a distance L apart above their two phase planes, drawn as tilted discs. Flowing strands join partner points on the two discs. Below, the entanglement over the run and a small gauge of the mirror test."></canvas>
+  <p class="warning" id="gravity-warning" role="status" hidden></p>
+  </figure>
+  <figure>
+    <canvas class="stage" id="gravity-mirror" style="aspect-ratio: 3 / 2" role="img" aria-label="The mirror test in three steps: the two normal modes of the state, the same with the momentum of B reversed, and the smallest area that results compared with the vacuum's, with a logarithmic ruler of the entanglement below."></canvas>
+  </figure>
+  <div class="controls">
+    <div><p class="group-label">Proposals</p>
+      <div class="presets" id="gravity-presets">
+        <button type="button" aria-pressed="true" data-radius="-1.6587" data-material="osmium" data-frequency="-1" data-separation="0.3222" data-squeeze="1.73" data-thermal="-4" data-pressure="-24" data-temperature="0" data-time="5.1027" data-mode="trapped" data-note="Krisnanda, Tham, Paternostro and Paterek, npj Quantum Inf. 6, 12 (2020): two osmium masses in traps of &omega; = 0.1 s&#8315;&sup1; at L = 2.1 R, each squeezed by s = 1.73 (15 dB). The paper&rsquo;s example mass is 1 kg; &eta; does not depend on it. The entanglement climbs to 2s = 3.46 nats, but takes &pi;/(2&eta;&omega;) = 32 hours, with no gas at all."><b>2020 Krisnanda <i>NTU</i></b><small>trapped, s = 1.73, &omega; = 0.1 s&#8315;&sup1;</small></button>
+        <button type="button" data-radius="-3.992" data-material="osmium" data-frequency="5" data-separation="0.4771" data-squeeze="0" data-thermal="-4" data-pressure="-24" data-temperature="0" data-time="-0.0969" data-mode="released" data-note="The same paper&rsquo;s second scheme: two osmium masses of 100 &mu;g, cooled to the ground state of traps of &omega; = 10&#8309; s&#8315;&sup1; at L = 3 R &asymp; 0.3 mm, then released. The paper reads 0.01 (in base 2) after 0.8 s; this page gives 0.0080 nats, which is 0.0115 in base 2."><b>2020 Krisnanda <i>NTU</i></b><small>released, 100 &mu;g, 0.8 s</small></button>
+        <button type="button" data-radius="-6.056" data-material="diamond" data-frequency="3" data-separation="2.7092" data-squeeze="17.81" data-thermal="-4" data-pressure="-24" data-temperature="0" data-time="0.3979" data-mode="released" data-note="Bose et al., Phys. Rev. Lett. 119, 240401 (2017), UCL and others: two diamonds of 10&#8315;&sup1;&#8308; kg, their centres 450 &mu;m apart, each put in a superposition 250 &mu;m wide for 2.5 s. That state is two paths, not a Gaussian. Here it is stood in for by a Gaussian spread of 125 &mu;m (r = 17.8 for a trap of &omega; = 10&sup3; s&#8315;&sup1;), which is not small beside the separation, so the page warns that its model is out of range; it gives 0.11 nats."><b>2017 Bose <i>UCL</i></b><small>released, 10&#8315;&sup1;&#8308; kg, 2.5 s</small></button>
+        <button type="button" data-radius="-7" data-material="silica" data-frequency="5.7982" data-separation="1.5051" data-squeeze="6.908" data-thermal="-4" data-pressure="-9" data-temperature="2.477" data-time="-4.6021" data-mode="trapped" data-note="Weiss, Roda-Llordes, Torrontegui, Aspelmeyer and Romero-Isart, Phys. Rev. Lett. 127, 023601 (2021): a silica sphere of 100 nm radius in a trap of &omega;/2&pi; = 100 kHz, its wave packet stretched a thousandfold (r = ln 1000) and squeezed back in a loop of about 25 &mu;s, with a second sphere 3.2 &mu;m away. The paper entangles the pair through one charge on each and calls gravity &ldquo;a formidable task&rdquo;; the coupling here is &eta; = 10&#8315;&sup2;&sup2;. Their loop inverts the trap, which this page does not do: it holds the stretched state in the trap."><b>2021 Weiss <i>Innsbruck</i></b><small>trapped, R = 100 nm, r = 6.9</small></button>
+        <button type="button" data-radius="-3" data-material="osmium" data-frequency="-2" data-separation="0.3222" data-squeeze="0" data-thermal="-4" data-pressure="-24" data-temperature="0" data-time="2.2375" data-mode="trapped" data-note="The example of levisim&rsquo;s notebook on the Krisnanda paper: osmium spheres of 1 mm radius at L = 2.1 R in traps of &omega; = 0.01 s&#8315;&sup1;, from the ground state. &eta; = 0.0136, and the entanglement peaks at about &eta; after a quarter of a period."><b>Notebook <i>levisim</i></b><small>trapped, &eta; = 0.0136, ground state</small></button>
+      </div>
+      <p class="preset-note" id="gravity-preset-note" aria-live="polite"></p></div>
+    <div><p class="group-label">The masses</p>
+      <div class="segmented" id="gravity-material">
+        <button type="button" data-value="silica">Silica</button>
+        <button type="button" data-value="diamond">Diamond</button>
+        <button type="button" data-value="gold">Gold</button>
+        <button type="button" data-value="osmium">Osmium</button>
+      </div></div>
+    <div class="row"><label for="gravity-radius">Radius of each sphere</label><input type="range" id="gravity-radius" data-bind="gravity-radius" min="-7" max="-1.5" step="0.005" value="-1.6587"><output data-out="gravity-radius" for="gravity-radius"></output></div>
+    <div class="row"><label for="gravity-separation">Distance between centres</label><input type="range" id="gravity-separation" data-bind="gravity-separation" min="0.3222" max="3" step="0.005" value="0.3222"><output data-out="gravity-separation" for="gravity-separation"></output></div>
+    <div><p class="group-label">The traps</p>
+      <div class="segmented" id="gravity-mode">
+        <button type="button" data-value="trapped">Held in the traps</button>
+        <button type="button" data-value="released">Released at t = 0</button>
+      </div></div>
+    <div class="row"><label for="gravity-frequency">Trap frequency</label><input type="range" id="gravity-frequency" data-bind="gravity-frequency" min="-2.5" max="6" step="0.01" value="-1"><output data-out="gravity-frequency" for="gravity-frequency"></output></div>
+    <div class="row"><label for="gravity-squeeze">Squeezing: spread in position stretched by e<sup>r</sup></label><input type="range" id="gravity-squeeze" data-bind="gravity-squeeze" min="0" max="20" step="0.01" value="1.73"><output data-out="gravity-squeeze" for="gravity-squeeze"></output></div>
+    <div class="row"><label for="gravity-thermal">Phonons left by the cooling</label><input type="range" id="gravity-thermal" data-bind="gravity-thermal" min="-4" max="1.3" step="0.01" value="-4"><output data-out="gravity-thermal" for="gravity-thermal"></output></div>
+    <div class="row"><label for="gravity-time">Length of the run</label><input type="range" id="gravity-time" data-bind="gravity-time" min="-5" max="7" step="0.005" value="5.1027"><output data-out="gravity-time" for="gravity-time"></output></div>
+    <div class="presets"><button type="button" id="gravity-best-time"><b>Find the best time</b><small>sets the run to end just after the most entanglement</small></button></div>
+    <div><p class="group-label">The gas left in the chamber</p></div>
+    <div class="row"><label for="gravity-pressure">Gas pressure</label><input type="range" id="gravity-pressure" data-bind="gravity-pressure" min="-24" max="-6" step="0.05" value="-24"><output data-out="gravity-pressure" for="gravity-pressure"></output></div>
+    <div class="row"><label for="gravity-temperature">Temperature of the gas</label><input type="range" id="gravity-temperature" data-bind="gravity-temperature" min="-2" max="2.5" step="0.01" value="0"><output data-out="gravity-temperature" for="gravity-temperature"></output></div>
+    <p class="preset-note" id="gravity-gas-note" aria-live="polite"></p>
+  </div>
+  <figure class="chart">
+    <canvas id="gravity-chart" style="aspect-ratio: 16 / 9; width: 100%" role="img" aria-label="Logarithmic negativity against time over the run, from gravity alone and with the heating of the gas."></canvas>
+    <div class="row"><label for="gravity-time-2">Length of the run</label><input type="range" id="gravity-time-2" data-bind="gravity-time" min="-5" max="7" step="0.005" value="5.1027"><output data-out="gravity-time" for="gravity-time-2"></output></div>
+    <div class="row"><label for="gravity-squeeze-2">Squeezing</label><input type="range" id="gravity-squeeze-2" data-bind="gravity-squeeze" min="0" max="20" step="0.01" value="1.73"><output data-out="gravity-squeeze" for="gravity-squeeze-2"></output></div>
+  </figure>
+  <figure class="chart">
+    <div class="segmented" id="gravity-map-kind" data-title="Coloured by" style="margin-bottom: 10px">
+      <button type="button" data-value="bath">What survives the gas</button>
+      <button type="button" data-value="design">Reaching 0.01 nats</button>
+    </div>
+    <canvas id="gravity-map" style="aspect-ratio: 4 / 3; width: 100%" role="img" aria-label="A map of two settings coloured by whether the entanglement survives. Tap or drag in it to set both."></canvas>
+    <p class="preset-note">Tap or drag to set both settings.</p>
+  </figure>
+  <figure class="chart">
+    <canvas id="gravity-criterion" style="aspect-ratio: 16 / 9; width: 100%" role="img" aria-label="The share of the entanglement that survives the gas, against pressure, with the present pressure marked."></canvas>
+    <div class="row"><label for="gravity-pressure-2">Gas pressure</label><input type="range" id="gravity-pressure-2" data-bind="gravity-pressure" min="-24" max="-6" step="0.05" value="-24"><output data-out="gravity-pressure" for="gravity-pressure-2"></output></div>
+    <div class="row"><label for="gravity-temperature-2">Temperature of the gas</label><input type="range" id="gravity-temperature-2" data-bind="gravity-temperature" min="-2" max="2.5" step="0.01" value="0"><output data-out="gravity-temperature" for="gravity-temperature-2"></output></div>
+  </figure>
+  <figure class="chart">
+    <canvas id="gravity-forces" style="aspect-ratio: 16 / 9; width: 100%" role="img" aria-label="The coupling from one elementary charge on each sphere and from the Casimir force, each divided by gravity's, against the separation in sphere radii."></canvas>
+    <div class="row"><label for="gravity-separation-2">Distance between centres</label><input type="range" id="gravity-separation-2" data-bind="gravity-separation" min="0.3222" max="3" step="0.005" value="0.3222"><output data-out="gravity-separation" for="gravity-separation-2"></output></div>
+    <div class="row"><label for="gravity-radius-2">Radius of each sphere</label><input type="range" id="gravity-radius-2" data-bind="gravity-radius" min="-7" max="-1.5" step="0.005" value="-1.6587"><output data-out="gravity-radius" for="gravity-radius-2"></output></div>
+  </figure>
+  <dl class="readout" id="gravity-readout"></dl>
+  <div class="prose">
+    <p><strong>The physics.</strong> Gravity between the spheres is &minus;Gm&sup2;/(L + x<sub>B</sub> &minus; x<sub>A</sub>). Its first two terms shift and soften the traps. The third contains <span class="m">x<sub>A</sub>x<sub>B</sub></span>, and that product is what entangles: it is the only part that belongs to neither mass alone. Its strength beside the traps&rsquo; own stiffness is <span class="m">&eta; = 2Gm/&omega;&sup2;L&sup3;</span>. For spheres that nearly touch, &eta; depends only on their density and the trap frequency, which is why the proposals reach for osmium and for very slow traps.</p>
+    <p><strong>What the discs show.</strong> Each disc is one mass&rsquo;s phase plane. The dashed circle is the vacuum&rsquo;s uncertainty and the outline is the state of that mass taken on its own. The dots are draws of the joint state: each dot on A has a partner on B, and a strand joins them. With no coupling the partners are unrelated. As gravity acts, knowing where a dot sits on A tells you more and more about its partner on B. At the same time each mass taken alone looks noisier, and its outline swells: the information has moved into the pair. Position is drawn divided by e<sup>r</sup> and momentum multiplied by it, so every starting state is a circle, and both planes are shown turning slowly together, which changes nothing between them.</p>
+    <p><strong>One rotor.</strong> A quadratic Hamiltonian moves the four phase-space coordinates by a linear map that keeps areas: a symplectic map. Those maps of two modes are the rotors of the geometric algebra Cl(3, 2), and its ten bivectors are the ten quadratic Hamiltonians. A Hamiltonian generates the motion; the state is the thing carried, an element of the complementary grade and the opposite orientation, and the two pair to the mean energy with no metric. Four square to &minus;1 and are rotations: the turning of each plane, and two exchanges that pass motion from one mass to the other. Six square to +1 and are boosts: squeezers. Gravity&rsquo;s <span class="m">x<sub>A</sub>x<sub>B</sub></span> is half exchange and half two-mode squeezer. On two masses in their ground states the exchange does nothing, because it swaps two identical states, and the squeezer works against the fast turning of the traps, so the entanglement only wobbles up to about &eta;. Squeeze the masses first and the exchange has something to work with: over the long time &pi;/(2&eta;&omega;) it turns the two squeezed states into one two-mode squeezed state, with entanglement 2r.</p>
+    <p><strong>The mirror test, step by step.</strong> How do you tell from the numbers that two masses are entangled? For one mass, quantum mechanics allows any ellipse in its phase plane, as long as its area is at least the vacuum&rsquo;s. For two masses there is a subtlety. The distance between them, x<sub>A</sub> &minus; x<sub>B</sub>, and their total momentum, p<sub>A</sub> + p<sub>B</sub>, can both be sharper than the vacuum at the same time, because those two quantities commute. But only an entangled pair can do that. If the masses were merely correlated by some classical cause, each would still carry its own uncertainty, and the two could not both be sharp.</p>
+    <p>The test turns this into a check of area. Imagine reversing the momentum of B, as a mirror would. Total momentum p<sub>A</sub> + p<sub>B</sub> becomes relative momentum p<sub>A</sub> &minus; p<sub>B</sub>, and relative position and relative momentum are an ordinary pair, bound by the vacuum&rsquo;s area like any other. So after the mirror, an unentangled state is still a legal state: reversing the momentum of an independent mass is only running it backwards. An entangled state turns into something that is not allowed, with an ellipse smaller than the vacuum&rsquo;s. Panel 1 shows the two shared motions of the pair, moving together and moving apart. Panel 2 pairs the position of one with the momentum of the other, which is what the mirror does. Panel 3 shows the smallest area found and compares it with the vacuum. The logarithm of that ratio is the logarithmic negativity E<sub>N</sub>, the number quoted throughout, in nats. The ruler beneath shows how small it is: most settings land many decades to the left of anything measurable.</p>
+    <p><strong>What stands in the way.</strong> Every collision with a gas molecule kicks a mass and tells the world where it was. The plots show how much of the entanglement survives against pressure and temperature. For the squeezed kilogram pair, half of it is gone at about 2&times;10<sup>&minus;17</sup> mbar with the gas at 1 K, because the run lasts 32 hours. Other forces compete too. One stray electron on each sphere couples them more strongly than gravity unless each weighs more than 1.86 &mu;g, whatever the distance. The Casimir force between the surfaces wins when the gap is small. And the model itself keeps gravity only to second order in the displacements, so it fails when a mass is spread over a distance that is not small beside the gap; the page warns when that happens.</p>
+  </div>
+<pre><span class="c"># levisim/ga/gravity_entanglement.py, in Cl(3, 2)</span>
+h = hamiltonian(eta)                         <span class="c"># [] Bivector+: it generates the motion</span>
+rho = state(sigma)                           <span class="c"># [] Antibivector-: it is carried by it</span>
+energy = h &amp; rho                             <span class="c"># [] Scalar+: mean energy, no metric</span>
+rho_t = rotor(h, omega * t) &gt;&gt; rho           <span class="c"># the motion</span>
+nu2 = (rho.dot(rho) - sqrt((rho &amp; rho).dot(rho &amp; rho))) / 4   <span class="c"># smallest symplectic eigenvalue, squared</span>
+<span class="c"># E_N = -ln(2 nu) of partial_transpose(rho_t)</span></pre>
+  <ul class="refs">
+    <li>T. Krisnanda, G. Y. Tham, M. Paternostro and T. Paterek, <cite>Observable quantum entanglement due to gravity</cite>, npj Quantum Inf. 6, 12 (2020).</li>
+    <li>S. Bose, A. Mazumdar, G. W. Morley, H. Ulbricht, M. Toro&scaron;, M. Paternostro, A. A. Geraci, P. F. Barker, M. S. Kim and G. Milburn, <cite>Spin entanglement witness for quantum gravity</cite>, Phys. Rev. Lett. 119, 240401 (2017).</li>
+    <li>T. Weiss, M. Roda-Llordes, E. Torrontegui, M. Aspelmeyer and O. Romero-Isart, <cite>Large quantum delocalization of a levitated nanoparticle using optimal control: applications for force sensing and entangling via weak forces</cite>, Phys. Rev. Lett. 127, 023601 (2021).</li>
+    <li>R. Simon, <cite>Peres-Horodecki separability criterion for continuous variable systems</cite>, Phys. Rev. Lett. 84, 2726 (2000).</li>
+    <li>P. A. M. Dirac, <cite>A remarkable representation of the 3 + 2 de Sitter group</cite>, J. Math. Phys. 4, 901 (1963).</li>
+  </ul>
+  <p class="source">The closed form on this page is checked on loading against the rotor sandwich of <code>levisim.ga.gravity_entanglement</code>, and that module is tested against levisim&rsquo;s <code>MultiTrap</code> with <code>NewtonianGravity</code> and against the paper&rsquo;s formulas. Limits: gravity to second order; equal masses in equal states; heating by the gas only, as momentum kicks without damping (the notebook adds blackbody radiation, which closes the window above about 15 K for a 10 &mu;m sphere); for a mass spread wider than the thermal wavelength of the gas molecules the kicks are cut off as 1/(1 + (spread/&lambda;)&sup2;), an interpolation made for this page so that a wide state does not lose coherence faster than molecules arrive; the Casimir curves are the proximity-force formula below L = 2.5 R and the Casimir&ndash;Polder formula above 6 R, with metals taken as perfect mirrors. The planes&rsquo; slow common turning and the flow along the strands are drawn for the eye and carry no number.</p>
 </section>
 </main>
 
@@ -744,22 +881,88 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
   <p>Geometric algebra by <a href="https://github.com/EelcoHoogendoorn/numga">numga</a>. Physics by <a href="https://github.com/julianiacoponi/levisim">levisim</a>.</p>
 </footer>
 
+
+<style>
+/* Around each animation: a row above it with what it shows and three tabs (Parameters, Numbers, Presets) that open a
+   drawer beside it, a small reset under its play symbol, and its time scale and the meaning of the present view below. */
+body { padding-bottom: 40px; }
+/* the row of names scrolls sideways, with a bar that shows it does */
+.viewbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
+.viewbar .segmented { margin: 0; flex: 0 1 auto; }
+.viewbar button.plain { font: 500 0.8125rem/1 var(--body); color: var(--ink); background: transparent; border: 1px solid var(--rule); border-radius: 999px; height: 2rem; padding: 0 12px; cursor: pointer; white-space: nowrap; }
+.viewbar button.plain[aria-pressed="true"] { background: var(--ink); color: var(--ground); border-color: var(--ink); }
+.viewbar .tabs { margin-left: auto; display: flex; gap: 0; border: 1px solid var(--rule); border-radius: 999px; overflow: hidden; flex: none; }
+.viewbar .tabs button { font: 600 0.7rem/1 var(--mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink); background: transparent; border: 0; border-left: 1px solid var(--rule); height: 2rem; padding: 0 11px; cursor: pointer; }
+.viewbar .tabs button:first-child { border-left: 0; }
+.viewbar .tabs button[aria-expanded="true"] { background: var(--ink); color: var(--ground); }
+.stagewrap { position: relative; }
+.reset-link { position: absolute; z-index: 2; transform: translateX(50%); font: 500 0.7rem/1 var(--body); color: var(--ink); background: none; border: 0; padding: 4px 2px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; opacity: 0.85; text-shadow: 0 0 4px var(--ground), 0 0 2px var(--ground); }
+.reset-link:hover { opacity: 1; }
+.param { display: grid; gap: 3px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
+.param select { font: 500 0.8125rem/1 var(--body); color: var(--ink); background: var(--ground); border: 1px solid var(--rule); border-radius: 8px; height: 1.9rem; padding: 0 6px; min-width: 0; width: 100%; }
+.param .value { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.param .value span { flex: none; font: 600 0.62rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.param output { font: 500 0.74rem/1.2 var(--mono); color: var(--ink); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.param .slide { display: flex; gap: 8px; align-items: center; }
+.param .slide input { flex: 1 1 auto; min-width: 0; margin: 0; accent-color: var(--electric); height: 1.5rem; }
+.param .slide button { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 999px; border: 1px solid var(--rule); background: transparent; color: var(--ink); display: grid; place-items: center; padding: 0; cursor: pointer; }
+.param-choices { display: grid; gap: 6px; } .param-choices .group-label { margin: 2px 0 0; font-size: 0.72rem; }
+.param-choices button.plain small { display: block; font-size: 0.7rem; opacity: 0.75; margin-top: 2px; } .param-choices button.plain { border-radius: 10px; text-align: left; }
+.param-choices button.plain, .param-choices .toolbar button { font: 500 0.78rem/1.2 var(--body); color: var(--ink); background: transparent; border: 1px dashed var(--ink); border-radius: 999px; padding: 6px 11px; cursor: pointer; justify-self: start; }
+.map-drawer .presets { display: grid; gap: 6px; margin: 0; }
+p.view-note { margin: 8px 0 0; font-size: 0.84rem; line-height: 1.5; color: var(--ink); } p.view-note b { font-weight: 600; } p.view-note span { display: block; margin-top: 4px; }
+.plot-choice p.choice-note { margin: 6px 0 0; font-size: 0.8rem; line-height: 1.45; color: var(--dim); }
+dl.views { margin: 0 0 14px; } dl.views dt { font-weight: 600; margin-top: 8px; } dl.views dd { margin: 2px 0 0; }
+.map-drawer { position: absolute; z-index: 4; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); overflow-y: auto; max-height: 100%; }
+.map-drawer { top: 0; right: 0; width: min(90%, 380px); padding: 8px 10px 10px; display: grid; gap: 7px; align-content: start; }
+.map-drawer[hidden] { display: none; }
+.map-drawer.numbers dl.readout { margin: 0; grid-template-columns: 1fr; }
+.map-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.78rem; line-height: 1.3; color: var(--ink); }
+.map-legend li { display: flex; gap: 7px; align-items: baseline; }
+.map-legend i { flex: none; width: 0.8rem; height: 0.8rem; border-radius: 3px; border: 1px solid var(--rule); transform: translateY(2px); }
+.map-drawer header { display: flex; justify-content: space-between; align-items: center; gap: 6px; font: 600 0.75rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+.map-drawer header > button { flex: none; border: 1px solid var(--rule); background: transparent; color: var(--ink); border-radius: 999px; width: 1.9rem; height: 1.9rem; cursor: pointer; font-size: 1rem; line-height: 1; }
+.map-axes { display: none; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; align-items: center; font-size: 0.8125rem; color: var(--dim); }
+.map-axes select { font: 500 0.8125rem/1 var(--body); color: var(--ink); background: var(--ground); border: 1px solid var(--rule); border-radius: 8px; height: 2rem; padding: 0 8px; min-width: 0; }
+.map-drawer canvas { display: block; width: 100% !important; border-radius: 8px; touch-action: none; }
+.map-drawer .segmented { margin: 0; } .map-drawer p { margin: 0; font-size: 0.78rem; line-height: 1.4; color: var(--dim); }
+details.timescale { margin: 8px 0 0; font-size: 0.78rem; line-height: 1.45; color: var(--dim); }
+details.timescale > summary { cursor: pointer; font: 500 0.74rem/1.4 var(--mono); letter-spacing: 0.02em; color: var(--ink); opacity: 0.85; }
+details.timescale > p { margin: 6px 0 0; }
+.stagewrap.open { display: flex; align-items: flex-start; gap: 10px; }
+.stagewrap.open > canvas.stage { flex: 0 0 auto; margin-inline: 0 !important; width: min(44%, calc((100dvh - var(--chrome, 130px)) * var(--ratio, 1))) !important; }
+.stagewrap.open > .map-drawer { position: static; flex: 1 1 0; min-width: 0; width: auto; max-height: calc(100dvh - var(--chrome, 130px)); box-shadow: none; }
+@media (min-width: 700px) { .stagewrap.open > canvas.stage { width: min(54%, calc((100dvh - var(--chrome, 130px)) * var(--ratio, 1))) !important; } }
+.plot-choice { margin: 10px 0 4px; } .plot-choice .group-label { margin-top: 0; }
+p.block-label { margin: 26px 0 6px; padding-top: 12px; border-top: 1px solid var(--rule); font: 600 0.75rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
+/* the main picture never taller than the room under the bar */
+section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dvh - var(--chrome, 130px)) * var(--ratio, 1))); margin-inline: auto; }
+@media (min-width: 1060px) {
+  main { width: min(100% - 48px, 1180px); }
+  section.scene:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 36px; align-items: start; }
+  section.scene > * { grid-column: 2; min-width: 0; }
+  section.scene > figure:first-of-type { grid-column: 1; grid-row: 1 / span 60; position: sticky; top: 64px; margin-top: 0; }
+  section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dvh - var(--chrome, 130px) - 36px) * var(--ratio, 1))); }
+}
+</style>
 <script src="data/focus.js?v=c3267e05"></script>
-<script src="data/scatter.js?v=391d4aa8"></script>
+<script src="data/scatter.js?v=43b5dd0f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
 <script src="data/more.js?v=b2bc1fe2"></script>
-<script src="js/ga.js?v=fc79d82e"></script>
-<script src="js/focus.js?v=170a8f43"></script>
-<script src="js/scatter.js?v=1afb58b7"></script>
-<script src="js/noise.js?v=48520c16"></script>
-<script src="js/array.js?v=181318fe"></script>
-<script src="js/dark.js?v=f2f7fb6b"></script>
-<script src="js/paul.js?v=df86850e"></script>
-<script src="js/magnetic.js?v=f8de8e7c"></script>
-<script src="js/traps.js?v=3d2cbdc5"></script>
-<script src="js/binding.js?v=934ac22f"></script>
-<script src="js/libration.js?v=88af043b"></script>
+<script src="data/gravity.js?v=4f82b3dc"></script>
+<script src="js/ga.js?v=d574c790"></script>
+<script src="js/focus.js?v=b41205ee"></script>
+<script src="js/scatter.js?v=6a9896d9"></script>
+<script src="js/noise.js?v=6261cf82"></script>
+<script src="js/array.js?v=884abe50"></script>
+<script src="js/dark.js?v=53dc11a8"></script>
+<script src="js/paul.js?v=cc8b9b28"></script>
+<script src="js/magnetic.js?v=fce6b639"></script>
+<script src="js/traps.js?v=af76df62"></script>
+<script src="js/binding.js?v=86b9f95e"></script>
+<script src="js/libration.js?v=cea01a0a"></script>
+<script src="js/gravity.js?v=22fb5df2"></script>
 <script>
 // one scene at a time, chosen from the menu or by the page's #name; and the day / night switch
 (function () {
@@ -794,11 +997,88 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
     try { localStorage.setItem('levisim-ga-palette', next); } catch (error) {}
     GA.setTheme(document.documentElement.getAttribute('data-theme'), next);
   });
-  // Everything in a scene except its main animation folds away: each block gets a heading that opens and closes it.
+
+  // What each choice of view shows, in words: the note under the picture reads from this, and so does the list that
+  // opens each scene's explanation.
+  var NOTES = {
+    'focus-layer': { title: 'What the picture shows',
+      field: ['Field', 'Colour is the electric field along the polarisation (left to right) at one instant, so each band is a wavefront and the pattern repeats every wavelength. The bands travel up through the focus and slip ahead there by half a cycle in all, the Gouy phase, which the gauge at the right reads. The short strokes are the electric vector: beside the focus they tip along the beam, the axial part that only a tight focus has.'],
+      flow: ['Energy flow', 'The glow is the energy density u and the tracers ride the energy flow S, both averaged over a cycle and both read from the one current ½ F eₜ F*. Nothing here oscillates. The flow converges on the focus, passes through and spreads again; the trap is the electric part of this glow turned upside down.'],
+      balance: ['Electric vs magnetic', 'Colour shows which half of the field holds more energy at each point: electric in one colour, magnetic in the other, the scalar ½(|E|² − |ZH|²). A single plane wave would be blank everywhere. The focus is balanced on its axis and electric to either side of it along the polarisation; its magnetic lobes lie across the polarisation, out of this cut. The bead feels only the electric part.'],
+      spin: ['Spin', 'Colour is the patch that the electric vector sweeps, E* ∧ E. Where the axial part of the field is a quarter cycle out of step with the rest, the electric vector turns in the plane of the picture: one way on one side of the axis, the other way on the other, and not at all on the axis, so the whole of it sums to nothing for this linearly polarised beam.'] },
+    'focus-tracers': { on: ['Flow tracers', 'Specks carried along the cycle-averaged energy flow S, in whichever view is chosen: they show where the light’s energy goes. Switch them off to see the colours and strokes alone.'] },
+    'dark-layer': { title: 'What the picture shows',
+      intensity: ['Intensity', 'The glow is the light’s intensity |u|² averaged over a cycle: bright above and below a dark point at the focus, the “bottle”. The sphere’s energy rises with the light on it, so it is pushed towards the dark. Whether the dark point is walled in on every side depends on the phase between the two modes and on how the power is shared between them.'],
+      field: ['Field', 'Colour is the field at one instant of the optical cycle. The Gaussian mode and the Laguerre-Gauss mode advance their phase through the focus at different rates (Gouy phases ψ and 3ψ), so their wavefronts slip against each other: the two cancel at the focus and add a Rayleigh range to either side of it.'] },
+    'scatter-layer': { title: 'What the picture shows',
+      field: ['Field', 'Colour is the magnetic field out of the page (Z H) at one instant, and the strokes are the electric vector. The rings leaving the bead are the light it scatters as a dipole; the stripes are the cavity’s standing wave. Where they overlap they interfere, and that overlap is the coupling: the two gauges at the top left give the light scattered into the mode (∝ sin θ cos Φ) and the coupling to motion along the cavity axis (∝ sin θ sin Φ).'],
+      balance: ['Electric vs magnetic', 'Colour shows whether the electric or the magnetic half of the field holds more energy. The standing wave alternates between the two every quarter wavelength, an electric antinode being a magnetic node. A polarisable bead feels only the electric fringes, which is why its place on the wave, Φ, decides what it couples to.'] },
+    'scatter-tracers': { on: ['Flow tracers', 'Specks carried along the cycle-averaged energy flow of the two fields together: out from the bead in the pattern of a dipole, with none along the dipole’s own axis. Switch them off to see the fields alone.'] },
+    'array-detect': { title: 'How the light is read',
+      het: ['Heterodyne', 'The light leaving the cavity is beaten against a local oscillator detuned by Ω_het, which moves the whole spectrum to Ω_het and keeps both sidebands of every mode apart, one to each side of it.'],
+      hom: ['Homodyne', 'The light is beaten against a local oscillator at the laser’s own frequency, and the angle θ_hom chooses which quadrature is read, from amplitude to phase. The two sidebands fold onto each other, so the spectrum starts at zero frequency, which is where the bright mode ends up as the array softens.'] },
+    'array-model': { title: 'The bare frequencies',
+      equal: ['Equal spacing', 'The comb of the paper: bare frequencies evenly spaced, so that one nearly dark mode is caught between each pair of teeth.'],
+      pairs: ['Pairs', 'levisim’s default: the particles in pairs of close frequencies.'],
+      random: ['Random', 'Frequencies drawn at random within the comb’s span: the bright mode survives, the dark modes lose their even spacing.'] },
+    'gravity-mode': { title: 'The run',
+      trapped: ['Held in the traps', 'The masses stay in their wells throughout. Gravity makes the motion of the two together and the motion of the two apart differ slightly in frequency, so the entanglement grows, falls back and recurs.'],
+      released: ['Released at t = 0', 'The traps are switched off and the masses spread freely. Gravity acts on the growing spreads, so the entanglement grows without recurring, for as long as the gas allows.'] },
+    'cool': { title: 'How the motion is cooled',
+      none: ['None', 'The gas alone: it damps the motion and kicks it, and the two balance at the gas temperature, kT.'],
+      parametric: ['Parametric feedback', 'The trap is stiffened while the bead moves outwards and softened while it returns, a modulation at twice its frequency. The damping grows with the amplitude, so it leaves kT(√(1 + 4G) − 1)/(2G) and works less well the colder the bead.'],
+      cold: ['Cold damping', 'A force is applied against the measured velocity, a drag with no thermal kicks of its own: it leaves kT/(1 + G).'],
+      cavity: ['Cavity', 'The cavity’s light answers the motion with a delay and acts as a drag (coherent scattering, red-detuned): in this model it also leaves kT/(1 + G).'] }
+  };
+  function noteOf(group) {              // the entry of NOTES for a group of buttons, and the text of its present choice
+    var table = NOTES[group.id] || (/-cool$/.test(group.id) ? NOTES.cool : null); if (!table) return null;
+    var on = group.querySelector('button[aria-pressed="true"]'), e = on && table[on.dataset.value]; return e ? { table: table, entry: e } : { table: table, entry: null };
+  }
+  // Around the picture of the scene on show: its time scale, the note for its present view, its drawers, its reset.
+  (function () {
+    function shown() { return sections.filter(function (s) { return !s.hidden; })[0]; }
+    function sceneOf(section) { var name = GA.order.filter(function (n) { return section.contains(GA.scenes[n].canvas); })[0]; return name ? GA.scenes[name] : null; }
+    function room() {
+      var section = shown(), above = section && section.querySelector('.viewbar'), below = section && section.querySelector('details.timescale > summary');
+      document.documentElement.style.setProperty('--chrome', Math.round(document.querySelector('.bar').offsetHeight + 26 + (above ? above.offsetHeight + 8 : 0) + (below && !below.parentNode.hidden ? below.offsetHeight + 10 : 0)) + 'px');
+    }
+    function reflect() {
+      var section = shown(); if (!section) return; var sc = sceneOf(section);
+      var clock = section.querySelector('details.timescale'), brief = sc ? GA.clockBrief(sc) : '', told = sc ? GA.clockText(sc) : '';
+      if (clock && clock._told !== brief + told) { clock._told = brief + told; clock.firstChild.textContent = 'Time scale: ' + brief; clock.lastChild.textContent = told; clock.hidden = !brief; room(); }
+      Array.prototype.forEach.call(section.querySelectorAll('.map-drawer'), function (d) { if (d._reflect) d._reflect(); });
+      // the note under the picture: one line for each choice that changes what the picture shows
+      var note = section.querySelector('p.view-note'), parts = [];
+      Array.prototype.forEach.call(section.querySelectorAll('.viewbar .segmented, .viewbar button.plain, .map-drawer .segmented'), function (el) {
+        if (el.tagName === 'BUTTON') { var t = NOTES[el.id]; if (t && el.getAttribute('aria-pressed') === 'true') parts.push(t.on); return; }
+        var n = noteOf(el); if (n && n.entry) parts.push(n.entry);
+      });
+      var html = parts.map(function (e) { return '<span><b>' + e[0] + '.</b> ' + e[1] + '</span>'; }).join('');
+      if (note && note._html !== html) { note._html = html; note.innerHTML = html; note.hidden = !html; }
+      Array.prototype.forEach.call(section.querySelectorAll('.plot-choice'), function (box) {
+        var n = noteOf(box.querySelector('.segmented')), p = box.querySelector('p.choice-note'), text = n && n.entry ? n.entry[1] : ''; if (p && p.textContent !== text) { p.textContent = text; p.hidden = !text; }
+      });
+      // "reset" sits under the play symbol, which the picture draws 26 px in from its top right corner
+      var link = section.querySelector('.reset-link'), cv = section.querySelector('figure canvas.stage');
+      if (link && cv) { var k = cv._shrink || 1; link.style.right = Math.round(cv.parentNode.clientWidth - cv.offsetLeft - cv.offsetWidth + 26 * k) + 'px'; link.style.top = Math.round(cv.offsetTop + 41 * k + 5) + 'px'; }
+    }
+    GA.resetScene = function (section) {
+      var sc = sceneOf(section); if (!sc) return; GA.reset(sc);
+      var opening = section.querySelector('.presets button[data-opening]'); if (opening) opening.click();      // the preset the scene opened with, which also restores its choices
+      reflect();
+    };
+    sections.forEach(function (section) { var c = section.querySelector('figure canvas.stage'); if (!c) return; var m = /([\d.]+)\s*\/\s*([\d.]+)/.exec(c.style.aspectRatio || ''); c.style.setProperty('--ratio', m ? String(+m[1] / +m[2]) : '1'); });
+    Array.prototype.forEach.call(document.querySelectorAll('.presets button[aria-pressed="true"]'), function (b) { b.setAttribute('data-opening', ''); });
+    window.addEventListener('hashchange', function () { setTimeout(function () { reflect(); room(); }, 0); });
+    window.addEventListener('resize', room);
+    setTimeout(function () { reflect(); room(); setInterval(reflect, 160); }, 0);      // after the scene on show has been settled below
+  })();
+  // Below the main animation only the plots fold away, each under a heading; the text is set out plainly, and the
+  // controls, the numbers and the presets go to the drawers beside the picture.
   (function () {
     var NAMES = { 'focus-side': 'Focal plane and well', 'paul-side': 'Time-averaged wells', 'magnetic-side': 'Wells', 'dark-side': 'Energy across the focus', 'noise-lanes': 'Spectra',
       'paul-chart': 'Working point', 'magnetic-chart': 'Frequency against gradient', 'scatter-gphi': 'Couplings against position', 'scatter-gtheta': 'Couplings against polarisation angle',
-      'scatter-prr5': 'Rotation of the x mode', 'binding-chart': 'Forces against separation' };
+      'scatter-prr5': 'Rotation of the x mode', 'binding-chart': 'Forces against separation', 'gravity-mirror': 'The mirror test', 'gravity-chart': 'Entanglement over the run', 'gravity-criterion': 'Survival against pressure', 'gravity-forces': 'Gravity against the other forces' };
     function title(el) {
       var canvas = el.querySelector && el.querySelector('canvas'), id = canvas ? canvas.id : '';
       if (NAMES[id]) return NAMES[id];
@@ -812,15 +1092,110 @@ footer p { max-width: 64ch; margin: 0 0 10px; }
       if (el.tagName === 'PRE' || el.classList.contains('code')) return 'The lines of levisim.ga';
       return canvas ? 'Plot' : 'More';
     }
+    // where each choice lives: 'view' is the row above the picture (what the picture shows); a canvas id is the plot it belongs under
+    var PLACES = { 'focus-layer': 'view', 'focus-tracers': 'view', 'dark-layer': 'view', 'scatter-layer': 'view', 'scatter-tracers': 'view', 'array-detect': 'view',
+      'focus-axis': 'focus-side', 'focus-cool': 'focus-side', 'paul-cool': 'paul-side', 'magnetic-cool': 'magnetic-side' };
+    function make(tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; }
     sections.forEach(function (section) {
-      var main = section.querySelector('figure'), seen = false;
+      var main = section.querySelector('figure'), stage = main.querySelector('canvas.stage'), seen = false, stash = make('div', 'stash'), bar = make('div', 'viewbar'), wrap = make('div', 'stagewrap');
+      stash.hidden = true;
+      Object.keys(PLACES).forEach(function (id) {
+        var el = document.getElementById(id); if (!el || !section.contains(el)) return;
+        var before = el.previousElementSibling, heading = before && before.classList.contains('group-label') ? before : null;
+        if (PLACES[id] === 'view') { if (heading) { el.setAttribute('aria-label', heading.textContent); heading.parentNode.removeChild(heading); } bar.appendChild(el); return; }
+        var plot = document.getElementById(PLACES[id]), box = make('div', 'plot-choice'); if (!plot) return;
+        if (heading) box.appendChild(heading); box.appendChild(el); if (noteOf(el)) box.appendChild(make('p', 'choice-note')); plot.parentNode.insertBefore(box, plot.nextSibling);
+      });
+      main.insertBefore(wrap, stage); wrap.appendChild(stage);
+      // Tabs at the right of the row above the picture open a drawer beside it, one at a time: Parameters (two of the
+      // scene's sliders, chosen from all of them, above a map of the two; then its other choices), Numbers and Presets.
+      var tabs = make('div', 'tabs'), drawers = [];
+      function drawer(name) {
+        var tab = make('button', '', name), box = make('div', 'map-drawer'), head = make('header', '', ''), close = make('button', '', '×');
+        tab.type = close.type = 'button'; tab.setAttribute('aria-expanded', 'false'); close.setAttribute('aria-label', 'Close ' + name.toLowerCase()); box.hidden = true;
+        head.appendChild(make('span', '', name)); head.appendChild(close); box.appendChild(head);
+        var entry = { name: name, tab: tab, box: box, open: function (on) {
+          drawers.forEach(function (d) { var mine = d === entry && on; d.box.hidden = !mine; d.tab.setAttribute('aria-expanded', mine ? 'true' : 'false'); });
+          wrap.classList.toggle('open', !!on);
+        } };
+        tab.addEventListener('click', function () { entry.open(box.hidden); }); close.addEventListener('click', function () { entry.open(false); });
+        drawers.push(entry); tabs.appendChild(tab); wrap.appendChild(box); return box;
+      }
+      var mapCanvas = section.querySelector('canvas[id$="-map"], #paul-chart'), map = mapCanvas && mapCanvas._map;
+      if (map && map.axes) {
+        var figure = mapCanvas.closest('figure'), panel = drawer('Parameters'), legend = make('ul', 'map-legend'), told = '';
+        var rows = [0, 1].map(function (which) {
+          var row = make('div', 'param'), sel = make('select'), out = make('output'), slide = make('div', 'slide'), range = make('input'), sweep = make('button'), held = false;
+          sel.setAttribute('aria-label', which ? 'Setting on the upright axis' : 'Setting on the level axis'); range.type = 'range'; sweep.type = 'button'; sweep.setAttribute('aria-label', 'Sweep this slider');
+          map.axes.forEach(function (name, k) { var o = make('option', '', name); o.value = k; sel.appendChild(o); });
+          var line = make('div', 'value'); line.appendChild(make('span', '', which ? 'Up' : 'Across')); line.appendChild(out); slide.appendChild(range); slide.appendChild(sweep);
+          row.appendChild(sel); row.appendChild(line); row.appendChild(slide); panel.appendChild(row);
+          function real() { return section.querySelector('input[type="range"][data-bind="' + map.binds[map.pair()[which]] + '"]'); }
+          sel.addEventListener('change', function () {
+            var pair = map.pair(), want = +sel.value; if (want === pair[1 - which]) pair[1 - which] = pair[which];      // choosing the other axis's setting swaps the two
+            pair[which] = want; map.pick(pair[0], pair[1]); panel._reflect();
+          });
+          range.addEventListener('pointerdown', function () { held = true; });
+          ['pointerup', 'pointercancel', 'blur'].forEach(function (type) { range.addEventListener(type, function () { held = false; }); });
+          range.addEventListener('input', function () { map.set(map.pair()[which], +range.value); panel._reflect(); });
+          sweep.addEventListener('click', function () { var r = real(), b = r && r.nextElementSibling; if (b && b.classList.contains('sweep')) b.click(); });
+          return { reflect: function () {
+            var k = map.pair()[which], r = real(), lim = map.range(k), o = r && section.querySelector('[data-out="' + r.dataset.bind + '"]'), b = r && r.nextElementSibling;
+            if (document.activeElement !== sel && +sel.value !== k) sel.value = k;
+            if (range.min !== String(lim[0])) range.min = lim[0]; if (range.max !== String(lim[1])) range.max = lim[1]; var st = r ? r.step : 'any'; if (range.step !== st) range.step = st;
+            if (!held) range.value = map.get(k);
+            var text = o ? o.textContent : ''; if (out.textContent !== text) out.textContent = text;
+            if (b && b.classList.contains('sweep')) { if (sweep.innerHTML !== b.innerHTML) sweep.innerHTML = b.innerHTML; sweep.hidden = false; } else sweep.hidden = true;
+          } };
+        });
+        panel._reflect = function () {
+          if (panel.hidden) return;
+          rows.forEach(function (r) { r.reflect(); });
+          var list = map.legend(), now = JSON.stringify(list); if (now === told) return; told = now;       // the colours follow the theme, the names the scene
+          legend.innerHTML = ''; list.forEach(function (e) { var li = make('li', '', e.name), dot = make('i'); dot.style.background = e.colour; li.insertBefore(dot, li.firstChild); legend.appendChild(li); });
+        };
+        panel.appendChild(mapCanvas); panel.appendChild(legend);
+        Array.prototype.forEach.call(figure.querySelectorAll('.segmented, .preset-note'), function (el) { panel.appendChild(el); });
+        figure.parentNode.removeChild(figure);
+        // the scene's other choices and buttons follow the map
+        var extra = make('div', 'param-choices');
+        Array.prototype.forEach.call(section.querySelectorAll(':scope > .controls'), function (root) {
+          Array.prototype.forEach.call(root.querySelectorAll('.segmented'), function (group) {
+            if (group.closest('[id$="presets"]')) return; var before = group.previousElementSibling; if (before && before.classList.contains('group-label')) extra.appendChild(before); extra.appendChild(group);
+          });
+          Array.prototype.forEach.call(root.querySelectorAll('button'), function (btn) { if (btn.classList.contains('sweep') || btn.closest('[id$="presets"]') || btn.closest('.segmented')) return; btn.classList.add('plain'); extra.appendChild(btn); });
+        });
+        if (extra.children.length) panel.appendChild(extra);
+      }
+      var readout = section.querySelector(':scope > dl.readout'), notes = Array.prototype.slice.call(section.querySelectorAll('.controls .preset-note:not([id$="preset-note"])'));
+      if (readout || notes.length) { var numbers = drawer('Numbers'); numbers.classList.add('numbers'); if (readout) numbers.appendChild(readout); notes.forEach(function (n) { numbers.appendChild(n); }); }
+      var presets = section.querySelector('.presets[id$="presets"]');
+      if (presets) { var shelf = drawer('Presets'), about = section.querySelector('[id$="preset-note"]'); shelf.appendChild(presets); if (about) shelf.appendChild(about); }
+      if (tabs.children.length) bar.appendChild(tabs);
+      var reset = make('button', 'reset-link', 'reset'); reset.type = 'button'; reset.setAttribute('aria-label', 'Reset this scene to how it opened'); reset.addEventListener('click', function () { GA.resetScene(section); }); wrap.appendChild(reset);
+      if (bar.children.length) main.insertBefore(bar, wrap);
+      var clock = make('details', 'timescale'); clock.hidden = true; clock.appendChild(make('summary')); clock.appendChild(make('p')); main.insertBefore(clock, wrap.nextSibling);
+      var viewNote = make('p', 'view-note'); viewNote.hidden = true; main.insertBefore(viewNote, clock.nextSibling);
+      // every choice of view, spelt out at the head of the explanation
+      var prose = section.querySelector(':scope > .prose'), list = make('dl', 'views');
+      Array.prototype.forEach.call(section.querySelectorAll('.segmented, .viewbar button.plain'), function (el) {
+        var table = el.tagName === 'BUTTON' ? NOTES[el.id] : (NOTES[el.id] || (/-cool$/.test(el.id) ? NOTES.cool : null)); if (!table) return;
+        Object.keys(table).forEach(function (key) { if (key === 'title') return; if (el.tagName !== 'BUTTON' && !el.querySelector('button[data-value="' + key + '"]')) return; list.appendChild(make('dt', '', (table.title ? table.title + ': ' : '') + table[key][0])); list.appendChild(make('dd', '', table[key][1])); });
+      });
+      if (prose && list.children.length) prose.insertBefore(list, prose.firstChild);
       Array.prototype.slice.call(section.children).forEach(function (el) {
         if (el === main) { seen = true; return; }
         if (!seen || el.classList.contains('warning')) return;
-        var fold = document.createElement('details'), head = document.createElement('summary');
-        fold.className = 'fold'; fold.open = false; head.textContent = title(el);
-        section.insertBefore(fold, el); fold.appendChild(head); fold.appendChild(el);
+        var canvas = el.querySelector && el.querySelector('canvas');
+        if (el.classList.contains('controls')) { stash.appendChild(el); return; }            // the sliders themselves stay out of sight: the drawer's two move them
+        if (canvas) {                                   // a plot: it folds away under its name
+          var fold = document.createElement('details'), head2 = document.createElement('summary');
+          fold.className = 'fold'; fold.open = false; head2.textContent = title(el);
+          section.insertBefore(fold, el); fold.appendChild(head2); fold.appendChild(el); return;
+        }
+        var name = make('p', 'block-label', title(el)); section.insertBefore(name, el);
       });
+      section.appendChild(stash);
     });
   })();
   show(false);

@@ -1,36 +1,43 @@
 """
-An array of particles in one cavity mode: a diagonal map plus one dyad
+An array of particles in one cavity mode: a diagonal stiffness plus one dyad of the light's readout
 
 J. H. Iacoponi, M. Rademacher and T. S. Monteiro, *Nanoparticle arrays levitated in a cavity for
 quantum sensing*, Phys. Rev. Research 8, 033286 (2026).
 
-The configuration space of M motions (two per particle here) is an M-dimensional Euclidean
-algebra with one basis vector e_j per motion, in the scaled coordinates u_j = X_j / √Ω_j of the
-dimensionless displacements X_j = b_j + b_j†. Eliminating the cavity from levisim's linear
-equations (drift matrix in the basis a, a†, b_j, b_j†) leaves, for a mode varying as exp(λt),
+The configuration space of M motions (two per particle here) has one direction per motion, in the
+scaled coordinates u_j = X_j / √Ω_j of the dimensionless displacements X_j = b_j + b_j†. A motion
+of the array is a carried direction (`Antivector-`). The light does not carry the array, it reads
+it: the coupling is a readout, a covector q (`Vector+`), and `q & u` is what the cavity sees of
+the motion u, with no metric. Eliminating the cavity from levisim's linear equations (drift matrix
+in the basis a, a†, b_j, b_j†) leaves, for a mode varying as exp(λt), a dynamical stiffness: a map
+from a motion to the covector that reads the force it meets,
 
-    K(λ) u = 0,     K(λ) = Σ_j k_j(λ) e_j (e_j|·)  +  c(λ) q (q|·)
+    K(λ)(u) = 0,     K(λ) = Σ_j k_j(λ) x_j (x_j & ·)  +  c(λ) q (q & ·)        Vector+ <- Antivector-
 
-    k_j(λ) = (λ + Γ_j/2)² + Ω_j²         each oscillator alone: a diagonal map
-    q      = Σ_j 2 g_j √Ω_j e_j          the coupling vector
+    k_j(λ) = (λ + Γ_j/2)² + Ω_j²         each oscillator alone: one coordinate plane each
+    q      = Σ_j 2 g_j √Ω_j x_j          the light's readout of the array
     c(λ)   = Δ / ((λ + κ/2)² + Δ²)       the cavity's response; negative for red detuning
 
-The light sees the array through the single dyad q (q|·). Two consequences follow without solving
-anything. A motion u in the hyperplane dual to q, (q|u) = 0, does not move the light at all: for
-equal frequencies that hyperplane holds M - 1 exactly dark modes. And because K differs from a
+The light acts through the single dyad q (q & ·). Two consequences follow without solving anything.
+A motion in the hyperplane that the covector q is, `q & u = 0`, does not move the light at all:
+for equal frequencies that hyperplane holds M - 1 exactly dark modes. And because K differs from a
 diagonal map by one dyad, its determinant factorises,
 
-    det K(λ) = Π_j k_j(λ) · (1 + c(λ) (q | K0⁻¹(q))),
+    det K(λ) = Π_j k_j(λ) · (1 + c(λ) q & K0⁻¹(q)),
 
-so the mode frequencies are the roots of one scalar equation (`secular`). When the frequencies
-form a comb, M - 1 roots are trapped between neighbouring teeth (the nearly dark modes) and one,
-the collective bright mode along q, is pushed out of the comb: down, for red detuning.
+so the mode frequencies are the roots of one scalar equation (`secular`): the readout paired with
+the motion that its own push would cause. When the frequencies form a comb, M - 1 roots are trapped
+between neighbouring teeth (the nearly dark modes) and one, the collective bright mode, is pushed
+out of the comb: down, for red detuning.
+
+How much of a mode is bright, and which static mode is softest, are questions of size, and need a
+rule for comparing motions: the Euclidean metric of the scaled coordinates, named where it is used.
 """
 import numpy as np
 from numga import Algebra, NumpyContext
 
 __all__ = [
-    'configuration_space', 'coupling_vector', 'oscillator_map', 'cavity_response', 'dynamical_map',
+    'configuration_space', 'coordinate_planes', 'motion', 'displacements', 'coupling_vector', 'oscillator_map', 'cavity_response', 'dynamical_map',
     'secular', 'interlacing_guesses', 'mode_eigenvalues', 'mode_shape', 'brightness', 'static_modes',
     'output_rows', 'output_spectrum', 'homodyne_spectrum', 'from_multitrap',
 ]
@@ -41,34 +48,53 @@ _spaces = {}
 
 def configuration_space(M):
     """
-    (algebra, multivector factory, Vector type) of the M-dimensional Euclidean configuration space
+    (algebra, multivector factory, Motion type) of the M-dimensional configuration space: motions
+    are `Antivector-`, and the coordinate planes that read them are the basis vectors
     """
     if M > len(_NAMES):
         raise ValueError(f'at most {len(_NAMES)} motions, got {M}')
     if M not in _spaces:
         algebra = Algebra(''.join(f'{name}+' for name in _NAMES[:M]))
-        _spaces[M] = (algebra, NumpyContext(algebra, dtype=np.complex128).multivector, algebra.gatype.vector())
+        _spaces[M] = (algebra, NumpyContext(algebra, dtype=np.complex128).multivector, algebra.gatype.antivector())
     return _spaces[M]
+
+
+def coordinate_planes(M):
+    """The M coordinate planes (`[M] Vector+`): plane j reads the scaled displacement u_j of a motion"""
+    _, mv, _ = configuration_space(M)
+    return mv.vector(np.eye(M, dtype=complex))
+
+
+def motion(u):
+    """Scaled displacements u (..., M) enter as a motion of the array (`[...] Antivector-`)"""
+    u = np.asarray(u, dtype=complex)
+    return (coordinate_planes(u.shape[-1]).dual() * u).sum(axis=-1)
+
+
+def displacements(u):
+    """The coordinate planes read a motion (`[...] Antivector-`) back as scaled displacements (..., M)"""
+    return (coordinate_planes(u.gatype.algebra.n_dimensions) & u[..., None]).to_array()
 
 
 def coupling_vector(g, Ω):
     """
-    q = Σ_j 2 g_j √Ω_j e_j, for light-mechanical couplings g_j and bare frequencies Ω_j [2π·Hz]
+    q = Σ_j 2 g_j √Ω_j x_j (`[] Vector+`): the light's readout of the array, for light-mechanical
+    couplings g_j and bare frequencies Ω_j [2π·Hz]
     """
     g, Ω = np.asarray(g, dtype=float), np.asarray(Ω, dtype=float)
-    _, mv, _ = configuration_space(len(Ω))
-    return mv.vector((2 * g * np.sqrt(Ω)).astype(complex))
+    return (coordinate_planes(len(Ω)) * (2 * g * np.sqrt(Ω))).sum(axis=-1)
 
 
 def oscillator_map(Ω, Γ, λ):
     """
-    K0(λ) = Σ_j ((λ + Γ_j/2)² + Ω_j²) e_j (e_j|·): the uncoupled oscillators as a map on vectors
+    K0(λ) = Σ_j ((λ + Γ_j/2)² + Ω_j²) x_j (x_j & ·) (`Vector+ <- Antivector-`): the uncoupled
+    oscillators, each coordinate plane reading its own displacement
     """
     Ω = np.asarray(Ω, dtype=float)
-    _, mv, Vector = configuration_space(len(Ω))
-    axes = mv.vector(np.eye(len(Ω), dtype=complex))
+    _, _, Motion = configuration_space(len(Ω))
+    planes = coordinate_planes(len(Ω))
     stiffness = (λ + np.broadcast_to(Γ, Ω.shape) / 2)**2 + Ω**2
-    return (stiffness * axes * (axes | Vector)).sum(axis=0)
+    return (stiffness * planes * (planes & Motion)).sum(axis=-1)
 
 
 def cavity_response(λ, Δ, κ):
@@ -80,20 +106,22 @@ def cavity_response(λ, Δ, κ):
 
 def dynamical_map(Ω, Γ, g, Δ, κ, λ):
     """
-    K(λ) = K0(λ) + c(λ) q (q|·): the oscillators plus the one dyad through which the light acts
+    K(λ) = K0(λ) + c(λ) q (q & ·) (`Vector+ <- Antivector-`): the oscillators plus the one dyad
+    through which the light acts
     """
-    _, _, Vector = configuration_space(len(Ω))
-    q = coupling_vector(g, Ω)
-    return oscillator_map(Ω, Γ, λ) + cavity_response(λ, Δ, κ) * (q * (q | Vector))
+    _, _, Motion = configuration_space(len(Ω))
+    q = coupling_vector(g, Ω)                                         # [] Vector+
+    return oscillator_map(Ω, Γ, λ) + cavity_response(λ, Δ, κ) * (q * (q & Motion))
 
 
 def secular(Ω, Γ, g, Δ, κ, λ):
     """
-    1 + c(λ) (q | K0(λ)⁻¹(q)), whose roots are the eigenvalues of levisim's drift matrix
+    1 + c(λ) q & K0(λ)⁻¹(q): the readout paired with the motion its own push causes. Its roots are
+    the eigenvalues of levisim's drift matrix
     """
-    q = coupling_vector(g, Ω)
-    response = oscillator_map(Ω, Γ, λ).solve(q)
-    return 1 + cavity_response(λ, Δ, κ) * (q | response).kernel[..., 0]
+    q = coupling_vector(g, Ω)                                         # [] Vector+
+    pushed = oscillator_map(Ω, Γ, λ).solve(q)                         # [] Antivector-
+    return 1 + cavity_response(λ, Δ, κ) * (q & pushed).to_array()
 
 
 def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
@@ -160,32 +188,36 @@ def interlacing_guesses(Ω, Γ, g, Δ, κ):
 
 def mode_shape(Ω, Γ, g, λ):
     """
-    The mode at the root λ, u = K0(λ)⁻¹(q) normalised to unit length: components q_j / k_j(λ) on
-    the scaled coordinates u_j = X_j / √Ω_j
+    The mode at the root λ, the motion K0(λ)⁻¹(q) that the light's push causes, read by the
+    coordinate planes as scaled displacements q_j / k_j(λ) and brought to unit Euclidean length
     """
-    u = oscillator_map(Ω, Γ, λ).solve(coupling_vector(g, Ω)).kernel
+    u = displacements(oscillator_map(Ω, Γ, λ).solve(coupling_vector(g, Ω)))
     return u / np.linalg.norm(u)
 
 
 def brightness(Ω, g, u):
     """
-    The squared magnitude of (q̂ | u) for a unit mode shape u: 1 for motion along the coupling vector, 0 in its dual hyperplane
+    The squared magnitude of `q & u` for a mode of unit Euclidean length u (M,), over the squared
+    length of q in the same metric: 1 for the motion the readout is most sensitive to, 0 for a
+    motion in the hyperplane q
     """
-    q = coupling_vector(g, Ω)
-    _, mv, _ = configuration_space(len(Ω))
-    overlap = (q | mv.vector(np.asarray(u, dtype=complex))).kernel[..., 0]
-    return float(abs(overlap)**2 / np.real((q | q).kernel[..., 0]))
+    q = coupling_vector(g, Ω)                                         # [] Vector+
+    return float(abs((q & motion(u)).to_array())**2 / np.real(q.dot(q).to_array()))
 
 
 def static_modes(Ω, g, Δ, κ):
     """
-    Eigenvalues (ascending, [2π·Hz]²) and unit eigenvectors (columns) of the real symmetric map
-    K(0) with Γ = 0: the squared frequencies the modes would have if the cavity followed the motion
-    instantly. The lowest belongs to the bright mode; the array is statically unstable once it is
-    negative, that is once -c(0) (q | K0⁻¹(q)) > 1.
+    Eigenvalues (ascending, [2π·Hz]²) and unit eigenvectors (columns) of the real symmetric form
+    `u & K(0)(u)` with Γ = 0, against the Euclidean metric of the scaled coordinates: the squared
+    frequencies the modes would have if the cavity followed the motion instantly. The lowest
+    belongs to the bright mode; the array is statically unstable once it is negative, that is once
+    -c(0) q & K0⁻¹(q) > 1.
     """
-    K = dynamical_map(Ω, 0.0, g, Δ, κ, 0.0)
-    return np.linalg.eigh(np.real(K.kernel))
+    M = len(Ω)
+    axes = coordinate_planes(M).dual()                                # [M] Antivector-
+    K = dynamical_map(Ω, 0.0, g, Δ, κ, 0.0)                           # Vector+ <- Antivector-
+    form = (K(axes)[:, None] & axes[None, :]).to_array()              # [M, M]
+    return np.linalg.eigh(np.real(form))
 
 
 def output_rows(Ω, Γ, g, Δ, κ, ω):
