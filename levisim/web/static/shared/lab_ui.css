@@ -620,7 +620,32 @@ button.paper-key:hover { color: var(--kind, var(--accent)); }
 /* The papers window */
 .float-papers .float-body { overflow-y: auto; padding: 10px 14px 14px; }
 .papers-intro { margin: 0 0 8px; font-size: calc(11.5px * var(--ui-text, 1)); color: var(--muted); line-height: 1.45; }
-.papers-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.papers-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 6px; }
+.papers-nb-filter {
+  margin-left: auto; cursor: pointer; padding: 2px 9px; border-radius: 999px;
+  font: 600 calc(10.5px * var(--ui-text, 1)) var(--sans);
+  border: 1px solid var(--border); background: var(--btn-bg); color: var(--label);
+}
+.papers-nb-filter:hover { border-color: var(--zone-plots); color: var(--text-strong); }
+.papers-nb-filter.active { border-color: var(--zone-plots); background: var(--zone-plots-soft); color: var(--zone-plots); }
+.float-papers .float-body.only-notebooks .paper-card[data-has-notebook="0"] { display: none; }
+.paper-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 3px; }
+.paper-nb-link, .paper-nb-gh, .paper-nb-inline {
+  display: inline-flex; align-items: center; text-decoration: none; border-radius: 999px;
+  font: 600 calc(10px * var(--ui-text, 1)) var(--sans); padding: 1px 8px;
+}
+.paper-nb-link {
+  border: 1px solid var(--zone-plots); background: var(--zone-plots-soft); color: var(--zone-plots);
+}
+.paper-nb-link:hover { filter: brightness(1.12); }
+.paper-nb-gh {
+  border: 1px solid var(--border); background: var(--btn-bg); color: var(--muted);
+}
+.paper-nb-gh:hover { color: var(--text-strong); border-color: var(--border-strong); }
+.paper-nb-inline {
+  margin-left: 4px; border: 1px solid var(--zone-plots); background: var(--zone-plots-soft); color: var(--zone-plots);
+}
+.paper-nb-inline:hover { filter: brightness(1.12); }
 .papers-group { margin-top: 12px; }
 .kind-group { --kind: #94a3b8; --kind-soft: rgba(148,163,184,0.16); --kind-ink: #cbd5e1; }
 .group-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -753,3 +778,31 @@ body.theme-light .status-screen {
 .timetable-blurb { font-size: calc(9.5px * var(--ui-text, 1)); line-height: 1.35; color: #3d4a61; }
 .timetable-tag { flex: none; font-family: var(--mono); font-size: calc(8.5px * var(--ui-text, 1)); font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; border: 1px solid #16233b; border-radius: 999px; padding: 2px 6px; }
 .timetable-all { display: inline-block; margin-top: 12px; color: #b91c1c; font-weight: 700; font-size: calc(11px * var(--ui-text, 1)); }
+/* the institution of a group, or of a paper's first author: a small outlined tag (as on levisim.ga) */
+.inst-tag { display: inline-block; font: 600 calc(9px * var(--ui-text, 1)) / 1 var(--mono); letter-spacing: 0.04em; white-space: nowrap;
+  border: 1px solid currentColor; border-radius: 4px; padding: 2px 5px; margin: 0 5px; color: var(--muted); opacity: 0.9; vertical-align: 1px; }
+.papers-list .inst-tag { margin: 0 4px 0 2px; }
+.drawer-groups { margin: 6px 0 10px; }
+.drawer-groups .papers-group-title { margin: 0 0 6px; font-size: inherit; }
+/* the levibots button: the levibots logo in a box of its own between the toolbar's two boxes */
+.topbar-group.topbar-bots { padding: 4px 6px; }
+/* three boxes: none of them squashed (on a narrow screen the last drops to a row of its own) */
+@media (min-width: 901px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .topbar > .topbar-group { flex: 0 0 auto; flex-wrap: nowrap; }
+  .topbar > .topbar-group:last-child { margin-left: auto; }
+}
+.pill-btn.levibots-btn { padding: 2px 6px; line-height: 0; display: inline-flex; align-items: center; }
+.levibots-btn-logo { height: calc(19px * var(--ui-text, 1)); width: auto; display: block; }
+.levibots-btn-logo.on-light, body.theme-light .levibots-btn-logo.on-dark { display: none; }
+body.theme-light .levibots-btn-logo.on-light { display: block; }
+.topbar-bots .pill-btn.levibots-btn:hover { border-color: #a855f7; }
+/* each lab in the Labs menu wears its levibot's sticker; "Meet the levibots" the levibots' 'o' */
+.lab-nav-item.with-sticker { display: flex; align-items: center; gap: 10px; }
+.lab-nav-text { display: flex; flex-direction: column; min-width: 0; }
+.lab-nav-sticker { flex: 0 0 auto; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.35)); }
+.lab-nav-sticker canvas { display: block; }
+.lab-nav-bothead { color: #2a2d32; }
+body:not(.theme-light) .lab-nav-bothead { color: #eceef1; }
+/* a lab's state word in the reason (the two-tone lab: ENTANGLED in purple, SEPARABLE in orange) */
+.float-stability-detail.big { font-size: calc(16px * var(--ui-text, 1)); font-weight: 800; letter-spacing: 0.02em; }

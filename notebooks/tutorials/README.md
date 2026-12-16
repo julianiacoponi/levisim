@@ -18,4 +18,4 @@ Runtimes are rough figures for a laptop (the stored outputs took 2-17 s each to 
 import levisim); on a busy machine they can be several times longer. Run the notebooks from a clone with
 `pip install -e .`, or with `PYTHONPATH` set to the repository root.
 
-The larger worked example is in [`../showcase`](../showcase/README.md).
+The eight larger physics showcases (including two live GitHub-playable animated GIF notebooks) are in [`../showcase`](../showcase/README.md), and the 22 published paper reproductions are in [`../papers`](../papers/README.md).

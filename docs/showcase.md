@@ -171,26 +171,27 @@ for φ2 in np.arange(0, 180.01, 0.2) * degrees:
 ## `levisim` in geometric algebra (`levisim.ga`)
 
 ```{image} ga/media/contact_sheet.jpg
-:alt: Ten scenes of levisim in geometric algebra
+:alt: Eleven scenes of levisim in geometric algebra
 :target: ga/index.html
 :width: 95%
 ```
 
-`levisim.ga` (`pip install "levisim[ga]"`) restates ten pieces of `levisim`'s physics in geometric
-algebra via [numga](https://github.com/EelcoHoogendoorn/numga), treating the electromagnetic field
-as one bivector $F = \mathbf{E} + I Z\mathbf{H}$ and splitting noise spectra and coupled-mode
-dynamical maps by grade (see
+`levisim.ga` (`pip install "levisim[ga]"`) restates eleven pieces of `levisim`'s physics in geometric
+algebra via [numga](https://github.com/EelcoHoogendoorn/numga), in the oriented style of numga's
+articles: the electromagnetic field is one bivector of spacetime and never a vector, and every
+reading is a pairing of a measuring element with a carried one, with no metric (see
 [`levisim/ga/README.md`](https://github.com/julianiacoponi/levisim/blob/main/levisim/ga/README.md)).
 
 ```{raw} html
-<p><a href="ga/index.html"><strong>Open the interactive 10-scene Geometric Algebra page &rarr;</strong></a>
+<p><a href="ga/index.html"><strong>Open the interactive 11-scene Geometric Algebra page &rarr;</strong></a>
 (also reachable from the seminar timetable taped to the door of every 3D web lab).</p>
 ```
 
 | # | Scene | `levisim.ga` module | Reference |
 |---|---|---|---|
-| 1–4 | Tweezer focus, dark focus, Paul trap, diamagnetic levitation | `tweezer_focus`, `dark_focus`, `paul_trap`, `diamagnetic` | Almeida 2023, Conangla 2020, Slezak 2018 |
+| 1–4 | Tweezer focus, Paul trap, diamagnetic levitation, dark focus | `tweezer_focus`, `paul_trap`, `diamagnetic`, `dark_focus` | Conangla 2020, Slezak 2018, Almeida 2023 |
 | 5 | Four traps, one grammar | *(unified comparison)* | — |
 | 6–7 | Coherent scattering & collective array bright mode | `coherent_scattering`, `array_modes` | Pontin 2023 (*PRR* 5), Iacoponi 2026 (*PRR* 8) |
 | 8–10 | Directional noise bath, optical binding, libration & rotation | `directional_noise`, `optical_binding`, `libration` | Gosling 2024 (*PRR* 6), Rieser 2022, Reisenbauer 2024, Hoang 2016 |
+| 11 | Entangled by gravity | `gravity_entanglement` | Krisnanda 2020, Bose 2017, Weiss 2021 |
 

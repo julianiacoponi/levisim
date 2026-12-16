@@ -1,5 +1,5 @@
 """
-The dark focus (optical bottle beam) as a paraxial Faraday bivector
+The dark focus (optical bottle beam) as a paraxial field
 
 levisim's `DarkFocusTweezer` superposes a Gaussian mode with the radial Laguerre-Gauss mode
 (l = 0, p = 1) at relative phase θ (Almeida et al., Phys. Rev. Lett. 131, 163601 (2023)). The two
@@ -7,10 +7,11 @@ modes pick up different Gouy phases, ψ and 3ψ with ψ = arctan(z/z_R), so thei
 changes along the axis: destructive at the focus for θ = π, constructive a Rayleigh range away.
 That is the bottle.
 
-Here the beam is the paraxial bivector F = (1 + z) x u(ρ, z), a plane wave's null bivector times a
-complex envelope u, with u u* equal to levisim's `normalized_intensity`. Being a multiple of one
-null bivector, the paraxial field is null everywhere: unlike the tightly focussed tweezer of
-`tweezer_focus`, this model has no longitudinal field and no electric-magnetic imbalance.
+Here the beam is the paraxial field x ^ (t - z) times a complex envelope u(ρ, z): one plane wave,
+the wedge of its polarisation plane with its null wavevector, with u u* equal to levisim's
+`normalized_intensity`. Being a multiple of one null field, the paraxial beam is null everywhere,
+so its pairing with its own excitation vanishes: unlike the tightly focussed tweezer of
+`tweezer_focus`, this model has no field along the axis and no electric-magnetic imbalance.
 """
 import numpy as np
 
@@ -40,8 +41,8 @@ def envelope(dark_focus, ρ, z):
 
 def field(dark_focus, x, y, z):
     """
-    The paraxial phasor F = (1 + z) x u at the points (x, y, z) [m], polarised along x and normalised
-    to the peak field of the Gaussian mode alone
+    The paraxial phasor (`[...] Bivector+`) u · x ^ (t - z) at the points (x, y, z) [m], polarised
+    along x and normalised to the peak field of the Gaussian mode alone
     [·]
     """
     x, y, z = np.broadcast_arrays(*(np.asarray(a, dtype=float) for a in (x, y, z)))

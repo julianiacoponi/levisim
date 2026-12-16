@@ -23,8 +23,21 @@ platform for levitated optomechanics.
   pin-and-compare, guided tours, command palette, audio listen), interactive LEVIBOTS guides, and
   an in-lab geometric-algebra seminar timetable.
 - **Geometric algebra (`levisim.ga`, `pip install "levisim[ga]"`):** optional `numga` subpackage
-  restating ten pieces of `levisim`'s physics in geometric algebra, backed by `tests/test_ga.py`
-  and a ten-scene interactive showcase page (`docs/ga/index.html`, deployed to `/ga/`).
+  restating eleven pieces of `levisim`'s physics in geometric algebra, written in the oriented style
+  of numga's articles (fields as bivectors, positions and forces as antivectors, readings as
+  regressive pairings), backed by `tests/test_ga.py` and an eleven-scene interactive page
+  (`docs/ga/index.html`, deployed to `/ga/`) with parameter drawers and working-point maps. The
+  eleventh scene, "Entangled by gravity" (`gravity_entanglement`), follows Krisnanda et al., npj
+  Quantum Inf. 6, 12 (2020) in Cl(3, 2) and is tested against `MultiTrap` with `NewtonianGravity`.
+  `libration.torque` now takes a typed response and field (with an optional wavenumber for the
+  recoil torque); `algebra.I`, `relative` and `relative_wedge` are gone.
+- **Web labs, rounds H and I:** ground-state presets for the cavity lab (Delić 2020 and
+  Piotrowski 2023) with a phonon readout from the Lyapunov equation, first-author institutions and
+  research groups in the papers library, lab logos and favicons, the g∧a logo and idents, and robot
+  shows in the character select.
+- **Notebooks:** one reproduction notebook per paper (22 papers), linked from each paper in the web
+  labs' papers library and the landing page; animated GitHub-rendered showcases; and two Fortran
+  notebooks beside `fortran/benchmark.ipynb`.
 - **Structured dark-focus trapping (`DarkFocusTweezer`):** optical bottle-beam potential, quartic
   anharmonic well analysis, non-Gaussian Boltzmann PDFs, and excess kurtosis.
 - **Modern Fortran 2008 C-ABI engine (`fortran/`):** double-precision multi-particle cavity QLT and

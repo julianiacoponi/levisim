@@ -8,7 +8,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { referencesFor } from './references.js';
+import { notebooksFor, referencesFor } from './references.js';
 
 /** Colours of the sticky note on a stack, by the kind of paper (as in the Papers lists: experiments
  *  cyan, proposals violet, foundations amber); NEUTRAL for papers with no kind. */
@@ -235,6 +235,7 @@ export function createPaperInbox(lab, { papers = null, depth = null } = {}) {
   group.userData.lab = lab;
   group.userData.depth = D;
   group.userData.papers = stacks;
+  group.userData.notebookCount = list.filter(p => notebooksFor(p).length > 0).length;
   group.userData.highlight = outline;
   group.userData.label = label;
   group.userData.connected = false;
@@ -244,7 +245,10 @@ export function createPaperInbox(lab, { papers = null, depth = null } = {}) {
 
 /** The tooltip and the click of the tray, as a DiegeticController item (see shared/diegetic_ux.js). */
 export function paperInboxControl(inbox) {
-  const keys = inbox.userData.papers.map(p => `${p.count} ${p.kind ? KIND_NOTES[p.kind].toLowerCase() : 'papers'}`).join(' · ');
+  const parts = inbox.userData.papers.map(p => `${p.count} ${p.kind ? KIND_NOTES[p.kind].toLowerCase() : 'papers'}`);
+  const nbCount = inbox.userData.notebookCount || 0;
+  if (nbCount > 0) parts.push(`${nbCount} ${nbCount === 1 ? 'notebook' : 'notebooks'}`);
+  const keys = parts.join(' · ');
   return {
     object: inbox,
     highlightRing: inbox.userData.highlight,

@@ -2,8 +2,19 @@
 
 Self-contained notebooks that explore fundamental-physics questions across `levisim`'s toolkit,
 cross-checking independent analytical, covariance, and time-domain routes. Outputs are kept in git
-(`"keep_output": true`).
+(`"keep_output": true`), including **live GitHub-playable animated GIFs** rendered via `PillowWriter`
+and displayed with `IPython.display.Image`.
 
+- [`animated_cavity_spectra_and_hybridisation`](animated_cavity_spectra_and_hybridisation.ipynb):
+  **live animated GIFs** of multi-particle cavity optomechanical hybridisation — sweeping cavity
+  detuning $\Delta$ to watch a broad collective bright mode and sharp dark mode separate alongside
+  complex drift-matrix eigenvalue trajectories, and sweeping relative tweezer phase $\phi_2$ across
+  the non-reciprocal Hopf instability boundary (~7 s).
+- [`animated_kick_and_cross_correlation`](animated_kick_and_cross_correlation.ipynb): **live
+  animated GIFs** of impulse and directional force sensing in `FreeSpaceSimulation` — a calibrated
+  $45^\circ$ `Kick` jolting a cold-damped nanosphere in 2D phase space and ringing down, followed by
+  a $360^\circ$ rotating directional force compass showing the quadrant sign flip of the cross-spectrum
+  $C_{xy}(\omega)$ verified against `SpectralDensityEstimate` (~14 s).
 - [`many_particles_one_cavity`](many_particles_one_cavity.ipynb): a comb of 100 levitated particles
   coupled to one cavity mode, solved exactly in the linearised quantum theory and cross-checked by
   independent routes (LAM, TNT and the closed form for the spectra; the Lyapunov equation against

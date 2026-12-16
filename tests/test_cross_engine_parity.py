@@ -107,7 +107,9 @@ def test_ga_index_script_hashes_match_disk():
     """Every ?v=<8-hex> script tag in docs/ga/index.html matches SHA-256 of its file on disk."""
     html = (GA_DIR / 'index.html').read_text(encoding='utf-8')
     tags = re.findall(r'<script src="((?:js|data)/[a-z]+\.js)\?v=([0-9a-f]{8})"></script>', html)
-    assert len(tags) == 16
+    # every scene script and data file on disk is loaded, each once
+    on_disk = sorted(p.relative_to(GA_DIR).as_posix() for d in ('js', 'data') for p in (GA_DIR / d).glob('*.js'))
+    assert sorted(path for path, _ in tags) == on_disk
     for rel_path, expected_hash in tags:
         actual = hashlib.sha256((GA_DIR / rel_path).read_bytes()).hexdigest()[:8]
         assert actual == expected_hash, f'Stale script hash for {rel_path}: {expected_hash} != {actual} (run stamp_scripts.py)'
