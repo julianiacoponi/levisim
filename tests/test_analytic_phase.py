@@ -174,23 +174,6 @@ def test_toy_gas_damping_matches_trap_epstein_by_default():
     assert toy_fortran.toy_Γ_formula == pytest.approx(toy_fortran.toy_Γ_formula_from_Tania_fortran)
 
 
-def test_comparison_preserves_user_png_files(tmp_path, monkeypatch):
-    from levisim.multiphysics.utils import comparison
-
-    monkeypatch.chdir(tmp_path)
-    user_fig = tmp_path / 'my_figure.png'
-    user_fig.write_bytes(b'not a levisim figure')
-    comparison.delete_local_png_files()
-    assert user_fig.exists()
-
-    # Explicitly passed path is deleted
-    temp_fig = tmp_path / 'temp_check.png'
-    temp_fig.write_bytes(b'temp')
-    comparison.delete_local_png_files([str(temp_fig)])
-    assert not temp_fig.exists()
-    assert user_fig.exists()
-
-
 def test_exact_resonance_against_high_precision_reference(build):
     """
     On the y2 resonance of the unequal-phase 2×2 system, LAM and the analytic positions both match

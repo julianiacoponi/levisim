@@ -1,6 +1,8 @@
 """
-FreeSpaceSimulation: stochastic Runge-Kutta simulation of the motion of a bead in a free-space
-tweezer trap (formerly `levisim.data.Simulation`)
+FreeSpaceSimulation: stochastic Langevin simulation of the motion of a bead in a free-space
+tweezer trap (formerly `levisim.data.Simulation`); supports symplectic BAOAB splitting
+(Leimkuhler and Matthews, Molecular Dynamics (Springer, 2015), Ch. 7 §7.3; Appl. Math. Res. Express
+2013(1), 34-56 (2013)) as well as Kasdin's stochastic Runge-Kutta and Heun schemes.
 """
 
 import warnings
@@ -41,9 +43,10 @@ class FreeSpaceSimulation(StochasticSimulation):
         Δt [0.1 μs]: time step [s]
         X0 [zeros]: initial [x, y, z, px, py, pz]
         (photon recoil is switched on with Trap(photon_recoil=True), see Trap.F_scattering)
-        RK_method ['vector_4']: 'baoab' (symplectic Langevin splitting, exact equipartition and
-            energy conservation in high vacuum), 'vector_4' (Kasdin 4-stage stochastic RK, 3rd-order
-            deterministic), or 'vector_2' (improved Euler / Heun)
+        RK_method ['vector_4']: 'baoab' (symplectic Langevin splitting, Leimkuhler and Matthews
+            (2015), Ch. 7 §7.3; exact equipartition and energy conservation in high vacuum),
+            'vector_4' (Kasdin 4-stage stochastic RK, 3rd-order deterministic), or 'vector_2'
+            (improved Euler / Heun)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         gravity [False]: add the bead's weight m·g along gravity_direction [(-1, 0, 0), i.e. -x];
@@ -71,6 +74,9 @@ class FreeSpaceSimulation(StochasticSimulation):
     """
 
     state_labels = ('x', 'y', 'z', 'px', 'py', 'pz')
+    _extra_allowed_kwargs = frozenset({
+        'trap', 'X0', 'gravity', 'gravity_direction', 'store_momenta', 'store_radial',
+    })
 
     def configure(self, **kwargs):
         """Reads the trap, initial state and the optional physics (gravity, stored traces)"""

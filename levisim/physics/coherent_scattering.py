@@ -49,6 +49,20 @@ the static `Bead.α` by (k³α/(6πε0))² ≈ 5 × 10⁻⁵ for a 60 nm silica 
 `effective_polarisability=False` (``MultiTrap(cavity_effective_polarisability=False)``) uses the
 static polarisability in the coherent-scattering and cavity terms instead, as levisim did before
 1.0.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- D. E. Chang et al., *PNAS* **107**, 1005 (2010)
+- C. Gonzalez-Ballestero, P. Maurer, D. Windey, L. Novotny, R. Reimann & O. Romero-Isart,
+  *Phys. Rev. A* **100**, 013805 (2019)
+- D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*
+  **122**, 123602 (2019) & *Science* **367**, 892 (2020)
+- A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Piotrowski et al., *Nat. Phys.*
+  **19**, 1009 (2023)
+- B. A. Stickler et al., *Phys. Rev. A* **94**, 033818 (2016); H. Rudolph, J. Schäfer, B. A. Stickler
+  & K. Hornberger, *Phys. Rev. A* **103**, 043514 (2021), Eq. (D5)
 """
 import numpy as np
 

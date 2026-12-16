@@ -17,9 +17,12 @@ Sources:
 - `LocalFieldExpansion`: B = B0 + G·u + ½ C:uu about a point (value, gradient, curvature)
 - `MultipoleField`: B = -μ0∇Φ from a sum of regular solid harmonics of the magnetic scalar potential,
   in the normalisation of Hsu et al., Sci. Rep. 6, 30125 (2016), doi:10.1038/srep30125, Eq. (1)-(4)
-- `CurrentLoop`: a circular loop, exact field from complete elliptic integrals
+- `CurrentLoop`: a circular loop, exact field from complete elliptic integrals (Jackson, Classical
+  Electrodynamics, 3rd ed. (Wiley, 1999), Ch. 5 §5.5)
 - `CoilPair`: two coaxial loops (anti-Helmholtz, Helmholtz, or any currents)
-- `CuboidMagnet`: a uniformly magnetised rectangular block, exact closed form
+- `CuboidMagnet`: a uniformly magnetised rectangular block, exact closed form (Furlani, Permanent
+  Magnet and Electromechanical Devices (Academic Press, 2001), Ch. 3 and Ch. 4 §4.2.1, p. 208;
+  Engel-Herbert and Hesjedal, J. Appl. Phys. 97, 074504 (2005))
 - `FieldSum`: the sum of several sources (``source_a + source_b`` builds one)
 - `CallableField`: a user function B(r), with finite-difference derivatives
 
@@ -187,6 +190,21 @@ class MagneticFieldSource:
             J[..., 0, 2] - J[..., 2, 0],
             J[..., 1, 0] - J[..., 0, 1],
         ], axis=-1)
+
+    def local_expansion(self, r0=(0.0, 0.0, 0.0), *, check: bool = False):
+        """
+        Project this field source onto its exact 2nd-order `LocalFieldExpansion` about `r0` [m].
+
+        Turns any hardware source (`CoilPair`, `CuboidMagnet`, `CurrentLoop`, `FieldSum`, ...)
+        into its local Taylor expansion ``B(r) ≈ B0 + G·u + ½ C:(u⊗u)`` at the levitation point.
+        """
+        r0_arr = np.asarray(r0, dtype=float).reshape(3)
+        B0 = self.B(r0_arr)
+        G = self.gradB(r0_arr)
+        H = self.hessB(r0_arr)
+        # Symmetrise last two indices against tiny finite-difference round-off
+        H = 0.5 * (H + np.swapaxes(H, 1, 2))
+        return LocalFieldExpansion(B0=B0, gradient=G, curvature=H, centre=r0_arr, check=check)
 
     # ----------------------------------------------------------------------------------------------
     # defaults: fourth-order central differences of the local field
@@ -555,7 +573,7 @@ class CurrentLoop(MagneticFieldSource):
     `axis` (current anticlockwise about the axis, so B points along +axis at the centre)
 
     Exact field from the complete elliptic integrals K(k²), E(k²) (scipy's parameter convention; the
-    standard result, e.g. Jackson, Classical Electrodynamics, 3rd ed., §5.5, written in cylindrical
+    standard result, e.g. Jackson, Classical Electrodynamics, 3rd ed. (Wiley, 1999), Ch. 5 §5.5, written in cylindrical
     components, and checked against direct Biot-Savart quadrature in the tests) ::
 
         α² = a² + ρ² + z² - 2aρ,  β² = a² + ρ² + z² + 2aρ,  k² = 1 - α²/β²,  C = μ0 I/π
@@ -758,11 +776,17 @@ def _block_field_Mz(u, half, M):
     H = Σ_corners w (-ln(Y + R), -ln(X + R), arctan(XY/(ZR)))
     """
     X, Y, Z, w = _corner_coordinates(u, half, M)
+    # surface charge sheets sit at zs = +c (first 4 corners) and zs = -c (last 4 corners)
+    zs_sign = np.array([1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0])
     with np.errstate(divide='ignore', invalid='ignore'):
         R = np.sqrt(X**2 + Y**2 + Z**2)
         Hx = -_log_sum(Y, X**2 + Z**2, R) @ w
         Hy = -_log_sum(X, Y**2 + Z**2, R) @ w
-        Hz = np.arctan2(X * Y * np.sign(Z), np.abs(Z) * R) @ w
+        # On the face planes Z == 0, take the exterior limit (Z -> 0+ at z = +c, Z -> 0- at z = -c)
+        # so that B_z = μ0 H_z is continuous across both faces rather than dropping -μ0 M/2.
+        sign_Z = np.where(Z == 0, zs_sign, np.sign(Z))
+        xy_term = np.where((X == 0) | (Y == 0), 0.0, X * Y * sign_Z)
+        Hz = np.arctan2(xy_term, np.abs(Z) * R) @ w
     return np.stack([Hx, Hy, Hz], axis=-1)
 
 
@@ -806,15 +830,16 @@ class CuboidMagnet(MagneticFieldSource):
 
     The magnetisation M is replaced by surface charges σ = M·n̂ on the faces; each rectangular sheet
     has a closed-form H field (e.g. Furlani, Permanent Magnet and Electromechanical Devices (Academic
-    Press, 2001), §4.3; Engel-Herbert and Hesjedal, J. Appl. Phys. 97, 074504 (2005),
-    doi:10.1063/1.1883308) ::
+    Press, 2001), Ch. 3 and Ch. 4 §4.2.1 (p. 208); Engel-Herbert and Hesjedal, J. Appl. Phys. 97,
+    074504 (2005), doi:10.1063/1.1883308) ::
 
         H_z = σ/4π Σ_ij (-1)^(i+j) arctan(X_i Y_j / (Z R_ij)),   H_x = -σ/4π Σ_ij (-1)^(i+j) ln(Y_j + R_ij)
 
     (X_i = x - x_i, ... relative to the sheet's corners). B = μ0 H outside the block and μ0 (H + M)
-    inside. gradB is exact (the derivatives of the sheet fields); hessB comes from central differences
-    of it. The field is singular on the edges, so stay a few difference steps (3e-3 of the smallest
-    side) away from them.
+    strictly inside; on the open faces B takes the exterior limit (so the normal component B·n̂ is
+    continuous across every face, matching both interior and exterior limits). gradB is exact (the
+    derivatives of the sheet fields); hessB comes from central differences of it. The field is
+    singular on the edges, so stay a few difference steps (3e-3 of the smallest side) away from them.
 
     - dimensions: the full side lengths (L_x, L_y, L_z) in the block's own frame [m]
     - magnetisation: M [A/m] in the block's frame, a 3-vector; or give remanence B_r [T] along
