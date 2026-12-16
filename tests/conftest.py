@@ -7,7 +7,9 @@ calculation methods, but reported failures by appending to a `Test.exceptions` l
 printing PASSED/FAILED - so a failing notebook still ran to completion and the failure was
 only visible by reading the printed output. Here they raise, as tests should.
 """
+import importlib
 import os
+import sys
 
 # keep test runs out of the developer's log file and enable WARNING-level logging in-process
 # so tests attaching loguru sinks capture levisim warnings (fresh-subprocess tests clear LEVISIM_*)
@@ -15,6 +17,7 @@ os.environ.setdefault('LEVISIM_LOG_FILE', '0')
 os.environ.setdefault('LEVISIM_LOG_LEVEL', 'WARNING')
 
 import pytest  # noqa: E402
+from loguru import logger  # noqa: E402
 
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import (
@@ -25,14 +28,27 @@ from levisim.multiphysics.utils.shelf import (
 
 
 def pytest_configure(config):
-    config.addinivalue_line(
-        'markers',
+    for spec in (
         'slow: test takes more than ~10 seconds (deselect with -m "not slow")',
-    )
-    config.addinivalue_line(
-        'markers',
         'needs_power_series: test exercises symbolic deranged power-series evaluation',
-    )
+        'numba: test requires optional numba compiled kernels',
+        'mie: test requires optional miepython backend',
+        'fortran: test requires compiled Fortran shared library',
+        'ga: test requires optional numga geometric-algebra backend',
+        'web: test verifies web labs, server routes, or browser JS parity',
+    ):
+        config.addinivalue_line('markers', spec)
+
+
+@pytest.fixture(autouse=True)
+def _preserve_loguru_handlers():
+    """Ensure no test can leave loguru with zero handlers after calling logger.remove()."""
+    had_handlers = bool(logger._core.handlers)
+    yield
+    if had_handlers and not logger._core.handlers:
+        logger_mod = sys.modules.get('levisim.core.logger')
+        if logger_mod is not None:
+            importlib.reload(logger_mod)
 
 
 def parse_system(system):

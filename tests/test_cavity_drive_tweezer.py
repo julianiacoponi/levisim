@@ -142,3 +142,57 @@ def test_dark_mode_at_the_bare_crossing_for_any_ζ(ζ):
     assert damping[0] == pytest.approx(Γgas, rel=1e-3) and damping[1] == pytest.approx(Γgas, rel=1e-3)
     assert damping[2] > 100 * Γgas
     assert mtrap.is_stable
+
+
+# --------------------------------------------------------------------------------------------------
+# Cavity drive frequency follows physical tweezers (folded from test_cavity_drive_frequency.py)
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture
+def _drive_freq_warnings():
+    from levisim.core.logger import logger
+    captured = []
+    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
+    yield captured
+    logger.remove(handler_id)
+
+
+def test_default_physical_system_still_uses_1064_nm_exactly():
+    from levisim.physics.cavity import Cavity
+    mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2)
+    assert mtrap.cavity.ωtw == Tweezer().ω == Cavity().ωtw
+    assert mtrap.cavity.E0 == Cavity().E0
+
+
+def test_1550_nm_tweezers_set_the_cavity_frequency(_drive_freq_warnings):
+    tweezers = [Tweezer(λ=1550*nm, θ=45*degrees), Tweezer(λ=1550*nm, θ=45*degrees, φ=30*degrees)]
+    mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, tweezers=tweezers)
+    assert mtrap.cavity.ωtw == tweezers[0].ω
+    at_1064 = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, tweezers=tweezers, cavity_kwargs={'ωtw': Tweezer().ω})
+    assert at_1064.cavity.ωtw == Tweezer().ω
+    assert any('differs from every tweezer frequency' in message for message in _drive_freq_warnings)
+    ratio = np.sqrt(mtrap.cavity.ω / at_1064.cavity.ω)
+    assert ratio == pytest.approx(np.sqrt(1064 / 1550), rel=1e-8)
+    assert mtrap.cavity.E0 / at_1064.cavity.E0 == pytest.approx(ratio, rel=1e-12)
+    for label in mtrap.labels:
+        assert mtrap.dimensions[label].g / at_1064.dimensions[label].g == pytest.approx(ratio, rel=1e-12)
+
+
+def test_explicit_matching_ωtw_gives_no_warning(_drive_freq_warnings):
+    tweezers = [Tweezer(λ=1550*nm, θ=45*degrees)]
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, tweezers=tweezers, cavity_kwargs={'ωtw': tweezers[0].ω},
+                      dropped_axis_warning=False)
+    assert mtrap.cavity.ωtw == tweezers[0].ω
+    assert not _drive_freq_warnings
+
+
+def test_mixed_tweezer_wavelengths_warn(_drive_freq_warnings):
+    mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=1, tweezers=[Tweezer(), Tweezer(λ=1550*nm)])
+    assert mtrap.cavity.ωtw == Tweezer().ω
+    assert any('different wavelengths' in message for message in _drive_freq_warnings)
+
+
+def test_toy_parameters_keep_the_cavity_kwargs():
+    from levisim.physics.cavity import Cavity
+    toy_params = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100*kHz}, gjn_dict={'x1': -10*kHz})
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy_params)
+    assert mtrap.cavity.ωtw == Cavity().ωtw

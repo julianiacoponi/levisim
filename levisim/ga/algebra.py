@@ -137,7 +137,7 @@ def _flow_components(vector):
 def energy_flow(F):
     """
     (u, S) of a real field from the energy-momentum vector ½ F e_t F = S - u e_t:
-    u = ½ (E² + (ZH)²) and S = E × ZH, to be multiplied by ε (so that εu is J/m³ and εS·v is W/m²)
+    u = ½ (E² + (ZH)²) and S = E × ZH, to be multiplied by ε (so that εu is J/m³ and ε v S is W/m²)
     [V²/m²]
     """
     return _flow_components((F * time * F).select_subspace(STA.subspace.vector()) * 0.5)
