@@ -1535,7 +1535,7 @@ class MultiTrapBase:
         commensurate), keeps the stiffness formula (the latter with a LevisimWarning).
 
         Raises ValueError if a modelled dimension is statically unstable (Ωtw² + K/m ≤ 0), or outside
-        the first Mathieu stability region with exact Paul-trap frequencies.
+        every Mathieu stability region (Floquet-unstable) with exact Paul-trap frequencies.
         """
         kc = self.cavity.k if self.cavity_wavenumber else None
         cavity_waist = self.cavity.waist if self.cavity_envelope else None
@@ -1643,7 +1643,7 @@ class MultiTrapBase:
             if axis in modelled_axes and not np.isfinite(exact[ii]):
                 a, q = paul.mathieu_parameters(trap.bead, extra_stiffness=K_static)
                 msg = (
-                    f'{axis}{n} of the hybrid Paul trap is outside the first Mathieu stability region'
+                    f'{axis}{n} of the hybrid Paul trap is outside the Mathieu stability regions'
                     f' (a = {a[ii]:.4g}, q = {q[ii]:.4g}), so it has no secular frequency'
                     ' (paul_exact_frequencies=False gives the lowest-order stiffness instead)'
                 )

@@ -82,6 +82,11 @@ latex_ω_units = {
 ####################################################################################################
 # Default setup kwargs
 # --------------------------------------------------------------------------------------------------
+# vth = 500 m/s is the round "speed of air" of the legacy Fortran code (fortran/3DEQRom.f90 in the
+# initial commits: "v = speed of air=500 m/s") that levisim was first built to reproduce, kept so the
+# default MultiTrap numbers stay unchanged. It is a legacy value, not a measured or fitted one: the
+# Maxwell-Boltzmann mean speed of air at 300 K is √(8 kB T/π m_air) ≈ 469 m/s, so these defaults damp
+# (Γth, and the gas-damping matrices of every particle shape) 6.7% more than Gas(P, T) alone would.
 DEFAULT_gas_kwargs = dict(
     P=1e-6*mbar,
     T=300*K,

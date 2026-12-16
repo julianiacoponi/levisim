@@ -316,6 +316,40 @@ console.log(JSON.stringify(out));
         assert out[fs] == pytest.approx(1.0, abs=0.15), (fs, out[fs])
     assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
     assert out['chunked_equal']
+
+
+def test_live_trace_is_finite_with_the_thermal_rms(tmp_path):
+    """The lab's live trace is the recorder's exact stepper: finite, with rms √(k_B T_eff / m Ω²),
+    also above f_x = 159 kHz (560 mW), where the old symplectic-Euler live stepper went to NaN."""
+    if shutil.which('node') is None:
+        pytest.skip('node is not installed')
+    shutil.copy(STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js', tmp_path / 'tweezer_physics.js')
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'check.js').write_text("""
+import * as P from './tweezer_physics.js';
+const KB = 1.380649e-23;
+const out = {};
+const live = P.createFreeSpaceLiveTrace({ seed: 7 });
+for (const power of [485, 560]) {
+  const params = { ...P.DEFAULT_TWEEZER_PARAMS, power_mW: power };
+  const tr = P.buildTrapPhysics(params);
+  let v = 0, n = 0, finite = true;
+  for (let k = 0; k < 800; k++) {
+    live.step(params, 200);
+    for (const x of live.x_nm.slice(-200)) { v += x * x; n += 1; finite = finite && Number.isFinite(x); }
+  }
+  const sigma_nm = Math.sqrt(KB * tr.TeffX / (tr.m * tr.Ox ** 2)) / P.NM;
+  out[power] = { finite, ratio: Math.sqrt(v / n) / sigma_nm, fx_kHz: tr.Ox / 2 / Math.PI / 1e3, len: live.x_nm.length };
+}
+console.log(JSON.stringify(out));
+""", encoding='utf-8')
+    res = subprocess.run(['node', 'check.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    assert out['560']['fx_kHz'] > 159.2
+    for power in ('485', '560'):
+        assert out[power]['finite'] and out[power]['len'] == 400
+        assert out[power]['ratio'] == pytest.approx(1.0, abs=0.1), (power, out[power])
 def test_tweezer_quadratic_zeq_blowout_and_sql_recoil_parity():
     """JS solves exact quadratic z_eq (incl. two-root window & blowout) and matches 1-sided SQL + |alpha_eff|^2 recoil."""
     if NODE is None:

@@ -28,7 +28,10 @@ from levisim.physics.fields import (
     mathieu_first_region_stable,
     mathieu_floquet_multiplier,
     mathieu_secular_beta,
+    mathieu_stability_band,
+    mathieu_stable,
 )
+from levisim.physics.fields.electric import _monodromy_trace
 from levisim.physics.gas import Gas
 from levisim.physics.particle import Sphere
 from levisim.physics.trap import Trap
@@ -97,6 +100,39 @@ def test_characteristic_values_bound_the_floquet_stable_region(q):
     assert np.isnan(mathieu_characteristic_exponent(b1 + 1e-3, q))
 
 
+@pytest.mark.parametrize('q', [0.1, 0.5, -0.7, 1.5])
+def test_stability_and_beta_in_every_region_against_the_characteristic_values(q):
+    """#168: (a, q) in a_n(q) < a < b_(n+1)(q) is stable with n < β < n + 1, and unstable in the gaps"""
+    for n in range(5):
+        lo, hi = mathieu_a(n, abs(q)), mathieu_b(n + 1, abs(q))
+        for a in (lo + 0.02*(hi - lo), 0.5*(lo + hi), hi - 0.02*(hi - lo)):
+            assert mathieu_stable(a, q) and mathieu_stability_band(a, q) == n
+            β = mathieu_characteristic_exponent(a, q)
+            assert n < β < n + 1
+            assert np.cos(np.pi*β) == pytest.approx(_monodromy_trace(a, q) / 2, abs=1e-9)
+        gap = 0.5*(mathieu_b(n + 1, abs(q)) + mathieu_a(n + 1, abs(q)))
+        if mathieu_a(n + 1, abs(q)) - mathieu_b(n + 1, abs(q)) > 1e-4:
+            assert not mathieu_stable(gap, q) and mathieu_stability_band(gap, q) is None
+            assert np.isnan(mathieu_characteristic_exponent(gap, q)) and mathieu_floquet_multiplier(gap, q) > 1
+    assert mathieu_first_region_stable(0.5*(mathieu_a(1, abs(q)) + mathieu_b(2, abs(q))), q) is False
+
+
+@pytest.mark.parametrize('a, q, n, β_expected, tolerance', [
+    (2.016, 0.3, 1, 1.404, 1e-3),            # the hybrid-trap fixture's x axis (issue #168)
+    (6.25, 0.1, 2, 2.49981, 1e-5),           # β² ≈ a + q²/((β+2)² - a) + q²/((β-2)² - a), Leibfried Eq. (11)
+    (2.5e5, 0.1, 499, 500.0, 1e-5),          # deep in a hybrid trap: a_499 < a < b_500 ≈ 500² + 2e-8
+])
+def test_beta_unfolds_into_higher_regions_from_the_floquet_trace(a, q, n, β_expected, tolerance):
+    """#168: β = n + arccos(Δ/2)/π (n even) or n + 1 - arccos(Δ/2)/π (n odd), even deep in a hybrid trap"""
+    assert mathieu_stable(a, q) and mathieu_floquet_multiplier(a, q) == 1.0
+    assert mathieu_stability_band(a, q) == n
+    β = mathieu_characteristic_exponent(a, q)
+    assert n <= β <= n + 1
+    assert np.cos(np.pi*β) == pytest.approx(_monodromy_trace(a, q) / 2, abs=1e-9)
+    assert β == pytest.approx(β_expected, abs=tolerance)
+    assert mathieu_secular_beta(a, q, 'exact') == β
+
+
 @pytest.mark.parametrize('a', [-0.01, 0.0, 0.01])
 def test_small_q_limit_and_next_order(a):
     for q in (0.02, 0.05, 0.1, 0.2, 0.4):
@@ -109,7 +145,7 @@ def test_small_q_limit_and_next_order(a):
         assert abs(lowest - exact) / exact < 0.25 * q**2 + 1e-6
         # the next order is better by at least an order of magnitude here
         assert abs(nxt - exact) <= 0.1 * abs(lowest - exact) + 1e-9
-    # Leibfried et al. 2003 Eq. 6 in the limit
+    # Leibfried et al. 2003 Eq. (15) in the limit
     assert mathieu_secular_beta(0.0, 0.01, 'exact') == pytest.approx(0.01/np.sqrt(2), rel=1e-4)
 
 
@@ -224,8 +260,8 @@ def test_trap_takes_the_secular_stiffness_and_report():
 
 def test_hybrid_trap_adds_stiffnesses_and_folds_them_into_a():
     tweezer = Tweezer(Power=1e-3)
-    paul = ring(0.3)
     bead = Bead(charge=500)
+    paul = PaulTrap.ring(voltage_for_q(0.3, particle=bead), Ω_RF, r0=1*mm)    # q = (0.3, 0.3, -0.6) for this bead
     hybrid = Trap(tweezer=tweezer, bead=bead, extra_fields=[paul])
     optical = Trap(tweezer=tweezer, bead=bead)
     K_paul = paul.secular_stiffness_diagonal(bead)
@@ -236,6 +272,11 @@ def test_hybrid_trap_adds_stiffnesses_and_folds_them_into_a():
     assert report['a'] == pytest.approx(a + 4 * np.diag(optical.stiffness_tensor) / (bead.m * paul.Ω_rf**2))
     # lowest-order Mathieu with a folded in is exactly the summed stiffness
     assert report['Ω_lowest'] == pytest.approx([hybrid.Ωx, hybrid.Ωy, hybrid.Ωz], rel=1e-12)
+    # #168: the tweezer puts a_x, a_y ≈ 2.02, 1.52 (q = 0.3) in the second stability region, which is stable
+    assert report['stable'] and report['stable_axes'] == (True, True, True)
+    assert np.all(np.isfinite(report['Ω_exact'])) and np.all(np.isfinite(report['heating_rate']))
+    β = report['Ω_exact'] / (paul.Ω_rf / 2)
+    assert 1 < β[0] < 2 and 1 < β[1] < 2 and 0 < β[2] < 1
     with pytest.raises(ValueError, match='no PaulTrap'):
         optical.paul_trap_report()
     with pytest.raises(TypeError, match='extra_fields'):

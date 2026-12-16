@@ -48,7 +48,7 @@ def _run_js_cavity(params: dict) -> dict:
         ),
         (
             'prr5_cancellation',
-            dict(mode='physical', num_traps=1, delta_kHz=-450.0, phi_sw_pi=0.248, phi2_deg=0.0, num_points=64),
+            dict(mode='physical', num_traps=1, delta_kHz=-450.0, phi_sw_pi=0.247, phi2_deg=0.0, num_points=64),
         ),
         (
             'prr5_antinode_side',
@@ -117,7 +117,7 @@ def test_prr5_cross_spectrum_flips_sign_across_cancellation_point():
     node_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.35, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
     anti_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.15, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
 
-    # Dominant peak near y1 (~135 kHz) flips sign across the Pontin 2023 cancellation point Φc ≈ 0.248π
+    # Dominant peak near y1 (~135 kHz) flips sign across the Pontin 2023 cancellation point Φc ≈ 0.247π
     idx_y = int(np.argmin(np.abs(np.asarray(node_side['f_kHz']) - 135.0)))
     band = slice(max(0, idx_y - 10), min(120, idx_y + 10))
     peak_node = node_side['S_x1y1_re'][band][int(np.argmax(np.abs(node_side['S_x1y1_re'][band])))]
@@ -340,7 +340,7 @@ def test_js_cavity_matches_core_v1_multitrap_defaults():
 
 
 def test_pontin_mode_angle_matches_drift_eigenvector_and_cancels():
-    """Pontin 2023 mode_angle_deg rotates across Φ and cancels near Φ_c ≈ 0.248π, matching drift eigenvectors."""
+    """Pontin 2023 mode_angle_deg rotates across Φ and cancels near Φ_c ≈ 0.247π, matching drift eigenvectors."""
     if NODE is None:
         pytest.skip('Node.js not available in test environment')
     from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
@@ -349,7 +349,7 @@ def test_pontin_mode_angle_matches_drift_eigenvector_and_cancels():
     from levisim.physics.tweezer import Tweezer
 
     angles_py = {}
-    for phi_pi in (0.5, 0.35, 0.248, 0.15):
+    for phi_pi in (0.5, 0.35, 0.247, 0.15):
         params = dict(mode='physical', num_traps=1, delta_kHz=-450.0, phi_sw_pi=phi_pi, num_points=32)
         py = compute_cavity_spectra(params)
         js = _run_js_cavity(params)
@@ -374,9 +374,9 @@ def test_pontin_mode_angle_matches_drift_eigenvector_and_cancels():
         assert py['telemetry']['mode_angle_deg'] == pytest.approx(eig_deg, abs=0.1)
         angles_py[phi_pi] = py['telemetry']['mode_angle_deg']
 
-    # Rotates monotonically from negative at node through ~0 at Φ_c ≈ 0.248π to positive near antinode
+    # Rotates monotonically from negative at node through ~0 at Φ_c ≈ 0.247π to positive near antinode
     assert angles_py[0.5] < -4.0
-    assert abs(angles_py[0.248]) < 0.2
+    assert abs(angles_py[0.247]) < 0.2
     assert angles_py[0.15] > 2.0
 
 

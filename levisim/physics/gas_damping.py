@@ -82,11 +82,13 @@ def cross_matrix(r):
 
 def gas_prefactor(gas):
     """
-    n_g √(m_g kB T/2π), the mass flux scale of Eqs. (40)-(41) of Martinetz et al. (2018)
+    n_g m_g 〈v〉/4, the mass flux scale of Eqs. (40)-(41) of Martinetz et al. (2018), with the mean
+    speed 〈v〉 = `gas.vth` (honouring a Gas(vth=...) override, as Sphere and Trap.Γth do); for the
+    Maxwell-Boltzmann mean speed √(8 kB T/π m_g) this is n_g √(m_g kB T/2π)
     [kg/(m²·s)]
     """
     n_g = gas.P / (kB * gas.T)
-    return n_g * np.sqrt(gas.m * kB * gas.T / (2*π))
+    return n_g * gas.m * gas.vth / 4
 
 
 def surface_integrals(points, normals, weights):
