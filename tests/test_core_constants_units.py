@@ -1,29 +1,67 @@
 """
 Core physical constants and unit-conversion conventions.
 
-`levisim.core.constants` re-exports scipy's constants under physics symbols, and
+`levisim.core.constants` holds the CODATA 2022 constants as literals under physics symbols, and
 `levisim.core.units` stores conversion factors as plain floats (with the angular-frequency
 family folding in a factor of 2*pi).
 """
 import math
+import re
+from pathlib import Path
 
 import pytest
+import scipy
 import scipy.constants
 
 from levisim.core import constants, units
 
+ROOT = Path(__file__).resolve().parents[1]
+# CODATA 2022 from scipy 1.15
+SCIPY_CODATA_2022 = tuple(int(x) for x in scipy.__version__.split('.')[:2]) >= (1, 15)
 
-def test_scipy_constants_are_aliased_correctly():
+
+def test_exact_constants_agree_with_scipy():
+    """The SI-exact constants (and those derived from them) are the same in every CODATA edition."""
     assert constants.π == scipy.constants.pi
     assert constants.ħ == scipy.constants.hbar
     assert constants.c == scipy.constants.speed_of_light
     assert constants.kB == scipy.constants.Boltzmann
     assert constants.e == scipy.constants.elementary_charge
+    assert constants.g == scipy.constants.g
+    assert constants.Avogadro == scipy.constants.Avogadro
+
+
+@pytest.mark.skipif(not SCIPY_CODATA_2022, reason='scipy < 1.15 carries CODATA 2018')
+def test_measured_constants_are_codata_2022():
     assert constants.u == scipy.constants.atomic_mass
     assert constants.ε0 == scipy.constants.epsilon_0
     assert constants.μ0 == scipy.constants.mu_0
-    assert constants.g == scipy.constants.g
-    assert constants.Avogadro == scipy.constants.Avogadro
+    assert constants.G == scipy.constants.G
+
+
+# engine file -> {name of the constant there: its name in levisim.core.constants}
+ENGINE_CONSTANTS = {
+    'levisim/web/static/free_space_tweezer/tweezer_physics.js': {'HBAR': 'ħ', 'C': 'c', 'KB': 'kB', 'EPS0': 'ε0'},
+    'levisim/web/static/coherent_scattering_cavity/cavity_physics.js': {'HBAR': 'ħ', 'C': 'c', 'KB': 'kB', 'EPS0': 'ε0'},
+    'levisim/web/static/magnetic_trap/magnetic_physics.js': {'MU0': 'μ0', 'G_ACCEL': 'g', 'KB': 'kB'},
+    'levisim/web/static/paul_trap/paul_physics.js': {'E_CHARGE': 'e', 'KB': 'kB'},
+    'levisim/web/static/dark_focus_tweezer/dark_focus_physics.js': {'KB': 'kB', 'C_LIGHT': 'c'},
+    'docs/ga/js/magnetic.js': {'MU0': 'μ0', 'G0': 'g'},
+    'docs/ga/js/array.js': {'HBAR': 'ħ', 'KB': 'kB'},
+    'fortran/src/constants.f90': {'hbar': 'ħ', 'c_light': 'c', 'kB': 'kB', 'eps0': 'ε0'},
+}
+
+
+@pytest.mark.parametrize('path', sorted(ENGINE_CONSTANTS))
+def test_every_engine_carries_the_python_constants(path):
+    """The JS labs, the GA page and the Fortran engine hard-code the CODATA 2022 digits of
+    levisim.core.constants, to full double precision (a literal, not an expression such as 4π·1e-7)."""
+    text = (ROOT / path).read_text(encoding='utf-8')
+    for name, python_name in ENGINE_CONSTANTS[path].items():
+        found = re.findall(rf'\b{name}\s*=\s*([-+0-9.eE]+)(?:_dp)?\s*[;,!\n/]', text)
+        assert found, f'{path}: no literal value for {name}'
+        for literal in found:
+            assert float(literal) == getattr(constants, python_name), (path, name, literal)
 
 
 def test_absolute_zero_and_lab_temperature():

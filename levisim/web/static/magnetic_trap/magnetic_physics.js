@@ -22,7 +22,7 @@
 import { resonanceGrid } from '../shared/frequency_grid.js';
 
 export const PI = Math.PI;
-export const MU0 = 4.0e-7 * PI;
+export const MU0 = 1.25663706127e-6;   // CODATA 2022, as levisim.core.constants
 export const G_ACCEL = 9.80665;
 export const KB = 1.380649e-23;
 export const M_AIR = 4.8e-26;

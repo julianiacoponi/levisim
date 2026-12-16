@@ -19,8 +19,8 @@ binding force. Their sum, -p² sin Δφ Im G', is not zero: for Δφ ≠ 0, π t
 momentum of the light it scatters unevenly. That is the non-reciprocal part of the coupling.
 """
 import numpy as np
-from scipy.constants import epsilon_0 as ε0
 
+from levisim.core.constants import ε0
 from levisim.ga import algebra
 from levisim.ga.coherent_scattering import dipole_field
 
