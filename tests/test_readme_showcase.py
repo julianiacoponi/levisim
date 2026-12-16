@@ -138,3 +138,28 @@ def test_stability_window_of_the_default_two_particle_system():
     np.testing.assert_allclose(np.sort_complex(λ[1]), np.sort_complex(λ[-2]), rtol=0, atol=1e-6)
     assert abs(data['φ2'][1] + data['φ2'][-2] - 180 * degrees) < 1e-9
     draw_both(module, data)
+
+
+@requires_scripts
+def test_interactive_figures_stack_their_panels_and_keep_legends_and_colour_bars_outside():
+    """The docs column is too narrow for side-by-side panels: axis titles, legends and colour bars
+    then overlap (seen in a browser at 736 px and 380 px). Panels are stacked, the legend is a
+    horizontal one above them, and colour bars sit in the right margin beside their own panel."""
+    pytest.importorskip('plotly')
+    import plotly.graph_objects as go
+    for script in sorted(SCRIPTS.glob('*.py')):
+        if script.name != 'common.py':
+            source = script.read_text(encoding='utf-8')
+            assert 'make_subplots' not in source and 'stacked_panels(' in source, script.name
+    common = load('common')
+    fig = common.stacked_panels(row_heights=[0.4, 0.6])
+    fig.add_trace(go.Scatter(x=[0, 1], y=[0, 1], name='a'), row=1, col=1)
+    bar = common.panel_colorbar(fig, 'z', row=2)
+    fig.add_trace(go.Heatmap(z=[[0, 1], [1, 0]], colorbar=bar), row=2, col=1)
+    common.plotly_layout(fig, height=800)
+    assert fig.layout.xaxis.domain == fig.layout.xaxis2.domain == (0.0, 1.0)      # one column
+    bottom, top = fig.layout.yaxis2.domain
+    assert bar['x'] > 1 and bar['len'] == pytest.approx(top - bottom) and bar['y'] == pytest.approx((top + bottom) / 2)
+    assert fig.layout.legend.orientation == 'h' and fig.layout.legend.y > 1 and fig.layout.legend.yanchor == 'bottom'
+    assert fig.layout.modebar.orientation == 'v'          # the hover toolbar stays off the legend
+    assert fig.layout.xaxis.automargin and fig.layout.yaxis2.automargin

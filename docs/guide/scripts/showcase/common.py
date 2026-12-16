@@ -81,13 +81,50 @@ def plotly_axes_style():
     )
 
 
-def plotly_layout(fig, height=480):
-    """Common Plotly layout: white background, Arial, a compact legend"""
+def stacked_panels(rows=2, row_heights=None, shared_xaxes=False, vertical_spacing=0.17):
+    """
+    Panels one above the other, each the full width of the page
+
+    The documentation column is about 740 px wide (and a phone's is half that), which is too narrow
+    for two panels side by side: the right panel's axis title lands on the left panel, and a legend
+    or colour bar has nowhere to go. Stacked, every panel has room for its own axis titles, and the
+    right margin is free for `panel_colorbar`.
+    """
+    from plotly.subplots import make_subplots
+    return make_subplots(rows=rows, cols=1, row_heights=row_heights, shared_xaxes=shared_xaxes,
+                         vertical_spacing=0.06 if shared_xaxes else vertical_spacing)
+
+
+def panel_colorbar(fig, title, row=None, **kwargs):
+    """
+    Settings of a colour bar in the right margin, as tall as the panel in `row` (or as the whole
+    figure when `row` is None) and with its title running along it, so that it overlaps nothing
+    """
+    if row is None:
+        bottom, top = 0.0, 1.0
+    else:
+        bottom, top = fig.layout['yaxis' if row == 1 else f'yaxis{row}'].domain
+    return dict(title=dict(text=title, side='right'), x=1.02, xanchor='left', y=(bottom + top) / 2, yanchor='middle',
+                len=top - bottom, lenmode='fraction', thickness=14, outlinewidth=0, **kwargs)
+
+
+def plotly_layout(fig, height=480, legend_title=None):
+    """
+    Common Plotly layout: white background, Arial, and a horizontal legend above the panels (it
+    wraps onto as many lines as it needs, and Plotly grows the top margin to hold it)
+    """
     fig.update_layout(
-        template='simple_white', height=height, font=dict(family='Arial', size=14, color='black'),
-        margin=dict(l=70, r=20, t=40, b=60), hovermode='closest',
-        legend=dict(bgcolor='rgba(255,255,255,0.8)', borderwidth=0),
+        template='simple_white', height=height, font=dict(family='Arial, Helvetica, sans-serif', size=14, color='black'),
+        margin=dict(l=20, r=20, t=30, b=20), hovermode='closest',
+        legend=dict(orientation='h', x=0, xanchor='left', y=1.02, yanchor='bottom', bgcolor='rgba(255,255,255,0)',
+                    borderwidth=0, font=dict(size=12), tracegroupgap=2,
+                    title=dict(text=legend_title, side='top') if legend_title else None),
     )
-    fig.update_xaxes(**plotly_axes_style())
-    fig.update_yaxes(**plotly_axes_style())
+    if any(trace.showlegend is not False and trace.type == 'scatter' for trace in fig.data):
+        # Plotly's toolbar appears on hover in the top right corner, where the legend's last column
+        # is: stand it on end in the right margin instead
+        fig.update_layout(modebar=dict(orientation='v'), margin=dict(r=48))
+    # automargin reserves the room each axis needs for its tick labels and title
+    fig.update_xaxes(automargin=True, title_standoff=8, **plotly_axes_style())
+    fig.update_yaxes(automargin=True, title_standoff=8, **plotly_axes_style())
     return fig
