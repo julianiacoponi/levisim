@@ -181,7 +181,7 @@ follows from that alone:
 
 The page runs N from 1 to 16 for three sets of bare frequencies (the paper's comb, levisim's default
 `'pairs'` model, and random within the comb's span) and shows levisim's heterodyne spectrum at any
-local-oscillator detuning, S_aa(Ω_het − ω) + S_aa(−ω − Ω_het) − 1, or its homodyne spectrum at any
+local-oscillator detuning, S_aa(Ω_het − ω) + S_aa(Ω_het + ω) − 1, or its homodyne spectrum at any
 angle (from zero frequency, since the bright mode softens towards zero before the array gives way). Past N = 12 for the comb (N = 9 for pairs) the lowest eigenvalue of K(0) is negative, levisim's
 `is_stable` is False, and the page shows the bright mode as a runaway.
 
@@ -247,10 +247,10 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   particles removed), and the page uses the same formulas to solve an array from which particles
   have been lost with the others' frequencies unchanged.
 - **Does the tweezer hold?** `tweezer_focus.trap_depth` is (α/4)⟨E E*⟩ at the focus (tested equal
-  to the work against levisim's gradient force) and `axial_force_ratio` is the largest restoring
-  gradient force on the axis over levisim's scattering force at the focus. For a 100 nm silica
-  bead the ratio passes 1 near NA 0.66, whatever the power; the depth at NA 0.77 and 0.5 W is
-  380 kT at 300 K.
+  to the work against levisim's gradient force) and `axial_force_ratio` is the local ratio of
+  restoring gradient force to levisim's scattering force at the axial gradient-force peak on the
+  main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.51, whatever the power;
+  the depth at NA 0.77 and 0.5 W is 380 kT at 300 K.
 - **Working points.** The tweezer, dark focus, Paul trap and diamagnetic trap each have a map of
   their two deciding settings, coloured by the verdict, which sets both when tapped, and a plot of
   the criterion itself (margins, lowest wall, Floquet growth rate, field at the resting point).
@@ -277,6 +277,6 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   damping and time scales chosen for it; the page says where.
 - The dark focus is levisim's paraxial model with its fitted finite-size factor, not a Mie
   calculation. Optical binding is the first-order point-dipole model with plane-wave driving.
-- In the libration scene the spin torque is drawn 67 times stronger than levisim's value
+- In the libration scene the spin torque is drawn 134 times stronger than levisim's value
   (7.4e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
   is visible.
