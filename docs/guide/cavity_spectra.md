@@ -85,14 +85,14 @@ linear system per call.
 
 ## Cross-checking methods and covariance states
 
-Every spectral call accepts any supported `QuantumLinearTheoryMethod`; compare routes with
-{func}`~levisim.multiphysics.utils.comparison.assert_arrays_agree_within_threshold`:
+Every spectral call accepts any supported `QuantumLinearTheoryMethod`, and the routes agree to
+near machine precision:
 
 ```python
-from levisim.multiphysics.utils.comparison import assert_arrays_agree_within_threshold
+import numpy as np
 
 S_hh_hyb = mtrap.homodyne_spectrum(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION)
-assert_arrays_agree_within_threshold(mtrap, {'LAM': S_hh, 'hyb': S_hh_hyb}, difficulty_level='easy')
+np.testing.assert_allclose(S_hh_hyb, S_hh, rtol=1e-6)
 ```
 
 See [Calculation methods](../concepts/calculation_methods.md) for the seven QLT routes and their

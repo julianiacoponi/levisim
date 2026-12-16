@@ -46,7 +46,7 @@ papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb                        
 
 # paper reproductions — optical binding
 papers/binding/2022_rieser_tunable_optical_binding_science.ipynb                       180   # [6-8 s]
-papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb           900   # [10-15 s with numba]
+papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb           900   # [15 s with numba]
 
 # paper reproductions — quantum gravity
 papers/gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb      180   # [15 s]

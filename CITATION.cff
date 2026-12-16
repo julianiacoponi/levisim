@@ -6,7 +6,7 @@ authors:
   - family-names: Iacoponi
     given-names: Julian
 version: 1.0.0rc1
-date-released: 2026-12-12
+date-released: 2026-11-27
 license: GPL-3.0-or-later
 repository-code: "https://github.com/julianiacoponi/levisim"
 repository-artifact: "https://pypi.org/project/levisim/"
@@ -22,3 +22,14 @@ keywords:
   - magnetic levitation
   - quantum entanglement
   - rotational optomechanics
+preferred-citation:
+  type: software
+  title: "levisim: simulations of optically levitated nanoparticles"
+  authors:
+    - family-names: Iacoponi
+      given-names: Julian
+  version: 1.0.0rc1
+  date-released: 2026-11-27
+  license: GPL-3.0-or-later
+  repository-code: "https://github.com/julianiacoponi/levisim"
+  url: "https://julianiacoponi.github.io/levisim/"

@@ -80,3 +80,47 @@ def test_readme_phonon_occupancy_snippet_gives_the_quoted_numbers(tmp_path, monk
     exec(compile(quickstart_code('README.md'), 'README.md', 'exec'), namespace)
     assert namespace['labels'] == ['x1', 'y1', 'x2', 'y2']
     assert np.allclose(namespace['n'], [139, 161, 76, 486], atol=0.5)
+
+
+@pytest.mark.skipif(not (REPO_ROOT / 'docs').is_dir(), reason='docs/ not present (e.g. sdist/wheel run)')
+def test_cavity_spectra_guide_snippets_run(tmp_path, monkeypatch):
+    """The code blocks of docs/guide/cavity_spectra.md run in order (one imported a removed module)"""
+    monkeypatch.chdir(tmp_path)
+    text = (REPO_ROOT / 'docs' / 'guide' / 'cavity_spectra.md').read_text(encoding='utf-8')
+    namespace = {}
+    for block in re.findall(r'```python\n(.*?)```', text, flags=re.DOTALL):
+        exec(compile(block, 'cavity_spectra.md', 'exec'), namespace)
+
+
+@pytest.mark.skipif(not (REPO_ROOT / 'docs').is_dir(), reason='docs/ not present (e.g. sdist/wheel run)')
+def test_docs_cross_references_resolve():
+    """Every {class}/{func}/{meth}/{mod}/{attr} role in docs/ names an importable object (Sphinx does
+    not warn about a dead one, because nitpicky is off)"""
+    import importlib
+    role = re.compile(r'\{(?:py:)?(?:class|func|meth|mod|attr|obj|data|exc)\}`([^`]+)`')
+    targets = set()
+    for page in (REPO_ROOT / 'docs').rglob('*.md'):
+        if '_build' in page.parts or '_autosummary' in page.parts or '_notebooks' in page.parts:
+            continue
+        for match in role.findall(page.read_text(encoding='utf-8')):
+            target = match.split('<')[-1].rstrip('>').lstrip('~').strip()
+            if target.startswith('levisim'):
+                targets.add((page.relative_to(REPO_ROOT), target))
+    assert targets
+    dead = []
+    for page, target in sorted(targets):
+        parts = target.split('.')
+        for split in range(len(parts), 0, -1):
+            try:
+                obj = importlib.import_module('.'.join(parts[:split]))
+            except ImportError:
+                continue
+            try:
+                for name in parts[split:]:
+                    obj = getattr(obj, name)
+            except AttributeError:
+                dead.append(f'{page}: {target}')
+            break
+        else:
+            dead.append(f'{page}: {target}')
+    assert not dead, '\n'.join(dead)
