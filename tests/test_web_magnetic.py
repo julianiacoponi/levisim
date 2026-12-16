@@ -233,3 +233,17 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     floor = 1e-24
     # At the peak (same 0.05 Hz display width), peak height scales by 10x with unclamped Sth (not 1x!)
     assert (max(p_hi['Syy']) - floor) / (max(p_lo['Syy']) - floor) == pytest.approx(10.0, rel=1e-3)
+
+
+def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
+    """The server takes the gas damping and the force noise from Trap (and EddyCurrentDamping) rather
+    than from a copy of their formulas, so that JS-vs-server parity tests the library."""
+    from levisim.physics.trap import Trap
+
+    params = {'material': 'silica', 'b_grad_T_m': 1450.0, 'gap_mm': 0.6, 'radius_um': 3.0, 'num_points': 64}
+    base = compute_magnetic_spectra(params)
+    monkeypatch.setattr(Trap, 'Γth', property(lambda self: 2.0 * base['telemetry']['gamma_gas_Hz'] * 2 * np.pi))
+    monkeypatch.setattr(Trap, 'Sth', property(lambda self: 0.0))
+    res = compute_magnetic_spectra(params)
+    assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(2.0 * base['telemetry']['gamma_gas_Hz'], rel=1e-12)
+    assert max(res['Szz']) == pytest.approx(1e-24)   # no force noise left: only the display floor
