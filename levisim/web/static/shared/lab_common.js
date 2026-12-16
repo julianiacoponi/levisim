@@ -10,7 +10,7 @@
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
-import { REFERENCES, doiUrl, groupsFor, referencesByKind } from './references.js';
+import { REFERENCES, doiUrl, groupsFor, notebooksFor, referencesByKind } from './references.js';
 import { OVERVIEW_CAMERA } from './robot_shelf.js';
 import { LEVIBOTS_LOGO_URLS, drawBotBadge } from './levibots_brand.js';
 import { appendTimeline, groupsSection, installPapersWindow, instTag, kindChip, makeCollapsible } from './papers_window.js';
@@ -736,6 +736,17 @@ export function installReferences(lab = currentLabKey(), papers = null) {
       link.rel = 'noopener';
       link.textContent = `doi:${r.doi}`;
       li.append(key, instTag(r.inst, 'the first author’s institution'), what, where, link);
+      const nbs = notebooksFor(r);
+      if (nbs.length) {
+        const nbLink = document.createElement('a');
+        nbLink.className = 'paper-nb-inline';
+        nbLink.href = nbs[0].docsUrl || nbs[0].githubUrl;
+        nbLink.target = '_blank';
+        nbLink.rel = 'noopener';
+        nbLink.title = 'Open rendered Jupyter notebook';
+        nbLink.textContent = 'Notebook ↗';
+        li.append(' ', nbLink);
+      }
       return li;
     });
     part.append(head, list);

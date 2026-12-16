@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const stat = path.join(root, 'levisim/web/static');
 const refs = await import(pathToFileURL(path.join(stat, 'shared/references.js')));
 const { richHTML } = await import(pathToFileURL(path.join(stat, 'shared/rich_text.js')));
-const { KINDS, REFERENCES, GROUPS, byYear, coreReferencesFor, paperYear, referencesFor, doiUrl } = refs;
+const { KINDS, REFERENCES, GROUPS, byYear, coreReferencesFor, notebooksFor, paperYear, referencesFor, doiUrl } = refs;
 
 const LABS = [
   ['free_space_tweezer', 'Free-space optical tweezer'],
@@ -37,6 +37,11 @@ function cardPapers(lab) {
 
 function entry(r, newYear) {
   const labs = r.labs.map(l => `<a class="lab-chip" href="./${l}/">${esc(labName[l])}</a>`).join('');
+  const nbs = notebooksFor(r).map(nb => {
+    const primary = `<a class="nb-chip" href="${nb.docsUrl || nb.githubUrl}" title="Open rendered Jupyter notebook" target="_blank" rel="noopener">${esc(nb.label)} ↗</a>`;
+    const gh = nb.docsUrl ? `<a class="nb-gh" href="${nb.githubUrl}" title="View notebook source on GitHub" target="_blank" rel="noopener">GitHub</a>` : '';
+    return primary + gh;
+  }).join('');
   const text = r.abstract
     ? `<summary>Abstract</summary><p>${esc(r.abstract)}</p><p class="lic">Abstract from the published paper, <a href="${r.licence.url}" target="_blank" rel="noopener">${esc(r.licence.name)}</a>.</p>`
     : `<summary>Summary</summary><p>${esc(r.summary)}</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p>`;
@@ -45,7 +50,7 @@ function entry(r, newYear) {
           <span class="key">${esc(r.key)}${r.inst ? ` <i class="inst" title="${esc(r.inst)}: the first author’s institution">${esc(r.inst)}</i>` : ''}</span>
           <span class="cite">${esc(r.authors)}, “${esc(r.title)}”, <i>${esc(r.journal)}</i>.
           <a href="${doiUrl(r.doi)}" target="_blank" rel="noopener">${doiUrl(r.doi)}</a></span>
-          <span class="labs">${labs}</span>
+          <span class="labs">${labs}${nbs}</span>
           <details class="more">${text}<p class="use"><b>In the labs:</b> ${richHTML(r.use)}</p></details>
         </li>
 `;
