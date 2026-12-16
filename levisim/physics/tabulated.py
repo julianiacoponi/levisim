@@ -6,6 +6,10 @@ captured by the analytic shapes (levisim.physics.shapes), compute it with a T-ma
 discrete-dipole (DDA) or finite-element code and pass the numbers here, together with the mass,
 inertia and (optionally) gas-damping tensors. Everything is validated on construction: shapes,
 finiteness, symmetry, positive-definiteness, and passivity of the polarisability.
+
+References: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
+(Wiley, 1983), Ch. 5; B. T. Draine, *Astrophys. J.* **333**, 848 (1988) (radiative reaction);
+L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018) (gas damping).
 """
 from collections.abc import Mapping
 from functools import cached_property
@@ -86,7 +90,7 @@ class TabulatedParticle(Particle):
                           translational_damping=None, rotational_damping=None, damping_gas=None,
                           damping_accommodation=1.0, damping_surface_temperature_ratio=1.0,
                           translational_diffusion=None, rotational_diffusion=None, volume=None, area=None, material=None, name='tabulated particle',
-                          charge=0, λ=1064 nm, Φ=π/2, orientation=(1, 0, 0, 0), rtol=1e-8)
+                          charge=0, λ=1064 nm, Φ=π/2, orientation=(1, 0, 0, 0), dipole_moment=None, rtol=1e-8)
 
     - mass: m_n [kg]
     - inertia: body-frame inertia tensor about the centre of mass [kg·m²] (3×3, or the 3 principal
@@ -143,6 +147,7 @@ class TabulatedParticle(Particle):
         λ=1064*nm,
         Φ=_NODE,
         orientation=(1.0, 0.0, 0.0, 0.0),
+        dipole_moment=None,
         rtol=1e-8,
     ):
         """
@@ -172,7 +177,7 @@ class TabulatedParticle(Particle):
             self._placeholder_material = True
         else:
             self._placeholder_material = False
-        super().__init__(material, charge=charge, λ=λ, Φ=Φ, orientation=orientation)
+        super().__init__(material, charge=charge, λ=λ, Φ=Φ, orientation=orientation, dipole_moment=dipole_moment)
 
         self._set_polarisability(polarisability)
 
@@ -295,6 +300,13 @@ class TabulatedParticle(Particle):
             return None
         λs = self._polarisability_table[0]
         return (float(λs[0]), float(λs[-1]))
+
+    def _wavelength_for_k(self, k):
+        """Vacuum wavelength 2π/k when polarisability is tabulated or callable and 2π/k differs from self.λ, else None"""
+        if self._polarisability_constant is not None:
+            return None
+        λ = 2 * π / float(k)
+        return None if np.isclose(λ, self.λ, rtol=1e-12, atol=0.0) else λ
 
     def static_polarisability_tensor(self, λ=None):
         """
@@ -428,6 +440,7 @@ class TabulatedParticle(Particle):
             'λ': particle.λ,
             'Φ': particle.Φ,
             'orientation': np.array(particle.orientation, copy=True),
+            'dipole_moment': None if particle.dipole_moment is None else np.array(particle.dipole_moment, copy=True),
         }
         for key, attribute in (('volume', 'V'), ('area', 'A')):
             try:
@@ -487,6 +500,7 @@ class TabulatedParticle(Particle):
             'λ': self.λ,
             'Φ': self.Φ,
             'orientation': self.orientation.copy(),
+            'dipole_moment': None if self.dipole_moment is None else self.dipole_moment.copy(),
             'rtol': self.rtol,
         }
 

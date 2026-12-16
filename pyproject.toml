@@ -13,7 +13,7 @@ authors = [
 ]
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-requires-python = ">=3.10"  # match statements in dimension.py and comparison.py
+requires-python = ">=3.10"  # match statements in dimension.py
 keywords = [
   "levitated optomechanics", "optical tweezers", "coherent scattering", "cavity optomechanics",
   "quantum linear theory", "quantum Langevin equations", "power spectral density",
@@ -46,26 +46,21 @@ dependencies = [
 
 # optional conveniences - none of these are needed to import levisim or run the physics
 [project.optional-dependencies]
-# ship logs to Elasticsearch/Kibana (see `levisim-logs` and docs/utilities/logging.md)
-elk = ["elasticsearch>=8"]
-# desktop notifications when a long test run starts and finishes (levisim/core/testing.py)
-notify = ["plyer"]
-# pixel-level image comparison in levisim/multiphysics/utils/comparison.py
-video = ["opencv-python"]
 # compiled (numba) time loops for the stochastic simulations, see levisim.simulation.backends
 fast = ["numba>=0.59"]
 # Mie theory for spheres beyond the dipole limit, see levisim.physics.mie (miepython: MIT licence);
 # miepython>=3 itself requires numba and matplotlib, so this extra also installs numba (see docs/getting_started.md)
 mie = ["miepython>=3.0"]
+# geometric algebra with extensors for levisim.ga (numga: MIT licence), see levisim/ga/README.md
+ga = ["numga"]
 # running the notebooks in notebooks/
 notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
 # building the documentation site
-docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0"]
+docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numga"]
 # running the test suite and the linter, and building releases
 dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
 
 [project.scripts]
-levisim-logs = "levisim.core.elk:main"
 levisim-web = "levisim.web.server:main"
 
 [project.urls]
@@ -81,9 +76,9 @@ Changelog = "https://github.com/julianiacoponi/levisim/blob/main/CHANGELOG.md"
 [tool.setuptools.packages.find]
 include = ["levisim*"]
 
-# the shipped power-series pickles (2D, 4D, 6D; about 270 kB), their README, and the web lab assets
+# optical refractive-index tables, PEP 561 type marker, and the web lab assets
 # (static/*.svg, *.ico, *.png are the favicon; static/brand/ holds the logo of the lab portal)
 [tool.setuptools.package-data]
+"levisim" = ["py.typed"]
 "levisim.physics" = ["optical_data/*.csv"]
-"levisim.multiphysics" = ["power_series_data/*.pickle", "power_series_data/README.md"]
-"levisim.web" = ["static/*.html", "static/*.svg", "static/*.ico", "static/*.png", "static/brand/*", "static/shared/*", "static/free_space_tweezer/*", "static/coherent_scattering_cavity/*", "static/paul_trap/*", "static/magnetic_trap/*", "static/two_tone_entanglement/*", "static/dark_focus_tweezer/*"]
+"levisim.web" = ["static/*.html", "static/*.svg", "static/*.ico", "static/*.png", "static/brand/*", "static/shared/*", "static/free_space_tweezer/*", "static/coherent_scattering_cavity/*", "static/paul_trap/*", "static/magnetic_trap/*", "static/two_tone_entanglement/*", "static/dark_focus_tweezer/*", "static/ux/*", "static/landing/*"]

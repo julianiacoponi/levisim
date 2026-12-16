@@ -22,7 +22,7 @@ import pytest
 from levisim.core.units import kHz
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.spectrum import SpectrumType
-from levisim.multiphysics.utils.comparison import (
+from _array_compare import (
     assert_arrays_agree_within_threshold as assert_arrays_agree,
 )
 from levisim.multiphysics.utils.shelf import OFF_NODE_toy_params_pairs, OFF_NODE_toy_params_equal_spacing_simple
@@ -189,3 +189,86 @@ def test_uncoupled_gbar_zero_analytic_matches_lam(make_mtrap):
         np.testing.assert_allclose(het, mtrap.heterodyne_spectrum(LAM), rtol=1e-12, atol=1e-15)
         psd_lam, _ = mtrap.all_position_power_spectra(LAM)
         np.testing.assert_allclose(psd, psd_lam, rtol=1e-12, atol=0)
+
+
+# --------------------------------------------------------------------------------------------------
+# TNT LAM error checks and > 26 dimension subscripts / equivalence
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope='module')
+def tnt_mtrap():
+    from levisim.core.units import degrees
+    from levisim.multiphysics.multitrap import MultiTrap
+    return MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, φn_dict={2: 30*degrees}, ω_range=np.arange(125, 135, 1.0) * kHz)
+
+
+@pytest.mark.parametrize('call', [
+    lambda m: m.homodyne_spectrum(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL),
+    lambda m: m.heterodyne_spectrum(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL),
+    lambda m: m.homodyne_and_heterodyne_spectra(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL),
+    lambda m: m.position_power_spectrum('x1', QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL),
+    lambda m: m.position_cross_spectrum('x1', 'y1', QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL),
+], ids=['homodyne', 'heterodyne', 'homodyne_and_heterodyne', 'position_power', 'position_cross'])
+def test_tnt_spectrum_methods_raise_up_front(tnt_mtrap, call):
+    with pytest.raises(ValueError, match='only gives position power spectra'):
+        call(tnt_mtrap)
+
+
+@pytest.mark.parametrize('call', [
+    lambda m: m.hybridised_positions(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL, 130 * kHz),
+    lambda m: m.hybridised_position_noise_vector('x1', QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL, 130 * kHz),
+    lambda m: m.light_noise_vectors(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL, 130 * kHz),
+    lambda m: m.homodyne_noise_vector(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL, 130 * kHz),
+    lambda m: m.heterodyne_noise_vector(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL, 130 * kHz),
+], ids=['hybridised_positions', 'position_noise_vector', 'light', 'homodyne', 'heterodyne'])
+def test_tnt_noise_vector_functions_raise_a_clear_error(tnt_mtrap, call):
+    with pytest.raises(ValueError, match='has no per-frequency noise vectors'):
+        call(tnt_mtrap)
+
+
+def test_tnt_all_position_power_spectra_matches_lam(tnt_mtrap):
+    tnt = tnt_mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL)[0]
+    lam = tnt_mtrap.all_position_power_spectra(LAM)[0]
+    np.testing.assert_allclose(tnt, lam, rtol=1e-10)
+
+
+def test_subscripts_start_with_the_single_letters_and_stay_unique():
+    import string
+    from levisim.multiphysics.hybridisation import alphabetic_subscript, generate_subscripts_and_labels
+    assert [alphabetic_subscript(index) for index in range(26)] == list(string.ascii_lowercase)
+    assert [alphabetic_subscript(index) for index in (26, 27, 51, 52, 701, 702)] == ['aa', 'ab', 'az', 'ba', 'zz', 'aaa']
+    subscripts, labels = generate_subscripts_and_labels(2, 2)
+    assert subscripts == ['a', 'b', 'c', 'd'] and labels == ['x1', 'y1', 'x2', 'y2']
+    subscripts, _ = generate_subscripts_and_labels(1000, 3)
+    assert len(set(subscripts)) == 3000
+
+
+@pytest.mark.parametrize('num_traps, axes', [
+    pytest.param(15, 2, id='15x2'),
+    pytest.param(30, 1, id='30x1', marks=pytest.mark.slow),
+    pytest.param(10, 3, id='10x3', marks=pytest.mark.slow),
+])
+def test_thirty_dimension_system_builds_and_methods_agree(num_traps, axes):
+    from levisim.core.units import degrees
+    from levisim.multiphysics.multitrap import MultiTrap
+    labels = [f'{axis}{n}' for n in range(1, num_traps + 1) for axis in 'xyz'[:axes]]
+    toy_params = dict(
+        Ω_model='custom',
+        toy_Ωjn_dict={label: (120 + 3*int(label[1:]) + 20*'xyz'.index(label[0])) * kHz for label in labels},
+        gjn_dict={label: -5*kHz for label in labels},
+        φn_dict={n: (n % 2) * 30*degrees for n in range(1, num_traps + 1)},
+    )
+    mtrap = MultiTrap(
+        num_traps=num_traps, Cartesian_axes_per_trap=axes, toy_params=toy_params,
+        cavity_kwargs=dict(Δ=-300*kHz, κ=200*kHz), ω_range=np.arange(100, 200, 0.5) * kHz,
+    )
+    assert mtrap.num_dimensions == 30
+    assert mtrap.dimensions[labels[-1]].sub == 'ad'
+    assert np.linalg.eigvals(mtrap.drift_matrix).real.max() < 0
+    lam = mtrap.all_position_power_spectra(LAM)[0]
+    numerical = mtrap.all_position_power_spectra(NUMERICAL_H)[0]
+    np.testing.assert_allclose(numerical, lam, rtol=1e-11, atol=0)
+    np.testing.assert_allclose(
+        mtrap.heterodyne_spectrum(NUMERICAL_H),
+        mtrap.heterodyne_spectrum(LAM),
+        rtol=1e-12, atol=0,
+    )

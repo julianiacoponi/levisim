@@ -6,6 +6,7 @@ import { DEFAULT_DARK_FOCUS_PARAMS, computeDarkFocusStateJS } from './dark_focus
 import { DarkFocusTweezerScene } from './dark_focus_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   almeida2023: {
@@ -84,7 +85,7 @@ function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function buildPanels(res) {
   const tel = res.telemetry;
   const psdRefs = tel.trapped && tel.fc_x_Hz > 0
-    ? [{ x: tel.fc_x_Hz, label: `f_c,x = ${tel.fc_x_Hz.toFixed(1)} Hz` }]
+    ? [{ x: tel.fc_x_Hz, label: `f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz` }]
     : [];
   const potRefs = tel.trapped && tel.rho_bar_um > 0
     ? [{ x: -tel.rho_bar_um, label: '−w₀' }, { x: tel.rho_bar_um, label: '+w₀' }]
@@ -92,7 +93,7 @@ function buildPanels(res) {
 
   return {
     psd: {
-      title: `OVERDAMPED POSITION PSD · f_c,x = ${tel.fc_x_Hz.toFixed(1)} Hz  (Almeida 2023: 13.4 ± 0.7 Hz)`,
+      title: `OVERDAMPED POSITION PSD · f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz  (Almeida 2023: 13.4 ± 0.7 Hz)`,
       xLabel: 'Frequency f (Hz)',
       yLabel: 'S(f) (m²/Hz)',
       logY: true,
@@ -156,9 +157,9 @@ function buildBase(res) {
     statusText: statusTxt,
     statusColor: tel.trapped ? '#10b981' : '#ef4444',
     footer:
-      `f_c,x=${tel.fc_x_Hz.toFixed(1)} Hz  κ=${tel.kurtosis_x.toFixed(2)}  |  ` +
+      `f_{c,x}=${tel.fc_x_Hz.toFixed(1)} Hz  κ=${tel.kurtosis_x.toFixed(2)}  |  ` +
       `W=${tel.bottle_width_um.toFixed(2)} μm  H=${tel.bottle_height_um.toFixed(2)} μm  ` +
-      `depth=${tel.trap_depth_kT.toFixed(0)} k_BT  m=${tel.m_ratio.toFixed(3)}`,
+      `depth=${tel.trap_depth_kT.toFixed(0)} k_B T  m=${tel.m_ratio.toFixed(3)}`,
   };
 }
 
@@ -174,7 +175,7 @@ function updateTelemetryDOM(tel) {
   const pill = document.getElementById('stability-pill');
   if (pill) {
     pill.textContent = tel.trapped
-      ? `Dark Focus · f_c = ${tel.fc_x_Hz.toFixed(1)} Hz`
+      ? `Dark focus · f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz`
       : tel.status;
     pill.className = 'pill-btn ' + (tel.trapped ? 'active' : 'warn');
   }
@@ -182,7 +183,7 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-fc').textContent = tel.trapped ? `${tel.fc_x_Hz.toFixed(1)} Hz` : '0.0 Hz';
   document.getElementById('ro-kurt').textContent = tel.trapped ? tel.kurtosis_x.toFixed(2) : '—';
   document.getElementById('ro-bottle').textContent = `${tel.bottle_width_um.toFixed(2)} × ${tel.bottle_height_um.toFixed(2)} μm`;
-  document.getElementById('ro-depth').textContent = `${tel.trap_depth_kT.toFixed(1)} k_BT`;
+  document.getElementById('ro-depth').textContent = `${tel.trap_depth_kT.toFixed(1)} k_B T`;
   document.getElementById('ro-rms').textContent = tel.trapped
     ? `${tel.x_rms_nm.toFixed(0)} / ${tel.z_rms_nm.toFixed(0)} nm`
     : 'unconfined';
@@ -242,7 +243,7 @@ async function detectPythonBackend() {
       const info = await res.json();
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('dark_focus_tweezer')) {
         state.backendAvailable = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }
@@ -300,6 +301,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -338,6 +340,11 @@ function initUI() {
     btnDrawer.classList.toggle('active', !drawer.classList.contains('collapsed'));
   });
 
+  window.__LEVISIM_DARK_FOCUS__ = { state, sceneApp, workspace, recomputeAndRender, PRESETS };
+  publishLab({
+    key: 'dark_focus_tweezer', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeDarkFocusStateJS,
+  });
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

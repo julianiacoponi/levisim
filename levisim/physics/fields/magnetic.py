@@ -7,10 +7,13 @@ moment m_B = V χ_eff B/μ0 and has the energy ::
 
     U = -(V / 2μ0) B·χ_eff·B
 
-(Simon and Geim, J. Appl. Phys. 87, 6200 (2000), doi:10.1063/1.372654; Hsu et al., Sci. Rep. 6,
-30125 (2016), doi:10.1038/srep30125, Eq. (5)). χ_eff is the susceptibility corrected for the
+(Simon and Geim, J. Appl. Phys. 87, 6200 (2000), doi:10.1063/1.372654; Simon, Heflinger and Geim,
+Am. J. Phys. 69, 702-713 (2001), doi:10.1119/1.1375157; Hsu et al., Sci. Rep. 6, 30125 (2016),
+doi:10.1038/srep30125, Eq. (5); Slezak et al., New J. Phys. 20, 063028 (2018),
+doi:10.1088/1367-2630/aacac1). χ_eff is the susceptibility corrected for the
 particle's own demagnetising field, χ_eff = χ (𝟙 + N χ)⁻¹ in the body frame, with N = diag(N_x,
-N_y, N_z) the demagnetising factors of its shape; for an ellipsoid these equal the depolarisation
+N_y, N_z) the demagnetising factors of its shape (Landau and Lifshitz, Electrodynamics of Continuous
+Media, Vol. 8, 2nd ed. (Pergamon, 1984), Ch. II §8); for an ellipsoid these equal the depolarisation
 factors of electrostatics (`levisim.physics.shapes.depolarisation_factors`; 1/3 for a sphere). For a
 diamagnet the correction is of relative size -χ/3 ~ 10⁻⁵ - 10⁻⁴. An anisotropic material (pyrolytic
 graphite) has a body-frame tensor χ, turned into the lab frame by the particle's (fixed) orientation.
@@ -271,6 +274,8 @@ class MagneticTrap(ForceElement):
             χ_B = χ[0, 0]
         else:
             χ_B = self.susceptibility_along(particle, field_direction)
+        if χ_B == 0:
+            raise ValueError('cannot compute required_B_gradB for a particle with zero magnetic susceptibility (χ_B = 0)')
         return μ0 * particle.ρ * g / abs(χ_B)
 
     def __repr__(self):

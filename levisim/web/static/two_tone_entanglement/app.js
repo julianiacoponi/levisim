@@ -5,6 +5,7 @@ import { DEFAULT_TWO_TONE_PARAMS, computeTwoToneStateJS } from './two_tone_physi
 import { TwoToneEntanglementScene } from './two_tone_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   entangled_balanced: {
@@ -24,15 +25,15 @@ const PRESETS = {
     params: { ...DEFAULT_TWO_TONE_PARAMS, ratio: 0.45, gamma_scale: 0.35, coupling_scale: 1.0, balanced: true, beat_visibility: 0.4 },
   },
   parametric_unstable: {
-    label: 'Parametric Instability (G+/G−>1)',
+    label: 'Parametric Instability (G_+/G_−>1)',
     params: { ...DEFAULT_TWO_TONE_PARAMS, ratio: 1.04, gamma_scale: 0.35, coupling_scale: 1.0, balanced: true, beat_visibility: 0.0 },
   },
 };
 
 // Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
 const PLOT_CATALOG = [
-  { id: 'en', label: 'Logarithmic negativity E_N against G+/G−', short: 'E_N' },
-  { id: 'ppt', label: 'PPT symplectic eigenvalue ν̃− against G+/G−', short: 'PPT ν̃−' },
+  { id: 'en', label: 'Logarithmic negativity E_N against G_+/G_−', short: 'E_N' },
+  { id: 'ppt', label: 'PPT symplectic eigenvalue ν̃− against G_+/G_−', short: 'PPT ν̃−' },
 ];
 const DEFAULT_TABS = [{ panels: ['en', 'ppt'] }, { panels: ['en'] }, { panels: ['ppt'] }];
 
@@ -52,11 +53,11 @@ function buildPanels(res) {
   const tel = res.telemetry;
   const sw = res.sweep;
   const p = state.params;
-  const refs = [{ x: Math.min(0.94, p.ratio), label: `G+/G− = ${p.ratio.toFixed(2)}` }];
+  const refs = [{ x: Math.min(0.94, p.ratio), label: `G_+/G_− = ${p.ratio.toFixed(2)}` }];
   return {
     en: {
-      title: `LOGARITHMIC NEGATIVITY E_N(G+/G−) · quantum cooperativity C = ${tel.cooperativity.toFixed(2)}`,
-      xLabel: 'Blue / red drive ratio G+ / G−',
+      title: `LOGARITHMIC NEGATIVITY E_N(G_+/G_−) · quantum cooperativity C = ${tel.cooperativity.toFixed(2)}`,
+      xLabel: 'Blue / red drive ratio G_+ / G_−',
       yLabel: 'E_N (nats)',
       logY: false,
       yMin: 0,
@@ -70,7 +71,7 @@ function buildPanels(res) {
     },
     ppt: {
       title: 'PPT SYMPLECTIC EIGENVALUE ν̃− (entangled if and only if ν̃− < 1)',
-      xLabel: 'Blue / red drive ratio G+ / G−',
+      xLabel: 'Blue / red drive ratio G_+ / G_−',
       yLabel: 'ν̃− (vacuum = 1)',
       logY: false,
       yMin: 0.0,
@@ -173,7 +174,7 @@ async function detectPythonBackend() {
       const info = await res.json();
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('two_tone_entanglement')) {
         state.backendAvailable = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }
@@ -225,6 +226,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -264,6 +266,10 @@ function initUI() {
   });
 
   window.__LEVISIM_TWO_TONE__ = { state, workspace, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'two_tone_entanglement', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeTwoToneStateJS,
+  });
   syncSlidersFromState();
   recomputeAndRender();
   detectPythonBackend();

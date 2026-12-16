@@ -319,6 +319,7 @@ def test_gravity_keyword_equals_gravity_element():
 # --------------------------------------------------------------------------------------------------
 # simulations of non-tweezer traps
 # --------------------------------------------------------------------------------------------------
+@pytest.mark.slow
 def test_harmonic_only_trap_simulates_with_expected_Ω_and_equipartition():
     bead = Bead()
     Ω = np.array([200, 160, 120]) * kHz

@@ -78,9 +78,11 @@ export function monodromyTrace(a, q, steps = 160) {
  * (0 zeros on (0, π) <=> a_0(q) < a < b_1(q)).
  */
 export function mathieuFirstRegionStable(a, q, steps = 80) {
+  // Pure DC harmonic oscillator (q == 0): y'' + a y = 0 is unconditionally stable for all a > 0
+  if (q === 0.0) return a > 0.0;
   const tr = monodromyTrace(a, q, steps);
   if (Math.abs(tr) >= 2.0) return false;
-  // Also count sign changes of y2(τ) on (0, π): first region has 0 interior zeros
+  // Also count sign changes of y2(τ) on (0, π]: first region has 0 interior/endpoint zeros
   const h = PI / steps;
   let y2 = 0.0, v2 = 1.0;
   let prev = 0.0;
@@ -95,13 +97,14 @@ export function mathieuFirstRegionStable(a, q, steps = 80) {
     const b4y = v2 + h * b3v, b4v = -k1 * (y2 + h * b3y);
     y2 += (h / 6.0) * (b1y + 2 * b2y + 2 * b3y + b4y);
     v2 += (h / 6.0) * (b1v + 2 * b2v + 2 * b3v + b4v);
-    if (i > 0 && i < steps - 1 && prev * y2 < 0) return false;
+    if (i > 0 && prev * y2 < 0) return false;
     prev = y2;
   }
   return true;
 }
 
 export function mathieuCharacteristicExponent(a, q) {
+  if (q === 0.0) return a > 0.0 ? Math.sqrt(a) : NaN;
   if (!mathieuFirstRegionStable(a, q)) return NaN;
   const tr = monodromyTrace(a, q);
   return Math.acos(Math.max(-1.0, Math.min(1.0, tr * 0.5))) / PI;
@@ -117,14 +120,26 @@ export function mathieuFloquetMultiplier(a, q) {
  * Analytic approximations of the first Mathieu stability region boundaries a_0(q) and b_1(q)
  * for plotting the (q, a) stability diagram on the in-game monitor.
  */
+// The boundaries depend on nothing but the number of points, so each curve is computed once
+const boundaryCache = new Map();
+
 export function mathieuStabilityBoundaries(numPts = 90) {
+  if (boundaryCache.has(numPts)) {
+    const kept = boundaryCache.get(numPts);
+    return { q: kept.q.slice(), a0: kept.a0.slice(), b1: kept.b1.slice() };
+  }
   const qs = [];
   const a0 = [];
   const b1 = [];
   for (let i = 0; i < numPts; i++) {
     const q = (1.05 * i) / (numPts - 1);
     qs.push(q);
-    // Continued-fraction / perturbation accurate on q ∈ [0, 1.05]
+    if (q === 0.0) {
+      // Exact analytic endpoints at q = 0: a_0(0) = 0, b_1(0) = 1
+      a0.push(0.0);
+      b1.push(1.0);
+      continue;
+    }
     // Bisect monodromyTrace(a, q) = +2 for a_0(q) and = -2 for b_1(q)
     let lo = -0.6, hi = 0.05;
     for (let it = 0; it < 28; it++) {
@@ -133,14 +148,17 @@ export function mathieuStabilityBoundaries(numPts = 90) {
     }
     a0.push(0.5 * (lo + hi));
 
-    lo = -0.4; hi = 1.05;
+    // Upper bracket stays strictly inside the first unstable tongue (b_1(q) < a < a_1(q)),
+    // where tr(a, q) < -2 even for small q (a_1(q) ≈ 1 + q, b_1(q) ≈ 1 - q)
+    lo = -0.4; hi = 1.0;
     for (let it = 0; it < 28; it++) {
       const mid = 0.5 * (lo + hi);
       if (monodromyTrace(mid, q, 32) > -2.0) lo = mid; else hi = mid;
     }
     b1.push(0.5 * (lo + hi));
   }
-  return { q: qs, a0, b1 };
+  boundaryCache.set(numPts, { q: qs, a0, b1 });
+  return { q: qs.slice(), a0: a0.slice(), b1: b1.slice() };
 }
 
 /**
@@ -199,14 +217,15 @@ export function computePaulSpectraJS(rawParams = {}) {
   // Gas damping (Epstein kinetic theory matching levisim Gas/Trap)
   const Pgas = p.pressure_mbar * MBAR;
   const Tgas = p.temperature_K;
-  const vth = 500.0;
+  const vth = Math.sqrt((8.0 * KB * Tgas) / (PI * M_AIR));
   const GammaGas = (1.0 + PI / 8.0) * (1.0 / (p.density_kg_m3 * r)) * ((M_AIR * vth * Pgas) / (KB * Tgas));
-  const GammaEff = Math.max(GammaGas, 1.0 * HZ); // keep peaks cleanly resolvable on discrete grid
+  const GammaDisp = Math.max(GammaGas, 1.0 * HZ); // visual linewidth floor (decoupled from thermal noise)
 
   // Electrode voltage noise force PSD: S_F = Q^2 S_V / r0^2 (one-sided)
+  // Thermal force PSD uses the unclamped physical gas damping GammaGas
   const Sv = Math.pow(p.voltage_noise_nV_rtHz * 1e-9, 2);
   const SfElec = (Q * Q * Sv) / (r0 * r0);
-  const SfTh = 4.0 * m * KB * Tgas * GammaEff;
+  const SfTh = 4.0 * m * KB * Tgas * GammaGas;
   const SfTot = SfTh + SfElec;
 
   // Excess micromotion from stray DC electric field along x
@@ -225,9 +244,9 @@ export function computePaulSpectraJS(rawParams = {}) {
   for (let j = 0; j < 3; j++) {
     const fs = fSecKHz[j];
     if (!(fs > 0)) continue;
-    resonances.push([fs, GammaEff / KHZ]);
-    resonances.push([Math.abs(p.f_rf_kHz - fs), (1.5 * GammaEff) / KHZ]);
-    resonances.push([p.f_rf_kHz + fs, (1.5 * GammaEff) / KHZ]);
+    resonances.push([fs, GammaDisp / KHZ]);
+    resonances.push([Math.abs(p.f_rf_kHz - fs), GammaDisp / KHZ]);
+    resonances.push([p.f_rf_kHz + fs, GammaDisp / KHZ]);
   }
   const f_kHz = resonanceGrid(fMinKHz, fMaxKHz, p.num_points, resonances);
   const N = f_kHz.length;
@@ -244,17 +263,17 @@ export function computePaulSpectraJS(rawParams = {}) {
     for (let j = 0; j < 3; j++) {
       const w0 = omegaSec[j];
       const qj = qArr[j];
-      // Secular Lorentzian + micromotion sidebands at Ω_rf ± Ω_j weighted by (q_j/4)^2
-      const sec = (SfTot / (m * m)) * lorentz(w, w0, GammaEff);
+      // Secular Lorentzian + intrinsic micromotion sidebands S_mm(ω) = (q_j/4)^2 [S_sec(|ω - Ω_rf|) + S_sec(ω + Ω_rf)]
+      const sec = (SfTot / (m * m)) * lorentz(w, w0, GammaDisp);
       const sbWeight = (0.25 * qj) ** 2;
-      const sbMinus = sbWeight * (SfTot / (m * m)) * lorentz(w, Math.abs(omegaRF - w0), GammaEff * 1.5);
-      const sbPlus = sbWeight * (SfTot / (m * m)) * lorentz(w, omegaRF + w0, GammaEff * 1.5);
+      const sbDiff = sbWeight * (SfTot / (m * m)) * lorentz(Math.abs(w - omegaRF), w0, GammaDisp);
+      const sbSum = sbWeight * (SfTot / (m * m)) * lorentz(w + omegaRF, w0, GammaDisp);
       let excessMM = 0.0;
       if (j === 0 && xMicromotionAmp > 0) {
-        const bw = Math.max(GammaEff * 2.0, 0.015 * omegaRF);
+        const bw = Math.max(GammaDisp * 2.0, 0.015 * omegaRF);
         excessMM = (xMicromotionAmp * xMicromotionAmp / bw) / (1.0 + ((w - omegaRF) / bw) ** 2);
       }
-      out[j] = sec + sbMinus + sbPlus + excessMM + floor;
+      out[j] = sec + sbDiff + sbSum + excessMM + floor;
     }
     Sxx[i] = out[0];
     Syy[i] = out[1];

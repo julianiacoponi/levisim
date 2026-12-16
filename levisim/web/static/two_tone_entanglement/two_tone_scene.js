@@ -18,9 +18,9 @@ import {
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
+  createLaserHeadAt,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createOpticalTable,
   createPhotodetector,
   createPostAssembly,
@@ -29,14 +29,15 @@ import {
   frontRightPropLayout,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawTwoToneSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
 
 export const TWO_TONE_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:   { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
+  bench:   { pos: [0.69, 9.94, 22.4],   target: [0.40, 1.75, -0.80] },
   focus:   { pos: [-1.05, 2.55, 4.95], target: [-1.55, 1.88, 0.85] },
-  monitor: { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 const CAV_X = -1.55;
@@ -72,7 +73,7 @@ export class TwoToneEntanglementScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.0;
-    this.controls.maxDistance = 25;
+    this.controls.maxDistance = 42;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);
@@ -167,8 +168,20 @@ export class TwoToneEntanglementScene {
     this.scene.add(this.blueAom);
     this.scene.add(createPostAssembly(this.mats, this.blueAom.position.x, this.blueAom.position.z, CAV_Y - 0.36));
 
+    // The two tones come from two laser heads on the left: the red one straight into the PBS, the
+    // blue one into its AOM, which turns it onto the PBS from the front
+    const redAperture = new THREE.Vector3(-7.0, CAV_Y, CAV_Z);
+    this.redLaser = createLaserHeadAt(this.mats, redAperture, 0, { scale: 0.6, emitColor: 0xff3b52 });
+    this.scene.add(this.redLaser);
+    const blueAperture = new THREE.Vector3(this.blueAom.position.x - 0.75, CAV_Y, this.blueAom.position.z);
+    this.blueLaser = createLaserHeadAt(this.mats, blueAperture, 0, { scale: 0.6, emitColor: 0x38bdf8 });
+    this.scene.add(this.blueLaser);
+    this.scene.add(createBeamSegment(blueAperture, new THREE.Vector3(this.blueAom.position.x - 0.48, CAV_Y, this.blueAom.position.z), {
+      radius: 0.052, opacity: 0.72, outerColor: 0x0284c7, coreColor: 0x7dd3fc,
+    }));
+
     // Red-sideband beam, Blue-sideband beam, and combined intracavity two-tone beam
-    this.scene.add(createBeamSegment(new THREE.Vector3(-7.6, CAV_Y, CAV_Z), pbsPos, {
+    this.scene.add(createBeamSegment(redAperture, pbsPos, {
       radius: 0.052, opacity: 0.78, outerColor: 0xd90b24, coreColor: 0xff8090,
     }));
     this.blueBeam = createBeamSegment(this.blueAom.position, pbsPos, {
@@ -199,18 +212,24 @@ export class TwoToneEntanglementScene {
     this.scene.add(createBeamSegment(new THREE.Vector3(CAV_X + 2.95, CAV_Y, CAV_Z), pdPos, {
       radius: 0.048, opacity: 0.65, outerColor: 0xa855f7, coreColor: 0xf3e8ff,
     }));
-    this.scene.add(createPhotodetector(this.mats, pdPos, -Math.PI / 2));
+    // aperture (local -Z) facing the cavity output, BNC output on the side, towards the back
+    const pd = createPhotodetector(this.mats, pdPos, Math.PI / 2, { name: 'pd', output: 'side' });
+    this.scene.add(pd);
     this.scene.add(createPostAssembly(this.mats, pdPos.x, pdPos.z, CAV_Y - 0.36));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pdPos.x + 0.4, CAV_Y, pdPos.z], [3.6, 0.3, -1.2], [2.8, 0.35, -3.5],
-    ]));
 
     // Monitor, 3D Caution Sign, and Clickable Schematic Sticker
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.82, -3.75),
-      rotationY: -0.18, width: 4.85, height: 3.12, theme: 'rf',
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
+      rotationY: -0.18, width: 7.28, height: 4.68, theme: 'rf',
+      firstInput: 2,
     });
     this.scene.add(this.monitor.group);
+
+    // Coax cable from the detector to the analyser, lying on the table
+    const in1 = this.monitor.inputs[0];
+    this.scene.add(createCable(this.mats, pd.userData.out, in1, {
+      via: [...dropFrom(pd.userData.out, 0, { reach: 0.1 }), [3.9, restY(), -2.4], ...dropFrom(in1, 0).reverse()],
+    }));
 
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
     const props = frontRightPropLayout(10.8);
@@ -244,9 +263,9 @@ export class TwoToneEntanglementScene {
     });
 
     this.diegetic.register({
-      object: this.monitor.group,
-      title: 'In-Game Entanglement Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      object: this.monitor.screenMesh,   // only the screen is clickable, not the stand
+      title: 'Entanglement analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -319,7 +338,7 @@ export class TwoToneEntanglementScene {
         const msg = stable
           ? (ent ? `ENTANGLED · E_N = ${tel.E_N.toFixed(3)}` : `Stable · Separable (E_N = 0)`)
           : `PARAMETRIC INSTABILITY (G_+ / G_− = ${this.currentParams.ratio.toFixed(2)})`;
-        this.warningSign.userData.setWarning(!stable, msg, t);
+        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G_+ < G_−)');
       }
     }
 

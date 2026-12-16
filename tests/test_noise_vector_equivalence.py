@@ -24,7 +24,7 @@ import pytest
 from levisim.core.units import kHz
 from levisim.multiphysics.enums.noise_vector import NoiseVectorType
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
-from levisim.multiphysics.utils.comparison import (
+from _array_compare import (
     assert_arrays_agree_within_threshold as assert_arrays_agree,
 )
 
@@ -100,11 +100,7 @@ def test_light_noise_vectors_agree_including_analytic_methods(
     make_phase_dependent_mtrap, noise_vector_type,
 ):
     """
-    For the light noise vectors, the analytic methods agree with the rest
-
-    This is worth asserting explicitly because the analytic methods do NOT agree on the
-    spectra (see test_method_equivalence.py), so the disagreement is specific rather than
-    a blanket problem with those methods.
+    For the light noise vectors, the analytic methods agree with LAM and hybridisation.
     """
     mtrap = make_phase_dependent_mtrap('2×2', ω_range=OMEGA_RANGE)
     compare_components(mtrap, noise_vector_type, ALL_METHODS)

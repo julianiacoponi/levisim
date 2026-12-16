@@ -85,8 +85,8 @@ def test_forces_use_particle_or_polarisability():
     f_scat_big = fo.F_scattering(1.0, particle=big)
     assert f_scat_big == pytest.approx(64 * f_scat_small, rel=1e-2)
 
-    # Explicit complex α_eff matches passing particle
-    α_eff = small.α / (1 - 1j * (fo.k**3 / (6 * π * 8.8541878128e-12)) * small.α)
+    # Explicit complex α_eff (with medium-index radiative reaction k³ / (6π ε0 n²), #138) matches passing particle
+    α_eff = small.α / (1 - 1j * (fo.k**3 / (6 * π * 8.8541878128e-12 * fo.n**2)) * small.α)
     assert np.allclose(fo.F_gradient(I, α=α_eff), f_grad_small, rtol=1e-6)
     assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_small, rel=1e-6)
 
@@ -123,7 +123,8 @@ def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
     x_grid = np.arange(5) * dx
     slope = -3.5e15  # W/m³
     I_ramp = 1e12 + slope * x_grid
-    α_eff = bead.α / (1 - 1j * (fo.k**3 / (6 * π * ε0)) * bead.α)
+    # Medium-index radiative reaction uses ε_m = ε0 n² (#138)
+    α_eff = bead.α / (1 - 1j * (fo.k**3 / (6 * π * ε0 * fo.n**2)) * bead.α)
     expected_f = (np.real(α_eff) / (2 * fo.n * ε0 * c)) * slope
     f_grad = fo.F_gradient(I_ramp, dx, particle=bead)
     assert np.allclose(f_grad, expected_f, rtol=1e-12)
@@ -142,3 +143,14 @@ def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
     assert fo.k == pytest.approx(2 * k_before, rel=1e-14)
     fo.Power = 4 * fo.Power
     assert fo.E0 == pytest.approx(2 * E0_before, rel=1e-14)
+
+
+def test_focussing_optics_scattering_force_linearity_and_wavenumber():
+    """F_scattering is linear in intensity and increases at shorter wavelengths (larger k)."""
+    optics = FocussingOptics()
+    f1 = optics.F_scattering(S=1.0)
+    assert np.isfinite(f1)
+    assert optics.F_scattering(S=2.0) == pytest.approx(2 * f1)
+    red = FocussingOptics(λ=1550e-9)
+    green = FocussingOptics(λ=532e-9)
+    assert green.k > red.k and green.F_scattering(S=1.0) > red.F_scattering(S=1.0)

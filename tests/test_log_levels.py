@@ -16,7 +16,6 @@ from loguru import logger
 
 from levisim.core.units import kHz
 from levisim.core.wrappers import timer
-from levisim.core import testing
 from levisim.data.simulation import Simulation
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.hybridisation import generate_determinant_and_adjugate_by_order
@@ -27,6 +26,7 @@ from levisim.multiphysics.utils.shelf import (
     OFF_NODE_toy_params_pairs,
     PHASE_EQUAL_toy_params,
 )
+from levisim.simulation import FreeSpaceSimulation
 
 OMEGA_RANGE = np.arange(280, 320, 2.0) * kHz
 OPTICAL_METHODS = [
@@ -83,7 +83,7 @@ def test_loading_a_power_series_adds_one_info_line(records):
     stable_mtrap(load_in_power_series=True)
     infos = at(records, 'INFO')
     assert len(infos) == 2, infos
-    assert infos[0] == 'Loading the 4D power series up to order 4 from 4D_2x2_up_to_4.pickle'
+    assert infos[0] == 'Loading the 4D power series up to order 4 (cached in memory)'
     assert infos[1].endswith('power series loaded up to order 4')
 
 
@@ -181,7 +181,7 @@ def test_power_series_generation_logs_start_and_finish_at_info(records):
 
 
 def test_simulation_logs_start_and_finish_with_sample_counts(records, capsys):
-    Simulation(num_samples=2_000, seed=1)
+    FreeSpaceSimulation(num_samples=2_000, seed=1)
     infos = at(records, 'INFO')
     assert len(infos) == 2, infos
     assert infos[0].startswith('Simulating 2000 time steps of Δt = 0.1 μs')
@@ -189,22 +189,9 @@ def test_simulation_logs_start_and_finish_with_sample_counts(records, capsys):
     assert capsys.readouterr().out == ''
 
 
-def test_notify_end_is_success_when_passed_and_error_when_failed(records):
-    passed, failed = testing.Test('passes'), testing.Test('fails')
-    for test in (passed, failed):
-        test.notify_start()
-    failed.exceptions.append(RuntimeError('boom'))
-    passed.notify_end()
-    failed.notify_end()
-    assert len(at(records, 'SUCCESS')) == 1
-    errors = at(records, 'ERROR')
-    assert len(errors) == 1 and 'boom' in errors[0]
-
-
 # functions (by qualified name, per module) whose printing IS their documented output
 DOCUMENTED_PRINTERS = {
     'levisim/core/wrappers.py': {'profiler.decorator.wrapper'},
-    'levisim/core/testing.py': {'Test.notify_start', 'Test.notify_end'},
 }
 
 
@@ -241,9 +228,8 @@ def test_print_is_only_used_where_printing_is_the_documented_output():
     offenders = []
     for path in sorted(LEVISIM_ROOT.rglob('*.py')):
         relative = path.relative_to(LEVISIM_ROOT.parent).as_posix()
-        # logger.py configures the sinks itself; elk.py is the levisim-logs command-line tool, whose
-        # printed lines are its user interface
-        if relative in ('levisim/core/logger.py', 'levisim/core/elk.py'):
+        # logger.py configures the sinks itself
+        if relative == 'levisim/core/logger.py':
             continue
         for scope, line in print_calls(path):
             function = scope.split('.')[-1] if scope else ''

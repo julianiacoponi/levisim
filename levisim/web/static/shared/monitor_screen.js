@@ -10,8 +10,11 @@
  *     be clicked on the 3D screen itself.
  */
 import * as THREE from 'three';
+import { LEVIBOT_CARDS, drawBotBadge, drawBotLabel } from './levibots_brand.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { addJack } from './cables.js';
 import { MAX_PANELS_PER_SCREEN, formatTick, linearTicks, resolvePanelAxes } from './plot_axes.js';
+import { enableRichText } from './rich_text.js';
 
 /** Logical size of the screen drawing; pop-out canvases are scaled to it. */
 export const SCREEN_W = 1024;
@@ -88,6 +91,8 @@ export class SpectrumMonitor {
     width = 4.65,
     height = 3.0,
     theme = 'rf',
+    inputs = 1,
+    firstInput = 0,
   } = {}) {
     this.width = 1024;
     this.height = 640;
@@ -98,6 +103,7 @@ export class SpectrumMonitor {
     /** Clickable regions of the tab strip on the 3D screen, in SCREEN_W × SCREEN_H pixels. */
     this.tabRegions = [];
     this.onTabClick = null;
+    this.onScreenClick = null;   // set by the plot workspace: opens the plots in a window
 
     // Rolling 2D Spectrogram (Time x Frequency density heatmap)
     this.spectrogramEnabled = false;
@@ -111,7 +117,7 @@ export class SpectrumMonitor {
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.width;
     this.canvas.height = this.height;
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = enableRichText(this.canvas.getContext('2d'));
 
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
@@ -131,6 +137,11 @@ export class SpectrumMonitor {
     body.castShadow = true;
     body.receiveShadow = true;
     this.group.add(body);
+
+    // levisim stickers on the back panel, like a laptop lid's: seen only from behind (the decal
+    // faces backwards and is culled from the front, where the chassis hides it anyway)
+    this.backStickers = createBackStickers(width, height, 0.18);
+    this.group.add(this.backStickers);
 
     // Subtle recessed metallic inner bezel frame around screen
     const screenW = width - 0.56;
@@ -172,10 +183,13 @@ export class SpectrumMonitor {
     powerLed.position.set(width / 2 - 0.19, -height / 2 + 0.24, 0.20);
     this.group.add(powerLed);
 
-    const bncPort = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.14, 16), mats.stainless);
-    bncPort.rotation.x = Math.PI / 2;
-    bncPort.position.set(width / 2 - 0.62, -height / 2 + 0.12, 0.20);
-    this.group.add(bncPort);
+    // the BNC inputs along the bottom edge, from the right (from slot `firstInput` on): ports
+    // monitor:in1, monitor:in2 ... at the jacks' tips, for the cables from the detectors
+    this.inputs = [];
+    for (let i = 0; i < inputs; i++) {
+      this.inputs.push(addJack(this.group, mats.stainless, `monitor:in${i + 1}`,
+        [width / 2 - 0.62 - (firstInput + i) * 0.34, -height / 2 + 0.12, 0.13], [0, 0, 1], { length: 0.14, radius: 0.055, segments: 16 }));
+    }
 
     // Heavy machined stand resting on optical breadboard
     const standH = Math.max(0.3, position.y - height / 2);
@@ -365,11 +379,13 @@ export class SpectrumMonitor {
    * 3D screen at small sizes and gains room, rather than larger type, as the window grows.
    * `hover` is the pointer position in CSS pixels relative to the canvas, or null.
    */
-  drawTo(canvas, payload, hover = null) {
+  drawTo(canvas, payload, hover = null, { textScale = 1, cssWidth = null } = {}) {
     if (!canvas || !payload) return;
-    const ctx = canvas.getContext('2d');
-    const cssW = canvas.clientWidth || canvas.width;
-    const logicalW = Math.max(820, cssW * 1.35);
+    const ctx = enableRichText(canvas.getContext('2d'));
+    const cssW = cssWidth || canvas.clientWidth || canvas.width;
+    // the plots are laid out on a logical canvas this wide; a larger text scale lays them out on a
+    // narrower one, so that the text (and the lines) come out larger in the same window
+    const logicalW = Math.max(820, cssW * 1.35) / Math.max(0.5, textScale);
     const scale = canvas.width / logicalW;
     const logicalH = canvas.height / scale;
     ctx.save();
@@ -380,16 +396,24 @@ export class SpectrumMonitor {
   }
 
   /**
-   * Handles a click on the 3D instrument. Returns true when the click landed on a tab of the
-   * screen's tab strip (and switches to it through `onTabClick`); otherwise false, and the caller
+   * Handles a click on the 3D instrument. A click on a tab of the screen's tab strip switches to
+   * that tab (through `onTabClick`); any other click on the instrument opens the plots in a window
+   * (through `onScreenClick`). Returns true when it did either; otherwise false, and the caller
    * does its usual thing (fly the camera to the monitor).
    */
   handleClick(hit) {
-    if (!hit || hit.object !== this.screenMesh || !hit.uv || !this.powerOn) return false;
-    const id = this.tabAtUV(hit.uv.x, hit.uv.y);
-    if (id === null || !this.onTabClick) return false;
-    this.onTabClick(id);
-    return true;
+    if (hit && hit.object === this.screenMesh && hit.uv && this.powerOn && this.onTabClick) {
+      const id = this.tabAtUV(hit.uv.x, hit.uv.y);
+      if (id !== null) {
+        this.onTabClick(id);
+        return true;
+      }
+    }
+    if (this.onScreenClick) {
+      this.onScreenClick();
+      return true;
+    }
+    return false;
   }
 
   /** Tab under a point of the 3D screen given as texture coordinates (u, v), or null. */
@@ -1039,3 +1063,187 @@ export class SpectrumMonitor {
     }
   }
 }
+
+// --- stickers on the back of the monitor ---------------------------------------------------------
+
+/** The sticker sheet's canvas size, and the brand artwork drawn on it once it has loaded. */
+export const STICKER_PX = { width: 1024, height: 640 };
+export const STICKER_ART = {
+  logo: '../brand/levisim_logo_dark.svg',
+  favicon: '../favicon.svg',
+};
+const STICKER_FONT = 'Arial, Helvetica, sans-serif';
+// the six labs' landing-page accents, for the hexagonal 'six labs' sticker
+const LAB_ACCENTS = ['#f43f5e', '#f59e0b', '#38bdf8', '#10b981', '#a855f7', '#84cc16'];
+
+/** The lab of the page (its directory), or '' (in node, or on the landing page). */
+function labOfPage() {
+  const path = (typeof location !== 'undefined' && location.pathname) || '';
+  return Object.keys(LEVIBOT_CARDS).find(k => path.includes(`/${k}/`)) || '';
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/** A die-cut sticker: a white border, a faint shadow, then `art(ctx)` drawn inside `path(ctx)`. */
+function sticker(ctx, x, y, angle, path, fill, art) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
+  path(ctx, 9);
+  ctx.fillStyle = '#fbfbf9';
+  ctx.fill();
+  ctx.restore();
+  path(ctx, 0);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.save();
+  path(ctx, 0);
+  ctx.clip();
+  art(ctx);
+  ctx.restore();
+  ctx.restore();
+}
+
+/** levisim's favicon, the 'v' cone with its trapped pearl, drawn natively (the favicon.svg paths). */
+export function drawBrandMark(ctx, x, y, size) {
+  const k = size / 32;
+  ctx.save();
+  ctx.translate(x - 16 * k, y - 16 * k);
+  ctx.scale(k, k);
+  const cone = ctx.createLinearGradient(0, 27.5, 0, 2);
+  cone.addColorStop(0, '#e8452c');
+  cone.addColorStop(1, '#ee7961');
+  ctx.fillStyle = cone;
+  ctx.beginPath();
+  ctx.moveTo(29, 2); ctx.lineTo(20.38, 27.5); ctx.lineTo(11.63, 27.5); ctx.lineTo(3, 2);
+  ctx.lineTo(10.2, 2); ctx.lineTo(15.99, 21.9); ctx.lineTo(21.8, 2); ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#55595f';
+  ctx.beginPath(); ctx.arc(16, 24.5, 5.5, 0, 2 * Math.PI); ctx.fill();
+  const pearl = ctx.createRadialGradient(14.4, 22.8, 0.2, 16, 24.5, 4.4);
+  pearl.addColorStop(0, '#ffffff');
+  pearl.addColorStop(1, '#dfe3e8');
+  ctx.fillStyle = pearl;
+  ctx.beginPath(); ctx.arc(16, 24.5, 4.4, 0, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draws the stickers on a transparent STICKER_PX sheet: the full logo, the favicon's 'v', a
+ * hexagon with the six labs' colours round the 'v', and two stickers of `lab`'s levibot (a badge
+ * and a label; none for a page that is not a lab's). `art.logo` and
+ * `art.favicon` (images of brand/levisim_logo_dark.svg and favicon.svg), when given, are drawn on
+ * their stickers; until then the logo's wordmark is set in type and the 'v' drawn from its paths.
+ */
+export function drawMonitorStickers(ctx, art = {}, lab = labOfPage()) {
+  const { width: W, height: H } = STICKER_PX;
+  ctx.clearRect(0, 0, W, H);
+  // 1. the full logo, on a dark navy sticker
+  const lw = 470, lh = 150;
+  sticker(ctx, 300, 170, -0.09, (c, g) => roundRect(c, -lw / 2 - g, -lh / 2 - g, lw + 2 * g, lh + 2 * g, 26 + g), '#0b1324', (c) => {
+    if (art.logo) {
+      c.drawImage(art.logo, -lw / 2 + 24, -lh / 2 + 14, lw - 48, (lw - 48) * 346 / 1243);
+    } else {
+      drawBrandMark(c, -lw / 2 + 80, 0, 96);
+      c.fillStyle = '#eceef1';
+      c.font = `800 82px ${STICKER_FONT}`;
+      c.textAlign = 'left';
+      c.textBaseline = 'middle';
+      c.fillText('levisim', -lw / 2 + 140, 6);
+    }
+  });
+  // 2. the favicon's 'v', die-cut round
+  sticker(ctx, 800, 168, 0.16, (c, g) => { c.beginPath(); c.arc(0, 0, 92 + g, 0, 2 * Math.PI); }, '#ffffff', (c) => {
+    if (art.favicon) c.drawImage(art.favicon, -75, -75, 150, 150);
+    else drawBrandMark(c, 0, 0, 150);
+  });
+  // 3. the lab's own robot, twice: a round badge and a label (shared/levibots_brand.js)
+  if (LEVIBOT_CARDS[lab]) {
+    sticker(ctx, 196, 468, 0.12, (c, g) => { c.beginPath(); c.arc(0, 0, 112 + g, 0, 2 * Math.PI); }, '#0b1018', (c) => drawBotBadge(c, lab, 112));
+    const bw = 330, bh = 150;
+    sticker(ctx, 512, 432, -0.07, (c, g) => roundRect(c, -bw / 2 - g, -bh / 2 - g, bw + 2 * g, bh + 2 * g, 14 + g), '#f5f1e6', (c) => drawBotLabel(c, lab, bw, bh));
+  }
+  // 4. six labs: a hexagon with the labs' colours round the 'v'
+  const hexPath = (c, g) => {
+    c.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = Math.PI / 6 + i * Math.PI / 3;
+      const rr = 118 + g;
+      if (i === 0) c.moveTo(rr * Math.cos(a), rr * Math.sin(a)); else c.lineTo(rr * Math.cos(a), rr * Math.sin(a));
+    }
+    c.closePath();
+  };
+  sticker(ctx, 790, 452, 0.21, hexPath, '#0f172a', (c) => {
+    LAB_ACCENTS.forEach((col, i) => {
+      const a = -Math.PI / 2 + i * Math.PI / 3;
+      const glow = c.createRadialGradient(70 * Math.cos(a), 70 * Math.sin(a), 2, 70 * Math.cos(a), 70 * Math.sin(a), 22);
+      glow.addColorStop(0, '#ffffff');
+      glow.addColorStop(0.35, col);
+      glow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+      c.fillStyle = glow;
+      c.beginPath(); c.arc(70 * Math.cos(a), 70 * Math.sin(a), 22, 0, 2 * Math.PI); c.fill();
+    });
+    drawBrandMark(c, 0, -4, 74);
+    c.fillStyle = '#cbd5e1';
+    c.font = `700 17px ${STICKER_FONT}`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('SIX LABS', 0, 44);
+  });
+}
+
+/**
+ * The decal of stickers for the back of a monitor `width` x `height` whose body is `halfDepth`
+ * deep either side of its centre: a plane just behind the back panel, facing backwards.
+ */
+export function createBackStickers(width, height, halfDepth) {
+  const w = width - 0.5, h = w * STICKER_PX.height / STICKER_PX.width;
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.0, transparent: true, alphaTest: 0.04, side: THREE.FrontSide });
+  mat.name = 'monitor-stickers';
+  const decal = new THREE.Mesh(new THREE.PlaneGeometry(w, Math.min(h, height - 0.4)), mat);
+  decal.name = 'monitor:back-stickers';
+  decal.rotation.y = Math.PI;                  // faces -z: away from the screen
+  decal.position.set(0, 0.05, -halfDepth - 0.004);
+  decal.renderOrder = 1;
+  const canvas = typeof document !== 'undefined' && document.createElement ? document.createElement('canvas') : null;
+  if (canvas) {
+    canvas.width = STICKER_PX.width;
+    canvas.height = STICKER_PX.height;
+  }
+  const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+  if (ctx) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    mat.map = tex;
+    const art = {};
+    const redraw = () => { drawMonitorStickers(ctx, art); tex.needsUpdate = true; };
+    redraw();
+    // the brand artwork, once its SVGs have loaded (in a browser); until then the natively drawn mark
+    if (typeof Image !== 'undefined') {
+      for (const [key, path] of Object.entries(STICKER_ART)) {
+        try {
+          const img = new Image();
+          img.onload = () => { art[key] = img; redraw(); };
+          img.src = new URL(path, import.meta.url).href;
+        } catch (_) { /* no image: the drawing in type stays */ }
+      }
+    }
+    decal.userData.canvas = canvas;
+    decal.userData.redraw = (images) => { Object.assign(art, images || {}); redraw(); };
+  }
+  return decal;
+}
+
