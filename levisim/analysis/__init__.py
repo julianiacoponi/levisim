@@ -8,9 +8,11 @@ A module to handle the analysis of the time traces produced by simulation or exp
 __all__ = [
     'SpectralDensityEstimate',
     'SpectralDensityTheory',
+    'block_spectra',
     'common_phase_averaged',
     'direct_sum',
     'duan_criterion',
+    'force_matrix_fit',
     'gaussian_discord',
     'hillery_zubairy_ratio',
     'is_entangled',
@@ -24,6 +26,7 @@ __all__ = [
     'partial_transpose',
     'partially_transposed_symplectic_eigenvalues',
     'phonon_moments',
+    'principal_axis',
     'purity',
     'reduced_covariance',
     'rotate_transverse_axes',
@@ -39,4 +42,5 @@ __all__ = [
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
+from levisim.analysis.spectral_estimates import block_spectra, force_matrix_fit, principal_axis
 from levisim.analysis.gaussian_states import *
