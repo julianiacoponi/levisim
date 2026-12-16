@@ -7,19 +7,21 @@
   var GA = window.GA, D = window.GA_MORE && window.GA_MORE.libration, canvas = document.getElementById('libration-canvas');
   if (!canvas || !D) return;
   var TWO_PI = 2 * Math.PI, SPIN = 0.05, OMEGA = TWO_PI * 0.55;   // screen units: the spin torque is drawn stronger than levisim's
-  var state = { eps: 0, damp: -1.3 }, rng = GA.random(41), body = { th: 0.7, w: 0 }, turns = 0;
+  var state = { eps: 0, damp: -1.3, power: 0, temp: Math.log(300) / Math.LN10 },      // power: log10 of the laser power relative to the experiment's; temp: log10 of the gas temperature in K
+       rng = GA.random(41), body = { th: 0.7, w: 0 }, turns = 0, past = [];
   canvas.dataset.check = 'ok';   // the closed form is checked against the bivector torque in the export script
 
   function torque(th, eps) { return OMEGA * OMEGA * (-0.5 * Math.cos(2 * eps) * Math.sin(2 * th) + SPIN * Math.sin(2 * eps)); }
   function step(dt) {
     var eps = state.eps * Math.PI / 180, n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n, GAMMA = Math.pow(10, state.damp);   // damping by the gas, in units of the libration rate: the kicks grow with it, so the temperature stays the same
-    for (var m = 0; m < n; m++) { body.w += (torque(body.th, eps) - GAMMA * OMEGA * body.w) * h + 0.35 * Math.sqrt(GAMMA / 0.05) * Math.sqrt(h) * rng.normal(); body.th += body.w * h; }
+    for (var m = 0; m < n; m++) { body.w += (torque(body.th, eps) - GAMMA * OMEGA * body.w) * h + 0.35 * Math.sqrt(GAMMA / 0.05) * Math.sqrt(Math.pow(10, state.temp) / 300 / Math.pow(10, state.power)) * Math.sqrt(h) * rng.normal(); body.th += body.w * h; }
   }
   function potential(th, eps) { return -0.25 * Math.cos(2 * eps) * Math.cos(2 * th) - SPIN * Math.sin(2 * eps) * th; }
 
   // a tilted view of the plane of polarisation, with the beam running up through it. The camera
   // drifts slowly from side to side, so that near and far parts move against each other.
   function draw(t, dt) {
+    if (drawMap) drawMap();
     var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, eps = state.eps * Math.PI / 180, cx = w / 2, cy = 0.47 * h, R = 0.33 * w;
     step(dt);
     var az = 0.45 + 0.42 * Math.sin(TWO_PI * t / 16), ca = Math.cos(az), sa = Math.sin(az), SE = Math.sin(0.56), CE = Math.cos(0.56), Z = 0.25 * h / CE;
@@ -59,6 +61,10 @@
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = GA.css(GA.colours.ink, 0.45); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 5 * px]); ctx.stroke(); ctx.setLineDash([]);
     GA.label(ctx, 'n', b[0] + 8 * px * (b[0] > cx ? 1 : -1), b[1] + 4 * px, px, { align: 'center', size: 11 });
     [1, -1].forEach(function (sgn) { path(ring(rad, rad, 0).map(function (p0, k) { var an = TWO_PI * k / 72; return P(sgn * nx * rad + rad * Math.cos(an), sgn * ny * rad + rad * Math.sin(an), 0); })); ctx.fillStyle = 'rgba(0, 0, 0, 0.28)'; ctx.fill(); });
+    // where the two spheres have just been: a faint trail of their centres, redrawn through the moving camera
+    if (!past.length || Math.abs(past[past.length - 1] - body.th) > 0.004) { past.push(body.th); if (past.length > 46) past.shift(); }
+    [1, -1].forEach(function (sgn) { for (q = 1; q < past.length; q++) { a = P(sgn * rad * Math.cos(past[q - 1]), sgn * rad * Math.sin(past[q - 1]), lift); b = P(sgn * rad * Math.cos(past[q]), sgn * rad * Math.sin(past[q]), lift);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.strokeStyle = GA.css(GA.colours.ink, 0.5 * q / past.length); ctx.lineWidth = 1.6 * px; ctx.lineCap = 'round'; ctx.stroke(); } });
     // the dumbbell: two shaded spheres just above the plane, the farther one first
     var balls = [1, -1].map(function (sgn) { return P(sgn * nx * rad, sgn * ny * rad, lift); }).sort(function (u, v) { return v[3] - u[3]; });
     balls.forEach(function (p) {
@@ -76,7 +82,7 @@
     GA.label(ctx, 'z (beam)', a[0] + 9 * px, a[1] - 2 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.7) });
     GA.scaleBar(ctx, w - 14 * px, 0.74 * h, rad / 0.68, px, '100 nm');   // each sphere of the dumbbell is 68 nm in radius
     var spinning = Math.abs(body.w) > 1.2 * OMEGA * Math.sqrt(Math.max(0.02, Math.cos(2 * eps))) && SPIN * Math.sin(2 * eps) > 0.5 * Math.cos(2 * eps);
-    var fLib = D.f_lib_kHz * Math.sqrt(Math.max(0, Math.cos(2 * eps)));
+    var fLib = D.f_lib_kHz * Math.sqrt(Math.pow(10, state.power) * Math.max(0, Math.cos(2 * eps)));
     GA.scrim(ctx, w, 80 * px);
     GA.label(ctx, spinning ? 'No axis to hold on to: it spins' : 'Librating about the polarisation', 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, 'disc: plane of polarisation · wave: E along the beam · sector: torque p* ∧ E', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
@@ -94,12 +100,28 @@
   }
   var scene = { canvas: canvas, state: state, draw: draw };
   var showEps = GA.bind('libration-eps', function (v) { state.eps = v; clearPreset(); sync(); });
-  scene.reset = function () { body.th = 0.7; body.w = 0; };
+  scene.reset = function () { body.th = 0.7; body.w = 0; past.length = 0; };
+  // the map: is there still a well to librate in, or does the spin torque carry the particle round?
+  var mapCanvas = document.getElementById('libration-map'), drawMap = mapCanvas && GA.workingPoint(mapCanvas, { mapDirty: true }, { nx: 80, ny: 60, key: function () { return 'libration'; },
+    axes: GA.sliderAxes('libration', {
+      'libration-eps': { key: 'eps', label: 'ellipticity, ε', ticks: [[0, '0°'], [15, '15°'], [30, '30°'], [45, '45°']] },
+      'libration-damp': { key: 'damp', label: 'gas damping (× the libration rate)', ticks: [[-2, '0.01'], [-1.3, '0.05'], [-0.3, '0.5']] },
+      'libration-power': { key: 'power', label: 'laser power (W)', ticks: [[-1, '0.1'], [-0.5, '0.33'], [0, '1.05'], [0.5, '3.3']] },
+      'libration-temp': { key: 'temp', label: 'gas temperature (K)', ticks: [[1.5, '32'], [2, '100'], [2.5, '316'], [3, '1000']] } }),
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'librates, and the libration rings' }, { colour: 'electric', alpha: 0.22, name: 'held near the polarisation, overdamped' }, { colour: 'magnetic', alpha: 0.55, name: 'no well left: the light spins it' }],
+    verdict: function (o) {
+      var eps = (o.eps !== undefined ? o.eps : state.eps) * Math.PI / 180, damp = Math.pow(10, o.damp !== undefined ? o.damp : state.damp);
+      if (0.5 * Math.cos(2 * eps) <= SPIN * Math.sin(2 * eps)) return 2;            // the restoring torque can no longer balance the spin torque anywhere
+      return Math.sqrt(Math.cos(2 * eps)) / damp >= 0.5 ? 0 : 1;
+    } });
+  var showPower = GA.bind('libration-power', function (v) { state.power = v; sync(); });
+  var showTemp = GA.bind('libration-temp', function (v) { state.temp = v; sync(); });
   var showDamp = GA.bind('libration-damp', function (v) { state.damp = v; sync(); });
   var clearPreset = GA.presets('libration-presets', 'libration-preset-note', function (d) { state.eps = +d.eps; sync(); });
   function sync() {
-    var eps = state.eps * Math.PI / 180, el = document.getElementById('libration-readout'), f = D.f_lib_kHz * Math.sqrt(Math.max(0, Math.cos(2 * eps)));
+    var eps = state.eps * Math.PI / 180, el = document.getElementById('libration-readout'), f = D.f_lib_kHz * Math.sqrt(Math.pow(10, state.power) * Math.max(0, Math.cos(2 * eps)));
     showEps(state.eps, state.eps.toFixed(1) + '°');
+    showPower(state.power, (1.05 * Math.pow(10, state.power)).toPrecision(2) + ' W'); showTemp(state.temp, (+Math.pow(10, state.temp).toPrecision(2)).toFixed(0) + ' K');
     var gas = Math.pow(10, state.damp); showDamp(state.damp, 'Γ = ' + gas.toFixed(gas < 0.1 ? 3 : 2) + ' Ω');
     if (el) el.innerHTML = '<div><dt>Libration, Ω/2π</dt><dd>' + f.toFixed(0) + ' kHz</dd></div><div><dt>Restoring torque</dt><dd>' + (100 * Math.cos(2 * eps)).toFixed(0) + '% of linear</dd></div><div><dt>Spin torque</dt><dd>' + (100 * Math.sin(2 * eps)).toFixed(0) + '% of circular</dd></div><div><dt>Spin the gas allows (drawn scale)</dt><dd>' + (SPIN * Math.sin(2 * eps) / gas < 0.005 ? 'none' : (SPIN * Math.sin(2 * eps) / gas).toFixed(2) + ' × Ω') + '</dd></div>';
     scene.dirty = true;
@@ -110,5 +132,7 @@
   };
   scene.duration = 19;
   sync();
+  scene.clocks = function () { var eps = state.eps * Math.PI / 180, f = D.f_lib_kHz * Math.sqrt(Math.pow(10, state.power) * Math.max(0, Math.cos(2 * eps))); return [['One cycle of the light', D.wavelength_nm * 1e-9 / 299792458, 0.9, 'light']].concat(f >= 1 ? [['One libration', 1e-3 / f, 2 * Math.PI / (OMEGA * Math.sqrt(Math.max(0.02, Math.cos(2 * eps)))), 'libration']] : []); };
+  scene.clockNote = 'The light and the particle are slowed by different amounts.';
   GA.register('libration', scene);
 })();

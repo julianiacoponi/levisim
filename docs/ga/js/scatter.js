@@ -9,7 +9,7 @@
   if (!canvas || !D) return;
   var SCALE = 2, B = (D.n - 1) * SCALE + 1, N = B * B, HALF = D.half_wavelengths, TWO_PI = 2 * Math.PI;
   var raster = new GA.Raster(B, B), flow = new GA.Flow(300, 5);
-  var state = { theta: D.theta_default_deg, phi: 0.0, layer: 'field', tracers: true , delta: -450 };
+  var state = { theta: D.theta_default_deg, phi: 0.0, layer: 'field', tracers: true , delta: -450, radius: 60.1 };
   var PERIOD = 1.9, GAIN = 3.4, MODE = 0.85;
 
   // undo the flattening (kr)³/(1 + (kr)²) applied for storage, giving the dipole's true phasors
@@ -80,7 +80,7 @@
         if (amp < 0.04) continue;
         var len = reach * squash(1.3 * amp) / amp;
         ctx.beginPath(); ctx.moveTo(gx * s - ex * len, gy * s + ey * len); ctx.lineTo(gx * s + ex * len, gy * s - ey * len);
-        ctx.strokeStyle = GA.css(GA.colours.ink, (state.tracers ? 0.45 : 1) * (0.16 + 0.55 * squash(1.3 * amp))); ctx.lineWidth = 1.2 * px; ctx.lineCap = 'round'; ctx.stroke();
+        ctx.strokeStyle = GA.css(GA.colours.ink, 0.5 * (0.16 + 0.55 * squash(1.3 * amp))); ctx.lineWidth = 1.2 * px; ctx.lineCap = 'round'; ctx.stroke();
       }
     }
 
@@ -133,15 +133,25 @@
     var T = G.g_kHz[axis], a0 = Math.min(T.length - 2, Math.floor(a)), b0 = Math.min(T[0].length - 2, Math.floor(b)), fa = a - a0, fb = b - b0;
     return (T[a0][b0] * (1 - fb) + T[a0][b0 + 1] * fb) * (1 - fa) + (T[a0 + 1][b0] * (1 - fb) + T[a0 + 1][b0 + 1] * fb) * fa;
   }
+  // levisim's couplings at another radius, as a ratio to those of the 60.1 nm sphere: trilinear in (radius, θ, Φ) on the exported grid
+  var RS = D.radius;
+  function place(list, v) { var n = list.length, k = 0; while (k < n - 2 && v > list[k + 1]) k++; return [k, Math.max(0, Math.min(1, (v - list[k]) / (list[k + 1] - list[k])))]; }
+  function sized(axis, radius, theta, phiOverPi) {
+    var a = place(RS.radius_nm, radius), b = place(RS.theta_deg, theta), c = place(RS.phi_over_pi, phiOverPi), T = RS.ratio[axis], out = 0;
+    for (var i = 0; i < 2; i++) for (var j = 0; j < 2; j++) for (var k = 0; k < 2; k++) out += (i ? a[1] : 1 - a[1]) * (j ? b[1] : 1 - b[1]) * (k ? c[1] : 1 - c[1]) * T[a[0] + i][b[0] + j][c[0] + k];
+    return out;
+  }
   function drawCharts() {
     var p = Math.min(0.5, Math.max(0, state.phi / Math.PI)), ia = state.theta / 90 * (G.theta_deg.length - 1), ib = p / 0.5 * (G.phi_over_pi.length - 1);
-    var gTicks = [[0, '0'], [40, '40'], [80, '80']];
-    if (charts.phi) GA.chart(charts.phi, { x: [0, 0.5], y: [0, 88], yLabel: '|g| / 2\u03c0  (kHz)', yTicks: gTicks, xTicks: [[0, 'antinode, \u03a6 = 0'], [0.25, '\u03c0/4'], [0.5, 'node, \u03c0/2']], mark: p,
-      series: AXES.map(function (ax) { return { x: G.phi_over_pi, y: G.phi_over_pi.map(function (v, q) { return table(ax[0], ia, q); }), colour: ax[1] }; }),
-      markDots: AXES.map(function (ax) { return [table(ax[0], ia, ib), ax[1]]; }) });
-    if (charts.theta) GA.chart(charts.theta, { x: [0, 90], y: [0, 88], yLabel: '|g| / 2\u03c0  (kHz)', yTicks: gTicks, xTicks: [[0, '\u03b8 = 0\u00b0'], [45, '45\u00b0'], [90, '90\u00b0']], mark: state.theta,
-      series: AXES.map(function (ax) { return { x: G.theta_deg, y: G.theta_deg.map(function (v, q) { return table(ax[0], q, ib); }), colour: ax[1] }; }),
-      markDots: AXES.map(function (ax) { return [table(ax[0], ia, ib), ax[1]]; }) });
+    var gTicks = [[0, '0'], [40, '40'], [80, '80']], big = function (ax, th, ph) { return sized(ax, state.radius, th, ph); }, top = 88;
+    AXES.forEach(function (ax) { G.theta_deg.forEach(function (th, q) { G.phi_over_pi.forEach(function (ph, r) { top = Math.max(top, 1.08 * G.g_kHz[ax[0]][q][r] * big(ax[0], th, ph)); }); }); });
+    if (top > 88) { top = Math.ceil(top / 40) * 40; gTicks = [[0, '0'], [top / 2, String(top / 2)], [top, String(top)]]; }
+    if (charts.phi) GA.chart(charts.phi, { x: [0, 0.5], y: [0, top], yLabel: '|g| / 2\u03c0  (kHz)', yTicks: gTicks, xTicks: [[0, 'antinode, \u03a6 = 0'], [0.25, '\u03c0/4'], [0.5, 'node, \u03c0/2']], mark: p,
+      series: AXES.map(function (ax) { return { x: G.phi_over_pi, y: G.phi_over_pi.map(function (v, q) { return table(ax[0], ia, q) * big(ax[0], state.theta, v); }), colour: ax[1] }; }),
+      markDots: AXES.map(function (ax) { return [table(ax[0], ia, ib) * big(ax[0], state.theta, p), ax[1]]; }) });
+    if (charts.theta) GA.chart(charts.theta, { x: [0, 90], y: [0, top], yLabel: '|g| / 2\u03c0  (kHz)', yTicks: gTicks, xTicks: [[0, '\u03b8 = 0\u00b0'], [45, '45\u00b0'], [90, '90\u00b0']], mark: state.theta,
+      series: AXES.map(function (ax) { return { x: G.theta_deg, y: G.theta_deg.map(function (v, q) { return table(ax[0], q, ib) * big(ax[0], v, p); }), colour: ax[1] }; }),
+      markDots: AXES.map(function (ax) { return [table(ax[0], ia, ib) * big(ax[0], state.theta, p), ax[1]]; }) });
     if (charts.rotation) {
       var R = D.prr5;
       GA.chart(charts.rotation, { x: [0, 0.5], y: [-8, 8], yLabel: 'rotation of the x mode', yTicks: [[-8, '\u22128\u00b0'], [0, '0\u00b0'], [8, '+8\u00b0']], xTicks: [[0, 'antinode, \u03a6 = 0'], [0.25, '\u03c0/4'], [0.5, 'node, \u03c0/2']], mark: p,
@@ -155,7 +165,7 @@
     var zeroOut = document.getElementById('scatter-zero-out'), zero = cancellation(state.delta);
     if (zeroOut) zeroOut.textContent = 'at Δ/2π = ' + state.delta.toFixed(0) + ' kHz the rotation vanishes at Φ = ' + (zero === null ? 'no point' : zero.toFixed(3) + 'π') + '; here it is ' + rotationAt(p, state.delta).toFixed(1) + '°';
     var out = document.getElementById('scatter-g-out');
-    if (out) out.textContent = 'g/2\u03c0:  x ' + table('x', ia, ib).toFixed(1) + '   y ' + table('y', ia, ib).toFixed(1) + '   z ' + table('z', ia, ib).toFixed(1) + ' kHz';
+    if (out) out.textContent = 'g/2\u03c0:  x ' + (table('x', ia, ib) * big('x', state.theta, p)).toFixed(1) + '   y ' + (table('y', ia, ib) * big('y', state.theta, p)).toFixed(1) + '   z ' + (table('z', ia, ib) * big('z', state.theta, p)).toFixed(1) + ' kHz  (' + state.radius.toFixed(0) + ' nm sphere)';
   }
 
   // PRR 5 over the plane of trap position and detuning (levisim, exported): the rotation of the x mode, bilinear between grid points
@@ -175,23 +185,32 @@
     // the charts follow the sliders even while the main canvas is off screen
     always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawCharts(); } } };
   var showTheta = GA.bind('scatter-theta', function (v) { state.theta = v; clearPreset(); sync(); });
+  var showRadius = GA.bind('scatter-radius', function (v) { state.radius = v; sync(); });
   var showDelta = GA.bind('scatter-delta', function (v) { state.delta = v; sync(); });
   var showPhi = GA.bind('scatter-phi', function (v) { state.phi = v * Math.PI; clearPreset(); sync(); });
   var clearPreset = GA.presets('scatter-presets', 'scatter-preset-note', function (d) { state.theta = +d.theta; state.phi = +d.phi * Math.PI; sync(); });
   function sync() {
     showTheta(state.theta, state.theta.toFixed(0) + '\u00b0');
     showPhi(state.phi / Math.PI, (state.phi / Math.PI).toFixed(3).replace(/0$/, '') + '\u03c0');
-    showDelta(state.delta, state.delta.toFixed(0) + ' kHz');
+    showDelta(state.delta, state.delta.toFixed(0) + ' kHz'); showRadius(state.radius, state.radius.toFixed(0) + ' nm');
     scene.chartDirty = true; scene.dirty = true;
   }
+  // The map offers the four sliders. levisim computed the rotation over position and detuning at θ = 45° for a 60 nm sphere;
+  // along the other two the map is drawn unchanged (in levisim the line moves by under 0.01π between 40 and 90 nm, and by
+  // up to 0.03π between θ = 20° and 70°).
   if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 51, ny: 51, key: function () { return 'scatter'; },
-    x: { bind: 'scatter-phi', min: 0, max: 0.5, label: 'bead position, Φ', ticks: [[0, 'antinode'], [0.25, 'π/4'], [0.5, 'node']] },
-    y: { bind: 'scatter-delta', min: -600, max: -100, label: 'detuning, Δ/2π (kHz)', ticks: [[-600, '−600'], [-450, '−450'], [-300, '−300'], [-150, '−150']] },
-    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'ink', alpha: 0.75 }, { colour: 'magnetic', alpha: 0.5 }],
-    classify: function (f, delta) { var r = rotationAt(f, delta); return r > 0.25 ? 0 : r < -0.25 ? 2 : 1; } });
+    axes: [
+      { key: 'phi', bind: 'scatter-phi', min: 0, max: 0.5, label: 'bead position, Φ', ticks: [[0, 'antinode'], [0.25, 'π/4'], [0.5, 'node']] },
+      { key: 'delta', bind: 'scatter-delta', min: -600, max: -100, label: 'detuning, Δ/2π (kHz)', ticks: [[-600, '−600'], [-450, '−450'], [-300, '−300'], [-150, '−150']] },
+      { key: 'theta', bind: 'scatter-theta', min: 0, max: 90, label: 'cavity axis from the polarisation, θ', ticks: [[0, '0°'], [45, '45°'], [90, '90°']] },
+      { key: 'radius', bind: 'scatter-radius', min: 30, max: 120, label: 'radius of the bead (nm)', ticks: [[30, '30'], [60, '60'], [90, '90'], [120, '120']] }
+    ],
+    classes: [{ colour: 'electric', alpha: 0.55, name: 'x mode turned one way (+)' }, { colour: 'ink', alpha: 0.75, name: 'no rotation: the couplings cancel' }, { colour: 'magnetic', alpha: 0.55, name: 'turned the other way (−)' }],
+    verdict: function (o) { var r = rotationAt(o.phi !== undefined ? o.phi : state.phi / Math.PI, o.delta !== undefined ? o.delta : state.delta); return r > 0.25 ? 0 : r < -0.25 ? 2 : 1; } });
   var selectLayer = GA.segmented(document.getElementById('scatter-layer'), function (v) { state.layer = v; scene.dirty = true; });
   if ('ResizeObserver' in window) Object.keys(charts).forEach(function (name) { if (charts[name]) new ResizeObserver(function () { scene.chartDirty = true; scene.dirty = true; }).observe(charts[name]); });
   var tracers = document.getElementById('scatter-tracers');
+  scene.reset = function () { if (!state.tracers && tracers) tracers.click(); };
   if (tracers) tracers.addEventListener('click', function () { state.tracers = !state.tracers; tracers.setAttribute('aria-pressed', state.tracers ? 'true' : 'false'); flow.clear(); scene.dirty = true; });
   scene.tour = function (t) {
     var layer = (t >= 13.3) ? 'balance' : 'field';
@@ -203,5 +222,7 @@
   };
   scene.duration = 19.0;    // 10 optical cycles of 1.9 s
   selectLayer(state.layer); sync();
+  scene.clocks = function () { return [['One cycle of the light', 1064e-9 / 299792458, PERIOD, 'light']]; };
+  scene.clockNote = 'The bead is drawn at rest: its motion is far slower than the light and belongs to the plots.';
   GA.register('scatter', scene);
 })();

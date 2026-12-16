@@ -1,43 +1,97 @@
 """
-The Paul trap: a reflection that flips sign, and one linear map per rf period
+The Paul trap: a saddle that changes sign, and one linear map per rf period
 
-In the radial plane of a linear Paul trap the rf field of levisim's `PaulTrap` is
+A planar problem with an electric field needs time in its algebra (x+, y+, t-): the field is then
+on the two planes that contain time, and there is no temptation to call it a vector. In the radial
+plane of a linear Paul trap the potential of levisim's `PaulTrap` is a saddle, ½ c (x² - y²) cos Ω_rf t.
+A quadratic potential is a quadric, a map from a position (`Antivector-`) to the slope of the
+potential there (`Vector+`):
 
-    E(r, t) = -(κ V_rf / r0²) cos(Ω_rf t) · e_x r e_x
+    saddle = c (x (x & ·) - y (y & ·))                  Vector+ <- Antivector-
+    potential = ½ saddle(r) & r
+    field = cos(Ω_rf t) · t ^ saddle(r)                 Bivector+
 
-The sandwich e_x r e_x reflects the position vector in the x axis, (x, y) → (x, -y): the field
-pushes the particle back along one axis and away along the other, and the two swap every half
-period. No static field of this kind can trap (Earnshaw), but the alternation can.
+The saddle is the position mirrored in the plane y, `y >> r`, turned into a slope: the field pushes
+the particle back along one axis and away along the other, and the two swap every half period. No
+static field of this kind can trap (Earnshaw), but the alternation can.
 
 Whether it does is decided by one linear map. Over one rf period the equation of motion
-x'' + (a - 2q cos 2τ) x = 0 carries the phase-space vector (x, x') to M (x, x'), and M (the
-monodromy) has unit determinant. The motion is bounded when abs(tr M) < 2, in which case
-tr M = 2 cos(π β) gives the secular frequency β Ω_rf / 2.
+x'' + (a - 2q cos 2τ) x = 0 carries the state (x, x') to M (x, x'), and M (the monodromy) has unit
+determinant. The motion is bounded when abs(tr M) < 2, in which case tr M = 2 cos(π β) gives the
+secular frequency β Ω_rf / 2.
 """
 import numpy as np
-from numga import Algebra, NumpyContext
+from numga import Algebra, NumpyContext, stack
 from scipy.integrate import solve_ivp
 
-__all__ = ['plane', 'mv', 'reflected', 'rf_field', 'monodromy', 'is_stable', 'characteristic_exponent']
+__all__ = ['spacetime', 'mv', 'Position', 'Field', 'time', 'covectors', 'axes', 'position', 'components', 'reflected',
+           'saddle', 'potential', 'field', 'rf_field', 'monodromy', 'is_stable', 'characteristic_exponent']
 
-plane = Algebra('x+y+')
-mv = NumpyContext(plane).multivector
+spacetime = Algebra('x+y+t-')
+mv = NumpyContext(spacetime).multivector
+_plane = Algebra('x+y+')
+Field = spacetime.gatype.bivector()                                  # Bivector+
+# Positions in the radial plane: antivectors orthogonal to time.
+Position = spacetime.gatype.vector().derive.within(_plane).derive.dual   # Antivector-
+
+time = -mv.t.dual()                                                  # [] Antivector-
+covectors = stack((mv.x, mv.y))                                      # [2] Vector+
+axes = covectors.dual()                                              # [2] Antivector-
+
+
+def position(values):
+    """Cartesian components (..., 2) [m] enter as a position in the radial plane (`[...] Antivector-`)"""
+    return (axes * np.asarray(values, dtype=float)).sum(axis=-1)
+
+
+def components(r):
+    """The planes x and y read a position back as components (..., 2)"""
+    return (covectors & r[..., None]).to_array()
 
 
 def reflected(r):
     """
-    e_x r e_x for positions r (..., 2): the position reflected in the x axis, by a sandwich product
+    `y >> r`: the position (`[...] Antivector-`) mirrored in the plane y, (x, y) → (x, -y). A
+    position is intrinsic, so the mirror acts on it with the sign that keeps what lies in the
+    mirror in place.
     """
-    return (mv.x * mv.vector(np.asarray(r, dtype=float)) * mv.x).select_subspace(plane.subspace.vector())
+    return mv.y >> r
+
+
+def saddle(curvature):
+    """
+    The quadric of the saddle (`Vector+ <- Antivector-`): it sends a position to the slope of the
+    potential there, per unit of cos Ω_rf t
+    [V/m per m]
+    """
+    return curvature * (mv.x * (mv.x & Position) - mv.y * (mv.y & Position))
+
+
+def potential(curvature, r):
+    """
+    ½ saddle(r) & r: the slope read on the position itself
+    [V]
+    """
+    return 0.5 * (saddle(curvature)(r) & r).to_array()
+
+
+def field(paul, r, t):
+    """
+    The rf field (`[...] Bivector+`) of a linear `PaulTrap` at positions r (`[...] Antivector-`)
+    and time t [s]: the slope of the saddle wedged with the observer's slice of time
+    [V/m]
+    """
+    curvature = paul.κ_geom * paul.V_rf / paul.r0**2
+    return np.cos(paul.Ω_rf * t) * (mv.t ^ saddle(curvature)(r))
 
 
 def rf_field(paul, r, t):
     """
-    The rf electric field of a linear `PaulTrap` at radial positions r (..., 2) [m] and time t [s]
+    The same field at radial positions r (..., 2) [m], read along x and y (..., 2): the force per
+    unit charge that levisim's `PaulTrap.force` returns
     [V/m]
     """
-    curvature = paul.κ_geom * paul.V_rf / paul.r0**2
-    return -curvature * np.cos(paul.Ω_rf * t) * reflected(r).kernel
+    return (field(paul, position(r), t)[..., None] & (axes & time)).to_array()
 
 
 def monodromy(a, q):

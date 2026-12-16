@@ -1,25 +1,37 @@
 """
-The focus of a tweezer as one Faraday bivector field
+The focus of a tweezer as one field
 
 levisim's `FocussingOptics` evaluates the Richards-Wolf angular-spectrum integrals of Novotny &
 Hecht, *Principles of Nano-Optics* §3.6, for a Gaussian beam focussed by an aplanatic lens: three
 Bessel integrals I00, I01, I02 of (ρ, z), from which it assembles E and H component by component.
-Here the same integrals are assembled once, into the bivector phasor
+Here they weight three fields (`[] Bivector+`), each with a plain meaning:
 
-    F(r) = E(r) + I·Z H(r)
+    I00   the beam itself: the plane wave  e ^ (t - z)  with polarisation plane e = x
+    I02   the same wave run backwards, e ^ (t + z), turned by twice the azimuth φ about the axis
+    I01   the part along the axis, a quarter cycle out of step:
+              (ρ | e) (z ^ t)  +  e ^ ρ           with ρ the radial wavefront at azimuth φ
 
-and the quantities levisim derives separately (intensity, Poynting vector, spin) become products of
-F (see `levisim.ga.algebra`). The beam travels along +z and is polarised along x at the focus,
-as in `FocussingOptics` (levisim's `Tweezer` is polarised along y).
+In the last, the electric field tips along the axis where the polarisation points out of the ring
+of the lens, and the magnetic field where it runs around it. A plane wave e ^ k is null, because
+its wavevector k = t - n is; a sum of plane waves over the cone of a lens is not, and the pairing
+of the focus field with its own excitation maps where the light is electric and where magnetic.
 
-In the plane y = 0, which holds the optical axis and the polarisation, the field reduces to
-E = (E_x, 0, E_z) and ZH = (0, ZH_y, 0): a vector in the plane plus a multiple of the plane itself.
+The beam travels along +z and is polarised along x at the focus, as in `FocussingOptics`
+(levisim's `Tweezer` is polarised along y). A small sphere answers the field with a dipole, and
+its energy is the field read on the patch that the dipole sweeps in time (`algebra.dipole_energy`):
+the depth of the trap and its three frequencies are that one pairing and its curvature.
 """
 import numpy as np
 
 from levisim.ga import algebra
+from levisim.ga.algebra import mv
 
-__all__ = ['focal_integrals', 'focus_field', 'plane_wave', 'trap_frequencies', 'trap_depth', 'axial_force_ratio', 'gouy_phase']
+__all__ = ['focal_integrals', 'focus_field', 'plane_wave', 'trap_energy', 'trap_frequencies', 'trap_depth', 'axial_force_ratio', 'gouy_phase']
+
+# The beam, the beam reversed, and the patch its axis sweeps in time; all polarised in the plane x.
+_forward = mv.x ^ (mv.t - mv.z)                                       # [] Bivector+
+_backward = mv.x ^ (mv.t + mv.z)                                      # [] Bivector+
+_axial = mv.z ^ mv.t                                                  # [] Bivector+
 
 
 def focal_integrals(optics, ρ, z, num_nodes=200):
@@ -41,82 +53,81 @@ def focal_integrals(optics, ρ, z, num_nodes=200):
 
 def focus_field(optics, x, y, z, num_nodes=200):
     """
-    The focussed field of `optics` at the points (x, y, z) [m] (broadcast together), as a complex
-    Faraday bivector phasor F = E + I·ZH with the time dependence exp(-iωt)
+    The focussed field (`[...] Bivector+`) of `optics` at the points (x, y, z) [m] (broadcast
+    together), a complex phasor with the time dependence exp(-iωt)
     [V/m]
     """
     x, y, z = np.broadcast_arrays(*(np.asarray(a, dtype=float) for a in (x, y, z)))
     I00, I01, I02 = focal_integrals(optics, np.hypot(x, y), z, num_nodes)
     φ = np.arctan2(y, x)
-    E = np.stack([I00 + I02 * np.cos(2 * φ), I02 * np.sin(2 * φ), -2j * I01 * np.cos(φ)], axis=-1)
-    ZH = np.stack([I02 * np.sin(2 * φ), I00 - I02 * np.cos(2 * φ), -2j * I01 * np.sin(φ)], axis=-1)
-    return algebra.faraday(optics.Σ * E, optics.Σ * ZH)
+    turn = (mv.xy * (-φ / 2)).exp()                                   # [...] Even+
+    radial = turn >> mv.x                                             # [...] Vector+
+    longitudinal = (radial | mv.x) * _axial + (mv.x ^ radial)         # [...] Bivector+
+    return optics.Σ * (I00 * _forward + I02 * ((turn * turn) >> _backward) - 2j * I01 * longitudinal)
 
 
 def plane_wave(amplitude, direction, polarisation):
     """
-    F = (1 + n) E for a plane wave travelling along the unit vector n with electric amplitude E ⟂ n:
-    as relative vectors n E = I (n × E), so the one product supplies the magnetic part, and
-    F² = 0 because (1 + n)(1 - n) = 0.
+    The field (`[] Bivector+`) e ^ (t - n) of a plane wave with wavefront normal n (unit, (3,)) and
+    electric amplitude along e ⟂ n: the wedge of its polarisation plane with its null wavevector.
+    The one wedge supplies the magnetic part, and the field is null with its wavevector.
     [V/m]
     """
-    n = algebra.relative(np.asarray(direction, dtype=float))
-    E = algebra.relative(amplitude * np.asarray(polarisation, dtype=complex))
-    return E + (n * E).select_subspace(algebra.STA.subspace.bivector())
+    wavevector = mv.t - algebra.covector(np.asarray(direction, dtype=float))          # [] Vector+
+    return amplitude * (algebra.covector(polarisation) ^ wavevector)
+
+
+def _particle(optics, particle):
+    from levisim.physics.bead import Bead
+    particle = Bead(λ=optics.λ) if particle is None else particle
+    α = np.real(particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), optics.k))
+    return particle, algebra.polarisability(α)                        # Antivector- <- Bivector+
+
+
+def trap_energy(field, response):
+    """
+    The cycle-averaged energy of the dipole that `response` (`Antivector- <- Bivector+`) induces in
+    a phasor `field`: minus a quarter of the conjugate field read on the patch the dipole sweeps
+    [J]
+    """
+    return -0.25 * np.real(algebra.dipole_energy(algebra.conjugate(field), response(field)))
 
 
 def trap_frequencies(optics, particle=None, step=2e-9):
     """
-    (Ω_x, Ω_y, Ω_z) of a small sphere held at this focus: the gradient force is the slope of the
-    electric part of F squared, so the stiffness along each axis is -(α/4) ∂²⟨E E*⟩ at the focus,
-    taken here by central differences of the bivector field over `step`. `particle` defaults to
-    levisim's `Bead` at the wavelength of the optics
+    (Ω_x, Ω_y, Ω_z) of a small sphere held at this focus: the stiffness along each axis is the
+    curvature of `trap_energy` there, taken by central differences of the field over `step`.
+    `particle` defaults to levisim's `Bead` at the wavelength of the optics
     [2π·Hz]
     """
-    from levisim.physics.bead import Bead
-    particle = Bead(λ=optics.λ) if particle is None else particle
-    α = np.real(particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), optics.k))
-
-    def electric_squared(point):
-        E = algebra.electric(focus_field(optics, *np.asarray(point, dtype=float)))
-        return float(np.sum(abs(E)**2))
-
-    centre = electric_squared((0.0, 0.0, 0.0))
-    rates = []
-    for axis in np.eye(3):
-        curvature = (electric_squared(step * axis) - 2 * centre + electric_squared(-step * axis)) / step**2
-        rates.append(np.sqrt(-α * curvature / (4 * particle.m)))
-    return np.array(rates)
-
-
-def _polarisability(optics, particle):
-    from levisim.physics.bead import Bead
-    particle = Bead(λ=optics.λ) if particle is None else particle
-    return particle, np.real(particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), optics.k))
+    particle, response = _particle(optics, particle)
+    offsets = step * np.concatenate([np.zeros((1, 3)), np.eye(3), -np.eye(3)])
+    energy = trap_energy(focus_field(optics, *offsets.T), response)              # [7]
+    curvature = (energy[1:4] - 2 * energy[0] + energy[4:7]) / step**2
+    return np.sqrt(curvature / particle.m)
 
 
 def trap_depth(optics, particle=None):
     """
-    The depth of the well at the focus, (α/4)⟨E E*⟩ there: the energy a small sphere must gain to
-    leave sideways. A trap holds against thermal motion when this is many kT
+    The depth of the well at the focus, minus `trap_energy` there: the energy a small sphere must
+    gain to leave sideways. A trap holds against thermal motion when this is many kT
     [J]
     """
-    particle, α = _polarisability(optics, particle)
-    E = algebra.electric(focus_field(optics, 0.0, 0.0, 0.0))
-    return float(α / 4 * np.sum(abs(E)**2))
+    _, response = _particle(optics, particle)
+    return float(-trap_energy(focus_field(optics, 0.0, 0.0, 0.0), response))
 
 
 def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
     """
     The largest restoring gradient force on the beam axis, downstream of the focus, divided by the
-    scattering force at the focus (levisim's `F_scattering` of the energy flow, the vector part of
-    F e_t F* there). Above 1 the gradient force can hold the sphere against the push of the light;
-    below 1 the sphere is driven out along the beam
+    scattering force at the focus (levisim's `F_scattering` of the energy flow there, which the
+    stress-energy map of the field reads along z). Above 1 the gradient force can hold the sphere
+    against the push of the light; below 1 the sphere is driven out along the beam
     [1]
     """
-    particle, α = _polarisability(optics, particle)
+    particle, response = _particle(optics, particle)
     z = np.linspace(0.0, reach, samples)
-    energy = np.array([-α / 4 * np.sum(abs(algebra.electric(focus_field(optics, 0.0, 0.0, height)))**2) for height in z])
+    energy = trap_energy(focus_field(optics, 0.0, 0.0, z), response)
     restoring = np.max(np.gradient(energy, z))                      # dU/dz > 0 pulls back towards the focus
     _, flow = algebra.mean_energy_flow(focus_field(optics, 0.0, 0.0, 0.0))
     push = float(np.real(np.ravel(optics.F_scattering(float(np.ravel(flow)[2]) / optics.Z_impedance, particle=particle))[0]))
@@ -125,12 +136,13 @@ def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
 
 def gouy_phase(optics, z, num_nodes=200):
     """
-    The phase of the on-axis field relative to a plane wave exp(ikz), unwrapped and zero at the
-    focus: the Gouy phase of the focussed beam. It runs through less than the paraxial π at high
-    NA only because the window of z is finite; far from the focus it tends to ∓π/2.
+    The phase of the on-axis field, read along the polarisation, relative to a plane wave exp(ikz),
+    unwrapped and zero at the focus: the Gouy phase of the focussed beam. It runs through less than
+    the paraxial π at high NA only because the window of z is finite; far from the focus it tends
+    to ∓π/2.
     [rad]
     """
     z = np.asarray(z, dtype=float)
-    Ex = algebra.electric(focus_field(optics, 0.0, 0.0, z, num_nodes))[..., 0]
-    phase = np.unwrap(np.angle(Ex * np.exp(-1j * optics.k * z)))
+    along_x = (focus_field(optics, 0.0, 0.0, z, num_nodes) & algebra.swept_planes[0]).to_array()
+    phase = np.unwrap(np.angle(along_x * np.exp(-1j * optics.k * z)))
     return phase - np.interp(0.0, z, phase)
