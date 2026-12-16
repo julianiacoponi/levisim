@@ -502,3 +502,23 @@ def test_robot_steps_hold_on_the_lab_physics(lab):
         assert step['holds'], (lab, step['title'], step['text'])
         assert not step['underscores'], (lab, step['title'])
         assert 'NaN' not in step['text'] and 'undefined' not in step['text'], step
+
+
+def test_every_paper_notebook_is_linked_from_the_labs_and_every_link_exists():
+    """The labs' papers window links each paper to its notebooks (`references.js`, `notebooksFor`)."""
+    from pathlib import Path
+
+    notebooks = Path(__file__).resolve().parents[1] / 'notebooks'
+    if not notebooks.is_dir():
+        pytest.skip('notebooks/ not present (e.g. sdist/wheel run)')
+    refs = _read('shared', 'references.js')
+    linked = set(re.findall(r"(?:path|notebook): '([^']+\.ipynb)'", refs))
+    assert linked, 'no notebook links found in references.js'
+    missing = sorted(p for p in linked if not (notebooks / p).is_file())
+    assert not missing, f'references.js links notebooks that do not exist: {missing}'
+    papers = {p.relative_to(notebooks).as_posix() for p in (notebooks / 'papers').rglob('*.ipynb')}
+    unlinked = sorted(papers - linked)
+    assert not unlinked, f'paper notebooks with no link from any lab paper: {unlinked}'
+    # the links are rendered in the papers window and counted in the inbox
+    assert 'paper-nb-link' in _read('shared', 'papers_window.js')
+    assert 'notebooksFor' in _read('shared', 'paper_inbox.js')
