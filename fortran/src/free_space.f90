@@ -377,9 +377,10 @@ contains
         end do
         sigma_ou = 0.5_dp * (sigma_ou + transpose(sigma_ou))
 
-        max_diag = max(1.0_dp, max(abs(sigma_ou(1, 1)), max(abs(sigma_ou(2, 2)), abs(sigma_ou(3, 3)))))
+        ! relative test (sigma_ou is ~1e-45 in SI units, so no absolute floor)
+        max_diag = max(abs(sigma_ou(1, 1)), max(abs(sigma_ou(2, 2)), abs(sigma_ou(3, 3))))
         off_diag = max(abs(sigma_ou(1, 2)), max(abs(sigma_ou(1, 3)), abs(sigma_ou(2, 3))))
-        if (off_diag <= 1.0e-30_dp * max_diag) then
+        if (off_diag <= 1.0e-12_dp * max_diag) then
             do i = 1, 3
                 L_ou(i, i) = sqrt(max(0.0_dp, sigma_ou(i, i)))
             end do
