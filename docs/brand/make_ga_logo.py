@@ -336,14 +336,31 @@ def write_ico(svg, path):
     imgs[2].save(path, format='ICO', sizes=[(16, 16), (32, 32), (48, 48)], append_images=imgs[:2])
 
 
-def gif(root):
-    """the ident's GIFs, from the frames that record_ga_ident.js took"""
-    from PIL import Image
+def gif(root, width=320, step=2, colours=48):
+    """the ident's GIFs, kept small (for READMEs): the frames that record_ga_ident.js took (every 30 ms),
+    every `step`-th of them, cropped to what moves, `width` px wide, on one palette of `colours`"""
+    from PIL import Image, ImageChops
     for tone in ('light', 'dark'):
-        frames = sorted((root / 'build' / 'ga_ident' / tone).glob('*.png'))
-        ims = [Image.open(f).convert('RGB').quantize(colors=160, method=Image.Quantize.MEDIANCUT) for f in frames]
-        ims[0].save(root / 'docs' / '_static' / 'brand' / 'idents' / f'ga_ident_{tone}.gif', save_all=True,
-                    append_images=ims[1:], duration=30, loop=0)
+        frames = sorted((root / 'build' / 'ga_ident' / tone).glob('*.png'))[::step]
+        ims = [Image.open(f).convert('RGB') for f in frames]
+        bg = Image.new('RGB', ims[0].size, ims[0].getpixel((0, 0)))
+        box = None
+        for im in ims:
+            b = ImageChops.difference(im, bg).point(lambda v: 255 if v > 10 else 0).getbbox()
+            if b:
+                box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+        pad = 10
+        box = (max(0, box[0] - pad), max(0, box[1] - pad), min(ims[0].width, box[2] + pad), min(ims[0].height, box[3] + pad))
+        h = round(width * (box[3] - box[1]) / (box[2] - box[0]))
+        ims = [im.crop(box).resize((width, h), Image.LANCZOS) for im in ims]
+        # one palette for every frame, from a strip of them all
+        strip = Image.new('RGB', (width, h * len(ims[::6])))
+        for k, im in enumerate(ims[::6]):
+            strip.paste(im, (0, k * h))
+        pal = strip.quantize(colors=colours, method=Image.Quantize.MEDIANCUT)
+        q = [im.quantize(palette=pal, dither=Image.Dither.NONE) for im in ims]
+        q[0].save(root / 'docs' / '_static' / 'brand' / 'idents' / f'ga_ident_{tone}.gif', save_all=True,
+                  append_images=q[1:], duration=30 * step, loop=0, optimize=True, disposal=1)
 
 
 def main():
