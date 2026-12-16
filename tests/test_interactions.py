@@ -2,12 +2,14 @@
 Interactions between particles (levisim.physics.interactions) and their linearisation in MultiTrap
 """
 import itertools
+import warnings
 
 import numpy as np
 import pytest
 
 from levisim.core.constants import c, e, ħ, ε0, π
 from levisim.core.units import kHz, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
 from levisim.physics.interactions import (
@@ -200,14 +202,10 @@ def test_without_interactions_positions_change_nothing():
 
 
 def captured_warnings(build):
-    from levisim.core.logger import logger
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    try:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
         build()
-    finally:
-        logger.remove(handler_id)
-    return ' '.join(captured)
+    return ' '.join(str(w.message) for w in caught if issubclass(w.category, LevisimWarning))
 
 
 def test_phase_mismatch_warning():

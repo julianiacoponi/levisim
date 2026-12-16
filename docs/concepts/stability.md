@@ -42,8 +42,8 @@ $$
 
 is identical for $+\gamma_k$ and $-\gamma_k$: an anti-damped mode ($\gamma_k < 0$) produces a
 smooth, finite Lorentzian peak corresponding to the unphysical anti-causal response. `MultiTrap`
-therefore diagonalises $\mathbf A$ at construction and logs a `WARNING` whenever any mode is
-unstable.
+therefore diagonalises $\mathbf A$ at construction and issues a `LevisimWarning` whenever any mode
+is unstable.
 
 ## Two coupled modes and non-reciprocal coupling
 

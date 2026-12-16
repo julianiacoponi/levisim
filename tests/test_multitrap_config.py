@@ -5,7 +5,6 @@ and validation warnings for unknown toy_params keys.
 import numpy as np
 import pytest
 
-from levisim.core.logger import logger
 from levisim.core.units import degrees, kHz, nm
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.multitrap import MultiTrap
@@ -15,14 +14,6 @@ from levisim.physics.tweezer import Tweezer
 
 LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
 ω_RANGE = np.arange(-300, 300, 2.5) * kHz
-
-
-@pytest.fixture
-def captured_warnings():
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    yield captured
-    logger.remove(handler_id)
 
 
 def spectra(mtrap):
@@ -88,10 +79,10 @@ def test_bad_override_raises_value_error(kwargs, match):
         MultiTrap(Cartesian_axes_per_trap=1, **kwargs)
 
 
-def test_overrides_with_toy_params_log_a_warning(captured_warnings):
+def test_overrides_with_toy_params_warn(levisim_warnings):
     toy_params = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100*kHz}, gjn_dict={'x1': -10*kHz})
     MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy_params, φn_dict={1: 0.0})
-    assert any('ignored with toy_params' in message for message in captured_warnings)
+    assert any('ignored with toy_params' in message for message in levisim_warnings)
 
 
 def _build_toy(toy_params):
@@ -106,16 +97,16 @@ def _build_toy(toy_params):
     'FORTRAN_toy_params', 'OFF_NODE_toy_params_pairs', 'OFF_NODE_toy_params_equal_spacing',
     'OFF_NODE_toy_params_equal_spacing_simple', 'PHASE_EQUAL_toy_params', 'PHASE_DEPENDENT_toy_params',
 ])
-def test_shelf_toy_params_use_every_key(name, captured_warnings):
+def test_shelf_toy_params_use_every_key(name, levisim_warnings):
     mtrap = _build_toy(getattr(shelf, name))
     assert mtrap.warn_about_unknown_toy_parameters(getattr(shelf, name)) == []
-    assert not [w for w in captured_warnings if 'toy_params keys' in w]
+    assert not [w for w in levisim_warnings if 'toy_params keys' in w]
 
 
-def test_renamed_and_misspelt_keys_are_reported(captured_warnings):
+def test_renamed_and_misspelt_keys_are_reported(levisim_warnings):
     toy_params = dict(shelf.PHASE_EQUAL_toy_params, φ2=0.5, gs=[1, 2], Ω_gap=3*kHz)
     _build_toy(toy_params)
-    messages = [w for w in captured_warnings if 'toy_params keys' in w]
+    messages = [w for w in levisim_warnings if 'toy_params keys' in w]
     assert len(messages) == 1
     for key in ('φ2', 'gs', 'Ω_gap'):
         assert repr(key) in messages[0]

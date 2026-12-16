@@ -38,6 +38,7 @@ import numpy as np
 from scipy.special import ellipe, ellipk
 
 from levisim.core.constants import μ0, π
+from levisim.core.utils import StateVersioned
 
 __all__ = [
     'CallableField',
@@ -95,7 +96,7 @@ def _rotation_to_axis(axis):
     return np.eye(3) + vx + vx @ vx * ((1 - c) / s**2)
 
 
-class MagneticFieldSource:
+class MagneticFieldSource(StateVersioned):
     """
     Base class of the static magnetic field sources (see the module docstring)
 
@@ -662,6 +663,8 @@ class FieldSum(MagneticFieldSource):
 
     - sources: a list of `MagneticFieldSource`
     """
+
+    _state_children = ('sources',)
 
     def __init__(self, sources):
         super().__init__()

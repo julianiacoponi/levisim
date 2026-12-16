@@ -8,6 +8,7 @@ import pytest
 
 from levisim.core.constants import ħ, ε0, π
 from levisim.core.units import mbar, mW, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_matrices
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import Bead, Gas, OpticalBinding, Spheroid, Trap, Tweezer
@@ -287,17 +288,11 @@ def test_zero_far_field_along_the_polarisation():
 
 
 def test_mismatched_wavelengths_do_not_bind():
-    from levisim.core.logger import logger
-    messages = []
-    handler = logger.add(lambda m: messages.append(m.record['message']), level='WARNING', format='{message}')
-    try:
-        traps = pair(3*μm, λ2=976*nm)
+    traps = pair(3*μm, λ2=976*nm)
+    with pytest.warns(LevisimWarning, match='different wavelengths'):
         F = OpticalBinding(traps=traps).forces(*at_foci(traps))
         K = OpticalBinding(traps=traps).stiffness_blocks(*at_foci(traps))
-    finally:
-        logger.remove(handler)
     assert np.all(F == 0) and np.all(K == 0)
-    assert any('different wavelengths' in message for message in messages)
 
 
 def test_momentum_balance_of_two_radiating_dipoles():

@@ -11,6 +11,7 @@ import pytest
 
 from levisim.core.constants import π, ħ
 from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import mode_index, steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
@@ -78,15 +79,9 @@ def test_off_by_default_with_toy_parameters():
 
 
 def test_default_is_left_out_with_a_warning_without_damping_but_explicit_true_raises():
-    from loguru import logger
-    messages = []
-    sink = logger.add(messages.append, level='WARNING', format='{message}')
-    try:
+    with pytest.warns(LevisimWarning, match='photon recoil heating is left out'):
         mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs=dict(P=0.0))
-    finally:
-        logger.remove(sink)
     assert mtrap.photon_recoil is False and mtrap.recoil_heating_rate_dict == {}
-    assert any('photon recoil heating is left out' in message for message in messages), messages
     with pytest.raises(ValueError, match='needs a non-zero damping'):
         MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs=dict(P=0.0), photon_recoil=True)
 

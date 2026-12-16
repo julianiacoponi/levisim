@@ -75,12 +75,15 @@ there (fourth-order central differences of the closed-form forces, per term), an
 advances exactly.
 """
 
+import warnings
+
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 from scipy.sparse import csr_matrix
 
 from levisim.core.constants import kB, ħ
 from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.physics.coherent_scattering import (
     cavity_mode_polarisability,
@@ -210,9 +213,10 @@ class NonlinearCavityModel:
         for n, trap in enumerate(self.traps):
             index = trap.trap_index
             if trap.override_Ω_dict:
-                logger.warning(
-                    'trap {} has measured frequencies (override_Ω_dict): the nonlinear model integrates its force'
-                    " elements, whose curvature need not match them, so its Jacobian differs from MultiTrap's", index,
+                warnings.warn(
+                    f'trap {index} has measured frequencies (override_Ω_dict): the nonlinear model integrates its force'
+                    " elements, whose curvature need not match them, so its Jacobian differs from MultiTrap's",
+                    LevisimWarning, stacklevel=2,
                 )
             m = trap.bead.m
             for a, axis in enumerate('xyz'):

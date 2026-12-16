@@ -16,11 +16,13 @@ References:
   (Lifshitz theory & proximity-force approximation).
 """
 
+import warnings
+
 import numpy as np
 from scipy.integrate import quad
 
 from levisim.core.constants import G as G_newton, c, ħ, ε0, π
-from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.interactions.base import PairInteraction, particle_radius
 
 __all__ = [
@@ -183,7 +185,7 @@ class Casimir(PowerLawPairInteraction):
       Casimir-Polder energy ≈ 3× larger, so pass it explicitly for a quantitative estimate.
     - ideal_mirrors [False]: proximity_force only, use η = 1 (perfectly reflecting surfaces, an
       upper bound)
-    - validity_warning_ratio [3.0]: a WARNING is logged once if 'casimir_polder' is evaluated at
+    - validity_warning_ratio [3.0]: a LevisimWarning is issued once if 'casimir_polder' is evaluated at
       r < ratio·(R_j + R_k), or 'proximity_force' at a gap d > min(R_j, R_k)/ratio; 0 switches the
       warning off
     """
@@ -253,4 +255,4 @@ class Casimir(PowerLawPairInteraction):
         else:
             return
         self._warned = True
-        logger.warning('Casimir(model={!r}): {} (logged once per instance)', self.model, message)
+        warnings.warn(f'Casimir(model={self.model!r}): {message} (warned once per instance)', LevisimWarning, stacklevel=3)
