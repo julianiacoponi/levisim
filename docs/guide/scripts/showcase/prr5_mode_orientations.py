@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import quiet_console, COLOURS, colormap_to_plotly, plotly_layout, rgb_hex, save, setup_matplotlib  # noqa: E402
+from common import quiet_console, COLOURS, colormap_to_plotly, panel_colorbar, plotly_layout, rgb_hex, save, setup_matplotlib, stacked_panels  # noqa: E402
 
 from levisim.core.units import kHz  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
@@ -146,10 +146,8 @@ def static_figure(data):
 def interactive_figure(data):
     import matplotlib
     import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
     cmap = matplotlib.colormaps['plasma']
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.45, 0.55], horizontal_spacing=0.1,
-                        subplot_titles=('S<sub>xy</sub>(ω), node to antinode', 'rotation of the x mode (°)'))
+    fig = stacked_panels(row_heights=[0.45, 0.55])
     f = data['ω_range'] / kHz
     n = len(data['Φ_curves'])
     for k, (Φ, S) in enumerate(zip(data['Φ_curves'], data['S_xy'])):
@@ -160,16 +158,18 @@ def interactive_figure(data):
             visible=True if k in (0, n // 2, n - 1) else 'legendonly'), row=1, col=1)
     fig.add_trace(go.Heatmap(
         x=data['Φ_map'] / np.pi, y=data['Δ_map'] / kHz, z=data['rotation'], zmin=-8, zmax=8, zmid=0,
-        colorscale=colormap_to_plotly('RdBu_r'), colorbar=dict(title='°', x=1.01),
-        hovertemplate='Φ = %{x:.3f}π<br>Δ/2π = %{y:.0f} kHz<br>rotation = %{z:.2f}°<extra></extra>', showlegend=False), row=1, col=2)
+        colorscale=colormap_to_plotly('RdBu_r'), colorbar=panel_colorbar(fig, 'rotation of the x mode (°)', row=2),
+        hovertemplate='Φ = %{x:.3f}π<br>Δ/2π = %{y:.0f} kHz<br>rotation = %{z:.2f}°<extra></extra>', showlegend=False), row=2, col=1)
     fig.add_trace(go.Contour(
         x=data['Φ_map'] / np.pi, y=data['Δ_map'] / kHz, z=data['rotation'], contours=dict(start=0, end=0, size=1, coloring='none'),
-        line=dict(color='black', width=3), showscale=False, hoverinfo='skip', name='cancellation point'), row=1, col=2)
+        line=dict(color='black', width=3), showscale=False, hoverinfo='skip', showlegend=False), row=2, col=1)
     fig.update_xaxes(title_text='ω/2π (kHz)', row=1, col=1)
     fig.update_yaxes(title_text='Re S<sub>xy</sub>, scaled to its largest |S<sub>xy</sub>|', row=1, col=1)
-    fig.update_xaxes(title_text='trap position Φ/π (antinode 0, node 0.5)', row=1, col=2)
-    fig.update_yaxes(title_text='Δ/2π (kHz)', row=1, col=2)
-    return plotly_layout(fig, height=500)
+    fig.update_xaxes(title_text='trap position Φ/π (antinode 0, node 0.5)', row=2, col=1)
+    fig.update_yaxes(title_text='Δ/2π (kHz)', row=2, col=1)
+    fig.add_annotation(text='black line: the cancellation point', xref='x2 domain', yref='y2 domain', x=0.02, y=0.03,
+                       xanchor='left', yanchor='bottom', showarrow=False, font=dict(size=12), bgcolor='rgba(255,255,255,0.7)')
+    return plotly_layout(fig, height=860, legend_title='S<sub>xy</sub>(ω) at trap position ')
 
 
 if __name__ == '__main__':

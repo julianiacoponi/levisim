@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import quiet_console, COLOURS, colormap_to_plotly, plotly_layout, rgb_hex, save, setup_matplotlib  # noqa: E402
+from common import quiet_console, COLOURS, colormap_to_plotly, panel_colorbar, plotly_layout, rgb_hex, save, setup_matplotlib, stacked_panels  # noqa: E402
 
 from levisim.core.units import kHz  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
@@ -120,15 +120,14 @@ def static_figure(data):
 def interactive_figure(data):
     import matplotlib
     import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.58, 0.42], horizontal_spacing=0.09)
+    fig = stacked_panels(row_heights=[0.5, 0.5])
     f = data['ω_range'] / kHz
     viridis = matplotlib.colormaps['viridis']
     bare = data['bare'] / kHz
     for k, Ω in enumerate(bare):
         fig.add_trace(go.Scatter(x=[Ω, Ω], y=[2e3, 8e3], mode='lines', line=dict(color=rgb_hex(viridis(0.05 + 0.85 * k / (len(bare) - 1))), width=3),
                                  showlegend=False, hovertemplate=f'bare Ω/2π = {Ω:.2f} kHz<extra></extra>'), row=1, col=1)
-    fig.add_trace(go.Scatter(x=f, y=data['S_het'], name='heterodyne, N = 8', line=dict(color=COLOURS['blue'], width=1.5),
+    fig.add_trace(go.Scatter(x=f, y=data['S_het'], name='heterodyne, N = 8', showlegend=False, line=dict(color=COLOURS['blue'], width=1.5),
                              fill='tozeroy', fillcolor='rgba(31,79,180,0.2)',
                              hovertemplate='ω/2π = %{x:.2f} kHz<br>S = %{y:.3g} photons/Hz<extra></extra>'), row=1, col=1)
     for N, modes in data['modes'].items():
@@ -136,13 +135,13 @@ def interactive_figure(data):
             x=np.full(len(modes), N), y=modes[:, 0], mode='markers', showlegend=False,
             marker=dict(color=np.log10(modes[:, 1]), cmin=np.log10(0.3), cmax=2, colorscale=colormap_to_plotly('magma_r'),
                         size=7 + 1.5 * np.sqrt(modes[:, 1]), line=dict(color='black', width=0.5),
-                        colorbar=dict(title='Γ/2π (kHz)', tickvals=[0, 1, 2], ticktext=['1', '10', '100']) if N == max(data['modes']) else None),
-            customdata=modes[:, 1], hovertemplate=f'N = {N}<br>' + 'Ω/2π = %{y:.2f} kHz<br>Γ/2π = %{customdata:.3f} kHz<extra></extra>'), row=1, col=2)
-    fig.update_yaxes(type='log', title_text='heterodyne PSD (photons/Hz)', range=[np.log10(0.3), 4], row=1, col=1)
+                        colorbar=panel_colorbar(fig, 'linewidth Γ/2π (kHz)', row=2, tickvals=[0, 1, 2], ticktext=['1', '10', '100']) if N == max(data['modes']) else None),
+            customdata=modes[:, 1], hovertemplate=f'N = {N}<br>' + 'Ω/2π = %{y:.2f} kHz<br>Γ/2π = %{customdata:.3f} kHz<extra></extra>'), row=2, col=1)
+    fig.update_yaxes(type='log', title_text='heterodyne PSD, N = 8 (photons/Hz)', range=[np.log10(0.3), 4], row=1, col=1)
     fig.update_xaxes(title_text='ω/2π (kHz)', range=[f[0], f[-1]], row=1, col=1)
-    fig.update_xaxes(title_text='number of particles N', dtick=1, row=1, col=2)
-    fig.update_yaxes(title_text='mechanical eigenfrequency/2π (kHz)', row=1, col=2)
-    return plotly_layout(fig, height=480)
+    fig.update_xaxes(title_text='number of particles N', dtick=1, row=2, col=1)
+    fig.update_yaxes(title_text='mode frequency/2π (kHz)', row=2, col=1)
+    return plotly_layout(fig, height=820)
 
 
 if __name__ == '__main__':

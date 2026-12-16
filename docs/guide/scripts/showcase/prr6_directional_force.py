@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import quiet_console, COLOURS, plotly_layout, save, setup_matplotlib  # noqa: E402
+from common import quiet_console, COLOURS, plotly_layout, save, setup_matplotlib, stacked_panels  # noqa: E402
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate  # noqa: E402
 from levisim.core.units import degrees, kHz, μs  # noqa: E402
@@ -100,8 +100,7 @@ def static_figure(data):
 
 def interactive_figure(data):
     import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
-    fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.06, row_heights=[0.55, 0.45])
+    fig = stacked_panels(row_heights=[0.55, 0.45], shared_xaxes=True)
     ft = data['f_theory'] / 1e3
     for ij, label in (('xx', 'S<sub>xx</sub>'), ('yy', 'S<sub>yy</sub>')):
         fig.add_trace(go.Scatter(x=ft, y=data['thermal'][ij], name=f'{label}, thermal only', line=dict(color=COLOURS['blue'], width=1, dash='dot'),
@@ -122,7 +121,7 @@ def interactive_figure(data):
     fig.update_yaxes(type='log', title_text='PSD (m²/Hz)', range=[np.log10(3e-25), np.log10(3e-20)], row=1, col=1)
     fig.update_yaxes(title_text='C<sub>xy</sub> (m²/Hz)', row=2, col=1)
     fig.update_xaxes(title_text='frequency (kHz)', range=[ft[0], ft[-1]], row=2, col=1)
-    return plotly_layout(fig, height=650)
+    return plotly_layout(fig, height=760)
 
 
 if __name__ == '__main__':
