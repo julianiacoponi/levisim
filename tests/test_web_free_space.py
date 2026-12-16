@@ -343,9 +343,7 @@ for (const power of [485, 560]) {
 }
 console.log(JSON.stringify(out));
 """, encoding='utf-8')
-    res = subprocess.run(['node', 'check.js'], cwd=tmp_path, capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-    out = json.loads(res.stdout)
+    out = json.loads(run_node('check.js', cwd=tmp_path).stdout)
     assert out['560']['fx_kHz'] > 159.2
     for power in ('485', '560'):
         assert out[power]['finite'] and out[power]['len'] == 400

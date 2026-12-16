@@ -593,7 +593,7 @@ console.log(JSON.stringify(out));
 def test_every_preset_shows_the_regime_of_its_label(lab):
     """Each preset of each lab, evaluated by the lab's own physics module, is in the regime its label
     claims (stable/unstable, trapped/lost, levitated, E_N > 0, Mathieu q)."""
-    telemetry = _node(_presets_script(lab))
+    telemetry = node_json(_presets_script(lab))
     assert set(telemetry) == set(PRESET_REGIMES[lab]), 'a preset was added or removed: state its regime here'
     wrong = [key for key, holds in PRESET_REGIMES[lab].items() if not holds(telemetry[key])]
     assert not wrong, {key: telemetry[key] for key in wrong}
