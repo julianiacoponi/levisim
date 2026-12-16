@@ -164,7 +164,7 @@ air_temperature = Parameter(
     unit_symbol=' K',
     unit_string='(K)',
     default_value=300*K,
-    axis_range=np.logspace(3e-1, 3e2, 3 + 1),
+    axis_range=np.geomspace(0.3, 300, 3 + 1),
     format_specifier='.1f',
 )
 homodyne_angle = Parameter(

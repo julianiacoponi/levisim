@@ -18,37 +18,54 @@ from levisim.core.units import degrees, kHz
 REPO = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO / 'docs' / 'guide' / 'scripts' / 'showcase'
 
+requires_showcase = pytest.mark.skipif(not (REPO / 'docs' / 'showcase.md').is_file(), reason='docs/showcase.md not present (e.g. sdist/wheel run)')
+requires_scripts = pytest.mark.skipif(not SCRIPTS.is_dir(), reason='docs/guide/scripts/showcase not present')
+
 
 SHOWCASE_DOC = REPO / 'docs' / 'showcase.md'
 
 
 def readme_showcase_snippets():
     if not SHOWCASE_DOC.is_file():
-        return []
+        pytest.skip('docs/showcase.md not present')
     text = SHOWCASE_DOC.read_text(encoding='utf-8')
+    if '<!-- SHOWCASE-START -->' not in text or '<!-- SHOWCASE-END -->' not in text:
+        pytest.skip('docs/showcase.md does not contain SHOWCASE-START/END markers')
     section = text.split('<!-- SHOWCASE-START -->')[1].split('<!-- SHOWCASE-END -->')[0]
     return re.findall(r'```python\n(.*?)\n```', section, re.S)
 
 
-SNIPPETS = readme_showcase_snippets()
+@pytest.fixture(scope='module')
+def showcase_snippets():
+    return readme_showcase_snippets()
 
 
-def test_the_readme_has_one_snippet_per_example():
-    assert len(SNIPPETS) == 4
+@requires_showcase
+def test_the_readme_has_one_snippet_per_example(showcase_snippets):
+    assert len(showcase_snippets) == 4
 
 
+@requires_showcase
 @pytest.mark.parametrize(
-    'snippet',
-    [pytest.param(s, marks=pytest.mark.slow) if 'Simulation(' in s else s for s in SNIPPETS],
-    ids=['prr5', 'prr6', 'prr8', 'stability'][:len(SNIPPETS)],
+    'index',
+    [
+        pytest.param(0, id='prr5'),
+        pytest.param(1, id='prr6', marks=pytest.mark.slow),
+        pytest.param(2, id='prr8'),
+        pytest.param(3, id='stability'),
+    ],
 )
-def test_readme_showcase_snippet_runs(snippet):
+def test_readme_showcase_snippet_runs(showcase_snippets, index):
+    snippet = showcase_snippets[index]
     namespace = {}
     exec(compile(snippet, 'docs/showcase.md', 'exec'), namespace)
 
 
 def load(name):
-    spec = importlib.util.spec_from_file_location(f'showcase_{name}', SCRIPTS / f'{name}.py')
+    script = SCRIPTS / f'{name}.py'
+    if not script.is_file():
+        pytest.skip(f'{script} not present')
+    spec = importlib.util.spec_from_file_location(f'showcase_{name}', script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

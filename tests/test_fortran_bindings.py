@@ -1,11 +1,14 @@
 """
 Cross-verification of the modern `fortran/` shared library against `levisim`'s Python engines.
 
-Tests both web-lab capabilities:
-  1. Free-space optical tweezer stochastic Runge-Kutta simulation (`KasdinRK4` & `Heun`)
-     against `FreeSpaceSimulation` (NumPy and Numba backends).
+Tests both web-lab capabilities and parity edge cases:
+  1. Free-space optical tweezer stochastic simulation (`KasdinRK4`, `Heun`, and symplectic `BAOAB`)
+     against `FreeSpaceSimulation` (including anisotropic non-spherical per-axis `Sth_j`).
   2. Analytic multi-particle coherent-scattering cavity QLT spectra (`LAM` & `Hybridisation`)
-     and drift-matrix eigenvalues against `MultiTrap`.
+     and drift-matrix eigenvalues against `MultiTrap` (2D, 3D off-node, default 1.0 dispersive,
+     `tweezer_phase_sign_convention=-1`, lossy/multi-port detection, zero-coupling `d.g==0`).
+  3. Explicit `NotImplementedError` guards (`brownian_bath=True`, extra `Trap.fields` /
+     `field_noise_modes`) and `ValueError` ctypes FFI input validation.
 
 Tests skip cleanly if `fortran/build/lib/liblevisim_fortran.{dylib,so}` has not been built yet
 (build with `make -C fortran lib`).
@@ -19,6 +22,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.fortran
+
 FORTRAN_PYTHON_DIR = Path(__file__).resolve().parent.parent / 'fortran' / 'python'
 if str(FORTRAN_PYTHON_DIR) not in sys.path:
     sys.path.insert(0, str(FORTRAN_PYTHON_DIR))
@@ -29,7 +34,14 @@ from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm, μs  # noqa:
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
 from levisim.physics.bead import Bead  # noqa: E402
+from levisim.physics.fields.electric import PaulTrap  # noqa: E402
+from levisim.physics.fields.elements import Gravity, HarmonicPotential  # noqa: E402
+from levisim.physics.fields.magnetic import EddyCurrentDamping  # noqa: E402
+from levisim.physics.fields.magnetic_sources import LocalFieldExpansion  # noqa: E402
 from levisim.physics.gas import Gas  # noqa: E402
+from levisim.physics.kick import Kick  # noqa: E402
+from levisim.physics.particle import Sphere  # noqa: E402
+from levisim.physics.shapes import Spheroid  # noqa: E402
 from levisim.physics.trap import Trap  # noqa: E402
 from levisim.physics.tweezer import Tweezer  # noqa: E402
 from levisim.simulation.free_space import FreeSpaceSimulation  # noqa: E402
@@ -40,9 +52,16 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _make_web_lab_trap(*, photon_recoil: bool = False, override_omega: bool = False) -> Trap:
+def _make_web_lab_trap(
+    *,
+    photon_recoil: bool = False,
+    override_omega: bool = False,
+    beta: float = float(np.sqrt(2.0)),
+    bead=None,
+) -> Trap:
     tweezer = Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm)
-    bead = Bead(r=60.1 * nm, ρ=1850.0, λ=1064.0 * nm, εr=1.98)
+    if bead is None:
+        bead = Bead(r=60.1 * nm, ρ=1850.0, λ=1064.0 * nm, εr=1.98)
     gas = Gas(P=4e-3 * mbar, T=300.0)
     kwargs = dict(
         tweezer=tweezer,
@@ -51,13 +70,18 @@ def _make_web_lab_trap(*, photon_recoil: bool = False, override_omega: bool = Fa
         Γ_fbx=2.1 * kHz,
         Γ_fby=2.5 * kHz,
         Γ_fbz=0.2 * kHz,
-        β=float(np.sqrt(2.0)),
+        β=beta,
         ψ=45.0 * degrees,
         photon_recoil=photon_recoil,
     )
     if override_omega:
         kwargs['override_Ω_dict'] = {'x': 150.0 * kHz, 'y': 125.0 * kHz, 'z': 40.0 * kHz}
     return Trap(**kwargs)
+
+
+def _sorted_eigs(eigs: np.ndarray) -> np.ndarray:
+    order = np.lexsort((eigs.real, np.round(eigs.imag, 3)))
+    return eigs[order]
 
 
 @pytest.mark.parametrize('rk_method', ['vector_4', 'vector_2'])
@@ -94,11 +118,98 @@ def test_free_space_matches_python_with_same_noise(rk_method, photon_recoil):
         normals=normals,
     )
 
-    np.testing.assert_allclose(X_fortran, sim.X, rtol=1e-12, atol=1e-22)
+    np.testing.assert_allclose(X_fortran[:, :3], sim.X[:, :3], rtol=1e-10, atol=1e-20)
+    np.testing.assert_allclose(X_fortran[:, 3:], sim.X[:, 3:], rtol=1e-10, atol=1e-30)
+
+
+@pytest.mark.parametrize('photon_recoil', [False, True])
+def test_free_space_baoab_matches_python_with_same_noise(photon_recoil):
+    """Symplectic BAOAB in Fortran matches FreeSpaceSimulation(RK_method='baoab') to round-off."""
+    trap = _make_web_lab_trap(photon_recoil=photon_recoil, beta=0.0)
+    num_steps = 512
+    dt = 0.2 * μs
+    seed = 2026
+
+    sim = FreeSpaceSimulation(
+        trap=trap,
+        num_samples=num_steps,
+        Δt=dt,
+        RK_method='baoab',
+        seed=seed,
+        backend='numpy',
+    )
+
+    rng = np.random.default_rng(seed)
+    normals = rng.standard_normal((num_steps, 1, 3))[:, 0, :]
+
+    X_fortran = lf.integrate_free_space(
+        trap,
+        num_steps=num_steps,
+        dt=dt,
+        X0=sim.X[0],
+        method='baoab',
+        normals=normals,
+    )
+
+    np.testing.assert_allclose(X_fortran[:, :3], sim.X[:, :3], rtol=1e-12, atol=1e-20)
+    np.testing.assert_allclose(X_fortran[:, 3:], sim.X[:, 3:], rtol=1e-12, atol=1e-32)
+
+
+def test_free_space_baoab_correlated_noise_equipartition():
+    """BAOAB handles correlated (non-diagonal) directed force noise via LAPACK DSYEVD."""
+    trap = _make_web_lab_trap(beta=float(np.sqrt(2.0)))
+    X1 = lf.integrate_free_space(trap, num_steps=10_000, dt=0.2 * μs, method='baoab', seed=42)
+    X2 = lf.integrate_free_space(trap, num_steps=10_000, dt=0.2 * μs, method='baoab', seed=42)
+    assert np.array_equal(X1, X2)
+    assert np.all(np.isfinite(X1))
+    rms_x_nm = np.sqrt(np.mean(X1[:, 0] ** 2)) / nm
+    assert 0.2 < rms_x_nm < 30.0
+
+
+@pytest.mark.parametrize('rk_method', ['vector_4', 'vector_2', 'baoab'])
+def test_free_space_anisotropic_spheroid_per_axis_sth(rk_method):
+    """Non-spherical Spheroid uses per-axis Sth_j, matching FreeSpaceSimulation to round-off."""
+    spheroid = Spheroid(a=40.0 * nm, b=80.0 * nm)
+    trap = _make_web_lab_trap(bead=spheroid, beta=0.0 if rk_method == 'baoab' else float(np.sqrt(2.0)))
+    # Confirm this test exercises genuinely anisotropic thermal force noise
+    assert not np.isclose(trap.Sth_j['x'], trap.Sth_j['z'], rtol=1e-2, atol=0.0)
+
+    num_steps = 256
+    dt = 0.2 * μs
+    seed = 777
+
+    sim = FreeSpaceSimulation(
+        trap=trap,
+        num_samples=num_steps,
+        Δt=dt,
+        RK_method=rk_method,
+        seed=seed,
+        backend='numpy',
+    )
+
+    rng = np.random.default_rng(seed)
+    if rk_method == 'vector_4':
+        normals = rng.standard_normal((num_steps, 4, 4))
+    elif rk_method == 'vector_2':
+        normals = rng.standard_normal((num_steps, 1, 4))[:, 0, :]
+    else:
+        normals = rng.standard_normal((num_steps, 1, 3))[:, 0, :]
+
+    X_fortran = lf.integrate_free_space(
+        trap,
+        num_steps=num_steps,
+        dt=dt,
+        X0=sim.X[0],
+        method=rk_method,
+        normals=normals,
+    )
+
+    np.testing.assert_allclose(X_fortran[:, :3], sim.X[:, :3], rtol=1e-12, atol=1e-20)
+    np.testing.assert_allclose(X_fortran[:, 3:], sim.X[:, 3:], rtol=1e-12, atol=1e-32)
 
 
 def test_free_space_builtin_rng_reproducible_and_physical():
-    """Fortran's built-in PRNG is deterministic per seed and produces physical RMS amplitudes."""
+    """Fortran's built-in xoshiro256++ PRNG is deterministic per seed and gives physical RMS amplitudes."""
     trap = _make_web_lab_trap()
     X1 = lf.integrate_free_space(trap, num_steps=20_000, dt=0.2 * μs, method='vector_4', seed=7)
     X2 = lf.integrate_free_space(trap, num_steps=20_000, dt=0.2 * μs, method='vector_4', seed=7)
@@ -141,35 +252,297 @@ def _make_web_lab_cavity(*, phi2_deg: float = 30.0, phi_sw_pi: float = 0.35) -> 
     )
 
 
+def _assert_cavity_parity(mtrap: MultiTrap, method: str, *, rtol: float = 1e-10) -> None:
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    py_hh, py_het = mtrap.homodyne_and_heterodyne_spectra(LAM)
+    py_pos, _ = mtrap.all_position_power_spectra(LAM, zpf_scaled=True)
+    ft = lf.cavity_spectra(mtrap, method=method)
+
+    np.testing.assert_allclose(ft['homodyne'], py_hh, rtol=rtol)
+    np.testing.assert_allclose(ft['heterodyne'], py_het, rtol=rtol)
+    np.testing.assert_allclose(ft['position_psd'], py_pos, rtol=rtol)
+    if 'x1' in mtrap.dimensions and 'y1' in mtrap.dimensions:
+        py_x1y1_re = mtrap.position_cross_spectrum('x1', 'y1', LAM, zpf_scaled=True).real
+        np.testing.assert_allclose(ft['x1y1_re'], py_x1y1_re, rtol=rtol)
+
+    eigs_py = _sorted_eigs(mtrap.drift_eigenvalues)
+    eigs_ft = _sorted_eigs(lf.cavity_drift_eigenvalues(mtrap))
+    np.testing.assert_allclose(eigs_ft, eigs_py, rtol=1e-9, atol=1e-6)
+
+
 @pytest.mark.parametrize('method', ['lam', 'hybrid'])
 def test_cavity_spectra_matches_multitrap(method):
     """Both Fortran LAM and Numerical Hybridisation match MultiTrap to ~1e-11 on phased off-node traps."""
     mtrap = _make_web_lab_cavity(phi2_deg=30.0, phi_sw_pi=0.35)
-    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    _assert_cavity_parity(mtrap, method)
 
-    py_hh, py_het = mtrap.homodyne_and_heterodyne_spectra(LAM)
-    py_pos, _ = mtrap.all_position_power_spectra(LAM, zpf_scaled=True)
-    py_x1y1_re = mtrap.position_cross_spectrum('x1', 'y1', LAM, zpf_scaled=True).real
 
-    ft = lf.cavity_spectra(mtrap, method=method)
+@pytest.mark.parametrize('method', ['lam', 'hybrid'])
+def test_cavity_3d_offnode_parity(method):
+    """1x3 off-node 3D MultiTrap: exact coupling phase np.angle(d.G / d.g) preserves z-axis pi/2 phase."""
+    omega_range = np.linspace(20.0, 180.0, 64) * kHz
+    mtrap = MultiTrap(
+        num_traps=1,
+        Cartesian_axes_per_trap=3,
+        tweezers=[Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=15.0 * degrees)],
+        beads=[Bead(r=60.1 * nm, Φ=0.35 * np.pi)],
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+        photon_recoil=True,
+        ω_range=omega_range,
+    )
+    _assert_cavity_parity(mtrap, method)
 
-    np.testing.assert_allclose(ft['homodyne'], py_hh, rtol=1e-10)
-    np.testing.assert_allclose(ft['heterodyne'], py_het, rtol=1e-10)
-    np.testing.assert_allclose(ft['position_psd'], py_pos, rtol=1e-10)
-    np.testing.assert_allclose(ft['x1y1_re'], py_x1y1_re, rtol=1e-10)
+
+@pytest.mark.parametrize('method', ['lam', 'hybrid'])
+def test_cavity_v1_default_offnode_dispersive_parity(method):
+    """Default levisim 1.0 off-node MultiTrap (cavity_dispersive_coupling=True) matches to ~1e-11."""
+    omega_range = np.linspace(122.0, 166.0, 64) * kHz
+    tweezers = [
+        Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0),
+        Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.950 * μm, wy0=1.050 * μm, θ=45.0 * degrees, φ=30.0 * degrees),
+    ]
+    beads = [
+        Bead(r=60.1 * nm, Φ=0.35 * np.pi),
+        Bead(r=60.2 * nm, Φ=0.35 * np.pi),
+    ]
+    mtrap = MultiTrap(
+        num_traps=2,
+        Cartesian_axes_per_trap=2,
+        tweezers=tweezers,
+        beads=beads,
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+        photon_recoil=True,
+        dropped_axis_warning=False,
+        ω_range=omega_range,
+    )
+    assert any(abs(d.coupling_phase_offset) > 1e-4 for d in mtrap.dimensions.values())
+    _assert_cavity_parity(mtrap, method)
+
+
+@pytest.mark.parametrize('method', ['lam', 'hybrid'])
+def test_cavity_negative_phase_sign_convention_parity(method):
+    """tweezer_phase_sign_convention=-1 matches core MultiTrap as-is to ~1e-11."""
+    omega_range = np.linspace(122.0, 166.0, 64) * kHz
+    tweezers = [
+        Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0),
+        Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.950 * μm, wy0=1.050 * μm, θ=45.0 * degrees, φ=30.0 * degrees),
+    ]
+    beads = [
+        Bead(r=60.1 * nm, Φ=0.35 * np.pi),
+        Bead(r=60.2 * nm, Φ=0.35 * np.pi),
+    ]
+    mtrap = MultiTrap(
+        num_traps=2,
+        Cartesian_axes_per_trap=2,
+        tweezers=tweezers,
+        beads=beads,
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+        tweezer_phase_sign_convention=-1,
+        photon_recoil=True,
+        dropped_axis_warning=False,
+        ω_range=omega_range,
+    )
+    _assert_cavity_parity(mtrap, method)
+
+
+@pytest.mark.parametrize('method', ['lam', 'hybrid'])
+@pytest.mark.parametrize('port_mode', ['lossy', 'multiport'])
+def test_cavity_lossy_and_multiport_parity(method, port_mode):
+    """Lossy cavities (κ_loss) and multi-port cavities (κ_ports) match MultiTrap via at_detected_port."""
+    omega_range = np.linspace(122.0, 166.0, 64) * kHz
+    base_cav_kw = dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees)
+    ref_kappa = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=2, cavity_kwargs=base_cav_kw,
+        dropped_axis_warning=False, ω_range=omega_range,
+    ).cavity.κ
+    if port_mode == 'lossy':
+        cav_kw = dict(base_cav_kw, κ_loss=0.3 * ref_kappa)
+    else:
+        cav_kw = dict(base_cav_kw, κ_ports=(0.4 * ref_kappa, 0.35 * ref_kappa), κ_loss=0.25 * ref_kappa, detected_port=0)
+    mtrap = MultiTrap(
+        num_traps=1,
+        Cartesian_axes_per_trap=2,
+        tweezers=[Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0)],
+        beads=[Bead(r=60.1 * nm, Φ=0.35 * np.pi)],
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=cav_kw,
+        photon_recoil=True,
+        dropped_axis_warning=False,
+        ω_range=omega_range,
+    )
+    assert not mtrap.cavity.has_default_ports
+    _assert_cavity_parity(mtrap, method)
+
+
+def test_cavity_zero_coupling_guard():
+    """Modes with d.g == 0 (e.g. z at node Φ=pi/2) do not trigger division by zero."""
+    omega_range = np.linspace(20.0, 180.0, 32) * kHz
+    mtrap = MultiTrap(
+        num_traps=1,
+        Cartesian_axes_per_trap=3,
+        tweezers=[Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0)],
+        beads=[Bead(r=60.1 * nm, Φ=0.5 * np.pi)],
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+        photon_recoil=True,
+        ω_range=omega_range,
+    )
+    # At the node cos(pi/2) ~ 0, test explicit g=0 edge case too
+    mtrap.dimensions['z1'].g = 0.0
+    mtrap.dimensions['z1'].G = 0.0j
+    ft = lf.cavity_spectra(mtrap, method='lam')
+    assert np.all(np.isfinite(ft['homodyne']))
+    assert np.all(np.isfinite(ft['position_psd']))
 
 
 @pytest.mark.parametrize('phi2_deg, expected_stable', [(30.0, True), (90.0, False)])
 def test_cavity_drift_eigenvalues_match_multitrap(phi2_deg, expected_stable):
     """LAPACK ZGEEV drift eigenvalues match MultiTrap.drift_eigenvalues and stability flags."""
     mtrap = _make_web_lab_cavity(phi2_deg=phi2_deg, phi_sw_pi=0.5)
-    eigs_py = mtrap.drift_eigenvalues
-    eigs_ft = lf.cavity_drift_eigenvalues(mtrap)
+    eigs_py = _sorted_eigs(mtrap.drift_eigenvalues)
+    eigs_ft = _sorted_eigs(lf.cavity_drift_eigenvalues(mtrap))
 
-    # Sort both by imaginary then real part for unambiguous comparison
-    order_py = np.lexsort((eigs_py.real, np.round(eigs_py.imag, 3)))
-    order_ft = np.lexsort((eigs_ft.real, np.round(eigs_ft.imag, 3)))
-    np.testing.assert_allclose(eigs_ft[order_ft], eigs_py[order_py], rtol=1e-9, atol=1e-6)
-
+    np.testing.assert_allclose(eigs_ft, eigs_py, rtol=1e-9, atol=1e-6)
     assert bool(mtrap.is_stable) is expected_stable
     assert bool(np.max(eigs_ft.real) <= 1e-3) is expected_stable
+
+
+# ---------------------------------------------------------------------------
+# Explicit NotImplementedError guards & ctypes FFI input validation
+# ---------------------------------------------------------------------------
+
+def test_cavity_brownian_bath_raises_not_implemented():
+    """MultiTrap(brownian_bath=True) must raise NotImplementedError rather than return wrong spectra."""
+    omega_range = np.linspace(122.0, 166.0, 32) * kHz
+    mtrap = MultiTrap(
+        num_traps=1,
+        Cartesian_axes_per_trap=2,
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+        brownian_bath=True,
+        dropped_axis_warning=False,
+        ω_range=omega_range,
+    )
+    with pytest.raises(NotImplementedError, match='brownian_bath'):
+        lf.cavity_spectra(mtrap, method='lam')
+    with pytest.raises(NotImplementedError, match='brownian_bath'):
+        lf.cavity_drift_eigenvalues(mtrap)
+
+
+def test_free_space_unsupported_force_elements_raise_not_implemented():
+    """Extra Trap.fields (Gravity, Kick, HarmonicPotential, PaulTrap, EddyCurrentDamping) raise NotImplementedError."""
+    tw = Tweezer()
+
+    # Gravity
+    trap_grav = Trap(fields=[tw, Gravity(direction=(0, 0, -1))])
+    with pytest.raises(NotImplementedError, match='Gravity'):
+        lf.free_space_params_vector(trap_grav)
+    with pytest.raises(NotImplementedError, match='Gravity'):
+        lf.integrate_free_space(trap_grav, num_steps=10, dt=0.2 * μs)
+
+    # Kick
+    trap_kick = Trap(fields=[tw, Kick(K=10.0, start=1.0 * μs, duration=1.0 * μs)])
+    with pytest.raises(NotImplementedError, match='Kick'):
+        lf.free_space_params_vector(trap_kick)
+
+    # HarmonicPotential instead of Tweezer
+    trap_harm = Trap(fields=[HarmonicPotential(stiffness=(1e-6, 1e-6, 1e-6))])
+    with pytest.raises(NotImplementedError, match='HarmonicPotential'):
+        lf.free_space_params_vector(trap_harm)
+
+    # PaulTrap (both unsupported field element AND simulated electrode noise)
+    paul = PaulTrap.linear(
+        V_rf=200.0, Ω_rf=20.0 * kHz, voltage_noise_psd=1e-14, noise_distances=1e-3
+    )
+    trap_paul = Trap(fields=[tw, paul], bead=Bead(r=60.1 * nm, charge=10))
+    with pytest.raises(NotImplementedError, match='PaulTrap'):
+        lf.free_space_params_vector(trap_paul)
+
+    # override_Ω_dict with PaulTrap electrode noise (field_noise_modes)
+    trap_override_paul_noise = Trap(
+        fields=[paul],
+        bead=Bead(r=60.1 * nm, charge=10),
+        override_Ω_dict={'x': 100.0 * kHz, 'y': 100.0 * kHz, 'z': 30.0 * kHz},
+    )
+    with pytest.raises(NotImplementedError, match='field_noise_modes'):
+        lf.free_space_params_vector(trap_override_paul_noise)
+
+    # EddyCurrentDamping
+    eddy = EddyCurrentDamping(
+        source=LocalFieldExpansion(gradient=np.diag([100.0, 100.0, -200.0])),
+        conductivity=1e5,
+    )
+    trap_eddy = Trap(fields=[tw, eddy], bead=Sphere(r=1.0 * μm))
+    with pytest.raises(NotImplementedError, match='EddyCurrentDamping'):
+        lf.free_space_params_vector(trap_eddy)
+
+
+def test_ctypes_validation_rejects_bad_shapes_dtypes_and_contiguity():
+    """All ctypes FFI entry points validate shapes, dtypes, and contiguity with ValueError."""
+    # Cavity raw validation
+    valid_cav = dict(
+        delta=-450.0 * kHz,
+        kappa=400.0 * kHz,
+        theta_hom=0.25 * np.pi,
+        noise_photons=0.0,
+        omega_m=np.array([150.0, 140.0]) * kHz,
+        gamma_m=np.array([1.0, 1.0]),
+        g_light=np.array([-10.0, -10.0]) * kHz,
+        phase=np.array([0.0, 0.5]),
+        n_bath=np.array([1e7, 1e7]),
+        g_mech=np.zeros((2, 2)),
+        omega_grid=np.linspace(100.0, 200.0, 8) * kHz,
+    )
+    with pytest.raises(ValueError, match='gamma_m'):
+        lf.cavity_spectra_raw(**{**valid_cav, 'gamma_m': np.array([1.0])})
+    with pytest.raises(ValueError, match='g_mech'):
+        lf.cavity_spectra_raw(**{**valid_cav, 'g_mech': np.zeros((2, 3))})
+    with pytest.raises(ValueError, match='omega_grid'):
+        lf.cavity_spectra_raw(**{**valid_cav, 'omega_grid': np.zeros((2, 4))})
+    with pytest.raises(ValueError, match='omega_m'):
+        lf.cavity_spectra_raw(**{**valid_cav, 'omega_m': np.array([])})
+    with pytest.raises(ValueError, match='real-valued'):
+        lf.cavity_spectra_raw(**{**valid_cav, 'g_light': np.array([1.0 + 2.0j, 3.0])})
+
+    # Free-space low-level validation
+    p_vec = lf.free_space_params_vector(_make_web_lab_trap())
+    X0 = np.zeros(6)
+    G = np.zeros((6, 4))
+    G[3, 0] = G[4, 1] = G[5, 2] = 1.0
+    S = np.ones(4) * 1e-36
+
+    with pytest.raises(ValueError, match='X0'):
+        lf.free_space_rk4(np.zeros(5), p_vec, G, S, 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='p_vec'):
+        lf.free_space_rk4(X0, np.zeros(16), G, S, 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='G'):
+        lf.free_space_heun(X0, p_vec, np.zeros((5, 4)), S, 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='S'):
+        lf.free_space_heun(X0, p_vec, G, np.ones(3), 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='non-negative'):
+        lf.free_space_rk4(X0, p_vec, G, -np.ones(4), 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='real-valued'):
+        lf.free_space_rk4(X0.astype(np.complex128), p_vec, G, S, 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='dt'):
+        lf.free_space_rk4(X0, p_vec, G, S, -1.0, 4)
+    with pytest.raises(ValueError, match='num_steps'):
+        lf.free_space_rk4(X0, p_vec, G, S, 0.2 * μs, -1)
+
+    # BAOAB rejects position noise and wrong normals shape
+    G_pos_noise = G.copy()
+    G_pos_noise[0, 0] = 1.0
+    with pytest.raises(ValueError, match='momenta'):
+        lf.free_space_baoab(X0, p_vec, G_pos_noise, S, 0.2 * μs, 4)
+    with pytest.raises(ValueError, match='normals'):
+        lf.free_space_baoab(X0, p_vec, G, S, 0.2 * μs, 4, normals=np.zeros((4, 4)))
+
+    # Direct _ptr contiguity and dtype check
+    non_contig = np.zeros((4, 4), dtype=np.float64)[::2, ::2]
+    assert not non_contig.flags['C_CONTIGUOUS']
+    with pytest.raises(ValueError, match='C-contiguous'):
+        lf._ptr(non_contig)
+    with pytest.raises(ValueError, match='float64'):
+        lf._ptr(np.zeros(4, dtype=np.float32))

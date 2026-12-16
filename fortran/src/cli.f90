@@ -2,14 +2,15 @@
 !>
 !> Usage:
 !>   levisim-fortran cavity [pairs|equal|random] [--method lam|hybrid] [--out DIR] [--seed N]
-!>   levisim-fortran free-space [--steps N] [--dt-us DT] [--method rk4|heun] [--seed N]
+!>   levisim-fortran free-space [--steps N] [--dt-us DT] [--method rk4|heun|baoab] [--seed N]
 program levisim_cli
     use, intrinsic :: iso_fortran_env, only: output_unit, error_unit
     use levisim_constants, only: dp, i64, pi, kB, eps0, c_light, m_air, kHz, nm, um, mW, mbar, us
     use levisim_cavity_spectra, only: cavity_system, deallocate_cavity_system, &
                                       compute_lam_spectra, compute_hybridisation_spectra
     use levisim_cavity_presets, only: build_comb_preset
-    use levisim_free_space, only: free_space_params, integrate_kasdin_rk4, integrate_heun
+    use levisim_free_space, only: free_space_params, integrate_kasdin_rk4, &
+                                  integrate_heun, integrate_baoab
     implicit none
 
     integer :: nargs
@@ -42,7 +43,7 @@ contains
         write(output_unit, '(A)') ''
         write(output_unit, '(A)') 'Usage:'
         write(output_unit, '(A)') '  levisim-fortran cavity [pairs|equal|random] [--method lam|hybrid] [--out DIR] [--seed N]'
-        write(output_unit, '(A)') '  levisim-fortran free-space [--steps N] [--dt-us DT] [--method rk4|heun] [--seed N]'
+        write(output_unit, '(A)') '  levisim-fortran free-space [--steps N] [--dt-us DT] [--method rk4|heun|baoab] [--seed N]'
     end subroutine print_usage
 
     subroutine run_cavity_cli(nargs)
@@ -226,8 +227,10 @@ contains
             call integrate_kasdin_rk4(X0, p, 3, G, S, dt, num_steps, seed, X_out)
         else if (trim(method) == 'heun') then
             call integrate_heun(X0, p, 3, G, S, dt, num_steps, seed, X_out)
+        else if (trim(method) == 'baoab') then
+            call integrate_baoab(X0, p, 3, G, S, dt, num_steps, seed, X_out)
         else
-            write(error_unit, '(A,A)') 'Unknown integrator (use rk4 or heun): ', trim(method)
+            write(error_unit, '(A,A)') 'Unknown integrator (use rk4, heun, or baoab): ', trim(method)
             stop 1
         end if
         call cpu_time(t1)

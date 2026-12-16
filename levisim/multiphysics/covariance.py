@@ -24,6 +24,13 @@ their direct couplings and the static shifts, as if the cavity were removed. Ent
 particles is `particle_log_negativity`, for the steady state (`steady_state_covariance`) or along a
 protocol that starts from a product state (`product_state_covariance`, `evolve_covariance`, which
 solves dV/dt = A·V + V·Aᵀ + D exactly between the requested times).
+
+References
+----------
+- A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 5–6 (*Gaussian Operations*, *Diffusive Dynamics*)
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3 (Quantum Brownian motion)
+- C. F. Van Loan, *IEEE Trans. Autom. Control* **23**, 395–404 (1978)
+- V. Giovannetti & D. Vitali, *Phys. Rev. A* **63**, 023812 (2001)
 """
 import numpy as np
 
@@ -56,7 +63,8 @@ def complex_to_quadrature_transform(num_operators):
     """
     Matrix T with u = T @ c, from levisim's operator ordering c = (a, a†, b_x1, b_x1†, ...)
     """
-    assert num_operators % 2 == 0, f'{num_operators=} should be even (operators come in pairs)'
+    if num_operators % 2 != 0:
+        raise ValueError(f'{num_operators=} should be even (operators come in pairs)')
     return np.kron(np.eye(num_operators // 2), _PAIR_TO_QUADRATURES)
 
 
@@ -68,7 +76,8 @@ def quadrature_drift_matrix(complex_drift_matrix):
     T = complex_to_quadrature_transform(A.shape[0])
     A_quadratures = T @ A @ np.linalg.inv(T)
     scale = max(1.0, np.abs(A_quadratures).max())
-    assert np.abs(A_quadratures.imag).max() <= 1e-9 * scale, 'drift matrix is not real in quadratures'
+    if np.abs(A_quadratures.imag).max() > 1e-9 * scale:
+        raise ValueError('drift matrix is not real in quadratures')
     return A_quadratures.real
 
 

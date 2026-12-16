@@ -7,12 +7,10 @@ the per-entry generator does; and the power-series pickles shipped in levisim/mu
 when HybridisationTerm was a plain namedtuple) still load and equal freshly generated terms.
 """
 import pickle
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-from levisim.core.utils import load_variable_from_pickle
 from levisim.multiphysics.hybridisation import (
     HybridisationTerm,
     term_string,
@@ -23,8 +21,7 @@ from levisim.multiphysics.hybridisation import (
     generate_determinant_and_adjugate_by_order,
     truncate_power_series,
 )
-
-from levisim.multiphysics.multitrap import POWER_SERIES_DATA_DIR as PICKLE_DIR  # noqa: E402
+from levisim.multiphysics.multitrap.hybridisation_mixin import _cached_power_series
 
 
 def evaluate(terms, R, label_to_index):
@@ -98,17 +95,19 @@ def test_hybridisation_term_class():
 
 
 @pytest.mark.parametrize('N', [1, 2, 3])
-def test_committed_pickles_load_and_equal_generated_terms(N):
-    """The shipped power-series pickles still load, as HybridisationTerm, and are unchanged"""
+def test_cached_power_series_equals_generated_terms(N):
+    """On-the-fly `@lru_cache` power series equals fresh generation and returns cached object."""
     n = 2 * N
-    path = PICKLE_DIR / f'{n}D_{N}x2_up_to_{n}.pickle'
-    determinant, adjugate = load_variable_from_pickle(path)
-    term = determinant[n][-1]
+    _, labels = generate_subscripts_and_labels(N, 2)
+    cached_det, cached_adj = _cached_power_series(n, tuple(labels), n)
+    term = cached_det[n][-1]
     assert type(term) is HybridisationTerm
     assert isinstance(term.pairs, tuple)
     hash(term)
 
-    _, labels = generate_subscripts_and_labels(N, 2)
     generated_determinant, generated_adjugate = generate_determinant_and_adjugate_by_order(n, labels, max_order=n)
-    assert determinant == generated_determinant
-    assert adjugate == generated_adjugate
+    assert cached_det == generated_determinant
+    assert cached_adj == generated_adjugate
+    # Second call hits cache identically
+    cached_det_2, cached_adj_2 = _cached_power_series(n, tuple(labels), n)
+    assert cached_det_2 is cached_det and cached_adj_2 is cached_adj

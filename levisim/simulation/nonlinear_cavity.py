@@ -224,7 +224,7 @@ class NonlinearCavityModel:
                     shifted = mtrap.static_cavity_shifts or index in getattr(mtrap, 'floquet_paul_traps', ())
                     Ω = mtrap.static_shifted_Ωj[index][axis] if shifted else trap.Ωj[axis]
                     zpf = np.sqrt(ħ / 2 / (m * Ω))
-                    Γ = trap.Γth
+                    Γ = trap.Γth_j[axis]
                 self.Ω[n, a] = Ω
                 self.Γ[n, a] = Γ
                 P[n, a] = zpf
@@ -267,7 +267,7 @@ class NonlinearCavityModel:
             effective = getattr(mtrap, 'cavity_effective_polarisability', False)
             Ed = 0.5 * drive_polarisability(trap, effective) * trap.cavity_drive_field * self.E0
             α_cav = cavity_mode_polarisability(trap, effective)
-            φ = float(trap.tweezer.φ)
+            φ = float(trap.tweezer.φ if trap.has_optical_field else drive.φ)
             P[n, _CS:_CS + 14] = [
                 np.sin(drive.θ), np.cos(drive.θ), drive.k, trap.bead.Φ, drive.wx0, drive.wy0, drive.zR,
                 Ed / ħ, 2 * Ed, np.cos(φ), np.sin(φ), α_cav * self.E0**2 / ħ, α_cav * self.E0**2,
@@ -339,7 +339,7 @@ class NonlinearCavityModel:
                             Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
                             D = 2.0 * Γ_rec
                 else:
-                    Γ_bath = trap.Γth
+                    Γ_bath = trap.Γth_j[axis]
                     Ω = self.Ω[p, a]
                     n_bar_th = _bose_einstein(Ω, T) if T > 0 else 0.0
                     D = Γ_bath * (2 * n_bar_th + 1)
@@ -423,10 +423,12 @@ class NonlinearCavityModel:
         X = U[:, 2:].reshape(K, self.num_particles, 3, 2)[..., 0]
         return X * self.zpf[None]
 
-    def term_drift(self, U, terms, t=0.0):
+    def term_drift(self, U, terms, t=0.0, secular=False):
         """
         The drift of the given terms (a subset of NONLINEAR_TERMS) at absolute quadratures U,
-        shape (K, n) -> (K, n); the full drift is L0·U plus this for every term in `self.terms`
+        shape (K, n) -> (K, n); the full drift is L0·U plus this for every term in `self.terms`.
+        With secular=True, explicitly time-dependent elements (e.g. `PaulTrap`) use their
+        time-averaged `secular_force` instead of evaluating `force` at t.
         [2π·Hz]
         """
         U = np.atleast_2d(np.asarray(U, dtype=float))
@@ -465,8 +467,12 @@ class NonlinearCavityModel:
                 force += -np.einsum('nij,knj->kni', Kh, r) + P[None, :, _HARM_KC:_HARM_KC + 3]
             for p, elements in enumerate(self.generic_elements):
                 for element in elements:
+                    use_secular = secular and getattr(element, 'is_time_dependent', False)
                     for k in range(K):
-                        force[k, p] += element.force(r[k, p], t, self.particles[p])
+                        if use_secular:
+                            force[k, p] += element.secular_force(r[k, p], self.particles[p])
+                        else:
+                            force[k, p] += element.force(r[k, p], t, self.particles[p])
 
         if 'coherent_scattering' in terms or 'cavity' in terms:
             s, c, kk, Φ, wx0, wy0, zR = (P[:, _CS + i] for i in range(7))
@@ -529,12 +535,12 @@ class NonlinearCavityModel:
         out[:, 3::2] = dP.reshape(K, 3 * N)
         return out
 
-    def drift(self, U, t=0.0):
+    def drift(self, U, t=0.0, secular=False):
         """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,) [2π·Hz]"""
         U = np.asarray(U, dtype=float)
         single = U.ndim == 1
         U2 = np.atleast_2d(U)
-        out = U2 @ self.L0.T + self.term_drift(U2, self.terms, t)
+        out = U2 @ self.L0.T + self.term_drift(U2, self.terms, t, secular=secular)
         return out[0] if single else out
 
     # ------------------------------------------------------------------------------------------
@@ -549,7 +555,7 @@ class NonlinearCavityModel:
                 h[2 + 6 * p + 2 * a] = 1e-4 / (k[p] * self.zpf[p, a])
         return h
 
-    def term_jacobian(self, U0, terms, t=0.0):
+    def term_jacobian(self, U0, terms, t=0.0, secular=False):
         """∂(term drift)/∂U at U0 by fourth-order central differences, (n, n) [2π·Hz]"""
         n = self.n
         if not terms:
@@ -561,7 +567,7 @@ class NonlinearCavityModel:
         for i, col in enumerate(columns):
             for s, offset in enumerate((2, 1, -1, -2)):
                 batch[4 * i + s, col] += offset * h[col]
-        F = self.term_drift(batch, terms, t).reshape(len(columns), 4, n)
+        F = self.term_drift(batch, terms, t, secular=secular).reshape(len(columns), 4, n)
         J = np.zeros((n, n))
         for i, col in enumerate(columns):
             J[:, col] = (-F[i, 0] + 8 * F[i, 1] - 8 * F[i, 2] + F[i, 3]) / (12 * h[col])
@@ -581,8 +587,8 @@ class NonlinearCavityModel:
         X_rows = np.array([2 + 2 * j for j in range(3 * self.num_particles)])
         zpf = self.zpf.ravel()
         for iteration in range(max_iterations):
-            J = self.L0 + self.term_jacobian(U, self.terms)
-            step = np.linalg.solve(J, -self.drift(U))
+            J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+            step = np.linalg.solve(J, -self.drift(U, secular=True))
             largest = np.max(np.abs(step[X_rows]) * zpf) if len(X_rows) else 0.0
             if largest > max_displacement_step:
                 step = step * (max_displacement_step / largest)
@@ -595,7 +601,7 @@ class NonlinearCavityModel:
         self.u_eq = U
         self.r_eq = self.positions(U[None])[0]
         self.α_eq = complex(U[0] + 1j * U[1]) / 2
-        self.residual = self.drift(U)
+        self.residual = self.drift(U, secular=True)
         logger.debug('Nonlinear equilibrium in {} Newton steps: α = {:.6g}, r = {} nm', iteration + 1,
                      self.α_eq, np.array2string(self.r_eq / 1e-9, precision=4))
         return U
@@ -605,12 +611,12 @@ class NonlinearCavityModel:
         The Jacobian at the equilibrium, per term (`term_jacobians`), in total (`jacobian`) and as a
         `QuadratureSystem` (`quadrature_system`)
         """
-        self.term_jacobians = {term: self.term_jacobian(self.u_eq, (term,)) for term in self.terms}
+        self.term_jacobians = {term: self.term_jacobian(self.u_eq, (term,), secular=True) for term in self.terms}
         self.jacobian = self.L0 + sum(self.term_jacobians.values(), np.zeros((self.n, self.n)))
         self.nonlinear_jacobian = sum((self.term_jacobians[t] for t in self.nonlinear_terms), np.zeros((self.n, self.n)))
         # sparse: each particle couples only to itself and to the cavity (pair forces aside)
         self._nonlinear_jacobian_sparse = csr_matrix(self.nonlinear_jacobian)
-        self.nonlinear_drift_at_equilibrium = self.term_drift(self.u_eq[None], self.nonlinear_terms)[0]
+        self.nonlinear_drift_at_equilibrium = self.term_drift(self.u_eq[None], self.nonlinear_terms, secular=True)[0]
         self.quadrature_system = QuadratureSystem(
             self.jacobian, self.B, self.N, list(self.labels), cavities=dict(self.cavities), ports=dict(self.ports),
         )

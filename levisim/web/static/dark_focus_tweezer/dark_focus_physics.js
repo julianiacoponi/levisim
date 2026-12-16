@@ -162,7 +162,7 @@ export function computeDarkFocusStateJS(rawParams = {}) {
 
   const V_abs_J = Math.abs(V_scale);
   const kz_poly = (trapped && alpha < 0) ? (4.0 * V_abs_J) / (zR * zR) : 0.0;
-  const krz_poly = (trapped && alpha < 0) ? (4.0 * V_abs_J) / (w0 * w0 * zR * zR) : 0.0;
+  const krz_poly = (trapped && alpha < 0) ? (8.0 * V_abs_J) / (w0 * w0 * zR * zR) : 0.0;
   const kr_poly = (trapped && alpha < 0) ? (8.0 * V_abs_J) / (w0 * w0 * w0 * w0) : 0.0;
 
   const gamma0 = 6.0 * Math.PI * eta * R;
