@@ -98,3 +98,13 @@ Colours: ink `#2a2d32` (`#eceef1` on dark grounds), laser red `#e8452c`, ket gre
   (`fonts/`, SIL Open Font Licence), the wedge levisim's own v turned round, in orange; the light
   and dark favicons (the page links each for the browser's own mode); and the ident in which
   `|levisim⟩` becomes `|g∧a⟩` (animated SVGs, and GIFs via `record_ga_ident.js`).
+
+## Lab robot stickers
+
+`make_lab_stickers.mjs` draws each lab robot's round sticker (the same `drawBotBadge` the labs put
+on the back of their monitors) to `docs/_static/brand/stickers/<lab>.png`, for the labs table of
+the README:
+
+```sh
+npm install --no-save @napi-rs/canvas && node docs/brand/make_lab_stickers.mjs
+```

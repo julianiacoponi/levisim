@@ -21,11 +21,17 @@ def exported_names(module):
 
 def test_every_subpackage_declares_its_export_surface():
     """Each __init__ should say what it exports rather than leaving it to wildcard side effects"""
-    from levisim import analysis, core, data, physics, simulation, web
+    import importlib.util
+
+    from levisim import analysis, core, data, physics, simulation
     from levisim.multiphysics import enums, multitrap, utils
     import levisim.multiphysics as multiphysics
     from levisim.physics import fields, interactions
-    for package in (core, physics, fields, interactions, data, analysis, simulation, web, multiphysics, multitrap, enums, utils):
+    packages = [core, physics, fields, interactions, data, analysis, simulation, multiphysics, multitrap, enums, utils]
+    if importlib.util.find_spec('levisim.web') is not None:      # the web labs are the separate levisim-labs
+        from levisim import web
+        packages.append(web)
+    for package in packages:
         assert hasattr(package, '__all__'), f'{package.__name__} has no __all__'
         assert package.__all__, f'{package.__name__}.__all__ is empty'
 

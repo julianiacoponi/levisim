@@ -18,6 +18,8 @@ __pycache__/
 !docs/**/figures/**/*.png
 # the logo and favicon PNGs, drawn by docs/brand/make_brand_assets.py
 !docs/_static/brand/*.png
+# the lab robots' stickers for the README, drawn by docs/brand/make_lab_stickers.mjs
+!docs/_static/brand/stickers/*.png
 !levisim/web/static/apple-touch-icon.png
 
 # notebooks are tracked (see notebooks/README.md). Research and archive notebooks are committed

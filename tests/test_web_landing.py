@@ -179,7 +179,7 @@ def test_landing_page_follows_the_theme_and_respects_reduced_motion():
 
 def test_landing_previews_ship_with_the_package():
     tomllib = pytest.importorskip('tomllib')
-    pyproject = tomllib.loads((Path(__file__).resolve().parents[1] / 'pyproject.toml').read_text(encoding='utf-8'))
+    pyproject = tomllib.loads((Path(__file__).resolve().parents[1] / 'levisim' / 'web' / 'pyproject.toml').read_text(encoding='utf-8'))
     data = pyproject['tool']['setuptools']['package-data']['levisim.web']
     assert 'static/landing/*' in data
     shipped = sorted(p.name for p in (STATIC_DIR / 'landing').iterdir())

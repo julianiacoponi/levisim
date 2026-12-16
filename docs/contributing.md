@@ -38,7 +38,8 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
   `levisim/web/static/`; regenerate via `python docs/brand/make_brand_assets.py` (check with
   `--check`; see `docs/brand/README.md`).
 - **Release checklist:**
-  1. Bump `version` in `pyproject.toml`, `levisim/__init__.py` and `CITATION.cff` (its top level and
+  1. Bump `version` in `pyproject.toml`, `levisim/web/pyproject.toml` (the `levisim-labs`
+     distribution: its `version` and its `levisim==` pin), `levisim/__init__.py` and `CITATION.cff` (its top level and
      `preferred-citation`, both with `date-released`; `docs/conf.py` reads the package's version),
      and add a dated `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` (verified by
      `tests/test_packaging.py`).

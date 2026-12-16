@@ -30,20 +30,47 @@ def test_version_matches_pyproject():
     assert levisim.__version__ == declared
 
 
-def test_package_data_includes_py_typed_and_web_static_and_no_pickles():
-    package_data = read_pyproject()['tool']['setuptools']['package-data']
+def read_labs_pyproject():
+    """levisim/web/pyproject.toml, the `levisim-labs` distribution (skips where only the wheel is installed)"""
+    path = REPO_ROOT / 'levisim' / 'web' / 'pyproject.toml'
+    if not path.is_file():
+        pytest.skip('levisim/web/pyproject.toml not present (a run against an installed wheel)')
+    try:
+        import tomllib  # Python 3.11+
+    except ImportError:  # Python 3.10
+        tomllib = pytest.importorskip('tomli')
+    with open(path, 'rb') as file:
+        return tomllib.load(file)
+
+
+def test_package_data_includes_py_typed_and_no_web_labs_or_pickles():
+    pyproject = read_pyproject()
+    package_data = pyproject['tool']['setuptools']['package-data']
     assert 'py.typed' in package_data['levisim']
     assert (REPO_ROOT / 'levisim' / 'py.typed').is_file()
-    assert 'levisim.web' in package_data and any('static/' in p for p in package_data['levisim.web'])
+    # the web labs are the separate distribution levisim-labs, so `pip install levisim` stays small
+    assert 'levisim.web' not in package_data
+    assert 'levisim.web*' in pyproject['tool']['setuptools']['packages']['find']['exclude']
+    assert pyproject['project']['optional-dependencies']['labs'] == ['levisim-labs']
     assert 'levisim.multiphysics' not in package_data
     assert not (REPO_ROOT / 'levisim' / 'multiphysics' / 'power_series_data').exists()
+
+
+def test_levisim_labs_is_the_web_labs_at_the_same_version():
+    labs = read_labs_pyproject()
+    version = read_pyproject()['project']['version']
+    assert labs['project']['name'] == 'levisim-labs'
+    assert labs['project']['version'] == version
+    assert labs['project']['dependencies'] == [f'levisim=={version}']
+    assert labs['project']['scripts'] == {'levisim-web': 'levisim.web.server:main'}
+    assert any('static/' in glob for glob in labs['tool']['setuptools']['package-data']['levisim.web'])
 
 
 def test_elk_removed_from_pyproject():
     project = read_pyproject()['project']
     assert 'elk' not in project.get('optional-dependencies', {})
     assert 'levisim-logs' not in project.get('scripts', {})
-    assert 'levisim-web' in project.get('scripts', {})
+    assert 'levisim-web' not in project.get('scripts', {})   # it belongs to levisim-labs
 
 
 def test_multitrap_load_in_power_series_generates_in_memory():
@@ -77,14 +104,19 @@ def test_citation_and_changelog_agree_with_the_version():
     assert re.search(rf'^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$', changelog, re.M)
 
 
-def test_shipped_optical_data_tables_and_web_assets_exist():
-    """Optical refractive-index CSVs and web lab static files ship inside the installed package."""
+def test_shipped_optical_data_tables_exist():
+    """Optical refractive-index CSVs ship inside the installed package."""
     pkg_dir = Path(levisim.__file__).resolve().parent
     optical_dir = pkg_dir / 'physics' / 'optical_data'
     assert optical_dir.is_dir()
     csvs = list(optical_dir.glob('*.csv'))
     assert len(csvs) >= 3, f'Expected optical_data/*.csv tables, found {csvs}'
-    web_static = pkg_dir / 'web' / 'static'
+
+
+def test_web_lab_assets_exist_where_levisim_labs_is_installed():
+    """The web lab pages sit beside the server (in a clone, or with levisim-labs installed)."""
+    pytest.importorskip('levisim.web', reason='levisim-labs is not installed')
+    web_static = Path(levisim.__file__).resolve().parent / 'web' / 'static'
     assert (web_static / 'index.html').is_file()
     for lab in ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer'):
         assert (web_static / lab / 'index.html').is_file()
@@ -92,6 +124,7 @@ def test_shipped_optical_data_tables_and_web_assets_exist():
 
 def test_web_cli_help_runs():
     """`levisim-web --help` exits cleanly without starting a server."""
+    pytest.importorskip('levisim.web', reason='levisim-labs is not installed')
     from levisim.web.server import main as web_main
     with pytest.raises(SystemExit) as exc:
         web_main(['--help'])
