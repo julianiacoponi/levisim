@@ -571,7 +571,7 @@ class CavitySimulation(StochasticSimulation):
             from levisim.simulation.backends.numba_linear import exact_linear_chunk
             kernel = exact_linear_chunk
             self.backend_used = 'numba'
-            self.threading = choose_threading(num_setups=K)
+            self.threading = choose_threading(num_setups=K, num_steps=N)
 
         for start in range(0, N, self.chunk_size):
             nn = min(self.chunk_size, N - start)
@@ -699,7 +699,7 @@ class CavitySimulation(StochasticSimulation):
                 from levisim.simulation.backends.numba_nonlinear import split_step_chunk
                 kernel = split_step_chunk
                 self.backend_used = 'numba'
-                self.threading = choose_threading(num_setups=K, num_particles=model.num_particles)
+                self.threading = choose_threading(num_setups=K, num_particles=model.num_particles, num_steps=N)
         else:
             if self.backend == 'numba':
                 raise unsupported_backend_error('nonlinear CavitySimulation', "integrator='heun'")

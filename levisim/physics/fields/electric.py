@@ -17,7 +17,17 @@ The stability analysis uses Mathieu's equation in the form of Leibfried et al., 
 with the characteristic exponent β_j (secular frequency Ω_j = β_j Ω_rf / 2), computed here exactly from
 the Floquet monodromy matrix, and the first stability region a_0(q) < a < b_1(q) from Mathieu's
 characteristic values (scipy.special.mathieu_a, mathieu_b).
+
+References:
+
+- P. K. Ghosh, *Ion Traps*, Int. Series of Monographs on Physics Vol. 90 (Clarendon Press, Oxford,
+  1995), Ch. 2 (Paul trap confinement, Mathieu equation & stability regions).
+- R. E. March, *J. Mass Spectrom.* **32**, 351–369 (1997) (quadrupole stability & β expansion).
+- Q. A. Turchette et al., *Phys. Rev. A* **61**, 063418 (2000) (electrode electric-field noise).
+- D. Leibfried, R. Blatt, C. Monroe & D. J. Wineland, *Rev. Mod. Phys.* **75**, 281–324 (2003).
 """
+
+import warnings
 
 import numpy as np
 from scipy.integrate import solve_ivp
@@ -89,10 +99,13 @@ def mathieu_characteristic_exponent(a, q):
 
     Returns β in [0, 1] when ``|Δ|`` ≤ 2 and the point lies in the first stability region
     (`mathieu_first_region_stable`), and nan otherwise (unstable, or a higher stability region).
-    The secular angular frequency is β Ω_rf/2.
+    For q = 0 (pure DC harmonic axis, y'' + a y = 0, no RF parametric drive), returns β = √a for
+    all a > 0 (and nan for a ≤ 0). The secular angular frequency is β Ω_rf/2.
     [·]
     """
     a, q = float(a), float(q)
+    if q == 0.0:
+        return float(np.sqrt(a)) if a > 0.0 else np.nan
     if not mathieu_first_region_stable(a, q):
         return np.nan
     Δ = _monodromy_trace(a, q)
@@ -115,13 +128,17 @@ def mathieu_floquet_multiplier(a, q):
 def mathieu_first_region_stable(a, q):
     """
     Whether (a, q) lies in the first stability region of Mathieu's equation, a_0(q) < a < b_1(q), with
-    Mathieu's characteristic values a_0 and b_1 (scipy.special.mathieu_a, mathieu_b; even in q)
+    Mathieu's characteristic values a_0 and b_1 (scipy.special.mathieu_a, mathieu_b; even in q).
 
+    For q = 0 (pure DC harmonic axis with no RF drive, e.g. axial axis of a linear Paul trap or
+    hybrid optical+Paul trap), there is no parametric instability and motion is stable iff a > 0.
     At a = 0 this is ``|q|`` < 0.908046 (Leibfried et al. 2003, Fig. 1).
     [bool]
     """
-    q = abs(float(q))
-    return bool(mathieu_a(0, q) < float(a) < mathieu_b(1, q))
+    a, q = float(a), abs(float(q))
+    if q == 0.0:
+        return bool(a > 0.0)
+    return bool(mathieu_a(0, q) < a < mathieu_b(1, q))
 
 
 def mathieu_secular_beta(a, q, order='lowest'):
@@ -137,6 +154,10 @@ def mathieu_secular_beta(a, q, order='lowest'):
     [·]
     """
     a, q = float(a), float(q)
+    if order not in ('lowest', 'next', 'exact'):
+        raise ValueError(f"order must be 'lowest', 'next' or 'exact', not {order!r}")
+    if q == 0.0:
+        return float(np.sqrt(a)) if a > 0.0 else np.nan
     if order == 'lowest':
         β2 = a + q**2/2
     elif order == 'next':
@@ -145,10 +166,8 @@ def mathieu_secular_beta(a, q, order='lowest'):
         if denom1 == 0 or denom2 == 0:
             return np.nan
         β2 = a - (a - 1) * q**2 / denom1 - (5 * a + 7) * q**4 / denom2
-    elif order == 'exact':
-        return mathieu_characteristic_exponent(a, q)
     else:
-        raise ValueError(f"order must be 'lowest', 'next' or 'exact', not {order!r}")
+        return mathieu_characteristic_exponent(a, q)
     return float(np.sqrt(β2)) if β2 > 0 else np.nan
 
 
@@ -342,6 +361,108 @@ class PaulTrap(ForceElement):
             V_rf, Ω_rf, r0=r0, U_dc=U_endcap, geometry=geometry, dc_geometry=dc_geometry,
             dc_r0=r0 if z0 is None else z0, κ_dc=κ_endcap, **kwargs,
         )
+
+    @classmethod
+    def from_mathieu(
+        cls,
+        a,
+        q,
+        Ω_rf: float,
+        particle,
+        *,
+        kind: str = 'linear',
+        r0: float = 1*mm,
+        z0: float | None = None,
+        axis: str = 'z',
+        κ_geom: float = 1.0,
+        κ_dc: float | None = None,
+        **kwargs,
+    ) -> 'PaulTrap':
+        """
+        Inverse Mathieu constructor: build a physical `PaulTrap` whose Mathieu parameters on
+        `particle` equal ``(a, q)`` at RF drive angular frequency ``Ω_rf`` [rad/s].
+
+        - ``kind='linear'``: scalar ``a`` is the axial Mathieu parameter ``a_axis`` (so radial
+          ``a_r = -a/2``), and scalar ``q`` is the radial Mathieu parameter ``q_r`` (``q = (q_r, -q_r, 0)``).
+        - ``kind='ring'`` (or ``'endcap'``): scalar ``a`` and ``q`` are the radial parameters
+          (so axial ``a_axis = -2 a``, ``q_axis = -2 q``).
+        - Passing a 3-sequence for ``a`` or ``q`` specifies the full `(x, y, z)` vector (checked
+          against Laplace's equation ``Σ a_j = 0``, ``Σ q_j = 0``).
+
+        Emits `UserWarning` if the target working point is outside the first Mathieu stability
+        region or violates the adiabaticity condition ``|q| <= 0.4``.
+        """
+        Q = _particle_charge(particle)
+        if Q == 0:
+            raise ValueError('PaulTrap.from_mathieu requires a charged particle (charge != 0)')
+        m = float(particle.m)
+        Ω_rf = float(Ω_rf)
+        r0 = float(r0)
+        κ_geom = float(κ_geom)
+        κ_dc_eff = κ_geom if κ_dc is None else float(κ_dc)
+        idx = _axis_index(axis)
+        radial = _RADIAL_AXES[axis]
+
+        a_arr = np.asarray(a, dtype=float)
+        q_arr = np.asarray(q, dtype=float)
+
+        if kind == 'linear':
+            if a_arr.ndim == 0:
+                a_axis = float(a_arr)
+            else:
+                if a_arr.shape != (3,) or not np.isclose(np.sum(a_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'a must be a scalar or a traceless 3-vector (Laplace Σa=0), got {a!r}')
+                a_axis = float(a_arr[idx])
+            if q_arr.ndim == 0:
+                q_r = float(q_arr)
+            else:
+                if q_arr.shape != (3,) or not np.isclose(np.sum(q_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'q must be a scalar or a traceless 3-vector (Laplace Σq=0), got {q!r}')
+                q_r = float(q_arr[radial[0]])
+            z0_eff = r0 if z0 is None else float(z0)
+            V_rf = q_r * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+            U_endcap = a_axis * m * z0_eff**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+            trap = cls.linear(
+                V_rf, Ω_rf, r0=r0, U_endcap=U_endcap, z0=z0, axis=axis,
+                κ_geom=κ_geom, κ_endcap=κ_dc, **kwargs,
+            )
+        elif kind in ('ring', 'endcap'):
+            if a_arr.ndim == 0:
+                a_r = float(a_arr)
+            else:
+                if a_arr.shape != (3,) or not np.isclose(np.sum(a_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'a must be a scalar or a traceless 3-vector (Laplace Σa=0), got {a!r}')
+                a_r = float(a_arr[radial[0]])
+            if q_arr.ndim == 0:
+                q_r = float(q_arr)
+            else:
+                if q_arr.shape != (3,) or not np.isclose(np.sum(q_arr), 0.0, atol=1e-12):
+                    raise ValueError(f'q must be a scalar or a traceless 3-vector (Laplace Σq=0), got {q!r}')
+                q_r = float(q_arr[radial[0]])
+            V_rf = q_r * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+            U_dc = a_r * m * r0**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+            trap = cls.ring(
+                V_rf, Ω_rf, r0=r0, U_dc=U_dc, axis=axis,
+                κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+            )
+        else:
+            raise ValueError(f"Unknown PaulTrap kind {kind!r}; expected 'linear' or 'ring'")
+
+        a_check, q_check = trap.mathieu_parameters(particle)
+        if not all(mathieu_first_region_stable(float(aj), float(qj)) for aj, qj in zip(a_check, q_check)):
+            warnings.warn(
+                f'PaulTrap.from_mathieu: (a={a_check}, q={q_check}) is outside the first Mathieu stability region.',
+                UserWarning,
+                stacklevel=2,
+            )
+        if float(np.max(np.abs(q_check))) > 0.4:
+            warnings.warn(
+                f'PaulTrap.from_mathieu: max|q| = {float(np.max(np.abs(q_check))):.3f} > 0.4 '
+                '(pseudopotential adiabaticity approximation degrades).',
+                UserWarning,
+                stacklevel=2,
+            )
+        return trap
 
     # ----------------------------------------------------------------------------------------------
     # curvatures and Mathieu parameters
@@ -635,12 +756,17 @@ class UniformElectricField(ForceElement):
     micromotion of amplitude ``|q_j|`` u_j/2 at Ω_rf.
 
     - E: the field (E_x, E_y, E_z) [V/m]
+    - warn_optical_permittivity [True]: warn once per instance when an anisotropic particle's induced
+      DC dipole is evaluated from `particle.static_polarisability_tensor()`, which uses levisim's
+      OPTICAL permittivity εr(λ) (e.g. 1.98–2.1 for silica vs ≈ 3.8 at DC; compare `Casimir`).
     """
 
     is_conservative = True
 
-    def __init__(self, E):
+    def __init__(self, E, warn_optical_permittivity=True):
         self.E = as_position(E)
+        self._warn_optical_permittivity = bool(warn_optical_permittivity)
+        self._warned_optical_permittivity = False
 
     def force(self, r, t, particle):
         """
@@ -681,14 +807,24 @@ class UniformElectricField(ForceElement):
         """
         return np.zeros((3, 3))
 
-    @staticmethod
-    def _dipoles(particle, orientation):
+    def _dipoles(self, particle, orientation):
         """(lab-frame permanent dipole p0 or None, lab-frame static polarisability) [C·m, Fm²]"""
         p_body = getattr(particle, 'dipole_moment', None)
         p0 = None if p_body is None else particle.lab_vector(p_body, orientation)
         if np.ndim(particle.α) == 0 and getattr(particle, 'has_scalar_polarisability', True):
             α = None  # an isotropic induced dipole is parallel to E: no torque
         else:
+            if self._warn_optical_permittivity and not self._warned_optical_permittivity:
+                self._warned_optical_permittivity = True
+                warnings.warn(
+                    'UniformElectricField is evaluating the DC induced dipole from '
+                    'particle.static_polarisability_tensor(), which uses the particle\'s optical '
+                    'permittivity εr(λ) rather than its static/DC permittivity (e.g. ~2.1 vs ~3.8 for '
+                    'fused silica); pass a Material with the DC permittivity for quantitative DC '
+                    'induced-dipole torques (warned once per instance).',
+                    UserWarning,
+                    stacklevel=3,
+                )
             α = np.real(particle.lab_tensor(_as_tensor(particle.static_polarisability_tensor()), orientation))
         return p0, α
 

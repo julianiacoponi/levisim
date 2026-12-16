@@ -5,6 +5,7 @@ Step-like impulses (Kick) on the levitated bead
 import numpy as np
 
 from levisim.core.constants import c
+from levisim.core.logger import logger
 from levisim.core.units import (
     degrees,
     fN,
@@ -13,6 +14,13 @@ from levisim.core.units import (
     ns,
 )
 from levisim.physics.fields.base import ForceElement
+
+__all__ = [
+    'Kick',
+    'generate_kick_list',
+    'cross_check_kick_indices',
+    'find_kicks',
+]
 
 
 class Kick(ForceElement):
@@ -28,10 +36,15 @@ class Kick(ForceElement):
     """
 
     simulation_group = 'kick'
+    _ALLOWED_KWARGS = frozenset({'start', 'duration', 'K', 'θ'})
+
     def __init__(
         self,
-        **kwargs
-    ):
+        **kwargs,
+    ) -> None:
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Kick() got unexpected keyword argument(s): {sorted(unknown)}')
         self.start = kwargs.get('start', 0.0*ms)
         self.duration = kwargs.get('duration', 100*ns)
         self.end = self.start + self.duration
@@ -108,3 +121,103 @@ class Kick(ForceElement):
 
     def __repr__(self):
         return f'Kick(start={self.start}, duration={self.duration}, K={self.K}, θ={self.θ})'
+
+
+def _per_kick_values(values, num_kicks, name):
+    """
+    Returns `values` as a list of length num_kicks: a scalar (int, float or numpy scalar) is repeated,
+    a sequence must already have num_kicks entries
+    """
+    if np.ndim(values) == 0:
+        return [values for _ in range(num_kicks)]
+    values = list(values)
+    if len(values) != num_kicks:
+        raise ValueError(f'{name} has {len(values)} entries, expected {num_kicks}')
+    return values
+
+
+def generate_kick_list(
+    num_kicks=None,
+    starts=None,
+    durations=None,
+    strengths=None,  # multiple of the thermal gas momentum
+    angles=None,  # radians in x-y plane
+):
+    """Provides a list of Kicks that can be assigned to the kicks attribute of a Trap instance"""
+    if num_kicks is None:
+        return []
+
+    num_kicks = int(num_kicks)
+    starts = _per_kick_values(starts, num_kicks, 'starts')
+    durations = _per_kick_values(durations, num_kicks, 'durations')
+    strengths = _per_kick_values(strengths, num_kicks, 'strengths')
+    angles = _per_kick_values(angles, num_kicks, 'angles')
+
+    return [
+        Kick(
+            start=starts[ii],
+            duration=durations[ii],
+            K=strengths[ii],
+            θ=angles[ii],
+        )
+        for ii in range(num_kicks)
+    ]
+
+
+def cross_check_kick_indices(indices_a, indices_b, tolerance=10):
+    """
+    Indices of indices_a that have a partner in indices_b within ±tolerance samples (sorted)
+    Used by find_kicks to flag detections that only one of its two methods finds.
+    [samples]
+    """
+    indices_b = np.sort(np.asarray(indices_b))
+    confirmed = [
+        i for i in np.sort(np.asarray(indices_a))
+        if len(indices_b) and np.min(np.abs(indices_b - i)) <= tolerance
+    ]
+    return np.array(confirmed, dtype=int)
+
+
+def find_kicks(
+    kick_trace,
+    number_of_kicks_to_look_for,
+    plot=True,
+    tolerance=10,
+):
+    """
+    Finds the times of the n largest kicks in a kick-monitor trace, by two methods:
+    1. the n largest values, and 2. the n steepest rises (largest positive sample-to-sample steps)
+    and logs a warning if the two disagree (see cross_check_kick_indices, ±tolerance samples).
+    Returns (kick_times, kick_times_2, kick_voltages) for methods 1 and 2.
+    [s, s, units of the trace]
+    """
+    n = number_of_kicks_to_look_for
+
+    kick_indices = np.argpartition(-kick_trace.values, n)[:n]
+    kick_indices_2 = np.argpartition(-np.abs(np.diff(kick_trace.values)), n)[:n]
+
+    confirmed = cross_check_kick_indices(kick_indices, kick_indices_2, tolerance)
+    if len(confirmed) < n:
+        logger.warning(
+            f'find_kicks: only {len(confirmed)} of {n} kicks were found by both the max and the steepest-rise '
+            f'sorting (within {tolerance} samples); the others may be spurious'
+        )
+
+    kick_times = kick_trace.time_array[kick_indices]
+    kick_times_2 = kick_trace.time_array[kick_indices_2]
+    kick_voltages = kick_trace.values[kick_indices]
+
+    if plot:
+        import matplotlib.pyplot as plt
+        for kick_time, kick_voltage in zip(kick_times, kick_voltages):
+            plt.vlines(kick_time, 0, kick_voltage)
+
+        plt.plot(0, 0, '-')
+        plt.plot(np.max(kick_trace.time_array), 0, '-')
+        plt.plot(kick_times, kick_voltages, 'x', label='max-to-min sorting')
+        plt.plot(kick_times_2, kick_trace.values[kick_indices_2], 'x', label='max-to-min sorting of the abs diffs')
+        plt.title(f'Looking for {n} kicks...')
+        plt.legend()
+        plt.show()
+
+    return kick_times, kick_times_2, kick_voltages

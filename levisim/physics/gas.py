@@ -1,6 +1,15 @@
 """
 The background gas (Gas) that the bead is levitated in
+
+References:
+
+- E. Cunningham, *Proc. R. Soc. A* **83**, 357 (1910); P. S. Epstein, *Phys. Rev.* **23**,
+  710–733 (1924) (free-molecular drag & slip correction).
+- S. A. Beresnev, V. G. Chernyak & G. A. Fomyagin, *J. Fluid Mech.* **219**, 405–421 (1990);
+  A. Cavalleri et al., *Phys. Lett. A* **374**, 3365–3369 (2010) (rarefied-gas damping & force noise).
 """
+
+import warnings
 
 import numpy as np
 
@@ -15,13 +24,18 @@ class Gas:
     """
     The environmental gas that the tweezer levitates the bead in
     """
+    _ALLOWED_KWARGS = frozenset({'m', 'd', 'P', 'T', 'vth'})
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Gas instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Gas() got unexpected keyword argument(s): {sorted(unknown)}')
         ############################################################################################
         # DEFINED PROPERTIES
         # ------------------------------------------------------------------------------------------
@@ -48,6 +62,55 @@ class Gas:
         # Manually overriden value for the thermal gas velocity
         # [m/s]
         self.override_vth = kwargs.get('vth')
+
+    @classmethod
+    def from_damping(
+        cls,
+        Γth: float,
+        bead,
+        T: float = 300.0,
+        *,
+        m: float = m_air,
+        d: float = d_air,
+        vth: float | None = None,
+    ) -> 'Gas':
+        """
+        Inverse Epstein constructor: build a `Gas` whose free-molecular damping on `bead` equals
+        `Γth` [rad/s] at temperature `T` [K]::
+
+            P = Γth · ρ · r · kB · T / ((1 + π/8) · m_gas · 〈v〉)
+
+        Emits a `UserWarning` if the required pressure leaves the free-molecular Epstein regime
+        (Knudsen number ``Kn = λ_mfp / r < 10``) or falls below typical XHV limits (``1e-12 mbar``).
+        """
+        Γth = float(Γth)
+        T = float(T)
+        if Γth < 0:
+            raise ValueError(f'Γth must be non-negative, not {Γth}')
+        if T <= 0:
+            raise ValueError(f'T must be positive [K], not {T}')
+        vth_eff = float(vth) if vth is not None else float(np.sqrt(8.0 * kB * T / (π * m)))
+        r = float(bead.r if hasattr(bead, 'r') else bead.equivalent_radius)
+        ρ = float(bead.ρ)
+        P = Γth * ρ * r * kB * T / ((1.0 + π / 8.0) * m * vth_eff)
+
+        if P > 0.0:
+            λ_mfp = kB * T / (np.sqrt(2.0) * π * d**2 * P)
+            Kn = λ_mfp / r
+            if Kn < 10.0:
+                warnings.warn(
+                    f'Gas.from_damping: required P = {P / mbar:.3e} mbar gives Knudsen number '
+                    f'Kn = {Kn:.2f} < 10 (outside the free-molecular Epstein regime).',
+                    UserWarning,
+                    stacklevel=2,
+                )
+            if P < 1e-12 * mbar:
+                warnings.warn(
+                    f'Gas.from_damping: required P = {P / mbar:.3e} mbar is below typical XHV limits (1e-12 mbar).',
+                    UserWarning,
+                    stacklevel=2,
+                )
+        return cls(P=P, T=T, m=m, d=d, vth=vth)
 
     ################################################################################################
     # INFORMATION PRINTING FUNCTIONS

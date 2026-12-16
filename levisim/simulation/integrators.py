@@ -12,10 +12,17 @@ provides F, G and S can use any integrator without knowing its internals.
 These are the schemes of levisim's free-space `Simulation`, moved here unchanged: the arithmetic is
 written exactly as before, so seeded trajectories are bit-identical to earlier versions.
 
-- `KasdinRK4` ('vector_4'): Kasdin's four-stage stochastic Runge-Kutta method (3rd-order deterministic)
-- `Heun` ('vector_2'): improved Euler (Heun) scheme for additive noise, strong order 1
-- `BAOAB` ('baoab'): symplectic Langevin splitting integrator (Leimkuhler & Matthews 2013) with exact
-  Ornstein-Uhlenbeck momentum step; reduces to Velocity-Verlet when damping is zero
+- `KasdinRK4` ('vector_4'): Kasdin's four-stage stochastic Runge-Kutta method (3rd-order deterministic;
+  N. J. Kasdin, J. Guid. Control Dyn. 18(1), 114-120 (1995))
+- `Heun` ('vector_2'): improved Euler (Heun) scheme for additive noise, strong order 1 (Kloeden and
+  Platen, Numerical Solution of Stochastic Differential Equations (Springer, 1992))
+- `BAOAB` ('baoab'): symplectic Langevin splitting integrator (Leimkuhler and Matthews, Appl. Math.
+  Res. Express 2013(1), 34-56 (2013); Molecular Dynamics (Springer, 2015), Ch. 7 §7.3) with exact
+  Ornstein-Uhlenbeck momentum step (Risken, The Fokker-Planck Equation, 2nd ed. (Springer, 1989),
+  Ch. 3 §3.1-3.2); reduces to Velocity-Verlet when damping is zero
+
+For exact linear Gaussian SDEs (e.g. `CavitySimulation`), see `van_loan_discretisation` in
+`levisim.simulation.cavity` (C. F. Van Loan, IEEE Trans. Autom. Control 23, 395-404 (1978)).
 """
 
 import numpy as np
@@ -94,8 +101,9 @@ class KasdinRK4(Integrator):
     """
     Kasdin's four-stage stochastic Runge-Kutta method ('vector_4')
 
-    Coefficients from N. J. Kasdin, Proceedings of the IEEE 83, 802-827 (1995),
-    doi:10.1109/5.381848 (after Eq. 80, with h = Δt): the IID stage noises W_i have variance
+    Coefficients from N. J. Kasdin, J. Guid. Control Dyn. 18(1), 114-120 (1995),
+    doi:10.2514/3.56665 (see also N. J. Kasdin, Proc. IEEE 83, 802-827 (1995),
+    doi:10.1109/5.381848, after Eq. 80, with h = Δt): the IID stage noises W_i have variance
     q_i Q/h, where Q is the spectral density of the input white noise.
 
     Accuracy note: despite having four stages, Kasdin's coefficient set is only 3rd-order
@@ -202,7 +210,8 @@ class Heun(Integrator):
     """
     Improved Euler (Heun) scheme for additive noise ('vector_2'), strong order 1
 
-    Following A. J. Roberts, arXiv:1210.0933 (see
+    Following P. E. Kloeden and E. Platen, Numerical Solution of Stochastic Differential Equations
+    (Springer, 1992), and A. J. Roberts, arXiv:1210.0933 (see
     https://en.wikipedia.org/wiki/Runge–Kutta_method_(SDE)#Variation_of_the_Improved_Euler_is_flexible),
     for dX = a dt + b dW ::
 
@@ -255,7 +264,8 @@ class Heun(Integrator):
 def _ou_coefficients(gamma, G_p, S, Δt):
     """
     Exact Ornstein-Uhlenbeck step coefficients (c_ou, L_ou) for dp = -diag(gamma) p dt + G_p dW
-    with Var(dW_k) = S_k dt over step Δt.
+    with Var(dW_k) = S_k dt over step Δt (Risken, The Fokker-Planck Equation, 2nd ed. (Springer,
+    1989), Ch. 3 §3.1-3.2).
 
     Returns c_ou = exp(-gamma Δt) (shape (d,)) and L_ou (shape (d, d)) such that
     L_ou @ L_ou.T = Σ_OU, where (Σ_OU)_{ab} = D_{ab} * (1 - exp(-(gamma_a + gamma_b) Δt)) / (gamma_a + gamma_b)
@@ -288,7 +298,9 @@ def _ou_coefficients(gamma, G_p, S, Δt):
 
 class BAOAB(Integrator):
     """
-    Symplectic Langevin splitting integrator ('baoab', Leimkuhler & Matthews 2013)
+    Symplectic Langevin splitting integrator ('baoab'; B. Leimkuhler and C. Matthews, Appl. Math.
+    Res. Express 2013(1), 34-56 (2013); Molecular Dynamics: With Deterministic and Stochastic
+    Numerical Methods (Springer, 2015), Ch. 7 §7.3)
 
     Splits canonical Langevin dynamics dq = M⁻¹ p dt, dp = F(t, q) dt - Γ p dt + G_p dW into::
 

@@ -615,7 +615,9 @@ export class FreeSpaceTweezerScene {
       }
 
       // Photon recoil downstream equilibrium shift (+X world = +z beam axis)
-      const zShiftWorld = p.photon_recoil ? Math.min(0.16, (tel.z_eq_nm / 355.0) * 0.095) : 0.0;
+      const zShiftWorld = p.photon_recoil
+        ? (tel.z_eq_nm != null ? Math.min(0.16, (tel.z_eq_nm / 355.0) * 0.095) : 0.20)
+        : 0.0;
       this.beadMesh.position.set(
         this.beadAnchor.x + zShiftWorld + s.z,
         this.beadAnchor.y + s.x,
