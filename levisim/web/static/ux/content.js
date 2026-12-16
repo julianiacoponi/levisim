@@ -467,7 +467,7 @@ export const TOURS = {
       preset: 'prr5_node', plots: ['optical', 'cross'], cam: 'focus',
       holds: (t) => t.is_stable && Math.abs(t.gxy1_kHz) < 1e-9 && t.n_cav < 1e-6,
       text: (t) => `At the node of the standing wave the cavity is empty of scattered light on average and the coupling is linear in position: g_x/2π = ${n(t.gx1_kHz)} kHz, g_y/2π = ${n(t.gy1_kHz)} kHz, with no direct x–y term (g_xy/2π = ${n(Math.abs(t.gxy1_kHz) < 1e-9 ? 0 : t.gxy1_kHz, 2)} kHz).`,
-      tryIt: 'Move the standing-wave phase Φ away from 0.5π: g_xy appears, and the cross-spectrum of x and y cancels near 0.248π.',
+      tryIt: 'Move the standing-wave phase Φ away from 0.5π: g_xy appears, and the cross-spectrum of x and y cancels near 0.247π.',
     },
     {
       title: 'Two particles, one mode',
