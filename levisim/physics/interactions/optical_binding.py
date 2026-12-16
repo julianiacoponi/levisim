@@ -53,15 +53,15 @@ to compare with plane-wave theory.
 
 Approximations:
 
-- point dipoles (the particle radius R must be well below the wavelength; a WARNING is logged once
-  when kR > 0.6), paraxial tweezers (no longitudinal field component), vacuum between the particles
+- point dipoles (the particle radius R must be well below the wavelength; a LevisimWarning is issued
+  once when kR > 0.6), paraxial tweezers (no longitudinal field component), vacuum between the particles
 - each particle is illuminated by its own tweezer only: the field of tweezer m at particle n is
   neglected. For Gaussian beams it is exp(-d²/w0²) of the local field at a separation d, but real
   high-NA foci have Airy tails that interfere with the scattered light (Rieser et al.,
-  supplementary material). A WARNING is logged once when the neglected Gaussian field of another
+  supplementary material). A LevisimWarning is issued once when the neglected Gaussian field of another
   tweezer exceeds `overlap_tolerance` (default 10⁻³) of a particle's own
 - particles in tweezers of different wavelengths do not interfere: their time-averaged binding force
-  is zero (the pair is skipped, with a WARNING logged once)
+  is zero (the pair is skipped, with a LevisimWarning issued once)
 
 The traps (for the tweezers and their foci) are given with ``OpticalBinding(traps=[...])`` or are
 attached by the host: `MultiTrap(interactions=[...])`, `MultiParticleFreeSpaceSimulation` and the
@@ -78,10 +78,12 @@ References:
   **133**, 233603 (2024) & *Phys. Rev. A* **110**, 063507 (2024) (non-reciprocal optical binding).
 """
 
+import warnings
+
 import numpy as np
 
 from levisim.core.constants import ε0, π
-from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.interactions.base import Interaction, as_positions, particle_radius
 
 __all__ = [
@@ -304,7 +306,7 @@ class OpticalBinding(Interaction):
       'plane_wave'
     - pairs [None]: the pairs (j, k) that interact (0-based); None for every pair
     - overlap_tolerance [1e-3]: the ratio of another tweezer's (neglected) Gaussian field to a
-      particle's own above which a WARNING is logged once
+      particle's own above which a LevisimWarning is issued once
     - wavelength_rtol [1e-9]: tweezers whose wavelengths differ by more than this (relative) do not
       interfere, and their particles do not bind
     - polarisation ['tweezer']: 'tweezer' uses each tweezer's own Jones vector
@@ -380,7 +382,7 @@ class OpticalBinding(Interaction):
         if key in self._warned:
             return
         self._warned.add(key)
-        logger.warning('OpticalBinding: ' + message + ' (logged once per instance)', *args)
+        warnings.warn(f'OpticalBinding: {message.format(*args)} (warned once per instance)', LevisimWarning, stacklevel=3)
 
     @property
     def label(self):
@@ -460,8 +462,10 @@ class OpticalBinding(Interaction):
         for n, particle in enumerate(particles):
             radius = particle_radius(particle)
             if radius is not None and self.tweezers[n].k * radius > 0.6:
-                logger.warning('OpticalBinding: particle {} has kR = {:.3g} > 0.6, where the point-dipole model is'
-                               ' inaccurate (logged once per instance)', n, self.tweezers[n].k * radius)
+                warnings.warn(
+                    f'OpticalBinding: particle {n} has kR = {self.tweezers[n].k * radius:.3g} > 0.6, where the'
+                    ' point-dipole model is inaccurate (warned once per instance)', LevisimWarning, stacklevel=2,
+                )
         if self.tweezer_field != 'gaussian':
             return
         for n, m in pairs:
@@ -469,9 +473,11 @@ class OpticalBinding(Interaction):
                 own = np.linalg.norm(tweezer_field(self.tweezers[a], positions[a] - self.foci[a], order=0)[0])
                 other = np.linalg.norm(tweezer_field(self.tweezers[b], positions[a] - self.foci[b], order=0)[0])
                 if own > 0 and other / own > self.overlap_tolerance:
-                    logger.warning('OpticalBinding: the (neglected) field of tweezer {} at particle {} is {:.3g} of its'
-                                   ' own tweezer\'s: the tweezer envelopes overlap (logged once per instance)',
-                                   b, a, other / own)
+                    warnings.warn(
+                        f'OpticalBinding: the (neglected) field of tweezer {b} at particle {a} is {other / own:.3g} of'
+                        " its own tweezer's: the tweezer envelopes overlap (warned once per instance)",
+                        LevisimWarning, stacklevel=2,
+                    )
 
     def induced_dipoles(self, positions, particles):
         """

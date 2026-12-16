@@ -1,12 +1,14 @@
 """
 The linear-stability report of MultiTrap: drift_eigenvalues, max_growth_rate, is_stable,
-least_stable_mode, unstable_modes, and the construction WARNING built from them
+least_stable_mode, unstable_modes, and the construction LevisimWarning built from them
 """
+import warnings
+
 import numpy as np
 import pytest
-from loguru import logger
 
 from levisim.core.units import degrees, kHz
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs, OFF_NODE_toy_params_pairs
@@ -81,14 +83,11 @@ def test_static_instability_is_one_real_mode():
 
 
 def test_warning_and_info_use_the_report():
-    messages = []
-    sink = logger.add(messages.append, level='WARNING', format='{message}')
-    try:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
         unstable = default_2x2()
         stable = default_2x2(30*degrees)
-    finally:
-        logger.remove(sink)
-    [message] = messages
+    [message] = [str(w.message) for w in caught if issubclass(w.category, LevisimWarning)]
     assert f'{len([λ for λ in unstable.drift_eigenvalues if λ.real > unstable.stability_tolerance])} of the 10' in message
     assert '134.92 kHz' in message and '+2677 /s' in message
     assert 'linearly_stable = False' in unstable.info_str

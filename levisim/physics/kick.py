@@ -2,10 +2,12 @@
 Step-like impulses (Kick) on the levitated bead
 """
 
+import warnings
+
 import numpy as np
 
 from levisim.core.constants import c
-from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.core.units import (
     degrees,
     fN,
@@ -187,7 +189,7 @@ def find_kicks(
     """
     Finds the times of the n largest kicks in a kick-monitor trace, by two methods:
     1. the n largest values, and 2. the n steepest rises (largest positive sample-to-sample steps)
-    and logs a warning if the two disagree (see cross_check_kick_indices, ±tolerance samples).
+    and issues a LevisimWarning if the two disagree (see cross_check_kick_indices, ±tolerance samples).
     Returns (kick_times, kick_times_2, kick_voltages) for methods 1 and 2.
     [s, s, units of the trace]
     """
@@ -198,9 +200,10 @@ def find_kicks(
 
     confirmed = cross_check_kick_indices(kick_indices, kick_indices_2, tolerance)
     if len(confirmed) < n:
-        logger.warning(
+        warnings.warn(
             f'find_kicks: only {len(confirmed)} of {n} kicks were found by both the max and the steepest-rise '
-            f'sorting (within {tolerance} samples); the others may be spurious'
+            f'sorting (within {tolerance} samples); the others may be spurious',
+            LevisimWarning, stacklevel=2,
         )
 
     kick_times = kick_trace.time_array[kick_indices]

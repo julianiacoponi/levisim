@@ -15,8 +15,8 @@ import numpy as np
 import pytest
 
 from levisim.core.constants import ħ, π
-from levisim.core.logger import logger
 from levisim.core.units import degrees, kHz, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import (
@@ -277,17 +277,12 @@ def test_magnitude_for_one_bead_at_a_quarter_wave_in_the_default_cavity():
 
 
 def test_toy_parameters_are_unaffected_and_warn_if_asked():
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    try:
-        default = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs, ω_range=ω_RANGE)
+    default = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs, ω_range=ω_RANGE)
+    with pytest.warns(LevisimWarning, match='static_cavity_shifts only apply to physical parameters'):
         asked = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs, ω_range=ω_RANGE,
                           static_cavity_shifts=True)
-    finally:
-        logger.remove(handler_id)
     assert not default.static_cavity_shifts and not asked.static_cavity_shifts
     assert np.array_equal(default.drift_matrix, asked.drift_matrix)
-    assert any('static_cavity_shifts only apply to physical parameters' in message for message in captured)
 
 
 def test_measured_frequencies_are_kept():

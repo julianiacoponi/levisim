@@ -70,13 +70,13 @@ def stable_mtrap(system=(2, 2), **kwargs):
     )
 
 
-def test_building_a_multitrap_logs_one_info_summary(records):
+def test_building_a_multitrap_logs_one_info_summary(records, levisim_warnings):
     stable_mtrap()
     infos = at(records, 'INFO')
     assert len(infos) == 1, infos
     assert infos[0].startswith('Built MultiTrap(2×2): 4 dimensions (x1, y1, x2, y2) from toy parameters')
     assert f'over {len(OMEGA_RANGE)} points' in infos[0]
-    assert not at_least(records, 'WARNING')
+    assert not at_least(records, 'WARNING') and not levisim_warnings
 
 
 def test_loading_a_power_series_adds_one_info_line(records):
@@ -113,7 +113,7 @@ def test_parameter_dumps_are_not_built_when_no_sink_takes_debug(monkeypatch):
 
 @pytest.mark.needs_power_series
 @pytest.mark.parametrize('system', [(1, 2), (2, 2)])
-def test_spectra_of_a_well_posed_system_log_no_warning_and_print_nothing(records, capsys, system):
+def test_spectra_of_a_well_posed_system_log_no_warning_and_print_nothing(records, levisim_warnings, capsys, system):
     mtrap = stable_mtrap(system, load_in_power_series=True)
     for method in OPTICAL_METHODS:
         mtrap.homodyne_spectrum(method)
@@ -123,7 +123,7 @@ def test_spectra_of_a_well_posed_system_log_no_warning_and_print_nothing(records
         mtrap.position_cross_spectrum(mtrap.labels[0], mtrap.labels[-1], method)
     for method in QuantumLinearTheoryMethod:
         mtrap.all_position_power_spectra(method)
-    assert not at_least(records, 'WARNING'), at_least(records, 'WARNING')
+    assert not at_least(records, 'WARNING') and not levisim_warnings, (at_least(records, 'WARNING'), levisim_warnings)
     assert capsys.readouterr().out == ''
 
 
@@ -137,16 +137,16 @@ def test_spectrum_call_logs_its_method_and_branch(records):
     assert any(message.startswith('⏱️ "MultiTrap.homodyne_spectrum" executed in') for message in debug), debug
 
 
-def test_unstable_drift_matrix_logs_one_warning(records):
+def test_unstable_drift_matrix_issues_one_warning(records, levisim_warnings):
     """Unequal tweezer phases (0°, 45°) make one collective mode grow here: Re λ ≈ +574 /s"""
     MultiTrap(
         num_traps=2, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs,
         gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs, ω_range=OMEGA_RANGE,
     )
-    warnings = at(records, 'WARNING')
-    assert len(warnings) == 1, warnings
-    assert 'eigenvalues have a positive real part' in warnings[0]
-    assert 'largest Re λ = +574' in warnings[0]
+    assert len(levisim_warnings) == 1, levisim_warnings
+    assert 'eigenvalues have a positive real part' in levisim_warnings[0]
+    assert 'largest Re λ = +574' in levisim_warnings[0]
+    assert not at_least(records, 'WARNING')
 
 
 def test_invalid_method_choices_log_an_error_before_raising(records):
