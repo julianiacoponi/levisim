@@ -18,7 +18,7 @@
   // Complex numbers are [re, im]. All rates are ω/2π in kHz; only the thermal occupancy needs SI.
   function cmul(a, b) { return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]; }
   function cinv(a) { var d = a[0] * a[0] + a[1] * a[1]; return [a[0] / d, -a[1] / d]; }
-  var G_C = D.g_kHz, DELTA = D.delta_kHz, KAPPA = D.kappa_kHz, GAMMA = D.gamma_kHz, OCC = 1.380649e-23 * D.temperature_K / (1.054571817e-34 * TWO_PI * 1e3);
+  var G_C = D.g_kHz, DELTA = D.delta_kHz, KAPPA = D.kappa_kHz, GAMMA = D.gamma_kHz, HBAR_KHZ_OVER_KBT = 1.054571817e-34 * TWO_PI * 1e3 / (1.380649e-23 * D.temperature_K);
   // the secular function 1 + c(λ) (q | K0(λ)⁻¹ q) and its derivative; its roots are the modes
   function secular(lam, Om) {
     var lk = [lam[0] + KAPPA / 2, lam[1]], lg = [lam[0] + GAMMA / 2, lam[1]], den = cmul(lk, lk); den[0] += DELTA * DELTA;
@@ -57,7 +57,7 @@
     add(cmul(cmul(iSig, [rk * eta[0], rk * eta[1]]), iD), 1, [1 - KAPPA * eta[0], -KAPPA * eta[1]], null);
     add(cmul(cmul(iSig, [rk * etc[0], rk * etc[1]]), iD), 0, null, [1 - KAPPA * etc[0], -KAPPA * etc[1]]);
     for (j = 0; j < M; j++) {
-      var n = OCC / Om[j];
+      var n = 1 / Math.expm1(HBAR_KHZ_OVER_KBT * Om[j]);
       add(cmul([G_C * rg * chi[j][0], G_C * rg * chi[j][1]], iD), n + 1, null, null);
       add(cmul([G_C * rg * chc[j][0], G_C * rg * chc[j][1]], iD), n, null, null);
     }
@@ -243,7 +243,7 @@
       var n = 1201, xs2 = new Float32Array(n), ys2 = new Float32Array(n), th = state.hom * Math.PI / 180, cth = Math.cos(th), sth = Math.sin(th);
       for (q = 0; q < n; q++) {
         var f = axis[0] + q / (n - 1) * (axis[1] - axis[0]), S;
-        if (het) S = Saa(data, state.het - f) + Saa(data, -f - state.het) - 1;
+        if (het) S = Saa(data, state.het - f) + Saa(data, state.het + f) - 1;
         else { var u = (f - HOM[0]) / (HOM[1] - HOM[0]) * (HOM[2] - 1), i0 = Math.min(HOM[2] - 2, Math.floor(u)), tt = u - i0, pick = function (arr) { return arr[i0] * (1 - tt) + arr[i0 + 1] * tt; }, s0 = pick(data.hom0), s45 = pick(data.hom45), s90 = pick(data.hom90); S = s0 * cth * cth + s90 * sth * sth + (2 * s45 - s0 - s90) * sth * cth; }
         var lg = Math.log(Math.max(1e-3, S)) / Math.LN10;
         if (window.GA_AUDIT && (lg > yHi || lg < Y_LO)) window.GA_AUDIT['array-spectrum'] = Math.max(window.GA_AUDIT['array-spectrum'] || 0, lg > yHi ? lg - yHi : Y_LO - lg);

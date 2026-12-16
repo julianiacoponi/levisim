@@ -127,15 +127,28 @@ def secular(Ω, Γ, g, Δ, κ, λ):
 def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
     """
     Roots λ of `secular` by Newton's method from the complex `guesses` (`interlacing_guesses`, or
-    the eigenvalues of a drift matrix), each polished to a relative step below `tolerance`
+    the eigenvalues of a drift matrix), each polished to a relative step below `tolerance`.
+    Degenerate bare frequencies (where at least two uncoupled oscillators share the same pole
+    ``k_j(λ) = 0``) are returned directly as exact dark modes without dividing by a singular `K0`.
     [2π·Hz]
     """
+    Ω_arr = np.asarray(Ω, dtype=float)
+    Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
     roots = []
     for λ in np.asarray(guesses, dtype=complex):
+        k0 = (λ + Γ_arr / 2)**2 + Ω_arr**2
+        if int(np.sum(np.abs(k0) <= 1e-12 * np.maximum(Ω_arr**2, 1.0))) >= 2:
+            roots.append(λ)
+            continue
         for _ in range(max_steps):
             h = 1e-7 * (abs(λ) + 1.0)
-            slope = (secular(Ω, Γ, g, Δ, κ, λ + h) - secular(Ω, Γ, g, Δ, κ, λ - h)) / (2 * h)
-            step = secular(Ω, Γ, g, Δ, κ, λ) / slope
+            try:
+                f_val = secular(Ω_arr, Γ_arr, g, Δ, κ, λ)
+                slope = (secular(Ω_arr, Γ_arr, g, Δ, κ, λ + h) - secular(Ω_arr, Γ_arr, g, Δ, κ, λ - h)) / (2 * h)
+            except np.linalg.LinAlgError:
+                λ = λ + 1e-6 * (abs(λ) + 1.0) * (1.0 + 1.0j)
+                continue
+            step = f_val / slope
             λ = λ - step
             if abs(step) < tolerance * (abs(λ) + 1.0):
                 break
@@ -145,15 +158,32 @@ def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
 
 def interlacing_guesses(Ω, Γ, g, Δ, κ):
     """
-    Starting points for `mode_eigenvalues`: one between each pair of neighbouring bare frequencies,
-    where a nearly dark mode is trapped, and one at the bright mode's static frequency
+    Starting points for `mode_eigenvalues`: one between each pair of neighbouring bare frequencies
+    (where a nearly dark mode is trapped, or an exact dark mode at degenerate bare teeth), and one
+    at the bright mode's static frequency (below the comb for red detuning Δ < 0, above it for blue
+    detuning Δ > 0, or on the positive real axis when the lowest static eigenvalue is negative)
     [2π·Hz]
     """
     Ω = np.sort(np.asarray(Ω, dtype=float))
-    damping = np.mean(np.broadcast_to(Γ, Ω.shape)) / 2
-    lowest = static_modes(Ω, g, Δ, κ)[0][0]
-    bright = np.sqrt(max(lowest, (0.2 * Ω[0])**2))
-    return np.concatenate([-damping - 1j * 0.5 * (Ω[1:] + Ω[:-1]), [-0.05 * κ - 1j * bright]])
+    damping = float(np.mean(np.broadcast_to(Γ, Ω.shape))) / 2
+    eigvals = static_modes(Ω, g, Δ, κ)[0]
+    mids = []
+    for lo, hi in zip(Ω[:-1], Ω[1:]):
+        if abs(hi - lo) <= 1e-12 * max(abs(lo), abs(hi), 1.0):
+            mids.append(-damping - 1j * lo)
+        else:
+            mids.append(-damping - 1j * 0.5 * (lo + hi))
+    if Δ > 0:
+        bright = np.sqrt(max(eigvals[-1], Ω[-1]**2))
+        bright_guess = 0.05 * κ - 1j * bright
+    else:
+        lowest = eigvals[0]
+        if lowest <= 0:
+            bright_guess = np.sqrt(max(-lowest, (0.05 * κ)**2)) + 0j
+        else:
+            bright = np.sqrt(max(lowest, (0.2 * Ω[0])**2))
+            bright_guess = -0.05 * κ - 1j * bright
+    return np.array(mids + [bright_guess], dtype=complex)
 
 
 def mode_shape(Ω, Γ, g, λ):
@@ -242,11 +272,13 @@ def homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ):
 
 def from_multitrap(mtrap):
     """
-    (Ω, Γ, g, Δ, κ) of a levisim `MultiTrap` whose motions couple only through the cavity
-    (as with `toy_params`): arrays over its dimensions, and the cavity's detuning and linewidth
+    (Ω, Γ, g, Δ_eff, κ) of a levisim `MultiTrap` whose motions couple only through the cavity
+    (as with `toy_params`): arrays over its dimensions, and the cavity's effective detuning and
+    linewidth
     """
     dimensions = list(mtrap.dimensions.values())
     Ω = np.array([d.Ω for d in dimensions])
     Γ = np.array([d.Γ for d in dimensions])
     g = np.array([d.g for d in dimensions])
-    return Ω, Γ, g, mtrap.cavity.Δ, mtrap.cavity.κ
+    Δ_eff = getattr(mtrap.cavity, 'Δ_eff', mtrap.cavity.Δ)
+    return Ω, Γ, g, Δ_eff, mtrap.cavity.κ

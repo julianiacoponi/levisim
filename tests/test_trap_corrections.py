@@ -219,15 +219,10 @@ def test_finite_size_torque_default_is_on_for_non_spherical_particles():
 # ==========================================================================================
 import warnings
 
-import numpy as np
-import pytest
-
 from levisim.core.constants import c, kB, ε0, π
-from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
-from levisim.physics.bead import Bead
+from levisim.core.units import degrees, kHz, mW, μm
 from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields.electric import (
-    PaulTrap,
     UniformElectricField,
     mathieu_characteristic_exponent,
     mathieu_first_region_stable,
@@ -239,11 +234,8 @@ from levisim.physics.focussing_optics import FocussingOptics
 from levisim.physics.gas import Gas
 from levisim.physics.material import Material
 from levisim.physics.materials import FUSED_SILICA, GOLD, VATERITE
-from levisim.physics.particle import Sphere, axis_angle_quaternion
-from levisim.physics.shapes import Ellipsoid, Spheroid
+from levisim.physics.particle import axis_angle_quaternion
 from levisim.physics.tabulated import TabulatedParticle
-from levisim.physics.trap import Trap
-from levisim.physics.tweezer import Tweezer
 
 
 # --------------------------------------------------------------------------------------------------

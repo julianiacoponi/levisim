@@ -119,19 +119,26 @@ def trap_depth(optics, particle=None):
 
 def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
     """
-    The largest restoring gradient force on the beam axis, downstream of the focus, divided by the
-    scattering force at the focus (levisim's `F_scattering` of the energy flow there, which the
-    stress-energy map of the field reads along z). Above 1 the gradient force can hold the sphere
-    against the push of the light; below 1 the sphere is driven out along the beam
+    The local ratio of restoring gradient force to scattering force at the point of largest axial
+    restoring gradient force on the main focal lobe downstream of the focus (levisim's
+    `F_scattering` of the local energy flow, which the stress-energy map of the field reads along z
+    at that same height). Above 1 the gradient force overcomes the push of the scattered light at
+    the gradient peak; below 1 the sphere is driven out along the beam
     [1]
     """
     particle, response = _particle(optics, particle)
     z = np.linspace(0.0, reach, samples)
-    energy = trap_energy(focus_field(optics, 0.0, 0.0, z), response)
-    restoring = np.max(np.gradient(energy, z))                      # dU/dz > 0 pulls back towards the focus
-    _, flow = algebra.mean_energy_flow(focus_field(optics, 0.0, 0.0, 0.0))
-    push = float(np.real(np.ravel(optics.F_scattering(float(np.ravel(flow)[2]) / optics.Z_impedance, particle=particle))[0]))
-    return float(restoring / push)
+    F = focus_field(optics, 0.0, 0.0, z)
+    energy = trap_energy(F, response)
+    restoring = np.gradient(energy, z)                              # dU/dz > 0 pulls back towards the focus
+    non_positive = np.where((z > 0.0) & (restoring <= 0.0))[0]
+    end = int(non_positive[0]) if len(non_positive) else len(z)
+    lobe = slice(1, max(2, end))                                    # the main lobe, before the first turn
+    peak = int(np.argmax(restoring[lobe])) + 1
+    _, flow = algebra.mean_energy_flow(F)
+    intensity_z = float(np.real(flow[peak, 2]) / optics.Z_impedance)
+    push = float(np.real(np.ravel(optics.F_scattering(intensity_z, particle=particle))[0]))
+    return float(restoring[peak] / push)
 
 
 def gouy_phase(optics, z, num_nodes=200):

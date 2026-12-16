@@ -28,6 +28,7 @@ align to. What remains is the torque of the spin the particle scatters, the reco
 `optical_torque`, which is largest for circular light and sets the particle spinning.
 """
 import numpy as np
+from scipy.constants import epsilon_0 as ε0
 
 from levisim.ga import algebra
 from levisim.ga.algebra import Field, mv, time
@@ -64,32 +65,39 @@ def polarisability_map(α_perpendicular, α_parallel, θ):
     return algebra.components(induced).T
 
 
-def torque_patch(response, field):
+def torque_patch(response, field, k=None):
     """
     ½ Re(p* & E) (`[...] Antibivector-`): half the join of the conjugate dipole that `response`
     induces in a phasor `field` with the field's electric direction; the cycle-averaged torque of
-    the incident light
+    the incident light. With the wavenumber `k` [1/m], also the recoil of the light the dipole
+    radiates, -(k³/12πε0) Im(p* & p), as in levisim's `optical_torque(α, E, k)`: it cancels the
+    spin torque on a lossless isotropic sphere
     [N·m]
     """
-    patch = algebra.conjugate(response(field)) & algebra.electric_direction(field)
-    return (patch + algebra.conjugate(patch)) / 4
+    p = response(field)
+    patch = algebra.conjugate(p) & algebra.electric_direction(field)
+    result = (patch + algebra.conjugate(patch)) / 4
+    if k is not None:
+        recoil = algebra.conjugate(p) & p
+        result = result - (k**3 / (12 * np.pi * ε0)) * ((recoil - algebra.conjugate(recoil)) / 2j)
+    return result
 
 
-def torque(response, field):
+def torque(response, field, k=None):
     """
-    The torque read by the planes yz, zx, xy, (..., 3): equal to levisim's `optical_torque(α, E)`
-    with α the matrix of `polarisability_map` (the torque of the incident field alone)
+    The torque read by the planes yz, zx, xy, (..., 3): equal to levisim's `optical_torque(α, E, k)`
+    with α the matrix of `polarisability_map` (the incident field alone when `k` is None)
     [N·m]
     """
-    return np.real((algebra.magnetic_planes & torque_patch(response, field)[..., None]).to_array())
+    return np.real((algebra.magnetic_planes & torque_patch(response, field, k)[..., None]).to_array())
 
 
-def power(rate, response, field):
+def power(rate, response, field, k=None):
     """
     `rate & torque`: the power the light delivers to a particle turning at `rate` (`Bivector+`)
     [W]
     """
-    return np.real((rate & torque_patch(response, field)).to_array())
+    return np.real((rate & torque_patch(response, field, k)).to_array())
 
 
 def restoring_torque(Δα, E0, ellipticity, θ):
