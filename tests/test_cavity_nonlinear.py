@@ -488,7 +488,8 @@ def test_argument_checks(off_node):
 def test_photon_recoil_diffusion_at_zero_gas_pressure():
     """Photon recoil diffusion remains exact and non-zero when gas.P == 0 (Γ_bath == 0)."""
     mtrap = physical(1, 2, gas_kwargs={'P': 0.0, 'T': 300.0}, photon_recoil=False)
-    mtrap.photon_recoil = True
+    # past MultiTrap's post-construction guard: only the nonlinear model below reads photon_recoil
+    vars(mtrap)['photon_recoil'] = True
     trap = mtrap.traps[0]
     assert trap.Γth == 0.0
     for damping, mult in (('symmetric', 2.0), ('velocity', 4.0)):

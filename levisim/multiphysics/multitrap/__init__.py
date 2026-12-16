@@ -52,4 +52,7 @@ class MultiTrap(LinearAmplifierMixin, HybridisationMixin, AnalyticMixin, Simulat
     (`LinearAmplifierMixin`, `HybridisationMixin`, `AnalyticMixin`); the construction, the spectrum
     entry points and the method dispatch from `MultiTrapBase`. See the package docstring of
     `levisim.multiphysics.multitrap` for what lives where.
+
+    A MultiTrap is immutable after construction except `ω_range` (and its cavity's detection
+    settings θhom, Ωhet, detected_port): build a new one to change the physics.
     """

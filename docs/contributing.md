@@ -14,8 +14,9 @@ aligned matrices and grouped constants stay legible:
   and `[units]` notes (e.g. `[2π·Hz]`), formatted as valid reStructuredText for
   `sphinx.ext.napoleon`.
 - **Logging:** log via `from levisim.core.logger import logger` (lazy formatting, no `print()` for
-  diagnostics, keep `DEBUG`/`INFO` out of hot loops, log `ERROR` before raising). See
-  [Utilities: Logging](utilities.md#logging) for level definitions.
+  diagnostics, keep `DEBUG`/`INFO` out of hot loops, log `ERROR` before raising). Conditions the
+  user should act on are `warnings.warn(message, LevisimWarning, stacklevel=2)`, not
+  `logger.warning`. See [Utilities: Logging](utilities.md#logging) for level definitions.
 
 ## Pre-commit and `ruff`
 

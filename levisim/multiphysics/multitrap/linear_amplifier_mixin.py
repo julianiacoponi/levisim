@@ -70,7 +70,13 @@ class LinearAmplifierMixin:
             c_in ≡ (√κ·a_in, √κ·a_in†, ..., √Γjn·bjn_in, √Γjn·bjn_in†, ...)^⊤
 
             A ≡ 'drift' matrix of couplings between them
+
+        Calling it again after construction (e.g. after changing `mechanical_coupling_matrix`) rebuilds
+        the matrices and drops every cached result computed from the old ones.
         """
+        self._clear_cached_properties()
+        for name in ('_analytic_kernel_cache', '_quantum_factors_arr'):
+            self.__dict__.pop(name, None)
         self.identity_matrix = np.eye(self.num_operators)
         self.drift_matrix = np.zeros((self.num_operators, self.num_operators), dtype=np.complex128)
 

@@ -835,7 +835,9 @@ def test_nonlinear_cavity_non_optical_trap_uses_drive_phase_and_paul_secular_for
         static_cavity_shifts=False,
         photon_recoil=False,
     )
-    mtrap.traps = [non_optical_trap]
+    # swap in the non-optical trap behind MultiTrap's post-construction guard: only the nonlinear
+    # model below reads it, not the (now inconsistent) drift matrix
+    vars(mtrap)['traps'] = [non_optical_trap]
 
     # Must not crash trying to read trap.tweezer.φ on a non-optical trap
     model = NonlinearCavityModel(mtrap, terms=('elements',))

@@ -265,6 +265,50 @@ def test_trap_stiffness_cache_invalidates_on_mutations():
     np.testing.assert_allclose(K2, 4.0 * K1, rtol=1e-14)
 
 
+def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute():
+    """The stiffness cache is keyed on state versions, not a hand-picked list of attributes (#171)"""
+    from levisim.physics.fields.elements import HarmonicPotential
+    from levisim.physics.fields.magnetic import MagneticTrap
+    from levisim.physics.fields.magnetic_sources import CurrentLoop, FieldSum
+    from levisim.physics.materials import DIAMOND
+
+    def fresh(trap):
+        return Trap(bead=trap.bead, fields=list(trap.fields)).Ωx
+
+    # PaulTrap.r0 was not in the key: Ω ∝ 1/r0²
+    p = Sphere(charge=1000)
+    pt = PaulTrap(V_rf=500, Ω_rf=2*π*20e3, r0=1e-3)
+    t = Trap(bead=p, fields=[pt])
+    Ω_before = t.Ωx
+    pt.r0 = 0.5e-3
+    assert t.Ωx == fresh(t) == pytest.approx(4 * Ω_before, rel=1e-9)
+    assert t.Ωx == pytest.approx(1071844, rel=1e-6)
+
+    # a HarmonicPotential's stiffness
+    hp = HarmonicPotential(stiffness=1e-6)
+    t = Trap(bead=Sphere(), fields=[hp])
+    Ω_before = t.Ωx
+    hp.K = 4e-6 * np.eye(3)
+    assert t.Ωx == fresh(t) == pytest.approx(2 * Ω_before, rel=1e-12)
+
+    # a parameter of a field source held by a FieldSum held by a MagneticTrap
+    loop = CurrentLoop(radius=1e-3, current=50.0)
+    bead = Sphere(r=10*μm, material=DIAMOND)
+    t = Trap(bead=bead, fields=[MagneticTrap(FieldSum([loop]))])
+    K_before = t.stiffness_tensor
+    loop.current = 100.0
+    np.testing.assert_allclose(t.stiffness_tensor, 4 * K_before, rtol=1e-9)
+
+    # the bead's material (a Material is immutable, so it is replaced)
+    tw = Tweezer()
+    bead = Sphere()
+    t = Trap(bead=bead, fields=[tw])
+    K_before = t.stiffness_tensor
+    bead.material = DIAMOND
+    assert not np.allclose(t.stiffness_tensor, K_before)
+    np.testing.assert_array_equal(t.stiffness_tensor, Trap(bead=bead, fields=[tw]).stiffness_tensor)
+
+
 def test_focussing_optics_gauss_legendre_matches_scipy_quad():
     fo = FocussingOptics()
     for ρ, z in [(0.0, 0.0), (0.4*μm, 0.7*μm), (2.5*μm, 4.0*μm)]:

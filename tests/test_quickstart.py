@@ -1,5 +1,5 @@
 """
-The README and getting-started quickstart runs, on a linearly stable system, without a WARNING
+The README and getting-started quickstart runs, on a linearly stable system, without a LevisimWarning
 
 The quickstart's 2×2 physical system is unstable for a tweezer phase difference |φ2 - φ1| of
 about 54-126° (modulo 180°), which includes the second built-in tweezer's 90°, so the quickstart
@@ -12,7 +12,6 @@ import matplotlib
 import numpy as np
 import pytest
 
-from levisim.core.logger import logger
 from levisim.core.units import degrees
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
@@ -31,14 +30,6 @@ def quickstart_code(path):
     return re.search(r'```python\n(.*?)```', section, flags=re.DOTALL).group(1)
 
 
-@pytest.fixture
-def warnings_logged():
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    yield captured
-    logger.remove(handler_id)
-
-
 def max_growth_rate(φ1, φ2):
     mtrap = MultiTrap(
         num_traps=2, Cartesian_axes_per_trap=2,
@@ -49,11 +40,11 @@ def max_growth_rate(φ1, φ2):
 
 
 @pytest.mark.parametrize('path', ['README.md', 'docs/getting_started.md'])
-def test_quickstart_runs_on_a_stable_system_without_warnings(path, tmp_path, monkeypatch, warnings_logged):
+def test_quickstart_runs_on_a_stable_system_without_warnings(path, tmp_path, monkeypatch, levisim_warnings):
     monkeypatch.chdir(tmp_path)
     namespace = {}
     exec(compile(quickstart_code(path), path, 'exec'), namespace)
-    assert not warnings_logged
+    assert not levisim_warnings
     assert np.linalg.eigvals(namespace['mtrap'].drift_matrix).real.max() < 0
     assert np.all(np.isfinite(namespace['S_hh'])) and namespace['S_hh'].min() > 1
     assert (tmp_path / 'quickstart_homodyne.png').exists()
@@ -67,9 +58,9 @@ def test_stability_depends_on_the_phase_difference(φ1, φ2, stable):
     assert (max_growth_rate(φ1*degrees, φ2*degrees) < 0) == stable
 
 
-def test_builtin_phases_log_the_instability_warning(warnings_logged):
+def test_builtin_phases_issue_the_instability_warning(levisim_warnings):
     MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs)
-    assert any('positive real part' in message for message in warnings_logged)
+    assert any('positive real part' in message for message in levisim_warnings)
 
 
 @pytest.mark.skipif(not (REPO_ROOT / 'README.md').is_file(), reason='README.md not present (e.g. sdist/wheel run)')

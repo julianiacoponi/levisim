@@ -88,5 +88,5 @@ Three conventions to keep in mind:
   from `steady_state_covariance(mtrap)` + `mean_phonon_numbers(V)`.
 - **Linear stability:** unequal tweezer phases add non-reciprocal coupling
   $\propto \sin(\phi_2 - \phi_1)$; for this system $54.40° < |\phi_2 - \phi_1| < 125.60°$ is
-  linearly unstable (`MultiTrap` logs a `WARNING` and exposes `is_stable`, `max_growth_rate`, and
+  linearly unstable (`MultiTrap` issues a `LevisimWarning` and exposes `is_stable`, `max_growth_rate`, and
   `drift_eigenvalues`; see [Stability](concepts/stability.md)).

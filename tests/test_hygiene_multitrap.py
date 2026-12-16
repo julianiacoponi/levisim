@@ -118,6 +118,53 @@ def test_stitched_ω_ranges(make_mtrap):
     assert single.ω_range is expected
 
 
+def test_setting_ω_range_recomputes_the_cached_spectra(make_mtrap):
+    """The cached spectrum arrays follow a new ω_range instead of keeping the old grid (#171)"""
+    mtrap = make_mtrap('2×2', ω_range=np.arange(125, 165, 0.5) * kHz)
+    assert mtrap.position_power_spectra_array.shape == (80, 4)
+    assert mtrap.position_cross_spectra_array.shape == (80, 4, 4)
+    finer = np.arange(125, 165, 0.1) * kHz
+    mtrap.ω_range = finer
+    assert mtrap.position_power_spectra_array.shape == (400, 4)
+    assert mtrap.position_cross_spectra_array.shape == (400, 4, 4)
+    assert mtrap.homodyne_spectrum(LAM).shape == (400,)
+    fresh = make_mtrap('2×2', ω_range=finer)
+    np.testing.assert_array_equal(mtrap.position_power_spectra_array, fresh.position_power_spectra_array)
+    # the segments and the step follow too
+    mtrap.ω_range = [np.arange(125, 130, 1.0) * kHz, np.arange(129, 131, 0.5) * kHz]
+    assert len(mtrap.ω_ranges) == 2 and mtrap.ω_step == pytest.approx(1.0 * kHz)
+    assert mtrap.position_power_spectra_array.shape == (len(mtrap.ω_range), 4)
+
+
+def test_multitrap_is_immutable_after_construction_except_ω_range(make_mtrap):
+    """The drift matrix is built once, so its inputs cannot change behind it (#171)"""
+    mtrap = make_mtrap('2×2', ω_range=OMEGA_RANGE, φn_dict={2: 30 * π / 180})
+    drift = mtrap.drift_matrix.copy()
+    with pytest.raises(AttributeError, match='immutable after construction'):
+        mtrap.cavity.Δ *= 2
+    for name, value in (('cavity', Cavity()), ('traps', list(mtrap.traps)), ('photon_recoil', False)):
+        with pytest.raises(AttributeError, match='immutable after construction'):
+            setattr(mtrap, name, value)
+    np.testing.assert_array_equal(mtrap.drift_matrix, drift)
+    # the detection settings are read only when a spectrum is calculated, so they can change
+    mtrap.cavity.θhom = 0.3
+    mtrap.cavity.detected_port = 0
+    # a cavity that belongs to no MultiTrap stays mutable
+    cavity = Cavity()
+    cavity.Δ = -300 * kHz
+    assert cavity.Δ == -300 * kHz
+
+
+def test_rebuilding_the_matrices_drops_the_cached_results(make_mtrap):
+    """setup_linear_amplifier_model_matrices() after a change must not leave stale eigenvalues"""
+    mtrap = make_mtrap('2×2', ω_range=OMEGA_RANGE, toy_params=shelf.OFF_NODE_toy_params_pairs)
+    before = mtrap.drift_eigenvalues.copy()
+    mtrap.mechanical_coupling_matrix = mtrap.mechanical_coupling_matrix + 5 * kHz * (1 - np.eye(4))
+    mtrap.setup_linear_amplifier_model_matrices()
+    assert not np.allclose(mtrap.drift_eigenvalues, before)
+    np.testing.assert_array_equal(np.sort_complex(mtrap.drift_eigenvalues), np.sort_complex(np.linalg.eigvals(mtrap.drift_matrix)))
+
+
 def test_hybridisation_function_table_matches_direct_evaluation(make_mtrap):
     """The per-ω table gives exactly the values of evaluating each term directly"""
     mtrap = make_mtrap('2×2', ω_range=OMEGA_RANGE, toy_params=shelf.OFF_NODE_toy_params_pairs, load_in_power_series=True)
