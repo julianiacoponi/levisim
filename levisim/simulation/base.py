@@ -46,8 +46,10 @@ class StochasticSimulation:
 
         num_samples [1e6]: number of time steps
         Δt [0.1 μs]: time step [s]
-        RK_method ['vector_4']: 'vector_4' (Kasdin stochastic RK4) or 'vector_2' (improved Euler,
-            Heun), or an Integrator instance (see levisim.simulation.integrators)
+        RK_method ['vector_4']: 'vector_4' (Kasdin stochastic RK4), 'vector_2' (improved Euler,
+            Heun), 'baoab' (Langevin splitting, where the simulation supports it) or an Integrator
+            instance (see levisim.simulation.integrators). 'vector_4' adds a numerical damping
+            ≈ Ω⁴Δt³/12 that can dominate gas damping in high vacuum (see `KasdinRK4`)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         backend ['auto']: 'numpy' (the reference time loop), 'numba' (compiled kernels, needs
