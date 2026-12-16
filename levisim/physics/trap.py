@@ -6,7 +6,8 @@ References:
 - J. Millen, T. S. Monteiro, R. Pettit & A. N. Vamivakas, *Rep. Prog. Phys.* **83**, 026401 (2020);
   C. Gonzalez-Ballestero, M. Aspelmeyer, L. Novotny, R. Quidant & O. Romero-Isart, *Science* **374**,
   eabg3027 (2021) (levitated optomechanics reviews).
-- L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (2012), Ch. 14 §14.1–14.3 (optical forces).
+- L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (2012), Ch. 14 §14.4 (dipole approximation),
+  §14.5 (optical tweezers) & §14.6 (optical torques).
 - H. Risken, *The Fokker-Planck Equation*, 2nd ed. (Springer, 1989), Ch. 3 & Ch. 4–5 §5.3 (Langevin & FDT).
 - V. Jain et al., *Phys. Rev. Lett.* **116**, 243601 (2016); M. Toroš, U. Delić, F. Hales &
   T. S. Monteiro, *Phys. Rev. Research* **3**, 023071 (2021); J. Piotrowski et al., *Nat. Phys.*
@@ -878,14 +879,6 @@ class Trap:
             'y': self.Sdiry,
             'z': self.Sdirz,
         }
-
-    @property
-    def Sψψ(self):
-        """
-        Angular force spectral density
-        [N²/Hz]
-        """
-        return self.Sdir * np.cos(self.ψ)**2 * np.sin(self.ψ)**2
 
     # ----------------------------------------------------------------------------------------------
     # OTHER PER AXIS PROPERTIES
