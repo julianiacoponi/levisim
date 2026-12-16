@@ -1,0 +1,8 @@
+{
+  "name": "levisim-web-tests",
+  "private": true,
+  "description": "The three package for the web labs' 3D scene tests (npm ci); the labs themselves load three@0.187.0 from a CDN",
+  "devDependencies": {
+    "three": "0.187.0"
+  }
+}

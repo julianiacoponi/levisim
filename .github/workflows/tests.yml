@@ -1,7 +1,9 @@
 name: tests
 
+# a push to a pull request's branch runs once (as the pull_request event), not twice
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -14,6 +16,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,6 +29,7 @@ jobs:
 
   pytest:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -63,8 +67,10 @@ jobs:
 
   full-optional-deps:
     # Exercises all optional backends (numba, miepython, numga, Fortran, mpmath, PyYAML, Pillow)
-    # so none of them are silently skipped on PRs and pushes.
+    # so none of them are silently skipped on PRs and pushes. The three npm package (pinned in
+    # package-lock.json) lets the web labs' 3D scene tests run too.
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -72,6 +78,15 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install the three package for the 3D scene tests
+        run: npm ci
 
       - name: Install gfortran and LAPACK
         run: |
@@ -96,6 +111,7 @@ jobs:
   package:
     # build the sdist and wheel as a release would, and check the installed wheel works on its own
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

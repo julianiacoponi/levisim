@@ -78,7 +78,6 @@ def compare_components(mtrap, noise_vector_type, methods, difficulty=DIFFICULTY)
             assert_arrays_agree(mtrap, arrays, difficulty_level=difficulty)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize('noise_vector_type', list(NOISE_VECTOR_GETTERS))
 def test_noise_vectors_agree_across_non_analytic_methods(
     make_phase_dependent_mtrap, noise_vector_type,
@@ -94,7 +93,6 @@ def test_noise_vectors_agree_across_non_analytic_methods(
     compare_components(mtrap, noise_vector_type, NON_ANALYTIC)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize('noise_vector_type', LIGHT_TYPES)
 def test_light_noise_vectors_agree_including_analytic_methods(
     make_phase_dependent_mtrap, noise_vector_type,
@@ -106,7 +104,6 @@ def test_light_noise_vectors_agree_including_analytic_methods(
     compare_components(mtrap, noise_vector_type, ALL_METHODS)
 
 
-@pytest.mark.slow
 def test_analytic_hybridised_positions_agree_with_lam(make_phase_dependent_mtrap):
     """
     The analytic hybridised positions match LAM component by component
@@ -128,7 +125,6 @@ def test_analytic_hybridised_positions_agree_with_lam(make_phase_dependent_mtrap
         assert np.max(relative) < 1e-6, f'{method!r} max {np.max(relative):.3e}'
 
 
-@pytest.mark.slow
 def test_noise_vector_agreement_is_near_machine_precision(make_phase_dependent_mtrap):
     """
     Pins the measured agreement of the light noise vectors, so a loss of accuracy is visible

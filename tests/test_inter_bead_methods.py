@@ -31,7 +31,7 @@ def toy(num_traps, axes, g_direct):
         num_traps=num_traps, Cartesian_axes_per_trap=axes, ω_range=OMEGA_RANGE,
         toy_params=dict(OFF_NODE_toy_params_pairs, g_direct=g_direct),
         gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
-        load_in_power_series=(axes == 2 and num_traps <= 3),
+        load_in_power_series=True,
     )
 
 
@@ -70,8 +70,6 @@ def test_structure_is_general(mtrap):
 
 @pytest.mark.parametrize('method', [m for m in Q if m != Q.LINEAR_AMPLIFIER_MODEL], ids=lambda m: m.name)
 def test_position_spectra_agree_with_LAM(mtrap, method):
-    if method == Q.POWER_SERIES_HYBRIDISATION and not getattr(mtrap, 'deranged_determinant_by_order', None):
-        pytest.skip('no shipped power series for this system size')
     reference = mtrap.all_position_power_spectra(Q.LINEAR_AMPLIFIER_MODEL)[0]
     assert relative(mtrap.all_position_power_spectra(method)[0], reference) < TOLERANCE
 
@@ -79,8 +77,6 @@ def test_position_spectra_agree_with_LAM(mtrap, method):
 @pytest.mark.parametrize('method', [m for m in Q if m not in (Q.LINEAR_AMPLIFIER_MODEL, Q.TNT_LINEAR_AMPLIFIER_MODEL)],
                          ids=lambda m: m.name)
 def test_optical_spectra_agree_with_LAM(mtrap, method):
-    if method == Q.POWER_SERIES_HYBRIDISATION and not getattr(mtrap, 'deranged_determinant_by_order', None):
-        pytest.skip('no shipped power series for this system size')
     assert relative(mtrap.homodyne_spectrum(method), mtrap.homodyne_spectrum(Q.LINEAR_AMPLIFIER_MODEL)) < TOLERANCE
     assert relative(mtrap.heterodyne_spectrum(method), mtrap.heterodyne_spectrum(Q.LINEAR_AMPLIFIER_MODEL)) < TOLERANCE
 

@@ -8,13 +8,18 @@ printing PASSED/FAILED - so a failing notebook still ran to completion and the f
 only visible by reading the printed output. Here they raise, as tests should.
 """
 import importlib
+import json
 import os
+import shutil
+import subprocess
 import sys
 
 # keep test runs out of the developer's log file and enable WARNING-level logging in-process
 # so tests attaching loguru sinks capture levisim warnings (fresh-subprocess tests clear LEVISIM_*)
 os.environ.setdefault('LEVISIM_LOG_FILE', '0')
 os.environ.setdefault('LEVISIM_LOG_LEVEL', 'WARNING')
+
+from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -49,6 +54,34 @@ def _preserve_loguru_handlers():
         logger_mod = sys.modules.get('levisim.core.logger')
         if logger_mod is not None:
             importlib.reload(logger_mod)
+
+
+NODE = shutil.which('node')
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def run_node(*args, cwd=REPO_ROOT, input=None, check=True, timeout=60):
+    """
+    Runs `node *args` (with `input` on stdin) and returns the completed process, stdout and stderr as text
+
+    Runs in the repository root by default, where a bare `import 'three'` finds ./node_modules/three
+    (`npm ci`). Skips the calling test when node is not installed. A run longer than `timeout` seconds raises
+    subprocess.TimeoutExpired, so a hung script cannot stall CI; with `check`, a non-zero exit
+    fails the test with node's stderr.
+    """
+    if NODE is None:
+        pytest.skip('node is not installed')
+    res = subprocess.run([NODE, *map(str, args)], input=input, capture_output=True, text=True, cwd=cwd,
+                         timeout=timeout)
+    if check and res.returncode != 0:
+        pytest.fail(f'node exited with code {res.returncode}:\n{res.stderr[-3000:]}', pytrace=False)
+    return res
+
+
+def node_json(script, *argv, cwd=REPO_ROOT, timeout=60):
+    """Runs the ES-module `script` (with `argv` after it) in node and parses its last line of stdout as JSON"""
+    res = run_node('--input-type=module', '-e', script, *argv, cwd=cwd, timeout=timeout)
+    return json.loads(res.stdout.strip().splitlines()[-1])
 
 
 def parse_system(system):
