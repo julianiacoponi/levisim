@@ -141,7 +141,7 @@ jobs:
           assert (pkg / 'web' / 'static' / 'index.html').is_file(), 'web static assets missing from wheel'
           mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs,
                             load_in_power_series=True)
-          assert mtrap.deranged_determinant_by_order, 'shipped power series did not load'
+          assert mtrap.deranged_determinant_by_order, 'power series was not generated'
           PY
           /tmp/venv/bin/levisim-web --help > /dev/null
           /tmp/venv/bin/pytest -q \

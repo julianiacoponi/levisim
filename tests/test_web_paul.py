@@ -194,9 +194,7 @@ def test_js_mathieu_stability_and_beta_in_every_region_match_python():
       mathieuStable(a, q), mathieuStabilityBand(a, q), mathieuCharacteristicExponent(a, q), mathieuFirstRegionStable(a, q),
     ])));
     """
-    res = subprocess.run(['node', '--input-type=module', '-e', script, json.dumps(points)],
-                         capture_output=True, text=True, check=True)
-    for (a, q), (stable, band, β, first) in zip(points, json.loads(res.stdout)):
+    for (a, q), (stable, band, β, first) in zip(points, node_json(script, json.dumps(points))):
         assert stable == mathieu_stable(a, q)
         assert band == mathieu_stability_band(a, q)
         assert first == mathieu_first_region_stable(a, q)
