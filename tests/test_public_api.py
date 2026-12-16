@@ -21,12 +21,25 @@ def exported_names(module):
 
 def test_every_subpackage_declares_its_export_surface():
     """Each __init__ should say what it exports rather than leaving it to wildcard side effects"""
-    from levisim import analysis, core, data, physics
-    from levisim.multiphysics import enums, utils
+    from levisim import analysis, core, data, physics, simulation, web
+    from levisim.multiphysics import enums, multitrap, utils
     import levisim.multiphysics as multiphysics
-    for package in (core, physics, data, analysis, multiphysics, enums, utils):
+    from levisim.physics import fields, interactions
+    for package in (core, physics, fields, interactions, data, analysis, simulation, web, multiphysics, multitrap, enums, utils):
         assert hasattr(package, '__all__'), f'{package.__name__} has no __all__'
         assert package.__all__, f'{package.__name__}.__all__ is empty'
+
+
+def test_multitrap_subpackage_public_exports():
+    """Public names and module attributes of levisim.multiphysics.multitrap remain stable."""
+    from levisim.multiphysics import multitrap
+    from levisim.multiphysics.multitrap import MultiTrap, ΩModel
+    from levisim.multiphysics.multitrap.omega_model import ΩModel as ΩModel_from_module
+    assert multitrap.__all__ == ['MultiTrap', 'ΩModel']
+    assert MultiTrap.__module__ == 'levisim.multiphysics.multitrap'
+    assert ΩModel is ΩModel_from_module
+    assert multitrap.PHYSICAL_PER_TRAP_KWARGS == ('tweezers', 'beads', 'trap_kwargs')
+    assert {multitrap.TIMER, multitrap.PROFILER, multitrap.PROGRESS_BAR} <= {True, False}
 
 
 def test_data_modules_declare_bounded_surfaces():
@@ -48,10 +61,13 @@ def test_constants_reexports_are_listed():
 
 
 @pytest.mark.parametrize('name', [
-    # a representative slice of the surface notebooks rely on
+    # Core & 1.0 public API surface
     'MultiTrap', 'Trap', 'Cavity', 'Bead', 'Gas', 'Tweezer', 'FocussingOptics', 'Kick',
-    'Dimension', 'Simulation', 'Experiment', 'Trace', 'logger', 'configure_logging', 'display_gif',
-    'MeissnerImagePlane', 'NonlinearCavityModel', 'output_modes', 'quadrature_squeezing',
+    'Dimension', 'Simulation', 'FreeSpaceSimulation', 'CavitySimulation', 'RigidBodySimulation',
+    'MultiParticleFreeSpaceSimulation', 'Experiment', 'Trace', 'logger', 'configure_logging', 'display_gif',
+    'PaulTrap', 'MagneticTrap', 'DarkFocusTweezer', 'OpticalBinding', 'MeissnerImagePlane',
+    'NonlinearCavityModel', 'output_modes', 'quadrature_squeezing',
+    'Sphere', 'Spheroid', 'Ellipsoid', 'Dumbbell', 'Material',
     'mie', 'materials', 'rotation', 'gas_damping', 'coherent_scattering',
     'kHz', 'MHz', 'Hz', 'ms', 'ns', 'mbar', 'fg', 'ħ', 'kB', 'π',
     'QuantumLinearTheoryMethod', 'SpectrumType', 'NoiseVectorType',

@@ -12,6 +12,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run ruff lint check
+        run: |
+          python -m pip install --upgrade ruff
+          ruff check levisim tests
+
   pytest:
     runs-on: ubuntu-latest
     strategy:
@@ -49,6 +61,38 @@ jobs:
           MPLBACKEND: Agg
         run: python -m pytest -n auto
 
+  full-optional-deps:
+    # Exercises all optional backends (numba, miepython, numga, Fortran, mpmath, PyYAML, Pillow)
+    # so none of them are silently skipped on PRs and pushes.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install gfortran and LAPACK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran liblapack-dev libblas-dev
+
+      - name: Install levisim with all optional test extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[fast,mie,ga]" pytest pytest-xdist mpmath pyyaml pillow
+
+      - name: Build and test Fortran engine and shared library
+        run: make -C fortran test lib
+
+      - name: Run full test suite with optional backends enabled
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python -m pytest -n auto
+          python -m pytest -q tests/test_ga.py tests/test_mie.py tests/test_fortran_bindings.py tests/test_cross_engine_parity.py
+
   package:
     # build the sdist and wheel as a release would, and check the installed wheel works on its own
     runs-on: ubuntu-latest
@@ -62,18 +106,31 @@ jobs:
           python -m pip install --upgrade build twine
           python -m build
           python -m twine check --strict dist/*
-      - name: Install the wheel in a clean environment and use it
+      - name: Install the wheel in a clean environment and run out-of-tree verification
+        env:
+          MPLBACKEND: Agg
         run: |
           python -m venv /tmp/venv
-          /tmp/venv/bin/pip install dist/*.whl
+          /tmp/venv/bin/pip install dist/*.whl pytest
+          cp -r tests /tmp/wheel_tests
           cd /tmp
           /tmp/venv/bin/python - <<'PY'
+          from pathlib import Path
           import levisim
           from levisim.multiphysics.multitrap import MultiTrap
           from levisim.multiphysics.utils.shelf import OFF_NODE_toy_params_pairs
           print('levisim', levisim.__version__)
+          pkg = Path(levisim.__file__).resolve().parent
+          assert list((pkg / 'physics' / 'optical_data').glob('*.csv')), 'optical_data/*.csv missing from wheel'
+          assert (pkg / 'web' / 'static' / 'index.html').is_file(), 'web static assets missing from wheel'
           mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs,
                             load_in_power_series=True)
           assert mtrap.deranged_determinant_by_order, 'shipped power series did not load'
           PY
           /tmp/venv/bin/levisim-web --help > /dev/null
+          /tmp/venv/bin/pytest -q \
+            /tmp/wheel_tests/test_public_api.py \
+            /tmp/wheel_tests/test_packaging.py \
+            /tmp/wheel_tests/test_core_constants_units.py \
+            /tmp/wheel_tests/test_method_equivalence.py \
+            /tmp/wheel_tests/test_web_free_space.py

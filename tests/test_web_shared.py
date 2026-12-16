@@ -1,0 +1,524 @@
+"""Behavioral tests for shared web-lab modules, plots, UX panels, guides, and references.
+
+Runs purely with Python + Node.js (zero Three.js / npm install dependency).
+"""
+
+import json
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from levisim.web.server import STATIC_DIR, dispatch_request
+
+pytestmark = pytest.mark.web
+
+NODE = shutil.which('node')
+UX_DIR = STATIC_DIR / 'ux'
+OPTIONS = ('map', 'missions', 'compare', 'tour', 'palette', 'listen')
+
+# lab directory -> (physics module, compute function, default params, scene module)
+LABS = {
+    'free_space_tweezer': ('tweezer_physics.js', 'computeTweezerSpectraJS', 'DEFAULT_TWEEZER_PARAMS', 'tweezer_scene.js'),
+    'coherent_scattering_cavity': ('cavity_physics.js', 'computeCavitySpectraJS', 'DEFAULT_CAVITY_PARAMS', 'cavity_scene.js'),
+    'paul_trap': ('paul_physics.js', 'computePaulSpectraJS', 'DEFAULT_PAUL_PARAMS', 'paul_scene.js'),
+    'magnetic_trap': ('magnetic_physics.js', 'computeMagneticSpectraJS', 'DEFAULT_MAGNETIC_PARAMS', 'magnetic_scene.js'),
+    'two_tone_entanglement': ('two_tone_physics.js', 'computeTwoToneStateJS', 'DEFAULT_TWO_TONE_PARAMS', 'two_tone_scene.js'),
+    'dark_focus_tweezer': ('dark_focus_physics.js', 'computeDarkFocusStateJS', 'DEFAULT_DARK_FOCUS_PARAMS', 'dark_focus_scene.js'),
+}
+
+CONTROL_SETTERS = """
+const SETTERS = {
+  'sl-power': (p, v, lab) => { p.power_mW = v; if (lab !== 'dark_focus_tweezer' && 'auto_freq' in p) p.auto_freq = true; },
+  'sl-wx': (p, v) => { p.wx0_um = v; }, 'sl-wy': (p, v) => { p.wy0_um = v; },
+  'sl-logp': (p, v) => { p.pressure_mbar = 10 ** v; },
+  'sl-gfbx': (p, v) => { p.gamma_fbx_kHz = v; }, 'sl-gfby': (p, v) => { p.gamma_fby_kHz = v; },
+  'sl-psi': (p, v) => { p.psi_deg = v; }, 'sl-beta': (p, v) => { p.beta = v; },
+  'sl-delta': (p, v) => { p.delta_kHz = v; },
+  'sl-phi-sw': (p, v) => { p.mode = 'physical'; p.phi_sw_pi = v; },
+  'sl-theta-tw': (p, v) => { p.mode = 'physical'; p.theta_tw_deg = v; if (Array.isArray(p.theta_deg_list)) p.theta_deg_list = p.theta_deg_list.map(() => v); },
+  'sl-phi2': (p, v) => { p.phi2_deg = v; if (Array.isArray(p.phi_deg_list) && p.phi_deg_list.length > 1) { p.phi_deg_list = [...p.phi_deg_list]; p.phi_deg_list[1] = v; } },
+  'sl-vrf': (p, v) => { p.V_rf = v; }, 'sl-frf': (p, v) => { p.f_rf_kHz = v; }, 'sl-udc': (p, v) => { p.U_dc = v; },
+  'sl-charge': (p, v) => { p.charge_e = Math.round(v); }, 'sl-stray': (p, v) => { p.E_stray_V_m = v; },
+  'sl-grad': (p, v) => { p.b_grad_T_m = v; }, 'sl-gap': (p, v) => { p.gap_mm = v; },
+  'sl-radius': (p, v, lab) => { if (lab === 'magnetic_trap') p.radius_um = v; else p.radius_nm = v; },
+  'sl-grav': (p, v) => { p.gravity_g = v; },
+  'sl-ratio': (p, v) => { p.ratio = v; }, 'sl-gscale': (p, v) => { p.gamma_scale = v; }, 'sl-cscale': (p, v) => { p.coupling_scale = v; },
+  'sl-na': (p, v) => { p.na = v; }, 'sl-phase': (p, v) => { p.phase_deg = v; }, 'sl-gw': (p, v) => { p.gauss_weight = v; },
+  'sl-np': (p, v) => { p.n_particle = v; }, 'sl-nm': (p, v) => { p.n_medium = v; }, 'sl-eta': (p, v) => { p.viscosity_mPas = v; },
+};
+"""
+
+
+def _read(*parts: str) -> str:
+    return STATIC_DIR.joinpath(*parts).read_text(encoding='utf-8')
+
+
+def _node(script: str, cwd=None):
+    if NODE is None:
+        pytest.skip('node is not installed')
+    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, cwd=cwd, timeout=60)
+    assert res.returncode == 0, res.stderr
+    return json.loads(res.stdout.strip().splitlines()[-1])
+
+
+# --------------------------------------------------------------------------------------------------
+# Shared JS syntax, plotting axes, resonance grids, plot workspace, and schematics
+# --------------------------------------------------------------------------------------------------
+def test_shared_js_modules_syntax():
+    if NODE is None:
+        pytest.skip('node is not installed')
+    shared_js = sorted((STATIC_DIR / 'shared').glob('*.js')) + sorted(UX_DIR.glob('*.js'))
+    assert len(shared_js) >= 10
+    for path in shared_js:
+        res = subprocess.run([NODE, '--check', str(path)], capture_output=True, text=True)
+        assert res.returncode == 0, f'JS syntax error in {path}: {res.stderr}'
+
+
+def test_plot_axes_never_cut_a_curve_off():
+    """Whatever limits a lab passes, the resolved window contains every plotted sample."""
+    axes_js = json.dumps(str(STATIC_DIR / 'shared' / 'plot_axes.js'))
+    out = _node(f"""
+    import {{ resolvePanelAxes, clippedFraction }} from {axes_js};
+    let seed = 7; const rnd = () => {{ seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }};
+    let worst = 0;
+    for (let n = 0; n < 400; n++) {{
+      const N = 5 + Math.floor(rnd() * 200);
+      const logY = rnd() < 0.5;
+      const x0 = (rnd() - 0.5) * 1e3, dx = Math.pow(10, -3 + 6 * rnd());
+      const xs = Array.from({{ length: N }}, (_, i) => x0 + i * dx);
+      const scale = Math.pow(10, -30 + 40 * rnd());
+      const series = Array.from({{ length: 1 + Math.floor(rnd() * 4) }}, () => ({{
+        ys: xs.map(() => (logY ? scale * Math.pow(10, 12 * rnd()) : scale * (rnd() - 0.5) * 2)),
+      }}));
+      const panel = {{ logY, xs, series, yMin: logY ? -3 : -scale * 1e-3, yMax: logY ? -2 : scale * 1e-3,
+        symmetricY: rnd() < 0.3, zeroLine: rnd() < 0.3 }};
+      if (rnd() < 0.3) panel.series.push({{ xs: [x0 - 3 * N * dx], ys: [logY ? scale : 0], dots: true }});
+      const axes = resolvePanelAxes(panel);
+      worst = Math.max(worst, clippedFraction(panel, axes));
+      const marker = panel.series.find(s => s.dots);
+      if (marker && !(axes.xMin < marker.xs[0])) worst = 1;
+    }}
+    const hint = resolvePanelAxes({{ xs: [0, 1], series: [{{ ys: [0.1, 0.2] }}], yMin: 0, yMax: 2.2 }});
+    const log = resolvePanelAxes({{ logY: true, xs: [0, 1, 2], series: [{{ ys: [3e-19, 2e-9, 0] }}] }});
+    console.log(JSON.stringify({{ worst, hint, log }}));
+    """)
+    assert out['worst'] == 0
+    assert out['hint']['yMin'] <= 0 and out['hint']['yMax'] >= 2.2
+    assert out['log']['yMin'] <= -19 and out['log']['yMax'] >= -8
+    assert all(float(t).is_integer() for t in out['log']['yTicks'])
+
+
+def test_resonance_grid_resolves_a_line_narrower_than_the_spacing():
+    grid_js = json.dumps(str(STATIC_DIR / 'shared' / 'frequency_grid.js'))
+    out = _node(f"""
+    import {{ resonanceGrid }} from {grid_js};
+    const f0 = 96.9, width = 1e-6;
+    const grid = resonanceGrid(1.0, 180.0, 300, [[f0, width], [-1, 1], [NaN, 1]]);
+    const sorted = grid.every((f, i) => i === 0 || f >= grid[i - 1]);
+    const nearest = Math.min(...grid.map(f => Math.abs(f - f0)));
+    const within = grid.filter(f => Math.abs(f - f0) <= width).length;
+    console.log(JSON.stringify({{ n: grid.length, sorted, nearest, within, lo: grid[0], hi: grid[grid.length - 1] }}));
+    """)
+    assert out['sorted'] and out['lo'] == 1.0 and out['hi'] == 180.0
+    assert out['nearest'] == 0.0
+    assert out['within'] >= 9 and out['n'] > 300
+
+
+def test_plot_workspace_tabs_are_free_subsets_of_the_catalogue():
+    """The workspace model without a browser: any subset per tab, limit of four, persistent tabs."""
+    ws_js = json.dumps(str(STATIC_DIR / 'shared' / 'plot_workspace.js'))
+    out = _node(f"""
+    const noop = () => {{}};
+    const node = () => ({{ addEventListener: noop, classList: {{ toggle: noop, contains: () => false, add: noop, remove: noop }}, style: {{}}, append: noop, appendChild: noop, remove: noop, querySelectorAll: () => [], textContent: '' }});
+    globalThis.document = {{ getElementById: () => null, addEventListener: noop, createElement: node, body: node(), activeElement: null }};
+    globalThis.window = {{ addEventListener: noop, innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1 }};
+    const {{ PlotWorkspace }} = await import({ws_js});
+    const store = {{}};
+    const storage = {{ getItem: k => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = v; }} }};
+    const drawn = [];
+    const monitor = {{ render: (payload) => drawn.push(payload), resetSpectrogram: noop, drawTo: noop }};
+    const catalog = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({{ id, label: id.toUpperCase() }}));
+    const make = () => new PlotWorkspace({{ labKey: 'test', monitor, catalog, defaultTabs: [{{ panels: ['a', 'b'] }}, {{ panels: ['c'] }}], storage, plotsButton: null, popoutButton: null, spectrogramButton: null }});
+    const ws = make();
+    const curve = (label) => ({{ ys: [1, 2, 3], label }});
+    const panels = Object.fromEntries(catalog.map(c => [c.id, {{ title: c.id, xs: [0, 1, 2], series: [curve('p'), curve('q')] }}]));
+    ws.render({{ title: 't' }}, panels);
+    const first = drawn[drawn.length - 1];
+    ws.togglePanel('e'); ws.togglePanel('f');
+    const fifthRefused = ws.togglePanel('d') === false;
+    ws.togglePanel('a');
+    ws.movePanel('f', -1);
+    ws.toggleSeries('b', 'q');
+    const afterEdit = drawn[drawn.length - 1];
+    const newTab = ws.addTab(['d', 'a']);
+    ws.renameTab(newTab, 'mine');
+    ws.focusPanels(['c']);
+    const focused = ws.activePanelIds();
+    const reloaded = make();
+    console.log(JSON.stringify({{
+      firstPanels: first.panels.map(p => p.title), firstTabs: first.tabs.map(t => [t.name, t.active]),
+      fifthRefused, edited: afterEdit.panels.map(p => p.title),
+      hidden: afterEdit.panels.find(p => p.title === 'b').series.map(s => Boolean(s.hidden)),
+      focused, tabsAfterReload: reloaded.state.tabs.map(t => [reloaded._tabName(t), t.panels]),
+      audit: ws.audit(),
+    }}));
+    """)
+    assert out['firstPanels'] == ['a', 'b']
+    assert out['firstTabs'] == [['A + B', True], ['C', False]]
+    assert out['fifthRefused'] is True
+    assert out['edited'] == ['b', 'f', 'e']
+    assert out['hidden'] == [False, True]
+    assert out['focused'] == ['c']
+    assert out['tabsAfterReload'] == [['B + F + E', ['b', 'f', 'e']], ['C', ['c']], ['mine', ['d', 'a']]]
+    assert all(v == 0 for tab in out['audit'].values() for v in tab.values())
+
+
+def test_cavity_sheet_draws_one_tweezer_beam_and_particle_per_trap(tmp_path):
+    """The cavity schematic sheet draws one beam per trapped particle for N = 1..8."""
+    if NODE is None:
+        pytest.skip('node is not installed')
+    for name in ('schematics.js', 'component_icons.js', 'optics_icons.js'):
+        shutil.copy(STATIC_DIR / 'shared' / name, tmp_path / name)
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'draw_all.js').write_text("""
+import * as sch from './schematics.js';
+const BEAMS = new Set(['#e0001b', '#ff7a00', '#0ea5e9', '#12a150', '#1f6fe0', '#8a2be2']);
+function mockContext(counter) {
+  const state = { strokeStyle: '#000', lineWidth: 1 };
+  const gradient = { addColorStop() {} };
+  return new Proxy(state, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (prop === 'measureText') return (s) => ({ width: 10 * String(s).length });
+      if (prop.startsWith('create')) return () => gradient;
+      if (prop === 'stroke') return () => { if (BEAMS.has(String(target.strokeStyle)) && target.lineWidth >= 4) counter.beams += 1; };
+      return () => {};
+    },
+    set(target, prop, value) { target[prop] = value; return true; },
+  });
+}
+const out = {};
+for (const name of ['drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic']) {
+  const c = { beams: 0 };
+  const ctx = mockContext(c);
+  sch.drawStickerSheet(ctx, 1024, 640, 'T');
+  sch[name](ctx, 1024, 640);
+  out[name] = c.beams;
+}
+out.cavity = [];
+out.layout = [];
+for (let n = 1; n <= 8; n++) {
+  const c = { beams: 0 };
+  sch.drawCavitySchematic(mockContext(c), 1024, 640, { num_traps: n });
+  out.cavity.push(c.beams);
+  const lay = sch.cavityArrayLayout(n);
+  out.layout.push([lay.n, lay.offsets.length, Math.max(...lay.offsets.map(Math.abs))]);
+}
+console.log(JSON.stringify(out));
+""", encoding='utf-8')
+    res = subprocess.run([NODE, 'draw_all.js'], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout)
+    assert all(out[name] > 0 for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic'))
+    assert out['cavity'] == [3 + n for n in range(1, 9)]
+    for n, (laid_out, beams, half_span) in enumerate(out['layout'], start=1):
+        assert laid_out == n and beams == n and half_span <= 80
+
+
+# --------------------------------------------------------------------------------------------------
+# Rich text, text sizing, references, and registered places
+# --------------------------------------------------------------------------------------------------
+def test_subscripts_are_real_subscripts(tmp_path):
+    if NODE is None:
+        pytest.skip('node is not installed')
+    shutil.copy(STATIC_DIR / 'shared' / 'rich_text.js', tmp_path / 'rich_text.js')
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'check.js').write_text("""
+import { richHTML, unicodeSubscripts } from './rich_text.js';
+console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), richHTML('T_{eff,x}'), richHTML('num_traps'),
+  richHTML('θ_hom'), unicodeSubscripts('f_s = 1 MHz'), unicodeSubscripts('g_y')]));
+""", encoding='utf-8')
+    res = subprocess.run([NODE, 'check.js'], cwd=tmp_path, capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == [
+        'E<sub>N</sub> = 0.3', 'G<sub>+</sub> / G<sub>−</sub>', 'T<sub>eff,x</sub>', 'num_traps',
+        'θ<sub>hom</sub>', 'fₛ = 1 MHz', 'g_y',
+    ]
+
+
+def test_text_size_is_applied_and_remembered():
+    out = _node(f"""
+    const store = {{}};
+    globalThis.localStorage = {{ getItem: k => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }} }};
+    const props = {{}};
+    globalThis.document = {{ documentElement: {{ style: {{ setProperty: (k, v) => {{ props[k] = v; }} }}, dataset: {{}} }} }};
+    globalThis.window = {{ dispatchEvent: () => true }};
+    globalThis.Event = class {{ constructor(t) {{ this.type = t; }} }};
+    const m = await import({json.dumps((STATIC_DIR / 'shared' / 'text_size.js').as_uri())});
+    const first = m.storedTextSize();
+    m.applyTextSize(first);
+    const before = props['--ui-text'];
+    m.applyTextSize('large', true);
+    console.log(JSON.stringify({{ first, before, after: props['--ui-text'], stored: m.storedTextSize() }}));
+    """)
+    assert out == {'first': 'standard', 'before': '1.35', 'after': '1.5', 'stored': 'large'}
+
+
+def test_papers_are_sorted_into_kinds_and_each_lab_has_its_own():
+    got = _node(
+        f"import({json.dumps((STATIC_DIR / 'shared' / 'references.js').as_uri())}).then(m => "
+        "console.log(JSON.stringify({ kinds: m.KINDS, refs: m.REFERENCES, "
+        "byLab: Object.fromEntries(" + json.dumps(list(LABS)) + ".map(l => [l, m.referencesByKind(l).map(g => [g.kind, g.papers.map(p => p.key)])])) })))"
+    )
+    kinds = [k['id'] for k in got['kinds']]
+    assert kinds == ['experiment', 'proposal', 'foundation']
+    for r in got['refs']:
+        assert r['kind'] in kinds and r['use'] and set(r['labs']) <= set(LABS), r['key']
+        if 'abstract' in r:
+            assert r['licence']['name'].startswith('CC BY ') and 'NC' not in r['licence']['name'], r['key']
+        else:
+            assert r.get('summary'), r['key']
+    by_lab = got['byLab']
+    for lab in LABS:
+        assert by_lab[lab][0][0] == 'experiment', lab
+
+
+def test_registered_places_are_unique_sorted_and_fly_the_camera():
+    got = _node(f"""
+    const flown = [];
+    globalThis.window = {{ levisimPlaces: [
+      {{ id: 'b', label: 'B', order: 50, run: () => flown.push('run b') }},
+      {{ id: 'a', label: 'A', order: 10, view: {{ pos: [1, 2, 3], target: [0, 0, 0] }}, run: () => flown.push('run a') }},
+      {{ id: 'b', label: 'B2', order: 5, run: () => flown.push('run b2') }},
+    ] }};
+    const src = (await import('fs')).readFileSync({json.dumps(str(STATIC_DIR / 'shared' / 'lab_common.js'))}, 'utf8');
+    const body = src.split('export function registeredPlaces() {{')[1].split('\\n}}\\n')[0];
+    const chromeScene = {{ diegetic: {{ flyTo: (pos) => flown.push('fly ' + pos.join(',')) }} }};
+    const registeredPlaces = new Function('chromeScene', 'window', body);
+    const items = registeredPlaces(chromeScene, globalThis.window);
+    items.forEach(it => it.run());
+    console.log(JSON.stringify({{ labels: items.map(i => i.label), flown }}));
+    """)
+    assert got['labels'] == ['B2', 'A'] and got['flown'] == ['run b2', 'fly 1,2,3', 'run a']
+
+
+# --------------------------------------------------------------------------------------------------
+# UX tool modules, parameter maps, tours, missions, voices, and robot guide physics
+# --------------------------------------------------------------------------------------------------
+def test_tool_modules_are_served_and_no_preview_gallery_remains():
+    for option in OPTIONS:
+        status, ctype, _, _ = dispatch_request('GET', f'/ux/{option}.js')
+        assert status == 200 and 'javascript' in ctype
+    for name in ('loader.js', 'core.js', 'content.js', 'ux.css', 'robot.js', 'robot_script.js'):
+        assert dispatch_request('GET', f'/ux/{name}')[0] == 200
+    assert not (UX_DIR / 'index.html').exists()
+
+
+def test_content_refers_only_to_controls_presets_plots_and_views_that_exist():
+    content = _node(f"""
+    import {{ MAPS, MISSIONS, TOURS, VOICES }} from {json.dumps(str(UX_DIR / 'content.js'))};
+    const out = {{}};
+    for (const lab of Object.keys(TOURS)) {{
+      out[lab] = {{
+        maps: (MAPS[lab] || []).map(m => ({{ id: m.id, controls: [m.x.control, m.y.control] }})),
+        missions: (MISSIONS[lab] || []).map(m => ({{ id: m.id, preset: m.start.preset, controls: m.solution.map(s => s[0]),
+          texts: [m.title, m.brief, m.hint, m.debrief].every(t => typeof t === 'string' && (t.length > 10 || t === m.title)) }})),
+        tour: (TOURS[lab] || []).map(s => ({{ preset: s.preset || null, controls: (s.set || []).map(x => x[0]), plots: s.plots || [], cam: s.cam || null }})),
+        voices: typeof VOICES[lab] === 'function',
+      }};
+    }}
+    console.log(JSON.stringify(out));
+    """)
+    assert sorted(content) == sorted(LABS)
+    for lab, entry in content.items():
+        page = _read(lab, 'index.html')
+        app = _read(lab, 'app.js')
+        controls = set(re.findall(r'<input[^>]*\bid="([^"]+)"', page))
+        presets = set(re.findall(r"^  (\w+): \{$", app[app.index('const PRESETS'):app.index('const PLOT_CATALOG')], flags=re.M))
+        plots = set(re.findall(r"\{ id: '(\w+)'", app[app.index('const PLOT_CATALOG'):app.index('const DEFAULT_TABS')]))
+        cams = set(re.findall(r'data-cam="([^"]+)"', page))
+        assert len(entry['maps']) >= 2 and len(entry['missions']) == 3 and len(entry['tour']) == 5 and entry['voices']
+        for m in entry['maps']:
+            assert set(m['controls']) <= controls, (lab, m)
+        for m in entry['missions']:
+            assert m['preset'] in presets and set(m['controls']) <= controls and m['texts'], (lab, m)
+        for step in entry['tour']:
+            assert step['preset'] is None or step['preset'] in presets, (lab, step)
+            assert set(step['controls']) <= controls and set(step['plots']) <= plots, (lab, step)
+            assert step['cam'] is None or step['cam'] in cams, (lab, step)
+
+
+@pytest.mark.parametrize('lab', sorted(LABS))
+def test_maps_evaluate_on_the_lab_physics(lab):
+    module, function, defaults, _ = LABS[lab]
+    page = _read(lab, 'index.html')
+    ranges = {}
+    for tag in re.findall(r'<input[^>]*type="range"[^>]*>', page):
+        attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
+        ranges[attrs['id']] = (float(attrs['min']), float(attrs['max']))
+    results = _node(f"""
+    import {{ MAPS }} from {json.dumps(str(UX_DIR / 'content.js'))};
+    import {{ {function}, {defaults} }} from {json.dumps(str(STATIC_DIR / lab / module))};
+    const ranges = {json.dumps(ranges)};
+    const base = {{ ...{defaults} }};
+    const frozen = JSON.stringify(base);
+    const out = [];
+    for (const map of MAPS[{json.dumps(lab)}]) {{
+      const [x0, x1] = ranges[map.x.control];
+      const [y0, y1] = ranges[map.y.control];
+      let finite = 0, excluded = 0, total = 0;
+      for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) {{
+        const p = {{ ...base }};
+        map.x.set(p, x0 + ((i + 0.5) / 7) * (x1 - x0));
+        map.y.set(p, y0 + ((j + 0.5) / 7) * (y1 - y0));
+        const tel = {function}({{ ...p, num_points: 24, num_sweep: 8 }}).telemetry;
+        total += 1;
+        if (map.bad && map.bad(tel)) excluded += 1;
+        else if (Number.isFinite(map.value(tel))) finite += 1;
+      }}
+      out.push({{ id: map.id, finite, excluded, total, untouched: JSON.stringify(base) === frozen }});
+    }}
+    console.log(JSON.stringify(out));
+    """)
+    for result in results:
+        assert result['untouched'], result
+        assert result['finite'] + result['excluded'] == result['total'], result
+        assert result['finite'] >= 5, result
+
+
+@pytest.mark.parametrize('lab', sorted(LABS))
+def test_tours_missions_and_voices_hold_on_the_lab_physics(lab):
+    module, function, _, _ = LABS[lab]
+    res = _node(f"""
+    import fs from 'fs';
+    import * as phys from {json.dumps(str(STATIC_DIR / lab / module))};
+    import {{ MISSIONS, TOURS, VOICES }} from {json.dumps(str(UX_DIR / 'content.js'))};
+    {CONTROL_SETTERS}
+    const lab = {json.dumps(lab)};
+    const app = fs.readFileSync({json.dumps(str(STATIC_DIR / lab / 'app.js'))}, 'utf8');
+    const starts = ['function multipoleField', 'const SLEZAK_2018', 'const PRESETS'].map(k => app.indexOf(k)).filter(i => i >= 0);
+    const chunk = app.slice(Math.min(...starts), app.indexOf('const PLOT_CATALOG'));
+    const names = Object.keys(phys);
+    const PRESETS = new Function(...names, chunk + '\\nreturn PRESETS;')(...names.map(k => phys[k]));
+    const run = (preset, set) => {{
+      const p = structuredClone(PRESETS[preset].params);
+      for (const [id, v] of set || []) SETTERS[id](p, v, lab);
+      return {{ p, t: phys.{function}({{ ...p, num_points: 24, num_sweep: 8 }}).telemetry }};
+    }};
+    let preset = null;
+    const tour = TOURS[lab].map((step) => {{
+      if (step.preset) preset = step.preset;
+      const {{ p, t }} = run(preset, step.set);
+      const text = step.text(t, p);
+      return {{ title: step.title, holds: step.holds ? Boolean(step.holds(t, p)) : null, text }};
+    }});
+    const missions = MISSIONS[lab].map((m) => {{
+      const met = ({{ p, t }}) => {{
+        const v = m.metric(t, p);
+        return (m.direction === 'below' ? v < m.target : v > m.target) && (!m.also || Boolean(m.also(t, p)));
+      }};
+      const start = run(m.start.preset, m.start.set);
+      const solved = run(m.start.preset, [...(m.start.set || []), ...m.solution]);
+      return {{ id: m.id, startMet: met(start), solved: met(solved) }};
+    }});
+    const base = run(Object.keys(PRESETS)[0]);
+    const v = VOICES[lab](base.t, base.p);
+    const voices = {{ factor: v.factor > 0, ok: v.voices.every(x => typeof x.name === 'string' && Number.isFinite(x.hz) && Math.abs(x.pan) <= 1) }};
+    console.log(JSON.stringify({{ tour, missions, voices }}));
+    """)
+    for step in res['tour']:
+        assert step['holds'] is not False, (lab, step)
+        if lab == 'dark_focus_tweezer':
+            assert step['holds'] is True, step
+        assert 'NaN' not in step['text'] and 'undefined' not in step['text'], step
+    for mission in res['missions']:
+        assert not mission['startMet'] and mission['solved'], (lab, mission)
+    assert res['voices'] == {'factor': True, 'ok': True}
+
+
+def test_every_lab_has_a_robot_and_a_script_that_fits_its_page():
+    content = _node(f"""
+    import {{ ROBOT_GUIDES }} from {json.dumps(str(UX_DIR / 'robot_script.js'))};
+    const out = {{}};
+    for (const [lab, g] of Object.entries(ROBOT_GUIDES)) {{
+      out[lab] = {{
+        robot: g.robot, accent: g.accent, spots: g.spots,
+        lines: [g.hello, g.action.line, g.invite, g.farewell, g.tagline],
+        steps: g.steps.map(s => ({{ title: s.title, quip: s.quip, tryIt: s.tryIt || '', preset: s.preset || null,
+          controls: (s.set || []).map(x => x[0]), plots: s.plots || [], cam: s.cam || null,
+          say: typeof s.say === 'function' }})),
+      }};
+    }}
+    console.log(JSON.stringify(out));
+    """)
+    assert sorted(content) == sorted(LABS)
+    assert len(set(g['robot'] for g in content.values())) == len(LABS)
+    for lab, g in content.items():
+        page = _read(lab, 'index.html')
+        app = _read(lab, 'app.js')
+        controls = set(re.findall(r'<input[^>]*\bid="([^"]+)"', page))
+        presets = set(re.findall(r"^  (\w+): \{$", app[app.index('const PRESETS'):app.index('const PLOT_CATALOG')], flags=re.M))
+        plots = set(re.findall(r"\{ id: '(\w+)'", app[app.index('const PLOT_CATALOG'):app.index('const DEFAULT_TABS')]))
+        cams = set(re.findall(r'data-cam="([^"]+)"', page))
+        assert 6 <= len(g['steps']) <= 9 and g['steps'][0]['preset'] is not None, lab
+        assert 'bench' in cams
+        for step in g['steps']:
+            assert step['preset'] is None or step['preset'] in presets, (lab, step)
+            assert set(step['controls']) <= controls and set(step['plots']) <= plots, (lab, step)
+            assert step['cam'] is None or step['cam'] in cams, (lab, step)
+            assert step['say'] and len(step['title']) > 3 and len(step['quip']) > 20, (lab, step)
+
+
+@pytest.mark.parametrize('lab', sorted(LABS))
+def test_robot_steps_hold_on_the_lab_physics(lab):
+    module, function, _, _ = LABS[lab]
+    steps = _node(f"""
+    import fs from 'fs';
+    import * as phys from {json.dumps(str(STATIC_DIR / lab / module))};
+    import {{ ROBOT_GUIDES }} from {json.dumps(str(UX_DIR / 'robot_script.js'))};
+    import {{ richHTML }} from {json.dumps(str(STATIC_DIR / 'shared' / 'rich_text.js'))};
+    {CONTROL_SETTERS}
+    const app = fs.readFileSync({json.dumps(str(STATIC_DIR / lab / 'app.js'))}, 'utf8');
+    const starts = ['function multipoleField', 'const SLEZAK_2018', 'const PRESETS'].map(k => app.indexOf(k)).filter(i => i >= 0);
+    const chunk = app.slice(Math.min(...starts), app.indexOf('const PLOT_CATALOG'));
+    const names = Object.keys(phys);
+    const PRESETS = new Function(...names, chunk + '\\nreturn PRESETS;')(...names.map(k => phys[k]));
+    const out = [];
+    let preset = null;
+    for (const step of ROBOT_GUIDES[{json.dumps(lab)}].steps) {{
+      if (step.preset) preset = step.preset;
+      const p = structuredClone(PRESETS[preset].params);
+      for (const [id, v] of step.set || []) SETTERS[id](p, v, {json.dumps(lab)});
+      const t = phys.{function}({{ ...p, num_points: 24, num_sweep: 8 }}).telemetry;
+      const text = step.say(t, p);
+      const shown = [step.title, text, step.quip, step.tryIt || ''].map(richHTML).join(' ');
+      out.push({{ title: step.title, holds: step.holds ? Boolean(step.holds(t, p)) : true, text, underscores: shown.includes('_') }});
+    }}
+    console.log(JSON.stringify(out));
+    """)
+    for step in steps:
+        assert step['holds'], (lab, step['title'], step['text'])
+        assert not step['underscores'], (lab, step['title'])
+        assert 'NaN' not in step['text'] and 'undefined' not in step['text'], step
+
+
+def test_every_paper_notebook_is_linked_from_the_labs_and_every_link_exists():
+    """The labs' papers window links each paper to its notebooks (`references.js`, `notebooksFor`)."""
+    from pathlib import Path
+
+    notebooks = Path(__file__).resolve().parents[1] / 'notebooks'
+    if not notebooks.is_dir():
+        pytest.skip('notebooks/ not present (e.g. sdist/wheel run)')
+    refs = _read('shared', 'references.js')
+    linked = set(re.findall(r"(?:path|notebook): '([^']+\.ipynb)'", refs))
+    assert linked, 'no notebook links found in references.js'
+    missing = sorted(p for p in linked if not (notebooks / p).is_file())
+    assert not missing, f'references.js links notebooks that do not exist: {missing}'
+    papers = {p.relative_to(notebooks).as_posix() for p in (notebooks / 'papers').rglob('*.ipynb')}
+    unlinked = sorted(papers - linked)
+    assert not unlinked, f'paper notebooks with no link from any lab paper: {unlinked}'
+    # the links are rendered in the papers window and counted in the inbox
+    assert 'paper-nb-link' in _read('shared', 'papers_window.js')
+    assert 'notebooksFor' in _read('shared', 'paper_inbox.js')

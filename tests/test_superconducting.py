@@ -87,6 +87,7 @@ def test_image_force_torque_and_stiffness_against_finite_differences():
         plane.force(r, 0, Sphere(100 * nm))
 
 
+@pytest.mark.slow
 def test_rigid_body_frequencies_of_the_levitated_magnet():
     from levisim.simulation import RigidBodySimulation
     particle = magnet()

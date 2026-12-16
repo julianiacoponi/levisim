@@ -143,3 +143,14 @@ def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
     assert fo.k == pytest.approx(2 * k_before, rel=1e-14)
     fo.Power = 4 * fo.Power
     assert fo.E0 == pytest.approx(2 * E0_before, rel=1e-14)
+
+
+def test_focussing_optics_scattering_force_linearity_and_wavenumber():
+    """F_scattering is linear in intensity and increases at shorter wavelengths (larger k)."""
+    optics = FocussingOptics()
+    f1 = optics.F_scattering(S=1.0)
+    assert np.isfinite(f1)
+    assert optics.F_scattering(S=2.0) == pytest.approx(2 * f1)
+    red = FocussingOptics(λ=1550e-9)
+    green = FocussingOptics(λ=532e-9)
+    assert green.k > red.k and green.F_scattering(S=1.0) > red.F_scattering(S=1.0)

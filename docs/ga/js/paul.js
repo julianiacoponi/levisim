@@ -139,7 +139,7 @@
   scene.duration = 19.5;
   if (side) scene.also = [side];
   scene.reset = function () { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; p.slow = p.slowY = 0; trail.length = 0; tau = 0; lost = 0; };
-  gas = GA.pressureControl('paul', scene, { rho: 1850, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18);
+  gas = GA.pressureControl('paul', scene, { rho: (D.conangla && D.conangla.rho) || 2201, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18);
   cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity']);
   sync();
   GA.register('paul', scene);
