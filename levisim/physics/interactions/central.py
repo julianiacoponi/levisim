@@ -17,10 +17,9 @@ References:
 """
 
 import numpy as np
-from scipy.constants import G as G_newton
 from scipy.integrate import quad
 
-from levisim.core.constants import c, ħ, ε0, π
+from levisim.core.constants import G as G_newton, c, ħ, ε0, π
 from levisim.core.logger import logger
 from levisim.physics.interactions.base import PairInteraction, particle_radius
 
@@ -75,7 +74,7 @@ class NewtonianGravity(PowerLawPairInteraction):
     Newtonian gravity between particles, U = -G·m_j·m_k / r
 
     Exact for spheres of spherically symmetric density outside contact (shell theorem); for other
-    shapes it is the leading (monopole) term. G is CODATA's (scipy.constants.G).
+    shapes it is the leading (monopole) term. G is CODATA 2022's (levisim.core.constants.G).
     """
 
     def power_law(self, particle_j, particle_k):

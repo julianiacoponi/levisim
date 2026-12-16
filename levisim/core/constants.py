@@ -1,20 +1,25 @@
 """
-Physical constants (from scipy.constants) and the properties of air used throughout levisim
+Physical constants (CODATA 2022) and the properties of air used throughout levisim
+
+The constants are literals, not imported from scipy.constants, whose CODATA edition depends on the
+installed scipy (CODATA 2018 up to scipy 1.14): the JS web labs (``levisim/web/static``), the GA page
+(``docs/ga/js``) and the Fortran engine (``fortran/src/constants.f90``) carry the same digits, and
+tests/test_core_constants_units.py checks that they do.
 """
 
-from scipy.constants import (
-    pi as π,
-    hbar as ħ,  # Planck's reduced constant [J·s]
-    speed_of_light as c,   # [m/s]
-    Boltzmann as kB,  # [J/K]
-    elementary_charge as e,  # [C]
-    atomic_mass as u,  # [kg]
-    epsilon_0 as ε0,  # vacuum permittivity [F/m]
-    mu_0 as μ0,  # vacuum permeability [H/m]
-    g,  # Earth's gravitational acceleration [m/s²]
-    zero_Celsius,  # [K]
-    Avogadro,
-)
+from math import pi as π
+
+ħ = 1.0545718176461565e-34  # Planck's reduced constant h/2π, h = 6.62607015e-34 exact [J·s]
+c = 299792458.0  # speed of light, exact [m/s]
+kB = 1.380649e-23  # Boltzmann constant, exact [J/K]
+e = 1.602176634e-19  # elementary charge, exact [C]
+u = 1.66053906892e-27  # atomic mass constant [kg]
+ε0 = 8.8541878188e-12  # vacuum permittivity [F/m]
+μ0 = 1.25663706127e-6  # vacuum permeability [H/m]
+G = 6.6743e-11  # Newtonian constant of gravitation [m³/(kg·s²)]
+g = 9.80665  # standard acceleration of gravity, exact [m/s²]
+zero_Celsius = 273.15  # 0 °C [K]
+Avogadro = 6.02214076e23  # Avogadro constant, exact [1/mol]
 
 absolute_zero = -zero_Celsius  # 0 K in °C
 T_lab = 21.5 - absolute_zero  # gas temperature (actual lab temperature) [K]
@@ -37,11 +42,8 @@ antinode, halfnode, node = 0, π/4, π/2
 
 
 # ------------------------------------------------------------------
-# Public names exported by this module.
-# Physical constants, re-exported from scipy under the symbols used in the physics
-# literature. NOTE: every scipy import at the top of this file is deliberately
-# re-exported - a linter reports them as unused, and removing them breaks every
-# module in the package.
+# Public names exported by this module (G is imported by name only: `from levisim import *` and
+# `from levisim.core import *` do not bind it, as notebooks use G for other things).
 # ------------------------------------------------------------------
 __all__ = [
     'Avogadro',

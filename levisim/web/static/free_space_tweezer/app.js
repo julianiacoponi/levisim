@@ -5,6 +5,7 @@
  */
 import {
   DEFAULT_TWEEZER_PARAMS,
+  KB,
   computeTweezerSpectraJS,
   createFreeSpaceLiveTrace,
   createFreeSpaceTraceRecorder,
@@ -114,8 +115,7 @@ function bucketTrace(rec, count) {
 /** The vertical range of a recorded trace: four of its larger standard deviations either side. */
 function traceSigma_nm(rec) {
   const tr = rec.trap;
-  const kB = 1.380649e-23;
-  return Math.max(Math.sqrt((kB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((kB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+  return Math.max(Math.sqrt((KB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((KB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
 }
 
 /** The time-trace plot of the recording in progress: it fills out the whole duration as it grows. */

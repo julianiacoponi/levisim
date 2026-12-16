@@ -26,7 +26,8 @@ twice, so twice the gradient along y gives four times the stiffness: the frequen
 """
 import numpy as np
 from numga import Algebra, NumpyContext, stack
-from scipy.constants import g as g_earth, mu_0 as μ0
+
+from levisim.core.constants import g as g_earth, μ0
 
 __all__ = ['space', 'mv', 'Covector', 'Position', 'Field', 'Moment', 'covectors', 'axes', 'planes',
            'position', 'gradient_map', 'field', 'moment', 'energy', 'slope', 'force', 'frequencies', 'sag']
