@@ -551,30 +551,19 @@ def test_magnetic_trap_torque_orientation_stiffness_and_eddy_allclose():
 import importlib
 import sys
 import types
-import warnings
 
-import numpy as np
-import pytest
-
-from levisim.core.constants import kB, μ0
-from levisim.core.units import Hz, kHz, mbar, mm, nm, μm, μs
+from levisim.core.constants import kB
+from levisim.core.units import kHz, mm, nm, μm, μs
 from levisim.multiphysics.multitrap import MultiTrap
-from levisim.physics import Cavity, Gas, Sphere, Trap, Tweezer
+from levisim.physics import Cavity
 from levisim.physics.fields import (
-    CuboidMagnet,
-    EddyCurrentDamping,
-    Gravity,
     HarmonicPotential,
-    LocalFieldExpansion,
-    MagneticTrap,
     PaulTrap,
     PhotonRecoil,
 )
 from levisim.physics.kick import Kick
 from levisim.physics.material import Material
-from levisim.physics.materials import FUSED_SILICA
-from levisim.physics.particle import axis_angle_quaternion, quaternion_to_rotation_matrix
-from levisim.physics.shapes import Spheroid
+from levisim.physics.particle import quaternion_to_rotation_matrix
 from levisim.simulation.backends import numba_available
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
 from levisim.simulation.rigid_body import RigidBodySimulation

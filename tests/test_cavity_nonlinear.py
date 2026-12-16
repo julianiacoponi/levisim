@@ -380,6 +380,7 @@ def test_numpy_and_numba_agree(off_node, stage):
         np.testing.assert_allclose(b.records[label], a.records[label], rtol=1e-9, atol=1e-11 * np.abs(a.records[label]).max())
 
 
+@pytest.mark.slow
 def test_heun_cross_check_and_seeding():
     mtrap = cold(3)
 

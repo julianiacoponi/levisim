@@ -6,6 +6,7 @@ Skipped when numga, an optional dependency (`pip install "levisim[ga]"`), is not
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.ga
 pytest.importorskip('numga')
 
 from scipy.constants import c, epsilon_0 as ε0, hbar, k as k_B  # noqa: E402
@@ -392,10 +393,10 @@ def test_output_spectra_match_levisim_with_and_without_lost_particles(lost):
     mtrap = build(0.0)
     Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
     assert np.allclose(Ω, Ω_kept)
-    occupancy = k_B * DEFAULT_gas_kwargs['T'] / (hbar * Ω)
-    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-7)
+    occupancy = 1.0 / np.expm1(hbar * Ω / (k_B * DEFAULT_gas_kwargs['T']))
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
     for θ in (0.0, 0.6, np.pi / 2):
-        assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ), np.real(build(θ).homodyne_spectrum(LAM)), rtol=1e-7)
+        assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ), np.real(build(θ).homodyne_spectrum(LAM)), rtol=1e-12)
     # the scalar that divides the spectra is the one whose roots are the modes
     a_out, _ = array_modes.output_rows(Ω, Γ, g, Δ, κ, ω[:1])
     assert a_out.shape == (1, 2 + 2 * len(Ω))
@@ -443,6 +444,126 @@ def test_trap_depth_is_the_work_against_the_gradient_force_and_high_apertures_ho
     assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.95), bead) > 1 > tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.4), bead)
 
 
+def test_axial_force_ratio_matches_local_force_balance():
+    """BUG-2 regression: axial_force_ratio compares -F_grad(z) against local F_scat(z) on the main lobe."""
+    from levisim.physics.bead import Bead
+    bead = Bead(λ=1064e-9, r=100e-9)
+    # NA=0.60 and NA=0.65 are robustly trapped (> 50 kT axial barrier); NA=0.30 is untrapped
+    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.65), bead) > 1.5
+    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.60), bead) > 1.3
+    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.30), bead) < 0.5
+
+
+@pytest.mark.parametrize('a, q', [(0.5, 0.0), (1.5, 0.0), (2.0, 0.3), (0.0, 0.9081)])
+def test_paul_trap_first_region_and_pure_dc(a, q):
+    """BUG-4 regression: first stability region matches electric.py and pure DC q==0 never aliases β."""
+    from levisim.physics.fields.electric import mathieu_characteristic_exponent, mathieu_first_region_stable
+    expected_stable = bool(mathieu_first_region_stable(a, q))
+    assert paul_trap.is_stable(a, q) == expected_stable
+    beta_ga = paul_trap.characteristic_exponent(a, q)
+    beta_ref = mathieu_characteristic_exponent(a, q)
+    if expected_stable:
+        assert np.isclose(beta_ga, beta_ref, atol=1e-10)
+    else:
+        assert np.isnan(beta_ga) and np.isnan(beta_ref)
+    if q == 0.0 and a > 0.0:
+        assert paul_trap.is_stable(a, q, first_region=False)
+        assert np.isclose(paul_trap.characteristic_exponent(a, q, first_region=False), np.sqrt(a), rtol=1e-12)
+
+
+def test_array_modes_blue_detuning_degenerate_and_dispersive():
+    """BUG-5 regression: blue detuning, degenerate bare frequencies, and Δ_eff in from_multitrap."""
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+
+    labels = ['x1', 'y1', 'x2', 'y2']
+    # Blue detuning: bright mode is pushed UP above Ω_max
+    mtrap_blue = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs,
+        cavity_kwargs=dict(DEFAULT_cavity_kwargs, Δ=+450 * kHz),
+        toy_params=dict(Ω_model='custom', toy_Ωjn_dict=dict(zip(labels, np.array([290, 300, 310, 320]) * kHz)),
+                        toy_gx=-40 * kHz, toy_gy=-40 * kHz),
+        ω_range=np.arange(100, 400, 50) * kHz,
+    )
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap_blue)
+    roots = array_modes.mode_eigenvalues(Ω, Γ, g, Δ, κ, array_modes.interlacing_guesses(Ω, Γ, g, Δ, κ))
+    drift = mtrap_blue.drift_eigenvalues
+    drift = drift[drift.imag < 0]
+    drift = drift[np.argsort(drift.real)][1:]
+    assert np.allclose(np.sort_complex(roots), np.sort_complex(drift), rtol=0, atol=1e-9 * kHz)
+    assert np.max(-roots.imag) > 320 * kHz
+
+    # Degenerate bare teeth (Ω_0 == Ω_1): no LinAlgError, exact dark mode retained
+    mtrap_deg = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs,
+        cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(Ω_model='custom', toy_Ωjn_dict=dict(zip(labels, np.array([300, 300, 310, 320]) * kHz)),
+                        toy_gx=-40 * kHz, toy_gy=-40 * kHz),
+        ω_range=np.arange(100, 400, 50) * kHz,
+    )
+    Ω_d, Γ_d, g_d, Δ_d, κ_d = array_modes.from_multitrap(mtrap_deg)
+    roots_d = array_modes.mode_eigenvalues(Ω_d, Γ_d, g_d, Δ_d, κ_d, array_modes.interlacing_guesses(Ω_d, Γ_d, g_d, Δ_d, κ_d))
+    drift_d = mtrap_deg.drift_eigenvalues
+    drift_d = drift_d[drift_d.imag < 0]
+    drift_d = drift_d[np.argsort(drift_d.real)][1:]
+    assert np.allclose(np.sort_complex(roots_d), np.sort_complex(drift_d), rtol=0, atol=1e-9 * kHz)
+
+    # Dispersive shift: from_multitrap reads Δ_eff
+    mtrap_disp = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs,
+        cavity_kwargs=DEFAULT_cavity_kwargs, cavity_dispersive_coupling=True,
+        ω_range=np.arange(100, 400, 50) * kHz,
+    )
+    assert np.isclose(array_modes.from_multitrap(mtrap_disp)[3], mtrap_disp.cavity.Δ_eff, rtol=1e-12)
+
+
+def test_libration_torque_with_recoil():
+    """BUG-10 regression: libration.torque(..., k) matches rotation.optical_torque with recoil."""
+    from levisim.core.units import nm
+    from levisim.physics import Dumbbell
+    from levisim.physics.materials import FUSED_SILICA
+    from levisim.physics.particle import Sphere
+    from levisim.physics.rotation import optical_torque
+
+    λ = 1565 * nm
+    kλ = 2 * np.pi / λ
+    circular = np.array([1.0, 1j, 0.0]) / np.sqrt(2)
+
+    # Lossless isotropic sphere: zero spin torque once radiation-reaction recoil is included
+    sphere = Sphere(r=68 * nm, material=FUSED_SILICA, λ=λ)
+    α_iso = sphere.polarisability_tensor(λ, radiation_reaction=True)
+    field = algebra.faraday(circular, np.zeros(3))
+    response = libration.polarisability(α_iso[0, 0], α_iso[0, 0], 0.0)
+    assert np.allclose(libration.torque(response, field, k=kλ), optical_torque(α_iso, circular, k=kλ), atol=1e-40)
+    assert abs(libration.torque(response, field, k=kλ)[2]) < 1e-14 * abs(libration.torque(response, field)[2])
+
+    # Anisotropic dumbbell: matches optical_torque(..., k) exactly
+    dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ)
+    α = dumbbell.polarisability_tensor(λ, radiation_reaction=True)
+    α_lab = libration.polarisability_map(α[0, 0], α[2, 2], 0.35)
+    response = libration.polarisability(α[0, 0], α[2, 2], 0.35)
+    assert np.allclose(libration.torque(response, field, k=kλ), optical_torque(α_lab, circular, k=kλ), rtol=1e-12, atol=1e-40)
+
+
+def test_output_spectra_exact_bose_einstein_at_cryo():
+    """BUG-10 regression: output_spectrum and homodyne_spectrum match MultiTrap(LAM) at T = 10 mK."""
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    ω = np.arange(-440, 441, 40.0) * kHz
+    T_cryo = 10e-3
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=2,
+        gas_kwargs=dict(DEFAULT_gas_kwargs, T=T_cryo),
+        cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=20 * kHz, toy_gx=-40 * kHz, toy_gy=-40 * kHz),
+        ω_range=ω,
+    )
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
+    occ = 1.0 / np.expm1(hbar * Ω / (k_B * T_cryo))
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occ, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
+    assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occ, ω, mtrap.cavity.θhom), np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-12)
 # --------------------------------------------------------------------------------------------------
 # gravity between two trapped masses
 # --------------------------------------------------------------------------------------------------

@@ -11,6 +11,8 @@ test here needs numba and is skipped without it (or with LEVISIM_DISABLE_NUMBA=1
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.numba
+
 from levisim.core.units import Hz, mbar, mm, nm, μm, μs
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils import shelf

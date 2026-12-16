@@ -256,7 +256,7 @@ pre .c { color: var(--dim); }
     <p><strong>Electric vs magnetic</strong> shows where. On the axis the two stay balanced. Beside it, to the left and right, the electric field gains a component along the beam and the light turns electric. That longitudinal component is a quarter cycle out of step with the transverse one, so there the electric direction rolls like a wheel: <strong>Spin</strong> shows the patch it sweeps, the join <span class="m">E* &amp; E</span> of the direction with its conjugate, with opposite senses on the two sides.</p>
     <p>The bead responds to <span class="m">|E|&sup2;</span> alone, which is why the trap is stiffer across the polarisation than along it: the inset is not round, although the total energy density is.</p>
     <p><strong>Which picture is the trap?</strong> Not the energy flow. The flow is where the light&rsquo;s energy and momentum go; it gives the scattering force, a steady push along the beam that shifts the bead slightly downstream. The trap is the gradient force, and its potential is minus the electric part of F squared, &minus;(&alpha;/4)&lang;E E*&rang;: the focal-plane picture beside the animation, turned upside down, and the well drawn next to it. The two look alike near the focus because the light is brightest where most of it flows, but they are different products of F.</p>
-      <p><strong>Does it hold?</strong> Two conditions, both from the field. The well must be deep: its depth is (&alpha;/4)&lang;E E*&rang; at the focus (<code>tweezer_focus.trap_depth</code>), and thermal motion empties a well of a few kT, so the page asks for 10 kT. And along the beam the gradient force must beat the push of the scattered light (<code>axial_force_ratio</code>, with levisim&rsquo;s scattering force). The first grows with the power; the second does not, because both forces do. For this 100 nm bead the push wins below an aperture of about 0.66, however much power there is: that is why single-beam traps for particles this size use strong lenses. A smaller bead is easier, since the push falls as the sixth power of its radius and the gradient force as the third. The map shows both conditions over aperture and power; tap it to move there.</p>
+      <p><strong>Does it hold?</strong> Two conditions, both from the field. The well must be deep: its depth is (&alpha;/4)&lang;E E*&rang; at the focus (<code>tweezer_focus.trap_depth</code>), and thermal motion empties a well of a few kT, so the page asks for 10 kT. And along the beam the gradient force must beat the push of the scattered light (<code>axial_force_ratio</code>, with levisim&rsquo;s scattering force). The first grows with the power; the second does not, because both forces do. For this 100 nm bead the push wins at the gradient peak below an aperture of about 0.51, however much power there is: that is why single-beam traps for particles this size use strong lenses. A smaller bead is easier, since the push falls as the sixth power of its radius and the gradient force as the third. The map shows both conditions over aperture and power; tap it to move there.</p>
       <p><strong>The bead moves.</strong> The dip in energy at the focus is a trap, and the bead rings in it: fast across the beam, several times slower along it, because the focus is longer than it is wide. The frequencies come from the curvature of the electric part of F at the focus (<code>tweezer_focus.trap_frequencies</code>, checked against levisim&rsquo;s gradient force), for 0.5 W and silica; the motion is thermal, at 300 K, and drawn four times larger than life. Raise the aperture and the trap stiffens and the motion shrinks.</p>
     <p><strong>Cooling.</strong> Three ways of taking that energy out act on the same well in three ways, shown in the inset. Parametric feedback changes the laser power at twice the motion: the well is stiffer while the bead climbs and looser while it falls back. Cold damping pushes on the bead&rsquo;s charge against its measured velocity, which tilts the well against the motion. In a detuned cavity the scattered light answers late, so the well lags behind the bead. The last two are the same force, a drag; they differ in where it comes from. The gain is the damping added, in units of the gas damping, and the energy quoted ignores the noise that a real measurement adds.</p>
   </div>
@@ -402,7 +402,7 @@ slope = m * g * y - gradient.adjugate()(moment)              <span class="c"># [
 <section class="scene" id="dark-focus">
   <p class="eyebrow">Structured light &middot; scene 4</p>
   <h2>The dark focus</h2>
-  <p class="lede">A bottle beam: two laser modes added so that they cancel at the focus and nowhere else. A silica sphere in clove oil is pushed away from light, so it sits in the dark core and jitters there. The vertical axis is compressed.</p>
+  <p class="lede">A bottle beam: two laser modes added so that they cancel at the focus and nowhere else. A silica sphere in clove oil is pushed away from light, so it sits in the dark core and jitters there.</p>
   <p class="lab-link"><span>Web lab</span> <a href="https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html" target="_blank" rel="noopener">Dark-focus tweezer</a> &#8599;</p>
   <figure>
     <canvas class="stage" id="dark-canvas" style="aspect-ratio: 2 / 3" role="img" aria-label="Map of the bottle beam in a plane through the optical axis, with a sphere moving in its dark core"></canvas>
@@ -618,7 +618,7 @@ secular = 1 + cavity_response * (q &amp; K0.solve(q))        <span class="c"># [
   <ul class="refs">
     <li>J. H. Iacoponi, M. Rademacher and T. S. Monteiro, <cite>Nanoparticle arrays levitated in a cavity for quantum sensing</cite>, Phys. Rev. Research 8, 033286 (2026). <a href="https://doi.org/10.1103/wrd3-t5cf">doi:10.1103/wrd3-t5cf</a></li>
   </ul>
-  <p class="source">The paper&rsquo;s toy parameters, as in levisim&rsquo;s showcase: 2N frequencies &Omega;<sub>j</sub>/2&pi; spaced 6.67 kHz apart about 300 kHz, g/2&pi; = 40 kHz for every motion, detuning &Delta;/2&pi; = &minus;450 kHz, cavity linewidth &kappa;/2&pi; = 390 kHz, all particles at the node. The mode frequencies equal the eigenvalues of levisim&rsquo;s drift matrix to 10<sup>&minus;12</sup> kHz. The heterodyne spectrum is S<sub>aa</sub>(&Omega;<sub>het</sub> &minus; &omega;) + S<sub>aa</sub>(&minus;&omega; &minus; &Omega;<sub>het</sub>) &minus; 1 from levisim&rsquo;s two-sided output spectrum, and the homodyne spectrum at any angle is built from levisim&rsquo;s at 0&deg;, 45&deg; and 90&deg;. The motion is slowed and its size is not to scale.</p>
+  <p class="source">The paper&rsquo;s toy parameters, as in levisim&rsquo;s showcase: 2N frequencies &Omega;<sub>j</sub>/2&pi; spaced 6.67 kHz apart about 300 kHz, g/2&pi; = 40 kHz for every motion, detuning &Delta;/2&pi; = &minus;450 kHz, cavity linewidth &kappa;/2&pi; = 390 kHz, all particles at the node. The mode frequencies equal the eigenvalues of levisim&rsquo;s drift matrix to 10<sup>&minus;12</sup> kHz. The heterodyne spectrum is S<sub>aa</sub>(&Omega;<sub>het</sub> &minus; &omega;) + S<sub>aa</sub>(&Omega;<sub>het</sub> + &omega;) &minus; 1 from levisim&rsquo;s two-sided output spectrum, and the homodyne spectrum at any angle is built from levisim&rsquo;s at 0&deg;, 45&deg; and 90&deg;. The motion is slowed and its size is not to scale.</p>
 </section>
 <section class="scene" id="directional-noise">
   <p class="eyebrow">Stochastic mechanics &middot; scene 8</p>
@@ -765,7 +765,7 @@ power = rate &amp; torque                                    <span class="c"># [
     <li>R. Reimann, M. Doderer, E. Hebestreit, R. Diehl, M. Frimmer, D. Windey, F. Tebbenjohanns and L. Novotny, <cite>GHz rotation of an optically trapped nanoparticle in vacuum</cite>, Phys. Rev. Lett. 121, 033602 (2018).</li>
     <li>F. van der Laan, F. Tebbenjohanns, R. Reimann, J. Vijayan, L. Novotny and M. Frimmer, <cite>Sub-kelvin feedback cooling and heating dynamics of an optically levitated librator</cite>, Phys. Rev. Lett. 127, 123605 (2021).</li>
   </ul>
-  <p class="source">The torque equals levisim&rsquo;s <code>optical_torque</code>, and the libration frequency is <code>Trap.&Omega;&theta;</code> for the van der Laan dumbbell. For that particle levisim puts the spin torque at 7.4&times;10<sup>&minus;4</sup> of the restoring torque, so the handover to rotation happens within a twentieth of a degree of circular. Here the spin torque is drawn 67 times stronger so that the handover can be seen, and the damping is chosen for the picture.</p>
+  <p class="source">The torque equals levisim&rsquo;s <code>optical_torque</code>, and the libration frequency is <code>Trap.&Omega;&theta;</code> for the van der Laan dumbbell. For that particle levisim puts the spin torque at 7.4&times;10<sup>&minus;4</sup> of the restoring torque, so the handover to rotation happens within a twentieth of a degree of circular. Here the spin torque is drawn 134 times stronger so that the handover can be seen, and the damping is chosen for the picture.</p>
 </section>
 
 <section class="scene" id="gravity-entanglement">
@@ -937,7 +937,7 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
   section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dvh - var(--chrome, 130px) - 36px) * var(--ratio, 1))); }
 }
 </style>
-<script src="data/focus.js?v=da0a9ddf"></script>
+<script src="data/focus.js?v=c3267e05"></script>
 <script src="data/scatter.js?v=43b5dd0f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
@@ -947,9 +947,9 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
 <script src="js/focus.js?v=b41205ee"></script>
 <script src="js/scatter.js?v=6a9896d9"></script>
 <script src="js/noise.js?v=6261cf82"></script>
-<script src="js/array.js?v=ca78d149"></script>
+<script src="js/array.js?v=884abe50"></script>
 <script src="js/dark.js?v=53dc11a8"></script>
-<script src="js/paul.js?v=d7d4748b"></script>
+<script src="js/paul.js?v=cc8b9b28"></script>
 <script src="js/magnetic.js?v=fce6b639"></script>
 <script src="js/traps.js?v=af76df62"></script>
 <script src="js/binding.js?v=86b9f95e"></script>

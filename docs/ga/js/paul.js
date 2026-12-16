@@ -127,7 +127,7 @@
       if (++traceCount > 40000) { traces = {}; traceCount = 0; }
       if (!(sx && sy)) return sx || sy ? 2 : 3;
       var secular = 0.5 * Math.acos(tx / 2) / Math.PI * 1e3 * D.conangla.f_rf_kHz, s = o.gain !== undefined ? o.gain : (cool.method === 'none' ? -1 : cool.s);
-      return secular / (GA.gasRate(Math.pow(10, o.gas !== undefined ? o.gas : gas.logP), 1850, 1e-7) * (1 + GA.gain(s))) >= 0.5 ? 0 : 1;
+      return secular / (GA.gasRate(Math.pow(10, o.gas !== undefined ? o.gas : gas.logP), (D.conangla && D.conangla.rho) || 2201, 1e-7) * (1 + GA.gain(s))) >= 0.5 ? 0 : 1;
     },
     overlay: function (ctx, X, Y, px) {      // the exact edges of the region for x (first pair) and for y (their mirror images)
       [[D.a_lower, 1, GA.colours.electric], [D.a_upper, 1, GA.colours.electric], [D.a_upper, -1, GA.colours.magnetic], [D.a_lower, -1, GA.colours.magnetic]].forEach(function (c) {
@@ -151,7 +151,7 @@
   scene.duration = 19.5;
   if (side) scene.also = [side];
   scene.reset = function () { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; p.slow = p.slowY = 0; trail.length = 0; tau = 0; lost = 0; };
-  gas = GA.pressureControl('paul', scene, { rho: 1850, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18, function () { scene.chartDirty = true; });
+  gas = GA.pressureControl('paul', scene, { rho: (D.conangla && D.conangla.rho) || 2201, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18, function () { scene.chartDirty = true; });
   cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity'], function () { scene.chartDirty = true; });
   sync();
   scene.clocks = function () { var b = beta(state.a, state.q), rf = 1e-3 / D.conangla.f_rf_kHz; return [['One rf period', rf, RF, 'rf field']].concat(isNaN(b) ? [] : [['One secular oscillation along x', 2 * rf / b, 2 * RF / b, 'secular motion']]); };

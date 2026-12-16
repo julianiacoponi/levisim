@@ -224,7 +224,7 @@ the paper's result follows from the one dyad:
 
 The page runs N from 1 to 16 for three sets of bare frequencies (the paper's comb, levisim's default
 `'pairs'` model, and random within the comb's span) and shows levisim's heterodyne spectrum at any
-local-oscillator detuning, S_aa(Ω_het − ω) + S_aa(−ω − Ω_het) − 1, or its homodyne spectrum at any
+local-oscillator detuning, S_aa(Ω_het − ω) + S_aa(Ω_het + ω) − 1, or its homodyne spectrum at any
 angle (from zero frequency, since the bright mode softens towards zero before the array gives way).
 Past N = 12 for the comb (N = 9 for pairs) the lowest eigenvalue of K(0) is negative, levisim's
 `is_stable` is False, and the page shows the bright mode as a runaway.
@@ -366,11 +366,11 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   by the secular function at λ = −iω. They equal levisim's spectra (tested with and without
   particles removed), and the page uses the same formulas to solve an array from which particles
   have been lost with the others' frequencies unchanged.
-- **Does the tweezer hold?** `tweezer_focus.trap_depth` is minus `trap_energy` at the focus (tested equal
-  to the work against levisim's gradient force) and `axial_force_ratio` is the largest restoring
-  gradient force on the axis over levisim's scattering force at the focus. For a 100 nm silica
-  bead the ratio passes 1 near NA 0.66, whatever the power; the depth at NA 0.77 and 0.5 W is
-  380 kT at 300 K.
+- **Does the tweezer hold?** `tweezer_focus.trap_depth` is (α/4)⟨E E*⟩ at the focus (tested equal
+  to the work against levisim's gradient force) and `axial_force_ratio` is the local ratio of
+  restoring gradient force to levisim's scattering force at the axial gradient-force peak on the
+  main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.51, whatever the power;
+  the depth at NA 0.77 and 0.5 W is 380 kT at 300 K.
 - **Parameter maps.** Every scene has a map in its Parameters drawer. Its two axes are any two of
   the scene's sliders, tapping it sets both, and a legend names its regions. For the traps these
   are held and ringing, held but overdamped (the motion's frequency under half the damping of the
@@ -414,6 +414,6 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   out. The phase planes are drawn with a compressed radius (true inside the vacuum's circle,
   logarithmic far outside), and their slow common turning and the light along the strands are for
   the eye only.
-- In the libration scene the spin torque is drawn 67 times stronger than levisim's value
+- In the libration scene the spin torque is drawn 134 times stronger than levisim's value
   (7.4e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
   is visible.

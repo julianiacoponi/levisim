@@ -320,7 +320,7 @@ def export_array():
             if entry['stable']:
                 S_aa = np.real(mtrap.heterodyne_spectrum(LAM))
                 # the other sideband of a heterodyne record: S_aout†,aout†(ω) = S_aout,aout(-ω) - 1 (it carries no
-                # shot noise), so the record at detuning Ωhet is S_aa(Ωhet - ω) + S_aa(-ω - Ωhet) - 1
+                # shot noise), so the record at detuning Ωhet is S_aa(Ωhet - ω) + S_aa(Ωhet + ω) - 1
                 _, a_dag = mtrap.output_light_noise_vectors(LAM, 300.0 * kHz)
                 other = mtrap.at_detected_port(mtrap.noise_vector_to_power_spectrum(a_dag))
                 assert np.isclose(other, np.interp(-300.0, f_het, S_aa) - 1, rtol=1e-6, atol=1e-9), (model, N)
@@ -360,7 +360,6 @@ def export_more():
     from levisim.physics.material import Material
     from levisim.physics.materials import FUSED_SILICA
     from levisim.physics.particle import Sphere, body_axis_to_quaternion
-    from levisim.physics.rotation import optical_torque
 
     rounded = lambda values, digits=6: [round(float(v), digits) for v in np.ravel(values)]  # noqa: E731
 
@@ -404,6 +403,7 @@ def export_more():
         'q': rounded(q_grid, 4), 'a_lower': rounded(lower, 5), 'a_upper': rounded(upper, 5),
         'check': [[a, q, round(paul_trap.characteristic_exponent(a, q), 7)] for a, q in checks],
         'conangla': {'q': round(float(abs(q_c[0])), 4), 'a': round(float(a_c[0]), 4), 'f_rf_kHz': 20.0,
+                     'rho': float(conangla_particle.ρ),
                      'secular_kHz': round(float(conangla.secular_frequencies(conangla_particle, order='exact')[0] / kHz), 4)},
     }
     gap = np.array(upper) - np.array(lower)
@@ -451,7 +451,7 @@ def export_more():
             assert np.isclose(libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2],
                               libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
     circular = E0 * np.array([1, 1j, 0]) / np.sqrt(2)
-    spin = np.mean([optical_torque(libration.polarisability_map(α_perp, α_par, θ), circular, kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
+    spin = np.mean([libration.torque(libration.polarisability_map(α_perp, α_par, θ), circular, kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
     libration_data = {'f_lib_kHz': round(float(Ω_lib / kHz), 2), 'spin_over_restoring': float(spin / (0.25 * Δα * E0**2)),
                       'anisotropy': float(Δα / np.real(α_perp)), 'wavelength_nm': 1565.0, 'power_mW': 1050.0, 'NA': NA}
     print(f'  libration: Ω_lib/2π = {libration_data["f_lib_kHz"]} kHz (van der Laan measured 757 kHz); spin torque / restoring torque = {libration_data["spin_over_restoring"]:.3e}')
