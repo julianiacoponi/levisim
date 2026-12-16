@@ -53,4 +53,5 @@ def pair_forces(p, d, k, Δφ):
     [N]
     """
     slope = transverse_green_derivative(d, k)
-    return -0.5 * p**2 * np.real(np.exp(-1j * Δφ) * slope), 0.5 * p**2 * np.real(np.exp(1j * Δφ) * slope)
+    p2 = abs(p)**2
+    return -0.5 * p2 * np.real(np.exp(-1j * Δφ) * slope), 0.5 * p2 * np.real(np.exp(1j * Δφ) * slope)

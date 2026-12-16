@@ -6,6 +6,7 @@ Skipped when miepython is not installed.
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.mie
 miepython = pytest.importorskip('miepython')
 
 from levisim.core.constants import ε0, π

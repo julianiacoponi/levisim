@@ -26,6 +26,7 @@ from levisim.multiphysics.utils.shelf import (
     OFF_NODE_toy_params_pairs,
     PHASE_EQUAL_toy_params,
 )
+from levisim.simulation import FreeSpaceSimulation
 
 OMEGA_RANGE = np.arange(280, 320, 2.0) * kHz
 OPTICAL_METHODS = [
@@ -180,7 +181,7 @@ def test_power_series_generation_logs_start_and_finish_at_info(records):
 
 
 def test_simulation_logs_start_and_finish_with_sample_counts(records, capsys):
-    Simulation(num_samples=2_000, seed=1)
+    FreeSpaceSimulation(num_samples=2_000, seed=1)
     infos = at(records, 'INFO')
     assert len(infos) == 2, infos
     assert infos[0].startswith('Simulating 2000 time steps of Δt = 0.1 μs')

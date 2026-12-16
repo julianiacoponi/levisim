@@ -47,11 +47,7 @@ def test_lazily_imported_helpers_still_work():
 # ==========================================================================================
 # Package de-bloat, vectorised solvers, and toy/physical parameter round-trips
 # ==========================================================================================
-import os
-import subprocess
-import sys
 import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest

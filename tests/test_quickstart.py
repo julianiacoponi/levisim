@@ -23,7 +23,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def quickstart_code(path):
-    text = (REPO_ROOT / path).read_text(encoding='utf-8')
+    target = REPO_ROOT / path
+    if not target.is_file():
+        pytest.skip(f'{path} not present (e.g. sdist/wheel run)')
+    text = target.read_text(encoding='utf-8')
     section = text[text.index('## Quickstart'):]
     return re.search(r'```python\n(.*?)```', section, flags=re.DOTALL).group(1)
 
@@ -69,6 +72,7 @@ def test_builtin_phases_log_the_instability_warning(warnings_logged):
     assert any('positive real part' in message for message in warnings_logged)
 
 
+@pytest.mark.skipif(not (REPO_ROOT / 'README.md').is_file(), reason='README.md not present (e.g. sdist/wheel run)')
 def test_readme_phonon_occupancy_snippet_gives_the_quoted_numbers(tmp_path, monkeypatch):
     """The README's second quickstart snippet (steady-state occupancies) runs on the quickstart system"""
     monkeypatch.chdir(tmp_path)

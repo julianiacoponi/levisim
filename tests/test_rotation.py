@@ -8,7 +8,6 @@ import pytest
 from scipy.linalg import expm
 
 from levisim.core.constants import kB, ħ, ε0, π
-from levisim.core.logger import logger
 from levisim.core.units import degrees, kHz, mbar, nm
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod as Q,
@@ -39,8 +38,6 @@ from levisim.physics.rotation import (
     rotation_vector_between,
 )
 from levisim.simulation.rigid_body import RigidBodySimulation
-
-logger.remove()
 
 
 def rotate(T, θ):
@@ -261,6 +258,7 @@ def test_intermediate_axis_instability():
     assert flips['intermediate'] < -0.5  # the spin about the intermediate axis turns over
 
 
+@pytest.mark.slow
 def test_libration_frequency_and_equipartition_in_time_domain():
     particle = aligned_spheroid()
     trap = Trap(tweezer=Tweezer(), particle=particle, gas=Gas(P=10 * mbar, T=3.0))
@@ -500,6 +498,7 @@ def test_angular_damping_and_torque_drive():
     assert np.max(np.abs(ω - expected)) < 1e-6 * expected[-1]
 
 
+@pytest.mark.slow
 def test_parametric_feedback_cools_at_the_harmonic_rate():
     # η = G·s·ṡ with s = x̂·(R ẑ_body) = -θγ removes the energy of a harmonic librator at G Ω² E²/2K,
     # so E(t) = E0/(1 + G Ω² E0 t/2K); a negative gain heats
@@ -587,6 +586,7 @@ def test_finite_size_torque_in_trap_and_rigid_body():
     assert Ω_sim == pytest.approx(extended.Ωθ['α'], rel=2e-3)
 
 
+@pytest.mark.slow
 def test_rotating_anisotropic_nanorod_translational_fdt_and_numba_parity():
     """Translational noise rotates with R(q(t)), preserving FDT/equipartition and NumPy/Numba parity."""
     from levisim.simulation.backends import numba_available
