@@ -2,8 +2,6 @@
 Matplotlib style (inspired by xmgrace) and figure-size helpers for thesis-ready plots
 """
 
-import matplotlib.pyplot as plt
-
 __all__ = [
     'LATEX_FIG_WIDTH',
     'set_plt_rcParams_to_xmgrace_style',
@@ -23,6 +21,8 @@ def set_plt_rcParams_to_xmgrace_style():
     """
     Resets matplotlib plotting to a style inspired by xmgrace
     """
+    import matplotlib.pyplot as plt
+
     plt.style.use('default')
 
     # custom styling to match xmgrace

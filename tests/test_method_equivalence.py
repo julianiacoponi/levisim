@@ -22,7 +22,7 @@ import pytest
 from levisim.core.units import kHz
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.spectrum import SpectrumType
-from levisim.multiphysics.utils.comparison import (
+from _array_compare import (
     assert_arrays_agree_within_threshold as assert_arrays_agree,
 )
 from levisim.multiphysics.utils.shelf import OFF_NODE_toy_params_pairs, OFF_NODE_toy_params_equal_spacing_simple

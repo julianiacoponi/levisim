@@ -132,7 +132,6 @@ def test_heatmap_frames_pair_titles_and_spectra_in_forward_order():
 def test_psd_phonon_and_temperature_helpers_one_sided_vs_two_sided_and_zpf_scaled():
     """Positive-only ω_range and symmetric two-sided ω_range must give the same T, for both zpf_scaled flags"""
     from levisim.multiphysics.utils.animations import calculate_phonons_and_temperatures_from_PSD
-    from levisim.multiphysics.utils.comparison import calculate_temperature_from_position_PSD
 
     T_bath = 300.0
     Ω0 = 100 * kHz
@@ -163,12 +162,3 @@ def test_psd_phonon_and_temperature_helpers_one_sided_vs_two_sided_and_zpf_scale
     assert Tph_pos == pytest.approx(Tph_sym, rel=1e-3)
     assert ph_zpf == pytest.approx(ph_pos, rel=1e-12)
     assert Tvar_zpf == pytest.approx(Tvar_pos, rel=1e-12)
-
-    # comparison.py helper with both zpf_scaled=True and zpf_scaled=False
-    comp_pos_zpf = calculate_temperature_from_position_PSD(mtrap_pos, psd_pos_zpf, 0, 'x1', zpf_scaled=True)
-    comp_pos_m2 = calculate_temperature_from_position_PSD(mtrap_pos, psd_pos_m2, 0, 'x1', zpf_scaled=False)
-    comp_sym_zpf = calculate_temperature_from_position_PSD(mtrap_sym, psd_sym_zpf, 0, 'x1', zpf_scaled=True)
-
-    assert comp_pos_zpf['variance'] == pytest.approx(comp_pos_m2['variance'], rel=1e-12)
-    assert comp_pos_zpf['variance'] == pytest.approx(comp_sym_zpf['variance'], rel=1e-3)
-    assert comp_pos_zpf['variance'] == pytest.approx(T_bath, rel=0.02)

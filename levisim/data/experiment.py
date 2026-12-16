@@ -5,7 +5,6 @@ Experimental time traces (Experiment), loaded from .mat or .bin files
 from pathlib import Path
 
 import numpy as np
-import matplotlib.pyplot as plt
 
 from scipy.io import loadmat
 

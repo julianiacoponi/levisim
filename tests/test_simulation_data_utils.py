@@ -33,7 +33,7 @@ def test_generate_kick_list_broadcasts_scalars():
     kicks = generate_kick_list(num_kicks=3, starts=[0.0, 1e-3, 2e-3], durations=1e-7, strengths=np.float64(5), angles=0)
     assert [k.start for k in kicks] == [0.0, 1e-3, 2e-3]
     assert all(k.duration == 1e-7 and k.K == 5 and k.θ == 0 for k in kicks)
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError):
         generate_kick_list(num_kicks=2, starts=[0.0], durations=1e-7, strengths=1, angles=0)
     assert generate_kick_list() == []
 

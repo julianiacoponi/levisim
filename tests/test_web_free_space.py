@@ -328,3 +328,93 @@ console.log(JSON.stringify(out));
         assert out[fs] == pytest.approx(1.0, abs=0.15), (fs, out[fs])
     assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
     assert out['chunked_equal']
+def test_tweezer_quadratic_zeq_blowout_and_sql_recoil_parity():
+    """JS solves exact quadratic z_eq (incl. two-root window & blowout) and matches 1-sided SQL + |alpha_eff|^2 recoil."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    from levisim.core.units import mW, nm, μm
+    from levisim.physics.bead import Bead
+    from levisim.physics.trap import Trap
+    from levisim.physics.tweezer import Tweezer
+
+    # 1. Two-root window where F(0)>0 and F(zR)>0 (w0=0.45 um, r=170 nm, eps_r=1.98): exact root u1 ≈ 0.7513 zR
+    tight = {'wx0_um': 0.45, 'wy0_um': 0.45, 'radius_nm': 170.0, 'eps_r': 1.98, 'photon_recoil': True, 'num_points': 48}
+    js_tight = _run_js_tweezer(tight)
+    zR_nm = (np.pi * 0.45 ** 2 / 1.064) * 1e3
+    assert js_tight['telemetry']['trapped'] is True
+    assert js_tight['telemetry']['z_eq_nm'] / zR_nm == pytest.approx(0.7513, rel=2e-3)
+
+    # 2. Past radiation-pressure blowout (r=120 nm at default waist): cleanly reports untrapped/escaped
+    blowout = {'radius_nm': 120.0, 'power_mW': 1500.0, 'photon_recoil': True, 'num_points': 48}
+    js_blow = _run_js_tweezer(blowout)
+    assert js_blow['telemetry']['trapped'] is False
+    assert js_blow['telemetry']['z_eq_nm'] is None
+    assert js_blow['telemetry']['fz_kHz'] == 0.0
+    assert np.all(np.isfinite(js_blow['Sxx']))
+
+    # 3. One-sided S_imp_sql_x = x_zpf^2 / (2 * rec_x) and |alpha_eff|^2 recoil match core Trap at r=95 nm
+    rec_params = {'radius_nm': 95.0, 'power_mW': 650.0, 'photon_recoil': True, 'num_points': 64}
+    py_rec = compute_tweezer_spectra(rec_params)
+    js_rec = _run_js_tweezer(rec_params)
+    tw = Tweezer(Power=650.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm)
+    trap_core = Trap(tweezer=tw, bead=Bead(r=95.0 * nm, ρ=1850.0, λ=1064.0 * nm, εr=1.98), photon_recoil=True)
+    rec_x_core = float(trap_core.photon_recoil_heating_rates['x'])
+    sql_core = float(trap_core.x_zpf ** 2 / (2.0 * rec_x_core))
+    assert py_rec['telemetry']['S_imp_sql_x'] == pytest.approx(sql_core, rel=1e-9)
+    assert js_rec['telemetry']['S_imp_sql_x'] == pytest.approx(sql_core, rel=1e-6)
+    assert js_rec['telemetry']['recoil_x_kHz'] == pytest.approx(py_rec['telemetry']['recoil_x_kHz'], rel=1e-6)
+
+
+@pytest.mark.parametrize('one_sided', [True, False])
+def test_js_sde_odd_segment_length_matches_python(one_sided):
+    """estimateSpectralDensityJS matches SpectralDensityEstimate for odd segment lengths (1-sided & 2-sided)."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    from types import SimpleNamespace
+    from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
+
+    rng = np.random.default_rng(42)
+    N = 501  # 3 segments of odd length 167
+    dt = 1e-6
+    x = rng.standard_normal(N)
+    src = SimpleNamespace(
+        Δt=dt, num_samples=N, time_length=N * dt, time_array=np.arange(N) * dt,
+        traces={'x': SimpleNamespace(values=x, axis='x')},
+    )
+    py_est = SpectralDensityEstimate(src, 'xx', num_segments=3, window='rectangular', one_sided=one_sided, fit=False)
+
+    script = (
+        f"import {{ estimateSpectralDensityJS }} from {json.dumps(TWEEZER_JS.as_uri())};\n"
+        f"const x = Float64Array.from({json.dumps(x.tolist())});\n"
+        f"const out = estimateSpectralDensityJS(x, x, {dt}, {{ num_segments: 3, window: 'rectangular', one_sided: {json.dumps(one_sided)} }});\n"
+        "process.stdout.write(JSON.stringify(out));\n"
+    )
+    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, check=True)
+    js_est = json.loads(res.stdout)
+
+    assert len(js_est['freq_Hz']) == len(py_est.freq_range)
+    assert np.allclose(js_est['freq_Hz'], py_est.freq_range, rtol=1e-12, atol=1e-12)
+    assert np.allclose(js_est['values_re'], np.real(py_est.values), rtol=1e-12, atol=1e-30)
+
+
+def test_web_server_exports_mime_and_no_nan_json():
+    """web/__init__.py and server.py export all lab functions, include .webp MIME, and forbid NaN in JSON."""
+    import levisim.web as web
+    import levisim.web.server as srv
+
+    expected = {
+        'compute_tweezer_spectra', 'compute_cavity_spectra', 'compute_paul_spectra',
+        'compute_magnetic_spectra', 'compute_two_tone_state', 'compute_dark_focus_state',
+        'run_tweezer_simulation', 'dispatch_request', 'create_server', 'serve', 'main', 'STATIC_DIR',
+    }
+    assert expected.issubset(set(srv.__all__))
+    assert expected.issubset(set(web.__all__))
+    assert srv.MIME_OVERRIDES['.webp'] == 'image/webp'
+
+    # Static .webp landing asset serves with image/webp
+    status, ctype, _, _ = dispatch_request('GET', '/landing/free_space_tweezer.webp')
+    assert status == 200 and ctype == 'image/webp'
+
+    # Confirm allow_nan=False is enforced in server JSON serializers
+    src_text = (STATIC_DIR.parent / 'server.py').read_text(encoding='utf-8')
+    assert src_text.count('allow_nan=False') >= 2

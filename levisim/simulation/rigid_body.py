@@ -14,7 +14,13 @@ and the angular momentum L_b in the BODY frame. The equations of motion are ::
     dL_b/dt = Rᵀ τ(r, q, t) - ω × L_b - Γ_rot L_b           + ξ_L
 
 with the body-frame gas friction tensors Γ_cm, Γ_rot (Martinetz et al., Phys. Rev. E 97, 052112
-(2018), from levisim.physics.shapes). The angular momentum is kept in the body frame, so that the
+(2018), from levisim.physics.shapes); rigid-body quaternion kinematics and Euler equations follow
+Goldstein, Poole and Safko, Classical Mechanics, 3rd ed. (Addison-Wesley, 2002), Ch. 4 and Ch. 5,
+and Langevin dynamics / stochastic splitting follow Leimkuhler and Matthews, Molecular Dynamics
+(Springer, 2015), Ch. 7 §7.3. For levitated nanoparticle rotation, libration and cooling see Stickler,
+Hornberger and Kim, Nat. Rev. Phys. 3, 589-597 (2021), Hoang et al., Phys. Rev. Lett. 117, 123604
+(2016), Reimann et al., Phys. Rev. Lett. 121, 033602 (2018), van der Laan et al., Phys. Rev. Lett.
+127, 123605 (2021) and Kamba, Shimizu and Aikawa, Nat. Commun. 14, 7943 (2023). The angular momentum is kept in the body frame, so that the
 rotational friction and its diffusion tensor 2 kB T Γ_rot I are constant and the noise is additive
 (constant G in dX = F dt + G dW, as the integrators of levisim.simulation.integrators need); the
 rotational fluctuation-dissipation relation holds exactly. The translational momentum is kept in the lab frame (a body-frame momentum would rotate with a
@@ -28,12 +34,16 @@ round-off; the energy error of the deterministic part is that of the integrator 
 'vector_4', see `KasdinRK4`).
 """
 
+import warnings
+
 import numpy as np
 
 from levisim.core.constants import kB, ε0, π
 from levisim.core.logger import logger
 from levisim.core.units import μs
-from levisim.physics.fields.elements import Feedback
+from levisim.physics.fields.elements import Feedback, PhotonRecoil
+from levisim.physics.fields.magnetic import EddyCurrentDamping
+from levisim.physics.kick import Kick
 from levisim.physics.particle import quaternion_to_rotation_matrix
 from levisim.physics.rotation import finite_size_torque, rotation_vector_between
 from levisim.physics.trap import Trap
@@ -143,6 +153,12 @@ class RigidBodySimulation(StochasticSimulation):
 
     default_Δt = 0.01*μs
     state_labels = ('x', 'y', 'z', 'p1', 'p2', 'p3', 'qw', 'qx', 'qy', 'qz', 'L1', 'L2', 'L3')
+    _extra_allowed_kwargs = frozenset({
+        'trap', 'gas_damping', 'gas_noise', 'recoil', 'power_modulation',
+        'external_torque', 'external_force', 'record_angular_velocity',
+        'parametric_feedback', 'torque_drive', 'angular_damping',
+        'finite_size_torque', 'X0', 'r0', 'v0', 'ω0',
+    })
 
     def configure(self, **kwargs):
         self.trap = kwargs.get('trap') or Trap()
@@ -210,12 +226,29 @@ class RigidBodySimulation(StochasticSimulation):
         self.Γ_feedback = np.zeros(3)
         for element in self.feedbacks:
             self.Γ_feedback = self.Γ_feedback + np.asarray(element.damping_rates(particle), dtype=float)
+        self.Γ_field = np.zeros((3, 3))
+        for element in self.other_elements:
+            if hasattr(element, 'damping_tensor'):
+                self.Γ_field = self.Γ_field + np.asarray(element.damping_tensor(particle), dtype=float)
+            else:
+                rates = np.asarray(element.damping_rates(particle), dtype=float)
+                if np.any(rates):
+                    self.Γ_field = self.Γ_field + np.diag(rates)
+        self._has_field_damping = bool(np.any(self.Γ_field))
 
         # per tweezer: (tweezer, body-frame α_eff, Jones vector)
         self._optics = [
             (tweezer, particle.body_effective_polarisability_tensor(tweezer.k), np.asarray(tweezer.polarisation, dtype=complex))
             for tweezer in self.tweezers
         ]
+        self._recoil_optics = {
+            id(element): (
+                particle.body_effective_polarisability_tensor(element.tweezer.k),
+                np.asarray(element.tweezer.polarisation, dtype=complex),
+            )
+            for element in self.other_elements
+            if type(element) is PhotonRecoil
+        }
 
         # gas friction (body frame) and its noise; for a sphere the translational rate is the
         # Trap's Γth (Epstein), for other shapes Martinetz's tensor. The translational gas noise is
@@ -237,9 +270,20 @@ class RigidBodySimulation(StochasticSimulation):
             for tweezer in self.tweezers:
                 S_p_recoil = S_p_recoil + np.asarray(tweezer.noise(particle), dtype=float)
                 S_L = S_L + R0.T @ tweezer.recoil_torque_noise(particle) @ R0
+        S_p_field = np.zeros((3, 3))
+        for element in self.other_elements:
+            if getattr(element, 'noise_in_simulation', False):
+                if type(element) is EddyCurrentDamping:
+                    S_p_field = S_p_field + 2 * kB * element.temperature * np.asarray(
+                        element.friction_tensor(particle), dtype=float
+                    )
+                else:
+                    S_p_field = S_p_field + np.asarray(element.noise(particle), dtype=float)
         self.gas_momentum_noise_psd = S_p_gas_body
         self.recoil_momentum_noise_psd = S_p_recoil
-        self.momentum_noise_psd = R0 @ S_p_gas_body @ R0.T + S_p_recoil
+        self.field_momentum_noise_psd = S_p_field
+        self.lab_momentum_noise_psd = S_p_recoil + S_p_field
+        self.momentum_noise_psd = R0 @ S_p_gas_body @ R0.T + self.lab_momentum_noise_psd
         self.angular_momentum_noise_psd = S_L
 
         X0 = kwargs.get('X0')
@@ -252,10 +296,37 @@ class RigidBodySimulation(StochasticSimulation):
         self.X0 = np.asarray(X0, dtype=float)
         if self.X0.shape != (13,):
             raise ValueError(f'X0 must have 13 entries (r, p, q, L_body), not shape {self.X0.shape}')
+        self._check_time_step()
         logger.debug(
             'RigidBodySimulation of {} with {} tweezer(s), {} feedback, other elements {}',
             type(particle).__name__, len(self.tweezers), len(self.feedbacks), self.other_elements,
         )
+
+    def _check_time_step(self):
+        """
+        Warns if Δt exceeds an element's max_time_step (e.g. a PaulTrap's 1/(20 f_rf)), matching
+        `FreeSpaceSimulation._check_time_step`
+        """
+        heun = getattr(self.RK_method, 'name', self.RK_method) == 'vector_2'
+        for element in self.trap.fields:
+            Δt_max = element.max_time_step(self.trap.bead)
+            if Δt_max is None:
+                continue
+            if self.Δt > Δt_max:
+                warnings.warn(
+                    f'RigidBodySimulation: Δt = {self.Δt:.4g} s does not resolve {element.label}: use '
+                    f'Δt ≤ {Δt_max:.4g} s (20 steps per rf period or more)',
+                    UserWarning,
+                    stacklevel=4,
+                )
+            elif heun and self.Δt > Δt_max / 5:
+                warnings.warn(
+                    f"RigidBodySimulation: RK_method='vector_2' (Heun, second order) shifts the secular "
+                    f'frequency of a {element.label} by ~1.6% at 20 steps per rf period: use '
+                    f"RK_method='vector_4' or Δt ≤ {Δt_max / 5:.4g} s (100 steps per period)",
+                    UserWarning,
+                    stacklevel=4,
+                )
 
     # ------------------------------------------------------------------------------------------
     # hooks of StochasticSimulation
@@ -315,6 +386,18 @@ class RigidBodySimulation(StochasticSimulation):
             for element in self.other_elements:
                 if getattr(element, 'orientation_dependent_force', False):
                     F = F + np.asarray(element.force(r, t, self.particle, orientation=orientation), dtype=float)
+                elif isinstance(element, Kick):
+                    F = F + np.asarray(element.force(r, t, self.particle, gas=self.trap.gas), dtype=float)
+                elif type(element) is PhotonRecoil:
+                    tw = element.tweezer
+                    α_body, e = self._recoil_optics[id(element)]
+                    u = R.T @ e
+                    im_α = float(np.imag(np.conj(u) @ (α_body @ u)))
+                    x, y, z = r
+                    phase_gradient = tw.k - tw.zR / (tw.zR**2 + z**2)
+                    scale = factor if tw in self.tweezers else 1.0
+                    Fz = 0.5 * im_α * scale * tw.E_field_amplitude(x, y, z)**2 * phase_gradient
+                    F = F + np.array([0.0, 0.0, Fz])
                 else:
                     F = F + np.asarray(element.force(r, t, self.particle), dtype=float)
                 τ = np.asarray(element.torque(r, t, self.particle, orientation=orientation), dtype=float)
@@ -344,6 +427,8 @@ class RigidBodySimulation(StochasticSimulation):
         ω = self.inertia_inverse @ L_b
         if self.feedbacks:
             F = F - self.Γ_feedback * p
+        if self._has_field_damping:
+            F = F - self.Γ_field @ p
         dX = np.empty(13)
         dX[0:3] = p / self.m
         dX[3:6] = F - R @ (self.Γ_cm @ (R.T @ p))
@@ -369,6 +454,8 @@ class RigidBodySimulation(StochasticSimulation):
             return 'callables (power_modulation, external_torque, external_force)'
         if self.other_elements:
             return f'force elements {self.other_elements}'
+        if self._has_field_damping or np.any(self.field_momentum_noise_psd):
+            return 'field element damping or noise'
         if len(self.tweezers) > 1:
             return 'more than one tweezer'
         if type(self).drift is not RigidBodySimulation.drift or type(self).forces_and_torques is not RigidBodySimulation.forces_and_torques:
@@ -382,13 +469,13 @@ class RigidBodySimulation(StochasticSimulation):
     def noise_matrix(self):
         values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
         values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
-        if self.recoil:
-            values_p_rec, vectors_p_rec = _noise_factor(self.recoil_momentum_noise_psd)
-            self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_rec])
+        if self.recoil or np.any(self.field_momentum_noise_psd):
+            values_p_lab, vectors_p_lab = _noise_factor(self.lab_momentum_noise_psd)
+            self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_lab])
             G = np.zeros((13, 9))
             G[3:6, 0:3] = vectors_p_gas
             G[10:13, 3:6] = vectors_L
-            G[3:6, 6:9] = vectors_p_rec
+            G[3:6, 6:9] = vectors_p_lab
         else:
             self._noise_psd = np.concatenate([values_p_gas, values_L])
             G = np.zeros((13, 6))
