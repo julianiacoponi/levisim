@@ -28,14 +28,14 @@ rotor's sandwich on what it carries:
 The coupling η x_A x_B is half an exchange (a rotation, which swaps the states of A and B and
 entangles nothing from the vacuum) and half a two-mode squeezer (a boost, which does).
 
-Sizes do need the metric of Cl(3, 2), and with it the symplectic eigenvalues ν_± of a state are
-read from the state's size and from the size of its join with itself:
+Sizes do need the metric of Cl(3, 2), and with it the symplectic eigenvalues ``ν±`` of a state are
+read from the state's size and from the size of its join with itself::
 
     ν_±² = ¼ (state·state ± |state & state|)
 
 The two particles are entangled when the partial transpose of the state (the momentum of B
-reversed: a linear map on states that no rotor performs) has ν_- below the vacuum's ½. The
-logarithmic negativity is E_N = max(0, -ln 2ν_-).
+reversed: a linear map on states that no rotor performs) has ``ν−`` below the vacuum's ½. The
+logarithmic negativity is ``E_N = max(0, -ln 2ν−)``.
 
 For equal particles in equal states the answer is also available in closed form from the two normal
 modes (together, at ω; apart, at ω√(1 - 2η)), which `log_negativity` evaluates without loss of
@@ -209,7 +209,7 @@ def partial_transpose(ρ):
 
 def symplectic_eigenvalues(ρ):
     """
-    (ν_-, ν_+) of a state: ν_±² = ¼ (state·state ± |state & state|), the state's size and the size
+    ``(ν−, ν+)`` of a state, ``ν±² = ¼ (state·state ± |state & state|)``: the state's size and the size
     of its join with itself, both by the metric of Cl(3, 2)
     """
     size = np.real(ρ.dot(ρ).to_array())
@@ -220,7 +220,7 @@ def symplectic_eigenvalues(ρ):
 
 def state_log_negativity(ρ):
     """
-    E_N = max(0, -ln 2ν_-) of the partially transposed state, in nats (a two-mode squeezed vacuum of
+    ``E_N = max(0, -ln 2ν−)`` of the partially transposed state, in nats (a two-mode squeezed vacuum of
     squeezing r has E_N = 2r)
     [·]
     """
@@ -321,16 +321,16 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     (`heating_rate`). released=True switches the traps off at t = 0. In nats.
 
     The state stays a product of the two normal modes. In the frame that follows the common mode,
-    and with x divided by exp(r) and p multiplied by it, the common mode keeps σ_+ = v + W_+
-    (v = n + ½, W the heating) and the relative mode has σ_- = v M M' + W_-, with M = 1 + N the map
+    and with x divided by exp(r) and p multiplied by it, the common mode keeps ``σ+ = v + W+``
+    (v = n + ½, W the heating) and the relative mode has ``σ− = v M M' + W−``, with M = 1 + N the map
     of the relative mode seen from the common one. The smallest symplectic eigenvalue of the
-    partial transpose is then
+    partial transpose is then::
 
         4ν² = 4v² + 2(p + q - Δ) - 2√((p - q)² - 2(p + q)Δ + Δ² - 4v²Δ)
 
         Δ = det(σ_+ - σ_-),   p = det σ_+ - v²,   q = det σ_- - v²
 
-    and without heating p = q = 0 and Δ = -v² [(N_xx - N_pp)² + (N_xp + N_px)²]: a sum of squares
+    and without heating p = q = 0 and ``Δ = -v² [(N_xx - N_pp)² + (N_xp + N_px)²]``: a sum of squares
     of small numbers, so nothing is lost at η of 10⁻²⁰ or at squeezing of e¹⁸.
     [·]
     """

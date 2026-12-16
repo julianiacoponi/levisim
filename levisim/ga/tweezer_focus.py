@@ -4,7 +4,7 @@ The focus of a tweezer as one field
 levisim's `FocussingOptics` evaluates the Richards-Wolf angular-spectrum integrals of Novotny &
 Hecht, *Principles of Nano-Optics* §3.6, for a Gaussian beam focussed by an aplanatic lens: three
 Bessel integrals I00, I01, I02 of (ρ, z), from which it assembles E and H component by component.
-Here they weight three fields (`[] Bivector+`), each with a plain meaning:
+Here they weight three fields (`[] Bivector+`), each with a plain meaning::
 
     I00   the beam itself: the plane wave  e ^ (t - z)  with polarisation plane e = x
     I02   the same wave run backwards, e ^ (t + z), turned by twice the azimuth φ about the axis
