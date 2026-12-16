@@ -289,7 +289,10 @@ def _ou_coefficients(gamma, G_p, S, Δt):
     )
     sigma_ou = 0.5 * (D * phi + (D * phi).T)
     diag = np.diag(sigma_ou)
-    if np.allclose(sigma_ou, np.diag(diag), rtol=0.0, atol=1e-30 * max(1.0, float(np.max(np.abs(diag))))):
+    # relative test: Σ_OU is a momentum covariance, ~1e-45 kg² m² s⁻² in SI units, so an absolute
+    # floor would treat any correlated noise as diagonal
+    off_diag = np.max(np.abs(sigma_ou - np.diag(diag)))
+    if off_diag <= 1e-12 * np.max(np.abs(diag)):
         return c_ou, np.diag(np.sqrt(np.clip(diag, 0.0, None)))
     eigvals, eigvecs = np.linalg.eigh(sigma_ou)
     L_ou = eigvecs * np.sqrt(np.clip(eigvals, 0.0, None))
@@ -314,9 +317,10 @@ class BAOAB(Integrator):
 
     - When Γ = 0 and S = 0, reduces identically to symplectic Velocity-Verlet (zero secular energy
       drift in harmonic and anharmonic conservative traps).
-    - Preserves exact thermal equipartition ⟨x²⟩ = k_B T / (m Ω²) and ⟨p²⟩ = m k_B T even in
-      ultra-high vacuum (Γ ≪ Ω), avoiding the spurious numerical damping of `KasdinRK4` and the
-      instability of `Heun`.
+    - On a harmonic oscillator the stationary position variance is exact, ⟨x²⟩ = k_B T / (m Ω²),
+      for any Γ and any stable Δt (ΩΔt < 2), even in ultra-high vacuum (Γ ≪ Ω), avoiding the spurious
+      numerical damping of `KasdinRK4` and the instability of `Heun`. The momentum variance carries
+      an O(Δt²) error, ⟨p²⟩ = m k_B T [1 - (ΩΔt)²/4].
     - Requires canonical (q, p) state vectors of length 6N (3D particles) or 2 (1D oscillator), with
       noise acting only on momenta.
     """

@@ -322,3 +322,39 @@ def test_kasdin_debug_empty_noise_and_heun_instability_warning():
             trap=Trap(gas=Gas(P=1e-6 * mbar), β=0.0),
             num_samples=50, Δt=0.2 * μs, RK_method='vector_2', seed=1,
         )
+
+
+# ------------------------------------------------------------------------------------------
+# correlated noise in BAOAB's exact Ornstein-Uhlenbeck step, and exact stationary covariances
+# ------------------------------------------------------------------------------------------
+def test_ou_coefficients_keep_si_sized_correlated_noise():
+    """L_OU reproduces the off-diagonal of Σ_OU for SI-sized (~1e-45) correlated momentum noise"""
+    from levisim.simulation.integrators import _ou_coefficients
+
+    trap = Trap(β=np.sqrt(2), ψ=np.pi/4)
+    ψ = trap.ψ
+    γ = np.array([trap.Γx, trap.Γy, trap.Γz])
+    G_p = np.array([[1.0, 0, 0, np.cos(ψ)], [0, 1.0, 0, np.sin(ψ)], [0, 0, 1.0, 0]])
+    S = np.array([trap.Sth, trap.Sth, trap.Sth, trap.Sdir])
+    c_ou, L_ou = _ou_coefficients(γ, G_p, S, Δt)
+    φ = -np.expm1(-(γ[:, None] + γ[None, :]) * Δt) / (γ[:, None] + γ[None, :])
+    Σ_OU = (G_p * S) @ G_p.T * φ
+    assert Σ_OU[0, 0] < 1e-40  # SI-sized: an absolute tolerance would see it as zero
+    np.testing.assert_allclose(c_ou, np.exp(-γ * Δt), rtol=1e-15)
+    np.testing.assert_allclose(L_ou @ L_ou.T, Σ_OU, rtol=0, atol=1e-12 * Σ_OU.max())
+    assert (L_ou @ L_ou.T)[0, 1] == pytest.approx(trap.Sdir * np.cos(ψ) * np.sin(ψ) * φ[0, 1], rel=1e-10)
+
+
+def test_baoab_reproduces_directional_noise_correlation():
+    """
+    With Ωx = Ωy and Γx = Γy, x and y filter their forces identically, so corr(x, y) is the force
+    correlation β² cosψ sinψ / √((1 + β² cos²ψ)(1 + β² sin²ψ)) = 1/2 for β = √2, ψ = 45°
+    """
+    Ω = 150*kHz
+    trap = Trap(β=np.sqrt(2), ψ=np.pi/4, override_Ω_dict={'x': Ω, 'y': Ω, 'z': 40*kHz}, **COLD)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=Δt, RK_method='baoab', seed=1)
+    β2, c, s = trap.β**2, np.cos(trap.ψ), np.sin(trap.ψ)
+    expected = β2 * c * s / np.sqrt((1 + β2 * c**2) * (1 + β2 * s**2))
+    # σ ≈ 0.026 from 20 seeds of this run (the mean over 5 runs of 2e6 steps is 0.5007 ± 0.0014)
+    assert np.corrcoef(sim.x.values, sim.y.values)[0, 1] == pytest.approx(expected, abs=3 * 0.026)
+
