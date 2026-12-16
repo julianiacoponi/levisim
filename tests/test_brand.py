@@ -56,6 +56,16 @@ def generator():
     return load_module(REPO_ROOT / 'docs' / 'brand' / 'make_brand_assets.py', 'levisim_make_brand_assets')
 
 
+def read_labs_pyproject():
+    """levisim/web/pyproject.toml: the web labs are the distribution `levisim-labs`"""
+    try:
+        import tomllib  # Python 3.11+
+    except ImportError:  # Python 3.10
+        tomllib = pytest.importorskip('tomli')
+    with open(STATIC_DIR.parent / 'pyproject.toml', 'rb') as file:
+        return tomllib.load(file)
+
+
 def read_pyproject():
     try:
         import tomllib  # Python 3.11+
@@ -91,7 +101,7 @@ def test_lab_portal_shows_the_logo_in_both_themes():
 
 def test_every_web_lab_file_is_listed_in_package_data():
     """A file under levisim/web/static/ that no package-data glob matches would be missing from the wheel"""
-    globs = read_pyproject()['tool']['setuptools']['package-data']['levisim.web']
+    globs = read_labs_pyproject()['tool']['setuptools']['package-data']['levisim.web']
     package = STATIC_DIR.parent
     unlisted = [
         path.relative_to(package).as_posix()
@@ -99,7 +109,7 @@ def test_every_web_lab_file_is_listed_in_package_data():
         if path.is_file() and path.name != '.DS_Store'
         and not any(PurePosixPath(path.relative_to(package).as_posix()).match(glob) for glob in globs)
     ]
-    assert not unlisted, f'add a glob for these to [tool.setuptools.package-data] in pyproject.toml: {unlisted}'
+    assert not unlisted, f'add a glob for these to [tool.setuptools.package-data] in levisim/web/pyproject.toml: {unlisted}'
 
 
 def test_icons_and_logos_are_package_resources():

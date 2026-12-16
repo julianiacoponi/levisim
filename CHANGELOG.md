@@ -73,6 +73,14 @@ platform for levitated optomechanics.
   the package, and a `preferred-citation` in `CITATION.cff` (dated at the `1.0.0rc1` release).
 
 ### Changed
+- **The web labs are their own distribution, `levisim-labs`** (built from `levisim/web/`), so
+  `pip install levisim` no longer carries 2.4 MB of web pages or the `levisim-web` command. Install
+  them with `pip install "levisim[labs]"`; the labs in the browser are unchanged. The release
+  workflow builds, tests and uploads both (`levisim-labs` needs its own trusted publisher on PyPI).
+- **README and metadata:** levisim is described as a simulation platform for levitated-particle
+  physics, with its origins in three levitated cavity optomechanics papers; the full-quality logo
+  animation is back; each lab's robot sticker is in the labs table; geometric algebra has its own
+  section.
 - **CI hardening (#176):** node calls in the tests time out (one shared `run_node` helper), every
   workflow job has a time limit, pushes run CI on `main` only, the full-optional job installs the
   pinned `three` package so the 3D scene tests run, the notebook lint runs on Python 3.13, and the

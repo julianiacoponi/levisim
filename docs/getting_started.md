@@ -6,8 +6,9 @@ Requires **Python ≥ 3.10** (runtime dependencies: `numpy>=2.0`, `scipy>=1.13`,
 `loguru>=0.7`, `tqdm>=4.60`):
 
 ```sh
-pip install levisim              # latest release + levisim-web 3D labs
+pip install levisim              # latest release
 pip install "levisim[fast]"      # + Numba JIT (~100x faster stochastic loops)
+pip install "levisim[labs]"      # + the 3D web labs served locally (levisim-web)
 ```
 
 For notebooks, tests, or editable development from a clone:

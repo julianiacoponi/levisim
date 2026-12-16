@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 message: "If you use levisim in your research, please cite it as below."
-title: "levisim: simulations of optically levitated nanoparticles"
+title: "levisim: a simulation platform for levitated-particle physics"
 type: software
 authors:
   - family-names: Iacoponi
@@ -8,10 +8,19 @@ authors:
 version: 1.0.0rc1
 date-released: 2026-11-27
 license: GPL-3.0-or-later
+abstract: >-
+  levisim simulates particles levitated in vacuum by optical, electric and magnetic traps, alone or
+  in arrays, in free space or in a cavity: their motion, rotation, interactions, noise and quantum
+  states, by analytic theory and by stochastic simulation, with interactive 3D web labs. It began as
+  the code behind three papers in levitated cavity optomechanics (Phys. Rev. Research 5, 013013;
+  6, 013129; 8, 033286), on mode orientations in a coherent-scattering cavity, the sensing of
+  directional noise baths, and nanoparticle arrays with collective bright modes.
 repository-code: "https://github.com/julianiacoponi/levisim"
 repository-artifact: "https://pypi.org/project/levisim/"
 url: "https://julianiacoponi.github.io/levisim/"
 keywords:
+  - levitated particles
+  - levitodynamics
   - levitated optomechanics
   - coherent scattering
   - cavity optomechanics
@@ -24,7 +33,7 @@ keywords:
   - rotational optomechanics
 preferred-citation:
   type: software
-  title: "levisim: simulations of optically levitated nanoparticles"
+  title: "levisim: a simulation platform for levitated-particle physics"
   authors:
     - family-names: Iacoponi
       given-names: Julian

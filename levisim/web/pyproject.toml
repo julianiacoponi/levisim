@@ -1,0 +1,38 @@
+# levisim-labs: the interactive 3D web labs of levisim, as their own distribution, so that
+# `pip install levisim` stays small. It adds the subpackage `levisim.web` (the `levisim-web` server
+# and the Three.js pages under static/) to an installed levisim:
+#
+#     pip install "levisim[labs]"        # or: pip install levisim-labs
+#     python -m build levisim/web        # build it from a clone (the release workflow does)
+#
+# Its version is kept equal to levisim's (tests/test_packaging.py checks).
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "levisim-labs"
+version = "1.0.0rc1"
+description = "Interactive 3D web labs for levisim: six Three.js benches for levitated-particle experiments, served locally with the Python library behind them"
+readme = { file = "README.md", content-type = "text/markdown" }
+authors = [
+  { name = "Julian Iacoponi", email = "julian.iacoponi@gmail.com" },
+]
+license = "GPL-3.0-or-later"
+requires-python = ">=3.10"
+dependencies = ["levisim==1.0.0rc1"]
+
+[project.scripts]
+levisim-web = "levisim.web.server:main"
+
+[project.urls]
+Homepage = "https://julianiacoponi.github.io/levisim/labs/"
+Source = "https://github.com/julianiacoponi/levisim/tree/main/levisim/web"
+
+[tool.setuptools]
+packages = ["levisim.web"]
+package-dir = { "levisim.web" = "." }
+
+# static/*.svg, *.ico, *.png are the favicon; static/brand/ holds the logo of the lab portal
+[tool.setuptools.package-data]
+"levisim.web" = ["static/*.html", "static/*.svg", "static/*.ico", "static/*.png", "static/brand/*", "static/shared/*", "static/free_space_tweezer/*", "static/coherent_scattering_cavity/*", "static/paul_trap/*", "static/magnetic_trap/*", "static/two_tone_entanglement/*", "static/dark_focus_tweezer/*", "static/ux/*", "static/landing/*"]
