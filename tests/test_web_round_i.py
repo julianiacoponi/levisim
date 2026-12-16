@@ -5,24 +5,17 @@ levibots box and the timetable.
 """
 
 import json
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from conftest import NODE, node_json
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'levisim' / 'web' / 'static'
-NODE = shutil.which('node')
 needs_node = pytest.mark.skipif(NODE is None, reason='node is not installed')
 # the robots are three.js models: these need the three package too (./node_modules/three, as round E's)
 needs_three = pytest.mark.skipif(NODE is None or not (ROOT / 'node_modules' / 'three').exists(), reason='needs node and three')
-
-
-def _node(script):
-    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, check=True, cwd=ROOT)
-    return json.loads(res.stdout.strip().splitlines()[-1])
 
 
 def test_logo_themes_blend_smoothly_in_oklab():
@@ -55,7 +48,7 @@ def test_landing_logo_lifts_sim_away_and_lowers_labs_in():
 @needs_three
 def test_robot_shows_ali_quentin_and_the_twins():
     shelf = json.dumps(str(STATIC / 'shared' / 'robot_shelf.js'))
-    out = _node("""
+    out = node_json("""
     globalThis.document = { createElement: () => ({ width: 4, height: 4, style: {}, getContext: () => null }) };
     globalThis.window = { devicePixelRatio: 1, addEventListener() {} };
     const S = await import(""" + shelf + """);

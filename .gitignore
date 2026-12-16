@@ -50,3 +50,6 @@ docs/_autosummary/
 docs/_notebooks/
 # the interactive showcase figures that docs/_ext/showcase_plotly.py writes at build time
 docs/_generated/
+
+# the three package for the web labs' 3D scene tests (npm ci, from package-lock.json)
+node_modules/

@@ -8,13 +8,11 @@ address is the lab's (``/<lab>/``), as in the browser. Needs node and the ``thre
 
 import json
 import os
-import shutil
-import subprocess
 from pathlib import Path
 
-from levisim.web.server import STATIC_DIR
+from conftest import NODE, run_node
 
-NODE = shutil.which('node')
+from levisim.web.server import STATIC_DIR
 
 
 def three_dir():
@@ -101,10 +99,6 @@ def run(lab: str, probe: str, *, scene: bool = True, timeout: int = 180) -> dict
         scene_url = '-'
     shared = (STATIC_DIR / 'shared').as_uri() + '/'
     script = _PRELUDE + f"const SHARED_DIR = {json.dumps(shared)};\n" + probe + "\nconsole.log(JSON.stringify(out));\nprocess.exit(0);\n"
-    res = subprocess.run(
-        [NODE, '--input-type=module', '-e', script, (three / 'build' / 'three.module.js').as_uri(),
-         (three / 'examples' / 'jsm').as_uri() + '/', scene_url, lab],
-        capture_output=True, text=True, timeout=timeout,
-    )
-    assert res.returncode == 0, res.stderr[-3000:]
+    res = run_node('--input-type=module', '-e', script, (three / 'build' / 'three.module.js').as_uri(),
+                   (three / 'examples' / 'jsm').as_uri() + '/', scene_url, lab, timeout=timeout)
     return json.loads(res.stdout.strip().splitlines()[-1])

@@ -244,8 +244,8 @@ def test_subscripts_start_with_the_single_letters_and_stay_unique():
 
 @pytest.mark.parametrize('num_traps, axes', [
     pytest.param(15, 2, id='15x2'),
-    pytest.param(30, 1, id='30x1', marks=pytest.mark.slow),
-    pytest.param(10, 3, id='10x3', marks=pytest.mark.slow),
+    pytest.param(30, 1, id='30x1'),
+    pytest.param(10, 3, id='10x3'),
 ])
 def test_thirty_dimension_system_builds_and_methods_agree(num_traps, axes):
     from levisim.core.units import degrees

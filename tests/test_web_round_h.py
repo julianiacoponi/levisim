@@ -6,15 +6,13 @@ with the steady-state phonon numbers behind them.
 
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import NODE, node_json
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'levisim' / 'web' / 'static'
-NODE = shutil.which('node')
 needs_node = pytest.mark.skipif(NODE is None, reason='node is not installed')
 # the robots are three.js models: these need the three package too (./node_modules/three, as round E's)
 needs_three = pytest.mark.skipif(NODE is None or not (ROOT / 'node_modules' / 'three').exists(), reason='needs node and three')
@@ -22,11 +20,6 @@ needs_three = pytest.mark.skipif(NODE is None or not (ROOT / 'node_modules' / 't
 
 def _read(*parts):
     return STATIC.joinpath(*parts).read_text(encoding='utf-8')
-
-
-def _node(script):
-    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, check=True, cwd=ROOT)
-    return json.loads(res.stdout.strip().splitlines()[-1])
 
 
 def test_lab_logos_and_favicons_are_drawn_from_levisims_own():
@@ -70,7 +63,7 @@ def test_papers_put_the_groups_first_and_name_institutions():
 
 @needs_node
 def test_every_paper_and_group_has_an_institution():
-    out = _node(f"""
+    out = node_json(f"""
     const m = await import({json.dumps(str(STATIC / 'shared' / 'references.js'))});
     console.log(JSON.stringify({{ papers: m.REFERENCES.filter(r => !r.inst).map(r => r.key),
       groups: m.GROUPS.filter(g => !g.inst).map(g => g.name), piotrowski: m.REFERENCES.find(r => r.key === 'Piotrowski 2023') }}));
@@ -82,7 +75,7 @@ def test_every_paper_and_group_has_an_institution():
 @needs_node
 def test_cavity_occupations_solve_the_lyapunov_equation_and_reach_the_ground_state():
     physics = json.dumps(str(STATIC / 'coherent_scattering_cavity' / 'cavity_physics.js'))
-    out = _node(f"""
+    out = node_json(f"""
     const M = await import({physics});
     const occ = (p) => M.computeCavitySpectraJS({{ num_points: 40, ...p }}).telemetry.occupations;
     const sys = M.buildCavitySystem({{ num_traps: 1, axes_per_trap: 2 }});
@@ -128,7 +121,7 @@ def test_two_tone_lab_colours_its_state_and_lights_the_combined_beam():
 @needs_three
 def test_each_robot_puts_on_its_own_show_in_the_character_select():
     shelf = json.dumps(str(STATIC / 'shared' / 'robot_shelf.js'))
-    out = _node("""
+    out = node_json("""
     const ctx = new Proxy({}, { get(t, k) { if (k in t) return t[k]; if (k === 'measureText') return () => ({ width: 10 });
       if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} }); return () => {}; }, set(t, k, v) { t[k] = v; return true; } });
     globalThis.document = { createElement: () => ({ width: 4, height: 4, style: {}, getContext: () => ctx }) };

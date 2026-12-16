@@ -15,26 +15,13 @@ on:
     types: [published]
   workflow_dispatch:
 
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-      - name: Install dependencies and run test gate
-        env:
-          MPLBACKEND: Agg
-        run: |
-          python -m pip install --upgrade pip
-          pip install ".[fast,mie,ga]" pytest pytest-xdist ruff
-          ruff check levisim tests
-          python -m pytest -n auto
+permissions:
+  contents: read
 
+jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -78,10 +65,58 @@ jobs:
           name: dist
           path: dist/
 
+  test:
+    # the gate tests what is uploaded: the sdist and the wheel are each installed into a clean
+    # environment, and the fast test suite runs against the installed package, not the checkout
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        artifact: [wheel, sdist]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - name: Lint
+        if: matrix.artifact == 'wheel'
+        run: |
+          python -m pip install --upgrade ruff
+          ruff check levisim tests
+      - name: Install the ${{ matrix.artifact }} in a clean environment
+        run: |
+          if [ "${{ matrix.artifact }}" = "wheel" ]; then file=$(ls dist/*.whl); else file=$(ls dist/*.tar.gz); fi
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install --upgrade pip
+          /tmp/venv/bin/pip install "${file}[fast,mie,ga]" pytest pytest-xdist
+      - name: Run the fast test suite against the installed package
+        # pytest.ini puts the checkout on sys.path (pythonpath = .): `-o pythonpath=` drops it, and
+        # the venv's pytest (not `python -m pytest`) keeps the working directory off sys.path too.
+        # The plugin below fails the run if levisim is imported from anywhere but the venv.
+        env:
+          MPLBACKEND: Agg
+        run: |
+          mkdir -p /tmp/gate
+          cat > /tmp/gate/installed_levisim.py <<'PY'
+          def pytest_sessionstart(session):
+              import levisim
+              assert levisim.__file__.startswith('/tmp/venv/'), f'testing {levisim.__file__}, not the installed package'
+              print('testing the installed levisim', levisim.__version__, 'at', levisim.__file__)
+          PY
+          PYTHONPATH=/tmp/gate /tmp/venv/bin/pytest -p installed_levisim -o pythonpath= -m "not slow" -n auto
+
   publish-testpypi:
     if: github.event_name == 'workflow_dispatch'
     needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: testpypi
       url: https://test.pypi.org/p/levisim
@@ -100,6 +135,7 @@ jobs:
     if: github.event_name == 'release'
     needs: [test, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/p/levisim

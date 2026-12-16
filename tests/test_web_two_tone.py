@@ -1,15 +1,13 @@
 """Cross-verification tests for the Two-Tone Entanglement web lab and Python two_tone API."""
 
 import json
-import shutil
-import subprocess
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json
 
 from levisim.web.server import STATIC_DIR, compute_two_tone_state, dispatch_request
 
-NODE = shutil.which('node')
 TWO_TONE_JS = STATIC_DIR / 'two_tone_entanglement' / 'two_tone_physics.js'
 
 
@@ -19,11 +17,7 @@ def _run_js_two_tone(params: dict) -> dict:
     const params = JSON.parse(process.argv[1]);
     console.log(JSON.stringify(computeTwoToneStateJS(params)));
     """
-    res = subprocess.run(
-        ['node', '--input-type=module', '-e', script, json.dumps(params)],
-        capture_output=True, text=True, check=True,
-    )
-    return json.loads(res.stdout)
+    return node_json(script, json.dumps(params))
 
 
 @pytest.mark.parametrize(

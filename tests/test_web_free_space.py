@@ -13,17 +13,16 @@ Verifies that:
 
 import json
 import shutil
-import subprocess
 import threading
 import urllib.error
 import urllib.request
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json, run_node
 
 from levisim.web.server import STATIC_DIR, compute_tweezer_spectra, create_server, dispatch_request
 
-NODE = shutil.which('node')
 TWEEZER_JS = STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js'
 
 
@@ -34,13 +33,7 @@ def _run_js_tweezer(params: dict) -> dict:
         f"const out = computeTweezerSpectraJS({json.dumps(params)});\n"
         "process.stdout.write(JSON.stringify(out));\n"
     )
-    proc = subprocess.run(
-        [NODE, '--input-type=module', '-e', script],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return json.loads(proc.stdout)
+    return node_json(script)
 
 
 @pytest.mark.parametrize(
@@ -161,7 +154,7 @@ def test_web_server_binds_and_accepts_http_when_loopback_permitted(tmp_path):
 )
 def test_js_periodogram_matches_python_spectral_density_estimate(opts):
     """Exact JS Bartlett/Welch estimator matches Python SpectralDensityEstimate across windows and overlap."""
-    if shutil.which('node') is None:
+    if NODE is None:
         pytest.skip('node not installed')
 
     from types import SimpleNamespace
@@ -205,11 +198,8 @@ def test_js_periodogram_matches_python_spectral_density_estimate(opts):
     const xy = estimateSpectralDensityJS(data.x, data.y, data.dt, data.opts);
     console.log(JSON.stringify({{ xx, xy }}));
     """
-    res = subprocess.run(
-        ['node', '--input-type=module', '-e', script],
-        input=json.dumps({'x': x.tolist(), 'y': y.tolist(), 'dt': dt, 'opts': opts}),
-        capture_output=True, text=True, check=True,
-    )
+    res = run_node('--input-type=module', '-e', script,
+                   input=json.dumps({'x': x.tolist(), 'y': y.tolist(), 'dt': dt, 'opts': opts}))
     js_out = json.loads(res.stdout)
 
     assert js_out['xx']['num_segments'] == py_xx.num_segments
@@ -293,7 +283,7 @@ def test_do_post_rejects_bad_and_oversized_content_length():
 
 def test_recorded_trace_has_the_trap_frequency_and_thermal_variance(tmp_path):
     """The JS exact discretisation reproduces Ω_x and k_B T_eff / (m Ω²) at any sample rate."""
-    if shutil.which('node') is None:
+    if NODE is None:
         pytest.skip('node is not installed')
     shutil.copy(STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js', tmp_path / 'tweezer_physics.js')
     (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
@@ -321,9 +311,7 @@ a.step(a.num_samples); while (!b.done) b.step(777);
 out.chunked_equal = a.x.every((v, i) => v === b.x[i]) && b.count === b.num_samples;
 console.log(JSON.stringify(out));
 """, encoding='utf-8')
-    res = subprocess.run(['node', 'check.js'], cwd=tmp_path, capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-    out = json.loads(res.stdout)
+    out = json.loads(run_node('check.js', cwd=tmp_path).stdout)
     for fs in ('500000', '1000000', '2000000'):
         assert out[fs] == pytest.approx(1.0, abs=0.15), (fs, out[fs])
     assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
@@ -389,8 +377,7 @@ def test_js_sde_odd_segment_length_matches_python(one_sided):
         f"const out = estimateSpectralDensityJS(x, x, {dt}, {{ num_segments: 3, window: 'rectangular', one_sided: {json.dumps(one_sided)} }});\n"
         "process.stdout.write(JSON.stringify(out));\n"
     )
-    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, check=True)
-    js_est = json.loads(res.stdout)
+    js_est = node_json(script)
 
     assert len(js_est['freq_Hz']) == len(py_est.freq_range)
     assert np.allclose(js_est['freq_Hz'], py_est.freq_range, rtol=1e-12, atol=1e-12)

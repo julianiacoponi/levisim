@@ -6,15 +6,14 @@ Runs purely with Python + Node.js (zero Three.js / npm install dependency).
 import json
 import re
 import shutil
-import subprocess
 
 import pytest
+from conftest import NODE, node_json, run_node
 
 from levisim.web.server import STATIC_DIR, dispatch_request
 
 pytestmark = pytest.mark.web
 
-NODE = shutil.which('node')
 UX_DIR = STATIC_DIR / 'ux'
 OPTIONS = ('map', 'missions', 'compare', 'tour', 'palette', 'listen')
 
@@ -55,14 +54,6 @@ def _read(*parts: str) -> str:
     return STATIC_DIR.joinpath(*parts).read_text(encoding='utf-8')
 
 
-def _node(script: str, cwd=None):
-    if NODE is None:
-        pytest.skip('node is not installed')
-    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, cwd=cwd, timeout=60)
-    assert res.returncode == 0, res.stderr
-    return json.loads(res.stdout.strip().splitlines()[-1])
-
-
 # --------------------------------------------------------------------------------------------------
 # Shared JS syntax, plotting axes, resonance grids, plot workspace, and schematics
 # --------------------------------------------------------------------------------------------------
@@ -72,14 +63,13 @@ def test_shared_js_modules_syntax():
     shared_js = sorted((STATIC_DIR / 'shared').glob('*.js')) + sorted(UX_DIR.glob('*.js'))
     assert len(shared_js) >= 10
     for path in shared_js:
-        res = subprocess.run([NODE, '--check', str(path)], capture_output=True, text=True)
-        assert res.returncode == 0, f'JS syntax error in {path}: {res.stderr}'
+        run_node('--check', path)
 
 
 def test_plot_axes_never_cut_a_curve_off():
     """Whatever limits a lab passes, the resolved window contains every plotted sample."""
     axes_js = json.dumps(str(STATIC_DIR / 'shared' / 'plot_axes.js'))
-    out = _node(f"""
+    out = node_json(f"""
     import {{ resolvePanelAxes, clippedFraction }} from {axes_js};
     let seed = 7; const rnd = () => {{ seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }};
     let worst = 0;
@@ -112,7 +102,7 @@ def test_plot_axes_never_cut_a_curve_off():
 
 def test_resonance_grid_resolves_a_line_narrower_than_the_spacing():
     grid_js = json.dumps(str(STATIC_DIR / 'shared' / 'frequency_grid.js'))
-    out = _node(f"""
+    out = node_json(f"""
     import {{ resonanceGrid }} from {grid_js};
     const f0 = 96.9, width = 1e-6;
     const grid = resonanceGrid(1.0, 180.0, 300, [[f0, width], [-1, 1], [NaN, 1]]);
@@ -129,7 +119,7 @@ def test_resonance_grid_resolves_a_line_narrower_than_the_spacing():
 def test_plot_workspace_tabs_are_free_subsets_of_the_catalogue():
     """The workspace model without a browser: any subset per tab, limit of four, persistent tabs."""
     ws_js = json.dumps(str(STATIC_DIR / 'shared' / 'plot_workspace.js'))
-    out = _node(f"""
+    out = node_json(f"""
     const noop = () => {{}};
     const node = () => ({{ addEventListener: noop, classList: {{ toggle: noop, contains: () => false, add: noop, remove: noop }}, style: {{}}, append: noop, appendChild: noop, remove: noop, querySelectorAll: () => [], textContent: '' }});
     globalThis.document = {{ getElementById: () => null, addEventListener: noop, createElement: node, body: node(), activeElement: null }};
@@ -218,9 +208,7 @@ for (let n = 1; n <= 8; n++) {
 }
 console.log(JSON.stringify(out));
 """, encoding='utf-8')
-    res = subprocess.run([NODE, 'draw_all.js'], cwd=tmp_path, capture_output=True, text=True, timeout=60)
-    assert res.returncode == 0, res.stderr
-    out = json.loads(res.stdout)
+    out = json.loads(run_node('draw_all.js', cwd=tmp_path).stdout)
     assert all(out[name] > 0 for name in ('drawTweezerSchematic', 'drawPaulSchematic', 'drawMagneticSchematic', 'drawTwoToneSchematic'))
     assert out['cavity'] == [3 + n for n in range(1, 9)]
     for n, (laid_out, beams, half_span) in enumerate(out['layout'], start=1):
@@ -240,16 +228,14 @@ import { richHTML, unicodeSubscripts } from './rich_text.js';
 console.log(JSON.stringify([richHTML('E_N = 0.3'), richHTML('G_+ / G_−'), richHTML('T_{eff,x}'), richHTML('num_traps'),
   richHTML('θ_hom'), unicodeSubscripts('f_s = 1 MHz'), unicodeSubscripts('g_y')]));
 """, encoding='utf-8')
-    res = subprocess.run([NODE, 'check.js'], cwd=tmp_path, capture_output=True, text=True)
-    assert res.returncode == 0, res.stderr
-    assert json.loads(res.stdout) == [
+    assert json.loads(run_node('check.js', cwd=tmp_path).stdout) == [
         'E<sub>N</sub> = 0.3', 'G<sub>+</sub> / G<sub>−</sub>', 'T<sub>eff,x</sub>', 'num_traps',
         'θ<sub>hom</sub>', 'fₛ = 1 MHz', 'g_y',
     ]
 
 
 def test_text_size_is_applied_and_remembered():
-    out = _node(f"""
+    out = node_json(f"""
     const store = {{}};
     globalThis.localStorage = {{ getItem: k => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = String(v); }} }};
     const props = {{}};
@@ -267,7 +253,7 @@ def test_text_size_is_applied_and_remembered():
 
 
 def test_papers_are_sorted_into_kinds_and_each_lab_has_its_own():
-    got = _node(
+    got = node_json(
         f"import({json.dumps((STATIC_DIR / 'shared' / 'references.js').as_uri())}).then(m => "
         "console.log(JSON.stringify({ kinds: m.KINDS, refs: m.REFERENCES, "
         "byLab: Object.fromEntries(" + json.dumps(list(LABS)) + ".map(l => [l, m.referencesByKind(l).map(g => [g.kind, g.papers.map(p => p.key)])])) })))"
@@ -286,7 +272,7 @@ def test_papers_are_sorted_into_kinds_and_each_lab_has_its_own():
 
 
 def test_registered_places_are_unique_sorted_and_fly_the_camera():
-    got = _node(f"""
+    got = node_json(f"""
     const flown = [];
     globalThis.window = {{ levisimPlaces: [
       {{ id: 'b', label: 'B', order: 50, run: () => flown.push('run b') }},
@@ -317,7 +303,7 @@ def test_tool_modules_are_served_and_no_preview_gallery_remains():
 
 
 def test_content_refers_only_to_controls_presets_plots_and_views_that_exist():
-    content = _node(f"""
+    content = node_json(f"""
     import {{ MAPS, MISSIONS, TOURS, VOICES }} from {json.dumps(str(UX_DIR / 'content.js'))};
     const out = {{}};
     for (const lab of Object.keys(TOURS)) {{
@@ -358,7 +344,7 @@ def test_maps_evaluate_on_the_lab_physics(lab):
     for tag in re.findall(r'<input[^>]*type="range"[^>]*>', page):
         attrs = dict(re.findall(r'(\w+)="([^"]*)"', tag))
         ranges[attrs['id']] = (float(attrs['min']), float(attrs['max']))
-    results = _node(f"""
+    results = node_json(f"""
     import {{ MAPS }} from {json.dumps(str(UX_DIR / 'content.js'))};
     import {{ {function}, {defaults} }} from {json.dumps(str(STATIC_DIR / lab / module))};
     const ranges = {json.dumps(ranges)};
@@ -391,7 +377,7 @@ def test_maps_evaluate_on_the_lab_physics(lab):
 @pytest.mark.parametrize('lab', sorted(LABS))
 def test_tours_missions_and_voices_hold_on_the_lab_physics(lab):
     module, function, _, _ = LABS[lab]
-    res = _node(f"""
+    res = node_json(f"""
     import fs from 'fs';
     import * as phys from {json.dumps(str(STATIC_DIR / lab / module))};
     import {{ MISSIONS, TOURS, VOICES }} from {json.dumps(str(UX_DIR / 'content.js'))};
@@ -439,7 +425,7 @@ def test_tours_missions_and_voices_hold_on_the_lab_physics(lab):
 
 
 def test_every_lab_has_a_robot_and_a_script_that_fits_its_page():
-    content = _node(f"""
+    content = node_json(f"""
     import {{ ROBOT_GUIDES }} from {json.dumps(str(UX_DIR / 'robot_script.js'))};
     const out = {{}};
     for (const [lab, g] of Object.entries(ROBOT_GUIDES)) {{
@@ -474,7 +460,7 @@ def test_every_lab_has_a_robot_and_a_script_that_fits_its_page():
 @pytest.mark.parametrize('lab', sorted(LABS))
 def test_robot_steps_hold_on_the_lab_physics(lab):
     module, function, _, _ = LABS[lab]
-    steps = _node(f"""
+    steps = node_json(f"""
     import fs from 'fs';
     import * as phys from {json.dumps(str(STATIC_DIR / lab / module))};
     import {{ ROBOT_GUIDES }} from {json.dumps(str(UX_DIR / 'robot_script.js'))};

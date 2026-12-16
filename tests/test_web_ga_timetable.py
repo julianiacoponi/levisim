@@ -4,15 +4,13 @@ that exist."""
 
 import json
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import NODE, node_json
 
 from levisim.web.server import STATIC_DIR
 
-NODE = shutil.which('node')
 REPO = Path(__file__).resolve().parents[1]
 PAGE = REPO / 'docs' / 'ga' / 'index.html'
 LABS = ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer']
@@ -25,9 +23,7 @@ def _timetable():
              "site: m.gaUrl('libration', { protocol: 'https:', origin: 'https://example.org', pathname: '/levisim/labs/paul_trap/index.html' }), " \
              "local: m.gaUrl('libration', { protocol: 'http:', origin: 'http://localhost:8000', pathname: '/paul_trap/' }), " \
              "page: m.gaUrl('', null) })))"
-    out = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    return json.loads(out.stdout)
+    return node_json(script)
 
 
 @pytest.mark.skipif(NODE is None, reason='needs node')

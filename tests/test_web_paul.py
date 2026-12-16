@@ -1,15 +1,13 @@
 """Cross-verification tests for the Quadrupole Paul Trap web lab and Python PaulTrap API."""
 
 import json
-import shutil
-import subprocess
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json
 
 from levisim.web.server import STATIC_DIR, compute_paul_spectra, dispatch_request
 
-NODE = shutil.which('node')
 PAUL_JS = STATIC_DIR / 'paul_trap' / 'paul_physics.js'
 
 
@@ -19,11 +17,7 @@ def _run_js_paul(params: dict) -> dict:
     const params = JSON.parse(process.argv[1]);
     console.log(JSON.stringify(computePaulSpectraJS(params)));
     """
-    res = subprocess.run(
-        ['node', '--input-type=module', '-e', script, json.dumps(params)],
-        capture_output=True, text=True, check=True,
-    )
-    return json.loads(res.stdout)
+    return node_json(script, json.dumps(params))
 
 
 @pytest.mark.parametrize(
@@ -154,8 +148,7 @@ def test_js_mathieu_boundaries_second_region_and_dc_branch():
       dc_beta_625: mathieuCharacteristicExponent(6.25, 0.0),
     }}));
     """
-    res = subprocess.run(['node', '--input-type=module', '-e', script], capture_output=True, text=True, check=True)
-    out = json.loads(res.stdout)
+    out = node_json(script)
     assert out['a0_0'] == pytest.approx(0.0, abs=1e-12)
     assert out['b1_0'] == pytest.approx(1.0, abs=1e-12)
     assert out['second_region'] is False
