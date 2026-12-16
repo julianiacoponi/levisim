@@ -412,21 +412,24 @@ export function createGantryBot(mats = {}) {
   // Trolley riding on the beam
   const trolley = new THREE.Group();
   g.add(trolley);
-  add(trolley, new THREE.BoxGeometry(0.46, 0.3, 0.36), m.shell, [0, 2.07, 0]);
-  add(trolley, new THREE.BoxGeometry(0.47, 0.04, 0.37), m.trim, [0, 2.2, 0]);
+  // the trolley is Ali's head: a deep box hanging under the beam, with a big screen face
+  add(trolley, new THREE.BoxGeometry(0.7, 0.5, 0.4), m.shell, [0, 1.97, 0]);
+  add(trolley, new THREE.BoxGeometry(0.71, 0.04, 0.41), m.trim, [0, 2.2, 0]);
   for (const z of [-0.135, 0.135]) add(trolley, new THREE.BoxGeometry(0.4, 0.26, 0.03), m.anodized, [0, 2.32, z]);
   for (const x of [-0.12, 0.12]) {
     add(trolley, new THREE.CylinderGeometry(0.045, 0.045, 0.06, 12), m.rubber, [x, 2.43, 0], [Math.PI / 2, 0, 0]);
     add(trolley, new THREE.CylinderGeometry(0.012, 0.012, 0.28, 6), m.stainless, [x, 2.43, 0], [Math.PI / 2, 0, 0]);
   }
-  add(trolley, new THREE.BoxGeometry(0.34, 0.2, 0.012), m.screen, [0, 2.06, 0.181]);
+  add(trolley, new THREE.BoxGeometry(0.6, 0.4, 0.012), m.screen, [0, 1.98, 0.201]);
   const eyes = [];
   for (const s of [-1, 1]) {
-    eyes.push(add(trolley, new THREE.CapsuleGeometry(0.022, 0.035, 3, 8), m.ledCyan, [s * 0.075, 2.09, 0.19]));
+    eyes.push(add(trolley, new THREE.CapsuleGeometry(0.045, 0.075, 4, 10), m.ledCyan, [s * 0.14, 2.04, 0.212]));
   }
-  add(trolley, new THREE.TorusGeometry(0.045, 0.009, 4, 12, Math.PI), m.ledCyan, [0, 2.04, 0.19], [0, 0, Math.PI]);
-  add(trolley, new THREE.BoxGeometry(0.3, 0.075, 0.02), m.goggle, [0, 2.09, 0.205]);
-  for (const s of [-1, 1]) add(trolley, new THREE.BoxGeometry(0.03, 0.04, 0.2), m.rubber, [s * 0.235, 2.09, 0.1]);
+  const mouth = add(trolley, new THREE.TorusGeometry(0.09, 0.017, 5, 16, Math.PI), m.ledCyan, [0, 1.93, 0.212], [0, 0, Math.PI]);
+  // an 'O' for a surprised face, hidden unless state.face asks for it
+  const mouthO = add(trolley, new THREE.RingGeometry(0.03, 0.058, 16), m.ledCyan, [0, 1.91, 0.212]);
+  mouthO.visible = false;
+  for (const s of [-1, 1]) add(trolley, new THREE.BoxGeometry(0.04, 0.06, 0.24), m.rubber, [s * 0.36, 2.02, 0.08]);
 
   // Telescopic hoist: the outer tube hangs from the trolley, the inner tube and gripper move
   add(trolley, new THREE.CylinderGeometry(0.06, 0.06, 0.45, 14), m.anodized, [0, 1.7, 0]);
@@ -463,20 +466,40 @@ export function createGantryBot(mats = {}) {
   tube(coil, helix, 0.009, m.cable, 160, 5);
 
   let blinkPhase = 0;
-  // state.lower (0 to 1) runs the hoist down to set the optic on the table and parks the trolley
-  const state = { lower: 0 };
+  // state.lower (0 to 1) runs the hoist down to set the optic on the table and parks the trolley;
+  // state.play (0 to 1) bounces the hoist on its coiled spring, and state.face (0 to 4) pulls a face:
+  // 0 a smile, 1 a wink, 2 surprise, 3 a big grin, 4 a cheeky squint; at play, state.rail (-1 to 1)
+  // runs the trolley along the beam
+  const state = { lower: 0, play: 0, face: 0, rail: 0 };
   g.userData.rotors = addRotors(g, m, { y: 2.42, len: 0.5, prop: 0.24,
     pivots: [[1.3, 0, 0.6], [1.3, 0, -0.6], [-1.3, 0, Math.PI - 0.6], [-1.3, 0, Math.PI + 0.6]] });
   return finish(g, 'Ali', 2.5, (t) => {
     const idle = 1 - state.lower;
     trolley.position.x = 0.55 * Math.sin(0.35 * t) * idle;
-    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t) * idle - 0.68 * state.lower;
+    const play = Math.min(1, Math.max(0, state.play));
+    trolley.position.x = trolley.position.x * (1 - play) + play * 0.62 * Math.max(-1, Math.min(1, state.rail || 0));
+    // at play the hoist springs up and down on its cord, the gripper and its optic bouncing
+    const boing = Math.abs(Math.sin(3.4 * t)) * Math.exp(-0.25 * ((3.4 * t / Math.PI) % 3));
+    hoist.position.y = 1.2 + 0.14 * Math.sin(0.9 * t) * idle * (1 - play) - 0.68 * state.lower + play * (0.38 * boing - 0.12);
     coil.position.y = 1.9;
     coil.scale.y = 1.9 - hoist.position.y - 0.04;
     reflector.rotation.y = 4.0 * t;
     blinkPhase = t % 4.0;
     const open = blinkPhase > 3.85 ? 0.15 : 1.0;
-    for (const eye of eyes) eye.scale.y = open;
+    const face = play > 0.02 ? Math.round(state.face) % 5 : 0;
+    eyes.forEach((eye, i) => {
+      let sx = 1, sy = open;
+      if (face === 1 && i === 0) sy = 0.15;               // a wink
+      if (face === 2) { sx = 1.35; sy = 1.35 * open; }    // eyes wide
+      if (face === 3) sy = 0.4;                           // grinning, eyes screwed up
+      if (face === 4) sy = i ? 0.35 : 0.8;                // a cheeky squint
+      eye.scale.set(sx, sy, 1);
+    });
+    mouth.visible = face !== 2;
+    mouthO.visible = face === 2;
+    mouth.scale.set(face === 3 ? 1.5 : 1, face === 3 ? 1.6 : 1, 1);
+    mouth.rotation.z = Math.PI + (face === 1 ? 0.25 : face === 4 ? -0.3 : 0);
+    mouthO.scale.set(1, 1 + 0.25 * Math.sin(9 * t) * (face === 2 ? 1 : 0), 1);
   }, state);
 }
 
@@ -560,28 +583,114 @@ export function createQuadrupoleBot(mats = {}) {
   rod(head, [0.16, 0.38, -0.1], [0.22, 0.62, -0.12], 0.009, m.stainless, 6);
   const tip = add(head, new THREE.SphereGeometry(0.028, 10, 8), m.ledAmber, [0.222, 0.64, -0.12]);
 
-  // Arms: two coax cables from the plates out to BNC hands
+  // BNC jacks on the sides of his head, for his hands to plug into
+  const jacks = [];
   for (const s of [-1, 1]) {
-    tube(g, [[s * 0.33, 1.18, 0], [s * 0.46, 1.0, 0.05], [s * 0.5, 0.78, 0.12], [s * 0.45, 0.6, 0.2]], 0.024, m.cable, 28, 6);
-    bncPlug(g, [s * 0.45, 0.6, 0.2], [s * 0.15, -1, 0.35], m);
+    add(head, new THREE.CylinderGeometry(0.036, 0.036, 0.03, 12), gold, [s * 0.3, 0.1, 0.12], [0, 0, Math.PI / 2]);
+    // a spark that flashes as the plug clicks home
+    const spark = new THREE.Group();
+    spark.position.set(s * 0.33, 0.1, 0.12);
+    for (const r of [0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4]) {
+      add(spark, new THREE.BoxGeometry(0.008, 0.16, 0.008), m.ledAmber, [0, 0, 0], [r, 0, 0]);
+    }
+    spark.visible = false;
+    head.add(spark);
+    jacks.push(spark);
+  }
+
+  // Arms: two coax cables from the plates out to BNC hands. The cable is redrawn as the hand moves
+  // (state.plug: 0 hanging, 1 plugged into the jack on that side of his head), so it bends and sags
+  // like a real cable instead of swinging stiffly
+  const SEG = 28;
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const shoulder = new THREE.Vector3(s * 0.33, 1.18, 0);
+    const hand0 = new THREE.Vector3(s * 0.45, 0.6, 0.2), dir0 = new THREE.Vector3(s * 0.15, -1, 0.35).normalize();
+    // plugged: the plug's tip at the jack (head at rest), pointing in at the head
+    const dir1 = new THREE.Vector3(-s, 0, 0);
+    const hand1 = new THREE.Vector3(s * 0.33 + s * 0.21, 1.36, 0.12);
+    const cable = add(g, new THREE.BufferGeometry(), m.cable);
+    cable.userData.live = true;
+    const plug = bncPlug(g, hand0.toArray(), dir0.toArray(), m);
+    const cache = new Map();
+    const pose = (k) => {
+      // the hand rises in an arc out to the side and forward, turning the plug from down to inwards
+      const a = Math.sin(Math.PI * k);
+      const hand = hand0.clone().lerp(hand1, k).add(new THREE.Vector3(s * 0.2 * a, 0.06 * a, 0.12 * a));
+      const dir = dir0.clone().lerp(dir1, k).add(new THREE.Vector3(0, -0.3 * a, 0)).normalize();
+      return { hand, dir };
+    };
+    const cableAt = (k) => {
+      const key = Math.round(k * 60);
+      if (cache.has(key)) return cache.get(key);
+      const { hand, dir } = pose(key / 60);
+      // out of the shoulder downwards, a sag that grows with the slack, and into the back of the plug
+      const p1 = shoulder.clone().add(new THREE.Vector3(s * 0.12, -0.16, 0.05));
+      const p3 = hand.clone().addScaledVector(dir, -0.1);
+      const slack = Math.max(0, 0.75 - shoulder.distanceTo(hand));
+      const mid = p1.clone().lerp(p3, 0.5).add(new THREE.Vector3(s * 0.05, -0.55 * slack, 0.04));
+      const curve = new THREE.CatmullRomCurve3([shoulder, p1, mid, p3, hand], false, 'centripetal');
+      const geo = new THREE.TubeGeometry(curve, SEG, 0.024, 6, false);
+      cache.set(key, geo);
+      return geo;
+    };
+    const set = (k) => {
+      cable.geometry = cableAt(k);
+      const { hand, dir } = pose(Math.round(k * 60) / 60);
+      plug.position.copy(hand);
+      plug.quaternion.setFromUnitVectors(UP, dir);
+    };
+    set(0);
+    arms.push({ set, side: s });
   }
 
   g.userData.rotors = addRotors(g, m, { y: 1.27, r0: 0.3, len: 0.42 });
-  const state = { rf: 0.4, show: 0 };
+  // state.plug (0 to 1) lifts his hands to the jacks on his head; state.shock (0 to 1) is the jolt when
+  // they click in (eyes wide, mouth an O, sparks); state.lost (0 to 1) is how far his particle has got
+  // away from him (out of the front of the trap, and back); state.sad (0 to 1) his frown
+  const mouthO = add(head, new THREE.TorusGeometry(0.035, 0.009, 5, 16), m.ledCyan, [0, 0.14, 0.21]);
+  mouthO.visible = false;
+  const state = { rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  let lastPlug = -1;
   return finish(g, 'Quentin', 1.9, (t) => {
     const rf = Math.min(1, Math.max(0, state.rf));
+    const plug = clamp01(state.plug), lost = clamp01(state.lost), sad = clamp01(state.sad), shock = clamp01(state.shock);
     // secular motion: a slow ellipse; micromotion: a fast jiggle that grows with the drive
     const jig = 0.006 + 0.016 * rf;
     bead.position.set(0.045 * Math.sin(1.9 * t) + jig * Math.sin(53 * t), 0.75 + 0.03 * Math.sin(1.3 * t + 0.7),
       0.035 * Math.cos(1.6 * t) + jig * Math.cos(53 * t + 0.4));
+    // lost: out between the rods and away in front of him, wandering, then back home
+    bead.position.x += lost * (0.42 + 0.06 * Math.sin(2.3 * t));
+    bead.position.y += lost * (0.22 + 0.05 * Math.sin(3.1 * t));
+    bead.position.z += lost * 0.55;
     halo.position.copy(bead.position);
     bead.material.emissiveIntensity = 3.2 + 6.0 * state.show + 1.2 * rf;
-    gold.emissiveIntensity = 0.06 + 0.3 * rf * (0.75 + 0.25 * Math.sin(12 * t));
-    smile.scale.set(1, 0.6 + 0.9 * rf, 1);
-    dial.rotation.y = -2.2 + 3.6 * rf;
-    head.rotation.y = 0.18 * Math.sin(0.6 * t);
-    const blink = (t % 3.9) < 0.13 ? 0.15 : 1;
-    for (const e of eyes) e.scale.set(1, blink, 1);
+    gold.emissiveIntensity = 0.06 + 0.3 * rf * (0.75 + 0.25 * Math.sin(12 * t)) + 0.6 * shock;
+    smile.visible = shock < 0.35;
+    mouthO.visible = shock >= 0.35;
+    mouthO.scale.set(1, 1.2 + 0.2 * Math.sin(30 * t), 1);
+    smile.scale.set(1, (0.6 + 0.9 * rf) * (1 - 2 * sad), 1);
+    smile.position.y = 0.16 - 0.02 * sad;
+    dial.rotation.y = -2.2 + 3.6 * rf + 0.4 * shock * Math.sin(40 * t);
+    // the jolt: a shake of the head, held still while plugged in
+    head.rotation.y = 0.18 * Math.sin(0.6 * t) * (1 - sad) * (1 - plug);
+    head.rotation.x = 0.28 * sad * (1 - plug);
+    head.rotation.z = 0.1 * sad + 0.05 * shock * Math.sin(47 * t);
+    head.position.y = 1.26 + 0.05 * shock;
+    const blink = (t % 3.9) < 0.13 && shock < 0.1 ? 0.15 : 1;
+    for (const e of eyes) e.scale.set(1 + 0.6 * shock, (blink * (1 - 0.45 * sad)) * (1 + 1.1 * shock), 1);
+    for (const j of jacks) {
+      j.visible = shock > 0.15 && Math.sin(60 * t + j.position.x * 9) > -0.2;
+      j.rotation.x = 7 * t;
+      j.scale.setScalar(0.6 + shock);
+    }
+    // the arms: the hands come up to the jacks, the last bit straight in (a click)
+    if (plug !== lastPlug) {
+      const k = plug < 0.85 ? (plug / 0.85) * 0.96 : 0.96 + 0.04 * ((plug - 0.85) / 0.15);
+      for (const arm of arms) arm.set(k);
+      lastPlug = plug;
+    }
     tip.material.emissiveIntensity = (t % 1.6) < 0.2 ? 4 : 0.3;
   }, state);
 }
@@ -733,7 +842,8 @@ export function createSpiderBot(mats = {}) {
   g.userData.levitation = levRig;
 
   // state.walk (0 to 1) is the stride; at 0 Magnus stands on all six screws
-  const state = { walk: 1, field: 0.6, lev: 0, levReach: 0 };
+  // state.splay (0 to 1) sticks his legs straight out of his body, as he does before a hover
+  const state = { walk: 1, field: 0.6, lev: 0, levReach: 0, splay: 0 };
   g.userData.bead = bead;
   const pt = new THREE.Vector3(), ahead = new THREE.Vector3();
   return finish(g, 'Magnus', 1.9, (t) => {
@@ -743,7 +853,7 @@ export function createSpiderBot(mats = {}) {
       const inA = i === 0 || i === 2 || i === 4;
       const swing = inA ? sA : -sA;
       leg.rotation.y = leg.userData.yaw + 0.12 * state.walk * Math.cos(w * t) * (inA ? 1 : -1);
-      leg.rotation.z = 0.2 * Math.max(0, swing);
+      leg.rotation.z = 0.2 * Math.max(0, swing) + 0.75 * Math.min(1, Math.max(0, state.splay));
     });
     rig.position.y = 0.015 * Math.abs(sA);
     // the bead bobs in its trap, the field lines pulse, the filings run from north to south
@@ -806,6 +916,7 @@ export function createTwinToneBot(mats = {}) {
     add(g, new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), m.stainless, [s * 0.375, 0.22, 0], [0, 0, Math.PI / 2]);
   }
   add(g, new THREE.BoxGeometry(0.56, 0.14, 0.3), m.anodized, [0, 0.28, 0]);
+  const nLower = g.children.length;   // the wheels and the axle housing; the rest turns as the top half
 
   // The shared lab coat, a split red/blue belt, and the entanglement display on the chest
   const coatProfile = [[0, 0.32], [0.34, 0.32], [0.35, 0.38], [0.32, 0.84], [0.2, 0.93], [0, 0.94]]
@@ -822,7 +933,8 @@ export function createTwinToneBot(mats = {}) {
   }
   for (const y of [0.52, 0.58]) add(g, new THREE.SphereGeometry(0.015, 8, 6), m.anodized, [0, y, 0.33]);
 
-  // Shoulder yoke and necks
+  // Shoulder yoke and necks (from here to the cavity's beams, all on a swivel: see state.swap)
+  const nSwivel = g.children.length;
   add(g, new THREE.BoxGeometry(0.78, 0.07, 0.2), m.stainless, [0, 0.96, 0]);
   const heads = [];
   for (const s of [-1, 1]) {
@@ -927,8 +1039,21 @@ export function createTwinToneBot(mats = {}) {
     beams.push(beam);
   }
 
+  // the yoke, necks, heads, mirrors and beams on a swivel: state.swap (radians) carries the heads
+  // round each other (each head turning back, so that it still faces forward); at π they have
+  // swapped sides
+  const swivel = new THREE.Group();
+  swivel.name = 'swivel';
+  for (const c of g.children.slice(nSwivel).filter(c => c !== bead)) swivel.add(c);
+  g.add(swivel);
+  // the top half (coat, heads, cavity) on a turntable of its own: state.spin (radians) turns it and
+  // state.top (0 to 1) is its size, for the top half alone to vanish and reappear
+  const upper = new THREE.Group();
+  upper.name = 'top-half';
+  for (const c of g.children.slice(nLower)) upper.add(c);
+  g.add(upper);
   // (no rotors: they travel by quantum jumps: see ux/robot.js)
-  const state = { beams: 0, entangle: 0.15 };
+  const state = { beams: 0, entangle: 0.15, spin: 0, swap: 0, top: 1 };
   // each head answers to its own name when the pointer is over it (ux/robot.js)
   g.userData.heads = [
     { name: 'Anti', object: antiHead, colour: '#ff5a64', note: 'the red one: red-detuned, anti-Stokes, cools (and freezes)' },
@@ -979,6 +1104,13 @@ export function createTwinToneBot(mats = {}) {
     redBeam.opacity = blueBeam.opacity = Math.min(1, state.beams * 1.5);
     for (const beam of beams) beam.visible = state.beams > 0.02;
     bar.scale.x = Math.max(0.02, Math.min(1, state.entangle));
+    upper.rotation.y = state.spin;
+    // it shrinks to, and grows from, the top of the wheel housing (y = 0.32)
+    const top = Math.max(1e-3, state.top ?? 1);
+    upper.scale.setScalar(top);
+    upper.position.y = 0.32 * (1 - top);
+    swivel.rotation.y = state.swap || 0;
+    for (const h of heads) h.rotation.y = -(state.swap || 0);
   }, state);
 }
 
@@ -1088,11 +1220,13 @@ export function createNightOwlBot(mats = {}) {
 
   // state.flap (0 to 1) beats the wings; state.spread (0 to 1) holds them out, as an owl glides
   // (no rotors: an owl flies on its wings)
-  const state = { flap: 0, spread: 0, turn: 0, phase: 0, core: 0 };
+  // state.beat is the wingbeat's angular frequency (rad/s) and state.lift (0 to 1) how high a beat
+  // lifts the wings, for a slow, showy flap
+  const state = { flap: 0, spread: 0, turn: 0, phase: 0, core: 0, beat: 9, lift: 0 };
   return finish(g, 'Nyx', 1.65, (t) => {
     head.rotation.y = state.turn + 0.18 * Math.sin(0.45 * t);
     head.rotation.z = 0.06 * Math.sin(0.7 * t + 1);
-    const beat = state.flap * 0.9 * (0.5 + 0.5 * Math.sin(9 * t));
+    const beat = state.flap * (0.9 + 0.75 * Math.min(1, Math.max(0, state.lift))) * (0.5 + 0.5 * Math.sin((state.beat || 9) * t));
     const spread = 1.25 * Math.min(1, Math.max(0, state.spread));
     wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (Math.max(beat, spread) + 0.04 * Math.sin(1.3 * t)); });
     gratings.forEach((gr, i) => { gr.rotation.x = Math.PI * state.phase * (i ? 1 : -1); });
