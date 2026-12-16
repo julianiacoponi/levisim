@@ -25,6 +25,7 @@ from levisim.web.server import STATIC_DIR, dispatch_request
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BRAND_DIR = REPO_ROOT / 'docs' / '_static' / 'brand'
 ICONS = ('favicon.svg', 'favicon.ico', 'apple-touch-icon.png')
+LABS_ICONS = ('levilabs_favicon.svg', 'levilabs_favicon.ico', 'apple-touch-icon.png')
 
 # docs/ is in a clone but not in the source distribution, which does carry tests/
 pytestmark = pytest.mark.skipif(
@@ -74,14 +75,17 @@ def test_every_web_lab_page_links_the_favicon(favicons):
     for page in sorted(STATIC_DIR.rglob('*.html')):
         links, _ = favicons.icon_links(page.read_text(encoding='utf-8'))
         linked = {PurePosixPath(href).name for _, href in links}
-        missing = set(ICONS) - linked
+        # the web labs wear levilabs' favicon (the focus-v in the labs' spectrum), from static/brand/
+        missing = set(LABS_ICONS) - linked
         assert not missing, HOW_TO_LINK + f'{page.relative_to(STATIC_DIR)} does not link {sorted(missing)}'
+        assert (STATIC_DIR / 'brand' / 'levilabs_favicon.svg').is_file()
 
 
 def test_lab_portal_shows_the_logo_in_both_themes():
     portal = (STATIC_DIR / 'index.html').read_text(encoding='utf-8')
-    for name in ('brand/levisim_logo_dark.svg', 'brand/levisim_logo_light.svg'):
-        assert f'src="./{name}"' in portal
+    # inline, so that it can play |levisim> becoming |levilabs> on hover; one drawing per theme
+    assert 'id="lgd" class="lg-logo on-dark"' in portal and 'id="lgl" class="lg-logo on-light"' in portal
+    for name in ('brand/levilabs_logo_dark.svg', 'brand/levilabs_logo_light.svg'):
         assert (STATIC_DIR / name).is_file()
 
 

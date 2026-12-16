@@ -77,13 +77,21 @@ export function makeCollapsible(section, head, papers = null) {
   return section;
 }
 
+/** A small outlined tag with an institution's short name (as on levisim.ga's preset buttons). */
+export function instTag(inst, what = 'institution') {
+  if (!inst) return document.createTextNode('');
+  const t = el('span', 'inst-tag', inst);
+  t.title = `${inst}: ${what}`;
+  return t;
+}
+
 /** One paper as an <article>: reference, use in the lab, abstract or summary (folded). */
 export function paperEntry(paper, kindName) {
   const item = el('article', `paper-card kind-${paper.kind}`);
   item.id = `pw-${paperAnchor(paper.key)}`;
   item.dataset.key = paper.key;
   const head = el('div', 'paper-card-head');
-  head.append(el('span', 'paper-key', paper.key), kindChip(paper.kind, kindName));
+  head.append(el('span', 'paper-key', paper.key), instTag(paper.inst, 'the first author’s institution'), kindChip(paper.kind, kindName));
   const title = el('div', 'paper-title', paper.title);
   const who = el('div', 'paper-where', `${paper.authors}, ${paper.journal}`);
   const link = el('a', 'paper-doi', `doi:${paper.doi}`);
@@ -105,8 +113,6 @@ export function paperEntry(paper, kindName) {
     a.rel = 'noopener';
     lic.append(a, '.');
     more.append(lic);
-  } else {
-    more.append(el('p', 'paper-licence', 'A short summary written for levisim; the abstract is on the publisher’s page (DOI link).'));
   }
   item.append(head, title, who, link, use, more);
   return item;
@@ -126,7 +132,7 @@ export function groupsSection(groups) {
     a.href = g.url;
     a.target = '_blank';
     a.rel = 'noopener';
-    li.append(a, el('span', 'group-place', ` · ${g.place}`), el('div', 'group-focus', g.focus));
+    li.append(a, instTag(g.inst, 'where the group is based'), el('span', 'group-place', ` · ${g.place}`), el('div', 'group-focus', g.focus));
     list.append(li);
   }
   section.append(list);
@@ -162,7 +168,7 @@ export function installPapersWindow(lab) {
     toolbarBtn.addEventListener('click', () => win.toggle());
     drawerBtn.parentNode.insertBefore(toolbarBtn, drawerBtn);
   }
-  const intro = el('p', 'papers-intro', 'The papers this lab is built on. Open a paper for its abstract or a summary; the DOI links to the paper itself.');
+  const intro = el('p', 'papers-intro', 'The papers this lab is built on. The groups doing this physics come first; open a paper for its abstract or a summary, and its DOI for the paper itself. Each tag is the institution of the group, or of the paper’s first author.');
   const legend = el('div', 'papers-legend');
   for (const g of groups) {
     const chip = kindChip(g.kind, g.name);
@@ -170,6 +176,9 @@ export function installPapersWindow(lab) {
     legend.append(chip);
   }
   win.body.append(intro, legend);
+  // the research groups first, then the papers by kind
+  const labGroups = groupsFor(lab);
+  if (labGroups.length) win.body.append(groupsSection(labGroups));
   for (const g of groups) {
     const section = el('section', `papers-group kind-${g.kind}`);
     const h = el('h3', 'papers-group-title');
@@ -180,8 +189,6 @@ export function installPapersWindow(lab) {
     makeCollapsible(section, h, g.papers);
     win.body.append(section);
   }
-  const labGroups = groupsFor(lab);
-  if (labGroups.length) win.body.append(groupsSection(labGroups));
 
   const open = (key = '') => {
     win.show();

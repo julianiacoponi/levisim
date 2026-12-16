@@ -57,6 +57,27 @@ from 1.0.0 the public API is stable within a major version).
   thermal bath of letters into italics (Baskerville Italic), a laser that types the word (DejaVu Sans
   Mono) and a font superposition collapsed by a probe beam, landing on the logo
   (`docs/_static/brand/idents/levisim_idents.gif`, rendered with Mitsuba 3).
+- Web labs, round H: the labs' own logo, `|levilabs⟩`, with one spectrum across its letters (tilted a
+  little, the v lit in its own colour) and a soft bloom; on the landing page it is `|levisim⟩` until
+  the pointer is on it, when 'sim' is lifted away on red tweezer beams and 'labs' lowered in on
+  beams of the spectrum, as in the idents. The levibots logo has its letters in the spectrum and a
+  white v; the geometric-algebra page has `|levig∧a⟩`, g ∧ a set as mathematics with the v and the
+  wedge in orange (`docs/brand/make_lab_logos.py`, whose `--options` themes are blended in OKLab).
+  Every lab's favicon is the focus-v in the spectrum. The levibots button stands in its own box
+  between the toolbar's two; the Labs menu shows each lab's levibot sticker. In the character
+  select each robot has its own show (Freida rolls, twirls and hops on her jets; Ali runs along his
+  rail, his hoist bouncing, pulling faces on a screen twice the size; Quentin's cables bend as he
+  lifts his hands to the jacks on his head, a jolt and sparks as they click in, then he loses his
+  particle; Magnus splays his legs and hovers; Anti & Stokes apparate, then their top half spins
+  twice round, carrying the heads round at half the rate like a spin-½, and vanishes and reappears
+  with the heads swapped; Nyx beats its wings high and turns its head right round), the robots are
+  bigger, and the Visit/Call button sits in the robot's story. The robots stand bigger on the
+  benches. Papers and research groups carry the institution of the group or the paper's first
+  author, with the groups first. The two-tone lab shows its combined beam from the beamsplitter to
+  the cavity, and ENTANGLED in purple or SEPARABLE in orange on its sign and at the focus. The
+  cavity lab gives the steady-state phonon number of each motion (Lyapunov equation, in the browser
+  and in the Python engine) and two ground-state presets: Delić 2020 (1D) and Piotrowski 2023 (2D),
+  added to the papers. The door's 'Timetable' mentions its scenes' data visualisation.
 - Web labs: the monitor's plots are chosen freely instead of from fixed combinations. A **Plots**
   button arranges any subset of a lab's plots into tabs (up to four plots a tab, in any order, with
   single curves switched on and off); tabs can be clicked on the 3D screen, and every tab can be
