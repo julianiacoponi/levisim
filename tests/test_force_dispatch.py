@@ -69,13 +69,16 @@ def test_prepared_dispatch_is_bit_identical_to_the_per_call_expressions(case):
 
 
 class AddsAnElementWhenCalled(ForceElement):
-    """A 'field' element that, on its first evaluation, appends a stiff HarmonicPotential to its trap"""
+    """A 'field' element that, once the run is under way (t > 0), appends a stiff HarmonicPotential to its trap
+
+    (Evaluations at t = 0, such as the trap frequencies read before a run, leave the trap alone.)
+    """
 
     def __init__(self):
         self.trap = None
 
     def force(self, r, t, particle):
-        if self.trap is not None and not any(isinstance(e, HarmonicPotential) for e in self.trap.fields):
+        if self.trap is not None and t > 0 and not any(isinstance(e, HarmonicPotential) for e in self.trap.fields):
             self.trap.fields.append(HarmonicPotential(1e-3))
         return np.zeros(3)
 

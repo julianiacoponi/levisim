@@ -1,7 +1,8 @@
 """
-General helpers: pickling, time arrays and slices, and signal filtering
+General helpers: pickling, time arrays and slices, signal filtering, and state versions for caches
 """
 
+import itertools
 import pickle
 
 import numpy as np
@@ -23,6 +24,45 @@ __all__ = [
     'apply_filter',
     'calculate_contrast',
 ]
+
+
+####################################################################################################
+# state versions, for caches keyed on mutable objects
+# --------------------------------------------------------------------------------------------------
+
+# one process-wide counter, so that an (id, version) pair is never reused: a new object that gets the
+# id of a garbage-collected one also gets a version that object never had
+_state_versions = itertools.count(1)
+
+
+class StateVersioned:
+    """
+    Mixin that stamps an instance with a new, process-wide unique `_state_version` on every
+    attribute assignment, so that a cache can be keyed on `state_token` instead of on a hand-picked
+    list of parameters. A subclass that holds other `StateVersioned` objects names those attributes
+    in `_state_children`. In-place changes to a mutable attribute (``element.centre[0] = ...``) are
+    not seen: assign the attribute instead.
+    """
+
+    _state_version = 0
+    _state_children = ()
+
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        object.__setattr__(self, '_state_version', next(_state_versions))
+
+
+def state_token(obj):
+    """
+    Hashable token (id, state version, tokens of its `_state_children`) that changes whenever an
+    attribute of `obj`, or of a `StateVersioned` object it holds, is assigned
+    """
+    token = (id(obj), getattr(obj, '_state_version', None))
+    for name in getattr(obj, '_state_children', ()):
+        value = getattr(obj, name, None)
+        for item in value if isinstance(value, (list, tuple)) else (value,):
+            token += (state_token(item),)
+    return token
 
 
 ####################################################################################################

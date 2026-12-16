@@ -10,6 +10,7 @@ Force elements (levisim.physics.fields) and the multi-field Trap
 """
 
 import pickle
+import warnings
 
 import numpy as np
 import pytest
@@ -17,6 +18,7 @@ from scipy.signal import welch
 
 from levisim.core.constants import g, kB, ħ
 from levisim.core.units import Hz, kHz, mbar, ms, nm
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
 from levisim.physics.fields import (
     Feedback,
@@ -185,6 +187,18 @@ def test_non_optical_trap_has_mechanical_quantities():
     drive = Tweezer()
     driven = Trap(fields=[HarmonicPotential(1e-6)], cavity_drive_tweezer=drive)
     assert driven.drive_tweezer is drive
+
+
+def test_a_repelled_axis_gives_nan_with_a_levisim_warning():
+    """k < 0 along an axis: Ω is nan, with a LevisimWarning naming the axis, not numpy's sqrt RuntimeWarning (#172)"""
+    trap = Trap(fields=[HarmonicPotential([1e-6, -1e-6, 1e-6])])
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', RuntimeWarning)
+        with pytest.warns(LevisimWarning, match='not trapped along y') as caught:
+            Ωy = trap.Ωy
+    assert np.isnan(Ωy) and len(caught) == 1
+    with pytest.warns(LevisimWarning, match='not trapped along y'):
+        assert np.isnan(trap.Ωj['y']) and trap.Ωj['x'] > 0
 
 
 # --------------------------------------------------------------------------------------------------

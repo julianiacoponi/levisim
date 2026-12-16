@@ -14,11 +14,14 @@ The reference for the first three is the Jacobian of the nonlinear drift (Nonlin
 damping='symmetric') evaluated at MultiTrap's static field and the trap centres, which must equal
 MultiTrap's drift matrix to round-off.
 """
+import warnings
+
 import numpy as np
 import pytest
 
 from levisim.core.constants import ħ, π, ε0
 from levisim.core.units import degrees, kHz, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
 from levisim.multiphysics.multitrap import MultiTrap
@@ -310,14 +313,11 @@ def test_measured_frequencies_get_neither_static_shift():
 # dropped light-coupled axes
 # --------------------------------------------------------------------------------------------------
 def capture_warnings(make):
-    from levisim.core.logger import logger
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    try:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
         result = make()
-    finally:
-        logger.remove(handler_id)
-    return result, [message for message in captured if 'are left out' in message]
+    messages = [str(w.message) for w in caught if issubclass(w.category, LevisimWarning)]
+    return result, [message for message in messages if 'are left out' in message]
 
 
 def test_dropping_a_light_coupled_axis_warns():

@@ -9,6 +9,9 @@ Importing `levisim` (or `levisim.core.logger`) is intentionally polite:
 To configure console and/or file logging explicitly, call :func:`configure_logging` (or
 :func:`set_console_level`), or set ``LEVISIM_LOG_LEVEL`` (e.g. ``INFO``, ``DEBUG``, ``WARNING``,
 ``OFF``) / ``LEVISIM_LOG_FILE=1`` in the environment before import.
+
+The logger carries DEBUG/INFO diagnostics (and ERROR records just before raising); conditions the
+user should act on are issued as a `LevisimWarning` (levisim.core.warnings) instead.
 """
 
 import json
@@ -150,6 +153,9 @@ def set_console_level(level: str | int | None, *, json: bool = False) -> str | i
     """
     Sets the level of levisim's console (stderr) log sink at any time.
 
+    Also removes loguru's built-in default stderr handler (id 0, level DEBUG), as
+    :func:`configure_logging` does, so the level set here is the one that shows.
+
     Args:
         level: a loguru level name (case-insensitive: 'TRACE', 'DEBUG', 'INFO', 'SUCCESS',
             'WARNING', 'ERROR', 'CRITICAL'), an int severity, or None / 'OFF' for no console output.
@@ -163,6 +169,10 @@ def set_console_level(level: str | int | None, *, json: bool = False) -> str | i
     """
     global _console_level
     normalised = _normalise_level(level)
+    try:
+        logger.remove(0)
+    except ValueError:  # already removed
+        pass
     _remove_handler('console')
     if normalised is not None:
         logger.enable('levisim')

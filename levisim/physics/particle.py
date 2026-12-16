@@ -25,6 +25,7 @@ import numpy as np
 
 from levisim.core.constants import e, g, kB, ε0, π
 from levisim.core.units import aN, fg, nm
+from levisim.core.utils import StateVersioned
 from levisim.physics.gas_damping import _coefficients, gas_prefactor
 from levisim.physics.material import Material, _as_tensor, _is_isotropic
 
@@ -134,7 +135,7 @@ def body_axis_to_quaternion(direction):
     return axis_angle_quaternion(axis, np.arccos(np.clip(c, -1, 1)))
 
 
-class Particle:
+class Particle(StateVersioned):
     """
     A levitated rigid particle made of one `Material` (base class)
 

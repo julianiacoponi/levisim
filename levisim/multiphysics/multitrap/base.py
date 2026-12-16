@@ -38,6 +38,7 @@ References
 """
 
 import itertools
+import warnings
 from copy import copy
 from functools import cached_property
 
@@ -54,6 +55,7 @@ from levisim.core.constants import (
     π,
 )
 from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.core.units import (
     Hz,
     degrees,
@@ -174,7 +176,23 @@ class MultiTrapBase:
     Shared state, information printing, spectrum entry points and method dispatch of `MultiTrap`
 
     Use `levisim.multiphysics.multitrap.MultiTrap`, which adds the method-specific mixins.
+
+    A MultiTrap is immutable after construction, except `ω_range` (whose setter clears the cached
+    spectra) and the cavity's detection settings (`Cavity.DETECTION_SETTINGS`): the drift and noise
+    matrices are built once from the cavity, gas, traps and dimensions, so rebinding those
+    (`_FIXED_AFTER_CONSTRUCTION`) or setting another input of its cavity raises an AttributeError.
+    To change the physics, build a new MultiTrap.
     """
+    # the inputs the drift and noise matrices are built from at construction
+    _FIXED_AFTER_CONSTRUCTION = frozenset({
+        'num_traps', 'Cartesian_axes_per_trap', 'toy_params', 'cavity', 'gas', 'tweezers', 'beads', 'traps',
+        'dimensions', 'photon_recoil',
+    })
+    # the cached_property values computed on the ω_range grid
+    _ω_RANGE_CACHES = (
+        'quantum_operator_spectral_density_array', 'position_power_spectra_array', 'position_cross_spectra_array',
+    )
+
     _ALLOWED_KWARGS = frozenset({
         'num_traps', 'Cartesian_axes_per_trap', 'ω_range', 'tweezer_phase_sign_convention',
         'gas_kwargs', 'cavity_kwargs', 'toy_params', 'interactions', 'interaction_frequency_shifts',
@@ -220,25 +238,7 @@ class MultiTrapBase:
             msg = f'librational axes {self.librational_axes} need physical parameters, not toy_params'
             logger.error(msg)
             raise ValueError(msg)
-        # ω_range is either one array/sequence of scalar angular frequencies, or a list/tuple of
-        # 1D segment arrays that are stitched into one sorted array without duplicates - e.g. a fine
-        # grid around each resonance plus a coarse background grid - kept per segment in self.ω_ranges
-        ω_range = kwargs.get('ω_range', np.arange(-400, 400, 0.5) * kHz)
-        if isinstance(ω_range, (list, tuple)):
-            if len(ω_range) == 0 or all(np.ndim(segment) == 0 for segment in ω_range):
-                arr = np.asarray(ω_range, dtype=float)
-                self.ω_ranges = [arr]
-                self.ω_range = arr
-            else:
-                self.ω_ranges = [np.atleast_1d(np.asarray(segment, dtype=float)) for segment in ω_range]
-                self.ω_range = np.unique(np.concatenate(self.ω_ranges))
-        else:
-            arr = np.atleast_1d(np.asarray(ω_range, dtype=float))
-            self.ω_ranges = [arr]
-            self.ω_range = arr
-        # NOTE: for a stitched range this is the step of the first segment only; it is used for
-        # logging and plot labels, never in a calculation
-        self.ω_step = self.ω_ranges[0][1] - self.ω_ranges[0][0] if len(self.ω_ranges[0]) > 1 else 0.0
+        self.ω_range = kwargs.get('ω_range', np.arange(-400, 400, 0.5) * kHz)
 
         # the one-line INFO summary of the system is logged at the end of __init__
         if len(self.ω_ranges) > 1:
@@ -357,10 +357,11 @@ class MultiTrapBase:
         }
         if self.toy_params:
             if self.cavity_wavenumber or static_cavity_shifts or any(corrections.values()):
-                logger.warning(
+                warnings.warn(
                     'cavity_wavenumber, static_cavity_phases, cavity_dispersive_coupling, cavity_envelope,'
                     ' cavity_effective_polarisability and static_cavity_shifts only apply to physical parameters and are'
-                    ' ignored with toy_params (give shifted frequencies through the toy Ω model instead)'
+                    ' ignored with toy_params (give shifted frequencies through the toy Ω model instead)',
+                    LevisimWarning, stacklevel=2,
                 )
             self.cavity_wavenumber = False
             self.static_cavity_shifts = False
@@ -385,9 +386,9 @@ class MultiTrapBase:
             self.cavity = Cavity(**cavity_kwargs)
             ignored = [name for name in (*PHYSICAL_PER_TRAP_KWARGS, 'trap_positions', 'φn_dict') if kwargs.get(name) is not None]
             if ignored:
-                logger.warning(
-                    'MultiTrap keyword arguments {} only apply to physical parameters and are ignored with'
-                    ' toy_params (give toy tweezer phases as toy_params["φn_dict"])', ignored,
+                warnings.warn(
+                    f'MultiTrap keyword arguments {ignored} only apply to physical parameters and are ignored with'
+                    ' toy_params (give toy tweezer phases as toy_params["φn_dict"])', LevisimWarning, stacklevel=2,
                 )
             self.setup_toy_parameters(**self.toy_params)
         else:
@@ -447,7 +448,7 @@ class MultiTrapBase:
         # sense used throughout (Ω much larger than every damping, heating and optical rate).
         #   - physical parameters: on unless photon_recoil=False. If it was not asked for explicitly
         #     and a dimension has no damping (gas pressure 0), there is no bath to carry the heating:
-        #     a WARNING is logged and recoil is left out. photon_recoil=True then raises ValueError.
+        #     a LevisimWarning is issued and recoil is left out. photon_recoil=True then raises ValueError.
         #   - toy parameters: there is no tweezer or bead to scatter from, so recoil is always off;
         #     photon_recoil=True raises ValueError.
         photon_recoil = kwargs.get('photon_recoil')
@@ -467,10 +468,10 @@ class MultiTrapBase:
                 logger.error(msg)
                 raise ValueError(msg)
             if undamped:
-                logger.warning(
-                    '{}: photon recoil heating is left out, since the dimensions {} have no damping (gas'
-                    ' pressure 0) to carry it; pass photon_recoil=False to silence this',
-                    self, ', '.join(undamped),
+                warnings.warn(
+                    f'{self}: photon recoil heating is left out, since the dimensions {", ".join(undamped)} have no'
+                    ' damping (gas pressure 0) to carry it; pass photon_recoil=False to silence this',
+                    LevisimWarning, stacklevel=2,
                 )
                 self.photon_recoil = False
         if self.photon_recoil:
@@ -549,6 +550,10 @@ class MultiTrapBase:
         # ------------------------------------------------------------------------------------------
         self._log_construction()
 
+        # from here on the inputs of the drift and noise matrices are fixed (see the class docstring)
+        self.cavity._belong_to(self)
+        self._constructed = True
+
     @classmethod
     def from_nonlinear_equilibrium(cls, **kwargs):
         """
@@ -608,6 +613,54 @@ class MultiTrapBase:
         )
         return mtrap
 
+    def __setattr__(self, name, value):
+        if name in self._FIXED_AFTER_CONSTRUCTION and self.__dict__.get('_constructed'):
+            raise AttributeError(
+                f'cannot set {self}.{name}: a MultiTrap is immutable after construction except ω_range, since its'
+                ' drift and noise matrices are built from its inputs once; build a new MultiTrap instead'
+            )
+        super().__setattr__(name, value)
+
+    @property
+    def ω_range(self):
+        """
+        Angular frequencies at which the spectra are calculated, sorted
+        [2π·Hz]
+
+        Set it to one array/sequence of scalar angular frequencies, or to a list/tuple of 1D segment
+        arrays that are stitched into one sorted array without duplicates (e.g. a fine grid around
+        each resonance plus a coarse background grid), kept per segment in `ω_ranges`. Setting it
+        clears the spectra cached on the previous grid.
+        """
+        return self._ω_range
+
+    @ω_range.setter
+    def ω_range(self, ω_range):
+        if isinstance(ω_range, (list, tuple)):
+            if len(ω_range) == 0 or all(np.ndim(segment) == 0 for segment in ω_range):
+                arr = np.asarray(ω_range, dtype=float)
+                self.ω_ranges = [arr]
+                self._ω_range = arr
+            else:
+                self.ω_ranges = [np.atleast_1d(np.asarray(segment, dtype=float)) for segment in ω_range]
+                self._ω_range = np.unique(np.concatenate(self.ω_ranges))
+        else:
+            arr = np.atleast_1d(np.asarray(ω_range, dtype=float))
+            self.ω_ranges = [arr]
+            self._ω_range = arr
+        # NOTE: for a stitched range this is the step of the first segment only; it is used for
+        # logging and plot labels, never in a calculation
+        self.ω_step = self.ω_ranges[0][1] - self.ω_ranges[0][0] if len(self.ω_ranges[0]) > 1 else 0.0
+        for name in self._ω_RANGE_CACHES:
+            self.__dict__.pop(name, None)
+
+    def _clear_cached_properties(self):
+        """Drops every cached_property value (they are recomputed from the current matrices on access)"""
+        for cls in type(self).__mro__:
+            for name, descriptor in cls.__dict__.items():
+                if isinstance(descriptor, cached_property):
+                    self.__dict__.pop(name, None)
+
     def __repr__(self):
         """
         String to represent an instance of MultiTrap
@@ -650,7 +703,7 @@ class MultiTrapBase:
 
     def _check_linear_stability(self):
         """
-        Logs a WARNING if the drift matrix A has an eigenvalue with a positive real part
+        Issues a LevisimWarning if the drift matrix A has an eigenvalue with a positive real part
 
         Every QLT method returns the stationary spectra of the linearised Langevin equations, e.g.
         (-iω·I - A)⁻¹ for the LAM. Those describe a physical steady state only if all eigenvalues
@@ -663,13 +716,14 @@ class MultiTrapBase:
         logger.debug('{}: largest drift-matrix eigenvalue real part Re λ = {:+.4e} /s', self, worst.real)
         num_unstable = int(np.sum(self.drift_eigenvalues.real > self.stability_tolerance))
         if num_unstable:
-            logger.warning(
-                '{}: {} of the {} drift-matrix eigenvalues have a positive real part (largest'
-                ' Re λ = {:+.4g} /s, an e-folding time of {:.3g} ms, on the mode at |Im λ| = {:.2f} kHz),'
+            warnings.warn(
+                f'{self}: {num_unstable} of the {len(self.drift_eigenvalues)} drift-matrix eigenvalues have a'
+                f' positive real part (largest Re λ = {worst.real:+.4g} /s, an e-folding time of'
+                f' {1e3 / worst.real:.3g} ms, on the mode at |Im λ| = {abs(worst.imag) / kHz:.2f} kHz),'
                 ' so the linearised dynamics are unstable and have no steady state: the stationary'
                 ' spectra are formally finite but do not describe a physical steady state.'
                 ' Check the detuning Δ, the couplings and the tweezer phases φn.',
-                self, num_unstable, len(self.drift_eigenvalues), worst.real, 1e3 / worst.real, abs(worst.imag) / kHz,
+                LevisimWarning, stacklevel=2,
             )
 
     ################################################################################################
@@ -1182,22 +1236,22 @@ class MultiTrapBase:
         tweezer_ωs = np.array([tweezer.ω for tweezer in drive_tweezers])
         tweezer_λs_nm = ', '.join(f'{tweezer.λ / nm:.6g}' for tweezer in drive_tweezers)
         if not np.allclose(tweezer_ωs, tweezer_ωs[0], rtol=1e-12, atol=0):
-            logger.warning(
-                'The cavity-drive tweezers have different wavelengths (λ = {} nm), but the model has'
-                ' one cavity drive frequency: the cavity uses ωtw = {} (λ = {:.6g} nm) for every trap.'
-                ' A tweezer far from any cavity resonance scatters nothing into the mode; give that'
+            source = "cavity_kwargs['ωtw']" if 'ωtw' in cavity_kwargs else 'the first tweezer frequency'
+            λ_cavity_nm = 2 * π * speed_of_light / cavity_kwargs.get('ωtw', tweezer_ωs[0]) / nm
+            warnings.warn(
+                f'The cavity-drive tweezers have different wavelengths (λ = {tweezer_λs_nm} nm), but the model has'
+                f' one cavity drive frequency: the cavity uses ωtw = {source} (λ = {λ_cavity_nm:.6g} nm) for every'
+                ' trap. A tweezer far from any cavity resonance scatters nothing into the mode; give that'
                 ' trap the cavity_drive_tweezer whose light it does scatter (Trap keyword arguments)',
-                tweezer_λs_nm,
-                "cavity_kwargs['ωtw']" if 'ωtw' in cavity_kwargs else 'the first tweezer frequency',
-                2 * π * speed_of_light / cavity_kwargs.get('ωtw', tweezer_ωs[0]) / nm,
+                LevisimWarning, stacklevel=2,
             )
         if 'ωtw' in cavity_kwargs:
             ωtw = cavity_kwargs['ωtw']
             if np.all(np.abs(tweezer_ωs / ωtw - 1) > 1e-6):
-                logger.warning(
-                    "cavity_kwargs['ωtw'] (λ = {:.6g} nm) differs from every tweezer frequency (λ = {} nm):"
-                    ' the cavity field and the couplings use the ωtw given',
-                    2 * π * speed_of_light / ωtw / nm, tweezer_λs_nm,
+                warnings.warn(
+                    f"cavity_kwargs['ωtw'] (λ = {2 * π * speed_of_light / ωtw / nm:.6g} nm) differs from every tweezer"
+                    f' frequency (λ = {tweezer_λs_nm} nm): the cavity field and the couplings use the ωtw given',
+                    LevisimWarning, stacklevel=2,
                 )
             return cavity_kwargs
         return {**cavity_kwargs, 'ωtw': tweezer_ωs[0]}
@@ -1351,7 +1405,7 @@ class MultiTrapBase:
 
     def _check_trap_positions_against_cavity_phases(self, tolerance=1e-3):
         """
-        Logs a WARNING if the trap positions along the cavity axis disagree with the beads' Φ
+        Issues a LevisimWarning if the trap positions along the cavity axis disagree with the beads' Φ
 
         A bead displaced by r from another sits at the standing-wave phase Φ + k·d·r, with
         d = (sin θ, cos θ, 0) the cavity axis in the tweezer frame (`static_cavity_hessian`) and k the
@@ -1381,10 +1435,10 @@ class MultiTrapBase:
             if abs(difference) > tolerance:
                 mismatches.append(f'trap {trap.trap_index}: ΔΦ = {actual:.4f} rad, k·d·ΔX = {expected:.4f} rad')
         if mismatches:
-            logger.warning(
-                '{}: the trap positions along the cavity axis disagree with the beads\' standing-wave phases'
-                ' Φ (relative to trap 1, mod 2π): {}. The cavity coupling uses Φ; the positions are used only'
-                ' by the interactions', self, '; '.join(mismatches),
+            warnings.warn(
+                f"{self}: the trap positions along the cavity axis disagree with the beads' standing-wave phases"
+                f' Φ (relative to trap 1, mod 2π): {"; ".join(mismatches)}. The cavity coupling uses Φ; the positions'
+                ' are used only by the interactions', LevisimWarning, stacklevel=2,
             )
 
     def setup_interactions(self):
@@ -1478,7 +1532,7 @@ class MultiTrapBase:
         whose other elements raise a. The frequencies of such traps without the static terms are kept in
         `self.paul_floquet_Ωj` [2π·Hz], and the trap indices in `self.floquet_paul_traps`. A trap
         given override_Ω_dict, or with more than one PaulTrap (whose rf drives need not be
-        commensurate), keeps the stiffness formula (the latter with a WARNING).
+        commensurate), keeps the stiffness formula (the latter with a LevisimWarning).
 
         Raises ValueError if a modelled dimension is statically unstable (Ωtw² + K/m ≤ 0), or outside
         every Mathieu stability region (Floquet-unstable) with exact Paul-trap frequencies.
@@ -1559,9 +1613,9 @@ class MultiTrapBase:
         from levisim.physics.fields.electric import PaulTrap
         paul_traps = trap.fields_of_type(PaulTrap)
         if len(paul_traps) > 1:
-            logger.warning(
-                '{}: trap {} has {} PaulTraps; their exact (Floquet) frequencies are not computed, the'
-                ' lowest-order secular stiffness is used', self, trap.trap_index, len(paul_traps),
+            warnings.warn(
+                f'{self}: trap {trap.trap_index} has {len(paul_traps)} PaulTraps; their exact (Floquet) frequencies'
+                ' are not computed, the lowest-order secular stiffness is used', LevisimWarning, stacklevel=2,
             )
             return None
         return paul_traps[0] if paul_traps else None
@@ -1625,8 +1679,8 @@ class MultiTrapBase:
 
         The linear model takes the lab-frame inertia and rotational gas damping to be diagonal (the
         particle's principal axes along the lab axes, or a sphere); otherwise their diagonals are
-        used and a WARNING is logged. A static torque at the orientation (from the elements or the
-        static cavity field) means that the orientation is not an equilibrium; it is logged with
+        used, with a LevisimWarning. A static torque at the orientation (from the elements or the
+        static cavity field) means that the orientation is not an equilibrium; it is warned about with
         the angle abs(τ_j)/K_jj it would cause.
 
         Raises ValueError if a modelled libration has K_jj ≤ 0 (a free or unstable rotation, e.g.
@@ -1666,9 +1720,9 @@ class MultiTrapBase:
             for name, tensor in (('inertia', inertia), ('rotational gas damping', damping)):
                 off = tensor - np.diag(np.diag(tensor))
                 if np.max(np.abs(off)) > 1e-9 * np.max(np.abs(tensor)):
-                    logger.warning(
-                        '{}: the lab-frame {} tensor of particle {} is not diagonal (its principal axes are not'
-                        ' along x, y, z); the librational dimensions use its diagonal', self, name, n,
+                    warnings.warn(
+                        f'{self}: the lab-frame {name} tensor of particle {n} is not diagonal (its principal axes are'
+                        ' not along x, y, z); the librational dimensions use its diagonal', LevisimWarning, stacklevel=2,
                     )
             frequencies = {}
             for axis in ('α', 'β', 'γ'):
@@ -1692,10 +1746,10 @@ class MultiTrapBase:
             for axis in self.librational_axes:
                 j = LIBRATION_AXIS_INDEX[axis]
                 if torque[j] != 0 and K[j, j] > 0 and abs(torque[j]) / K[j, j] > 1e-6:
-                    logger.warning(
-                        '{}: static torque τ{} = {:.4g} N·m on particle {} at its orientation, which would turn it by'
-                        ' {:.4g} rad; the librations are linearised about the given orientation',
-                        self, axis, torque[j], n, torque[j] / K[j, j],
+                    warnings.warn(
+                        f'{self}: static torque τ{axis} = {torque[j]:.4g} N·m on particle {n} at its orientation, which'
+                        f' would turn it by {torque[j] / K[j, j]:.4g} rad; the librations are linearised about the'
+                        ' given orientation', LevisimWarning, stacklevel=2,
                     )
         logger.debug(
             'Librations of {}: {}', self,
@@ -1761,7 +1815,7 @@ class MultiTrapBase:
 
     def warn_about_dropped_light_coupled_axes(self, threshold=1e-3):
         """
-        Logs a WARNING if a Cartesian axis that this MultiTrap leaves out couples to the light or to a
+        Issues a LevisimWarning if a Cartesian axis that this MultiTrap leaves out couples to the light or to a
         modelled axis by more than `threshold` × the largest light-mechanical coupling abs(G) of the
         modelled dimensions (`dropped_axis_couplings`): its dynamics, which can change the stability
         and the spectra, are then missing. E.g. off the node a 2 × 2 system can be stable with two
@@ -1776,13 +1830,15 @@ class MultiTrapBase:
             return
         coupled = {label: values for label, values in couplings.items() if max(values) > threshold * scale}
         if coupled:
-            logger.warning(
-                '{}: the axes {} are left out (Cartesian_axes_per_trap = {}) but couple to the light or to the modelled'
-                ' axes ({}; largest modelled |G|/2π = {:.4g} kHz): their dynamics are missing, which can change the'
+            details = ', '.join(
+                f'{label}: |G|/2π = {G / kHz:.4g} kHz, max |g|/2π = {g / kHz:.4g} kHz' for label, (G, g) in coupled.items()
+            )
+            warnings.warn(
+                f'{self}: the axes {", ".join(coupled)} are left out (Cartesian_axes_per_trap ='
+                f' {self.Cartesian_axes_per_trap}) but couple to the light or to the modelled axes ({details};'
+                f' largest modelled |G|/2π = {scale / kHz:.4g} kHz): their dynamics are missing, which can change the'
                 ' stability and the spectra. Model them, or pass dropped_axis_warning=False to silence this',
-                self, ', '.join(coupled), self.Cartesian_axes_per_trap,
-                ', '.join(f'{label}: |G|/2π = {G / kHz:.4g} kHz, max |g|/2π = {g / kHz:.4g} kHz' for label, (G, g) in coupled.items()),
-                scale / kHz,
+                LevisimWarning, stacklevel=2,
             )
         self.dropped_light_coupled_axes = tuple(coupled)
 
@@ -1817,7 +1873,7 @@ class MultiTrapBase:
 
     def warn_about_unknown_toy_parameters(self, params):
         """
-        Logs a WARNING naming any toy_params key that nothing reads
+        Issues a LevisimWarning naming any toy_params key that nothing reads
 
         Unknown keys used to be ignored silently, so a renamed or misspelt key (e.g. 'φ2' for
         'φ_even_n', 'gs' for 'gjn_dict', or 'Ω_gap' with the 'pairs' model) changed the physics
@@ -1827,9 +1883,9 @@ class MultiTrapBase:
         known = set(self.TOY_PARAMETER_KEYS) | set(ΩModel.KINDS[self.Ω_model_object.kind])
         unknown = sorted(set(params) - known)
         if unknown:
-            logger.warning(
-                'toy_params keys {} are not used by MultiTrap (Ω_model {!r}) and have no effect;'
-                ' check for renamed or misspelt keys', unknown, self.Ω_model_object.kind,
+            warnings.warn(
+                f'toy_params keys {unknown} are not used by MultiTrap (Ω_model {self.Ω_model_object.kind!r}) and have'
+                ' no effect; check for renamed or misspelt keys', LevisimWarning, stacklevel=2,
             )
         return unknown
 
@@ -1900,9 +1956,10 @@ class MultiTrapBase:
         if 'use_Γ_formula' in params:
             self.use_Γ_formula = bool(params['use_Γ_formula'])
             if self.use_Γ_formula and explicit_Γ:
-                logger.warning(
+                warnings.warn(
                     'toy_params has use_Γ_formula=True together with toy_Γ/Γjn_dict; '
-                    'the formula overrides the explicit damping rates (pass use_Γ_formula=False or omit it)'
+                    'the formula overrides the explicit damping rates (pass use_Γ_formula=False or omit it)',
+                    LevisimWarning, stacklevel=2,
                 )
         else:
             self.use_Γ_formula = not explicit_Γ
@@ -2283,13 +2340,13 @@ class MultiTrapBase:
 
     def _warn_if_not_finite(self, quantity, method, values):
         """
-        Logs a WARNING if a calculated spectrum has NaN or infinite values (e.g. ω exactly on a pole)
+        Issues a LevisimWarning if a calculated spectrum has NaN or infinite values (e.g. ω exactly on a pole)
         """
         num_not_finite = values.size - np.count_nonzero(np.isfinite(values))
         if num_not_finite:
-            logger.warning(
-                '{} {} via {!r} has {} non-finite value(s) out of {}',
-                self, quantity, method, num_not_finite, values.size,
+            warnings.warn(
+                f'{self} {quantity} via {method!r} has {num_not_finite} non-finite value(s) out of {values.size}',
+                LevisimWarning, stacklevel=3,
             )
 
     def at_detected_port(self, output_spectrum):
