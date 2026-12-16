@@ -9,7 +9,7 @@ References
   *Phys. Rev. A* **100**, 013805 (2019)
 - D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*
   **122**, 123602 (2019) & *Science* **367**, 892 (2020)
-- A. Pontin, H. Fu, M. Toroš, T. S. Monteiro & P. F. Barker, *Phys. Rev. Research* **5**, 013013 (2023)
+- A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker & T. S. Monteiro, *Phys. Rev. Research* **5**, 013013 (2023)
 - B. A. Stickler et al., *Phys. Rev. A* **94**, 033818 (2016); H. Rudolph, J. Schäfer, B. A. Stickler
   & K. Hornberger, *Phys. Rev. A* **103**, 043514 (2021), Eq. (D5)
 """

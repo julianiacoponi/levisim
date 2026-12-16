@@ -606,8 +606,8 @@ def compute_paul_spectra(params: dict) -> dict:
     from levisim.physics.fields.electric import (
         PaulTrap,
         mathieu_characteristic_exponent,
-        mathieu_first_region_stable,
         mathieu_floquet_multiplier,
+        mathieu_stable,
     )
     from levisim.physics.gas import Gas
     from levisim.physics.particle import Sphere
@@ -650,10 +650,7 @@ def compute_paul_spectra(params: dict) -> dict:
     omega_sec = []
     growth_rates = []
     for aj, qj in zip(a_list, q_list):
-        if qj == 0.0:
-            st = aj > 0.0
-        else:
-            st = mathieu_first_region_stable(aj, qj)
+        st = mathieu_stable(aj, qj)
         stable_axes.append(bool(st))
         if st:
             beta = float(np.sqrt(aj)) if qj == 0.0 else float(mathieu_characteristic_exponent(aj, qj))

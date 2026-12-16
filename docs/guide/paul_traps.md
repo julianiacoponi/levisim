@@ -52,11 +52,14 @@ three routes (`mathieu_secular_beta`):
 - `'lowest'` (pseudopotential): $\beta^2 = a + q^2/2$;
 - `'next'` (continued fraction):
   $\beta^2 = a - \frac{(a-1)q^2}{2(a-1)^2 - q^2} - \frac{(5a+7)q^4}{32(a-1)^3(a-4)}$;
-- `'exact'` (Floquet monodromy over one rf period): $\cos\pi\beta = \Delta/2$.
+- `'exact'` (Floquet monodromy over one rf period): $\cos\pi\beta = \Delta/2$, with $\beta$ unfolded
+  into the stability region $a_n(q) < a < b_{n+1}(q)$ that holds $(a, q)$, $n < \beta < n + 1$.
 
-`is_stable` and `stable_axes` test the exact first stability boundary $a_0(q) < a < b_1(q)$ via
-`scipy.special.mathieu_a`/`mathieu_b` (at $a = 0$, $\lvert q\rvert < 0.908046$); outside it,
-`mathieu_floquet_multiplier` gives the per-period growth factor $\lvert\lambda\rvert$.
+`is_stable` and `stable_axes` test $\lvert\Delta\rvert \le 2$ (`mathieu_stable`), in any stability
+region: a tweezer stiffer than the rf secular motion puts the hybrid $a_j$ in a higher region, which is
+stable too. `mathieu_first_region_stable` tests the first region $a_0(q) < a < b_1(q)$ alone (at
+$a = 0$, $\lvert q\rvert < 0.908046$). Where the motion is unstable, `mathieu_floquet_multiplier` gives
+the per-period growth factor $\lvert\lambda\rvert$.
 
 ![First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies](figures/paul_trap_stability.png)
 

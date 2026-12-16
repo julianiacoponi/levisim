@@ -5,7 +5,8 @@ References:
 
 - B. Richards & E. Wolf, *Proc. R. Soc. A* **253**, 358–379 (1959) (vectorial diffraction).
 - L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
-  Ch. 3 §3.5–3.6 (focusing & focal fields) and Ch. 14 §14.1–14.3 (optical dipole forces).
+  Ch. 3 §3.5–3.6 (focusing & focal fields) and Ch. 14 §14.4–14.5 (optical dipole forces &
+  optical tweezers).
 - P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
   S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & dipole forces).
 """

@@ -83,3 +83,25 @@ def test_pressure_conversions():
     assert units.bar == 100_000
     assert units.mbar == pytest.approx(100)
     assert units.torr == pytest.approx(101325 / 760)
+
+
+def test_xmgrace_style_falls_back_from_arial_without_findfont_warnings(caplog):
+    """#177: Arial heads a sans-serif fallback list ending in DejaVu Sans (matplotlib's bundled font)"""
+    import logging
+
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    from levisim.core.plotting import set_plt_rcParams_to_xmgrace_style
+    try:
+        set_plt_rcParams_to_xmgrace_style()
+        assert plt.rcParams['font.sans-serif'][0] == 'Arial' and plt.rcParams['font.sans-serif'][-1] == 'DejaVu Sans'
+        with caplog.at_level(logging.WARNING, logger='matplotlib.font_manager'):
+            fig, ax = plt.subplots()
+            ax.set_title('x')
+            fig.canvas.draw()
+            plt.close(fig)
+        assert not [r for r in caplog.records if 'findfont' in r.getMessage()]
+    finally:
+        plt.style.use('default')

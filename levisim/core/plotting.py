@@ -38,7 +38,8 @@ def set_plt_rcParams_to_xmgrace_style():
         # https://matplotlib.org/stable/gallery/text_labels_and_annotations/usetex_baseline_test.html#sphx-glr-gallery-text-labels-and-annotations-usetex-baseline-test-py
         # https://matplotlib.org/stable/gallery/text_labels_and_annotations/mathtext_fontfamily_example.html
         'mathtext.fontset': 'cm',
-        'font.family': 'Arial',
+        'font.family': 'sans-serif',
+        'font.sans-serif': ['Arial', 'Helvetica', 'Liberation Sans', 'DejaVu Sans'],    # Arial where installed
         'font.weight': 'normal',
 
         'axes.linewidth': 1.5,
