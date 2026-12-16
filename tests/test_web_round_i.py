@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / 'levisim' / 'web' / 'static'
 NODE = shutil.which('node')
 needs_node = pytest.mark.skipif(NODE is None, reason='node is not installed')
+# the robots are three.js models: these need the three package too (./node_modules/three, as round E's)
+needs_three = pytest.mark.skipif(NODE is None or not (ROOT / 'node_modules' / 'three').exists(), reason='needs node and three')
 
 
 def _node(script):
@@ -50,7 +52,7 @@ def test_landing_logo_lifts_sim_away_and_lowers_labs_in():
         assert 'prefers-reduced-motion' in svg
 
 
-@needs_node
+@needs_three
 def test_robot_shows_ali_quentin_and_the_twins():
     shelf = json.dumps(str(STATIC / 'shared' / 'robot_shelf.js'))
     out = _node("""
