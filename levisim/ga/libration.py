@@ -28,8 +28,8 @@ align to. What remains is the torque of the spin the particle scatters, the reco
 `optical_torque`, which is largest for circular light and sets the particle spinning.
 """
 import numpy as np
-from scipy.constants import epsilon_0 as ε0
 
+from levisim.core.constants import ε0
 from levisim.ga import algebra
 from levisim.ga.algebra import Field, mv, time
 

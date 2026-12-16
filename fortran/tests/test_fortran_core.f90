@@ -1,20 +1,18 @@
 !> Standalone Fortran self-test suite for `levisim` Fortran modules (`make test`).
 program test_fortran_core
     use, intrinsic :: iso_fortran_env, only: output_unit, error_unit
-    use levisim_constants, only: dp, i64, pi, kB, m_air, kHz, nm, mbar, us
+    use levisim_constants, only: dp, i64, pi, kHz, us, deg_rad
     use levisim_rng, only: rng_state, rng_seed, rng_next_u64, rng_normal
     use levisim_free_space, only: free_space_params, integrate_kasdin_rk4, &
                                   integrate_heun, integrate_baoab
-    use levisim_cavity_spectra, only: cavity_system, deallocate_cavity_system, &
+    use levisim_cavity_spectra, only: cavity_system, allocate_cavity_system, deallocate_cavity_system, &
                                       compute_lam_spectra, compute_hybridisation_spectra, &
                                       compute_drift_eigenvalues
-    use levisim_cavity_presets, only: build_physical_cavity_system
     implicit none
 
     call test_rng_statistics()
     call test_rng_nonlinearity_and_vectors()
     call test_free_space_harmonic_conservation()
-    call test_cavity_presets_physics()
     call test_cavity_lam_vs_hybridisation()
     call test_cavity_stability_eigenvalues()
 
@@ -137,44 +135,34 @@ contains
         write(output_unit, '(A)') 'PASS: test_free_space_harmonic_conservation'
     end subroutine test_free_space_harmonic_conservation
 
-    subroutine test_cavity_presets_physics()
-        type(cavity_system) :: sys_300, sys_77
-        real(dp) :: vth_300, vth_77, gamma_expected_300, gamma_expected_77
-        real(dp) :: r1, P_gas
+    !> Two traps (x1, y1, x2, y2) of the web cavity lab, Delta/2pi = -450 kHz, at the node
+    !> (Phi = 0.5 pi) or off it (Phi = 0.35 pi), with the second tweezer's phase phi2. The arrays are
+    !> levisim_fortran._extract_multitrap_arrays(_make_web_lab_cavity(phi2_deg, phi_sw_pi)) of
+    !> tests/test_fortran_bindings.py: the systems are built by Python's MultiTrap, as in use.
+    subroutine web_lab_pair(off_node, phi2_deg, sys)
+        logical, intent(in)              :: off_node
+        real(dp), intent(in)             :: phi2_deg
+        type(cavity_system), intent(out) :: sys
 
-        call build_physical_cavity_system( &
-            num_traps=2, delta_kHz=-450.0_dp, finesse=40000.0_dp, L_cm=0.96_dp, waist_um=61.0_dp, &
-            theta_hom_deg=45.0_dp, theta_tw_deg=45.0_dp, phi_sw_pi=0.25_dp, phi2_deg=30.0_dp, &
-            power_mW=485.0_dp, wavelength_nm=1064.0_dp, radius_nm=60.1_dp, &
-            pressure_mbar=1.0e-6_dp, temperature_K=300.0_dp, photon_recoil=.true., sys=sys_300)
-
-        call build_physical_cavity_system( &
-            num_traps=2, delta_kHz=-450.0_dp, finesse=40000.0_dp, L_cm=0.96_dp, waist_um=61.0_dp, &
-            theta_hom_deg=45.0_dp, theta_tw_deg=45.0_dp, phi_sw_pi=0.25_dp, phi2_deg=30.0_dp, &
-            power_mW=485.0_dp, wavelength_nm=1064.0_dp, radius_nm=60.1_dp, &
-            pressure_mbar=1.0e-6_dp, temperature_K=77.0_dp, photon_recoil=.true., sys=sys_77)
-
-        r1 = 60.1_dp * nm
-        P_gas = 1.0e-6_dp * mbar
-        vth_300 = sqrt(8.0_dp * kB * 300.0_dp / (pi * m_air))
-        vth_77  = sqrt(8.0_dp * kB * 77.0_dp / (pi * m_air))
-        gamma_expected_300 = (1.0_dp + pi / 8.0_dp) / (1850.0_dp * r1) * (m_air * vth_300 * P_gas / (kB * 300.0_dp))
-        gamma_expected_77  = (1.0_dp + pi / 8.0_dp) / (1850.0_dp * r1) * (m_air * vth_77  * P_gas / (kB * 77.0_dp))
-
-        call assert_true(abs(sys_300%gamma_m(1) - gamma_expected_300) / gamma_expected_300 < 1.0e-12_dp, &
-            'cavity_presets uses exact Gas.vth at 300 K')
-        call assert_true(abs(sys_77%gamma_m(1) - gamma_expected_77) / gamma_expected_77 < 1.0e-12_dp, &
-            'cavity_presets uses exact Gas.vth at 77 K (1/sqrt(T) scaling)')
-
-        ! With static_cavity_phases=True and phi2=30 deg at off-node Phi=0.25*pi,
-        ! traps 1 and 2 see different bead-frame A0n so |gxy1| and |gxy2| differ by ~20%
-        call assert_true(abs(sys_300%g_mech(1, 2) - sys_300%g_mech(3, 4)) / abs(sys_300%g_mech(3, 4)) > 0.15_dp, &
-            'cavity_presets includes complex exp(i phi_t) in per-trap A0n')
-
-        call deallocate_cavity_system(sys_300)
-        call deallocate_cavity_system(sys_77)
-        write(output_unit, '(A)') 'PASS: test_cavity_presets_physics'
-    end subroutine test_cavity_presets_physics
+        call allocate_cavity_system(sys, 4)
+        sys%delta     = -2827433.3882308137_dp
+        sys%kappa     = 2452671.3116000695_dp
+        sys%theta_hom = 0.25_dp * pi
+        sys%omega_m   = [982299.0997163221_dp, 853245.2897245625_dp, 955806.4887755525_dp, 864777.2993683569_dp]
+        sys%gamma_m   = [0.0072580138590347485_dp, 0.0072580138590347485_dp, &
+                         0.00724595735760778_dp, 0.00724595735760778_dp]
+        sys%n_bath    = [42963834.47429563_dp, 47746784.12040526_dp, 44153743.63797103_dp, 47109548.36790955_dp]
+        sys%phase     = [0.0_dp, 0.0_dp, phi2_deg * deg_rad, phi2_deg * deg_rad]
+        if (off_node) then
+            sys%g_light = [-124488.91017575038_dp, -133572.04904000173_dp, -126078.13927548901_dp, -132547.83471529736_dp]
+            sys%g_mech(1, 2) = -5144.145422943561_dp
+            sys%g_mech(2, 1) = -5144.145422943561_dp
+            sys%g_mech(3, 4) = -5162.073020301974_dp
+            sys%g_mech(4, 3) = -5162.073020301974_dp
+        else
+            sys%g_light = [-139717.17018475183_dp, -149911.41525217748_dp, -141500.80370100052_dp, -148761.9126426008_dp]
+        end if
+    end subroutine web_lab_pair
 
     subroutine test_cavity_lam_vs_hybridisation()
         type(cavity_system) :: sys
@@ -185,13 +173,9 @@ contains
         integer  :: k, info_lam, info_hyb
         real(dp) :: rel_hh, rel_het, rel_pos, rel_xy
 
-        ! Non-trivial 2-trap (4D) physical system with non-zero phase (phi2 = 30 deg)
+        ! Non-trivial 2-trap (4D) system with non-zero phase (phi2 = 30 deg)
         ! and off-node standing-wave position (phi_sw = 0.35*pi => g_xy /= 0)
-        call build_physical_cavity_system( &
-            num_traps=2, delta_kHz=-450.0_dp, finesse=40000.0_dp, L_cm=0.96_dp, waist_um=61.0_dp, &
-            theta_hom_deg=45.0_dp, theta_tw_deg=45.0_dp, phi_sw_pi=0.35_dp, phi2_deg=30.0_dp, &
-            power_mW=485.0_dp, wavelength_nm=1064.0_dp, radius_nm=60.1_dp, &
-            pressure_mbar=1.0e-6_dp, temperature_K=300.0_dp, photon_recoil=.true., sys=sys)
+        call web_lab_pair(.true., 30.0_dp, sys)
 
         do k = 1, n_omega
             omega_grid(k) = (120.0_dp + 50.0_dp * real(k - 1, dp) / real(n_omega - 1, dp)) * kHz
@@ -222,21 +206,13 @@ contains
         integer :: info
 
         ! phi2 = 30 deg is stable
-        call build_physical_cavity_system( &
-            num_traps=2, delta_kHz=-450.0_dp, finesse=40000.0_dp, L_cm=0.96_dp, waist_um=61.0_dp, &
-            theta_hom_deg=45.0_dp, theta_tw_deg=45.0_dp, phi_sw_pi=0.5_dp, phi2_deg=30.0_dp, &
-            power_mW=485.0_dp, wavelength_nm=1064.0_dp, radius_nm=60.1_dp, &
-            pressure_mbar=1.0e-6_dp, temperature_K=300.0_dp, photon_recoil=.true., sys=sys_stable)
+        call web_lab_pair(.false., 30.0_dp, sys_stable)
         call compute_drift_eigenvalues(sys_stable, eigs, info)
         call assert_true(info == 0, 'ZGEEV succeeds for stable system')
         call assert_true(maxval(real(eigs, dp)) <= 1.0e-3_dp, 'phi2=30 deg must be linearly stable')
 
         ! phi2 = 90 deg is non-reciprocally unstable
-        call build_physical_cavity_system( &
-            num_traps=2, delta_kHz=-450.0_dp, finesse=40000.0_dp, L_cm=0.96_dp, waist_um=61.0_dp, &
-            theta_hom_deg=45.0_dp, theta_tw_deg=45.0_dp, phi_sw_pi=0.5_dp, phi2_deg=90.0_dp, &
-            power_mW=485.0_dp, wavelength_nm=1064.0_dp, radius_nm=60.1_dp, &
-            pressure_mbar=1.0e-6_dp, temperature_K=300.0_dp, photon_recoil=.true., sys=sys_unstable)
+        call web_lab_pair(.false., 90.0_dp, sys_unstable)
         call compute_drift_eigenvalues(sys_unstable, eigs, info)
         call assert_true(info == 0, 'ZGEEV succeeds for unstable system')
         call assert_true(maxval(real(eigs, dp)) > 1.0_dp, 'phi2=90 deg must be linearly unstable')

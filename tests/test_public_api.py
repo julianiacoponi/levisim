@@ -50,12 +50,7 @@ def test_data_modules_declare_bounded_surfaces():
 
 
 def test_constants_reexports_are_listed():
-    """
-    The scipy re-exports must appear in __all__
-
-    A linter reports them as unused imports; they are the package's physics symbols and
-    removing them breaks every module. Listing them makes the intent explicit.
-    """
+    """The physical constants are the package's physics symbols and must appear in __all__"""
     for symbol in ['π', 'ħ', 'c', 'kB', 'e', 'u', 'ε0', 'μ0', 'g', 'Avogadro']:
         assert symbol in constants.__all__, symbol
 

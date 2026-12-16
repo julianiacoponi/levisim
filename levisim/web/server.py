@@ -599,18 +599,20 @@ def _resonance_grid(f_min: float, f_max: float, num_points: int, resonances) -> 
 def compute_paul_spectra(params: dict) -> dict:
     """
     Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies,
-    excess micromotion, and secular + micromotion sideband PSDs via ``PaulTrap``.
+    excess micromotion, and secular + micromotion sideband PSDs via ``PaulTrap`` and ``Trap``.
+
+    The physics (Mathieu parameters, stability, secular frequencies, growth rates, gas damping, the
+    gas and electrode force noise, excess micromotion) is the library's. The spectra are a display
+    model built on it: a Lorentzian at each secular line with a 1 Hz minimum linewidth, its two
+    micromotion sidebands at Ω_rf ± Ω_j with weight (q_j/4)², and a line at Ω_rf for the excess
+    micromotion; ``static/paul_trap/paul_physics.js`` draws the same.
     """
-    from levisim.core.constants import kB, m_air
     from levisim.core.units import mm
-    from levisim.physics.fields.electric import (
-        PaulTrap,
-        mathieu_characteristic_exponent,
-        mathieu_floquet_multiplier,
-        mathieu_stable,
-    )
+    from levisim.physics.fields.electric import PaulTrap, mathieu_floquet_multiplier
     from levisim.physics.gas import Gas
+    from levisim.physics.material import Material
     from levisim.physics.particle import Sphere
+    from levisim.physics.trap import Trap
 
     trap_type = str(params.get('trap_type', 'linear')).lower()
     if trap_type not in ('linear', 'ring'):
@@ -631,36 +633,39 @@ def compute_paul_spectra(params: dict) -> dict:
     v_noise = _float_param(params, 'voltage_noise_nV_rtHz', 38.0, min_value=0.0, max_value=1e6)
     num_points = int(_float_param(params, 'num_points', 320, min_value=32, max_value=1500))
 
-    from levisim.physics.material import Material
     particle = Sphere(r=radius_nm * nm, material=Material('silica', ρ=density), charge=charge_e)
     ω_rf = f_rf_kHz * kHz
+    # the electrode voltage noise S_V gives a field noise S_V / r0² along every axis
+    noise = dict(voltage_noise_psd=(v_noise * 1e-9) ** 2, noise_distances=r0_mm * mm)
     if trap_type == 'ring':
-        paul = PaulTrap.ring(V_rf=V_rf, Ω_rf=ω_rf, r0=r0_mm * mm, U_dc=U_dc, κ_geom=kappa_geom)
+        paul = PaulTrap.ring(V_rf=V_rf, Ω_rf=ω_rf, r0=r0_mm * mm, U_dc=U_dc, κ_geom=kappa_geom, **noise)
     else:
         paul = PaulTrap.linear(
-            V_rf=V_rf, Ω_rf=ω_rf, r0=r0_mm * mm, U_endcap=U_dc, z0=z0_mm * mm, κ_geom=kappa_geom,
+            V_rf=V_rf, Ω_rf=ω_rf, r0=r0_mm * mm, U_endcap=U_dc, z0=z0_mm * mm, κ_geom=kappa_geom, **noise,
         )
+    # (Trap checks its pseudopotential frequencies, which are nan on an anti-confining axis)
+    with np.errstate(invalid='ignore'):
+        trap = Trap(fields=[paul], bead=particle, gas=Gas(P=pressure_mbar * mbar, T=temperature_K))
 
     a_arr, q_arr = paul.mathieu_parameters(particle)
     a_list = [float(x) for x in a_arr]
     q_list = [float(x) for x in q_arr]
+    stable_axes = [bool(st) for st in paul.stable_axes(particle)]
+    β_exact = paul.secular_β(particle, 'exact')
+    β_lowest = paul.secular_β(particle, 'lowest')
 
-    stable_axes = []
     beta_list = []
     omega_sec = []
     growth_rates = []
-    for aj, qj in zip(a_list, q_list):
-        st = mathieu_stable(aj, qj)
-        stable_axes.append(bool(st))
-        if st:
-            beta = float(np.sqrt(aj)) if qj == 0.0 else float(mathieu_characteristic_exponent(aj, qj))
-            beta_list.append(beta)
-            omega_sec.append(0.5 * beta * ω_rf)
+    for j, (aj, qj) in enumerate(zip(a_list, q_list)):
+        if stable_axes[j]:
+            beta_list.append(float(β_exact[j]))
+            omega_sec.append(0.5 * float(β_exact[j]) * ω_rf)
             growth_rates.append(0.0)
         else:
+            # an unstable axis is drawn at its pseudopotential frequency (or Ω_rf/10 if it has none)
             beta_list.append(None)
-            b2 = aj + 0.5 * qj * qj
-            omega_sec.append(0.5 * float(np.sqrt(b2)) * ω_rf if b2 > 0 else 0.1 * ω_rf)
+            omega_sec.append(0.5 * float(β_lowest[j]) * ω_rf if np.isfinite(β_lowest[j]) else 0.1 * ω_rf)
             mult = mathieu_floquet_multiplier(aj, qj)
             growth_rates.append(float(np.log(max(1.0, mult)) * (ω_rf / Hz)))
 
@@ -669,20 +674,15 @@ def compute_paul_spectra(params: dict) -> dict:
 
     m = float(particle.m)
     Q = float(particle.q)
-    r = radius_nm * nm
-    Pgas = pressure_mbar * mbar
-    gas = Gas(P=Pgas, T=temperature_K)
-    vth = float(gas.vth)
-    Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (density * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
+    Gamma_gas = float(trap.Γth)
+    # the display linewidth floor broadens the plotted lines only, not the force noise
     Gamma_disp = max(Gamma_gas, 1.0 * Hz)
-
-    # Decouple display linewidth floor from physical thermal force PSD
-    Sv = (v_noise * 1e-9) ** 2
-    Sf_tot = 4.0 * m * kB * temperature_K * Gamma_gas + (Q ** 2) * Sv / ((r0_mm * mm) ** 2)
+    # one-sided force PSD of each axis: gas, 4 m kB T Γth, plus electrode noise, Q² S_V / r0²
+    Sf_tot = 2.0 * (np.array([trap.Sth_j[axis] for axis in 'xyz']) + np.diag(paul.noise(particle)))
 
     kx = m * omega_sec[0] ** 2
     x_eq_stray = (Q * E_stray) / kx if kx > 0 else 0.0
-    x_mm_amp = 0.5 * abs(q_list[0]) * abs(x_eq_stray)
+    x_mm_amp = float(paul.excess_micromotion_amplitude((x_eq_stray, 0.0, 0.0), particle)[0])
 
     f_sec_kHz = [w / kHz for w in omega_sec]
     # the window starts below the slowest secular line, however slow a weak trap makes it
@@ -708,10 +708,10 @@ def compute_paul_spectra(params: dict) -> dict:
     for j in range(3):
         w0 = omega_sec[j]
         qj = q_list[j]
-        sec = (Sf_tot / (m * m)) * _lorentz(ω, w0, Gamma_disp)
+        sec = (Sf_tot[j] / (m * m)) * _lorentz(ω, w0, Gamma_disp)
         sb_w = (0.25 * qj) ** 2
-        sb_diff = sb_w * (Sf_tot / (m * m)) * _lorentz(np.abs(ω - ω_rf), w0, Gamma_disp)
-        sb_sum = sb_w * (Sf_tot / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
+        sb_diff = sb_w * (Sf_tot[j] / (m * m)) * _lorentz(np.abs(ω - ω_rf), w0, Gamma_disp)
+        sb_sum = sb_w * (Sf_tot[j] / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
         excess = np.zeros_like(ω)
         if j == 0 and x_mm_amp > 0:
             bw = max(Gamma_disp * 2.0, 0.015 * ω_rf)
@@ -755,7 +755,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
     with reference radius r0 = ``gap_mm``, the quadrupole gradient at the field zero ``b_grad_T_m``
     and the higher coefficients given as ratios ``a3_over_a2``, ``a4_over_a2``.
     """
-    from levisim.core.constants import kB, m_air
+    from levisim.core.constants import kB
     from levisim.core.units import mm
     from levisim.physics.fields.elements import Gravity
     from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
@@ -930,25 +930,22 @@ def compute_magnetic_spectra(params: dict) -> dict:
     wy = float(np.sqrt(ky / m)) if ky > 0 else 0.0
     wz = float(np.sqrt(kz / m)) if kz > 0 else 0.0
 
-    r = radius_um * μm
-    Pgas = pressure_mbar * mbar
-    vth = float(gas.vth)
-    Gamma_gas = float((1.0 + np.pi / 8.0) * (1.0 / (rho * r)) * ((m_air * vth * Pgas) / (kB * temperature_K)))
+    Gamma_gas = float(trap_obj.Γth)
+    # one-sided force PSD of each axis: gas, 2 Sth = 4 m kB T Γth, plus the eddy-current noise
+    S_F = np.full(3, 2.0 * float(trap_obj.Sth))
     if eddy_on and sigma > 0:
         eddy = EddyCurrentDamping(source, position=r_eq, conductivity=sigma, temperature=temperature_K)
         eddy_rates = eddy.damping_rates(particle)
         Gamma_eddy_x, Gamma_eddy_y, Gamma_eddy_z = (float(eddy_rates[0]), float(eddy_rates[1]), float(eddy_rates[2]))
+        S_F += 2.0 * np.diag(eddy.noise(particle))
     else:
         Gamma_eddy_x = Gamma_eddy_y = Gamma_eddy_z = 0.0
 
-    # Physical total damping enters the thermal force PSD; the 0.05 Hz display floor broadens only
-    # the plotted susceptibility width so UHV peaks remain visible without inflating Sth.
-    Gx_phys = Gamma_gas + Gamma_eddy_x
-    Gy_phys = Gamma_gas + Gamma_eddy_y
-    Gz_phys = Gamma_gas + Gamma_eddy_z
-    Gx = max(Gx_phys, 0.05 * Hz)
-    Gy = max(Gy_phys, 0.05 * Hz)
-    Gz = max(Gz_phys, 0.05 * Hz)
+    # the 0.05 Hz display floor broadens only the plotted linewidth, so that UHV peaks remain
+    # visible, not the force noise
+    Gx = max(Gamma_gas + Gamma_eddy_x, 0.05 * Hz)
+    Gy = max(Gamma_gas + Gamma_eddy_y, 0.05 * Hz)
+    Gz = max(Gamma_gas + Gamma_eddy_z, 0.05 * Hz)
 
     fx_Hz, fy_Hz, fz_Hz = wx / Hz, wy / Hz, wz / Hz
     positive = [f for f in (fx_Hz, fy_Hz, fz_Hz) if f > 0]
@@ -961,9 +958,9 @@ def compute_magnetic_spectra(params: dict) -> dict:
     ω = f_Hz * Hz
     floor = 1e-24
 
-    Sxx = (4.0 * m * kB * temperature_K * Gx_phys / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
-    Syy = (4.0 * m * kB * temperature_K * Gy_phys / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
-    Szz = (4.0 * m * kB * temperature_K * Gz_phys / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
+    Sxx = (S_F[0] / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
+    Syy = (S_F[1] / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
+    Szz = (S_F[2] / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
 
     y_grid = np.linspace(-d_gap, d_gap, 121)
     u_min = float(np.atleast_1d(potential_of(y_eq))[0])

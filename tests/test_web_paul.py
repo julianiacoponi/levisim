@@ -164,6 +164,22 @@ def test_js_mathieu_boundaries_second_region_and_dc_branch():
     assert out['dc_beta_625'] == pytest.approx(2.5, rel=1e-12)
 
 
+def test_server_paul_spectra_come_from_the_library(monkeypatch):
+    """The server takes stability, secular frequencies, gas damping and force noise from PaulTrap and
+    Trap rather than from a copy of their formulas, so that JS-vs-server parity tests the library."""
+    from levisim.physics.fields.electric import PaulTrap
+    from levisim.physics.trap import Trap
+
+    base = compute_paul_spectra({'num_points': 64})
+    assert base['telemetry']['is_stable']
+    monkeypatch.setattr(PaulTrap, 'stable_axes', lambda self, particle, extra_stiffness=None: (False, True, True))
+    monkeypatch.setattr(Trap, 'Γth', property(lambda self: 123.0))
+    monkeypatch.setattr(PaulTrap, 'noise', lambda self, particle: np.zeros((3, 3)))
+    res = compute_paul_spectra({'num_points': 64})
+    assert res['telemetry']['stable_axes'] == [False, True, True] and not res['telemetry']['is_stable']
+    assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(123.0 / (2 * np.pi), rel=1e-12)
+
+
 def test_js_mathieu_stability_and_beta_in_every_region_match_python():
     """#168: JS stability (|Δ| ≤ 2), region index and unfolded β equal electric.py's, first region to deep hybrid"""
     if NODE is None:

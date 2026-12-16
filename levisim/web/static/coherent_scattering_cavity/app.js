@@ -38,10 +38,10 @@ const PRESETS = {
     },
   },
   prr5_cancel: {
-    label: 'Pontin 2023 Cancel (Φ=0.248π)',
+    label: 'Pontin 2023 Cancel (Φ=0.247π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
-      mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.248, phi2_deg: 0,
+      mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.247, phi2_deg: 0,
       theta_hom_deg: 45, theta_tw_deg: 45, f_min_kHz: 125, f_max_kHz: 165,
     },
   },
@@ -255,7 +255,7 @@ function buildPanels(spectra) {
 
   if (spectra.S_x1y1_re) {
     panels.cross = {
-      title: `CROSS-SPECTRUM Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.248π)`,
+      title: `CROSS-SPECTRUM Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.247π)`,
       xLabel: 'ω / 2π (kHz)',
       yLabel: 'Re S_x1y1 (q²/Hz)',
       hoverUnit: 'kHz',
@@ -358,7 +358,7 @@ function syncSlidersFromState() {
   set('sl-delta', p.delta_kHz, 'val-delta', `${p.delta_kHz >= 0 ? '+' : ''}${p.delta_kHz.toFixed(0)} kHz`);
   set('sl-finesse', p.finesse / 1000, 'val-finesse', `${(p.finesse / 1000).toFixed(0)}k`);
   set('sl-phi-sw', p.phi_sw_pi, 'val-phi-sw',
-    `${p.phi_sw_pi.toFixed(3)}π` + (p.phi_sw_pi >= 0.495 ? ' (node)' : (Math.abs(p.phi_sw_pi - 0.248) < 0.01 ? ' (cancel!)' : ''))
+    `${p.phi_sw_pi.toFixed(3)}π` + (p.phi_sw_pi >= 0.495 ? ' (node)' : (Math.abs(p.phi_sw_pi - 0.247) < 0.01 ? ' (cancel!)' : ''))
   );
   set('sl-theta-tw', p.theta_tw_deg, 'val-theta-tw', `${p.theta_tw_deg.toFixed(1)}°`);
   set('sl-theta-hom', p.theta_hom_deg, 'val-theta-hom', `${p.theta_hom_deg.toFixed(1)}°`);

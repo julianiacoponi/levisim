@@ -522,3 +522,92 @@ def test_every_paper_notebook_is_linked_from_the_labs_and_every_link_exists():
     # the links are rendered in the papers window and counted in the inbox
     assert 'paper-nb-link' in _read('shared', 'papers_window.js')
     assert 'notebooksFor' in _read('shared', 'paper_inbox.js')
+
+
+# --------------------------------------------------------------------------------------------------
+# Presets: every preset of every lab shows the regime its label advertises
+# --------------------------------------------------------------------------------------------------
+
+def _paul_q(t):
+    return max(abs(q) for q in t['q'])
+
+
+# lab -> preset -> check of the telemetry of the lab's own physics module for that preset
+PRESET_REGIMES = {
+    'free_space_tweezer': {
+        'prr6_pos': lambda t: t['trapped'] and t['coherence_xy'] > 0,
+        'prr6_neg': lambda t: t['trapped'] and t['coherence_xy'] > 0,
+        'thermal': lambda t: t['trapped'] and t['coherence_xy'] == 0,
+        'deep_cool': lambda t: t['trapped'] and max(t['T_eff_x_K'], t['T_eff_y_K']) < 1e-2,
+        'recoil': lambda t: t['trapped'] and t['z_eq_nm'] > 0,
+    },
+    'coherent_scattering_cavity': {
+        'quickstart_2x2': lambda t: t['is_stable'],
+        'unstable_90': lambda t: not t['is_stable'],
+        'prr5_node': lambda t: t['is_stable'] and abs(t['gxy1_kHz']) < 1e-9,
+        # the x-like normal mode keeps its orientation where the two x-y couplings cancel
+        'prr5_cancel': lambda t: t['is_stable'] and abs(t['mode_angle_deg']) < 0.02 and abs(t['gxy1_kHz']) > 0.5,
+        'prr5_anti': lambda t: t['is_stable'] and abs(t['mode_angle_deg']) > 1,
+        'delic2020_ground': lambda t: t['is_stable'] and t['occupations']['x1'] < 1,
+        'piotrowski2023_2d': lambda t: t['is_stable'] and max(t['occupations']['x1'], t['occupations']['y1']) < 1,
+        'prr8_4p': lambda t: t['is_stable'],
+        'prr8_8p': lambda t: t['is_stable'],
+    },
+    'paul_trap': {
+        'linear_stable': lambda t: t['is_stable'],
+        'near_boundary': lambda t: t['is_stable'] and 0.8 < _paul_q(t) < 0.9,
+        'mathieu_unstable': lambda t: not t['is_stable'] and _paul_q(t) > 0.91,
+        'ring_3d': lambda t: t['is_stable'] and t['q'][2] == pytest.approx(-2 * t['q'][0]),
+        'stray_micromotion': lambda t: t['is_stable'] and t['x_micromotion_um'] > 0,
+    },
+    'magnetic_trap': {
+        'slezak_thermal': lambda t: t['is_levitated'],
+        'slezak_uhv': lambda t: t['is_levitated'],
+        'hsu_nanodiamond': lambda t: t['is_levitated'],
+        'graphite': lambda t: t['is_levitated'],
+        'bismuth': lambda t: t['is_levitated'] and t['gamma_eddy_y_Hz'] > 0,
+        'drop_escape': lambda t: not t['is_levitated'],
+    },
+    'two_tone_entanglement': {
+        'entangled_balanced': lambda t: t['stable'] and t['E_N'] > 0,
+        'deplano2025': lambda t: t['stable'] and t['E_N'] == 0,
+        'strong_coop': lambda t: t['stable'] and t['E_N'] > 0.5,
+        'beat_destroyed': lambda t: t['E_N'] == 0,
+        'parametric_unstable': lambda t: not t['stable'],
+    },
+    'dark_focus_tweezer': {
+        'almeida2023': lambda t: t['trapped'],
+        'tight_bottle': lambda t: t['trapped'],
+        'phase_detuned': lambda t: not t['trapped'],
+        'pure_lg_lost': lambda t: not t['trapped'],
+        'high_index_unstable': lambda t: not t['trapped'],
+    },
+}
+
+
+def _presets_script(lab: str) -> str:
+    """The lab's app.js up to its PRESETS table, importing only its physics module, then the
+    telemetry of each preset from that module."""
+    physics, compute = LABS[lab][0], LABS[lab][1]
+    src = _read(lab, 'app.js')
+    head = src[:src.index('\n};\n', src.index('const PRESETS = {')) + 4]
+
+    def keep_physics(m):
+        return m.group(0).replace(m.group(1), str(STATIC_DIR / lab / physics)) if m.group(1) == f'./{physics}' else ''
+
+    head = re.sub(r"^import[^;]*?from '([^']+)';\n", keep_physics, head, flags=re.M | re.S)
+    return head + f"""
+const out = {{}};
+for (const [key, preset] of Object.entries(PRESETS)) out[key] = {compute}(preset.params).telemetry;
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.parametrize('lab', sorted(PRESET_REGIMES))
+def test_every_preset_shows_the_regime_of_its_label(lab):
+    """Each preset of each lab, evaluated by the lab's own physics module, is in the regime its label
+    claims (stable/unstable, trapped/lost, levitated, E_N > 0, Mathieu q)."""
+    telemetry = _node(_presets_script(lab))
+    assert set(telemetry) == set(PRESET_REGIMES[lab]), 'a preset was added or removed: state its regime here'
+    wrong = [key for key, holds in PRESET_REGIMES[lab].items() if not holds(telemetry[key])]
+    assert not wrong, {key: telemetry[key] for key in wrong}

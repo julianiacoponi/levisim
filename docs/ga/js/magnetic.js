@@ -6,7 +6,7 @@
   'use strict';
   var GA = window.GA, D = window.GA_MORE && window.GA_MORE.magnetic, canvas = document.getElementById('magnetic-canvas');
   if (!canvas || !D) return;
-  var MU0 = 4e-7 * Math.PI, G0 = 9.80665, W = 101, H = 127, N = W * H, raster = new GA.Raster(W, H), flow = new GA.Flow(240, 9);
+  var MU0 = 1.25663706127e-6, G0 = 9.80665, W = 101, H = 127, N = W * H, raster = new GA.Raster(W, H), flow = new GA.Flow(240, 9);
   var state = { logb: Math.log(380) / Math.LN10, material: 'graphite', logr: 0 };
   var field = { W: W, H: H, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, clock = 0;
 

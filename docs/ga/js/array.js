@@ -18,7 +18,8 @@
   // Complex numbers are [re, im]. All rates are ω/2π in kHz; only the thermal occupancy needs SI.
   function cmul(a, b) { return [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]; }
   function cinv(a) { var d = a[0] * a[0] + a[1] * a[1]; return [a[0] / d, -a[1] / d]; }
-  var G_C = D.g_kHz, DELTA = D.delta_kHz, KAPPA = D.kappa_kHz, GAMMA = D.gamma_kHz, HBAR_KHZ_OVER_KBT = 1.054571817e-34 * TWO_PI * 1e3 / (1.380649e-23 * D.temperature_K);
+  var G_C = D.g_kHz, DELTA = D.delta_kHz, KAPPA = D.kappa_kHz, GAMMA = D.gamma_kHz, HBAR = 1.0545718176461565e-34, KB = 1.380649e-23;
+  var HBAR_KHZ_OVER_KBT = HBAR * TWO_PI * 1e3 / (KB * D.temperature_K);
   // the secular function 1 + c(λ) (q | K0(λ)⁻¹ q) and its derivative; its roots are the modes
   function secular(lam, Om) {
     var lk = [lam[0] + KAPPA / 2, lam[1]], lg = [lam[0] + GAMMA / 2, lam[1]], den = cmul(lk, lk); den[0] += DELTA * DELTA;

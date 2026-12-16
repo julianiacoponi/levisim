@@ -477,7 +477,7 @@ def export_gravity():
     and values of the logarithmic negativity from the bivector route (and from levisim's MultiTrap)
     that the page's own closed form is checked against when it loads.
     """
-    from scipy.constants import c, e, epsilon_0, hbar, k as k_B
+    from levisim.core.constants import c, e, kB as k_B, ε0 as epsilon_0, ħ as hbar
     from levisim.core.logger import logger
     from levisim.core.units import mbar
     from levisim.ga import gravity_entanglement as ge

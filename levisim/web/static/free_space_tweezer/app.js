@@ -5,7 +5,9 @@
  */
 import {
   DEFAULT_TWEEZER_PARAMS,
+  KB,
   computeTweezerSpectraJS,
+  createFreeSpaceLiveTrace,
   createFreeSpaceTraceRecorder,
   estimateSpectralDensityJS,
   generateSyntheticEstimate,
@@ -62,14 +64,9 @@ let workspace = null;
 let lastSpectra = null;
 let liveTraceTimer = null;
 
-const liveTraceState = {
-  enabled: false,
-  len: 220,
-  t_ms: Array.from({ length: 220 }, (_, i) => (i * 0.05)),
-  x_nm: new Array(220).fill(0),
-  y_nm: new Array(220).fill(0),
-  x: 0, y: 0, vx: 0, vy: 0,
-};
+// the live trace: the recorder's exact stepper, a few hundred samples per update
+const LIVE_SAMPLES_PER_UPDATE = 200;
+const liveTraceState = createFreeSpaceLiveTrace();
 
 const sdeState = {
   duration_s: 0.10,
@@ -118,8 +115,7 @@ function bucketTrace(rec, count) {
 /** The vertical range of a recorded trace: four of its larger standard deviations either side. */
 function traceSigma_nm(rec) {
   const tr = rec.trap;
-  const kB = 1.380649e-23;
-  return Math.max(Math.sqrt((kB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((kB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+  return Math.max(Math.sqrt((KB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((KB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
 }
 
 /** The time-trace plot of the recording in progress: it fills out the whole duration as it grows. */
@@ -170,42 +166,6 @@ function recordedTracesPanel() {
       { ys: ys, label: 'y(t)', colorIndex: 1, lineWidth: 1.4 },
     ],
   };
-}
-
-function stepLiveTrace(spectra) {
-  if (!spectra || !spectra.telemetry) return;
-  const tel = spectra.telemetry;
-  const p = state.params;
-  // Physical thermal rms in nm
-  const kB = 1.380649e-23;
-  const m = (4 / 3) * Math.PI * Math.pow(p.radius_nm * 1e-9, 3) * 2200;
-  const wx = 2 * Math.PI * tel.fx_kHz * 1e3;
-  const wy = 2 * Math.PI * tel.fy_kHz * 1e3;
-  const sigX_nm = Math.sqrt((kB * Math.max(1e-3, tel.T_eff_x_K)) / (m * wx * wx)) * 1e9;
-  const sigY_nm = Math.sqrt((kB * Math.max(1e-3, tel.T_eff_y_K)) / (m * wy * wy)) * 1e9;
-  const gTotX = Math.max(20, 2 * Math.PI * (p.gamma_fbx_kHz * 1e3 + tel.gamma_th_Hz));
-  const gTotY = Math.max(20, 2 * Math.PI * (p.gamma_fby_kHz * 1e3 + tel.gamma_th_Hz));
-  const dtVis = 2.0e-6;
-  const psi = (p.psi_deg * Math.PI) / 180;
-  const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-9, Math.random()))) * Math.cos(2 * Math.PI * Math.random());
-
-  for (let k = 0; k < 6; k++) {
-    const nd = randn();
-    const dampX = Math.exp(-gTotX * dtVis * 0.5);
-    const dampY = Math.exp(-gTotY * dtVis * 0.5);
-    const kickX = sigX_nm * wx * Math.sqrt(Math.max(0, 1 - dampX * dampX));
-    const kickY = sigY_nm * wy * Math.sqrt(Math.max(0, 1 - dampY * dampY));
-    liveTraceState.vx = liveTraceState.vx * dampX - wx * wx * liveTraceState.x * dtVis
-      + kickX * (randn() + p.beta * Math.cos(psi) * nd) / Math.sqrt(1 + p.beta * p.beta);
-    liveTraceState.vy = liveTraceState.vy * dampY - wy * wy * liveTraceState.y * dtVis
-      + kickY * (randn() + p.beta * Math.sin(psi) * nd) / Math.sqrt(1 + p.beta * p.beta);
-    liveTraceState.x += liveTraceState.vx * dtVis;
-    liveTraceState.y += liveTraceState.vy * dtVis;
-    liveTraceState.x_nm.shift();
-    liveTraceState.x_nm.push(liveTraceState.x);
-    liveTraceState.y_nm.shift();
-    liveTraceState.y_nm.push(liveTraceState.y);
-  }
 }
 
 function recomputeRecordedEstimate() {
@@ -454,7 +414,6 @@ function syncSlidersFromState() {
 function syncTraceTimer() {
   if (!workspace) return;
   const active = workspace.isPanelVisible('traces');
-  liveTraceState.enabled = active;
   const btnTraces = document.getElementById('btn-traces');
   if (btnTraces) {
     const onTab = workspace.activePanelIds().includes('traces');
@@ -464,7 +423,7 @@ function syncTraceTimer() {
   if (active && !liveTraceTimer) {
     liveTraceTimer = setInterval(() => {
       if (!lastSpectra || traceView.mode !== 'live') return;   // paused, recording or recorded: frozen
-      stepLiveTrace(lastSpectra);
+      liveTraceState.step(state.params, LIVE_SAMPLES_PER_UPDATE);
       const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
       renderMonitor(lastSpectra, simDots, { skipSpectrogramPush: true });
     }, 55);

@@ -47,20 +47,10 @@ def _run_js_magnetic(params: dict) -> dict:
 def _psd_close(js_res: dict, py_res: dict, key: str) -> bool:
     """
     Compares a PSD of the two engines point by point. The frequency grid has points on each line,
-    where a relative shift δ of the frequency changes the PSD by about 2 Q δ. Between scipy versions
-    μ0 moves by up to 1.1e-9 (CODATA 2018 against 2022), so within 5 Hz of a line (Q up to a few
-    thousand with the displayed linewidth) the tolerance is 1e-5; elsewhere it is 1e-7.
+    where a relative shift δ of the frequency changes the PSD by about 2 Q δ; with the same
+    constants in both engines the frequencies agree to ~1e-16, so the PSDs agree to ~1e-12.
     """
-    f = np.asarray(py_res['f_Hz'])
-    tel = py_res['telemetry']
-    lines = [tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']]
-    near = np.zeros(f.shape, dtype=bool)
-    for line in lines:
-        near |= np.abs(f - line) < 5.0
-    js = np.asarray(js_res[key])
-    py = np.asarray(py_res[key])
-    return bool(np.allclose(js[~near], py[~near], rtol=1e-7, atol=1e-30)
-                and np.allclose(js[near], py[near], rtol=1e-5, atol=1e-30))
+    return bool(np.allclose(js_res[key], py_res[key], rtol=1e-10, atol=1e-30))
 
 
 @pytest.mark.parametrize(
@@ -84,23 +74,23 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     js_res = _run_js_magnetic(params)
 
     assert js_res['telemetry']['is_levitated'] == py_res['telemetry']['is_levitated']
-    # rtol=1e-7 accommodates the ~5.5e-10..1.1e-9 CODATA 2018 vs 2022 μ0 shift across scipy 1.13–1.17
-    assert js_res['telemetry']['fx_Hz'] == pytest.approx(py_res['telemetry']['fx_Hz'], rel=1e-7)
-    assert js_res['telemetry']['fy_Hz'] == pytest.approx(py_res['telemetry']['fy_Hz'], rel=1e-7)
-    assert js_res['telemetry']['fz_Hz'] == pytest.approx(py_res['telemetry']['fz_Hz'], rel=1e-7)
-    assert js_res['telemetry']['levitation_margin'] == pytest.approx(py_res['telemetry']['levitation_margin'], rel=1e-7)
-    assert js_res['telemetry']['B_eq_T'] == pytest.approx(py_res['telemetry']['B_eq_T'], rel=1e-7, abs=1e-15)
+    # both engines use the CODATA 2022 μ0 of levisim.core.constants
+    assert js_res['telemetry']['fx_Hz'] == pytest.approx(py_res['telemetry']['fx_Hz'], rel=1e-12)
+    assert js_res['telemetry']['fy_Hz'] == pytest.approx(py_res['telemetry']['fy_Hz'], rel=1e-12)
+    assert js_res['telemetry']['fz_Hz'] == pytest.approx(py_res['telemetry']['fz_Hz'], rel=1e-12)
+    assert js_res['telemetry']['levitation_margin'] == pytest.approx(py_res['telemetry']['levitation_margin'], rel=1e-12)
+    assert js_res['telemetry']['B_eq_T'] == pytest.approx(py_res['telemetry']['B_eq_T'], rel=1e-12, abs=1e-15)
     assert len(js_res['f_Hz']) == len(py_res['f_Hz'])
     assert np.allclose(js_res['f_Hz'], py_res['f_Hz'], rtol=1e-9)
     assert _psd_close(js_res, py_res, 'Szz')
-    assert np.allclose(js_res['potential']['B_T'], py_res['potential']['B_T'], rtol=1e-7, atol=1e-12)
-    assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-7)
+    assert np.allclose(js_res['potential']['B_T'], py_res['potential']['B_T'], rtol=1e-12, atol=1e-15)
+    assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-12)
     # rel=1e-6 accounts for magnetic_trap_report._ray_depth's 400-point trapezoid O(h^2) ~ 1.8e-7 vs exact U(r)
     assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-6, abs=1e-12)
     assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12)
     assert _psd_close(js_res, py_res, 'Sxx')
     assert _psd_close(js_res, py_res, 'Syy')
-    assert np.allclose(js_res['potential']['U_K'], py_res['potential']['U_K'], rtol=1e-7, atol=1e-3)
+    assert np.allclose(js_res['potential']['U_K'], py_res['potential']['U_K'], rtol=1e-10, atol=1e-3)
 
 
 def test_magnetic_dispatch_routes():
@@ -233,3 +223,17 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     floor = 1e-24
     # At the peak (same 0.05 Hz display width), peak height scales by 10x with unclamped Sth (not 1x!)
     assert (max(p_hi['Syy']) - floor) / (max(p_lo['Syy']) - floor) == pytest.approx(10.0, rel=1e-3)
+
+
+def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
+    """The server takes the gas damping and the force noise from Trap (and EddyCurrentDamping) rather
+    than from a copy of their formulas, so that JS-vs-server parity tests the library."""
+    from levisim.physics.trap import Trap
+
+    params = {'material': 'silica', 'b_grad_T_m': 1450.0, 'gap_mm': 0.6, 'radius_um': 3.0, 'num_points': 64}
+    base = compute_magnetic_spectra(params)
+    monkeypatch.setattr(Trap, 'Γth', property(lambda self: 2.0 * base['telemetry']['gamma_gas_Hz'] * 2 * np.pi))
+    monkeypatch.setattr(Trap, 'Sth', property(lambda self: 0.0))
+    res = compute_magnetic_spectra(params)
+    assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(2.0 * base['telemetry']['gamma_gas_Hz'], rel=1e-12)
+    assert max(res['Szz']) == pytest.approx(1e-24)   # no force noise left: only the display floor

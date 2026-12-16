@@ -93,7 +93,7 @@ RK4/Heun and multi-particle cavity QLT spectra.
 | `src/rng.f90` | Re-entrant `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG |
 | `src/free_space.f90` | 3D Gaussian/harmonic tweezer drift, Kasdin RK4, Heun, and symplectic BAOAB integrators |
 | `src/cavity_spectra.f90` | Arbitrary-dimension cavity LAM, Numerical Hybridisation, and `ZGEEV` eigenvalues |
-| `src/cavity_presets.f90` | `pairs`/`equal`/`random` 8×2 combs and physical coherent-scattering builder |
+| `src/cavity_presets.f90` | `pairs`/`equal`/`random` 8×2 combs (physical systems are built in Python by `MultiTrap`) |
 | `src/c_api.f90` | Standard Fortran 2003 `iso_c_binding` C ABI for zero-copy NumPy arrays |
 | `src/cli.f90` | Unified command-line executable (`levisim-fortran`) |
 | `python/levisim_fortran.py` | Thin Python `ctypes` wrapper around `liblevisim_fortran.{dylib,so}` |

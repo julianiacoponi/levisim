@@ -11,7 +11,7 @@ module levisim_constants
     complex(dp), parameter :: c_zero = cmplx(0.0_dp, 0.0_dp, kind=dp)
     complex(dp), parameter :: c_one  = cmplx(1.0_dp, 0.0_dp, kind=dp)
 
-    ! SI physical constants (CODATA / scipy.constants)
+    ! SI physical constants (CODATA 2022, the digits of levisim.core.constants)
     real(dp), parameter :: hbar    = 1.0545718176461565e-34_dp   !< Reduced Planck constant [J*s]
     real(dp), parameter :: c_light = 299792458.0_dp              !< Speed of light [m/s]
     real(dp), parameter :: kB      = 1.380649e-23_dp             !< Boltzmann constant [J/K]
