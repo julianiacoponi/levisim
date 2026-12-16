@@ -219,6 +219,26 @@ def test_fresh_import_is_polite_no_handler0_removal_no_auto_file(tmp_path):
     assert not (tmp_path / 'levisim.jsonl').exists()
 
 
+def test_set_console_level_replaces_loguru_default_handler(tmp_path):
+    """After set_console_level('ERROR'), building a MultiTrap prints nothing: loguru's default DEBUG
+    handler 0 is removed, as configure_logging does (#172)"""
+    repo_root = str(Path(__file__).resolve().parents[1])
+    env = {k: v for k, v in os.environ.items() if not k.startswith('LEVISIM_')}
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (repo_root, env.get('PYTHONPATH')) if p)
+    env['LEVISIM_LOG_DIR'] = str(tmp_path)
+    script = (
+        'import warnings\n'
+        'warnings.simplefilter("ignore")\n'  # LevisimWarnings are not log records
+        'from levisim.core.logger import set_console_level\n'
+        'set_console_level("ERROR")\n'
+        'from levisim.multiphysics.multitrap import MultiTrap\n'
+        'MultiTrap(num_traps=2, Cartesian_axes_per_trap=2)\n'
+    )
+    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=120, env=env)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert result.stderr == ''
+
+
 def test_fresh_import_honors_levisim_log_level_env(tmp_path):
     repo_root = str(Path(__file__).resolve().parents[1])
     env = {k: v for k, v in os.environ.items() if not k.startswith('LEVISIM_')}

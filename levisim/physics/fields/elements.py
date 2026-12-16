@@ -192,6 +192,7 @@ class PhotonRecoil(ForceElement):
     """
 
     simulation_group = 'recoil'
+    _state_children = ('tweezer',)
 
     def __init__(self, tweezer):
         self.tweezer = tweezer

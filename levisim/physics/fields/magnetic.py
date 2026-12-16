@@ -106,6 +106,7 @@ class MagneticTrap(ForceElement):
 
     is_conservative = True
     orientation_dependent_force = True
+    _state_children = ('source',)
 
     def __init__(self, source, shape_correction=True, demagnetising_factors=None):
         if not isinstance(source, MagneticFieldSource):
@@ -316,6 +317,7 @@ class EddyCurrentDamping(ForceElement):
 
     simulation_group = 'damping'
     noise_in_simulation = True
+    _state_children = ('source',)
 
     def __init__(self, source, position=(0.0, 0.0, 0.0), conductivity=None, temperature=300.0):
         if not isinstance(source, MagneticFieldSource):

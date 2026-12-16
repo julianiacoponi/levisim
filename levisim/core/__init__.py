@@ -66,6 +66,7 @@ __all__ = [
     'kHz',
     'kiloHz',
     'LATEX_FIG_WIDTH',
+    'LevisimWarning',
     'light_blue',
     'light_purple',
     'lime_16',
@@ -145,6 +146,7 @@ from levisim.core.logger import *
 from levisim.core.plotting import *
 from levisim.core.units import *
 from levisim.core.utils import *
+from levisim.core.warnings import *
 
 
 def __getattr__(name):

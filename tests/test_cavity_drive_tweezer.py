@@ -11,21 +11,12 @@ from copy import copy
 import numpy as np
 import pytest
 
-from levisim.core.logger import logger
 from levisim.core.units import degrees, kHz, mW, nm, μm, mbar
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
-
-
-@pytest.fixture
-def warnings_logged():
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    yield captured
-    logger.remove(handler_id)
 
 
 TWEEZER_1064 = Tweezer(Power=250*mW, λ=1064*nm, wx0=0.8*μm, wy0=0.8*μm, θ=45*degrees)
@@ -87,16 +78,16 @@ def test_the_phase_is_the_trapping_tweezers_φ():
     assert np.angle(G_x2 / G_x1) == pytest.approx(172*degrees, abs=1e-12)
 
 
-def test_cavity_follows_the_drive_wavelength_without_a_warning(warnings_logged):
+def test_cavity_follows_the_drive_wavelength_without_a_warning(levisim_warnings):
     mtrap = pair()
     assert mtrap.cavity.ωtw == TWEEZER_1064.ω
-    assert not [message for message in warnings_logged if 'wavelength' in message]
+    assert not [message for message in levisim_warnings if 'wavelength' in message]
 
 
-def test_a_976_nm_tweezer_without_a_drive_tweezer_warns(warnings_logged):
+def test_a_976_nm_tweezer_without_a_drive_tweezer_warns(levisim_warnings):
     mtrap = pair(drive=False)
     assert mtrap.cavity.ωtw == TWEEZER_1064.ω
-    assert any('different wavelengths' in message for message in warnings_logged)
+    assert any('different wavelengths' in message for message in levisim_warnings)
     # and couples with the 976 nm wavenumber and its own (wrong, for this experiment) field
     assert abs(mtrap.dimensions['x2'].g) > abs(pair().dimensions['x2'].g)
 
@@ -147,15 +138,6 @@ def test_dark_mode_at_the_bare_crossing_for_any_ζ(ζ):
 # --------------------------------------------------------------------------------------------------
 # Cavity drive frequency follows physical tweezers (folded from test_cavity_drive_frequency.py)
 # --------------------------------------------------------------------------------------------------
-@pytest.fixture
-def _drive_freq_warnings():
-    from levisim.core.logger import logger
-    captured = []
-    handler_id = logger.add(lambda message: captured.append(message.record['message']), level='WARNING', format='{message}')
-    yield captured
-    logger.remove(handler_id)
-
-
 def test_default_physical_system_still_uses_1064_nm_exactly():
     from levisim.physics.cavity import Cavity
     mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2)
@@ -163,13 +145,13 @@ def test_default_physical_system_still_uses_1064_nm_exactly():
     assert mtrap.cavity.E0 == Cavity().E0
 
 
-def test_1550_nm_tweezers_set_the_cavity_frequency(_drive_freq_warnings):
+def test_1550_nm_tweezers_set_the_cavity_frequency(levisim_warnings):
     tweezers = [Tweezer(λ=1550*nm, θ=45*degrees), Tweezer(λ=1550*nm, θ=45*degrees, φ=30*degrees)]
     mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, tweezers=tweezers)
     assert mtrap.cavity.ωtw == tweezers[0].ω
     at_1064 = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, tweezers=tweezers, cavity_kwargs={'ωtw': Tweezer().ω})
     assert at_1064.cavity.ωtw == Tweezer().ω
-    assert any('differs from every tweezer frequency' in message for message in _drive_freq_warnings)
+    assert any('differs from every tweezer frequency' in message for message in levisim_warnings)
     ratio = np.sqrt(mtrap.cavity.ω / at_1064.cavity.ω)
     assert ratio == pytest.approx(np.sqrt(1064 / 1550), rel=1e-8)
     assert mtrap.cavity.E0 / at_1064.cavity.E0 == pytest.approx(ratio, rel=1e-12)
@@ -177,18 +159,18 @@ def test_1550_nm_tweezers_set_the_cavity_frequency(_drive_freq_warnings):
         assert mtrap.dimensions[label].g / at_1064.dimensions[label].g == pytest.approx(ratio, rel=1e-12)
 
 
-def test_explicit_matching_ωtw_gives_no_warning(_drive_freq_warnings):
+def test_explicit_matching_ωtw_gives_no_warning(levisim_warnings):
     tweezers = [Tweezer(λ=1550*nm, θ=45*degrees)]
     mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, tweezers=tweezers, cavity_kwargs={'ωtw': tweezers[0].ω},
                       dropped_axis_warning=False)
     assert mtrap.cavity.ωtw == tweezers[0].ω
-    assert not _drive_freq_warnings
+    assert not levisim_warnings
 
 
-def test_mixed_tweezer_wavelengths_warn(_drive_freq_warnings):
+def test_mixed_tweezer_wavelengths_warn(levisim_warnings):
     mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=1, tweezers=[Tweezer(), Tweezer(λ=1550*nm)])
     assert mtrap.cavity.ωtw == Tweezer().ω
-    assert any('different wavelengths' in message for message in _drive_freq_warnings)
+    assert any('different wavelengths' in message for message in levisim_warnings)
 
 
 def test_toy_parameters_keep_the_cavity_kwargs():

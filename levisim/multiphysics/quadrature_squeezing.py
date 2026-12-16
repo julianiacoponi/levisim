@@ -47,10 +47,12 @@ References
 - A. Deplano et al., *Nat. Commun.* **16**, 4215 (2025)
 - A. Pontin, A. Deplano, F. Marino & F. Marin, *Phys. Rev. A* **114**, 053704 (2026)
 """
+import warnings
+
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
-from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import (
     quadrature_diffusion_matrix,
     quadrature_drift_matrix,
@@ -128,11 +130,11 @@ def steady_state_covariance_with_noise(mtrap, noise='levisim'):
         from levisim.analysis.gaussian_states import symplectic_eigenvalues
         ν_min = float(symplectic_eigenvalues(V).min())
         if ν_min < 1.0 - 1e-9:
-            logger.warning(
+            warnings.warn(
                 "steady_state_covariance_with_noise(..., noise='force'): white Brownian force noise "
-                "violates complete positivity in this low-Q/low-n coupled regime (ν_min = {:.6f} < 1); "
+                f"violates complete positivity in this low-Q/low-n coupled regime (ν_min = {ν_min:.6f} < 1); "
                 "use noise='levisim' for a completely positive quantum bath.",
-                ν_min,
+                LevisimWarning, stacklevel=2,
             )
     return V
 

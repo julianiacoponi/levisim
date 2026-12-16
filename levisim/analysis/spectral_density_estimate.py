@@ -10,6 +10,8 @@ References:
     - Gosling et al., *Phys. Rev. Research* **6**, 013129 (2024) (directional cross-spectra)
 """
 
+import warnings
+
 import numpy as np
 
 from scipy.optimize import curve_fit
@@ -21,6 +23,7 @@ from levisim.core.units import (
     Hz, kHz,
 )
 from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 
 
 class SpectralDensityEstimate:
@@ -580,10 +583,10 @@ class SpectralDensityEstimate:
         try:
             return max(np.diff(self.freq_range[self.Γ_indices])) * Hz
         except ValueError:
-            logger.warning(
+            warnings.warn(
                 'Linewidth estimate failed: no pair of points found around the half maximum'
-                ' (len(Γ_indices) = {}), so returning None',
-                len(self.Γ_indices),
+                f' (len(Γ_indices) = {len(self.Γ_indices)}), so returning None',
+                LevisimWarning, stacklevel=2,
             )
             return None
 
