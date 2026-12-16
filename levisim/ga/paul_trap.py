@@ -72,12 +72,13 @@ def monodromy(a, q):
 def is_stable(a, q, first_region=True):
     """
     Bounded motion in the first stability region (default, matching `mathieu_first_region_stable`:
-    abs(tr M) < 2 with zero interior nodes of y_2 on (0, π)). Set ``first_region=False`` to test
-    boundedness in any stability region (including pure DC ``q == 0, a > 0``).
+    abs(tr M) < 2 with zero interior nodes of y_2 on (0, π)). For pure DC ``q == 0`` (no RF
+    parametric drive), any ``a > 0`` is stable. Set ``first_region=False`` to test boundedness in
+    any stability region.
     """
     a, q = float(a), float(q)
     if q == 0.0:
-        return bool(0.0 < a < 1.0) if first_region else bool(a > 0.0)
+        return bool(a > 0.0)
     solution = _monodromy_solution(a, q)
     x1, _, _, v2 = solution.y[:, -1]
     if abs(x1 + v2) >= 2.0:
@@ -97,8 +98,6 @@ def characteristic_exponent(a, q, first_region=True):
     """
     a, q = float(a), float(q)
     if q == 0.0:
-        if first_region:
-            return float(np.sqrt(a)) if 0.0 < a < 1.0 else float('nan')
         return float(np.sqrt(a)) if a > 0.0 else float('nan')
     solution = _monodromy_solution(a, q)
     x1, _, _, v2 = solution.y[:, -1]

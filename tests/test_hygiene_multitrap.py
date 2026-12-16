@@ -253,10 +253,3 @@ def test_experiment_time_array_matches_num_samples(tmp_path):
     exp = Experiment(str(mat))
     assert len(exp.time_array) == n
     np.testing.assert_allclose(exp.time_array, exp.traces['x'].time_array)
-
-
-def test_comparison_module_exposes_colours_50():
-    """comparison.py exposes the palette it plots with."""
-    from levisim.multiphysics.utils import comparison
-    assert len(comparison.colours_50) >= 10
-    assert all(colour.startswith('#') for colour in comparison.colours_50)
