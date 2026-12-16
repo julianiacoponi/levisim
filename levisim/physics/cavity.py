@@ -38,6 +38,23 @@ class Cavity:
     _ALLOWED_KWARGS = frozenset({
         'L', 'w', 'Finesse', 'Δ', 'κ', 'κ_ports', 'κ_loss', 'detected_port', 'ωtw', 'θhom', 'Ωhet',
     })
+    # settings of the detection only, read when a spectrum is calculated: the only inputs that may
+    # change once a MultiTrap has been built from this cavity (the others are in its drift matrix)
+    DETECTION_SETTINGS = frozenset({'θhom', 'Ωhet', 'detected_port'})
+
+    def __setattr__(self, name, value):
+        owner = self.__dict__.get('_multitrap')
+        if owner is not None and name not in self.DETECTION_SETTINGS:
+            raise AttributeError(
+                f'cannot set Cavity.{name}: this is the cavity of {owner}, whose drift matrix was built from it,'
+                ' and a MultiTrap is immutable after construction (except ω_range and the detection settings'
+                ' θhom, Ωhet, detected_port); build a new MultiTrap with the new cavity_kwargs instead'
+            )
+        super().__setattr__(name, value)
+
+    def _belong_to(self, multitrap):
+        """Marks this cavity as the one `multitrap` was built from: only its DETECTION_SETTINGS can change"""
+        object.__setattr__(self, '_multitrap', repr(multitrap))
 
     def __init__(
         self,

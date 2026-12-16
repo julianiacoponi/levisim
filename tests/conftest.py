@@ -10,15 +10,18 @@ only visible by reading the printed output. Here they raise, as tests should.
 import importlib
 import os
 import sys
+import warnings
 
 # keep test runs out of the developer's log file and enable WARNING-level logging in-process
-# so tests attaching loguru sinks capture levisim warnings (fresh-subprocess tests clear LEVISIM_*)
+# (levisim's own warnings are LevisimWarnings, caught by the `levisim_warnings` fixture; fresh-subprocess
+# tests clear LEVISIM_*)
 os.environ.setdefault('LEVISIM_LOG_FILE', '0')
 os.environ.setdefault('LEVISIM_LOG_LEVEL', 'WARNING')
 
 import pytest  # noqa: E402
 from loguru import logger  # noqa: E402
 
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import (
     DEFAULT_cavity_kwargs,
@@ -49,6 +52,36 @@ def _preserve_loguru_handlers():
         logger_mod = sys.modules.get('levisim.core.logger')
         if logger_mod is not None:
             importlib.reload(logger_mod)
+
+
+class LevisimWarningMessages:
+    """The messages of the LevisimWarnings among caught warnings, read live (a list of str)"""
+
+    def __init__(self, caught):
+        self._caught = caught
+
+    def _messages(self):
+        return [str(w.message) for w in self._caught if issubclass(w.category, LevisimWarning)]
+
+    def __iter__(self):
+        return iter(self._messages())
+
+    def __len__(self):
+        return len(self._messages())
+
+    def __getitem__(self, index):
+        return self._messages()[index]
+
+    def __repr__(self):
+        return repr(self._messages())
+
+
+@pytest.fixture
+def levisim_warnings():
+    """The messages of every LevisimWarning issued while the test runs (each one, not once per place)"""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        yield LevisimWarningMessages(caught)
 
 
 def parse_system(system):
