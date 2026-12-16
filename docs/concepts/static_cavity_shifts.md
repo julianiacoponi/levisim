@@ -126,5 +126,5 @@ equilibrium, and librational dimensions are not supported. See
 Modeling fewer than three axes per particle off the node drops $z$, which couples both to the cavity
 phase quadrature ($g_z \propto \cos\Phi$) and to $x, y$ ($g_{xz}, g_{yz} \propto P_0\sin\Phi$) —
 and can alter linear stability (e.g. a 2-axis off-node model can appear stable while the full 3-axis
-model is unstable). `MultiTrap` inspects `dropped_axis_couplings` and logs a `WARNING` whenever an
+model is unstable). `MultiTrap` inspects `dropped_axis_couplings` and issues a `LevisimWarning` whenever an
 omitted axis couples above $10^{-3}\max|G|$; pass `dropped_axis_warning=False` to silence it.

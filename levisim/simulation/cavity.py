@@ -54,11 +54,13 @@ cross-check; it has time-step error in the fast cavity too).
 """
 
 import time
+import warnings
 
 import numpy as np
 from scipy.linalg import expm
 
 from levisim.core.logger import logger
+from levisim.core.warnings import LevisimWarning
 from levisim.core.units import ms, μs
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.simulation.backends import (
@@ -158,8 +160,10 @@ def _psd_square_root(Q):
     w, V = np.linalg.eigh((Q_scaled + Q_scaled.T) / 2)
     largest = max(np.abs(w).max(), 1e-300)
     if w.min() < -1e-9 * largest:
-        logger.warning('one-step noise covariance has a negative eigenvalue {:.3e} (largest {:.3e}, unit-diagonal scaling); clipped',
-                       w.min(), largest)
+        warnings.warn(
+            f'one-step noise covariance has a negative eigenvalue {w.min():.3e} (largest {largest:.3e},'
+            ' unit-diagonal scaling); clipped', LevisimWarning, stacklevel=2,
+        )
     return scale[:, None] * (V * np.sqrt(np.clip(w, 0, None)))
 
 
@@ -537,9 +541,9 @@ class CavitySimulation(StochasticSimulation):
         K, N = self.num_trajectories, self.num_samples
         growth = self.system.largest_growth_rate()
         if growth > 0:
-            logger.warning(
-                'Simulating a linearly unstable system (largest growth rate {:.4g} s⁻¹): amplitudes grow by e^{:.3g}'
-                ' over the run', growth, growth * self.time_length,
+            warnings.warn(
+                f'Simulating a linearly unstable system (largest growth rate {growth:.4g} s⁻¹): amplitudes grow by'
+                f' e^{growth * self.time_length:.3g} over the run', LevisimWarning, stacklevel=2,
             )
         logger.info(
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, exact linear model with {} records, seed={!r}',
@@ -657,7 +661,10 @@ class CavitySimulation(StochasticSimulation):
         K, N, M = self.num_trajectories, self.num_samples, self.substeps
         growth = self.system.largest_growth_rate()
         if growth > 0:
-            logger.warning('Simulating a linearly unstable system (largest growth rate {:.4g} s⁻¹ at the equilibrium)', growth)
+            warnings.warn(
+                f'Simulating a linearly unstable system (largest growth rate {growth:.4g} s⁻¹ at the equilibrium)',
+                LevisimWarning, stacklevel=2,
+            )
         logger.info(
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, nonlinear model ({}) with {} records, seed={!r}',
             N, self.Δt / μs, self.time_length / ms, K, self.RK_method, len(self.detection), self.seed,
@@ -733,7 +740,10 @@ class CavitySimulation(StochasticSimulation):
                 if take > 0:
                     U_buf[start + 1:start + 1 + take] = chunk_out[:take, :, idx]
             if not np.all(np.isfinite(u)):
-                logger.warning('The nonlinear simulation diverged (non-finite state) before sample {}', start + nn)
+                warnings.warn(
+                    f'The nonlinear simulation diverged (non-finite state) before sample {start + nn}',
+                    LevisimWarning, stacklevel=2,
+                )
         self.u_final = u
         if len(idx):
             U = np.transpose(states[:N][..., idx], (1, 0, 2)) if states is not None else np.transpose(U_buf, (1, 0, 2))
