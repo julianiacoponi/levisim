@@ -109,8 +109,11 @@ class KasdinRK4(Integrator):
     Accuracy note: despite having four stages, Kasdin's coefficient set is only 3rd-order
     deterministically (bᵀ A³ e ≈ 5.586e-5 ≠ 1/24), which introduces a spurious numerical damping
     Γ_num ≈ (1/12) Ω⁴ Δt³ on an oscillator of angular frequency Ω. In high vacuum where Γ ≲ Γ_num
-    this drains thermal energy and violates equipartition; use `BAOAB` ('baoab') or choose Δt small
-    enough that (1/12) Ω⁴ Δt³ ≪ Γ.
+    this drains thermal energy and violates equipartition: the stationary energy is
+    ≈ k_B T Γ / (Γ + Γ_num) (e.g. 0.03 k_B T along z of the default Trap at 1e-6 mbar and
+    Δt = 0.1 μs); use `BAOAB` ('baoab') or choose Δt small enough that (1/12) Ω⁴ Δt³ ≪ Γ.
+    `FreeSpaceSimulation` (and hence `MultiParticleFreeSpaceSimulation`) warns when Γ < 10 Γ_num on
+    any axis.
     """
     name = 'vector_4'
     num_stages = 4

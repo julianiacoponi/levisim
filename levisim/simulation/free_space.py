@@ -44,9 +44,11 @@ class FreeSpaceSimulation(StochasticSimulation):
         X0 [zeros]: initial [x, y, z, px, py, pz]
         (photon recoil is switched on with Trap(photon_recoil=True), see Trap.F_scattering)
         RK_method ['vector_4']: 'baoab' (symplectic Langevin splitting, Leimkuhler and Matthews
-            (2015), Ch. 7 §7.3; exact equipartition and energy conservation in high vacuum),
+            (2015), Ch. 7 §7.3; exact ⟨x²⟩ equipartition and no energy drift in high vacuum),
             'vector_4' (Kasdin 4-stage stochastic RK, 3rd-order deterministic), or 'vector_2'
-            (improved Euler / Heun)
+            (improved Euler / Heun). 'vector_4' damps each axis numerically at Γ_num ≈ Ω⁴Δt³/12,
+            which dominates gas damping in high vacuum (≈ 0.2 s⁻¹ along z of the default Trap at
+            Δt = 0.1 μs); a UserWarning is issued when Γ < 10 Γ_num on any axis
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         gravity [False]: add the bead's weight m·g along gravity_direction [(-1, 0, 0), i.e. -x];
@@ -102,9 +104,12 @@ class FreeSpaceSimulation(StochasticSimulation):
         """
         Warns if Δt is longer than an element's max_time_step (a PaulTrap's 1/(20 f_rf)): the
         integrators evaluate an explicitly time-dependent force at their stage times, which is accurate
-        only when Δt resolves the drive
+        only when Δt resolves the drive. For a harmonic trap it also warns when Heun ('vector_2') is
+        linearly unstable (Γ < Ω⁴Δt³/4) or when Kasdin's numerical damping ('vector_4',
+        Γ_num ≈ Ω⁴Δt³/12) is not small against the physical damping (Γ < 10 Γ_num) on any axis
         """
-        heun = getattr(self.RK_method, 'name', self.RK_method) == 'vector_2'
+        method = getattr(self.RK_method, 'name', self.RK_method)
+        heun = method == 'vector_2'
         for element in self.trap.fields:
             Δt_max = element.max_time_step(self.trap.bead)
             if Δt_max is None:
@@ -124,21 +129,39 @@ class FreeSpaceSimulation(StochasticSimulation):
                     UserWarning,
                     stacklevel=4,
                 )
-        if heun and (self.trap.override_Ω_dict or self.trap.has_optical_field):
+        if method in ('vector_2', 'vector_4') and (self.trap.override_Ω_dict or self.trap.has_optical_field):
             Ωj = self.trap.Ωj
             Γj = {'x': self.trap.Γx, 'y': self.trap.Γy, 'z': self.trap.Γz}
-            unstable = [
-                axis for axis in 'xyz'
-                if Ωj[axis] > 0 and Γj[axis] < 0.25 * (Ωj[axis] ** 4) * (self.Δt ** 3)
-            ]
-            if unstable:
-                warnings.warn(
-                    f"FreeSpaceSimulation: RK_method='vector_2' (Heun) is linearly unstable on axis "
-                    f"{', '.join(unstable)} (Γ < (1/4) Ω⁴ Δt³ at Δt = {self.Δt:.4g} s); use "
-                    f"RK_method='baoab' or a smaller Δt",
-                    UserWarning,
-                    stacklevel=4,
-                )
+            if heun:
+                unstable = [
+                    axis for axis in 'xyz'
+                    if Ωj[axis] > 0 and Γj[axis] < 0.25 * (Ωj[axis] ** 4) * (self.Δt ** 3)
+                ]
+                if unstable:
+                    warnings.warn(
+                        f"FreeSpaceSimulation: RK_method='vector_2' (Heun) is linearly unstable on axis "
+                        f"{', '.join(unstable)} (Γ < (1/4) Ω⁴ Δt³ at Δt = {self.Δt:.4g} s); use "
+                        f"RK_method='baoab' or a smaller Δt",
+                        UserWarning,
+                        stacklevel=4,
+                    )
+            else:
+                # Kasdin's scheme damps an oscillator numerically at Γ_num ≈ Ω⁴ Δt³ / 12 (see
+                # KasdinRK4), so the stationary energy is ≈ kT Γ / (Γ + Γ_num)
+                Γ_num = {axis: Ωj[axis] ** 4 * self.Δt ** 3 / 12 for axis in 'xyz'}
+                drained = [axis for axis in 'xyz' if Ωj[axis] > 0 and Γj[axis] < 10 * Γ_num[axis]]
+                if drained:
+                    details = ', '.join(
+                        f'{axis}: Γ = {Γj[axis]:.3g} s⁻¹, Γ_num = {Γ_num[axis]:.3g} s⁻¹' for axis in drained
+                    )
+                    warnings.warn(
+                        f"FreeSpaceSimulation: RK_method='vector_4' (Kasdin) adds a numerical damping "
+                        f'Γ_num ≈ Ω⁴ Δt³ / 12 not small against the physical damping Γ at Δt = {self.Δt:.4g} s '
+                        f'({details}): the stationary energy is ≈ kT Γ / (Γ + Γ_num), below equipartition; '
+                        f"use RK_method='baoab' or a smaller Δt",
+                        UserWarning,
+                        stacklevel=4,
+                    )
 
     # ------------------------------------------------------------------------------------------
     # system hooks of StochasticSimulation
