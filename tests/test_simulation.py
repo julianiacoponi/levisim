@@ -322,3 +322,103 @@ def test_kasdin_debug_empty_noise_and_heun_instability_warning():
             trap=Trap(gas=Gas(P=1e-6 * mbar), β=0.0),
             num_samples=50, Δt=0.2 * μs, RK_method='vector_2', seed=1,
         )
+
+
+# ------------------------------------------------------------------------------------------
+# correlated noise in BAOAB's exact Ornstein-Uhlenbeck step, and exact stationary covariances
+# ------------------------------------------------------------------------------------------
+def test_ou_coefficients_keep_si_sized_correlated_noise():
+    """L_OU reproduces the off-diagonal of Σ_OU for SI-sized (~1e-45) correlated momentum noise"""
+    from levisim.simulation.integrators import _ou_coefficients
+
+    trap = Trap(β=np.sqrt(2), ψ=np.pi/4)
+    ψ = trap.ψ
+    γ = np.array([trap.Γx, trap.Γy, trap.Γz])
+    G_p = np.array([[1.0, 0, 0, np.cos(ψ)], [0, 1.0, 0, np.sin(ψ)], [0, 0, 1.0, 0]])
+    S = np.array([trap.Sth, trap.Sth, trap.Sth, trap.Sdir])
+    c_ou, L_ou = _ou_coefficients(γ, G_p, S, Δt)
+    φ = -np.expm1(-(γ[:, None] + γ[None, :]) * Δt) / (γ[:, None] + γ[None, :])
+    Σ_OU = (G_p * S) @ G_p.T * φ
+    assert Σ_OU[0, 0] < 1e-40  # SI-sized: an absolute tolerance would see it as zero
+    np.testing.assert_allclose(c_ou, np.exp(-γ * Δt), rtol=1e-15)
+    np.testing.assert_allclose(L_ou @ L_ou.T, Σ_OU, rtol=0, atol=1e-12 * Σ_OU.max())
+    assert (L_ou @ L_ou.T)[0, 1] == pytest.approx(trap.Sdir * np.cos(ψ) * np.sin(ψ) * φ[0, 1], rel=1e-10)
+
+
+def test_baoab_reproduces_directional_noise_correlation():
+    """
+    With Ωx = Ωy and Γx = Γy, x and y filter their forces identically, so corr(x, y) is the force
+    correlation β² cosψ sinψ / √((1 + β² cos²ψ)(1 + β² sin²ψ)) = 1/2 for β = √2, ψ = 45°
+    """
+    Ω = 150*kHz
+    trap = Trap(β=np.sqrt(2), ψ=np.pi/4, override_Ω_dict={'x': Ω, 'y': Ω, 'z': 40*kHz}, **COLD)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=Δt, RK_method='baoab', seed=1)
+    β2, c, s = trap.β**2, np.cos(trap.ψ), np.sin(trap.ψ)
+    expected = β2 * c * s / np.sqrt((1 + β2 * c**2) * (1 + β2 * s**2))
+    # σ ≈ 0.026 from 20 seeds of this run (the mean over 5 runs of 2e6 steps is 0.5007 ± 0.0014)
+    assert np.corrcoef(sim.x.values, sim.y.values)[0, 1] == pytest.approx(expected, abs=3 * 0.026)
+
+
+def _stationary_covariance(integrator, Γ, Δt, Ω=2*np.pi, m=1.0, kT=1.0):
+    """
+    Exact stationary covariance of (x, p) for an integrator on a damped harmonic oscillator: the
+    one-step map is X → M X + B ξ (M from zero-noise steps of the basis states, B from steps of
+    the zero state with unit stage normals), so V solves the discrete Lyapunov equation
+    V = M V Mᵀ + B Bᵀ. Returns (V, spectral radius of M).
+    """
+    from scipy.linalg import solve_discrete_lyapunov
+
+    def drift(t, X):
+        return np.array([X[1] / m, -m * Ω**2 * X[0] - Γ * X[1]])
+
+    G, S = np.array([[0.0], [1.0]]), np.array([2 * m * Γ * kT])
+
+    def step(X0, normals):
+        def chunks(num_steps, num_stages, num_noises):
+            yield 0, normals.reshape(1, num_stages, num_noises)
+        return integrator.integrate(drift, G, S, X0, np.array([0.0]), Δt, chunks)[1]
+
+    n = integrator.num_stages
+    M = np.column_stack([step(e, np.zeros(n)) for e in np.eye(2)])
+    B = np.column_stack([step(np.zeros(2), e) for e in np.eye(n)])
+    return solve_discrete_lyapunov(M, B @ B.T), np.abs(np.linalg.eigvals(M)).max()
+
+
+@pytest.mark.parametrize('ΩΔt', [0.01, 0.05, 0.1, 0.3])
+@pytest.mark.parametrize('Γ_over_Ω', [0.08, 1.6e-4])
+def test_exact_stationary_variances_of_the_integrators(ΩΔt, Γ_over_Ω):
+    """
+    BAOAB: ⟨x²⟩ = kT/(mΩ²) exactly and ⟨p²⟩ = m kT [1 - (ΩΔt)²/4]; Kasdin: energy
+    ≈ kT Γ/(Γ + Γ_num), Γ_num = Ω⁴Δt³/12; Heun: unstable exactly when Γ < Ω⁴Δt³/4
+    """
+    from levisim.simulation.integrators import BAOAB, Heun, KasdinRK4
+
+    Ω = 2 * np.pi
+    Γ, Δt_ = Γ_over_Ω * Ω, ΩΔt / Ω
+
+    V, _ = _stationary_covariance(BAOAB(), Γ, Δt_)
+    assert V[0, 0] * Ω**2 == pytest.approx(1.0, rel=1e-9)
+    assert V[1, 1] == pytest.approx(1 - ΩΔt**2 / 4, rel=1e-9)
+
+    V, _ = _stationary_covariance(KasdinRK4(), Γ, Δt_)
+    Γ_num = Ω**4 * Δt_**3 / 12
+    assert V[0, 0] * Ω**2 == pytest.approx(Γ / (Γ + Γ_num), rel=0.05)
+
+    _, ρ = _stationary_covariance(Heun(), Γ, Δt_)
+    assert (ρ > 1) == (Γ < Ω**4 * Δt_**3 / 4)
+
+
+def test_kasdin_numerical_damping_warning():
+    """'vector_4' warns when Γ < 10 Ω⁴Δt³/12 on an axis (z of the default Trap at 1e-6 mbar)"""
+    import warnings
+
+    from levisim.core.units import mbar
+    from levisim.physics import Gas
+
+    uhv = Trap(gas=Gas(P=1e-6 * mbar))
+    with pytest.warns(UserWarning, match=r"'vector_4' \(Kasdin\) adds a numerical damping.*z: Γ"):
+        FreeSpaceSimulation(trap=uhv, num_samples=10, seed=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        FreeSpaceSimulation(trap=uhv, num_samples=10, seed=1, RK_method='baoab')
+        FreeSpaceSimulation(trap=Trap(), num_samples=10, seed=1)

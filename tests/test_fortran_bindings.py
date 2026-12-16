@@ -156,7 +156,7 @@ def test_free_space_baoab_matches_python_with_same_noise(photon_recoil):
 
 
 def test_free_space_baoab_correlated_noise_equipartition():
-    """BAOAB handles correlated (non-diagonal) directed force noise via LAPACK DSYEVD."""
+    """BAOAB handles correlated (non-diagonal) directed force noise via LAPACK DSYEVD and keeps the x-y correlation."""
     trap = _make_web_lab_trap(beta=float(np.sqrt(2.0)))
     X1 = lf.integrate_free_space(trap, num_steps=10_000, dt=0.2 * μs, method='baoab', seed=42)
     X2 = lf.integrate_free_space(trap, num_steps=10_000, dt=0.2 * μs, method='baoab', seed=42)
@@ -164,6 +164,16 @@ def test_free_space_baoab_correlated_noise_equipartition():
     assert np.all(np.isfinite(X1))
     rms_x_nm = np.sqrt(np.mean(X1[:, 0] ** 2)) / nm
     assert 0.2 < rms_x_nm < 30.0
+
+    # with Ωx = Ωy and Γx = Γy, corr(x, y) is the force correlation β² cosψ sinψ / (1 + β² cos²ψ) = 1/2
+    # for β = √2, ψ = 45° (σ ≈ 0.026 for this run, as in test_simulation's BAOAB correlation test)
+    trap = Trap(
+        β=float(np.sqrt(2.0)), ψ=45.0 * degrees, Γ_fbx=20 * kHz, Γ_fby=20 * kHz, Γ_fbz=5 * kHz,
+        override_Ω_dict={'x': 150.0 * kHz, 'y': 150.0 * kHz, 'z': 40.0 * kHz},
+    )
+    normals = np.random.default_rng(1).standard_normal((100_000, 3))
+    X = lf.integrate_free_space(trap, num_steps=100_000, dt=0.1 * μs, method='baoab', normals=normals)
+    assert np.corrcoef(X[:, 0], X[:, 1])[0, 1] == pytest.approx(0.5, abs=3 * 0.026)
 
 
 @pytest.mark.parametrize('rk_method', ['vector_4', 'vector_2', 'baoab'])
