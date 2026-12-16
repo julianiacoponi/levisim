@@ -183,7 +183,7 @@ def test_hybrid_paul_multitrap_frequencies_are_the_floquet_values(q_axis):
 
 
 def test_hybrid_paul_multitrap_beyond_the_stability_region_raises():
-    with pytest.raises(ValueError, match='first Mathieu stability region'):
+    with pytest.raises(ValueError, match='outside the Mathieu stability regions'):
         _hybrid_paul_multitrap(1.2)
 
 

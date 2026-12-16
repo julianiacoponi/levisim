@@ -17,12 +17,15 @@ static field of this kind can trap (Earnshaw), but the alternation can.
 
 Whether it does is decided by one linear map. Over one rf period the equation of motion
 x'' + (a - 2q cos 2τ) x = 0 carries the state (x, x') to M (x, x'), and M (the monodromy) has unit
-determinant. The motion is bounded when abs(tr M) < 2, in which case tr M = 2 cos(π β) gives the
-secular frequency β Ω_rf / 2.
+determinant. The motion is bounded when abs(tr M) ≤ 2, in which case tr M = 2 cos(π β) gives the
+secular frequency β Ω_rf / 2, with β unfolded into the stability region n < β < n + 1 that (a, q)
+lies in (`levisim.physics.fields.electric.mathieu_characteristic_exponent`).
 """
 import numpy as np
 from numga import Algebra, NumpyContext, stack
 from scipy.integrate import solve_ivp
+
+from levisim.physics.fields.electric import mathieu_characteristic_exponent, mathieu_stability_band
 
 __all__ = ['spacetime', 'mv', 'Position', 'Field', 'time', 'covectors', 'axes', 'position', 'components', 'reflected',
            'saddle', 'potential', 'field', 'rf_field', 'monodromy', 'is_stable', 'characteristic_exponent']
@@ -99,26 +102,14 @@ def rf_field(paul, r, t):
     return (field(paul, position(r), t)[..., None] & (axes & time)).to_array()
 
 
-def _monodromy_solution(a, q):
-    """Integrate the fundamental solutions of x'' + (a - 2q cos 2τ) x = 0 over one period [0, π]."""
-    def rhs(τ, Y):
-        return [Y[1], -(a - 2 * q * np.cos(2 * τ)) * Y[0], Y[3], -(a - 2 * q * np.cos(2 * τ)) * Y[2]]
-    return solve_ivp(rhs, (0.0, np.pi), [1.0, 0.0, 0.0, 1.0], rtol=1e-11, atol=1e-13, method='DOP853', dense_output=True)
-
-
-def _y2_interior_zeros(solution):
-    """Number of interior zeros of the second fundamental solution y_2(τ) on (0, π) (Sturm index)."""
-    ts = np.linspace(1e-6, np.pi - 1e-6, 400)
-    y2 = solution.sol(ts)[2]
-    return int(np.sum(y2[:-1] * y2[1:] <= 0))
-
-
 def monodromy(a, q):
     """
     The map M of (x, dx/dτ) over one period π of the Mathieu equation x'' + (a - 2q cos 2τ) x = 0,
     as a 2x2 matrix whose columns are the images of (1, 0) and (0, 1)
     """
-    solution = _monodromy_solution(a, q)
+    def rhs(τ, Y):
+        return [Y[1], -(a - 2 * q * np.cos(2 * τ)) * Y[0], Y[3], -(a - 2 * q * np.cos(2 * τ)) * Y[2]]
+    solution = solve_ivp(rhs, (0.0, np.pi), [1.0, 0.0, 0.0, 1.0], rtol=1e-11, atol=1e-13, method='DOP853')
     x1, v1, x2, v2 = solution.y[:, -1]
     return np.array([[x1, x2], [v1, v2]])
 
@@ -126,40 +117,26 @@ def monodromy(a, q):
 def is_stable(a, q, first_region=True):
     """
     Bounded motion in the first stability region (default, matching `mathieu_first_region_stable`:
-    abs(tr M) < 2 with zero interior nodes of y_2 on (0, π)). For pure DC ``q == 0`` (no RF
-    parametric drive), any ``a > 0`` is stable. Set ``first_region=False`` to test boundedness in
-    any stability region.
+    abs(tr M) ≤ 2 with no zeros of the solution x(0) = 0, x'(0) = 1 on (0, π)). For pure DC
+    ``q == 0`` (no RF parametric drive), any ``a > 0`` is stable. Set ``first_region=False`` to test
+    boundedness in any stability region (`mathieu_stable`).
     """
     a, q = float(a), float(q)
     if q == 0.0:
         return bool(a > 0.0)
-    solution = _monodromy_solution(a, q)
-    x1, _, _, v2 = solution.y[:, -1]
-    if abs(x1 + v2) >= 2.0:
-        return False
-    if first_region:
-        return _y2_interior_zeros(solution) == 0
-    return True
+    band = mathieu_stability_band(a, q)        # the shift τ -> τ + π/2 takes -2q cos 2τ to +2q cos 2τ
+    return band is not None and (band == 0 or not first_region)
 
 
 def characteristic_exponent(a, q, first_region=True):
     """
     Characteristic exponent β from tr M = 2 cos(π β); the secular frequency is β Ω_rf / 2.
-    With ``first_region=True`` (default, matching `mathieu_characteristic_exponent`), returns β in
-    (0, 1) inside the first stability region and NaN outside it (no aliasing of higher regions).
-    With ``first_region=False``, unfolds β across higher regions (including exact ``sqrt(a)`` for
-    pure DC ``q == 0, a > 0``).
+    With ``first_region=True`` (default), returns β in [0, 1] inside the first stability region and
+    NaN outside it (no aliasing of higher regions). With ``first_region=False``, β unfolded into
+    whichever stability region (a, q) lies in, `mathieu_characteristic_exponent` (including exact
+    ``sqrt(a)`` for pure DC ``q == 0, a > 0``).
     """
     a, q = float(a), float(q)
-    if q == 0.0:
-        return float(np.sqrt(a)) if a > 0.0 else float('nan')
-    solution = _monodromy_solution(a, q)
-    x1, _, _, v2 = solution.y[:, -1]
-    trace = x1 + v2
-    if abs(trace) >= 2.0:
+    if q != 0.0 and first_region and not is_stable(a, q):
         return float('nan')
-    zeros = _y2_interior_zeros(solution)
-    if first_region and zeros != 0:
-        return float('nan')
-    base = float(np.arccos(np.clip(trace / 2.0, -1.0, 1.0)) / np.pi)
-    return float(zeros + base) if zeros % 2 == 0 else float(zeros + 1 - base)
+    return mathieu_characteristic_exponent(a, q)
