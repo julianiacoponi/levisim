@@ -578,13 +578,15 @@ function cholesky(Q) {
  * method: one matrix exponential, once), so the trace has the trap's frequencies, damping and
  * variances at any sample rate, at one step per sample.
  *
- * Returns { x, y (Float64Array, metres), dt, fs_Hz, num_samples, trap, count, done, step(n) }:
- * step(n) adds up to n more samples and returns how many it added.
+ * Returns { x, y (Float64Array, metres), dt, fs_Hz, num_samples, trap, count, done, step(n), state() }:
+ * step(n) adds up to n more samples and returns how many it added; state() is the current
+ * (x, vx, y, vy) in m and m/s. initial_state, in the same form, replaces the stationary start.
  */
 export function createFreeSpaceTraceRecorder(rawParams = {}, {
   duration_s = 0.15,
   fs_Hz = 1_000_000,
   seed = 2026,
+  initial_state = null,
 } = {}) {
   const tr = buildTrapPhysics(rawParams);
   const p = tr.params;
@@ -646,6 +648,7 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
   const sx = Math.sqrt((KB * tr.TeffX) / (tr.m * wx * wx));
   const sy = Math.sqrt((KB * tr.TeffY) / (tr.m * wy * wy));
   let st = [sx * randn(), sx * randn(), sy * randn(), sy * randn()];
+  if (initial_state) st = [initial_state[0], initial_state[1] / wx, initial_state[2], initial_state[3] / wy];
 
   const rec = {
     x: new Float64Array(numSamples),
@@ -675,8 +678,55 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
       rec.done = end >= numSamples;
       return added;
     },
+    state() {
+      return [st[0], st[1] * wx, st[2], st[3] * wy];
+    },
   };
   return rec;
+}
+
+/**
+ * The lab's live (x, y) trace: a rolling window of len samples of createFreeSpaceTraceRecorder,
+ * which is renewed, carrying the particle's state over, when its chunk ends or the parameters change.
+ * An untrapped particle (no restoring force) shows a flat trace.
+ *
+ * Returns { t_ms, x_nm, y_nm (arrays of len), step(params, n) }: step adds n samples.
+ */
+export function createFreeSpaceLiveTrace({ len = 400, fs_Hz = 2_000_000, chunk_s = 0.05, seed = 2026 } = {}) {
+  const live = {
+    t_ms: Array.from({ length: len }, (_, i) => (i * 1e3) / fs_Hz),
+    x_nm: new Array(len).fill(0),
+    y_nm: new Array(len).fill(0),
+    rec: null,
+    key: null,
+    step(params, n) {
+      const key = JSON.stringify(params);
+      for (let todo = n; todo > 0;) {
+        if (key !== live.key || (live.rec && live.rec.done)) {
+          const carry = live.rec ? live.rec.state() : null;
+          const tr = buildTrapPhysics(params);
+          live.key = key;
+          live.rec = tr.Ox > 0 && tr.Oy > 0
+            ? createFreeSpaceTraceRecorder(params, {
+              duration_s: chunk_s, fs_Hz, seed: seed++,
+              initial_state: carry && carry.every(Number.isFinite) ? carry : null,
+            })
+            : null;
+        }
+        const rec = live.rec;
+        const start = rec ? rec.count : 0;
+        const added = rec ? rec.step(Math.min(todo, len)) : Math.min(todo, len);
+        live.x_nm.splice(0, added);
+        live.y_nm.splice(0, added);
+        for (let i = 0; i < added; i++) {
+          live.x_nm.push(rec ? rec.x[start + i] / NM : 0);
+          live.y_nm.push(rec ? rec.y[start + i] / NM : 0);
+        }
+        todo -= added;
+      }
+    },
+  };
+  return live;
 }
 
 /** The whole trace at once (see createFreeSpaceTraceRecorder). */

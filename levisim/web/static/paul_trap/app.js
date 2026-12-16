@@ -14,11 +14,11 @@ const PRESETS = {
   },
   near_boundary: {
     label: 'High-q Near Edge (q≈0.85)',
-    params: { ...DEFAULT_PAUL_PARAMS, trap_type: 'linear', V_rf: 290, f_rf_kHz: 20, U_dc: 2, charge_e: 400, E_stray_V_m: 0 },
+    params: { ...DEFAULT_PAUL_PARAMS, trap_type: 'linear', V_rf: 510, f_rf_kHz: 20, U_dc: 2, charge_e: 400, E_stray_V_m: 0 },
   },
   mathieu_unstable: {
     label: 'Mathieu Unstable (q>0.91)',
-    params: { ...DEFAULT_PAUL_PARAMS, trap_type: 'linear', V_rf: 360, f_rf_kHz: 20, U_dc: 2, charge_e: 400, E_stray_V_m: 0 },
+    params: { ...DEFAULT_PAUL_PARAMS, trap_type: 'linear', V_rf: 560, f_rf_kHz: 20, U_dc: 2, charge_e: 400, E_stray_V_m: 0 },
   },
   ring_3d: {
     label: '3D Ring / Endcap',

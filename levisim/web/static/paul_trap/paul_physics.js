@@ -3,7 +3,7 @@
  *   - Linear and 3D Ring/Endcap quadrupole geometries
  *   - Mathieu parameters (a_j, q_j)
  *   - Exact Floquet monodromy trace via RK4 (matching scipy DOP853 to < 1e-9)
- *   - First stability region a_0(q) < a < b_1(q) and Floquet growth rates
+ *   - Stability |Δ| ≤ 2 in every stability region, β unfolded into region n, and Floquet growth rates
  *   - Secular frequencies Ω_j = β_j Ω_rf / 2, excess micromotion from stray E-field,
  *     and one-sided secular + micromotion sideband PSDs.
  */
@@ -39,13 +39,28 @@ export const DEFAULT_PAUL_PARAMS = {
 };
 
 /**
- * Computes the Floquet monodromy trace Δ = y1(π) + y2'(π) of
- * y'' + (a + 2q cos(2τ)) y = 0 over τ ∈ [0, π] using 80-step RK4.
+ * Default number of RK4 steps over τ ∈ [0, π]: 160, and 160 per unit of the local angular
+ * frequency √|a| once |a| > 1, so that each oscillation stays resolved deep in a hybrid trap.
  */
-export function monodromyTrace(a, q, steps = 160) {
+export function monodromySteps(a) {
+  return Math.max(160, Math.ceil(160 * Math.sqrt(Math.abs(a))));
+}
+
+/**
+ * Integrates y'' + (a + 2q cos(2τ)) y = 0 over τ ∈ [0, π] with fixed-step RK4 and returns the
+ * Floquet monodromy trace Δ = y1(π) + y2'(π) and the number of zeros of y2 on (0, π), from its
+ * Prüfer angle θ (s y2 = r sin θ, y2' = r cos θ, θ' = s cos²θ + (k/s) sin²θ, s = √max(|a|, 1)),
+ * as levisim.physics.fields.electric._monodromy does.
+ */
+export function mathieuFloquet(a, q, steps = monodromySteps(a)) {
   const h = PI / steps;
-  // State: [y1, y1', y2, y2']
-  let y1 = 1.0, v1 = 0.0, y2 = 0.0, v2 = 1.0;
+  const s = Math.sqrt(Math.max(Math.abs(a), 1.0));
+  // State: [y1, y1', y2, y2', θ]
+  let y1 = 1.0, v1 = 0.0, y2 = 0.0, v2 = 1.0, th = 0.0;
+  const dth = (k, t) => {
+    const c = Math.cos(t), sn = Math.sin(t);
+    return s * c * c + (k / s) * sn * sn;
+  };
   for (let i = 0; i < steps; i++) {
     const t0 = i * h;
     const tm = t0 + 0.5 * h;
@@ -69,45 +84,64 @@ export function monodromyTrace(a, q, steps = 160) {
     const b4y = v2 + h * b3v, b4v = -k1 * (y2 + h * b3y);
     y2 += (h / 6.0) * (b1y + 2 * b2y + 2 * b3y + b4y);
     v2 += (h / 6.0) * (b1v + 2 * b2v + 2 * b3v + b4v);
+
+    // RK4 for the Prüfer angle θ of y2
+    const c1 = dth(k0, th);
+    const c2 = dth(km, th + 0.5 * h * c1);
+    const c3 = dth(km, th + 0.5 * h * c2);
+    const c4 = dth(k1, th + h * c3);
+    th += (h / 6.0) * (c1 + 2 * c2 + 2 * c3 + c4);
   }
-  return y1 + v2;
+  return { trace: y1 + v2, zeros: Math.max(Math.ceil(th / PI) - 1, 0) };
 }
 
 /**
- * Counts zeros of y2(τ) on (0, π) to verify we are in the FIRST stability region
- * (0 zeros on (0, π) <=> a_0(q) < a < b_1(q)).
+ * Computes the Floquet monodromy trace Δ = y1(π) + y2'(π) of
+ * y'' + (a + 2q cos(2τ)) y = 0 over τ ∈ [0, π] using RK4 (`monodromySteps` steps).
  */
-export function mathieuFirstRegionStable(a, q, steps = 80) {
-  // Pure DC harmonic oscillator (q == 0): y'' + a y = 0 is unconditionally stable for all a > 0
-  if (q === 0.0) return a > 0.0;
-  const tr = monodromyTrace(a, q, steps);
-  if (Math.abs(tr) >= 2.0) return false;
-  // Also count sign changes of y2(τ) on (0, π]: first region has 0 interior/endpoint zeros
-  const h = PI / steps;
-  let y2 = 0.0, v2 = 1.0;
-  let prev = 0.0;
-  for (let i = 0; i < steps; i++) {
-    const t0 = i * h, tm = t0 + 0.5 * h, t1 = t0 + h;
-    const k0 = a + 2.0 * q * Math.cos(2.0 * t0);
-    const km = a + 2.0 * q * Math.cos(2.0 * tm);
-    const k1 = a + 2.0 * q * Math.cos(2.0 * t1);
-    const b1y = v2, b1v = -k0 * y2;
-    const b2y = v2 + 0.5 * h * b1v, b2v = -km * (y2 + 0.5 * h * b1y);
-    const b3y = v2 + 0.5 * h * b2v, b3v = -km * (y2 + 0.5 * h * b2y);
-    const b4y = v2 + h * b3v, b4v = -k1 * (y2 + h * b3y);
-    y2 += (h / 6.0) * (b1y + 2 * b2y + 2 * b3y + b4y);
-    v2 += (h / 6.0) * (b1v + 2 * b2v + 2 * b3v + b4v);
-    if (i > 0 && prev * y2 < 0) return false;
-    prev = y2;
-  }
-  return true;
+export function monodromyTrace(a, q, steps = monodromySteps(a)) {
+  return mathieuFloquet(a, q, steps).trace;
 }
 
+/**
+ * Whether the motion is stable in any stability region: |Δ| ≤ 2 (q = 0: a > 0).
+ */
+export function mathieuStable(a, q) {
+  if (q === 0.0) return a > 0.0;
+  return Math.abs(monodromyTrace(a, q)) <= 2.0;
+}
+
+/**
+ * Index n of the stability region a_n(q) < a < b_(n+1)(q) holding (a, q), n < β < n + 1, from the
+ * zeros of y2 on (0, π); null where unstable.
+ */
+export function mathieuStabilityBand(a, q) {
+  if (q === 0.0) return a > 0.0 ? Math.ceil(Math.sqrt(a)) - 1 : null;
+  const { trace, zeros } = mathieuFloquet(a, q);
+  return Math.abs(trace) <= 2.0 ? zeros : null;
+}
+
+/**
+ * Whether (a, q) lies in the FIRST stability region a_0(q) < a < b_1(q): |Δ| < 2 and no zeros of
+ * y2 on (0, π). Stability itself is `mathieuStable` (the higher regions are stable too).
+ */
+export function mathieuFirstRegionStable(a, q) {
+  // Pure DC harmonic oscillator (q == 0): y'' + a y = 0 is unconditionally stable for all a > 0
+  if (q === 0.0) return a > 0.0;
+  const { trace, zeros } = mathieuFloquet(a, q);
+  return Math.abs(trace) < 2.0 && zeros === 0;
+}
+
+/**
+ * Characteristic exponent β in whichever stability region n holds (a, q): β = n + arccos(Δ/2)/π for
+ * even n and n + 1 - arccos(Δ/2)/π for odd n; NaN where unstable.
+ */
 export function mathieuCharacteristicExponent(a, q) {
   if (q === 0.0) return a > 0.0 ? Math.sqrt(a) : NaN;
-  if (!mathieuFirstRegionStable(a, q)) return NaN;
-  const tr = monodromyTrace(a, q);
-  return Math.acos(Math.max(-1.0, Math.min(1.0, tr * 0.5))) / PI;
+  const { trace, zeros } = mathieuFloquet(a, q);
+  if (Math.abs(trace) > 2.0) return NaN;
+  const base = Math.acos(Math.max(-1.0, Math.min(1.0, trace * 0.5))) / PI;
+  return zeros % 2 === 0 ? zeros + base : zeros + 1 - base;
 }
 
 export function mathieuFloquetMultiplier(a, q) {
@@ -192,7 +226,7 @@ export function computePaulSpectraJS(rawParams = {}) {
     const qj = (2.0 * Q * kG * p.V_rf * rfGeom[j]) / (m * r0 * r0 * omegaRF * omegaRF);
     aArr[j] = aj;
     qArr[j] = qj;
-    const isSt = mathieuFirstRegionStable(aj, qj);
+    const isSt = mathieuStable(aj, qj);
     stableAxes[j] = isSt;
     if (isSt) {
       const beta = mathieuCharacteristicExponent(aj, qj);

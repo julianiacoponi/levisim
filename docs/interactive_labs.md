@@ -45,7 +45,7 @@ Fabry-Pérot cavity with $N = 1\text{–}8$ vertical tweezers, volumetric standi
 homodyne stage, and live $(2N+2)\times(2N+2)$ Linear Amplifier Model QLT spectra ($S_{hh}$,
 $S_\text{het}$, $S_{x_n x_n}$, $S_{y_n y_n}$, $\mathrm{Re}\,S_{x_1 y_1}$) plus exact drift
 eigenvalues flagging non-reciprocal ($\phi_2 \in [54.4°, 125.6°]$) and blue-detuned instabilities.
-Presets cover the quickstart $2\times 2$ pair, Pontin 2023 cancellation point ($\Phi = 0.248\pi$)
+Presets cover the quickstart $2\times 2$ pair, Pontin 2023 cancellation point ($\Phi = 0.247\pi$)
 with 3D normal-mode arrows, and Iacoponi 2026 4- and 8-particle mode combs.
 
 ### Free-space optical tweezer
@@ -61,7 +61,9 @@ logarithmic negativity $E_N$, Duan and Hillery–Zubairy witnesses, optimal sque
 cavity output spectra, and stability boundary against drive ratio $G_+/G_-$.
 
 ### Quadrupole Paul trap
-Ring and linear RF quadrupole traps (`PaulTrap`, Dania 2024 & Leibfried 2003 presets). Maps the
+Ring and linear RF quadrupole traps (`PaulTrap`), with presets for a stable linear trap, a high-$q$
+trap near the stability edge ($q \approx 0.85$), a Mathieu-unstable trap ($q > 0.91$), a 3D ring
+trap and stray-field micromotion. Maps the
 Mathieu $(a, q)$ stability diagram and characteristic exponents $\beta_j$, plots secular motional
 PSDs with micromotion sidebands at $\Omega_\text{RF} \pm \omega_j$, and models gas plus electrode
 voltage-noise heating.

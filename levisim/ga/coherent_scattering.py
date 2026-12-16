@@ -26,8 +26,8 @@ References: A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, P
 (2026).
 """
 import numpy as np
-from scipy.constants import c, epsilon_0 as ε0
 
+from levisim.core.constants import c, ε0
 from levisim.ga import algebra
 from levisim.ga.algebra import Direction, field_along, mv
 from levisim.ga.tweezer_focus import plane_wave

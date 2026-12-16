@@ -444,6 +444,18 @@ def test_trap_depth_is_the_work_against_the_gradient_force_and_high_apertures_ho
     assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.95), bead) > 1 > tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.4), bead)
 
 
+@pytest.mark.parametrize('a, q', [(2.016, 0.3), (6.25, 0.1), (1e4, 0.3), (2.5e5, 0.1)])
+def test_paul_trap_unfolds_beta_into_high_regions_like_electric(a, q):
+    """#168: β above the first region is electric.py's, also above β ≈ 400 (2.5e5, 0.1 has β ≈ 500, not 300)"""
+    from levisim.physics.fields.electric import mathieu_characteristic_exponent
+    assert paul_trap.is_stable(a, q, first_region=False) and not paul_trap.is_stable(a, q)
+    assert np.isnan(paul_trap.characteristic_exponent(a, q))
+    β = paul_trap.characteristic_exponent(a, q, first_region=False)
+    assert β == mathieu_characteristic_exponent(a, q)
+    assert np.cos(np.pi * β) == pytest.approx(np.trace(paul_trap.monodromy(a, q)) / 2, abs=1e-8)
+    assert β == pytest.approx(np.sqrt(a), rel=0.03)
+
+
 def test_axial_force_ratio_matches_local_force_balance():
     """BUG-2 regression: axial_force_ratio compares -F_grad(z) against local F_scat(z) on the main lobe."""
     from levisim.physics.bead import Bead
@@ -464,8 +476,8 @@ def test_paul_trap_first_region_and_pure_dc(a, q):
     beta_ref = mathieu_characteristic_exponent(a, q)
     if expected_stable:
         assert np.isclose(beta_ga, beta_ref, atol=1e-10)
-    else:
-        assert np.isnan(beta_ga) and np.isnan(beta_ref)
+    else:                                        # electric.py unfolds β into the higher regions (#168)
+        assert np.isnan(beta_ga) and (np.isnan(beta_ref) or beta_ref >= 1)
     if q == 0.0 and a > 0.0:
         assert paul_trap.is_stable(a, q, first_region=False)
         assert np.isclose(paul_trap.characteristic_exponent(a, q, first_region=False), np.sqrt(a), rtol=1e-12)

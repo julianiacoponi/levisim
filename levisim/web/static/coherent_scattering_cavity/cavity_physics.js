@@ -745,7 +745,7 @@ export function buildCavitySystem(rawParams = {}) {
   // Eliminating the cavity at Ω̄ = (Ω_x + Ω_y)/2 gives effective dynamical coupling
   // g_dyn = Re[-i (-G_x* G_y / (κ/2 - i(Ω̄ + Δ_eff)) + G_x G_y* / (κ/2 - i(Ω̄ - Δ_eff)))]
   // (static limit -2 Re(G_x* G_y) Δ_eff / (Δ_eff² + κ²/4) > 0 for Δ_eff < 0),
-  // which cancels the static coherent-scattering coupling g_xy < 0 at Φ_c ≈ 0.248π.
+  // which cancels the static coherent-scattering coupling g_xy < 0 at Φ_c ≈ 0.247π.
   let modeAngleDeg = 0.0;
   let dynAngleDeg = 0.0;
   let csAngleDeg = 0.0;
