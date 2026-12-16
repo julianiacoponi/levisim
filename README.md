@@ -41,7 +41,7 @@
 | **Pairwise interactions** | `OpticalBinding` (free-space dyadic Green's tensor, reciprocal & non-reciprocal), `Coulomb`, `NewtonianGravity`, `Casimir`, correlated `brownian_bath`, and `decoherence_budget`. |
 | **Quantum states & two-tone entanglement** | Van Loan / Lyapunov covariance, exact multi-tone Floquet drives (`multitone`, `two_tone`, `two_tone_traps`), quadrature squeezing, filtered propagating `output_modes`, and PPT log-negativity (`gaussian_states`). |
 | **Stochastic, nonlinear & compiled backends** | `FreeSpaceSimulation`, exact linear & split-step nonlinear `CavitySimulation`, `MultiParticleFreeSpaceSimulation`, and `SpectralDensityEstimate`, accelerated by **Numba JIT** (`levisim[fast]`, ~100× speedup) and an optional **Fortran 2008** C-ABI engine. |
-| **Web labs, geometric algebra & reproductions** | **6 zero-install Three.js 3D web labs** (`levisim-web`), optional **`levisim.ga`** geometric-algebra formulation with [11 interactive scenes](https://julianiacoponi.github.io/levisim/ga/index.html) ([`levisim/ga/README.md`](levisim/ga/README.md)), animated spectral plots, and **20 published paper reproductions**. |
+| **Web labs, geometric algebra & reproductions** | **6 zero-install Three.js 3D web labs** (`levisim-web`), optional **`levisim.ga`** geometric-algebra formulation with [11 interactive scenes](https://julianiacoponi.github.io/levisim/ga/index.html) ([`levisim/ga/README.md`](levisim/ga/README.md)), animated spectral plots, and **published paper reproductions**. |
 
 ## Quickstart
 
@@ -111,7 +111,7 @@ Explore all six Three.js optical-bench laboratories in your browser with **zero 
 - **Directional noise-bath sensing** — Gosling, Pontin, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **6**, 013129 (2024), [doi:10.1103/PhysRevResearch.6.013129](https://doi.org/10.1103/PhysRevResearch.6.013129).
 - **Nanoparticle arrays & collective bright modes** — Iacoponi, Rademacher & Monteiro, *Phys. Rev. Research* **8**, 033286 (2026), [doi:10.1103/wrd3-t5cf](https://doi.org/10.1103/wrd3-t5cf).
 
-[`notebooks/`](notebooks/README.md) ships **6 API tutorials**, **6 showcase notebooks** (including 100-particle combs and animated spectral sweeps), and **20 published paper reproductions** across cavity, rotation, optical binding, Paul, magnetic, and quantum-gravity experiments — all browsable in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html).
+[`notebooks/`](notebooks/README.md) ships **API tutorials**, **showcase notebooks** (including 100-particle combs and animated spectral sweeps), and **published paper reproductions** in seven topic folders (cavity, optics, rotation, optical binding, Paul, magnetic and gravity) — all browsable in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html).
 
 ## Installation & backends
 

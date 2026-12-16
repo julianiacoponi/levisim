@@ -51,7 +51,34 @@ platform for levitated optomechanics.
   homodyne/heterodyne conventions and Numba threshold docs, condensed `DISCLAIMER.md`, and clean
   GitHub Pages builds (excluding `.doctrees`).
 
-## [1.0.0rc1] - 2026-11-26
+### Fixed (found in the pre-1.0.0 audit)
+- **Paul trap stability (#168):** `PaulTrap` stability and β cover every Mathieu stability region, not
+  only the first, so hybrid Paul + tweezer traps no longer report "unstable" with NaN frequencies
+  (Python, the Paul web lab and `levisim.ga`).
+- **BAOAB correlated noise (#169):** the BAOAB integrator keeps the correlated (directed) force noise
+  in Python, numba and Fortran (the absolute 1e-30 tolerance on a ~1e-45 covariance is gone).
+- **Kasdin numerical damping (#170):** a warning when the default `vector_4` (Kasdin) integrator's
+  numerical damping would swamp the gas damping at high vacuum; `vector_4` stays the default.
+- **Stale caches (#171):** `Trap` stiffness and `MultiTrap` spectra follow in-place parameter edits.
+- **Warnings (#172):** user-facing warnings go through the `warnings` module (`LevisimWarning`), so
+  they are shown by default; `set_console_level` sets the level asked for instead of DEBUG.
+- **Web labs (#173):** free-space live traces use the exact stepper (no NaN above 159 kHz), the
+  mislabelled Paul presets are fixed, the server computes with the library, and Python, the web labs
+  and Fortran share the CODATA 2022 constants.
+- **Fortran cavity preset (#174):** `build_physical_cavity_system`, a different model from the web lab
+  and `MultiTrap`, is removed; the Fortran engine solves systems built in Python.
+- **Non-spherical gas damping (#175):** honours `Gas(vth=...)`.
+- **Small correctness and docs fixes (#177):** among them a broken docs snippet and cross-reference,
+  stale test-file names and notebook counts, agreeing notebook runtimes, the docs version read from
+  the package, and a `preferred-citation` in `CITATION.cff` (dated at the `1.0.0rc1` release).
+
+### Changed
+- **CI hardening (#176):** node calls in the tests time out (one shared `run_node` helper), every
+  workflow job has a time limit, pushes run CI on `main` only, the full-optional job installs the
+  pinned `three` package so the 3D scene tests run, the notebook lint runs on Python 3.13, and the
+  release gate installs the built wheel and sdist into clean environments and tests them.
+
+## [1.0.0rc1] - 2026-11-27
 
 The first release candidate of levisim 1.0 ("round 5"). levisim now simulates levitated particles
 beyond one bead in one optical tweezer: time-domain cavity simulations with output-light records,

@@ -37,11 +37,13 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
   `levisim/web/static/`; regenerate via `python docs/brand/make_brand_assets.py` (check with
   `--check`; see `docs/brand/README.md`).
 - **Release checklist:**
-  1. Bump `version` in `pyproject.toml`, `levisim/__init__.py`, `docs/conf.py`, and `CITATION.cff`
-     (with `date-released`), and add a dated `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`
-     (verified by `tests/test_packaging.py`).
+  1. Bump `version` in `pyproject.toml`, `levisim/__init__.py` and `CITATION.cff` (its top level and
+     `preferred-citation`, both with `date-released`; `docs/conf.py` reads the package's version),
+     and add a dated `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` (verified by
+     `tests/test_packaging.py`).
   2. Merge to `main` and publish a GitHub Release tagged `vX.Y.Z`. `.github/workflows/release.yml`
-     builds, validates (`twine check --strict`), and uploads to PyPI via Trusted Publishing.
+     builds and validates (`twine check --strict`) the sdist and wheel, installs each into a clean
+     environment and runs the fast test suite against it, and uploads to PyPI via Trusted Publishing.
 
 ## Building these docs
 

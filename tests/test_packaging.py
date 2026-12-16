@@ -67,7 +67,12 @@ def test_citation_and_changelog_agree_with_the_version():
     version = read_pyproject()['project']['version']
     citation = citation_path.read_text()
     assert f'\nversion: {version}\n' in citation
-    assert re.search(r'^date-released: \d{4}-\d{2}-\d{2}$', citation, re.M)
+    released = re.search(r'^date-released: (\d{4}-\d{2}-\d{2})$', citation, re.M)
+    assert released
+    # the preferred citation (what GitHub's 'Cite this repository' shows) names the same release
+    preferred = citation.split('\npreferred-citation:\n', 1)[1]
+    assert f'\n  version: {version}\n' in preferred
+    assert f'\n  date-released: {released.group(1)}\n' in preferred
     changelog = changelog_path.read_text()
     assert re.search(rf'^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$', changelog, re.M)
 

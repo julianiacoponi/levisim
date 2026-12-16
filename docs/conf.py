@@ -25,8 +25,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / '_ext'))
 project = 'levisim'
 author = 'Julian Iacoponi'
 copyright = '2025-2026, Julian Iacoponi'
-version = '1.0.0'
-release = '1.0.0'
+# the package's own version (pyproject.toml, through the installed metadata or the in-tree fallback,
+# which tests/test_packaging.py keeps in step), so the site never disagrees with the release
+import levisim  # noqa: E402  (the in-tree package: REPO_ROOT is on sys.path above)
+
+version = release = levisim.__version__
 
 # ----------------------------------------------------------------------------------------------
 # extensions
