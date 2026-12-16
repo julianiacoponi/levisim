@@ -8,11 +8,11 @@ frames per second, reads each frame off the canvas and encodes with ffmpeg:
 
     docs/ga/media/<scene>.mp4    716 px wide, H.264
     docs/ga/media/<scene>.jpg    one still, for the contact sheet
-    docs/ga/media/contact_sheet.jpg    the ten stills side by side, for READMEs
+    docs/ga/media/contact_sheet.jpg    the eleven stills side by side, for READMEs
 
 Needs `playwright` (with Chrome or Chromium), `ffmpeg` and Pillow. Run from the repository root:
 
-    python docs/guide/scripts/ga/film_scenes.py [focus scatter noise array dark paul magnetic traps binding libration]
+    python docs/guide/scripts/ga/film_scenes.py [focus scatter noise array dark paul magnetic traps binding libration gravity]
 """
 import asyncio
 import base64
@@ -33,9 +33,10 @@ SCENES = {
     'dark': ('dark_focus', 'dark-focus', 2.0), 'paul': ('paul_trap', 'paul-trap', 5.0),
     'magnetic': ('diamagnetic_levitation', 'diamagnetic-levitation', 3.0), 'traps': ('four_traps', 'four-traps', 2.0),
     'binding': ('optical_binding', 'optical-binding', 12.0), 'libration': ('libration', 'libration', 2.0),
+    'gravity': ('gravity_entanglement', 'gravity-entanglement', 7.0),
 }
 # the order of the page's menu: traps, then the two cavity scenes, then forces and motions
-SCENES = {key: SCENES[key] for key in ('focus', 'dark', 'paul', 'magnetic', 'traps', 'scatter', 'array', 'noise', 'binding', 'libration')}
+SCENES = {key: SCENES[key] for key in ('focus', 'paul', 'magnetic', 'dark', 'traps', 'scatter', 'array', 'noise', 'binding', 'libration', 'gravity')}
 NAMES = {key: value[0] for key, value in SCENES.items()}
 
 
@@ -72,14 +73,15 @@ def encode(scene, frames_dir):
 
 
 def contact_sheet(height=420, gap=10):
-    """The ten stills in two rows of five, each scaled to one height, on the night ground"""
+    """The stills in two rows (the first one longer when their number is odd), each scaled to one height, on the night ground"""
     from PIL import Image
     stills = [MEDIA / f'{name}.jpg' for name in NAMES.values()]
     if not all(path.exists() for path in stills):
         return
     images = [Image.open(path).convert('RGB') for path in stills]
     images = [image.resize((round(image.width * height / image.height), height)) for image in images]
-    rows = [images[:5], images[5:]]
+    first = (len(images) + 1) // 2
+    rows = [images[:first], images[first:]]
     width = max(sum(image.width for image in row) + gap * (len(row) + 1) for row in rows)
     sheet = Image.new('RGB', (width, 2 * height + 3 * gap), (11, 15, 34))
     for index, row in enumerate(rows):

@@ -1,64 +1,104 @@
 """
-Diamagnetic levitation: a linear map, its square, and gravity
+Diamagnetic levitation: a field of planes, the moment it induces, and gravity
 
-Near the field zero of a quadrupole magnet the field is a linear function of position,
+In space alone (x+, y+, z+) a magnetic field is a plane (`Bivector+`), the plane in which it turns
+a moving charge. Near the field zero of a quadrupole magnet it is a linear function of position
+(levisim's `LocalFieldExpansion`), a map from a position (`Antivector-`) to a field:
 
-    B(r) = G(r) + B0,        G = b' (e_x (e_x|·) - 2 e_y (e_y|·) + e_z (e_z|·))
+    field(r) = gradient(r) + field_0,        gradient = b' Σ w_i plane_i (covector_i & ·),   w = (1, -2, 1)
 
-a symmetric traceless map on vectors (levisim's `LocalFieldExpansion`). A particle of volume V and
-susceptibility χ < 0 has the energy
+Each coordinate plane reads one coordinate of the position and sets the field on the plane across
+it. A particle of volume V and susceptibility χ < 0 answers the field with a magnetic moment, an
+intrinsic patch (`Antibivector-`), through the one map that uses the metric:
 
-    U(r) = -(χ V / 2 μ0) (B|B) + m g y
+    moment = (χ V / μ0) field.dual()
+    energy = -½ field & moment + m g (y & r)
 
-so the field's square is the landscape, and the particle is pushed towards the zero. The force is
-(χ V / μ0) G(B) - m g e_y, and the stiffness is the map -(χ V / μ0) G∘G: with G diagonal, twice
-the gradient along y gives four times the stiffness. The frequencies √(-χ/(μ0 ρ)) b' (1, 2, 1) do
-not depend on the particle's size, and it hangs g/ω_y² below the field zero.
+Both terms are an extrinsic factor read on an intrinsic one. The slope of the energy is a covector
+(`Vector+`), whose pairing with a displacement is the work done, and it follows from the gradient
+map by its adjugate, with no component in sight:
+
+    slope = -gradient.adjugate()(moment) + m g y
+
+The force levisim returns is minus that slope, read along the axes. The stiffness uses the gradient
+twice, so twice the gradient along y gives four times the stiffness: the frequencies
+√(-χ/(μ0 ρ)) b' (1, 2, 1) do not depend on the particle's size, and it hangs g/ω_y² below the zero.
 """
 import numpy as np
 from numga import Algebra, NumpyContext, stack
 from scipy.constants import g as g_earth, mu_0 as μ0
 
-__all__ = ['space', 'mv', 'Vector', 'gradient_map', 'field', 'energy', 'force', 'frequencies', 'sag']
+__all__ = ['space', 'mv', 'Covector', 'Position', 'Field', 'Moment', 'covectors', 'axes', 'planes',
+           'position', 'gradient_map', 'field', 'moment', 'energy', 'slope', 'force', 'frequencies', 'sag']
 
 space = Algebra('x+y+z+')
 mv = NumpyContext(space).multivector
-Vector = space.gatype.vector()
-_axes = stack((mv.x, mv.y, mv.z))
+Covector = space.gatype.vector()                                     # Vector+
+Position = space.gatype.antivector()                                 # Antivector-
+Field = space.gatype.bivector()                                      # Bivector+
+Moment = space.gatype.antibivector()                                 # Antibivector-
+
+covectors = stack((mv.x, mv.y, mv.z))                                # [3] Vector+
+axes = covectors.dual()                                              # [3] Antivector-
+planes = stack((mv.yz, mv.zx, mv.xy))                                # [3] Bivector+
+_weights = np.array([1.0, -2.0, 1.0])
+
+
+def position(values):
+    """Cartesian components (..., 3) [m] enter as a position (`[...] Antivector-`)"""
+    return (axes * np.asarray(values, dtype=float)).sum(axis=-1)
 
 
 def gradient_map(b):
     """
-    G = b' (e_x (e_x|·) - 2 e_y (e_y|·) + e_z (e_z|·)): the quadrupole's field gradient [T/m] as a
-    map on vectors, with the strong axis vertical (y)
+    The quadrupole's field gradient b' [T/m] as the map (`Bivector+ <- Antivector-`) from a
+    displacement to the change of field, with the strong axis vertical (y)
     """
-    return (np.array([1.0, -2.0, 1.0]) * b * _axes * (_axes | Vector)).sum(axis=0)
+    return (_weights * b * planes * (covectors & Position)).sum(axis=-1)
 
 
 def field(b, r, B0=(0.0, 0.0, 0.0)):
     """
-    B(r) = G(r) + B0 at positions r (..., 3) [m]
+    The field (`[...] Bivector+`) at positions r (..., 3) [m]: `gradient(r) + field_0`
     [T]
     """
-    return gradient_map(b)(mv.vector(np.asarray(r, dtype=float))) + mv.vector(np.asarray(B0, dtype=float))
+    return gradient_map(b)(position(r)) + (planes * np.asarray(B0, dtype=float)).sum(axis=-1)
+
+
+def moment(B, χ, V):
+    """
+    The magnetic moment (`[...] Antibivector-`) that the field induces: (χ V / μ0) times its dual
+    [A·m²]
+    """
+    return χ * V / μ0 * B.dual()
 
 
 def energy(b, r, χ, V, m, B0=(0.0, 0.0, 0.0), g=g_earth):
     """
-    U(r) = -(χ V / 2 μ0) (B|B) + m g y
+    -½ field & moment + m g (y & r): the field read on the patch of the moment it induces, and the
+    plane y reading the height
     [J]
     """
     B = field(b, r, B0)
-    return -χ * V / (2 * μ0) * (B | B).kernel[..., 0] + m * g * np.asarray(r, dtype=float)[..., 1]
+    return (-0.5 * (B & moment(B, χ, V)) + m * g * (mv.y & position(r))).to_array()
+
+
+def slope(b, r, χ, V, m, B0=(0.0, 0.0, 0.0), g=g_earth):
+    """
+    The slope of the energy (`[...] Vector+`): the covector whose pairing with a displacement is
+    the work done against the trap, `-gradient.adjugate()(moment) + m g y`
+    [N]
+    """
+    gradient = gradient_map(b)                                       # Bivector+ <- Antivector-
+    return m * g * mv.y - gradient.adjugate()(moment(field(b, r, B0), χ, V))
 
 
 def force(b, r, χ, V, m, B0=(0.0, 0.0, 0.0), g=g_earth):
     """
-    F(r) = (χ V / μ0) G(B) - m g e_y, as Cartesian components (..., 3)
+    Minus the slope read along x, y and z, (..., 3): levisim's `MagneticTrap.force` plus the weight
     [N]
     """
-    magnetic = χ * V / μ0 * gradient_map(b)(field(b, r, B0)).kernel
-    return magnetic - m * g * np.array([0.0, 1.0, 0.0])
+    return -(slope(b, r, χ, V, m, B0, g)[..., None] & axes).to_array()
 
 
 def frequencies(b, χ, ρ):

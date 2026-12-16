@@ -7,7 +7,7 @@
   var GA = window.GA, D = window.GA_MORE && window.GA_MORE.magnetic, canvas = document.getElementById('magnetic-canvas');
   if (!canvas || !D) return;
   var MU0 = 4e-7 * Math.PI, G0 = 9.80665, W = 101, H = 127, N = W * H, raster = new GA.Raster(W, H), flow = new GA.Flow(240, 9);
-  var state = { logb: Math.log(380) / Math.LN10, material: 'graphite' };
+  var state = { logb: Math.log(380) / Math.LN10, material: 'graphite', logr: 0 };
   var field = { W: W, H: H, Sx: new Float32Array(N), Sy: new Float32Array(N), scale: 1 }, clock = 0;
 
   var PARA = { aluminium: { name: 'Aluminium', chi: 2.2e-5, rho: 2700 } }, B_MAGNET = 1.4;   // tesla: about the remanence of NdFeB magnets
@@ -71,9 +71,10 @@
     ctx.beginPath(); ctx.moveTo(gx, gy + 42 * px); ctx.lineTo(gx - 5 * px, gy + 32 * px); ctx.lineTo(gx + 5 * px, gy + 32 * px); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.ink, 0.85); ctx.fill();
     GA.label(ctx, 'g', gx - 10 * px, gy + 22 * px, px, { align: 'right', size: 11.5 });
     // the sphere, in the look of its material; 1 μm in radius, it is drawn to scale where that is at least a few pixels and larger than life otherwise
-    var true_px = 1 / (2 * halfW) * w, drawn = Math.max(5.5 * px, true_px);
+    var true_px = Math.pow(10, state.logr) / (2 * halfW) * w, drawn = Math.max(5.5 * px, Math.min(0.2 * w, true_px));
+    GA.trail(ctx, 'bead', toX(xb), toY(yb), px, { max: 90 });
     GA.bead(ctx, toX(xb), toY(yb), drawn, px, state.material === 'silica' ? 'glass' : state.material);
-    GA.label(ctx, true_px >= 5.5 * px ? 'sphere, 1 μm radius, to scale' : 'sphere (1 μm radius) drawn ×' + (drawn / true_px).toFixed(0), drawn > 30 * px ? toX(xb) : toX(xb) + drawn + 6 * px, drawn > 30 * px ? toY(yb) + drawn + 14 * px : toY(yb) + 4 * px, px, { align: drawn > 30 * px ? 'center' : 'left', size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
+    GA.label(ctx, true_px >= 5.5 * px && true_px <= 0.2 * w ? 'sphere, ' + radiusText(state.logr) + ' radius, to scale' : 'sphere (' + radiusText(state.logr) + ' radius) drawn ×' + (drawn / true_px).toPrecision(2), drawn > 30 * px ? toX(xb) : toX(xb) + drawn + 6 * px, drawn > 30 * px ? toY(yb) + drawn + 14 * px : toY(yb) + 4 * px, px, { align: drawn > 30 * px ? 'center' : 'left', size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
     // scale bar, on a band of the ground colour so that it reads over the glow
     var band = ctx.createLinearGradient(0, h - 52 * px, 0, h); band.addColorStop(0, GA.css(GA.colours.ground, 0)); band.addColorStop(1, GA.css(GA.colours.ground, 0.8)); ctx.fillStyle = band; ctx.fillRect(0, h - 52 * px, w, 52 * px);
     var bar = nice(0.5 * halfW), bw = bar / (2 * halfW) * w;
@@ -120,27 +121,34 @@
   var scene = { canvas: canvas, state: state, draw: draw, chartDirty: true, always: function () { if (scene.chartDirty) { scene.chartDirty = false; drawChart(); if (drawMap) drawMap(); drawCriterion(); } }, onTheme: function () { scene.chartDirty = true; } };
   // the chooser: the gradient against the feedback gain or the gas pressure (a button picks which), for the chosen material.
   // The verdict: held and ringing (Q above ½), held but overdamped, or not held at all.
-  var mapMode = 'gain', modeRoot = document.getElementById('magnetic-map-mode');
-  function quality(lb, gainS, logP) { var b = Math.pow(10, lb), m = material(state.material); return numbers(b, state.material).fx / (GA.gasRate(Math.pow(10, logP), m.rho, 1e-6) * (1 + GA.gain(gainS))); }
+  function radiusText(lr) { var r = Math.pow(10, lr); return r >= 1 ? +r.toPrecision(2) + ' μm' : (1e3 * r).toFixed(0) + ' nm'; }
+  function quality(lb, gainS, logP, logR) { var b = Math.pow(10, lb), m = material(state.material); return numbers(b, state.material).fx / (GA.gasRate(Math.pow(10, logP), m.rho, 1e-6 * Math.pow(10, logR === undefined ? state.logr : logR)) * (1 + GA.gain(gainS))); }
   var Y_AXES = {
     gain: { get: function () { return cool.method === 'none' ? 0 : cool.s; }, set: function (v) { cool.set('cold', v); }, min: 0, max: 1, label: 'feedback gain (cold damping)', ticks: [[0, 'off'], [0.5, '×9'], [1, '×99']] },
     pressure: { bind: 'magnetic-pressure', min: -9, max: 1, label: 'gas pressure (mbar)', ticks: [[-9, '10⁻⁹'], [-6, '10⁻⁶'], [-3, '10⁻³'], [0, '1']] }
   };
-  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 60, ny: 40,
-    key: function () { return mapMode + '/' + state.material + '/' + (mapMode === 'gain' ? gas.logP : cool.method === 'none' ? 0 : cool.s); },
-    x: { bind: 'magnetic-b', min: 1.7, max: 4.3, label: 'field gradient, b′', ticks: [[2, '100 T/m'], [3, '1000'], [4, '10⁴']] },
-    y: function () { return Y_AXES[mapMode]; },
-    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.45 }, { colour: 'magnetic', alpha: 0.5 }],
-    classify: function (lb, y) {
+  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, { set mapDirty(v) { if (v) scene.chartDirty = true; } }, { nx: 84, ny: 56,
+    key: function () { return state.material; },
+    // the four sliders of the panel: the gradient decides whether the particle hangs, the others how well it rings
+    axes: [
+      { key: 'b', name: 'Field gradient', bind: 'magnetic-b', min: 1.7, max: 4.3, label: 'field gradient, b′', ticks: [[2, '100 T/m'], [3, '1000'], [4, '10⁴']] },
+      { key: 'gain', slider: 'magnetic-gain', get: Y_AXES.gain.get, set: Y_AXES.gain.set, min: 0, max: 1, label: 'feedback gain (cold damping)', ticks: Y_AXES.gain.ticks },
+      { key: 'pressure', name: 'Gas pressure', bind: 'magnetic-pressure', min: -9, max: 1, label: 'gas pressure (mbar)', ticks: Y_AXES.pressure.ticks },
+      { key: 'radius', bind: 'magnetic-radius', min: -1, max: 2, label: 'radius of the sphere', ticks: [[-1, '100 nm'], [0, '1 μm'], [1, '10 μm'], [2, '100 μm']] }
+    ],
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'hangs, and it rings' }, { colour: 'electric', alpha: 0.22, name: 'hangs, but overdamped' }, { colour: 'magnetic', alpha: 0.55, name: 'does not hang' }],
+    verdict: function (o) {
+      var lb = o.b !== undefined ? o.b : state.logb, s = o.gain !== undefined ? o.gain : (cool.method === 'none' ? -1e9 : cool.s), lp = o.pressure !== undefined ? o.pressure : gas.logP;
       if (material(state.material).chi >= 0 || stability(Math.pow(10, lb), state.material)) return 2;
-      return quality(lb, mapMode === 'gain' ? y : (cool.method === 'none' ? -1e9 : cool.s), mapMode === 'gain' ? gas.logP : y) >= 0.5 ? 0 : 1;
+      return quality(lb, s, lp, o.radius) >= 0.5 ? 0 : 1;
     } });
-  if (modeRoot) { var pickMode = GA.segmented(modeRoot, function (v) { mapMode = v; scene.chartDirty = true; }); pickMode(mapMode); }
+  var showR = GA.bind('magnetic-radius', function (v) { state.logr = v; sync(); });
   var showB = GA.bind('magnetic-b', function (v) { state.logb = v; clearPreset(); sync(); });
   var selectMaterial = GA.segmented(document.getElementById('magnetic-material'), function (v) { state.material = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('magnetic-presets', 'magnetic-preset-note', function (d) { state.logb = Math.log(+d.b) / Math.LN10; state.material = d.material; selectMaterial(d.material); sync(); });
   function sync() {
     var b = Math.pow(10, state.logb), n = numbers(b, state.material), el = document.getElementById('magnetic-readout');
+    showR(state.logr, radiusText(state.logr));
     showB(state.logb, b >= 1000 ? (b / 1000).toFixed(1) + ' kT/m' : b.toFixed(0) + ' T/m');
     if (el) el.innerHTML = n.unstable ? '<div><dt>Trap frequencies</dt><dd>none</dd></div><div><dt>Susceptibility</dt><dd>χ = +' + material(state.material).chi.toExponential(1) + '</dd></div>' :
       '<div><dt>Sideways, ωₓ/2π</dt><dd>' + n.fx.toPrecision(3) + ' Hz</dd></div><div><dt>Vertical, ω_y/2π</dt><dd>' + n.fy.toPrecision(3) + ' Hz</dd></div><div><dt>Sag below the zero</dt><dd>' + length(n.sag) + '</dd></div>' +
@@ -156,8 +164,9 @@
   };
   scene.duration = 21;
   if (side) scene.also = [side];
-  gas = GA.pressureControl('magnetic', scene, function () { var m = material(state.material); return { rho: m.rho, radius: 1e-6, what: 'a ' + m.name.toLowerCase() + ' sphere of 1 μm radius' }; }, function () { return numbers(Math.pow(10, state.logb), state.material).fx; }, 0.7, 40, function () { if (scene) scene.chartDirty = true; });
+  gas = GA.pressureControl('magnetic', scene, function () { var m = material(state.material); return { rho: m.rho, radius: 1e-6 * Math.pow(10, state.logr), what: 'a ' + m.name.toLowerCase() + ' sphere of ' + radiusText(state.logr) + ' radius' }; }, function () { return numbers(Math.pow(10, state.logb), state.material).fx; }, 0.7, 40, function () { if (scene) scene.chartDirty = true; });
   cool = GA.coolingControls('magnetic', scene, ['none', 'cold'], function () { sync(); scene.chartDirty = true; });
   selectMaterial(state.material); sync();
+  scene.clocks = function () { var n = numbers(Math.pow(10, state.logb), state.material); return n.unstable ? [] : [['One sideways oscillation', 1 / n.fx, 1 / 0.55, 'sideways'], ['One vertical oscillation', 1 / n.fy, 1 / 1.1, 'vertical']]; };
   GA.register('magnetic', scene);
 })();

@@ -25,7 +25,7 @@ async def main():
         out={}
         for sid in ids:
             await pg.evaluate(f"location.hash='#{sid}'"); await pg.wait_for_timeout(500)
-            sl=await pg.evaluate(f"""(()=>{{const m={{}};document.querySelectorAll('#{sid} input[type=range]').forEach(e=>{{m[e.dataset.bind]=[+e.min,+e.max,+e.step||1]}});return m}})()""")
+            sl=await pg.evaluate(f"""(()=>{{const m={{}};document.querySelectorAll('#{sid} input[type=range][data-bind]').forEach(e=>{{m[e.dataset.bind]=[+e.min,+e.max,+e.step||1]}});return m}})()""")
             segs=await pg.evaluate(f"""Array.from(document.querySelectorAll('#{sid} .segmented, #{sid} [role=radiogroup]')).map(g=>[g.id,Array.from(g.querySelectorAll('button')).map(b=>b.dataset.value||b.textContent.trim())])""")
             names=list(sl); G=5 if len(sl)<4 else 3
             grids=[[sl[n][0]+k*(sl[n][1]-sl[n][0])/(G-1) for k in range(G)] if n!="array-n" else list(range(1,17)) for n in names]
@@ -36,7 +36,13 @@ async def main():
             for segc in singles:
                 for (gid,o),k in zip(segs,segc):
                     await pg.evaluate(f"document.querySelectorAll('#{gid} button')[{k}].click()")
-                for combo in itertools.product(*grids):
+                # a scene with many sliders: each over its range in turn, the others as the page sets them
+                if len(names) >= 6:
+                    start = [await pg.evaluate(f"""+document.querySelector('#{sid} input[data-bind="{n}"]').value""") for n in names]
+                    combos = [tuple(v if i == j else start[j] for j in range(len(names))) for i, g in enumerate(grids) for v in g]
+                else:
+                    combos = itertools.product(*grids)
+                for combo in combos:
                     await pg.evaluate("window.GA_AUDIT={}")
                     for n,v in zip(names,combo):
                         await pg.evaluate(f"""(()=>{{const e=document.querySelector('#{sid} input[data-bind="{n}"]');e.value={v};e.dispatchEvent(new Event('input',{{bubbles:true}}))}})()""")

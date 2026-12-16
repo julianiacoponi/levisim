@@ -7,7 +7,53 @@ from 1.0.0 the public API is stable within a major version).
 
 ## [Unreleased]
 
+### Changed
+- `levisim.ga` is rewritten in the oriented style of numga's articles "Why orientation" and
+  "Complementarity", at the suggestion of numga's author. Every quantity is typed by grade and
+  orientation (`Field` and `Rate` as `Bivector+`, wavefronts and readouts as `Vector+`, positions,
+  dipoles and forces as `Antivector-`, excitations, torques and Gaussian states as intrinsic
+  elements of complementary grade); the electric field is never a vector but the field read on the
+  patch a direction sweeps in time; scalars are regressive pairings, extrinsic factor first; the
+  metric enters only through named duality maps (`vacuum`, a moment's `dual`). Energy and flow come
+  from the stress-energy map, the Paul saddle is a quadric, the noise spectrum a covariance map
+  carried forward by an adjugate, the array's coupling a readout, and a Hamiltonian a generator
+  paired with the state it carries. Numerical results are unchanged (the exported page data are
+  the same to rounding); `algebra.I`, `relative`, `relative_wedge`, the plane lists and the
+  `*_bivector` names of `gravity_entanglement` are gone, and `libration.torque` now takes a typed
+  response and field. Tests gain mirror tests of the readings, of the torque's power and of the
+  state's energy.
+
 ### Added
+- `levisim.ga.gravity_entanglement` and an eleventh scene of `docs/ga/index.html`, "Entangled by
+  gravity": two masses coupled by the second-order term of their gravity, as in Krisnanda et al.,
+  npj Quantum Inf. 6, 12 (2020). The ten quadratic Hamiltonians of two modes are the bivectors of
+  Cl(3, 2), a Gaussian state is a bivector, the motion is a rotor sandwich, and the logarithmic
+  negativity is read from the square of the partially transposed state. A closed form for equal
+  masses in equal squeezed thermal states holds down to η of 10⁻²⁰, with gas heating and released
+  masses. Tested against `MultiTrap` with `NewtonianGravity`, `multiphysics.covariance` and the
+  paper's results. The scene has presets from Krisnanda et al., Bose et al. (2017) and Weiss et al.
+  (2021), a step-by-step picture of the separability test, working-point maps and a comparison
+  with Coulomb and Casimir couplings; the door timetable of the web labs lists it.
+- `docs/ga/index.html`: the controls of each scene sit beside its picture. A row above the picture
+  holds what the picture shows, with the flow tracers (which now switch off in every view), and
+  three tabs that open a drawer beside it: Parameters, Numbers and Presets. Parameters has two
+  drop-downs listing every slider of the scene; the two chosen appear as sliders above a map of
+  the pair, whose regions a legend names, followed by the scene's other choices. Every scene has
+  such a map and at least four sliders (new: laser power and liquid temperature for the dark focus,
+  sphere radius for the diamagnetic trap, trap strength and gas pressure for the four traps,
+  detuning and bead radius for coherent scattering, y frequency and gas pressure for the noise
+  bath, polarisation angle and power ratio for optical binding, laser power and gas temperature
+  for libration). Choices that belong to a plot sit under that plot. "reset" is a small link under
+  the play symbol. Under each picture a line gives its time scale (how much the light, the
+  particle or the run is slowed or sped up, and where two motions are on different clocks) and a
+  note describes the view now chosen; the same descriptions open each scene's explanation.
+  Oscillating particles leave a faint trail, and the sphere of the dark focus is drawn at a running
+  average of its Brownian path. The trap scenes are in the order tweezer, Paul trap, diamagnetic
+  trap, dark focus (on the page, in the four-traps tiles, in the READMEs and on the door timetable
+  of the web labs). The main picture is never taller than the room under the bar; on wide windows
+  it stays beside the text. Below the picture only the plots fold away.
+- `docs/guide/scripts/ga/export_scenes.py`: `radius_scaling` exports how levisim's couplings change
+  with the bead's radius, for the radius slider of the coherent-scattering scene.
 - `levisim.ga`, an optional subpackage (`pip install "levisim[ga]"`) that restates ten pieces of
   levisim's physics in geometric algebra with [numga](https://github.com/EelcoHoogendoorn/numga):
   `tweezer_focus`, `coherent_scattering`, `directional_noise`, `array_modes`, `dark_focus`,

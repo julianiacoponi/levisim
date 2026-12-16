@@ -13,6 +13,7 @@ with one scale per array, and written as base64 inside a small JavaScript file t
     array.js    PRR 8: modes, mode shapes and output spectra for N = 1..16 and three frequency models
     more.js     parameters and check values for the dark focus, Paul trap, diamagnetic levitation,
                 optical binding, libration and the four-traps comparison
+    gravity.js  scene 11: constants, materials, Casimir factors and check values of the logarithmic negativity
 
 Run from the repository root:  python docs/guide/scripts/ga/export_scenes.py
 """
@@ -133,6 +134,28 @@ def prr5_rotation_map(prr5):
     return {'phi_over_pi': [round(float(v), 4) for v in phases], 'delta_kHz': [round(float(v), 1) for v in detunings], 'rotation_deg': grid}
 
 
+def radius_scaling():
+    """
+    How levisim's couplings change with the sphere's radius: |g|(r) / |g|(60.1 nm) for x, y and z on a coarse grid of
+    radius, trap position and tweezer angle (the page interpolates). x and y go nearly as r^(3/2); z does not.
+    """
+    from levisim.core.units import kHz
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    from levisim.physics.bead import Bead
+    from levisim.physics.tweezer import Tweezer
+    radii, Φs, θs = np.array([30, 45, 60.1, 75, 90, 105, 120.0]), np.array([0.02, 0.125, 0.25, 0.375, 0.48]), np.array([5, 25, 45, 65, 85.0])
+
+    def g(r, Φ, θ):
+        mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3, gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+                          beads=[Bead(Φ=Φ * np.pi, r=r * 1e-9)], tweezers=[Tweezer(θ=np.radians(θ))], ω_range=np.arange(125, 165, 5.0) * kHz)
+        return np.array([abs(mtrap.dimensions[f'{axis}1'].g) for axis in 'xyz'])
+
+    ratio = np.array([[[g(r, Φ, θ) / g(60.1, Φ, θ) for Φ in Φs] for θ in θs] for r in radii])     # [radius, θ, Φ, axis]
+    return {'radius_nm': [float(v) for v in radii], 'phi_over_pi': [float(v) for v in Φs], 'theta_deg': [float(v) for v in θs],
+            'ratio': {axis: [[[round(float(v), 4) for v in row] for row in plane] for plane in ratio[..., k]] for k, axis in enumerate('xyz')}}
+
+
 def export_scatter():
     from levisim.core.units import kHz
     from levisim.ga import algebra, coherent_scattering
@@ -199,6 +222,7 @@ def export_scatter():
     write('scatter.js', 'GA_SCATTER', {
         'couplings': {'phi_over_pi': [round(float(v / np.pi), 5) for v in Φ_grid], 'theta_deg': [round(float(np.degrees(v)), 3) for v in θ_grid],
                       'g_kHz': {axis: [[round(float(v), 4) for v in row] for row in couplings[axis]] for axis in 'xyz'}},
+        'radius': radius_scaling(),
         'n': n, 'half_wavelengths': half,
         'Ex': pack_complex(E[..., 0] / norm), 'Ey': pack_complex(E[..., 1] / norm), 'Hz': pack_complex(ZH[..., 2] / norm),
         'theta_default_deg': float(np.degrees(trap.drive_tweezer.θ)),
@@ -327,7 +351,7 @@ def export_more():
     """
     from scipy.constants import k as kB
     from levisim.core.units import kHz, mW, mm, nm, μm
-    from levisim.ga import dark_focus, diamagnetic, libration, optical_binding, paul_trap
+    from levisim.ga import algebra, dark_focus, diamagnetic, libration, optical_binding, paul_trap
     from levisim.physics import Dumbbell, Trap, Tweezer
     from levisim.physics.dark_focus import DarkFocusTweezer
     from levisim.physics.fields.electric import PaulTrap, mathieu_characteristic_exponent
@@ -424,7 +448,7 @@ def export_more():
     for ε in (0.0, 0.3, 0.6):                       # the closed form against the bivector torque, for a real anisotropy
         for θ in (0.2, 0.9):
             E = E0 * np.array([np.cos(ε), 1j * np.sin(ε), 0])
-            assert np.isclose(libration.torque(libration.polarisability_map(np.real(α_perp), np.real(α_par), θ), E)[2],
+            assert np.isclose(libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2],
                               libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
     circular = E0 * np.array([1, 1j, 0]) / np.sqrt(2)
     spin = np.mean([optical_torque(libration.polarisability_map(α_perp, α_par, θ), circular, kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
@@ -447,12 +471,108 @@ def export_more():
     write('more.js', 'GA_MORE', {'dark': dark, 'paul': paul, 'magnetic': magnetic, 'binding': binding, 'libration': libration_data, 'four': four})
 
 
+def export_gravity():
+    """
+    Scene 11, gravity between two masses: the constants, materials and Casimir factors the page needs,
+    and values of the logarithmic negativity from the bivector route (and from levisim's MultiTrap)
+    that the page's own closed form is checked against when it loads.
+    """
+    from scipy.constants import c, e, epsilon_0, hbar, k as k_B
+    from levisim.core.logger import logger
+    from levisim.core.units import mbar
+    from levisim.ga import gravity_entanglement as ge
+    from levisim.multiphysics.covariance import evolve_covariance, particle_log_negativity, product_state_covariance
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.physics.interactions import Casimir, Coulomb, G_newton, NewtonianGravity
+    from levisim.physics.material import Material
+    from levisim.physics.materials import DIAMOND, FUSED_SILICA, GOLD
+    from levisim.physics.particle import Sphere
+    logger.remove()
+    osmium = Material('osmium', ρ=22590.0, permittivity=4.0, notes='density only; Krisnanda et al. 2020')
+    # static permittivities for the Casimir estimates (None: treated as a perfect mirror, an upper bound)
+    materials = {'silica': (FUSED_SILICA, 3.8), 'diamond': (DIAMOND, 5.7), 'gold': (GOLD, None), 'osmium': (osmium, None)}
+
+    def stiffness(interaction, R, x, material, charge=0):
+        particles = [Sphere(r=R, material=material, charge=charge) for _ in range(2)]
+        return abs(interaction.stiffness_blocks(np.array([[0.0, 0.0, 0.0], [x * R, 0.0, 0.0]]), particles)[0, 1, 0, 0])
+
+    out_materials = {}
+    for name, (material, ε) in materials.items():
+        R = 1e-5
+        m = material.ρ * 4 / 3 * np.pi * R**3
+        gravity = stiffness(NewtonianGravity(), R, 3.0, material)
+        assert np.isclose(gravity, 2 * G_newton * m**2 / (3 * R)**3, rtol=1e-9)
+        assert np.isclose(stiffness(Coulomb(), R, 3.0, material, charge=1), 2 * e**2 / (4 * np.pi * epsilon_0 * (3 * R)**3), rtol=1e-6)
+        # the proximity-force stiffness is f·π³ħcR/(240 d⁴) at a gap d, with f the plate factor of the material
+        near = Casimir(model='proximity_force', validity_warning_ratio=0, **({'ideal_mirrors': True} if ε is None else {'permittivity': ε}))
+        gap = 0.1 * R
+        plate = stiffness(near, R, 2.1, material) / (np.pi**3 * hbar * c * R / (240 * gap**4))
+        assert np.isclose(stiffness(near, R, 2.3, material), plate * np.pi**3 * hbar * c * R / (240 * (0.3 * R)**4), rtol=1e-6)
+        # the Casimir-Polder stiffness is 56·(23ħc/4π)·α²/L⁹ with α = R³(ε - 1)/(ε + 2)
+        far_ε = 1e6 if ε is None else ε
+        α = R**3 * (far_ε - 1) / (far_ε + 2)
+        far = stiffness(Casimir(permittivity=far_ε, validity_warning_ratio=0), R, 10.0, material)
+        assert np.isclose(far, 56 * 23 * hbar * c / (4 * np.pi) * α**2 / (10 * R)**9, rtol=1e-6)
+        out_materials[name] = {'rho': float(material.ρ), 'plate_factor': float(plate), 'polarisability_factor': float((far_ε - 1) / (far_ε + 2)),
+                               'mirror': ε is None}
+        print(f'  {name}: ρ = {material.ρ:.0f} kg/m³, plate factor {plate:.3f}; one charge each equals gravity at m = '
+              f'{e / np.sqrt(4 * np.pi * epsilon_0 * G_newton) * 1e9:.2f} μg')
+
+    def pair(R, x, Ω, P=0.0, T=300.0):
+        return MultiTrap(
+            num_traps=2, Cartesian_axes_per_trap=1, beads=[Sphere(r=R, material=osmium), Sphere(r=R, material=osmium)],
+            trap_positions=[(0, 0, 0), (x * R, 0, 0)], trap_kwargs=[{'override_Ω_dict': {'x': Ω, 'y': Ω, 'z': Ω}}] * 2,
+            interactions=[NewtonianGravity()], gas_kwargs={'P': P, 'T': T}, photon_recoil=False, static_cavity_shifts=False,
+            interaction_frequency_shifts='all', dropped_axis_warning=False,
+        )
+
+    # gas: Γ/2π = k·P/(ρR) at 300 K, falling as 1/√T (levisim's free-molecular damping of a sphere)
+    def gas_rate(R, P, T):
+        return float(pair(R, 3.0, 1.0, P=P * mbar, T=T).traps[0].Γth) / (2 * np.pi)
+    k_gas = gas_rate(1e-6, 1e-9, 300.0) * osmium.ρ * 1e-6 / 1e-9
+    assert np.isclose(gas_rate(1e-5, 1e-12, 300.0), k_gas * 1e-12 / (osmium.ρ * 1e-5), rtol=1e-6)
+    assert np.isclose(gas_rate(1e-6, 1e-9, 3.0), gas_rate(1e-6, 1e-9, 300.0) * 10, rtol=1e-6)
+
+    # the page's closed form against the rotor sandwich on the state bivector
+    checks = []
+    for η, ωt, r, n, heating, released in (
+            (0.0136, 1.593, 0.0, 0.0, 0.0, False), (0.0136, 1.2, 0.0, 0.003, 0.0, False), (0.0136, 115.0, 1.2, 0.0, 0.0, False),
+            (0.0136, 60.0, -0.5, 0.1, 0.0, False), (1.36e-4, 9000.0, 1.73, 0.0, 0.0, False), (1e-3, 30.0, 0.5, 0.0, 0.0, True),
+            (2e-4, 55.0, 0.0, 0.5, 0.0, True)):
+        σ0 = np.kron(np.eye(2), ge.squeezed_thermal(n, r))
+        Σ = ge.evolve(ge.state(σ0), ge.rotor(ge.hamiltonian(η, released), ωt))
+        value = float(np.ravel(ge.state_log_negativity(Σ))[0])
+        assert np.isclose(value, ge.log_negativity(η, ωt, r=r, n=n, released=released), rtol=1e-6, atol=1e-10)
+        checks.append({'eta': η, 'wt': ωt, 'r': r, 'n': n, 'heating': heating, 'released': released, 'EN': value})
+    # with heating, and at couplings below double precision, the closed form itself (tested against levisim in tests/test_ga.py)
+    for η, ωt, r, n, heating, released in ((0.0136, 1.593, 0.0, 0.0, 2e-3, False), (0.0136, 100.0, 1.0, 0.0, 1e-4, False),
+                                           (1e-3, 20.0, 0.5, 0.0, 1e-4, True), (1e-20, np.pi / 2, 0.0, 0.0, 0.0, False),
+                                           (4.678e-17, 8e4, 0.0, 0.0, 0.0, True), (1e-23, 1.2e23, 3.0, 0.0, 0.0, False)):
+        checks.append({'eta': η, 'wt': float(ωt), 'r': r, 'n': n, 'heating': heating, 'released': released,
+                       'EN': float(ge.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released))})
+    # levisim's own answer for the notebook's example, which the page quotes
+    ω, R = 0.01, 1e-3
+    notebook = pair(R, 2.1, ω)
+    η = ge.figure_of_merit(notebook.traps[0].bead.m, ω, 2.1 * R)
+    times = np.linspace(0, 0.5 * 2 * np.pi / ω, 801)
+    E = particle_log_negativity(notebook, evolve_covariance(notebook, product_state_covariance(notebook, 0.0, cavity=False), times, cavity=False), 1, cavity=False)
+    print(f'  notebook example: η = {η:.5f}, levisim E_N,max = {E.max():.6f} at ωt = {ω * times[np.argmax(E)]:.4f}; closed form {ge.log_negativity(η, ω * times).max():.6f}')
+    write('gravity.js', 'GA_GRAVITY', {
+        'constants': {'G': G_newton, 'hbar': hbar, 'kB': k_B, 'e': e, 'eps0': epsilon_0, 'c': c},
+        'materials': out_materials,
+        'gas': {'k_Hz_kg_per_m2_mbar': float(k_gas), 'temperature_K': 300.0, 'molecule_kg': float(pair(1e-6, 3.0, 1.0).traps[0].gas.m)},
+        'checks': checks, 'notebook': {'eta': float(η), 'EN_max_levisim': float(E.max())},
+    })
+
+
 if __name__ == '__main__':
     targets = sys.argv[1:]
     if 'array' in targets or not targets:
         export_array()
     if 'more' in targets or not targets:
         export_more()
+    if 'gravity' in targets or not targets:
+        export_gravity()
     if targets and targets != ['all']:
         sys.exit()
     export_focus()

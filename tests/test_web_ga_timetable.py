@@ -35,8 +35,8 @@ def test_every_seminar_is_a_scene_of_the_page_and_every_lab_has_one():
     got = _timetable()
     ids = [s['id'] for s in got['scenes']]
     sections = re.findall(r'<section class="scene" id="([a-z-]+)">', PAGE.read_text(encoding='utf-8'))
-    assert ids == sections and len(ids) == 10
-    assert got['times'][0] == '09:00' and got['times'][-1] == '13:30'
+    assert ids == sections and len(ids) == 11
+    assert got['times'][0] == '09:00' and got['times'][-1] == '14:00'
     for lab in LABS:
         assert got['byLab'][lab], lab
     assert {lab for s in got['scenes'] for lab in s['labs']} <= set(LABS)
