@@ -16,7 +16,6 @@ References:
 import numpy as np
 from scipy.optimize import fsolve
 
-from levisim.analysis.spectral_density_theory import SpectralDensityTheory
 from levisim.core.constants import kB, ħ, ε0, π
 from levisim.core.units import (
     Hz,
@@ -40,24 +39,36 @@ class MissingOpticalFieldError(ValueError):
     """Raised when an optical-only quantity is asked of a Trap whose fields hold no optical element"""
 
 
-class _PerAxisSpectralDensityTheory(SpectralDensityTheory):
-    """SpectralDensityTheory with per-axis two-sided uncorrelated force PSD (Sth_j + field noise)."""
+_PER_AXIS_THEORY_CLS = None
 
-    def __init__(self, m, Ωx, Ωy, Ωz, Γx, Γy, Γz, fth, β, ψ, S_uncorr, **kwargs):
-        super().__init__(m, Ωx, Ωy, Ωz, Γx, Γy, Γz, fth, β, ψ, **kwargs)
-        self._S_uncorr = tuple(float(s) for s in S_uncorr)
 
-    @property
-    def Sffx(self):
-        return (2 if self.one_sided else 1) * self._S_uncorr[0] + self.Sdirx
+def _get_per_axis_theory_cls():
+    """Lazily construct the per-axis SpectralDensityTheory subclass (breaks physics <-> analysis cycle)."""
+    global _PER_AXIS_THEORY_CLS
+    if _PER_AXIS_THEORY_CLS is None:
+        from levisim.analysis.spectral_density_theory import SpectralDensityTheory
 
-    @property
-    def Sffy(self):
-        return (2 if self.one_sided else 1) * self._S_uncorr[1] + self.Sdiry
+        class _PerAxisSpectralDensityTheory(SpectralDensityTheory):
+            """SpectralDensityTheory with per-axis two-sided uncorrelated force PSD (Sth_j + field noise)."""
 
-    @property
-    def Sffz(self):
-        return (2 if self.one_sided else 1) * self._S_uncorr[2] + self.Sdirz
+            def __init__(self, m, Ωx, Ωy, Ωz, Γx, Γy, Γz, fth, β, ψ, S_uncorr, **kwargs):
+                super().__init__(m, Ωx, Ωy, Ωz, Γx, Γy, Γz, fth, β, ψ, **kwargs)
+                self._S_uncorr = tuple(float(s) for s in S_uncorr)
+
+            @property
+            def Sffx(self):
+                return (2 if self.one_sided else 1) * self._S_uncorr[0] + self.Sdirx
+
+            @property
+            def Sffy(self):
+                return (2 if self.one_sided else 1) * self._S_uncorr[1] + self.Sdiry
+
+            @property
+            def Sffz(self):
+                return (2 if self.one_sided else 1) * self._S_uncorr[2] + self.Sdirz
+
+        _PER_AXIS_THEORY_CLS = _PerAxisSpectralDensityTheory
+    return _PER_AXIS_THEORY_CLS
 
 
 class FieldList(list):
@@ -144,13 +155,24 @@ class Trap:
     - Photon recoil (turned on or off)
     - Overriding the Tweezer potential's natural frequencies
     """
+    _ALLOWED_KWARGS = frozenset({
+        'bead', 'particle', 'gas', 'fields', 'tweezer',
+        'Γ_fbx', 'Γ_fby', 'Γ_fbz', 'photon_recoil', 'kicks', 'extra_fields',
+        'linearisation_point', 'equilibrium_guess', 'position',
+        'β', 'ψ', 'override_Ω_dict', 'finite_size_torque',
+        'cavity_drive_tweezer', 'cavity_drive_field_ratio', 'trap_index',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Trap instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Trap() got unexpected keyword argument(s): {sorted(unknown)}')
         ############################################################################################
         # DEFINING INSTANCES
         # ------------------------------------------------------------------------------------------
@@ -279,7 +301,8 @@ class Trap:
         self.trap_index = kwargs.get('trap_index')
 
         # Validate that trap parameters and field elements are consistent with the particle
-        _ = self.theory
+        # (without eagerly importing levisim.analysis)
+        _ = (self.Ωx, self.Ωy, self.Ωz, self.Γx, self.Γy, self.Γz)
 
     @property
     def theory(self):
@@ -288,6 +311,8 @@ class Trap:
         thermal gas noise Sth_j and any field elements with ``noise_in_simulation=True`` such as
         ``EddyCurrentDamping`` or ``PaulTrap`` electrode noise)
         """
+        from levisim.analysis.spectral_density_theory import SpectralDensityTheory
+
         extra_noise = self._simulation_field_noise_diag
         Sth_j = self.Sth_j
         has_extra = extra_noise is not None and bool(np.any(extra_noise > 0.0))
@@ -295,7 +320,7 @@ class Trap:
         if has_extra or anisotropic_gas:
             ex = np.zeros(3) if extra_noise is None else extra_noise
             S_uncorr = (Sth_j['x'] + float(ex[0]), Sth_j['y'] + float(ex[1]), Sth_j['z'] + float(ex[2]))
-            return _PerAxisSpectralDensityTheory(
+            return _get_per_axis_theory_cls()(
                 self.bead.m,
                 self.Ωx, self.Ωy, self.Ωz,
                 self.Γx, self.Γy, self.Γz,
@@ -966,6 +991,38 @@ class Trap:
         """
         return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in self.fields]
 
+    def _stiffness_cache_key(self):
+        """Cache key for `stiffness_tensor` capturing fields version, linearisation point, bead & field params."""
+        bead = self.bead
+        bead_ori = getattr(bead, 'orientation', None)
+        bead_sig = (
+            id(bead),
+            id(getattr(bead, 'material', None)),
+            getattr(bead, 'r', None),
+            getattr(bead, 'ρ', None),
+            getattr(bead, 'charge', None),
+            tuple(np.asarray(bead_ori, dtype=float).tolist()) if bead_ori is not None else None,
+        )
+        fields_sig = tuple(
+            (
+                id(el),
+                getattr(el, 'Power', None),
+                getattr(el, 'wx0', None),
+                getattr(el, 'wy0', None),
+                getattr(el, 'λ', None),
+                getattr(el, 'V_rf', None),
+                getattr(el, 'U_dc', None),
+                getattr(el, 'Ω_rf', None),
+            )
+            for el in self._fields
+        )
+        return (
+            self._fields.version,
+            tuple(np.asarray(self.linearisation_point, dtype=float).tolist()),
+            bead_sig,
+            fields_sig,
+        )
+
     @property
     def stiffness_tensor(self):
         """
@@ -973,13 +1030,50 @@ class Trap:
         stiffness tensors (in the order of `fields`)
         [N/m]
 
-        For the default tweezer trap it is diag(kx, ky, kz) of the tweezer at its focus. Its
-        off-diagonal part (from fields whose principal axes differ) is `intra_trap_coupling_stiffness`.
+        Cached on `_fields_version`, `linearisation_point`, and bead/field parameters so repeated
+        accesses (e.g. `Ωj`, `info_str`) avoid redundant element Hessian evaluations.
         """
+        key = self._stiffness_cache_key()
+        cached = getattr(self, '_stiffness_tensor_cache', None)
+        if cached is not None and cached[0] == key:
+            return cached[1].copy()
         total = None
         for _, K in self.stiffness_contributions:
             total = K if total is None else total + K
-        return np.zeros((3, 3)) if total is None else total
+        result = np.zeros((3, 3)) if total is None else np.array(total, dtype=float)
+        self._stiffness_tensor_cache = (key, result)
+        return result.copy()
+
+    @property
+    def effective_params(self) -> dict:
+        """
+        Machine-readable snapshot of the reduced harmonic/Langevin parameters of this `Trap`.
+
+        Works for optical tweezers, Paul traps, magnetic traps, and hybrid field combinations.
+        Returns a dict with keys ``'m'``, ``'Ω'``, ``'Γ'``, ``'Γ_th'``, ``'Γ_fb'``, ``'S_th'``,
+        ``'K'``, ``'g_intra'``, ``'I'``, ``'Ω_θ'``, and ``'Γ_rot'``.
+        """
+        try:
+            Ω_θ = {ax: float(v) for ax, v in self.Ωθ.items()}
+        except Exception:
+            Ω_θ = {'α': 0.0, 'β': 0.0, 'γ': 0.0}
+        try:
+            Γ_rot = {ax: float(v) for ax, v in self.Γrot_j.items()}
+        except Exception:
+            Γ_rot = {'α': 0.0, 'β': 0.0, 'γ': 0.0}
+        return {
+            'm': float(self.bead.m),
+            'Ω': {ax: float(v) for ax, v in self.Ωj.items()},
+            'Γ': {ax: float(v) for ax, v in self.Γj.items()},
+            'Γ_th': float(self.Γth),
+            'Γ_fb': {'x': float(self.Γ_fbx), 'y': float(self.Γ_fby), 'z': float(self.Γ_fbz)},
+            'S_th': {ax: float(v) for ax, v in self.Sth_j.items()},
+            'K': self.stiffness_tensor,
+            'g_intra': np.array(self.intra_trap_coupling_matrix, dtype=float),
+            'I': {ax: float(v) for ax, v in self.Ij.items()},
+            'Ω_θ': Ω_θ,
+            'Γ_rot': Γ_rot,
+        }
 
     @property
     def intra_trap_coupling_stiffness(self):
@@ -1512,7 +1606,7 @@ class Trap:
         [N]
         """
         zR = self.tweezer.zR
-        return max(np.array([self.Ftwx(x, 0, 0) for x in np.linspace(-zR, zR, 1000)]))
+        return float(np.max(self.Ftwx(np.linspace(-zR, zR, 1000), 0.0, 0.0)))
 
     @property
     def max_Ftwy(self):
@@ -1521,7 +1615,7 @@ class Trap:
         [N]
         """
         zR = self.tweezer.zR
-        return max(np.array([self.Ftwy(0, y, 0) for y in np.linspace(-zR, zR, 1000)]))
+        return float(np.max(self.Ftwy(0.0, np.linspace(-zR, zR, 1000), 0.0)))
 
     @property
     def max_Ftwz(self):
@@ -1530,7 +1624,7 @@ class Trap:
         [N]
         """
         zR = self.tweezer.zR
-        return max(np.array([self.Ftwz(0, 0, z) for z in np.linspace(-zR, zR, 1000)]))
+        return float(np.max(self.Ftwz(0.0, 0.0, np.linspace(-zR, zR, 1000))))
 
     @property
     def bead_has_scalar_polarisability(self):

@@ -80,7 +80,8 @@ def symplectic_form(num_modes):
 
 def _modes_of(V):
     num_quadratures = np.shape(V)[0]
-    assert num_quadratures % 2 == 0, f'covariance matrix has odd dimension {num_quadratures}'
+    if num_quadratures % 2 != 0:
+        raise ValueError(f'covariance matrix has odd dimension {num_quadratures}')
     return num_quadratures // 2
 
 
@@ -275,7 +276,8 @@ def gaussian_discord(V, measured_mode=1):
     [nats]
     """
     V = np.asarray(V, dtype=float)
-    assert V.shape == (4, 4), 'gaussian_discord is defined here for two modes'
+    if V.shape != (4, 4):
+        raise ValueError('gaussian_discord is defined here for two modes')
     if measured_mode == 0:
         swap = np.array([2, 3, 0, 1])
         V = V[np.ix_(swap, swap)]

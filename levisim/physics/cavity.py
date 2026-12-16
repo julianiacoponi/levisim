@@ -35,13 +35,20 @@ class Cavity:
     output the spectra of `MultiTrap` describe. The default, one port carrying all of κ, is what
     every levisim spectrum assumed before ports existed. κ_loss alone keeps one port with κ − κ_loss.
     """
+    _ALLOWED_KWARGS = frozenset({
+        'L', 'w', 'Finesse', 'Δ', 'κ', 'κ_ports', 'κ_loss', 'detected_port', 'ωtw', 'θhom', 'Ωhet',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Cavity instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Cavity() got unexpected keyword argument(s): {sorted(unknown)}')
         ############################################################################################
         # DEFINED PROPERTIES
         # ------------------------------------------------------------------------------------------
@@ -168,6 +175,7 @@ class Cavity:
                 f'\n    ωd_total/2π = {self.ωd_total / Hz:.5e} Hz'
                 f'\n    Ed_total = {self.Ed_total:.5e} J'
             )
+        κ_note = ' (overridden; L/Finesse not used)' if self.override_κ is not None else ''
         return (
             f'Cavity(id={id(self)}'
             f'\n    Length = {self.L / cm:.5f} cm'
@@ -175,7 +183,7 @@ class Cavity:
             f'\n    Finesse = {self.Finesse:.3e}'
             f'\n    Δ/2π = {self.Δ / kHz:.5f} kHz'
             f'\n'
-            f'\n    κ/2π = {self.κ / kHz:.5f} kHz'
+            f'\n    κ/2π = {self.κ / kHz:.5f} kHz{κ_note}'
             f'\n    Volume = {self.V:.5e} m³'
             f'\n    ω/2π = {self.ω / THz:.5f} THz'
             f'\n    k = {self.k:.5e} m⁻¹'

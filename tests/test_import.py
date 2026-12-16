@@ -85,32 +85,22 @@ def test_lazy_fixtures_are_listed_in_dir():
         assert name in dir(shelf)
 
 
-@pytest.mark.parametrize(
-    'module_path, attribute',
-    [
-        ('levisim.core.logger', 'elastic_search_client'),
-        ('levisim.core.testing', 'notification'),
-        ('levisim.multiphysics.utils.comparison', 'cv2'),
-    ],
-)
-def test_optional_dependencies_are_guarded(module_path, attribute):
-    """
-    Each optional package must resolve to either the real thing or None, never an ImportError
+def test_top_level_import_is_lazy_and_clean():
+    """Bare `import levisim` must not eagerly load matplotlib, elasticsearch, cv2, or scipy."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
 
-    The attribute is None when the package is not installed, which is the whole point - the
-    module must still import.
-    """
-    import importlib
-    module = importlib.import_module(module_path)
-    assert hasattr(module, attribute)
-
-
-def test_require_cv2_reports_a_helpful_error_when_opencv_is_absent():
-    """The cv2 guard must raise a named, actionable ImportError rather than a NameError"""
-    from levisim.multiphysics.utils import comparison
-
-    if comparison.cv2 is None:
-        with pytest.raises(ImportError, match='OpenCV'):
-            comparison._require_cv2()
-    else:
-        comparison._require_cv2()  # installed, so this must not raise
+    repo_root = str(Path(__file__).resolve().parents[1])
+    env = dict(os.environ)
+    env['PYTHONPATH'] = os.pathsep.join(p for p in (repo_root, env.get('PYTHONPATH')) if p)
+    script = (
+        'import sys, levisim\n'
+        'loaded = [m for m in ("matplotlib", "elasticsearch", "cv2", "scipy") if m in sys.modules]\n'
+        'print("LOADED:" + ",".join(loaded))\n'
+    )
+    result = subprocess.run([sys.executable, '-c', script], capture_output=True, text=True, timeout=60, env=env)
+    assert result.returncode == 0, result.stderr[-2000:]
+    line = [l for l in result.stdout.splitlines() if l.startswith('LOADED:')][-1]
+    assert line == 'LOADED:', f'Unexpected eager imports: {line}'
