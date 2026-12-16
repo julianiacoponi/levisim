@@ -6,6 +6,14 @@ All three solve the linearised quantum Langevin equations dc/dt = A·c + c_in fo
 operators c = (a, a†, ..., bjn, bjn†, ...) by inverting (-iω·I - A) at each frequency. They take the
 positions (and, for the LAM, the light operators) by slicing c; the TNT LAM builds every spectrum at
 once as T·N·T†.
+
+References
+----------
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5
+- M. J. Collett & C. W. Gardiner, *Phys. Rev. A* **30**, 1386 (1984); C. W. Gardiner & M. J. Collett, *Phys. Rev. A* **31**, 3761 (1985)
+- A. A. Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Secs. II & V
+- M. Toroš & T. S. Monteiro, *Phys. Rev. Research* **2**, 023228 (2020), App. A
 """
 
 import numpy as np
@@ -245,16 +253,92 @@ class LinearAmplifierMixin:
         Used by LINEAR_AMPLIFIER_MODEL and HYBRID_LINEAR_AMPLIFIER_MODEL. Rows are ordered as
         `self.labels`.
         """
-        hybrid_positions = np.zeros((self.num_dimensions, self.num_operators), dtype=np.complex128)
         c = self.c_noise_vector(ω)
-        for ii, label in enumerate(self.labels):
-            # annihlation operator index
-            ai = self.label_to_noise_index[label]
-            # creation operator index
-            ci = ai + 1
-            # qjn(ω) = bjn(ω)† + bjn(ω)
-            hybrid_positions[ii] = c[ci] + c[ai]
-        return hybrid_positions
+        return c[2::2] + c[3::2]
+
+    def _lam_chunk_size(self, n_omega: int, target_bytes: int = 64 * 1024 * 1024) -> int:
+        """Choose a frequency-batch chunk size that bounds peak (chunk, n, n) complex128 memory."""
+        bytes_per_point = max(1, self.num_operators * self.num_operators * 16)
+        return max(1, min(n_omega, target_bytes // bytes_per_point))
+
+    def T_matrix_batch(self, ω_array):
+        """
+        Batched transfer matrix T(ω) = (-iω·I - A)⁻¹ over a 1D array of angular frequencies.
+        Shape: (len(ω_array), num_operators, num_operators).
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        n_ω = len(ω)
+        n = self.num_operators
+        chunk = self._lam_chunk_size(n_ω)
+        if chunk >= n_ω:
+            M = -1j * ω[:, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            return np.linalg.inv(M)
+        out = np.empty((n_ω, n, n), dtype=np.complex128)
+        for i0 in range(0, n_ω, chunk):
+            i1 = min(i0 + chunk, n_ω)
+            M = -1j * ω[i0:i1, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            out[i0:i1] = np.linalg.inv(M)
+        return out
+
+    def _c_noise_rhs_matrix(self):
+        if getattr(self, 'brownian_bath', False):
+            return self.noise_input_matrix
+        return np.diag(self.c_in)
+
+    def c_noise_vector_batch(self, ω_array):
+        """
+        Batched operator noise vectors c(ω) = (-iω·I - A)⁻¹ @ c_in over a 1D frequency array.
+        Uses chunked batched LAPACK solve to keep peak memory bounded for large N.
+        Shape: (len(ω_array), num_operators, num_operators).
+        """
+        ω = np.asarray(ω_array, dtype=float)
+        n_ω = len(ω)
+        n = self.num_operators
+        rhs_mat = self._c_noise_rhs_matrix()
+        chunk = self._lam_chunk_size(n_ω)
+        if chunk >= n_ω:
+            M = -1j * ω[:, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            rhs = np.broadcast_to(rhs_mat, (n_ω, n, n))
+            return np.linalg.solve(M, rhs)
+        out = np.empty((n_ω, n, n), dtype=np.complex128)
+        for i0 in range(0, n_ω, chunk):
+            i1 = min(i0 + chunk, n_ω)
+            M = -1j * ω[i0:i1, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            rhs = np.broadcast_to(rhs_mat, (i1 - i0, n, n))
+            out[i0:i1] = np.linalg.solve(M, rhs)
+        return out
+
+    def linear_amplifier_light_noise_vectors_batch(self, ω_array):
+        """Batched intracavity light noise vectors (a(ω), a†(ω)), each shape (N_ω, num_operators)."""
+        ω = np.asarray(ω_array, dtype=float)
+        n_ω = len(ω)
+        n = self.num_operators
+        rhs_mat = self._c_noise_rhs_matrix()
+        chunk = self._lam_chunk_size(n_ω)
+        a_out = np.empty((n_ω, n), dtype=np.complex128)
+        adag_out = np.empty((n_ω, n), dtype=np.complex128)
+        for i0 in range(0, n_ω, chunk):
+            i1 = min(i0 + chunk, n_ω)
+            M = -1j * ω[i0:i1, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            c = np.linalg.solve(M, np.broadcast_to(rhs_mat, (i1 - i0, n, n)))
+            a_out[i0:i1] = c[:, 0, :]
+            adag_out[i0:i1] = c[:, 1, :]
+        return a_out, adag_out
+
+    def linear_amplifier_hybridised_positions_batch(self, ω_array):
+        """Batched hybridised position noise vectors q_jn(ω), shape (N_ω, num_dimensions, num_operators)."""
+        ω = np.asarray(ω_array, dtype=float)
+        n_ω = len(ω)
+        n = self.num_operators
+        rhs_mat = self._c_noise_rhs_matrix()
+        chunk = self._lam_chunk_size(n_ω)
+        q_out = np.empty((n_ω, self.num_dimensions, n), dtype=np.complex128)
+        for i0 in range(0, n_ω, chunk):
+            i1 = min(i0 + chunk, n_ω)
+            M = -1j * ω[i0:i1, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            c = np.linalg.solve(M, np.broadcast_to(rhs_mat, (i1 - i0, n, n)))
+            q_out[i0:i1] = c[:, 2::2, :] + c[:, 3::2, :]
+        return q_out
 
     ################################################################################################
     # TNT LINEAR AMPLIFIER MODEL: ALL SPECTRA AT ONCE
@@ -273,12 +357,21 @@ class LinearAmplifierMixin:
         """
         logger.debug('🧮 Calculating Scc†(ω) = T(ω)·N·T(ω)† via the TNT method over {} ω points', len(self.ω_range))
 
-        N_ops = self.num_operators
-        Scc_array = np.zeros((len(self.ω_range), N_ops, N_ops), dtype=np.complex128)
-        for ii, ω in enumerate(self.ω_range):
-            T = self.T_matrix(ω)
-            Scc_array[ii] = T @ self.noise_matrix @ T.conj().T
-        return Scc_array
+        ω = np.asarray(self.ω_range, dtype=float)
+        n_ω = len(ω)
+        n = self.num_operators
+        chunk = self._lam_chunk_size(n_ω)
+        if chunk >= n_ω:
+            T = self.T_matrix_batch(ω)
+            return (T @ self.noise_matrix) @ T.conj().swapaxes(-1, -2)
+        out = np.empty((n_ω, n, n), dtype=np.complex128)
+        N_mat = self.noise_matrix
+        for i0 in range(0, n_ω, chunk):
+            i1 = min(i0 + chunk, n_ω)
+            M = -1j * ω[i0:i1, None, None] * self.identity_matrix[None, :, :] - self.drift_matrix[None, :, :]
+            T = np.linalg.inv(M)
+            out[i0:i1] = (T @ N_mat) @ T.conj().swapaxes(-1, -2)
+        return out
 
     @cached_property
     def position_power_spectra_array(self):

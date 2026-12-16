@@ -1,11 +1,18 @@
 """
 Spectral density estimates (PSDs and CSDs) of recorded time traces, by Bartlett's method
+
+References:
+
+    - Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (Wiley, 2010),
+      Ch. 5 (§5.2), Ch. 9 (Table 9.6), Ch. 11 (§§11.2, 11.5–11.6)
+    - Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Sec. II (classical vs. quantum
+      symmetrised/unsymmetrised spectral densities)
+    - Gosling et al., *Phys. Rev. Research* **6**, 013129 (2024) (directional cross-spectra)
 """
 
 import numpy as np
 
 from scipy.optimize import curve_fit
-from scipy.integrate import simpson, trapezoid
 
 from levisim.core.constants import kB
 from levisim.core.units import (
@@ -47,7 +54,7 @@ class SpectralDensityEstimate:
 
     Keyword arguments: window [None => rectangular], see the window property; fit_PSD_kwargs;
     num_segments_to_average; subtract_segment_mean [False] (subtract each segment's mean before
-    windowing); keep_segments [True] (False skips storing the per-segment arrays, which hold
+    windowing); keep_segments [False] (True stores the per-segment arrays, which hold
     members × samples complex numbers each); fit [True]; debug.
     """
 
@@ -105,7 +112,8 @@ class SpectralDensityEstimate:
 
 
         # NOTE: One-sided vs. Two-sided spectra
-        # Bendat, Piersol - Random Data Analysis and Measurement Procedures - Chapter 5
+        # Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (2010), Ch. 5 (§5.2)
+        # See also Clerk et al., *Rev. Mod. Phys.* 82, 1155 (2010), Sec. II for quantum symmetrised/unsymmetrised PSDs
 
         # Spectra calculated directly from FFTs are 'two-sided'
         # i.e. with (classically symmetrical!) positive and negative frequency parts
@@ -190,66 +198,96 @@ class SpectralDensityEstimate:
         self.window = self.make_window(self.window_spec, self.num_samples_per_segment)
 
         # initialise the arrays to sum each data segment's periodogram
-        segment_SDs = np.zeros(self.num_samples_per_segment, dtype=complex)
+        seg_len = self.num_samples_per_segment
+        n_avg = self.num_segments_to_average
+        step = self.segment_step
+        segment_SDs = np.zeros(seg_len, dtype=complex)
         subtract_segment_mean = kwargs.get('subtract_segment_mean', False)
-        keep_segments = kwargs.get('keep_segments', True)
+        keep_segments = kwargs.get('keep_segments', False)
         K = self.num_ensemble_members
 
         # the length of SDs_per_segment depends on whether the final spectral density we want
         # is one-sided or two-sided
-        one_sided_len = (self.num_samples_per_segment + 1) // 2
-        final_num_samples_per_segment = one_sided_len if self.one_sided else self.num_samples_per_segment
+        one_sided_len = (seg_len + 1) // 2
+        final_num_samples_per_segment = one_sided_len if self.one_sided else seg_len
         if keep_segments:
-            # initialise arrays to track each segments FFTs, and times (one row of segments per member)
-            fft_A = np.zeros([K, self.num_segments, self.num_samples_per_segment], dtype=complex)
-            fft_B = np.zeros([K, self.num_segments, self.num_samples_per_segment], dtype=complex)
+            fft_A = np.zeros([K, self.num_segments, seg_len], dtype=complex)
+            fft_B = np.zeros([K, self.num_segments, seg_len], dtype=complex)
             SDs = np.zeros([K, self.num_segments, final_num_samples_per_segment], dtype=complex)
             time_array = self.source.time_array
-            self.time_arrays_per_segment = np.zeros([self.num_segments, self.num_samples_per_segment])
-            # keep track of the covariance matrices for each segment
-            # i.e. a 2x2 matrix of [[xx, xy], [yx, yy]] correlations
+            self.time_arrays_per_segment = np.zeros([self.num_segments, seg_len])
             if self.type != 'PSD':
                 covariances = np.zeros([K, self.num_segments, 2, 2])
                 norm_covariances = np.zeros([K, self.num_segments, 2, 2])
 
+        def _extract_segments(values):
+            """View/copy of shape (n_avg, seg_len) for segments starting at s * step."""
+            if step == seg_len:
+                return np.asarray(values[:n_avg * seg_len]).reshape(n_avg, seg_len)
+            view = np.lib.stride_tricks.sliding_window_view(values, seg_len)
+            return view[0:n_avg * step:step]
+
+        def _rfft_to_full(rfft_arr, is_hermitian_product=False):
+            """Reconstruct full length-seg_len FFT/periodogram from rfft output via Hermitian symmetry."""
+            n_rfft = rfft_arr.shape[-1]
+            full = np.empty(rfft_arr.shape[:-1] + (seg_len,), dtype=np.complex128)
+            full[..., :n_rfft] = rfft_arr
+            neg_end = seg_len // 2 if seg_len % 2 == 0 else n_rfft
+            if neg_end > 1:
+                full[..., n_rfft:] = np.conj(rfft_arr[..., neg_end - 1:0:-1])
+            return full
+
         for member, (trace_A, trace_B) in enumerate(trace_pairs):
-            for segment_index in range(self.num_segments_to_average):
-                start_index = segment_index * self.segment_step
-                end_index = start_index + self.num_samples_per_segment
+            segs_A = _extract_segments(trace_A.values)
+            same_trace = trace_B is trace_A
+            segs_B = segs_A if same_trace else _extract_segments(trace_B.values)
 
-                segment_A = trace_A.values[start_index:end_index]
-                segment_B = trace_B.values[start_index:end_index]
-                if subtract_segment_mean:
-                    segment_A = segment_A - segment_A.mean()
-                    segment_B = segment_B - segment_B.mean()
-                segment_A = segment_A * self.window
-                segment_B = segment_B * self.window
+            if subtract_segment_mean:
+                segs_A = segs_A - segs_A.mean(axis=1, keepdims=True)
+                segs_B = segs_A if same_trace else (segs_B - segs_B.mean(axis=1, keepdims=True))
 
-                if keep_segments and self.type != 'PSD':
-                    covariances[member, segment_index] = np.cov(np.array([segment_A, segment_B]))
-                    norm_covariances[member, segment_index] = np.corrcoef(np.array([segment_A, segment_B]))
+            if np.ndim(self.window) != 0 or self.window != 1:
+                segs_A = segs_A * self.window
+                segs_B = segs_A if same_trace else (segs_B * self.window)
 
-                # the default for numpy's fft applies the 1/N factor to the inverse transform only
-                # N = num_samples_per_segment
-                segment_fft_A = np.fft.fft(segment_A)  # * Δt
-                # a PSD transforms the same segment twice: reuse it (np.fft.fft is deterministic)
-                segment_fft_B = segment_fft_A if trace_B is trace_A else np.fft.fft(segment_B)  # * Δt
-                # apply the factor of Δt outside the loop, for efficiency
-                # 2010 - Bendat, Piersol - Random Data Analysis and Measurement Procedures - Eq. 11.36,38, p368
+            if keep_segments and self.type != 'PSD':
+                for segment_index in range(n_avg):
+                    pair = np.array([segs_A[segment_index], segs_B[segment_index]])
+                    covariances[member, segment_index] = np.cov(pair)
+                    norm_covariances[member, segment_index] = np.corrcoef(pair)
 
-                segment_SD = np.conj(segment_fft_A) * segment_fft_B
-                segment_SDs += segment_SD
-
+            is_real = (not np.iscomplexobj(segs_A)) and (not np.iscomplexobj(segs_B))
+            if is_real:
+                rfft_A = np.fft.rfft(segs_A, axis=1)
+                rfft_B = rfft_A if same_trace else np.fft.rfft(segs_B, axis=1)
+                rfft_SD = np.conj(rfft_A) * rfft_B
+                segment_SDs += _rfft_to_full(rfft_SD.sum(axis=0))
                 if keep_segments:
-                    fft_A[member, segment_index] = segment_fft_A
-                    fft_B[member, segment_index] = segment_fft_B
-                    if member == 0:
-                        self.time_arrays_per_segment[segment_index] = time_array[start_index:end_index]
+                    full_fft_A = _rfft_to_full(rfft_A)
+                    full_fft_B = full_fft_A if same_trace else _rfft_to_full(rfft_B)
+                    fft_A[member, :n_avg] = full_fft_A
+                    fft_B[member, :n_avg] = full_fft_B
                     if self.one_sided:
-                        SDs[member, segment_index] = 2 * segment_SD[:one_sided_len]
-                        SDs[member, segment_index, 0] = segment_SD[0]
+                        SDs[member, :n_avg] = 2 * rfft_SD[:, :one_sided_len]
+                        SDs[member, :n_avg, 0] = rfft_SD[:, 0]
                     else:
-                        SDs[member, segment_index] = np.fft.fftshift(segment_SD)
+                        SDs[member, :n_avg] = np.fft.fftshift(_rfft_to_full(rfft_SD), axes=1)
+            else:
+                batch_fft_A = np.fft.fft(segs_A, axis=1)
+                batch_fft_B = batch_fft_A if same_trace else np.fft.fft(segs_B, axis=1)
+                batch_SD = np.conj(batch_fft_A) * batch_fft_B
+                segment_SDs += batch_SD.sum(axis=0)
+                if keep_segments:
+                    fft_A[member, :n_avg] = batch_fft_A
+                    fft_B[member, :n_avg] = batch_fft_B
+                    if self.one_sided:
+                        SDs[member, :n_avg] = 2 * batch_SD[:, :one_sided_len]
+                        SDs[member, :n_avg, 0] = batch_SD[:, 0]
+                    else:
+                        SDs[member, :n_avg] = np.fft.fftshift(batch_SD, axes=1)
+
+            if keep_segments and member == 0:
+                self.time_arrays_per_segment[:n_avg] = _extract_segments(time_array)
 
         if keep_segments:
             # normalise per-segment periodograms to [A][B]/Hz matching self.values
@@ -364,7 +402,8 @@ class SpectralDensityEstimate:
             w = scipy.signal.get_window(window, int(num_samples), fftbins=True)
         else:
             w = np.asarray(window, dtype=float)
-            assert len(w) == num_samples, f'window has {len(w)} samples, segments have {num_samples}'
+            if len(w) != num_samples:
+                raise ValueError(f'window has {len(w)} samples, segments have {num_samples}')
         return w / np.sqrt(np.mean(w**2))
 
     @property
@@ -383,15 +422,23 @@ class SpectralDensityEstimate:
         """
         fit_str = ''
         if self.type == 'PSD':
-            fit_str = (
-                f'\n    Afit = {self.Afit:.3e} ± {self.Afit_sd:.3e} m²/s²'
-                f'\n    Ωfit = {self.Ωfit / kHz:.3f} ± {self.Ωfit_sd / kHz:.3f} kHz'
-                f'\n    Γfit = {self.Γfit / kHz:.3f} ± {self.Γfit_sd / kHz:.3f} kHz'
-                f'\n'
-                f'\n    temperature_via_area = {self.temperature_via_area:.3f} K'
-                f'\n    temperature_via_fit = {self.temperature_via_fit:.3f} K'
-                f'\n'
-            )
+            if hasattr(self, 'Afit'):
+                fit_str += (
+                    f'\n    Afit = {self.Afit:.3e} ± {self.Afit_sd:.3e} m²/s²'
+                    f'\n    Ωfit = {self.Ωfit / kHz:.3f} ± {self.Ωfit_sd / kHz:.3f} kHz'
+                    f'\n    Γfit = {self.Γfit / kHz:.3f} ± {self.Γfit_sd / kHz:.3f} kHz'
+                    f'\n'
+                )
+            T_area = self.temperature_via_area
+            T_fit = self.temperature_via_fit
+            if T_area is not None:
+                fit_str += f'\n    temperature_via_area = {T_area:.3f} K'
+            if T_fit is not None:
+                fit_str += f'\n    temperature_via_fit = {T_fit:.3f} K'
+            if fit_str:
+                fit_str += '\n'
+        area = self.area
+        σ = np.sqrt(area) if area >= 0 else np.nan
         print(
             f'SpectralDensityEstimate(id={id(self)}'
             f'\n    S_AB = S_{self.AB}'
@@ -411,8 +458,8 @@ class SpectralDensityEstimate:
             f'\n    measurement_bandwidth = {self.measurement_bandwidth:.3f} Hz'
             f'\n    window = {self.window}'
             f'\n'
-            f'\n    Var = Area = {self.area / nm**2:.3f} nm²'
-            f'\n    σ = √Area = {np.sqrt(self.area) / nm:.3f} nm'
+            f'\n    Var = Area = {area / nm**2:.3f} nm²'
+            f'\n    σ = √Area = {σ / nm:.3f} nm'
             f'\n'
             f'{fit_str}'
             f'\n    type(source)={type(self.source)}'
@@ -454,7 +501,11 @@ class SpectralDensityEstimate:
 
         # ensure only one of these 3 args is given
         self.desired_Δf = desired_Δf
-        assert np.sum([bool(num_segments), bool(num_samples_per_segment), bool(desired_Δf)]) == 1, f'Only 1 of these 3 kwargs should be specified! {num_segments=}, {num_samples_per_segment=}, {desired_Δf=}'
+        if np.sum([bool(num_segments), bool(num_samples_per_segment), bool(desired_Δf)]) != 1:
+            raise ValueError(
+                f'Only 1 of these 3 kwargs should be specified! '
+                f'{num_segments=}, {num_samples_per_segment=}, {desired_Δf=}'
+            )
 
         # NOTE: my use of int() throughout means the floor is taken when perfect ratios aren't acheived
         if num_segments is not None:
@@ -468,7 +519,8 @@ class SpectralDensityEstimate:
             self.Δf = 1 / self.segment_time
 
         elif desired_Δf is not None:
-            assert desired_Δf >= self.source.min_Δf, 'Frequency bin size cannot be smaller than 1 / time_length!'
+            if desired_Δf < self.source.min_Δf:
+                raise ValueError('Frequency bin size cannot be smaller than 1 / time_length!')
             self.num_segments = int(self.source.time_length * desired_Δf)
             self.num_samples_per_segment = int(self.source.num_samples // self.num_segments)
 
@@ -486,28 +538,35 @@ class SpectralDensityEstimate:
     def Ω(self):
         """
         Estimates the resonant frequency (rad/s)
-        by finding the numerical peak of the spectrum
+        by finding the numerical peak of the spectrum on strictly positive frequencies (skipping DC)
         """
         if self.type != 'PSD':
             return None
-        # ignore the first point which, at least for Szz, seems to be very high...
-        ignore = 1
-        vals = self.values[ignore:]
-        return np.abs(self.freq_range[vals.argmax() + ignore] * Hz)
+        # skip the DC bin (index 0 if one_sided, halfway_index if fftshift-ed two_sided)
+        # and search the positive-frequency half
+        start = 1 if self.one_sided else self.halfway_index + 1
+        vals = np.real(self.values[start:])
+        if len(vals) == 0:
+            return None
+        return np.abs(self.freq_range[vals.argmax() + start] * Hz)
 
     @property
     def Γ(self):
         """
         Estimates the full-width half maximum (rad/s)
         by calculating the difference between the two values closest to half the spectral peak value
+        on the positive-frequency half of the spectrum
         """
         if self.type != 'PSD':
             return None
 
-        # ignore the first point which, at least for Szz, seems to be very high...
-        ignore = 1
-        vals = self.values[ignore:]
-        halfmax = max(vals) / 2
+        # skip the DC bin and restrict the FWHM search to positive frequencies so a two-sided
+        # spectrum measures the width of the +Ω peak rather than the ~2Ω span between ±Ω
+        start = 1 if self.one_sided else self.halfway_index + 1
+        vals = np.real(self.values[start:])
+        if len(vals) == 0:
+            return None
+        halfmax = np.max(vals) / 2
 
         # this should pick out the indices of the values closest to Ωj ± Γj/2
         self.Γ_indices, = np.where(np.isclose(
@@ -515,9 +574,9 @@ class SpectralDensityEstimate:
             halfmax,
             atol=halfmax / 5,
         ))
-        self.Γ_indices += ignore
+        self.Γ_indices += start
 
-        # hence, the linewidth can be estiamted as the largest of the diffs of these values
+        # hence, the linewidth can be estimated as the largest of the diffs of these values
         try:
             return max(np.diff(self.freq_range[self.Γ_indices])) * Hz
         except ValueError:
@@ -531,17 +590,17 @@ class SpectralDensityEstimate:
     @property
     def area(self):
         """
-        Area under the curve of the values across the frequency range (trapezoidal rule)
-        NOTE: np.trapz was removed in NumPy 2.4, which made this (and temperature_via_area) raise;
-        scipy.integrate.trapezoid is the same algorithm.
+        Discrete Parseval area under the spectral density estimate: Σ Re(S(f_k)) Δf.
+        Uses a Riemann sum rather than the trapezoidal rule so the DC bin (f = 0) is not halved.
         [units of the trace]²
         """
-        return trapezoid(np.real(self.values), self.freq_range)
+        return float(np.sum(np.real(self.values)) * self.Δf)
 
     @property
     def temperature_via_area(self):
         """
-        NOTE: Bendat, Piersol -- Random Data - Analysis and Measurement Procedures, p147, Eq 5.125 ::
+        NOTE: Bendat, Piersol -- Random Data - Analysis and Measurement Procedures, 4th ed. (2010),
+        Ch. 5 (§5.2), p147, Eq 5.125 ::
 
             Area under PSD = Var(x) =〈x²〉
             〈x²〉= (1/2π) ∫ Sxx(Ω)dΩ
@@ -562,9 +621,19 @@ class SpectralDensityEstimate:
         if self.type != 'PSD':
             return None
 
+        trap = getattr(self.source, 'trap', None)
+        if trap is None:
+            return None
+
         axis = self.A.axis
-        # equipartition_factor = self.source.trap.bead.m * self.source.trap.Ωj[axis]**2 / kB
-        equipartition_factor = self.source.trap.bead.m * self.Ωfit**2 / kB
+        if hasattr(self, 'Ωfit'):
+            Ω = self.Ωfit
+        elif axis in trap.Ωj:
+            Ω = trap.Ωj[axis]
+        else:
+            return None
+
+        equipartition_factor = trap.bead.m * Ω**2 / kB
         return equipartition_factor * (self.area)
 
     def frequency_to_index(
@@ -575,14 +644,18 @@ class SpectralDensityEstimate:
         """
         Converts a lower and upper frequency bound (in Hz) into the indices of the arrays of the spectral estimate
         """
-        assert lower_bound_Hz < upper_bound_Hz
+        if not (lower_bound_Hz < upper_bound_Hz):
+            raise ValueError(f'lower_bound_Hz ({lower_bound_Hz}) must be < upper_bound_Hz ({upper_bound_Hz})')
 
         # the maximum frequency that can be estimated (for a given sample rate = 1/Δt) is the Nyquist frequency = sample_rate / 2
         f_Nyq = self.source.Nyquist_frequency
 
-        # the lower bound, if negative, can be equal to the Nyquist frequency
-        assert -f_Nyq <= lower_bound_Hz < f_Nyq
-        assert -f_Nyq < upper_bound_Hz < f_Nyq
+        # the lower bound, if negative, can be equal to the Nyquist frequency;
+        # the upper bound may equal f_Nyq (slicing up to the highest retained frequency bin)
+        if not (-f_Nyq <= lower_bound_Hz < f_Nyq):
+            raise ValueError(f'lower_bound_Hz ({lower_bound_Hz}) out of range [-{f_Nyq}, {f_Nyq})')
+        if not (-f_Nyq < upper_bound_Hz <= f_Nyq):
+            raise ValueError(f'upper_bound_Hz ({upper_bound_Hz}) out of range (-{f_Nyq}, {f_Nyq}]')
 
         # Δf converts index-to-frequency(Hz)
         # 1/Δf converts frequency(Hz)-to-index
@@ -595,8 +668,8 @@ class SpectralDensityEstimate:
         if self.one_sided:
             # for one-sided spectra, I throw away the negative frequencies, leaving:
             # freq_range = [0, Δf, 2Δf, ... nΔf], len = n = num_samples_per_segment // 2
-            assert lower_bound_Hz >= 0
-            assert upper_bound_Hz >= 0
+            if lower_bound_Hz < 0 or upper_bound_Hz < 0:
+                raise ValueError(f'One-sided frequency bounds must be non-negative, got ({lower_bound_Hz}, {upper_bound_Hz})')
             return lower_index, upper_index
 
         # for two-sided spectra, I reorder the frequencies to be:
@@ -624,8 +697,8 @@ class SpectralDensityEstimate:
         A0=None,
         Γ0=None,
         Ω0=None,
-        # the range of Hz values in which to fit
-        fit_range=(1_000, 500_000),
+        # the range of Hz values in which to fit; None defaults to (1 kHz, min(500 kHz, f_Nyq))
+        fit_range=None,
         # error tolerance on the function evaluations
         ftol=1e-10,
         # maximum number of function evaluations
@@ -640,15 +713,29 @@ class SpectralDensityEstimate:
             """ Function to fitting 1 response curve """
             return A * Γ / ((Ω**2 - ω**2)**2 + (Γ*ω)**2)
 
+        if fit_range is None:
+            f_Nyq = self.source.Nyquist_frequency
+            f_max = min(500_000.0, f_Nyq)
+            f_min = 1_000.0 if f_max > 1_000.0 else min(self.Δf, 0.1 * f_max)
+            fit_range = (f_min, f_max)
+
         self.fit_range = fit_range
 
         sidedness = 2 if self.one_sided else 1
+        trap = getattr(self.source, 'trap', None)
         if A0 is None:
+            if trap is None or self.A.axis not in trap.T_eff:
+                raise ValueError(
+                    'fit_PSD requires an explicit A0 starting guess when source has no trap for this axis'
+                )
             # amplitude in Hz variables: A_Hz = 2 kB T_eff / m / (2π)³, doubled if one-sided (see Trap.A_Hz)
-            trap = self.source.trap
             A0 = sidedness * trap.A_Hz * trap.T_eff[self.A.axis] / trap.gas.T
         if Γ0 is None:
-            Γ0 = self.source.trap.Γj[self.A.axis] / Hz
+            if trap is None or self.A.axis not in trap.Γj:
+                raise ValueError(
+                    'fit_PSD requires an explicit Γ0 starting guess when source has no trap for this axis'
+                )
+            Γ0 = trap.Γj[self.A.axis] / Hz
         if Ω0 is None:
             Ω0 = self.Ω / Hz
 
@@ -698,7 +785,10 @@ class SpectralDensityEstimate:
         Afit = 2 kB T_eff / m (two-sided), 4 kB T_eff / m (one-sided)
         [K]
         """
-        if self.type != 'PSD':
+        if self.type != 'PSD' or not hasattr(self, 'Afit'):
+            return None
+        trap = getattr(self.source, 'trap', None)
+        if trap is None:
             return None
         sidedness = 2 if self.one_sided else 1
-        return self.source.trap.bead.m * self.Afit / (2 * sidedness * kB)
+        return trap.bead.m * self.Afit / (2 * sidedness * kB)

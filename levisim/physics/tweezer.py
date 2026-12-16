@@ -1,10 +1,25 @@
 """
 The optical tweezer (Tweezer): a focussed, elliptical Gaussian beam
+
+References:
+
+- B. E. A. Saleh & M. C. Teich, *Fundamentals of Photonics*, Ch. 3; A. E. Siegman, *Lasers*
+  (Univ. Science Books, 1986), Ch. 16–17 (paraxial Gaussian beams).
+- L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
+  Ch. 3 §3.5–3.6 & Ch. 14 §14.1–14.3 (optical dipole & scattering forces).
+- A. Ashkin, J. M. Dziedzic, J. E. Bjorkholm & S. Chu, *Opt. Lett.* **11**, 288–290 (1986);
+  Y. Harada & T. Asakura, *Opt. Commun.* **124**, 529–541 (1996) (Rayleigh optical trapping).
+- P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
+  S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & forces).
+- V. Jain et al., *Phys. Rev. Lett.* **116**, 243601 (2016);
+  J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating).
 """
+
+import warnings
 
 import numpy as np
 
-from levisim.core.constants import c, ħ, ε0, π
+from levisim.core.constants import c, kB, ħ, ε0, π
 from levisim.core.units import (
     THz,
     degrees,
@@ -45,7 +60,7 @@ class Tweezer(ForceElement):
     Defines an optical tweezer: a focussed, elliptical Gaussian beam
 
     A Tweezer is the optical `ForceElement` of a `Trap`: `force` is the time-averaged gradient force
-    (the same arithmetic as `Trap.Ftw`), `potential` the dipole energy ``-(Re α_eff/2)|E|²``, `stiffness`
+    (the same arithmetic as `Trap.Ftw`), `potential` the dipole energy ``-(Re α_eff/4)|E|²``, `stiffness`
     the Hessian (closed form at the focus) and `noise` the photon-recoil force noise.
 
     The light is polarised along the lab y axis (`polarisation`). For a non-spherical or
@@ -55,13 +70,20 @@ class Tweezer(ForceElement):
 
     is_optical = True
     is_conservative = True
+    _ALLOWED_KWARGS = frozenset({
+        'Power', 'λ', 'wx0', 'wy0', 'θ', 'φ', 'polarisation',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Tweezer instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Tweezer() got unexpected keyword argument(s): {sorted(unknown)}')
         ############################################################################################
         # DEFINED PROPERTIES
         # ------------------------------------------------------------------------------------------
@@ -106,6 +128,85 @@ class Tweezer(ForceElement):
         # lab-frame 3-vector with no z component, normalised here; see `elliptical_polarisation`
         polarisation = kwargs.get('polarisation', None)
         self._polarisation = None if polarisation is None else self._as_jones_vector(polarisation)
+
+    @classmethod
+    def from_frequencies(
+        cls,
+        Ωx: float,
+        Ωy: float,
+        bead,
+        *,
+        Ωz: float | None = None,
+        Power: float | None = None,
+        w0: float | None = None,
+        λ: float = 1064*nm,
+        θ: float = 0.0*degrees,
+        φ: float = 0.0*degrees,
+        polarisation=None,
+    ) -> 'Tweezer':
+        """
+        Inverse optical-tweezer constructor: build a `Tweezer` whose focus trap frequencies on
+        `bead` match ``(Ωx, Ωy)`` [rad/s] (and ``Ωz`` if given).
+
+        Supply at most one of ``Ωz``, ``Power``, or ``w0`` to fix the beam scale:
+        - ``Ωz`` given: solves both ``w0 = (λ / (√2 π)) √(Ωx Ωy) / Ωz`` and ``Power`` uniquely.
+        - ``w0`` given: fixes geometric mean waist ``w0 = √(wx0 wy0)`` and solves ``Power``.
+        - ``Power`` given (or none of the three, defaulting to ``Power = 485 mW``): solves ``w0``.
+
+        Emits `UserWarning` if the resulting waist violates the diffraction limit (``< λ/2``) or
+        if the trap depth ``U_depth / (kB · 300 K) < 10``.
+        """
+        Ωx, Ωy = float(Ωx), float(Ωy)
+        λ = float(λ)
+        if Ωx <= 0 or Ωy <= 0:
+            raise ValueError(f'Ωx and Ωy must be positive angular frequencies, got ({Ωx}, {Ωy})')
+        specified = sum(x is not None for x in (Ωz, Power, w0))
+        if specified > 1:
+            raise ValueError('Specify at most one of Ωz, Power, or w0 (two or more overconstrain the beam)')
+
+        probe = cls(λ=λ, polarisation=polarisation)
+        α = float(np.real(probe.effective_polarisability(bead)))
+        if α <= 0:
+            raise ValueError(f'Particle has non-positive Re(α_eff) = {α:.3e} at λ = {λ / nm:.1f} nm; cannot trap')
+        m = float(bead.m)
+
+        if Ωz is not None:
+            Ωz = float(Ωz)
+            if Ωz <= 0:
+                raise ValueError(f'Ωz must be positive, got {Ωz}')
+            w0_val = (λ / (np.sqrt(2.0) * π)) * np.sqrt(Ωx * Ωy) / Ωz
+            Power_val = (π * ε0 * c / (4.0 * α)) * m * Ωx * Ωy * w0_val**4
+        elif w0 is not None:
+            w0_val = float(w0)
+            if w0_val <= 0:
+                raise ValueError(f'w0 must be positive, got {w0_val}')
+            Power_val = (π * ε0 * c / (4.0 * α)) * m * Ωx * Ωy * w0_val**4
+        else:
+            Power_val = 485*mW if Power is None else float(Power)
+            if Power_val <= 0:
+                raise ValueError(f'Power must be positive, got {Power_val}')
+            w0_val = float(((4.0 * α * Power_val) / (π * ε0 * c * m * Ωx * Ωy)) ** 0.25)
+
+        ratio = np.sqrt(Ωy / Ωx)
+        wx0 = float(w0_val * ratio)
+        wy0 = float(w0_val / ratio)
+
+        if min(wx0, wy0) < 0.5 * λ:
+            warnings.warn(
+                f'Tweezer.from_frequencies: waist ({wx0 / μm:.3f}, {wy0 / μm:.3f}) μm is below the '
+                f'diffraction limit λ/2 = {0.5 * λ / μm:.3f} μm.',
+                UserWarning,
+                stacklevel=2,
+            )
+        tw = cls(Power=Power_val, λ=λ, wx0=wx0, wy0=wy0, θ=θ, φ=φ, polarisation=polarisation)
+        U_depth = 0.25 * α * tw.E0**2
+        if U_depth / (kB * 300.0) < 10.0:
+            warnings.warn(
+                f'Tweezer.from_frequencies: shallow trap depth U_depth / kB·300K = {U_depth / (kB * 300.0):.2f} < 10.',
+                UserWarning,
+                stacklevel=2,
+            )
+        return tw
 
     ################################################################################################
     # INFORMATION PRINTING FUNCTIONS
@@ -579,13 +680,14 @@ class Tweezer(ForceElement):
 
         ::
 
-            S_j = π ħ/(15 ε0) · (Re α_eff · E0/2π)² · k⁵ · c_j,   (c_x, c_y, c_z) = (2, 1, 7)
+            S_j = π ħ/(15 ε0) · (|α_eff| · E0/2π)² · k⁵ · c_j,   (c_x, c_y, c_z) = (2, 1, 7)
 
         It is the force noise that heats a mode of frequency Ωj at the rate S_j/(2 m ħ Ωj) phonons
-        per second, `Trap.photon_recoil_heating_rates` (Piotrowski et al., Nat. Phys. 19, 1009
-        (2023), Eq. (4)). Not used by FreeSpaceSimulation, which models no recoil heating. For an
-        anisotropic particle the induced dipole need not lie along the polarisation, and Re α_eff and
-        c_j become ‖Re α_eff ê‖ and the weights of `recoil_coefficients`.
+        per second, `Trap.photon_recoil_heating_rates` (Jain et al., Phys. Rev. Lett. 116, 243601
+        (2016); Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4)). Not used by
+        FreeSpaceSimulation, which models no recoil heating. For an anisotropic particle the induced
+        dipole need not lie along the polarisation, and ``|α_eff|`` and c_j become ``‖α_eff ê‖`` and
+        the weights of `recoil_coefficients`.
         """
         if _has_scalar_polarisability(particle) and self.has_default_polarisation:
             α = abs(self.effective_polarisability(particle))

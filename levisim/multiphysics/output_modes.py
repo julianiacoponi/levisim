@@ -32,6 +32,13 @@ Two independent routes give the filtered-mode covariance:
   to the drift matrix; its intracavity mode IS the temporal mode with the Lorentzian envelope of
   `lorentzian_filter`, so a single Lyapunov solve gives the same covariance. The tests check the
   two routes against each other.
+
+References
+----------
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 12 (*Cascaded Quantum Systems*)
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5 & Ch. 11
+- C. Genes, A. Mari, P. Tombesi & D. Vitali, *Phys. Rev. A* **78**, 032316 (2008)
+- A. Deplano et al., *Nat. Commun.* **16**, 4215 (2025) & *Science* **394**, 113 (2026)
 """
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -86,9 +93,12 @@ class QuadratureSystem:
         self.B = np.asarray(self.B, dtype=float)
         self.N = np.asarray(self.N, dtype=float)
         n, m = self.B.shape
-        assert self.A.shape == (n, n), f'A has shape {self.A.shape}, expected {(n, n)}'
-        assert self.N.shape == (m, m), f'N has shape {self.N.shape}, expected {(m, m)}'
-        assert len(self.labels) == n // 2, f'{len(self.labels)} labels for {n // 2} modes'
+        if self.A.shape != (n, n):
+            raise ValueError(f'A has shape {self.A.shape}, expected {(n, n)}')
+        if self.N.shape != (m, m):
+            raise ValueError(f'N has shape {self.N.shape}, expected {(m, m)}')
+        if len(self.labels) != n // 2:
+            raise ValueError(f'{len(self.labels)} labels for {n // 2} modes')
 
     @classmethod
     def from_multitrap(cls, mtrap, cavity_label='cavity'):
@@ -201,17 +211,22 @@ def stack_cavity_modes(mtraps, cavity_labels, rtol=1e-9):
     cavity_columns = [np.flatnonzero(np.any(system.B[:2] != 0, axis=0)) for system in systems]
     mech_columns = [np.setdiff1d(np.arange(system.B.shape[1]), columns) for system, columns in zip(systems, cavity_columns)]
     for system, columns, mech in zip(systems, cavity_columns, mech_columns):
-        assert not np.any(system.B[2:][:, columns]), 'a cavity noise column also drives the mechanics'
-        assert not np.any(system.B[:2][:, mech]), 'a mechanical noise column also drives the cavity'
+        if np.any(system.B[2:][:, columns]):
+            raise ValueError('a cavity noise column also drives the mechanics')
+        if np.any(system.B[:2][:, mech]):
+            raise ValueError('a mechanical noise column also drives the cavity')
     first_mech = mech_columns[0]
     for system, mech in zip(systems[1:], mech_columns[1:]):
-        assert system.labels[1:] == first.labels[1:], 'the MultiTraps have different mechanical modes'
+        if system.labels[1:] != first.labels[1:]:
+            raise ValueError('the MultiTraps have different mechanical modes')
         for name, a, b in (('drift', system.A[2:, 2:], first.A[2:, 2:]),
                            ('noise input', system.B[2:][:, mech], first.B[2:][:, first_mech]),
                            ('noise', system.N[np.ix_(mech, mech)], first.N[np.ix_(first_mech, first_mech)])):
-            assert a.shape == b.shape, f'the MultiTraps have different mechanical {name} matrices'
+            if a.shape != b.shape:
+                raise ValueError(f'the MultiTraps have different mechanical {name} matrices')
             scale = max(np.abs(b).max(), 1e-300)
-            assert np.abs(a - b).max() <= rtol * scale, f'the MultiTraps have different mechanical {name} matrices'
+            if np.abs(a - b).max() > rtol * scale:
+                raise ValueError(f'the MultiTraps have different mechanical {name} matrices')
     num_mech = first.A.shape[0] - 2
     num_cavity_noise = sum(len(columns) for columns in cavity_columns)
     n = 2*K + num_mech
@@ -378,12 +393,13 @@ def filter_norm(spectral_filter, ω_limits=None, points_per_panel=64, panels=200
 # ----------------------------------------------------------------------------------------------
 # COVARIANCE OF PROPAGATING AND INTRACAVITY MODES
 # ----------------------------------------------------------------------------------------------
-def _output_transfer(system, cavity, ω, η):
+def _output_transfer(system, cavity, ω, η, *, return_transfer=False):
     """
     Detected output quadratures (Q_out, P_out)(ω) = R(ω)·(w, v) of one cavity, shape (len(ω), 2, m + 2)
 
     a_out = √η (√κ a − a_in) + √(1 − η) a_v, i.e. in quadratures y = √η(√κ u_c − w_c) + √(1 − η) v,
     with v the two quadratures of the loss vacuum (appended after the m system noise columns).
+    When ``return_transfer=True``, returns ``(R, GB)`` so callers reuse ``system.transfer_matrix(ω)``.
     """
     κ, (iQ_in, iP_in) = system.cavities[cavity]
     iQ, iP = system.quadrature_indices(cavity)
@@ -395,7 +411,7 @@ def _output_transfer(system, cavity, ω, η):
     R[:, 1, iP_in] -= np.sqrt(η)
     R[:, 0, m] = np.sqrt(1 - η)
     R[:, 1, m + 1] = np.sqrt(1 - η)
-    return R
+    return (R, GB) if return_transfer else R
 
 
 def _filtered_rows(spectral_filter, ω):
@@ -439,7 +455,8 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
     V_cavity = system.steady_state_covariance()
     state_indices = np.ravel([system.quadrature_indices(label) for label in modes])
 
-    points = [*spectral_filter.breakpoints, *[-p for p in spectral_filter.breakpoints], *extra_breakpoints]
+    base_points = [*spectral_filter.breakpoints, *extra_breakpoints]
+    points = [*base_points, *[-p for p in base_points]]
     if spectral_filter.support is not None:
         intervals = list(spectral_filter.support) + [(-hi, -lo) for lo, hi in spectral_filter.support]
         intervals = _split_at(_merge_intervals(intervals), points)
@@ -448,18 +465,32 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
         intervals = _split_at([tuple(ω_limits)], points)
         ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
     else:
-        assert spectral_filter.scale is not None, 'a filter without compact support needs ω_limits or a scale'
-        c, a = spectral_filter.center, spectral_filter.scale
-        θ_points = [np.arctan((p - c) / a) for p in points]
-        intervals = _split_at([(-np.pi/2, np.pi/2)], θ_points)
-        θ, θ_weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
-        ω = c + a*np.tan(θ)
-        weights = θ_weights * a / np.cos(θ)**2
+        if spectral_filter.scale is None:
+            raise ValueError('a filter without compact support needs ω_limits or a scale')
+        c, a = float(spectral_filter.center), float(spectral_filter.scale)
+        if c == 0.0:
+            θ_points = [np.arctan(p / a) for p in points]
+            intervals = _split_at([(-np.pi/2, np.pi/2)], θ_points)
+            θ, θ_weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
+            ω = a * np.tan(θ)
+            weights = θ_weights * a / np.cos(θ)**2
+        else:
+            # Split the real axis at ω = 0 so both ξ(ω) (centered at +c) and its mirror
+            # ξ̄(ω) = ξ*(−ω) (centered at −c) are resolved with dedicated tan-mappings.
+            c_abs = abs(c)
+            θ_zero = np.arctan(c_abs / a)
+            neg_points = [-c_abs, *(p for p in points if p < 0)]
+            pos_points = [c_abs, *(p for p in points if p > 0)]
+            neg_intervals = _split_at([(-np.pi/2, θ_zero)], [np.arctan((p + c_abs) / a) for p in neg_points])
+            pos_intervals = _split_at([(-θ_zero, np.pi/2)], [np.arctan((p - c_abs) / a) for p in pos_points])
+            θ_neg, w_neg = _gauss_legendre_nodes(neg_intervals, points_per_panel, panels)
+            θ_pos, w_pos = _gauss_legendre_nodes(pos_intervals, points_per_panel, panels)
+            ω = np.concatenate([-c_abs + a * np.tan(θ_neg), c_abs + a * np.tan(θ_pos)])
+            weights = np.concatenate([w_neg * a / np.cos(θ_neg)**2, w_pos * a / np.cos(θ_pos)**2])
 
     m = system.B.shape[1]
-    R = _output_transfer(system, cavity, ω, η)
+    R, GB = _output_transfer(system, cavity, ω, η, return_transfer=True)
     r_filtered = np.einsum('wij,wjk->wik', _filtered_rows(spectral_filter, ω), R)
-    GB = system.transfer_matrix(ω)
     r_state = np.zeros((len(ω), len(state_indices), m + 2), dtype=complex)
     r_state[:, :, :m] = GB[:, state_indices, :]
 
@@ -497,11 +528,13 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     `widths`. max_panel_width: longest panel [2π·Hz] (default: an eighth of the smallest width).
     """
     widths = np.atleast_1d(np.asarray(widths, dtype=float))
-    assert np.all(widths > 0), 'widths must be positive'
+    if not np.all(widths > 0):
+        raise ValueError('widths must be positive')
     if modes is None:
         modes = [label for label in system.labels if label != cavity]
     half_max = widths.max() / 2
-    assert abs(center) > half_max, 'the window and its mirror image overlap (|center| <= largest width/2)'
+    if not abs(center) > half_max:
+        raise ValueError('the window and its mirror image overlap (|center| <= largest width/2)')
     if max_panel_width is None:
         max_panel_width = widths.min() / 8
     V_cavity = system.steady_state_covariance()
@@ -529,7 +562,7 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     I_fs = np.zeros((num_panels, 2, len(state_indices)))
     for sign in (+1, -1):
         ω = (sign * (center + nodes)).ravel()
-        R = _output_transfer(system, cavity, ω, η)
+        R, GB = _output_transfer(system, cavity, ω, η, return_transfer=True)
         ξ = np.ones_like(ω, dtype=complex) if sign > 0 else np.zeros_like(ω, dtype=complex)
         ξ_bar = 1 - ξ
         h = np.empty((len(ω), 2, 2), dtype=complex)
@@ -538,7 +571,6 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
         h[:, 1, 0] = -1j * (ξ - ξ_bar) / 2
         h[:, 1, 1] = (ξ + ξ_bar) / 2
         r_filtered = np.einsum('wij,wjk->wik', h, R)
-        GB = system.transfer_matrix(ω)
         r_state = np.zeros((len(ω), len(state_indices), m + 2), dtype=complex)
         r_state[:, :, :m] = GB[:, state_indices, :]
         ww = weights.ravel()

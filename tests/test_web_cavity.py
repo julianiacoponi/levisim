@@ -299,3 +299,122 @@ def test_top_lens_fades_from_above_and_angles_follow_the_number_of_traps():
     assert 'this.setShowModeVectors(params.num_traps === 1);' in app
     js = (STATIC_DIR / 'coherent_scattering_cavity' / 'app.js').read_text(encoding='utf-8')
     assert "label: 'Above the first trap'" in js and 'onModeVectorsDefault' in js
+
+
+def test_js_cavity_matches_core_v1_multitrap_defaults():
+    """JS cavity_physics.js matches core levisim 1.0 MultiTrap defaults (static shifts, dispersive, envelope, eff pol)."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.physics.bead import Bead
+    from levisim.physics.tweezer import Tweezer
+
+    # 2x3 off-node system with non-zero tweezer phase: exercises ALL 1.0 defaults simultaneously
+    params = dict(
+        mode='physical', num_traps=2, axes_per_trap=3, delta_kHz=-450.0,
+        phi_sw_pi=0.25, phi2_deg=30.0, power_mW=485.0, radius_nm=60.1,
+        f_min_kHz=20.0, f_max_kHz=175.0, num_points=64,
+    )
+    js = _run_js_cavity(params)
+    f_kHz = np.linspace(20.0, 175.0, 64)
+    tweezers = [
+        Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0),
+        Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.950 * μm, wy0=1.050 * μm, θ=45.0 * degrees, φ=30.0 * degrees),
+    ]
+    beads = [Bead(r=60.1 * nm, Φ=0.25 * np.pi), Bead(r=60.2 * nm, Φ=0.25 * np.pi)]
+    # Core 1.0 MultiTrap with NO legacy flag overrides
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, tweezers=tweezers, beads=beads,
+        gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+        cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+        photon_recoil=True, ω_range=f_kHz * kHz,
+    )
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    S_hh, S_het = mtrap.homodyne_and_heterodyne_spectra(LAM)
+    _, psd_dict = mtrap.all_position_power_spectra(LAM, zpf_scaled=True)
+
+    assert np.allclose(js['S_hh'], S_hh, rtol=1e-5, atol=1e-12)
+    assert np.allclose(js['S_het'], S_het, rtol=1e-5, atol=1e-12)
+    for label, arr in psd_dict.items():
+        assert np.allclose(js['S_pos'][label], arr, rtol=1e-5, atol=1e-12), label
+    assert js['telemetry']['is_stable'] is bool(mtrap.is_stable)
+    assert js['telemetry']['max_growth_rate'] == pytest.approx(float(mtrap.max_growth_rate), rel=1e-5, abs=1e-3)
+    for d_js, d_py in zip(js['telemetry']['dimensions'], mtrap.dimensions.values()):
+        assert d_js['omega_kHz'] == pytest.approx(float(d_py.Ω / kHz), rel=1e-6)
+        assert d_js['g_kHz'] == pytest.approx(float(d_py.g / kHz), rel=1e-6)
+        assert d_js['gxy_kHz'] == pytest.approx(float(d_py.gxy / kHz), rel=1e-6)
+
+
+def test_pontin_mode_angle_matches_drift_eigenvector_and_cancels():
+    """Pontin 2023 mode_angle_deg rotates across Φ and cancels near Φ_c ≈ 0.248π, matching drift eigenvectors."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.physics.bead import Bead
+    from levisim.physics.tweezer import Tweezer
+
+    angles_py = {}
+    for phi_pi in (0.5, 0.35, 0.248, 0.15):
+        params = dict(mode='physical', num_traps=1, delta_kHz=-450.0, phi_sw_pi=phi_pi, num_points=32)
+        py = compute_cavity_spectra(params)
+        js = _run_js_cavity(params)
+        for key in ('mode_angle_deg', 'dyn_angle_deg', 'cs_angle_deg'):
+            assert js['telemetry'][key] == pytest.approx(py['telemetry'][key], rel=1e-5, abs=1e-4)
+
+        # Independently check against the true drift-matrix physical eigenvector
+        tw = Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0)
+        b = Bead(r=60.1 * nm, Φ=phi_pi * np.pi)
+        mt = MultiTrap(
+            num_traps=1, Cartesian_axes_per_trap=2, tweezers=[tw], beads=[b],
+            gas_kwargs=dict(P=1e-6 * mbar, T=300.0),
+            cavity_kwargs=dict(Δ=-450.0 * kHz, L=0.96 * cm, w=61.0 * μm, Finesse=40_000.0, θhom=45.0 * degrees),
+            photon_recoil=True, dropped_axis_warning=False,
+        )
+        vals, vecs = np.linalg.eig(mt.drift_matrix)
+        mech = [(v.imag, vecs[:, i]) for i, v in enumerate(vals) if v.imag > 50 * kHz and abs(v.real) < 0.25 * mt.cavity.κ]
+        mech.sort(key=lambda t: -t[0])
+        vx = mech[0][1]
+        dx, dy = mt.dimensions['x1'], mt.dimensions['y1']
+        eig_deg = float(np.degrees(np.arctan(np.real(((vx[4] + vx[5]) * dy.zpf) / ((vx[2] + vx[3]) * dx.zpf)))))
+        assert py['telemetry']['mode_angle_deg'] == pytest.approx(eig_deg, abs=0.1)
+        angles_py[phi_pi] = py['telemetry']['mode_angle_deg']
+
+    # Rotates monotonically from negative at node through ~0 at Φ_c ≈ 0.248π to positive near antinode
+    assert angles_py[0.5] < -4.0
+    assert abs(angles_py[0.248]) < 0.2
+    assert angles_py[0.15] > 2.0
+
+
+def test_js_cavity_3d_comb_mode_matches_python_multitrap():
+    """JS 3D comb mode spaces x,y across [Ω_mid ± Ω_span/2] and sets Ω_z = Ω_x / 10."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    params = dict(
+        mode='comb', num_traps=2, axes_per_trap=3, delta_kHz=-450.0, phi2_deg=45.0,
+        comb_mid_kHz=300.0, comb_span_kHz=100.0, comb_g_kHz=-40.0,
+        f_min_kHz=20.0, f_max_kHz=400.0, num_points=64,
+    )
+    py = compute_cavity_spectra(params)
+    js = _run_js_cavity(params)
+
+    assert np.allclose(js['S_hh'], py['S_hh'], rtol=1e-5, atol=1e-12)
+    for label, arr in py['S_pos'].items():
+        assert np.allclose(js['S_pos'][label], arr, rtol=1e-5, atol=1e-12), label
+    dims = {d['label']: d['omega_kHz'] for d in js['telemetry']['dimensions']}
+    assert dims['z1'] == pytest.approx(dims['x1'] / 10.0, rel=1e-12)
+    assert dims['z2'] == pytest.approx(dims['x2'] / 10.0, rel=1e-12)
+
+
+def test_cavity_api_rejects_null_in_numeric_lists_with_400():
+    """Non-finite or null entries in phi_deg_list / theta_deg_list return HTTP 400 instead of 500."""
+    for payload in (
+        {'phi_deg_list': [None]},
+        {'theta_deg_list': [45.0, None]},
+        {'phi_deg_list': 'not-a-list'},
+        {'mode': 'comb', 'phi_deg_list': [0.0, None]},
+    ):
+        status, _, body, _ = dispatch_request('POST', '/api/cavity/spectra', json.dumps(payload).encode('utf-8'))
+        assert status == 400, (payload, status, body)

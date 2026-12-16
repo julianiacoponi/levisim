@@ -22,6 +22,15 @@ docs/two_tone_entanglement/README.md derives the scheme step by step; in brief:
 
 Everything here is a thin layer over `MultiToneDrive` (the exact, time-periodic model with all
 counter-rotating terms) plus a time-independent RWA model for insight and fast scans.
+
+References
+----------
+- W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 4–5
+- A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 6–7
+- M. J. Woolley & A. A. Clerk, *Phys. Rev. A* **89**, 063805 (2014) (*Two-mode squeezed states in
+  cavity optomechanics via engineering of a single reservoir*)
+- C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
+- A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
 import numpy as np
 
@@ -392,7 +401,17 @@ def two_tone_rwa_steady_state(
     A_quadratures = quadrature_drift_matrix(A)
     if np.max(np.linalg.eigvals(A_quadratures).real) >= 0:
         return False, None, None
-    V = solve_continuous_lyapunov(A_quadratures, -quadrature_diffusion_matrix(mtrap))
+    D_quadratures = quadrature_diffusion_matrix(mtrap)
+    if getattr(mtrap, 'brownian_bath', False):
+        # In the rotating-wave approximation, momentum-only Brownian diffusion averages to
+        # symmetric diffusion ½(D_XX + D_PP) on both rotating-frame quadratures (consistent with
+        # the RWA damping -Γ/2 in A_quadratures).
+        D_quadratures = D_quadratures.copy()
+        for k in range(1, D_quadratures.shape[0] // 2):
+            d_avg = 0.5 * (D_quadratures[2*k, 2*k] + D_quadratures[2*k + 1, 2*k + 1])
+            D_quadratures[2*k, 2*k] = d_avg
+            D_quadratures[2*k + 1, 2*k + 1] = d_avg
+    V = solve_continuous_lyapunov(A_quadratures, -D_quadratures)
     return True, V, dimension_covariance(mtrap, V, labels)
 
 
@@ -412,7 +431,11 @@ def quantum_cooperativity(mtrap, labels=('x1', 'y1'), include_lorentzian=True):
     """
     dimensions = [mtrap.dimensions[label] for label in labels]
     mean_G_squared = np.mean([np.abs(dim.G)**2 for dim in dimensions])
-    mean_heating_rate = np.mean([dim.Γ * dim.noise_phonons_exact for dim in dimensions])
+    recoil_dict = mtrap.recoil_heating_rate_dict if getattr(mtrap, 'photon_recoil', False) else {}
+    mean_heating_rate = np.mean([
+        dim.Γ * dim.noise_phonons_exact + recoil_dict.get(dim.label, 0.0)
+        for dim in dimensions
+    ])
     C = 4 * mean_G_squared / (mtrap.cavity.κ * mean_heating_rate)
     if include_lorentzian:
         Ωs = [dim.Ω for dim in dimensions]
@@ -449,16 +472,22 @@ def analytic_optimum(cooperativity, fixed_total_power=True):
     """
     (r*, E_N*) maximising analytic_log_negativity over the squeezing parameter r
 
-    Closed forms, found numerically here so that the noise model can be changed::
+    Exact closed forms::
 
-        fixed total power:  exp(4r*) = 1 + C,   E_N* = ln[C / (2·sqrt(1 + C))]
-        fixed red tone:     exp(4r*) = 1 + 2C,  E_N* = ln[C / (1 + sqrt(1 + 2C))]
+        fixed total power:  exp(4r*) = 1 + C,   E_N* = max(0, ln[C / (2·sqrt(1 + C))])
+        fixed red tone:     exp(4r*) = 1 + 2C,  E_N* = max(0, ln[C / (1 + sqrt(1 + 2C))])
 
     so E_N* ≈ ½·ln(C/4) for large C: each factor of e² ≈ 7.4 in C buys one nat.
     """
-    objective = lambda r: np.exp(-2*r) + 2 * _added_noise(r, cooperativity, fixed_total_power)
-    result = minimize_scalar(objective, bounds=(0, 4), method='bounded')
-    return float(result.x), float(max(0.0, -np.log(result.fun)))
+    if cooperativity <= 0:
+        raise ValueError(f'{cooperativity=} must be positive')
+    if fixed_total_power:
+        r_star = 0.25 * np.log1p(cooperativity)
+        ν_tilde = 2.0 * np.sqrt(1.0 + cooperativity) / cooperativity
+    else:
+        r_star = 0.25 * np.log1p(2.0 * cooperativity)
+        ν_tilde = (1.0 + np.sqrt(1.0 + 2.0 * cooperativity)) / cooperativity
+    return float(r_star), float(max(0.0, -np.log(ν_tilde)))
 
 
 def analytic_threshold_cooperativity(fixed_total_power=True):
