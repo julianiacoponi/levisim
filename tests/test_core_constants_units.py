@@ -56,6 +56,8 @@ ENGINE_CONSTANTS = {
 def test_every_engine_carries_the_python_constants(path):
     """The JS labs, the GA page and the Fortran engine hard-code the CODATA 2022 digits of
     levisim.core.constants, to full double precision (a literal, not an expression such as 4π·1e-7)."""
+    if not (ROOT / path).is_file():
+        pytest.skip(f'{path} not present (e.g. a test run against an installed wheel)')
     text = (ROOT / path).read_text(encoding='utf-8')
     for name, python_name in ENGINE_CONSTANTS[path].items():
         found = re.findall(rf'\b{name}\s*=\s*([-+0-9.eE]+)(?:_dp)?\s*[;,!\n/]', text)
