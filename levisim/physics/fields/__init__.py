@@ -33,6 +33,8 @@ from levisim.physics.fields.electric import (
     mathieu_first_region_stable,
     mathieu_floquet_multiplier,
     mathieu_secular_beta,
+    mathieu_stability_band,
+    mathieu_stable,
 )
 from levisim.physics.fields.elements import (
     Feedback,
@@ -93,6 +95,8 @@ __all__ = [
     'mathieu_first_region_stable',
     'mathieu_floquet_multiplier',
     'mathieu_secular_beta',
+    'mathieu_stability_band',
+    'mathieu_stable',
     'meissner_levitation_height',
     'real_solid_harmonic',
     'static_energy',

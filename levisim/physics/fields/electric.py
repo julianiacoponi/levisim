@@ -10,13 +10,15 @@ The Paul trap is described at two levels, mirroring the rest of levisim:
   restoring force that `Trap` and `MultiTrap` use, lowest order in the Mathieu parameters by default.
 
 The stability analysis uses Mathieu's equation in the form of Leibfried et al., Rev. Mod. Phys. 75, 281
-(2003), doi:10.1103/revmodphys.75.281, Eq. (3)-(6)::
+(2003), doi:10.1103/revmodphys.75.281, Eq. (6) (there with -2q cos 2τ, the same equation shifted by a
+quarter period), with a and q as in their Eq. (7)::
 
     d²r_j/dτ² + (a_j + 2 q_j cos 2τ) r_j = 0,     τ = Ω_rf t / 2
 
-with the characteristic exponent β_j (secular frequency Ω_j = β_j Ω_rf / 2), computed here exactly from
-the Floquet monodromy matrix, and the first stability region a_0(q) < a < b_1(q) from Mathieu's
-characteristic values (scipy.special.mathieu_a, mathieu_b).
+The motion is stable where the trace Δ of the Floquet monodromy matrix has ``|Δ|`` ≤ 2, in any of the
+stability regions a_n(q) < a < b_(n+1)(q) (Mathieu's characteristic values, scipy.special.mathieu_a,
+mathieu_b). There the characteristic exponent β_j (secular frequency Ω_j = β_j Ω_rf / 2) lies in
+(n, n+1), computed exactly from cos πβ = Δ/2 and the region index n.
 
 References:
 
@@ -45,6 +47,8 @@ __all__ = [
     'mathieu_first_region_stable',
     'mathieu_floquet_multiplier',
     'mathieu_secular_beta',
+    'mathieu_stability_band',
+    'mathieu_stable',
 ]
 
 AXES = 'xyz'
@@ -77,39 +81,94 @@ def _axis_index(axis):
 # --------------------------------------------------------------------------------------------------
 # Mathieu's equation
 # --------------------------------------------------------------------------------------------------
-def _monodromy_trace(a, q):
+def _monodromy(a, q, count_zeros=False):
     """
     Trace Δ = y₁(π) + y₂'(π) of the monodromy matrix of y'' + (a + 2q cos 2τ) y = 0 over one period π
-    of the drive, from the fundamental solutions y₁(0) = 1, y₁'(0) = 0 and y₂(0) = 0, y₂'(0) = 1
-    [·]
+    of the drive, from the fundamental solutions y₁(0) = 1, y₁'(0) = 0 and y₂(0) = 0, y₂'(0) = 1; with
+    `count_zeros`, also the number of zeros of y₂ on (0, π), from its Prüfer angle θ (s y₂ = r sin θ,
+    y₂' = r cos θ, θ' = s cos²θ + (k/s) sin²θ with s = √max(``|a|``, 1)), which passes each multiple of π
+    upwards exactly once
+    [·], or ([·], [int])
     """
+    s = np.sqrt(max(abs(a), 1.0))
+
     def rhs(τ, Y):
         k = a + 2*q*np.cos(2*τ)
-        return [Y[1], -k*Y[0], Y[3], -k*Y[2]]
+        dY = [Y[1], -k*Y[0], Y[3], -k*Y[2]]
+        if count_zeros:
+            dY.append(s*np.cos(Y[4])**2 + k/s*np.sin(Y[4])**2)
+        return dY
 
-    solution = solve_ivp(rhs, (0.0, np.pi), [1.0, 0.0, 0.0, 1.0], method='DOP853', rtol=1e-12, atol=1e-14)
+    Y0 = [1.0, 0.0, 0.0, 1.0] + ([0.0] if count_zeros else [])
+    solution = solve_ivp(rhs, (0.0, np.pi), Y0, method='DOP853', rtol=1e-12, atol=1e-14)
     Y = solution.y[:, -1]
-    return Y[0] + Y[3]
+    Δ = Y[0] + Y[3]
+    if not count_zeros:
+        return Δ
+    return Δ, max(int(np.ceil(Y[4] / np.pi)) - 1, 0)
+
+
+def _monodromy_trace(a, q):
+    """Trace Δ of the monodromy matrix of y'' + (a + 2q cos 2τ) y = 0 over one drive period (`_monodromy`) [·]"""
+    return _monodromy(a, q)
+
+
+def mathieu_stable(a, q):
+    """
+    Whether the motion y'' + (a + 2q cos 2τ) y = 0 is stable (bounded), in any stability region: the
+    monodromy trace has ``|Δ|`` ≤ 2, i.e. `mathieu_floquet_multiplier` = 1. For q = 0 (a pure dc
+    harmonic axis, no rf parametric drive) it is stable iff a > 0.
+    [bool]
+    """
+    a, q = float(a), float(q)
+    if q == 0.0:
+        return bool(a > 0.0)
+    return bool(abs(_monodromy_trace(a, q)) <= 2)
+
+
+def _floquet_band(a, q):
+    """(Δ, n): the monodromy trace and the index n of the stability region from the zeros of y₂"""
+    if q == 0.0:                                    # y₂ = sin(√a τ)/√a, for a > 0
+        return 2*np.cos(np.pi*np.sqrt(a)), int(np.ceil(np.sqrt(a))) - 1
+    return _monodromy(a, q, count_zeros=True)
+
+
+def mathieu_stability_band(a, q):
+    """
+    Index n of the stability region a_n(q) < a < b_(n+1)(q) of Mathieu's equation that (a, q) lies in,
+    so that n < β < n + 1; None where the motion is unstable (`mathieu_stable`). n is the number of
+    zeros on (0, π) of the solution with y(0) = 0, y'(0) = 1, which counts the Dirichlet eigenvalues
+    b_1 < b_2 < ... below a (Sturm oscillation); n = 0 is the first region a_0(q) < a < b_1(q).
+    [int]
+    """
+    a, q = float(a), float(q)
+    if not mathieu_stable(a, q):
+        return None
+    return _floquet_band(a, q)[1]
 
 
 def mathieu_characteristic_exponent(a, q):
     """
-    Characteristic exponent β of y'' + (a + 2q cos 2τ) y = 0 in the first stability region, from the
-    Floquet monodromy matrix: cos(πβ) = Δ/2 with Δ its trace (numerically exact, to ~1e-10)
+    Characteristic exponent β of y'' + (a + 2q cos 2τ) y = 0 in whichever stability region (a, q) lies,
+    from the Floquet monodromy matrix (numerically exact, to ~1e-10; the continued fraction of
+    Leibfried et al. 2003, Eq. (11), evaluated exactly): with Δ its trace and n the region index
+    (`mathieu_stability_band`) ::
 
-    Returns β in [0, 1] when ``|Δ|`` ≤ 2 and the point lies in the first stability region
-    (`mathieu_first_region_stable`), and nan otherwise (unstable, or a higher stability region).
-    For q = 0 (pure DC harmonic axis, y'' + a y = 0, no RF parametric drive), returns β = √a for
-    all a > 0 (and nan for a ≤ 0). The secular angular frequency is β Ω_rf/2.
+        β = n + arccos(Δ/2)/π  (n even),     β = n + 1 - arccos(Δ/2)/π  (n odd)
+
+    so β is in [n, n+1], and nan where the motion is unstable (``|Δ|`` > 2). For q = 0 (pure dc harmonic
+    axis, no rf parametric drive), β = √a for a > 0 (and nan for a ≤ 0). The secular angular frequency is
+    β Ω_rf/2.
     [·]
     """
     a, q = float(a), float(q)
     if q == 0.0:
         return float(np.sqrt(a)) if a > 0.0 else np.nan
-    if not mathieu_first_region_stable(a, q):
+    Δ, n = _floquet_band(a, q)
+    if abs(Δ) > 2:
         return np.nan
-    Δ = _monodromy_trace(a, q)
-    return float(np.arccos(np.clip(Δ / 2, -1.0, 1.0)) / np.pi)
+    β0 = float(np.arccos(np.clip(Δ / 2, -1.0, 1.0)) / np.pi)
+    return float(n + β0) if n % 2 == 0 else float(n + 1 - β0)
 
 
 def mathieu_floquet_multiplier(a, q):
@@ -128,7 +187,8 @@ def mathieu_floquet_multiplier(a, q):
 def mathieu_first_region_stable(a, q):
     """
     Whether (a, q) lies in the first stability region of Mathieu's equation, a_0(q) < a < b_1(q), with
-    Mathieu's characteristic values a_0 and b_1 (scipy.special.mathieu_a, mathieu_b; even in q).
+    Mathieu's characteristic values a_0 and b_1 (scipy.special.mathieu_a, mathieu_b; even in q). The
+    motion is also stable in the higher regions: use `mathieu_stable` for stability.
 
     For q = 0 (pure DC harmonic axis with no RF drive, e.g. axial axis of a linear Paul trap or
     hybrid optical+Paul trap), there is no parametric instability and motion is stable iff a > 0.
@@ -145,11 +205,12 @@ def mathieu_secular_beta(a, q, order='lowest'):
     """
     Characteristic exponent β (secular frequency β Ω_rf/2) at a given order in the Mathieu parameters
 
-    - 'lowest': β² = a + q²/2 (the pseudopotential; Leibfried et al. 2003, Eq. 6), nan if a + q²/2 ≤ 0
+    - 'lowest': β² = a + q²/2 (the pseudopotential; Leibfried et al. 2003, Eq. (15)), nan if a + q²/2 ≤ 0
     - 'next': β² = a - (a - 1)q²/(2(a - 1)² - q²) - (5a + 7)q⁴/(32(a - 1)³(a - 4)), the first two terms of
       the continued-fraction expansion of β (March, J. Mass Spectrom. 32, 351 (1997), Eq. 30); relative
       error ~5e-6 at q = 0.2, ~2e-4 at q = 0.4 (a = 0), against ~8e-3 and ~3e-2 at lowest order
-    - 'exact': the Floquet value, `mathieu_characteristic_exponent` (nan outside the first region)
+    - 'exact': the Floquet value, `mathieu_characteristic_exponent` (in any stability region; nan where
+      unstable)
 
     [·]
     """
@@ -201,7 +262,7 @@ class PaulTrap(ForceElement):
 
         F_j = -Q [κ_dc U_dc a^dc_j/r_dc² + κ_geom V_rf a_j cos(Ω_rf t + φ_rf)/r0²] (r_j - c_j)
 
-    so each axis obeys Mathieu's equation (Leibfried et al. 2003, Eq. 3-5) with ::
+    so each axis obeys Mathieu's equation (Leibfried et al. 2003, Eq. (6) and (7)) with ::
 
         a_j = 4 Q κ_dc U_dc a^dc_j / (m r_dc² Ω_rf²),     q_j = 2 Q κ_geom V_rf a_j / (m r0² Ω_rf²)
 
@@ -449,9 +510,9 @@ class PaulTrap(ForceElement):
             raise ValueError(f"Unknown PaulTrap kind {kind!r}; expected 'linear' or 'ring'")
 
         a_check, q_check = trap.mathieu_parameters(particle)
-        if not all(mathieu_first_region_stable(float(aj), float(qj)) for aj, qj in zip(a_check, q_check)):
+        if not all(mathieu_stable(float(aj), float(qj)) for aj, qj in zip(a_check, q_check)):
             warnings.warn(
-                f'PaulTrap.from_mathieu: (a={a_check}, q={q_check}) is outside the first Mathieu stability region.',
+                f'PaulTrap.from_mathieu: (a={a_check}, q={q_check}) is outside the Mathieu stability regions.',
                 UserWarning,
                 stacklevel=2,
             )
@@ -488,7 +549,7 @@ class PaulTrap(ForceElement):
             a_j = 4 Q κ_dc U_dc a^dc_j/(m r_dc² Ω_rf²) + 4 K_jj/(m Ω_rf²),     q_j = 2 Q κ_geom V_rf a_j/(m r0² Ω_rf²)
 
         with the optional extra static stiffness K (a 3×3 tensor, or three numbers, from other elements
-        such as a tweezer; only its diagonal enters) [N/m]. Leibfried et al. 2003, Eq. 5.
+        such as a tweezer; only its diagonal enters) [N/m]. Leibfried et al. 2003, Eq. (7).
         [·]
         """
         Q = _particle_charge(particle)
@@ -522,19 +583,20 @@ class PaulTrap(ForceElement):
 
     def is_stable(self, particle, extra_stiffness=None):
         """
-        Whether the motion is stable on every axis, i.e. each (a_j, q_j) lies in the first stability
-        region of Mathieu's equation, a_0(q_j) < a_j < b_1(q_j) (see `mathieu_first_region_stable`)
+        Whether the motion is stable on every axis, i.e. each (a_j, q_j) lies in a stability region of
+        Mathieu's equation (``|Δ|`` ≤ 2, see `mathieu_stable`): a strong extra stiffness, such as a tweezer,
+        puts a_j in a higher region a_n(q_j) < a_j < b_(n+1)(q_j), which is stable too
         [bool]
         """
         return all(self.stable_axes(particle, extra_stiffness))
 
     def stable_axes(self, particle, extra_stiffness=None):
         """
-        Per axis (x, y, z): whether (a_j, q_j) lies in the first stability region
+        Per axis (x, y, z): whether (a_j, q_j) lies in a stability region (`mathieu_stable`)
         [bool, bool, bool]
         """
         a, q = self.mathieu_parameters(particle, extra_stiffness)
-        return tuple(mathieu_first_region_stable(a_j, q_j) for a_j, q_j in zip(a, q))
+        return tuple(mathieu_stable(a_j, q_j) for a_j, q_j in zip(a, q))
 
     def adiabaticity_warning(self, particle):
         """
@@ -648,7 +710,7 @@ class PaulTrap(ForceElement):
     def excess_micromotion_amplitude(self, displacement, particle):
         """
         Amplitude of the micromotion at Ω_rf of a particle displaced by u from the rf null (by gravity, a
-        stray field, an offset tweezer), ``|q_j|`` u_j/2 per axis (Leibfried et al. 2003, Eq. 10 and 13)
+        stray field, an offset tweezer), ``|q_j|`` u_j/2 per axis (Leibfried et al. 2003, Eq. (15))
         [m]
         """
         _, q = self.mathieu_parameters(particle)
