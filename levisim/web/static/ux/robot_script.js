@@ -155,7 +155,7 @@ export const ROBOT_GUIDES = {
       {
         title: 'Turning the modes',
         preset: 'prr5_cancel', cam: 'focus', plots: ['cross', 'optical'],
-        say: (t) => `Move off the node to Φ = 0.248π and the cavity fills with light. A direct x–y coupling appears, g_xy/2π = ${n(t.gxy1_kHz)} kHz, which turns the motional modes away from the x and y axes. Pontin 2023 showed how to control these orientations; at this position the x–y cross-spectrum cancels.`,
+        say: (t) => `Move off the node to Φ = 0.247π and the cavity fills with light. A direct x–y coupling appears, g_xy/2π = ${n(t.gxy1_kHz)} kHz, which turns the motional modes away from the x and y axes. Pontin 2023 showed how to control these orientations; at this position the x–y cross-spectrum cancels.`,
         quip: 'Mode orientation is like parking a crane: it’s all in the angle of approach.',
         holds: (t) => t.is_stable && Math.abs(t.gxy1_kHz) > 0.5,
       },
