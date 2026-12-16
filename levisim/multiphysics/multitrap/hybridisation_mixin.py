@@ -73,8 +73,8 @@ class HybridisationMixin:
             - max_order: highest order of the power series (default and maximum 9, and at most the
               number of dimensions)
             - evaluation_order: order at which the power series is evaluated (default max_order)
-            - load_in_power_series: load the power series found by `find_power_series_file`
-              (`power_series_dir=`, then $LEVISIM_POWER_SERIES_DIR, then the shipped `POWER_SERIES_DATA_DIR`)
+            - load_in_power_series: generate the power series in memory (cached per system size; no files
+              are read, and `power_series_dir` is ignored: it is accepted only for backward compatibility)
             - generate_power_series: generate the power series symbolically (slow above 6 dimensions)
             - compare_Rjk_calculations: check each hybridisation function against its alternative forms
         """

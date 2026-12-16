@@ -51,10 +51,8 @@ class HybridisationTerm(namedtuple('_HybridisationTermFields', ['sign', 'pairs']
     value is evaluated by MultiTrap.hybridisation_term_value.
 
     Still a namedtuple subclass, so it is immutable, hashable (`pairs` is stored as a tuple of
-    tuples) and pickles by name. The power-series pickles under
-    levisim/multiphysics/power_series_data/ were written when HybridisationTerm was a plain
-    namedtuple with `pairs` as a list; protocol-4 unpickling calls HybridisationTerm.__new__,
-    which converts those lists to tuples, so the old files load as instances of this class.
+    tuples) and pickles by name; HybridisationTerm.__new__ converts a list of pairs to tuples, so
+    pickles written when it was a plain namedtuple still load as instances of this class.
     [·]
     """
     __slots__ = ()

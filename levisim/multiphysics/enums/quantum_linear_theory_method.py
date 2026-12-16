@@ -16,8 +16,8 @@ class QuantumLinearTheoryMethod(Enum):
 
     ::
 
-        >>> a single ∑ indicates summing over Cartesian axis labels jn,
-        >>> a second ∑ indicates summing over the 1 or 3 possible 'on-bead' pairs
+        » a single ∑ indicates summing over Cartesian axis labels jn,
+        » a second ∑ indicates summing over the 1 or 3 possible 'on-bead' pairs
             e.g.
                 for N-particle 2D case: just xy
                 for N-particle 3D case: xy, xz, yz
@@ -90,8 +90,8 @@ class QuantumLinearTheoryMethod(Enum):
             where T(ω) is the 'transformation' matrix from operator input noises to operator solutions
 
 
-        >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-        >>> The first three methods rely on the maths above only.
+        ================================================================================================
+        » The first three methods rely on the maths above only.
 
         LINEAR_AMPLIFIER_MODEL
             T(ω) ≡ (-iωI - A)⁻¹
@@ -115,8 +115,8 @@ class QuantumLinearTheoryMethod(Enum):
                 - different for optical spectra (homodyne, heterodyne, via input-output theory).
 
         TNT_LINEAR_AMPLIFIER_MODEL
-            >>> NOTE: 2020-05-26 -- Monteiro, Toros -- Quantum sensing and cooling in three-dimensional levitated cavity optomechanics -- PRR2
-            >>> Appendix A of https://doi.org/10.1103/PhysRevResearch.2.023228
+            » NOTE: 2020-05-26 -- Monteiro, Toros -- Quantum sensing and cooling in three-dimensional levitated cavity optomechanics -- PRR2
+            » Appendix A of https://doi.org/10.1103/PhysRevResearch.2.023228
 
             Numerically inverts for T(ω), as above, but:
                 - goes directly to the 'matrix of all spectra', Scc
@@ -137,8 +137,8 @@ class QuantumLinearTheoryMethod(Enum):
 
             NOTE: this does not account for input-output theory, so does not give accurate optical spectra, only PSDs
 
-        >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-        >>> The next 2 methods rely on
+        ================================================================================================
+        » The next 2 methods rely on
             - 'tracing out' the light operators
             - relating all the mechanical operators through a 'hybridisation' matrix
             - in particular, solving for x(ω), in terms of x1D(ω)
@@ -187,8 +187,8 @@ class QuantumLinearTheoryMethod(Enum):
                     ν' = a collection of deranged (non-fixed point) cycles using dimensions not in ρjk
                     c' = number of cycles in ν'
 
-        >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>
-        >>> The last 2 methods rely on solving the Hamiltonian with the tweezer phase dependence
+        ================================================================================================
+        » The last 2 methods rely on solving the Hamiltonian with the tweezer phase dependence
             moved from the couplings to the cavity mode operators a, a†
             i.e. going from the majority of what the multiphysics code assumes
             where the phase is fully incorporated into complex couplings:

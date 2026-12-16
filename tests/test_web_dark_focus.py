@@ -1,15 +1,13 @@
 """Cross-verification tests for the Dark Focus Tweezer web lab (Almeida et al., PRL 2023)."""
 
 import json
-import shutil
-import subprocess
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json, run_node
 
 from levisim.web.server import STATIC_DIR, compute_dark_focus_state, dispatch_request
 
-NODE = shutil.which('node')
 DARK_FOCUS_JS = STATIC_DIR / 'dark_focus_tweezer' / 'dark_focus_physics.js'
 
 
@@ -19,11 +17,7 @@ def _run_js_dark_focus(params: dict) -> dict:
     const params = JSON.parse(process.argv[1]);
     console.log(JSON.stringify(computeDarkFocusStateJS(params)));
     """
-    res = subprocess.run(
-        ['node', '--input-type=module', '-e', script, json.dumps(params)],
-        capture_output=True, text=True, check=True,
-    )
-    return json.loads(res.stdout)
+    return node_json(script, json.dumps(params))
 
 
 @pytest.mark.parametrize(
@@ -110,75 +104,12 @@ def test_dark_focus_dispatch_routes_and_js_syntax():
 
     if NODE is not None:
         for path in sorted((STATIC_DIR / 'dark_focus_tweezer').glob('*.js')):
-            res = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True)
-            assert res.returncode == 0, f'JS syntax error in {path}: {res.stderr}'
+            run_node('--check', path)
 
 
-def _three_dir():
-    """The `three` npm package: LEVISIM_THREE_DIR (as for the offline server), or ./node_modules"""
-    import os
-    from pathlib import Path
-    for candidate in (os.environ.get('LEVISIM_THREE_DIR'), Path(__file__).resolve().parents[1] / 'node_modules' / 'three'):
-        if candidate and (Path(candidate) / 'build' / 'three.module.js').exists():
-            return Path(candidate)
-    return None
-
-
-# Builds a lab's 3D scene in node, with stand-ins for WebGL, the orbit controls, the bloom passes
-# and the canvas (every 2D drawing call is a no-op), so that the scene's geometry can be ray-cast.
-_SCENE_HARNESS = r"""
-import { register } from 'node:module';
-const [THREE_URL, ADDONS, SCENE_URL] = process.argv.slice(-3);
-const stub = (src) => 'data:text/javascript,' + encodeURIComponent(src);
-const threeStub = stub(`export * from ${JSON.stringify(THREE_URL)};
-  import * as T from ${JSON.stringify(THREE_URL)};
-  export class WebGLRenderer { constructor() { this.domElement = globalThis.document.createElement('div'); this.shadowMap = {}; this.capabilities = { getMaxAnisotropy: () => 8 }; }
-    setPixelRatio() {} setSize() {} render() {} setClearColor() {} dispose() {} getPixelRatio() { return 1; } }
-  export class PMREMGenerator { fromScene() { return { texture: new T.Texture() }; } dispose() {} }`);
-const orbitStub = stub(`import { Vector3, EventDispatcher } from 'three';
-  export class OrbitControls extends EventDispatcher { constructor(c) { super(); this.object = c; this.target = new Vector3(); } update() { this.object.lookAt(this.target); } dispose() {} }`);
-const postStub = stub(`export class EffectComposer { addPass() {} render() {} setSize() {} setPixelRatio() {} }
-  export class RenderPass {} export class OutputPass {}
-  export class UnrealBloomPass { constructor(r, s, rad, t) { this.strength = s; this.threshold = t; } }`);
-register(stub(`export async function resolve(spec, ctx, next) {
-  if (spec === 'three' && ctx.parentURL !== ${JSON.stringify(threeStub)}) return { url: ${JSON.stringify(threeStub)}, shortCircuit: true };
-  if (spec === 'three') return { url: ${JSON.stringify(THREE_URL)}, shortCircuit: true };
-  if (spec === 'three/addons/controls/OrbitControls.js') return { url: ${JSON.stringify(orbitStub)}, shortCircuit: true };
-  if (spec.startsWith('three/addons/postprocessing/')) return { url: ${JSON.stringify(postStub)}, shortCircuit: true };
-  if (spec.startsWith('three/addons/')) return { url: ${JSON.stringify(ADDONS)} + spec.slice(13), shortCircuit: true };
-  return next(spec, ctx); }`));
-const noop = () => {};
-const ctx2d = () => new Proxy({}, {
-  get(t, k) {
-    if (k in t) return t[k];
-    if (k === 'measureText') return (s) => ({ width: 7 * String(s).length, actualBoundingBoxAscent: 8, actualBoundingBoxDescent: 2 });
-    if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern') return () => ({ addColorStop: noop });
-    if (k === 'getImageData' || k === 'createImageData') return (a, b, w, h) => { w = w ?? a; h = h ?? b; return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; };
-    return noop;
-  },
-  set(t, k, v) { t[k] = v; return true; },
-});
-const element = (tag) => {
-  const el = { tagName: tag, style: {}, width: 300, height: 150, clientWidth: 1440, clientHeight: 900, children: [],
-    classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
-    addEventListener: noop, removeEventListener: noop, appendChild: noop, append: noop, remove: noop, setAttribute: noop,
-    setPointerCapture: noop, releasePointerCapture: noop, querySelector: () => null, querySelectorAll: () => [],
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, right: 1440, bottom: 900 }) };
-  if (tag === 'canvas') { const c = ctx2d(); el.getContext = () => { c.canvas = el; return c; }; }
-  return el;
-};
-globalThis.document = { createElement: element, createElementNS: (ns, t) => element(t), getElementById: () => null,
-  querySelector: () => null, querySelectorAll: () => [], addEventListener: noop, dispatchEvent: noop, body: element('body') };
-globalThis.window = globalThis;
-Object.assign(globalThis, { devicePixelRatio: 1, innerWidth: 1440, innerHeight: 900, addEventListener: noop, removeEventListener: noop,
-  requestAnimationFrame: () => 0, cancelAnimationFrame: noop });
-if (!globalThis.CustomEvent) globalThis.CustomEvent = class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } };
-const THREE = await import('three');
-const mod = await import(SCENE_URL);
-const Scene = Object.values(mod).find(v => typeof v === 'function' && /Scene$/.test(v.name));
-const bookmarks = Object.entries(mod).find(([k]) => k.endsWith('_BOOKMARKS'))[1];
-const app = new Scene(element('div'), element('div'), {});
-app.scene.updateMatrixWorld(true);
+# From the bench camera, ray-casts the monitor, the sticker and the warning sign (and the room,
+# which must hide none of the experiment), and lists any optics that the monitor's body cuts through
+_BENCH_VIEW_PROBE = r"""
 const visible = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 const within = (o, g) => { for (let p = o; p; p = p.parent) if (p === g) return true; return false; };
 const solid = [];
@@ -193,7 +124,7 @@ const targets = { monitor: [app.monitor.group, [app.monitor.screenMesh]], sticke
 const room = app.backdrop.userData.surroundings;
 const roomMeshes = solid.filter(o => within(o, room));
 const rc = new THREE.Raycaster();
-const out = { views: [], clashes: [] };
+out.views = []; out.clashes = [];
 for (const [aspect, zoom] of [[1.4, 1], [1.78, 1], [2.2, 1], [1.4, 0.7]]) {
   const cam = new THREE.PerspectiveCamera(app.camera.fov, aspect, 0.1, 100); cam.zoom = zoom;
   cam.position.set(...bookmarks.bench.pos); cam.lookAt(new THREE.Vector3(...bookmarks.bench.target));
@@ -236,27 +167,17 @@ for (const o of solid) {
   if (cable || o.geometry.type === 'TubeGeometry') continue;
   if (new THREE.Box3().setFromObject(o).intersectsBox(monBox)) out.clashes.push(o.geometry.type);
 }
-console.log(JSON.stringify(out));
-process.exit(0);
 """
 
 
-@pytest.mark.parametrize('lab', ['dark_focus_tweezer'])
-def test_dark_focus_bench_view_shows_monitor_sign_and_sticker(lab):
+def test_dark_focus_bench_view_shows_monitor_sign_and_sticker():
     """From the bench camera the monitor, the warning sign and the sticker are in view and unhidden
     by the dark-focus optics (CCD mode monitor, SLM, cuvette, laser), the monitor cuts through no
     optics, and the furnished room hides none of the experiment"""
-    three = _three_dir()
-    if NODE is None or three is None:
-        pytest.skip('node or the three package (LEVISIM_THREE_DIR) not available')
-    scene = next((STATIC_DIR / lab).glob('*_scene.js'))
-    res = subprocess.run(
-        ['node', '--input-type=module', '-e', _SCENE_HARNESS, (three / 'build' / 'three.module.js').as_uri(),
-         (three / 'examples' / 'jsm').as_uri() + '/', scene.as_uri()],
-        capture_output=True, text=True, timeout=180,
-    )
-    assert res.returncode == 0, res.stderr[-2000:]
-    out = json.loads(res.stdout.strip().splitlines()[-1])
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('dark_focus_tweezer', _BENCH_VIEW_PROBE)
     assert len(out['views']) == 4
     for view in out['views']:
         for name in ('monitor', 'sticker', 'sign'):

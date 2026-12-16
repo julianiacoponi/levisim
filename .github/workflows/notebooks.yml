@@ -25,12 +25,15 @@ jobs:
   lint:
     name: Notebook hygiene & lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          # an invalid escape sequence is a SyntaxWarning only from Python 3.12 (a silent
+          # DeprecationWarning before), so the check below needs a recent Python
+          python-version: '3.13'
 
       - name: Check notebook hygiene (no SyntaxWarning, no path leaks, stripped counts, < 1.5 MB)
         run: |
@@ -60,14 +63,14 @@ jobs:
                   if lang == 'python':
                       lines = [ln for ln in src.splitlines() if not ln.lstrip().startswith(('%', '!'))]
                       with warnings.catch_warnings(record=True) as caught:
-                          warnings.simplefilter('always', SyntaxWarning)
+                          warnings.simplefilter('always')
                           try:
                               ast.parse('\n'.join(lines))
                           except SyntaxError as exc:
                               failures.append(f'{path} cell {idx}: SyntaxError: {exc}')
                           for w in caught:
-                              if issubclass(w.category, SyntaxWarning):
-                                  failures.append(f'{path} cell {idx}: SyntaxWarning: {w.message}')
+                              if issubclass(w.category, (SyntaxWarning, DeprecationWarning)):
+                                  failures.append(f'{path} cell {idx}: {w.category.__name__}: {w.message}')
                   for out in cell.get('outputs', []):
                       if out.get('output_type') == 'error':
                           failures.append(f'{path} cell {idx}: committed error output')
@@ -101,6 +104,7 @@ jobs:
   smoke:
     name: Smoke (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: lint
     strategy:
       fail-fast: false
@@ -188,6 +192,7 @@ jobs:
   fortran-notebooks:
     name: Fortran notebooks
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: lint
     steps:
       - uses: actions/checkout@v4

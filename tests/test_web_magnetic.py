@@ -1,15 +1,13 @@
 """Cross-verification tests for the Diamagnetic Magnetic Trap web lab and Python MagneticTrap API."""
 
 import json
-import shutil
-import subprocess
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json
 
 from levisim.web.server import STATIC_DIR, compute_magnetic_spectra, dispatch_request
 
-NODE = shutil.which('node')
 MAGNETIC_JS = STATIC_DIR / 'magnetic_trap' / 'magnetic_physics.js'
 
 # the gradient of the quadrupole term at the field zero is ¼ √(15/π) |a2| / r0
@@ -37,11 +35,7 @@ def _run_js_magnetic(params: dict) -> dict:
     const params = JSON.parse(process.argv[1]);
     console.log(JSON.stringify(computeMagneticSpectraJS(params)));
     """
-    res = subprocess.run(
-        ['node', '--input-type=module', '-e', script, json.dumps(params)],
-        capture_output=True, text=True, check=True,
-    )
-    return json.loads(res.stdout)
+    return node_json(script, json.dumps(params))
 
 
 def _psd_close(js_res: dict, py_res: dict, key: str) -> bool:

@@ -3,8 +3,7 @@ The symbolic power-series ('derangement') machinery in levisim.multiphysics.hybr
 
 Pins three things: the generated terms are the exact power series of det(D) and of
 det(D)·D⁻¹ for the derangement matrix D = I - R; the single-pass generator returns exactly what
-the per-entry generator does; and the power-series pickles shipped in levisim/multiphysics/power_series_data/ (written
-when HybridisationTerm was a plain namedtuple) still load and equal freshly generated terms.
+the per-entry generator does; and a HybridisationTerm survives a pickle round trip as itself.
 """
 import pickle
 

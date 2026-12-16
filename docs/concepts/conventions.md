@@ -141,6 +141,6 @@ $\hat P_\text{out} = i(\hat a_\text{out} - \hat a_\text{out}^\dagger)$:
   oscillator detuned by $\Omega_\text{het}$ beats both sidebands, giving
   $S_{a_\text{out} a_\text{out}}(\Omega_\text{het} - \omega) + S_{a_\text{out}^\dagger a_\text{out}^\dagger}(\omega + \Omega_\text{het})$;
   that shifted two-sideband record is computed in the time domain by
-  {class}`~levisim.simulation.cavity_detection.Heterodyne` (using `cavity.Ωhet`) inside
+  {class}`~levisim.simulation.records.Heterodyne` (using `cavity.Ωhet`) inside
   {class}`~levisim.simulation.cavity.CavitySimulation` (see
   [Cavity simulations](../guide/cavity_simulations.md)).

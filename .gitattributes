@@ -1,4 +1,3 @@
-# NOTE: the previous rule routed *.ipynb through Git LFS. Commit b62274e removed the
-# LFS files and no .ipynb is tracked any more (notebooks are gitignored - their stored
-# outputs were 93% of 1.65 GB), so the rule was stale and only caused confusion for
-# anyone cloning without git-lfs installed.
+# No attributes are set. Notebooks used to go through Git LFS; that rule was dropped (commit
+# ad77079), and the notebooks are now tracked as plain JSON with light or stripped outputs
+# (see notebooks/README.md), so cloning needs no git-lfs.

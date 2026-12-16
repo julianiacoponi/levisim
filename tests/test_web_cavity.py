@@ -11,15 +11,13 @@ Verifies that:
 """
 
 import json
-import shutil
-import subprocess
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json
 
 from levisim.web.server import STATIC_DIR, compute_cavity_spectra, dispatch_request
 
-NODE = shutil.which('node')
 CAVITY_JS = STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_physics.js'
 
 
@@ -30,13 +28,7 @@ def _run_js_cavity(params: dict) -> dict:
         f"const out = computeCavitySpectraJS({json.dumps(params)});\n"
         "process.stdout.write(JSON.stringify(out));\n"
     )
-    proc = subprocess.run(
-        [NODE, '--input-type=module', '-e', script],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return json.loads(proc.stdout)
+    return node_json(script)
 
 
 @pytest.mark.parametrize(

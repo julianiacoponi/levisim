@@ -11,13 +11,12 @@ import hashlib
 import importlib.util
 import json
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import NODE, node_json
 from scipy.constants import hbar, k as kB
 from scipy.integrate import trapezoid
 
@@ -62,7 +61,6 @@ from levisim.web.server import STATIC_DIR
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GA_DIR = REPO_ROOT / 'docs' / 'ga'
 FORTRAN_PYTHON_DIR = REPO_ROOT / 'fortran' / 'python'
-NODE = shutil.which('node')
 HAS_NUMGA = importlib.util.find_spec('numga') is not None
 LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
 
@@ -78,14 +76,6 @@ def _load_ga_data(filename: str) -> dict:
 def _decode8(packed: dict) -> np.ndarray:
     raw = np.frombuffer(base64.b64decode(packed['b8']), dtype=np.uint8).astype(float)
     return packed['lo'] + raw * (packed['hi'] - packed['lo']) / 255.0
-
-
-def _run_node(script: str) -> dict:
-    if NODE is None:
-        pytest.skip('node is not installed')
-    res = subprocess.run([NODE, '--input-type=module', '-e', script], capture_output=True, text=True, timeout=60)
-    assert res.returncode == 0, res.stderr
-    return json.loads(res.stdout.strip().splitlines()[-1])
 
 
 def _try_load_fortran():
@@ -121,7 +111,7 @@ def test_ga_browser_scenes_startup_self_checks_pass():
     if NODE is None:
         pytest.skip('node is not installed')
     ga_dir_js = json.dumps(str(GA_DIR))
-    out = _run_node(f"""
+    out = node_json(f"""
     import fs from 'fs';
     import vm from 'vm';
     import path from 'path';
@@ -310,7 +300,7 @@ def test_ga_directional_noise_3way_parity():
 
     if NODE is not None:
         js_mod = json.dumps((STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js').as_uri())
-        out = _run_node(f"""
+        out = node_json(f"""
         import {{ computeTweezerSpectraJS }} from {js_mod};
         const res = computeTweezerSpectraJS({{
           f_min_kHz: {float(f_kHz[0])}, f_max_kHz: {float(f_kHz[-1])}, num_points: 53,
@@ -362,7 +352,7 @@ def test_ga_array_comb_4way_parity(N):
     # 3. Web Labs cavity_physics.js comb eigenvalues vs Core Python
     if NODE is not None:
         js_mod = json.dumps((STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_physics.js').as_uri())
-        out = _run_node(f"""
+        out = node_json(f"""
         import {{ computeCavitySpectraJS }} from {js_mod};
         const res = computeCavitySpectraJS({{
           mode: 'comb', num_traps: {N}, axes: 2,
