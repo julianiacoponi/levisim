@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import quiet_console, COLOURS, colormap_to_plotly, plotly_layout, save, setup_matplotlib  # noqa: E402
+from common import quiet_console, COLOURS, colormap_to_plotly, panel_colorbar, plotly_layout, save, setup_matplotlib, stacked_panels  # noqa: E402
 
 from levisim.core.units import degrees, kHz  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
@@ -105,31 +105,30 @@ def static_figure(data):
 
 def interactive_figure(data):
     import plotly.graph_objects as go
-    from plotly.subplots import make_subplots
     φ = data['φ2'] / degrees
     folded = np.minimum(φ, 180 - φ)
     λ = data['eigenvalues'][φ <= 90]
     φa = φ[φ <= 90]
     scale = colormap_to_plotly('viridis', 21)
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.55, 0.45], horizontal_spacing=0.12)
+    fig = stacked_panels(row_heights=[0.55, 0.45])
     re_min, re_max = 1.05 * λ.real.min(), 1.8 * max(λ.real.max(), 1)
     fig.add_vrect(x0=0, x1=re_max, fillcolor='rgba(192,57,43,0.10)', line_width=0, row=1, col=1)
     for k in range(λ.shape[1]):
         fig.add_trace(go.Scatter(
             x=λ[:, k].real, y=λ[:, k].imag / kHz, mode='markers', showlegend=False, customdata=φa,
             marker=dict(color=φa, cmin=0, cmax=90, colorscale=scale, size=5,
-                        colorbar=dict(title='φ<sub>2</sub> or<br>180° − φ<sub>2</sub>', x=0.47, tickvals=[0, 30, 60, 90]) if k == 0 else None),
+                        colorbar=panel_colorbar(fig, 'φ<sub>2</sub> or 180° − φ<sub>2</sub> (°)', tickvals=[0, 30, 60, 90]) if k == 0 else None),
             hovertemplate='φ<sub>2</sub> = %{customdata:.1f}°<br>Re λ = %{x:.1f} s⁻¹<br>Im λ/2π = %{y:.3f} kHz<extra></extra>'), row=1, col=1)
     g = data['max_growth_rate']
     fig.add_trace(go.Scatter(x=φ, y=np.where(g > 0, g, 0), fill='tozeroy', fillcolor='rgba(192,57,43,0.35)', line=dict(width=0),
-                             hoverinfo='skip', showlegend=False), row=1, col=2)
+                             hoverinfo='skip', showlegend=False), row=2, col=1)
     fig.add_trace(go.Scatter(x=φ, y=g, mode='markers', showlegend=False, marker=dict(color=folded, cmin=0, cmax=90, colorscale=scale, size=4),
-                             hovertemplate='φ<sub>2</sub> = %{x:.1f}°<br>max Re λ = %{y:.1f} s⁻¹<extra></extra>'), row=1, col=2)
+                             hovertemplate='φ<sub>2</sub> = %{x:.1f}°<br>max Re λ = %{y:.1f} s⁻¹<extra></extra>'), row=2, col=1)
     fig.update_xaxes(title_text='Re λ (s⁻¹)', range=[re_min, re_max], row=1, col=1)
     fig.update_yaxes(title_text='Im λ/2π (kHz)', row=1, col=1)
-    fig.update_xaxes(title_text='φ<sub>2</sub> (°)', range=[0, 180], dtick=30, row=1, col=2)
-    fig.update_yaxes(title_text='max Re λ (s⁻¹)', row=1, col=2)
-    return plotly_layout(fig, height=470)
+    fig.update_xaxes(title_text='φ<sub>2</sub> (°)', range=[0, 180], dtick=30, row=2, col=1)
+    fig.update_yaxes(title_text='max Re λ (s⁻¹)', row=2, col=1)
+    return plotly_layout(fig, height=820)
 
 
 if __name__ == '__main__':
