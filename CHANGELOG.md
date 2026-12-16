@@ -30,6 +30,13 @@ from 1.0.0 the public API is stable within a major version).
 - A timetable of the ten geometric-algebra scenes taped to the door of every web lab
   (`shared/ga_timetable.js`): a click opens it to read, and each row opens its scene in a new tab.
   The page links back to the lab for each scene.
+- `levisim.analysis.spectral_estimates`: `block_spectra` (the one-shot, one-sided PSDs and CSD of
+  every block of two traces, windowed, by default with a four-term Blackman-Harris window, and cut to
+  a band), `force_matrix_fit` (the 2x2 in-plane force spectrum of a directional noise bath from
+  band-averaged spectra, with the cross term fitted from the co-spectrum, the quadrature spectrum or
+  both) and `principal_axis` (its direction and directed and isotropic strengths). These are the
+  analysis of the directional-force chapter of the author's thesis (after Gosling et al., PRR 6,
+  013129, 2024), moved into the package; `tests/test_spectral_estimates.py` covers them.
 - A logo and a favicon. The logo is the word inside a ket with a terminal cursor, `|levisim█⟩`: its
   `v` is a focusing tweezer with a silica sphere at its waist, and the favicon is that `v`. The logo
   heads the README, the PyPI page, the landing page and sidebar of the documentation and the portal
