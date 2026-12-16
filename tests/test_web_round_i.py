@@ -39,7 +39,7 @@ def test_logo_themes_blend_smoothly_in_oklab():
     assert max(steps) < 0.02
     for theme in L.THEMES:
         svg = L.themed_word('levilabs', theme, True)
-        assert f'url(#lv-cursor)' in svg and ('id="lv-bloom"' in svg) == (L.THEMES[theme]['bloom'] > 0), theme
+        assert 'url(#lv-cursor)' in svg and ('id="lv-bloom"' in svg) == (L.THEMES[theme]['bloom'] > 0), theme
 
 
 def test_landing_logo_lifts_sim_away_and_lowers_labs_in():
