@@ -36,17 +36,22 @@ def block_spectra(a, b, Δt, num_samples_per_block, window='blackmanharris', ban
     """
     One-shot, one-sided spectra G_aa, G_bb and G_ab of each block of two simultaneous traces
 
-    a, b: real traces of equal length; trailing samples that do not fill a block are dropped
-    Δt: sample spacing [s]
-    num_samples_per_block: samples per block, so that the bin width is 1/(num_samples_per_block·Δt)
-    window: None or 'rectangular' (no window), a scipy.signal.get_window spec (default: the four-term
-        Blackman-Harris window, whose sidelobes are 92 dB down) or an array of length num_samples_per_block
-    band: (f_min, f_max) [Hz] to keep, or None for every non-negative frequency
+    Args:
+        a: real trace; trailing samples that do not fill a block are dropped
+        b: real trace of the same length as ``a``
+        Δt: sample spacing [s]
+        num_samples_per_block: samples per block, so that the bin width is 1/(num_samples_per_block·Δt)
+        window: None or 'rectangular' (no window), a scipy.signal.get_window spec (default: the
+            four-term Blackman-Harris window, whose sidelobes are 92 dB down) or an array of length
+            num_samples_per_block
+        band: (f_min, f_max) [Hz] to keep, or None for every non-negative frequency
 
-    Returns f [Hz] and three arrays of shape (num_blocks, len(f)): G_aa, G_bb (real) and G_ab (complex),
-    in [a][b]/Hz. Each is normalised as 2Δt|FFT(w·u)|²/Σw², which for a rectangular window is the usual
-    2Δt²|FFT u|²/T_block, so that broadband levels do not depend on the window: white noise of variance
-    σ² gives G = 2σ²Δt on average. Averaging over the first axis gives Bartlett's estimate.
+    Returns:
+        f [Hz] and three arrays of shape (num_blocks, len(f)): G_aa, G_bb (real) and G_ab (complex), in
+        [a][b]/Hz. Each is normalised as ``2Δt|FFT(w·u)|²/Σw²``, which for a rectangular window is the
+        usual ``2Δt²|FFT u|²/T_block``, so that broadband levels do not depend on the window: white noise
+        of variance σ² gives G = 2σ²Δt on average. Averaging over the first axis gives Bartlett's
+        estimate.
     """
     a, b = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
     if a.shape != b.shape or a.ndim != 1:
@@ -71,17 +76,22 @@ def force_matrix_fit(Gxx, Gyy, Gxy, χx, χy, part='C'):
     """
     Band estimate of the 2x2 in-plane force spectrum S_th·I + S_dir·n nᵀ (two-sided, per Hz)
 
-    Gxx, Gyy, Gxy: block-averaged one-sided spectra of the x and y motion on a band of frequencies
-    χx, χy: the force susceptibilities on the same frequencies, in the convention G_xy = χx χy* G_FxFy
-        (see the module docstring)
-    part: how the cross term F_xy is fitted, always by weighted least squares with weights
-        1/(|χx|²|χy|²), the inverse of the leading term of the variance of each bin:
-        'C' -- the co-spectrum Re G_xy on 2 Re[χx χy*] (the method of Gosling et al., PRR 6, 2024)
-        'Q' -- the quadrature spectrum Im G_xy on 2 Im[χx χy*]
-        'R' -- both combined: Re[G_xy e^{-iθ}] on 2|χx χy|, with θ = arg(χx χy*), which rotates the
-               whole signal into the real part
+    Args:
+        Gxx: block-averaged one-sided spectrum of the x motion on a band of frequencies
+        Gyy: the same for y
+        Gxy: the same for the x-y cross-spectrum
+        χx: the x force susceptibility on the same frequencies, in the convention
+            ``G_xy = χx χy* G_FxFy`` (see the module docstring)
+        χy: the same for y
+        part: how the cross term F_xy is fitted. Always by weighted least squares with weights
+            ``1/(|χx|²|χy|²)``, the inverse of the leading term of the variance of each bin. 'C' fits
+            the co-spectrum ``Re G_xy`` on ``2 Re[χx χy*]`` (the method of Gosling et al., PRR 6, 2024);
+            'Q' fits the quadrature spectrum ``Im G_xy`` on ``2 Im[χx χy*]``; 'R' fits both combined,
+            ``Re[G_xy e^{-iθ}]`` on ``2|χx χy|`` with ``θ = arg(χx χy*)``, which rotates the whole
+            signal into the real part.
 
-    The diagonal elements are the band averages of G/(2|χ|²). Returns F_xx, F_yy and F_xy.
+    Returns:
+        F_xx, F_yy and F_xy. The diagonal elements are the band averages of ``G/(2|χ|²)``.
     """
     χx, χy = np.asarray(χx), np.asarray(χy)
     ax, ay = np.abs(χx)**2, np.abs(χy)**2
