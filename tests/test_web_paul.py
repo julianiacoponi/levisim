@@ -178,3 +178,37 @@ def test_server_paul_spectra_come_from_the_library(monkeypatch):
     res = compute_paul_spectra({'num_points': 64})
     assert res['telemetry']['stable_axes'] == [False, True, True] and not res['telemetry']['is_stable']
     assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(123.0 / (2 * np.pi), rel=1e-12)
+
+
+def test_js_mathieu_stability_and_beta_in_every_region_match_python():
+    """#168: JS stability (|Δ| ≤ 2), region index and unfolded β equal electric.py's, first region to deep hybrid"""
+    if NODE is None:
+        pytest.skip('node not installed')
+    from levisim.physics.fields.electric import (
+        mathieu_characteristic_exponent,
+        mathieu_first_region_stable,
+        mathieu_stability_band,
+        mathieu_stable,
+    )
+    points = [(0.0, 0.3), (0.1, -0.6), (2.016, 0.3), (1.521, 0.3), (1.5, 0.5), (6.25, 0.1), (9.5, -2.0),
+              (1.0, 0.5), (-0.2, 0.3), (1e4, 0.3), (2.5e5, 0.1), (6.25, 0.0)]
+    script = f"""
+    import {{
+      mathieuStable, mathieuStabilityBand, mathieuCharacteristicExponent, mathieuFirstRegionStable,
+    }} from {json.dumps(str(PAUL_JS))};
+    const points = JSON.parse(process.argv[1]);
+    console.log(JSON.stringify(points.map(([a, q]) => [
+      mathieuStable(a, q), mathieuStabilityBand(a, q), mathieuCharacteristicExponent(a, q), mathieuFirstRegionStable(a, q),
+    ])));
+    """
+    res = subprocess.run(['node', '--input-type=module', '-e', script, json.dumps(points)],
+                         capture_output=True, text=True, check=True)
+    for (a, q), (stable, band, β, first) in zip(points, json.loads(res.stdout)):
+        assert stable == mathieu_stable(a, q)
+        assert band == mathieu_stability_band(a, q)
+        assert first == mathieu_first_region_stable(a, q)
+        β_py = mathieu_characteristic_exponent(a, q)
+        if stable:
+            assert β == pytest.approx(β_py, rel=1e-6)
+        else:
+            assert β is None and np.isnan(β_py)
