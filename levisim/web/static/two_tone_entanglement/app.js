@@ -99,7 +99,7 @@ function buildBase(res) {
     title: 'LEVISIM · TWO-TONE COHERENT-SCATTERING ENTANGLEMENT (RWA)',
     spectrogramResetKey: `${p.balanced ? 1 : 0}`,
     statusText: statusTxt,
-    statusColor: !tel.stable ? '#ef4444' : (tel.is_entangled ? '#10b981' : '#38bdf8'),
+    statusColor: !tel.stable ? '#ef4444' : (tel.is_entangled ? '#c084fc' : '#fb923c'),
     footer:
       `E_N=${tel.E_N.toFixed(3)}  ν̃−=${tel.nu_tilde.toFixed(3)}  |  ` +
       `n_x=${tel.nx.toFixed(2)}  n_y=${tel.ny.toFixed(2)}  C=${tel.cooperativity.toFixed(2)}  Duan=${tel.duan_ratio.toFixed(2)}`,
@@ -114,6 +114,7 @@ function updateTelemetryDOM(tel) {
   const st = document.getElementById('ro-stable');
   st.textContent = !tel.stable ? 'UNSTABLE' : (tel.is_entangled ? 'ENTANGLED' : 'SEPARABLE');
   st.className = 'readout-v ' + (!tel.stable ? 'bad' : (tel.is_entangled ? 'good' : ''));
+  st.style.color = !tel.stable ? '' : (tel.is_entangled ? '#c084fc' : '#fb923c');
 
   const pill = document.getElementById('stability-pill');
   if (pill) {

@@ -1441,7 +1441,7 @@ export function connectTimetable(surroundings, app) {
   return true;
 }
 
-/** Flies to the door and opens the timetable to read (the Go to menu's 'Door timetable'). */
+/** Flies to the door and opens the timetable to read (the Go to menu's 'Timetable'). */
 export function openDoorTimetable(surroundings, app = null) {
   const sheet = surroundings && surroundings.userData.timetable;
   if (!sheet) return null;

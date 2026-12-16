@@ -10,9 +10,10 @@
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
-import { REFERENCES, doiUrl, notebooksFor, referencesByKind } from './references.js';
+import { REFERENCES, doiUrl, groupsFor, notebooksFor, referencesByKind } from './references.js';
 import { OVERVIEW_CAMERA } from './robot_shelf.js';
-import { appendTimeline, installPapersWindow, kindChip, makeCollapsible } from './papers_window.js';
+import { LEVIBOTS_LOGO_URLS, drawBotBadge } from './levibots_brand.js';
+import { appendTimeline, groupsSection, installPapersWindow, instTag, kindChip, makeCollapsible } from './papers_window.js';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES, applyTextSize, storedTextSize } from './text_size.js';
 
 const THEME_STORAGE_KEY = 'levisim_web_theme';
@@ -34,6 +35,33 @@ export const LABS = [
   ['two_tone_entanglement', 'Two-tone entanglement', 'Red and blue tones, Gaussian entanglement'],
   ['dark_focus_tweezer', 'Dark focus tweezer', 'A low-index sphere held in an optical bottle'],
 ];
+
+/** The 'o' of the levibots logo: a robot's head with a visor, cyan eyes and an antenna (as an <svg>). */
+export const BOT_HEAD_SVG = '<svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true">'
+  + '<path d="M16 9.5V4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="3.6" r="2.3" fill="#ff4d6d"/>'
+  + '<rect x="4.5" y="9" width="23" height="20" rx="6" fill="currentColor"/>'
+  + '<rect x="7.5" y="15" width="17" height="7.5" rx="3.75" fill="#0d1522"/>'
+  + '<circle cx="12.5" cy="18.75" r="1.9" fill="#38e1ff"/><circle cx="19.5" cy="18.75" r="1.9" fill="#38e1ff"/></svg>';
+
+/** A lab's levibot sticker (the round badge of the robot that guides it), as a small canvas. */
+export function labBotSticker(lab, size = 30) {
+  const box = document.createElement('span');
+  box.className = 'lab-nav-sticker';
+  if (typeof document === 'undefined') return box;
+  const c = document.createElement('canvas');
+  const dpr = Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+  c.width = c.height = Math.round(size * dpr * 1.25);
+  c.style.width = c.style.height = `${size}px`;
+  const ctx = c.getContext && c.getContext('2d');
+  if (ctx) {
+    try {
+      ctx.translate(c.width / 2, c.height / 2);
+      drawBotBadge(ctx, lab, c.width * 0.47);
+    } catch (_) { /* a canvas without text support: the sticker stays blank */ }
+  }
+  box.appendChild(c);
+  return box;
+}
 
 /**
  * Replaces the toolbar's plain "Labs" link with a menu: back to the page of all labs, or straight
@@ -120,10 +148,10 @@ export function installLabMenu(root = document) {
   home.href = '../';
   home.setAttribute('role', 'menuitem');
   home.textContent = '← All labs';
-  const head = document.createElement('div');
-  head.className = 'lab-nav-head';
-  head.textContent = 'Switch to';
-  menu.append(home, head);
+  const switchHead = document.createElement('div');
+  switchHead.className = 'lab-nav-head';
+  switchHead.textContent = 'Switch to';
+  menu.append(home, switchHead);
   for (const [dir, name, line] of LABS) {
     const item = document.createElement('a');
     item.className = 'lab-nav-item';
@@ -135,7 +163,11 @@ export function installLabMenu(root = document) {
     const sub = document.createElement('span');
     sub.className = 'lab-nav-line';
     sub.textContent = dir === current ? `${line} · this lab` : line;
-    item.append(title, sub);
+    const text = document.createElement('span');
+    text.className = 'lab-nav-text';
+    text.append(title, sub);
+    item.append(labBotSticker(dir), text);
+    item.classList.add('with-sticker');
     if (dir === current) {
       item.classList.add('current');
       item.setAttribute('aria-current', 'page');
@@ -153,7 +185,14 @@ export function installLabMenu(root = document) {
   const robotsLine = document.createElement('span');
   robotsLine.className = 'lab-nav-line';
   robotsLine.textContent = 'the levibots’ dock: pick a guide, visit their lab';
-  robots.append(robotsName, robotsLine);
+  const robotsText = document.createElement('span');
+  robotsText.className = 'lab-nav-text';
+  robotsText.append(robotsName, robotsLine);
+  const head = document.createElement('span');
+  head.className = 'lab-nav-sticker lab-nav-bothead';
+  head.innerHTML = BOT_HEAD_SVG;
+  robots.append(head, robotsText);
+  robots.classList.add('with-sticker');
   menu.append(Object.assign(document.createElement('div'), { className: 'lab-nav-head', textContent: 'Robots' }), robots);
   nav.append(btn);
   link.replaceWith(nav);
@@ -275,9 +314,13 @@ export function installStatusWindows(sceneApp) {
     // the window repeats what the warning sign on the table says: the reason, and the advice
     if (sign && typeof sign.userData.setWarning === 'function') {
       const setWarning = sign.userData.setWarning;
-      sign.userData.setWarning = (active, subtitle = '', tSec = 0, advice = '') => {
-        setWarning(active, subtitle, tSec, advice);
+      sign.userData.setWarning = (active, subtitle = '', tSec = 0, advice = '', look = {}) => {
+        setWarning(active, subtitle, tSec, advice, look);
         if (detail.textContent !== subtitle) detail.textContent = subtitle;
+        // a lab may colour the reason and make it big (the two-tone lab: entangled or separable)
+        const colour = !active && look && look.colour ? look.colour : '';
+        if (detail.style.color !== colour) detail.style.color = colour;
+        detail.classList.toggle('big', Boolean(!active && look && look.big));
         const h = active ? advice : '';
         if (hint.textContent !== h) hint.textContent = h;
         win.root.classList.toggle('alert', Boolean(active));
@@ -586,9 +629,16 @@ export function consolidateToolbar(root = document) {
   const hangar = document.createElement('button');
   hangar.type = 'button';
   hangar.id = 'btn-hangar';
-  hangar.className = 'pill-btn';
-  hangar.textContent = 'levibots hangar';
-  hangar.title = 'Go to the levibots hangar and pick a robot';
+  hangar.className = 'pill-btn levibots-btn';
+  hangar.title = 'levibots: go to the hangar and pick a robot';
+  hangar.setAttribute('aria-label', 'levibots: go to the hangar and pick a robot');
+  for (const tone of ['dark', 'light']) {
+    const img = document.createElement('img');
+    img.className = `levibots-btn-logo on-${tone}`;
+    img.src = LEVIBOTS_LOGO_URLS[tone];
+    img.alt = '';
+    hangar.appendChild(img);
+  }
   hangar.addEventListener('click', () => window.dispatchEvent(new CustomEvent('levisim:open-robot-dock')));
   const schem = document.getElementById('btn-schematic');
   if (schem) { schem.after(hangar); hidden.appendChild(schem); }
@@ -644,6 +694,14 @@ export function installReferences(lab = currentLabKey(), papers = null) {
     read.addEventListener('click', () => papers.open());
     section.appendChild(read);
   }
+  // the research groups first (each with its institution), then the papers by kind
+  const labGroups = groupsFor(lab);
+  if (labGroups.length) {
+    const gs = groupsSection(labGroups);
+    gs.id = 'drawer-groups';
+    gs.classList.add('papers-kind-part', 'drawer-groups');
+    section.appendChild(gs);
+  }
   for (const g of groups) {
     // each kind folds away under its chip (a click on the chip's row), and lists its papers as a timeline
     const part = document.createElement('div');
@@ -677,7 +735,7 @@ export function installReferences(lab = currentLabKey(), papers = null) {
       link.target = '_blank';
       link.rel = 'noopener';
       link.textContent = `doi:${r.doi}`;
-      li.append(key, what, where, link);
+      li.append(key, instTag(r.inst, 'the first author’s institution'), what, where, link);
       const nbs = notebooksFor(r);
       if (nbs.length) {
         const nbLink = document.createElement('a');
@@ -700,7 +758,7 @@ export function installReferences(lab = currentLabKey(), papers = null) {
 }
 
 const TOOLBAR_ZONES = [
-  ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, #btn-reset-view, #btn-goto, #btn-chamber, [data-cam], #sel-chamber, #btn-schematic, #btn-hangar')],
+  ['zone-view', 'View', (el) => el.matches('.pill-link, .lab-nav, #btn-reset-view, #btn-goto, #btn-chamber, [data-cam], #sel-chamber, #btn-schematic')],
   ['zone-status', '', (el) => el.matches('#stability-pill, #engine-badge')],
   ['zone-plots', '', (el) => el.matches('#btn-plots, #btn-traces, #sel-theme, #btn-mon-power, #btn-spectrogram, #btn-popout')],
   ['zone-controls', '', (el) => el.matches('#btn-drawer')],
@@ -732,6 +790,14 @@ export function groupToolbarByZone(root = document) {
       }
       clusters[cls].box.appendChild(el);
     }
+  }
+  // the levibots button stands in a box of its own, between the toolbar's two boxes
+  const hangar = bar.querySelector('#btn-hangar');
+  if (hangar && groups.length) {
+    const box = document.createElement('div');
+    box.className = 'topbar-group topbar-bots';
+    box.appendChild(hangar);
+    groups[0].after(box);
   }
 }
 

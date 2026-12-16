@@ -1,6 +1,6 @@
 // The papers that the web labs are built on, cited everywhere as "First Author Year", with their
 // DOIs and author lists (checked against Crossref, Dec 2026; most of them from the levitated optomechanics community since 2010). `labs` lists the labs that use each paper
-// and `use` says what they take from it; `core` marks the papers a lab's models are built on directly. `kind` sorts them: experiments (measured in a laboratory),
+// and `use` says what they take from it; `inst` is the first author's institution (short), shown as a tag; `core` marks the papers a lab's models are built on directly. `kind` sorts them: experiments (measured in a laboratory),
 // proposals (theory that proposes a scheme) and foundations (the theory, methods and data the models
 // are built on). A paper published under CC BY carries its abstract (with its licence); for the others
 // `summary` is a short account of our own, so that no text under copyright is copied here.
@@ -18,6 +18,7 @@ export const KINDS = [
 export const REFERENCES = [
   {
     key: 'Gosling 2024',
+    inst: 'UCL',
     core: true,
     kind: 'experiment',
     authors: 'J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro',
@@ -32,6 +33,7 @@ export const REFERENCES = [
   },
   {
     key: 'Pontin 2023',
+    inst: 'UCL',
     core: true,
     kind: 'experiment',
     authors: 'A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro',
@@ -45,6 +47,7 @@ export const REFERENCES = [
   },
   {
     key: 'Slezak 2018',
+    inst: 'Montana State',
     core: true,
     kind: 'experiment',
     authors: 'B. R. Slezak, C. W. Lewandowski, J.-F. Hsu and B. D’Urso',
@@ -59,6 +62,7 @@ export const REFERENCES = [
   },
   {
     key: 'Hsu 2016',
+    inst: 'Montana State',
     core: true,
     kind: 'experiment',
     authors: 'J.-F. Hsu, P. Ji, C. W. Lewandowski and B. D’Urso',
@@ -73,6 +77,7 @@ export const REFERENCES = [
   },
   {
     key: 'Houlton 2018',
+    inst: 'Montana State',
     core: true,
     kind: 'experiment',
     authors: 'J. P. Houlton, M. L. Chen, M. D. Brubaker, K. A. Bertness and C. T. Rogers',
@@ -86,6 +91,7 @@ export const REFERENCES = [
   },
   {
     key: 'Deplano 2025',
+    inst: 'Florence',
     core: true,
     kind: 'experiment',
     authors: 'Q. Deplano, A. Pontin, A. Ranfagni, F. Marino and F. Marin',
@@ -99,6 +105,7 @@ export const REFERENCES = [
   },
   {
     key: 'Almeida 2023',
+    inst: 'PUC-Rio',
     core: true,
     kind: 'experiment',
     authors: 'F. Almeida, I. Sousa, O. Kremer, B. Pinheiro da Silva, D. S. Tasca, A. Z. Khoury, G. Temporão and T. Guerreiro',
@@ -112,6 +119,7 @@ export const REFERENCES = [
   },
   {
     key: 'Dania 2024',
+    inst: 'Innsbruck',
     core: true,
     kind: 'experiment',
     authors: 'L. Dania, D. S. Bykov, F. Goschin, M. Teller, A. Kassid and T. E. Northup',
@@ -125,6 +133,7 @@ export const REFERENCES = [
   },
   {
     key: 'Iacoponi 2026',
+    inst: 'UCL',
     core: true,
     kind: 'proposal',
     authors: 'J. H. Iacoponi, M. Rademacher and T. S. Monteiro',
@@ -139,6 +148,7 @@ export const REFERENCES = [
   },
   {
     key: 'Melo 2020',
+    inst: 'PUC-Rio',
     core: true,
     kind: 'proposal',
     authors: 'B. Melo, I. Brandão, B. Pinheiro da Silva, R. B. Rodrigues, A. Z. Khoury and T. Guerreiro',
@@ -152,6 +162,7 @@ export const REFERENCES = [
   },
   {
     key: 'Leibfried 2003',
+    inst: 'NIST',
     core: true,
     kind: 'foundation',
     authors: 'D. Leibfried, R. Blatt, C. Monroe and D. Wineland',
@@ -164,6 +175,7 @@ export const REFERENCES = [
   },
   {
     key: 'Cavalleri 2010',
+    inst: 'Trento',
     core: true,
     kind: 'foundation',
     authors: 'A. Cavalleri, G. Ciani, R. Dolesi, M. Hueller, D. Nicolodi, D. Tombolato, S. Vitale, P. J. Wass and W. J. Weber',
@@ -176,6 +188,7 @@ export const REFERENCES = [
   },
   {
     key: 'Malitson 1965',
+    inst: 'NBS',
     core: true,
     kind: 'foundation',
     authors: 'I. H. Malitson',
@@ -188,6 +201,7 @@ export const REFERENCES = [
   },
   {
     key: 'Simon 2000',
+    inst: 'IMSc Chennai',
     core: true,
     kind: 'foundation',
     authors: 'R. Simon',
@@ -200,6 +214,7 @@ export const REFERENCES = [
   },
   {
     key: 'Duan 2000',
+    inst: 'Innsbruck',
     core: true,
     kind: 'foundation',
     authors: 'L.-M. Duan, G. Giedke, J. I. Cirac and P. Zoller',
@@ -212,6 +227,7 @@ export const REFERENCES = [
   },
   {
     key: 'Vidal 2002',
+    inst: 'Innsbruck',
     core: true,
     kind: 'foundation',
     authors: 'G. Vidal and R. F. Werner',
@@ -224,6 +240,7 @@ export const REFERENCES = [
   },
   {
     key: 'Ashkin 1970',
+    inst: 'Bell Labs',
     kind: 'foundation',
     authors: 'A. Ashkin',
     title: 'Acceleration and trapping of particles by radiation pressure',
@@ -235,6 +252,7 @@ export const REFERENCES = [
   },
   {
     key: 'Ashkin 1971',
+    inst: 'Bell Labs',
     kind: 'foundation',
     authors: 'A. Ashkin and J. M. Dziedzic',
     title: 'Optical levitation by radiation pressure',
@@ -246,6 +264,7 @@ export const REFERENCES = [
   },
   {
     key: 'Ashkin 1986',
+    inst: 'Bell Labs',
     kind: 'foundation',
     authors: 'A. Ashkin, J. M. Dziedzic, J. E. Bjorkholm and S. Chu',
     title: 'Observation of a single-beam gradient force optical trap for dielectric particles',
@@ -257,6 +276,7 @@ export const REFERENCES = [
   },
   {
     key: 'Aspelmeyer 2014',
+    inst: 'Vienna',
     kind: 'foundation',
     authors: 'M. Aspelmeyer, T. J. Kippenberg and F. Marquardt',
     title: 'Cavity optomechanics',
@@ -268,6 +288,7 @@ export const REFERENCES = [
   },
   {
     key: 'Wilson-Rae 2007',
+    inst: 'TU Munich',
     kind: 'foundation',
     authors: 'I. Wilson-Rae et al.',
     title: 'Theory of ground state cooling of a mechanical oscillator using dynamical backaction',
@@ -279,6 +300,7 @@ export const REFERENCES = [
   },
   {
     key: 'Marquardt 2007',
+    inst: 'LMU Munich',
     kind: 'foundation',
     authors: 'F. Marquardt et al.',
     title: 'Quantum theory of cavity-assisted sideband cooling of mechanical motion',
@@ -290,6 +312,7 @@ export const REFERENCES = [
   },
   {
     key: 'Vuletić 2000',
+    inst: 'Stanford',
     kind: 'foundation',
     authors: 'V. Vuletić and S. Chu',
     title: 'Laser cooling of atoms, ions, or molecules by coherent scattering',
@@ -301,6 +324,7 @@ export const REFERENCES = [
   },
   {
     key: 'Chang 2010',
+    inst: 'Caltech',
     kind: 'proposal',
     authors: 'D. E. Chang et al.',
     title: 'Cavity opto-mechanics using an optically levitated nanosphere',
@@ -312,6 +336,7 @@ export const REFERENCES = [
   },
   {
     key: 'Romero-Isart 2010',
+    inst: 'MPQ Garching',
     kind: 'proposal',
     authors: 'O. Romero-Isart et al.',
     title: 'Toward quantum superposition of living organisms',
@@ -323,6 +348,7 @@ export const REFERENCES = [
   },
   {
     key: 'Geraci 2010',
+    inst: 'NIST',
     kind: 'proposal',
     authors: 'A. A. Geraci, S. B. Papp and J. Kitching',
     title: 'Short-range force detection using optically cooled levitated microspheres',
@@ -334,6 +360,7 @@ export const REFERENCES = [
   },
   {
     key: 'Li 2011',
+    inst: 'UT Austin',
     kind: 'experiment',
     authors: 'T. Li, S. Kheifets and M. G. Raizen',
     title: 'Millikelvin cooling of an optically trapped microsphere in vacuum',
@@ -345,6 +372,7 @@ export const REFERENCES = [
   },
   {
     key: 'Gieseler 2012',
+    inst: 'ICFO',
     kind: 'experiment',
     authors: 'J. Gieseler et al.',
     title: 'Subkelvin parametric feedback cooling of a laser-trapped nanoparticle',
@@ -356,6 +384,7 @@ export const REFERENCES = [
   },
   {
     key: 'Jain 2016',
+    inst: 'ETH Zurich',
     kind: 'experiment',
     authors: 'V. Jain et al.',
     title: 'Direct measurement of photon recoil from a levitated nanoparticle',
@@ -367,6 +396,7 @@ export const REFERENCES = [
   },
   {
     key: 'Moore 2014',
+    inst: 'Stanford',
     kind: 'experiment',
     authors: 'D. C. Moore, A. D. Rider and G. Gratta',
     title: 'Search for millicharged particles using optically levitated microspheres',
@@ -378,6 +408,7 @@ export const REFERENCES = [
   },
   {
     key: 'Ahn 2018',
+    inst: 'Purdue',
     kind: 'experiment',
     authors: 'J. Ahn et al.',
     title: 'Optically levitated nanodumbbell torsion balance and GHz nanomechanical rotor',
@@ -389,6 +420,7 @@ export const REFERENCES = [
   },
   {
     key: 'Frangeskou 2018',
+    inst: 'Warwick',
     kind: 'experiment',
     authors: 'A. C. Frangeskou et al.',
     title: 'Pure nanodiamonds for levitated optomechanics in vacuum',
@@ -400,6 +432,7 @@ export const REFERENCES = [
   },
   {
     key: 'Tebbenjohanns 2021',
+    inst: 'ETH Zurich',
     kind: 'experiment',
     authors: 'F. Tebbenjohanns et al.',
     title: 'Quantum control of a nanoparticle optically levitated in cryogenic free space',
@@ -411,6 +444,7 @@ export const REFERENCES = [
   },
   {
     key: 'Magrini 2021',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'L. Magrini et al.',
     title: 'Real-time optimal quantum control of mechanical motion at room temperature',
@@ -422,6 +456,7 @@ export const REFERENCES = [
   },
   {
     key: 'Kiesel 2013',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'N. Kiesel et al.',
     title: 'Cavity cooling of an optically levitated submicron particle',
@@ -433,6 +468,7 @@ export const REFERENCES = [
   },
   {
     key: 'Millen 2015',
+    inst: 'UCL',
     kind: 'experiment',
     authors: 'J. Millen et al.',
     title: 'Cavity cooling a single charged levitated nanosphere',
@@ -444,6 +480,7 @@ export const REFERENCES = [
   },
   {
     key: 'Fonseca 2016',
+    inst: 'UCL',
     kind: 'experiment',
     authors: 'P. Z. G. Fonseca et al.',
     title: 'Nonlinear dynamics and strong cavity cooling of levitated nanoparticles',
@@ -455,6 +492,7 @@ export const REFERENCES = [
   },
   {
     key: 'Delić 2019',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'U. Delić et al.',
     title: 'Cavity cooling of a levitated nanosphere by coherent scattering',
@@ -466,6 +504,7 @@ export const REFERENCES = [
   },
   {
     key: 'Windey 2019',
+    inst: 'ETH Zurich',
     kind: 'experiment',
     authors: 'D. Windey et al.',
     title: 'Cavity-based 3D cooling of a levitated nanoparticle via coherent scattering',
@@ -477,18 +516,33 @@ export const REFERENCES = [
   },
   {
     key: 'Delić 2020',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'U. Delić et al.',
     title: 'Cooling of a levitated nanoparticle to the motional quantum ground state',
     journal: 'Science 367, 892 (2020)',
     doi: '10.1126/science.aba3993',
     labs: ['coherent_scattering_cavity'],
-    use: 'The quantum ground state of a levitated particle, reached by coherent-scattering cavity cooling at room temperature (Vienna).',
+    use: 'The quantum ground state of a levitated particle, reached by coherent-scattering cavity cooling at room temperature (Vienna): the lab’s 1D ground-state preset uses its parameters.',
     summary: 'Coherent-scattering cavity cooling brings the motion of a levitated silica nanoparticle to its quantum ground state, at room temperature.',
     notebook: 'papers/cavity/2020_delic_ground_state_cooling_science.ipynb',
   },
   {
+    key: 'Piotrowski 2023',
+    inst: 'ETH Zurich',
+    kind: 'experiment',
+    authors: 'J. Piotrowski, D. Windey, J. Vijayan, C. Gonzalez-Ballestero, A. de los Ríos Sommer, N. Meyer, R. Quidant, O. Romero-Isart, R. Reimann and L. Novotny',
+    title: 'Simultaneous ground-state cooling of two mechanical modes of a levitated nanoparticle',
+    journal: 'Nat. Phys. 19, 1009 (2023)',
+    doi: '10.1038/s41567-023-01956-1',
+    labs: ['coherent_scattering_cavity'],
+    use: 'Two motions of one particle in their ground state at once, by coherent scattering into a cavity with the two frequencies set apart (beating the dark mode): the lab’s 2D ground-state preset.',
+    summary: 'Coherent-scattering cavity cooling of the two motions transverse to the tweezer, kept from forming a dark mode by their frequency difference, leaves both below one phonon (0.83 and 0.81).',
+    notebook: 'papers/cavity/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb',
+  },
+  {
     key: 'Gonzalez-Ballestero 2019',
+    inst: 'Innsbruck',
     kind: 'foundation',
     authors: 'C. Gonzalez-Ballestero et al.',
     title: 'Theory for cavity cooling of levitated nanoparticles via coherent scattering: master equation approach',
@@ -500,6 +554,7 @@ export const REFERENCES = [
   },
   {
     key: 'Toroš 2021',
+    inst: 'UCL',
     kind: 'foundation',
     authors: 'M. Toroš, U. Delić, F. Hales and T. S. Monteiro',
     title: 'Coherent-scattering two-dimensional cooling in levitated cavity optomechanics',
@@ -511,6 +566,7 @@ export const REFERENCES = [
   },
   {
     key: 'Ranfagni 2021',
+    inst: 'Florence',
     kind: 'experiment',
     authors: 'A. Ranfagni et al.',
     title: 'Vectorial polaritons in the quantum motion of a levitated nanosphere',
@@ -522,6 +578,7 @@ export const REFERENCES = [
   },
   {
     key: 'Rieser 2022',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'J. Rieser et al.',
     title: 'Tunable light-induced dipole-dipole interaction between optically levitated nanoparticles',
@@ -534,6 +591,7 @@ export const REFERENCES = [
   },
   {
     key: 'Reisenbauer 2024',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'M. Reisenbauer et al.',
     title: 'Non-Hermitian dynamics and non-reciprocity of optically coupled nanoparticles',
@@ -546,6 +604,7 @@ export const REFERENCES = [
   },
   {
     key: 'Paul 1990',
+    inst: 'Bonn',
     kind: 'foundation',
     authors: 'W. Paul',
     title: 'Electromagnetic traps for charged and neutral particles',
@@ -557,6 +616,7 @@ export const REFERENCES = [
   },
   {
     key: 'Dania 2022',
+    inst: 'Innsbruck',
     kind: 'experiment',
     authors: 'L. Dania et al.',
     title: 'Position measurement of a levitated nanoparticle via interference with its mirror image',
@@ -568,6 +628,7 @@ export const REFERENCES = [
   },
   {
     key: 'Conangla 2020',
+    inst: 'ICFO',
     kind: 'experiment',
     authors: 'G. P. Conangla, R. A. Rica and R. Quidant',
     title: 'Extending vacuum trapping to absorbing objects with hybrid Paul-optical traps',
@@ -580,6 +641,7 @@ export const REFERENCES = [
   },
   {
     key: 'Berry 1997',
+    inst: 'Bristol',
     kind: 'foundation',
     authors: 'M. V. Berry and A. K. Geim',
     title: 'Of flying frogs and levitrons',
@@ -591,6 +653,7 @@ export const REFERENCES = [
   },
   {
     key: 'Romero-Isart 2012',
+    inst: 'MPQ Garching',
     kind: 'proposal',
     authors: 'O. Romero-Isart et al.',
     title: 'Quantum magnetomechanics with levitating superconducting microspheres',
@@ -602,6 +665,7 @@ export const REFERENCES = [
   },
   {
     key: 'Gieseler 2020',
+    inst: 'Harvard',
     kind: 'experiment',
     authors: 'J. Gieseler et al.',
     title: 'Single-spin magnetomechanics with levitated micromagnets',
@@ -613,6 +677,7 @@ export const REFERENCES = [
   },
   {
     key: 'Vinante 2020',
+    inst: 'Southampton',
     kind: 'experiment',
     authors: 'A. Vinante et al.',
     title: 'Ultralow mechanical damping with Meissner-levitated ferromagnetic microparticles',
@@ -625,6 +690,7 @@ export const REFERENCES = [
   },
   {
     key: 'Leng 2021',
+    inst: 'USTC',
     kind: 'experiment',
     authors: 'Y. Leng et al.',
     title: 'Mechanical dissipation below 1 μHz with a cryogenic diamagnetic levitated micro-oscillator',
@@ -636,6 +702,7 @@ export const REFERENCES = [
   },
   {
     key: 'Hofer 2023',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'J. Hofer et al.',
     title: 'High-Q magnetic levitation and control of superconducting microspheres at millikelvin temperatures',
@@ -647,6 +714,7 @@ export const REFERENCES = [
   },
   {
     key: 'Einstein 1935',
+    inst: 'IAS Princeton',
     kind: 'foundation',
     authors: 'A. Einstein, B. Podolsky and N. Rosen',
     title: 'Can quantum-mechanical description of physical reality be considered complete?',
@@ -658,6 +726,7 @@ export const REFERENCES = [
   },
   {
     key: 'Vitali 2007',
+    inst: 'Camerino',
     kind: 'proposal',
     authors: 'D. Vitali et al.',
     title: 'Optomechanical entanglement between a movable mirror and a cavity field',
@@ -669,6 +738,7 @@ export const REFERENCES = [
   },
   {
     key: 'Woolley 2014',
+    inst: 'UNSW Canberra',
     kind: 'proposal',
     authors: 'M. J. Woolley and A. A. Clerk',
     title: 'Two-mode squeezed states in cavity optomechanics via engineering of a single reservoir',
@@ -680,6 +750,7 @@ export const REFERENCES = [
   },
   {
     key: 'Riedinger 2018',
+    inst: 'Vienna',
     kind: 'experiment',
     authors: 'R. Riedinger et al.',
     title: 'Remote quantum entanglement between two micromechanical oscillators',
@@ -691,6 +762,7 @@ export const REFERENCES = [
   },
   {
     key: 'Kotler 2021',
+    inst: 'NIST',
     kind: 'experiment',
     authors: 'S. Kotler et al.',
     title: 'Direct observation of deterministic macroscopic entanglement',
@@ -702,6 +774,7 @@ export const REFERENCES = [
   },
   {
     key: 'Kustura 2022',
+    inst: 'Innsbruck',
     kind: 'proposal',
     authors: 'K. Kustura et al.',
     title: 'Mechanical squeezing via unstable dynamics in a microcavity',
@@ -712,19 +785,8 @@ export const REFERENCES = [
     summary: 'A proposal to squeeze the motion of a levitated nanoparticle by letting it evolve briefly under unstable, inverted-potential dynamics in a microcavity.',
   },
   {
-    key: 'Piotrowski 2023',
-    kind: 'experiment',
-    authors: 'J. Piotrowski, D. Windey, J. Vijayan, C. Gonzalez-Ballestero, A. de los Ríos Sommer, N. Meyer, R. Quidant, O. Romero-Isart, R. Reimann and L. Novotny',
-    title: 'Simultaneous ground-state cooling of two mechanical modes of a levitated nanoparticle',
-    journal: 'Nat. Phys. 19, 1009 (2023)',
-    doi: '10.1038/s41567-023-01956-1',
-    labs: ['coherent_scattering_cavity'],
-    use: 'Two-mode simultaneous coherent-scattering ground-state cooling and polarisation-angle tuning (ETH Zurich).',
-    summary: 'Both transverse centre-of-mass modes of a levitated silica nanoparticle are cooled simultaneously into their quantum ground states by coherent scattering into an optical cavity.',
-    notebook: 'papers/cavity/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb',
-  },
-  {
     key: 'Pontin 2023b',
+    inst: 'UCL',
     kind: 'experiment',
     authors: 'A. Pontin, H. Fu, M. Toroš, T. S. Monteiro and P. F. Barker',
     title: 'Simultaneous cavity cooling of all six degrees of freedom of a levitated nanoparticle',
@@ -737,6 +799,7 @@ export const REFERENCES = [
   },
   {
     key: 'Vijayan 2024',
+    inst: 'ETH Zurich',
     kind: 'experiment',
     authors: 'J. Vijayan, J. Piotrowski, C. Gonzalez-Ballestero, K. Weber, O. Romero-Isart and L. Novotny',
     title: 'Cavity-mediated long-range interactions in levitated optomechanics',
@@ -749,6 +812,7 @@ export const REFERENCES = [
   },
   {
     key: 'Pontin 2025',
+    inst: 'Florence',
     kind: 'experiment',
     authors: 'A. Pontin, Q. Deplano, A. Ranfagni, F. Marino and F. Marin',
     title: 'Strong coupling and dark modes in the motion of a pair of levitated nanoparticles',
@@ -761,6 +825,7 @@ export const REFERENCES = [
   },
   {
     key: 'Pontin 2026',
+    inst: 'Florence',
     kind: 'experiment',
     authors: 'A. Pontin, Q. Deplano, F. Marino and F. Marin',
     title: 'Optical squeezing mediated by levitated oscillators at their quantum ground state',
@@ -773,6 +838,7 @@ export const REFERENCES = [
   },
   {
     key: 'Deplano 2026',
+    inst: 'Florence',
     kind: 'experiment',
     authors: 'Q. Deplano, A. Pontin, F. Marino and F. Marin',
     title: 'Stationary entanglement of a levitated oscillator with an optical field',
@@ -785,6 +851,7 @@ export const REFERENCES = [
   },
   {
     key: 'Penny 2023',
+    inst: 'UCL',
     kind: 'experiment',
     authors: 'T. W. Penny, A. Pontin and P. F. Barker',
     title: 'Sympathetic cooling and squeezing of two colevitated nanoparticles',
@@ -797,6 +864,7 @@ export const REFERENCES = [
   },
   {
     key: 'Krisnanda 2020',
+    inst: 'NTU Singapore',
     kind: 'proposal',
     authors: 'T. Krisnanda, G. Y. Tham, M. Paternostro and T. Paterek',
     title: 'Observable quantum entanglement due to gravity',
@@ -809,6 +877,7 @@ export const REFERENCES = [
   },
   {
     key: 'Hoang 2016',
+    inst: 'Purdue',
     kind: 'experiment',
     authors: 'T. M. Hoang, Y. Ma, J. Ahn, J. Bang, F. Robicheaux, Z.-Q. Yin and T. Li',
     title: 'Torsional optomechanics of a levitated nonspherical nanoparticle',
@@ -821,6 +890,7 @@ export const REFERENCES = [
   },
   {
     key: 'Reimann 2018',
+    inst: 'ETH Zurich',
     kind: 'experiment',
     authors: 'R. Reimann, M. Doderer, E. Hebestreit, R. Diehl, M. Frimmer, D. Windey, F. Tebbenjohanns and L. Novotny',
     title: 'GHz rotation of an optically trapped nanoparticle in vacuum',
@@ -833,6 +903,7 @@ export const REFERENCES = [
   },
   {
     key: 'Ahn 2020',
+    inst: 'Purdue',
     kind: 'experiment',
     authors: 'J. Ahn, Z. Xu, J. Bang, P. Ju, X. Gao and T. Li',
     title: 'Ultrasensitive torque detection with an optically levitated nanorotor',
@@ -845,6 +916,7 @@ export const REFERENCES = [
   },
   {
     key: 'van der Laan 2021',
+    inst: 'ETH Zurich',
     kind: 'experiment',
     authors: 'F. van der Laan, F. Tebbenjohanns, R. Reimann, J. Vijayan, L. Novotny and M. Frimmer',
     title: 'Sub-Kelvin feedback cooling and heating dynamics of an optically levitated librator',
@@ -857,6 +929,7 @@ export const REFERENCES = [
   },
   {
     key: 'Kamba 2023',
+    inst: 'Tokyo Tech',
     kind: 'experiment',
     authors: 'M. Kamba, R. Shimizu and K. Aikawa',
     title: 'Nanoscale feedback control of six degrees of freedom of a near-sphere',
@@ -869,6 +942,7 @@ export const REFERENCES = [
   },
   {
     key: 'Millen 2020',
+    inst: 'King’s',
     kind: 'foundation',
     authors: 'J. Millen, T. S. Monteiro, R. Pettit and A. N. Vamivakas',
     title: 'Optomechanics with levitated particles',
@@ -880,6 +954,7 @@ export const REFERENCES = [
   },
   {
     key: 'Gonzalez-Ballestero 2021',
+    inst: 'Innsbruck',
     kind: 'foundation',
     authors: 'C. Gonzalez-Ballestero, M. Aspelmeyer, L. Novotny, R. Quidant and O. Romero-Isart',
     title: 'Levitodynamics: levitation and control of microscopic objects in vacuum',
@@ -896,6 +971,7 @@ export const REFERENCES = [
 export const GROUPS = [
   {
     name: 'Aspelmeyer group',
+    inst: 'Vienna',
     place: 'University of Vienna and IQOQI Vienna',
     url: 'https://aspelmeyer.univie.ac.at/research/quantum-control-of-levitated-systems',
     labs: ['coherent_scattering_cavity', 'magnetic_trap', 'two_tone_entanglement'],
@@ -903,6 +979,7 @@ export const GROUPS = [
   },
   {
     name: 'Photonics Laboratory (Novotny)',
+    inst: 'ETH Zurich',
     place: 'ETH Zurich',
     url: 'https://www.photonics.ethz.ch',
     labs: ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap'],
@@ -910,6 +987,7 @@ export const GROUPS = [
   },
   {
     name: 'Romero-Isart group',
+    inst: 'ICFO',
     place: 'ICFO Barcelona (formerly Innsbruck)',
     url: 'https://romeroisartgroup.com/',
     labs: ['free_space_tweezer', 'coherent_scattering_cavity', 'magnetic_trap', 'two_tone_entanglement'],
@@ -917,6 +995,7 @@ export const GROUPS = [
   },
   {
     name: 'Barker group, UCL Optomechanics',
+    inst: 'UCL',
     place: 'University College London',
     url: 'https://www.ucloptomechanics.com/',
     labs: ['free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'two_tone_entanglement'],
@@ -924,6 +1003,7 @@ export const GROUPS = [
   },
   {
     name: 'Levitated Nanophysics (Millen)',
+    inst: 'King’s',
     place: 'King’s College London',
     url: 'https://www.kcl.ac.uk/people/james-millen',
     labs: ['free_space_tweezer', 'paul_trap'],
@@ -931,6 +1011,7 @@ export const GROUPS = [
   },
   {
     name: 'Marin group',
+    inst: 'Florence',
     place: 'University of Florence, LENS and CNR-INO',
     url: 'https://www.ino.cnr.it/?p=18403',
     labs: ['coherent_scattering_cavity', 'two_tone_entanglement'],
@@ -938,6 +1019,7 @@ export const GROUPS = [
   },
   {
     name: 'Morley group',
+    inst: 'Warwick',
     place: 'University of Warwick',
     url: 'https://warwick.ac.uk/fac/sci/physics/staff/academic/gmorley/levitated',
     labs: ['free_space_tweezer', 'magnetic_trap'],
@@ -945,6 +1027,7 @@ export const GROUPS = [
   },
   {
     name: 'Ulbricht group',
+    inst: 'Southampton',
     place: 'University of Southampton',
     url: 'https://phyweb.phys.soton.ac.uk/matterwave/html/index.html',
     labs: ['free_space_tweezer', 'magnetic_trap'],
@@ -952,6 +1035,7 @@ export const GROUPS = [
   },
   {
     name: 'Quantum Interfaces (Northup)',
+    inst: 'Innsbruck',
     place: 'University of Innsbruck',
     url: 'https://www.uibk.ac.at/en/exphys/research/quantum-interfaces/research/nanospheres/',
     labs: ['paul_trap'],
@@ -959,6 +1043,7 @@ export const GROUPS = [
   },
   {
     name: 'Li lab',
+    inst: 'Purdue',
     place: 'Purdue University',
     url: 'https://www.physics.purdue.edu/people/faculty/tcli.php',
     labs: ['free_space_tweezer', 'magnetic_trap'],
@@ -966,6 +1051,7 @@ export const GROUPS = [
   },
   {
     name: 'Moore lab',
+    inst: 'Yale',
     place: 'Yale University',
     url: 'https://campuspress.yale.edu/moorelab/levitated-microspheres',
     labs: ['free_space_tweezer'],
@@ -973,6 +1059,7 @@ export const GROUPS = [
   },
   {
     name: 'Geraci group',
+    inst: 'Northwestern',
     place: 'Northwestern University',
     url: 'https://faculty.wcas.northwestern.edu/andrew-geraci/experiments.html',
     labs: ['free_space_tweezer'],

@@ -47,7 +47,7 @@ function entry(r, newYear) {
     : `<summary>Summary</summary><p>${esc(r.summary)}</p><p class="lic">A short summary written for levisim; the abstract is on the publisher’s page.</p>`;
   const y = paperYear(r);
   return `        <li id="${anchor(r.key)}" data-year="${y}"${newYear ? ' class="new-year"' : ''}>${newYear ? `<span class="tl-year" aria-hidden="true">${y}</span>` : ''}
-          <span class="key">${esc(r.key)}</span>
+          <span class="key">${esc(r.key)}${r.inst ? ` <i class="inst" title="${esc(r.inst)}: the first author’s institution">${esc(r.inst)}</i>` : ''}</span>
           <span class="cite">${esc(r.authors)}, “${esc(r.title)}”, <i>${esc(r.journal)}</i>.
           <a href="${doiUrl(r.doi)}" target="_blank" rel="noopener">${doiUrl(r.doi)}</a></span>
           <span class="labs">${labs}${nbs}</span>
@@ -61,7 +61,7 @@ function groupsSection() {
       <h2 id="groups-title">Research groups</h2>
       <p class="note">The labs doing this physics today, in Europe and America: their own pages, with their people, papers and news.</p>
       <ul class="grouplist">
-${GROUPS.map(g => `        <li><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a> <span class="place">${esc(g.place)}</span><span class="focus">${esc(g.focus)}</span><span class="labs">${g.labs.map(l => `<a class="lab-chip" href="./${l}/">${esc(labName[l])}</a>`).join('')}</span></li>
+${GROUPS.map(g => `        <li><a href="${esc(g.url)}" target="_blank" rel="noopener">${esc(g.name)}</a>${g.inst ? ` <i class="inst" title="${esc(g.inst)}: where the group is based">${esc(g.inst)}</i>` : ''} <span class="place">${esc(g.place)}</span><span class="focus">${esc(g.focus)}</span><span class="labs">${g.labs.map(l => `<a class="lab-chip" href="./${l}/">${esc(labName[l])}</a>`).join('')}</span></li>
 `).join('')}      </ul>
     </section>
 
