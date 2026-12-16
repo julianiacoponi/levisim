@@ -1,9 +1,9 @@
 """
-The README showcase: its code snippets run, and the scripts behind its figures give the numbers the
-README and docs/showcase/ quote
+The documentation showcase: its code snippets run, and the scripts behind its figures give the
+numbers quoted in docs/showcase.md
 
 The snippets are the ```python blocks between <!-- SHOWCASE-START --> and <!-- SHOWCASE-END --> in
-README.md, each run on its own as a reader would paste it. The scripts are those in
+docs/showcase.md, each run on its own as a reader would paste it. The scripts are those in
 docs/guide/scripts/showcase/, run with compute(quick=True) (coarser grids, shorter simulations).
 """
 import importlib.util
@@ -16,19 +16,21 @@ import pytest
 from levisim.core.units import degrees, kHz
 
 REPO = Path(__file__).resolve().parents[1]
-README_PATH = REPO / 'README.md'
 SCRIPTS = REPO / 'docs' / 'guide' / 'scripts' / 'showcase'
 
-requires_readme = pytest.mark.skipif(not README_PATH.is_file(), reason='README.md not present (e.g. sdist/wheel run)')
+requires_showcase = pytest.mark.skipif(not (REPO / 'docs' / 'showcase.md').is_file(), reason='docs/showcase.md not present (e.g. sdist/wheel run)')
 requires_scripts = pytest.mark.skipif(not SCRIPTS.is_dir(), reason='docs/guide/scripts/showcase not present')
 
 
+SHOWCASE_DOC = REPO / 'docs' / 'showcase.md'
+
+
 def readme_showcase_snippets():
-    if not README_PATH.is_file():
-        pytest.skip('README.md not present')
-    text = README_PATH.read_text(encoding='utf-8')
+    if not SHOWCASE_DOC.is_file():
+        pytest.skip('docs/showcase.md not present')
+    text = SHOWCASE_DOC.read_text(encoding='utf-8')
     if '<!-- SHOWCASE-START -->' not in text or '<!-- SHOWCASE-END -->' not in text:
-        pytest.skip('README.md does not contain SHOWCASE-START/END markers')
+        pytest.skip('docs/showcase.md does not contain SHOWCASE-START/END markers')
     section = text.split('<!-- SHOWCASE-START -->')[1].split('<!-- SHOWCASE-END -->')[0]
     return re.findall(r'```python\n(.*?)\n```', section, re.S)
 
@@ -38,12 +40,12 @@ def showcase_snippets():
     return readme_showcase_snippets()
 
 
-@requires_readme
+@requires_showcase
 def test_the_readme_has_one_snippet_per_example(showcase_snippets):
     assert len(showcase_snippets) == 4
 
 
-@requires_readme
+@requires_showcase
 @pytest.mark.parametrize(
     'index',
     [
@@ -56,7 +58,7 @@ def test_the_readme_has_one_snippet_per_example(showcase_snippets):
 def test_readme_showcase_snippet_runs(showcase_snippets, index):
     snippet = showcase_snippets[index]
     namespace = {}
-    exec(compile(snippet, 'README.md', 'exec'), namespace)
+    exec(compile(snippet, 'docs/showcase.md', 'exec'), namespace)
 
 
 def load(name):

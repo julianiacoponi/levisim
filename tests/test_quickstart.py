@@ -74,12 +74,9 @@ def test_builtin_phases_log_the_instability_warning(warnings_logged):
 
 @pytest.mark.skipif(not (REPO_ROOT / 'README.md').is_file(), reason='README.md not present (e.g. sdist/wheel run)')
 def test_readme_phonon_occupancy_snippet_gives_the_quoted_numbers(tmp_path, monkeypatch):
-    """The README's second quickstart snippet (steady-state occupancies) runs on the quickstart system"""
+    """The README quickstart computes the quoted steady-state phonon occupancies"""
     monkeypatch.chdir(tmp_path)
-    text = (REPO_ROOT / 'README.md').read_text(encoding='utf-8')
-    section = text[text.index('## Quickstart'):text.index('## Three papers in levisim')]
-    first, second = re.findall(r'```python\n(.*?)```', section, flags=re.DOTALL)[:2]
     namespace = {}
-    exec(compile(first + second, 'README.md', 'exec'), namespace)
+    exec(compile(quickstart_code('README.md'), 'README.md', 'exec'), namespace)
     assert namespace['labels'] == ['x1', 'y1', 'x2', 'y2']
     assert np.allclose(namespace['n'], [139, 161, 76, 486], atol=0.5)

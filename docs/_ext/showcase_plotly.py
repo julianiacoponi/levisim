@@ -29,9 +29,8 @@ SHOWCASE = ('prr5_mode_orientations', 'prr6_directional_force', 'prr8_mode_comb'
 
 PLACEHOLDER = (
     '<div class="admonition note"><p class="admonition-title">Interactive figure not built</p>'
-    '<p>{reason} The static version is below; run <code>python docs/guide/scripts/showcase/{name}.py</code> '
-    'to regenerate it.</p></div>\n'
-    '<img src="../_images/{name}.png" alt="{name}" style="width:100%">\n'
+    '<p>{reason} Run <code>python docs/guide/scripts/showcase/{name}.py</code> '
+    'or rebuild without <code>LEVISIM_DOCS_SKIP_INTERACTIVE</code> to generate it.</p></div>\n'
 )
 
 

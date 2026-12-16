@@ -1,0 +1,62 @@
+# Performance: Numba JIT and Fortran 2008
+
+`levisim` defaults to pure NumPy for portability, and accelerates long simulations and large
+ensembles with two optional compiled backends: **Numba JIT** (integrated into every time-domain
+solver) and a standalone **Fortran 2008** engine with zero-dependency Python `ctypes` bindings.
+
+## Numba JIT backend (`levisim[fast]`)
+
+Install with `pip install "levisim[fast]"`. Every time-domain simulation accepts
+`backend='auto'` (default), `'numpy'` (tested reference), or `'numba'` (explicit request; raises
+`ImportError` if Numba is missing or `UnsupportedBackendError` if the configuration has no compiled
+kernel). Check `sim.backend_used` after a run. Compiled kernels draw from the exact same chunked
+random streams as NumPy, agreeing to floating-point round-off, and cache on disk (`cache=True`).
+
+`backend='auto'` selects Numba according to verified thresholds in `levisim.simulation.backends` and
+`levisim.simulation.cavity`:
+
+| Parameter | Threshold | Applies to |
+|---|---|---|
+| `AUTO_NUMBA_MIN_STEPS` | $2^{14}$ (16,384) steps | All solvers (`FreeSpaceSimulation`, `MultiParticleFreeSpaceSimulation`, `RigidBodySimulation`, `CavitySimulation`) |
+| `AUTO_NUMBA_MAX_STATE` | $n \le 384$ | Linear `CavitySimulation` (above $n = 384$, dense BLAS products dominate) |
+| `AUTO_NUMBA_MAX_STATE_NONLINEAR` | $n \le 128$ | Nonlinear split-step `CavitySimulation` (checked against `num_samples * substeps >= 2**14`) |
+| `MIN_SETUPS_TO_THREAD` | $K \ge 8$ | Multi-trajectory / multi-setup parallel threading (`choose_threading`) |
+| `MIN_PARTICLES_TO_THREAD` | $N \ge 128$ | Single-setup multi-particle pair-force threading |
+
+**Compiled element coverage:** `numba_elements` covers Gaussian `Tweezer`, `PaulTrap`,
+`MagneticTrap` (polynomial, `CurrentLoop`, `CuboidMagnet`, `CoilPair`, `FieldSum`),
+`HarmonicPotential`, `UniformElectricField`, `Feedback`, `PhotonRecoil`, `Gravity`, power-law
+interactions (`Coulomb`, `NewtonianGravity`, `Casimir`), and one `OpticalBinding`. Configurations
+using `CallableField`, `MeissnerImagePlane`, `DarkFocusTweezer`, `PaulTrap` inside nonlinear
+`CavitySimulation`, or custom subclasses run in NumPy under `backend='auto'`.
+
+## Fortran 2008 engine (`fortran/`)
+
+The optional Fortran 2008 engine accelerates free-space Kasdin RK4 / Heun trajectories and LAPACK
+analytic multi-particle cavity QLT spectra (`lam`, `hybrid`, and `ZGEEV` stability eigenvalues).
+Requires `gfortran` and LAPACK/BLAS (Apple Accelerate on macOS, `liblapack-dev` on Linux):
+
+```sh
+make -C fortran          # builds liblevisim_fortran.{dylib,so} and build/bin/levisim-fortran
+make -C fortran test     # runs Fortran self-tests with -fcheck=all
+```
+
+Call directly from Python via the thin `ctypes` wrapper (no `f2py` or C headers needed):
+
+```python
+import sys
+sys.path.insert(0, 'fortran/python')
+import levisim_fortran as lf
+from levisim.physics.trap import Trap
+from levisim.core.units import μs
+from levisim.multiphysics.utils.shelf import FORTRAN_8x2
+
+X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2*μs, method='vector_4', seed=2026)
+spectra = lf.cavity_spectra(FORTRAN_8x2, method='hybrid')   # or method='lam'
+eigs = lf.cavity_drift_eigenvalues(FORTRAN_8x2)
+```
+
+See [`fortran/README.md`](https://github.com/julianiacoponi/levisim/blob/main/fortran/README.md) for
+CLI options, custom LAPACK flags, and
+[`fortran/benchmark.ipynb`](https://github.com/julianiacoponi/levisim/blob/main/fortran/benchmark.ipynb)
+for NumPy vs Numba vs Fortran timings.

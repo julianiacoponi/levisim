@@ -70,7 +70,7 @@ def read_pyproject():
 # ----------------------------------------------------------------------------------------------
 def test_every_web_lab_page_links_the_favicon(favicons):
     pages, problems = favicons.site_problems(STATIC_DIR)
-    assert pages >= 6, 'the lab portal and the five labs'
+    assert pages >= 7, 'the lab portal and the six labs'
     assert not problems, HOW_TO_LINK + '\n'.join(problems)
     for page in sorted(STATIC_DIR.rglob('*.html')):
         links, _ = favicons.icon_links(page.read_text(encoding='utf-8'))
