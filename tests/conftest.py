@@ -8,6 +8,7 @@ printing PASSED/FAILED - so a failing notebook still ran to completion and the f
 only visible by reading the printed output. Here they raise, as tests should.
 """
 import importlib
+import importlib.util
 import json
 import os
 import shutil
@@ -87,6 +88,11 @@ def levisim_warnings():
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always', LevisimWarning)
         yield LevisimWarningMessages(caught)
+# The web labs are the separate distribution levisim-labs. Where only levisim is installed (a test
+# run against the bare wheel), the test files that import levisim.web are left out.
+if importlib.util.find_spec('levisim.web') is None:
+    collect_ignore_glob = ['test_web_*.py', 'test_brand.py', 'test_cross_engine_parity.py']
+
 NODE = shutil.which('node')
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

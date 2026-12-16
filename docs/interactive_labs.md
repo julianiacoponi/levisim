@@ -5,9 +5,11 @@ motional and optical spectra directly on an in-lab RF spectrum analyser monitor.
 
 ## Launching locally or in the browser
 
-Run locally with the live Python `levisim` backend:
+Run locally with the live Python `levisim` backend. The labs are a separate distribution,
+`levisim-labs`, so that the library itself stays small:
 
 ```sh
+pip install "levisim[labs]"      # from a clone: pip install -e . -e levisim/web
 levisim-web                      # http://127.0.0.1:8765/ (lab portal)
 levisim-web --lab cavity         # Coherent-Scattering Cavity Trap
 levisim-web --lab tweezer        # Free-Space Optical Tweezer

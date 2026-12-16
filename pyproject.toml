@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "levisim"
 version = "1.0.0rc1"
-description = "Quantum linear theory and stochastic simulation of optically levitated nanoparticles: multi-particle coherent-scattering cavity spectra, free-space tweezer dynamics and Gaussian-state entanglement"
+description = "A simulation platform for levitated-particle physics: optical, electric and magnetic traps, cavities, rotation, interactions and quantum states, by analytic theory and stochastic simulation, with interactive 3D web labs"
 readme = { file = "PYPI_README.md", content-type = "text/markdown" }
 authors = [
   { name = "Julian Iacoponi", email = "julian.iacoponi@gmail.com" },
@@ -15,7 +15,7 @@ license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"  # match statements in dimension.py
 keywords = [
-  "levitated optomechanics", "optical tweezers", "coherent scattering", "cavity optomechanics",
+  "levitated optomechanics", "levitated particles", "levitodynamics", "Paul trap", "magnetic levitation", "optical tweezers", "coherent scattering", "cavity optomechanics",
   "quantum linear theory", "quantum Langevin equations", "power spectral density",
   "nanoparticles", "entanglement", "physics simulation",
 ]
@@ -53,15 +53,14 @@ fast = ["numba>=0.59"]
 mie = ["miepython>=3.0"]
 # geometric algebra with extensors for levisim.ga (numga: MIT licence), see levisim/ga/README.md
 ga = ["numga"]
+# the interactive 3D web labs, served locally by `levisim-web` (a separate distribution; see levisim/web/)
+labs = ["levisim-labs"]
 # running the notebooks in notebooks/
 notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
 # building the documentation site
 docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numba>=0.59", "numga"]
 # running the test suite and the linter, and building releases
 dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
-
-[project.scripts]
-levisim-web = "levisim.web.server:main"
 
 [project.urls]
 Homepage = "https://github.com/julianiacoponi/levisim"
@@ -75,10 +74,12 @@ Changelog = "https://github.com/julianiacoponi/levisim/blob/main/CHANGELOG.md"
 # named 'levisim.core'` on import. Automatic discovery picks up `levisim` and every subpackage.
 [tool.setuptools.packages.find]
 include = ["levisim*"]
+# the interactive web labs (levisim/web: the `levisim-web` server and 2.4 MB of Three.js pages) are
+# their own distribution, `levisim-labs`, built from levisim/web/pyproject.toml and installed by
+# `pip install "levisim[labs]"`; the labs also run in the browser with nothing installed
+exclude = ["levisim.web*"]
 
-# optical refractive-index tables, PEP 561 type marker, and the web lab assets
-# (static/*.svg, *.ico, *.png are the favicon; static/brand/ holds the logo of the lab portal)
+# optical refractive-index tables and the PEP 561 type marker
 [tool.setuptools.package-data]
 "levisim" = ["py.typed"]
 "levisim.physics" = ["optical_data/*.csv"]
-"levisim.web" = ["static/*.html", "static/*.svg", "static/*.ico", "static/*.png", "static/brand/*", "static/shared/*", "static/free_space_tweezer/*", "static/coherent_scattering_cavity/*", "static/paul_trap/*", "static/magnetic_trap/*", "static/two_tone_entanglement/*", "static/dark_focus_tweezer/*", "static/ux/*", "static/landing/*"]

@@ -12,6 +12,7 @@
   <a href="https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml"><img src="https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="https://julianiacoponi.github.io/levisim/"><img src="https://github.com/julianiacoponi/levisim/actions/workflows/docs.yml/badge.svg" alt="docs"></a>
   <a href="https://julianiacoponi.github.io/levisim/labs/"><img src="https://img.shields.io/badge/3D_Web_Labs-6_interactive_benches-d94f3d" alt="Interactive 3D Labs"></a>
+  <a href="https://julianiacoponi.github.io/levisim/ga/index.html"><img src="https://img.shields.io/badge/g%E2%88%A7a-11_geometric--algebra_scenes-e8862c" alt="g∧a: 11 geometric-algebra scenes"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue" alt="licence: GPL v3+"></a>
 </p>
 
@@ -20,16 +21,18 @@
   &nbsp;&middot;&nbsp;
   <a href="https://julianiacoponi.github.io/levisim/">Documentation &amp; API</a>
   &nbsp;&middot;&nbsp;
-  <a href="https://julianiacoponi.github.io/levisim/ga/index.html">Geometric Algebra Scenes</a>
+  <a href="https://julianiacoponi.github.io/levisim/ga/index.html">Launch the 11 g∧a Scenes &rarr;</a>
   &nbsp;&middot;&nbsp;
   <a href="https://julianiacoponi.github.io/levisim/notebooks.html">Notebook Gallery</a>
 </p>
 
 <p align="center">
-  <img src="docs/_static/brand/idents/levisim_idents.gif" width="420" alt="Five short animations of the levisim logo ending on |levisim⟩">
+  <img src="docs/_static/brand/idents/levisim_idents.gif" width="560" alt="Five short animations of the levisim logo, one after another, each ending on the word inside a ket |levisim⟩: a push-in from an optical table into a vacuum chamber, where the trapping beam becomes the v; cavity mirrors that squeeze the word and fold into the brackets; letters in a thermal bath caught by tilted tweezers that make the italic; a laser that types the word on a dark stage; and letters in a superposition of four typefaces collapsed by a probe beam">
 </p>
 
-`levisim` is a Python (and Fortran 2008) simulation suite for **levitated optomechanics**. It was built to model **multi-particle coherent-scattering cavity optomechanics** and **optically levitated nanoparticle arrays** — solving multi-trap mode hybridisation, homodyne/heterodyne cavity spectra, motional cross-spectra, and linear stability via seven cross-checked quantum linear theory (QLT) routes. Around that core, `levisim 1.0` provides a full platform spanning composable optical, Paul, and magnetic traps, non-spherical rotation, pairwise interactions, Gaussian-state entanglement, compiled time-domain stochastic and nonlinear solvers, an optional geometric-algebra module (`levisim.ga`), animated notebook plotting, and six browser-based 3D optical-bench labs.
+`levisim` is a simulation platform for **levitated-particle physics**: particles held in vacuum by optical, electric and magnetic traps, alone or in arrays, in free space or in a cavity. It computes their motion, rotation, interactions, noise and quantum states by analytic theory and by stochastic simulation, in Python (with compiled Numba and Fortran 2008 backends), and every result can be explored in six interactive 3D web labs.
+
+It began as the code behind three papers in **levitated cavity optomechanics**, and those systems remain its core: the two transverse modes of a nanoparticle that a coherent-scattering cavity rotates and couples ([PRR **5**, 013013](https://doi.org/10.1103/PhysRevResearch.5.013013)); a tweezer-trapped particle whose $x$-$y$ cross-spectra reveal the direction of a noise bath ([PRR **6**, 013129](https://doi.org/10.1103/PhysRevResearch.6.013129)); and arrays of nanoparticles in one cavity mode, with their collective bright mode and comb of dark modes ([PRR **8**, 033286](https://doi.org/10.1103/wrd3-t5cf)). See [Origin papers & notebooks](#origin-papers--notebooks).
 
 ## Capabilities at a glance
 
@@ -41,7 +44,7 @@
 | **Pairwise interactions** | `OpticalBinding` (free-space dyadic Green's tensor, reciprocal & non-reciprocal), `Coulomb`, `NewtonianGravity`, `Casimir`, correlated `brownian_bath`, and `decoherence_budget`. |
 | **Quantum states & two-tone entanglement** | Van Loan / Lyapunov covariance, exact multi-tone Floquet drives (`multitone`, `two_tone`, `two_tone_traps`), quadrature squeezing, filtered propagating `output_modes`, and PPT log-negativity (`gaussian_states`). |
 | **Stochastic, nonlinear & compiled backends** | `FreeSpaceSimulation`, exact linear & split-step nonlinear `CavitySimulation`, `MultiParticleFreeSpaceSimulation`, and `SpectralDensityEstimate`, accelerated by **Numba JIT** (`levisim[fast]`, ~100× speedup) and an optional **Fortran 2008** C-ABI engine. |
-| **Web labs, geometric algebra & reproductions** | **6 zero-install Three.js 3D web labs** (`levisim-web`), optional **`levisim.ga`** geometric-algebra formulation with [11 interactive scenes](https://julianiacoponi.github.io/levisim/ga/index.html) ([`levisim/ga/README.md`](levisim/ga/README.md)), animated spectral plots, and **published paper reproductions**. |
+| **Web labs, notebooks & reproductions** | **6 Three.js 3D web labs** in the browser (or locally with `levisim-web`), tutorial and showcase notebooks with animated spectra, and **published paper reproductions**. |
 
 ## Quickstart
 
@@ -88,28 +91,36 @@ fig.savefig('quickstart_homodyne.png')
   <img src="docs/guide/figures/quickstart_homodyne.png" width="88%" alt="Homodyne and displacement spectra of two particles in one cavity">
 </p>
 
-`levisim` uses angular frequency units (`kHz = 2π × 10³ rad/s`), and homodyne spectra are in shot-noise units (approaching `1` far from resonance). See [Getting started](https://julianiacoponi.github.io/levisim/getting_started.html) and [Conventions](https://julianiacoponi.github.io/levisim/concepts/conventions.html).
+See [Getting started](https://julianiacoponi.github.io/levisim/getting_started.html) for more.
 
-## Interactive 3D web labs
+## <picture><source media="(prefers-color-scheme: dark)" srcset="levisim/web/static/brand/levilabs_logo_dark.svg"><img src="levisim/web/static/brand/levilabs_logo_light.svg" height="34" alt="levilabs" align="top"></picture> Interactive 3D web labs
 
-Explore all six Three.js optical-bench laboratories in your browser with **zero installation** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**, or launch locally with the live Python `levisim` backend via `levisim-web`:
+Explore all six Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them locally, with the Python library computing behind them, `pip install "levisim[labs]"` and launch `levisim-web`:
 
 | Lab | Live Browser Link | Models & Presets | Local CLI |
 |---|---|---|---|
-| **Coherent-Scattering Cavity** | [Open Cavity Lab](https://julianiacoponi.github.io/levisim/labs/coherent_scattering_cavity/index.html) | $N = 1\text{–}8$ `MultiTrap` QLT, mode rotation, bright/dark comb, stability | `levisim-web --lab cavity` |
-| **Free-Space Optical Tweezer** | [Open Tweezer Lab](https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html) | `Trap`, `FreeSpaceSimulation`, directional cross-spectra (Gosling 2024) | `levisim-web --lab tweezer` |
-| **Two-Tone Entanglement Cavity** | [Open Two-Tone Lab](https://julianiacoponi.github.io/levisim/labs/two_tone_entanglement/index.html) | `two_tone`, RWA Lyapunov steady state & PPT log-negativity | `levisim-web --lab two_tone` |
-| **Quadrupole Paul Trap** | [Open Paul Lab](https://julianiacoponi.github.io/levisim/labs/paul_trap/index.html) | `PaulTrap`, Mathieu $(a, q, \beta)$ stability & micromotion sidebands | `levisim-web --lab paul` |
-| **Diamagnetic Magnetic Trap** | [Open Magnetic Lab](https://julianiacoponi.github.io/levisim/labs/magnetic_trap/index.html) | `MagneticTrap`, Slezak 2018 & Hsu 2016 multipoles, eddy damping | `levisim-web --lab magnetic` |
-| **Structured Dark-Focus Tweezer** | [Open Dark-Focus Lab](https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html) | `DarkFocusTweezer` optical bottle beam, quartic well (Almeida 2023) | `levisim-web --lab dark_focus` |
+| <img src="docs/_static/brand/stickers/coherent_scattering_cavity.png" width="48" alt="Ali, the lab's robot" align="middle"> **Coherent-Scattering Cavity** | [Open Cavity Lab](https://julianiacoponi.github.io/levisim/labs/coherent_scattering_cavity/index.html) | $N = 1\text{–}8$ `MultiTrap` QLT, mode rotation, bright/dark comb, stability | `levisim-web --lab cavity` |
+| <img src="docs/_static/brand/stickers/free_space_tweezer.png" width="48" alt="Freida, the lab's robot" align="middle"> **Free-Space Optical Tweezer** | [Open Tweezer Lab](https://julianiacoponi.github.io/levisim/labs/free_space_tweezer/index.html) | `Trap`, `FreeSpaceSimulation`, directional cross-spectra (Gosling 2024) | `levisim-web --lab tweezer` |
+| <img src="docs/_static/brand/stickers/two_tone_entanglement.png" width="48" alt="Anti & Stokes, the lab's robot" align="middle"> **Two-Tone Entanglement Cavity** | [Open Two-Tone Lab](https://julianiacoponi.github.io/levisim/labs/two_tone_entanglement/index.html) | `two_tone`, RWA Lyapunov steady state & PPT log-negativity | `levisim-web --lab two_tone` |
+| <img src="docs/_static/brand/stickers/paul_trap.png" width="48" alt="Quentin, the lab's robot" align="middle"> **Quadrupole Paul Trap** | [Open Paul Lab](https://julianiacoponi.github.io/levisim/labs/paul_trap/index.html) | `PaulTrap`, Mathieu $(a, q, \beta)$ stability & micromotion sidebands | `levisim-web --lab paul` |
+| <img src="docs/_static/brand/stickers/magnetic_trap.png" width="48" alt="Magnus, the lab's robot" align="middle"> **Diamagnetic Magnetic Trap** | [Open Magnetic Lab](https://julianiacoponi.github.io/levisim/labs/magnetic_trap/index.html) | `MagneticTrap`, Slezak 2018 & Hsu 2016 multipoles, eddy damping | `levisim-web --lab magnetic` |
+| <img src="docs/_static/brand/stickers/dark_focus_tweezer.png" width="48" alt="Nyx, the lab's robot" align="middle"> **Structured Dark-Focus Tweezer** | [Open Dark-Focus Lab](https://julianiacoponi.github.io/levisim/labs/dark_focus_tweezer/index.html) | `DarkFocusTweezer` optical bottle beam, quartic well (Almeida 2023) | `levisim-web --lab dark_focus` |
+
+## <picture><source media="(prefers-color-scheme: dark)" srcset="docs/ga/brand/ga_logo_dark.svg"><img src="docs/ga/brand/ga_logo_light.svg" height="34" alt="g wedge a" align="top"></picture> levisim in geometric algebra
+
+[![Eleven scenes of levisim in geometric algebra](docs/ga/media/contact_sheet.jpg)](https://julianiacoponi.github.io/levisim/ga/index.html)
+
+`levisim.ga` is an optional subpackage (`pip install "levisim[ga]"`) that restates eleven pieces of levisim's physics with [numga](https://github.com/EelcoHoogendoorn/numga), a geometric algebra library, and tests each against the rest of the code: a tweezer focus, the Paul, diamagnetic and dark-focus traps, coherent scattering into a cavity, the bright mode of an array, a directional noise bath, optical binding, libration, and entanglement by gravity. The electromagnetic field is one bivector of spacetime, and every reading is a pairing of an element that measures with one that is carried.
+
+**[Open the eleven interactive scenes &rarr;](https://julianiacoponi.github.io/levisim/ga/index.html)** The mathematics is set out in [`levisim/ga/README.md`](levisim/ga/README.md).
 
 ## Origin papers & notebooks
 
-`levisim` grew out of the calculations for three papers — interactive Plotly versions of all showcase figures (plus the 11-scene [`levisim.ga`](https://julianiacoponi.github.io/levisim/ga/index.html) geometric-algebra showcase) live on the [Showcase page](https://julianiacoponi.github.io/levisim/showcase.html):
+`levisim` grew out of the calculations for three papers, which build on the three-dimensional coherent-scattering theory of Toroš & Monteiro ([PRR **2**, 023228 (2020)](https://doi.org/10.1103/PhysRevResearch.2.023228)) and Toroš, Delić, Hales & Monteiro ([PRR **3**, 023071 (2021)](https://doi.org/10.1103/PhysRevResearch.3.023071)). Each is a short example on the [Showcase page](https://julianiacoponi.github.io/levisim/showcase.html), with interactive figures:
 
-- **Mode orientations & cancellation point** — Pontin, Fu, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **5**, 013013 (2023), [doi:10.1103/PhysRevResearch.5.013013](https://doi.org/10.1103/PhysRevResearch.5.013013).
-- **Directional noise-bath sensing** — Gosling, Pontin, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **6**, 013129 (2024), [doi:10.1103/PhysRevResearch.6.013129](https://doi.org/10.1103/PhysRevResearch.6.013129).
-- **Nanoparticle arrays & collective bright modes** — Iacoponi, Rademacher & Monteiro, *Phys. Rev. Research* **8**, 033286 (2026), [doi:10.1103/wrd3-t5cf](https://doi.org/10.1103/wrd3-t5cf).
+- **Mode orientations & cancellation point.** One nanosphere on the standing wave of a cavity: `MultiTrap` with one trap and two axes, swept in trap position and detuning, gives the cross-spectra and the position where the cavity's rotation of the modes cancels. Pontin, Fu, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **5**, 013013 (2023), [doi:10.1103/PhysRevResearch.5.013013](https://doi.org/10.1103/PhysRevResearch.5.013013).
+- **Directional noise-bath sensing.** A feedback-cooled particle in a free-space tweezer driven by a force along a fixed direction: `Trap` and `FreeSpaceSimulation` give the PSDs, which cannot tell the direction's sign, and the co-spectra, which can. Gosling, Pontin, Iacoponi, Barker & Monteiro, *Phys. Rev. Research* **6**, 013129 (2024), [doi:10.1103/PhysRevResearch.6.013129](https://doi.org/10.1103/PhysRevResearch.6.013129).
+- **Nanoparticle arrays & collective bright modes.** Up to a hundred particles in one cavity mode: `MultiTrap` with a comb of mechanical frequencies gives the heterodyne spectrum, the bright mode pulled out of the comb, and its stability. Iacoponi, Rademacher & Monteiro, *Phys. Rev. Research* **8**, 033286 (2026), [doi:10.1103/wrd3-t5cf](https://doi.org/10.1103/wrd3-t5cf).
 
 [`notebooks/`](notebooks/README.md) ships **API tutorials**, **showcase notebooks** (including 100-particle combs and animated spectral sweeps), and **published paper reproductions** in seven topic folders (cavity, optics, rotation, optical binding, Paul, magnetic and gravity) — all browsable in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html).
 
@@ -118,8 +129,9 @@ Explore all six Three.js optical-bench laboratories in your browser with **zero 
 Requires **Python ≥ 3.10** with five lightweight runtime dependencies (`numpy>=2.0`, `scipy>=1.13`, `matplotlib>=3.8`, `loguru>=0.7`, `tqdm>=4.60`) and clean Pythonic logging via `loguru` (see [Utilities & logging](https://julianiacoponi.github.io/levisim/utilities.html)).
 
 ```sh
-pip install levisim                  # core package + interactive web labs (`levisim-web`)
+pip install levisim                  # the library
 pip install "levisim[fast]"          # + Numba JIT (~100x faster time-domain stochastic loops)
+pip install "levisim[labs]"          # + the 3D web labs served locally (`levisim-web`)
 pip install -e ".[dev]"              # editable install from a clone with pytest & ruff
 ```
 
@@ -127,10 +139,12 @@ pip install -e ".[dev]"              # editable install from a clone with pytest
 |---|---|---|
 | `fast` | `numba>=0.59` | Compiled JIT kernels for free-space, cavity, Paul, magnetic, and multi-particle SDEs |
 | `mie` | `miepython>=3.0` | Exact Mie scattering for spheres beyond the dipole limit (also pulls `numba`) |
-| `ga` | `numga` | Geometric-algebra formulation (`levisim.ga`) using extensors |
+| `labs` | `levisim-labs` | The interactive 3D web labs and their local server, `levisim-web` (a separate 2 MB distribution) |
 | `notebooks` | `jupyterlab`, `ipykernel`, `nbclient`, `networkx`, `sympy` | Running the tutorial, showcase, and paper-reproduction notebooks |
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, `numga`, … | Building the Sphinx documentation site and interactive showcase plots |
 | `dev` | `pytest`, `pytest-xdist`, `ruff`, `nbstripout`, `pre-commit`, `build`, `twine` | Running the test suite, linter, and package builds |
+
+The notebooks are not part of the install (they are 9 MB with their figures, several times the library): browse them in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html) or run them from a clone, with `pip install "levisim[notebooks]"` for what they need.
 
 An optional **Fortran 2008** C-ABI engine lives in [`fortran/`](fortran/README.md) (`make -C fortran` builds the shared library and CLI; `make -C fortran test` runs its self-tests). Note: avoid importing `levisim` from the parent folder of a git clone, where the repo directory shadows the package.
 
@@ -142,5 +156,5 @@ sphinx-build -b html -d docs/_build/doctrees docs docs/_build/html           # b
 ```
 
 - **Citation:** if you use `levisim` in your research, please cite [`CITATION.cff`](CITATION.cff).
-- **LLM provenance:** parts of this repository were written with LLMs at the author's request; [`DISCLAIMER.md`](DISCLAIMER.md) summarises which.
+- **LLM provenance:** everything up to commit [`247fb55`](https://github.com/julianiacoponi/levisim/commit/247fb55ee1f19ddab5675de858cb6490cbf2a249) was written by hand. Since late October 2026, the codebase has flourished with the use of the latest publicly available Claude and Gemini models; [`DISCLAIMER.md`](DISCLAIMER.md) summarises what each did.
 - **Licence:** GNU GPL v3.0 or later ([`LICENSE`](LICENSE)).

@@ -12,6 +12,6 @@ The last commit I made without Claude's help is https://github.com/julianiacopon
 | Early 2025 | ChatGPT, DeepSeek | Starting points for some generic code; only the first `docker-compose.yaml` survived. |
 | October - November 2026 | Claude (Anthropic) | Bug fixes and packaging, so that `pip install levisim` works on a fresh machine. The two-tone entanglement study and its modules. The README, the documentation site, the tests and CI workflows, logging, the stochastic simulations section, the notebooks and paper reproductions, and the PyPI release work. |
 | November - December 2026 | Gemini (Google DeepMind, in Antigravity) | The interactive Three.js web labs and their tests. The Fortran 2008 rewrite and its Python bindings. A polish of the notebooks, a reorganisation of the documentation, and the architecture diagram. |
-| December 2026 | Claude (Anthropic) | The logo and favicon. The web labs' robot guides, lab room, missions and papers list. `levisim.ga`, the geometric-algebra subpackage built on numga, with its interactive page of ten scenes and their films. |
+| December 2026 | Claude (Anthropic) | The logo and favicon. The web labs' robot guides, lab room, missions and papers list. `levisim.ga`, the geometric-algebra subpackage built on numga, with its interactive page of eleven scenes and their films. The pre-1.0.0 audit of the whole codebase and the fixes that followed. |
 
 For anything more detailed (what each session changed, what it found, and what it could not fix) see the commit history, the pull requests and `CHANGELOG.md`.

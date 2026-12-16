@@ -8,6 +8,9 @@
 # publisher): project `levisim`, owner `julianiacoponi`, repository `levisim`, workflow
 # `release.yml`, environment `pypi` (TestPyPI: `testpypi`). Create the two environments under the
 # repository's Settings -> Environments (optionally requiring your approval before each run).
+# The web labs are a second project, `levisim-labs` (built from levisim/web/): add the same pending
+# publisher for it on both sites. It is uploaded after levisim, by its own jobs, so a missing
+# publisher for it cannot stop levisim's upload.
 name: release
 
 on:
@@ -31,13 +34,16 @@ jobs:
         run: |
           python -m pip install --upgrade build twine
           python -m build
-          python -m twine check --strict dist/*
+          python -m build levisim/web --outdir dist-labs    # levisim-labs: the web labs
+          python -m twine check --strict dist/* dist-labs/*
       - name: Check the version is consistent everywhere
         # pyproject.toml, CITATION.cff and a dated CHANGELOG.md entry must agree; for a release, the
         # tag must also be v<version>. Nothing is uploaded if any of these disagree.
         run: |
           version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           echo "pyproject.toml version: ${version}"
+          labs=$(python -c "import tomllib; p = tomllib.load(open('levisim/web/pyproject.toml','rb'))['project']; print(p['version'], *p['dependencies'])")
+          test "${labs}" = "${version} levisim==${version}" || { echo "levisim/web/pyproject.toml is not at ${version} (or does not pin levisim==${version})"; exit 1; }
           grep -qx "version: ${version}" CITATION.cff || { echo "CITATION.cff version is not ${version}"; exit 1; }
           grep -qE "^date-released: [0-9]{4}-[0-9]{2}-[0-9]{2}$" CITATION.cff || { echo "CITATION.cff has no date-released"; exit 1; }
           grep -qE "^## \[${version}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md || { echo "CHANGELOG.md has no dated entry for ${version}"; exit 1; }
@@ -57,13 +63,19 @@ jobs:
           print('levisim', levisim.__version__)
           pkg = Path(levisim.__file__).resolve().parent
           assert list((pkg / 'physics' / 'optical_data').glob('*.csv')), 'optical_data/*.csv missing'
-          assert (pkg / 'web' / 'static' / 'index.html').is_file(), 'web static assets missing'
+          assert not (pkg / 'web').exists(), 'the web labs belong to levisim-labs, not to the levisim wheel'
           PY
+          /tmp/venv/bin/pip install --no-deps "$GITHUB_WORKSPACE"/dist-labs/*.whl
+          /tmp/venv/bin/python -c "from levisim.web.server import STATIC_DIR; assert (STATIC_DIR / 'index.html').is_file(), 'web static assets missing'"
           /tmp/venv/bin/levisim-web --help > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-labs
+          path: dist-labs/
 
   test:
     # the gate tests what is uploaded: the sdist and the wheel are each installed into a clean
@@ -85,6 +97,10 @@ jobs:
         with:
           name: dist
           path: dist/
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-labs
+          path: dist-labs/
       - name: Lint
         if: matrix.artifact == 'wheel'
         run: |
@@ -96,6 +112,9 @@ jobs:
           python -m venv /tmp/venv
           /tmp/venv/bin/pip install --upgrade pip
           /tmp/venv/bin/pip install "${file}[fast,mie,ga]" pytest pytest-xdist
+          # the web labs' tests need levisim-labs (--no-deps: its levisim is the artefact just installed)
+          if [ "${{ matrix.artifact }}" = "wheel" ]; then labs=$(ls dist-labs/*.whl); else labs=$(ls dist-labs/*.tar.gz); fi
+          /tmp/venv/bin/pip install --no-deps "${labs}"
       - name: Run the fast test suite against the installed package
         # pytest.ini puts the checkout on sys.path (pythonpath = .): `-o pythonpath=` drops it, and
         # the venv's pytest (not `python -m pytest`) keeps the working directory off sys.path too.
@@ -145,5 +164,42 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # levisim-labs (the web labs) goes up after levisim, which it depends on
+  publish-labs-testpypi:
+    if: github.event_name == 'workflow_dispatch'
+    needs: publish-testpypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/levisim-labs
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-labs
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  publish-labs-pypi:
+    if: github.event_name == 'release'
+    needs: publish-pypi
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/levisim-labs
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-labs
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
