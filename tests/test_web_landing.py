@@ -31,6 +31,9 @@ def _references() -> list[dict]:
             rec[field] = re.search(rf"{field}: '([^']+)'", block).group(1)
         rec['labs'] = re.findall(r"'([a-z_]+)'", re.search(r'labs: \[([^\]]*)\]', block).group(1))
         rec['core'] = bool(re.search(r'\n\s*core: true,', block))
+        nb_single = re.search(r"notebook: '([^']+)'", block)
+        nb_multi = re.findall(r"path: '([^']+)'", block)
+        rec['notebooks'] = ([nb_single.group(1)] if nb_single else []) + nb_multi
         records.append(rec)
     return records
 
@@ -95,7 +98,17 @@ def test_cards_cite_their_labs_papers_as_first_author_year():
         more = sum(1 for r in refs if lab in r['labs']) - len(core)
         assert 'href="#papers"' in card and f'+{more} more' in card, lab
     for r in refs:
-        assert re.fullmatch(r"[A-Z][^\W\d_]+(?:[-’' ][^\W\d_]+)* \d{4}", r['key']), r['key']
+        assert re.fullmatch(r"(?:(?:van|von|de|del|la|der) )*[A-Z][^\W\d_]+(?:[-’' ][^\W\d_]+)* \d{4}[a-z]?", r['key']), r['key']
+
+
+def test_every_reference_notebook_exists_on_disk():
+    """Every Jupyter notebook path referenced in shared/references.js must exist under notebooks/."""
+    nb_root = Path(__file__).resolve().parents[1] / 'notebooks'
+    refs = _references()
+    linked = [(r['key'], nb) for r in refs for nb in r['notebooks']]
+    assert len(linked) >= 25, f'expected >= 25 notebook links, found {len(linked)}'
+    missing = [(key, nb) for key, nb in linked if not (nb_root / nb).is_file()]
+    assert not missing, f'missing notebooks referenced in references.js: {missing}'
 
 
 def test_papers_section_lists_every_reference_in_full():
@@ -186,9 +199,12 @@ def test_landing_page_counts_six_labs():
     assert 'six different ways' in page and 'content="Six interactive 3D laboratories' in page
     assert not re.search(r'\b[Ff]ive\b', page)
     assert 'grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))' in page and 'max-width: 1180px' in page
-    # the brand logo and favicons kept from main
-    for asset in ('./brand/levisim_logo_dark.svg', './brand/levisim_logo_light.svg', './favicon.ico', './favicon.svg'):
+    # the labs' own logo (levilabs, in the spectrum of the six labs) and its favicons
+    for asset in ('./brand/levilabs_favicon.ico', './brand/levilabs_favicon.svg'):
         assert asset in page
+    # the logo is drawn inline: |levisim>, which becomes |levilabs> on hover (sim lifted away, labs lowered in)
+    assert page.count('class="lg-logo on-') == 2 and "logo.classList.add('play')" in page
+    assert '.play #lgd .lg-out {' in page and '.play #lgd .lg-in {' in page
 
 
 def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():

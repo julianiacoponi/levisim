@@ -26,7 +26,8 @@ export const ROBOT_GUIDES = {
     tagline: 'alignment rover, laser goggles always on',
     bio: 'Tracked alignment rover in a lab coat. Never takes her goggles off, not even for photographs.',
     bench: { pos: [0.43, 10.03, 22.31], target: [0.50, 1.75, -0.95] },
-    spots: [{ x: -3.5, z: 4.75, yaw: 0.4, scale: 0.7 }, { x: -4.5, z: 4.5, yaw: 0, scale: 0.7 }],   // the front of the table, where she lands in plain view
+    // on the right of the table, a size up from the front-of-table places (which are fallbacks)
+    spots: [{ x: 7.5, z: 1.5, yaw: -0.2, scale: 0.84 }, { x: -3.5, z: 4.75, yaw: 0.4, scale: 0.7 }, { x: -4.5, z: 4.5, yaw: 0, scale: 0.7 }],
     entrance: 'parachute',
     hello: 'Freida here: Free-space Freida, the postdocs call me. Sorry about the rotors and the parachute; I believe in belt and braces.',
     action: {
@@ -111,8 +112,8 @@ export const ROBOT_GUIDES = {
     tagline: 'alignment crane, kinematic gripper, very steady hands',
     bio: 'Gantry crane with a kinematic gripper. Ali is short for alignment, and he will tell you so.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    // at 0.9 scale Ali stands about as tall as the beamsplitter cube on its post (2.33 to its top)
-    spots: [{ x: -6.5, z: 3.25, yaw: 1.571, scale: 0.9 }, { x: -6.5, z: 3.75, yaw: 1.27, scale: 0.9 }],
+    // at 1.17 scale Ali stands a head taller than the beamsplitter cube on its post (2.33 to its top)
+    spots: [{ x: -6.5, z: 3.25, yaw: 1.571, scale: 1.17 }, { x: -6.5, z: 3, yaw: 1.571, scale: 1.17 }, { x: -6.5, z: 3.75, yaw: 1.27, scale: 0.9 }],
     entrance: 'crane',
     hello: 'Good afternoon! Ali, alignment crane: Ali for short, alignment for long. I came in over the ceiling; it’s where cranes go for a bit of peace.',
     action: {
@@ -190,7 +191,7 @@ export const ROBOT_GUIDES = {
     tagline: 'a linear Paul trap on legs: four golden rods and a particle of his own',
     bio: 'A linear Paul trap on legs. Four golden rods, a ring electrode for a belt, and a particle he never lets go of.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 5, z: 1, yaw: -0.716, scale: 1.3 }, { x: 5.5, z: 0, yaw: -0.727, scale: 1.15 }, { x: 5, z: 1.25, yaw: 0.078, scale: 1 }],
+    spots: [{ x: 6, z: 1.75, yaw: -0.716, scale: 1.6 }, { x: 6.25, z: 1, yaw: -0.716, scale: 1.6 }, { x: 5, z: 1, yaw: -0.716, scale: 1.3 }, { x: 5.5, z: 0, yaw: -0.727, scale: 1.15 }],
     entrance: 'jiggle',
     hello: 'Quentin, at your service: Q to my friends, like the Mathieu parameter, which is no coincidence. Sorry about the jiggly landing; micromotion runs in the family.',
     action: {
@@ -268,7 +269,7 @@ export const ROBOT_GUIDES = {
     tagline: 'a walking horseshoe magnet: north arm red, south arm blue, compass for an eye',
     bio: 'A horseshoe magnet on six optical-post legs, with a diamagnetic bead floating between his pole pieces and a compass for an eye.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 5, z: 0.75, yaw: 0.089, scale: 0.9 }, { x: 5.5, z: -0.5, yaw: -0.317, scale: 0.9 }, { x: 5, z: 1, yaw: 0.084, scale: 0.85 }],
+    spots: [{ x: 6, z: 1, yaw: 0.089, scale: 1.17 }, { x: 6, z: 1.25, yaw: 0.089, scale: 1.17 }, { x: 5, z: 0.75, yaw: 0.089, scale: 0.9 }, { x: 5.5, z: -0.5, yaw: -0.317, scale: 0.9 }],
     entrance: 'maglev',
     hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over on my own field lines: no rotors, no wheels, just a little diamagnetism and a lot of confidence.',
     action: {
@@ -353,7 +354,7 @@ export const ROBOT_GUIDES = {
     tagline: 'the sideband twins: Anti (red, cools) and Stokes (blue, squeezes)',
     bio: 'Anti (frosty, calm, low energy) cools; Stokes (on fire, melting, high energy) squeezes: one body, two heads, and a chest bar that shows how entangled they are getting.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 5, z: 1, yaw: 0.3, scale: 1.2 }, { x: 5, z: 0.5, yaw: 0.3, scale: 1.2 }, { x: 5, z: 2.25, yaw: -0.745, scale: 1 }],
+    spots: [{ x: 6.25, z: 1, yaw: 0.3, scale: 1.56 }, { x: 6.25, z: 0.75, yaw: 0.3, scale: 1.56 }, { x: 5, z: 1, yaw: 0.3, scale: 1.2 }, { x: 5, z: 0.5, yaw: 0.3, scale: 1.2 }],
     entrance: 'apparate',
     hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We tunnelled in!” Anti: “We used the door. He just likes saying that.” Stokes: “And yes: the red one is the cold one, and the blue one is the hot one.” Anti: “Everyone finds that confusing. Blame the spectroscopists.”',
     action: {
@@ -437,7 +438,7 @@ export const ROBOT_GUIDES = {
     tagline: 'night owl on a post: bottle-beam eyes, SLM wings',
     bio: 'Night owl on an optical post, with bottle-beam eyes and SLM wings. Does her best work in the dark.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: -5, z: 4.5, yaw: 0.8, scale: 1.15 }, { x: -5, z: 4, yaw: 0.8, scale: 1 }, { x: 5.25, z: 2, yaw: -0.755, scale: 1 }],
+    spots: [{ x: -6.5, z: 4.5, yaw: 1.1, scale: 1.438 }, { x: -5, z: 4.5, yaw: 0.8, scale: 1.15 }, { x: -5, z: 4, yaw: 0.8, scale: 1 }],
     entrance: 'swoop',
     hello: 'Hoo’s there? Only me: Nyx, night owl. I swooped in from the dark at the back of the room, and the lab keeps a perch for me under the table. Very discreet. Very owl.',
     action: {

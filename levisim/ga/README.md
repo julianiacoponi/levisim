@@ -1,5 +1,12 @@
 # levisim.ga: levisim's fields in geometric algebra
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../docs/_static/brand/idents/ga_ident_dark.gif">
+    <img src="../../docs/_static/brand/idents/ga_ident_light.gif" width="320" alt="The levisim logo becomes the g wedge a logo: the letters of levisim are lifted away on red laser beams, the v turns half round into an orange wedge with a pearl at its apex, and an italic g and a drop in on either side of it, inside a ket">
+  </picture>
+</p>
+
 `levisim.ga` restates eleven pieces of levisim's physics with
 [numga](https://github.com/EelcoHoogendoorn/numga) (geometric algebra with extensors on NumPy; gallery at
 [numga.org](https://numga.org/)), in the oriented style of numga's own articles and examples, and
