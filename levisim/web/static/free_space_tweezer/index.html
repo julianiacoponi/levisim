@@ -27,7 +27,7 @@
         <span class="brand-dot"></span>
         <div>
           <div class="brand-title">levisim · Free-Space Tweezer</div>
-          <div class="brand-sub">Trap · SpectralDensityTheory · PRR 6</div>
+          <div class="brand-sub">Trap · SpectralDensityTheory · Gosling 2024</div>
         </div>
       </div>
       <a class="pill-link" href="../">Labs</a>
@@ -55,7 +55,7 @@
       <button id="btn-popout" class="pill-btn">Pop Out Tab</button>
       <button id="btn-schematic" class="pill-btn">Schematic</button>
       <button id="btn-light-mode" class="pill-btn">Mode: Dark</button>
-      <span id="engine-badge" class="engine-badge">60 FPS JS</span>
+      <span id="engine-badge" class="engine-badge" title="Where the physics is computed. In browser: the lab's JavaScript port of levisim recomputes the spectra on every change of a control. Python levisim + browser: a local levisim server (python -m levisim.web.server) also computes them, and its results replace the browser's when they arrive. It is not a frame rate.">Physics: in browser</span>
       <button id="btn-drawer" class="pill-btn active">Controls</button>
     </div>
   </header>
@@ -113,7 +113,7 @@
       </div>
 
       <div class="section">
-        <div class="section-title">Feedback &amp; Directed Force (PRR 6)</div>
+        <div class="section-title">Feedback &amp; Directed Force (Gosling 2024)</div>
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Cold Damping &Gamma;<sub>fb,x</sub></span><span id="val-gfbx" class="ctrl-val">2.10 kHz</span></div>
           <input id="sl-gfbx" type="range" min="0" max="15" step="0.05" value="2.1" />
@@ -140,10 +140,15 @@
         </label>
       </div>
 
-      <div class="section">
+      <div class="section trace-box" id="trace-box">
         <div class="section-title">
-          <span>Record Time Trace &amp; Periodogram</span>
-          <span id="rec-status" style="font-size:10px;color:var(--emerald)">Ready</span>
+          <span>Time Trace</span>
+          <span id="trace-mode" class="trace-mode" data-mode="live">● Live</span>
+        </div>
+        <p class="trace-help">The time-trace plot runs live. Pause it to look closely; record a trace and the plot fills with the recording, then stays frozen on it until you go back to the live trace.</p>
+        <div class="ctrl trace-row">
+          <button id="btn-trace-pause" class="pill-btn" type="button">❚❚ Pause</button>
+          <button id="btn-trace-live" class="pill-btn active" type="button" hidden title="Leave the recorded trace and let the live trace run again">▶ Resume live trace</button>
         </div>
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Record Duration T</span><span id="val-rec-dur" class="ctrl-val">0.10 s</span></div>
@@ -155,10 +160,18 @@
             <option value="1000000" selected>f_s = 1.0 MHz</option>
             <option value="2000000">f_s = 2.0 MHz</option>
           </select>
-          <button id="btn-record-trace" class="pill-btn active" style="flex:1;justify-content:center">Record Trace</button>
+          <button id="btn-record-trace" class="pill-btn active" style="flex:1;justify-content:center">● Record Trace</button>
+          <button id="btn-stop-trace" class="pill-btn" style="justify-content:center" disabled title="Stop the recording here and estimate the spectra from what was recorded">■ Stop</button>
         </div>
+        <progress id="trace-progress" class="trace-progress" max="1" value="0" hidden></progress>
+        <div class="trace-status-row"><span id="rec-status" style="font-size:calc(10px * var(--ui-text, 1));color:var(--emerald)">Ready</span></div>
+      </div>
 
-        <div id="periodogram-box" style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);">
+      <div class="section">
+        <div class="section-title">
+          <span>Periodogram of the Recorded Trace</span>
+        </div>
+        <div id="periodogram-box">
           <div class="ctrl">
             <div class="ctrl-head"><span class="ctrl-label">Segments (K)</span><span id="val-sde-segs" class="ctrl-val">16</span></div>
             <input id="sl-sde-segs" type="range" min="1" max="64" step="1" value="16" />
@@ -217,7 +230,7 @@
   <!-- 2D Pop-Out Spectrum Analyzer Dock -->
   <div id="schematic-popout" class="popout-overlay">
     <div class="popout-bar">
-      <span>OPTICAL BENCH SCHEMATIC · Free-Space Tweezer (PRR 6)</span>
+      <span>OPTICAL BENCH SCHEMATIC · Free-Space Tweezer (Gosling 2024)</span>
       <button id="btn-close-schematic" class="pill-btn">Close</button>
     </div>
     <canvas id="schematic-canvas" class="popout-canvas" width="1024" height="640"></canvas>
@@ -228,7 +241,7 @@
   <div class="hint-bar">
     <span><strong>Drag bench optics:</strong> Laser power · &lambda;/2 waveplate · 4-electrode &psi; ring · Vacuum gauge · Feedback box</span>
     <span>|</span>
-    <span><strong>Click a monitor tab</strong> to switch plots · <strong>click the table schematic</strong> to enlarge</span>
+    <span><strong>Click the monitor</strong> to open the plots in a window · <strong>click the table schematic</strong> to enlarge</span>
   </div>
 
   <script type="module" src="./app.js"></script>

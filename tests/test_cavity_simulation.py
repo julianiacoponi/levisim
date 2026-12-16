@@ -461,7 +461,7 @@ def test_averaged_psd_is_the_ensemble_spectral_density_estimate(m1x2, window, on
 
 def test_ensemble_estimate_of_a_cavity_simulation_averages_its_trajectories(m1x2):
     sim = m1x2.simulate(num_samples=2**12, seed=3, num_trajectories=4)
-    every = SpectralDensityEstimate(sim, ('homodyne', 'x1'), num_segments=4, window='hann', ensemble=True)
+    every = SpectralDensityEstimate(sim, ('homodyne', 'x1'), num_segments=4, window='hann', ensemble=True, keep_segments=True)
     singles = [SpectralDensityEstimate(sim.trajectory(k), ('homodyne', 'x1'), num_segments=4, window='hann')
                for k in range(4)]
     np.testing.assert_allclose(every.values, np.mean([s.values for s in singles], axis=0), rtol=1e-12,

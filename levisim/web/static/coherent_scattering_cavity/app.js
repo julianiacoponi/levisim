@@ -10,6 +10,7 @@ import {
 import { CoherentScatteringCavityScene } from './cavity_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
+import { publishLab } from '../shared/lab_handle.js';
 
 const PRESETS = {
   quickstart_2x2: {
@@ -29,7 +30,7 @@ const PRESETS = {
     },
   },
   prr5_node: {
-    label: 'PRR 5 Node (Φ=0.5π)',
+    label: 'Pontin 2023 Node (Φ=0.5π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.5, phi2_deg: 0,
@@ -37,7 +38,7 @@ const PRESETS = {
     },
   },
   prr5_cancel: {
-    label: 'PRR 5 Cancel (Φ=0.248π)',
+    label: 'Pontin 2023 Cancel (Φ=0.248π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.248, phi2_deg: 0,
@@ -45,7 +46,7 @@ const PRESETS = {
     },
   },
   prr5_anti: {
-    label: 'PRR 5 Off-Node (Φ=0.15π)',
+    label: 'Pontin 2023 Off-Node (Φ=0.15π)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, delta_kHz: -450, phi_sw_pi: 0.15, phi2_deg: 0,
@@ -53,7 +54,7 @@ const PRESETS = {
     },
   },
   prr8_4p: {
-    label: 'PRR 8 · 4-Bead Comb',
+    label: 'Iacoponi 2026 · 4-Bead Comb',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'comb', num_traps: 4, delta_kHz: -450, phi2_deg: 0,
@@ -62,7 +63,7 @@ const PRESETS = {
     },
   },
   prr8_8p: {
-    label: 'PRR 8 · 8-Bead Comb',
+    label: 'Iacoponi 2026 · 8-Bead Comb',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'comb', num_traps: 8, delta_kHz: -450, phi2_deg: 0,
@@ -129,15 +130,15 @@ function renderPerTweezerControls() {
     const phiVal = state.params.phi_deg_list[i];
     const thVal = state.params.theta_deg_list[i];
     row.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:10.5px;margin-bottom:4px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;font-family:var(--mono);font-size:calc(10.5px * var(--ui-text, 1));margin-bottom:4px;">
         <span style="color:var(--text-strong);font-weight:700;">Tweezer ${i + 1}</span>
         <span style="color:var(--accent);" id="pt-lbl-${i}">φ=${phiVal.toFixed(0)}° · θ=${thVal.toFixed(0)}°</span>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;align-items:center;">
-        <label style="font-size:10px;color:var(--muted);">φ<sub>${i + 1}</sub>
+        <label style="font-size:calc(10px * var(--ui-text, 1));color:var(--muted);">φ<sub>${i + 1}</sub>
           <input type="range" min="0" max="360" step="1" value="${phiVal}" data-pt-phi="${i}" style="width:100%;height:4px;accent-color:var(--accent);" />
         </label>
-        <label style="font-size:10px;color:var(--muted);">θ<sub>${i + 1}</sub>
+        <label style="font-size:calc(10px * var(--ui-text, 1));color:var(--muted);">θ<sub>${i + 1}</sub>
           <input type="range" min="5" max="85" step="1" value="${thVal}" data-pt-theta="${i}" style="width:100%;height:4px;accent-color:var(--emerald);" />
         </label>
       </div>
@@ -371,7 +372,7 @@ async function detectPythonBackend() {
       if (info.ok && Array.isArray(info.labs) && info.labs.includes('coherent_scattering_cavity')) {
         state.backendAvailable = true;
         state.usePythonBackend = true;
-        badge.textContent = 'Python levisim + 60 FPS JS';
+        badge.textContent = 'Physics: Python levisim + browser';
         badge.classList.add('python');
         recomputeAndRender();
       }
@@ -408,8 +409,13 @@ function initUI() {
       recomputeAndRender();
     },
     onOpenSchematic: () => { if (sharedChrome) sharedChrome.openSchematic(true); },
+    // the angles at the first trap go back to shown for one trap, hidden for more, when N changes
+    onModeVectorsDefault: (shown) => { const box = document.getElementById('chk-mode-vec'); if (box) box.checked = shown; },
   });
   const sharedChrome = initSharedLabChrome(sceneApp);
+  // Go to ▸ Above the first trap: looking down through the top porthole on the angles at its focus
+  window.levisimPlaces = (window.levisimPlaces || []).filter(pl => pl.id !== 'trap-top');
+  window.levisimPlaces.push({ id: 'trap-top', label: 'Above the first trap', order: 12, run: () => sceneApp.flyToTrapTop() });
   workspace = new PlotWorkspace({
     labKey: 'coherent_scattering_cavity',
     monitor: sceneApp.monitor,
@@ -473,6 +479,7 @@ function initUI() {
   Object.entries(PRESETS).forEach(([key, preset]) => {
     const btn = document.createElement('button');
     btn.className = 'preset-btn' + (key === state.activePreset ? ' active' : '');
+    btn.dataset.preset = key;
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
@@ -505,7 +512,10 @@ function initUI() {
     btn.addEventListener('click', () => {
       document.querySelectorAll('[data-cam]').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
-      sceneApp.flyToBookmark(btn.dataset.cam);
+      // with one particle, the cavity focus is seen from straight above (through the top porthole),
+      // where the mode angles in the plane of the trap are seen true (Pontin 2023)
+      if (btn.dataset.cam === 'focus' && state.params.num_traps === 1) sceneApp.flyToTrapTop();
+      else sceneApp.flyToBookmark(btn.dataset.cam);
     });
   });
 
@@ -527,6 +537,10 @@ function initUI() {
   });
 
   window.__LEVISIM_CAVITY__ = { state, workspace, sceneApp, recomputeAndRender };
+  publishLab({
+    key: 'coherent_scattering_cavity', state, workspace, sceneApp, recomputeAndRender, syncSlidersFromState,
+    compute: computeCavitySpectraJS,
+  });
 
   ensurePerTweezerArrays();
   renderPerTweezerControls();

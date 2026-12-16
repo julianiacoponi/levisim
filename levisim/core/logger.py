@@ -1,93 +1,65 @@
 """
-levisim's loguru logger, and where its records go
+levisim's loguru logger and opt-in logging configuration
 
-Three sinks are set up when levisim is imported:
+Importing `levisim` (or `levisim.core.logger`) is intentionally polite:
+- It never calls ``logger.remove(0)`` on the process-global loguru logger, so a host application's
+  existing loguru sinks are left completely untouched.
+- It never creates ``~/.levisim/logs/levisim.jsonl`` on import.
 
-console (stderr)
-    WARNING and above by default, so notebooks and scripts show only problems. Set the level with
-    the environment variable LEVISIM_LOG_LEVEL (e.g. ``INFO``, ``DEBUG``, ``TRACE``, or ``OFF``)
-    before importing levisim, or at any time with :func:`set_console_level`. LEVISIM_LOG_TO_CONSOLE=1
-    is the old switch for the same thing and still means LEVISIM_LOG_LEVEL=TRACE.
-file
-    DEBUG and above, one JSON object per line, rotated at 10 MB with the 5 newest rotated files kept,
-    at ``$LEVISIM_LOG_DIR/levisim.jsonl`` (default ``~/.levisim/logs/levisim.jsonl``). Set
-    LEVISIM_LOG_FILE=0 to switch it off. If the directory cannot be written, there is simply no
-    file sink. :func:`current_log_file` gives the path in use.
-Elasticsearch
-    TRACE and above, to the ``loguru-logs`` index at LEVISIM_ELASTICSEARCH_URL (default
-    http://localhost:9200), only when the optional ``elasticsearch`` package is installed. The first
-    failed delivery disables it with one notice on stderr. ``levisim-logs`` (levisim.core.elk) runs
-    Elasticsearch and Kibana locally and loads the log file into them, so nothing is lost while
-    they are down.
-
-The level meanings levisim's own messages follow are in docs/utilities/logging.md.
+To configure console and/or file logging explicitly, call :func:`configure_logging` (or
+:func:`set_console_level`), or set ``LEVISIM_LOG_LEVEL`` (e.g. ``INFO``, ``DEBUG``, ``WARNING``,
+``OFF``) / ``LEVISIM_LOG_FILE=1`` in the environment before import.
 """
-import hashlib
+
 import json
 import os
 import sys
-import threading
 import traceback
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
-
-# NOTE: Elasticsearch is an optional convenience for shipping logs to a local ELK stack.
-# `levisim` is a physics library and must stay importable without it, so this import is
-# guarded and every use of the client below is conditional on it having succeeded.
-try:
-    from elasticsearch import Elasticsearch
-except ImportError:
-    Elasticsearch = None
 
 
 __all__ = [
     'logger',
-    'elastic_search_client',
-    'elastic_search_index',
+    'configure_logging',
     'set_console_level',
     'current_log_file',
+    'default_log_dir',
+    'log_record_to_dict',
+    'log_record_to_json',
 ]
 
 
 DEFAULT_CONSOLE_LEVEL = 'WARNING'
 FILE_LEVEL = 'DEBUG'
-ELASTICSEARCH_LEVEL = 'TRACE'
 LOG_FILE_NAME = 'levisim.jsonl'
 LOG_FILE_ROTATION = '10 MB'
 LOG_FILE_RETENTION = 5  # rotated files kept, besides the live one
 
-# override with LEVISIM_ELASTICSEARCH_URL to point at a non-default ELK stack
-ELASTICSEARCH_URL = os.environ.get('LEVISIM_ELASTICSEARCH_URL', 'http://localhost:9200')
-
-elastic_search_index = 'loguru-logs'
-elastic_search_client = Elasticsearch(ELASTICSEARCH_URL) if Elasticsearch is not None else None
-
-# tracks whether the Elasticsearch sink is still worth attempting - see send_to_elasticsearch
-_elasticsearch_reachable = elastic_search_client is not None
-
 # loguru handler ids of the sinks this module added, so they can be replaced without touching
 # any sink a user added themselves
-_handler_ids = {'console': None, 'file': None, 'elasticsearch': None}
-_console_level = None
-_log_file = None
+_handler_ids: dict[str, int | None] = {'console': None, 'file': None}
+_console_level: str | int | None = None
+_log_file: Path | None = None
 
 _FALSE_STRINGS = {'', '0', 'false', 'no', 'off'}
 _OFF_LEVELS = {'OFF', 'NONE'}
 
 
 # ------------------------------------------------------------------------------------------------
-# one flat JSON object per record, shared by the file and Elasticsearch sinks
+# flat JSON record formatting for opt-in structured logging
 # ------------------------------------------------------------------------------------------------
-def log_record_to_dict(record):
+def log_record_to_dict(record: dict[str, Any]) -> dict[str, Any]:
     """
-    Flattens a loguru record into the JSON-serialisable document levisim writes and indexes
+    Flattens a loguru record into a JSON-serialisable dict.
 
     Keys: timestamp (ISO 8601 with UTC offset), level, level_no, message, name (the logging
     module's dotted path), module, function, line, file, process, thread, plus ``extra`` (anything
     bound with ``logger.bind``) and ``exception`` (the formatted traceback) when present.
     """
-    document = {
+    document: dict[str, Any] = {
         'timestamp': record['time'].isoformat(),
         'level': record['level'].name,
         'level_no': record['level'].no,
@@ -111,73 +83,24 @@ def log_record_to_dict(record):
     return document
 
 
-def log_record_to_json(record):
-    """The record as one line of JSON (no newline), deterministic for a given record"""
+def log_record_to_json(record: dict[str, Any]) -> str:
+    """The record as one line of JSON (no newline), deterministic for a given record."""
     return json.dumps(
         log_record_to_dict(record), ensure_ascii=False, sort_keys=True, default=str,
         separators=(',', ':'),
     )
 
 
-def log_line_id(line):
-    """
-    The Elasticsearch document id of one JSON log line: its SHA-1
-
-    The live Elasticsearch sink and ``levisim-logs ingest`` both use it, so a record that reached
-    Elasticsearch live and is later ingested again from the file is stored once.
-    """
-    return hashlib.sha1(line.rstrip('\r\n').encode('utf-8')).hexdigest()
-
-
-def _json_line_format(record):
-    # loguru formats the string this returns with the record, so the JSON (full of braces) goes
-    # in through `extra` rather than into the template itself
+def _json_line_format(record: dict[str, Any]) -> str:
     record['extra']['_levisim_json'] = log_record_to_json(record)
     return '{extra[_levisim_json]}\n'
 
 
 # ------------------------------------------------------------------------------------------------
-# Elasticsearch sink
-# ------------------------------------------------------------------------------------------------
-def send_to_elasticsearch(message):
-    """
-    Sends one log record to the Elasticsearch client, as the same document the log file holds
-
-    Silently stops attempting delivery after the first connection failure, so that an
-    unreachable ELK stack produces one notice rather than a traceback per log call.
-    """
-    global _elasticsearch_reachable
-    if not _elasticsearch_reachable:
-        return
-
-    line = log_record_to_json(message.record)
-    try:
-        elastic_search_client.index(
-            index=elastic_search_index, id=log_line_id(line), document=json.loads(line),
-        )
-    except Exception as exception:
-        _elasticsearch_reachable = False
-        # remove the handler from a helper thread: removing it from inside its own sink would
-        # wait on the lock this call holds. Once it is gone, loguru's minimum level rises back
-        # to the other sinks' levels and TRACE records are no longer built at all
-        threading.Thread(target=_remove_handler, args=('elasticsearch',), daemon=True).start()
-        kept = (
-            f'\n  Logs are still written to {_log_file};' if _log_file is not None else '\n '
-        )
-        print(
-            f'levisim: Elasticsearch at {ELASTICSEARCH_URL} is unreachable'
-            f' ({type(exception).__name__}), so the Elasticsearch log sink is now disabled.'
-            f'{kept} start Elasticsearch with `levisim-logs up` (or `docker compose up -d`)'
-            f' and `levisim-logs ingest` loads the log file into it.',
-            file=sys.stderr,
-        )
-
-
-# ------------------------------------------------------------------------------------------------
 # configuration
 # ------------------------------------------------------------------------------------------------
-def _normalise_level(level):
-    """An upper-case loguru level name or int, or None for 'off'; ValueError if unknown"""
+def _normalise_level(level: str | int | None) -> str | int | None:
+    """An upper-case loguru level name or int, or None for 'off'; ValueError if unknown."""
     if level is None:
         return None
     if isinstance(level, str):
@@ -196,7 +119,7 @@ def _normalise_level(level):
     return level
 
 
-def _console_level_from(environ):
+def _console_level_from(environ: dict[str, str] | os._Environ[str]) -> str:
     level = environ.get('LEVISIM_LOG_LEVEL', '').strip()
     if level:
         return level
@@ -205,15 +128,15 @@ def _console_level_from(environ):
     return DEFAULT_CONSOLE_LEVEL
 
 
-def default_log_dir(environ=None):
-    """$LEVISIM_LOG_DIR, or ~/.levisim/logs"""
+def default_log_dir(environ: dict[str, str] | os._Environ[str] | None = None) -> Path:
+    """$LEVISIM_LOG_DIR, or ~/.levisim/logs."""
     environ = os.environ if environ is None else environ
     if environ.get('LEVISIM_LOG_DIR'):
         return Path(environ['LEVISIM_LOG_DIR']).expanduser()
     return Path.home() / '.levisim' / 'logs'
 
 
-def _remove_handler(name):
+def _remove_handler(name: str) -> None:
     handler_id = _handler_ids[name]
     _handler_ids[name] = None
     if handler_id is not None:
@@ -223,41 +146,41 @@ def _remove_handler(name):
             pass
 
 
-def set_console_level(level):
+def set_console_level(level: str | int | None, *, json: bool = False) -> str | int | None:
     """
-    Sets the level of levisim's console (stderr) log sink, at any time
+    Sets the level of levisim's console (stderr) log sink at any time.
 
     Args:
         level: a loguru level name (case-insensitive: 'TRACE', 'DEBUG', 'INFO', 'SUCCESS',
-            'WARNING', 'ERROR', 'CRITICAL'), an int severity, or None / 'OFF' for no console output
+            'WARNING', 'ERROR', 'CRITICAL'), an int severity, or None / 'OFF' for no console output.
+        json: if True, emit one JSON object per line to stderr instead of human-readable text.
 
     Returns:
-        the level now in use (None when off)
+        The level now in use (None when off).
 
     Raises:
-        ValueError: for a level loguru does not know (the console sink is left unchanged)
-
-    The default is WARNING, or LEVISIM_LOG_LEVEL when that is set. The file and Elasticsearch sinks
-    are unaffected.
+        ValueError: for a level loguru does not know (the console sink is left unchanged).
     """
     global _console_level
-    level = _normalise_level(level)
+    normalised = _normalise_level(level)
     _remove_handler('console')
-    if level is not None:
-        # sys.stderr is looked up now rather than at import, so a notebook or test that has
-        # replaced it gets the messages
-        _handler_ids['console'] = logger.add(sys.stderr, level=level)
-    _console_level = level
-    return level
+    if normalised is not None:
+        logger.enable('levisim')
+        kwargs: dict[str, Any] = {'level': normalised}
+        if json:
+            kwargs['format'] = _json_line_format
+        _handler_ids['console'] = logger.add(sys.stderr, **kwargs)
+    _console_level = normalised
+    return normalised
 
 
-def current_log_file():
-    """The path of the JSON-lines log file being written, or None if there is no file sink"""
+def current_log_file() -> Path | None:
+    """The path of the log file being written, or None if there is no file sink."""
     return _log_file
 
 
-def _is_writable_log_path(path):
-    """True if `path` (or its nearest existing ancestor directory) is writable without creating files"""
+def _is_writable_log_path(path: str | Path) -> bool:
+    """True if `path` (or its nearest existing ancestor directory) is writable without creating files."""
     path = Path(path)
     if path.exists():
         return path.is_file() and os.access(path, os.W_OK)
@@ -270,71 +193,157 @@ def _is_writable_log_path(path):
     return ancestor.is_dir() and os.access(ancestor, os.W_OK | os.X_OK)
 
 
-def _add_file_sink(path, level=FILE_LEVEL, rotation=LOG_FILE_ROTATION, retention=LOG_FILE_RETENTION):
-    """Adds the JSON-lines file sink at `path` (opened lazily on first record); returns handler id or None"""
+def _add_file_sink(
+    path: str | Path,
+    level: str | int = FILE_LEVEL,
+    rotation: str | None = LOG_FILE_ROTATION,
+    retention: int | str | None = LOG_FILE_RETENTION,
+    *,
+    json: bool = True,
+) -> int | None:
+    """Adds a file sink at `path` (opened lazily on first record); returns handler id or None."""
     try:
         path = Path(path)
         if not _is_writable_log_path(path):
             return None
-        return logger.add(
-            str(path), level=level, format=_json_line_format, rotation=rotation,
-            retention=retention, encoding='utf-8', delay=True,
-        )
+        kwargs: dict[str, Any] = {
+            'level': level,
+            'rotation': rotation,
+            'retention': retention,
+            'encoding': 'utf-8',
+            'delay': True,
+        }
+        if json:
+            kwargs['format'] = _json_line_format
+        return logger.add(str(path), **kwargs)
     except Exception:  # unwritable directory, read-only home, odd path: no file sink, no noise
         return None
 
 
-def _configure(environ=None):
+def configure_logging(
+    level: str | int | None = DEFAULT_CONSOLE_LEVEL,
+    file: bool | str | Path | None = None,
+    *,
+    json: bool = False,
+    file_level: str | int = FILE_LEVEL,
+    rotation: str | None = LOG_FILE_ROTATION,
+    retention: int | str | None = LOG_FILE_RETENTION,
+    remove_default: bool = True,
+) -> dict[str, Any]:
     """
-    (Re)builds levisim's three sinks from the environment variables described in the module docstring
+    Opt-in logging configuration for levisim.
 
-    Called once at import. Sinks a user added to the shared loguru logger are left alone.
+    Args:
+        level: Console (stderr) log level ('TRACE', 'DEBUG', 'INFO', 'WARNING', 'ERROR',
+            'CRITICAL', int severity, or None / 'OFF' to disable console logging).
+        file: Optional file sink. Pass ``True`` to log to ``$LEVISIM_LOG_DIR/levisim.jsonl``
+            (default ``~/.levisim/logs/levisim.jsonl``), a path string / :class:`pathlib.Path` to
+            write to that file, or ``None`` / ``False`` (default) for no file sink.
+        json: If True, format console output (and file output) as structured JSON lines. When
+            ``file`` ends with ``.jsonl`` (including ``file=True``), file output uses JSON lines
+            even when ``json=False``.
+        file_level: Minimum severity written to the file sink (default ``'DEBUG'``).
+        rotation: Loguru rotation policy for the file sink (default ``'10 MB'``).
+        retention: Loguru retention policy for rotated files (default ``5``).
+        remove_default: If True (default), remove loguru's built-in default stderr handler (id 0)
+            so console messages are not printed twice.
+
+    Returns:
+        Dict with keys ``'level'`` and ``'file'`` describing the active configuration.
     """
-    global _console_level, _log_file
-    environ = os.environ if environ is None else environ
+    global _log_file
+    if remove_default:
+        try:
+            logger.remove(0)
+        except ValueError:
+            pass
 
-    # loguru's own default stderr sink (id 0) would print everything at DEBUG
-    try:
-        logger.remove(0)
-    except ValueError:
-        pass
+    active_level = set_console_level(level, json=json)
 
-    # console
-    level = _console_level_from(environ)
-    try:
-        set_console_level(level)
-    except (ValueError, TypeError):
-        print(
-            f'levisim: LEVISIM_LOG_LEVEL={level!r} is not a log level;'
-            f' using {DEFAULT_CONSOLE_LEVEL} for the console.',
-            file=sys.stderr,
-        )
-        set_console_level(DEFAULT_CONSOLE_LEVEL)
-
-    # file
     _remove_handler('file')
     _log_file = None
-    if environ.get('LEVISIM_LOG_FILE', '1').strip().lower() not in _FALSE_STRINGS:
+    if file is not None and file is not False:
+        if file is True:
+            try:
+                path: Path | None = default_log_dir() / LOG_FILE_NAME
+            except Exception:
+                path = None
+        else:
+            path = Path(file).expanduser()
+        if path is not None:
+            use_json_file = json or path.suffix == '.jsonl'
+            norm_file_level = _normalise_level(file_level)
+            if norm_file_level is not None:
+                logger.enable('levisim')
+                _handler_ids['file'] = _add_file_sink(
+                    path,
+                    level=norm_file_level,
+                    rotation=rotation,
+                    retention=retention,
+                    json=use_json_file,
+                )
+                if _handler_ids['file'] is not None:
+                    _log_file = path
+
+    return {'level': active_level, 'file': _log_file}
+
+
+def _configure(environ: dict[str, str] | os._Environ[str] | None = None) -> None:
+    """
+    (Re)builds levisim's sinks from environment variables (``LEVISIM_LOG_LEVEL``,
+    ``LEVISIM_LOG_TO_CONSOLE``, ``LEVISIM_LOG_FILE``, ``LEVISIM_LOG_DIR``).
+
+    Unlike earlier versions, bare import does NOT remove loguru's default sink 0 or open a file
+    sink unless the user explicitly opted in via environment variables or :func:`configure_logging`;
+    instead it calls ``logger.disable('levisim')`` (Loguru's library convention) so host apps are
+    never hijacked and notebooks stay quiet.
+    """
+    global _log_file
+    environ = os.environ if environ is None else environ
+
+    has_console_env = bool(environ.get('LEVISIM_LOG_LEVEL', '').strip()) or (
+        environ.get('LEVISIM_LOG_TO_CONSOLE', '').strip().lower() not in _FALSE_STRINGS
+    )
+    has_file_env = environ.get('LEVISIM_LOG_FILE', '').strip().lower() not in _FALSE_STRINGS
+
+    if not has_console_env and not has_file_env:
+        # Polite library default on import: leave handler 0 alone, do not create ~/.levisim/logs/,
+        # and silence levisim's own records until the user opts in via configure_logging() or env.
+        _remove_handler('console')
+        _remove_handler('file')
+        _log_file = None
+        logger.disable('levisim')
+        return
+
+    logger.enable('levisim')
+    if has_console_env:
         try:
-            path = default_log_dir(environ) / LOG_FILE_NAME
-        except Exception:  # no home directory to be found
+            logger.remove(0)
+        except ValueError:
+            pass
+        level = _console_level_from(environ)
+        try:
+            set_console_level(level)
+        except (ValueError, TypeError):
+            print(
+                f'levisim: LEVISIM_LOG_LEVEL={level!r} is not a log level;'
+                f' using {DEFAULT_CONSOLE_LEVEL} for the console.',
+                file=sys.stderr,
+            )
+            set_console_level(DEFAULT_CONSOLE_LEVEL)
+
+    _remove_handler('file')
+    _log_file = None
+    if has_file_env:
+        try:
+            path: Path | None = default_log_dir(environ) / LOG_FILE_NAME
+        except Exception:
             path = None
         if path is not None:
-            _handler_ids['file'] = _add_file_sink(path)
+            _handler_ids['file'] = _add_file_sink(path, json=True)
             if _handler_ids['file'] is not None:
                 _log_file = path
 
-    # Elasticsearch (opt-in via LEVISIM_ELASTICSEARCH_URL or LEVISIM_ELASTICSEARCH=1 so bare import
-    # never probes the network)
-    _remove_handler('elasticsearch')
-    es_opted_in = (
-        bool(environ.get('LEVISIM_ELASTICSEARCH_URL', '').strip())
-        or environ.get('LEVISIM_ELASTICSEARCH', '').strip().lower() not in _FALSE_STRINGS
-    )
-    if elastic_search_client is not None and es_opted_in:
-        _handler_ids['elasticsearch'] = logger.add(send_to_elasticsearch, level=ELASTICSEARCH_LEVEL)
 
-
-# NOTE: nothing is logged here at import. A record at import would reach the Elasticsearch sink,
-# whose first failed delivery prints a notice, on every `import levisim` without a running stack.
+# Only configure sinks at import time when the user explicitly opted in via LEVISIM_LOG_* env vars.
 _configure()

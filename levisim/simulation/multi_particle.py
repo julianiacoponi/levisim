@@ -52,6 +52,12 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
     Traces are labelled like MultiTrap's dimensions: 'x1', 'y1', 'z1', 'x2', ... (self.traces).
     """
 
+    def __init__(self, **kwargs):
+        self._extra_allowed_kwargs = frozenset({
+            'traps', 'interactions', 'X0', 'gravity', 'gravity_direction', 'store_momenta',
+        })
+        super().__init__(**kwargs)
+
     def configure(self, **kwargs):
         """Reads the traps, interactions, initial state and the optional physics"""
         self.traps = list(kwargs.get('traps') or [Trap(), Trap(position=(0.0, 10e-6, 0.0))])

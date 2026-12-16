@@ -214,6 +214,12 @@ eigenvalues = mtrap.drift_eigenvalues   # the bright mode is the broadest mechan
 
 With 16 motions spaced 6.67 kHz apart about 300 kHz and $`g/2\pi = 40`$ kHz each, the bright mode sits at 156.9 kHz with a linewidth of 90.8 kHz, against 286.7 kHz and 17.4 kHz for a single particle, and the narrowest dark mode is 0.42 kHz wide.
 
+## levisim in geometric algebra
+
+[![Ten scenes of levisim in geometric algebra](docs/ga/media/contact_sheet.jpg)](https://julianiacoponi.github.io/levisim/ga/index.html)
+
+`levisim.ga` is an optional subpackage (`pip install "levisim[ga]"`) that restates ten pieces of levisim's physics with [numga](https://github.com/EelcoHoogendoorn/numga), a geometric algebra library, and tests each against the code above. The electromagnetic field becomes one bivector, F = E + I·ZH, and intensity, energy flow, spin and torque come out as products of it; noise spectra and coupled modes become linear maps that split by grade. An [interactive page](https://julianiacoponi.github.io/levisim/ga/index.html) ([source](docs/ga/index.html)) shows the ten as live scenes: the tweezer focus, coherent scattering, the directional noise bath of PRR 6, the array bright mode of PRR 8, the dark focus, the Paul trap, diamagnetic levitation, optical binding and libration. The mathematics is in [`levisim/ga/README.md`](levisim/ga/README.md).
+
 ## Stability, and the other systems this could model
 
 Underneath every spectrum, levisim solves the linear Langevin equations $`\dot{\hat{\mathbf c}} = \mathbf A\hat{\mathbf c} + \hat{\mathbf c}_\text{in}`$ of a network of damped resonators, and such a network has a steady state only if every eigenvalue $`\lambda`$ of the drift matrix $`\mathbf A`$ has $`\mathrm{Re}\,\lambda < 0`$. Its stationary spectra do not reveal a failure of this condition, since a Lorentzian is the same for a growing mode as for a decaying one, which is why every `MultiTrap` reports them explicitly (see the stability note under the [quickstart](#quickstart)). Unequal tweezer phases are the usual cause, because they give the cavity-mediated coupling between particles a non-reciprocal part $`\propto \sin(\phi_2 - \phi_1)`$ that can anti-damp a hybridised pair of motions:

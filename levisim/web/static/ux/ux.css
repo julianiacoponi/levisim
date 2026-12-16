@@ -1,0 +1,360 @@
+/* Styles of the UX options (levisim/web/static/ux); colours come from the lab's own theme variables */
+.ux-dock {
+  position: fixed; left: 14px; top: calc(var(--topbar-bottom, 54px) + 12px); bottom: 56px; width: 348px; z-index: 22;
+  display: flex; flex-direction: column; gap: 12px; overflow-y: auto; overflow-x: hidden;
+  pointer-events: none; scrollbar-width: thin;
+}
+.ux-dock > * { pointer-events: auto; flex: 0 0 auto; }
+@media (max-width: 900px) { .ux-dock { width: calc(100vw - 28px); top: auto; bottom: 56px; max-height: 46vh; } }
+
+/* Tools box at the top of the column: one toggle per panel, and a button that minimises the column */
+.ux-tools {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  backdrop-filter: var(--blur); box-shadow: var(--shadow); color: var(--text);
+  font-family: var(--sans); padding: 11px 14px 14px;
+}
+.ux-tools-head { display: flex; align-items: center; gap: 10px; }
+.ux-tools-title { font-weight: 700; font-size: calc(12px * var(--ui-text, 1)); letter-spacing: 0.08em; text-transform: uppercase; }
+.ux-tools-hint { flex: 1; font-size: calc(11px * var(--ui-text, 1)); color: var(--muted); }
+.ux-tools-group { margin-top: 11px; }
+.ux-tools-group + .ux-tools-group { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--zone-ux-soft, var(--border)); }
+.ux-tools-group-title {
+  font-size: calc(10.5px * var(--ui-text, 1)); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 6px; cursor: default;
+}
+.ux-tools-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.ux-tool {
+  display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 6px 10px;
+  font: inherit; font-size: calc(12px * var(--ui-text, 1)); text-align: left; cursor: pointer;
+  color: var(--label); background: var(--btn-bg); border: 1px solid var(--border); border-radius: 9px;
+}
+.ux-tool::before {
+  content: ''; flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%;
+  border: 2px solid var(--opt, var(--border)); background: transparent;
+}
+.ux-tool:hover { background: var(--hover-bg); }
+.ux-tool.on { color: var(--text-strong); }
+.ux-tool.on::before { background: var(--opt, var(--accent)); }
+.ux-panel.ux-off { display: none; }
+/* minimised: the column shrinks to the Tools box's title bar */
+.ux-dock.minimised { width: auto; bottom: auto; }
+.ux-dock.minimised > :not(.ux-tools),
+.ux-dock.minimised .ux-tools-grid,
+.ux-dock.minimised .ux-tools-group,
+.ux-dock.minimised .ux-tools-hint { display: none; }
+.ux-dock.minimised .ux-tools { padding-bottom: 11px; }
+
+.ux-panel {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  backdrop-filter: var(--blur); box-shadow: var(--shadow); color: var(--text);
+  font-family: var(--sans); font-size: calc(12px * var(--ui-text, 1));
+}
+.ux-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 10px 12px 8px 14px; }
+.ux-panel-title { flex: 1; font-weight: 700; font-size: calc(12.5px * var(--ui-text, 1)); letter-spacing: 0.03em; color: var(--text-strong); }
+.ux-panel-tag { order: 3; flex: 0 0 100%; font-size: calc(11px * var(--ui-text, 1)); color: var(--muted); line-height: 1.35; }
+.ux-panel-tag:empty { display: none; }
+.ux-fold {
+  width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--border); background: var(--btn-bg);
+  color: var(--label); cursor: pointer; line-height: 1; font-size: calc(14px * var(--ui-text, 1));
+}
+.ux-panel-body { padding: 4px 14px 14px; }
+.ux-panel.folded .ux-panel-body { display: none; }
+.ux-note { color: var(--muted); font-size: calc(11px * var(--ui-text, 1)); line-height: 1.45; margin: 6px 0 0; }
+.ux-btn {
+  font: inherit; font-size: calc(11.5px * var(--ui-text, 1)); padding: 4px 10px; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--btn-bg); color: var(--label);
+}
+.ux-btn:hover { background: var(--hover-bg); }
+.ux-btn.primary { background: var(--active-bg); border-color: var(--active-border); color: var(--active-text); }
+.ux-btn:disabled { opacity: 0.45; cursor: default; }
+.ux-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ux-select {
+  font: inherit; font-size: calc(11.5px * var(--ui-text, 1)); padding: 3px 6px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--input-bg); color: var(--text); max-width: 100%;
+}
+
+/* Operating-point map */
+.ux-map-canvas { display: block; width: 100%; border-radius: 8px; cursor: crosshair; touch-action: none; margin-top: 8px; }
+.ux-map-readout { font-family: var(--mono); font-size: calc(11px * var(--ui-text, 1)); color: var(--label); margin-top: 6px; min-height: 30px; line-height: 1.4; }
+
+/* Missions */
+.ux-mission-list { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; }
+.ux-mission {
+  text-align: left; border: 1px solid var(--border); border-radius: 9px; background: var(--card-bg);
+  padding: 7px 9px; cursor: pointer; color: var(--text); font: inherit;
+}
+.ux-mission.active { border-color: var(--active-border); }
+.ux-mission-title { font-weight: 650; display: flex; gap: 6px; align-items: baseline; }
+.ux-mission-tick { color: var(--emerald); font-weight: 800; width: 12px; display: inline-block; }
+.ux-mission-brief { color: var(--label); margin-top: 3px; line-height: 1.4; }
+.ux-gauge { height: 8px; border-radius: 999px; background: var(--divider); overflow: hidden; margin: 8px 0 4px; }
+.ux-gauge-fill { height: 100%; width: 0; background: var(--accent); transition: width 120ms linear; }
+.ux-gauge-fill.done { background: var(--emerald); }
+.ux-gauge-text { font-family: var(--mono); font-size: calc(11px * var(--ui-text, 1)); color: var(--label); }
+.ux-debrief {
+  margin-top: 8px; padding: 7px 9px; border-left: 3px solid var(--emerald); background: var(--card-bg);
+  border-radius: 0 8px 8px 0; line-height: 1.45;
+}
+.ux-hint { margin-top: 8px; padding: 7px 9px; border-left: 3px solid var(--amber); background: var(--card-bg); border-radius: 0 8px 8px 0; line-height: 1.45; }
+
+/* Pin and compare */
+.ux-pins { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.ux-pin { display: flex; align-items: center; gap: 7px; font-size: calc(11.5px * var(--ui-text, 1)); }
+.ux-pin-swatch { width: 18px; height: 0; border-top: 2px dashed; }
+.ux-pin-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ux-delta { width: 100%; border-collapse: collapse; margin-top: 8px; font-family: var(--mono); font-size: calc(10.5px * var(--ui-text, 1)); }
+.ux-delta th { text-align: right; font-weight: 600; color: var(--muted); padding: 2px 4px; }
+.ux-delta th:first-child, .ux-delta td:first-child { text-align: left; }
+.ux-delta td { text-align: right; padding: 2px 4px; border-top: 1px solid var(--divider); }
+.ux-delta td.up { color: var(--emerald); }
+.ux-delta td.down { color: var(--crimson); }
+
+/* Guided tour */
+.ux-tour-step { font-size: calc(10px * var(--ui-text, 1)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ux-tour-title { font-size: calc(15px * var(--ui-text, 1)); font-weight: 700; color: var(--text-strong); margin: 2px 0 5px; }
+.ux-tour-text { font-size: calc(12.5px * var(--ui-text, 1)); line-height: 1.5; color: var(--label); }
+.ux-tour-try { font-size: calc(12px * var(--ui-text, 1)); margin-top: 6px; color: var(--text); }
+.ux-tour-try::before { content: 'Try: '; font-weight: 700; color: var(--accent); }
+.ux-tour-nav { display: flex; align-items: center; gap: 8px; margin-top: 9px; }
+.ux-tour-dots { flex: 1; display: flex; gap: 5px; justify-content: center; }
+.ux-tour-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--divider); border: 0; padding: 0; cursor: pointer; }
+.ux-tour-dot.on { background: var(--accent); }
+
+/* Command palette */
+.ux-palette-veil { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.32); display: none; }
+.ux-palette-veil.open { display: block; }
+.ux-palette {
+  position: absolute; left: 50%; top: 14vh; transform: translateX(-50%); width: min(560px, calc(100vw - 28px));
+  background: var(--panel-solid); border: 1px solid var(--border-strong); border-radius: 14px;
+  box-shadow: var(--shadow-strong); overflow: hidden; color: var(--text); font-family: var(--sans);
+}
+.ux-palette-input {
+  width: 100%; box-sizing: border-box; border: 0; outline: 0; padding: 14px 16px; font-size: calc(15px * var(--ui-text, 1));
+  background: transparent; color: var(--text-strong); border-bottom: 1px solid var(--divider);
+}
+.ux-palette-list { max-height: 46vh; overflow-y: auto; }
+.ux-command { display: flex; gap: 10px; align-items: baseline; padding: 7px 16px; cursor: pointer; font-size: calc(12.5px * var(--ui-text, 1)); }
+.ux-command.sel { background: var(--hover-bg); }
+.ux-command-kind { width: 62px; font-size: calc(10px * var(--ui-text, 1)); text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); flex: 0 0 auto; }
+.ux-command-text { flex: 1; }
+.ux-command-detail { font-family: var(--mono); font-size: calc(11px * var(--ui-text, 1)); color: var(--muted); }
+.ux-palette-foot { padding: 7px 16px; font-size: calc(10.5px * var(--ui-text, 1)); color: var(--muted); border-top: 1px solid var(--divider); }
+kbd.ux-kbd { font-family: var(--mono); font-size: calc(10.5px * var(--ui-text, 1)); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+
+/* Listen */
+.ux-voices { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; font-family: var(--mono); font-size: calc(11px * var(--ui-text, 1)); }
+.ux-voice { display: flex; gap: 8px; }
+.ux-voice-name { width: 44px; color: var(--text-strong); }
+.ux-voice-bar { flex: 1; height: 6px; align-self: center; background: var(--divider); border-radius: 999px; overflow: hidden; }
+.ux-voice-bar > i { display: block; height: 100%; background: var(--accent); }
+
+
+/* ---- Colour zones (see lab_ui.css): the tool column is violet; each tool has its own hue,
+ * on its panel's stripe, title and main button, and on its toggle in the Tools box. */
+.ux-dock {
+  --ux-map: #a78bfa; --ux-missions: #34d399; --ux-compare: #f472b6;
+  --ux-tour: #60a5fa; --ux-palette: #cbd5e1; --ux-listen: #a3e635;
+}
+body.theme-light .ux-dock {
+  --ux-map: #6d28d9; --ux-missions: #047857; --ux-compare: #be185d;
+  --ux-tour: #1d4ed8; --ux-palette: #475569; --ux-listen: #4d7c0f;
+}
+.ux-tools { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-top: 3px solid var(--zone-ux); }
+.ux-tools-title { color: var(--zone-ux); }
+.ux-tool[data-option] { border-color: color-mix(in srgb, var(--opt) 55%, transparent); }
+.ux-tool.on[data-option] { background: color-mix(in srgb, var(--opt) 20%, transparent); border-color: var(--opt); }
+.ux-panel { background: var(--zone-ux-bg); border-color: var(--zone-ux-soft); border-left: 4px solid var(--opt, var(--zone-ux)); }
+.ux-panel-head { background: linear-gradient(90deg, color-mix(in srgb, var(--opt, var(--zone-ux)) 16%, transparent), transparent 75%); border-radius: 0 11px 0 0; }
+.ux-panel-title { color: var(--opt, var(--zone-ux)); }
+.ux-panel .ux-btn.primary { background: var(--opt, var(--zone-ux)); border-color: var(--opt, var(--zone-ux)); color: var(--zone-ux-ink); }
+.ux-panel .ux-mission.active { border-color: var(--opt); }
+.ux-panel .ux-gauge-fill { background: var(--opt, var(--accent)); }
+.ux-panel .ux-tour-dot.on { background: var(--opt); }
+.ux-panel .ux-tour-try::before { color: var(--opt); }
+.ux-panel .ux-voice-bar > i { background: var(--opt); }
+.ux-panel[data-ux="map"],      .ux-tool[data-option="map"]      { --opt: var(--ux-map); }
+.ux-panel[data-ux="missions"], .ux-tool[data-option="missions"] { --opt: var(--ux-missions); }
+.ux-panel[data-ux="compare"],  .ux-tool[data-option="compare"]  { --opt: var(--ux-compare); }
+.ux-panel[data-ux="tour"],     .ux-tool[data-option="tour"]     { --opt: var(--ux-tour); }
+.ux-panel[data-ux="palette"],  .ux-tool[data-option="palette"]  { --opt: var(--ux-palette); }
+.ux-panel[data-ux="listen"],   .ux-tool[data-option="listen"]   { --opt: var(--ux-listen); }
+.ux-palette { border-color: var(--ux-palette, var(--zone-ux)); border-top: 3px solid var(--zone-ux); }
+
+/* Robot guide: a speech bubble that follows the robot on the screen, in the robot's own colour */
+.ux-robot-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ux-robot-bubble {
+  --robot-accent: var(--accent);
+  /* above every floating window (raised windows count up from 41), below the toolbar's menus */
+  position: fixed; left: 0; top: 0; z-index: 50000; width: 330px; max-width: calc(100vw - 32px);
+  display: none; padding: 11px 14px 11px; border-radius: 16px;
+  background: var(--panel-solid, var(--panel)); color: var(--text); font-family: var(--sans); font-size: calc(12.5px * var(--ui-text, 1)); line-height: 1.5;
+  border: 1.5px solid var(--robot-accent); box-shadow: var(--shadow), 0 0 0 3px color-mix(in srgb, var(--robot-accent) 16%, transparent);
+  backdrop-filter: var(--blur);
+}
+.ux-robot-bubble.open { display: block; animation: ux-robot-pop 0.22s ease-out; }
+@keyframes ux-robot-pop { from { transform: scale(0.92); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+/* the tail points at the robot's head; --tail-y is set every frame */
+.ux-robot-bubble::before {
+  content: ''; position: absolute; top: calc(var(--tail-y, 40px) - 9px); width: 16px; height: 16px;
+  background: inherit; border: inherit; border-width: 0 0 1.5px 1.5px; transform: rotate(45deg); backdrop-filter: none;
+}
+.ux-robot-bubble[data-tail="right"]::before { left: -9.5px; }
+.ux-robot-bubble[data-tail="left"]::before { right: -9.5px; transform: rotate(-135deg); }
+.ux-robot-bubble[data-tail="none"]::before { display: none; }
+.ux-robot-who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.ux-robot-name { font-weight: 700; font-size: calc(11px * var(--ui-text, 1)); letter-spacing: 0.08em; text-transform: uppercase; color: var(--robot-accent); }
+.ux-robot-count { margin-left: auto; font-size: calc(11px * var(--ui-text, 1)); color: var(--muted); }
+.ux-robot-close {
+  margin-left: 4px; width: calc(22px * var(--ui-text, 1)); height: calc(22px * var(--ui-text, 1)); padding: 0;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.35)); border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: calc(15px * var(--ui-text, 1)); line-height: 1; cursor: pointer; align-self: center;
+}
+.ux-robot-close:hover { color: var(--text-strong); border-color: var(--robot-accent); background: rgba(148, 163, 184, 0.12); }
+.ux-robot-title { font-weight: 700; font-size: calc(13.5px * var(--ui-text, 1)); color: var(--text-strong); margin-bottom: 3px; }
+.ux-robot-say sub, .ux-robot-quip sub, .ux-robot-try sub { font-size: 0.75em; line-height: 0; }
+.ux-robot-quip {
+  margin-top: 7px; padding: 6px 9px; border-radius: 10px; font-style: italic; color: var(--text-strong);
+  background: color-mix(in srgb, var(--robot-accent) 13%, transparent);
+}
+.ux-robot-try { margin-top: 6px; font-size: calc(11.5px * var(--ui-text, 1)); color: var(--muted); }
+.ux-robot-nav { display: flex; gap: 6px; margin-top: 10px; }
+.ux-robot-nav .ux-robot-skip { margin-right: auto; }
+/* the Next button: tinted with the robot's colour over the bubble, so its text (the strongest text
+   colour of the theme) reads in light and in dark mode alike */
+.ux-robot-nav .ux-btn.primary {
+  background: color-mix(in srgb, var(--robot-accent) 24%, var(--panel-solid, #121b2b));
+  border-color: var(--robot-accent); color: var(--text-strong); font-weight: 700;
+}
+.ux-robot-nav .ux-btn.primary:hover { background: color-mix(in srgb, var(--robot-accent) 38%, var(--panel-solid, #121b2b)); }
+body.theme-light .ux-robot-bubble { box-shadow: 0 10px 28px rgba(20, 30, 45, 0.18), 0 0 0 3px color-mix(in srgb, var(--robot-accent) 18%, transparent); }
+
+/* Robot guide, opening lines: ← and → between what the robot says on arrival */
+.ux-robot-bubble[data-mode="hello"] .ux-robot-nav .ux-btn.primary,
+.ux-robot-bubble[data-mode="job"] .ux-robot-nav .ux-btn.primary { margin-left: auto; }
+.ux-robot-bubble[data-mode="hello"] .ux-robot-nav .ux-btn,
+.ux-robot-bubble[data-mode="job"] .ux-robot-nav .ux-btn,
+.ux-robot-bubble[data-mode="invite"] .ux-robot-nav .ux-btn:first-child { min-width: 38px; font-size: calc(13px * var(--ui-text, 1)); }
+
+/* The robot dock's character select: in the foreground over the lab, which goes out of focus behind
+   it; a turntable of robots, the one at the front under a spotlight from the lab's ceiling; ‹ ›, the
+   arrow keys or a drag turn it */
+.ux-dock-select {
+  --robot-accent: var(--accent);
+  position: fixed; inset: 0; top: calc(var(--topbar-bottom, 70px) + 4px); z-index: 50001; box-sizing: border-box;
+  display: none; flex-direction: column; padding: 6px 24px 22px;
+  background: radial-gradient(70% 60% at 50% 62%, rgba(6, 10, 16, 0), rgba(4, 7, 12, 0.32));
+  backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px);
+  color: #e5e9f0; font-family: var(--sans);
+  font-size: calc(12.5px * var(--ui-text, 1)); line-height: 1.4; user-select: none;
+}
+.ux-dock-select.open { display: flex; animation: ux-dock-fade 0.25s ease-out; }
+@keyframes ux-dock-fade { from { opacity: 0; } to { opacity: 1; } }
+.ux-dock-head { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ux-dock-title { font-weight: 800; font-size: calc(15px * var(--ui-text, 1)); color: var(--robot-accent); }
+.ux-dock-hint { color: #c5cdd8; font-size: calc(11px * var(--ui-text, 1)); text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8); }
+.ux-dock-logo { display: block; height: calc(46px * var(--ui-text, 1)); filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.6)); }
+.ux-dock-logo img { height: 100%; width: auto; display: block; }
+.ux-dock-logo-light { display: none !important; }
+.ux-dock-title-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ux-dock-stage { position: relative; z-index: 1; flex: 1 1 auto; min-height: 260px; perspective: 1300px; touch-action: pan-y; cursor: grab; }
+.ux-dock-select.dragging .ux-dock-stage { cursor: grabbing; }
+/* the beam: from the top of the screen (the lab's ceiling, out of focus) down to the front robot */
+.ux-dock-spot {
+  position: absolute; left: 50%; top: 0; bottom: 70px; width: min(520px, 46vw); transform: translateX(-50%); pointer-events: none; z-index: 0;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--robot-accent) 30%, rgba(255, 250, 230, 0.55)) 0%, rgba(255, 250, 235, 0.16) 70%, rgba(255, 255, 255, 0) 100%);
+  clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); filter: blur(10px); opacity: 0.8; mix-blend-mode: screen;
+}
+.ux-dock-spot::before {
+  content: ''; position: absolute; left: 50%; top: -8px; width: 64px; height: 22px; transform: translateX(-50%);
+  border-radius: 50%; background: rgba(255, 252, 235, 0.95); box-shadow: 0 0 40px 18px rgba(255, 245, 210, 0.6);
+}
+.ux-dock-floor {
+  position: absolute; left: 50%; bottom: 40px; width: min(900px, 80vw); height: 90px; transform: translateX(-50%); pointer-events: none;
+  background: radial-gradient(50% 50% at 50% 50%, color-mix(in srgb, var(--robot-accent) 40%, rgba(255, 250, 230, 0.25)), transparent 70%);
+}
+.ux-dock-cards { position: absolute; inset: 0; transform-style: preserve-3d; }
+.ux-dock-card {
+  --front: 0;
+  position: absolute; left: 50%; bottom: 52px; width: 270px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0 4px;
+  background: none; border: 0; color: inherit; font: inherit; text-align: center; cursor: pointer;
+  transition: transform 0.45s cubic-bezier(.2,.8,.2,1), opacity 0.45s ease, filter 0.45s ease;
+  filter: brightness(calc(0.45 + 0.55 * var(--front))) saturate(calc(0.5 + 0.5 * var(--front)));
+}
+.ux-dock-select.dragging .ux-dock-card { transition: none; }
+.ux-dock-card:hover { filter: brightness(calc(0.65 + 0.45 * var(--front))); }
+.ux-dock-portrait { display: block; width: 250px; height: 300px; }
+.ux-dock-portrait img, .ux-dock-portrait canvas { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; }
+.ux-dock-card:not(.has-portrait) .ux-dock-portrait { width: 140px; height: 140px; margin: 40px 0 36px; }
+.ux-dock-card.selected .ux-dock-portrait { animation: ux-dock-bob 2.4s ease-in-out infinite; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--robot-accent) 55%, transparent)); }
+@keyframes ux-dock-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+.ux-dock-card:focus-visible { outline: none; }
+.ux-dock-card.selected:focus-visible .ux-dock-name { text-decoration: underline; text-underline-offset: 3px; }
+.ux-dock-name {
+  font-weight: 800; font-size: calc(17px * var(--ui-text, 1)); color: var(--robot-accent);
+  padding: 2px 12px; border-radius: 999px; background: rgba(6, 10, 16, 0.82);
+  border: 1.5px solid color-mix(in srgb, var(--robot-accent) 75%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.ux-dock-lab { font-weight: 600; font-size: calc(12px * var(--ui-text, 1)); color: #e2e8f0; opacity: var(--front); padding: 1px 10px; border-radius: 8px; background: rgba(6, 10, 16, 0.7); margin-top: 3px; }
+.ux-dock-card:not(.selected) .ux-dock-lab { display: none; }
+/* a robot's story comes up when it is clicked: a small caption over its portrait, not a big box */
+.ux-dock-bio {
+  position: absolute; left: calc(100% - 6px); bottom: 70px; transform: translateX(-6px); width: 250px; text-align: left;
+  padding: 8px 11px; border-radius: 10px; color: #e5e9f0; font-size: calc(11.5px * var(--ui-text, 1)); line-height: 1.4;
+  background: rgba(6, 10, 16, 0.94); border: 1px solid var(--robot-accent); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.ux-dock-card.selected.show-bio .ux-dock-bio { opacity: 1; transform: translateX(0); }
+.ux-dock-arrow {
+  position: absolute; top: 46%; z-index: 400; width: 44px; height: 44px; border-radius: 50%;
+  border: 1.5px solid var(--robot-accent); background: rgba(6, 10, 16, 0.8); color: #f1f4f8;
+  font: 700 calc(26px * var(--ui-text, 1)) / 1 var(--sans); cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0 0 3px;
+}
+.ux-dock-arrow:hover { background: color-mix(in srgb, var(--robot-accent) 30%, rgba(6, 10, 16, 0.85)); }
+.ux-dock-arrow.prev { left: max(12px, calc(50% - 480px)); } .ux-dock-arrow.next { right: max(12px, calc(50% - 480px)); }
+.ux-dock-arrow { width: 54px; height: 54px; }
+.ux-dock-foot { position: relative; z-index: 2; display: flex; justify-content: center; gap: 14px; margin-top: 6px; }
+.ux-dock-go {
+  font-size: calc(13px * var(--ui-text, 1)); font-weight: 700;
+  background: color-mix(in srgb, var(--robot-accent) 22%, transparent); border-color: var(--robot-accent);
+}
+.ux-dock-back { font-size: calc(12.5px * var(--ui-text, 1)); }
+body.theme-light .ux-dock-select {
+  background: radial-gradient(70% 60% at 50% 62%, rgba(255, 255, 255, 0), rgba(236, 240, 246, 0.32));
+  color: #111827;
+}
+body.theme-light .ux-dock-logo-light { display: block !important; }
+body.theme-light .ux-dock-logo-dark { display: none; }
+body.theme-light .ux-dock-hint { color: #4b5563; }
+body.theme-light .ux-dock-card { color: #111827; }
+body.theme-light .ux-dock-hint { text-shadow: 0 1px 5px rgba(255, 255, 255, 0.9); }
+/* in light mode the names sit on white pills, in a darker shade of the robot's colour */
+body.theme-light .ux-dock-name { background: rgba(255, 255, 255, 0.94); box-shadow: 0 2px 10px rgba(20, 30, 45, 0.18); }
+body.theme-light .ux-dock-lab { background: rgba(255, 255, 255, 0.88); color: #1f2937; }
+body.theme-light .ux-dock-card.selected { color: #111827; }
+body.theme-light .ux-dock-lab { color: #374151; }
+body.theme-light .ux-dock-name { color: color-mix(in srgb, var(--robot-accent) 62%, #111827); }
+body.theme-light .ux-dock-title { color: color-mix(in srgb, var(--robot-accent) 62%, #111827); }
+body.theme-light .ux-dock-bio { background: #ffffff; color: #111827; }
+body.theme-light .ux-dock-arrow { background: rgba(255, 255, 255, 0.9); color: #111827; }
+body.theme-light .ux-dock-go { background: color-mix(in srgb, var(--robot-accent) 16%, #ffffff); color: #111827; }
+body.theme-light .ux-dock-spot { background: linear-gradient(to bottom, color-mix(in srgb, var(--robot-accent) 30%, rgba(255, 236, 170, 0.5)), rgba(255, 255, 255, 0) 92%); }
+@media (max-width: 900px) { .ux-dock-portrait { width: 150px; height: 180px; } .ux-dock-card { width: 170px; } .ux-dock-hint { display: none; } }
+/* Anti and Stokes speak in their tones' colours: Anti red, Stokes blue, both together purple */
+.ux-robot-bubble .spk-anti { color: #ff7b84; }
+.ux-robot-bubble .spk-stokes { color: #7ea7ff; }
+.ux-robot-bubble .spk-both { color: #c79bff; }
+body.theme-light .ux-robot-bubble .spk-anti { color: #c0262f; }
+body.theme-light .ux-robot-bubble .spk-stokes { color: #1f4fd1; }
+body.theme-light .ux-robot-bubble .spk-both { color: #7b2fd0; }
+/* missions are bronze, silver and gold */
+.ux-medal { font-size: calc(9.5px * var(--ui-text, 1)); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 0 6px; border-radius: 999px; color: #1a1205; flex: none; }
+.ux-medal-bronze { background: linear-gradient(135deg, #e8b07a, #b06a2c); }
+.ux-medal-silver { background: linear-gradient(135deg, #f4f6f8, #a9b1ba); }
+.ux-medal-gold { background: linear-gradient(135deg, #f6e08e, #c99a26); }
+.ux-confirm { margin-top: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid #f87171; background: rgba(248, 113, 113, 0.1); }
+.ux-confirm-text { margin-bottom: 6px; line-height: 1.4; }
+.ux-btn.ux-btn-danger { border-color: #f87171; color: #fca5a5; }
+body.theme-light .ux-btn.ux-btn-danger { color: #b91c1c; }
+/* the toolbar stays in use above the character select, its menus over it */
+body.ux-dock-select-open .tb-menu, body.ux-dock-select-open .lab-nav-menu { z-index: 50010; }

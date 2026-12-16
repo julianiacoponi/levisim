@@ -14,7 +14,7 @@ turns its moment parallel to the surface. With gravity along -n̂ the magnet lev
     h0⁴ = 3μ0‖μ‖² / (64π m g),     Ωz² = 4g/h0,     κ_tilt = 2μ0‖μ‖²/(64π h0³) = (2/3) m g h0
 
 (the tilt of μ out of the surface plane; Vinante et al., Phys. Rev. Applied 13, 064027 (2020),
-Eqs. (1)-(6)). A flat surface gives no lateral confinement and no confinement of the azimuth of μ or
+doi:10.1103/PhysRevApplied.13.064027, Eqs. (1)-(6)). A flat surface gives no lateral confinement and no confinement of the azimuth of μ or
 of the rotation about μ; a real trap (a cylindrical well) adds them through its side walls, which this
 element does not model.
 

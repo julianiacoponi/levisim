@@ -1,7 +1,7 @@
 /**
  * Photorealistic Three.js Darkroom Quantum Optics Lab scene for the
  * Coherent-Scattering Cavity Levitated Optomechanics Trap
- * (levisim MultiTrap / PRR 5, 2023 & PRR 8, 2026 setups).
+ * (levisim MultiTrap / Pontin 2023 & Iacoponi 2026 setups).
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -22,7 +22,6 @@ import {
   createBeamSegment,
   createBeamSplitterCube,
   createBenchSticker,
-  createCoaxCable,
   createKinematicMirror,
   createObjectiveBarrel,
   createOpticalTable,
@@ -34,15 +33,17 @@ import {
   createWaveplateMount,
 } from '../shared/optics_bench.js';
 import { SpectrumMonitor } from '../shared/monitor_screen.js';
+import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawCavitySchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
+import { createAngleArc, createFloatingLabel, planeDirection, signedDegrees } from '../shared/axis_labels.js';
 
 export const CAVITY_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
-  bench:    { pos: [0.35, 6.6, 14.0],   target: [0.15, 1.15, -0.45] },
+  bench:    { pos: [0.69, 9.94, 22.4],   target: [0.40, 1.75, -0.80] },
   focus:    { pos: [-1.15, 2.55, 5.15], target: [-1.65, 1.88, 0.85] },
   homodyne: { pos: [5.95, 3.65, 5.65],  target: [3.45, 1.80, 0.75] },
-  monitor:  { pos: [1.65, 3.62, 2.75],  target: [2.45, 2.98, -3.75] },
+  monitor: { pos: [1.25, 4.58, 5.45], target: [2.45, 3.62, -4.30] },
 };
 
 const CAV_X = -1.65;
@@ -89,7 +90,7 @@ export class CoherentScatteringCavityScene {
     this.controls.dampingFactor = 0.06;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 2.2;
-    this.controls.maxDistance = 25;
+    this.controls.maxDistance = 42;
     this.controls.update();
 
     this.diegetic = new DiegeticController(this.camera, this.renderer.domElement, this.controls, tooltipEl);
@@ -351,9 +352,12 @@ export class CoherentScatteringCavityScene {
     const eomLed = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 12), this.eomLedMat);
     eomLed.position.set(-0.55, 0.14, 0.47);
     this.eomGroup.add(eomLed);
+    // SMA drive from the driver (the base) to the electrodes on the end of the crystal
+    this.eomDriverOut = addJack(this.eomGroup, this.mats.stainless, 'eom-driver:out', [0.55, 0.31, -0.2], [0, 1, 0], { kind: 'sma', length: 0.05, radius: 0.025 });
+    this.eomCrystalIn = addJack(this.eomGroup, this.mats.stainless, 'eom:crystal', [0.105, 0.46, 0], [1, 0, 0], { kind: 'sma', length: 0.05, radius: 0.025 });
     this.scene.add(this.eomGroup);
 
-    // 7. PRR 5 3D Mode-Orientation Eigenvector Overlay (follows particle 1 inside the cavity)
+    // 7. Pontin 2023 3D Mode-Orientation Eigenvector Overlay (follows particle 1 inside the cavity)
     this.modeVecGroup = new THREE.Group();
     const makeAxisArrow = (color, length, opacity = 0.88) => {
       const grp = new THREE.Group();
@@ -376,6 +380,27 @@ export class CoherentScatteringCavityScene {
     this.vecCs  = makeAxisArrow(0xc084fc, 0.92, 0.92); // static coherent scattering Θ_CS (purple)
     this.vecNet = makeAxisArrow(0x34d399, 1.04, 0.96); // net hybridised normal-mode axis (emerald)
     this.modeVecGroup.add(this.vecBareX, this.vecBareY, this.vecDyn, this.vecCs, this.vecNet);
+    // Floating labels at the arrows' tips, and arcs that mark the two twists of the mode axis away
+    // from the bare tweezer x axis: the dynamic one (cavity backaction, Θ_dyn) and the static one
+    // (coherent scattering between the beads, Θ_CS); the arcs' labels give the true angles
+    this.modeLabels = {
+      bareX: createFloatingLabel('x (tweezer)', { color: '#cbd5e1', height: 0.115, name: 'mode-label-x' }),
+      bareY: createFloatingLabel('y', { color: '#cbd5e1', height: 0.115, name: 'mode-label-y' }),
+      dyn: createFloatingLabel('Θ_dyn · cavity', { color: '#7dd3fc', height: 0.12, name: 'mode-label-dyn' }),
+      cs: createFloatingLabel('Θ_CS · static', { color: '#d8b4fe', height: 0.12, name: 'mode-label-cs' }),
+      net: createFloatingLabel('mode axis', { color: '#6ee7b7', height: 0.125, name: 'mode-label-net' }),
+    };
+    this.modeArcs = {
+      dyn: createAngleArc({ radius: 0.34, color: 0x38bdf8, tube: 0.014, name: 'mode-arc-dyn' }),
+      cs: createAngleArc({ radius: 0.24, color: 0xc084fc, tube: 0.014, name: 'mode-arc-cs' }),
+    };
+    this.modeArcLabels = {
+      dyn: createFloatingLabel('', { color: '#7dd3fc', height: 0.105, name: 'mode-arc-label-dyn' }),
+      cs: createFloatingLabel('', { color: '#d8b4fe', height: 0.105, name: 'mode-arc-label-cs' }),
+    };
+    this.modeScaleNote = createFloatingLabel('twists drawn ×3', { color: '#94a3b8', height: 0.085, name: 'mode-label-note' });
+    this.modeScaleNote.position.set(0, -0.5, 0.0);
+    this.modeVecGroup.add(...Object.values(this.modeLabels), ...Object.values(this.modeArcs), ...Object.values(this.modeArcLabels), this.modeScaleNote);
     this.modeVecGroup.position.set(CAV_X, CAV_Y, CAV_Z);
     this.scene.add(this.modeVecGroup);
 
@@ -414,35 +439,42 @@ export class CoherentScatteringCavityScene {
     addBeam(bsPos, pd1Pos, 0.046, 0.70);
     addBeam(bsPos, pd2Pos, 0.046, 0.70);
 
-    this.scene.add(createPhotodetector(this.mats, pd1Pos, -Math.PI / 2));
+    // apertures (local -Z) facing the beam splitter, BNC outputs on the far side
+    const pd1 = createPhotodetector(this.mats, pd1Pos, Math.PI / 2, { name: 'pd-1' });
+    this.scene.add(pd1);
     this.scene.add(createPostAssembly(this.mats, pd1Pos.x, pd1Pos.z, CAV_Y - 0.36));
-    this.scene.add(createPhotodetector(this.mats, pd2Pos, Math.PI));
+    const pd2 = createPhotodetector(this.mats, pd2Pos, Math.PI, { name: 'pd-2' });
+    this.scene.add(pd2);
     this.scene.add(createPostAssembly(this.mats, pd2Pos.x, pd2Pos.z, CAV_Y - 0.36));
-
-    // Braided Coaxial Cables to Monitor & EOM
-    this.scene.add(createCoaxCable(this.mats, [
-      [pd1Pos.x + 0.48, CAV_Y, pd1Pos.z], [pd1Pos.x + 0.8, 0.28, -0.4], [4.6, 0.06, -2.5], [3.3, 0.42, -3.5],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [pd2Pos.x, CAV_Y, pd2Pos.z - 0.48], [3.75, 0.32, -2.2], [2.95, 0.14, -3.5],
-    ]));
-    this.scene.add(createCoaxCable(this.mats, [
-      [-1.65, 0.25, 3.18], [-1.65, 0.08, 2.75], [-1.65, 0.25, 2.35],
-    ]));
 
     // 9. In-Game Benchtop RF Spectrum Analyzer Monitor (elevated cleanly above detection optics)
     this.monitor = new SpectrumMonitor(this.mats, {
-      position: new THREE.Vector3(2.45, 2.82, -3.75),
+      position: new THREE.Vector3(2.45, 3.6, -4.30),
       rotationY: -0.18,
-      width: 4.85,
-      height: 3.12,
+      width: 7.28,
+      height: 4.68,
       theme: 'rf',
+      inputs: 2,
     });
     this.scene.add(this.monitor.group);
 
+    // Coaxial cables from the homodyne detectors to the analyser, lying on the table, and the
+    // short SMA lead from the EOM's driver to its crystal
+    const [in1, in2] = this.monitor.inputs;
+    const R = restY();
+    this.scene.add(createCable(this.mats, pd1.userData.out, in1, {
+      via: [...dropFrom(pd1.userData.out, 0), [7.0, R, -1.6], [6.2, R, -2.8], ...dropFrom(in1, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, pd2.userData.out, in2, {
+      via: [...dropFrom(pd2.userData.out, 0), [3.9, R, -2.9], ...dropFrom(in2, 0).reverse()],
+    }));
+    this.scene.add(createCable(this.mats, this.eomDriverOut, this.eomCrystalIn, {
+      radius: 0.022, via: [[0.55, 0.62, -0.12], [0.36, 0.66, 0]].map(p => this.eomGroup.localToWorld(new THREE.Vector3(...p))),
+    }));
+
     // 10. Benchtop Caution / Instability Warning Sign + Clickable Laminated Schematic Sticker
     // schematic sticker at the front of the table, right of the experiment; warning sign just behind it
-    const props = frontRightPropLayout(10.6, { stickerWidth: 2.9, centreX: 1.5 });
+    const props = frontRightPropLayout(10.6, { stickerWidth: 2.9, centreX: 1.5, signShiftX: 0.1, signRotationY: 0 });
     this.warningSign = createWarningSign(this.mats, props.sign.position, props.sign.rotationY);
     this.scene.add(this.warningSign);
 
@@ -450,6 +482,8 @@ export class CoherentScatteringCavityScene {
       ...props.sticker,
       title: 'COHERENT-SCATTERING CAVITY',
       drawSchematic: drawCavitySchematic,
+      // the sheet shows one tweezer and one particle per trap, so it follows N
+      layoutOf: (state) => state.num_traps,
     });
     this.scene.add(this.benchSticker);
   }
@@ -480,7 +514,18 @@ export class CoherentScatteringCavityScene {
 
       // Bottom high-NA trapping objective & top condenser lens barrel
       unit.add(createObjectiveBarrel(this.mats, new THREE.Vector3(0, -objDist, 0), new THREE.Vector3(0, 1, 0), scale));
-      unit.add(createObjectiveBarrel(this.mats, new THREE.Vector3(0, +objDist, 0), new THREE.Vector3(0, -1, 0), scale));
+      const topBarrel = createObjectiveBarrel(this.mats, new THREE.Vector3(0, +objDist, 0), new THREE.Vector3(0, -1, 0), scale);
+      unit.add(topBarrel);
+      // the first tweezer's top lens fades out when the camera looks down on it (see _fadeTopLens),
+      // so the angles drawn at its focus can be seen from above: it gets materials of its own
+      if (i === 0) {
+        topBarrel.traverse((o) => {
+          if (!o.isMesh) return;
+          o.material = o.material.clone();
+          o.material.userData.fade = { opacity: o.material.opacity, transparent: o.material.transparent, depthWrite: o.material.depthWrite };
+        });
+        this.firstTopLens = topBarrel;
+      }
 
       // Vertical translucent crimson Gaussian focus cones
       const coneTop = new THREE.Mesh(
@@ -605,11 +650,11 @@ export class CoherentScatteringCavityScene {
       onDrag: (dx) => this.callbacks.onDeltaLogPressure(dx * 0.025),
     });
 
-    // 7. In-Game RF Spectrum Analyzer Monitor -> Click to focus
+    // 7. Spectrum analyser Monitor -> Click to focus
     this.diegetic.register({
-      object: this.monitor.group,
-      title: 'In-Game RF Spectrum Analyzer',
-      hint: 'Click a tab to switch plots, or the screen to zoom in',
+      object: this.monitor.screenMesh,   // only the screen is clickable, not the stand
+      title: 'Spectrum analyser',
+      hint: 'Click a tab to switch plots, or the screen to open the plots in a window',
       getValue: () => this.monitor.powerOn ? 'Monitor ON' : 'Monitor STANDBY',
       onClick: (hit) => { if (!this.monitor.handleClick(hit)) this.flyToBookmark('monitor'); },
     });
@@ -633,6 +678,8 @@ export class CoherentScatteringCavityScene {
     this.chamber.userData.setMode(mode);
   }
 
+  /** Shows or hides the mode-orientation angles at the first trap (the visitor's choice, kept
+   * until the number of traps changes, when it goes back to shown for one trap, hidden for more). */
   setShowModeVectors(visible) {
     this.showModeVectors = Boolean(visible);
     this.modeVecGroup.visible = this.showModeVectors;
@@ -696,7 +743,7 @@ export class CoherentScatteringCavityScene {
     const logP = Math.max(-9, Math.min(-2, Math.log10(Math.max(1e-10, params.pressure_mbar))));
     this.chamber.userData.gaugeNeedle.rotation.z = -((logP + 9) / 7) * Math.PI * 1.35 + Math.PI * 0.65;
 
-    // PRR 5 Mode-Orientation Eigenvectors positioned at Particle 1
+    // Pontin 2023 Mode-Orientation Eigenvectors positioned at Particle 1
     if (this.particleAssemblies.length > 0) {
       const p1 = this.particleAssemblies[0];
       this.modeVecGroup.position.set(CAV_X + p1.unit.position.x, CAV_Y, CAV_Z);
@@ -707,16 +754,102 @@ export class CoherentScatteringCavityScene {
       this.vecDyn.rotation.y = baseRot + ((telemetry.dyn_angle_deg * 3.0) * Math.PI) / 180;
       this.vecCs.rotation.y  = baseRot + ((telemetry.cs_angle_deg * 3.0) * Math.PI) / 180;
       this.vecNet.rotation.y = baseRot + ((telemetry.mode_angle_deg * 3.0) * Math.PI) / 180;
+      this._layoutModeLabels(baseRot, telemetry);
       this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
     }
-    if (this.benchSticker && this.benchSticker.userData.redraw) {
-      this.benchSticker.userData.redraw({
-        num_traps: params.num_traps,
-        finesse: `${(params.finesse / 1000).toFixed(0)}k`,
-        theta_hom: `${params.theta_hom_deg.toFixed(0)}°`,
-        stable: telemetry.is_stable ? 'STABLE' : `UNSTABLE (+${telemetry.max_growth_rate.toFixed(0)}/s)`,
-      });
+    // the angles are those of a single particle in the plane (Pontin 2023): shown by default for one
+    // trap, hidden for more, each time the number of traps changes
+    if (params.num_traps !== this._anglesForN) {
+      this._anglesForN = params.num_traps;
+      this.setShowModeVectors(params.num_traps === 1);
+      this.modeVecGroup.visible = this.showModeVectors && params.mode === 'physical';
+      if (this.callbacks.onModeVectorsDefault) this.callbacks.onModeVectorsDefault(this.showModeVectors);
     }
+    if (this.benchSticker && this.benchSticker.userData.redraw) {
+      this.benchSticker.userData.redraw({ num_traps: params.num_traps });
+    }
+  }
+
+  /** Puts the arrows' labels at their tips, and the twist arcs (and their angles) between them. */
+  _layoutModeLabels(baseRot, telemetry) {
+    if (!this.modeLabels) return;
+    // the arrows run nearly together, so their labels go out along them at distances of their own
+    // (and a little apart in height): they keep apart whether seen from the side or from above
+    const along = (arrow, r, y) => planeDirection(arrow.rotation.y).multiplyScalar(r).setY(y);
+    this.modeLabels.net.position.copy(along(this.vecNet, 0.86, 0.16));
+    this.modeLabels.dyn.position.copy(along(this.vecDyn, 1.18, 0.08));
+    this.modeLabels.cs.position.copy(along(this.vecCs, 1.5, 0.0));
+    this.modeLabels.bareX.position.copy(along(this.vecBareX, -0.78, 0.04));
+    this.modeLabels.bareY.position.copy(along(this.vecBareY, 0.66, 0.04));
+    for (const key of ['dyn', 'cs']) {
+      const arrow = key === 'dyn' ? this.vecDyn : this.vecCs;
+      const deg = key === 'dyn' ? telemetry.dyn_angle_deg : telemetry.cs_angle_deg;
+      const arc = this.modeArcs[key];
+      arc.userData.set(baseRot, arrow.rotation.y);
+      const label = this.modeArcLabels[key];
+      label.visible = arc.visible;
+      label.userData.setText(`${key === 'dyn' ? 'Θ_dyn' : 'Θ_CS'} = ${signedDegrees(deg)}`);
+      // the angles below the plane of the arrows, beside their arcs
+      arc.userData.mid(label.position).multiplyScalar(key === 'dyn' ? 1.12 : 1.0).setY(key === 'dyn' ? -0.12 : -0.24);
+      // beside its arc, on the side away from the arrows' labels
+      label.position.add(planeDirection(arrow.rotation.y + Math.PI / 2).multiplyScalar(key === 'dyn' ? -0.2 : -0.42));
+    }
+  }
+
+  /**
+   * Fades the first tweezer's top lens as the view turns to look straight down on it (from about
+   * 50° below the horizontal to about 70°), to 12% opacity: from above, it is the angles at its
+   * focus that one wants to see. Returns the opacity factor.
+   */
+  _fadeTopLens() {
+    const lens = this.firstTopLens;
+    if (!lens) return 1;
+    this.camera.getWorldDirection(this._viewDir || (this._viewDir = new THREE.Vector3()));
+    const down = -this._viewDir.y;   // sin of the angle below the horizontal
+    const u = Math.min(1, Math.max(0, (down - 0.77) / (0.94 - 0.77)));
+    const k = 1 - 0.97 * u * u * (3 - 2 * u);
+    if (this._lensFade !== k) {
+      this._lensFade = k;
+      lens.traverse((o) => {
+        if (!o.isMesh) return;
+        const f = o.material.userData.fade;
+        if (!f) return;
+        const faded = k < 0.999;
+        o.material.transparent = faded || f.transparent;
+        o.material.opacity = f.opacity * k;
+        o.material.depthWrite = faded ? false : f.depthWrite;
+        o.castShadow = !faded;
+      });
+      lens.visible = k > 0.05;   // looking straight down, the lens is not drawn at all
+    }
+    // looking down through the porthole, a dark disc under the trap (as a beam dump plate would be)
+    // gives the arrows and the angles something to stand out against, instead of the bright floor
+    if (!this._topBackdrop) {
+      const r = 2.05;   // the chamber's inside
+      this._topBackdrop = new THREE.Mesh(new THREE.CircleGeometry(r, 48), new THREE.MeshBasicMaterial({ color: 0x05080d, transparent: true, opacity: 0, depthWrite: false }));
+      this._topBackdrop.rotation.x = -Math.PI / 2;
+      this._topBackdrop.position.set(CAV_X, CAV_Y - 0.3, CAV_Z);
+      this._topBackdrop.name = 'top-view-backdrop';
+      this._topBackdrop.renderOrder = -1;
+      this.scene.add(this._topBackdrop);
+    }
+    const dark = Math.min(1, Math.max(0, (0.6 - k) / 0.5));
+    this._topBackdrop.material.opacity = 0.93 * dark;
+    this._topBackdrop.visible = dark > 0.01 && this.showModeVectors !== false;
+    // and the porthole's glass, which would veil the view, is left out while looking straight down
+    if (!this._portholeGlass) {
+      this._portholeGlass = [];
+      this.chamber.traverse((o) => { if (o.name === 'chamber-porthole' || o.name === 'chamber-top-window') this._portholeGlass.push(o); });
+    }
+    for (const o of this._portholeGlass) o.visible = dark < 0.5;
+    return k;
+  }
+
+  /** Flies the camera to look straight down through the top porthole on the first trap. */
+  flyToTrapTop() {
+    const p1 = this.particleAssemblies[0];
+    const x = CAV_X + (p1 ? p1.unit.position.x : 0);
+    this.diegetic.flyTo([x + 0.02, CAV_Y + 4.6, CAV_Z + 0.55], [x, CAV_Y, CAV_Z], 680);
   }
 
   _animate() {
@@ -724,13 +857,14 @@ export class CoherentScatteringCavityScene {
     const t = this.clock.getElapsedTime();
     this.controls.update();
     this.diegetic.update();
+    this._fadeTopLens();
 
     if (this.currentTelemetry && this.warningSign) {
       const stable = this.currentTelemetry.is_stable;
       const msg = stable
         ? `Re λ max = ${this.currentTelemetry.max_growth_rate.toFixed(0)} /s`
         : `Re λ = +${this.currentTelemetry.max_growth_rate.toFixed(0)} /s`;
-      this.warningSign.userData.setWarning(!stable, msg, t);
+      this.warningSign.userData.setWarning(!stable, msg, t, 'REDUCE THE NON-RECIPROCAL PHASE OR THE DETUNING');
     }
 
     if (this.currentTelemetry && this.particleAssemblies.length) {

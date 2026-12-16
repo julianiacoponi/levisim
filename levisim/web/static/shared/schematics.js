@@ -2,12 +2,14 @@
  * Bench schematics of the levisim web labs, drawn on a 2D canvas for the table sticker and its
  * pop-out.
  *
- * The look follows the optics diagrams common in the field's papers (the style of Alexander
- * Franzen's ComponentLibrary for Inkscape and Illustrator): softly shaded component glyphs, solid
- * red beams, black Arial labels on white. Every glyph here is drawn from scratch with canvas
- * gradients; no ComponentLibrary artwork is included, because its CC BY-NC licence does not fit
- * this GPL package.
+ * The optics and electronics are levisim's own icons (optics_icons.js); vacuum chambers, Paul-trap
+ * rods, magnet pole pieces and the particles are drawn here in the same manner. Each sheet draws
+ * its chamber first, then the beams, then the components over them, and every beam starts and ends
+ * inside a component, so that no line of light is broken. The sheets show the layout only, with no
+ * parameter values; the cavity sheet follows the number of trapped particles, which changes it.
  */
+
+import { icon } from './component_icons.js';
 
 const INK = '#16181c';
 const FONT = 'Arial, Helvetica, sans-serif';
@@ -116,116 +118,11 @@ export function wire(ctx, pts, { color = INK, width = 3, dashed = false } = {}) 
   ctx.restore();
 }
 
-/** Laser head: charcoal housing with a coloured band at the emitting end and a white name. */
-export function laser(ctx, cx, cy, { w = 150, h = 66, deg = 0, lines = ['Laser'], band = BEAM_RED } = {}) {
-  at(ctx, cx, cy, deg, () => {
-    ctx.fillStyle = vGrad(ctx, -h / 2, h / 2, [[0, '#6a6f77'], [0.45, '#3a3d43'], [1, '#17181b']]);
-    rr(ctx, -w / 2, -h / 2, w, h, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#0c0d0f';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    // coloured band at the output end
-    ctx.fillStyle = vGrad(ctx, -h / 2, h / 2, [[0, '#ffffff'], [0.18, band], [1, band]]);
-    ctx.globalAlpha = 0.95;
-    ctx.fillRect(w / 2 - 22, -h / 2 + 2, 14, h - 4);
-    ctx.globalAlpha = 1;
-    // aperture
-    ctx.fillStyle = '#0c0d0f';
-    ctx.fillRect(w / 2 - 1, -7, 7, 14);
-  });
-  const n = lines.length;
-  lines.forEach((t, i) => {
-    // keep the name clear of the coloured band at the output end
-    const dx = deg === 0 ? -9 : (deg === 180 ? 9 : 0);
-    const dy = deg === -90 ? 9 : (deg === 90 ? -9 : 0);
-    label(ctx, t, cx + dx, cy + dy + (i - (n - 1) / 2) * 23, { size: 19, color: '#ffffff', box: false });
-  });
-}
 
-/** Plane mirror: pale glass with a dark reflecting back, turned by `deg` (0 = vertical). */
-export function mirror(ctx, cx, cy, deg = 45, { len = 64, thick = 11 } = {}) {
-  at(ctx, cx, cy, deg, () => {
-    ctx.fillStyle = hGrad(ctx, -thick / 2, thick / 2, [[0, '#e9f3fb'], [0.6, '#a9c7e0'], [1, '#6f93b4']]);
-    ctx.fillRect(-thick / 2, -len / 2, thick, len);
-    ctx.fillStyle = '#2c3e50';
-    ctx.fillRect(thick / 2 - 3, -len / 2, 3, len);
-    ctx.strokeStyle = '#3d5a75';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(-thick / 2, -len / 2, thick, len);
-  });
-}
 
-/** Beam-splitter cube: pale blue glass with its diagonal coating ('/' or '\\'). */
-export function cube(ctx, cx, cy, size = 58, { diag = '/' } = {}) {
-  const s = size / 2;
-  ctx.save();
-  ctx.fillStyle = vGrad(ctx, cy - s, cy + s, [[0, '#f2f9fd'], [1, '#b7d7ea']]);
-  ctx.globalAlpha = 0.9;
-  ctx.fillRect(cx - s, cy - s, size, size);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = '#4f7f9f';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(cx - s, cy - s, size, size);
-  ctx.beginPath();
-  if (diag === '/') { ctx.moveTo(cx - s, cy + s); ctx.lineTo(cx + s, cy - s); }
-  else { ctx.moveTo(cx - s, cy - s); ctx.lineTo(cx + s, cy + s); }
-  ctx.stroke();
-  ctx.restore();
-}
 
-/** Biconvex lens seen edge-on; `deg` = 0 for a beam travelling horizontally. */
-export function lens(ctx, cx, cy, { h = 92, w = 24, deg = 0 } = {}) {
-  at(ctx, cx, cy, deg, () => {
-    const bulge = w / 2;
-    ctx.beginPath();
-    ctx.moveTo(0, -h / 2);
-    ctx.quadraticCurveTo(bulge * 2, 0, 0, h / 2);
-    ctx.quadraticCurveTo(-bulge * 2, 0, 0, -h / 2);
-    ctx.closePath();
-    ctx.fillStyle = hGrad(ctx, -bulge, bulge, [[0, '#f4fbff'], [0.5, '#c4e2f4'], [1, '#8fbcd9']]);
-    ctx.globalAlpha = 0.92;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.strokeStyle = '#4f7f9f';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-  });
-}
 
-/** Wave plate or thin optic: a slim coloured slab. */
-export function plate(ctx, cx, cy, { h = 78, w = 12, deg = 0, color = '#f3d98a', edge = '#a8842a' } = {}) {
-  at(ctx, cx, cy, deg, () => {
-    ctx.fillStyle = hGrad(ctx, -w / 2, w / 2, [[0, '#ffffff'], [0.35, color], [1, color]]);
-    ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-w / 2, -h / 2, w, h);
-  });
-}
 
-/**
- * Photodetector: black half-dome on a small base. `deg` turns it; at 0 the flat sensitive face
- * looks to the left (towards a beam arriving from the left).
- */
-export function detector(ctx, cx, cy, { deg = 0, r = 30 } = {}) {
-  at(ctx, cx, cy, deg, () => {
-    ctx.fillStyle = vGrad(ctx, -r, r, [[0, '#8a8f97'], [1, '#4b4f56']]);
-    rr(ctx, r * 0.55, -r * 0.42, r * 0.75, r * 0.84, 3);
-    ctx.fill();
-    const g = ctx.createRadialGradient(r * 0.25, -r * 0.35, 2, 0, 0, r);
-    g.addColorStop(0, '#6b6f76');
-    g.addColorStop(0.5, '#25272b');
-    g.addColorStop(1, '#08090a');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = '#ff9d2e';
-    ctx.fillRect(-3, -r * 0.55, 4, r * 1.1);
-  });
-}
 
 /** Electronics or instrument box: light metal with a name, e.g. EOM, RF source, analyser. */
 export function box(ctx, cx, cy, w, h, lines, { top = '#fbfbfc', bottom = '#c9ced5', edge = '#3f444b', size = 19, color = INK } = {}) {
@@ -283,30 +180,6 @@ export function sphere(ctx, cx, cy, r = 10, color = '#2a9df4') {
   ctx.restore();
 }
 
-/** Curved cavity mirror; `facing` is the side of its concave, coated face. */
-export function cavityMirror(ctx, cx, cy, { h = 96, facing = 'right', deg = 0 } = {}) {
-  at(ctx, cx, cy, deg, () => {
-    const s = facing === 'right' ? 1 : -1;
-    ctx.beginPath();
-    ctx.moveTo(-s * 16, -h / 2);
-    ctx.lineTo(s * 8, -h / 2);
-    ctx.quadraticCurveTo(-s * 6, 0, s * 8, h / 2);
-    ctx.lineTo(-s * 16, h / 2);
-    ctx.closePath();
-    ctx.fillStyle = hGrad(ctx, -16, 16, s > 0 ? [[0, '#eef6fb'], [1, '#9cc3de']] : [[0, '#9cc3de'], [1, '#eef6fb']]);
-    ctx.fill();
-    ctx.strokeStyle = '#4f7f9f';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    // coated face
-    ctx.beginPath();
-    ctx.moveTo(s * 8, -h / 2);
-    ctx.quadraticCurveTo(-s * 6, 0, s * 8, h / 2);
-    ctx.strokeStyle = '#1f3f77';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-  });
-}
 
 /** Electrode seen end-on: a metal disc with an optional name. */
 export function rod(ctx, cx, cy, r = 24, { color = '#d9a441', text = '' } = {}) {
@@ -341,14 +214,10 @@ export function pole(ctx, cx, cy, w, h, letter, deg = 0) {
   label(ctx, letter, cx, cy, { size: 24, box: false, color: '#ffffff', weight: 800 });
 }
 
-/** Status lamp with a caption: green when `ok`, red otherwise. */
-export function lamp(ctx, x, y, ok, text, { size = 21 } = {}) {
-  sphere(ctx, x, y, 11, ok ? '#19b36b' : '#e0001b');
-  label(ctx, text, x + 20, y + 1, { size, align: 'left', color: ok ? '#0b6e42' : '#b00015' });
-}
 
-/** White sticker sheet with a hairline frame, a title and a credit line. */
-export function drawStickerSheet(ctx, W, H, title, credit) {
+
+/** White sticker sheet with a hairline frame, a title and the levisim name. */
+export function drawStickerSheet(ctx, W, H, title) {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = '#16181c';
@@ -356,64 +225,101 @@ export function drawStickerSheet(ctx, W, H, title, credit) {
   rr(ctx, 8, 8, W - 16, H - 16, 18);
   ctx.stroke();
   label(ctx, title, 34, 44, { size: 25, align: 'left', box: false, weight: 800 });
-  if (credit) label(ctx, credit, 34, H - 34, { size: 16, align: 'left', box: false, weight: 600, color: '#5b626c' });
-  label(ctx, 'click to enlarge', W - 34, H - 34, { size: 16, align: 'right', box: false, weight: 600, color: '#5b626c' });
 }
 
 /* ============================================================================
  * The five benches (canvas 1024 × 640)
+ * Icon orientations: lasers emit to the right, mirrors reflect to the left, the photodiode takes
+ * light from the right, the cube's diagonal runs top-left to bottom-right. Order of drawing:
+ * chamber, beams, components, particles, labels.
  * ========================================================================== */
 
-/** Free-space optical tweezer: laser, λ/2 and PBS, in-vacuum objective pair, split detection. */
-export function drawTweezerSchematic(ctx, W, H, info = {}) {
-  const y = 318;
-  beam(ctx, [[185, y], [455, y]]);
-  beam(ctx, [[605, y], [880, y]]);
-  beam(ctx, [[742, y], [742, 168]]);
-  chamber(ctx, 530, y, 128);
-  focus(ctx, 462, 530, y, 30);
-  focus(ctx, 598, 530, y, 30);
+const LASER_W = 132;
 
-  laser(ctx, 112, y, { lines: ['Trapping', info.power || '400 mW'] });
-  plate(ctx, 240, y);
-  label(ctx, 'λ/2', 240, y + 62);
-  cube(ctx, 328, y, 58, { diag: '/' });
-  label(ctx, 'PBS', 328, y + 52);
-  lens(ctx, 458, y, { h: 84 });
-  lens(ctx, 602, y, { h: 84 });
-
-  // four electrodes around the trapped sphere
-  for (const [dx, dy] of [[-34, -44], [34, -44], [-34, 44], [34, 44]]) rod(ctx, 530 + dx, y + dy, 13);
-  sphere(ctx, 530, y, 11);
-  label(ctx, info.pressure || '1e-2 mbar', 530, y - 150, { size: 20 });
-  label(ctx, `force angle ψ = ${info.psi || '+45°'}`, 380, y + 150, { size: 20 });
-
-  cube(ctx, 742, y, 58, { diag: '\\' });
-  label(ctx, '50:50', 742, y + 52);
-  detector(ctx, 892, y);
-  label(ctx, 'Detector x', 902, y - 52);
-  detector(ctx, 742, 156, { deg: -90 });
-  label(ctx, 'Detector y', 742, 96);
-
-  // signals to the analyser, feedback to the electrodes
-  wire(ctx, [[926, y], [962, y], [962, 500], [900, 500]]);
-  wire(ctx, [[772, 136], [990, 136], [990, 528], [900, 528]]);
-  wire(ctx, [[700, 514], [530, 514], [530, y + 118]]);
-  box(ctx, 800, 514, 200, 76, ['Spectrum analyser', 'and feedback']);
+/** Centre of a laser icon whose output is at (x, y), emitting along `deg` (0 = right, -90 = up). */
+function laserCentre(x, y, deg = 0, w = LASER_W) {
+  const r = (deg * Math.PI) / 180;
+  return [x - (w / 2) * Math.cos(r), y - (w / 2) * Math.sin(r)];
 }
 
-/** Coherent-scattering cavity: tweezer array into a Fabry-Pérot cavity, homodyne read-out. */
-export function drawCavitySchematic(ctx, W, H, info = {}) {
-  const y = 286;
-  const cx = 410;
-  const n = Math.max(1, Math.min(8, info.num_traps || 2));
+/** A laser icon whose output is at (x, y), emitting along `deg`. */
+function laserAt(ctx, x, y, deg = 0, name = 'laser', w = LASER_W, tint = undefined) {
+  const [lx, ly] = laserCentre(x, y, deg, w);
+  icon(ctx, name, lx, ly, { w, deg, tint });
+}
 
-  beam(ctx, [[cx + 108, y], [712, y]]);
-  beam(ctx, [[770, y], [880, y]]);
-  beam(ctx, [[742, y - 29], [742, 150]]);
-  beam(ctx, [[742, 505], [742, y + 29]], { color: '#ff7a00' });
-  chamber(ctx, cx, y, 168);
+/** Free-space optical tweezer: laser, λ/2 and PBS, in-vacuum objective pair, split detection. */
+export function drawTweezerSchematic(ctx) {
+  const y = 300;
+  const [lx] = laserCentre(172, y);
+  chamber(ctx, 530, y, 128);
+  // laser to the first objective, second objective to the 50:50 cube, and on to the detectors
+  beam(ctx, [[lx, y], [460, y]]);
+  beam(ctx, [[600, y], [890, y]]);
+  beam(ctx, [[742, y], [742, 146]]);
+  focus(ctx, 460, 530, y, 30);
+  focus(ctx, 600, 530, y, 30);
 
+  laserAt(ctx, 172, y);
+  label(ctx, 'Trapping laser', 106, y + 72);
+  icon(ctx, 'halfWave', 240, y, { h: 86 });
+  label(ctx, 'λ/2', 240, y + 62);
+  icon(ctx, 'cube', 330, y, { h: 62 });
+  label(ctx, 'PBS', 330, y + 54);
+  icon(ctx, 'lens', 460, y, { h: 86 });
+  icon(ctx, 'lens', 600, y, { h: 86 });
+
+  for (const [dx, dy] of [[-34, -44], [34, -44], [-34, 44], [34, 44]]) rod(ctx, 530 + dx, y + dy, 13);
+  sphere(ctx, 530, y, 11);
+  label(ctx, 'Vacuum chamber', 530, y - 150, { size: 19 });
+
+  icon(ctx, 'cube', 742, y, { h: 62, deg: 90 });
+  label(ctx, '50:50', 742, y + 54);
+  icon(ctx, 'photodiode', 890, y, { h: 70, flip: true });
+  label(ctx, 'Detector x', 892, y - 56);
+  icon(ctx, 'photodiode', 742, 146, { h: 70, deg: 90 });
+  label(ctx, 'Detector y', 742, 90);
+
+  wire(ctx, [[912, y], [962, y], [962, 470], [924, 470]]);
+  wire(ctx, [[762, 146], [990, 146], [990, 500], [924, 500]]);
+  icon(ctx, 'spectrumAnalyser', 832, 486, { w: 190 });
+  label(ctx, 'Spectrum analyser', 832, 548, { size: 18 });
+  wire(ctx, [[738, 486], [656, 486]]);
+  icon(ctx, 'servo', 630, 486, { h: 66 });
+  label(ctx, 'Feedback', 630, 540, { size: 18 });
+  wire(ctx, [[603, 486], [530, 486], [530, y + 118]]);
+}
+
+/** Particle positions along the cavity axis, and the drawing sizes that suit their number. */
+export function cavityArrayLayout(numTraps = 2) {
+  const n = Math.max(1, Math.min(8, Math.round(Number(numTraps) || 1)));
+  const pitch = n > 1 ? Math.min(80, 160 / (n - 1)) : 0;
+  const offsets = Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * pitch);
+  const spread = pitch * (n - 1);
+  return {
+    n,
+    pitch,
+    offsets,
+    radius: n <= 4 ? 10 : 8,
+    beamWidth: n <= 4 ? 6 : 4.5,
+    lensWidth: Math.min(200, Math.max(128, spread + 70)),
+    arrayWidth: Math.max(90, spread + 50),
+  };
+}
+
+/**
+ * Coherent-scattering cavity: N tweezers from one laser, through one objective, hold N particles
+ * along the axis of a Fabry-Pérot cavity; the cavity output is read out by homodyne detection.
+ */
+export function drawCavitySchematic(ctx, W = 1024, H = 640, { num_traps = 2 } = {}) {
+  const y = 270;
+  const cx = 400;
+  const lay = cavityArrayLayout(num_traps);
+  const arrayY = 520;
+  const lensY = 362;
+  const [, loY] = laserCentre(742, 474, -90, 104);
+
+  chamber(ctx, cx, y, 162);
   // standing wave between the mirrors
   ctx.save();
   ctx.fillStyle = 'rgba(224, 0, 27, 0.20)';
@@ -427,234 +333,201 @@ export function drawCavitySchematic(ctx, W, H, info = {}) {
   }
   ctx.stroke();
   ctx.restore();
-  cavityMirror(ctx, cx - 110, y, { facing: 'right' });
-  cavityMirror(ctx, cx + 110, y, { facing: 'left' });
-  label(ctx, `Finesse ${info.finesse || '40k'}`, cx, y - 92, { size: 19 });
 
-  // tweezers from below, one per particle
-  const span = n === 1 ? 0 : Math.min(150, 34 * (n - 1));
-  for (let i = 0; i < n; i++) {
-    const bx = cx + (n === 1 ? 0 : -span / 2 + (i / (n - 1)) * span);
-    beam(ctx, [[bx, 512], [bx, y + 6]], { width: 6 });
-    sphere(ctx, bx, y, 10);
-  }
-  lens(ctx, cx, 392, { h: Math.max(84, span + 60), w: 20, deg: 90 });
-  laser(ctx, cx, 548, { w: 70, h: 210, deg: -90, lines: [`${n} tweezer${n > 1 ? 's' : ''}  φ, θ`] });
+  // cavity output to the 50:50 cube and the two detectors; local oscillator from below
+  beam(ctx, [[cx + 112, y], [742, y], [890, y]]);
+  beam(ctx, [[742, y], [742, 136]]);
+  beam(ctx, [[742, loY], [742, y]], { color: '#ff7a00' });
 
-  cube(ctx, 742, y, 58, { diag: '\\' });
-  label(ctx, '50:50', 800, y + 46, { size: 19 });
-  detector(ctx, 892, y);
-  detector(ctx, 742, 138, { deg: -90 });
-  box(ctx, 742, 540, 150, 66, ['Local oscillator', `θ = ${info.theta_hom || '45°'}`], { size: 18 });
+  // N tweezers: one objective, then one beam per particle, drawn over the glass
+  icon(ctx, 'lens', cx, lensY, { h: lay.lensWidth, deg: 90 });
+  for (const dx of lay.offsets) beam(ctx, [[cx + dx, arrayY], [cx + dx, y]], { width: lay.beamWidth });
+  icon(ctx, 'tweezerArray', cx, arrayY + 50, { w: 100, h: lay.arrayWidth, deg: -90, n: lay.n, pitch: lay.pitch });
+  label(ctx, lay.n === 1 ? 'Tweezer' : `${lay.n} tweezers`, cx - lay.arrayWidth / 2 - 16, arrayY + 50, { size: 18, align: 'right' });
 
-  wire(ctx, [[926, y], [962, y], [962, 420]]);
-  wire(ctx, [[772, 118], [990, 118], [990, 420]]);
-  box(ctx, 932, 462, 150, 84, ['Homodyne', 'difference', 'spectrum'], { size: 17 });
+  icon(ctx, 'curvedMirror', cx - 112, y, { h: 96, flip: true });
+  icon(ctx, 'curvedMirror', cx + 112, y, { h: 96 });
+  for (const dx of lay.offsets) sphere(ctx, cx + dx, y, lay.radius);
+  label(ctx, 'Cavity', cx, y - 92, { size: 19 });
 
-  const ok = !info.stable || info.stable === 'STABLE';
-  lamp(ctx, 46, 96, ok, ok ? 'Stable' : (info.stable || 'Unstable'), { size: 20 });
+  icon(ctx, 'cube', 742, y, { h: 62, deg: 90 });
+  label(ctx, '50:50', 800, y + 46, { size: 18 });
+  icon(ctx, 'photodiode', 890, y, { h: 70, flip: true });
+  icon(ctx, 'photodiode', 742, 136, { h: 70, deg: 90 });
+  laserAt(ctx, 742, 474, -90, 'laser', 104, '#ff7a00');
+  label(ctx, 'Local oscillator', 800, 534, { size: 18, align: 'left' });
+
+  wire(ctx, [[912, y], [950, y], [950, 400]]);
+  wire(ctx, [[762, 136], [990, 136], [990, 430], [979, 430]]);
+  icon(ctx, 'difference', 950, 430, { h: 64 });
+  label(ctx, 'Homodyne', 950, 486, { size: 18 });
 }
 
 /** Quadrupole Paul trap: four rf rods end-on, probe beam and scattered-light detector. */
-export function drawPaulSchematic(ctx, W, H, info = {}) {
-  const y = 300;
+export function drawPaulSchematic(ctx) {
+  const y = 290;
   const cx = 500;
-  beam(ctx, [[185, y], [845, y]], { width: 6 });
-  chamber(ctx, cx, y, 162);
-  beam(ctx, [[cx - 149, y], [cx + 149, y]], { width: 6 });
-
-  laser(ctx, 112, y, { lines: ['Probe', 'laser'] });
+  const probe = '#0ea5e9';
+  const [lx] = laserCentre(172, y);
+  chamber(ctx, cx, y, 156);
+  beam(ctx, [[lx, y], [866, y]], { color: probe, width: 6 });
+  laserAt(ctx, 172, y, 0, 'laser', LASER_W, probe);
+  label(ctx, 'Probe laser', 106, y + 72);
 
   const amber = '#e2a93b';
   const blue = '#6aa3e8';
-  const rods = [[-64, -64, amber, '+'], [64, 64, amber, '+'], [64, -64, blue, '−'], [-64, 64, blue, '−']];
-  wire(ctx, [[270, 472], [270, y + 44], [cx - 151, y + 44]]);
-  for (const [dx, dy, col, sign] of rods) rod(ctx, cx + dx, y + dy, 27, { color: col, text: sign });
+  const rods = [[-62, -62, amber, '+'], [62, 62, amber, '+'], [62, -62, blue, '−'], [-62, 62, blue, '−']];
+  wire(ctx, [[350, 496], [cx - 62, 496], [cx - 62, y + 87]]);
+  for (const [dx, dy, col, sign] of rods) rod(ctx, cx + dx, y + dy, 26, { color: col, text: sign });
   sphere(ctx, cx, y, 11);
-  label(ctx, `Q = ${info.charge || '400 e'}`, cx, y + 36, { size: 19 });
-  label(ctx, `${(info.trap_type || 'linear')} trap`, cx, y - 186, { size: 20 });
+  label(ctx, 'rf quadrupole', cx, y - 178, { size: 19 });
 
-  box(ctx, 270, 514, 210, 84, ['rf drive', `${info.V_rf || '350 V'}  ${info.f_rf || '15 kHz'}`], { top: '#fff7e0', bottom: '#f0cf80', edge: '#8a6414' });
+  icon(ctx, 'signalGenerator', 190, 496, { h: 70 });
+  label(ctx, 'rf source', 190, 552, { size: 18 });
+  wire(ctx, [[222, 496], [289, 496]]);
+  icon(ctx, 'hvAmplifier', 320, 496, { h: 76 });
+  label(ctx, 'HV amplifier', 320, 552, { size: 18 });
 
-  detector(ctx, 858, y);
-  label(ctx, 'Detector', 868, y - 52);
-  wire(ctx, [[892, y], [930, y], [930, 470]]);
-  box(ctx, 860, 514, 200, 84, ['Spectrum analyser', 'Mathieu a, q']);
-
-  const ok = !info.stable || info.stable === 'STABLE';
-  lamp(ctx, 46, 96, ok, ok ? 'Stable' : (info.stable || 'Unstable'), { size: 20 });
+  icon(ctx, 'photodiode', 866, y, { h: 70, flip: true });
+  label(ctx, 'Detector', 868, y - 56);
+  wire(ctx, [[888, y], [930, y], [930, 453]]);
+  icon(ctx, 'spectrumAnalyser', 860, 492, { w: 190 });
+  label(ctx, 'Spectrum analyser', 860, 554, { size: 18 });
 }
 
 /** Magneto-gravitational trap: four pole pieces around the particle, probe beam through the gap. */
-export function drawMagneticSchematic(ctx, W, H, info = {}) {
-  const y = 300;
+export function drawMagneticSchematic(ctx) {
+  const y = 290;
   const cx = 500;
   const green = '#12a150';
-  beam(ctx, [[185, y], [845, y]], { color: green, width: 6 });
-  chamber(ctx, cx, y, 162);
-  beam(ctx, [[cx - 149, y], [cx + 149, y]], { color: green, width: 6 });
-
-  laser(ctx, 112, y, { lines: ['Probe', 'laser'], band: green });
+  chamber(ctx, cx, y, 156);
+  beam(ctx, [[120, y], [866, y]], { color: green, width: 6 });
+  icon(ctx, 'diodeGreen', 120, y, { w: 132 });
+  label(ctx, 'Probe laser', 120, y + 56);
 
   // four pole pieces at the corners of the trapping region; the beam passes through the gap
-  pole(ctx, cx - 62, y - 62, 92, 58, 'N', 45);
-  pole(ctx, cx + 62, y + 62, 92, 58, 'N', 45);
-  pole(ctx, cx + 62, y - 62, 92, 58, 'S', -45);
-  pole(ctx, cx - 62, y + 62, 92, 58, 'S', -45);
+  pole(ctx, cx - 60, y - 60, 88, 56, 'N', 45);
+  pole(ctx, cx + 60, y + 60, 88, 56, 'N', 45);
+  pole(ctx, cx + 60, y - 60, 88, 56, 'S', -45);
+  pole(ctx, cx - 60, y + 60, 88, 56, 'S', -45);
+  sphere(ctx, cx, y + 9, 11, '#19b36b');
+  label(ctx, 'Pole pieces', cx, y - 178, { size: 19 });
 
   // gravity
-  wire(ctx, [[cx + 200, y + 34], [cx + 200, y + 96]], { width: 4 });
+  wire(ctx, [[cx + 196, y + 34], [cx + 196, y + 96]], { width: 4 });
   ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.moveTo(cx + 200, y + 114);
-  ctx.lineTo(cx + 190, y + 92);
-  ctx.lineTo(cx + 210, y + 92);
+  ctx.moveTo(cx + 196, y + 114);
+  ctx.lineTo(cx + 186, y + 92);
+  ctx.lineTo(cx + 206, y + 92);
   ctx.closePath();
   ctx.fill();
-  label(ctx, 'g', cx + 222, y + 74, { size: 26, box: false });
+  label(ctx, 'g', cx + 218, y + 74, { size: 26, box: false });
 
-  const levitated = !info.status || info.status === 'LEVITATED';
-  sphere(ctx, cx, y + (levitated ? 9 : 40), 11, levitated ? '#19b36b' : '#e0001b');
-  label(ctx, info.material || 'Graphite', cx, y - 186, { size: 20 });
-  label(ctx, `Field gradient ${info.grad || '380 T/m'}`, 40, 490, { size: 20, align: 'left' });
-  label(ctx, `Sag below the field zero ${info.yeq || '−12 μm'}`, 40, 520, { size: 20, align: 'left' });
-  label(ctx, `Levitation margin ${info.margin || '3.2×'}`, 40, 550, { size: 20, align: 'left' });
-
-  detector(ctx, 858, y);
-  label(ctx, 'Detector', 868, y - 52);
-  wire(ctx, [[892, y], [930, y], [930, 470]]);
-  box(ctx, 860, 514, 200, 84, ['Spectrum', 'analyser']);
-
-  lamp(ctx, 46, 96, levitated, levitated ? 'Levitated' : 'Dropped', { size: 20 });
+  icon(ctx, 'photodiode', 866, y, { h: 70, flip: true });
+  label(ctx, 'Detector', 868, y - 56);
+  wire(ctx, [[888, y], [930, y], [930, 453]]);
+  icon(ctx, 'spectrumAnalyser', 860, 492, { w: 190 });
+  label(ctx, 'Spectrum analyser', 860, 554, { size: 18 });
 }
 
-/** Two-tone entanglement: red and blue tweezer tones combined onto a particle in a cavity. */
-export function drawTwoToneSchematic(ctx, W, H, info = {}) {
-  const y = 286;
-  const cx = 610;
+/** Two-tone entanglement: red and blue tones combined onto a particle in a cavity. */
+export function drawTwoToneSchematic(ctx) {
+  const y = 250;
+  const cx = 640;
   const red = BEAM_RED;
   const blue = '#1f6fe0';
   const both = '#8a2be2';
+  const [lx] = laserCentre(150, 0, 0, 112);
 
-  // tones: red straight through the combiner, blue folded in from above
-  beam(ctx, [[185, 520], [330, 520]], { color: red });
-  beam(ctx, [[185, 420], [330, 420], [330, 491]], { color: blue });
-  beam(ctx, [[359, 520], [cx, 520], [cx, y + 8]], { color: both });
-  beam(ctx, [[cx + 104, y], [870, y]]);
-  chamber(ctx, cx, y, 160);
-  beam(ctx, [[cx, y + 147], [cx, y + 8]], { color: both });
-
+  chamber(ctx, cx, y, 150);
   ctx.save();
   ctx.fillStyle = 'rgba(224, 0, 27, 0.20)';
-  ctx.fillRect(cx - 96, y - 15, 192, 30);
+  ctx.fillRect(cx - 92, y - 15, 184, 30);
   ctx.restore();
-  cavityMirror(ctx, cx - 106, y, { facing: 'right' });
-  cavityMirror(ctx, cx + 106, y, { facing: 'left' });
+
+  beam(ctx, [[lx, 470], [330, 470]], { color: red });
+  beam(ctx, [[lx, 370], [330, 370], [330, 470]], { color: blue });
+  beam(ctx, [[330, 470], [cx, 470], [cx, y]], { color: both });
+  beam(ctx, [[cx + 104, y], [906, y]]);
+
+  icon(ctx, 'curvedMirror', cx - 104, y, { h: 92, flip: true });
+  icon(ctx, 'curvedMirror', cx + 104, y, { h: 92 });
   sphere(ctx, cx, y, 11);
-  label(ctx, `C = ${info.C || '8.0'}`, cx, y - 92, { size: 19 });
+  label(ctx, 'Cavity', cx, y - 84, { size: 19 });
 
-  laser(ctx, 112, 520, { lines: ['Red tone', '−Ω'], band: red });
-  laser(ctx, 112, 420, { lines: ['Blue tone', '+Ω'], band: blue });
-  mirror(ctx, 330, 420, -45);
-  cube(ctx, 330, 520, 58, { diag: '\\' });
-  mirror(ctx, cx, 520, 45);
-  label(ctx, `G+ / G− = ${info.ratio || '0.45'}`, 470, 556, { size: 19 });
+  laserAt(ctx, 150, 470, 0, 'laser', 112);
+  label(ctx, 'Red tone (−Ω)', 94, 528, { size: 18 });
+  laserAt(ctx, 150, 370, 0, 'laser', 112, blue);
+  label(ctx, 'Blue tone (+Ω)', 94, 312, { size: 18 });
+  icon(ctx, 'aom', 236, 370, { h: 50 });
+  label(ctx, 'AOM', 236, 330, { size: 17 });
+  icon(ctx, 'mirror', 330, 370, { h: 70, deg: -45 });
+  icon(ctx, 'cube', 330, 470, { h: 58 });
+  icon(ctx, 'mirror', cx, 470, { h: 70, deg: 45 });
 
-  detector(ctx, 884, y);
-  label(ctx, 'Heterodyne', 884, y - 52);
-
-  // phase-space sketch of the two-mode state
-  const px = 170;
-  const py = 210;
-  ctx.save();
-  ctx.strokeStyle = '#59606a';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(px - 84, py); ctx.lineTo(px + 84, py);
-  ctx.moveTo(px, py - 84); ctx.lineTo(px, py + 84);
-  ctx.stroke();
-  ctx.setLineDash([6, 5]);
-  ctx.beginPath();
-  ctx.arc(px, py, 40, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.translate(px, py);
-  ctx.rotate(-Math.PI / 4);
-  ctx.fillStyle = info.entangled ? 'rgba(25, 179, 107, 0.35)' : 'rgba(120, 128, 138, 0.30)';
-  ctx.strokeStyle = info.entangled ? '#0b6e42' : '#59606a';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.ellipse(0, 0, info.entangled ? 70 : 46, info.entangled ? 20 : 38, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  ctx.restore();
-  label(ctx, `log-negativity ${info.E_N || '0.00'}`, px, py + 108, { size: 19 });
-
-  const stable = !info.status || !/UNSTABLE/.test(info.status);
-  const text = !stable ? 'Unstable' : (info.entangled ? 'Entangled' : 'Separable');
-  lamp(ctx, 46, 96, stable && Boolean(info.entangled), text, { size: 20 });
+  icon(ctx, 'photodiode', 906, y, { h: 70, flip: true });
+  label(ctx, 'Heterodyne', 906, y - 56);
 }
 
-/** Dark focus tweezer (Almeida et al., PRL 2023): 780 nm laser -> PBS -> SLM -> NA obj -> clove oil -> QPD. */
-export function drawDarkFocusSchematic(ctx, W, H, info = {}) {
-  const y = 310;
-  const yTop = 185;
-  const cx = 560;
-  const trapRed = BEAM_RED;
-  const probeAmber = '#d97706';
+/**
+ * Dark focus tweezer (Almeida 2023): the 780 nm beam is shaped on a spatial light modulator into a
+ * Gaussian plus a phase-shifted LG01 mode, whose focus is dark at its centre; the objective focuses
+ * it into a cuvette of clove oil, where a silica sphere (of lower index than the oil) is held in the
+ * dark bottle. A second lens collects the light onto a quadrant photodiode.
+ */
+export function drawDarkFocusSchematic(ctx) {
+  const y = 330;
+  const yTop = 150;
+  const cx = 640;
+  const [lx] = laserCentre(150, y);
 
-  // Trap arm: Laser -> PBS -> SLM -> Objective -> Sample
-  beam(ctx, [[165, y], [305, y]], { color: trapRed, width: 9 });
-  beam(ctx, [[305, y], [305, yTop], [420, yTop], [420, y]], { color: trapRed, width: 8 });
-  beam(ctx, [[420, y], [cx - 72, y]], { color: trapRed, width: 9 });
-  // Weak probe arm: PBS straight through to sample -> collection objective -> Pol -> QPD
-  beam(ctx, [[305, y], [cx - 72, y]], { color: probeAmber, width: 5, dashed: true });
-  beam(ctx, [[cx + 72, y], [855, y]], { color: probeAmber, width: 5, dashed: true });
-
-  // Optical bottle focus cones inside sample cell
-  focus(ctx, cx - 70, cx, y, 22, { color: trapRed, waist: 9 });
-  focus(ctx, cx + 70, cx, y, 16, { color: probeAmber, waist: 5 });
-
-  // Sample cuvette (clove oil n_m = 1.53)
+  // the cuvette of clove oil
   ctx.save();
-  ctx.fillStyle = 'rgba(251, 191, 36, 0.16)';
-  ctx.strokeStyle = '#92400e';
+  ctx.fillStyle = 'rgba(217, 140, 30, 0.20)';
+  ctx.strokeStyle = '#8a5a12';
   ctx.lineWidth = 3;
-  rr(ctx, cx - 54, y - 62, 108, 124, 10);
+  rr(ctx, cx - 62, y - 82, 124, 164, 12);
   ctx.fill();
-  ctx.stroke();
-  // Dark focus ring + trapped silica sphere
-  ctx.strokeStyle = trapRed;
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.arc(cx, y, 22, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
-  const trapped = info.trapped !== undefined ? Boolean(info.trapped) : true;
-  sphere(ctx, cx, y + (trapped ? 0 : 28), 9, trapped ? '#0ea5e9' : '#e0001b');
-  label(ctx, 'Clove oil sample', cx, y - 84, { size: 19 });
-  label(ctx, `NA ${info.na || '0.46'}`, cx - 64, y + 84, { size: 17 });
-  label(ctx, 'NA 0.4', cx + 78, y + 84, { size: 17 });
+  // laser -> mirror -> SLM -> mirror -> objective -> cuvette -> collection lens -> detector
+  beam(ctx, [[lx, y], [300, y], [300, yTop], [470, yTop], [470, y], [548, y]]);
+  beam(ctx, [[732, y], [890, y]]);
+  focus(ctx, 548, cx, y, 34, { waist: 12 });
+  focus(ctx, 732, cx, y, 34, { waist: 12 });
 
-  // Components
-  laser(ctx, 102, y, { w: 136, h: 62, lines: ['780 nm', 'cw laser'], band: trapRed });
-  cube(ctx, 305, y, 52, { diag: '/' });
-  label(ctx, 'PBS', 305, y + 48, { size: 18 });
+  // the dark focus: bright ring, dark core, and the sphere in it
+  ctx.save();
+  ctx.fillStyle = 'rgba(15, 20, 30, 0.82)';
+  ctx.beginPath();
+  ctx.ellipse(cx, y, 22, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = BEAM_RED;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.restore();
+  sphere(ctx, cx, y, 9, '#7dd3fc');
 
-  // SLM box on top-left corner
-  box(ctx, 305, yTop, 118, 54, ['SLM', `θ = ${info.theta || '180°'}`], { top: '#e0f2fe', bottom: '#bae6fd', edge: '#0369a1' });
-  mirror(ctx, 420, yTop, -45);
-  cube(ctx, 420, y, 48, { diag: '\\' });
-  label(ctx, 'Mode CCD', 420, y + 54, { size: 17 });
+  laserAt(ctx, 150, y);
+  label(ctx, 'Trapping laser, 780 nm', 128, y + 72, { size: 18 });
+  icon(ctx, 'mirror', 300, y, { h: 70, deg: 45 });
+  box(ctx, 385, yTop - 4, 128, 64, ['SLM', 'phase θ'], { top: '#e7f1fb', bottom: '#b9d3ea', edge: '#2d5f8a', size: 18 });
+  icon(ctx, 'mirror', 300, yTop, { h: 70, deg: 225 });
+  icon(ctx, 'mirror', 470, yTop, { h: 70, deg: 135 });
+  icon(ctx, 'mirror', 470, y, { h: 70, deg: -45 });
+  icon(ctx, 'lens', 548, y, { h: 96 });
+  label(ctx, 'Objective', 520, y + 76, { size: 18 });
+  label(ctx, 'Clove oil', cx, y - 104, { size: 19 });
+  icon(ctx, 'lens', 732, y, { h: 96 });
+  label(ctx, 'Collection', 762, y + 76, { size: 18 });
 
-  // Polarizer + QPD + Spectrum analyser
-  box(ctx, 742, y, 42, 68, ['Pol'], { top: '#dcfce7', bottom: '#bbf7d0', edge: '#15803d' });
-  detector(ctx, 868, y);
-  label(ctx, 'QPD', 868, y - 50, { size: 19 });
-  wire(ctx, [[900, y], [932, y], [932, 485]]);
-  box(ctx, 840, 526, 220, 78, ['Spectrum analyser', `f_c = ${info.fc || '13.4 Hz'}`]);
+  icon(ctx, 'photodiode', 890, y, { h: 70, flip: true });
+  label(ctx, 'Quadrant detector', 880, y - 58, { size: 18 });
+  wire(ctx, [[912, y], [962, y], [962, 500], [924, 500]]);
+  icon(ctx, 'spectrumAnalyser', 832, 500, { w: 190 });
+  label(ctx, 'Spectrum analyser', 832, 562, { size: 18 });
 
-  label(ctx, 'G(0,0) + exp(iθ) LG(0,1) optical bottle', 48, 526, { size: 19, align: 'left' });
-  lamp(ctx, 46, 96, trapped, trapped ? 'Dark Focus Trapped' : 'Trap Lost', { size: 20 });
+  label(ctx, 'Gaussian + LG01 with phase θ: a focus that is dark at its centre', 60, 560, { size: 18, align: 'left', box: false });
 }

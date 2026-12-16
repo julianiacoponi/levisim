@@ -64,7 +64,7 @@ export const DEFAULT_CAVITY_PARAMS = {
   pressure_mbar: 1e-6,
   temperature_K: 300.0,
   photon_recoil: true,
-  // PRR 8 mode-comb parameters (used when mode === 'comb')
+  // Iacoponi 2026 mode-comb parameters (used when mode === 'comb')
   comb_mid_kHz: 300.0,
   comb_span_kHz: 100.0,
   comb_g_kHz: -40.0,
@@ -424,6 +424,7 @@ export function buildCavitySystem(rawParams = {}) {
 
   const dims = [];
   let A0 = 0.0, P0 = 0.0, nCav = 0.0;
+  let DeltaEff = Delta;
   const lambda = p.wavelength_nm * NM;
   const kTw = (2.0 * PI) / lambda;
   const omegaTw = C * kTw;
@@ -431,7 +432,7 @@ export function buildCavitySystem(rawParams = {}) {
   const E0Cav = Math.sqrt((HBAR * omegaCav) / (2.0 * EPS0 * Vc));
 
   if (p.mode === 'comb') {
-    // Exact PRR 8 equal-spacing mode comb (matching ΩModel('equal spacing') + shelf defaults)
+    // Exact Iacoponi 2026 equal-spacing mode comb (matching ΩModel('equal spacing') + shelf defaults)
     const rho = 2200.0;
     const r = 75.0 * NM;
     const m = rho * (4.0 / 3.0) * PI * r * r * r;
@@ -440,11 +441,28 @@ export function buildCavitySystem(rawParams = {}) {
     const omegaSpan = p.comb_span_kHz * KHZ;
     const gVal = p.comb_g_kHz * KHZ;
 
+    const xyAxes = Math.min(2, axesPerTrap);
+    const numXY = numTraps * xyAxes;
+    const trapOx = new Float64Array(numTraps);
+    for (let t = 0; t < numTraps; t++) {
+      const xyIdxX = t * xyAxes;
+      const fracX = numXY > 1 ? xyIdxX / (numXY - 1) - 0.5 : 0.0;
+      trapOx[t] = omegaMid + fracX * omegaSpan;
+    }
+
     for (let i = 0; i < numDims; i++) {
-      const trapIdx = Math.floor(i / axesPerTrap) + 1;
+      const t = Math.floor(i / axesPerTrap);
+      const trapIdx = t + 1;
       const axis = axisNames[i % axesPerTrap];
-      const frac = numDims > 1 ? i / (numDims - 1) - 0.5 : 0.0;
-      const Omega = omegaMid + frac * omegaSpan;
+      let Omega;
+      if (axis === 'z') {
+        // Matches MultiTrap Ωz = Ωx / Ωz_to_Ωx_multiplier (default 10)
+        Omega = trapOx[t] / 10.0;
+      } else {
+        const xyIdx = t * xyAxes + (axis === 'y' ? 1 : 0);
+        const frac = numXY > 1 ? xyIdx / (numXY - 1) - 0.5 : 0.0;
+        Omega = omegaMid + frac * omegaSpan;
+      }
       const phiDeg = Array.isArray(p.phi_deg_list) && p.phi_deg_list[trapIdx - 1] !== undefined
         ? Number(p.phi_deg_list[trapIdx - 1])
         : (trapIdx === 2 ? p.phi2_deg : 0.0);
@@ -473,15 +491,22 @@ export function buildCavitySystem(rawParams = {}) {
       });
     }
   } else {
-    // Physical MultiTrap coherent-scattering system (matching MultiTrapBase.setup_levitated_physics)
+    // Physical MultiTrap coherent-scattering system (levisim 1.0 defaults:
+    // static_cavity_shifts=True, static_cavity_phases=True, cavity_dispersive_coupling=True,
+    // cavity_envelope=True, cavity_effective_polarisability=True)
     const Power = p.power_mW * MW;
     const Phi = p.phi_sw_pi * PI;
     const rho = 1850.0;
     const epsr = 1.98;
+    const sinPhi = Math.sin(Phi);
+    const cosPhi = Math.cos(Phi);
+    const cos2Phi = Math.cos(2.0 * Phi);
+    const sin2Phi = Math.sin(2.0 * Phi);
 
     const traps = [];
     let wdTotalRe = 0.0;
     let wdTotalIm = 0.0;
+    let dispersiveShift = 0.0;
     for (let t = 0; t < numTraps; t++) {
       const [wxUm, wyUm] = BUILTIN_WAISTS_UM[t % BUILTIN_WAISTS_UM.length];
       const wx0 = wxUm * UM;
@@ -494,10 +519,12 @@ export function buildCavitySystem(rawParams = {}) {
       const m = rho * Vb;
       const alpha0 = 3.0 * Vb * EPS0 * ((epsr - 1.0) / (epsr + 2.0));
       const rad = (kTw * kTw * kTw / (6.0 * PI * EPS0)) * alpha0;
-      const alphaRe = alpha0 / (1.0 + rad * rad);
-      const Ox = Math.sqrt((alphaRe * E0tw * E0tw) / (wx0 * wx0 * m));
-      const Oy = Math.sqrt((alphaRe * E0tw * E0tw) / (wy0 * wy0 * m));
-      const Oz = Math.sqrt((alphaRe * E0tw * E0tw) / (2.0 * zR * zR * m));
+      const radDen = 1.0 + rad * rad;
+      const alphaRe = alpha0 / radDen;
+      const alphaIm = (alpha0 * rad) / radDen;
+      const Ox0 = Math.sqrt((alphaRe * E0tw * E0tw) / (wx0 * wx0 * m));
+      const Oy0 = Math.sqrt((alphaRe * E0tw * E0tw) / (wy0 * wy0 * m));
+      const Oz0 = Math.sqrt((alphaRe * E0tw * E0tw) / (2.0 * zR * zR * m));
       const Gth = (1.0 + PI / 8.0) * (1.0 / (rho * r)) * ((M_AIR * vth * Pgas) / (KB * Tgas));
 
       const thetaDeg = Array.isArray(p.theta_deg_list) && p.theta_deg_list[t] !== undefined
@@ -505,78 +532,131 @@ export function buildCavitySystem(rawParams = {}) {
         : p.theta_tw_deg;
       const thetaTw = thetaDeg * DEG;
 
-      const Ed = 0.5 * alpha0 * E0tw * E0Cav;
+      // cavity_effective_polarisability=True: use Re(alpha_eff) in drive & cavity dispersive terms
+      const alphaPol = alphaRe;
+      const Ed = 0.5 * alphaPol * E0tw * E0Cav;
       const wd = Ed / HBAR;
       const phiDeg = Array.isArray(p.phi_deg_list) && p.phi_deg_list[t] !== undefined
         ? Number(p.phi_deg_list[t])
         : (t === 0 ? 0.0 : (t === 1 ? p.phi2_deg : BUILTIN_PHASES_DEG[t % BUILTIN_PHASES_DEG.length]));
       const phiRad = phiDeg * DEG;
-      const drive = wd * Math.sin(thetaTw) * Math.cos(Phi);
+      const drive = wd * Math.sin(thetaTw) * cosPhi;
       wdTotalRe += drive * Math.cos(phiRad);
       wdTotalIm += drive * Math.sin(phiRad);
+      // cavity_dispersive_coupling=True: cavity resonance pull delta_n * cos^2(Phi)
+      const deltaDisp = (alphaPol * E0Cav * E0Cav) / HBAR;
+      dispersiveShift += deltaDisp * cosPhi * cosPhi;
       traps.push({
         t: t + 1,
-        m, r, alphaRe, E0tw, zR, Ox, Oy, Oz, Gth, wd,
+        m, r, wx0, wy0, alphaRe, alphaIm, alphaPol, E0tw, zR, Ox0, Oy0, Oz0, Gth, Ed, wd, deltaDisp,
         thetaTw, Phi,
         phi: phiRad,
       });
     }
 
-    const denom = Delta * Delta + 0.25 * kappa * kappa;
+    const DeltaEffLocal = Delta + dispersiveShift;
+    const denom = DeltaEffLocal * DeltaEffLocal + 0.25 * kappa * kappa;
     const wr = wdTotalRe / denom;
     const wi = wdTotalIm / denom;
-    const alphaR = wr * (-Delta) - wi * (0.5 * kappa);
-    const alphaI = wr * (0.5 * kappa) + wi * (-Delta);
+    const alphaR = wr * (-DeltaEffLocal) - wi * (0.5 * kappa);
+    const alphaI = wr * (0.5 * kappa) + wi * (-DeltaEffLocal);
     A0 = 2.0 * alphaR;
     P0 = 2.0 * alphaI;
     nCav = alphaR * alphaR + alphaI * alphaI;
-
-    const sinPhi = Math.sin(Phi);
-    const cosPhi = Math.cos(Phi);
+    DeltaEff = DeltaEffLocal;
 
     for (const tr of traps) {
       const sinTh = Math.sin(tr.thetaTw);
       const cosTh = Math.cos(tr.thetaTw);
       const kz = kTw - 1.0 / tr.zR;
-      const xzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Ox));
-      const yzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Oy));
-      const zzpf = Math.sqrt(HBAR / (2.0 * tr.m * tr.Oz));
       const wdSin = tr.wd * sinTh;
       const cosP = Math.cos(tr.phi), sinP = Math.sin(tr.phi);
       const alphaRn = alphaR * cosP + alphaI * sinP;
       const alphaIn = -alphaR * sinP + alphaI * cosP;
       const A0n = 2.0 * alphaRn;
       const P0n = 2.0 * alphaIn;
-      const gx = -wdSin * kTw * xzpf * sinPhi * sinTh;
-      const gy = -wdSin * kTw * yzpf * sinPhi * cosTh;
+      const absAlphaSq = alphaRn * alphaRn + alphaIn * alphaIn;
+
+      // static_cavity_shifts=True + cavity_envelope=True (static_cavity_hessian)
+      const prefCS = tr.Ed * sinTh * A0n * cosPhi;
+      const prefCav = 2.0 * tr.alphaPol * E0Cav * E0Cav * absAlphaSq * kTw * kTw * cos2Phi;
+      const envCurv = prefCS + 2.0 * tr.alphaPol * E0Cav * E0Cav * absAlphaSq * cosPhi * cosPhi;
+      const envPref = (2.0 / (wc * wc)) * envCurv;
+
+      const Kxx = prefCS * (kTw * kTw * sinTh * sinTh + 2.0 / (tr.wx0 * tr.wx0))
+        + prefCav * sinTh * sinTh
+        + envPref * cosTh * cosTh;
+      const Kyy = prefCS * (kTw * kTw * cosTh * cosTh + 2.0 / (tr.wy0 * tr.wy0))
+        + prefCav * cosTh * cosTh
+        + envPref * sinTh * sinTh;
+      const Kzz = prefCS * (kz * kz + 1.0 / (tr.zR * tr.zR))
+        + envPref;
+      const Kxy = prefCav * sinTh * cosTh - envPref * sinTh * cosTh;
+
+      const Ox = tr.Ox0 * Math.sqrt(Math.max(1e-12, 1.0 + Kxx / (tr.m * tr.Ox0 * tr.Ox0)));
+      const Oy = tr.Oy0 * Math.sqrt(Math.max(1e-12, 1.0 + Kyy / (tr.m * tr.Oy0 * tr.Oy0)));
+      const Oz = tr.Oz0 * Math.sqrt(Math.max(1e-12, 1.0 + Kzz / (tr.m * tr.Oz0 * tr.Oz0)));
+
+      const xzpf = Math.sqrt(HBAR / (2.0 * tr.m * Ox));
+      const yzpf = Math.sqrt(HBAR / (2.0 * tr.m * Oy));
+      const zzpf = Math.sqrt(HBAR / (2.0 * tr.m * Oz));
+
+      let gx = -wdSin * kTw * xzpf * sinPhi * sinTh;
+      let gy = -wdSin * kTw * yzpf * sinPhi * cosTh;
       const gz = wdSin * kz * zzpf * cosPhi;
-      const gxy = axesPerTrap >= 2 ? -A0n * wdSin * (kTw * xzpf) * (kTw * yzpf) * sinTh * cosTh * cosPhi : 0.0;
+
+      let Gxr = gx * cosP, Gxi = gx * sinP;
+      let Gyr = gy * cosP, Gyi = gy * sinP;
+      // cavity_dispersive_coupling=True: G_disp = -delta_n * kc * sin(2Phi) * d_j * zpf_j * alpha_bar
+      const dispScale = -tr.deltaDisp * kTw * sin2Phi;
+      const GdispXr = dispScale * sinTh * xzpf * alphaR;
+      const GdispXi = dispScale * sinTh * xzpf * alphaI;
+      if (Math.hypot(GdispXr, GdispXi) > Number.EPSILON * Math.abs(gx)) {
+        Gxr += GdispXr;
+        Gxi += GdispXi;
+        const magX = Math.hypot(Gxr, Gxi);
+        gx = gx !== 0.0 ? Math.sign(gx) * magX : magX;
+      }
+      const GdispYr = dispScale * cosTh * yzpf * alphaR;
+      const GdispYi = dispScale * cosTh * yzpf * alphaI;
+      if (Math.hypot(GdispYr, GdispYi) > Number.EPSILON * Math.abs(gy)) {
+        Gyr += GdispYr;
+        Gyi += GdispYi;
+        const magY = Math.hypot(Gyr, Gyi);
+        gy = gy !== 0.0 ? Math.sign(gy) * magY : magY;
+      }
+
+      const gxy = axesPerTrap >= 2
+        ? -A0n * wdSin * (kTw * xzpf) * (kTw * yzpf) * sinTh * cosTh * cosPhi - (Kxy * xzpf * yzpf) / HBAR
+        : 0.0;
       const gxz = axesPerTrap >= 3 ? -P0n * wdSin * (kTw * xzpf) * (kz * zzpf) * sinTh * sinPhi : 0.0;
       const gyz = axesPerTrap >= 3 ? -P0n * wdSin * (kTw * yzpf) * (kz * zzpf) * cosTh * sinPhi : 0.0;
 
-      const recPref = (PI / (15.0 * HBAR * EPS0)) * ((tr.alphaRe * tr.E0tw) / (2.0 * PI)) ** 2 * (kTw ** 5);
-      const GrecX = p.photon_recoil ? recPref * 2.0 * HBAR / (2.0 * tr.m * tr.Ox) : 0.0;
-      const GrecY = p.photon_recoil ? recPref * 1.0 * HBAR / (2.0 * tr.m * tr.Oy) : 0.0;
-      const GrecZ = p.photon_recoil ? recPref * 7.0 * HBAR / (2.0 * tr.m * tr.Oz) : 0.0;
+      // Photon recoil uses |alpha_eff|^2 and scales with shifted 1/Omega (matching MultiTrapBase)
+      const alphaAbs = Math.hypot(tr.alphaRe, tr.alphaIm);
+      const recPref = (PI / (15.0 * HBAR * EPS0)) * ((alphaAbs * tr.E0tw) / (2.0 * PI)) ** 2 * (kTw ** 5);
+      const GrecX = p.photon_recoil ? recPref * 2.0 * HBAR / (2.0 * tr.m * Ox) : 0.0;
+      const GrecY = p.photon_recoil ? recPref * 1.0 * HBAR / (2.0 * tr.m * Oy) : 0.0;
+      const GrecZ = p.photon_recoil ? recPref * 7.0 * HBAR / (2.0 * tr.m * Oz) : 0.0;
 
-      const nx0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * tr.Ox) / (KB * Tgas)) - 1.0) : 0.0;
-      const ny0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * tr.Oy) / (KB * Tgas)) - 1.0) : 0.0;
-      const nz0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * tr.Oz) / (KB * Tgas)) - 1.0) : 0.0;
+      const nx0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * Ox) / (KB * Tgas)) - 1.0) : 0.0;
+      const ny0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * Oy) / (KB * Tgas)) - 1.0) : 0.0;
+      const nz0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * Oz) / (KB * Tgas)) - 1.0) : 0.0;
 
       dims.push({
-        label: `x${tr.t}`, axis: 'x', trapIndex: tr.t, Omega: tr.Ox, Gamma: tr.Gth,
-        g: gx, Gr: gx * cosP, Gi: gx * sinP, gxy, gxz, gyz, nBath: nx0, Grec: GrecX, zpf: xzpf, phi: tr.phi,
+        label: `x${tr.t}`, axis: 'x', trapIndex: tr.t, Omega: Ox, Gamma: tr.Gth,
+        g: gx, Gr: Gxr, Gi: Gxi, gxy, gxz, gyz, nBath: nx0, Grec: GrecX, zpf: xzpf, phi: tr.phi,
       });
       if (axesPerTrap >= 2) {
         dims.push({
-          label: `y${tr.t}`, axis: 'y', trapIndex: tr.t, Omega: tr.Oy, Gamma: tr.Gth,
-          g: gy, Gr: gy * cosP, Gi: gy * sinP, gxy, gxz, gyz, nBath: ny0, Grec: GrecY, zpf: yzpf, phi: tr.phi,
+          label: `y${tr.t}`, axis: 'y', trapIndex: tr.t, Omega: Oy, Gamma: tr.Gth,
+          g: gy, Gr: Gyr, Gi: Gyi, gxy, gxz, gyz, nBath: ny0, Grec: GrecY, zpf: yzpf, phi: tr.phi,
         });
       }
       if (axesPerTrap >= 3) {
         // z couples to cavity phase quadrature: G_z = gz * exp(i * (phi + pi/2))
         dims.push({
-          label: `z${tr.t}`, axis: 'z', trapIndex: tr.t, Omega: tr.Oz, Gamma: tr.Gth,
+          label: `z${tr.t}`, axis: 'z', trapIndex: tr.t, Omega: Oz, Gamma: tr.Gth,
           g: gz, Gr: -gz * sinP, Gi: gz * cosP, gxy, gxz, gyz, nBath: nz0, Grec: GrecZ, zpf: zzpf, phi: tr.phi,
         });
       }
@@ -593,8 +673,8 @@ export function buildCavitySystem(rawParams = {}) {
   gam[0] = kappa; gam[1] = kappa;
   cin[0] = Math.sqrt(Math.max(0.0, kappa)); cin[1] = cin[0];
   qfac[0] = 1.0; qfac[1] = 0.0;
-  Dr[0 * numOps + 0] = -0.5 * kappa; Di[0 * numOps + 0] = Delta;
-  Dr[1 * numOps + 1] = -0.5 * kappa; Di[1 * numOps + 1] = -Delta;
+  Dr[0 * numOps + 0] = -0.5 * kappa; Di[0 * numOps + 0] = DeltaEff;
+  Dr[1 * numOps + 1] = -0.5 * kappa; Di[1 * numOps + 1] = -DeltaEff;
 
   for (let d = 0; d < numDims; d++) {
     const dim = dims[d];
@@ -657,22 +737,32 @@ export function buildCavitySystem(rawParams = {}) {
   const maxGrowthRate = eigs[0].re;
   const isStable = maxGrowthRate <= stabTol;
 
-  // Estimate PRR 5 normal-mode rotation angle Θ_mode for particle 1 (x1-y1 coupling)
-  // Effective dynamical coupling between x1 and y1 via cavity: g_dyn ~ g_x g_y * 2Δ / (Δ^2 + (κ/2)^2)
-  // Static coherent-scattering coupling: g_xy
-  // Net x-y coupling cancels when g_dyn + g_xy ≈ 0 (exact cancellation at Φc ≈ 0.248π!)
+  // Estimate Pontin 2023 normal-mode rotation angle Θ_mode for particle 1 (x1-y1 coupling)
+  // From H/ħ = Ω_x b_x† b_x + Ω_y b_y† b_y - g_tot (b_x + b_x†)(b_y + b_y†):
+  // Eliminating the cavity at Ω̄ = (Ω_x + Ω_y)/2 gives effective dynamical coupling
+  // g_dyn = Re[-i (-G_x* G_y / (κ/2 - i(Ω̄ + Δ_eff)) + G_x G_y* / (κ/2 - i(Ω̄ - Δ_eff)))]
+  // (static limit -2 Re(G_x* G_y) Δ_eff / (Δ_eff² + κ²/4) > 0 for Δ_eff < 0),
+  // which cancels the static coherent-scattering coupling g_xy < 0 at Φ_c ≈ 0.248π.
   let modeAngleDeg = 0.0;
   let dynAngleDeg = 0.0;
   let csAngleDeg = 0.0;
   if (dims.length >= 2 && dims[0].axis === 'x' && dims[1].axis === 'y' && dims[0].trapIndex === dims[1].trapIndex) {
     const dx = dims[0], dy = dims[1];
     const dOmega = dx.Omega - dy.Omega;
-    const gDyn = (2.0 * dx.g * dy.g * Delta) / (Delta * Delta + 0.25 * kappa * kappa);
+    const wBar = 0.5 * (dx.Omega + dy.Omega);
+    const halfK = 0.5 * kappa;
+    const ar = dx.Gr * dy.Gr + dx.Gi * dy.Gi;
+    const ai = dx.Gr * dy.Gi - dx.Gi * dy.Gr;
+    const dm = wBar - DeltaEff;
+    const dp = wBar + DeltaEff;
+    const denM = halfK * halfK + dm * dm;
+    const denP = halfK * halfK + dp * dp;
+    const gDyn = ar * (dm / denM - dp / denP) - ai * halfK * (1.0 / denM + 1.0 / denP);
     const gCs = dx.gxy;
     if (Math.abs(dOmega) > 1.0) {
-      dynAngleDeg = 0.5 * Math.atan2(2.0 * gDyn, dOmega) / DEG;
-      csAngleDeg = 0.5 * Math.atan2(2.0 * gCs, dOmega) / DEG;
-      modeAngleDeg = 0.5 * Math.atan2(2.0 * (gDyn + gCs), dOmega) / DEG;
+      dynAngleDeg = 0.5 * Math.atan2(-2.0 * gDyn, dOmega) / DEG;
+      csAngleDeg = 0.5 * Math.atan2(-2.0 * gCs, dOmega) / DEG;
+      modeAngleDeg = 0.5 * Math.atan2(-2.0 * (gDyn + gCs), dOmega) / DEG;
     }
   }
 
