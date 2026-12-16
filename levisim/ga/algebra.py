@@ -20,7 +20,7 @@ direction sweeps out in time:
 
 All scalar measurements have that form, an extrinsic factor & an intrinsic one, and need no metric.
 The metric of spacetime enters once, in the vacuum's constitutive map from a field to its
-excitation, `vacuum = Field.dual()`, and everything quadratic follows from the pair:
+excitation, `vacuum = Field.dual()`, and everything quadratic follows from the pair::
 
     (field & excitation) / 2                             minus the Lagrangian, ½((ZH)² - E²)
     (field & field) / 2                                  E·ZH, an intrinsic scalar: a mirror reverses it
