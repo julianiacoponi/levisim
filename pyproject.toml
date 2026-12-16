@@ -56,7 +56,7 @@ ga = ["numga"]
 # running the notebooks in notebooks/
 notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
 # building the documentation site
-docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numga"]
+docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numba>=0.59", "numga"]
 # running the test suite and the linter, and building releases
 dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
 
