@@ -7,25 +7,27 @@
   </picture>
 </p>
 
-`levisim.ga` restates ten pieces of levisim's physics with
+`levisim.ga` restates eleven pieces of levisim's physics with
 [numga](https://github.com/EelcoHoogendoorn/numga) (geometric algebra with extensors on NumPy; gallery at
-[numga.org](https://numga.org/)), and checks each against the vector-calculus code that levisim
-already has. It is optional: `pip install "levisim[ga]"`. Nothing else in levisim imports it.
+[numga.org](https://numga.org/)), in the oriented style of numga's own articles and examples, and
+checks each against the vector-calculus code that levisim already has. It is optional:
+`pip install "levisim[ga]"`. Nothing else in levisim imports it.
 
-[![Ten scenes of levisim in geometric algebra](../../docs/ga/media/contact_sheet.jpg)](../../docs/ga/index.html)
+[![Eleven scenes of levisim in geometric algebra](../../docs/ga/media/contact_sheet.jpg)](../../docs/ga/index.html)
 
 | | Scene | Module | Checked against |
 |---|---|---|---|
 | 1 | Anatomy of a tweezer focus | `tweezer_focus` | `FocussingOptics` (E, H and S to 15 digits) |
-| 2 | The dark focus | `dark_focus` | `DarkFocusTweezer.normalized_intensity` |
-| 3 | The Paul trap | `paul_trap` | `PaulTrap.force`, `mathieu_characteristic_exponent` |
-| 4 | Diamagnetic levitation | `diamagnetic` | `MagneticTrap` force, energy and stiffness |
+| 2 | The Paul trap | `paul_trap` | `PaulTrap.force`, `mathieu_characteristic_exponent` |
+| 3 | Diamagnetic levitation | `diamagnetic` | `MagneticTrap` force, energy and stiffness |
+| 4 | The dark focus | `dark_focus` | `DarkFocusTweezer.normalized_intensity` |
 | 5 | Four traps, one grammar | (the four above) | levisim's frequencies for each trap |
 | 6 | Coherent scattering into a cavity | `coherent_scattering` | `scattering_amplitude`, the Larmor power |
 | 7 | The bright mode of an array | `array_modes` | eigenvalues of `MultiTrap.drift_matrix` (to 1e-12 kHz) |
 | 8 | A directional noise bath | `directional_noise` | `SpectralDensityTheory` (S_xx, S_yy, S_xy, Q_xy) |
 | 9 | Optical binding | `optical_binding` | `interactions.optical_binding.dipole_field` |
 | 10 | Libration and rotation | `libration` | `optical_torque`, `Trap.Ωθ` |
+| 11 | Entangled by gravity | `gravity_entanglement` | `MultiTrap` with `NewtonianGravity`, `multiphysics.covariance` |
 
 The interactive page is [`docs/ga/index.html`](../../docs/ga/index.html): one scene at a time from a
 menu, in a day or a night theme, with presets taken from the published experiments that levisim
@@ -34,63 +36,97 @@ exported by `docs/guide/scripts/ga/export_scenes.py`, the films are that page re
 `docs/guide/scripts/ga/film_scenes.py`, and the tests are in `tests/test_ga.py`.
 
 Each scene links to the web lab that simulates the same physics, and each lab links back: a
-timetable of the ten scenes is taped to the lab's door (`levisim/web/static/shared/ga_timetable.js`).
+timetable of the eleven scenes is taped to the lab's door (`levisim/web/static/shared/ga_timetable.js`).
 Presets marked UCL are from papers of the UCL optomechanics groups: Millen et al. (2015) and Fonseca
 et al. (2016) for the Paul trap, Rahman and Barker (2017) and Rademacher et al. (2022) for the
 tweezer and for alignment and rotation, Toroš et al. (2021) and Pontin et al. (2023, twice) for the
 cavity, Gosling et al. (2024) for the directional bath, Iacoponi et al. (2026) for arrays. The
 Paul-trap q for Millen et al. is worked out from the secular and drive frequencies the paper states.
 
-## Why the translation is short
+## How the translation is written
 
-levisim's electromagnetism is written with two vector fields, E and H, and a separate formula for
-each thing derived from them. In the spacetime algebra (signature x+, y+, z+, t−) they are the two
-halves of one bivector,
+`levisim.ga` follows the practice set out in numga's articles
+[Why orientation](https://github.com/EelcoHoogendoorn/numga/blob/main/articles/orientation.md) and
+[Complementarity](https://github.com/EelcoHoogendoorn/numga/blob/main/articles/complementarity.md).
+Every quantity has a grade and an orientation fixed by how it is constructed, and both are in its
+type. Extrinsic elements (`+`) measure, generate and exponentiate; intrinsic ones (`-`) are carried.
+In the spacetime algebra (x+, y+, z+, t−) of `levisim.ga.algebra`:
 
-```math
-F = \mathbf{E} + I\,Z\mathbf{H}, \qquad I = e_x e_y e_z e_t,\quad I^2 = -1,
+| Type | Grade and orientation | What it holds |
+|---|---|---|
+| `Covector` | `Vector+` | wavefronts and wavevectors, slopes, the planes x, y, z, t that read a coordinate |
+| `Field` | `Bivector+` | the electromagnetic field: three magnetic planes and three electric ones |
+| `Rate` | `Bivector+` | a rate of turning, the generator of a rotation |
+| `Direction` | `Antivector-` | positions, displacements, dipole moments, forces |
+| `Excitation` | `Antibivector-` | a medium's answer to a field; every patch that a field is read on |
+| `Torque` | `Antibivector-` | the patch that pairs with a rate to give power |
+
+An electric field is never a vector. It is the part of the field on the planes that contain time,
+and an observer reads it along a direction by pairing the field with the patch which that direction
+sweeps out in time. Every scalar measurement has the same form, an extrinsic factor `&` an
+intrinsic one (the regressive product), and needs no metric:
+
+```python
+time = -mv.t.dual()                                  # [] Antivector-
+axes = stack((mv.x, mv.y, mv.z)).dual()              # [3] Antivector-
+E_along = field & (direction & time)                 # [] Scalar+
+ZH_on = field & plane.dual()                         # [] Scalar+
+energy_of_a_dipole = field & (dipole & time)         # [] Scalar+
+power = rate & torque                                # [] Scalar+
 ```
 
-with E on the timelike planes (xt, yt, zt) and ZH on the spatial planes (yz, zx, xy), which are
-I times the first three. Z is the wave impedance, so both halves are in V/m. The derived quantities
-are then products of F with itself:
+The metric of spacetime enters once, in the vacuum's map from a field to its excitation,
+`vacuum = Field.dual()`. What levisim computes with a separate formula each then follows from the
+pair of field and excitation:
 
-| levisim | Vector calculus | Geometric algebra | `levisim.ga.algebra` |
+| levisim | Vector calculus | Here | `levisim.ga.algebra` |
 |---|---|---|---|
-| `FocussingOptics._I_focus`, `Trap.Utw` | $`\tfrac12\lvert\mathbf{E}\rvert^2`$ | electric part of the observer split, squared | `electric_part` |
-| `FocussingOptics._S_focus` | $`\tfrac12\,\mathrm{Re}(\mathbf{E}\times\mathbf{H}^*)`$ | space part of $`\tfrac14 F e_t F^*`$ | `mean_energy_flow` |
-| energy density | $`\tfrac14(\lvert\mathbf{E}\rvert^2 + \lvert Z\mathbf{H}\rvert^2)`$ | time part of the same vector | `mean_energy_flow` |
-| (not in levisim) | $`\tfrac12(\lvert\mathbf{E}\rvert^2 - \lvert Z\mathbf{H}\rvert^2)`$ | scalar part of $`\tfrac12 F F^*`$ | `mean_invariants` |
-| `Tweezer.spin_density` | $`\mathrm{Im}(\mathbf{E}^*\times\mathbf{E})`$ | the bivector $`\mathbf{E}^*\wedge\mathbf{E}`$ | `spin` |
+| `FocussingOptics._I_focus`, `Trap.Utw` | $`\tfrac12\lvert\mathbf{E}\rvert^2`$ | the field read on the patch of the dipole it induces | `dipole_energy` |
+| `FocussingOptics._S_focus` | $`\tfrac12\,\mathrm{Re}(\mathbf{E}\times\mathbf{H}^*)`$ | the stress-energy map applied to the observer's time, read by the planes x, y, z | `mean_energy_flow` |
+| energy density | $`\tfrac14(\lvert\mathbf{E}\rvert^2 + \lvert Z\mathbf{H}\rvert^2)`$ | the same current, read by the slice t | `mean_energy_flow` |
+| (not in levisim) | $`\tfrac12(\lvert\mathbf{E}\rvert^2 - \lvert Z\mathbf{H}\rvert^2)`$ | minus half of `field & vacuum(field*)` | `mean_invariants` |
+| (not in levisim) | $`\mathrm{Re}(\mathbf{E}\cdot Z\mathbf{H}^*)`$ | half of `field & field*`: an intrinsic scalar, reversed by a mirror | `mean_invariants` |
+| `Tweezer.spin_density` | $`\mathrm{Im}(\mathbf{E}^*\times\mathbf{E})`$ | the patch `E* & E` swept by the electric direction | `spin_patch` |
 
-Two conventions keep this honest. Time-harmonic fields stay complex phasors with levisim's
-exp(−iωt), so the phasor's i (a turn in time) is kept apart from the pseudoscalar I (which turns
-electric into magnetic); `snapshot(F, φ)` gives the real field at one phase of the cycle. And a
-spatial vector a is carried as the relative vector a·(e_i e_t), so that the product of two of them
-is a·b + I(a×b): the dot and cross products of the vector code are the two grades of one product.
+Three conventions keep this honest. Time-harmonic fields stay complex phasors with levisim's
+exp(−iωt), and the phasor's i (a turn in time) is kept apart from the geometry; `snapshot(field, φ)`
+gives the real field at one phase of the cycle. Coordinates enter once, in constructors such as
+`direction` and `faraday`, and leave once, through readings such as `components`, `electric` and
+`magnetic`; nothing in between unpacks an array. And the tests include the mirror test of the
+orientation article: reflecting a field and what it is read with leaves every ordinary scalar as it
+was, reverses the electric readings across the mirror and not the magnetic ones, and changes the
+sign of E·ZH.
 
-## The first four scenes
+## The scenes
 
-### 1. The tweezer focus
+### Tweezer focus (`tweezer_focus`)
 
 `FocussingOptics` evaluates the Richards-Wolf integrals I00, I01, I02 (Novotny & Hecht, §3.6) and
 assembles E and H component by component. (The page evaluates the same integrals in the browser, so
-that the numerical aperture can be a slider, and checks them against `levisim.ga` when it loads.) `tweezer_focus.focus_field` assembles the same integrals
-once, into F. What the algebra adds:
+that the numerical aperture can be a slider, and checks them against `levisim.ga` when it loads.)
+Here the three integrals weight three fields, each with a plain meaning:
 
-- A plane wave along n is `(1 + n) E`, and it is null, F² = 0, because (1 + n)(1 − n) = 0. A focus
-  is a sum of plane waves over the cone of the lens, and the sum is not null. The scalar part of
-  F F\* maps where the light is electric and where it is magnetic: balanced on the axis, electric
-  beside it along the polarisation (where E gains a longitudinal component), magnetic across it.
-- In the plane of the optical axis and the polarisation, F is a vector in that plane plus a multiple
-  of the plane: three components instead of six.
-- The longitudinal component is a quarter cycle out of step with the transverse one, so E turns in
-  that plane. The bivector E\*∧E is that plane and sense, opposite on the two sides of the axis.
+```python
+radial = (mv.xy * (-φ / 2)).exp() >> mv.x                                      # [...] Vector+
+field = I00 * (mv.x ^ (mv.t - mv.z))                                           # the beam itself
+field += I02 * (turn_twice >> (mv.x ^ (mv.t + mv.z)))                          # the beam reversed, turned by 2φ
+field += -2j * I01 * ((radial | mv.x) * (mv.z ^ mv.t) + (mv.x ^ radial))       # the part along the axis
+```
+
+- A plane wave is `e ^ (t - n)`, the wedge of its polarisation plane with its wavevector, and it is
+  null because its wavevector is. A focus is a sum of plane waves over the cone of the lens, and
+  the sum is not null: `field & vacuum(field*)` maps where the light is electric and where magnetic,
+  balanced on the axis, electric beside it along the polarisation, magnetic across it.
+- In the part along the axis the electric field tips where the polarisation points out of the ring
+  of the lens, and the magnetic field where it runs around it.
+- That part is a quarter cycle out of step with the rest, so the electric direction turns. The
+  patch it sweeps, `E* & E`, is intrinsic like every angular momentum, with opposite senses on the
+  two sides of the axis.
 - The total energy density of the focal spot is round; its electric part is elongated along the
   polarisation (838 × 701 nm FWHM at NA 0.77) and its magnetic part across it. The bead feels the
   electric part, which is why levisim's tweezer has two different waists.
 
-### 2. Coherent scattering
+### Coherent scattering (`coherent_scattering`)
 
 A. Pontin, H. Fu, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, *Controlling mode orientations
 and frequencies in levitated cavity optomechanics*, Phys. Rev. Research **5**, 013013 (2023),
@@ -99,125 +135,216 @@ J. H. Iacoponi, M. Rademacher and T. S. Monteiro, *Nanoparticle arrays levitated
 quantum sensing*, Phys. Rev. Research **8**, 033286 (2026),
 [doi:10.1103/wrd3-t5cf](https://doi.org/10.1103/wrd3-t5cf).
 
-With n the unit relative vector from the bead and p its dipole moment, the exact dipole field is
+The dipole moment is a direction, and so is the line of sight. The exact dipole field is built from
+the dipole mirrored in the wavefront, as in numga's own example of induced dipoles:
 
-```math
-F = \frac{e^{ikr}}{4\pi\varepsilon_0}\left[\frac{k^2}{r}\,n\,(n\wedge p) + \frac{k^2}{r}\Big(1 - \frac{1}{ikr}\Big)\,n\wedge p + \Big(\frac{1}{r^3} - \frac{ik}{r^2}\Big)\frac{3\,npn + p}{2}\right].
+```python
+mirrored = (sight >> Direction)(dipole)                                        # [...] Antivector-
+field = radiation * field_along((dipole + mirrored) / 2)                       # radiated electric part
+field += radiation * (1 - 1 / (1j * k * r)) * (sight.dual_inverse() ^ dipole.dual_inverse())   # magnetic part
+field += near * field_along((dipole - 3 * mirrored) / 2)                       # near field
 ```
 
-The magnetic field is the plane n∧p. The radiated electric field is p with its part along n removed,
-n(n∧p). The near field is built from npn, the dipole mirrored in the line of sight. Integrating the
-energy flow of this F over a sphere of any radius returns the Larmor power (`radiated_power`).
+The magnetic field is the meet of the wavefront with the dipole's plane. Reading the energy current
+of this field with the wavefront at each point of a sphere of any radius returns the Larmor power
+(`radiated_power`).
 
-The cavity mode is two plane waves, ½(1 ± d)e e^{±iu} with u = k d·r + Φ. Each is null and their sum
-is not: E = e cos u and ZH = i (d∧e) sin u, electric and magnetic energy in alternate fringes. A
-polarisable bead couples to the electric part, so levisim's scattering amplitude is the pairing of
-two electric parts,
+The cavity mode is two plane waves, `e ^ (t ∓ d) / 2` with phases exp(±iu), u = k d·r + Φ. Each is
+null and their sum is not: electric and magnetic energy in alternate fringes. A polarisable bead
+feels the electric part, and levisim's scattering amplitude is the cavity field read on the patch
+swept by the dipole that the tweezer induces:
 
-```math
-D(\mathbf{r}) = \langle\, \mathrm{electric}(F_\mathrm{tw})\; \mathrm{electric}(F_\mathrm{cav}^*) \,\rangle_0 = \sin\theta \cdot f(\mathbf{r}) \cdot \cos(k\,\mathbf{d}\cdot\mathbf{r} + \Phi) \cdot e^{i\psi(z)},
+```python
+D = conjugate(cavity) & (polarisability(1.0)(tweezer) & time)                  # [...] Scalar+
 ```
 
-where sin θ is the scalar product of the two polarisations. `coherent_scattering.scattering_amplitude`
-computes it this way and agrees with `levisim.physics.coherent_scattering.scattering_amplitude` to
-1e-12. The page plots levisim's couplings g_x, g_y and g_z against Φ and θ (x and y peak at the
-node, z at the antinode), and pairs them with the PRR 5 result that levisim reproduces: the rotation of the x mode
-vanishes at Φ = 0.247π for Δ/2π = −450 kHz and at 0.313π for −150 kHz.
+which is sin θ · f(r) · cos(k d·r + Φ) · e^{iψ(z)} and agrees with
+`levisim.physics.coherent_scattering.scattering_amplitude` to 1e-12. The page plots levisim's
+couplings g_x, g_y and g_z against Φ and θ (x and y peak at the node, z at the antinode), and pairs
+them with the PRR 5 result that levisim reproduces: the rotation of the x mode vanishes at
+Φ = 0.247π for Δ/2π = −450 kHz and at 0.313π for −150 kHz.
 
-### 3. The directional noise bath
+### The directional noise bath (`directional_noise`)
 
 J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, *Sensing directional
 noise baths in levitated optomechanics*, Phys. Rev. Research **6**, 013129 (2024),
 [doi:10.1103/PhysRevResearch.6.013129](https://doi.org/10.1103/PhysRevResearch.6.013129).
 
-Here the algebra is the Euclidean plane and the objects are numga's extensors, linear maps built
-from the same products as multivectors:
+The algebra is the Euclidean plane. Displacements and forces are carried directions; the detector's
+quadrants are readouts, the planes x and y. A noise is then a covariance in the sense of the
+complementarity article: a map from a readout to a direction, whose pairing with a second readout
+is the correlation of the two.
 
 ```python
-u = (xy * (-ψ / 2)).exp() >> x                  # the force direction: x turned by a rotor
-D = Sth * (Vector + β**2 * u * (u | Vector))     # force noise: the identity plus one dyad
-χ = (χ_j * axes * (axes | Vector)).sum()         # response, diagonal in the trap axes
-S = χ_conjugate(D(χ))                            # spectral map of the displacement
+u = (mv.xy * (-ψ / 2)).exp() >> axes[0]                  # [] Antivector-: the force direction
+D = Sth * (Readout.dual() + β**2 * u * (Readout & u))    # Antivector- <- Vector+: force noise
+χ = (χ_j * axes * (covectors & Direction)).sum()         # Antivector- <- Antivector-: the response
+S = χ_conjugate(D(χ.adjugate()))                         # Antivector- <- Vector+: displacement noise
+S_xy = mv.x & S(mv.y)                                    # [] Scalar+
 ```
 
-`x | S(y)` is levisim's S_xy(ω). The map S(ω) is Hermitian and splits by grade:
+The response carries the noise forward and its adjugate pulls the readout back, with no metric; the
+metric of the plane enters once, in the isotropic part of D. The map S(ω) is Hermitian:
 
 - its real symmetric part is an ellipse: the path the bead traces when its motion is filtered to a
   narrow band around ω. The long axis shows which motion dominates there, and the tilt is the
-  co-spectrum C_xy = Re S_xy (x and y moving together, or opposed);
-- its antisymmetric part is a bivector, ½ Σ e_j ∧ S(e_j), whose coefficient is the quad-spectrum
-  Q_xy = −Im S_xy: the sense in which that band of the motion circulates.
+  co-spectrum C_xy = Re S_xy. Asking for the longest axis needs a rule for comparing readouts, and
+  `motion_ellipse` names it: the metric of the plane;
+- its antisymmetric part, ½ (x & S(y) − y & S(x)), is the quad-spectrum Q_xy = −Im S_xy: the sense
+  in which that band of the motion circulates.
 
 Mirroring the force, ψ → −ψ, leaves S_xx and S_yy unchanged and reverses both. Integrated over
 frequency the map gives the covariance of the cloud, which reproduces `Trap.T_eff` (1.235 K and
 1.038 K) and is almost round: the x–y correlation is 0.6%. The direction of the bath is visible
 band by band and invisible in the cloud, which is the paper's point.
 
-### 4. The bright mode of an array
+### The bright mode of an array (`array_modes`)
 
 J. H. Iacoponi, M. Rademacher and T. S. Monteiro, *Nanoparticle arrays levitated in a cavity for
 quantum sensing*, Phys. Rev. Research **8**, 033286 (2026),
 [doi:10.1103/wrd3-t5cf](https://doi.org/10.1103/wrd3-t5cf).
 
-The algebra is now the configuration space itself: one basis vector e_j per motion (two per
-particle), in the scaled coordinates u_j = X_j/√Ω_j. Eliminating the cavity from levisim's drift
-matrix leaves, for a mode varying as exp(λt),
+The algebra is the configuration space itself, one direction per motion (two per particle), in the
+scaled coordinates u_j = X_j/√Ω_j. A motion of the array is carried (`Antivector-`). The light does
+not carry the array, it reads it: the coupling is a readout q (`Vector+`), and `q & u` is what the
+cavity sees of the motion u. Eliminating the cavity from levisim's drift matrix leaves, for a mode
+varying as exp(λt), a dynamical stiffness from a motion to the covector of the force it meets:
 
-```math
-K(\lambda)\,u = 0, \qquad K(\lambda) = \sum_j \big[(\lambda + \Gamma_j/2)^2 + \Omega_j^2\big]\, e_j\,(e_j|\cdot) \;+\; c(\lambda)\; q\,(q|\cdot),
+```python
+q = (planes * 2 * g * np.sqrt(Ω)).sum()                  # [] Vector+
+K0 = (stiffness * planes * (planes & Motion)).sum()      # Vector+ <- Antivector-
+K = K0 + cavity_response * q * (q & Motion)              # the one dyad the light acts through
+secular = 1 + cavity_response * (q & K0.solve(q))        # [] Scalar+
 ```
 
-with the coupling vector q = Σ 2 g_j √Ω_j e_j and the cavity's response c(λ) = Δ/((λ + κ/2)² + Δ²).
-The light acts on the whole array through one dyad, and the structure of the paper's result
-follows from that alone:
+with stiffness_j = (λ + Γ_j/2)² + Ω_j² and cavity_response = Δ/((λ + κ/2)² + Δ²). The structure of
+the paper's result follows from the one dyad:
 
-- motion along q is the collective bright mode; the hyperplane dual to q holds the motions the
-  light cannot see. For equal frequencies those M − 1 modes are exactly dark (a test checks this);
-- a diagonal map plus one dyad has a determinant that factorises, det K = det K0 · (1 + c (q|K0⁻¹q)),
-  so every mode is a root of one scalar equation (`secular`). For a comb, one root is trapped
-  between each pair of teeth (the nearly dark modes) and one is pushed out below it (red detuning);
-- the static map K(0) is real and symmetric, and the array is unstable once its lowest eigenvalue
-  is negative.
+- the motion the readout reads best is the collective bright mode; the hyperplane that the covector
+  q is holds the motions the light cannot see. For equal frequencies those M − 1 modes are exactly
+  dark (a test checks this);
+- a diagonal map plus one dyad has a determinant that factorises, so every mode is a root of one
+  scalar equation: the readout paired with the motion its own push causes. For a comb, one root is
+  trapped between each pair of teeth (the nearly dark modes) and one is pushed out below it;
+- the static form `u & K(0)(u)` is real and symmetric, and the array is unstable once its lowest
+  eigenvalue (against the Euclidean metric of the scaled coordinates) is negative.
 
 The page runs N from 1 to 16 for three sets of bare frequencies (the paper's comb, levisim's default
 `'pairs'` model, and random within the comb's span) and shows levisim's heterodyne spectrum at any
 local-oscillator detuning, S_aa(Ω_het − ω) + S_aa(Ω_het + ω) − 1, or its homodyne spectrum at any
-angle (from zero frequency, since the bright mode softens towards zero before the array gives way). Past N = 12 for the comb (N = 9 for pairs) the lowest eigenvalue of K(0) is negative, levisim's
+angle (from zero frequency, since the bright mode softens towards zero before the array gives way).
+Past N = 12 for the comb (N = 9 for pairs) the lowest eigenvalue of K(0) is negative, levisim's
 `is_stable` is False, and the page shows the bright mode as a runaway.
 
 The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 kHz for N = 1, 3 and
 8, and give the showcase's numbers: the bright mode at 286.7 kHz for one particle and 156.9 kHz
-(90.8 kHz wide) for eight, 93% along q, with every dark mode under 2%.
+(90.8 kHz wide) for eight, 93% bright, with every dark mode under 2%.
 
-## The other six scenes, briefly
+### The other scenes, briefly
 
-- **Dark focus** (Almeida et al., Phys. Rev. Lett. **131**, 163601 (2023)). The bottle beam is the
-  null bivector (1 + z)x times a complex envelope: a Gaussian mode plus the Laguerre-Gauss mode
+- **Paul trap** (Conangla et al., Nano Lett. **20**, 6018 (2020)). A planar problem with an
+  electric field keeps time in its algebra (x+, y+, t−). The saddle is a quadric, a map from a
+  position to the slope of the potential there, `c (x (x & r) - y (y & r))`; the potential is half
+  that slope read on the position, and the field is the slope wedged with t. Stability is one
+  question about one linear map: the motion over an rf period is (x, x′) → M(x, x′), bounded when
+  |tr M| < 2, with tr M = 2 cos πβ giving the secular frequency.
+- **Diamagnetic levitation** (Slezak et al., New J. Phys. **20**, 063028 (2018)). In space alone
+  the magnetic field is a plane. The quadrupole is a map from a position to a field; the moment it
+  induces is `(χV/μ0) field.dual()`, the one place the metric enters; the energy is
+  `-½ field & moment + m g (y & r)`; and its slope, a covector whose pairing with a displacement is
+  the work, comes from the gradient map's adjugate, `m g y - gradient.adjugate()(moment)`. The
+  frequencies √(−χ/μ0ρ) b′ (1, 2, 1) are independent of the particle's size.
+- **Dark focus** (Almeida et al., Phys. Rev. Lett. **131**, 163601 (2023)). The bottle beam is one
+  plane wave, `x ^ (t - z)`, times a complex envelope: a Gaussian mode plus the Laguerre-Gauss mode
   (0, 1), whose Gouy phases ψ and 3ψ make them cancel at the focus and add a Rayleigh range away.
   In the paraxial model the field stays null everywhere, unlike the tight focus of scene 1.
-- **Paul trap** (Conangla et al., Nano Lett. **20**, 6018 (2020)). The rf field is the position
-  reflected in one axis, E ∝ −cos(Ωt) e_x r e_x. Stability is one question about one linear map:
-  the motion over an rf period is (x, x′) → M(x, x′), bounded when |tr M| < 2, with
-  tr M = 2 cos πβ giving the secular frequency.
-- **Diamagnetic levitation** (Slezak et al., New J. Phys. **20**, 063028 (2018)). The field is a
-  linear map B = G(r), the energy −(χV/2μ0)(B|B) + mgy, the force (χV/μ0)G(B), and the stiffness G
-  applied twice: frequencies √(−χ/μ0ρ) b′ (1, 2, 1), independent of the particle's size.
-- **Four traps, one grammar.** The same drawing rules for the tweezer, the dark focus, the Paul
-  trap and the diamagnetic trap, with levisim's frequencies for each on one logarithmic axis.
+- **Four traps, one grammar.** The same drawing rules for the tweezer, the Paul trap, the
+  diamagnetic trap and the dark focus, with levisim's frequencies for each on one logarithmic axis.
 - **Optical binding** (Rieser et al., Science **377**, 987 (2022); Reisenbauer et al., Nat. Phys.
-  **20**, 1629 (2024)). Each particle sits in the other's dipole field, the bivector of scene 2.
-  The forces are ∓½|p|² Re(e^{∓iΔφ} G′(d)): their difference is the binding force, ∝ cos Δφ, and
-  their sum a net force on the pair, ∝ sin Δφ, which is the non-reciprocal coupling.
+  **20**, 1629 (2024)). Each particle sits in the other's dipole field, and its energy is that field
+  read on the patch its own dipole sweeps. The forces are ∓½|p|² Re(e^{∓iΔφ} G′(d)): their
+  difference is the binding force, ∝ cos Δφ, and their sum a net force on the pair, ∝ sin Δφ, which
+  is the non-reciprocal coupling.
 - **Libration** (Hoang et al., PRL **117**, 123604 (2016); Reimann et al., PRL **121**, 033602
-  (2018); van der Laan et al., PRL **127**, 123605 (2021)). The polarisability is a scalar plus one
-  dyad along the long axis n = R x R~, and the torque is the bivector ½ Re(p\* ∧ E): a restoring
-  part ∝ cos 2ε sin 2θ that vanishes for circular light, leaving the spin torque ∝ sin 2ε.
+  (2018); van der Laan et al., PRL **127**, 123605 (2021)). The response of the particle is a map
+  from the field to the dipole it induces: the isotropic part plus one dyad along the long axis
+  n = R >> x. The torque is the join of the dipole with the electric direction, ½ Re(p\* & E), an
+  intrinsic patch; a rate of turning pairs with it to give the power, `rate & torque`, the same in
+  a mirror. Its restoring part ∝ cos 2ε sin 2θ vanishes for circular light, leaving the spin torque
+  ∝ sin 2ε.
+
+## Gravity between two masses: a second algebra
+
+Scene 11 does not use the spacetime algebra. Two equal masses in harmonic traps, coupled by the
+second-order term of their gravity, have the quadratic Hamiltonian
+
+    H/ħω = ½(p_A² + p_B²) + ½(1 − η)(x_A² + x_B²) + η x_A x_B,    η = 2Gm/(ω²L³)
+
+(Krisnanda et al., npj Quantum Inf. 6, 12 (2020)), so the motion is a linear map of the phase space
+(x_A, p_A, x_B, p_B) that keeps the symplectic form J. Sp(4, R) is the double cover of SO(3, 2), and
+`gravity_entanglement` works in Cl(3, 2) (`Algebra.from_pqr(3, 2, 0)`), where the two halves of the
+story are told apart by orientation, as a rate of turning is from an angular momentum:
+
+- a quadratic Hamiltonian is a `Generator` (`Bivector+`): it generates the motion and is
+  exponentiated. `GENERATORS` gives the five vectors as real 4×4 matrices whose pairwise products
+  are Hamiltonian matrices; four of the ten bivectors square to −1 (rotations: the turning of each
+  phase plane and two exchanges) and six to +1 (boosts: squeezers). `coupling_parts(η)` splits
+  η x_A x_B into half an exchange and half a two-mode squeezer;
+- a Gaussian state is a `State` (`Antibivector-`), built from its covariance matrix: it is carried
+  by the motion, `R >> state` with R = exp(ωt h) (`rotor` sums the series in geometric products),
+  and never exponentiated;
+- the two pair with no metric to the mean energy, `hamiltonian & state` = ⟨H⟩/ħω, which the motion
+  keeps;
+- sizes need the metric of Cl(3, 2): the symplectic eigenvalues are
+  ν_±² = ¼ (state·state ± |state & state|) (`symplectic_eigenvalues`), the state's size and the
+  size of its join with itself;
+- the partial transpose, which reverses the momentum of B, is a linear map on states that no rotor
+  performs (`partial_transpose`), which is the point: it is not a motion, and an entangled state
+  does not survive it as a state. The logarithmic negativity is E_N = max(0, −ln 2ν_−) of the
+  transposed state.
+
+For equal masses in equal squeezed thermal states the two normal modes (together at ω, apart at
+ω√(1 − 2η)) give a closed form, `log_negativity`, written so that it loses nothing at η of 10⁻²⁰
+or squeezing of e¹⁸: in the frame of the common mode, and with x divided by e^r and p multiplied by
+it, the relative mode's map is 1 + N and, without heating,
+
+    4ν_−² − 1 = 4n(n + 1) + 2s − 2√(s² + 4v²s),    s = v²[(N_xx − N_pp)² + (N_xp + N_px)²],  v = n + ½.
+
+It includes momentum diffusion from the gas (`heating_rate`) and masses released from their traps.
+The tests check the algebra (commutators of bivectors against those of the matrices), the rotor's
+sandwich against the matrix exponential, the pairing against ½ tr(hessian σ) and its conservation,
+E_N against levisim's `MultiTrap` with `NewtonianGravity` and `evolve_covariance` (to order η²,
+because levisim prepares the states in the softened traps), the loss to the gas against the same,
+and the paper's results: about η from the ground state at ωt = π/2(1 − η), lower by ln(2n + 1) for
+thermal states, 2r for squeezed states after π/(2ηω), and 0.0115 (base 2) after 0.8 s for 100 μg
+released from 100 kHz traps.
+
+On the page the scene shows the two phase planes with draws of the joint state joined by strands,
+the mirror test in three panels, E_N over the run, a working-point map on any two of its
+eight settings, the share that survives against pressure, and the coupling of one
+stray charge and of the Casimir force relative to gravity's. Its presets are the trapped and the
+released schemes of Krisnanda et al., the notebook's example, and Gaussian stand-ins for Bose et
+al. (2017) and Weiss et al. (2021), each of which says where it departs from its paper.
 
 ## Motion, cooling and stability on the page
 
+- **Controls beside the picture.** A row above each picture holds what the picture shows (the
+  product of the field, the flow tracers) and, at its right, three tabs that open a drawer beside
+  the picture: Parameters, Numbers and Presets. Parameters has two drop-downs, each listing every
+  slider of the scene; the two chosen appear as sliders above a map of the pair, with a legend, and
+  the scene's other choices and buttons follow. A choice that belongs to a plot (the axis of the
+  well, the way of cooling) sits under that plot. "reset", under the play symbol on the picture,
+  puts the scene back as it opened. The main picture is sized to fit under the top bar, and below
+  it only the plots fold away.
+- **What each view shows.** Under the picture a note describes the view now chosen (field, energy
+  flow, electric against magnetic, spin; intensity or field; heterodyne or homodyne; held or
+  released; the way of cooling), and the same descriptions open each scene's explanation.
+- **Time scales.** Under each picture a line says how its clocks relate to real time, for example
+  "light slowed 4.8×10¹⁴× · bead slowed 1.7×10⁵×"; opened, it gives the real period and the period
+  on screen of each motion and says where two motions are slowed by different amounts.
 - **The bead in the focus.** `tweezer_focus.trap_frequencies` takes the stiffness of the trap from
-  the curvature of the electric part of F at the focus, -(α/4) ∂²⟨E E*⟩, and agrees with the slope
-  of levisim's gradient force. For 0.5 W at NA 0.77 it gives 197, 234 and 62 kHz (x, y, z). The
+  the curvature of `trap_energy` at the focus, the field read on the patch of the dipole it
+  induces, and agrees with the slope of levisim's gradient force. For 0.5 W at NA 0.77 it gives 197, 234 and 62 kHz (x, y, z). The
   page animates the bead's thermal motion with these.
 - **Cooling.** The trap scenes share one model (`GA.Mote` in `docs/ga/js/ga.js`): oscillators with
   gas damping and the matching thermal kicks, plus one of three feedback laws with a gain G, the
@@ -251,12 +378,22 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   restoring gradient force to levisim's scattering force at the axial gradient-force peak on the
   main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.51, whatever the power;
   the depth at NA 0.77 and 0.5 W is 380 kT at 300 K.
-- **Working points.** The tweezer, dark focus, Paul trap and diamagnetic trap each have a map of
-  their two deciding settings, coloured by the verdict, which sets both when tapped, and a plot of
+- **Parameter maps.** Every scene has a map in its Parameters drawer. Its two axes are any two of
+  the scene's sliders, tapping it sets both, and a legend names its regions. For the traps these
+  are held and ringing, held but overdamped (the motion's frequency under half the damping of the
+  gas and the feedback), and the ways of not being held. The scattering map is PRR 5's: trap
+  position against detuning, coloured by the sense of the x mode's rotation (exported from levisim
+  on a 51 × 51 grid at θ = 45° for a 60 nm sphere, and drawn unchanged along the angle and the
+  radius, where levisim's line moves by up to 0.03π and by under 0.01π). The gravity map is
+  coloured by what survives the gas or by whether the run reaches 0.01 nats. The others are
+  coloured by one closed form each: the array by whether there is a steady state and whether the
+  mode shown is the bright one, the noise bath by the sign of β² sin 2ψ, optical binding by the
+  sign of the binding force, libration by whether cos 2ε still outweighs the spin torque, and the
+  four traps by how far up its well a particle of that energy swings. The trap scenes also plot
   the criterion itself (margins, lowest wall, Floquet growth rate, field at the resting point).
-  The scattering scene has one for PRR 5: trap position against detuning, coloured by the sense of
-  the x mode's rotation, with the cancellation line between (exported from levisim on a 51 × 51 grid).
-  The diamagnetic map is gradient against feedback gain or gas pressure.
+- **Trails.** Every oscillating particle leaves a faint trail. The sphere of the dark focus is
+  overdamped: its Brownian path is jagged at every scale, so it is drawn at the average of its last
+  tenth of a second on screen, 150 ms of its wandering to the second.
 - **Stability.** The dark focus is tested for a minimum of light at its centre and for a wall of
   at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap by the sign of χ and by whether
   the field at the resting point, 2b′ × sag, is within what permanent magnets give (taken as 1.4 T);
@@ -272,11 +409,18 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   the two agree to 1e-10 of the focal field at the points tested.
 - `array_modes` covers motions that couple only through the cavity (levisim's `toy_params`), not the
   direct mechanical couplings of a real trap.
-- Scenes 5 to 10 evaluate closed forms in the browser, checked on load against values exported
+- Scenes 5 to 11 evaluate closed forms in the browser, checked on load against values exported
   from `levisim.ga`. Their particle motions are simulated in the browser for the picture, with
   damping and time scales chosen for it; the page says where.
 - The dark focus is levisim's paraxial model with its fitted finite-size factor, not a Mie
   calculation. Optical binding is the first-order point-dipole model with plane-wave driving.
+- The gravity scene keeps gravity to second order in the displacements and treats equal masses in
+  equal states. The gas acts as momentum diffusion without damping, cut off as 1/(1 + (spread/λ)²)
+  once a mass is spread wider than the thermal wavelength λ of the gas molecules; that cut-off is
+  an interpolation made for the page. Blackbody decoherence, which the notebook includes, is left
+  out. The phase planes are drawn with a compressed radius (true inside the vacuum's circle,
+  logarithmic far outside), and their slow common turning and the light along the strands are for
+  the eye only.
 - In the libration scene the spin torque is drawn 134 times stronger than levisim's value
   (7.4e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
   is visible.

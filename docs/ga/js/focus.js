@@ -15,10 +15,11 @@
   // the bead's own motion in the trap this focus makes: levisim.ga.tweezer_focus.trap_frequencies,
   // exported against the aperture, with the thermal spread of a 100 nm silica bead at 300 K
   var TRAP = D.trap, SLOW = 2 * Math.PI * 1.15, SHOWN = 4, mote = new GA.Mote([SLOW, SLOW * 1.19, SLOW * 0.31], 17), side = document.getElementById('focus-side'), AXES = ['x', 'y', 'z'], cool = { method: 'none', G: 0 }, gas = { shown: 40 };
-  function trap() {
-    var u = (state.NA - TRAP.NA[0]) / (TRAP.NA[TRAP.NA.length - 1] - TRAP.NA[0]) * (TRAP.NA.length - 1), i = Math.max(0, Math.min(TRAP.NA.length - 2, Math.floor(u))), t = u - i;
+  function trap(NA, logP) {
+    if (NA === undefined) NA = state.NA; if (logP === undefined) logP = state.logP;
+    var u = (NA - TRAP.NA[0]) / (TRAP.NA[TRAP.NA.length - 1] - TRAP.NA[0]) * (TRAP.NA.length - 1), i = Math.max(0, Math.min(TRAP.NA.length - 2, Math.floor(u))), t = u - i;
     var mix = function (table, k) { return table[i][k] * (1 - t) + table[i + 1][k] * t; };
-    var rel = Math.sqrt(Math.pow(10, state.logP) / TRAP.power_W);     // the frequencies go as the square root of the power, the thermal spread as its inverse
+    var rel = Math.sqrt(Math.pow(10, logP) / TRAP.power_W);     // the frequencies go as the square root of the power, the thermal spread as its inverse
     return { f: [mix(TRAP.f_kHz, 0) * rel, mix(TRAP.f_kHz, 1) * rel, mix(TRAP.f_kHz, 2) * rel], sigma: [mix(TRAP.sigma_nm, 0) / rel, mix(TRAP.sigma_nm, 1) / rel, mix(TRAP.sigma_nm, 2) / rel] };
   }
   // stability of the trap for this bead: the well must be many kT deep, and on the axis the gradient force must beat the
@@ -161,7 +162,7 @@
     var sx = w / (W - 1), sy = h / (H - 1);
 
     // energy flowing through the focus: tracers that follow S, in every view
-    if (state.tracers || layer === 'flow') {
+    if (state.tracers) {
       flow.draw(ctx, w, h, px, dt, fl, { alpha: layer === 'flow' ? 1 : 0.5, spawn: function () { var r = flow.rng; return [r() * (W - 1), H - 1 - r() * r() * (H - 1)]; } });
     }
 
@@ -197,6 +198,7 @@
     // a trap that does not hold: the bead leaves, along the beam if the light pushes it out, sideways if the well is too shallow, and is put back
     lostFor = holds.verdict ? (lostFor + dt) % 2.6 : 0;
     if (holds.verdict === 2) cy -= 0.42 * h * Math.pow(lostFor / 2.6, 2); else if (holds.verdict === 1) { cx += 0.4 * w * Math.pow(lostFor / 2.6, 1.5); cy -= 0.2 * h * Math.pow(lostFor / 2.6, 2); }
+    GA.trail(ctx, 'bead', cx, cy, px, { max: 80 });
     var glass = ctx.createRadialGradient(cx - 0.35 * beadR, cy - 0.4 * beadR, 0.05 * beadR, cx, cy, beadR);
     glass.addColorStop(0, 'rgba(255,255,255,0.95)'); glass.addColorStop(0.35, GA.css(GA.colours.ink, 0.42)); glass.addColorStop(1, GA.css(GA.colours.ink, 0.16));
     ctx.beginPath(); ctx.arc(cx, cy, beadR + 2.2 * px, 0, 2 * Math.PI); ctx.strokeStyle = GA.css(GA.colours.ground, 0.9); ctx.lineWidth = 2.4 * px; ctx.stroke();
@@ -208,17 +210,17 @@
     // the two faint lines mark -π/2 and +π/2
     var g = fl.gouy, gx0 = w - 34 * px, gw = 11 * px, started = false;
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.22); ctx.lineWidth = 1 * px;
-    ctx.beginPath(); ctx.moveTo(gx0 - gw, 0.16 * h); ctx.lineTo(gx0 - gw, 0.86 * h); ctx.moveTo(gx0 + gw, 0.16 * h); ctx.lineTo(gx0 + gw, 0.86 * h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(gx0 - gw, 0.2 * h); ctx.lineTo(gx0 - gw, 0.86 * h); ctx.moveTo(gx0 + gw, 0.2 * h); ctx.lineTo(gx0 + gw, 0.86 * h); ctx.stroke();
     ctx.beginPath();
     for (k = 0; k < g.length; k++) {
       var zy = h - k / (g.length - 1) * h;
-      if (zy < 0.16 * h || zy > 0.86 * h) continue;
+      if (zy < 0.2 * h || zy > 0.86 * h) continue;
       var gxv = gx0 + Math.max(-2, Math.min(2, g[k] / (Math.PI / 2))) * gw;
       if (started) ctx.lineTo(gxv, zy); else { ctx.moveTo(gxv, zy); started = true; }
     }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.85); ctx.lineWidth = 1.4 * px; ctx.stroke();
-    GA.label(ctx, 'Gouy phase', w - 12 * px, 0.16 * h - 19 * px, px, { align: 'right', size: 10.5, colour: GA.css(GA.colours.ink, 0.8) });
-    GA.label(ctx, '−π/2   +π/2', gx0, 0.16 * h - 5 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.ink, 0.6) });
+    GA.label(ctx, 'Gouy phase', w - 12 * px, 0.2 * h - 19 * px, px, { align: 'right', size: 10.5, colour: GA.css(GA.colours.ink, 0.8) });
+    GA.label(ctx, '−π/2   +π/2', gx0, 0.2 * h - 5 * px, px, { align: 'center', size: 9.5, colour: GA.css(GA.colours.ink, 0.6) });
 
     GA.axes(ctx, 26 * px, h - 26 * px, px, { right: 'x', up: 'z', third: 'y', sense: 'in' });
     if (holds.verdict) GA.banner(ctx, w, h - 58 * px, px, holds.verdict === 2 ? 'UNSTABLE: the light pushes the bead out along the beam' : 'TOO SHALLOW: the well is only ' + holds.depth.toPrecision(2) + ' kT deep');
@@ -228,6 +230,7 @@
       sx.clearRect(0, 0, sw, sh); sx.fillStyle = GA.css(GA.colours.ground); sx.fillRect(0, 0, sw, sh);
       sx.save(); sx.beginPath(); sx.rect(m, m, fp, fp); sx.clip(); fl.focal.paint(sx, m, m, fp, fp);
       var gx = m + fp / 2 + SHOWN * tr.sigma[0] / 1000 * mote.x[0] / (2 * HX) * fp, gy = m + fp / 2 - SHOWN * tr.sigma[1] / 1000 * mote.x[1] / (2 * HX) * fp, gr = BEAD_UM / (2 * HX) * fp;
+      GA.trail(sx, 'bead', gx, gy, px, { max: 80 });
       var shine = sx.createRadialGradient(gx - 0.35 * gr, gy - 0.4 * gr, 0.05 * gr, gx, gy, gr); shine.addColorStop(0, 'rgba(255, 255, 255, 0.98)'); shine.addColorStop(0.4, 'rgba(200, 212, 232, 0.92)'); shine.addColorStop(1, 'rgba(70, 86, 120, 0.95)');
       sx.beginPath(); sx.arc(gx, gy, gr, 0, 2 * Math.PI); sx.fillStyle = shine; sx.fill(); sx.strokeStyle = GA.css(GA.colours.ground, 0.9); sx.lineWidth = 1.6 * px; sx.stroke();
       sx.restore();
@@ -293,17 +296,32 @@
   };
   scene.duration = 18.7;   // 11 optical cycles, so the film loops
   selectLayer(state.layer); sync();
-  gas = GA.pressureControl('focus', scene, { rho: D.gas.bead_density, radius: 1e-7, what: 'this 100 nm silica bead' }, function () { return 1e3 * trap().f[0]; }, 0.7, 40);
+  gas = GA.pressureControl('focus', scene, { rho: D.gas.bead_density, radius: 1e-7, what: 'this 100 nm silica bead' }, function () { return 1e3 * trap().f[0]; }, 0.7, 40, function () { scene.mapDirty = true; });
   if (side) scene.also = [side];
-  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, scene, { nx: 66, ny: 44, key: function () { return 'focus'; },
-    x: { bind: 'focus-na', min: 0.3, max: 0.95, label: 'numerical aperture', ticks: [[0.3, '0.3'], [0.5, '0.5'], [0.7, '0.7'], [0.95, '0.95']] },
-    y: { bind: 'focus-power', min: -3, max: 0, label: 'laser power', ticks: [[-3, '1 mW'], [-2, '10 mW'], [-1, '0.1 W'], [0, '1 W']] },
-    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.45 }, { colour: 'magnetic', alpha: 0.5 }],
-    classify: function (NA, logP) { return hold(NA, logP).verdict; } });
+  // the map offers the four sliders of the panel. Whether the bead is held depends on the aperture and the power; whether
+  // it then rings or creeps depends on the gas and on the feedback as well.
+  function ringing(NA, logP, logGas, gainS) { return 1e3 * trap(NA, logP).f[0] / (GA.gasRate(Math.pow(10, logGas), D.gas.bead_density, 1e-7) * (1 + GA.gain(gainS))); }
+  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, scene, { nx: 90, ny: 60, key: function () { return 'focus'; },
+    axes: [
+      { key: 'NA', bind: 'focus-na', min: 0.3, max: 0.95, label: 'numerical aperture', ticks: [[0.3, '0.3'], [0.5, '0.5'], [0.7, '0.7'], [0.95, '0.95']] },
+      { key: 'logP', bind: 'focus-power', min: -3, max: 0, label: 'laser power', ticks: [[-3, '1 mW'], [-2, '10 mW'], [-1, '0.1 W'], [0, '1 W']] },
+      { key: 'gain', slider: 'focus-gain', get: function () { return cool.method === 'none' ? 0 : cool.s; }, set: function (v) { cool.set(cool.method === 'none' ? 'cold' : cool.method, v); }, min: 0, max: 1, label: 'feedback gain', ticks: [[0, 'off'], [0.5, '×9'], [1, '×99']] },
+      { key: 'gas', bind: 'focus-pressure', min: -9, max: 1, label: 'gas pressure (mbar)', ticks: [[-9, '10⁻⁹'], [-6, '10⁻⁶'], [-3, '10⁻³'], [0, '1']] }
+    ],
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'held, and it rings' }, { colour: 'electric', alpha: 0.22, name: 'held, but overdamped' }, { colour: 'dim', alpha: 0.5, name: 'well under 10 kT: it leaks out' }, { colour: 'magnetic', alpha: 0.55, name: 'pushed out along the beam' }],
+    verdict: function (o) {
+      var NA = o.NA !== undefined ? o.NA : state.NA, logP = o.logP !== undefined ? o.logP : state.logP, v = hold(NA, logP).verdict;
+      if (v) return v + 1;
+      return ringing(NA, logP, o.gas !== undefined ? o.gas : gas.logP, o.gain !== undefined ? o.gain : (cool.method === 'none' ? -1 : cool.s)) >= 0.5 ? 0 : 1;
+    } });
   scene.mapDirty = true;
   scene.always = function () { if (scene.mapDirty) { scene.mapDirty = false; if (drawMap) drawMap(); drawCriterion(); } };
   scene.onTheme = function () { scene.mapDirty = true; };
   var axisRoot = document.getElementById('focus-axis'), selectAxis = axisRoot ? GA.segmented(axisRoot, function (v) { state.axis = +v; scene.dirty = true; }) : null; if (selectAxis) selectAxis('0');
-  cool = GA.coolingControls('focus', scene, ['none', 'parametric', 'cold', 'cavity'], function () { readout(); });
+  cool = GA.coolingControls('focus', scene, ['none', 'parametric', 'cold', 'cavity'], function () { readout(); scene.mapDirty = true; });
+  scene.reset = function () { if (!state.tracers && tracers) tracers.click(); };
+  // the light and the bead run on separate clocks: an optical cycle is 10⁸ times shorter than an oscillation of the bead
+  scene.clocks = function () { return [['One cycle of the light', D.wavelength_nm * 1e-9 / 299792458, PERIOD, 'light'], ['One oscillation of the bead along x', 1e-3 / trap().f[0], 2 * Math.PI / SLOW, 'bead']]; };
+  scene.clockNote = 'The two are slowed by different amounts, so the picture does not show how many cycles of light pass in one swing of the bead.';
   GA.register('focus', scene);
 })();

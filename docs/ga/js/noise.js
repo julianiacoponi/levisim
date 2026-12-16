@@ -7,17 +7,20 @@
   var GA = window.GA, D = window.GA_NOISE, canvas = document.getElementById('noise-canvas');
   if (!canvas || !D) return;
   var TWO_PI = 2 * Math.PI, F0 = 118, F1 = 174;
-  var state = { psi: D.psi_deg, beta: D.beta };
+  var state = { psi: D.psi_deg, beta: D.beta, fy: D.fy_kHz, gas: 0 };      // gas: log10 of the pressure relative to the experiment's
+  // more gas adds to the damping (most of which is the cooling's) and, in proportion, to every force noise of the bath
+  function more() { return Math.pow(10, state.gas); }
+  function widths() { var extra = D.gth_Hz / 1000 * (more() - 1); return [D.gx_kHz + extra, D.gy_kHz + extra]; }
   var rng = GA.random(2024);
 
   // spectral map at frequency f [kHz]: returns Sxx, Syy, Re Sxy, Im Sxy (arbitrary common unit)
   function spectral(f, psi, beta) {
     var c = Math.cos(psi), s = Math.sin(psi), b2 = beta * beta;
-    var ax = D.fx_kHz * D.fx_kHz - f * f, bx = D.gx_kHz * f, ay = D.fy_kHz * D.fy_kHz - f * f, by = D.gy_kHz * f;
+    var g = widths(), m = more(), ax = D.fx_kHz * D.fx_kHz - f * f, bx = g[0] * f, ay = state.fy * state.fy - f * f, by = g[1] * f;
     var nx = ax * ax + bx * bx, ny = ay * ay + by * by;
     // χ_j = 1/(a_j + i b_j); conj(χx) χy = (ax + i bx)(ay - i by)/(nx ny)
     var re = (ax * ay + bx * by) / (nx * ny), im = (bx * ay - ax * by) / (nx * ny), dxy = b2 * c * s;
-    return [(1 + b2 * c * c) / nx, (1 + b2 * s * s) / ny, re * dxy, im * dxy];
+    return [m * (1 + b2 * c * c) / nx, m * (1 + b2 * s * s) / ny, m * re * dxy, m * im * dxy];
   }
   function ellipse(S) {
     var half = 0.5 * (S[0] + S[1]), diff = 0.5 * (S[0] - S[1]), root = Math.sqrt(diff * diff + S[2] * S[2]);
@@ -38,20 +41,23 @@
   })();
 
   // fixed scales that hold for every setting of the sliders (β up to 3)
-  var reference = (function () {
+  // the scales of the two spectra: wide enough for every direction and strength of the force, at the present frequencies and gas
+  var scaleKey = '', scaleNow = null;
+  function scales() {
+    var id = state.fy.toFixed(2) + '/' + state.gas.toFixed(3); if (id === scaleKey) return scaleNow; scaleKey = id;
     var cmax = 0, lo = Infinity, hi = -Infinity;
     for (var f = F0; f <= F1; f += 0.1) {
       var S = spectral(f, Math.PI / 4, 3); cmax = Math.max(cmax, Math.abs(S[2]));
       hi = Math.max(hi, Math.log(S[0] + S[1]), Math.log(spectral(f, 0, 3)[0] + spectral(f, 0, 3)[1]), Math.log(spectral(f, Math.PI / 2, 3)[0] + spectral(f, Math.PI / 2, 3)[1]));
       var T = spectral(f, 0, 0); lo = Math.min(lo, Math.log(T[0] + T[1]));
     }
-    return { cmax: cmax, lo: lo - 0.25, hi: hi + 0.25 };
-  })();
+    return (scaleNow = { cmax: cmax, lo: lo - 0.25, hi: hi + 0.25 });
+  }
 
   // equal-time covariance: the integral of the one-sided spectral map over frequency
   var cov = null, covKey = '';
   function covariance() {
-    var id = state.psi.toFixed(2) + '/' + state.beta.toFixed(3);
+    var id = state.psi.toFixed(2) + '/' + state.beta.toFixed(3) + '/' + state.fy.toFixed(2) + '/' + state.gas.toFixed(3);
     if (id === covKey) return cov; covKey = id;
     var psi = state.psi * Math.PI / 180, sxx = 0, syy = 0, sxy = 0, n = 6000, df = 600 / n;
     for (var q = 1; q < n; q++) { var S = spectral(q * df, psi, state.beta); sxx += S[0]; syy += S[1]; sxy += S[2]; }
@@ -60,11 +66,11 @@
   var covRef = (function () { var n = 6000, df = 600 / n, s = 0; for (var q = 1; q < n; q++) s += spectral(q * df, 0, 0)[0]; return s * df; })();
 
   // the bead: two damped oscillators with a shared directed force, time in ms
-  var Ox = TWO_PI * D.fx_kHz, Oy = TWO_PI * D.fy_kHz, Gx = TWO_PI * D.gx_kHz, Gy = TWO_PI * D.gy_kHz;
+  var Ox = TWO_PI * D.fx_kHz, Gx = TWO_PI * D.gx_kHz;
   var DT = 1 / (40 * D.fx_kHz), sigma = Math.sqrt(1 / (2 * Gx * Ox * Ox));
   var bead = { x: 0.6 * sigma, y: -0.4 * sigma, vx: 0, vy: 0, kick: 0 }, trail = [], budget = 0;
   function step() {
-    var psi = state.psi * Math.PI / 180, k = 1 / Math.sqrt(DT);
+    var psi = state.psi * Math.PI / 180, k = Math.sqrt(more() / DT), g = widths(), Oy = TWO_PI * state.fy, Gy = TWO_PI * g[1], Gx = TWO_PI * g[0];
     var fd = state.beta * rng.normal() * k, fx = rng.normal() * k + fd * Math.cos(psi), fy = rng.normal() * k + fd * Math.sin(psi);
     bead.vx += (-Ox * Ox * bead.x - Gx * bead.vx + fx) * DT; bead.vy += (-Oy * Oy * bead.y - Gy * bead.vy + fy) * DT;
     bead.x += bead.vx * DT; bead.y += bead.vy * DT;
@@ -79,6 +85,7 @@
   var lanes = document.getElementById('noise-lanes'), buffer = null, SHAPE = 704 / 358;
   if (lanes && window.GA_FILM) { lanes.parentNode.hidden = true; canvas.style.aspectRatio = '358 / 704'; var topRows = document.getElementById('noise-top-controls'); if (topRows) topRows.hidden = true; lanes = null; }   // a film shows the whole scene in one frame
   function draw(t, dt) {
+    if (drawMap) drawMap();
     var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, shown = c;
     if (lanes) {     // the page shows the animation and the spectra as two canvases with the sliders between: paint both into one buffer, then copy each part out
       if (!buffer) buffer = document.createElement('canvas');
@@ -86,7 +93,8 @@
       ctx = buffer.getContext('2d');
     }
     var psi = state.psi * Math.PI / 180, beta = state.beta, ux = Math.cos(psi), uy = Math.sin(psi);
-    var top = w, cx = w / 2, cy = top / 2, view = 4.6 * sigma, unit = (top / 2) / view;
+    var C0 = covariance(), zoom = Math.max(1, Math.sqrt(Math.max(C0.xx, C0.yy) / covRef) / 1.8);      // a hotter cloud is drawn from further off; the 5 nm bar shrinks with it
+    var top = w, cx = w / 2, cy = top / 2, view = 4.6 * sigma * zoom, unit = (top / 2) / view;
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, w, h);
 
@@ -150,9 +158,9 @@
     var left = 14 * px, right = w - 14 * px, l1 = 0.24 * w, l2 = 0.27 * w, l3 = 0.38 * w, bottom = top + l1 + l2 + l3;
     function xOf(f) { return left + (f - F0) / (F1 - F0) * (right - left); }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.14); ctx.lineWidth = 1 * px;
-    [D.fy_kHz, D.fx_kHz].forEach(function (f) { ctx.beginPath(); ctx.moveTo(xOf(f), top + 4 * px); ctx.lineTo(xOf(f), bottom + 4 * px); ctx.stroke(); });
+    [state.fy, D.fx_kHz].forEach(function (f) { ctx.beginPath(); ctx.moveTo(xOf(f), top + 4 * px); ctx.lineTo(xOf(f), bottom + 4 * px); ctx.stroke(); });
     [130, 140, 150, 170].forEach(function (f) { GA.label(ctx, f === 170 ? '\u03c9/2\u03c0 = 170 kHz' : String(f), f === 170 ? right : xOf(f), bottom + 19 * px, px, { align: f === 170 ? 'right' : 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
-    GA.label(ctx, '\u03a9y/2\u03c0', xOf(D.fy_kHz) + 4 * px, top + 14 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
+    GA.label(ctx, '\u03a9y/2\u03c0', xOf(state.fy) + 4 * px, top + 14 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
     GA.label(ctx, '\u03a9x/2\u03c0', xOf(D.fx_kHz) + 4 * px, top + 14 * px, px, { size: 10.5, colour: GA.css(GA.colours.dim) });
 
     // lane 1: the ellipse of Re S at each frequency, filled by the sense of circulation (the bivector part)
@@ -170,7 +178,7 @@
     var y2a = top + l1 + 10 * px, y2b = top + l1 + l2 - 20 * px, started = false;
     ctx.beginPath();
     for (f = F0; f <= F1; f += 0.2) {
-      S = spectral(f, psi, beta); var v = (Math.log(S[0] + S[1]) - reference.lo) / (reference.hi - reference.lo); if (window.GA_AUDIT && (v > 1.0001 || v < -0.0001)) window.GA_AUDIT['noise-lane2'] = Math.max(window.GA_AUDIT['noise-lane2'] || 0, v > 1 ? v - 1 : -v); var yy = y2b - Math.max(0, Math.min(1, v)) * (y2b - y2a);
+      S = spectral(f, psi, beta); var v = (Math.log(S[0] + S[1]) - scales().lo) / (scales().hi - scales().lo); if (window.GA_AUDIT && (v > 1.0001 || v < -0.0001)) window.GA_AUDIT['noise-lane2'] = Math.max(window.GA_AUDIT['noise-lane2'] || 0, v > 1 ? v - 1 : -v); var yy = y2b - Math.max(0, Math.min(1, v)) * (y2b - y2a);
       if (started) ctx.lineTo(xOf(f), yy); else { ctx.moveTo(xOf(f), yy); started = true; }
     }
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 1.5 * px; ctx.stroke();
@@ -180,7 +188,7 @@
     var y3 = top + l1 + l2 + (l3 - 16 * px) / 2, amp = (l3 - 16 * px) / 2 - 4 * px;
     [[1, GA.colours.electric], [-1, GA.colours.magnetic]].forEach(function (part) {
       ctx.beginPath(); ctx.moveTo(xOf(F0), y3);
-      for (var g = F0; g <= F1; g += 0.2) { var val = spectral(g, psi, beta)[2] / reference.cmax; if (window.GA_AUDIT && Math.abs(val) > 1.0001) window.GA_AUDIT['noise-lane3'] = Math.max(window.GA_AUDIT['noise-lane3'] || 0, Math.abs(val) - 1); val = (val < 0 ? -1 : 1) * Math.sqrt(Math.min(1, Math.abs(val))); ctx.lineTo(xOf(g), y3 - (val * part[0] > 0 ? val : 0) * amp); }
+      for (var g = F0; g <= F1; g += 0.2) { var val = spectral(g, psi, beta)[2] / scales().cmax; if (window.GA_AUDIT && Math.abs(val) > 1.0001) window.GA_AUDIT['noise-lane3'] = Math.max(window.GA_AUDIT['noise-lane3'] || 0, Math.abs(val) - 1); val = (val < 0 ? -1 : 1) * Math.sqrt(Math.min(1, Math.abs(val))); ctx.lineTo(xOf(g), y3 - (val * part[0] > 0 ? val : 0) * amp); }
       ctx.lineTo(xOf(F1), y3); ctx.closePath(); ctx.fillStyle = GA.css(part[1], 0.85); ctx.fill();
     });
     ctx.beginPath(); ctx.moveTo(left, y3); ctx.lineTo(right, y3); ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.stroke();
@@ -198,11 +206,26 @@
   var scene = { canvas: canvas, state: state, draw: draw };
   var mirror = document.getElementById('noise-mirror');
   var showPsi = GA.bind('noise-psi', function (v) { state.psi = v; clearPreset(); sync(); });
+  // the map: which way does the shared kick tie x to y? The co-spectrum has the sign of β² sin 2ψ.
+  var mapCanvas = document.getElementById('noise-map'), drawMap = mapCanvas && GA.workingPoint(mapCanvas, { mapDirty: true }, { nx: 80, ny: 60, key: function () { return 'noise'; },
+    axes: GA.sliderAxes('directional-noise', {
+      'noise-psi': { key: 'psi', label: 'direction of the force, ψ', ticks: [[-90, '−90°'], [-45, '−45°'], [0, '0°'], [45, '45°'], [90, '90°']] },
+      'noise-beta': { key: 'beta', label: 'strength of the force, β', ticks: [[0, '0'], [1, '1'], [2, '2'], [3, '3']] },
+      'noise-fy': { key: 'fy', label: 'frequency of y (kHz)', ticks: [[120, '120'], [137, '137'], [154, '154']] },
+      'noise-gas': { key: 'gas', label: 'gas pressure (× the experiment’s)', ticks: [[-1, '0.1'], [0, '1'], [1, '10']] } }),
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'x and y pushed the same way (C_xy > 0)' }, { colour: 'dim', alpha: 0.45, name: 'no shared push to speak of' }, { colour: 'magnetic', alpha: 0.55, name: 'pushed opposite ways (C_xy < 0)' }],
+    verdict: function (o) {
+      var psi = (o.psi !== undefined ? o.psi : state.psi) * Math.PI / 180, beta = o.beta !== undefined ? o.beta : state.beta, v = beta * beta * Math.sin(2 * psi);
+      return v > 0.05 ? 0 : v < -0.05 ? 2 : 1;
+    } });
+  var showFy = GA.bind('noise-fy', function (v) { state.fy = v; sync(); });
+  var showGas = GA.bind('noise-gas', function (v) { state.gas = v; sync(); });
   var showBeta = GA.bind('noise-beta', function (v) { state.beta = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('noise-presets', 'noise-preset-note', function (d) { state.psi = +d.psi; state.beta = +d.beta; sync(); });
   function sync() {
     showPsi(state.psi, (state.psi > 0 ? '+' : '') + state.psi.toFixed(0) + '\u00b0');
     showBeta(state.beta, state.beta.toFixed(2));
+    showFy(state.fy, state.fy.toFixed(1) + ' kHz'); showGas(state.gas, '× ' + (+more().toPrecision(2)));
     scene.dirty = true;
   }
   if (mirror) mirror.addEventListener('click', function () { state.psi = -state.psi; clearPreset(); sync(); });
@@ -222,5 +245,7 @@
   scene.duration = 12;
   sync();
   if (lanes) scene.also = [lanes];
+  scene.clocks = function () { return [['One oscillation along x', 1e-3 / D.fx_kHz, 1 / 2.4, 'motion']]; };
+  scene.clockNote = 'x and y share one clock.';
   GA.register('noise', scene);
 })();

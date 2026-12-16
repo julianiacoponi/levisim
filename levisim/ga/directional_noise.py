@@ -1,110 +1,122 @@
 """
-A directional noise bath as linear maps on the x-y plane
+A directional noise bath: a covariance is a map from readouts to displacements
 
 J. M. H. Gosling, A. Pontin, J. H. Iacoponi, P. F. Barker and T. S. Monteiro, *Sensing directional
 noise baths in levitated optomechanics*, Phys. Rev. Research 6, 013129 (2024).
 
 In levisim's free-space model the bead feels an isotropic thermal force of spectral density S_th
-and a white force of density β² S_th along one direction u in the x-y plane. In the Euclidean
-algebra of that plane:
+and a white force of density β² S_th along one direction u in the x-y plane. Displacements and
+forces are carried directions (`Antivector-`); the detector's quadrants are readouts, the planes
+x and y (`Vector+`). A noise is then what the articles of numga call a covariance: a map from a
+readout to a direction, whose pairing with a second readout is the correlation of the two.
 
-    u = R x R~,  R = exp(-ψ e_xy / 2)         the direction, x turned through ψ by a rotor
-    D = S_th (1 + β² u (u|·))                 force noise: the identity plus one dyad
-    χ(ω) = Σ_j χ_j(ω) e_j (e_j|·)             the response, diagonal in the trap axes
-    S(ω) = χ* D χᵀ                            the spectral map of the displacement
+    u = R >> x,  R = exp(-ψ xy / 2)             the force direction, the axis x turned through ψ
+    D = S_th (dual + β² u (· & u))              force noise: the metric's map plus one dyad
+    χ(ω) = Σ_j χ_j(ω) axis_j (covector_j & ·)   the response, a map from a force to a displacement
+    S(ω) = χ*(D(χ.adjugate()))                  the displacement noise: D carried forward by χ
 
-S(ω) is a Hermitian map on vectors. Its real symmetric part is an ellipse, whose tilt is set by
-the co-spectrum C_xy = Re S_xy; its antisymmetric part is a bivector on e_xy, the sense in
-which the motion in that band circulates (its coefficient is levisim's quad-spectrum Q_xy = -Im S_xy). Mirroring
-the force direction, ψ → -ψ, leaves S_xx and S_yy unchanged and reverses both the tilt and the
-circulation: the PSDs cannot tell the quadrant of the force, the cross-spectrum can.
+`x & S(y)` is levisim's S_xy(ω). The metric of the plane enters once, in the isotropic part of D;
+the response and its adjugate carry the noise forward without it.
+
+S(ω) is Hermitian. Its real symmetric part is an ellipse, whose tilt is set by the co-spectrum
+C_xy = Re S_xy; its antisymmetric part is the sense in which the motion in that band circulates
+(levisim's quad-spectrum Q_xy = -Im S_xy). Mirroring the force direction, ψ → -ψ, leaves S_xx and
+S_yy unchanged and reverses both the tilt and the circulation: the PSDs cannot tell the quadrant
+of the force, the cross-spectrum can. Asking which readout has the greatest variance, as the
+ellipse does, needs a rule for comparing readouts: the metric of the plane, named where it is used.
 """
 import numpy as np
 from numga import Algebra, NumpyContext, stack
 
 __all__ = [
-    'plane', 'mv', 'Vector', 'force_direction', 'force_noise_map', 'susceptibility_map',
-    'spectral_map', 'cross_spectrum', 'circulation', 'motion_ellipse', 'covariance_map',
+    'plane', 'mv', 'Readout', 'Direction', 'covectors', 'axes', 'force_direction', 'force_noise_map',
+    'susceptibility_map', 'spectral_map', 'readings', 'cross_spectrum', 'circulation', 'motion_ellipse', 'covariance_map',
 ]
 
 plane = Algebra('x+y+')
 _context = NumpyContext(plane, dtype=np.complex128)
 mv = _context.multivector
-Vector = plane.gatype.vector()
-_axes = stack((mv.x, mv.y))
+Readout = plane.gatype.vector()                                      # Vector+
+Direction = plane.gatype.antivector()                                # Antivector-
+covectors = stack((mv.x, mv.y))                                      # [2] Vector+
+axes = covectors.dual()                                              # [2] Antivector-
 
 
 def force_direction(ψ):
     """
-    The unit vector at angle ψ from x towards y, by turning x with the rotor exp(-ψ e_xy / 2)
+    The unit direction (`[...] Antivector-`) at angle ψ from x towards y: the axis x turned by the
+    rotor exp(-ψ xy / 2)
     """
-    rotor = (mv.xy * (-0.5 * np.asarray(ψ))).exp()
-    return rotor >> mv.x
+    turn = (mv.xy * (-0.5 * np.asarray(ψ))).exp()                     # [...] Even+
+    return turn >> axes[0]
 
 
 def force_noise_map(Sth, β, ψ):
     """
-    The force noise as a map on vectors, D = S_th (1 + β² u (u|·)): two-sided, in N²/Hz
+    The force noise (`Antivector- <- Vector+`), S_th (dual + β² u (· & u)): two-sided, in N²/Hz
     """
-    u = force_direction(ψ)
-    return Sth * (Vector + β**2 * (u * (u | Vector)))
+    u = force_direction(ψ)                                            # [] Antivector-
+    return Sth * (Readout.dual() + β**2 * (u * (Readout & u)))
 
 
 def susceptibility_map(trap, ω, conjugate=False):
     """
-    χ(ω) = Σ_j χ_j(ω) e_j (e_j|·) with levisim's χ_j = 1/(m (Ω_j² - ω² + iΓ_j ω)), batched over ω
+    The response (`[...] Antivector- <- Antivector-`) from a force to a displacement, diagonal in
+    the trap axes, with levisim's χ_j = 1/(m (Ω_j² - ω² + iΓ_j ω)), batched over ω
     [m/N]
     """
     theory = trap.theory
     χ = np.stack([theory.χx(np.asarray(ω)), theory.χy(np.asarray(ω))], axis=-1)
     if conjugate:
         χ = np.conj(χ)
-    dyads = _axes * (_axes | Vector)                 # [2] Vector <- Vector
+    dyads = axes * (covectors & Direction)                           # [2] Antivector- <- Antivector-
     return (χ * dyads).sum(axis=-1)
 
 
 def spectral_map(trap, ω, one_sided=None):
     """
-    S(ω) = χ* D χᵀ, the spectral density of the x-y displacement as a map on vectors, batched over
-    ω: e_i | S(e_j) is levisim's S_ij(ω). One-sided (twice the two-sided density, for ω > 0) when
-    `trap.theory` is, which is levisim's default.
+    S(ω) = χ*(D(χ.adjugate())) (`[...] Antivector- <- Vector+`), the spectral density of the x-y
+    displacement, batched over ω: `covector_i & S(covector_j)` is levisim's S_ij(ω). One-sided
+    (twice the two-sided density, for ω > 0) when `trap.theory` is, which is levisim's default.
     [m²/Hz]
     """
     one_sided = trap.theory.one_sided if one_sided is None else one_sided
-    D = (2 if one_sided else 1) * force_noise_map(trap.Sth, trap.β, trap.ψ)
-    χ = susceptibility_map(trap, ω)
-    return susceptibility_map(trap, ω, conjugate=True)(D(χ))
+    D = (2 if one_sided else 1) * force_noise_map(trap.Sth, trap.β, trap.ψ)       # Antivector- <- Vector+
+    χ = susceptibility_map(trap, ω)                                               # [...] Antivector- <- Antivector-
+    return susceptibility_map(trap, ω, conjugate=True)(D(χ.adjugate()))
 
 
-def _matrix(S):
-    """The 2x2 coefficient matrix [..., out, in] of a map on vectors"""
-    return S.kernel
+def readings(S):
+    """
+    The four readings `covector_i & S(covector_j)` of a noise map, (..., 2, 2): levisim's S_ij
+    """
+    return (covectors[:, None] & S[..., None, None](covectors[None, :])).to_array()
 
 
 def cross_spectrum(S):
     """
-    S_xy = x | S(y), complex: levisim's `SpectralDensityTheory.Sxy`
+    S_xy = `x & S(y)`, complex: levisim's `SpectralDensityTheory.Sxy`
     [m²/Hz]
     """
-    return (mv.x | S(mv.y)).kernel[..., 0]
+    return (mv.x & S(mv.y)).to_array()
 
 
 def circulation(S):
     """
-    The bivector part of the spectral map, ½ Σ_j e_j ∧ S(e_j) = -i Im S_xy e_xy, returned as the
-    real coefficient -Im S_xy: levisim's quad-spectrum Q_xy (`SpectralDensityTheory.Qxy`)
+    The antisymmetric part of the noise map, ½ (x & S(y) - y & S(x)) = i Im S_xy, returned as the
+    real number -Im S_xy: levisim's quad-spectrum Q_xy (`SpectralDensityTheory.Qxy`)
     [m²/Hz]
     """
-    bivector = 0.5 * (_axes ^ S[..., None](_axes)).sum(axis=-1)
-    return np.imag(bivector.kernel[..., 0])
+    return -np.imag(0.5 * ((mv.x & S(mv.y)) - (mv.y & S(mv.x))).to_array())
 
 
 def motion_ellipse(S):
     """
     The ellipse of the symmetric part of S: (semi-major, semi-minor, tilt) with the semi-axes the
-    square roots of its eigenvalues [m/√Hz] and the tilt of the major axis from x [rad]
+    square roots of its extreme variances [m/√Hz] and the tilt of the major axis from x [rad].
+    Readouts are compared by the Euclidean metric of the plane, in which x and y are unit readouts.
     """
-    matrix = np.real(_matrix(S))
+    matrix = np.real(readings(S))
     matrix = 0.5 * (matrix + np.swapaxes(matrix, -1, -2))
     values, vectors = np.linalg.eigh(matrix)
     major = vectors[..., :, 1]
@@ -115,10 +127,9 @@ def motion_ellipse(S):
 
 def covariance_map(trap, num_points=800_001):
     """
-    The equal-time covariance of the displacement, ∫ S(ω) dω/2π of the one-sided density over ω > 0, as a real
-    symmetric 2x2 matrix: the ellipse of the cloud the bead draws in the x-y plane
+    The equal-time covariance of the displacement, ∫ S(ω) dω/2π of the one-sided density over
+    ω > 0, as its four real readings (2, 2): the ellipse of the cloud the bead draws in the plane
     [m²]
     """
     ω = np.linspace(0.0, 6 * max(trap.Ωx, trap.Ωy), num_points)
-    matrix = np.real(_matrix(spectral_map(trap, ω, one_sided=True)))
-    return np.trapezoid(matrix, ω, axis=0) / (2 * np.pi)
+    return np.trapezoid(np.real(readings(spectral_map(trap, ω, one_sided=True))), ω, axis=0) / (2 * np.pi)

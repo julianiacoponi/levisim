@@ -135,6 +135,7 @@
   function label(index) { return (index % 2 ? 'y' : 'x') + String(Math.floor(index / 2) + 1).split('').map(function (d) { return String.fromCharCode(0x2080 + (+d)); }).join(''); }
 
   function draw(t, dt) {
+    if (drawMap) drawMap();
     var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, cur = current(), set = cur.set, data = cur.data, M = cur.M, N = state.N, q, j;
     var mode = set.modes[state.mode], unstable = !set.stable, runaway = unstable && mode.width < 0;
     var amp = function (k) { return data.amp[state.mode * M + k]; }, ph = function (k) { return data.phase[state.mode * M + k]; };
@@ -196,6 +197,7 @@
         ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.stroke();
         xn = ax * Math.cos(phase + pxj); yn = ay * Math.cos(phase + pyj);
       }
+      GA.trail(ctx, 'p' + j, bx + A * S2 * (xn + yn), y0 - A * S2 * (xn - yn), px, { max: 18, alpha: 0.5 });
       GA.bead(ctx, bx + A * S2 * (xn + yn), y0 - A * S2 * (xn - yn), 1.25 * dot, px);
     }
     // the two directions of motion, drawn once at the left
@@ -270,6 +272,18 @@
 
   var scene = { canvas: canvas, state: state, draw: draw };
   var mIn = document.getElementById('array-mode'), hetRow = document.getElementById('array-het-row'), homRow = document.getElementById('array-hom-row');
+  // the map: is there a steady state, and is the mode on show the one the light sees?
+  var mapCanvas = document.getElementById('array-map'), drawMap = mapCanvas && GA.workingPoint(mapCanvas, { mapDirty: true }, { nx: 64, ny: 48, key: function () { return state.model; },
+    axes: GA.sliderAxes('array-bright-mode', {
+      'array-n': { key: 'N', label: 'number of particles, N', ticks: [[1, '1'], [4, '4'], [8, '8'], [12, '12'], [16, '16']] },
+      'array-mode': { key: 'mode', label: 'mode shown, lowest first', ticks: [[0, '1st'], [5, '6th'], [10, '11th'], [15, '16th']] },
+      'array-het': { key: 'het', label: 'heterodyne frequency', ticks: [] }, 'array-hom': { key: 'hom', label: 'homodyne angle', ticks: [] } }),
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'the bright mode: the light sees it' }, { colour: 'dim', alpha: 0.45, name: 'a nearly dark mode' }, { colour: 'magnetic', alpha: 0.55, name: 'no steady state: the array gives way' }, { colour: 'ground', alpha: 0, name: 'no such mode (fewer than that many)' }],
+    verdict: function (o) {
+      var N = Math.max(1, Math.min(16, Math.round(o.N !== undefined ? o.N : state.N))), set = D.models[state.model][String(N)], k = Math.round(o.mode !== undefined ? o.mode : state.mode);
+      if (!set.stable) return 2; if (k >= set.modes.length) return 3;
+      return set.modes[k].bright > 0.5 ? 0 : 1;
+    } });
   var showN = GA.bind('array-n', function (v) { state.N = v; lost = []; clearPreset(); sync(); });
   var showMode = GA.bind('array-mode', function (v) { state.mode = v; clearPreset(); sync(); });
   var showHet = GA.bind('array-het', function (v) { state.het = v; sync(); });
@@ -330,5 +344,7 @@
   scene.reset = function () { lost = []; phase = 0; growth = 0; photons.length = 0; sync(); };
   scene.solve = solve; scene.lose = function (list) { lost = list.slice(); sync(); };
   selectModel(state.model); selectDetect(state.detect); sync();
+  scene.clocks = function () { return [['An oscillation at 300 kHz', 1 / 3e5, 1 / 1.05, 'motion']]; };
+  scene.clockNote = 'Every motion of the array is slowed by the same factor, so their frequencies keep their true ratios.';
   GA.register('array', scene);
 })();
