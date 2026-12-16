@@ -22,6 +22,8 @@ linearisation point):
 
 import numpy as np
 
+from levisim.core.utils import StateVersioned
+
 __all__ = [
     'SIMULATION_GROUPS',
     'ForceElement',
@@ -42,7 +44,7 @@ def as_position(r):
     return r
 
 
-class ForceElement:
+class ForceElement(StateVersioned):
     """
     Base class of the forces acting on one levitated particle (one element of `Trap.fields`)
 
@@ -67,6 +69,10 @@ class ForceElement:
     - noise_in_simulation [False]: True if `FreeSpaceSimulation` adds the element's `noise` as extra
       white force noise (the tweezer's recoil noise is not added, as before; a `PaulTrap`'s electrode
       noise is)
+
+    Every attribute assignment (``element.r0 = ...``) bumps the element's state version, which is
+    what a `Trap` keys its cached stiffness on; assign an array attribute rather than changing it in
+    place.
     """
 
     is_optical = False

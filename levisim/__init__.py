@@ -23,6 +23,7 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str | None]] = {
     'configure_logging': ('levisim.core.logger', 'configure_logging'),
     'set_console_level': ('levisim.core.logger', 'set_console_level'),
     'current_log_file': ('levisim.core.logger', 'current_log_file'),
+    'LevisimWarning': ('levisim.core.warnings', 'LevisimWarning'),
 
     # Core constants (Greek/Unicode first-class)
     'π': ('levisim.core.constants', 'π'),

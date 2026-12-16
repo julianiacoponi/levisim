@@ -14,10 +14,13 @@ References:
   **19**, 1009–1013 (2023) (photon recoil & radiation-pressure equilibrium).
 """
 
+import warnings
+
 import numpy as np
 from scipy.optimize import fsolve
 
 from levisim.core.constants import kB, ħ, ε0, π
+from levisim.core.warnings import LevisimWarning
 from levisim.core.units import (
     Hz,
     degrees,
@@ -27,6 +30,7 @@ from levisim.core.units import (
     zN,
     μm,
 )
+from levisim.core.utils import state_token
 from levisim.physics.bead import Bead
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
@@ -985,35 +989,16 @@ class Trap:
         return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in self.fields]
 
     def _stiffness_cache_key(self):
-        """Cache key for `stiffness_tensor` capturing fields version, linearisation point, bead & field params."""
-        bead = self.bead
-        bead_ori = getattr(bead, 'orientation', None)
-        bead_sig = (
-            id(bead),
-            id(getattr(bead, 'material', None)),
-            getattr(bead, 'r', None),
-            getattr(bead, 'ρ', None),
-            getattr(bead, 'charge', None),
-            tuple(np.asarray(bead_ori, dtype=float).tolist()) if bead_ori is not None else None,
-        )
-        fields_sig = tuple(
-            (
-                id(el),
-                getattr(el, 'Power', None),
-                getattr(el, 'wx0', None),
-                getattr(el, 'wy0', None),
-                getattr(el, 'λ', None),
-                getattr(el, 'V_rf', None),
-                getattr(el, 'U_dc', None),
-                getattr(el, 'Ω_rf', None),
-            )
-            for el in self._fields
-        )
+        """
+        Cache key for `stiffness_tensor`: the fields list's version, the linearisation point, and the
+        state tokens (id, state version) of the bead and of every element, which change on any
+        attribute assignment (see `StateVersioned`)
+        """
         return (
             self._fields.version,
             tuple(np.asarray(self.linearisation_point, dtype=float).tolist()),
-            bead_sig,
-            fields_sig,
+            state_token(self.bead),
+            tuple(state_token(element) for element in self._fields),
         )
 
     @property
@@ -1023,8 +1008,9 @@ class Trap:
         stiffness tensors (in the order of `fields`)
         [N/m]
 
-        Cached on `_fields_version`, `linearisation_point`, and bead/field parameters so repeated
-        accesses (e.g. `Ωj`, `info_str`) avoid redundant element Hessian evaluations.
+        Cached on the fields list, `linearisation_point`, and the state versions of the bead and the
+        elements (bumped by any attribute assignment), so repeated accesses (e.g. `Ωj`, `info_str`)
+        avoid redundant element Hessian evaluations.
         """
         key = self._stiffness_cache_key()
         cached = getattr(self, '_stiffness_tensor_cache', None)
@@ -1325,6 +1311,21 @@ class Trap:
             'z': self.kz,
         }
 
+    def _harmonic_frequency(self, axis):
+        """
+        Hooke's-law frequency Ω = √(k/m) along `axis`; nan, with a LevisimWarning, when the stiffness
+        k < 0 (the particle is repelled, i.e. untrapped, along that axis)
+        [2π·Hz]
+        """
+        k = self.kj[axis]
+        if k < 0:
+            warnings.warn(
+                f'{type(self).__name__}: the particle is not trapped along {axis} (stiffness k{axis} = {k:.4g} N/m < 0,'
+                f' a repulsive force): Ω{axis} is nan', LevisimWarning, stacklevel=3,
+            )
+            return np.nan
+        return np.sqrt(k / self.bead.m)
+
     # NOTE: calculated as first order harmonic frequencies from the Tweezer Hamiltonian
     # using classic Hooke's Law result Ω = √(k/m)
     # (ignores photon recoil)
@@ -1337,7 +1338,7 @@ class Trap:
         """
         if self.override_Ω_dict and 'x' in self.override_Ω_dict:
             return self.override_Ω_dict['x']
-        return np.sqrt(self.kj['x'] / self.bead.m)
+        return self._harmonic_frequency('x')
 
     @property
     def Ωy(self):
@@ -1347,7 +1348,7 @@ class Trap:
         """
         if self.override_Ω_dict and 'y' in self.override_Ω_dict:
             return self.override_Ω_dict['y']
-        return np.sqrt(self.kj['y'] / self.bead.m)
+        return self._harmonic_frequency('y')
 
     @property
     def Ωz(self):
@@ -1357,7 +1358,7 @@ class Trap:
         """
         if self.override_Ω_dict and 'z' in self.override_Ω_dict:
             return self.override_Ω_dict['z']
-        return np.sqrt(self.kj['z'] / self.bead.m)
+        return self._harmonic_frequency('z')
 
     @property
     def Ωj(self):
