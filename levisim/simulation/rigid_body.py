@@ -153,6 +153,12 @@ class RigidBodySimulation(StochasticSimulation):
 
     default_Δt = 0.01*μs
     state_labels = ('x', 'y', 'z', 'p1', 'p2', 'p3', 'qw', 'qx', 'qy', 'qz', 'L1', 'L2', 'L3')
+    _extra_allowed_kwargs = frozenset({
+        'trap', 'gas_damping', 'gas_noise', 'recoil', 'power_modulation',
+        'external_torque', 'external_force', 'record_angular_velocity',
+        'parametric_feedback', 'torque_drive', 'angular_damping',
+        'finite_size_torque', 'X0', 'r0', 'v0', 'ω0',
+    })
 
     def configure(self, **kwargs):
         self.trap = kwargs.get('trap') or Trap()

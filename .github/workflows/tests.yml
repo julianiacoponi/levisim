@@ -76,4 +76,4 @@ jobs:
                             load_in_power_series=True)
           assert mtrap.deranged_determinant_by_order, 'shipped power series did not load'
           PY
-          /tmp/venv/bin/levisim-logs --help > /dev/null
+          /tmp/venv/bin/levisim-web --help > /dev/null

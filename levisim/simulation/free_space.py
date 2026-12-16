@@ -74,6 +74,9 @@ class FreeSpaceSimulation(StochasticSimulation):
     """
 
     state_labels = ('x', 'y', 'z', 'px', 'py', 'pz')
+    _extra_allowed_kwargs = frozenset({
+        'trap', 'X0', 'gravity', 'gravity_direction', 'store_momenta', 'store_radial',
+    })
 
     def configure(self, **kwargs):
         """Reads the trap, initial state and the optional physics (gravity, stored traces)"""

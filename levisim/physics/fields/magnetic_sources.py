@@ -191,6 +191,21 @@ class MagneticFieldSource:
             J[..., 1, 0] - J[..., 0, 1],
         ], axis=-1)
 
+    def local_expansion(self, r0=(0.0, 0.0, 0.0), *, check: bool = False):
+        """
+        Project this field source onto its exact 2nd-order `LocalFieldExpansion` about `r0` [m].
+
+        Turns any hardware source (`CoilPair`, `CuboidMagnet`, `CurrentLoop`, `FieldSum`, ...)
+        into its local Taylor expansion ``B(r) ≈ B0 + G·u + ½ C:(u⊗u)`` at the levitation point.
+        """
+        r0_arr = np.asarray(r0, dtype=float).reshape(3)
+        B0 = self.B(r0_arr)
+        G = self.gradB(r0_arr)
+        H = self.hessB(r0_arr)
+        # Symmetrise last two indices against tiny finite-difference round-off
+        H = 0.5 * (H + np.swapaxes(H, 1, 2))
+        return LocalFieldExpansion(B0=B0, gradient=G, curvature=H, centre=r0_arr, check=check)
+
     # ----------------------------------------------------------------------------------------------
     # defaults: fourth-order central differences of the local field
     # ----------------------------------------------------------------------------------------------

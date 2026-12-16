@@ -88,10 +88,28 @@ class StochasticSimulation:
     default_num_samples = 1*megasamples
     default_Δt = 0.1*μs
 
+    _base_allowed_kwargs = frozenset({
+        'debug', 'rk_loop_debug', 'num_samples', 'Δt', 'RK_method', 'backend',
+        'detection_floor', 'seed', 'zero_mean',
+        'save', 'save_dir', 'save_description', 'save_fmt',
+    })
+    # Subclasses declare frozenset of extra kwargs; None means custom user subclass (no strict check).
+    _extra_allowed_kwargs: frozenset[str] | None = None
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
+        if type(self) is StochasticSimulation:
+            allowed = self._base_allowed_kwargs
+        elif self._extra_allowed_kwargs is not None:
+            allowed = self._base_allowed_kwargs | self._extra_allowed_kwargs
+        else:
+            allowed = None
+        if allowed is not None:
+            unknown = set(kwargs) - allowed
+            if unknown:
+                raise TypeError(f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}')
         self.debug = kwargs.pop('debug', False)
         self.rk_loop_debug = kwargs.pop('rk_loop_debug', False)
 

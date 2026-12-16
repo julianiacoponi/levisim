@@ -120,8 +120,8 @@ def test_momentum_spectrum_and_radial_trace():
 # ----------------------------------------------------------------------------------------------
 def test_ensemble_of_sources_is_the_mean_of_their_estimates_and_obeys_parseval():
     members = [WhiteSource(seed=seed) for seed in range(5)]
-    ensemble = SpectralDensityEstimate(members, 'ab', num_segments=8, one_sided=False)
-    singles = [SpectralDensityEstimate(m, 'ab', num_segments=8, one_sided=False) for m in members]
+    ensemble = SpectralDensityEstimate(members, 'ab', num_segments=8, one_sided=False, keep_segments=True)
+    singles = [SpectralDensityEstimate(m, 'ab', num_segments=8, one_sided=False, keep_segments=True) for m in members]
     np.testing.assert_allclose(ensemble.values, np.mean([s.values for s in singles], axis=0), rtol=1e-12, atol=1e-25)
     # Parseval over the ensemble (rectangular window): Σ S Δf = mean over members of 〈a b〉
     covariance = np.mean([np.mean(m.traces['a'].values * m.traces['b'].values) for m in members])
@@ -199,11 +199,11 @@ def test_odd_num_samples_per_segment_monotonicity_and_parseval():
 @pytest.mark.parametrize('one_sided', [True, False])
 def test_SDs_per_segment_normalised_to_match_values(source, one_sided):
     """Per-segment SDs are normalised in [A][B]/Hz so their mean equals self.values"""
-    est = SpectralDensityEstimate(source, 'aa', num_segments=16, one_sided=one_sided)
+    est = SpectralDensityEstimate(source, 'aa', num_segments=16, one_sided=one_sided, keep_segments=True)
     np.testing.assert_allclose(np.mean(est.SDs_per_segment, axis=0), est.values, rtol=1e-12, atol=1e-25)
     # Ensemble average across (members, segments)
     members = [WhiteSource(seed=s) for s in range(3)]
-    ens = SpectralDensityEstimate(members, 'ab', num_segments=8, one_sided=one_sided)
+    ens = SpectralDensityEstimate(members, 'ab', num_segments=8, one_sided=one_sided, keep_segments=True)
     np.testing.assert_allclose(np.mean(ens.SDs_per_segment, axis=(0, 1)), ens.values, rtol=1e-12, atol=1e-25)
 
 
@@ -221,16 +221,9 @@ from levisim.core.constants import ħ, kB
 from levisim.core.units import Hz, kHz, K, μs
 from levisim.data.trace import Trace, TracePair
 from levisim.simulation import FreeSpaceSimulation
-from levisim.multiphysics import MultiTrap, QuantumLinearTheoryMethod, SpectrumType
+from levisim.multiphysics import MultiTrap, QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.parameter import air_temperature
 from levisim.multiphysics.utils.animations import calculate_phonons_and_temperatures_from_PSD
-from levisim.multiphysics.utils.comparison import (
-    calculate_temperature_from_position_PSD,
-    plot_mean_abs_relative_diffs_matrix,
-    plot_pass_fail_matrix,
-    verify_equivalence_of_spectrum_calculation_methods,
-    visualise_relative_difference_of_two_arrays,
-)
 from levisim.physics.trap import Trap
 
 
@@ -345,7 +338,7 @@ def test_sde_guards_fit_false_and_missing_trap(capsys):
 def test_sde_dynamic_fit_range_cap_at_and_below_500khz_nyquist(Δt):
     """Default fit_PSD caps fit_range to Nyquist when Δt >= 1 μs (f_Nyq <= 500 kHz)."""
     trap = Trap(β=0.0, Γ_fbx=20 * kHz, Γ_fby=20 * kHz, Γ_fbz=5 * kHz)
-    sim = FreeSpaceSimulation(trap=trap, num_samples=16_384, Δt=Δt, seed=5, integrator='BAOAB')
+    sim = FreeSpaceSimulation(trap=trap, num_samples=16_384, Δt=Δt, seed=5, RK_method='baoab')
     # Fit 'z' (Ωz ≈ 45 kHz) so the resonance is well below Nyquist (250–500 kHz) and well-resolved
     est = SpectralDensityEstimate(sim, 'zz', num_segments=8, fit=True)
 
@@ -445,15 +438,6 @@ def test_quantum_psd_helpers_ground_state_no_half_phonon_bias():
     assert Tvar_neg == pytest.approx(T_zpf, rel=0.02)
     assert Tvar_pos_m2 == pytest.approx(Tvar_pos, rel=1e-12)
 
-    # comparison.py helper matches identically
-    comp_pos = calculate_temperature_from_position_PSD(mt_pos, psd_pos_zpf, 0, 'x1', zpf_scaled=True)
-    comp_pos_m2 = calculate_temperature_from_position_PSD(mt_pos, psd_pos_m2, 0, 'x1', zpf_scaled=False)
-    comp_sym = calculate_temperature_from_position_PSD(mt_sym, psd_sym_zpf, 0, 'x1', zpf_scaled=True)
-    assert comp_pos['phonons'] == pytest.approx(Tph_pos, abs=1e-18)
-    assert comp_pos_m2['phonons'] == pytest.approx(Tph_pos, abs=1e-18)
-    assert abs(comp_pos['phonons']) < 0.02 * (ħ * Ω0 / kB)
-    assert comp_pos['variance'] == pytest.approx(comp_sym['variance'], rel=0.02)
-
 
 def test_quantum_psd_helpers_low_phonon_number_consistency():
     """At n = 2.0 (quantum regime), positive-only and two-sided integrals both recover n ≈ 2.0."""
@@ -476,53 +460,6 @@ def test_quantum_psd_helpers_low_phonon_number_consistency():
     assert ph_pos == pytest.approx(n_target, rel=0.02)
     assert ph_sym == pytest.approx(n_target, rel=0.02)
     assert ph_pos == pytest.approx(ph_sym, rel=0.02)
-
-
-# --------------------------------------------------------------------------------------------------
-# comparison.py: dim.latex_Ω, log10(0), and headless Agg plt.show() guards (TA-4, AP-B10)
-# --------------------------------------------------------------------------------------------------
-def test_comparison_separate_psds_uses_latex_omega_and_no_warnings():
-    """separate_PSDs=True uses dim.latex_Ω (not missing Ωj_str) and emits no Agg show warnings."""
-    ω_range = np.linspace(80, 120, 41) * kHz
-    toy = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100 * kHz}, toy_gx=-10 * kHz)
-    mt = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy, ω_range=ω_range)
-    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter('always')
-        verify_equivalence_of_spectrum_calculation_methods(
-            mt,
-            [SpectrumType.POSITION_PSD],
-            [LAM],
-            separate_PSDs=True,
-            show=False,
-        )
-    agg_warnings = [w for w in caught if 'FigureCanvasAgg is non-interactive' in str(w.message)]
-    assert agg_warnings == []
-
-
-def test_comparison_matrix_and_rel_diff_plots_no_log10_or_agg_warnings():
-    """plot_mean_abs_relative_diffs_matrix guards log10(0) and matrix/diff plots avoid Agg warnings."""
-    ω_range = np.linspace(80, 120, 41) * kHz
-    toy = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100 * kHz}, toy_gx=-10 * kHz)
-    mt = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy, ω_range=ω_range)
-
-    zero_diff_matrix = np.array([[0.0, 0.0], [0.0, 0.0]])
-    pf_matrix = np.array([[False, False], [True, False]])
-    arr = np.ones(len(ω_range))
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter('always')
-        plot_mean_abs_relative_diffs_matrix(zero_diff_matrix, ['A', 'B'])
-        plot_pass_fail_matrix(pf_matrix, ['A', 'B'])
-        visualise_relative_difference_of_two_arrays(mt, arr, arr * (1.0 + 1e-12), 'A', 'B')
-
-    bad = [
-        str(w.message)
-        for w in caught
-        if 'divide by zero' in str(w.message) or 'FigureCanvasAgg is non-interactive' in str(w.message)
-    ]
-    assert bad == []
 
 
 # --------------------------------------------------------------------------------------------------

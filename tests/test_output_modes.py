@@ -107,7 +107,7 @@ def test_stack_of_one_is_the_multitrap_and_uncoupled_mode_is_vacuum(single):
 
 def test_stack_rejects_different_mechanics(single):
     other = toy_multitrap(dict(x1=111*kHz, y1=98*kHz), dict(x1=9*kHz, y1=7.5*kHz), dict(x1=3*kHz, y1=2.7*kHz), 100*kHz)
-    with pytest.raises(AssertionError, match='mechanical drift'):
+    with pytest.raises(ValueError, match='mechanical drift'):
         stack_cavity_modes([single, other], ['A', 'B'])
 
 
