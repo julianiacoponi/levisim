@@ -270,3 +270,10 @@ def test_trap_tweezer_cavity_gravity_interaction_edge_cases():
     assert inter.pair_indices(3) == [(0, 1), (1, 2)]
     with pytest.raises(ValueError, match='non-negative'):
         _DummyInteraction(pairs=[(-1, 1)])
+
+
+def test_directed_force_cross_spectrum_has_one_definition():
+    """#177: the wrong, unused Trap.Sψψ (S_dir cos²ψ sin²ψ) is gone; the x-y cross-PSD is S_dir cos ψ sin ψ"""
+    assert not hasattr(Trap, 'Sψψ')
+    trap = Trap(ψ=0.3)
+    assert trap.Sdirx * trap.Sdiry == pytest.approx((trap.Sdir * np.cos(trap.ψ) * np.sin(trap.ψ))**2, rel=1e-12)

@@ -6,7 +6,8 @@ References:
 - B. E. A. Saleh & M. C. Teich, *Fundamentals of Photonics*, Ch. 3; A. E. Siegman, *Lasers*
   (Univ. Science Books, 1986), Ch. 16–17 (paraxial Gaussian beams).
 - L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
-  Ch. 3 §3.5–3.6 & Ch. 14 §14.1–14.3 (optical dipole & scattering forces).
+  Ch. 3 §3.2 (paraxial Gaussian beam) & Ch. 14 §14.4–14.5 (dipole approximation & optical tweezers:
+  gradient & scattering forces).
 - A. Ashkin, J. M. Dziedzic, J. E. Bjorkholm & S. Chu, *Opt. Lett.* **11**, 288–290 (1986);
   Y. Harada & T. Asakura, *Opt. Commun.* **124**, 529–541 (1996) (Rayleigh optical trapping).
 - P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
