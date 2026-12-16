@@ -437,6 +437,12 @@ def compute_cavity_spectra(params: dict) -> dict:
             (0.9276, 1.0679), (0.950, 1.050), (0.975, 1.025), (0.965, 1.015),
             (0.940, 1.020), (0.930, 1.010), (0.915, 1.055), (0.925, 1.045),
         ]
+        # a preset may give the tweezers' own waists (the same for every tweezer)
+        waists = params.get('tweezer_waists_um')
+        if isinstance(waists, (list, tuple)) and len(waists) == 2:
+            wx_um = _float_param({'w': waists[0]}, 'w', 0.93, min_value=0.3, max_value=5.0)
+            wy_um = _float_param({'w': waists[1]}, 'w', 1.07, min_value=0.3, max_value=5.0)
+            builtin_waists = [(wx_um, wy_um)] * len(builtin_waists)
         builtin_phases = [0.0, phi2_deg, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]
 
         tweezers = []
@@ -520,6 +526,18 @@ def compute_cavity_spectra(params: dict) -> dict:
 
     n_cav = float(abs(mtrap.cavity.αR + 1j * mtrap.cavity.αI) ** 2)
 
+    # steady-state phonon numbers from the Lyapunov equation (as the JS engine; up to 4 traps)
+    occupations = None
+    if mtrap.is_stable and len(mtrap.labels) <= 12:
+        from levisim.analysis.gaussian_states import mean_phonon_numbers
+        from levisim.multiphysics.covariance import steady_state_covariance
+        try:
+            numbers = mean_phonon_numbers(steady_state_covariance(mtrap))
+            occupations = {'cavity': float(numbers[0])}
+            occupations.update({label: float(n) for label, n in zip(mtrap.labels, numbers[1:])})
+        except ValueError:
+            occupations = None
+
     return {
         'engine': 'python-levisim',
         'f_kHz': f_kHz.tolist(),
@@ -551,6 +569,7 @@ def compute_cavity_spectra(params: dict) -> dict:
                 }
                 for dim in mtrap.dimensions.values()
             ],
+            'occupations': occupations,
         },
     }
 
