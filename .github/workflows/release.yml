@@ -45,7 +45,7 @@ jobs:
           python -m venv /tmp/venv
           /tmp/venv/bin/pip install dist/*.whl
           cd /tmp && /tmp/venv/bin/python -c "import levisim, sys; print(levisim.__version__); sys.exit(0)"
-          /tmp/venv/bin/levisim-logs --help > /dev/null
+          /tmp/venv/bin/levisim-web --help > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: dist

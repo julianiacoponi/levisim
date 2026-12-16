@@ -161,14 +161,19 @@ class SpectralDensityTheory:
         Sfψ = Sdir.cos(ψ)sin(ψ) = ½.Sdir.sin(2ψ)
     """
 
+    _ALLOWED_KWARGS = frozenset({'one_sided', 'nd'})
+
     def __init__(
         self,
-        m,
-        Ωx, Ωy, Ωz,
-        Γx, Γy, Γz,
-        fth, β, ψ,
+        m: float,
+        Ωx: float, Ωy: float, Ωz: float,
+        Γx: float, Γy: float, Γz: float,
+        fth: float, β: float, ψ: float,
         **kwargs,
-    ):
+    ) -> None:
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}')
         self.m = float(m)
 
         self.Ωx = float(Ωx)

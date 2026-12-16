@@ -67,7 +67,8 @@ class FocalExpansion:
           weights and curvatures (kept for backward compatibility).
     """
     def __init__(self, optics, apodisation='levisim'):
-        assert apodisation in ('levisim', 'novotny'), f'{apodisation=}'
+        if apodisation not in ('levisim', 'novotny'):
+            raise ValueError(f"apodisation must be 'levisim' or 'novotny', not {apodisation!r}")
         self.optics = optics
         self.apodisation = apodisation
 

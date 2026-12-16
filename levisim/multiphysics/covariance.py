@@ -63,7 +63,8 @@ def complex_to_quadrature_transform(num_operators):
     """
     Matrix T with u = T @ c, from levisim's operator ordering c = (a, a†, b_x1, b_x1†, ...)
     """
-    assert num_operators % 2 == 0, f'{num_operators=} should be even (operators come in pairs)'
+    if num_operators % 2 != 0:
+        raise ValueError(f'{num_operators=} should be even (operators come in pairs)')
     return np.kron(np.eye(num_operators // 2), _PAIR_TO_QUADRATURES)
 
 
@@ -75,7 +76,8 @@ def quadrature_drift_matrix(complex_drift_matrix):
     T = complex_to_quadrature_transform(A.shape[0])
     A_quadratures = T @ A @ np.linalg.inv(T)
     scale = max(1.0, np.abs(A_quadratures).max())
-    assert np.abs(A_quadratures.imag).max() <= 1e-9 * scale, 'drift matrix is not real in quadratures'
+    if np.abs(A_quadratures.imag).max() > 1e-9 * scale:
+        raise ValueError('drift matrix is not real in quadratures')
     return A_quadratures.real
 
 
