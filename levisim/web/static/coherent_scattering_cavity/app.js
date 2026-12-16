@@ -53,6 +53,29 @@ const PRESETS = {
       theta_hom_deg: 45, theta_tw_deg: 45, f_min_kHz: 125, f_max_kHz: 165,
     },
   },
+  // the quantum ground state by coherent scattering. The tweezer waists are the papers' (Delić) or
+  // set to give their trap frequencies (Piotrowski, who give none); levisim's own model then gives
+  // the couplings and the steady-state phonon numbers shown under Telemetry
+  delic2020_ground: {
+    label: 'Delić 2020 · ground state (1D, n̄ₓ = 0.43)',
+    params: {
+      ...DEFAULT_CAVITY_PARAMS,
+      mode: 'physical', num_traps: 1, axes_per_trap: 1,
+      wavelength_nm: 1064, power_mW: 400, tweezer_waists_um: [0.67, 0.77], radius_nm: 71.5,
+      finesse: 73000, L_cm: 1.07, waist_um: 41.1, delta_kHz: -315, phi_sw_pi: 0.5, phi2_deg: 0,
+      theta_tw_deg: 90, theta_hom_deg: 45, pressure_mbar: 1e-6, f_min_kHz: 180, f_max_kHz: 360,
+    },
+  },
+  piotrowski2023_2d: {
+    label: 'Piotrowski 2023 · 2D ground state (n̄ₓ = 0.83, n̄ᵧ = 0.81)',
+    params: {
+      ...DEFAULT_CAVITY_PARAMS,
+      mode: 'physical', num_traps: 1, axes_per_trap: 2,
+      wavelength_nm: 1550, power_mW: 1200, tweezer_waists_um: [1.053, 0.880], radius_nm: 71.5,
+      finesse: 71000, L_cm: 0.64, waist_um: 105, delta_kHz: -232, phi_sw_pi: 0.5, phi2_deg: 0,
+      theta_tw_deg: 45, theta_hom_deg: 45, pressure_mbar: 5e-9, f_min_kHz: 170, f_max_kHz: 320,
+    },
+  },
   prr8_4p: {
     label: 'Iacoponi 2026 · 4-Bead Comb',
     params: {
@@ -139,7 +162,7 @@ function renderPerTweezerControls() {
           <input type="range" min="0" max="360" step="1" value="${phiVal}" data-pt-phi="${i}" style="width:100%;height:4px;accent-color:var(--accent);" />
         </label>
         <label style="font-size:calc(10px * var(--ui-text, 1));color:var(--muted);">θ<sub>${i + 1}</sub>
-          <input type="range" min="5" max="85" step="1" value="${thVal}" data-pt-theta="${i}" style="width:100%;height:4px;accent-color:var(--emerald);" />
+          <input type="range" min="5" max="90" step="1" value="${thVal}" data-pt-theta="${i}" style="width:100%;height:4px;accent-color:var(--emerald);" />
         </label>
       </div>
     `;
@@ -304,6 +327,16 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-gy').textContent = `${tel.gy1_kHz.toFixed(2)} kHz`;
   document.getElementById('ro-gxy').textContent = `${tel.gxy1_kHz.toFixed(2)} kHz`;
   document.getElementById('ro-ncav').textContent = tel.n_cav.toExponential(2);
+  const phon = document.getElementById('ro-phonons');
+  if (phon) {
+    const occ = tel.occupations;
+    const mine = occ ? Object.entries(occ).filter(([k]) => /^[xyz]1$/.test(k)) : [];
+    const fmt = (v) => (v < 100 ? v.toFixed(2) : v.toExponential(1));
+    phon.textContent = mine.length ? mine.map(([k, v]) => `${k[0]}₁ ${fmt(v)}`).join(' · ') : '—';
+    const ground = mine.some(([, v]) => v < 1);
+    phon.className = 'readout-v' + (ground ? ' good' : '');
+    phon.title = ground ? 'Below one phonon: the motional quantum ground state' : '';
+  }
   document.getElementById('ro-rot').textContent = `${tel.mode_angle_deg >= 0 ? '+' : ''}${tel.mode_angle_deg.toFixed(2)}°`;
   document.getElementById('ro-growth').textContent = `${tel.max_growth_rate >= 0 ? '+' : ''}${tel.max_growth_rate.toFixed(1)} /s`;
 

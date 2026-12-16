@@ -656,7 +656,8 @@ function fitLines(ctx, text, maxWidth, { weight = 700, size = 20, family = SANS 
  * top. The screen shows the stability state (a big STABLE with a tick, lit green, or CAUTION:
  * UNSTABLE with a warning triangle, pulsing red), the reason in the colour of the state, the lab's
  * advice when unstable, and below them the lab's telemetry readouts, at all times.
- * userData.setWarning(active, subtitle, tSec, hint) sets the state; userData.setTelemetry(rows)
+ * userData.setWarning(active, subtitle, tSec, hint, look) sets the state (look: { colour, big } for the
+ * reason while stable, e.g. the two-tone lab's ENTANGLED in purple); userData.setTelemetry(rows)
  * the readouts ([{ k, v, tone }], tone one of good, bad, warn).
  */
 export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8), rotationY = -0.16, { scale = SIGN_SCALE } = {}) {
@@ -751,7 +752,7 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
     const key = JSON.stringify([state, rows]);
     if (key === lastKey) return false;
     lastKey = key;
-    const { active, subtitle, hint } = state;
+    const { active, subtitle, hint, look } = state;
     ctx.fillStyle = active ? '#1a070b' : '#06140f';
     ctx.fillRect(0, 0, W, H);
     drawStripes(0, 28, active ? '#f59e0b' : '#065f46', active ? '#111827' : '#04261c');
@@ -792,9 +793,10 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
     ctx.fillStyle = active ? '#fca5a5' : '#6ee7b7';
     fitText(ctx, active ? 'CAUTION: UNSTABLE' : 'STABLE', left, 118, width, { weight: 900, size: active ? 64 : 84 });
     const sub = subtitle || (active ? 'Re λ > 0 · Mode Growing' : 'All eigenmodes damped (Re λ < 0)');
-    ctx.fillStyle = active ? '#fbbf24' : '#34d399';
-    const subLines = fitLines(ctx, sub, width, { weight: 700, size: 34, family: MONO });
-    subLines.lines.forEach((line, i) => fitText(ctx, line, left, 176 + i * (subLines.size + 6), width, { weight: 700, size: subLines.size, family: MONO }));
+    ctx.fillStyle = active ? '#fbbf24' : ((look && look.colour) || '#34d399');
+    const big = !active && look && look.big;
+    const subLines = fitLines(ctx, sub, width, { weight: big ? 900 : 700, size: big ? 52 : 34, family: MONO });
+    subLines.lines.forEach((line, i) => fitText(ctx, line, left, (big ? 194 : 176) + i * (subLines.size + 6), width, { weight: big ? 900 : 700, size: subLines.size, family: MONO }));
     if (active && hint) {
       ctx.fillStyle = '#fb7185';
       fitText(ctx, hint, left, subLines.lines.length > 1 ? 274 : 246, width, { weight: 600, size: 26 });
@@ -839,8 +841,8 @@ export function createWarningSign(mats, position = new THREE.Vector3(5.6, 0, 1.8
   g.userData.applyTheme = (mode) => { glowScale = mode === 'light' ? 0.4 : 1.0; };
 
   // `hint` is the lab's advice for leaving the unstable region, shown under the reason
-  g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '') => {
-    state = { active: Boolean(active), subtitle, hint: active ? hint : '' };
+  g.userData.setWarning = (active, subtitle = '', tSec = 0, hint = '', look = null) => {
+    state = { active: Boolean(active), subtitle, hint: active ? hint : '', look: look && (look.colour || look.big) ? { colour: look.colour || '', big: Boolean(look.big) } : null };
     draw();
     if (active) {
       const pulse = 0.55 + 0.45 * Math.sin(tSec * 7.5);

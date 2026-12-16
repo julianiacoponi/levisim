@@ -24,7 +24,7 @@ function multipoleField(a2, a3, a4, r0_um) {
 // Slezak et al., New J. Phys. 20, 063028 (2018), doi:10.1088/1367-2630/aacac1: a silica microsphere
 // of mean diameter 1.54 μm, with frequencies (59.6, 96.9, 7.01) Hz. The paper models its field by the
 // three lowest multipoles but prints no coefficients; these are levisim's fit to its frequencies with
-// r0 = 75 μm (notebooks/papers/magnetic_and_superconducting/2018_slezak_magneto_gravitational_trap_njp.ipynb).
+// r0 = 75 μm (notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb).
 // ρ and χ of silica: Houlton et al., Rev. Sci. Instrum. 89, 125107 (2018), Table 1.
 const SLEZAK_2018 = {
   ...DEFAULT_MAGNETIC_PARAMS,

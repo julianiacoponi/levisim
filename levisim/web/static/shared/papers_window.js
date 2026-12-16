@@ -4,7 +4,7 @@
 // the paper inbox in the room (which sends the 'levisim:open-papers' event), from the Papers section
 // of the controls drawer, or from code: open(key) shows the window at one paper.
 import { createFloatWindow, raiseWindow } from './float_window.js';
-import { doiUrl, groupsFor, paperYear, referencesByKind } from './references.js';
+import { doiUrl, groupsFor, notebooksFor, paperYear, referencesByKind } from './references.js';
 import { richHTML } from './rich_text.js';
 
 export const OPEN_PAPERS_EVENT = 'levisim:open-papers';
@@ -77,19 +77,47 @@ export function makeCollapsible(section, head, papers = null) {
   return section;
 }
 
+/** A small outlined tag with an institution's short name (as on levisim.ga's preset buttons). */
+export function instTag(inst, what = 'institution') {
+  if (!inst) return document.createTextNode('');
+  const t = el('span', 'inst-tag', inst);
+  t.title = `${inst}: ${what}`;
+  return t;
+}
+
 /** One paper as an <article>: reference, use in the lab, abstract or summary (folded). */
 export function paperEntry(paper, kindName) {
   const item = el('article', `paper-card kind-${paper.kind}`);
   item.id = `pw-${paperAnchor(paper.key)}`;
   item.dataset.key = paper.key;
   const head = el('div', 'paper-card-head');
-  head.append(el('span', 'paper-key', paper.key), kindChip(paper.kind, kindName));
+  head.append(el('span', 'paper-key', paper.key), instTag(paper.inst, 'the first author’s institution'), kindChip(paper.kind, kindName));
   const title = el('div', 'paper-title', paper.title);
   const who = el('div', 'paper-where', `${paper.authors}, ${paper.journal}`);
+  const nbs = notebooksFor(paper);
+  item.dataset.hasNotebook = nbs.length ? '1' : '0';
+  const actions = el('div', 'paper-actions');
   const link = el('a', 'paper-doi', `doi:${paper.doi}`);
   link.href = doiUrl(paper.doi);
   link.target = '_blank';
   link.rel = 'noopener';
+  actions.append(link);
+  for (const nb of nbs) {
+    const nbLink = el('a', 'paper-nb-link', nb.label);
+    nbLink.href = nb.docsUrl || nb.githubUrl;
+    nbLink.target = '_blank';
+    nbLink.rel = 'noopener';
+    nbLink.title = 'Open rendered Jupyter notebook';
+    actions.append(nbLink);
+    if (nb.docsUrl) {
+      const ghLink = el('a', 'paper-nb-gh', 'GitHub');
+      ghLink.href = nb.githubUrl;
+      ghLink.target = '_blank';
+      ghLink.rel = 'noopener';
+      ghLink.title = 'View notebook source on GitHub';
+      actions.append(ghLink);
+    }
+  }
   const use = el('div', 'paper-use');
   use.innerHTML = `<strong>In the labs:</strong> ${richHTML(paper.use || '')}`;
   const more = el('details', 'paper-more');
@@ -105,10 +133,8 @@ export function paperEntry(paper, kindName) {
     a.rel = 'noopener';
     lic.append(a, '.');
     more.append(lic);
-  } else {
-    more.append(el('p', 'paper-licence', 'A short summary written for levisim; the abstract is on the publisher’s page (DOI link).'));
   }
-  item.append(head, title, who, link, use, more);
+  item.append(head, title, who, actions, use, more);
   return item;
 }
 
@@ -126,7 +152,7 @@ export function groupsSection(groups) {
     a.href = g.url;
     a.target = '_blank';
     a.rel = 'noopener';
-    li.append(a, el('span', 'group-place', ` · ${g.place}`), el('div', 'group-focus', g.focus));
+    li.append(a, instTag(g.inst, 'where the group is based'), el('span', 'group-place', ` · ${g.place}`), el('div', 'group-focus', g.focus));
     list.append(li);
   }
   section.append(list);
@@ -162,14 +188,31 @@ export function installPapersWindow(lab) {
     toolbarBtn.addEventListener('click', () => win.toggle());
     drawerBtn.parentNode.insertBefore(toolbarBtn, drawerBtn);
   }
-  const intro = el('p', 'papers-intro', 'The papers this lab is built on. Open a paper for its abstract or a summary; the DOI links to the paper itself.');
+  const intro = el('p', 'papers-intro', 'The papers this lab is built on. The groups doing this physics come first; open a paper for its abstract or a summary, and its DOI for the paper itself. Each tag is the institution of the group, or of the paper’s first author.');
   const legend = el('div', 'papers-legend');
   for (const g of groups) {
     const chip = kindChip(g.kind, g.name);
     chip.title = g.blurb;
     legend.append(chip);
   }
+  const nbCount = groups.reduce((acc, g) => acc + g.papers.filter(p => notebooksFor(p).length > 0).length, 0);
+  let nbFilterBtn = null;
+  if (nbCount > 0) {
+    nbFilterBtn = el('button', 'papers-nb-filter', `With notebook (${nbCount})`);
+    nbFilterBtn.type = 'button';
+    nbFilterBtn.title = 'Show only papers that have a Jupyter notebook';
+    nbFilterBtn.setAttribute('aria-pressed', 'false');
+    nbFilterBtn.addEventListener('click', () => {
+      const active = win.body.classList.toggle('only-notebooks');
+      nbFilterBtn.classList.toggle('active', active);
+      nbFilterBtn.setAttribute('aria-pressed', String(active));
+    });
+    legend.append(nbFilterBtn);
+  }
   win.body.append(intro, legend);
+  // the research groups first, then the papers by kind
+  const labGroups = groupsFor(lab);
+  if (labGroups.length) win.body.append(groupsSection(labGroups));
   for (const g of groups) {
     const section = el('section', `papers-group kind-${g.kind}`);
     const h = el('h3', 'papers-group-title');
@@ -180,8 +223,6 @@ export function installPapersWindow(lab) {
     makeCollapsible(section, h, g.papers);
     win.body.append(section);
   }
-  const labGroups = groupsFor(lab);
-  if (labGroups.length) win.body.append(groupsSection(labGroups));
 
   const open = (key = '') => {
     win.show();
@@ -189,6 +230,13 @@ export function installPapersWindow(lab) {
     if (!key) return;
     const item = win.body.querySelector(`[data-key="${CSS && CSS.escape ? CSS.escape(key) : key}"]`);
     if (!item) return;
+    if (win.body.classList.contains('only-notebooks') && item.dataset.hasNotebook === '0') {
+      win.body.classList.remove('only-notebooks');
+      if (nbFilterBtn) {
+        nbFilterBtn.classList.remove('active');
+        nbFilterBtn.setAttribute('aria-pressed', 'false');
+      }
+    }
     const sec = item.closest && item.closest('.papers-group');
     if (sec && sec.classList.contains('collapsed')) { sec.classList.remove('collapsed'); const hd = sec.querySelector('.papers-fold-head'); if (hd) hd.setAttribute('aria-expanded', 'true'); }
     const more = item.querySelector('details');

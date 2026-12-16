@@ -2,7 +2,8 @@
 """
 Draws the levibots logo, ``|levibots>``, in the style of levisim's: the same font (DejaVu Sans Mono Bold,
 from its glyph outlines), the same ket, the focus-v with its trapped pearl at the x-height (no taller than
-the other letters), the pearl dots of the i, and the red cursor; its 'o' is a robot's head.
+the other letters), the pearl dots of the i, and the cursor; its 'o' is a robot's head. Its laser is in the
+labs' spectrum (docs/brand/make_lab_logos.py), as the levibots live in the labs.
 
 Usage (from the repo root)::
 
@@ -17,6 +18,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import make_brand_assets as B  # noqa: E402
+import make_lab_logos as L  # noqa: E402
 
 B.WORD = 'levıbots'
 EYE = '#38e1ff'      # cyan LED eyes, as on the robots
@@ -86,7 +88,8 @@ def head_svg(f, G, style, dark):
     return f'<g id="robot-o">{"".join(out)}</g>'
 
 
-def levibots_svg(style=HEAD_DEFAULT, dark=False):
+def levibots_svg(style=HEAD_DEFAULT, dark=False, theme=None):
+    theme = theme or L.BOTS_THEME
     f = B.Font()
     G = B.word_geometry(f)
     K = B.ket_geometry(f, G, B.OFFICIAL_KET)
@@ -94,7 +97,10 @@ def levibots_svg(style=HEAD_DEFAULT, dark=False):
     # the letters without the 'o' (its place goes to the robot's head); the v stays glyph 2
     Gl = dict(G, glyphs=[g for g in G['glyphs'] if g['ch'] != 'o'])
     svg = B.logo_svg(Gl, K, dark=dark, view=view, title='levibots')
-    return str(svg).replace('</svg>', head_svg(f, G, style, dark) + '\n</svg>')
+    out = str(svg).replace('</svg>', head_svg(f, G, style, dark) + '\n</svg>')
+    if theme in L.THEMES:
+        return L.themed(out, theme, dark=dark)
+    return L.rainbow(out) if theme == 'rainbow' else out
 
 
 def main(argv):
