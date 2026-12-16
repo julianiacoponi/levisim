@@ -225,9 +225,15 @@ GOLD = Material(
     # NIST SRD 126 Table 1: Au, 19.32 g/cm³
     ρ=19320.0,
     permittivity=GOLD_NK,
+    # Matula, J. Phys. Chem. Ref. Data 8, 1147 (1979), doi:10.1063/1.555614: bulk Au DC conductivity at 293 K
+    conductivity=4.52e7,
     references={
         'ρ': NIST_SRD_126 + ' (Au: 19.32 g/cm³)',
         'εr': 'Olmon et al., Phys. Rev. B 86, 235147 (2012), doi:10.1103/PhysRevB.86.235147 (evaporated gold)',
+        'conductivity': (
+            'Matula, J. Phys. Chem. Ref. Data 8, 1147 (1979), doi:10.1063/1.555614 '
+            '(bulk gold at 293 K: ρ_e = 2.214 × 10⁻⁸ Ω·m, σ = 4.52 × 10⁷ S/m)'
+        ),
         'tables': 'refractiveindex.info database (CC0), https://github.com/polyanskiy/refractiveindex.info-database, '
                   'shipped as levisim/physics/optical_data/gold_olmon2012_evaporated.csv',
     },

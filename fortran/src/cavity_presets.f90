@@ -4,7 +4,7 @@
 !>   - `physical` coherent-scattering multi-trap builder matching the web cavity lab.
 module levisim_cavity_presets
     use levisim_constants, only: dp, i64, pi, hbar, c_light, kB, eps0, m_air, &
-                                 Hz, kHz, deg_rad, cm, um, nm, mW, mbar
+                                 Hz, kHz, deg_rad, cm, um, nm, mW, mbar, c_zero
     use levisim_cavity_spectra, only: cavity_system, allocate_cavity_system
     use levisim_rng, only: rng_state, rng_seed, rng_uniform
     implicit none
@@ -120,18 +120,18 @@ contains
                                                  40.0_dp, 50.0_dp, 60.0_dp, 70.0_dp]
         real(dp), parameter :: rho_silica = 1850.0_dp
         real(dp), parameter :: epsr_silica = 1.98_dp
-        real(dp), parameter :: vth_gas = 500.0_dp
 
-        integer  :: t, ix, iy
-        real(dp) :: Delta, L_m, w_cav, kappa, lambda_m, k_tw, omega_cav, V_cav, E0_cav
-        real(dp) :: theta_tw, Phi_sw, P_W, P_gas, T_gas
-        real(dp) :: r_m, V_b, m_b, alpha0, rad_corr, alpha_re
-        real(dp) :: wx0, wy0, E0_tw, Ox, Oy, G_th, E_d, w_d(num_traps), wd_total
-        real(dp) :: Ox_arr(num_traps), Oy_arr(num_traps), m_arr(num_traps)
-        real(dp) :: Gth_arr(num_traps), alpha_arr(num_traps), E0_arr(num_traps)
-        real(dp) :: phi_arr(num_traps)
-        real(dp) :: alpha_pref, alpha_R, A0, xzpf, yzpf, wd_sin, gx, gy, gxy
-        real(dp) :: rec_pref, Grec_x, Grec_y, nx, ny
+        integer     :: t, m, ix, iy
+        real(dp)    :: Delta, L_m, w_cav, kappa, lambda_m, k_tw, omega_tw, omega_cav, V_cav, E0_cav
+        real(dp)    :: theta_tw, Phi_sw, P_W, P_gas, T_gas, vth_gas
+        real(dp)    :: r_m, V_b, m_b, alpha0, rad_corr, alpha_re, alpha_abs
+        real(dp)    :: wx0, wy0, E0_tw, Ox, Oy, G_th, E_d, w_d(num_traps), drive_arr(num_traps)
+        real(dp)    :: Ox_arr(num_traps), Oy_arr(num_traps), m_arr(num_traps)
+        real(dp)    :: Gth_arr(num_traps), alpha_abs_arr(num_traps), E0_arr(num_traps)
+        real(dp)    :: phi_arr(num_traps)
+        real(dp)    :: denom, dphi, re_d, im_d, alpha_Rn, A0n, xzpf, yzpf, wd_sin, gx, gy, gxy
+        real(dp)    :: rec_pref, Grec_x, Grec_y, nx, ny
+        complex(dp) :: drive_n
 
         call allocate_cavity_system(sys, 2 * num_traps)
 
@@ -141,7 +141,8 @@ contains
         kappa     = pi * c_light / (finesse * L_m)
         lambda_m  = wavelength_nm * nm
         k_tw      = 2.0_dp * pi / lambda_m
-        omega_cav = c_light * k_tw
+        omega_tw  = c_light * k_tw
+        omega_cav = omega_tw - Delta
         V_cav     = 0.25_dp * pi * w_cav * w_cav * L_m
         E0_cav    = sqrt(hbar * omega_cav / (2.0_dp * eps0 * V_cav))
 
@@ -150,40 +151,49 @@ contains
         P_W       = power_mW * mW
         P_gas     = pressure_mbar * mbar
         T_gas     = temperature_K
+        if (T_gas > 0.0_dp) then
+            vth_gas = sqrt(8.0_dp * kB * T_gas / (pi * m_air))
+        else
+            vth_gas = 0.0_dp
+        end if
 
         sys%delta         = Delta
         sys%kappa         = kappa
         sys%theta_hom     = theta_hom_deg * deg_rad
         sys%noise_photons = 0.0_dp
 
-        wd_total = 0.0_dp
         do t = 1, num_traps
             wx0 = builtin_wx(mod(t - 1, 8) + 1) * um
             wy0 = builtin_wy(mod(t - 1, 8) + 1) * um
             E0_tw = sqrt(4.0_dp * P_W / (pi * c_light * eps0 * wx0 * wy0))
 
-            r_m      = (radius_nm + 0.1_dp * real(t - 1, dp)) * nm
-            V_b      = (4.0_dp / 3.0_dp) * pi * r_m**3
-            m_b      = rho_silica * V_b
-            alpha0   = 3.0_dp * V_b * eps0 * (epsr_silica - 1.0_dp) / (epsr_silica + 2.0_dp)
-            rad_corr = (k_tw**3 / (6.0_dp * pi * eps0)) * alpha0
-            alpha_re = alpha0 / (1.0_dp + rad_corr * rad_corr)
+            r_m       = (radius_nm + 0.1_dp * real(t - 1, dp)) * nm
+            V_b       = (4.0_dp / 3.0_dp) * pi * r_m**3
+            m_b       = rho_silica * V_b
+            alpha0    = 3.0_dp * V_b * eps0 * (epsr_silica - 1.0_dp) / (epsr_silica + 2.0_dp)
+            rad_corr  = (k_tw**3 / (6.0_dp * pi * eps0)) * alpha0
+            alpha_re  = alpha0 / (1.0_dp + rad_corr * rad_corr)
+            alpha_abs = alpha0 / sqrt(1.0_dp + rad_corr * rad_corr)
 
-            Ox   = sqrt(alpha_re * E0_tw * E0_tw / (wx0 * wx0 * m_b))
-            Oy   = sqrt(alpha_re * E0_tw * E0_tw / (wy0 * wy0 * m_b))
-            G_th = (1.0_dp + pi / 8.0_dp) * (1.0_dp / (rho_silica * r_m)) &
-                 * (m_air * vth_gas * P_gas / (kB * T_gas))
+            Ox = sqrt(alpha_re * E0_tw * E0_tw / (wx0 * wx0 * m_b))
+            Oy = sqrt(alpha_re * E0_tw * E0_tw / (wy0 * wy0 * m_b))
+            if (P_gas > 0.0_dp .and. T_gas > 0.0_dp) then
+                G_th = (1.0_dp + pi / 8.0_dp) * (1.0_dp / (rho_silica * r_m)) &
+                     * (m_air * vth_gas * P_gas / (kB * T_gas))
+            else
+                G_th = 0.0_dp
+            end if
 
-            E_d    = 0.5_dp * alpha0 * E0_tw * E0_cav
-            w_d(t) = E_d / hbar
-            wd_total = wd_total + w_d(t) * sin(theta_tw) * cos(Phi_sw)
+            E_d          = 0.5_dp * alpha0 * E0_tw * E0_cav
+            w_d(t)       = E_d / hbar
+            drive_arr(t) = w_d(t) * sin(theta_tw) * cos(Phi_sw)
 
-            Ox_arr(t)    = Ox
-            Oy_arr(t)    = Oy
-            m_arr(t)     = m_b
-            Gth_arr(t)   = G_th
-            alpha_arr(t) = alpha_re
-            E0_arr(t)    = E0_tw
+            Ox_arr(t)        = Ox
+            Oy_arr(t)        = Oy
+            m_arr(t)         = m_b
+            Gth_arr(t)       = G_th
+            alpha_abs_arr(t) = alpha_abs
+            E0_arr(t)        = E0_tw
             if (t == 1) then
                 phi_arr(t) = 0.0_dp
             else if (t == 2) then
@@ -193,13 +203,23 @@ contains
             end if
         end do
 
-        alpha_pref = wd_total / (Delta * Delta + 0.25_dp * kappa * kappa)
-        alpha_R    = alpha_pref * (-Delta)
-        A0         = 2.0_dp * alpha_R
+        denom = Delta * Delta + 0.25_dp * kappa * kappa
 
         do t = 1, num_traps
             ix = 2 * t - 1
             iy = 2 * t
+
+            ! Per-trap bead-frame static cavity field (static_cavity_phases=True):
+            !   alpha_n = sum_m drive_m * exp(i * (phi_m - phi_n)) * (-Delta + i*kappa/2) / (Delta^2 + (kappa/2)^2)
+            drive_n = c_zero
+            do m = 1, num_traps
+                dphi = phi_arr(m) - phi_arr(t)
+                drive_n = drive_n + drive_arr(m) * cmplx(cos(dphi), sin(dphi), kind=dp)
+            end do
+            re_d     = real(drive_n, dp) / denom
+            im_d     = aimag(drive_n) / denom
+            alpha_Rn = re_d * (-Delta) - im_d * (0.5_dp * kappa)
+            A0n      = 2.0_dp * alpha_Rn
 
             xzpf   = sqrt(hbar / (2.0_dp * m_arr(t) * Ox_arr(t)))
             yzpf   = sqrt(hbar / (2.0_dp * m_arr(t) * Oy_arr(t)))
@@ -207,12 +227,12 @@ contains
 
             gx  = -wd_sin * k_tw * xzpf * sin(Phi_sw) * sin(theta_tw)
             gy  = -wd_sin * k_tw * yzpf * sin(Phi_sw) * cos(theta_tw)
-            gxy = -A0 * wd_sin * (k_tw * xzpf) * (k_tw * yzpf) * sin(theta_tw) * cos(theta_tw) * cos(Phi_sw)
+            gxy = -A0n * wd_sin * (k_tw * xzpf) * (k_tw * yzpf) * sin(theta_tw) * cos(theta_tw) * cos(Phi_sw)
 
             nx = 1.0_dp / (exp(hbar * Ox_arr(t) / (kB * T_gas)) - 1.0_dp)
             ny = 1.0_dp / (exp(hbar * Oy_arr(t) / (kB * T_gas)) - 1.0_dp)
             if (photon_recoil .and. Gth_arr(t) > 0.0_dp) then
-                rec_pref = (pi / (15.0_dp * hbar * eps0)) * ((alpha_arr(t) * E0_arr(t)) / (2.0_dp * pi))**2 * (k_tw**5)
+                rec_pref = (pi / (15.0_dp * hbar * eps0)) * ((alpha_abs_arr(t) * E0_arr(t)) / (2.0_dp * pi))**2 * (k_tw**5)
                 Grec_x   = rec_pref * 2.0_dp * hbar / (2.0_dp * m_arr(t) * Ox_arr(t))
                 Grec_y   = rec_pref * 1.0_dp * hbar / (2.0_dp * m_arr(t) * Oy_arr(t))
                 nx = nx + Grec_x / Gth_arr(t)

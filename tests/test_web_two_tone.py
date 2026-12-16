@@ -67,3 +67,9 @@ def test_two_tone_dispatch_routes():
     data = json.loads(body.decode('utf-8'))
     assert data['engine'] == 'python-levisim'
     assert data['telemetry']['is_entangled'] is True
+
+
+def test_two_tone_ui_discloses_rwa_steady_state():
+    """Two-tone lab UI discloses RWA steady state vs Python Floquet solver for counter-rotating terms."""
+    html = (STATIC_DIR / 'two_tone_entanglement' / 'index.html').read_text(encoding='utf-8')
+    assert 'RWA steady state (see Python Floquet solver for counter-rotating corrections)' in html

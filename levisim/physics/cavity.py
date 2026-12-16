@@ -1,5 +1,13 @@
 """
 The Fabry-Perot optical cavity (Cavity)
+
+References
+----------
+- C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5 (*Input–Output Formulation of Optical Cavities*)
+- M. J. Collett & C. W. Gardiner, *Phys. Rev. A* **30**, 1386 (1984); C. W. Gardiner & M. J. Collett, *Phys. Rev. A* **31**, 3761 (1985)
+- A. A. Clerk, M. H. Devoret, S. M. Girvin, F. Marquardt & R. J. Schoelkopf, *Rev. Mod. Phys.* **82**, 1155 (2010), Secs. II & V
+- M. Toroš & T. S. Monteiro, *Phys. Rev. Research* **2**, 023228 (2020), App. A
 """
 
 import numpy as np
@@ -27,13 +35,20 @@ class Cavity:
     output the spectra of `MultiTrap` describe. The default, one port carrying all of κ, is what
     every levisim spectrum assumed before ports existed. κ_loss alone keeps one port with κ − κ_loss.
     """
+    _ALLOWED_KWARGS = frozenset({
+        'L', 'w', 'Finesse', 'Δ', 'κ', 'κ_ports', 'κ_loss', 'detected_port', 'ωtw', 'θhom', 'Ωhet',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Cavity instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Cavity() got unexpected keyword argument(s): {sorted(unknown)}')
         ############################################################################################
         # DEFINED PROPERTIES
         # ------------------------------------------------------------------------------------------
@@ -150,7 +165,7 @@ class Cavity:
         String describing the Cavity instance
         """
         multitrap_str = ''
-        if self.A0:
+        if self.A0 is not None and any((self.A0, self.P0, self.ωd_total, getattr(self, 'dispersive_shift', 0.0))):
             multitrap_str = (
                 f'\n'
                 f'\n    |α|² = {np.abs(self.αR + 1j*self.αI)**2:.5e} photons'
@@ -160,6 +175,7 @@ class Cavity:
                 f'\n    ωd_total/2π = {self.ωd_total / Hz:.5e} Hz'
                 f'\n    Ed_total = {self.Ed_total:.5e} J'
             )
+        κ_note = ' (overridden; L/Finesse not used)' if self.override_κ is not None else ''
         return (
             f'Cavity(id={id(self)}'
             f'\n    Length = {self.L / cm:.5f} cm'
@@ -167,7 +183,7 @@ class Cavity:
             f'\n    Finesse = {self.Finesse:.3e}'
             f'\n    Δ/2π = {self.Δ / kHz:.5f} kHz'
             f'\n'
-            f'\n    κ/2π = {self.κ / kHz:.5f} kHz'
+            f'\n    κ/2π = {self.κ / kHz:.5f} kHz{κ_note}'
             f'\n    Volume = {self.V:.5e} m³'
             f'\n    ω/2π = {self.ω / THz:.5f} THz'
             f'\n    k = {self.k:.5e} m⁻¹'

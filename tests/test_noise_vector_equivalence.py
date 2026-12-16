@@ -24,7 +24,7 @@ import pytest
 from levisim.core.units import kHz
 from levisim.multiphysics.enums.noise_vector import NoiseVectorType
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
-from levisim.multiphysics.utils.comparison import (
+from _array_compare import (
     assert_arrays_agree_within_threshold as assert_arrays_agree,
 )
 

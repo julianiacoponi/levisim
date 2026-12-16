@@ -11,9 +11,10 @@ import importlib
 import os
 import sys
 
-# keep test runs out of the developer's log file (~/.levisim/logs/levisim.jsonl); this must be
-# set before levisim is imported, since the file sink is configured at import
+# keep test runs out of the developer's log file and enable WARNING-level logging in-process
+# so tests attaching loguru sinks capture levisim warnings (fresh-subprocess tests clear LEVISIM_*)
 os.environ.setdefault('LEVISIM_LOG_FILE', '0')
+os.environ.setdefault('LEVISIM_LOG_LEVEL', 'WARNING')
 
 import pytest  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -29,7 +30,7 @@ from levisim.multiphysics.utils.shelf import (
 def pytest_configure(config):
     for spec in (
         'slow: test takes more than ~10 seconds (deselect with -m "not slow")',
-        'needs_power_series: test needs a power-series pickle (shipped in levisim/multiphysics/power_series_data/)',
+        'needs_power_series: test exercises symbolic deranged power-series evaluation',
         'numba: test requires optional numba compiled kernels',
         'mie: test requires optional miepython backend',
         'fortran: test requires compiled Fortran shared library',

@@ -487,7 +487,7 @@ def test_robertson_schrodinger_positivity_two_tone_and_output_modes():
         gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
     )
     sys_q = QuadratureSystem.from_multitrap(mtrap_out)
-    V_out = output_mode_covariance(sys_q, 'cavity', lorentzian_filter(150 * kHz, 20 * kHz), panels=200)
+    V_out = output_mode_covariance(sys_q, 'cavity', lorentzian_filter(150 * kHz, 20 * kHz), panels=600)
     _assert_physical_covariance(V_out, 'output_mode_covariance')
 
 

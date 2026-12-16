@@ -64,9 +64,11 @@ def test_constants_reexports_are_listed():
     # Core & 1.0 public API surface
     'MultiTrap', 'Trap', 'Cavity', 'Bead', 'Gas', 'Tweezer', 'FocussingOptics', 'Kick',
     'Dimension', 'Simulation', 'FreeSpaceSimulation', 'CavitySimulation', 'RigidBodySimulation',
-    'MultiParticleFreeSpaceSimulation', 'Experiment', 'Trace', 'logger',
-    'PaulTrap', 'MagneticTrap', 'DarkFocusTweezer', 'OpticalBinding',
+    'MultiParticleFreeSpaceSimulation', 'Experiment', 'Trace', 'logger', 'configure_logging', 'display_gif',
+    'PaulTrap', 'MagneticTrap', 'DarkFocusTweezer', 'OpticalBinding', 'MeissnerImagePlane',
+    'NonlinearCavityModel', 'output_modes', 'quadrature_squeezing',
     'Sphere', 'Spheroid', 'Ellipsoid', 'Dumbbell', 'Material',
+    'mie', 'materials', 'rotation', 'gas_damping', 'coherent_scattering',
     'kHz', 'MHz', 'Hz', 'ms', 'ns', 'mbar', 'fg', 'ħ', 'kB', 'π',
     'QuantumLinearTheoryMethod', 'SpectrumType', 'NoiseVectorType',
     'DEFAULT_gas_kwargs', 'DEFAULT_cavity_kwargs', 'PHASE_DEPENDENT_toy_params',

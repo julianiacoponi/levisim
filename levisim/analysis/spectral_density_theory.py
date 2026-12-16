@@ -1,5 +1,14 @@
 """
 Theoretical spectral densities of a free-space trap driven by thermal and directed force noises
+
+References:
+
+    - Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (Wiley, 2010),
+      Ch. 5 (§5.2), Ch. 9 (Table 9.6), Ch. 11 (§§11.2, 11.5–11.6)
+    - Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Sec. II (classical vs. quantum
+      symmetrised/unsymmetrised spectral densities)
+    - Gosling et al., *Phys. Rev. Research* **6**, 013129 (2024) (directional force noise
+      cross-spectral sensing in levitated optomechanics)
 """
 
 import numpy as np
@@ -58,12 +67,15 @@ class SpectralDensityTheory:
     NOTE: forces vs. force noises, and how 〈.〉 turns a force into a force spectrum.
     A stochastic force F(t) [N] (thermal: the Langevin force of the gas; directed: the applied
     noise) is a random function of time: each realisation differs, and only its statistics are
-    meaningful. 〈.〉 is the ensemble average over realisations. For a stationary force the
-    autocorrelation 〈F(t + τ) F(t)〉 depends only on τ, and the Wiener-Khinchin theorem says its
-    Fourier transform is the force PSD, ::
+    meaningful. 〈.〉 is the ensemble average over realisations. With the signal-processing Fourier
+    convention F(ω) = ∫ F(t) e^{-iωt} dt used by χ(ω) below (matching np.fft.fft), the
+    Wiener-Khinchin theorem relates the stationary autocorrelation to the force PSD::
 
-        S_FF(ω) = ∫ 〈F(t + τ) F(t)〉 e^{iωτ} dτ     [N²/Hz],
+        S_FF(ω) = ∫ 〈F(t) F(t + τ)〉 e^{-iωτ} dτ = ∫ 〈F(t + τ) F(t)〉 e^{+iωτ} dτ     [N²/Hz],
 
+    (both forms are identical for a real stationary autocorrelation, while for cross-spectra
+    S_ab(ω) = 〈a*(ω) b(ω)〉 = ∫ 〈a(t) b(t + τ)〉 e^{-iωτ} dτ = ∫ 〈a(t + τ) b(t)〉 e^{+iωτ} dτ;
+    Bendat & Piersol, 4th ed. (2010), Ch. 5 §5.2; Clerk et al., Rev. Mod. Phys. 82, 1155 (2010), Sec. II),
     equivalently 〈F*(ω) F(ω')〉 = 2π S_FF(ω) δ(ω - ω') for the Fourier components. A white
     ('delta-correlated') force, 〈F(t) F(t')〉 = S δ(t - t'), therefore has a flat PSD S_FF = S.
     The 'force noise' f = √S [N/√Hz] is just the square root of that flat PSD: an amplitude
@@ -149,14 +161,19 @@ class SpectralDensityTheory:
         Sfψ = Sdir.cos(ψ)sin(ψ) = ½.Sdir.sin(2ψ)
     """
 
+    _ALLOWED_KWARGS = frozenset({'one_sided', 'nd'})
+
     def __init__(
         self,
-        m,
-        Ωx, Ωy, Ωz,
-        Γx, Γy, Γz,
-        fth, β, ψ,
+        m: float,
+        Ωx: float, Ωy: float, Ωz: float,
+        Γx: float, Γy: float, Γz: float,
+        fth: float, β: float, ψ: float,
         **kwargs,
-    ):
+    ) -> None:
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}')
         self.m = float(m)
 
         self.Ωx = float(Ωx)
@@ -323,17 +340,22 @@ class SpectralDensityTheory:
         return np.angle(self.Sxy(ω))
 
     # STATISTICAL ERROR FUNCTIONS
-    # NOTE: See Bendat + Piersol, Random Data textbook, chapter 9
+    # NOTE: Bendat & Piersol, *Random Data: Analysis and Measurement Procedures*, 4th ed. (2010),
+    # Ch. 9, Table 9.6 (and Ch. 11 §§11.2, 11.5–11.6 for Bartlett/Welch averaging);
+    # see also Gosling et al., *Phys. Rev. Research* 6, 013129 (2024)
     def σSxx(self, ω):
-        """ Standard deviation of Sxx """
+        """ Standard deviation of Sxx (Bendat & Piersol, 4th ed., Ch. 9, Table 9.6) """
         return self.Sxx(ω) / np.sqrt(self.nd)
 
     def σSyy(self, ω):
-        """ Standard deviation of Syy """
+        """ Standard deviation of Syy (Bendat & Piersol, 4th ed., Ch. 9, Table 9.6) """
         return self.Syy(ω) / np.sqrt(self.nd)
 
     def σSxy(self, ω):
-        """ Standard deviation of ``|Sxy|`` """
+        """
+        Standard deviation of ``|Sxy|`` from Bendat & Piersol, 4th ed., Ch. 9, Table 9.6
+        (``|Sxy| / (|γxy| √nd) = √(Sxx Syy / nd)``; exact RMS at zero coherence)
+        """
         return np.sqrt(self.Sxx(ω) * self.Syy(ω) / self.nd)
 
     def σCxy(self, ω):
