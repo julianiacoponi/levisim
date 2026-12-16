@@ -1,4 +1,4 @@
-// The timetable taped to the door of every lab: the ten scenes of "levisim in geometric algebra"
+// The timetable taped to the door of every lab: the eleven scenes of "levisim in geometric algebra"
 // (docs/ga, built from levisim.ga) set out as a morning of seminars in "room GA". The sheet on the
 // door is a canvas texture drawn by drawTimetable; a click on it flies the camera to the door and
 // opens the same timetable as a window, where each row opens its scene in a new tab. The seminars
@@ -9,18 +9,18 @@ import { createFloatWindow, raiseWindow } from './float_window.js';
 export const GA_SITE = 'https://julianiacoponi.github.io/levisim/';
 
 /**
- * The ten scenes, in the order of the page's menu. `id` is the scene's address on the page
+ * The eleven scenes, in the order of the page's menu. `id` is the scene's address on the page
  * (ga/index.html#id), `labs` the web labs whose physics it shows, `blurb` one line for the window.
  */
 export const GA_SCENES = [
   { id: 'tweezer-focus', title: 'Anatomy of a tweezer focus', short: 'Tweezer focus', labs: ['free_space_tweezer'],
     blurb: 'The focused beam as one bivector field: energy flow, electric against magnetic, spin.' },
-  { id: 'dark-focus', title: 'The dark focus', short: 'Dark focus', labs: ['dark_focus_tweezer'],
-    blurb: 'Two modes that cancel at the focus, making a bottle of light around a dark point.' },
   { id: 'paul-trap', title: 'The Paul trap', short: 'Paul trap', labs: ['paul_trap'],
     blurb: 'A saddle that flips before the particle can fall, and the edge where it no longer holds.' },
   { id: 'diamagnetic-levitation', title: 'Diamagnetic levitation', short: 'Diamagnetic levitation', labs: ['magnetic_trap'],
     blurb: 'Hanging just below a zero of the magnetic field, under gravity.' },
+  { id: 'dark-focus', title: 'The dark focus', short: 'Dark focus', labs: ['dark_focus_tweezer'],
+    blurb: 'Two modes that cancel at the focus, making a bottle of light around a dark point.' },
   { id: 'four-traps', title: 'Four traps, one grammar', short: 'Four traps', labs: ['free_space_tweezer', 'dark_focus_tweezer', 'paul_trap', 'magnetic_trap'],
     blurb: 'The tweezer, the dark focus, the Paul trap and the magnetic trap drawn by the same rules.' },
   { id: 'coherent-scattering', title: 'Coherent scattering into a cavity', short: 'Coherent scattering', labs: ['coherent_scattering_cavity', 'two_tone_entanglement'],
@@ -33,6 +33,8 @@ export const GA_SCENES = [
     blurb: 'Two particles in each other’s scattered light: binding, and a push that is not mutual.' },
   { id: 'libration', title: 'Libration and rotation', short: 'Libration', labs: ['free_space_tweezer'],
     blurb: 'A dumbbell rocking about the polarisation, then spinning when the light turns circular.' },
+  { id: 'gravity-entanglement', title: 'Entangled by gravity', short: 'Gravity', labs: [],
+    blurb: 'Two masses and one rotor on their phase planes: how much gravity entangles them, and what survives.' },
 ];
 
 /** The time of seminar `index` on the sheet: half-hour slots from 09:00. */

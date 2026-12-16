@@ -13,8 +13,8 @@ from scipy.constants import c, epsilon_0 as ε0, hbar, k as k_B  # noqa: E402
 
 from levisim.core.units import kHz  # noqa: E402
 from levisim.ga import (  # noqa: E402
-    algebra, array_modes, coherent_scattering, dark_focus, diamagnetic, directional_noise, libration, optical_binding, paul_trap,
-    tweezer_focus,
+    algebra, array_modes, coherent_scattering, dark_focus, diamagnetic, directional_noise, gravity_entanglement, libration,
+    optical_binding, paul_trap, tweezer_focus,
 )
 from levisim.physics.focussing_optics import FocussingOptics  # noqa: E402
 from levisim.physics.trap import Trap  # noqa: E402
@@ -35,10 +35,25 @@ def test_products_of_the_faraday_bivector_give_invariants_and_energy_flow():
     assert np.allclose(algebra.magnetic(algebra.electric_part(F)), 0)
 
 
-def test_magnetic_planes_are_the_pseudoscalar_times_the_electric_planes():
-    difference = algebra.I * algebra.electric_planes - algebra.magnetic_planes
-    assert np.allclose(difference.kernel, 0)
-    assert np.isclose((algebra.I * algebra.I).kernel[..., 0], -1)
+def test_a_mirror_reverses_electric_readings_across_it_and_keeps_every_ordinary_scalar():
+    """The mirror test of numga's orientation article, on the field and on what it is read with"""
+    rng = np.random.default_rng(7)
+    E, ZH, d = rng.normal(size=3), rng.normal(size=3), rng.normal(size=3)
+    field, step, mirror = algebra.faraday(E, ZH), algebra.direction(d), algebra.mv.x
+    assert np.allclose(algebra.electric(mirror >> field), E * [-1, 1, 1])        # polar
+    assert np.allclose(algebra.magnetic(mirror >> field), ZH * [1, -1, -1])      # axial
+    assert np.allclose(algebra.components(mirror >> step), d * [-1, 1, 1])
+    # a reading of the field on the patch a direction sweeps in time is the same on both sides of the mirror
+    reading = (field & (step & algebra.time)).to_array()
+    assert np.isclose(reading, E @ d)
+    assert np.isclose(((mirror >> field) & ((mirror >> step) & algebra.time)).to_array(), reading)
+    # so is the pairing of the field with its excitation; E·ZH is an intrinsic scalar and changes sign
+    lagrangian, handed = algebra.invariants(field)
+    mirrored = algebra.invariants(mirror >> field)
+    assert np.isclose(mirrored[0], lagrangian) and np.isclose(mirrored[1], -handed)
+    # the electric direction undoes `field_along`, and the vacuum's excitation is intrinsic
+    assert np.allclose(algebra.components(algebra.electric_direction(algebra.field_along(step))), d)
+    assert algebra.vacuum(field).gatype.orientation != field.gatype.orientation
 
 
 def test_a_plane_wave_is_a_null_bivector_and_carries_energy_along_its_direction():
@@ -148,7 +163,8 @@ def test_scattering_amplitude_is_the_pairing_of_the_electric_parts(Φ):
 # directional noise
 # --------------------------------------------------------------------------------------------------
 def test_force_direction_is_x_turned_through_psi():
-    assert np.allclose(directional_noise.force_direction(np.pi / 6).kernel, [np.cos(np.pi / 6), np.sin(np.pi / 6)])
+    u = directional_noise.force_direction(np.pi / 6)                                      # [] Antivector-
+    assert np.allclose((directional_noise.covectors & u).to_array(), [np.cos(np.pi / 6), np.sin(np.pi / 6)])
 
 
 @pytest.mark.parametrize('ψ_degrees', [45, -45, 20])
@@ -157,8 +173,8 @@ def test_spectral_map_reproduces_spectral_density_theory(ψ_degrees):
     theory, ω = trap.theory, np.linspace(120, 172, 53) * kHz
     S = directional_noise.spectral_map(trap, ω)
     x, y = directional_noise.mv.x, directional_noise.mv.y
-    assert np.allclose((x | S(x)).kernel[..., 0], theory.Sxx(ω), rtol=1e-12)
-    assert np.allclose((y | S(y)).kernel[..., 0], theory.Syy(ω), rtol=1e-12)
+    assert np.allclose((x & S(x)).to_array(), theory.Sxx(ω), rtol=1e-12)                   # readout & covariance(readout)
+    assert np.allclose((y & S(y)).to_array(), theory.Syy(ω), rtol=1e-12)
     assert np.allclose(directional_noise.cross_spectrum(S), theory.Sxy(ω), rtol=1e-12)
     assert np.allclose(directional_noise.circulation(S), theory.Qxy(ω), rtol=1e-12)
 
@@ -166,7 +182,7 @@ def test_spectral_map_reproduces_spectral_density_theory(ψ_degrees):
 def test_mirroring_the_force_keeps_the_psds_and_flips_tilt_and_circulation():
     ω = np.linspace(120, 172, 53) * kHz
     plus, minus = (directional_noise.spectral_map(Trap(ψ=np.radians(a)), ω) for a in (45, -45))
-    assert np.allclose(np.diagonal(plus.kernel, axis1=-2, axis2=-1), np.diagonal(minus.kernel, axis1=-2, axis2=-1))
+    assert np.allclose(np.diagonal(directional_noise.readings(plus), axis1=-2, axis2=-1), np.diagonal(directional_noise.readings(minus), axis1=-2, axis2=-1))
     assert np.allclose(directional_noise.cross_spectrum(plus), -directional_noise.cross_spectrum(minus))
     assert np.allclose(directional_noise.circulation(plus), -directional_noise.circulation(minus))
     assert np.allclose(directional_noise.motion_ellipse(plus)[2], -directional_noise.motion_ellipse(minus)[2])
@@ -208,9 +224,12 @@ def test_secular_roots_are_the_mechanical_eigenvalues_of_the_drift_matrix(N):
     # and the map itself is singular there: K(λ) annihilates the mode shape
     λ = roots[np.argmin(roots.real)]
     K = array_modes.dynamical_map(Ω, Γ, g, Δ, κ, λ)
-    u = array_modes.mode_shape(Ω, Γ, g, λ)
-    _, mv, _ = array_modes.configuration_space(len(Ω))
-    assert np.max(abs(K(mv.vector(u)).kernel)) < 1e-9 * np.max(abs(K.kernel))
+    u = array_modes.motion(array_modes.mode_shape(Ω, Γ, g, λ))                       # [] Antivector-
+    assert np.max(abs(K(u).kernel)) < 1e-9 * np.max(abs(K.kernel))
+    # the light reads a motion with no metric: `q & u`, and the pushed motion is the one it reads best
+    q = array_modes.coupling_vector(g, Ω)                                           # [] Vector+
+    assert np.isclose((q & array_modes.motion(np.eye(len(Ω))[1])).to_array(), 2 * g[1] * np.sqrt(Ω[1]))
+    assert np.allclose(array_modes.displacements(u), array_modes.mode_shape(Ω, Γ, g, λ))
 
 
 def test_one_bright_mode_leaves_the_comb_and_the_rest_interlace_it():
@@ -267,7 +286,13 @@ def test_paul_rf_field_is_the_reflected_position():
     r, t = np.array([[1e-5, 2e-5], [-3e-5, 1e-5]]), 1.3e-5
     reference = np.array([paul.force(np.array([*point, 0.0]), t, particle)[:2] / particle.q for point in r])
     assert np.allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-12)
-    assert np.allclose(paul_trap.reflected([3.0, 4.0]).kernel, [3.0, -4.0])
+    assert np.allclose(paul_trap.components(paul_trap.reflected(paul_trap.position([3.0, 4.0]))), [3.0, -4.0])
+    # the field is minus the slope of the saddle: its reading along a step is minus the change of potential
+    curvature, step = paul.κ_geom * paul.V_rf / paul.r0**2, paul_trap.position([2e-9, -1e-9])
+    here = paul_trap.position(r[0])
+    change = paul_trap.potential(curvature, here + step) - paul_trap.potential(curvature, here)
+    along = (paul_trap.field(paul, here + step * 0.5, 0.0) & (step & paul_trap.time)).to_array()
+    assert np.isclose(along, -change, rtol=1e-9)
 
 
 @pytest.mark.parametrize('a, q', [(0.0, 0.3), (0.1, 0.5), (0.0, 0.95), (-0.2, 0.3)])
@@ -296,6 +321,11 @@ def test_diamagnetic_force_energy_and_frequencies_agree_with_magnetic_trap():
     assert np.isclose(diamagnetic.energy(b, r, χ, sphere.V, sphere.m, B0=B0, g=0), trap.potential(r, sphere), rtol=1e-10)
     ω = np.sqrt(np.diag(trap.stiffness((0, 0, 0), sphere)) / sphere.m)
     assert np.allclose(diamagnetic.frequencies(b, χ, 2260.0), ω, rtol=1e-9)
+    # the slope is a covector: its pairing with a displacement is the change of energy
+    step = np.array([3e-9, -2e-9, 1e-9])
+    work = (diamagnetic.slope(b, r, χ, sphere.V, sphere.m, B0=B0) & diamagnetic.position(step)).to_array()
+    change = diamagnetic.energy(b, r + step / 2, χ, sphere.V, sphere.m, B0=B0) - diamagnetic.energy(b, r - step / 2, χ, sphere.V, sphere.m, B0=B0)
+    assert np.isclose(work, change, rtol=1e-6)
     rest = np.array([0.0, -diamagnetic.sag(b, χ, 2260.0), 0.0])                  # the weight is balanced there
     assert np.allclose(diamagnetic.force(b, rest, χ, sphere.V, sphere.m), 0, atol=1e-9 * sphere.m * 9.81)
 
@@ -323,14 +353,22 @@ def test_binding_green_function_and_the_non_reciprocal_force():
 # libration
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize('ellipticity', [0.0, 0.3, np.pi / 4])
-def test_torque_bivector_agrees_with_optical_torque_and_the_closed_form(ellipticity):
+def test_torque_patch_agrees_with_optical_torque_and_the_closed_form(ellipticity):
     from levisim.physics.rotation import optical_torque
     α_perp, α_par, θ, E0 = 1.8e-32, 2.0e-32, 0.4, 1e6
+    response = libration.polarisability(α_perp, α_par, θ)                # Antivector- <- Bivector+
     α = libration.polarisability_map(α_perp, α_par, θ)
     E = E0 * np.array([np.cos(ellipticity), 1j * np.sin(ellipticity), 0])
-    assert np.allclose(libration.torque(α, E), optical_torque(α, E), rtol=1e-12, atol=1e-40)
-    assert np.isclose(libration.torque(α, E)[2], libration.restoring_torque(α_par - α_perp, E0, ellipticity, θ), rtol=1e-9, atol=1e-36)
-    assert np.allclose(libration.long_axis(θ), [np.cos(θ), np.sin(θ), 0])
+    field = algebra.faraday(E, np.zeros(3))
+    assert np.allclose(algebra.components(response(field)), α @ E, rtol=1e-12)
+    assert np.allclose(libration.torque(response, field), optical_torque(α, E), rtol=1e-12, atol=1e-40)
+    assert np.isclose(libration.torque(response, field)[2], libration.restoring_torque(α_par - α_perp, E0, ellipticity, θ), rtol=1e-9, atol=1e-36)
+    assert np.allclose(algebra.components(libration.long_axis(θ)), [np.cos(θ), np.sin(θ), 0])
+    # the torque is intrinsic and the rate of turning extrinsic: the power they pair to is the same in a mirror
+    rate, mirror = 3.0 * algebra.mv.xy + 0.5 * algebra.mv.yz, algebra.mv.x
+    patch = libration.torque_patch(response, field)
+    assert np.isclose(libration.power(rate, response, field), 3.0 * libration.torque(response, field)[2] + 0.5 * libration.torque(response, field)[0])
+    assert np.allclose(((mirror >> rate) & (mirror >> patch)).to_array(), (rate & patch).to_array(), rtol=1e-12, atol=1e-40)
 
 
 @pytest.mark.parametrize('lost', [(), (1,), (0, 3)])
@@ -494,14 +532,17 @@ def test_libration_torque_with_recoil():
     # Lossless isotropic sphere: zero spin torque once radiation-reaction recoil is included
     sphere = Sphere(r=68 * nm, material=FUSED_SILICA, λ=λ)
     α_iso = sphere.polarisability_tensor(λ, radiation_reaction=True)
-    assert np.allclose(libration.torque(α_iso, circular, k=kλ), optical_torque(α_iso, circular, k=kλ), atol=1e-40)
-    assert abs(libration.torque(α_iso, circular, k=kλ)[2]) < 1e-14 * abs(libration.torque(α_iso, circular)[2])
+    field = algebra.faraday(circular, np.zeros(3))
+    response = libration.polarisability(α_iso[0, 0], α_iso[0, 0], 0.0)
+    assert np.allclose(libration.torque(response, field, k=kλ), optical_torque(α_iso, circular, k=kλ), atol=1e-40)
+    assert abs(libration.torque(response, field, k=kλ)[2]) < 1e-14 * abs(libration.torque(response, field)[2])
 
     # Anisotropic dumbbell: matches optical_torque(..., k) exactly
     dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ)
     α = dumbbell.polarisability_tensor(λ, radiation_reaction=True)
     α_lab = libration.polarisability_map(α[0, 0], α[2, 2], 0.35)
-    assert np.allclose(libration.torque(α_lab, circular, k=kλ), optical_torque(α_lab, circular, k=kλ), rtol=1e-12, atol=1e-40)
+    response = libration.polarisability(α[0, 0], α[2, 2], 0.35)
+    assert np.allclose(libration.torque(response, field, k=kλ), optical_torque(α_lab, circular, k=kλ), rtol=1e-12, atol=1e-40)
 
 
 def test_output_spectra_exact_bose_einstein_at_cryo():
@@ -523,3 +564,110 @@ def test_output_spectra_exact_bose_einstein_at_cryo():
     occ = 1.0 / np.expm1(hbar * Ω / (k_B * T_cryo))
     assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occ, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
     assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occ, ω, mtrap.cavity.θhom), np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-12)
+# --------------------------------------------------------------------------------------------------
+# gravity between two trapped masses
+# --------------------------------------------------------------------------------------------------
+def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0):
+    """Two osmium spheres in harmonic traps coupled by Newtonian gravity, as in the Krisnanda notebook"""
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.physics.interactions import NewtonianGravity
+    from levisim.physics.material import Material
+    from levisim.physics.particle import Sphere
+    osmium = Material('osmium', ρ=22590.0, permittivity=4.0)
+    return MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1, beads=[Sphere(r=R, material=osmium), Sphere(r=R, material=osmium)],
+        trap_positions=[(0, 0, 0), (L_over_R * R, 0, 0)], trap_kwargs=[{'override_Ω_dict': {'x': Ω, 'y': Ω, 'z': Ω}}] * 2,
+        interactions=[NewtonianGravity()], gas_kwargs={'P': P, 'T': T}, photon_recoil=False, static_cavity_shifts=False,
+        interaction_frequency_shifts='all',
+    )
+
+
+def test_quadratic_hamiltonians_of_two_modes_are_the_bivectors_of_cl_3_2():
+    """Ten bivectors, four rotations and six boosts, with the commutators of the Hamiltonian matrices"""
+    ge = gravity_entanglement
+    assert sorted(ge._BLADE_SQUARES) == [-1] * 4 + [1] * 6
+    generators = list(ge.GENERATORS.values())
+    for i, a in enumerate(generators):
+        for b in generators[i + 1:]:
+            assert np.allclose(a @ b + b @ a, 0)
+            assert np.allclose((a @ b).T @ ge.J + ge.J @ (a @ b), 0)          # every bivector is a Hamiltonian matrix
+    rng = np.random.default_rng(3)
+    A, B = (ge.J @ (S + S.T) for S in rng.normal(size=(2, 4, 4)))
+    a, b = ge.bivector(A), ge.bivector(B)
+    assert np.allclose(ge.matrix(a), A)
+    assert np.allclose(ge.matrix((a * b - b * a).select[2]), A @ B - B @ A)
+    exchange, squeeze = ge.coupling_parts(0.2)
+    assert np.isclose((exchange * exchange).select[0].kernel[0], -0.01) and np.isclose((squeeze * squeeze).select[0].kernel[0], 0.01)
+    hessian = np.zeros((4, 4))
+    hessian[0, 2] = hessian[2, 0] = 0.2
+    assert np.allclose(ge.matrix(exchange + squeeze), ge.J @ hessian)
+
+
+def test_the_rotor_sandwich_carries_the_state_as_the_symplectic_map_moves_the_covariance():
+    from scipy.linalg import expm
+    ge = gravity_entanglement
+    σ0 = np.kron(np.eye(2), ge.squeezed_thermal(0.2, 0.5))
+    for η, ωt, released in ((0.0136, 1.57, False), (0.0136, 115.0, False), (1e-3, 30.0, True)):
+        Σ = ge.evolve(ge.state(σ0), ge.rotor(ge.hamiltonian(η, released), ωt))
+        S = expm(ge.drift_matrix(η, released) * ωt)
+        σ = S @ σ0 @ S.T
+        assert np.allclose(ge.covariance(Σ), σ, rtol=1e-9, atol=1e-9)
+        # the symplectic eigenvalues from Σ² are those of the covariance matrix
+        ν = np.sort(np.abs(np.linalg.eigvals(1j * ge.J @ σ)))[[0, 2]]
+        assert np.allclose(ge.symplectic_eigenvalues(Σ), ν, rtol=1e-8)
+        # the generator pairs with the state it carries to the mean energy, which the motion keeps
+        h = ge.hamiltonian(η, released)
+        hessian = np.linalg.inv(ge.J) @ ge.drift_matrix(η, released)
+        assert np.isclose(ge.energy(h, ge.state(σ0)), 0.5 * np.trace(hessian @ σ0))
+        assert np.isclose(ge.energy(h, Σ), ge.energy(h, ge.state(σ0)), rtol=1e-9)
+        assert Σ.gatype.orientation != h.gatype.orientation
+        assert np.isclose(np.ravel(ge.state_log_negativity(Σ))[0], ge.log_negativity(η, ωt, r=0.5, n=0.2, released=released), rtol=1e-6, atol=1e-10)
+
+
+def test_gravitational_entanglement_matches_levisim_and_the_paper():
+    """E_N of two osmium spheres against levisim's MultiTrap, and the closed forms of Krisnanda et al. 2020"""
+    from levisim.multiphysics.covariance import evolve_covariance, particle_log_negativity, product_state_covariance
+    ge = gravity_entanglement
+    ω, R = 0.01, 1e-3
+    pair = _gravity_pair(R, 2.1, ω)
+    η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
+    assert np.isclose(η * ω**2, 1.36e-6, rtol=5e-3)                          # the paper's 1.36e-6 s⁻² for osmium at L = 2.1R
+    times = np.linspace(0, 400, 81)[1:]
+    # levisim prepares the states in the softened traps, a difference of order η² in E_N; its squeezing has the opposite sign
+    for n, r in ((0.0, 0.0), (0.003, 0.0), (0.0, 0.5)):
+        V0 = product_state_covariance(pair, n, cavity=False, squeezing={'x1': (r, 0.0), 'x2': (r, 0.0)} if r else None)
+        E = particle_log_negativity(pair, evolve_covariance(pair, V0, times, cavity=False), 1, cavity=False)
+        assert np.allclose(E, ge.log_negativity(η, ω * times, r=-r, n=n), atol=6e-4)
+    # ground state: about η at ωt = π/2(1 - η); thermal: lower by ln(2n + 1); squeezed: |2r| after π/(2ηω)
+    fine = np.linspace(1.4, 1.8, 801)
+    E = ge.log_negativity(η, fine)
+    assert np.isclose(E.max(), η, rtol=2e-2) and np.isclose(fine[np.argmax(E)], np.pi / (2 * (1 - η)), atol=2e-3)
+    assert np.isclose(ge.log_negativity(η, fine, n=0.003).max(), η - np.log(1.006), rtol=3e-2)
+    assert np.isclose(ge.log_negativity(η, np.linspace(0.8, 1.2, 4001) * np.pi / (2 * η), r=1.73).max(), 2 * 1.73, rtol=1e-2)
+    # nothing is lost at couplings far below double precision's 1e-16
+    assert np.isclose(ge.log_negativity(1e-20, np.pi / 2), 1e-20, rtol=1e-6)
+    # released masses: 100 μg of osmium from 100 kHz traps at L = 3R reach 0.01 (base 2) in 0.8 s
+    m = 1e-7
+    L = 3 * (3 * m / (4 * np.pi * 22590.0))**(1 / 3)
+    ω = 1e5
+    η = ge.figure_of_merit(m, ω, L)
+    t = np.array([0.4, 0.8, 2.0])
+    assert np.allclose(ge.log_negativity(η, ω * t, released=True), ge.released_entanglement_krisnanda(m, ω, L, t), rtol=1e-3)
+    assert np.isclose(ge.log_negativity(η, ω * 0.8, released=True) / np.log(2), 0.0115, rtol=2e-2)
+
+
+def test_heating_by_the_gas_removes_the_entanglement_as_in_levisim():
+    from levisim.core.units import mbar
+    from levisim.multiphysics.covariance import evolve_covariance, particle_log_negativity, product_state_covariance
+    ge = gravity_entanglement
+    ω, R, T = 0.01, 1e-3, 1.0
+    times = np.linspace(0, 400, 41)[1:]
+    for P in (1e-19, 1e-18, 3e-18):
+        pair = _gravity_pair(R, 2.1, ω, P=P * mbar, T=T)
+        η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
+        Γ = float(pair.traps[0].Γth)
+        E = particle_log_negativity(pair, evolve_covariance(pair, product_state_covariance(pair, 0.0, cavity=False), times, cavity=False), 1, cavity=False)
+        mine = ge.log_negativity(η, ω * times, heating=ge.heating_rate(Γ, T, ω))
+        # levisim spreads the diffusion over both quadratures, this module puts it on the momentum: the same on average
+        assert np.allclose(E, mine, atol=1.5e-3) and np.isclose(E.max(), mine.max(), rtol=0.1, atol=2e-4)
+    assert mine.max() < 0.6 * η

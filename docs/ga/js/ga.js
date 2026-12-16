@@ -121,7 +121,9 @@
     var filming = !!window.GA_FILM, ratio = filming ? (window.GA_FILM_SCALE || 2) : Math.min(2, window.devicePixelRatio || 1);
     var box = canvas.getBoundingClientRect(), w = Math.max(1, Math.round(box.width * ratio)), h = Math.max(1, Math.round(box.height * ratio));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    return { ctx: canvas.getContext('2d'), w: w, h: h, px: ratio };
+    // a main picture squeezed beside its working-point map keeps its layout: lettering and strokes shrink with it
+    var shrink = canvas.parentNode && canvas.parentNode.classList && canvas.parentNode.classList.contains('open') ? Math.min(1, box.width / 300) : 1; canvas._shrink = shrink;
+    return { ctx: canvas.getContext('2d'), w: w, h: h, px: ratio * shrink };
   };
 
   // a soft dark band behind captions at the top of a canvas
@@ -151,15 +153,14 @@
     if ('ResizeObserver' in window) { var sizes = new ResizeObserver(function () { scene.dirty = true; }); [scene.canvas].concat(scene.also || []).forEach(function (target) { sizes.observe(target); }); }
     // the play / pause symbol in the top right corner of the canvas is a button
     scene.canvas.addEventListener('pointerdown', function (ev) {
-      var box = scene.canvas.getBoundingClientRect(), dx = ev.clientX - (box.right - ICON.inset), dy = ev.clientY - (box.top + ICON.inset);
-      var ry = ev.clientY - (box.top + ICON.inset + ICON.gap);
-      if (dx * dx + ry * ry <= ICON.small * ICON.small * 1.7) { ev.stopImmediatePropagation(); ev.preventDefault(); GA.reset(scene); return; }
+      var box = scene.canvas.getBoundingClientRect(), k = scene.canvas._shrink || 1, dx = (ev.clientX - (box.right - ICON.inset * k)) / k, dy = (ev.clientY - (box.top + ICON.inset * k)) / k;
       if (dx * dx + dy * dy > ICON.reach * ICON.reach) return;
       ev.stopImmediatePropagation(); ev.preventDefault(); GA.toggle(scene);
     }, true);
   };
-  var ICON = { inset: 26, radius: 15, reach: 26, gap: 36, small: 12 };
+  var ICON = { inset: 26, radius: 15, reach: 26 };
   // put a scene back as it was when the page opened: its sliders and choices, its clock, and whatever it was simulating
+  // (the Reset button of the page's dock calls this for the scene on show)
   GA.reset = function (scene) {
     var section = scene.canvas.closest ? scene.canvas.closest('section') : null, done = {};
     if (section) {
@@ -167,6 +168,7 @@
       Array.prototype.forEach.call(section.querySelectorAll('.segmented'), function (root) { var first = root.querySelector('button[data-default]'); if (first && first.getAttribute('aria-pressed') !== 'true') first.click(); });
       Array.prototype.forEach.call(section.querySelectorAll('input[type=range][data-bind]'), function (input) { var name = input.dataset.bind; if (!done[name]) { done[name] = true; GA.setValue(name, input.defaultValue); } });
     }
+    [scene.canvas].concat(scene.also || []).forEach(function (cv) { if (cv) cv._trails = {}; });
     if (scene.reset) scene.reset();
     scene.clock = 0; scene.dirty = true; GA.toggle(scene, true);
   };
@@ -183,12 +185,6 @@
     ctx.fillStyle = GA.css(GA.colours.ink, 0.96);
     if (scene.playing) { ctx.fillRect(x - 5.2 * px, y - 6 * px, 3.6 * px, 12 * px); ctx.fillRect(x + 1.6 * px, y - 6 * px, 3.6 * px, 12 * px); }
     else { ctx.beginPath(); ctx.moveTo(x - 4.2 * px, y - 7 * px); ctx.lineTo(x + 7 * px, y); ctx.lineTo(x - 4.2 * px, y + 7 * px); ctx.closePath(); ctx.fill(); }
-    // below it, the reset symbol: an arrow going round
-    var ry = y + ICON.gap * px, rr = ICON.small * px;
-    ctx.beginPath(); ctx.arc(x, ry, rr, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground, 0.72); ctx.fill(); ctx.strokeStyle = GA.css(GA.colours.ink, 0.9); ctx.lineWidth = 1.2 * px; ctx.stroke();
-    ctx.beginPath(); ctx.arc(x, ry, 5.6 * px, -0.35 * Math.PI, 1.25 * Math.PI); ctx.lineWidth = 1.6 * px; ctx.stroke();
-    var ax = x + 5.6 * px * Math.cos(-0.35 * Math.PI), ay = ry + 5.6 * px * Math.sin(-0.35 * Math.PI);
-    ctx.beginPath(); ctx.moveTo(ax + 3.4 * px, ay + 2.6 * px); ctx.lineTo(ax - 1.6 * px, ay - 3.6 * px); ctx.lineTo(ax - 3.8 * px, ay + 2.4 * px); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.ink, 0.96); ctx.fill();
     ctx.restore();
   }
   GA.redraw = function (name) { var s = GA.scenes[name]; if (s) s.dirty = true; };
@@ -405,6 +401,18 @@
       this.x[i] = x; this.v[i] = v; this.mod[i] = mod; this.push[i] = extra / (w * w);
     }
   };
+  // A faint trail behind a moving particle: call it each frame, just before the particle is drawn, with the particle's place
+  // on the canvas. The trail is kept on the canvas under `key`; it starts afresh after a jump or a change of size.
+  GA.trail = function (ctx, key, x, y, px, o) {
+    o = o || {};
+    var cv = ctx.canvas, store = cv._trails || (cv._trails = {}), t = store[key] || (store[key] = { p: [], w: 0 }), max = o.max || 64, p = t.p, n = p.length, k;
+    if (t.w !== cv.width || (n && Math.abs(p[n - 2] - x) + Math.abs(p[n - 1] - y) > (o.jump || 0.3) * cv.width)) { p.length = 0; n = 0; t.w = cv.width; }
+    if (!n || Math.abs(p[n - 2] - x) + Math.abs(p[n - 1] - y) > 0.3 * px) { p.push(x, y); if (p.length > 2 * max) p.splice(0, 2); }
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineWidth = (o.width || 1.5) * px;
+    for (k = 2; k < p.length; k += 2) { ctx.strokeStyle = GA.css(o.colour || GA.colours.ink, (o.alpha || 0.42) * k / p.length); ctx.beginPath(); ctx.moveTo(p[k - 2], p[k - 1]); ctx.lineTo(p[k], p[k + 1]); ctx.stroke(); }
+    ctx.restore();
+  };
+
   // the well along one direction, with the particle on it: o = { x, mod, push, method, G, title, colour }
   GA.well = function (ctx, box, px, o) {
     var R = 3.3, TOP = 0.5 * R * R, x0 = box.x, y0 = box.y, bw = box.w, bh = box.h, base = y0 + bh - 16 * px, height = bh - 44 * px, q, n = Math.max(120, Math.round(bw / px));   // one sample per pixel: no visible corners
@@ -418,6 +426,7 @@
     ctx.beginPath(); for (q = 0; q <= n; q++) { var xl = (q / n * 2 - 1) * R; if (q) ctx.lineTo(X(xl), Y(U(xl))); else ctx.moveTo(X(xl), Y(U(xl))); }
     ctx.strokeStyle = GA.css(o.colour || GA.colours.electric); ctx.lineWidth = 1.8 * px; ctx.lineJoin = 'round'; ctx.stroke();
     var xb = Math.max(-R, Math.min(R, o.x));
+    GA.trail(ctx, 'well' + Math.round(x0 / px) + '/' + Math.round(y0 / px), X(xb), Y(U(xb)) - 4.8 * px, px, { max: 40 });
     GA.bead(ctx, X(xb), Y(U(xb)) - 4.8 * px, 4.4 * px, px, o.bead);
     ctx.restore();
     GA.label(ctx, o.title, x0 + 6 * px, y0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
@@ -449,7 +458,9 @@
     graphite: ['rgba(176, 178, 186, 1)', 'rgba(66, 68, 76, 1)', 'rgba(14, 14, 18, 1)'],
     bismuth: ['rgba(255, 244, 250, 1)', 'rgba(206, 170, 204, 1)', 'rgba(84, 92, 150, 1)'],
     diamond: ['rgba(255, 255, 255, 1)', 'rgba(186, 236, 255, 0.92)', 'rgba(70, 150, 200, 0.95)'],
-    aluminium: ['rgba(255, 255, 255, 1)', 'rgba(198, 202, 208, 1)', 'rgba(96, 102, 112, 1)']
+    aluminium: ['rgba(255, 255, 255, 1)', 'rgba(198, 202, 208, 1)', 'rgba(96, 102, 112, 1)'],
+    gold: ['rgba(255, 250, 220, 1)', 'rgba(232, 190, 92, 1)', 'rgba(120, 84, 22, 1)'],
+    osmium: ['rgba(240, 246, 255, 1)', 'rgba(150, 166, 190, 1)', 'rgba(40, 52, 74, 1)']
   };
   GA.bead = function (ctx, x, y, r, px, kind, ry) {
     var tones = GA.BEADS[kind] || GA.BEADS.glass, squash = (ry || r) / r;
@@ -495,8 +506,59 @@
   //   spec.rows (instead of a continuous y): [{ label, value }] with spec.y.get / set taking those values
   //   spec.classify(x, y) -> index into spec.classes = [{ name, colour: 'electric' | 'magnetic' | 'dim' | 'ground', alpha }]
   //   spec.key() -> a string that changes when the map must be worked out again; spec.overlay(ctx, X, Y, px) draws on top
+  // How the time of the picture relates to real time. A scene lists its clocks, [what, real seconds, seconds on screen],
+  // and may add a sentence of its own; the page writes them under the picture.
+  function seconds(v) {
+    var steps = [[3.156e7, 'years'], [86400, 'days'], [3600, 'h'], [60, 'min'], [1, 's'], [1e-3, 'ms'], [1e-6, 'μs'], [1e-9, 'ns'], [1e-12, 'ps'], [1e-15, 'fs']];
+    for (var k = 0; k < steps.length; k++) if (v >= steps[k][0] || k === steps.length - 1) return +(v / steps[k][0]).toPrecision(2) + ' ' + steps[k][1];
+  }
+  function times(v) { var e = Math.floor(Math.log(v) / Math.LN10 + 1e-9); return e < 4 ? String(+v.toPrecision(2)) : (v / Math.pow(10, e)).toFixed(1) + '×10' + String(e).replace(/\d/g, function (d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]; }); }
+  // the same in a few words: "light slowed 4.8×10¹⁴× · bead slowed 1.7×10⁵×"
+  GA.clockBrief = function (scene) {
+    var list = (scene.clocks ? scene.clocks() : []).filter(function (c) { return c && isFinite(c[1]) && c[1] > 0 && isFinite(c[2]) && c[2] > 0; }), groups = [];
+    list.forEach(function (c) {
+      var ratio = c[2] / c[1], word = ratio > 1.05 ? 'slowed ' + times(ratio) + '×' : ratio < 0.95 ? 'sped up ' + times(1 / ratio) + '×' : 'in real time';
+      var same = groups.filter(function (g) { return g.word === word; })[0]; if (same) same.names.push(c[3] || c[0]); else groups.push({ word: word, names: [c[3] || c[0]] });
+    });
+    var parts = groups.map(function (g) { return g.names.join(' and ') + ' ' + g.word; }); if (scene.clockBrief) parts.push(scene.clockBrief);
+    return parts.join('  ·  ');
+  };
+  GA.clockText = function (scene) {
+    var list = scene.clocks ? scene.clocks() : [], parts = list.filter(function (c) { return c && isFinite(c[1]) && c[1] > 0 && isFinite(c[2]) && c[2] > 0; }).map(function (c) {
+      var ratio = c[2] / c[1];
+      return c[0] + ' (' + seconds(c[1]) + ') takes ' + seconds(c[2]) + ' here: ' + (ratio > 1.05 ? 'slowed ' + times(ratio) + ' times' : ratio < 0.95 ? 'sped up ' + times(1 / ratio) + ' times' : 'in real time') + '.';
+    });
+    if (scene.clockNote) parts.push(typeof scene.clockNote === 'function' ? scene.clockNote() : scene.clockNote);
+    return parts.join(' ');
+  };
+
+  // Every slider of a scene as an axis for its map: those the scene describes itself (`known`, by the slider's name, with
+  // a key, ticks and a label) and, for the rest, the slider's own range and name with no tick marks.
+  GA.sliderAxes = function (sectionId, known) {
+    var seen = {}, out = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#' + sectionId + ' input[type=range][data-bind]'), function (el) {
+      var name = el.dataset.bind; if (seen[name]) return; seen[name] = true;
+      var label = el.id ? document.querySelector('label[for="' + el.id + '"]') : null, a = (known && known[name]) || { key: name, label: (label ? label.textContent : name).replace(/\s*[:(].*$/, '').trim().toLowerCase(), ticks: [] };
+      if (!a.bind && !a.get) a.bind = name; if (!a.slider) a.slider = name; if (a.min === undefined) a.min = +el.min; if (a.max === undefined) a.max = +el.max;
+      out.push(a);
+    });
+    return out;
+  };
+
   GA.workingPoint = function (canvas, scene, spec) {
-    var cache = { key: null, image: null }, NX = spec.nx || 56, NY = spec.rows ? spec.rows.length : (spec.ny || 40), box = null;
+    var cache = { key: null, image: null }, NX = spec.nx || 56, NY = spec.rows ? spec.rows.length : (spec.ny || 40), box = null, pair = [0, 1];
+    // A map may offer more settings than its two axes show. `spec.axes` lists them (each with a key, range, label and
+    // either ticks or a tick(v) text) and `spec.verdict(values)` classifies a point given some of them by key, the rest
+    // being as the scene has them. A map given only x, y and classify(x, y) offers those two, which can change places.
+    if (!spec.axes && typeof spec.y !== 'function' && !spec.rows) { var both = spec.classify; spec.x.key = 'x'; spec.y.key = 'y'; spec.axes = [spec.x, spec.y]; spec.verdict = function (o) { return both(o.x, o.y); }; }
+    if (spec.axes) {
+      var axes = spec.axes, baseKey = spec.key;
+      Object.defineProperty(spec, 'x', { get: function () { return axes[pair[0]]; }, configurable: true }); spec.y = function () { return axes[pair[1]]; };
+      spec.classify = function (x, y) { var o = {}; o[axes[pair[0]].key] = x; o[axes[pair[1]].key] = y; return spec.verdict(o, axes[pair[0]].key, axes[pair[1]].key); };
+      // the picture depends on the two axes chosen, on the settings left off the axes, and on whatever else the scene names in its key
+      spec.key = function () { return pair.join(',') + '/' + axes.filter(function (a, i) { return pair.indexOf(i) < 0; }).map(function (a) { return a.get ? a.get() : GA.getValue(a.bind); }).join(',') + '/' + baseKey(); };
+    }
+    function ticksOf(a) { if (a.ticks) return a.ticks; var out = []; for (var k = 0; k < 4; k++) { var v = a.min + k / 3 * (a.max - a.min); out.push([v, a.tick ? a.tick(v) : String(+v.toPrecision(2))]); } return out; }
     function yA() { return typeof spec.y === 'function' ? spec.y() : spec.y; }
     function axisGet(a) { return a.get ? a.get() : GA.getValue(a.bind); }
     function axisSet(a, v) { if (a.set) a.set(v); else GA.setValue(a.bind, v); }
@@ -511,6 +573,7 @@
       c2.putImageData(img, 0, 0); return small;
     }
     function draw() {
+      if (!canvas.offsetParent) return;                // folded away beside the picture: nothing to draw until it is opened
       var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, key = spec.key() + '/' + GA.themeVersion;
       if (cache.key !== key) { cache.key = key; cache.image = build(); }
       var left = (spec.rows ? 92 : 44) * px, right = w - 10 * px, top = 26 * px, bottom = h - 30 * px;
@@ -519,13 +582,15 @@
       var Y = function (y) { if (spec.rows) { for (var r = 0; r < NY; r++) if (spec.rows[r].value === y) return top + (r + 0.5) / NY * (bottom - top); return top; } return bottom - (y - yA().min) / (yA().max - yA().min) * (bottom - top); };
       ctx.clearRect(0, 0, w, h); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, w, h);
       ctx.imageSmoothingEnabled = !spec.rows; ctx.drawImage(cache.image, left, top, right - left, bottom - top);
-      if (spec.overlay) { ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip(); spec.overlay(ctx, X, Y, px); ctx.restore(); }
+      if (spec.overlay && pair[0] === 0 && pair[1] === 1) { ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip(); spec.overlay(ctx, X, Y, px); ctx.restore(); }
       ctx.strokeStyle = GA.css(GA.colours.ink, 0.4); ctx.lineWidth = 1 * px; ctx.strokeRect(left, top, right - left, bottom - top);
-      spec.x.ticks.forEach(function (t) { GA.label(ctx, t[1], X(t[0]), bottom + 14 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
+      ticksOf(spec.x).forEach(function (t) { GA.label(ctx, t[1], X(t[0]), bottom + 14 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
       if (spec.rows) spec.rows.forEach(function (r) { GA.label(ctx, r.label, left - 6 * px, Y(r.value) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.ink, 0.85) }); });
-      else yA().ticks.forEach(function (t) { GA.label(ctx, t[1], left - 6 * px, Y(t[0]) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.dim) }); });
-      GA.label(ctx, spec.x.label, right, bottom + 26 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.ink, 0.8) });
-      if (yA().label) GA.label(ctx, yA().label, left, top - 8 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.8) });
+      else ticksOf(yA()).forEach(function (t) { GA.label(ctx, t[1], left - 6 * px, Y(t[0]) + 4 * px, px, { align: 'right', size: 10, colour: GA.css(GA.colours.dim) }); });
+      // a long name on a narrow map is set smaller, so that it stays inside the picture
+      var room = (w - 8 * px) / px, fitted = function (text) { return Math.max(7, Math.min(10, 10 * room / (text.length * 5.4))); };
+      GA.label(ctx, spec.x.label, right, bottom + 26 * px, px, { align: 'right', size: fitted(spec.x.label), colour: GA.css(GA.colours.ink, 0.8) });
+      if (yA().label) GA.label(ctx, yA().label, left, top - 8 * px, px, { size: fitted(yA().label), colour: GA.css(GA.colours.ink, 0.8) });
       // the working point: a ring with cross-hairs
       var mx = X(Math.max(spec.x.min, Math.min(spec.x.max, axisGet(spec.x)))), my = Y(spec.rows ? axisGet(yA()) : Math.max(yA().min, Math.min(yA().max, axisGet(yA()))));
       ctx.strokeStyle = GA.css(GA.colours.ink, 0.55); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]);
@@ -547,6 +612,27 @@
     canvas.addEventListener('pointermove', function (ev) { if (held) point(ev); });
     ['pointerup', 'pointercancel'].forEach(function (name) { canvas.addEventListener(name, function () { held = false; }); });
     if ('ResizeObserver' in window) new ResizeObserver(function () { scene.mapDirty = true; }).observe(canvas);
+    // for the page: the names of the settings on offer, the two on show, and a way to choose them
+    // each setting is called what its slider is called, so that the map and the panel offer the same list
+    function nameOf(a) {
+      var input = a.bind ? document.querySelector('input[type=range][data-bind="' + (a.slider || a.bind) + '"]') : a.slider ? document.querySelector('input[type=range][data-bind="' + a.slider + '"]') : null;
+      var label = input && input.id ? document.querySelector('label[for="' + input.id + '"]') : null, n = label ? label.textContent.trim() : (a.name || a.label);
+      return n.charAt(0).toUpperCase() + n.slice(1);
+    }
+    draw.axes = spec.axes ? spec.axes.map(nameOf) : null;
+    draw.binds = spec.axes ? spec.axes.map(function (a) { return a.slider || a.bind; }) : null;      // the slider behind each axis
+    // what each colour of the map means: [{ name, colour }], for a legend beside it
+    draw.legend = function () {
+      var names = spec.legend ? spec.legend() : spec.classes.map(function (c) { return c.name; }), g = GA.colours.ground;
+      return spec.classes.map(function (c, k) { var col = GA.colours[c.colour] || g; return { name: names[k], colour: 'rgb(' + [0, 1, 2].map(function (q) { return Math.round(g[q] + (col[q] - g[q]) * c.alpha); }).join(',') + ')' }; }).filter(function (e) { return e.name; });
+    };
+    // one axis's setting, for a slider beside the map: its range, its value now, and a way to set it
+    draw.range = function (i) { var a = spec.axes[i]; return [a.min, a.max]; };
+    draw.get = function (i) { return axisGet(spec.axes[i]); };
+    draw.set = function (i, v) { axisSet(spec.axes[i], v); scene.mapDirty = true; };
+    draw.pair = function () { return pair.slice(); };
+    draw.pick = function (i, j) { if (!spec.axes || i === j || !spec.axes[i] || !spec.axes[j]) return; pair = [i, j]; cache.key = null; scene.mapDirty = true; draw(); };
+    canvas._map = draw;
     return draw;
   };
   // a warning across the foot of a canvas (the same text goes to the page with GA.warn)

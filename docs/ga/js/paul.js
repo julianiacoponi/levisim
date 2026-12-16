@@ -112,11 +112,23 @@
       series: [{ x: qs, y: gx, colour: GA.colours.electric }, { x: qs, y: gy, colour: GA.colours.magnetic }],
       markDots: [[growth(state.a, state.q), GA.colours.electric], [growth(-state.a, -state.q), GA.colours.magnetic]] });
   }
-  if (chart) drawMap = GA.workingPoint(chart, { set mapDirty(v) { if (v && scene) scene.chartDirty = true; } }, { nx: 58, ny: 40, key: function () { return 'paul'; },
-    x: { bind: 'paul-q', min: 0.05, max: 1.2, label: 'rf strength, q', ticks: [[0.05, '0.05'], [0.5, '0.5'], [0.908, '0.908'], [1.2, '1.2']] },
-    y: { bind: 'paul-a', min: -0.3, max: 0.3, label: 'static field, a', ticks: [[-0.3, '−0.3'], [0, '0'], [0.3, '0.3']] },
-    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.4 }, { colour: 'magnetic', alpha: 0.5 }],
-    classify: function (q, a) { var sx = Math.abs(fastTrace(a, q)) <= 2, sy = Math.abs(fastTrace(-a, -q)) <= 2; return sx && sy ? 0 : sx || sy ? 1 : 2; },
+  var traces = {}, traceCount = 0;
+  if (chart) drawMap = GA.workingPoint(chart, { set mapDirty(v) { if (v && scene) scene.chartDirty = true; } }, { nx: 82, ny: 56, key: function () { return 'paul'; },
+    // the four sliders of the panel: the two fields decide whether the motion is bounded, the gas and the feedback whether it rings
+    axes: [
+      { key: 'q', bind: 'paul-q', min: 0.05, max: 1.2, label: 'rf strength, q', ticks: [[0.05, '0.05'], [0.5, '0.5'], [0.908, '0.908'], [1.2, '1.2']] },
+      { key: 'a', bind: 'paul-a', min: -0.3, max: 0.3, label: 'static field, a', ticks: [[-0.3, '−0.3'], [0, '0'], [0.3, '0.3']] },
+      { key: 'gain', slider: 'paul-gain', get: function () { return cool.method === 'none' ? 0 : cool.s; }, set: function (v) { cool.set(cool.method === 'none' ? 'cold' : cool.method, v); }, min: 0, max: 1, label: 'feedback gain', ticks: [[0, 'off'], [0.5, '×9'], [1, '×99']] },
+      { key: 'gas', bind: 'paul-pressure', min: -9, max: 1, label: 'gas pressure (mbar)', ticks: [[-9, '10⁻⁹'], [-6, '10⁻⁶'], [-3, '10⁻³'], [0, '1']] }
+    ],
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'stable, and it rings' }, { colour: 'electric', alpha: 0.22, name: 'stable, but overdamped' }, { colour: 'dim', alpha: 0.45, name: 'bounded along one axis only' }, { colour: 'magnetic', alpha: 0.55, name: 'unstable along both' }],
+    verdict: function (o) {
+      var q = o.q !== undefined ? o.q : state.q, a = o.a !== undefined ? o.a : state.a, id = q.toFixed(4) + ',' + a.toFixed(4), pairOf = traces[id] || (traces[id] = [fastTrace(a, q), fastTrace(-a, -q)]), tx = pairOf[0], sx = Math.abs(tx) <= 2, sy = Math.abs(pairOf[1]) <= 2;
+      if (++traceCount > 40000) { traces = {}; traceCount = 0; }
+      if (!(sx && sy)) return sx || sy ? 2 : 3;
+      var secular = 0.5 * Math.acos(tx / 2) / Math.PI * 1e3 * D.conangla.f_rf_kHz, s = o.gain !== undefined ? o.gain : (cool.method === 'none' ? -1 : cool.s);
+      return secular / (GA.gasRate(Math.pow(10, o.gas !== undefined ? o.gas : gas.logP), (D.conangla && D.conangla.rho) || 2201, 1e-7) * (1 + GA.gain(s))) >= 0.5 ? 0 : 1;
+    },
     overlay: function (ctx, X, Y, px) {      // the exact edges of the region for x (first pair) and for y (their mirror images)
       [[D.a_lower, 1, GA.colours.electric], [D.a_upper, 1, GA.colours.electric], [D.a_upper, -1, GA.colours.magnetic], [D.a_lower, -1, GA.colours.magnetic]].forEach(function (c) {
         ctx.beginPath(); var started = false;
@@ -139,8 +151,10 @@
   scene.duration = 19.5;
   if (side) scene.also = [side];
   scene.reset = function () { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; p.slow = p.slowY = 0; trail.length = 0; tau = 0; lost = 0; };
-  gas = GA.pressureControl('paul', scene, { rho: (D.conangla && D.conangla.rho) || 2201, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18);
-  cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity']);
+  gas = GA.pressureControl('paul', scene, { rho: (D.conangla && D.conangla.rho) || 2201, radius: 1e-7, what: 'a silica sphere of 100 nm radius' }, function () { var b = beta(state.a, state.q); return isNaN(b) ? NaN : 0.5 * b * 1e3 * D.conangla.f_rf_kHz; }, 1, 18, function () { scene.chartDirty = true; });
+  cool = GA.coolingControls('paul', scene, ['none', 'cold', 'cavity'], function () { scene.chartDirty = true; });
   sync();
+  scene.clocks = function () { var b = beta(state.a, state.q), rf = 1e-3 / D.conangla.f_rf_kHz; return [['One rf period', rf, RF, 'rf field']].concat(isNaN(b) ? [] : [['One secular oscillation along x', 2 * rf / b, 2 * RF / b, 'secular motion']]); };
+  scene.clockNote = 'The rf field and the particle share one clock, so the micromotion and the secular motion are in their true proportion.';
   GA.register('paul', scene);
 })();

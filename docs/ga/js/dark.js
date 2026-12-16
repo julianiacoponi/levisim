@@ -8,9 +8,11 @@
   if (!canvas || !D) return;
   var HX = 2.4, HZ = 3.6, W = 121, H = 181, N = W * H, raster = new GA.Raster(W, H);     // half-widths in μm, the same scale along both axes
   var K = 2 * Math.PI * D.n_medium / (D.wavelength_nm / 1000), PERIOD = 1.6;
-  var state = { theta: D.theta_default, weight: D.gauss_weight_default, layer: 'intensity' };
+  var state = { theta: D.theta_default, weight: D.gauss_weight_default, layer: 'intensity', power: 0, temp: 300 };   // power: log10 of the laser power relative to the default; temp: of the liquid, K
+  // the energy scale in kT goes as the power over the temperature (the export is for 300 K)
+  function scaleKT(power, temp) { return D.potential_scale_kT * Math.pow(10, power === undefined ? state.power : power) * 300 / (temp === undefined ? state.temp : temp); }
   var side = document.getElementById('dark-side');
-  var rng = GA.random(31), bead = { x: 0.02, z: 0.1 }, trail = [];
+  var rng = GA.random(31), bead = { x: 0.02, z: 0.1 }, shown = { x: 0.02, z: 0.1 }, trail = [];
 
   // envelope without the carrier exp(ikz): [re, im] at radius rho and height z (μm)
   function envelope(rho, z, theta, weight) {
@@ -32,8 +34,8 @@
 
   // Where can the sphere rest at these two settings? The walls around the centre (sideways and along the beam), whether the
   // centre is a minimum at all, and any ring of darkness off the axis with its three walls. `step` (μm) sets how finely to look.
-  function analyse(theta, weight, step) {
-    var I = function (r, z) { var u = envelope(r, z, theta, weight); return u[0] * u[0] + u[1] * u[1]; }, S = D.potential_scale_kT;
+  function analyse(theta, weight, step, power, temp) {
+    var I = function (r, z) { var u = envelope(r, z, theta, weight); return u[0] * u[0] + u[1] * u[1]; }, S = scaleKT(power, temp);
     var here = I(0, 0), side = 0, along = 0, r, q, e = 0.15, out = { core: here, ring: null };
     for (r = 0; r <= 3; r += step) side = Math.max(side, I(r, 0));
     for (r = 0; r <= 9; r += 2 * step) along = Math.max(along, I(0, r));
@@ -56,7 +58,7 @@
   }
   var f = null, key = '';
   function fields() {
-    var id = state.theta.toFixed(4) + '/' + state.weight.toFixed(4);
+    var id = state.theta.toFixed(4) + '/' + state.weight.toFixed(4) + '/' + state.power.toFixed(3) + '/' + state.temp.toFixed(1);
     if (f && id === key) return f; key = id;
     f = { re: new Float32Array(N), im: new Float32Array(N), I: new Float32Array(N), max: 0 };
     for (var j = 0; j < H; j++) for (var i = 0; i < W; i++) {
@@ -74,13 +76,13 @@
   }
 
   // overdamped Brownian motion of the sphere in U = potential_scale · I (units of kT), D in μm²/s
-  var DIFF = 0.2465, DT = 1e-4;
+  var DIFF = 0.2465, DT = 1e-4, PACE = 0.15;      // PACE: seconds of the sphere's wandering drawn in one second
   function step() {
-    var h = 0.004, r = Math.abs(bead.x), sgn = bead.x < 0 ? -1 : 1;
-    var fx = -D.potential_scale_kT * (intensity(r + h, bead.z) - intensity(Math.abs(r - h), bead.z)) / (2 * h) * sgn;
-    var fz = -D.potential_scale_kT * (intensity(r, bead.z + h) - intensity(r, bead.z - h)) / (2 * h), kick = Math.sqrt(2 * DIFF * DT);
-    bead.x += DIFF * DT * Math.max(-4e4, Math.min(4e4, fx)) + kick * rng.normal(); bead.z += DIFF * DT * Math.max(-4e4, Math.min(4e4, fz)) + kick * rng.normal();
-    if (Math.abs(bead.x) > HX * 0.97 || Math.abs(bead.z) > HZ * 0.97) { bead.x = 0.02; bead.z = 0.1; trail.length = 0; state.escaped = (state.escaped || 0) + 1; }
+    var h = 0.004, r = Math.abs(bead.x), sgn = bead.x < 0 ? -1 : 1, S = scaleKT(), diff = DIFF * state.temp / 300;   // at a fixed viscosity the diffusion goes as the temperature
+    var fx = -S * (intensity(r + h, bead.z) - intensity(Math.abs(r - h), bead.z)) / (2 * h) * sgn;
+    var fz = -S * (intensity(r, bead.z + h) - intensity(r, bead.z - h)) / (2 * h), kick = Math.sqrt(2 * diff * DT);
+    bead.x += diff * DT * Math.max(-4e4, Math.min(4e4, fx)) + kick * rng.normal(); bead.z += diff * DT * Math.max(-4e4, Math.min(4e4, fz)) + kick * rng.normal();
+    if (Math.abs(bead.x) > HX * 0.97 || Math.abs(bead.z) > HZ * 0.97) { bead.x = shown.x = 0.02; bead.z = shown.z = 0.1; trail.length = 0; state.escaped = (state.escaped || 0) + 1; }
   }
 
   var CAPTIONS = {
@@ -98,26 +100,29 @@
     }
     ctx.clearRect(0, 0, w, h); raster.paint(ctx, 0, 0, w, h);
     var sx = w / (2 * HX), sz = h / (2 * HZ), X = function (x) { return w / 2 + x * sx; }, Z = function (z) { return h / 2 - z * sz; };
-    var steps = dt > 0 ? Math.round(dt * 3600) : 0;                      // 0.36 of real time
-    for (k = 0; k < steps; k++) { step(); if (k % 12 === 0) { trail.push(bead.x, bead.z); if (trail.length > 360) trail.splice(0, 2); } }
-    ctx.lineWidth = 1.1 * px; ctx.lineCap = 'round';
-    for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.6 * k / trail.length); ctx.beginPath(); ctx.moveTo(X(trail[k - 2]), Z(trail[k - 1])); ctx.lineTo(X(trail[k]), Z(trail[k + 1])); ctx.stroke(); }
+    // Brownian motion is rough at every scale, so the sphere is drawn at the average of its last tenth of a second on screen
+    var steps = dt > 0 ? Math.round(dt * PACE / DT) : 0, ease = dt > 0 ? 1 - Math.exp(-dt / 0.1) : 0;
+    for (k = 0; k < steps; k++) step();
+    shown.x += ease * (bead.x - shown.x); shown.z += ease * (bead.z - shown.z);
+    if (steps) { trail.push(shown.x, shown.z); if (trail.length > 2 * 240) trail.splice(0, 2); }
+    ctx.lineWidth = 1.3 * px; ctx.lineCap = 'round';
+    for (k = 2; k < trail.length; k += 2) { ctx.strokeStyle = GA.css(GA.colours.ink, 0.5 * k / trail.length); ctx.beginPath(); ctx.moveTo(X(trail[k - 2]), Z(trail[k - 1])); ctx.lineTo(X(trail[k]), Z(trail[k + 1])); ctx.stroke(); }
     // the sphere, to scale
-    ctx.globalAlpha = 0.72; GA.bead(ctx, X(bead.x), Z(bead.z), D.bead_radius_um * sx, px, 'glass'); ctx.globalAlpha = 1;   // see-through glass, so the light behind it shows
-    ctx.beginPath(); ctx.arc(X(bead.x), Z(bead.z), 1.8 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fill();
+    ctx.globalAlpha = 0.72; GA.bead(ctx, X(shown.x), Z(shown.z), D.bead_radius_um * sx, px, 'glass'); ctx.globalAlpha = 1;   // see-through glass, so the light behind it shows
+    ctx.beginPath(); ctx.arc(X(shown.x), Z(shown.z), 1.8 * px, 0, 2 * Math.PI); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fill();
     // the energy across the focus, in kT, with the sphere on it
     if (side) (function (ctx, sw, sh) {
       ctx.clearRect(0, 0, sw, sh); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, sw, sh);
       var bx0 = 10 * px, bw = sw - 20 * px, bh = sh - 20 * px, by0 = 10 * px, top = 12, base = by0 + bh - 14 * px, hgt = bh - 40 * px, q, n = Math.max(200, Math.round(bw / px));   // one sample per pixel, so that sharp walls stay smooth
       var XX = function (x) { return bx0 + bw / 2 + x / HX * (bw / 2 - 5 * px); }, YY = function (u) { return base - u / top * hgt; };
       var here = intensity(0, 0), lowest = 0, r0; for (r0 = 0; r0 <= HX; r0 += 0.02) lowest = Math.min(lowest, intensity(r0, 0) - here);   // where the centre is a hill, measure from the lowest point so that the hill shows
-      var Uof = function (x) { return (intensity(Math.abs(x), 0) - here - lowest) * D.potential_scale_kT; }; for (r0 = 0; r0 <= HX; r0 += 0.02) top = Math.max(top, 1.12 * (intensity(r0, 0) - here - lowest) * D.potential_scale_kT);   // the plot grows to hold the highest wall in view
+      var SK = scaleKT(), Uof = function (x) { return (intensity(Math.abs(x), 0) - here - lowest) * SK; }; for (r0 = 0; r0 <= HX; r0 += 0.02) top = Math.max(top, 1.12 * (intensity(r0, 0) - here - lowest) * SK);   // the plot grows to hold the highest wall in view
       ctx.fillStyle = GA.css(GA.colours.ground, 0.84); ctx.fillRect(bx0, by0, bw, bh); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.strokeRect(bx0, by0, bw, bh);
       ctx.save(); ctx.beginPath(); ctx.rect(bx0 + 1 * px, by0 + 30 * px, bw - 2 * px, bh - 31 * px); ctx.clip();
       ctx.beginPath(); for (q = 0; q <= n; q++) { var xs = (q / n * 2 - 1) * HX; if (q) ctx.lineTo(XX(xs), YY(Uof(xs))); else ctx.moveTo(XX(xs), YY(Uof(xs))); }
       ctx.strokeStyle = GA.css(fl.held === 'centre' ? GA.colours.electric : GA.colours.magnetic); ctx.lineWidth = 1.8 * px; ctx.lineJoin = 'round'; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(bx0, YY(10)); ctx.lineTo(bx0 + bw, YY(10)); ctx.strokeStyle = GA.css(GA.colours.ink, 0.3); ctx.lineWidth = 1 * px; ctx.setLineDash([3 * px, 3 * px]); ctx.stroke(); ctx.setLineDash([]);
-      var xb = Math.max(-HX, Math.min(HX, bead.x)); GA.bead(ctx, XX(xb), YY(Uof(xb)) - 4.8 * px, 4.4 * px, px);
+      var xb = Math.max(-HX, Math.min(HX, shown.x)); GA.trail(ctx, 'bead', XX(xb), YY(Uof(xb)) - 4.8 * px, px, { max: 50 }); GA.bead(ctx, XX(xb), YY(Uof(xb)) - 4.8 * px, 4.4 * px, px);
       ctx.restore();
       GA.label(ctx, 'energy across the focus (x), in kT', bx0 + 6 * px, by0 + 13 * px, px, { size: 9.5, colour: GA.css(GA.colours.ink, 0.85) });
       GA.label(ctx, (fl.held !== 'centre' && fl.ring && fl.ring.depth > 0.5 ? 'ring ' + fl.ring.r.toFixed(2) + ' μm out, lowest wall ' + (fl.ring.depth >= 10 ? Math.round(fl.ring.depth) : fl.ring.depth.toFixed(1)) + ' kT' : 'wall around the centre ' + (fl.side > 0.5 ? Math.round(fl.side) + ' kT' : 'none')) + ' · dashes: 10 kT', bx0 + 6 * px, by0 + 25 * px, px, { size: 9.5, colour: GA.css(GA.colours.dim) });
@@ -153,18 +158,24 @@
       markDots: [[now.centreWall, GA.colours.electric], [now.ring ? Math.max(0, now.ring.depth) : 0, GA.colours.magnetic]] });
   }
   var scene = { canvas: canvas, state: state, draw: draw, mapDirty: true, always: function () { if (scene.mapDirty) { scene.mapDirty = false; if (drawMap) drawMap(); drawCriterion(); } }, onTheme: function () { scene.mapDirty = true; } };
-  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, scene, { nx: 60, ny: 40, key: function () { return 'dark'; },
-    x: { bind: 'dark-theta', min: 0, max: 2, label: 'phase between the modes, θ', ticks: [[0, '0'], [0.5, 'π/2'], [1, 'π'], [1.5, '3π/2'], [2, '2π']] },
-    y: { bind: 'dark-weight', min: 0, max: 1, label: 'share of power in the Gaussian mode', ticks: [[0, '0%'], [0.5, '50%'], [1, '100%']] },
-    classes: [{ colour: 'electric', alpha: 0.5 }, { colour: 'dim', alpha: 0.45 }, { colour: 'magnetic', alpha: 0.5 }],
-    classify: function (th, wt) { var A = analyse(th * Math.PI, wt, 0.04); return A.held === 'centre' ? 0 : A.held === 'ring' ? 1 : 2; } });
+  if (mapCanvas) drawMap = GA.workingPoint(mapCanvas, scene, { nx: 54, ny: 36, key: function () { return 'dark'; },
+    axes: [
+      { key: 'theta', bind: 'dark-theta', min: 0, max: 2, label: 'phase between the modes, θ', ticks: [[0, '0'], [0.5, 'π/2'], [1, 'π'], [1.5, '3π/2'], [2, '2π']] },
+      { key: 'weight', bind: 'dark-weight', min: 0, max: 1, label: 'share of power in the Gaussian mode', ticks: [[0, '0%'], [0.5, '50%'], [1, '100%']] },
+      { key: 'power', bind: 'dark-power', min: -1.5, max: 0.5, label: 'laser power (× the default)', ticks: [[-1.5, '0.03'], [-1, '0.1'], [-0.5, '0.3'], [0, '1'], [0.5, '3']] },
+      { key: 'temp', bind: 'dark-temp', min: 270, max: 370, label: 'temperature of the liquid (K)', ticks: [[270, '270'], [300, '300'], [335, '335'], [370, '370']] }
+    ],
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'held at the dark centre' }, { colour: 'dim', alpha: 0.5, name: 'held in a ring off the axis' }, { colour: 'magnetic', alpha: 0.55, name: 'not held' }],
+    verdict: function (o) { var A = analyse(o.theta !== undefined ? o.theta * Math.PI : state.theta, o.weight !== undefined ? o.weight : state.weight, 0.05, o.power, o.temp); return A.held === 'centre' ? 0 : A.held === 'ring' ? 1 : 2; } });
   if (side) scene.also = [side];
-  scene.reset = function () { bead.x = 0.02; bead.z = 0.1; trail.length = 0; };
+  scene.reset = function () { bead.x = shown.x = 0.02; bead.z = shown.z = 0.1; trail.length = 0; };
   var showTheta = GA.bind('dark-theta', function (v) { state.theta = v * Math.PI; clearPreset(); sync(); });
+  var showPower = GA.bind('dark-power', function (v) { state.power = v; sync(); });
+  var showTemp = GA.bind('dark-temp', function (v) { state.temp = v; sync(); });
   var showWeight = GA.bind('dark-weight', function (v) { state.weight = v; clearPreset(); sync(); });
   var clearPreset = GA.presets('dark-presets', 'dark-preset-note', function (d) { state.theta = +d.theta * Math.PI; state.weight = +d.weight; sync(); });
   var selectLayer = GA.segmented(document.getElementById('dark-layer'), function (v) { state.layer = v; scene.dirty = true; });
-  function sync() { showTheta(state.theta / Math.PI, (state.theta / Math.PI).toFixed(2) + 'π'); showWeight(state.weight, (100 * state.weight).toFixed(0) + '%'); readout(); scene.dirty = true; scene.mapDirty = true; }
+  function sync() { showTheta(state.theta / Math.PI, (state.theta / Math.PI).toFixed(2) + 'π'); showWeight(state.weight, (100 * state.weight).toFixed(0) + '%'); showPower(state.power, '× ' + (+Math.pow(10, state.power).toPrecision(2))); showTemp(state.temp, state.temp.toFixed(0) + ' K'); readout(); scene.dirty = true; scene.mapDirty = true; }
   scene.tour = function (t) {
     var layer = t < 5 ? 'intensity' : t < 8 ? 'field' : 'intensity', theta = Math.PI, weight = 0.5;
     if (t >= 8 && t < 13) theta = Math.PI * (1 + 0.9 * Math.sin(2 * Math.PI * (t - 8) / 5));
@@ -174,5 +185,7 @@
   };
   scene.duration = 18;
   selectLayer(state.layer); sync();
+  scene.clocks = function () { return [['One cycle of the light', D.wavelength_nm * 1e-9 / 299792458, PERIOD, 'light'], ['The wandering of the sphere over ' + (1e3 * PACE).toFixed(0) + ' ms', PACE, 1, 'sphere’s drift']]; };
+  scene.clockNote = 'The sphere wanders in oil with no oscillation. Brownian motion is jagged at every scale, so the sphere is drawn at the average of its last tenth of a second on screen.';
   GA.register('dark', scene);
 })();
