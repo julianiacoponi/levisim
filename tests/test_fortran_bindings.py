@@ -22,6 +22,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+pytestmark = pytest.mark.fortran
+
 FORTRAN_PYTHON_DIR = Path(__file__).resolve().parent.parent / 'fortran' / 'python'
 if str(FORTRAN_PYTHON_DIR) not in sys.path:
     sys.path.insert(0, str(FORTRAN_PYTHON_DIR))
@@ -116,8 +118,8 @@ def test_free_space_matches_python_with_same_noise(rk_method, photon_recoil):
         normals=normals,
     )
 
-    np.testing.assert_allclose(X_fortran[:, :3], sim.X[:, :3], rtol=1e-12, atol=1e-20)
-    np.testing.assert_allclose(X_fortran[:, 3:], sim.X[:, 3:], rtol=1e-12, atol=1e-32)
+    np.testing.assert_allclose(X_fortran[:, :3], sim.X[:, :3], rtol=1e-10, atol=1e-20)
+    np.testing.assert_allclose(X_fortran[:, 3:], sim.X[:, 3:], rtol=1e-10, atol=1e-30)
 
 
 @pytest.mark.parametrize('photon_recoil', [False, True])

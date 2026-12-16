@@ -7,10 +7,10 @@ import pytest
 
 from levisim.core.constants import g, π
 from levisim.core.units import kHz, nm, μm
-from levisim.data.simulation import Simulation
 from levisim.physics.bead import Bead, SiO2_refractive_index_Malitson
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
+from levisim.simulation import FreeSpaceSimulation
 
 
 Δt = 1e-7
@@ -22,8 +22,8 @@ def test_features_default_off():
     trap = Trap()
     assert trap.photon_recoil is False
     assert trap.F_photon_recoil(0, 0, 0) == 0
-    a = Simulation(num_samples=500, Δt=Δt, seed=1)
-    b = Simulation(num_samples=500, Δt=Δt, seed=1, gravity=False, trap=Trap(photon_recoil=False))
+    a = FreeSpaceSimulation(num_samples=500, Δt=Δt, seed=1)
+    b = FreeSpaceSimulation(num_samples=500, Δt=Δt, seed=1, gravity=False, trap=Trap(photon_recoil=False))
     assert np.array_equal(a.X, b.X)
 
 
@@ -114,7 +114,7 @@ def test_scattering_force_and_equilibrium():
 def test_simulated_mean_z_with_recoil():
     """With recoil the bead settles at z_eq_exact (strong z feedback: σz ≈ 2 nm ≪ z_eq ≈ 355 nm)"""
     trap = Trap(photon_recoil=True, Γ_fbz=50*kHz)
-    sim = Simulation(trap=trap, num_samples=20_000, Δt=Δt, seed=2, zero_mean=False)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=20_000, Δt=Δt, seed=2, zero_mean=False)
     z = sim.z.values[10_000:]
     assert np.mean(z) == pytest.approx(trap.z_eq_exact, rel=0.01)
 
@@ -123,10 +123,10 @@ def test_gravity_shifts_x_equilibrium():
     """Weight along -x shifts 〈x〉 by -g/Ωx² ≈ -10 pm; the same seed isolates the shift"""
     trap = Trap(Γ_fbx=20*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
     kwargs = dict(trap=trap, num_samples=100_000, Δt=Δt, seed=9, zero_mean=False)
-    shift = np.mean(Simulation(gravity=True, **kwargs).X[20_000:, 0]) - np.mean(Simulation(**kwargs).X[20_000:, 0])
+    shift = np.mean(FreeSpaceSimulation(gravity=True, **kwargs).X[20_000:, 0]) - np.mean(FreeSpaceSimulation(**kwargs).X[20_000:, 0])
     assert shift == pytest.approx(-g / trap.Ωx**2, rel=0.02)
     # a custom direction is normalised
-    sim = Simulation(trap=trap, num_samples=10, Δt=Δt, seed=9, gravity=True, gravity_direction=(0, 0, -2))
+    sim = FreeSpaceSimulation(trap=trap, num_samples=10, Δt=Δt, seed=9, gravity=True, gravity_direction=(0, 0, -2))
     assert np.allclose(sim.F_gravity, [0, 0, -trap.bead.weight])
 
 

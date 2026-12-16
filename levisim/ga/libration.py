@@ -47,16 +47,24 @@ def polarisability_map(α_perpendicular, α_parallel, θ):
     return α_perpendicular * np.eye(3) + (α_parallel - α_perpendicular) * np.outer(n, n)
 
 
-def torque(α_lab, E):
+def torque(α_lab, E, k=None):
     """
-    τ = ½ Re(p* ∧ E) with p = α_lab E: the plane of the torque as its components on (yz, zx, xy),
-    equal to levisim's `optical_torque(α_lab, E)` (the torque of the incident field alone)
+    τ = ½ Re(p* ∧ E) - (k³ / 12πε0) Im(p* ∧ p) with p = α_lab E: the plane of the torque as its
+    components on (yz, zx, xy), equal to levisim's `optical_torque(α_lab, E, k)`.
+    With ``k=None``, only the incident-field term ½ Re(p* ∧ E) is returned; passing the wavenumber
+    ``k`` [1/m] includes the radiation-reaction recoil bivector.
     [N·m]
     """
+    from scipy.constants import epsilon_0 as ε0
     E = np.asarray(E, dtype=complex)
     p = np.asarray(α_lab) @ E
-    plane = algebra.relative_wedge(algebra.relative(np.conj(p)), algebra.relative(E))
-    return 0.5 * np.real(algebra.magnetic(plane))
+    p_conj = algebra.relative(np.conj(p))
+    plane = algebra.relative_wedge(p_conj, algebra.relative(E))
+    result = 0.5 * np.real(algebra.magnetic(plane))
+    if k is not None:
+        recoil = algebra.relative_wedge(p_conj, algebra.relative(p))
+        result = result - (k**3 / (12 * np.pi * ε0)) * np.imag(algebra.magnetic(recoil))
+    return result
 
 
 def restoring_torque(Δα, E0, ellipticity, θ):

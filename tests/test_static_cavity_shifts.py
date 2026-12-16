@@ -305,3 +305,30 @@ def test_a_statically_unstable_dimension_raises():
     # the same system without z, or without the shifts, builds
     build([0.05], axes=2, cavity_kwargs=dict(DEFAULT_cavity_kwargs, Δ=+200*kHz))
     build([0.05], cavity_kwargs=dict(DEFAULT_cavity_kwargs, Δ=+200*kHz), static_cavity_shifts=False)
+
+
+# --------------------------------------------------------------------------------------------------
+# Opt-in cavity_wavenumber=True scaling & Hessian checks (folded from test_cavity_wavenumber_static_shifts.py)
+# --------------------------------------------------------------------------------------------------
+def test_cavity_wavenumber_scales_the_standing_wave_couplings():
+    bare = build([0.35 * π], axes=3, static_cavity_shifts=False)
+    mt = build([0.35 * π], axes=3, cavity_wavenumber=True, static_cavity_shifts=False)
+    assert bare.cavity_wavenumber is False and mt.cavity_wavenumber is True
+    r = mt.cavity.k / mt.traps[0].drive_tweezer.k
+    assert r - 1 == pytest.approx(-mt.cavity.Δ / mt.traps[0].tweezer.ω, rel=1e-6)
+    b, c = bare.dimensions, mt.dimensions
+    assert c['x1'].standing_wave_k == mt.cavity.k
+    assert c['x1'].g == pytest.approx(b['x1'].g * r, rel=1e-14)
+    assert c['y1'].g == pytest.approx(b['y1'].g * r, rel=1e-14)
+    assert c['z1'].g == b['z1'].g
+    assert c['x1'].gxy == pytest.approx(b['x1'].gxy * r**2, rel=1e-14)
+    assert c['x1'].gxz == pytest.approx(b['x1'].gxz * r, rel=1e-14)
+    assert c['y1'].gyz == pytest.approx(b['y1'].gyz * r, rel=1e-14)
+
+
+def test_cavity_wavenumber_with_static_shifts_and_toy_opt_out():
+    mt = build([0.35 * π], axes=3, cavity_wavenumber=True, static_cavity_shifts=True)
+    assert mt.cavity_wavenumber is True and mt.static_cavity_shifts is True
+    assert all(d.static_cavity_shift > 0 for d in mt.dimensions.values())
+    toy = MultiTrap(num_traps=1, toy_params=OFF_NODE_toy_params_pairs, static_cavity_shifts=True, cavity_wavenumber=True)
+    assert toy.static_cavity_shifts is False and toy.cavity_wavenumber is False
