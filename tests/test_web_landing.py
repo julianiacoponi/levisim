@@ -96,7 +96,7 @@ def test_cards_cite_their_labs_papers_as_first_author_year():
         core = [r for r in refs if lab in r['labs'] and r['core']]
         assert cited == [(r['doi'], r['key']) for r in core], lab
         more = sum(1 for r in refs if lab in r['labs']) - len(core)
-        assert f'href="#papers"' in card and f'+{more} more' in card, lab
+        assert 'href="#papers"' in card and f'+{more} more' in card, lab
     for r in refs:
         assert re.fullmatch(r"(?:(?:van|von|de|del|la|der) )*[A-Z][^\W\d_]+(?:[-’' ][^\W\d_]+)* \d{4}[a-z]?", r['key']), r['key']
 

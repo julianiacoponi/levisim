@@ -156,9 +156,6 @@ def test_brownian_bath_drift_and_noise():
 # ==========================================================================================
 # Cavity, MultiTrap, decoherence, two-tone, and Gaussian-state checks
 # ==========================================================================================
-import numpy as np
-import pytest
-
 from levisim.analysis.gaussian_states import (
     is_physical,
     log_negativity,
@@ -166,13 +163,10 @@ from levisim.analysis.gaussian_states import (
     rotate_transverse_axes,
     symplectic_eigenvalues,
 )
-from levisim.core.constants import kB, π
-from levisim.core.units import Hz, K, cm, degrees, kHz, mbar, nm
+from levisim.core.units import K, cm
 from levisim.multiphysics.decoherence import decoherence_budget
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod as QLT
-from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.output_modes import (
-    QuadratureSystem,
     cascade_lorentzian_filter,
     lorentzian_filter,
     output_mode_covariance,
@@ -187,7 +181,7 @@ from levisim.multiphysics.two_tone import (
     quantum_cooperativity,
     two_tone_rwa_steady_state,
 )
-from levisim.physics import Bead, Cavity, Ellipsoid, Tweezer
+from levisim.physics import Cavity, Ellipsoid, Tweezer
 
 
 # ----------------------------------------------------------------------------------------------
