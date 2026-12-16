@@ -38,6 +38,10 @@ platform for levitated optomechanics.
 - **Notebooks:** one reproduction notebook per paper (22 papers), linked from each paper in the web
   labs' papers library and the landing page; animated GitHub-rendered showcases; and two Fortran
   notebooks beside `fortran/benchmark.ipynb`.
+- **Directional-noise analysis (`levisim.analysis.spectral_estimates`):** `block_spectra` (windowed
+  one-shot PSDs and CSD of every block of two traces), `force_matrix_fit` (the in-plane force
+  matrix of a directional bath from co-, quadrature or combined spectra, after Gosling et al.,
+  PRR 6, 013129, 2024) and `principal_axis`.
 - **Structured dark-focus trapping (`DarkFocusTweezer`):** optical bottle-beam potential, quartic
   anharmonic well analysis, non-Gaussian Boltzmann PDFs, and excess kurtosis.
 - **Modern Fortran 2008 C-ABI engine (`fortran/`):** double-precision multi-particle cavity QLT and
