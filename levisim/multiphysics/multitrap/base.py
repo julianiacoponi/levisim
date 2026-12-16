@@ -48,7 +48,6 @@ from levisim.core.constants import (
 )
 from levisim.core.constants import (
     kB,
-    m_air,
     node,
     shot_noise,
     ħ,
@@ -176,13 +175,28 @@ class MultiTrapBase:
 
     Use `levisim.multiphysics.multitrap.MultiTrap`, which adds the method-specific mixins.
     """
+    _ALLOWED_KWARGS = frozenset({
+        'num_traps', 'Cartesian_axes_per_trap', 'ω_range', 'tweezer_phase_sign_convention',
+        'gas_kwargs', 'cavity_kwargs', 'toy_params', 'interactions', 'interaction_frequency_shifts',
+        'cavity_wavenumber', 'intra_trap_couplings', 'paul_exact_frequencies', 'static_cavity_shifts',
+        'static_cavity_phases', 'cavity_dispersive_coupling', 'cavity_envelope',
+        'cavity_effective_polarisability', 'brownian_bath', '_equilibrium_linearisation',
+        'tweezers', 'beads', 'trap_kwargs', 'trap_positions', 'φn_dict',
+        'dropped_axis_warning', 'photon_recoil',
+        'max_order', 'evaluation_order', 'load_in_power_series', 'generate_power_series',
+        'power_series_dir', 'compare_Rjk_calculations',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a MultiTrap instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}')
         # ------------------------------------------------------------------------------------------
         # SETUP
         # ------------------------------------------------------------------------------------------
@@ -505,6 +519,11 @@ class MultiTrapBase:
             njn = self.dimensions[label].noise_phonons_exact
             if self.photon_recoil:
                 njn = njn + self.recoil_heating_rate_dict[label] / self.dimensions[label].Γ
+            extra_Γh = getattr(self, 'extra_heating_rate_dict', {}).get(label, 0.0)
+            if extra_Γh:
+                if not self.dimensions[label].Γ > 0:
+                    raise ValueError(f'Γ_heating_dict[{label!r}] requires positive damping Γ{label} > 0')
+                njn = njn + extra_Γh / self.dimensions[label].Γ
 
             # phonon annihilation operators, 〈bjn_in(ω)·bjn_in†(-ω)〉= njn + 1
             self.quantum_factor_per_noise_operator.append(njn + 1)
@@ -1791,6 +1810,7 @@ class MultiTrapBase:
     TOY_PARAMETER_KEYS = frozenset({
         'Ω_model', 'Ωz_to_Ωx_multiplier',
         'P', 'T', 'm', 'r', 'ρ', 'vth', 'use_Γ_formula', 'Γ_formula', 'toy_Γ', 'Γjn_dict',
+        'n_bath_dict', 'toy_n_bath', 'Γ_heating_dict',
         'toy_gx', 'toy_gy', 'toy_gz', 'toy_gxy', 'toy_gxz', 'toy_gyz', 'gjn_dict',
         'φ_odd_n', 'φ_even_n', 'φn_dict', 'g_direct',
     })
@@ -1873,8 +1893,20 @@ class MultiTrapBase:
         else:
             self.toy_vth = self.gas.vth
 
-        # define damping rate either with formula
-        self.use_Γ_formula = params.get('use_Γ_formula', True)
+        # define damping rate either with formula or directly.
+        # Auto-infer use_Γ_formula=False when explicit toy_Γ or Γjn_dict is passed without an
+        # explicit use_Γ_formula flag (eliminating the silent-ignore footgun).
+        explicit_Γ = ('toy_Γ' in params) or ('Γjn_dict' in params)
+        if 'use_Γ_formula' in params:
+            self.use_Γ_formula = bool(params['use_Γ_formula'])
+            if self.use_Γ_formula and explicit_Γ:
+                logger.warning(
+                    'toy_params has use_Γ_formula=True together with toy_Γ/Γjn_dict; '
+                    'the formula overrides the explicit damping rates (pass use_Γ_formula=False or omit it)'
+                )
+        else:
+            self.use_Γ_formula = not explicit_Γ
+
         if self.use_Γ_formula:
 
             self.toy_Γ_formula_from_Antonio_paper = (1 + π/8) * self.gas.m * self.toy_vth * self.toy_P / (kB * self.toy_T) / (self.toy_ρ * self.toy_r)
@@ -1901,6 +1933,25 @@ class MultiTrapBase:
             self.toy_Γ = params.get('toy_Γ', 1e-5*Hz)
             Γjn_dict = {label: self.toy_Γ for label in self.labels}
             self.Γjn_dict = params.get('Γjn_dict', Γjn_dict)
+
+        # Direct bath occupation override (`n_bath_dict` / `toy_n_bath`) and extra heating rate
+        # (`Γ_heating_dict` in phonons/s, matching `recoil_heating_rate_dict`)
+        if 'n_bath_dict' in params and 'toy_n_bath' in params:
+            raise ValueError("Pass either toy_params['n_bath_dict'] or toy_params['toy_n_bath'], not both")
+        if 'n_bath_dict' in params:
+            raw_nb = params['n_bath_dict']
+            self.toy_n_bath_dict = {label: float(raw_nb[label]) for label in self.labels if label in raw_nb}
+        elif 'toy_n_bath' in params:
+            val_nb = float(params['toy_n_bath'])
+            self.toy_n_bath_dict = {label: val_nb for label in self.labels}
+        else:
+            self.toy_n_bath_dict = None
+
+        if 'Γ_heating_dict' in params:
+            raw_gh = params['Γ_heating_dict']
+            self.extra_heating_rate_dict = {label: float(raw_gh.get(label, 0.0)) for label in self.labels}
+        else:
+            self.extra_heating_rate_dict = {}
 
         # __________________________________________________________________________________________
         # LINEAR COUPLINGS
@@ -2258,6 +2309,80 @@ class MultiTrapBase:
         η = self.cavity.detected_port_efficiency
         return η * output_spectrum + (1 - η)
 
+    def _quantum_factors_array(self):
+        """1D float array of quantum noise correlation factors (cached to avoid per-ω list conversions)."""
+        qf = getattr(self, '_quantum_factors_arr', None)
+        if qf is None or len(qf) != len(self.quantum_factor_per_noise_operator):
+            qf = np.asarray(self.quantum_factor_per_noise_operator, dtype=float)
+            self._quantum_factors_arr = qf
+        return qf
+
+    def _noise_vectors_to_power_spectrum_batch(self, noise_vectors):
+        """Batched power spectrum over noise vectors of shape (..., num_operators)."""
+        qf = self._quantum_factors_array()
+        return (noise_vectors.real ** 2 + noise_vectors.imag ** 2) @ qf
+
+    def _noise_vectors_to_cross_spectrum_batch(self, nv_A, nv_B):
+        """Batched cross spectrum over noise vectors of shape (N_ω, num_operators)."""
+        qf = self._quantum_factors_array()
+        return (nv_A * np.conjugate(nv_B)) @ qf
+
+    def hybridised_positions_batch(self, method, ω_array):
+        """Batched hybridised position noise vectors over ω_array, shape (N_ω, num_dimensions, num_operators)."""
+        if method.is_linear_amplifier_model and method != QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL:
+            return self.linear_amplifier_hybridised_positions_batch(ω_array)
+        if method.is_hybridisation:
+            return self.hybridisation_hybridised_positions_batch(method, ω_array)
+        if method.is_analytic:
+            return self.analytic_hybridised_positions_batch(ω_array)
+        msg = (
+            f'{method!r} has no per-frequency noise vectors (it only gives position power spectra,'
+            ' through all_position_power_spectra): use another method for noise vectors and optical spectra'
+        )
+        logger.error(msg)
+        raise ValueError(msg)
+
+    def light_noise_vectors_batch(self, method, ω_array):
+        """Batched intracavity light noise vectors (a(ω), a†(ω)), each shape (N_ω, num_operators)."""
+        ω = np.asarray(ω_array, dtype=float)
+        if method == QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL:
+            return self.linear_amplifier_light_noise_vectors_batch(ω)
+        if method == QuantumLinearTheoryMethod.ANALYTIC_INSIDE_CAVITY:
+            return self.analytic_inside_cavity_light_noise_vectors_batch(ω)
+        if method == QuantumLinearTheoryMethod.ANALYTIC_CAVITY_OUTPUT:
+            a_out_hat, a_out_dag = self.analytic_output_light_noise_vectors_batch(ω)
+            a_out_hat = a_out_hat.copy()
+            a_out_dag = a_out_dag.copy()
+            a_out_hat[:, 0] -= 1.0
+            a_out_dag[:, 1] -= 1.0
+            inv_neg_sqrt_κ = -1.0 / np.sqrt(self.cavity.κ)
+            return a_out_hat * inv_neg_sqrt_κ, a_out_dag * inv_neg_sqrt_κ
+
+        # HYBRID_LINEAR_AMPLIFIER_MODEL, NUMERICAL_HYBRIDISATION, POWER_SERIES_HYBRIDISATION
+        positions = self.hybridised_positions_batch(method, ω)
+        κ = self.cavity.κ
+        χC = self.cavity.χC(ω)
+        χC_star = np.conjugate(self.cavity.χC(-ω))
+        G = self.G_array
+        a_hat = (1j * χC)[:, None] * np.einsum('n,wnm->wm', G, positions)
+        a_hat[:, 0] += χC * np.sqrt(κ)
+        a_dag = (-1j * χC_star)[:, None] * np.einsum('n,wnm->wm', np.conjugate(G), positions)
+        a_dag[:, 1] += χC_star * np.sqrt(κ)
+        return a_hat, a_dag
+
+    def output_light_noise_vectors_batch(self, method, ω_array):
+        """Batched output light noise vectors (a_out(ω), a_out†(ω)), each shape (N_ω, num_operators)."""
+        ω = np.asarray(ω_array, dtype=float)
+        if method == QuantumLinearTheoryMethod.ANALYTIC_CAVITY_OUTPUT:
+            return self.analytic_output_light_noise_vectors_batch(ω)
+        a_hat, a_dag = self.light_noise_vectors_batch(method, ω)
+        sqrt_κ = np.sqrt(self.cavity.κ)
+        a_out_hat = -sqrt_κ * a_hat
+        a_out_dag = -sqrt_κ * a_dag
+        a_out_hat[:, 0] += 1.0
+        a_out_dag[:, 1] += 1.0
+        return a_out_hat, a_out_dag
+
     @timer(TIMER)
     @profiler(PROFILER)
     @progress_bar('self.ω_range', PROGRESS_BAR)
@@ -2273,10 +2398,9 @@ class MultiTrapBase:
         """
         self._log_spectrum_call('homodyne spectrum', method)
 
-        homodyne_spectrum = []
-        for ii, ω in enumerate(self.ω_range):
-            homodyne_spectrum.append(self.noise_vector_to_power_spectrum(self.homodyne_noise_vector(method, ω)))
-        homodyne_spectrum = self.at_detected_port(np.array(homodyne_spectrum))
+        a_out_hat, a_out_dag = self.output_light_noise_vectors_batch(method, self.ω_range)
+        homodyne_nv = self.homodyne_quadrature(a_out_hat, a_out_dag)
+        homodyne_spectrum = self.at_detected_port(self._noise_vectors_to_power_spectrum_batch(homodyne_nv))
         self._warn_if_not_finite('homodyne spectrum', method, homodyne_spectrum)
         return homodyne_spectrum
 
@@ -2291,14 +2415,8 @@ class MultiTrapBase:
         """
         self._log_spectrum_call('heterodyne spectrum', method)
 
-        heterodyne_spectrum = []
-        for ii, ω in enumerate(self.ω_range):
-            heterodyne_value = self.noise_vector_to_power_spectrum(self.heterodyne_noise_vector(method, ω))
-            # the value is allowed to be 'broken' < 1 if using the lower order approximations...
-            # if method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION and self.evaluation_order != self.num_dimensions:
-            #     assert heterodyne_value >= 1, f'{heterodyne_value=} < 1 - this should never happen since 1 is the shot noise limit!'
-            heterodyne_spectrum.append(heterodyne_value)
-        heterodyne_spectrum = self.at_detected_port(np.array(heterodyne_spectrum))
+        a_out_hat, _ = self.output_light_noise_vectors_batch(method, self.ω_range)
+        heterodyne_spectrum = self.at_detected_port(self._noise_vectors_to_power_spectrum_batch(a_out_hat))
         self._warn_if_not_finite('heterodyne spectrum', method, heterodyne_spectrum)
         return heterodyne_spectrum
 
@@ -2314,26 +2432,21 @@ class MultiTrapBase:
         """
         self._log_spectrum_call('homodyne and heterodyne spectra', method)
 
-        homodyne_spectrum = []
-        heterodyne_spectrum = []
-        for ii, ω in enumerate(self.ω_range):
-            homodyne_noise_vector_value, heterodyne_noise_vector_value = self.homodyne_and_heterodyne_noise_vectors(method, ω)
+        a_out_hat, a_out_dag = self.output_light_noise_vectors_batch(method, self.ω_range)
+        homodyne_nv = self.homodyne_quadrature(a_out_hat, a_out_dag)
+        homodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(homodyne_nv)
+        heterodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(a_out_hat)
 
-            homodyne_value = self.noise_vector_to_power_spectrum(homodyne_noise_vector_value)
-            heterodyne_value = self.noise_vector_to_power_spectrum(heterodyne_noise_vector_value)
+        if (
+            not getattr(self, 'brownian_bath', False)
+            and (method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION or self.evaluation_order == self.num_dimensions)
+        ):
+            min_het = float(np.min(heterodyne_spectrum)) if len(heterodyne_spectrum) else 1.0
+            if min_het < 1.0 - 1e-12:
+                raise ValueError(
+                    f'heterodyne_value={min_het} < 1 - this should never happen since 1 is the shot noise limit!'
+                )
 
-            # the value is allowed to be 'broken' < 1 if using the lower order approximations, or
-            # under the white-noise Brownian bath (not completely positive at low T)...
-            if (
-                not getattr(self, 'brownian_bath', False)
-                and (method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION or self.evaluation_order == self.num_dimensions)
-            ):
-                assert heterodyne_value >= 1 - 1e-12, f'{heterodyne_value=} < 1 - this should never happen since 1 is the shot noise limit!'
-
-            homodyne_spectrum.append(homodyne_value)
-            heterodyne_spectrum.append(heterodyne_value)
-
-        homodyne_spectrum, heterodyne_spectrum = np.array(homodyne_spectrum), np.array(heterodyne_spectrum)
         homodyne_spectrum = self.at_detected_port(homodyne_spectrum)
         heterodyne_spectrum = self.at_detected_port(heterodyne_spectrum)
         self._warn_if_not_finite('homodyne spectrum', method, homodyne_spectrum)
@@ -2357,24 +2470,14 @@ class MultiTrapBase:
         self._log_spectrum_call('all position PSDs', method, allow_TNT=True, zpf_scaled=zpf_scaled)
 
         if method == QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL:
-            # NOTE: this is the only valid place for the TNT method
             psd_array = self.position_power_spectra_array.copy()
-
         else:
-            num_ω_points = len(self.ω_range)
-            psd_array = np.zeros((num_ω_points, self.num_dimensions))
-            hybrid_positions_array = np.zeros((num_ω_points, self.num_dimensions, self.num_operators), dtype=np.complex128)
-            for ii, ω in enumerate(self.ω_range):
-                hybrid_positions_array[ii] = self.hybridised_positions(method, ω)
-                # for each dimension in x, calculate the psd
-                for dd, dimension in enumerate(self.dimensions.values()):
-                    psd_array[ii, dd] = self.noise_vector_to_power_spectrum(hybrid_positions_array[ii, dd])
+            hybrid_positions_array = self.hybridised_positions_batch(method, self.ω_range)
+            psd_array = self._noise_vectors_to_power_spectrum_batch(hybrid_positions_array)
 
         psd_dict = {}
         for dd, dimension in enumerate(self.dimensions.values()):
             if not zpf_scaled:
-                # zpf_scaled means the position operator remains dimensionless
-                # i.e. rescaled by the zpf, or in units of the zpf
                 psd_array[:, dd] *= dimension.zpf**2
             psd_dict[dimension.label] = psd_array[:, dd]
 
@@ -2391,13 +2494,12 @@ class MultiTrapBase:
         """
         self._log_spectrum_call(f'{label} position PSD', method, zpf_scaled=zpf_scaled)
 
-        j, n = label[0], int(label[1:])
         zpf = 1 if zpf_scaled else self.dimensions[label].zpf
-        psd = []
-        for ω in self.ω_range:
-            value = self.noise_vector_to_power_spectrum(self.hybridised_position_noise_vector(label, method, ω))
-            psd.append(value)
-        psd = np.array(psd) * zpf**2
+        if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
+            pos_nv = self.power_series_position_noise_vector_batch(label, self.ω_range)
+        else:
+            pos_nv = self.hybridised_positions_batch(method, self.ω_range)[:, self.label_to_index[label], :]
+        psd = self._noise_vectors_to_power_spectrum_batch(pos_nv) * zpf**2
         self._warn_if_not_finite(f'{label} position PSD', method, psd)
         return psd
 
@@ -2411,23 +2513,121 @@ class MultiTrapBase:
         """
         self._log_spectrum_call(f'{label_A},{label_B} position CSD', method, zpf_scaled=zpf_scaled)
 
-        j, n = label_A[0], int(label_A[1:])
         zpf_A = 1 if zpf_scaled else self.dimensions[label_A].zpf
-
-        k, m = label_B[0], int(label_B[1:])
         zpf_B = 1 if zpf_scaled else self.dimensions[label_B].zpf
 
-        csd = []
-        for ω in self.ω_range:
-            if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
-                position_A = self.hybridised_position_noise_vector(label_A, method, ω)
-                position_B = self.hybridised_position_noise_vector(label_B, method, ω)
-            else:
-                hybrid_positions = self.hybridised_positions(method, ω)
-                position_A = hybrid_positions[self.label_to_index[label_A]]
-                position_B = hybrid_positions[self.label_to_index[label_B]]
-            value = self.noise_vectors_to_cross_spectrum(position_A, position_B)
-            csd.append(value)
-        csd = np.array(csd) * zpf_A * zpf_B
+        if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
+            position_A = self.power_series_position_noise_vector_batch(label_A, self.ω_range)
+            position_B = self.power_series_position_noise_vector_batch(label_B, self.ω_range)
+        else:
+            hybrid_positions = self.hybridised_positions_batch(method, self.ω_range)
+            position_A = hybrid_positions[:, self.label_to_index[label_A], :]
+            position_B = hybrid_positions[:, self.label_to_index[label_B], :]
+        csd = self._noise_vectors_to_cross_spectrum_batch(position_A, position_B) * zpf_A * zpf_B
         self._warn_if_not_finite(f'{label_A},{label_B} position CSD', method, csd)
         return csd
+
+    ################################################################################################
+    # FULL-PHYSICS <-> TOY-MODEL BRIDGE
+    # ----------------------------------------------------------------------------------------------
+    @property
+    def effective_params(self) -> dict:
+        """
+        Machine-readable snapshot of the reduced effective QLT parameters of this `MultiTrap`.
+
+        Works identically for physical and toy `MultiTrap` instances, returning a plain dict of
+        frequencies, dampings, bath occupations, heating rates, couplings, phases, direct
+        mechanical couplings, and cavity parameters.
+        """
+        recoil = {label: float(self.recoil_heating_rate_dict.get(label, 0.0)) for label in self.labels}
+        extra = getattr(self, 'extra_heating_rate_dict', {})
+        Γ_heating = {label: float(recoil[label] + extra.get(label, 0.0)) for label in self.labels}
+        return {
+            'labels': list(self.labels),
+            'num_traps': int(self.num_traps),
+            'axes_per_trap': tuple(self.axes_per_trap),
+            'Ω': {label: float(dim.Ω) for label, dim in self.dimensions.items()},
+            'Γ': {label: float(dim.Γ) for label, dim in self.dimensions.items()},
+            'n_bath': {label: float(dim.noise_phonons_exact) for label, dim in self.dimensions.items()},
+            'Γ_heating': Γ_heating,
+            'g': {label: float(dim.g) for label, dim in self.dimensions.items()},
+            'G': {label: complex(dim.G) for label, dim in self.dimensions.items()},
+            'φ': {int(n): float(φ) for n, φ in self.φn_dict.items()},
+            'g_mech': np.array(self.mechanical_coupling_matrix, dtype=float),
+            'Δ': float(self.cavity.Δ),
+            'Δ_eff': float(self.cavity.Δ_eff),
+            'κ': float(self.cavity.κ),
+            'θhom': float(self.cavity.θhom),
+            'photon_recoil_rates': recoil,
+        }
+
+    def to_toy_params(self) -> tuple[dict, dict]:
+        """
+        Export this `MultiTrap` as ``(toy_params, cavity_kwargs)`` ready for constructing an
+        equivalent toy `MultiTrap`.
+
+        Enables the *"start physical, tweak one effective knob"* workflow::
+
+            phys = MultiTrap(tweezers=[t1, t2], beads=[b1, b2], cavity_kwargs=dict(Δ=-450*kHz))
+            toy, cav = phys.to_toy_params()
+            toy['gjn_dict']['x1'] *= 1.5
+            tweaked = MultiTrap(
+                num_traps=phys.num_traps,
+                Cartesian_axes_per_trap=phys.Cartesian_axes_per_trap,
+                toy_params=toy,
+                cavity_kwargs=cav,
+                ω_range=phys.ω_range,
+                tweezer_phase_sign_convention=phys.tweezer_phase_sign_convention,
+                brownian_bath=phys.brownian_bath,
+            )
+
+        When reconstructed without edits (and without librations or non-zero dispersive phase
+        offsets), the resulting toy `MultiTrap` matches `self.drift_matrix` and spectra to
+        machine precision.
+        """
+        eff = self.effective_params
+        toy_params: dict = {
+            'Ω_model': 'custom',
+            'toy_Ωjn_dict': dict(eff['Ω']),
+            'use_Γ_formula': False,
+            'Γjn_dict': dict(eff['Γ']),
+            'gjn_dict': dict(eff['g']),
+            'φn_dict': dict(eff['φ']),
+            'n_bath_dict': dict(eff['n_bath']),
+            'T': float(self.gas.T),
+        }
+
+        if any(rate != 0.0 for rate in eff['Γ_heating'].values()):
+            toy_params['Γ_heating_dict'] = dict(eff['Γ_heating'])
+
+        # Export all non-zero direct mechanical couplings (both intra-bead and inter-bead,
+        # preserving non-reciprocity g_jk != g_kj).
+        g_mat = eff['g_mech']
+        g_direct: dict[tuple[str, str], float | tuple[float, float]] = {}
+        n_dims = len(self.labels)
+        for ii in range(n_dims):
+            for jj in range(ii + 1, n_dims):
+                g_ij = float(g_mat[ii, jj])
+                g_ji = float(g_mat[jj, ii])
+                if g_ij != 0.0 or g_ji != 0.0:
+                    pair = (self.labels[ii], self.labels[jj])
+                    g_direct[pair] = g_ij if g_ij == g_ji else (g_ij, g_ji)
+        if g_direct:
+            toy_params['g_direct'] = g_direct
+
+        cavity_kwargs: dict = {
+            'Δ': float(self.cavity.Δ_eff),
+            'θhom': float(self.cavity.θhom),
+            'Ωhet': float(self.cavity.Ωhet),
+            'ωtw': float(self.cavity.ωtw),
+        }
+        if self.cavity.κ_ports is not None:
+            cavity_kwargs['κ_ports'] = tuple(float(k) for k in self.cavity.κ_ports)
+            cavity_kwargs['κ_loss'] = float(self.cavity.κ_loss)
+            cavity_kwargs['detected_port'] = int(self.cavity.detected_port)
+        else:
+            cavity_kwargs['κ'] = float(self.cavity.κ)
+            if self.cavity.κ_loss:
+                cavity_kwargs['κ_loss'] = float(self.cavity.κ_loss)
+
+        return toy_params, cavity_kwargs

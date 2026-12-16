@@ -15,9 +15,11 @@ References:
   J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating).
 """
 
+import warnings
+
 import numpy as np
 
-from levisim.core.constants import c, ħ, ε0, π
+from levisim.core.constants import c, kB, ħ, ε0, π
 from levisim.core.units import (
     THz,
     degrees,
@@ -68,13 +70,20 @@ class Tweezer(ForceElement):
 
     is_optical = True
     is_conservative = True
+    _ALLOWED_KWARGS = frozenset({
+        'Power', 'λ', 'wx0', 'wy0', 'θ', 'φ', 'polarisation',
+    })
+
     def __init__(
         self,
         **kwargs,
-    ):
+    ) -> None:
         """
         Initialises a Tweezer instance
         """
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'Tweezer() got unexpected keyword argument(s): {sorted(unknown)}')
         ############################################################################################
         # DEFINED PROPERTIES
         # ------------------------------------------------------------------------------------------
@@ -119,6 +128,85 @@ class Tweezer(ForceElement):
         # lab-frame 3-vector with no z component, normalised here; see `elliptical_polarisation`
         polarisation = kwargs.get('polarisation', None)
         self._polarisation = None if polarisation is None else self._as_jones_vector(polarisation)
+
+    @classmethod
+    def from_frequencies(
+        cls,
+        Ωx: float,
+        Ωy: float,
+        bead,
+        *,
+        Ωz: float | None = None,
+        Power: float | None = None,
+        w0: float | None = None,
+        λ: float = 1064*nm,
+        θ: float = 0.0*degrees,
+        φ: float = 0.0*degrees,
+        polarisation=None,
+    ) -> 'Tweezer':
+        """
+        Inverse optical-tweezer constructor: build a `Tweezer` whose focus trap frequencies on
+        `bead` match ``(Ωx, Ωy)`` [rad/s] (and ``Ωz`` if given).
+
+        Supply at most one of ``Ωz``, ``Power``, or ``w0`` to fix the beam scale:
+        - ``Ωz`` given: solves both ``w0 = (λ / (√2 π)) √(Ωx Ωy) / Ωz`` and ``Power`` uniquely.
+        - ``w0`` given: fixes geometric mean waist ``w0 = √(wx0 wy0)`` and solves ``Power``.
+        - ``Power`` given (or none of the three, defaulting to ``Power = 485 mW``): solves ``w0``.
+
+        Emits `UserWarning` if the resulting waist violates the diffraction limit (``< λ/2``) or
+        if the trap depth ``U_depth / (kB · 300 K) < 10``.
+        """
+        Ωx, Ωy = float(Ωx), float(Ωy)
+        λ = float(λ)
+        if Ωx <= 0 or Ωy <= 0:
+            raise ValueError(f'Ωx and Ωy must be positive angular frequencies, got ({Ωx}, {Ωy})')
+        specified = sum(x is not None for x in (Ωz, Power, w0))
+        if specified > 1:
+            raise ValueError('Specify at most one of Ωz, Power, or w0 (two or more overconstrain the beam)')
+
+        probe = cls(λ=λ, polarisation=polarisation)
+        α = float(np.real(probe.effective_polarisability(bead)))
+        if α <= 0:
+            raise ValueError(f'Particle has non-positive Re(α_eff) = {α:.3e} at λ = {λ / nm:.1f} nm; cannot trap')
+        m = float(bead.m)
+
+        if Ωz is not None:
+            Ωz = float(Ωz)
+            if Ωz <= 0:
+                raise ValueError(f'Ωz must be positive, got {Ωz}')
+            w0_val = (λ / (np.sqrt(2.0) * π)) * np.sqrt(Ωx * Ωy) / Ωz
+            Power_val = (π * ε0 * c / (4.0 * α)) * m * Ωx * Ωy * w0_val**4
+        elif w0 is not None:
+            w0_val = float(w0)
+            if w0_val <= 0:
+                raise ValueError(f'w0 must be positive, got {w0_val}')
+            Power_val = (π * ε0 * c / (4.0 * α)) * m * Ωx * Ωy * w0_val**4
+        else:
+            Power_val = 485*mW if Power is None else float(Power)
+            if Power_val <= 0:
+                raise ValueError(f'Power must be positive, got {Power_val}')
+            w0_val = float(((4.0 * α * Power_val) / (π * ε0 * c * m * Ωx * Ωy)) ** 0.25)
+
+        ratio = np.sqrt(Ωy / Ωx)
+        wx0 = float(w0_val * ratio)
+        wy0 = float(w0_val / ratio)
+
+        if min(wx0, wy0) < 0.5 * λ:
+            warnings.warn(
+                f'Tweezer.from_frequencies: waist ({wx0 / μm:.3f}, {wy0 / μm:.3f}) μm is below the '
+                f'diffraction limit λ/2 = {0.5 * λ / μm:.3f} μm.',
+                UserWarning,
+                stacklevel=2,
+            )
+        tw = cls(Power=Power_val, λ=λ, wx0=wx0, wy0=wy0, θ=θ, φ=φ, polarisation=polarisation)
+        U_depth = 0.25 * α * tw.E0**2
+        if U_depth / (kB * 300.0) < 10.0:
+            warnings.warn(
+                f'Tweezer.from_frequencies: shallow trap depth U_depth / kB·300K = {U_depth / (kB * 300.0):.2f} < 10.',
+                UserWarning,
+                stacklevel=2,
+            )
+        return tw
 
     ################################################################################################
     # INFORMATION PRINTING FUNCTIONS

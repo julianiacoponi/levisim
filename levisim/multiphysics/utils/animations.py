@@ -2,20 +2,16 @@
 Animations of the spectra of a MultiTrap as its parameters are varied (heatmaps and slices)
 """
 
-import sys
-import numpy as np
-import matplotlib
-import matplotlib.pyplot as plt
-import matplotlib.colors as mcolors
-
-from matplotlib.animation import ArtistAnimation
-from itertools import cycle
 from copy import copy, deepcopy
+from pathlib import Path
+import tempfile
+
+import numpy as np
 from tqdm import tqdm
 
 from levisim.core.logger import logger
 from levisim.core.constants import ħ, kB
-from levisim.core.units import Hz, kHz
+from levisim.core.units import Hz
 from levisim.core.colours import discrete_viridis, discrete_plasma, discrete_magma
 
 from levisim.multiphysics.multitrap import MultiTrap
@@ -35,6 +31,7 @@ __all__ = [
     'generate_heatmap_animation_frames',
     'generate_slices_animation_frames',
     'animate_spectra',
+    'display_gif',
 ]
 
 
@@ -164,7 +161,9 @@ def update_parameter_in_multitrap_kwargs(multitrap_kwargs, parameter, new_value)
         multitrap_kwargs['evaluation_order'] = int(new_value)
 
         # change the calculation method depending on whether evaluating at highest order or not
-        num_dimensions = multitrap_kwargs['num_traps'] * multitrap_kwargs['Cartesian_axes_per_trap']
+        axes = multitrap_kwargs['Cartesian_axes_per_trap']
+        axes_count = int(axes) if isinstance(axes, (int, np.integer)) else len(axes)
+        num_dimensions = multitrap_kwargs['num_traps'] * axes_count
         if multitrap_kwargs['evaluation_order'] == num_dimensions:
             multitrap_kwargs['QLT_method'] = QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION
         elif multitrap_kwargs['evaluation_order'] < num_dimensions:
@@ -206,9 +205,9 @@ def calculate_spectra_across_y_range_for_one_frame(
 
     for yy, y_value in enumerate(y.range):
         multitrap_kwargs = update_parameter_in_multitrap_kwargs(multitrap_kwargs, y, y_value)
-        mtrap = MultiTrap(**multitrap_kwargs)
         # an EVALUATION_ORDER parameter picks the method through multitrap_kwargs['QLT_method']
-        QLT_method = multitrap_kwargs.get('QLT_method', method)
+        QLT_method = multitrap_kwargs.pop('QLT_method', method)
+        mtrap = MultiTrap(**multitrap_kwargs)
 
         if spectrum_type == SpectrumType.HETERODYNE:
             spectra_across_y_range[:, yy] = mtrap.heterodyne_spectrum(QLT_method)
@@ -255,10 +254,10 @@ def title_string_for_one_frame(
     Generate a title that updates each frame
     """
     other_params = copy(all_parameters)
-    other_params.pop(y.type)
-    other_params.pop(frame.type)
+    other_params.pop(y.type, None)
+    other_params.pop(frame.type, None)
     if spectrum_type != SpectrumType.HOMODYNE:
-        other_params.pop(ParameterType.HOMODYNE_ANGLE)
+        other_params.pop(ParameterType.HOMODYNE_ANGLE, None)
 
     symbols_str = ''
     defaults_str = ''
@@ -337,6 +336,9 @@ def generate_heatmap_animation_frames(
 
     Returns (fig, animation frames).
     """
+
+    import matplotlib.colors as mcolors
+    import matplotlib.pyplot as plt
 
     global_min, global_max = limits
 
@@ -446,6 +448,8 @@ def generate_slices_animation_frames(
 
     Returns (fig, animation frames).
     """
+    import matplotlib.pyplot as plt
+
     global_min, global_max = limits
 
     figsize = kwargs.get('figsize', (6, 6))
@@ -579,6 +583,8 @@ def animate_spectra(
 
     Saved as an .mp4 if save_mp4=True. Returns the matplotlib ArtistAnimation.
     """
+    from matplotlib.animation import ArtistAnimation
+
     all_spectra_by_frame, limits, info_for_all_frames = calculate_spectra_for_all_frames(
         multitrap_kwargs,
         spectrum_type,
@@ -619,11 +625,16 @@ def animate_spectra(
 
         num_traps = multitrap_kwargs['num_traps']
         Cartesian_axes_per_trap = multitrap_kwargs['Cartesian_axes_per_trap']
-        N = num_traps * Cartesian_axes_per_trap
+        axes_count = (
+            int(Cartesian_axes_per_trap)
+            if isinstance(Cartesian_axes_per_trap, (int, np.integer))
+            else len(Cartesian_axes_per_trap)
+        )
+        N = num_traps * axes_count
 
         save_name = (
             f'{N}D'
-            f' {num_traps}x{Cartesian_axes_per_trap} system'
+            f' {num_traps}x{axes_count} system'
             f' - {repr(y.type)} vs {repr(frame.type)}'
             f' {label}'
             f' {animation_type}'
@@ -632,3 +643,39 @@ def animate_spectra(
         animation.save(save_name, writer='ffmpeg')
 
     return animation
+
+
+def display_gif(anim, fps=12, dpi=85, *, close_figure=True):
+    """
+    Render a matplotlib animation to an in-memory GIF and wrap it in ``IPython.display.Image``.
+
+    Unlike HTML5 video or JSHTML widgets, an embedded GIF plays natively in GitHub's ``.ipynb``
+    viewer as well as JupyterLab / VS Code notebooks.
+
+    Args:
+        anim: A matplotlib ``Animation`` (e.g. ``FuncAnimation`` or ``ArtistAnimation``).
+        fps: Frames per second for the GIF (default 12).
+        dpi: Resolution in dots per inch (default 85).
+        close_figure: If True (default), close ``anim._fig`` after rendering so Jupyter does not
+            also display a duplicate static frame below the GIF.
+
+    Returns:
+        ``IPython.display.Image(data=gif_bytes, format='gif')`` when IPython is available, or the
+        raw ``bytes`` of the GIF otherwise.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.animation import PillowWriter
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        gif_path = Path(tmpdir) / 'animation.gif'
+        anim.save(str(gif_path), writer=PillowWriter(fps=fps), dpi=dpi)
+        gif_bytes = gif_path.read_bytes()
+
+    if close_figure and getattr(anim, '_fig', None) is not None:
+        plt.close(anim._fig)
+
+    try:
+        from IPython.display import Image
+        return Image(data=gif_bytes, format='gif')
+    except ImportError:
+        return gif_bytes
