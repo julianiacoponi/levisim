@@ -116,6 +116,7 @@ __all__ = [
     'save_variable_to_pickle',
     'second',
     'set_console_level',
+    'set_plt_rcParams_to_dark_style',
     'set_plt_rcParams_to_xmgrace_style',
     'shot_noise',
     'T_lab',

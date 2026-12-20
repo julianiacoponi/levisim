@@ -145,3 +145,28 @@ def test_xmgrace_style_falls_back_from_arial_without_findfont_warnings(caplog):
         assert not [r for r in caplog.records if 'findfont' in r.getMessage()]
     finally:
         plt.style.use('default')
+
+
+def test_dark_style_keeps_the_xmgrace_fonts_and_ticks_on_a_dark_background():
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import to_hex
+
+    from levisim.core.plotting import (DARK_BACKGROUND, DARK_CMAP_NAME, DARK_LINE_COLOURS, set_plt_rcParams_to_dark_style,
+                                       set_plt_rcParams_to_xmgrace_style)
+    try:
+        set_plt_rcParams_to_dark_style()
+        set_plt_rcParams_to_dark_style()    # registering the colour map twice is harmless
+        rc = plt.rcParams
+        assert rc['font.sans-serif'][0] == 'Arial' and rc['xtick.direction'] == 'in' and rc['mathtext.fontset'] == 'cm'
+        assert to_hex(rc['axes.facecolor']) == DARK_BACKGROUND == to_hex(rc['savefig.facecolor'])
+        assert [to_hex(c) for c in rc['axes.prop_cycle'].by_key()['color']] == DARK_LINE_COLOURS
+        assert rc['image.cmap'] == DARK_CMAP_NAME
+        cmap = matplotlib.colormaps[DARK_CMAP_NAME]
+        assert to_hex(cmap(0.0)) == '#0b1220' and to_hex(cmap(1.0)) == '#ffe3d9'
+        assert DARK_CMAP_NAME + '_r' in matplotlib.colormaps
+        set_plt_rcParams_to_xmgrace_style()
+        assert to_hex(plt.rcParams['axes.facecolor']) == '#ffffff' and plt.rcParams['image.cmap'] == 'viridis'
+    finally:
+        plt.style.use('default')

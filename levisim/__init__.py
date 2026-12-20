@@ -223,6 +223,7 @@ _BACKCOMPAT_EXPORTS: dict[str, tuple[str, str]] = {
     'save_variable_to_pickle': ('levisim.core.utils', 'save_variable_to_pickle'),
     'load_variable_from_pickle': ('levisim.core.utils', 'load_variable_from_pickle'),
     'set_plt_rcParams_to_xmgrace_style': ('levisim.core.plotting', 'set_plt_rcParams_to_xmgrace_style'),
+    'set_plt_rcParams_to_dark_style': ('levisim.core.plotting', 'set_plt_rcParams_to_dark_style'),
     'get_latex_doc_lims': ('levisim.core.plotting', 'get_latex_doc_lims'),
     'LATEX_FIG_WIDTH': ('levisim.core.plotting', 'LATEX_FIG_WIDTH'),
     # Kick helpers

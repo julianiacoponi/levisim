@@ -11,17 +11,17 @@
   <a href="https://pypi.org/project/levisim/"><img src="https://img.shields.io/pypi/pyversions/levisim" alt="Python"></a>
   <a href="https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml"><img src="https://github.com/julianiacoponi/levisim/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
   <a href="https://julianiacoponi.github.io/levisim/"><img src="https://github.com/julianiacoponi/levisim/actions/workflows/docs.yml/badge.svg" alt="docs"></a>
-  <a href="https://julianiacoponi.github.io/levisim/labs/"><img src="https://img.shields.io/badge/3D_Web_Labs-6_interactive_benches-d94f3d" alt="Interactive 3D Labs"></a>
-  <a href="https://julianiacoponi.github.io/levisim/ga/index.html"><img src="https://img.shields.io/badge/g%E2%88%A7a-11_geometric--algebra_scenes-e8862c" alt="g∧a: 11 geometric-algebra scenes"></a>
+  <a href="https://julianiacoponi.github.io/levisim/labs/"><img src="https://img.shields.io/badge/3D_web_labs-open_in_browser-d94f3d" alt="Interactive 3D web labs"></a>
+  <a href="https://julianiacoponi.github.io/levisim/ga/index.html"><img src="https://img.shields.io/badge/geometric_algebra-interactive_scenes-e8862c" alt="Geometric algebra: interactive scenes"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-GPL--3.0--or--later-blue" alt="licence: GPL v3+"></a>
 </p>
 
 <p align="center">
-  <strong><a href="https://julianiacoponi.github.io/levisim/labs/">Launch the 6 Interactive 3D Web Labs &rarr;</a></strong>
+  <strong><a href="https://julianiacoponi.github.io/levisim/labs/">Launch the Interactive 3D Web Labs &rarr;</a></strong>
   &nbsp;&middot;&nbsp;
   <a href="https://julianiacoponi.github.io/levisim/">Documentation &amp; API</a>
   &nbsp;&middot;&nbsp;
-  <a href="https://julianiacoponi.github.io/levisim/ga/index.html">Launch the 11 g∧a Scenes &rarr;</a>
+  <a href="https://julianiacoponi.github.io/levisim/ga/index.html">Geometric Algebra Scenes &rarr;</a>
   &nbsp;&middot;&nbsp;
   <a href="https://julianiacoponi.github.io/levisim/notebooks.html">Notebook Gallery</a>
 </p>
@@ -34,6 +34,27 @@
 
 It began as the code behind three papers in **levitated cavity optomechanics**, and those systems remain its core: the two transverse modes of a nanoparticle that a coherent-scattering cavity rotates and couples ([PRR **5**, 013013](https://doi.org/10.1103/PhysRevResearch.5.013013)); a tweezer-trapped particle whose $x$-$y$ cross-spectra reveal the direction of a noise bath ([PRR **6**, 013129](https://doi.org/10.1103/PhysRevResearch.6.013129)); and arrays of nanoparticles in one cavity mode, with their collective bright mode and comb of dark modes ([PRR **8**, 033286](https://doi.org/10.1103/wrd3-t5cf)). See [Origin papers & notebooks](#origin-papers--notebooks).
 
+## Design philosophy
+
+levisim is for **play, learning and research**, in that order of arrival: a newcomer should be able to move a slider and see a spectrum change, and an expert should be able to trust the same code for a paper. Its design rests on one ground and six principles, none ranked above another. They are what the code is held to: some are fully in place today, and the rest set the direction of the 1.x releases.
+
+<p align="center">
+  <img src="docs/_static/brand/philosophy_light.png" width="92%" alt="The levisim design philosophy drawn as an optical cavity. Physics, meaning invariants and exact cases, is the optical table. Verification is one mirror: independent routes, explicit assumptions, guided by peer-reviewed literature. Engineering is the other: fast core, smart warnings, objects build systems and functions analyse them. The light between the mirrors holds the words Play, learn, research, and Take control at any layer.">
+</p>
+
+**The ground is physics.** The order of trust is: invariants (such as detailed balance, the uncertainty relation and symmetry under relabelling the particles), then the cases that can be solved exactly, then agreement between independent routes, then papers.
+
+| | Principle | In practice |
+|---|---|---|
+| **Verification** | More than one independent route, where possible | A quantity worth computing is computed twice by methods that share as little as possible: seven quantum-linear-theory methods agree to `< 3e-13`, and analytic spectra are checked against stochastic simulation. |
+| | Model assumptions are explicit | Which baths and which approximations a result includes should be readable from the objects that produced it, with a warning when something left out would matter. levisim advises; it never switches a model for you. |
+| | Guided by peer-reviewed literature | Papers set the defaults and the notation, and their figures are reproduced in notebooks. They are guides, not the source of truth: a disagreement with a paper is investigated, not tuned away. |
+| **Engineering** | A fast core with fast defaults | The default call is the quick one. Compiled Numba and Fortran backends are optional and give the same numbers. |
+| | Smart warnings | A warning says what is wrong, why it matters and what to do, and belongs to a class (`LevisimWarning`) that can be silenced or turned into an error. |
+| | Objects build systems, functions analyse them | Particles, traps, fields and cavities describe an experiment; spectra, covariances and stability are computed from that description. |
+
+**Take control at any layer.** A calculation can be entered at any depth, from a described apparatus, down through trap frequencies and couplings given directly as numbers, to the drift and noise matrices themselves. **The code reads like the mathematics it implements**, with `ω`, `Γ`, `κ` and `Δ` in the source as on the page.
+
 ## Capabilities at a glance
 
 | Domain | Highlights |
@@ -44,7 +65,7 @@ It began as the code behind three papers in **levitated cavity optomechanics**, 
 | **Pairwise interactions** | `OpticalBinding` (free-space dyadic Green's tensor, reciprocal & non-reciprocal), `Coulomb`, `NewtonianGravity`, `Casimir`, correlated `brownian_bath`, and `decoherence_budget`. |
 | **Quantum states & two-tone entanglement** | Van Loan / Lyapunov covariance, exact multi-tone Floquet drives (`multitone`, `two_tone`, `two_tone_traps`), quadrature squeezing, filtered propagating `output_modes`, and PPT log-negativity (`gaussian_states`). |
 | **Stochastic, nonlinear & compiled backends** | `FreeSpaceSimulation`, exact linear & split-step nonlinear `CavitySimulation`, `MultiParticleFreeSpaceSimulation`, and `SpectralDensityEstimate`, accelerated by **Numba JIT** (`levisim[fast]`, ~100× speedup) and an optional **Fortran 2008** C-ABI engine. |
-| **Web labs, notebooks & reproductions** | **6 Three.js 3D web labs** in the browser (or locally with `levisim-web`), tutorial and showcase notebooks with animated spectra, and **published paper reproductions**. |
+| **Web labs, notebooks & reproductions** | **Three.js 3D web labs** in the browser (or locally with `levisim-web`), tutorial and showcase notebooks with animated spectra, and **published paper reproductions**. |
 
 ## Quickstart
 
@@ -95,7 +116,9 @@ See [Getting started](https://julianiacoponi.github.io/levisim/getting_started.h
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="levisim/web/static/brand/levilabs_logo_dark.svg"><img src="levisim/web/static/brand/levilabs_logo_light.svg" height="34" alt="levilabs" align="top"></picture> Interactive 3D web labs
 
-Explore all six Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them locally, with the Python library computing behind them, `pip install "levisim[labs]"` and launch `levisim-web`:
+Explore the Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them locally, with the Python library computing behind them, `pip install "levisim[labs]"` and launch `levisim-web`:
+
+[![The six levilabs: coherent-scattering cavity, free-space tweezer, two-tone entanglement, Paul trap, magnetic trap and dark-focus tweezer, each with its robot guide](docs/_static/brand/levilabs_banner.png)](https://julianiacoponi.github.io/levisim/labs/)
 
 | Lab | Live Browser Link | Models & Presets | Local CLI |
 |---|---|---|---|

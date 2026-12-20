@@ -196,7 +196,7 @@ def test_landing_page_counts_six_labs():
     """The hero and the description count the labs there are, and the grid fills whole rows of three"""
     page = _page()
     assert len(_cards(page)) == len(LABS) == 6
-    assert 'six different ways' in page and 'content="Six interactive 3D laboratories' in page
+    assert 'six different ways' in page and 'content="Interactive 3D laboratories' in page
     assert not re.search(r'\b[Ff]ive\b', page)
     assert 'grid-template-columns: repeat(auto-fill, minmax(330px, 1fr))' in page and 'max-width: 1180px' in page
     # the labs' own logo (levilabs, in the spectrum of the six labs) and its favicons

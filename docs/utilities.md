@@ -15,6 +15,12 @@ fig, ax = plt.subplots(figsize=(LATEX_FIG_WIDTH, 3.2))
 ax.margins(x=0)
 ```
 
+For a dark editor or notebook theme, `set_plt_rcParams_to_dark_style()` keeps the same fonts,
+ticks and sizes on the web labs' dark background. Lines cycle through the colours of the labs' six
+robots (`DARK_LINE_COLOURS`), and images default to the `levisim_cavity` colour map, which runs
+from the background through cerulean and violet to vermilion (`'levisim_cavity_r'` reverses it).
+`set_plt_rcParams_to_xmgrace_style()` switches back.
+
 {mod}`levisim.core.colours` exports named hex strings (`blue`, `orange`, `green`, `red`,
 `light_purple`, `brown`, `pink`, `grey`, `dark_yellow`, `light_blue`, `purple`) plus
 `distinct_16_colours_list` and `colours_50` for multi-particle mode combs.
