@@ -116,7 +116,7 @@ See [Getting started](https://julianiacoponi.github.io/levisim/getting_started.h
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="levisim/web/static/brand/levilabs_logo_dark.svg"><img src="levisim/web/static/brand/levilabs_logo_light.svg" height="34" alt="levilabs" align="top"></picture> Interactive 3D web labs
 
-Explore all six Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them locally, with the Python library computing behind them, `pip install "levisim[labs]"` and launch `levisim-web`:
+Explore the Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them locally, with the Python library computing behind them, `pip install "levisim[labs]"` and launch `levisim-web`:
 
 [![The six levilabs: coherent-scattering cavity, free-space tweezer, two-tone entanglement, Paul trap, magnetic trap and dark-focus tweezer, each with its robot guide](docs/_static/brand/levilabs_banner.png)](https://julianiacoponi.github.io/levisim/labs/)
 
