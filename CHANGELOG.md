@@ -42,6 +42,11 @@ platform for levitated optomechanics.
   one-shot PSDs and CSD of every block of two traces), `force_matrix_fit` (the in-plane force
   matrix of a directional bath from co-, quadrature or combined spectra, after Gosling et al.,
   PRR 6, 013129, 2024) and `principal_axis`.
+- **Directional forces from measured spectra (`levisim.analysis.measured_spectra`):** loaders for
+  spectra stored as text, a `MeasuredSpectra` container (`band`, `interpolated`), `fit_lorentzian_psd`,
+  `force_matrix_in_thermal_units` and `rank_one_cross_scale` (the calibration of a cross channel in an
+  arbitrary unit, assuming one directed force on isotropic thermal noise); see
+  `docs/guide/measured_spectra.md`.
 - **Structured dark-focus trapping (`DarkFocusTweezer`):** optical bottle-beam potential, quartic
   anharmonic well analysis, non-Gaussian Boltzmann PDFs, and excess kurtosis.
 - **Modern Fortran 2008 C-ABI engine (`fortran/`):** double-precision multi-particle cavity QLT and

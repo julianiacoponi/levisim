@@ -69,6 +69,7 @@ showcase
 guide/cavity_spectra
 guide/cavity_simulations
 guide/stochastic_simulations
+guide/measured_spectra
 guide/paul_traps
 guide/magnetic_levitation
 guide/dark_focus
