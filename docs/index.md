@@ -60,6 +60,7 @@ hybridised normal modes, and each motion's displacement spectrum below.
 getting_started
 interactive_labs
 showcase
+philosophy
 ```
 
 ```{toctree}

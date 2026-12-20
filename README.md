@@ -38,6 +38,10 @@ It began as the code behind three papers in **levitated cavity optomechanics**, 
 
 levisim is for **play, learning and research**, in that order of arrival: a newcomer should be able to move a slider and see a spectrum change, and an expert should be able to trust the same code for a paper. Its design rests on one ground and six principles, none ranked above another. They are what the code is held to: some are fully in place today, and the rest set the direction of the 1.x releases.
 
+<p align="center">
+  <img src="docs/_static/brand/philosophy_light.png" width="92%" alt="The levisim design philosophy drawn as an optical cavity. Physics, meaning invariants and exact cases, is the optical table. Verification is one mirror: independent routes, explicit assumptions, guided by peer-reviewed literature. Engineering is the other: fast core, smart warnings, objects build systems and functions analyse them. The light between the mirrors holds the words Play, learn, research, and Take control at any layer.">
+</p>
+
 **The ground is physics.** The order of trust is: invariants (such as detailed balance, the uncertainty relation and symmetry under relabelling the particles), then the cases that can be solved exactly, then agreement between independent routes, then papers.
 
 | | Principle | In practice |
@@ -113,6 +117,8 @@ See [Getting started](https://julianiacoponi.github.io/levisim/getting_started.h
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="levisim/web/static/brand/levilabs_logo_dark.svg"><img src="levisim/web/static/brand/levilabs_logo_light.svg" height="34" alt="levilabs" align="top"></picture> Interactive 3D web labs
 
 Explore all six Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them locally, with the Python library computing behind them, `pip install "levisim[labs]"` and launch `levisim-web`:
+
+[![The six levilabs: coherent-scattering cavity, free-space tweezer, two-tone entanglement, Paul trap, magnetic trap and dark-focus tweezer, each with its robot guide](docs/_static/brand/levilabs_banner.png)](https://julianiacoponi.github.io/levisim/labs/)
 
 | Lab | Live Browser Link | Models & Presets | Local CLI |
 |---|---|---|---|
