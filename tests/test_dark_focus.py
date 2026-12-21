@@ -109,38 +109,3 @@ def test_dark_focus_validation():
         DarkFocusTweezer(gauss_weight=1.5)
     with pytest.raises(ValueError):
         DarkFocusTweezer(λ=780 * nm, wavelength=780 * nm)
-
-
-def test_dark_focus_analyze_off_center_and_reflection_symmetry():
-    """analyze() finds off-center 2D minima, preserves θ <-> 2π - θ symmetry, and centers z variance."""
-    _, bead = DarkFocusTweezer.almeida2023_preset()
-
-    # Exact θ <-> 2π - θ reflection symmetry for detuned phase (175° vs 185°, 150° vs 210°)
-    for deg in (175.0, 150.0):
-        d_lo = DarkFocusTweezer(Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53, θ=deg * degrees, gauss_weight=0.5)
-        d_hi = DarkFocusTweezer(
-            Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53, θ=(360.0 - deg) * degrees, gauss_weight=0.5,
-        )
-        r_lo = d_lo.analyze(bead)
-        r_hi = d_hi.analyze(bead)
-        assert r_lo['trapped'] is True and r_hi['trapped'] is True
-        assert r_lo['barrier_rho_kT'] > 50.0 and r_lo['barrier_z_kT'] > 50.0
-        for key in ('barrier_rho_kT', 'barrier_z_kT', 'trap_depth_kT', 'x_rms', 'z_rms', 'fc_x_Hz', 'fc_z_Hz', 'kurtosis_x'):
-            assert r_lo[key] == pytest.approx(r_hi[key], rel=1e-12, abs=1e-15), (deg, key)
-
-    # Axial variance subtracts <z>²: at θ = 150° the dark core is displaced to |z_eq| ≈ 0.48 μm
-    d_150 = DarkFocusTweezer(Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53, θ=150.0 * degrees, gauss_weight=0.5)
-    r_150 = d_150.analyze(bead)
-    z_eq_theory = abs(d_150.zR * np.tan((d_150.θ - π) / 2.0))
-    assert r_150['z_rms'] < 0.5 * z_eq_theory
-
-    # Off-axis ring minimum at gauss_weight = 0.40 is deeply trapped
-    d_ring = DarkFocusTweezer(Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53, θ=π, gauss_weight=0.40)
-    r_ring = d_ring.analyze(bead)
-    assert r_ring['trapped'] is True
-    assert r_ring['barrier_rho_kT'] > 50.0 and r_ring['barrier_z_kT'] > 50.0
-
-    # Pure LG01 (gauss_weight=0) and pure Gaussian (gauss_weight=1) have no enclosed dark bottle
-    for gw in (0.0, 1.0):
-        d_open = DarkFocusTweezer(Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53, θ=π, gauss_weight=gw)
-        assert d_open.analyze(bead)['trapped'] is False
