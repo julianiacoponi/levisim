@@ -200,6 +200,8 @@ function renderPerTweezerControls() {
 }
 
 let pendingPythonTimer = null;
+let fetchSeq = 0;
+let fetchAbort = null;
 let sceneApp = null;
 let workspace = null;
 
@@ -253,9 +255,11 @@ function buildPanels(spectra) {
     if (labels.length) panels[`motional_${axis}`] = motional(labels, `MOTIONAL SPECTRA · ${axis} axes (zero-point units)`);
   }
 
-  if (spectra.S_x1y1_re) {
+  if (spectra.S_x1y1_re && posLabels.includes('x1') && posLabels.includes('y1')) {
     panels.cross = {
-      title: `CROSS-SPECTRUM Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.247π)`,
+      title: p.mode === 'comb'
+        ? 'CROSS-SPECTRUM Re S_x1y1(ω) (comb mode)'
+        : `CROSS-SPECTRUM Re S_x1y1(ω) at Φ = ${p.phi_sw_pi.toFixed(3)}π (cancels near 0.247π)`,
       xLabel: 'ω / 2π (kHz)',
       yLabel: 'Re S_x1y1 (q²/Hz)',
       hoverUnit: 'kHz',
@@ -274,9 +278,9 @@ function buildPanels(spectra) {
     const stable = eigs.filter(e => !(e.re > 1e-4));
     const unstable = eigs.filter(e => e.re > 1e-4);
     const span = Math.max(1, ...eigs.map(e => Math.abs(e.re)));
-    const series = [{ xs: stable.map(e => e.re), ys: stable.map(e => Math.abs(e.im)), label: 'damped modes', color: '#34d399', dots: true }];
+    const series = [{ xs: stable.map(e => e.re), ys: stable.map(e => Math.abs(e.im)), label: 'damped modes', colorIndex: 2, dots: true }];
     if (unstable.length) {
-      series.push({ xs: unstable.map(e => e.re), ys: unstable.map(e => Math.abs(e.im)), label: 'growing modes', color: '#ef4444', dots: true, markerSize: 5.6 });
+      series.push({ xs: unstable.map(e => e.re), ys: unstable.map(e => Math.abs(e.im)), label: 'growing modes', color: '#ef4444', colorLight: '#dc2626', dots: true, markerSize: 5.6 });
     }
     panels.eigen = {
       title: 'DRIFT EIGENVALUES λ · mechanical modes',
@@ -366,6 +370,8 @@ function syncSlidersFromState() {
   set('sl-ntrap', p.num_traps, 'val-ntrap', `${p.num_traps} bead${p.num_traps > 1 ? 's' : ''}`);
   set('sl-power', p.power_mW, 'val-power', `${p.power_mW.toFixed(0)} mW`);
   set('sl-logp', Math.log10(p.pressure_mbar), 'val-logp', `${p.pressure_mbar.toExponential(1)} mbar`);
+  const axN = p.axes_per_trap || 2;
+  set('sel-axes', String(axN), 'val-axes', axN === 1 ? '1D (x)' : (axN === 3 ? '3D (x, y, z)' : '2D (x, y)'));
   document.getElementById('chk-recoil').checked = Boolean(p.photon_recoil);
   document.getElementById('chk-mode-vec').checked = Boolean(sceneApp ? sceneApp.showModeVectors : true);
 }
@@ -376,18 +382,24 @@ function recomputeAndRender() {
   renderMonitor(spectra);
   updateTelemetryDOM(spectra.telemetry);
 
+  clearTimeout(pendingPythonTimer);
+  if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
+  const mySeq = ++fetchSeq;
   if (state.backendAvailable && state.usePythonBackend) {
-    clearTimeout(pendingPythonTimer);
     pendingPythonTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      fetchAbort = controller;
       try {
         const res = await fetch('/api/cavity/spectra', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state.params),
+          signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok || mySeq !== fetchSeq) return;
         const pySpectra = await res.json();
-        renderMonitor(pySpectra);
+        if (mySeq !== fetchSeq) return;
+        renderMonitor(pySpectra, { skipSpectrogramPush: true });
         updateTelemetryDOM(pySpectra.telemetry);
       } catch (_) {
         // Stay gracefully on JS engine

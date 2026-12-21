@@ -47,6 +47,8 @@ const state = {
 let sceneApp = null;
 let workspace = null;
 let pendingPythonTimer = null;
+let fetchSeq = 0;
+let fetchAbort = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -181,16 +183,22 @@ function recomputeAndRender() {
   renderMonitor(spectra);
   updateTelemetryDOM(spectra.telemetry);
 
+  clearTimeout(pendingPythonTimer);
+  if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
+  const mySeq = ++fetchSeq;
   if (state.backendAvailable) {
-    clearTimeout(pendingPythonTimer);
     pendingPythonTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      fetchAbort = controller;
       try {
         const res = await fetch('/api/paul/spectra', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state.params),
+          signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok || mySeq !== fetchSeq) return;
         const py = await res.json();
+        if (mySeq !== fetchSeq) return;
         py.boundaries = spectra.boundaries;
         renderMonitor(py, { skipSpectrogramPush: true });
         updateTelemetryDOM(py.telemetry);

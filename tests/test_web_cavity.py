@@ -410,3 +410,16 @@ def test_cavity_api_rejects_null_in_numeric_lists_with_400():
     ):
         status, _, body, _ = dispatch_request('POST', '/api/cavity/spectra', json.dumps(payload).encode('utf-8'))
         assert status == 400, (payload, status, body)
+
+
+def test_cavity_app_1d_cross_guard_axes_sync_and_light_eigen_palette():
+    """Regression coverage for B-14 and B-16 in coherent_scattering_cavity/app.js."""
+    src = (STATIC_DIR / 'coherent_scattering_cavity' / 'app.js').read_text(encoding='utf-8')
+    # B-16: only plot cross-spectrum when both x1 and y1 exist, and sync #val-axes in syncSlidersFromState
+    assert "posLabels.includes('x1') && posLabels.includes('y1')" in src
+    assert "set('sel-axes'" in src and "'val-axes'" in src
+    # B-14: eigen damped modes use theme colorIndex: 2 instead of hardcoded low-contrast #34d399
+    assert "color: '#34d399'" not in src
+    assert "label: 'damped modes', colorIndex: 2" in src
+    assert "colorLight: '#dc2626'" in src
+

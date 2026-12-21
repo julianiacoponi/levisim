@@ -46,6 +46,8 @@ const state = {
 let sceneApp = null;
 let workspace = null;
 let pendingPythonTimer = null;
+let fetchSeq = 0;
+let fetchAbort = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -53,7 +55,10 @@ function buildPanels(res) {
   const tel = res.telemetry;
   const sw = res.sweep;
   const p = state.params;
-  const refs = [{ x: Math.min(0.94, p.ratio), label: `G_+/G_− = ${p.ratio.toFixed(2)}` }];
+  const refs = [{ x: p.ratio, label: `G_+/G_− = ${p.ratio.toFixed(2)}` }];
+  const extraX = p.ratio > 0.94
+    ? { xMax: Math.max(1.05, p.ratio + 0.04), shadeX: { from: 1.0, label: 'G_+/G_− ≥ 1: unstable' } }
+    : {};
   return {
     en: {
       title: `LOGARITHMIC NEGATIVITY E_N(G_+/G_−) · quantum cooperativity C = ${tel.cooperativity.toFixed(2)}`,
@@ -64,6 +69,7 @@ function buildPanels(res) {
       yMax: 0.4,
       xs: sw.ratios,
       refs,
+      ...extraX,
       series: [
         { ys: sw.E_N_rwa, label: 'RWA Lyapunov E_N', colorIndex: 2, fill: true },
         { ys: sw.E_N_analytic, label: 'analytic ideal E_N', colorIndex: 0, dashed: true },
@@ -78,6 +84,7 @@ function buildPanels(res) {
       yMax: 2.2,
       xs: sw.ratios,
       refs,
+      ...extraX,
       floorValue: 1.0,
       series: [
         { ys: sw.nu_rwa, label: 'RWA ν̃−', colorIndex: 1 },
@@ -95,14 +102,18 @@ function buildBase(res) {
     : (tel.is_entangled
       ? (res.engine === 'python-levisim' ? `ENTANGLED (E_N=${tel.E_N.toFixed(2)}) · PY` : `ENTANGLED (E_N=${tel.E_N.toFixed(2)})`)
       : 'SEPARABLE (E_N = 0)');
+  const nuStr = tel.stable ? tel.nu_tilde.toFixed(3) : '∞';
+  const nxStr = tel.stable ? tel.nx.toFixed(2) : '∞';
+  const nyStr = tel.stable ? tel.ny.toFixed(2) : '∞';
+  const duanStr = tel.stable ? tel.duan_ratio.toFixed(2) : '∞';
   return {
     title: 'LEVISIM · TWO-TONE COHERENT-SCATTERING ENTANGLEMENT (RWA)',
     spectrogramResetKey: `${p.balanced ? 1 : 0}`,
     statusText: statusTxt,
     statusColor: !tel.stable ? '#ef4444' : (tel.is_entangled ? '#c084fc' : '#fb923c'),
     footer:
-      `E_N=${tel.E_N.toFixed(3)}  ν̃−=${tel.nu_tilde.toFixed(3)}  |  ` +
-      `n_x=${tel.nx.toFixed(2)}  n_y=${tel.ny.toFixed(2)}  C=${tel.cooperativity.toFixed(2)}  Duan=${tel.duan_ratio.toFixed(2)}`,
+      `E_N=${tel.E_N.toFixed(3)}  ν̃−=${nuStr}  |  ` +
+      `n_x=${nxStr}  n_y=${nyStr}  C=${tel.cooperativity.toFixed(2)}  Duan=${duanStr}`,
   };
 }
 
@@ -150,16 +161,22 @@ function recomputeAndRender() {
   renderMonitor(res);
   updateTelemetryDOM(res.telemetry);
 
+  clearTimeout(pendingPythonTimer);
+  if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
+  const mySeq = ++fetchSeq;
   if (state.backendAvailable) {
-    clearTimeout(pendingPythonTimer);
     pendingPythonTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      fetchAbort = controller;
       try {
         const resp = await fetch('/api/two_tone/state', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state.params),
+          signal: controller.signal,
         });
-        if (!resp.ok) return;
+        if (!resp.ok || mySeq !== fetchSeq) return;
         const py = await resp.json();
+        if (mySeq !== fetchSeq) return;
         renderMonitor(py, { skipSpectrogramPush: true });
         updateTelemetryDOM(py.telemetry);
       } catch (_) {}

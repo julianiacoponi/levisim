@@ -4,8 +4,35 @@
 import { dockPanel, el, fmt, onUpdate, telemetry } from './core.js';
 
 const PIN_COLOURS = ['#94a3b8', '#d97706', '#a855f7'];
+const PIN_COLOURS_LIGHT = ['#475569', '#b45309', '#7e22ce'];
 const LETTERS = ['A', 'B', 'C'];
 const MAX_ROWS = 14;
+
+const X_UNIT_SCALES = {
+  nm: 1e-9, 'μm': 1e-6, um: 1e-6, mm: 1e-3, m: 1,
+  Hz: 1, kHz: 1e3, MHz: 1e6,
+  ms: 1e-3, s: 1,
+};
+const X_UNIT_GROUPS = {
+  nm: 'len', 'μm': 'len', um: 'len', mm: 'len', m: 'len',
+  Hz: 'freq', kHz: 'freq', MHz: 'freq',
+  ms: 'time', s: 'time',
+};
+
+function extractXUnit(panel) {
+  if (panel.hoverUnit && X_UNIT_SCALES[panel.hoverUnit]) return panel.hoverUnit;
+  const m = String(panel.xLabel || '').match(/\(([^)]+)\)\s*$/);
+  if (m && X_UNIT_SCALES[m[1].trim()]) return m[1].trim();
+  return '';
+}
+
+function xConversionFactor(fromPanel, toPanel) {
+  const uFrom = extractXUnit(fromPanel);
+  const uTo = extractXUnit(toPanel);
+  if (!uFrom || !uTo || uFrom === uTo) return 1;
+  if (X_UNIT_GROUPS[uFrom] !== X_UNIT_GROUPS[uTo]) return null;
+  return X_UNIT_SCALES[uFrom] / X_UNIT_SCALES[uTo];
+}
 
 function flatten(tel) {
   const out = {};
@@ -27,6 +54,10 @@ function copyPanels(panels) {
   for (const [id, panel] of Object.entries(panels || {})) {
     out[id] = {
       xs: panel.xs ? Array.from(panel.xs) : null,
+      xLabel: panel.xLabel || '',
+      yLabel: panel.yLabel || '',
+      hoverUnit: panel.hoverUnit || '',
+      logY: Boolean(panel.logY),
       series: (panel.series || []).filter(s => s.ys && !s.dots && !s.ghost).map(s => ({
         label: s.label, ys: Array.from(s.ys), xs: s.xs ? Array.from(s.xs) : null,
       })),
@@ -58,10 +89,17 @@ export function attach(lab) {
       for (const pin of pins) {
         const kept = pin.panels[id];
         if (!kept) continue;
+        if (Boolean(kept.logY) !== Boolean(panel.logY)) continue;
+        if (kept.yLabel && panel.yLabel && kept.yLabel !== panel.yLabel) continue;
+        const xFactor = xConversionFactor(kept, panel);
+        if (xFactor === null) continue;
         for (const s of kept.series) {
+          const baseXs = s.xs || kept.xs || panel.xs;
+          const xs = (xFactor !== 1 && baseXs) ? baseXs.map(v => v * xFactor) : baseXs;
           ghosts.push({
-            ys: s.ys, xs: s.xs || kept.xs || panel.xs, label: `${pin.letter} · ${s.label}`,
-            color: pin.colour, dashed: true, lineWidth: 1.6, ghost: true,
+            ys: s.ys, xs, label: `${pin.letter} · ${s.label}`,
+            key: `__ghost__${pin.letter}::${s.label}`,
+            color: pin.colour, colorLight: pin.colourLight, dashed: true, lineWidth: 1.6, ghost: true,
           });
         }
       }
@@ -84,7 +122,13 @@ export function attach(lab) {
       const remove = el('button', 'ux-fold', '×');
       remove.type = 'button';
       remove.title = 'Remove this pin';
-      remove.addEventListener('click', () => { pins.splice(pins.indexOf(pin), 1); refresh(true); });
+      remove.addEventListener('click', () => {
+        pins.splice(pins.indexOf(pin), 1);
+        if (lab.workspace && lab.workspace.clearHiddenKeys) {
+          lab.workspace.clearHiddenKeys(k => k.startsWith(`__ghost__${pin.letter}::`));
+        }
+        refresh(true);
+      });
       line.append(swatch, el('span', 'ux-pin-name', `${pin.letter} · ${pin.name}`), remove);
       pinList.appendChild(line);
     }
@@ -137,9 +181,11 @@ export function attach(lab) {
   function pin() {
     if (pins.length >= LETTERS.length) return null;
     const letter = LETTERS.find(l => !pins.some(p => p.letter === l));
+    const idx = LETTERS.indexOf(letter);
     const entry = {
       letter,
-      colour: PIN_COLOURS[LETTERS.indexOf(letter)],
+      colour: PIN_COLOURS[idx],
+      colourLight: PIN_COLOURS_LIGHT[idx],
       name: presetName(),
       panels: copyPanels(lab.workspace.rawPanels),
       tel: flatten(telemetry(lab)),
@@ -150,7 +196,13 @@ export function attach(lab) {
   }
 
   pinBtn.addEventListener('click', pin);
-  clearBtn.addEventListener('click', () => { pins.length = 0; refresh(true); });
+  clearBtn.addEventListener('click', () => {
+    pins.length = 0;
+    if (lab.workspace && lab.workspace.clearHiddenKeys) {
+      lab.workspace.clearHiddenKeys(k => k.startsWith('__ghost__'));
+    }
+    refresh(true);
+  });
   onUpdate(lab, renderTable);
   refresh(false);
   return { root, pins, pin, refresh, table };
