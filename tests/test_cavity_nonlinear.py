@@ -516,3 +516,73 @@ def test_store_state_false_instantaneous_position_matches_store_state_true(off_n
     assert sim_full.states is not None
     np.testing.assert_array_equal(sim_slim.records['z1'], sim_full.records['z1'])
     np.testing.assert_array_equal(sim_slim.records['homodyne'], sim_full.records['homodyne'])
+
+
+def test_nonlinear_cavity_respects_tweezer_phase_sign_convention():
+    """NonlinearCavityModel applies MultiTrap.tweezer_phase_sign_convention to trap.tweezer.φ."""
+    from levisim.core.constants import π
+    from levisim.core.units import kHz
+    from levisim.physics.tweezer import Tweezer
+
+    mt = MultiTrap(
+        num_traps=2,
+        beads=[Bead(Φ=π / 4), Bead(Φ=π / 3)],
+        tweezers=[Tweezer(φ=0.3, θ=π / 2), Tweezer(φ=-0.7, θ=π / 2)],
+        cavity_kwargs={'Δ': -200 * kHz, 'κ': 200 * kHz},
+        gas_kwargs={'P': 1e-2 * mbar},
+        Cartesian_axes_per_trap=3,
+        tweezer_phase_sign_convention=-1,
+        ω_range=np.array([100 * kHz]),
+    )
+    mt_equiv = MultiTrap(
+        num_traps=2,
+        beads=[Bead(Φ=π / 4), Bead(Φ=π / 3)],
+        tweezers=[Tweezer(φ=-0.3, θ=π / 2), Tweezer(φ=0.7, θ=π / 2)],
+        cavity_kwargs={'Δ': -200 * kHz, 'κ': 200 * kHz},
+        gas_kwargs={'P': 1e-2 * mbar},
+        Cartesian_axes_per_trap=3,
+        tweezer_phase_sign_convention=+1,
+        ω_range=np.array([100 * kHz]),
+    )
+    nl = NonlinearCavityModel(mt, damping='symmetric')
+    nl_equiv = NonlinearCavityModel(mt_equiv, damping='symmetric')
+    u_mt = np.zeros(nl.n)
+    u_mt[0] = mt.cavity.A0
+    u_mt[1] = mt.cavity.P0
+    J_nl = nl.L0 + nl.term_jacobian(u_mt, nl.terms, secular=True)
+    J_mt = QuadratureSystem.from_multitrap(mt).A
+    np.testing.assert_allclose(J_nl, J_mt, rtol=1e-6, atol=1e-6 * np.abs(J_mt).max())
+    # sign=-1 with φ=[0.3, -0.7] must be identical to sign=+1 with φ=[-0.3, +0.7]
+    np.testing.assert_allclose(nl.u_eq, nl_equiv.u_eq, rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(nl.jacobian, nl_equiv.jacobian, rtol=1e-12, atol=1e-12)
+
+
+def test_nonlinear_cavity_inherits_multitrap_interactions():
+    """CavitySimulation(model='nonlinear') and NonlinearCavityModel inherit mtrap.interactions by default."""
+    from levisim.core.constants import π
+    from levisim.core.units import kHz, μm
+    from levisim.physics.interactions import Coulomb
+
+    mt = MultiTrap(
+        num_traps=2,
+        beads=[Bead(Φ=π / 2, charge=20), Bead(Φ=π / 2, charge=-20)],
+        trap_positions=[(0, 0, 0), (0, 2 * μm, 0)],
+        interactions=[Coulomb()],
+        cavity_kwargs={'Δ': -200 * kHz, 'κ': 200 * kHz},
+        gas_kwargs={'P': 1e-1 * mbar},
+        Cartesian_axes_per_trap=3,
+        ω_range=np.array([100 * kHz]),
+    )
+    sim_default = mt.simulate(model='nonlinear', num_samples=10, Δt=0.1 * μs, seed=1, initial_state='zero')
+    sim_explicit = mt.simulate(
+        model='nonlinear', interactions=mt.interactions, num_samples=10, Δt=0.1 * μs, seed=1, initial_state='zero',
+    )
+    assert len(sim_default.nonlinear_model.interactions) == 1
+    np.testing.assert_allclose(sim_default.nonlinear_model.r_eq, sim_explicit.nonlinear_model.r_eq, rtol=1e-12, atol=0.0)
+    np.testing.assert_allclose(sim_default.nonlinear_model.jacobian, sim_explicit.nonlinear_model.jacobian, rtol=1e-12, atol=0.0)
+    assert abs(sim_default.nonlinear_model.r_eq[0, 1]) > 1e-9
+
+    # Explicit interactions=() still disables pair interactions
+    nl_off = NonlinearCavityModel(mt, interactions=())
+    assert len(nl_off.interactions) == 0
+    assert abs(nl_off.r_eq[0, 1]) < 1e-15
