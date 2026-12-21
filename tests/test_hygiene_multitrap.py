@@ -300,3 +300,83 @@ def test_experiment_time_array_matches_num_samples(tmp_path):
     exp = Experiment(str(mat))
     assert len(exp.time_array) == n
     np.testing.assert_allclose(exp.time_array, exp.traces['x'].time_array)
+
+
+def test_same_trap_xy_z_pairs_in_K_P_via_Pj_and_M_norm_variants():
+    """Same-trap x/y–z quadrature-orthogonal pairs are included in Dimension.K/K_2, P_via_Pj, and M_norm_2..N_2."""
+    from levisim.core.units import Hz, K
+    from levisim.multiphysics.multitrap import MultiTrap
+
+    mt3 = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=3,
+        toy_params={
+            'Ω_model': 'custom',
+            'toy_Ωjn_dict': {'x1': 150 * kHz, 'y1': 120 * kHz, 'z1': 30 * kHz},
+            'use_Γ_formula': False,
+            'Γjn_dict': {'x1': 100 * Hz, 'y1': 100 * Hz, 'z1': 100 * Hz},
+            'gjn_dict': {'x1': -10 * kHz, 'y1': -8 * kHz, 'z1': 5 * kHz},
+            'T': 300 * K,
+        },
+        cavity_kwargs={'Δ': -100 * kHz, 'κ': 100 * kHz},
+        ω_range=np.array([100 * kHz]),
+        load_in_power_series=False,
+    )
+    w = 100 * kHz
+    P_exact = mt3.P(w)
+    assert np.isclose(mt3.P_via_Pj(w), P_exact, rtol=1e-12)
+    assert np.isclose(mt3.P_via_Pj_2(w), P_exact, rtol=1e-12)
+    assert np.isclose(mt3.P_via_Pjk(w), P_exact, rtol=1e-12)
+    M_exact = mt3.M_norm(w)
+    for fn in (mt3.M_norm_2, mt3.M_norm_3, mt3.M_norm_4, mt3.M_norm_5, mt3.M_norm_6, mt3.M_norm_7,
+               mt3.M_norm_2_2, mt3.M_norm_3_2, mt3.M_norm_4_2, mt3.M_norm_5_2, mt3.M_norm_6_2, mt3.M_norm_7_2):
+        assert np.isclose(fn(w), M_exact, rtol=1e-12)
+    for opt in ('K', 'H', 'U', 'H_dag', 'U_dag'):
+        assert np.isclose(mt3.M_norm_N(opt, w), M_exact, rtol=1e-12)
+        assert np.isclose(mt3.M_norm_N_2(opt, w), M_exact, rtol=1e-12)
+
+
+def test_noise_phonons_with_cooling_uses_bose_einstein():
+    """Dimension.noise_phonons_with_cooling uses Bose–Einstein noise_phonons_exact at cryogenic T."""
+    from levisim.core.units import Hz, K
+    from levisim.multiphysics.multitrap import MultiTrap
+
+    mt = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=1,
+        toy_params={
+            'Ω_model': 'custom',
+            'toy_Ωjn_dict': {'x1': 150 * kHz},
+            'use_Γ_formula': False,
+            'Γjn_dict': {'x1': 10 * Hz},
+            'gjn_dict': {'x1': 0.0},
+            'T': 1e-6 * K,
+        },
+        cavity_kwargs={'Δ': -150 * kHz, 'κ': 60 * kHz},
+        ω_range=np.array([150 * kHz]),
+        load_in_power_series=False,
+    )
+    d = mt.dimensions['x1']
+    assert d.noise_phonons_with_cooling == pytest.approx(d.noise_phonons_exact, rel=1e-14)
+    assert d.noise_phonons_with_cooling < 1e-2 * d.noise_phonons_approx
+
+
+def test_compare_Rjk_calculations_includes_coupling_phase_offset():
+    """compare_Rjk_calculations=True succeeds on off-node physical MultiTrap with cavity_dispersive_coupling=True."""
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.physics.bead import Bead
+    from levisim.physics.tweezer import Tweezer
+
+    mt = MultiTrap(
+        num_traps=2,
+        beads=[Bead(Φ=π / 4), Bead(Φ=π / 3)],
+        tweezers=[Tweezer(φ=np.deg2rad(10), θ=π / 2), Tweezer(φ=np.deg2rad(70), θ=π / 2)],
+        cavity_kwargs={'Δ': -250 * kHz},
+        Cartesian_axes_per_trap=3,
+        ω_range=np.array([100 * kHz]),
+        compare_Rjk_calculations=True,
+        load_in_power_series=False,
+    )
+    for a in ('x1', 'y1', 'z1'):
+        for b in ('x1', 'y1', 'z1', 'x2', 'y2', 'z2'):
+            if a != b:
+                val = mt.hybridisation_function_value(a, b, 100 * kHz)
+                assert np.isfinite(val)

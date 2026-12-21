@@ -281,7 +281,8 @@ def force_matrix_in_thermal_units(on, off, x_band, y_band, xy_band=None, fix_sha
 
     so that F_xx = F_yy = 1 with the thermal force alone. Ratios also cancel the detection gain of
     each channel, assuming the thermal force is isotropic. F_xy is the fit of the cross-spectrum by
-    force_matrix_fit (with ``part``) using the thermal χx and χy, divided by √(A_th,x A_th,y). If the
+    force_matrix_fit (with ``part``) using the thermal χx and χy (or each setting's fitted χx and χy
+    when ``fix_shape=False``), divided by √(A_th,x A_th,y). If the
     cross-spectrum is in a unit of its own, F_xy carries that unknown factor: see rank_one_cross_scale.
 
     Args:
@@ -302,20 +303,32 @@ def force_matrix_in_thermal_units(on, off, x_band, y_band, xy_band=None, fix_sha
     fit_x = fit_lorentzian_psd(off_x.f, off_x.Gxx)
     fit_y = fit_lorentzian_psd(off_y.f, off_y.Gyy)
 
-    def amplitude_ratios(f, G, fit):
+    def fit_settings(f, G, fit):
         Ω, Γ, A_th, _ = fit
-        return np.array([fit_lorentzian_psd(f, row, Ω, Γ, fix_shape)[2] for row in np.atleast_2d(G)]) / A_th
+        fits = [fit_lorentzian_psd(f, row, Ω, Γ, fix_shape) for row in np.atleast_2d(G)]
+        return np.array([row_fit[2] for row_fit in fits]) / A_th, fits
 
     on_x, on_y = on.band(*x_band), on.band(*y_band)
-    Fxx = amplitude_ratios(on_x.f, on_x.Gxx, fit_x)
-    Fyy = amplitude_ratios(on_y.f, on_y.Gyy, fit_y)
+    Fxx, on_fits_x = fit_settings(on_x.f, on_x.Gxx, fit_x)
+    Fyy, on_fits_y = fit_settings(on_y.f, on_y.Gyy, fit_y)
 
     Fxy = None
     if on.Gxy is not None:
         on_xy = on if xy_band is None else on.band(*xy_band)
-        χx, χy = susceptibility(on_xy.f, *fit_x[:2]), susceptibility(on_xy.f, *fit_y[:2])
         Gxx, Gyy, Gxy = (np.atleast_2d(G) for G in (on_xy.Gxx, on_xy.Gyy, on_xy.Gxy))
-        Fxy = np.array([force_matrix_fit(Gxx[i], Gyy[i], Gxy[i], χx, χy, part=part)[2] for i in range(len(Gxy))])
+        if fix_shape:
+            χx, χy = susceptibility(on_xy.f, *fit_x[:2]), susceptibility(on_xy.f, *fit_y[:2])
+            Fxy = np.array([force_matrix_fit(Gxx[i], Gyy[i], Gxy[i], χx, χy, part=part)[2] for i in range(len(Gxy))])
+        else:
+            Fxy = np.array([
+                force_matrix_fit(
+                    Gxx[i], Gyy[i], Gxy[i],
+                    susceptibility(on_xy.f, *on_fits_x[i][:2]),
+                    susceptibility(on_xy.f, *on_fits_y[i][:2]),
+                    part=part,
+                )[2]
+                for i in range(len(Gxy))
+            ])
         Fxy = Fxy / np.sqrt(fit_x[2] * fit_y[2])
 
     if np.ndim(on.Gxx) == 1:

@@ -32,11 +32,14 @@ References
 - C. F. Van Loan, *IEEE Trans. Autom. Control* **23**, 395–404 (1978)
 - V. Giovannetti & D. Vitali, *Phys. Rev. A* **63**, 023812 (2001)
 """
+import warnings
+
 import numpy as np
 
 from scipy.linalg import block_diag, expm, solve_continuous_lyapunov
 
 from levisim.analysis.gaussian_states import log_negativity, reduced_covariance, squeezed_thermal_covariance
+from levisim.core.warnings import LevisimWarning
 
 
 __all__ = [
@@ -146,12 +149,26 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
         if largest_growth_rate >= 0:
             raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
         V = solve_continuous_lyapunov(A, -D)
-        return (V + V.T) / 2
-    A = quadrature_drift_matrix(mtrap.drift_matrix)
-    largest_growth_rate = np.max(np.linalg.eigvals(A).real)
-    if largest_growth_rate >= 0:
-        raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
-    return solve_continuous_lyapunov(A, -quadrature_diffusion_matrix(mtrap))
+        V = (V + V.T) / 2
+    else:
+        A = quadrature_drift_matrix(mtrap.drift_matrix)
+        largest_growth_rate = np.max(np.linalg.eigvals(A).real)
+        if largest_growth_rate >= 0:
+            raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
+        V = solve_continuous_lyapunov(A, -quadrature_diffusion_matrix(mtrap))
+        V = (V + V.T) / 2
+    if getattr(mtrap, 'brownian_bath', False):
+        from levisim.analysis.gaussian_states import symplectic_eigenvalues
+        ν_min = float(symplectic_eigenvalues(V).min())
+        if ν_min < 1.0 - 1e-9:
+            warnings.warn(
+                'steady_state_covariance: brownian_bath=True violates complete positivity in this '
+                f'low-Q/low-n coupled regime (ν_min = {ν_min:.6f} < 1); '
+                'use brownian_bath=False for a completely positive quantum bath.',
+                LevisimWarning,
+                stacklevel=2,
+            )
+    return V
 
 
 def mode_index(mtrap, label):

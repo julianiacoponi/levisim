@@ -184,3 +184,28 @@ def test_measured_spectra_guide_snippets_run(tmp_path, monkeypatch):
     for block in re.findall(r'```python\n(.*?)```', text, flags=re.DOTALL):
         exec(compile(block, 'measured_spectra.md', 'exec'), namespace)
     np.testing.assert_allclose(np.rad2deg(namespace['ψ']), namespace['spectra'].angles, atol=0.5)
+
+
+@pytest.mark.parametrize('part', ['C', 'Q', 'R'])
+def test_force_matrix_fix_shape_false_uses_fitted_on_susceptibilities(part):
+    """When fix_shape=False with a shifted on-spectrum peak, Fxy uses the fitted (Ω_on, Γ_on) susceptibilities."""
+    f_fine = np.arange(120e3, 170e3, 10.0)
+    Wx_off, Gx = 2 * np.pi * 138e3, 2 * np.pi * 0.05e3
+    Wy_off, Gy = 2 * np.pi * 151e3, 2 * np.pi * 0.05e3
+    Wx_on = 2 * np.pi * 140e3  # +2 kHz optical spring shift on x
+    χx_off, χy_off = susceptibility(f_fine, Wx_off, Gx), susceptibility(f_fine, Wy_off, Gy)
+    χx_on, χy_on = susceptibility(f_fine, Wx_on, Gx), susceptibility(f_fine, Wy_off, Gy)
+    F_true = force_matrix(1.5, np.pi / 4)
+    off = MeasuredSpectra(f_fine, 2 * np.abs(χx_off)**2, 2 * np.abs(χy_off)**2)
+    on = MeasuredSpectra(
+        f_fine,
+        2 * np.abs(χx_on)**2 * F_true[0, 0],
+        2 * np.abs(χy_on)**2 * F_true[1, 1],
+        2 * χx_on * np.conj(χy_on) * F_true[0, 1],
+    )
+    Fxx, Fyy, Fxy, _ = force_matrix_in_thermal_units(
+        on, off, (133e3, 145e3), (146e3, 156e3), xy_band=(137e3, 152e3), fix_shape=False, part=part,
+    )
+    assert Fxx == pytest.approx(F_true[0, 0], rel=1e-5)
+    assert Fyy == pytest.approx(F_true[1, 1], rel=1e-5)
+    assert Fxy == pytest.approx(F_true[0, 1], rel=1e-5)

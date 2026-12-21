@@ -863,3 +863,20 @@ def test_nonlinear_cavity_non_optical_trap_uses_drive_phase_and_paul_secular_for
     total_split = model.jacobian @ u_dev + model.remainder(u_dev[None], t=t_test)[0]
     total_exact = model.drift(model.u_eq + u_dev, t=t_test)
     np.testing.assert_allclose(total_split, total_exact, rtol=1e-11, atol=1e-12)
+
+
+def test_magnetic_trap_report_anisotropic_B_gradB_matches_required_at_equilibrium():
+    """For tilted anisotropic PYROLYTIC_GRAPHITE, report['B_gradB'] equals required_B_gradB at vertical equilibrium."""
+    from levisim.physics import rotation as rot
+    from levisim.physics.fields.magnetic import magnetic_trap_report
+    from levisim.physics.shapes import Ellipsoid
+
+    el = Ellipsoid(
+        50 * μm, 50 * μm, 10 * μm,
+        material=PYROLYTIC_GRAPHITE,
+        orientation=rot.quaternion_from_rotation_vector([0.5, 0.0, 0.0]),
+    )
+    field = LocalFieldExpansion.axisymmetric(B0=1.0, B1=-80.0, B2=5e4, axis=(0, 0, 1))
+    tr = Trap(fields=[MagneticTrap(field), Gravity(direction=(0, 0, -1))], particle=el, linearisation_point='equilibrium')
+    rep = magnetic_trap_report(tr)
+    assert rep['B_gradB'] == pytest.approx(rep['required_B_gradB'], rel=1e-6)

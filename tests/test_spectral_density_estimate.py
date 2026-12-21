@@ -62,9 +62,11 @@ def test_one_vs_two_sided(source):
     two = SpectralDensityEstimate(source, 'aa', num_segments=16, one_sided=False)
     h = two.halfway_index
     positive = two.values[h:]  # two-sided values reordered: [-f_Nyq, ..., -Δf, 0, Δf, ...]
-    assert np.allclose(one.freq_range, two.freq_range[h:])
+    assert np.allclose(one.freq_range[:-1], two.freq_range[h:])
+    assert one.freq_range[-1] == pytest.approx(-two.freq_range[0], rel=1e-12)
     assert one.values[0] == pytest.approx(positive[0])
-    assert np.allclose(one.values[1:], 2 * positive[1:], rtol=1e-12)
+    assert np.allclose(one.values[1:-1], 2 * positive[1:], rtol=1e-12)
+    assert one.values[-1] == pytest.approx(two.values[0], rel=1e-12)
 
 
 def test_csd_of_identical_traces_is_the_psd(source):
@@ -481,3 +483,49 @@ def test_spectral_density_modules_carry_authoritative_citations_and_fourier_note
     cls_doc = sdt_mod.SpectralDensityTheory.__doc__ or ''
     assert 'e^{-iωt}' in cls_doc
     assert 'e^{-iωτ}' in cls_doc
+
+
+def test_complex_trace_defaults_to_two_sided_and_warns_if_one_sided():
+    """Complex traces default to two-sided (preserving f < 0 and Parseval) and warn on explicit one_sided=True."""
+    from levisim.core.warnings import LevisimWarning
+
+    dt, n_pts = 1e-6, 4096
+    z = np.exp(-1j * 2 * np.pi * 100e3 * np.arange(n_pts) * dt)  # pure negative frequency
+    tp = TracePair(Trace(z, 0.0, n_pts * dt, dt, 'a', '1', None, zero_mean=False))
+
+    sde_default = SpectralDensityEstimate(tp, 'aa', num_segments=4, fit=False)
+    assert sde_default.one_sided is False
+    assert sde_default.area == pytest.approx(1.0, rel=1e-12)
+
+    with pytest.warns(LevisimWarning, match='negative frequencies'):
+        sde_one = SpectralDensityEstimate(tp, 'aa', num_segments=4, one_sided=True, fit=False)
+    assert sde_one.one_sided is True
+
+
+def test_even_segment_nyquist_parseval_and_block_spectra_dc_nyquist():
+    """Both SpectralDensityEstimate (one-sided even N) and block_spectra keep DC and Nyquist undoubled."""
+    from levisim.analysis.spectral_estimates import block_spectra
+
+    rng = np.random.default_rng(0)
+    dt, n_pts, n_block = 1e-6, 4096, 256
+    n = np.arange(n_pts)
+    # Signal with strong DC (+3.0), Nyquist (+2.0 * (-1)^n), and broadband white noise
+    x = 3.0 + 2.0 * ((-1.0) ** n) + rng.normal(0.0, 1.0, size=n_pts)
+    true_ms = float(np.mean(x**2))
+
+    # SpectralDensityEstimate one-sided even N obeys exact Parseval including Nyquist
+    src = _MinimalSource({'x': x}, dt)
+    est = SpectralDensityEstimate(src, 'xx', num_samples_per_segment=n_block, one_sided=True, keep_segments=True)
+    assert est.freq_range[-1] == pytest.approx(1.0 / (2 * dt), rel=1e-12)
+    assert est.area == pytest.approx(true_ms, rel=1e-12)
+    np.testing.assert_allclose(np.mean(est.SDs_per_segment, axis=0), est.values, rtol=1e-12)
+
+    # block_spectra (rectangular window) obeys exact Parseval including DC and Nyquist
+    f, Gxx, _, _ = block_spectra(x, x, dt, n_block, window=None)
+    df = f[1] - f[0]
+    assert np.mean(Gxx.sum(axis=1) * df) == pytest.approx(true_ms, rel=1e-12)
+    # Pure DC + Nyquist signal: DC power = 9.0, Nyquist power = 4.0
+    x_dn = 3.0 + 2.0 * ((-1.0) ** n)
+    _, G_dn, _, _ = block_spectra(x_dn, x_dn, dt, n_block, window=None)
+    assert G_dn[:, 0].mean() * df == pytest.approx(9.0, rel=1e-12)
+    assert G_dn[:, -1].mean() * df == pytest.approx(4.0, rel=1e-12)

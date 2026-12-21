@@ -318,14 +318,18 @@ class HybridisationMixin:
             gjk = gjk_matrix
 
             if self.compare_Rjk_calculations:
+                δnm = (
+                    getattr(dim_jn, 'coupling_phase_offset', 0.0)
+                    - getattr(dim_km, 'coupling_phase_offset', 0.0)
+                )
                 if jk in ['xy', 'yx']:
-                    Rjk_A = (1j * μj / Mj) * (1j * ηC_m * gjn * gkm + gjk)
+                    Rjk_A = (1j * μj / Mj) * ((1j * ηC_m * np.cos(δnm) + ηC_p * np.sin(δnm)) * gjn * gkm + gjk)
 
                 elif jk in ['xz', 'yz']:
-                    Rjk_A = (1j * μj / Mj) * (-ηC_p * gjn * gkm + gjk)
+                    Rjk_A = (1j * μj / Mj) * ((1j * ηC_m * np.sin(δnm) - ηC_p * np.cos(δnm)) * gjn * gkm + gjk)
 
                 elif jk in ['zx', 'zy']:
-                    Rjk_A = (1j * μj / Mj) * (ηC_p * gjn * gkm + gjk)
+                    Rjk_A = (1j * μj / Mj) * ((-1j * ηC_m * np.sin(δnm) + ηC_p * np.cos(δnm)) * gjn * gkm + gjk)
 
         # off-bead, inter-particle hybridisation
         else:
@@ -336,7 +340,11 @@ class HybridisationMixin:
             gjk = gjk_matrix if gjk_matrix != 0 else 0
 
             if self.compare_Rjk_calculations:
-                φnm = self.tweezer_phase_sign_convention * (dim_jn.φ - dim_km.φ)
+                φnm = (
+                    self.tweezer_phase_sign_convention * (dim_jn.φ - dim_km.φ)
+                    + getattr(dim_jn, 'coupling_phase_offset', 0.0)
+                    - getattr(dim_km, 'coupling_phase_offset', 0.0)
+                )
 
                 # amplitude-amplitude coupling or phase-phase coupling
                 if jk in ['xy', 'yx', 'xx', 'yy'] or jk in ['zz']:
