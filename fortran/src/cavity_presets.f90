@@ -2,11 +2,20 @@
 !> (matching the legacy Fortran variants and `levisim.multiphysics.utils.shelf.FORTRAN_8x2`).
 !> Physical coherent-scattering systems are built in Python (`MultiTrap`) and passed to the solver.
 module levisim_cavity_presets
+    use, intrinsic :: iso_c_binding, only: c_double
     use levisim_constants, only: dp, i64, pi, hbar, c_light, kB, kHz
     use levisim_cavity_spectra, only: cavity_system, allocate_cavity_system
     use levisim_rng, only: rng_state, rng_seed, rng_uniform
     implicit none
     private
+
+    interface
+        pure function c_expm1(val) bind(c, name="expm1")
+            use, intrinsic :: iso_c_binding, only: c_double
+            real(c_double), value :: val
+            real(c_double) :: c_expm1
+        end function c_expm1
+    end interface
 
     public :: build_comb_preset
 
@@ -90,7 +99,7 @@ contains
         end select
 
         do d = 1, sys%num_dims
-            sys%n_bath(d) = kBT_h / sys%omega_m(d)
+            sys%n_bath(d) = 1.0_dp / real(c_expm1(real(sys%omega_m(d) / kBT_h, c_double)), dp)
         end do
     end subroutine build_comb_preset
 

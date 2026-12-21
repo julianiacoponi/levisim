@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
+from levisim.core.constants import kB
 from levisim.core.logger import logger
 from levisim.core.units import Hz, cm, degrees, kHz, mbar, mW, nm, μm, μs
 
@@ -201,16 +202,29 @@ def compute_tweezer_spectra(params: dict) -> dict:
         raise ValueError(f'f_max_kHz ({f_max_kHz}) must exceed f_min_kHz ({f_min_kHz})')
     num_points = int(_float_param(params, 'num_points', 360, min_value=32, max_value=2000))
 
-    # When photon recoil is active, shift harmonic frequencies to z_eq_exact
+    # When photon recoil is active, shift harmonic frequencies to z_eq_exact and
+    # include Tweezer.noise(bead) recoil momentum diffusion.
+    trapped = True
+    S_rec_two = np.zeros(3, dtype=float)
     if trap.photon_recoil:
-        z_eq = float(trap.z_eq_exact)
-        omega_eff = trap.Ωj_at_z_eq
-        theory = SpectralDensityTheory(
-            trap.bead.m,
-            omega_eff['x'], omega_eff['y'], omega_eff['z'],
-            trap.Γx, trap.Γy, trap.Γz,
-            trap.fth, trap.β, trap.ψ,
-        )
+        S_rec_two = np.diag(np.asarray(trap.tweezer.noise(trap.bead), dtype=float))
+        try:
+            z_eq = float(trap.z_eq_exact)
+            omega_eff = trap.Ωj_at_z_eq
+            if not (omega_eff['x'] > 0 and omega_eff['y'] > 0 and omega_eff['z'] > 0):
+                raise ValueError('Non-positive shifted trap stiffness')
+        except ValueError:
+            trapped = False
+            z_eq = None
+            omega_eff = {'x': 0.0, 'y': 0.0, 'z': 0.0}
+            theory = trap.theory
+        else:
+            theory = SpectralDensityTheory(
+                trap.bead.m,
+                omega_eff['x'], omega_eff['y'], omega_eff['z'],
+                trap.Γx, trap.Γy, trap.Γz,
+                trap.fth, trap.β, trap.ψ,
+            )
     else:
         z_eq = 0.0
         omega_eff = trap.Ωj
@@ -219,18 +233,40 @@ def compute_tweezer_spectra(params: dict) -> dict:
     f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
     ω = f_kHz * kHz
 
-    Sxx = theory.Sxx(ω) + detection_floor
-    Syy = theory.Syy(ω) + detection_floor
-    Szz = theory.Szz(ω) + detection_floor
-    Sxx_th = np.abs(theory.χx(ω)) ** 2 * theory.Sth
-    Syy_th = np.abs(theory.χy(ω)) ** 2 * theory.Sth
-    Cxy = theory.Cxy(ω)
-    Qxy = theory.Qxy(ω)
+    if trapped:
+        S_rec_one = 2.0 * S_rec_two
+        Sxx_pure = theory.Sxx(ω) + np.abs(theory.χx(ω)) ** 2 * S_rec_one[0]
+        Syy_pure = theory.Syy(ω) + np.abs(theory.χy(ω)) ** 2 * S_rec_one[1]
+        Szz_pure = theory.Szz(ω) + np.abs(theory.χz(ω)) ** 2 * S_rec_one[2]
+        Sxx = Sxx_pure + detection_floor
+        Syy = Syy_pure + detection_floor
+        Szz = Szz_pure + detection_floor
+        Sxx_th = np.abs(theory.χx(ω)) ** 2 * theory.Sth
+        Syy_th = np.abs(theory.χy(ω)) ** 2 * theory.Sth
+        Cxy = theory.Cxy(ω)
+        Qxy = theory.Qxy(ω)
 
-    # Balanced forward-scattered optical detection spectra in shot-noise units (SNU)
-    S_opt_x = 1.0 + theory.Sxx(ω) / detection_floor
-    S_opt_y = 1.0 + theory.Syy(ω) / detection_floor
-    S_opt_z = 1.0 + theory.Szz(ω) / detection_floor
+        # Balanced forward-scattered optical detection spectra in shot-noise units (SNU)
+        S_opt_x = 1.0 + Sxx_pure / detection_floor
+        S_opt_y = 1.0 + Syy_pure / detection_floor
+        S_opt_z = 1.0 + Szz_pure / detection_floor
+    else:
+        Sxx = np.full(num_points, detection_floor, dtype=float)
+        Syy = np.full(num_points, detection_floor, dtype=float)
+        Szz = np.full(num_points, detection_floor, dtype=float)
+        Sxx_th = np.zeros(num_points, dtype=float)
+        Syy_th = np.zeros(num_points, dtype=float)
+        Cxy = np.zeros(num_points, dtype=float)
+        Qxy = np.zeros(num_points, dtype=float)
+        S_opt_x = np.ones(num_points, dtype=float)
+        S_opt_y = np.ones(num_points, dtype=float)
+        S_opt_z = np.ones(num_points, dtype=float)
+
+    T_eff_base = trap.T_eff
+    denom_kB = 2.0 * trap.bead.m * kB
+    T_eff_x = float(T_eff_base['x'] + S_rec_two[0] / (denom_kB * trap.Γx)) if trap.Γx > 0 else float('nan')
+    T_eff_y = float(T_eff_base['y'] + S_rec_two[1] / (denom_kB * trap.Γy)) if trap.Γy > 0 else float('nan')
+    T_eff_z = float(T_eff_base['z'] + S_rec_two[2] / (denom_kB * trap.Γz)) if trap.Γz > 0 else float('nan')
 
     recoil_rates = trap.photon_recoil_heating_rates
     # One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
@@ -251,7 +287,7 @@ def compute_tweezer_spectra(params: dict) -> dict:
         'S_opt_z': S_opt_z.tolist(),
         'detection_floor': detection_floor,
         'telemetry': {
-            'trapped': True,
+            'trapped': trapped,
             'fx_kHz': float(omega_eff['x'] / kHz),
             'fy_kHz': float(omega_eff['y'] / kHz),
             'fz_kHz': float(omega_eff['z'] / kHz),
@@ -259,11 +295,11 @@ def compute_tweezer_spectra(params: dict) -> dict:
             'gamma_x_kHz': float(trap.Γx / kHz),
             'gamma_y_kHz': float(trap.Γy / kHz),
             'gamma_z_kHz': float(trap.Γz / kHz),
-            'T_eff_x_K': float(trap.T_eff['x']),
-            'T_eff_y_K': float(trap.T_eff['y']),
-            'T_eff_z_K': float(trap.T_eff['z']),
+            'T_eff_x_K': T_eff_x,
+            'T_eff_y_K': T_eff_y,
+            'T_eff_z_K': T_eff_z,
             'coherence_xy': float(theory.γxy),
-            'z_eq_nm': float(z_eq / nm),
+            'z_eq_nm': float(z_eq / nm) if trapped else None,
             'z_eq_linear_nm': float(trap.z_eq / nm),
             'mass_fg': float(trap.bead.m * 1e18),
             'x_zpf_pm': float(trap.x_zpf * 1e12),
@@ -680,9 +716,36 @@ def compute_paul_spectra(params: dict) -> dict:
     # one-sided force PSD of each axis: gas, 4 m kB T Γth, plus electrode noise, Q² S_V / r0²
     Sf_tot = 2.0 * (np.array([trap.Sth_j[axis] for axis in 'xyz']) + np.diag(paul.noise(particle)))
 
-    kx = m * omega_sec[0] ** 2
-    x_eq_stray = (Q * E_stray) / kx if kx > 0 else 0.0
-    x_mm_amp = float(paul.excess_micromotion_amplitude((x_eq_stray, 0.0, 0.0), particle)[0])
+    # Exact Hill continued-fraction static DC susceptibility χ(0) and first-harmonic excess micromotion
+    def _hill_static_response(a_val: float, q_val: float, depth: int = 8) -> tuple[float, float]:
+        r_cf = 0.0
+        for n_idx in range(depth, 0, -1):
+            denom = a_val - 4.0 * n_idx * n_idx + q_val * r_cf
+            r_cf = -q_val / denom if abs(denom) > 1e-15 else 0.0
+        denom0 = a_val + 2.0 * q_val * r_cf
+        if not (denom0 > 1e-15):
+            return 0.0, 0.0
+        c0 = 1.0 / denom0
+        return c0, abs(2.0 * r_cf * c0)
+
+    def _hill_sideband_weights(a_val: float, q_val: float, beta_val: float | None, depth: int = 8) -> tuple[float, float]:
+        if beta_val is None or not np.isfinite(beta_val) or q_val == 0.0:
+            w_sym = (0.25 * q_val) ** 2
+            return w_sym, w_sym
+
+        def _branch(sign: int) -> float:
+            r_cf = 0.0
+            for k_idx in range(depth, 0, -1):
+                denom = (beta_val + 2.0 * sign * k_idx) ** 2 - a_val - q_val * r_cf
+                r_cf = q_val / denom if abs(denom) > 1e-15 else 0.0
+            return r_cf * r_cf
+
+        return _branch(-1), _branch(+1)
+
+    f0_stray = (4.0 * Q * E_stray) / (m * ω_rf ** 2)
+    c0_x, c1_amp_x = _hill_static_response(a_list[0], q_list[0])
+    x_eq_stray = c0_x * f0_stray
+    x_mm_amp = c1_amp_x * abs(f0_stray)
 
     f_sec_kHz = [w / kHz for w in omega_sec]
     # the window starts below the slowest secular line, however slow a weak trap makes it
@@ -707,11 +770,11 @@ def compute_paul_spectra(params: dict) -> dict:
     psds = []
     for j in range(3):
         w0 = omega_sec[j]
-        qj = q_list[j]
+        w_minus, w_plus = _hill_sideband_weights(a_list[j], q_list[j], beta_list[j])
         sec = (Sf_tot[j] / (m * m)) * _lorentz(ω, w0, Gamma_disp)
-        sb_w = (0.25 * qj) ** 2
+        sb_w = np.where(ω <= ω_rf, w_minus, w_plus)
         sb_diff = sb_w * (Sf_tot[j] / (m * m)) * _lorentz(np.abs(ω - ω_rf), w0, Gamma_disp)
-        sb_sum = sb_w * (Sf_tot[j] / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
+        sb_sum = w_plus * (Sf_tot[j] / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
         excess = np.zeros_like(ω)
         if j == 0 and x_mm_amp > 0:
             bw = max(Gamma_disp * 2.0, 0.015 * ω_rf)
@@ -770,7 +833,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
         'graphite': (
             'Pyrolytic Graphite',
             float(PYROLYTIC_GRAPHITE.ρ),
-            float(np.min(np.diag(PYROLYTIC_GRAPHITE.χ_m))),
+            np.asarray(PYROLYTIC_GRAPHITE.χ_m, dtype=float),
             float(np.max(np.diag(PYROLYTIC_GRAPHITE.conductivity))),
         ),
         'bismuth': (
@@ -830,8 +893,10 @@ def compute_magnetic_spectra(params: dict) -> dict:
         mag_trap = MagneticTrap(source, shape_correction=shape_corr)
         fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
         trap_obj = Trap(fields=fields, bead=particle, gas=gas)
+        ky_init = float(mag_trap.stiffness((0.0, 0.0, -B0 / bp), particle)[1, 1])
+        y_guess = -weight / ky_init if ky_init > 0 else 0.0
         report = trap_obj.magnetic_trap_report(
-            r_guess=(0.0, 0.0, -B0 / bp),
+            r_guess=(0.0, y_guess, -B0 / bp),
             scan_range=d_gap,
             trap_depth_method='rays',
         )
@@ -892,7 +957,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
             report = trap_obj.magnetic_trap_report(
                 r_guess=at(y_eq),
                 scan_range=d_gap,
-                trap_depth_method='rays',
+                trap_depth_method='saddle',
             )
             r_eq = np.asarray(report['equilibrium'], dtype=float)
             y_eq = float(r_eq[1])
@@ -1010,6 +1075,7 @@ def compute_two_tone_state(params: dict) -> dict:
     from levisim.analysis.gaussian_states import (
         log_negativity,
         mean_phonon_numbers,
+        optimised_duan_criterion,
         partially_transposed_symplectic_eigenvalues,
         purity as gaussian_purity,
     )
@@ -1018,6 +1084,7 @@ def compute_two_tone_state(params: dict) -> dict:
         deplano2025_multitrap,
         quantum_cooperativity,
         two_tone_rwa_steady_state,
+        two_tone_steady_state,
     )
 
     ratio = _float_param(params, 'ratio', 0.45, min_value=0.0, max_value=2.0)
@@ -1043,9 +1110,7 @@ def compute_two_tone_state(params: dict) -> dict:
     C = float(quantum_cooperativity(mtrap, include_lorentzian=True))
     rel_phase = rel_phase_deg * degrees
 
-    def eval_pt(r_val: float):
-        if r_val >= 0.999:
-            return False, 0.0, 99.0, 999.0, 999.0, 0.0, 99.0
+    def eval_pt(r_val: float, compute_duan: bool = False):
         st, _, Vm = two_tone_rwa_steady_state(
             mtrap, r_val,
             relative_phase=rel_phase,
@@ -1058,11 +1123,34 @@ def compute_two_tone_state(params: dict) -> dict:
         nu_t = float(partially_transposed_symplectic_eigenvalues(Vm).min())
         n_ph = mean_phonon_numbers(Vm)
         pur = float(gaussian_purity(Vm))
-        duan_p = (Vm[0, 0] + Vm[2, 2] + 2.0 * Vm[0, 2]) + (Vm[1, 1] + Vm[3, 3] - 2.0 * Vm[1, 3])
-        duan_m = (Vm[0, 0] + Vm[2, 2] - 2.0 * Vm[0, 2]) + (Vm[1, 1] + Vm[3, 3] + 2.0 * Vm[1, 3])
-        return True, en, nu_t, float(n_ph[0]), float(n_ph[1]), pur, float(min(duan_p, duan_m) / 4.0)
+        duan_val = float(optimised_duan_criterion(Vm)[0]) if compute_duan else 0.0
+        return True, en, nu_t, float(n_ph[0]), float(n_ph[1]), pur, duan_val
 
-    stable, en, nu_t, nx, ny, pur, duan_r = eval_pt(ratio)
+    stable, en, nu_t, nx, ny, pur, duan_r = eval_pt(ratio, compute_duan=True)
+
+    # Exact Floquet steady state at the operating point (captures counter-rotating ±2ν terms)
+    fl_res = two_tone_steady_state(
+        mtrap,
+        ratio=ratio,
+        relative_phase=rel_phase,
+        beat_visibility=beat_vis,
+        fixed_total_power=fixed_power,
+        num_samples=16,
+    )
+    stable_floquet = bool(fl_res.stable)
+    en_floquet = float(fl_res.E_N) if stable_floquet else 0.0
+    nu_tilde_floquet = (
+        float(np.mean(fl_res.ν_tildes))
+        if (stable_floquet and fl_res.ν_tildes is not None)
+        else None
+    )
+    rwa_ent = bool(stable and en > 1e-6)
+    fl_ent = bool(stable_floquet and en_floquet > 1e-6)
+    rwa_valid = bool(
+        stable_floquet == stable
+        and rwa_ent == fl_ent
+        and abs(en - en_floquet) <= max(0.05, 0.20 * max(en, en_floquet))
+    )
 
     ratios = np.linspace(0.02, 0.94, num_sweep)
     en_rwa, en_an, nu_rwa, nu_an = [], [], [], []
@@ -1087,13 +1175,19 @@ def compute_two_tone_state(params: dict) -> dict:
         },
         'telemetry': {
             'stable': bool(stable),
-            'is_entangled': bool(stable and en > 1e-6),
+            'is_entangled': rwa_ent,
             'E_N': en,
             'nu_tilde': nu_t,
             'nx': nx,
             'ny': ny,
             'purity': pur,
             'duan_ratio': duan_r,
+            'stable_floquet': stable_floquet,
+            'is_entangled_floquet': fl_ent,
+            'en_floquet': en_floquet,
+            'nu_tilde_floquet': nu_tilde_floquet,
+            'floquet_multiplier': float(fl_res.floquet_multiplier),
+            'rwa_valid': rwa_valid,
             'cooperativity': C,
             'threshold_C': float(2.0 + 2.0 * np.sqrt(2.0) if fixed_power else 4.0),
             'squeezing_r': float(np.arctanh(ratio)) if ratio < 1.0 else None,
@@ -1139,7 +1233,11 @@ def compute_dark_focus_state(params: dict) -> dict:
         gauss_weight=gauss_weight,
         mie_overlap=True,
     )
-    bead = Bead(r=radius_nm * nm, λ=wavelength_nm * nm, εr=n_particle ** 2)
+    use_malitson = bool(params.get('use_malitson', False))
+    if use_malitson:
+        bead = Bead(r=radius_nm * nm, λ=wavelength_nm * nm, permittivity_model='Malitson')
+    else:
+        bead = Bead(r=radius_nm * nm, λ=wavelength_nm * nm, εr=n_particle ** 2)
     res = dft.analyze(
         bead,
         T=temperature_K,

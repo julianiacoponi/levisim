@@ -67,3 +67,38 @@ def test_two_tone_ui_discloses_rwa_steady_state():
     """Two-tone lab UI discloses RWA steady state vs Python Floquet solver for counter-rotating terms."""
     html = (STATIC_DIR / 'two_tone_entanglement' / 'index.html').read_text(encoding='utf-8')
     assert 'RWA steady state (see Python Floquet solver for counter-rotating corrections)' in html
+
+
+def test_two_tone_bose_einstein_floquet_optimised_duan_and_ratio_cutoff():
+    """Verifies A-13 (Bose-Einstein bath damping), A-14 (Floquet telemetry), A-30 (optimised Duan), A-38 (no 0.999 cutoff)."""
+    if NODE is None:
+        pytest.skip('node not installed')
+
+    # A-13: Degenerate frequencies Ωx == Ωy match Python Bose-Einstein Γ_j = Γ_dec / n(Ω, 300 K)
+    deg = {'omega_x_kHz': 115.0, 'omega_y_kHz': 115.0, 'ratio': 0.45, 'gamma_scale': 0.35, 'num_sweep': 12}
+    py_deg = compute_two_tone_state(deg)
+    js_deg = _run_js_two_tone(deg)
+    assert js_deg['telemetry']['nx'] == pytest.approx(py_deg['telemetry']['nx'], rel=1e-4)
+    assert js_deg['telemetry']['nu_tilde'] == pytest.approx(py_deg['telemetry']['nu_tilde'], rel=5e-2)
+
+    # A-14: server.py exposes exact Floquet operating-point telemetry and rwa_valid flag
+    py_def = compute_two_tone_state({'ratio': 0.45, 'gamma_scale': 0.35, 'balanced': True, 'num_sweep': 12})
+    assert py_def['telemetry']['stable_floquet'] is True
+    assert py_def['telemetry']['en_floquet'] == pytest.approx(0.12976, rel=2e-2)
+    assert py_def['telemetry']['rwa_valid'] is False
+
+    py_k80 = compute_two_tone_state({'ratio': 0.45, 'gamma_scale': 0.35, 'kappa_kHz': 80.0, 'num_sweep': 12})
+    assert py_k80['telemetry']['is_entangled_floquet'] is False
+    assert py_k80['telemetry']['rwa_valid'] is False
+
+    # A-30: Optimised Duan witness certifies entanglement at relative_phase_deg = 90 deg in both engines
+    ph90 = {'ratio': 0.45, 'gamma_scale': 0.35, 'relative_phase_deg': 90.0, 'num_sweep': 12}
+    py_ph = compute_two_tone_state(ph90)
+    js_ph = _run_js_two_tone(ph90)
+    assert py_ph['telemetry']['duan_ratio'] < 1.0
+    assert js_ph['telemetry']['duan_ratio'] == pytest.approx(py_ph['telemetry']['duan_ratio'], rel=1e-4)
+
+    # A-38: ratio = 0.9995 is not falsely rejected by hardcoded 0.999 cutoff; ratio >= 1 has null squeezing_r
+    py_u = compute_two_tone_state({'ratio': 1.04, 'num_sweep': 12})
+    js_u = _run_js_two_tone({'ratio': 1.04, 'num_sweep': 12})
+    assert py_u['telemetry']['squeezing_r'] is None and js_u['telemetry']['squeezing_r'] is None

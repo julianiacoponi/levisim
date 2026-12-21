@@ -81,7 +81,7 @@ def test_paul_spectra_keep_every_secular_line_in_the_window_and_resolved():
 
 
 def test_paul_micromotion_sidebands_exact_weight_and_width():
-    """Intrinsic micromotion sidebands at Ω_rf ± Ω_j have peak ratio (q_j/4)^2 and secular width Γ."""
+    """Intrinsic micromotion sidebands at Ω_rf ± Ω_j match exact asymmetric Hill Floquet weights."""
     if NODE is None:
         pytest.skip('node not installed')
     params = {'trap_type': 'linear', 'V_rf': 120.0, 'f_rf_kHz': 20.0, 'U_dc': 4.0,
@@ -89,19 +89,30 @@ def test_paul_micromotion_sidebands_exact_weight_and_width():
     py_res = compute_paul_spectra(params)
     js_res = _run_js_paul(params)
 
+    def _hill_weights(a_val, q_val, beta_val):
+        def _branch(sign):
+            r_cf = 0.0
+            for k_idx in range(8, 0, -1):
+                r_cf = q_val / ((beta_val + 2.0 * sign * k_idx) ** 2 - a_val - q_val * r_cf)
+            return r_cf * r_cf
+        return _branch(-1), _branch(+1)
+
     for res in (py_res, js_res):
         f = np.asarray(res['f_kHz'])
         Sxx = np.asarray(res['Sxx'])
         fx = res['telemetry']['fx_kHz']
         frf = res['telemetry']['f_rf_kHz']
+        ax = res['telemetry']['a'][0]
         qx = res['telemetry']['q'][0]
+        bx = res['telemetry']['beta'][0]
         floor = 1e-26
         peak_sec = Sxx[int(np.argmin(np.abs(f - fx)))] - floor
         peak_minus = Sxx[int(np.argmin(np.abs(f - (frf - fx))))] - floor
         peak_plus = Sxx[int(np.argmin(np.abs(f - (frf + fx))))] - floor
-        expected_ratio = (0.25 * qx) ** 2
-        assert peak_minus / peak_sec == pytest.approx(expected_ratio, rel=2e-2)
-        assert peak_plus / peak_sec == pytest.approx(expected_ratio, rel=2e-2)
+        w_minus, w_plus = _hill_weights(ax, qx, bx)
+        assert w_minus > (0.25 * qx) ** 2 > w_plus
+        assert peak_minus / peak_sec == pytest.approx(w_minus, rel=2e-2)
+        assert peak_plus / peak_sec == pytest.approx(w_plus, rel=2e-2)
 
 
 def test_paul_gas_damping_uses_exact_vth_and_uhv_noise_unclamped():
@@ -203,3 +214,25 @@ def test_js_mathieu_stability_and_beta_in_every_region_match_python():
             assert β == pytest.approx(β_py, rel=1e-6)
         else:
             assert β is None and np.isnan(β_py)
+
+
+def test_paul_static_susceptibility_and_asymmetric_sidebands_near_boundary():
+    """At large q (~0.85), stray-field shift uses exact Hill χ(0) (not m ω_sec²) and sidebands are asymmetric."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    params = {
+        'trap_type': 'linear', 'V_rf': 510.0, 'f_rf_kHz': 20.0, 'U_dc': 4.0,
+        'charge_e': 400, 'E_stray_V_m': 100.0, 'num_points': 120,
+    }
+    py_res = compute_paul_spectra(params)
+    js_res = _run_js_paul(params)
+    assert py_res['telemetry']['is_stable'] is True
+    assert py_res['telemetry']['q'][0] > 0.80
+    assert js_res['telemetry']['x_eq_stray_um'] == pytest.approx(py_res['telemetry']['x_eq_stray_um'], rel=1e-9)
+    assert js_res['telemetry']['x_micromotion_um'] == pytest.approx(py_res['telemetry']['x_micromotion_um'], rel=1e-9)
+
+    # Exact static susceptibility χ(0) gives > 1.4x larger shift than naive m ω_sec² near q = 0.85
+    m_kg = py_res['telemetry']['mass_fg'] * 1e-18
+    kx_sec = m_kg * (2.0 * np.pi * py_res['telemetry']['fx_kHz'] * 1e3) ** 2
+    naive_um = (400 * 1.602176634e-19 * 100.0 / kx_sec) * 1e6
+    assert py_res['telemetry']['x_eq_stray_um'] > 1.4 * naive_um

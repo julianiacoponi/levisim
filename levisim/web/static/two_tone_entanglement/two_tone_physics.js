@@ -8,6 +8,8 @@
  */
 
 export const PI = Math.PI;
+export const HBAR = 1.0545718176461565e-34;
+export const KB = 1.380649e-23;
 export const KHZ = 2.0 * PI * 1e3;
 export const DEG = PI / 180.0;
 
@@ -162,10 +164,12 @@ function gaussianMeasures4x4(V) {
   const nx = Math.max(0.0, 0.25 * (V[0] + V[5] - 2.0));
   const ny = Math.max(0.0, 0.25 * (V[10] + V[15] - 2.0));
   const purity = detV > 0 ? 1.0 / Math.sqrt(detV) : 0.0;
-  // Simple Duan witness: Var(X1 + X2) + Var(P1 - P2) < 4  (or X1 - X2, P1 + P2)
-  const duanPlus = (V[0] + V[10] + 2 * V[2]) + (V[5] + V[15] - 2 * V[7]);
-  const duanMinus = (V[0] + V[10] - 2 * V[2]) + (V[5] + V[15] + 2 * V[7]);
-  const duanMin = Math.min(duanPlus, duanMinus) / 4.0; // < 1 certifies entanglement
+  // Exact optimised Duan witness: min_{θ1, θ2, a} (Var u + Var v) / (2(a^2 + a^-2))
+  // Closed-form minimum over local rotations and weight a (< 1 certifies entanglement)
+  const trA = V[0] + V[5];
+  const trB = V[10] + V[15];
+  const corrMag = Math.hypot(V[2] - V[7], V[3] + V[6]);
+  const duanMin = 0.25 * (trA + trB - Math.hypot(trA - trB, 2.0 * corrMag));
 
   return { nu_tilde: nuTilde, E_N, nx, ny, purity, duan_ratio: duanMin };
 }
@@ -189,8 +193,12 @@ export function solveTwoTonePointJS(p, ratioOverride = null) {
 
   const heatX = DEPLANO2025.gamma_x_dec_kHz * KHZ * p.gamma_scale;
   const heatY = DEPLANO2025.gamma_y_dec_kHz * KHZ * p.gamma_scale;
-  // Thermal damping is tiny (~1e-4 Hz); heating rate Γ_j n_j = heatX, heatY
-  const gamX = 1e-4, gamY = 1e-4;
+  // Exact Bose-Einstein bath damping Γ_j = Γ_dec,j / n_BE(Ω_j, 300 K) matching deplano2025_multitrap
+  const Tbath = 300.0;
+  const nBeX = 1.0 / Math.expm1((HBAR * Ox) / (KB * Tbath));
+  const nBeY = 1.0 / Math.expm1((HBAR * Oy) / (KB * Tbath));
+  const gamX = heatX / nBeX;
+  const gamY = heatY / nBeY;
 
   // Tone amplitudes: c_- = 1/sqrt(1 + r^2), c_+ = r * exp(i phi) / sqrt(1 + r^2) (fixed_total_power)
   const norm = p.fixed_total_power ? Math.sqrt(1.0 + ratio * ratio) : 1.0;
@@ -273,10 +281,7 @@ export function solveTwoTonePointJS(p, ratioOverride = null) {
   Dq[4 * N + 4] = 2.0 * heatY + gamY;
   Dq[5 * N + 5] = 2.0 * heatY + gamY;
 
-  // Quick stability check: ratio >= 1 is always parametrically unstable; also V must be positive definite
-  if (ratio >= 0.999) {
-    return { stable: false, E_N: 0.0, nu_tilde: 99.0, nx: 999.0, ny: 999.0, purity: 0.0, duan_ratio: 99.0 };
-  }
+  // Stability is determined directly from the Lyapunov solution (no arbitrary ratio cutoff)
   const V = solveLyapunov6x6(Aq, Dq);
   if (!V || !isPositiveDefinite6x6(V)) {
     return { stable: false, E_N: 0.0, nu_tilde: 99.0, nx: 999.0, ny: 999.0, purity: 0.0, duan_ratio: 99.0 };
@@ -351,7 +356,7 @@ export function computeTwoToneStateJS(rawParams = {}) {
       duan_ratio: current.duan_ratio,
       cooperativity,
       threshold_C: p.fixed_total_power ? 2.0 + 2.0 * Math.SQRT2 : 4.0,
-      squeezing_r: p.ratio < 1.0 ? Math.atanh(p.ratio) : NaN,
+      squeezing_r: p.ratio < 1.0 ? Math.atanh(p.ratio) : null,
       nu_bar_kHz: 0.5 * (p.omega_x_kHz + p.omega_y_kHz),
     },
   };
