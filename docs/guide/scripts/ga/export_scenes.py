@@ -350,6 +350,7 @@ def export_more():
     this exports levisim's parameters for them and check values from levisim.ga
     """
     from scipy.constants import k as kB
+    from levisim.core.constants import ε0
     from levisim.core.units import kHz, mW, mm, nm, μm
     from levisim.ga import algebra, dark_focus, diamagnetic, libration, optical_binding, paul_trap
     from levisim.physics import Dumbbell, Trap, Tweezer
@@ -428,7 +429,7 @@ def export_more():
     # --- optical binding ------------------------------------------------------------------------------
     k = 2 * np.pi                                   # lengths in wavelengths, 4πε0 divided out
     d = np.array([0.6, 1.0, 2.07, 2.96, 5.5])
-    scale = 4 * np.pi * 8.8541878128e-12
+    scale = 4 * np.pi * ε0
     binding = {'check': {'d': rounded(d), 'G_re': rounded(np.real(optical_binding.transverse_green(d, k)) * scale),
                          'G_im': rounded(np.imag(optical_binding.transverse_green(d, k)) * scale),
                          'dG_re': rounded(np.real(optical_binding.transverse_green_derivative(d, k)) * scale),
@@ -451,7 +452,8 @@ def export_more():
             assert np.isclose(libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2],
                               libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
     circular = E0 * np.array([1, 1j, 0]) / np.sqrt(2)
-    spin = np.mean([libration.torque(libration.polarisability_map(α_perp, α_par, θ), circular, kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
+    circular_field = algebra.faraday(circular, np.zeros(3))
+    spin = np.mean([libration.torque(libration.polarisability(α_perp, α_par, θ), circular_field, k=kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
     libration_data = {'f_lib_kHz': round(float(Ω_lib / kHz), 2), 'spin_over_restoring': float(spin / (0.25 * Δα * E0**2)),
                       'anisotropy': float(Δα / np.real(α_perp)), 'wavelength_nm': 1565.0, 'power_mW': 1050.0, 'NA': NA}
     print(f'  libration: Ω_lib/2π = {libration_data["f_lib_kHz"]} kHz (van der Laan measured 757 kHz); spin torque / restoring torque = {libration_data["spin_over_restoring"]:.3e}')

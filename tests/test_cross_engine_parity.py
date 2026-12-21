@@ -221,6 +221,23 @@ def test_ga_paul_conangla_density_bug6_regression():
 
 
 @requires_ga_docs
+def test_ga_paul_sign_traps_quartic_scaling_and_export_script():
+    """A-19 & A-32 regressions: paul.js E-field/acceleration sign, traps.js √K dark-focus scaling, export_scenes.py."""
+    paul_src = (GA_DIR / 'js' / 'paul.js').read_text(encoding='utf-8')
+    assert '-(state.a + c) * p.x' in paul_src
+    assert '-(-state.a - c) * p.y' in paul_src
+    assert '-(a + 2 * q * Math.cos(2 * t))' in paul_src
+
+    traps_src = (GA_DIR / 'js' / 'traps.js').read_text(encoding='utf-8')
+    assert 'tile.overdamped && idx === 1 ? K : Math.sqrt(K)' in traps_src
+
+    export_src = (REPO_ROOT / 'docs' / 'guide' / 'scripts' / 'ga' / 'export_scenes.py').read_text(encoding='utf-8')
+    assert '8.8541878128e-12' not in export_src
+    assert 'from levisim.core.constants import ε0' in export_src
+    assert 'libration.torque(libration.polarisability(α_perp, α_par, θ), circular_field, k=kλ)' in export_src
+
+
+@requires_ga_docs
 def test_ga_focus_gas_and_axial_ratio_parity():
     """GA_FOCUS gas constant matches Core Python to 1e-12, and axial_ratio fixes BUG-2."""
     focus = _load_ga_data('focus.js')
@@ -251,18 +268,20 @@ def test_ga_more_traps_parity():
     more = _load_ga_data('more.js')
 
     # Dark focus (Almeida 2023)
-    dft, _ = DarkFocusTweezer.almeida2023_preset()
+    dft, dft_bead = DarkFocusTweezer.almeida2023_preset()
     rho = np.array(more['dark']['check']['rho_over_w0']) * dft.w0
     z = np.array(more['dark']['check']['z_over_zR']) * dft.zR
     R, Z = np.meshgrid(rho, z)
     u_ga = np.array(more['dark']['check']['re']) + 1j * np.array(more['dark']['check']['im'])
     np.testing.assert_allclose(np.abs(u_ga)**2, dft.normalized_intensity(R, Z).ravel(), atol=5e-6)
+    assert more['four']['dark_report']['krz_N_m3'] == pytest.approx(float(dft.analyze(dft_bead)['krz_N_m3']), rel=1e-6)
 
     # Paul trap (Conangla 2020)
     conangla_p = Sphere(r=100 * nm, material=FUSED_SILICA, charge=150, λ=1064 * nm)
     paul = PaulTrap.ring(900, 20 * kHz, r0=1 * mm, axis='x', κ_geom=0.5)
     _, q_c = paul.mathieu_parameters(conangla_p)
     assert more['paul']['conangla']['q'] == pytest.approx(abs(float(q_c[0])), abs=1e-4)
+    assert more['paul']['conangla']['rho'] == pytest.approx(float(conangla_p.ρ), abs=1e-6)
     assert more['paul']['conangla']['secular_kHz'] == pytest.approx(
         float(paul.secular_frequencies(conangla_p, order='exact')[0] / kHz), abs=1e-4,
     )

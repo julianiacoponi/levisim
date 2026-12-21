@@ -80,19 +80,25 @@ def potential(curvature, r):
 
 def field(paul, r, t):
     """
-    The rf field (`[...] Bivector+`) of a linear `PaulTrap` at positions r (`[...] Antivector-`)
-    and time t [s]: the slope of the saddle wedged with the observer's slice of time
+    The total (dc + rf) electric field (`[...] Bivector+`) of a `PaulTrap` (linear, ring, or
+    general geometry, with optional `U_dc`) in the x-y plane at positions r (`[...] Antivector-`)
+    and time t [s]: the slope of the quadratic potential wedged with the observer's slice of time
     [V/m]
     """
-    curvature = paul.κ_geom * paul.V_rf / paul.r0**2
+    rf_c = paul.rf_curvatures()[:2]
+    dc_c = paul.dc_curvatures()[:2]
     phase = float(getattr(paul, 'φ_rf', 0.0))
-    return np.cos(paul.Ω_rf * t + phase) * (mv.t ^ saddle(curvature)(r))
+    cos_drive = np.cos(paul.Ω_rf * t + phase)
+    cx = dc_c[0] + rf_c[0] * cos_drive
+    cy = dc_c[1] + rf_c[1] * cos_drive
+    quadric = cx * (mv.x * (mv.x & Position)) + cy * (mv.y * (mv.y & Position))
+    return mv.t ^ quadric(r)
 
 
 def rf_field(paul, r, t):
     """
-    The same field at radial positions r (..., 2) [m], read along x and y (..., 2): the force per
-    unit charge that levisim's `PaulTrap.force` returns
+    The electric field (dc + rf) of `paul` at x-y positions r (..., 2) [m], read along x and y
+    (..., 2): the force per unit charge that levisim's `PaulTrap.force` returns (in the z = c_z plane)
     [V/m]
     """
     r = np.asarray(r, dtype=float)
@@ -104,11 +110,12 @@ def rf_field(paul, r, t):
 
 def monodromy(a, q):
     """
-    The map M of (x, dx/dτ) over one period π of the Mathieu equation x'' + (a - 2q cos 2τ) x = 0,
-    as a 2x2 matrix whose columns are the images of (1, 0) and (0, 1)
+    The map M of (x, dx/dτ) over one period π of the Mathieu equation x'' + (a + 2q cos 2τ) x = 0
+    (matching `levisim.physics.fields.electric`), as a 2x2 matrix whose columns are the images of
+    (1, 0) and (0, 1)
     """
     def rhs(τ, Y):
-        return [Y[1], -(a - 2 * q * np.cos(2 * τ)) * Y[0], Y[3], -(a - 2 * q * np.cos(2 * τ)) * Y[2]]
+        return [Y[1], -(a + 2 * q * np.cos(2 * τ)) * Y[0], Y[3], -(a + 2 * q * np.cos(2 * τ)) * Y[2]]
     solution = solve_ivp(rhs, (0.0, np.pi), [1.0, 0.0, 0.0, 1.0], rtol=1e-11, atol=1e-13, method='DOP853')
     x1, v1, x2, v2 = solution.y[:, -1]
     return np.array([[x1, x2], [v1, v2]])

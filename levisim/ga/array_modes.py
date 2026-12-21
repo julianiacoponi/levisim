@@ -78,10 +78,10 @@ def displacements(u):
 
 def coupling_vector(g, Ω):
     """
-    q = Σ_j 2 g_j √Ω_j x_j (`[] Vector+`): the light's readout of the array, for light-mechanical
-    couplings g_j and bare frequencies Ω_j [2π·Hz]
+    q = Σ_j 2 g_j √Ω_j x_j (`[] Vector+`): the light's readout of the array, for (possibly complex)
+    light-mechanical couplings g_j and bare frequencies Ω_j [2π·Hz]
     """
-    g, Ω = np.asarray(g, dtype=float), np.asarray(Ω, dtype=float)
+    g, Ω = np.asarray(g, dtype=complex), np.asarray(Ω, dtype=float)
     return (coordinate_planes(len(Ω)) * (2 * g * np.sqrt(Ω))).sum(axis=-1)
 
 
@@ -104,24 +104,46 @@ def cavity_response(λ, Δ, κ):
     return Δ / ((λ + κ / 2)**2 + Δ**2)
 
 
+def _cavity_propagators(λ, Δ, κ):
+    """Cavity propagators η(λ) = 1/(λ + κ/2 - iΔ) and η_c(λ) = 1/(λ + κ/2 + iΔ)"""
+    return 1 / (λ + κ / 2 - 1j * Δ), 1 / (λ + κ / 2 + 1j * Δ)
+
+
 def dynamical_map(Ω, Γ, g, Δ, κ, λ):
     """
-    K(λ) = K0(λ) + c(λ) q (q & ·) (`Vector+ <- Antivector-`): the oscillators plus the one dyad
-    through which the light acts
+    K(λ) (`Vector+ <- Antivector-`): the uncoupled oscillators plus the cavity-mediated coupling.
+    Reduces to K0(λ) + c(λ) q (q & ·) for real couplings g, and to the exact rank-2 map
+    K0(λ) - (i/2) η(λ) q* (q & ·) + (i/2) η_c(λ) q (q* & ·) for complex couplings g.
     """
     _, _, Motion = configuration_space(len(Ω))
-    q = coupling_vector(g, Ω)                                         # [] Vector+
-    return oscillator_map(Ω, Γ, λ) + cavity_response(λ, Δ, κ) * (q * (q & Motion))
+    g_arr = np.asarray(g, dtype=complex)
+    q = coupling_vector(g_arr, Ω)                                     # [] Vector+
+    if np.all(np.imag(g_arr) == 0):
+        return oscillator_map(Ω, Γ, λ) + cavity_response(λ, Δ, κ) * (q * (q & Motion))
+    q_conj = coupling_vector(np.conj(g_arr), Ω)                       # [] Vector+
+    η, ηc = _cavity_propagators(λ, Δ, κ)
+    return oscillator_map(Ω, Γ, λ) - (0.5j * η) * (q_conj * (q & Motion)) + (0.5j * ηc) * (q * (q_conj & Motion))
 
 
 def secular(Ω, Γ, g, Δ, κ, λ):
     """
-    1 + c(λ) q & K0(λ)⁻¹(q): the readout paired with the motion its own push causes. Its roots are
-    the eigenvalues of levisim's drift matrix
+    det K(λ) / det K0(λ): reduces to 1 + c(λ) q & K0(λ)⁻¹(q) for real couplings g, and includes the
+    exact rank-2 cross term η(λ) η_c(λ) (Σ_++ Σ_-- - Σ_+-²) for complex couplings g (non-zero
+    tweezer phases or off-node z coupling). Its roots are the eigenvalues of levisim's drift matrix.
     """
-    q = coupling_vector(g, Ω)                                         # [] Vector+
-    pushed = oscillator_map(Ω, Γ, λ).solve(q)                         # [] Antivector-
-    return 1 + cavity_response(λ, Δ, κ) * (q & pushed).to_array()
+    g_arr = np.asarray(g, dtype=complex)
+    q = coupling_vector(g_arr, Ω)                                     # [] Vector+
+    K0 = oscillator_map(Ω, Γ, λ)
+    pushed = K0.solve(q)                                              # [] Antivector-
+    if np.all(np.imag(g_arr) == 0):
+        return 1 + cavity_response(λ, Δ, κ) * (q & pushed).to_array()
+    q_conj = coupling_vector(np.conj(g_arr), Ω)                       # [] Vector+
+    pushed_conj = K0.solve(q_conj)                                    # [] Antivector-
+    η, ηc = _cavity_propagators(λ, Δ, κ)
+    Σ_pm = -0.5j * (q & pushed_conj).to_array()
+    Σ_pp = -0.5j * (q & pushed).to_array()
+    Σ_mm = -0.5j * (q_conj & pushed_conj).to_array()
+    return 1 + (η - ηc) * Σ_pm + η * ηc * (Σ_pp * Σ_mm - Σ_pm**2)
 
 
 def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
@@ -164,81 +186,134 @@ def interlacing_guesses(Ω, Γ, g, Δ, κ):
     detuning Δ > 0, or on the positive real axis when the lowest static eigenvalue is negative)
     [2π·Hz]
     """
-    Ω = np.sort(np.asarray(Ω, dtype=float))
-    damping = float(np.mean(np.broadcast_to(Γ, Ω.shape))) / 2
-    eigvals = static_modes(Ω, g, Δ, κ)[0]
+    Ω_arr = np.asarray(Ω, dtype=float)
+    Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
+    order = np.lexsort((Γ_arr, Ω_arr))
+    Ω_s, Γ_s = Ω_arr[order], Γ_arr[order]
+    eigvals = np.real(static_modes(Ω_arr, g, Δ, κ)[0])
     mids = []
-    for lo, hi in zip(Ω[:-1], Ω[1:]):
+    for i in range(len(Ω_s) - 1):
+        lo, hi = Ω_s[i], Ω_s[i + 1]
+        damping = 0.25 * (Γ_s[i] + Γ_s[i + 1])
         if abs(hi - lo) <= 1e-12 * max(abs(lo), abs(hi), 1.0):
             mids.append(-damping - 1j * lo)
         else:
             mids.append(-damping - 1j * 0.5 * (lo + hi))
     if Δ > 0:
-        bright = np.sqrt(max(eigvals[-1], Ω[-1]**2))
+        bright = np.sqrt(max(eigvals[-1], Ω_s[-1]**2))
         bright_guess = 0.05 * κ - 1j * bright
     else:
         lowest = eigvals[0]
         if lowest <= 0:
             bright_guess = np.sqrt(max(-lowest, (0.05 * κ)**2)) + 0j
         else:
-            bright = np.sqrt(max(lowest, (0.2 * Ω[0])**2))
+            bright = np.sqrt(max(lowest, (0.2 * Ω_s[0])**2))
             bright_guess = -0.05 * κ - 1j * bright
     return np.array(mids + [bright_guess], dtype=complex)
 
 
-def mode_shape(Ω, Γ, g, λ):
+def mode_shape(Ω, Γ, g, λ, Δ=None, κ=None):
     """
-    The mode at the root λ, the motion K0(λ)⁻¹(q) that the light's push causes, read by the
-    coordinate planes as scaled displacements q_j / k_j(λ) and brought to unit Euclidean length
+    The mode at the root λ, brought to unit Euclidean length. For non-degenerate poles with real (or
+    common-phase) couplings this is K0(λ)⁻¹(q); at exact degenerate dark poles (k_j(λ) = 0) it
+    returns a unit nullspace vector in the degenerate dark hyperplane without raising `LinAlgError`.
+    Pass `Δ` and `κ` for general complex couplings with unequal phases.
     """
-    u = displacements(oscillator_map(Ω, Γ, λ).solve(coupling_vector(g, Ω)))
+    Ω_arr = np.asarray(Ω, dtype=float)
+    Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
+    g_arr = np.asarray(g, dtype=complex)
+    k0 = (λ + Γ_arr / 2)**2 + Ω_arr**2
+    zero_idx = np.where(np.abs(k0) <= 1e-12 * np.maximum(Ω_arr**2, 1.0))[0]
+    if len(zero_idx) >= 1:
+        u = np.zeros(len(Ω_arr), dtype=complex)
+        if len(zero_idx) == 1:
+            u[zero_idx[0]] = 1.0
+        else:
+            q_sub = 2 * g_arr[zero_idx] * np.sqrt(Ω_arr[zero_idx])
+            if np.all(np.imag(q_sub) == 0) or len(zero_idx) == 2:
+                A = q_sub[None, :]
+            else:
+                A = np.vstack([q_sub, np.conj(q_sub)])
+            _, _, vh = np.linalg.svd(A)
+            u[zero_idx] = np.conj(vh[-1])
+        return u / np.linalg.norm(u)
+    if Δ is not None and κ is not None and np.any(np.imag(g_arr) != 0):
+        η, ηc = _cavity_propagators(λ, Δ, κ)
+        K0 = oscillator_map(Ω_arr, Γ_arr, λ)
+        q = coupling_vector(g_arr, Ω_arr)
+        q_conj = coupling_vector(np.conj(g_arr), Ω_arr)
+        pushed = K0.solve(q)
+        pushed_conj = K0.solve(q_conj)
+        Σ_pm = -0.5j * (q & pushed_conj).to_array()
+        Σ_pp = -0.5j * (q & pushed).to_array()
+        Σ_mm = -0.5j * (q_conj & pushed_conj).to_array()
+        M = np.array([[1 + η * Σ_pm, -ηc * Σ_pp], [η * Σ_mm, 1 - ηc * Σ_pm]], dtype=complex)
+        _, _, vh = np.linalg.svd(M)
+        α, β = np.conj(vh[-1])
+        u = displacements((0.5j * η * α) * pushed_conj - (0.5j * ηc * β) * pushed)
+        return u / np.linalg.norm(u)
+    u = displacements(oscillator_map(Ω_arr, Γ_arr, λ).solve(coupling_vector(g_arr, Ω_arr)))
     return u / np.linalg.norm(u)
 
 
 def brightness(Ω, g, u):
     """
     The squared magnitude of `q & u` for a mode of unit Euclidean length u (M,), over the squared
-    length of q in the same metric: 1 for the motion the readout is most sensitive to, 0 for a
-    motion in the hyperplane q
+    Euclidean length of q: 1 for the motion the readout is most sensitive to, 0 for a motion in the
+    hyperplane q
     """
-    q = coupling_vector(g, Ω)                                         # [] Vector+
-    return float(abs((q & motion(u)).to_array())**2 / np.real(q.dot(q).to_array()))
+    g_arr = np.asarray(g, dtype=complex)
+    Ω_arr = np.asarray(Ω, dtype=float)
+    q = coupling_vector(g_arr, Ω_arr)                                 # [] Vector+
+    denom = float(np.sum(np.abs(2 * g_arr * np.sqrt(Ω_arr))**2))
+    return float(abs((q & motion(u)).to_array())**2 / denom)
 
 
 def static_modes(Ω, g, Δ, κ):
     """
-    Eigenvalues (ascending, [2π·Hz]²) and unit eigenvectors (columns) of the real symmetric form
-    `u & K(0)(u)` with Γ = 0, against the Euclidean metric of the scaled coordinates: the squared
-    frequencies the modes would have if the cavity followed the motion instantly. The lowest
+    Eigenvalues (ascending by real part, [2π·Hz]²) and unit eigenvectors (columns) of the static
+    form `u & K(0)(u)` with Γ = 0, against the Euclidean metric of the scaled coordinates: the
+    squared frequencies the modes would have if the cavity followed the motion instantly. The lowest
     belongs to the bright mode; the array is statically unstable once it is negative, that is once
     -c(0) q & K0⁻¹(q) > 1.
     """
     M = len(Ω)
     axes = coordinate_planes(M).dual()                                # [M] Antivector-
     K = dynamical_map(Ω, 0.0, g, Δ, κ, 0.0)                           # Vector+ <- Antivector-
-    form = (K(axes)[:, None] & axes[None, :]).to_array()              # [M, M]
-    return np.linalg.eigh(np.real(form))
+    form = np.real((K(axes)[:, None] & axes[None, :]).to_array())     # [M, M]
+    if np.allclose(form, form.T, rtol=1e-12, atol=1e-12 * max(float(np.max(np.abs(form))), 1.0)):
+        return np.linalg.eigh(0.5 * (form + form.T))
+    values, vectors = np.linalg.eig(form)
+    order = np.argsort(values.real)
+    return values[order], vectors[:, order]
 
 
 def output_rows(Ω, Γ, g, Δ, κ, ω):
     """
     The light leaving the cavity as a sum over the vacuum and thermal inputs, at each frequency ω:
     the coefficients of a_out(ω) and of a_out†(ω) on (a_in, a_in†, b_in,1, b_in,1†, ...), two arrays
-    of shape [ω, 2 + 2M]. The motions enter only through Z = Σ g_j (b_j + b_j†), and the same
-    scalar that gives the modes divides it: Z = (...) / secular(λ = -iω). So a spectrum needs no
-    matrix inverse, only the dyad once more.
+    of shape [ω, 2 + 2M]. Supports both real and complex light-mechanical couplings g_j via the
+    exact 2×2 elimination of Z = Σ g_j (b_j + b_j†) and Z̃ = Σ g_j* (b_j + b_j†).
     """
-    Ω, g = np.asarray(Ω, dtype=float), np.asarray(g, dtype=float)
+    Ω, g = np.asarray(Ω, dtype=float), np.asarray(g, dtype=complex)
     Γ = np.broadcast_to(np.asarray(Γ, dtype=float), Ω.shape)
     ω = np.atleast_1d(np.asarray(ω, dtype=float))[:, None]
     χ, χc = 1 / (Γ / 2 - 1j * (ω - Ω)), 1 / (Γ / 2 - 1j * (ω + Ω))                # b_j and b_j† respond
     η, ηc = 1 / (κ / 2 - 1j * (ω + Δ)), 1 / (κ / 2 - 1j * (ω - Δ))                # a and a† respond
-    Σ = np.sum(g**2 * (χ - χc), axis=1, keepdims=True)
-    D = 1 + Σ * (η - ηc)                                                           # secular(λ = -iω)
-    Z = np.empty((len(ω), 2 + 2 * len(Ω)), dtype=complex)                          # Z on each input
-    Z[:, 0:1], Z[:, 1:2] = 1j * Σ * np.sqrt(κ) * η / D, 1j * Σ * np.sqrt(κ) * ηc / D
-    Z[:, 2::2], Z[:, 3::2] = g * np.sqrt(Γ) * χ / D, g * np.sqrt(Γ) * χc / D
-    a_out, a_out_dagger = -1j * np.sqrt(κ) * η * Z, 1j * np.sqrt(κ) * ηc * Z
+    diff = χ - χc
+    Σ_pm = np.sum(np.abs(g)**2 * diff, axis=1, keepdims=True)
+    Σ_pp = np.sum(g**2 * diff, axis=1, keepdims=True)
+    Σ_mm = np.sum(np.conj(g)**2 * diff, axis=1, keepdims=True)
+    D = 1 + (η - ηc) * Σ_pm + η * ηc * (Σ_pp * Σ_mm - Σ_pm**2)                    # secular(λ = -iω)
+    R = np.empty((len(ω), 2 + 2 * len(Ω)), dtype=complex)
+    Rt = np.empty_like(R)
+    R[:, 0:1], R[:, 1:2] = 1j * np.sqrt(κ) * Σ_pm * η, 1j * np.sqrt(κ) * Σ_pp * ηc
+    Rt[:, 0:1], Rt[:, 1:2] = 1j * np.sqrt(κ) * Σ_mm * η, 1j * np.sqrt(κ) * Σ_pm * ηc
+    R[:, 2::2], R[:, 3::2] = g * np.sqrt(Γ) * χ, g * np.sqrt(Γ) * χc
+    Rt[:, 2::2], Rt[:, 3::2] = np.conj(g) * np.sqrt(Γ) * χ, np.conj(g) * np.sqrt(Γ) * χc
+    Z = ((1 - ηc * Σ_pm) * R + ηc * Σ_pp * Rt) / D
+    Zt = (-η * Σ_mm * R + (1 + η * Σ_pm) * Rt) / D
+    a_out, a_out_dagger = -1j * np.sqrt(κ) * η * Z, 1j * np.sqrt(κ) * ηc * Zt
     a_out[:, 0] += (1 - κ * η)[:, 0]
     a_out_dagger[:, 1] += (1 - κ * ηc)[:, 0]
     return a_out, a_out_dagger
@@ -272,13 +347,29 @@ def homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ):
 
 def from_multitrap(mtrap):
     """
-    (Ω, Γ, g, Δ_eff, κ) of a levisim `MultiTrap` whose motions couple only through the cavity
-    (as with `toy_params`): arrays over its dimensions, and the cavity's effective detuning and
-    linewidth
+    (Ω, Γ, G, Δ_eff, κ) of a levisim `MultiTrap` whose motions couple only through the cavity
+    (with Markovian mechanical baths): arrays over its dimensions (complex `d.G` when any coupling
+    carries a phase, real float array otherwise), and the cavity's effective detuning and linewidth.
+    Raises `NotImplementedError` if `mtrap.brownian_bath` is True or `mtrap.mechanical_coupling_matrix`
+    has non-negligible direct mechanical couplings g_jk.
     """
+    if getattr(mtrap, 'brownian_bath', False):
+        raise NotImplementedError(
+            'levisim.ga.array_modes assumes a Markovian (rotating-wave) mechanical bath; '
+            'MultiTrap(brownian_bath=True) is not supported'
+        )
     dimensions = list(mtrap.dimensions.values())
-    Ω = np.array([d.Ω for d in dimensions])
-    Γ = np.array([d.Γ for d in dimensions])
-    g = np.array([d.g for d in dimensions])
+    Ω = np.array([d.Ω for d in dimensions], dtype=float)
+    Γ = np.array([d.Γ for d in dimensions], dtype=float)
+    mech = getattr(mtrap, 'mechanical_coupling_matrix', None)
+    if mech is not None and np.size(mech) > 0:
+        scale = max(float(np.max(np.abs(Ω))) if Ω.size else 0.0, 1.0)
+        if float(np.max(np.abs(mech))) > 1e-12 * scale:
+            raise NotImplementedError(
+                'levisim.ga.array_modes assumes motions couple only through the cavity; '
+                'non-zero mechanical_coupling_matrix (g_jk) is not supported'
+            )
+    G = np.array([getattr(d, 'G', d.g) for d in dimensions], dtype=complex)
+    g = np.real(G) if np.all(np.imag(G) == 0) else G
     Δ_eff = getattr(mtrap.cavity, 'Δ_eff', mtrap.cavity.Δ)
     return Ω, Γ, g, Δ_eff, mtrap.cavity.κ

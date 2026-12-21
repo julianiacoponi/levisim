@@ -230,17 +230,19 @@ def state_log_negativity(ρ):
 
 def squeezed_thermal(n=0.0, r=0.0):
     """
-    One particle's covariance (vacuum = ½): thermal occupation n, position spread stretched by exp(r)
-    and momentum spread shrunk by the same factor
+    One particle's covariance (vacuum = ½): thermal occupation n, position spread squeezed by
+    exp(-r) and momentum spread stretched by exp(r), matching `MultiTrap` /
+    `levisim.analysis.gaussian_states.squeezed_thermal_covariance`
     """
-    return (n + 0.5) * np.diag([np.exp(2 * r), np.exp(-2 * r)])
+    return (n + 0.5) * np.diag([np.exp(-2 * r), np.exp(2 * r)])
 
 
 def heating_rate(Γ, T, ω, spread=None, gas_mass=None):
     """
-    D = 2 (Γ/ω) k_B T / (ħω): the momentum diffusion per unit ωt, in units of ħmω, of a bath of
-    damping rate Γ and temperature T (n_th Γ phonons per second for a trapped particle). Damping
-    itself is left out, which holds while Γt ≪ 1.
+    D = 2 (Γ/ω) (n_BE(ω, T) + ½) = (Γ/ω) coth(ħω / 2k_B T): the momentum diffusion per unit ωt,
+    in units of ħmω, of a thermal bath of damping rate Γ and temperature T (reduces to
+    2 (Γ/ω) k_B T / (ħω) in the high-temperature limit k_B T ≫ ħω). Damping itself is left out,
+    which holds while Γt ≪ 1.
 
     Diffusion describes the kicks of the gas only while the particle is spread over less than the
     thermal wavelength λ = h/√(2π m_gas k_B T) of the molecules. A wider state cannot lose coherence
@@ -249,7 +251,11 @@ def heating_rate(Γ, T, ω, spread=None, gas_mass=None):
     result of levisim.
     [·]
     """
-    D = 2 * (Γ / ω) * kB * T / (ħ * ω)
+    if T <= 0:
+        n_eff = 0.5
+    else:
+        n_eff = 0.5 / np.tanh(0.5 * ħ * ω / (kB * T))
+    D = 2 * (Γ / ω) * n_eff
     if spread is None:
         return D
     return D / (1 + (spread / gas_wavelength(T, gas_mass))**2)
@@ -335,7 +341,7 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     [·]
     """
     ωt = np.asarray(ωt, dtype=float)
-    v, stretch = n + 0.5, np.exp(2 * r)
+    v, stretch = n + 0.5, np.exp(-2 * r)
     N_common, W_common = _mode_step(0.0 if released else 1.0, ωt)
     _, W_relative = _mode_step(-2 * η if released else 1 - 2 * η, ωt)
     E = _relative_minus_common(η, ωt, released)
