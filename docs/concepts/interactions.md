@@ -94,11 +94,14 @@ $$
 
 splitting cleanly into reciprocal ($k_1$) and anti-reciprocal ($k_2$) couplings.
 
-```{figure} figures/optical_binding.png
+```{levisim-plot} optical_binding
+:alt: Axial optical-binding coupling of two 105 nm silica spheres vs separation and phase
+:fallback: concepts/figures/optical_binding.png
+
 Axial optical-binding coupling of two 105 nm silica spheres (400 mW tweezers, 730 nm waists, Rieser
-et al. parameters). Left: non-reciprocal asymmetry at $\Delta\phi = \pi/2$. Middle: reciprocal and
-anti-reciprocal parts vs optical phase at $d = 3.2$ μm. Right: separation along the polarisation
-axis has no $1/d$ far-field term and decays as $1/d^2$.
+et al. parameters). **(a)** Non-reciprocal asymmetry at $\Delta\phi = \pi/2$. **(b)** Reciprocal and
+anti-reciprocal parts vs optical phase at $d_0 = 3.2$ μm. **(c)** Separation along the polarisation
+axis has no $1/d_0$ far-field term and decays as $1/d_0^2$.
 ```
 
 **Caveats:** point-dipole model (warns for $kR > 0.6$); paraxial tweezers without longitudinal field

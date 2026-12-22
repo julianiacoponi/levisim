@@ -25,7 +25,19 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import quiet_console, COLOURS, plotly_layout, save, setup_matplotlib, stacked_panels  # noqa: E402
+from common import (  # noqa: E402
+    COLOURS,
+    PLOT_DATA,
+    add_log_baseline_fill,
+    add_log_linear_toggle,
+    add_panel_titles,
+    plotly_layout,
+    quiet_console,
+    rgba_str,
+    save,
+    setup_matplotlib,
+    stacked_panels,
+)
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate  # noqa: E402
 from levisim.core.units import degrees, kHz, μs  # noqa: E402
@@ -38,8 +50,42 @@ ANGLE_COLOURS = {45: COLOURS['red'], -45: COLOURS['teal']}
 BAND = (95e3, 200e3)  # Hz, the plotted band around Ωy/2π = 135.8 kHz and Ωx/2π = 156.3 kHz
 
 
-def compute(quick=False):
-    """Seeded simulations at ψ = ±45° and their theory curves, one-sided, in m²/Hz"""
+CACHE_FILE = PLOT_DATA / f'{NAME}.npz'
+
+
+def _save_cache(data):
+    PLOT_DATA.mkdir(parents=True, exist_ok=True)
+    arrays = dict(
+        f_theory=data['f_theory'],
+        thermal_xx=data['thermal']['xx'],
+        thermal_yy=data['thermal']['yy'],
+    )
+    for ψ in ANGLES:
+        tag = 'p45' if ψ > 0 else 'm45'
+        arrays[f'f_{tag}'] = data[ψ]['f']
+        for ij in ('xx', 'yy', 'xy'):
+            arrays[f'sim_{tag}_{ij}'] = data[ψ][ij]
+            arrays[f'th_{tag}_{ij}'] = data[f'theory_{ψ}'][ij]
+    np.savez_compressed(CACHE_FILE, **arrays)
+
+
+def _load_cache():
+    z = np.load(CACHE_FILE)
+    data = dict(
+        f_theory=z['f_theory'],
+        thermal=dict(xx=z['thermal_xx'], yy=z['thermal_yy']),
+    )
+    for ψ in ANGLES:
+        tag = 'p45' if ψ > 0 else 'm45'
+        data[ψ] = dict(f=z[f'f_{tag}'], **{ij: z[f'sim_{tag}_{ij}'] for ij in ('xx', 'yy', 'xy')})
+        data[f'theory_{ψ}'] = {ij: z[f'th_{tag}_{ij}'] for ij in ('xx', 'yy', 'xy')}
+    return data
+
+
+def compute(quick=False, use_cache=True):
+    """Seeded simulations at ψ = ±45° and their theory curves, one-sided, in m²/Hz."""
+    if not quick and use_cache and CACHE_FILE.is_file():
+        return _load_cache()
     quiet_console()
     num_samples, num_segments = (50_000, 10) if quick else (400_000, 40)
     data = {}
@@ -100,35 +146,122 @@ def static_figure(data):
 
 def interactive_figure(data):
     import plotly.graph_objects as go
-    fig = stacked_panels(row_heights=[0.55, 0.45], shared_xaxes=True)
+
+    fig = stacked_panels(row_heights=[0.54, 0.46], shared_xaxes=True)
     ft = data['f_theory'] / 1e3
-    for ij, label in (('xx', 'S<sub>xx</sub>'), ('yy', 'S<sub>yy</sub>')):
-        fig.add_trace(go.Scatter(x=ft, y=data['thermal'][ij], name=f'{label}, thermal only', line=dict(color=COLOURS['blue'], width=1, dash='dot'),
-                                 fill='tozeroy', fillcolor='rgba(31,79,180,0.15)', legendgroup='thermal'), row=1, col=1)
+    y_floor = 3e-25
+
+    # Thermal-only reference (safe baseline fill on log y-axis)
+    thermal_sum = data['thermal']['xx'] + data['thermal']['yy']
+    add_log_baseline_fill(
+        fig,
+        ft,
+        thermal_sum,
+        y_floor,
+        rgba_str(COLOURS['blue'], 0.16),
+        row=1,
+        col=1,
+        name='thermal only (β = 0)',
+        line=dict(color=COLOURS['blue'], width=1.2, dash='dot'),
+        legendgroup='thermal',
+        hovertemplate='f = %{x:.2f} kHz<br>thermal PSD = %{y:.3e} m²/Hz<extra></extra>',
+    )
+
+    # Combined theory curve (monochrome ink — flips in dark mode)
+    th_sum = data['theory_45']['xx'] + data['theory_45']['yy']
+    fig.add_trace(
+        go.Scatter(
+            x=ft,
+            y=th_sum,
+            name='theory S<sub>xx</sub>+S<sub>yy</sub> (either ±45°)',
+            line=dict(color='#111827', width=1.8),
+            meta={'ink': True},
+            legendgroup='theory',
+            hovertemplate='f = %{x:.2f} kHz<br>theory PSD = %{y:.3e} m²/Hz<extra></extra>',
+        ),
+        row=1,
+        col=1,
+    )
+
     for ψ in ANGLES:
         c = ANGLE_COLOURS[ψ]
         f = data[ψ]['f'] / 1e3
-        for ij, label in (('xx', 'S<sub>xx</sub>'), ('yy', 'S<sub>yy</sub>')):
-            fig.add_trace(go.Scatter(x=f, y=data[ψ][ij], mode='markers', name=f'{label} simulated, ψ = {ψ:+d}°', legendgroup=f'psd{ψ}',
-                                     marker=dict(color=c, size=4, symbol='circle-open' if ψ > 0 else 'square-open')), row=1, col=1)
-        fig.add_trace(go.Scatter(x=ft, y=data[f'theory_{ψ}']['xy'], name=f'C<sub>xy</sub> theory, ψ = {ψ:+d}°', legendgroup=f'csd{ψ}',
-                                 line=dict(color=c, width=2.5)), row=2, col=1)
-        fig.add_trace(go.Scatter(x=f, y=data[ψ]['xy'], mode='markers', name=f'C<sub>xy</sub> simulated, ψ = {ψ:+d}°', legendgroup=f'csd{ψ}',
-                                 marker=dict(color=c, size=4, symbol='circle-open' if ψ > 0 else 'square-open')), row=2, col=1)
-    for ij in ('xx', 'yy'):
-        fig.add_trace(go.Scatter(x=ft, y=data['theory_45'][ij], name='PSD theory (either sign of ψ)', line=dict(color='black', width=1.5),
-                                 legendgroup='theory', showlegend=ij == 'xx'), row=1, col=1)
-    fig.update_yaxes(type='log', title_text='PSD (m²/Hz)', range=[np.log10(3e-25), np.log10(3e-20)], row=1, col=1)
+        sym = 'circle-open' if ψ > 0 else 'square-open'
+        fig.add_trace(
+            go.Scatter(
+                x=f,
+                y=data[ψ]['xx'] + data[ψ]['yy'],
+                mode='markers',
+                name=f'ψ = {ψ:+d}° (simulated)',
+                legendgroup=f'ang{ψ}',
+                marker=dict(color=c, size=4.5, symbol=sym, line=dict(width=1.1)),
+                hovertemplate=f'f = %{{x:.2f}} kHz<br>S<sub>xx</sub>+S<sub>yy</sub> = %{{y:.3e}} m²/Hz<extra>ψ = {ψ:+d}°</extra>',
+            ),
+            row=1,
+            col=1,
+        )
+        # Shaded C_xy theory lobes + curve + simulated markers in Panel (b)
+        fig.add_trace(
+            go.Scatter(
+                x=ft,
+                y=data[f'theory_{ψ}']['xy'],
+                name=f'C<sub>xy</sub> theory, ψ = {ψ:+d}°',
+                legendgroup=f'ang{ψ}',
+                showlegend=False,
+                line=dict(color=c, width=2.2),
+                fill='tozeroy',
+                fillcolor=rgba_str(c, 0.16),
+                hovertemplate=f'f = %{{x:.2f}} kHz<br>C<sub>xy</sub> theory = %{{y:+.3e}} m²/Hz<extra>ψ = {ψ:+d}°</extra>',
+            ),
+            row=2,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=f,
+                y=data[ψ]['xy'],
+                mode='markers',
+                name=f'C<sub>xy</sub> sim, ψ = {ψ:+d}°',
+                legendgroup=f'ang{ψ}',
+                showlegend=False,
+                marker=dict(color=c, size=4.5, symbol=sym, line=dict(width=1.1)),
+                hovertemplate=f'f = %{{x:.2f}} kHz<br>C<sub>xy</sub> sim = %{{y:+.3e}} m²/Hz<extra>ψ = {ψ:+d}°</extra>',
+            ),
+            row=2,
+            col=1,
+        )
+
+    # Optional individual S_xx, S_yy curves (hidden by default so legend stays uncluttered)
+    for ij, label, col in (('xx', 'S<sub>xx</sub>', COLOURS['purple']), ('yy', 'S<sub>yy</sub>', COLOURS['orange'])):
+        fig.add_trace(
+            go.Scatter(
+                x=ft,
+                y=data['theory_45'][ij],
+                name=f'{label} theory',
+                visible='legendonly',
+                line=dict(color=col, width=1.6, dash='dash'),
+                hovertemplate=f'f = %{{x:.2f}} kHz<br>{label} = %{{y:.3e}} m²/Hz<extra></extra>',
+            ),
+            row=1,
+            col=1,
+        )
+
+    fig.add_hline(y=0, line_color='#334155', line_width=1.1, row=2, col=1)
+    log_range = [float(np.log10(y_floor)), float(np.log10(3e-20))]
+    fig.update_yaxes(type='log', title_text='PSD (m²/Hz)', range=log_range, row=1, col=1)
     fig.update_yaxes(title_text='C<sub>xy</sub> (m²/Hz)', row=2, col=1)
-    fig.update_xaxes(title_text='frequency (kHz)', range=[ft[0], ft[-1]], row=2, col=1)
-    return plotly_layout(fig, height=760)
+    fig.update_xaxes(title_text='frequency (kHz)', range=[float(ft[0]), float(ft[-1])], row=2, col=1)
+    add_panel_titles(fig, ['(a) Position PSDs S<sub>xx</sub> + S<sub>yy</sub> (insensitive to sign of ψ)', '(b) Co-spectrum C<sub>xy</sub> = Re S<sub>xy</sub> (sign gives quadrant)'])
+    add_log_linear_toggle(fig, rows=(1,), log_ranges={1: log_range})
+    return plotly_layout(fig, height=780, legend_y=1.06)
 
 
 if __name__ == '__main__':
     import time
     start = time.time()
-    data = compute()
-    print(f'computed in {time.time() - start:.1f} s')
+    data = compute(use_cache=False)
+    _save_cache(data)
+    print(f'computed in {time.time() - start:.1f} s (cached to {CACHE_FILE})')
     trap = Trap()
     print(f'Ωx/2π = {trap.Ωx/kHz:.2f} kHz, Ωy/2π = {trap.Ωy/kHz:.2f} kHz, T_eff = {trap.T_eff}')
     for ψ in ANGLES:

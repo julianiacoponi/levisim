@@ -79,6 +79,14 @@ print(f'Ω/2π = {Ω / 2 / np.pi / 1e3:.2f} kHz, Γ/2π = {Γ / 2 / np.pi / 1e3:
 
 This prints $\psi$ = 10°, 30°, 50°, 70°, −20°, −60° with $S_\mathrm{dir} = 3$ and $S_\mathrm{th} = 1$.
 
+```{levisim-plot} measured_spectra_fit
+:alt: Synthetic measured PSDs, calibrated co-spectra, and recovered directional force angles
+
+Interactive output of the 6-angle synthetic `MeasuredSpectra` example above: **(a)** noise-on PSDs
+$G_{xx} + G_{yy}$ against the thermal floor (click legend entries to toggle angles), **(b)** calibrated
+co-spectra $C_{xy}$ whose sign fixes the quadrant, and **(c)** recovered vs set force angles $\psi$.
+```
+
 ## Caveats
 
 - Lorentzian fits weight the bins by the inverse of the spectrum, which suits averaged spectra; a single

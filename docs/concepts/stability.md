@@ -69,13 +69,13 @@ with $\bar\Omega = (\Omega_1 + \Omega_2)/2$ and $\delta = \Omega_1 - \Omega_2$:
 - **Exceptional points (EPs):** at $\delta^2/4 + g_{12}g_{21} = 0$, both eigenvalues and
   eigenvectors coalesce.
 
-```{figure} figures/stability_two_mode_model.png
-:width: 95%
+```{levisim-plot} stability_two_mode_model
 :alt: Eigenvalues of the two-mode model against detuning for reciprocal and dissipative coupling
+:fallback: concepts/figures/stability_two_mode_model.png
 
-Two-mode model with $\gamma = g/2$ (frequencies top, real parts bottom; red line is
-$\mathrm{Re}\,\lambda = 0$). Left: reciprocal avoided crossing at constant damping. Right:
-dissipative coupling with level attraction between the exceptional points ($|\delta| = 2g$) and
+Two-mode model with $\gamma = g/2$ (**a**: eigenfrequencies, **b**: growth/damping rates; red line is
+$\mathrm{Re}\,\lambda = 0$). Reciprocal coupling produces an avoided crossing at constant damping;
+dissipative coupling produces level attraction between the exceptional points ($|\delta| = 2g$) and
 anti-damping of one branch.
 ```
 
