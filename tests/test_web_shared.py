@@ -564,7 +564,7 @@ PRESET_REGIMES = {
     'dark_focus_tweezer': {
         'almeida2023': lambda t: t['trapped'],
         'tight_bottle': lambda t: t['trapped'],
-        'phase_detuned': lambda t: not t['trapped'],
+        'phase_detuned': lambda t: t['trapped'] and t['barrier_z_kT'] < 180,
         'pure_lg_lost': lambda t: not t['trapped'],
         'high_index_unstable': lambda t: not t['trapped'],
     },

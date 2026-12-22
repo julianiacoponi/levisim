@@ -556,3 +556,26 @@ def test_ctypes_validation_rejects_bad_shapes_dtypes_and_contiguity():
         lf._ptr(non_contig)
     with pytest.raises(ValueError, match='float64'):
         lf._ptr(np.zeros(4, dtype=np.float32))
+
+
+def test_fortran_baoab_uhv_ou_precision_no_cancellation():
+    """A-27: Fortran BAOAB compute_ou_coefficients uses expm1 and avoids cancellation at 2*Gamma*dt ~ 1e-8."""
+    from levisim.physics.gas import Gas
+    from levisim.simulation.integrators import _ou_coefficients
+
+    trap = Trap(gas=Gas(P=1e-5 * mbar, T=300.0), β=0.0, Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0)
+    dt = 0.1 * μs
+    gamma = np.array([trap.Γx, trap.Γy, trap.Γz], dtype=float)
+    G = np.zeros((6, 3), dtype=float)
+    G[3, 0] = G[4, 1] = G[5, 2] = 1.0
+    S = np.full(3, float(trap.Sth), dtype=float)
+    _, L_py = _ou_coefficients(gamma, G[3:, :], S, dt)
+
+    p_vec = lf.free_space_params_vector(trap)
+    X_zero = np.zeros(6)
+    eye3 = np.eye(3)
+    for col in range(3):
+        X_ft = lf.free_space_baoab(X_zero, p_vec, G, S, dt, 1, normals=eye3[col:col + 1])
+        # After 1 BAOAB step from 0: p_after_O = L @ z, final x = 0.5*dt*(p_after_O/m)
+        p_ft = 2.0 * trap.bead.m * X_ft[1, :3] / dt
+        assert np.allclose(p_ft, L_py[:, col], rtol=1e-12, atol=1e-35)

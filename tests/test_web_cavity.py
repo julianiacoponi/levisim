@@ -423,3 +423,31 @@ def test_cavity_app_1d_cross_guard_axes_sync_and_light_eigen_palette():
     assert "label: 'damped modes', colorIndex: 2" in src
     assert "colorLight: '#dc2626'" in src
 
+
+def test_js_cavity_uhv_lyapunov_dark_modes_and_static_instability():
+    """Bartels-Stewart Lyapunov stays accurate at UHV with uncoupled/dark modes; static instability is flagged."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+
+    # A-11: UHV 3D node & theta=90 uncoupled/dark modes match Python (no NaN, no 81x underflow)
+    for params in (
+        {'axes_per_trap': 3, 'phi_sw_pi': 0.5, 'pressure_mbar': 1e-10, 'num_points': 32},
+        {'theta_tw_deg': 90.0, 'phi_sw_pi': 0.5, 'pressure_mbar': 1e-10, 'num_points': 32},
+    ):
+        py_res = compute_cavity_spectra(params)
+        js_res = _run_js_cavity(params)
+        py_occ = py_res['telemetry']['occupations']
+        js_occ = js_res['telemetry']['occupations']
+        assert py_occ is not None and js_occ is not None
+        for label, py_val in py_occ.items():
+            assert np.isfinite(js_occ[label]), (params, label, js_occ[label])
+            assert js_occ[label] == pytest.approx(py_val, rel=5e-4, abs=1e-4), (params, label)
+
+    # A-29: static cavity instability (1 + K_jj/(m Ω_tw^2) <= 0) is cleanly flagged
+    unst = _run_js_cavity({
+        'delta_kHz': 200.0, 'phi_sw_pi': 0.1, 'power_mW': 2000.0,
+        'finesse': 200000.0, 'radius_nm': 150.0, 'num_points': 32,
+    })
+    assert unst['telemetry']['static_unstable'] is True
+    assert unst['telemetry']['is_stable'] is False
+    assert unst['telemetry']['occupations'] is None

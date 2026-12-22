@@ -426,6 +426,7 @@ export function buildCavitySystem(rawParams = {}) {
   const dims = [];
   let A0 = 0.0, P0 = 0.0, nCav = 0.0;
   let DeltaEff = Delta;
+  let sysStaticUnstable = false;
   const lambda = p.wavelength_nm * NM;
   const kTw = (2.0 * PI) / lambda;
   const omegaTw = C * kTw;
@@ -471,7 +472,7 @@ export function buildCavitySystem(rawParams = {}) {
       const cPhase = axis === 'z' ? phi + PI / 2 : phi;
       const Gr = gVal * Math.cos(cPhase);
       const Gi = gVal * Math.sin(cPhase);
-      const nExact = 1.0 / (Math.exp((HBAR * Omega) / (KB * Tgas)) - 1.0);
+      const nExact = Tgas > 0 ? 1.0 / Math.expm1((HBAR * Omega) / (KB * Tgas)) : 0.0;
       const zpf = Math.sqrt(HBAR / (2.0 * m * Omega));
       dims.push({
         label: `${axis}${trapIdx}`,
@@ -568,6 +569,7 @@ export function buildCavitySystem(rawParams = {}) {
     nCav = alphaR * alphaR + alphaI * alphaI;
     DeltaEff = DeltaEffLocal;
 
+    let staticUnstable = false;
     for (const tr of traps) {
       const sinTh = Math.sin(tr.thetaTw);
       const cosTh = Math.cos(tr.thetaTw);
@@ -596,9 +598,18 @@ export function buildCavitySystem(rawParams = {}) {
         + envPref;
       const Kxy = prefCav * sinTh * cosTh - envPref * sinTh * cosTh;
 
-      const Ox = tr.Ox0 * Math.sqrt(Math.max(1e-12, 1.0 + Kxx / (tr.m * tr.Ox0 * tr.Ox0)));
-      const Oy = tr.Oy0 * Math.sqrt(Math.max(1e-12, 1.0 + Kyy / (tr.m * tr.Oy0 * tr.Oy0)));
-      const Oz = tr.Oz0 * Math.sqrt(Math.max(1e-12, 1.0 + Kzz / (tr.m * tr.Oz0 * tr.Oz0)));
+      const rx = 1.0 + Kxx / (tr.m * tr.Ox0 * tr.Ox0);
+      const ry = 1.0 + Kyy / (tr.m * tr.Oy0 * tr.Oy0);
+      const rz = 1.0 + Kzz / (tr.m * tr.Oz0 * tr.Oz0);
+      const xStaticUnstable = !(rx > 0.0);
+      const yStaticUnstable = !(ry > 0.0);
+      const zStaticUnstable = !(rz > 0.0);
+      if (xStaticUnstable || yStaticUnstable || zStaticUnstable) {
+        staticUnstable = true;
+      }
+      const Ox = tr.Ox0 * Math.sqrt(Math.max(1e-12, rx));
+      const Oy = tr.Oy0 * Math.sqrt(Math.max(1e-12, ry));
+      const Oz = tr.Oz0 * Math.sqrt(Math.max(1e-12, rz));
 
       const xzpf = Math.sqrt(HBAR / (2.0 * tr.m * Ox));
       const yzpf = Math.sqrt(HBAR / (2.0 * tr.m * Oy));
@@ -642,18 +653,20 @@ export function buildCavitySystem(rawParams = {}) {
       const GrecY = p.photon_recoil ? recPref * 1.0 * HBAR / (2.0 * tr.m * Oy) : 0.0;
       const GrecZ = p.photon_recoil ? recPref * 7.0 * HBAR / (2.0 * tr.m * Oz) : 0.0;
 
-      const nx0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * Ox) / (KB * Tgas)) - 1.0) : 0.0;
-      const ny0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * Oy) / (KB * Tgas)) - 1.0) : 0.0;
-      const nz0 = Tgas > 0 ? 1.0 / (Math.exp((HBAR * Oz) / (KB * Tgas)) - 1.0) : 0.0;
+      const nx0 = Tgas > 0 ? 1.0 / Math.expm1((HBAR * Ox) / (KB * Tgas)) : 0.0;
+      const ny0 = Tgas > 0 ? 1.0 / Math.expm1((HBAR * Oy) / (KB * Tgas)) : 0.0;
+      const nz0 = Tgas > 0 ? 1.0 / Math.expm1((HBAR * Oz) / (KB * Tgas)) : 0.0;
 
       dims.push({
         label: `x${tr.t}`, axis: 'x', trapIndex: tr.t, Omega: Ox, Gamma: tr.Gth,
         g: gx, Gr: Gxr, Gi: Gxi, gxy, gxz, gyz, nBath: nx0, Grec: GrecX, zpf: xzpf, phi: tr.phi,
+        staticUnstable: xStaticUnstable,
       });
       if (axesPerTrap >= 2) {
         dims.push({
           label: `y${tr.t}`, axis: 'y', trapIndex: tr.t, Omega: Oy, Gamma: tr.Gth,
           g: gy, Gr: Gyr, Gi: Gyi, gxy, gxz, gyz, nBath: ny0, Grec: GrecY, zpf: yzpf, phi: tr.phi,
+          staticUnstable: yStaticUnstable,
         });
       }
       if (axesPerTrap >= 3) {
@@ -661,9 +674,11 @@ export function buildCavitySystem(rawParams = {}) {
         dims.push({
           label: `z${tr.t}`, axis: 'z', trapIndex: tr.t, Omega: Oz, Gamma: tr.Gth,
           g: gz, Gr: -gz * sinP, Gi: gz * cosP, gxy, gxz, gyz, nBath: nz0, Grec: GrecZ, zpf: zzpf, phi: tr.phi,
+          staticUnstable: zStaticUnstable,
         });
       }
     }
+    sysStaticUnstable = staticUnstable;
   }
 
   // Assemble (2N+2) x (2N+2) complex drift matrix A matching LinearAmplifierMixin
@@ -738,7 +753,7 @@ export function buildCavitySystem(rawParams = {}) {
   }
   const stabTol = 1e-8 * maxAbsA;
   const maxGrowthRate = eigs[0].re;
-  const isStable = maxGrowthRate <= stabTol;
+  const isStable = !sysStaticUnstable && maxGrowthRate <= stabTol;
 
   // Estimate Pontin 2023 normal-mode rotation angle Θ_mode for particle 1 (x1-y1 coupling)
   // From H/ħ = Ω_x b_x† b_x + Ω_y b_y† b_y - g_tot (b_x + b_x†)(b_y + b_y†):
@@ -790,6 +805,7 @@ export function buildCavitySystem(rawParams = {}) {
     stabTol,
     maxGrowthRate,
     isStable,
+    staticUnstable: sysStaticUnstable,
     modeAngleDeg,
     dynAngleDeg,
     csAngleDeg,
@@ -875,25 +891,348 @@ export function quadratureMatrices(sys) {
   return { n, A, D };
 }
 
-/** Solves A V + V Aᵀ + D = 0 for a stable real A (Smith's doubling after a Cayley transform) */
-export function solveLyapunov(n, A, D, shift) {
-  // Cayley: Ā = (A + qI)(A − qI)⁻¹ has spectral radius < 1; V = Ā V Āᵀ + 2q B D Bᵀ, B = (A − qI)⁻¹
-  const q = shift;
-  const AmQ = new Float64Array(A), ApQ = new Float64Array(A);
-  for (let i = 0; i < n; i++) { AmQ[i * n + i] -= q; ApQ[i * n + i] += q; }
-  const B = realInverse(n, AmQ);
-  let Ab = realMatMul(n, ApQ, B);
-  let V = realMatMul(n, realMatMul(n, B, D), realTranspose(n, B));
-  for (let i = 0; i < n * n; i++) V[i] *= 2 * q;
-  for (let it = 0; it < 80; it++) {
-    const AV = realMatMul(n, realMatMul(n, Ab, V), realTranspose(n, Ab));
-    let dmax = 0, vmax = 0;
-    for (let i = 0; i < n * n; i++) { V[i] += AV[i]; dmax = Math.max(dmax, Math.abs(AV[i])); vmax = Math.max(vmax, Math.abs(V[i])); }
-    Ab = realMatMul(n, Ab, Ab);
-    if (dmax <= 1e-14 * vmax) break;
+/**
+ * Complex Schur decomposition A = Q T Q^H (unitary Q, upper-triangular T) via
+ * Householder Hessenberg reduction and shifted complex QR with Givens rotations.
+ */
+function complexSchur(n, ArIn, AiIn) {
+  const Hr = new Float64Array(ArIn);
+  const Hi = new Float64Array(AiIn);
+  const Qr = new Float64Array(n * n);
+  const Qi = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) Qr[i * n + i] = 1.0;
+
+  let scale = 0.0;
+  for (let i = 0; i < n * n; i++) {
+    const m = Math.hypot(Hr[i], Hi[i]);
+    if (m > scale) scale = m;
   }
-  // symmetrise
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const v = 0.5 * (V[i * n + j] + V[j * n + i]); V[i * n + j] = v; V[j * n + i] = v; }
+  if (scale === 0.0) {
+    return { Qr, Qi, Tr: Hr, Ti: Hi };
+  }
+  const invScale = 1.0 / scale;
+  for (let i = 0; i < n * n; i++) {
+    Hr[i] *= invScale;
+    Hi[i] *= invScale;
+  }
+
+  // 1. Householder Hessenberg reduction accumulating Q <- Q (I - beta v v^H)
+  const vr = new Float64Array(n);
+  const vi = new Float64Array(n);
+  for (let k = 0; k < n - 2; k++) {
+    let norm2 = 0.0;
+    for (let i = k + 1; i < n; i++) {
+      const idx = i * n + k;
+      norm2 += Hr[idx] * Hr[idx] + Hi[idx] * Hi[idx];
+    }
+    const norm = Math.sqrt(norm2);
+    if (norm < 1e-15) continue;
+
+    const x0r = Hr[(k + 1) * n + k];
+    const x0i = Hi[(k + 1) * n + k];
+    const x0abs = Math.hypot(x0r, x0i);
+    const sr = x0abs > 0 ? x0r / x0abs : 1.0;
+    const si = x0abs > 0 ? x0i / x0abs : 0.0;
+
+    for (let i = k + 1; i < n; i++) {
+      vr[i] = Hr[i * n + k];
+      vi[i] = Hi[i * n + k];
+    }
+    vr[k + 1] += sr * norm;
+    vi[k + 1] += si * norm;
+
+    let vNorm2 = 0.0;
+    for (let i = k + 1; i < n; i++) vNorm2 += vr[i] * vr[i] + vi[i] * vi[i];
+    if (vNorm2 < 1e-30) continue;
+    const beta = 2.0 / vNorm2;
+
+    // Left multiply H <- (I - beta v v^H) H
+    for (let j = k; j < n; j++) {
+      let dr = 0.0, di = 0.0;
+      for (let i = k + 1; i < n; i++) {
+        const hr = Hr[i * n + j], hi = Hi[i * n + j];
+        dr += vr[i] * hr + vi[i] * hi;
+        di += vr[i] * hi - vi[i] * hr;
+      }
+      dr *= beta; di *= beta;
+      for (let i = k + 1; i < n; i++) {
+        Hr[i * n + j] -= vr[i] * dr - vi[i] * di;
+        Hi[i * n + j] -= vr[i] * di + vi[i] * dr;
+      }
+    }
+
+    // Right multiply H <- H (I - beta v v^H)
+    for (let i = 0; i < n; i++) {
+      let dr = 0.0, di = 0.0;
+      for (let j = k + 1; j < n; j++) {
+        const hr = Hr[i * n + j], hi = Hi[i * n + j];
+        dr += hr * vr[j] - hi * vi[j];
+        di += hr * vi[j] + hi * vr[j];
+      }
+      dr *= beta; di *= beta;
+      for (let j = k + 1; j < n; j++) {
+        Hr[i * n + j] -= dr * vr[j] + di * vi[j];
+        Hi[i * n + j] -= di * vr[j] - dr * vi[j];
+      }
+    }
+
+    // Accumulate Q <- Q (I - beta v v^H)
+    for (let i = 0; i < n; i++) {
+      let dr = 0.0, di = 0.0;
+      for (let j = k + 1; j < n; j++) {
+        const qr = Qr[i * n + j], qi = Qi[i * n + j];
+        dr += qr * vr[j] - qi * vi[j];
+        di += qr * vi[j] + qi * vr[j];
+      }
+      dr *= beta; di *= beta;
+      for (let j = k + 1; j < n; j++) {
+        Qr[i * n + j] -= dr * vr[j] + di * vi[j];
+        Qi[i * n + j] -= di * vr[j] - dr * vi[j];
+      }
+    }
+
+    for (let i = k + 2; i < n; i++) {
+      Hr[i * n + k] = 0.0;
+      Hi[i * n + k] = 0.0;
+    }
+  }
+
+  // 2. Shifted complex QR iteration accumulating unitary Q
+  const cs = new Float64Array(n);
+  const snr = new Float64Array(n);
+  const sni = new Float64Array(n);
+  let m = n;
+  let totalIter = 0;
+  let subIter = 0;
+  const maxTotal = 160 * n;
+
+  while (m > 1 && totalIter < maxTotal) {
+    totalIter++;
+    let l = m - 1;
+    while (l > 0) {
+      const sub = Math.hypot(Hr[l * n + (l - 1)], Hi[l * n + (l - 1)]);
+      const diagSum =
+        Math.hypot(Hr[(l - 1) * n + (l - 1)], Hi[(l - 1) * n + (l - 1)]) +
+        Math.hypot(Hr[l * n + l], Hi[l * n + l]);
+      if (sub <= 1e-14 * Math.max(1e-12, diagSum)) {
+        Hr[l * n + (l - 1)] = 0.0;
+        Hi[l * n + (l - 1)] = 0.0;
+        break;
+      }
+      l--;
+    }
+
+    if (l === m - 1) {
+      m--;
+      subIter = 0;
+      continue;
+    }
+
+    subIter++;
+    let shiftR, shiftI;
+    if (subIter % 15 === 0) {
+      shiftR = Hr[(m - 1) * n + (m - 1)] + 0.37;
+      shiftI = Hi[(m - 1) * n + (m - 1)] + 0.61;
+    } else {
+      const aR = Hr[(m - 2) * n + (m - 2)], aI = Hi[(m - 2) * n + (m - 2)];
+      const bR = Hr[(m - 2) * n + (m - 1)], bI = Hi[(m - 2) * n + (m - 1)];
+      const cR = Hr[(m - 1) * n + (m - 2)], cI = Hi[(m - 1) * n + (m - 2)];
+      const dR = Hr[(m - 1) * n + (m - 1)], dI = Hi[(m - 1) * n + (m - 1)];
+      const trR = 0.5 * (aR + dR), trI = 0.5 * (aI + dI);
+      const diffR = 0.5 * (aR - dR), diffI = 0.5 * (aI - dI);
+      const discR = (diffR * diffR - diffI * diffI) + (bR * cR - bI * cI);
+      const discI = 2.0 * diffR * diffI + (bR * cI + bI * cR);
+      const discMag = Math.hypot(discR, discI);
+      const sqR = Math.sqrt(0.5 * (discMag + discR));
+      const sqI = (discI >= 0 ? 1 : -1) * Math.sqrt(Math.max(0, 0.5 * (discMag - discR)));
+      const e1R = trR + sqR, e1I = trI + sqI;
+      const e2R = trR - sqR, e2I = trI - sqI;
+      if (Math.hypot(e1R - dR, e1I - dI) <= Math.hypot(e2R - dR, e2I - dI)) {
+        shiftR = e1R; shiftI = e1I;
+      } else {
+        shiftR = e2R; shiftI = e2I;
+      }
+    }
+
+    for (let i = l; i < m; i++) {
+      Hr[i * n + i] -= shiftR;
+      Hi[i * n + i] -= shiftI;
+    }
+
+    for (let i = l; i < m - 1; i++) {
+      const ar = Hr[i * n + i], ai = Hi[i * n + i];
+      const br = Hr[(i + 1) * n + i], bi = Hi[(i + 1) * n + i];
+      const rMag = Math.hypot(ar, ai, br, bi);
+      if (rMag < 1e-30) {
+        cs[i] = 1.0; snr[i] = 0.0; sni[i] = 0.0;
+        continue;
+      }
+      const aMag = Math.hypot(ar, ai);
+      let cVal, srVal, siVal;
+      if (aMag < 1e-30) {
+        cVal = 0.0;
+        const invB = 1.0 / Math.hypot(br, bi);
+        srVal = br * invB;
+        siVal = -bi * invB;
+      } else {
+        cVal = aMag / rMag;
+        const ur = ar / aMag, ui = ai / aMag;
+        srVal = (ur * br + ui * bi) / rMag;
+        siVal = (ui * br - ur * bi) / rMag;
+      }
+      cs[i] = cVal;
+      snr[i] = srVal;
+      sni[i] = siVal;
+
+      // Apply G on left to rows i, i+1 across all remaining columns j = i..n-1
+      for (let j = i; j < n; j++) {
+        const x1r = Hr[i * n + j], x1i = Hi[i * n + j];
+        const x2r = Hr[(i + 1) * n + j], x2i = Hi[(i + 1) * n + j];
+        Hr[i * n + j] = cVal * x1r + (srVal * x2r - siVal * x2i);
+        Hi[i * n + j] = cVal * x1i + (srVal * x2i + siVal * x2r);
+        Hr[(i + 1) * n + j] = -(srVal * x1r + siVal * x1i) + cVal * x2r;
+        Hi[(i + 1) * n + j] = -(srVal * x1i - siVal * x1r) + cVal * x2i;
+      }
+      Hr[(i + 1) * n + i] = 0.0;
+      Hi[(i + 1) * n + i] = 0.0;
+    }
+
+    // Apply G^H on right to columns i, i+1 across rows 0..min(i+1, m-1) of H, and all rows of Q
+    for (let i = l; i < m - 1; i++) {
+      const cVal = cs[i], srVal = snr[i], siVal = sni[i];
+      const rMax = Math.min(i + 1, m - 1);
+      for (let r = 0; r <= rMax; r++) {
+        const y1r = Hr[r * n + i], y1i = Hi[r * n + i];
+        const y2r = Hr[r * n + (i + 1)], y2i = Hi[r * n + (i + 1)];
+        Hr[r * n + i] = cVal * y1r + (srVal * y2r + siVal * y2i);
+        Hi[r * n + i] = cVal * y1i + (srVal * y2i - siVal * y2r);
+        Hr[r * n + (i + 1)] = -(srVal * y1r - siVal * y1i) + cVal * y2r;
+        Hi[r * n + (i + 1)] = -(srVal * y1i + siVal * y1r) + cVal * y2i;
+      }
+      for (let r = 0; r < n; r++) {
+        const y1r = Qr[r * n + i], y1i = Qi[r * n + i];
+        const y2r = Qr[r * n + (i + 1)], y2i = Qi[r * n + (i + 1)];
+        Qr[r * n + i] = cVal * y1r + (srVal * y2r + siVal * y2i);
+        Qi[r * n + i] = cVal * y1i + (srVal * y2i - siVal * y2r);
+        Qr[r * n + (i + 1)] = -(srVal * y1r - siVal * y1i) + cVal * y2r;
+        Qi[r * n + (i + 1)] = -(srVal * y1i + siVal * y1r) + cVal * y2i;
+      }
+    }
+
+    for (let i = l; i < m; i++) {
+      Hr[i * n + i] += shiftR;
+      Hi[i * n + i] += shiftI;
+    }
+  }
+
+  for (let i = 0; i < n * n; i++) {
+    Hr[i] *= scale;
+    Hi[i] *= scale;
+  }
+  // Zero strictly lower triangle for exact triangular back-substitution
+  for (let i = 1; i < n; i++) {
+    for (let j = 0; j < i; j++) {
+      Hr[i * n + j] = 0.0;
+      Hi[i * n + j] = 0.0;
+    }
+  }
+  return { Qr, Qi, Tr: Hr, Ti: Hi };
+}
+
+/** Solves A V + V Aᵀ + D = 0 for a stable real A via Bartels–Stewart (complex Schur). */
+export function solveLyapunov(n, A, D, _shift) {
+  const zeros = new Float64Array(n * n);
+  const { Qr, Qi, Tr, Ti } = complexSchur(n, A, zeros);
+
+  // Transform C = Q^H D Q (with real D): first M = D Q, then C = Q^H M
+  const Mr = new Float64Array(n * n);
+  const Mi = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < n; k++) {
+      const dik = D[i * n + k];
+      if (dik === 0.0) continue;
+      for (let j = 0; j < n; j++) {
+        Mr[i * n + j] += dik * Qr[k * n + j];
+        Mi[i * n + j] += dik * Qi[k * n + j];
+      }
+    }
+  }
+  const Cr = new Float64Array(n * n);
+  const Ci = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      let sr = 0.0, si = 0.0;
+      for (let k = 0; k < n; k++) {
+        // conj(Q[k, i]) * M[k, j]
+        const qrk = Qr[k * n + i], qik = Qi[k * n + i];
+        const mrk = Mr[k * n + j], mik = Mi[k * n + j];
+        sr += qrk * mrk + qik * mik;
+        si += qrk * mik - qik * mrk;
+      }
+      Cr[i * n + j] = sr;
+      Ci[i * n + j] = si;
+    }
+  }
+
+  // Solve T Y + Y T^H = -C by exact upper-triangular back-substitution
+  const Yr = new Float64Array(n * n);
+  const Yi = new Float64Array(n * n);
+  for (let j = n - 1; j >= 0; j--) {
+    const tjjR = Tr[j * n + j], tjjI = Ti[j * n + j];
+    for (let i = n - 1; i >= 0; i--) {
+      let rhsR = -Cr[i * n + j];
+      let rhsI = -Ci[i * n + j];
+      for (let k = i + 1; k < n; k++) {
+        // - T[i, k] * Y[k, j]
+        const tR = Tr[i * n + k], tI = Ti[i * n + k];
+        const yR = Yr[k * n + j], yI = Yi[k * n + j];
+        rhsR -= tR * yR - tI * yI;
+        rhsI -= tR * yI + tI * yR;
+      }
+      for (let l = j + 1; l < n; l++) {
+        // - Y[i, l] * conj(T[j, l])
+        const yR = Yr[i * n + l], yI = Yi[i * n + l];
+        const tR = Tr[j * n + l], tI = Ti[j * n + l];
+        rhsR -= yR * tR + yI * tI;
+        rhsI -= yI * tR - yR * tI;
+      }
+      // denom = T[i, i] + conj(T[j, j])
+      const dR = Tr[i * n + i] + tjjR;
+      const dI = Ti[i * n + i] - tjjI;
+      const d2 = dR * dR + dI * dI;
+      Yr[i * n + j] = (rhsR * dR + rhsI * dI) / d2;
+      Yi[i * n + j] = (rhsI * dR - rhsR * dI) / d2;
+    }
+  }
+
+  // Transform back V = Re(Q Y Q^H): first W = Q Y, then V = Re(W Q^H)
+  const Wr = new Float64Array(n * n);
+  const Wi = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      let sr = 0.0, si = 0.0;
+      for (let k = 0; k < n; k++) {
+        const qR = Qr[i * n + k], qI = Qi[i * n + k];
+        const yR = Yr[k * n + j], yI = Yi[k * n + j];
+        sr += qR * yR - qI * yI;
+        si += qR * yI + qI * yR;
+      }
+      Wr[i * n + j] = sr;
+      Wi[i * n + j] = si;
+    }
+  }
+  const V = new Float64Array(n * n);
+  for (let i = 0; i < n; i++) {
+    for (let j = i; j < n; j++) {
+      let sr = 0.0;
+      for (let k = 0; k < n; k++) {
+        // Re(W[i, k] * conj(Q[j, k]))
+        sr += Wr[i * n + k] * Qr[j * n + k] + Wi[i * n + k] * Qi[j * n + k];
+      }
+      V[i * n + j] = sr;
+      V[j * n + i] = sr;
+    }
+  }
   return V;
 }
 
@@ -1040,7 +1379,7 @@ export function computeCavitySpectraJS(rawParams = {}) {
 
   const dimSummary = sys.dims.map(d => ({
     label: d.label,
-    omega_kHz: d.Omega / KHZ,
+    omega_kHz: d.staticUnstable ? 0.0 : d.Omega / KHZ,
     g_kHz: d.g / KHZ,
     gxy_kHz: d.gxy / KHZ,
     phi_deg: d.phi / DEG,
@@ -1057,6 +1396,7 @@ export function computeCavitySpectraJS(rawParams = {}) {
     mech_eigenvalues: mechEigs,
     telemetry: {
       is_stable: sys.isStable,
+      static_unstable: sys.staticUnstable,
       max_growth_rate: sys.maxGrowthRate,
       kappa_kHz: sys.kappa / KHZ,
       delta_kHz: sys.Delta / KHZ,
