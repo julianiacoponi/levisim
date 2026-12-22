@@ -464,12 +464,12 @@ export const ROBOT_GUIDES = {
         holds: (t, p) => t.trapped && t.dark_core_ratio < 1e-9 && p.phase_deg === 180 && p.gauss_weight === 0.5,
       },
       {
-        title: 'Two degrees off',
-        preset: 'almeida2023', set: [['sl-phase', 178]], cam: 'slm', plots: ['intensity', 'potential'],
-        say: (t, p) => `At θ = ${n(p.phase_deg)}° the light at the centre is only ${n(100 * t.dark_core_ratio)} % of I_0, the intensity of a plain Gaussian focus of the same power, yet the bottle has gone: the centre is now a little hill of light, not a hollow, and the sphere slides off it (barrier ${n(t.barrier_rho_kT)} k_BT). In this model the phase must be right to within a degree.`,
-        quip: 'Owls can turn their heads through 180°. Apparently “about 180°” doesn’t count.',
-        tryIt: 'Turn θ to 120°: the status says DARK CORE OPEN.',
-        holds: (t) => !t.trapped && t.status === 'WEAK BARRIER (< 3 kBT)' && t.dark_core_ratio < 1e-3 && t.barrier_rho_kT === 0,
+        title: 'Detuning the phase',
+        preset: 'almeida2023', set: [['sl-phase', 120]], cam: 'slm', plots: ['intensity', 'potential'],
+        say: (t, p) => `Detuning the SLM to θ = ${n(p.phase_deg)}° breaks cancellation at z = 0, so the dark core slides along the beam axis to where the Gouy-phase difference restores destructive interference — lowering the axial barrier to ${n(t.barrier_z_kT)} k_BT and the radial barrier to ${n(t.barrier_rho_kT)} k_BT.`,
+        quip: 'Move the phase and the dark bottle walks down the beam axis, trading depth for displacement.',
+        tryIt: 'Set θ back to 180° to bring the bottle back to the focus.',
+        holds: (t) => t.trapped && t.barrier_z_kT < 100 && t.barrier_rho_kT < 110,
       },
       {
         title: 'All doughnut, no bottle',
