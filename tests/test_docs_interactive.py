@@ -23,6 +23,8 @@ pytestmark = pytest.mark.skipif(not EXT.is_dir(), reason='docs/_ext not present'
 
 @pytest.fixture(scope='module')
 def levisim_plotly():
+    pytest.importorskip('docutils')
+    pytest.importorskip('plotly')
     if str(EXT) not in sys.path:
         sys.path.insert(0, str(EXT))
     import levisim_plotly as lp
