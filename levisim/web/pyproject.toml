@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "levisim-labs"
 version = "1.0.0rc1"
-description = "Interactive 3D web labs for levisim: six Three.js benches for levitated-particle experiments, served locally with the Python library behind them"
+description = "Interactive 3D web labs for levisim: Three.js benches for levitated-particle experiments, served locally with the Python library behind them"
 readme = { file = "README.md", content-type = "text/markdown" }
 authors = [
   { name = "Julian Iacoponi", email = "julian.iacoponi@gmail.com" },

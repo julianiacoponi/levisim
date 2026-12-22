@@ -1,6 +1,6 @@
 # levisim-labs
 
-The interactive 3D web labs of [levisim](https://github.com/julianiacoponi/levisim): six Three.js
+The interactive 3D web labs of [levisim](https://github.com/julianiacoponi/levisim): Three.js
 benches (coherent-scattering cavity, free-space tweezer, two-tone entanglement, Paul trap, magnetic
 trap, dark-focus tweezer) whose physics is levisim's.
 
