@@ -85,10 +85,12 @@ def test_forces_use_particle_or_polarisability():
     f_scat_big = fo.F_scattering(1.0, particle=big)
     assert f_scat_big == pytest.approx(64 * f_scat_small, rel=1e-2)
 
-    # Explicit complex α_eff (with medium-index radiative reaction k³ / (6π ε0 n²), #138) matches passing particle
-    α_eff = small.α / (1 - 1j * (fo.k**3 / (6 * π * 8.8541878128e-12 * fo.n**2)) * small.α)
-    assert np.allclose(fo.F_gradient(I, α=α_eff), f_grad_small, rtol=1e-6)
-    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_small, rel=1e-6)
+    # Explicit complex α_eff (with medium Clausius-Mossotti and radiative reaction k³ / (6π ε0 ε_m)) matches passing particle
+    ε0_val = 8.8541878128e-12
+    α_med = 3 * small.V * ε0_val * fo.εr * (small.εr - fo.εr) / (small.εr + 2 * fo.εr)
+    α_eff = α_med / (1 - 1j * (fo.k**3 / (6 * π * ε0_val * fo.εr)) * α_med)
+    assert np.allclose(fo.F_gradient(I, α=α_eff), f_grad_small, rtol=1e-6, atol=0.0)
+    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_small, rel=1e-6, abs=0.0)
 
     with pytest.raises(ValueError):
         fo.F_gradient(I, α=α_eff, particle=small)
@@ -123,18 +125,19 @@ def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
     x_grid = np.arange(5) * dx
     slope = -3.5e15  # W/m³
     I_ramp = 1e12 + slope * x_grid
-    # Medium-index radiative reaction uses ε_m = ε0 n² (#138)
-    α_eff = bead.α / (1 - 1j * (fo.k**3 / (6 * π * ε0 * fo.n**2)) * bead.α)
+    # Medium-index polarisability and radiative reaction use ε_m = ε0 ε_r
+    α_med = 3 * bead.V * ε0 * fo.εr * (bead.εr - fo.εr) / (bead.εr + 2 * fo.εr)
+    α_eff = α_med / (1 - 1j * (fo.k**3 / (6 * π * ε0 * fo.εr)) * α_med)
     expected_f = (np.real(α_eff) / (2 * fo.n * ε0 * c)) * slope
     f_grad = fo.F_gradient(I_ramp, dx, particle=bead)
-    assert np.allclose(f_grad, expected_f, rtol=1e-12)
+    assert np.allclose(f_grad, expected_f, rtol=1e-12, atol=0.0)
     assert np.all(f_grad < 0)
 
-    # F_scattering with real static α applies radiation reaction instead of using Re(α) as Im(α)
-    f_scat_real = fo.F_scattering(1.0, α=float(bead.α))
+    # F_scattering with real static α_med applies radiation reaction instead of using Re(α) as Im(α)
+    f_scat_real = fo.F_scattering(1.0, α=float(α_med))
     f_scat_particle = fo.F_scattering(1.0, particle=bead)
-    assert f_scat_real == pytest.approx(f_scat_particle, rel=1e-12)
-    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_particle, rel=1e-12)
+    assert f_scat_real == pytest.approx(f_scat_particle, rel=1e-12, abs=0.0)
+    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_particle, rel=1e-12, abs=0.0)
 
     # Cache invalidation on attribute mutation (#103)
     k_before = fo.k
@@ -154,3 +157,34 @@ def test_focussing_optics_scattering_force_linearity_and_wavenumber():
     red = FocussingOptics(λ=1550e-9)
     green = FocussingOptics(λ=532e-9)
     assert green.k > red.k and green.F_scattering(S=1.0) > red.F_scattering(S=1.0)
+
+
+def test_focussing_optics_medium_permittivity_and_permeability():
+    """FocussingOptics uses surrounding medium permittivity ε_m = n² / μ_r in α_eff and F_scattering."""
+    from levisim.core.constants import c, ε0
+    from levisim.core.units import mm, mW, nm
+    from levisim.physics.bead import Bead
+
+    # Silica in water (n_m = 1.33): reduced contrast vs vacuum
+    b_sio2 = Bead(r=60 * nm, λ=1064 * nm, εr=1.45**2)
+    fo_w = FocussingOptics(Power=100 * mW, λ=1064 * nm, w0=5 * mm, NA=0.77, n=1.33, μr=1.0)
+    α_w = fo_w._resolve_polarisability(particle=b_sio2)
+    α0_w = 3 * b_sio2.V * ε0 * fo_w.εr * (b_sio2.εr - fo_w.εr) / (b_sio2.εr + 2 * fo_w.εr)
+    α_w_true = α0_w / (1 - 1j * (fo_w.k**3 / (6 * π * ε0 * fo_w.εr)) * α0_w)
+    assert α_w == pytest.approx(α_w_true, rel=1e-14, abs=0.0)
+
+    # Silica in clove oil (n_m = 1.53 > n_p = 1.45): negative Re(α) (repulsive gradient force)
+    b_oil = Bead(r=60 * nm, λ=780 * nm, εr=1.45**2)
+    fo_oil = FocussingOptics(Power=100 * mW, λ=780 * nm, w0=5 * mm, NA=0.77, n=1.53, μr=1.0)
+    α_oil = fo_oil._resolve_polarisability(particle=b_oil)
+    assert np.real(α_oil) < 0.0
+    assert np.imag(α_oil) > 0.0
+
+    # Magnetic medium (n = 1.5, μ_r = 2.0): ε_m = n² / μ_r enters both rr_factor and σ_ext
+    fo_mu = FocussingOptics(Power=100 * mW, λ=1064 * nm, w0=5 * mm, NA=0.77, n=1.5, μr=2.0)
+    α_real = 1e-32
+    α_eff_mu = α_real / (1 - 1j * (fo_mu.k**3 / (6 * π * ε0 * fo_mu.εr)) * α_real)
+    σ_ext_true = fo_mu.k * np.imag(α_eff_mu) / (ε0 * fo_mu.εr)
+    S_vec = np.array([0.0, 0.0, 1e10])
+    F_code = fo_mu.F_scattering(S_vec, α=α_real)
+    assert F_code[2] == pytest.approx((fo_mu.n * σ_ext_true / c) * 1e10, rel=1e-14, abs=0.0)

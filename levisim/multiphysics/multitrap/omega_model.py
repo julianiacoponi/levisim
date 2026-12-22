@@ -119,13 +119,16 @@ class ΩModel:
                 Ω_value -= p['Ω_gap']
 
         elif self.kind == 'equal spacing':
-            Ω_low = p['Ω_mid'] - p['Ω_span'] / 2
-            # divide by one fewer than the number of things to fill the span
-            Ω_gap = 0 if len(non_z_labels) == 1 else p['Ω_span'] / (len(non_z_labels) - 1)
-            Ω_value = Ω_low
-            for label in non_z_labels:
-                Ωjn_dict[label] = Ω_value
-                Ω_value += Ω_gap
+            if len(non_z_labels) == 1:
+                Ωjn_dict[non_z_labels[0]] = p['Ω_mid']
+            elif non_z_labels:
+                Ω_low = p['Ω_mid'] - p['Ω_span'] / 2
+                # divide by one fewer than the number of things to fill the span
+                Ω_gap = p['Ω_span'] / (len(non_z_labels) - 1)
+                Ω_value = Ω_low
+                for label in non_z_labels:
+                    Ωjn_dict[label] = Ω_value
+                    Ω_value += Ω_gap
 
         elif self.kind == 'degenerate':
             Ωjn_dict = {label: p['Ω0'] for label in non_z_labels}

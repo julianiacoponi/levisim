@@ -515,11 +515,12 @@ def test_focussing_optics_x_polarisation_dispersion_and_medium_index():
     )
     bead = Bead(r=50 * nm)
     α_med = fo_med._resolve_polarisability(particle=bead)
-    expected_α_med = bead.α / (1.0 - 1j * (fo_med.k**3 / (6 * π * ε0 * fo_med.n**2)) * bead.α)
+    α0_med = 3 * bead.V * ε0 * fo_med.εr * (bead.εr - fo_med.εr) / (bead.εr + 2 * fo_med.εr)
+    expected_α_med = α0_med / (1.0 - 1j * (fo_med.k**3 / (6 * π * ε0 * fo_med.εr)) * α0_med)
     assert α_med == pytest.approx(expected_α_med, rel=1e-14, abs=0.0)
-    # Optical theorem in medium n: σ_ext = k Im(α)/(ε0 n²) == σ_sca = k⁴ |α|²/(6π ε0² n⁴)
-    σ_ext = fo_med.k * np.imag(α_med) / (ε0 * fo_med.n**2)
-    σ_sca = fo_med.k**4 * abs(α_med)**2 / (6 * π * ε0**2 * fo_med.n**4)
+    # Optical theorem in medium ε_r: σ_ext = k Im(α)/(ε0 ε_r) == σ_sca = k⁴ |α|²/(6π ε0² ε_r²)
+    σ_ext = fo_med.k * np.imag(α_med) / (ε0 * fo_med.εr)
+    σ_sca = fo_med.k**4 * abs(α_med)**2 / (6 * π * ε0**2 * fo_med.εr**2)
     assert σ_ext == pytest.approx(σ_sca, rel=1e-14)
     # F_scattering = (n σ_ext / c) * S == 0.5 * k * Im(α_med) * |E|² for S = 0.5 * n * ε0 * c * |E|²
     E_sq = 1e14
@@ -598,3 +599,64 @@ def test_repulsive_tweezer_potential_has_zero_depth_and_escape_velocity():
     assert tr.U_depth == 0.0
     assert tr.v_escape == 0.0
     assert tr.p_escape == 0.0
+
+
+def test_torque_stiffness_tensor_consistent_across_elements_at_equilibrium():
+    """All elements use K_ij = -∂τ_i/∂θ_j so multi-element conservative equilibria are symmetric with zero modes."""
+    from scipy.optimize import minimize
+
+    from levisim.physics import rotation as rot
+    from levisim.physics.fields.superconducting import MeissnerImagePlane
+    from levisim.physics.materials import NDFEB
+    from levisim.physics.particle import quaternion_to_rotation_matrix
+
+    mat = NDFEB.replace(permittivity=2.0)
+    sp = Sphere(r=50 * μm, material=mat, dipole_moment=[0.0, 0.0, 1e-16])
+    mip = MeissnerImagePlane(surface_point=(0, 0, 0), normal=(1, 0, 0))
+    r0 = np.array([1 * mm, 0.0, 0.0])
+    tau_scale = np.linalg.norm(mip.torque(r0, 0.0, sp, orientation=rot.quaternion_from_rotation_vector([0, 0.5, 0])))
+    E_mag = tau_scale / 1e-16
+    uef = UniformElectricField([E_mag * 0.7, E_mag * 0.5, E_mag * 0.5], warn_optical_permittivity=False)
+    trap = Trap(fields=[mip, uef], particle=sp, linearisation_point=r0)
+
+    sol = minimize(
+        lambda θ: (
+            mip.potential(r0, sp, rot.quaternion_from_rotation_vector(θ))
+            + uef.potential(r0, sp, rot.quaternion_from_rotation_vector(θ))
+        ) / tau_scale,
+        [0.2, 0.4, -0.3], method='BFGS', options={'gtol': 1e-13},
+    )
+    sp.orientation = rot.quaternion_from_rotation_vector(sol.x)
+    K_trap = trap.torque_stiffness_tensor
+
+    # Central-difference -∂(τ_1 + τ_2)/∂θ at equilibrium
+    q0 = sp.orientation
+    h = 1e-6
+    K_fd = np.zeros((3, 3))
+    for j, ej in enumerate(np.eye(3)):
+        qp = rot.quaternion_multiply(rot.quaternion_from_rotation_vector(h * ej), q0)
+        qm = rot.quaternion_multiply(rot.quaternion_from_rotation_vector(-h * ej), q0)
+        τp = mip.torque(r0, 0.0, sp, orientation=qp) + uef.torque(r0, 0.0, sp, orientation=qp)
+        τm = mip.torque(r0, 0.0, sp, orientation=qm) + uef.torque(r0, 0.0, sp, orientation=qm)
+        K_fd[:, j] = -(τp - τm) / (2 * h)
+
+    assert np.linalg.norm(K_trap - K_trap.T) / np.linalg.norm(K_trap) < 1e-7
+    np.testing.assert_allclose(K_trap, K_fd, rtol=1e-6, atol=1e-7 * np.linalg.norm(K_fd))
+    eigvals = np.sort(np.real(np.linalg.eigvals(K_trap)))
+    assert abs(eigvals[0]) < 1e-7 * eigvals[-1]
+
+    # finite_size_torque_stiffness also matches -∂τ/∂θ at a tilted non-equilibrium orientation
+    ell = Ellipsoid(176 * nm, 175.3 * nm, 174.5 * nm)
+    S_body = rot.second_moment_tensor(ell.inertia_tensor) / ell.m
+    k_mat = ell.m * np.diag([65.0, 73.5, 205.0])**2 * (2 * π * 1e3)**2
+    R0 = quaternion_to_rotation_matrix(rot.quaternion_from_rotation_vector([0.2, -0.3, 0.1]))
+    S0 = R0 @ S_body @ R0.T
+    K_fs = rot.finite_size_torque_stiffness(k_mat, S0)
+    K_fs_fd = np.zeros((3, 3))
+    for j, ej in enumerate(np.eye(3)):
+        Rp = quaternion_to_rotation_matrix(rot.quaternion_from_rotation_vector(h * ej))
+        Rm = quaternion_to_rotation_matrix(rot.quaternion_from_rotation_vector(-h * ej))
+        τp = rot.finite_size_torque(k_mat, Rp @ S0 @ Rp.T)
+        τm = rot.finite_size_torque(k_mat, Rm @ S0 @ Rm.T)
+        K_fs_fd[:, j] = -(τp - τm) / (2 * h)
+    np.testing.assert_allclose(K_fs, K_fs_fd, rtol=1e-6, atol=1e-7 * np.abs(K_fs_fd).max())

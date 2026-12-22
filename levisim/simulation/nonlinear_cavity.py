@@ -141,8 +141,9 @@ class NonlinearCavityModel:
             pull of the cavity frequency), 'interactions'
         linearised_terms [()]: terms replaced by their linearisation about the equilibrium (a
             diagnostic: e.g. ('elements',) keeps the tweezer harmonic)
-        interactions [()]: objects with forces(positions (N, 3), particles, t) -> (N, 3) [N] for
-            lab-frame positions (the round-5 Interaction interface)
+        interactions [None]: objects with forces(positions (N, 3), particles, t) -> (N, 3) [N] for
+            lab-frame positions (the round-5 Interaction interface); default inherits
+            `mtrap.interactions` (pass `()` to disable)
         trap_positions [None]: lab-frame trap centres (N, 3) [m] for the interactions; default each
             trap's `position` attribute if it has one, else the origin
         feedback [False]: include the damping of the traps' Feedback elements (MultiTrap ignores it)
@@ -152,7 +153,7 @@ class NonlinearCavityModel:
     """
 
     def __init__(self, mtrap, damping='velocity', terms=NONLINEAR_TERMS, linearised_terms=(),
-                 interactions=(), trap_positions=None, feedback=False):
+                 interactions=None, trap_positions=None, feedback=False):
         if getattr(mtrap, 'toy_params', None):
             raise ValueError(
                 "model='nonlinear' needs a MultiTrap with physical parameters (tweezers and particles):"
@@ -171,7 +172,9 @@ class NonlinearCavityModel:
             )
         self.mtrap = mtrap
         self.damping = damping
-        self.interactions = list(interactions or [])
+        if interactions is None:
+            interactions = getattr(mtrap, 'interactions', ())
+        self.interactions = list(interactions)
         self.terms = tuple(t for t in NONLINEAR_TERMS if t in terms and (t != 'interactions' or self.interactions))
         self.linearised_terms = tuple(t for t in self.terms if t in linearised_terms)
         self.nonlinear_terms = tuple(t for t in self.terms if t not in self.linearised_terms)
@@ -271,7 +274,8 @@ class NonlinearCavityModel:
             effective = getattr(mtrap, 'cavity_effective_polarisability', False)
             Ed = 0.5 * drive_polarisability(trap, effective) * trap.cavity_drive_field * self.E0
             α_cav = cavity_mode_polarisability(trap, effective)
-            φ = float(trap.tweezer.φ if trap.has_optical_field else drive.φ)
+            sign = float(getattr(mtrap, 'tweezer_phase_sign_convention', 1))
+            φ = sign * float(trap.tweezer.φ if trap.has_optical_field else drive.φ)
             P[n, _CS:_CS + 14] = [
                 np.sin(drive.θ), np.cos(drive.θ), drive.k, trap.bead.Φ, drive.wx0, drive.wy0, drive.zR,
                 Ed / ħ, 2 * Ed, np.cos(φ), np.sin(φ), α_cav * self.E0**2 / ħ, α_cav * self.E0**2,
