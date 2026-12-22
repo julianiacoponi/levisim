@@ -38,14 +38,14 @@ def compute(quick=False, use_cache=True):
     if not quick and use_cache and CACHE_FILE.is_file():
         z = np.load(CACHE_FILE)
         return {k: z[k] for k in z.files}
-    try:
-        from levisim.physics.mie import compare_with_dipole
-        from levisim.physics.particle import Sphere
-    except ImportError:
-        if CACHE_FILE.is_file():
-            z = np.load(CACHE_FILE)
-            return {k: z[k] for k in z.files}
-        raise
+    # levisim.physics.mie imports miepython only when called, so check for it here: without the
+    # `mie` extra the cached curves are used, and with no cache the import error is raised as usual
+    import importlib.util
+    if importlib.util.find_spec('miepython') is None and CACHE_FILE.is_file():
+        z = np.load(CACHE_FILE)
+        return {k: z[k] for k in z.files}
+    from levisim.physics.mie import compare_with_dipole
+    from levisim.physics.particle import Sphere
 
     radii = np.geomspace(10, 1500, 60 if quick else 300) * nm
     comps = [compare_with_dipole(Sphere(r=r)) for r in radii]
