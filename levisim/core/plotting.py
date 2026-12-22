@@ -136,17 +136,18 @@ def _register_dark_cmap():
     return DARK_CMAP_NAME
 
 
-def set_plt_rcParams_to_dark_style():
+def set_plt_rcParams_to_dark_style(dpi=180, *, constrained_layout=False):
     """
     The xmgrace style on a dark background, for people who code in a dark editor or notebook theme.
 
     Lines cycle through the colours of the web labs' six robots; images and meshes default to the
     'levisim_cavity' colour map (also usable by name, e.g. ``cmap='levisim_cavity_r'``). Fonts (Arial
-    first), ticks and sizes are those of :func:`set_plt_rcParams_to_xmgrace_style`, which switches back.
+    first), ticks, sizes, resolution and layout are those of :func:`set_plt_rcParams_to_xmgrace_style`
+    (``dpi`` and ``constrained_layout`` are passed on to it), which switches back.
     """
     import matplotlib.pyplot as plt
 
-    set_plt_rcParams_to_xmgrace_style()
+    set_plt_rcParams_to_xmgrace_style(dpi, constrained_layout=constrained_layout)
     plt.rcParams.update({
         'figure.facecolor': DARK_BACKGROUND,
         'savefig.facecolor': DARK_BACKGROUND,
@@ -158,10 +159,9 @@ def set_plt_rcParams_to_dark_style():
         'ytick.color': DARK_INK,
         'grid.color': '#2a3546',
         'legend.facecolor': DARK_BACKGROUND,
-        'legend.edgecolor': DARK_INK,
         'axes.prop_cycle': plt.cycler(color=DARK_LINE_COLOURS),
         'image.cmap': _register_dark_cmap(),
-        'lines.linewidth': 1.5,
+        'legend.edgecolor': '#3a475c',
     })
 
 

@@ -160,6 +160,7 @@ def test_dark_style_keeps_the_xmgrace_fonts_and_ticks_on_a_dark_background():
         set_plt_rcParams_to_dark_style()    # registering the colour map twice is harmless
         rc = plt.rcParams
         assert rc['font.sans-serif'][0] == 'Arial' and rc['xtick.direction'] == 'in' and rc['mathtext.fontset'] == 'cm'
+        assert rc['figure.dpi'] == 180 and rc['lines.linewidth'] == plt.rcParams['lines.linewidth'] == 1.6
         assert to_hex(rc['axes.facecolor']) == DARK_BACKGROUND == to_hex(rc['savefig.facecolor'])
         assert [to_hex(c) for c in rc['axes.prop_cycle'].by_key()['color']] == DARK_LINE_COLOURS
         assert rc['image.cmap'] == DARK_CMAP_NAME
