@@ -3,6 +3,7 @@ Animations of the spectra of a MultiTrap as its parameters are varied (heatmaps 
 """
 
 from copy import copy, deepcopy
+import io
 from pathlib import Path
 import tempfile
 
@@ -344,15 +345,25 @@ def generate_heatmap_animation_frames(
 
     if spectrum_type == SpectrumType.HOMODYNE:
         squeezed_threshold = 1
-        norm_positive = mcolors.LogNorm(vmin=squeezed_threshold, vmax=global_max)
+        norm_positive = mcolors.LogNorm(
+            vmin=squeezed_threshold,
+            vmax=max(global_max, squeezed_threshold * 1.01),
+        )
     else:
-        norm = mcolors.LogNorm(vmin=global_min, vmax=global_max)
+        vmin_safe = global_min if global_min > 0 else 1e-30
+        vmax_safe = max(global_max, vmin_safe * 10.0)
+        norm = mcolors.LogNorm(vmin=vmin_safe, vmax=vmax_safe)
 
     animation_frames = []
     fig, heatmap_ax = plt.subplots(figsize=(8, 8), dpi=200)
+    heatmap_ax.set_xlabel('Frequency, ω/2π [kHz]')
+    heatmap_ax.set_ylabel(f'{y.symbol} {y.unit_string}')
+    if spectrum_type == SpectrumType.HOMODYNE:
+        fig.subplots_adjust(bottom=0.2, top=0.88)
+    else:
+        fig.subplots_adjust(top=0.88)
+
     for ii, frame_value in enumerate(frame.range):
-        heatmap_ax.set_xlabel('Frequency, ω/2π (kHz)')
-        heatmap_ax.set_ylabel(f'{y.symbol} {y.unit_string}')
         title_str = title_string_for_one_frame(
             multitrap_kwargs,
             spectrum_type,
@@ -397,7 +408,6 @@ def generate_heatmap_animation_frames(
                 vmax=squeezed_threshold,
                 shading='nearest',
             )
-            fig.subplots_adjust(bottom=0.2)
             animation_frames.append([pc_positive, pc_negative, title])
 
         else:
@@ -488,16 +498,34 @@ def generate_slices_animation_frames(
     spectrum_ax = ax_dict['spectra']
     spectrum_ax.grid(True)
     spectrum_ax.set_yscale('log')
+    spectrum_ax.set_xlabel('Frequency, ω/2π [kHz]')
+    spectrum_ax.set_ylabel(f'{spectrum_type_to_latex(spectrum_type, **kwargs)}(ω) {spectrum_type_to_units(spectrum_type)}')
 
     frame_ax = ax_dict['frame']
     frame_ax.grid(True)
     frame_ax.set_yticks(ticks=[1], labels=[f'{frame.symbol}'])
     frame_ax.set_xlabel(f'{frame.unit_string}')
 
+    if spectrum_type.is_optical:
+        info_keys = ['Area']
+    else:
+        info_keys = [
+            'Phonons',
+            'Temperature via phonons',
+            'Temperature via variance',
+        ]
+    for key in info_keys:
+        info_ax = ax_dict[key]
+        info_ax.set_title(f'(Normalised)\n{key}', size='small')
+        info_ax.set_xlabel(f'{repr(y.type)}')
+        info_ax.set_yscale('log')
+        info_ax.set_ylim(1e-1, 1e1)
+        info_ax.tick_params(axis='y', labelsize='x-small')
+        info_ax.set_xticks(y.range)
+        info_ax.grid(True)
+
     animation_frames = []
     for frame_index, frame_value in enumerate(frame.range):
-        spectrum_ax.set_xlabel('Frequency, ω/2π (kHz)')
-        spectrum_ax.set_ylabel(f'{spectrum_type_to_latex(spectrum_type, **kwargs)}(ω) {spectrum_type_to_units(spectrum_type)}')
         title_str = title_string_for_one_frame(
             multitrap_kwargs,
             spectrum_type,
@@ -530,31 +558,9 @@ def generate_slices_animation_frames(
                 label=f'{y.range[y_index] / y.units:{y.format_specifier}}' if frame_index == 0 else '',
             )
             frame_components.append(line)
-        spectrum_ax.legend(
-            title=f'{repr(y.type)} {y.unit_string}',
-            prop={'size': 'x-small'},
-            # fontsize='x-small',
-        )
 
-        if spectrum_type.is_optical:
-            info_keys = ['Area']
-        else:
-            info_keys = [
-                'Phonons',
-                'Temperature via phonons',
-                'Temperature via variance',
-            ]
         for key in info_keys:
             info_ax = ax_dict[key]
-            info_ax.set_title(f'(Normalised)\n{key}', size='small')
-            info_ax.set_xlabel(f'{repr(y.type)}')
-            # info_ax.set_yscale('symlog', linthresh=0.1)
-            info_ax.set_yscale('log')
-            info_ax.set_ylim(1e-1, 1e1)
-            info_ax.tick_params(axis='y', labelsize='x-small')
-            info_ax.set_xticks(y.range)
-            info_ax.grid(True)
-
             max_order_info = info_for_all_frames[frame_index][key][-1]
             for y_index, info in enumerate(info_for_all_frames[frame_index][key]):
                 bar_container = info_ax.bar(
@@ -566,6 +572,11 @@ def generate_slices_animation_frames(
                 frame_components.append(bar)
 
         animation_frames.append(frame_components)
+
+    spectrum_ax.legend(
+        title=f'{repr(y.type)} {y.unit_string}',
+        prop={'size': 'x-small'},
+    )
 
     return fig, animation_frames
 
@@ -645,7 +656,7 @@ def animate_spectra(
     return animation
 
 
-def display_gif(anim, fps=12, dpi=85, *, close_figure=True):
+def display_gif(anim, fps=15, dpi=140, *, max_colors=192, close_figure=True):
     """
     Render a matplotlib animation to an in-memory GIF and wrap it in ``IPython.display.Image``.
 
@@ -654,8 +665,10 @@ def display_gif(anim, fps=12, dpi=85, *, close_figure=True):
 
     Args:
         anim: A matplotlib ``Animation`` (e.g. ``FuncAnimation`` or ``ArtistAnimation``).
-        fps: Frames per second for the GIF (default 12).
-        dpi: Resolution in dots per inch (default 85).
+        fps: Frames per second for the GIF (default 15).
+        dpi: Resolution in dots per inch (default 140).
+        max_colors: Optional palette size (2–256) for Pillow ``FASTOCTREE`` quantization
+            without dithering (default 192). Pass ``None`` to skip re-quantization.
         close_figure: If True (default), close ``anim._fig`` after rendering so Jupyter does not
             also display a duplicate static frame below the GIF.
 
@@ -669,7 +682,35 @@ def display_gif(anim, fps=12, dpi=85, *, close_figure=True):
     with tempfile.TemporaryDirectory() as tmpdir:
         gif_path = Path(tmpdir) / 'animation.gif'
         anim.save(str(gif_path), writer=PillowWriter(fps=fps), dpi=dpi)
-        gif_bytes = gif_path.read_bytes()
+        if max_colors is not None:
+            from PIL import Image as PILImage
+
+            with PILImage.open(gif_path) as im:
+                duration = im.info.get('duration', int(round(1000 / fps)))
+                frames = []
+                for idx in range(getattr(im, 'n_frames', 1)):
+                    im.seek(idx)
+                    rgb = im.convert('RGB')
+                    frames.append(
+                        rgb.quantize(
+                            colors=int(max_colors),
+                            method=PILImage.Quantize.FASTOCTREE,
+                            dither=PILImage.Dither.NONE,
+                        )
+                    )
+            buf = io.BytesIO()
+            frames[0].save(
+                buf,
+                format='GIF',
+                save_all=True,
+                append_images=frames[1:],
+                duration=duration,
+                loop=0,
+                optimize=True,
+            )
+            gif_bytes = buf.getvalue()
+        else:
+            gif_bytes = gif_path.read_bytes()
 
     if close_figure and getattr(anim, '_fig', None) is not None:
         plt.close(anim._fig)
