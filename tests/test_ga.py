@@ -789,7 +789,7 @@ def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
     db = Dumbbell(68e-9, λ=optics_oil.λ)
     _, resp_db = tweezer_focus._particle(optics_oil, db)
     F_z = algebra.faraday([0.0, 0.0, 1.0], [0.0, 0.0, 0.0])
-    assert not np.isclose(tweezer_focus.trap_energy(F_x, resp_db), tweezer_focus.trap_energy(F_z, resp_db), rtol=1e-3)
+    assert not np.isclose(tweezer_focus.trap_energy(F_x, resp_db), tweezer_focus.trap_energy(F_z, resp_db), rtol=1e-3, atol=0)
 
     optics = FocussingOptics()
     z_full = np.linspace(-4e-6, 4e-6, 81)

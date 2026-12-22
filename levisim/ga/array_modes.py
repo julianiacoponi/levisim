@@ -128,7 +128,7 @@ def dynamical_map(Ω, Γ, g, Δ, κ, λ):
 def secular(Ω, Γ, g, Δ, κ, λ):
     """
     det K(λ) / det K0(λ): reduces to 1 + c(λ) q & K0(λ)⁻¹(q) for real couplings g, and includes the
-    exact rank-2 cross term η(λ) η_c(λ) (Σ_++ Σ_-- - Σ_+-²) for complex couplings g (non-zero
+    exact rank-2 cross term ``η(λ) η_c(λ) (Σ_++ Σ_-- - Σ_+-²)`` for complex couplings g (non-zero
     tweezer phases or off-node z coupling). Its roots are the eigenvalues of levisim's drift matrix.
     """
     g_arr = np.asarray(g, dtype=complex)
@@ -170,7 +170,11 @@ def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
             except np.linalg.LinAlgError:
                 λ = λ + 1e-6 * (abs(λ) + 1.0) * (1.0 + 1.0j)
                 continue
+            if not (np.isfinite(f_val) and np.isfinite(slope)) or slope == 0:
+                break
             step = f_val / slope
+            if not np.isfinite(step) or abs(step) > 1e6 * (abs(λ) + 1.0):
+                break
             λ = λ - step
             if abs(step) < tolerance * (abs(λ) + 1.0):
                 break
