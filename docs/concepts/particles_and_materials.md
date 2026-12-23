@@ -190,11 +190,12 @@ $\alpha_\text{Mie} = 6\pi i\varepsilon_0 a_1 / k^3$ via `compare_with_dipole(sph
 | 300 nm | 1.77 | $+0.15$ | $+0.097$ | 0.40 |
 | 1 μm | 5.9 | $-1.06$ | $-0.95$ | 0.98 |
 
-```{figure} figures/mie_vs_dipole.png
-:width: 100%
+```{levisim-plot} mie_vs_dipole
+:alt: Exact Mie theory against the dipole approximation for silica spheres at 1064 nm
+:fallback: concepts/figures/mie_vs_dipole.png
 
-Silica spheres ($\varepsilon_r = 1.98$) at 1064 nm. Left: relative error of the dipole model in
-$\mathrm{Re}\,\alpha$ and $\sigma_\text{sca}$. Right: fraction of $\sigma_\text{sca}$ carried by
+Silica spheres ($\varepsilon_r = 1.98$) at 1064 nm. **(a)** Relative error of the dipole model in
+$\mathrm{Re}\,\alpha$ and $\sigma_\text{sca}$. **(b)** Fraction of $\sigma_\text{sca}$ carried by
 higher multipoles outside $a_1$. Dotted lines mark $r = 60.1$ nm, 300 nm, and 1 μm.
 ```
 

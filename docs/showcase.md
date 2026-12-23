@@ -30,8 +30,9 @@ where $\mathrm{Re}\,S_{xy}(\omega)$ changes sign and the modes keep their bare o
 remaining cavity-cooled (with default `static_cavity_shifts=True`; see
 [Static cavity shifts](concepts/static_cavity_shifts.md)).
 
-```{raw} html
-:file: _generated/showcase/prr5_mode_orientations.html
+```{levisim-plot} prr5_mode_orientations
+:alt: Cross-spectrum Re S_xy and normal-mode rotation over standing-wave phase and detuning
+:fallback: guide/figures/showcase/prr5_mode_orientations.png
 ```
 
 ```python
@@ -76,8 +77,9 @@ flips sign across $\psi = \pm 45°$ (lobes $\pm 4.3 \times 10^{-23}\,\text{m}^2/
 $\Omega_y/2\pi = 135.8$ kHz and $\Omega_x/2\pi = 156.3$ kHz), giving a calibration-free quadrant
 signature. See [Stochastic simulations](guide/stochastic_simulations.md).
 
-```{raw} html
-:file: _generated/showcase/prr6_directional_force.html
+```{levisim-plot} prr6_directional_force
+:alt: Position PSDs and co-spectrum C_xy for directional force at +45 and -45 degrees
+:fallback: guide/figures/showcase/prr6_directional_force.png
 ```
 
 ```python
@@ -113,8 +115,9 @@ single collective bright mode (moving from 286.7 kHz at $N = 1$ to 156.9 kHz, wi
 $N = 8$) plus a comb of narrow dark modes (down to 0.42 kHz). Analytic QLT methods (6) and (7)
 implement the paper's closed-form spectra.
 
-```{raw} html
-:file: _generated/showcase/prr8_mode_comb.html
+```{levisim-plot} prr8_mode_comb
+:alt: Cavity heterodyne spectrum for N = 8 particles and eigenfrequency comb vs N
+:fallback: guide/figures/showcase/prr8_mode_comb.png
 ```
 
 ```python
@@ -145,8 +148,9 @@ coupling $\propto \sin(\phi_2 - \phi_1)$ that destabilises one hybridised $y$ mo
 $54.40° < \phi_2 < 125.60°$ (peaking at $\mathrm{Re}\,\lambda = +2.68 \times 10^3\,\text{s}^{-1}$ at
 $90°$). See [Stability](concepts/stability.md).
 
-```{raw} html
-:file: _generated/showcase/stability_tweezer_phase.html
+```{levisim-plot} stability_tweezer_phase
+:alt: Drift eigenvalues and maximum growth rate vs second tweezer phase
+:fallback: guide/figures/showcase/stability_tweezer_phase.png
 ```
 
 ```python

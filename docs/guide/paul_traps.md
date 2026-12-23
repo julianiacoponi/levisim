@@ -61,10 +61,13 @@ stable too. `mathieu_first_region_stable` tests the first region $a_0(q) < a < b
 $a = 0$, $\lvert q\rvert < 0.908046$). Where the motion is unstable, `mathieu_floquet_multiplier` gives
 the per-period growth factor $\lvert\lambda\rvert$.
 
-![First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies](figures/paul_trap_stability.png)
+```{levisim-plot} paul_trap_stability
+:alt: First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies
+:fallback: guide/figures/paul_trap_stability.png
 
-*Left: first Mathieu stability region (ring traps map radial $(a, q)$ to axial $(-2a, -2q)$). Right:
-fractional error of the pseudopotential vs next-order approximation relative to exact Floquet.*
+**(a)** First Mathieu stability region (ring traps map radial $(a, q)$ to axial $(-2a, -2q)$). **(b)**
+Fractional error of the pseudopotential vs next-order approximation relative to exact Floquet.
+```
 
 ## Secular stiffness vs full-rf simulation
 
@@ -98,11 +101,14 @@ $u_j = QE_j/k_j$, or an offset tweezer) drives excess micromotion at $\Omega_\ma
 amplitude $\lvert q_j\rvert u_j/2$ (`excess_micromotion_amplitude`), alongside secular micromotion
 sidebands at $f_\mathrm{rf} \mp \Omega_j/2\pi$.
 
-![Simulated spectrum of a ring trap under gravity](figures/paul_trap_spectrum.png)
+```{levisim-plot} paul_trap_spectrum
+:alt: Simulated spectrum of a ring trap under gravity
+:fallback: guide/figures/paul_trap_spectrum.png
 
-*Simulated ring trap under gravity ($q_x = 0.3, q_z = -0.6, f_\mathrm{rf} = 10$ kHz): exact Floquet
+Simulated ring trap under gravity ($q_x = 0.3, q_z = -0.6, f_\mathrm{rf} = 10$ kHz): exact Floquet
 secular peaks, micromotion sidebands at $f_\mathrm{rf} \mp \Omega_j/2\pi$, and excess-micromotion
-tone at $f_\mathrm{rf}$ along $x$.*
+tone at $f_\mathrm{rf}$ along $x$.
+```
 
 Electrode voltage noise with one-sided PSD $S_V$ (`voltage_noise_psd` [V²/Hz]) and effective
 electrode distances $d_j$ (`noise_distances`) creates white electric-field noise and heating

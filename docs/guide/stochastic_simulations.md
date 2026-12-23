@@ -148,15 +148,21 @@ print(trap.T_eff['x'], Sxx.temperature_via_fit)
 
 `docs/guide/scripts/stochastic_example.py` generates the plots below:
 
-![Resonant PSDs and co-spectrum](figures/stochastic_psd.png)
+```{levisim-plot} stochastic_psd
+:alt: Resonant PSDs and co-spectrum
+:fallback: guide/figures/stochastic_psd.png
 
-*(a) One-sided $S_{xx}$ and $S_{yy}$ against `SpectralDensityTheory` plus floor. (b) Co-spectrum
-$C_{xy}$ flipping sign between the two resonances, with $\pm 1\sigma$ theory band.*
+**(a)** One-sided $S_{xx}$ and $S_{yy}$ against `SpectralDensityTheory` plus floor. **(b)** Co-spectrum
+$C_{xy}$ flipping sign between the two resonances, with $\pm 1\sigma$ theory band.
+```
 
-![Broadband PSD and detection floor](figures/stochastic_broadband.png)
+```{levisim-plot} stochastic_broadband
+:alt: Broadband PSD and detection floor
+:fallback: guide/figures/stochastic_broadband.png
 
-*(a) Broadband $S_{xx}$ with rectangular vs Blackman–Harris windows. (b) Ratio to theory plus floor:
-windowing removes spectral leakage down to the $10^{-27}$ m²/Hz floor.*
+**(a)** Broadband $S_{xx}$ with rectangular vs Blackman–Harris windows. **(b)** Ratio to theory plus floor:
+windowing removes spectral leakage down to the $10^{-27}$ m²/Hz floor.
+```
 
 ## Outputs, units, and caveats
 

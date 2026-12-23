@@ -111,6 +111,14 @@ with occupation weights $\eta = (n_\text{c} + 1, n_\text{c}, \ldots, n_{j_n} + 1
 - **Sideband asymmetry:** the positive-frequency peak carries $n + 1$ and the negative-frequency
   peak carries $n$, so $S_{qq}(+\Omega)/S_{qq}(-\Omega) = (n + 1)/n$.
 
+```{levisim-plot} conventions_sideband_asymmetry
+:alt: Two-sided quantum position spectrum showing Stokes and anti-Stokes sideband asymmetry
+
+Two-sided position PSD $S_{qq}(\omega)$ for one cavity-cooled $x$ motion at ultra-high vacuum
+($10^{-9}$ mbar, $\Delta = -\Omega_x$): the Stokes peak at $+\Omega$ carries weight $n + 1$ while
+the anti-Stokes peak at $-\Omega$ carries weight $n$, and $\int S_{qq}\,d\omega/(2\pi) = \langle q^2 \rangle = 2n + 1$.
+```
+
 To convert to a **one-sided** physical displacement PSD in m²/Hz ($f > 0$), fold and rescale:
 
 $$

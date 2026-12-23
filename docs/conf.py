@@ -15,7 +15,7 @@ from pathlib import Path
 # make the in-tree package importable for autodoc, whether or not it is pip-installed
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
-# local extensions (docs/_ext): showcase_plotly builds the interactive showcase figures, and favicons
+# local extensions (docs/_ext): levisim_plotly builds the interactive Plotly figures, and favicons
 # gives every page of the built site its favicon links
 sys.path.insert(0, str(Path(__file__).resolve().parent / '_ext'))
 
@@ -46,7 +46,7 @@ extensions = [
     'sphinx.ext.intersphinx',
     'sphinx_copybutton',
     'sphinxcontrib.mermaid',
-    'showcase_plotly',
+    'levisim_plotly',
     'favicons',
 ]
 
@@ -57,9 +57,12 @@ source_suffix = {'.rst': 'restructuredtext', '.md': 'myst-nb', '.ipynb': 'myst-n
 root_doc = 'index'
 templates_path = ['_templates']
 html_static_path = ['_static']
+html_css_files = ['plotly_furo.css']
+html_js_files = ['plotly_furo_theme.js']
 exclude_patterns = [
     '_build',
     '_generated',
+    '_plot_data',
     'requirements.txt',
     'check_sphinx_warnings.py',
     'check_rendered_maths.py',

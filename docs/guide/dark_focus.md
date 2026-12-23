@@ -45,6 +45,15 @@ trap = Trap(fields=[dft], particle=bead)
 sim = FreeSpaceSimulation(trap=trap, num_samples=20_000, Δt=10*μs, seed=1)
 ```
 
+```{levisim-plot} dark_focus_bottle
+:alt: Dark-focus optical bottle potential heatmap and flat-topped quartic radial Boltzmann PDF
+
+Almeida et al. (2023) preset (`DarkFocusTweezer.almeida2023_preset()`). **(a)** 2D optical bottle
+potential $V(\rho, z)/k_B T$ showing the dark core enclosed by 3D bright barriers. **(b)** Radial
+quartic potential $V(x, 0)$ and its flat-topped Boltzmann PDF $P(x)$ ($\kappa_x < 0$) compared with a
+same-variance Gaussian.
+```
+
 ## Key caveats
 
 - **Trapping condition:** Requires $n_p < n_m$ ($\alpha < 0$), $\theta \approx \pi$, and balanced

@@ -71,6 +71,15 @@ estimate. When every particle sits at a node, $\alpha = 0$ and the shifts vanish
 PRR 5 [Showcase](../showcase.md), static stiffening balances the dynamical optical spring so the
 net frequency shift crosses zero near $\Phi_\text{c} \approx 0.25\pi$.
 
+```{levisim-plot} static_cavity_shifts
+:alt: Static frequency shifts and nonlinear equilibrium displacements across standing-wave phase
+
+Sweep of standing-wave phase $\Phi \in [0, \pi/2]$ for one 60.1 nm silica sphere in the default
+cavity. **(a)** Static frequency shifts $\delta\Omega_{x,y,z}/2\pi$ (full static field vs without
+dispersive pull). **(b)** True equilibrium displacements $r_\mathrm{eq}(\Phi)$ solved by
+`NonlinearCavityModel`, highlighting the $+34.5$ nm axial shift at $\Phi = \pi/4$.
+```
+
 ## Individual static-field corrections
 
 - **Tweezer phases (`static_cavity_phases=True`):** each particle's static drive carries $e^{i\phi_n}$,

@@ -83,6 +83,15 @@ scale by $x_\mathrm{zpf}^2$ (see [Spectral densities](../concepts/conventions.md
 Prefer `all_position_power_spectra` when querying multiple modes, as single-mode calls rebuild the
 linear system per call.
 
+```{levisim-plot} cavity_detuning_sweep
+:alt: Homodyne spectrum map and steady-state phonon occupancies vs cavity detuning
+:fallback: guide/figures/quickstart_detuning.png
+
+Detuning sweep of the two-particle quickstart system ($\phi_2 = 30^\circ$, `docs/guide/scripts/quickstart_homodyne.py`).
+**(a)** Homodyne spectrum $S_{hh}(\omega, \Delta)$ vs cavity detuning $-\Delta/2\pi$. **(b)** Steady-state
+phonon occupancy $\langle b^\dagger b \rangle$ from `steady_state_covariance`, showing the dark-mode cooling bottleneck on $y_2$.
+```
+
 ## Cross-checking methods and covariance states
 
 Every spectral call accepts any supported `QuantumLinearTheoryMethod`, and the routes agree to

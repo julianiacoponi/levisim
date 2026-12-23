@@ -70,9 +70,9 @@ ax.set_ylabel(r'$S_{hh}(\omega)$ (shot-noise units)')
 fig.savefig('quickstart_homodyne.png')
 ```
 
-```{figure} guide/figures/quickstart_homodyne.png
-:width: 92%
+```{levisim-plot} quickstart_homodyne
 :alt: Homodyne spectrum with four peaks between 130 and 160 kHz above each motion's displacement spectrum
+:fallback: guide/figures/quickstart_homodyne.png
 
 Drawn by `docs/guide/scripts/quickstart_homodyne.py`. **(a)** Homodyne spectrum $S_{hh}(\omega)$
 for $\phi_1 = 0°, \phi_2 = 30°$: the cavity shifts the $x$ modes slightly and hybridises the two

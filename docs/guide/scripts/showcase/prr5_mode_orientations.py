@@ -31,7 +31,19 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import quiet_console, COLOURS, colormap_to_plotly, panel_colorbar, plotly_layout, rgb_hex, save, setup_matplotlib, stacked_panels  # noqa: E402
+from common import (  # noqa: E402
+    COLOURS,
+    add_panel_titles,
+    colormap_to_plotly,
+    panel_colorbar,
+    plotly_layout,
+    quiet_console,
+    rgb_hex,
+    rgba_str,
+    save,
+    setup_matplotlib,
+    stacked_panels,
+)
 
 from levisim.core.units import kHz  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
@@ -146,30 +158,118 @@ def static_figure(data):
 def interactive_figure(data):
     import matplotlib
     import plotly.graph_objects as go
+
     cmap = matplotlib.colormaps['plasma']
-    fig = stacked_panels(row_heights=[0.45, 0.55])
-    f = data['ω_range'] / kHz
+    fig = stacked_panels(row_heights=[0.44, 0.56])
+    f_full = data['ω_range'] / kHz
+    # Keep every 4th point (0.08 kHz spacing, ~12x finer than linewidths) so the 10-curve fragment stays < 150 KB.
+    step = 4 if len(f_full) > 1200 else 1
+    f = f_full[::step]
     n = len(data['Φ_curves'])
-    for k, (Φ, S) in enumerate(zip(data['Φ_curves'], data['S_xy'])):
+
+    fig.add_hline(y=0, line_color='#334155', line_width=1, row=1, col=1)
+    for k, (Φ, S_full) in enumerate(zip(data['Φ_curves'], data['S_xy'])):
+        S = S_full[::step]
         colour = rgb_hex(cmap(0.02 + 0.76 * k / max(n - 1, 1)))
-        fig.add_trace(go.Scatter(
-            x=f, y=S / np.max(abs(S)), name=f'Φ = {Φ/np.pi:.2f}π', line=dict(color=colour, width=2),
-            customdata=S, hovertemplate='ω/2π = %{x:.2f} kHz<br>Re S<sub>xy</sub> = %{customdata:.3e}<extra>%{fullData.name}</extra>',
-            visible=True if k in (0, n // 2, n - 1) else 'legendonly'), row=1, col=1)
-    fig.add_trace(go.Heatmap(
-        x=data['Φ_map'] / np.pi, y=data['Δ_map'] / kHz, z=data['rotation'], zmin=-8, zmax=8, zmid=0,
-        colorscale=colormap_to_plotly('RdBu_r'), colorbar=panel_colorbar(fig, 'rotation of the x mode (°)', row=2),
-        hovertemplate='Φ = %{x:.3f}π<br>Δ/2π = %{y:.0f} kHz<br>rotation = %{z:.2f}°<extra></extra>', showlegend=False), row=2, col=1)
-    fig.add_trace(go.Contour(
-        x=data['Φ_map'] / np.pi, y=data['Δ_map'] / kHz, z=data['rotation'], contours=dict(start=0, end=0, size=1, coloring='none'),
-        line=dict(color='black', width=3), showscale=False, hoverinfo='skip', showlegend=False), row=2, col=1)
+        fig.add_trace(
+            go.Scatter(
+                x=f,
+                y=S / np.max(np.abs(S_full)),
+                name=f'Φ = {Φ / np.pi:.2f}π',
+                line=dict(color=colour, width=2),
+                customdata=S,
+                hovertemplate=(
+                    'ω/2π = %{x:.2f} kHz<br>'
+                    'Re S<sub>xy</sub> = %{customdata:.3e} x<sub>zpf</sub>y<sub>zpf</sub>/(rad/s)'
+                    '<extra>%{fullData.name}</extra>'
+                ),
+                visible=True if k in (0, n // 2, n - 1) else 'legendonly',
+            ),
+            row=1,
+            col=1,
+        )
+
+    fig.add_trace(
+        go.Heatmap(
+            x=data['Φ_map'] / np.pi,
+            y=data['Δ_map'] / kHz,
+            z=data['rotation'],
+            zmin=-8,
+            zmax=8,
+            zmid=0,
+            colorscale=colormap_to_plotly('RdBu_r'),
+            colorbar=panel_colorbar(
+                fig,
+                'rotation of the x mode (°)',
+                row=2,
+                tickvals=[-8, -4, 0, 4, 8],
+                ticktext=['≤−8', '−4', '0', '+4', '≥+8'],
+            ),
+            hovertemplate='Φ = %{x:.3f}π<br>Δ/2π = %{y:.0f} kHz<br>rotation = %{z:.2f}°<extra></extra>',
+            showlegend=False,
+        ),
+        row=2,
+        col=1,
+    )
+
+    # Replace duplicate 101x91 go.Contour (~98 KB) with an exact 91-point hoverable cancellation curve.
+    Φ_c_list, Δ_c_list = [], []
+    for row_vals, Δ_val in zip(data['rotation'], data['Δ_map']):
+        crossings = np.where(np.diff(np.sign(row_vals)) != 0)[0]
+        if len(crossings):
+            idx = crossings[0]
+            Φ0, Φ1 = data['Φ_map'][idx], data['Φ_map'][idx + 1]
+            Φc = Φ0 - row_vals[idx] * (Φ1 - Φ0) / (row_vals[idx + 1] - row_vals[idx])
+            Φ_c_list.append(Φc / np.pi)
+            Δ_c_list.append(Δ_val / kHz)
+    fig.add_trace(
+        go.Scatter(
+            x=np.asarray(Φ_c_list),
+            y=np.asarray(Δ_c_list),
+            mode='lines',
+            line=dict(color='#111827', width=2.8),
+            meta={'ink': True},
+            name='cancellation Φ_c(Δ)',
+            showlegend=False,
+            hovertemplate='cancellation point<br>Φ<sub>c</sub> = %{x:.3f}π<br>Δ/2π = %{y:.0f} kHz<extra></extra>',
+        ),
+        row=2,
+        col=1,
+    )
+
+    Δ_slice = DEFAULT_cavity_kwargs['Δ'] / kHz
+    fig.add_hline(y=Δ_slice, line_color=COLOURS['grey'], line_width=1.3, line_dash='dash', row=2, col=1)
+    fig.add_annotation(
+        text=f'Panel (a) slice: Δ/2π = {Δ_slice:.0f} kHz',
+        xref='x2 domain',
+        yref='y2',
+        x=0.98,
+        y=Δ_slice,
+        xanchor='right',
+        yanchor='bottom',
+        showarrow=False,
+        font=dict(size=11),
+        bgcolor='rgba(255,255,255,0.84)',
+    )
+    fig.add_annotation(
+        text='solid curve: cancellation point Φ<sub>c</sub>(Δ)',
+        xref='x2 domain',
+        yref='y2 domain',
+        x=0.02,
+        y=0.03,
+        xanchor='left',
+        yanchor='bottom',
+        showarrow=False,
+        font=dict(size=11.5),
+        bgcolor='rgba(255,255,255,0.84)',
+    )
+
     fig.update_xaxes(title_text='ω/2π (kHz)', row=1, col=1)
-    fig.update_yaxes(title_text='Re S<sub>xy</sub>, scaled to its largest |S<sub>xy</sub>|', row=1, col=1)
+    fig.update_yaxes(title_text='Re S<sub>xy</sub> / max|S<sub>xy</sub>|', row=1, col=1)
     fig.update_xaxes(title_text='trap position Φ/π (antinode 0, node 0.5)', row=2, col=1)
     fig.update_yaxes(title_text='Δ/2π (kHz)', row=2, col=1)
-    fig.add_annotation(text='black line: the cancellation point', xref='x2 domain', yref='y2 domain', x=0.02, y=0.03,
-                       xanchor='left', yanchor='bottom', showarrow=False, font=dict(size=12), bgcolor='rgba(255,255,255,0.7)')
-    return plotly_layout(fig, height=860, legend_title='S<sub>xy</sub>(ω) at trap position ')
+    add_panel_titles(fig, ['(a) Cross-spectrum Re S<sub>xy</sub>(ω) across the standing wave', '(b) Normal-mode rotation vs (Φ, Δ)'])
+    return plotly_layout(fig, height=880, legend_title='S<sub>xy</sub>(ω) at trap position ', legend_y=1.05)
 
 
 if __name__ == '__main__':

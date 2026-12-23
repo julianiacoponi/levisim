@@ -64,6 +64,15 @@ res = two_tone_steady_state(mtrap, ratio=0.525)   # E_N ≈ 0.18
 print(res.summary_str)
 ```
 
+```{levisim-plot} two_tone_entanglement
+:alt: Logarithmic negativity E_N (Floquet vs RWA), Duan witness, and Bogoliubov occupancies vs drive ratio
+
+Drive-ratio sweep $r = G_+/G_-$ for the Deplano et al. (2025) calibration (`Γ_scale = 1/3`,
+`balanced=True`). **(a)** Exact Floquet vs RWA logarithmic negativity $E_N$ and Duan witness
+violation $1 - \Delta_\mathrm{Duan}$. **(b)** Bogoliubov mode occupancies and relaxation margin
+$-\max\mathrm{Re}\,\lambda$ approaching the parametric instability threshold.
+```
+
 **Orthogonally polarised tones with full focal-field beat:**
 
 ```python
