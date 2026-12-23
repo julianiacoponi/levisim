@@ -23,6 +23,7 @@ the depth of the trap and its three frequencies are that one pairing and its cur
 """
 import numpy as np
 
+from levisim.core.constants import ε0
 from levisim.ga import algebra
 from levisim.ga.algebra import mv
 
@@ -80,8 +81,22 @@ def plane_wave(amplitude, direction, polarisation):
 def _particle(optics, particle):
     from levisim.physics.bead import Bead
     particle = Bead(λ=optics.λ) if particle is None else particle
-    α = np.real(particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), optics.k))
-    return particle, algebra.polarisability(α)                        # Antivector- <- Bivector+
+    rr_factor = optics.k**3 / (6 * np.pi * ε0 * optics.n**2)
+    if hasattr(particle, 'lab_polarisability_tensor'):
+        α_lab = np.asarray(particle.lab_polarisability_tensor(optics.λ, radiation_reaction=False), dtype=complex)
+        α_eff_lab = α_lab @ np.linalg.inv(np.eye(3) - 1j * rr_factor * α_lab)
+        α_real = np.real(α_eff_lab)
+        if np.allclose(α_real, α_real[0, 0] * np.eye(3), rtol=1e-12, atol=0.0):
+            return particle, algebra.polarisability(float(α_real[0, 0]))
+        terms = [
+            float(α_real[i, j]) * algebra.axes[i] * (algebra.Field & algebra.swept_planes[j])
+            for i in range(3) for j in range(3) if α_real[i, j] != 0.0
+        ]
+        response = sum(terms[1:], terms[0]) if terms else algebra.polarisability(0.0)
+        return particle, response                                     # Antivector- <- Bivector+
+    α0 = particle.α
+    α_eff = α0 / (1 - 1j * rr_factor * α0)
+    return particle, algebra.polarisability(float(np.real(α_eff)))    # Antivector- <- Bivector+
 
 
 def trap_energy(field, response):
@@ -146,10 +161,26 @@ def gouy_phase(optics, z, num_nodes=200):
     The phase of the on-axis field, read along the polarisation, relative to a plane wave exp(ikz),
     unwrapped and zero at the focus: the Gouy phase of the focussed beam. It runs through less than
     the paraxial π at high NA only because the window of z is finite; far from the focus it tends
-    to ∓π/2.
+    to ∓π/2. References z = 0 even when 0 is not inside `z`.
     [rad]
     """
     z = np.asarray(z, dtype=float)
-    along_x = (focus_field(optics, 0.0, 0.0, z, num_nodes) & algebra.swept_planes[0]).to_array()
-    phase = np.unwrap(np.angle(along_x * np.exp(-1j * optics.k * z)))
-    return phase - np.interp(0.0, z, phase)
+    z_flat = np.ravel(z)
+    if z_flat.size == 0:
+        return np.empty_like(z)
+    order = np.argsort(z_flat)
+    z_sorted = z_flat[order]
+    if z_sorted[0] <= 0.0 <= z_sorted[-1]:
+        along_x = (focus_field(optics, 0.0, 0.0, z_sorted, num_nodes) & algebra.swept_planes[0]).to_array()
+        phase_sorted = np.unwrap(np.angle(along_x * np.exp(-1j * optics.k * z_sorted)))
+        phase_sorted = phase_sorted - np.interp(0.0, z_sorted, phase_sorted)
+    else:
+        insert_at = int(np.searchsorted(z_sorted, 0.0))
+        z_aug = np.insert(z_sorted, insert_at, 0.0)
+        along_x = (focus_field(optics, 0.0, 0.0, z_aug, num_nodes) & algebra.swept_planes[0]).to_array()
+        phase_aug = np.unwrap(np.angle(along_x * np.exp(-1j * optics.k * z_aug)))
+        phase_aug = phase_aug - phase_aug[insert_at]
+        phase_sorted = np.delete(phase_aug, insert_at)
+    result = np.empty_like(phase_sorted)
+    result[order] = phase_sorted
+    return result.reshape(z.shape)

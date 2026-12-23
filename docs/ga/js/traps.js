@@ -19,6 +19,7 @@
     { tint: 'magnetic', dot: 'magnetic', bead: 'glass', axis: 'x →', rule: function (k) { return [1, '1 μm']; }, name: 'Dark focus', note: 'bottle beam, pushed from its light', f: [D.dark_report.fc_x_Hz, D.dark_report.fc_z_Hz], span: 1.4, unit: 'μm',
       U: function (x) { return darkProfile(x) / darkPeak; }, freq: 0.45, overdamped: true, cools: {}, why: 'in oil: the liquid is the bath' }
   ];
+  function scaleFreq(tile, f0, idx, K) { return f0 * (tile.overdamped && idx === 1 ? K : Math.sqrt(K)); }
   var phases = TILES.map(function () { return rng() * TWO_PI; }), walk = [0, 0, 0, 0], shrink = [1, 1, 1, 1], share = [1, 1, 1, 1], cool = { method: 'none', G: 0, s: 0.5 };
 
   function draw(t, dt) {
@@ -72,7 +73,7 @@
       var rule = tile.rule(K), rl = rule[0] / tile.span * ww / 2;
       ctx.beginPath(); ctx.moveTo(x0, base + 8 * px); ctx.lineTo(x0 + rl, base + 8 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.8); ctx.lineWidth = 1.6 * px; ctx.stroke();
       GA.label(ctx, rule[1], x0 + rl + 5 * px, base + 12 * px, px, { size: 9.5, colour: GA.css(GA.colours.dim) });
-      var f = tile.f.map(function (v) { return v * (tile.overdamped ? K : Math.sqrt(K)); }), text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
+      var f = tile.f.map(function (v, idx) { return scaleFreq(tile, v, idx, K); }), text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
       GA.label(ctx, (tile.overdamped ? 'corner frequency ' : 'Ω/2π = ') + text, x0, y0 + hh - 9 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.85) });
     });
     // one logarithmic axis for all of levisim's frequencies
@@ -80,8 +81,8 @@
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
     [[10, '10 Hz'], [1e3, '1 kHz'], [1e5, '100 kHz']].forEach(function (tick) { ctx.beginPath(); ctx.moveTo(X2(tick[0]), y - 4 * px); ctx.lineTo(X2(tick[0]), y + 4 * px); ctx.stroke(); GA.label(ctx, tick[1], X2(tick[0]), y + 18 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     TILES.forEach(function (tile, index) {
-      tile.f.forEach(function (f0) { var f = f0 * (tile.overdamped ? K : Math.sqrt(K)); ctx.beginPath(); ctx.arc(X2(f), y, 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });
-      var mid = Math.exp(tile.f.reduce(function (a, v) { return a + Math.log(v); }, 0) / tile.f.length) * (tile.overdamped ? K : Math.sqrt(K));
+      tile.f.forEach(function (f0, idx) { var f = scaleFreq(tile, f0, idx, K); ctx.beginPath(); ctx.arc(X2(f), y, 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });
+      var mid = Math.exp(tile.f.reduce(function (a, v, idx) { return a + Math.log(scaleFreq(tile, v, idx, K)); }, 0) / tile.f.length);
       GA.label(ctx, tile.name.replace(' trap', '').replace('Optical ', ''), X2(mid), y - 12 * px - (tile.raise ? 13 * px : 0), px, { align: 'center', size: 10, colour: GA.css(GA.colours.ink, 0.85) });
     });
     GA.label(ctx, 'where each trap’s frequencies fall, Ω/2π on a logarithmic axis', left, h - stripH + 2 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.7) });

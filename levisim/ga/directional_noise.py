@@ -125,11 +125,24 @@ def motion_ellipse(S):
     return np.sqrt(np.clip(values[..., 1], 0, None)), np.sqrt(np.clip(values[..., 0], 0, None)), tilt
 
 
-def covariance_map(trap, num_points=800_001):
+def covariance_map(trap, num_points=8_001):
     """
     The equal-time covariance of the displacement, ∫ S(ω) dω/2π of the one-sided density over
-    ω > 0, as its four real readings (2, 2): the ellipse of the cloud the bead draws in the plane
+    ω > 0, as its four real readings (2, 2): the ellipse of the cloud the bead draws in the plane.
+    Uses a sinh-mapped peak-refined frequency grid around Ω_x and Ω_y so high-Q resonances (e.g.
+    at 1e-6 mbar with no feedback) are integrated accurately without stepping over the peaks.
     [m²]
     """
-    ω = np.linspace(0.0, 6 * max(trap.Ωx, trap.Ωy), num_points)
+    Ω_max = max(float(trap.Ωx), float(trap.Ωy))
+    Γ_max = max(float(trap.Γx), float(trap.Γy))
+    ω_max = max(50.0 * Ω_max, Ω_max + 500.0 * Γ_max)
+    n_side = max(251, int(num_points) // 5)
+    grids = [np.linspace(0.0, 6.0 * Ω_max, max(501, n_side))]
+    for Ω, Γ in ((float(trap.Ωx), float(trap.Γx)), (float(trap.Ωy), float(trap.Γy))):
+        hw = max(0.5 * Γ, 1e-12 * max(Ω, 1.0))
+        u_lo = np.linspace(0.0, np.arcsinh(Ω / hw), n_side)
+        u_hi = np.linspace(0.0, np.arcsinh((ω_max - Ω) / hw), n_side)
+        grids.append(Ω - hw * np.sinh(u_lo))
+        grids.append(Ω + hw * np.sinh(u_hi))
+    ω = np.unique(np.clip(np.concatenate(grids), 0.0, ω_max))
     return np.trapezoid(np.real(readings(spectral_map(trap, ω, one_sided=True))), ω, axis=0) / (2 * np.pi)

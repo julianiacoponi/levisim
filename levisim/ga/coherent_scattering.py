@@ -74,12 +74,14 @@ def standing_wave(amplitude, k, axis, polarisation, r, phase=0.0):
 def tweezer_field(trap, r):
     """
     The paraxial field (`[...] Bivector+`) of the trap's drive tweezer at displacements r (..., 3)
-    [m], normalised to unit amplitude at its focus and polarised in the plane y, built from
-    levisim's own envelope f and phase ψ (`scattering_geometry`): f exp(iψ) · y ^ (t - z)
+    [m], normalised to unit amplitude at its focus and polarised along `trap.drive_tweezer.polarisation`
+    (default y), built from levisim's own envelope f and phase ψ (`scattering_geometry`):
+    f exp(iψ) · e ^ (t - z)
     [·]
     """
     g = scattering_geometry(np.asarray(r, dtype=float), trap)
-    return (g['f'] * np.exp(1j * g['ψ'])) * (mv.y ^ (mv.t - mv.z))
+    pol = algebra.covector(trap.drive_tweezer.polarisation)
+    return (g['f'] * np.exp(1j * g['ψ'])) * (pol ^ (mv.t - mv.z))
 
 
 def scattering_amplitude(r, trap):

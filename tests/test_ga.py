@@ -645,11 +645,15 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
     assert np.isclose(η * ω**2, 1.36e-6, rtol=5e-3)                          # the paper's 1.36e-6 s⁻² for osmium at L = 2.1R
     times = np.linspace(0, 400, 81)[1:]
-    # levisim prepares the states in the softened traps, a difference of order η² in E_N; its squeezing has the opposite sign
+    # levisim prepares the states in the softened traps, a difference of order η² in E_N
     for n, r in ((0.0, 0.0), (0.003, 0.0), (0.0, 0.5)):
         V0 = product_state_covariance(pair, n, cavity=False, squeezing={'x1': (r, 0.0), 'x2': (r, 0.0)} if r else None)
         E = particle_log_negativity(pair, evolve_covariance(pair, V0, times, cavity=False), 1, cavity=False)
-        assert np.allclose(E, ge.log_negativity(η, ω * times, r=-r, n=n), atol=6e-4)
+        assert np.allclose(E, ge.log_negativity(η, ω * times, r=r, n=n), atol=6e-4)
+    # Bose-Einstein heating_rate includes quantum zero-point fluctuations at low T
+    Γ_q, ω_q, T_q = 10.0, 1e6, 10e-6
+    n_be = 1.0 / np.expm1(hbar * ω_q / (k_B * T_q))
+    assert np.isclose(ge.heating_rate(Γ_q, T_q, ω_q), 2.0 * (Γ_q / ω_q) * (n_be + 0.5), rtol=1e-12)
     # ground state: about η at ωt = π/2(1 - η); thermal: lower by ln(2n + 1); squeezed: |2r| after π/(2ηω)
     fine = np.linspace(1.4, 1.8, 801)
     E = ge.log_negativity(η, fine)
@@ -683,3 +687,120 @@ def test_heating_by_the_gas_removes_the_entanglement_as_in_levisim():
         # levisim spreads the diffusion over both quadratures, this module puts it on the momentum: the same on average
         assert np.allclose(E, mine, atol=1.5e-3) and np.isclose(E.max(), mine.max(), rtol=0.1, atol=2e-4)
     assert mine.max() < 0.6 * η
+
+
+def test_array_modes_complex_couplings_degenerate_dark_and_guards():
+    """A-18 regression: complex d.G, degenerate dark poles with unequal Γ, and guards on g_jk / brownian_bath."""
+    from levisim.core.units import nm, μm
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    from levisim.physics.interactions import Coulomb
+    from levisim.physics.particle import Sphere
+
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    ω = np.linspace(-350, 350, 15) * kHz
+    mt_phi = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1,
+        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=20 * kHz, toy_gx=-40 * kHz, φn_dict={1: 0.0, 2: np.pi / 2}),
+        ω_range=ω,
+    )
+    Ω, Γ, G, Δ, κ = array_modes.from_multitrap(mt_phi)
+    assert np.iscomplexobj(G)
+    for lam in mt_phi.drift_eigenvalues:
+        assert abs(array_modes.secular(Ω, Γ, G, Δ, κ, lam)) < 1e-11
+    occ = 1.0 / np.expm1(hbar * Ω / (k_B * DEFAULT_gas_kwargs['T']))
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, G, Δ, κ, occ, ω), np.real(mt_phi.heterodyne_spectrum(LAM)), rtol=1e-12)
+    assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, G, Δ, κ, occ, ω, mt_phi.cavity.θhom), np.real(mt_phi.homodyne_spectrum(LAM)), rtol=1e-12)
+
+    # Degenerate bare teeth with unequal Γ: exact dark pole and safe mode_shape
+    Ω_deg = np.array([300.0, 300.0, 350.0]) * kHz
+    Γ_deg = np.array([1.0, 1.0, 50.0]) * kHz
+    g_deg = np.array([-40.0, -40.0, -40.0]) * kHz
+    guesses = array_modes.interlacing_guesses(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz)
+    roots = array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses)
+    dark_pole = -0.5 * kHz - 300j * kHz
+    assert np.min(np.abs(roots - dark_pole)) < 1e-9 * kHz
+    u_dark = array_modes.mode_shape(Ω_deg, Γ_deg, g_deg, dark_pole)
+    assert np.isclose(np.linalg.norm(u_dark), 1.0)
+    assert array_modes.brightness(Ω_deg, g_deg, u_dark) < 1e-20
+
+    # Unsupported brownian_bath and non-zero mechanical_coupling_matrix raise NotImplementedError
+    mt_br = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=1, brownian_bath=True,
+        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=0.0, toy_gx=-40 * kHz),
+    )
+    with pytest.raises(NotImplementedError, match='brownian_bath'):
+        array_modes.from_multitrap(mt_br)
+
+    mt_coul = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1,
+        beads=[Sphere(r=70 * nm, charge=50), Sphere(r=70 * nm, charge=50)],
+        trap_positions=[(0, 0, 0), (5 * μm, 0, 0)],
+        interactions=[Coulomb()], gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        dropped_axis_warning=False,
+    )
+    with pytest.raises(NotImplementedError, match='mechanical_coupling_matrix'):
+        array_modes.from_multitrap(mt_coul)
+
+
+def test_directional_noise_covariance_high_q_equipartition():
+    """A-19 (GA-3) regression: peak-refined covariance_map recovers equipartition at 1e-6 mbar."""
+    from levisim.core.units import mbar
+    from levisim.physics.gas import Gas
+
+    trap = Trap(gas=Gas(P=1e-6 * mbar), Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0, β=0.0)
+    cov = directional_noise.covariance_map(trap)
+    m = trap.theory.m
+    assert np.isclose(m * trap.Ωx**2 * cov[0, 0] / k_B, trap.T_eff['x'], rtol=1e-3)
+    assert np.isclose(m * trap.Ωy**2 * cov[1, 1] / k_B, trap.T_eff['y'], rtol=1e-3)
+
+
+def test_paul_trap_ring_dc_and_monodromy_sign():
+    """A-19 (GA-4) regression: rf_field supports ring + U_dc and monodromy uses +(2q cos 2τ)."""
+    from levisim.core.units import mm, nm
+    from levisim.physics.fields.electric import PaulTrap
+    from levisim.physics.materials import FUSED_SILICA
+    from levisim.physics.particle import Sphere
+
+    particle = Sphere(r=100 * nm, material=FUSED_SILICA, charge=150)
+    ring = PaulTrap.ring(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm, U_dc=50.0, axis='x', κ_geom=0.5)
+    r, t = np.array([[1e-5, 2e-5], [-3e-5, 1e-5]]), 1.3e-5
+    ref = np.array([ring.force(np.array([*pt, 0.0]), t, particle)[:2] / particle.q for pt in r])
+    assert np.allclose(paul_trap.rf_field(ring, r, t), ref, rtol=1e-12)
+
+    # With x'' + (a + 2q cos 2τ) x = 0 at a = 0, q = 0.5, x(0) = 1, x'(0) = 0 accelerates inward initially
+    M = paul_trap.monodromy(0.0, 0.5)
+    assert M[1, 0] < 0.0 and np.isclose(np.linalg.det(M), 1.0, atol=1e-8)
+
+
+def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
+    """A-32 (GA-6) regression: 1/n² medium factor, anisotropic tensor, and gouy_phase when 0 ∉ z."""
+    from levisim.physics import Bead, Dumbbell
+
+    optics_oil = FocussingOptics(n=1.518)
+    bead = Bead(λ=optics_oil.λ)
+    _, resp = tweezer_focus._particle(optics_oil, bead)
+    F_x = algebra.faraday([1.0, 0.0, 0.0], [0.0, 0.0, 0.0])
+    assert np.isclose(algebra.components(resp(F_x))[0], np.real(optics_oil._resolve_polarisability(particle=bead)), rtol=1e-12)
+
+    db = Dumbbell(68e-9, λ=optics_oil.λ)
+    _, resp_db = tweezer_focus._particle(optics_oil, db)
+    F_z = algebra.faraday([0.0, 0.0, 1.0], [0.0, 0.0, 0.0])
+    assert not np.isclose(tweezer_focus.trap_energy(F_x, resp_db), tweezer_focus.trap_energy(F_z, resp_db), rtol=1e-3, atol=0)
+
+    optics = FocussingOptics()
+    z_full = np.linspace(-4e-6, 4e-6, 81)
+    z_pos = z_full[z_full >= 1e-6]
+    assert np.allclose(tweezer_focus.gouy_phase(optics, z_pos), tweezer_focus.gouy_phase(optics, z_full)[z_full >= 1e-6], atol=1e-6)
+
+
+def test_coherent_scattering_tweezer_field_general_polarisation():
+    """A-32 (GA-7) regression: tweezer_field uses drive_tweezer.polarisation instead of hardcoded y."""
+    from levisim.physics import Tweezer
+
+    pol = np.array([1.0, 1.0, 0.0]) / np.sqrt(2.0)
+    trap = Trap(tweezer=Tweezer(θ=np.pi / 4, polarisation=pol))
+    assert abs(coherent_scattering.scattering_amplitude(np.zeros(3), trap)) < 1e-12

@@ -12,10 +12,10 @@
   for (var j = 0; j < B; j++) for (var i = 0; i < B; i++) { X[j * B + i] = (i / (B - 1) * 2 - 1) * HALF; Y[j * B + i] = (1 - j / (B - 1) * 2) * HALF; }
   var rng = GA.random(5), p = { x: 0.26, vx: 0, y: 0.16, vy: 0 }, trail = [], tau = 0, lost = 0;
 
-  // one rf period of x'' + (a - 2q cos 2τ) x = 0 by RK4: returns tr M
+  // one rf period of x'' + (a + 2q cos 2τ) x = 0 by RK4: returns tr M
   function trace(a, q) {
     var n = 400, h = Math.PI / n, y = [1, 0, 0, 1];
-    function d(t, s) { var k = -(a - 2 * q * Math.cos(2 * t)); return [s[1], k * s[0], s[3], k * s[2]]; }
+    function d(t, s) { var k = -(a + 2 * q * Math.cos(2 * t)); return [s[1], k * s[0], s[3], k * s[2]]; }
     for (var m = 0; m < n; m++) {
       var t = m * h, k1 = d(t, y), k2 = d(t + h / 2, y.map(function (v, c) { return v + h / 2 * k1[c]; })), k3 = d(t + h / 2, y.map(function (v, c) { return v + h / 2 * k2[c]; })), k4 = d(t + h, y.map(function (v, c) { return v + h * k3[c]; }));
       y = y.map(function (v, c) { return v + h / 6 * (k1[c] + 2 * k2[c] + 2 * k3[c] + k4[c]); });
@@ -32,7 +32,7 @@
     var gamma = GAS * (1 + (cool.method === 'none' ? 0 : cool.G)), n = Math.max(1, Math.ceil(dtau / 0.03)), h = dtau / n;   // cooling adds damping: a force against the velocity, from the electrodes or from a cavity
     for (var m = 0; m < n; m++) {
       var c = 2 * state.q * Math.cos(2 * tau), kick = 0.0016 * Math.sqrt(GAS / 0.012) * Math.sqrt(h);
-      p.vx += (-(state.a - c) * p.x - gamma * p.vx) * h + kick * rng.normal(); p.vy += (-(-state.a + c) * p.y - gamma * p.vy) * h + kick * rng.normal();
+      p.vx += (-(state.a + c) * p.x - gamma * p.vx) * h + kick * rng.normal(); p.vy += (-(-state.a - c) * p.y - gamma * p.vy) * h + kick * rng.normal();
       p.x += p.vx * h; p.y += p.vy * h; tau += h; p.slow = (p.slow || 0) + (p.vx - (p.slow || 0)) * Math.min(1, h / 3); p.slowY = (p.slowY || 0) + (p.vy - (p.slowY || 0)) * Math.min(1, h / 3);   // the velocity of the slow (secular) motion, the rf wobble averaged away
     }
     if (Math.abs(p.x) > 0.8 * HALF || Math.abs(p.y) > 0.8 * HALF) { p.x = 0.26; p.y = 0.16; p.vx = p.vy = 0; trail.length = 0; lost = 1.2; }
@@ -90,7 +90,7 @@
   function fastTrace(a, q) {      // tr M by RK4 with plain numbers, for the map (the scene itself uses the finer `trace`)
     var n = 140, h = Math.PI / n, x1 = 1, v1 = 0, x2 = 0, v2 = 1;
     for (var m = 0; m < n; m++) {
-      var t = m * h, k0 = -(a - 2 * q * Math.cos(2 * t)), km = -(a - 2 * q * Math.cos(2 * t + h)), k1 = -(a - 2 * q * Math.cos(2 * (t + h)));
+      var t = m * h, k0 = -(a + 2 * q * Math.cos(2 * t)), km = -(a + 2 * q * Math.cos(2 * t + h)), k1 = -(a + 2 * q * Math.cos(2 * (t + h)));
       [0, 1].forEach(function (which) {
         var x = which ? x2 : x1, v = which ? v2 : v1;
         var a1 = v, b1 = k0 * x, a2 = v + h / 2 * b1, b2 = km * (x + h / 2 * a1), a3 = v + h / 2 * b2, b3 = km * (x + h / 2 * a2), a4 = v + h * b3, b4 = k1 * (x + h * a3);
