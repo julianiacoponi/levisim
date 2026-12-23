@@ -820,7 +820,7 @@ def test_paul_trap_ring_dc_and_monodromy_sign():
 
 
 def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
-    """A-32 (GA-6) regression: 1/n² medium factor, anisotropic tensor, and gouy_phase when 0 ∉ z."""
+    """A-32 (GA-6) regression: host-medium contrast, anisotropic tensor and Gouy phase."""
     from levisim.physics import Bead, Dumbbell
 
     optics_oil = FocussingOptics(n=1.518)
@@ -828,11 +828,22 @@ def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
     _, resp = tweezer_focus._particle(optics_oil, bead)
     F_x = algebra.faraday([1.0, 0.0, 0.0], [0.0, 0.0, 0.0])
     assert np.isclose(algebra.components(resp(F_x))[0], np.real(optics_oil._resolve_polarisability(particle=bead)), rtol=1e-12, atol=0.0)
+    assert np.real(algebra.components(resp(F_x))[0]) < 0  # silica is less refractive than the host
+
+    # Non-unit permeability: relative permittivity n²/μr controls both contrast and radiation reaction.
+    for n, mu in ((1.33, 1.0), (1.518, 1.2)):
+        optics_med = FocussingOptics(n=n, μr=mu)
+        _, resp_med = tweezer_focus._particle(optics_med, bead)
+        ε_m = optics_med.εr
+        α0 = 3 * bead.V * ε0 * ε_m * (bead.εr - ε_m) / (bead.εr + 2 * ε_m)
+        α_eff = α0 / (1 - 1j * optics_med.k**3 * α0 / (6 * np.pi * ε0 * ε_m))
+        np.testing.assert_allclose(algebra.components(resp_med(F_x))[0], α_eff.real, rtol=1e-12, atol=0.0)
 
     db = Dumbbell(68e-9, λ=optics_oil.λ)
     _, resp_db = tweezer_focus._particle(optics_oil, db)
     F_z = algebra.faraday([0.0, 0.0, 1.0], [0.0, 0.0, 0.0])
     assert not np.isclose(tweezer_focus.trap_energy(F_x, resp_db), tweezer_focus.trap_energy(F_z, resp_db), rtol=1e-3, atol=0)
+    np.testing.assert_allclose(algebra.components(resp_db(F_x))[0], optics_oil._resolve_polarisability(particle=db).real, rtol=1e-12, atol=0.0)
 
     optics = FocussingOptics()
     z_full = np.linspace(-4e-6, 4e-6, 81)
