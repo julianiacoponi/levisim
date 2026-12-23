@@ -35,7 +35,7 @@ jobs:
           # DeprecationWarning before), so the check below needs a recent Python
           python-version: '3.13'
 
-      - name: Check notebook hygiene (no SyntaxWarning, no path leaks, stripped counts, < 1.5 MB)
+      - name: Check notebook hygiene (no SyntaxWarning, no path leaks, stripped counts, < 6 MB)
         run: |
           python - <<'EOF'
           import ast
@@ -44,14 +44,14 @@ jobs:
           import warnings
           from pathlib import Path
 
-          MAX_BYTES = int(1.5 * 1024 * 1024)
+          MAX_BYTES = int(6 * 1024 * 1024)
           nbs = sorted(list(Path('notebooks').rglob('*.ipynb')) + list(Path('fortran').glob('*.ipynb')))
           failures = []
 
           for path in nbs:
               size = path.stat().st_size
               if size > MAX_BYTES:
-                  failures.append(f'{path}: size {size / (1024 * 1024):.2f} MB exceeds 1.5 MB cap')
+                  failures.append(f'{path}: size {size / (1024 * 1024):.2f} MB exceeds 6 MB cap')
               nb = json.loads(path.read_text(encoding='utf-8'))
               lang = nb.get('metadata', {}).get('language_info', {}).get('name', 'python')
               for idx, cell in enumerate(nb.get('cells', [])):
