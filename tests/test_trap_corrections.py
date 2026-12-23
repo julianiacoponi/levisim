@@ -590,6 +590,17 @@ def test_uniform_electric_field_warns_once_on_optical_permittivity():
     assert not caught_quiet
 
 
+def test_repulsive_tweezer_potential_has_zero_depth_and_escape_velocity():
+    """For repulsive potentials (Re α_eff < 0), Trap.U_depth, v_escape, and p_escape are 0.0."""
+    low_n = Sphere(r=50 * nm, material=Material('low_index', ρ=1000.0, permittivity=0.5))
+    tr = Trap(tweezer=Tweezer(), particle=low_n)
+    assert tr.α_eff.real < 0
+    assert tr.Utw(0, 0, 0) > 0
+    assert tr.U_depth == 0.0
+    assert tr.v_escape == 0.0
+    assert tr.p_escape == 0.0
+
+
 def test_torque_stiffness_tensor_consistent_across_elements_at_equilibrium():
     """All elements use K_ij = -∂τ_i/∂θ_j so multi-element conservative equilibria are symmetric with zero modes."""
     from scipy.optimize import minimize

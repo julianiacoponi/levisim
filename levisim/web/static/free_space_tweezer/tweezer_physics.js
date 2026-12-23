@@ -796,18 +796,20 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
   const averagingTime = nAvg * segTime;
   const norm = (dt * dt) / averagingTime;
   const df = 1.0 / segTime;
-  // Number of non-negative frequency bins matching SpectralDensityEstimate: (segLen + 1) // 2
-  // Even segLen=2m -> [0, ..., m-1] (len m); odd segLen=2m+1 -> [0, ..., m] (len m+1)
-  const nOne = Math.floor((segLen + 1) / 2);
+  // Number of non-negative frequency bins matching SpectralDensityEstimate: segLen // 2 + 1
+  // Even segLen=2m -> [0, ..., m] (len m+1, Nyquist undoubled); odd segLen=2m+1 -> [0, ..., m] (len m+1)
+  const nOne = Math.floor(segLen / 2) + 1;
+  const nShift = Math.floor((segLen + 1) / 2);
 
   let freqHz, valRe, valIm;
   if (one_sided) {
     freqHz = new Float64Array(nOne);
     valRe = new Float64Array(nOne);
     valIm = new Float64Array(nOne);
+    const hasNyq = segLen % 2 === 0;
     for (let k = 0; k < nOne; k++) {
       freqHz[k] = k * df;
-      const mult = k === 0 ? 1.0 : 2.0;
+      const mult = (k === 0 || (hasNyq && k === nOne - 1)) ? 1.0 : 2.0;
       valRe[k] = mult * norm * accRe[k];
       valIm[k] = mult * norm * accIm[k];
     }
@@ -816,10 +818,10 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
     valRe = new Float64Array(segLen);
     valIm = new Float64Array(segLen);
     // Exact np.fft.fftshift ordering for both even and odd segLen:
-    // negative freqs [nOne .. segLen-1] first, then [0 .. nOne-1]
+    // negative freqs [nShift .. segLen-1] first, then [0 .. nShift-1]
     for (let i = 0; i < segLen; i++) {
-      const src = (i + nOne) % segLen;
-      const kSigned = src < nOne ? src : src - segLen;
+      const src = (i + nShift) % segLen;
+      const kSigned = src < nShift ? src : src - segLen;
       freqHz[i] = kSigned * df;
       valRe[i] = norm * accRe[src];
       valIm[i] = norm * accIm[src];

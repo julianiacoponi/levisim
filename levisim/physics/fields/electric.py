@@ -468,44 +468,94 @@ class PaulTrap(ForceElement):
         q_arr = np.asarray(q, dtype=float)
 
         if kind == 'linear':
+            rf_canon = np.zeros(3)
+            rf_canon[radial[0]], rf_canon[radial[1]] = 1.0, -1.0
+            dc_canon = np.full(3, -0.5)
+            dc_canon[idx] = 1.0
             if a_arr.ndim == 0:
-                a_axis = float(a_arr)
+                a_vec = float(a_arr) * dc_canon
             else:
                 if a_arr.shape != (3,) or not np.isclose(np.sum(a_arr), 0.0, atol=1e-12):
                     raise ValueError(f'a must be a scalar or a traceless 3-vector (Laplace Σa=0), got {a!r}')
-                a_axis = float(a_arr[idx])
+                a_vec = a_arr
             if q_arr.ndim == 0:
-                q_r = float(q_arr)
+                q_vec = float(q_arr) * rf_canon
             else:
                 if q_arr.shape != (3,) or not np.isclose(np.sum(q_arr), 0.0, atol=1e-12):
                     raise ValueError(f'q must be a scalar or a traceless 3-vector (Laplace Σq=0), got {q!r}')
-                q_r = float(q_arr[radial[0]])
+                q_vec = q_arr
             z0_eff = r0 if z0 is None else float(z0)
-            V_rf = q_r * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
-            U_endcap = a_axis * m * z0_eff**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
-            trap = cls.linear(
-                V_rf, Ω_rf, r0=r0, U_endcap=U_endcap, z0=z0, axis=axis,
-                κ_geom=κ_geom, κ_endcap=κ_dc, **kwargs,
-            )
+            is_canonical_a = np.allclose(a_vec, a_vec[idx] * dc_canon, atol=1e-12)
+            is_canonical_q = np.allclose(q_vec, q_vec[radial[0]] * rf_canon, atol=1e-12)
+            if is_canonical_a and is_canonical_q:
+                V_rf = float(q_vec[radial[0]]) * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+                U_endcap = float(a_vec[idx]) * m * z0_eff**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+                trap = cls.linear(
+                    V_rf, Ω_rf, r0=r0, U_endcap=U_endcap, z0=z0, axis=axis,
+                    κ_geom=κ_geom, κ_endcap=κ_dc, **kwargs,
+                )
+            else:
+                q_scale = float(np.max(np.abs(q_vec)))
+                if q_scale > 0.0:
+                    geometry = q_vec / q_scale
+                    V_rf = q_scale * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+                else:
+                    geometry = rf_canon
+                    V_rf = 0.0
+                a_scale = float(np.max(np.abs(a_vec)))
+                if a_scale > 0.0:
+                    dc_geometry = a_vec / a_scale
+                    U_dc = a_scale * m * z0_eff**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+                else:
+                    dc_geometry = dc_canon
+                    U_dc = 0.0
+                trap = cls(
+                    V_rf, Ω_rf, r0=r0, U_dc=U_dc, geometry=geometry, dc_geometry=dc_geometry,
+                    dc_r0=z0_eff, κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+                )
         elif kind in ('ring', 'endcap'):
+            canon = np.ones(3)
+            canon[idx] = -2.0
             if a_arr.ndim == 0:
-                a_r = float(a_arr)
+                a_vec = float(a_arr) * canon
             else:
                 if a_arr.shape != (3,) or not np.isclose(np.sum(a_arr), 0.0, atol=1e-12):
                     raise ValueError(f'a must be a scalar or a traceless 3-vector (Laplace Σa=0), got {a!r}')
-                a_r = float(a_arr[radial[0]])
+                a_vec = a_arr
             if q_arr.ndim == 0:
-                q_r = float(q_arr)
+                q_vec = float(q_arr) * canon
             else:
                 if q_arr.shape != (3,) or not np.isclose(np.sum(q_arr), 0.0, atol=1e-12):
                     raise ValueError(f'q must be a scalar or a traceless 3-vector (Laplace Σq=0), got {q!r}')
-                q_r = float(q_arr[radial[0]])
-            V_rf = q_r * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
-            U_dc = a_r * m * r0**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
-            trap = cls.ring(
-                V_rf, Ω_rf, r0=r0, U_dc=U_dc, axis=axis,
-                κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
-            )
+                q_vec = q_arr
+            is_canonical_a = np.allclose(a_vec, a_vec[radial[0]] * canon, atol=1e-12)
+            is_canonical_q = np.allclose(q_vec, q_vec[radial[0]] * canon, atol=1e-12)
+            if is_canonical_a and is_canonical_q:
+                V_rf = float(q_vec[radial[0]]) * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+                U_dc = float(a_vec[radial[0]]) * m * r0**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+                trap = cls.ring(
+                    V_rf, Ω_rf, r0=r0, U_dc=U_dc, axis=axis,
+                    κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+                )
+            else:
+                q_scale = float(np.max(np.abs(q_vec)))
+                if q_scale > 0.0:
+                    geometry = q_vec / q_scale
+                    V_rf = q_scale * m * r0**2 * Ω_rf**2 / (2.0 * Q * κ_geom)
+                else:
+                    geometry = canon
+                    V_rf = 0.0
+                a_scale = float(np.max(np.abs(a_vec)))
+                if a_scale > 0.0:
+                    dc_geometry = a_vec / a_scale
+                    U_dc = a_scale * m * r0**2 * Ω_rf**2 / (4.0 * Q * κ_dc_eff)
+                else:
+                    dc_geometry = canon
+                    U_dc = 0.0
+                trap = cls(
+                    V_rf, Ω_rf, r0=r0, U_dc=U_dc, geometry=geometry, dc_geometry=dc_geometry,
+                    κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+                )
         else:
             raise ValueError(f"Unknown PaulTrap kind {kind!r}; expected 'linear' or 'ring'")
 
@@ -873,6 +923,9 @@ class UniformElectricField(ForceElement):
         """(lab-frame permanent dipole p0 or None, lab-frame static polarisability) [C·m, Fm²]"""
         p_body = getattr(particle, 'dipole_moment', None)
         p0 = None if p_body is None else particle.lab_vector(p_body, orientation)
+        mat = getattr(particle, 'material', None)
+        if mat is not None and getattr(mat, 'permittivity', None) is None:
+            return p0, None
         if np.ndim(particle.α) == 0 and getattr(particle, 'has_scalar_polarisability', True):
             α = None  # an isotropic induced dipole is parallel to E: no torque
         else:

@@ -1569,13 +1569,14 @@ class Trap:
     @property
     def U_depth(self):
         """
-        Energy depth of the tweezer potential well, ``|Utw(0, 0, 0)| = (Re α_eff / 4) E0²``, the
+        Energy depth of the tweezer potential well, ``max(0, -Utw(0, 0, 0))`` (equals
+        ``(Re α_eff / 4) E0²`` when attractive, ``0.0`` when repulsive, ``Re α_eff <= 0``), the
         cycle-averaged dipole energy at the focus (half the value of levisim <= 0.1, which used the
         peak energy); `v_escape` and `p_escape` follow from it
         [J]
         """
-        # the tweezer potential is negative, so this is an absolute depth size
-        return np.abs(self.Utw(0, 0, 0))
+        # the tweezer potential is negative for an attractive trap and positive for a repulsive one
+        return max(0.0, float(-self.Utw(0, 0, 0)))
 
     @property
     def v_escape(self):

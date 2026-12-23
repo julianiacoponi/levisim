@@ -137,7 +137,7 @@ class SpectralDensityEstimate:
         # One-sided spectra double the spectral floor, therefore Sth = 4m kbT Γ
         # It is used a lot in signal processing as it throws away the (sometimes confusing) concept of negative frequencies
         # Hence it's more practical for measurement and simulations
-        one_sided=True,
+        one_sided=None,
 
         # None: one source; True (every trajectory of the source) or a sequence of trajectory
         # indices: an ensemble average (see the class docstring). A list of sources is an ensemble too.
@@ -155,12 +155,24 @@ class SpectralDensityEstimate:
         self.source = source
         self.members = members
         self.num_ensemble_members = len(members)
-        self.one_sided = one_sided
 
         A, B = AB
         self.AB = AB
         self.A, self.B = source.traces[A], source.traces[B]
         trace_pairs = [(self.A, self.B)] + [(m.traces[A], m.traces[B]) for m in members[1:]]
+        is_complex = any(np.iscomplexobj(tA.values) or np.iscomplexobj(tB.values) for tA, tB in trace_pairs)
+        if one_sided is None:
+            self.one_sided = not is_complex
+        else:
+            self.one_sided = bool(one_sided)
+            if self.one_sided and is_complex:
+                warnings.warn(
+                    'SpectralDensityEstimate: one_sided=True on complex traces discards negative '
+                    'frequencies (f < 0) and breaks Parseval\'s theorem; pass one_sided=False (or '
+                    'leave one_sided=None) for a two-sided spectrum.',
+                    LevisimWarning,
+                    stacklevel=2,
+                )
 
         if A == B:
             self.type = 'PSD'
@@ -210,8 +222,9 @@ class SpectralDensityEstimate:
         K = self.num_ensemble_members
 
         # the length of SDs_per_segment depends on whether the final spectral density we want
-        # is one-sided or two-sided
-        one_sided_len = (seg_len + 1) // 2
+        # is one-sided or two-sided (matches np.fft.rfftfreq: seg_len // 2 + 1, keeping Nyquist
+        # for even seg_len so Parseval holds exactly)
+        one_sided_len = seg_len // 2 + 1
         final_num_samples_per_segment = one_sided_len if self.one_sided else seg_len
         if keep_segments:
             fft_A = np.zeros([K, self.num_segments, seg_len], dtype=complex)
@@ -273,6 +286,8 @@ class SpectralDensityEstimate:
                     if self.one_sided:
                         SDs[member, :n_avg] = 2 * rfft_SD[:, :one_sided_len]
                         SDs[member, :n_avg, 0] = rfft_SD[:, 0]
+                        if seg_len % 2 == 0:
+                            SDs[member, :n_avg, -1] = rfft_SD[:, -1]
                     else:
                         SDs[member, :n_avg] = np.fft.fftshift(_rfft_to_full(rfft_SD), axes=1)
             else:
@@ -286,6 +301,8 @@ class SpectralDensityEstimate:
                     if self.one_sided:
                         SDs[member, :n_avg] = 2 * batch_SD[:, :one_sided_len]
                         SDs[member, :n_avg, 0] = batch_SD[:, 0]
+                        if seg_len % 2 == 0:
+                            SDs[member, :n_avg, -1] = batch_SD[:, seg_len // 2]
                     else:
                         SDs[member, :n_avg] = np.fft.fftshift(batch_SD, axes=1)
 
@@ -343,14 +360,14 @@ class SpectralDensityEstimate:
         # NOTE: Random Data (Bendat, Piersol) bottom of p387 describes how the 0 + Nyquist frequencies suffer from errors and are usually discarded!
         # (the frequencies and values are also available together as the 2D array self.spectrum)
         if self.one_sided:
-            # throw away the negative-frequency bins, keeping [0, Δf, ..., (m-1)/2·Δf] (odd m)
-            # or [0, Δf, ..., (m/2 - 1)·Δf] (even m), length (m + 1) // 2
-            self.freq_range = fftfreqs[:one_sided_len]
-            # one-sided spectra double the values of the two-sided spectra at 0 < f < f_Nyq
-            # NOTE: the f = 0 bin has no negative-frequency partner, so it is *not* doubled
-            # (Bendat & Piersol, Random Data, bottom of p387); earlier versions doubled it too
+            # Keep [0, Δf, ..., (m-1)/2·Δf] (odd m) or [0, Δf, ..., m/2·Δf] (even m), length m // 2 + 1
+            self.freq_range = np.fft.rfftfreq(seg_len, d=source.Δt)
+            # One-sided spectra double the interior bins 0 < f < f_Nyq; the self-conjugate DC (f = 0)
+            # and even-m Nyquist (f = f_Nyq) bins have no negative-frequency partners and are NOT doubled.
             self.values = 2 * two_sided_spectrum[:one_sided_len]
             self.values[0] = two_sided_spectrum[0]
+            if seg_len % 2 == 0:
+                self.values[-1] = two_sided_spectrum[seg_len // 2]
         else:
             # reorder the frequencies monotonically: negative first, 0 in the middle, then positive
             self.freq_range = np.fft.fftshift(fftfreqs)

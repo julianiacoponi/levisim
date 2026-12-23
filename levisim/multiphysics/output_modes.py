@@ -42,10 +42,12 @@ References
 """
 from dataclasses import dataclass, field
 from itertools import pairwise
+import warnings
 
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 
 __all__ = [
@@ -304,6 +306,9 @@ class SpectralFilter:
       panels end there)
     - center, scale: for a filter without compact support, the whole real axis is integrated over
       θ ∈ (−π/2, π/2) with ω = center + scale·tan θ, so no tail is cut off [2π·Hz]
+    - causal: True if the temporal envelope ξ̃(t) vanishes for t > 0 (required for equal-time
+      commutation [a_ξ, b(0)] = 0 with intracavity modes), False if non-causal (e.g. a flat
+      frequency window), or None if unspecified
     """
     ξ: object
     support: list = None
@@ -311,6 +316,7 @@ class SpectralFilter:
     description: str = ''
     center: float = 0.0
     scale: float = None
+    causal: bool | None = None
 
     def __call__(self, ω):
         return self.ξ(np.asarray(ω, dtype=float))
@@ -322,6 +328,12 @@ def rectangular_filter(center, width):
 
     center, width [2π·Hz]. With levisim's Fourier convention a cavity mode of detuning Δ responds
     at ω = −Δ, so the Stokes sideband of a blue-detuned drive (Δ ≈ +Ω) is selected by center = −Ω.
+
+    Note: a flat frequency window has temporal envelope ξ̃(t) ∝ e^{−i·center·t}·sinc(Γ_ξ t / 2),
+    which is non-causal (half of its weight lies at t > 0). Because [a_out(t), b(0)] ≠ 0 for t > 0,
+    combining it with equal-time intracavity modes at t = 0 can violate V + iΩ ≥ 0 and produce
+    spurious entanglement; use `lorentzian_filter` or `cascade_lorentzian_filter` for a causal
+    joint state (Genes et al., Phys. Rev. A 78, 032316 (2008)).
     """
     amplitude = np.sqrt(2*np.pi / width)
     lo, hi = center - width/2, center + width/2
@@ -329,7 +341,8 @@ def rectangular_filter(center, width):
     def ξ(ω):
         return np.where((ω > lo) & (ω < hi), amplitude, 0.0).astype(complex)
 
-    return SpectralFilter(ξ, support=[(lo, hi)], description=f'rectangular(center={center:.6g}, width={width:.6g})')
+    return SpectralFilter(ξ, support=[(lo, hi)], description=f'rectangular(center={center:.6g}, width={width:.6g})',
+                          causal=False)
 
 
 def lorentzian_filter(center, width):
@@ -344,7 +357,7 @@ def lorentzian_filter(center, width):
         return np.sqrt(width) / (width/2 - 1j*(ω - center))
 
     return SpectralFilter(ξ, support=None, description=f'lorentzian(center={center:.6g}, width={width:.6g})',
-                          center=center, scale=width/2)
+                          center=center, scale=width/2, causal=True)
 
 
 def _gauss_legendre_nodes(intervals, points_per_panel, panels_per_interval):
@@ -375,7 +388,7 @@ def _merge_intervals(intervals):
 def _split_at(intervals, points):
     out = []
     for lo, hi in intervals:
-        cuts = sorted(p for p in points if lo < p < hi)
+        cuts = sorted({p for p in points if lo < p < hi})
         edges = [lo, *cuts, hi]
         out.extend(pairwise(edges))
     return out
@@ -432,7 +445,7 @@ def _filtered_rows(spectral_filter, ω):
 
 
 def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, ω_limits=None,
-                           points_per_panel=32, panels=16, extra_breakpoints=()):
+                           points_per_panel=32, panels=16, extra_breakpoints=(), *, warn_noncausal=True):
     """
     Joint covariance of the filtered output mode of `cavity` and intracavity modes
 
@@ -449,16 +462,34 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
     - ω_limits: (ω_lo, ω_hi) to integrate over when the filter has no compact support; by default
       such a filter is integrated over the whole axis through its tan mapping (`SpectralFilter.scale`) [2π·Hz]
     - extra_breakpoints: frequencies to start new integration panels at (e.g. sharp resonances)
+    - warn_noncausal: emit a `LevisimWarning` when a non-causal filter (`spectral_filter.causal is False`,
+      such as `rectangular_filter`) is combined with equal-time intracavity modes, since temporal
+      weight at t > 0 breaks [a_ξ, b(0)] = 0 and can violate V + iΩ ≥ 0
     """
     if modes is None:
         modes = [label for label in system.labels if label != cavity]
     V_cavity = system.steady_state_covariance()
     state_indices = np.ravel([system.quadrature_indices(label) for label in modes])
+    if warn_noncausal and len(state_indices) > 0 and spectral_filter.causal is False:
+        warnings.warn(
+            f'output_mode_covariance: {spectral_filter.description or "spectral_filter"} is non-causal '
+            '(has temporal support at t > 0 where [a_out(t), b(0)] != 0), so the equal-time joint '
+            'covariance with intracavity modes can violate V + iΩ >= 0 and report spurious entanglement; '
+            'use lorentzian_filter or cascade_lorentzian_filter for a physical joint state '
+            '(pass warn_noncausal=False to silence).',
+            LevisimWarning,
+            stacklevel=2,
+        )
 
     base_points = [*spectral_filter.breakpoints, *extra_breakpoints]
     points = [*base_points, *[-p for p in base_points]]
     if spectral_filter.support is not None:
         intervals = list(spectral_filter.support) + [(-hi, -lo) for lo, hi in spectral_filter.support]
+        # Preserve every raw support endpoint (and its mirror) as a panel boundary BEFORE merging
+        # so overlapping support/mirror intervals (e.g. |center| < width/2) never integrate across
+        # interior step discontinuities.
+        for lo, hi in spectral_filter.support:
+            points.extend((lo, hi, -lo, -hi))
         intervals = _split_at(_merge_intervals(intervals), points)
         ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
     elif ω_limits is not None:
@@ -516,7 +547,8 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
     return V
 
 
-def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, points_per_panel=16, max_panel_width=None):
+def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, points_per_panel=16, max_panel_width=None,
+                            *, warn_noncausal=True):
     """
     `output_mode_covariance` for rectangular windows of several widths around one center, at the
     cost of one evaluation of the transfer matrix
@@ -526,6 +558,10 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     panel by panel, with a panel edge at every window edge center ± Γ_ξ/2, and reused for every width.
     Returns an array of shape (len(widths), 2 + 2·len(modes), 2 + 2·len(modes)), in the order of
     `widths`. max_panel_width: longest panel [2π·Hz] (default: an eighth of the smallest width).
+
+    Note: rectangular frequency windows are non-causal (temporal weight at t > 0), so combining
+    them with equal-time intracavity modes can violate V + iΩ ≥ 0; pass ``warn_noncausal=False``
+    to silence the warning.
     """
     widths = np.atleast_1d(np.asarray(widths, dtype=float))
     if not np.all(widths > 0):
@@ -539,6 +575,16 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
         max_panel_width = widths.min() / 8
     V_cavity = system.steady_state_covariance()
     state_indices = np.ravel([system.quadrature_indices(label) for label in modes])
+    if warn_noncausal and len(state_indices) > 0:
+        warnings.warn(
+            'rectangular_filter_scan: rectangular frequency filters are non-causal '
+            '(temporal support at t > 0 where [a_out(t), b(0)] != 0), so the equal-time joint '
+            'covariance with intracavity modes can violate V + iΩ >= 0 and report spurious entanglement; '
+            'use lorentzian_filter or cascade_lorentzian_filter for a physical joint state '
+            '(pass warn_noncausal=False to silence).',
+            LevisimWarning,
+            stacklevel=2,
+        )
     m = system.B.shape[1]
 
     offsets = np.unique(np.concatenate([[0.0], widths/2, -widths/2]))

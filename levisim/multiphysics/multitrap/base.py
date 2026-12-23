@@ -2374,9 +2374,14 @@ class MultiTrapBase:
             self._quantum_factors_arr = qf
         return qf
 
-    def _noise_vectors_to_power_spectrum_batch(self, noise_vectors):
+    def _noise_vectors_to_power_spectrum_batch(self, noise_vectors, *, symmetrised=False):
         """Batched power spectrum over noise vectors of shape (..., num_operators)."""
         qf = self._quantum_factors_array()
+        if symmetrised:
+            # Pairwise mean of (n_k + 1, n_k) -> (n_k + 1/2, n_k + 1/2): yields the exact
+            # symmetrised PSD ½(S(ω) + S(-ω)) for any Hermitian observable (such as homodyne h(t),
+            # which satisfies [h(t), h(t')] = 0 and must be even in ω even when brownian_bath=True).
+            qf = np.repeat(0.5 * (qf[0::2] + qf[1::2]), 2)
         return (noise_vectors.real ** 2 + noise_vectors.imag ** 2) @ qf
 
     def _noise_vectors_to_cross_spectrum_batch(self, nv_A, nv_B):
@@ -2457,7 +2462,10 @@ class MultiTrapBase:
 
         a_out_hat, a_out_dag = self.output_light_noise_vectors_batch(method, self.ω_range)
         homodyne_nv = self.homodyne_quadrature(a_out_hat, a_out_dag)
-        homodyne_spectrum = self.at_detected_port(self._noise_vectors_to_power_spectrum_batch(homodyne_nv))
+        symmetrised = bool(getattr(self, 'brownian_bath', False))
+        homodyne_spectrum = self.at_detected_port(
+            self._noise_vectors_to_power_spectrum_batch(homodyne_nv, symmetrised=symmetrised)
+        )
         self._warn_if_not_finite('homodyne spectrum', method, homodyne_spectrum)
         return homodyne_spectrum
 
@@ -2491,7 +2499,8 @@ class MultiTrapBase:
 
         a_out_hat, a_out_dag = self.output_light_noise_vectors_batch(method, self.ω_range)
         homodyne_nv = self.homodyne_quadrature(a_out_hat, a_out_dag)
-        homodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(homodyne_nv)
+        symmetrised = bool(getattr(self, 'brownian_bath', False))
+        homodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(homodyne_nv, symmetrised=symmetrised)
         heterodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(a_out_hat)
 
         if (

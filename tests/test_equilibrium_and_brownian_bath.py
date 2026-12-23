@@ -558,3 +558,39 @@ def test_dimension_blue_detuning_guard_and_libration_zpf_unit():
     assert 'α1_zpf =' in mt_lib.dimensions['α1'].info_str
     assert ' rad\n' in mt_lib.dimensions['α1'].info_str
     assert ' m\n' in mt_lib.dimensions['x1'].info_str
+
+
+def test_brownian_bath_homodyne_symmetry_and_covariance_physicality_warning():
+    """brownian_bath=True homodyne spectrum is even in ω (matches force-noise quadrature) and warns if ν_min < 1."""
+    from levisim.core.warnings import LevisimWarning
+    from levisim.multiphysics.quadrature_squeezing import quadrature_spectrum
+
+    θ_hom = np.deg2rad(37.0)
+    mt_br = MultiTrap(
+        num_traps=1,
+        Cartesian_axes_per_trap=1,
+        toy_params={
+            'Ω_model': 'custom',
+            'toy_Ωjn_dict': {'x1': 150 * kHz},
+            'use_Γ_formula': False,
+            'Γjn_dict': {'x1': 10 * kHz},
+            'gjn_dict': {'x1': -30 * kHz},
+            'T': 1e-9 * K,
+        },
+        cavity_kwargs={'Δ': -150 * kHz, 'κ': 70 * kHz, 'θhom': θ_hom},
+        ω_range=np.array([-150 * kHz, 150 * kHz]),
+        brownian_bath=True,
+        load_in_power_series=False,
+    )
+    S_hom = mt_br.homodyne_spectrum(QLT.LINEAR_AMPLIFIER_MODEL)
+    S_hom_both, _ = mt_br.homodyne_and_heterodyne_spectra(QLT.LINEAR_AMPLIFIER_MODEL)
+    Sqq, Spp, Sqp = output_quadrature_spectra(mt_br, np.array([-150 * kHz, 150 * kHz]), noise='force')
+    S_sym = quadrature_spectrum(Sqq, Spp, Sqp, -θ_hom)
+
+    assert S_hom[0] == pytest.approx(S_hom[1], rel=1e-12)
+    np.testing.assert_allclose(S_hom, S_sym, rtol=1e-12)
+    np.testing.assert_allclose(S_hom_both, S_hom, rtol=1e-12)
+
+    with pytest.warns(LevisimWarning, match='complete positivity'):
+        V_br = steady_state_covariance(mt_br)
+    assert symplectic_eigenvalues(V_br).min() < 1.0

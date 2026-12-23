@@ -66,9 +66,16 @@ def block_spectra(a, b, Δt, num_samples_per_block, window='blackmanharris', ban
     f = np.fft.rfftfreq(N, d=Δt)
     keep = slice(None) if band is None else (f >= band[0]) & (f <= band[1])
 
-    A = np.fft.rfft(a[:num_blocks * N].reshape(num_blocks, N) * w, axis=1)[:, keep]
-    B = np.fft.rfft(b[:num_blocks * N].reshape(num_blocks, N) * w, axis=1)[:, keep]
-    norm = 2 * Δt / np.sum(w**2)
+    A = np.fft.rfft(a[:num_blocks * N].reshape(num_blocks, N) * w, axis=1)
+    B = np.fft.rfft(b[:num_blocks * N].reshape(num_blocks, N) * w, axis=1)
+    # Interior bins 0 < f < f_Nyq are doubled; DC (f = 0) and even-N Nyquist (f = f_Nyq) are
+    # self-conjugate and have no negative-frequency partners, so they are NOT doubled.
+    norm = np.full(len(f), 2 * Δt / np.sum(w**2))
+    norm[0] *= 0.5
+    if N % 2 == 0:
+        norm[-1] *= 0.5
+    norm = norm[keep]
+    A, B = A[:, keep], B[:, keep]
     return f[keep], norm * np.abs(A)**2, norm * np.abs(B)**2, norm * np.conj(A) * B
 
 

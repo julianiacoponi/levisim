@@ -297,11 +297,11 @@ class Dimension:
         total_damping = self.Γ + self.cooling_rate
         if total_damping > 0:
             self.cooling_factor = self.Γ / total_damping
-            self.noise_phonons_with_cooling = self.noise_phonons_approx * self.cooling_factor
+            self.noise_phonons_with_cooling = self.noise_phonons_exact * self.cooling_factor
             self.T_with_cooling = ħΩ * self.noise_phonons_with_cooling / kB
         elif self.Γ == 0 and self.cooling_rate == 0:
             self.cooling_factor = 1.0
-            self.noise_phonons_with_cooling = self.noise_phonons_approx
+            self.noise_phonons_with_cooling = self.noise_phonons_exact
             self.T_with_cooling = self.T
         else:
             # Blue-detuned anti-damping (Γ + Γ_opt <= 0): unstable, no cooled steady state
@@ -365,10 +365,20 @@ class Dimension:
     @property
     def all_dimensions_in_other_traps(self):
         """
-        Returns a list of all other dimensions that are part of the `MultiTrap` instance
-        (useful for summing over k≠j)
+        Returns a list of all dimensions in other traps of the `MultiTrap` instance
         """
         return [dim for dim in self.multitrap.dimensions.values() if self.trap_index != dim.trap_index]
+
+    @property
+    def all_other_phase_dimensions(self):
+        """
+        Returns a list of all other dimensions in the `MultiTrap` instance whose coupling phase
+        differs from `self.φ_coupling` (including same-trap x/y–z quadrature-orthogonal pairs)
+        """
+        return [
+            dim for dim in self.multitrap.dimensions.values()
+            if dim is not self and dim.φ_coupling != self.φ_coupling
+        ]
 
     @property
     def linearised_coherent_scattering_coupling_phase(self):
@@ -689,7 +699,7 @@ class Dimension:
             dim.g**2
             * dim.μm(ω)
             * np.sin(self.φ_coupling - dim.φ_coupling)**2
-            for dim in self.all_dimensions_in_other_traps
+            for dim in self.all_other_phase_dimensions
         ])
 
     def H(self, ω):
@@ -748,7 +758,7 @@ class Dimension:
             dim.g**2
             * dim.μm(ω)
             * (1 - np.exp(2j * (self.φ_coupling - dim.φ_coupling)))
-            for dim in self.all_dimensions_in_other_traps
+            for dim in self.all_other_phase_dimensions
         ])
 
     def H_2(self, ω):
@@ -760,7 +770,7 @@ class Dimension:
             dim.g**2
             * dim.μm(ω)
             * (np.exp(2j * (self.φ_coupling - dim.φ_coupling)) - 1)
-            for dim in self.all_dimensions_in_other_traps
+            for dim in self.all_other_phase_dimensions
         ])
 
     def H_dag_2(self, ω):
@@ -772,7 +782,7 @@ class Dimension:
             dim.g**2
             * dim.μm(ω)
             * (1 - np.exp(2j * (self.φ_coupling - dim.φ_coupling)))
-            for dim in self.all_dimensions_in_other_traps
+            for dim in self.all_other_phase_dimensions
         ])
 
     def U_2(self, ω):

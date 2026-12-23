@@ -180,3 +180,35 @@ def test_unstable_system_raises():
     blue = toy_multitrap(dict(x1=110*kHz), dict(x1=9*kHz), dict(x1=3*kHz), 110*kHz)
     with pytest.raises(ValueError, match='unstable'):
         output_mode_covariance(QuadratureSystem.from_multitrap(blue), 'cavity', rectangular_filter(-110*kHz, 30*kHz))
+
+
+def test_overlapping_mirror_support_preserves_vacuum_shot_noise():
+    """Overlapping support/mirror (|center| < width/2) keeps raw breakpoints so empty cavity stays V_ff = I."""
+    idle = toy_multitrap(dict(x1=150*kHz), dict(x1=0.0), dict(x1=10.0), -150*kHz, κ=60*kHz)
+    sys = QuadratureSystem.from_multitrap(idle)
+    V = output_mode_covariance(sys, 'cavity', rectangular_filter(19*kHz, 40*kHz), warn_noncausal=False)
+    np.testing.assert_allclose(V[:2, :2], np.eye(2), atol=1e-12)
+    np.testing.assert_allclose(V[:2, 2:], 0.0, atol=1e-12)
+
+
+def test_noncausal_rectangular_filter_warns_with_intracavity_modes():
+    """Non-causal rectangular_filter warns when combined with equal-time intracavity modes; causal Lorentzian does not."""
+    import warnings
+    from levisim.core.warnings import LevisimWarning
+
+    red = toy_multitrap(dict(x1=150*kHz), dict(x1=-15*kHz), dict(x1=10.0), -150*kHz, κ=60*kHz)
+    sys = QuadratureSystem.from_multitrap(red)
+
+    with pytest.warns(LevisimWarning, match='non-causal'):
+        output_mode_covariance(sys, 'cavity', rectangular_filter(150*kHz, 40*kHz))
+
+    with pytest.warns(LevisimWarning, match='non-causal'):
+        rectangular_filter_scan(sys, 'cavity', 150*kHz, [40*kHz])
+
+    # Causal Lorentzian filter and explicit warn_noncausal=False emit no non-causal warning
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        V_lor = output_mode_covariance(sys, 'cavity', lorentzian_filter(150*kHz, 40*kHz))
+        assert is_physical(V_lor)
+        output_mode_covariance(sys, 'cavity', rectangular_filter(150*kHz, 40*kHz), warn_noncausal=False)
+        rectangular_filter_scan(sys, 'cavity', 150*kHz, [40*kHz], warn_noncausal=False)

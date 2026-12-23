@@ -707,9 +707,10 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
     if has_gravity:
         up = -g_vec / np.linalg.norm(g_vec)
         out['required_B_gradB'] = μ0 * particle.ρ * float(np.linalg.norm(g_vec)) / abs(χ_B)
-        # ½ ∂|B|²/∂h along the upward vertical, signed so that it is positive when the field lifts the
-        # particle (∂|B|²/∂h < 0 for a diamagnet, > 0 for a paramagnet)
-        out['B_gradB'] = float(np.sign(χ_B) * (up @ (J.T @ B)))
+        # Effective upward B·∇B projected through χ_eff so that B_gradB == required_B_gradB when
+        # magnetic force balances gravity, for both isotropic and anisotropic (e.g. tilted graphite)
+        # materials: reduces to sign(χ_B) * (up · Jᵀ B) in the isotropic limit.
+        out['B_gradB'] = float((up @ (J.T @ (χ @ B))) / abs(χ_B)) if χ_B != 0.0 else 0.0
         s = np.linspace(-scan_range, scan_range, 801)
         F_up = np.array([element.force(r_eq + si * up, 0.0, particle) @ up for si in s])
         out['levitation_margin'] = float(np.nanmax(F_up) / weight)

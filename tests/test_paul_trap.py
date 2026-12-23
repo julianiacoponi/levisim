@@ -526,3 +526,37 @@ def test_excess_micromotion_independent_of_centre_and_mathieu_next_poles():
     assert np.isnan(mathieu_secular_beta(1.0, 0.2, order='next'))
     assert np.isnan(mathieu_secular_beta(4.0, 0.2, order='next'))
     assert np.isnan(mathieu_secular_beta(0.0, np.sqrt(2.0), order='next'))
+
+
+def test_paul_trap_from_mathieu_preserves_non_axisymmetric_traceless_vectors():
+    """from_mathieu preserves all 3 components of non-axisymmetric traceless a and q vectors."""
+    sp = Sphere(r=100 * nm, charge=100)
+    a_req = np.array([0.02, -0.04, 0.02])
+    q_req = np.array([0.2, -0.2, 0.0])
+    pt_lin = PaulTrap.from_mathieu(a_req, q_req, 2 * np.pi * 10e3, sp, kind='linear')
+    a_got, q_got = pt_lin.mathieu_parameters(sp)
+    np.testing.assert_allclose(a_got, a_req, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(q_got, q_req, rtol=1e-12, atol=1e-15)
+
+    q_ring = np.array([0.12, 0.08, -0.20])
+    pt_ring = PaulTrap.from_mathieu(a_req, q_ring, 2 * np.pi * 10e3, sp, kind='ring')
+    a_got_r, q_got_r = pt_ring.mathieu_parameters(sp)
+    np.testing.assert_allclose(a_got_r, a_req, rtol=1e-12, atol=1e-15)
+    np.testing.assert_allclose(q_got_r, q_ring, rtol=1e-12, atol=1e-15)
+
+
+def test_uniform_electric_field_handles_non_optical_materials():
+    """UniformElectricField does not crash on non-optical materials (permittivity=None)."""
+    from levisim.physics.materials import BISMUTH, NDFEB, PYROLYTIC_GRAPHITE
+
+    E = np.array([1e3, -2e3, 5e2])
+    field = UniformElectricField(E)
+    r = np.array([1e-3, 2e-3, -1e-3])
+    p0 = np.array([0.0, 0.0, 1e-28])
+    for mat in (NDFEB, BISMUTH, PYROLYTIC_GRAPHITE):
+        sp = Sphere(r=50e-6, material=mat, charge=10, dipole_moment=p0)
+        expected_U = -sp.q * float(E @ r) - float(p0 @ E)
+        assert field.potential(r, sp) == pytest.approx(expected_U, rel=1e-14)
+        np.testing.assert_allclose(field.torque(r, 0.0, sp), np.cross(p0, E), rtol=1e-14)
+        K = field.torque_stiffness(sp)
+        assert K.shape == (3, 3) and np.all(np.isfinite(K))
