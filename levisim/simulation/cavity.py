@@ -319,7 +319,7 @@ class CavitySimulation(StochasticSimulation):
             damping=kwargs.get('damping', 'velocity'),
             terms=kwargs.get('terms', NONLINEAR_TERMS),
             linearised_terms=kwargs.get('linearised_terms', ()),
-            interactions=kwargs.get('interactions', ()),
+            interactions=kwargs.get('interactions'),
             trap_positions=kwargs.get('trap_positions'),
             feedback=kwargs.get('feedback', False),
         )

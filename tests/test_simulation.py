@@ -422,3 +422,30 @@ def test_kasdin_numerical_damping_warning():
         warnings.simplefilter('error')
         FreeSpaceSimulation(trap=uhv, num_samples=10, seed=1, RK_method='baoab')
         FreeSpaceSimulation(trap=Trap(), num_samples=10, seed=1)
+
+
+def test_ou_coefficients_and_baoab_under_antidamping():
+    """_ou_coefficients and BAOAB preserve exact positive OU noise covariance when γ_a + γ_b < 0."""
+    from levisim.core.units import Hz, mbar, μs
+    from levisim.physics import Gas
+    from levisim.simulation.integrators import _ou_coefficients
+
+    gamma = np.array([-200.0, 50.0, 100.0])
+    G_p = np.array([[1.0, 0.0, 0.0, 0.7], [0.0, 1.0, 0.0, 0.7], [0.0, 0.0, 1.0, 0.0]])
+    S = np.array([1e-40, 1e-40, 1e-40, 2e-40])
+    dt = 1e-3
+    c_ou, L_ou = _ou_coefficients(gamma, G_p, S, dt)
+    Sig_actual = L_ou @ L_ou.T
+    gsum = gamma[:, None] + gamma[None, :]
+    Sig_exact = ((G_p * S) @ G_p.T) * (-np.expm1(-gsum * dt) / gsum)
+    np.testing.assert_allclose(c_ou, np.exp(-gamma * dt), rtol=1e-15)
+    np.testing.assert_allclose(Sig_actual, Sig_exact, rtol=1e-12, atol=0.0)
+    assert Sig_actual[0, 1] > 0.0
+
+    trap_neg = Trap(gas=Gas(P=1e-2 * mbar), Γ_fbx=-500 * Hz, Γ_fby=0, Γ_fbz=0, β=0)
+    sim_b = FreeSpaceSimulation(
+        trap=trap_neg, num_samples=2000, Δt=1 * μs, RK_method='baoab', backend='numpy', seed=42, zero_mean=False,
+    )
+    # Antidamping amplifies thermal fluctuations (before the fix, Σ_OU was clipped to 0 and x stayed identically 0)
+    assert np.std(sim_b.x.values) > 1e-10
+    assert np.std(sim_b.x.values[1000:]) > np.std(sim_b.x.values[:1000])

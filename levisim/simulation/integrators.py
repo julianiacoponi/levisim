@@ -284,7 +284,7 @@ def _ou_coefficients(gamma, G_p, S, Δt):
     D = (G_p * S) @ G_p.T
     gsum = gamma[:, None] + gamma[None, :]
     x = gsum * Δt
-    safe_gsum = np.where(gsum > 0.0, gsum, 1.0)
+    safe_gsum = np.where(np.abs(x) > 1e-8, gsum, 1.0)
     phi = np.where(
         np.abs(x) > 1e-8,
         -np.expm1(-x) / safe_gsum,

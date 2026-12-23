@@ -325,13 +325,15 @@ def finite_size_torque(stiffness, second_moment):
 
 def finite_size_torque_stiffness(stiffness, second_moment):
     """
-    Torque stiffness K_ij = ∂²U/∂θ_i∂θ_j of `finite_size_potential` at the current orientation;
-    for an ellipsoid with principal axes along the lab axes and k = m·diag(Ωx², Ωy², Ωz²),
-    K_x = (Ωz² - Ωy²)·(S_yy - S_zz), so that Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
+    Torque stiffness K_ij = -∂τ_i/∂θ_j of `finite_size_torque` for small lab rotations θ at the
+    current orientation; for an ellipsoid with principal axes along the lab axes (τ = 0) and
+    k = m·diag(Ωx², Ωy², Ωz²), K_x = (Ωz² - Ωy²)·(S_yy - S_zz), so that
+    Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
     [N·m/rad]
     """
     k = np.asarray(stiffness, dtype=float)
     S = np.asarray(second_moment, dtype=float)
-    _, d2S = rotated_tensor_derivatives(S)
-    K = 0.5 * np.einsum('ab,ijba->ij', k, d2S)
-    return 0.5 * (K + K.T)
+    G = GENERATORS
+    dS, _ = rotated_tensor_derivatives(S)
+    ddS = np.einsum('iab,jbc->ijac', G, dS) - np.einsum('jab,ibc->ijac', dS, G)
+    return 0.5 * np.einsum('ab,ijba->ij', k, ddS)

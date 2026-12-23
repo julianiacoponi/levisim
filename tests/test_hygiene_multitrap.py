@@ -44,6 +44,11 @@ def test_Ω_model_frequencies():
     assert np.allclose([simple[_] / kHz for _ in labels], [305, 298, 291, 284], rtol=0, atol=1e-9)
     spaced = ΩModel('equal spacing', Ω_mid=300*kHz, Ω_span=60*kHz).frequencies(labels)
     assert np.allclose([spaced[_] / kHz for _ in labels], [270, 290, 310, 330], rtol=0, atol=1e-9)
+    # 1x1 equal-spacing comb sits at Ω_mid, not Ω_mid - Ω_span/2
+    spaced_1 = ΩModel('equal spacing', Ω_mid=300*kHz, Ω_span=100*kHz).frequencies(['x1'])
+    assert spaced_1['x1'] == pytest.approx(300*kHz, rel=1e-15)
+    spaced_1z = ΩModel('equal spacing', Ω_mid=300*kHz, Ω_span=100*kHz).frequencies(['x1', 'z1'])
+    assert spaced_1z == {'x1': pytest.approx(300*kHz, rel=1e-15)}
     assert set(ΩModel('degenerate', Ω0=250*kHz).frequencies(labels).values()) == {250*kHz}
     # z labels are left to MultiTrap
     assert 'z1' not in ΩModel('degenerate').frequencies(['x1', 'y1', 'z1'])

@@ -140,8 +140,13 @@ class MeissnerImagePlane(ForceElement):
 
     def torque_stiffness(self, particle, orientation=None, r0=None):
         """
-        K_ij = ∂²U/∂θ_i∂θ_j = 2c[(n̂·G_iμ)(n̂·G_jμ) + (n̂·μ)(n̂·½{G_i, G_j}μ)], c = μ0/(64π h³); with μ
-        parallel to the surface, 2c‖μ‖² for the tilt out of the surface plane and zero otherwise
+        Torque stiffness K_ij = -∂τ_i/∂θ_j of `torque` for small rotations θ about the lab axes at
+        `orientation` (default the particle's own) and position r0 (default the origin)::
+
+            K_ij = 2c [(n̂·G_j μ)(μ × n̂)_i + (n̂·μ)(G_j μ × n̂)_i],   c = μ0/(64π h³)
+
+        With μ parallel to the surface (τ = 0), this is symmetric and equals 2c‖μ‖² for the tilt
+        out of the surface plane and zero otherwise.
         [N·m/rad]
         """
         from levisim.physics.rotation import GENERATORS
@@ -149,12 +154,12 @@ class MeissnerImagePlane(ForceElement):
         c = self._energy_scale(self.height(r0))
         μ = self._moment(particle, orientation)
         n = self.normal
-        first = np.array([n @ (G @ μ) for G in GENERATORS])
+        μn = μ @ n
+        μ_cross_n = np.cross(μ, n)
         K = np.zeros((3, 3))
-        for i in range(3):
-            for j in range(3):
-                second = n @ (0.5 * (GENERATORS[i] @ GENERATORS[j] + GENERATORS[j] @ GENERATORS[i]) @ μ)
-                K[i, j] = 2 * c * (first[i] * first[j] + (n @ μ) * second)
+        for j in range(3):
+            dμ = GENERATORS[j] @ μ
+            K[:, j] = 2 * c * ((dμ @ n) * μ_cross_n + μn * np.cross(dμ, n))
         return K
 
     def __repr__(self):
