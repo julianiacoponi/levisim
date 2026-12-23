@@ -84,6 +84,15 @@ export const MONITOR_THEMES = {
   },
 };
 
+const LIGHT_STATUS_COLORS = {
+  '#10b981': '#047857',
+  '#fbbf24': '#b45309',
+  '#fb923c': '#c2410c',
+  '#c084fc': '#7e22ce',
+  '#ef4444': '#b91c1c',
+  '#34d399': '#047857',
+};
+
 export class SpectrumMonitor {
   constructor(mats, {
     position = new THREE.Vector3(3.1, 2.38, -2.85),
@@ -258,14 +267,29 @@ export class SpectrumMonitor {
     const panels = ((payload && payload.panels) || []).filter(p => p && p.kind !== 'spectrogram');
     if (panels.length === 0) return;
     const panel = panels[0];
-    const xs = panel.xs;
-    const s0 = panel.series && panel.series[0];
-    if (!xs || xs.length < 2 || !s0 || !s0.ys || s0.ys.length < 2) return;
+    const s0 = (panel.series || []).find(s => s && !s.hidden && s.ys && s.ys.length >= 2);
+    const xs = (s0 && s0.xs) || panel.xs;
+    if (!xs || xs.length < 2 || !s0) return;
 
+    const ys = s0.ys;
+    const sxs = s0.xs || xs;
+    const xLo = xs[0];
+    const xHi = xs[xs.length - 1];
+    if (!Number.isFinite(xLo) || !Number.isFinite(xHi) || !(xHi > xLo)) return;
+
+    const xLabel = panel.xLabel || 'ω / 2π (kHz)';
     const resetKey = payload.spectrogramResetKey !== undefined
       ? String(payload.spectrogramResetKey)
       : `${panel.title || ''}|${panel.logY ? 1 : 0}`;
-    if (resetKey !== this.spectrogramResetKey) {
+    const prev = this.spectrogramRange;
+    const xSpan = Math.max(1e-12, Math.abs(xHi - xLo));
+    const rangeChanged = this.spectrogramHistory.length > 0 && (
+      Math.abs(xLo - prev.xMin) > 1e-6 * xSpan
+      || Math.abs(xHi - prev.xMax) > 1e-6 * xSpan
+      || xLabel !== prev.xLabel
+      || Boolean(panel.logY) !== Boolean(prev.logY)
+    );
+    if (resetKey !== this.spectrogramResetKey || rangeChanged) {
       this.spectrogramHistory = [];
       this.spectrogramResetKey = resetKey;
     }
@@ -275,17 +299,15 @@ export class SpectrumMonitor {
     const axes = resolvePanelAxes(panel);
     const yMin = axes.yMin;
     const yMax = axes.yMax;
-    const span = Math.max(1e-9, yMax - yMin);
-    const ys = s0.ys;
-    const sxs = s0.xs || xs;
-    const xLo = xs[0];
-    const xHi = xs[xs.length - 1];
     // each column shows the largest value that falls inside it, so a line narrower than a column
     // is kept, and a grid that is denser around the resonances does not distort the frequency axis
     const best = new Float64Array(bins).fill(NaN);
     for (let i = 0; i < ys.length; i++) {
-      const b = Math.min(bins - 1, Math.max(0, Math.floor(((sxs[i] - xLo) / (xHi - xLo)) * bins)));
-      if (Number.isNaN(best[b]) || ys[i] > best[b]) best[b] = ys[i];
+      const xi = sxs[i];
+      const yi = ys[i];
+      if (!Number.isFinite(xi) || !Number.isFinite(yi)) continue;
+      const b = Math.min(bins - 1, Math.max(0, Math.floor(((xi - xLo) / (xHi - xLo)) * bins)));
+      if (Number.isNaN(best[b]) || yi > best[b]) best[b] = yi;
     }
     let last = NaN;
     for (let b = 0; b < bins; b++) {
@@ -294,19 +316,26 @@ export class SpectrumMonitor {
     for (let b = bins - 1, next = NaN; b >= 0; b--) {
       if (Number.isNaN(best[b])) best[b] = next; else next = best[b];
     }
+    // Store unnormalized values (in log10 or linear space) so _drawSpectrogramPanel normalizes
+    // globally across all buffered slices rather than rescaling each row independently.
     for (let b = 0; b < bins; b++) {
       const raw = best[b];
-      const v = panel.logY ? Math.log10(Math.max(raw, 1e-300)) : raw;
-      row[b] = Math.max(0, Math.min(1, (v - yMin) / span));
+      if (!Number.isFinite(raw)) {
+        row[b] = NaN;
+      } else if (panel.logY) {
+        row[b] = raw > 0 ? Math.log10(raw) : NaN;
+      } else {
+        row[b] = raw;
+      }
     }
 
     this.spectrogramRange = {
-      xMin: xs[0],
-      xMax: xs[xs.length - 1],
+      xMin: xLo,
+      xMax: xHi,
       yMin,
       yMax,
       logY: Boolean(panel.logY),
-      xLabel: panel.xLabel || 'ω / 2π (kHz)',
+      xLabel,
       title: s0.label || 'Primary Spectrum',
     };
     this.spectrogramHistory.push(row);
@@ -379,18 +408,30 @@ export class SpectrumMonitor {
    * 3D screen at small sizes and gains room, rather than larger type, as the window grows.
    * `hover` is the pointer position in CSS pixels relative to the canvas, or null.
    */
-  drawTo(canvas, payload, hover = null, { textScale = 1, cssWidth = null } = {}) {
+  drawTo(canvas, payload, hover = null, { textScale = 1, cssWidth = null, cssHeight = null } = {}) {
     if (!canvas || !payload) return;
     const ctx = enableRichText(canvas.getContext('2d'));
     const cssW = cssWidth || canvas.clientWidth || canvas.width;
+    const cssH = cssHeight || canvas.clientHeight || canvas.height;
+    const nPanels = ((payload.panels || []).filter(Boolean)).slice(0, MAX_PANELS_PER_SCREEN).length;
+    const rows = nPanels >= 2 ? 2 : 1;
+    const cols = nPanels >= 3 ? 2 : 1;
+    const baseW = Math.max(820, cssW * 1.35);
+    const aspect = canvas.width > 0 ? canvas.height / canvas.width : 0.625;
+    const baseH = baseW * aspect;
+    // Cap effective textScale so every cell keeps at least 150 logical px tall and 240 wide.
+    const minLogicalH = 90 + rows * 150;
+    const minLogicalW = cols * 240;
+    const maxScale = Math.max(0.5, Math.min(baseH / minLogicalH, baseW / minLogicalW));
+    const effScale = Math.max(0.5, Math.min(textScale, maxScale));
     // the plots are laid out on a logical canvas this wide; a larger text scale lays them out on a
     // narrower one, so that the text (and the lines) come out larger in the same window
-    const logicalW = Math.max(820, cssW * 1.35) / Math.max(0.5, textScale);
+    const logicalW = baseW / effScale;
     const scale = canvas.width / logicalW;
     const logicalH = canvas.height / scale;
     ctx.save();
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
-    const h = hover ? { x: hover.x * (logicalW / cssW), y: hover.y * (logicalW / cssW) } : null;
+    const h = hover ? { x: hover.x * (logicalW / cssW), y: hover.y * (logicalH / cssH) } : null;
     this._drawScreen(ctx, logicalW, logicalH, payload, h, false);
     ctx.restore();
   }
@@ -467,14 +508,15 @@ export class SpectrumMonitor {
     let statusW = 0;
     if (payload.statusText) {
       const col = payload.statusColor || '#10b981';
+      const displayCol = isLight ? (LIGHT_STATUS_COLORS[String(col).toLowerCase()] || col) : col;
       ctx.font = `700 17px ${metaFont}`;
       const tw = ctx.measureText(payload.statusText).width;
       statusW = tw + 58;
-      ctx.fillStyle = col;
+      ctx.fillStyle = displayCol;
       ctx.beginPath();
       ctx.arc(W - tw - 40, 27, 6.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = isLight && col === '#10b981' ? '#047857' : col;
+      ctx.fillStyle = displayCol;
       ctx.textAlign = 'right';
       ctx.fillText(payload.statusText, W - 22, 33);
     }
@@ -553,9 +595,10 @@ export class SpectrumMonitor {
   /** Shortens a string with an ellipsis until it fits `maxWidth` in the current font. */
   _fitText(ctx, text, maxWidth) {
     let s = String(text);
-    if (maxWidth <= 0 || ctx.measureText(s).width <= maxWidth) return s;
+    if (maxWidth <= 0) return '';
+    if (ctx.measureText(s).width <= maxWidth) return s;
     while (s.length > 1 && ctx.measureText(s + '…').width > maxWidth) s = s.slice(0, -1);
-    return s + '…';
+    return ctx.measureText(s + '…').width <= maxWidth ? s + '…' : '';
   }
 
   /** Draws `base` followed by a raised exponent (10⁻¹², ×10³), honouring ctx.textAlign. */
@@ -579,6 +622,7 @@ export class SpectrumMonitor {
 
   _colormapRGB(t) {
     // Inferno-inspired perceptual heatmap ramp (deep navy -> violet -> amber -> bright yellow)
+    if (!Number.isFinite(t)) return [8, 12, 36];
     const x = Math.max(0, Math.min(1, t));
     const stops = [
       [0.00, 8, 12, 36],
@@ -611,10 +655,31 @@ export class SpectrumMonitor {
     const isLight = th.light;
     const { x0, y0, w, h } = this._plotRect(cell);
     if (w < 60 || h < 30) return;
-    const cbW = 16;
-    const plotW = w - cbW - 22;
+    const cbW = 14;
+    const cbLabelW = 48;
+    const plotW = Math.max(40, w - cbW - 12 - cbLabelW);
     const hist = this.spectrogramHistory;
     const r = this.spectrogramRange;
+
+    // Global intensity range across all buffered slices
+    let gMin = Infinity;
+    let gMax = -Infinity;
+    for (let s = 0; s < hist.length; s++) {
+      const row = hist[s];
+      for (let b = 0; b < row.length; b++) {
+        const v = row[b];
+        if (Number.isFinite(v)) {
+          if (v < gMin) gMin = v;
+          if (v > gMax) gMax = v;
+        }
+      }
+    }
+    if (!Number.isFinite(gMin) || !Number.isFinite(gMax)) {
+      gMin = Number.isFinite(r.yMin) ? r.yMin : 0;
+      gMax = Number.isFinite(r.yMax) ? r.yMax : 1;
+    }
+    if (!(gMax > gMin)) gMax = gMin + 1;
+    const gSpan = gMax - gMin;
 
     // Background
     ctx.fillStyle = isLight ? '#0f172a' : '#050812';
@@ -630,7 +695,9 @@ export class SpectrumMonitor {
         // Newest slice at top (y0), older slices scroll downward
         const sy = y0 + (hist.length - 1 - s) * cellH;
         for (let b = 0; b < bins; b++) {
-          const [rr, gg, bb] = this._colormapRGB(row[b]);
+          const v = row[b];
+          const t = Number.isFinite(v) ? (v - gMin) / gSpan : NaN;
+          const [rr, gg, bb] = this._colormapRGB(t);
           ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
           ctx.fillRect(x0 + b * cellW, sy, Math.ceil(cellW) + 0.5, Math.ceil(cellH) + 0.5);
         }
@@ -652,9 +719,11 @@ export class SpectrumMonitor {
     ctx.fillStyle = th.text;
     ctx.font = `14px ${th.font}`;
     ctx.textAlign = 'center';
-    const xt = linearTicks(r.xMin, r.xMax, { target: plotW > 420 ? 6 : 3 });
-    for (const val of xt.ticks) {
-      ctx.fillText(formatTick(val, xt.step), x0 + ((val - r.xMin) / (r.xMax - r.xMin)) * plotW, y0 + h + 18);
+    if (Number.isFinite(r.xMin) && Number.isFinite(r.xMax) && r.xMax > r.xMin) {
+      const xt = linearTicks(r.xMin, r.xMax, { target: plotW > 420 ? 6 : 3 });
+      for (const val of xt.ticks) {
+        ctx.fillText(formatTick(val, xt.step), x0 + ((val - r.xMin) / (r.xMax - r.xMin)) * plotW, y0 + h + 18);
+      }
     }
     ctx.fillStyle = th.label;
     ctx.font = `600 15px ${th.font}`;
@@ -674,7 +743,7 @@ export class SpectrumMonitor {
     ctx.fillText('Now', x0 - 8, y0 + 12);
     ctx.fillText(`−${this.maxSpectrogramSlices}`, x0 - 8, y0 + h - 4);
 
-    // Right-hand colorbar
+    // Right-hand colorbar with numeric tick labels
     const cbX = x0 + plotW + 10;
     for (let py = 0; py < h; py++) {
       const t = 1 - py / Math.max(1, h - 1);
@@ -685,6 +754,22 @@ export class SpectrumMonitor {
     ctx.strokeStyle = th.axis;
     ctx.lineWidth = 1;
     ctx.strokeRect(cbX, y0, cbW, h);
+
+    const drawCbTick = (val, ty) => {
+      ctx.fillStyle = th.text;
+      ctx.textAlign = 'left';
+      if (r.logY) {
+        const expStr = Math.abs(val - Math.round(val)) < 0.05 ? String(Math.round(val)) : val.toFixed(1);
+        this._drawPower(ctx, '10', expStr, cbX + cbW + 4, ty, 11, th.font);
+      } else {
+        ctx.font = `11px ${th.font}`;
+        const txt = (val !== 0 && (Math.abs(val) >= 1e3 || Math.abs(val) < 1e-2)) ? val.toExponential(1) : Number(val.toPrecision(3)).toString();
+        ctx.fillText(this._fitText(ctx, txt, cbLabelW - 4), cbX + cbW + 4, ty);
+      }
+    };
+    drawCbTick(gMax, y0 + 10);
+    if (h >= 70) drawCbTick(0.5 * (gMin + gMax), y0 + h / 2 + 4);
+    drawCbTick(gMin, y0 + h - 2);
   }
 
   _drawPanel(ctx, th, cell, panel, hover) {
@@ -693,12 +778,13 @@ export class SpectrumMonitor {
     if (base.w < 60 || base.h < 30) return;
 
     const series = (panel.series || []).filter(s => s && !s.hidden && s.ys && s.ys.length);
+    const seriesColor = (s) => (isLight && s.colorLight) ? s.colorLight : (s.color || th.series[(s.colorIndex || 0) % th.series.length]);
 
     // Legend: beside the title when it fits, otherwise on rows of its own between the title and
     // the frame. It is never drawn over the plot, where it could hide a peak.
     const entries = series.filter(s => s.label).map(s => ({
       text: (s.dots ? '• ' : '— ') + s.label,
-      color: s.color || th.series[(s.colorIndex || 0) % th.series.length],
+      color: seriesColor(s),
     }));
     ctx.font = `600 15px ${th.font}`;
     for (const e of entries) e.width = ctx.measureText(e.text).width;
@@ -717,11 +803,23 @@ export class SpectrumMonitor {
         rowW += e.width + 16;
       }
       if (row.length) legendRows.push(row);
-      const maxRows = Math.max(1, Math.min(3, Math.floor((base.h - 60) / 18)));
+      const maxLegendH = Math.max(0, base.h - Math.max(40, base.h * 0.5));
+      const maxRows = Math.max(1, Math.min(3, Math.floor((maxLegendH - 3) / 18)));
       if (legendRows.length > maxRows) {
-        const hiddenCount = legendRows.slice(maxRows).reduce((n, r) => n + r.length, 0);
+        let hiddenCount = legendRows.slice(maxRows).reduce((n, r) => n + r.length, 0);
         legendRows.length = maxRows;
-        legendRows[maxRows - 1].push({ text: `+ ${hiddenCount} more`, color: th.text, width: 70 });
+        const lastRow = legendRows[maxRows - 1];
+        ctx.font = `600 15px ${th.font}`;
+        const rowWidth = (r) => r.reduce((sum, item) => sum + item.width + 16, 0);
+        let moreText = `+ ${hiddenCount} more`;
+        let moreW = ctx.measureText(moreText).width;
+        while (lastRow.length > 0 && rowWidth(lastRow) + moreW > base.w) {
+          lastRow.pop();
+          hiddenCount += 1;
+          moreText = `+ ${hiddenCount} more`;
+          moreW = ctx.measureText(moreText).width;
+        }
+        lastRow.push({ text: moreText, color: th.text, width: moreW });
       }
     }
     const legendH = legendRows.length ? legendRows.length * 18 + 3 : 0;
@@ -729,6 +827,7 @@ export class SpectrumMonitor {
     const y0 = base.y0 + legendH;
     const w = base.w;
     const h = base.h - legendH;
+    if (h < 30) return;
     const axes = resolvePanelAxes(panel);
     const { xMin, xMax, yMin, yMax } = axes;
     const logY = axes.logY;
@@ -825,7 +924,7 @@ export class SpectrumMonitor {
     }
 
     // Optional horizontal detection / shot-noise floor line
-    if (panel.floorValue !== undefined && panel.floorValue !== null) {
+    if (panel.floorValue !== undefined && panel.floorValue !== null && (!logY || panel.floorValue > 0)) {
       const fy = mapY(panel.floorValue);
       if (fy >= y0 && fy <= y0 + h) {
         ctx.save();
@@ -847,7 +946,7 @@ export class SpectrumMonitor {
     ctx.clip();
 
     for (const s of series) {
-      const col = s.color || th.series[(s.colorIndex || 0) % th.series.length];
+      const col = seriesColor(s);
       const sxs = s.xs || panel.xs || [];
       if (s.dots) {
         // Scatter dots (e.g., simulated Langevin periodogram points, eigenvalues, operating points)
@@ -855,7 +954,7 @@ export class SpectrumMonitor {
         const step = Math.max(1, Math.floor(s.ys.length / 180));
         const radius = s.markerSize || (s.ys.length <= 24 ? 4.6 : 2.7);
         for (let i = 0; i < s.ys.length; i += step) {
-          if (!Number.isFinite(sxs[i]) || !Number.isFinite(s.ys[i])) continue;
+          if (!Number.isFinite(sxs[i]) || !Number.isFinite(s.ys[i]) || (logY && !(s.ys[i] > 0))) continue;
           ctx.beginPath();
           ctx.arc(mapX(sxs[i]), mapY(s.ys[i]), radius, 0, Math.PI * 2);
           ctx.fill();
@@ -1017,8 +1116,9 @@ export class SpectrumMonitor {
       legendRows.forEach((row, i) => {
         let lx = x0 + 4;
         for (const e of row) {
+          const avail = Math.max(0, x0 + w - lx);
           ctx.fillStyle = e.color;
-          ctx.fillText(this._fitText(ctx, e.text, w - 8), lx, base.y0 + 9 + i * 18);
+          ctx.fillText(this._fitText(ctx, e.text, avail), lx, base.y0 + 9 + i * 18);
           lx += e.width + 16;
         }
       });
@@ -1039,16 +1139,42 @@ export class SpectrumMonitor {
 
       const fmt = v => (v !== 0 && (Math.abs(v) < 1e-2 || Math.abs(v) >= 1e4) ? v.toExponential(2) : v.toFixed(2));
       const lines = [`x = ${formatTick(xv, axes.xStep / 20)}${panel.hoverUnit ? ' ' + panel.hoverUnit : ''}`];
-      for (const s of series) {
-        if (s.dots || lines.length >= 5) continue;
-        const sxs = s.xs || panel.xs || [];
-        let iBest = -1;
-        let dBest = Infinity;
-        for (let i = 0; i < sxs.length; i++) {
-          const d = Math.abs(sxs[i] - xv);
-          if (d < dBest) { dBest = d; iBest = i; }
+      const allDots = series.length > 0 && series.every(s => s.dots);
+      if (allDots) {
+        let bestPt = null;
+        let bestDist = 20;
+        for (const s of series) {
+          const sxs = s.xs || panel.xs || [];
+          for (let i = 0; i < s.ys.length; i++) {
+            if (!Number.isFinite(sxs[i]) || !Number.isFinite(s.ys[i]) || (logY && !(s.ys[i] > 0))) continue;
+            const dist = Math.hypot(mapX(sxs[i]) - hover.x, mapY(s.ys[i]) - hover.y);
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestPt = { label: s.label || 'point', x: sxs[i], y: s.ys[i] };
+            }
+          }
         }
-        if (iBest >= 0 && Number.isFinite(s.ys[iBest])) lines.push(`${s.label || 'curve'}: ${fmt(s.ys[iBest])}`);
+        if (bestPt) lines.push(`${bestPt.label}: (${fmt(bestPt.x)}, ${fmt(bestPt.y)})`);
+      } else {
+        for (const s of series) {
+          if (s.dots || lines.length >= 5) continue;
+          const sxs = s.xs || panel.xs || [];
+          let sLo = Infinity;
+          let sHi = -Infinity;
+          let iBest = -1;
+          let dBest = Infinity;
+          for (let i = 0; i < sxs.length; i++) {
+            const xi = sxs[i];
+            if (!Number.isFinite(xi)) continue;
+            if (xi < sLo) sLo = xi;
+            if (xi > sHi) sHi = xi;
+            const d = Math.abs(xi - xv);
+            if (d < dBest) { dBest = d; iBest = i; }
+          }
+          if (iBest >= 0 && xv >= sLo && xv <= sHi && Number.isFinite(s.ys[iBest])) {
+            lines.push(`${s.label || 'curve'}: ${fmt(s.ys[iBest])}`);
+          }
+        }
       }
       ctx.font = '600 13px ui-monospace, Menlo, monospace';
       const bw = Math.max(...lines.map(t => ctx.measureText(t).width)) + 18;

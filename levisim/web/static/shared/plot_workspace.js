@@ -73,7 +73,11 @@ export class PlotWorkspace {
     // a new screen type restyles the popped-out windows at once, not only at the next update
     if (monitor && typeof monitor.setTheme === 'function') {
       const setTheme = monitor.setTheme.bind(monitor);
-      monitor.setTheme = (key) => { setTheme(key); this._redraw({ skipSpectrogramPush: true }); };
+      monitor.setTheme = (key) => {
+        setTheme(key);
+        this._redraw({ skipSpectrogramPush: true });
+        for (const win of this.windows.values()) this._buildWindowChrome(win);
+      };
     }
     // windows stay inside the browser window when it is resized (or a phone is turned)
     window.addEventListener('resize', () => {
@@ -126,7 +130,32 @@ export class PlotWorkspace {
 
   _save() {
     if (!this.storage) return;
-    try { this.storage.setItem(STORAGE_PREFIX + this.labKey, JSON.stringify(this.state)); } catch (_) { /* ignore */ }
+    try {
+      const cleanTabs = this.state.tabs.map(t => {
+        const hidden = {};
+        for (const [pid, list] of Object.entries(t.hidden || {})) {
+          const kept = (list || []).filter(k => !String(k).startsWith('__ghost__'));
+          if (kept.length) hidden[pid] = kept;
+        }
+        return { ...t, hidden };
+      });
+      this.storage.setItem(STORAGE_PREFIX + this.labKey, JSON.stringify({ ...this.state, tabs: cleanTabs }));
+    } catch (_) { /* ignore */ }
+  }
+
+  /** Removes matching hidden-series keys from all tabs (used when transient compare pins are cleared). */
+  clearHiddenKeys(predicate) {
+    let changed = false;
+    for (const tab of this.state.tabs) {
+      for (const [pid, list] of Object.entries(tab.hidden || {})) {
+        const kept = (list || []).filter(k => !predicate(k));
+        if (kept.length !== (list || []).length) {
+          changed = true;
+          if (kept.length) tab.hidden[pid] = kept; else delete tab.hidden[pid];
+        }
+      }
+    }
+    if (changed) this._save();
   }
 
   _tab(id = this.state.active) {
@@ -177,15 +206,17 @@ export class PlotWorkspace {
     this._changed();
   }
 
-  addTab(panels = [], name = '') {
+  addTab(panels = [], name = '', { activate = true } = {}) {
     if (this.state.tabs.length >= 8) return null;
     const used = new Set(this.state.tabs.flatMap(t => t.panels));
     // a new tab starts with the first plot that no other tab shows yet
     const initial = panels.length ? panels : this.catalog.filter(c => !used.has(c.id)).slice(0, 1).map(c => c.id);
     const tab = { id: uid(), name, auto: !name, panels: initial.slice(0, MAX_PANELS_PER_SCREEN), spectrogram: false, hidden: {} };
     this.state.tabs.push(tab);
-    this.state.active = tab.id;
-    if (this.monitor) this.monitor.resetSpectrogram();
+    if (activate) {
+      this.state.active = tab.id;
+      if (this.monitor) this.monitor.resetSpectrogram();
+    }
     this._changed();
     return tab.id;
   }
@@ -207,8 +238,11 @@ export class PlotWorkspace {
     const clean = String(name || '').trim().slice(0, 28);
     tab.name = clean;
     tab.auto = clean === '';
-    this._changed({ rebuild: false });
-    for (const win of this.windows.values()) this._buildWindowChrome(win);
+    this._save();
+    this._syncButtons();
+    for (const win of this.windows.values()) this._buildWindowChrome(win, { skipSettings: true });
+    this._redraw({ skipSpectrogramPush: true });
+    if (this.onLayoutChange) this.onLayoutChange(this);
   }
 
   _slotsUsed(tab) {
@@ -276,9 +310,10 @@ export class PlotWorkspace {
 
   toggleSpectrogram(tabId = this.state.active) {
     const tab = this._tab(tabId);
+    if (!tab.spectrogram && tab.id !== this.state.active) return false;
     if (!tab.spectrogram && this._slotsUsed(tab) >= MAX_PANELS_PER_SCREEN) return false;
     tab.spectrogram = !tab.spectrogram;
-    if (this.monitor) this.monitor.resetSpectrogram();
+    if (tab.id === this.state.active && this.monitor) this.monitor.resetSpectrogram();
     this._changed();
     return true;
   }
@@ -364,7 +399,7 @@ export class PlotWorkspace {
     // the rolling spectrogram belongs to the 3D screen's active tab; a window shows its plots only
     const isActive = tab.id === this.state.active;
     this.monitor.drawTo(win.canvas, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, win.hover,
-      { textScale: this.plotTextScale() });
+      { textScale: this.plotTextScale(), cssWidth: win.canvas.clientWidth || null, cssHeight: win.canvas.clientHeight || null });
   }
 
   /** The text size of the plots in the windows (a factor; see PLOT_TEXT_SCALES), remembered per browser. */
@@ -408,7 +443,7 @@ export class PlotWorkspace {
     out.height = Math.round(cssH * scale);
     const isActive = tab.id === this.state.active;
     this.monitor.drawTo(out, { ...this.lastBase, panels: this._panelsFor(tab, { withSpectrogram: isActive }) }, null,
-      { textScale: this.plotTextScale(), cssWidth: cssW });
+      { textScale: this.plotTextScale(), cssWidth: cssW, cssHeight: cssH });
     const type = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' }[format] || 'image/png';
     const ext = format === 'jpeg' ? 'jpg' : (type === 'image/png' ? 'png' : format);
     const safe = (str) => String(str).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plots';
@@ -547,8 +582,8 @@ export class PlotWorkspace {
 
     const fit = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
-      const w = Math.max(200, canvas.clientWidth || width);
-      const h = Math.max(140, canvas.clientHeight || (height - 44));
+      const w = Math.max(1, canvas.clientWidth || width);
+      const h = Math.max(1, canvas.clientHeight || (height - 44));
       if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
@@ -607,9 +642,10 @@ export class PlotWorkspace {
       exportMenu.hidden = true;
       btnExport.classList.remove('active');
     });
-    document.addEventListener('pointerdown', (ev) => {
+    win.onDocPointerDown = (ev) => {
       if (!exportMenu.hidden && !exportMenu.contains(ev.target) && !btnExport.contains(ev.target)) { exportMenu.hidden = true; btnExport.classList.remove('active'); }
-    });
+    };
+    document.addEventListener('pointerdown', win.onDocPointerDown);
     this._syncTextButtons(win);
     btnClose.addEventListener('click', () => { this._closeWindow(id); this._changed({ rebuild: false }); });
     btnSettings.addEventListener('click', () => this._setSettingsOpen(win, !win.settingsOpen));
@@ -637,6 +673,11 @@ export class PlotWorkspace {
   _setSettingsOpen(win, open) {
     win.settingsOpen = Boolean(open);
     win.root.classList.toggle('settings-open', win.settingsOpen);
+    if (win.settingsOpen && win.root.offsetWidth && win.root.offsetWidth < 540) {
+      const targetW = Math.min((window.innerWidth || 900) - 16, 540);
+      win.root.style.width = `${targetW}px`;
+      keepInViewport(win.root, { minWidth: 360, minHeight: 240 });
+    }
     const btn = win.root.querySelector('.pw-settings-btn');
     if (btn) btn.setAttribute('aria-expanded', String(win.settingsOpen));
     this._buildWindowChrome(win, { force: true });
@@ -650,10 +691,10 @@ export class PlotWorkspace {
   }
 
   /** The tab strip and, when open, the settings panel of a window. */
-  _buildWindowChrome(win, { force = false } = {}) {
+  _buildWindowChrome(win, { force = false, skipSettings = false } = {}) {
     const tab = this.state.tabs.find(t => t.id === win.tabId) || this._tab();
     win.tabId = tab.id;
-    const stripSig = this.state.tabs.map(t => `${t.id}:${this._tabName(t)}`).join('|') + `#${win.tabId}`;
+    const stripSig = this.state.tabs.map(t => `${t.id}:${this._tabName(t)}`).join('|') + `#${win.tabId}@${this.state.active}`;
     if (force || stripSig !== win.stripSignature) {
       win.stripSignature = stripSig;
       win.strip.textContent = '';
@@ -671,15 +712,20 @@ export class PlotWorkspace {
       add.title = 'Add a tab and show it here';
       add.disabled = this.state.tabs.length >= 8;
       add.addEventListener('click', () => {
-        const before = this.state.active;
-        const id = this.addTab();
-        if (id) { this.state.active = before; win.tabId = id; this._changed(); }
+        const id = this.addTab([], '', { activate: false });
+        if (id) { win.tabId = id; this._changed(); }
       });
       win.strip.append(add);
     }
     if (!win.settingsOpen) { win.settings.textContent = ''; win.signature = ''; return; }
-    const sig = `${stripSig}|${tab.panels.join(',')}|${tab.spectrogram}|${JSON.stringify(tab.hidden)}|`
-      + tab.panels.map(id => this._seriesKeys(id).map(s => s.key).join(',')).join(';') + `|${this.windows.size}`;
+    const btnTraces = document.getElementById('btn-traces');
+    const tracesOn = btnTraces ? (btnTraces.classList.contains('active') ? 1 : 0) : 0;
+    const monTheme = this.monitor ? (this.monitor.themeKey || '') : '';
+    const monPower = this.monitor ? (this.monitor.powerOn ? 1 : 0) : 1;
+    const sig = `${tab.id}|${tab.id === this.state.active ? 1 : 0}|${tab.panels.join(',')}|${tab.spectrogram}|${JSON.stringify(tab.hidden)}|`
+      + tab.panels.map(id => this._seriesKeys(id).map(s => s.key).join(',')).join(';')
+      + `|${this.windows.size}|${this.state.tabs.length}|${monTheme}|${monPower}|${tracesOn}`;
+    if (skipSettings) { win.signature = sig; return; }
     if (!force && sig === win.signature) return;
     win.signature = sig;
     this._buildSettings(win, tab);
@@ -743,14 +789,19 @@ export class PlotWorkspace {
         }
       }
     }
+    const isActiveTab = tab.id === this.state.active;
     const sLine = el('div', 'pw-item' + (tab.spectrogram ? ' on' : ''));
+    sLine.title = isActiveTab
+      ? 'Show a rolling spectrogram of plot 1'
+      : 'Only available on the active 3D screen tab — click "Show on the 3D screen" first';
     const sLabel = el('label', 'pw-check');
     const sBox = el('input');
     sBox.type = 'checkbox';
     sBox.checked = tab.spectrogram;
-    sBox.disabled = !tab.spectrogram && full;
+    sBox.disabled = !tab.spectrogram && (full || !isActiveTab);
     sBox.addEventListener('change', () => this.toggleSpectrogram(tab.id));
-    sLabel.append(sBox, el('span', 'pw-order', ''), el('span', 'pw-label', 'Live spectrogram of plot 1'));
+    sLabel.append(sBox, el('span', 'pw-order', ''), el('span', 'pw-label',
+      isActiveTab ? 'Live spectrogram of plot 1' : 'Live spectrogram (3D screen tab only)'));
     sLine.append(sLabel);
     list.append(sLine);
     tabSec.append(list);
@@ -792,7 +843,10 @@ export class PlotWorkspace {
       const src = document.getElementById(btnId);
       if (!src) continue;
       const b = el('button', 'pill-btn' + (src.classList.contains('active') ? ' active' : ''), text || src.textContent);
-      b.addEventListener('click', () => { src.click(); this._buildWindowChrome(win, { force: true }); });
+      b.addEventListener('click', () => {
+        src.click();
+        for (const w of this.windows.values()) this._buildWindowChrome(w, { force: true });
+      });
       scrRow.append(b);
     }
     if (scrRow.childNodes.length) scr.append(scrRow);
@@ -822,6 +876,7 @@ export class PlotWorkspace {
   _closeWindow(winId) {
     const win = this.windows.get(winId);
     if (!win) return;
+    if (win.onDocPointerDown) document.removeEventListener('pointerdown', win.onDocPointerDown);
     if (win.observer) win.observer.disconnect();
     win.root.remove();
     this.windows.delete(winId);

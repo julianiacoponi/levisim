@@ -8,7 +8,7 @@
  * and the schematics are drawn by schematics.js.
  */
 import { applyLabThemeToScene } from './optics_materials.js';
-import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable } from './float_window.js';
+import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable, raiseWindow } from './float_window.js';
 import { installSubscripts } from './rich_text.js';
 import { REFERENCES, doiUrl, groupsFor, notebooksFor, referencesByKind } from './references.js';
 import { OVERVIEW_CAMERA } from './robot_shelf.js';
@@ -949,6 +949,7 @@ export function initSharedLabChrome(sceneApp, {
     const shouldOpen = forceOpen === null ? !schemOverlay.classList.contains('open') : Boolean(forceOpen);
     schemOverlay.classList.toggle('open', shouldOpen);
     if (btnSchem) btnSchem.classList.toggle('active', shouldOpen);
+    if (shouldOpen) raiseWindow(schemOverlay);
     if (shouldOpen && sceneApp && sceneApp.benchSticker && schemCanvas) {
       sceneApp.benchSticker.userData.copyToCanvas(schemCanvas);
     }
@@ -964,6 +965,7 @@ export function initSharedLabChrome(sceneApp, {
     const bar = schemOverlay.querySelector('.popout-bar');
     if (bar) makeDraggable(schemOverlay, bar);
     addResizeGrip(schemOverlay, { widthOnly: true, minWidth: 360 });
+    schemOverlay.addEventListener('pointerdown', () => raiseWindow(schemOverlay));
     window.addEventListener('resize', () => { if (schemOverlay.classList.contains('open')) keepInViewport(schemOverlay, { minWidth: 360 }); });
   }
 

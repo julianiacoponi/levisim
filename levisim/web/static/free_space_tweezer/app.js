@@ -59,6 +59,8 @@ const state = {
 };
 
 let pendingPythonTimer = null;
+let fetchSeq = 0;
+let fetchAbort = null;
 let sceneApp = null;
 let workspace = null;
 let lastSpectra = null;
@@ -115,7 +117,9 @@ function bucketTrace(rec, count) {
 /** The vertical range of a recorded trace: four of its larger standard deviations either side. */
 function traceSigma_nm(rec) {
   const tr = rec.trap;
-  return Math.max(Math.sqrt((KB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((KB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+  if (!tr || !tr.trapped || !(tr.Ox > 0) || !(tr.Oy > 0) || !(tr.m > 0)) return 1.0;
+  const sig = Math.max(Math.sqrt((KB * tr.TeffX) / (tr.m * tr.Ox * tr.Ox)), Math.sqrt((KB * tr.TeffY) / (tr.m * tr.Oy * tr.Oy))) * 1e9;
+  return Number.isFinite(sig) && sig > 0 ? sig : 1.0;
 }
 
 /** The time-trace plot of the recording in progress: it fills out the whole duration as it grows. */
@@ -243,34 +247,37 @@ function buildPanels(spectra, simDots) {
   ];
   const panels = {};
 
+  const twoSided = Boolean(sdeState.estimateOverlay && sdeState.one_sided === false);
+  const scaleArr = (arr) => (twoSided && arr ? arr.map(v => v * 0.5) : arr);
+  const simLbl = sdeState.estimateOverlay ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'simulated';
+
   const psdSeries = [
-    { ys: spectra.Sxx, label: 'Sxx', colorIndex: 0 },
-    { ys: spectra.Syy, label: 'Syy', colorIndex: 1 },
-    { ys: spectra.Szz, label: 'Szz', colorIndex: 3, dashed: true, lineWidth: 2.0 },
+    { ys: scaleArr(spectra.Sxx), label: 'Sxx', colorIndex: 0 },
+    { ys: scaleArr(spectra.Syy), label: 'Syy', colorIndex: 1 },
+    { ys: scaleArr(spectra.Szz), label: 'Szz', colorIndex: 3, dashed: true, lineWidth: 2.0 },
   ];
   if (state.showSimulated && simDots) {
-    const lbl = sdeState.estimateOverlay ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'simulated';
-    psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Sxx, label: `${lbl} Sxx`, key: 'sim Sxx', colorIndex: 0, dots: true });
-    psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Syy, label: `${lbl} Syy`, key: 'sim Syy', colorIndex: 1, dots: true });
+    psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Sxx, label: `${simLbl} Sxx`, key: 'sim Sxx', colorIndex: 0, dots: true });
+    psdSeries.push({ xs: simDots.f_kHz, ys: simDots.Syy, label: `${simLbl} Syy`, key: 'sim Syy', colorIndex: 1, dots: true });
   }
   panels.psd = {
-    title: 'MOTIONAL SPECTRA · Sxx, Syy, Szz (one-sided)',
+    title: `MOTIONAL SPECTRA · Sxx, Syy, Szz (${twoSided ? 'two-sided' : 'one-sided'})`,
     xLabel: 'ω / 2π (kHz)',
     yLabel: 'PSD (m²/Hz)',
     hoverUnit: 'kHz',
     logY: true,
     xs: spectra.f_kHz,
     refs,
-    floorValue: p.detection_floor,
+    floorValue: twoSided ? p.detection_floor * 0.5 : p.detection_floor,
     series: psdSeries,
   };
 
   const cSeries = [
-    { ys: spectra.Cxy, label: 'Cxy (co-spectrum)', colorIndex: 2 },
-    { ys: spectra.Qxy, label: 'Qxy (quadrature)', colorIndex: 4, dashed: true, lineWidth: 2.0 },
+    { ys: scaleArr(spectra.Cxy), label: 'Cxy (co-spectrum)', colorIndex: 2 },
+    { ys: scaleArr(spectra.Qxy), label: 'Qxy (quadrature)', colorIndex: 4, dashed: true, lineWidth: 2.0 },
   ];
   if (state.showSimulated && simDots) {
-    cSeries.push({ xs: simDots.f_kHz, ys: simDots.Cxy, label: 'simulated Cxy', key: 'sim Cxy', colorIndex: 2, dots: true });
+    cSeries.push({ xs: simDots.f_kHz, ys: simDots.Cxy, label: `${simLbl} Cxy`, key: 'sim Cxy', colorIndex: 2, dots: true });
   }
   panels.cross = {
     title: `DIRECTIONAL CROSS-SPECTRUM · ψ = ${p.psi_deg >= 0 ? '+' : ''}${p.psi_deg.toFixed(1)}°, β = ${p.beta.toFixed(2)}`,
@@ -380,6 +387,12 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-gth').textContent = tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`;
   document.getElementById('ro-coh').textContent = tel.coherence_xy.toFixed(3);
   document.getElementById('ro-zeq').textContent = tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped';
+  const btnRecord = document.getElementById('btn-record-trace');
+  if (btnRecord) {
+    const untrapped = tel.trapped === false;
+    btnRecord.disabled = Boolean(recording.rec) || untrapped;
+    btnRecord.title = untrapped ? 'Cannot record: particle is untrapped (blowout)' : 'Record a stochastic time trace';
+  }
 }
 
 function syncSlidersFromState() {
@@ -433,37 +446,53 @@ function syncTraceTimer() {
   }
 }
 
+function resolveSimDots(spectra) {
+  return sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
+}
+
+function clearStaleOverlays() {
+  state.pythonSimOverlay = null;
+  sdeState.estimateOverlay = null;
+}
+
 function recomputeAndRender() {
   // Always update instantaneously at 60 FPS with exact JS physics first
   let spectra = computeTweezerSpectraJS(state.params);
   if (trackFrequencyWindow(spectra.telemetry)) {
     spectra = computeTweezerSpectraJS(state.params);
-    if (sdeState.recordedTrace) recomputeRecordedEstimate();   // the estimate is cut to the window
+    if (sdeState.recordedTrace && sdeState.estimateOverlay) recomputeRecordedEstimate();   // the estimate is cut to the window
   }
   lastSpectra = spectra;
-  const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
+  const simDots = resolveSimDots(spectra);
 
   sceneApp.syncVisuals(state.params, spectra.telemetry);
   renderMonitor(spectra, simDots);
   updateTelemetryDOM(spectra.telemetry);
 
   // If connected to local Python levisim-web server and enabled, verify/refresh via Python API
+  clearTimeout(pendingPythonTimer);
+  if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
+  const mySeq = ++fetchSeq;
   if (state.backendAvailable && state.usePythonBackend) {
-    clearTimeout(pendingPythonTimer);
     pendingPythonTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      fetchAbort = controller;
       try {
         const res = await fetch('/api/tweezer/spectra', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state.params),
+          signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok || mySeq !== fetchSeq) return;
         const pySpectra = await res.json();
-        const pyDots = state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(pySpectra, 40, 2026) : null);
-        renderMonitor(pySpectra, pyDots);
+        if (mySeq !== fetchSeq) return;
+        lastSpectra = pySpectra;
+        const pyDots = resolveSimDots(pySpectra);
+        renderMonitor(pySpectra, pyDots, { skipSpectrogramPush: true });
         updateTelemetryDOM(pySpectra.telemetry);
       } catch (_) {
-        // Stay gracefully on JS engine if server disconnects
+        // Stay gracefully on JS engine if server disconnects or request was superseded
       }
     }, 80);
   }
@@ -496,7 +525,7 @@ function initUI() {
 
   sceneApp = new FreeSpaceTweezerScene(container, tooltip, {
     onDeltaParam: (key, delta) => {
-      state.pythonSimOverlay = null;
+      clearStaleOverlays();
       if (key === 'power_mW') state.params.power_mW = clamp(state.params.power_mW + delta, 50, 1500);
       if (key === 'wx0_um') state.params.wx0_um = clamp(state.params.wx0_um + delta, 0.55, 1.45);
       if (key === 'psi_deg') state.params.psi_deg = clamp(state.params.psi_deg + delta, -90, 90);
@@ -504,14 +533,14 @@ function initUI() {
       recomputeAndRender();
     },
     onDeltaLogPressure: (dLog) => {
-      state.pythonSimOverlay = null;
+      clearStaleOverlays();
       const lp = clamp(Math.log10(state.params.pressure_mbar) + dLog, -7, 0);
       state.params.pressure_mbar = Math.pow(10, lp);
       syncSlidersFromState();
       recomputeAndRender();
     },
     onDeltaFeedback: (dkHz) => {
-      state.pythonSimOverlay = null;
+      clearStaleOverlays();
       state.params.gamma_fbx_kHz = clamp(state.params.gamma_fbx_kHz + dkHz, 0, 15);
       state.params.gamma_fby_kHz = clamp(state.params.gamma_fby_kHz + dkHz * 1.15, 0, 15);
       syncSlidersFromState();
@@ -531,7 +560,7 @@ function initUI() {
   // Wire precision drawer sliders
   const bindSlider = (id, handler) => {
     document.getElementById(id).addEventListener('input', (ev) => {
-      state.pythonSimOverlay = null;
+      clearStaleOverlays();
       handler(parseFloat(ev.target.value));
       syncSlidersFromState();
       recomputeAndRender();
@@ -550,12 +579,12 @@ function initUI() {
   bindSlider('sl-floor', v => { state.params.detection_floor = Math.pow(10, v); });
 
   document.getElementById('chk-recoil').addEventListener('change', (ev) => {
-    state.pythonSimOverlay = null;
+    clearStaleOverlays();
     state.params.photon_recoil = ev.target.checked;
     recomputeAndRender();
   });
   document.getElementById('chk-malitson').addEventListener('change', (ev) => {
-    state.pythonSimOverlay = null;
+    clearStaleOverlays();
     state.params.use_malitson = ev.target.checked;
     recomputeAndRender();
   });
@@ -573,7 +602,7 @@ function initUI() {
     btn.textContent = preset.label;
     btn.addEventListener('click', () => {
       state.activePreset = key;
-      state.pythonSimOverlay = null;
+      clearStaleOverlays();
       state.params = { ...preset.params };
       presetBox.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
@@ -698,7 +727,8 @@ function initUI() {
   }
   const btnStop = document.getElementById('btn-stop-trace');
   const setRecordingButtons = (on) => {
-    if (btnRecord) btnRecord.disabled = on;
+    const untrapped = lastSpectra && lastSpectra.telemetry && lastSpectra.telemetry.trapped === false;
+    if (btnRecord) btnRecord.disabled = on || Boolean(untrapped);
     if (btnStop) {
       btnStop.disabled = !on;
       btnStop.classList.toggle('active', on);
@@ -746,6 +776,10 @@ function initUI() {
   if (btnRecord) {
     btnRecord.addEventListener('click', () => {
       if (recording.rec) return;
+      if (lastSpectra && lastSpectra.telemetry && lastSpectra.telemetry.trapped === false) {
+        if (recStatus) recStatus.textContent = 'Cannot record: particle is untrapped (blowout)';
+        return;
+      }
       const rec = createFreeSpaceTraceRecorder(state.params, {
         duration_s: sdeState.duration_s,
         fs_Hz: sdeState.fs_Hz,

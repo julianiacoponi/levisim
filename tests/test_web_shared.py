@@ -597,3 +597,400 @@ def test_every_preset_shows_the_regime_of_its_label(lab):
     assert set(telemetry) == set(PRESET_REGIMES[lab]), 'a preset was added or removed: state its regime here'
     wrong = [key for key, holds in PRESET_REGIMES[lab].items() if not holds(telemetry[key])]
     assert not wrong, {key: telemetry[key] for key in wrong}
+
+
+def test_monitor_screen_text_scale_spectrogram_hover_legend_and_log_guards(tmp_path):
+    """Regression coverage for B-01, B-08, B-09, B-10, B-11, B-14, B-17 in monitor_screen.js."""
+    if NODE is None:
+        pytest.skip('node is not installed')
+    for name in ('monitor_screen.js', 'plot_axes.js', 'rich_text.js', 'levibots_brand.js', 'cables.js'):
+        shutil.copy(STATIC_DIR / 'shared' / name, tmp_path / name)
+    (tmp_path / 'three_stub.js').write_text("""
+export class Vector3 {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; this.isVector3 = true; }
+  copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  clone() { return new Vector3(this.x, this.y, this.z); }
+  normalize() { return this; }
+  addScaledVector() { return this; }
+}
+export class Quaternion { setFromUnitVectors() { return this; } }
+export class Color { constructor() {} setHex() {} }
+export class Group { constructor() { this.position = new Vector3(); this.rotation = { x: 0, y: 0, z: 0 }; this.quaternion = new Quaternion(); this.userData = {}; } add() {} }
+export class Object3D extends Group {}
+export class Mesh extends Group { constructor() { super(); this.userData = {}; } }
+export class MeshStandardMaterial { constructor() { this.color = new Color(); } }
+export class MeshBasicMaterial { constructor() { this.color = new Color(); } }
+export class PlaneGeometry {}
+export class CylinderGeometry {}
+export class SphereGeometry {}
+export class CanvasTexture { constructor() { this.needsUpdate = false; } }
+export class RoundedBoxGeometry {}
+export class Curve {}
+export const SRGBColorSpace = 'srgb';
+export const FrontSide = 0;
+""", encoding='utf-8')
+    for fname in ('monitor_screen.js', 'cables.js'):
+        p = tmp_path / fname
+        txt = p.read_text(encoding='utf-8')
+        txt = txt.replace("'three'", "'./three_stub.js'")
+        txt = txt.replace("'three/addons/geometries/RoundedBoxGeometry.js'", "'./three_stub.js'")
+        p.write_text(txt, encoding='utf-8')
+    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
+    (tmp_path / 'check_monitor.js').write_text("""
+import { SpectrumMonitor } from './monitor_screen.js';
+
+function makeCtx() {
+  const texts = [];
+  const arcs = [];
+  const lines = [];
+  const state = {
+    fillStyle: '#000', strokeStyle: '#000', lineWidth: 1, font: '14px sans-serif',
+    textAlign: 'left', textBaseline: 'alphabetic', globalAlpha: 1,
+  };
+  let curMove = null;
+  const ctx = new Proxy(state, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (prop === 'measureText') return (s) => ({ width: 8 * String(s).length });
+      if (prop === 'fillText') return (t, x, y) => texts.push({ text: String(t), x, y, fill: target.fillStyle, align: target.textAlign });
+      if (prop === 'arc') return (x, y, r) => arcs.push({ x, y, r, fill: target.fillStyle });
+      if (prop === 'moveTo') return (x, y) => { curMove = { x, y }; };
+      if (prop === 'lineTo') return (x, y) => { if (curMove) lines.push({ x0: curMove.x, y0: curMove.y, x1: x, y1: y, stroke: target.strokeStyle }); curMove = { x, y }; };
+      if (prop === 'createLinearGradient' || prop === 'createRadialGradient') return () => ({ addColorStop() {} });
+      return () => {};
+    },
+    set(target, prop, v) { target[prop] = v; return true; },
+  });
+  return { ctx, texts, arcs, lines };
+}
+
+function makeCanvas(w, h) {
+  const rec = makeCtx();
+  return { width: w, height: h, clientWidth: w, clientHeight: h, getContext: () => rec.ctx, _rec: rec };
+}
+
+globalThis.document = { createElement: () => makeCanvas(1024, 640) };
+const mats = { anodizedRing: {}, stainless: {}, anodized: {} };
+const mon = new SpectrumMonitor(mats);
+
+// B-01: _fitText returns '' when maxWidth <= 0, and 2-panel pop-out draws at textScale 2.0
+const fitZero = mon._fitText(makeCtx().ctx, 'LONG TITLE', 0);
+const fitNeg = mon._fitText(makeCtx().ctx, 'LONG TITLE', -20);
+const popCanvas = makeCanvas(500, 334);
+const twoPanelPayload = {
+  title: 'TEST', statusText: 'OK', statusColor: '#fbbf24', footer: 'f',
+  panels: [
+    { title: 'PANEL_A', xs: [0, 1, 2], logY: false, series: [{ ys: [1, 2, 3], label: 's1', colorIndex: 0 }] },
+    { title: 'PANEL_B', xs: [0, 1, 2], logY: false, series: [{ ys: [3, 2, 1], label: 's2', colorIndex: 1 }] },
+  ],
+};
+mon.drawTo(popCanvas, twoPanelPayload, null, { textScale: 2.0, cssWidth: 500, cssHeight: 334 });
+const drawnTitlesAt2x = popCanvas._rec.texts.map(t => t.text).filter(t => t.includes('PANEL_'));
+
+// B-08: _colormapRGB(NaN) -> dark bg; unnormalized slices; x-range reset; first visible series
+const nanColor = mon._colormapRGB(NaN);
+mon.setSpectrogram(true);
+const specBase = (amp, xHi, hidden0 = false) => ({
+  title: 'SPEC', spectrogramResetKey: 'same',
+  panels: [
+    {
+      title: 'P', xLabel: 'f (kHz)', logY: true, xs: [0, xHi / 2, xHi],
+      series: [
+        { ys: [amp, amp * 10, amp], label: 'S0', hidden: hidden0 },
+        { ys: [amp * 1e-4, amp * 1e-3, amp * 1e-4], label: 'S1', hidden: false },
+      ],
+    },
+    { kind: 'spectrogram' },
+  ],
+});
+mon.render(specBase(1e-10, 100));
+mon.render(specBase(1e-14, 100));
+const slice0Max = Math.max(...mon.spectrogramHistory[0]);
+const slice1Max = Math.max(...mon.spectrogramHistory[1]);
+const histCountSameX = mon.spectrogramHistory.length;
+// Changing xHi resets history even with identical spectrogramResetKey
+mon.render(specBase(1e-14, 200));
+const histCountAfterXChange = mon.spectrogramHistory.length;
+// Hidden series[0] is skipped in favor of visible series[1]
+mon.render(specBase(1e-10, 200, true));
+const visibleTitle = mon.spectrogramRange.title;
+// Degenerate xHi === xLo is ignored
+const beforeDeg = mon.spectrogramHistory.length;
+mon.render(specBase(1e-10, 0));
+const afterDeg = mon.spectrogramHistory.length;
+
+// B-09: hover.y scales by logicalH / cssH when canvas aspect differs from CSS box
+const squishCanvas = makeCanvas(400, 300);
+squishCanvas.clientWidth = 100;
+squishCanvas.clientHeight = 300;
+mon.drawTo(squishCanvas, twoPanelPayload, { x: 50, y: 80 }, { textScale: 1, cssWidth: 100, cssHeight: 300 });
+const squishHoverTexts = squishCanvas._rec.texts.map(t => t.text).filter(t => t.startsWith('s1:') || t.startsWith('s2:'));
+
+// B-10: hover out-of-domain does not fabricate curve values; scatter-only panel shows nearest point
+const oodCanvas = makeCanvas(800, 500);
+const oodPayload = {
+  title: 'OOD', panels: [{
+    title: 'POT', xs: [-1, 0, 1], hoverUnit: 'μm', logY: false,
+    series: [
+      { ys: [10, 0, 10], label: 'short_curve' },
+      { xs: [-3, 0, 3], ys: [20, 0, 20], label: 'long_curve' },
+    ],
+  }],
+};
+// Hover near x = 2.5 (inside [-3, 3] but outside [-1, 1])
+mon.drawTo(oodCanvas, oodPayload, { x: 700, y: 250 }, { textScale: 1, cssWidth: 800, cssHeight: 500 });
+const oodHover = oodCanvas._rec.texts.map(t => t.text).filter(t => t.includes('curve:'));
+
+const eigCanvas = makeCanvas(800, 500);
+const eigPayload = {
+  title: 'EIG', panels: [{
+    title: 'EIGEN', logY: false, xMin: -10, xMax: 10,
+    series: [{ xs: [0], ys: [100], label: 'damped', dots: true }],
+  }],
+};
+// Point (0, 100) is near center of plot
+mon.drawTo(eigCanvas, eigPayload, { x: 430, y: 250 }, { textScale: 1, cssWidth: 800, cssHeight: 500 });
+const eigHover = eigCanvas._rec.texts.map(t => t.text).filter(t => t.startsWith('damped:'));
+
+// B-11: multi-row legend '+ N more' never overflows x0 + w (4-panel 8-bead comb layout)
+const legCanvas = makeCanvas(600, 420);
+const manySeries = Array.from({ length: 16 }, (_, i) => ({ ys: [1, 2], label: `S_x${i + 1}x${i + 1}`, colorIndex: i }));
+const combPanel = { title: 'M', xs: [0, 1], logY: false, series: manySeries };
+mon.drawTo(legCanvas, { title: 'COMB', panels: [combPanel, combPanel, combPanel, combPanel] }, null, { textScale: 1, cssWidth: 600, cssHeight: 420 });
+const moreItem = legCanvas._rec.texts.find(t => t.text.includes('more'));
+const moreRightEdge = moreItem ? moreItem.x + 8 * moreItem.text.length : 0;
+
+// B-14: Light xmgrace status color remapping + colorLight support
+mon.setTheme('xmgrace');
+const lightCanvas = makeCanvas(800, 500);
+mon.drawTo(lightCanvas, {
+  title: 'LIGHT', statusText: 'PYTHON', statusColor: '#fbbf24',
+  panels: [{ title: 'P', xs: [0, 1], logY: false, series: [{ ys: [1, 2], label: 'A', color: '#94a3b8', colorLight: '#475569' }] }],
+});
+const lightStatusFill = lightCanvas._rec.texts.find(t => t.text === 'PYTHON')?.fill;
+const lightLegendFill = lightCanvas._rec.texts.find(t => t.text.includes('A'))?.fill;
+
+// B-17: log-Y skips non-positive scatter dots and non-positive floorValue
+const logCanvas = makeCanvas(800, 500);
+mon.drawTo(logCanvas, {
+  title: 'LOG', panels: [{
+    title: 'L', xs: [0, 1, 2], logY: true, floorValue: 0,
+    series: [
+      { ys: [1e-10, 1e-8, 1e-10], label: 'line' },
+      { xs: [0, 1, 2], ys: [-5, 0, 1e-9], label: 'dots', dots: true },
+    ],
+  }],
+});
+// 1 arc for positive dot (status pill not present -> 0 status arcs)
+const logDotCount = logCanvas._rec.arcs.length;
+
+console.log(JSON.stringify({
+  fitZero, fitNeg, drawnTitlesAt2x, nanColor,
+  sliceDiff: slice0Max - slice1Max, histCountSameX, histCountAfterXChange, visibleTitle,
+  degIgnored: beforeDeg === afterDeg,
+  squishHoverTexts, oodHover, eigHover,
+  moreFound: Boolean(moreItem), moreRightEdge,
+  lightStatusFill, lightLegendFill, logDotCount,
+}));
+""", encoding='utf-8')
+    out = json.loads(run_node('check_monitor.js', cwd=tmp_path).stdout)
+    assert out['fitZero'] == '' and out['fitNeg'] == ''
+    assert len(out['drawnTitlesAt2x']) == 2
+    assert out['nanColor'] == [8, 12, 36]
+    assert out['sliceDiff'] == pytest.approx(4.0, abs=0.1)
+    assert out['histCountSameX'] == 2 and out['histCountAfterXChange'] == 1
+    assert out['visibleTitle'] == 'S1'
+    assert out['degIgnored'] is True
+    assert any(t.startswith('s1:') for t in out['squishHoverTexts'])
+    assert any(t.startswith('long_curve:') for t in out['oodHover'])
+    assert not any(t.startswith('short_curve:') for t in out['oodHover'])
+    assert len(out['eigHover']) == 1
+    assert out['moreFound'] is True and out['moreRightEdge'] <= 820
+    assert out['lightStatusFill'] == '#b45309'
+    assert out['lightLegendFill'] == '#475569'
+    assert out['logDotCount'] == 1
+
+
+def test_plot_workspace_popout_cleanup_spectrogram_rename_and_ghost_keys():
+    """Regression coverage for B-05, B-07, B-15, B-18, B-21 in plot_workspace.js."""
+    ws_js = json.dumps(str(STATIC_DIR / 'shared' / 'plot_workspace.js'))
+    out = node_json(f"""
+    const noop = () => {{}};
+    const docListeners = new Set();
+    function makeNode(tag = 'div') {{
+      const kids = [];
+      return {{
+        tagName: tag.toUpperCase(), className: '', style: {{}}, dataset: {{}}, hidden: false, disabled: false,
+        textContent: '', value: '', title: '', children: kids, childNodes: kids,
+        clientWidth: 600, clientHeight: 400, offsetWidth: 600,
+        classList: {{ toggle: noop, contains: () => false, add: noop, remove: noop }},
+        setAttribute: noop, addEventListener: noop, remove: noop, contains: () => false,
+        append(...items) {{ kids.push(...items); }},
+        appendChild(it) {{ kids.push(it); return it; }},
+        querySelector: () => null, querySelectorAll: () => [],
+        getBoundingClientRect: () => ({{ left: 0, top: 0, width: 600, height: 400 }}),
+      }};
+    }}
+    globalThis.document = {{
+      getElementById: () => null,
+      addEventListener: (ev, fn) => {{ if (ev === 'pointerdown') docListeners.add(fn); }},
+      removeEventListener: (ev, fn) => {{ if (ev === 'pointerdown') docListeners.delete(fn); }},
+      createElement: (tag) => makeNode(tag),
+      body: makeNode('body'),
+      activeElement: null,
+    }};
+    globalThis.window = {{ addEventListener: noop, innerWidth: 1440, innerHeight: 900, devicePixelRatio: 1 }};
+    const {{ PlotWorkspace }} = await import({ws_js});
+    const store = {{}};
+    const storage = {{ getItem: k => (k in store ? store[k] : null), setItem: (k, v) => {{ store[k] = v; }} }};
+    let specResets = 0;
+    const monitor = {{
+      themeKey: 'rf', powerOn: true,
+      setTheme(k) {{ this.themeKey = k; }},
+      render: noop, drawTo: noop,
+      resetSpectrogram() {{ specResets += 1; }},
+    }};
+    const catalog = ['a', 'b', 'c'].map(id => ({{ id, label: id.toUpperCase() }}));
+    const ws = new PlotWorkspace({{
+      labKey: 'r2test', monitor, catalog,
+      defaultTabs: [{{ panels: ['a'] }}, {{ panels: ['b'] }}],
+      storage, plotsButton: null, popoutButton: null, spectrogramButton: null,
+    }});
+    ws.render({{ title: 't' }}, {{
+      a: {{ title: 'A', xs: [0, 1], series: [{{ ys: [1, 2], label: 'S' }}] }},
+      b: {{ title: 'B', xs: [0, 1], series: [{{ ys: [1, 2], label: 'S' }}] }},
+    }});
+
+    // B-05: open & close pop-out window leaks 0 document pointerdown listeners
+    const beforeListeners = docListeners.size;
+    const win = ws.openWindow(ws.state.tabs[0].id, {{ settings: true }});
+    const duringListeners = docListeners.size;
+    // B-18: renameTab does not wipe win.settings DOM
+    const sentinel = {{ tag: 'sentinel' }};
+    win.settings.childNodes.push(sentinel);
+    ws.renameTab(ws.state.tabs[0].id, 'Custom');
+    const settingsPreserved = win.settings.childNodes.includes(sentinel);
+    // B-15: setTheme updates open window signature
+    const sigBeforeTheme = win.signature;
+    monitor.setTheme('xmgrace');
+    const sigAfterTheme = win.signature;
+    ws._closeWindow(win.id);
+    const afterListeners = docListeners.size;
+
+    // B-07: addTab with activate:false and toggleSpectrogram on non-active tab do not reset spectrogram
+    const resetsBefore = specResets;
+    const tab3 = ws.addTab(['c'], '', {{ activate: false }});
+    const activeUnchanged = ws.state.active === ws.state.tabs[0].id;
+    const nonActiveToggle = ws.toggleSpectrogram(ws.state.tabs[1].id);
+    const resetsAfter = specResets;
+
+    // B-21: __ghost__ hidden keys are stripped on _save and removable via clearHiddenKeys
+    ws.toggleSeries('a', '__ghost__A::S');
+    ws.toggleSeries('a', 'S');
+    const saved = JSON.parse(store['levisim_web_plots_v1_r2test']);
+    const savedHiddenA = saved.tabs[0].hidden.a || [];
+    ws.clearHiddenKeys(k => k.startsWith('__ghost__A::'));
+    const memHiddenA = ws.state.tabs[0].hidden.a || [];
+
+    console.log(JSON.stringify({{
+      beforeListeners, duringListeners, afterListeners,
+      settingsPreserved, themeChangedSig: sigBeforeTheme !== sigAfterTheme,
+      activeUnchanged, nonActiveToggle, resetsDelta: resetsAfter - resetsBefore,
+      savedHiddenA, memHiddenA,
+    }}));
+    """)
+    assert out['beforeListeners'] == 0 and out['duringListeners'] == 1 and out['afterListeners'] == 0
+    assert out['settingsPreserved'] is True
+    assert out['themeChangedSig'] is True
+    assert out['activeUnchanged'] is True and out['nonActiveToggle'] is False and out['resetsDelta'] == 0
+    assert out['savedHiddenA'] == ['S'] and out['memHiddenA'] == ['S']
+
+
+def test_compare_unit_conversion_and_light_palette():
+    """Regression coverage for B-04, B-14, B-21 in ux/compare.js."""
+    cmp_js = json.dumps(str(UX_DIR / 'compare.js'))
+    out = node_json(f"""
+    const noop = () => {{}};
+    function makeNode(tag = 'div') {{
+      const listeners = {{}};
+      return {{
+        tagName: tag.toUpperCase(), className: '', style: {{}}, dataset: {{}}, hidden: false, disabled: false,
+        textContent: '', firstChild: null,
+        classList: {{ toggle: noop, contains: () => false, add: noop, remove: noop }},
+        setAttribute: noop, remove: noop,
+        addEventListener(ev, fn) {{ (listeners[ev] = listeners[ev] || []).push(fn); }},
+        click() {{ (listeners.click || []).forEach(fn => fn()); }},
+        append: noop, appendChild: noop,
+      }};
+    }}
+    globalThis.document = {{
+      createElement: (t) => makeNode(t),
+      getElementById: () => null,
+      querySelector: () => null,
+      body: makeNode('body'),
+    }};
+    globalThis.window = {{ addEventListener: noop, dispatchEvent: noop }};
+    const {{ attach }} = await import({cmp_js});
+    let currentTransform = null;
+    const cleared = [];
+    const lab = {{
+      workspace: {{
+        rawPanels: {{
+          potential: {{ xLabel: 'Vertical position y (μm)', yLabel: 'U(y) / k_B (K)', hoverUnit: 'μm', logY: false, xs: [-75, 0, 75], series: [{{ label: 'U', ys: [10, 0, 10] }}] }},
+          psd: {{ xLabel: 'ω / 2π (Hz)', yLabel: 'PSD', hoverUnit: 'Hz', logY: true, xs: [1, 2], series: [{{ label: 'Sxx', ys: [1e-10, 1e-9] }}] }},
+        }},
+        setPanelTransform(fn) {{ currentTransform = fn; }},
+        clearHiddenKeys(pred) {{ cleared.push(pred('__ghost__A::U')); }},
+        onRender: () => noop,
+      }},
+      compute: () => ({{ telemetry: {{}} }}),
+      state: {{ params: {{}} }},
+    }};
+    const ui = attach(lab);
+    ui.pin();
+    const outPanels = currentTransform({{
+      potential: {{ xLabel: 'Vertical position y (mm)', yLabel: 'U(y) / k_B (K)', hoverUnit: 'mm', logY: false, xs: [-1, 0, 1], series: [{{ label: 'U', ys: [5, 0, 5] }}] }},
+      psd: {{ xLabel: 'ω / 2π (Hz)', yLabel: 'DIFFERENT_Y', hoverUnit: 'Hz', logY: true, xs: [1, 2], series: [{{ label: 'Sxx', ys: [1, 2] }}] }},
+    }});
+    const ghostPot = outPanels.potential.series.find(s => s.ghost);
+    const ghostPsd = outPanels.psd.series.find(s => s.ghost);
+    console.log(JSON.stringify({{
+      xs: ghostPot.xs, key: ghostPot.key, colorLight: ghostPot.colorLight,
+      skippedIncompatibleY: !ghostPsd,
+    }}));
+    """)
+    assert out['xs'] == pytest.approx([-0.075, 0.0, 0.075], rel=1e-12)
+    assert out['key'] == '__ghost__A::U'
+    assert out['colorLight'] == '#475569'
+    assert out['skippedIncompatibleY'] is True
+
+
+def test_lab_apps_fetch_race_guards_labels_and_schematic_zindex():
+    """Regression coverage for B-06, B-12, B-13, B-19, B-20 across lab app.js & lab_common.js."""
+    for lab in LABS:
+        src = _read(lab, 'app.js')
+        assert 'AbortController' in src and 'fetchSeq' in src, f'{lab}/app.js missing B-06 fetch race guard'
+        assert 'skipSpectrogramPush: true' in src, f'{lab}/app.js missing skipSpectrogramPush on Python callback'
+
+    # B-12: Two-Tone footer guards unstable sentinels and does not clamp ratio to 0.94
+    tt = _read('two_tone_entanglement', 'app.js')
+    assert "tel.stable ? tel.nu_tilde.toFixed(3) : '∞'" in tt
+    assert "tel.stable ? tel.duan_ratio.toFixed(2) : '∞'" in tt
+    assert 'Math.min(0.94, p.ratio)' not in tt
+    assert 'G_+/G_− ≥ 1: unstable' in tt
+
+    # B-13: Magnetic Trap potential title avoids double negative and handles unlevitated state
+    mag = _read('magnetic_trap', 'app.js')
+    assert 'Math.abs(tel.y_eq_um)' in mag
+    assert 'no levitated equilibrium in gap' in mag
+
+    # B-19: Schematic pop-out raises z-index on open and pointerdown
+    common = _read('shared', 'lab_common.js')
+    assert 'raiseWindow(schemOverlay)' in common
+
+    # B-20: Dark Focus panels all specify hoverUnit and handle untrapped kurtosis title
+    df = _read('dark_focus_tweezer', 'app.js')
+    assert df.count("hoverUnit: 'Hz'") >= 1 and df.count("hoverUnit: 'μm'") >= 3
+    assert 'unconfined' in df
+

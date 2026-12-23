@@ -106,6 +106,8 @@ const state = {
 let sceneApp = null;
 let workspace = null;
 let pendingPythonTimer = null;
+let fetchSeq = 0;
+let fetchAbort = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -145,7 +147,9 @@ function buildPanels(spectra) {
     const ys = pot.y_mm.map(v => v * k);
     const unit = useUm ? 'μm' : 'mm';
     panels.potential = {
-      title: `POTENTIAL U(y) / k_B · equilibrium ${tel.y_eq_um.toFixed(1)} μm below the field zero`,
+      title: tel.is_levitated
+        ? `POTENTIAL U(y) / k_B · equilibrium ${Math.abs(tel.y_eq_um).toFixed(1)} μm ${tel.y_eq_um <= 0 ? 'below' : 'above'} the field zero`
+        : 'POTENTIAL U(y) / k_B · no levitated equilibrium in gap',
       xLabel: `Vertical position y (${unit})`,
       yLabel: 'U(y) / k_B (K)',
       hoverUnit: unit,
@@ -237,16 +241,22 @@ function recomputeAndRender() {
   renderMonitor(spectra);
   updateTelemetryDOM(spectra.telemetry);
 
+  clearTimeout(pendingPythonTimer);
+  if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
+  const mySeq = ++fetchSeq;
   if (state.backendAvailable) {
-    clearTimeout(pendingPythonTimer);
     pendingPythonTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      fetchAbort = controller;
       try {
         const res = await fetch('/api/magnetic/spectra', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state.params),
+          signal: controller.signal,
         });
-        if (!res.ok) return;
+        if (!res.ok || mySeq !== fetchSeq) return;
         const py = await res.json();
+        if (mySeq !== fetchSeq) return;
         renderMonitor(py, { skipSpectrogramPush: true });
         updateTelemetryDOM(py.telemetry);
       } catch (_) {}

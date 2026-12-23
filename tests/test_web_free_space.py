@@ -439,6 +439,26 @@ def test_web_server_exports_mime_and_no_nan_json():
     assert src_text.count('allow_nan=False') >= 2
 
 
+def test_free_space_app_ui_guards_periodogram_and_two_sided_scaling():
+    """Regression coverage for A-02 UI guard, B-02, B-03, and B-20 in free_space_tweezer/app.js."""
+    src = (STATIC_DIR / 'free_space_tweezer' / 'app.js').read_text(encoding='utf-8')
+    # A-02 UI: disables record button when untrapped and guards traceSigma_nm
+    assert 'Cannot record: particle is untrapped (blowout)' in src
+    assert '!(tr.Ox > 0) || !(tr.Oy > 0)' in src
+    # B-02: preserves sdeState.estimateOverlay across Python responses, updates lastSpectra, clears stale overlays
+    assert 'function resolveSimDots(' in src
+    assert 'lastSpectra = pySpectra;' in src
+    assert 'function clearStaleOverlays(' in src
+    assert 'sdeState.estimateOverlay = null;' in src
+    # B-03: scales theory curves & floor by 0.5 and switches title to (two-sided) when one_sided === false
+    assert 'sdeState.one_sided === false' in src
+    assert "twoSided ? 'two-sided' : 'one-sided'" in src
+    assert 'twoSided ? p.detection_floor * 0.5 : p.detection_floor' in src
+    # B-20: cross panel reuses dynamic simLbl instead of hardcoded 'simulated Cxy'
+    assert "'simulated Cxy'" not in src
+    assert '`${simLbl} Cxy`' in src
+
+
 def test_tweezer_blowout_no_crash_recoil_diffusion_and_step_rounding():
     """Blowout returns trapped=False without HTTP 400 or JS hang; photon_recoil adds Tweezer.noise; step matches banker's round."""
     if NODE is None:

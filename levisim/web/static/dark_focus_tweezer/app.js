@@ -79,6 +79,8 @@ const state = {
 let sceneApp = null;
 let workspace = null;
 let pendingPythonTimer = null;
+let fetchSeq = 0;
+let fetchAbort = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -96,6 +98,7 @@ function buildPanels(res) {
       title: `OVERDAMPED POSITION PSD · f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz  (Almeida 2023: 13.4 ± 0.7 Hz)`,
       xLabel: 'Frequency f (Hz)',
       yLabel: 'S(f) (m²/Hz)',
+      hoverUnit: 'Hz',
       logY: true,
       xs: res.f_Hz,
       refs: psdRefs,
@@ -109,6 +112,7 @@ function buildPanels(res) {
       title: `OPTICAL BOTTLE POTENTIAL V(r) / k_B T · barrier = ${tel.trap_depth_kT.toFixed(1)} k_B T`,
       xLabel: 'Displacement x (radial) or z (axial) (μm)',
       yLabel: 'V / k_B T',
+      hoverUnit: 'μm',
       logY: false,
       zeroLine: true,
       xs: res.x_um,
@@ -119,9 +123,12 @@ function buildPanels(res) {
       ],
     },
     pdf: {
-      title: `NON-GAUSSIAN EQUILIBRIUM PDF P(x) · excess kurtosis κ = ${tel.kurtosis_x.toFixed(2)} (quartic ≈ −0.81)`,
+      title: tel.trapped
+        ? `NON-GAUSSIAN EQUILIBRIUM PDF P(x) · excess kurtosis κ = ${tel.kurtosis_x.toFixed(2)} (quartic ≈ −0.81)`
+        : 'NON-GAUSSIAN EQUILIBRIUM PDF P(x) · κ = — (unconfined)',
       xLabel: 'Radial position x (μm)',
       yLabel: 'P(x) (μm⁻¹)',
+      hoverUnit: 'μm',
       logY: false,
       yMin: 0,
       xs: res.x_um,
@@ -134,6 +141,7 @@ function buildPanels(res) {
       title: `BOTTLE BEAM INTENSITY I / I₀ · W = ${tel.bottle_width_um.toFixed(2)} μm, H = ${tel.bottle_height_um.toFixed(2)} μm`,
       xLabel: 'Coordinate x or z (μm)',
       yLabel: 'Normalized I / I₀',
+      hoverUnit: 'μm',
       logY: false,
       yMin: 0,
       xs: res.x_um,
@@ -217,17 +225,23 @@ function recomputeAndRender() {
   renderMonitor(res);
   updateTelemetryDOM(res.telemetry);
 
+  clearTimeout(pendingPythonTimer);
+  if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
+  const mySeq = ++fetchSeq;
   if (state.backendAvailable) {
-    clearTimeout(pendingPythonTimer);
     pendingPythonTimer = setTimeout(async () => {
+      const controller = new AbortController();
+      fetchAbort = controller;
       try {
         const resp = await fetch('/api/dark_focus/state', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(state.params),
+          signal: controller.signal,
         });
-        if (!resp.ok) return;
+        if (!resp.ok || mySeq !== fetchSeq) return;
         const py = await resp.json();
+        if (mySeq !== fetchSeq) return;
         renderMonitor(py, { skipSpectrogramPush: true });
         updateTelemetryDOM(py.telemetry);
       } catch (_) {}
