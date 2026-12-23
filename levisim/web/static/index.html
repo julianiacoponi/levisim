@@ -954,7 +954,8 @@
   (() => {
     const el = document.querySelector('h1 .spectrum');
     if (!el || !window.matchMedia) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !window.matchMedia('(hover: hover)').matches) return;
+    // a visitor who asks for less motion gets a gentler swelling: it only ever answers their own pointer
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
     const STOPS = [[0, 244, 63, 94], [0.3, 245, 158, 11], [0.55, 16, 185, 129], [0.75, 56, 189, 248], [1, 168, 85, 247]];
     const colour = (t) => {
       const i = Math.max(1, STOPS.findIndex(s => s[0] >= t)), a = STOPS[i - 1], b = STOPS[i], f = (t - a[0]) / (b[0] - a[0]);
@@ -985,7 +986,7 @@
     el.append(plain, show);
     el.classList.add('dock');
 
-    const GROW = 0.75;    // the letter under the pointer is this much larger
+    const grow = () => (calm.matches ? 0.4 : 0.75);   // the letter under the pointer is this much larger
     const REACH = 3.2;    // how far the swelling reaches, in font sizes
     let lines = [], reach = 1, amount = 0, target = 0, raf = 0, before = 0;
     const pointer = { x: 0, y: 0 };
@@ -1015,7 +1016,7 @@
     const draw = () => {
       for (const line of lines) {
         const away = Math.max(0, Math.abs(pointer.y - line[0].y) - reach * 0.3) / reach;
-        const a = GROW * amount * Math.max(0, 1 - away);
+        const a = grow() * amount * Math.max(0, 1 - away);
         const first = line[0], last = line[line.length - 1];
         let lo = first.x - reach, hi = last.x + last.w + reach;
         for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (mapped(line, mid, a) < pointer.x) lo = mid; else hi = mid; }
