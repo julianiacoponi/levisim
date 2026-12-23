@@ -46,7 +46,7 @@ __all__ = [
 ]
 
 STATIC_DIR = Path(__file__).resolve().parent / 'static'
-THREE_CDN_PREFIX = 'https://cdn.jsdelivr.net/npm/three@0.187.0/'
+THREE_CDN_PREFIX = 'https://cdn.jsdelivr.net/npm/three@0.188.0/'
 
 # Explicit MIME types so ES modules load reliably across platforms
 MIME_OVERRIDES = {

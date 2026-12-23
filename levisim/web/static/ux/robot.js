@@ -21,6 +21,7 @@ export function speakersHTML(html) {
 import { LEVIBOTS_LOGO_URLS, drawBotEmblem } from '../shared/levibots_brand.js';
 import { ROBOT_GUIDES } from './robot_script.js';
 import { clickPreset, dockPanel, el, flyTo, onUpdate, setControl, telemetry } from './core.js';
+import { makeDraggable } from '../shared/float_window.js';
 
 /* ---------------------------------------------------------------------------------------------
  * Where the robot may stand: on the table top, clear of every object on it (beams included), in
@@ -746,20 +747,43 @@ export function attach(lab) {
   // a typical bubble's height (px), from which its fixed bottom edge is set beside the robot's head
   const BUBBLE_REF_H = 190;
   let pointerOnBubble = false;
+  // A bubble the visitor has dragged stays where they put it, from step to step, instead of
+  // following the robot; a double click on its title bar hands it back to the robot.
+  const dragBubble = {
+    raise: false,
+    onStart: () => { state.pinned = {}; bubble.dataset.tail = 'none'; },
+    onEnd: () => {
+      const r = bubble.getBoundingClientRect();
+      state.pinned = { left: r.left, bottom: r.bottom };
+    },
+    onReset: () => { state.pinned = null; state.bubblePlace = null; placeBubble(); },
+  };
+  for (const handle of [who, title]) makeDraggable(bubble, handle, dragBubble);
   function placeBubble() {
     if (!state.open || !state.robot) return;
+    if (state.pinned) {
+      if (state.pinned.bottom === undefined) return;   // being dragged
+      // its bottom edge is what stays put, so that its buttons do not move as its text changes
+      const w = bubble.offsetWidth, h = bubble.offsetHeight;
+      const left = Math.max(80 - w, Math.min(window.innerWidth - 80, state.pinned.left));
+      const top = Math.max(0, Math.min(window.innerHeight - 38, state.pinned.bottom - h));
+      bubble.style.left = `${Math.round(left)}px`;
+      bubble.style.top = `${Math.round(top)}px`;
+      bubble.dataset.tail = 'none';
+      return;
+    }
     const rect = screenRect();
     if (!rect) return;
     let minLeft = rect.left + 8;
     const dockEl = document.getElementById('ux-dock');
-    if (dockEl && !dockEl.classList.contains('minimised')) {
+    if (dockEl && !dockEl.classList.contains('minimised') && dockEl.querySelector('.ux-tools, .ux-panel:not(.ux-off)')) {
       const d = dockEl.getBoundingClientRect();
       if (d.right > minLeft && d.width < rect.width * 0.6) minLeft = d.right + 10;
     }
     let maxRight = Math.min(rect.right, window.innerWidth) - 8;
     // and left of the controls drawer, when it is open
     const drawerEl = document.getElementById('drawer') || document.getElementById('controls-drawer');
-    if (drawerEl && !drawerEl.classList.contains('collapsed') && !drawerEl.classList.contains('minimised')) {
+    if (drawerEl && !drawerEl.classList.contains('collapsed') && !drawerEl.classList.contains('minimised') && !drawerEl.classList.contains('moved')) {
       const d = drawerEl.getBoundingClientRect();
       if (d.width > 0 && d.left < maxRight && d.width < rect.width * 0.6) maxRight = d.left - 10;
     }

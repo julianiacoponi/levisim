@@ -2,6 +2,7 @@
 // of commands collected from the page itself: presets, views, plot tabs, sliders, selects, switches.
 // Typing words filters; a number after the words of a slider sets it ("pressure 1e-6").
 import { controlLabel, controlRange, dockPanel, el, fmt, setControl } from './core.js';
+import { makeDraggable } from '../shared/float_window.js';
 
 const NUMBER = /^[-+−]?(\d+\.?\d*|\.\d+)(e[-+−]?\d+)?$/i;
 
@@ -81,6 +82,9 @@ export function attach(lab) {
   box.append(input, listEl, foot);
   veil.appendChild(box);
   document.body.appendChild(veil);
+  // it has no title bar: the line at its foot is the part to drag it by
+  makeDraggable(box, foot, { raise: false, keepSize: 'width', keepInView: true, onStart: () => { box.style.transform = 'none'; }, onReset: () => { box.style.transform = ''; } });
+  foot.addEventListener('mousedown', (ev) => ev.preventDefault());   // the text box keeps the focus, and with it Esc and Enter
 
   const view = { commands: [], shown: [], selected: 0, value: NaN };
 

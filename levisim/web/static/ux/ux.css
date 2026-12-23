@@ -39,10 +39,13 @@
 /* minimised: the column shrinks to the Tools box's title bar */
 .ux-dock.minimised { width: auto; bottom: auto; }
 .ux-dock.minimised > :not(.ux-tools),
-.ux-dock.minimised .ux-tools-grid,
-.ux-dock.minimised .ux-tools-group,
-.ux-dock.minimised .ux-tools-hint { display: none; }
-.ux-dock.minimised .ux-tools { padding-bottom: 11px; }
+.ux-tools.minimised .ux-tools-grid,
+.ux-tools.minimised .ux-tools-group,
+.ux-tools.minimised .ux-tools-hint { display: none; }
+.ux-tools.minimised { padding-bottom: 11px; }
+/* a box dragged out of the column by its title bar (core.js, makeUndockable) */
+.ux-floating { position: fixed; width: 348px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; box-shadow: var(--shadow-strong); scrollbar-width: thin; }
+.ux-tools.ux-floating.minimised { width: auto; }
 
 .ux-panel {
   background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
@@ -121,7 +124,7 @@
 .ux-tour-dot.on { background: var(--accent); }
 
 /* Command palette */
-.ux-palette-veil { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.32); display: none; }
+.ux-palette-veil { position: fixed; inset: 0; z-index: 49000; background: rgba(0, 0, 0, 0.32); display: none; }
 .ux-palette-veil.open { display: block; }
 .ux-palette {
   position: absolute; left: 50%; top: 14vh; transform: translateX(-50%); width: min(560px, calc(100vw - 28px));
@@ -151,11 +154,11 @@ kbd.ux-kbd { font-family: var(--mono); font-size: calc(10.5px * var(--ui-text, 1
 
 /* ---- Colour zones (see lab_ui.css): the tool column is violet; each tool has its own hue,
  * on its panel's stripe, title and main button, and on its toggle in the Tools box. */
-.ux-dock {
+.ux-dock, .ux-floating {
   --ux-map: #a78bfa; --ux-missions: #34d399; --ux-compare: #f472b6;
   --ux-tour: #60a5fa; --ux-palette: #cbd5e1; --ux-listen: #a3e635;
 }
-body.theme-light .ux-dock {
+body.theme-light .ux-dock, body.theme-light .ux-floating {
   --ux-map: #6d28d9; --ux-missions: #047857; --ux-compare: #be185d;
   --ux-tour: #1d4ed8; --ux-palette: #475569; --ux-listen: #4d7c0f;
 }
