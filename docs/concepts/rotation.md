@@ -139,10 +139,11 @@ mode and has zero light coupling.
 principal axes are tilted); unconfined rotations (e.g. `'β'` in linear light) raise `ValueError`;
 static torques at the reference orientation are logged without rotating the particle.
 
-```{figure} figures/rotation_libration_psd.png
-:width: 75%
+```{levisim-plot} rotation_libration_psd
+:alt: Libration PSD of a 70:50 nm spheroid comparing RigidBodySimulation, Brownian Lorentzian, and MultiTrap
+:fallback: concepts/figures/rotation_libration_psd.png
 
 Libration $\gamma$ of a 70:50 nm spheroid aligned with $y$ in 10 mbar, 3 K gas: Welch PSD of
 `RigidBodySimulation`, analytic thermal Lorentzian ($\Omega_\gamma/2\pi = 830.9$ kHz with default
-finite-size torque), and `MultiTrap` $\gamma_1$ spectrum.
+finite-size torque), and `MultiTrap` $\gamma_1$ spectra (both `brownian_bath=True` and RWA bath).
 ```

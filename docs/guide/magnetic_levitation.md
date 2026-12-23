@@ -85,7 +85,13 @@ trap = Trap(fields=[MagneticTrap(source), Gravity(direction=(0, 0, -1))],
 print(trap.magnetic_trap_report_str(r_guess=(0, 0, 0), scan_range=100*μm))
 ```
 
-![|B| between the two magnets with the equilibria of graphite and bismuth spheres](figures/magnetic_levitation_field.png)
+```{levisim-plot} magnetic_levitation_field
+:alt: Magnetic field magnitude between the two magnets with the equilibria of graphite and bismuth spheres
+:fallback: guide/figures/magnetic_levitation_field.png
+
+Field magnitude $|B(x, 0, z)|$ between two opposing 500 μm NdFeB blocks (300 μm gap) with the
+levitation equilibria of 5 μm pyrolytic-graphite and bismuth spheres.
+```
 
 ## Time-domain simulation and eddy-current damping
 
@@ -96,7 +102,13 @@ point. With `levisim[fast]` (Numba), `backend='auto'` compiles polynomial, loop,
 sources for runs of at least $2^{14}$ steps (`CallableField` runs in NumPy; see
 [Performance & Fortran backend](performance_and_fortran.md)).
 
-![PSD of the simulated graphite sphere against report frequencies](figures/magnetic_levitation_psd.png)
+```{levisim-plot} magnetic_levitation_psd
+:alt: PSD of the simulated graphite sphere against report frequencies
+:fallback: guide/figures/magnetic_levitation_psd.png
+
+Simulated Welch PSD of the levitated 5 μm pyrolytic-graphite sphere at 0.1 mbar against the
+linearised normal-mode frequencies from `magnetic_trap_report()`.
+```
 
 For a conducting sphere of radius $R$, density $\rho$, and conductivity $\sigma$ moving in field
 gradient $J$ (quasi-static skin depth $\gg R$; Xiong et al., Commun. Phys. **8**, 80 (2025)),

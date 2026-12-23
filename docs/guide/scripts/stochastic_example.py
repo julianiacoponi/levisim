@@ -32,7 +32,19 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'showcase'))
-from common import COLOURS, save, setup_matplotlib  # noqa: E402
+from common import (  # noqa: E402
+    COLOURS,
+    PLOT_DATA,
+    add_log_baseline_fill,
+    add_log_linear_toggle,
+    add_panel_titles,
+    decimate_envelope,
+    plotly_layout,
+    rgba_str,
+    save,
+    setup_matplotlib,
+    stacked_panels,
+)
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate  # noqa: E402
 from levisim.core.units import Hz, kHz, nm, μs  # noqa: E402
@@ -261,6 +273,272 @@ def broadband_figure(sim, spectra):
     return fig
 
 
+CACHE_FILE = PLOT_DATA / 'stochastic_example.npz'
+
+
+def _compute_all(quick=False, use_cache=True):
+    if not quick and use_cache and CACHE_FILE.is_file():
+        z = np.load(CACHE_FILE)
+        return {k: z[k] for k in z.files}
+
+    trap = Trap()
+    n_samples = 100_000 if quick else 2_000_000
+    n_seg = 10 if quick else NUM_SEGMENTS
+    sim = FreeSpaceSimulation(trap=trap, num_samples=n_samples, Δt=0.1 * μs, seed=2026, detection_floor=G_FLOOR)
+    spectra = {AB: SpectralDensityEstimate(sim, AB, num_segments=n_seg) for AB in ('xx', 'yy', 'xy')}
+    spectra['xx, Blackman-Harris'] = SpectralDensityEstimate(sim, 'xx', num_segments=n_seg, window='blackmanharris')
+
+    theory = trap.theory
+    Sxx, Syy, Sxy, Sxx_bh = spectra['xx'], spectra['yy'], spectra['xy'], spectra['xx, Blackman-Harris']
+    f = Sxx.freq_range
+    sel = (f >= 100e3) & (f <= 190e3)
+    f_fine = np.linspace(f[sel][0], f[sel][-1], 400 if quick else 1000)
+    ω_fine = 2 * np.pi * f_fine
+
+    wide = (f >= 1e3) & (f < sim.Nyquist_frequency)
+    fw = f[wide]
+    motion = theory.Sxx(2 * np.pi * fw)
+    s_rect_w = np.real(Sxx.values[wide])
+    s_bh_w = np.real(Sxx_bh.values[wide])
+
+    # Envelope-decimate broadband traces in log-f space so cache & HTML stay compact
+    fw_r, sr_d = decimate_envelope(fw, s_rect_w, max_bins=450)
+    fw_b, sb_d = decimate_envelope(fw, s_bh_w, max_bins=450)
+    fw_th = np.geomspace(fw[0], fw[-1], 400)
+    motion_th = theory.Sxx(2 * np.pi * fw_th)
+
+    above = fw >= 1e4
+    bf_r, br_r = log_binned(fw[above], (s_rect_w / (motion + G_FLOOR))[above])
+    bf_b, br_b = log_binned(fw[above], (s_bh_w / (motion + G_FLOOR))[above])
+
+    return dict(
+        f_res_kHz=f[sel] / 1e3,
+        Sxx_sim=np.real(Sxx.values[sel]),
+        Syy_sim=np.real(Syy.values[sel]),
+        Cxy_sim=np.real(Sxy.values[sel]),
+        f_fine_kHz=f_fine / 1e3,
+        Sxx_th=theory.Sxx(ω_fine) + G_FLOOR,
+        Syy_th=theory.Syy(ω_fine) + G_FLOOR,
+        Cxy_th=theory.Cxy(ω_fine),
+        Cxy_sigma=theory.σCxy(ω_fine) / np.sqrt(n_seg),
+        Ωx_kHz=np.array(trap.Ωx / kHz),
+        Ωy_kHz=np.array(trap.Ωy / kHz),
+        Tx_eff=np.array(trap.T_eff['x']),
+        Ty_eff=np.array(trap.T_eff['y']),
+        Tx_fit=np.array(Sxx.temperature_via_fit),
+        Ty_fit=np.array(Syy.temperature_via_fit),
+        fw_rect=fw_r,
+        S_rect=sr_d,
+        fw_bh=fw_b,
+        S_bh=sb_d,
+        fw_th=fw_th,
+        motion_th=motion_th,
+        bf_rect=bf_r,
+        br_rect=br_r,
+        bf_bh=bf_b,
+        br_bh=br_b,
+        num_segments=np.array(n_seg),
+    )
+
+
+def save_cache(data):
+    PLOT_DATA.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(CACHE_FILE, **{k: np.asarray(v, dtype=np.float32) if np.asarray(v).ndim > 0 else v for k, v in data.items()})
+
+
+def compute_psd(quick=False, use_cache=True):
+    return _compute_all(quick=quick, use_cache=use_cache)
+
+
+def compute_broadband(quick=False, use_cache=True):
+    return _compute_all(quick=quick, use_cache=use_cache)
+
+
+def interactive_psd_figure(data):
+    import plotly.graph_objects as go
+
+    fig = stacked_panels(rows=2, row_heights=[0.54, 0.46], shared_xaxes=True)
+    f_fine = data['f_fine_kHz']
+    f_res = data['f_res_kHz']
+    y_floor = 8e-25
+
+    for axis, col, th_key, sim_key, Ω_key, Teff_key, Tfit_key in (
+        ('x', AXIS_COLOURS['x'], 'Sxx_th', 'Sxx_sim', 'Ωx_kHz', 'Tx_eff', 'Tx_fit'),
+        ('y', AXIS_COLOURS['y'], 'Syy_th', 'Syy_sim', 'Ωy_kHz', 'Ty_eff', 'Ty_fit'),
+    ):
+        add_log_baseline_fill(
+            fig,
+            f_fine,
+            data[th_key],
+            y_floor,
+            rgba_str(col, 0.12),
+            row=1,
+            col=1,
+            name=f'S<sub>{axis}{axis}</sub> theory (T<sub>eff</sub>={float(data[Teff_key]):.2f} K)',
+            legendgroup=axis,
+            line=dict(color=col, width=2.0),
+            hovertemplate=f'f = %{{x:.2f}} kHz<br>S<sub>{axis}{axis}</sub> theory = %{{y:.3e}} m²/Hz<extra></extra>',
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=f_res,
+                y=data[sim_key],
+                mode='markers',
+                name=f'S<sub>{axis}{axis}</sub> sim (fit {float(data[Tfit_key]):.2f} K)',
+                legendgroup=axis,
+                marker=dict(color=col, size=4.5, symbol='circle-open', line=dict(width=1.1)),
+                hovertemplate=f'f = %{{x:.2f}} kHz<br>S<sub>{axis}{axis}</sub> sim = %{{y:.3e}} m²/Hz<extra></extra>',
+            ),
+            row=1,
+            col=1,
+        )
+        fig.add_vline(x=float(data[Ω_key]), line_color=rgba_str(col, 0.5), line_width=1.0, line_dash='dot', row=1, col=1)
+
+    # Panel (b): Co-spectrum C_xy with ±1σ band
+    C_th = data['Cxy_th']
+    sig = data['Cxy_sigma']
+    fig.add_trace(
+        go.Scatter(
+            x=np.concatenate([f_fine, f_fine[::-1]]),
+            y=np.concatenate([C_th + sig, (C_th - sig)[::-1]]),
+            fill='toself',
+            fillcolor=rgba_str(COLOURS['grey'], 0.22),
+            line=dict(width=0),
+            name='theory ±1σ estimate band',
+            hoverinfo='skip',
+        ),
+        row=2,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=f_fine,
+            y=C_th,
+            name='C<sub>xy</sub> theory',
+            line=dict(color=COLOURS['purple'], width=2.0),
+            hovertemplate='f = %{x:.2f} kHz<br>C<sub>xy</sub> theory = %{y:+.3e} m²/Hz<extra></extra>',
+        ),
+        row=2,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=f_res,
+            y=data['Cxy_sim'],
+            mode='markers',
+            name='C<sub>xy</sub> simulated',
+            marker=dict(color=COLOURS['purple'], size=4.5, symbol='circle-open', line=dict(width=1.1)),
+            hovertemplate='f = %{x:.2f} kHz<br>C<sub>xy</sub> sim = %{y:+.3e} m²/Hz<extra></extra>',
+        ),
+        row=2,
+        col=1,
+    )
+    fig.add_hline(y=0, line_color='#334155', line_width=1.0, row=2, col=1)
+
+    log_r1 = [float(np.log10(y_floor)), float(np.log10(8e-20))]
+    fig.update_yaxes(type='log', title_text='S<sub>xx</sub>, S<sub>yy</sub> (m²/Hz)', range=log_r1, row=1, col=1)
+    fig.update_yaxes(title_text='C<sub>xy</sub> (m²/Hz)', row=2, col=1)
+    fig.update_xaxes(title_text='frequency (kHz)', range=[float(f_res[0]), float(f_res[-1])], row=2, col=1)
+    add_panel_titles(fig, ['(a) Resonant PSDs S<sub>xx</sub>, S<sub>yy</sub>: simulation vs SpectralDensityTheory', '(b) Co-spectrum C<sub>xy</sub> with ±1σ Bendat–Piersol band'])
+    add_log_linear_toggle(fig, rows=(1,), log_ranges={1: log_r1})
+    return plotly_layout(fig, height=800, legend_y=1.06)
+
+
+def interactive_broadband_figure(data):
+    import plotly.graph_objects as go
+
+    fig = stacked_panels(rows=2, row_heights=[0.54, 0.46])
+
+    fig.add_trace(
+        go.Scatter(
+            x=data['fw_rect'],
+            y=data['S_rect'],
+            name='rectangular window',
+            legendgroup='rect',
+            line=dict(color=COLOURS['orange'], width=1.1),
+            hovertemplate='f = %{x:.0f} Hz<br>S<sub>xx</sub> (rect) = %{y:.3e} m²/Hz<extra></extra>',
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=data['fw_bh'],
+            y=data['S_bh'],
+            name='Blackman–Harris window',
+            legendgroup='bh',
+            line=dict(color=COLOURS['blue'], width=1.1),
+            hovertemplate='f = %{x:.0f} Hz<br>S<sub>xx</sub> (BH) = %{y:.3e} m²/Hz<extra></extra>',
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=data['fw_th'],
+            y=data['motion_th'] + G_FLOOR,
+            name='theory + floor',
+            line=dict(color='#111827', width=1.8),
+            meta={'ink': True},
+            hovertemplate='f = %{x:.0f} Hz<br>theory + floor = %{y:.3e} m²/Hz<extra></extra>',
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=data['fw_th'],
+            y=data['motion_th'],
+            name='theory (motion only)',
+            line=dict(color='#111827', width=1.3, dash='dot'),
+            meta={'ink': True},
+            hovertemplate='f = %{x:.0f} Hz<br>motion only = %{y:.3e} m²/Hz<extra></extra>',
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_hline(y=G_FLOOR, line_color=COLOURS['grey'], line_width=1.1, line_dash='dash', row=1, col=1)
+
+    # Panel (b): log-binned ratio
+    fig.add_trace(
+        go.Scatter(
+            x=data['bf_rect'],
+            y=data['br_rect'],
+            name='rect / (theory + floor)',
+            legendgroup='rect',
+            showlegend=False,
+            line=dict(color=COLOURS['orange'], width=2.2),
+            hovertemplate='f = %{x:.0f} Hz<br>ratio (rect) = %{y:.3f}<extra></extra>',
+        ),
+        row=2,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=data['bf_bh'],
+            y=data['br_bh'],
+            name='BH / (theory + floor)',
+            legendgroup='bh',
+            showlegend=False,
+            line=dict(color=COLOURS['blue'], width=2.2),
+            hovertemplate='f = %{x:.0f} Hz<br>ratio (BH) = %{y:.3f}<extra></extra>',
+        ),
+        row=2,
+        col=1,
+    )
+    fig.add_hline(y=1.0, line_color='#334155', line_width=1.1, row=2, col=1)
+    fig.add_vline(x=float(data['Ωx_kHz']) * 1e3, line_color=COLOURS['grey'], line_width=1.1, line_dash='dot', row=2, col=1)
+
+    log_r1 = [float(np.log10(3e-31)), float(np.log10(2e-20))]
+    fig.update_xaxes(type='log', title_text='frequency (Hz)', row=1, col=1)
+    fig.update_yaxes(type='log', title_text='S<sub>xx</sub> (m²/Hz, one-sided)', range=log_r1, row=1, col=1)
+    fig.update_xaxes(type='log', title_text='frequency (Hz)', range=[4.0, float(np.log10(data['fw_th'][-1]))], row=2, col=1)
+    fig.update_yaxes(title_text='estimate / (theory + floor)', range=[0.7, 1.8], row=2, col=1)
+    add_panel_titles(fig, ['(a) Broadband S<sub>xx</sub>: rectangular-window spectral leakage vs Blackman–Harris', '(b) Log-binned ratio to theory + detection floor (10⁻²⁷ m²/Hz)'])
+    add_log_linear_toggle(fig, rows=(1,), log_ranges={1: log_r1})
+    return plotly_layout(fig, height=800, legend_y=1.06)
+
+
 def main():
     setup_matplotlib()
     start = time.time()
@@ -268,9 +546,12 @@ def main():
     print(f'simulated in {time.time() - start:.0f} s')
     spectra = estimate(sim)
     report(sim, spectra)
-    print('written', save(traces_figure(sim), 'stochastic_traces', folder=FIGURES))
-    print('written', save(spectra_figure(sim, spectra), 'stochastic_psd', folder=FIGURES))
-    print('written', save(broadband_figure(sim, spectra), 'stochastic_broadband', folder=FIGURES))
+    print('written', save(traces_figure(sim), 'stochastic_traces', dpi=240, folder=FIGURES))
+    print('written', save(spectra_figure(sim, spectra), 'stochastic_psd', dpi=240, folder=FIGURES))
+    print('written', save(broadband_figure(sim, spectra), 'stochastic_broadband', dpi=240, folder=FIGURES))
+    data = _compute_all(use_cache=False)
+    save_cache(data)
+    print('cached', CACHE_FILE)
 
 
 if __name__ == '__main__':

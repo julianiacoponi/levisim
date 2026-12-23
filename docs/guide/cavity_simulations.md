@@ -29,12 +29,15 @@ The script `docs/guide/scripts/cavity_simulation_example.py` runs this for the s
 ($\kappa/2\pi = 390.35$ kHz, $\Delta/2\pi = -450$ kHz, $\theta_\mathrm{hom} = 45^\circ$;
 $\Omega_{x,y}/2\pi = 156.34,\ 135.80$ kHz) and an unstable 2×2 system:
 
-![Simulated and theoretical spectra of the cavity simulation](figures/cavity_simulation_psd.png)
+```{levisim-plot} cavity_simulation_psd
+:alt: Simulated and theoretical spectra of the cavity simulation
+:fallback: guide/figures/cavity_simulation_psd.png
 
-*Simulated records against exact theory for the shelf 1×2 system: (a) homodyne at $\theta = 45^\circ$,
-(b) positions $x_1, y_1$, (c) heterodyne at $\Omega_\mathrm{het}/2\pi = 1$ MHz showing asymmetric
-mechanical sidebands, and (d) exponential growth of the linearly unstable 2×2 system started at zero
-(matching `max_growth_rate`).*
+Simulated records against exact theory for the shelf 1×2 system: **(a)** homodyne at $\theta = 45^\circ$,
+**(b)** positions $x_1, y_1$, **(c)** heterodyne at $\Omega_\mathrm{het}/2\pi = 1$ MHz showing asymmetric
+mechanical sidebands, and **(d)** exponential growth of the linearly unstable 2×2 system started at zero
+(matching `max_growth_rate`).
+```
 
 ## Exact linear model
 
@@ -164,11 +167,14 @@ is also available as a cross-check). Off the standing-wave node, static radiatio
 $r_\mathrm{eq}$ by tens of nm along $z$; use `MultiTrap.from_nonlinear_equilibrium(...)` when you want
 linear spectra evaluated at the same true equilibrium.
 
-![Growth and saturation of the unstable 2×2 system](figures/cavity_nonlinear_growth.png)
+```{levisim-plot} cavity_nonlinear_growth
+:alt: Growth and saturation of the unstable 2x2 system
+:fallback: guide/figures/cavity_nonlinear_growth.png
 
-*Nonlinear saturation of the linearly unstable 2×2 system (`docs/guide/scripts/cavity_nonlinear_example.py`).
+Nonlinear saturation of the linearly unstable 2×2 system (`docs/guide/scripts/cavity_nonlinear_example.py`).
 The standing-wave periodicity limits the $x$–$y$ runaway once $k\,\mathbf{d}\cdot r \sim 1.8$ rad and
-transfers energy into $z$; starting $z$ from its thermal state suppresses the instability altogether.*
+transfers energy into $z$; starting $z$ from its thermal state suppresses the instability altogether.
+```
 
 ## Performance and backends
 

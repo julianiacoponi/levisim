@@ -23,7 +23,21 @@ import matplotlib.pyplot as plt
 from matplotlib.colors import LogNorm, to_rgb
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'showcase'))
-from common import COLOURS, quiet_console, save, setup_matplotlib  # noqa: E402
+from common import (  # noqa: E402
+    COLOURS,
+    PLOT_DATA,
+    add_log_baseline_fill,
+    add_log_linear_toggle,
+    add_panel_titles,
+    colormap_to_plotly,
+    panel_colorbar,
+    plotly_layout,
+    quiet_console,
+    rgba_str,
+    save,
+    setup_matplotlib,
+    stacked_panels,
+)
 
 from levisim.analysis.gaussian_states import mean_phonon_numbers  # noqa: E402
 from levisim.core.constants import kB, ħ  # noqa: E402
@@ -209,6 +223,281 @@ def detuning_figure(sweep, mtrap):
     return fig
 
 
+DETUNING_CACHE = PLOT_DATA / 'cavity_detuning_sweep.npz'
+
+
+def compute_homodyne(quick=False):
+    """Compute the quickstart 2x2 homodyne & displacement spectra."""
+    quiet_console()
+    step = 0.08 if quick else 0.04
+    mtrap = quickstart_system(ω_range=np.arange(125, 165, step) * kHz)
+    S_hh = mtrap.homodyne_spectrum(LAM)
+    _, S_qq = mtrap.all_position_power_spectra(LAM)
+    f_mode, Γ_mode = mechanical_modes(mtrap)
+    Ω = {label: dim.Ω / kHz for label, dim in mtrap.dimensions.items()}
+    g = {label: dim.g for label, dim in mtrap.dimensions.items()}
+    return dict(
+        f=mtrap.ω_range / kHz,
+        S_hh=S_hh,
+        S_qq=S_qq,
+        f_mode=f_mode,
+        Γ_mode=Γ_mode,
+        Ω=Ω,
+        g=g,
+    )
+
+
+def interactive_homodyne_figure(data):
+    import plotly.graph_objects as go
+
+    fig = stacked_panels(row_heights=[0.54, 0.46], shared_xaxes=True)
+    f = data['f']
+    S_hh = data['S_hh']
+    S_qq = data['S_qq']
+    f_mode, Γ_mode = data['f_mode'], data['Γ_mode']
+    Ω = data['Ω']
+    y_floor = 0.6
+
+    # Per-mode share of g^2 S_qq for hover tooltip
+    labels = list(MOTION_COLOURS)
+    shares = np.array([data['g'][lb]**2 * S_qq[lb] for lb in labels])
+    shares = shares / np.maximum(shares.sum(axis=0, keepdims=True), 1e-30) * 100.0
+    dom_idx = np.argmax(shares, axis=0)
+    dom_name = [labels[i] for i in dom_idx]
+    dom_pct = shares[dom_idx, np.arange(len(f))]
+
+    add_log_baseline_fill(
+        fig,
+        f,
+        S_hh,
+        y_floor,
+        rgba_str(COLOURS['blue'], 0.16),
+        row=1,
+        col=1,
+        name='homodyne S<sub>hh</sub>',
+        showlegend=False,
+        line=dict(color='#111827', width=1.8),
+        meta={'ink': True},
+        customdata=np.column_stack([dom_pct]),
+        text=dom_name,
+        hovertemplate=(
+            'ω/2π = %{x:.2f} kHz<br>'
+            'S<sub>hh</sub> = %{y:.3g} (shot-noise units)<br>'
+            'dominant motion: %{text} (%{customdata[0]:.0f}%)<extra></extra>'
+        ),
+    )
+
+    fig.add_hline(y=1.0, line_color=COLOURS['grey'], line_width=1.1, line_dash='dash', row=1, col=1)
+    fig.add_annotation(
+        text='shot noise (S<sub>hh</sub> = 1)',
+        xref='x',
+        yref='y',
+        x=float(f[0] + 0.6),
+        y=float(np.log10(1.25)),
+        xanchor='left',
+        yanchor='bottom',
+        showarrow=False,
+        font=dict(size=11, color=COLOURS['grey']),
+    )
+
+    # Bare trap frequency ticks at top of Panel (a)
+    for label, colour in MOTION_COLOURS.items():
+        fig.add_trace(
+            go.Scatter(
+                x=[Ω[label], Ω[label]],
+                y=[6e4, 2.2e5],
+                mode='lines',
+                line=dict(color=colour, width=3.2),
+                showlegend=False,
+                hovertemplate=f'bare Ω<sub>{label}</sub>/2π = {Ω[label]:.2f} kHz<extra></extra>',
+            ),
+            row=1,
+            col=1,
+        )
+
+    mode_names = ('bright y', 'dark y', 'x₂', 'x₁')
+    peaks = np.interp(f_mode, f, S_hh)
+    for idx, (mname, fm, gm, pk) in enumerate(zip(mode_names, f_mode, Γ_mode, peaks)):
+        fig.add_vline(x=float(fm), line_color=rgba_str(COLOURS['grey'], 0.35), line_width=0.9, line_dash='dot', row=1, col=1)
+        fig.add_vline(x=float(fm), line_color=rgba_str(COLOURS['grey'], 0.35), line_width=0.9, line_dash='dot', row=2, col=1)
+        ay = -36 if idx % 2 == 0 else -50
+        ax = -32 if idx == 0 else (34 if idx in (1, 3) else -28)
+        fig.add_annotation(
+            text=f'{mname}<br>{fm:.1f} kHz ({width_text(gm)})',
+            x=float(fm),
+            y=float(np.log10(max(pk, 1.0))),
+            ax=ax,
+            ay=ay,
+            xref='x',
+            yref='y',
+            showarrow=True,
+            arrowhead=2,
+            arrowcolor='#111827',
+            font=dict(size=10.5),
+            bgcolor='rgba(255,255,255,0.84)',
+        )
+
+    # Panel (b): displacement spectra of each motion
+    for label, colour in MOTION_COLOURS.items():
+        sub = f'{label[0]}<sub>{label[1:]}</sub>'
+        fig.add_trace(
+            go.Scatter(
+                x=f,
+                y=S_qq[label],
+                name=sub,
+                line=dict(color=colour, width=1.9),
+                hovertemplate=f'ω/2π = %{{x:.2f}} kHz<br>S<sub>qq</sub>({sub}) = %{{y:.3e}} x<sub>zpf</sub>²/(rad/s)<extra></extra>',
+            ),
+            row=2,
+            col=1,
+        )
+
+    log_r1 = [float(np.log10(y_floor)), float(np.log10(6e5))]
+    log_r2 = [float(np.log10(6e-6)), float(np.log10(20.0))]
+    fig.update_yaxes(type='log', title_text='homodyne S<sub>hh</sub> (shot-noise units)', range=log_r1, row=1, col=1)
+    fig.update_yaxes(type='log', title_text='displacement S<sub>qq</sub> (x<sub>zpf</sub>²/(rad/s))', range=log_r2, row=2, col=1)
+    fig.update_xaxes(title_text='ω/2π (kHz)', range=[float(f[0]), float(f[-1])], row=2, col=1)
+    add_panel_titles(fig, ['(a) Cavity homodyne spectrum S<sub>hh</sub>(ω) (φ₁ = 0°, φ₂ = 30°)', '(b) Individual displacement spectra S<sub>qq</sub>(ω)'])
+    add_log_linear_toggle(fig, rows=(1, 2), log_ranges={1: log_r1, 2: log_r2})
+    return plotly_layout(fig, height=820, legend_y=1.05)
+
+
+def compute_detuning(quick=False, use_cache=True):
+    """Compute (or load cached) detuning sweep of homodyne spectra and steady-state phonon occupancies."""
+    if not quick and use_cache and DETUNING_CACHE.is_file():
+        z = np.load(DETUNING_CACHE)
+        return dict(
+            detunings=z['detunings'],
+            ω_range=z['ω_range'],
+            spectra=z['spectra'],
+            occupancies={lb: z[f'occ_{lb}'] for lb in MOTION_COLOURS},
+            bare={lb: float(z[f'bare_{lb}']) for lb in MOTION_COLOURS},
+            Δ_default=float(z['Δ_default']),
+            n_bath=float(z['n_bath']),
+        )
+    quiet_console()
+    det = -np.arange(200, 1001, 40.0 if quick else 10.0)
+    ω = np.arange(120, 165, 0.25 if quick else 0.1) * kHz
+    sweep = detuning_sweep(detunings=det, ω_range=ω)
+    mtrap = quickstart_system(ω_range=ω[:1])
+    sweep['bare'] = {lb: mtrap.dimensions[lb].Ω / kHz for lb in MOTION_COLOURS}
+    sweep['Δ_default'] = -mtrap.cavity.Δ / kHz
+    sweep['n_bath'] = float(np.mean([mtrap.gas.T * kB / (ħ * dim.Ω) for dim in mtrap.dimensions.values()]))
+    return sweep
+
+
+def save_detuning_cache(sweep):
+    PLOT_DATA.mkdir(parents=True, exist_ok=True)
+    arrays = dict(
+        detunings=sweep['detunings'],
+        ω_range=sweep['ω_range'],
+        spectra=sweep['spectra'].astype(np.float32),
+        Δ_default=np.array(sweep['Δ_default']),
+        n_bath=np.array(sweep['n_bath']),
+    )
+    for lb in MOTION_COLOURS:
+        arrays[f'occ_{lb}'] = sweep['occupancies'][lb]
+        arrays[f'bare_{lb}'] = np.array(sweep['bare'][lb])
+    np.savez_compressed(DETUNING_CACHE, **arrays)
+
+
+def interactive_detuning_figure(data):
+    import plotly.graph_objects as go
+
+    fig = stacked_panels(row_heights=[0.54, 0.46])
+    f = data['ω_range'] / kHz
+    detuning = -data['detunings']
+    here = data['Δ_default']
+    # Stride frequency axis on the 2D heatmap to <= 180 columns so the fragment stays < 120 KB.
+    f_step = max(1, len(f) // 160)
+    log_S = np.log10(np.clip(data['spectra'][:, ::f_step], 1.0, 1e4))
+
+    fig.add_trace(
+        go.Heatmap(
+            x=f[::f_step],
+            y=detuning,
+            z=log_S,
+            zmin=0.0,
+            zmax=4.0,
+            colorscale=colormap_to_plotly('magma', 15),
+            colorbar=panel_colorbar(
+                fig,
+                'homodyne S<sub>hh</sub> (shot-noise)',
+                row=1,
+                tickvals=[0, 1, 2, 3, 4],
+                ticktext=['1', '10', '10²', '10³', '≥10⁴'],
+            ),
+            hovertemplate='ω/2π = %{x:.2f} kHz<br>−Δ/2π = %{y:.0f} kHz<br>log₁₀ S<sub>hh</sub> = %{z:.2f}<extra></extra>',
+            showlegend=False,
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_hline(y=here, line_color='#ffffff', line_width=1.3, line_dash='dash', row=1, col=1)
+    fig.add_annotation(
+        text=f'quickstart (−Δ/2π = {here:.0f} kHz)',
+        xref='x',
+        yref='y',
+        x=float(f[0] + 1.0),
+        y=float(here + 14),
+        xanchor='left',
+        yanchor='bottom',
+        showarrow=False,
+        font=dict(size=11, color='#ffffff'),
+    )
+
+    for label, colour in MOTION_COLOURS.items():
+        sub = f'{label[0]}<sub>{label[1:]}</sub>'
+        n = data['occupancies'][label]
+        fig.add_trace(
+            go.Scatter(
+                x=detuning,
+                y=n,
+                name=sub,
+                line=dict(color=colour, width=2.2),
+                hovertemplate=f'−Δ/2π = %{{x:.0f}} kHz<br>⟨b†b⟩({sub}) = %{{y:.1f}}<extra></extra>',
+            ),
+            row=2,
+            col=1,
+        )
+        n_here = float(np.interp(here, detuning, n))
+        fig.add_trace(
+            go.Scatter(
+                x=[here],
+                y=[n_here],
+                mode='markers',
+                showlegend=False,
+                marker=dict(color=colour, size=7, line=dict(color='#111827', width=0.8)),
+                meta={'ink_marker_border': True},
+                hovertemplate=f'quickstart {sub}: ⟨b†b⟩ = {n_here:.1f}<extra></extra>',
+            ),
+            row=2,
+            col=1,
+        )
+
+    fig.add_vline(x=here, line_color=COLOURS['grey'], line_width=1.2, line_dash='dash', row=2, col=1)
+    fig.add_annotation(
+        text='y₂ holds most of the dark mode<br>(weakly damped by the cavity)',
+        xref='x2 domain',
+        yref='y2 domain',
+        x=0.98,
+        y=0.95,
+        xanchor='right',
+        yanchor='top',
+        showarrow=False,
+        font=dict(size=11),
+        bgcolor='rgba(255,255,255,0.84)',
+    )
+
+    fig.update_xaxes(title_text='ω/2π (kHz)', row=1, col=1)
+    fig.update_yaxes(title_text='cavity detuning −Δ/2π (kHz)', row=1, col=1)
+    fig.update_xaxes(title_text='cavity detuning −Δ/2π (kHz)', row=2, col=1)
+    fig.update_yaxes(type='log', title_text='steady-state phonons ⟨b†b⟩', row=2, col=1)
+    add_panel_titles(fig, ['(a) Homodyne spectrum S<sub>hh</sub>(ω, Δ) vs cavity detuning', '(b) Steady-state phonon occupancy ⟨b†b⟩ (dark-mode cooling bottleneck)'])
+    add_log_linear_toggle(fig, rows=(2,))
+    return plotly_layout(fig, height=840, legend_y=1.05)
+
+
 def main():
     quiet_console()
     setup_matplotlib()
@@ -219,12 +508,13 @@ def main():
     print('normal modes: ' + ', '.join(f'{f:.2f} kHz ({1e3 * Γ:.0f} Hz wide)' for f, Γ in zip(f_mode, Γ_mode)))
     print('bare frequencies: ' + ', '.join(f'{label} {dim.Ω / kHz:.2f} kHz' for label, dim in mtrap.dimensions.items()))
     print('occupancies: ' + ', '.join(f'{label} {n:.0f}' for label, n in phonon_occupancies(mtrap).items()))
-    print('written', save(spectrum_figure(mtrap), 'quickstart_homodyne', folder=FIGURES))
+    print('written', save(spectrum_figure(mtrap), 'quickstart_homodyne', dpi=240, folder=FIGURES))
 
-    sweep = detuning_sweep()
+    sweep = compute_detuning(use_cache=False)
+    save_detuning_cache(sweep)
     for label, n in sweep['occupancies'].items():
         print(f'{label}: lowest occupancy {n.min():.0f} at Δ/2π = {sweep["detunings"][n.argmin()]:.0f} kHz')
-    print('written', save(detuning_figure(sweep, mtrap), 'quickstart_detuning', folder=FIGURES))
+    print('written', save(detuning_figure(sweep, mtrap), 'quickstart_detuning', dpi=240, folder=FIGURES))
 
 
 if __name__ == '__main__':
