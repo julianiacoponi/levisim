@@ -437,3 +437,58 @@ def test_web_server_exports_mime_and_no_nan_json():
     # Confirm allow_nan=False is enforced in server JSON serializers
     src_text = (STATIC_DIR.parent / 'server.py').read_text(encoding='utf-8')
     assert src_text.count('allow_nan=False') >= 2
+
+
+def test_tweezer_blowout_no_crash_recoil_diffusion_and_step_rounding():
+    """Blowout returns trapped=False without HTTP 400 or JS hang; photon_recoil adds Tweezer.noise; step matches banker's round."""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+
+    # A-12: server.py returns valid trapped=False payload on radiation-pressure blowout (no HTTP 400)
+    blow = {'photon_recoil': True, 'radius_nm': 120.0, 'num_points': 48}
+    status, _, body, _ = dispatch_request('POST', '/api/tweezer/spectra', json.dumps(blow).encode('utf-8'))
+    assert status == 200
+    py_blow = json.loads(body.decode('utf-8'))
+    js_blow = _run_js_tweezer(blow)
+    assert py_blow['telemetry']['trapped'] is False and js_blow['telemetry']['trapped'] is False
+    assert py_blow['telemetry']['z_eq_nm'] is None and js_blow['telemetry']['z_eq_nm'] is None
+    assert np.allclose(py_blow['Sxx'], js_blow['Sxx'], rtol=1e-12)
+
+    # A-02 JS: createFreeSpaceTraceRecorder terminates immediately on blowout (no matExp(Infinity) hang)
+    rec_script = (
+        f"import {{ createFreeSpaceTraceRecorder }} from {json.dumps(TWEEZER_JS.as_uri())};\n"
+        "const r = createFreeSpaceTraceRecorder({photon_recoil:true, radius_nm:150, wx0_um:1.45, wy0_um:1.45}, {duration_s:0.001, fs_Hz:100000});\n"
+        "r.step(r.num_samples);\n"
+        "process.stdout.write(JSON.stringify({trapped: r.trap.trapped, done: r.done, count: r.count}));\n"
+    )
+    rec_out = node_json(rec_script)
+    assert rec_out['trapped'] is False and rec_out['done'] is True
+
+    # A-28: photon_recoil=True includes Tweezer.noise(bead) momentum diffusion at UHV (both JS & Python)
+    uhv_off = {'pressure_mbar': 1e-9, 'gamma_fbx_kHz': 0.5, 'gamma_fby_kHz': 0.5, 'gamma_fbz_kHz': 0.1, 'beta': 0.0, 'photon_recoil': False, 'num_points': 64}
+    uhv_on = {**uhv_off, 'photon_recoil': True}
+    py_off = compute_tweezer_spectra(uhv_off)
+    py_on = compute_tweezer_spectra(uhv_on)
+    js_on = _run_js_tweezer(uhv_on)
+    assert py_on['telemetry']['T_eff_x_K'] > 50.0 * py_off['telemetry']['T_eff_x_K']
+    assert js_on['telemetry']['T_eff_x_K'] == pytest.approx(py_on['telemetry']['T_eff_x_K'], rel=1e-6)
+    assert js_on['telemetry']['T_eff_z_K'] == pytest.approx(py_on['telemetry']['T_eff_z_K'], rel=1e-6)
+    assert np.allclose(js_on['Szz'], py_on['Szz'], rtol=1e-6)
+
+    # A-38: banker's rounding on segment step at overlap=0.5, segLen=4k+1 (N=1995, segLen=665 -> step=332 -> 5 segs)
+    from types import SimpleNamespace
+    from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
+
+    N = 1995
+    x = np.sin(np.linspace(0.0, 20.0, N))
+    src = SimpleNamespace(Δt=1e-6, num_samples=N, time_length=N * 1e-6, time_array=np.arange(N) * 1e-6,
+                          traces={'x': SimpleNamespace(values=x, axis='x')})
+    py_sde = SpectralDensityEstimate(src, 'xx', num_segments=3, overlap=0.5, window='hann', fit=False)
+    step_script = (
+        f"import {{ estimateSpectralDensityJS }} from {json.dumps(TWEEZER_JS.as_uri())};\n"
+        f"const x = Float64Array.from({json.dumps(x.tolist())});\n"
+        "const out = estimateSpectralDensityJS(x, x, 1e-6, {num_segments: 3, overlap: 0.5, window: 'hann'});\n"
+        "process.stdout.write(JSON.stringify({num_segments: out.num_segments}));\n"
+    )
+    js_sde = node_json(step_script)
+    assert js_sde['num_segments'] == py_sde.num_segments == 5

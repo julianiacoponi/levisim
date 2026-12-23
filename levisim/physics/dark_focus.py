@@ -26,6 +26,8 @@ equilibrium Boltzmann PDFs, and overdamped position PSDs.
 
 from __future__ import annotations
 
+import heapq
+
 import numpy as np
 
 from levisim.core.constants import c, kB, π
@@ -335,6 +337,45 @@ class DarkFocusTweezer(ForceElement):
         return float(kz), float(krz), float(kr)
 
     @staticmethod
+    def _minimax_escape_depth(V_2d: np.ndarray) -> np.ndarray:
+        """
+        Exact 2D minimax escape depth ``E_escape(ρ, z) - V(ρ, z)`` on a cylindrical
+        ``(ρ, z)`` grid with outer escape boundaries ``ρ = ρ_max`` and ``z = ±z_max``
+        (``ρ = 0`` is the symmetry axis, not an escape boundary). Uses 8-connectivity
+        so open diagonal valleys (such as pure LG01) yield zero escape depth.
+        """
+        nr, nz = V_2d.shape
+        esc = np.full((nr, nz), np.inf, dtype=float)
+        pq: list[tuple[float, int, int]] = []
+        for iz in range(nz):
+            v = float(V_2d[nr - 1, iz])
+            esc[nr - 1, iz] = v
+            pq.append((v, nr - 1, iz))
+        for ir in range(nr - 1):
+            v0 = float(V_2d[ir, 0])
+            esc[ir, 0] = v0
+            pq.append((v0, ir, 0))
+            v1 = float(V_2d[ir, nz - 1])
+            esc[ir, nz - 1] = v1
+            pq.append((v1, ir, nz - 1))
+        heapq.heapify(pq)
+        neighbors = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
+        while pq:
+            cost, r, z = heapq.heappop(pq)
+            if cost > esc[r, z]:
+                continue
+            for dr, dz in neighbors:
+                nr2 = r + dr
+                nz2 = z + dz
+                if 0 <= nr2 < nr and 0 <= nz2 < nz:
+                    v_nb = float(V_2d[nr2, nz2])
+                    nc = cost if cost >= v_nb else v_nb
+                    if nc < esc[nr2, nz2]:
+                        esc[nr2, nz2] = nc
+                        heapq.heappush(pq, (nc, nr2, nz2))
+        return esc - V_2d
+
+    @staticmethod
     def _find_barrier(V_half: np.ndarray, coord_half: np.ndarray) -> tuple[float, float, int]:
         if len(V_half) > 2 and (V_half[1] < -1e-9 or V_half[2] < -1e-9):
             return 0.0, float(coord_half[0]), 0
@@ -405,20 +446,45 @@ class DarkFocusTweezer(ForceElement):
         z_max = 1.85 * self.zR
         x_m = np.linspace(-x_max, x_max, num_grid)
         z_m = np.linspace(-z_max, z_max, num_grid)
-        zeros_arr = np.zeros_like(x_m)
-
-        I_x_norm = self.normalized_intensity(np.abs(x_m), zeros_arr)
-        I_z_norm = self.normalized_intensity(zeros_arr, z_m)
-        I_origin_norm = float(self.normalized_intensity(0.0, 0.0))
-
-        V_x_kT = V_scale * (I_x_norm - I_origin_norm) / kBT
-        V_z_kT = V_scale * (I_z_norm - I_origin_norm) / kBT
-
         mid = num_grid // 2
-        bar_rho_kT, rho_bar_m, rho_bar_idx = self._find_barrier(V_x_kT[mid:], x_m[mid:])
-        bar_z_kT, z_bar_m, z_bar_idx = self._find_barrier(V_z_kT[mid:], z_m[mid:])
+        rho_m = x_m[mid:]
+
+        ir_eq = 0
+        iz_eq = mid
+        bar_2d_kT = 0.0
+        if V_scale > 0.0:
+            V_2d_kT = V_scale * self.normalized_intensity(rho_m[:, None], z_m[None, :]) / kBT
+            depth_2d = self._minimax_escape_depth(V_2d_kT)
+            flat_best = int(np.argmax(depth_2d))
+            cand_r, cand_z = divmod(flat_best, num_grid)
+            if depth_2d[cand_r, cand_z] >= 3.0:
+                ir_eq = cand_r
+                iz_eq = cand_z
+                bar_2d_kT = float(depth_2d[ir_eq, iz_eq])
+
+        rho_eq = float(rho_m[ir_eq])
+        z_eq = float(z_m[iz_eq])
+
+        I_x_norm = self.normalized_intensity(np.abs(x_m), np.full_like(x_m, z_eq))
+        I_z_norm = self.normalized_intensity(np.full_like(z_m, rho_eq), z_m)
+        I_min_norm = float(self.normalized_intensity(rho_eq, z_eq))
+
+        V_x_kT = V_scale * (I_x_norm - I_min_norm) / kBT
+        V_z_kT = V_scale * (I_z_norm - I_min_norm) / kBT
+
+        if V_scale > 0.0 and bar_2d_kT > 0.0:
+            bar_rho_kT, rho_bar_m, rho_bar_rel = self._find_barrier(V_x_kT[mid + ir_eq:], x_m[mid + ir_eq:])
+            rho_bar_idx = ir_eq + rho_bar_rel
+            bar_z_pos, z_bar_pos, idx_z_pos = self._find_barrier(V_z_kT[iz_eq:], z_m[iz_eq:])
+            bar_z_neg, z_bar_neg, idx_z_neg = self._find_barrier(V_z_kT[iz_eq::-1], z_m[iz_eq::-1])
+            bar_z_kT = min(bar_z_pos, bar_z_neg)
+            z_bar_m = abs(z_bar_pos - z_eq) if bar_z_pos <= bar_z_neg else abs(z_bar_neg - z_eq)
+        else:
+            bar_rho_kT, rho_bar_m, rho_bar_idx = 0.0, 0.0, 0
+            bar_z_kT, z_bar_m, idx_z_pos, idx_z_neg = 0.0, 0.0, 0, 0
+
         trap_depth_kT = min(bar_rho_kT, bar_z_kT)
-        trapped = bool(trap_depth_kT >= 3.0)
+        trapped = bool(trap_depth_kT >= 3.0 and bar_2d_kT >= 3.0)
 
         if trapped and alpha < 0:
             kz_poly, krz_poly, kr_poly = self.quartic_coefficients(particle)
@@ -432,7 +498,7 @@ class DarkFocusTweezer(ForceElement):
         pdf_x_gauss_m = np.zeros_like(x_m)
         pdf_z_m = np.zeros_like(z_m)
 
-        if trapped and rho_bar_idx >= 2 and z_bar_idx >= 2:
+        if trapped and rho_bar_idx >= 2 and idx_z_pos >= 1 and idx_z_neg >= 1:
             sl_x = slice(mid - rho_bar_idx, mid + rho_bar_idx + 1)
             Vx_in = np.maximum(0.0, V_x_kT[sl_x])
             w_x = np.exp(-np.minimum(Vx_in, 700.0))
@@ -450,15 +516,16 @@ class DarkFocusTweezer(ForceElement):
                 x_rms = self.w0
                 kurtosis_x = 0.0
 
-            sl_z = slice(mid - z_bar_idx, mid + z_bar_idx + 1)
+            sl_z = slice(iz_eq - idx_z_neg, iz_eq + idx_z_pos + 1)
             Vz_in = np.maximum(0.0, V_z_kT[sl_z])
             w_z = np.exp(-np.minimum(Vz_in, 700.0))
             Z_z = float(np.trapezoid(w_z, z_m[sl_z]))
             if Z_z > 0:
                 p_z = w_z / Z_z
                 z_in = z_m[sl_z]
-                z2 = float(np.trapezoid((z_in ** 2) * p_z, z_in))
-                z_rms = float(np.sqrt(max(z2, 1e-30)))
+                z_mean = float(np.trapezoid(z_in * p_z, z_in))
+                z_var = float(np.trapezoid(((z_in - z_mean) ** 2) * p_z, z_in))
+                z_rms = float(np.sqrt(max(z_var, 1e-30)))
                 pdf_z_m[sl_z] = p_z
             else:
                 z_rms = self.zR
@@ -515,7 +582,7 @@ class DarkFocusTweezer(ForceElement):
             'zR': float(self.zR),
             'bottle_width': float(self.bottle_width),
             'bottle_height': float(self.bottle_height),
-            'dark_core_ratio': float(I_origin_norm),
+            'dark_core_ratio': float(I_min_norm),
             'barrier_rho_kT': float(bar_rho_kT),
             'barrier_z_kT': float(bar_z_kT),
             'trap_depth_kT': float(trap_depth_kT),

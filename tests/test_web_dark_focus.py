@@ -27,8 +27,8 @@ def _run_js_dark_focus(params: dict) -> dict:
         {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
         # High-NA tight bottle
         {'power_mW': 18.0, 'na': 0.80, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
-        # Phase-detuned (partial dark focus)
-        {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 150.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
+        # Off-balance gauss_weight (exercises general quartic coefficients A-17)
+        {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.60, 'n_particle': 1.45, 'n_medium': 1.53},
         # Pure LG01 mode (trap lost: bright center repels low-index sphere)
         {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.0, 'n_particle': 1.45, 'n_medium': 1.53},
         # High-index silica in water (m > 1: attractive force, dark core is unstable maximum)
@@ -212,3 +212,42 @@ def test_js_dark_focus_krz_matches_2d_finite_difference():
     v_00 = dft.potential((0.0, 0.0, 0.0), bead)
     krz_fd = -(v_pp - v_p0 - v_0p + v_00) / (h ** 4)
     assert js_res['telemetry']['krz_N_m3'] == pytest.approx(krz_fd, rel=1e-3)
+
+
+def test_js_dark_focus_off_center_symmetry_quartic_and_malitson():
+    """Verifies A-03 JS (2D min & ±z symmetry), A-17 (general quartic coeffs), and A-38 (Malitson)."""
+    if NODE is None:
+        pytest.skip('node not installed')
+    from levisim.core.units import mW, nm
+    from levisim.physics.bead import Bead
+    from levisim.physics.dark_focus import DarkFocusTweezer
+
+    # A-03 JS: exact z -> -z reflection symmetry for 175° vs 185°, trapped at 150° & gw=0.40
+    t175 = _run_js_dark_focus({'phase_deg': 175.0})['telemetry']
+    t185 = _run_js_dark_focus({'phase_deg': 185.0})['telemetry']
+    assert t175['trapped'] is True and t185['trapped'] is True
+    assert t175['z_eq_um'] == pytest.approx(-t185['z_eq_um'], rel=1e-4, abs=1e-5)
+    assert t175['barrier_rho_kT'] == pytest.approx(t185['barrier_rho_kT'], rel=1e-6)
+    assert t175['barrier_z_kT'] == pytest.approx(t185['barrier_z_kT'], rel=1e-6)
+
+    t150 = _run_js_dark_focus({'phase_deg': 150.0})['telemetry']
+    assert t150['trapped'] is True and t150['z_eq_um'] < -0.3
+
+    tgw40 = _run_js_dark_focus({'gauss_weight': 0.40})['telemetry']
+    assert tgw40['trapped'] is True and tgw40['rho_eq_um'] > 0.1
+
+    # A-17: general (theta, gauss_weight) quartic coefficients match DarkFocusTweezer.quartic_coefficients
+    js_gw70 = _run_js_dark_focus({'gauss_weight': 0.70})['telemetry']
+    dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53,
+                           θ=np.pi, gauss_weight=0.70, mie_overlap=True)
+    kz_py, krz_py, kr_py = dft.quartic_coefficients(Bead(r=575.0 * nm, λ=780.0 * nm, εr=1.45 ** 2))
+    assert js_gw70['kz_N_m'] == pytest.approx(kz_py, rel=1e-9)
+    assert js_gw70['krz_N_m3'] == pytest.approx(krz_py, rel=1e-9)
+    assert js_gw70['kr_N_m3'] == pytest.approx(kr_py, rel=1e-9)
+
+    # A-38: Malitson silica dispersion matches Python at 532 nm
+    mal_params = {'wavelength_nm': 532.0, 'use_malitson': True}
+    py_mal = compute_dark_focus_state(mal_params)['telemetry']
+    js_mal = _run_js_dark_focus(mal_params)['telemetry']
+    assert js_mal['m_ratio'] == pytest.approx(py_mal['m_ratio'], rel=1e-9)
+    assert js_mal['trap_depth_kT'] == pytest.approx(py_mal['trap_depth_kT'], rel=1e-6)

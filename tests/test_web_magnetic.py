@@ -231,3 +231,27 @@ def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
     res = compute_magnetic_spectra(params)
     assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(2.0 * base['telemetry']['gamma_gas_Hz'], rel=1e-12)
     assert max(res['Szz']) == pytest.approx(1e-24)   # no force noise left: only the display floor
+
+
+def test_magnetic_strong_a3_3d_saddle_and_anisotropic_graphite():
+    """Multipole trap depth finds off-axis 3D saddles (A-16) and graphite uses tensor χ_m (A-31)."""
+    if NODE is None:
+        pytest.skip('node not installed')
+
+    # A-31: Pyrolytic graphite quadrupole reflects anisotropic χ_m = diag(-8.5e-5, -8.5e-5, -4.5e-4)
+    pg_params = {'material': 'graphite', 'b_grad_T_m': 380.0, 'gap_mm': 1.0, 'radius_um': 5.0, 'num_points': 64}
+    py_pg = compute_magnetic_spectra(pg_params)
+    js_pg = _run_js_magnetic(pg_params)
+    assert py_pg['telemetry']['fz_Hz'] / py_pg['telemetry']['fx_Hz'] == pytest.approx(np.sqrt(450.0 / 85.0), rel=1e-3)
+    assert js_pg['telemetry']['fz_Hz'] == pytest.approx(py_pg['telemetry']['fz_Hz'], rel=1e-12)
+
+    # A-16: Strong-a3 multipole finds the ~3e7 K off-axis saddle (not the >2e8 K 6-ray overestimate)
+    a3_params = {
+        'material': 'graphite', 'field_model': 'multipole', 'b_grad_T_m': 10_000.0,
+        'gap_mm': 0.075, 'a3_over_a2': -0.5, 'a4_over_a2': -0.3, 'radius_um': 5.0, 'num_points': 64,
+    }
+    py_a3 = compute_magnetic_spectra(a3_params)
+    js_a3 = _run_js_magnetic(a3_params)
+    assert py_a3['telemetry']['is_levitated'] is True and js_a3['telemetry']['is_levitated'] is True
+    assert py_a3['telemetry']['trap_depth_K'] < 5e7
+    assert js_a3['telemetry']['trap_depth_K'] == pytest.approx(py_a3['telemetry']['trap_depth_K'], rel=5e-2)

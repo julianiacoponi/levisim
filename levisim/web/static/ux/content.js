@@ -371,14 +371,16 @@ export const MISSIONS = {
   dark_focus_tweezer: [
     {
       id: 'close_bottle',
-      title: 'Close the bottle',
-      brief: 'The phase between the two modes is off and the sphere is loose. Trap it again.',
+      title: 'Centre the bottle',
+      brief: 'The phase between the two modes is detuned, shifting the dark core off focus and lowering the axial barrier. Raise the axial barrier above 200 k_BT.',
       start: { preset: 'phase_detuned' },
-      metric: (t) => (t.trapped ? 1 : 0), target: 0.5, direction: 'above',
-      show: (v, t) => t.status,
-      hint: 'The Gaussian and the LG_{01} mode have to cancel exactly at the focus. How exactly? To within a degree.',
+      metric: (t) => t.barrier_z_kT, target: 200, direction: 'above',
+      also: (t) => t.trapped,
+      alsoText: 'trapped',
+      show: (v) => `axial barrier = ${n(v)} k_BT`,
+      hint: 'The Gaussian and LG_{01} modes cancel at z = 0 when they are in exact antiphase.',
       solution: [['sl-phase', 180]],
-      debrief: 'At θ = 180° the two modes are in antiphase at the focus and cancel; a degree or two away the centre is a faint hill of light instead of a hollow, and a low-index sphere slides off it.',
+      debrief: 'At θ = 180° the two modes cancel at the focus (z = 0), centring the dark bottle and maximising its axial barrier; detuning θ shifts the dark core along z where the Gouy-phase difference compensates.',
     },
     {
       id: 'shallow',
@@ -611,10 +613,10 @@ export const TOURS = {
     },
     {
       title: 'The phase',
-      preset: 'almeida2023', set: [['sl-phase', 178]], cam: 'slm', plots: ['intensity', 'potential'],
-      holds: (t) => !t.trapped && t.barrier_rho_kT === 0,
-      text: (t, p) => `The SLM sets the phase θ between a Gaussian and an LG_{01} mode. At θ = 180° they cancel at the focus; at ${n(p.phase_deg)}° the centre already holds ${n(100 * t.dark_core_ratio)} % of I_0 and is a faint hill of light, not a hollow, and the barrier is gone.`,
-      tryIt: 'Set θ back to 180° and the barrier returns.',
+      preset: 'almeida2023', set: [['sl-phase', 120]], cam: 'slm', plots: ['intensity', 'potential'],
+      holds: (t) => t.trapped && t.barrier_z_kT < 100 && t.barrier_rho_kT < 110,
+      text: (t, p) => `The SLM sets the phase θ between a Gaussian and an LG_{01} mode. At θ = 180° they cancel at the focus (z = 0); detuning to ${n(p.phase_deg)}° shifts the dark core axially where the Gouy phase compensates, lowering the axial barrier to ${n(t.barrier_z_kT)} k_BT and the radial barrier to ${n(t.barrier_rho_kT)} k_BT.`,
+      tryIt: 'Set θ back to 180° to centre the bottle and maximise the barrier.',
     },
     {
       title: 'Not a Gaussian',

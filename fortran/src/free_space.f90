@@ -334,6 +334,7 @@ contains
     !>   dp = -diag(gamma) * p dt + G_p dW,  Var(dW_k) = S_k dt
     !> Matches `levisim.simulation.integrators._ou_coefficients`.
     subroutine compute_ou_coefficients(gamma, num_noises, G_p, S, dt, c_ou, L_ou)
+        use, intrinsic :: iso_c_binding, only: c_double
         real(dp), intent(in)  :: gamma(3)
         integer, intent(in)   :: num_noises
         real(dp), intent(in)  :: G_p(3, num_noises)
@@ -347,6 +348,14 @@ contains
         integer  :: iwork(liwork), info
         real(dp) :: gsum, x, phi_val, max_diag, off_diag
         integer  :: i, j, k
+
+        interface
+            pure function c_expm1(val) bind(c, name="expm1")
+                use, intrinsic :: iso_c_binding, only: c_double
+                real(c_double), value :: val
+                real(c_double) :: c_expm1
+            end function c_expm1
+        end interface
 
         c_ou = exp(-gamma * dt)
         L_ou = 0.0_dp
@@ -368,9 +377,9 @@ contains
                 gsum = gamma(i) + gamma(j)
                 x    = gsum * dt
                 if (abs(x) > 1.0e-8_dp) then
-                    phi_val = (1.0_dp - exp(-x)) / gsum
+                    phi_val = -real(c_expm1(-real(x, c_double)), dp) / gsum
                 else
-                    phi_val = dt * (1.0_dp - 0.5_dp * x + (x * x) / 6.0_dp)
+                    phi_val = dt * (1.0_dp - 0.5_dp * x + (x * x) / 6.0_dp - (x * x * x) / 24.0_dp)
                 end if
                 sigma_ou(i, j) = D(i, j) * phi_val
             end do

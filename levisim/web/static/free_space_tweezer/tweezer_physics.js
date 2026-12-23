@@ -199,31 +199,35 @@ export function buildTrapPhysics(rawParams = {}) {
   const cosPsi = Math.cos(psi);
   const sinPsi = Math.sin(psi);
 
-  // One-sided (matching SpectralDensityTheory(one_sided=True))
+  // Photon recoil heating rates (Trap.photon_recoil_heating_rates, using |α_eff|^2)
+  // and recoil force PSD (Tweezer.noise, two-sided diagonal [N^2/Hz])
+  // One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
+  const alphaAbs = Math.hypot(alphaRe, alphaIm);
+  const recForcePref = (PI * HBAR / (15.0 * EPS0)) * ((alphaAbs * E0) / (2.0 * PI)) ** 2 * (k ** 5);
+  const SrecTwoX = p.photon_recoil ? 2.0 * recForcePref : 0.0;
+  const SrecTwoY = p.photon_recoil ? 1.0 * recForcePref : 0.0;
+  const SrecTwoZ = p.photon_recoil ? 7.0 * recForcePref : 0.0;
+  const recX = (2.0 * recForcePref) / (2.0 * m * HBAR * Ox0);
+  const xZpf = Math.sqrt(HBAR / (2.0 * m * Ox0));
+  const sImpSqlX = recX > 0 ? (xZpf * xZpf) / (2.0 * recX) : 0.0;
+
+  // One-sided (matching SpectralDensityTheory(one_sided=True) + 2 * Tweezer.noise when photon_recoil=true)
   const SthOne = 2.0 * SthTwo;
   const SdirOne = 2.0 * (beta * beta) * SthTwo;
-  const Sffx = SthOne + SdirOne * cosPsi * cosPsi;
-  const Sffy = SthOne + SdirOne * sinPsi * sinPsi;
-  const Sffz = SthOne;
+  const Sffx = SthOne + SdirOne * cosPsi * cosPsi + 2.0 * SrecTwoX;
+  const Sffy = SthOne + SdirOne * sinPsi * sinPsi + 2.0 * SrecTwoY;
+  const Sffz = SthOne + 2.0 * SrecTwoZ;
   const Sfpsi = SdirOne * cosPsi * sinPsi;
 
-  // Effective motional temperatures from equipartition (Trap.T_eff)
-  const TeffX = Tgas * Gth * (1.0 + beta * beta * cosPsi * cosPsi) / Gx;
-  const TeffY = Tgas * Gth * (1.0 + beta * beta * sinPsi * sinPsi) / Gy;
-  const TeffZ = Tgas * Gth / Gz;
+  // Effective motional temperatures from equipartition (including recoil diffusion when photon_recoil=true)
+  const TeffX = (SthTwo * (1.0 + beta * beta * cosPsi * cosPsi) + SrecTwoX) / (2.0 * m * KB * Gx);
+  const TeffY = (SthTwo * (1.0 + beta * beta * sinPsi * sinPsi) + SrecTwoY) / (2.0 * m * KB * Gy);
+  const TeffZ = (SthTwo + SrecTwoZ) / (2.0 * m * KB * Gz);
 
   // Coherence γ_xy (SpectralDensityTheory.γxy)
   const Xcoh = (beta * beta * cosPsi * sinPsi) ** 2;
   const Bcoh = 1.0 + beta * beta;
   const gammaXY = Math.sqrt(Xcoh / (Xcoh + Bcoh));
-
-  // Photon recoil heating rates (Trap.photon_recoil_heating_rates, using |α_eff|^2)
-  // One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
-  const alphaAbs = Math.hypot(alphaRe, alphaIm);
-  const recPref = (PI / (15.0 * HBAR * EPS0)) * ((alphaAbs * E0) / (2.0 * PI)) ** 2 * (k ** 5);
-  const recX = recPref * 2.0 * HBAR / (2.0 * m * Ox0);
-  const xZpf = Math.sqrt(HBAR / (2.0 * m * Ox0));
-  const sImpSqlX = recX > 0 ? (xZpf * xZpf) / (2.0 * recX) : 0.0;
 
   return {
     params: p,
@@ -232,7 +236,7 @@ export function buildTrapPhysics(rawParams = {}) {
     alphaRe, alphaIm,
     Ox, Oy, Oz, Ox0, Oy0, Oz0,
     Gth, Gx, Gy, Gz,
-    fth, SthTwo, SthOne, SdirOne, Sffx, Sffy, Sffz, Sfpsi,
+    fth, SthTwo, SthOne, SdirOne, SrecTwoX, SrecTwoY, SrecTwoZ, Sffx, Sffy, Sffz, Sfpsi,
     TeffX, TeffY, TeffZ, gammaXY,
     zEqLinear, zEqExact,
     xZpf, recX, sImpSqlX,
@@ -542,7 +546,10 @@ function matExp(M) {
   const n = M.length;
   let norm = 0;
   for (const row of M) norm = Math.max(norm, row.reduce((acc, v) => acc + Math.abs(v), 0));
-  const squarings = Math.max(0, Math.ceil(Math.log2(norm / 0.25)));
+  if (!Number.isFinite(norm)) {
+    throw new Error('matExp: matrix contains non-finite entries');
+  }
+  const squarings = norm > 0 ? Math.max(0, Math.ceil(Math.log2(norm / 0.25))) : 0;
   const scale = 2 ** -squarings;
   const X = M.map(row => row.map(v => v * scale));
   let E = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
@@ -594,11 +601,37 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
   const numSamples = Math.max(256, Math.round(duration_s * fs_Hz));
   const wx = tr.Ox, wy = tr.Oy;
   const gx = tr.Gx, gy = tr.Gy;
+  if (!tr.trapped || !(wx > 0) || !(wy > 0)) {
+    const rec = {
+      x: new Float64Array(numSamples),
+      y: new Float64Array(numSamples),
+      dt,
+      fs_Hz,
+      duration_s: numSamples * dt,
+      num_samples: numSamples,
+      trap: tr,
+      count: 0,
+      done: false,
+      step(n = numSamples) {
+        const end = Math.min(numSamples, rec.count + Math.max(0, Math.floor(n)));
+        const added = end - rec.count;
+        rec.count = end;
+        rec.done = end >= numSamples;
+        return added;
+      },
+      state() {
+        return [0, 0, 0, 0];
+      },
+    };
+    return rec;
+  }
   const beta = p.beta;
   const psi = (p.psi_deg * PI) / 180.0;
   const c = Math.cos(psi), sn = Math.sin(psi);
-  // velocity diffusion of the thermal force, 2 kB T Γ_th / m (m² s⁻³)
+  // velocity diffusion of the thermal force, 2 kB T Γ_th / m (m² s⁻³), plus recoil diffusion when enabled
   const D = (2 * KB * p.temperature_K * tr.Gth) / tr.m;
+  const DrecX = tr.SrecTwoX / (tr.m * tr.m);
+  const DrecY = tr.SrecTwoY / (tr.m * tr.m);
 
   // state s = (x, vx/ωx, y, vy/ωy), scaled so that every entry of A·dt is of order one
   const A = [
@@ -609,9 +642,9 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
   ];
   const Q = [
     [0, 0, 0, 0],
-    [0, (D * (1 + beta * beta * c * c)) / (wx * wx), 0, (D * beta * beta * c * sn) / (wx * wy)],
+    [0, (D * (1 + beta * beta * c * c) + DrecX) / (wx * wx), 0, (D * beta * beta * c * sn) / (wx * wy)],
     [0, 0, 0, 0],
-    [0, (D * beta * beta * c * sn) / (wx * wy), 0, (D * (1 + beta * beta * sn * sn)) / (wy * wy)],
+    [0, (D * beta * beta * c * sn) / (wx * wy), 0, (D * (1 + beta * beta * sn * sn) + DrecY) / (wy * wy)],
   ];
   // Van Loan: exp([[-A, Q], [0, Aᵀ]] dt) = [[·, F⁻¹ Qd], [0, Fᵀ]]
   const M = Array.from({ length: 8 }, () => new Array(8).fill(0));
@@ -755,7 +788,13 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
   const segLen = num_samples_per_segment
     ? Math.max(16, Math.min(N, Math.floor(num_samples_per_segment)))
     : Math.max(16, Math.floor(N / Math.max(1, Math.floor(num_segments))));
-  const step = Math.max(1, Math.round(segLen * (1.0 - ov)));
+  const roundHalfToEven = x => {
+    const f = Math.floor(x);
+    const diff = x - f;
+    if (Math.abs(diff - 0.5) < 1e-12) return (f % 2 === 0) ? f : f + 1;
+    return Math.round(x);
+  };
+  const step = Math.max(1, roundHalfToEven(segLen * (1.0 - ov)));
   const totalSegs = ov > 0 ? Math.max(1, 1 + Math.floor((N - segLen) / step)) : Math.max(1, Math.floor(N / segLen));
   const nAvg = num_segments_to_average
     ? Math.max(1, Math.min(totalSegs, Math.floor(num_segments_to_average)))

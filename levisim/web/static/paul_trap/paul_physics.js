@@ -196,6 +196,43 @@ export function mathieuStabilityBoundaries(numPts = 90) {
 }
 
 /**
+ * Exact Hill continued-fraction static DC response of y'' + (a + 2q cos 2τ) y = 1:
+ * returns { c0, c1Amp } where y(τ) = c0 + 2 c1 cos(2τ) + ..., so x_eq = c0 * f0 and
+ * first-harmonic excess micromotion amplitude is c1Amp * |f0| (f0 = 4 F_stray / (m Ω_rf²)).
+ */
+export function mathieuStaticResponse(a, q, depth = 8) {
+  let r = 0.0;
+  for (let n = depth; n >= 1; n--) {
+    const denom = a - 4.0 * n * n + q * r;
+    r = Math.abs(denom) > 1e-15 ? -q / denom : 0.0;
+  }
+  const denom0 = a + 2.0 * q * r;
+  if (!(denom0 > 1e-15)) return { c0: 0.0, c1Amp: 0.0 };
+  const c0 = 1.0 / denom0;
+  return { c0, c1Amp: Math.abs(2.0 * r * c0) };
+}
+
+/**
+ * Exact Hill continued-fraction Floquet sideband weights (C_{-2}/C_0)^2 and (C_{+2}/C_0)^2
+ * at |ω - Ω_rf| (lower) and ω + Ω_rf (upper) for a stable Mathieu axis (a, q, β).
+ */
+export function mathieuSidebandWeights(a, q, beta, depth = 8) {
+  if (!Number.isFinite(beta) || q === 0.0) {
+    const w = (0.25 * q) ** 2;
+    return { wMinus: w, wPlus: w };
+  }
+  const branch = sign => {
+    let r = 0.0;
+    for (let k = depth; k >= 1; k--) {
+      const denom = (beta + 2.0 * sign * k) ** 2 - a - q * r;
+      r = Math.abs(denom) > 1e-15 ? q / denom : 0.0;
+    }
+    return r * r;
+  };
+  return { wMinus: branch(-1), wPlus: branch(+1) };
+}
+
+/**
  * Computes Paul trap Mathieu parameters, exact Floquet stability, secular frequencies,
  * excess micromotion, and one-sided secular + micromotion sideband PSDs.
  */
@@ -262,10 +299,11 @@ export function computePaulSpectraJS(rawParams = {}) {
   const SfTh = 4.0 * m * KB * Tgas * GammaGas;
   const SfTot = SfTh + SfElec;
 
-  // Excess micromotion from stray DC electric field along x
-  const kx = m * omegaSec[0] * omegaSec[0];
-  const xEqStray = kx > 0 ? (Q * p.E_stray_V_m) / kx : 0.0;
-  const xMicromotionAmp = 0.5 * Math.abs(qArr[0]) * Math.abs(xEqStray);
+  // Excess micromotion from stray DC electric field along x using exact Hill static susceptibility χ(0)
+  const f0Stray = (4.0 * Q * p.E_stray_V_m) / (m * omegaRF * omegaRF);
+  const staticRespX = mathieuStaticResponse(aArr[0], qArr[0]);
+  const xEqStray = staticRespX.c0 * f0Stray;
+  const xMicromotionAmp = staticRespX.c1Amp * Math.abs(f0Stray);
 
   // Dynamic frequency grid spanning secular frequencies + first RF micromotion sidebands
   const fSecKHz = omegaSec.map(w => w / KHZ);
@@ -291,17 +329,19 @@ export function computePaulSpectraJS(rawParams = {}) {
 
   const lorentz = (w, w0, g) => 1.0 / ((w0 * w0 - w * w) ** 2 + (w * g) ** 2);
 
+  const sbWeights = [0, 1, 2].map(j => mathieuSidebandWeights(aArr[j], qArr[j], betaArr[j]));
+
   for (let i = 0; i < N; i++) {
     const w = f_kHz[i] * KHZ;
     const out = [0, 0, 0];
     for (let j = 0; j < 3; j++) {
       const w0 = omegaSec[j];
-      const qj = qArr[j];
-      // Secular Lorentzian + intrinsic micromotion sidebands S_mm(ω) = (q_j/4)^2 [S_sec(|ω - Ω_rf|) + S_sec(ω + Ω_rf)]
+      const { wMinus, wPlus } = sbWeights[j];
+      // Secular Lorentzian + exact Hill Floquet micromotion sidebands at Ω_rf ± Ω_j
       const sec = (SfTot / (m * m)) * lorentz(w, w0, GammaDisp);
-      const sbWeight = (0.25 * qj) ** 2;
+      const sbWeight = w <= omegaRF ? wMinus : wPlus;
       const sbDiff = sbWeight * (SfTot / (m * m)) * lorentz(Math.abs(w - omegaRF), w0, GammaDisp);
-      const sbSum = sbWeight * (SfTot / (m * m)) * lorentz(w + omegaRF, w0, GammaDisp);
+      const sbSum = wPlus * (SfTot / (m * m)) * lorentz(w + omegaRF, w0, GammaDisp);
       let excessMM = 0.0;
       if (j === 0 && xMicromotionAmp > 0) {
         const bw = Math.max(GammaDisp * 2.0, 0.015 * omegaRF);
