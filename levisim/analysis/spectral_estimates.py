@@ -40,7 +40,9 @@ def block_spectra(a, b, Δt, num_samples_per_block, window='blackmanharris', ban
         a: real trace; trailing samples that do not fill a block are dropped
         b: real trace of the same length as ``a``
         Δt: sample spacing [s]
-        num_samples_per_block: samples per block, so that the bin width is 1/(num_samples_per_block·Δt)
+        num_samples_per_block: samples per block, so that the bin width is 1/(num_samples_per_block·Δt).
+            It has to be well below the linewidth Γ/2π: a line is broadened by a block of finite length
+            (see fit_lorentzian_psd in levisim.analysis.measured_spectra)
         window: None or 'rectangular' (no window), a scipy.signal.get_window spec (default: the
             four-term Blackman-Harris window, whose sidelobes are 92 dB down) or an array of length
             num_samples_per_block

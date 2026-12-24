@@ -91,6 +91,25 @@ co-spectra $C_{xy}$ whose sign fixes the quadrant, and **(c)** recovered vs set 
 
 - Lorentzian fits weight the bins by the inverse of the spectrum, which suits averaged spectra; a single
   periodogram scatters too much for that.
+- The bins have to be much narrower than the lines. A spectrum averaged over segments of length $T$ has
+  bins of $1/T$ and broadened lines: without a window, the fitted damping is
+  $\Gamma_\mathrm{fit} = \Gamma + 2/T$. The broadening cancels in $F_{xx}$ and $F_{yy}$, but $F_{xy}$ is too
+  small by the factor $\sqrt{\Gamma_x\Gamma_y/(\Gamma_{\mathrm{fit},x}\Gamma_{\mathrm{fit},y})}$. For
+  $\Gamma_x/2\pi$ = 2.3 kHz and $\Gamma_y/2\pi$ = 2.0 kHz, $S_\mathrm{dir} = 2.385$, $S_\mathrm{th} = 1$ and
+  $\psi = -37°$, the result is
+
+  | bins, window | $\Gamma_\mathrm{fit}/\Gamma$ (x, y) | $S_\mathrm{dir}$ | $S_\mathrm{th}$ | $\psi$ |
+  |---|---|---|---|---|
+  | 244 Hz, none | 1.033, 1.039 | 2.310 | 1.037 | −36.7° |
+  | 488 Hz, none | 1.067, 1.079 | 2.240 | 1.073 | −36.5° |
+  | 977 Hz, none | 1.136, 1.161 | 2.109 | 1.138 | −35.9° |
+  | 488 Hz, Hann | 1.013, 1.014 | 2.358 | 1.014 | −36.9° |
+  | 977 Hz, Hann | 1.052, 1.055 | 2.279 | 1.053 | −36.6° |
+
+  If the length of the segments is known and no window was used, dividing $F_{xy}$ by that factor, with
+  $\Gamma = \Gamma_\mathrm{fit} - 2/T$, gives the true $F_{xy}$ to 0.2 % in these examples.
+  `force_matrix_in_thermal_units` issues a warning for lines narrower than 3 bins. Moving the spectra to a
+  finer axis with `interpolated` does not help.
 - Choose `x_band` and `y_band` to hold one peak each: the tail of the other mode biases the fit.
 - A cross-spectrum with a thermal-only background (e.g. electronic cross-talk) should have that
   background subtracted before the fit.

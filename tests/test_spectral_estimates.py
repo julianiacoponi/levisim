@@ -69,6 +69,24 @@ def test_force_matrix_fit_recovers_the_force_matrix(part):
     np.testing.assert_allclose([ψ_fit, S_dir_fit, S_th_fit], [ψ, S_dir, S_th], rtol=1e-12)
 
 
+def test_cross_term_is_fitted_with_inverse_variance_weights():
+    """
+    The co-spectrum scatters in proportion to |χx χy|: an error of one standard deviation in one bin moves F_xy
+    by an amount ∝ cos θ, θ = arg(χx χy*), whether the bin is on a peak or in a wing
+    """
+    ω = 2 * np.pi * np.linspace(130e3, 170e3, 401)
+    χx = susceptibility(2 * np.pi * 155e3, 2 * np.pi * 2e3, ω)
+    χy = susceptibility(2 * np.pi * 145e3, 2 * np.pi * 2e3, ω)
+
+    def influence(k):
+        G = np.zeros(len(ω), dtype=complex)
+        G[k] = abs(χx[k] * χy[k])
+        return force_matrix_fit(np.abs(χx)**2, np.abs(χy)**2, G, χx, χy, part='C')[2]
+
+    cosθ = np.cos(np.angle(χx * np.conj(χy)))
+    assert influence(10) / influence(250) == pytest.approx(cosθ[10] / cosθ[250], rel=1e-9)
+
+
 def test_force_matrix_fit_rejects_an_unknown_part():
     with pytest.raises(ValueError):
         force_matrix_fit(np.ones(3), np.ones(3), np.ones(3), np.ones(3), np.ones(3), part='X')

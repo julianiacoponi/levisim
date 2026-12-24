@@ -27,6 +27,7 @@ class Trace:
             'm' for simulation of x,y,z translation in metres
             'kg·m/s' for simulation of px,py,pz momentum in kilogram-metres-per-second
             'V' for experimental data in Volts
+            'counts' for experimental data from a digitiser whose volts_per_count is not given
         - source: either of type Simulation, or Experiment
     """
 

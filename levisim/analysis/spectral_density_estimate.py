@@ -14,8 +14,6 @@ import warnings
 
 import numpy as np
 
-from scipy.optimize import curve_fit
-
 from levisim.core.constants import kB
 from levisim.core.units import (
     nm,
@@ -23,6 +21,7 @@ from levisim.core.units import (
     Hz, kHz,
 )
 from levisim.core.logger import logger
+from levisim.core.utils import whole_steps
 from levisim.core.warnings import LevisimWarning
 
 
@@ -33,8 +32,10 @@ class SpectralDensityEstimate:
     - PSD (Power Spectral Density), if B=A, e.g. Sxx, Syy etc.
     - CSD (Cross-correlation Spectral Density), if B≠A, e.g. Sxy etc.
 
-    Bartlett's method: the traces are cut into `num_segments` non-overlapping segments, each is
-    (optionally) windowed and Fourier transformed, and the periodograms X*_i(f) Y_i(f) are averaged.
+    Bartlett's method: the traces are cut into `num_segments` segments, each is (optionally) windowed and
+    Fourier transformed, and the periodograms X*_i(f) Y_i(f) are averaged. The segments do not overlap,
+    unless `overlap` is given (Welch's method): then they keep the length set by num_segments, and as many
+    as fit are averaged, each starting (1 - overlap) of a segment after the one before.
     Normalised so that, for the default rectangular window, the two-sided estimate obeys Parseval
     exactly: Σ S(f_k) Δf = 〈a b〉 over the averaged samples. Units: [A][B]/Hz, e.g. m²/Hz.
 
@@ -51,15 +52,19 @@ class SpectralDensityEstimate:
     FreeSpaceSimulation runs of the same length and Δt), or a source with trajectories (a
     CavitySimulation) and `ensemble=True` (every trajectory) or `ensemble=[k0, k1, ...]` (those
     trajectories). The estimate's values are then the ensemble average, averaging_time is the total
-    averaged time (members × segments × segment time), and the per-segment arrays
+    averaged time (members × the time that the segments of one member cover), and the per-segment arrays
     (fft_per_segment_A/B, SDs_per_segment, covariance matrices) gain a leading ensemble axis of
     length num_ensemble_members. Without an ensemble nothing changes.
 
-    Keyword arguments: window [None => rectangular], see the window property; fit_PSD_kwargs;
-    num_segments_to_average; subtract_segment_mean [False] (subtract each segment's mean before
-    windowing); keep_segments [False] (True stores the per-segment arrays, which hold
-    members × samples complex numbers each); fit [True]; debug.
+    Keyword arguments: window [None => rectangular], see make_window; fit [True] and fit_PSD_kwargs, see
+    fit_PSD; num_segments_to_average; overlap [0] (the fraction of its length, in [0, 1), that a segment
+    shares with the next; see effective_averages); subtract_segment_mean [False] (subtract each segment's
+    mean before windowing); keep_segments [False] (True stores the per-segment arrays, which hold
+    members × samples complex numbers each); debug.
     """
+
+    # fit_PSD gives no result for a narrower line, whose width and height are those of the window's transform
+    min_bins_per_linewidth = 3
 
     properties = [
         'Axes',
@@ -193,10 +198,11 @@ class SpectralDensityEstimate:
             int(kwargs.get('num_segments_to_average', self.num_segments)),
             self.num_segments,
         )
-        self.averaging_time = self.num_segments_to_average * self.segment_time
-        if self.is_ensemble:
-            # every member contributes num_segments_to_average periodograms
-            self.averaging_time = self.num_ensemble_members * self.averaging_time
+        if self.num_segments_to_average < 1:
+            raise ValueError(f'num_segments_to_average must be at least 1, not {self.num_segments_to_average}')
+        # the time that the averaged segments cover: the samples that overlapping segments share count once
+        num_averaged_samples = self.num_samples_per_segment + (self.num_segments_to_average - 1) * self.segment_step
+        self.averaging_time = self.num_ensemble_members * num_averaged_samples * self.source.Δt
         self.measurement_bandwidth = 1 / self.averaging_time
 
         # NOTE: answer to "figure out best window?": there is no single best one - a window trades
@@ -332,11 +338,11 @@ class SpectralDensityEstimate:
 
         # if num_segments_to_average != num_segments, the above need a further factor of
         # 1 / (num_segments_to_average / num_segments)
-        # i.e. convert num_segments to num_segments_to_average
-        # i.e. convert source.time_length to self.averaging_time
+        # i.e. convert num_segments to num_segments_to_average (of every member of an ensemble)
+        # NOTE: this counts every segment in full, also where they overlap (unlike averaging_time)
 
         # then, apply the factor of Δt - for each FFT, so Δt**2 ! - outside the loop, for efficiency
-        normalisation = (source.Δt**2 / self.averaging_time)
+        normalisation = source.Δt**2 / (K * (n_avg * self.segment_time))
         # overall, equivalent to
         # Δt / num_samples (if num_segments_to_average = num_segments)
         # i.e. doesn't depend on the number of segments!
@@ -373,13 +379,11 @@ class SpectralDensityEstimate:
             self.freq_range = np.fft.fftshift(fftfreqs)
             self.values = np.fft.fftshift(fft_spectrum)
 
-        # self.Afit, self.Ωfit, self.Γfit = 0, 0, 0
-        # self.Afit_sd, self.Γfit_sd, self.Ωfit_sd = 0, 0, 0
         # fit the PSD automatically for the position axes of a source that has a Trap
         trap = getattr(source, 'trap', None)
         if self.type == 'PSD' and trap is not None and self.A.axis in trap.Γj and kwargs.get('fit', True):
             fit_PSD_kwargs = kwargs.get('fit_PSD_kwargs', {})
-            self.fit_PSD(**fit_PSD_kwargs)
+            self.fit_PSD(stacklevel=3, **fit_PSD_kwargs)
 
     @staticmethod
     def _ensemble_members(source, ensemble):
@@ -440,17 +444,20 @@ class SpectralDensityEstimate:
         """
         Prints info on the spectral density estimate
         """
+        units_A, units_B = (getattr(trace, 'units', 'm') for trace in (self.A, self.B))
+        in_metres = units_A == units_B == 'm'
+        units2 = 'm²' if in_metres else f'({units_A})²' if units_A == units_B else f'({units_A})({units_B})'
         fit_str = ''
         if self.type == 'PSD':
-            if hasattr(self, 'Afit'):
+            if getattr(self, 'Afit', None) is not None:
                 fit_str += (
-                    f'\n    Afit = {self.Afit:.3e} ± {self.Afit_sd:.3e} m²/s²'
+                    f'\n    Afit = {self.Afit:.3e} ± {self.Afit_sd:.3e} {units2}/s²'
                     f'\n    Ωfit = {self.Ωfit / kHz:.3f} ± {self.Ωfit_sd / kHz:.3f} kHz'
                     f'\n    Γfit = {self.Γfit / kHz:.3f} ± {self.Γfit_sd / kHz:.3f} kHz'
                     f'\n'
                 )
-            T_area = self.temperature_via_area
-            T_fit = self.temperature_via_fit
+            T_area = self.temperature_via_area if in_metres else None
+            T_fit = self.temperature_via_fit if in_metres else None
             if T_area is not None:
                 fit_str += f'\n    temperature_via_area = {T_area:.3f} K'
             if T_fit is not None:
@@ -459,6 +466,10 @@ class SpectralDensityEstimate:
                 fit_str += '\n'
         area = self.area
         σ = np.sqrt(area) if area >= 0 else np.nan
+        if in_metres:
+            area_str = f'\n    Var = Area = {area / nm**2:.3f} nm²\n    σ = √Area = {σ / nm:.3f} nm'
+        else:
+            area_str = f'\n    Var = Area = {area:.4g} {units2}\n    σ = √Area = {σ:.4g} √{units2}'
         print(
             f'SpectralDensityEstimate(id={id(self)}'
             f'\n    S_AB = S_{self.AB}'
@@ -467,6 +478,7 @@ class SpectralDensityEstimate:
             f'\n'
             f'\n    num_segments = {self.num_segments}'
             f'\n    num_segments_to_average = {self.num_segments_to_average}'
+            f'\n    effective_averages = {self.effective_averages:.1f} (overlap = {self.overlap:g})'
             f'\n'
             f'\n    num_samples_per_segment = {self.num_samples_per_segment}'
             f'\n    len(freq_range) = {len(self.freq_range)}'
@@ -478,8 +490,7 @@ class SpectralDensityEstimate:
             f'\n    measurement_bandwidth = {self.measurement_bandwidth:.3f} Hz'
             f'\n    window = {self.window}'
             f'\n'
-            f'\n    Var = Area = {area / nm**2:.3f} nm²'
-            f'\n    σ = √Area = {σ / nm:.3f} nm'
+            f'{area_str}'
             f'\n'
             f'{fit_str}'
             f'\n    type(source)={type(self.source)}'
@@ -531,28 +542,62 @@ class SpectralDensityEstimate:
         if num_segments is not None:
             self.num_segments = int(num_segments)
             self.num_samples_per_segment = int(self.source.num_samples // num_segments)
-            self.Δf = 1 / self.segment_time
 
         elif num_samples_per_segment is not None:
             self.num_samples_per_segment = int(num_samples_per_segment)
             self.num_segments = int(self.source.num_samples // num_samples_per_segment)
-            self.Δf = 1 / self.segment_time
 
         elif desired_Δf is not None:
-            if desired_Δf < self.source.min_Δf:
+            self.num_segments = whole_steps(desired_Δf, self.source.min_Δf)
+            if self.num_segments < 1:
                 raise ValueError('Frequency bin size cannot be smaller than 1 / time_length!')
-            self.num_segments = int(self.source.time_length * desired_Δf)
             self.num_samples_per_segment = int(self.source.num_samples // self.num_segments)
 
             # NOTE: since I am not implementing any zero-padding, the frequency bin size is limited
             # by integer ratios of the number of samples.
             # thus, the Δf kwarg is more of a 'suggestion', hence qualifying it with 'desired'
-            self.Δf = 1 / self.segment_time
+
+        if self.num_segments < 1 or self.num_samples_per_segment < 1:
+            raise ValueError(
+                f'a trace of {self.source.num_samples} samples cannot be cut into segments of at least 1 sample with'
+                f' {num_segments=}, {num_samples_per_segment=}, {desired_Δf=}'
+            )
+        self.Δf = 1 / self.segment_time
 
     @property
     def segment_time(self):
         """ Time length of a segment of the time trace that a one-shot spectral density estimate is made from """
         return self.num_samples_per_segment * self.source.Δt
+
+    def _overlapping_windows(self):
+        """
+        For each distance of j segments whose samples overlap: the weight (2 - δ_j0) (1 - j/n) of these pairs
+        in the variance of a mean over n segments, and the windows of the two segments where they overlap
+        """
+        M, step, n = self.num_samples_per_segment, self.segment_step, self.num_segments_to_average
+        w = np.ones(M) * self.window
+        for j in range(min(n, (M - 1) // step + 1)):
+            yield (2 if j else 1) * (1 - j / n), w[j*step:], w[:M - j*step]
+
+    @property
+    def effective_averages(self):
+        """
+        The number of independent segments that would give each bin the scatter of this estimate
+
+        The relative standard deviation of a bin is 1/√effective_averages. Without overlap this is the number
+        of averaged segments, num_segments_to_average × num_ensemble_members. Overlapping segments share
+        samples: two of them that start j·D samples apart have correlated transforms, and the average of n is
+        worth fewer independent ones (Welch, IEEE Trans. Audio Electroacoust. **15**, 70 (1967))::
+
+            n / [1 + 2 Σ_j (1 - j/n) ρ_j²],   ρ_j = Σ_k w_k w_(k+jD) / Σ_k w_k²
+
+        [·]
+        """
+        correlation = sum(
+            weight * (np.dot(w1, w2) / self.num_samples_per_segment)**2
+            for weight, w1, w2 in self._overlapping_windows()
+        )
+        return self.num_ensemble_members * self.num_segments_to_average / correlation
 
     @property
     def Ω(self):
@@ -573,45 +618,19 @@ class SpectralDensityEstimate:
     @property
     def Γ(self):
         """
-        Estimates the full-width half maximum (rad/s)
-        by calculating the difference between the two values closest to half the spectral peak value
-        on the positive-frequency half of the spectrum
+        The full width at half maximum of the resonance line (rad/s), Γfit of fit_PSD; None if there is no fit
+
+        It is not read off the spectrum itself, because the scatter of the bins raises the maximum, and with it
+        the half maximum.
         """
-        if self.type != 'PSD':
-            return None
-
-        # skip the DC bin and restrict the FWHM search to positive frequencies so a two-sided
-        # spectrum measures the width of the +Ω peak rather than the ~2Ω span between ±Ω
-        start = 1 if self.one_sided else self.halfway_index + 1
-        vals = np.real(self.values[start:])
-        if len(vals) == 0:
-            return None
-        halfmax = np.max(vals) / 2
-
-        # this should pick out the indices of the values closest to Ωj ± Γj/2
-        self.Γ_indices, = np.where(np.isclose(
-            vals,
-            halfmax,
-            atol=halfmax / 5,
-        ))
-        self.Γ_indices += start
-
-        # hence, the linewidth can be estimated as the largest of the diffs of these values
-        try:
-            return max(np.diff(self.freq_range[self.Γ_indices])) * Hz
-        except ValueError:
-            warnings.warn(
-                'Linewidth estimate failed: no pair of points found around the half maximum'
-                f' (len(Γ_indices) = {len(self.Γ_indices)}), so returning None',
-                LevisimWarning, stacklevel=2,
-            )
-            return None
+        return getattr(self, 'Γfit', None)
 
     @property
     def area(self):
         """
         Discrete Parseval area under the spectral density estimate: Σ Re(S(f_k)) Δf.
         Uses a Riemann sum rather than the trapezoidal rule so the DC bin (f = 0) is not halved.
+        This is the variance of the whole trace, with any detection floor up to the Nyquist frequency.
         [units of the trace]²
         """
         return float(np.sum(np.real(self.values)) * self.Δf)
@@ -634,9 +653,17 @@ class SpectralDensityEstimate:
 
         Therefore expecting T = (mΩ² / kb) * Area
 
+        with Ω = Ωfit, or the Ωj of the trap if there is no fit.
+
+        A white detection floor G (one-sided) adds G f_Nyq to the area. The `detection_floor` of a simulation
+        is known and is subtracted. The floor of a measured trace is not known here, and makes T too high by
+        mΩ² G f_Nyq / kb: use temperature_via_fit, where the floor is fitted.
+
         NOTE: since 〈z〉≠ 0, Var(z) =〈z²〉- 〈z〉², so the z-trace needs to be adjusted for it to
         give a sensible answer for the temperature_via_area
 
+        None, with a LevisimWarning, if the trace is not in metres.
+        [K]
         """
         if self.type != 'PSD':
             return None
@@ -646,15 +673,41 @@ class SpectralDensityEstimate:
             return None
 
         axis = self.A.axis
-        if hasattr(self, 'Ωfit'):
+        if getattr(self, 'Ωfit', None) is not None:
             Ω = self.Ωfit
         elif axis in trap.Ωj:
             Ω = trap.Ωj[axis]
         else:
             return None
 
+        if not self._gives_a_temperature():
+            return None
+
+        # the floor of a simulation, averaged over the members of an ensemble; Var = G/2Δt = G f_Nyq
+        simulations = [getattr(member.traces[self.AB[0]], 'source', None) for member in self.members]
+        floor = np.mean([s.detection_floor_for(axis) if hasattr(s, 'detection_floor_for') else 0 for s in simulations])
+
         equipartition_factor = trap.bead.m * Ω**2 / kB
-        return equipartition_factor * (self.area)
+        return equipartition_factor * (self.area - floor * self.source.Nyquist_frequency)
+
+    def _gives_a_temperature(self):
+        """
+        Whether the trace is a position in metres; LevisimWarning if not, or if the bead's mass is a guess
+        """
+        units = getattr(self.A, 'units', 'm')
+        if units != 'm':
+            warnings.warn(
+                f'SpectralDensityEstimate: the trace {self.A.axis!r} is in {units}, not in metres, so its temperature'
+                ' is None; calibrate the trace first, e.g. with the V_per_m_calibrations_dict of an Experiment',
+                LevisimWarning, stacklevel=3,
+            )
+        elif getattr(self.source, 'trap_is_default', False):
+            warnings.warn(
+                f'SpectralDensityEstimate: the temperature uses the mass of the default bead, {self.source.trap.bead.m:.3g} kg,'
+                ' because the Experiment was given no trap; pass Experiment(..., trap=...) with your bead',
+                LevisimWarning, stacklevel=3,
+            )
+        return units == 'm'
 
     def frequency_to_index(
         self,
@@ -679,11 +732,9 @@ class SpectralDensityEstimate:
 
         # Δf converts index-to-frequency(Hz)
         # 1/Δf converts frequency(Hz)-to-index
-
-        # by using int( // ), any value below the Nyquist freq. (even by a tiny amount)
-        # will be taken to the correct 'floor' for the indexing to work
-        lower_index =  int(lower_bound_Hz // self.Δf)
-        upper_index = int(upper_bound_Hz // self.Δf)
+        # a bound between two bins is taken to the lower one
+        lower_index = whole_steps(lower_bound_Hz, self.Δf)
+        upper_index = whole_steps(upper_bound_Hz, self.Δf)
 
         if self.one_sided:
             # for one-sided spectra, I throw away the negative frequencies, leaving:
@@ -713,25 +764,50 @@ class SpectralDensityEstimate:
 
     def fit_PSD(
         self,
-        # starting guesses for the fit function
-        A0=None,
+        # where to start [Hz]; None: at the highest bin, with the width that the area under the line gives
         Γ0=None,
         Ω0=None,
-        # the range of Hz values in which to fit; None defaults to (1 kHz, min(500 kHz, f_Nyq))
+        # the range of Hz values in which to look for the line; None defaults to (1 kHz, min(500 kHz, f_Nyq))
         fit_range=None,
-        # error tolerance on the function evaluations
-        ftol=1e-10,
-        # maximum number of function evaluations
-        maxfev=1e9,
         debug=False,
+        # which line of code the LevisimWarning points at, as in warnings.warn
+        stacklevel=2,
     ):
-        """ Fits for the PSDs, all done in Hertz """
+        """
+        Fits the resonance line of a PSD with a Lorentzian on a white floor
+
+        ::
+
+            S(ω) = A Γ / ((Ω² - ω²)² + Γ²ω²) + floor
+
+        with fit_lorentzian_psd (relative residuals, because the scatter of a PSD estimate is proportional
+        to its mean), on Ω ± 10 linewidths around the highest bin. If another line is higher or that close,
+        give a `fit_range` that holds only the line you want.
+
+        Sets, in angular variables and in the sidedness of the estimate, each with a standard deviation
+        (`Afit_sd` etc.):
+
+            - Afit = 2 kB T_eff / m (two-sided), 4 kB T_eff / m (one-sided), see temperature_via_fit [m²/s²]
+            - Γfit, the damping rate [rad/s]. A segment of finite length broadens the line, to
+              Γ + (w_first² + w_last²)/T_segment for a window w of unit mean square, i.e. Γ + 2/T_segment
+              for the rectangular window; this broadening is subtracted. What is left for a line of 3 bins
+              is at most 1 % (rectangular), 1.5 % (Hann) and 3 % (Blackman-Harris)
+            - Ωfit, the resonant frequency [rad/s]
+            - floor_fit, the floor under the line; it includes what the window leaks of the line [m²/Hz]
+
+        The standard deviations are those of the scatter of the bins of a harmonic oscillator, given the number
+        of segments, their overlap and the window. They hold for about 5 averages or more: with fewer, the
+        relative residuals favour the bins that are low by chance. A frequency that wanders during the run,
+        e.g. with the amplitude of an uncooled motion along another axis (anharmonic trap), widens the line and
+        moves it by more than these.
+        `fit_params` are A, Γ, Ω and the floor of the line as it stands in the estimate (Γ not corrected)
+        in Hz, the arguments of `fitting_func`.
+
+        If there is no clear line, or it is narrower than `min_bins_per_linewidth` = 3 frequency bins, all of
+        these are None, with a LevisimWarning.
+        """
         if self.type != 'PSD':
             return None
-
-        def responsefit_1_peak(ω, A, Γ, Ω):
-            """ Function to fitting 1 response curve """
-            return A * Γ / ((Ω**2 - ω**2)**2 + (Γ*ω)**2)
 
         if fit_range is None:
             f_Nyq = self.source.Nyquist_frequency
@@ -741,61 +817,113 @@ class SpectralDensityEstimate:
 
         self.fit_range = fit_range
 
-        sidedness = 2 if self.one_sided else 1
-        trap = getattr(self.source, 'trap', None)
-        if A0 is None:
-            if trap is None or self.A.axis not in trap.T_eff:
-                raise ValueError(
-                    'fit_PSD requires an explicit A0 starting guess when source has no trap for this axis'
-                )
-            # amplitude in Hz variables: A_Hz = 2 kB T_eff / m / (2π)³, doubled if one-sided (see Trap.A_Hz)
-            A0 = sidedness * trap.A_Hz * trap.T_eff[self.A.axis] / trap.gas.T
-        if Γ0 is None:
-            if trap is None or self.A.axis not in trap.Γj:
-                raise ValueError(
-                    'fit_PSD requires an explicit Γ0 starting guess when source has no trap for this axis'
-                )
-            Γ0 = trap.Γj[self.A.axis] / Hz
-        if Ω0 is None:
-            Ω0 = self.Ω / Hz
-
-        p0_Hz = (A0, Γ0, Ω0)
-
-        freqs, PSD_vals = self.get_plot_points(*fit_range)
-        # a PSD is real; the values are stored as complex (shared with the CSD code path)
-        PSD_vals = np.real(PSD_vals)
-        if debug:
-            logger.debug(
-                'fit_PSD: range={}, freqs from {} to {} Hz, starting values A0={:.3f}, Γ0={:.3f} Hz, Ω0={:.3f} Hz',
-                fit_range, min(freqs), max(freqs), A0, Γ0, Ω0,
+        if not self._fit_line(Γ0, Ω0, debug):
+            self.fit_params = self.fit_params_covariance_matrix = self.fit_params_st_devs = None
+            self.Afit = self.Γfit = self.Ωfit = self.floor_fit = None
+            self.Afit_sd = self.Γfit_sd = self.Ωfit_sd = self.floor_fit_sd = None
+            warnings.warn(
+                f'SpectralDensityEstimate: S_{"".join(self.AB)} has no clear line between {fit_range[0]:g} and {fit_range[1]:g} Hz'
+                f' that is wider than {self.min_bins_per_linewidth} frequency bins of {self.Δf:.4g} Hz, so Afit, Γfit,'
+                ' Ωfit and temperature_via_fit are None. A narrow line needs longer segments (fewer num_segments, or a'
+                ' longer trace), and one of several lines a fit_range of its own; pass fit=False if you only need the'
+                ' spectrum',
+                LevisimWarning, stacklevel=stacklevel,
             )
 
-        self.fitting_func = responsefit_1_peak
-        self.fit_params, self.fit_params_covariance_matrix = curve_fit(
-            self.fitting_func,
-            freqs,
-            PSD_vals,
-            p0=p0_Hz,
-            ftol=ftol,
-            maxfev=int(maxfev),
-        )
+    @staticmethod
+    def fitting_func(f, A, Γ, Ω, floor=0.0):
+        """ The line that fit_PSD fits, for f, Γ and Ω in Hz (see Trap.A_Hz for the amplitude) """
+        return A * Γ / ((Ω**2 - f**2)**2 + (Γ*f)**2) + floor
 
-        # fit params are all in Hz, since the PSDs curves x-axis values are in Hz
-        A_fit, Γ, Ω = self.fit_params
+    def _fit_line(self, Γ0, Ω0, debug):
+        """ Does the work of fit_PSD and returns whether it found a line """
+        # imported here, because measured_spectra imports this module (through spectral_estimates)
+        from levisim.analysis.measured_spectra import fit_lorentzian_psd
+
+        sidedness = 2 if self.one_sided else 1
+        freqs, PSD_vals = self.get_plot_points(*self.fit_range)
+        # a PSD is real; the values are stored as complex (shared with the CSD code path)
+        freqs, PSD_vals = freqs[freqs > 0], np.real(PSD_vals)[freqs > 0]
+        if len(freqs) < 5 or np.ptp(PSD_vals) == 0:
+            return False
+
+        if Ω0 is None:
+            Ω0 = freqs[np.argmax(PSD_vals)]
+        if Γ0 is None:
+            # the area under a Lorentzian is π/2 times its height times its width
+            above_floor = PSD_vals - np.median(PSD_vals)
+            Γ0 = 2 / np.pi * np.sum(above_floor) * self.Δf / np.max(above_floor)
+        if debug:
+            logger.debug(
+                'fit_PSD: range={}, freqs from {} to {} Hz, starting values Γ0={:.3f} Hz, Ω0={:.3f} Hz',
+                self.fit_range, min(freqs), max(freqs), Γ0, Ω0,
+            )
+
+        Ω, Γ = Ω0 * Hz, max(Γ0, 2 * self.Δf) * Hz
+        try:
+            # without a line the fit can run away and overflow; such a result is refused below
+            with np.errstate(all='ignore'):
+                for _ in range(3):
+                    band = np.abs(freqs - Ω / Hz) <= 10 * max(Γ / Hz, self.Δf)
+                    # the one-sided spectrum is G = 2 · amplitude · |χ|² + floor
+                    Ω, Γ, amplitude, floor = fit_lorentzian_psd(freqs[band], 2 / sidedness * PSD_vals[band], Ω, Γ)
+                # fit params are all in Hz, since the PSDs curves x-axis values are in Hz
+                fit_params = np.array([sidedness * amplitude / Γ / Hz**3, Γ / Hz, Ω / Hz, sidedness / 2 * floor])
+                covariance_matrix = self._fit_covariance_matrix(freqs[band], *fit_params)
+                # the diagonal elements of the covariance matrix are the variances of the fit parameters
+                st_devs = np.sqrt(np.diag(covariance_matrix))
+        except (ValueError, RuntimeError, np.linalg.LinAlgError):
+            return False
+
+        resolved = Γ / Hz >= self.min_bins_per_linewidth * self.Δf
+        significant = np.all(st_devs[:2] < 0.5 * fit_params[:2])
+        # the fit can end on a weaker line beside the one it started from
+        highest = freqs[band][np.argmax(PSD_vals[band])]
+        on_the_line = freqs[0] <= Ω / Hz <= freqs[-1] and abs(Ω / Hz - highest) < 2 * Γ / Hz
+        if not (resolved and significant and on_the_line):
+            return False
+
+        self.fit_params, self.fit_params_covariance_matrix, self.fit_params_st_devs = fit_params, covariance_matrix, st_devs
 
         # convert the amplitude to angular variables like Γ and Ω. The Lorentzian Γ/((Ω²-ω²)²+Γ²ω²)
         # has dimensions time³, so this needs (2π)³ (earlier versions used (2π)², giving A/2π; see Trap.A_rad).
         # Afit is then directly comparable to 2 kB T_eff / m (Trap.A at T_eff), ×2 if one-sided.
-        self.Afit = A_fit * Hz**3
-        self.Γfit = Γ * Hz
-        self.Ωfit = Ω * Hz
+        to_angular = np.array([Hz**3, Hz, Hz, 1])
+        self.Afit, self.Γfit, self.Ωfit, self.floor_fit = fit_params * to_angular
+        self.Afit_sd, self.Γfit_sd, self.Ωfit_sd, self.floor_fit_sd = st_devs * to_angular
 
-        # the diagonal elements of the covariance matrix are the variances of the fit parameters
-        self.fit_params_st_devs = np.sqrt(np.diag(self.fit_params_covariance_matrix))
-        self.Afit_sd, self.Γfit_sd, self.Ωfit_sd = self.fit_params_st_devs
-        self.Afit_sd = self.Afit_sd * Hz**3
-        self.Γfit_sd = self.Γfit_sd * Hz
-        self.Ωfit_sd = self.Ωfit_sd * Hz
+        # The autocorrelation of the trace falls as exp(-Γτ/2), and in the estimate it is multiplied by that
+        # of the window, which starts as 1 - (w_first² + w_last²)/2 · τ/T_segment.
+        window = np.ones(self.num_samples_per_segment) * self.window
+        self.Γfit -= (window[0]**2 + window[-1]**2) / self.segment_time
+        return True
+
+    def _fit_covariance_matrix(self, freqs, A, Γ, Ω, floor):
+        """
+        Covariance matrix of fit_params, from the scatter of the estimate in the fitted bins
+
+        The standard deviation of a PSD estimate is proportional to its mean, S(p), so with the relative
+        derivatives J = ∂S/∂p / S the covariance matrix of the parameters p is ε² (JᵀJ)⁻¹. For n independent
+        segments without a window ε² = 1/n. A window correlates neighbouring bins, and overlap correlates
+        the segments; for a line that is smooth on the scale of a few bins they give, with segments of M
+        samples that start every D samples and a window of unit mean square::
+
+            ε² = 1/n Σ_j (2 - δ_j0) (1 - j/n) Σ_k w_k² w_(k+jD)² / M
+        """
+        denominator = (Ω**2 - freqs**2)**2 + (Γ*freqs)**2
+        line = A * Γ / denominator
+        # derivatives with respect to p/scale, so that JᵀJ is well conditioned
+        scale = np.array([A, Γ, Ω, np.min(line + floor)])
+        J = np.column_stack([
+            line,
+            line * (1 - 2 * (Γ*freqs)**2 / denominator),
+            line * -4 * Ω**2 * (Ω**2 - freqs**2) / denominator,
+            np.full_like(freqs, scale[3]),
+        ]) / (line + floor)[:, None]
+
+        ε2 = sum(weight * np.sum(w1**2 * w2**2) for weight, w1, w2 in self._overlapping_windows())
+        ε2 /= self.num_samples_per_segment * self.num_segments_to_average * self.num_ensemble_members
+        return ε2 * np.linalg.inv(J.T @ J) * np.outer(scale, scale)
 
     @property
     def temperature_via_fit(self):
@@ -803,12 +931,14 @@ class SpectralDensityEstimate:
         Effective temperature from the fitted PSD amplitude
 
         Afit = 2 kB T_eff / m (two-sided), 4 kB T_eff / m (one-sided)
+
+        None if there is no fit, and, with a LevisimWarning, if the trace is not in metres.
         [K]
         """
-        if self.type != 'PSD' or not hasattr(self, 'Afit'):
+        if self.type != 'PSD' or getattr(self, 'Afit', None) is None:
             return None
         trap = getattr(self.source, 'trap', None)
-        if trap is None:
+        if trap is None or not self._gives_a_temperature():
             return None
         sidedness = 2 if self.one_sided else 1
         return trap.bead.m * self.Afit / (2 * sidedness * kB)

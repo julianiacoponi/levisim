@@ -92,14 +92,23 @@ def generate_time_array(start_time, end_time, num_samples):
     return np.linspace(start_time, end_time, num_samples + 1, endpoint=True)
 
 
+def whole_steps(value, step):
+    """
+    The number of whole steps in value, ⌊value / step⌋
+
+    A quotient within 1e-6 below an integer counts as that integer, because the multiples of a decimal step
+    are not exact in floating point: 13e-6 // 1e-6 is 12.
+    [·]
+    """
+    return int(np.floor(value / step + 1e-6))
+
+
 def time_slice(array, start_time, end_time, Δt):
     """
     Returns a slice of a time series `array` (of resolution `Δt`)
     from a given `start_time` to `end_time`
     """
-    start_index = int(start_time // Δt)
-    end_index = int(end_time // Δt)
-    return array[start_index:end_index]
+    return array[whole_steps(start_time, Δt):whole_steps(end_time, Δt)]
 
 
 ####################################################################################################
@@ -112,6 +121,8 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
     (2nd-order IIR peak of quality factor centre_freq / bandwidth)
     The filter is applied as second-order sections (scipy.signal.sosfiltfilt), which avoids the
     round-off problems of the transfer-function (b, a) form for high orders or narrow bands.
+    plot: show the frequency response of one pass, h(f), and that of the filter as applied: the backward
+    pass multiplies by ``h*``, so it has gain ``|h|²`` (-6 dB at the edges of the band) and no phase
     [units of signal]
     """
     # imported here, not at the top: scipy.signal takes about half a second to import
@@ -138,13 +149,19 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
 
     if plot:
         import matplotlib.pyplot as plt
-        freq, h = scipy.signal.sosfreqz(sos, fs=2*Nyquist_freq)
+        # finer around the band, where the phase turns by 180° per pole; without 0 and the Nyquist frequency,
+        # where the response is zero and has no phase
+        freq = np.linspace(0, Nyquist_freq, 514)
+        freq = np.union1d(freq, np.clip(centre_freq + bandwidth * np.linspace(-3, 3, 301), 0, Nyquist_freq))[1:-1]
+        freq, h = scipy.signal.sosfreqz(sos, worN=freq, fs=2*Nyquist_freq)
         _, ax = plt.subplots(2, 1, figsize=(8, 6))
-        ax[0].plot(freq, 20*np.log10(np.maximum(abs(h), 1e-5)), '.-', color='blue')
+        for response, label, colour in ((h, 'one pass', 'lightgrey'), (abs(h)**2, 'both passes, as applied', 'blue')):
+            ax[0].plot(freq, 20*np.log10(np.maximum(abs(response), 1e-5)), color=colour, label=label)
+            ax[1].plot(freq, np.unwrap(np.angle(response, deg=True), period=360), color=colour, label=label)
         ax[0].set_title('Frequency Response')
         ax[0].set_ylabel('Amplitude [dB]')
         ax[0].grid(True)
-        ax[1].plot(freq, np.unwrap(np.angle(h, deg=True)), '.-', color='green')
+        ax[0].legend()
         ax[1].set_ylabel('Angle [degrees]')
         ax[1].set_xlabel('Frequency [Hz]')
         ax[1].grid(True)
@@ -155,9 +172,10 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
 
 def calculate_contrast(data):
     """Calculates the ratio of the maximum to the root-mean-square of given data"""
-    abs_max = np.max(np.abs(data))
-    rms = np.sqrt(np.mean(np.abs(data)**2))
-    return abs_max / rms
+    data = np.asarray(data)
+    # as floats, because the squares of 16-bit counts overflow
+    magnitude = np.abs(data) if np.iscomplexobj(data) else np.abs(data.astype(float))
+    return np.max(magnitude) / np.sqrt(np.mean(magnitude**2))
 
 
 _LAZY_KICK_HELPERS = ('generate_kick_list', 'cross_check_kick_indices', 'find_kicks')
