@@ -495,7 +495,9 @@ def test_js_cavity_follows_the_core_in_every_control():
         dict(phi_deg_list=[20, 75]), dict(theta_deg_list=[20, 55]),
         dict(mode='comb', comb_mid_kHz=260, comb_span_kHz=70, comb_g_kHz=-25, f_min_kHz=200, f_max_kHz=320),
     ]
-    assert_engines_agree_in_every_control(CAVITY_JS, 'computeCavitySpectraJS', compute_cavity_spectra, setting, changes, rtol=1e-7)
+    # the points beside a line sit at multiples of its width: 0.106 Hz without recoil at 1e-4 mbar, which the browser finds to 2e-8 (a
+    # few 1e-12 of the largest eigenvalue), so that the spectra are compared at frequencies that differ by as much
+    assert_engines_agree_in_every_control(CAVITY_JS, 'computeCavitySpectraJS', compute_cavity_spectra, setting, changes, rtol=1e-6)
 
 
 def test_comb_modes_agree_with_the_core():

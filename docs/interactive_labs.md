@@ -33,7 +33,7 @@ Every documentation build also publishes the six browser-only labs directly on G
   <li><a href="labs/index.html"><strong>Interactive Labs Portal</strong></a></li>
   <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, Pontin 2023 &amp; Iacoponi 2026)</li>
   <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>FreeSpaceSimulation</code>, Gosling 2024)</li>
-  <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
+  <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, exact periodic state &amp; PPT entanglement)</li>
   <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu stability &amp; micromotion)</li>
   <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, Slezak 2018 &amp; Hsu 2016 multipoles &amp; eddy damping)</li>
   <li><a href="labs/dark_focus_tweezer/index.html">Structured Dark-Focus Tweezer Lab</a> (<code>DarkFocusTweezer</code>, optical bottle beam &amp; Almeida 2023)</li>
@@ -99,25 +99,38 @@ would appear at a wrong frequency.
 
 ### Two-tone entanglement cavity
 Simultaneous red- and blue-detuned cavity drives (`two_tone`, `gaussian_states`) coupling two
-transverse modes into a two-mode squeezed steady state. Computes the RWA Lyapunov covariance matrix,
-logarithmic negativity $E_N$, Duan and Hillery–Zubairy witnesses, optimal squeezing quadrature,
-cavity output spectra, and stability boundary against drive ratio $G_+/G_-$.
+transverse modes into a two-mode squeezed steady state. The verdict and the read-outs (logarithmic
+negativity $E_N$, smallest symplectic eigenvalue $\tilde\nu_-$ of the partial transpose, phonon numbers,
+purity, Duan ratio) belong to the exact periodic state, averaged over a period of the drive. The curves
+against the drive ratio $G_+/G_-$ use the rotating-wave approximation, which gives $E_N = 0.19$ instead of
+0.13 at the opening settings, and are shaded where they have no steady state: from $G_+ = G_-$ on, or much
+earlier when the intensity beat of the tones modulates the trap. The cooperativity 4.83 quoted there is
+what an ideal reservoir needs; at the default linewidth and coupling entanglement needs 6.2.
 
 ### Quadrupole Paul trap
 Ring and linear RF quadrupole traps (`PaulTrap`), with presets for a stable linear trap, a high-$q$
 trap near the stability edge ($q \approx 0.85$), a Mathieu-unstable trap ($q > 0.91$), a 3D ring
 trap and stray-field micromotion. Maps the
-Mathieu $(a, q)$ stability diagram and characteristic exponents $\beta_j$, plots secular motional
-PSDs with micromotion sidebands at $\Omega_\text{RF} \pm \omega_j$, and models gas plus electrode
-voltage-noise heating.
+Mathieu $(a, q)$ stability diagram and characteristic exponents $\beta_j$ and plots the motional PSDs:
+the exact response of Hill's equation to the gas and electrode voltage noise, with the secular lines at
+their natural width and their micromotion sidebands at $\Omega_\text{RF} \pm \omega_j$, so that the area
+under them is $\langle x^2\rangle$ at every pressure and up to the stability edge. A stray field along
+$x$ and the particle's weight (along $y$ in the linear trap, along the axis $z$ in the ring trap) push it
+off the rf null; the lab shows this shift and the excess micromotion that it drives, a line of area
+amplitude²/2 at $\Omega_\text{RF}$ that is drawn 3 % wide. An unstable axis has no line and no frequency.
 
 ### Diamagnetic magnetic trap
 Magneto-gravitational levitation (`MagneticTrap`) supporting both the three-harmonic pole-piece
 model (`MultipoleField`) and an ideal linear quadrupole, with gas and eddy-current damping.
-Presets reproduce **Slezak et al., *New J. Phys.* 20, 063028 (2018)** ($(59.6, 96.9, 7.01)$ Hz;
-fit in [`2018_slezak_magneto_gravitational_trap_njp.ipynb`](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb))
-and **Hsu et al., *Sci. Rep.* 6, 30125 (2016)** ($(106.1, 130.3, 9.56)$ Hz). Plots motional PSDs,
-potential well $U(y)$, and field $\lvert\mathbf{B}\rvert(y)$.
+Presets reproduce **Slezak et al., *New J. Phys.* 20, 063028 (2018)** (field fitted to the measured
+$(59.6, 96.9, 7.01)$ Hz in [`2018_slezak_magneto_gravitational_trap_njp.ipynb`](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb))
+and **Hsu et al., *Sci. Rep.* 6, 30125 (2016)** (measured $(104, 130, 9.6)$ Hz; the field that they
+publish gives $(106.1, 130.3, 9.56)$ Hz in the lab). The levitation margin is the largest upward force between
+the pole pieces over the weight, and the trap depth the energy that takes the particle out of the cube between them,
+$\lvert x\rvert, \lvert y\rvert, \lvert z\rvert \le r_0$, by the cheapest way. Plots the potential well $U(y)$, the field
+$\lvert\mathbf{B}\rvert(y)$ and the motional PSDs, averaged over a resolution bandwidth of 0.05 Hz as by a
+spectrum analyser: a narrower line levels off in height, but the area under it is
+$\langle x^2\rangle = k_B T / (m\Omega^2)$ at every pressure.
 
 ### Structured dark-focus tweezer
 Optical bottle beam (`DarkFocusTweezer`) after **Almeida et al., *PRL* 131, 163601 (2023)**:

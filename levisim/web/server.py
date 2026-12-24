@@ -722,16 +722,21 @@ _RESONANCE_GRID_OFFSETS = (0, 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12,
 
 def _resonance_grid(f_min: float, f_max: float, num_points: int, resonances) -> np.ndarray:
     """
-    Uniform frequency grid with extra points packed around each (f0, width) resonance, so that a
-    line far narrower than the grid spacing is still sampled at its peak; the same construction as
+    Uniform frequency grid with extra points packed around each (f0, width) resonance, out to
+    ±256 widths and then in the same geometric steps to the uniform spacing, so that a line far
+    narrower than that spacing is still drawn with its peak and its area; the same construction as
     ``resonanceGrid`` in ``static/shared/frequency_grid.js``
     [same unit as the arguments]
     """
     grid = list(np.linspace(f_min, f_max, max(64, int(round(num_points)))))
+    spacing = (f_max - f_min) / (len(grid) - 1)
     for f0, width in resonances:
         if not (f0 > 0 and width > 0):
             continue
-        for k in _RESONANCE_GRID_OFFSETS:
+        offsets = list(_RESONANCE_GRID_OFFSETS)
+        while offsets[-1] * width < spacing:
+            offsets += [1.5 * offsets[-1], 2 * offsets[-1]]
+        for k in offsets:
             for sign in ((1,) if k == 0 else (-1, 1)):
                 f = f0 + sign * k * width
                 if f_min < f < f_max:
@@ -739,17 +744,42 @@ def _resonance_grid(f_min: float, f_max: float, num_points: int, resonances) -> 
     return np.sort(np.asarray(grid, dtype=float))
 
 
+def _hill_fraction(a: float, q: float, u, μ: float = 0.0):
+    """
+    Hill's equation with damping, y'' + 2μ y' + (a + 2q cos 2τ) y = f, for a force of the frequency u (in
+    units of Ω_rf/2, like β). The rf field mixes frequencies, so that y has the components u + 2n, with
+    D_n y_n + q (y_(n-1) + y_(n+1)) = f δ_n0 and D_n = a - (u + 2n)² + 2iμ(u + 2n).
+
+    Returns f/y_0 (complex), Σ_n ``|y_n/y_0|²`` and y_1/y_0, from the two continued fractions of the ratios
+    y_n/y_(n∓1); ``hillFraction`` in ``static/paul_trap/paul_physics.js`` is the same
+    [·]
+    """
+    depth = 6 + int(np.ceil((np.max(u) + np.sqrt(abs(a) + 2 * abs(q))) / 2))
+    response, total, first = a - u ** 2 + 2j * μ * u, 1.0, 0.0
+    for sign in (-1, 1) if q else ():
+        ratio, tail = 0.0, 0.0
+        for n in range(depth, 0, -1):
+            v = u + 2 * sign * n
+            ratio = -q / (a - v ** 2 + 2j * μ * v + q * ratio)
+            tail = np.abs(ratio) ** 2 * (1 + tail)
+        response, total, first = response + q * ratio, total + tail, ratio
+    return response, total, first
+
+
 def compute_paul_spectra(params: dict) -> dict:
     """
-    Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies,
-    excess micromotion, and secular + micromotion sideband PSDs via ``PaulTrap`` and ``Trap``.
+    Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies, the displacement
+    and the excess micromotion of the static forces, and the PSDs of the motion via ``PaulTrap`` and ``Trap``.
 
-    The physics (Mathieu parameters, stability, secular frequencies, growth rates, gas damping, the
-    gas and electrode force noise, excess micromotion) is the library's. The spectra are a display
-    model built on it: a Lorentzian at each secular line with a 1 Hz minimum linewidth, its two
-    micromotion sidebands at Ω_rf ± Ω_j with weight (q_j/4)², and a line at Ω_rf for the excess
-    micromotion; ``static/paul_trap/paul_physics.js`` draws the same.
+    The physics (Mathieu parameters, stability, secular frequencies, growth rates, gas damping, the gas and
+    electrode force noise) is the library's. The spectra are the exact response of Hill's equation to that
+    noise, i.e. the secular lines with their natural width and their micromotion sidebands at Ω_rf ± Ω_j,
+    plus a line at Ω_rf for the excess micromotion that the stray field (along x) and the weight (along the
+    vertical: y in the linear trap, z in the ring trap) drive; it has the area amplitude²/2 and is drawn 3 %
+    of Ω_rf wide. An unstable axis has no secular frequency, mean position or stationary spectrum: they are
+    None. ``static/paul_trap/paul_physics.js`` draws the same.
     """
+    from levisim.core.constants import g as g_earth
     from levisim.core.units import mm
     from levisim.physics.fields.electric import PaulTrap, mathieu_floquet_multiplier
     from levisim.physics.gas import Gas
@@ -795,22 +825,13 @@ def compute_paul_spectra(params: dict) -> dict:
     q_list = [float(x) for x in q_arr]
     stable_axes = [bool(st) for st in paul.stable_axes(particle)]
     β_exact = paul.secular_β(particle, 'exact')
-    β_lowest = paul.secular_β(particle, 'lowest')
 
-    beta_list = []
-    omega_sec = []
-    growth_rates = []
-    for j, (aj, qj) in enumerate(zip(a_list, q_list)):
-        if stable_axes[j]:
-            beta_list.append(float(β_exact[j]))
-            omega_sec.append(0.5 * float(β_exact[j]) * ω_rf)
-            growth_rates.append(0.0)
-        else:
-            # an unstable axis is drawn at its pseudopotential frequency (or Ω_rf/10 if it has none)
-            beta_list.append(None)
-            omega_sec.append(0.5 * float(β_lowest[j]) * ω_rf if np.isfinite(β_lowest[j]) else 0.1 * ω_rf)
-            mult = mathieu_floquet_multiplier(aj, qj)
-            growth_rates.append(float(np.log(max(1.0, mult)) * (ω_rf / Hz)))
+    beta_list = [float(β) if stable else None for β, stable in zip(β_exact, stable_axes)]
+    f_sec_kHz = [None if β is None else 0.5 * β * f_rf_kHz for β in beta_list]
+    growth_rates = [
+        0.0 if stable else float(np.log(max(1.0, mathieu_floquet_multiplier(aj, qj))) * (ω_rf / Hz))
+        for aj, qj, stable in zip(a_list, q_list, stable_axes)
+    ]
 
     is_stable = all(stable_axes)
     max_growth_rate = float(max(growth_rates))
@@ -818,75 +839,46 @@ def compute_paul_spectra(params: dict) -> dict:
     m = float(particle.m)
     Q = float(particle.q)
     Gamma_gas = float(trap.Γth)
-    # the display linewidth floor broadens the plotted lines only, not the force noise
-    Gamma_disp = max(Gamma_gas, 1.0 * Hz)
     # one-sided force PSD of each axis: gas, 4 m kB T Γth, plus electrode noise, Q² S_V / r0²
     Sf_tot = 2.0 * (np.array([trap.Sth_j[axis] for axis in 'xyz']) + np.diag(paul.noise(particle)))
 
-    # Exact Hill continued-fraction static DC susceptibility χ(0) and first-harmonic excess micromotion
-    def _hill_static_response(a_val: float, q_val: float, depth: int = 8) -> tuple[float, float]:
-        r_cf = 0.0
-        for n_idx in range(depth, 0, -1):
-            denom = a_val - 4.0 * n_idx * n_idx + q_val * r_cf
-            r_cf = -q_val / denom if abs(denom) > 1e-15 else 0.0
-        denom0 = a_val + 2.0 * q_val * r_cf
-        if not (denom0 > 1e-15):
-            return 0.0, 0.0
-        c0 = 1.0 / denom0
-        return c0, abs(2.0 * r_cf * c0)
+    # static forces: each pushes the particle off the rf null, where the rf field shakes it
+    vertical = 2 if trap_type == 'ring' else 1
+    static_force = [Q * E_stray, 0.0, 0.0]
+    static_force[vertical] = -m * g_earth
+    shift, micromotion = [None] * 3, [None] * 3
+    for j in range(3):
+        if not stable_axes[j]:
+            continue
+        response, _, first = _hill_fraction(a_list[j], q_list[j], 0.0)
+        shift[j] = float(4 * static_force[j] / (m * ω_rf ** 2) / response.real)
+        micromotion[j] = float(abs(2 * first.real * shift[j]))
 
-    def _hill_sideband_weights(a_val: float, q_val: float, beta_val: float | None, depth: int = 8) -> tuple[float, float]:
-        if beta_val is None or not np.isfinite(beta_val) or q_val == 0.0:
-            w_sym = (0.25 * q_val) ** 2
-            return w_sym, w_sym
-
-        def _branch(sign: int) -> float:
-            r_cf = 0.0
-            for k_idx in range(depth, 0, -1):
-                denom = (beta_val + 2.0 * sign * k_idx) ** 2 - a_val - q_val * r_cf
-                r_cf = q_val / denom if abs(denom) > 1e-15 else 0.0
-            return r_cf * r_cf
-
-        return _branch(-1), _branch(+1)
-
-    f0_stray = (4.0 * Q * E_stray) / (m * ω_rf ** 2)
-    c0_x, c1_amp_x = _hill_static_response(a_list[0], q_list[0])
-    x_eq_stray = c0_x * f0_stray
-    x_mm_amp = c1_amp_x * abs(f0_stray)
-
-    f_sec_kHz = [w / kHz for w in omega_sec]
     # the window starts below the slowest secular line, however slow a weak trap makes it
-    slowest = min([f for f in f_sec_kHz if f > 0], default=np.inf)
-    f_min_kHz = min(0.05, 0.3 * slowest)
-    f_max_kHz = max(f_rf_kHz * 1.35, max(f_sec_kHz) * 2.2)
+    stable_f = [f for f in f_sec_kHz if f]
+    f_min_kHz = min(0.05, 0.3 * min(stable_f, default=np.inf))
+    f_max_kHz = max(f_rf_kHz * 1.35, 2.2 * max(stable_f, default=0.0))
     # uniform grid plus points packed around each secular line and its two micromotion sidebands
     resonances = []
-    for f_s in f_sec_kHz:
-        if not f_s > 0:
-            continue
-        resonances.append((f_s, Gamma_disp / kHz))
-        resonances.append((abs(f_rf_kHz - f_s), Gamma_disp / kHz))
-        resonances.append((f_rf_kHz + f_s, Gamma_disp / kHz))
+    for f_s in stable_f:
+        resonances.append((f_s, Gamma_gas / kHz))
+        resonances.append((abs(f_rf_kHz - f_s), Gamma_gas / kHz))
+        resonances.append((f_rf_kHz + f_s, Gamma_gas / kHz))
     f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, resonances)
-    ω = f_kHz * kHz
-    floor = 1e-26
 
-    def _lorentz(w_eval, w0, g_val):
-        return 1.0 / ((w0 ** 2 - w_eval ** 2) ** 2 + (w_eval * g_val) ** 2)
-
+    # noise at every ω + nΩ_rf moves the particle at ω: S_x(ω) = (S_F/m²)·(4/Ω_rf²)²·Σ|y_n/f|²
+    bw = max(2.0 * Gamma_gas, 0.015 * ω_rf)
     psds = []
     for j in range(3):
-        w0 = omega_sec[j]
-        w_minus, w_plus = _hill_sideband_weights(a_list[j], q_list[j], beta_list[j])
-        sec = (Sf_tot[j] / (m * m)) * _lorentz(ω, w0, Gamma_disp)
-        sb_w = np.where(ω <= ω_rf, w_minus, w_plus)
-        sb_diff = sb_w * (Sf_tot[j] / (m * m)) * _lorentz(np.abs(ω - ω_rf), w0, Gamma_disp)
-        sb_sum = w_plus * (Sf_tot[j] / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
-        excess = np.zeros_like(ω)
-        if j == 0 and x_mm_amp > 0:
-            bw = max(Gamma_disp * 2.0, 0.015 * ω_rf)
-            excess = (x_mm_amp ** 2 / bw) / (1.0 + ((ω - ω_rf) / bw) ** 2)
-        psds.append((sec + sb_diff + sb_sum + excess + floor).tolist())
+        if not stable_axes[j]:
+            psds.append(None)
+            continue
+        response, total, _ = _hill_fraction(a_list[j], q_list[j], 2 * f_kHz / f_rf_kHz, Gamma_gas / ω_rf)
+        excess = (micromotion[j] ** 2 / bw) / (1.0 + ((f_kHz * kHz - ω_rf) / bw) ** 2)
+        psds.append((Sf_tot[j] / m ** 2 * (4 / ω_rf ** 2) ** 2 * total / np.abs(response) ** 2 + excess).tolist())
+
+    def um(x):
+        return None if x is None else x * 1e6
 
     return {
         'engine': 'python-levisim',
@@ -901,16 +893,42 @@ def compute_paul_spectra(params: dict) -> dict:
             'a': a_list,
             'q': q_list,
             'beta': beta_list,
-            'fx_kHz': float(f_sec_kHz[0]),
-            'fy_kHz': float(f_sec_kHz[1]),
-            'fz_kHz': float(f_sec_kHz[2]),
+            'fx_kHz': f_sec_kHz[0],
+            'fy_kHz': f_sec_kHz[1],
+            'fz_kHz': f_sec_kHz[2],
             'f_rf_kHz': float(f_rf_kHz),
             'gamma_gas_Hz': float(Gamma_gas / Hz),
             'mass_fg': float(m * 1e18),
-            'x_eq_stray_um': float(x_eq_stray * 1e6),
-            'x_micromotion_um': float(x_mm_amp * 1e6),
+            'x_eq_stray_um': um(shift[0]),
+            'x_micromotion_um': um(micromotion[0]),
+            'vertical_axis': 'xyz'[vertical],
+            'sag_um': um(shift[vertical]),
+            'sag_micromotion_um': um(micromotion[vertical]),
         },
     }
+
+
+def _resolved_spectrum(ω, ω0, Γ, Sff_m2, B):
+    """
+    One-sided position spectrum [m²/Hz] of a thermal oscillator, averaged over the resolution bandwidth B [Hz] as a
+    spectrum analyser does: (1/B) ∫ S df over f ± B/2, with the integral in closed form. However narrow the line is, its
+    area stays kB·T/(m·ω0²) and its wings stay as they are; its height levels off at area / B. Sff_m2 is the one-sided
+    force spectrum over m².
+    """
+    if ω0 <= Γ / 2:          # overdamped or not bound: no line
+        return Sff_m2 / ((ω0 ** 2 - ω ** 2) ** 2 + (ω * Γ) ** 2)
+    ω1 = np.sqrt(ω0 ** 2 - Γ ** 2 / 4)
+    half = np.pi * B         # B/2 in rad/s
+
+    # over the band the integral changes by the angle, and the logarithm of the distance, as seen from the poles ±ω1 + iΓ/2
+    def angle(a):
+        return np.arctan2(Γ * half, a ** 2 - half ** 2 + Γ ** 2 / 4)
+
+    def log(a):
+        return np.log1p(4 * a * half / ((a - half) ** 2 + Γ ** 2 / 4)) / 2
+
+    change = (angle(ω - ω1) + angle(ω + ω1)) / 2 - Γ / (4 * ω1) * (log(ω - ω1) - log(ω + ω1))
+    return Sff_m2 * change / (2 * np.pi * B * Γ * ω0 ** 2)
 
 
 def compute_magnetic_spectra(params: dict) -> dict:
@@ -997,105 +1015,57 @@ def compute_magnetic_spectra(params: dict) -> dict:
 
     if not multipole:
         source = LocalFieldExpansion(B0=(0.0, 0.0, B0), gradient=np.diag([bp, -2.0 * bp, bp]))
-        mag_trap = MagneticTrap(source, shape_correction=shape_corr)
-        fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
-        trap_obj = Trap(fields=fields, bead=particle, gas=gas)
-        ky_init = float(mag_trap.stiffness((0.0, 0.0, -B0 / bp), particle)[1, 1])
-        y_guess = -weight / ky_init if ky_init > 0 else 0.0
-        report = trap_obj.magnetic_trap_report(
-            r_guess=(0.0, y_guess, -B0 / bp),
-            scan_range=d_gap,
-            trap_depth_method='rays',
-        )
-        r_eq = np.asarray(report['equilibrium'], dtype=float)
-        y_eq = float(r_eq[1])
-        z_eq = float(r_eq[2])
-        K = report['stiffness']
-        kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-        is_lev = bool(abs(y_eq) < d_gap and report['stable'])
-        if is_lev:
-            lev_margin = float(report['levitation_margin']) if report['levitation_margin'] is not None else 999.0
-            trap_depth_J = max(0.0, float(report['trap_depth']))
-        else:
-            lev_margin = (ky * d_gap) / weight if weight > 0 else 999.0
-            trap_depth_J = 0.0
-        grad_eq = 2.0 * bp
-        B_eq = float(report['B_magnitude'])
-
-        def potential_of(y):
-            ys = np.atleast_1d(y)
-            return np.array([mag_trap.potential((0.0, float(yi), z_eq), particle) for yi in ys]) + weight * ys
-
-        def field_of(y):
-            ys = np.atleast_1d(y)
-            return np.array([np.linalg.norm(source.B((0.0, float(yi), z_eq))) for yi in ys])
+        z_null = -B0 / bp
     else:
         # the quadrupole gradient at the field zero is ¼ √(15/π) |a2| / r0
         a2 = -(bp * d_gap) / (np.sqrt(15.0 / np.pi) / 4.0)
         source = MultipoleField({(2, -2): a2, (3, 1): a2 * a3_over_a2, (4, -4): a2 * a4_over_a2}, r0=d_gap)
-        mag_trap = MagneticTrap(source, shape_correction=shape_corr)
-        fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
-        trap_obj = Trap(fields=fields, bead=particle, gas=gas)
+        z_null = 0.0
+    mag_trap = MagneticTrap(source, shape_correction=shape_corr)
+    fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
+    trap_obj = Trap(fields=fields, bead=particle, gas=gas)
 
-        def at(y):
-            return np.array([0.0, float(y), 0.0])
+    def at(y):
+        return np.array([0.0, float(y), z_null])
 
-        # U is even in x and in z, so the equilibrium is on the vertical axis: Newton's method on
-        # F_y(y) = F_magnetic,y - m g = 0 with the exact stiffness, started just below the field zero
-        y_eq = -1.0 * μm if g_acc > 0 else 0.0
-        converged = g_acc == 0
-        for _ in range(80 if g_acc > 0 else 0):
-            F_y = float(mag_trap.force(at(y_eq), 0.0, particle)[1]) - weight
-            K_yy = float(mag_trap.stiffness(at(y_eq), particle)[1, 1])
-            if not K_yy > 0:
-                break
-            step = F_y / K_yy
-            y_eq += step
-            if not np.isfinite(y_eq) or abs(y_eq) > 4.0 * d_gap:
-                break
-            if abs(step) < 1e-15 * d_gap:
-                converged = True
-                break
-        # The expansion describes the field between the pole pieces only. A root beyond the pole
-        # distance (the octupole term always supplies one, far outside) is not a trapping point: the
-        # particle then rests on the lower pole piece, and the trap is described at that point.
-        in_gap = bool(converged and abs(y_eq) < d_gap)
-        if in_gap:
-            report = trap_obj.magnetic_trap_report(
-                r_guess=at(y_eq),
-                scan_range=d_gap,
-                trap_depth_method='saddle',
-            )
-            r_eq = np.asarray(report['equilibrium'], dtype=float)
-            y_eq = float(r_eq[1])
-            K = report['stiffness']
-            kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-            B_vec = report['B']
-            B_eq = float(report['B_magnitude'])
-            grad_eq = float(abs(B_vec @ report['gradB'][:, 1]) / B_eq) if B_eq > 0 else bp
-            lev_margin = float(report['levitation_margin']) if report['levitation_margin'] is not None else 999.0
-            is_lev = bool(abs(y_eq) < d_gap and kx > 0 and ky > 0 and kz > 0)
-            trap_depth_J = max(0.0, float(report['trap_depth'])) if is_lev else 0.0
-        else:
-            if g_acc > 0:
-                y_eq = -d_gap
-            r_eq = at(y_eq)
-            K = mag_trap.stiffness(r_eq, particle)
-            kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-            B_vec = source.B(r_eq)
-            B_eq = float(np.linalg.norm(B_vec))
-            grad_eq = float(abs(B_vec @ source.gradB(r_eq)[:, 1]) / B_eq) if B_eq > 0 else bp
-            line = np.linspace(-d_gap, 0.0, 801)
-            F_up = [float(mag_trap.force(at(y), 0.0, particle)[1]) for y in line]
-            lev_margin = float(max(0.0, np.nanmax(F_up)) / weight) if weight > 0 else 999.0
-            is_lev = False
-            trap_depth_J = 0.0
+    def lift(y):
+        return float(mag_trap.force(at(y), 0.0, particle)[1])
 
-        def potential_of(y):
-            return np.array([mag_trap.potential(at(yi), particle) for yi in np.atleast_1d(y)]) + weight * np.atleast_1d(y)
+    # The field is that between the pole pieces, |y| ≤ d_gap, and by symmetry the equilibrium lies on the vertical line
+    # through the field zero: the first point below it where the field carries the weight, found by bisection between
+    # two of 801 points. The largest upward force at these points, over the weight, is the levitation margin.
+    line = np.linspace(d_gap, -d_gap, 801)
+    F_up = np.array([lift(y) for y in line])
+    lev_margin = float(max(0.0, F_up.max()) / weight) if weight > 0 else None
+    holds = 400 + np.flatnonzero(F_up[400:] >= weight)
+    y_eq = 0.0 if weight == 0 else -d_gap       # without an equilibrium, the sphere rests on the lower pole piece
+    if holds.size and weight > 0:
+        below, above = line[holds[0]], line[holds[0] - 1]
+        for _ in range(50):
+            y_eq = (below + above) / 2
+            below, above = (y_eq, above) if lift(y_eq) >= weight else (below, y_eq)
+    r_eq = at(y_eq)
+    K = mag_trap.stiffness(r_eq, particle)
+    kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+    B_vec = source.B(r_eq)
+    B_eq = float(np.linalg.norm(B_vec))
+    dB_dy = source.gradB(r_eq)[:, 1]
+    grad_eq = float(abs(B_vec @ dB_dy) / B_eq if B_eq > 0 else np.linalg.norm(dB_dy))
+    is_lev = bool((holds.size or weight == 0) and kx > 0 and ky > 0 and kz > 0)
+    trap_depth_J = 0.0
+    if is_lev:
+        # the way out is searched in the cube between the pole pieces; in a quadrupole it is along one of the axes
+        half = np.array([d_gap, 0.0, d_gap])
+        report = trap_obj.magnetic_trap_report(r_guess=r_eq, scan_range=d_gap, bounds=(at(-d_gap) - half, at(d_gap) + half),
+                                               trap_depth_method='saddle' if multipole else 'rays')
+        lev_margin = report['levitation_margin']
+        trap_depth_J = max(0.0, float(report['trap_depth']))
 
-        def field_of(y):
-            return np.array([np.linalg.norm(source.B(at(yi))) for yi in np.atleast_1d(y)])
+    def potential_of(y):
+        return np.array([mag_trap.potential(at(yi), particle) for yi in np.atleast_1d(y)]) + weight * np.atleast_1d(y)
+
+    def field_of(y):
+        return np.array([np.linalg.norm(source.B(at(yi))) for yi in np.atleast_1d(y)])
 
     trap_depth_K = trap_depth_J / kB
     wx = float(np.sqrt(kx / m)) if kx > 0 else 0.0
@@ -1113,11 +1083,9 @@ def compute_magnetic_spectra(params: dict) -> dict:
     else:
         Gamma_eddy_x = Gamma_eddy_y = Gamma_eddy_z = 0.0
 
-    # the 0.05 Hz display floor broadens only the plotted linewidth, so that UHV peaks remain
-    # visible, not the force noise
-    Gx = max(Gamma_gas + Gamma_eddy_x, 0.05 * Hz)
-    Gy = max(Gamma_gas + Gamma_eddy_y, 0.05 * Hz)
-    Gz = max(Gamma_gas + Gamma_eddy_z, 0.05 * Hz)
+    Gx = Gamma_gas + Gamma_eddy_x
+    Gy = Gamma_gas + Gamma_eddy_y
+    Gz = Gamma_gas + Gamma_eddy_z
 
     fx_Hz, fy_Hz, fz_Hz = wx / Hz, wy / Hz, wz / Hz
     positive = [f for f in (fx_Hz, fy_Hz, fz_Hz) if f > 0]
@@ -1126,13 +1094,11 @@ def compute_magnetic_spectra(params: dict) -> dict:
     # the window opens below the lowest line however low that is (a weak trap has lines well under 1 Hz)
     f_min_Hz = max(1e-3, f_low * 0.15) if multipole else max(1e-3, min(max(0.2, fx_Hz * 0.15), fx_Hz * 0.5))
     f_max_Hz = max(20.0, f_high * 1.85) if multipole else max(20.0, fy_Hz * 1.85)
-    f_Hz = _resonance_grid(f_min_Hz, f_max_Hz, num_points, [(fx_Hz, Gx / Hz), (fy_Hz, Gy / Hz), (fz_Hz, Gz / Hz)])
-    ω = f_Hz * Hz
-    floor = 1e-24
-
-    Sxx = (S_F[0] / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
-    Syy = (S_F[1] / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
-    Szz = (S_F[2] / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
+    resolution_Hz = 0.05     # a line that is narrower is drawn this wide, with its true area
+    lines = [(f0, max(Γ / Hz, resolution_Hz)) for f0, Γ in ((fx_Hz, Gx), (fy_Hz, Gy), (fz_Hz, Gz))]
+    f_Hz = _resonance_grid(f_min_Hz, f_max_Hz, num_points, lines)
+    Sxx, Syy, Szz = (_resolved_spectrum(f_Hz * Hz, ω0, Γ, S_F[j] / m ** 2, resolution_Hz)
+                     for j, (ω0, Γ) in enumerate(((wx, Gx), (wy, Gy), (wz, Gz))))
 
     y_grid = np.linspace(-d_gap, d_gap, 121)
     u_min = float(np.atleast_1d(potential_of(y_eq))[0])
@@ -1155,7 +1121,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
         'telemetry': {
             'field_model': field_model,
             'is_levitated': bool(is_lev),
-            'levitation_margin': float(lev_margin),
+            'levitation_margin': None if lev_margin is None else float(lev_margin),
             'y_eq_um': float(y_eq * 1e6),
             'trap_depth_K': float(trap_depth_K),
             'fx_Hz': float(fx_Hz),
@@ -1175,15 +1141,19 @@ def compute_magnetic_spectra(params: dict) -> dict:
 
 def compute_two_tone_state(params: dict) -> dict:
     """
-    Computes the two-tone coherent-scattering steady-state entanglement (RWA Lyapunov
-    covariance, log-negativity E_N, PPT symplectic eigenvalue, cooperativity, and sweep)
-    via ``levisim.multiphysics.two_tone``.
+    Computes the steady state of the two-tone drive and its entanglement (E_N, the PPT symplectic
+    eigenvalue ν̃, phonon numbers, purity, Duan ratio) via ``levisim.multiphysics.two_tone``.
+
+    The keys with ``floquet`` describe the exact periodic state, averaged over a period (None where the
+    drive is unstable); those without, and the sweep over the drive ratio, the rotating-wave
+    approximation (None in the sweep where it is unstable).
     """
     from levisim.analysis.gaussian_states import (
         log_negativity,
         mean_phonon_numbers,
         optimised_duan_criterion,
         partially_transposed_symplectic_eigenvalues,
+        phonon_moments,
         purity as gaussian_purity,
     )
     from levisim.multiphysics.two_tone import (
@@ -1245,12 +1215,24 @@ def compute_two_tone_state(params: dict) -> dict:
         num_samples=16,
     )
     stable_floquet = bool(fl_res.stable)
-    en_floquet = float(fl_res.E_N) if stable_floquet else 0.0
-    nu_tilde_floquet = (
-        float(np.mean(fl_res.ν_tildes))
-        if (stable_floquet and fl_res.ν_tildes is not None)
-        else None
-    )
+    en_floquet = float(fl_res.E_N)
+
+    def duan_ratio(Vm):
+        # optimised_duan_criterion in closed form: 16 of its searches would take a second
+        occupations, pairs = phonon_moments(Vm)
+        n_1, n_2 = np.real(np.diag(occupations))
+        return n_1 + n_2 + 1 - np.hypot(n_1 - n_2, 2 * abs(pairs[0, 1]))
+
+    exact = dict.fromkeys(('nu_tilde', 'nx', 'ny', 'purity', 'duan_ratio'))
+    if stable_floquet:
+        states = fl_res.mechanical_covariances
+        exact = {
+            'nu_tilde': float(np.mean(fl_res.ν_tildes)),
+            'nx': float(fl_res.mean_phonons[0]),
+            'ny': float(fl_res.mean_phonons[1]),
+            'purity': float(np.mean([gaussian_purity(Vm) for Vm in states])),
+            'duan_ratio': float(np.mean([duan_ratio(Vm) for Vm in states])),
+        }
     rwa_ent = bool(stable and en > 1e-6)
     fl_ent = bool(stable_floquet and en_floquet > 1e-6)
     rwa_valid = bool(
@@ -1263,8 +1245,8 @@ def compute_two_tone_state(params: dict) -> dict:
     en_rwa, en_an, nu_rwa, nu_an = [], [], [], []
     for rv in ratios:
         s_i, e_i, n_i, *_ = eval_pt(float(rv))
-        en_rwa.append(e_i if s_i else 0.0)
-        nu_rwa.append(min(3.0, n_i) if s_i else 3.0)
+        en_rwa.append(e_i if s_i else None)
+        nu_rwa.append(min(3.0, n_i) if s_i else None)
         sq_r = float(np.arctanh(min(0.999, float(rv))))
         e_a = float(analytic_log_negativity(sq_r, C, fixed_total_power=fixed_power))
         n_add = (np.cosh(2.0 * sq_r) if fixed_power else np.cosh(sq_r) ** 2) / max(1e-12, C)
@@ -1292,7 +1274,7 @@ def compute_two_tone_state(params: dict) -> dict:
             'stable_floquet': stable_floquet,
             'is_entangled_floquet': fl_ent,
             'en_floquet': en_floquet,
-            'nu_tilde_floquet': nu_tilde_floquet,
+            **{f'{key}_floquet': value for key, value in exact.items()},
             'floquet_multiplier': float(fl_res.floquet_multiplier),
             'rwa_valid': rwa_valid,
             'cooperativity': C,
@@ -1503,6 +1485,15 @@ def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
 
     class LevisimWebHandler(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
+
+        def handle_one_request(self):
+            """Answers one request; a page may close the connection before it has read the answer."""
+            try:
+                super().handle_one_request()
+            except ConnectionError as error:
+                # a slider that has moved on, or a closed tab, cancels its request: not an error of the server
+                logger.debug('levisim-web {} - request cancelled: {}', self.address_string(), error)
+                self.close_connection = True
 
         def _send_json(self, status: int, payload: dict):
             data = json.dumps(payload, allow_nan=False).encode('utf-8')
