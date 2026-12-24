@@ -15,10 +15,16 @@ Conventions (the same as levisim's light quadratures A = a† + a, P = i(a† - 
 The entanglement measure used throughout levisim is the logarithmic negativity E_N, computed
 from the symplectic spectrum of the partially transposed covariance matrix. For two modes the
 positivity of the partial transpose (PPT) is necessary AND sufficient for separability of a
-Gaussian state (Simon, PRL 84, 2726 (2000)), so E_N > 0 if and only if the state is entangled.
+Gaussian state (Simon, PRL 84, 2726 (2000)), so E_N > 0 if and only if the state is entangled
+(up to rounding errors, for which `is_entangled` allows).
 The other quantities here (Duan and Hillery-Zubairy witnesses, mutual information, discord,
-purity) are provided because they are often used in its place, and docs/two_tone_entanglement
-shows where each of them gives the wrong answer for levitated-particle states.
+purity) are provided because they are often used in its place; their docstrings say what each of
+them misses.
+
+A matrix that violates the uncertainty principle belongs to no state, and its "entanglement" is an
+artefact: everything here that judges a state (entanglement, purity, entropies, witnesses) warns
+about it. The usual reasons are another convention (vacuum = 1/2) and a model without the noise
+that its couplings or damping require.
 
 References
 ----------
@@ -32,10 +38,14 @@ References
 - M. Hillery & M. S. Zubairy, *Phys. Rev. Lett.* **96**, 050503 (2006)
 - G. Adesso & A. Datta, *Phys. Rev. Lett.* **105**, 030501 (2010)
 """
+import warnings
+
 import numpy as np
 
 from scipy.linalg import block_diag
 from scipy.optimize import minimize
+
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 
 __all__ = [
@@ -107,24 +117,61 @@ def symplectic_eigenvalues(V):
         return np.sort(np.abs(eigenvalues))[::2]
 
 
+def _rounding_error(V):
+    """
+    Bound on the relative rounding error of the symplectic eigenvalues of V: ten times ε·cond(V), with ε = 2.2e-16
+
+    Strong squeezing next to a warm or anti-squeezed quadrature makes it large: 2e-9 at 30 dB, 2e-7 at 40 dB.
+    """
+    return 10 * np.finfo(float).eps * np.linalg.cond(V)
+
+
 def is_physical(V, tolerance=1e-9):
     """
     True if V is symmetric, positive definite and satisfies the uncertainty principle
+
+    `tolerance` is the largest difference between V_ij and V_ji relative to the largest entry of V (or to 1,
+    the vacuum), and how far a symplectic eigenvalue may be below 1, in addition to its relative rounding
+    error of about 2e-15·cond(V).
     """
     V = np.asarray(V, dtype=float)
-    if not np.allclose(V, V.T, atol=tolerance * max(1, np.abs(V).max())):
+    if not np.allclose(V, V.T, rtol=0, atol=tolerance * max(1, np.abs(V).max())):
         return False
     if np.min(np.linalg.eigvalsh(V)) <= 0:
         return False
-    return bool(symplectic_eigenvalues(V).min() >= 1 - tolerance)
+    return bool(symplectic_eigenvalues(V).min() * (1 + _rounding_error(V)) >= 1 - tolerance)
+
+
+def _warn_unphysical(V, reason=(
+    'The vacuum is the identity matrix here, so double a matrix whose vacuum is 1/2; a model leads here if it lacks a noise'
+    ' that its couplings or its damping require.'
+)):
+    """
+    Warns if V (or one of a stack of covariance matrices) has a symplectic eigenvalue below 1, and returns whether it did
+
+    The tolerance of 1e-9·max(1, |V|) is far above the errors with which hot or strongly squeezed states are known.
+    """
+    V = np.asarray(V, dtype=float).reshape(-1, *np.shape(V)[-2:])
+    V = V[np.isfinite(V).all(axis=(-2, -1))]
+    ν_min = np.abs(np.linalg.eigvals(symplectic_form(V.shape[-1] // 2) @ V)).min(axis=-1)
+    unphysical = ν_min[ν_min < 1 - 1e-9 * np.maximum(1, np.abs(V).max(axis=(-2, -1)))]
+    if len(unphysical) == 0:
+        return False
+    warnings.warn(
+        f'no quantum state has this covariance matrix: its smallest symplectic eigenvalue is ν_min = {unphysical.min():.6g}, and the'
+        f' uncertainty principle requires 1 or more. Entanglement, purity and entropies of it are not physical. {reason}',
+        LevisimWarning, stacklevel=user_stacklevel(),
+    )
+    return True
 
 
 def reduced_covariance(V, modes):
     """
-    Covariance matrix of a subset of the modes (the partial trace of a Gaussian state)
+    Covariance matrix of a subset of the modes (the partial trace of a Gaussian state), also for a
+    stack of covariance matrices (times, n, n)
     """
     indices = np.ravel([[2*m, 2*m + 1] for m in modes])
-    return np.asarray(V)[np.ix_(indices, indices)]
+    return np.asarray(V)[(..., *np.ix_(indices, indices))]
 
 
 def partial_transpose(V, modes=(0,)):
@@ -160,9 +207,16 @@ def log_negativity(V, modes=(0,)):
     For two modes only the smallest ν̃_- can drop below 1, so E_N = max(0, -ln ν̃_-). It is an
     entanglement monotone (Plenio, PRL 95, 090503 (2005)), an upper bound on the distillable
     entanglement, additive, and invariant under local unitaries such as the free rotation of
-    each mode at its own frequency.
+    each mode at its own frequency. For separable states it is 0 up to the rounding error of ν̃,
+    about ε·cond(V): 1e-10 at 30 dB of squeezing, 1e-8 at 40 dB. Whether a state is entangled is the question
+    for `is_entangled`.
     [·]
     """
+    _warn_unphysical(V)
+    return _log_negativity(V, modes)
+
+
+def _log_negativity(V, modes):
     ν_tilde = partially_transposed_symplectic_eigenvalues(V, modes)
     return float(np.sum(np.maximum(0.0, -np.log(ν_tilde))))
 
@@ -177,9 +231,12 @@ def negativity(V, modes=(0,)):
 
 def is_entangled(V, modes=(0,), tolerance=1e-12):
     """
-    PPT test: True if any partially transposed symplectic eigenvalue is below 1
+    PPT test: True if any partially transposed symplectic eigenvalue is below 1 by more than
+    `tolerance` and by more than its rounding error (about 2e-15·cond(V) of it)
     """
-    return bool(partially_transposed_symplectic_eigenvalues(V, modes).min() < 1 - tolerance)
+    _warn_unphysical(V)
+    ν_tilde = partially_transposed_symplectic_eigenvalues(V, modes)
+    return bool(ν_tilde.min() * (1 + _rounding_error(V)) < 1 - tolerance)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -228,16 +285,18 @@ def purity(V):
     Tr(ρ²) = 1/√det(V)
     [·]
     """
+    _warn_unphysical(V)
     return float(1 / np.sqrt(np.linalg.det(np.asarray(V, dtype=float))))
 
 
 def _entropy_function(ν):
-    """g(ν) = ((ν+1)/2) ln((ν+1)/2) - ((ν-1)/2) ln((ν-1)/2), with g(1) = 0"""
-    ν = np.atleast_1d(np.asarray(ν, dtype=float))
-    plus, minus = (ν + 1) / 2, (ν - 1) / 2
-    with np.errstate(divide='ignore', invalid='ignore'):
-        minus_term = np.where(minus > 1e-15, minus * np.log(np.where(minus > 1e-15, minus, 1)), 0.0)
-    return plus * np.log(plus) - minus_term
+    """
+    g(ν) = (n+1) ln(n+1) - n ln n with n = (ν-1)/2, and g = 0 for ν ≤ 1
+
+    Written as ln(1+n) + n ln(1+1/n), because the difference of the two terms loses 1e-16·n ln n.
+    """
+    n = np.maximum(np.asarray(ν, dtype=float) - 1, 0) / 2
+    return np.log1p(n) + n * np.log1p(1 / np.where(n > 0, n, np.inf))
 
 
 def von_neumann_entropy(V):
@@ -245,7 +304,12 @@ def von_neumann_entropy(V):
     S(ρ) = Σ_k g(ν_k) over the symplectic eigenvalues
     [nats]
     """
-    return float(np.sum(_entropy_function(np.maximum(symplectic_eigenvalues(V), 1.0))))
+    _warn_unphysical(V)
+    return _entropy(V)
+
+
+def _entropy(V):
+    return float(np.sum(_entropy_function(symplectic_eigenvalues(V))))
 
 
 def mutual_information(V, modes_A=(0,), modes_B=None):
@@ -259,18 +323,21 @@ def mutual_information(V, modes_A=(0,), modes_B=None):
     if modes_B is None:
         modes_B = [m for m in range(num_modes) if m not in modes_A]
     V_AB = reduced_covariance(V, list(modes_A) + list(modes_B))
-    S_A = von_neumann_entropy(reduced_covariance(V, modes_A))
-    S_B = von_neumann_entropy(reduced_covariance(V, modes_B))
-    return float(S_A + S_B - von_neumann_entropy(V_AB))
+    _warn_unphysical(V_AB)
+    S_A = _entropy(reduced_covariance(V, modes_A))
+    S_B = _entropy(reduced_covariance(V, modes_B))
+    return float(S_A + S_B - _entropy(V_AB))
 
 
 def gaussian_discord(V, measured_mode=1):
     """
     Gaussian quantum discord of a two-mode state, for Gaussian measurements on `measured_mode`
 
-    Closed form of Adesso & Datta, PRL 105, 030501 (2010), written in the local symplectic
-    invariants A = det α, B = det β, C = det γ, D = det V of V = [[α, γ], [γᵀ, β]], where β is
-    the block of the measured mode. Discord is positive for almost every correlated state,
+    D = g(b) - g(ν_-) - g(ν_+) + g(√ε), Adesso & Datta, PRL 105, 030501 (2010). Local operations bring V
+    to blocks a·1 and b·1 (measured) with the correlations c ≥ |d| of X with X and P with P. A measurement
+    that projects on states of covariance diag(λ, 1/λ) then leaves the other mode with the determinant
+    ε(λ) = (a - c²/(b + λ))·(a - d²/(b + 1/λ)), whose minimum is at λ = 0 (homodyne detection of X) or at
+    the root of a quadratic equation. Discord is positive for almost every correlated state,
     separable ones included, so it does not witness entanglement (Ferraro et al., PRA 81,
     052318 (2010)). It reproduces Deplano et al. (2025)'s published D_X|Y and D_Y|X.
     [nats]
@@ -278,27 +345,23 @@ def gaussian_discord(V, measured_mode=1):
     V = np.asarray(V, dtype=float)
     if V.shape != (4, 4):
         raise ValueError('gaussian_discord is defined here for two modes')
+    _warn_unphysical(V)
     if measured_mode == 0:
         swap = np.array([2, 3, 0, 1])
         V = V[np.ix_(swap, swap)]
     α, β, γ = V[:2, :2], V[2:, 2:], V[:2, 2:]
-    A, B, C, D = np.linalg.det(α), np.linalg.det(β), np.linalg.det(γ), np.linalg.det(V)
-
-    if B <= 1 + 1e-12:
-        # Pure measured mode (det β = 1): any physical state with a pure subsystem is a product
-        # state (E_min = A, ν = {1, √A}), so discord is identically 0 (avoids 0/0 in (B - 1)**2).
+    if not np.any(γ):
         return 0.0
-
-    if (D - A*B)**2 <= (1 + B) * C**2 * (A + D):
-        disc = max(C**2 + (B - 1)*(D - A), 0.0)
-        E_min = (2*C**2 + (B - 1)*(D - A) + 2*np.abs(C)*np.sqrt(disc)) / (B - 1)**2
-    else:
-        disc = max(C**4 + (D - A*B)**2 - 2*C**2*(A*B + D), 0.0)
-        E_min = (A*B - C**2 + D - np.sqrt(disc)) / (2*B)
-
-    ν_minus, ν_plus = np.maximum(symplectic_eigenvalues(V), 1.0)
-    g = lambda x: float(_entropy_function(max(x, 1.0))[0])
-    return g(np.sqrt(B)) - g(ν_minus) - g(ν_plus) + g(np.sqrt(max(E_min, 0.0)))
+    a, b = np.sqrt(np.linalg.det(α)), np.sqrt(np.linalg.det(β))
+    # c and d in units of √(ab)
+    c, d = np.linalg.svd(
+        np.linalg.solve(np.linalg.cholesky(α), np.linalg.solve(np.linalg.cholesky(β), γ.T).T), compute_uv=False)
+    p, q = a*b*max(1 - c**2, 0.0), a*b*max(1 - d**2, 0.0)       # ab - c² ≤ ab - d²
+    # dε/dλ ∝ u·λ² + 2v·λ + w with v ≥ 0. If w ≥ 0, no λ gives less than ε(0) ≤ ε(∞); if w < 0, u is positive
+    u, v, w = a*q*(1 + b**2) - b*(a**2 + p*q), a*b*(q - p), b*(a**2 + p*q) - a*p*(1 + b**2)
+    λ = 0.0 if w >= 0 else -w / (v + np.sqrt(v**2 - u*w))
+    ε = (p + a*λ) / (b + λ) * (a + q*λ) / (1 + b*λ)
+    return float(_entropy_function(b) + _entropy_function(np.sqrt(ε))) - _entropy(V)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -330,6 +393,11 @@ def duan_criterion(V, θ1=0.0, θ2=0.0, a=1.0):
     always the case for the time-periodic states of a multi-tone drive.
     [·]
     """
+    _warn_unphysical(V)
+    return _duan_ratio(V, θ1, θ2, a)
+
+
+def _duan_ratio(V, θ1, θ2, a):
     W = local_rotation(V, [θ1, θ2])
     u = np.array([a, 0, 1/a, 0])
     v = np.array([0, a, 0, -1/a])
@@ -345,10 +413,11 @@ def optimised_duan_criterion(V, num_starts=12, seed=0):
     the Hillery-Zubairy one (hillery_zubairy_ratio > 1); see that docstring.
     Returns (ratio, θ1, θ2, a).
     """
+    _warn_unphysical(V)
     rng = np.random.default_rng(seed)
 
     def objective(p):
-        return duan_criterion(V, p[0], p[1], np.exp(p[2]))
+        return _duan_ratio(V, p[0], p[1], np.exp(p[2]))
 
     best = None
     for _ in range(num_starts):
@@ -373,6 +442,7 @@ def hillery_zubairy_ratio(V):
     over a gives Var(u) + Var(v) < 2(a² + 1/a²) exactly when ``|〈b1 b2〉|² > n1·n2``.
     [·]
     """
+    _warn_unphysical(V)
     N, M = phonon_moments(V)
     n1, n2 = np.real(N[0, 0]), np.real(N[1, 1])
     return float(np.abs(M[0, 1])**2 / (n1 * n2))
@@ -448,7 +518,10 @@ def thermal_covariance(occupations):
     """
     Product of thermal states with the given mean occupations
     """
-    return np.diag(np.repeat(2*np.asarray(occupations, dtype=float) + 1, 2))
+    occupations = np.asarray(occupations, dtype=float)
+    if np.any(occupations < 0):
+        raise ValueError(f'thermal occupations cannot be negative: {occupations}')
+    return np.diag(np.repeat(2*occupations + 1, 2))
 
 
 def squeezed_thermal_covariance(n, r=0.0, θ=0.0):
@@ -460,6 +533,8 @@ def squeezed_thermal_covariance(n, r=0.0, θ=0.0):
     A squeezing of D dB (variance ratio 10^(D/10)) is r = D·ln(10)/20, e.g. 15 dB is r = 1.73.
     [·]
     """
+    if n < 0:
+        raise ValueError(f'the thermal occupation cannot be negative: {n=}')
     R = np.array([[np.cos(θ), -np.sin(θ)], [np.sin(θ), np.cos(θ)]])
     return (2 * n + 1) * R @ np.diag([np.exp(-2 * r), np.exp(2 * r)]) @ R.T
 

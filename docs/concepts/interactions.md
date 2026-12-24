@@ -167,7 +167,9 @@ $$
 \dot P_j = -\Omega_j X_j - \Gamma_j P_j + \ldots + \sqrt{2\Gamma_j}\,P_{\text{in},j},
 $$
 
-which equilibrates any coupled potential to the exact Gibbs state. It is supported by the LAM
+which equilibrates any coupled potential to its classical Gibbs state, i.e. to the quantum one for
+$k_B T \gg \hbar\Omega$: the position variances of two equal oscillators with $g/\Omega = 0.2$ are
+0.33 %, 1.2 % and 6.7 % too large at $\hbar\Omega/k_B T = 0.5$, 1 and 3. It is supported by the LAM
 methods (1)–(3), `QuadratureSystem.from_multitrap`, and the covariance tools; hybridisation and
 analytic methods (4)–(7) raise `NotImplementedError`.
 
@@ -199,6 +201,13 @@ the logarithmic negativity $E_N$ via {mod}`levisim.multiphysics.covariance` (see
   $\dot{\mathbf V} = \mathbf A\mathbf V + \mathbf V\mathbf A^\top + \mathbf D$.
 - `particle_log_negativity(mtrap, V, particles_A, particles_B=None)`: bipartite $E_N$ (natural log)
   tracing out unmentioned modes.
+- `dimension_covariance(mtrap, V, labels)`: the block of the named motions, from a $\mathbf V$ with or
+  without the cavity mode.
+
+The vacuum is $\mathbf V = \mathbb 1$. A $\mathbf V$ with a symplectic eigenvalue below 1 belongs to no
+quantum state, for instance because a non-reciprocal coupling lacks the noise it needs, and entanglement
+calculated from it is spurious: the functions above and those of {mod}`levisim.analysis.gaussian_states`
+then issue a `LevisimWarning`.
 
 `levisim.multiphysics.decoherence.decoherence_budget(mtrap, T_environment=..., T_internal=..., ε_bb=2.1+0.57j, electric_field_noise=0)`
 tabulates per-mode heating rates [phonons/s] and provides `budget.extra_heating()` for

@@ -93,7 +93,9 @@ dispersive pull). **(b)** True equilibrium displacements $r_\mathrm{eq}(\Phi)$ s
   ($\delta = \alpha_\text{pol}E_0^2/\hbar$, `Dimension.dispersive_G`) to `Dimension.G`, and pulls
   the effective detuning to $\Delta_\text{eff} = \Delta + \sum_n \delta_n\cos^2\Phi_n$
   (`Cavity.dispersive_shift`, `Cavity.Δ_eff`). Multi-tone drives
-  ({mod}`levisim.multiphysics.multitone`) use each tone's own detuning without this pull.
+  ({mod}`levisim.multiphysics.multitone`) use each tone's own detuning without this pull. The static
+  field of a `MultiTrap` is that of one tone of the full power at $\Delta$, so off a node they warn;
+  {mod}`levisim.multiphysics.two_tone_traps` derives the static and beating fields of all tones.
 - **Effective polarisability (`cavity_effective_polarisability=True`):** uses the radiation-reaction
   polarisability $\mathrm{Re}\,\alpha_\text{eff} = \mathrm{Re}[\alpha/(1 - ik^3\alpha/6\pi\varepsilon_0)]$
   (or its lab-frame tensor for anisotropic particles) in $E_d$ and all cavity terms, matching

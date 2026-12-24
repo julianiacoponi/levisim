@@ -47,6 +47,7 @@ import warnings
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
+from levisim.analysis.gaussian_states import _warn_unphysical
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix, require_steady_state
 
@@ -82,6 +83,8 @@ class QuadratureSystem:
       cavity with several ports: the detected port, κ being that port's rate)
     - ports: {label: [(κ_j, (column of Q_in, column of P_in)), ...]} for a cavity mode with several
       Fabry-Perot ports (empty for single-port cavities)
+    - filters: {label: (cavity, SpectralFilter, η)} for every mode that is a filter of a cavity's output
+      (`cascade_lorentzian_filter`)
     """
     A: np.ndarray
     B: np.ndarray
@@ -89,6 +92,7 @@ class QuadratureSystem:
     labels: list
     cavities: dict = field(default_factory=dict)
     ports: dict = field(default_factory=dict)
+    filters: dict = field(default_factory=dict)
 
     def __post_init__(self):
         self.A = np.asarray(self.A, dtype=float)
@@ -101,6 +105,8 @@ class QuadratureSystem:
             raise ValueError(f'N has shape {self.N.shape}, expected {(m, m)}')
         if len(self.labels) != n // 2:
             raise ValueError(f'{len(self.labels)} labels for {n // 2} modes')
+        if len(set(self.labels)) != len(self.labels):
+            raise ValueError(f'two modes have the same label in {self.labels}: give each its own')
 
     @classmethod
     def from_multitrap(cls, mtrap, cavity_label='cavity'):
@@ -176,11 +182,14 @@ class QuadratureSystem:
 
     def steady_state_covariance(self):
         """
-        Solves A·V + V·Aᵀ + B·N·Bᵀ = 0 for the intracavity covariance; raises if A is unstable
+        Solves A·V + V·Aᵀ + B·N·Bᵀ = 0 for the intracavity covariance; raises if A is unstable, and warns if no
+        quantum state has this V (the noise that the damping or the couplings in A require is missing)
         """
         require_steady_state(self.A)
         V = solve_continuous_lyapunov(self.A, -self.diffusion_matrix)
-        return (V + V.T) / 2
+        V = (V + V.T) / 2
+        _warn_unphysical(V, 'B·N·Bᵀ lacks a noise that the damping or the couplings in A require, or two filters of one cavity overlap.')
+        return V
 
     def transfer_matrix(self, ω):
         """
@@ -286,7 +295,7 @@ def add_mechanical_mode(system, label, Ω, couplings, heating, damping):
         A[P, iQ] += 2*g
     B[X, m] = B[P, m + 1] = np.sqrt(damping)
     N[m, m] = N[m + 1, m + 1] = 2*heating/damping + 1
-    return QuadratureSystem(A, B, N, [*system.labels, label], dict(system.cavities), dict(system.ports))
+    return QuadratureSystem(A, B, N, [*system.labels, label], dict(system.cavities), dict(system.ports), dict(system.filters))
 
 
 # ----------------------------------------------------------------------------------------------
@@ -295,7 +304,8 @@ def add_mechanical_mode(system, label, Ω, couplings, heating, damping):
 @dataclass
 class SpectralFilter:
     """
-    Envelope ξ(ω) of a propagating mode a_ξ = ∫ ξ(ω) a_out(ω) dω/2π
+    Envelope ξ(ω) of a propagating mode a_ξ = ∫ ξ(ω) a_out(ω) dω/2π = ∫ ξ̃(t) a_out(t) dt, with the temporal
+    envelope ξ̃(t) = ∫ ξ(ω) e^{iωt} dω/2π
 
     - ξ: callable of an array of ω [2π·Hz] returning complex values [1/√(2π·Hz)]
     - support: list of (ω_lo, ω_hi) intervals outside which ξ = 0, or None for a filter without
@@ -327,7 +337,7 @@ def rectangular_filter(center, width):
     center, width [2π·Hz]. With levisim's Fourier convention a cavity mode of detuning Δ responds
     at ω = −Δ, so the Stokes sideband of a blue-detuned drive (Δ ≈ +Ω) is selected by center = −Ω.
 
-    Note: a flat frequency window has temporal envelope ξ̃(t) ∝ e^{−i·center·t}·sinc(Γ_ξ t / 2),
+    Note: a flat frequency window has temporal envelope ξ̃(t) ∝ e^{+i·center·t}·sinc(Γ_ξ t / 2),
     which is non-causal (half of its weight lies at t > 0). Because [a_out(t), b(0)] ≠ 0 for t > 0,
     combining it with equal-time intracavity modes at t = 0 can violate V + iΩ ≥ 0 and produce
     spurious entanglement; use `lorentzian_filter` or `cascade_lorentzian_filter` for a causal
@@ -348,7 +358,8 @@ def lorentzian_filter(center, width):
     ξ(ω) = √γ / (γ/2 − i(ω − center)) with γ = width (normalised: ∫ abs(ξ)² dω/2π = 1)
 
     This is the envelope of the intracavity mode of a one-sided filter cavity of linewidth γ fed by
-    the output field, da_f/dt = (−i·center − γ/2) a_f + √γ a_out (see `cascade_lorentzian_filter`).
+    the output field, da_f/dt = (−i·center − γ/2) a_f + √γ a_out (see `cascade_lorentzian_filter`):
+    ξ̃(t) = √γ·e^{(i·center + γ/2)·t} for t < 0 and 0 for t > 0, i.e. a causal filter.
     center, width [2π·Hz]
     """
     def ξ(ω):
@@ -358,14 +369,35 @@ def lorentzian_filter(center, width):
                           center=center, scale=width/2, causal=True)
 
 
-def _gauss_legendre_nodes(intervals, points_per_panel, panels_per_interval):
+def _resolved(edges, poles, points_per_panel):
     """
-    Composite Gauss-Legendre nodes and weights over a list of intervals
+    The panel edges, with panels halved until `points_per_panel` Gauss-Legendre points resolve the poles of the integrand
+
+    A mechanical line can be thousands of times narrower than the filter. For a pole at m + z·h, seen from a panel with the
+    middle m and the half-length h, the error of the rule falls as ρ^(−2·points) with ln ρ = Re arccosh z (L. N. Trefethen,
+    SIAM Rev. 50, 67 (2008)). A panel is short enough when that is below rounding error, exp(−37) = 1e-16; the panels then
+    become shorter and shorter towards each line, and their number grows only as the logarithm of the line's width.
+    """
+    while True:
+        middles, halves = (edges[1:] + edges[:-1]) / 2, np.diff(edges) / 2
+        ln_ρ = np.arccosh((np.asarray(poles)[:, None] - middles) / halves).real
+        coarse = 2 * points_per_panel * ln_ρ.min(axis=0) < 37
+        coarse &= halves > 4 * np.spacing(np.abs(middles))      # floating-point numbers cannot resolve a narrower line
+        if not coarse.any():
+            return edges
+        edges = np.sort(np.concatenate([edges, middles[coarse]]))
+
+
+def _gauss_legendre_nodes(intervals, points_per_panel, panels_per_interval, poles=()):
+    """
+    Composite Gauss-Legendre nodes and weights over a list of intervals, on panels that resolve the given poles
     """
     x, w = np.polynomial.legendre.leggauss(points_per_panel)
     nodes, weights = [], []
     for lo, hi in intervals:
         edges = np.linspace(lo, hi, panels_per_interval + 1)
+        if len(poles):
+            edges = _resolved(edges, poles, points_per_panel)
         for a, b in pairwise(edges):
             nodes.append((b - a)/2 * x + (a + b)/2)
             weights.append((b - a)/2 * w)
@@ -392,13 +424,76 @@ def _split_at(intervals, points):
     return out
 
 
+def _tan_mapping(spectral_filter):
+    """
+    (center, scale) of the mapping ω = center + scale·tan θ for a filter without compact support
+    """
+    if spectral_filter.scale is None:
+        raise ValueError('a filter without compact support needs ω_limits or a scale')
+    return float(spectral_filter.center), float(spectral_filter.scale)
+
+
+def _tan_mapped_nodes(center, scale, limits, breakpoints, points_per_panel, panels, poles=()):
+    """
+    Nodes ω = center + scale·tan θ and their weights between two frequencies `limits`, which may be infinite
+
+    Gauss-Legendre panels in θ, so that nothing of the tails of a filter without compact support is cut off.
+    """
+    def θ(ω):
+        with np.errstate(divide='ignore', invalid='ignore'):         # a pole at center ± i·scale is infinitely far away in θ
+            return np.arctan((np.asarray(ω) - center) / scale)
+
+    θ_poles = np.concatenate([θ(poles) + shift for shift in (-np.pi, 0, np.pi)])       # tan θ has the period π
+    nodes, weights = _gauss_legendre_nodes(_split_at([tuple(θ(limits))], θ(breakpoints)), points_per_panel, panels,
+                                           θ_poles[np.isfinite(θ_poles)])
+    return center + scale * np.tan(nodes), weights * scale / np.cos(nodes)**2
+
+
+def _filter_nodes(spectral_filter, ω_limits, points_per_panel, panels, poles=()):
+    """
+    Nodes and weights over the support of a filter; without compact support over ω_limits or, if None, over the whole axis
+    """
+    if spectral_filter.support is None and ω_limits is None:
+        return _tan_mapped_nodes(*_tan_mapping(spectral_filter), (-np.inf, np.inf), spectral_filter.breakpoints,
+                                 points_per_panel, panels, poles)
+    intervals = spectral_filter.support if spectral_filter.support is not None else [tuple(ω_limits)]
+    return _gauss_legendre_nodes(_split_at(intervals, spectral_filter.breakpoints), points_per_panel, panels, poles)
+
+
 def filter_norm(spectral_filter, ω_limits=None, points_per_panel=64, panels=200):
     """
     ∫ abs(ξ(ω))² dω/2π, which is 1 for a properly normalised envelope
+
+    The integral runs over the support of the filter. For a filter without compact support it runs over ω_limits, or by
+    default over the whole axis through its tan mapping (`SpectralFilter.scale`), as in `output_mode_covariance`.
     """
-    intervals = spectral_filter.support if spectral_filter.support is not None else [ω_limits]
-    ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
+    ω, weights = _filter_nodes(spectral_filter, ω_limits, points_per_panel, panels)
     return float(np.sum(weights * np.abs(spectral_filter(ω))**2) / (2*np.pi))
+
+
+def _warn_shared_output(system, cavity, modes, spectral_filter, η, ω_limits=None):
+    """
+    Warns when one of `modes` is a filter of the same cavity's output as `spectral_filter` and the two overlap by 1 % or more
+
+    Both filters receive the whole output field, so [a_1, a_2†] = √(η_1·η_2)·∫ ξ_1(ω) ξ_2*(ω) dω/2π instead of 0.
+    """
+    for label in modes:
+        filtered_cavity, other, η_other = system.filters.get(label, (None, None, None))
+        if filtered_cavity != cavity:
+            continue
+        ω, weights = _filter_nodes(spectral_filter, ω_limits, 32, 16, [other.center + 1j*other.scale])
+        overlap = np.sqrt(η * η_other) * np.abs(np.sum(weights * spectral_filter(ω) * np.conjugate(other(ω)))) / (2*np.pi)
+        if overlap < 0.01:
+            continue
+        warnings.warn(
+            f'{spectral_filter.description or "this filter"} receives the same output field of {cavity!r} as the filter '
+            f'{label!r}, and their modes overlap: |[a_1, a_2†]| = {overlap:.2g}, not 0 as for independent modes. Their joint '
+            'covariance can violate V + iΩ >= 0 and show entanglement that does not exist, even for an empty cavity. Each '
+            'filter alone with the intracavity modes is right; for the two together choose filters whose distance is much '
+            'larger than their widths.',
+            LevisimWarning,
+            stacklevel=3,
+        )
 
 
 # ----------------------------------------------------------------------------------------------
@@ -455,11 +550,15 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
       V_kl = ∫ Re[r_k(ω)* N r_l(ω)ᵀ] dω/2π with r the transfer rows from the noise to each
       observable, by composite Gauss-Legendre quadrature over the filter's support and its mirror
       image (ξ*(−ω) enters P_ξ and Q_ξ). Equal-time intracavity quadratures have r = e_i·G(ω)·B.
+      The panels resolve every line of the system, however narrow it is compared with the filter.
 
     - η: detection efficiency (the losses mix vacuum into the detected field) [·]
     - ω_limits: (ω_lo, ω_hi) to integrate over when the filter has no compact support; by default
       such a filter is integrated over the whole axis through its tan mapping (`SpectralFilter.scale`) [2π·Hz]
-    - extra_breakpoints: frequencies to start new integration panels at (e.g. sharp resonances)
+    - points_per_panel, panels: Gauss-Legendre points per panel, and panels per interval between breakpoints before the
+      lines of the system divide them further
+    - extra_breakpoints: frequencies to start new integration panels at, for structure of the filter itself (the lines of
+      the system need none)
     - warn_noncausal: emit a `LevisimWarning` when a non-causal filter (`spectral_filter.causal is False`,
       such as `rectangular_filter`) is combined with equal-time intracavity modes, since temporal
       weight at t > 0 breaks [a_ξ, b(0)] = 0 and can violate V + iΩ ≥ 0
@@ -467,7 +566,8 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
     if modes is None:
         modes = [label for label in system.labels if label != cavity]
     V_cavity = system.steady_state_covariance()
-    state_indices = np.ravel([system.quadrature_indices(label) for label in modes])
+    state_indices = np.ravel([system.quadrature_indices(label) for label in modes]).astype(int)
+    _warn_shared_output(system, cavity, modes, spectral_filter, η, ω_limits)
     if warn_noncausal and len(state_indices) > 0 and spectral_filter.causal is False:
         warnings.warn(
             f'output_mode_covariance: {spectral_filter.description or "spectral_filter"} is non-causal '
@@ -479,6 +579,7 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
             stacklevel=2,
         )
 
+    poles = 1j * np.linalg.eigvals(system.A)            # of G(ω) = (−iω − A)⁻¹: a line at ±Im λ with the half-width abs(Re λ)
     base_points = [*spectral_filter.breakpoints, *extra_breakpoints]
     points = [*base_points, *[-p for p in base_points]]
     if spectral_filter.support is not None:
@@ -489,33 +590,19 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
         for lo, hi in spectral_filter.support:
             points.extend((lo, hi, -lo, -hi))
         intervals = _split_at(_merge_intervals(intervals), points)
-        ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
+        ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels, poles)
     elif ω_limits is not None:
         intervals = _split_at([tuple(ω_limits)], points)
-        ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
+        ω, weights = _gauss_legendre_nodes(intervals, points_per_panel, panels, poles)
     else:
-        if spectral_filter.scale is None:
-            raise ValueError('a filter without compact support needs ω_limits or a scale')
-        c, a = float(spectral_filter.center), float(spectral_filter.scale)
-        if c == 0.0:
-            θ_points = [np.arctan(p / a) for p in points]
-            intervals = _split_at([(-np.pi/2, np.pi/2)], θ_points)
-            θ, θ_weights = _gauss_legendre_nodes(intervals, points_per_panel, panels)
-            ω = a * np.tan(θ)
-            weights = θ_weights * a / np.cos(θ)**2
-        else:
-            # Split the real axis at ω = 0 so both ξ(ω) (centered at +c) and its mirror
-            # ξ̄(ω) = ξ*(−ω) (centered at −c) are resolved with dedicated tan-mappings.
-            c_abs = abs(c)
-            θ_zero = np.arctan(c_abs / a)
-            neg_points = [-c_abs, *(p for p in points if p < 0)]
-            pos_points = [c_abs, *(p for p in points if p > 0)]
-            neg_intervals = _split_at([(-np.pi/2, θ_zero)], [np.arctan((p + c_abs) / a) for p in neg_points])
-            pos_intervals = _split_at([(-θ_zero, np.pi/2)], [np.arctan((p - c_abs) / a) for p in pos_points])
-            θ_neg, w_neg = _gauss_legendre_nodes(neg_intervals, points_per_panel, panels)
-            θ_pos, w_pos = _gauss_legendre_nodes(pos_intervals, points_per_panel, panels)
-            ω = np.concatenate([-c_abs + a * np.tan(θ_neg), c_abs + a * np.tan(θ_pos)])
-            weights = np.concatenate([w_neg * a / np.cos(θ_neg)**2, w_pos * a / np.cos(θ_pos)**2])
+        center, scale = _tan_mapping(spectral_filter)
+        c = abs(center)
+        # The axis is split at ω = 0, so that ξ(ω) and its mirror image ξ̄(ω) = ξ*(−ω), centred at ±c, are each resolved
+        # by their own tan mapping.
+        halves = [(-c, (-np.inf, 0.0)), (c, (0.0, np.inf))] if c > 0 else [(0.0, (-np.inf, np.inf))]
+        parts = [_tan_mapped_nodes(c_half, scale, limits, [c_half, *points], points_per_panel, panels, poles)
+                 for c_half, limits in halves]
+        ω, weights = (np.concatenate(part) for part in zip(*parts))
 
     m = system.B.shape[1]
     R, GB = _output_transfer(system, cavity, ω, η, return_transfer=True)
@@ -528,7 +615,7 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
     N_total[m:, m:] = np.eye(2)
 
     def integrate(r_k, r_l):
-        integrand = np.einsum('wik,kl,wjl->wij', np.conjugate(r_k), N_total, r_l)
+        integrand = np.conjugate(r_k) @ N_total @ r_l.transpose(0, 2, 1)
         return np.einsum('w,wij->ij', weights, integrand).real / (2*np.pi)
 
     V_ff = integrate(r_filtered, r_filtered)
@@ -555,7 +642,8 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     cross-correlations as √(2π/Γ_ξ) times integrals of the unit window. Those integrals are summed
     panel by panel, with a panel edge at every window edge center ± Γ_ξ/2, and reused for every width.
     Returns an array of shape (len(widths), 2 + 2·len(modes), 2 + 2·len(modes)), in the order of
-    `widths`. max_panel_width: longest panel [2π·Hz] (default: an eighth of the smallest width).
+    `widths`. max_panel_width: longest panel [2π·Hz] (default: an eighth of the smallest width); the panels
+    around the lines of the system are as short as these need.
 
     Note: rectangular frequency windows are non-causal (temporal weight at t > 0), so combining
     them with equal-time intracavity modes can violate V + iΩ ≥ 0; pass ``warn_noncausal=False``
@@ -572,7 +660,8 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     if max_panel_width is None:
         max_panel_width = widths.min() / 8
     V_cavity = system.steady_state_covariance()
-    state_indices = np.ravel([system.quadrature_indices(label) for label in modes])
+    state_indices = np.ravel([system.quadrature_indices(label) for label in modes]).astype(int)
+    _warn_shared_output(system, cavity, modes, rectangular_filter(center, widths.max()), η)
     if warn_noncausal and len(state_indices) > 0:
         warnings.warn(
             'rectangular_filter_scan: rectangular frequency filters are non-causal '
@@ -586,11 +675,12 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     m = system.B.shape[1]
 
     offsets = np.unique(np.concatenate([[0.0], widths/2, -widths/2]))
+    # the lines lie at ±Im λ, in pairs, so the panels that resolve them in the window also do in its mirror image
+    poles = 1j * np.linalg.eigvals(system.A) - center
     panels = []
     for lo, hi in pairwise(offsets):
         num = max(1, int(np.ceil((hi - lo) / max_panel_width)))
-        edges = np.linspace(lo, hi, num + 1)
-        panels.extend(pairwise(edges))
+        panels.extend(pairwise(_resolved(np.linspace(lo, hi, num + 1), poles, points_per_panel)))
     panels = np.array(panels)                       # offsets from the center
     x, w = np.polynomial.legendre.leggauss(points_per_panel)
     nodes = (panels[:, 1:2] - panels[:, 0:1])/2 * x[None] + panels.mean(axis=1)[:, None]
@@ -618,9 +708,9 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
         r_state = np.zeros((len(ω), len(state_indices), m + 2), dtype=complex)
         r_state[:, :, :m] = GB[:, state_indices, :]
         ww = weights.ravel()
-        ff = np.einsum('wik,kl,wjl->wij', np.conjugate(r_filtered), N_total, r_filtered)
-        fs = np.einsum('wik,kl,wjl->wij', np.conjugate(r_filtered), N_total, r_state)
-        sf = np.einsum('wik,kl,wjl->wji', np.conjugate(r_state), N_total, r_filtered)
+        ff = np.conjugate(r_filtered) @ N_total @ r_filtered.transpose(0, 2, 1)
+        fs = np.conjugate(r_filtered) @ N_total @ r_state.transpose(0, 2, 1)
+        sf = (np.conjugate(r_state) @ N_total @ r_filtered.transpose(0, 2, 1)).transpose(0, 2, 1)
         I_ff += (ww[:, None, None] * ff).reshape(num_panels, points_per_panel, 2, 2).sum(axis=1).real
         I_fs += (ww[:, None, None] * (fs + sf) / 2).reshape(num_panels, points_per_panel, 2, -1).sum(axis=1).real
 
@@ -648,7 +738,16 @@ def cascade_lorentzian_filter(system, cavity, center, width, η=1.0, label='filt
     `lorentzian_filter(center, width)`. Its covariance with the intracavity modes then follows from
     one Lyapunov solve of the returned (larger) system, with the filter mode last, labelled `label`.
     center, width [2π·Hz]
+
+    A second filter on the same cavity receives the same whole output field as the first. Two such modes are independent
+    only as far as their envelopes are orthogonal: [a_1, a_2†] = √(η_1·η_2)·∫ ξ_1 ξ_2* dω/2π, whose modulus is
+    √(η_1·η_2·γ_1·γ_2)/abs((γ_1 + γ_2)/2 + i(center_1 − center_2)). From 1 % on, a `LevisimWarning` gives this overlap,
+    because the joint covariance of overlapping filters can show entanglement even for an empty cavity. (Filters in series,
+    the second fed by the light that leaves the first, would be independent, but the first filter would then shape the
+    second mode and the result would depend on their order.) Filters on different cavities are always independent.
     """
+    spectral_filter = lorentzian_filter(center, width)
+    _warn_shared_output(system, cavity, system.labels, spectral_filter, η)
     κ, (iQ_in, iP_in) = system.cavities[cavity]
     iQ, iP = system.quadrature_indices(cavity)
     n, m = system.B.shape
@@ -669,8 +768,8 @@ def cascade_lorentzian_filter(system, cavity, center, width, η=1.0, label='filt
     B[n + 1, :m] = -np.sqrt(γ * η) * _input_rows(system, iP_in)
     B[n, m] = np.sqrt(γ * (1 - η))
     B[n + 1, m + 1] = np.sqrt(γ * (1 - η))
-    cavities = dict(system.cavities)
-    return QuadratureSystem(A, B, N, [*system.labels, label], cavities, dict(system.ports))
+    filters = {**system.filters, label: (cavity, spectral_filter, η)}
+    return QuadratureSystem(A, B, N, [*system.labels, label], dict(system.cavities), dict(system.ports), filters)
 
 
 def _input_rows(system, column):

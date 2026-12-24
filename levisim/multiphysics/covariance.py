@@ -32,14 +32,16 @@ References
 - C. F. Van Loan, *IEEE Trans. Autom. Control* **23**, 395–404 (1978)
 - V. Giovannetti & D. Vitali, *Phys. Rev. A* **63**, 023812 (2001)
 """
-import warnings
-
 import numpy as np
 
 from scipy.linalg import block_diag, expm, solve_continuous_lyapunov
 
-from levisim.analysis.gaussian_states import log_negativity, reduced_covariance, squeezed_thermal_covariance
-from levisim.core.warnings import LevisimWarning
+from levisim.analysis.gaussian_states import (
+    _log_negativity,
+    _warn_unphysical,
+    reduced_covariance,
+    squeezed_thermal_covariance,
+)
 
 
 __all__ = [
@@ -186,7 +188,8 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
     Steady-state covariance matrix of the MultiTrap's single-tone Linear Amplifier Model
 
     Solves A·V + V·Aᵀ + D = 0 with levisim's own (time-independent, tweezer-frame) drift matrix.
-    Raises if the drift matrix is unstable, because then no steady state exists. With
+    Raises if the drift matrix is unstable, because then no steady state exists, and warns if no quantum
+    state has this V (a noise that the couplings or the damping require is missing). With
     cavity=False or extra_heating, A and D are those of `quadrature_matrices` (the default
     arguments give the same numbers as before).
     """
@@ -200,18 +203,26 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
         require_steady_state(A, mtrap)
         V = solve_continuous_lyapunov(A, -quadrature_diffusion_matrix(mtrap))
         V = (V + V.T) / 2
-    if getattr(mtrap, 'brownian_bath', False):
-        from levisim.analysis.gaussian_states import symplectic_eigenvalues
-        ν_min = float(symplectic_eigenvalues(V).min())
-        if ν_min < 1.0 - 1e-9:
-            warnings.warn(
-                'steady_state_covariance: brownian_bath=True violates complete positivity in this '
-                f'low-Q/low-n coupled regime (ν_min = {ν_min:.6f} < 1); '
-                'use brownian_bath=False for a completely positive quantum bath.',
-                LevisimWarning,
-                stacklevel=2,
-            )
+    _warn_if_no_state(mtrap, V)
     return V
+
+
+def _warn_if_no_state(mtrap, V):
+    """
+    Warns if the MultiTrap's drift and diffusion lead to covariances that no quantum state has, and says what is missing
+    """
+    if getattr(mtrap, 'brownian_bath', False):
+        reason = (
+            'brownian_bath=True, a white momentum noise without its commutator, violates complete positivity for a bath of few'
+            ' quanta; use brownian_bath=False for a completely positive quantum bath.'
+        )
+    else:
+        reason = (
+            'The noise that the couplings of the MultiTrap require is missing: a direct coupling with g_jk ≠ g_kj needs both'
+            ' motions to be heated at |g_jk - g_kj| or more (extra_heating={label: rate}, toy_params["Γ_heating_dict"] or'
+            ' photon_recoil=True).'
+        )
+    _warn_unphysical(V, reason)
 
 
 def mode_index(mtrap, label):
@@ -220,15 +231,34 @@ def mode_index(mtrap, label):
     """
     if label in ('cavity', 'a', 'A'):
         return 0
+    if label not in mtrap.label_to_index:
+        raise ValueError(f"unknown label {label!r}: choose from 'cavity' and the dimensions {mtrap.labels}")
     return 1 + mtrap.label_to_index[label]
+
+
+def _has_cavity(mtrap, V):
+    """
+    Whether the covariance matrix V has the cavity mode first (2N + 2 quadratures for N dimensions) or not (2N)
+    """
+    size, mechanical = np.shape(V)[-1], 2*len(mtrap.labels)
+    if size not in (mechanical, mechanical + 2):
+        raise ValueError(f'V has {size} quadratures, but {mtrap} has {mechanical + 2} with the cavity mode and {mechanical} without it')
+    return size == mechanical + 2
 
 
 def dimension_covariance(mtrap, V, labels):
     """
     Covariance matrix of the given dimensions (e.g. ['x1', 'y1']), in the order given
+
+    V is the covariance matrix of all modes of the MultiTrap (or a stack of them), with or without the
+    cavity mode: which of the two is read off its size.
     """
-    indices = np.ravel([[2*mode_index(mtrap, label), 2*mode_index(mtrap, label) + 1] for label in labels])
-    return np.asarray(V)[np.ix_(indices, indices)]
+    modes = [mode_index(mtrap, label) for label in labels]
+    if not _has_cavity(mtrap, V):
+        if 0 in modes:
+            raise ValueError('V has no cavity mode: it was calculated with cavity=False')
+        modes = [mode - 1 for mode in modes]
+    return reduced_covariance(V, modes)
 
 
 def covariance_evolution(A, D, V0, times):
@@ -284,24 +314,35 @@ def covariance_evolution(A, D, V0, times):
 def evolve_covariance(mtrap, V0, times, cavity=True, extra_heating=None):
     """
     `covariance_evolution` with the MultiTrap's (A, D) from `quadrature_matrices`
+
+    Warns if V(t) violates the uncertainty principle, because V0 does or because the MultiTrap lacks a
+    noise that its couplings require.
     [shape (len(times), n, n)]
     """
     A, D = quadrature_matrices(mtrap, cavity=cavity, extra_heating=extra_heating)
-    return covariance_evolution(A, D, V0, times)
+    V = covariance_evolution(A, D, V0, times)
+    if not _warn_unphysical(V0):
+        _warn_if_no_state(mtrap, V)
+    return V
 
 
 def product_state_covariance(mtrap, occupations, cavity=True, squeezing=None):
     """
     Covariance of an uncorrelated (product) initial state of the MultiTrap's modes
 
-    - occupations: {label: n} thermal occupations of the mechanical modes (a number for all)
+    - occupations: thermal occupations of the mechanical modes, one number for all or {label: n}
     - squeezing: {label: (r, θ)} or {label: r}: a squeezed thermal state of that mode,
       `gaussian_states.squeezed_thermal_covariance`
     - cavity: with the cavity mode (in its vacuum) first, as in `quadrature_matrices`
     """
+    if not isinstance(occupations, dict):
+        occupations = dict.fromkeys(mtrap.labels, occupations)
+    if set(occupations) != set(mtrap.labels) or not set(squeezing or {}) <= set(mtrap.labels):
+        raise ValueError(
+            f'the dimensions are {mtrap.labels}: got occupations of {list(occupations)} and squeezing of {list(squeezing or {})}')
     blocks = [np.eye(2)] if cavity else []
     for label in mtrap.labels:
-        n = occupations if np.ndim(occupations) == 0 else occupations[label]
+        n = occupations[label]
         r, θ = 0.0, 0.0
         if squeezing and label in squeezing:
             value = squeezing[label]
@@ -313,6 +354,9 @@ def product_state_covariance(mtrap, occupations, cavity=True, squeezing=None):
 def particle_mode_indices(mtrap, trap_indices, cavity=True):
     """Mode indices (in the covariance matrix) of every dimension of the given traps (1-based)"""
     trap_indices = [trap_indices] if np.ndim(trap_indices) == 0 else list(trap_indices)
+    unknown = set(trap_indices) - set(range(1, mtrap.num_traps + 1))
+    if unknown:
+        raise ValueError(f'no particle {sorted(unknown)}: they are numbered from 1 to {mtrap.num_traps}')
     offset = 1 if cavity else 0
     return [offset + mtrap.label_to_index[label] for label in mtrap.labels
             if mtrap.dimensions[label].trap_index in trap_indices]
@@ -325,16 +369,20 @@ def particle_log_negativity(mtrap, V, particles_A=1, particles_B=None, cavity=Tr
     All modelled dimensions of each particle belong to its side; every other mode (the cavity, other
     particles) is traced out. particles_B defaults to every particle not in A. Natural logarithm, so
     a two-mode squeezed vacuum of squeezing r has E_N = 2r (divide by ln 2 for the base-2 value).
-    V may be one covariance matrix or a stack (times, n, n).
+    V may be one covariance matrix or a stack (times, n, n), calculated with the same `cavity`.
     [·]
     """
+    if _has_cavity(mtrap, V) != cavity:
+        raise ValueError(f'V has {np.shape(V)[-1]} quadratures, which is {"without" if cavity else "with"} the cavity mode: pass cavity={not cavity}')
     A_list = [particles_A] if np.ndim(particles_A) == 0 else list(particles_A)
     if particles_B is None:
         particles_B = [n for n in range(1, mtrap.num_traps + 1) if n not in A_list]
     modes_A = particle_mode_indices(mtrap, A_list, cavity)
     modes_B = particle_mode_indices(mtrap, particles_B, cavity)
-    V = np.asarray(V)
-    keep = modes_A + modes_B
-    if V.ndim == 3:
-        return np.array([log_negativity(reduced_covariance(v, keep), modes=range(len(modes_A))) for v in V])
-    return log_negativity(reduced_covariance(V, keep), modes=range(len(modes_A)))
+    if not modes_A or not modes_B or set(modes_A) & set(modes_B):
+        raise ValueError(f'entanglement needs two separate groups of particles, got {particles_A} and {particles_B}')
+    V_AB = reduced_covariance(V, modes_A + modes_B)
+    _warn_unphysical(V_AB)
+    if V_AB.ndim == 3:
+        return np.array([_log_negativity(v, range(len(modes_A))) for v in V_AB])
+    return _log_negativity(V_AB, range(len(modes_A)))

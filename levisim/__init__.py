@@ -238,7 +238,7 @@ _BACKCOMPAT_EXPORTS: dict[str, tuple[str, str]] = {
     'quadrature_drift_matrix': ('levisim.multiphysics.covariance', 'quadrature_drift_matrix'),
     'quadrature_diffusion_matrix': ('levisim.multiphysics.covariance', 'quadrature_diffusion_matrix'),
     'quadrature_matrices': ('levisim.multiphysics.covariance', 'quadrature_matrices'),
-    'subsystem_log_negativity': ('levisim.multiphysics.covariance', 'subsystem_log_negativity'),
+    'subsystem_log_negativity': ('levisim.multiphysics.two_tone_traps', 'subsystem_log_negativity'),
     'particle_log_negativity': ('levisim.multiphysics.covariance', 'particle_log_negativity'),
     'covariance_evolution': ('levisim.multiphysics.covariance', 'covariance_evolution'),
     'evolve_covariance': ('levisim.multiphysics.covariance', 'evolve_covariance'),
@@ -253,6 +253,7 @@ _BACKCOMPAT_EXPORTS: dict[str, tuple[str, str]] = {
     'TweezerTone': ('levisim.multiphysics.two_tone_traps', 'TweezerTone'),
     'TrapModel': ('levisim.multiphysics.two_tone_traps', 'TrapModel'),
     'tweezer_trap': ('levisim.multiphysics.two_tone_traps', 'tweezer_trap'),
+    'common_cavity_field': ('levisim.multiphysics.two_tone_traps', 'common_cavity_field'),
     'deplano2025_tweezer': ('levisim.multiphysics.two_tone_traps', 'deplano2025_tweezer'),
     # Gaussian states extras
     'optimised_duan_criterion': ('levisim.analysis.gaussian_states', 'optimised_duan_criterion'),

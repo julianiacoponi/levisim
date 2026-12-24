@@ -140,6 +140,28 @@ def test_relaxation_times_equal_inverse_gamma():
     assert trap.τz == pytest.approx(1 / trap.Γz, rel=1e-14, abs=0)
 
 
+def test_standard_quantum_limits_are_those_of_the_best_measurement():
+    """
+    Displacement: the zero-point motion of energy ħΩ/2 plus as much added noise. Force on resonance: the least sum of the
+    back-action S_ba of a measurement and of its imprecision ħ²/S_ba (one-sided), which |χ(Ω)| = 1/(mΓΩ) turns into a force
+    """
+    from levisim.core.constants import ħ
+    from levisim.physics.gas import Gas
+    from levisim.physics.shapes import Spheroid
+
+    trap = Trap(particle=Spheroid(150*nm, 50*nm), gas=Gas(P=0.1))
+    m = trap.bead.m
+    assert len({*trap.Ωj.values()}) == len({*trap.Γj.values()}) == 3        # every axis has its own numbers
+    for axis, Ω in trap.Ωj.items():
+        zero_point_variance = 2 * (ħ*Ω/2) / 2 / (m*Ω**2)                    # half of the energy is potential energy
+        stiffness_on_resonance = m * trap.Γj[axis] * Ω
+        back_action = ħ * stiffness_on_resonance * np.geomspace(0.01, 100, 2001)
+        least_added_noise = np.min(back_action + (ħ*stiffness_on_resonance)**2 / back_action)
+        assert getattr(trap, f'{axis}_SQL') == pytest.approx(np.sqrt(2*zero_point_variance), rel=1e-12, abs=0)
+        assert getattr(trap, f'F{axis}_SQL') == pytest.approx(np.sqrt(least_added_noise), rel=1e-12, abs=0)
+        assert trap.j_SQL[axis] == getattr(trap, f'{axis}_SQL') and trap.Fj_SQL[axis] == getattr(trap, f'F{axis}_SQL')
+
+
 def test_gas_ke_and_edge_cases():
     """#82, #103: Gas.KE = (3/2) kB T; P == 0 mean_free_path is inf; vth=0.0 override respected."""
     from levisim.core.constants import kB
