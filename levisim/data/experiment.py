@@ -42,11 +42,16 @@ class Experiment:
             SpectralDensityEstimate, which warns if it has to use the default, a silica bead of 60 nm radius
     """
 
+    _ALLOWED_KWARGS = frozenset({'channel_dict', 'V_per_m_calibrations_dict', 'volts_per_count', 'trap'})
+
     def __init__(
         self,
         data_path,
         **kwargs,
     ):
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}')
         self.data_path = data_path
 
         self.channel_dict = kwargs.get('channel_dict', None)

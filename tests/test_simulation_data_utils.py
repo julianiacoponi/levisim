@@ -170,6 +170,8 @@ def test_experiment_loads_mat_and_bin(tmp_path):
     assert np.array_equal(exp.traces['kick'].values, data[3::4])
     with pytest.raises(ValueError):
         Experiment(str(tmp_path / 'run.txt'))
+    with pytest.raises(TypeError, match=r"unexpected keyword argument\(s\): \['volts_per_counts'\]"):
+        Experiment(str(binfile), volts_per_counts=2/32767)
 
 
 def write_recording(path, volts, Δt, volts_per_count):

@@ -534,6 +534,12 @@ def test_only_a_trace_in_metres_has_a_temperature(gas_trap, capsys):
 # --------------------------------------------------------------------------------------------------
 # segments, averages and cross-spectra
 # --------------------------------------------------------------------------------------------------
+def test_an_unknown_keyword_is_refused():
+    source = _MinimalSource({'x': np.ones(1000)}, 1 * μs)
+    with pytest.raises(TypeError, match=r"unexpected keyword argument\(s\): \['fit_range'\] .* go into fit_PSD_kwargs"):
+        SpectralDensityEstimate(source, 'xx', num_segments=10, fit_range=(1e3, 1e4))
+
+
 def test_segments_bandwidth_and_covariances():
     x, y = np.random.default_rng(1).standard_normal((2, 20_000))
     y = y + 0.5 * x

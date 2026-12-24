@@ -63,6 +63,11 @@ class SpectralDensityEstimate:
     members × samples complex numbers each); debug.
     """
 
+    _ALLOWED_KWARGS = frozenset({
+        'window', 'fit', 'fit_PSD_kwargs', 'num_segments_to_average', 'overlap', 'subtract_segment_mean', 'keep_segments',
+        'debug',
+    })
+
     # fit_PSD gives no result for a narrower line, whose width and height are those of the window's transform
     min_bins_per_linewidth = 3
 
@@ -150,6 +155,12 @@ class SpectralDensityEstimate:
 
         **kwargs,
     ):
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(
+                f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}'
+                ' (the arguments of the fit, e.g. fit_range, go into fit_PSD_kwargs)'
+            )
         self.debug = kwargs.get('debug', False)
         members = self._ensemble_members(source, ensemble)
         self.is_ensemble = members is not None
