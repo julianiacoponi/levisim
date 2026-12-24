@@ -276,6 +276,26 @@ def _mathieu_thermal_variance(a, q, b):
     return float(s[N].real)
 
 
+def _secular_line_share(a, q, b):
+    """
+    Share of the thermal variance ⟨r²⟩ (`_mathieu_thermal_variance`) in the line of the spectrum at the secular
+    frequency β Ω_rf/2; the rest is in the lines of the micromotion at nΩ_rf ± β Ω_rf/2. It is c_0²/Σ c_n² with the
+    harmonics of the solution exp(-bτ) Σ c_n exp(i(β + 2n)τ), where (a - b² - (β + 2n)²) c_n + q (c_(n-1) + c_(n+1)) = 0
+    [·]
+    """
+    a = a - b**2
+    β = mathieu_characteristic_exponent(a, q)
+    N = 10 + int(np.sqrt(abs(a) + abs(q)))
+    harmonics = []
+    for side in (1, -1):
+        ratios, ratio = [], 0.0
+        for n in range(N, 0, -1):
+            ratio = -q / (a - (β + 2 * side * n)**2 + q * ratio)        # c_n/c_(n-1), counted away from 0
+            ratios.append(ratio)
+        harmonics.append(np.cumprod(ratios[::-1]))
+    return float(1 / (1 + np.sum(np.square(harmonics))))
+
+
 def _held_against_rf(a, q, b):
     """
     Whether the motion along an axis with drag, y'' + 2b y' + (a + 2q cos 2τ) y = 0, b = Γ/Ω_rf, stays

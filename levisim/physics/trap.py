@@ -1999,16 +1999,32 @@ class Trap:
         solution of the full rf equation with drag and white noise: 0.94 mΩ²/kB with the lowest-order Ω at
         ``|q|`` = 0.3; nan where the particle is not held.
         """
-        from levisim.physics.fields.electric import PaulTrap, _held_against_rf, _mathieu_thermal_variance
         factor = {
             axis: self.bead.m * Ωj**2 / kB
             for axis, Ωj in self.Ωj.items()
         }
-        if len(self.fields_of_type(PaulTrap)) == 1:
-            for axis, paul, a, q, b in self._rf_axes():
-                variance = _mathieu_thermal_variance(a, q, b) if _held_against_rf(a, q, b) else np.nan
-                factor[axis] = self.bead.m * paul.Ω_rf**2 / (4 * kB * variance)
+        factor.update({axis: rf_factor for axis, (rf_factor, _) in self._rf_thermal_motion().items()})
         return factor
+
+    def _rf_thermal_motion(self):
+        """
+        {axis: (T/〈x²〉, share of 〈x²〉 in the line of the spectrum at the secular frequency)} of the thermal motion
+        along the axes with the rf field of a `PaulTrap` (see `equipartition_factor`); nan where the particle is not
+        held. Empty without a Paul trap, and for two of them, whose rf fields may differ in frequency.
+        """
+        from levisim.physics.fields.electric import (
+            PaulTrap, _held_against_rf, _mathieu_thermal_variance, _secular_line_share,
+        )
+        if len(self.fields_of_type(PaulTrap)) != 1:
+            return {}
+        motion = {}
+        for axis, paul, a, q, b in self._rf_axes():
+            if _held_against_rf(a, q, b):
+                factor = self.bead.m * paul.Ω_rf**2 / (4 * kB * _mathieu_thermal_variance(a, q, b))
+                motion[axis] = factor, _secular_line_share(a, q, b)
+            else:
+                motion[axis] = np.nan, np.nan
+        return motion
 
     ################################################################################################
     # FUNCTIONS OF DYNAMIC VARIABLES
@@ -2412,24 +2428,38 @@ class Trap:
 
     def _rf_instability(self):
         """
-        A message if the rf field of a `PaulTrap` drives the particle out of the trap: along an axis whose
-        (a, q) is outside the stability regions of Mathieu's equation, faster than the drag holds it back.
+        A message if the particle is not held along an axis with the rf field of a `PaulTrap`. Either (a, q) is outside
+        the stability regions of Mathieu's equation, and the rf field drives it out faster than the drag holds it back;
+        or the drag weakens the pseudopotential so much that the static fields (a < 0) push it out.
         Else '', also for an axis with a negative stiffness (see `_harmonic_frequency`)
         """
-        from levisim.physics.fields.electric import _held_against_rf, mathieu_stable
-        driven = [
-            f'{axis} (a = {a:.3g}, q = {q:.3g})'
-            for axis, _, a, q, b in self._rf_axes()
-            if not (self.kj[axis] < 0 or mathieu_stable(a, q) or _held_against_rf(a, q, b))
-        ]
-        if not driven:
-            return ''
-        return (
-            f'the rf field of the PaulTrap drives the particle out along {", ".join(driven)}: outside the stability'
-            ' regions of Mathieu\'s equation (|q| < 0.908 for a = 0), and faster than the drag holds it back. The'
-            ' frequency, depth and temperature given there have no meaning. Lower V_rf or the charge, or change Ω_rf'
-            ' (q ∝ Q V_rf/(m Ω_rf²); a ≈ 1, 4, 9, ... is a parametric resonance with the other elements)'
-        )
+        from levisim.physics.fields.electric import _held_against_rf, _mathieu_thermal_variance, mathieu_stable
+        driven, pushed = [], []
+        for axis, _, a, q, b in self._rf_axes():
+            if self.kj[axis] < 0:
+                continue
+            if mathieu_stable(a, q):
+                # the variance has passed through infinity to negative values where the drag lets the particle go
+                if a < 0 and _mathieu_thermal_variance(a, q, b) < 0:
+                    pushed.append(f'{axis} (a = {a:.3g}, q = {q:.3g}, Γ/Ω_rf = {b:.3g})')
+            elif not _held_against_rf(a, q, b):
+                driven.append(f'{axis} (a = {a:.3g}, q = {q:.3g})')
+        meaningless = 'The frequency, depth and temperature given there have no meaning.'
+        messages = []
+        if driven:
+            messages.append(
+                f'the rf field of the PaulTrap drives the particle out along {", ".join(driven)}: outside the stability'
+                ' regions of Mathieu\'s equation (|q| < 0.908 for a = 0), and faster than the drag holds it back.'
+                f' {meaningless} Lower V_rf or the charge, or change Ω_rf'
+                ' (q ∝ Q V_rf/(m Ω_rf²); a ≈ 1, 4, 9, ... is a parametric resonance with the other elements)'
+            )
+        if pushed:
+            messages.append(
+                f'the static fields push the particle out along {", ".join(pushed)}: the drag weakens the pseudopotential'
+                f' of the PaulTrap to about 1/(1 + (Γ/Ω_rf)²) of its value without gas. {meaningless} Lower the pressure'
+                ' or the static fields, or raise V_rf'
+            )
+        return '; '.join(messages)
 
     def paul_trap_report(self, element=None):
         """

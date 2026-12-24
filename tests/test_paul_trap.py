@@ -21,6 +21,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 from scipy.special import mathieu_a, mathieu_b
 
+from levisim.analysis import SpectralDensityEstimate
 from levisim.core.constants import g, kB, ħ
 from levisim.core.units import Hz, kHz, mbar, mm, nm
 from levisim.core.warnings import LevisimWarning
@@ -442,6 +443,15 @@ def test_trap_and_simulation_warn_when_the_rf_field_drives_the_particle_out(orde
     assert np.abs(sim.z.values).max() > 1e3 and np.abs(sim.x.values).max() < 10*nm      # after 20 rf periods
 
 
+def growth_per_period(a, q, b):
+    """Largest Floquet multiplier of y'' + 2b y' + (a + 2q cos 2τ) y = 0 over one rf period, b = Γ/Ω_rf"""
+    def rates(τ, y):
+        k = a + 2*q*np.cos(2*τ)
+        return [y[1], -2*b*y[1] - k*y[0], y[3], -2*b*y[3] - k*y[2]]
+    solution = solve_ivp(rates, (0, np.pi), [1, 0, 0, 1], 'DOP853', rtol=1e-10, atol=1e-13).y[:, -1]
+    return np.abs(np.linalg.eigvals(solution.reshape(2, 2))).max()
+
+
 @pytest.mark.parametrize('pressure, held', [(1*mbar, False), (8*mbar, True)])
 def test_drag_holds_a_particle_outside_the_stability_regions_of_the_undamped_equation(pressure, held):
     trap_kwargs = dict(fields=[ring(0.6)], particle=PARTICLE, gas=Gas(P=pressure))
@@ -449,11 +459,32 @@ def test_drag_holds_a_particle_outside_the_stability_regions_of_the_undamped_equ
         warnings.simplefilter('always', LevisimWarning)
         trap = Trap(**trap_kwargs)
     assert len(caught) == (0 if held else 1)
-    # y'' + 2b y' + 2q cos(2τ) y = 0 over one rf period, b = Γ/Ω_rf, q = -1.2
-    b = trap.Γz / Ω_RF
-    solution = solve_ivp(lambda τ, y: [y[1], -2*b*y[1] + 2.4*np.cos(2*τ)*y[0], y[3], -2*b*y[3] + 2.4*np.cos(2*τ)*y[2]],
-                         (0, np.pi), [1, 0, 0, 1], rtol=1e-9, atol=1e-12).y[:, -1]
-    assert (np.abs(np.linalg.eigvals(solution.reshape(2, 2))).max() < 1) == held
+    assert (growth_per_period(0, -1.2, trap.Γz / Ω_RF) < 1) == held
+
+
+def endcaps_push_out(a, q=0.3):
+    """A linear trap whose endcaps push the particle out along x and y with the Mathieu parameter a < 0"""
+    voltage = -2 * a * PARTICLE.m * Ω_RF**2 / 4 * (1*mm)**2 / PARTICLE.q
+    linear = PaulTrap.linear(voltage_for_q(q), Ω_RF, r0=1*mm, U_endcap=voltage, z0=1*mm)
+    assert linear.mathieu_parameters(PARTICLE)[0] == pytest.approx([a, a, -2*a], rel=1e-9, abs=0)
+    return linear
+
+
+@pytest.mark.parametrize('pressure, held', [(1e-3*mbar, True), (10*mbar, True), (50*mbar, False), (100*mbar, False)])
+def test_trap_and_simulation_warn_when_drag_lets_a_static_field_push_the_particle_out(pressure, held):
+    linear = endcaps_push_out(-0.01)
+    assert linear.stable_axes(PARTICLE) == (True, True, True)            # without gas it is held
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=pressure))
+        FreeSpaceSimulation(trap=trap, num_samples=10, Δt=1e-3/F_RF, seed=1)
+    assert (growth_per_period(-0.01, 0.3, trap.Γx / Ω_RF) < 1) == held
+    pushed_out = ': the static fields push the particle out along'
+    caught = [warning for warning in caught if pushed_out in str(warning.message)]
+    assert len(caught) == (0 if held else 2)
+    for warning, source in zip(caught, ('Trap', 'FreeSpaceSimulation')):
+        assert re.match(source + pushed_out + r' x \(a = -0\.01, q = 0\.3, .*\), y \(.*Lower the pressure', str(warning.message))
+        assert warning.filename == __file__
 
 
 def test_a_hybrid_trap_warns_of_a_parametric_resonance_only():
@@ -672,6 +703,19 @@ def test_equipartition_factor_of_the_driven_motion(q, a_harmonic, pressure, T_ps
             assert PARTICLE.m * trap.Ωx**2 / kB * variance == pytest.approx(T_pseudopotential, rel=2e-4, abs=0)
 
 
+def test_temperatures_from_the_spectrum_agree_with_the_variance_in_a_paul_trap():
+    """|q| = 0.6, where the formulas of a harmonic well, m Ωfit² ⟨r²⟩/kB and m Afit/4kB, read 505 and 467 K for 300 K"""
+    linear = PaulTrap.linear(voltage_for_q(0.6), Ω_RF, r0=1*mm, U_endcap=1, z0=5*mm)
+    trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=0.3*mbar), β=0.0)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=1/(40*F_RF), seed=4, zero_mean=False)
+    spectrum = SpectralDensityEstimate(sim, 'xx', num_segments=20)
+    T = sim.temperature_via_variance('x')
+    assert spectrum.temperature_via_area == pytest.approx(T, rel=1e-3)
+    assert spectrum.temperature_via_fit == pytest.approx(T, rel=0.02)            # standard deviation 0.4 % over 12 seeds
+    harmonic = PARTICLE.m / kB * np.array([spectrum.Ωfit**2 * spectrum.area, spectrum.Afit / 4])
+    assert harmonic / T == pytest.approx([505/300, 467/300], rel=0.02)
+
+
 def test_simulated_variance_in_a_paul_trap_gives_the_temperature_of_the_gas():
     linear = PaulTrap.linear(voltage_for_q(0.6), Ω_RF, r0=1*mm, U_endcap=1, z0=5*mm)
     trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=1*mbar), β=0.0)
@@ -685,16 +729,13 @@ def test_simulated_variance_in_a_paul_trap_gives_the_temperature_of_the_gas():
     assert measured.equipartition_factor['x'] == PARTICLE.m * measured.Ωx**2 / kB
 
 
-@pytest.mark.filterwarnings('ignore:Trap. the rf field')
+@pytest.mark.filterwarnings('ignore:Trap. the')
 def test_a_particle_that_is_not_held_has_no_temperature():
     factor = Trap(fields=[ring(0.6)], particle=PARTICLE, gas=UHV).equipartition_factor
     assert np.isnan(factor['z']) and factor['x'] > 0
-    # drag weakens the pseudopotential by 1/(1 + (Γ/Ω_rf)²): in air the endcaps (a = -0.01) push the particle out
-    k_dc = 0.01 * PARTICLE.m * Ω_RF**2 / 4
-    linear = PaulTrap.linear(voltage_for_q(0.3), Ω_RF, r0=1*mm, U_endcap=2*k_dc*(1*mm)**2/PARTICLE.q, z0=1*mm)
-    assert linear.mathieu_parameters(PARTICLE)[0] == pytest.approx([-0.01, -0.01, 0.02], rel=1e-9, abs=0)
+    # drag weakens the pseudopotential by 1/(1 + (Γ/Ω_rf)²): in air the endcaps push the particle out
     for pressure, held in ((1e-3*mbar, True), (10*mbar, True), (100*mbar, False), (1000*mbar, False)):
-        trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=pressure))
+        trap = Trap(fields=[endcaps_push_out(-0.01)], particle=PARTICLE, gas=Gas(P=pressure))
         k = -0.01 + 0.3**2 / 2 / (1 + (trap.Γx / Ω_RF)**2)
         assert (k > 0) == held == np.isfinite(trap.equipartition_factor['x'])
 

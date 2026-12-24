@@ -66,7 +66,8 @@ stiffness of the other elements in $a_j$; in a hybrid trap that also happens at 
 $a_j \approx 1, 4, 9, \dots$ The warning takes the drag into account: at a damping rate $\Gamma$ the motion
 is $e^{-\Gamma t/2}$ times a solution for $a_j - (\Gamma/\Omega_\mathrm{rf})^2$, so gas widens the stable
 range at $a = 0$ to $\lvert q\rvert < 0.93$, $1.08$ and $2.37$ for $\Gamma/\Omega_\mathrm{rf} = 0.1$, $0.3$
-and $1$.
+and $1$. They also warn when the drag weakens the pseudopotential so much that a repulsive static field
+($a_j < 0$, such as that of the endcaps) pushes the particle out.
 
 ```{levisim-plot} paul_trap_stability
 :alt: First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies
@@ -98,7 +99,9 @@ limits. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and h
 $k_\mathrm{B}T/(m_n\Omega_j^2)$: with the pseudopotential frequency a particle at 300 K would read 308,
 319, 337 and 423 K at $\lvert q\rvert$ = 0.2, 0.3, 0.4 and 0.6 ($a = 0$, weak damping).
 `Trap.equipartition_factor` and `FreeSpaceSimulation.temperature_via_variance` therefore use the
-stationary variance of the full rf equation with drag, with the stiffness of the other elements in $a_j$.
+stationary variance of the full rf equation with drag, with the stiffness of the other elements in $a_j$. So do
+`temperature_via_area` and `temperature_via_fit` of a `SpectralDensityEstimate`; the fit also allows for the share of
+the variance in the micromotion lines, 1 % at $\lvert q\rvert = 0.3$ and 7 % at 0.6.
 
 ```python
 from levisim import PaulTrap, Trap, Tweezer, Bead
@@ -174,7 +177,7 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
 - The pseudopotential in `Trap.Ωj`, the depth and `Trap.find_equilibrium` is that of a particle without
   drag. Drag weakens it to $1/(1 + (\Gamma/\Omega_\mathrm{rf})^2)$ of that: by 1 % at
   $\Gamma = 0.1\,\Omega_\mathrm{rf}$ (1.5 mbar for a silica sphere of 100 nm radius and 10 kHz), and in air
-  so much that a small repulsive dc field expels the particle. The simulations and
+  so much that a small repulsive dc field expels the particle (`Trap` warns then). The simulations and
   `Trap.equipartition_factor` include it.
 - `Trap.Ωj` uses lowest-order pseudopotential stiffness (additive); `MultiTrap` computes per-axis
   exact Floquet frequencies folding in diagonal stiffnesses (off-diagonal terms enter as couplings; a

@@ -131,7 +131,7 @@ class FreeSpaceSimulation(StochasticSimulation):
                 )
 
     def _check_rf_stability(self):
-        """Warns if the rf field of a PaulTrap drives the simulated particle out of the trap (`Trap` does so when made)"""
+        """Warns if a PaulTrap does not hold the simulated particle (`Trap` does so when made)"""
         message = self.trap._rf_instability()
         if message:
             warnings.warn(f'FreeSpaceSimulation: {message}', LevisimWarning, stacklevel=4)

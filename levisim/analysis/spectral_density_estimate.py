@@ -653,7 +653,8 @@ class SpectralDensityEstimate:
 
         Therefore expecting T = (mΩ² / kb) * Area
 
-        with Ω = Ωfit, or the Ωj of the trap if there is no fit.
+        with Ω = Ωfit, or the Ωj of the trap if there is no fit. Along an axis with the rf field of a
+        `PaulTrap`, `Trap.equipartition_factor` replaces mΩ² / kb.
 
         A white detection floor G (one-sided) adds G f_Nyq to the area. The `detection_floor` of a simulation
         is known and is subtracted. The floor of a measured trace is not known here, and makes T too high by
@@ -687,8 +688,16 @@ class SpectralDensityEstimate:
         simulations = [getattr(member.traces[self.AB[0]], 'source', None) for member in self.members]
         floor = np.mean([s.detection_floor_for(axis) if hasattr(s, 'detection_floor_for') else 0 for s in simulations])
 
-        equipartition_factor = trap.bead.m * Ω**2 / kB
+        equipartition_factor, _ = self._equipartition(Ω)
         return equipartition_factor * (self.area - floor * self.source.Nyquist_frequency)
+
+    def _equipartition(self, Ω):
+        """
+        (T/〈x²〉, share of 〈x²〉 in the line at Ω): (mΩ²/kB, 1), or along an axis with the rf field of a `PaulTrap` those
+        of the driven motion, which has further lines at the micromotion frequencies (`Trap.equipartition_factor`)
+        """
+        trap = self.source.trap
+        return trap._rf_thermal_motion().get(self.A.axis, (trap.bead.m * Ω**2 / kB, 1.0))
 
     def _gives_a_temperature(self):
         """
@@ -932,6 +941,10 @@ class SpectralDensityEstimate:
 
         Afit = 2 kB T_eff / m (two-sided), 4 kB T_eff / m (one-sided)
 
+        i.e. T_eff = mΩfit²/kB times the variance in the fitted line, Afit/2Ωfit² (Afit/4Ωfit²). Along an axis with
+        the rf field of a `PaulTrap`, `Trap.equipartition_factor` replaces mΩfit²/kB, and the variance includes the
+        share in the micromotion lines beside the fitted one.
+
         None if there is no fit, and, with a LevisimWarning, if the trace is not in metres.
         [K]
         """
@@ -941,4 +954,5 @@ class SpectralDensityEstimate:
         if trap is None or not self._gives_a_temperature():
             return None
         sidedness = 2 if self.one_sided else 1
-        return trap.bead.m * self.Afit / (2 * sidedness * kB)
+        equipartition_factor, share = self._equipartition(self.Ωfit)
+        return equipartition_factor * self.Afit / (2 * sidedness * self.Ωfit**2) / share
