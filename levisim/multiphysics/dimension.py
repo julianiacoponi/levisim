@@ -44,7 +44,13 @@ class Dimension:
         - m: mass of bead associated with this dimension [kg]
 
         - Ω: resonant frequency of motion associated with this dimension [2π·Hz]
-        - Γ: mechanical damping rate [2π·Hz]
+        - Γ: mechanical damping rate of the gas (Γ_gas) and the trap's other elements, such as an
+          `EddyCurrentDamping` [2π·Hz]
+        - noise_phonons_exact: thermal occupation at the gas temperature [·]
+        - element_heating_rate: heating by the trap's other elements, such as the electrode noise of a
+          `PaulTrap` [phonons/s]
+        - bath_phonons: occupation of the baths together (Γ·bath_phonons is their heating rate); the
+          photon recoil comes on top, see `noise_phonons_with_cooling` [·]
 
         - g: light-mech coupling rate [2π·Hz]
         - gxy, gxz, gyz: mech-mech coupling rates [2π·Hz]
@@ -131,10 +137,15 @@ class Dimension:
             # the tweezer frequency, plus the static cavity shifts if MultiTrap(static_cavity_shifts=True)
             self.Ω = self.mechanical_frequency(self.axis)
 
+        # the baths: the gas (Trap.Γth for a sphere; the rotational gas damping Trap.Γrot_j for a
+        # libration) and the other elements of the trap, for the translations (Trap._element_bath)
+        self.Γ_gas, self.element_heating_rate = self.Γ, 0.0
         if self.Γ is None:
-            # the gas damping of this axis (Trap.Γth for a sphere; the rotational gas damping
-            # Trap.Γrot_j for a libration)
-            self.Γ = self.trap.Γrot_j[self.axis] if self.is_libration else self.trap.Γth_j[self.axis]
+            self.Γ_gas = self.trap.Γrot_j[self.axis] if self.is_libration else self.trap.Γth_j[self.axis]
+            self.Γ = self.Γ_gas
+            if not self.is_libration:
+                Γ_elements, self.element_heating_rate = self.trap._element_bath(self.axis, self.Ω)
+                self.Γ = self.Γ_gas + Γ_elements
 
         # Light-mech coupling goes H/ħ = -X·L
         # X = b† + b
@@ -281,6 +292,11 @@ class Dimension:
                 self.noise_phonons_exact = 0.0 if x > 700 else 1.0 / np.expm1(x)
             self.noise_phonons_approx = kBT / ħΩ
 
+        # Γ·bath_phonons = Γ_gas·noise_phonons_exact + element_heating_rate
+        self.bath_phonons = self.noise_phonons_exact
+        if self.Γ > 0 and (self.Γ != self.Γ_gas or self.element_heating_rate > 0):
+            self.bath_phonons = (self.Γ_gas * self.noise_phonons_exact + self.element_heating_rate) / self.Γ
+
         # NOTE: this is the standard weak-coupling sideband-cooling (optical damping) rate,
         #   Γ_opt = |G|²·κ·[1/((Δ + Ω)² + (κ/2)²) - 1/((Δ - Ω)² + (κ/2)²)] = A₋ - A₊
         # (anti-Stokes minus Stokes scattering rates; Aspelmeyer, Kippenberg & Marquardt, Rev. Mod.
@@ -315,9 +331,10 @@ class Dimension:
 
             n = (Γ·n_bath + A₊)/(Γ + Γ_opt)
 
-        where Γ·n_bath is the heating of the gas, the photon recoil and `toy_params['Γ_heating_dict']`,
-        and A₊ that of the scattered light. For a motion alone in the cavity at weak coupling
-        (|G| ≪ κ); `levisim.multiphysics.covariance.steady_state_covariance` has neither limit.
+        where Γ·n_bath is the heating of the gas, the trap's other elements, the photon recoil and
+        `toy_params['Γ_heating_dict']`, and A₊ that of the scattered light. For a motion alone in the
+        cavity at weak coupling (|G| ≪ κ); `levisim.multiphysics.covariance.steady_state_covariance` has
+        neither limit.
         Infinite if the light amplifies the motion.
         [phonons]
         """
@@ -358,6 +375,9 @@ class Dimension:
         Φ_str = '' if not self.Φ else f'\n    (Φ{self.trap_index}/2π) = (x0/λ) = {self.Φ / (2*π):.5f}'
         zpf_unit = 'rad' if self.is_libration else 'm'
         recoil = 'with' if self.multitrap.photon_recoil else 'without'
+        element_bath = ''
+        if self.element_heating_rate > 0 or self.Γ != self.Γ_gas:
+            element_bath = f'\n    n{self.label} = {self.bath_phonons:.5e} phonons (with the other elements of the trap)'
         return (
             f'Dimension('
             f'\n    jn = label = {self.label}'
@@ -375,6 +395,7 @@ class Dimension:
             f'\n'
             f'\n    n{self.label} = {self.noise_phonons_exact:.5e} phonons (exact)'
             f'\n    n{self.label} = {self.noise_phonons_approx:.5e} phonons (approx.)'
+            f'{element_bath}'
             f'\n'
             f'\n    cooling_rate = {self.cooling_rate / Hz:.5e} Hz'
             f'\n    cooling_factor = {self.cooling_factor:.5e}'

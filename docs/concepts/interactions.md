@@ -215,9 +215,21 @@ tabulates per-mode heating rates [phonons/s] and provides `budget.extra_heating(
 
 | Mechanism | Heating rate [phonons/s] | Reference |
 |---|---|---|
-| Gas collisions | $\Gamma_\text{gas}\,n_\text{th}$ | `Dimension.Γ`, Bose-Einstein $n_\text{th}$ |
-| Photon recoil | `Trap.photon_recoil_heating_rates` (at mode $\Omega$) | `MultiTrap(photon_recoil=True)` |
-| Blackbody (scattering, emission, absorption) | $2\Lambda x_\text{zpf}^2 = \hbar\Lambda/(m\Omega)$ | Romero-Isart, PRA **84**, 052121 (2011) |
-| Electric-field noise | $q^2 S_E(\Omega) / (4m\hbar\Omega)$ ($S_E$ one-sided) | Brownnutt et al., RMP **87**, 1419 (2015) |
+| `gas` | $\Gamma_\text{gas}\,n_\text{th}$ | `Dimension.Γ_gas`, Bose-Einstein $n_\text{th}$ |
+| `gas_hot_surface` | $[D(T_\text{int}) - D(T_\text{gas})]/(m\hbar\Omega)$, for a sphere $\left(\frac{4 + 4\gamma^2 + \pi\gamma}{8 + \pi} - 1\right)\Gamma_\text{gas}\,n_\text{th}$ with $\gamma^2 = T_\text{int}/T_\text{gas}$ | Martinetz et al., PRE **97**, 052112 (2018) |
+| `trap_elements` | $S_{FF}/(2m\hbar\Omega) - \Gamma_\text{el}/2$ of the electrode noise of a `PaulTrap` or an `EddyCurrentDamping` | `Dimension.element_heating_rate` |
+| `photon_recoil` | `Trap.photon_recoil_heating_rates` (at mode $\Omega$) | `MultiTrap(photon_recoil=True)` |
+| `blackbody_scattering`, `blackbody_emission`, `blackbody_absorption` | $2\Lambda x_\text{zpf}^2 = \hbar\Lambda/(m\Omega)$ | Romero-Isart, PRA **84**, 052121 (2011) |
+| `electric_field_noise` | $q^2 S_E(\Omega) / (4m\hbar\Omega)$ ($S_E$ one-sided) | Brownnutt et al., RMP **87**, 1419 (2015) |
 
-Blackbody rates assume the point-dipole limit $R k_B T / (\hbar c) \ll 1$ and warn above $0.1$.
+The noise of a `MultiTrap` contains `gas`, `trap_elements` and, unless `photon_recoil=False`,
+`photon_recoil` (`budget.included`); `extra_heating()` returns the sum of the others.
+
+- `gas` takes every molecule to leave the surface at the temperature of the gas. A particle that the laser
+  has heated to `T_internal` is heated more: 1.48 times at 600 K and 2.07 times at 1000 K in a gas of
+  300 K, with full accommodation. The damping would grow too, by 12 % and 23 %, which is not applied.
+- The blackbody rates assume the point-dipole limit $R k_B T / (\hbar c) \ll 1$ and warn above $0.1$. Against
+  Mie theory the scattering is there 1.3 times too large (84 times at 0.5), while emission and absorption
+  are up to 20 % too small. A particle of another shape has the rates of the sphere of its volume.
+- `ε_bb` is the permittivity of silica averaged over the thermal spectrum: give that of any other material.
+- `electric_field_noise` is a number, or a dict by trap index or label, such as `{1: S_E, 'x2': S_E}`.

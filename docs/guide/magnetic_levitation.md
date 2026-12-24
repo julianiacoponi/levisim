@@ -148,7 +148,8 @@ $\dot{\mathbf B} = J\mathbf v$: a field that changes along the $c$ axis drives t
 changes across it only those of 400 S/m. `Trap` and `FreeSpaceSimulation` use the diagonal of the tensor, i.e. the
 damping along $x$, $y$ and $z$. In a trap whose axes are tilted against them the ring-down rates of the
 normal modes differ (2.5 times for a quadrupole at 45°; `FreeSpaceSimulation` warns beyond 10 %), and
-`RigidBodySimulation`, which has the full tensor, is the one to use.
+`RigidBodySimulation`, which has the full tensor, is the one to use. In a cavity, `MultiTrap` gives each
+motion this damping and the noise of a conductor at `temperature`, next to the bath of the gas.
 
 The currents brake the rotation as well: with an angular velocity $\boldsymbol\omega$ the sphere sees the
 field change $\dot{\mathbf B} = J\mathbf v - \boldsymbol\omega\times\mathbf B$, and

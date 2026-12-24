@@ -86,6 +86,7 @@ from levisim.physics.coherent_scattering import (
     librational_expansion,
     static_cavity_hessian,
 )
+from levisim.physics.fields.elements import Feedback
 from levisim.physics.gas import Gas
 from levisim.physics.interactions.base import attach_interaction_traps as _attach_traps
 from levisim.physics.rotation import LIBRATION_AXIS_INDEX, is_libration_axis
@@ -413,6 +414,7 @@ class MultiTrapBase:
         else:
             self.setup_levitated_physics(**kwargs)
             self._warn_about_kicks()
+            self._warn_about_feedback(kwargs.get('trap_kwargs'))
             # the cavity is built after the tweezers, so that it is driven at their frequency
             self.cavity = Cavity(**self._cavity_kwargs_with_tweezer_frequency(cavity_kwargs))
             self._check_trap_positions_against_cavity_phases()
@@ -496,28 +498,20 @@ class MultiTrapBase:
                 self.photon_recoil = False
         if self.photon_recoil:
             for label, dimension in self.dimensions.items():
-                if is_libration_axis(dimension.axis):
-                    # the recoil torque noise of the tweezer light (Trap.libration_recoil_heating_rates)
-                    Γ_rec = dimension.trap.libration_recoil_heating_rates[dimension.axis]
-                    Ω_bare = dimension.trap.Ωθ[dimension.axis]
-                    if Ω_bare > 0 and dimension.Ω != Ω_bare:
-                        Γ_rec = Γ_rec * Ω_bare / dimension.Ω
-                    elif not Ω_bare > 0:
-                        # no tweezer stiffness: the rate from the noise directly, S/(2 I ħ Ω)
-                        S = np.diag(dimension.trap.torque_noise_psd)[LIBRATION_AXIS_INDEX[dimension.axis]]
-                        Γ_rec = S / (2 * dimension.m * ħ * dimension.Ω)
-                    self.recoil_heating_rate_dict[label] = Γ_rec
-                    continue
-                Γ_rec = dimension.trap.photon_recoil_heating_rates[dimension.axis]
-                # the rate in phonons per second goes as x_zpf² ∝ 1/Ω, so it follows a static shift
-                # of the dimension's frequency (Trap uses the tweezer frequency)
-                Ω_tw = dimension.trap.Ωj[dimension.axis]
-                if dimension.Ω != Ω_tw:
-                    Γ_rec = Γ_rec * Ω_tw / dimension.Ω
-                self.recoil_heating_rate_dict[label] = Γ_rec
+                self.recoil_heating_rate_dict[label] = dimension.trap._recoil_heating_rate(dimension.axis, dimension.Ω)
             logger.debug(
                 'Photon recoil heating added to the baths of {}: {}', self,
                 ', '.join(f'Γ_rec,{label}/2π = {Γ_rec / kHz:.4g} kHz' for label, Γ_rec in self.recoil_heating_rate_dict.items()),
+            )
+
+        # the noise of the traps' other elements is part of Dimension.bath_phonons, and like the recoil
+        # it needs a damping to carry it
+        undamped = [label for label, dim in self.dimensions.items() if dim.element_heating_rate > 0 and not dim.Γ > 0]
+        if undamped:
+            warnings.warn(
+                f"{self}: the force noise of the traps' elements (such as the electrode noise of a PaulTrap) is left out:"
+                f' the dimensions {", ".join(undamped)} have no damping (gas pressure 0) to carry it. Give the gas a pressure',
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
         # ------------------------------------------------------------------------------------------
@@ -537,7 +531,7 @@ class MultiTrapBase:
             # NOTE: there is basically no difference between approx. and exact calcs
             # since kB·T >> ħΩ for T = 300K
             # njn = self.dimensions[label].noise_phonons_approx
-            njn = self.dimensions[label].noise_phonons_exact
+            njn = self.dimensions[label].bath_phonons
             if self.photon_recoil:
                 njn = njn + self.recoil_heating_rate_dict[label] / self.dimensions[label].Γ
             extra_Γh = getattr(self, 'extra_heating_rate_dict', {}).get(label, 0.0)
@@ -1121,7 +1115,10 @@ class MultiTrapBase:
               tweezer; see `Trap.cavity_drive_field`). The coherent-scattering couplings then use
               that tweezer's wavelength, polarisation angle θ and Rayleigh range, the cavity
               frequency follows the cavity-drive tweezers, and light of another wavelength than the
-              trapping tweezer's adds its photon recoil
+              trapping tweezer's adds its photon recoil. Further elements go into `extra_fields`; the
+              electrode noise of a `PaulTrap` and the friction of an `EddyCurrentDamping` are baths of
+              the motions, next to the gas (`Dimension.bath_phonons`). Feedback damping (Γ_fbx, ...)
+              and the directed noise β are left out, with a LevisimWarning if they are given
             - trap_positions: list of laboratory-frame positions (X, Y, Z) [m] of the traps (default
               all at the origin; or `position` in each trap's `trap_kwargs`). Only the
               `interactions` use them; the cavity coupling still uses each bead's Φ, and a WARNING
@@ -1486,6 +1483,29 @@ class MultiTrapBase:
             warnings.warn(
                 f"{self}: the kicks of trap {', '.join(kicked)} act only in simulate(model='nonlinear'): the"
                 ' spectra, the covariances and the linear simulation describe the system without them',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+
+    def _warn_about_feedback(self, trap_kwargs):
+        """
+        Issues a LevisimWarning if `trap_kwargs` asks for feedback damping or for a directed force noise β,
+        which are no thermal baths and which the linear theory leaves out (as it does the default values of
+        the `Trap` shorthand, Γ_fbx, Γ_fby = 2.1, 2.5 kHz and β = √2, made for `FreeSpaceSimulation`)
+        """
+        ignored = []
+        for n, given in enumerate(trap_kwargs or [], start=1):
+            elements = [*given.get('fields', ()), *given.get('extra_fields', ())]
+            rates = [given.get(name, 0.0) for name in ('Γ_fbx', 'Γ_fby', 'Γ_fbz')]
+            rates += [rate for element in elements if isinstance(element, Feedback) for rate in element.damping_rates()]
+            if any(rates):
+                ignored.append(f'the feedback damping of trap {n}')
+            if given.get('β'):
+                ignored.append(f'the directed force noise β of trap {n}')
+        if ignored:
+            warnings.warn(
+                f"{self} leaves out {' and '.join(ignored)}: its spectra, covariances and decoherence budget have the"
+                " baths of the gas, the trap's other elements and the photon recoil alone. FreeSpaceSimulation has"
+                " both, simulate(model='nonlinear', feedback=True) the damping",
                 LevisimWarning, stacklevel=user_stacklevel(),
             )
 
@@ -2815,7 +2835,7 @@ class MultiTrapBase:
             'm': {label: float(dim.m) for label, dim in self.dimensions.items()},
             'Ω': {label: float(dim.Ω) for label, dim in self.dimensions.items()},
             'Γ': {label: float(dim.Γ) for label, dim in self.dimensions.items()},
-            'n_bath': {label: float(dim.noise_phonons_exact) for label, dim in self.dimensions.items()},
+            'n_bath': {label: float(dim.bath_phonons) for label, dim in self.dimensions.items()},
             'Γ_heating': Γ_heating,
             'g': {label: float(dim.g) for label, dim in self.dimensions.items()},
             'G': {label: complex(dim.G) for label, dim in self.dimensions.items()},

@@ -428,18 +428,16 @@ def quantum_cooperativity(mtrap, labels=('x1', 'y1'), include_lorentzian=True):
     ``C = 4〈|G|²〉/(κ·〈Γn〉)`` for a pair of dimensions, optionally times L = 1/(1 + ((Ω_x - Ω_y)/κ)²)
 
     ``4|G|²/κ`` is the resolved-sideband cooling rate a single red tone of the full power gives one
-    dimension at Δ = -Ω, and Γ·n its thermal heating rate, so C is that dimension's quantum
-    cooperativity; the pair's couplings and heating rates are averaged. In the two-tone scheme
-    the Bogoliubov modes sit at ±(Ω_x - Ω_y)/2 from the cavity resonance, which the Lorentzian
-    factor accounts for.
+    dimension at Δ = -Ω, and Γ·n its heating rate (gas, other elements of the trap, photon recoil,
+    `Γ_heating_dict`), so C is that dimension's quantum cooperativity; the pair's couplings and
+    heating rates are averaged. In the two-tone scheme the Bogoliubov modes sit at ±(Ω_x - Ω_y)/2
+    from the cavity resonance, which the Lorentzian factor accounts for.
     [·]
     """
     dimensions = [mtrap.dimensions[label] for label in labels]
     mean_G_squared = np.mean([np.abs(dim.G)**2 for dim in dimensions])
-    recoil_dict = mtrap.recoil_heating_rate_dict if getattr(mtrap, 'photon_recoil', False) else {}
     mean_heating_rate = np.mean([
-        dim.Γ * dim.noise_phonons_exact + recoil_dict.get(dim.label, 0.0)
-        for dim in dimensions
+        dim.Γ * mtrap.quantum_factor_per_noise_operator[dim.noise_index + 1] for dim in dimensions
     ])
     C = 4 * mean_G_squared / (mtrap.cavity.κ * mean_heating_rate)
     if include_lorentzian:

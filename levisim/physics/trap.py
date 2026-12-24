@@ -1234,6 +1234,29 @@ class Trap:
             total = total + np.diag(np.asarray(element.noise(self.bead), dtype=float))
         return total
 
+    def _element_bath(self, axis, Ω):
+        """
+        The bath that the trap's elements other than light and feedback are for the motion along x, y or z at
+        the frequency Ω, as (Γ_el, Γ_el·n_el): the friction of an `EddyCurrentDamping`, the electrode noise of
+        a `PaulTrap`
+        [(2π·Hz, phonons/s)]
+
+        ::
+
+            Γ_el·n_el = S_jj/(2 m ħ Ω) - Γ_el/2,   not below zero,
+
+        with S_jj the two-sided force noise of the elements that have noise_in_simulation. A bath of damping Γ
+        and occupation n takes phonons at the rate Γ(n + 1) and gives them at the rate Γ·n; together they are
+        the force noise 2mħΩ·Γ(n + 1/2), in which Γ/2 is the vacuum noise that belongs to the damping. The
+        friction of a conductor at the temperature T, S = 2kB·T·m·Γ_el, thus has n_el = kB·T/ħΩ - 1/2, the
+        Bose-Einstein occupation to within ħΩ/12kB·T. Noise without friction heats at S/(2mħΩ).
+        """
+        i = 'xyz'.index(axis)
+        damping, noise = self._other_damping_rates, self._simulation_field_noise_diag
+        Γ = 0.0 if damping is None else float(damping[i])
+        S = 0.0 if noise is None else float(noise[i])
+        return Γ, max(S / (2 * self.bead.m * ħ * Ω) - Γ / 2, 0.0)
+
     @property
     def field_noise_psd(self):
         """
@@ -1507,6 +1530,27 @@ class Trap:
             axis: (S[i] / (2 * self.Ij[axis] * ħ * Ω) if Ω > 0 else 0.0)
             for i, (axis, Ω) in enumerate(self.Ωθ.items())
         }
+
+    def _recoil_heating_rate(self, axis, Ω):
+        """
+        Photon-recoil heating rate of the motion along x, y or z, or of the libration α, β or γ, at the
+        frequency Ω, which is not the trap's own where a cavity or an interaction shifts it. The rate
+        S/(2mħΩ) (2IħΩ for a libration) goes as 1/Ω; 0 for a trap without light
+        [phonons/s]
+        """
+        from levisim.physics.rotation import LIBRATION_AXIS_INDEX
+        libration = axis in LIBRATION_AXIS_INDEX
+        if not self._recoil_light and not libration:
+            return 0.0
+        Ω_trap = self.Ωθ[axis] if libration else self.Ωj[axis]
+        if Ω_trap > 0:
+            rate = (self.libration_recoil_heating_rates if libration else self.photon_recoil_heating_rates)[axis]
+            return rate if Ω == Ω_trap else rate * Ω_trap / Ω
+        # a direction that the trap alone does not confine
+        if libration:
+            return self.torque_noise_psd.diagonal()[LIBRATION_AXIS_INDEX[axis]] / (2 * self.Ij[axis] * ħ * Ω)
+        S = sum(intensity * tweezer.noise(self.bead) for tweezer, intensity in self._recoil_light)
+        return S.diagonal()['xyz'.index(axis)] / (2 * self.bead.m * ħ * Ω)
 
     @property
     def kx(self):

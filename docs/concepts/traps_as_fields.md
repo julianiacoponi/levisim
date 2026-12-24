@@ -71,6 +71,13 @@ $S_j = \frac{\pi\hbar}{15\varepsilon_0}\big(\frac{\|\boldsymbol\alpha_\text{eff}
 the weights $c_j$ are derived in [Particles, materials, and shapes](particles_and_materials.md#orientation)).
 `Trap.field_noise_psd` sums all element noises alongside gas (`Sth`) and directed (`Sdir`) noise.
 
+`MultiTrap` linearises the forces of all elements and takes their noise and friction as thermal baths next
+to that of the gas (`Dimension.Γ_gas`, `Dimension.element_heating_rate`, `Dimension.bath_phonons`): the
+electrode noise of a `PaulTrap`, the eddy currents of an `EddyCurrentDamping`. `Feedback` and the directed
+noise $\beta$ are no thermal baths. The linear theory leaves them out, also the default ones of the
+shorthand, and says so with a `LevisimWarning` if you ask for them in `trap_kwargs`; use
+`FreeSpaceSimulation`, or `simulate(model='nonlinear', feedback=True)` for the damping.
+
 Every tweezer of a trap heats: `Trap.field_noise_psd` and `Trap.photon_recoil_heating_rates` (which
 `MultiTrap`, the nonlinear cavity model and `decoherence_budget` use) add the recoil of all optical
 elements, each with its intensity at `trap.linearisation_point`. Light that a bead only scatters into the

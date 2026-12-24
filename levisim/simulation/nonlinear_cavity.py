@@ -237,7 +237,7 @@ class NonlinearCavityModel:
                     shifted = mtrap.static_cavity_shifts or index in getattr(mtrap, 'floquet_paul_traps', ())
                     Ω = mtrap.static_shifted_Ωj[index][axis] if shifted else trap.Ωj[axis]
                     zpf = np.sqrt(ħ / 2 / (m * Ω))
-                    Γ = trap.Γth_j[axis]
+                    Γ = trap.Γth_j[axis] + trap._element_bath(axis, Ω)[0]
                 self.Ω[n, a] = Ω
                 self.Γ[n, a] = Γ
                 P[n, a] = zpf
@@ -256,6 +256,8 @@ class NonlinearCavityModel:
                 elif isinstance(element, Feedback):
                     if self.feedback:
                         self.Γ[n] += element.damping_rates(trap.bead)
+                elif element.simulation_group == 'damping':
+                    continue        # no force: its friction and noise are in the baths (Trap._element_bath)
                 else:
                     self.generic_elements[n].append(element)
             if len(tweezers) == 1:
@@ -348,19 +350,19 @@ class NonlinearCavityModel:
                     if Γ_bath > 0:
                         D = Γ_bath * (factors[2 * k] + factors[2 * k + 1])
                     else:
-                        D = 0.0
+                        # no damping: heating alone, 2Γ_h per quadrature in the symmetric form
+                        D = 2.0 * mtrap.dimensions[label].element_heating_rate
                         if mtrap.photon_recoil:
-                            Ω = self.Ω[p, a]
-                            Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
-                            D = 2.0 * Γ_rec
+                            D = D + 2.0 * trap._recoil_heating_rate(axis, self.Ω[p, a])
                 else:
                     Γ_bath = trap.Γth_j[axis]
                     Ω = self.Ω[p, a]
                     n_bar_th = _bose_einstein(Ω, T) if T > 0 else 0.0
                     D = Γ_bath * (2 * n_bar_th + 1)
+                    Γ_elements, heating = trap._element_bath(axis, Ω)
+                    D = D + Γ_elements + 2.0 * heating
                     if mtrap.photon_recoil:
-                        Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
-                        D = D + 2.0 * Γ_rec        # per quadrature in the symmetric form
+                        D = D + 2.0 * trap._recoil_heating_rate(axis, Ω)        # per quadrature in the symmetric form
                 iX = 2 + 6 * p + 2 * a
                 col = c + 6 * p + 2 * a
                 if self.damping == 'velocity':

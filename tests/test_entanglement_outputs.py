@@ -47,9 +47,12 @@ from levisim.multiphysics.utils.shelf import (
     PHASE_DEPENDENT_toy_params,
 )
 from levisim.physics.bead import Bead
+from levisim.physics.gas import Gas
 from levisim.physics.interactions import Coulomb, G_newton, NewtonianGravity
 from levisim.physics.material import Material
 from levisim.physics.particle import Sphere
+from levisim.physics.shapes import Cylinder, Dumbbell, Spheroid
+from levisim.physics.tabulated import TabulatedParticle
 
 OSMIUM = Material('osmium', ρ=22590.0, permittivity=4.0)
 
@@ -419,7 +422,7 @@ def test_decoherence_budget_entries():
     mtrap = charged_beads()
     budget = decoherence_budget(mtrap, T_environment=300.0, T_internal=[500.0, 300.0], electric_field_noise=1e-6)
     assert set(budget) == set(mtrap.labels)
-    assert budget.included == ('gas', 'photon_recoil')
+    assert budget.included == ('gas', 'trap_elements', 'photon_recoil')
     for label, rates in budget.items():
         dim = mtrap.dimensions[label]
         assert rates['gas'] == pytest.approx(dim.Γ * dim.noise_phonons_exact, rel=1e-14)
@@ -469,6 +472,101 @@ def test_budget_needs_physical_parameters():
 
 
 def test_blackbody_size_warning():
+    """It names the rates that leave the dipole limit, and says in which direction each is wrong"""
     mtrap, _ = gravity_pair()  # 1 mm spheres
-    assert decoherence_budget(mtrap, T_environment=4.0).warnings
-    assert not decoherence_budget(charged_beads(), T_environment=300.0).warnings
+    with pytest.warns(LevisimWarning, match='x1: .* for the scattering and absorption.*x1: .* for the emission.*too large.*too small'):
+        assert decoherence_budget(mtrap, T_environment=4.0).warnings
+    small = charged_beads()
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert not decoherence_budget(small, T_environment=300.0).warnings
+    with pytest.warns(LevisimWarning):
+        hot = decoherence_budget(one_dark_particle(Bead(r=500*nm)), T_environment=4.0, T_internal=800.0)
+    assert len(hot.warnings) == 1 and 'for the emission' in hot.warnings[0]
+
+
+def one_dark_particle(particle, axes=1, P=1e-9, **kwargs):
+    """A particle in a trap without light, given by its frequencies of about 1 kHz, in a gas of 300 K"""
+    return MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=axes, beads=[particle], photon_recoil=False, static_cavity_shifts=False,
+        trap_kwargs=[{'override_Ω_dict': {'x': 1*kHz, 'y': 1.1*kHz, 'z': 0.9*kHz}}], gas_kwargs={'P': P, 'T': 300.0},
+        dropped_axis_warning=False, **kwargs,
+    )
+
+
+@pytest.mark.parametrize('T_internal', [4.0, 300.0, 600.0, 1000.0, 1500.0])
+def test_a_hot_surface_heats_by_the_molecules_that_leave_it(T_internal):
+    """
+    Kinetic theory of a sphere that re-emits every molecule with a Maxwell distribution of its own temperature. In units of √(m_g·kB·T),
+    with the flux of molecules p·exp(-p²/2) along the normal, a molecule brings 〈p_n〉 = √(π/2), 〈p_n²〉 = 2 and 〈p_t²〉 = 1 per tangential
+    axis and leaves with the same times γ or γ², γ² = T_i/T, so its kick has the mean square ⅓[2 + 2γ² + πγ + 2(1 + γ²)] along each axis
+    """
+    mtrap = one_dark_particle(Bead(r=100*nm))
+    budget = decoherence_budget(mtrap, T_environment=300.0, T_internal=T_internal)
+    γ = np.sqrt(T_internal / 300.0)
+    kick = (2 + 2*γ**2 + π*γ + 2*(1 + γ**2)) / 3
+    cold_kick = (2 + 2 + π + 2*2) / 3
+    x1 = budget['x1']
+    assert x1['gas'] == pytest.approx(mtrap.dimensions['x1'].Γ_gas * mtrap.dimensions['x1'].noise_phonons_exact, rel=1e-14, abs=0)
+    assert (x1['gas'] + x1['gas_hot_surface']) / x1['gas'] == pytest.approx(kick / cold_kick, rel=1e-6, abs=0)
+    assert 'gas_hot_surface' not in budget.included
+    assert budget.extra_heating()['x1'] == pytest.approx(x1['total'] - x1['gas'], rel=1e-9, abs=1e-12)
+
+
+def test_a_hot_surface_twists_a_libration():
+    """Only the tangential kicks turn a sphere: they grow as (1 + T_i/T)/2, and so they do for a spheroid that is almost one"""
+    almost_a_sphere = Spheroid(100.01*nm, 99.99*nm)
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=('x', 'β'), beads=[almost_a_sphere], photon_recoil=False, gas_kwargs={'P': 1e-9, 'T': 300.0},
+        trap_kwargs=[{'override_Ω_dict': {'x': 100*kHz, 'β': 50*kHz}}], dropped_axis_warning=False, static_cavity_shifts=False,
+    )
+    rates = decoherence_budget(mtrap, T_internal=[900.0])['β1']
+    assert rates['gas_hot_surface'] / rates['gas'] == pytest.approx((1 + 900/300) / 2 - 1, rel=1e-3, abs=0)
+    assert rates['blackbody_emission'] == 0
+
+
+@pytest.mark.parametrize('particle', [
+    Spheroid(100*nm, 100*nm), Spheroid(150*nm, 80*nm), Cylinder(200*nm, 70*nm), Dumbbell(80*nm, 80*nm),
+    TabulatedParticle.from_particle(Bead(r=100*nm), gas=Gas(P=1e-9)),
+], ids=lambda particle: type(particle).__name__)
+def test_blackbody_rates_of_a_particle_that_is_no_sphere(particle):
+    """They were zero without a word. Emission and absorption go as the volume, so per mass they are those of any sphere of silica"""
+    sphere = decoherence_budget(one_dark_particle(Bead(r=100*nm)), T_environment=300.0)['x1']
+    rates = decoherence_budget(one_dark_particle(particle), T_environment=300.0)['x1']
+    for name in ('blackbody_emission', 'blackbody_absorption'):
+        assert rates[name] == pytest.approx(sphere[name], rel=1e-9, abs=0) and rates[name] > 0
+    assert rates['blackbody_scattering'] == pytest.approx(sphere['blackbody_scattering'] * particle.V / Bead(r=100*nm).V, rel=1e-9, abs=0)
+
+
+def test_the_longest_half_axis_decides_on_the_dipole_limit():
+    needle = Spheroid(1000*nm, 50*nm)       # volume of a sphere of 136 nm: R·kB·T/(ħc) = 0.018 and 0.131 at 300 K
+    with pytest.warns(LevisimWarning, match='outside its validity: x1: .* = 0.131 '):
+        decoherence_budget(one_dark_particle(needle))
+
+
+def test_what_a_tabulated_particle_does_not_know_is_left_out_with_a_warning():
+    bead, gas = Bead(r=100*nm), Gas(P=1e-9)
+    known = TabulatedParticle.from_particle(bead, gas=gas)
+    with pytest.warns(LevisimWarning, match='leaves out: x1: heating by the gas of a surface at 900 K'):
+        budget = decoherence_budget(one_dark_particle(known), T_internal=900.0)
+    assert budget['x1']['gas_hot_surface'] == 0 and len(budget.warnings) == 1
+    # no volume
+    known._volume = None
+    with pytest.warns(LevisimWarning, match='leaves out: x1: blackbody rates'):
+        budget = decoherence_budget(one_dark_particle(known))
+    assert budget['x1']['blackbody_emission'] == 0
+
+
+def test_electric_field_noise_by_trap_or_by_mode():
+    """A key that names no mode was ignored: {'x1': ...} gave no heating at all"""
+    beads = [Bead(r=60*nm, Φ=0.0, charge=100), Bead(r=60*nm, Φ=0.0, charge=50)]
+    mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=2, beads=beads, static_cavity_shifts=False)
+    budget = decoherence_budget(mtrap, electric_field_noise={1: 2e-6, 'y1': 5e-6, 'x2': 1e-6})
+    for label, S_E in (('x1', 2e-6), ('y1', 5e-6), ('x2', 1e-6), ('y2', 0.0)):
+        dim = mtrap.dimensions[label]
+        assert budget[label]['electric_field_noise'] == pytest.approx(dim.trap.bead.q**2 * S_E / (4 * dim.m * ħ * dim.Ω), rel=1e-14, abs=0)
+    for unknown in (0, 3, 'z1', 'x', 'x3'):
+        with pytest.raises(ValueError, match='neither trap indices'):
+            decoherence_budget(mtrap, electric_field_noise={1: 1e-6, unknown: 1e-6})
+    with pytest.raises(ValueError, match='one per trap'):
+        decoherence_budget(mtrap, T_internal=[300.0])

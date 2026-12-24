@@ -164,7 +164,10 @@ S_{E,j} = \frac{S_V}{d_j^2}, \qquad
 S_{FF,j}^\text{two-sided} = \frac{Q^2 S_{E,j}}{2}.
 $$
 
-`FreeSpaceSimulation` injects this automatically as independent white noise channels. `trap_depth`
+`FreeSpaceSimulation` injects this automatically as independent white noise channels, and `MultiTrap`
+adds $\Gamma_j$ to the bath of each motion (`Dimension.element_heating_rate`): it is part of the spectra,
+the covariances and the nonlinear cavity model, and is listed under `trap_elements` by
+`decoherence_budget`. `trap_depth`
 gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the electrodes.
 
 ## Caveats
