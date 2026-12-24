@@ -99,7 +99,7 @@ phonon occupancy $\langle b^\dagger b \rangle$ from `steady_state_covariance`, s
 ## Cross-checking methods and covariance states
 
 Every spectral call accepts any supported `QuantumLinearTheoryMethod`, and the routes agree to
-near machine precision:
+rounding error:
 
 ```python
 import numpy as np

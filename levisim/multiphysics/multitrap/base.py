@@ -38,7 +38,6 @@ References
 """
 
 import itertools
-import sys
 import warnings
 from copy import copy
 from functools import cached_property
@@ -56,7 +55,7 @@ from levisim.core.constants import (
     π,
 )
 from levisim.core.logger import logger
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import (
     Hz,
     degrees,
@@ -105,17 +104,6 @@ PROGRESS_BAR = True
 
 # keyword arguments of MultiTrap that replace the built-in per-trap physics (one entry per trap)
 PHYSICAL_PER_TRAP_KWARGS = ('tweezers', 'beads', 'trap_kwargs')
-
-
-def _stacklevel_of_caller():
-    """
-    The `stacklevel` with which `warnings.warn`, called where this is, points at the first line
-    outside levisim, however many levisim functions and decorators are in between
-    """
-    frame, stacklevel = sys._getframe(1), 1
-    while frame.f_back and frame.f_globals.get('__name__', '').split('.')[0] == 'levisim':
-        frame, stacklevel = frame.f_back, stacklevel + 1
-    return stacklevel
 
 
 def equilibrium_linearisation(mtrap, model):
@@ -749,7 +737,7 @@ class MultiTrapBase:
                 ' so the linearised dynamics are unstable and have no steady state: the stationary'
                 ' spectra are formally finite but do not describe a physical steady state.'
                 ' Check the detuning Δ, the couplings and the tweezer phases φn.',
-                LevisimWarning, stacklevel=_stacklevel_of_caller(),
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
     ################################################################################################
@@ -2416,7 +2404,7 @@ class MultiTrapBase:
         if num_not_finite:
             warnings.warn(
                 f'{self} {quantity} via {method!r} has {num_not_finite} non-finite value(s) out of {values.size}',
-                LevisimWarning, stacklevel=_stacklevel_of_caller(),
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
     def _warn_if_noise_is_missing(self, A=None, D=None):
@@ -2445,7 +2433,7 @@ class MultiTrapBase:
             ' entanglement are wrong near the ground state. Both motions must be heated at |g_jk - g_kj| or more,'
             f' here {-smallest / 2:.3g} phonons/s more than they are: with toy_params["Γ_heating_dict"], with'
             ' extra_heating={label: rate} in the covariance functions, or with photon_recoil=True',
-            LevisimWarning, stacklevel=_stacklevel_of_caller(),
+            LevisimWarning, stacklevel=user_stacklevel(),
         )
 
     def _warn_if_below_vacuum(self, method, heterodyne_spectrum):
@@ -2470,7 +2458,7 @@ class MultiTrapBase:
         warnings.warn(
             f'{self} heterodyne spectrum via {method!r} falls to {lowest:.4g}, below the vacuum level 1 that holds for'
             f' every state of the light: {cause}',
-            LevisimWarning, stacklevel=_stacklevel_of_caller(),
+            LevisimWarning, stacklevel=user_stacklevel(),
         )
 
     def at_detected_port(self, output_spectrum):
@@ -2703,8 +2691,7 @@ class MultiTrapBase:
         zpf_B = 1 if zpf_scaled else self.dimensions[label_B].zpf
 
         if method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
-            position_A = self.power_series_position_noise_vector_batch(label_A, self.ω_range)
-            position_B = self.power_series_position_noise_vector_batch(label_B, self.ω_range)
+            position_A, position_B = self.power_series_position_noise_vectors_batch([label_A, label_B], self.ω_range)
         else:
             hybrid_positions = self.hybridised_positions_batch(method, self.ω_range)
             position_A = hybrid_positions[:, self.label_to_index[label_A], :]

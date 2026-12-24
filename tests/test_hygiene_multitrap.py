@@ -12,7 +12,8 @@ import pytest
 import matplotlib.pyplot as plt
 
 from levisim.core.constants import π, c, ħ, ε0
-from levisim.core.units import kHz
+from levisim.core.units import kHz, nm
+from levisim.physics import Ellipsoid
 from levisim.physics.cavity import Cavity
 from levisim.multiphysics.multitrap import MultiTrap, ΩModel
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
@@ -411,3 +412,16 @@ def test_compare_Rjk_calculations_includes_coupling_phase_offset():
             if a != b:
                 val = mt.hybridisation_function_value(a, b, 100 * kHz)
                 assert np.isfinite(val)
+
+
+def test_compare_Rjk_calculations_with_a_libration():
+    """The other forms of Rjk are written out for x, y and z: pairs with a libration are not compared"""
+    ellipsoid = Ellipsoid(a=50*nm, b=80*nm, c=65*nm, Φ=0.25*π)
+    compared, plain = (
+        MultiTrap(
+            num_traps=1, Cartesian_axes_per_trap=('x', 'y', 'α'), beads=[ellipsoid], ω_range=[100*kHz],
+            dropped_axis_warning=False, compare_Rjk_calculations=compare,
+        ).homodyne_spectrum(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION)
+        for compare in (True, False)
+    )
+    np.testing.assert_allclose(compared, plain, rtol=1e-12, atol=0)

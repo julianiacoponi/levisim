@@ -15,12 +15,14 @@ References
 - A. Pontin et al., *Phys. Rev. Research* **5**, 013013 (2023); J. Vijayan et al., *Nat. Nanotechnol.* **18**, 49 (2023)
 """
 
+import warnings
 from functools import lru_cache
 
 import numpy as np
 
 from levisim.core.logger import logger
 from levisim.core.units import kHz, degrees
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.hybridisation import (
@@ -216,10 +218,31 @@ class HybridisationMixin:
         """
         if R_values is None:
             R_values = self.hybridisation_function_values(ω)
-        value = 0
+        value, magnitude = 0, 0
         for term in self.deranged_determinant_by_order[self.evaluation_order]:
-            value += self.hybridisation_term_value(term, ω, R_values=R_values)
+            term_value = self.hybridisation_term_value(term, ω, R_values=R_values)
+            value += term_value
+            magnitude += abs(term_value)
+        self._warn_if_terms_cancel(value, magnitude, ω)
         return value
+
+    def _warn_if_terms_cancel(self, determinant, magnitude, ω):
+        """
+        Issues a LevisimWarning if rounding errors spoil a determinant summed from its power series
+
+        Near a resonance that several motions share the determinant is small (1e-10 for four equal ones)
+        while the terms stay of order 1 and cancel, which leaves a relative error of about
+        ε·`magnitude`/abs(determinant), with `magnitude` = Σ abs(term).
+        """
+        spoilt = np.atleast_1d(np.finfo(float).eps * magnitude > 1e-9 * np.abs(determinant))
+        if np.any(spoilt):
+            around = np.atleast_1d(ω)[spoilt].mean() / kHz
+            warnings.warn(
+                f'{self}: the power series of the hybridisation is inaccurate (relative error above 1e-9) at {spoilt.sum()} of'
+                f' {spoilt.size} frequencies, around ω/2π = {around:.6g} kHz, because its terms cancel where several motions'
+                ' share a resonance. Use LINEAR_AMPLIFIER_MODEL, NUMERICAL_HYBRIDISATION or an analytic method there',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     def deranged_adjugate_matrix_entry(self, ij, ω, R_values=None):
         """
@@ -305,7 +328,9 @@ class HybridisationMixin:
 
         jk = j + k
 
-        if self.compare_Rjk_calculations:
+        # the other forms are written out for the pairs of x, y and z only
+        compare = self.compare_Rjk_calculations and not (dim_jn.is_libration or dim_km.is_libration)
+        if compare:
             gjn = dim_jn.g
             gkm = dim_km.g
 
@@ -317,7 +342,7 @@ class HybridisationMixin:
         if m == n:
             gjk = gjk_matrix
 
-            if self.compare_Rjk_calculations:
+            if compare:
                 δnm = (
                     getattr(dim_jn, 'coupling_phase_offset', 0.0)
                     - getattr(dim_km, 'coupling_phase_offset', 0.0)
@@ -339,7 +364,7 @@ class HybridisationMixin:
             # series need no change. Kept as the integer 0 when absent, as before.
             gjk = gjk_matrix if gjk_matrix != 0 else 0
 
-            if self.compare_Rjk_calculations:
+            if compare:
                 φnm = (
                     self.tweezer_phase_sign_convention * (dim_jn.φ - dim_km.φ)
                     + getattr(dim_jn, 'coupling_phase_offset', 0.0)
@@ -374,7 +399,7 @@ class HybridisationMixin:
         # coupling of either kind
         Rjk = (1j * μj / Mj) * (1j * ηC_m * np.real(Gjn * Gkm_star) + ηC_p * np.imag(Gjn * Gkm_star) + gjk)
 
-        if self.compare_Rjk_calculations:
+        if compare:
             # 1e-16 fails the float comparision trivially
             rtol = 1e-15
             atol = 1e-15
@@ -439,6 +464,15 @@ class HybridisationMixin:
                     )
             return deranged_adjugate_matrix / self.deranged_determinant(ω, R_values=R_values)
 
+    def _deranged_determinant_batch(self, R_batch, ω):
+        """`deranged_determinant` over all ω points simultaneously, shape (len(ω),)."""
+        terms = self.deranged_determinant_by_order[self.evaluation_order]
+        determinant = self._eval_power_series_terms_batch(terms, R_batch)
+        unsigned = [HybridisationTerm(sign=1, pairs=term.pairs) for term in terms]
+        magnitude = self._eval_power_series_terms_batch(unsigned, np.abs(R_batch)).real
+        self._warn_if_terms_cancel(determinant, magnitude, ω)
+        return determinant
+
     def _eval_power_series_terms_batch(self, terms, R_batch):
         """Evaluate a list of HybridisationTerms over all ω points simultaneously."""
         W = R_batch.shape[0]
@@ -472,9 +506,7 @@ class HybridisationMixin:
             R_batch = self.hybridisation_matrix_R_batch(ω)
             W = len(ω)
             N = self.num_dimensions
-            det = self._eval_power_series_terms_batch(
-                self.deranged_determinant_by_order[self.evaluation_order], R_batch
-            )
+            det = self._deranged_determinant_batch(R_batch, ω)
             adj = np.empty((W, N, N), dtype=np.complex128)
             adj_terms = self.deranged_adjugate_by_order[self.evaluation_order]
             for jj, label_jn in enumerate(self.labels):
@@ -514,16 +546,19 @@ class HybridisationMixin:
 
     def power_series_position_noise_vector_batch(self, label, ω_array):
         """Batched single-row power-series position noise vector, shape (len(ω_array), num_operators)."""
+        return self.power_series_position_noise_vectors_batch([label], ω_array)[0]
+
+    def power_series_position_noise_vectors_batch(self, labels, ω_array):
+        """The same for several positions, from one determinant: (len(labels), len(ω_array), num_operators)."""
         ω = np.asarray(ω_array, dtype=float)
         if self.compare_Rjk_calculations:
-            return np.array([self.power_series_position_noise_vector(label, w) for w in ω])
+            return np.array([[self.power_series_position_noise_vector(label, w) for w in ω] for label in labels])
         R_batch = self.hybridisation_matrix_R_batch(ω)
         x1D = self.x1D_noise_vector_batch(ω)
-        det = self._eval_power_series_terms_batch(
-            self.deranged_determinant_by_order[self.evaluation_order], R_batch
-        )
+        det = self._deranged_determinant_batch(R_batch, ω)
         adj_terms = self.deranged_adjugate_by_order[self.evaluation_order]
-        adj_row = np.empty((len(ω), self.num_dimensions), dtype=np.complex128)
-        for ii, col_label in enumerate(self.labels):
-            adj_row[:, ii] = self._eval_power_series_terms_batch(adj_terms[label + col_label], R_batch)
-        return np.einsum('wn,wnm->wm', adj_row, x1D) / det[:, None]
+        adj_rows = np.empty((len(labels), len(ω), self.num_dimensions), dtype=np.complex128)
+        for ll, label in enumerate(labels):
+            for ii, col_label in enumerate(self.labels):
+                adj_rows[ll, :, ii] = self._eval_power_series_terms_batch(adj_terms[label + col_label], R_batch)
+        return np.einsum('lwn,wnm->lwm', adj_rows, x1D) / det[:, None]

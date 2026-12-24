@@ -19,13 +19,20 @@ tests/test_analytic_phase.py and tests/test_analytic_intra_bead.py.
 import numpy as np
 import pytest
 
-from levisim.core.units import kHz
+from levisim.core.units import Hz, kHz
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.spectrum import SpectrumType
+from levisim.multiphysics.multitrap import MultiTrap
 from _array_compare import (
     assert_arrays_agree_within_threshold as assert_arrays_agree,
 )
-from levisim.multiphysics.utils.shelf import OFF_NODE_toy_params_pairs, OFF_NODE_toy_params_equal_spacing_simple
+from levisim.multiphysics.utils.shelf import (
+    DEFAULT_cavity_kwargs,
+    DEFAULT_gas_kwargs,
+    DEFAULT_ω_range,
+    OFF_NODE_toy_params_equal_spacing_simple,
+    OFF_NODE_toy_params_pairs,
+)
 
 LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
 HYBRID_LAM = QuantumLinearTheoryMethod.HYBRID_LINEAR_AMPLIFIER_MODEL
@@ -189,6 +196,48 @@ def test_uncoupled_gbar_zero_analytic_matches_lam(make_mtrap):
         np.testing.assert_allclose(het, mtrap.heterodyne_spectrum(LAM), rtol=1e-12, atol=1e-15)
         psd_lam, _ = mtrap.all_position_power_spectra(LAM)
         np.testing.assert_allclose(psd, psd_lam, rtol=1e-12, atol=0)
+
+
+# --------------------------------------------------------------------------------------------------
+# the limit of the power series
+# --------------------------------------------------------------------------------------------------
+def equal_motions(num_traps, g):
+    """x motions with the same Ω/2π = 300 kHz and coupling g, near their common resonance"""
+    return MultiTrap(
+        num_traps=num_traps, Cartesian_axes_per_trap=1, ω_range=300*kHz + np.array([0, 1, 10, 1000]) * Hz,
+        toy_params=dict(Ω_model='degenerate', Ω0=300*kHz, toy_gx=g), cavity_kwargs=DEFAULT_cavity_kwargs,
+        gas_kwargs=DEFAULT_gas_kwargs, load_in_power_series=True,
+    )
+
+
+def test_power_series_warns_where_motions_share_a_resonance(levisim_warnings):
+    """
+    Four equal motions couple to the light like one with twice the coupling. At their resonance the
+    terms of the power series cancel, which it reports; every other method still gives the spectrum
+    """
+    mtrap = equal_motions(4, g=-20*kHz)
+    exact = equal_motions(1, g=-40*kHz).homodyne_spectrum(LAM)
+    for method in (LAM, HYBRID_LAM, NUMERICAL_H, ANALYTIC_INSIDE, ANALYTIC_OUTPUT):
+        np.testing.assert_allclose(mtrap.homodyne_spectrum(method), exact, rtol=1e-7, atol=0)
+    assert not levisim_warnings
+    error = np.abs(mtrap.homodyne_spectrum(POWER_SERIES_H) / exact - 1)
+    assert error[0] > 0.1 and error[3] < 1e-9
+    [message] = levisim_warnings
+    assert 'inaccurate (relative error above 1e-9) at 3 of 4 frequencies, around ω/2π = 300.004 kHz' in message
+    # one per spectrum, also for the two positions of a cross spectrum, and for a single frequency
+    mtrap.position_cross_spectrum('x1', 'x2', POWER_SERIES_H)
+    mtrap.hybridisation_matrix(POWER_SERIES_H, 300*kHz)
+    assert ['of 4 frequencies' in message for message in levisim_warnings[1:]] == [True, False]
+
+
+def test_power_series_does_not_warn_at_the_resonances_of_a_preset(levisim_warnings):
+    mtrap = MultiTrap(
+        num_traps=3, Cartesian_axes_per_trap=2, toy_params=OFF_NODE_toy_params_pairs, load_in_power_series=True,
+        ω_range=DEFAULT_ω_range, cavity_kwargs=DEFAULT_cavity_kwargs, gas_kwargs=DEFAULT_gas_kwargs,
+    )
+    np.testing.assert_allclose(mtrap.homodyne_spectrum(POWER_SERIES_H), mtrap.homodyne_spectrum(LAM), rtol=1e-11, atol=0)
+    [message] = levisim_warnings
+    assert 'have a positive real part' in message
 
 
 # --------------------------------------------------------------------------------------------------
