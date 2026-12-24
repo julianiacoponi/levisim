@@ -155,6 +155,31 @@ def test_cavity_page_without_a_restoring_force():
         assert points == 0 and text.endswith('out of its trap along z'), title
 
 
+def test_the_sign_of_the_cavity_lab_advises_what_helps():
+    """
+    What the sign advises against an instability helps: against a growing mode another phase of the second tweezer or
+    more red detuning (with less, at -300 kHz, the mode grows faster), and against a cavity field that empties the traps
+    the node or more detuning
+    """
+    out = web_page_harness.run('coherent_scattering_cavity', """
+    const look = (set) => {
+      for (const [id, value] of Object.entries(set)) page.set(id, value);
+      page.frames(2);
+      const { is_stable, static_unstable, max_growth_rate } = lab.compute(lab.state.params).telemetry;
+      return { is_stable, static_unstable, max_growth_rate, hint: lab.sceneApp.warningSign.userData.state().hint };
+    };
+    const growing = { 'sl-phi2': 90, 'sl-delta': -450 }, emptied = { 'sl-phi2': 90, 'sl-delta': -50, 'sl-phi-sw': 0.1 };
+    out.growing = [growing, { 'sl-phi2': 150 }, { ...growing, 'sl-delta': -700 }, { ...growing, 'sl-delta': -300 }].map(look);
+    out.emptied = [emptied, { 'sl-phi-sw': 0.5 }, { ...emptied, 'sl-delta': -450 }].map(look);
+    """)
+    growing, other_phase, more_red, less_red = out['growing']
+    assert growing['max_growth_rate'] > 0 and growing['hint'] == 'MOVE φ₂ TOWARDS 0° OR 180°, OR DETUNE FURTHER TO THE RED'
+    assert other_phase['is_stable'] and more_red['is_stable'] and less_red['max_growth_rate'] > 2 * growing['max_growth_rate']
+    emptied, at_the_node, detuned = out['emptied']
+    assert emptied['static_unstable'] and emptied['hint'] == 'MOVE THE TRAP TOWARDS THE NODE OR DETUNE FURTHER'
+    assert not at_the_node['static_unstable'] and not detuned['static_unstable']
+
+
 @pytest.mark.parametrize('delta_kHz', [-450.0, -200.0])
 def test_cavity_page_says_where_the_cross_spectrum_cancels(delta_kHz):
     """

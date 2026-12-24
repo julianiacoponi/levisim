@@ -865,7 +865,7 @@ export class CoherentScatteringCavityScene {
         this.warningSign.userData.setWarning(true, `The cavity field pushes a particle out along ${axes.join(', ')}`, t, 'MOVE THE TRAP TOWARDS THE NODE OR DETUNE FURTHER');
       } else {
         const msg = stable ? `Re λ max = ${rate.toFixed(0)} /s` : `Re λ = +${rate.toFixed(0)} /s`;
-        this.warningSign.userData.setWarning(!stable, msg, t, 'REDUCE THE NON-RECIPROCAL PHASE OR THE DETUNING');
+        this.warningSign.userData.setWarning(!stable, msg, t, 'MOVE φ₂ TOWARDS 0° OR 180°, OR DETUNE FURTHER TO THE RED');
       }
     }
 
