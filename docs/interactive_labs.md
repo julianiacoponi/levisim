@@ -84,7 +84,9 @@ model (`MultipoleField`) and an ideal linear quadrupole, with gas and eddy-curre
 Presets reproduce **Slezak et al., *New J. Phys.* 20, 063028 (2018)** (field fitted to the measured
 $(59.6, 96.9, 7.01)$ Hz in [`2018_slezak_magneto_gravitational_trap_njp.ipynb`](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb))
 and **Hsu et al., *Sci. Rep.* 6, 30125 (2016)** (measured $(104, 130, 9.6)$ Hz; the field that they
-publish gives $(106.1, 130.3, 9.56)$ Hz in the lab). Plots the potential well $U(y)$, the field
+publish gives $(106.1, 130.3, 9.56)$ Hz in the lab). The levitation margin is the largest upward force between
+the pole pieces over the weight, and the trap depth the energy that takes the particle out of the cube between them,
+$\lvert x\rvert, \lvert y\rvert, \lvert z\rvert \le r_0$, by the cheapest way. Plots the potential well $U(y)$, the field
 $\lvert\mathbf{B}\rvert(y)$ and the motional PSDs, averaged over a resolution bandwidth of 0.05 Hz as by a
 spectrum analyser: a narrower line levels off in height, but the area under it is
 $\langle x^2\rangle = k_B T / (m\Omega^2)$ at every pressure.

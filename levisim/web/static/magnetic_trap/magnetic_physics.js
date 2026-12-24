@@ -66,6 +66,20 @@ export const DEFAULT_MAGNETIC_PARAMS = {
  * Polynomials in (x, y, z): enough algebra for an exact field, gradient and curvature
  * ------------------------------------------------------------------------------------------- */
 
+/** 1, x, x², … x⁶: the energy goes with the square of the field of an octupole */
+function powers(x) {
+  const out = [1.0];
+  for (let n = 1; n <= 6; n++) out.push(out[n - 1] * x);
+  return out;
+}
+
+/** c₀ + c₁ y + c₂ y² + … by Horner's rule */
+function horner(coefficients, y) {
+  let value = 0.0;
+  for (let j = coefficients.length - 1; j >= 0; j--) value = value * y + coefficients[j];
+  return value;
+}
+
 class Poly {
   constructor(terms = null) { this.terms = terms || new Map(); }
 
@@ -109,30 +123,22 @@ class Poly {
     return new Poly(out);
   }
 
-  at(x, y, z) {
-    if (x === 0 && z === 0) {
-      // on the vertical axis only the pure powers of y are left: a dense polynomial, kept and
-      // evaluated by Horner's rule (the equilibrium search and the margin scan stay on this axis)
-      if (!this.axisCoefficients) {
-        const coefficients = [];
-        for (const [key, c] of this.terms) {
-          const [i, j, k] = key.split(',').map(Number);
-          if (i === 0 && k === 0) coefficients[j] = (coefficients[j] || 0.0) + c;
-        }
-        for (let j = 0; j < coefficients.length; j++) coefficients[j] = coefficients[j] || 0.0;
-        this.axisCoefficients = coefficients;
-      }
-      let value = 0.0;
-      for (let j = this.axisCoefficients.length - 1; j >= 0; j--) value = value * y + this.axisCoefficients[j];
-      return value;
+  /** The coefficients of 1, y, y², … that are left on the vertical line through (x, z) */
+  along(x, z) {
+    if (!this.exponents) {
+      this.exponents = Int32Array.from([...this.terms.keys()].flatMap(key => key.split(',').map(Number)));
+      this.coefficients = Float64Array.from(this.terms.values());
     }
-    let sum = 0.0;
-    for (const [key, c] of this.terms) {
-      const [i, j, k] = key.split(',').map(Number);
-      sum += c * Math.pow(x, i) * Math.pow(y, j) * Math.pow(z, k);
+    const { exponents, coefficients } = this;
+    const xs = powers(x), zs = powers(z);
+    const line = [0, 0, 0, 0, 0, 0, 0];
+    for (let n = 0; n < coefficients.length; n++) {
+      line[exponents[3 * n + 1]] += coefficients[n] * xs[exponents[3 * n]] * zs[exponents[3 * n + 2]];
     }
-    return sum;
+    return line;
   }
+
+  at(x, y, z) { return horner(this.along(x, z), y); }
 }
 
 const X = Poly.mono(1, 0, 0);
@@ -168,221 +174,262 @@ function multipoleMagneticPotential(a2, a3, a4, cx, cy, cz) {
   return { B, B2, b2GradY, Umag, grad, hessFull };
 }
 
-/** Solves a 3x3 real linear system A x = b via Gaussian elimination with partial pivoting. */
-function solve3x3(A, b) {
-  const M = [
-    [A[0][0], A[0][1], A[0][2], b[0]],
-    [A[1][0], A[1][1], A[1][2], b[1]],
-    [A[2][0], A[2][1], A[2][2], b[2]],
-  ];
-  for (let col = 0; col < 3; col++) {
-    let piv = col;
-    for (let r = col + 1; r < 3; r++) {
-      if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
-    }
-    if (Math.abs(M[piv][col]) < 1e-30) return null;
-    if (piv !== col) { const t = M[col]; M[col] = M[piv]; M[piv] = t; }
-    const d = M[col][col];
-    for (let r = col + 1; r < 3; r++) {
-      const f = M[r][col] / d;
-      for (let c = col; c < 4; c++) M[r][c] -= f * M[col][c];
+/** Eigenvalues, in ascending order, and eigenvectors of a symmetric 3x3 matrix, by Jacobi rotations. */
+function eigen3(H) {
+  const A = H.map(row => [...row]);
+  const V = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 10; sweep++) {
+    for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+      if (A[p][q] === 0) continue;
+      const theta = (A[q][q] - A[p][p]) / (2.0 * A[p][q]);
+      const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.hypot(1.0, theta));
+      const c = 1.0 / Math.hypot(1.0, t), s = t * c;
+      for (let k = 0; k < 3; k++) [A[k][p], A[k][q]] = [c * A[k][p] - s * A[k][q], s * A[k][p] + c * A[k][q]];
+      for (let k = 0; k < 3; k++) [A[p][k], A[q][k]] = [c * A[p][k] - s * A[q][k], s * A[p][k] + c * A[q][k]];
+      for (let k = 0; k < 3; k++) [V[p][k], V[q][k]] = [c * V[p][k] - s * V[q][k], s * V[p][k] + c * V[q][k]];
     }
   }
-  const x = [0, 0, 0];
-  for (let r = 2; r >= 0; r--) {
-    let s = M[r][3];
-    for (let c = r + 1; c < 3; c++) s -= M[r][c] * x[c];
-    x[r] = s / M[r][r];
-  }
-  return x;
+  const order = [0, 1, 2].sort((i, j) => A[i][i] - A[j][j]);
+  return { values: order.map(k => A[k][k]), vectors: order.map(k => V[k]) };
 }
 
-/** Count negative eigenvalues of a symmetric 3x3 matrix via Jacobi rotations. */
-function countNegEigs3x3(H) {
-  const A = [
-    [H[0][0], 0.5 * (H[0][1] + H[1][0]), 0.5 * (H[0][2] + H[2][0])],
-    [0.5 * (H[0][1] + H[1][0]), H[1][1], 0.5 * (H[1][2] + H[2][1])],
-    [0.5 * (H[0][2] + H[2][0]), 0.5 * (H[1][2] + H[2][1]), H[2][2]],
-  ];
-  for (let it = 0; it < 24; it++) {
-    let p = 0, q = 1, maxOff = Math.abs(A[0][1]);
-    if (Math.abs(A[0][2]) > maxOff) { p = 0; q = 2; maxOff = Math.abs(A[0][2]); }
-    if (Math.abs(A[1][2]) > maxOff) { p = 1; q = 2; maxOff = Math.abs(A[1][2]); }
-    if (maxOff < 1e-24) break;
-    const diff = A[q][q] - A[p][p];
-    const t = Math.abs(A[p][q]) < 1e-30 * Math.abs(diff)
-      ? A[p][q] / diff
-      : (diff >= 0 ? 1 : -1) / (Math.abs(diff / (2 * A[p][q])) + Math.hypot(1, diff / (2 * A[p][q])));
-    const c = 1 / Math.hypot(1, t), s = t * c;
-    const app = A[p][p], aqq = A[q][q], apq = A[p][q];
-    A[p][p] = app - t * apq;
-    A[q][q] = aqq + t * apq;
-    A[p][q] = A[q][p] = 0;
-    const r = 3 - p - q;
-    const arp = A[r][p], arq = A[r][q];
-    A[r][p] = A[p][r] = c * arp - s * arq;
-    A[r][q] = A[q][r] = s * arp + c * arq;
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const shifted = (u, d, scale = 1.0) => [u[0] + scale * d[0], u[1] + scale * d[1], u[2] + scale * d[2]];
+const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const nearest = (axis, x) => axis.reduce((best, value, i) => (Math.abs(value - x) < Math.abs(axis[best] - x) ? i : best), 0);
+
+/**
+ * The lowest energy [J], above that of the equilibrium (0, uy, 0), that the particle needs to leave the cube
+ * |u_x|, |u_y|, |u_z| ≤ 1 (u = r / r0) between the pole pieces: the search of levisim's find_escape_saddle.
+ *
+ * 1. A grid of n nodes per axis, one of them at the equilibrium, is flooded from there: the level at which the water
+ *    reaches a face, and the highest node on its way, which is near the lowest pass.
+ * 2. Steps up along the softest direction and down along the others lead from this node to the saddle point. A trap that
+ *    is about to open has its pass closer to the equilibrium than the next node, so that the first crests on the lines
+ *    through the equilibrium are starting points as well.
+ * 3. The cheapest way out can also end on a face where the energy still rises, often through a valley that is narrower
+ *    than the grid. So the energy is minimised on the faces, and the lowest point counts from which a way that only goes
+ *    downhill leads back.
+ *
+ * The lowest of these is the barrier. If there is none, a finer grid is tried, and its level taken at last.
+ */
+function escapeBarrier(field, uy, weight, dGap, n = 41, previous = Infinity) {
+  const home = [0.0, uy, 0.0];
+  const uEq = field.Umag.at(...home) + weight * dGap * uy;
+  const energy = (u) => field.Umag.at(...u) + weight * dGap * u[1] - uEq;
+  const force = (u) => field.grad.map((slope, j) => -slope.at(...u) - (j === 1 ? weight * dGap : 0.0));
+  const stiffness = (u) => field.hessFull.map(row => row.map(k => k.at(...u)));
+
+  // the grid: U is even in x and in z, so that the quarter x, z ≥ 0 will do; `below` steps lead from the lower pole piece
+  // to the equilibrium, the others from there to the upper one
+  const half = (n + 1) / 2;
+  const below = Math.min(n - 2, Math.max(1, Math.round(0.5 * (n - 1) * (uy + 1.0))));
+  const even = Array.from({ length: half }, (_, i) => i / (half - 1));
+  const vertical = Array.from({ length: n }, (_, i) => (i <= below
+    ? -1.0 + ((uy + 1.0) * i) / below
+    : uy + ((1.0 - uy) * (i - below)) / (n - 1 - below)));
+  const axes = [even, vertical, even];
+  const spacing = Math.max(even[1], vertical[1] - vertical[0], vertical[n - 1] - vertical[n - 2]);
+  const at = (ix, iy, iz) => (ix * n + iy) * half + iz;
+  const position = (node) => [even[Math.floor(node / (n * half))], vertical[Math.floor(node / half) % n], even[node % half]];
+  const U = new Float64Array(half * n * half);
+  even.forEach((x, ix) => even.forEach((z, iz) => {
+    const line = field.Umag.along(x, z);
+    vertical.forEach((y, iy) => { U[at(ix, iy, iz)] = horner(line, y) + weight * dGap * y - uEq; });
+  }));
+
+  // 1. the flood: `level[node]` is the height at which the water reaches a node, `top[node]` the highest node on its way
+  const { level, top, exit } = flood(U, [half, n, half], at(0, below, 0));
+  const limit = 1.1 * level[exit];       // a way between the nodes can miss a wall
+
+  // One step downhill of at most half a grid spacing: (K + μ) d = F, with μ just large enough that the energy falls along
+  // all of d. It is Newton's method near a minimum and steepest descent on steep ground. Held coordinates do not move.
+  const downhill = (u, held = []) => {
+    const F = force(u);
+    const K = stiffness(u);
+    const size = Math.abs(K[0][0]) + Math.abs(K[1][1]) + Math.abs(K[2][2]);
+    for (const j of held) {
+      F[j] = 0.0;
+      for (let k = 0; k < 3; k++) K[j][k] = K[k][j] = j === k ? size : 0.0;
+    }
+    const { values, vectors } = eigen3(K);
+    const mu = Math.max(0.0, Math.hypot(...F) / (0.5 * spacing) - values[0]) + 1e-12 * size;
+    let d = [0.0, 0.0, 0.0];
+    vectors.forEach((v, k) => { d = shifted(d, v, dot(v, F) / (values[k] + mu)); });
+    return d;
+  };
+
+  // Where a way that only goes downhill leads from `start`, at the height E: 'in' to the equilibrium or to nodes that the
+  // water reaches below `basin`, 'out' of the cube, or nowhere if it ends in another hollow.
+  const wayDown = (start, E, basin = E) => {
+    let u = start;
+    for (let step = 0; step < 1000; step++) {
+      u = [Math.abs(u[0]), u[1], Math.abs(u[2])];
+      if (distance(u, home) < 1e-6) return 'in';
+      const node = at(...axes.map((axis, j) => nearest(axis, u[j])));
+      if (level[node] < basin) {
+        const line = [1, 2, 3, 4, 5, 6, 7, 8].map(k => energy(shifted(u, shifted(position(node), u, -1.0), k / 8)));
+        if (Math.max(...line) <= E) return 'in';
+      }
+      let d = downhill(u);
+      while (energy(shifted(u, d)) > energy(u) && Math.hypot(...d) > 1e-8) d = d.map(x => 0.5 * x);
+      if (Math.hypot(...d) <= 1e-8) return 'nowhere';
+      u = shifted(u, d);
+      if (u.some(x => Math.abs(x) > 1.0)) return 'out';
+    }
+    return 'nowhere';
+  };
+
+  // 2. the saddle point to which the steps lead from `start`, its energy, and where the ways down on its two sides lead
+  const saddleFrom = (start) => {
+    let u = start;
+    for (let iteration = 0; iteration < 50; iteration++) {
+      const F = force(u);
+      const { values, vectors } = eigen3(stiffness(u));
+      const stiffest = Math.max(...values.map(Math.abs));
+      const flat = values.map(k => Math.abs(k) < 1e-9 * stiffest);     // no step along a direction without stiffness
+      let d = [0.0, 0.0, 0.0];
+      vectors.forEach((v, k) => { if (!flat[k]) d = shifted(d, v, ((k === 0 ? -1 : 1) * dot(v, F)) / Math.abs(values[k])); });
+      const length = Math.hypot(...d);
+      u = shifted(u, d, Math.min(1.0, (2.0 * spacing) / length));
+      if (length > 1e-11) continue;
+      if (u.some(x => Math.abs(x) > 1.0) || values.filter((k, i) => k < 0 && !flat[i]).length !== 1) return null;
+      const E = energy(u);
+      // a step of the grid can lead across the pass, but not that far below it
+      const basin = E + 0.5 * values[0] * spacing ** 2;
+      const away = 0.1 * Math.min(spacing, distance(u, home));
+      return { u, E, ways: [1, -1].map(side => wayDown(shifted(u, vectors[0], side * away), E, basin)) };
+    }
+    return null;
+  };
+  // the steps start a little beside the node and the crests, where the symmetry of the field could hold them on a ridge
+  const saddles = [];
+  const highest = position(top[exit]);
+  const pass = saddleFrom(shifted(highest, [0.3, 0.2, 0.1], spacing));
+  if (pass && distance(pass.u, highest) <= 3.0 * spacing && pass.ways.filter(way => way === 'in').length === 1) {
+    saddles.push(pass.E);
   }
-  return (A[0][0] < 0 ? 1 : 0) + (A[1][1] < 0 ? 1 : 0) + (A[2][2] < 0 ? 1 : 0);
+  for (const line of [[1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]) {
+    const toFace = 1.0 - line[1] * uy;
+    const distances = Array.from({ length: 301 }, (_, i) => toFace * 10 ** (i / 75 - 4));
+    const crest = distances.find(s => dot(force(shifted(home, line, s)), line) > 0);        // where the force turns outwards
+    const beside = crest && saddleFrom(shifted(shifted(home, line, crest), [0.03, 0.02, 0.01], crest));
+    if (beside && beside.ways.includes('in') && beside.ways.includes('out')) saddles.push(beside.E);
+  }
+
+  // 3. the lowest point of the faces, below `limit`, that leads home
+  const lowestExit = () => {
+    const found = [];
+    for (const [axis, end] of [[0, half - 1], [1, 0], [1, n - 1], [2, half - 1]]) {
+      const [p, q] = [0, 1, 2].filter(j => j !== axis);
+      const height = (i, j) => {
+        const index = [end, end, end];
+        index[p] = i;
+        index[q] = j;
+        return i in axes[p] && j in axes[q] ? U[at(...index)] : Infinity;
+      };
+      const starts = [];       // the nodes that are lower than their neighbours on the face
+      for (let i = 0; i < axes[p].length; i++) {
+        for (let j = 0; j < axes[q].length; j++) {
+          if ([-1, 0, 1].every(a => [-1, 0, 1].every(b => height(i, j) <= height(i + a, j + b)))) starts.push([i, j]);
+        }
+      }
+      starts.sort((a, b) => height(...a) - height(...b));
+      for (const [i, j] of starts.slice(0, 12)) {
+        // from a little beside the node, so that the symmetry of the field cannot hold it on a ridge
+        let u = [0.0, 0.0, 0.0];
+        u[axis] = axes[axis][end];
+        u[p] = Math.min(1.0, axes[p][i] + 0.3 * spacing);
+        u[q] = Math.min(1.0, axes[q][j] + 0.2 * spacing);
+        for (let step = 0; step < 200; step++) {
+          const F = force(u);
+          const d = downhill(u, [0, 1, 2].filter(k => k === axis || (Math.abs(u[k]) === 1.0 && F[k] * u[k] > 0)));
+          let scale = 1.0;
+          let next = u;
+          do {
+            next = shifted(u, d, scale).map(x => Math.min(1.0, Math.max(-1.0, x)));
+            scale *= 0.5;
+          } while (energy(next) > energy(u) && scale > 1e-9);
+          const moved = distance(next, u);
+          if (energy(next) <= energy(u)) u = next;
+          if (moved < 1e-10) break;
+        }
+        found.push([energy(u), u]);
+      }
+    }
+    found.sort((a, b) => a[0] - b[0]);
+    const best = found.find(([E, u]) => E <= limit && wayDown(u, E) === 'in');
+    return best ? best[0] : Infinity;
+  };
+
+  const barrier = Math.min(...saddles, lowestExit());
+  if (Number.isFinite(barrier)) return barrier;
+  if (n > 160 || Math.abs(level[exit] - previous) <= 0.01 * level[exit]) return level[exit];
+  return escapeBarrier(field, uy, weight, dGap, 2 * n - 1, level[exit]);
 }
 
 /**
- * 3D minimax escape barrier and saddle refinement on the cube [-1, +1]^3 around (0, uy, 0)
- * in scaled coordinates u = r / dGap (mirrors levisim.physics.fields.magnetic.find_escape_saddle).
+ * Floods a grid of heights U with the given shape from the node `source`: the height at which the water reaches each node
+ * (Dijkstra's algorithm with the maximum in place of the sum), the highest node on its way there, and the first node of
+ * an outer face that it reaches. The first and the third axis begin at a plane of symmetry. The flood stops 10 % above
+ * the height at which it reaches a face.
  */
-function findMultipoleEscapeBarrier(field, uy, weight, dGap, gridN = 21) {
-  const half = (gridN - 1) >> 1;
-  const stepU = 2.0 / (gridN - 1);
-  const total = gridN * gridN * gridN;
-  const U = new Float64Array(total);
-  const uEq = field.Umag.at(0, uy, 0) + weight * (uy * dGap);
-
-  for (let ix = 0; ix < gridN; ix++) {
-    const ux = -1.0 + ix * stepU;
-    const offX = ix * gridN * gridN;
-    for (let iy = 0; iy < gridN; iy++) {
-      const uyNode = uy - 1.0 + iy * stepU;
-      const offXY = offX + iy * gridN;
-      const gravY = weight * (uyNode * dGap);
-      for (let iz = 0; iz < gridN; iz++) {
-        const uz = -1.0 + iz * stepU;
-        U[offXY + iz] = field.Umag.at(ux, uyNode, uz) + gravY;
-      }
+function flood(U, [nx, ny, nz], source) {
+  const level = new Float64Array(U.length).fill(Infinity);
+  const top = new Int32Array(U.length);
+  const done = new Uint8Array(U.length);
+  const heights = [], nodes = [];          // a binary heap
+  const push = (height, node) => {
+    let i = heights.length;
+    while (i > 0 && heights[(i - 1) >> 1] > height) {
+      heights[i] = heights[(i - 1) >> 1];
+      nodes[i] = nodes[(i - 1) >> 1];
+      i = (i - 1) >> 1;
     }
-  }
-
-  // Dijkstra minimax over 6-connected neighbours from the centre to any face of the cube
-  const dist = new Float64Array(total);
-  dist.fill(Infinity);
-  const visited = new Uint8Array(total);
-  const peakNode = new Int32Array(total);
-  const startIdx = (half * gridN + half) * gridN + half;
-  dist[startIdx] = U[startIdx];
-  peakNode[startIdx] = startIdx;
-
-  // Binary min-heap storing [cost, nodeIdx] in parallel arrays
-  const heapCost = [];
-  const heapIdx = [];
-  const push = (cost, idx) => {
-    let i = heapCost.length;
-    heapCost.push(cost);
-    heapIdx.push(idx);
-    while (i > 0) {
-      const parent = (i - 1) >> 1;
-      if (heapCost[parent] <= cost) break;
-      heapCost[i] = heapCost[parent];
-      heapIdx[i] = heapIdx[parent];
-      i = parent;
-    }
-    heapCost[i] = cost;
-    heapIdx[i] = idx;
+    heights[i] = height;
+    nodes[i] = node;
   };
   const pop = () => {
-    const cost = heapCost[0];
-    const idx = heapIdx[0];
-    const lastC = heapCost.pop();
-    const lastI = heapIdx.pop();
-    if (heapCost.length > 0) {
-      let i = 0;
-      const n = heapCost.length;
-      while (true) {
-        const l = 2 * i + 1, r = l + 1;
-        let sm = i;
-        if (l < n && heapCost[l] < lastC) sm = l;
-        if (r < n && heapCost[r] < (sm === i ? lastC : heapCost[l])) sm = r;
-        if (sm === i) break;
-        heapCost[i] = heapCost[sm];
-        heapIdx[i] = heapIdx[sm];
-        i = sm;
-      }
-      heapCost[i] = lastC;
-      heapIdx[i] = lastI;
+    const first = nodes[0];
+    const height = heights.pop();
+    const node = nodes.pop();
+    const size = heights.length;
+    for (let i = 0; size > 0;) {
+      let child = 2 * i + 1;
+      if (child + 1 < size && heights[child + 1] < heights[child]) child++;
+      if (child >= size || heights[child] >= height) { heights[i] = height; nodes[i] = node; break; }
+      heights[i] = heights[child];
+      nodes[i] = nodes[child];
+      i = child;
     }
-    return [cost, idx];
+    return first;
   };
 
-  push(dist[startIdx], startIdx);
-  let barrierLevel = Infinity;
-  let saddleIdx = startIdx;
-  const g2 = gridN * gridN;
-
-  while (heapCost.length > 0) {
-    const [cost, idx] = pop();
-    if (visited[idx]) continue;
-    visited[idx] = 1;
-
-    const ix = Math.floor(idx / g2);
-    const rem = idx - ix * g2;
-    const iy = Math.floor(rem / gridN);
-    const iz = rem - iy * gridN;
-
-    if (ix === 0 || ix === gridN - 1 || iy === 0 || iy === gridN - 1 || iz === 0 || iz === gridN - 1) {
-      barrierLevel = cost;
-      saddleIdx = peakNode[idx];
-      break;
-    }
-
-    const nbrs = [idx - g2, idx + g2, idx - gridN, idx + gridN, idx - 1, idx + 1];
-    for (let k = 0; k < 6; k++) {
-      const nb = nbrs[k];
-      if (visited[nb]) continue;
-      const nbCost = cost >= U[nb] ? cost : U[nb];
-      if (nbCost < dist[nb]) {
-        dist[nb] = nbCost;
-        peakNode[nb] = U[nb] >= cost ? nb : peakNode[idx];
-        push(nbCost, nb);
+  let exit = -1;
+  level[source] = U[source];
+  top[source] = source;
+  push(level[source], source);
+  while (heights.length > 0) {
+    const node = pop();
+    if (done[node]) continue;
+    done[node] = 1;
+    if (exit >= 0 && level[node] > 1.1 * level[exit]) break;
+    const ix = Math.floor(node / (ny * nz)), iy = Math.floor(node / nz) % ny, iz = node % nz;
+    if (exit < 0 && (ix === nx - 1 || iy === 0 || iy === ny - 1 || iz === nz - 1)) exit = node;
+    const neighbours = [[ix > 0, -ny * nz], [ix < nx - 1, ny * nz], [iy > 0, -nz], [iy < ny - 1, nz],
+      [iz > 0, -1], [iz < nz - 1, 1]];
+    for (const [inside, step] of neighbours) {
+      const next = node + step;
+      if (!inside || done[next]) continue;
+      const height = Math.max(level[node], U[next]);
+      if (height < level[next]) {
+        level[next] = height;
+        top[next] = U[next] >= level[node] ? next : top[node];
+        push(height, next);
       }
     }
   }
-
-  let barrierJ = Math.max(0.0, barrierLevel - uEq);
-
-  // Refine interior grid saddle by 3D Newton's method on ∇U(u) = 0
-  const six = Math.floor(saddleIdx / g2);
-  const srem = saddleIdx - six * g2;
-  const siy = Math.floor(srem / gridN);
-  const siz = srem - siy * gridN;
-  const onFace = six === 0 || six === gridN - 1 || siy === 0 || siy === gridN - 1 || siz === 0 || siz === gridN - 1;
-  if (!onFace) {
-    const ux0 = -1.0 + six * stepU;
-    const uy0 = uy - 1.0 + siy * stepU;
-    const uz0 = -1.0 + siz * stepU;
-    let ux = ux0, uyCur = uy0, uz = uz0;
-    let converged = false;
-    for (let it = 0; it < 30; it++) {
-      const g = [
-        field.grad[0].at(ux, uyCur, uz),
-        field.grad[1].at(ux, uyCur, uz) + weight * dGap,
-        field.grad[2].at(ux, uyCur, uz),
-      ];
-      const H = [
-        [field.hessFull[0][0].at(ux, uyCur, uz), field.hessFull[0][1].at(ux, uyCur, uz), field.hessFull[0][2].at(ux, uyCur, uz)],
-        [field.hessFull[1][0].at(ux, uyCur, uz), field.hessFull[1][1].at(ux, uyCur, uz), field.hessFull[1][2].at(ux, uyCur, uz)],
-        [field.hessFull[2][0].at(ux, uyCur, uz), field.hessFull[2][1].at(ux, uyCur, uz), field.hessFull[2][2].at(ux, uyCur, uz)],
-      ];
-      const step = solve3x3(H, [-g[0], -g[1], -g[2]]);
-      if (!step) break;
-      const nrm = Math.hypot(step[0], step[1], step[2]);
-      if (!Number.isFinite(nrm)) break;
-      const scale = nrm > 2.0 * stepU ? (2.0 * stepU) / nrm : 1.0;
-      ux += step[0] * scale;
-      uyCur += step[1] * scale;
-      uz += step[2] * scale;
-      if (nrm < 1e-12) { converged = true; break; }
-    }
-    if (converged && Math.hypot(ux - ux0, uyCur - uy0, uz - uz0) <= 3.0 * stepU) {
-      const H = [
-        [field.hessFull[0][0].at(ux, uyCur, uz), field.hessFull[0][1].at(ux, uyCur, uz), field.hessFull[0][2].at(ux, uyCur, uz)],
-        [field.hessFull[1][0].at(ux, uyCur, uz), field.hessFull[1][1].at(ux, uyCur, uz), field.hessFull[1][2].at(ux, uyCur, uz)],
-        [field.hessFull[2][0].at(ux, uyCur, uz), field.hessFull[2][1].at(ux, uyCur, uz), field.hessFull[2][2].at(ux, uyCur, uz)],
-      ];
-      if (countNegEigs3x3(H) === 1) {
-        const uSaddle = field.Umag.at(ux, uyCur, uz) + weight * (uyCur * dGap);
-        barrierJ = Math.max(0.0, uSaddle - uEq);
-      }
-    }
-  }
-  return barrierJ;
+  return { level, top, exit };
 }
 
 /** Resolution of the plotted spectra [Hz]: a line that is narrower is drawn this wide, with its true area. */
@@ -472,12 +519,9 @@ export function computeMagneticSpectraJS(rawParams = {}) {
     const sag = (m * gAcc) / ky;
     isLevitated = sag < dGap;
     yEq = isLevitated ? -sag : -dGap;
-    // Matches magnetic_trap_report: scan ±dGap around y_eq when levitated, or [-dGap, 0] when dropped
-    levMargin = gAcc > 0
-      ? (isLevitated ? 1.0 + (ky * dGap) / (m * gAcc) : (ky * dGap) / (m * gAcc))
-      : null;
-    // Exact escape barrier from r_eq out to ±dGap (minimum of separable harmonic walls)
-    trapDepthJ = isLevitated ? 0.5 * Math.min(kx, ky, kz) * dGap * dGap : 0.0;
+    // the upward force grows down to the pole piece; the lowest way out of the cube is along one of the axes
+    levMargin = gAcc > 0 ? (ky * dGap) / (m * gAcc) : null;
+    trapDepthJ = isLevitated ? 0.5 * Math.min(kx * dGap ** 2, kz * dGap ** 2, ky * (dGap - sag) ** 2) : 0.0;
     gradEq = 2.0 * bp;
     // On the vertical line through equilibrium (0, y, z_eq = -B0 / bp), B_z = 0 so |B| = |2 bp y|
     BEq = Math.abs(2.0 * bp * yEq);
@@ -495,24 +539,28 @@ export function computeMagneticSpectraJS(rawParams = {}) {
     const field = multipoleMagneticPotential(a2, a3, a4, cx, cy, cz);
     const weight = m * gAcc;
 
-    // U is even in x and in z, so the equilibrium lies on the vertical axis: Newton's method in
-    // u_y = y / r0 on dU/du_y = ∂U_mag/∂u_y + m g r0 = 0, started just below the field zero.
-    let uy = gAcc > 0 ? -1.0 * UM / dGap : 0.0;
-    let converged = gAcc === 0;
-    for (let it = 0; it < 80 && gAcc > 0; it++) {
-      const g1 = field.grad[1].at(0, uy, 0) + weight * dGap;
-      const h1 = field.hessFull[1][1].at(0, uy, 0);
-      if (!(h1 > 0)) break;
-      const step = g1 / h1;
-      uy -= step;
-      if (!Number.isFinite(uy) || Math.abs(uy) > 4.0) break;
-      if (Math.abs(step) < 1e-15) { converged = true; break; }
+    // The expansion holds between the pole pieces. U is even in x and in z, so that the equilibrium lies on the vertical
+    // axis: the first point below the field zero where the field carries the weight, found by bisection between two of
+    // 801 points. The largest upward force at these points, over the weight, is the levitation margin.
+    const lift = (u) => -field.grad[1].at(0, u, 0) / dGap;
+    let largest = 0.0;
+    let below = null;
+    for (let i = 0; i <= 800; i++) {
+      const u = 1.0 - i / 400;
+      largest = Math.max(largest, lift(u));
+      if (below === null && u <= 0 && lift(u) >= weight) below = u;
     }
-    // The expansion describes the field between the pole pieces only. A root beyond the pole
-    // distance (the octupole term always supplies one, far outside) is not a trapping point: the
-    // particle then rests on the lower pole piece, and the trap is described at that point.
-    const inGap = converged && Math.abs(uy) < 1.0;
-    if (!inGap && gAcc > 0) uy = -1.0;
+    levMargin = weight > 0 ? largest / weight : null;
+    const inGap = below !== null;
+    let uy = -1.0;                       // the sphere rests on the lower pole piece
+    if (inGap && weight === 0) uy = 0.0;
+    else if (inGap) {
+      let above = below + 1 / 400;
+      for (let halving = 0; halving < 50; halving++) {
+        uy = 0.5 * (below + above);
+        if (lift(uy) >= weight) below = uy; else above = uy;
+      }
+    }
     yEq = uy * dGap;
     kx = field.hessFull[0][0].at(0, uy, 0) / (dGap * dGap);
     ky = field.hessFull[1][1].at(0, uy, 0) / (dGap * dGap);
@@ -524,21 +572,8 @@ export function computeMagneticSpectraJS(rawParams = {}) {
     // gradient of |B| along the vertical at the equilibrium: ∂|B|/∂y = ∂(B²)/∂y / (2 |B|)
     gradEq = BEq > 0 ? Math.abs(field.b2GradY.at(0, uy, 0)) / (2.0 * BEq * dGap) : bp;
 
-    // Levitation margin, as in levisim's magnetic_trap_report: the largest upward magnetic force on
-    // the vertical line through the equilibrium, within ± r0 of it (801 samples), over the weight.
-    const uLo = inGap ? uy - 1.0 : -1.0;
-    const uHi = inGap ? uy + 1.0 : 0.0;
-    let maxUp = 0.0;
-    for (let i = 0; i <= 800; i++) {
-      const u = uLo + ((uHi - uLo) * i) / 800;
-      const Fup = -field.grad[1].at(0, u, 0) / dGap;
-      if (Fup > maxUp) maxUp = Fup;
-    }
-    levMargin = weight > 0 ? maxUp / weight : null;
     isLevitated = inGap && kx > 0 && ky > 0 && kz > 0;
-
-    // 3D minimax escape barrier with index-1 saddle Newton refinement (matches find_escape_saddle)
-    trapDepthJ = isLevitated ? findMultipoleEscapeBarrier(field, uy, weight, dGap, 29) : 0.0;
+    trapDepthJ = isLevitated ? escapeBarrier(field, uy, weight, dGap) : 0.0;
   }
   const trapDepthK = trapDepthJ / KB;
 

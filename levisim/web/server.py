@@ -908,107 +908,57 @@ def compute_magnetic_spectra(params: dict) -> dict:
 
     if not multipole:
         source = LocalFieldExpansion(B0=(0.0, 0.0, B0), gradient=np.diag([bp, -2.0 * bp, bp]))
-        mag_trap = MagneticTrap(source, shape_correction=shape_corr)
-        fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
-        trap_obj = Trap(fields=fields, bead=particle, gas=gas)
-        ky_init = float(mag_trap.stiffness((0.0, 0.0, -B0 / bp), particle)[1, 1])
-        y_guess = -weight / ky_init if ky_init > 0 else 0.0
-        report = trap_obj.magnetic_trap_report(
-            r_guess=(0.0, y_guess, -B0 / bp),
-            scan_range=d_gap,
-            trap_depth_method='rays',
-        )
-        r_eq = np.asarray(report['equilibrium'], dtype=float)
-        y_eq = float(r_eq[1])
-        z_eq = float(r_eq[2])
-        K = report['stiffness']
-        kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-        is_lev = bool(abs(y_eq) < d_gap and report['stable'])
-        if is_lev:
-            lev_margin = report['levitation_margin']      # None without weight
-            trap_depth_J = max(0.0, float(report['trap_depth']))
-        else:
-            # too heavy for the field between the pole pieces: the sphere rests on the lower one
-            y_eq = r_eq[1] = -d_gap
-            lev_margin = (ky * d_gap) / weight
-            trap_depth_J = 0.0
-        grad_eq = 2.0 * bp
-        B_eq = float(np.linalg.norm(source.B(r_eq)))
-
-        def potential_of(y):
-            ys = np.atleast_1d(y)
-            return np.array([mag_trap.potential((0.0, float(yi), z_eq), particle) for yi in ys]) + weight * ys
-
-        def field_of(y):
-            ys = np.atleast_1d(y)
-            return np.array([np.linalg.norm(source.B((0.0, float(yi), z_eq))) for yi in ys])
+        z_null = -B0 / bp
     else:
         # the quadrupole gradient at the field zero is ¼ √(15/π) |a2| / r0
         a2 = -(bp * d_gap) / (np.sqrt(15.0 / np.pi) / 4.0)
         source = MultipoleField({(2, -2): a2, (3, 1): a2 * a3_over_a2, (4, -4): a2 * a4_over_a2}, r0=d_gap)
-        mag_trap = MagneticTrap(source, shape_correction=shape_corr)
-        fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
-        trap_obj = Trap(fields=fields, bead=particle, gas=gas)
+        z_null = 0.0
+    mag_trap = MagneticTrap(source, shape_correction=shape_corr)
+    fields = [mag_trap] + ([Gravity(g=g_acc, direction=(0.0, -1.0, 0.0))] if g_acc > 0 else [])
+    trap_obj = Trap(fields=fields, bead=particle, gas=gas)
 
-        def at(y):
-            return np.array([0.0, float(y), 0.0])
+    def at(y):
+        return np.array([0.0, float(y), z_null])
 
-        # U is even in x and in z, so the equilibrium is on the vertical axis: Newton's method on
-        # F_y(y) = F_magnetic,y - m g = 0 with the exact stiffness, started just below the field zero
-        y_eq = -1.0 * μm if g_acc > 0 else 0.0
-        converged = g_acc == 0
-        for _ in range(80 if g_acc > 0 else 0):
-            F_y = float(mag_trap.force(at(y_eq), 0.0, particle)[1]) - weight
-            K_yy = float(mag_trap.stiffness(at(y_eq), particle)[1, 1])
-            if not K_yy > 0:
-                break
-            step = F_y / K_yy
-            y_eq += step
-            if not np.isfinite(y_eq) or abs(y_eq) > 4.0 * d_gap:
-                break
-            if abs(step) < 1e-15 * d_gap:
-                converged = True
-                break
-        # The expansion describes the field between the pole pieces only. A root beyond the pole
-        # distance (the octupole term always supplies one, far outside) is not a trapping point: the
-        # particle then rests on the lower pole piece, and the trap is described at that point.
-        in_gap = bool(converged and abs(y_eq) < d_gap)
-        if in_gap:
-            report = trap_obj.magnetic_trap_report(
-                r_guess=at(y_eq),
-                scan_range=d_gap,
-                trap_depth_method='saddle',
-            )
-            r_eq = np.asarray(report['equilibrium'], dtype=float)
-            y_eq = float(r_eq[1])
-            K = report['stiffness']
-            kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-            B_vec = report['B']
-            B_eq = float(report['B_magnitude'])
-            grad_eq = float(abs(B_vec @ report['gradB'][:, 1]) / B_eq) if B_eq > 0 else bp
-            lev_margin = report['levitation_margin']      # None without weight
-            is_lev = bool(abs(y_eq) < d_gap and kx > 0 and ky > 0 and kz > 0)
-            trap_depth_J = max(0.0, float(report['trap_depth'])) if is_lev else 0.0
-        else:
-            if g_acc > 0:
-                y_eq = -d_gap
-            r_eq = at(y_eq)
-            K = mag_trap.stiffness(r_eq, particle)
-            kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
-            B_vec = source.B(r_eq)
-            B_eq = float(np.linalg.norm(B_vec))
-            grad_eq = float(abs(B_vec @ source.gradB(r_eq)[:, 1]) / B_eq) if B_eq > 0 else bp
-            line = np.linspace(-d_gap, 0.0, 801)
-            F_up = [float(mag_trap.force(at(y), 0.0, particle)[1]) for y in line]
-            lev_margin = float(max(0.0, np.nanmax(F_up)) / weight)
-            is_lev = False
-            trap_depth_J = 0.0
+    def lift(y):
+        return float(mag_trap.force(at(y), 0.0, particle)[1])
 
-        def potential_of(y):
-            return np.array([mag_trap.potential(at(yi), particle) for yi in np.atleast_1d(y)]) + weight * np.atleast_1d(y)
+    # The field is that between the pole pieces, |y| ≤ d_gap, and by symmetry the equilibrium lies on the vertical line
+    # through the field zero: the first point below it where the field carries the weight, found by bisection between
+    # two of 801 points. The largest upward force at these points, over the weight, is the levitation margin.
+    line = np.linspace(d_gap, -d_gap, 801)
+    F_up = np.array([lift(y) for y in line])
+    lev_margin = float(max(0.0, F_up.max()) / weight) if weight > 0 else None
+    holds = 400 + np.flatnonzero(F_up[400:] >= weight)
+    y_eq = 0.0 if weight == 0 else -d_gap       # without an equilibrium, the sphere rests on the lower pole piece
+    if holds.size and weight > 0:
+        below, above = line[holds[0]], line[holds[0] - 1]
+        for _ in range(50):
+            y_eq = (below + above) / 2
+            below, above = (y_eq, above) if lift(y_eq) >= weight else (below, y_eq)
+    r_eq = at(y_eq)
+    K = mag_trap.stiffness(r_eq, particle)
+    kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
+    B_vec = source.B(r_eq)
+    B_eq = float(np.linalg.norm(B_vec))
+    dB_dy = source.gradB(r_eq)[:, 1]
+    grad_eq = float(abs(B_vec @ dB_dy) / B_eq if B_eq > 0 else np.linalg.norm(dB_dy))
+    is_lev = bool((holds.size or weight == 0) and kx > 0 and ky > 0 and kz > 0)
+    trap_depth_J = 0.0
+    if is_lev:
+        # the way out is searched in the cube between the pole pieces; in a quadrupole it is along one of the axes
+        half = np.array([d_gap, 0.0, d_gap])
+        report = trap_obj.magnetic_trap_report(r_guess=r_eq, scan_range=d_gap, bounds=(at(-d_gap) - half, at(d_gap) + half),
+                                               trap_depth_method='saddle' if multipole else 'rays')
+        lev_margin = report['levitation_margin']
+        trap_depth_J = max(0.0, float(report['trap_depth']))
 
-        def field_of(y):
-            return np.array([np.linalg.norm(source.B(at(yi))) for yi in np.atleast_1d(y)])
+    def potential_of(y):
+        return np.array([mag_trap.potential(at(yi), particle) for yi in np.atleast_1d(y)]) + weight * np.atleast_1d(y)
+
+    def field_of(y):
+        return np.array([np.linalg.norm(source.B(at(yi))) for yi in np.atleast_1d(y)])
 
     trap_depth_K = trap_depth_J / kB
     wx = float(np.sqrt(kx / m)) if kx > 0 else 0.0

@@ -290,7 +290,7 @@ export const ROBOT_GUIDES = {
       {
         title: 'Gravity sag',
         preset: 'slezak_thermal', cam: 'focus', plots: ['potential'],
-        say: (t) => `Gravity pulls the sphere below the field zero, to y_{eq} = ${n(t.y_eq_um)} μm, where the field is ${n(t.B_eq_T)} T and its upward push balances the weight. The largest upward force within reach is ${n(t.levitation_margin)} times the weight: that is the levitation margin.`,
+        say: (t) => `Gravity pulls the sphere below the field zero, to y_{eq} = ${n(t.y_eq_um)} μm, where the field is ${n(t.B_eq_T)} T and its upward push balances the weight. The largest upward force between the pole pieces is ${n(t.levitation_margin)} times the weight: that is the levitation margin.`,
         quip: 'Sagging under gravity: I have six legs and I still sympathise.',
         holds: (t) => t.is_levitated && t.y_eq_um < 0 && t.levitation_margin > 1,
       },

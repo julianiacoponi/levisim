@@ -8,9 +8,11 @@ import pytest
 import web_scene_harness
 from conftest import NODE, node_json
 from scipy.integrate import quad, trapezoid
+from scipy.optimize import brentq
 from web_engine_parity import assert_engines_agree_in_every_control
 
-from levisim.core.constants import kB
+from levisim.core.constants import kB, μ0
+from levisim.physics.materials import BISMUTH, FUSED_SILICA, PYROLYTIC_GRAPHITE
 from levisim.web.server import STATIC_DIR, compute_magnetic_spectra, dispatch_request
 
 MAGNETIC_JS = STATIC_DIR / 'magnetic_trap' / 'magnetic_physics.js'
@@ -32,6 +34,41 @@ SLEZAK_2018 = {'material': 'silica', **_pole_piece_trap(-0.79363, 0.007238, 0.22
 # Hsu et al., Sci. Rep. 6, 30125 (2016): published a2, a3, a4 at y0 = 75 μm, 28 pg nanodiamond cluster
 HSU_2016 = {'material': 'diamond', **_pole_piece_trap(-1.3, 0.018, 0.72, 75.0), 'radius_um': 1.24,
             'temperature_K': 295.0, 'shape_correction': False, 'pressure_mbar': 7e-8, 'num_points': 64}
+
+
+# a diamond in a field with strong higher multipoles, which it leaves over a saddle point below the equilibrium
+STRONG_MULTIPOLES = {'material': 'diamond', 'field_model': 'multipole', 'b_grad_T_m': 5050.0, 'gap_mm': 0.127, 'a3_over_a2': -0.79,
+                     'a4_over_a2': 0.46, 'gravity_g': 0.3, 'radius_um': 1.2, 'num_points': 64}
+
+_χ_AND_ρ = {'graphite': (np.diag(PYROLYTIC_GRAPHITE.χ_m), PYROLYTIC_GRAPHITE.ρ), 'bismuth': (BISMUTH.χ_m, BISMUTH.ρ),
+            'diamond': (-2.2e-5, 3515.0), 'silica': (FUSED_SILICA.χ_m, FUSED_SILICA.ρ)}
+
+
+def _pole_piece_energy(p, x, y, z, field=1):
+    """
+    U [K] at (x, y, z) r0 in closed form, without the library: the field is the gradient of the real solid harmonics
+    ½√(15/π) xy, ¼√(21/2π) x(5z² - r²) and ¾√(35/π) xy(x² - y²), each with a_l/l; field=0 leaves the weight alone
+    """
+    χ, ρ = _χ_AND_ρ[p['material']]
+    χ = np.broadcast_to(χ, 3) / (1 + np.broadcast_to(χ, 3) / 3 if p.get('shape_correction', True) else 1)
+    r0, V = p['gap_mm'] * 1e-3, 4 / 3 * np.pi * (p['radius_um'] * 1e-6)**3
+    a2 = p['b_grad_T_m'] * r0 / _QUAD
+    q, h, o = a2 * _QUAD, a2 * p['a3_over_a2'] / 12 * np.sqrt(21 / (2 * np.pi)), a2 * p['a4_over_a2'] * 3 / 16 * np.sqrt(35 / np.pi)
+    B = q * y + h * (4 * z**2 - 3 * x**2 - y**2) + o * (3 * x**2 * y - y**3), q * x - 2 * h * x * y + o * (x**3 - 3 * x * y**2), 8 * h * x * z
+    weight = (p.get('rho_kg_m3') or ρ) * p.get('gravity_g', 1.0) * 9.80665 * r0 * y
+    return V * (-field * sum(χ_i * B_i**2 for χ_i, B_i in zip(χ, B)) / (2 * μ0) + weight) / kB
+
+
+def _force_over_weight(p, u):
+    """The upward magnetic force at the height y = u r0 on the vertical axis, over the weight (the slope of U by a complex step)"""
+    return 1 - np.imag(_pole_piece_energy(p, 0, u + 1e-30j, 0)) / 1e-30 / _pole_piece_energy(p, 0, 1, 0, field=0)
+
+
+def _balance_points(p):
+    """The heights y/r0 below the field zero at which the force carries the weight, from the top"""
+    u = np.linspace(0, -1, 20001)
+    signs = np.flatnonzero(np.diff(np.sign(_force_over_weight(p, u) - 1)))
+    return [brentq(lambda s: _force_over_weight(p, s) - 1, u[i + 1], u[i], xtol=1e-15, rtol=1e-14) for i in signs]
 
 
 def _run_js_magnetic(params: dict) -> dict:
@@ -86,8 +123,8 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     assert _psd_close(js_res, py_res, 'z')
     assert np.allclose(js_res['potential']['B_T'], py_res['potential']['B_T'], rtol=1e-12, atol=1e-15)
     assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-12)
-    # rel=1e-6 accounts for magnetic_trap_report._ray_depth's 400-point trapezoid O(h^2) ~ 1.8e-7 vs exact U(r)
-    assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-6, abs=1e-12)
+    # the server integrates the force along the axes of the quadrupole on 400 points: 2e-7 from the closed form
+    assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-6, abs=0)
     assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12, abs=0)
     assert _psd_close(js_res, py_res, 'x')
     assert _psd_close(js_res, py_res, 'y')
@@ -114,15 +151,96 @@ def test_slezak_2018_preset_gives_the_measured_frequencies():
     tel = compute_magnetic_spectra(SLEZAK_2018)['telemetry']
     assert tel['field_model'] == 'multipole' and tel['is_levitated'] is True
     assert (tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']) == pytest.approx((59.6, 96.9, 7.01), rel=2e-5)
-    # the numbers of the notebook's report for the same field
+    # the notebook has the same field
     assert tel['y_eq_um'] == pytest.approx(-46.6918, abs=2e-3)
     assert tel['B_eq_T'] == pytest.approx(0.3032, abs=1e-4)
     assert tel['grad_eq_T_m'] == pytest.approx(7928, rel=1e-3)
-    assert tel['levitation_margin'] == pytest.approx(11.03, abs=0.01)
-    assert tel['trap_depth_K'] == pytest.approx(1675, rel=2e-3)
     # the frequencies of a magneto-gravitational trap do not depend on the particle size (Hsu Eq. (7))
     bigger = compute_magnetic_spectra({**SLEZAK_2018, 'radius_um': 2.0})['telemetry']
     assert bigger['fy_Hz'] == pytest.approx(tel['fy_Hz'], rel=1e-9)
+
+
+def _both_engines(params):
+    return [compute_magnetic_spectra(params)['telemetry']] + ([_run_js_magnetic(params)['telemetry']] if NODE is not None else [])
+
+
+@pytest.mark.parametrize('material, b, margin', [('graphite', 380.0, 1.8109), ('graphite', 290.0, 1.0547), ('bismuth', 800.0, 3.6234)])
+def test_quadrupole_can_hold_the_sphere_only_between_the_pole_pieces(material, b, margin):
+    """In closed form: the largest force is the one at the pole piece, and the cheapest way out of the cube is along an axis"""
+    d, V = 1e-3, 4 / 3 * np.pi * 5e-6**3
+    χ, ρ = _χ_AND_ρ[material]
+    k = -np.broadcast_to(χ, 3) / (1 + np.broadcast_to(χ, 3) / 3) * V * np.array([b, 2 * b, b])**2 / μ0
+    weight = ρ * V * 9.80665
+    way = np.array([d, d - weight / k[1], d])       # to the faces; down, the sagging sphere has less far to go
+    for tel in _both_engines({'material': material, 'b_grad_T_m': b, 'num_points': 64}):
+        assert tel['levitation_margin'] == pytest.approx(k[1] * d / weight, rel=1e-9, abs=0) == pytest.approx(margin, rel=5e-5, abs=0)
+        assert tel['trap_depth_K'] == pytest.approx(np.min(k * way**2) / 2 / kB, rel=1e-6, abs=0)
+
+
+@pytest.mark.parametrize('change, margin', [({}, 2.6989), ({'b_grad_T_m': 3520.0}, 1.0008), ({'b_grad_T_m': 3510.0}, 0.9951)])
+def test_margin_tells_whether_the_pole_pieces_can_hold_the_sphere(change, margin):
+    """The largest force between the pole pieces is the one at the lower one: from 3519 T/m on it carries the weight"""
+    p = {**SLEZAK_2018, **change}
+    largest = np.max(_force_over_weight(p, np.linspace(-1, 1, 20001)))
+    assert largest == pytest.approx(margin, rel=5e-5, abs=0)
+    for tel in _both_engines(p):
+        assert tel['levitation_margin'] == pytest.approx(largest, rel=1e-9, abs=0)
+        assert tel['is_levitated'] is bool(largest >= 1)
+        if change and largest >= 1:                 # the sphere hangs just above the pole piece and leaves that way
+            height, = _balance_points(p)
+            assert tel['y_eq_um'] == pytest.approx(75 * height, rel=1e-9, abs=0)
+            barrier = _pole_piece_energy(p, 0, -1, 0) - _pole_piece_energy(p, 0, height, 0)
+            assert tel['trap_depth_K'] == pytest.approx(barrier, rel=1e-6, abs=0) == pytest.approx(0.0279, rel=1e-3, abs=0)
+
+
+def test_balance_point_close_to_the_pole_piece_is_found():
+    """There the force hardly changes with the height, so that Newton's method from the field zero oversteps the gap"""
+    p = {'material': 'silica', 'field_model': 'multipole', 'b_grad_T_m': 2190.0, 'gap_mm': 0.176, 'a3_over_a2': -0.014, 'a4_over_a2': -0.554,
+         'gravity_g': 1.58, 'radius_um': 0.5, 'num_points': 64}
+    height, = _balance_points(p)
+    assert -1 < height < -0.95
+    for tel in _both_engines(p):
+        assert tel['is_levitated'] is True and tel['levitation_margin'] > 1
+        assert tel['y_eq_um'] == pytest.approx(176 * height, rel=1e-9, abs=0)
+
+
+@pytest.mark.parametrize('field', [SLEZAK_2018, HSU_2016] + [
+    {'field_model': 'multipole', 'material': material, 'b_grad_T_m': b, 'gap_mm': gap, 'a3_over_a2': a3, 'a4_over_a2': a4, 'gravity_g': g, 'radius_um': r, 'num_points': 64}
+    for material, b, gap, a3, a4, g, r in [('graphite', 6269.1609, 0.1429, -0.0209, 0.1089, 0.2959, 2.4356), ('graphite', 11795.6378, 0.1851, -0.4497, -0.5514, 0.8401, 3.8706),
+                                           ('bismuth', 10296.2617, 0.1706, -0.7134, -0.2091, 0.3104, 1.9676), ('graphite', 9805.222, 0.1415, -0.4747, -0.0691, 0.7068, 4.5333)]])
+def test_depth_lies_between_two_independent_limits(field):
+    """The way out along z can be a narrow valley: the energy along its bottom is one limit, the lowest one on the faces the other"""
+    U_eq = _pole_piece_energy(field, 0, _balance_points(field)[0], 0)
+    y, z = np.meshgrid(np.linspace(-1, 1, 8001), np.linspace(0, 1, 41), indexing='ij')
+    valley = np.min(_pole_piece_energy(field, 0, y, z), axis=0) - U_eq
+    u, v = (w.ravel() for w in np.meshgrid(np.linspace(-1, 1, 201), np.linspace(-1, 1, 201), indexing='ij'))
+    faces = [_pole_piece_energy(field, *np.insert(np.array([u, v]), axis, side, axis=0)).min() - U_eq for axis in range(3) for side in (-1, 1)]
+    lowest_on_z = np.min(_pole_piece_energy(field, 0, np.linspace(-1, 1, 200001), 1)) - U_eq
+    for tel in _both_engines(field):
+        assert np.min(faces) > tel['trap_depth_K'] * (1 - 1e-9)                 # every way out crosses a face
+        assert np.max(valley) == pytest.approx(tel['trap_depth_K'], rel=5e-5, abs=0)
+        assert tel['trap_depth_K'] == pytest.approx(lowest_on_z, rel=1e-6, abs=0)
+
+
+def test_depth_is_the_energy_of_the_saddle_point_below_the_equilibrium():
+    """On the vertical axis the second balance point is the saddle: both engines find it, and U there is the depth"""
+    equilibrium, saddle = _balance_points(STRONG_MULTIPOLES)
+    barrier = _pole_piece_energy(STRONG_MULTIPOLES, 0, saddle, 0) - _pole_piece_energy(STRONG_MULTIPOLES, 0, equilibrium, 0)
+    assert barrier == pytest.approx(5761.74, rel=1e-6, abs=0)
+    for tel in _both_engines(STRONG_MULTIPOLES):
+        assert tel['y_eq_um'] == pytest.approx(127 * equilibrium, rel=1e-9, abs=0)
+        assert tel['trap_depth_K'] == pytest.approx(barrier, rel=1e-8, abs=0)
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+@pytest.mark.parametrize('margin', [1.02, 1.001, 1.0001])
+def test_depth_of_a_trap_that_is_about_to_open(margin):
+    """The saddle point comes closer to the equilibrium than any grid: to 0.6 % of the gap at a margin of 1.0001"""
+    largest = np.max(_force_over_weight(STRONG_MULTIPOLES, np.linspace(-1, 0, 200001)))
+    p = {**STRONG_MULTIPOLES, 'gravity_g': 0.3 * largest / margin}
+    equilibrium, saddle = _balance_points(p)
+    barrier = _pole_piece_energy(p, 0, saddle, 0) - _pole_piece_energy(p, 0, equilibrium, 0)
+    assert _run_js_magnetic(p)['telemetry']['trap_depth_K'] == pytest.approx(barrier, rel=1e-6, abs=0)
 
 
 @pytest.mark.parametrize('gradient_T_m', [30.0, 300.0, 3000.0])
@@ -267,8 +385,6 @@ def test_spectra_are_averages_over_the_resolution_bandwidth():
 
 def test_material_menu_shows_the_susceptibilities_of_the_library():
     """Both values of graphite, with the one that holds the weight (x and y) first"""
-    from levisim.physics.materials import BISMUTH, FUSED_SILICA, PYROLYTIC_GRAPHITE
-
     html = (STATIC_DIR / 'magnetic_trap' / 'index.html').read_text(encoding='utf-8').translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹⁻', '0123456789-'))
     menu = {name: [float(x.replace('×10', 'e')) for x in re.findall(r'-[\d.]+×10-\d', text)]
             for name, text in re.findall(r'<option value="(graphite|bismuth|diamond|silica)"[^>]*>(.*?)</option>', html)}
@@ -297,7 +413,6 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
     from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
     from levisim.physics.gas import Gas
-    from levisim.physics.materials import BISMUTH, PYROLYTIC_GRAPHITE
     from levisim.physics.particle import Sphere
     from levisim.physics.trap import Trap
 
@@ -318,7 +433,7 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     assert py_res['telemetry']['gamma_gas_Hz'] == pytest.approx(gamma_gas_core, rel=1e-9, abs=0)
     assert js_res['telemetry']['gamma_gas_Hz'] == pytest.approx(gamma_gas_core, rel=1e-9, abs=0)
 
-    # 6-ray depth matches core magnetic_trap_report (horizontal kx limits escape, not vertical ky)
+    # the depth is that of the core's report (the stiffness kx limits it, not the ky of the vertical)
     trap_core = Trap(fields=[MagneticTrap(src, shape_correction=True), Gravity(g=9.80665, direction=(0, -1, 0))], bead=p)
     rep_core = trap_core.magnetic_trap_report(scan_range=1.0 * mm, trap_depth_method='rays')
     assert py_res['telemetry']['trap_depth_K'] == pytest.approx(rep_core['trap_depth'] / kB, rel=1e-9)
@@ -366,7 +481,7 @@ def test_magnetic_strong_a3_3d_saddle_and_anisotropic_graphite():
     assert py_pg['telemetry']['fz_Hz'] / py_pg['telemetry']['fx_Hz'] == pytest.approx(np.sqrt(450.0 / 85.0), rel=1e-3)
     assert js_pg['telemetry']['fz_Hz'] == pytest.approx(py_pg['telemetry']['fz_Hz'], rel=1e-12)
 
-    # A-16: Strong-a3 multipole finds the ~3e7 K off-axis saddle (not the >2e8 K 6-ray overestimate)
+    # with a strong hexapole the cheapest way out lies off the axes, on which it costs more than 2e8 K
     a3_params = {
         'material': 'graphite', 'field_model': 'multipole', 'b_grad_T_m': 10_000.0,
         'gap_mm': 0.075, 'a3_over_a2': -0.5, 'a4_over_a2': -0.3, 'radius_um': 5.0, 'num_points': 64,
@@ -375,7 +490,7 @@ def test_magnetic_strong_a3_3d_saddle_and_anisotropic_graphite():
     js_a3 = _run_js_magnetic(a3_params)
     assert py_a3['telemetry']['is_levitated'] is True and js_a3['telemetry']['is_levitated'] is True
     assert py_a3['telemetry']['trap_depth_K'] < 5e7
-    assert js_a3['telemetry']['trap_depth_K'] == pytest.approx(py_a3['telemetry']['trap_depth_K'], rel=5e-2)
+    assert js_a3['telemetry']['trap_depth_K'] == pytest.approx(py_a3['telemetry']['trap_depth_K'], rel=1e-8, abs=0)
 
 
 @pytest.mark.skipif(NODE is None, reason='node not installed')
