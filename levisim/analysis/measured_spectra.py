@@ -27,6 +27,7 @@ default m = 1, the fitted amplitudes A are force PSDs per unit mass squared.
 """
 
 import dataclasses
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,7 @@ import numpy as np
 from scipy.optimize import least_squares, nnls
 
 from levisim.analysis.spectral_estimates import force_matrix_fit
+from levisim.core.warnings import LevisimWarning
 
 
 __all__ = [
@@ -229,6 +231,12 @@ def fit_lorentzian_psd(f, G, Ω=None, Γ=None, fix_shape=False):
     weighted by 1/G in a first pass and by 1/model in a second, since the scatter of a PSD estimate is
     proportional to its mean.
 
+    The fit describes the spectrum as it was estimated, and segments of a finite length T (bins of 1/T)
+    broaden a line. Without a window Γ comes out as the damping rate + 2/T, which is 7 % too large for a
+    line of 4.7 bins; with a Hann or a Blackman-Harris window it is 1.3 % or 2.3 % too large there, and
+    the excess falls with the square of the number of bins. A line narrower than about 3 bins mostly shows
+    the window. The area of the line, ∝ A/Γ, does not change.
+
     Args:
         f: frequencies [Hz] of a band around one peak
         G: the PSD on f (averaged: a single periodogram is too noisy for relative weights)
@@ -285,6 +293,11 @@ def force_matrix_in_thermal_units(on, off, x_band, y_band, xy_band=None, fix_sha
     when ``fix_shape=False``), divided by √(A_th,x A_th,y). If the
     cross-spectrum is in a unit of its own, F_xy carries that unknown factor: see rank_one_cross_scale.
 
+    The lines have to be resolved. The broadening by segments of finite length (see fit_lorentzian_psd)
+    cancels in F_xx and F_yy, but makes F_xy too small by the factor √(Γx Γy) of the damping rates over
+    that of the fitted ones: 0.93 for lines of 4.7 and 4.1 bins without a window. A LevisimWarning is
+    issued if a thermal line is narrower than 3 bins.
+
     Args:
         on: MeasuredSpectra with the directed force, of shape (number of settings, len(f)) or (len(f),)
         off: MeasuredSpectra, thermal only, on one axis (Gxx and Gyy of shape (len(f),))
@@ -302,6 +315,15 @@ def force_matrix_in_thermal_units(on, off, x_band, y_band, xy_band=None, fix_sha
     off_x, off_y = off.band(*x_band), off.band(*y_band)
     fit_x = fit_lorentzian_psd(off_x.f, off_x.Gxx)
     fit_y = fit_lorentzian_psd(off_y.f, off_y.Gyy)
+    for axis, f, (_, Γ, _, _) in (('x', off_x.f, fit_x), ('y', off_y.f, fit_y)):
+        num_bins = Γ / (2 * np.pi * np.median(np.diff(f)))
+        if num_bins < 3:
+            warnings.warn(
+                f'The thermal line of {axis} is only {num_bins:.1f} frequency bins wide: it shows the finite length of '
+                'the segments behind the spectra more than the damping, so F_xy, and with it the directed force, '
+                'comes out too small. Use spectra from longer segments, with at least 3 bins per linewidth.',
+                LevisimWarning, stacklevel=2,
+            )
 
     def fit_settings(f, G, fit):
         Ω, Γ, A_th, _ = fit
