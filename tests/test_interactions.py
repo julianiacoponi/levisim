@@ -10,6 +10,7 @@ import pytest
 from levisim.core.constants import c, e, kB, ħ, ε0, π
 from levisim.core.units import kHz, nm, μm
 from levisim.core.warnings import LevisimWarning
+from levisim.multiphysics.covariance import quadrature_matrices
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
 from levisim.physics.gas import Gas
@@ -22,6 +23,7 @@ from levisim.physics.interactions import (
     lifshitz_plate_factor,
     particle_half_dimensions,
 )
+from levisim.physics.materials import BISMUTH, FUSED_SILICA
 from levisim.physics.particle import Particle, Sphere
 from levisim.physics.shapes import Disk, Dumbbell, Ellipsoid, Rod, Spheroid
 from levisim.physics.tabulated import TabulatedParticle
@@ -119,14 +121,15 @@ def test_analytic_stiffness_blocks_equal_finite_differences(interaction):
 
 
 def test_coulomb_and_gravity_values():
-    particles = [Sphere(r=100*nm, charge=1000), Sphere(r=100*nm, charge=-500)]
+    particles = [Sphere(r=100*nm, charge=1000, material=FUSED_SILICA), Sphere(r=150*nm, charge=-500, material=BISMUTH)]
     positions = np.array([[0, 0, 0], [10*μm, 0, 0]], dtype=float)
     F = Coulomb().forces(positions, particles)
     expected = 1000 * 500 * e**2 / (4*π*ε0 * (10*μm)**2)  # attractive
     assert F[0, 0] == pytest.approx(expected, rel=1e-14, abs=0)
     assert F[1, 0] == pytest.approx(-expected, rel=1e-14, abs=0)
     F_g = NewtonianGravity().forces(positions, particles)
-    assert F_g[0, 0] == pytest.approx(G_newton * particles[0].m**2 / (10*μm)**2, rel=1e-14, abs=0)
+    m_1, m_2 = 4/3*π * (100*nm)**3 * FUSED_SILICA.ρ, 4/3*π * (150*nm)**3 * BISMUTH.ρ
+    np.testing.assert_allclose(F_g[:, 0], G_newton * m_1 * m_2 / (10*μm)**2 * np.array([1, -1]), rtol=1e-13)
     # along the line of centres a repulsive Coulomb pair stiffens: K_xx = U'' = 2kq1q2/r³ > 0
     K = Coulomb().stiffness_blocks(positions, [Sphere(r=100*nm, charge=10), Sphere(r=100*nm, charge=10)])
     assert K[0, 0, 0, 0] == pytest.approx(2 * 100 * e**2 / (4*π*ε0 * (10*μm)**3), rel=1e-14, abs=0)
@@ -164,18 +167,21 @@ def matsubara_sum(term, T, longest):
     return kB * T * np.sum(np.where(n == 0, 0.5, 1.0) * term(2*π * n * kB * T / ħ))
 
 
-def plate_energy(a, ε, T):
+def plate_energy(a, ε_1, ε_2, T):
     """
-    Lifshitz free energy per area [J/m²] of two half-spaces of permittivity ε(iξ) a distance a apart,
-    kB·T/(2π)·Σ'_n ∫ q dq Σ_TM,TE ln(1 - r²·e^(-2aq)) from q = ξ_n/c on, by Gauss-Laguerre quadrature
+    Lifshitz free energy per area [J/m²] of two half-spaces of permittivities ε_1(iξ) and ε_2(iξ) a distance a
+    apart, kB·T/(2π)·Σ'_n ∫ q dq Σ_TM,TE ln(1 - r_1·r_2·e^(-2aq)) from q = ξ_n/c on, by Gauss-Laguerre quadrature
     """
     t, w = np.polynomial.laguerre.laggauss(60)
 
+    def reflection(ε, ξ, q):
+        k = np.sqrt(q**2 + (ε - 1) * (ξ / c)**2)
+        return np.array([(ε * q - k) / (ε * q + k), (q - k) / (q + k)])       # TM, TE
+
     def term(ξ):
         q = ξ / c + t / (2*a)
-        k = np.sqrt(q**2 + (ε(ξ) - 1) * (ξ / c)**2)
-        r_TM, r_TE = (ε(ξ) * q - k) / (ε(ξ) * q + k), (q - k) / (q + k)
-        return w * np.exp(t) * q / (2*a) * sum(np.log1p(-r**2 * np.exp(-2*a*q)) for r in (r_TM, r_TE)) / (2*π)
+        r_1_r_2 = reflection(ε_1(ξ), ξ, q) * reflection(ε_2(ξ), ξ, q)
+        return w * np.exp(t) * q / (2*a) * np.log1p(-r_1_r_2 * np.exp(-2*a*q)).sum(axis=0) / (2*π)
     return matsubara_sum(term, T, a)
 
 
@@ -195,9 +201,29 @@ def casimir_ratio(model, distance, permittivity, ε, T):
     if model == 'proximity_force':
         # F = 2π·R_eff·E with R_eff = R/2
         _, dU, _ = casimir.pair_derivatives(2*nm + distance, sphere, sphere)
-        return -dU / (π * 1*nm) / plate_energy(distance, ε, T)
+        return -dU / (π * 1*nm) / plate_energy(distance, ε, ε, T)
     U, _, _ = casimir.pair_derivatives(distance, sphere, sphere)
     return U / dipole_energy(distance, lambda ξ: (1*nm)**3 * (ε(ξ) - 1) / (ε(ξ) + 2), T)
+
+
+def test_casimir_force_between_unlike_spheres():
+    """
+    2π·R_eff·E with E of the two plates and R_eff = R_1·R_2/(R_1 + R_2), and far away 7·23ħc/(4π)·α_1·α_2/r⁸
+    with α = R³(ε - 1)/(ε + 2)
+    """
+    ε_1, ε_2 = 3.8, 12.1
+    material_1, material_2 = (FUSED_SILICA.replace(name=f'ε = {ε}', permittivity=ε) for ε in (ε_1, ε_2))
+    gap, R_eff = 60*nm, 2*3/(2 + 3) * μm
+    spheres = [Sphere(r=2*μm, material=material_1), Sphere(r=3*μm, material=material_2)]
+    F = Casimir(model='proximity_force').forces(np.array([[0, 0, 0], [0, 0, 5*μm + gap]]), spheres)
+    E = plate_energy(gap, lambda ξ: ε_1, lambda ξ: ε_2, T=20)
+    np.testing.assert_allclose(F[:, 2], -2*π * R_eff * E * np.array([1, -1]), rtol=2e-6)
+
+    r = 1*μm
+    spheres = [Sphere(r=20*nm, material=material_1), Sphere(r=30*nm, material=material_2)]
+    F = Casimir(model='casimir_polder').forces(np.array([[0, 0, 0], [0, 0, r]]), spheres)
+    α_1, α_2 = (20*nm)**3 * (ε_1 - 1)/(ε_1 + 2), (30*nm)**3 * (ε_2 - 1)/(ε_2 + 2)
+    np.testing.assert_allclose(F[:, 2], 7 * 23 * ħ * c / (4*π) * α_1 * α_2 / r**8 * np.array([1, -1]), rtol=1e-12)
 
 
 @pytest.mark.parametrize('model, thermal_part, at_λ_T', [('casimir_polder', 0.024, 0.61), ('proximity_force', 0.070, 0.24)])
@@ -406,6 +432,31 @@ def test_coupling_rate_conversion_and_frequency_shifts():
     assert mtrap.dimensions['x1'].Ω < plain.dimensions['x1'].Ω
 
 
+def stiffness_in_the_drift_matrix(mtrap):
+    """
+    K_jk = -∂F_j/∂x_k between mtrap.labels, read back from the drift matrix: for X = x/x_zpf = b + b† and
+    P = 2·x_zpf·p/ħ = -i(b - b†) it holds dP_j/dt = -(2·x_zpf,j·x_zpf,k/ħ)·K_jk·X_k
+    [N/m]
+    """
+    A, _ = quadrature_matrices(mtrap, cavity=False)
+    zpf = np.array([mtrap.dimensions[label].zpf for label in mtrap.labels])
+    return -ħ * A[1::2, ::2] / (2 * np.outer(zpf, zpf))
+
+
+def test_drift_matrix_holds_the_force_between_two_charges():
+    """
+    In an oblique pair the stiffness H = ∂²U/∂r² = q_1·q_2/(4πε0·r³)·(3·n·nᵀ - 𝟙) couples the particles, with the
+    opposite sign, and the axes of each particle
+    """
+    n = np.array([2, 6, 3]) / 7
+    r = 10.5*μm
+    pair = dict(axes=3, separation=r * n, charges=(500, 800))
+    K, K_without = (stiffness_in_the_drift_matrix(charged_pair(interactions=interactions, **pair))
+                    for interactions in ([Coulomb()], []))
+    H = 500 * 800 * e**2 / (4*π*ε0 * r**3) * (3 * np.outer(n, n) - np.eye(3))
+    np.testing.assert_allclose(K - K_without, np.block([[H, -H], [-H, H]]), rtol=1e-9)
+
+
 def test_normal_modes_of_the_drift_matrix_match_the_stiffness_blocks():
     """With no cavity coupling (beads at the antinode, x and y only) the drift-matrix frequencies
     are those of the classical dynamical matrix M^(-1/2)·(K_tw + K_int)·M^(-1/2)"""
@@ -459,6 +510,10 @@ def test_non_reciprocal_interactions_are_kept_apart():
     # K_01 = -∂F_0/∂r_1 = +κ01, so g = -K·x_zpf,1·x_zpf,2/ħ
     assert G[i_x1, i_x2] == pytest.approx(
         -1e-9 * mtrap.dimensions['x1'].zpf * mtrap.dimensions['x2'].zpf / ħ, rel=1e-6)
+    # in the drift matrix too, x2 pushes particle 1 and x1 does not push particle 2
+    K = stiffness_in_the_drift_matrix(mtrap)
+    assert K[i_x1, i_x2] == pytest.approx(1e-9, rel=1e-6, abs=0)
+    assert K[i_x2, i_x1] == 0
 
 
 def test_toy_g_direct():

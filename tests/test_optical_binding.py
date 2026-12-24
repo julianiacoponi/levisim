@@ -198,6 +198,26 @@ def test_first_order_and_self_consistent_agree_at_large_separation():
     assert differences[-1] < differences[0] / 3
 
 
+@pytest.mark.parametrize('d0', [0.8*μm, 1.6*μm])
+def test_self_consistent_binding_of_two_dipoles_in_closed_form(d0):
+    """
+    Two dipoles along y, a distance d0 apart along x: p_1 = α(E_1 + g·E_2)/(1 - g²) and p_2 likewise, with g = α·G and
+    G the transverse dipole field at d0; the force on particle 2 along x is ½·Re(p_2*·G'·p_1)
+    """
+    traps = pair(d0, φ1=0.7)
+    positions, particles = at_foci(traps)
+    α = traps[0].tweezer.effective_polarisability(particles[0])
+    E = traps[0].tweezer.E0 * np.exp(1j * np.array([0.7, 0]))
+    kd = k_1064 * d0
+    G = k_1064**3 / (4*π*ε0) * np.exp(1j*kd) * (1/kd + 1j/kd**2 - 1/kd**3)
+    dG = k_1064**4 / (4*π*ε0) * np.exp(1j*kd) * (1j/kd - 2/kd**2 - 3j/kd**3 + 3/kd**4)
+    p = α * (E + α * G * E[::-1]) / (1 - (α * G)**2)
+    binding = OpticalBinding(traps=traps, order='self_consistent', overlap_tolerance=1)
+    np.testing.assert_allclose(binding.induced_dipoles(positions, particles)[:, 1], p, rtol=1e-12)
+    F = 0.5 * np.real(np.conj(p) * dG * p[::-1]) * np.array([-1, 1])
+    np.testing.assert_allclose(binding.forces(positions, particles)[:, 0], F, rtol=1e-10)
+
+
 @pytest.mark.parametrize('field', ['gaussian', 'plane_wave'])
 def test_far_field_coupling_is_rieser_eq_s3(field):
     # The zz stiffness tends to Rieser et al.'s Eq. (S3), K = [[k1 + k2, -(k1 + k2)], [-(k1 - k2), k1 - k2]],
@@ -309,6 +329,17 @@ def test_particles_too_large_for_a_point_dipole_warn(particle, kR, levisim_warni
     assert all(f'has kR = {kR:.3g} > 0.6' in message for message in messages)
 
 
+def test_overlapping_tweezers_warn(levisim_warnings):
+    """Foci 1 μm apart, waists of 0.73 μm: the other tweezer's field, left out, is exp(-(1/0.73)²) of a particle's own"""
+    far, near = pair(5*μm, r=60*nm), pair(1*μm, r=60*nm)
+    OpticalBinding(traps=far).forces(*at_foci(far))
+    assert not [message for message in levisim_warnings if 'envelopes overlap' in message]
+    OpticalBinding(traps=near).forces(*at_foci(near))
+    messages = [message for message in levisim_warnings if 'envelopes overlap' in message]
+    assert len(messages) == 2
+    assert all(f'at particle {n} is {np.exp(-(1/0.73)**2):.3g} of its own' in message for n, message in enumerate(messages))
+
+
 def test_a_trap_with_two_tweezers_binds_with_the_first_and_warns(levisim_warnings):
     """1064 nm and 976 nm in each trap: the force is that of the first tone alone, and each trap is named once"""
     first, second = pair(4*μm), pair(4*μm, λ2=976*nm)
@@ -372,26 +403,33 @@ def test_multitrap_attaches_its_traps_and_converts_the_stiffness():
     K = binding.stiffness_blocks(mtrap.interaction_positions, [trap.bead for trap in mtrap.traps])
     np.testing.assert_array_equal(K, mtrap.interaction_stiffness_blocks)
     G = mtrap.mechanical_coupling_matrix
+    A, _ = quadrature_matrices(mtrap, cavity=False)
     labels = mtrap.labels
     for j, k in (('z1', 'z2'), ('z2', 'z1'), ('x1', 'x2'), ('x2', 'z1')):
         dj, dk = mtrap.dimensions[j], mtrap.dimensions[k]
         Kjk = K[dj.trap_index - 1, dk.trap_index - 1, 'xyz'.index(dj.axis), 'xyz'.index(dk.axis)]
         assert G[labels.index(j), labels.index(k)] == pytest.approx(-Kjk * dj.zpf * dk.zpf / ħ, rel=1e-13)
+        # the force of particle k on particle j drives the momentum of j: dP_j/dt = 2·g_jk·X_k
+        assert A[2*labels.index(j) + 1, 2*labels.index(k)] == pytest.approx(-2 * Kjk * dj.zpf * dk.zpf / ħ, rel=1e-13)
     # non-reciprocal: g_12 ≠ g_21
     assert G[labels.index('z1'), labels.index('z2')] != pytest.approx(G[labels.index('z2'), labels.index('z1')], rel=1e-3)
 
 
 def test_rieser_normal_mode_splitting_at_equal_frequencies():
-    # Δφ = 0 at d0 = 3.15 μm: conservative coupling, the CoM mode keeps Ω and the breathing mode
-    # moves by ≈ 2g (Rieser et al. 2022, Eq. (S7))
+    # Δφ = 0 at d0 = 3.15 μm: conservative coupling, the CoM mode (z1 = z2) keeps the frequency of one particle
+    # alone and the breathing mode (z1 = -z2) moves by ≈ 2g (Rieser et al. 2022, Eq. (S7))
     mtrap = rieser_mtrap(3.15*μm, 0.0)
     labels = mtrap.labels
     g = mtrap.mechanical_coupling_matrix[labels.index('z1'), labels.index('z2')]
     A, _ = quadrature_matrices(mtrap, cavity=False)
     index = [2 * labels.index('z1'), 2 * labels.index('z1') + 1, 2 * labels.index('z2'), 2 * labels.index('z2') + 1]
-    frequencies = np.sort(np.abs(np.linalg.eigvals(A[np.ix_(index, index)]).imag))[::2]
+    λ, modes = np.linalg.eig(A[np.ix_(index, index)])
+    z2_over_z1 = modes[2] / modes[0]
+    np.testing.assert_allclose(np.abs(z2_over_z1), 1, rtol=1e-6)
+    CoM, breathing = np.abs(λ[z2_over_z1.real > 0].imag), np.abs(λ[z2_over_z1.real < 0].imag)
     Ω = mtrap.dimensions['z1'].Ω
-    assert frequencies[1] - frequencies[0] == pytest.approx(2 * g, rel=0.05)
+    np.testing.assert_allclose(CoM, mtrap.traps[0].Ωj['z'], rtol=2e-3)       # exact up to 1/(k'·zR)²
+    np.testing.assert_allclose(breathing - CoM, 2 * g, rtol=0.05)
     assert g / Ω == pytest.approx(0.0876, abs=0.002)
 
 
