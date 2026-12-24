@@ -467,8 +467,9 @@ def test_output_mode_covariance_mirrors_breakpoints_and_splits_tan():
     V_full = cascaded.steady_state_covariance()
     order = [*cascaded.quadrature_indices('filter'), *cascaded.quadrature_indices('x1')]
     V_exact = V_full[np.ix_(order, order)]
-    V_num = output_mode_covariance(sys, 'cavity', lorentzian_filter(center, width), η=0.5, extra_breakpoints=(150 * kHz,))
-    np.testing.assert_allclose(V_num, V_exact, rtol=1e-5, atol=1e-6)
+    for extra_breakpoints in ((), (150 * kHz,)):
+        V_num = output_mode_covariance(sys, 'cavity', lorentzian_filter(center, width), η=0.5, extra_breakpoints=extra_breakpoints)
+        np.testing.assert_allclose(V_num, V_exact, rtol=0, atol=1e-11 * np.abs(V_exact).max())
 
 
 def test_quadrature_squeezing_force_noise_physical_and_phase_noise_overflow_safe():
