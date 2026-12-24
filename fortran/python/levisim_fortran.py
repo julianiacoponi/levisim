@@ -405,7 +405,9 @@ def integrate_free_space(
         Initial state `[x, y, z, px, py, pz]`. Defaults to zeros.
     method : {'vector_4', 'rk4', 'vector_2', 'heun', 'baoab'}
         Stochastic integrator (`'vector_4'` / `'rk4'` for Kasdin RK4, `'vector_2'` / `'heun'`
-        for Heun, `'baoab'` for symplectic BAOAB Langevin splitting).
+        for Heun, `'baoab'` for symplectic BAOAB Langevin splitting). An oscillation at Ω has a
+        numerical damping rate Ω⁴Δt³/12 with Kasdin RK4 and grows at the rate Ω⁴Δt³/4 with Heun;
+        BAOAB does neither, which matters most in high vacuum.
     seed : int
         64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided);
         runs with neighbouring seeds, such as 0, 1, 2, ..., are independent.

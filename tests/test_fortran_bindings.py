@@ -849,6 +849,24 @@ for noise in dict(seed=1), dict(normals=np.ones((2, 3))):
     assert result.stdout.count('LAPACK DSYEVD failed') == 2, result.stderr
 
 
+def test_fortran_baoab_noise_has_the_exact_covariance():
+    """
+    The momentum noise of one step has the Ornstein-Uhlenbeck covariance D_ab (1 - exp(-(Γa + Γb) Δt))/(Γa + Γb) with
+    D = G diag(S) Gᵀ, here for three different Γ and noise that correlates all axes
+    """
+    Γ, Δt = np.array([0.7, 1.9, 0.2]), 0.4
+    G = np.zeros((6, 4))
+    G[3:] = [[1.0, 0.0, 0.3, -0.5], [0.2, 1.0, 0.0, 0.8], [0.0, -0.4, 1.0, 0.6]]
+    S = np.array([1.0, 0.5, 2.0, 0.7])
+    p_vec = np.zeros(17)
+    p_vec[:5] = 1.0, *Γ, 1.0  # a free particle with m = 1: a harmonic trap of zero frequency
+    L = np.empty((3, 3))
+    for k in range(3):
+        L[:, k] = lf.free_space_baoab(np.zeros(6), p_vec, G, S, Δt, 1, normals=np.eye(3)[[k]])[1, 3:]
+    rates = Γ[:, None] + Γ
+    np.testing.assert_allclose(L @ L.T, (G[3:] * S) @ G[3:].T * (1.0 - np.exp(-rates * Δt)) / rates, rtol=1e-12)
+
+
 def test_fortran_baoab_uhv_ou_precision_no_cancellation():
     """A-27: Fortran BAOAB compute_ou_coefficients uses expm1 and avoids cancellation at 2*Gamma*dt ~ 1e-8."""
     from levisim.physics.gas import Gas
