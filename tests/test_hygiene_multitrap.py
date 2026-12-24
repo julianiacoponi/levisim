@@ -269,25 +269,18 @@ def test_position_cross_spectra_array(make_mtrap):
     assert np.allclose(Sqq, np.conjugate(np.swapaxes(Sqq, 1, 2)), rtol=1e-12, atol=0)
     csd = mtrap.position_cross_spectrum('x1', 'y2', LAM)
     jj, kk = mtrap.label_to_index['x1'], mtrap.label_to_index['y2']
-    assert np.allclose(Sqq[:, jj, kk], csd, rtol=1e-9, atol=0)
+    assert np.allclose(Sqq[:, jj, kk], csd, rtol=1e-12, atol=0)
 
 
-def test_failed_points_per_resonance_allowance(make_mtrap):
-    """Off by default; with k given, k·num_dimensions failed points per spectrum are allowed"""
-    mtrap = make_mtrap('1×2', ω_range=OMEGA_RANGE, toy_params=shelf.OFF_NODE_toy_params_pairs)
-    rng = np.random.default_rng(7)
-    A = 1 + rng.random((len(OMEGA_RANGE), 2))
-    B = A.copy()
-    # 3 failed points per PSD, 6 in total, i.e. 7.5% of the 80 points
-    B[[3, 10, 20], 0] *= 2
-    B[[4, 11, 21], 1] *= 2
-    arrays = {'A': A, 'B': B}
-    with pytest.raises(RelativeDifferenceTooHigh):
-        assert_arrays_agree_within_threshold(mtrap, arrays, difficulty_level='very hard')
-    with pytest.raises(RelativeDifferenceTooHigh):
-        assert_arrays_agree_within_threshold(mtrap, arrays, difficulty_level='very hard', allowed_failed_points_per_resonance=1)
-    # 2 per resonance × 2 dimensions × 2 PSDs = 8 >= 6
-    assert_arrays_agree_within_threshold(mtrap, arrays, difficulty_level='very hard', allowed_failed_points_per_resonance=2)
+@pytest.mark.parametrize('factor', [1 + 3e-12, 2, 0, np.nan])
+def test_one_deviating_point_is_refused(factor):
+    """The comparison of the calculation methods holds at every point, not in the mean or at most of the points"""
+    A = 1 + np.random.default_rng(7).random((1000, 2))
+    B = A * (1 + 5e-13)
+    assert_arrays_agree_within_threshold({'A': A, 'B': B})
+    B[3, 0] *= factor
+    with pytest.raises(RelativeDifferenceTooHigh, match='at 1 of 2000 points'):
+        assert_arrays_agree_within_threshold({'A': A, 'B': B})
     plt.close('all')
 
 
@@ -343,17 +336,17 @@ def test_dimension_H_dag_2_matches_K_2(make_mtrap):
     mtrap = make_mtrap('2×1', ω_range=OMEGA_RANGE, toy_params=shelf.PHASE_DEPENDENT_toy_params)
     dim = mtrap.dimensions['x1']
     ω = 300 * kHz
-    assert np.isclose(dim.N_2('H_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
-    assert np.isclose(dim.N_2('U_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
+    assert np.isclose(dim.N_2('H_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=0)
+    assert np.isclose(dim.N_2('U_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=0)
 
 
 def test_invalid_thresholds_and_filter():
     """invalid difficulty_level and filter_type raise ValueError"""
-    from _array_compare import thresholds_for_difficulty_level
+    from _array_compare import threshold_for_difficulty_level
     from levisim.core.utils import apply_filter
 
     with pytest.raises(ValueError, match='Unknown difficulty_level'):
-        thresholds_for_difficulty_level('impossible')
+        threshold_for_difficulty_level('impossible')
 
     with pytest.raises(ValueError, match='Unknown filter_type'):
         apply_filter(np.zeros(100), 500e3, 100e3, 'chebyshev', 10e3, plot=False)

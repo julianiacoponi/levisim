@@ -46,6 +46,7 @@ def coulomb_three():
 CASES = {
     'toy 2×2 non-reciprocal': lambda: toy(2, 2, {('x1', 'x2'): (3*kHz, -1*kHz), ('y1', 'x2'): 2*kHz}),
     'toy 3×2 two groups': lambda: toy(3, 2, {('x1', 'y2'): (3*kHz, -1*kHz)}),
+    'toy 4×1 two non-reciprocal pairs': lambda: toy(4, 1, {('x1', 'x2'): (3*kHz, -1*kHz), ('x3', 'x4'): (-2*kHz, 4*kHz)}),
     'toy 3×2 one group': lambda: toy(3, 2, {('x1', 'x3'): (2*kHz, 4*kHz), ('y2', 'y3'): 1.5*kHz}),
     'toy 2×3': lambda: toy(2, 3, {('z1', 'z2'): 2*kHz, ('x1', 'y2'): (1*kHz, 0)}),
     'toy 2×2 asymmetric intra-bead': lambda: toy(2, 2, {('x1', 'y1'): (3*kHz, -1*kHz)}),
@@ -109,7 +110,7 @@ def test_collective_sums_and_normalisation(mtrap):
     D2, Dm2 = G @ W @ G, np.conjugate(G) @ W @ np.conjugate(G)
     assert mtrap.D(0, ω) == pytest.approx(D0, rel=1e-13)
     assert mtrap.D0_bar(ω) == pytest.approx(D0_bar, rel=1e-13)
-    assert mtrap.P(ω) == pytest.approx(D0 * D0_bar - D2 * Dm2, rel=1e-10)
+    assert mtrap.P(ω) == pytest.approx(D0 * D0_bar - D2 * Dm2, rel=1e-12, abs=0)
     χC, χC_star, ξC = mtrap.cavity.χC(ω), np.conjugate(mtrap.cavity.χC(-ω)), mtrap.cavity.ξC(ω)
     determinant = (1 + χC * D0) * (1 - χC_star * D0_bar) + ξC * D2 * Dm2
     assert mtrap.M_norm(ω) == pytest.approx(determinant, rel=1e-12, abs=0)

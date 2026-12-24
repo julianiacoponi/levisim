@@ -12,20 +12,25 @@ The analytic methods used to disagree with the others off the node (the notebook
 comparing them is headed "BROKEN!"): their closed form left out the direct mechanical coupling
 between the dimensions of one bead (gxy, gxz, gyz), and evaluated P and the thermal brackets
 in a form that cancelled catastrophically on exact resonances. Both are fixed (Nov 2026), so
-the analytic methods are now held to the same 'very hard' (mean relative difference < 1e-12)
-threshold as the rest, on every off-node system below. Tighter per-point checks are in
-tests/test_analytic_phase.py and tests/test_analytic_intra_bead.py.
+the analytic methods are now held to the same 'very hard' threshold as the rest (a relative
+difference of at most 1e-12 at every frequency), on every off-node system below. Further checks are
+in tests/test_analytic_phase.py and tests/test_analytic_intra_bead.py.
 """
+import itertools
+
 import numpy as np
 import pytest
 
-from levisim.core.units import Hz, kHz
+from levisim.core.constants import ħ
+from levisim.core.units import Hz, kHz, mbar, nm
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.spectrum import SpectrumType
 from levisim.multiphysics.multitrap import MultiTrap
+from levisim.physics.bead import Bead
 from _array_compare import (
     assert_arrays_agree_within_threshold as assert_arrays_agree,
 )
+from _coupled_systems import COUPLED_SYSTEMS, coupled_system
 from levisim.multiphysics.utils.shelf import (
     DEFAULT_cavity_kwargs,
     DEFAULT_gas_kwargs,
@@ -41,6 +46,7 @@ NUMERICAL_H = QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION
 POWER_SERIES_H = QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION
 ANALYTIC_INSIDE = QuantumLinearTheoryMethod.ANALYTIC_INSIDE_CAVITY
 ANALYTIC_OUTPUT = QuantumLinearTheoryMethod.ANALYTIC_CAVITY_OUTPUT
+NOISE_VECTOR_METHODS = [LAM, HYBRID_LAM, NUMERICAL_H, POWER_SERIES_H, ANALYTIC_INSIDE, ANALYTIC_OUTPUT]
 
 # a coarse sweep across the mechanical resonances - enough to catch a method disagreeing,
 # small enough to keep the suite fast (the notebooks swept 1500+ points and rendered PNGs,
@@ -89,7 +95,7 @@ def test_position_psds_agree_across_non_analytic_methods(make_mtrap, system):
     methods = [LAM, HYBRID_LAM, TNT_LAM, NUMERICAL_H]
     if mtrap.num_dimensions <= 6:
         methods.append(POWER_SERIES_H)
-    assert_arrays_agree(mtrap, position_psd_arrays(mtrap, methods))
+    assert_arrays_agree(position_psd_arrays(mtrap, methods))
 
 
 @pytest.mark.parametrize('spectrum_type', [SpectrumType.HOMODYNE, SpectrumType.HETERODYNE])
@@ -105,9 +111,7 @@ def test_optical_spectra_agree_across_non_analytic_methods(make_mtrap, system, s
     methods = [LAM, HYBRID_LAM, NUMERICAL_H]
     if mtrap.num_dimensions <= 6:
         methods.append(POWER_SERIES_H)
-    assert_arrays_agree(
-        mtrap, optical_spectrum_arrays(mtrap, methods, spectrum_type)
-    )
+    assert_arrays_agree(optical_spectrum_arrays(mtrap, methods, spectrum_type))
 
 
 # 1 axis per trap uses OFF_NODE_toy_params_equal_spacing_simple, otherwise OFF_NODE_toy_params_pairs
@@ -121,7 +125,7 @@ def test_analytic_optical_spectra_agree_with_the_rest(make_mtrap, system, spectr
     """Analytic inside/output, LAM and Numerical H agree on the optical spectra off the node"""
     mtrap = build(make_mtrap, system, load_in_power_series=False)
     methods = [ANALYTIC_INSIDE, ANALYTIC_OUTPUT, LAM, NUMERICAL_H]
-    assert_arrays_agree(mtrap, optical_spectrum_arrays(mtrap, methods, spectrum_type))
+    assert_arrays_agree(optical_spectrum_arrays(mtrap, methods, spectrum_type))
 
 
 @pytest.mark.parametrize('system', ANALYTIC_SYSTEMS)
@@ -129,7 +133,7 @@ def test_analytic_position_psds_agree_with_the_rest(make_mtrap, system):
     """Analytic inside/output, LAM and Numerical H agree on every position PSD off the node"""
     mtrap = build(make_mtrap, system, load_in_power_series=False)
     methods = [ANALYTIC_INSIDE, ANALYTIC_OUTPUT, LAM, NUMERICAL_H]
-    assert_arrays_agree(mtrap, position_psd_arrays(mtrap, methods))
+    assert_arrays_agree(position_psd_arrays(mtrap, methods))
 
 
 def test_tnt_cache_not_mutated_by_zpf_scaled_false(make_mtrap):
@@ -154,8 +158,8 @@ def test_1d_hybridisation_matches_lam_to_machine_precision(make_mtrap):
     pos_ps = mtrap.hybridised_positions(POWER_SERIES_H, ω)
     assert pos_num.shape == (1, mtrap.num_operators)
     assert pos_ps.shape == (1, mtrap.num_operators)
-    np.testing.assert_allclose(pos_num, pos_lam, rtol=1e-13, atol=1e-15)
-    np.testing.assert_allclose(pos_ps, pos_lam, rtol=1e-13, atol=1e-15)
+    np.testing.assert_allclose(pos_num, pos_lam, rtol=1e-13, atol=0)
+    np.testing.assert_allclose(pos_ps, pos_lam, rtol=1e-13, atol=0)
 
     for method in (NUMERICAL_H, POWER_SERIES_H):
         np.testing.assert_allclose(
@@ -192,10 +196,77 @@ def test_uncoupled_gbar_zero_analytic_matches_lam(make_mtrap):
         assert np.all(np.isfinite(hom))
         assert np.all(np.isfinite(het))
         assert np.all(np.isfinite(psd))
-        np.testing.assert_allclose(hom, mtrap.homodyne_spectrum(LAM), rtol=1e-12, atol=1e-15)
-        np.testing.assert_allclose(het, mtrap.heterodyne_spectrum(LAM), rtol=1e-12, atol=1e-15)
+        np.testing.assert_allclose(hom, mtrap.homodyne_spectrum(LAM), rtol=1e-12, atol=0)
+        np.testing.assert_allclose(het, mtrap.heterodyne_spectrum(LAM), rtol=1e-12, atol=0)
         psd_lam, _ = mtrap.all_position_power_spectra(LAM)
         np.testing.assert_allclose(psd, psd_lam, rtol=1e-12, atol=0)
+
+
+# --------------------------------------------------------------------------------------------------
+# every pair of positions, with every kind of coupling and damping
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope='module', params=COUPLED_SYSTEMS)
+def coupled(request):
+    return coupled_system(request.param)
+
+
+@pytest.mark.parametrize('method', NOISE_VECTOR_METHODS, ids=lambda method: method.name)
+def test_every_position_cross_spectrum_of_every_method(coupled, method):
+    """S_AB of all pairs, relative to √(S_AA·S_BB), against the T·N·T† of the TNT LAM"""
+    expected = coupled.position_cross_spectra_array
+    psd = np.einsum('wjj->wj', expected).real
+    for (jj, A), (kk, B) in itertools.product(enumerate(coupled.labels), repeat=2):
+        difference = np.abs(coupled.position_cross_spectrum(A, B, method) - expected[:, jj, kk])
+        assert np.all(difference < 1e-12 * np.sqrt(psd[:, jj] * psd[:, kk])), (A, B)
+    for jj, A in enumerate(coupled.labels):
+        np.testing.assert_allclose(coupled.position_power_spectrum(A, method), psd[:, jj], rtol=1e-12, atol=0)
+
+
+def test_cross_spectrum_of_two_noise_vectors_is_that_of_the_whole_grid(coupled):
+    """The function for one frequency: S_AB = Σ η·A·B*, not its conjugate S_BA"""
+    A, B = coupled.labels[0], coupled.labels[-1]
+    expected = coupled.position_cross_spectrum(A, B, LAM)
+    assert np.all(np.abs(expected.imag) > 1e-9 * np.abs(expected))
+    for index in (0, 9, 20):
+        q = coupled.hybridised_positions(LAM, coupled.ω_range[index])
+        assert coupled.noise_vectors_to_cross_spectrum(q[0], q[-1]) == pytest.approx(expected[index], rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize('method', [LAM, NUMERICAL_H, ANALYTIC_INSIDE], ids=lambda method: method.name)
+def test_position_spectra_in_square_metres(method):
+    """zpf_scaled=False multiplies S_AB by √(ħ/2mΩ) of A and of B, for two beads of different mass"""
+    beads = [Bead(r=50*nm), Bead(r=80*nm)]
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1, beads=beads, φn_dict={2: 0.4}, gas_kwargs=dict(P=0.1*mbar),
+        ω_range=np.array([140, 160]) * kHz, dropped_axis_warning=False,
+    )
+    zpf = {label: np.sqrt(ħ / (2 * bead.m * mtrap.dimensions[label].Ω)) for label, bead in zip(('x1', 'x2'), beads)}
+    for A, B in itertools.product(zpf, repeat=2):
+        np.testing.assert_allclose(
+            mtrap.position_cross_spectrum(A, B, method, zpf_scaled=False),
+            zpf[A] * zpf[B] * mtrap.position_cross_spectrum(A, B, method), rtol=1e-12, atol=0,
+        )
+    for A in zpf:
+        np.testing.assert_allclose(
+            mtrap.position_power_spectrum(A, method, zpf_scaled=False),
+            zpf[A]**2 * mtrap.position_power_spectrum(A, method), rtol=1e-12, atol=0,
+        )
+
+
+def test_chunks_of_the_frequency_grid_change_nothing(monkeypatch):
+    """The LAM solves a large system for some of the frequencies at a time: here 7 of 28"""
+    whole, chunked = (coupled_system('unequal tweezer phases') for _ in range(2))
+    functions = [
+        'T_matrix_batch', 'c_noise_vector_batch', 'linear_amplifier_light_noise_vectors_batch',
+        'linear_amplifier_hybridised_positions_batch',
+    ]
+    expected = {name: np.asarray(getattr(whole, name)(whole.ω_range)) for name in functions}
+    expected_spectra = whole.quantum_operator_spectral_density_array
+    monkeypatch.setattr(MultiTrap, '_lam_chunk_size', lambda self, *args, **kwargs: 7)
+    for name in functions:
+        result = np.asarray(getattr(chunked, name)(chunked.ω_range))
+        np.testing.assert_allclose(result, expected[name], rtol=1e-13, atol=0, err_msg=name)
+    np.testing.assert_allclose(chunked.quantum_operator_spectral_density_array, expected_spectra, rtol=1e-12, atol=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -277,7 +348,7 @@ def test_tnt_noise_vector_functions_raise_a_clear_error(tnt_mtrap, call):
 def test_tnt_all_position_power_spectra_matches_lam(tnt_mtrap):
     tnt = tnt_mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL)[0]
     lam = tnt_mtrap.all_position_power_spectra(LAM)[0]
-    np.testing.assert_allclose(tnt, lam, rtol=1e-10)
+    np.testing.assert_allclose(tnt, lam, rtol=1e-12, atol=0)
 
 
 def test_subscripts_start_with_the_single_letters_and_stay_unique():
@@ -315,7 +386,7 @@ def test_thirty_dimension_system_builds_and_methods_agree(num_traps, axes):
     assert np.linalg.eigvals(mtrap.drift_matrix).real.max() < 0
     lam = mtrap.all_position_power_spectra(LAM)[0]
     numerical = mtrap.all_position_power_spectra(NUMERICAL_H)[0]
-    np.testing.assert_allclose(numerical, lam, rtol=1e-11, atol=0)
+    np.testing.assert_allclose(numerical, lam, rtol=1e-12, atol=0)
     np.testing.assert_allclose(
         mtrap.heterodyne_spectrum(NUMERICAL_H),
         mtrap.heterodyne_spectrum(LAM),
