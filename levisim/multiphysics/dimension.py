@@ -29,8 +29,9 @@ __all__ = [
 ]
 
 
-# (cos, sin) of the coupling phases Φjn_CS = 0 (x, y) and ±π/2 (z), keyed by the multiple of π/2
-EXACT_COS_SIN_OF_QUARTER_TURNS = {0: (1.0, 0.0), 1: (0.0, 1.0), -1: (0.0, -1.0)}
+# (cos, sin) of 0, 1, 2 and 3 quarter turns. The coupling phase Φjn_CS is 0 (x, y), π/2 (z), or for a
+# libration that of the tweezer's polarisation, which is 0 or ±π if it is linear
+EXACT_COS_SIN_OF_QUARTER_TURNS = ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))
 
 
 class Dimension:
@@ -213,13 +214,14 @@ class Dimension:
         # `tweezer_phase_sign_convention` (±1) applies ONLY to the tweezer phase φ (selecting
         # G = g·exp(i·(Φjn_CS + sign·φ))), NOT to the fixed coherent-scattering quadrature phase
         # Φjn_CS (0 for x, y; +π/2 for z).
-        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling)
-        self.coupling_phase_offset = 0.0
-        if not self.φ and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
-            # NOTE: exact cos and sin of Φjn_CS = 0 or ±π/2, since np.cos(π/2) = 6.1e-17 would leave a
+        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling),
+        # or toy_params['coupling_phase_offset_dict']
+        self.coupling_phase_offset = params.get('coupling_phase_offset', 0.0)
+        if not self.φ and not self.coupling_phase_offset and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
+            # NOTE: exact cos and sin of a multiple of π/2, since np.cos(π/2) = 6.1e-17 would leave a
             # spurious amplitude-quadrature coupling of z (these are the values sympy gave, which was
             # used here before; it took about a second to import)
-            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2))]
+            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2)) % 4]
             self.G = self.g * (cos_Φ + 1j * sin_Φ)
         else:
             self.G = self.g * np.exp(1j * self.φ_coupling)
@@ -287,29 +289,56 @@ class Dimension:
         # which is the g of that reference. No factor or sign is missing: checked against the exact
         # optical damping -2·Re(λ) - Γ of the 1×1 drift-matrix eigenvalue λ, the ratio is 1.00007,
         # 1.0012 and 1.006 for g = -5, -20 and -40 kHz (κ = 2π·390 kHz); the residual is the
-        # strong-coupling correction O(|G|²/κ²). Two limits of the derived quantities below: they
-        # ignore the backaction floor n_min = A₊/(A₋ - A₊) (so the cooled phonon number is an
-        # underestimate near the ground state), and they are per dimension, with no hybridisation.
+        # strong-coupling correction O(|G|²/κ²). It is per dimension, with no hybridisation, and so are
+        # the quantities derived from it below and in `noise_phonons_with_cooling`.
         Δ, κ = self.multitrap.cavity.Δ_eff, self.multitrap.cavity.κ
         Cp = 1 / ((Δ + self.Ω)**2 + (κ/2)**2)
         Cm = 1 / ((Δ - self.Ω)**2 + (κ/2)**2)
         self.cooling_rate = κ * np.abs(self.G)**2 * (Cp - Cm)
+        # A₊, the phonons per second that Stokes scattering into the cavity adds
+        self.backaction_heating_rate = κ * np.abs(self.G)**2 * Cm
         total_damping = self.Γ + self.cooling_rate
         if total_damping > 0:
             self.cooling_factor = self.Γ / total_damping
-            self.noise_phonons_with_cooling = self.noise_phonons_exact * self.cooling_factor
-            self.T_with_cooling = ħΩ * self.noise_phonons_with_cooling / kB
         elif self.Γ == 0 and self.cooling_rate == 0:
             self.cooling_factor = 1.0
-            self.noise_phonons_with_cooling = self.noise_phonons_exact
-            self.T_with_cooling = self.T
         else:
             # Blue-detuned anti-damping (Γ + Γ_opt <= 0): unstable, no cooled steady state
             self.cooling_factor = np.inf
-            self.noise_phonons_with_cooling = np.inf
-            self.T_with_cooling = np.inf
 
         self.zpf = np.sqrt(ħ/2 / (self.m * self.Ω))
+
+    @property
+    def noise_phonons_with_cooling(self):
+        """
+        Steady-state occupation of this motion, cooled by the cavity ::
+
+            n = (Γ·n_bath + A₊)/(Γ + Γ_opt)
+
+        where Γ·n_bath is the heating of the gas, the photon recoil and `toy_params['Γ_heating_dict']`,
+        and A₊ that of the scattered light. For a motion alone in the cavity at weak coupling
+        (|G| ≪ κ); `levisim.multiphysics.covariance.steady_state_covariance` has neither limit.
+        Infinite if the light amplifies the motion.
+        [phonons]
+        """
+        # the occupation behind every noise spectrum: 〈b_in†(ω)·b_in(-ω)〉
+        n_bath = self.multitrap.quantum_factor_per_noise_operator[self.noise_index + 1]
+        if np.isinf(self.cooling_factor):
+            return np.inf
+        if self.Γ + self.cooling_rate == 0:
+            return n_bath
+        return (self.Γ * n_bath + self.backaction_heating_rate) / (self.Γ + self.cooling_rate)
+
+    @property
+    def T_with_cooling(self):
+        """
+        Temperature of a motion with the occupation `noise_phonons_with_cooling`, ħΩ/(kB·ln(1 + 1/n))
+        [K]
+        """
+        n = self.noise_phonons_with_cooling
+        if n == 0 or np.isinf(n):
+            return float(n)
+        return ħ * self.Ω / (kB * np.log1p(1 / n))
 
     def __repr__(self):
         return f'Dimension({self.label})'
@@ -328,6 +357,7 @@ class Dimension:
         """
         Φ_str = '' if not self.Φ else f'\n    (Φ{self.trap_index}/2π) = (x0/λ) = {self.Φ / (2*π):.5f}'
         zpf_unit = 'rad' if self.is_libration else 'm'
+        recoil = 'with' if self.multitrap.photon_recoil else 'without'
         return (
             f'Dimension('
             f'\n    jn = label = {self.label}'
@@ -348,7 +378,7 @@ class Dimension:
             f'\n'
             f'\n    cooling_rate = {self.cooling_rate / Hz:.5e} Hz'
             f'\n    cooling_factor = {self.cooling_factor:.5e}'
-            f'\n    cooled n{self.label} = {self.noise_phonons_with_cooling:.5e} phonons'
+            f'\n    cooled n{self.label} = {self.noise_phonons_with_cooling:.5e} phonons ({recoil} photon recoil)'
             f'\n    cooled T{self.label} = {self.T_with_cooling:.5e} K'
             f'\n'
             f'\n    g{self.label} = {self.g / kHz:.5f} kHz'

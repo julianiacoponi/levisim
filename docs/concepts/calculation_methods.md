@@ -82,28 +82,34 @@ flowchart TD
 | (2) | `HYBRID_LINEAR_AMPLIFIER_MODEL` | Positions from $\mathbf T$; optical fields rebuilt via $\chi_\text{c}(\omega), \chi_\text{c}^*(-\omega)$ | all | independent check on the optical pathway; supports `brownian_bath=True` |
 | (3) | `TNT_LINEAR_AMPLIFIER_MODEL` | Matrix product $\mathbf T \mathbf N \mathbf T^\dagger$ (Monteiro & Toroš, [PRR **2**, 023228 (2020)](https://doi.org/10.1103/PhysRevResearch.2.023228), App. A) | all position PSDs only | fastest route to every position PSD at once; raises `ValueError` for optical or single-mode spectra |
 | (4) | `NUMERICAL_HYBRIDISATION` | Eliminate cavity; invert $\mathbf D(\omega) = \mathbf I - \mathbf R(\omega)$ numerically ($\hat{\mathbf q} = \mathbf D^{-1}\hat{\mathbf q}_\text{1D}$) | all | inspecting pairwise hybridisation $R_{j_n k_m}(\omega)$; matches the Fortran reference engine |
-| (5) | `POWER_SERIES_HYBRIDISATION` | As (4), with $\mathbf D^{-1} = \operatorname{adj}\mathbf D / \det\mathbf D$ expanded in derangement cycles | all | order-by-order hybridisation analysis; requires pre-generated pickles (shipped for 1×2, 2×2, 3×2) and scales factorially in $N$ |
+| (5) | `POWER_SERIES_HYBRIDISATION` | As (4), with $\mathbf D^{-1} = \operatorname{adj}\mathbf D / \det\mathbf D$ expanded in derangement cycles | all | order-by-order hybridisation analysis; needs `load_in_power_series=True`, scales factorially in $N$, and is inaccurate where several motions share a resonance (see below) |
 | (6) | `ANALYTIC_INSIDE_CAVITY` | Closed-form elimination of the rank-2 cavity via collective modes $\hat Q_\phi, \hat Q_\phi^\dagger$; intracavity field first | all | closed-form analytic insight and fast scaling with $N$ |
 | (7) | `ANALYTIC_CAVITY_OUTPUT` | As (6), solving directly for the output field $\hat a_\text{out}, \hat a_\text{out}^\dagger$ first | all | as (6) |
 
 ## Inter-method agreement
 
-Across physical-default systems (1×3, 2×1, 2×2) and toy presets (`PHASE_DEPENDENT`, `OFF_NODE`,
-with and without unequal phases, off-node intra-particle couplings $g_{jk}$, and reciprocal or
-non-reciprocal inter-particle couplings), all applicable methods agree with LAM to machine
-precision:
+Across physical-default systems (1×3, 2×1, 2×2) and the toy presets of the shelf (2×2, 3×2, 2×3, with
+and without unequal phases, off-node intra-particle couplings $g_{jk}$, and reciprocal or
+non-reciprocal inter-particle couplings), all applicable methods agree with LAM to rounding error in
+homodyne, heterodyne and position spectra. The median relative difference is about $10^{-15}$; the
+largest is
 
-- **Typical sweeps** (e.g. 50–350 kHz physical defaults, 250–320 kHz toy presets): maximum relative
-  difference from LAM is $\lesssim 5 \times 10^{-14}$ for both homodyne and position spectra.
-- **Dense grids near sharp resonances** (e.g. `OFF_NODE` 2×3 on the 1402-point `DEFAULT_ω_range` or
-  3×2 fully coupled groups): maximum relative difference remains $< 3 \times 10^{-13}$.
+- $2 \times 10^{-14}$ for the physical defaults from 50 to 350 kHz, and
+- $3 \times 10^{-13}$ for the presets on the 1402-point `DEFAULT_ω_range` across their resonances
+  ($6 \times 10^{-13}$ for the power series).
+
+On a narrower line the rounding error is larger, up to about $\varepsilon\,|\lambda|/|\mathrm{Re}\,\lambda|$ with
+$\varepsilon = 2 \times 10^{-16}$ and $\lambda$ the eigenvalue of the line (see [Stability](stability.md)): some
+$10^{-11}$ at a quality factor of $10^5$.
 
 Caveats:
 - `TNT_LINEAR_AMPLIFIER_MODEL` computes only `all_position_power_spectra` (no input-output theory).
-- `POWER_SERIES_HYBRIDISATION` requires a pre-generated derangement pickle for the exact mode layout
-  (1×2, 2×2, and 3×2 are shipped).
+- `POWER_SERIES_HYBRIDISATION` is inaccurate at a resonance that several motions share: the terms of
+  $\det\mathbf D$ stay of order 1 and cancel. Four identical particles come out wrong by a factor of 4.6
+  at their common resonance, and well separated motions are not affected. `MultiTrap` issues a
+  `LevisimWarning` with the number of frequencies at which the relative error exceeds about $10^{-9}$.
 - `MultiTrap(brownian_bath=True)` is supported by the LAM family (1)–(3); methods (4)–(7) assume
-  the rotating-wave mechanical bath and raise `NotImplementedError`.
+  the rotating-wave mechanical bath and raise `NotImplementedError`, for spectra and noise vectors.
 
 ## Direct couplings between dimensions
 
@@ -111,7 +117,18 @@ Direct mechanical couplings $g_{jk}$ (`MultiTrapBase.mechanical_coupling_matrix`
 $[j, k]$ is the rate at which mode $k$ drives mode $j$ in $\hat H/\hbar \ni -g_{jk}\hat q_j\hat q_k$)
 arise from static cavity terms, misaligned trap axes, `MultiTrap(interactions=[...])` (see
 [Interactions](interactions.md)), or `toy_params['g_direct']`, and need not be symmetric. All seven
-methods handle arbitrary $g_{jk}$:
+methods handle arbitrary $g_{jk}$, as described below.
+
+**A non-reciprocal coupling needs noise.** For $g_{jk} \neq g_{kj}$ the forces change the commutator
+$[\hat p_j, \hat p_k]$, so whatever transmits them (the light, for optical binding) must also bring
+along quantum noise: a heating of at least $|g_{jk} - g_{kj}|$ [phonons/s] of both motions. Without it
+the model is not a quantum system: near the ground state, spectra can fall below the shot noise and
+covariances can show entanglement that is not there. `MultiTrap` adds no noise by itself. It checks
+that $\mathbf D - i(\mathbf A\mathbf J + \mathbf J\mathbf A^\top)$ has no negative eigenvalue
+(drift $\mathbf A$, diffusion $\mathbf D$, symplectic form $\mathbf J$, see
+{func}`~levisim.multiphysics.covariance.missing_quantum_noise`) and otherwise issues one
+`LevisimWarning` with the heating that is missing. Photon recoil (on by default) supplies it for
+`OpticalBinding`; toy systems take it as `toy_params['Γ_heating_dict']`.
 
 - **(1)–(3):** read $\mathbf g$ directly from the drift matrix $\mathbf A$.
 - **(4)–(5):** add $g_{j_n k_m}$ to every off-diagonal hybridisation element,

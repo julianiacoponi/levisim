@@ -152,7 +152,10 @@ logged if cavity-axis displacements conflict with standing-wave phases $\Phi_n$)
   $g_{jk} = -K_{jk} x_{\text{zpf},j} x_{\text{zpf},k} / \hbar$. Static pair forces are stored in
   `interaction_static_forces`; to linearise at the true displaced equilibrium, use
   `MultiTrap.from_nonlinear_equilibrium` (see [Static cavity shifts](static_cavity_shifts.md)).
-- Toy mode accepts `toy_params['g_direct'] = {('z1', 'z2'): (g_12, g_21)}`.
+- Toy mode accepts `toy_params['g_direct'] = {('z1', 'z2'): (g_12, g_21)}`, each pair once.
+- A non-reciprocal coupling, $g_{jk} \neq g_{kj}$, needs a heating of at least $|g_{jk} - g_{kj}|$ of
+  both motions; `MultiTrap` warns where it is missing (see
+  [Direct couplings](calculation_methods.md#direct-couplings-between-dimensions)).
 
 **Ultrastrong coupling (`brownian_bath=True`).** `MultiTrap`'s default rotating-wave mechanical bath
 damps both quadratures locally, which fails to thermalise strongly hybridised modes ($g/\Omega$ not
@@ -167,6 +170,10 @@ $$
 which equilibrates any coupled potential to the exact Gibbs state. It is supported by the LAM
 methods (1)–(3), `QuadratureSystem.from_multitrap`, and the covariance tools; hybridisation and
 analytic methods (4)–(7) raise `NotImplementedError`.
+
+This white momentum noise has no commutator, so half a quantum is missing from each bath. Below an
+occupation of about 10 `MultiTrap` therefore warns: sideband heights are wrong, and the light can fall
+below the shot noise.
 
 ## Time-domain simulation
 

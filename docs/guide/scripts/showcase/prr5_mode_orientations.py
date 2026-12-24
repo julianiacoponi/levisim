@@ -180,7 +180,7 @@ def interactive_figure(data):
                 customdata=S,
                 hovertemplate=(
                     'ω/2π = %{x:.2f} kHz<br>'
-                    'Re S<sub>xy</sub> = %{customdata:.3e} x<sub>zpf</sub>y<sub>zpf</sub>/(rad/s)'
+                    'Re S<sub>xy</sub> = %{customdata:.3e} x<sub>zpf</sub>y<sub>zpf</sub>/Hz'
                     '<extra>%{fullData.name}</extra>'
                 ),
                 visible=True if k in (0, n // 2, n - 1) else 'legendonly',

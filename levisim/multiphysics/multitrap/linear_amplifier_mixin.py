@@ -75,7 +75,7 @@ class LinearAmplifierMixin:
         the matrices and drops every cached result computed from the old ones.
         """
         self._clear_cached_properties()
-        for name in ('_analytic_kernel_cache', '_quantum_factors_arr'):
+        for name in ('_analytic_kernel_cache', '_quantum_factors_arr', '_warned_of_missing_noise'):
             self.__dict__.pop(name, None)
         self.identity_matrix = np.eye(self.num_operators)
         self.drift_matrix = np.zeros((self.num_operators, self.num_operators), dtype=np.complex128)
@@ -194,6 +194,9 @@ class LinearAmplifierMixin:
         if getattr(self, 'brownian_bath', False):
             B = self.noise_input_matrix
             self.noise_matrix = B @ np.diag(np.asarray(self.quantum_factor_per_noise_operator, dtype=float)) @ B.conj().T
+
+        # to notice an edit of them after this point (_warn_if_edited)
+        self._built_from = self._state_of_inputs()
 
         self._check_linear_stability()
 

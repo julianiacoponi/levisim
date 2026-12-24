@@ -4,15 +4,21 @@ toy info strings for custom couplings, the per-frequency hybridisation-function 
 array of all position cross spectra, the per-resonance failed-point allowance, and Cavity's
 derived properties following their inputs.
 """
+import re
+from copy import deepcopy
+
 import numpy as np
 import pytest
 
 import matplotlib.pyplot as plt
 
 from levisim.core.constants import π, c, ħ, ε0
-from levisim.core.units import kHz
+from levisim.core.units import kHz, mbar, nm, μm
+from levisim.core.warnings import LevisimWarning
+from levisim.physics import Bead, Ellipsoid, Tweezer
 from levisim.physics.cavity import Cavity
-from levisim.multiphysics.multitrap import ΩModel
+from levisim.physics.interactions import Casimir, Coulomb, OpticalBinding
+from levisim.multiphysics.multitrap import MultiTrap, ΩModel
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.utils import shelf
 from _array_compare import (
@@ -95,6 +101,30 @@ def test_z_multiplier_described_once(make_mtrap):
     assert mtrap.Ωjn_dict['z2'] == mtrap.Ωjn_dict['x2'] / 10
 
 
+@pytest.mark.parametrize('toy_params, message', [
+    ({'n_bath_dict': {'x_1': 5}}, "'n_bath_dict'] names ['x_1'], but the dimensions are ['x1', 'x2', 'x3']"),
+    ({'Γ_heating_dict': {'X1': 5}}, "'Γ_heating_dict'] names ['X1']"),
+    ({'Γjn_dict': {'x1': 1, 'x2': 1, 'x3': 1, 'y1': 1}}, "'Γjn_dict'] names ['y1']"),
+    ({'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': 1, 'x2': 1, 'x3': 1, 'x4': 1}}, "'toy_Ωjn_dict'] names ['x4']"),
+    ({'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': 1, 'x2': 0, 'x3': -1}}, 'zero or below for x2, x3'),
+    ({'Ω_first': 10*kHz}, "change ['Ω_first', 'Ω_intrapair_gap', 'Ω_interpair_gap']"),
+    ({'g_direct': {('x1', 'x2'): 2*kHz, ('x2', 'x1'): -2*kHz}}, "('x1', 'x2') in both orders"),
+    ({'φn_dict': {2: 0.5}}, 'no phase for the traps [1, 3]'),
+    ({'m': [1e-18, 2e-18]}, 'a list of 3 (one per bead)'),
+    ({'m': [1e-18, 2e-18, 3e-18]}, "give the damping rates as 'toy_Γ' or 'Γjn_dict'"),
+])
+def test_toy_params_that_would_be_misread_are_refused(toy_params, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        MultiTrap(num_traps=3, Cartesian_axes_per_trap=1, toy_params=toy_params, ω_range=OMEGA_RANGE)
+
+
+def test_tweezer_phases_belong_to_their_traps_in_any_order_of_the_keys():
+    phases = {1: 0.0, 3: 0.2, 2: 0.9}
+    mtrap = MultiTrap(num_traps=3, Cartesian_axes_per_trap=1, toy_params={'φn_dict': phases}, ω_range=OMEGA_RANGE)
+    assert list(mtrap.φns) == [0.0, 0.9, 0.2]
+    assert mtrap.δφnm_dict == {'δφ1,2': 0.9, 'δφ1,3': 0.2, 'δφ2,3': 0.7}
+
+
 # --------------------------------------------------------------------------------------------------
 # info strings, ω ranges, spectra bookkeeping
 # --------------------------------------------------------------------------------------------------
@@ -147,7 +177,7 @@ def test_multitrap_is_immutable_after_construction_except_ω_range(make_mtrap):
     drift = mtrap.drift_matrix.copy()
     with pytest.raises(AttributeError, match='immutable after construction'):
         mtrap.cavity.Δ *= 2
-    for name, value in (('cavity', Cavity()), ('traps', list(mtrap.traps)), ('photon_recoil', False)):
+    for name, value in (('cavity', Cavity()), ('traps', list(mtrap.traps)), ('photon_recoil', False), ('brownian_bath', True)):
         with pytest.raises(AttributeError, match='immutable after construction'):
             setattr(mtrap, name, value)
     np.testing.assert_array_equal(mtrap.drift_matrix, drift)
@@ -158,6 +188,63 @@ def test_multitrap_is_immutable_after_construction_except_ω_range(make_mtrap):
     cavity = Cavity()
     cavity.Δ = -300 * kHz
     assert cavity.Δ == -300 * kHz
+
+
+@pytest.mark.parametrize('build, message', [
+    (lambda: MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=0.8)]), 'the axes z1 are left out'),
+    (lambda: MultiTrap(num_traps=1, toy_params=dict(shelf.PHASE_DEPENDENT_toy_params, typo=1)), 'typo'),
+    (lambda: MultiTrap(num_traps=2, tweezers=[Tweezer(), Tweezer(λ=1550*nm)]), 'different wavelengths'),
+    (lambda: MultiTrap.from_nonlinear_equilibrium(num_traps=1, gas_kwargs=dict(T=1e-6), brownian_bath=True), 'brownian_bath'),
+])
+def test_warnings_of_the_construction_point_at_the_line_of_the_user(build, message):
+    with pytest.warns(LevisimWarning, match=message) as caught:
+        build()
+    assert {warning.filename for warning in caught} == {__file__}
+
+
+def charged_pair(beads=None, **kwargs):
+    """The x motions of two charged particles, 5 μm apart across the cavity axis"""
+    return MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1, beads=beads or [Bead(charge=80), Bead(charge=80)], ω_range=OMEGA_RANGE,
+        trap_positions=[(0, 0, 0), (3.5*μm, -3.5*μm, 0)], dropped_axis_warning=False, **kwargs,
+    )
+
+
+@pytest.mark.parametrize('edit, changed', [
+    (lambda mtrap: setattr(mtrap, 'interactions', [Coulomb()]), 'interactions'),
+    (lambda mtrap: setattr(mtrap.traps[0].tweezer, 'Power', 0.3), 'traps[0].fields (tweezer included)'),
+    (lambda mtrap: setattr(mtrap.traps[0].gas, 'P', 5*mbar), 'gas'),
+    (lambda mtrap: setattr(mtrap.traps[1].bead, 'Φ', 0.7), 'traps[1].bead'),
+    (lambda mtrap: setattr(mtrap.traps[1], 'position', np.zeros(3)), 'traps[1]'),
+    (lambda mtrap: mtrap.traps.append(mtrap.traps[0]), 'traps[2].bead, traps[2].fields (tweezer included), traps[2].gas, traps[2]'),
+    (lambda mtrap: setattr(mtrap.dimensions['x2'], 'Ω', 130*kHz), "dimensions['x2']"),
+    (lambda mtrap: setattr(mtrap, 'mechanical_coupling_matrix', np.zeros((2, 2))), 'mechanical_coupling_matrix'),
+])
+def test_an_edit_after_the_matrices_are_built_is_reported(edit, changed, levisim_warnings):
+    """The drift matrix is built once: a later edit of its inputs is missing from the spectra, which say so"""
+    mtrap = charged_pair(interactions=[OpticalBinding()])
+    before = mtrap.homodyne_spectrum(LAM)
+    assert not levisim_warnings
+    edit(mtrap)
+    np.testing.assert_array_equal(mtrap.homodyne_spectrum(LAM), before)
+    [message] = levisim_warnings
+    assert f'was built before the change of {changed}, so its drift and noise matrices' in message
+
+
+def test_no_edit_is_reported_in_ordinary_use(levisim_warnings):
+    """A second, different system with the same particles and interactions, a copy, and new detection settings"""
+    beads, interactions = [Bead(charge=80), Bead(charge=80)], [OpticalBinding(), Coulomb(), Casimir()]
+    first = charged_pair(beads, interactions=interactions)
+    second = charged_pair(
+        beads, interactions=interactions, φn_dict={2: 1.0}, gas_kwargs=dict(T=4.0), tweezer_phase_sign_convention=-1,
+    )
+    second.cavity.θhom, second.ω_range = 0.3, OMEGA_RANGE[:5]
+    for mtrap in (first, second, deepcopy(first)):
+        mtrap.homodyne_spectrum(LAM)
+        mtrap.mechanical_coupling_matrix = 2 * mtrap.mechanical_coupling_matrix
+        mtrap.setup_linear_amplifier_model_matrices()
+        mtrap.homodyne_spectrum(LAM)
+    assert not [message for message in levisim_warnings if 'was built before' in message]
 
 
 def test_rebuilding_the_matrices_drops_the_cached_results(make_mtrap):
@@ -198,25 +285,18 @@ def test_position_cross_spectra_array(make_mtrap):
     assert np.allclose(Sqq, np.conjugate(np.swapaxes(Sqq, 1, 2)), rtol=1e-12, atol=0)
     csd = mtrap.position_cross_spectrum('x1', 'y2', LAM)
     jj, kk = mtrap.label_to_index['x1'], mtrap.label_to_index['y2']
-    assert np.allclose(Sqq[:, jj, kk], csd, rtol=1e-9, atol=0)
+    assert np.allclose(Sqq[:, jj, kk], csd, rtol=1e-12, atol=0)
 
 
-def test_failed_points_per_resonance_allowance(make_mtrap):
-    """Off by default; with k given, k·num_dimensions failed points per spectrum are allowed"""
-    mtrap = make_mtrap('1×2', ω_range=OMEGA_RANGE, toy_params=shelf.OFF_NODE_toy_params_pairs)
-    rng = np.random.default_rng(7)
-    A = 1 + rng.random((len(OMEGA_RANGE), 2))
-    B = A.copy()
-    # 3 failed points per PSD, 6 in total, i.e. 7.5% of the 80 points
-    B[[3, 10, 20], 0] *= 2
-    B[[4, 11, 21], 1] *= 2
-    arrays = {'A': A, 'B': B}
-    with pytest.raises(RelativeDifferenceTooHigh):
-        assert_arrays_agree_within_threshold(mtrap, arrays, difficulty_level='very hard')
-    with pytest.raises(RelativeDifferenceTooHigh):
-        assert_arrays_agree_within_threshold(mtrap, arrays, difficulty_level='very hard', allowed_failed_points_per_resonance=1)
-    # 2 per resonance × 2 dimensions × 2 PSDs = 8 >= 6
-    assert_arrays_agree_within_threshold(mtrap, arrays, difficulty_level='very hard', allowed_failed_points_per_resonance=2)
+@pytest.mark.parametrize('factor', [1 + 3e-12, 2, 0, np.nan])
+def test_one_deviating_point_is_refused(factor):
+    """The comparison of the calculation methods holds at every point, not in the mean or at most of the points"""
+    A = 1 + np.random.default_rng(7).random((1000, 2))
+    B = A * (1 + 5e-13)
+    assert_arrays_agree_within_threshold({'A': A, 'B': B})
+    B[3, 0] *= factor
+    with pytest.raises(RelativeDifferenceTooHigh, match='at 1 of 2000 points'):
+        assert_arrays_agree_within_threshold({'A': A, 'B': B})
     plt.close('all')
 
 
@@ -272,17 +352,17 @@ def test_dimension_H_dag_2_matches_K_2(make_mtrap):
     mtrap = make_mtrap('2×1', ω_range=OMEGA_RANGE, toy_params=shelf.PHASE_DEPENDENT_toy_params)
     dim = mtrap.dimensions['x1']
     ω = 300 * kHz
-    assert np.isclose(dim.N_2('H_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
-    assert np.isclose(dim.N_2('U_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=1e-15)
+    assert np.isclose(dim.N_2('H_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=0)
+    assert np.isclose(dim.N_2('U_dag', ω), dim.N_2('K', ω), rtol=1e-12, atol=0)
 
 
 def test_invalid_thresholds_and_filter():
     """invalid difficulty_level and filter_type raise ValueError"""
-    from _array_compare import thresholds_for_difficulty_level
+    from _array_compare import threshold_for_difficulty_level
     from levisim.core.utils import apply_filter
 
     with pytest.raises(ValueError, match='Unknown difficulty_level'):
-        thresholds_for_difficulty_level('impossible')
+        threshold_for_difficulty_level('impossible')
 
     with pytest.raises(ValueError, match='Unknown filter_type'):
         apply_filter(np.zeros(100), 500e3, 100e3, 'chebyshev', 10e3, plot=False)
@@ -385,3 +465,16 @@ def test_compare_Rjk_calculations_includes_coupling_phase_offset():
             if a != b:
                 val = mt.hybridisation_function_value(a, b, 100 * kHz)
                 assert np.isfinite(val)
+
+
+def test_compare_Rjk_calculations_with_a_libration():
+    """The other forms of Rjk are written out for x, y and z: pairs with a libration are not compared"""
+    ellipsoid = Ellipsoid(a=50*nm, b=80*nm, c=65*nm, Φ=0.25*π)
+    compared, plain = (
+        MultiTrap(
+            num_traps=1, Cartesian_axes_per_trap=('x', 'y', 'α'), beads=[ellipsoid], ω_range=[100*kHz],
+            dropped_axis_warning=False, compare_Rjk_calculations=compare,
+        ).homodyne_spectrum(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION)
+        for compare in (True, False)
+    )
+    np.testing.assert_allclose(compared, plain, rtol=1e-12, atol=0)
