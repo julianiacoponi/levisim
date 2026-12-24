@@ -652,7 +652,8 @@ class FreeSpaceSimulation(StochasticSimulation):
             j = x, y, z
 
         Ωj may be passed to account for how the simulated frequencies are shifted from the first
-        order (harmonic) approximations; by default the Trap's harmonic Ωj is used.
+        order (harmonic) approximations; by default the Trap's harmonic Ωj is used, and along an axis with
+        the rf field of a `PaulTrap` the exact variance of the driven motion (`Trap.equipartition_factor`).
         NOTE: includes the detection floor's variance if one was added to the trace.
         [K]
         """

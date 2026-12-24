@@ -94,6 +94,12 @@ limits. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and h
 (including electrode noise) for runs of at least $2^{14}$ steps (see
 [Performance & Fortran backend](performance_and_fortran.md)).
 
+**Temperature:** the thermal variance along an rf axis, averaged over the rf period, is larger than
+$k_\mathrm{B}T/(m_n\Omega_j^2)$: with the pseudopotential frequency a particle at 300 K would read 308,
+319, 337 and 423 K at $\lvert q\rvert$ = 0.2, 0.3, 0.4 and 0.6 ($a = 0$, weak damping).
+`Trap.equipartition_factor` and `FreeSpaceSimulation.temperature_via_variance` therefore use the
+stationary variance of the full rf equation with drag, with the stiffness of the other elements in $a_j$.
+
 ```python
 from levisim import PaulTrap, Trap, Tweezer, Bead
 from levisim.core.units import kHz, mm
@@ -172,4 +178,10 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
   trap the rf part of $\Omega_j^2$ is $1/(1 - a_j)$ times that of the pseudopotential: the lowest order is
   too low where the other elements hold the particle below $\Omega_\mathrm{rf}/2$ ($a_j < 1$), too high
   above (by 0.3 % along $x$ in the hybrid trap of this page).
+- The zero-point length $\sqrt{\hbar/(2m_n\Omega_j)}$, and with it the couplings of `MultiTrap`, and the
+  heating rates $S_{FF}/(2m_n\hbar\Omega_j)$ are those of a harmonic oscillator at $\Omega_j$, also with
+  exact frequencies. The driven motion of an axis held by the rf field has a larger zero-point variance
+  (its part at $\Omega_j$) and heating rate: 1.037 and 1.050 times these at $\lvert q\rvert = 0.3$, 1.066
+  and 1.089 times at $(a, q) = (-0.033, 0.4)$, 1.20 and 1.29 times at $\lvert q\rvert = 0.6$. A coupling
+  $\propto \sqrt{\hbar/(2m_n\Omega_j)}$ is 1.8 % too small at $\lvert q\rvert = 0.3$.
 - Electrode noise is additive white noise; rf amplitude (parametric) noise is not modelled.

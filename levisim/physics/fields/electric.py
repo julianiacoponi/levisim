@@ -256,6 +256,36 @@ def _rf_response_ratio(a, q):
     return ratio
 
 
+def _held_against_rf(a, q, b):
+    """
+    Whether the motion along an axis with drag, y'' + 2b y' + (a + 2q cos 2τ) y = 0, b = Γ/Ω_rf, stays
+    bounded: y is exp(-bτ) times a solution of Mathieu's equation for a - b²
+    """
+    if a >= 0 and abs(q) < b**2:                 # always; the two factors below would overflow for large b
+        return True
+    return bool(mathieu_floquet_multiplier(a - b**2, q) * np.exp(-np.pi * b) <= 1)
+
+
+def _mathieu_thermal_variance(a, q, b):
+    """
+    Variance ⟨r²⟩ of the thermal motion along an axis with an rf field, averaged over the rf period, in units
+    of 4 kB·T/(m Ω_rf²)
+
+    With τ = Ω_rf t/2, k = a + 2q cos 2τ and b = Γ/Ω_rf, the moments ⟨r²⟩ = s, ⟨r r'⟩ and ⟨r'²⟩ of
+    r'' + 2b r' + k r = white noise combine to one equation, whose periodic solution s = Σ s_n exp(2inτ)
+    has the average s_0 (1/a without rf field) ::
+
+        s'''/2 + 3b s'' + (2k + 4b²) s' + (k' + 4b k) s = 4b
+    """
+    b = max(b, 1e-6)                             # the limit of weak damping
+    N = 10 + int(np.sqrt(abs(a) + abs(q)))
+    n = np.arange(-N, N + 1)
+    diagonal = -4j * n**3 - 12 * b * n**2 + 4j * (a + 2 * b**2) * n + 4 * b * a
+    beside = q * (2j * (n[1:] + n[:-1]) + 4 * b)
+    s = np.linalg.solve(np.diag(diagonal) + np.diag(beside, 1) + np.diag(beside, -1), 4 * b * (n == 0))
+    return float(s[N].real)
+
+
 def _geometry(values, name):
     values = np.array(values, dtype=float)
     if values.shape != (3,):

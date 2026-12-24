@@ -21,7 +21,7 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 from scipy.special import mathieu_a, mathieu_b
 
-from levisim.core.constants import g, ħ
+from levisim.core.constants import g, kB, ħ
 from levisim.core.units import Hz, kHz, mbar, mm, nm
 from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
@@ -609,6 +609,60 @@ def test_electrode_noise_raises_the_simulated_temperature():
     off = ring(0.3, voltage_noise_psd=S_V, noise_distances=1*mm, noise_in_simulation=False)
     assert FreeSpaceSimulation(trap=Trap(fields=[off], particle=PARTICLE, gas=gas), num_samples=10, Δt=Δt).noise_matrix().shape == (6, 4)
     assert trap.field_noise_psd[0, 0] == pytest.approx(probe.Sth, rel=1e-12, abs=0)
+
+
+def stationary_variance(a, q, b):
+    """
+    ⟨r²⟩ of r'' + 2b r' + (a + 2q cos 2τ) r = noise, averaged over the rf period, for kB·T/m = 1: from the period
+    map of the moments ⟨r²⟩, ⟨r r'⟩, ⟨r'²⟩ and of the integral of ⟨r²⟩
+    """
+    def rates(τ, moments):
+        k = a + 2*q*np.cos(2*τ)
+        rr, rv, vv, _ = moments.reshape(4, 4)
+        return np.concatenate([2*rv, vv - k*rr - 2*b*rv, -2*k*rv - 4*b*vv + [0, 0, 0, 4*b], rr])
+    # three unit vectors without noise, and with noise from rest
+    from_rest = np.diag([1.0, 1.0, 1.0, 0.0])
+    period = solve_ivp(rates, (0, np.pi), from_rest.ravel(), 'DOP853', rtol=1e-11, atol=1e-13).y[:, -1].reshape(4, 4)
+    start = np.linalg.solve(np.eye(3) - period[:3, :3], period[:3, 3])
+    return (period[3, :3] @ start + period[3, 3]) / np.pi
+
+
+@pytest.mark.parametrize('q, a_harmonic, pressure, T_pseudopotential', [
+    (0.3, 0.0, 1e-2*mbar, 318.7),       # and 422.8 K along z
+    (0.4, 0.07, 1*mbar, None),
+    (0.5, 2.5, 1e-2*mbar, None),        # the particle oscillates faster than the rf field
+    (0.6, 0.0, 8*mbar, None),           # q_z = -1.2, held by the drag
+])
+def test_equipartition_factor_of_the_driven_motion(q, a_harmonic, pressure, T_pseudopotential):
+    well = HarmonicPotential(a_harmonic * PARTICLE.m * Ω_RF**2 / 4)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        trap = Trap(fields=[ring(q), well], particle=PARTICLE, gas=Gas(P=pressure))
+    for axis, q_axis in (('x', q), ('z', -2*q)):
+        b = getattr(trap, f'Γ{axis}') / Ω_RF
+        variance = 4*kB*300 / (PARTICLE.m * Ω_RF**2) * stationary_variance(a_harmonic, q_axis, b)
+        assert trap.equipartition_factor[axis] * variance == pytest.approx(300, rel=1e-7, abs=0)
+        if T_pseudopotential and axis == 'x':
+            assert PARTICLE.m * trap.Ωx**2 / kB * variance == pytest.approx(T_pseudopotential, rel=2e-4, abs=0)
+
+
+def test_simulated_variance_in_a_paul_trap_gives_the_temperature_of_the_gas():
+    linear = PaulTrap.linear(voltage_for_q(0.6), Ω_RF, r0=1*mm, U_endcap=1, z0=5*mm)
+    trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=1*mbar), β=0.0)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=1/(40*F_RF), seed=4)
+    T = np.mean([sim.temperature_via_variance(axis) for axis in 'xy'])
+    assert T == pytest.approx(300, rel=0.1)          # standard error 3 %; the pseudopotential formula gives 423 K
+    # a frequency of one's own, and the axis without rf field: T = m Ω² ⟨r²⟩/kB
+    assert sim.temperature_via_variance('x', 1e4) == pytest.approx(PARTICLE.m * 1e8 / kB * np.var(sim.x.values), rel=1e-12, abs=0)
+    assert trap.equipartition_factor['z'] == PARTICLE.m * trap.Ωz**2 / kB
+    measured = Trap(fields=[linear], particle=PARTICLE, override_Ω_dict={'x': 2*np.pi*4e3})
+    assert measured.equipartition_factor['x'] == PARTICLE.m * measured.Ωx**2 / kB
+
+
+@pytest.mark.filterwarnings('ignore:Trap. the rf field')
+def test_a_particle_that_is_not_held_has_no_temperature():
+    factor = Trap(fields=[ring(0.6)], particle=PARTICLE, gas=UHV).equipartition_factor
+    assert np.isnan(factor['z']) and factor['x'] > 0
 
 
 def test_time_step_must_resolve_the_rf():
