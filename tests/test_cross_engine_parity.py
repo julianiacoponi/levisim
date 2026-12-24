@@ -247,10 +247,16 @@ def test_ga_focus_gas_and_axial_ratio_parity():
     k_py = rate / (2 * np.pi) * density * bead.r
     assert focus['gas']['k_Hz_kg_per_m2_mbar'] == pytest.approx(k_py, rel=1e-12, abs=0)
 
-    # BUG-2 regression on exported axial_ratio: NA=0.60, 0.65 are stably trapped (> 1); NA=0.30, 0.40 are < 1
-    ratios = dict(zip(focus['trap']['NA'], focus['trap']['axial_ratio']))
-    assert ratios[0.3] < 0.5 and ratios[0.4] < 0.8
-    assert ratios[0.6] > 1.3 and ratios[0.65] > 1.6 and ratios[0.95] > 4.0
+    # BUG-2 regression on exported axial_ratio: the core's restoring force over its scattering force, where the former is
+    # largest on the axis
+    assert focus['trap']['NA'][0] == 0.30 and focus['trap']['NA'][-1] == 0.95
+    for NA, ratio in zip(focus['trap']['NA'], focus['trap']['axial_ratio']):
+        lens = FocussingOptics(NA=NA)
+        z = np.linspace(0.0, 1.2 * lens.λ / NA**2, 4001)
+        restoring = -np.ravel(lens.F_gradient(np.ravel(lens.I_focus(0.0, 0.0, z)), z, particle=bead))
+        peak = int(np.argmax(restoring))
+        assert 1 < peak < z.size - 1
+        assert ratio == pytest.approx(restoring[peak] / lens.F_scattering(0.0, 0.0, z[peak], particle=bead)[2], rel=1e-3, abs=0)
 
     # Verify Richards-Wolf check values at focus against FocussingOptics
     optics = FocussingOptics(NA=0.77)

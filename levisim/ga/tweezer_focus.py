@@ -128,22 +128,34 @@ def trap_depth(optics, particle=None):
     return float(-trap_energy(focus_field(optics, 0.0, 0.0, 0.0), response))
 
 
-def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
+def axial_force_ratio(optics, particle=None, reach=None, samples=4001):
     """
     The local ratio of restoring gradient force to scattering force at the point of largest axial
     restoring gradient force on the main focal lobe downstream of the focus (levisim's
     `FocussingOptics.F_scattering` at that same height). Above 1 the gradient force overcomes the
-    push of the scattered light at the gradient peak; below 1 the sphere is driven out along the beam
+    push of the scattered light at the gradient peak; below 1 the sphere is driven out along the beam.
+
+    The largest force is sought at `samples` heights from the focus to `reach` [m]. By default the
+    window follows the length of the focus: 1.5 wavelengths in the medium over sin²θ_max, about twice
+    the distance of that point, and longer if it is not inside (an underfilled lens). A given `reach`
+    that ends before it raises a ValueError.
     [1]
     """
     particle, response = _particle(optics, particle)
-    z = np.linspace(0.0, reach, samples)
-    energy = trap_energy(focus_field(optics, 0.0, 0.0, z), response)
-    restoring = np.gradient(energy, z)                              # dU/dz > 0 pulls back towards the focus
-    non_positive = np.where((z > 0.0) & (restoring <= 0.0))[0]
-    end = int(non_positive[0]) if len(non_positive) else len(z)
-    lobe = slice(1, max(2, end))                                    # the main lobe, before the first turn
-    peak = int(np.argmax(restoring[lobe])) + 1
+    window = 1.5 * 2 * np.pi / optics.k / np.sin(optics.θ_max)**2 if reach is None else float(reach)
+    while True:
+        z = np.linspace(0.0, window, samples)
+        energy = trap_energy(focus_field(optics, 0.0, 0.0, z), response)
+        restoring = np.gradient(energy, z)                          # dU/dz > 0 pulls back towards the focus
+        non_positive = np.where((z > 0.0) & (restoring <= 0.0))[0]
+        end = int(non_positive[0]) if len(non_positive) else len(z)
+        lobe = slice(1, max(2, end))                                # the main lobe, before the first turn
+        peak = int(np.argmax(restoring[lobe])) + 1
+        if peak < samples - 1:
+            break
+        if reach is not None:
+            raise ValueError(f'the restoring force still grows at reach = {window:.3g} m: give a larger reach, or none')
+        window *= 2
     push = optics.F_scattering(0.0, 0.0, z[peak], particle=particle)[2]
     return float(restoring[peak] / push)
 
