@@ -246,7 +246,12 @@ def test_casimir_is_the_zero_temperature_limit(model, thermal_part, at_λ_T):
     ('casimir_polder', 0.3*μm, 0.65, 2.5), ('casimir_polder', 1*μm, 0.47, 1.8), ('casimir_polder', 3*μm, 0.31, 1.2),
 ])
 def test_no_constant_permittivity_is_quantitative_for_silica(model, distance, optical, static):
-    """The table of docs/concepts/interactions.md, with Hough and White's two oscillators for ε(iξ) of fused silica"""
+    """
+    The table of docs/concepts/interactions.md. The ε(iξ) of fused silica is modelled by an infrared and an ultraviolet
+    oscillator: 3.81 at ξ = 0, and 2.10 between them, the ε of FUSED_SILICA in the near infrared
+    """
+    assert 1 + 1.098 == pytest.approx(FUSED_SILICA.εr(1064*nm), rel=5e-3, abs=0)
+
     def silica(ξ):
         return 1 + 1.71 / (1 + (ξ / 1.88e14)**2) + 1.098 / (1 + (ξ / 2.024e16)**2)
 
