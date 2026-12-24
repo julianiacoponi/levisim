@@ -1249,16 +1249,51 @@ class Trap:
         Dict of the librational frequencies about the lab axes, {'α': Ωα, 'β': Ωβ, 'γ': Ωγ} with
         Ωj = √(K_jj/I_jj) from `torque_stiffness_tensor` and `Ij` (zero where K_jj ≤ 0, i.e. a free
         or unstable rotation). `override_Ω_dict` entries 'α', 'β', 'γ' replace them.
+
+        These are the frequencies of the particle when its principal axes and the polarisation lie
+        along x, y, z, which makes both tensors diagonal. Otherwise the librations about the lab axes are
+        coupled and `libration_modes` gives the frequencies; a LevisimWarning says so if they differ
+        by more than 0.1 % of the largest one.
         [2π·Hz]
         """
         K = self.torque_stiffness_tensor
-        frequencies = {}
-        for i, axis in enumerate(('α', 'β', 'γ')):
-            if self.override_Ω_dict and axis in self.override_Ω_dict:
-                frequencies[axis] = float(self.override_Ω_dict[axis])
-                continue
-            frequencies[axis] = float(np.sqrt(K[i, i] / self.Ij[axis])) if K[i, i] > 0 else 0.0
-        return frequencies
+        frequencies = {
+            axis: (float(np.sqrt(K[i, i] / self.Ij[axis])) if K[i, i] > 0 else 0.0)
+            for i, axis in enumerate(('α', 'β', 'γ'))
+        }
+        measured = {axis: float(Ω) for axis, Ω in (self.override_Ω_dict or {}).items() if axis in frequencies}
+        modes, _ = self.libration_modes
+        if len(measured) < 3 and np.max(np.abs(np.sort(list(frequencies.values())) - modes)) > 1e-3 * np.max(modes):
+            warnings.warn(
+                f'{type(self).__name__}: the principal axes of the particle or the polarisation are not along x, y, z, so its'
+                ' librations about these axes are coupled: Ωθ, θ_zpf and libration_recoil_heating_rates use the diagonals of the'
+                f' torque stiffness and inertia tensors ({", ".join(f"{Ω / kHz:.4g}" for Ω in frequencies.values())} kHz) and are not'
+                f' those of the particle ({", ".join(f"{Ω / kHz:.4g}" for Ω in modes)} kHz). Use `Trap.libration_modes`, the'
+                ' frequencies and rotation axes of its normal modes', LevisimWarning, stacklevel=user_stacklevel(),
+            )
+        return {**frequencies, **measured}
+
+    @property
+    def libration_modes(self):
+        """
+        Normal modes of the librations for any orientation of the particle and of the light: their
+        frequencies Ω_m in ascending order (0 for a free or unstable rotation) and the lab-frame unit
+        vectors n_m about which the particle turns, the columns of a 3×3 array. They solve
+        K n = Ω² I n with the symmetric part of `torque_stiffness_tensor` and the lab-frame inertia
+        tensor. `override_Ω_dict` is not used.
+
+        With the moment of inertia I_m = n_m·I·n_m, a mode has the zero-point angle √(ħ/(2 I_m Ω_m)) and
+        the recoil heating rate n_m·S_τ·n_m/(2 I_m ħ Ω_m), S_τ the `torque_noise_psd`
+        [2π·Hz], [·]
+        """
+        K = self.torque_stiffness_tensor
+        # with I = L Lᵀ and u = Lᵀ n it is the ordinary eigenproblem of L⁻¹ K L⁻ᵀ
+        L_inverse = np.linalg.inv(np.linalg.cholesky(np.asarray(self.bead.lab_inertia_tensor, dtype=float)))
+        Ω_squared, u = np.linalg.eigh(L_inverse @ (0.5 * (K + K.T)) @ L_inverse.T)
+        n = L_inverse.T @ u
+        # a free rotation has Ω² = 0 up to the round-off of the largest one
+        Ω_squared = np.where(Ω_squared > 1e-12 * np.max(np.abs(Ω_squared)), Ω_squared, 0.0)
+        return np.sqrt(Ω_squared), n / np.linalg.norm(n, axis=0)
 
     @property
     def Γrot_tensor(self):
@@ -1286,6 +1321,7 @@ class Trap:
     def θ_zpf(self):
         """
         Dict of the librational zero-point fluctuations √(ħ/(2 I_j Ωj)) (inf for a free rotation)
+        about the lab axes, for a particle and a polarisation along them (see `Ωθ`)
         [rad]
         """
         return {
@@ -1297,13 +1333,14 @@ class Trap:
     def libration_recoil_heating_rates(self):
         """
         Recoil heating rates of the librations, {'α': Γ_rec,α, ...} = S_τ,jj/(2 I_j ħ Ωj) from the
-        diagonal of `torque_noise_psd` (zero for a free rotation)
+        diagonal of `torque_noise_psd` (zero for a free rotation), for a particle and a polarisation
+        along the lab axes (see `Ωθ`)
         [2π·Hz, phonons per second]
         """
         S = np.diag(self.torque_noise_psd)
         return {
-            axis: (S[i] / (2 * self.Ij[axis] * ħ * self.Ωθ[axis]) if self.Ωθ[axis] > 0 else 0.0)
-            for i, axis in enumerate(('α', 'β', 'γ'))
+            axis: (S[i] / (2 * self.Ij[axis] * ħ * Ω) if Ω > 0 else 0.0)
+            for i, (axis, Ω) in enumerate(self.Ωθ.items())
         }
 
     @property

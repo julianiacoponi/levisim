@@ -30,7 +30,13 @@ rod = Spheroid(a=70e-9, b=50e-9, orientation=body_axis_to_quaternion((0, 1, 0)))
 trap = Trap(tweezer=Tweezer(), particle=rod)
 trap.Ωθ            # {'α': ..., 'β': 0.0, 'γ': ...}, librational frequencies [2π·Hz]
 trap.torque_stiffness_tensor, trap.Γrot_j, trap.libration_recoil_heating_rates
+frequencies, axes = trap.libration_modes  # normal modes, for any orientation of particle and light
 ```
+
+`Ωθ`, `θ_zpf` and `libration_recoil_heating_rates` describe librations about $x$, $y$ and $z$ one by one,
+which is right when the principal axes of the particle and the polarisation lie along these axes. For
+any other direction (a polarisation at 45° from $y$, say) they are coupled, and a `LevisimWarning`
+points to `libration_modes`, the solutions of $\mathbf K\mathbf n = \Omega^2\mathbf I\mathbf n$.
 
 | Element | Torque $\boldsymbol\tau$ | Stiffness $K_{ij} = -\partial\tau_i / \partial\theta_j$ |
 |---|---|---|

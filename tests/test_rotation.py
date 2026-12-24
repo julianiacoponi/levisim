@@ -3,12 +3,14 @@ Rigid-body rotation: kinematics, torques, recoil torque noise, RigidBodySimulati
 librational dimensions of MultiTrap (levisim.physics.rotation, levisim.simulation.rigid_body)
 """
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy.linalg import expm
 
 from levisim.core.constants import kB, ħ, ε0, π
-from levisim.core.units import degrees, kHz, mbar, nm
+from levisim.core.units import degrees, kHz, mbar, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod as Q,
@@ -196,6 +198,73 @@ def test_libration_recoil_heating_rate():
         j = (0, 2)[i]
         assert trap.libration_recoil_heating_rates[axis] == pytest.approx(S[j] / (2 * trap.Ij[axis] * ħ * trap.Ωθ[axis]))
     assert trap.libration_recoil_heating_rates['β'] == 0.0
+
+
+def prolate_spheroid_in_linear_light(a, b, ρ, ε, E0, k):
+    """
+    Closed forms for the two confined librations of a point dipole with the polarisability of a prolate spheroid, its long
+    axis along the polarisation: frequency, moment of inertia and recoil torque noise
+    """
+    e = np.sqrt(1 - (b / a)**2)
+    L_par = (1 - e**2) / e**3 * (np.arctanh(e) - e)  # depolarisation factor along the long axis
+    V = 4 * π / 3 * a * b**2
+    β = k**3 / (6 * π * ε0)
+    α_par, α_perp = (ε0 * V * (ε - 1) / (1 + (L - 1j * β * V * ε0) * (ε - 1)) for L in (L_par, (1 - L_par) / 2))
+    K = E0**2 * (0.5 * np.real(α_par - α_perp) - β * np.imag(np.conj(α_par) * α_perp))
+    I = ρ * V * (a**2 + b**2) / 5
+    return np.sqrt(K / I), I, ħ * β / 2 * abs(α_par - α_perp)**2 * E0**2
+
+
+@pytest.mark.parametrize('ζ', [0, 30 * degrees, 135 * degrees])
+def test_librations_for_any_direction_of_the_polarisation(ζ):
+    """Turning the light and the particle together about the beam changes nothing but the axes of the librations"""
+    from levisim.physics import Material
+    a, b, ρ, ε = 90*nm, 55*nm, 2100.0, 2.3
+    polarisation = np.array([-np.sin(ζ), np.cos(ζ), 0])
+    particle = Spheroid(a=a, b=b, material=Material('glass', ρ, permittivity=ε), orientation=body_axis_to_quaternion(polarisation))
+    tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0, ζ))
+    trap = Trap(tweezer=tweezer, particle=particle, finite_size_torque=False)
+    Ω, I, S = prolate_spheroid_in_linear_light(a, b, ρ, ε, tweezer.E0, tweezer.k)
+
+    frequencies, axes = trap.libration_modes
+    np.testing.assert_allclose(frequencies, [0, Ω, Ω], rtol=1e-9)
+    assert abs(axes[:, 0] @ polarisation) == pytest.approx(1, rel=1e-12, abs=0)  # the free rotation
+    for n in axes.T[1:]:
+        assert n @ particle.lab_inertia_tensor @ n == pytest.approx(I, rel=1e-9, abs=0)
+        assert n @ trap.torque_noise_psd @ n == pytest.approx(S, rel=1e-9, abs=0)
+
+    if ζ == 0:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            for axis in ('α', 'γ'):
+                assert trap.Ωθ[axis] == pytest.approx(Ω, rel=1e-9, abs=0)
+                assert trap.θ_zpf[axis] == pytest.approx(np.sqrt(ħ / (2 * I * Ω)), rel=1e-9, abs=0)
+                assert trap.libration_recoil_heating_rates[axis] == pytest.approx(S / (2 * I * ħ * Ω), rel=1e-9, abs=0)
+        assert trap.Ωθ['β'] == trap.libration_recoil_heating_rates['β'] == 0
+        assert trap.θ_zpf['β'] == np.inf
+    else:
+        # the frequencies about x, y, z are not those of the particle: 641, 641 and 830 kHz instead of 0, 830 and 830 kHz for
+        # a 70:50 nm spheroid at 45 degrees
+        for name in ('Ωθ', 'θ_zpf', 'libration_recoil_heating_rates'):
+            with pytest.warns(LevisimWarning, match='Use `Trap.libration_modes`') as record:
+                getattr(trap, name)
+            assert [w.filename for w in record] == [__file__]
+
+
+def test_libration_frequencies_of_an_aligned_particle_need_no_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        # the spin torque of elliptical light couples the librations, which changes the frequencies by less than 1e-4
+        for ψ in (0, 0.2, π/4):
+            tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(ψ))
+            for particle in (aligned_spheroid(), Bead(), Ellipsoid(90*nm, 60*nm, 40*nm)):
+                trap = Trap(tweezer=tweezer, particle=particle)
+                frequencies, modes = np.sort(list(trap.Ωθ.values())), trap.libration_modes[0]
+                np.testing.assert_allclose(frequencies, modes, rtol=1e-4, atol=1e-4 * np.max(modes))
+        # nothing is computed when the three frequencies were measured
+        turned = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((0.6, 0.8, 0)))
+        measured = {'α': 800 * kHz, 'β': 20 * kHz, 'γ': 700 * kHz}
+        assert Trap(tweezer=Tweezer(), particle=turned, override_Ω_dict=measured).Ωθ == measured
 
 
 # --------------------------------------------------------------------------------------------------
@@ -426,11 +495,14 @@ def test_all_methods_agree_with_librations():
         assert np.all(np.isfinite(spectrum)) and np.max(spectrum) > 0
 
 
-def test_free_space_jacobian_matches_trap_libration_frequencies():
+@pytest.mark.parametrize('ζ', [0, 40 * degrees])
+def test_free_space_jacobian_matches_trap_libration_frequencies(ζ):
     """Jacobian of the rigid-body drift at the aligned equilibrium: the libration eigenfrequencies
-    are Trap.Ωθ (the linear model of MultiTrap without a cavity)"""
-    particle = aligned_spheroid()
-    trap = Trap(tweezer=Tweezer(), particle=particle)
+    are Trap.Ωθ (the linear model of MultiTrap without a cavity) for a particle along y, and those of
+    Trap.libration_modes for any direction of the polarisation (here in a round beam)"""
+    particle = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((-np.sin(ζ), np.cos(ζ), 0)))
+    waists = {} if ζ == 0 else {'wx0': 0.7*μm, 'wy0': 0.7*μm}
+    trap = Trap(tweezer=Tweezer(polarisation=Tweezer.elliptical_polarisation(0, ζ), **waists), particle=particle)
     sim = RigidBodySimulation(trap=trap, num_samples=1, Δt=1e-9, gas_damping=False)
     X0 = sim.initial_state()
     # coordinates: small rotation vector θ (lab) and the lab angular momentum
@@ -451,8 +523,11 @@ def test_free_space_jacobian_matches_trap_libration_frequencies():
         J[:, j] = (f(e) - f(-e)) / (2 * h[j])
     eigenvalues = np.linalg.eigvals(J)
     frequencies = np.sort(np.abs(eigenvalues.imag))[::2]
-    expected = np.sort([trap.Ωθ['α'], trap.Ωθ['β'], trap.Ωθ['γ']])
-    assert np.allclose(frequencies, expected, rtol=1e-6, atol=1.0)
+    # the round-off of the finite differences is an offset of the squares, which matters for the free rotation
+    squares = trap.libration_modes[0]**2
+    assert np.allclose(frequencies**2, squares, rtol=2e-6, atol=1e-11 * np.max(squares))
+    if ζ == 0:
+        assert np.allclose(frequencies, np.sort(list(trap.Ωθ.values())), rtol=1e-6, atol=1.0)
 
 
 # --------------------------------------------------------------------------------------------------
