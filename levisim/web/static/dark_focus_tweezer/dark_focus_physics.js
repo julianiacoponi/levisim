@@ -624,7 +624,7 @@ export function computeDarkFocusStateJS(rawParams = {}) {
   if (trapped) status = 'TRAPPED IN DARK FOCUS';
   else if (m >= 1.0) status = 'UNSTABLE (n_p >= n_m, ATTRACTIVE)';
   else if (gauss_weight < 0.08) status = 'TRAP LOST (PURE LG BRIGHT CORE)';
-  else if (Math.abs(phase_deg - 180.0) > 45.0) status = 'DARK CORE OPEN (PHASE DETUNED)';
+  else if (!pocket && Math.cos(theta) > -Math.SQRT1_2) status = 'DARK CORE OPEN (PHASE DETUNED)';    // more than 45° away from π
   else if (!pocket && R > w0) status = 'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)';
 
   return {

@@ -728,8 +728,9 @@ class DarkFocusTweezer(ForceElement):
             (``z = z_eq_m`` for the arrays in x, ``ρ = rho_eq_m`` for those in z), PDF,
             PSD arrays, and scalar telemetry. ``kx_N_m``, ``kz_N_m``, ``krz_N_m3`` and ``kr_N_m3`` are the
             coefficients of the expansion ``(k_x/2) ρ² + (k_z/2) z² − k_ρz ρ²z² + (k_ρ/4) ρ⁴`` about the trap;
-            None if the trap is a ring around the axis (``rho_eq_m > 0``) or there is none. If nothing is trapped
-            the corner frequencies are 0, and ``x_rms`` and ``z_rms`` are ``w0`` and ``zR``.
+            None if the trap is a ring around the axis (``rho_eq_m > 0``) or there is none. ``rho_bar_m`` is the
+            radius of the wall around the trap, ``z_bar_m`` the distance from the trap to the lower wall along the
+            beam. If nothing is trapped the corner frequencies are 0, and ``x_rms`` and ``z_rms`` are ``w0`` and ``zR``.
         """
         if num_grid % 2 == 0:
             num_grid += 1
@@ -805,7 +806,7 @@ class DarkFocusTweezer(ForceElement):
             status = 'UNSTABLE (n_p >= n_m, ATTRACTIVE)'
         elif self.gauss_weight < 0.08:
             status = 'TRAP LOST (PURE LG BRIGHT CORE)'
-        elif abs(self.θ * 180.0 / π - 180.0) > 45.0:
+        elif pocket is None and np.cos(self.θ) > -np.sqrt(0.5):          # more than 45° away from π
             status = 'DARK CORE OPEN (PHASE DETUNED)'
         elif pocket is None and self.mie_overlap and R > self.w0:
             status = 'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)'

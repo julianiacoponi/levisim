@@ -639,7 +639,7 @@ export class DarkFocusTweezerScene {
       const msg = telemetry ? telemetry.status : 'TRAP LOST';
       let advice = 'KEEP n_p BELOW n_m, θ NEAR 180° AND SOME GAUSSIAN WEIGHT';
       if (/TOO LARGE/.test(msg)) advice = 'USE A SMALLER SPHERE OR A LOWER NA';
-      else if (/WEAK/.test(msg)) advice = 'RAISE THE POWER, OR KEEP THE GAUSSIAN WEIGHT NEAR 0.5';
+      else if (/WEAK/.test(msg)) advice = 'RAISE THE POWER, OR BRING θ NEAR 180° AND THE WEIGHT NEAR 0.5';
       this.warningSign.userData.setWarning(!trapped, msg, performance.now() / 1000, advice);
     }
 

@@ -137,12 +137,30 @@ def test_dark_focus_phase_lesson_agrees_between_engines(power_mW, phase_deg, tra
     for compute in (_server, _run_js_dark_focus):
         telemetry = compute(params)['telemetry']
         assert telemetry['trapped'] is trapped
-        assert telemetry['status'] == ('TRAPPED IN DARK FOCUS' if trapped else 'DARK CORE OPEN (PHASE DETUNED)')
+        assert telemetry['status'] == ('TRAPPED IN DARK FOCUS' if trapped else 'WEAK BARRIER (< 3 kBT)')
         assert_allclose(telemetry['trap_depth_kT'], trap_depth_kT, rtol=5e-3)
         assert_allclose(telemetry['barrier_z_kT'], barrier_z_kT, rtol=5e-3)
         # the dark spot lies where the two modes cancel, at z = zR tan((θ - 180°)/2), but for the size of the sphere
         expected = telemetry['zR_um'] * np.tan(np.radians(phase_deg - 180) / 2)
         assert_allclose(telemetry['z_eq_um'], expected, rtol=0.06, atol=1e-12)
+
+
+def test_status_says_why_nothing_is_trapped():
+    """An open core, a closed one with a low wall, a sphere too large and an attracted one are told apart, in both engines"""
+    settings = {
+        'DARK CORE OPEN (PHASE DETUNED)': {'phase_deg': 0.0, 'gauss_weight': 0.80},
+        'WEAK BARRIER (< 3 kBT)': {'phase_deg': 60.0},
+        'TRAP LOST (PURE LG BRIGHT CORE)': {'gauss_weight': 0.05},
+        'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)': {'radius_nm': 700.0},
+        'UNSTABLE (n_p >= n_m, ATTRACTIVE)': {'n_medium': 1.33},
+        'TRAPPED IN DARK FOCUS': {'phase_deg': 100.0},
+    }
+    for (status, params), js in zip(settings.items(), _browser(list(settings.values())), strict=True):
+        for telemetry in (_server(params)['telemetry'], js['telemetry']):
+            assert telemetry['status'] == status
+            assert telemetry['trapped'] is (status == 'TRAPPED IN DARK FOCUS')
+            # only a closed pocket has a way out with a height
+            assert (telemetry['trap_depth_kT'] > 0) is (status in ('WEAK BARRIER (< 3 kBT)', 'TRAPPED IN DARK FOCUS'))
 
 
 def test_dark_focus_physics_properties():
@@ -346,6 +364,7 @@ console.log(JSON.stringify(JSON.parse(settings).map(([degrees, weight, stride]) 
 """
 
 
+@pytest.mark.filterwarnings('ignore:the force of DarkFocusTweezer leaves out radiation pressure')      # so does the page
 @pytest.mark.skipif(not (GA_PAGES / 'index.html').is_file(), reason='docs/ga not present (sdist/wheel run)')
 def test_geometric_algebra_page_finds_the_traps_of_the_core():
     """
