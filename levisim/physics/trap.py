@@ -174,7 +174,8 @@ class Trap:
     - Stochastic, directed force noise in the x-y plane, fdir = β·fth at angle ψ (default β = √2 for the
     tweezer shorthand, the historical value; β = 0 for a trap built with fields=[...])
     - The finite-size alignment torque of an extended particle (`finite_size_torque`, default on for
-    a non-spherical particle in an optical gradient trap, off for a sphere or non-optical traps)
+    a non-spherical particle in an optical gradient trap or a magnetic one (isotropic susceptibility),
+    off for a sphere and in other traps)
     - Kicks at specified times (step-like impulses) in the x-y plane (to be used in Simulation, or deduced from Experiment)
     - Photon recoil (turned on or off)
     - Overriding the Tweezer potential's natural frequencies
@@ -291,13 +292,21 @@ class Trap:
         # Override resonant frequencies (that ignore Tweezer properties)
         # useful to get SpectralDensityTheory curves to match Experiment or Simulation data
         self.override_Ω_dict = kwargs.get('override_Ω_dict', None)
-        # Finite-size alignment torque of an extended particle in an optical gradient trap
+        # Finite-size alignment torque of an extended particle in an intensity or B² gradient
         # (levisim.physics.rotation.finite_size_potential): on by default for a non-spherical
-        # particle when optical gradient elements (Tweezer, DarkFocusTweezer) are present, off
-        # for spheres and non-optical traps (PaulTrap, MagneticTrap, ...); finite_size_torque=False
+        # particle when optical gradient elements (Tweezer, DarkFocusTweezer) or a MagneticTrap are
+        # present, off for spheres and other traps (PaulTrap, ...); finite_size_torque=False
         # keeps the point-dipole torques alone
-        finite_size_default = (not _is_spherical(self.bead)) and bool(self._optical_gradient_elements)
+        gradient_elements = self._optical_gradient_elements + self._magnetic_gradient_elements
+        finite_size_default = (not _is_spherical(self.bead)) and bool(gradient_elements)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', finite_size_default))
+        if self.finite_size_torque and not gradient_elements:
+            warnings.warn(
+                'Trap(finite_size_torque=True) has no effect: only tweezers, and magnetic traps of a particle with an'
+                ' isotropic susceptibility, have a finite-size torque in levisim, and this trap holds'
+                f' {", ".join(element.label for element in self.fields) or "no element"}',
+                LevisimWarning, stacklevel=2,
+            )
 
         # ------------------------------------------------------------------------------------------
         # Cavity drive: the light this bead coherently scatters into a cavity (used by MultiTrap)
@@ -1158,7 +1167,7 @@ class Trap:
         [N·m]
         """
         total = np.zeros(3)
-        for element in self.fields:
+        for element in self._element_plan['elements']:
             total = total + np.asarray(element.torque(self.linearisation_point, 0.0, self.bead), dtype=float)
         if self.finite_size_torque:
             from levisim.physics.rotation import finite_size_torque
@@ -1175,25 +1184,38 @@ class Trap:
         ]
 
     @property
+    def _magnetic_gradient_elements(self):
+        """
+        The `MagneticTrap` if the particle's susceptibility χ is isotropic: the energy density
+        -(χ/2μ0)·B² of an extended body then follows B² as that in a tweezer follows the intensity. (With an
+        anisotropic χ the density also changes as the body turns: only the torque m_B × B at its centre
+        is included there.)
+        """
+        return [] if self.bead.material.is_magnetically_anisotropic else self.fields_of_type(MagneticTrap)
+
+    def _summed_stiffness(self, elements):
+        """Summed stiffness tensors of `elements` at the `linearisation_point` [N/m]"""
+        return sum(
+            (np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float) for element in elements),
+            np.zeros((3, 3)),
+        )
+
+    @property
     def finite_size_tensors(self):
         """
-        The pair of tensors that the finite-size torque uses: the optical gradient stiffness tensor
-        (m·Ωj² from `override_Ω_dict` when it gives x, y and z and an optical gradient element is
-        present, else the summed stiffness of optical gradient elements `Tweezer` and
-        `DarkFocusTweezer` at `linearisation_point`) and the particle's lab-frame mass-weighted
-        second moment ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`)
+        The pair of tensors that the finite-size torque uses: the summed stiffness of the gradient
+        elements at `linearisation_point`, i.e. of `Tweezer`, `DarkFocusTweezer` and, for a particle with an
+        isotropic susceptibility χ (to first order in χ), `MagneticTrap` (or m·Ωj² from `override_Ω_dict`
+        when it gives x, y and z), and the particle's lab-frame mass-weighted second moment
+        ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`)
         [N/m], [m²]
         """
         from levisim.physics.rotation import second_moment_tensor
-        optical_elements = self._optical_gradient_elements
-        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz') and optical_elements:
+        elements = self._optical_gradient_elements + self._magnetic_gradient_elements
+        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz') and elements:
             k = self.bead.m * np.diag([float(self.override_Ω_dict[axis])**2 for axis in 'xyz'])
         else:
-            k = sum(
-                (np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float)
-                 for element in optical_elements),
-                np.zeros((3, 3)),
-            )
+            k = self._summed_stiffness(elements)
         S_body = second_moment_tensor(self.bead.inertia_tensor) / self.bead.m
         return k, np.asarray(self.bead.lab_tensor(S_body), dtype=float)
 
@@ -1205,7 +1227,7 @@ class Trap:
         [N·m/rad]
         """
         total = np.zeros((3, 3))
-        for element in self.fields:
+        for element in self._element_plan['elements']:
             total = total + element.torque_stiffness(self.bead, None, self.linearisation_point)
         if self.finite_size_torque:
             from levisim.physics.rotation import finite_size_torque_stiffness

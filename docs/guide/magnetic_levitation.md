@@ -32,8 +32,13 @@ K_{kl} = -\frac{\partial F_k}{\partial r_l} = -\frac{V}{\mu_0}\!\left[(J^\mathsf
 $$
 
 Off-diagonal terms of $K$ enter `Trap.intra_trap_couplings` ($g_{xy}, g_{xz}, g_{yz}$ in
-`MultiTrap`). Anisotropic particles also experience the restoring torque
-$\boldsymbol{\tau} = \mathbf{m}_B \times \mathbf{B}$ (`MagneticTrap.torque`).
+`MultiTrap`). An anisotropic $\chi_\mathrm{eff}$ (a graphite disc, or the demagnetising factors of a
+rod) also gives the torque $\boldsymbol{\tau} = \mathbf{m}_B \times \mathbf{B}$ on the moment at the
+particle's centre (`MagneticTrap.torque`). A rod or disc of isotropic susceptibility samples the
+variation of $B^2$ over its volume as well. This finite-size torque is of first order in $\chi$, where
+the demagnetising one is of second order, and turns the long axis towards the weaker confinement; `Trap`
+adds it by default for a non-spherical particle (see
+[Finite-size alignment torque](../concepts/rotation.md#torques-stiffness-and-noise)).
 
 ## Field sources
 

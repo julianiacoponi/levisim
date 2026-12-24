@@ -139,7 +139,8 @@ class RigidBodySimulation(StochasticSimulation):
         angular_damping [None]: (Γx, Γy, Γz) [1/s]: a lab-frame cold-damping torque -Γj·L_lab,j
         finite_size_torque [trap.finite_size_torque]: the finite-size alignment torque of the extended
             particle in the trap's translational stiffness (`Trap.finite_size_tensors`, harmonic,
-            evaluated at the trap centre; scaled with the tweezer intensity modulation)
+            evaluated at the trap's `linearisation_point`; the part of the tweezers is scaled with their
+            intensity modulation, that of a `MagneticTrap` is not)
 
     backend ['auto']: 'numba' compiles the loop for a trap of at most one `Tweezer` plus `Feedback`
     elements, with the built-in controls but no callables; anything else runs the NumPy loop with
@@ -209,11 +210,14 @@ class RigidBodySimulation(StochasticSimulation):
         self.angular_damping = None if angular_damping is None else np.asarray(angular_damping, dtype=float).reshape(3)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', getattr(self.trap, 'finite_size_torque', False)))
         if self.finite_size_torque:
-            self._fs_k, _ = self.trap.finite_size_tensors
+            k, _ = self.trap.finite_size_tensors
+            # the part of a magnetic field does not follow the power of the tweezers
+            self._fs_k_magnetic = self.trap._summed_stiffness(self.trap._magnetic_gradient_elements)
+            self._fs_k = k - self._fs_k_magnetic
             from levisim.physics.rotation import second_moment_tensor
             self._fs_S_body = second_moment_tensor(self.particle.inertia_tensor) / self.particle.m
         else:
-            self._fs_k = np.zeros((3, 3))
+            self._fs_k = self._fs_k_magnetic = np.zeros((3, 3))
             self._fs_S_body = np.zeros((3, 3))
 
         # the elements by role
@@ -404,7 +408,10 @@ class RigidBodySimulation(StochasticSimulation):
                 if np.any(τ):
                     τ_b = τ_b + R.T @ τ
         if self.finite_size_torque:
-            τ_b = τ_b + factor * (R.T @ finite_size_torque(self._fs_k, R @ self._fs_S_body @ R.T))
+            S = R @ self._fs_S_body @ R.T
+            τ_b = τ_b + factor * (R.T @ finite_size_torque(self._fs_k, S))
+            if np.any(self._fs_k_magnetic):
+                τ_b = τ_b + R.T @ finite_size_torque(self._fs_k_magnetic, S)
         τ_lab = np.zeros(3)
         if self.torque_drive is not None:
             d = self.torque_drive
