@@ -69,13 +69,13 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
 
     lib.levisim_free_space_baoab.argtypes = [
         _c_double_p, _c_double_p, ctypes.c_int, _c_double_p, _c_double_p,
-        ctypes.c_double, ctypes.c_int, ctypes.c_int64, _c_double_p,
+        ctypes.c_double, ctypes.c_int, ctypes.c_int64, _c_double_p, _c_int_p,
     ]
     lib.levisim_free_space_baoab.restype = None
 
     lib.levisim_free_space_baoab_noise.argtypes = [
         _c_double_p, _c_double_p, ctypes.c_int, _c_double_p, _c_double_p,
-        ctypes.c_double, ctypes.c_int, _c_double_p, _c_double_p,
+        ctypes.c_double, ctypes.c_int, _c_double_p, _c_double_p, _c_int_p,
     ]
     lib.levisim_free_space_baoab_noise.restype = None
 
@@ -119,7 +119,7 @@ def _f64(
     ndim: int | None = None,
     shape: tuple[int, ...] | None = None,
 ) -> np.ndarray:
-    """Validates a real numeric array and returns a C-contiguous float64 ndarray."""
+    """Validates a real array of finite numbers and returns a C-contiguous float64 ndarray."""
     raw = np.asarray(arr)
     if np.iscomplexobj(raw):
         raise ValueError(f'{name} must be real-valued, got complex dtype {raw.dtype}')
@@ -132,6 +132,9 @@ def _f64(
         raise ValueError(f'Expected {name} shape {shape}, got {out.shape}')
     if out.dtype != np.float64 or not out.flags['C_CONTIGUOUS']:
         raise ValueError(f'{name} must be a C-contiguous float64 array')
+    if not np.all(np.isfinite(out)):
+        index = np.argwhere(~np.isfinite(out))[0]
+        raise ValueError(f'{name} must be finite, got {out[tuple(index)]} at index {index.tolist()}')
     return out
 
 
@@ -201,7 +204,11 @@ def _validate_free_space_trap(trap) -> None:
 
 
 def free_space_params_vector(trap) -> np.ndarray:
-    """Packs a `levisim.physics.trap.Trap` into the 17-element parameter vector expected by Fortran."""
+    """
+    Packs a `levisim.physics.trap.Trap` into the 17-element parameter vector expected by Fortran: m, Γx, Γy, Γz,
+    override of the frequencies (0 or 1), Ωx, Ωy, Ωz, E0, zR, wx0, wy0, wz0, Re α_eff, Im α_eff, k, photon recoil
+    (0 or 1), in SI units.
+    """
     _validate_free_space_trap(trap)
     p = np.zeros(17, dtype=np.float64)
     p[0] = trap.bead.m
@@ -237,8 +244,8 @@ def _validate_free_space_inputs(X0, p_vec, G, S, dt: float, num_steps: int):
         raise ValueError(f'Expected G shape (6, num_noises) with num_noises >= 1, got {G_a.shape}')
     num_noises = G_a.shape[1]
     S_a = _f64(S, name='S', ndim=1, shape=(num_noises,))
-    if np.any(S_a < 0.0) or not np.all(np.isfinite(S_a)):
-        raise ValueError('S must contain finite non-negative spectral densities')
+    if np.any(S_a < 0.0):
+        raise ValueError('S must contain non-negative spectral densities')
     dt_f = float(dt)
     if not np.isfinite(dt_f) or dt_f <= 0.0:
         raise ValueError(f'dt must be finite and positive, got {dt!r}')
@@ -351,18 +358,21 @@ def free_space_baoab(
 
     lib = load_library(lib_path)
     X_out = np.empty((n_steps + 1, 6), dtype=np.float64)
+    info = ctypes.c_int(0)
 
     if normals is not None:
         n_a = _f64(normals, name='normals', ndim=2, shape=(n_steps, 3))
         lib.levisim_free_space_baoab_noise(
             _ptr(X0_a), _ptr(p_a), num_noises, _ptr(G_a), _ptr(S_a),
-            dt_f, n_steps, _ptr(n_a), _ptr(X_out),
+            dt_f, n_steps, _ptr(n_a), _ptr(X_out), ctypes.byref(info),
         )
     else:
         lib.levisim_free_space_baoab(
             _ptr(X0_a), _ptr(p_a), num_noises, _ptr(G_a), _ptr(S_a),
-            dt_f, n_steps, int(seed), _ptr(X_out),
+            dt_f, n_steps, int(seed), _ptr(X_out), ctypes.byref(info),
         )
+    if info.value != 0:
+        raise RuntimeError(f'LAPACK DSYEVD failed with INFO = {info.value}')
     return X_out
 
 

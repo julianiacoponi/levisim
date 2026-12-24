@@ -108,6 +108,7 @@ contains
         real(dp) :: X0(6), G(6, 3), S(3)
         real(dp), allocatable :: X_rk4(:,:), X_heun(:,:), X_baoab(:,:)
         real(dp) :: dt, E0, E_rk4, E_heun, E_baoab
+        integer  :: info
 
         allocate(X_rk4(6, n_steps + 1), X_heun(6, n_steps + 1), X_baoab(6, n_steps + 1))
 
@@ -124,7 +125,8 @@ contains
 
         call integrate_kasdin_rk4(X0, p, 3, G, S, dt, n_steps, 1_i64, X_rk4)
         call integrate_heun(X0, p, 3, G, S, dt, n_steps, 1_i64, X_heun)
-        call integrate_baoab(X0, p, 3, G, S, dt, n_steps, 1_i64, X_baoab)
+        call integrate_baoab(X0, p, 3, G, S, dt, n_steps, 1_i64, X_baoab, info)
+        call assert_true(info == 0, 'BAOAB info')
 
         E0      = 0.5_dp * p%m * sum((p%omega**2) * (X0(1:3)**2))
         E_rk4   = 0.5_dp * p%m * sum((p%omega**2) * (X_rk4(1:3, n_steps + 1)**2)) &

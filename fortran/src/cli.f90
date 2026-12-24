@@ -174,7 +174,7 @@ contains
     subroutine run_free_space_cli(nargs)
         integer, intent(in) :: nargs
         character(len=64)   :: method, arg, val
-        integer             :: i, status, num_steps
+        integer             :: i, status, info, num_steps
         integer(i64)        :: seed, steps
         real(dp)            :: dt_us, dt, t0, t1
         real(dp)            :: power, lambda_m, wx0, wy0, r_b, rho_b, eps_r
@@ -264,7 +264,8 @@ contains
         else if (trim(method) == 'heun') then
             call integrate_heun(X0, p, 4, G, S, dt, num_steps, seed, X_out)
         else if (trim(method) == 'baoab') then
-            call integrate_baoab(X0, p, 4, G, S, dt, num_steps, seed, X_out)
+            call integrate_baoab(X0, p, 4, G, S, dt, num_steps, seed, X_out, info)
+            if (info /= 0) call fail('LAPACK DSYEVD failed')
         else
             call fail('Unknown integrator (use rk4, heun, or baoab): ' // trim(method))
         end if

@@ -766,6 +766,44 @@ def test_ctypes_validation_rejects_bad_shapes_dtypes_and_contiguity():
         lf._ptr(np.zeros(4, dtype=np.float32))
 
 
+@pytest.mark.parametrize('run, normals', [
+    (lf.free_space_rk4, np.zeros((2, 4, 4))), (lf.free_space_heun, np.zeros((2, 4))), (lf.free_space_baoab, np.zeros((2, 3))),
+])
+@pytest.mark.parametrize('name', ['X0', 'p_vec', 'G', 'S', 'normals'])
+@pytest.mark.parametrize('bad', [np.nan, np.inf])
+def test_non_finite_numbers_are_refused(run, normals, name, bad):
+    """A NaN (or inf) in the trap or in the state is an error, not a trajectory of NaN or a failure of LAPACK."""
+    G = np.zeros((6, 4))
+    G[3, 0] = G[4, 1] = G[5, 2] = G[3, 3] = G[4, 3] = 1.0
+    arrays = dict(X0=np.zeros(6), p_vec=lf.free_space_params_vector(_make_web_lab_trap()), G=G, S=np.full(4, 1e-36),
+                  normals=normals.copy())
+    arrays[name].flat[-1] = bad
+    with pytest.raises(ValueError, match=f'{name} must be finite'):
+        run(arrays['X0'], arrays['p_vec'], arrays['G'], arrays['S'], 0.2 * μs, 2, normals=arrays['normals'])
+
+
+def test_lapack_failure_in_baoab_is_an_exception():
+    """
+    A noise covariance that LAPACK cannot diagonalise raises RuntimeError and leaves the Python process alive
+
+    Finite numbers can cause it: here the growth exp(1000) of an anti-damped axis in one step overflows. It runs in a
+    process of its own.
+    """
+    code = '''
+import numpy as np, levisim_fortran as lf
+p_vec = np.zeros(17)
+p_vec[[0, 1, 4]] = 1.0, -1000.0, 1.0  # m, Γx and the switch to a harmonic trap
+for noise in dict(seed=1), dict(normals=np.ones((2, 3))):
+    try:
+        lf.free_space_baoab(np.zeros(6), p_vec, np.eye(6)[:, 3:], np.ones(3), 1.0, 2, **noise)
+    except RuntimeError as error:
+        print(error)
+'''
+    result = subprocess.run([sys.executable, '-c', code], cwd=FORTRAN_PYTHON_DIR,
+                            capture_output=True, text=True, timeout=60)
+    assert result.stdout.count('LAPACK DSYEVD failed') == 2, result.stderr
+
+
 def test_fortran_baoab_uhv_ou_precision_no_cancellation():
     """A-27: Fortran BAOAB compute_ou_coefficients uses expm1 and avoids cancellation at 2*Gamma*dt ~ 1e-8."""
     from levisim.physics.gas import Gas
