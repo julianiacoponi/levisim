@@ -37,9 +37,9 @@ _NODE = π/2
 TWEEZER_POLARISATION = np.array([0.0, 1.0, 0.0])
 
 
-def _radiation_reaction(α, k):
-    """α (𝟙 - i k³/(6πε0) α)⁻¹ for a 3×3 polarisability α [Fm²] at wavenumber k [1/m]"""
-    return α @ np.linalg.inv(np.eye(3) - 1j * (k**3 / (6*π*ε0)) * α)
+def _radiation_reaction(α, k, ε_m=1.0):
+    """α (𝟙 - i k³/(6πε0 ε_m) α)⁻¹ for a 3×3 polarisability α [Fm²] at wavenumber k [1/m] in a medium ε_m"""
+    return α @ np.linalg.inv(np.eye(3) - 1j * (k**3 / (6*π*ε0*ε_m)) * α)
 
 
 def as_unit_quaternion(orientation):
@@ -312,6 +312,25 @@ class Particle(StateVersioned):
         [Fm²]
         """
         raise NotImplementedError(f'{type(self).__name__} does not define its polarisability')
+
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Polarisability tensor (body frame) without radiation reaction for a particle surrounded by a
+        medium of relative permittivity ε_m, at vacuum wavelength λ (default: the particle's λ)
+
+        The particle responds to its contrast with the surroundings, α(ε, ε_m) = ε_m α(ε/ε_m), which
+        `Sphere` and the shapes evaluate. A particle that only knows its polarisability in vacuum
+        (`TabulatedParticle`, a subclass that does not override this method) returns that one in vacuum
+        and gases, |ε_m - 1| < 1e-2 (relative error about ε_m - 1, 5e-4 in air), and raises otherwise.
+        [Fm²]
+        """
+        if abs(ε_m - 1) < 1e-2:
+            return self.static_polarisability_tensor(λ)
+        raise ValueError(
+            f'{type(self).__name__} has a polarisability in vacuum only: in a medium with ε_m = {ε_m:.4g} it depends on '
+            'the shape and permittivity of the particle, which are not known. Use Sphere or a shape of '
+            'levisim.physics.shapes, or pass the polarisability computed in this medium as α=...'
+        )
 
     ################################################################################################
     # DERIVED PROPERTIES
@@ -696,12 +715,12 @@ class Sphere(Particle):
         return (2/5) * self.m * self.r**2
 
     @staticmethod
-    def _clausius_mossotti(V, εr):
-        """3Vε0(εr - 1)/(εr + 2), or its matrix form for a 3×3 εr"""
+    def _clausius_mossotti(V, εr, ε_m=1.0):
+        """3Vε0ε_m(εr - ε_m)/(εr + 2ε_m) in a medium ε_m (default vacuum), or its matrix form for a 3×3 εr"""
         if np.ndim(εr) == 0:
-            return 3 * V * ε0 * (εr - 1) / (εr + 2)
-        identity = np.eye(3)
-        return 3 * V * ε0 * (εr - identity) @ np.linalg.inv(εr + 2*identity)
+            return 3 * V * ε0 * ε_m * (εr - ε_m) / (εr + 2*ε_m)
+        medium = ε_m * np.eye(3)
+        return 3 * V * ε0 * ε_m * (εr - medium) @ np.linalg.inv(εr + 2*medium)
 
     @cached_property
     def _α_body(self):
@@ -762,6 +781,15 @@ class Sphere(Particle):
         if λ is None or float(λ) == self.λ:
             return _as_tensor(self._α_body)
         return _as_tensor(self._clausius_mossotti(self.V, self.material.εr(float(λ))))
+
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Clausius-Mossotti polarisability tensor (body frame) in a medium of relative permittivity ε_m,
+        3 V ε0 ε_m (εr - ε_m)/(εr + 2ε_m), at vacuum wavelength λ (default: the sphere's λ)
+        [Fm²]
+        """
+        εr = self.εr if λ is None else self.material.εr(float(λ))
+        return _as_tensor(self._clausius_mossotti(self.V, εr, ε_m))
 
     ################################################################################################
     # GAS DAMPING

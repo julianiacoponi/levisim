@@ -26,6 +26,7 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.physics.particle import _radiation_reaction
 
 __all__ = ['FocussingOptics']
 
@@ -583,59 +584,34 @@ class FocussingOptics:
 
     S_focus = _S_focus
 
+    def effective_polarisability_tensor(self, particle=None):
+        """
+        Lab-frame effective polarisability α_eff of a particle (default `Bead(λ=self.λ)`) at this
+        optics' vacuum wavelength λ in the surrounding medium ε_m = n²/μ_r: its
+        `medium_polarisability_tensor` α in the current orientation, with the radiation reaction of
+        the medium, α_eff = α (𝟙 - i k³/(6πε0 ε_m) α)⁻¹, k = 2πn/λ. An object that is not a levisim
+        `Particle` needs `α`, its scalar polarisability in this medium.
+        [complex Fm²]
+        """
+        if particle is None:
+            from levisim.physics.bead import Bead
+            particle = Bead(λ=self.λ)
+        if hasattr(particle, 'medium_polarisability_tensor'):
+            α = particle.to_lab_frame(particle.medium_polarisability_tensor(self.εr, self.λ))
+        else:
+            α = particle.α * np.eye(3)
+        return _radiation_reaction(α, self.k, self.εr)
+
     def _resolve_polarisability(self, α=None, particle=None):
         """
-        Resolve effective complex polarisability α_eff [Fm²] along the beam polarisation (lab x)
-        from an explicit α, a Bead/Particle (evaluated at this optics' vacuum wavelength λ in the
-        surrounding medium permittivity ε_m = n² / μ_r with medium radiative reaction
-        k³ / (6π ε0 ε_m)), or a default Bead at this optics' wavelength.
+        The polarisability along the beam polarisation (lab x) [Fm²]: an explicit α as given, or the
+        xx element of `effective_polarisability_tensor` of a particle (default `Bead(λ=self.λ)`)
         """
         if α is not None and particle is not None:
             raise ValueError('Pass either α or particle, not both')
         if α is not None:
             return α
-        if particle is None:
-            from levisim.physics.bead import Bead
-            particle = Bead(λ=self.λ)
-        ε_m = self.εr
-        if (
-            np.isclose(ε_m, 1.0, rtol=0.0, atol=1e-15)
-            and np.isclose(self.n, 1.0, rtol=0.0, atol=1e-15)
-            and hasattr(particle, 'effective_polarisability_along')
-        ):
-            return particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), self.k)
-        rr_factor = self.k**3 / (6 * π * ε0 * ε_m)
-        α_lab = None
-        if not np.isclose(ε_m, 1.0, rtol=0.0, atol=1e-15):
-            ε_p = None
-            if hasattr(particle, 'material') and particle.material is not None:
-                if float(self.λ) == getattr(particle, 'λ', None) and hasattr(particle, 'εr'):
-                    ε_p = particle.εr
-                else:
-                    ε_p = particle.material.εr(float(self.λ))
-            elif hasattr(particle, 'εr'):
-                ε_p = particle.εr
-            if ε_p is not None and hasattr(particle, 'V'):
-                if hasattr(particle, 'depolarisation_factors') and hasattr(particle, 'to_lab_frame'):
-                    from levisim.physics.shapes import ellipsoid_polarisability
-                    α_body = ε_m * ellipsoid_polarisability(particle.V, ε_p / ε_m, particle.depolarisation_factors)
-                    α_lab = np.asarray(particle.to_lab_frame(α_body))
-                else:
-                    ε_p_arr = np.asarray(ε_p)
-                    if ε_p_arr.ndim == 0:
-                        α_med = 3 * particle.V * ε0 * ε_m * (ε_p - ε_m) / (ε_p + 2 * ε_m)
-                        return complex(α_med / (1 - 1j * rr_factor * α_med))
-                    ε_rel = ε_p_arr / ε_m
-                    I3 = np.eye(3)
-                    α_body = 3 * particle.V * ε0 * ε_m * ((ε_rel - I3) @ np.linalg.inv(ε_rel + 2 * I3))
-                    α_lab = np.asarray(particle.to_lab_frame(α_body)) if hasattr(particle, 'to_lab_frame') else α_body
-        if α_lab is None and hasattr(particle, 'lab_polarisability_tensor'):
-            α_lab = np.asarray(particle.lab_polarisability_tensor(self.λ, radiation_reaction=False))
-        if α_lab is not None:
-            α_eff_lab = α_lab @ np.linalg.inv(np.eye(3) - 1j * rr_factor * α_lab)
-            return complex(α_eff_lab[0, 0])
-        α0 = particle.α
-        return α0 / (1 - 1j * rr_factor * α0)
+        return complex(self.effective_polarisability_tensor(particle)[0, 0])
 
     def F_gradient(self, I, *varargs, α=None, particle=None):
         """

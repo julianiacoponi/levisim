@@ -21,6 +21,7 @@ from levisim.core.constants import kB, ε0, π
 from levisim.core.units import nm, μm
 from levisim.physics import materials as M
 from levisim.physics.bead import Bead
+from levisim.physics.focussing_optics import FocussingOptics
 from levisim.physics.gas import Gas
 from levisim.physics.gas_damping import (
     cylinder_surface_quadrature,
@@ -583,3 +584,63 @@ def test_dumbbell_depolarisation_factors_at_unit_permittivity():
         warnings.simplefilter('error')
         L = db.depolarisation_factors
     assert all(np.isnan(x) for x in L)
+
+
+# --------------------------------------------------------------------------------------------------
+# particles in a surrounding medium (FocussingOptics, n = 1.000273 by default)
+# --------------------------------------------------------------------------------------------------
+def with_radiation_reaction(α, optics):
+    """(α⁻¹ - i k³/(6πε0 ε_m) 𝟙)⁻¹ of a 3×3 α in the medium of `optics`"""
+    return np.linalg.inv(np.linalg.inv(α) - 1j * optics.k**3 / (6*π*ε0*optics.n**2) * np.eye(3))
+
+
+@pytest.mark.parametrize('n', [1.000273, 1.33, 1.518])
+@pytest.mark.parametrize('material', [M.FUSED_SILICA, M.SILICON, M.VATERITE], ids=lambda m: m.name)
+def test_shapes_in_a_medium_respond_to_their_contrast_with_it(n, material):
+    """
+    Bohren and Huffman (1983), Eq. (5.32), for an ellipsoid, and two point dipoles of Eq. (5.15)
+    coupled by their near field in the medium for touching spheres:
+    α_∥ = 2α_s/(1 - 2α_s/(4πε0ε_m d³)), α_⊥ = 2α_s/(1 + α_s/(4πε0ε_m d³))
+    """
+    optics = FocussingOptics(n=n)
+    ε, ε_m = np.diag(material.εr(1064*nm) * np.eye(3)), n**2
+    a, b, c = 45*nm, 62*nm, 98*nm
+    L = np.array(depolarisation_factors(a, b, c))
+    ellipsoid = (4/3)*π*a*b*c * ε0*ε_m * (ε - ε_m) / (ε_m + L * (ε - ε_m))
+    r, d = 50*nm, 100*nm
+    single = 4*π*ε0*ε_m * r**3 * (ε - ε_m) / (ε + 2*ε_m)
+    dumbbell = 2*single / (1 - np.array([-1, -1, 2]) * single / (4*π*ε0*ε_m * d**3))
+    orientation = np.array([0.8, 0.3, -0.4, 0.2]) / np.linalg.norm([0.8, 0.3, -0.4, 0.2])
+    R = quaternion_to_rotation_matrix(orientation)
+    for particle, α in [(Ellipsoid(a, b, c, material=material, orientation=orientation), ellipsoid),
+                        (Dumbbell(r, material=material, orientation=orientation), dumbbell)]:
+        expected = with_radiation_reaction(R @ np.diag(α) @ R.T, optics)[0, 0]
+        assert optics._resolve_polarisability(particle=particle) == pytest.approx(expected, rel=1e-9, abs=0)
+
+
+def test_tabulated_polarisability_is_used_as_given_in_air_and_refused_in_water():
+    """
+    The table is the only thing levisim knows about the particle: at the default index of FocussingOptics
+    neither its volume nor its material replaces it, and in a dense medium it says nothing
+    """
+    α_body = np.array([[2.4e-32, 0.3e-32, 0], [0.3e-32, 8.3e-32 + 1.1e-33j, 0], [0, 0, 3.1e-32 + 2e-34j]])
+    orientation = np.array([0.8, 0.3, -0.4, 0.2]) / np.linalg.norm([0.8, 0.3, -0.4, 0.2])
+    R = quaternion_to_rotation_matrix(orientation)
+    given = {'mass': 3e-18, 'inertia': [1e-33, 2e-33, 2.5e-33], 'polarisability': α_body, 'orientation': orientation}
+    optics, water = FocussingOptics(), FocussingOptics(n=1.33)
+    expected = with_radiation_reaction(R @ α_body @ R.T, optics)[0, 0]
+    ramp = np.linspace(1e12, 3e12, 5)        # a linear intensity: the central differences are exact
+    slope = (ramp[1] - ramp[0]) / (30*nm)
+    for extra in ({}, {'volume': 1e-21, 'material': M.SILICON}):
+        particle = TabulatedParticle(**given, **extra)
+        assert optics._resolve_polarisability(particle=particle) == pytest.approx(expected, rel=1e-12, abs=0)
+        force = optics.F_gradient(ramp, 30*nm, particle=particle)
+        np.testing.assert_allclose(force, expected.real * slope / (2 * optics.Y_admittance), rtol=1e-12)
+        with pytest.raises(ValueError, match='in a medium with ε_m = 1.769'):
+            water.F_gradient(ramp, 30*nm, particle=particle)
+    # a particle and its table agree to the index of air (n² - 1 = 5.5e-4)
+    source = Ellipsoid(40*nm, 40*nm, 200*nm, material=M.SILICON, orientation=body_axis_to_quaternion((1, 0, 0)))
+    np.testing.assert_allclose(
+        optics.F_gradient(ramp, 30*nm, particle=TabulatedParticle.from_particle(source)),
+        optics.F_gradient(ramp, 30*nm, particle=source), rtol=3e-4,
+    )

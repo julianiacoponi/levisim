@@ -240,6 +240,15 @@ class _Shape(Particle):
         εr = self.εr if λ is None else self.material.εr(float(λ))
         return ellipsoid_polarisability(self.V, εr, self.depolarisation_factors)
 
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Quasi-static polarisability tensor in the body frame in a medium of relative permittivity ε_m
+        at vacuum wavelength λ (default: the particle's λ), ε_m α(ε/ε_m)
+        [Fm²]
+        """
+        εr = self.εr if λ is None else self.material.εr(float(λ))
+        return ε_m * ellipsoid_polarisability(self.V, εr / ε_m, self.depolarisation_factors)
+
     # ----------------------------------------------------------------------------------------------
     # gas damping
     # ----------------------------------------------------------------------------------------------
@@ -796,16 +805,17 @@ class Dumbbell(_Shape):
         perp = own + m1 * z1**2 + m2 * z2**2
         return np.diag([perp, perp, own])
 
-    def coupled_dipole_polarisabilities(self, λ=None):
+    def coupled_dipole_polarisabilities(self, λ=None, ε_m=1.0):
         """
         (α_1, α_2): the polarisability tensors of each sphere in the dumbbell (its induced dipole per
         unit applied field, including the near field of the other), body frame, at vacuum wavelength λ
+        in a medium of relative permittivity ε_m (default vacuum)
         [Fm²]
         """
         εr = self.εr if λ is None else self.material.εr(float(λ))
-        α1 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[0], εr))
-        α2 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[1], εr))
-        G = (3 * np.diag([0.0, 0.0, 1.0]) - np.eye(3)) / (4*π*ε0 * self.separation**3)
+        α1 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[0], εr, ε_m))
+        α2 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[1], εr, ε_m))
+        G = (3 * np.diag([0.0, 0.0, 1.0]) - np.eye(3)) / (4*π*ε0*ε_m * self.separation**3)
         system = np.block([[np.eye(3), -α1 @ G], [-α2 @ G, np.eye(3)]])
         solution = np.linalg.solve(system, np.vstack([α1, α2]))
         return solution[:3], solution[3:]
@@ -830,6 +840,15 @@ class Dumbbell(_Shape):
         [Fm²]
         """
         α1, α2 = self.coupled_dipole_polarisabilities(λ)
+        return α1 + α2
+
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Coupled-dipole polarisability tensor of the dumbbell in the body frame in a medium of relative
+        permittivity ε_m at vacuum wavelength λ (default: the particle's λ)
+        [Fm²]
+        """
+        α1, α2 = self.coupled_dipole_polarisabilities(λ, ε_m)
         return α1 + α2
 
     def _surface_quadrature(self):

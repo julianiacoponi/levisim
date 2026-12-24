@@ -103,6 +103,12 @@ with $L_x + L_y + L_z = 1$, evaluated via Carlson's elliptic integral $R_D$ (and
 prolate/oblate spheroids, reducing to $L_i = 1/3$ for a sphere). Radiation reaction is applied to
 the full tensor.
 
+In a surrounding medium of relative permittivity $\varepsilon_m$ (`FocussingOptics(n=...)`, with
+$\varepsilon_m = n^2/\mu_r$) every shape responds to its contrast with the medium,
+$\boldsymbol\alpha(\boldsymbol\varepsilon, \varepsilon_m) = \varepsilon_m\,\boldsymbol\alpha(\boldsymbol\varepsilon/\varepsilon_m)$
+(`particle.medium_polarisability_tensor(ε_m)`), and the radiation reaction uses
+$k = 2\pi n/\lambda$ and $\varepsilon_0\varepsilon_m$.
+
 ```{warning}
 **Approximate polarisabilities.** `Cylinder`, `Rod`, and `Disk` use the depolarisation factors of
 the equal-aspect-ratio spheroid ($\ell/2R$), and `Dumbbell` uses two point dipoles coupled by the
@@ -176,6 +182,10 @@ $I_1 + I_2 \ge I_3$; each $\boldsymbol\alpha$ must be symmetric and passive
 real non-negative eigenvalues. Tabulated damping scales to other gases as $\Gamma \propto P\sqrt{m_g/T}$
 (and diffusion as $D \propto P\sqrt{m_g T}$; pass `translational_diffusion` / `rotational_diffusion`
 explicitly whenever $\gamma_s \neq 1$).
+
+A tabulated polarisability holds in vacuum. `FocussingOptics` uses it as given in air
+($|\varepsilon_m - 1| < 10^{-2}$) and raises in a denser medium, where the response depends on the
+particle's shape and permittivity, which the table does not contain.
 
 ## Beyond the dipole limit: Mie theory
 

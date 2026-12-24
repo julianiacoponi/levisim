@@ -851,6 +851,23 @@ def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
     assert np.allclose(tweezer_focus.gouy_phase(optics, z_pos), tweezer_focus.gouy_phase(optics, z_full)[z_full >= 1e-6], atol=1e-6)
 
 
+def test_trap_energy_uses_the_whole_tensor_of_a_tabulated_particle():
+    """-¼ Re(E†·Re α_eff·E) with levisim's own field and the table's tensor, off the axis, where E has all three components"""
+    from levisim.physics import TabulatedParticle
+    from levisim.physics.materials import SILICON
+
+    optics = FocussingOptics()
+    α = np.array([[4.0e-32, 1.2e-32, -0.7e-32], [1.2e-32, 2.5e-32 + 3e-34j, 0.4e-32], [-0.7e-32, 0.4e-32, 6.0e-32]])
+    particle = TabulatedParticle(mass=3e-18, inertia=1e-33, polarisability=α, volume=1e-21, material=SILICON)
+    _, response = tweezer_focus._particle(optics, particle)
+    α_eff = np.linalg.inv(np.linalg.inv(α) - 1j * optics.k**3 / (6 * np.pi * ε0 * optics.n**2) * np.eye(3))
+    for r in [(0.21e-6, -0.13e-6, 0.4e-6), (-0.3e-6, 0.25e-6, -0.2e-6)]:
+        E = np.array(optics._E0_components(*r))
+        expected = -0.25 * np.real(E.conj() @ α_eff.real @ E)
+        actual = tweezer_focus.trap_energy(tweezer_focus.focus_field(optics, *r), response)
+        assert float(actual) == pytest.approx(expected, rel=1e-10, abs=0)
+
+
 def test_coherent_scattering_tweezer_field_general_polarisation():
     """A-32 (GA-7) regression: tweezer_field uses drive_tweezer.polarisation instead of hardcoded y."""
     from levisim.physics import Tweezer
