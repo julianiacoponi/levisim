@@ -129,7 +129,7 @@ def test_coulomb_and_gravity_values():
     assert F[1, 0] == pytest.approx(-expected, rel=1e-14, abs=0)
     F_g = NewtonianGravity().forces(positions, particles)
     m_1, m_2 = 4/3*π * (100*nm)**3 * FUSED_SILICA.ρ, 4/3*π * (150*nm)**3 * BISMUTH.ρ
-    np.testing.assert_allclose(F_g[:, 0], G_newton * m_1 * m_2 / (10*μm)**2 * np.array([1, -1]), rtol=1e-13)
+    np.testing.assert_allclose(F_g[:, 0], G_newton * m_1 * m_2 / (10*μm)**2 * np.array([1, -1]), rtol=1e-14)
     # along the line of centres a repulsive Coulomb pair stiffens: K_xx = U'' = 2kq1q2/r³ > 0
     K = Coulomb().stiffness_blocks(positions, [Sphere(r=100*nm, charge=10), Sphere(r=100*nm, charge=10)])
     assert K[0, 0, 0, 0] == pytest.approx(2 * 100 * e**2 / (4*π*ε0 * (10*μm)**3), rel=1e-14, abs=0)
