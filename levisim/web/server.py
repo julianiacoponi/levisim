@@ -1387,6 +1387,15 @@ def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
     class LevisimWebHandler(http.server.BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
 
+        def handle_one_request(self):
+            """Answers one request; a page may close the connection before it has read the answer."""
+            try:
+                super().handle_one_request()
+            except ConnectionError as error:
+                # a slider that has moved on, or a closed tab, cancels its request: not an error of the server
+                logger.debug('levisim-web {} - request cancelled: {}', self.address_string(), error)
+                self.close_connection = True
+
         def _send_json(self, status: int, payload: dict):
             data = json.dumps(payload, allow_nan=False).encode('utf-8')
             self.send_response(status)
