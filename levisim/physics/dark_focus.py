@@ -128,7 +128,8 @@ class DarkFocusTweezer(ForceElement):
       part of :meth:`force` and :meth:`potential`. :meth:`scattering_force_estimate`
       says how large it is, and :meth:`analyze` compares it with the largest
       restoring force and warns when it matters (for silica in clove oil from
-      about ``R = 360 nm`` on).
+      about ``R = 360 nm`` on). Photon recoil noise is left out too; in a liquid
+      it is negligible beside the thermal force.
     - Corrections beyond the paraxial beam and the first Born order. In the
       setting of :meth:`almeida2023_preset` the radial wall is within 15 % of
       the exact Lorenz-Mie one, averaged over the directions along and across
