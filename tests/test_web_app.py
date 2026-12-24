@@ -1,0 +1,120 @@
+"""The pages of the cavity lab and of the tweezer lab, used as a visitor uses them.
+
+Each lab's own index.html and app.js run in node (web_page_harness.py). The tests press the presets, move the sliders
+and drag the parts on the bench, then compare the numbers and curves that the page shows with those that the Python
+library gives for the parameters which the visitor has set. Needs node and the ``three`` npm package (``npm ci``).
+"""
+
+import re
+
+import numpy as np
+import pytest
+import web_page_harness
+
+from levisim.web.server import compute_cavity_spectra
+
+pytestmark = [
+    pytest.mark.web,
+    pytest.mark.skipif(not web_page_harness.available(), reason='needs node and the three npm package (npm ci)'),
+]
+
+
+def shows(text: str, value: float) -> bool:
+    """True if the number at the start of the read-out `text` is `value`, rounded to the digits shown"""
+    number = re.match(r'[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?', text).group()
+    mantissa, _, exponent = number.partition('e')
+    last_digit = 10.0 ** (int(exponent or 0) - len(mantissa.partition('.')[2]))
+    return abs(float(number) - value) <= 0.501 * last_digit
+
+
+# --------------------------------------------------------------------------------------------------
+# Cavity lab
+# --------------------------------------------------------------------------------------------------
+
+# the page's parameters after loading, as a visitor reads them from the controls
+QUICKSTART = dict(
+    mode='physical', num_traps=2, axes_per_trap=2, delta_kHz=-450.0, finesse=40_000.0, phi_sw_pi=0.5, theta_hom_deg=45.0,
+    phi_deg_list=[0.0, 30.0], theta_deg_list=[45.0, 45.0], power_mW=485.0, pressure_mbar=1e-6, photon_recoil=True, auto_freq=True,
+)
+COMB = dict(
+    mode='comb', num_traps=8, axes_per_trap=2, delta_kHz=-450.0, finesse=40_000.0, theta_hom_deg=45.0, pressure_mbar=1e-6,
+    phi_deg_list=[0.0] * 8, comb_mid_kHz=300.0, comb_span_kHz=100.0, comb_g_kHz=-40.0, f_min_kHz=100.0, f_max_kHz=400.0,
+    num_points=260, auto_freq=True,
+)
+PIEZO, STAGE, WAVEPLATE, MODULATOR, LO, GAUGE = (
+    'Cavity HR Mirror', 'Standing-Wave Position Stage', 'λ/2 Tweezer', '2nd Tweezer Phase Modulator', 'Local Oscillator', 'UHV Chamber Pressure Gauge',
+)
+
+# what a visitor does: (preset, JavaScript, the parameters that the numbers and the curves must then belong to)
+CAVITY_ACTIONS = {
+    'open the page': ('quickstart_2x2', '', QUICKSTART),
+    'drag the detuning mirror': ('quickstart_2x2', f'drag("{PIEZO}", 20, 0)', {**QUICKSTART, 'delta_kHz': -380.0}),
+    'drag the standing-wave stage': ('quickstart_2x2', f'drag("{STAGE}", -50, 0)', {**QUICKSTART, 'phi_sw_pi': 0.39}),
+    'drag the waveplate to 20 deg': ('quickstart_2x2', f'drag("{WAVEPLATE}", -25 / 0.45, 0)', {**QUICKSTART, 'theta_deg_list': [20.0, 20.0]}),
+    'drag the modulator to 90 deg': ('quickstart_2x2', f'drag("{MODULATOR}", 80, 0)', {**QUICKSTART, 'phi_deg_list': [0.0, 90.0]}),
+    'drag the modulator from 90 to 0 deg': ('unstable_90', f'drag("{MODULATOR}", -120, 0)', {**QUICKSTART, 'phi_deg_list': [0.0, 0.0]}),
+    'drag the local oscillator': ('quickstart_2x2', f'drag("{LO}", 20, 0)', {**QUICKSTART, 'theta_hom_deg': 58.0}),
+    'drag the pressure gauge': ('quickstart_2x2', f'drag("{GAUGE}", 40, 0)', {**QUICKSTART, 'pressure_mbar': 1e-5}),
+    'detuning slider': ('quickstart_2x2', "page.set('sl-delta', -300)", {**QUICKSTART, 'delta_kHz': -300.0}),
+    'finesse slider': ('quickstart_2x2', "page.set('sl-finesse', 60)", {**QUICKSTART, 'finesse': 60_000.0}),
+    'standing-wave slider': ('quickstart_2x2', "page.set('sl-phi-sw', 0.3)", {**QUICKSTART, 'phi_sw_pi': 0.3}),
+    'homodyne slider': ('quickstart_2x2', "page.set('sl-theta-hom', 100)", {**QUICKSTART, 'theta_hom_deg': 100.0}),
+    'power slider': ('quickstart_2x2', "page.set('sl-power', 800)", {**QUICKSTART, 'power_mW': 800.0}),
+    'pressure slider': ('quickstart_2x2', "page.set('sl-logp', -3.5)", {**QUICKSTART, 'pressure_mbar': 10**-3.5}),
+    'recoil box off': ('quickstart_2x2', "page.set('chk-recoil', false)", {**QUICKSTART, 'photon_recoil': False}),
+    'third bead': ('quickstart_2x2', "page.set('sl-ntrap', 3)", {**QUICKSTART, 'num_traps': 3, 'phi_deg_list': [0.0, 30.0, 20.0], 'theta_deg_list': [45.0] * 3}),
+    'three axes': ('quickstart_2x2', "page.set('sel-axes', '3')", {**QUICKSTART, 'axes_per_trap': 3}),
+    'phase of tweezer 2 to 270 deg': ('quickstart_2x2', "tweezer('phi', 1, 270)", {**QUICKSTART, 'phi_deg_list': [0.0, 270.0]}),
+    'polarisation of tweezer 1 to 70 deg': ('quickstart_2x2', "tweezer('theta', 0, 70)", {**QUICKSTART, 'theta_deg_list': [70.0, 45.0]}),
+    'four-bead comb': ('prr8_4p', '', {**COMB, 'num_traps': 4, 'num_points': 280}),
+    'eight-bead comb': ('prr8_8p', '', COMB),
+}
+
+
+@pytest.fixture(scope='module')
+def cavity_page():
+    """What the page of the cavity lab shows after each of CAVITY_ACTIONS, from the start of its preset"""
+    actions = ',\n'.join(f'{name!r}: ["{preset}", () => {{ {js}; }}]' for name, (preset, js, _) in CAVITY_ACTIONS.items())
+    return web_page_harness.run('coherent_scattering_cavity', f"""
+    /** Moves the φ or θ slider of tweezer `index` (from 0) in the box of the tweezers' own controls */
+    const tweezer = (angle, index, value) => {{
+      const slider = document.querySelector(`[data-pt-${{angle}}="${{index}}"]`);
+      slider.value = value;
+      slider.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    }};
+    for (const [name, [preset, act]] of Object.entries({{ {actions} }})) {{
+      await page.preset(preset);
+      act();
+      out[name] = {{ readouts: readouts(), optical: curves('optical'), motional: curves('motional'),
+        phi2: [page.byId('sl-phi2').value, page.text('val-phi2')] }};
+    }}
+    """)
+
+
+@pytest.mark.parametrize('action', CAVITY_ACTIONS)
+def test_cavity_page_shows_the_physics_of_the_settings(cavity_page, action):
+    """After each action the numbers and curves on the page are MultiTrap's for the settings that the visitor made"""
+    page = cavity_page[action]
+    python = compute_cavity_spectra(CAVITY_ACTIONS[action][2])
+    telemetry, shown = python['telemetry'], page['readouts']
+    assert shown['ro-stable'].startswith('STABLE' if telemetry['is_stable'] else 'UNSTABLE')
+    for readout, key in (('ro-growth', 'max_growth_rate'), ('ro-kappa', 'kappa_kHz'), ('ro-gx', 'gx1_kHz'), ('ro-gy', 'gy1_kHz'),
+                         ('ro-gxy', 'gxy1_kHz'), ('ro-ncav', 'n_cav'), ('ro-rot', 'mode_angle_deg')):
+        assert shows(shown[readout], telemetry[key]), (readout, shown[readout], telemetry[key])
+    phonons = dict(re.findall(r'([xyz])₁ (\S+)', shown['ro-phonons']))
+    occupations = telemetry['occupations'] or {}
+    assert set(phonons) == {label[0] for label in occupations if label.endswith('1')}
+    for axis, text in phonons.items():
+        assert shows(text, occupations[f'{axis}1']), (axis, text, occupations[f'{axis}1'])
+
+    drawn = {'S_hh (homodyne)': python['S_hh'], 'S_het (heterodyne)': python['S_het'],
+             **{f'S_{label}{label}': values for label, values in python['S_pos'].items()}}
+    curves = {**page['optical'], **page['motional']}
+    assert set(curves) == set(drawn)
+    for label, values in drawn.items():
+        np.testing.assert_allclose(curves[label]['y'], values, rtol=1e-4, err_msg=label)
+
+
+def test_the_second_tweezers_phase_runs_over_the_full_circle(cavity_page):
+    """The φ₂ slider, from which the operating-point map takes its marker, follows the tweezer's own control past 180°"""
+    assert cavity_page['phase of tweezer 2 to 270 deg']['phi2'] == ['270', '270.0°']

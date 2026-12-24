@@ -127,7 +127,9 @@ const state = {
 
 function ensurePerTweezerArrays() {
   const n = state.params.num_traps;
-  const defPhis = [0, state.params.phi2_deg, 20, 30, 40, 50, 60, 70];
+  // the phases of tweezers that have none yet; in the comb the tweezers are in phase
+  const others = state.params.mode === 'comb' ? [0, 0, 0, 0, 0, 0] : [20, 30, 40, 50, 60, 70];
+  const defPhis = [0, state.params.phi2_deg, ...others];
   if (!Array.isArray(state.params.phi_deg_list)) state.params.phi_deg_list = [];
   if (!Array.isArray(state.params.theta_deg_list)) state.params.theta_deg_list = [];
   while (state.params.phi_deg_list.length < n) {
@@ -177,7 +179,7 @@ function renderPerTweezerControls() {
         state.params.phi2_deg = val;
         const sl2 = document.getElementById('sl-phi2');
         const v2 = document.getElementById('val-phi2');
-        if (sl2) sl2.value = Math.min(180, val);
+        if (sl2) sl2.value = val;
         if (v2) v2.textContent = `${val.toFixed(1)}°`;
       }
       const lbl = document.getElementById(`pt-lbl-${idx}`);
@@ -197,6 +199,23 @@ function renderPerTweezerControls() {
       recomputeAndRender();
     });
   });
+}
+
+/** Turns the polarisation of every tweezer to `deg` */
+function setPolarisation(deg) {
+  state.params.mode = 'physical';
+  state.params.theta_tw_deg = deg;
+  ensurePerTweezerArrays();
+  state.params.theta_deg_list = state.params.theta_deg_list.map(() => deg);
+  renderPerTweezerControls();
+}
+
+/** Sets the phase φ₂ of the second tweezer */
+function setSecondPhase(deg) {
+  state.params.phi2_deg = deg;
+  ensurePerTweezerArrays();
+  if (state.params.phi_deg_list.length > 1) state.params.phi_deg_list[1] = deg;
+  renderPerTweezerControls();
 }
 
 let pendingPythonTimer = null;
@@ -438,12 +457,9 @@ function initUI() {
         state.params.mode = 'physical';
         state.params.phi_sw_pi = clamp(state.params.phi_sw_pi + delta, 0.04, 0.50);
       }
-      if (key === 'theta_tw_deg') {
-        state.params.mode = 'physical';
-        state.params.theta_tw_deg = clamp(state.params.theta_tw_deg + delta, 5, 85);
-      }
+      if (key === 'theta_tw_deg') setPolarisation(clamp(state.params.theta_tw_deg + delta, 5, 90));
       if (key === 'theta_hom_deg') state.params.theta_hom_deg = clamp(state.params.theta_hom_deg + delta, 0, 180);
-      if (key === 'phi2_deg') state.params.phi2_deg = clamp(state.params.phi2_deg + delta, 0, 180);
+      if (key === 'phi2_deg') setSecondPhase(clamp(state.params.phi2_deg + delta, 0, 360));
       syncSlidersFromState();
       recomputeAndRender();
     },
@@ -478,20 +494,9 @@ function initUI() {
   bindSlider('sl-delta', v => { state.params.delta_kHz = v; });
   bindSlider('sl-finesse', v => { state.params.finesse = v * 1000; });
   bindSlider('sl-phi-sw', v => { state.params.mode = 'physical'; state.params.phi_sw_pi = v; });
-  bindSlider('sl-theta-tw', v => {
-    state.params.mode = 'physical';
-    state.params.theta_tw_deg = v;
-    ensurePerTweezerArrays();
-    state.params.theta_deg_list = state.params.theta_deg_list.map(() => v);
-    renderPerTweezerControls();
-  });
+  bindSlider('sl-theta-tw', setPolarisation);
   bindSlider('sl-theta-hom', v => { state.params.theta_hom_deg = v; });
-  bindSlider('sl-phi2', v => {
-    state.params.phi2_deg = v;
-    ensurePerTweezerArrays();
-    if (state.params.phi_deg_list.length > 1) state.params.phi_deg_list[1] = v;
-    renderPerTweezerControls();
-  });
+  bindSlider('sl-phi2', setSecondPhase);
   bindSlider('sl-ntrap', v => {
     state.params.num_traps = Math.round(v);
     state.params.auto_freq = true;

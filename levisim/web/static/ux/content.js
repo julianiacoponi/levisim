@@ -51,7 +51,7 @@ export const MAPS = {
       bad: (t) => !t.is_stable,
       badLabel: 'unstable (Re λ > 0)',
       valueLabel: 'log₁₀ slowest damping (s⁻¹)',
-      blurb: 'Damping rate of the slowest mode, −max Re λ. Black: one mode grows. With two particles a band of φ₂ is unstable even red-detuned.',
+      blurb: 'Damping rate of the slowest mode, −max Re λ. Black: one mode grows. With two particles, bands of φ₂ around 90° and 270° are unstable even red-detuned.',
     },
     {
       id: 'node',

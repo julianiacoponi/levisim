@@ -733,7 +733,7 @@ export class CoherentScatteringCavityScene {
     this.wpPol.userData.rotor.rotation.x = (params.theta_tw_deg * Math.PI) / 180;
 
     // EOM phase dial & stability status LED
-    this.eomDial.rotation.y = -(params.phi2_deg / 180) * Math.PI * 1.6;
+    this.eomDial.rotation.y = -(params.phi2_deg * Math.PI) / 180;
     this.eomLedMat.color.setHex(telemetry.is_stable ? 0x10b981 : 0xef4444);
 
     // LO piezo mirror translation with homodyne angle θ_hom
