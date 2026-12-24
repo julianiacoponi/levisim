@@ -11,11 +11,14 @@ from copy import copy
 import numpy as np
 import pytest
 
+from levisim.core.constants import π
 from levisim.core.units import degrees, kHz, mW, nm, μm, mbar
+from levisim.multiphysics.covariance import steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
-from levisim.physics.trap import Trap
+from levisim.physics.fields import HarmonicPotential, PhotonRecoil
+from levisim.physics.trap import MissingOpticalFieldError, Trap
 from levisim.physics.tweezer import Tweezer
 
 
@@ -178,3 +181,91 @@ def test_toy_parameters_keep_the_cavity_kwargs():
     toy_params = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100*kHz}, gjn_dict={'x1': -10*kHz})
     mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy_params)
     assert mtrap.cavity.ωtw == Cavity().ωtw
+
+
+def test_a_phase_given_to_the_drive_tweezer_is_not_ignored_in_silence(levisim_warnings):
+    """The rule above in a warning: with φ on the drive alone the pair would be the φ2 = 0 one"""
+    trap = Trap(tweezer=TWEEZER_976, bead=BEADS[1], cavity_drive_tweezer=Tweezer(Power=250*mW, φ=90*degrees))
+    [message] = levisim_warnings
+    assert 'φ = 1.571 rad of the cavity_drive_tweezer is not used' in message and 'φn_dict' in message
+    assert trap._drive_phase == 0
+    # the same phase, modulo 2π, and the default φ = 0 of a drive say nothing else than the trapping tweezer
+    held = Tweezer(Power=300*mW, λ=976*nm, φ=90*degrees)
+    Trap(tweezer=held, bead=BEADS[1], cavity_drive_tweezer=Tweezer(Power=250*mW, φ=450*degrees))
+    Trap(tweezer=held, bead=BEADS[1], cavity_drive_tweezer=TWEEZER_1064)
+    assert len(levisim_warnings) == 1
+
+
+# --------------------------------------------------------------------------------------------------
+# traps given by their `fields`
+# --------------------------------------------------------------------------------------------------
+def stiffness(Ω, bead):
+    return bead.m * np.diag([Ω[axis]**2 for axis in 'xyz'])
+
+
+@pytest.mark.parametrize('Φ', [π/2, 1.0])
+def test_a_trap_without_light_couples_as_an_optical_trap_of_its_frequencies(Φ):
+    """MultiTrap refused a trap without a tweezer, which docs/concepts/traps_as_fields.md describes"""
+    drives = [Tweezer(Power=50*mW, θ=40*degrees), Tweezer(Power=60*mW, θ=40*degrees, φ=70*degrees)]
+    beads = [Bead(r=60*nm, Φ=Φ), Bead(r=65*nm, Φ=Φ + 0.3)]
+    common = {
+        'Cartesian_axes_per_trap': 3, 'beads': beads, 'static_cavity_shifts': False, 'gas_kwargs': {'P': 1e-7*mbar},
+        'cavity_kwargs': {'Δ': -300*kHz, 'κ': 200*kHz, 'L': 1e-2},
+    }
+    dark = MultiTrap(trap_kwargs=[
+        {'fields': [HarmonicPotential(stiffness(Ω, bead))], 'cavity_drive_tweezer': drive}
+        for Ω, bead, drive in zip((Ω1, Ω2), beads, drives)
+    ], **common)
+    optical = MultiTrap(tweezers=drives, trap_kwargs=[{'override_Ω_dict': Ω} for Ω in (Ω1, Ω2)], **common)
+    assert dark.num_traps == 2 and dark.tweezers == [None, None]
+    assert not dark.traps[0].has_optical_field
+    assert dark.φn_dict == pytest.approx({1: 0.0, 2: 70*degrees}, rel=1e-14, abs=0)
+    np.testing.assert_allclose(dark.drift_matrix, optical.drift_matrix, rtol=1e-11, atol=1e-6)
+    # the light that the bead scatters into the cavity is the only one that recoils
+    assert dark.recoil_heating_rate_dict == pytest.approx(optical.recoil_heating_rate_dict, rel=1e-11, abs=0)
+    np.testing.assert_allclose(steady_state_covariance(dark), steady_state_covariance(optical), rtol=1e-8, atol=1e-8)
+
+
+def test_phases_of_traps_without_light():
+    drive = Tweezer(Power=50*mW, θ=45*degrees)
+    trap_kwargs = [{'fields': [HarmonicPotential(stiffness(Ω, BEADS[0]))], 'cavity_drive_tweezer': drive} for Ω in (Ω1, Ω2)]
+    mtrap = MultiTrap(trap_kwargs=trap_kwargs, beads=BEADS, φn_dict={2: 90*degrees}, cavity_dispersive_coupling=False)
+    assert np.angle(mtrap.dimensions['x2'].G / mtrap.dimensions['x1'].G) == pytest.approx(90*degrees, abs=1e-12)
+    assert drive.φ == 0 and mtrap.traps[1].cavity_drive_tweezer.φ == 90*degrees
+
+
+def test_the_fields_of_a_trap_replace_its_tweezer():
+    """All elements in `fields`, or a tweezer and `extra_fields`: the same trap"""
+    push = HarmonicPotential(1e-7 * np.eye(3))
+    tweezers = [Tweezer(φ=0.4), Tweezer(wx0=0.9*μm, φ=1.1)]
+    recoil = PhotonRecoil(tweezers[1])
+    listed = MultiTrap(tweezers=[tweezers[0], None], trap_kwargs=[{}, {'fields': [push, tweezers[1], recoil], 'β': 0.0}], φn_dict={2: 1.5})
+    shorthand = MultiTrap(tweezers=tweezers, trap_kwargs=[{}, {'extra_fields': [push], 'photon_recoil': True, 'β': 0.0}], φn_dict={2: 1.5})
+    np.testing.assert_allclose(listed.drift_matrix, shorthand.drift_matrix, rtol=1e-12, atol=1e-6)
+    assert listed.φn_dict == {1: 0.4, 2: 1.5}
+    # what was passed in keeps its phase, and the recoil its light
+    assert tweezers[1].φ == 1.1 and recoil.tweezer is tweezers[1]
+    assert listed.traps[1].fields_of_type(PhotonRecoil)[0].tweezer is listed.traps[1].tweezer is listed.tweezers[1]
+
+
+def test_nonlinear_model_of_a_trap_without_light_agrees_with_the_linear_theory_at_the_node():
+    """At the node the particle rests at the trap centre, so both linearise at the same point"""
+    drive = Tweezer(Power=50*mW, θ=45*degrees, φ=0.4)
+    kwargs = {
+        'trap_kwargs': [{'fields': [HarmonicPotential(stiffness(Ω1, BEADS[0]))], 'cavity_drive_tweezer': drive}],
+        'beads': [Bead(r=62.5*nm, ρ=2200.0, Φ=π/2)], 'Cartesian_axes_per_trap': 3,
+    }
+    mtrap, at_equilibrium = MultiTrap(**kwargs), MultiTrap.from_nonlinear_equilibrium(**kwargs)
+    assert np.max(np.abs(at_equilibrium.equilibrium_displacements)) < 1e-15
+    assert abs(mtrap.dimensions['x1'].G) > 1*kHz
+    np.testing.assert_allclose(at_equilibrium.drift_matrix, mtrap.drift_matrix, rtol=1e-6, atol=1.0)
+
+
+@pytest.mark.parametrize('kwargs, error, words', [
+    ({'tweezers': [Tweezer()], 'trap_kwargs': [{'fields': [Tweezer()]}]}, ValueError, 'both describe traps'),
+    ({'tweezers': [None]}, ValueError, "give no 'fields'"),
+    ({'trap_kwargs': [{'fields': [HarmonicPotential(1e-6)]}]}, MissingOpticalFieldError, 'cavity_drive_tweezer'),
+])
+def test_what_a_trap_needs_is_named(kwargs, error, words):
+    with pytest.raises(error, match=words):
+        MultiTrap(num_traps=1, **kwargs)

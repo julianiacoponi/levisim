@@ -124,7 +124,7 @@ class Dimension:
             self.Φ = self.trap.bead.Φ
 
         if self.φ is None:
-            self.φ = self.trap.tweezer.φ
+            self.φ = self.trap._drive_phase
 
         if self.T is None:
             self.T = self.multitrap.gas.T

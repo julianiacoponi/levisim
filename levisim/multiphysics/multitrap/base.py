@@ -86,7 +86,7 @@ from levisim.physics.coherent_scattering import (
     librational_expansion,
     static_cavity_hessian,
 )
-from levisim.physics.fields.elements import Feedback
+from levisim.physics.fields.elements import Feedback, PhotonRecoil
 from levisim.physics.gas import Gas
 from levisim.physics.interactions.base import attach_interaction_traps as _attach_traps
 from levisim.physics.rotation import LIBRATION_AXIS_INDEX, is_libration_axis
@@ -1104,7 +1104,8 @@ class MultiTrapBase:
         waists, and beads (default `Bead` material) of radius 60.1, 60.2, ..., 60.9 nm, all at the
         node. Each list can be replaced through `MultiTrap` keyword arguments:
 
-            - tweezers: list of `Tweezer` instances, one per trap
+            - tweezers: list of `Tweezer` instances, one per trap (None for a trap whose `trap_kwargs`
+              give its `fields`)
             - beads: list of `Bead` instances, one per trap
             - trap_kwargs: list of dicts of extra `Trap` keyword arguments, one per trap, e.g.
               `override_Ω_dict` = {'x': Ωx, ...} for the measured frequencies of some axes of that
@@ -1118,7 +1119,10 @@ class MultiTrapBase:
               trapping tweezer's adds its photon recoil. Further elements go into `extra_fields`; the
               electrode noise of a `PaulTrap` and the friction of an `EddyCurrentDamping` are baths of
               the motions, next to the gas (`Dimension.bath_phonons`). Feedback damping (Γ_fbx, ...)
-              and the directed noise β are left out, with a LevisimWarning if they are given
+              and the directed noise β are left out, with a LevisimWarning if they are given.
+              `fields` lists all the elements of the trap instead, without a built-in tweezer: with no
+              light among them (a Paul or magnetic trap) it needs a `cavity_drive_tweezer`, the light
+              that the bead scatters into the cavity
             - trap_positions: list of laboratory-frame positions (X, Y, Z) [m] of the traps (default
               all at the origin; or `position` in each trap's `trap_kwargs`). Only the
               `interactions` use them; the cavity coupling still uses each bead's Φ, and a WARNING
@@ -1130,8 +1134,10 @@ class MultiTrapBase:
               given through override_Ω_dict already contain it and are not shifted), 'all' to add
               it to those too, False to add it to none
             - φn_dict: {n: φn} tweezer phases [rad] for any of the traps n = 1, ..., num_traps; they
-              replace the phase of that trap's tweezer (given or built-in). The `Tweezer` instances
-              passed in are not modified: a trap whose phase is replaced gets a copy of its tweezer.
+              replace the phase of that trap's tweezer (given or built-in; that of its
+              `cavity_drive_tweezer` if it has no other light, whose φ is not used otherwise). The
+              `Tweezer` instances passed in are not modified: a trap whose phase is replaced gets a
+              copy of its tweezer.
             - photon_recoil: add the photon-recoil heating of each bead to the bath of each of its
               dimensions (default True with physical parameters; see the PHOTON RECOIL HEATING
               block of `__init__`)
@@ -1155,6 +1161,15 @@ class MultiTrapBase:
         check_length('trap_kwargs', trap_kwargs)
         check_length('trap_positions', trap_positions)
 
+        # the traps given by all their `fields`, which have no built-in tweezer
+        given_by_fields = [n for n, extra in enumerate(trap_kwargs or [], start=1) if 'fields' in extra]
+        if tweezers is not None:
+            twice = [n for n in given_by_fields if tweezers[n - 1] is not None]
+            if twice:
+                msg = f'tweezers and trap_kwargs[...][\'fields\'] both describe traps {twice}: give None in tweezers for them'
+                logger.error(msg)
+                raise ValueError(msg)
+
         if tweezers is None:
             # roughly 42 degrees
             θtw = 0.731991
@@ -1177,9 +1192,14 @@ class MultiTrapBase:
                 )
                 logger.error(msg)
                 raise ValueError(msg)
-            tweezers = builtin_tweezers[:self.num_traps]
+            tweezers = [None if n + 1 in given_by_fields else tweezer for n, tweezer in enumerate(builtin_tweezers[:self.num_traps])]
         else:
             tweezers = list(tweezers)
+            missing = [n for n, tweezer in enumerate(tweezers, start=1) if tweezer is None and n not in given_by_fields]
+            if missing:
+                msg = f"tweezers has None for traps {missing}, whose trap_kwargs give no 'fields'"
+                logger.error(msg)
+                raise ValueError(msg)
 
         if φn_overrides:
             unknown = sorted(set(φn_overrides) - set(range(1, self.num_traps + 1)))
@@ -1188,6 +1208,8 @@ class MultiTrapBase:
                 logger.error(msg)
                 raise ValueError(msg)
             for n, φn in φn_overrides.items():
+                if tweezers[n - 1] is None:
+                    continue        # set below, once the trap is built
                 tweezer = copy(tweezers[n - 1])
                 tweezer.φ = float(φn)
                 tweezers[n - 1] = tweezer
@@ -1195,9 +1217,6 @@ class MultiTrapBase:
                 'Tweezer phases replaced by φn_dict: {}',
                 {n: f'{φn / degrees:.3f}°' for n, φn in φn_overrides.items()},
             )
-        self.tweezers = tweezers
-        self.φn_dict = {ii + 1: tweezer.φ for ii, tweezer in enumerate(self.tweezers)}
-
         # NOTE: all mech-mech, and z-light couplings are 0 at the node
         # for the mech-mech couplings:
         # x-y couplings depend on A0
@@ -1242,14 +1261,26 @@ class MultiTrapBase:
         # each particle/trap/tweezer has its own physics!
         self.traps = [
             Trap(
-                tweezer=self.tweezers[_],
+                **({} if tweezer is None else {'tweezer': tweezer}),
                 bead=self.beads[_],
                 gas=self.gas,
                 trap_index=_ + 1,
                 **trap_kwargs[_],
             )
-            for _ in range(self.num_traps)
+            for _, tweezer in enumerate(tweezers)
         ]
+        for n in given_by_fields:
+            trap = self.traps[n - 1]
+            if n in (φn_overrides or {}):
+                light = 'tweezer' if trap.has_optical_field else 'cavity_drive_tweezer'
+                tweezer = copy(trap.tweezer if trap.has_optical_field else trap.drive_tweezer)
+                tweezer.φ = float(φn_overrides[n])
+                # the elements passed in stay as they are: setting trap.tweezer also changes the light of a recoil
+                trap.fields = [copy(element) if isinstance(element, PhotonRecoil) else element for element in trap.fields]
+                setattr(trap, light, tweezer)
+            tweezers[n - 1] = trap.tweezer if trap.has_optical_field else None
+        self.tweezers = tweezers
+        self.φn_dict = {trap.trap_index: trap._drive_phase for trap in self.traps}
 
     def _cavity_kwargs_with_tweezer_frequency(self, cavity_kwargs):
         """
@@ -1399,7 +1430,7 @@ class MultiTrapBase:
 
         sign = self.tweezer_phase_sign_convention
         if self.static_cavity_phases:
-            φs = [sign * float(trap.tweezer.φ) for trap in self.traps]
+            φs = [sign * trap._drive_phase for trap in self.traps]
             cavity_frame_drive = sum(c * np.exp(1j * φ) for c, φ in zip(drives, φs))
             self.static_bead_frame_amplitudes = {}
             for trap, φn in zip(self.traps, φs):
@@ -1417,7 +1448,7 @@ class MultiTrapBase:
             αR, αI = α_eq.real, α_eq.imag
             self.cavity.dispersive_shift = float(self.equilibrium_linearisation['dispersive_shift'])
             self.static_bead_frame_amplitudes = {
-                trap.trap_index: α_eq * np.exp(-1j * sign * float(trap.tweezer.φ)) for trap in self.traps
+                trap.trap_index: α_eq * np.exp(-1j * sign * trap._drive_phase) for trap in self.traps
             }
 
         # Real part of the static part of the photon annihilation operator (cavity frame)
@@ -1876,7 +1907,7 @@ class MultiTrapBase:
             Ed = trap.Ed
             # the coherent-scattering couplings: ∇D in the cavity frame (with e^{i·sign·φn} to match ᾱ)
             # and the off-diagonal Hessian
-            phase_factor = np.exp(1j * sign * trap.tweezer.φ)
+            phase_factor = np.exp(1j * sign * trap._drive_phase)
             grad_D = s_ * (-k * np.sin(Φ) * d + np.array([0.0, 0.0, 1j * kz * np.cos(Φ)]))
             K = np.array(self.static_cavity_hessians[n], dtype=float)
             K = K - np.diag(np.diag(K))

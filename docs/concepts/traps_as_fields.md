@@ -117,9 +117,24 @@ and `Trap.intra_trap_couplings`. `MultiTrap` adds them automatically to `mechani
 Optical quantities (`α_eff`, `Utw`, `U_depth`, `Ftw`, `F_scattering`, `z_eq`, `σ_scattering`, and the
 cavity drive) query the first element with `is_optical=True`
 (`trap.tweezer`). Calling them (or `photon_recoil_heating_rates`) on a non-optical trap raises
-{class}`~levisim.physics.trap.MissingOpticalFieldError`; non-optical traps inside a cavity require
-an explicit `cavity_drive_tweezer`. Note that `Utw` is the cycle-averaged dipole potential
-$-\tfrac{1}{4}\mathrm{Re}(\alpha_\text{eff})|E|^2$ (whose negative gradient is `Ftw`).
+{class}`~levisim.physics.trap.MissingOpticalFieldError`. Note that `Utw` is the cycle-averaged dipole
+potential $-\tfrac{1}{4}\mathrm{Re}(\alpha_\text{eff})|E|^2$ (whose negative gradient is `Ftw`).
+
+A non-optical trap inside a cavity needs an explicit `cavity_drive_tweezer`, the light that the bead
+scatters into the cavity. Give `MultiTrap` the trap's elements as `fields`, which replace its tweezer:
+
+```python
+from levisim import MultiTrap, Tweezer, Bead, HarmonicPotential
+from levisim.core.units import degrees, mW
+
+mtrap = MultiTrap(beads=[Bead()], trap_kwargs=[{
+    'fields': [HarmonicPotential([2e-6, 1.5e-6, 1e-7])],
+    'cavity_drive_tweezer': Tweezer(Power=1 * mW, θ=45 * degrees),
+}])
+```
+
+The phase of the scattered light is the φ of the trapping tweezer (or `φn_dict`), also with a
+`cavity_drive_tweezer`, whose own φ counts only where the trap has no light.
 
 In {class}`~levisim.simulation.free_space.FreeSpaceSimulation` (see
 [Stochastic simulations](../guide/stochastic_simulations.md)), forces are summed in a fixed

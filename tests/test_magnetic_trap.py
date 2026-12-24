@@ -1295,25 +1295,16 @@ def test_nonlinear_cavity_non_optical_trap_uses_drive_phase_and_paul_secular_for
     assert paul.is_stable(particle)
     grav = Gravity(g=1.0, direction=(0.0, 0.0, -1.0))
 
-    # Build a non-optical Trap (Paul + Gravity + external cavity_drive_tweezer) and attach to MultiTrap
-    gas = Gas(P=1e-3 * mbar)
-    non_optical_trap = Trap(
-        particle=particle, gas=gas, fields=[paul, grav],
-        cavity_drive_tweezer=drive, trap_index=1,
-    )
-    assert not non_optical_trap.has_optical_field
-
+    # a trap without light, whose bead scatters the light of `drive` into the cavity
     mtrap = MultiTrap(
         num_traps=1, Cartesian_axes_per_trap=3, beads=[particle],
         gas_kwargs={'P': 1e-3 * mbar},
-        trap_kwargs=[{'extra_fields': [paul, grav]}],
+        trap_kwargs=[{'fields': [paul, grav], 'cavity_drive_tweezer': drive}],
         paul_exact_frequencies=False,
         static_cavity_shifts=False,
         photon_recoil=False,
     )
-    # swap in the non-optical trap behind MultiTrap's post-construction guard: only the nonlinear
-    # model below reads it, not the (now inconsistent) drift matrix
-    vars(mtrap)['traps'] = [non_optical_trap]
+    assert not mtrap.traps[0].has_optical_field
 
     # Must not crash trying to read trap.tweezer.φ on a non-optical trap
     model = NonlinearCavityModel(mtrap, terms=('elements',))

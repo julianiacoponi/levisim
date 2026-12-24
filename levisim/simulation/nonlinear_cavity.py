@@ -283,7 +283,7 @@ class NonlinearCavityModel:
             Ed = 0.5 * drive_polarisability(trap, effective) * trap.cavity_drive_field * self.E0
             α_cav = cavity_mode_polarisability(trap, effective)
             sign = float(getattr(mtrap, 'tweezer_phase_sign_convention', 1))
-            φ = sign * float(trap.tweezer.φ if trap.has_optical_field else drive.φ)
+            φ = sign * trap._drive_phase
             P[n, _CS:_CS + 14] = [
                 np.sin(drive.θ), np.cos(drive.θ), drive.k, trap.bead.Φ, drive.wx0, drive.wy0, drive.zR,
                 Ed / ħ, 2 * Ed, np.cos(φ), np.sin(φ), α_cav * self.E0**2 / ħ, α_cav * self.E0**2,

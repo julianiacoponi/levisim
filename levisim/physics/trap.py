@@ -346,14 +346,24 @@ class Trap:
         #   - cavity_drive_field_ratio: amplitude of that light at the bead relative to its focal
         #     field E0, e.g. ζ < 1 for a bead away from the focus (default 1)
         # Light of another wavelength than the trap's tweezers also adds its recoil heating.
-        # The phase of the scattered light stays the trapping tweezer's φ (MultiTrap's φn_dict).
+        # The phase of the scattered light stays the trapping tweezer's φ (MultiTrap's φn_dict): see
+        # `_drive_phase`
         self.cavity_drive_tweezer = kwargs.get('cavity_drive_tweezer', None)
         self.cavity_drive_field_ratio = float(kwargs.get('cavity_drive_field_ratio', 1.0))
         if not np.isfinite(self.cavity_drive_field_ratio) or self.cavity_drive_field_ratio < 0:
             raise ValueError(
                 f'cavity_drive_field_ratio must be a finite, non-negative amplitude ratio, not {self.cavity_drive_field_ratio}'
-                ' (put a phase into the tweezer phase φ instead)'
+                ' (put a phase into the φ of the trapping tweezer instead)'
             )
+        if self.cavity_drive_tweezer is not None and self.cavity_drive_tweezer.φ and self.has_optical_field:
+            phases = self.cavity_drive_tweezer.φ, self.tweezer.φ
+            if abs(np.exp(1j * phases[0]) - np.exp(1j * phases[1])) > 1e-9:
+                warnings.warn(
+                    f'Trap: the phase φ = {phases[0]:.4g} rad of the cavity_drive_tweezer is not used. The light that the bead'
+                    f' scatters into the cavity has the phase of the trapping tweezer, {phases[1]:.4g} rad: give the phase to'
+                    " that tweezer (or to MultiTrap's φn_dict)",
+                    LevisimWarning, stacklevel=user_stacklevel(),
+                )
 
         ############################################################################################
         # MULTI-TRAP PROPERTIES
@@ -752,6 +762,15 @@ class Trap:
         if given, otherwise the trapping tweezer
         """
         return self.tweezer if self.cavity_drive_tweezer is None else self.cavity_drive_tweezer
+
+    @property
+    def _drive_phase(self):
+        """
+        Phase φ of the light that the bead scatters into the cavity: that of the trapping tweezer, also when
+        the light is a `cavity_drive_tweezer`'s, whose own φ counts only in a trap without a tweezer
+        [rad]
+        """
+        return float((self.tweezer if self.has_optical_field else self.drive_tweezer).φ)
 
     @property
     def cavity_drive_field(self):
