@@ -8,6 +8,7 @@ import warnings
 import numpy as np
 import pytest
 from scipy.linalg import expm
+from scipy.spatial.transform import Rotation
 
 from levisim.core.constants import kB, ħ, ε0, π
 from levisim.core.units import degrees, kHz, mbar, nm, μm
@@ -472,6 +473,11 @@ def test_static_libration_terms_against_finite_differences():
     # 10⁻⁶ of the largest entry, which differs between platforms and numpy versions
     assert np.allclose(H[3:, 3:], K_θθ, rtol=1e-4, atol=1e-5 * np.max(np.abs(K_θθ)))
     assert np.allclose(H[:3, 3:], K_rθ, rtol=1e-4, atol=1e-5 * np.max(np.abs(K_rθ)))
+    # the static torque is minus the first derivative (the tweezer exerts none on the aligned particle)
+    h = 1e-4
+    τ = np.array([-(U(np.eye(6)[3 + j] * h) - U(-np.eye(6)[3 + j] * h)) / (2 * h) for j in range(3)])
+    assert np.max(np.abs(τ)) > 1e-23
+    np.testing.assert_allclose(mt.librational_static_torques[1], τ, rtol=1e-6, atol=1e-6 * np.max(np.abs(τ)))
 
 
 def test_librational_frequencies_and_damping():
@@ -543,14 +549,73 @@ def controlled_simulation(**kwargs):
     return RigidBodySimulation(**common)
 
 
-def lab_force_noise(sim, orientation=None):
-    """3×3 force noise density that sim.noise_apply gives in the lab frame, from its independent noises one by one"""
-    X = sim.initial_state().copy()
-    if orientation is not None:
-        X[6:10] = orientation
+def noise_densities(sim):
+    """
+    3×3 noise densities of dp/dt (lab frame) and dL/dt (body frame) at the initial state, from what sim.noise_apply makes of
+    each of the independent noises
+    """
     S = sim.noise_spectral_densities()
-    columns = np.array([sim.noise_apply(X, unit)[3:6] for unit in np.eye(len(S))])
-    return np.einsum('k,ki,kj->ij', S, columns, columns)
+    columns = np.array([sim.noise_apply(sim.initial_state(), unit) for unit in np.eye(len(S))])
+    return tuple(np.einsum('k,ki,kj->ij', S, columns[:, part], columns[:, part]) for part in (slice(3, 6), slice(10, 13)))
+
+
+def test_rigid_body_gas_noise_keeps_the_thermal_distribution():
+    particle = Ellipsoid(90*nm, 65*nm, 40*nm, orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    gas = Gas(P=3 * mbar, T=250.0)
+    sim = RigidBodySimulation(trap=Trap(fields=[], particle=particle, gas=gas), num_samples=5, Δt=1e-9, seed=1)
+    # the friction of the equations of motion, from the drift itself: dp/dt = -A p, dL/dt = -B L (L small enough to drop ω × L)
+    def friction(index, step):
+        X = np.array([sim.initial_state()] * 2)
+        X[:, index] += [step, -step]
+        return (sim.drift(0.0, X[1]) - sim.drift(0.0, X[0])) / (2 * step)
+    A = np.array([friction(3 + j, 1e-20)[3:6] for j in range(3)]).T
+    B = np.array([friction(10 + j, 1e-30)[10:13] for j in range(3)]).T
+    # the momenta keep the covariances m kB T and I kB T if the noise density is what the friction takes from them
+    m, I = particle.m, particle.inertia_tensor
+    S_p, S_L = noise_densities(sim)
+    np.testing.assert_allclose(S_p, m * kB * gas.T * (A + A.T), rtol=1e-6, atol=1e-6 * S_p.max())
+    np.testing.assert_allclose(S_L, kB * gas.T * (B @ I + I @ B.T), rtol=1e-6, atol=1e-6 * S_L.max())
+    np.testing.assert_allclose(np.diag(S_L), 2 * kB * gas.T * np.diag(particle.rotational_damping_tensor(gas) @ I), rtol=1e-9)
+
+
+def test_rigid_body_recoil_noise_of_a_turned_particle():
+    particle = Ellipsoid(90*nm, 65*nm, 40*nm, orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0.3, 0.5))
+    # a pressure at which the recoil and the gas give noises of the same order
+    trap = Trap(fields=[tweezer], particle=particle, gas=Gas(P=1e-8 * mbar))
+    (S_p_gas, S_L_gas), (S_p, S_L) = (
+        noise_densities(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, recoil=recoil)) for recoil in (False, True)
+    )
+    # the torque noise in the frame of the particle, where α is diagonal: M_il = Σ_k ε_ilk (α_l - α_k) E_k in the notation of
+    # levisim.physics.rotation
+    R0 = Rotation.from_quat(np.roll(particle.orientation, -1)).as_matrix()  # (x, y, z, w) in scipy
+    E = R0.T @ tweezer.polarisation * tweezer.E0
+    α = np.diag(particle.body_effective_polarisability_tensor(tweezer.k))
+    S_τ = np.zeros((3, 3))
+    for i, j, l in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        S_τ[i, i] = abs(α[j] - α[l])**2 * (abs(E[j])**2 + abs(E[l])**2)
+        S_τ[i, j] = S_τ[j, i] = -np.real((α[l] - α[j]) * np.conj(α[l] - α[i]) * E[j] * np.conj(E[i]))
+    S_τ *= ħ * tweezer.k**3 / (12 * π * ε0)
+    np.testing.assert_allclose(S_L - S_L_gas, S_τ, rtol=1e-9, atol=1e-9 * S_τ.max())
+    S_F = tweezer.noise(particle)
+    np.testing.assert_allclose(S_p - S_p_gas, S_F, rtol=1e-9, atol=1e-9 * S_F.max())
+
+
+def test_recorded_angles_and_velocities_against_the_rotation_matrices():
+    particle = Ellipsoid(90*nm, 65*nm, 40*nm, orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    ω0 = np.array([3e5, -2e5, 4e5])
+    sim = RigidBodySimulation(trap=free_trap(particle), num_samples=1500, Δt=2e-9, ω0=ω0, gas_damping=False,
+                              record_angular_velocity=True, zero_mean=False)
+    np.testing.assert_allclose(sim.angular_velocities_lab()[0], ω0, rtol=1e-12)
+    R = Rotation.from_quat(sim.quaternions[:, [1, 2, 3, 0]]).as_matrix()  # body to lab, (x, y, z, w) in scipy
+    θ = np.array([sim.traces[axis].values for axis in 'αβγ']).T
+    assert np.max(np.abs(θ)) > 0.5  # a turn of the order of a radian
+    np.testing.assert_allclose(Rotation.from_rotvec(θ).as_matrix() @ R[0], R, atol=1e-12)
+    # R(t + Δt) R(t - Δt)ᵀ is the rotation by 2 ω Δt about the lab axes
+    ω = Rotation.from_matrix(R[2:] @ R[:-2].transpose(0, 2, 1)).as_rotvec() / (2 * sim.Δt)
+    recorded = np.array([sim.traces[axis].values for axis in ('ωx', 'ωy', 'ωz')]).T
+    assert np.max(np.abs(np.ptp(recorded, axis=0))) > 1e5  # the lab velocity precesses
+    np.testing.assert_allclose(recorded[1:-1], ω, atol=1e-5 * np.linalg.norm(ω0))
 
 
 def test_rigid_body_force_noise_contains_the_directed_noise_of_the_trap():
@@ -564,7 +629,7 @@ def test_rigid_body_force_noise_contains_the_directed_noise_of_the_trap():
     n = np.array([np.cos(ψ), np.sin(ψ), 0])
     S = 2 * kB * gas.T * particle.m * (trap.Γth_tensor + β**2 * trap.Γth * np.outer(n, n))
     sim = RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1)
-    np.testing.assert_allclose(lab_force_noise(sim), S, rtol=1e-12, atol=1e-12 * S.max())
+    np.testing.assert_allclose(noise_densities(sim)[0], S, rtol=1e-12, atol=1e-12 * S.max())
     np.testing.assert_allclose(sim.momentum_noise_psd, S, rtol=1e-12, atol=1e-12 * S.max())
     free = FreeSpaceSimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1)
     G = free.noise_matrix()[3:6]
@@ -572,7 +637,7 @@ def test_rigid_body_force_noise_contains_the_directed_noise_of_the_trap():
     # the tweezer shorthand has β = √2; without gas noise there is neither
     assert Trap(tweezer=Tweezer(), particle=particle).β == pytest.approx(np.sqrt(2), rel=1e-15, abs=0)
     for quiet in ({'gas_noise': False}, {'gas_damping': False}):
-        assert not np.any(lab_force_noise(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, **quiet)))
+        assert not np.any(noise_densities(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, **quiet)))
 
 
 def test_rigid_body_says_that_it_does_not_use_measured_frequencies():
@@ -623,6 +688,12 @@ def test_angular_damping_and_torque_drive():
     t = sim.time_array
     expected = 1e-24 / (I * 2e5) * (1 - np.exp(-2e5 * t))
     assert np.max(np.abs(ω - expected)) < 1e-6 * expected[-1]
+    # an oscillating torque τ cos(ω t + φ) alone: L_z = τ (sin(ω t + φ) - sin φ)/ω
+    τ, ω_drive, φ = 3e-24, 2 * π * 1.7e5, 0.6
+    sim = RigidBodySimulation(trap=free_trap(particle), num_samples=2000, Δt=1e-8, gas_damping=False,
+                              torque_drive={'amplitude': (0, 0, τ), 'ω': ω_drive, 'phase': φ})
+    expected = τ * (np.sin(ω_drive * sim.time_array + φ) - np.sin(φ)) / ω_drive
+    np.testing.assert_allclose(sim.angular_momenta_lab()[:, 2], expected, atol=1e-6 * τ / ω_drive)
 
 
 @pytest.mark.slow
