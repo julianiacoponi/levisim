@@ -231,6 +231,42 @@ def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
     assert tr.theory.Γx == pytest.approx(2 * Γx0, rel=1e-12)
 
 
+def test_coherence_of_x_and_y_with_different_noise_on_the_two_axes():
+    """γxy = |Sxy|/√(Sxx Syy) = β²|cos ψ sin ψ| Sth/√(Sffx Sffy), with Sffx, Sffy the total force noises of the two axes"""
+    from levisim.core.constants import kB
+    from levisim.core.units import mbar
+    from levisim.physics import Gas, PaulTrap, Sphere, Spheroid
+    from levisim.physics.particle import body_axis_to_quaternion
+    ψ, β, gas = 0.7, 1.2, Gas(P=1e-3 * mbar)
+    along_y = body_axis_to_quaternion((0, 1, 0))
+    paul = PaulTrap.linear(V_rf=100, Ω_rf=20 * kHz, r0=1e-3, U_endcap=0, z0=1e-3, κ_geom=0.3, voltage_noise_psd=(3e-4)**2,
+                           noise_distances=(1e-3, 5e-3, 5e-3))
+    traps = {
+        'the same on both axes': Trap(particle=Sphere(r=60 * nm), gas=gas, ψ=ψ, β=β),
+        'an elongated particle': Trap(particle=Spheroid(150 * nm, 50 * nm, orientation=along_y), gas=gas, ψ=ψ, β=β),
+        'electrode noise on x': Trap(tweezer=Tweezer(), particle=Sphere(r=60 * nm, charge=200), extra_fields=[paul], gas=gas, ψ=ψ, β=β),
+    }
+    values = {}
+    for name, trap in traps.items():
+        thermal = 2 * trap.bead.m * kB * gas.T * np.diag(trap.Γth_tensor)
+        electrodes = np.diag(paul.noise(trap.bead)) if paul in trap.fields else np.zeros(3)
+        directed = β**2 * 2 * trap.bead.m * kB * gas.T * trap.Γth
+        x, y = (thermal + electrodes)[:2] + directed * np.array([np.cos(ψ)**2, np.sin(ψ)**2])
+        expected = directed * np.cos(ψ) * np.sin(ψ) / np.sqrt(x * y)
+        theory = trap.theory
+        assert theory.γxy == pytest.approx(expected, rel=1e-9, abs=0), name
+        ω = np.array([0.9, 1.0, 1.3]) * trap.Ωx
+        np.testing.assert_allclose(np.abs(theory.Sxy(ω)) / np.sqrt(theory.Sxx(ω) * theory.Syy(ω)), theory.γxy, rtol=1e-12)
+        values[name] = theory.γxy
+    # the equal-noise formula alone would give the first value for all
+    c, s = np.cos(ψ), np.sin(ψ)
+    assert values['the same on both axes'] == pytest.approx(
+        β**2 * c * s / np.sqrt((1 + β**2 * c**2) * (1 + β**2 * s**2)), rel=1e-12, abs=0)
+    assert values['an elongated particle'] > 1.02 * values['the same on both axes']
+    assert values['electrode noise on x'] < 0.9 * values['the same on both axes']
+    assert Trap(gas=Gas(P=0)).theory.γxy == 0
+
+
 def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering():
     """#86: real σ_Rayleigh, true σ_scattering vs σ_extinction, |α_eff|² recoil, real static CS."""
     from levisim.core.constants import ħ, ε0
