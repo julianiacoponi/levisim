@@ -65,7 +65,9 @@ $$
 $$
 
 which vanishes for an isotropic sphere and reduces in the principal frame to
-$\hbar k^3(\alpha_j - \alpha_k)^2(|E_j|^2 + |E_k|^2)/(12\pi\varepsilon_0)$. Rotational gas damping
+$\hbar k^3(\alpha_j - \alpha_k)^2(|E_j|^2 + |E_k|^2)/(12\pi\varepsilon_0)$. A particle that absorbs light
+also gets the shot noise of the absorbed photons, for a sphere $\hbar^2$ times the absorption rate about
+the axes across the polarisation (`levisim.physics.rotation`). Rotational gas damping
 and diffusion $\mathbf D_\text{rot} = 2k_B T\,\boldsymbol\Gamma_\text{rot}\mathbf I$ follow
 Martinetz et al. (2018) (see [Particles and materials](particles_and_materials.md)).
 

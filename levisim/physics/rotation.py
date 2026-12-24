@@ -41,11 +41,20 @@ and the two-sided torque noise is ::
 
     S_τ = ħ k³/(12π ε0) · Re(M M†)                                                [N²m²/Hz]
 
-normalised so that the same construction for the force reproduces levisim's translational recoil
-noise (`Tweezer.noise`, (2, 1, 7)·ħ k⁵ ‖α‖² E0²/(60π ε0)). In the principal frame of α, for
-rotation about axis i (j, k the other two) it is ħ k³ (α_j - α_k)² (‖E_j‖² + ‖E_k‖²)/(12π ε0),
-which is the rotational recoil heating of Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)
-(their ξ_q = S_τ,q·θ_zpf²/ħ², with the photon scattering rate γsc ε² χ² written as k³‖α‖²E0²/(12π ε0 ħ)).
+normalised so that the same construction for the force gives the recoil noise of the scattered light
+across the beam (`Tweezer.noise`, (2, 1)·ħ k⁵ ‖α‖² E0²/(60π ε0) along x and y for light polarised along
+y). In the principal frame of α, for rotation about axis i (j, k the other two) it is
+ħ k³ (α_j - α_k)² (‖E_j‖² + ‖E_k‖²)/(12π ε0), which is the rotational recoil heating of Rudolph et al.,
+Phys. Rev. A 103, 043514 (2021), Eq. (31b) (their ξ_q = S_τ,q·θ_zpf²/ħ², with the photon scattering rate
+γsc ε² χ² written as k³‖α‖²E0²/(12π ε0 ħ)).
+
+Absorbed photons add their shot noise. The losses in the particle make its dipole fluctuate in turn, with
+the strength of the part Q of the polarisability that absorbs, and the field turns that dipole ::
+
+    S_τ,abs = (ħ/2) · Re(X Q X†),   X_ij = ε_ijk E_k*,   Q = (α - α†)/2i - k³/(6π ε0) α α†
+
+For a sphere, which absorbs G = Q E0²/(2ħ) photons per second, it is ħ² G (δ_ij - Re(e_i e_j*)): ħ² G about
+every axis across a linear polarisation, and none about the polarisation.
 
 References:
 
@@ -229,12 +238,17 @@ def magnetic_torque(B, magnetic_moment=None, χ_lab=None, V=None):
 
 def recoil_torque_noise(α_lab, E, k):
     """
-    Two-sided recoil torque noise S_τ (3×3, lab frame) of a dipole α_lab (complex 3×3, lab frame)
-    in a light field of complex amplitude E (3,) and wavenumber k [1/m] (see the module docstring)
+    Two-sided recoil torque noise S_τ (3×3, lab frame) of the light that a dipole α_lab (complex 3×3,
+    lab frame) scatters and absorbs from a field of complex amplitude E (3,) and wavenumber k [1/m] (see
+    the module docstring) ::
 
-        S_τ = ħ k³/(12π ε0) · Re(M M†),   M_il = ε_ijk α_jl E_k + ε_ijl p_j,   p = α E
+        S_τ = ħ k³/(12π ε0) · Re(M M†) + (ħ/2) · Re(X Q X†)
+        scattered:  M_il = ε_ijk α_jl E_k + ε_ijl p_j,   p = α E
+        absorbed:   X_ij = ε_ijk E_k*,   Q = (α - α†)/2i - k³/(6π ε0) α α†
 
-    The full complex α_lab is used for the scattering amplitudes, matching `Tweezer.noise`.
+    The full complex α_lab is used for the scattering amplitudes, matching `Tweezer.noise`. α_lab has to
+    contain the radiation reaction, as `Tweezer.lab_effective_polarisability` does, for Q to be the
+    absorption; a Q below 0 (e.g. of a real α) counts as none.
     [N²·m²/Hz]
     """
     α = np.asarray(α_lab, dtype=complex)
@@ -242,7 +256,13 @@ def recoil_torque_noise(α_lab, E, k):
     p = α @ E
     ε = -GENERATORS  # ε[i, j, k] = ε_ijk
     M = np.einsum('ijk,jl,k->il', ε, α, E) + np.einsum('ijl,j->il', ε, p)
-    return ħ * k**3 / (12 * π * ε0) * np.real(M @ np.conj(M).T)
+    S = ħ * k**3 / (12 * π * ε0) * np.real(M @ np.conj(M).T)
+    Q, axes = np.linalg.eigh((α - np.conj(α).T) / 2j - k**3 / (6 * π * ε0) * (α @ np.conj(α).T))
+    Q = np.where(Q > 1e-12 * np.max(np.abs(α)), Q, 0.0)  # a lossless particle leaves round-off
+    if np.any(Q):
+        X = np.einsum('ijk,k->ij', ε, np.conj(E)) @ axes
+        S = S + ħ / 2 * np.real((X * Q) @ np.conj(X).T)
+    return S
 
 
 # --------------------------------------------------------------------------------------------------

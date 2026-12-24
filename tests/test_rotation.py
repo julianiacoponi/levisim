@@ -192,6 +192,46 @@ def test_recoil_torque_noise_principal_frame_and_rudolph_weights():
     assert np.all(S == 0)
 
 
+def test_torque_noise_of_an_absorbing_sphere_is_the_shot_noise_of_its_photons():
+    from levisim.physics import Sphere
+    from levisim.physics.materials import GOLD
+    sphere = Sphere(r=40*nm, material=GOLD, λ=1064*nm)
+    for ψ, ζ in ((0, 0), (0.3, 0.4), (π/4, 0)):
+        tweezer = Tweezer(Power=100e-3, λ=1064*nm, polarisation=Tweezer.elliptical_polarisation(ψ, ζ))
+        k, α = tweezer.k, tweezer.effective_polarisability(sphere)
+        # extinction minus scattering cross-section, times the photon flux of the focus
+        σ = k * np.imag(α) / ε0 - k**4 * abs(α)**2 / (6 * π * ε0**2)
+        photons = σ * tweezer.I0 / (ħ * tweezer.ω)
+        e = tweezer.polarisation
+        S = tweezer.recoil_torque_noise(sphere)
+        np.testing.assert_allclose(S, ħ**2 * photons * (np.eye(3) - np.real(np.outer(e, np.conj(e)))), rtol=1e-9, atol=1e-9 * S.max())
+        assert S[2, 2] == pytest.approx(5.65e-56, rel=2e-3, abs=0)
+
+
+def test_torque_noise_of_an_absorbing_ellipsoid_against_the_scattering_matrix():
+    """
+    The electric dipole wave with polarisation amplitudes a (a†a photons per second) leaves as S a + N b, S = 1 + 2iβα,
+    β = k³/6πε0, with vacuum b from the losses, N N† = 1 - S S†; the torque is the angular momentum a† L a that comes in
+    minus the one that goes out, (L_i)_jk = -iħ ε_ijk
+    """
+    from levisim.physics import Material
+    particle = Ellipsoid(14*nm, 9*nm, 6*nm, material=Material('lossy glass', 2200.0, permittivity=2.1 + 1e-6j),
+                         orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0.35, 0.6))
+    α, E, β = tweezer.lab_effective_polarisability(particle), tweezer.field_vector((0, 0, 0)), tweezer.k**3 / (6 * π * ε0)
+    S, a, L = np.eye(3) + 2j * β * α, E / np.sqrt(8 * ħ * β), 1j * ħ * GENERATORS
+    vacuum = [L[i] - np.conj(S).T @ L[i] @ S for i in range(3)]
+    losses = np.eye(3) - S @ np.conj(S).T
+    scattered, absorbed = np.zeros((3, 3)), np.zeros((3, 3))
+    for i in range(3):
+        for j in range(3):
+            scattered[i, j] = np.real(np.conj(a) @ vacuum[i] @ np.conj(vacuum[j]).T @ a)
+            absorbed[i, j] = np.real(np.conj(S @ a) @ L[i] @ losses @ L[j] @ S @ a)
+    assert 0.2 < absorbed.max() / scattered.max() < 5  # the test sees both
+    # recoil_torque_noise keeps the leading order in β‖α‖ = 5e-5
+    np.testing.assert_allclose(tweezer.recoil_torque_noise(particle), scattered + absorbed, atol=2e-4 * (scattered + absorbed).max())
+
+
 def test_libration_recoil_heating_rate():
     trap = Trap(tweezer=Tweezer(), particle=aligned_spheroid())
     S = np.diag(trap.torque_noise_psd)
