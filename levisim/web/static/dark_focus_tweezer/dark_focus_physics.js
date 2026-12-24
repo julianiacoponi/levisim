@@ -495,6 +495,9 @@ function rememberedPocket(w0, zR, theta, g, R) {
   return pockets.get(key);
 }
 
+/** Whether there is a pocket with a wall of more than a thousandth of I0; with a lower one the light is as good as open */
+const isClosed = (pocket) => Boolean(pocket) && pocket.escape - pocket.lowest > 1e-3;
+
 /**
  * Computes the full Dark Focus Tweezer state, matching `compute_dark_focus_state` in Python.
  */
@@ -620,12 +623,14 @@ export function computeDarkFocusStateJS(rawParams = {}) {
     Sbg[i] = detection_floor;
   }
 
-  let status = 'WEAK BARRIER (< 3 kBT)';
+  let status = 'DARK CORE OPEN (MODES UNBALANCED)';
   if (trapped) status = 'TRAPPED IN DARK FOCUS';
   else if (m >= 1.0) status = 'UNSTABLE (n_p >= n_m, ATTRACTIVE)';
   else if (gauss_weight < 0.08) status = 'TRAP LOST (PURE LG BRIGHT CORE)';
-  else if (!pocket && Math.cos(theta) > -Math.SQRT1_2) status = 'DARK CORE OPEN (PHASE DETUNED)';    // more than 45° away from π
-  else if (!pocket && R > w0) status = 'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)';
+  else if (pocket || isClosed(beam.pocket)) status = 'WEAK BARRIER (< 3 kBT)';
+  // the light would enclose a small sphere
+  else if (isClosed(rememberedPocket(w0, zR, theta, gauss_weight, 0).pocket)) status = 'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)';
+  else if (Math.cos(theta) > -Math.SQRT1_2) status = 'DARK CORE OPEN (PHASE DETUNED)';    // more than 45° away from π
 
   return {
     engine: 'js-60fps',

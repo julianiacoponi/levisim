@@ -637,7 +637,7 @@ export class DarkFocusTweezerScene {
     // Warning sign: lit when the particle is not held in the bottle
     if (this.warningSign && this.warningSign.userData && this.warningSign.userData.setWarning) {
       const msg = telemetry ? telemetry.status : 'TRAP LOST';
-      let advice = 'KEEP n_p BELOW n_m, θ NEAR 180° AND SOME GAUSSIAN WEIGHT';
+      let advice = 'KEEP n_p BELOW n_m, θ NEAR 180° AND THE GAUSSIAN WEIGHT NEAR 0.5';
       if (/TOO LARGE/.test(msg)) advice = 'USE A SMALLER SPHERE OR A LOWER NA';
       else if (/WEAK/.test(msg)) advice = 'RAISE THE POWER, OR BRING θ NEAR 180° AND THE WEIGHT NEAR 0.5';
       this.warningSign.userData.setWarning(!trapped, msg, performance.now() / 1000, advice);

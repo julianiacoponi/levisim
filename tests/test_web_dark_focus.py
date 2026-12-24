@@ -94,6 +94,19 @@ def test_js_dark_focus_matches_python(regime, browser_regimes):
     assert (js['telemetry']['rho_eq_um'] > 0.1) is ('ring' in regime)
 
 
+def test_random_settings_agree_between_engines():
+    """Ten settings drawn from the ranges of the sliders, for spheres that may fit into the bottle and are pushed by the light"""
+    sliders = {'power_mW': (1, 120), 'na': (0.25, 0.80), 'phase_deg': (0, 360), 'gauss_weight': (0, 1), 'radius_nm': (100, 500),
+               'n_particle': (1.20, 1.50), 'n_medium': (1.50, 1.75), 'viscosity_mPas': (0.2, 15)}
+    rng = np.random.default_rng(5)
+    settings = [{name: float(rng.uniform(*ends)) for name, ends in sliders.items()} for _ in range(10)]
+    verdicts = set()
+    for js, params in zip(_browser(settings), settings, strict=True):
+        assert_same_state({**js, 'engine': 'python-levisim'}, _server(params))
+        verdicts.add(js['telemetry']['status'])
+    assert len(verdicts) >= 3                                          # the draw covers traps as well as reasons to lose them
+
+
 # A setting in which no parameter has a special value, and one change of each parameter from there
 GENERIC = {
     'power_mW': 24.0, 'na': 0.50, 'phase_deg': 165.0, 'gauss_weight': 0.54, 'radius_nm': 400.0, 'n_particle': 1.43, 'n_medium': 1.52,
@@ -147,20 +160,22 @@ def test_dark_focus_phase_lesson_agrees_between_engines(power_mW, phase_deg, tra
 
 def test_status_says_why_nothing_is_trapped():
     """An open core, a closed one with a low wall, a sphere too large and an attracted one are told apart, in both engines"""
-    settings = {
-        'DARK CORE OPEN (PHASE DETUNED)': {'phase_deg': 0.0, 'gauss_weight': 0.80},
-        'WEAK BARRIER (< 3 kBT)': {'phase_deg': 60.0},
-        'TRAP LOST (PURE LG BRIGHT CORE)': {'gauss_weight': 0.05},
-        'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)': {'radius_nm': 700.0},
-        'UNSTABLE (n_p >= n_m, ATTRACTIVE)': {'n_medium': 1.33},
-        'TRAPPED IN DARK FOCUS': {'phase_deg': 100.0},
-    }
-    for (status, params), js in zip(settings.items(), _browser(list(settings.values())), strict=True):
+    settings = [
+        ('TRAPPED IN DARK FOCUS', {'phase_deg': 100.0}),
+        ('WEAK BARRIER (< 3 kBT)', {'phase_deg': 60.0}),
+        ('WEAK BARRIER (< 3 kBT)', {'phase_deg': 60.0, 'radius_nm': 100.0, 'power_mW': 2.0}),
+        ('NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)', {'radius_nm': 700.0}),
+        ('NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)', {'radius_nm': 400.0, 'phase_deg': 110.0, 'na': 0.95}),
+        # here not even a small sphere is held
+        ('DARK CORE OPEN (PHASE DETUNED)', {'phase_deg': 20.0, 'gauss_weight': 0.96}),
+        ('DARK CORE OPEN (MODES UNBALANCED)', {'gauss_weight': 0.94, 'radius_nm': 700.0}),
+        ('TRAP LOST (PURE LG BRIGHT CORE)', {'gauss_weight': 0.05}),
+        ('UNSTABLE (n_p >= n_m, ATTRACTIVE)', {'n_medium': 1.33}),
+    ]
+    for (status, params), js in zip(settings, _browser([params for _, params in settings]), strict=True):
         for telemetry in (_server(params)['telemetry'], js['telemetry']):
-            assert telemetry['status'] == status
+            assert telemetry['status'] == status, params
             assert telemetry['trapped'] is (status == 'TRAPPED IN DARK FOCUS')
-            # only a closed pocket has a way out with a height
-            assert (telemetry['trap_depth_kT'] > 0) is (status in ('WEAK BARRIER (< 3 kBT)', 'TRAPPED IN DARK FOCUS'))
 
 
 def test_dark_focus_physics_properties():
@@ -190,6 +205,22 @@ def test_dark_focus_physics_properties():
     water = _server({'n_particle': 1.45, 'n_medium': 1.33})
     assert water['telemetry']['trapped'] is False
     assert water['telemetry']['alpha_cm'] > 0.0
+
+
+def test_plotted_lines_go_through_the_trap_and_are_labelled_so():
+    """At 150° the trap lies 0.5 µm in front of the focus: the light and the energy across it are those at its own height"""
+    state, dft = _run_js_dark_focus({'phase_deg': 150.0}), DarkFocusTweezer(θ=np.radians(150))
+    bead, trap = Bead(r=250 * nm, λ=780 * nm, εr=1.45**2), state['telemetry']['z_eq_um'] * 1e-6
+    x, z = np.array(state['x_um']) * 1e-6, np.array(state['z_um']) * 1e-6
+    assert_allclose(trap, -0.506e-6, rtol=2e-3)
+    assert_allclose(state['I_x_norm'], dft.normalized_intensity(np.abs(x), trap), rtol=1e-6)
+    assert_allclose(state['I_z_norm'], dft.normalized_intensity(0.0, z), rtol=1e-6)
+    lowest = dft.potential([0.0, 0.0, trap], bead)
+    kT = 1.380649e-23 * 300.0
+    assert_allclose(state['V_x_kT'], [(dft.potential([v, 0.0, trap], bead) - lowest) / kT for v in x], rtol=1e-6, atol=1e-6)
+    app = (STATIC_DIR / 'dark_focus_tweezer' / 'app.js').read_text(encoding='utf-8')
+    for label in ('I(x, z_{eq})', 'I(ρ_{eq}, z)', 'V(x, z_{eq})', 'V(ρ_{eq}, z)'):
+        assert label in app
 
 
 def test_dark_focus_dispatch_routes_and_js_syntax():

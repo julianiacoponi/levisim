@@ -110,9 +110,10 @@ spectra of the overdamped motion from `analyze()`, or give the samples this time
   about 10 % up to 450 nm and by 30 % at 575 nm; the model has no polarisation. Away from $\theta = \pi$ the
   15 % hold up to 400 nm; at 130° the wall of the 575 nm sphere comes out a third too high.
 - **Trapping condition:** requires $n_p < n_m$ ($\alpha < 0$), $\theta \approx \pi$, and balanced
-  mode weights (`gauss_weight ≈ 0.5`). `dft.analyze(bead)` flags weak barriers ($< 3\,k_B T$),
-  phase detuning, spheres too large for the bottle, and attractive regimes ($n_p \ge n_m$). With less light
-  in the Gaussian mode the trap can be a ring around the axis (`rho_eq_m > 0`).
+  mode weights (`gauss_weight ≈ 0.5`). `dft.analyze(bead)['status']` tells why nothing is trapped: a barrier
+  below $3\,k_B T$, a sphere too large for the bottle, an open bottle (phase detuned or modes unbalanced),
+  or attraction ($n_p \ge n_m$). With less light in the Gaussian mode the trap can be a ring around the axis
+  (`rho_eq_m > 0`).
 - **What `analyze()` returns:** `trap_depth_kT` is the escape barrier, the lowest pass out of the trap. The walls
   on the two lines through the minimum, `barrier_rho_kT` and `barrier_z_kT`, are higher. The
   spreads and the excess kurtosis belong to the coordinates $x$ and $z$ that a detector sees, and the

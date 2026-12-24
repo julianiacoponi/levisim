@@ -585,6 +585,11 @@ class DarkFocusTweezer(ForceElement):
         lowest = float(self._mean_intensity(ρ_eq, z_eq, R))
         return _Pocket(ρ_eq, z_eq, lowest, float(escape[ir, iz]), ρ, z, light, (ir, iz))
 
+    @staticmethod
+    def _is_closed(pocket) -> bool:
+        """Whether there is a pocket with a wall of more than a thousandth of I0; with a lower one the light is as good as open"""
+        return pocket is not None and pocket.escape - pocket.lowest > 1e-3
+
     def _polish_minimum(self, ρ, z, R):
         """
         The minimum of the averaged light next to the grid point (ρ, z), by Newton's method. None if there is
@@ -745,9 +750,8 @@ class DarkFocusTweezer(ForceElement):
         gamma0 = 6.0 * π * float(viscosity) * R
         D_th = kBT / gamma0
 
-        pocket = self._deepest_pocket(R) if V_scale > 0.0 else None
-        if pocket is not None and V_scale * (pocket.escape - pocket.lowest) < 0.1 * kBT:
-            pocket = None
+        bottle = self._deepest_pocket(R) if alpha < 0 else None
+        pocket = bottle if bottle is not None and V_scale * (bottle.escape - bottle.lowest) >= 0.1 * kBT else None
         if pocket is None:
             rho_eq, z_eq, lowest = 0.0, 0.0, float(self._mean_intensity(0.0, 0.0, R))
             walls = [(0.0, lowest)] * 3
@@ -808,12 +812,14 @@ class DarkFocusTweezer(ForceElement):
             status = 'UNSTABLE (n_p >= n_m, ATTRACTIVE)'
         elif self.gauss_weight < 0.08:
             status = 'TRAP LOST (PURE LG BRIGHT CORE)'
-        elif pocket is None and np.cos(self.θ) > -np.sqrt(0.5):          # more than 45° away from π
-            status = 'DARK CORE OPEN (PHASE DETUNED)'
-        elif pocket is None and self.mie_overlap and R > self.w0:
-            status = 'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)'
-        else:
+        elif pocket is not None or self._is_closed(bottle):
             status = 'WEAK BARRIER (< 3 kBT)'
+        elif self._is_closed(self._deepest_pocket(0.0)):                 # the light would enclose a small sphere
+            status = 'NO WALL (SPHERE TOO LARGE FOR THE BOTTLE)'
+        elif np.cos(self.θ) > -np.sqrt(0.5):                             # more than 45° away from π
+            status = 'DARK CORE OPEN (PHASE DETUNED)'
+        else:
+            status = 'DARK CORE OPEN (MODES UNBALANCED)'
 
         return {
             'f_Hz': f_Hz,
