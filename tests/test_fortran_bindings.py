@@ -827,6 +827,20 @@ def test_non_finite_numbers_are_refused(run, normals_per_step, name, bad):
         run(arrays['X0'], arrays['p_vec'], arrays['G'], arrays['S'], 0.2 * μs, 2, normals=arrays['normals'])
 
 
+def test_non_finite_cavity_parameters_are_refused(monkeypatch):
+    """NaN in a parameter of the cavity system is an error too: LAPACK's ZGEEV would end the process on it."""
+    system = dict(delta=-1.0, kappa=2.0, theta_hom=0.1, noise_photons=0.0, omega_m=[1.0, 1.3], gamma_m=[1e-3, 1e-3],
+                  g_light=[0.1, 0.1], phase=[0.0, 0.2], n_bath=[10.0, 10.0], g_mech=np.zeros((2, 2)), omega_grid=[1.0])
+    for name, value in system.items():
+        with pytest.raises(ValueError, match=f'{name}.* must be finite'):
+            lf.cavity_spectra_raw(**{**system, name: value + np.nan * np.ones(np.shape(value))})
+
+    mtrap = _make_web_lab_cavity()
+    monkeypatch.setattr(type(mtrap.cavity), 'κ', np.nan)
+    with pytest.raises(ValueError, match='κ.* must be finite'):
+        lf.cavity_drift_eigenvalues(mtrap)
+
+
 def test_lapack_failure_in_baoab_is_an_exception():
     """
     A noise covariance that LAPACK cannot diagonalise raises RuntimeError and leaves the Python process alive

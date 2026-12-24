@@ -488,9 +488,8 @@ def _extract_multitrap_arrays(mtrap):
     noise_photons = float(qfac[1])
     n_bath = _f64(qfac[3::2], name='n_bath', ndim=1, shape=(num_dims,))
     g_mech = _f64(mtrap.mechanical_coupling_matrix, name='g_mech', ndim=2, shape=(num_dims, num_dims))
-    delta = float(mtrap.cavity.Δ_eff)
-    kappa = float(mtrap.cavity.κ)
-    theta_hom = float(mtrap.cavity.θhom)
+    cavity = mtrap.cavity
+    delta, kappa, theta_hom = _f64([cavity.Δ_eff, cavity.κ, cavity.θhom], name='cavity [Δ_eff, κ, θhom]', ndim=1)
     return num_dims, delta, kappa, theta_hom, noise_photons, omega_m, gamma_m, g_light, phase, n_bath, g_mech
 
 
@@ -521,6 +520,7 @@ def cavity_spectra_raw(
     (
         num_dims, omega_m_a, gamma_m_a, g_light_a, phase_a, n_bath_a, g_mech_a,
     ) = _validate_cavity_arrays(omega_m, gamma_m, g_light, phase, n_bath, g_mech)
+    _f64([delta, kappa, theta_hom, noise_photons], name='[delta, kappa, theta_hom, noise_photons]', ndim=1)
     omega_a = _f64(omega_grid, name='omega_grid', ndim=1)
     n_omega = len(omega_a)
 
