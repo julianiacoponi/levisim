@@ -370,7 +370,7 @@ beta = arccos(trace(M) / 2) / pi                         <span class="c"># bound
     <p class="preset-note" id="magnetic-gas-note" aria-live="polite"></p>
     <div><p class="group-label">Settings</p>
       <div class="presets" id="magnetic-presets">
-        <button type="button" data-b="380" data-material="graphite" data-note="Pyrolytic graphite at 380 T/m: the default of levisim&rsquo;s magnetic trap lab."><b>levisim lab default</b><small>graphite, b&prime; = 380 T/m</small></button>
+        <button type="button" data-b="380" data-material="graphite" data-note="Pyrolytic graphite at 380 T/m, its c axis pointing out of the page: the default of levisim&rsquo;s magnetic trap lab. Along that axis it oscillates at 24.4 Hz."><b>levisim lab default</b><small>graphite, b&prime; = 380 T/m</small></button>
         <button type="button" data-b="10000" data-material="silica" data-note="Silica at about 10&#8308; T/m, the gradient stated by Slezak et al., New J. Phys. 20, 063028 (2018). Their trap is not a single quadrupole: its measured frequencies are 59.6, 96.9 and 7.01 Hz, which levisim reproduces with a three-multipole field."><b>2018 Slezak <i>Pittsburgh</i></b><small>silica, b&prime; &asymp; 10&#8308; T/m</small></button>
       </div>
       <p class="preset-note" id="magnetic-preset-note" aria-live="polite"></p></div>
@@ -393,7 +393,8 @@ beta = arccos(trace(M) / 2) / pi                         <span class="c"># bound
   </figure>
   <div class="prose">
     <p>Near its zero the field is a linear map of position, <span class="m">B = G(r)</span>, and the particle&rsquo;s energy is <span class="m">&minus;(&chi;V/2&mu;<sub>0</sub>)(B|B) + m g y</span>. With &chi; negative, the square of the field is a bowl. The stiffness is the map G applied twice, so the axis with twice the gradient is four times as stiff, and the frequencies come out as <span class="m">&radic;(&minus;&chi;/&mu;<sub>0</sub>&rho;) b&prime; &times; (1, 2, 1)</span>.</p>
-    <p>Nothing in that depends on the size of the particle: a speck and a bead of the same material ring at the same frequency and hang at the same depth, g/&omega;<sub>y</sub>&sup2; below the zero. Only the material and the gradient matter. Weakly diamagnetic silica needs a gradient some forty times stronger than graphite for the same frequency.</p>
+    <p>Nothing in that depends on the size of the particle: a speck and a bead of the same material ring at the same frequency and hang at the same depth, g/&omega;<sub>y</sub>&sup2; below the zero. Only the material and the gradient matter. Weakly diamagnetic silica needs a gradient 2.7 times stronger than graphite for the same frequency.</p>
+    <p>Pyrolytic graphite has two susceptibilities, &minus;8.5 &times; 10&#8315;&#8309; for a field along its sheets and &minus;4.5 &times; 10&#8315;&#8308; for one across them. Its energy is lowest with the field along the sheets, so here it hangs with its c axis, the normal of the sheets, pointing out of the page, and the two motions shown go with the weaker value. Along the c axis the frequency is &radic;(4.5/0.85) = 2.3 times the sideways one.</p>
     <p><strong>When it holds.</strong> A diamagnet always has a resting point below the zero of a quadrupole, but the field there, 2 b&prime; times the sag, has to be one that magnets can make: weakly diamagnetic silica at a few hundred T/m would need several tesla, and the page warns. A paramagnet (aluminium here) cannot be held at all: it is drawn to strong field, and a static field has no maximum in free space. Feedback against the measured velocity cools the motion as it does in the other traps; the particle&rsquo;s thermal motion is drawn far larger than life.</p>
   </div>
 <pre><span class="c"># levisim/ga/diamagnetic.py, in the algebra x+ y+ z+</span>
@@ -493,7 +494,7 @@ field = u * (x ^ (t - z))                                                <span c
     <p>The frequencies span five decades, from tens of hertz for the magnet and the oil-damped dark focus to more than a hundred kilohertz for the tweezer in vacuum. That range is why the four are used for different experiments.</p>
     <p><strong>Cooling.</strong> Choose a way of cooling and each trap shows what it does to that trap&rsquo;s well, where it is used at all. Parametric feedback belongs to the tweezer, whose stiffness is the laser power: stiffer while the particle climbs, looser while it falls. Cold damping needs only a force and a measurement, so it serves the tweezer (through the particle&rsquo;s charge), the Paul trap (through its electrodes) and the magnetic trap alike: the well tilts against the motion. A cavity cools by answering late, so the well lags behind the particle. The dark focus shown is in oil, where the liquid sets the temperature. The dashed curve is the well left alone.</p>
   </div>
-  <p class="source">Frequencies from levisim: its default tweezer <code>Trap()</code> (156.3, 135.8 and 35.1 kHz), the Conangla Paul trap (2.14 kHz), graphite at 380 T/m (24 and 48 Hz), and the corner frequencies of the Almeida dark focus in oil (11 and 22 Hz). The curves are schematic in height and the motion is not to a common time scale.</p>
+  <p class="source">Frequencies from levisim: its default tweezer <code>Trap()</code> (156.3, 135.8 and 35.1 kHz), the Conangla Paul trap (2.14 kHz), graphite at 380 T/m (10.6 and 21.2 Hz), and the corner frequencies of the Almeida dark focus in oil (11 and 22 Hz). The curves are schematic in height and the motion is not to a common time scale.</p>
 </section>
 <section class="scene" id="coherent-scattering">
   <p class="eyebrow">Cavity optomechanics &middot; scene 6</p>
@@ -949,7 +950,7 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
 <script src="data/scatter.js?v=43b5dd0f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
-<script src="data/more.js?v=42be6967"></script>
+<script src="data/more.js?v=03a105a7"></script>
 <script src="data/gravity.js?v=6147e455"></script>
 <script src="js/ga.js?v=7223ee51"></script>
 <script src="js/focus.js?v=b41205ee"></script>
@@ -959,7 +960,7 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
 <script src="js/dark.js?v=53dc11a8"></script>
 <script src="js/paul.js?v=844ce347"></script>
 <script src="js/magnetic.js?v=1184cec4"></script>
-<script src="js/traps.js?v=958daa85"></script>
+<script src="js/traps.js?v=9e8d365b"></script>
 <script src="js/binding.js?v=86b9f95e"></script>
 <script src="js/libration.js?v=cea01a0a"></script>
 <script src="js/gravity.js?v=99113acd"></script>

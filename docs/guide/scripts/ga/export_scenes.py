@@ -361,8 +361,7 @@ def export_more():
     from levisim.physics.fields.electric import PaulTrap, mathieu_characteristic_exponent
     from levisim.physics.fields.magnetic import MagneticTrap
     from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
-    from levisim.physics.material import Material
-    from levisim.physics.materials import FUSED_SILICA
+    from levisim.physics.materials import BISMUTH, DIAMOND, FUSED_SILICA, PYROLYTIC_GRAPHITE
     from levisim.physics.particle import Sphere, body_axis_to_quaternion
 
     rounded = lambda values, digits=6: [round(float(v), digits) for v in np.ravel(values)]  # noqa: E731
@@ -416,17 +415,18 @@ def export_more():
     print(f'  Paul trap: first region closes at q = {paul["q_max"]}; Conangla q = {paul["conangla"]["q"]}, secular {paul["conangla"]["secular_kHz"]} kHz')
 
     # --- diamagnetic levitation ---------------------------------------------------------------------
-    materials = {'graphite': ('Pyrolytic graphite', 2260.0, -4.5e-4), 'bismuth': ('Bismuth', 9780.0, -1.66e-4),
-                 'diamond': ('Diamond', 3515.0, -2.2e-5), 'silica': ('Fused silica', 2201.0, -1.128e-5)}
+    # The materials of the magnetic trap lab. The c axis of the graphite, its body z axis, points out of the page: the field in
+    # the plane of the page runs along the sheets and meets the weaker of the two susceptibilities
+    materials = {'graphite': PYROLYTIC_GRAPHITE, 'bismuth': BISMUTH, 'diamond': DIAMOND.replace(χ_m=-2.2e-5), 'silica': FUSED_SILICA}
     magnetic = {'materials': {}}
-    for key, (name, density, χ_m) in materials.items():
-        sphere = Sphere(r=5 * μm, material=Material(name, ρ=density, χ_m=χ_m))
+    for key, material in materials.items():
+        sphere = Sphere(r=5 * μm, material=material)
         trap = MagneticTrap(LocalFieldExpansion(gradient=np.diag([380.0, -760.0, 380.0])))
         χ = float(trap.susceptibility(sphere)[0, 0])
         ω = np.sqrt(np.diag(trap.stiffness((0, 0, 0), sphere)) / sphere.m)
-        assert np.allclose(diamagnetic.frequencies(380.0, χ, density), ω, rtol=1e-9)
-        magnetic['materials'][key] = {'name': name, 'rho': density, 'chi': χ, 'f_y_Hz_at_380': round(float(ω[1] / (2 * np.pi)), 4),
-                                      'sag_um_at_380': round(float(diamagnetic.sag(380.0, χ, density) / μm), 3)}
+        assert np.allclose(diamagnetic.frequencies(380.0, χ, sphere.ρ)[:2], ω[:2], rtol=1e-9)
+        magnetic['materials'][key] = {'name': material.name.capitalize(), 'rho': sphere.ρ, 'chi': χ, 'f_y_Hz_at_380': round(float(ω[1] / (2 * np.pi)), 4),
+                                      'sag_um_at_380': round(float(diamagnetic.sag(380.0, χ, sphere.ρ) / μm), 3)}
     print('  diamagnetic, 380 T/m: ' + ', '.join(f'{k} {v["f_y_Hz_at_380"]:.1f} Hz, sag {v["sag_um_at_380"]:.0f} μm' for k, v in magnetic['materials'].items()))
 
     # --- optical binding ------------------------------------------------------------------------------

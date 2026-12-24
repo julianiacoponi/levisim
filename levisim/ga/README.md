@@ -378,7 +378,7 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   point particle's; the page's 575 nm sphere is larger than these rings and would feel them less.
 - **Sizes.** Every animation carries a length scale. Where a particle cannot be drawn to scale
   (60 nm against a 3 nm thermal spread in the noise scene; 100 nm in a Paul trap with r₀ = 1 mm;
-  1 μm against a sag of a hundred) the page says so. levisim's cavity is 9.6 mm long with a 61 μm
+  1 μm against a sag of several hundred) the page says so. levisim's cavity is 9.6 mm long with a 61 μm
   waist, so its Rayleigh range, 11 mm, exceeds its length: a particle couples almost equally well
   anywhere along the axis.
 - **Axes.** Every scene marks its Cartesian axes; the axis normal to the page is a dot in a circle

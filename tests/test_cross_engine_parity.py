@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from conftest import NODE, node_json
-from scipy.constants import hbar, k as kB
+from scipy.constants import g, hbar, k as kB
 from scipy.integrate import quad, solve_ivp, trapezoid
 from scipy.linalg import expm
 
@@ -54,8 +54,7 @@ from levisim.physics.fields.magnetic import MagneticTrap
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
 from levisim.physics.focussing_optics import FocussingOptics
 from levisim.physics.interactions import Coulomb
-from levisim.physics.material import Material
-from levisim.physics.materials import FUSED_SILICA
+from levisim.physics.materials import BISMUTH, DIAMOND, FUSED_SILICA, PYROLYTIC_GRAPHITE
 from levisim.physics.particle import Sphere, body_axis_to_quaternion
 from levisim.web.server import STATIC_DIR
 
@@ -266,7 +265,7 @@ def test_ga_focus_gas_and_axial_ratio_parity():
 
 @requires_ga_docs
 def test_ga_more_traps_parity():
-    """Exported GA_MORE dark, paul, magnetic, and libration data match Core Python levisim."""
+    """Exported GA_MORE dark, paul, and libration data match Core Python levisim."""
     more = _load_ga_data('more.js')
 
     # Dark focus (Almeida 2023)
@@ -290,21 +289,35 @@ def test_ga_more_traps_parity():
     for a, q, beta_ga in more['paul']['check']:
         assert beta_ga == pytest.approx(mathieu_characteristic_exponent(a, q), abs=1e-6)
 
-    # Diamagnetic levitation (4 materials at 380 T/m)
-    for key, entry in more['magnetic']['materials'].items():
-        # entry['chi'] is the effective sphere susceptibility χ = χ_m / (1 + χ_m / 3)
-        χ_m = entry['chi'] / (1.0 - entry['chi'] / 3.0)
-        sphere = Sphere(r=5 * μm, material=Material(entry['name'], ρ=entry['rho'], χ_m=χ_m))
-        trap = MagneticTrap(LocalFieldExpansion(gradient=np.diag([380.0, -760.0, 380.0])))
-        ω_y = np.sqrt(trap.stiffness((0, 0, 0), sphere)[1, 1] / sphere.m)
-        assert entry['f_y_Hz_at_380'] == pytest.approx(ω_y / (2 * np.pi), abs=1e-4), key
-
     # Libration frequency (van der Laan 2021)
     λ = 1565 * nm
     w0 = λ / (np.pi * 0.7)
     dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
     trap_lib = Trap(tweezer=Tweezer(λ=λ, wx0=w0, wy0=w0, Power=1.05), bead=dumbbell)
     assert more['libration']['f_lib_kHz'] == pytest.approx(max(trap_lib.Ωθ.values()) / kHz, abs=0.02)
+
+
+@requires_ga_docs
+def test_ga_magnetic_scene_levitates_the_materials_of_the_library():
+    """
+    The scene's frequencies, resting point and field there, at any gradient. The c axis of the graphite (body z) points out
+    of the page, so that the two motions shown go with the susceptibility along its sheets
+    """
+    materials = {'graphite': PYROLYTIC_GRAPHITE, 'bismuth': BISMUTH, 'diamond': DIAMOND.replace(χ_m=-2.2e-5), 'silica': FUSED_SILICA}
+    gradients = np.array([60.0, 380.0, 1500.0])
+    _, rows = ga_scene('magnetic', *(js_rows(f"[numbers(a[0], '{key}').fx, numbers(a[0], '{key}').fy, numbers(a[0], '{key}').sag, restField(a[0], '{key}')]", gradients) for key in materials))
+    for (key, material), shown in zip(materials.items(), rows):
+        sphere = Sphere(r=5 * μm, material=material)
+        for b, (fx, fy, sag, B) in zip(gradients, shown):
+            source = LocalFieldExpansion(gradient=np.diag([b, -2 * b, b]))
+            trap, rest = MagneticTrap(source), (0.0, -sag * μm, 0.0)
+            f = np.sqrt(np.diag(trap.stiffness((0, 0, 0), sphere)) / sphere.m) / (2 * np.pi)
+            np.testing.assert_allclose([fx, fy], f[:2], rtol=1e-6, err_msg=key)
+            assert trap.force(rest, 0.0, sphere)[1] == pytest.approx(sphere.m * g, rel=1e-6, abs=0), key
+            assert B == pytest.approx(np.linalg.norm(source.B(rest)), rel=1e-6, abs=0), key
+            if key == 'graphite' and b == 380.0:
+                page = (GA_DIR / 'index.html').read_text(encoding='utf-8')
+                assert f'graphite at 380 T/m ({f[0]:.3g} and {f[1]:.3g} Hz)' in page and f'it oscillates at {f[2]:.3g} Hz' in page
 
 
 @requires_ga_docs
