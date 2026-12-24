@@ -416,6 +416,25 @@ def test_discord_against_a_direct_search_over_the_measurements(c, d):
     assert gaussian_discord(swapped, measured_mode=0) == pytest.approx(gaussian_discord(V), rel=1e-12, abs=0)
 
 
+@pytest.mark.parametrize('r, rel', [(2e-6, 1e-4), (5e-5, 1e-6), (1e-3, 1e-8), (0.4, 1e-12)])
+def test_discord_of_a_squeezed_vacuum_is_its_entanglement_entropy(r, rel):
+    """(1 + n)·ln(1 + n) - n·ln(n) with n = sinh²r; close to the vacuum the state is known to 1e-16/n"""
+    n = np.sinh(r)**2
+    for mode in (0, 1):
+        assert gaussian_discord(two_mode_squeezed_vacuum(r, 0.7), mode) == pytest.approx((1 + n)*np.log1p(n) - n*np.log(n), rel=rel, abs=0)
+
+
+def test_entropies_of_hot_modes():
+    """Two motions at room temperature: S = 1 + ln(n + ½), and a discord of 2.6e-11 between S's of 18.5"""
+    n = np.array([4e7, 4.4e7])
+    assert von_neumann_entropy(thermal_covariance(n)) == pytest.approx(np.sum(1 + np.log(n + 0.5)), rel=1e-14, abs=0)
+    a, b, c = 2*n[0]*np.cos(0.7)**2 + 2*n[1]*np.sin(0.7)**2 + 1, 2*n[0]*np.sin(0.7)**2 + 2*n[1]*np.cos(0.7)**2 + 1, (n[1] - n[0])*np.sin(1.4)
+    V = np.kron([[a, c], [c, b]], np.eye(2))
+    # g(ν) = 1 + ln(ν/2) for ν >> 1, and a heterodyne measurement leaves the other mode with √ε = a - c²/(b + 1)
+    assert gaussian_discord(V) == pytest.approx(np.log1p(c**2 / ((b + 1)*(a*b - c**2))), rel=1e-3, abs=0)
+    assert mutual_information(V) == pytest.approx(np.log(a*b / (a*b - c**2)), rel=1e-9, abs=0)
+
+
 def test_rotated_axes_from_positions_in_metres():
     """x' = x cos φ + y sin φ for a correlated state with Ω1 ≠ Ω2, in units of the zero-point width along x'"""
     Ω1, Ω2, φ = 150.0, 110.0, 0.3

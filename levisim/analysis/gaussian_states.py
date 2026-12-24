@@ -290,12 +290,13 @@ def purity(V):
 
 
 def _entropy_function(ν):
-    """g(ν) = ((ν+1)/2) ln((ν+1)/2) - ((ν-1)/2) ln((ν-1)/2), with g(1) = 0"""
-    ν = np.atleast_1d(np.asarray(ν, dtype=float))
-    plus, minus = (ν + 1) / 2, (ν - 1) / 2
-    with np.errstate(divide='ignore', invalid='ignore'):
-        minus_term = np.where(minus > 1e-15, minus * np.log(np.where(minus > 1e-15, minus, 1)), 0.0)
-    return plus * np.log(plus) - minus_term
+    """
+    g(ν) = (n+1) ln(n+1) - n ln n with n = (ν-1)/2, and g = 0 for ν ≤ 1
+
+    Written as ln(1+n) + n ln(1+1/n), because the difference of the two terms loses 1e-16·n ln n.
+    """
+    n = np.maximum(np.asarray(ν, dtype=float) - 1, 0) / 2
+    return np.log1p(n) + n * np.log1p(1 / np.where(n > 0, n, np.inf))
 
 
 def von_neumann_entropy(V):
@@ -308,7 +309,7 @@ def von_neumann_entropy(V):
 
 
 def _entropy(V):
-    return float(np.sum(_entropy_function(np.maximum(symplectic_eigenvalues(V), 1.0))))
+    return float(np.sum(_entropy_function(symplectic_eigenvalues(V))))
 
 
 def mutual_information(V, modes_A=(0,), modes_B=None):
@@ -332,9 +333,11 @@ def gaussian_discord(V, measured_mode=1):
     """
     Gaussian quantum discord of a two-mode state, for Gaussian measurements on `measured_mode`
 
-    Closed form of Adesso & Datta, PRL 105, 030501 (2010), written in the local symplectic
-    invariants A = det α, B = det β, C = det γ, D = det V of V = [[α, γ], [γᵀ, β]], where β is
-    the block of the measured mode. Discord is positive for almost every correlated state,
+    D = g(b) - g(ν_-) - g(ν_+) + g(√ε), Adesso & Datta, PRL 105, 030501 (2010). Local operations bring V
+    to blocks a·1 and b·1 (measured) with the correlations c ≥ |d| of X with X and P with P. A measurement
+    that projects on states of covariance diag(λ, 1/λ) then leaves the other mode with the determinant
+    ε(λ) = (a - c²/(b + λ))·(a - d²/(b + 1/λ)), whose minimum is at λ = 0 (homodyne detection of X) or at
+    the root of a quadratic equation. Discord is positive for almost every correlated state,
     separable ones included, so it does not witness entanglement (Ferraro et al., PRA 81,
     052318 (2010)). It reproduces Deplano et al. (2025)'s published D_X|Y and D_Y|X.
     [nats]
@@ -347,23 +350,18 @@ def gaussian_discord(V, measured_mode=1):
         swap = np.array([2, 3, 0, 1])
         V = V[np.ix_(swap, swap)]
     α, β, γ = V[:2, :2], V[2:, 2:], V[:2, 2:]
-    A, B, C, D = np.linalg.det(α), np.linalg.det(β), np.linalg.det(γ), np.linalg.det(V)
-
-    if B <= 1 + 1e-12:
-        # Pure measured mode (det β = 1): any physical state with a pure subsystem is a product
-        # state (E_min = A, ν = {1, √A}), so discord is identically 0 (avoids 0/0 in (B - 1)**2).
+    if not np.any(γ):
         return 0.0
-
-    if (D - A*B)**2 <= (1 + B) * C**2 * (A + D):
-        disc = max(C**2 + (B - 1)*(D - A), 0.0)
-        E_min = (2*C**2 + (B - 1)*(D - A) + 2*np.abs(C)*np.sqrt(disc)) / (B - 1)**2
-    else:
-        disc = max(C**4 + (D - A*B)**2 - 2*C**2*(A*B + D), 0.0)
-        E_min = (A*B - C**2 + D - np.sqrt(disc)) / (2*B)
-
-    ν_minus, ν_plus = np.maximum(symplectic_eigenvalues(V), 1.0)
-    g = lambda x: float(_entropy_function(max(x, 1.0))[0])
-    return g(np.sqrt(B)) - g(ν_minus) - g(ν_plus) + g(np.sqrt(max(E_min, 0.0)))
+    a, b = np.sqrt(np.linalg.det(α)), np.sqrt(np.linalg.det(β))
+    # c and d in units of √(ab)
+    c, d = np.linalg.svd(
+        np.linalg.solve(np.linalg.cholesky(α), np.linalg.solve(np.linalg.cholesky(β), γ.T).T), compute_uv=False)
+    p, q = a*b*max(1 - c**2, 0.0), a*b*max(1 - d**2, 0.0)       # ab - c² ≤ ab - d²
+    # dε/dλ ∝ u·λ² + 2v·λ + w with v ≥ 0. If w ≥ 0, no λ gives less than ε(0) ≤ ε(∞); if w < 0, u is positive
+    u, v, w = a*q*(1 + b**2) - b*(a**2 + p*q), a*b*(q - p), b*(a**2 + p*q) - a*p*(1 + b**2)
+    λ = 0.0 if w >= 0 else -w / (v + np.sqrt(v**2 - u*w))
+    ε = (p + a*λ) / (b + λ) * (a + q*λ) / (1 + b*λ)
+    return float(_entropy_function(b) + _entropy_function(np.sqrt(ε))) - _entropy(V)
 
 
 # ----------------------------------------------------------------------------------------------
