@@ -29,8 +29,9 @@ __all__ = [
 ]
 
 
-# (cos, sin) of the coupling phases Φjn_CS = 0 (x, y) and ±π/2 (z), keyed by the multiple of π/2
-EXACT_COS_SIN_OF_QUARTER_TURNS = {0: (1.0, 0.0), 1: (0.0, 1.0), -1: (0.0, -1.0)}
+# (cos, sin) of 0, 1, 2 and 3 quarter turns. The coupling phase Φjn_CS is 0 (x, y), π/2 (z), or for a
+# libration that of the tweezer's polarisation, which is 0 or ±π if it is linear
+EXACT_COS_SIN_OF_QUARTER_TURNS = ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))
 
 
 class Dimension:
@@ -217,10 +218,10 @@ class Dimension:
         # or toy_params['coupling_phase_offset_dict']
         self.coupling_phase_offset = params.get('coupling_phase_offset', 0.0)
         if not self.φ and not self.coupling_phase_offset and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
-            # NOTE: exact cos and sin of Φjn_CS = 0 or ±π/2, since np.cos(π/2) = 6.1e-17 would leave a
+            # NOTE: exact cos and sin of a multiple of π/2, since np.cos(π/2) = 6.1e-17 would leave a
             # spurious amplitude-quadrature coupling of z (these are the values sympy gave, which was
             # used here before; it took about a second to import)
-            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2))]
+            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2)) % 4]
             self.G = self.g * (cos_Φ + 1j * sin_Φ)
         else:
             self.G = self.g * np.exp(1j * self.φ_coupling)

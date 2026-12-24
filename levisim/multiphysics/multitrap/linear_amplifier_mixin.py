@@ -195,6 +195,9 @@ class LinearAmplifierMixin:
             B = self.noise_input_matrix
             self.noise_matrix = B @ np.diag(np.asarray(self.quantum_factor_per_noise_operator, dtype=float)) @ B.conj().T
 
+        # to notice an edit of them after this point (_warn_if_edited)
+        self._built_from = self._state_of_inputs()
+
         self._check_linear_stability()
 
     ################################################################################################

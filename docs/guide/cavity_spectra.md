@@ -51,6 +51,10 @@ Parameters can be supplied in two ways:
 - **Frequency grid (`ω_range`)**: evaluated pointwise in angular frequency (`kHz` = $2\pi\times10^3$
   rad/s). Choose a step well below the narrowest optically damped linewidth (~1 kHz at defaults),
   and include negative frequencies when sideband asymmetry or spectral integrals matter.
+- **Built once**: the drift and noise matrices are built at construction. A later edit of a tweezer,
+  bead, gas or interaction has no effect on them, and the next spectrum issues a `LevisimWarning`:
+  build a new `MultiTrap` to change the physics. `ω_range` and the detection settings (`cavity.θhom`,
+  `Ωhet`, `detected_port`) can be changed at any time.
 - **Equilibrium linearisation & Brownian bath**: by default `MultiTrap` linearises at the trap
   centres with a rotating-wave bath. Off-node setups can linearise at the exact static equilibrium
   of the nonlinear coherent-scattering potential, and `brownian_bath=True` switches to momentum-only

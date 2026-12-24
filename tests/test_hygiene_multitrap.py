@@ -5,6 +5,7 @@ array of all position cross spectra, the per-resonance failed-point allowance, a
 derived properties following their inputs.
 """
 import re
+from copy import deepcopy
 
 import numpy as np
 import pytest
@@ -12,9 +13,10 @@ import pytest
 import matplotlib.pyplot as plt
 
 from levisim.core.constants import π, c, ħ, ε0
-from levisim.core.units import kHz, nm
-from levisim.physics import Ellipsoid
+from levisim.core.units import kHz, mbar, nm, μm
+from levisim.physics import Bead, Ellipsoid
 from levisim.physics.cavity import Cavity
+from levisim.physics.interactions import Coulomb, OpticalBinding
 from levisim.multiphysics.multitrap import MultiTrap, ΩModel
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.utils import shelf
@@ -185,6 +187,48 @@ def test_multitrap_is_immutable_after_construction_except_ω_range(make_mtrap):
     cavity = Cavity()
     cavity.Δ = -300 * kHz
     assert cavity.Δ == -300 * kHz
+
+
+def charged_pair(beads=None, **kwargs):
+    """The x motions of two charged particles, 5 μm apart across the cavity axis"""
+    return MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1, beads=beads or [Bead(charge=80), Bead(charge=80)], ω_range=OMEGA_RANGE,
+        trap_positions=[(0, 0, 0), (3.5*μm, -3.5*μm, 0)], dropped_axis_warning=False, **kwargs,
+    )
+
+
+@pytest.mark.parametrize('edit, changed', [
+    (lambda mtrap: setattr(mtrap, 'interactions', [Coulomb()]), 'interactions'),
+    (lambda mtrap: setattr(mtrap.traps[0].tweezer, 'Power', 0.3), 'traps[0].fields (tweezer included)'),
+    (lambda mtrap: setattr(mtrap.traps[0].gas, 'P', 5*mbar), 'gas'),
+    (lambda mtrap: setattr(mtrap.traps[1].bead, 'Φ', 0.7), 'traps[1].bead'),
+    (lambda mtrap: setattr(mtrap.traps[1], 'position', np.zeros(3)), 'traps[1]'),
+    (lambda mtrap: setattr(mtrap.dimensions['x2'], 'Ω', 130*kHz), "dimensions['x2']"),
+    (lambda mtrap: setattr(mtrap, 'mechanical_coupling_matrix', np.zeros((2, 2))), 'mechanical_coupling_matrix'),
+])
+def test_an_edit_after_the_matrices_are_built_is_reported(edit, changed, levisim_warnings):
+    """The drift matrix is built once: a later edit of its inputs is missing from the spectra, which say so"""
+    mtrap = charged_pair(interactions=[OpticalBinding()])
+    before = mtrap.homodyne_spectrum(LAM)
+    assert not levisim_warnings
+    edit(mtrap)
+    np.testing.assert_array_equal(mtrap.homodyne_spectrum(LAM), before)
+    [message] = levisim_warnings
+    assert f'was built before the change of {changed}, so its drift and noise matrices' in message
+
+
+def test_no_edit_is_reported_in_ordinary_use(levisim_warnings):
+    """A second system with the same particles and interactions, a copy, and new detection settings"""
+    beads, interactions = [Bead(charge=80), Bead(charge=80)], [OpticalBinding(), Coulomb()]
+    first = charged_pair(beads, interactions=interactions)
+    second = charged_pair(beads, interactions=interactions, φn_dict={2: 1.0})
+    second.cavity.θhom, second.ω_range = 0.3, OMEGA_RANGE[:5]
+    for mtrap in (first, second, deepcopy(first)):
+        mtrap.homodyne_spectrum(LAM)
+        mtrap.mechanical_coupling_matrix = 2 * mtrap.mechanical_coupling_matrix
+        mtrap.setup_linear_amplifier_model_matrices()
+        mtrap.homodyne_spectrum(LAM)
+    assert not levisim_warnings
 
 
 def test_rebuilding_the_matrices_drops_the_cached_results(make_mtrap):

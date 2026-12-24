@@ -65,6 +65,7 @@ from levisim.core.units import (
     metre,
     nm,
 )
+from levisim.core.utils import state_token
 from levisim.core.wrappers import profiler, progress_bar, timer
 from levisim.multiphysics.covariance import missing_quantum_noise, quadrature_matrices, stability_tolerance
 from levisim.multiphysics.dimension import Dimension
@@ -182,7 +183,10 @@ class MultiTrapBase:
     spectra) and the cavity's detection settings (`Cavity.DETECTION_SETTINGS`): the drift and noise
     matrices are built once from the cavity, gas, traps and dimensions, so rebinding those
     (`_FIXED_AFTER_CONSTRUCTION`) or setting another input of its cavity raises an AttributeError.
-    To change the physics, build a new MultiTrap.
+    To change the physics, build a new MultiTrap. An edit inside one of them (``bead.r = ...``,
+    ``mtrap.gas.P = ...``) has no effect on it, and its spectra say so (LevisimWarning).
+    `mechanical_coupling_matrix` can be replaced by another matrix: call
+    `setup_linear_amplifier_model_matrices` afterwards.
     """
     # the inputs the drift and noise matrices are built from at construction
     _FIXED_AFTER_CONSTRUCTION = frozenset({
@@ -2378,7 +2382,8 @@ class MultiTrapBase:
         Raises ValueError for the TNT LAM outside `all_position_power_spectra`, AttributeError for the
         power-series method on a system built without a power series, and NotImplementedError for
         methods 4-7 with a Brownian bath, each with a message that says why. Warns if the noise of the
-        model is less than its couplings require (`_warn_if_noise_is_missing`).
+        model is less than its couplings require (`_warn_if_noise_is_missing`), and if the system was
+        edited after it was built (`_warn_if_edited`).
         """
         if method == QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL and not allow_TNT:
             msg = f'{method!r} only gives position power spectra: use all_position_power_spectra, or another method for the {quantity}'
@@ -2389,12 +2394,60 @@ class MultiTrapBase:
             logger.error(msg)
             raise AttributeError(msg)
         self._require_rotating_wave_bath(method)
+        self._warn_if_edited()
         self._warn_if_noise_is_missing()
         options_str = ''.join(f', {name}={value}' for name, value in options.items())
         logger.info('🧮 Calculating {} via {!r} over {} ω points{}', quantity, method, len(self.ω_range), options_str)
         logger.opt(lazy=True).debug(
             '{} for {}: {}', lambda: repr(method), lambda: self, lambda: self._method_branch_description(method),
         )
+
+    def _state_of_inputs(self):
+        """
+        {name: state} of the objects that the drift and noise matrices are built from and that can still
+        be edited in place afterwards (the cavity refuses that itself). A state changes with any edit
+        and is the same in a copy.
+        """
+        def version(obj):
+            # the state token (levisim.core.utils) without its ids, which a copy does not share
+            def without_ids(token):
+                return token[1], *map(without_ids, token[2:])
+            return without_ids(state_token(obj))
+
+        def public(obj, *left_out):
+            attributes = getattr(obj, '__dict__', {})
+            return repr({name: value for name, value in attributes.items() if name[0] != '_' and name not in left_out})
+
+        state = {
+            'gas': public(self.gas),
+            # (an interaction gets the traps, tweezers and foci from the system that uses it)
+            'interactions': [(type(_).__name__, public(_, 'traps', 'tweezers', 'foci')) for _ in self.interactions],
+            'mechanical_coupling_matrix': self.mechanical_coupling_matrix.tobytes(),
+        }
+        for label, dim in self.dimensions.items():
+            state[f'dimensions[{label!r}]'] = (dim.Ω, dim.Γ, dim.G)
+        for n, trap in enumerate(getattr(self, 'traps', ())):
+            state[f'traps[{n}].bead'] = version(trap.bead)
+            state[f'traps[{n}].fields (tweezer included)'] = [version(_) for _ in (*trap.fields, trap.cavity_drive_tweezer)]
+            state[f'traps[{n}].gas'] = 'gas' if trap.gas is self.gas else public(trap.gas)
+            state[f'traps[{n}]'] = public(trap, 'bead', 'gas', 'cavity_drive_tweezer')
+        return state
+
+    def _warn_if_edited(self):
+        """
+        Issues a LevisimWarning if something that the drift and noise matrices were built from has been
+        edited since: the edit is missing from the result that is about to be calculated
+        """
+        edited = [name for name, state in self._state_of_inputs().items() if state != self._built_from[name]]
+        if edited:
+            advice = 'build a new MultiTrap'
+            if edited == ['mechanical_coupling_matrix']:
+                advice = 'call setup_linear_amplifier_model_matrices() to rebuild them'
+            warnings.warn(
+                f'{self} was built before the change of {", ".join(edited)}, so its drift and noise matrices, and'
+                f' this result, are not those of the changed system; {advice}',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     def _warn_if_not_finite(self, quantity, method, values):
         """
