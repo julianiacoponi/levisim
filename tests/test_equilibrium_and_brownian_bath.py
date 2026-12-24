@@ -7,16 +7,18 @@ import pytest
 from scipy.integrate import solve_ivp
 
 from levisim.core.constants import e, kB, ħ, ε0, π
-from levisim.core.units import Hz, degrees, kHz, mbar, nm, μm
+from levisim.core.units import Hz, degrees, kHz, mbar, nm, μm, μs
 from levisim.multiphysics.covariance import quadrature_drift_matrix, steady_state_covariance
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 from levisim.physics.bead import Bead
-from levisim.physics.fields.elements import Gravity, HarmonicPotential
+from levisim.physics.fields import Gravity, HarmonicPotential, PaulTrap
 from levisim.physics.gas import Gas
 from levisim.physics.interactions import Coulomb
+from levisim.physics.tweezer import Tweezer
+from levisim.simulation.cavity import CavitySimulation
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
 
 Q = QuantumLinearTheoryMethod
@@ -226,6 +228,44 @@ def test_linearisation_point_away_from_the_trap_centre(levisim_warnings):
     assert len([text for text in levisim_warnings if 'linearisation_point' in text]) == 1
 
 
+def tweezer_beside_an_rf_null(f_rf, V_rf, θ):
+    """A charged bead at a node, held by a tweezer (142 kHz along x) 3 μm from the null of an rf field"""
+    paul = PaulTrap.ring(V_rf, 2*π*f_rf, r0=0.5e-3, centre=(3*μm, 0, 0))
+    return MultiTrap(num_traps=1, Cartesian_axes_per_trap=3, tweezers=[Tweezer(θ=θ)], beads=[Bead(r=60*nm, Φ=π/2, charge=200)],
+                     trap_kwargs=[{'extra_fields': [paul]}], cavity_kwargs=DEFAULT_cavity_kwargs, gas_kwargs=DEFAULT_gas_kwargs)
+
+
+@pytest.mark.parametrize('f_rf, V_rf', [(23e3, 3.0), (170e3, 100.0), (1e6, 3000.0)])
+def test_equilibrium_beside_the_null_of_an_rf_field(f_rf, V_rf):
+    """Below the frequency of the tweezer the rf field pushes the bead away from its null. The model used the
+    pseudopotential, whose stiffness mΩ_rf²q²/8 pulls it there at any frequency"""
+    # light polarised along the cavity axis does not enter the cavity: the equilibrium is that of the trap alone
+    mtrap = tweezer_beside_an_rf_null(f_rf, V_rf, θ=0)
+    trap = mtrap.traps[0]
+    x = NonlinearCavityModel(mtrap).r_eq[0]
+    np.testing.assert_allclose(x, trap.find_equilibrium(), rtol=1e-6, atol=1e-18)
+    # Mathieu's equation u'' + (a - 2q·cos 2τ)·u = 2q·cos 2τ·x_null to second order in q: the response of the
+    # tweezer (a = 4K/(mΩ_rf²)) at the rf frequency
+    paul, K = trap.fields[-1], trap.tweezer.stiffness(np.zeros(3), trap.bead)[0, 0]
+    q, a = paul.mathieu_parameters(trap.bead)[1][0], 4 * K / (trap.bead.m * paul.Ω_rf**2)
+    k = trap.bead.m * paul.Ω_rf**2 / 2 * q**2 / (4 - a)
+    assert (k < 0) == (f_rf == 23e3)
+    assert x[0] == pytest.approx(3*μm * k / (K + k), rel=0.01, abs=0)
+
+
+def test_simulation_beside_the_null_of_an_rf_field_is_that_of_the_full_forces(monkeypatch):
+    """The equilibrium is only the origin of the simulated state: its motion is that of the time-dependent forces"""
+    monkeypatch.setattr(CavitySimulation, 'standard_normals', lambda self, shape: np.zeros(shape))
+    mtrap = tweezer_beside_an_rf_null(170e3, 100.0, θ=45*degrees)
+    Δt, steps = 0.05*μs, 800
+    simulation = CavitySimulation(mtrap, model='nonlinear', num_samples=steps, Δt=Δt, initial_state='zero', store_state=True, seed=1)
+    model = simulation.nonlinear_model
+    exact = solve_ivp(lambda t, U: model.drift(U, t), (0, steps*Δt), model.u_eq, method='DOP853', rtol=1e-11, atol=1e-8).y[:, -1]
+    deviation = exact - model.u_eq
+    assert np.abs(deviation[2]) > 100        # quadratures of x: the micromotion, 1 nm
+    np.testing.assert_allclose(simulation.states[0, -1], deviation, rtol=0, atol=2e-3 * np.abs(deviation).max())
+
+
 # --------------------------------------------------------------------------------------------------
 # the Brownian bath
 # --------------------------------------------------------------------------------------------------
@@ -316,7 +356,7 @@ from levisim.multiphysics.two_tone import (
     quantum_cooperativity,
     two_tone_rwa_steady_state,
 )
-from levisim.physics import Cavity, Ellipsoid, Tweezer
+from levisim.physics import Cavity, Ellipsoid
 
 
 # ----------------------------------------------------------------------------------------------

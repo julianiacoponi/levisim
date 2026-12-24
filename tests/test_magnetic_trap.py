@@ -1319,9 +1319,11 @@ def test_nonlinear_cavity_non_optical_trap_uses_drive_phase_and_paul_secular_for
     np.testing.assert_allclose(K_model, K_sec, rtol=1e-6, atol=1e-20)
     assert np.all(np.diag(K_model) > 0)
 
-    # Secular equilibrium balances gravity against secular_force: z_eq = -m g / k_z
-    expected_r_eq = np.array([0.0, 0.0, -particle.m * grav.g / K_sec[2, 2]])
-    np.testing.assert_allclose(model.r_eq[0], expected_r_eq, rtol=1e-6)
+    # At rest gravity balances the time-averaged force of the rf field, z_eq = -m g / k_z, whose stiffness
+    # exceeds the pseudopotential's by q²/64 (Mathieu's equation with a constant force)
+    k_z, q_z = paul.static_stiffness(np.zeros(3), particle)[2, 2], paul.mathieu_parameters(particle)[1][2]
+    assert k_z / K_sec[2, 2] - 1 == pytest.approx(q_z**2 / 64, rel=0.01, abs=0)
+    np.testing.assert_allclose(model.r_eq[0], [0.0, 0.0, -particle.m * grav.g / k_z], rtol=1e-9)
 
     # And remainder(u, t) + J @ u still reproduces the exact instantaneous time-dependent RF drift
     u_dev = np.zeros(model.n)

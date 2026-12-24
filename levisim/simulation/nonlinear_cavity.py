@@ -469,8 +469,9 @@ class NonlinearCavityModel:
         """
         The drift of the given terms (a subset of NONLINEAR_TERMS) at absolute quadratures U,
         shape (K, n) -> (K, n); the full drift is L0·U plus this for every term in `self.terms`.
-        With secular=True, explicitly time-dependent elements (e.g. `PaulTrap`) use their
-        time-averaged `secular_force` instead of evaluating `force` at t.
+        With secular=True, explicitly time-dependent elements (e.g. `PaulTrap`) use the `secular_force`
+        of the slow motion instead of evaluating `force` at t (the particles rest where their `static_force`
+        balances the others: `_mean_rf_forces`).
         [2π·Hz]
         """
         U = np.atleast_2d(np.asarray(U, dtype=float))
@@ -626,6 +627,40 @@ class NonlinearCavityModel:
             J[:, col] = (-F[i, 0] + 8 * F[i, 1] - 8 * F[i, 2] + F[i, 3]) / (12 * h[col])
         return J
 
+    def _balance(self, U):
+        """
+        The drift and its Jacobian at the state U of particles at rest, whose mean positions the
+        time-dependent elements hold by their time-averaged `static_force`, (n,) and (n, n)
+        """
+        J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+        mean, stiffness = self._mean_rf_forces(U, J)
+        return self.drift(U, secular=True) + mean, J - stiffness
+
+    def _mean_rf_forces(self, U, J):
+        """
+        What the time-averaged force on a resting particle (`static_force` of an rf element, e.g. a
+        `PaulTrap`) adds to the drift with its `secular_force` at the state U, (n,), and its stiffness to that
+        in the Jacobian J, (n, n)
+
+        A constant force moves a particle in an rf field less or more than the frequency of its slow motion
+        says: where a tweezer holds it above the rf frequency, the field pushes it away from its null
+        """
+        mean, stiffness = np.zeros(self.n), np.zeros((self.n, self.n))
+        if 'elements' not in self.terms:
+            return mean, stiffness
+        for p, elements in enumerate(self.generic_elements):
+            iX = 2 + 6 * p + 2 * np.arange(3)
+            zpf, inv_P = self.zpf[p], self.parameters[p, _INV_P]
+            for element in elements:
+                if not getattr(element, 'is_time_dependent', False):
+                    continue
+                r, particle = U[iX] * zpf, self.particles[p]
+                K = element.stiffness(r, particle)
+                beside = -J[np.ix_(iX + 1, iX)] / inv_P[:, None] / zpf - K
+                mean[iX + 1] += inv_P * (element.static_force(r, particle, beside) - element.secular_force(r, particle))
+                stiffness[np.ix_(iX + 1, iX)] += inv_P[:, None] * (element.static_stiffness(r, particle, beside) - K) * zpf
+        return mean, stiffness
+
     def equilibrium(self, max_iterations=200, tol=1e-12, max_displacement_step=20e-9):
         """
         The state in which the particles rest, drift(U) = 0; sets u_eq, r_eq, α_eq and returns u_eq
@@ -669,7 +704,7 @@ class NonlinearCavityModel:
         self.u_eq = U
         self.r_eq = self.positions(U[None])[0]
         self.α_eq = complex(U[0] + 1j * U[1]) / 2
-        self.residual = self.drift(U, secular=True)
+        self.residual = self._balance(U)[0]
         logger.debug('Nonlinear equilibrium in {} steps: α = {:.6g}, r = {} nm', iterations,
                      self.α_eq, np.array2string(self.r_eq / 1e-9, precision=4))
         return U
@@ -680,9 +715,9 @@ class NonlinearCavityModel:
         number of steps; see `equilibrium`
         """
         for iteration in range(max_iterations):
-            J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+            dU, J = self._balance(U)
             try:
-                step = np.linalg.solve(J, -self.drift(U, secular=True))
+                step = np.linalg.solve(J, -dU)
             except np.linalg.LinAlgError:
                 return None, iteration
             largest = np.max(np.abs(step[2::2]) * self.zpf.ravel())
@@ -713,8 +748,8 @@ class NonlinearCavityModel:
         dα = self.drift(U, secular=True)[:, cavity]
         U = U[0]
         U[cavity] = np.linalg.solve((dα[1:] - dα[0]).T, -dα[0])
-        F = self.drift(U, secular=True)[iP] / inv_P
-        J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+        dU, J = self._balance(U)
+        F = dU[iP] / inv_P
         dα_dX = -np.linalg.solve(J[np.ix_(cavity, cavity)], J[np.ix_(cavity, iX)])
         dF_dX = J[np.ix_(iP, iX)] + J[np.ix_(iP, cavity)] @ dα_dX + J[np.ix_(iP, iP)] * dP_dX
         return U, F, -dF_dX / inv_P[:, None] / zpf
@@ -774,6 +809,8 @@ class NonlinearCavityModel:
         # sparse: each particle couples only to itself and to the cavity (pair forces aside)
         self._nonlinear_jacobian_sparse = csr_matrix(self.nonlinear_jacobian)
         self.nonlinear_drift_at_equilibrium = self.term_drift(self.u_eq[None], self.nonlinear_terms, secular=True)[0]
+        if 'elements' in self.nonlinear_terms:
+            self.nonlinear_drift_at_equilibrium += self._mean_rf_forces(self.u_eq, self.jacobian)[0]
         self.quadrature_system = QuadratureSystem(
             self.jacobian, self.B, self.N, list(self.labels), cavities=dict(self.cavities), ports=dict(self.ports),
         )
