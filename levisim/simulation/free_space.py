@@ -16,7 +16,9 @@ from levisim.core.units import (
     mbar,
     nm,
 )
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.fields.elements import Gravity
+from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.trap import Trap
 from levisim.simulation.base import StochasticSimulation
 
@@ -99,6 +101,32 @@ class FreeSpaceSimulation(StochasticSimulation):
         self.store_momenta = bool(kwargs.get('store_momenta', False))
         self.store_radial = bool(kwargs.get('store_radial', False))
         self._check_time_step()
+        self._check_eddy_current_axes()
+
+    def _check_eddy_current_axes(self):
+        """
+        Warns if the eddy-current damping tensor has off-diagonal elements (which this simulation leaves out)
+        that change the damping rate of a normal mode by more than 10%: in a magnetic trap that is
+        tilted against x, y, z. The temperatures stay right, since the noise is that of the same rates
+        """
+        trap = self.trap
+        if trap.override_Ω_dict:
+            return
+        for element in trap.fields_of_type(EddyCurrentDamping):
+            Γ = element.damping_tensor(trap.bead)
+            K = trap.stiffness_tensor
+            modes = np.linalg.eigh(0.5 * (K + K.T))[1]
+            rates = np.einsum('ik,i,ik->k', modes, [trap.Γx, trap.Γy, trap.Γz], modes)
+            left_out = np.einsum('ik,ij,jk->k', modes, Γ - np.diag(np.diag(Γ)), modes)
+            if np.any(np.abs(left_out) > 0.1 * rates):
+                here, true = (', '.join(f'{rate:.3g}' for rate in values) for values in (rates, rates + left_out))
+                warnings.warn(
+                    'FreeSpaceSimulation damps the motion along x, y and z with the diagonal of the eddy-current damping'
+                    f' tensor, but the axes of this trap are tilted: its normal modes decay at ({here}) s⁻¹ here instead'
+                    f' of ({true}) s⁻¹. Turn the field source so that they are x, y and z, or use RigidBodySimulation, which'
+                    ' has the full tensor',
+                    LevisimWarning, stacklevel=4,
+                )
 
     def _check_time_step(self):
         """
@@ -312,7 +340,6 @@ class FreeSpaceSimulation(StochasticSimulation):
         tweezer, and gravity.
         """
         from levisim.physics.fields.elements import Feedback, Gravity, PhotonRecoil
-        from levisim.physics.fields.magnetic import EddyCurrentDamping
         from levisim.physics.kick import Kick
         trap = self.trap
         if not trap.override_Ω_dict and not trap._element_plan['single_tweezer']:

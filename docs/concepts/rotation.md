@@ -77,12 +77,19 @@ their volume, adding the generalised Rayleigh–Gans potential
 $U = \tfrac{1}{2}\mathrm{Tr}(\mathbf k\,\langle\mathbf r\mathbf r^\top\rangle)$ (Kamba et al., Nat.
 Commun. **14**, 7943 (2023), Eq. (3)), which lifts the $\alpha$–$\gamma$ degeneracy of a particle
 aligned with linear polarisation: for an ellipsoid with lab-aligned semi-axes $(p, q, r)$,
-$\Omega_{lx}^2 = (\Omega_z^2 - \Omega_y^2)(q^2 - r^2)/(q^2 + r^2)$. The stiffness $\mathbf k$ is
-proportional to the polarisability along the light, which turns with the particle, so the same potential
-also reduces the alignment torque of the point dipole to the mean intensity over the particle, by the
-factor $1 - 2\langle x^2/w_x^2 + y^2/w_y^2 + z^2/w_z^2\rangle$ with $w_z = \sqrt 2\,z_R$. Enabled by default for
-non-spherical shapes (`Trap(finite_size_torque=True)`); pass `finite_size_torque=False` for pure
-point-dipole torques.
+$\Omega_{lx}^2 = (\Omega_z^2 - \Omega_y^2)(q^2 - r^2)/(q^2 + r^2)$. The stiffness $\mathbf k$ of a
+tweezer is proportional to the polarisability along the light, which turns with the particle, so the same
+potential also reduces the alignment torque of the point dipole to the mean intensity over the particle, by
+the factor $1 - 2\langle x^2/w_x^2 + y^2/w_y^2 + z^2/w_z^2\rangle$ with $w_z = \sqrt 2\,z_R$.
+
+The same holds for a rod or disc of isotropic susceptibility in a `MagneticTrap`, whose energy density
+$-\chi B^2/2\mu_0$ follows $B^2$ (to first order in $\chi$): the long axis turns towards the weaker
+confinement. $\mathbf k$ is the summed stiffness of the tweezers and the magnetic trap at the
+`linearisation_point`. Enabled by default for non-spherical shapes in such traps
+(`Trap(finite_size_torque=True)`); pass `finite_size_torque=False` for pure point-dipole torques. Not
+included: a `PaulTrap` (which acts on the charge distribution) and an anisotropic $\chi$ (pyrolytic
+graphite), where only the torque $\mathbf m_B\times\mathbf B$ on the moment at the centre acts;
+`finite_size_torque=True` warns if a trap has no element that it applies to.
 
 ## Time domain: `RigidBodySimulation`
 

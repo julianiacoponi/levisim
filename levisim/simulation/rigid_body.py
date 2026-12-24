@@ -14,8 +14,9 @@ and the angular momentum L_b in the BODY frame. The equations of motion are ::
     dL_b/dt = Rᵀ τ(r, q, t) - ω × L_b - Γ_rot L_b           + ξ_L
 
 with the body-frame gas friction tensors Γ_cm, Γ_rot (Martinetz et al., Phys. Rev. E 97, 052112
-(2018), from levisim.physics.shapes); rigid-body quaternion kinematics and Euler equations follow
-Goldstein, Poole and Safko, Classical Mechanics, 3rd ed. (Addison-Wesley, 2002), Ch. 4 and Ch. 5,
+(2018), from levisim.physics.shapes). An `EddyCurrentDamping` adds its friction and noise of the
+translation and of the rotation, which a field gradient couples. Rigid-body quaternion kinematics and
+Euler equations follow Goldstein, Poole and Safko, Classical Mechanics, 3rd ed. (Addison-Wesley, 2002), Ch. 4 and Ch. 5,
 and Langevin dynamics / stochastic splitting follow Leimkuhler and Matthews, Molecular Dynamics
 (Springer, 2015), Ch. 7 §7.3. For levitated nanoparticle rotation, libration and cooling see Stickler,
 Hornberger and Kim, Nat. Rev. Phys. 3, 589-597 (2021), Hoang et al., Phys. Rev. Lett. 117, 123604
@@ -47,7 +48,7 @@ from levisim.core.logger import logger
 from levisim.core.units import μs
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
-from levisim.physics.fields.magnetic import EddyCurrentDamping
+from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
 from levisim.physics.kick import Kick
 from levisim.physics.particle import quaternion_to_rotation_matrix
 from levisim.physics.rotation import finite_size_torque, rotation_vector_between, second_moment_tensor
@@ -149,8 +150,9 @@ class RigidBodySimulation(StochasticSimulation):
         angular_damping [None]: (Γx, Γy, Γz) [1/s]: a lab-frame cold-damping torque -Γj·L_lab,j
         finite_size_torque [trap.finite_size_torque]: the finite-size alignment torque of the extended
             particle in the trap's translational stiffness (`Trap.finite_size_tensors`, harmonic,
-            evaluated at the trap centre; it follows the polarisability along the light as the particle
-            turns, and the tweezer intensity modulation)
+            evaluated at the trap's `linearisation_point`; the part of the tweezers follows the
+            polarisability along their light as the particle turns, and their intensity modulation, that of
+            a `MagneticTrap` neither)
 
     backend ['auto']: 'numba' compiles the loop for a trap of at most one `Tweezer` plus `Feedback`
     elements, with the built-in controls but no callables; anything else runs the NumPy loop with
@@ -230,8 +232,16 @@ class RigidBodySimulation(StochasticSimulation):
         self.Γ_feedback = np.zeros(3)
         for element in self.feedbacks:
             self.Γ_feedback = self.Γ_feedback + np.asarray(element.damping_rates(particle), dtype=float)
-        self.Γ_field = np.zeros((3, 3))
+        # eddy currents brake the translation and the rotation of a conductor through the moment that the
+        # changing field induces in it; the moment tensor of an anisotropic conductor turns with the particle
+        self._eddy_currents = next(iter(self.trap.fields_of_type(EddyCurrentDamping)), None)
+        if self._eddy_currents is not None:
+            self._eddy_moment_tensor = R0.T @ self._eddy_currents.moment_tensor(particle) @ R0      # (body frame)
+            self._eddy_field_change = self._eddy_currents.field_change_matrix()
+        self.Γ_field = np.zeros((3, 3))                          # damping by the other elements
         for element in self.other_elements:
+            if element is self._eddy_currents:
+                continue
             if hasattr(element, 'damping_tensor'):
                 self.Γ_field = self.Γ_field + np.asarray(element.damping_tensor(particle), dtype=float)
             else:
@@ -246,15 +256,18 @@ class RigidBodySimulation(StochasticSimulation):
             for tweezer in self.tweezers
         ]
         # finite-size torque: the stiffness of each tweezer per polarisability along its light, which turns with
-        # the particle, and the stiffness of the other elements (dark focus)
+        # the particle, that of a dark focus, and that of a magnetic field, which does not follow the laser power
         self._fs_k_per_α = [np.zeros((3, 3)) for _ in self.tweezers]
         self._fs_k = np.zeros((3, 3))
+        self._fs_k_magnetic = np.zeros((3, 3))
         self._fs_S_body = second_moment_tensor(particle.inertia_tensor) / particle.m
         if self.finite_size_torque:
             for element, k in self.trap._finite_size_stiffness:
                 if element in self.tweezers:
                     α0 = np.real(element.effective_polarisability(particle))
                     self._fs_k_per_α[self.tweezers.index(element)] = k / α0 if α0 else k
+                elif isinstance(element, MagneticTrap):
+                    self._fs_k_magnetic = self._fs_k_magnetic + k
                 else:
                     self._fs_k = self._fs_k + k
         self._recoil_optics = {
@@ -291,14 +304,16 @@ class RigidBodySimulation(StochasticSimulation):
                 S_p_recoil = S_p_recoil + np.asarray(tweezer.noise(particle), dtype=float)
                 S_L = S_L + R0.T @ tweezer.recoil_torque_noise(particle) @ R0
         S_p_field = np.zeros((3, 3))
+        S_p_eddy = np.zeros((3, 3))
         for element in self.other_elements:
             if getattr(element, 'noise_in_simulation', False):
-                if type(element) is EddyCurrentDamping:
-                    S_p_field = S_p_field + 2 * kB * element.temperature * np.asarray(
-                        element.friction_tensor(particle), dtype=float
-                    )
+                if element is self._eddy_currents:
+                    S_p_eddy = 2 * kB * element.temperature * element.friction_tensor(particle)
                 else:
                     S_p_field = S_p_field + np.asarray(element.noise(particle), dtype=float)
+        # force noise in the lab frame, apart from that of the eddy currents, which comes with a torque noise
+        self._lab_force_noise_psd = S_p_recoil + S_p_field + S_p_directed
+        S_p_field = S_p_field + S_p_eddy
         self.gas_momentum_noise_psd = S_p_gas_body
         self.directed_momentum_noise_psd = S_p_directed
         self.recoil_momentum_noise_psd = S_p_recoil
@@ -450,6 +465,8 @@ class RigidBodySimulation(StochasticSimulation):
                     τ_b = τ_b + R.T @ τ
         if self.finite_size_torque:
             τ_b = τ_b + factor * (R.T @ finite_size_torque(k_fs, S_fs))
+            if np.any(self._fs_k_magnetic):
+                τ_b = τ_b + R.T @ finite_size_torque(self._fs_k_magnetic, S_fs)
         τ_lab = np.zeros(3)
         if self.torque_drive is not None:
             d = self.torque_drive
@@ -474,12 +491,22 @@ class RigidBodySimulation(StochasticSimulation):
             F = F - self.Γ_feedback * p
         if self._has_field_damping:
             F = F - self.Γ_field @ p
+        if self._eddy_currents is not None:
+            Ḃ = self._eddy_field_change @ np.concatenate([p / self.m, R @ ω])
+            F_eddy, τ_eddy = self._force_and_torque_of_moment(-R @ (self._eddy_moment_tensor @ (R.T @ Ḃ)))
+            F = F + F_eddy
+            τ_b = τ_b + R.T @ τ_eddy
         dX = np.empty(13)
         dX[0:3] = p / self.m
         dX[3:6] = F - R @ (self.Γ_cm @ (R.T @ p))
         dX[6:10] = _quaternion_rate(q, ω)
         dX[10:13] = τ_b - _cross(ω, L_b) - self.Γ_rot @ L_b
         return dX
+
+    def _force_and_torque_of_moment(self, moment):
+        """The force ∇(m·B) and the torque m × B on a moment m of the eddy currents (lab frame)"""
+        F_τ = self._eddy_field_change.T @ moment
+        return F_τ[:3], F_τ[3:]
 
     def compiled_integrate(self, integrator, G, S, X0, time_array):
         """The numba loop (levisim.simulation.backends.numba_rigid_body), or None when this configuration needs NumPy"""
@@ -514,28 +541,34 @@ class RigidBodySimulation(StochasticSimulation):
     def noise_matrix(self):
         values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
         values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
-        if self.recoil or np.any(self.lab_momentum_noise_psd):
-            values_p_lab, vectors_p_lab = _noise_factor(self.lab_momentum_noise_psd)
-            self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_lab])
-            G = np.zeros((13, 9))
-            G[3:6, 0:3] = vectors_p_gas
-            G[10:13, 3:6] = vectors_L
-            G[3:6, 6:9] = vectors_p_lab
-        else:
-            self._noise_psd = np.concatenate([values_p_gas, values_L])
-            G = np.zeros((13, 6))
-            G[3:6, 0:3] = vectors_p_gas
-            G[10:13, 3:6] = vectors_L
+        lab_noises = []         # (spectral densities, 6×3 columns of the lab-frame force and torque)
+        if self.recoil or np.any(self._lab_force_noise_psd):
+            values_p_lab, vectors_p_lab = _noise_factor(self._lab_force_noise_psd)
+            lab_noises.append((values_p_lab, np.vstack([vectors_p_lab, np.zeros((3, 3))])))
+        eddy = self._eddy_currents
+        self._eddy_noise = eddy is not None and eddy.noise_in_simulation and eddy.temperature > 0
+        if self._eddy_noise:
+            # the fluctuating moment of the thermal currents along the principal axes of its (body-frame) tensor
+            values_m, self._eddy_moments = _noise_factor(2 * kB * eddy.temperature * self._eddy_moment_tensor)
+            R0 = quaternion_to_rotation_matrix(self.q_reference)
+            lab_noises.append((values_m, self._eddy_field_change.T @ R0 @ self._eddy_moments))
+        self._noise_psd = np.concatenate([values_p_gas, values_L, *(values for values, _ in lab_noises)])
+        G = np.zeros((13, len(self._noise_psd)))
+        G[3:6, 0:3] = vectors_p_gas
+        G[10:13, 3:6] = vectors_L
+        for k, (_, columns) in enumerate(lab_noises, start=2):
+            G[3:6, 3 * k:3 * k + 3] = columns[:3]
+            G[10:13, 3 * k:3 * k + 3] = columns[3:]
         self._G_cache = G
         return G
 
     def noise_apply(self, X, dW):
         """
         Applies the noise matrix at the instantaneous orientation R(q): body-frame translational gas
-        noise (columns 0:3) is rotated to the lab frame by R(q), while body-frame angular momentum
-        noise (columns 3:6) and the lab-frame force noise (columns 6:9: photon recoil with
-        recoil=True, the trap's directed noise and the elements' own noise) are already in their
-        respective frames.
+        noise (columns 0:3) is rotated to the lab frame by R(q), body-frame angular momentum noise
+        (columns 3:6) and lab-frame forces (columns 6:9: photon recoil with recoil=True, the trap's directed
+        noise, the elements' own noise) are already in their respective frames; the last three columns are for
+        the moment of the eddy currents, along axes that turn with the particle.
         """
         G = getattr(self, '_G_cache', None)
         if G is None:
@@ -545,9 +578,13 @@ class RigidBodySimulation(StochasticSimulation):
         out = np.zeros(13)
         g_body = G[3:6, 0:3] @ dW[0:3]
         out[3:6] = R @ g_body
-        if G.shape[1] > 6:
-            out[3:6] += G[3:6, 6:9] @ dW[6:9]
         out[10:13] = G[10:13, 3:6] @ dW[3:6]
+        forces = slice(6, G.shape[1] - 3 * self._eddy_noise)
+        out[3:6] += G[3:6, forces] @ dW[forces]
+        if self._eddy_noise:
+            F_eddy, τ_eddy = self._force_and_torque_of_moment(R @ (self._eddy_moments @ dW[-3:]))
+            out[3:6] += F_eddy
+            out[10:13] += R.T @ τ_eddy
         return out
 
     def noise_spectral_densities(self):

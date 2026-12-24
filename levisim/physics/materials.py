@@ -323,9 +323,8 @@ PYROLYTIC_GRAPHITE = Material(
         'Anisotropic diamagnet and conductor (body z = c axis, normal to the sheets). χ_m depends on the '
         'grade and falls in magnitude with temperature (about 1 ppm/K out of plane); ρ depends on the '
         'grade (about 2.1-2.26 g/cm³). The conductivity is a tensor: in-plane 2 × 10⁵ S/m, along the c '
-        'axis 200 S/m, and is grade-dependent. EddyCurrentDamping needs an isotropic σ: pass '
-        'conductivity=... explicitly (the in-plane value bounds the sphere damping from above, the c-axis '
-        'value from below). No optical data here (graphite is absorbing and optically anisotropic).'
+        'axis 200 S/m, and is grade-dependent. No optical data here (graphite is absorbing and optically '
+        'anisotropic).'
     ),
 )
 

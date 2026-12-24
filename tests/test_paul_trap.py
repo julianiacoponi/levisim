@@ -5,8 +5,9 @@ The quadrupole Paul trap element (levisim.physics.fields.electric)
   Floquet monodromy), the small-q limit of the secular frequency and the next-order correction
 - the secular (pseudopotential) stiffness in Trap and MultiTrap, hybrid Paul-optical traps
 - time domain: simulated secular frequency against the Floquet value, micromotion sidebands at
-  Ω_rf ± Ω_sec, exponential growth beyond the stability boundary, gravitational sag g/Ω² and its
-  excess micromotion, a stray field, electrode noise
+  Ω_rf ± Ω_sec, exponential growth beyond the stability boundary, gravitational sag and its excess
+  micromotion, a stray field, electrode noise
+- static balance and micromotion of a hybrid trap whose rf null is off the optical focus
 - clear errors: neutral particle, non-Laplacian geometry, unresolved rf
 """
 
@@ -14,6 +15,7 @@ import warnings
 
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 from scipy.special import mathieu_a, mathieu_b
 
@@ -22,6 +24,7 @@ from levisim.core.units import Hz, kHz, mbar, mm, nm
 from levisim.physics.bead import Bead
 from levisim.physics.fields import (
     Gravity,
+    HarmonicPotential,
     PaulTrap,
     UniformElectricField,
     mathieu_characteristic_exponent,
@@ -389,13 +392,14 @@ def test_gravitational_sag_and_its_excess_micromotion():
     paul = ring(0.3)
     trap = Trap(fields=[paul, Gravity()], particle=PARTICLE, gas=UHV)
     a, q = paul.mathieu_parameters(PARTICLE)
-    # pseudopotential sag g/Ωx² (lowest order) from the static (secular) force
     sag = trap.find_equilibrium()
-    assert sag == pytest.approx([-g / trap.Ωx**2, 0, 0], abs=1e-15)
     # the exact periodic orbit of the Mathieu oscillator under gravity
     mean, micromotion, x0, v0 = periodic_response(a[0], q[0], Ω_RF, -g)
-    assert mean == pytest.approx(sag[0], rel=3e-3)        # pseudopotential error at q = 0.3
-    assert micromotion == pytest.approx(paul.excess_micromotion_amplitude(sag, PARTICLE)[0], rel=3e-3)
+    assert sag == pytest.approx([mean, 0, 0], rel=1e-9, abs=1e-20)
+    assert paul.excess_micromotion_amplitude(sag, PARTICLE)[0] == pytest.approx(micromotion, rel=1e-9, abs=0)
+    # the pseudopotential limits g/Ωx² and |q| u/2 hold to order q²/64
+    assert mean == pytest.approx(-g / trap.Ωx**2, rel=2e-3, abs=0)
+    assert micromotion == pytest.approx(0.5 * 0.3 * abs(mean), rel=2e-3, abs=0)
     # the simulation started on the periodic orbit stays on it
     Δt = 1 / (40 * F_RF)
     sim = FreeSpaceSimulation(trap=trap, num_samples=40_000, Δt=Δt, seed=2, zero_mean=False,
@@ -412,10 +416,73 @@ def test_stray_field_displacement_and_micromotion():
     E = np.array([0.0, 2.0, -1.0])                    # V/m
     trap = Trap(fields=[paul, UniformElectricField(E)], particle=PARTICLE, gas=UHV)
     u = trap.find_equilibrium()
-    K = paul.secular_stiffness_diagonal(PARTICLE)
-    assert u == pytest.approx(PARTICLE.q * E / K, rel=1e-8, abs=1e-18)
-    assert paul.excess_micromotion_amplitude(u, PARTICLE) == pytest.approx(0.5 * np.abs([0.2, 0.2, 0.4]) * np.abs(u), rel=1e-12, abs=0)
+    a, q = paul.mathieu_parameters(PARTICLE)
+    orbits = [periodic_response(a[j], q[j], Ω_RF, PARTICLE.q * E[j] / PARTICLE.m) for j in range(3)]
+    assert u == pytest.approx([orbit[0] for orbit in orbits], rel=1e-9, abs=1e-20)
+    micromotion = paul.excess_micromotion_amplitude(u, PARTICLE)
+    assert micromotion == pytest.approx([orbit[1] for orbit in orbits], rel=1e-9, abs=1e-20)
+    # the pseudopotential limits Q E/k and |q| u/2, to order q²/64
+    assert u == pytest.approx(PARTICLE.q * E / paul.secular_stiffness_diagonal(PARTICLE), rel=3e-3, abs=1e-20)
+    assert micromotion == pytest.approx(0.5 * np.abs([0.2, 0.2, 0.4]) * np.abs(u), rel=3e-3, abs=0)
     assert UniformElectricField(E).potential((1, 2, 3), PARTICLE) == pytest.approx(-PARTICLE.q * (E @ [1, 2, 3]), rel=1e-12, abs=0)
+
+
+def test_static_sag_does_not_depend_on_the_order_of_the_secular_frequency():
+    """The sag along the axis of a ring trap: -220.49, -123.89, -54.89 nm at |q_z| = 0.3, 0.4, 0.6, at every order"""
+    for q_z, sag in ((0.3, -220.4942*nm), (0.4, -123.8921*nm), (0.6, -54.8905*nm)):
+        mean = periodic_response(0.0, q_z, Ω_RF, -g)[0]
+        assert mean == pytest.approx(sag, rel=1e-6, abs=0)
+        for order in ('lowest', 'next', 'exact'):
+            paul = ring(q_z / 2, secular_order=order)
+            trap = Trap(fields=[paul, Gravity(direction=(0, 0, -1))], particle=PARTICLE, gas=UHV)
+            assert trap.find_equilibrium()[2] == pytest.approx(mean, rel=1e-9, abs=0)
+
+
+@pytest.mark.parametrize('f_opt, mean_nm, amplitude_nm', [(8*kHz, 7.736447, 16.50442), (35*kHz, -0.1779064, 7.264511)])
+def test_static_balance_beside_a_harmonic_well_below_and_above_the_rf_frequency(f_opt, mean_nm, amplitude_nm):
+    """
+    A well of 8 or 35 kHz about the origin and a 20 kHz Paul trap (q_x = -0.30) whose rf null is at x = 100 nm.
+    The driven orbit is pulled towards the rf null by the slower well, pushed away from it in the faster one
+    """
+    particle = Sphere(r=100*nm, charge=150)
+    paul = PaulTrap.ring(voltage_for_q(0.15, particle, 20*kHz), 20*kHz, r0=1*mm, axis='x', centre=(100*nm, 0, 0))
+    well = HarmonicPotential(particle.m * f_opt**2)
+    a, q = paul.mathieu_parameters(particle, extra_stiffness=well.K)
+    # about the rf null the well pulls with the constant force -K c
+    u, amplitude, *_ = periodic_response(a[0], q[0], 20*kHz, -f_opt**2 * 100*nm)
+    r = Trap(fields=[paul, well], particle=particle, gas=UHV).find_equilibrium()
+    assert r == pytest.approx([100*nm + u, 0, 0], rel=1e-9, abs=1e-20)
+    assert paul.excess_micromotion_amplitude(r - paul.centre, particle, well.K)[0] == pytest.approx(
+        amplitude, rel=1e-9, abs=0)
+    assert (r[0], amplitude) == pytest.approx((mean_nm*nm, amplitude_nm*nm), rel=1e-6, abs=0)
+
+
+def test_micromotion_and_mean_position_of_the_hybrid_trap_off_the_rf_null():
+    """
+    The hybrid of docs/guide/paul_traps.md (156 kHz tweezer, 20 kHz Paul trap) with its rf null 1 μm off
+    the focus: the orbit of levisim's own full forces has the mean position and the amplitude at Ω_rf that
+    find_equilibrium and excess_micromotion_amplitude give; |q| u/2 is 60 times too large here
+    """
+    bead, tweezer = Bead(charge=150), Tweezer()
+    paul = PaulTrap.ring(V_rf=900, Ω_rf=20*kHz, r0=1*mm, axis='x', κ_geom=0.5, centre=(1e-6, 0, 0))
+    trap = Trap(tweezer=tweezer, bead=bead, extra_fields=[paul])
+    K = tweezer.stiffness(None, bead)
+    a, q = paul.mathieu_parameters(bead, extra_stiffness=K)
+    _, _, x0, v0 = periodic_response(a[0], q[0], paul.Ω_rf, -K[0, 0] / bead.m * 1e-6)   # about the rf null
+
+    def motion(t, y):
+        F = trap.element_force(tweezer, y[0], 0.0, 0.0) + paul.force((y[0], 0.0, 0.0), t, bead)
+        return [y[1], F[0] / bead.m]
+
+    period = 2*np.pi / paul.Ω_rf
+    t = np.arange(256) / 256 * period
+    x = solve_ivp(motion, (0, period), [1e-6 + x0, v0], t_eval=t, method='DOP853', rtol=1e-10, atol=1e-18).y[0]
+    r = trap.find_equilibrium()
+    amplitude = paul.excess_micromotion_amplitude(r - paul.centre, bead, extra_stiffness=K)[0]
+    assert r == pytest.approx([x.mean(), 0, 0], rel=4e-3, abs=1e-18)
+    assert r[0] == pytest.approx(-0.0903*nm, rel=1e-3, abs=0)
+    assert amplitude == pytest.approx(2 * abs(np.mean(x * np.exp(-1j * paul.Ω_rf * t))), rel=5e-4, abs=0)
+    assert amplitude == pytest.approx(13.55*nm, rel=1e-3, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -482,11 +549,17 @@ def test_time_step_must_resolve_the_rf():
         FreeSpaceSimulation(trap=trap, num_samples=10, Δt=1/(200*F_RF), RK_method='vector_2')
 
 
-def test_static_force_uses_the_secular_force_only_for_time_dependent_elements():
-    paul = ring(0.3)
-    trap = Trap(tweezer=Tweezer(), bead=Bead(charge=500), extra_fields=[paul])
-    r = (20*nm, -10*nm, 30*nm)
-    expected = np.array(trap.Ftw(*r)) + paul.secular_force(r, trap.bead)
+def test_static_force_averages_only_the_time_dependent_elements():
+    paul, tweezer, bead = ring(0.3), Tweezer(), Bead(charge=500)
+    trap = Trap(tweezer=tweezer, bead=bead, extra_fields=[paul])
+    r = np.array([20*nm, -10*nm, 30*nm])
+    # the average rf force on the driven orbit about r: the static stiffness of the whole trap (the constant
+    # acceleration of an orbit over its mean displacement) without that of the tweezer
+    K = np.diag(tweezer.stiffness(r, bead))
+    a, q = paul.mathieu_parameters(bead, extra_stiffness=K)
+    k_rf = np.array([bead.m / periodic_response(a[j], q[j], Ω_RF, 1.0)[0] for j in range(3)]) - K
+    assert paul.static_force(r, bead, extra_stiffness=np.diag(K)) == pytest.approx(-k_rf * r, rel=1e-7, abs=0)
+    expected = np.array(trap.Ftw(*r)) + paul.static_force(r, bead, extra_stiffness=np.diag(K))
     assert trap.static_force(r, t=1.234e-5) == pytest.approx(expected, rel=1e-14, abs=0)
     assert not Tweezer.is_time_dependent and PaulTrap.is_time_dependent
 

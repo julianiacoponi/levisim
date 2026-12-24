@@ -232,6 +232,24 @@ def mathieu_secular_beta(a, q, order='lowest'):
     return float(np.sqrt(β2)) if β2 > 0 else np.nan
 
 
+def _rf_response_ratio(a, q):
+    """
+    Ratio c_1/c_0 of the harmonics of the periodic solution y = Σ c_n exp(2inτ), c_-n = c_n, of Hill's
+    equation y'' + (a + 2q cos 2τ) y = f with a constant f, i.e. of a particle that a constant force
+    holds away from the rf null: c_0 is its mean displacement, 2``|c_1|`` the amplitude at Ω_rf
+    [·]
+
+    Exact, from the continued fraction of (a - 4n²) c_n + q (c_(n-1) + c_(n+1)) = 0; for ``|a|``, ``|q|`` ≪ 1
+    it is q/4, the pseudopotential limit.
+    """
+    if q == 0:
+        return 0.0
+    ratio = 0.0
+    for n in range(10 + int(np.sqrt(abs(a) + abs(q))), 0, -1):
+        ratio = -q / (a - 4 * n**2 + q * ratio)
+    return ratio
+
+
 def _geometry(values, name):
     values = np.asarray(values, dtype=float)
     if values.shape != (3,):
@@ -304,15 +322,18 @@ class PaulTrap(ForceElement):
 
     - `force(r, t, particle)`: the full rf + dc force (time domain)
     - `secular_force(r, particle)`, `potential(r, particle)` and `stiffness(r0, particle)`: the
-      time-averaged (pseudopotential) force, energy and stiffness, ::
+      (pseudopotential) force, energy and stiffness of the slow motion, ::
 
           U_sec = Q²|∇φ_rf|²/(4 m Ω_rf²) + Q φ_dc,     φ_rf = κ_geom V_rf Σ a_j r_j²/(2r0²)
 
+    - `static_force(r, particle, extra_stiffness)`: the exact time average of the force on a particle
+      that is held at r, which `Trap.find_equilibrium` balances with the other forces
     - `mathieu_parameters`, `secular_frequencies`, `is_stable`, `trap_depth`, `report`
 
     The trap's axes are the lab axes (no rotation). Gravity, a stray `UniformElectricField` or an offset
-    tweezer displace the particle from the rf null, which drives excess micromotion of amplitude
-    ``|q_j|`` u_j / 2 at Ω_rf (`excess_micromotion_amplitude`).
+    tweezer displace the particle by u from the rf null, which drives excess micromotion at Ω_rf
+    (`excess_micromotion_amplitude`): ``|q_j|`` u_j/2 for a small ``|q_j|`` in a Paul trap alone, but only
+    (Ω_rf/Ω_j)² of that when a tweezer holds the particle at a frequency Ω_j ≫ Ω_rf.
     """
 
     is_conservative = False
@@ -705,11 +726,47 @@ class PaulTrap(ForceElement):
 
     def secular_force(self, r, particle):
         """
-        Time-averaged (secular) force -K·(r - c), with K the `stiffness`
+        Force -K·(r - c) of the slow (secular) motion, with K the `stiffness` at `secular_order`; the
+        balance with other forces is the `static_force`
         [N]
         """
         d = as_position(r) - self.centre
         return -self.secular_stiffness_diagonal(particle) * d
+
+    def static_stiffness_diagonal(self, particle, extra_stiffness=None):
+        """
+        Static stiffnesses (k_x, k_y, k_z): a particle held at the mean displacement u from the rf null
+        feels the time-averaged force -k_j u_j of this trap ::
+
+            k_j = Q c^dc_j + (m Ω_rf²/4)·2 q_j ρ_j,     ρ_j → q_j/(4 - a_j)  for a small ``|q_j|``
+
+        with a_j including extra_stiffness, the stiffness K of the other elements (as in
+        `mathieu_parameters`), and ρ_j from Hill's equation, exact for every (a_j, q_j)
+        [N/m]
+
+        The rf part is the pseudopotential's Q²(c^rf_j)²/(2mΩ_rf²) divided by 1 - K_jj/(mΩ_rf²): where a
+        tweezer holds the particle above the rf frequency it is small and pushes the particle away from
+        the rf null. It does not depend on `secular_order`, and it is not m Ω_j²: the secular frequency
+        follows from the response at β_j Ω_rf/2, not from the one to a constant force.
+        """
+        a, q = self.mathieu_parameters(particle, extra_stiffness)
+        ratio = np.array([_rf_response_ratio(a_j, q_j) for a_j, q_j in zip(a, q)])
+        return _particle_charge(particle) * self.dc_curvatures() + particle.m * self.Ω_rf**2 / 2 * q * ratio
+
+    def static_force(self, r, particle, extra_stiffness=None):
+        """
+        Time-averaged force -k_j (r_j - c_j) on a particle held at the mean position r, with the
+        `static_stiffness_diagonal`; extra_stiffness is the stiffness of the elements that hold it there
+        [N]
+        """
+        return -self.static_stiffness_diagonal(particle, extra_stiffness) * (as_position(r) - self.centre)
+
+    def static_stiffness(self, r, particle, extra_stiffness=None):
+        """
+        The tensor diag(k_x, k_y, k_z) of the `static_stiffness_diagonal`, independent of r
+        [N/m]
+        """
+        return np.diag(self.static_stiffness_diagonal(particle, extra_stiffness))
 
     def potential(self, r, particle):
         """
@@ -757,14 +814,20 @@ class PaulTrap(ForceElement):
         depth = np.where(k > 0, depth, 0.0)
         return depth if per_axis else float(np.min(depth))
 
-    def excess_micromotion_amplitude(self, displacement, particle):
+    def excess_micromotion_amplitude(self, displacement, particle, extra_stiffness=None):
         """
-        Amplitude of the micromotion at Ω_rf of a particle displaced by u from the rf null (by gravity, a
-        stray field, an offset tweezer), ``|q_j|`` u_j/2 per axis (Leibfried et al. 2003, Eq. (15))
+        Amplitude of the micromotion at Ω_rf of a particle whose mean position is displaced by u from the
+        rf null (by gravity, a stray field, an offset tweezer), per axis
         [m]
+
+        Exact, from Hill's equation. For a small ``|q_j|`` it is ``|q_j|`` u_j/2 in a Paul trap alone
+        (Leibfried et al. 2003, Eq. (15)) and ``|q_j|`` u_j/2 / ``|1 - K_jj/(m Ω_rf²)|`` when other elements
+        of stiffness K hold the particle as well: give K as extra_stiffness (a 3×3 tensor or three
+        numbers [N/m], e.g. ``tweezer.stiffness(None, particle)``) for a hybrid trap.
         """
-        _, q = self.mathieu_parameters(particle)
-        return 0.5 * np.abs(q) * np.abs(np.asarray(displacement, dtype=float))
+        a, q = self.mathieu_parameters(particle, extra_stiffness)
+        ratio = np.array([_rf_response_ratio(a_j, q_j) for a_j, q_j in zip(a, q)])
+        return 2 * np.abs(ratio) * np.abs(np.asarray(displacement, dtype=float))
 
     def electric_field_noise_psd(self):
         """
@@ -865,7 +928,7 @@ class UniformElectricField(ForceElement):
     the field of compensation electrodes)
 
     With a `PaulTrap` it displaces the particle from the rf null by u_j = Q E_j/k_j and so drives excess
-    micromotion of amplitude ``|q_j|`` u_j/2 at Ω_rf.
+    micromotion at Ω_rf (`PaulTrap.excess_micromotion_amplitude`, ``|q_j|`` u_j/2 for a small ``|q_j|``).
 
     - E: the field (E_x, E_y, E_z) [V/m]
     - warn_optical_permittivity [True]: warn once per instance when an anisotropic particle's induced
