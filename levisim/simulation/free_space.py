@@ -102,6 +102,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         self.store_radial = bool(kwargs.get('store_radial', False))
         self._check_time_step()
         self._check_eddy_current_axes()
+        self._check_rf_stability()
 
     def _check_eddy_current_axes(self):
         """
@@ -127,6 +128,12 @@ class FreeSpaceSimulation(StochasticSimulation):
                     ' has the full tensor',
                     LevisimWarning, stacklevel=4,
                 )
+
+    def _check_rf_stability(self):
+        """Warns if the rf field of a PaulTrap drives the simulated particle out of the trap (`Trap` does so when made)"""
+        message = self.trap._rf_instability()
+        if message:
+            warnings.warn(f'FreeSpaceSimulation: {message}', LevisimWarning, stacklevel=4)
 
     def _check_time_step(self):
         """

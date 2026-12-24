@@ -61,6 +61,13 @@ stable too. `mathieu_first_region_stable` tests the first region $a_0(q) < a < b
 $a = 0$, $\lvert q\rvert < 0.908046$). Where the motion is unstable, `mathieu_floquet_multiplier` gives
 the per-period growth factor $\lvert\lambda\rvert$.
 
+`Trap` and `FreeSpaceSimulation` warn when the rf field drives the particle out along an axis, with the
+stiffness of the other elements in $a_j$; in a hybrid trap that also happens at a parametric resonance,
+$a_j \approx 1, 4, 9, \dots$ The warning takes the drag into account: at a damping rate $\Gamma$ the motion
+is $e^{-\Gamma t/2}$ times a solution for $a_j - (\Gamma/\Omega_\mathrm{rf})^2$, so gas widens the stable
+range at $a = 0$ to $\lvert q\rvert < 0.93$, $1.08$ and $2.37$ for $\Gamma/\Omega_\mathrm{rf} = 0.1$, $0.3$
+and $1$.
+
 ```{levisim-plot} paul_trap_stability
 :alt: First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies
 :fallback: guide/figures/paul_trap_stability.png
@@ -155,6 +162,9 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
 
 - Quadrupole axes are aligned with lab axes, without higher multipoles or axial rf leakage in linear
   traps.
+- `PaulTrap` acts on the net charge $Q$ only. The torque $\mathbf{p}\times\mathbf{E}$ of its field on a
+  permanent dipole moment (`Sphere(dipole_moment=...)`) and the force on it, a shift of the trap centre by
+  $-\mathbf{p}/Q$, are missing; `Trap` says so with the size of the shift.
 - `Trap.Ωj` uses lowest-order pseudopotential stiffness (additive); `MultiTrap` computes per-axis
   exact Floquet frequencies folding in diagonal stiffnesses (off-diagonal terms enter as couplings; a
   trap with two `PaulTrap` elements falls back to summed lowest-order stiffness). In a Paul trap alone

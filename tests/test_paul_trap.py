@@ -9,8 +9,10 @@ The quadrupole Paul trap element (levisim.physics.fields.electric)
   micromotion, a stray field, electrode noise
 - static balance and micromotion of a hybrid trap whose rf null is off the optical focus
 - clear errors: neutral particle, non-Laplacian geometry, unresolved rf
+- warnings: a trap whose rf field drives the particle out, a permanent dipole moment that is left out
 """
 
+import re
 import warnings
 
 import numpy as np
@@ -21,6 +23,7 @@ from scipy.special import mathieu_a, mathieu_b
 
 from levisim.core.constants import g, ħ
 from levisim.core.units import Hz, kHz, mbar, mm, nm
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
 from levisim.physics.fields import (
     Gravity,
@@ -118,6 +121,16 @@ def test_stability_and_beta_in_every_region_against_the_characteristic_values(q)
             assert not mathieu_stable(gap, q) and mathieu_stability_band(gap, q) is None
             assert np.isnan(mathieu_characteristic_exponent(gap, q)) and mathieu_floquet_multiplier(gap, q) > 1
     assert mathieu_first_region_stable(0.5*(mathieu_a(1, abs(q)) + mathieu_b(2, abs(q))), q) is False
+
+
+def test_quick_stability_check_agrees_with_the_monodromy_matrix():
+    # at the edges of the instability tongues a ≈ n²
+    rng = np.random.default_rng(7)
+    q = rng.uniform(-1, 1, 60)
+    a = rng.integers(0, 6, 60)**2 + rng.uniform(-1.2, 1.2, 60) * np.abs(q)
+    stable = [mathieu_stable(a_j, q_j) for a_j, q_j in zip(a, q)]
+    assert stable == [abs(_monodromy_trace(a_j, q_j)) <= 2 for a_j, q_j in zip(a, q)]
+    assert 10 < sum(stable) < 50
 
 
 @pytest.mark.parametrize('a, q, n, β_expected, tolerance', [
@@ -386,6 +399,67 @@ def test_motion_grows_beyond_the_stability_boundary():
             rate = np.polyfit(np.arange(20, 40), np.log(envelope[20:]), 1)[0]
             assert rate == pytest.approx(np.log(λ), rel=0.02)
             assert envelope[-1] > 1e3 * nm
+
+
+@pytest.mark.parametrize('order', ['lowest', 'next', 'exact'])
+def test_trap_and_simulation_warn_when_the_rf_field_drives_the_particle_out(order):
+    driven_out = r'the rf field of the PaulTrap drives the particle out along z \(a = 0, q = -1\.2\)'
+    with pytest.warns(LevisimWarning, match='^Trap: ' + driven_out) as made:
+        Trap(fields=[ring(0.6, secular_order=order)], particle=PARTICLE, gas=UHV)
+    # a trap that was stable when it was made, before a ramp of its voltage
+    trap = Trap(fields=[ring(0.3, secular_order=order)], particle=PARTICLE, gas=UHV)
+    trap.fields[0].V_rf *= 2
+    with pytest.warns(LevisimWarning, match='^FreeSpaceSimulation: ' + driven_out) as simulated:
+        sim = FreeSpaceSimulation(trap=trap, num_samples=800, Δt=1/(40*F_RF), seed=1, zero_mean=False,
+                                  X0=np.array([1*nm, 1*nm, 1*nm, 0, 0, 0]))
+    assert made[0].filename == simulated[0].filename == __file__
+    assert np.abs(sim.z.values).max() > 1e3 and np.abs(sim.x.values).max() < 10*nm      # after 20 rf periods
+
+
+@pytest.mark.parametrize('pressure, held', [(1*mbar, False), (8*mbar, True)])
+def test_drag_holds_a_particle_outside_the_stability_regions_of_the_undamped_equation(pressure, held):
+    trap_kwargs = dict(fields=[ring(0.6)], particle=PARTICLE, gas=Gas(P=pressure))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        trap = Trap(**trap_kwargs)
+    assert len(caught) == (0 if held else 1)
+    # y'' + 2b y' + 2q cos(2τ) y = 0 over one rf period, b = Γ/Ω_rf, q = -1.2
+    b = trap.Γz / Ω_RF
+    solution = solve_ivp(lambda τ, y: [y[1], -2*b*y[1] + 2.4*np.cos(2*τ)*y[0], y[3], -2*b*y[3] + 2.4*np.cos(2*τ)*y[2]],
+                         (0, np.pi), [1, 0, 0, 1], rtol=1e-9, atol=1e-12).y[:, -1]
+    assert (np.abs(np.linalg.eigvals(solution.reshape(2, 2))).max() < 1) == held
+
+
+def test_a_hybrid_trap_warns_of_a_parametric_resonance_only():
+    k = PARTICLE.m * Ω_RF**2 / 4                                  # stiffness that adds 1 to a
+    assert mathieu_b(1, 0.3) < 1 < mathieu_a(1, 0.3)              # its motion alone has the frequency Ω_rf/2
+    with pytest.warns(LevisimWarning, match=r'along x \(a = 1, q = 0\.3\): .* parametric resonance'):
+        Trap(fields=[ring(0.3), HarmonicPotential([k, 0, 0])], particle=PARTICLE, gas=UHV)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        # q_z = -1 is stable with a_z = 2.5; a linear trap is free along its axis; a measured frequency counts
+        Trap(fields=[ring(0.5), HarmonicPotential([0, 0, 2.5*k])], particle=PARTICLE, gas=UHV)
+        Trap(fields=[PaulTrap.linear(voltage_for_q(0.3), Ω_RF, r0=1*mm)], particle=PARTICLE, gas=UHV)
+        Trap(fields=[ring(0.6)], particle=PARTICLE, gas=UHV, override_Ω_dict={'z': 2*np.pi*3e3})
+
+
+@pytest.mark.parametrize('a, q, message', [
+    (0.0, 0.3, ''), (0.0, 0.4, r'x \(-3\.3%\), y \(-3\.3%\)'), (-0.07, 0.39, r'x \(\+7\.9%\)'), (0.0, 1.2, r'x \(unstable\)'),
+])
+def test_adiabaticity_warning_gives_the_error_of_the_lowest_order_frequency(a, q, message):
+    paul = PaulTrap.linear(voltage_for_q(q), Ω_RF, r0=1*mm)
+    warning = paul.adiabaticity_warning(PARTICLE, extra_stiffness=a * PARTICLE.m * Ω_RF**2 / 4 * np.array([1, 1, 0]))
+    assert re.search(message, warning) if message else warning == ''
+
+
+def test_trap_says_that_a_paul_trap_ignores_a_permanent_dipole():
+    polar = Sphere(r=100*nm, charge=500, dipole_moment=(6e-25, 0, 8e-25))
+    with pytest.warns(LevisimWarning, match=r'dipole moment p = 1e-24 C·m.* p/Q = 12\.5 nm') as record:
+        Trap(fields=[ring()], particle=polar, gas=UHV)
+    assert record[0].filename == __file__
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        Trap(fields=[HarmonicPotential(1e-6), UniformElectricField((0, 0, 1e3))], particle=polar, gas=UHV)
 
 
 def test_gravitational_sag_and_its_excess_micromotion():

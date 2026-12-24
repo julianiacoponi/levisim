@@ -336,6 +336,10 @@ class Trap:
         # Validate that trap parameters and field elements are consistent with the particle
         # (without eagerly importing levisim.analysis)
         _ = (self.Ωx, self.Ωy, self.Ωz, self.Γx, self.Γy, self.Γz)
+        # what the elements cannot do for this particle
+        for message in (*(element.missing_physics(self.bead) for element in self.fields), self._rf_instability()):
+            if message:
+                warnings.warn(f'Trap: {message}', LevisimWarning, stacklevel=2)
 
     @property
     def theory(self):
@@ -2250,6 +2254,34 @@ class Trap:
         return magnetic_trap_report_str(self.magnetic_trap_report(element, r_guess, scan_range, trap_depth_method,
                                                                   saddle_grid_points))
 
+
+    def _rf_instability(self):
+        """
+        A message if the rf field of a `PaulTrap` drives the particle out of the trap: along an axis whose
+        (a, q), with the stiffness of the other elements in a, is outside the stability regions of Mathieu's
+        equation, faster than the drag holds it back. Else '', also for an axis without rf field or with a
+        negative stiffness (see `_harmonic_frequency`) and one whose frequency is given (`override_Ω_dict`)
+        """
+        from levisim.physics.fields.electric import PaulTrap, mathieu_floquet_multiplier
+        driven = []
+        for paul in self.fields_of_type(PaulTrap):
+            others = self._stiffness_beside(paul, self.linearisation_point)
+            for axis, a, q, stable in zip('xyz', *paul.mathieu_parameters(self.bead, others), paul.stable_axes(self.bead, others)):
+                if stable or q == 0 or self.kj[axis] < 0 or axis in (self.override_Ω_dict or {}):
+                    continue
+                # with a damping rate Γ the motion is exp(-bτ) y, b = Γ/Ω_rf, where y obeys Mathieu's equation for
+                # a - b² (and |q| < b² is always held back)
+                b = getattr(self, f'Γ{axis}') / paul.Ω_rf
+                if abs(q) > b**2 and mathieu_floquet_multiplier(a - b**2, q) * np.exp(-np.pi * b) > 1:
+                    driven.append(f'{axis} (a = {a:.3g}, q = {q:.3g})')
+        if not driven:
+            return ''
+        return (
+            f'the rf field of the PaulTrap drives the particle out along {", ".join(driven)}: outside the stability'
+            ' regions of Mathieu\'s equation (|q| < 0.908 for a = 0), and faster than the drag holds it back. The'
+            ' frequency, depth and temperature given there have no meaning. Lower V_rf or the charge, or change Ω_rf'
+            ' (q ∝ Q V_rf/(m Ω_rf²); a ≈ 1, 4, 9, ... is a parametric resonance with the other elements)'
+        )
 
     def paul_trap_report(self, element=None):
         """

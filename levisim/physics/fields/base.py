@@ -137,6 +137,14 @@ class ForceElement(StateVersioned):
         None by default: a static element sets no limit.
         """
 
+    def missing_physics(self, particle):
+        """
+        What the element leaves out for `particle`, with what to do about it, as the text of a
+        `LevisimWarning` that `Trap` gives when it is made; '' (the default) if nothing
+        [str]
+        """
+        return ''
+
     def torque(self, r, t, particle, orientation=None):
         """
         Torque on the particle about its centre of mass
