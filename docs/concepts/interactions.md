@@ -131,7 +131,8 @@ axis has no $1/d_0$ far-field term and decays as $1/d_0^2$.
 **Caveats:** point-dipole model (warns for $kR > 0.6$, with $R$ the radius or, for other shapes, the
 largest half-dimension); paraxial tweezers without longitudinal field
 or cross-beam overlap (warns above `overlap_tolerance = 1e-3`); tweezers of different wavelengths do
-not bind (pair skipped with warning); correlated inter-particle recoil shot noise is not modelled.
+not bind (pair skipped with warning), and of several tweezers in one trap only the first binds (with
+warning); correlated inter-particle recoil shot noise is not modelled.
 Standalone calls need `OpticalBinding(traps=[...])`, whereas `MultiTrap`,
 `MultiParticleFreeSpaceSimulation`, and nonlinear `CavitySimulation` attach their traps
 automatically. The host also sets the sign of the phases in the fields,

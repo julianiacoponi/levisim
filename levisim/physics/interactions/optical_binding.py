@@ -83,7 +83,7 @@ import warnings
 import numpy as np
 
 from levisim.core.constants import ε0, π
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.interactions.base import (
     Interaction,
     as_positions,
@@ -366,6 +366,14 @@ class OpticalBinding(Interaction):
                 tweezers.append(trap.tweezer)
             except ValueError as error:
                 raise ValueError(f'OpticalBinding: trap {n} has no tweezer to polarise its particle') from error
+            others = sum(element.is_optical for element in getattr(trap, 'fields', ())) - 1
+            if others > 0:
+                self._warn_once(
+                    ('tweezers', n),
+                    'trap {} holds {} more optical element(s) besides its first tweezer (λ = {:.6g} nm): only the light'
+                    ' of the first one binds, so the force depends on their order; put the tweezer whose light the'
+                    ' particles share first', n, others, tweezers[-1].λ * 1e9,
+                )
         self.traps = traps
         self.tweezers = tweezers
         self.foci = np.array([np.asarray(getattr(trap, 'position', np.zeros(3)), dtype=float) for trap in traps])
@@ -392,7 +400,8 @@ class OpticalBinding(Interaction):
         if key in self._warned:
             return
         self._warned.add(key)
-        warnings.warn(f'OpticalBinding: {message.format(*args)} (warned once per instance)', LevisimWarning, stacklevel=3)
+        warnings.warn(f'OpticalBinding: {message.format(*args)} (warned once per instance)', LevisimWarning,
+                      stacklevel=user_stacklevel())
 
     @property
     def label(self):
@@ -482,7 +491,7 @@ class OpticalBinding(Interaction):
                 warnings.warn(
                     f'OpticalBinding: particle {n} has kR = {self.tweezers[n].k * R:.3g} > 0.6 (R: its radius or'
                     ' largest half-dimension), where the point-dipole model is inaccurate (warned once per'
-                    ' instance)', LevisimWarning, stacklevel=2,
+                    ' instance)', LevisimWarning, stacklevel=user_stacklevel(),
                 )
         if self.tweezer_field != 'gaussian':
             return
@@ -494,7 +503,7 @@ class OpticalBinding(Interaction):
                     warnings.warn(
                         f'OpticalBinding: the (neglected) field of tweezer {b} at particle {a} is {other / own:.3g} of'
                         " its own tweezer's: the tweezer envelopes overlap (warned once per instance)",
-                        LevisimWarning, stacklevel=2,
+                        LevisimWarning, stacklevel=user_stacklevel(),
                     )
 
     def induced_dipoles(self, positions, particles):

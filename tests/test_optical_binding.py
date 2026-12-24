@@ -309,6 +309,23 @@ def test_particles_too_large_for_a_point_dipole_warn(particle, kR, levisim_warni
     assert all(f'has kR = {kR:.3g} > 0.6' in message for message in messages)
 
 
+def test_a_trap_with_two_tweezers_binds_with_the_first_and_warns(levisim_warnings):
+    """1064 nm and 976 nm in each trap: the force is that of the first tone alone, and each trap is named once"""
+    first, second = pair(4*μm), pair(4*μm, λ2=976*nm)
+    second[0].tweezer = Tweezer(Power=400*mW, wx0=730*nm, wy0=730*nm, λ=976*nm)
+    both = [Trap(particle=a.bead, fields=[a.tweezer, b.tweezer], position=a.position) for a, b in zip(first, second)]
+    F = OpticalBinding(traps=first).forces(*at_foci(first))
+    assert not [message for message in levisim_warnings if 'optical element' in message]
+    binding = OpticalBinding()
+    for _ in range(2):
+        binding.attach_traps(both)
+        np.testing.assert_array_equal(binding.forces(*at_foci(both)), F)
+    messages = [message for message in levisim_warnings if 'optical element' in message]
+    assert len(messages) == 2
+    assert all(f'trap {n} holds 1 more optical element(s) besides its first tweezer (λ = 1064 nm)' in message
+               for n, message in enumerate(messages))
+
+
 def test_momentum_balance_of_two_radiating_dipoles():
     # two fixed dipoles: the total force on them is minus the momentum per unit time that their
     # radiation carries away, which is the far-field interference term (each dipole alone radiates
