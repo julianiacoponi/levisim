@@ -22,6 +22,7 @@ from conftest import NODE, node_json, run_node
 from scipy.constants import c, epsilon_0, hbar, k as kB
 from scipy.integrate import quad, trapezoid
 from scipy.optimize import brentq
+from web_engine_parity import assert_engines_agree_in_every_control
 
 from levisim.web.server import STATIC_DIR, _build_trap_from_params, compute_tweezer_spectra, create_server, dispatch_request, run_tweezer_simulation
 
@@ -132,6 +133,20 @@ def test_photon_recoil_heats_at_the_equilibrium_and_lowers_the_coherence(engine,
     γ_drawn = np.hypot(C_xy, Q_xy) / np.sqrt((S_xx - 1e-27) * (S_yy - 1e-27))
     on_a_line = (S_xx > 3e-27) & (S_yy > 3e-27)   # elsewhere the rounding of the floor counts
     np.testing.assert_allclose(γ_drawn[on_a_line], tel['coherence_xy'], rtol=1e-6, atol=1e-15)
+
+
+def test_js_tweezer_follows_the_core_in_every_control():
+    """One change at a time from a generic setting, the gas temperature, the permittivity and the detection floor included"""
+    setting = dict(
+        power_mW=430, wx0_um=0.9, wy0_um=1.12, radius_nm=70, pressure_mbar=2e-3, psi_deg=-33, beta=1.1,
+        gamma_fbx_kHz=1.4, gamma_fby_kHz=2.9, gamma_fbz_kHz=0.6, num_points=48,
+    )
+    changes = [
+        dict(power_mW=520), dict(wavelength_nm=1550), dict(wx0_um=1.0), dict(wy0_um=1.0), dict(radius_nm=90), dict(density=2300), dict(eps_r=2.1),
+        dict(use_malitson=True), dict(pressure_mbar=2e-2), dict(temperature_K=240), dict(gamma_fbx_kHz=3), dict(gamma_fby_kHz=1),
+        dict(gamma_fbz_kHz=2), dict(beta=0.4), dict(psi_deg=70), dict(detection_floor=4e-25), dict(photon_recoil=True, pressure_mbar=1e-6),
+    ]
+    assert_engines_agree_in_every_control(TWEEZER_JS, 'computeTweezerSpectraJS', compute_tweezer_spectra, setting, changes, rtol=1e-9)
 
 
 @pytest.mark.parametrize('settings, depth', [

@@ -15,7 +15,11 @@ import json
 import numpy as np
 import pytest
 from conftest import NODE, node_json
+from web_engine_parity import assert_engines_agree_in_every_control
 
+from levisim.core.units import kHz
+from levisim.multiphysics.multitrap import MultiTrap
+from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 from levisim.web.server import STATIC_DIR, compute_cavity_spectra, dispatch_request
 
 CAVITY_JS = STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_physics.js'
@@ -472,6 +476,37 @@ def test_js_cavity_3d_comb_mode_matches_python_multitrap():
     dims = {d['label']: d['omega_kHz'] for d in js['telemetry']['dimensions']}
     assert dims['z1'] == pytest.approx(dims['x1'] / 10.0, rel=1e-12)
     assert dims['z2'] == pytest.approx(dims['x2'] / 10.0, rel=1e-12)
+
+
+def test_js_cavity_follows_the_core_in_every_control():
+    """
+    One change at a time from a generic setting: two stable traps of three motions, off the node, homodyne angle 25° (at 45°
+    exchanging the two quadratures would go unnoticed). They become unstable at a phase of 65°. Then a mode comb.
+    """
+    setting = dict(
+        num_traps=2, axes_per_trap=3, delta_kHz=-380, finesse=33e3, L_cm=1.1, waist_um=52, theta_hom_deg=25, theta_tw_deg=50, phi_sw_pi=0.42,
+        phi2_deg=12, power_mW=430, radius_nm=65, pressure_mbar=2e-3, temperature_K=250, f_min_kHz=20, f_max_kHz=190, num_points=64,
+    )
+    changes = [
+        dict(theta_hom_deg=117), dict(theta_hom_deg=0), dict(L_cm=0.8), dict(finesse=52e3), dict(waist_um=70), dict(delta_kHz=-600),
+        dict(theta_tw_deg=62), dict(phi_sw_pi=0.55), dict(phi2_deg=65), dict(phi2_deg=140), dict(power_mW=350), dict(radius_nm=48), dict(density=2300),
+        dict(eps_r=2.1), dict(wavelength_nm=1550), dict(pressure_mbar=2e-2), dict(temperature_K=90),
+        dict(photon_recoil=False, pressure_mbar=1e-4), dict(num_traps=3), dict(axes_per_trap=2), dict(tweezer_waists_um=[0.8, 1.1]),
+        dict(phi_deg_list=[20, 75]), dict(theta_deg_list=[20, 55]),
+        dict(mode='comb', comb_mid_kHz=260, comb_span_kHz=70, comb_g_kHz=-25, f_min_kHz=200, f_max_kHz=320),
+    ]
+    assert_engines_agree_in_every_control(CAVITY_JS, 'computeCavitySpectraJS', compute_cavity_spectra, setting, changes, rtol=1e-7)
+
+
+def test_comb_modes_agree_with_the_core():
+    """Every mode of a comb of eight (4 traps, 2 axes), from the browser and from MultiTrap: frequency and width to 1e-6 kHz"""
+    mtrap = MultiTrap(
+        num_traps=4, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=70 * kHz, toy_gx=-40 * kHz, toy_gy=-40 * kHz),
+    )
+    comb = dict(mode='comb', num_traps=4, comb_mid_kHz=300, comb_span_kHz=70, comb_g_kHz=-40, phi2_deg=0, delta_kHz=-450)
+    modes = np.array([λ['re'] + 1j * λ['im_kHz'] * kHz for λ in _run_js_cavity(comb)['eigenvalues']])
+    np.testing.assert_allclose(np.sort_complex(-1j * modes), np.sort_complex(-1j * mtrap.drift_eigenvalues), rtol=0, atol=1e-6 * kHz)
 
 
 def test_cavity_api_rejects_null_in_numeric_lists_with_400():
