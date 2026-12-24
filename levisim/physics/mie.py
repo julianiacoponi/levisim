@@ -5,7 +5,10 @@ levisim's particles use the quasi-static (Rayleigh) dipole polarisability with t
 reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the field is uniform across the sphere,
 outside and inside: the size parameter x = k r and |n| x (n the refractive index of the sphere) must
 both be small. For silicon and metals the second is the stricter condition, and the absorption fails
-first (gold of 40 nm at 1064 nm: x = 0.24, |n| x = 1.7, σ_abs half of the exact value).
+first (gold of 40 nm at 1064 nm: x = 0.24, |n| x = 1.7, σ_abs half of the exact value). Most of what the
+dipole model leaves out there is absorbed by the magnetic dipole b₁, in a metal by the eddy currents that
+the magnetic field of the light drives: for |n| x → 0 it is x²|εr + 2|²/90 of the absorption by the
+electric dipole, 2.3 % for gold of 5 nm.
 For larger spheres this module evaluates the exact Mie solution with the `miepython` package
 (Prahl, MIT licence, https://github.com/scottprahl/miepython) and gives
 
@@ -148,6 +151,10 @@ class MieComparison:
     - mie, dipole: the cross sections {'σ_ext', 'σ_sca', 'σ_abs'} [m²]
     - multipole_fraction: the share of σ_sca not in the electric dipole a₁,
       ``1 - 3|a₁|²/Σ(2n+1)(|a_n|²+|b_n|²)`` [·]
+
+    The ratios are those of the dipole model to Mie theory. For a metal look at `absorption_ratio` too: with
+    gold of 20 nm at 1064 nm the polarisability and the scattering agree to 1 and 2 %, but the dipole
+    model absorbs 26 % less.
     """
     r: float
     λ: float
@@ -168,6 +175,16 @@ class MieComparison:
     def scattering_ratio(self):
         """σ_sca(dipole)/σ_sca(Mie), the ratio that sets the recoil heating [·]"""
         return self.dipole['σ_sca'] / self.mie['σ_sca']
+
+    @property
+    def extinction_ratio(self):
+        """σ_ext(dipole)/σ_ext(Mie), the ratio that sets the scattering force of a small sphere [·]"""
+        return self.dipole['σ_ext'] / self.mie['σ_ext']
+
+    @property
+    def absorption_ratio(self):
+        """σ_abs(dipole)/σ_abs(Mie), the ratio that sets the heating by the light (NaN for a lossless sphere) [·]"""
+        return self.dipole['σ_abs'] / self.mie['σ_abs'] if self.εr.imag else np.nan
 
 
 def compare_with_dipole(sphere, λ=None):
