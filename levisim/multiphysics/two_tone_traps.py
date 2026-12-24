@@ -33,15 +33,29 @@ tones, everything `MultiToneDrive` needs:
    replaced by e_k·ε_c so that each tone has its own projection.
 
 3. OFF A NODE (Φ ≠ π/2) the carrier of every tone scatters into the cavity, building a coherent
-   intracavity field α_l = i·ω_d(e_l·ε_c)c_l·cosΦ/(κ/2 - iΔ_l). Its interference with the tweezer
+   intracavity field, summed over all tweezers n (`common_cavity_field`),
+   α_l = Σ_n i·ω_d(e_l·ε_c)c_l·cosΦ/(κ/2 - iΔ_l). Its interference with the light of one tweezer
    adds, with Z(t) = Σ_(k,l) D_k·α_l*·exp(-i(Δ_k - Δ_l)t) and D_k = 2ω_d(e_k·ε_c)c_k, ::
 
        H/ħ ⊃ Re[Z(t)]·(½cosΦ·k²(u_c·r)² + ½cosΦ·k_z²z²) + Re[i·Z(t)]·k·k_z·sinΦ·z(u_c·r)
 
    whose static (k = l) part is levisim's mech-mech coupling (Dimension.mech_mech_coupling gives
    its xy entry, with A0 = 2Re α), together with frequency shifts of the same size, and whose
-   k ≠ l part beats at the tones' difference frequency. Interference with the tweezer's own
-   curvature is (k·w0)⁻² ≈ 3% of this and is neglected, as is the cavity field's own dipole potential.
+   k ≠ l part beats at the tones' difference frequency. A particle AT a node feels the last term
+   too, if another tweezer scatters into the cavity: it couples its z to x and y.
+
+   Neglected off a node:
+
+   - the interference of the cavity field with the tweezer's own curvature, which adds
+     2/(k·w0x·sinθ)² to the stiffness along x and 2/(k·w0y·cosθ)² along y, relative to the term
+     above: 13 % and 10 % for waists of 0.95 and 1.05 μm at θ = 45°;
+   - the LINEAR force of the cavity field, -ħ·Re[Z]·k·sinΦ along u_c and ħ·Re[i·Z]·k_z·cosΦ along z,
+     which displaces the particle. For `deplano2025_tweezer` with one red tone it moves by
+     (x, y, z) = (-3.3, -2.9, 10) nm at Φ = π/2 - 0.3 and (-5.5, -4.7, 54) nm at Φ = π/4, and with a
+     blue tone at the ratio 0.5 by (-1.9, -1.7, 9.6) and (-3.3, -2.8, 53) nm. The potentials here are
+     those at the trap centre; levisim.physics.coherent_scattering.static_cavity_force gives the force
+     of one tone, and MultiTrap.from_nonlinear_equilibrium linearises at the displaced equilibrium;
+   - the dipole potential of the cavity field itself.
 
 The x and y dimensions of the returned model are the principal axes of the full static
 potential, so a static x-y coupling shows up as a ROTATION of the modes (`axes_angle`) rather
@@ -54,12 +68,15 @@ References
 - C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
 - A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
+import warnings
+
 import numpy as np
 
 from dataclasses import dataclass, field
 
-from levisim.core.constants import π, ħ
+from levisim.core.constants import kB, π, ħ
 from levisim.core.units import kHz, nm, K
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.multitone import MultiToneDrive, QuadraticPotential, Tone
 from levisim.multiphysics.covariance import dimension_covariance
@@ -73,6 +90,7 @@ __all__ = [
     'TweezerTone',
     'TrapModel',
     'tweezer_trap',
+    'common_cavity_field',
     'multitone_drive',
     'deplano2025_tweezer',
     'two_tone_tones',
@@ -181,6 +199,10 @@ class TweezerTone:
 class TrapModel:
     """
     Everything one tweezer contributes to a MultiToneDrive (see `tweezer_trap`)
+
+        - coherent_amplitudes: the intracavity amplitude that each of this tweezer's tones builds up [·]
+        - cavity_field: the carrier field [(Δ, α), ...] whose interference with the tweezer is in
+          `potentials`, None if there is none in them
     """
     index: int
     labels: tuple
@@ -190,6 +212,7 @@ class TrapModel:
     tones: list
     potentials: list
     coherent_amplitudes: np.ndarray = field(default=None, repr=False)
+    cavity_field: list = field(default=None, repr=False)
 
     @property
     def info(self):
@@ -230,6 +253,51 @@ def _quadrature_coefficients(K, frequencies, labels):
     return coefficients
 
 
+def _carrier_amplitudes(tones, geometry, ω_d, κ):
+    """
+    Intracavity amplitude that each tone of one tweezer builds up, i·ω_d(e_l·ε_c)c_l·cosΦ/(κ/2 - iΔ_l) [·]
+    """
+    if np.isclose(np.cos(geometry.Φ), 0):
+        return np.zeros(len(tones), dtype=complex)
+    if κ is None:
+        raise ValueError('κ is needed for the coherent intracavity field off a node')
+    Δs = np.array([tone.Δ for tone in tones])
+    amplitudes = np.array([(tone.polarisation @ geometry.polarisation) * tone.complex_amplitude for tone in tones])
+    return 1j * ω_d * amplitudes * np.cos(geometry.Φ) / (κ/2 - 1j * Δs)
+
+
+def common_cavity_field(tweezers, κ):
+    """
+    The carrier field that the tones of ALL tweezers build up in the cavity, as [(Δ, α), ...]
+
+        - tweezers: (tones, geometry, ω_d) of every tweezer, as given to `tweezer_trap`
+        - κ: cavity linewidth [2π·Hz]
+
+    The particles share one cavity mode, so each of them feels the sum of the light that all tweezers
+    scatter into it, with the phases of their tones. Give the result to every `tweezer_trap` as
+    `cavity_field`, also for a particle at a node::
+
+        tweezers = [(tones_1, geometry_1, ω_d1), (tones_2, geometry_2, ω_d2)]
+        cavity_field = common_cavity_field(tweezers, κ)
+        traps = [tweezer_trap(optics, *tweezer, m, index=n, κ=κ, cavity_field=cavity_field)
+                 for n, tweezer in enumerate(tweezers, start=1)]
+    """
+    return _sum_by_frequency(
+        (tone.Δ, α) for tones, geometry, ω_d in tweezers
+        for tone, α in zip(tones, _carrier_amplitudes(tones, geometry, ω_d, κ))
+    )
+
+
+def _sum_by_frequency(amplitudes):
+    """
+    [(Δ, α), ...] with one entry per Δ from pairs (Δ, α)
+    """
+    total = {}
+    for Δ, α in amplitudes:
+        total[Δ] = total.get(Δ, 0) + α
+    return list(total.items())
+
+
 def tweezer_trap(
     optics,
     tones,
@@ -242,6 +310,7 @@ def tweezer_trap(
     kz_over_k=0.936,
     coherent_field=True,
     extra_stiffness=None,
+    cavity_field=None,
 ):
     """
     Trap, couplings and quadratic potentials of one tweezer carrying several tones
@@ -258,6 +327,8 @@ def tweezer_trap(
         - coherent_field: include the coherent-intracavity-field potentials off a node [bool]
         - extra_stiffness: any further static stiffness along the tweezer axes, e.g. a toy x-y
           coupling or a misaligned beam, in frequency² units (2×2, or 3×3 with z) [(2π·Hz)²]
+        - cavity_field: the carrier field in the cavity [(Δ, α), ...]. By default the one that the tones
+          of this tweezer build up; with several tweezers give the sum, from `common_cavity_field`
 
     Returns a TrapModel whose transverse labels are the principal axes of the full static potential.
     """
@@ -285,31 +356,31 @@ def tweezer_trap(
             else:
                 beats.append((Δs[a] - Δs[b], 2 * weight * K_ab, f'beat {tones[a].label}-{tones[b].label}'))
 
-    # ---- coherent intracavity field off a node
-    coherent = np.zeros(len(tones), dtype=complex)
+    # ---- interference with the coherent intracavity field, which at a node only z feels (through xz and yz)
+    coherent = _carrier_amplitudes(tones, geometry, ω_d, κ) if coherent_field else np.zeros(len(tones), dtype=complex)
+    if not coherent_field or (np.isclose(cosΦ, 0) and not include_z):
+        cavity_field = None
+    elif cavity_field is None:
+        cavity_field = [(tone.Δ, α) for tone, α in zip(tones, coherent)]
     coherent_static = np.zeros((n_axes, n_axes))
     coherent_terms = []
-    if coherent_field and not np.isclose(cosΦ, 0):
-        if κ is None:
-            raise ValueError('κ is needed for the coherent intracavity field off a node')
-        D = 2 * ω_d * projections * c
-        coherent = 1j * ω_d * projections * c * cosΦ / (κ/2 - 1j * Δs)
-        for a in range(len(tones)):
-            for b in range(len(tones)):
-                Z = D[a] * np.conjugate(coherent[b])
-                # Re[Z e^{-iωt}]·(½cosΦ k²(u·r)² + ½cosΦ kz² z²) + Re[iZ e^{-iωt}]·k kz sinΦ z(u·r), as m⁻¹·K
-                S = (ħ / m) * cosΦ * k**2 * np.outer(u, u)
-                if include_z:
-                    S[2, 2] += (ħ / m) * cosΦ * kz**2
-                    S_xz = np.zeros((n_axes, n_axes))
-                    S_xz[2, :2] = S_xz[:2, 2] = (ħ / m) * k * kz * sinΦ * u[:2]
-                if np.isclose(Δs[a], Δs[b]):
-                    coherent_static += np.real(Z) * S
-                    if include_z:
-                        coherent_static += np.real(1j * Z) * S_xz
-                else:
-                    W = Z * S + (1j * Z * S_xz if include_z else 0)
-                    coherent_terms.append((Δs[a] - Δs[b], W, f'cavity field {tones[a].label}-{tones[b].label}'))
+    D = 2 * ω_d * projections * c
+    # Re[Z e^{-iωt}]·(½cosΦ k²(u·r)² + ½cosΦ kz² z²) + Re[iZ e^{-iωt}]·k kz sinΦ z(u·r), as m⁻¹·K
+    S = (ħ / m) * cosΦ * k**2 * np.outer(u, u)
+    S_xz = np.zeros((n_axes, n_axes))
+    if include_z:
+        S[2, 2] += (ħ / m) * cosΦ * kz**2
+        S_xz[2, :2] = S_xz[:2, 2] = (ħ / m) * k * kz * sinΦ * u[:2]
+    for a, tone in enumerate(tones):
+        for Δ, α in cavity_field or ():
+            if α == 0:
+                continue
+            Z = D[a] * np.conjugate(α)
+            if np.isclose(tone.Δ, Δ):
+                coherent_static += np.real(Z) * S + np.real(1j * Z) * S_xz
+            else:
+                coherent_terms.append((tone.Δ - Δ, Z * S + 1j * Z * S_xz,
+                                       f'cavity field at {Δ / kHz:.6g} kHz with {tone.label}'))
 
     # ---- principal axes of the transverse static potential (z is kept separate)
     K_total = K_static + coherent_static
@@ -369,17 +440,44 @@ def tweezer_trap(
         tones=model_tones,
         potentials=potentials,
         coherent_amplitudes=coherent,
+        cavity_field=cavity_field,
     )
 
 
 # ----------------------------------------------------------------------------------------------
 # SEVERAL TWEEZERS IN ONE CAVITY
 # ----------------------------------------------------------------------------------------------
+def _warn_missing_cavity_field(traps):
+    """
+    Warns about the first trap whose potentials lack carrier light that the tweezers scatter into the cavity
+    """
+    total = _sum_by_frequency(
+        (tone.Δ, α) for trap in traps if trap.coherent_amplitudes is not None
+        for tone, α in zip(trap.tones, trap.coherent_amplitudes)
+    )
+    largest = max((abs(α) for _, α in total), default=0)
+    for trap in traps:
+        if trap.cavity_field is None:
+            continue
+        used = dict(_sum_by_frequency(trap.cavity_field))
+        if any(abs(α - used.get(Δ, 0)) > 1e-6 * largest for Δ, α in total):
+            photons, photons_used = (sum(abs(α)**2 for _, α in amplitudes) for amplitudes in (total, used.items()))
+            warnings.warn(
+                f'trap {trap.index} was built with a carrier field of {photons_used:.3g} photons in the cavity, but all tweezers together'
+                f' scatter {photons:.3g} photons into it: the frequencies, axes and couplings of its particle are not right.'
+                ' Build every trap with cavity_field=common_cavity_field([(tones, geometry, ω_d), ...], κ), or all of them'
+                ' with coherent_field=False to leave this field out.',
+                LevisimWarning, stacklevel=3,
+            )
+            return
+
+
 def multitone_drive(traps, κ, heating_rates, T=300*K, frame_offset=0.0, period=None):
     """
     A toy MultiTrap holding every trap's dimensions, and the MultiToneDrive of all their tones
 
-        - traps: list of TrapModel (indices 1, 2, ...), all with or all without z
+        - traps: list of TrapModel (indices 1, 2, ...), all with or all without z; several tweezers of which
+          one is off a node must share one `common_cavity_field`
         - κ: cavity linewidth [2π·Hz]
         - heating_rates: {label: Γ_j·n_j}, the decoherence rate of each dimension [2π·Hz]
         - frame_offset, period: as for MultiToneDrive
@@ -389,13 +487,13 @@ def multitone_drive(traps, κ, heating_rates, T=300*K, frame_offset=0.0, period=
     axes = {len(trap.labels) for trap in traps}
     if len(axes) != 1:
         raise ValueError('all traps need the same number of axes')
+    _warn_missing_cavity_field(traps)
     frequencies = {label: Ω for trap in traps for label, Ω in trap.frequencies.items()}
-    n_BE = lambda Ω: 1 / (np.exp(ħ * Ω / (1.380649e-23 * T)) - 1)
     toy_params = {
         'Ω_model': 'custom',
         'toy_Ωjn_dict': frequencies,
         'use_Γ_formula': False,
-        'Γjn_dict': {label: heating_rates[label] / n_BE(Ω) for label, Ω in frequencies.items()},
+        'Γjn_dict': {label: heating_rates[label] * np.expm1(ħ * Ω / (kB * T)) for label, Ω in frequencies.items()},
         # every tone carries its own couplings, so Dimension.G is a placeholder
         'gjn_dict': {label: (1e-9 if label.startswith('z') else -1e-9) for label in frequencies},
         'T': T,
