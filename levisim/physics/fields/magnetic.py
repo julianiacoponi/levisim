@@ -41,6 +41,7 @@ with J_ij = ∂B_i/∂r_j and H_ijk = ∂²B_i/∂r_j∂r_k.
 import numpy as np
 
 from levisim.core.constants import kB, μ0
+from levisim.core.utils import state_token
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.magnetic_sources import MagneticFieldSource
 
@@ -162,20 +163,20 @@ class MagneticTrap(ForceElement):
     def _response(self, particle, orientation=None):
         """
         V/μ0 and the lab-frame χ_eff, cached for the last particle when orientation is None
-        (recomputed if its material, orientation, volume or this element's settings change), since
+        (recomputed if an attribute of the particle or a setting of this element changes), since
         a simulation calls this every step
         """
         if orientation is not None:
             return (particle.V / μ0, self.susceptibility(particle, orientation))
         key = (
-            id(particle), id(particle.material), particle.orientation.tobytes(), particle.V,
+            state_token(particle), particle.orientation.tobytes(),
             self.shape_correction, None if self.demagnetising_factors is None else self.demagnetising_factors.tobytes(),
         )
         cached = self.__dict__.get('_response_cache')
-        if cached is not None and cached[0] == key and cached[1] is particle:
-            return cached[2]
+        if cached is not None and cached[0] == key:
+            return cached[1]
         value = (particle.V / μ0, self.susceptibility(particle))
-        self.__dict__['_response_cache'] = (key, particle, value)
+        self.__dict__['_response_cache'] = (key, value)
         return value
 
     # ----------------------------------------------------------------------------------------------

@@ -49,7 +49,7 @@ and `hessB(r)` (vectorised over `(..., 3)`), placed via `centre` and `rotation`:
 |---|---|---|
 | `LocalFieldExpansion(B0, gradient, curvature)` | Taylor field (`.axisymmetric(B0, B1, B2, axis)` enforces $\nabla\cdot\mathbf{B}=\nabla\times\mathbf{B}=0$) | exact |
 | `MultipoleField({(l, m): a_lm}, r0)` | Real solid harmonics (Hsu et al., Sci. Rep. **6**, 30125 (2016)) | exact |
-| `CurrentLoop(radius, current, centre, axis)` | Complete elliptic integrals (on-axis series for $\rho < 10^{-3}a$) | 4th-order central diff. |
+| `CurrentLoop(radius, current, centre, axis)` | Complete elliptic integrals (on-axis series for $\rho < 10^{-3}a$) | 4th-order central diff. (steps grow with the distance beyond $10\,a$) |
 | `CoilPair(radius, current, separation, anti=True)` | `.anti_helmholtz` / `.helmholtz` coaxial loop pair | 4th-order central diff. |
 | `CuboidMagnet(dimensions, remanence=, direction, ...)` | Closed-form uniformly magnetised block | exact $J$; diff. $H$ |
 | `FieldSum([...])` or `source_a + source_b` | Superposition of arbitrary sources | sums |
@@ -59,6 +59,11 @@ Force, stiffness, and eddy-current damping are quadratic in the total field, so 
 `MagneticTrap` (and one `EddyCurrentDamping`) with the sum of all sources: with a 20 mT bias coil along
 $x$, a sphere in a 1000 T/m quadrupole moves 20 μm to the new field zero, which a separate element for
 the bias would miss. A second magnetic element raises a `ValueError`.
+
+Every parameter of a source can be assigned later, and the trap follows: after `coils.current = 30` a
+`CoilPair` made with 10 A gives three times the field, so three times the trap frequency. Assign arrays
+as a whole (`loop.centre = (0, 0, 1e-3)`); their elements are read-only. A `FieldSum` has no centre or
+rotation of its own: move its sources.
 
 ## Levitation condition and `magnetic_trap_report`
 
