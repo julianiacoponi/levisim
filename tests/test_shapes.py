@@ -476,6 +476,20 @@ def test_triaxial_ellipsoid_damping_matches_an_adaptive_integral_axis_by_axis(α
     assert trap.Γth == pytest.approx(Γ_cm.mean(), rel=1e-8)
 
 
+@pytest.mark.parametrize('semi_axes', [(500, 350, 15), (12, 200, 50)])
+def test_flat_ellipsoid_damping_is_converged(semi_axes):
+    """Specular reflection sees only the narrow rim of a flat body that moves in its plane, the hardest case of the quadrature"""
+    a, b, c = np.array(semi_axes) * nm
+    ellipsoid, gas = Ellipsoid(a, b, c), Gas(P=1*mbar)
+    Γ_cm, Γ_rot = ellipsoid_damping_by_adaptive_integration(a, b, c, ellipsoid.ρ, gas, 0.0, 1.0)
+    np.testing.assert_allclose(np.diag(ellipsoid.translational_damping_tensor(gas, 0.0)), Γ_cm, rtol=1e-8)
+    np.testing.assert_allclose(np.diag(ellipsoid.rotational_damping_tensor(gas, 0.0)), Γ_rot, rtol=1e-8)
+    # the names of the axes do not matter
+    for order in ((1, 2, 0), (2, 0, 1), (1, 0, 2)):
+        turned = Ellipsoid(*np.array([a, b, c])[list(order)])
+        np.testing.assert_allclose(np.diag(turned.translational_damping_tensor(gas, 0.0)), Γ_cm[list(order)], rtol=1e-8)
+
+
 @pytest.mark.parametrize('separation', [None, 120*nm])
 def test_unequal_dumbbell_damping_is_that_of_two_independent_spheres(separation):
     """

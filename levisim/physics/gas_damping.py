@@ -59,8 +59,8 @@ __all__ = [
 ]
 
 # default quadrature order: the number of Gauss-Legendre nodes in the polar angle (twice as many
-# equally spaced azimuthal nodes); ellipsoid integrals with aspect ratios up to ~10 converge to
-# ~1e-12 relative at this order
+# azimuthal nodes). At this order the integrals of an ellipsoid of any shape are converged to 1e-11
+# relative for aspect ratios up to 20, to 2e-8 up to 50 and to 2e-6 up to 200
 DEFAULT_ORDER = 64
 
 
@@ -184,19 +184,33 @@ def ellipsoid_surface_quadrature(a, b, c, centre=(0.0, 0.0, 0.0), order=DEFAULT_
     """
     Quadrature of the surface of the ellipsoid x²/a² + y²/b² + z²/c² = 1 (semi-axes a, b, c [m]
     along x, y, z, shifted by `centre`): (points, unit normals, area weights), from
-    r = (a sinθ cosφ, b sinθ sinφ, c cosθ) with Gauss-Legendre nodes in θ and equally spaced φ.
-    The area element is the norm of ∂r/∂θ × ∂r/∂φ = sinθ·(bc sinθ cosφ, ac sinθ sinφ, ab cosθ).
+    r = (a sinθ cosφ, b sinθ sinφ, c cosθ). The area element is the norm of
+    ∂r/∂θ × ∂r/∂φ = sinθ·(bc sinθ cosφ, ac sinθ sinφ, ab cosθ).
+
+    The nodes are dense where the surface is strongly curved: θ has Gauss-Legendre nodes, for a flat
+    ellipsoid in s with θ = π/2 + ε sinh s, ε = c/max(a, b) the width of its rim; φ has equally
+    spaced nodes in the argument u of the Jacobi elliptic functions (cosφ, sinφ) = (cn u, sn u) for
+    a ≤ b and (sn u, cn u) for a > b, whose parameter is m = 1 - (min(a, b)/max(a, b))² (φ = u for a = b).
     """
-    θ_nodes, θ_weights = np.polynomial.legendre.leggauss(order)
-    θ = (θ_nodes + 1) * π/2
-    wθ = θ_weights * π/2
-    φ = np.arange(2*order) * (2*π / (2*order))
-    wφ = 2*π / (2*order)
-    T, P = np.meshgrid(θ, φ, indexing='ij')
-    W = np.outer(wθ, np.full(2*order, wφ))
-    s, c_ = np.sin(T), np.cos(T)
-    points = np.stack([a*s*np.cos(P), b*s*np.sin(P), c*c_], axis=-1).reshape(-1, 3)
-    area_vector = (s[..., None] * np.stack([b*c*s*np.cos(P), a*c*s*np.sin(P), a*b*c_], axis=-1)).reshape(-1, 3)
+    from scipy.special import ellipj, ellipk
+    nodes, node_weights = np.polynomial.legendre.leggauss(order)
+    ε = c / max(a, b)
+    if ε < 1:
+        s_max = np.arcsinh(π/2 / ε)
+        θ = π/2 + ε * np.sinh(s_max * nodes)
+        wθ = node_weights * s_max * ε * np.cosh(s_max * nodes)
+    else:
+        θ = (nodes + 1) * π/2
+        wθ = node_weights * π/2
+    m = 1 - (min(a, b) / max(a, b))**2
+    Δu = 4 * ellipk(m) / (2*order)
+    sn, cn, dn, _ = ellipj(np.arange(2*order) * Δu, m)
+    cos_φ, sin_φ = (cn, sn) if a <= b else (sn, cn)
+    W = np.outer(wθ, dn * Δu)
+    s, cos_φ = np.meshgrid(np.sin(θ), cos_φ, indexing='ij')
+    c_, sin_φ = np.meshgrid(np.cos(θ), sin_φ, indexing='ij')
+    points = np.stack([a*s*cos_φ, b*s*sin_φ, c*c_], axis=-1).reshape(-1, 3)
+    area_vector = (s[..., None] * np.stack([b*c*s*cos_φ, a*c*s*sin_φ, a*b*c_], axis=-1)).reshape(-1, 3)
     dA = np.linalg.norm(area_vector, axis=1)
     normals = area_vector / dA[:, None]
     weights = dA * W.ravel()
