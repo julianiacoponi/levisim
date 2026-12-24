@@ -51,6 +51,10 @@ record integrals are linear in u and are advanced only by L. Consecutive half st
 are merged into full ones. With R = 0 (every term linearised) the scheme is the exact linear model.
 `integrator='heun'` integrates the same equations with the plain Heun scheme instead (a
 cross-check; it has time-step error in the fast cavity too).
+
+A `Kick` of a trap adds the momentum that it gives during a step at the centre of that step (next to
+N(h), which does not depend on the momenta), the same in every trajectory. The linear model has no
+kicks and warns about them.
 """
 
 import time
@@ -60,7 +64,7 @@ import numpy as np
 from scipy.linalg import expm
 
 from levisim.core.logger import logger
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import ms, μs
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.simulation.backends import (
@@ -281,6 +285,13 @@ class CavitySimulation(StochasticSimulation):
         elif hasattr(system, 'drift_matrix') and hasattr(system, 'quantum_factor_per_noise_operator'):
             self.mtrap = system
             self.system = QuadratureSystem.from_multitrap(system)
+            kicked = [str(trap.trap_index) for trap in getattr(system, 'traps', None) or () if trap.kicks]
+            if kicked:
+                warnings.warn(
+                    f"CavitySimulation: the linear model leaves out the kicks of trap {', '.join(kicked)}: use"
+                    " model='nonlinear', or start from a kicked state (initial_state)",
+                    LevisimWarning, stacklevel=user_stacklevel(),
+                )
         else:
             raise TypeError(f'CavitySimulation needs a MultiTrap or a QuadratureSystem, not {type(system).__name__}')
 
@@ -648,6 +659,23 @@ class CavitySimulation(StochasticSimulation):
         }
         return self.split
 
+    def _kick_increments(self, start, nn):
+        """
+        What the traps' kicks add to the state in every step of the chunk of nn samples from sample
+        `start`, shape (nn, substeps, n); None without kicks [quadratures]
+        """
+        model, M = self.nonlinear_model, self.substeps
+        if not model.kicks:
+            return None
+        edges = (start * M + np.arange(nn * M + 1)) * (self.Δt / M)  # where the steps start and end
+        kicked = np.zeros(nn * M, dtype=bool)
+        for kick in model.kicks:
+            kicked |= (edges[:-1] < kick.end) & (edges[1:] > kick.start)
+        increments = np.zeros((nn * M, model.n))
+        for step in np.flatnonzero(kicked):
+            increments[step] = model.kick_impulse(edges[step], edges[step + 1])
+        return increments.reshape(nn, M, model.n)
+
     def _simulate_nonlinear(self):
         """
         Integrates the nonlinear model (split step or Heun) over num_samples intervals and records
@@ -721,12 +749,16 @@ class CavitySimulation(StochasticSimulation):
                 chunk_out = chunk_states[:nn]
             else:
                 chunk_out = None
+            kicks = self._kick_increments(start, nn)
             if self.integrator_name == 'split':
                 normals = self.standard_normals((nn, M + 1, K, n + q))
                 ξ = np.empty_like(normals)
                 ξ[:, [0, M]] = normals[:, [0, M]] @ self.split['L_half'].T
                 if M > 1:
                     ξ[:, 1:M] = normals[:, 1:M] @ self.split['L_full'].T
+                if kicks is not None:
+                    # the noise ξ[:, i] is added just before the nonlinear flow of step i, at its centre
+                    ξ[:, :M, :, :n] += kicks[:, :, None]
                 if kernel is not None:
                     u = kernel(self, ξ, u, Y[start:start + nn], chunk_out,
                                self.threading.axis == 'setups')
@@ -734,7 +766,7 @@ class CavitySimulation(StochasticSimulation):
                     u = self._split_step_numpy(ξ, u, start, Y[start:start + nn], chunk_out)
             else:
                 normals = self.standard_normals((nn, M, K, L_c.shape[1]))
-                u = self._heun_numpy(normals, L_c, u, start, Y[start:start + nn], chunk_out)
+                u = self._heun_numpy(normals, L_c, u, start, Y[start:start + nn], chunk_out, kicks)
             if U_buf is not None:
                 take = min(nn, N - 1 - start)
                 if take > 0:
@@ -779,8 +811,11 @@ class CavitySimulation(StochasticSimulation):
                 states[k] = u
         return u
 
-    def _heun_numpy(self, normals, L_c, u, start, Y, states):
-        """Heun's scheme for the augmented system (state and record integrals) over one chunk"""
+    def _heun_numpy(self, normals, L_c, u, start, Y, states, kicks=None):
+        """
+        Heun's scheme for the augmented system (state and record integrals) over one chunk; the kicks
+        of a step (_kick_increments) are a constant force over it, added like the noise
+        """
         aug = self.augmented
         A_T = aug['A'].T
         n = u.shape[1]
@@ -796,6 +831,8 @@ class CavitySimulation(StochasticSimulation):
             for i in range(M):
                 t = t0 + i * h
                 dW = normals[k, i] @ L_T
+                if kicks is not None:
+                    dW[:, :n] += kicks[k, i]
                 f1 = z @ A_T
                 f1[:, :n] += R(z[:, :n], t)
                 z_pred = z + h * f1 + dW

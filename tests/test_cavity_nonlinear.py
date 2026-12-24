@@ -601,3 +601,64 @@ def test_nonlinear_cavity_inherits_multitrap_interactions():
     nl_off = NonlinearCavityModel(mt, interactions=())
     assert len(nl_off.interactions) == 0
     assert abs(nl_off.r_eq[0, 1]) < 1e-15
+
+
+# --------------------------------------------------------------------------------------------------
+# kicks of the traps
+# --------------------------------------------------------------------------------------------------
+def kicked(kicks, **kwargs):
+    """One particle at a node with the given kicks in its trap, θ = 45° so that x and y couple to the cavity"""
+    from levisim.physics.tweezer import Tweezer
+    return MultiTrap(num_traps=1, Cartesian_axes_per_trap=3, tweezers=[Tweezer(θ=np.pi / 4)],
+                     beads=[Bead(r=60 * nm, Φ=np.pi / 2)], trap_kwargs=[{'kicks': kicks}],
+                     cavity_kwargs=shelf.DEFAULT_cavity_kwargs, gas_kwargs=shelf.DEFAULT_gas_kwargs, **kwargs)
+
+
+@pytest.mark.filterwarnings('ignore:.*the kicks of trap 1')
+@pytest.mark.parametrize('options', [
+    dict(backend='numpy'), dict(backend='numpy', substeps=3), dict(backend='numpy', integrator='heun', substeps=20),
+    pytest.param(dict(backend='numba'), marks=pytest.mark.skipif(not numba_available(), reason='needs numba')),
+], ids=str)
+def test_kicks_act_on_the_nonlinear_cavity_simulation(options):
+    """
+    Two overlapping kicks, the first active at t = 0, leave the equilibrium alone and change a run with
+    the same noise by the exact response of the linearised system,
+    ∫ exp(J·(T - t))·ΔP/duration dt over each pulse, with ΔP = K·pth/(m·Ω·x_zpf)
+    """
+    from levisim.core.constants import ħ
+    from levisim.physics.kick import Kick
+
+    pulses = [dict(start=0.0, duration=2.0 * μs, K=3, θ=0.7), dict(start=1.5 * μs, duration=0.8 * μs, K=-2, θ=2.2)]
+    run = dict(model='nonlinear', num_samples=60, Δt=0.1 * μs, seed=3, initial_state='zero', **options)
+    still = kicked([]).simulate(**run)
+    sim = kicked([Kick(**pulse) for pulse in pulses]).simulate(**run)
+    model = sim.nonlinear_model
+    assert np.array_equal(model.u_eq, still.nonlinear_model.u_eq) and model.compilable
+    trap = sim.mtrap.traps[0]
+    expected = np.zeros(model.n)
+    T = 60 * 0.1 * μs
+    for pulse in pulses:
+        ΔP = np.zeros(model.n)
+        # p in units of m·Ω·x_zpf = √(ħ·m·Ω/2), in the P quadratures of x and y
+        ΔP[[3, 5]] = (pulse['K'] * trap.gas.pth * np.array([np.cos(pulse['θ']), np.sin(pulse['θ'])])
+                      / np.sqrt(ħ * trap.bead.m * model.Ω[0, :2] / 2))
+        start, end = pulse['start'], pulse['start'] + pulse['duration']
+        flows = expm(model.jacobian * (T - start)) - expm(model.jacobian * (T - end))
+        expected += np.linalg.solve(model.jacobian, flows @ ΔP) / pulse['duration']
+    difference = (sim.u_final - still.u_final)[0]
+    # the splitting error is of order (Ωh)²/24 = 4e-4; the kicks move the particle by < 0.1 nm
+    np.testing.assert_allclose(difference, expected, rtol=0, atol=2e-3 * np.linalg.norm(expected))
+
+
+def test_multitrap_and_the_linear_simulation_warn_about_kicks(levisim_warnings):
+    """Kicks have no place in the steady state: both say so and name the trap and model='nonlinear'"""
+    from levisim.physics.kick import Kick
+
+    mtrap = kicked([Kick()])
+    assert [message for message in levisim_warnings if 'kicks of trap 1' in message and "model='nonlinear'" in message]
+    before = len(levisim_warnings)
+    mtrap.simulate(num_samples=10, Δt=0.1 * μs, seed=1)
+    assert any('leaves out the kicks of trap 1' in message for message in levisim_warnings[before:])
+    before = len(levisim_warnings)
+    kicked([]).simulate(num_samples=10, Δt=0.1 * μs, seed=1)
+    assert not any('kicks' in message for message in levisim_warnings[before:])

@@ -96,6 +96,7 @@ from levisim.physics.fields.elements import (
     PhotonRecoil,
 )
 from levisim.physics.interactions.base import attach_interaction_traps
+from levisim.physics.kick import Kick
 from levisim.physics.tweezer import Tweezer
 
 __all__ = [
@@ -147,6 +148,9 @@ class NonlinearCavityModel:
         trap_positions [None]: lab-frame trap centres (N, 3) [m] for the interactions; default each
             trap's `position` attribute if it has one, else the origin
         feedback [False]: include the damping of the traps' Feedback elements (MultiTrap ignores it)
+
+    The traps' kicks are in none of the terms: they do not enter the equilibrium or the linearisation,
+    and the time loop adds their momentum step by step (`kick_impulse`; left out without 'elements').
 
     Attributes: labels, n (state dimension), u_eq (absolute quadratures at equilibrium), α_eq,
     r_eq (N, 3) [m], jacobian, quadrature_system, parameters (per-particle table), zpf, Ω.
@@ -240,7 +244,7 @@ class NonlinearCavityModel:
             tweezers = [el for el in trap.fields if isinstance(el, Tweezer)]
             recoils = [el for el in trap.fields if isinstance(el, PhotonRecoil)]
             for element in trap.fields:
-                if isinstance(element, (Tweezer, PhotonRecoil)):
+                if isinstance(element, (Tweezer, PhotonRecoil, Kick)):
                     continue
                 if isinstance(element, Gravity):
                     P[n, _GRAV:_GRAV + 3] += element.force(np.zeros(3), 0.0, trap.bead)
@@ -286,6 +290,7 @@ class NonlinearCavityModel:
             self.not_compilable_reason = 'pair interactions outside the compiled set (power laws and one OpticalBinding)'
         self.parameters = P
         self.zpf = P[:, _ZPF].copy()
+        self.kicks = [kick for trap in self.traps for kick in trap.kicks] if 'elements' in self.terms else []
 
     def _setup_linear_part(self):
         """The exactly linear part L0 of the drift: free cavity, p/m and damping"""
@@ -543,8 +548,19 @@ class NonlinearCavityModel:
         out[:, 3::2] = dP.reshape(K, 3 * N)
         return out
 
+    def kick_impulse(self, t0, t1):
+        """
+        What the traps' kicks add to the state between the times t0 and t1, shape (n,): the momentum of
+        `Trap.kick_impulse` in the P quadratures of x and y, p/(m·Ω·x_zpf) [quadratures]
+        """
+        du = np.zeros(self.n)
+        for p, trap in enumerate(self.traps):
+            iP = 2 + 6 * p + 1  # P of the particle's x; that of y is two further
+            du[[iP, iP + 2]] = trap.kick_impulse(t0, t1) * self.parameters[p, _INV_P][:2]
+        return du
+
     def drift(self, U, t=0.0, secular=False):
-        """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,) [2π·Hz]"""
+        """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,), without kicks [2π·Hz]"""
         U = np.asarray(U, dtype=float)
         single = U.ndim == 1
         U2 = np.atleast_2d(U)
