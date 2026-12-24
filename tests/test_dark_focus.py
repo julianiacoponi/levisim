@@ -356,6 +356,22 @@ def test_open_beam_traps_nothing_at_any_power(n_medium):
             assert dft.analyze(silica(R))['trapped'] is False
 
 
+@pytest.mark.parametrize('gauss_weight', [0.499, 0.4975, 0.48, 0.40])
+def test_ring_trap_is_found_however_close_to_the_axis(gauss_weight):
+    """The light vanishes where 1 - 2ρ²/w0² = √(g/(1 - g)): at 0.03 w0 for g = 0.499, half a step of the search grid"""
+    dft, bead = point_dipole(gauss_weight=gauss_weight)
+    report = dft.analyze(bead)
+    assert_allclose(report['rho_eq_m'], dft.w0 * np.sqrt((1 - np.sqrt(gauss_weight / (1 - gauss_weight))) / 2), rtol=1e-9)
+    assert report['kx_N_m'] is None
+
+
+def test_valley_between_the_points_of_the_search_grid_is_no_pocket():
+    """The light falls all the way out from the point where a grid of 2° in the Gouy phase sees a pocket 0.14 k_BT deep"""
+    dft = DarkFocusTweezer(Power=116.5 * mW, NA=0.771, n_medium=1.497, θ=110.1 * degrees, gauss_weight=0.213)
+    report = dft.analyze(Bead(r=164.3 * nm, εr=1.37**2))
+    assert report['trap_depth_kT'] == 0.0 and report['trapped'] is False
+
+
 def test_dark_focus_spectra_have_the_area_of_the_variance():
     """One-sided spectra, no detection floor"""
     report = DarkFocusTweezer().analyze(silica(250), T=300.0, viscosity=1.55e-3, detection_floor=0.0)

@@ -1,125 +1,174 @@
 """Cross-verification tests for the Dark Focus Tweezer web lab (Almeida et al., PRL 2023)."""
 
 import json
+import warnings
 
 import numpy as np
 import pytest
 from conftest import NODE, node_json, run_node
+from numpy.testing import assert_allclose
 
+from levisim.core.units import mW, nm
+from levisim.core.warnings import LevisimWarning
+from levisim.physics import Bead, DarkFocusTweezer
 from levisim.web.server import STATIC_DIR, compute_dark_focus_state, dispatch_request
 
 DARK_FOCUS_JS = STATIC_DIR / 'dark_focus_tweezer' / 'dark_focus_physics.js'
 
 
-def _run_js_dark_focus(params: dict) -> dict:
-    script = f"""
-    import {{ computeDarkFocusStateJS }} from {json.dumps(str(DARK_FOCUS_JS))};
-    const params = JSON.parse(process.argv[1]);
-    console.log(JSON.stringify(computeDarkFocusStateJS(params)));
-    """
-    return node_json(script, json.dumps(params))
-
-
-@pytest.mark.parametrize(
-    'params',
-    [
-        # Almeida 2023 baseline (trapped in dark focus, quartic non-Gaussian PDF)
-        {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
-        # High-NA tight bottle
-        {'power_mW': 18.0, 'na': 0.80, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
-        # Detuned phases: off-axis pocket at 60°, the outer axial pocket at
-        # 75°, a shifted central pocket, and its reflected partner.
-        {'phase_deg': 60.0},
-        {'phase_deg': 75.0},
-        {'phase_deg': 150.0},
-        {'phase_deg': 210.0},
-        # Off-balance gauss_weight (exercises general quartic coefficients A-17)
-        {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.60, 'n_particle': 1.45, 'n_medium': 1.53},
-        # Pure LG01 mode (trap lost: bright center repels low-index sphere)
-        {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.0, 'n_particle': 1.45, 'n_medium': 1.53},
-        # High-index silica in water (m > 1: attractive force, dark core is unstable maximum)
-        {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.33},
-    ],
-)
-def test_js_dark_focus_matches_python(params):
-    """JS dark_focus_physics.js matches Python compute_dark_focus_state across all regimes."""
+def _browser(settings: list) -> list:
+    """The browser engine at a list of settings, in one node process"""
     if NODE is None:
         pytest.skip('node not installed')
-    py_res = compute_dark_focus_state(params)
-    js_res = _run_js_dark_focus(params)
+    script = f"""
+    import {{ computeDarkFocusStateJS }} from {json.dumps(str(DARK_FOCUS_JS))};
+    console.log(JSON.stringify(JSON.parse(process.argv[1]).map(p => computeDarkFocusStateJS(p))));
+    """
+    return node_json(script, json.dumps(settings))
 
-    assert js_res['telemetry']['trapped'] == py_res['telemetry']['trapped']
-    assert js_res['telemetry']['status'] == py_res['telemetry']['status']
-    for key in (
-        'm_ratio', 'alpha_cm', 'w0_um', 'zR_um', 'bottle_width_um', 'bottle_height_um',
-        'dark_core_ratio', 'rho_eq_um', 'z_eq_um',
-        'barrier_2d_kT', 'barrier_rho_kT', 'barrier_z_kT', 'trap_depth_kT', 'rho_bar_um', 'z_bar_um',
-        'fc_x_Hz', 'fc_z_Hz', 'x_rms_nm', 'z_rms_nm', 'kurtosis_x', 'kr_N_m3',
-    ):
-        assert js_res['telemetry'][key] == pytest.approx(py_res['telemetry'][key], rel=1e-6, abs=1e-9), key
 
-    for arr_key in ('f_Hz', 'Sxx', 'Szz', 'x_um', 'z_um', 'I_x_norm', 'I_z_norm', 'V_x_kT', 'V_z_kT', 'pdf_x_um', 'pdf_x_gauss_um'):
-        assert np.allclose(js_res[arr_key], py_res[arr_key], rtol=1e-5, atol=1e-12), arr_key
+def _run_js_dark_focus(params: dict) -> dict:
+    return _browser([params])[0]
+
+
+def _server(params: dict) -> dict:
+    """The Python engine; its warning about the radiation pressure is the subject of tests/test_dark_focus.py"""
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', LevisimWarning)
+        return compute_dark_focus_state(params)
+
+
+def assert_same_state(js: dict, py: dict, rtol=1e-9):
+    """Every entry of the two answers agrees: texts and None exactly, numbers to rtol, arrays point by point"""
+    assert js.keys() == py.keys() and js['telemetry'].keys() == py['telemetry'].keys()
+    for key, value in py['telemetry'].items():
+        if value is None or isinstance(value, str | bool):
+            assert js['telemetry'][key] == value, key
+        else:
+            # a position [µm] and the intensity in the dark are 0 but for rounding when the focus is centred
+            atol = 1e-12 if key in ('rho_eq_um', 'z_eq_um', 'dark_core_ratio') else 0.0
+            assert_allclose(js['telemetry'][key], value, rtol=rtol, atol=atol, err_msg=key)
+    for key in py.keys() - {'engine', 'telemetry'}:
+        assert_allclose(js[key], py[key], rtol=rtol, atol=1e-12 * np.max(np.abs(py[key])), err_msg=key)
+
+
+REGIMES = {
+    'default': {},
+    'sphere of Almeida et al.': {'radius_nm': 575.0},
+    'sphere larger than the bottle': {'radius_nm': 700.0},
+    'high NA': {'na': 0.80},
+    'low power': {'power_mW': 3.0},
+    'flat-bottomed well': {'radius_nm': 100.0, 'power_mW': 120.0},
+    # away from 180° the dark core moves along the beam, where the sign of the Gouy phase counts
+    'phase 150': {'phase_deg': 150.0},
+    'phase 210': {'phase_deg': 210.0},
+    'phase 120': {'phase_deg': 120.0},
+    'phase 75': {'phase_deg': 75.0, 'power_mW': 60.0},
+    'phase 60': {'phase_deg': 60.0},
+    'phase 30, ring': {'phase_deg': 30.0, 'power_mW': 120.0},
+    'phase 145 and weight': {'phase_deg': 145.0, 'gauss_weight': 0.62, 'radius_nm': 310.0, 'n_medium': 1.60},
+    'weight 0.6': {'gauss_weight': 0.60},
+    'weight 0.85': {'gauss_weight': 0.85},
+    'weight 0.3, ring': {'gauss_weight': 0.30, 'radius_nm': 150.0, 'power_mW': 120.0},
+    # the open dark cone of the pure LG(0,1) mode, whatever the walls between two points of a grid look like
+    'open cone': {'gauss_weight': 0.0, 'power_mW': 120.0},
+    'open cone 1.65': {'gauss_weight': 0.0, 'power_mW': 120.0, 'n_medium': 1.65},
+    'open cone 1.75': {'gauss_weight': 0.0, 'power_mW': 120.0, 'n_medium': 1.75},
+    'high index': {'n_medium': 1.33},
+}
+
+
+@pytest.fixture(scope='module')
+def browser_regimes():
+    return dict(zip(REGIMES, _browser(list(REGIMES.values())), strict=True))
+
+
+@pytest.mark.parametrize('regime', REGIMES)
+def test_js_dark_focus_matches_python(regime, browser_regimes):
+    """JS dark_focus_physics.js matches Python compute_dark_focus_state in every number, across all regimes."""
+    js = browser_regimes[regime]
+    assert_same_state({**js, 'engine': 'python-levisim'}, _server(REGIMES[regime]))
+    trapped = regime not in ('sphere larger than the bottle', 'phase 60', 'weight 0.85', 'high index') and 'cone' not in regime
+    assert js['telemetry']['trapped'] is trapped
+    assert (js['telemetry']['rho_eq_um'] > 0.1) is ('ring' in regime)
+
+
+# A setting in which no parameter has a special value, and one change of each parameter from there
+GENERIC = {
+    'power_mW': 24.0, 'na': 0.50, 'phase_deg': 165.0, 'gauss_weight': 0.54, 'radius_nm': 400.0, 'n_particle': 1.43, 'n_medium': 1.52,
+    'viscosity_mPas': 1.3, 'temperature_K': 290.0, 'detection_floor': 2e-17, 'f_min_Hz': 2.0, 'f_max_Hz': 200.0, 'num_freq': 40, 'num_grid': 81,
+}
+CHANGES = {
+    'power_mW': 30.0, 'na': 0.42, 'phase_deg': 200.0, 'gauss_weight': 0.60, 'radius_nm': 300.0, 'n_particle': 1.40, 'n_medium': 1.55,
+    'viscosity_mPas': 2.0, 'temperature_K': 350.0, 'detection_floor': 9e-17, 'f_min_Hz': 3.0, 'f_max_Hz': 250.0, 'num_freq': 50, 'num_grid': 101,
+    'wavelength_nm': 852.0, 'use_malitson': True,
+}
+
+
+def test_browser_engine_follows_the_core_in_every_parameter():
+    """Each parameter is changed alone; a slider that does nothing, or has a wrong factor or sign, fails"""
+    settings = [GENERIC] + [{**GENERIC, name: value} for name, value in CHANGES.items()]
+    reference = _server(GENERIC)
+    for name, js, params in zip(['none', *CHANGES], _browser(settings), settings, strict=True):
+        py = _server(params)
+        assert_same_state({**js, 'engine': 'python-levisim'}, py)
+        # the change must move the reference, or the comparison would be empty
+        moved = [key for key in py.keys() - {'engine', 'telemetry'}
+                 if len(py[key]) != len(reference[key]) or not np.allclose(py[key], reference[key], rtol=1e-3, atol=0)]
+        assert bool(moved) is (name != 'none'), name
 
 
 @pytest.mark.parametrize(
-    ('power_mW', 'phase_deg', 'trapped', 'status'),
+    ('power_mW', 'phase_deg', 'trap_depth_kT', 'barrier_z_kT'),
     [
-        (18.0, 120.0, True, 'TRAPPED IN DARK FOCUS'),
-        (18.0, 150.0, True, 'TRAPPED IN DARK FOCUS'),
-        (18.0, 180.0, True, 'TRAPPED IN DARK FOCUS'),
-        (18.0, 60.0, True, 'TRAPPED IN DARK FOCUS'),
-        (3.0, 60.0, False, 'DARK CORE OPEN (PHASE DETUNED)'),
-        (3.0, 180.0, True, 'TRAPPED IN DARK FOCUS'),
+        (18.0, 180.0, 23.63, 67.4),
+        (18.0, 150.0, 16.40, 37.7),
+        (18.0, 120.0, 9.50, 17.6),
+        (18.0, 60.0, 1.14, 1.40),       # a dark pocket 3 µm in front of the focus, too shallow to hold the sphere
+        (60.0, 60.0, 3.80, 4.66),
+        (3.0, 180.0, 3.94, 11.2),
     ],
 )
-def test_dark_focus_phase_lesson_agrees_between_engines(power_mW, phase_deg, trapped, status):
-    # Test the current centring lesson and mission, plus an off-axis pocket
-    # above and below the trap-depth threshold.
+def test_dark_focus_phase_lesson_agrees_between_engines(power_mW, phase_deg, trap_depth_kT, barrier_z_kT):
+    """The numbers of the centring lesson and mission: detuning lowers the barrier, above all along the beam"""
     params = {'power_mW': power_mW, 'phase_deg': phase_deg}
-    for compute in (compute_dark_focus_state, _run_js_dark_focus):
+    trapped = trap_depth_kT >= 3
+    for compute in (_server, _run_js_dark_focus):
         telemetry = compute(params)['telemetry']
         assert telemetry['trapped'] is trapped
-        assert telemetry['status'] == status
-        assert (telemetry['trap_depth_kT'] >= 3) is trapped
-        if power_mW == 18 and phase_deg == 120:
-            assert telemetry['barrier_z_kT'] < 100
-            assert telemetry['barrier_rho_kT'] < 110
-        if power_mW == 18 and phase_deg == 150:
-            assert telemetry['barrier_z_kT'] < 200
-        if power_mW == 18 and phase_deg == 180:
-            assert telemetry['barrier_z_kT'] > 200
-        if phase_deg == 60 and trapped:
-            assert telemetry['rho_eq_um'] == pytest.approx(0.624, rel=0.01)
-            assert abs(telemetry['z_eq_um']) == pytest.approx(1.038, rel=0.01)
-            assert telemetry['barrier_2d_kT'] == pytest.approx(7.356, rel=1e-3)
+        assert telemetry['status'] == ('TRAPPED IN DARK FOCUS' if trapped else 'DARK CORE OPEN (PHASE DETUNED)')
+        assert_allclose(telemetry['trap_depth_kT'], trap_depth_kT, rtol=5e-3)
+        assert_allclose(telemetry['barrier_z_kT'], barrier_z_kT, rtol=5e-3)
+        # the dark spot lies where the two modes cancel, at z = zR tan((θ - 180°)/2), but for the size of the sphere
+        expected = telemetry['zR_um'] * np.tan(np.radians(phase_deg - 180) / 2)
+        assert_allclose(telemetry['z_eq_um'], expected, rtol=0.06, atol=1e-12)
 
 
 def test_dark_focus_physics_properties():
     """Verifies Almeida et al. (PRL 2023) physical signatures: dark core, NA scaling, non-Gaussian kurtosis, sign flip."""
-    dft = compute_dark_focus_state({'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.5})
-    tel = dft['telemetry']
+    tel = _server({'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.5})['telemetry']
     assert tel['trapped'] is True
     assert tel['dark_core_ratio'] == pytest.approx(0.0, abs=1e-12)
     assert tel['alpha_cm'] < 0.0
     # Bottle width W = 2 w0 ≈ 1.08 um at NA = 0.46, λ = 780 nm (paper p. 3: 1.0–1.1 um)
     assert 1.0 <= tel['bottle_width_um'] <= 1.15
-    # Quartic radial potential yields platykurtic (sub-Gaussian) excess kurtosis ≈ -0.81
-    assert -0.90 < tel['kurtosis_x'] < -0.65
-    # Corner frequency in the experimental ballpark (~13.4 Hz)
-    assert 8.0 < tel['fc_x_Hz'] < 22.0
+    # The light over a sphere of half the waist is harmonic: the distribution is Gaussian. A smaller sphere feels the flat
+    # bottom of the ρ⁴ well, and its excess kurtosis goes towards the -0.644 of a pure ρ⁴ potential
+    assert abs(tel['kurtosis_x']) < 0.02
+    small = _server({'radius_nm': 100.0, 'power_mW': 120.0})['telemetry']
+    assert -0.50 < small['kurtosis_x'] < -0.35
 
     # NA scaling: doubling NA halves bottle width W and quarters height H
-    dft_2na = compute_dark_focus_state({'power_mW': 18.0, 'na': 0.92, 'phase_deg': 180.0, 'gauss_weight': 0.5})
+    dft_2na = _server({'power_mW': 18.0, 'na': 0.92, 'phase_deg': 180.0, 'gauss_weight': 0.5})
     assert dft_2na['telemetry']['bottle_width_um'] == pytest.approx(tel['bottle_width_um'] / 2.0, rel=1e-6)
     assert dft_2na['telemetry']['bottle_height_um'] == pytest.approx(tel['bottle_height_um'] / 4.0, rel=1e-6)
 
     # Pure LG01 mode loses the trap (paper p. 3)
-    pure_lg = compute_dark_focus_state({'gauss_weight': 0.0})
+    pure_lg = _server({'gauss_weight': 0.0})
     assert pure_lg['telemetry']['trapped'] is False
 
     # High-index particle (n_p > n_m) is not trapped at the dark focus
-    water = compute_dark_focus_state({'n_particle': 1.45, 'n_medium': 1.33})
+    water = _server({'n_particle': 1.45, 'n_medium': 1.33})
     assert water['telemetry']['trapped'] is False
     assert water['telemetry']['alpha_cm'] > 0.0
 
@@ -228,66 +277,46 @@ def test_dark_focus_bench_view_shows_monitor_sign_and_sticker():
     assert out['clashes'] == []
 
 
-def test_js_dark_focus_krz_matches_2d_finite_difference():
-    """JS quartic cross-coupling k_rho_z uses factor 8.0, matching 2D mixed finite differences of V(rho, z)."""
-    if NODE is None:
-        pytest.skip('node not installed')
-    from levisim.core.units import mW, nm
-    from levisim.physics.bead import Bead
-    from levisim.physics.dark_focus import DarkFocusTweezer
+def test_js_dark_focus_coefficients_are_derivatives_of_the_potential():
+    """k_x, k_z and k_ρz of the browser engine against finite differences of V(ρ, z) from the core (k_ρ: tests/test_trap_corrections.py)"""
+    dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53, gauss_weight=0.45)
+    bead = Bead(r=320.0 * nm, λ=780.0 * nm, εr=1.45 ** 2)
+    js = _run_js_dark_focus({'radius_nm': 320.0, 'gauss_weight': 0.45})['telemetry']
 
-    params = {'power_mW': 18.0, 'wavelength_nm': 780.0, 'na': 0.46, 'phase_deg': 180.0,
-              'gauss_weight': 0.50, 'radius_nm': 575.0, 'n_particle': 1.45, 'n_medium': 1.53}
-    js_res = _run_js_dark_focus(params)
-    dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53,
-                           θ=np.pi, gauss_weight=0.50, mie_overlap=True)
-    bead = Bead(r=575.0 * nm, λ=780.0 * nm, εr=1.45 ** 2)
-
-    # V(rho, z) ≈ (k_z/2) z^2 - k_rz rho^2 z^2 + (k_r/4) rho^4 (Almeida 2023 Eq. 2)
+    # V(rho, z) ≈ (k_x/2) rho^2 + (k_z/2) z^2 - k_rz rho^2 z^2 + (k_r/4) rho^4 (Almeida 2023 Eq. 2 with the harmonic radial term)
     # Using even symmetry in rho and z: [V(h,h) - V(h,0) - V(0,h) + V(0,0)] / h^4 = -k_rz
-    h = 1e-8
-    v_pp = dft.potential((h, 0.0, h), bead)
-    v_p0 = dft.potential((h, 0.0, 0.0), bead)
-    v_0p = dft.potential((0.0, 0.0, h), bead)
-    v_00 = dft.potential((0.0, 0.0, 0.0), bead)
-    krz_fd = -(v_pp - v_p0 - v_0p + v_00) / (h ** 4)
-    assert js_res['telemetry']['krz_N_m3'] == pytest.approx(krz_fd, rel=1e-3)
+    h = 3e-9
+    v_pp, v_p0, v_0p, v_00 = (dft.potential((x, 0.0, z), bead) for x, z in ((h, h), (h, 0.0), (0.0, h), (0.0, 0.0)))
+    assert js['krz_N_m3'] == pytest.approx(-(v_pp - v_p0 - v_0p + v_00) / h ** 4, rel=1e-3)
+    assert js['kx_N_m'] == pytest.approx(2 * (v_p0 - v_00) / h ** 2, rel=1e-3, abs=0)
+    assert js['kz_N_m'] == pytest.approx(2 * (v_0p - v_00) / h ** 2, rel=1e-3, abs=0)
 
 
 def test_js_dark_focus_off_center_symmetry_quartic_and_malitson():
     """Verifies A-03 JS (2D min & ±z symmetry), A-17 (general quartic coeffs), and A-38 (Malitson)."""
-    if NODE is None:
-        pytest.skip('node not installed')
-    from levisim.core.units import mW, nm
-    from levisim.physics.bead import Bead
-    from levisim.physics.dark_focus import DarkFocusTweezer
-
-    # A-03 JS: exact z -> -z reflection symmetry for 175° vs 185°, trapped at 150° & gw=0.40
-    t175 = _run_js_dark_focus({'phase_deg': 175.0})['telemetry']
-    t185 = _run_js_dark_focus({'phase_deg': 185.0})['telemetry']
+    # A-03 JS: exact z -> -z reflection symmetry for 175° vs 185°, trapped at 150° & gw=0.30
+    t175, t185, t150, tgw30 = (state['telemetry'] for state in _browser([
+        {'phase_deg': 175.0}, {'phase_deg': 185.0}, {'phase_deg': 150.0}, {'gauss_weight': 0.30, 'radius_nm': 150.0, 'power_mW': 120.0},
+    ]))
     assert t175['trapped'] is True and t185['trapped'] is True
-    assert t175['z_eq_um'] == pytest.approx(-t185['z_eq_um'], rel=1e-4, abs=1e-5)
-    assert t175['barrier_rho_kT'] == pytest.approx(t185['barrier_rho_kT'], rel=1e-6)
-    assert t175['barrier_z_kT'] == pytest.approx(t185['barrier_z_kT'], rel=1e-6)
-
-    t150 = _run_js_dark_focus({'phase_deg': 150.0})['telemetry']
+    assert t175['z_eq_um'] == pytest.approx(-t185['z_eq_um'], rel=1e-9, abs=0)
+    assert t175['barrier_rho_kT'] == pytest.approx(t185['barrier_rho_kT'], rel=1e-9)
+    assert t175['barrier_z_kT'] == pytest.approx(t185['barrier_z_kT'], rel=1e-9)
     assert t150['trapped'] is True and t150['z_eq_um'] < -0.3
-
-    tgw40 = _run_js_dark_focus({'gauss_weight': 0.40})['telemetry']
-    assert tgw40['trapped'] is True and tgw40['rho_eq_um'] > 0.1
+    # a ring around the axis, which has no expansion about a point on the axis
+    assert tgw30['trapped'] is True and tgw30['rho_eq_um'] > 0.1 and tgw30['kr_N_m3'] is None
 
     # A-17: general (theta, gauss_weight) quartic coefficients match DarkFocusTweezer.quartic_coefficients
     js_gw70 = _run_js_dark_focus({'gauss_weight': 0.70})['telemetry']
-    dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53,
-                           θ=np.pi, gauss_weight=0.70, mie_overlap=True)
-    kz_py, krz_py, kr_py = dft.quartic_coefficients(Bead(r=575.0 * nm, λ=780.0 * nm, εr=1.45 ** 2))
+    dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53, gauss_weight=0.70)
+    kz_py, krz_py, kr_py = dft.quartic_coefficients(Bead(r=250.0 * nm, λ=780.0 * nm, εr=1.45 ** 2))
     assert js_gw70['kz_N_m'] == pytest.approx(kz_py, rel=1e-9, abs=0)
     assert js_gw70['krz_N_m3'] == pytest.approx(krz_py, rel=1e-9)
     assert js_gw70['kr_N_m3'] == pytest.approx(kr_py, rel=1e-9)
 
     # A-38: Malitson silica dispersion matches Python at 532 nm
     mal_params = {'wavelength_nm': 532.0, 'use_malitson': True}
-    py_mal = compute_dark_focus_state(mal_params)['telemetry']
+    py_mal = _server(mal_params)['telemetry']
     js_mal = _run_js_dark_focus(mal_params)['telemetry']
     assert js_mal['m_ratio'] == pytest.approx(py_mal['m_ratio'], rel=1e-9)
-    assert js_mal['trap_depth_kT'] == pytest.approx(py_mal['trap_depth_kT'], rel=1e-6)
+    assert js_mal['trap_depth_kT'] == pytest.approx(py_mal['trap_depth_kT'], rel=1e-9)

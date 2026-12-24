@@ -341,6 +341,12 @@ class DarkFocusTweezer(ForceElement):
         hessian = weight @ (2*Is + 4*x*x*Iss), weight @ (2*x*Isz), weight @ Izz
         return gradient, hessian
 
+    def _axis_fourth_derivatives(self, z, R):
+        """∂⁴/∂ρ⁴ and ∂⁴/(∂ρ²∂z²) of the averaged intensity on the axis at height z [m⁻⁴]"""
+        a, b, h, weight = self._nodes(R)
+        Iss, Isss, Issss, Iszz, Isszz = self._intensity_derivatives(a*a + b*b, z + h, (2, 0), (3, 0), (4, 0), (1, 2), (2, 2))
+        return weight @ (12*Iss + 48*a**2*Isss + 16*a**4*Issss), weight @ (2*Iszz + 4*a**2*Isszz)
+
     # ------------------------------------------------------------------
     # Particle coupling & ForceElement interface
     # ------------------------------------------------------------------
@@ -507,15 +513,10 @@ class DarkFocusTweezer(ForceElement):
         ``k_x`` is `stiffness` at the same point, and for a sphere of the size of
         the dark core it is the largest term.
         """
-        a, b, h, weight = self._nodes(self._radius(particle))
-        Izz, Iszz, Isszz, Iss, Isss, Issss = self._intensity_derivatives(
-            a*a + b*b, z + h, (0, 2), (1, 2), (2, 2), (2, 0), (3, 0), (4, 0)
-        )
-        V_scale = self.potential_scale(particle)
-        kz = V_scale * (weight @ Izz)
-        krz = -V_scale / 4 * (weight @ (2*Iszz + 4*a**2*Isszz))
-        kr = V_scale / 6 * (weight @ (12*Iss + 48*a**2*Isss + 16*a**4*Issss))
-        return float(kz), float(krz), float(kr)
+        R, V_scale = self._radius(particle), self.potential_scale(particle)
+        _, (_, _, Izz) = self._mean_derivatives(0.0, z, R)
+        Iρρρρ, Iρρzz = self._axis_fourth_derivatives(z, R)
+        return float(V_scale * Izz), float(-V_scale / 4 * Iρρzz), float(V_scale / 6 * Iρρρρ)
 
     @staticmethod
     def _escape_energy(V_2d: np.ndarray) -> np.ndarray:
@@ -563,7 +564,7 @@ class DarkFocusTweezer(ForceElement):
         The search runs in the coordinates of the beam, ρ/w(z) and the Gouy phase arctan(z/z_R): there an
         open dark cone such as that of the pure LG(0,1) mode follows a line of the grid. A barrier that is
         a product of the grid shrinks with its step (by about 4 for half the step); one that falls below
-        half the barrier found with twice the step is not accepted
+        half the barrier found with twice the step is not accepted, nor is a pocket without a minimum in it
         """
         η, ψ = np.arange(41) / (12 * np.sqrt(2)), np.radians(np.arange(-80, 81, 2))
         ρ, z = η[:, None] * self.w0 / np.cos(ψ), self.zR * np.tan(ψ)
@@ -574,26 +575,37 @@ class DarkFocusTweezer(ForceElement):
         if deepest <= 0 or deepest < 0.5 * (self._escape_energy(coarse) - coarse).max():
             return None
         ir, iz = np.unravel_index(np.argmax(depth > deepest * (1 - 1e-9)), depth.shape)    # the first of equals
-        ρ_eq, z_eq = self._polish_minimum(ρ[ir, iz], z[iz], R)
+        minimum = self._polish_minimum(ρ[ir, iz], z[iz], R)
+        if minimum is None:
+            return None
+        ρ_eq, z_eq = minimum
         lowest = float(self._mean_intensity(ρ_eq, z_eq, R))
         return _Pocket(ρ_eq, z_eq, lowest, float(escape[ir, iz]), ρ, z, light, (ir, iz))
 
     def _polish_minimum(self, ρ, z, R):
-        """The minimum of the averaged light next to the grid point (ρ, z), by Newton's method"""
-        Δρ, Δz = self.w0 / 12, self.zR / 20                                  # the longest step
-        for _ in range(12):
+        """
+        The minimum of the averaged light next to the grid point (ρ, z), by Newton's method. None if there is
+        none: then the pocket was an open valley that only the points of the grid close
+        """
+        for _ in range(16):
             (Iρ, Iz), (Iρρ, Iρz, Izz) = self._mean_derivatives(ρ, z, R)
             if ρ == 0:
                 if Izz <= 0:
-                    break
-                z -= float(np.clip(Iz / Izz, -Δz, Δz))
-                continue
-            det = Iρρ * Izz - Iρz**2
-            if Iρρ <= 0 or det <= 0:
-                break
-            ρ -= float(np.clip((Izz * Iρ - Iρz * Iz) / det, -Δρ, Δρ))
-            z -= float(np.clip((Iρρ * Iz - Iρz * Iρ) / det, -Δz, Δz))
-        return float(ρ), float(z) + 0.0                     # + 0.0: no negative zero
+                    return None
+                Δρ, Δz = 0.0, Iz / Izz
+                if Iρρ < -1e-8 / self.w0**2 and abs(Δz) < 1e-10 * self.zR:
+                    # the axis is a ridge, the minimum a ring closer to it than the next line of the grid
+                    ρ = float(np.sqrt(-6 * Iρρ / self._axis_fourth_derivatives(z, R)[0]))
+                    continue
+            else:
+                det = Iρρ * Izz - Iρz**2
+                if Iρρ <= 0 or det <= 0:
+                    return None
+                Δρ, Δz = (Izz * Iρ - Iρz * Iz) / det, (Iρρ * Iz - Iρz * Iρ) / det
+            ρ -= float(np.clip(Δρ, -self.w0 / 12, self.w0 / 12))
+            z -= float(np.clip(Δz, -self.zR / 20, self.zR / 20))
+        converged = abs(Δρ) < 1e-6 * self.w0 and abs(Δz) < 1e-6 * self.zR
+        return (float(ρ), float(z) + 0.0) if converged else None             # + 0.0: no negative zero
 
     def _first_wall(self, ρ, z, R):
         """
@@ -641,11 +653,7 @@ class DarkFocusTweezer(ForceElement):
 
         # thermal widths: V = 1 k_BT on the axes, with the quartic term where the harmonic one is small
         (_, _), (Iρρ, _, Izz) = self._mean_derivatives(pocket.ρ, pocket.z, R)
-        Iρρρρ = 0.0
-        if pocket.ρ == 0:
-            a, b, h, weight = self._nodes(R)
-            Iss, Isss, Issss = self._intensity_derivatives(a*a + b*b, pocket.z + h, (2, 0), (3, 0), (4, 0))
-            Iρρρρ = max(0.0, weight @ (12*Iss + 48*a**2*Isss + 16*a**4*Issss))
+        Iρρρρ = max(0.0, self._axis_fourth_derivatives(pocket.z, R)[0]) if pocket.ρ == 0 else 0.0
         width_ρ = np.sqrt(2 / scale / (Iρρ/2 + np.sqrt(Iρρ**2/4 + Iρρρρ/6/scale)))
         width_z = np.sqrt(2 / scale / Izz)
         ρ, weight_ρ = _packed_points(pocket.ρ, *ρ_range, width_ρ, 40)
