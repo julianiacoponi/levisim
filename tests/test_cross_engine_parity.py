@@ -396,12 +396,13 @@ def test_ga_focus_scene_frequencies_go_as_the_root_of_the_power():
 
 @requires_ga_docs
 def test_ga_four_traps_scene_draws_the_dark_focus_of_the_core():
-    x = np.linspace(0, 1.6, 9)
-    _, (profile, peak) = ga_scene('traps', js_rows('darkProfile(a[0])', x), 'darkPeak')
+    """The energy of the page's sphere across the dark focus, from its centre and in units of the wall"""
+    x = np.linspace(0, 1.4, 9)
+    _, (drawn,) = ga_scene('traps', js_rows("TILES.filter(function (tile) { return tile.name === 'Dark focus'; })[0].U(a[0])", x))
     beam, _ = DarkFocusTweezer.almeida2023_preset()
-    brightest = beam.normalized_intensity(np.linspace(0, 3e-6, 3001), 0.0).max()
-    np.testing.assert_allclose(np.array(profile) / peak, beam.normalized_intensity(x * μm, 0.0) / brightest, atol=1e-3)
-    assert profile[0] == 0
+    sphere = Bead(r=_load_ga_data('more.js')['dark']['bead_radius_um'] * μm, λ=beam.λ, εr=1.45**2)
+    centre, *energy = [beam.potential((across * μm, 0.0, 0.0), sphere) for across in [0.0, *x, *np.arange(0, 3, 0.005)]]
+    np.testing.assert_allclose(drawn, (np.array(energy[:9]) - centre) / (max(energy) - centre), rtol=0, atol=1e-3)
 
 
 @requires_ga_docs
