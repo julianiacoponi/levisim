@@ -860,19 +860,21 @@ export class CoherentScatteringCavityScene {
     this._fadeTopLens();
 
     if (this.currentTelemetry && this.warningSign) {
-      const stable = this.currentTelemetry.is_stable;
-      const msg = stable
-        ? `Re λ max = ${this.currentTelemetry.max_growth_rate.toFixed(0)} /s`
-        : `Re λ = +${this.currentTelemetry.max_growth_rate.toFixed(0)} /s`;
-      this.warningSign.userData.setWarning(!stable, msg, t, 'REDUCE THE NON-RECIPROCAL PHASE OR THE DETUNING');
+      const { is_stable: stable, static_unstable: pushedOut, static_unstable_axes: axes, max_growth_rate: rate } = this.currentTelemetry;
+      if (pushedOut) {
+        this.warningSign.userData.setWarning(true, `The cavity field pushes a particle out along ${axes.join(', ')}`, t, 'MOVE THE TRAP TOWARDS THE NODE OR DETUNE FURTHER');
+      } else {
+        const msg = stable ? `Re λ max = ${rate.toFixed(0)} /s` : `Re λ = +${rate.toFixed(0)} /s`;
+        this.warningSign.userData.setWarning(!stable, msg, t, 'REDUCE THE NON-RECIPROCAL PHASE OR THE DETUNING');
+      }
     }
 
     if (this.currentTelemetry && this.particleAssemblies.length) {
       const stable = this.currentTelemetry.is_stable;
       const dims = this.currentTelemetry.dimensions || [];
       for (const item of this.particleAssemblies) {
-        const dxDim = dims[2 * item.index];
-        const dyDim = dims[2 * item.index + 1];
+        const dxDim = dims.find(d => d.label === `x${item.index + 1}`);
+        const dyDim = dims.find(d => d.label === `y${item.index + 1}`);
         const fx = dxDim ? dxDim.omega_kHz * 0.03 : 4.5;
         const fy = dyDim ? dyDim.omega_kHz * 0.03 : 4.0;
         const amp = stable ? 0.022 : 0.072;

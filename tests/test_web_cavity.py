@@ -72,7 +72,8 @@ def test_js_cavity_physics_matches_python_multitrap(case_name, params):
     py = compute_cavity_spectra(params)
     js = _run_js_cavity(params)
 
-    assert np.allclose(js['f_kHz'], py['f_kHz'], rtol=1e-12, atol=1e-12)
+    # (the points around each line follow the eigenvalues, which the two engines give to about 1e-10)
+    np.testing.assert_allclose(js['f_kHz'], py['f_kHz'], rtol=1e-9, atol=0)
     assert np.allclose(js['S_hh'], py['S_hh'], rtol=1e-5, atol=1e-12), f'{case_name}: S_hh mismatch'
     assert np.allclose(js['S_het'], py['S_het'], rtol=1e-5, atol=1e-12), f'{case_name}: S_het mismatch'
 
@@ -118,11 +119,12 @@ def test_prr5_cross_spectrum_flips_sign_across_cancellation_point():
     anti_side = compute_cavity_spectra({'num_traps': 1, 'phi_sw_pi': 0.15, 'f_min_kHz': 130, 'f_max_kHz': 160, 'num_points': 120})
 
     # Dominant peak near y1 (~135 kHz) flips sign across the Pontin 2023 cancellation point Φc ≈ 0.247π
-    idx_y = int(np.argmin(np.abs(np.asarray(node_side['f_kHz']) - 135.0)))
-    band = slice(max(0, idx_y - 10), min(120, idx_y + 10))
-    peak_node = node_side['S_x1y1_re'][band][int(np.argmax(np.abs(node_side['S_x1y1_re'][band])))]
-    peak_anti = anti_side['S_x1y1_re'][band][int(np.argmax(np.abs(anti_side['S_x1y1_re'][band])))]
-    assert peak_node * peak_anti < 0.0
+    def peak(spectra):
+        near_y1 = np.abs(np.asarray(spectra['f_kHz']) - 135.0) < 2.5
+        cross = np.asarray(spectra['S_x1y1_re'])[near_y1]
+        return cross[np.argmax(np.abs(cross))]
+
+    assert peak(node_side) * peak(anti_side) < 0.0
 
 
 def test_cavity_dispatch_routes_and_validation(tmp_path):
@@ -147,7 +149,7 @@ def test_cavity_dispatch_routes_and_validation(tmp_path):
     payload = json.loads(body.decode('utf-8'))
     assert payload['engine'] == 'python-levisim'
     assert payload['telemetry']['is_stable'] is True
-    assert len(payload['S_hh']) == 40
+    assert len(payload['S_hh']) == len(payload['f_kHz']) > 64    # equidistant points, and more around the lines
 
     status, _, _, _ = dispatch_request(
         'POST', '/api/cavity/spectra',
@@ -175,6 +177,8 @@ def test_js_cavity_1d_3d_per_tweezer_and_auto_freq_match_python(params):
     assert np.allclose(js_res['S_hh'], py_res['S_hh'], rtol=2e-3, atol=1e-5)
     assert np.allclose(js_res['S_het'], py_res['S_het'], rtol=2e-3, atol=1e-5)
     assert js_res['telemetry']['is_stable'] == py_res['telemetry']['is_stable']
+    for key in ('gx1_kHz', 'gy1_kHz', 'gxy1_kHz'):    # g_y1 is 0 with one axis per particle: there is no motion y1
+        assert js_res['telemetry'][key] == pytest.approx(py_res['telemetry'][key], rel=1e-9, abs=1e-15), key
     assert set(js_res['S_pos'].keys()) == set(py_res['S_pos'].keys())
     if params.get('axes_per_trap') == 3:
         assert 'z1' in js_res['S_pos']
@@ -310,7 +314,7 @@ def test_js_cavity_matches_core_v1_multitrap_defaults():
         f_min_kHz=20.0, f_max_kHz=175.0, num_points=64,
     )
     js = _run_js_cavity(params)
-    f_kHz = np.linspace(20.0, 175.0, 64)
+    f_kHz = np.asarray(js['f_kHz'])
     tweezers = [
         Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.9276 * μm, wy0=1.0679 * μm, θ=45.0 * degrees, φ=0.0),
         Tweezer(Power=485.0 * mW, λ=1064.0 * nm, wx0=0.950 * μm, wy0=1.050 * μm, θ=45.0 * degrees, φ=30.0 * degrees),
@@ -378,6 +382,76 @@ def test_pontin_mode_angle_matches_drift_eigenvector_and_cancels():
     assert angles_py[0.5] < -4.0
     assert abs(angles_py[0.247]) < 0.2
     assert angles_py[0.15] > 2.0
+
+
+@pytest.mark.parametrize('waists_um, phi_sw_pi', [([1.02, 0.95], 0.37), ([1.02, 0.95], 0.2), ([0.95, 1.02], 0.37), ([0.95, 1.02], 0.2)])
+def test_mode_tilt_is_the_direction_of_the_motion_in_the_spectra(waists_um, phi_sw_pi):
+    """
+    The tilt is that of the x-like mode, whether Ω_x is above Ω_y or below. On the line of that mode the particle moves
+    along (x, y) ∝ (S_xx, S_xy), which gives the same angle without the drift matrix.
+    """
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    # a small bead, whose lines are much narrower than their distance
+    params = dict(num_traps=1, radius_nm=35.0, finesse=70e3, pressure_mbar=1e-9, theta_tw_deg=50.0, delta_kHz=-450.0,
+                  tweezer_waists_um=waists_um, phi_sw_pi=phi_sw_pi, auto_freq=True)
+    py = compute_cavity_spectra(params)
+    Ωx, Ωy = (mode['omega_kHz'] for mode in py['telemetry']['dimensions'])
+    assert (Ωx < Ωy) == (waists_um[0] > waists_um[1])
+    line = np.argmax(py['S_pos']['x1'])
+    # (the spectra are in units of the zero-point fluctuations, which are ∝ 1/√Ω)
+    y_over_x = py['S_x1y1_re'][line] / py['S_pos']['x1'][line] * np.sqrt(Ωx / Ωy)
+    for engine in (py, _run_js_cavity(params)):
+        assert engine['telemetry']['mode_angle_deg'] == pytest.approx(np.degrees(np.arctan(y_over_x)), rel=0.01)
+
+
+def test_without_coupling_the_modes_are_not_turned():
+    """At the node the static cavity field is zero and turns nothing, also for Ω_x < Ω_y; the couplings of the drift
+    matrix and the two partial angles are the same in both engines"""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    params = dict(num_traps=1, tweezer_waists_um=[1.02, 0.95], phi_sw_pi=0.5)
+    py, js = compute_cavity_spectra(params)['telemetry'], _run_js_cavity(params)['telemetry']
+    for telemetry in (py, js):
+        assert abs(telemetry['cs_angle_deg']) < 1e-9
+        assert 0 < telemetry['dyn_angle_deg'] < 45
+    assert js['dyn_angle_deg'] == pytest.approx(py['dyn_angle_deg'], rel=1e-9)
+
+
+@pytest.mark.parametrize('params, spectrum', [
+    ({}, 'S_hh'),                                        # the page as it opens
+    ({'theta_tw_deg': 5.0}, 'S_hh'),                     # x and y are hidden from the cavity: weak damping
+    ({'theta_tw_deg': 5.0}, 'x1'),
+    ({'axes_per_trap': 3, 'auto_freq': True}, 'z1'),     # z is damped by the gas alone
+])
+def test_narrow_lines_are_drawn_to_their_full_height(params, spectrum):
+    """Both engines put points on every line, so that the highest point of a curve is the top of the line"""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+
+    def height(result):
+        return max(result[spectrum] if spectrum in result else result['S_pos'][spectrum])
+
+    py, js = compute_cavity_spectra(params), _run_js_cavity(params)
+    # the same spectrum on 1500 equidistant points across each line that the page shows
+    tops = []
+    for mode in py['mech_eigenvalues']:
+        f0, half_width = mode['im'], abs(mode['re']) / (2e3 * np.pi)
+        if py['f_kHz'][0] < f0 < py['f_kHz'][-1]:
+            window = dict(auto_freq=False, f_min_kHz=f0 - 3 * half_width, f_max_kHz=f0 + 3 * half_width, num_points=1500)
+            tops.append(height(compute_cavity_spectra({**params, **window})))
+    assert height(py) == pytest.approx(max(tops), rel=0.01)
+    assert height(js) == pytest.approx(max(tops), rel=0.01)
+
+
+def test_telemetry_without_spectra_is_the_same():
+    """The maps and missions ask for the telemetry alone, which skips the spectra and changes no number"""
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    params = {'num_traps': 2, 'phi_sw_pi': 0.3}
+    fast = _run_js_cavity({**params, 'telemetry_only': True})
+    assert fast['f_kHz'] == [] and fast['S_hh'] == []
+    assert fast['telemetry'] == _run_js_cavity(params)['telemetry']
 
 
 def test_js_cavity_3d_comb_mode_matches_python_multitrap():
@@ -451,3 +525,27 @@ def test_js_cavity_uhv_lyapunov_dark_modes_and_static_instability():
     assert unst['telemetry']['static_unstable'] is True
     assert unst['telemetry']['is_stable'] is False
     assert unst['telemetry']['occupations'] is None
+
+
+@pytest.mark.parametrize('params, axis, modelled', [
+    ({'phi2_deg': 90.0, 'delta_kHz': -50.0, 'phi_sw_pi': 0.10}, 'z', False),
+    ({'phi2_deg': 90.0, 'delta_kHz': -50.0, 'phi_sw_pi': 0.10, 'axes_per_trap': 3}, 'z', True),
+    ({'phi2_deg': 0.0, 'delta_kHz': 150.0, 'phi_sw_pi': 0.10, 'axes_per_trap': 3}, 'z', True),
+])
+def test_both_engines_name_the_axis_along_which_the_cavity_field_empties_a_trap(params, axis, modelled):
+    """
+    The static cavity field can outweigh the tweezer along an axis. The particle is then lost, whether or not the model
+    has that axis: no steady state, no phonon numbers, and no growth rate, which the oscillator model does not give.
+    """
+    if NODE is None:
+        pytest.skip('Node.js not available in test environment')
+    # MultiTrap refuses the system as soon as the axis is modelled
+    with pytest.raises(ValueError, match=f'make {axis}1 statically unstable'):
+        compute_cavity_spectra({**params, 'axes_per_trap': 3})
+    js = _run_js_cavity(params)
+    engines = [js] if modelled else [js, compute_cavity_spectra(params)]
+    for telemetry in (engine['telemetry'] for engine in engines):
+        assert telemetry['is_stable'] is False and telemetry['static_unstable'] is True
+        assert telemetry['static_unstable_axes'] == [axis]
+        assert telemetry['max_growth_rate'] is None and telemetry['occupations'] is None
+    assert len(js['f_kHz']) == len(js['S_hh']) == (0 if modelled else len(engines[-1]['f_kHz']))

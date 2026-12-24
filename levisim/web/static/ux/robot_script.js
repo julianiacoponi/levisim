@@ -142,7 +142,7 @@ export const ROBOT_GUIDES = {
         preset: 'quickstart_2x2', set: [['sl-delta', 150]], cam: 'monitor', plots: ['eigen', 'motional'],
         say: (t) => `Tune above resonance, Δ/2π = +${n(t.delta_kHz)} kHz, and the cavity favours photons that leave with less energy: the difference goes into the motion. A mode now grows at ${n(t.max_growth_rate)} s⁻¹ and the system is unstable.`,
         quip: 'Blue-detuned: the cavity pays the particles to dance, and they never stop.',
-        tryIt: 'Bring Δ back below zero and watch the eigenvalues cross back to the left.',
+        tryIt: 'Bring Δ well below zero, past about −170 kHz, and watch the eigenvalues cross back to the left.',
         holds: (t) => !t.is_stable && t.delta_kHz > 0,
       },
       {
@@ -155,9 +155,9 @@ export const ROBOT_GUIDES = {
       {
         title: 'Turning the modes',
         preset: 'prr5_cancel', cam: 'focus', plots: ['cross', 'optical'],
-        say: (t) => `Move off the node to Φ = 0.247π and the cavity fills with light. A direct x–y coupling appears, g_xy/2π = ${n(t.gxy1_kHz)} kHz, which turns the motional modes away from the x and y axes. Pontin 2023 showed how to control these orientations; at this position the x–y cross-spectrum cancels.`,
+        say: (t) => `Move off the node to Φ = 0.247π and the cavity fills with light. A direct x–y coupling appears, g_xy/2π = ${n(t.gxy1_kHz)} kHz. Alone it would turn the motional modes by ${n(t.cs_angle_deg)}°, and the cavity’s response alone by ${n(t.dyn_angle_deg)}°. Here the two cancel: the modes lie along x and y, and the x–y cross-spectrum vanishes. Pontin 2023 showed how to control these orientations.`,
         quip: 'Mode orientation is like parking a crane: it’s all in the angle of approach.',
-        holds: (t) => t.is_stable && Math.abs(t.gxy1_kHz) > 0.5,
+        holds: (t) => t.is_stable && Math.abs(t.gxy1_kHz) > 0.5 && Math.abs(t.mode_angle_deg) < 0.1,
       },
       {
         title: 'A one-sided conversation',

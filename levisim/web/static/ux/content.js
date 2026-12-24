@@ -229,7 +229,7 @@ export const MISSIONS = {
       also: (t, p) => p.delta_kHz < 0,
       alsoText: 'Δ < 0',
       show: (v) => `max Re λ = ${n(v)} s⁻¹`,
-      hint: 'A single particle cannot do this. Two particles have a relative phase.',
+      hint: 'A single particle moving in x and y cannot do this. Two particles have a relative phase.',
       solution: [['sl-phi2', 90]],
       debrief: 'With two particles the cavity field of one acts on the other, and the phase φ₂ between the tweezers sets the sign of that action. The eigenvalue plot shows one mode crossing to Re λ > 0.',
     },

@@ -1,8 +1,8 @@
 // Shared helpers of the UX options: reaching a lab's controls, reading its telemetry, and the dock
 // on the left of the window in which the options put their panels.
 
-// The physics functions are called at reduced frequency resolution when only the telemetry is wanted
-const FAST = { num_points: 24, num_sweep: 8 };
+// What the physics functions leave out when only the telemetry is wanted: frequency resolution, or every spectrum
+export const FAST = { num_points: 24, num_sweep: 8, telemetry_only: true };
 
 /** Telemetry of the lab at its present parameters, or with some of them overridden. */
 export function telemetry(lab, overrides = null) {

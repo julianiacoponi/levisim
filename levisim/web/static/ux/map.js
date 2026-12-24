@@ -1,7 +1,7 @@
 // UX option "map": a map of one figure of merit over two of the lab's parameters, with the
 // operating point drawn on it. Dragging the point moves both controls of the lab at once.
 import { MAPS } from './content.js';
-import { control, controlRange, dockPanel, el, fmt, isLight, onUpdate, setControl, telemetry } from './core.js';
+import { FAST, control, controlRange, dockPanel, el, fmt, isLight, onUpdate, setControl, telemetry } from './core.js';
 import { linearTicks } from '../shared/plot_axes.js';
 import { enableRichText } from '../shared/rich_text.js';
 
@@ -108,7 +108,7 @@ export function attach(lab) {
       let v = NaN;
       let bad = 0;
       try {
-        const tel = lab.compute({ ...paramsAt(xv, yv), num_points: 24, num_sweep: 8 }).telemetry;
+        const tel = lab.compute({ ...paramsAt(xv, yv), ...FAST }).telemetry;
         bad = view.def.bad && view.def.bad(tel) ? 1 : 0;
         v = view.def.value(tel);
       } catch (_) {

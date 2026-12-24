@@ -19,8 +19,10 @@ pytestmark = [
 ]
 
 
-def shows(text: str, value: float) -> bool:
-    """True if the number at the start of the read-out `text` is `value`, rounded to the digits shown"""
+def shows(text: str, value: float | None) -> bool:
+    """True if the number at the start of the read-out `text` is `value`, rounded to the digits shown; a dash for None"""
+    if value is None:
+        return text == '—'
     number = re.match(r'[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?', text).group()
     mantissa, _, exponent = number.partition('e')
     last_digit = 10.0 ** (int(exponent or 0) - len(mantissa.partition('.')[2]))
@@ -63,9 +65,14 @@ CAVITY_ACTIONS = {
     'pressure slider': ('quickstart_2x2', "page.set('sl-logp', -3.5)", {**QUICKSTART, 'pressure_mbar': 10**-3.5}),
     'recoil box off': ('quickstart_2x2', "page.set('chk-recoil', false)", {**QUICKSTART, 'photon_recoil': False}),
     'third bead': ('quickstart_2x2', "page.set('sl-ntrap', 3)", {**QUICKSTART, 'num_traps': 3, 'phi_deg_list': [0.0, 30.0, 20.0], 'theta_deg_list': [45.0] * 3}),
+    'one axis': ('quickstart_2x2', "page.set('sel-axes', '1')", {**QUICKSTART, 'axes_per_trap': 1}),
     'three axes': ('quickstart_2x2', "page.set('sel-axes', '3')", {**QUICKSTART, 'axes_per_trap': 3}),
     'phase of tweezer 2 to 270 deg': ('quickstart_2x2', "tweezer('phi', 1, 270)", {**QUICKSTART, 'phi_deg_list': [0.0, 270.0]}),
     'polarisation of tweezer 1 to 70 deg': ('quickstart_2x2', "tweezer('theta', 0, 70)", {**QUICKSTART, 'theta_deg_list': [70.0, 45.0]}),
+    'pushed out along z': (
+        'quickstart_2x2', "page.set('sl-delta', -50); page.set('sl-phi-sw', 0.1); tweezer('phi', 1, 90)",
+        {**QUICKSTART, 'delta_kHz': -50.0, 'phi_sw_pi': 0.1, 'phi_deg_list': [0.0, 90.0]},
+    ),
     'four-bead comb': ('prr8_4p', '', {**COMB, 'num_traps': 4, 'num_points': 280}),
     'eight-bead comb': ('prr8_8p', '', COMB),
 }
@@ -96,8 +103,13 @@ def test_cavity_page_shows_the_physics_of_the_settings(cavity_page, action):
     """After each action the numbers and curves on the page are MultiTrap's for the settings that the visitor made"""
     page = cavity_page[action]
     python = compute_cavity_spectra(CAVITY_ACTIONS[action][2])
-    telemetry, shown = python['telemetry'], page['readouts']
+    telemetry, shown = dict(python['telemetry']), page['readouts']
     assert shown['ro-stable'].startswith('STABLE' if telemetry['is_stable'] else 'UNSTABLE')
+    if 'y1' not in python['S_pos']:
+        telemetry |= {'gy1_kHz': None, 'gxy1_kHz': None, 'mode_angle_deg': None}
+    if telemetry['static_unstable']:
+        assert shown['ro-stable'] == f'UNSTABLE (pushed out along {", ".join(telemetry["static_unstable_axes"])})'
+        telemetry['mode_angle_deg'] = None
     for readout, key in (('ro-growth', 'max_growth_rate'), ('ro-kappa', 'kappa_kHz'), ('ro-gx', 'gx1_kHz'), ('ro-gy', 'gy1_kHz'),
                          ('ro-gxy', 'gxy1_kHz'), ('ro-ncav', 'n_cav'), ('ro-rot', 'mode_angle_deg')):
         assert shows(shown[readout], telemetry[key]), (readout, shown[readout], telemetry[key])
@@ -113,6 +125,69 @@ def test_cavity_page_shows_the_physics_of_the_settings(cavity_page, action):
     assert set(curves) == set(drawn)
     for label, values in drawn.items():
         np.testing.assert_allclose(curves[label]['y'], values, rtol=1e-4, err_msg=label)
+
+
+def test_cavity_page_without_a_restoring_force():
+    """
+    When the static cavity field empties the traps along an axis that is modelled, there is no spectrum. The page and the
+    sign on the bench name the axis and give no growth rate.
+    """
+    out = web_page_harness.run('coherent_scattering_cavity', """
+    page.set('sel-axes', '3'); page.set('sl-delta', 150); page.set('sl-phi-sw', 0.1); page.set('sl-phi2', 0);
+    page.frames(2);
+    out.readouts = readouts();
+    out.pill = page.text('stability-pill');
+    out.sign = lab.sceneApp.warningSign.userData.state();
+    out.panels = Object.values(lab.workspace.rawPanels).map(panel => [panel.title, panel.emptyText, panel.xs.length]);
+    """)
+    assert out['readouts']['ro-stable'] == 'UNSTABLE (pushed out along z)'
+    assert out['pill'] == 'Unstable (pushed out along z)'
+    assert [out['readouts'][name] for name in ('ro-growth', 'ro-phonons', 'ro-rot')] == ['—'] * 3
+    assert out['sign']['active'] and out['sign']['subtitle'].endswith('along z')
+    assert out['panels']
+    for title, text, points in out['panels']:
+        assert points == 0 and text.endswith('out of its trap along z'), title
+
+
+@pytest.mark.parametrize('delta_kHz', [-450.0, -200.0])
+def test_cavity_page_says_where_the_cross_spectrum_cancels(delta_kHz):
+    """
+    One particle: Re S_x1y1 is smallest where the two x-y couplings cancel, at a standing-wave phase that depends on the
+    detuning. The page gives that place in the plot's title and beside the slider; two particles have none.
+    """
+    phases = np.arange(0.2, 0.35, 0.0025)
+    largest = [np.max(np.abs(compute_cavity_spectra(
+        {'num_traps': 1, 'delta_kHz': delta_kHz, 'phi_sw_pi': phase, 'auto_freq': True})['S_x1y1_re'])) for phase in phases]
+    place = phases[np.argmin(largest)]
+    out = web_page_harness.run('coherent_scattering_cavity', f"""
+    const title = () => lab.workspace.rawPanels.cross.title;
+    page.set('sl-delta', {delta_kHz});
+    out.two = [title(), (page.set('sl-phi-sw', {place}), page.text('val-phi-sw'))];
+    await page.preset('prr5_node');
+    page.set('sl-delta', {delta_kHz});
+    out.one = [title(), (page.set('sl-phi-sw', {place}), page.text('val-phi-sw')), (page.set('sl-phi-sw', {place} + 0.03), page.text('val-phi-sw'))];
+    """)
+    assert 'cancel' not in out['two'][0] + out['two'][1]
+    title, here, away = out['one']
+    assert float(re.search(r'cancels near ([\d.]+)π', title).group(1)) == pytest.approx(place, abs=0.004)
+    assert here.endswith('(cancel!)') and 'cancel' not in away
+
+
+def test_comb_greys_out_the_controls_that_it_does_not_use():
+    """The mode comb has given frequencies and is heated by the gas alone: tweezer power and recoil change nothing in it"""
+    out = web_page_harness.run('coherent_scattering_cavity', """
+    const disabled = () => ['sl-power', 'chk-recoil', 'sl-delta', 'sl-logp'].map(id => page.byId(id).disabled);
+    out.physical = disabled();
+    await page.preset('prr8_4p');
+    out.comb = disabled();
+    const { compute, state } = lab;
+    out.unused = ['power_mW', 'photon_recoil'].map(key => JSON.stringify(compute({ ...state.params, [key]: 0 }).S_hh) === JSON.stringify(compute(state.params).S_hh));
+    await page.preset('quickstart_2x2');
+    out.back = disabled();
+    """)
+    assert out['unused'] == [True, True]
+    assert out['comb'] == [True, True, False, False]
+    assert out['physical'] == out['back'] == [False] * 4
 
 
 def test_the_second_tweezers_phase_runs_over_the_full_circle(cavity_page):

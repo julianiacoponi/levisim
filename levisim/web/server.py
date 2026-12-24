@@ -374,6 +374,22 @@ WEB_LAB_MULTITRAP_KWARGS = {
 }
 
 
+def _x_like_mode_angle(mtrap) -> float:
+    """
+    Angle from the tweezer's x axis to the line along which particle 1 moves in its x-like normal mode: the
+    eigenvector of the drift matrix with the largest weight on x1. The line is the long axis of the ellipse that the
+    mode draws in the x-y plane. The same as ``xLikeModeAngle`` in ``cavity_physics.js``
+    [radians]
+    """
+    # columns of unit length; the rows are a, a†, b_x1, b_x1†, b_y1, b_y1†, …
+    vectors = np.linalg.eig(mtrap.drift_matrix)[1]
+    mode = vectors[:, np.argmax(np.sum(np.abs(vectors[2:4])**2, axis=0))]
+    # the zero-point fluctuations of the two motions are ∝ 1/√Ω
+    x = (mode[2] + mode[3]) / np.sqrt(mtrap.dimensions['x1'].Ω)
+    y = (mode[4] + mode[5]) / np.sqrt(mtrap.dimensions['y1'].Ω)
+    return float(0.5 * np.arctan2(2 * np.real(np.conj(x) * y), abs(x)**2 - abs(y)**2))
+
+
 def compute_cavity_spectra(params: dict) -> dict:
     """
     Computes live coherent-scattering cavity optical and motional spectra via ``MultiTrap``.
@@ -384,7 +400,8 @@ def compute_cavity_spectra(params: dict) -> dict:
         Physical or mode-comb cavity parameters: ``mode`` (``'physical'`` or ``'comb'``),
         ``num_traps``, ``delta_kHz``, ``finesse``, ``L_cm``, ``waist_um``, ``theta_hom_deg``,
         ``theta_tw_deg``, ``phi_sw_pi``, ``phi2_deg``, ``power_mW``, ``wavelength_nm``,
-        ``radius_nm``, ``pressure_mbar``, ``temperature_K``, ``photon_recoil``, and grid.
+        ``radius_nm``, ``pressure_mbar``, ``temperature_K``, ``photon_recoil``, and grid
+        (``num_points`` equidistant frequencies, plus points of its own for every mechanical line).
 
     Returns
     -------
@@ -392,7 +409,14 @@ def compute_cavity_spectra(params: dict) -> dict:
         JSON-serialisable dictionary containing frequency grid (kHz), homodyne spectrum
         ``S_hh`` and heterodyne spectrum ``S_het`` (shot-noise units), hybridised position
         PSDs ``S_pos``, cross-spectrum ``S_x1y1_re``, drift eigenvalues, stability flags,
-        and cavity/coupling telemetry.
+        and cavity/coupling telemetry. ``static_unstable_axes`` names the axes, modelled or not,
+        along which the static cavity field pushes a particle out of its trap; there is then no
+        ``max_growth_rate``.
+
+    Raises
+    ------
+    ValueError
+        If that happens along a modelled axis, which has no spectrum then.
     """
     from levisim.multiphysics.enums import QuantumLinearTheoryMethod
     from levisim.multiphysics.multitrap import MultiTrap
@@ -423,9 +447,6 @@ def compute_cavity_spectra(params: dict) -> dict:
     if f_max_kHz <= f_min_kHz:
         raise ValueError(f'f_max_kHz ({f_max_kHz}) must exceed f_min_kHz ({f_min_kHz})')
     num_points = int(_float_param(params, 'num_points', 300, min_value=32, max_value=1500))
-
-    f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
-    ω_range = f_kHz * kHz
 
     gas_kwargs = dict(P=pressure_mbar * mbar, T=temperature_K)
     cavity_kwargs = dict(
@@ -459,8 +480,8 @@ def compute_cavity_spectra(params: dict) -> dict:
             gas_kwargs=gas_kwargs,
             cavity_kwargs=cavity_kwargs,
             toy_params=toy_kw,
-            ω_range=ω_range,
         )
+        static_unstable_axes = []
     else:
         theta_tw_deg = _float_param(params, 'theta_tw_deg', 45.0, min_value=0.0, max_value=90.0)
         phi_sw_pi = _float_param(params, 'phi_sw_pi', 0.5, min_value=0.0, max_value=1.0)
@@ -508,8 +529,13 @@ def compute_cavity_spectra(params: dict) -> dict:
             cavity_kwargs=cavity_kwargs,
             photon_recoil=photon_recoil,
             **WEB_LAB_MULTITRAP_KWARGS,
-            ω_range=ω_range,
         )
+        # MultiTrap refuses a modelled motion without a restoring force; a particle is lost along the others as well
+        static_unstable_axes = [
+            axis for i, axis in enumerate('xyz')
+            if any(1 + mtrap.static_cavity_hessians[trap.trap_index][i, i] / (trap.bead.m * trap.Ωj[axis]**2) <= 0
+                   for trap in mtrap.traps)
+        ]
 
     if auto_freq and mtrap.dimensions:
         freqs = [float(d.Ω / kHz) for d in mtrap.dimensions.values()]
@@ -517,8 +543,18 @@ def compute_cavity_spectra(params: dict) -> dict:
         pad = max(14.0, (hi - lo) * 0.22)
         f_min_kHz = max(2.0, float(np.floor(lo - pad)))
         f_max_kHz = float(np.ceil(hi + pad))
-        f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
-        mtrap.ω_range = f_kHz * kHz
+
+    eigs = mtrap.drift_eigenvalues
+    kappa = float(mtrap.cavity.κ)
+    mech_eigs = [
+        {'re': float(ev.real), 'im': float(ev.imag / kHz)}
+        for ev in eigs
+        if ev.imag >= -1e-6 and abs(ev.real) < 0.25 * kappa
+    ]
+    # each mode that oscillates gives a line at |Im λ|, which falls to half its height |Re λ| away from there
+    lines = [(ev['im'], abs(ev['re']) / kHz) for ev in mech_eigs if abs(ev['re']) / kHz < ev['im']]
+    f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, lines)
+    mtrap.ω_range = f_kHz * kHz
 
     LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
     S_hh, S_het = mtrap.homodyne_and_heterodyne_spectra(LAM)
@@ -528,18 +564,12 @@ def compute_cavity_spectra(params: dict) -> dict:
     else:
         S_x1y1 = np.zeros_like(f_kHz)
 
-    eigs = mtrap.drift_eigenvalues
-    kappa = float(mtrap.cavity.κ)
-    mech_eigs = [
-        {'re': float(ev.real), 'im': float(ev.imag / kHz)}
-        for ev in eigs
-        if ev.imag >= -1e-6 and abs(ev.real) < 0.25 * kappa
-    ]
-
     dim_x1 = mtrap.dimensions['x1']
     dim_y1 = mtrap.dimensions.get('y1')
     Delta = float(mtrap.cavity.Δ)
     Delta_eff = float(mtrap.cavity.Δ_eff)
+    # the rotations of the modes that each of the two x1-y1 couplings g alone would cause, tan 2Θ = -2g/(Ωx - Ωy), and
+    # that of the x-like mode of the drift matrix (Pontin 2023)
     if dim_y1 is not None:
         dOmega = float(dim_x1.Ω - dim_y1.Ω)
         w_bar = 0.5 * float(dim_x1.Ω + dim_y1.Ω)
@@ -551,20 +581,19 @@ def compute_cavity_spectra(params: dict) -> dict:
         )
         g_dyn = float(np.real(c_eff))
         g_cs = float(dim_x1.gxy)
-        if abs(dOmega) > 1.0:
-            dyn_angle_deg = float(0.5 * np.arctan2(-2.0 * g_dyn, dOmega) / degrees)
-            cs_angle_deg = float(0.5 * np.arctan2(-2.0 * g_cs, dOmega) / degrees)
-            mode_angle_deg = float(0.5 * np.arctan2(-2.0 * (g_dyn + g_cs), dOmega) / degrees)
-        else:
-            dyn_angle_deg = cs_angle_deg = mode_angle_deg = 0.0
+        dyn_angle_deg, cs_angle_deg = (
+            float(0.5 * np.arctan2(-2.0 * g * (-1.0 if dOmega < 0 else 1.0), abs(dOmega)) / degrees) for g in (g_dyn, g_cs)
+        )
+        mode_angle_deg = _x_like_mode_angle(mtrap) / degrees
     else:
         dyn_angle_deg = cs_angle_deg = mode_angle_deg = 0.0
 
     n_cav = float(abs(mtrap.cavity.αR + 1j * mtrap.cavity.αI) ** 2)
 
     # steady-state phonon numbers from the Lyapunov equation (as the JS engine; up to 4 traps)
+    is_stable = bool(mtrap.is_stable) and not static_unstable_axes
     occupations = None
-    if mtrap.is_stable and len(mtrap.labels) <= 12:
+    if is_stable and len(mtrap.labels) <= 12:
         from levisim.analysis.gaussian_states import mean_phonon_numbers
         from levisim.multiphysics.covariance import steady_state_covariance
         try:
@@ -584,8 +613,10 @@ def compute_cavity_spectra(params: dict) -> dict:
         'eigenvalues': [{'re': float(ev.real), 'im_kHz': float(ev.imag / kHz)} for ev in eigs],
         'mech_eigenvalues': mech_eigs,
         'telemetry': {
-            'is_stable': bool(mtrap.is_stable),
-            'max_growth_rate': float(mtrap.max_growth_rate),
+            'is_stable': is_stable,
+            'static_unstable': bool(static_unstable_axes),
+            'static_unstable_axes': static_unstable_axes,
+            'max_growth_rate': float(mtrap.max_growth_rate) if not static_unstable_axes else None,
             'kappa_kHz': float(kappa / kHz),
             'delta_kHz': float(Delta / kHz),
             'n_cav': n_cav,

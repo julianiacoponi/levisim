@@ -44,11 +44,18 @@ Every documentation build also publishes the six browser-only labs directly on G
 
 ### Coherent-scattering cavity trap
 Fabry-Pérot cavity with $N = 1\text{–}8$ vertical tweezers, volumetric standing wave, balanced
-homodyne stage, and live $(2N+2)\times(2N+2)$ Linear Amplifier Model QLT spectra ($S_{hh}$,
-$S_\text{het}$, $S_{x_n x_n}$, $S_{y_n y_n}$, $\mathrm{Re}\,S_{x_1 y_1}$) plus exact drift
-eigenvalues flagging non-reciprocal ($\phi_2 \in [54.4°, 125.6°]$) and blue-detuned instabilities.
+homodyne stage, and live Linear Amplifier Model QLT spectra ($S_{hh}$, $S_\text{het}$, $S_{x_n x_n}$,
+$S_{y_n y_n}$, $\mathrm{Re}\,S_{x_1 y_1}$). With $d = 1\text{–}3$ modelled axes per particle the drift
+matrix is $(2Nd+2)\times(2Nd+2)$, 10×10 for two particles in x and y. Its exact eigenvalues flag
+non-reciprocal ($\phi_2 \in [54.4°, 125.6°]$ and $[234.4°, 305.6°]$ for the quickstart pair) and
+blue-detuned instabilities. The static cavity field can also push a particle out of its trap: the page
+then names the axis, whether or not its motion is modelled, and gives no growth rate or phonon number.
+The mode tilt is the direction of the x-like normal mode of the first particle, from the eigenvector
+of the drift matrix. Every line has points of its own on the frequency axis, so that weakly damped
+motions are drawn to their full height.
 Presets cover the quickstart $2\times 2$ pair, Pontin 2023 cancellation point ($\Phi = 0.247\pi$)
-with 3D normal-mode arrows, and Iacoponi 2026 4- and 8-particle mode combs.
+with 3D normal-mode arrows, and Iacoponi 2026 4- and 8-particle mode combs, which have given
+frequencies and are heated by the gas alone.
 
 ### Free-space optical tweezer
 1064 nm elliptical Gaussian tweezer between NA 0.77 objectives and four directional-force electrodes

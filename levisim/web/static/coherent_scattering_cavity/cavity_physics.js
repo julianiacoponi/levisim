@@ -5,7 +5,7 @@
  *   - levisim/multiphysics/multitrap/base.py (MultiTrapBase)
  *   - levisim/multiphysics/multitrap/linear_amplifier_mixin.py (LinearAmplifierMixin)
  *
- * Implements the full (2N+2) x (2N+2) Linear Amplifier Model (LAM) solution
+ * Implements the full (2Nd+2) x (2Nd+2) Linear Amplifier Model (LAM) solution (N particles, d axes each)
  * T(ω) = (-iωI - A)^{-1}, exact homodyne S_hh(ω), heterodyne S_het(ω),
  * hybridised position PSDs S_jj(ω), cross-spectrum S_x1y1(ω), and exact complex
  * drift-matrix eigenvalues λ via Hessenberg QR iteration for live stability detection.
@@ -13,6 +13,7 @@
  * Cross-verified against Python levisim.multiphysics.multitrap.MultiTrap in
  * tests/test_web_cavity.py.
  */
+import { resonanceGrid } from '../shared/frequency_grid.js';
 
 export const PI = Math.PI;
 export const HBAR = 1.0545718176461565e-34;
@@ -71,7 +72,8 @@ export const DEFAULT_CAVITY_PARAMS = {
   comb_g_kHz: -40.0,
   f_min_kHz: 122.0,
   f_max_kHz: 166.0,
-  num_points: 300,
+  num_points: 300, // of the uniform grid; every line gets points of its own besides (resonanceGrid)
+  telemetry_only: false, // when true, no spectra (for the maps and missions, which ask for the telemetry only)
 };
 
 // ---------------------------------------------------------------------------
@@ -86,14 +88,16 @@ function invertComplexMatrix(n, Ar, Ai, Tr, Ti) {
   const cols = 2 * n;
   const Mr = new Float64Array(n * cols);
   const Mi = new Float64Array(n * cols);
+  // The rows are eliminated from the last to the first: a particle's rows hold zeros for the other particles, and
+  // stay sparse as long as the light's two rows, which couple to every motion, come last.
   for (let i = 0; i < n; i++) {
-    const rOff = i * cols;
+    const rOff = (n - 1 - i) * cols;
     const aOff = i * n;
     for (let j = 0; j < n; j++) {
-      Mr[rOff + j] = Ar[aOff + j];
-      Mi[rOff + j] = Ai[aOff + j];
+      Mr[rOff + (n - 1 - j)] = Ar[aOff + j];
+      Mi[rOff + (n - 1 - j)] = Ai[aOff + j];
     }
-    Mr[rOff + n + i] = 1.0;
+    Mr[rOff + n + (n - 1 - i)] = 1.0;
   }
 
   for (let col = 0; col < n; col++) {
@@ -142,11 +146,11 @@ function invertComplexMatrix(n, Ar, Ai, Tr, Ti) {
   }
 
   for (let i = 0; i < n; i++) {
-    const rOff = i * cols;
+    const rOff = (n - 1 - i) * cols;
     const tOff = i * n;
     for (let j = 0; j < n; j++) {
-      Tr[tOff + j] = Mr[rOff + n + j];
-      Ti[tOff + j] = Mi[rOff + n + j];
+      Tr[tOff + j] = Mr[rOff + n + (n - 1 - j)];
+      Ti[tOff + j] = Mi[rOff + n + (n - 1 - j)];
     }
   }
 }
@@ -401,6 +405,42 @@ export function complexEigenvalues(n, ArIn, AiIn) {
 }
 
 /**
+ * Angle [rad] from the tweezer's x axis to the line along which particle 1 moves in its x-like normal mode: the
+ * eigenvector of the drift matrix (of unit length) with the largest weight on x1, whose operators are rows 2, 3 of the
+ * matrix (y1: rows 4, 5). The line is the long axis of the ellipse that the mode draws in the x-y plane.
+ */
+function xLikeModeAngle(n, Dr, Di, eigs, OmegaX, OmegaY) {
+  const xzpf = 1.0 / Math.sqrt(OmegaX), yzpf = 1.0 / Math.sqrt(OmegaY);   // up to a common factor
+  const Ar = new Float64Array(n * n), Ai = new Float64Array(n * n);
+  const Tr = new Float64Array(n * n), Ti = new Float64Array(n * n);
+  let best = 0.0, angle = 0.0;
+  for (const { re, im } of eigs) {
+    if (!(im > 0.0)) continue;   // the other half are the complex conjugates
+    // inverse iteration from the motion x1: v = (D - λ)⁻² e, with λ moved a little so that it can be inverted
+    Ar.set(Dr);
+    Ai.set(Di);
+    for (let i = 0; i < n * n; i += n + 1) { Ar[i] -= re + 1e-10 * im; Ai[i] -= im; }
+    invertComplexMatrix(n, Ar, Ai, Tr, Ti);
+    const vr = new Float64Array(n), vi = new Float64Array(n);
+    let norm2 = 0.0;
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        vr[i] += Tr[i * n + j] * Tr[j * n + 3] - Ti[i * n + j] * Ti[j * n + 3];
+        vi[i] += Tr[i * n + j] * Ti[j * n + 3] + Ti[i * n + j] * Tr[j * n + 3];
+      }
+      norm2 += vr[i] * vr[i] + vi[i] * vi[i];
+    }
+    const weight = (vr[2] * vr[2] + vi[2] * vi[2] + vr[3] * vr[3] + vi[3] * vi[3]) / norm2;
+    if (weight <= best) continue;
+    best = weight;
+    const xr = xzpf * (vr[2] + vr[3]), xi = xzpf * (vi[2] + vi[3]);
+    const yr = yzpf * (vr[4] + vr[5]), yi = yzpf * (vi[4] + vi[5]);
+    angle = 0.5 * Math.atan2(2.0 * (xr * yr + xi * yi), xr * xr + xi * xi - yr * yr - yi * yi);
+  }
+  return angle;
+}
+
+/**
  * Builds the complete MultiTrap drift matrix A, noise weights, dimensions, and cavity state.
  */
 export function buildCavitySystem(rawParams = {}) {
@@ -426,7 +466,7 @@ export function buildCavitySystem(rawParams = {}) {
   const dims = [];
   let A0 = 0.0, P0 = 0.0, nCav = 0.0;
   let DeltaEff = Delta;
-  let sysStaticUnstable = false;
+  const pushedOut = new Set();   // axes along which the static cavity field pushes a particle out of its trap
   const lambda = p.wavelength_nm * NM;
   const kTw = (2.0 * PI) / lambda;
   const omegaTw = C * kTw;
@@ -569,7 +609,6 @@ export function buildCavitySystem(rawParams = {}) {
     nCav = alphaR * alphaR + alphaI * alphaI;
     DeltaEff = DeltaEffLocal;
 
-    let staticUnstable = false;
     for (const tr of traps) {
       const sinTh = Math.sin(tr.thetaTw);
       const cosTh = Math.cos(tr.thetaTw);
@@ -604,12 +643,13 @@ export function buildCavitySystem(rawParams = {}) {
       const xStaticUnstable = !(rx > 0.0);
       const yStaticUnstable = !(ry > 0.0);
       const zStaticUnstable = !(rz > 0.0);
-      if (xStaticUnstable || yStaticUnstable || zStaticUnstable) {
-        staticUnstable = true;
-      }
-      const Ox = tr.Ox0 * Math.sqrt(Math.max(1e-12, rx));
-      const Oy = tr.Oy0 * Math.sqrt(Math.max(1e-12, ry));
-      const Oz = tr.Oz0 * Math.sqrt(Math.max(1e-12, rz));
+      if (xStaticUnstable) pushedOut.add('x');
+      if (yStaticUnstable) pushedOut.add('y');
+      if (zStaticUnstable) pushedOut.add('z');
+      // (NaN without a restoring force, like every coupling of that motion)
+      const Ox = tr.Ox0 * Math.sqrt(rx);
+      const Oy = tr.Oy0 * Math.sqrt(ry);
+      const Oz = tr.Oz0 * Math.sqrt(rz);
 
       const xzpf = Math.sqrt(HBAR / (2.0 * tr.m * Ox));
       const yzpf = Math.sqrt(HBAR / (2.0 * tr.m * Oy));
@@ -678,10 +718,11 @@ export function buildCavitySystem(rawParams = {}) {
         });
       }
     }
-    sysStaticUnstable = staticUnstable;
   }
+  // An axis counts whether or not its motion is modelled: the particle is lost along it either way
+  const staticUnstableAxes = ['x', 'y', 'z'].filter(axis => pushedOut.has(axis));
 
-  // Assemble (2N+2) x (2N+2) complex drift matrix A matching LinearAmplifierMixin
+  // Assemble (2Nd+2) x (2Nd+2) complex drift matrix A matching LinearAmplifierMixin
   const Dr = new Float64Array(numOps * numOps);
   const Di = new Float64Array(numOps * numOps);
   const gam = new Float64Array(numOps);
@@ -744,18 +785,20 @@ export function buildCavitySystem(rawParams = {}) {
     }
   }
 
-  // Exact drift-matrix eigenvalues and linear stability metrics
-  const eigs = complexEigenvalues(numOps, Dr, Di);
+  // Exact drift-matrix eigenvalues and linear stability metrics (none if a modelled motion has no restoring force)
+  const eigs = staticUnstableAxes.some(axis => axisNames.includes(axis)) ? [] : complexEigenvalues(numOps, Dr, Di);
   let maxAbsA = 0.0;
   for (let i = 0; i < numOps * numOps; i++) {
     const m = Math.hypot(Dr[i], Di[i]);
     if (m > maxAbsA) maxAbsA = m;
   }
   const stabTol = 1e-8 * maxAbsA;
-  const maxGrowthRate = eigs[0].re;
-  const isStable = !sysStaticUnstable && maxGrowthRate <= stabTol;
+  // a particle that is pushed out of its trap does not oscillate: the linearised model gives no rate for it
+  const maxGrowthRate = staticUnstableAxes.length ? NaN : eigs[0].re;
+  const isStable = maxGrowthRate <= stabTol;
 
-  // Estimate Pontin 2023 normal-mode rotation angle Θ_mode for particle 1 (x1-y1 coupling)
+  // Rotation Θ of the x-like normal mode of particle 1 away from the tweezer's x axis (Pontin 2023), from the drift
+  // matrix, and the rotations that each of the two x1-y1 couplings alone would cause:
   // From H/ħ = Ω_x b_x† b_x + Ω_y b_y† b_y - g_tot (b_x + b_x†)(b_y + b_y†):
   // Eliminating the cavity at Ω̄ = (Ω_x + Ω_y)/2 gives effective dynamical coupling
   // g_dyn = Re[-i (-G_x* G_y / (κ/2 - i(Ω̄ + Δ_eff)) + G_x G_y* / (κ/2 - i(Ω̄ - Δ_eff)))]
@@ -764,7 +807,7 @@ export function buildCavitySystem(rawParams = {}) {
   let modeAngleDeg = 0.0;
   let dynAngleDeg = 0.0;
   let csAngleDeg = 0.0;
-  if (dims.length >= 2 && dims[0].axis === 'x' && dims[1].axis === 'y' && dims[0].trapIndex === dims[1].trapIndex) {
+  if (axesPerTrap >= 2 && eigs.length) {
     const dx = dims[0], dy = dims[1];
     const dOmega = dx.Omega - dy.Omega;
     const wBar = 0.5 * (dx.Omega + dy.Omega);
@@ -776,12 +819,11 @@ export function buildCavitySystem(rawParams = {}) {
     const denM = halfK * halfK + dm * dm;
     const denP = halfK * halfK + dp * dp;
     const gDyn = ar * (dm / denM - dp / denP) - ai * halfK * (1.0 / denM + 1.0 / denP);
-    const gCs = dx.gxy;
-    if (Math.abs(dOmega) > 1.0) {
-      dynAngleDeg = 0.5 * Math.atan2(-2.0 * gDyn, dOmega) / DEG;
-      csAngleDeg = 0.5 * Math.atan2(-2.0 * gCs, dOmega) / DEG;
-      modeAngleDeg = 0.5 * Math.atan2(-2.0 * (gDyn + gCs), dOmega) / DEG;
-    }
+    // for two modes with a coupling g, tan 2Θ = -2g/(Ω_x - Ω_y): at most 45° for the x-like one, 0 without coupling
+    const rotation = (g) => 0.5 * Math.atan2(-2.0 * g * (dOmega < 0.0 ? -1.0 : 1.0), Math.abs(dOmega)) / DEG;
+    dynAngleDeg = rotation(gDyn);
+    csAngleDeg = rotation(dx.gxy);
+    modeAngleDeg = xLikeModeAngle(numOps, Dr, Di, eigs, dx.Omega, dy.Omega) / DEG;
   }
 
   return {
@@ -805,7 +847,7 @@ export function buildCavitySystem(rawParams = {}) {
     stabTol,
     maxGrowthRate,
     isStable,
-    staticUnstable: sysStaticUnstable,
+    staticUnstableAxes,
     modeAngleDeg,
     dynAngleDeg,
     csAngleDeg,
@@ -818,7 +860,7 @@ export function buildCavitySystem(rawParams = {}) {
  * A V + V Aᵀ + D = 0 (levisim.multiphysics.covariance.steady_state_covariance),
  * with A the drift matrix in quadratures (x = b + b†, p = -i(b - b†)) and
  * D = diag(γ_k (2n_k + 1) + 2Γ_rec,k) on both quadratures of each mode. Solved by
- * Smith's doubling after a Cayley transform, which converges for any stable A.
+ * the Bartels–Stewart method: a Schur form of A, then back-substitution.
  * --------------------------------------------------------------------------- */
 function realMatMul(n, A, B) {
   const C = new Float64Array(n * n);
@@ -1260,11 +1302,12 @@ export function steadyStateOccupations(sys) {
 /**
  * Computes live coherent-scattering cavity optical (S_hh, S_het) and motional
  * (S_x1x1, S_y1y1, ..., Re S_x1y1) spectra plus drift eigenvalues via exact LAM.
+ * The spectra are empty arrays with `telemetry_only`, or when the static cavity field pushes a particle out of its trap
+ * along a modelled axis.
  */
 export function computeCavitySpectraJS(rawParams = {}) {
   const sys = buildCavitySystem(rawParams);
   const p = sys.params;
-  const N = Math.max(32, Math.round(p.num_points));
   let fMin = p.f_min_kHz;
   let fMax = p.f_max_kHz;
   if (p.auto_freq && sys.dims.length > 0) {
@@ -1276,7 +1319,18 @@ export function computeCavitySpectraJS(rawParams = {}) {
     fMax = Math.ceil(hi + pad);
   }
 
-  const f_kHz = new Array(N);
+  // Positive-frequency mechanical eigenvalues, for the stability inset
+  const mechEigs = [];
+  for (const ev of sys.eigs) {
+    if (ev.im >= -1e-6 && Math.abs(ev.re) < 0.25 * sys.kappa) {
+      mechEigs.push({ re: ev.re, im: ev.im / KHZ });
+    }
+  }
+
+  // Each mode that oscillates gives a line at |Im λ|, which falls to half its height |Re λ| away from there
+  const lines = mechEigs.map(e => [e.im, Math.abs(e.re) / KHZ]).filter(([f0, width]) => width < f0);
+  const f_kHz = p.telemetry_only || !sys.eigs.length ? [] : resonanceGrid(fMin, fMax, p.num_points, lines);
+  const N = f_kHz.length;
   const S_hh = new Array(N);
   const S_het = new Array(N);
   const S_x1y1_re = new Array(N);
@@ -1294,9 +1348,7 @@ export function computeCavitySpectraJS(rawParams = {}) {
   const sk = Math.sqrt(sys.kappa);
 
   for (let idx = 0; idx < N; idx++) {
-    const fk = fMin + ((fMax - fMin) * idx) / (N - 1);
-    const w = fk * KHZ;
-    f_kHz[idx] = fk;
+    const w = f_kHz[idx] * KHZ;
 
     // (-iωI - A)
     for (let r = 0; r < n; r++) {
@@ -1369,14 +1421,7 @@ export function computeCavitySpectraJS(rawParams = {}) {
     }
   }
 
-  // Filter positive-frequency mechanical eigenvalues for stability inset & display
-  const mechEigs = [];
-  for (const ev of sys.eigs) {
-    if (ev.im >= -1e-6 && Math.abs(ev.re) < 0.25 * sys.kappa) {
-      mechEigs.push({ re: ev.re, im: ev.im / KHZ });
-    }
-  }
-
+  const y1 = sys.dims.find(d => d.label === 'y1');
   const dimSummary = sys.dims.map(d => ({
     label: d.label,
     omega_kHz: d.staticUnstable ? 0.0 : d.Omega / KHZ,
@@ -1396,13 +1441,14 @@ export function computeCavitySpectraJS(rawParams = {}) {
     mech_eigenvalues: mechEigs,
     telemetry: {
       is_stable: sys.isStable,
-      static_unstable: sys.staticUnstable,
+      static_unstable: sys.staticUnstableAxes.length > 0,
+      static_unstable_axes: sys.staticUnstableAxes,
       max_growth_rate: sys.maxGrowthRate,
       kappa_kHz: sys.kappa / KHZ,
       delta_kHz: sys.Delta / KHZ,
       n_cav: sys.nCav,
       gx1_kHz: sys.dims[0] ? sys.dims[0].g / KHZ : 0.0,
-      gy1_kHz: sys.dims[1] ? sys.dims[1].g / KHZ : 0.0,
+      gy1_kHz: y1 ? y1.g / KHZ : 0.0,
       gxy1_kHz: sys.dims[0] ? sys.dims[0].gxy / KHZ : 0.0,
       mode_angle_deg: sys.modeAngleDeg,
       dyn_angle_deg: sys.dynAngleDeg,
