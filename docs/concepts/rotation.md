@@ -61,7 +61,7 @@ two-sided torque noise (Rudolph et al., Phys. Rev. A **103**, 043514 (2021), Eq.
 
 $$
 \mathbf S_\tau = \frac{\hbar k^3}{12\pi\varepsilon_0}\,\mathrm{Re}(\mathbf M\mathbf M^\dagger),
-\qquad M_{il} = \varepsilon_{ijk}\alpha_{jl}E_k + \varepsilon_{ijl}p_j,
+\qquad M_{il} = \varepsilon_{ijk}\alpha_{lj}E_k + \varepsilon_{ijl}p_j,
 $$
 
 which vanishes for an isotropic sphere and reduces in the principal frame to

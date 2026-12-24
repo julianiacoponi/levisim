@@ -422,7 +422,8 @@ class RigidBodySimulation(StochasticSimulation):
             )
             if self.finite_size_torque:
                 k_fs = k_fs + a * k_per_α
-                da = 2 * np.real(_cross(np.conj(np.real(α_body) @ u), u))  # change of a with a rotation about each body axis
+                # change of a = u*·α_body·u with a rotation about each body axis, from the Hermitian part of α_body
+                da = np.real(_cross(np.conj(v + np.conj(α_body).T @ u), u))
                 τ_b = τ_b - 0.5 * factor * np.trace(k_per_α @ S_fs) * da
         if self.other_elements:
             orientation = q / np.sqrt(q @ q)

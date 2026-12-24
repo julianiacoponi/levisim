@@ -33,9 +33,9 @@ circular light, rotating in the plane of the field, τ = k³ E0² (α_1 - α_2)�
 amplitude, α_1, α_2 its in-plane polarisabilities), whatever its angle.
 
 Recoil torque noise. The induced dipole interferes with the vacuum field; the torque that is linear
-in the vacuum field δE is τ_i = M_il δE_l with ::
+in the vacuum field δE is τ_i = ½ Re(M_il* δE_l) with ::
 
-    M_il = ε_ijk (α_jl E_k) + ε_ijl p_j,     p = α E
+    M_il = ε_ijk α_lj E_k + ε_ijl p_j,     p = α E
 
 and the two-sided torque noise is ::
 
@@ -243,7 +243,7 @@ def recoil_torque_noise(α_lab, E, k):
     the module docstring) ::
 
         S_τ = ħ k³/(12π ε0) · Re(M M†) + (ħ/2) · Re(X Q X†)
-        scattered:  M_il = ε_ijk α_jl E_k + ε_ijl p_j,   p = α E
+        scattered:  M_il = ε_ijk α_lj E_k + ε_ijl p_j,   p = α E
         absorbed:   X_ij = ε_ijk E_k*,   Q = (α - α†)/2i - k³/(6π ε0) α α†
 
     The full complex α_lab is used for the scattering amplitudes, matching `Tweezer.noise`. α_lab has to
@@ -255,7 +255,7 @@ def recoil_torque_noise(α_lab, E, k):
     E = np.asarray(E, dtype=complex)
     p = α @ E
     ε = -GENERATORS  # ε[i, j, k] = ε_ijk
-    M = np.einsum('ijk,jl,k->il', ε, α, E) + np.einsum('ijl,j->il', ε, p)
+    M = np.einsum('ijk,lj,k->il', ε, α, E) + np.einsum('ijl,j->il', ε, p)
     S = ħ * k**3 / (12 * π * ε0) * np.real(M @ np.conj(M).T)
     Q, axes = np.linalg.eigh((α - np.conj(α).T) / 2j - k**3 / (6 * π * ε0) * (α @ np.conj(α).T))
     Q = np.where(Q > 1e-12 * np.max(np.abs(α)), Q, 0.0)  # a lossless particle leaves round-off
@@ -338,7 +338,7 @@ def finite_size_torque(stiffness, second_moment, α_lab=None, polarisation=None)
     """
     Lab-frame torque τ_j = -∂U/∂θ_j of `finite_size_potential` for small lab rotations θ ::
 
-        τ_j = -½·Tr(k ∂_j S) - ½·Tr(k S)·∂_j a/a,   S = ⟨r rᵀ⟩,   a = ê*·Re(α_lab)·ê
+        τ_j = -½·Tr(k ∂_j S) - ½·Tr(k S)·∂_j a/a,   S = ⟨r rᵀ⟩,   a = Re(ê*·α_lab·ê)
 
     The second term belongs to a light field with the polarisation ê. Its stiffness k is proportional
     to the polarisability a along ê, which turns with the particle; for a Gaussian focus the term
@@ -386,8 +386,8 @@ def _rotation_derivatives(T):
 
 
 def _relative_polarisability_derivatives(α_lab, polarisation):
-    """The two derivatives of `_rotation_derivatives` for a = ê*·Re(α_lab)·ê, divided by a (0 for a = 0)"""
+    """The two derivatives of `_rotation_derivatives` for a = Re(ê*·α_lab·ê), divided by a (0 for a = 0)"""
     e = np.asarray(polarisation, dtype=complex)
-    α = np.real(α_lab)
+    α = (α_lab + np.conj(α_lab).T) / 2
     a, da, dda = (np.real(np.einsum('a,...ab,b->...', np.conj(e), T, e)) for T in (α, *_rotation_derivatives(α)))
     return (da / a, dda / a) if a else (np.zeros(3), np.zeros((3, 3)))

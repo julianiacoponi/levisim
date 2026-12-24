@@ -176,7 +176,7 @@ def _drift(t, X, P, A, e, T, Q, out):
             for j in range(3):
                 τ_b[i] += factor * av * R[j, i] * τ_fs[j]
                 kS += T[3, i, j] * S_lab[j, i]
-                αu[i] += A[i, j].real * np.conj(u[j])
+                αu[i] += (np.conj(A[i, j]) + A[j, i]) / 2 * np.conj(u[j])
         τ_b[0] -= factor * kS * (αu[1]*u[2] - αu[2]*u[1]).real
         τ_b[1] -= factor * kS * (αu[2]*u[0] - αu[0]*u[2]).real
         τ_b[2] -= factor * kS * (αu[0]*u[1] - αu[1]*u[0]).real

@@ -22,6 +22,7 @@ from levisim.physics import (
     Ellipsoid,
     Gas,
     HarmonicPotential,
+    Material,
     Spheroid,
     Trap,
     Tweezer,
@@ -127,7 +128,7 @@ def test_torque_stiffness_is_the_derivative_of_the_torque(ψ):
 
 
 def test_spin_torque_on_a_sphere_is_the_absorbed_power_over_ω():
-    from levisim.physics import Material, Sphere
+    from levisim.physics import Sphere
     lossless = Bead()
     absorbing = Sphere(r=60*nm, material=Material('lossy glass', 2200.0, permittivity=2.1 + 0.02j))
     for ψ in (π/4, 0.2, -0.3):
@@ -208,17 +209,22 @@ def test_torque_noise_of_an_absorbing_sphere_is_the_shot_noise_of_its_photons():
         assert S[2, 2] == pytest.approx(5.65e-56, rel=2e-3, abs=0)
 
 
-def test_torque_noise_of_an_absorbing_ellipsoid_against_the_scattering_matrix():
+@pytest.mark.parametrize('gyrotropic', [False, True])
+def test_torque_noise_of_an_absorbing_ellipsoid_against_the_scattering_matrix(gyrotropic):
     """
     The electric dipole wave with polarisation amplitudes a (a†a photons per second) leaves as S a + N b, S = 1 + 2iβα,
     β = k³/6πε0, with vacuum b from the losses, N N† = 1 - S S†; the torque is the angular momentum a† L a that comes in
     minus the one that goes out, (L_i)_jk = -iħ ε_ijk
     """
-    from levisim.physics import Material
     particle = Ellipsoid(14*nm, 9*nm, 6*nm, material=Material('lossy glass', 2200.0, permittivity=2.1 + 1e-6j),
                          orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
     tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0.35, 0.6))
     α, E, β = tweezer.lab_effective_polarisability(particle), tweezer.field_vector((0, 0, 0)), tweezer.k**3 / (6 * π * ε0)
+    if gyrotropic:  # a magnetised particle: an antisymmetric part, with loss, of the polarisability before its radiation reaction
+        bare = np.linalg.inv(np.linalg.inv(α) + 1j * β * np.eye(3))
+        weakest_loss = np.linalg.eigvalsh((bare - np.conj(bare).T) / 2j).min()
+        bare = bare + (0.8 * weakest_loss + 0.05j * np.linalg.norm(bare)) * np.cross(np.eye(3), (0.3, -0.5, 0.8))
+        α = np.linalg.inv(np.linalg.inv(bare) - 1j * β * np.eye(3))
     S, a, L = np.eye(3) + 2j * β * α, E / np.sqrt(8 * ħ * β), 1j * ħ * GENERATORS
     vacuum = [L[i] - np.conj(S).T @ L[i] @ S for i in range(3)]
     losses = np.eye(3) - S @ np.conj(S).T
@@ -229,7 +235,7 @@ def test_torque_noise_of_an_absorbing_ellipsoid_against_the_scattering_matrix():
             absorbed[i, j] = np.real(np.conj(S @ a) @ L[i] @ losses @ L[j] @ S @ a)
     assert 0.2 < absorbed.max() / scattered.max() < 5  # the test sees both
     # recoil_torque_noise keeps the leading order in β‖α‖ = 5e-5
-    np.testing.assert_allclose(tweezer.recoil_torque_noise(particle), scattered + absorbed, atol=2e-4 * (scattered + absorbed).max())
+    np.testing.assert_allclose(recoil_torque_noise(α, E, tweezer.k), scattered + absorbed, atol=2e-4 * (scattered + absorbed).max())
 
 
 def test_libration_recoil_heating_rate():
@@ -259,7 +265,6 @@ def prolate_spheroid_in_linear_light(a, b, ρ, ε, E0, k):
 @pytest.mark.parametrize('ζ', [0, 30 * degrees, 135 * degrees])
 def test_librations_for_any_direction_of_the_polarisation(ζ):
     """Turning the light and the particle together about the beam changes nothing but the axes of the librations"""
-    from levisim.physics import Material
     a, b, ρ, ε = 90*nm, 55*nm, 2100.0, 2.3
     polarisation = np.array([-np.sin(ζ), np.cos(ζ), 0])
     particle = Spheroid(a=a, b=b, material=Material('glass', ρ, permittivity=ε), orientation=body_axis_to_quaternion(polarisation))
@@ -801,7 +806,7 @@ def test_finite_size_torque_against_finite_differences_and_kamba_eq3():
 
 
 def energy_of_the_whole_particle(tweezer, α_body, semi_axes, R):
-    """-¼ ∫ E*·Re(α)·E dV/V over an ellipsoid with the axes R in the beam (generalised Rayleigh–Gans), by Gauss quadrature"""
+    """-¼ ∫ Re(E*·α·E) dV/V over an ellipsoid with the axes R in the beam (generalised Rayleigh–Gans), by Gauss quadrature"""
     x, weights = np.polynomial.legendre.leggauss(8)
     ρ, cosθ, φ = np.meshgrid((x + 1) / 2, x, 2 * π * np.arange(12) / 12, indexing='ij')
     sinθ = np.sqrt(1 - cosθ**2)
@@ -811,17 +816,20 @@ def energy_of_the_whole_particle(tweezer, α_body, semi_axes, R):
     wz2 = 1 + (Z / tweezer.zR)**2
     intensity = np.exp(-2 * (X**2 / tweezer.wx0**2 + Y**2 / tweezer.wy0**2) / wz2) / wz2
     e = tweezer.polarisation
-    a = np.real(np.conj(e) @ (R @ np.real(α_body) @ R.T) @ e)
+    a = np.real(np.conj(e) @ (R @ α_body @ R.T) @ e)
     return -0.25 * tweezer.E0**2 * a * np.sum(w * intensity) / np.sum(w)
 
 
-@pytest.mark.parametrize('ψ, ζ', [(0.3, 0.0), (0.4, 0.5)])
-def test_finite_size_torque_is_the_derivative_of_the_energy_of_the_whole_particle(ψ, ζ):
+GYROTROPIC = np.array([[2.1, 0.1j, 0], [-0.1j, 2.1, 0], [0, 0, 2.1]])  # permittivity of a particle magnetised along z
+
+
+@pytest.mark.parametrize('ψ, ζ, permittivity', [(0.3, 0.0, 2.1), (0.4, 0.5, GYROTROPIC)])
+def test_finite_size_torque_is_the_derivative_of_the_energy_of_the_whole_particle(ψ, ζ, permittivity):
     # small against the waist, so that the quadratic expansion of the intensity is good to 6e-4
     semi_axes = np.array([6*nm, 10*nm, 15*nm])
     tweezer = Tweezer(wx0=0.7*μm, wy0=0.9*μm, polarisation=Tweezer.elliptical_polarisation(ψ, ζ))
     q = axis_angle_quaternion((1, 2, -1), 0.8)
-    particle = Ellipsoid(*semi_axes, orientation=q)
+    particle = Ellipsoid(*semi_axes, orientation=q, material=Material('glass', 2200.0, permittivity=permittivity))
     α_body = particle.body_effective_polarisability_tensor(tweezer.k)
     trap, point = Trap(fields=[tweezer], particle=particle), Trap(fields=[tweezer], particle=particle, finite_size_torque=False)
 
@@ -829,7 +837,7 @@ def test_finite_size_torque_is_the_derivative_of_the_energy_of_the_whole_particl
         """what the extent of the particle changes, after a rotation θ1 and then θ2"""
         R = quaternion_to_rotation_matrix(quaternion_multiply(
             quaternion_from_rotation_vector(θ2), quaternion_multiply(quaternion_from_rotation_vector(θ1), q)))
-        a = np.real(np.conj(tweezer.polarisation) @ (R @ np.real(α_body) @ R.T) @ tweezer.polarisation)
+        a = np.real(np.conj(tweezer.polarisation) @ (R @ α_body @ R.T) @ tweezer.polarisation)
         return energy_of_the_whole_particle(tweezer, α_body, semi_axes, R) + 0.25 * tweezer.E0**2 * a
 
     h, axes = 2e-3, np.eye(3)
@@ -859,10 +867,8 @@ def test_libration_frequencies_with_the_finite_size_of_the_particle():
 def test_rigid_body_has_the_torque_of_the_trap_at_every_orientation(beams):
     from levisim.simulation.backends import numba_available
     fields = [Tweezer(polarisation=Tweezer.elliptical_polarisation(0.4, 0.5)), Tweezer(wx0=1.1*μm, wy0=0.8*μm)][:beams]
-    shape = Spheroid if beams == 1 else Ellipsoid
-    semi_axes = (150*nm, 60*nm) if beams == 1 else (60*nm, 90*nm, 150*nm)
-    start = shape(*semi_axes, orientation=axis_angle_quaternion((1, 2, -1), 0.8))
-    turned = shape(*semi_axes, orientation=axis_angle_quaternion((-1, 1, 2), 2.1))
+    start, turned = (Ellipsoid(60*nm, 90*nm, 150*nm, orientation=q, material=Material('magnetised glass', 2200.0, permittivity=GYROTROPIC))
+                     for q in (axis_angle_quaternion((1, 2, -1), 0.8), axis_angle_quaternion((-1, 1, 2), 2.1)))
     common = {'trap': Trap(fields=fields, particle=start), 'gas_damping': False, 'Δt': 2e-9, 'num_samples': 200}
     sim = RigidBodySimulation(backend='numpy', **common)
     X = sim.X0.copy()
