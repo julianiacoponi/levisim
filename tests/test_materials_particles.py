@@ -52,6 +52,27 @@ def test_complex_permittivity_is_absorbing_with_positive_imaginary_index():
     assert n.real > 0 and n.imag > 0
 
 
+@pytest.mark.parametrize('ε', [
+    (0.17154 - 7.1058j)**2,  # gold at 1064 nm from a table of n - iκ
+    np.diag([2.4, 2.4, 2.7 - 1e-3j]),
+    np.array([[2.0, 0.3j, 0.0], [0.3j, 2.0, 0.0], [0.0, 0.0, 2.0]]),  # principal values 2 ± 0.3i
+], ids=['scalar', 'principal axis', 'off-diagonal'])
+@pytest.mark.parametrize('form', [lambda ε: ε, lambda ε: lambda λ: ε, lambda ε: {1064*nm: ε}], ids=['constant', 'model', 'table'])
+def test_a_permittivity_that_amplifies_light_is_refused(ε, form):
+    with pytest.raises(ValueError, match='amplifies light.*give the complex conjugate'):
+        Material('gain', ρ=2000.0, permittivity=form(ε)).εr(1064*nm)
+
+
+@pytest.mark.parametrize('ε', [
+    (0.17154 + 7.1058j)**2,
+    complex(1.98, -1e-17),  # rounding
+    np.diag([2.4, 2.4, 2.7 + 1e-3j]),
+    np.array([[2.0, 0.3j, 0.0], [-0.3j, 2.0, 0.0], [0.0, 0.0, 2.0]]),  # gyrotropic: Hermitian, so lossless
+], ids=['absorbing', 'rounding', 'dichroic', 'gyrotropic'])
+def test_a_passive_permittivity_is_kept_as_given(ε):
+    np.testing.assert_array_equal(Material('passive', ρ=2000.0, permittivity=ε).εr(), ε)
+
+
 def test_tensor_permittivity_is_anisotropic_and_gives_principal_indices():
     ε = np.diag([1.5**2, 1.5**2, 1.6**2])
     material = Material('uniaxial', 2500.0, permittivity=ε)

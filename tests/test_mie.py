@@ -131,6 +131,12 @@ def test_absorbing_sphere_conventions():
         assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2 * (k * r)**2, abs=0)
 
 
+def test_gain_is_refused():
+    for calculate in (mie_cross_sections, mie_dipole_polarisability):
+        with pytest.raises(ValueError, match='amplifies light'):
+            calculate(40*nm, (0.17154 - 7.1058j)**2, 1064*nm)
+
+
 def test_anisotropic_material_is_refused():
     with pytest.raises(ValueError, match='isotropic'):
         mie_cross_sections(100*nm, M.VATERITE.εr(λ), λ)

@@ -10,10 +10,12 @@ free-molecular gas friction/diffusion tensors. {class}`~levisim.physics.bead.Bea
 
 `Material(name, ρ, permittivity=..., χ_m=..., magnetisation=..., conductivity=...)` stores SI bulk
 properties: mass density $\rho$ [kg/m³], relative permittivity $\varepsilon_r$ (scalar, complex
-$\varepsilon' + i\varepsilon''$ with $\varepsilon'' > 0$, body-frame $3\times 3$ tensor, callable
-$\varepsilon_r(\lambda)$, `'Malitson'`, or `RefractiveIndexTable`), magnetic volume susceptibility
+$\varepsilon' + i\varepsilon''$ with $\varepsilon'' > 0$ for an absorber, body-frame $3\times 3$ tensor,
+callable $\varepsilon_r(\lambda)$, `'Malitson'`, or `RefractiveIndexTable`), magnetic volume susceptibility
 $\chi_m$ (scalar or tensor), remanent magnetisation $M_r$ [A/m], and electrical conductivity
-$\sigma$ [S/m]. Materials are immutable; derive variants with `material.replace(...)`.
+$\sigma$ [S/m]. Materials are immutable; derive variants with `material.replace(...)`. A permittivity
+that amplifies light, $\varepsilon'' < 0$ in levisim's $e^{-i\omega t}$ convention, is refused: values
+from a source that writes $n - i\kappa$ enter as their complex conjugate.
 
 ```python
 from levisim.physics.materials import FUSED_SILICA, GOLD, VATERITE, ndfeb_grade

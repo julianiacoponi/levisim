@@ -30,6 +30,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from levisim.core.constants import ε0, π
+from levisim.physics.material import _as_permittivity_value
 
 __all__ = [
     'MieComparison',
@@ -62,10 +63,10 @@ def mie_available():
 
 
 def _refractive_index(εr):
-    """√εr with Im n ≥ 0 (levisim's e^{-iωt}) for a scalar εr; anisotropic materials are refused"""
+    """√εr with Im n ≥ 0 (levisim's e^{-iωt}) for a scalar εr; anisotropic and gain materials are refused"""
     if np.ndim(εr) != 0:
         raise ValueError('Mie theory is for isotropic spheres; this material has a tensor permittivity')
-    n = np.sqrt(complex(εr))
+    n = np.sqrt(complex(_as_permittivity_value(εr)))
     return n if n.imag >= 0 else -n
 
 
