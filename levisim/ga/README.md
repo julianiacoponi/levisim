@@ -386,7 +386,9 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - **Lost particles.** `array_modes.output_spectrum` and `homodyne_spectrum` are closed forms for
   the light leaving the cavity: the motions enter through Z = Σ g_j(b_j + b_j†), which is divided
   by the secular function at λ = −iω. They equal levisim's spectra (tested with and without
-  particles removed), and the page uses the same formulas to solve an array from which particles
+  particles removed) for the occupancies `bath_occupancies(mtrap)`, which hold the photon recoil
+  beside the thermal phonons (at 10⁻⁸ mbar it heats a default bead four to seven times as much as
+  the gas does). The page uses the same formulas to solve an array from which particles
   have been lost with the others' frequencies unchanged.
 - **Does the tweezer hold?** `tweezer_focus.trap_depth` is (α/4)⟨E E*⟩ at the focus (tested equal
   to the work against levisim's gradient force) and `axial_force_ratio` is the local ratio of

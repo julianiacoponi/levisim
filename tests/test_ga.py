@@ -635,6 +635,32 @@ def test_libration_torque_with_recoil():
     assert np.allclose(libration.torque(response, field, k=kλ), optical_torque(α_lab, circular, k=kλ), rtol=1e-12, atol=1e-40)
 
 
+@pytest.mark.parametrize('num_traps, P, toy_params', [
+    (1, 1e-6, None), (2, 1e-8, None),
+    (2, 1e-6, dict(Ω_model='equal spacing', Ω_mid=140 * kHz, Ω_span=20 * kHz, toy_gx=-20 * kHz, toy_gy=-20 * kHz, Γ_heating_dict={'x1': 1e6, 'y2': 3e5})),
+])
+def test_output_spectra_with_every_heating_of_the_motions(num_traps, P, toy_params):
+    """At 10⁻⁸ mbar the recoil of the scattered photons heats a default bead four to seven times as much as the gas does"""
+    from levisim.core.units import mbar
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    from levisim.physics.bead import Bead
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    ω = np.concatenate([-np.linspace(170, 110, 601), np.linspace(110, 170, 601)]) * kHz
+    system = dict(toy_params=toy_params) if toy_params else dict(beads=[Bead(Φ=0.5 * np.pi)] * num_traps)
+    mtrap = MultiTrap(num_traps=num_traps, Cartesian_axes_per_trap=2, gas_kwargs=dict(DEFAULT_gas_kwargs, P=P * mbar), cavity_kwargs=DEFAULT_cavity_kwargs, ω_range=ω, **system)
+    array, occupancy = array_modes.from_multitrap(mtrap), array_modes.bath_occupancies(mtrap)
+    np.testing.assert_allclose(array_modes.output_spectrum(*array, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-9)
+    np.testing.assert_allclose(array_modes.homodyne_spectrum(*array, occupancy, ω, mtrap.cavity.θhom), np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-9)
+
+    thermal = 1 / np.expm1(hbar * array[0] / (k_B * DEFAULT_gas_kwargs['T']))
+    undamped = [toy_params['Γ_heating_dict'].get(label, 0.0) if toy_params else mtrap.recoil_heating_rate_dict[label] for label in mtrap.dimensions]
+    np.testing.assert_allclose(occupancy, thermal + undamped / array[1], rtol=1e-12)
+    if P == 1e-8:
+        np.testing.assert_allclose(occupancy[:2] / thermal[:2], [8.45, 4.73], rtol=2e-3)
+
+
 def test_output_spectra_exact_bose_einstein_at_cryo():
     """BUG-10 regression: output_spectrum and homodyne_spectrum match MultiTrap(LAM) at T = 10 mK."""
     from levisim.multiphysics.enums import QuantumLinearTheoryMethod

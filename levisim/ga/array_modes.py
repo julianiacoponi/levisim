@@ -42,7 +42,7 @@ from scipy.optimize import linear_sum_assignment
 __all__ = [
     'configuration_space', 'coordinate_planes', 'motion', 'displacements', 'coupling_vector', 'oscillator_map', 'cavity_response', 'dynamical_map',
     'secular', 'interlacing_guesses', 'mode_eigenvalues', 'mode_shape', 'brightness', 'static_modes',
-    'output_rows', 'output_spectrum', 'homodyne_spectrum', 'from_multitrap',
+    'output_rows', 'output_spectrum', 'homodyne_spectrum', 'from_multitrap', 'bath_occupancies',
 ]
 
 _NAMES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -411,7 +411,7 @@ def output_rows(Ω, Γ, g, Δ, κ, ω):
 
 
 def _input_weights(occupancy):
-    """⟨in in†⟩ of each input: 1 and 0 for the optical vacuum, n + 1 and n for each thermal bath"""
+    """⟨in in†⟩ of each input: 1 and 0 for the optical vacuum, n + 1 and n for the bath of each motion"""
     occupancy = np.asarray(occupancy, dtype=float)
     return np.concatenate([[1.0, 0.0], np.column_stack([occupancy + 1, occupancy]).ravel()])
 
@@ -419,7 +419,12 @@ def _input_weights(occupancy):
 def output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω):
     """
     S_aout,aout(ω), two-sided, 1 for vacuum: levisim's `MultiTrap.heterodyne_spectrum` for motions
-    that couple only through the cavity, with `occupancy` the thermal occupancy of each motion
+    that couple only through the cavity. `occupancy` is the total occupancy of the bath of each motion,
+    photon recoil included: `bath_occupancies(mtrap)`. The thermal occupancy alone leaves the recoil
+    out, which in high vacuum is most of it.
+
+    This is the light of a cavity that it leaves through one mirror. A detected port that gets the
+    share η of κ (`Cavity.detected_port_efficiency`) sees η S + 1 - η.
     [1]
     """
     a_out, _ = output_rows(Ω, Γ, g, Δ, κ, ω)
@@ -429,7 +434,7 @@ def output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω):
 def homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ):
     """
     The spectrum of the quadrature e^{iθ} a_out + e^{-iθ} a_out†, 1 for vacuum: levisim's
-    `MultiTrap.homodyne_spectrum` at the homodyne angle θ
+    `MultiTrap.homodyne_spectrum` at the homodyne angle θ, with `occupancy` as in `output_spectrum`
     [1]
     """
     a_out, a_out_dagger = output_rows(Ω, Γ, g, Δ, κ, ω)
@@ -441,6 +446,7 @@ def from_multitrap(mtrap):
     (Ω, Γ, G, Δ_eff, κ) of a levisim `MultiTrap` whose motions couple only through the cavity
     (with Markovian mechanical baths): arrays over its dimensions (complex `d.G` when any coupling
     carries a phase, real float array otherwise), and the cavity's effective detuning and linewidth.
+    What heats the motions is not among them: see `bath_occupancies`.
     Raises `NotImplementedError` if `mtrap.brownian_bath` is True or `mtrap.mechanical_coupling_matrix`
     has non-negligible direct mechanical couplings g_jk.
     """
@@ -464,3 +470,14 @@ def from_multitrap(mtrap):
     g = np.real(G) if np.all(np.imag(G) == 0) else G
     Δ_eff = getattr(mtrap.cavity, 'Δ_eff', mtrap.cavity.Δ)
     return Ω, Γ, g, Δ_eff, mtrap.cavity.κ
+
+
+def bath_occupancies(mtrap):
+    """
+    The occupancy of the bath of each motion of a levisim `MultiTrap`, as `output_spectrum` and
+    `homodyne_spectrum` take it: the thermal phonons of the gas, and for every heating that brings no
+    damping (photon recoil, `Γ_heating_dict`) its rate over the damping rate Γ
+    [1]
+    """
+    factors = np.asarray(mtrap.quantum_factor_per_noise_operator, dtype=float)      # n + 1, n of the light, then of each motion
+    return factors[-2 * len(mtrap.dimensions):][1::2]
