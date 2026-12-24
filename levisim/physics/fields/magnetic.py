@@ -43,6 +43,7 @@ import warnings
 import numpy as np
 
 from levisim.core.constants import kB, μ0
+from levisim.core.utils import state_token
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.magnetic_sources import MagneticFieldSource
@@ -130,6 +131,15 @@ class MagneticTrap(ForceElement):
         """Step of the base class's central differences (not used: the stiffness is analytic) [m]"""
         return 1e-6 * self.source.length_scale
 
+    def missing_physics(self, particle):
+        """Any force at all, if the particle's material has no magnetic susceptibility"""
+        if np.any(particle.material.χ_m_tensor):
+            return ''
+        return (
+            f'MagneticTrap exerts no force on this particle, whose material {particle.material.name!r} has no magnetic'
+            ' susceptibility (χ_m = 0): give it one, e.g. material.replace(χ_m=-1e-5) for a typical diamagnet'
+        )
+
     # ----------------------------------------------------------------------------------------------
     # the particle's response
     # ----------------------------------------------------------------------------------------------
@@ -168,28 +178,20 @@ class MagneticTrap(ForceElement):
     def _response(self, particle, orientation=None):
         """
         V/μ0 and the lab-frame χ_eff, cached for the last particle when orientation is None
-        (recomputed if its material, orientation, volume, shape or this element's settings change),
-        since a simulation calls this every step
+        (recomputed if an attribute of the particle or a setting of this element changes), since
+        a simulation calls this every step
         """
         if orientation is not None:
             return (particle.V / μ0, self.susceptibility(particle, orientation))
         key = (
-            id(particle), id(particle.material), particle.orientation.tobytes(), particle.V,
-            getattr(particle, 'depolarisation_factors', None),
+            state_token(particle), particle.orientation.tobytes(),
             self.shape_correction, None if self.demagnetising_factors is None else self.demagnetising_factors.tobytes(),
         )
         cached = self.__dict__.get('_response_cache')
-        if cached is not None and cached[0] == key and cached[1] is particle:
-            return cached[2]
-        χ = self.susceptibility(particle)
-        if not np.any(χ):
-            warnings.warn(
-                f'MagneticTrap: the material {particle.material.name!r} has no magnetic susceptibility (χ_m = 0), so '
-                'the field exerts no force on the particle; give it one, e.g. material.replace(χ_m=-1e-5), unless '
-                'that is meant', LevisimWarning, stacklevel=user_stacklevel(),
-            )
-        value = (particle.V / μ0, χ)
-        self.__dict__['_response_cache'] = (key, particle, value)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        value = (particle.V / μ0, self.susceptibility(particle))
+        self.__dict__['_response_cache'] = (key, value)
         return value
 
     # ----------------------------------------------------------------------------------------------

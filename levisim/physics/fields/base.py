@@ -38,8 +38,8 @@ SIMULATION_GROUPS = ('field', 'damping', 'kick', 'recoil', 'gravity')
 
 
 def as_position(r):
-    """A position (x, y, z) as a float array of shape (3,) [m]"""
-    r = np.asarray(r, dtype=float)
+    """A position (x, y, z) as a new float array of shape (3,), independent of the caller's array [m]"""
+    r = np.array(r, dtype=float)
     if r.shape != (3,):
         raise ValueError(f'A position must have three components (x, y, z), not shape {r.shape}')
     return r
@@ -136,6 +136,14 @@ class ForceElement(StateVersioned):
 
         None by default: a static element sets no limit.
         """
+
+    def missing_physics(self, particle):
+        """
+        What the element leaves out for `particle`, with what to do about it, as the text of a
+        `LevisimWarning` that `Trap` gives when it is made; '' (the default) if nothing
+        [str]
+        """
+        return ''
 
     def torque(self, r, t, particle, orientation=None):
         """

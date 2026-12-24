@@ -8,6 +8,7 @@ import warnings
 
 import numpy as np
 import pytest
+from scipy.integrate import quad
 from scipy.signal import welch
 
 from levisim.core.constants import g as g_earth
@@ -30,6 +31,7 @@ from levisim.physics.fields import (
     real_solid_harmonic,
 )
 from levisim.physics.gas import Gas
+from levisim.physics.material import Material
 from levisim.physics.materials import (
     BISMUTH,
     DIAMOND,
@@ -42,7 +44,7 @@ from levisim.physics.materials import (
     VATERITE,
 )
 from levisim.physics.particle import axis_angle_quaternion
-from levisim.physics.shapes import Dumbbell, Spheroid
+from levisim.physics.shapes import Dumbbell, Ellipsoid, Spheroid
 from levisim.simulation import FreeSpaceSimulation
 from levisim.simulation.backends import resolve_backend
 from levisim.simulation.rigid_body import RigidBodySimulation
@@ -148,6 +150,34 @@ def test_current_loop_near_axis_series_is_continuous():
             np.testing.assert_allclose(loop.B(r)[0], exact[0], rtol=1e-9, atol=1e-11 * abs(exact[2]))
 
 
+def _dipole_derivatives(r, m):
+    """B, ∂B_i/∂r_j and ∂²B_i/∂r_j∂r_k of a point dipole m at the origin (closed form)"""
+    d = np.linalg.norm(r)
+    n, δ, mn = r / d, np.eye(3), m @ r / d
+    nn = np.outer(n, n)
+
+    def symmetric(a, T):
+        return np.einsum('i,jk->ijk', a, T) + np.einsum('j,ik->ijk', a, T) + np.einsum('k,ij->ijk', a, T)
+
+    c = μ0 / (4 * np.pi)
+    B = c / d**3 * (3 * mn * n - m)
+    J = 3 * c / d**4 * (np.outer(m, n) + np.outer(n, m) + mn * δ - 5 * mn * nn)
+    H = 3 * c / d**5 * (symmetric(m, δ - 5 * nn) - 5 * mn * symmetric(n, δ) + 35 * mn * np.einsum('i,jk->ijk', n, nn))
+    return B, J, H
+
+
+@pytest.mark.parametrize('source, moment, distance', [
+    (CurrentLoop(1e-4, 2.0, axis=(1, 2, 2)), 2.0 * np.pi * 1e-8 * np.array([1, 2, 2]) / 3, 0.1),
+    (CuboidMagnet((1e-3, 1e-3, 1e-3), magnetisation=(2e5, -3e5, 8e5)), 1e-9 * np.array([2e5, -3e5, 8e5]), 0.6),
+], ids=['1000 loop radii', '600 block sides'])
+def test_derivatives_far_from_a_source_are_those_of_its_dipole(source, moment, distance):
+    # the difference steps have to follow the distance here: over steps of the source's own size the
+    # second derivatives drown in the rounding error of the field
+    r = distance * np.array([0.36, -0.48, 0.8])
+    for value, exact in zip((source.B(r), source.gradB(r), source.hessB(r)), _dipole_derivatives(r, moment)):
+        np.testing.assert_allclose(value, exact, rtol=0, atol=1e-4 * np.abs(exact).max())
+
+
 def test_anti_helmholtz_pair_gradient_and_zero():
     a, I = 5e-3, 10.0
     pair = CoilPair(a, I, 4e-3)
@@ -230,6 +260,91 @@ def test_local_expansion_checks_maxwell():
     assert max(expansion.maxwell_residuals().values()) < 1e-14
     s = np.linspace(-1e-3, 1e-3, 5)
     np.testing.assert_allclose(expansion.B(s[:, None] * [1, 0, 0])[:, 0], 0.5 + 20 * s - 150 * s**2, rtol=1e-14)
+
+
+_POSE = dict(centre=(1e-3, 0.0, 2e-4), rotation=_rotation((1, 2, -1), 0.7))
+ASSIGNMENTS = {
+    CurrentLoop: (dict(radius=2e-3, current=10.0),
+                  dict(radius=3e-3, current=-4.0, centre=_POSE['centre'], axis=(3, 1, -2))),
+    CoilPair: (dict(radius=2e-3, current=10.0, separation=2e-3, axis=(0, 1, 2)),
+               dict(radius=3e-3, current=30.0, separation=1.2e-3, anti=False, centre=_POSE['centre'], axis=(3, 1, -2))),
+    LocalFieldExpansion: (dict(B0=(0.1, 0.2, 0.3), gradient=np.diag([100.0, 50.0, -150.0])),
+                          dict(B0=(0.3, -0.1, 0.0), gradient=np.diag([-40.0, 50.0, -10.0]),
+                               curvature=LocalFieldExpansion.axisymmetric(0, 0, 4e4, axis=(1, 2, 0)).curvature,
+                               centre=_POSE['centre'])),
+    MultipoleField: (dict(coefficients={(2, 0): 0.1, (3, 1): 0.02}, r0=1e-3),
+                     dict(coefficients={(2, -1): 0.3}, r0=2e-3, **_POSE)),
+    CuboidMagnet: (dict(dimensions=(1e-3, 2e-3, 1e-3), magnetisation=(0, 0, 1e6)),
+                   dict(dimensions=(2e-3, 1e-3, 1e-3), magnetisation=(4e5, 0, 1e6), **_POSE)),
+}
+
+
+@pytest.mark.parametrize('kind, name', [(kind, name) for kind, (_, changes) in ASSIGNMENTS.items() for name in changes],
+                         ids=lambda value: getattr(value, '__name__', value))
+def test_a_source_with_an_assigned_parameter_is_the_source_made_with_it(kind, name):
+    arguments, changes = ASSIGNMENTS[kind]
+    r = np.array([0.7e-3, -2.4e-3, 1.5e-3])
+    source, made = kind(**arguments), kind(**{**arguments, name: changes[name]})
+    assert np.abs(source.B(r) - made.B(r)).max() > 0.01 * np.abs(source.B(r)).max()
+    setattr(source, name, changes[name])
+    for quantity in ('B', 'gradB', 'hessB'):
+        np.testing.assert_array_equal(getattr(source, quantity)(r), getattr(made, quantity)(r))
+    assert repr(source) == repr(made)
+
+
+def test_a_trap_follows_the_current_of_its_coils():
+    # at the field zero of a coil pair Ω_z = √(|χ_eff|/(μ0 ρ)) dB_z/dz, dB_z/dz = 3 μ0 I a² (d/2)/(a² + d²/4)^{5/2}
+    a, d, χ = 2e-3, 3e-3, -170e-6
+    coils = CoilPair(a, 10.0, d)
+    trap = Trap(fields=[MagneticTrap(coils)], particle=Sphere(r=5e-6, material=BISMUTH))
+    for current in (10.0, 30.0):
+        coils.current = current
+        gradient = 3 * μ0 * current * a**2 * (d / 2) / (a**2 + d**2 / 4)**2.5
+        assert trap.Ωz == pytest.approx(np.sqrt(-χ / (1 + χ / 3) / (μ0 * BISMUTH.ρ)) * gradient, rel=1e-8, abs=0)
+
+
+def test_a_refused_parameter_leaves_the_source_as_it_was():
+    pair = CoilPair(2e-3, 10.0, 3e-3, axis=(0, 1, 2))
+    field = MultipoleField({(2, 0): 0.1}, r0=1e-3)
+    r = np.array([0.7e-3, -2.4e-3, 1.5e-3])
+    B = pair.B(r), field.B(r)
+    with pytest.raises(ValueError, match='radius must be positive'):
+        pair.radius = -1e-3
+    with pytest.raises(ValueError, match='centre must be a position'):
+        pair.centre = (0.0, 1.0)
+    with pytest.raises(ValueError, match='l must be ≥ 1'):
+        field.coefficients = {(0, 0): 1.0}
+    with pytest.raises(ValueError, match='read-only'):  # an edit that the prepared field would miss
+        pair.centre[2] = 1e-3
+    assert pair.radius == 2e-3 and field.coefficients == {(2, 0): 0.1}
+    np.testing.assert_array_equal((pair.B(r), field.B(r)), B)
+    # the parts of a sum hold their own positions
+    total = pair + CurrentLoop(1e-3, 2.0)
+    for source, name in ((total, 'centre'), (total, 'rotation'), (pair, 'rotation')):
+        with pytest.raises(AttributeError, match='assign them to its sources'):
+            setattr(source, name, _POSE[name])
+
+
+def test_a_source_keeps_its_own_copy_of_an_array():
+    position = np.zeros(3)
+    loops = []
+    for _ in range(3):
+        loops.append(CurrentLoop(1e-3, 1.0, centre=position))
+        position[0] += 5e-3
+    np.testing.assert_array_equal([loop.centre[0] for loop in loops], [0.0, 5e-3, 1e-2])
+
+
+def test_an_assigned_expansion_is_checked_like_a_new_one():
+    field = LocalFieldExpansion(gradient=np.diag([1.0, 1.0, -2.0]))
+    with pytest.warns(UserWarning, match='does not satisfy') as record:
+        field.gradient = np.diag([1.0, 1.0, 1.0])
+    with pytest.warns(UserWarning, match='does not satisfy') as made:
+        LocalFieldExpansion(gradient=np.diag([1.0, 1.0, 1.0]))
+    assert record[0].filename == made[0].filename == __file__
+    unchecked = LocalFieldExpansion(check=False)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        unchecked.gradient = np.diag([1.0, 1.0, 1.0])
 
 
 ####################################################################################################
@@ -327,6 +442,34 @@ def test_force_is_minus_gradient_of_potential_and_stiffness_its_derivative():
         K_fd = -np.stack([(element.force(r + h * e, 0, particle) - element.force(r - h * e, 0, particle)) / (2 * h)
                           for e in np.eye(3)], axis=-1)
         np.testing.assert_allclose(element.stiffness(r, particle), K_fd, rtol=1e-5, atol=1e-6 * np.abs(K_fd).max())
+
+
+def test_the_force_follows_every_change_of_the_particle():
+    # exchanging two semi-axes keeps volume, material and orientation but not the demagnetising factors
+    # N_i = (abc/2) ∫_0^∞ ds / ((s + a_i²) √((s + a²)(s + b²)(s + c²)))
+    particle = Ellipsoid(1e-6, 2e-6, 4e-6, material=Material('strong', ρ=5000.0, χ_m=2.0))
+    field = LocalFieldExpansion((0.3, 0.1, 0.05), [[100.0, 30.0, 0.0], [30.0, -60.0, 10.0], [0.0, 10.0, -40.0]])
+    trap = MagneticTrap(field)
+    before = trap.force((0, 0, 0), 0.0, particle)
+    particle.a, particle.b = 2e-6, 1e-6
+    axes = np.array([2.0, 1.0, 4.0])
+    N = [quad(lambda s: 4 / ((s + a**2) * np.sqrt(np.prod(s + axes**2))), 0, np.inf, epsabs=0, epsrel=1e-10)[0]
+         for a in axes]
+    V = 4 / 3 * np.pi * 8e-18
+    expected = V / μ0 * field.gradient.T @ (2.0 / (1 + 2.0 * np.array(N)) * field.B0)
+    np.testing.assert_allclose(trap.force((0, 0, 0), 0.0, particle), expected, rtol=1e-8, atol=0)
+    assert not np.allclose(before, expected, rtol=0.1, atol=0)
+
+
+def test_trap_says_that_a_particle_without_susceptibility_feels_no_magnetic_force():
+    source = _quadrupole()
+    with pytest.warns(LevisimWarning, match=r"material 'glue' has no magnetic susceptibility \(χ_m = 0\)") as record:
+        trap = Trap(fields=[MagneticTrap(source)], particle=Sphere(r=1e-6, material=Material('glue', ρ=1200.0)))
+    assert record[0].filename == __file__
+    np.testing.assert_array_equal(trap.fields[0].force((1e-6, 0, 0), 0.0, trap.bead), np.zeros(3))
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        Trap(fields=[MagneticTrap(source)], particle=Sphere(r=1e-6, material=Material('glue', ρ=1200.0, χ_m=-1e-5)))
 
 
 def test_torque_on_induced_moment():
@@ -458,6 +601,24 @@ def test_equilibrium_and_report_levitating_bismuth():
     np.testing.assert_allclose(np.diag(rep['stiffness']), [k_ρ, k_ρ, k_z], rtol=1e-12)
     assert rep['trap_depth'] > 0
     assert 'Ω_axes/2π' in trap.magnetic_trap_report_str(r_guess=(0, 0, 3e-6), scan_range=1e-4)
+
+
+def test_report_normal_modes_and_stability_of_a_tilted_quadrupole():
+    # B = G R diag(1/2, 1/2, -1) Rᵀ r: |B|² falls to zero at the origin, which holds a diamagnet with
+    # Ω = √(|χ_eff|/(μ0 ρ)) G (1/2, 1/2, 1) along the axes of the quadrupole and expels a paramagnet
+    G, χ, R = 400.0, 2e-5, _rotation((1, -2, 0.5), 0.9)
+    source = LocalFieldExpansion(gradient=G * R @ np.diag([0.5, 0.5, -1.0]) @ R.T)
+    diamagnet, paramagnet = (Sphere(r=2e-6, material=Material('ball', ρ=3000.0, χ_m=sign * χ)) for sign in (-1, 1))
+    trap = Trap(fields=[MagneticTrap(source)], particle=diamagnet)
+    report = trap.magnetic_trap_report(r_guess=(0, 0, 0), scan_range=1e-4)
+    Ω = np.sqrt(χ / (1 - χ / 3) / (μ0 * 3000.0)) * G * np.array([0.5, 0.5, 1.0])
+    np.testing.assert_allclose(report['Ω_normal_modes'], Ω, rtol=1e-9, atol=0)
+    assert abs(report['normal_modes'][:, 2] @ R[:, 2]) == pytest.approx(1, rel=1e-9, abs=0)
+    assert report['stable']
+    trap = Trap(fields=[MagneticTrap(source)], particle=paramagnet)
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', LevisimWarning)  # a paramagnet has no frequencies here
+        assert not trap.magnetic_trap_report(r_guess=(0, 0, 0), scan_range=1e-4)['stable']
 
 
 def test_report_eddy_damping_for_isotropic_and_anisotropic_conductors():
@@ -731,7 +892,6 @@ from levisim.physics.fields import (
     PhotonRecoil,
 )
 from levisim.physics.kick import Kick
-from levisim.physics.material import Material
 from levisim.physics.particle import quaternion_to_rotation_matrix
 from levisim.simulation.backends import numba_available
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
@@ -820,6 +980,20 @@ def test_cuboid_numba_matches_numpy_on_edge_extensions_and_faces(monkeypatch):
         ne.field_force(0.0, r[0], r[1], r[2], 0, len(program.rows), *program.arrays, F_nb)
         F_np = np.array(trap.field_force(*r, 0.0))
         np.testing.assert_allclose(F_nb, F_np, rtol=1e-13, atol=1e-30)
+
+
+def test_compiled_field_of_a_loop_matches_numpy_near_and_far_and_after_an_assignment(monkeypatch):
+    ne = _load_numba_elements(monkeypatch)
+    coils = CoilPair(1e-4, 2.0, 3e-4, anti=False, axis=(1, 2, 2))
+    trap = Trap(fields=[MagneticTrap(coils)], particle=Sphere(r=1e-6, material=FUSED_SILICA))
+    coils.current = 7.0
+    program = ne.encode_elements([trap], [trap.fields_in_group('field')])
+    B, J = np.empty(3), np.empty((3, 3))
+    for distance in (2e-4, 1e-3, 5e-2):
+        r = distance * np.array([0.36, -0.48, 0.8])
+        ne.magnetic_field(r, program.sources, 0, len(program.sources), program.data, B, J)
+        np.testing.assert_allclose(B, coils.B(r), rtol=0, atol=1e-9 * np.abs(coils.B(r)).max())
+        np.testing.assert_allclose(J, coils.gradB(r), rtol=0, atol=1e-7 * np.abs(coils.gradB(r)).max())
 
 
 # ==================================================================================================

@@ -347,6 +347,10 @@ class Trap:
         # Validate that trap parameters and field elements are consistent with the particle
         # (without eagerly importing levisim.analysis)
         _ = (self.Ωx, self.Ωy, self.Ωz, self.Γx, self.Γy, self.Γz)
+        # what the elements cannot do for this particle
+        for message in (*(element.missing_physics(self.bead) for element in self.fields), self._rf_instability()):
+            if message:
+                warnings.warn(f'Trap: {message}', LevisimWarning, stacklevel=user_stacklevel())
         self._warn_beyond_point_dipole()
 
     def _warn_beyond_point_dipole(self):
@@ -1989,11 +1993,22 @@ class Trap:
             ½mΩ²〈x²〉 = ½kB*T
             Therefore expecting
             T = (mΩ² / kB) * 〈x²〉
+
+        Along an axis with the rf field of a `PaulTrap` the thermal 〈x²〉, averaged over the rf period and
+        including the micromotion, is larger than kB*T/(mΩ²). There the factor is T/〈x²〉 of the stationary
+        solution of the full rf equation with drag and white noise: 0.94 mΩ²/kB with the lowest-order Ω at
+        ``|q|`` = 0.3; nan where the particle is not held.
         """
-        return {
+        from levisim.physics.fields.electric import PaulTrap, _held_against_rf, _mathieu_thermal_variance
+        factor = {
             axis: self.bead.m * Ωj**2 / kB
             for axis, Ωj in self.Ωj.items()
         }
+        if len(self.fields_of_type(PaulTrap)) == 1:
+            for axis, paul, a, q, b in self._rf_axes():
+                variance = _mathieu_thermal_variance(a, q, b) if _held_against_rf(a, q, b) else np.nan
+                factor[axis] = self.bead.m * paul.Ω_rf**2 / (4 * kB * variance)
+        return factor
 
     ################################################################################################
     # FUNCTIONS OF DYNAMIC VARIABLES
@@ -2382,6 +2397,39 @@ class Trap:
         return magnetic_trap_report_str(self.magnetic_trap_report(element, r_guess, scan_range, trap_depth_method,
                                                                   saddle_grid_points, bounds))
 
+
+    def _rf_axes(self):
+        """
+        Yields (axis, element, a, q, Γ/Ω_rf) for every axis along which a `PaulTrap` has an rf field, with the
+        stiffness of the other elements in a, except an axis whose frequency is given (`override_Ω_dict`)
+        """
+        from levisim.physics.fields.electric import PaulTrap
+        for paul in self.fields_of_type(PaulTrap):
+            others = self._stiffness_beside(paul, self.linearisation_point)
+            for axis, a, q in zip('xyz', *paul.mathieu_parameters(self.bead, others)):
+                if q != 0 and axis not in (self.override_Ω_dict or {}):
+                    yield axis, paul, a, q, getattr(self, f'Γ{axis}') / paul.Ω_rf
+
+    def _rf_instability(self):
+        """
+        A message if the rf field of a `PaulTrap` drives the particle out of the trap: along an axis whose
+        (a, q) is outside the stability regions of Mathieu's equation, faster than the drag holds it back.
+        Else '', also for an axis with a negative stiffness (see `_harmonic_frequency`)
+        """
+        from levisim.physics.fields.electric import _held_against_rf, mathieu_stable
+        driven = [
+            f'{axis} (a = {a:.3g}, q = {q:.3g})'
+            for axis, _, a, q, b in self._rf_axes()
+            if not (self.kj[axis] < 0 or mathieu_stable(a, q) or _held_against_rf(a, q, b))
+        ]
+        if not driven:
+            return ''
+        return (
+            f'the rf field of the PaulTrap drives the particle out along {", ".join(driven)}: outside the stability'
+            ' regions of Mathieu\'s equation (|q| < 0.908 for a = 0), and faster than the drag holds it back. The'
+            ' frequency, depth and temperature given there have no meaning. Lower V_rf or the charge, or change Ω_rf'
+            ' (q ∝ Q V_rf/(m Ω_rf²); a ≈ 1, 4, 9, ... is a parametric resonance with the other elements)'
+        )
 
     def paul_trap_report(self, element=None):
         """

@@ -61,6 +61,13 @@ stable too. `mathieu_first_region_stable` tests the first region $a_0(q) < a < b
 $a = 0$, $\lvert q\rvert < 0.908046$). Where the motion is unstable, `mathieu_floquet_multiplier` gives
 the per-period growth factor $\lvert\lambda\rvert$.
 
+`Trap` and `FreeSpaceSimulation` warn when the rf field drives the particle out along an axis, with the
+stiffness of the other elements in $a_j$; in a hybrid trap that also happens at a parametric resonance,
+$a_j \approx 1, 4, 9, \dots$ The warning takes the drag into account: at a damping rate $\Gamma$ the motion
+is $e^{-\Gamma t/2}$ times a solution for $a_j - (\Gamma/\Omega_\mathrm{rf})^2$, so gas widens the stable
+range at $a = 0$ to $\lvert q\rvert < 0.93$, $1.08$ and $2.37$ for $\Gamma/\Omega_\mathrm{rf} = 0.1$, $0.3$
+and $1$.
+
 ```{levisim-plot} paul_trap_stability
 :alt: First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies
 :fallback: guide/figures/paul_trap_stability.png
@@ -86,6 +93,12 @@ $\Delta t \le 1/(100 f_\mathrm{rf})$ for Heun (`vector_2`); `FreeSpaceSimulation
 limits. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and hybrid traps
 (including electrode noise) for runs of at least $2^{14}$ steps (see
 [Performance & Fortran backend](performance_and_fortran.md)).
+
+**Temperature:** the thermal variance along an rf axis, averaged over the rf period, is larger than
+$k_\mathrm{B}T/(m_n\Omega_j^2)$: with the pseudopotential frequency a particle at 300 K would read 308,
+319, 337 and 423 K at $\lvert q\rvert$ = 0.2, 0.3, 0.4 and 0.6 ($a = 0$, weak damping).
+`Trap.equipartition_factor` and `FreeSpaceSimulation.temperature_via_variance` therefore use the
+stationary variance of the full rf equation with drag, with the stiffness of the other elements in $a_j$.
 
 ```python
 from levisim import PaulTrap, Trap, Tweezer, Bead
@@ -155,6 +168,9 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
 
 - Quadrupole axes are aligned with lab axes, without higher multipoles or axial rf leakage in linear
   traps.
+- `PaulTrap` acts on the net charge $Q$ only. The torque $\mathbf{p}\times\mathbf{E}$ of its field on a
+  permanent dipole moment (`Sphere(dipole_moment=...)`) and the force on it, a shift of the trap centre by
+  $-\mathbf{p}/Q$, are missing; `Trap` says so with the size of the shift.
 - `Trap.Ωj` uses lowest-order pseudopotential stiffness (additive); `MultiTrap` computes per-axis
   exact Floquet frequencies folding in diagonal stiffnesses (off-diagonal terms enter as couplings; a
   trap with two `PaulTrap` elements falls back to summed lowest-order stiffness). In a Paul trap alone
@@ -162,4 +178,10 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
   trap the rf part of $\Omega_j^2$ is $1/(1 - a_j)$ times that of the pseudopotential: the lowest order is
   too low where the other elements hold the particle below $\Omega_\mathrm{rf}/2$ ($a_j < 1$), too high
   above (by 0.3 % along $x$ in the hybrid trap of this page).
+- The zero-point length $\sqrt{\hbar/(2m_n\Omega_j)}$, and with it the couplings of `MultiTrap`, and the
+  heating rates $S_{FF}/(2m_n\hbar\Omega_j)$ are those of a harmonic oscillator at $\Omega_j$, also with
+  exact frequencies. The driven motion of an axis held by the rf field has a larger zero-point variance
+  (its part at $\Omega_j$) and heating rate: 1.037 and 1.050 times these at $\lvert q\rvert = 0.3$, 1.066
+  and 1.089 times at $(a, q) = (-0.033, 0.4)$, 1.20 and 1.29 times at $\lvert q\rvert = 0.6$. A coupling
+  $\propto \sqrt{\hbar/(2m_n\Omega_j)}$ is 1.8 % too small at $\lvert q\rvert = 0.3$.
 - Electrode noise is additive white noise; rf amplitude (parametric) noise is not modelled.

@@ -9,8 +9,10 @@ The quadrupole Paul trap element (levisim.physics.fields.electric)
   micromotion, a stray field, electrode noise
 - static balance and micromotion of a hybrid trap whose rf null is off the optical focus
 - clear errors: neutral particle, non-Laplacian geometry, unresolved rf
+- warnings: a trap whose rf field drives the particle out, a permanent dipole moment that is left out
 """
 
+import re
 import warnings
 
 import numpy as np
@@ -19,8 +21,9 @@ from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 from scipy.special import mathieu_a, mathieu_b
 
-from levisim.core.constants import g, ħ
+from levisim.core.constants import g, kB, ħ
 from levisim.core.units import Hz, kHz, mbar, mm, nm
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
 from levisim.physics.fields import (
     Gravity,
@@ -118,6 +121,16 @@ def test_stability_and_beta_in_every_region_against_the_characteristic_values(q)
             assert not mathieu_stable(gap, q) and mathieu_stability_band(gap, q) is None
             assert np.isnan(mathieu_characteristic_exponent(gap, q)) and mathieu_floquet_multiplier(gap, q) > 1
     assert mathieu_first_region_stable(0.5*(mathieu_a(1, abs(q)) + mathieu_b(2, abs(q))), q) is False
+
+
+def test_quick_stability_check_agrees_with_the_monodromy_matrix():
+    # at the edges of the instability tongues a ≈ n²
+    rng = np.random.default_rng(7)
+    q = rng.uniform(-1, 1, 60)
+    a = rng.integers(0, 6, 60)**2 + rng.uniform(-1.2, 1.2, 60) * np.abs(q)
+    stable = [mathieu_stable(a_j, q_j) for a_j, q_j in zip(a, q)]
+    assert stable == [abs(_monodromy_trace(a_j, q_j)) <= 2 for a_j, q_j in zip(a, q)]
+    assert 10 < sum(stable) < 50
 
 
 @pytest.mark.parametrize('a, q, n, β_expected, tolerance', [
@@ -388,6 +401,67 @@ def test_motion_grows_beyond_the_stability_boundary():
             assert envelope[-1] > 1e3 * nm
 
 
+@pytest.mark.parametrize('order', ['lowest', 'next', 'exact'])
+def test_trap_and_simulation_warn_when_the_rf_field_drives_the_particle_out(order):
+    driven_out = r'the rf field of the PaulTrap drives the particle out along z \(a = 0, q = -1\.2\)'
+    with pytest.warns(LevisimWarning, match='^Trap: ' + driven_out) as made:
+        Trap(fields=[ring(0.6, secular_order=order)], particle=PARTICLE, gas=UHV)
+    # a trap that was stable when it was made, before a ramp of its voltage
+    trap = Trap(fields=[ring(0.3, secular_order=order)], particle=PARTICLE, gas=UHV)
+    trap.fields[0].V_rf *= 2
+    with pytest.warns(LevisimWarning, match='^FreeSpaceSimulation: ' + driven_out) as simulated:
+        sim = FreeSpaceSimulation(trap=trap, num_samples=800, Δt=1/(40*F_RF), seed=1, zero_mean=False,
+                                  X0=np.array([1*nm, 1*nm, 1*nm, 0, 0, 0]))
+    assert made[0].filename == simulated[0].filename == __file__
+    assert np.abs(sim.z.values).max() > 1e3 and np.abs(sim.x.values).max() < 10*nm      # after 20 rf periods
+
+
+@pytest.mark.parametrize('pressure, held', [(1*mbar, False), (8*mbar, True)])
+def test_drag_holds_a_particle_outside_the_stability_regions_of_the_undamped_equation(pressure, held):
+    trap_kwargs = dict(fields=[ring(0.6)], particle=PARTICLE, gas=Gas(P=pressure))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        trap = Trap(**trap_kwargs)
+    assert len(caught) == (0 if held else 1)
+    # y'' + 2b y' + 2q cos(2τ) y = 0 over one rf period, b = Γ/Ω_rf, q = -1.2
+    b = trap.Γz / Ω_RF
+    solution = solve_ivp(lambda τ, y: [y[1], -2*b*y[1] + 2.4*np.cos(2*τ)*y[0], y[3], -2*b*y[3] + 2.4*np.cos(2*τ)*y[2]],
+                         (0, np.pi), [1, 0, 0, 1], rtol=1e-9, atol=1e-12).y[:, -1]
+    assert (np.abs(np.linalg.eigvals(solution.reshape(2, 2))).max() < 1) == held
+
+
+def test_a_hybrid_trap_warns_of_a_parametric_resonance_only():
+    k = PARTICLE.m * Ω_RF**2 / 4                                  # stiffness that adds 1 to a
+    assert mathieu_b(1, 0.3) < 1 < mathieu_a(1, 0.3)              # its motion alone has the frequency Ω_rf/2
+    with pytest.warns(LevisimWarning, match=r'along x \(a = 1, q = 0\.3\): .* parametric resonance'):
+        Trap(fields=[ring(0.3), HarmonicPotential([k, 0, 0])], particle=PARTICLE, gas=UHV)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        # q_z = -1 is stable with a_z = 2.5; a linear trap is free along its axis; a measured frequency counts
+        Trap(fields=[ring(0.5), HarmonicPotential([0, 0, 2.5*k])], particle=PARTICLE, gas=UHV)
+        Trap(fields=[PaulTrap.linear(voltage_for_q(0.3), Ω_RF, r0=1*mm)], particle=PARTICLE, gas=UHV)
+        Trap(fields=[ring(0.6)], particle=PARTICLE, gas=UHV, override_Ω_dict={'z': 2*np.pi*3e3})
+
+
+@pytest.mark.parametrize('a, q, message', [
+    (0.0, 0.3, ''), (0.0, 0.4, r'x \(-3\.3%\), y \(-3\.3%\)'), (-0.07, 0.39, r'x \(\+7\.9%\)'), (0.0, 1.2, r'x \(unstable\)'),
+])
+def test_adiabaticity_warning_gives_the_error_of_the_lowest_order_frequency(a, q, message):
+    paul = PaulTrap.linear(voltage_for_q(q), Ω_RF, r0=1*mm)
+    warning = paul.adiabaticity_warning(PARTICLE, extra_stiffness=a * PARTICLE.m * Ω_RF**2 / 4 * np.array([1, 1, 0]))
+    assert re.search(message, warning) if message else warning == ''
+
+
+def test_trap_says_that_a_paul_trap_ignores_a_permanent_dipole():
+    polar = Sphere(r=100*nm, charge=500, dipole_moment=(6e-25, 0, 8e-25))
+    with pytest.warns(LevisimWarning, match=r'dipole moment p = 1e-24 C·m.* p/Q = 12\.5 nm') as record:
+        Trap(fields=[ring()], particle=polar, gas=UHV)
+    assert record[0].filename == __file__
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        Trap(fields=[HarmonicPotential(1e-6), UniformElectricField((0, 0, 1e3))], particle=polar, gas=UHV)
+
+
 def test_gravitational_sag_and_its_excess_micromotion():
     paul = ring(0.3)
     trap = Trap(fields=[paul, Gravity()], particle=PARTICLE, gas=UHV)
@@ -535,6 +609,60 @@ def test_electrode_noise_raises_the_simulated_temperature():
     off = ring(0.3, voltage_noise_psd=S_V, noise_distances=1*mm, noise_in_simulation=False)
     assert FreeSpaceSimulation(trap=Trap(fields=[off], particle=PARTICLE, gas=gas), num_samples=10, Δt=Δt).noise_matrix().shape == (6, 4)
     assert trap.field_noise_psd[0, 0] == pytest.approx(probe.Sth, rel=1e-12, abs=0)
+
+
+def stationary_variance(a, q, b):
+    """
+    ⟨r²⟩ of r'' + 2b r' + (a + 2q cos 2τ) r = noise, averaged over the rf period, for kB·T/m = 1: from the period
+    map of the moments ⟨r²⟩, ⟨r r'⟩, ⟨r'²⟩ and of the integral of ⟨r²⟩
+    """
+    def rates(τ, moments):
+        k = a + 2*q*np.cos(2*τ)
+        rr, rv, vv, _ = moments.reshape(4, 4)
+        return np.concatenate([2*rv, vv - k*rr - 2*b*rv, -2*k*rv - 4*b*vv + [0, 0, 0, 4*b], rr])
+    # three unit vectors without noise, and with noise from rest
+    from_rest = np.diag([1.0, 1.0, 1.0, 0.0])
+    period = solve_ivp(rates, (0, np.pi), from_rest.ravel(), 'DOP853', rtol=1e-11, atol=1e-13).y[:, -1].reshape(4, 4)
+    start = np.linalg.solve(np.eye(3) - period[:3, :3], period[:3, 3])
+    return (period[3, :3] @ start + period[3, 3]) / np.pi
+
+
+@pytest.mark.parametrize('q, a_harmonic, pressure, T_pseudopotential', [
+    (0.3, 0.0, 1e-2*mbar, 318.7),       # and 422.8 K along z
+    (0.4, 0.07, 1*mbar, None),
+    (0.5, 2.5, 1e-2*mbar, None),        # the particle oscillates faster than the rf field
+    (0.6, 0.0, 8*mbar, None),           # q_z = -1.2, held by the drag
+])
+def test_equipartition_factor_of_the_driven_motion(q, a_harmonic, pressure, T_pseudopotential):
+    well = HarmonicPotential(a_harmonic * PARTICLE.m * Ω_RF**2 / 4)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        trap = Trap(fields=[ring(q), well], particle=PARTICLE, gas=Gas(P=pressure))
+    for axis, q_axis in (('x', q), ('z', -2*q)):
+        b = getattr(trap, f'Γ{axis}') / Ω_RF
+        variance = 4*kB*300 / (PARTICLE.m * Ω_RF**2) * stationary_variance(a_harmonic, q_axis, b)
+        assert trap.equipartition_factor[axis] * variance == pytest.approx(300, rel=1e-7, abs=0)
+        if T_pseudopotential and axis == 'x':
+            assert PARTICLE.m * trap.Ωx**2 / kB * variance == pytest.approx(T_pseudopotential, rel=2e-4, abs=0)
+
+
+def test_simulated_variance_in_a_paul_trap_gives_the_temperature_of_the_gas():
+    linear = PaulTrap.linear(voltage_for_q(0.6), Ω_RF, r0=1*mm, U_endcap=1, z0=5*mm)
+    trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=1*mbar), β=0.0)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=1/(40*F_RF), seed=4)
+    T = np.mean([sim.temperature_via_variance(axis) for axis in 'xy'])
+    assert T == pytest.approx(300, rel=0.1)          # standard error 3 %; the pseudopotential formula gives 423 K
+    # a frequency of one's own, and the axis without rf field: T = m Ω² ⟨r²⟩/kB
+    assert sim.temperature_via_variance('x', 1e4) == pytest.approx(PARTICLE.m * 1e8 / kB * np.var(sim.x.values), rel=1e-12, abs=0)
+    assert trap.equipartition_factor['z'] == PARTICLE.m * trap.Ωz**2 / kB
+    measured = Trap(fields=[linear], particle=PARTICLE, override_Ω_dict={'x': 2*np.pi*4e3})
+    assert measured.equipartition_factor['x'] == PARTICLE.m * measured.Ωx**2 / kB
+
+
+@pytest.mark.filterwarnings('ignore:Trap. the rf field')
+def test_a_particle_that_is_not_held_has_no_temperature():
+    factor = Trap(fields=[ring(0.6)], particle=PARTICLE, gas=UHV).equipartition_factor
+    assert np.isnan(factor['z']) and factor['x'] > 0
 
 
 def test_time_step_must_resolve_the_rf():
