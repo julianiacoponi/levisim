@@ -24,8 +24,13 @@ gives, read by the plane xy,
 
 a restoring torque towards the major axis of the polarisation ellipse, which the particle librates
 about. It weakens as the light becomes circular and vanishes there: circular light has no axis to
-align to. What remains is the torque of the spin the particle scatters, the recoil term of
-`optical_torque`, which is largest for circular light and sets the particle spinning.
+align to. What remains is the spin that the particle takes out of the light less the spin that it
+scatters on (the recoil term of `optical_torque`). The two nearly cancel, and for a lossless particle
+
+    k³ |α_∥ - α_⊥|² E_0² / (24π ε_0)
+
+is left, along the spin of circular light: small, but with nothing to balance it, so that it sets the
+particle spinning.
 """
 import numpy as np
 

@@ -14,7 +14,7 @@
       U: function (x) { return 1 - Math.exp(-2 * x * x / (0.93 * 0.93)); }, freq: 1.0, cools: { parametric: 'by the laser power, at 2Ω', cold: 'by an electric force on its charge', cavity: 'by light scattered into a cavity' } },
     { tint: 'electric', dot: 'ink', bead: 'glass', axis: 'x →', rule: function (k) { return [0.5, '0.5 r₀ = 0.5 mm']; }, name: 'Paul trap', note: 'rf saddle, held on average', f: D.paul_kHz.map(function (v) { return v * 1e3; }), span: 1.0, unit: 'r₀',
       U: function (x, t) { return 0.42 * x * x + 0.5 * x * x * Math.cos(TWO_PI * t / 0.55) + 0.06; }, freq: 0.5, micromotion: true, cools: { cold: 'by a voltage on the electrodes', cavity: 'by a cavity around the trap' }, why: 'not usual for this trap' },
-    { tint: 'electric', dot: 'dim', bead: 'graphite', axis: 'y ↑', raise: true, hangs: true, rule: function (k) { return [1, 'sag = ' + (107 / k).toPrecision(3) + ' μm']; }, name: 'Diamagnetic trap', note: 'field zero, hanging under gravity', f: D.magnetic_Hz, span: 3.2, unit: 'sag',
+    { tint: 'electric', dot: 'dim', bead: 'graphite', axis: 'y ↑', raise: true, hangs: true, rule: function (k) { return [1, 'sag = ' + (M.magnetic.materials.graphite.sag_um_at_380 / k).toPrecision(3) + ' μm']; }, name: 'Diamagnetic trap', note: 'field zero, hanging under gravity', f: D.magnetic_Hz, span: 3.2, unit: 'sag',
       U: function (y) { return 0.5 * ((y + 1) * (y + 1) / 4.84); }, freq: 0.7, rest: -1, cools: { cold: 'by a feedback force' }, why: 'not usual for this trap' },
     { tint: 'magnetic', dot: 'magnetic', bead: 'glass', axis: 'x →', rule: function (k) { return [1, '1 μm']; }, name: 'Dark focus', note: 'bottle beam, pushed from its light', f: [D.dark_report.fc_x_Hz, D.dark_report.fc_z_Hz], span: 1.4, unit: 'μm',
       U: function (x) { return darkProfile(x) / darkPeak; }, freq: 0.45, overdamped: true, cools: {}, why: 'in oil: the liquid is the bath' }
@@ -81,7 +81,7 @@
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
     [[10, '10 Hz'], [1e3, '1 kHz'], [1e5, '100 kHz']].forEach(function (tick) { ctx.beginPath(); ctx.moveTo(X2(tick[0]), y - 4 * px); ctx.lineTo(X2(tick[0]), y + 4 * px); ctx.stroke(); GA.label(ctx, tick[1], X2(tick[0]), y + 18 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     TILES.forEach(function (tile, index) {
-      tile.f.forEach(function (f0, idx) { var f = scaleFreq(tile, f0, idx, K); ctx.beginPath(); ctx.arc(X2(f), y, 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });
+      tile.f.forEach(function (f0, idx) { var f = scaleFreq(tile, f0, idx, K); ctx.beginPath(); ctx.arc(X2(f), y - (tile.raise ? 5 * px : 0), 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });   // raised: its frequencies fall on those of another trap
       var mid = Math.exp(tile.f.reduce(function (a, v, idx) { return a + Math.log(scaleFreq(tile, v, idx, K)); }, 0) / tile.f.length);
       GA.label(ctx, tile.name.replace(' trap', '').replace('Optical ', ''), X2(mid), y - 12 * px - (tile.raise ? 13 * px : 0), px, { align: 'center', size: 10, colour: GA.css(GA.colours.ink, 0.85) });
     });

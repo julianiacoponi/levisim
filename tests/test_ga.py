@@ -3,6 +3,8 @@ levisim.ga (geometric algebra on numga) against levisim's vector-calculus code
 
 Skipped when numga, an optional dependency (`pip install "levisim[ga]"`), is not installed.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -12,6 +14,7 @@ pytest.importorskip('numga')
 from scipy.constants import c, epsilon_0 as ε0, hbar, k as k_B  # noqa: E402
 
 from levisim.core.units import kHz  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.ga import (  # noqa: E402
     algebra, array_modes, coherent_scattering, dark_focus, diamagnetic, directional_noise, gravity_entanglement, libration,
     optical_binding, paul_trap, tweezer_focus,
@@ -113,10 +116,13 @@ def test_the_focus_is_not_null_off_axis_and_electric_intensity_is_elongated_alon
     assert E2(4e-7, 0.0) > E2(0.0, 4e-7)
 
 
-def test_gouy_phase_falls_through_the_focus():
-    z = np.linspace(-3e-6, 3e-6, 121)
-    gouy = tweezer_focus.gouy_phase(FocussingOptics(), z)
-    assert np.isclose(gouy[60], 0) and gouy[0] > 1.0 and gouy[-1] < -1.0 and np.all(np.diff(gouy[30:91]) < 0)
+def test_gouy_phase_is_that_of_the_core_field_and_falls_through_the_focus():
+    optics, z = FocussingOptics(), np.linspace(-3e-6, 3e-6, 121)
+    field = np.ravel([optics._E0_focus('x', 0.0, 0.0, height) for height in z])
+    phase = np.unwrap(np.angle(field * np.exp(-1j * optics.k * z)))              # what the field has beyond a plane wave
+    gouy = tweezer_focus.gouy_phase(optics, z)
+    np.testing.assert_allclose(gouy, phase - phase[60], atol=1e-9)
+    assert gouy[0] > 1.2 and gouy[-1] < -1.2 and np.all(np.diff(gouy[30:91]) < 0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -146,6 +152,29 @@ def test_standing_wave_alternates_between_electric_and_magnetic():
     points = np.array([[0, 0, 0], [0, 0.25, 0], [0, 0.125, 0]])    # antinode, node, halfway (in wavelengths)
     scalar, pseudoscalar = algebra.mean_invariants(coherent_scattering.standing_wave(1.0, k, [0, 1, 0], [1, 0, 0], points))
     assert np.allclose(scalar, [0.5, -0.5, 0.0]) and np.allclose(pseudoscalar, 0)
+
+
+def test_standing_wave_has_the_magnetic_field_of_faradays_law():
+    """E = ê cos u with u = k d·r + φ, so Z H = ∇ × E / ik = i (d × ê) sin u"""
+    k, d, e = 2 * np.pi / 1064e-9, np.array([np.sin(0.8), 0.0, np.cos(0.8)]), np.array([-np.cos(0.8), 0.0, np.sin(0.8)])
+    r = np.random.default_rng(3).normal(size=(7, 3)) * 4e-7
+    u = (k * r @ d + 0.4)[:, None]
+    F = coherent_scattering.standing_wave(1.0, k, d, e, r, phase=0.4)
+    np.testing.assert_allclose(algebra.electric(F), np.cos(u) * e, atol=1e-12)
+    np.testing.assert_allclose(algebra.magnetic(F), 1j * np.sin(u) * np.cross(d, e), atol=1e-12)
+
+
+@pytest.mark.parametrize('ê', [(0, 1, 0), (1, 0, 0), (0.6, 0.8, 0), (0.6, 0.8j, 0)])
+def test_scattering_amplitude_projects_the_drive_on_the_polarisation_of_the_cavity(ê):
+    """f e^{iψ} (ê·e_c) cos u: the drive's envelope and phase, an elliptic polarisation as it is and not conjugated"""
+    from levisim.physics import Tweezer
+    from levisim.physics.coherent_scattering import cavity_polarisation, scattering_geometry
+    ê = np.array(ê, dtype=complex)
+    trap = Trap(tweezer=Tweezer(θ=1.1, polarisation=ê))
+    r = np.random.default_rng(2).normal(size=(6, 3)) * 3e-7
+    g = scattering_geometry(r, trap)
+    expected = g['f'] * np.exp(1j * g['ψ']) * np.cos(g['u']) * (cavity_polarisation(1.1) @ ê)
+    np.testing.assert_allclose(coherent_scattering.scattering_amplitude(r, trap), expected, rtol=1e-11)
 
 
 @pytest.mark.parametrize('Φ', [0.0, 0.3 * np.pi, 0.5 * np.pi])
@@ -179,6 +208,36 @@ def test_spectral_map_reproduces_spectral_density_theory(ψ_degrees):
     assert np.allclose(directional_noise.circulation(S), theory.Qxy(ω), rtol=1e-12, atol=0)
 
 
+@pytest.mark.parametrize('system', ['tilted spheroid', 'noisy electrodes'])
+def test_spectral_map_and_covariance_with_a_noise_of_its_own_on_each_axis(system):
+    from scipy.linalg import solve_continuous_lyapunov
+
+    from levisim.core.units import mm, nm
+    from levisim.physics import Bead, Gas, Spheroid
+    from levisim.physics.fields.electric import PaulTrap
+    if system == 'tilted spheroid':
+        trap = Trap(bead=Spheroid(120 * nm, 50 * nm, orientation=(np.cos(0.5), 0, np.sin(0.5), 0)), gas=Gas(P=2e-2), ψ=0.6, β=1.1)
+        S_axes = [trap.Sth_j['x'], trap.Sth_j['y']]
+    else:
+        paul = PaulTrap(V_rf=300, Ω_rf=20 * kHz, r0=1 * mm, voltage_noise_psd=1e-13, noise_distances=(1 * mm, 2 * mm, 1 * mm))
+        trap = Trap(fields=[paul], particle=Bead(r=70 * nm, charge=200), gas=Gas(P=1e-5), ψ=0.6, β=1.1)
+        S_axes = trap.Sth + np.diag(paul.noise(trap.particle))[:2]
+    assert abs(S_axes[0] / S_axes[1] - 1) > 0.2 and abs(S_axes[0] / trap.Sth - 1) > 0.05
+
+    theory, ω = trap.theory, np.array([0.8, 1.01, 1.3]) * trap.Ωx
+    S = directional_noise.readings(directional_noise.spectral_map(trap, ω))
+    expected = np.array([[theory.Sxx(ω), theory.Sxy(ω)], [np.conj(theory.Sxy(ω)), theory.Syy(ω)]])
+    np.testing.assert_allclose(S, np.moveaxis(expected, -1, 0), rtol=1e-12)
+
+    # the variances of x″ + Γx′ + Ω²x = F/m in the white forces, from the Lyapunov equation in the time unit 1/Ωx
+    w, u = trap.Ωx, np.array([np.cos(trap.ψ), np.sin(trap.ψ)])
+    A = np.kron(np.eye(2), [[0, 1], [0, 0]]) - np.kron(np.diag([1, (trap.Ωy / w)**2]), [[0, 0], [1, 0]]) - np.diag([0, trap.Γx, 0, trap.Γy]) / w
+    force = np.diag(S_axes) + trap.β**2 * trap.Sth * np.outer(u, u)
+    V = solve_continuous_lyapunov(A, -np.kron(force / force.max(), [[0, 0], [0, 1]]))[::2, ::2] * force.max() / (trap.particle.m**2 * w**3)
+    scale = np.sqrt(np.outer(V.diagonal(), V.diagonal()))
+    np.testing.assert_allclose(directional_noise.covariance_map(trap) / scale, V / scale, rtol=0, atol=2e-4)
+
+
 def test_mirroring_the_force_keeps_the_psds_and_flips_tilt_and_circulation():
     ω = np.linspace(120, 172, 53) * kHz
     plus, minus = (directional_noise.spectral_map(Trap(ψ=np.radians(a)), ω) for a in (45, -45))
@@ -186,6 +245,17 @@ def test_mirroring_the_force_keeps_the_psds_and_flips_tilt_and_circulation():
     assert np.allclose(directional_noise.cross_spectrum(plus), -directional_noise.cross_spectrum(minus), atol=0)
     assert np.allclose(directional_noise.circulation(plus), -directional_noise.circulation(minus), atol=0)
     assert np.allclose(directional_noise.motion_ellipse(plus)[2], -directional_noise.motion_ellipse(minus)[2])
+
+
+def test_motion_ellipse_has_the_extreme_variances_of_the_spectra():
+    trap = Trap(ψ=np.pi / 6)
+    theory, ω = trap.theory, np.array([130, 136, 140, 150, 157]) * kHz
+    S = np.moveaxis([[theory.Sxx(ω), theory.Cxy(ω)], [theory.Cxy(ω), theory.Syy(ω)]], -1, 0)
+    major, minor, tilt = directional_noise.motion_ellipse(directional_noise.spectral_map(trap, ω))
+    along, across = np.stack([np.cos(tilt), np.sin(tilt)], axis=-1), np.stack([-np.sin(tilt), np.cos(tilt)], axis=-1)
+    np.testing.assert_allclose(np.einsum('ni,nij,nj->n', along, S, along), major**2, rtol=1e-9)
+    np.testing.assert_allclose(np.einsum('ni,nij,nj->n', across, S, across), minor**2, rtol=1e-6)
+    assert np.all(major > minor) and np.all(abs(np.einsum('ni,nij,nj->n', along, S, across)) < 1e-9 * major**2)
 
 
 def test_covariance_gives_the_effective_temperatures_and_an_almost_round_cloud():
@@ -244,6 +314,81 @@ def test_one_bright_mode_leaves_the_comb_and_the_rest_interlace_it():
     assert brightness[0] > 0.9 and max(brightness[1:]) < 0.02
 
 
+@pytest.mark.parametrize('traps, axes, expected_kHz', [
+    (1, 1, [-1.384 - 155.263j]),
+    (1, 2, [-1.666 - 134.318j, -1.227 - 155.226j]),
+    (2, 1, [-2.878 - 154.184j, 0.075 - 152.101j]),
+    (2, 2, None),
+])
+def test_every_mode_of_levisims_default_traps_is_found_once(traps, axes, expected_kHz):
+    from levisim.multiphysics.multitrap import MultiTrap
+    mtrap = MultiTrap(num_traps=traps, Cartesian_axes_per_trap=axes, dropped_axis_warning=False)
+    array = array_modes.from_multitrap(mtrap)
+    roots = array_modes.mode_eigenvalues(*array, array_modes.interlacing_guesses(*array))
+    drift = mtrap.drift_eigenvalues
+    drift = np.array(sorted(drift[drift.imag < 0], key=lambda λ: λ.real)[1:])      # without the cavity-like eigenvalue
+    np.testing.assert_allclose(np.sort_complex(roots), np.sort_complex(drift), rtol=1e-11)
+    if expected_kHz is not None:
+        np.testing.assert_allclose(np.sort_complex(roots / kHz), np.sort_complex(expected_kHz), rtol=0, atol=6e-4)
+    # one mode for each guess, in the order of the guesses, however many there are
+    np.testing.assert_allclose(array_modes.mode_eigenvalues(*array, drift[::-1]), drift[::-1], rtol=1e-11)
+    np.testing.assert_allclose(array_modes.mode_eigenvalues(*array, drift[-1:].conj()), drift[-1:].conj(), rtol=1e-11)
+
+
+@pytest.mark.parametrize('phases', [False, True])
+@pytest.mark.parametrize('detuning', [-1, 1])
+def test_every_mode_of_an_uneven_comb_is_found_once(phases, detuning):
+    rng = np.random.default_rng(11)
+    for _ in range(25):
+        M = rng.integers(1, 9)
+        Ω, Γ = rng.uniform(150, 320, M) * kHz, np.full(M, 1e-3 * kHz)
+        g = -rng.uniform(1, 40) * kHz * np.exp(1j * phases * rng.uniform(0, 2 * np.pi, M))
+        Δ, κ = detuning * rng.uniform(300, 600) * kHz, rng.uniform(100, 400) * kHz
+        roots = array_modes.mode_eigenvalues(Ω, Γ, g, Δ, κ, array_modes.interlacing_guesses(Ω, Γ, g, Δ, κ))
+        np.testing.assert_allclose(np.sort_complex(roots), np.sort_complex(_mechanical_drift_roots(Ω, Γ, g, Δ, κ)), rtol=1e-10)
+
+
+def test_a_statically_unstable_array_has_its_runaway_among_the_modes():
+    mtrap = _comb(13)
+    array = array_modes.from_multitrap(mtrap)
+    roots = array_modes.mode_eigenvalues(*array, array_modes.interlacing_guesses(*array))
+    runaway = roots[abs(roots.imag) < 1e-6 * kHz]
+    assert len(roots) == 26 and len(runaway) == 1
+    np.testing.assert_allclose(runaway[0], np.max(mtrap.drift_eigenvalues.real), rtol=1e-10)
+
+
+@pytest.mark.parametrize('φ2', [0.7, np.pi / 2])
+def test_mode_shapes_with_unequal_phases_are_eigenvectors_of_the_drift_matrix(φ2):
+    from levisim.multiphysics.multitrap import MultiTrap
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1,
+        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=20 * kHz, toy_gx=-40 * kHz, φn_dict={1: 0.0, 2: φ2}),
+    )
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
+    eigenvalues, vectors = np.linalg.eig(mtrap.drift_matrix)
+    for λ, v in zip(eigenvalues, vectors.T):
+        u = (v[2::2] + v[3::2]) / np.sqrt(Ω)                                       # the displacement b + b† of each motion
+        overlap = np.vdot(u / np.linalg.norm(u), array_modes.mode_shape(Ω, Γ, g, λ, Δ, κ))
+        assert abs(overlap) == pytest.approx(1, rel=1e-12, abs=0)
+        K = array_modes.dynamical_map(Ω, Γ, g, Δ, κ, λ)
+        assert np.max(abs(K(array_modes.motion(u)).kernel)) < 1e-9 * np.max(abs(K.kernel)) * np.linalg.norm(u)
+    with pytest.raises(ValueError, match='needs Δ and κ'):
+        array_modes.mode_shape(Ω, Γ, g, eigenvalues[0])
+
+
+def test_a_motion_that_the_light_hardly_reads_is_a_mode_of_its_own():
+    """The z motion of a bead at the node: its coupling is the rounding error of cos(π/2)"""
+    from levisim.multiphysics.multitrap import MultiTrap
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3)
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
+    assert 0 < abs(g[2]) < 1e-12 * abs(g[0])
+    pole = -Γ[2] / 2 - 1j * Ω[2]
+    roots = array_modes.mode_eigenvalues(Ω, Γ, g, Δ, κ, array_modes.interlacing_guesses(Ω, Γ, g, Δ, κ))
+    z_mode = roots[np.argmin(abs(roots - pole))]
+    np.testing.assert_allclose(z_mode, pole, rtol=1e-14)
+    np.testing.assert_allclose(abs(array_modes.mode_shape(Ω, Γ, g, z_mode, Δ, κ)), [0, 0, 1], atol=1e-14)
+
+
 def test_equal_frequencies_leave_a_dark_hyperplane_dual_to_the_coupling_vector():
     Ω, g, Δ, κ = np.full(6, 300 * kHz), np.full(6, -40 * kHz), -450 * kHz, 390 * kHz
     values, vectors = array_modes.static_modes(Ω, g, Δ, κ)
@@ -262,12 +407,17 @@ def test_static_instability_agrees_with_levisim(N):
 # --------------------------------------------------------------------------------------------------
 # dark focus
 # --------------------------------------------------------------------------------------------------
-def test_dark_focus_envelope_gives_levisims_intensity_and_a_null_paraxial_field():
+@pytest.mark.parametrize('θ', [np.pi, 2.5, -0.7])
+def test_dark_focus_envelope_gives_levisims_intensity_and_a_null_paraxial_field(θ):
     from levisim.physics.dark_focus import DarkFocusTweezer
     dft, _ = DarkFocusTweezer.almeida2023_preset()
+    dft.θ = θ
     ρ, z = np.linspace(0, 2e-6, 9)[:, None], np.linspace(-6e-6, 6e-6, 13)[None, :]
     assert np.allclose(abs(dark_focus.envelope(dft, ρ, z))**2, dft.normalized_intensity(ρ, z), atol=1e-14)
-    assert abs(dark_focus.envelope(dft, 0.0, 0.0)) < 1e-12                       # dark at the focus for θ = π, equal weights
+    assert (abs(dark_focus.envelope(dft, 0.0, 0.0)) < 1e-12) == (θ == np.pi)    # dark at the focus for θ = π, equal weights
+    far = np.linspace(10, 14, 4001) * dft.zR                                     # both Gouy phases have settled: a plane wave in the liquid
+    slope = np.polyfit(far, np.unwrap(np.angle(dark_focus.envelope(dft, 0.0, far))), 1)[0]
+    assert slope == pytest.approx(2 * np.pi * dft.n_medium / dft.λ, rel=5e-3, abs=0)
     F = dark_focus.field(dft, 3e-7, 1e-7, 1e-6)
     u, S = algebra.mean_energy_flow(F)
     assert np.allclose(algebra.mean_invariants(F), 0, atol=1e-15) and np.allclose(S, [0, 0, u])
@@ -282,10 +432,11 @@ def test_paul_rf_field_is_the_reflected_position():
     from levisim.physics.materials import FUSED_SILICA
     from levisim.physics.particle import Sphere
     particle = Sphere(r=100 * nm, material=FUSED_SILICA, charge=150)
-    paul = PaulTrap.linear(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm)
     r, t = np.array([[1e-5, 2e-5], [-3e-5, 1e-5]]), 1.3e-5
-    reference = np.array([paul.force(np.array([*point, 0.0]), t, particle)[:2] / particle.q for point in r])
-    assert np.allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-12, atol=0)
+    for moved in (dict(φ_rf=0.7, centre=(1.2e-5, -2e-5, 0)), {}):
+        paul = PaulTrap.linear(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm, **moved)
+        reference = np.array([paul.force(np.array([*point, 0.0]), t, particle)[:2] / particle.q for point in r])
+        np.testing.assert_allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-11)
     assert np.allclose(paul_trap.components(paul_trap.reflected(paul_trap.position([3.0, 4.0]))), [3.0, -4.0])
     # the field is minus the slope of the saddle: its reading along a step is minus the change of potential
     curvature, step = paul.κ_geom * paul.V_rf / paul.r0**2, paul_trap.position([2e-9, -1e-9])
@@ -569,6 +720,15 @@ def test_array_modes_blue_detuning_degenerate_and_dispersive():
     assert np.isclose(array_modes.from_multitrap(mtrap_disp)[3], mtrap_disp.cavity.Δ_eff, rtol=1e-12)
 
 
+def test_libration_torque_has_all_three_components():
+    from levisim.physics.rotation import optical_torque
+    rng = np.random.default_rng(5)
+    E = rng.normal(size=3) + 1j * rng.normal(size=3)
+    expected = optical_torque(libration.polarisability_map(1.8e-32, 2.0e-32, 0.4), E)
+    np.testing.assert_allclose(libration.torque(libration.polarisability(1.8e-32, 2.0e-32, 0.4), algebra.faraday(E, np.zeros(3))), expected, rtol=1e-10)
+    assert np.min(abs(expected)) > 0.01 * np.max(abs(expected))
+
+
 def test_libration_torque_with_recoil():
     """BUG-10 regression: libration.torque(..., k) matches rotation.optical_torque with recoil."""
     from levisim.core.units import nm
@@ -597,6 +757,50 @@ def test_libration_torque_with_recoil():
     assert np.allclose(libration.torque(response, field, k=kλ), optical_torque(α_lab, circular, k=kλ), rtol=1e-12, atol=1e-40)
 
 
+@pytest.mark.parametrize('num_traps, P, toy_params', [
+    (1, 1e-6, None), (2, 1e-8, None),
+    (2, 1e-6, dict(Ω_model='equal spacing', Ω_mid=140 * kHz, Ω_span=20 * kHz, toy_gx=-20 * kHz, toy_gy=-20 * kHz, Γ_heating_dict={'x1': 1e6, 'y2': 3e5})),
+])
+def test_output_spectra_with_every_heating_of_the_motions(num_traps, P, toy_params):
+    """At 10⁻⁸ mbar the recoil of the scattered photons heats a default bead four to seven times as much as the gas does"""
+    from levisim.core.units import mbar
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+    from levisim.physics.bead import Bead
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    ω = np.concatenate([-np.linspace(170, 110, 601), np.linspace(110, 170, 601)]) * kHz
+    system = dict(toy_params=toy_params) if toy_params else dict(beads=[Bead(Φ=0.5 * np.pi)] * num_traps)
+    mtrap = MultiTrap(num_traps=num_traps, Cartesian_axes_per_trap=2, gas_kwargs=dict(DEFAULT_gas_kwargs, P=P * mbar), cavity_kwargs=DEFAULT_cavity_kwargs, ω_range=ω, **system)
+    array, occupancy = array_modes.from_multitrap(mtrap), array_modes.bath_occupancies(mtrap)
+    np.testing.assert_allclose(array_modes.output_spectrum(*array, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-9)
+    np.testing.assert_allclose(array_modes.homodyne_spectrum(*array, occupancy, ω, mtrap.cavity.θhom), np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-9)
+
+    thermal = 1 / np.expm1(hbar * array[0] / (k_B * DEFAULT_gas_kwargs['T']))
+    undamped = [toy_params['Γ_heating_dict'].get(label, 0.0) if toy_params else mtrap.recoil_heating_rate_dict[label] for label in mtrap.dimensions]
+    np.testing.assert_allclose(occupancy, thermal + undamped / array[1], rtol=1e-12)
+    if P == 1e-8:
+        np.testing.assert_allclose(occupancy[:2] / thermal[:2], [8.45, 4.73], rtol=2e-3)
+
+
+def test_a_detected_port_sees_its_share_of_the_output_spectrum():
+    """Behind a mirror with the share η of κ the spectrum is η S + 1 - η: the rest of its light is vacuum"""
+    from levisim.core.units import mbar
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_gas_kwargs
+    from levisim.physics.bead import Bead
+    LAM, ω = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL, np.linspace(110, 170, 301) * kHz
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=0.5 * np.pi)], gas_kwargs=dict(DEFAULT_gas_kwargs, P=1e-7 * mbar), ω_range=ω,
+        cavity_kwargs=dict(Δ=-450 * kHz, κ_ports=(270 * kHz, 80 * kHz), κ_loss=40 * kHz, detected_port=1, L=9.6e-3, θhom=0.7),
+    )
+    array, occupancy, η = array_modes.from_multitrap(mtrap), array_modes.bath_occupancies(mtrap), mtrap.cavity.detected_port_efficiency
+    assert η == pytest.approx(80 / 390, rel=1e-12, abs=0)
+    np.testing.assert_allclose(η * array_modes.output_spectrum(*array, occupancy, ω) + 1 - η, np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-9)
+    np.testing.assert_allclose(η * array_modes.homodyne_spectrum(*array, occupancy, ω, 0.7) + 1 - η, np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-9)
+
+
 def test_output_spectra_exact_bose_einstein_at_cryo():
     """BUG-10 regression: output_spectrum and homodyne_spectrum match MultiTrap(LAM) at T = 10 mK."""
     from levisim.multiphysics.enums import QuantumLinearTheoryMethod
@@ -619,7 +823,7 @@ def test_output_spectra_exact_bose_einstein_at_cryo():
 # --------------------------------------------------------------------------------------------------
 # gravity between two trapped masses
 # --------------------------------------------------------------------------------------------------
-def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0):
+def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0, **kwargs):
     """Two osmium spheres in harmonic traps coupled by Newtonian gravity, as in the Krisnanda notebook"""
     from levisim.multiphysics.multitrap import MultiTrap
     from levisim.physics.interactions import NewtonianGravity
@@ -630,7 +834,7 @@ def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0):
         num_traps=2, Cartesian_axes_per_trap=1, beads=[Sphere(r=R, material=osmium), Sphere(r=R, material=osmium)],
         trap_positions=[(0, 0, 0), (L_over_R * R, 0, 0)], trap_kwargs=[{'override_Ω_dict': {'x': Ω, 'y': Ω, 'z': Ω}}] * 2,
         interactions=[NewtonianGravity()], gas_kwargs={'P': P, 'T': T}, photon_recoil=False, static_cavity_shifts=False,
-        interaction_frequency_shifts='all',
+        interaction_frequency_shifts='all', **kwargs,
     )
 
 
@@ -685,11 +889,11 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
     assert np.isclose(η * ω**2, 1.36e-6, rtol=5e-3, atol=0)                          # the paper's 1.36e-6 s⁻² for osmium at L = 2.1R
     times = np.linspace(0, 400, 81)[1:]
-    # levisim prepares the states in the softened traps, a difference of order η² in E_N
+    # levisim squeezes the vacua of the softened traps ω√(1 - η), which are wider than those of the bare ones by (1 - η)^(-1/4)
     for n, r in ((0.0, 0.0), (0.003, 0.0), (0.0, 0.5)):
         V0 = product_state_covariance(pair, n, cavity=False, squeezing={'x1': (r, 0.0), 'x2': (r, 0.0)} if r else None)
         E = particle_log_negativity(pair, evolve_covariance(pair, V0, times, cavity=False), 1, cavity=False)
-        assert np.allclose(E, ge.log_negativity(η, ω * times, r=r, n=n), atol=6e-4)
+        np.testing.assert_allclose(ge.log_negativity(η, ω * times, r=r + np.log(1 - η) / 4, n=n), E, rtol=0, atol=1e-12)
     # Bose-Einstein heating_rate includes quantum zero-point fluctuations at low T
     Γ_q, ω_q, T_q = 10.0, 1e6, 10e-6
     n_be = 1.0 / np.expm1(hbar * ω_q / (k_B * T_q))
@@ -699,10 +903,11 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     E = ge.log_negativity(η, fine)
     assert np.isclose(E.max(), η, rtol=2e-2) and np.isclose(fine[np.argmax(E)], np.pi / (2 * (1 - η)), atol=2e-3)
     assert np.isclose(ge.log_negativity(η, fine, n=0.003).max(), η - np.log(1.006), rtol=3e-2)
-    assert np.isclose(ge.log_negativity(η, np.linspace(0.8, 1.2, 4001) * np.pi / (2 * η), r=1.73).max(), 2 * 1.73, rtol=1e-2)
+    for r in (1.73, 5.0, -10.0, 20.0):
+        assert np.isclose(ge.log_negativity(η, np.linspace(0.8, 1.2, 4001) * np.pi / (2 * η), r=r).max(), 2 * abs(r), rtol=1e-2)
     # nothing is lost at couplings far below double precision's 1e-16
     assert np.isclose(ge.log_negativity(1e-20, np.pi / 2), 1e-20, rtol=1e-6, atol=0)
-    # released masses: 100 μg of osmium from 100 kHz traps at L = 3R reach 0.01 (base 2) in 0.8 s
+    # released masses: 100 μg of osmium at L = 3R, from traps of ω = 10⁵ s⁻¹ (the paper's 100 kHz), reach 0.01 (base 2) in 0.8 s
     m = 1e-7
     L = 3 * (3 * m / (4 * np.pi * 22590.0))**(1 / 3)
     ω = 1e5
@@ -718,15 +923,93 @@ def test_heating_by_the_gas_removes_the_entanglement_as_in_levisim():
     ge = gravity_entanglement
     ω, R, T = 0.01, 1e-3, 1.0
     times = np.linspace(0, 400, 41)[1:]
-    for P in (1e-19, 1e-18, 3e-18):
-        pair = _gravity_pair(R, 2.1, ω, P=P * mbar, T=T)
+    for P, r in ((1e-19, 0.0), (1e-18, 0.5), (3e-18, 0.0)):
+        pair = _gravity_pair(R, 2.1, ω, P=P * mbar, T=T, brownian_bath=True)         # diffusion of the momentum alone, as here
         η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
-        Γ = float(pair.traps[0].Γth)
-        E = particle_log_negativity(pair, evolve_covariance(pair, product_state_covariance(pair, 0.0, cavity=False), times, cavity=False), 1, cavity=False)
-        mine = ge.log_negativity(η, ω * times, heating=ge.heating_rate(Γ, T, ω))
-        # levisim spreads the diffusion over both quadratures, this module puts it on the momentum: the same on average
-        assert np.allclose(E, mine, atol=1.5e-3) and np.isclose(E.max(), mine.max(), rtol=0.1, atol=2e-4)
-    assert mine.max() < 0.6 * η
+        V0 = product_state_covariance(pair, 0.0, cavity=False, squeezing={'x1': (r, 0.0), 'x2': (r, 0.0)} if r else None)
+        E = particle_log_negativity(pair, evolve_covariance(pair, V0, times, cavity=False), 1, cavity=False)
+        heating = ge.heating_rate(float(pair.traps[0].Γth), T, ω)
+        assert E.max() > 0.3 * η
+        np.testing.assert_allclose(ge.log_negativity(η, ω * times, r=r + np.log(1 - η) / 4, heating=heating), E, rtol=0, atol=1e-12)
+    assert E.max() < 0.6 * η
+
+
+def _log_negativity_in_80_digits(η, ωt, r, n, heating, released):
+    """E_N of the two normal modes, each moved and heated by a matrix exponential (van Loan's block form)"""
+    mp = pytest.importorskip('mpmath')
+    with mp.workdps(80):
+        η, v, σ = mp.mpf(η), mp.mpf(n) + mp.mpf(1) / 2, []
+        for stiffness in ((0, -2 * η) if released else (1, 1 - 2 * η)):
+            F = mp.expm(mp.mpf(ωt) * mp.matrix([[0, -1, 0, 0], [stiffness, 0, 0, heating], [0, 0, 0, -stiffness], [0, 0, 1, 0]]))
+            S = F[2:4, 2:4].T
+            σ.append(S * mp.diag([v * mp.exp(-2 * mp.mpf(r)), v * mp.exp(2 * mp.mpf(r))]) * S.T + S * F[0:2, 2:4])
+        both, invariant = mp.det(σ[0]) * mp.det(σ[1]), mp.det(σ[0]) + mp.det(σ[1]) - mp.det(σ[0] - σ[1])
+        return max(0.0, float(-mp.log(2 * (invariant - mp.sqrt(invariant**2 - 4 * both))) / 2))
+
+
+@pytest.mark.parametrize('η, ωt, r, n, heating, released', [
+    (1e-3, 1570.0, 4.5, 0.0, 0.0, False), (1e-3, 1570.0, -8.0, 0.0, 0.0, False), (1e-3, 1570.0, 20.0, 0.0, 0.0, False),
+    (1e-3, 1570.0, 8.0, 3.0, 0.0, False), (1e-3, 1500.0, 10.0, 0.0, 1e-9, False), (1e-3, 35.0, 10.0, 0.0, 0.0, True),
+    (1e-20, 1000.0, 0.0, 0.0, 3e-21, True), (1e-9, 0.01, 12.0, 0.0, 1e-10, False),
+    (0.2, 1.5, 0.4, 0.02, 0.01, False), (0.2, 2.4, -0.4, 0.02, 0.01, False), (0.2, 1.5, 0.4, 0.02, 0.01, True), (0.2, 2.4, -0.4, 0.0, 0.01, True),
+])
+def test_entanglement_in_closed_form_at_any_squeezing_and_heating(η, ωt, r, n, heating, released):
+    expected = _log_negativity_in_80_digits(η, ωt, r, n, heating, released)
+    assert expected > (0.05 if η > 1e-6 else 0.02 * η * ωt)
+    assert gravity_entanglement.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released) == pytest.approx(expected, rel=1e-11, abs=0)
+
+
+@pytest.mark.parametrize('Ω2', [1.0, -0.4, 0.0])
+def test_covariance_that_a_mode_gains_from_a_white_force(Ω2):
+    """W = ∫ S(t') diag(0, 1) S(t')ᵀ dt' from one matrix exponential (Van Loan), below and above abs(Ω²t²) = 3e-3, where the series ends"""
+    from scipy.linalg import expm
+    A, Q = np.array([[0.0, 1.0], [-Ω2, 0.0]]), np.diag([0.0, 1.0])
+    times = np.array([0.05, 0.08, 1.7])
+    N, W, det_W = gravity_entanglement._mode_step(Ω2, times)
+    for t, n, w, d in zip(times, N, W, det_W):
+        F = expm(np.block([[-A, Q], [np.zeros((2, 2)), A.T]]) * t)
+        np.testing.assert_allclose(n, F[2:, 2:].T - np.eye(2), rtol=1e-11, atol=1e-15)
+        np.testing.assert_allclose(w, F[2:, 2:].T @ F[:2, 2:], rtol=1e-10)
+        assert d == pytest.approx(np.linalg.det(F[2:, 2:].T @ F[:2, 2:]), rel=1e-9, abs=0)
+
+
+def test_released_masses_are_followed_until_they_have_fallen_onto_each_other():
+    """Two points released at rest a distance L apart meet when √(4Gm/L³) t = √(2η) ωt = π/2 (free fall, here integrated)"""
+    from scipy.integrate import solve_ivp
+    fall = solve_ivp(lambda t, y: [y[1], -0.5 / y[0]**2], [0, 2], [1, 0], events=lambda t, y: y[0] - 1e-3, rtol=1e-10, atol=1e-12)
+    assert fall.t_events[0][0] == pytest.approx(np.pi / 2, rel=1e-4, abs=0)
+    η = 1e-3
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        gravity_entanglement.log_negativity(η, np.array([1.0, 35.0]), released=True)      # √(2η) ωt = 1.565
+        gravity_entanglement.log_negativity(η, 1500.0)                                    # the traps hold them
+    with pytest.warns(LevisimWarning, match='have fallen onto each other before the end of this run, ωt = 40') as record:
+        gravity_entanglement.log_negativity(η, np.array([1.0, 40.0]), released=True)
+    assert record[0].filename == __file__
+
+
+def test_the_rotor_route_says_when_strong_squeezing_costs_it_digits():
+    ge = gravity_entanglement
+    η, ωt = 1e-2, 157.0
+
+    def carried(r):
+        return ge.evolve(ge.state(np.kron(np.eye(2), ge.squeezed_thermal(0.0, r))), ge.rotor(ge.hamiltonian(η), ωt))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        np.testing.assert_allclose(ge.state_log_negativity(carried(2.0)), ge.log_negativity(η, ωt, r=2.0), rtol=1e-8)
+    for r in (4.0, 6.0, 10.0):                                                       # 8.0119, inf and inf instead of 2r = 8, 12 and 20
+        with pytest.warns(LevisimWarning, match='loses digits to rounding') as record:
+            ge.state_log_negativity(carried(r))
+        assert record[0].filename == __file__
+    with pytest.warns(LevisimWarning, match='loses digits to rounding'):
+        ge.symplectic_eigenvalues(carried(10.0))
+
+
+def test_thermal_wavelength_of_a_gas_molecule():
+    """λ = h/√(2π m k_B T) = 0.504 Å for helium at 300 K"""
+    from scipy.constants import atomic_mass
+    assert gravity_entanglement.gas_wavelength(300.0, 4.0026 * atomic_mass) == pytest.approx(5.038e-11, rel=1e-3, abs=0)
 
 
 def _mechanical_drift_roots(Ω, Γ, g, Δ, κ):
@@ -773,7 +1056,7 @@ def test_array_modes_complex_couplings_degenerate_dark_and_guards():
     Γ_deg = np.array([1.0, 1.0, 50.0]) * kHz
     g_deg = np.array([-40.0, -40.0, -40.0]) * kHz
     guesses = array_modes.interlacing_guesses(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz)
-    with pytest.raises(RuntimeError, match="secular root did not converge"):
+    with pytest.raises(RuntimeError, match="secular root did not converge: 6 of the 8 eigenvalues"):       # the dark pair needs no search
         array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses, max_steps=1)
     roots = array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses)
     dark_pole = -0.5 * kHz - 300j * kHz
@@ -906,12 +1189,3 @@ def test_trap_energy_uses_the_whole_tensor_of_a_tabulated_particle():
         expected = -0.25 * np.real(E.conj() @ α_eff.real @ E)
         actual = tweezer_focus.trap_energy(tweezer_focus.focus_field(optics, *r), response)
         assert float(actual) == pytest.approx(expected, rel=1e-10, abs=0)
-
-
-def test_coherent_scattering_tweezer_field_general_polarisation():
-    """A-32 (GA-7) regression: tweezer_field uses drive_tweezer.polarisation instead of hardcoded y."""
-    from levisim.physics import Tweezer
-
-    pol = np.array([1.0, 1.0, 0.0]) / np.sqrt(2.0)
-    trap = Trap(tweezer=Tweezer(θ=np.pi / 4, polarisation=pol))
-    assert abs(coherent_scattering.scattering_amplitude(np.zeros(3), trap)) < 1e-12

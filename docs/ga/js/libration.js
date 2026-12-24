@@ -9,14 +9,22 @@
   var TWO_PI = 2 * Math.PI, SPIN = 0.05, OMEGA = TWO_PI * 0.55;   // screen units: the spin torque is drawn stronger than levisim's
   var state = { eps: 0, damp: -1.3, power: 0, temp: Math.log(300) / Math.LN10 },      // power: log10 of the laser power relative to the experiment's; temp: log10 of the gas temperature in K
        rng = GA.random(41), body = { th: 0.7, w: 0 }, turns = 0, past = [];
-  canvas.dataset.check = 'ok';   // the closed form is checked against the bivector torque in the export script
 
+  // the torque in units of OMEGA²: the restoring part is in units of ½ Δα E²
   function torque(th, eps) { return OMEGA * OMEGA * (-0.5 * Math.cos(2 * eps) * Math.sin(2 * th) + SPIN * Math.sin(2 * eps)); }
   function step(dt) {
     var eps = state.eps * Math.PI / 180, n = Math.max(1, Math.ceil(dt / 0.004)), h = dt / n, GAMMA = Math.pow(10, state.damp);   // damping by the gas, in units of the libration rate: the kicks grow with it, so the temperature stays the same
     for (var m = 0; m < n; m++) { body.w += (torque(body.th, eps) - GAMMA * OMEGA * body.w) * h + 0.35 * Math.sqrt(GAMMA / 0.05) * Math.sqrt(Math.pow(10, state.temp) / 300 / Math.pow(10, state.power)) * Math.sqrt(h) * rng.normal(); body.th += body.w * h; }
   }
   function potential(th, eps) { return -0.25 * Math.cos(2 * eps) * Math.cos(2 * th) - SPIN * Math.sin(2 * eps) * th; }
+  (function () {   // check against the bivector torque of levisim.ga, and the potential against the torque
+    var worst = 0, h = 1e-4;
+    D.check.forEach(function (c) {
+      var mine = torque(c[1], c[0]) / (OMEGA * OMEGA);
+      worst = Math.max(worst, Math.abs(mine - SPIN * Math.sin(2 * c[0]) - c[2]), Math.abs((potential(c[1] + h, c[0]) - potential(c[1] - h, c[0])) / (2 * h) + mine));
+    });
+    canvas.dataset.check = worst < 1e-6 ? 'ok' : 'differs by ' + worst.toExponential(2);
+  })();
 
   // a tilted view of the plane of polarisation, with the beam running up through it. The camera
   // drifts slowly from side to side, so that near and far parts move against each other.

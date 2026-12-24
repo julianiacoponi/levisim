@@ -20,8 +20,10 @@ from a motion to the covector that reads the force it meets,
 
 The light acts through the single dyad q (q & ·). Two consequences follow without solving anything.
 A motion in the hyperplane that the covector q is, `q & u = 0`, does not move the light at all:
-for equal frequencies that hyperplane holds M - 1 exactly dark modes. And because K differs from a
-diagonal map by one dyad, its determinant factorises,
+for equal frequencies that hyperplane holds M - 1 exactly dark modes. (This is for couplings g_j of
+one phase. Couplings of different phases read the array twice, through q and through q*, and only the
+M - 2 motions in both hyperplanes are dark.) And because K differs from a diagonal map by one dyad,
+its determinant factorises,
 
     det K(λ) = Π_j k_j(λ) · (1 + c(λ) q & K0⁻¹(q)),
 
@@ -35,11 +37,12 @@ rule for comparing motions: the Euclidean metric of the scaled coordinates, name
 """
 import numpy as np
 from numga import Algebra, NumpyContext
+from scipy.optimize import linear_sum_assignment
 
 __all__ = [
     'configuration_space', 'coordinate_planes', 'motion', 'displacements', 'coupling_vector', 'oscillator_map', 'cavity_response', 'dynamical_map',
     'secular', 'interlacing_guesses', 'mode_eigenvalues', 'mode_shape', 'brightness', 'static_modes',
-    'output_rows', 'output_spectrum', 'homodyne_spectrum', 'from_multitrap',
+    'output_rows', 'output_spectrum', 'homodyne_spectrum', 'from_multitrap', 'bath_occupancies',
 ]
 
 _NAMES = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -157,74 +160,116 @@ def _dark_subspace_constraints(Ω, g, indices):
     return np.stack((q, q.conj()))
 
 
+def _dark_count(Ω, g, indices, resolution):
+    """
+    How many of the equal oscillators `indices` stay at their bare pole: their number less the rank
+    of the readouts q and q* (1 for couplings of one phase, else 2). A coupling 2g below resolution · Ω
+    moves k_j by less than resolution² Ω² and counts as none.
+    """
+    constraints = _dark_subspace_constraints(Ω, g, indices)
+    return indices.size - np.linalg.matrix_rank(constraints, tol=resolution * Ω[indices[0]]**1.5)
+
+
+def _dark_poles(Ω, Γ, g):
+    """The bare poles that stay eigenvalues of the array, those of exactly dark modes"""
+    poles, left = [], set(range(len(Ω)))
+    while left:
+        j = min(left)
+        pole = -Γ[j] / 2 - 1j * Ω[j]
+        equal = _bare_pole_indices(Ω, Γ, pole)
+        poles += [pole] * _dark_count(Ω, g, equal, resolution=1e-8)
+        left -= {j, *equal}
+    return poles
+
+
+def _cavity_equation(Ω, Γ, q, Δ, κ, λ):
+    """
+    F(λ) = ((λ + κ/2)² + Δ²) `secular`(λ) and dF/dλ, read in the coordinate planes: with y_j = 1/k_j(λ),
+    F = (λ + κ/2)² + Δ² + Δ Σ_j |q_j|² y_j + ½ Σ_jl Im(q_j q_l*)² y_j y_l
+    """
+    one, two = Δ * np.abs(q)**2, np.imag(np.outer(q, q.conj()))**2
+    y = 1 / ((λ + Γ / 2)**2 + Ω**2)
+    dy = -2 * (λ + Γ / 2) * y**2
+    return (λ + κ / 2)**2 + Δ**2 + (one + two @ y / 2) @ y, 2 * (λ + κ / 2) + (one + two @ y) @ dy
+
+
+def _next_eigenvalue(Ω, Γ, q, Δ, κ, λ, known, tolerance, max_steps):
+    """
+    One more root of the characteristic polynomial F(λ) Π_j k_j(λ) of the drift matrix: Newton's
+    iteration from λ on the polynomial with the `known` roots divided out, so that none is found
+    twice. None if it does not converge.
+    """
+    known = np.array(known, dtype=complex)
+    λ = λ * (1 + 1e-4)                                                # a start may be a bare pole or a known root
+    for _ in range(max_steps):
+        last = λ
+        if np.any((λ + Γ / 2)**2 + Ω**2 == 0) or np.any(known == λ):
+            λ = λ * (1 + 1e-9)
+        F, dF = _cavity_equation(Ω, Γ, q, Δ, κ, λ)
+        if F == 0:
+            return λ
+        λ = λ - 1 / (dF / F + np.sum(2 * (λ + Γ / 2) / ((λ + Γ / 2)**2 + Ω**2)) - np.sum(1 / (λ - known)))
+        if abs(λ - last) <= tolerance * (abs(λ) + κ):
+            return λ
+    return None
+
+
+def _drift_eigenvalues(Ω, Γ, g, Δ, κ, starts, tolerance, max_steps):
+    """
+    The 2M + 2 eigenvalues of levisim's drift matrix, one member (Im λ < 0) of each pair λ, λ*: the
+    exactly dark modes, and one root of `secular` from each of the `starts` until none is left.
+    RuntimeError if some are missing, by their number and by the traces of the matrix and of its square.
+    """
+    q = 2 * np.asarray(g, dtype=complex) * np.sqrt(Ω)
+    found = _dark_poles(Ω, Γ, g)
+    known = [*found, *np.conj(found)]
+    for start in starts:
+        if len(known) == 2 * len(Ω) + 2:
+            break
+        λ = _next_eigenvalue(Ω, Γ, q, Δ, κ, start, known, tolerance, max_steps)
+        if λ is not None:
+            λ = complex(λ.real, -abs(λ.imag) if abs(λ.imag) > tolerance * (abs(λ) + κ) else 0)
+            found.append(λ)
+            known += [λ, λ.conjugate()] if λ.imag else [λ]
+    missing = 2 * len(Ω) + 2 - len(known)
+    trace, size = -κ - np.sum(Γ) - np.sum(known), κ + abs(Δ) + np.sum(Ω)
+    trace_of_square = κ**2 / 2 - 2 * Δ**2 + np.sum(Γ**2 / 2 - 2 * Ω**2) - np.sum(np.square(known))
+    if missing or abs(trace) > 1e-9 * size or abs(trace_of_square) > 1e-9 * size**2:
+        raise RuntimeError(
+            f'secular root did not converge: {missing} of the {2 * len(Ω) + 2} eigenvalues of the drift matrix are missing, '
+            f'which add up to {trace.real:.6g} rad/s; found (and their conjugates): {np.array(found)} rad/s. '
+            'Start closer to the missing modes, or raise max_steps'
+        )
+    return found
+
+
 def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
     """
-    Roots λ of `secular` by safeguarded Newton iteration from the complex `guesses`
-    (`interlacing_guesses`, or the eigenvalues of a drift matrix). Reduce a trial step if it
-    increases the residual; raise RuntimeError rather than returning an unconverged root.
-    True dark modes at bare poles ``k_j(λ) = 0`` are returned directly without dividing by a
-    singular `K0`. A shared bare pole alone need not be dark for complex couplings.
+    The mechanical modes λ, roots of `secular`, one for each of the complex `guesses`
+    (`interlacing_guesses`, or eigenvalues of a drift matrix) and none twice. A mode stands for the
+    pair λ, λ*; of two real roots (an overdamped or a statically unstable motion) it is the slower or
+    growing one.
+
+    Every eigenvalue of the drift matrix is found, by Newton's iteration with the roots known so far
+    divided out, and RuntimeError raised if one is missing. The modes are then matched to the guesses
+    and to the pole -κ/2 - i|Δ| of the empty cavity, whose mode is left out, with the least total
+    distance.
     [2π·Hz]
     """
-    Ω_arr = np.asarray(Ω, dtype=float)
-    Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
-    roots = []
-    dark_counts = {}
-    residual_tolerance = max(10 * tolerance, 100 * np.finfo(float).eps)
-    for guess in np.asarray(guesses, dtype=complex):
-        λ = guess
-        pole_indices = _bare_pole_indices(Ω_arr, Γ_arr, λ)
-        if pole_indices.size:
-            constraints = _dark_subspace_constraints(Ω_arr, g, pole_indices)
-            # Repeated seeds at a bare pole can return only as many exact dark
-            # roots as the nullity; all remaining seeds must enter the solver.
-            key = (tuple(pole_indices), np.sign(λ.imag))
-            used = dark_counts.get(key, 0)
-            if used < pole_indices.size - np.linalg.matrix_rank(constraints):
-                dark_counts[key] = used + 1
-                roots.append(λ)
-                continue
-        converged = False
-        for _ in range(max_steps):
-            scale = abs(λ) + 1.0
-            h = 1e-7 * scale
-            try:
-                f_val = secular(Ω_arr, Γ_arr, g, Δ, κ, λ)
-                slope = (secular(Ω_arr, Γ_arr, g, Δ, κ, λ + h) - secular(Ω_arr, Γ_arr, g, Δ, κ, λ - h)) / (2 * h)
-            except np.linalg.LinAlgError:
-                λ += 1e-6 * scale * (1.0 + 1.0j)
-                continue
-            if f_val == 0:
-                converged = True
-                break
-            if not np.isfinite(f_val) or not np.isfinite(slope) or slope == 0:
-                break
-            step = f_val / slope
-            if not np.isfinite(step):
-                break
-            if abs(step) <= tolerance * scale and abs(f_val) <= residual_tolerance:
-                converged = True
-                break
-            accepted = False
-            for halves in range(21):
-                trial = λ - step * 0.5**halves
-                if trial == λ:
-                    break
-                if not np.isfinite(trial):
-                    continue
-                try:
-                    if abs(secular(Ω_arr, Γ_arr, g, Δ, κ, trial)) < abs(f_val):
-                        λ = trial
-                        accepted = True
-                        break
-                except np.linalg.LinAlgError:
-                    continue
-            if not accepted:
-                break
-        if not converged:
-            raise RuntimeError(f"secular root did not converge from {guess!r}")
-        roots.append(λ)
-    return np.array(roots)
+    Ω = np.asarray(Ω, dtype=float)
+    Γ = np.broadcast_to(np.asarray(Γ, dtype=float), Ω.shape)
+    guesses = np.asarray(guesses, dtype=complex)
+    if len(guesses) > len(Ω):
+        raise ValueError(f'at most one guess for each of the {len(Ω)} mechanical modes, got {len(guesses)}')
+    cavity_pole = -κ / 2 - 1j * abs(Δ)
+    starts = [*guesses, cavity_pole, *interlacing_guesses(Ω, Γ, g, Δ, κ), cavity_pole]
+    eigenvalues = _drift_eigenvalues(Ω, Γ, g, Δ, κ, starts, tolerance, max_steps)
+    real = sorted((λ for λ in eigenvalues if not λ.imag), key=lambda λ: -λ.real)
+    modes = np.array([λ for λ in eigenvalues if λ.imag] + real[::2])
+    above = guesses.imag > 0
+    targets = np.append(np.where(above, guesses.conj(), guesses), cavity_pole)
+    _, matched = linear_sum_assignment(abs(targets[:, None] - modes))
+    return np.where(above, modes[matched[:-1]].conj(), modes[matched[:-1]])
 
 
 def interlacing_guesses(Ω, Γ, g, Δ, κ):
@@ -267,20 +312,22 @@ def mode_shape(Ω, Γ, g, λ, Δ=None, κ=None):
     common-phase) couplings this is K0(λ)⁻¹(q); at exact degenerate dark poles (k_j(λ) = 0) it
     returns a unit nullspace vector orthogonal to both optical coupling rows. If the rows
     span the entire degenerate group, this is not a dark mode and ValueError is raised.
-    Pass `Δ` and `κ` for general complex couplings with unequal phases.
+    Couplings of unequal phases read the array twice, through q and q*, and need `Δ` and `κ`.
     """
     Ω_arr = np.asarray(Ω, dtype=float)
     Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
     g_arr = np.asarray(g, dtype=complex)
     zero_idx = _bare_pole_indices(Ω_arr, Γ_arr, λ)
     if zero_idx.size:
-        constraints = _dark_subspace_constraints(Ω_arr, g_arr, zero_idx)
-        if np.linalg.matrix_rank(constraints) == zero_idx.size:
+        if _dark_count(Ω_arr, g_arr, zero_idx, resolution=1e-6) == 0:
             raise ValueError("the supplied bare pole has no dark mechanical mode")
-        _, _, vh = np.linalg.svd(constraints)
+        _, _, vh = np.linalg.svd(_dark_subspace_constraints(Ω_arr, g_arr, zero_idx))
         u = np.zeros(len(Ω_arr), dtype=complex)
         u[zero_idx] = vh[-1].conj()
         return u
+    one_phase = np.max(np.abs(np.imag(np.outer(g_arr, g_arr.conj())))) <= 1e-9 * np.max(np.abs(g_arr))**2
+    if not one_phase and (Δ is None or κ is None):
+        raise ValueError('mode_shape needs Δ and κ for couplings g of unequal phases')
     if Δ is not None and κ is not None and np.any(np.imag(g_arr) != 0):
         η, ηc = _cavity_propagators(λ, Δ, κ)
         K0 = oscillator_map(Ω_arr, Γ_arr, λ)
@@ -364,7 +411,7 @@ def output_rows(Ω, Γ, g, Δ, κ, ω):
 
 
 def _input_weights(occupancy):
-    """⟨in in†⟩ of each input: 1 and 0 for the optical vacuum, n + 1 and n for each thermal bath"""
+    """⟨in in†⟩ of each input: 1 and 0 for the optical vacuum, n + 1 and n for the bath of each motion"""
     occupancy = np.asarray(occupancy, dtype=float)
     return np.concatenate([[1.0, 0.0], np.column_stack([occupancy + 1, occupancy]).ravel()])
 
@@ -372,7 +419,12 @@ def _input_weights(occupancy):
 def output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω):
     """
     S_aout,aout(ω), two-sided, 1 for vacuum: levisim's `MultiTrap.heterodyne_spectrum` for motions
-    that couple only through the cavity, with `occupancy` the thermal occupancy of each motion
+    that couple only through the cavity. `occupancy` is the total occupancy of the bath of each motion,
+    photon recoil included: `bath_occupancies(mtrap)`. The thermal occupancy alone leaves the recoil
+    out, which in high vacuum is most of it.
+
+    This is the light of a cavity that it leaves through one mirror. A detected port that gets the
+    share η of κ (`Cavity.detected_port_efficiency`) sees η S + 1 - η.
     [1]
     """
     a_out, _ = output_rows(Ω, Γ, g, Δ, κ, ω)
@@ -382,7 +434,7 @@ def output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω):
 def homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ):
     """
     The spectrum of the quadrature e^{iθ} a_out + e^{-iθ} a_out†, 1 for vacuum: levisim's
-    `MultiTrap.homodyne_spectrum` at the homodyne angle θ
+    `MultiTrap.homodyne_spectrum` at the homodyne angle θ, with `occupancy` as in `output_spectrum`
     [1]
     """
     a_out, a_out_dagger = output_rows(Ω, Γ, g, Δ, κ, ω)
@@ -394,6 +446,7 @@ def from_multitrap(mtrap):
     (Ω, Γ, G, Δ_eff, κ) of a levisim `MultiTrap` whose motions couple only through the cavity
     (with Markovian mechanical baths): arrays over its dimensions (complex `d.G` when any coupling
     carries a phase, real float array otherwise), and the cavity's effective detuning and linewidth.
+    What heats the motions is not among them: see `bath_occupancies`.
     Raises `NotImplementedError` if `mtrap.brownian_bath` is True or `mtrap.mechanical_coupling_matrix`
     has non-negligible direct mechanical couplings g_jk.
     """
@@ -417,3 +470,14 @@ def from_multitrap(mtrap):
     g = np.real(G) if np.all(np.imag(G) == 0) else G
     Δ_eff = getattr(mtrap.cavity, 'Δ_eff', mtrap.cavity.Δ)
     return Ω, Γ, g, Δ_eff, mtrap.cavity.κ
+
+
+def bath_occupancies(mtrap):
+    """
+    The occupancy of the bath of each motion of a levisim `MultiTrap`, as `output_spectrum` and
+    `homodyne_spectrum` take it: the thermal phonons of the gas, and for every heating that brings no
+    damping (photon recoil, `Γ_heating_dict`) its rate over the damping rate Γ
+    [1]
+    """
+    factors = np.asarray(mtrap.quantum_factor_per_noise_operator, dtype=float)      # n + 1, n of the light, then of each motion
+    return factors[-2 * len(mtrap.dimensions):][1::2]
