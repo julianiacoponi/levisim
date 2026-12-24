@@ -1172,7 +1172,8 @@ class Trap:
             total = total + np.asarray(element.torque(self.linearisation_point, 0.0, self.bead), dtype=float)
         if self.finite_size_torque:
             from levisim.physics.rotation import finite_size_torque
-            total = total + finite_size_torque(*self.finite_size_tensors)
+            for arguments in self._finite_size_terms:
+                total = total + finite_size_torque(*arguments)
         return total
 
     @property
@@ -1191,21 +1192,43 @@ class Trap:
         (m·Ωj² from `override_Ω_dict` when it gives x, y and z and an optical gradient element is
         present, else the summed stiffness of optical gradient elements `Tweezer` and
         `DarkFocusTweezer` at `linearisation_point`) and the particle's lab-frame mass-weighted
-        second moment ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`)
+        second moment ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`). The stiffness is
+        the one at the particle's orientation; `static_torque` and `torque_stiffness_tensor` contain its
+        change with the orientation, too (`levisim.physics.rotation.finite_size_torque`)
         [N/m], [m²]
         """
         from levisim.physics.rotation import second_moment_tensor
-        optical_elements = self._optical_gradient_elements
-        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz') and optical_elements:
-            k = self.bead.m * np.diag([float(self.override_Ω_dict[axis])**2 for axis in 'xyz'])
-        else:
-            k = sum(
-                (np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float)
-                 for element in optical_elements),
-                np.zeros((3, 3)),
-            )
+        k = sum((k for _, k in self._finite_size_stiffness), np.zeros((3, 3)))
         S_body = second_moment_tensor(self.bead.inertia_tensor) / self.bead.m
         return k, np.asarray(self.bead.lab_tensor(S_body), dtype=float)
+
+    @property
+    def _finite_size_stiffness(self):
+        """
+        (element, stiffness tensor) of the optical gradient elements, whose sum is the stiffness of
+        `finite_size_tensors`; they share a measured stiffness in proportion to the traces of their own
+        [N/m]
+        """
+        elements = self._optical_gradient_elements
+        tensors = [np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float) for element in elements]
+        if elements and self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz'):
+            measured = self.bead.m * np.diag([float(self.override_Ω_dict[axis])**2 for axis in 'xyz'])
+            total = sum(np.trace(k) for k in tensors)
+            tensors = [measured * (np.trace(k) / total if total else 1 / len(tensors)) for k in tensors]
+        return list(zip(elements, tensors))
+
+    @property
+    def _finite_size_terms(self):
+        """
+        The arguments of `levisim.physics.rotation.finite_size_torque` for each optical gradient element;
+        the stiffness of a dark focus, which takes the particle as a sphere, does not depend on the
+        orientation
+        """
+        _, S = self.finite_size_tensors
+        return [
+            (k, S, element.lab_effective_polarisability(self.bead), element.polarisation) if element.is_optical else (k, S)
+            for element, k in self._finite_size_stiffness
+        ]
 
     @property
     def torque_stiffness_tensor(self):
@@ -1219,7 +1242,8 @@ class Trap:
             total = total + element.torque_stiffness(self.bead, None, self.linearisation_point)
         if self.finite_size_torque:
             from levisim.physics.rotation import finite_size_torque_stiffness
-            total = total + finite_size_torque_stiffness(*self.finite_size_tensors)
+            for arguments in self._finite_size_terms:
+                total = total + finite_size_torque_stiffness(*arguments)
         return total
 
     @property

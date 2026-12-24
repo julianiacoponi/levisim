@@ -46,7 +46,7 @@ from levisim.physics.fields.elements import Feedback, PhotonRecoil
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.kick import Kick
 from levisim.physics.particle import quaternion_to_rotation_matrix
-from levisim.physics.rotation import finite_size_torque, rotation_vector_between
+from levisim.physics.rotation import finite_size_torque, rotation_vector_between, second_moment_tensor
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.base import StochasticSimulation
@@ -144,7 +144,8 @@ class RigidBodySimulation(StochasticSimulation):
         angular_damping [None]: (Γx, Γy, Γz) [1/s]: a lab-frame cold-damping torque -Γj·L_lab,j
         finite_size_torque [trap.finite_size_torque]: the finite-size alignment torque of the extended
             particle in the trap's translational stiffness (`Trap.finite_size_tensors`, harmonic,
-            evaluated at the trap centre; scaled with the tweezer intensity modulation)
+            evaluated at the trap centre; it follows the polarisability along the light as the particle
+            turns, and the tweezer intensity modulation)
 
     backend ['auto']: 'numba' compiles the loop for a trap of at most one `Tweezer` plus `Feedback`
     elements, with the built-in controls but no callables; anything else runs the NumPy loop with
@@ -213,13 +214,6 @@ class RigidBodySimulation(StochasticSimulation):
         angular_damping = kwargs.get('angular_damping')
         self.angular_damping = None if angular_damping is None else np.asarray(angular_damping, dtype=float).reshape(3)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', getattr(self.trap, 'finite_size_torque', False)))
-        if self.finite_size_torque:
-            self._fs_k, _ = self.trap.finite_size_tensors
-            from levisim.physics.rotation import second_moment_tensor
-            self._fs_S_body = second_moment_tensor(self.particle.inertia_tensor) / self.particle.m
-        else:
-            self._fs_k = np.zeros((3, 3))
-            self._fs_S_body = np.zeros((3, 3))
 
         # the elements by role
         self.tweezers = [element for element in self.trap.fields if isinstance(element, Tweezer)]
@@ -246,6 +240,18 @@ class RigidBodySimulation(StochasticSimulation):
             (tweezer, particle.body_effective_polarisability_tensor(tweezer.k), np.asarray(tweezer.polarisation, dtype=complex))
             for tweezer in self.tweezers
         ]
+        # finite-size torque: the stiffness of each tweezer per polarisability along its light, which turns with
+        # the particle, and the stiffness of the other elements (dark focus)
+        self._fs_k_per_α = [np.zeros((3, 3)) for _ in self.tweezers]
+        self._fs_k = np.zeros((3, 3))
+        self._fs_S_body = second_moment_tensor(particle.inertia_tensor) / particle.m
+        if self.finite_size_torque:
+            for element, k in self.trap._finite_size_stiffness:
+                if element in self.tweezers:
+                    α0 = np.real(element.effective_polarisability(particle))
+                    self._fs_k_per_α[self.tweezers.index(element)] = k / α0 if α0 else k
+                else:
+                    self._fs_k = self._fs_k + k
         self._recoil_optics = {
             id(element): (
                 particle.body_effective_polarisability_tensor(element.tweezer.k),
@@ -389,7 +395,9 @@ class RigidBodySimulation(StochasticSimulation):
                 factor = factor + min(max(gain * s * ṡ, -η_max), η_max)
         if self.power_modulation is not None:
             factor = factor + float(self.power_modulation(t, X))
-        for tweezer, α_body, e in self._optics:
+        if self.finite_size_torque:
+            k_fs, S_fs = self._fs_k, R @ self._fs_S_body @ R.T
+        for (tweezer, α_body, e), k_per_α in zip(self._optics, self._fs_k_per_α):
             x, y, z = r
             amplitude2 = factor * tweezer.E_field_amplitude(x, y, z)**2
             u = R.T @ e  # the polarisation in the body frame
@@ -408,6 +416,10 @@ class RigidBodySimulation(StochasticSimulation):
             τ_b = τ_b + amplitude2 * (
                 0.5 * np.real(_cross(np.conj(v), u)) - tweezer.k**3 / (12 * π * ε0) * np.imag(_cross(np.conj(v), v))
             )
+            if self.finite_size_torque:
+                k_fs = k_fs + a * k_per_α
+                da = 2 * np.real(_cross(np.conj(np.real(α_body) @ u), u))  # change of a with a rotation about each body axis
+                τ_b = τ_b - 0.5 * factor * np.trace(k_per_α @ S_fs) * da
         if self.other_elements:
             orientation = q / np.sqrt(q @ q)
             for element in self.other_elements:
@@ -431,7 +443,7 @@ class RigidBodySimulation(StochasticSimulation):
                 if np.any(τ):
                     τ_b = τ_b + R.T @ τ
         if self.finite_size_torque:
-            τ_b = τ_b + factor * (R.T @ finite_size_torque(self._fs_k, R @ self._fs_S_body @ R.T))
+            τ_b = τ_b + factor * (R.T @ finite_size_torque(k_fs, S_fs))
         τ_lab = np.zeros(3)
         if self.torque_drive is not None:
             d = self.torque_drive

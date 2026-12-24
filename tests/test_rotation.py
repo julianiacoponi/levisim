@@ -800,6 +800,80 @@ def test_finite_size_torque_against_finite_differences_and_kamba_eq3():
     assert K[2, 2] / I[2, 2] == pytest.approx((Ω2[1] - Ω2[0]) * (p**2 - q**2) / (p**2 + q**2), rel=1e-10)
 
 
+def energy_of_the_whole_particle(tweezer, α_body, semi_axes, R):
+    """-¼ ∫ E*·Re(α)·E dV/V over an ellipsoid with the axes R in the beam (generalised Rayleigh–Gans), by Gauss quadrature"""
+    x, weights = np.polynomial.legendre.leggauss(8)
+    ρ, cosθ, φ = np.meshgrid((x + 1) / 2, x, 2 * π * np.arange(12) / 12, indexing='ij')
+    sinθ = np.sqrt(1 - cosθ**2)
+    points = np.stack([ρ * sinθ * np.cos(φ), ρ * sinθ * np.sin(φ), ρ * cosθ]).reshape(3, -1) * np.reshape(semi_axes, (3, 1))
+    w = np.broadcast_to((weights * (x + 1)**2)[:, None, None] * weights[None, :, None], ρ.shape).ravel()
+    X, Y, Z = R @ points
+    wz2 = 1 + (Z / tweezer.zR)**2
+    intensity = np.exp(-2 * (X**2 / tweezer.wx0**2 + Y**2 / tweezer.wy0**2) / wz2) / wz2
+    e = tweezer.polarisation
+    a = np.real(np.conj(e) @ (R @ np.real(α_body) @ R.T) @ e)
+    return -0.25 * tweezer.E0**2 * a * np.sum(w * intensity) / np.sum(w)
+
+
+@pytest.mark.parametrize('ψ, ζ', [(0.3, 0.0), (0.4, 0.5)])
+def test_finite_size_torque_is_the_derivative_of_the_energy_of_the_whole_particle(ψ, ζ):
+    # small against the waist, so that the quadratic expansion of the intensity is good to 6e-4
+    semi_axes = np.array([6*nm, 10*nm, 15*nm])
+    tweezer = Tweezer(wx0=0.7*μm, wy0=0.9*μm, polarisation=Tweezer.elliptical_polarisation(ψ, ζ))
+    q = axis_angle_quaternion((1, 2, -1), 0.8)
+    particle = Ellipsoid(*semi_axes, orientation=q)
+    α_body = particle.body_effective_polarisability_tensor(tweezer.k)
+    trap, point = Trap(fields=[tweezer], particle=particle), Trap(fields=[tweezer], particle=particle, finite_size_torque=False)
+
+    def energy(θ1, θ2=np.zeros(3)):
+        """what the extent of the particle changes, after a rotation θ1 and then θ2"""
+        R = quaternion_to_rotation_matrix(quaternion_multiply(
+            quaternion_from_rotation_vector(θ2), quaternion_multiply(quaternion_from_rotation_vector(θ1), q)))
+        a = np.real(np.conj(tweezer.polarisation) @ (R @ np.real(α_body) @ R.T) @ tweezer.polarisation)
+        return energy_of_the_whole_particle(tweezer, α_body, semi_axes, R) + 0.25 * tweezer.E0**2 * a
+
+    h, axes = 2e-3, np.eye(3)
+    torque = lambda θ: np.array([(energy(θ, -h * e) - energy(θ, h * e)) / (2 * h) for e in axes])
+    τ = torque(np.zeros(3))
+    np.testing.assert_allclose(trap.static_torque - point.static_torque, τ, atol=1e-3 * np.abs(τ).max())
+    K = np.stack([(torque(-h * e) - torque(h * e)) / (2 * h) for e in axes], axis=1)
+    np.testing.assert_allclose(trap.torque_stiffness_tensor - point.torque_stiffness_tensor, K, atol=1e-3 * np.abs(K).max())
+
+
+def test_libration_frequencies_with_the_finite_size_of_the_particle():
+    particle = aligned_spheroid()  # 70:50 nm along the polarisation
+    tweezer = Tweezer()
+    R0 = quaternion_to_rotation_matrix(particle.orientation)
+    α_body = particle.body_effective_polarisability_tensor(tweezer.k)
+    trap = Trap(tweezer=tweezer, particle=particle)
+    for i, axis in ((0, 'α'), (2, 'γ')):
+        h = 5e-3 * np.eye(3)[i]
+        U = [energy_of_the_whole_particle(tweezer, α_body, (50*nm, 50*nm, 70*nm),
+                                          quaternion_to_rotation_matrix(quaternion_from_rotation_vector(s * h)) @ R0) for s in (-1, 0, 1)]
+        K = (U[0] - 2 * U[1] + U[2]) / h[i]**2
+        assert trap.Ωθ[axis] == pytest.approx(np.sqrt(K / trap.Ij[axis]), rel=1e-4, abs=0)
+    assert trap.Ωθ['γ'] / (2 * π * 1e3) == pytest.approx(829.64, rel=1e-4, abs=0)
+
+
+@pytest.mark.parametrize('beams', [1, 2])
+def test_rigid_body_has_the_torque_of_the_trap_at_every_orientation(beams):
+    from levisim.simulation.backends import numba_available
+    fields = [Tweezer(polarisation=Tweezer.elliptical_polarisation(0.4, 0.5)), Tweezer(wx0=1.1*μm, wy0=0.8*μm)][:beams]
+    shape = Spheroid if beams == 1 else Ellipsoid
+    semi_axes = (150*nm, 60*nm) if beams == 1 else (60*nm, 90*nm, 150*nm)
+    start = shape(*semi_axes, orientation=axis_angle_quaternion((1, 2, -1), 0.8))
+    turned = shape(*semi_axes, orientation=axis_angle_quaternion((-1, 1, 2), 2.1))
+    common = {'trap': Trap(fields=fields, particle=start), 'gas_damping': False, 'Δt': 2e-9, 'num_samples': 200}
+    sim = RigidBodySimulation(backend='numpy', **common)
+    X = sim.X0.copy()
+    X[:6], X[6:10] = 0, turned.orientation
+    _, τ_body, R = sim.forces_and_torques(0.0, X)
+    np.testing.assert_allclose(R @ τ_body, Trap(fields=fields, particle=turned).static_torque, rtol=1e-9)
+    if beams == 1 and numba_available():
+        compiled = RigidBodySimulation(backend='numba', **common)
+        np.testing.assert_allclose(compiled.X, sim.X, rtol=1e-9, atol=1e-12 * np.abs(sim.X).max())
+
+
 def test_finite_size_torque_in_trap_and_rigid_body():
     from levisim.simulation.backends import numba_available
     particle = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((0, 1, 0)))

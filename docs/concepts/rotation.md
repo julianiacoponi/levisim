@@ -76,7 +76,10 @@ their volume, adding the generalised Rayleigh–Gans potential
 $U = \tfrac{1}{2}\mathrm{Tr}(\mathbf k\,\langle\mathbf r\mathbf r^\top\rangle)$ (Kamba et al., Nat.
 Commun. **14**, 7943 (2023), Eq. (3)), which lifts the $\alpha$–$\gamma$ degeneracy of a particle
 aligned with linear polarisation: for an ellipsoid with lab-aligned semi-axes $(p, q, r)$,
-$\Omega_{lx}^2 = (\Omega_z^2 - \Omega_y^2)(q^2 - r^2)/(q^2 + r^2)$. Enabled by default for
+$\Omega_{lx}^2 = (\Omega_z^2 - \Omega_y^2)(q^2 - r^2)/(q^2 + r^2)$. The stiffness $\mathbf k$ is
+proportional to the polarisability along the light, which turns with the particle, so the same potential
+also reduces the alignment torque of the point dipole to the mean intensity over the particle, by the
+factor $1 - 2\langle x^2/w_x^2 + y^2/w_y^2 + z^2/w_z^2\rangle$. Enabled by default for
 non-spherical shapes (`Trap(finite_size_torque=True)`); pass `finite_size_torque=False` for pure
 point-dipole torques.
 
@@ -156,6 +159,6 @@ static torques at the reference orientation are logged without rotating the part
 :fallback: concepts/figures/rotation_libration_psd.png
 
 Libration $\gamma$ of a 70:50 nm spheroid aligned with $y$ in 10 mbar, 3 K gas: Welch PSD of
-`RigidBodySimulation`, analytic thermal Lorentzian ($\Omega_\gamma/2\pi = 830.9$ kHz with default
+`RigidBodySimulation`, analytic thermal Lorentzian ($\Omega_\gamma/2\pi = 829.7$ kHz with default
 finite-size torque), and `MultiTrap` $\gamma_1$ spectra (both `brownian_bath=True` and RWA bath).
 ```

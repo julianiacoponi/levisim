@@ -326,34 +326,68 @@ def finite_size_potential(stiffness, second_moment):
     (`second_moment` is S/m). In the generalised Rayleigh–Gans picture the potential energy density
     follows the intensity, so the particle's own extent samples the trap curvature: the longer axis
     turns towards the weaker confinement (Kamba et al., Nat. Commun. 14, 7943 (2023), Eq. (3);
-    Seberson and Robicheaux, Phys. Rev. Research 2, 033437 (2020))
+    Seberson and Robicheaux, Phys. Rev. Research 2, 033437 (2020)). k is the stiffness at the
+    orientation of the particle: in a light field it is proportional to the polarisability along the
+    light (see `finite_size_torque`)
     [J]
     """
     return 0.5 * float(np.trace(np.asarray(stiffness, dtype=float) @ np.asarray(second_moment, dtype=float)))
 
 
-def finite_size_torque(stiffness, second_moment):
+def finite_size_torque(stiffness, second_moment, α_lab=None, polarisation=None):
     """
-    Lab-frame torque τ_j = -∂U/∂θ_j of `finite_size_potential` for small lab rotations θ
+    Lab-frame torque τ_j = -∂U/∂θ_j of `finite_size_potential` for small lab rotations θ ::
+
+        τ_j = -½·Tr(k ∂_j S) - ½·Tr(k S)·∂_j a/a,   S = ⟨r rᵀ⟩,   a = ê*·Re(α_lab)·ê
+
+    The second term belongs to a light field with the polarisation ê. Its stiffness k is proportional
+    to the polarisability a along ê, which turns with the particle; for a Gaussian focus the term
+    multiplies the alignment torque of the point dipole by 1 - 2⟨x²/wx² + y²/wy² + z²/wz²⟩, the mean
+    intensity over the particle. α_lab is the effective polarisability of the particle in the lab
+    frame at its present orientation; without it the stiffness does not depend on the orientation.
     [N·m]
     """
     k = np.asarray(stiffness, dtype=float)
     S = np.asarray(second_moment, dtype=float)
-    dS, _ = rotated_tensor_derivatives(S)
-    return -0.5 * np.einsum('ab,jba->j', k, dS)
+    dS, _ = _rotation_derivatives(S)
+    τ = -0.5 * np.einsum('ab,jba->j', k, dS)
+    if α_lab is not None:
+        da, _ = _relative_polarisability_derivatives(α_lab, polarisation)
+        τ = τ - 0.5 * np.trace(k @ S) * da
+    return τ
 
 
-def finite_size_torque_stiffness(stiffness, second_moment):
+def finite_size_torque_stiffness(stiffness, second_moment, α_lab=None, polarisation=None):
     """
-    Torque stiffness K_ij = -∂τ_i/∂θ_j of `finite_size_torque` for small lab rotations θ at the
-    current orientation; for an ellipsoid with principal axes along the lab axes (τ = 0) and
-    k = m·diag(Ωx², Ωy², Ωz²), K_x = (Ωz² - Ωy²)·(S_yy - S_zz), so that
-    Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
+    Torque stiffness K_ij = -∂τ_i/∂θ_j of `finite_size_torque` (same arguments) for small lab rotations
+    θ at the current orientation. With a stiffness k = m·diag(Ωx², Ωy², Ωz²) that does not depend on the
+    orientation (no α_lab), an ellipsoid with principal axes along the lab axes has τ = 0 and
+    K_x = (Ωz² - Ωy²)·(S_yy - S_zz), so that Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
     [N·m/rad]
     """
     k = np.asarray(stiffness, dtype=float)
     S = np.asarray(second_moment, dtype=float)
-    G = GENERATORS
-    dS, _ = rotated_tensor_derivatives(S)
-    ddS = np.einsum('iab,jbc->ijac', G, dS) - np.einsum('jab,ibc->ijac', dS, G)
-    return 0.5 * np.einsum('ab,ijba->ij', k, ddS)
+    dS, ddS = _rotation_derivatives(S)
+    K = 0.5 * np.einsum('ab,ijba->ij', k, ddS)
+    if α_lab is not None:
+        da, dda = _relative_polarisability_derivatives(α_lab, polarisation)
+        kdS = np.einsum('ab,jba->j', k, dS)
+        K = K + 0.5 * (np.outer(kdS, da) + np.outer(da, kdS) + np.trace(k @ S) * dda)
+    return K
+
+
+def _rotation_derivatives(T):
+    """
+    dT[i] = G_i T - T G_i, the change of the lab tensor T with a rotation about the lab axis i, and
+    ddT[i, j] = G_i dT[j] - dT[j] G_i, the change of dT[i] with a rotation about j
+    """
+    dT, _ = rotated_tensor_derivatives(T)
+    return dT, np.einsum('iab,jbc->ijac', GENERATORS, dT) - np.einsum('jab,ibc->ijac', dT, GENERATORS)
+
+
+def _relative_polarisability_derivatives(α_lab, polarisation):
+    """The two derivatives of `_rotation_derivatives` for a = ê*·Re(α_lab)·ê, divided by a (0 for a = 0)"""
+    e = np.asarray(polarisation, dtype=complex)
+    α = np.real(α_lab)
+    a, da, dda = (np.real(np.einsum('a,...ab,b->...', np.conj(e), T, e)) for T in (α, *_rotation_derivatives(α)))
+    return (da / a, dda / a) if a else (np.zeros(3), np.zeros((3, 3)))
