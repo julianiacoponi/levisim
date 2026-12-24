@@ -400,7 +400,7 @@ export class DarkFocusTweezerScene {
     this.bottleGroup.add(this.coreGlow);
     this.scene.add(this.bottleGroup);
 
-    // 9. Trapped SiO2 Microsphere (R = 575 nm) inside the dark focus
+    // 9. Trapped SiO2 Microsphere inside the dark focus
     this.beadMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.068, 32, 32),
       new THREE.MeshStandardMaterial({
@@ -637,8 +637,10 @@ export class DarkFocusTweezerScene {
     // Warning sign: lit when the particle is not held in the bottle
     if (this.warningSign && this.warningSign.userData && this.warningSign.userData.setWarning) {
       const msg = telemetry ? telemetry.status : 'TRAP LOST';
-      this.warningSign.userData.setWarning(!trapped, msg, performance.now() / 1000,
-        'KEEP n_p BELOW n_m, θ NEAR 180° AND SOME GAUSSIAN WEIGHT');
+      let advice = 'KEEP n_p BELOW n_m, θ NEAR 180° AND SOME GAUSSIAN WEIGHT';
+      if (/TOO LARGE/.test(msg)) advice = 'USE A SMALLER SPHERE OR A LOWER NA';
+      else if (/WEAK/.test(msg)) advice = 'RAISE THE POWER, OR KEEP THE GAUSSIAN WEIGHT NEAR 0.5';
+      this.warningSign.userData.setWarning(!trapped, msg, performance.now() / 1000, advice);
     }
 
     // Update Mode-Monitor CCD canvas (Fig. 1b)

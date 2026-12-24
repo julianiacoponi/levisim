@@ -90,8 +90,8 @@
       <div class="section">
         <div class="section-title">Microparticle &amp; Medium</div>
         <div class="ctrl">
-          <div class="ctrl-head"><span class="ctrl-label">Sphere Radius R</span><span id="val-radius" class="ctrl-val">575 nm</span></div>
-          <input id="sl-radius" type="range" min="100" max="900" step="5" value="575" />
+          <div class="ctrl-head"><span class="ctrl-label">Sphere Radius R</span><span id="val-radius" class="ctrl-val">250 nm</span></div>
+          <input id="sl-radius" type="range" min="100" max="900" step="5" value="250" />
         </div>
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Particle Index n<sub>p</sub> (SiO<sub>2</sub>)</span><span id="val-np" class="ctrl-val">1.45</span></div>
@@ -112,17 +112,19 @@
       </div>
 
       <div class="section">
-        <div class="section-title">Trap &amp; Non-Gaussian Telemetry</div>
+        <div class="section-title">Trap Telemetry</div>
         <div class="readout-grid">
           <div class="readout-card"><div class="readout-k">Trap State</div><div id="ro-status" class="readout-v good">—</div></div>
           <div class="readout-card"><div class="readout-k">Corner f<sub>c,x</sub></div><div id="ro-fc" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">Excess Kurtosis &kappa;</div><div id="ro-kurt" class="readout-v">—</div></div>
+          <div class="readout-card" title="0 for a Gaussian, &minus;0.64 for a sphere much smaller than the bottle, whose potential is quartic"><div class="readout-k">Excess Kurtosis &kappa;</div><div id="ro-kurt" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">Bottle W &times; H</div><div id="ro-bottle" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">Barrier Depth</div><div id="ro-depth" class="readout-v">—</div></div>
+          <div class="readout-card" title="The lowest pass that leads out of the bottle. It lies off the two axes, so it is lower than the walls in the plot of the potential."><div class="readout-k">Escape Barrier</div><div id="ro-depth" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">RMS &sigma;<sub>x</sub> / &sigma;<sub>z</sub></div><div id="ro-rms" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">Quartic k<sub>&rho;</sub></div><div id="ro-kr" class="readout-v">—</div></div>
+          <div class="readout-card"><div class="readout-k">Stiffness k<sub>x</sub> / k<sub>z</sub></div><div id="ro-k" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">Ratio m = n<sub>p</sub>/n<sub>m</sub></div><div id="ro-m" class="readout-v">—</div></div>
+          <div class="readout-card" title="Radiation pressure on the sphere, estimated, over the largest force that pulls it back along the beam. The potential of this lab leaves it out."><div class="readout-k">Radiation Pressure</div><div id="ro-push" class="readout-v">—</div></div>
         </div>
+        <p id="push-note" class="pw-note" hidden>This lab computes the gradient force only. On this sphere the radiation pressure, which it leaves out, is more than a tenth of the force that pulls the sphere back: the real sphere rests further along the beam, behind lower walls, or is pushed out.</p>
       </div>
     </div>
   </aside>
