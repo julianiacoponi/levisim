@@ -2049,21 +2049,30 @@ class Trap:
     def _static_forces(self, r, t=0.0):
         """
         List of the forces of the `_static_elements` at r and time t; an rf element (a `PaulTrap`) enters
-        through its time-averaged (secular) force
+        through its time-averaged force, which depends on the stiffness of the elements beside it
         [N]
         """
         x, y, z = as_position(r)
         return [
-            element.secular_force((x, y, z), self.bead) if element.is_time_dependent
-            else self.element_force(element, x, y, z, t)
+            element.static_force((x, y, z), self.bead, self._stiffness_beside(element, r))
+            if element.is_time_dependent else self.element_force(element, x, y, z, t)
             for element in self._static_elements
         ]
+
+    def _stiffness_beside(self, element, r):
+        """
+        Summed stiffness tensor at r of the static elements other than `element`
+        [N/m]
+        """
+        others = (other for other in self._static_elements if other is not element)
+        return sum((other.stiffness(r, self.bead) for other in others), np.zeros((3, 3)))
 
     def static_force(self, r, t=0.0):
         """
         Total position-dependent force of the elements at r and time t: the field, recoil and
         gravity elements (not the feedback damping or the kicks); a time-dependent element (a
-        `PaulTrap`) contributes its time-averaged `secular_force` instead of its force at t
+        `PaulTrap`) contributes its time-averaged `static_force`, given the stiffness of the other
+        elements at r, instead of its force at t
         [N]
         """
         return sum(self._static_forces(r, t), np.zeros(3))
@@ -2074,7 +2083,11 @@ class Trap:
         linearisation point)
         [N/m]
         """
-        return sum((element.stiffness(r, self.bead) for element in self._static_elements), np.zeros((3, 3)))
+        return sum((
+            element.static_stiffness(r, self.bead, self._stiffness_beside(element, r))
+            if element.is_time_dependent else element.stiffness(r, self.bead)
+            for element in self._static_elements
+        ), np.zeros((3, 3)))
 
     def find_equilibrium(self, r_guess=None, t=0.0):
         """

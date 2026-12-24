@@ -14,8 +14,9 @@ linearisation point):
 - ``noise(particle)``: the (two-sided) force spectral density the element adds, a 3×3 matrix [N²/Hz]
 - ``damping_rates(particle)``: linear velocity damping rates (Γx, Γy, Γz), F = -Γ·p [2π·Hz]
 - ``is_optical``: whether the element is a light field that polarises the particle
-- ``is_time_dependent``, ``secular_force(r, particle)``: for an explicitly time-dependent element
-  (a `PaulTrap`), the time-averaged force that static quantities (`Trap.find_equilibrium`) use
+- ``is_time_dependent``, ``static_force(r, particle, extra_stiffness)``: for an explicitly
+  time-dependent element (a `PaulTrap`), the time-averaged force that static quantities
+  (`Trap.find_equilibrium`) use
 - ``max_time_step(particle)``: the largest time step that resolves the element in a time-domain
   simulation (None if it sets no limit)
 """
@@ -65,7 +66,7 @@ class ForceElement(StateVersioned):
     - simulation_group ['field']: the slot in which `FreeSpaceSimulation` adds the force, one of
       'field', 'damping', 'kick', 'recoil', 'gravity' (see SIMULATION_GROUPS)
     - is_time_dependent [False]: True if `force` depends explicitly on t beyond switching on and off
-      (a `PaulTrap`); `Trap.static_force` then uses the time-averaged `secular_force`
+      (a `PaulTrap`); `Trap.static_force` then uses the time-averaged `static_force`
     - noise_in_simulation [False]: True if `FreeSpaceSimulation` adds the element's `noise` as extra
       white force noise (the tweezer's recoil noise is not added, as before; a `PaulTrap`'s electrode
       noise is)
@@ -103,12 +104,30 @@ class ForceElement(StateVersioned):
 
     def secular_force(self, r, particle):
         """
-        Time-averaged force at r, used for static quantities such as `Trap.find_equilibrium`
+        Force of the slow (secular) motion at r, i.e. the one whose gradient is `stiffness`
         [N]
 
         For an element that is not time dependent this is force(r, 0, particle).
         """
         return self.force(r, 0.0, particle)
+
+    def static_force(self, r, particle, extra_stiffness=None):
+        """
+        Time-averaged force on a particle that the trap holds at the mean position r, used for static
+        quantities such as `Trap.find_equilibrium`. The answer of a driven particle depends on what else
+        holds it: extra_stiffness is the stiffness tensor of the other elements at r (None: no others)
+        [N]
+
+        By default the `secular_force`; a `PaulTrap` overrides it.
+        """
+        return self.secular_force(r, particle)
+
+    def static_stiffness(self, r, particle, extra_stiffness=None):
+        """
+        Stiffness tensor K_ij = -∂F_i/∂r_j of `static_force` at r (by default `stiffness`)
+        [N/m]
+        """
+        return self.stiffness(r, particle)
 
     def max_time_step(self, particle=None):
         """

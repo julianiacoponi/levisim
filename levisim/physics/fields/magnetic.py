@@ -405,8 +405,8 @@ def _static_elements(trap):
 
 
 def _total_stiffness(trap, r):
-    """Sum of the stiffness tensors of the trap's static (field, recoil, gravity) elements at r [N/m]"""
-    return sum((element.stiffness(r, trap.bead) for element in _static_elements(trap)), np.zeros((3, 3)))
+    """The stiffness tensor -∂F/∂r of the trap's `static_force` at r [N/m]"""
+    return trap._static_stiffness(r)
 
 
 def _gravity_vector(trap):

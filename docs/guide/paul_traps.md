@@ -73,8 +73,10 @@ Fractional error of the pseudopotential vs next-order approximation relative to 
 
 **Frequency domain (secular & Floquet):** `PaulTrap.stiffness(r0, particle)` returns the additive
 pseudopotential stiffness $k_j = \tfrac14 m_n\Omega_\mathrm{rf}^2(a_j + q_j^2/2)$, which sets
-`Trap.Ωj` and static sag (`Trap.find_equilibrium`). By default, `MultiTrap(paul_exact_frequencies=True)`
-folds the diagonal stiffness of all other elements, static cavity shifts, and interactions into $a_j$
+`Trap.Ωj`. A static balance (`Trap.find_equilibrium`) needs the time average of the rf force on a
+particle that is held at a mean position, `PaulTrap.static_force`, which is exact and does not depend on
+`secular_order` (see [below](#micromotion-sag-and-electrode-heating)). By default,
+`MultiTrap(paul_exact_frequencies=True)` folds the diagonal stiffness of all other elements, static cavity shifts, and interactions into $a_j$
 and solves the exact Floquet secular frequencies (raising `ValueError` if any axis is unstable;
 `Trap.paul_trap_report()` returns the full hybrid Mathieu report, depth, and heating rates).
 
@@ -97,9 +99,35 @@ hybrid = Trap(tweezer=Tweezer(), bead=Bead(charge=150), extra_fields=[paul])
 ## Micromotion, sag, and electrode heating
 
 A static displacement $u_j$ from the rf null (from gravity, `UniformElectricField(E)` giving
-$u_j = QE_j/k_j$, or an offset tweezer) drives excess micromotion at $\Omega_\mathrm{rf}$ with
-amplitude $\lvert q_j\rvert u_j/2$ (`excess_micromotion_amplitude`), alongside secular micromotion
-sidebands at $f_\mathrm{rf} \mp \Omega_j/2\pi$.
+$u_j = QE_j/k_j$, or an offset tweezer) drives excess micromotion at $\Omega_\mathrm{rf}$, alongside
+secular micromotion sidebands at $f_\mathrm{rf} \mp \Omega_j/2\pi$. With the stiffness $K$ of the other
+elements that hold the particle, its amplitude $A_j$ and the mean rf force are, for a small
+$\lvert q_j\rvert$,
+
+$$
+A_j = \left\lvert\frac{q_j u_j/2}{1 - K_{jj}/(m_n\Omega_\mathrm{rf}^2)}\right\rvert, \qquad
+\langle F_j^\mathrm{rf}\rangle = -\frac{\tfrac18 m_n\Omega_\mathrm{rf}^2 q_j^2\, u_j}
+{1 - K_{jj}/(m_n\Omega_\mathrm{rf}^2)}.
+$$
+
+In a Paul trap alone ($K = 0$) these are $\lvert q_j\rvert u_j/2$ and the pseudopotential force. A tweezer
+that holds the particle well above the rf frequency suppresses the micromotion by
+$\Omega_\mathrm{rf}^2/\Omega_\mathrm{opt}^2$, and the mean rf force then points *away* from the rf null.
+`PaulTrap.excess_micromotion_amplitude` (give it `extra_stiffness=K` in a hybrid trap) and
+`Trap.find_equilibrium` use the exact response, from Hill's equation:
+
+```python
+from levisim.core.units import nm, μm
+
+tweezer, bead = Tweezer(), Bead(charge=150)
+offset = PaulTrap.ring(V_rf=900, Ω_rf=20*kHz, r0=1*mm, axis='x', κ_geom=0.5, centre=(1*μm, 0, 0))
+r = Trap(tweezer=tweezer, bead=bead, extra_fields=[offset]).find_equilibrium()   # x = -0.09 nm
+K = tweezer.stiffness(None, bead)
+offset.excess_micromotion_amplitude(r - offset.centre, bead, extra_stiffness=K)  # 13.5 nm along x
+```
+
+Here $\Omega_\mathrm{opt}/\Omega_\mathrm{rf} = 7.8$: $\lvert q_x\rvert u_x/2$ would be 814 nm, and the
+pseudopotential would pull the particle 5.4 nm towards the rf null.
 
 ```{levisim-plot} paul_trap_spectrum
 :alt: Simulated spectrum of a ring trap under gravity
@@ -129,5 +157,9 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
   traps.
 - `Trap.Ωj` uses lowest-order pseudopotential stiffness (additive); `MultiTrap` computes per-axis
   exact Floquet frequencies folding in diagonal stiffnesses (off-diagonal terms enter as couplings; a
-  trap with two `PaulTrap` elements falls back to summed lowest-order stiffness).
+  trap with two `PaulTrap` elements falls back to summed lowest-order stiffness). In a Paul trap alone
+  the lowest order is too low by 0.8, 1.8 and 3.3 % at $\lvert q\rvert$ = 0.2, 0.3 and 0.4. In a hybrid
+  trap the rf part of $\Omega_j^2$ is $1/(1 - a_j)$ times that of the pseudopotential: the lowest order is
+  too low where the other elements hold the particle below $\Omega_\mathrm{rf}/2$ ($a_j < 1$), too high
+  above (by 0.3 % along $x$ in the hybrid trap of this page).
 - Electrode noise is additive white noise; rf amplitude (parametric) noise is not modelled.
