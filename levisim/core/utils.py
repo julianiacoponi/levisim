@@ -122,7 +122,7 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
     The filter is applied as second-order sections (scipy.signal.sosfiltfilt), which avoids the
     round-off problems of the transfer-function (b, a) form for high orders or narrow bands.
     plot: show the frequency response of one pass, h(f), and that of the filter as applied: the backward
-    pass multiplies by h*, so it has gain |h|² (-6 dB at the edges of the band) and no phase
+    pass multiplies by ``h*``, so it has gain ``|h|²`` (-6 dB at the edges of the band) and no phase
     [units of signal]
     """
     # imported here, not at the top: scipy.signal takes about half a second to import
