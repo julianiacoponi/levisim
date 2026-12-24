@@ -186,6 +186,20 @@ def test_binary_file_holds_counts_until_their_volts_are_given(tmp_path):
     np.testing.assert_allclose(run.traces['x'].values, volts['x'] / 1.5e6, atol=1e-10)
 
 
+def test_temperature_with_the_mass_of_an_assumed_bead_warns(tmp_path):
+    t = np.arange(4000) * 1e-6
+    path = tmp_path / 'run.mat'
+    write_recording(path, {'x': np.cos(2 * np.pi * 120e3 * t), 'y': 0 * t}, 1e-6, None)
+    assumed = SpectralDensityEstimate(Experiment(str(path), V_per_m_calibrations_dict={'x': 1e6}), 'xx', num_segments=4, fit=False)
+    given = SpectralDensityEstimate(Experiment(str(path), V_per_m_calibrations_dict={'x': 1e6}, trap=Trap()), 'xx', num_segments=4, fit=False)
+    with pytest.warns(LevisimWarning, match='mass of the default bead') as record:
+        temperature = assumed.temperature_via_area
+    assert [w.filename for w in record] == [__file__]
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        assert given.temperature_via_area == temperature
+
+
 def test_trace_info_reports_sample_count_in_megasamples(capsys):
     """Trace.info prints num_samples in Megasamples (1,000 samples == 0.001000 Megasamples)."""
     rng = np.random.default_rng(seed=0)
