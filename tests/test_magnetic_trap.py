@@ -244,6 +244,21 @@ def test_levitation_condition_isotropic(material, χ):
     )
 
 
+@pytest.mark.parametrize('χ', [BISMUTH.χ_m, 1e-3])
+def test_the_field_falls_upwards_to_lift_a_diamagnet_and_rises_to_lift_a_paramagnet(χ):
+    particle = Sphere(r=5e-6, material=BISMUTH.replace(χ_m=χ))
+    need = MagneticTrap(LocalFieldExpansion(B0=(0, 0, 1))).required_B_gradB(particle)
+    assert need > 0                                       # a magnitude
+    G = np.sign(χ) * need / 2.0                           # ∂B/∂z in a field of 2 T along z
+    element = MagneticTrap(LocalFieldExpansion(B0=(0, 0, 2.0), gradient=np.diag([-G / 2, -G / 2, G])))
+    trap = Trap(fields=[element, Gravity(direction=(0, 0, -1))], particle=particle)
+    np.testing.assert_allclose(element.force(np.zeros(3), 0.0, particle)[2], particle.m * g_earth, rtol=1e-12)
+    if χ < 0:                                             # the vertical balance is stable
+        report = trap.magnetic_trap_report(trap_depth_method='rays')
+        np.testing.assert_allclose(report['B_gradB'], need, rtol=1e-12)
+        assert f'sign(χ)·B∂B/∂h = {need:.5g} T²/m' in trap.magnetic_trap_report_str(trap_depth_method='rays')
+
+
 def test_levitation_condition_matches_houlton_table_for_silica():
     # Houlton et al., Rev. Sci. Instrum. 89, 125107 (2018), Table 1: SiO2, ρ = 2200 kg/m³, χ = -11.28e-6,
     # levitation (B∇B)_z = 2400 T²/m (quoted to 2 significant figures)

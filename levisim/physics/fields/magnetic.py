@@ -21,9 +21,11 @@ graphite) has a body-frame tensor χ, turned into the lab frame by the particle'
 With a `Gravity` element a diamagnet (χ < 0) levitates where the magnetic force balances its weight,
 which needs (for isotropic χ and the field along the vertical ŷ) ::
 
-    B ∂B/∂y = μ0 ρ g / |χ_eff|      (the levitation condition, e.g. 2400 T²/m for silica)
+    |B ∂B/∂y| = μ0 ρ g / |χ_eff|    (the levitation condition, e.g. 2400 T²/m for silica)
 
-independent of the particle's size, as are the trap frequencies Ω_j² = (-χ/2μ0ρ) ∂²B²/∂r_j² (B² = B·B).
+with B falling upwards, B ∂B/∂y < 0: a diamagnet is pushed towards the weaker field (a paramagnet, χ > 0,
+towards the stronger one, so it needs B ∂B/∂y > 0). The condition is independent of the particle's size, as
+are the trap frequencies Ω_j² = (-χ/2μ0ρ) ∂²B²/∂r_j² (B² = B·B).
 `Trap.magnetic_trap_report` solves for the equilibrium and reports the stiffness, frequencies, the
 levitation margin and the trap depth; see the guide page "Magnetic levitation".
 
@@ -261,9 +263,10 @@ class MagneticTrap(ForceElement):
 
     def required_B_gradB(self, particle, g=None, field_direction=None):
         """
-        The field-gradient product B ∂B/∂h along the upward vertical that holds the particle against
-        gravity, μ0 ρ g / (-χ) (χ < 0 the effective susceptibility along the field direction; for an
-        isotropic particle field_direction is not needed)
+        Magnitude of the field-gradient product B ∂B/∂h along the upward vertical that holds the particle
+        against gravity, μ0 ρ g / ``|χ|``, with χ the effective susceptibility along the field direction (for
+        an isotropic particle field_direction is not needed). The field has to fall upwards for a
+        diamagnet (B ∂B/∂h < 0) and to rise for a paramagnet
         [T²/m]
         """
         from levisim.core.constants import g as g_earth
@@ -637,9 +640,9 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
     - 'χ_eff' [·]: the lab-frame effective susceptibility tensor; 'χ_along_B' its projection on B̂
     - 'magnetic_force' [N] and 'weight' [N] (m g, 0 without gravity) at the equilibrium
     - 'required_B_gradB' [T²/m]: μ0 ρ g divided by the magnitude of χ_along_B, the levitation condition (None without gravity)
-    - 'B_gradB' [T²/m]: the actual ½ ∂(B·B)/∂h along the upward vertical at the equilibrium, signed
-      positive when it lifts the particle (equal to 'required_B_gradB' when the field alone holds the
-      weight)
+    - 'B_gradB' [T²/m]: sign(χ)·B ∂B/∂h, with B ∂B/∂h = ½ ∂(B·B)/∂h along the upward vertical at the
+      equilibrium: positive when it lifts the particle, i.e. for a diamagnet where B falls upwards (equal
+      to 'required_B_gradB' when the field alone holds the weight)
     - 'levitation_margin' [·]: the largest upward magnetic force on the vertical line through the
       equilibrium (± scan_range) divided by the weight; ≥ 1 means the field can hold the particle
     - 'stiffness' [N/m] (all static elements) and 'magnetic_stiffness' [N/m] (this element) at the
@@ -791,7 +794,7 @@ def magnetic_trap_report_str(report):
     ]
     if r['required_B_gradB'] is not None:
         lines.append(
-            f'  levitation: B∂B/∂h = {r["B_gradB"]:.5g} T²/m (needed {r["required_B_gradB"]:.5g} T²/m), '
+            f'  levitation: sign(χ)·B∂B/∂h = {r["B_gradB"]:.5g} T²/m (needed {r["required_B_gradB"]:.5g} T²/m), '
             f'margin = {r["levitation_margin"]:.4g}'
         )
     lines.append(f'  Ω_axes/2π = {np.array2string(r["Ω_axes"] / Hz, precision=5)} Hz')

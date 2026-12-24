@@ -62,14 +62,17 @@ the bias would miss. A second magnetic element raises a `ValueError`.
 
 ## Levitation condition and `magnetic_trap_report`
 
-Against gravity $g$ along $-\hat{\mathbf{h}}$, an isotropic diamagnet levitates where
+Against gravity $g$ along $-\hat{\mathbf{h}}$, an isotropic diamagnet levitates where the field falls
+upwards at the rate
 
 $$
-B\,\frac{\partial B}{\partial h} = \frac{\mu_0 \rho g}{\lvert\chi_\mathrm{eff}\rvert}
+-B\,\frac{\partial B}{\partial h} = \frac{\mu_0 \rho g}{\lvert\chi_\mathrm{eff}\rvert}
 $$
 
-(`MagneticTrap.required_B_gradB`: ~2404 T²/m for silica, 707 T²/m for bismuth, 60 T²/m for
-pyrolytic graphite along its $c$-axis), independent of particle radius.
+(the magnitude is `MagneticTrap.required_B_gradB`: ~2404 T²/m for silica, 707 T²/m for bismuth,
+60 T²/m for pyrolytic graphite along its $c$-axis), independent of particle radius. A paramagnet
+($\chi > 0$) is drawn to the stronger field and needs the opposite sign; the report gives
+$\mathrm{sign}(\chi)\,B\,\partial B/\partial h$, which is positive where the field lifts the particle.
 
 `Trap.magnetic_trap_report(r_guess=..., scan_range=...)` (and `magnetic_trap_report_str`) finds the
 static equilibrium via vertical line scan plus Newton refinement, then reports field values,
@@ -129,7 +132,7 @@ $$
 $$
 
 Add `EddyCurrentDamping(source, position, conductivity=None, temperature=300)` to `Trap.fields`
-(uses `Material.σ` for isotropic conductors such as `BISMUTH`, or an explicit scalar conductivity;
+(uses `Material.conductivity` for isotropic conductors such as `BISMUTH`, or an explicit scalar conductivity;
 for anisotropic conductors like `PYROLYTIC_GRAPHITE`, `magnetic_trap_report` reports lower and upper
 `eddy_damping_rate_bounds`).
 
@@ -145,8 +148,9 @@ $$
 
 The image repels the magnet along the surface normal $\hat{\mathbf{n}}$ and torques
 $\boldsymbol{\mu}$ parallel to the plane. Against gravity along $-\hat{\mathbf{n}}$ (Vinante et al.,
-Phys. Rev. Applied **13**, 064027 (2020)), the equilibrium height (`meissner_levitation_height`),
-vertical frequency, and out-of-plane tilt stiffness are
+Phys. Rev. Applied **13**, 064027 (2020)), with the moment in its stable orientation *parallel* to the
+surface, the equilibrium height (`meissner_levitation_height`), vertical frequency, and out-of-plane tilt
+stiffness are
 
 $$
 h_0 = \left(\frac{3\mu_0\lVert\boldsymbol{\mu}\rVert^2}{64\pi m g}\right)^{1/4}, \qquad
@@ -157,14 +161,19 @@ $$
 ```python
 from levisim.physics.fields import Gravity, MeissnerImagePlane, meissner_levitation_height
 from levisim.physics import Material, Sphere, Trap
+from levisim.physics.particle import body_axis_to_quaternion
 from levisim.core.units import μm
 
 ndfeb = Material(name='NdFeB', ρ=7430, magnetisation=8.6e5)  # A/m along body +z
-magnet = Sphere(r=25*μm, material=ndfeb)
-h0 = meissner_levitation_height(magnet.magnetic_moment[2], magnet.m)
+# the magnet lies on its side: body z, and with it the moment, along x, parallel to the surface
+magnet = Sphere(r=25*μm, material=ndfeb, orientation=body_axis_to_quaternion((1, 0, 0)))
+h0 = meissner_levitation_height(magnet.magnetic_moment[2], magnet.m)          # 334 μm
 trap = Trap(fields=[MeissnerImagePlane(normal=(0, 0, 1)), Gravity(direction=(0, 0, -1))],
             particle=magnet, linearisation_point=(0, 0, h0))
 ```
+
+(In the default orientation the moment points along the surface normal: the repulsion is twice as strong,
+the balance lies at $2^{1/4}h_0$, and the magnet tips over.)
 
 `MeissnerImagePlane` provides both `force` and `torque` for 6-DOF `RigidBodySimulation` (NumPy
 backend; see [Rotation](../concepts/rotation.md)). An infinite flat plane provides no lateral or
