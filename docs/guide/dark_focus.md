@@ -107,7 +107,8 @@ spectra of the overdamped motion from `analyze()`, or give the samples this time
   `analyze()` the ratio (`scattering_ratio`), with a `LevisimWarning` above 0.1.
 - **Accuracy.** For the setting of the table and $R$ = 100–575 nm the radial wall is within 15 % of the
   exact Lorenz–Mie one, averaged over the directions along and across the polarisation. These two differ by
-  about 10 % up to 450 nm and by 30 % at 575 nm; the model has no polarisation.
+  about 10 % up to 450 nm and by 30 % at 575 nm; the model has no polarisation. Away from $\theta = \pi$ the
+  15 % hold up to 400 nm; at 130° the wall of the 575 nm sphere comes out a third too high.
 - **Trapping condition:** requires $n_p < n_m$ ($\alpha < 0$), $\theta \approx \pi$, and balanced
   mode weights (`gauss_weight ≈ 0.5`). `dft.analyze(bead)` flags weak barriers ($< 3\,k_B T$),
   phase detuning, spheres too large for the bottle, and attractive regimes ($n_p \ge n_m$). With less light

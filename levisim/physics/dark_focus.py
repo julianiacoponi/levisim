@@ -132,7 +132,8 @@ class DarkFocusTweezer(ForceElement):
     - Corrections beyond the paraxial beam and the first Born order. In the
       setting of :meth:`almeida2023_preset` the radial wall is within 15 % of
       the exact Lorenz-Mie one, averaged over the directions along and across
-      the polarisation, from ``R = 100 nm`` to ``575 nm``.
+      the polarisation, from ``R = 100 nm`` to ``575 nm``. Away from ``θ = π``
+      this holds up to ``R = 400 nm``; for 575 nm at 130° it is a third too high.
 
     Parameters
     ----------
@@ -789,9 +790,9 @@ class DarkFocusTweezer(ForceElement):
             if ratio > 0.1:
                 warnings.warn(
                     f'the force of DarkFocusTweezer leaves out radiation pressure, and here it matters: on this sphere '
-                    f'(radius {R / nm:.0f} nm) it is about {push:.1e} N along the beam, {ratio:.2g} of the largest force '
-                    f'that pulls the sphere back ({restoring:.1e} N). The real sphere rests further along +z, behind '
-                    'lower walls, or is pushed out. Use a smaller sphere, or a force from generalised Lorenz-Mie theory',
+                    f'(radius {R / nm:.0f} nm) it is about {ratio:.1f} of the largest force that pulls it back along the '
+                    'beam. The real sphere rests further along +z, behind lower walls, or is pushed out. Use a smaller '
+                    'sphere, or a force from generalised Lorenz-Mie theory',
                     LevisimWarning, stacklevel=2,
                 )
 
