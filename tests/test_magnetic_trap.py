@@ -381,6 +381,33 @@ def test_find_equilibrium_and_linearisation_at_equilibrium():
     assert np.all(np.isfinite([at_eq.Ωx, at_eq.Ωy, at_eq.Ωz]))
 
 
+def test_a_bias_field_adds_to_the_source_and_not_as_a_second_element():
+    """
+    A quadrupole and a 20 mT bias coil along x: the zero of the total field, where a diamagnet sits, moves by
+    -B0/G = -20 μm. The energy is quadratic in the total field, so two elements would leave the particle at 0
+    """
+    particle = Sphere(r=5e-6, material=BISMUTH)
+    quadrupole = LocalFieldExpansion(gradient=np.diag([1000.0, 1000.0, -2000.0]))
+    bias = LocalFieldExpansion(B0=(0.02, 0, 0))
+    trap = Trap(fields=[MagneticTrap(quadrupole + bias)], particle=particle)
+    np.testing.assert_allclose(trap.find_equilibrium(), [-0.02 / 1000, 0, 0], rtol=1e-9, atol=1e-18)
+    χ = BISMUTH.χ_m / (1 + BISMUTH.χ_m / 3)
+    np.testing.assert_allclose(trap.field_force(3e-6, -2e-6, 1e-6),
+                               particle.V * χ / μ0 * np.array([1000 * 0.023, 1000 * -2e-3, -2000 * -2e-3]), rtol=1e-12)
+
+    with pytest.raises(ValueError, match=r'MagneticTrap\(source_a \+ source_b\)'):
+        Trap(fields=[MagneticTrap(quadrupole), MagneticTrap(bias)], particle=particle)
+    with pytest.raises(ValueError, match='2 MagneticTrap elements'):
+        Trap(tweezer=Tweezer(), bead=particle, extra_fields=[MagneticTrap(quadrupole), MagneticTrap(bias)])
+    # an element added later is refused at the next use of the trap
+    trap.fields.append(MagneticTrap(bias))
+    for use in (lambda: trap.Ωx, trap.find_equilibrium, lambda: trap.field_force(0, 0, 0)):
+        with pytest.raises(ValueError, match='2 MagneticTrap elements'):
+            use()
+    trap.fields.pop()
+    assert trap.Ωx > 0
+
+
 def test_off_diagonal_stiffness_becomes_intra_trap_couplings():
     # a quadrupole whose principal axes are turned by 30° about z couples x and y
     G = _rotation((0, 0, 1), np.pi / 6) @ np.diag([1.0, 0.5, -1.5]) @ _rotation((0, 0, 1), np.pi / 6).T * 1e5
@@ -433,6 +460,12 @@ def test_eddy_current_damping_formula_and_trap_rates():
                                eddy.damping_rates(particle) * BISMUTH.conductivity / σ, rtol=1e-14)
     with pytest.raises(NotImplementedError, match='sphere'):
         eddy.damping_rates(Spheroid(1e-6, 2.0, material=BISMUTH))
+    # the friction is quadratic in the total gradient: twice the field damps four times as fast, which two
+    # elements would not give
+    twice = Trap(fields=[MagneticTrap(source), EddyCurrentDamping(source + source, conductivity=σ)], particle=particle)
+    np.testing.assert_allclose(twice._other_damping_rates, 4 * eddy.damping_rates(particle), rtol=1e-14)
+    with pytest.raises(ValueError, match=r'EddyCurrentDamping\(source_a \+ source_b\)'):
+        Trap(fields=[MagneticTrap(source), eddy, eddy], particle=particle)
 
 
 ####################################################################################################

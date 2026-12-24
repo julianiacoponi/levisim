@@ -33,6 +33,7 @@ from levisim.core.utils import state_token
 from levisim.physics.bead import Bead
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
+from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap, find_static_equilibrium
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Particle, Sphere
@@ -116,6 +117,23 @@ def _is_spherical(particle):
     return bool(getattr(particle, 'is_sphere', False))
 
 
+def _check_one_magnetic_source(elements):
+    """
+    Raises ValueError if the magnetic field is split over several elements: the force of a `MagneticTrap`
+    and the friction of an `EddyCurrentDamping` are quadratic in the total field, so the sum over two of
+    them has no cross terms between their fields
+    """
+    for element_type in (MagneticTrap, EddyCurrentDamping):
+        count = sum(isinstance(element, element_type) for element in elements)
+        if count > 1:
+            name = element_type.__name__
+            raise ValueError(
+                f'this Trap holds {count} {name} elements: their effect is quadratic in the total magnetic field, so the'
+                f' cross terms of the {count} fields would be missing. Add the sources instead, in one element:'
+                f' {name}(source_a + source_b)'
+            )
+
+
 class Trap:
     """
     Combined physics of a levitated particle in a trap made of force elements, i.e. of
@@ -144,7 +162,9 @@ class Trap:
     kz and the frequencies Ωj = √(kj/m), and its off-diagonal part the `intra_trap_couplings`.
     Optical-only quantities (tweezer, α_eff, U_depth, photon_recoil_heating_rates, σ_scattering,
     z_eq, Utw, Ftw, ...) use the first optical element and raise a `MissingOpticalFieldError` (a
-    ValueError) for a trap without one.
+    ValueError) for a trap without one. The force of a magnetic field is quadratic in the total field:
+    several magnets or coils go into one `MagneticTrap` (and one `EddyCurrentDamping`) as a sum of
+    sources, and a second such element raises a ValueError.
 
     `position` [m] places the trap (its origin, the tweezer focus) in the laboratory frame, default
     (0, 0, 0); only interactions between particles (`levisim.physics.interactions`) use it.
@@ -375,6 +395,7 @@ class Trap:
         cached = self.__dict__.get('_element_plan_cache')
         if cached is not None and cached[0] is fields and cached[1] == fields.version:
             return cached[2]
+        _check_one_magnetic_source(fields)
         groups = {}
         for element in self.fields:
             groups.setdefault(element.simulation_group, []).append(element)
@@ -985,7 +1006,8 @@ class Trap:
         K_ij = -∂F_i/∂r_j evaluated at the linearisation_point
         [N/m]
         """
-        return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in self.fields]
+        elements = self._element_plan['elements']
+        return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in elements]
 
     def _stiffness_cache_key(self):
         """
@@ -2044,7 +2066,10 @@ class Trap:
     @property
     def _static_elements(self):
         """The field, recoil and gravity elements of `fields`, whose forces add up to `static_force`"""
-        return [element for element in self.fields if element.simulation_group in ('field', 'recoil', 'gravity')]
+        return [
+            element for element in self._element_plan['elements']
+            if element.simulation_group in ('field', 'recoil', 'gravity')
+        ]
 
     def _static_forces(self, r, t=0.0):
         """
@@ -2105,10 +2130,6 @@ class Trap:
 
     def _equilibrium(self, r_guess, t=0.0):
         """`find_equilibrium`; called from there and from the constructor, so that its warning points at the user's line"""
-        from levisim.physics.fields.magnetic import (
-            MagneticTrap,
-            find_static_equilibrium,
-        )
         r_guess = np.zeros(3) if r_guess is None else as_position(r_guess)
         magnetic = self.fields_of_type(MagneticTrap)
         if magnetic:

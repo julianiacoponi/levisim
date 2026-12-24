@@ -50,6 +50,11 @@ and `hessB(r)` (vectorised over `(..., 3)`), placed via `centre` and `rotation`:
 | `FieldSum([...])` or `source_a + source_b` | Superposition of arbitrary sources | sums |
 | `CallableField(B, gradB=None, hessB=None, length_scale)` | User-supplied field callable | given or central diff. |
 
+Force, stiffness, and eddy-current damping are quadratic in the total field, so a trap takes **one**
+`MagneticTrap` (and one `EddyCurrentDamping`) with the sum of all sources: with a 20 mT bias coil along
+$x$, a sphere in a 1000 T/m quadrupole moves 20 μm to the new field zero, which a separate element for
+the bias would miss. A second magnetic element raises a `ValueError`.
+
 ## Levitation condition and `magnetic_trap_report`
 
 Against gravity $g$ along $-\hat{\mathbf{h}}$, an isotropic diamagnet levitates where

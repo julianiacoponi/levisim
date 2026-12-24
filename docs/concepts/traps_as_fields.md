@@ -3,7 +3,10 @@
 A {class}`~levisim.physics.trap.Trap` combines a particle, a gas, and an ordered list of *force
 elements* (`trap.fields`). Total stiffness, trap frequencies, intra-trap couplings, force noise, and
 time-domain forces all sum over `trap.fields`, so optical, Paul, magnetic, dark-focus, and hybrid
-traps share one unified interface.
+traps share one unified interface. Magnetic fields are the exception: the force on a magnetisable
+particle is quadratic in the *total* field, so the fields of several magnets or coils are added as
+sources in one element, `MagneticTrap(source_a + source_b)`. A second `MagneticTrap` (or
+`EddyCurrentDamping`) in the same trap raises a `ValueError`.
 
 ## Building a trap
 
