@@ -366,7 +366,7 @@ class MultiTrapBase:
                     'cavity_wavenumber, static_cavity_phases, cavity_dispersive_coupling, cavity_envelope,'
                     ' cavity_effective_polarisability and static_cavity_shifts only apply to physical parameters and are'
                     ' ignored with toy_params (give shifted frequencies through the toy Ω model instead)',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
             self.cavity_wavenumber = False
             self.static_cavity_shifts = False
@@ -394,7 +394,7 @@ class MultiTrapBase:
             if ignored:
                 warnings.warn(
                     f'MultiTrap keyword arguments {ignored} only apply to physical parameters and are ignored with'
-                    ' toy_params (give toy tweezer phases as toy_params["φn_dict"])', LevisimWarning, stacklevel=2,
+                    ' toy_params (give toy tweezer phases as toy_params["φn_dict"])', LevisimWarning, stacklevel=user_stacklevel(),
                 )
             self.setup_toy_parameters(**self.toy_params)
         else:
@@ -477,7 +477,7 @@ class MultiTrapBase:
                 warnings.warn(
                     f'{self}: photon recoil heating is left out, since the dimensions {", ".join(undamped)} have no'
                     ' damping (gas pressure 0) to carry it; pass photon_recoil=False to silence this',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
                 self.photon_recoil = False
         if self.photon_recoil:
@@ -546,7 +546,7 @@ class MultiTrapBase:
                     f' so half a quantum is missing from a bath of occupation n = {n:.3g} ({coldest}): sideband heights'
                     ' are wrong, and the light can fall below the shot noise. Use brownian_bath=False (the'
                     ' rotating-wave bath) for baths below about 10 quanta',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
         # ------------------------------------------------------------------------------------------
@@ -1265,7 +1265,7 @@ class MultiTrapBase:
                 f' one cavity drive frequency: the cavity uses ωtw = {source} (λ = {λ_cavity_nm:.6g} nm) for every'
                 ' trap. A tweezer far from any cavity resonance scatters nothing into the mode; give that'
                 ' trap the cavity_drive_tweezer whose light it does scatter (Trap keyword arguments)',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         if 'ωtw' in cavity_kwargs:
             ωtw = cavity_kwargs['ωtw']
@@ -1273,7 +1273,7 @@ class MultiTrapBase:
                 warnings.warn(
                     f"cavity_kwargs['ωtw'] (λ = {2 * π * speed_of_light / ωtw / nm:.6g} nm) differs from every tweezer"
                     f' frequency (λ = {tweezer_λs_nm} nm): the cavity field and the couplings use the ωtw given',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
             return cavity_kwargs
         return {**cavity_kwargs, 'ωtw': tweezer_ωs[0]}
@@ -1460,7 +1460,7 @@ class MultiTrapBase:
             warnings.warn(
                 f"{self}: the trap positions along the cavity axis disagree with the beads' standing-wave phases"
                 f' Φ (relative to trap 1, mod 2π): {"; ".join(mismatches)}. The cavity coupling uses Φ; the positions'
-                ' are used only by the interactions', LevisimWarning, stacklevel=2,
+                ' are used only by the interactions', LevisimWarning, stacklevel=user_stacklevel(),
             )
 
     def setup_interactions(self):
@@ -1637,7 +1637,7 @@ class MultiTrapBase:
         if len(paul_traps) > 1:
             warnings.warn(
                 f'{self}: trap {trap.trap_index} has {len(paul_traps)} PaulTraps; their exact (Floquet) frequencies'
-                ' are not computed, the lowest-order secular stiffness is used', LevisimWarning, stacklevel=2,
+                ' are not computed, the lowest-order secular stiffness is used', LevisimWarning, stacklevel=user_stacklevel(),
             )
             return None
         return paul_traps[0] if paul_traps else None
@@ -1744,7 +1744,7 @@ class MultiTrapBase:
                 if np.max(np.abs(off)) > 1e-9 * np.max(np.abs(tensor)):
                     warnings.warn(
                         f'{self}: the lab-frame {name} tensor of particle {n} is not diagonal (its principal axes are'
-                        ' not along x, y, z); the librational dimensions use its diagonal', LevisimWarning, stacklevel=2,
+                        ' not along x, y, z); the librational dimensions use its diagonal', LevisimWarning, stacklevel=user_stacklevel(),
                     )
             frequencies = {}
             for axis in ('α', 'β', 'γ'):
@@ -1771,7 +1771,7 @@ class MultiTrapBase:
                     warnings.warn(
                         f'{self}: static torque τ{axis} = {torque[j]:.4g} N·m on particle {n} at its orientation, which'
                         f' would turn it by {torque[j] / K[j, j]:.4g} rad; the librations are linearised about the'
-                        ' given orientation', LevisimWarning, stacklevel=2,
+                        ' given orientation', LevisimWarning, stacklevel=user_stacklevel(),
                     )
         logger.debug(
             'Librations of {}: {}', self,
@@ -1860,7 +1860,7 @@ class MultiTrapBase:
                 f' {self.Cartesian_axes_per_trap}) but couple to the light or to the modelled axes ({details};'
                 f' largest modelled |G|/2π = {scale / kHz:.4g} kHz): their dynamics are missing, which can change the'
                 ' stability and the spectra. Model them, or pass dropped_axis_warning=False to silence this',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         self.dropped_light_coupled_axes = tuple(coupled)
 
@@ -1907,7 +1907,7 @@ class MultiTrapBase:
         if unknown:
             warnings.warn(
                 f'toy_params keys {unknown} are not used by MultiTrap (Ω_model {self.Ω_model_object.kind!r}) and have'
-                ' no effect; check for renamed or misspelt keys', LevisimWarning, stacklevel=2,
+                ' no effect; check for renamed or misspelt keys', LevisimWarning, stacklevel=user_stacklevel(),
             )
         return unknown
 
@@ -2004,7 +2004,7 @@ class MultiTrapBase:
                 warnings.warn(
                     'toy_params has use_Γ_formula=True together with toy_Γ/Γjn_dict; '
                     'the formula overrides the explicit damping rates (pass use_Γ_formula=False or omit it)',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
         else:
             self.use_Γ_formula = not explicit_Γ

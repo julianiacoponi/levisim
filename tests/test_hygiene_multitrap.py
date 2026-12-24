@@ -14,7 +14,8 @@ import matplotlib.pyplot as plt
 
 from levisim.core.constants import π, c, ħ, ε0
 from levisim.core.units import kHz, mbar, nm, μm
-from levisim.physics import Bead, Ellipsoid
+from levisim.core.warnings import LevisimWarning
+from levisim.physics import Bead, Ellipsoid, Tweezer
 from levisim.physics.cavity import Cavity
 from levisim.physics.interactions import Coulomb, OpticalBinding
 from levisim.multiphysics.multitrap import MultiTrap, ΩModel
@@ -187,6 +188,18 @@ def test_multitrap_is_immutable_after_construction_except_ω_range(make_mtrap):
     cavity = Cavity()
     cavity.Δ = -300 * kHz
     assert cavity.Δ == -300 * kHz
+
+
+@pytest.mark.parametrize('build, message', [
+    (lambda: MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=0.8)]), 'the axes z1 are left out'),
+    (lambda: MultiTrap(num_traps=1, toy_params=dict(shelf.PHASE_DEPENDENT_toy_params, typo=1)), 'typo'),
+    (lambda: MultiTrap(num_traps=2, tweezers=[Tweezer(), Tweezer(λ=1550*nm)]), 'different wavelengths'),
+    (lambda: MultiTrap.from_nonlinear_equilibrium(num_traps=1, gas_kwargs=dict(T=1e-6), brownian_bath=True), 'brownian_bath'),
+])
+def test_warnings_of_the_construction_point_at_the_line_of_the_user(build, message):
+    with pytest.warns(LevisimWarning, match=message) as caught:
+        build()
+    assert {warning.filename for warning in caught} == {__file__}
 
 
 def charged_pair(beads=None, **kwargs):
