@@ -81,7 +81,7 @@
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
     [[10, '10 Hz'], [1e3, '1 kHz'], [1e5, '100 kHz']].forEach(function (tick) { ctx.beginPath(); ctx.moveTo(X2(tick[0]), y - 4 * px); ctx.lineTo(X2(tick[0]), y + 4 * px); ctx.stroke(); GA.label(ctx, tick[1], X2(tick[0]), y + 18 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     TILES.forEach(function (tile, index) {
-      tile.f.forEach(function (f0, idx) { var f = scaleFreq(tile, f0, idx, K); ctx.beginPath(); ctx.arc(X2(f), y, 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });
+      tile.f.forEach(function (f0, idx) { var f = scaleFreq(tile, f0, idx, K); ctx.beginPath(); ctx.arc(X2(f), y - (tile.raise ? 5 * px : 0), 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });   // raised: its frequencies fall on those of another trap
       var mid = Math.exp(tile.f.reduce(function (a, v, idx) { return a + Math.log(scaleFreq(tile, v, idx, K)); }, 0) / tile.f.length);
       GA.label(ctx, tile.name.replace(' trap', '').replace('Optical ', ''), X2(mid), y - 12 * px - (tile.raise ? 13 * px : 0), px, { align: 'center', size: 10, colour: GA.css(GA.colours.ink, 0.85) });
     });
