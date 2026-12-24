@@ -62,9 +62,10 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | `MeissnerImagePlane(surface_point, normal)` | Image-dipole repulsion & alignment for a permanent magnet above a superconductor ([guide](../guide/magnetic_levitation.md)) | Analytic | — |
 | `EddyCurrentDamping(source, position)` | $-\Gamma_j p_j$ with $\Gamma = \sigma R^2 J^\top J / (10\rho)$ | 0 | Thermal $2k_B T\gamma$ |
 
-`Tweezer.noise` gives the photon-recoil PSD
+`Tweezer.noise` gives the photon-recoil PSD, a 3×3 matrix with the diagonal
 $S_j = \frac{\pi\hbar}{15\varepsilon_0}\big(\frac{\|\boldsymbol\alpha_\text{eff}\hat{\mathbf e}\|E_0}{2\pi}\big)^2 k^5 c_j$
-(heating rate $S_j / (2m_n\hbar\Omega_j)$ phonons/s, matching `Trap.photon_recoil_heating_rates`).
+(heating rate $S_j / (2m_n\hbar\Omega_j)$ phonons/s, matching `Trap.photon_recoil_heating_rates`;
+the weights $c_j$ are derived in [Particles, materials, and shapes](particles_and_materials.md#orientation)).
 `Trap.field_noise_psd` sums all element noises alongside gas (`Sth`) and directed (`Sdir`) noise.
 
 ## Stiffness, frequencies, and intra-trap couplings

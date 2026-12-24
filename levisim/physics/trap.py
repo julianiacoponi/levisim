@@ -1649,12 +1649,15 @@ class Trap:
 
         ::
 
-            Γ_rec,j = π/(15ħε0) · (α·E0/2π)² · k⁵ · c_j · x_zpf,j²,   (c_x, c_y, c_z) = (2, 1, 7)
+            Γ_rec,j = π/(15ħε0) · (α·E0/2π)² · k⁵ · c_j · x_zpf,j²,   (c_x, c_y, c_z) = (2, 1, 2 + 5A² σ_ext/σ_sca)
 
         i.e. (c_j/5)·R·k²·x_zpf,j² for a rate R = P_scat/ħω of scattered tweezer photons: c_j = 1
         along the polarisation (levisim's tweezer y axis), 2 perpendicular to it in the focal plane
-        (x), and 7 along the beam (z), 2 from the dipole emission pattern plus 5 from the momentum
-        of the absorbed tweezer photons. This is Eq. (4) of Piotrowski et al., Nat. Phys. 19, 1009
+        (x) and along the beam (z), from the dipole emission pattern, plus 5A² σ_ext/σ_sca along the
+        beam from the photons it loses, each with the momentum ħkA of the scattering force
+        (A = 1 - 1/(k zR), 0.942 for the default tweezer; σ_ext/σ_sca = 1 without absorption). See
+        `Tweezer.recoil_coefficients`, which also covers anisotropic particles and other
+        polarisations. The plane-wave limit A = 1 is Eq. (4) of Piotrowski et al., Nat. Phys. 19, 1009
         (2023), whose polarisation is along their x (see also Jain et al., Phys. Rev. Lett. 116,
         243601 (2016)). Eq. (B33) of Gonzalez-Ballestero et al.,
         Phys. Rev. A 100, 013805 (2019) has π/30 because its Γ(r) is the rate of the dissipator
@@ -1664,18 +1667,11 @@ class Trap:
         These are used by `MultiTrap(photon_recoil=True)` (the default with physical parameters); the `photon_recoil` flag of this class
         is separate and switches on the recoil force in `Simulation`.
         """
-        if self.bead_has_scalar_polarisability and self.tweezer.has_default_polarisation:
-            prefactor = π / (15 * ħ * ε0) * (abs(self.α_eff) * self.tweezer.E0 / (2*π))**2 * self.tweezer.k**5
-            coefficients = {'x': 2, 'y': 1, 'z': 7}
-        else:
-            # anisotropic particle: the induced dipole need not lie along the polarisation (see
-            # Tweezer.recoil_coefficients)
-            α, c = self.tweezer.recoil_coefficients(self.bead)
-            prefactor = π / (15 * ħ * ε0) * (α * self.tweezer.E0 / (2*π))**2 * self.tweezer.k**5
-            coefficients = dict(zip('xyz', c))
+        α, coefficients = self.tweezer.recoil_coefficients(self.bead)
+        prefactor = π / (15 * ħ * ε0) * (α * self.tweezer.E0 / (2*π))**2 * self.tweezer.k**5
         return {
             axis: prefactor * coefficient * ħ / (2 * self.bead.m * self.Ωj[axis])
-            for axis, coefficient in coefficients.items()
+            for axis, coefficient in zip('xyz', coefficients)
         }
 
     @property

@@ -455,11 +455,12 @@ def test_recoil_coefficients_generalise():
     tw = Trap().tweezer
     along = Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((0, 1, 0)))
     _, c = tw.recoil_coefficients(along)
-    assert np.allclose(c, [2, 1, 7], atol=1e-12)
+    c_z = 2 + 5 * (1 - 1 / (tw.k * tw.zR))**2  # the photons of the focus carry ħ(k - 1/zR)
+    assert np.allclose(c, [2, 1, c_z], rtol=1e-12, atol=0)
     tilted = Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((1, 1, 0)))
     _, c = tw.recoil_coefficients(tilted)
-    assert np.isclose(c.sum(), 10) and c[0] < 2 and c[1] > 1
-    assert np.allclose(np.diag(tw.noise(tilted)) / np.diag(tw.noise(tilted))[2], c / c[2])
+    assert np.isclose(c.sum(), 3 + c_z, rtol=1e-12, atol=0) and c[0] < 2 and c[1] > 1
+    assert np.allclose(np.diag(tw.noise(tilted)) / np.diag(tw.noise(tilted))[2], c / c[2], rtol=1e-12, atol=0)
 
 
 def test_tilted_spheroid_gas_damping_per_axis():

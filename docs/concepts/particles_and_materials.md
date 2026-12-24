@@ -134,9 +134,27 @@ circular, or elliptical unit Jones vector $\hat{\mathbf e}$ in the $x$–$y$ pla
 the cycle-averaged dipole energy is
 $-\tfrac{1}{4}\mathrm{Re}(\hat{\mathbf e}^*\cdot\mathbf R\boldsymbol\alpha_\text{eff}\mathbf R^\top\cdot\hat{\mathbf e})|E|^2$,
 so `Tweezer.effective_polarisability` projects onto `tweezer.polarisation`
-(`particle.effective_polarisability_along(ê, k)`). Photon-recoil direction weights generalise to
-$c_j = 2 - |\hat p_j|^2 + 5\delta_{jz}$ for $\mathbf p \propto \boldsymbol\alpha_\text{eff}\hat{\mathbf e}$
-(`Tweezer.recoil_coefficients`, giving $(2, 1, 7)$ for $\hat{\mathbf p} = \hat{\mathbf y}$).
+(`particle.effective_polarisability_along(ê, k)`).
+
+The photon-recoil force noise of the light (`Tweezer.noise`) is a 3×3 matrix with the weights
+
+$$
+c_{ij} = 2\delta_{ij} - \mathrm{Re}(\hat p_i\hat p_j^*)
++ 5A^2\,\frac{\sigma_\text{ext}}{\sigma_\text{sca}}\,\delta_{iz}\delta_{jz},
+\qquad \mathbf p \propto \boldsymbol\alpha_\text{eff}\hat{\mathbf e},
+\quad A = 1 - \frac{1}{kz_R}.
+$$
+
+The first two terms come from the emission pattern of the induced dipole. The last comes from the
+photons the beam loses to scattering and absorption, each with the momentum $\hbar kA$ that also gives
+the scattering force; $A < 1$ is the Gouy phase of the focus. The diagonal
+(`Tweezer.recoil_coefficients`) sets the heating rates (`Trap.photon_recoil_heating_rates`): for a
+lossless particle with $\hat{\mathbf p} = \hat{\mathbf y}$ it is $(2, 1, 2 + 5A^2)$, which is
+$(2, 1, 6.44)$ in the default tweezer and becomes the $(2, 1, 7)$ of Piotrowski et al. (2023, Eq. (4))
+in the plane-wave limit $A = 1$. A dipole between two axes (rotated polarisation or a tilted
+particle) also correlates the recoil along them: `RigidBodySimulation(recoil=True)` uses the whole
+matrix, `MultiTrap` only its diagonal.
+
 `MultiTrap` and `FreeSpaceSimulation` use the diagonal of the lab-frame gas damping tensor
 $\mathbf R\boldsymbol\Gamma_\text{cm}\mathbf R^\top$ (`Trap.Γth_j`), neglecting off-diagonal gas
 cross-damping between axes.

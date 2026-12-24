@@ -45,7 +45,9 @@ Parameters can be supplied in two ways:
 
 - **Photon recoil** (`photon_recoil=True` by default for physical setups) raises each mechanical
   bath occupation from $n$ to $n + \Gamma_\mathrm{rec}/\Gamma$ without changing the drift matrix.
-  Set `photon_recoil=False` to exclude it; at zero gas pressure it is skipped with a warning.
+  Set `photon_recoil=False` to exclude it; at zero gas pressure it is skipped with a warning. Every
+  motion gets its own independent bath, so the $x$–$y$ correlation of the recoil of a dipole that lies
+  between $x$ and $y$ (rotated polarisation, tilted particle) is left out.
 - **Frequency grid (`ω_range`)**: evaluated pointwise in angular frequency (`kHz` = $2\pi\times10^3$
   rad/s). Choose a step well below the narrowest optically damped linewidth (~1 kHz at defaults),
   and include negative frequencies when sideband asymmetry or spectral integrals matter.

@@ -68,8 +68,10 @@ levisim's detuning is $\Delta = \omega_\text{tweezer} - \omega_\text{cavity}$ (r
 Piotrowski and Vijayan use the opposite sign, Pontin et al. (2025) the same one; plots use the papers' sign. levisim's tweezer is polarised
 along its $y$ axis and `Tweezer.θ` is the polarisation angle to the cavity axis, so each notebook
 states how the paper's axes map onto levisim's. Recoil heating uses the standard dipole-scattering
-rates with coefficients (1, 2, 7) along, perpendicular to and along the beam relative to the
-polarisation (Piotrowski et al. 2023, Eq. (4); Gonzalez-Ballestero et al. 2019, Table II).
+rates with coefficients 1 along the polarisation and 2 perpendicular to it (Piotrowski et al. 2023,
+Eq. (4); Gonzalez-Ballestero et al. 2019, Table II), and $2 + 5A^2$ along the beam, where
+$A = 1 - 1/(kz_R)$ is the Gouy factor of the focus (Tebbenjohanns et al. 2019, Eq. (4c)); the first
+two papers have 7, the plane-wave limit $A = 1$.
 
 ## Papers considered and not reproduced
 

@@ -166,7 +166,19 @@ def test_default_and_explicit_y_polarisation_agree():
 def test_circular_polarisation_recoil_weights():
     tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(π/4))
     _, c = tweezer.recoil_coefficients(Bead())
-    assert np.allclose(c, [1.5, 1.5, 7.0])
+    c_z = 2 + 5 * (1 - 1 / (tweezer.k * tweezer.zR))**2  # the photons of the focus carry ħ(k - 1/zR)
+    assert np.allclose(c, [1.5, 1.5, c_z], rtol=1e-12, atol=0)
+
+
+def test_rigid_body_recoil_force_noise_keeps_its_x_y_correlation():
+    for particle in (Bead(), aligned_spheroid()):
+        trap = Trap(tweezer=Tweezer(polarisation=(1, 1)), particle=particle)
+        sim = RigidBodySimulation(trap=trap, num_samples=2, Δt=1e-8, gas_damping=False, recoil=True)
+        G = sim.noise_matrix()[3:6]
+        S = G @ np.diag(sim.noise_spectral_densities()) @ G.T
+        np.testing.assert_allclose(S, trap.tweezer.noise(particle), rtol=0, atol=1e-12 * S[2, 2])
+        # weight 1 along the dipole and 2 across it: -1/3 for a dipole at 45° to both axes
+        assert S[0, 1] / np.sqrt(S[0, 0] * S[1, 1]) == pytest.approx(-1/3, rel=1e-2)
 
 
 # --------------------------------------------------------------------------------------------------
