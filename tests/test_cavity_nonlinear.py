@@ -636,6 +636,30 @@ def test_compiled_run_stops_when_two_particles_touch(threading, monkeypatch):
         mtrap.simulate(num_samples=int(samples + 1e-6) + 1, backend='numpy', **run)
 
 
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+@pytest.mark.parametrize('store_state', [False, True])
+def test_a_run_that_leaves_the_validity_range_of_casimir_warns(backend, store_state, levisim_warnings):
+    """
+    Two traps 3 μm apart, 0.39 thermal wavelengths at 300 K, are inside the range of the Casimir-Polder
+    energy; the trajectory that starts 100 nm further apart is not
+    """
+    from levisim.physics.interactions import Casimir
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (3e-6, 0, 0)], interactions=[Casimir()],
+        beads=[Bead(r=60 * nm, Φ=np.pi / 2), Bead(r=60 * nm, Φ=np.pi / 2)], static_cavity_shifts=False,
+    )
+    model = NonlinearCavityModel(mtrap)
+    u0 = np.zeros((2, model.n))
+    run = dict(model='nonlinear', num_trajectories=2, num_samples=5, Δt=0.01 * μs, seed=1, backend=backend,
+               store_state=store_state)
+    mtrap.simulate(initial_state=u0, **run)
+    assert not [message for message in levisim_warnings if 'Casimir' in message]
+    u0[1, 2 + 6] = 100 * nm / model.zpf[1, 0]
+    mtrap.simulate(initial_state=u0, **run)
+    messages = [message for message in levisim_warnings if 'Casimir' in message]
+    assert len(messages) == 1 and 'thermal wavelength' in messages[0]
+
+
 # --------------------------------------------------------------------------------------------------
 # kicks of the traps
 # --------------------------------------------------------------------------------------------------

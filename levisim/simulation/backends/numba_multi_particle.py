@@ -36,6 +36,7 @@ __all__ = [
     'NO_CONTACT',
     'binding_arguments',
     'check_contact',
+    'check_validity',
     'integrate_multi_particle',
     'pair_terms',
 ]
@@ -76,18 +77,23 @@ def check_contact(sim, contact, t):
         raise ValueError(f'{error} at t = {t:.6g} s') from None
 
 
-def _check_chunk(sim, X, contact, t):
+def check_validity(sim, positions):
     """
-    check_contact after a chunk of steps from the states X, and the checks that an interaction adds in
-    its own `check_separation` (the validity warnings of Casimir) at the extreme distances among them
+    The checks that an interaction adds in its own `check_separation` (the validity warnings of
+    Casimir), at the extreme distances among the states that a kernel returned; positions(j) gives the
+    laboratory positions (M, 3) of particle j in them [m]
     """
-    check_contact(sim, contact, t)
     for interaction, j, k in _power_law_pairs(sim):
         if type(interaction).check_separation is not PairInteraction.check_separation:
-            separation = sim.trap_positions[j] - sim.trap_positions[k] + X[:, 6*j:6*j + 3] - X[:, 6*k:6*k + 3]
-            r = np.sqrt(np.sum(separation**2, axis=1))
+            r = np.linalg.norm(positions(j) - positions(k), axis=1)
             for extreme in (r.min(), r.max()):
                 interaction.check_separation(extreme, sim.particles[j], sim.particles[k])
+
+
+def _check_chunk(sim, X, contact, t):
+    """check_contact and check_validity after a chunk of steps from the states X"""
+    check_contact(sim, contact, t)
+    check_validity(sim, lambda j: sim.trap_positions[j] + X[:, 6*j:6*j + 3])
 
 
 def binding_arguments(interactions, particles):

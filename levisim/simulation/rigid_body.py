@@ -482,8 +482,9 @@ class RigidBodySimulation(StochasticSimulation):
             return 'field element damping or noise'
         if len(self.tweezers) > 1:
             return 'more than one tweezer'
-        if type(self).drift is not RigidBodySimulation.drift or type(self).forces_and_torques is not RigidBodySimulation.forces_and_torques:
-            return 'a subclass overrides the physics'
+        for name in ('drift', 'forces_and_torques', 'step_impulse'):
+            if getattr(type(self), name) is not getattr(RigidBodySimulation, name):
+                return 'a subclass overrides the physics'
         if any(type(tweezer) is not Tweezer for tweezer in self.tweezers):
             return 'a Tweezer subclass'
         if self.rk_loop_debug:

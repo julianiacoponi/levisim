@@ -26,7 +26,7 @@ from numba import njit, prange
 
 from levisim.simulation.backends.numba_binding import binding_forces
 from levisim.simulation.backends.numba_elements import field_force
-from levisim.simulation.backends.numba_multi_particle import NO_CONTACT, check_contact
+from levisim.simulation.backends.numba_multi_particle import NO_CONTACT, check_contact, check_validity
 
 __all__ = [
     'remainder',
@@ -391,7 +391,8 @@ def split_step_chunk(sim, ξ, u, Y, states, threaded, start=0):
     ξ: (nn, substeps + 1, K, n + q) noise of the linear flows; u: (K, n) deviations (the returned
     array holds the final state); Y: (nn, K, q) output of the records' integrals; states:
     (nn, K, n) or None; threaded: thread over the trajectories; start: the index of the chunk's first
-    sample. Raises the ValueError of the NumPy loop, with the time, if two particles touch.
+    sample. Raises the ValueError of the NumPy loop, with the time, if two particles touch, and repeats
+    the validity warnings of the interactions for the returned states.
     """
     a = kernel_arguments(sim)
     u = np.ascontiguousarray(u, dtype=np.float64).copy()
@@ -401,12 +402,16 @@ def split_step_chunk(sim, ξ, u, Y, states, threaded, start=0):
     y_is_c = Y.flags.c_contiguous and Y.dtype == np.float64
     Yc = Y if y_is_c else np.empty(Y.shape, dtype=np.float64)
     run = _parallel if threaded else _serial
+    model = sim.nonlinear_model
     contacts = run(a['Φh'], a['Φf'], ξ, u, Yc, buffer, store, a['M'], a['h'], a['U_eq'], a['P'], a['flags'], a['extra'],
                    a['F0'], a['J'], a['rk4'], a['has_nl'])
     contacts = contacts[contacts[:, 0] >= 0]
     if len(contacts):
         row, r, substep = contacts[np.argmin(contacts[:, 2])]
-        check_contact(sim.nonlinear_model, (int(row), r), (start * a['M'] + substep) * a['h'])
+        check_contact(model, (int(row), r), (start * a['M'] + substep) * a['h'])
+    if 'interactions' in model.nonlinear_terms:
+        visited = model.positions(model.u_eq + (states.reshape(-1, u.shape[1]) if store else u))
+        check_validity(model, lambda j: model.trap_positions[j] + visited[:, j])
     if not y_is_c:
         Y[...] = Yc
     return u
