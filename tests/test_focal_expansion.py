@@ -7,10 +7,19 @@ and two orthogonal polarisations interfere only in an x-y term equal to the anis
 """
 import numpy as np
 import pytest
+from scipy.integrate import quad
 
-from levisim.core.constants import π
+from levisim.core.constants import c, ε0, π
+from levisim.core.units import nm, μm
 from levisim.physics.focal_expansion import FocalExpansion, polarisation_matrix
 from levisim.physics.focussing_optics import FocussingOptics
+
+
+def _mean_cosine(fo):
+    """⟨cosθ⟩ = a1/a0 at the focus, a_m = ∫ f_w √cosθ sinθ (1 + cosθ) cos^m θ dθ: ∂_z E = ik ⟨cosθ⟩ E there"""
+    a0, a1 = (quad(lambda θ: fo._fw(θ) * np.sqrt(np.cos(θ)) * np.sin(θ) * (1 + np.cos(θ)) * np.cos(θ)**m, 0, fo.θ_max,
+                   epsabs=0, epsrel=1e-12)[0] for m in (0, 1))
+    return a1 / a0
 
 
 def _expansion(NA, apodisation='levisim'):
@@ -68,7 +77,6 @@ def test_apodisation_matches_novotny_hecht():
 
 
 def test_forces_use_particle_or_polarisability():
-    from levisim.core.units import nm
     from levisim.physics.bead import Bead
 
     fo = FocussingOptics()
@@ -82,25 +90,26 @@ def test_forces_use_particle_or_polarisability():
     f_grad_big = fo.F_gradient(I, particle=big)
     assert np.allclose(f_grad_big, 8 * f_grad_small, rtol=1.2e-3, atol=0)
 
-    f_scat_small = fo.F_scattering(1.0, particle=small)
-    f_scat_big = fo.F_scattering(1.0, particle=big)
-    assert f_scat_big == pytest.approx(64 * f_scat_small, rel=1.2e-3, abs=0)
+    r = (0.2 * μm, -0.1 * μm, 0.3 * μm)
+    f_scat_small = fo.F_scattering(*r, particle=small)
+    f_scat_big = fo.F_scattering(*r, particle=big)
+    assert np.allclose(f_scat_big, 64 * f_scat_small, rtol=1.2e-3, atol=0)
 
     # Explicit complex α_eff (with medium Clausius-Mossotti and radiative reaction k³ / (6π ε0 ε_m)) matches passing particle
     ε0_val = 8.8541878128e-12
     α_med = 3 * small.V * ε0_val * fo.εr * (small.εr - fo.εr) / (small.εr + 2 * fo.εr)
     α_eff = α_med / (1 - 1j * (fo.k**3 / (6 * π * ε0_val * fo.εr)) * α_med)
     assert np.allclose(fo.F_gradient(I, α=α_eff), f_grad_small, rtol=1e-6, atol=0.0)
-    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_small, rel=1e-6, abs=0.0)
+    assert np.allclose(fo.F_scattering(*r, α=α_eff), f_scat_small, rtol=1e-6, atol=0.0)
 
     with pytest.raises(ValueError):
         fo.F_gradient(I, α=α_eff, particle=small)
+    with pytest.raises(ValueError):
+        fo.F_scattering(*r, α=α_eff, particle=small)
 
 
 def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
     """#84, #103: cycle-averaged _I_focus with n, _S_focus signature, F_gradient spacing, real α in F_scattering, cache."""
-    from levisim.core.constants import c, ε0
-    from levisim.core.units import nm
     from levisim.physics.bead import Bead
 
     fo = FocussingOptics(n=1.33, NA=0.77)
@@ -135,10 +144,11 @@ def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
     assert np.all(f_grad < 0)
 
     # F_scattering with real static α_med applies radiation reaction instead of using Re(α) as Im(α)
-    f_scat_real = fo.F_scattering(1.0, α=float(α_med))
-    f_scat_particle = fo.F_scattering(1.0, particle=bead)
-    assert f_scat_real == pytest.approx(f_scat_particle, rel=1e-12, abs=0.0)
-    assert fo.F_scattering(1.0, α=α_eff) == pytest.approx(f_scat_particle, rel=1e-12, abs=0.0)
+    r = (0.2 * μm, -0.1 * μm, 0.3 * μm)
+    f_scat_real = fo.F_scattering(*r, α=float(α_med))
+    f_scat_particle = fo.F_scattering(*r, particle=bead)
+    assert np.allclose(f_scat_real, f_scat_particle, rtol=1e-12, atol=0.0)
+    assert np.allclose(fo.F_scattering(*r, α=α_eff), f_scat_particle, rtol=1e-12, atol=0.0)
 
     # Cache invalidation on attribute mutation (#103)
     k_before = fo.k
@@ -150,20 +160,18 @@ def test_focussing_optics_intensity_poynting_forces_and_cache_invalidation():
 
 
 def test_focussing_optics_scattering_force_linearity_and_wavenumber():
-    """F_scattering is linear in intensity and increases at shorter wavelengths (larger k)."""
-    optics = FocussingOptics()
-    f1 = optics.F_scattering(S=1.0)
+    """F_scattering is linear in the power and increases at shorter wavelengths (larger k)."""
+    f1, f2 = (FocussingOptics(Power=P).F_scattering(0, 0, 0)[2] for P in (0.5, 1.0))
     assert np.isfinite(f1)
-    assert optics.F_scattering(S=2.0) == pytest.approx(2 * f1, rel=1e-12, abs=0)
+    assert f2 == pytest.approx(2 * f1, rel=1e-12, abs=0)
     red = FocussingOptics(λ=1550e-9)
     green = FocussingOptics(λ=532e-9)
-    assert green.k > red.k and green.F_scattering(S=1.0) > red.F_scattering(S=1.0)
+    assert green.k > red.k and green.F_scattering(0, 0, 0)[2] > red.F_scattering(0, 0, 0)[2]
 
 
 def test_focussing_optics_medium_permittivity_and_permeability():
     """FocussingOptics uses surrounding medium permittivity ε_m = n² / μ_r in α_eff and F_scattering."""
-    from levisim.core.constants import c, ε0
-    from levisim.core.units import mm, mW, nm
+    from levisim.core.units import mm, mW
     from levisim.physics.bead import Bead
 
     # Silica in water (n_m = 1.33): reduced contrast vs vacuum
@@ -186,6 +194,51 @@ def test_focussing_optics_medium_permittivity_and_permeability():
     α_real = 1e-32
     α_eff_mu = α_real / (1 - 1j * (fo_mu.k**3 / (6 * π * ε0 * fo_mu.εr)) * α_real)
     σ_ext_true = fo_mu.k * np.imag(α_eff_mu) / (ε0 * fo_mu.εr)
-    S_vec = np.array([0.0, 0.0, 1e10])
-    F_code = fo_mu.F_scattering(S_vec, α=α_real)
-    assert F_code[2] == pytest.approx((fo_mu.n * σ_ext_true / c) * 1e10, rel=1e-14, abs=0.0)
+    F_code = fo_mu.F_scattering(0, 0, 0, α=α_real)
+    S_z = fo_mu.S_focus(0, 0, 0)[2]
+    assert F_code[2] == pytest.approx((fo_mu.n * σ_ext_true / c) * S_z * _mean_cosine(fo_mu), rel=1e-12, abs=0.0)
+
+
+@pytest.mark.parametrize('NA', [0.3, 0.5, 0.77, 0.9])
+def test_scattering_force_at_the_focus_is_the_momentum_of_its_plane_waves(NA):
+    """
+    Each plane wave of the focus carries n ħk cosθ along the axis, so F_z = ½ k ⟨cosθ⟩ Im(α_eff)|E|²
+    (62.4 fN for a silica sphere of 70 nm at the default NA = 0.77 and 500 mW), below n σ_ext S_z/c
+    """
+    from levisim.physics import Sphere
+
+    fo = FocussingOptics(NA=NA)
+    sphere = Sphere(r=70 * nm)
+    α = 4*π*ε0*fo.n**2 * sphere.r**3 * (sphere.εr - fo.n**2) / (sphere.εr + 2 * fo.n**2)
+    Im_α = np.imag(α / (1 - 1j * fo.k**3 * α / (6*π*ε0*fo.n**2)))
+    E = fo.E0_focus('x', 0, 0, 0)
+    expected = 0.5 * fo.k * _mean_cosine(fo) * Im_α * abs(E)**2
+    assert fo.F_scattering(0, 0, 0, particle=sphere) == pytest.approx([0, 0, expected], rel=1e-10, abs=1e-12 * expected)
+    if NA == 0.77:
+        assert expected == pytest.approx(62.396e-15, rel=1e-5, abs=0)
+
+
+@pytest.mark.parametrize('r', [(0.21*μm, -0.13*μm, 0.4*μm), (-0.35*μm, 0.35*μm, -0.8*μm), (0.0, 0.3*μm, 0.1*μm)])
+def test_scattering_force_is_the_part_of_the_dipole_force_that_has_no_potential(r):
+    """
+    ½ Re(p_j* ∂_i E_j) with p = α E, minus the gradient of ¼ E†(Re α)E, for a tensor α and with every
+    derivative taken by differences of the field (a stencil of fourth order)
+    """
+    fo = FocussingOptics()
+    α = 1e-32 * np.array([[4.0 + 0.9j, 1.2, -0.7], [1.2, 2.5 + 0.3j, 0.4 + 0.2j], [-0.7, 0.4 + 0.2j, 6.0 + 0.5j]])
+    h = 3 * nm
+
+    def field(point):
+        return np.array(fo._E0_components(*point))
+
+    def gradient(f):
+        return np.array([sum(w * f(r + s * h * axis) for s, w in ((-2, 1), (-1, -8), (1, 8), (2, -1))) / (12 * h)
+                         for axis in np.eye(3)])
+
+    E = field(r)
+    total = 0.5 * np.real(gradient(field) @ np.conj(α @ E))
+    conservative = gradient(lambda point: 0.25 * np.real(field(point).conj() @ α.real @ field(point)))
+    np.testing.assert_allclose(fo.F_scattering(*r, α=α), total - conservative, rtol=1e-6, atol=1e-6 * np.abs(total).max())
+    # and on arrays of points
+    points = np.array([r, (0.1 * μm, 0.2 * μm, 0.3 * μm)])
+    np.testing.assert_allclose(fo.F_scattering(*points.T, α=α)[0], fo.F_scattering(*r, α=α), rtol=1e-12)

@@ -466,6 +466,29 @@ def test_axial_force_ratio_matches_local_force_balance():
     assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.30), bead) < 0.5
 
 
+@pytest.mark.parametrize('NA, holds', [(0.48, False), (0.50, True), (0.77, True)])
+def test_axial_force_ratio_from_the_plane_waves_of_the_lens(NA, holds):
+    """
+    On the axis E(z) = Σ ∫ w(θ) exp(ikz cosθ) dθ, so the restoring force is -¼ Re α d|E|²/dz and the push
+    ½ Im α Im(E* dE/dz): for a silica sphere of 100 nm their ratio passes 1 between NA = 0.48 and 0.50
+    """
+    from levisim.physics.bead import Bead
+    bead, optics = Bead(λ=1064e-9, r=100e-9), FocussingOptics(NA=NA)
+    nodes, weights = np.polynomial.legendre.leggauss(100)
+    θ = 0.5 * np.arcsin(NA / optics.n) * (nodes + 1)
+    w = weights * np.exp(-(optics.focal_length * np.sin(θ) / optics.w0)**2) * np.sqrt(np.cos(θ)) * np.sin(θ) * (1 + np.cos(θ))
+    phase = np.exp(1j * optics.k * np.linspace(0.0, 4e-6, 4001)[:, None] * np.cos(θ))
+    EdE = np.conj(phase @ w) * (phase @ (1j * optics.k * np.cos(θ) * w))
+    α = 3 * bead.V * ε0 * optics.n**2 * (bead.εr - optics.n**2) / (bead.εr + 2 * optics.n**2)
+    α = α / (1 - 1j * optics.k**3 * α / (6 * np.pi * ε0 * optics.n**2))
+    restoring = -0.5 * α.real * EdE.real
+    peak = np.argmax(restoring[:np.argmax(restoring[1:] <= 0) or None])      # on the main lobe
+    expected = restoring[peak] / (0.5 * α.imag * EdE.imag[peak])
+    ratio = tweezer_focus.axial_force_ratio(optics, bead, reach=4e-6, samples=4001)
+    assert ratio == pytest.approx(expected, rel=1e-4, abs=0)
+    assert (ratio > 1) == holds
+
+
 @pytest.mark.parametrize('a, q', [(0.5, 0.0), (1.5, 0.0), (2.0, 0.3), (0.0, 0.9081)])
 def test_paul_trap_first_region_and_pure_dc(a, q):
     """BUG-4 regression: first stability region matches electric.py and pure DC q==0 never aliases β."""

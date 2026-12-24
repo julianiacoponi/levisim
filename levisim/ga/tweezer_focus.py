@@ -132,23 +132,19 @@ def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
     """
     The local ratio of restoring gradient force to scattering force at the point of largest axial
     restoring gradient force on the main focal lobe downstream of the focus (levisim's
-    `F_scattering` of the local energy flow, which the stress-energy map of the field reads along z
-    at that same height). Above 1 the gradient force overcomes the push of the scattered light at
-    the gradient peak; below 1 the sphere is driven out along the beam
+    `FocussingOptics.F_scattering` at that same height). Above 1 the gradient force overcomes the
+    push of the scattered light at the gradient peak; below 1 the sphere is driven out along the beam
     [1]
     """
     particle, response = _particle(optics, particle)
     z = np.linspace(0.0, reach, samples)
-    F = focus_field(optics, 0.0, 0.0, z)
-    energy = trap_energy(F, response)
+    energy = trap_energy(focus_field(optics, 0.0, 0.0, z), response)
     restoring = np.gradient(energy, z)                              # dU/dz > 0 pulls back towards the focus
     non_positive = np.where((z > 0.0) & (restoring <= 0.0))[0]
     end = int(non_positive[0]) if len(non_positive) else len(z)
     lobe = slice(1, max(2, end))                                    # the main lobe, before the first turn
     peak = int(np.argmax(restoring[lobe])) + 1
-    _, flow = algebra.mean_energy_flow(F)
-    intensity_z = float(np.real(flow[peak, 2]) / optics.Z_impedance)
-    push = float(np.real(np.ravel(optics.F_scattering(intensity_z, particle=particle))[0]))
+    push = optics.F_scattering(0.0, 0.0, z[peak], particle=particle)[2]
     return float(restoring[peak] / push)
 
 

@@ -26,6 +26,7 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.physics.material import _as_tensor
 from levisim.physics.particle import _radiation_reaction
 
 __all__ = ['FocussingOptics']
@@ -415,6 +416,33 @@ class FocussingOptics:
             return complex(Ex), complex(Ey), complex(Ez)
         return Ex, Ey, Ez
 
+    def _E0_gradient(self, x, y, z):
+        """
+        The gradient ∂E0_j/∂r_i of the focussed electric field's complex amplitude vector, from the
+        derivatives of the integrands of I00, I01 and I02: along the axis a factor ik cosθ, across it
+        J_n(qρ) at azimuth nφ turns into J_{n±1}(qρ) at (n±1)φ, with q = k sinθ. Returns shape
+        ``(*broadcast_shape, 3, 3)`` with the direction i of the derivative first.
+        [complex V/m²]
+        """
+        x, y, z = np.broadcast_arrays(*(np.asarray(_, dtype=float) for _ in (x, y, z)))
+        ρ, φ = np.hypot(x, y), np.arctan2(y, x)
+        sin_θ, cos_θ, (w0, w1, w2) = self._quad_table_for(ρ, z)
+        q, kz = self.k * sin_θ, self.k * cos_θ
+        J0, J1, J2, J3 = (Jn(n, ρ[..., None] * q) * np.exp(1j * z[..., None] * kz) for n in range(4))
+        x0, x2, y2 = J1 @ (w0*q), J1 @ (w2*q) / 2, J3 @ (w2*q) / 2
+        z0, z2 = J0 @ (w1*q), J2 @ (w1*q)
+        return self.Σ * np.stack([
+            np.stack([(x2 - x0) * np.cos(φ) - y2 * np.cos(3*φ),
+                      x2 * np.sin(φ) - y2 * np.sin(3*φ),
+                      -1j * (z0 - z2 * np.cos(2*φ))], axis=-1),
+            np.stack([-(x2 + x0) * np.sin(φ) - y2 * np.sin(3*φ),
+                      x2 * np.cos(φ) + y2 * np.cos(3*φ),
+                      1j * z2 * np.sin(2*φ)], axis=-1),
+            np.stack([1j * (J0 @ (w0*kz) + J2 @ (w2*kz) * np.cos(2*φ)),
+                      1j * (J2 @ (w2*kz)) * np.sin(2*φ),
+                      2 * (J1 @ (w1*kz)) * np.cos(φ)], axis=-1),
+        ], axis=-2)
+
     def _Ex_focus(self, x, y, z, t):
         """Focussed electric field vector's x-component [V/m]"""
         return np.real(self._E0_focus('x', x, y, z) * np.exp(-1j * self.ω * t))
@@ -618,7 +646,9 @@ class FocussingOptics:
         Gradient force due to intensity of the focussed electric field on a nanosphere
         with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`).
         Optional positional `*varargs` (grid spacings or coordinate arrays) are forwarded to
-        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted).
+        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted). An anisotropic particle enters
+        with its polarisability along x only, which leaves out its response to the y and z components
+        that the focussed field has off the axis.
         [N]
         """
         Re_α = np.real(self._resolve_polarisability(α=α, particle=particle))
@@ -628,19 +658,28 @@ class FocussingOptics:
             return [factor * g for g in grad_I]
         return factor * grad_I
 
-    def F_scattering(self, S, α=None, particle=None):
+    def F_scattering(self, x, y, z, α=None, particle=None):
         """
-        Scattering (extinction / radiation-pressure) force of the focussed electric field on a
-        dipole with effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`),
-        in a medium of refractive index n and relative permittivity ε_r = n² / μ_r:
-        σ_ext = k Im(α_eff) / (ε0 ε_r), F = (n σ_ext / c) S.
+        Scattering force (radiation pressure) of the focussed field on a dipole at (x, y, z) with
+        effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`): the part of the
+        cycle-averaged dipole force ½ Re(p_j* ∂_i E_j), p = α_eff E, that is not the gradient of an
+        energy ::
+
+            F_i = ½ Im(E_j* (Im α_eff)_jl ∂_i E_l) = ½ Im(α_eff) Im(E_j* ∂_i E_j)   (scalar α_eff)
+
+        In a plane wave this is n σ_ext S/c, with σ_ext = k Im(α_eff)/(ε0 ε_r) and ε_r = n²/μ_r. A
+        focus is a sum of plane waves that push along their own directions, so on the axis the force
+        is n σ_ext S_z/c times the mean cosine of the lens angle (0.84 for the default lens, NA = 0.77).
+
         If a real static polarisability `α` is passed, medium radiation reaction is applied to obtain
-        α_eff = α / (1 - i k³ α / (6π ε0 ε_r)).
+        α_eff = α / (1 - i k³ α / (6π ε0 ε_r)). Returns shape ``(*broadcast_shape, 3)``.
         [N]
         """
-        α_val = self._resolve_polarisability(α=α, particle=particle)
-        if not np.iscomplexobj(α_val):
-            α_val = α_val / (1 - 1j * (self.k**3 / (6 * π * ε0 * self.εr)) * α_val)
-        Im_α = np.imag(α_val)
-        σ_ext = self.k * Im_α / (ε0 * self.εr)
-        return (self.n * σ_ext / c) * S
+        if α is None:
+            α = self.effective_polarisability_tensor(particle)
+        elif particle is not None:
+            raise ValueError('Pass either α or particle, not both')
+        elif not np.iscomplexobj(α):
+            α = _radiation_reaction(_as_tensor(α), self.k, self.εr)
+        E = np.stack(self._E0_components(x, y, z), axis=-1)
+        return 0.5 * np.imag(np.einsum('...j,jl,...il->...i', E.conj(), np.imag(_as_tensor(α)), self._E0_gradient(x, y, z)))

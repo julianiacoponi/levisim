@@ -12,6 +12,7 @@ Corrections of `Trap` and its use in `MultiTrap` (levisim 1.0)
 """
 import numpy as np
 import pytest
+from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from levisim.core.constants import ħ
@@ -523,10 +524,11 @@ def test_focussing_optics_x_polarisation_dispersion_and_medium_index():
     σ_ext = fo_med.k * np.imag(α_med) / (ε0 * fo_med.εr)
     σ_sca = fo_med.k**4 * abs(α_med)**2 / (6 * π * ε0**2 * fo_med.εr**2)
     assert σ_ext == pytest.approx(σ_sca, rel=1e-14, abs=0)
-    # F_scattering = (n σ_ext / c) * S == 0.5 * k * Im(α_med) * |E|² for S = 0.5 * n * ε0 * c * |E|²
-    E_sq = 1e14
-    S_val = 0.5 * fo_med.n * ε0 * c * E_sq
-    assert fo_med.F_scattering(S_val, particle=bead) == pytest.approx(0.5 * fo_med.k * np.imag(α_med) * E_sq, rel=1e-14, abs=0)
+    # At the focus F_scattering = ½ Im(α_med) Im(E*·∂_z E), the momentum n ħk⟨cosθ⟩ of each photon taken out of the beam
+    a0, a1 = (quad(lambda θ: fo_med._fw(θ) * np.sqrt(np.cos(θ)) * np.sin(θ) * (1 + np.cos(θ)) * np.cos(θ)**m, 0, fo_med.θ_max)[0]
+              for m in (0, 1))
+    S_z = fo_med.S_focus(0, 0, 0)[2]
+    assert fo_med.F_scattering(0, 0, 0, particle=bead)[2] == pytest.approx(fo_med.n * σ_ext * S_z / c * a1/a0, rel=1e-9, abs=0)
 
 
 def test_gold_has_dc_conductivity_for_eddy_current_damping():
