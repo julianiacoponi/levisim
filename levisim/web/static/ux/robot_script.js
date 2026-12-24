@@ -333,14 +333,14 @@ export const ROBOT_GUIDES = {
       {
         title: 'Ultra-high vacuum',
         preset: 'slezak_uhv', cam: 'monitor', plots: ['psd'],
-        say: (t) => `At 2 × 10⁻¹⁰ Torr there is almost no gas left to damp the motion: Γ_gas = ${n(t.gamma_gas_Hz, 2)} Hz. The lines are far narrower than any plot can show, so the lab draws them with a minimum width.`,
+        say: (t) => `At 2 × 10⁻¹⁰ Torr there is almost no gas left to damp the motion: Γ_gas = ${n(t.gamma_gas_Hz, 2)} Hz. The lines are far narrower than any plot can show, so the lab averages over 0.05 Hz, like a spectrum analyser: the area under each line stays right.`,
         quip: 'Ultra-high vacuum: so empty that even my jokes struggle to land.',
         holds: (t) => t.is_levitated && t.gamma_gas_Hz < 1e-6,
       },
       {
         title: 'A heavier particle',
         preset: 'hsu_nanodiamond', cam: 'bench', plots: ['psd', 'field'],
-        say: (t) => `Hsu 2016 held a 28 pg cluster of nanodiamonds in a stronger trap of the same design: lines at ${n(t.fx_Hz, 4)}, ${n(t.fy_Hz, 4)} and ${n(t.fz_Hz, 4)} Hz, with a sag of only ${n(Math.abs(t.y_eq_um))} μm.`,
+        say: (t) => `Hsu 2016 held a 28 pg cluster of nanodiamonds in a stronger trap of the same design, with lines at 104, 130 and 9.6 Hz. The field that they publish gives ${n(t.fx_Hz, 4)}, ${n(t.fy_Hz, 4)} and ${n(t.fz_Hz, 4)} Hz here, and a sag of only ${n(Math.abs(t.y_eq_um))} μm.`,
         quip: 'Diamonds, levitated, in a vacuum. Somebody’s lab is fancier than mine.',
         holds: (t) => t.is_levitated && t.fy_Hz > 120,
       },

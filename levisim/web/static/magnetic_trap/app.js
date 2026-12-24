@@ -1,7 +1,9 @@
 /**
  * Application controller for the Diamagnetic Levitation Magnetic Trap Three.js Lab.
  */
-import { DEFAULT_MAGNETIC_PARAMS, QUAD_GRADIENT_FACTOR, computeMagneticSpectraJS, levitationProblem } from './magnetic_physics.js';
+import {
+  DEFAULT_MAGNETIC_PARAMS, QUAD_GRADIENT_FACTOR, RESOLUTION_HZ, computeMagneticSpectraJS, levitationProblem,
+} from './magnetic_physics.js';
 import { MagneticTrapScene } from './magnetic_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
@@ -80,7 +82,8 @@ const PRESETS = {
   bismuth: {
     label: 'Bismuth (Eddy-Damped)',
     group: 'ideal',
-    params: { ...DEFAULT_MAGNETIC_PARAMS, material: 'bismuth', b_grad_T_m: 800, gap_mm: 1.0, radius_um: 5.0, gravity_g: 1.0 },
+    // at this pressure the gas damps ten times less than the eddy currents
+    params: { ...DEFAULT_MAGNETIC_PARAMS, material: 'bismuth', b_grad_T_m: 800, gap_mm: 1.0, radius_um: 5.0, gravity_g: 1.0, pressure_mbar: 1e-6 },
   },
   drop_escape: {
     label: 'Gravity Drop (Unlevitated)',
@@ -135,7 +138,7 @@ function buildPanels(spectra) {
   ];
   if (distinctZ) psdSeries.push({ ys: spectra.Szz, label: 'Szz (axial)', colorIndex: 2 });
   panels.psd = {
-    title: `MOTION SPECTRA · ${tel.material_name} (gas${tel.gamma_eddy_y_Hz > 0 ? ' + eddy-current' : ''} damping)`,
+    title: `MOTION SPECTRA · ${tel.material_name} (gas${tel.gamma_eddy_y_Hz > 0 ? ' + eddy-current' : ''} damping) · resolution ${RESOLUTION_HZ} Hz`,
     xLabel: 'ω / 2π (Hz)',
     yLabel: 'PSD (m²/Hz)',
     hoverUnit: 'Hz',
@@ -217,7 +220,7 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-depth').textContent = `${tel.trap_depth_K.toExponential(2)} K`;
   document.getElementById('ro-beq').textContent = `${tel.B_eq_T.toFixed(3)} T`;
   document.getElementById('ro-gas').textContent = `${tel.gamma_gas_Hz.toExponential(1)} Hz`;
-  document.getElementById('ro-eddy').textContent = `${tel.gamma_eddy_y_Hz.toFixed(3)} Hz`;
+  document.getElementById('ro-eddy').textContent = tel.gamma_eddy_y_Hz > 0 ? `${tel.gamma_eddy_y_Hz.toExponential(1)} Hz` : '0 Hz';
   document.getElementById('ro-chi').textContent = tel.chi_eff.toExponential(2);
   document.getElementById('ro-mass').textContent = `${tel.mass_kg.toExponential(2)} kg`;
 }

@@ -385,6 +385,25 @@ function findMultipoleEscapeBarrier(field, uy, weight, dGap, gridN = 21) {
   return barrierJ;
 }
 
+/** Resolution of the plotted spectra [Hz]: a line that is narrower is drawn this wide, with its true area. */
+export const RESOLUTION_HZ = 0.05;
+
+/**
+ * One-sided position spectrum [m²/Hz] of a thermal oscillator, averaged over the resolution bandwidth B as a spectrum
+ * analyser does: (1/B) ∫ S df over f ± B/2, with the integral in closed form. However narrow the line is, its area stays
+ * k_B T/(m ω₀²) and its wings stay as they are; its height levels off at area / B. SF_m2 is the force spectrum over m².
+ */
+function resolvedSpectrum(w, w0, gamma, SF_m2) {
+  const w1 = Math.sqrt(w0 * w0 - 0.25 * gamma * gamma);
+  if (!(w1 > 0)) return SF_m2 / ((w0 * w0 - w * w) ** 2 + (w * gamma) ** 2);   // overdamped or not bound: no line
+  const half = PI * RESOLUTION_HZ;        // B/2 in rad/s
+  // over the band the integral changes by the angle, and the logarithm of the distance, as seen from the poles ±w1 + iΓ/2
+  const angle = (a) => Math.atan2(gamma * half, a * a - half * half + 0.25 * gamma * gamma);
+  const log = (a) => 0.5 * Math.log1p((4.0 * a * half) / ((a - half) ** 2 + 0.25 * gamma * gamma));
+  const change = 0.5 * (angle(w - w1) + angle(w + w1)) - (gamma / (4.0 * w1)) * (log(w - w1) - log(w + w1));
+  return (SF_m2 * change) / (2.0 * PI * RESOLUTION_HZ * gamma * w0 * w0);
+}
+
 /**
  * Why a sphere does not float free of the pole pieces, and what helps; null if it does. Force and weight both go as the
  * volume, so that the margin depends on the field and on |χ|/ρ, not on the size.
@@ -540,14 +559,9 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   const GammaEddyY = eddyFactor * gradY * gradY;
   const GammaEddyZ = multipole ? 0.0 : GammaEddyX;
 
-  // Physical total damping sets the thermal force PSD (fluctuation-dissipation); the 0.05 Hz display
-  // floor broadens only the plotted susceptibility width so UHV lines remain visible without inflating Sth.
-  const GxPhys = GammaGas + GammaEddyX;
-  const GyPhys = GammaGas + GammaEddyY;
-  const GzPhys = GammaGas + GammaEddyZ;
-  const Gx = Math.max(GxPhys, 0.05 * HZ);
-  const Gy = Math.max(GyPhys, 0.05 * HZ);
-  const Gz = Math.max(GzPhys, 0.05 * HZ);
+  const Gx = GammaGas + GammaEddyX;
+  const Gy = GammaGas + GammaEddyY;
+  const Gz = GammaGas + GammaEddyZ;
 
   // Motional one-sided PSDs: from well below the lowest resonance to well above the highest
   const fxHz = wx / HZ, fyHz = wy / HZ, fzHz = wz / HZ;
@@ -557,23 +571,13 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   // the window opens below the lowest line however low that is (a weak trap has lines well under 1 Hz)
   const fMinHz = multipole ? Math.max(1e-3, fLow * 0.15) : Math.max(1e-3, Math.min(Math.max(0.2, fxHz * 0.15), fxHz * 0.5));
   const fMaxHz = multipole ? Math.max(20.0, fHigh * 1.85) : Math.max(20.0, fyHz * 1.85);
-  const f_Hz = resonanceGrid(fMinHz, fMaxHz, p.num_points, [[fxHz, Gx / HZ], [fyHz, Gy / HZ], [fzHz, Gz / HZ]]);
-  const N = f_Hz.length;
-  const Sxx = new Array(N);
-  const Syy = new Array(N);
-  const Szz = new Array(N);
-  const floor = 1e-24;
-
-  const SthX = 4.0 * m * KB * Tgas * GxPhys;
-  const SthY = 4.0 * m * KB * Tgas * GyPhys;
-  const SthZ = 4.0 * m * KB * Tgas * GzPhys;
-
-  for (let i = 0; i < N; i++) {
-    const w = f_Hz[i] * HZ;
-    Sxx[i] = (SthX / (m * m)) / ((wx * wx - w * w) ** 2 + (w * Gx) ** 2) + floor;
-    Syy[i] = (SthY / (m * m)) / ((wy * wy - w * w) ** 2 + (w * Gy) ** 2) + floor;
-    Szz[i] = (SthZ / (m * m)) / ((wz * wz - w * w) ** 2 + (w * Gz) ** 2) + floor;
-  }
+  const width = (Gamma) => Math.max(Gamma / HZ, RESOLUTION_HZ);
+  const f_Hz = resonanceGrid(fMinHz, fMaxHz, p.num_points, [[fxHz, width(Gx)], [fyHz, width(Gy)], [fzHz, width(Gz)]]);
+  // fluctuation-dissipation: the one-sided force spectrum of a damping Γ is 4 m k_B T Γ
+  const spectrum = (w0, Gamma) => f_Hz.map(f => resolvedSpectrum(f * HZ, w0, Gamma, (4.0 * KB * Tgas * Gamma) / m));
+  const Sxx = spectrum(wx, Gx);
+  const Syy = spectrum(wy, Gy);
+  const Szz = spectrum(wz, Gz);
 
   // Vertical potential well U(y) - U(y_eq) in kelvin and the field |B|(y), over [-dGap, +dGap]
   const potN = 121;

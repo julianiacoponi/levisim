@@ -801,6 +801,29 @@ def compute_paul_spectra(params: dict) -> dict:
     }
 
 
+def _resolved_spectrum(ω, ω0, Γ, Sff_m2, B):
+    """
+    One-sided position spectrum [m²/Hz] of a thermal oscillator, averaged over the resolution bandwidth B [Hz] as a
+    spectrum analyser does: (1/B) ∫ S df over f ± B/2, with the integral in closed form. However narrow the line is, its
+    area stays kB·T/(m·ω0²) and its wings stay as they are; its height levels off at area / B. Sff_m2 is the one-sided
+    force spectrum over m².
+    """
+    if ω0 <= Γ / 2:          # overdamped or not bound: no line
+        return Sff_m2 / ((ω0 ** 2 - ω ** 2) ** 2 + (ω * Γ) ** 2)
+    ω1 = np.sqrt(ω0 ** 2 - Γ ** 2 / 4)
+    half = np.pi * B         # B/2 in rad/s
+
+    # over the band the integral changes by the angle, and the logarithm of the distance, as seen from the poles ±ω1 + iΓ/2
+    def angle(a):
+        return np.arctan2(Γ * half, a ** 2 - half ** 2 + Γ ** 2 / 4)
+
+    def log(a):
+        return np.log1p(4 * a * half / ((a - half) ** 2 + Γ ** 2 / 4)) / 2
+
+    change = (angle(ω - ω1) + angle(ω + ω1)) / 2 - Γ / (4 * ω1) * (log(ω - ω1) - log(ω + ω1))
+    return Sff_m2 * change / (2 * np.pi * B * Γ * ω0 ** 2)
+
+
 def compute_magnetic_spectra(params: dict) -> dict:
     """
     Computes diamagnetic levitation equilibrium, trap stiffness/frequencies, potential well,
@@ -1003,11 +1026,9 @@ def compute_magnetic_spectra(params: dict) -> dict:
     else:
         Gamma_eddy_x = Gamma_eddy_y = Gamma_eddy_z = 0.0
 
-    # the 0.05 Hz display floor broadens only the plotted linewidth, so that UHV peaks remain
-    # visible, not the force noise
-    Gx = max(Gamma_gas + Gamma_eddy_x, 0.05 * Hz)
-    Gy = max(Gamma_gas + Gamma_eddy_y, 0.05 * Hz)
-    Gz = max(Gamma_gas + Gamma_eddy_z, 0.05 * Hz)
+    Gx = Gamma_gas + Gamma_eddy_x
+    Gy = Gamma_gas + Gamma_eddy_y
+    Gz = Gamma_gas + Gamma_eddy_z
 
     fx_Hz, fy_Hz, fz_Hz = wx / Hz, wy / Hz, wz / Hz
     positive = [f for f in (fx_Hz, fy_Hz, fz_Hz) if f > 0]
@@ -1016,13 +1037,11 @@ def compute_magnetic_spectra(params: dict) -> dict:
     # the window opens below the lowest line however low that is (a weak trap has lines well under 1 Hz)
     f_min_Hz = max(1e-3, f_low * 0.15) if multipole else max(1e-3, min(max(0.2, fx_Hz * 0.15), fx_Hz * 0.5))
     f_max_Hz = max(20.0, f_high * 1.85) if multipole else max(20.0, fy_Hz * 1.85)
-    f_Hz = _resonance_grid(f_min_Hz, f_max_Hz, num_points, [(fx_Hz, Gx / Hz), (fy_Hz, Gy / Hz), (fz_Hz, Gz / Hz)])
-    ω = f_Hz * Hz
-    floor = 1e-24
-
-    Sxx = (S_F[0] / (m * m)) / ((wx ** 2 - ω ** 2) ** 2 + (ω * Gx) ** 2) + floor
-    Syy = (S_F[1] / (m * m)) / ((wy ** 2 - ω ** 2) ** 2 + (ω * Gy) ** 2) + floor
-    Szz = (S_F[2] / (m * m)) / ((wz ** 2 - ω ** 2) ** 2 + (ω * Gz) ** 2) + floor
+    resolution_Hz = 0.05     # a line that is narrower is drawn this wide, with its true area
+    lines = [(f0, max(Γ / Hz, resolution_Hz)) for f0, Γ in ((fx_Hz, Gx), (fy_Hz, Gy), (fz_Hz, Gz))]
+    f_Hz = _resonance_grid(f_min_Hz, f_max_Hz, num_points, lines)
+    Sxx, Syy, Szz = (_resolved_spectrum(f_Hz * Hz, ω0, Γ, S_F[j] / m ** 2, resolution_Hz)
+                     for j, (ω0, Γ) in enumerate(((wx, Gx), (wy, Gy), (wz, Gz))))
 
     y_grid = np.linspace(-d_gap, d_gap, 121)
     u_min = float(np.atleast_1d(potential_of(y_eq))[0])

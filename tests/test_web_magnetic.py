@@ -1,12 +1,16 @@
 """Cross-verification tests for the Diamagnetic Magnetic Trap web lab and Python MagneticTrap API."""
 
 import json
+import re
 
 import numpy as np
 import pytest
 import web_scene_harness
 from conftest import NODE, node_json
+from scipy.integrate import quad, trapezoid
+from web_engine_parity import assert_engines_agree_in_every_control
 
+from levisim.core.constants import kB
 from levisim.web.server import STATIC_DIR, compute_magnetic_spectra, dispatch_request
 
 MAGNETIC_JS = STATIC_DIR / 'magnetic_trap' / 'magnetic_physics.js'
@@ -39,13 +43,15 @@ def _run_js_magnetic(params: dict) -> dict:
     return node_json(script, json.dumps(params))
 
 
-def _psd_close(js_res: dict, py_res: dict, key: str) -> bool:
+def _psd_close(js_res: dict, py_res: dict, axis: str) -> bool:
     """
-    Compares a PSD of the two engines point by point. The frequency grid has points on each line,
-    where a relative shift δ of the frequency changes the PSD by about 2 Q δ; with the same
-    constants in both engines the frequencies agree to ~1e-16, so the PSDs agree to ~1e-12.
+    Compares a PSD of the two engines point by point. A line that is much narrower than the resolution of 0.05 Hz is
+    drawn as a box of that width; on its two edges the PSD changes within the true width of the line (10⁻⁸ Hz in
+    ultra-high vacuum), so that the last digits of the frequency count there.
     """
-    return bool(np.allclose(js_res[key], py_res[key], rtol=1e-10, atol=1e-30))
+    js, py = (np.array(res[f'S{axis}{axis}']) for res in (js_res, py_res))
+    on_edge = np.isclose(np.abs(np.array(py_res['f_Hz']) - py_res['telemetry'][f'f{axis}_Hz']), 0.025, rtol=1e-9, atol=0)
+    return bool(np.allclose(js[~on_edge], py[~on_edge], rtol=1e-10, atol=0) and np.allclose(js[on_edge], py[on_edge], rtol=1e-5, atol=0))
 
 
 @pytest.mark.parametrize(
@@ -77,14 +83,14 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     assert js_res['telemetry']['B_eq_T'] == pytest.approx(py_res['telemetry']['B_eq_T'], rel=1e-12, abs=1e-15)
     assert len(js_res['f_Hz']) == len(py_res['f_Hz'])
     assert np.allclose(js_res['f_Hz'], py_res['f_Hz'], rtol=1e-9)
-    assert _psd_close(js_res, py_res, 'Szz')
+    assert _psd_close(js_res, py_res, 'z')
     assert np.allclose(js_res['potential']['B_T'], py_res['potential']['B_T'], rtol=1e-12, atol=1e-15)
     assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-12)
     # rel=1e-6 accounts for magnetic_trap_report._ray_depth's 400-point trapezoid O(h^2) ~ 1.8e-7 vs exact U(r)
     assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-6, abs=1e-12)
     assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12, abs=0)
-    assert _psd_close(js_res, py_res, 'Sxx')
-    assert _psd_close(js_res, py_res, 'Syy')
+    assert _psd_close(js_res, py_res, 'x')
+    assert _psd_close(js_res, py_res, 'y')
     assert np.allclose(js_res['potential']['U_K'], py_res['potential']['U_K'], rtol=1e-10, atol=1e-3)
 
 
@@ -235,6 +241,43 @@ def test_narrow_lines_are_sampled_at_their_peak():
         assert S.max() / np.median(S) > 1e4
 
 
+@pytest.mark.parametrize('params', [SLEZAK_2018, {**SLEZAK_2018, 'pressure_mbar': 2.7e-10}, HSU_2016, {'material': 'graphite', 'num_points': 64}])
+def test_area_of_every_line_is_the_thermal_variance(params):
+    """However narrow the line and however low the pressure, ∫ S df = kB T / (m Ω²), also under the drawn points"""
+    for res in [compute_magnetic_spectra(params)] + ([_run_js_magnetic(params)] if NODE is not None else []):
+        tel = res['telemetry']
+        for axis in 'xyz':
+            variance = kB * params.get('temperature_K', 300.0) / (tel['mass_kg'] * (2 * np.pi * tel[f'f{axis}_Hz']) ** 2)
+            assert trapezoid(res[f'S{axis}{axis}'], res['f_Hz']) == pytest.approx(variance, rel=0.02, abs=0), axis
+
+
+def test_spectra_are_averages_over_the_resolution_bandwidth():
+    """Against quadrature of the thermal spectrum over f ± 0.025 Hz, on the line, on its flanks and in both wings"""
+    res = compute_magnetic_spectra(SLEZAK_2018)
+    tel, f = res['telemetry'], np.array(res['f_Hz'])
+    Γ = 2 * np.pi * tel['gamma_gas_Hz']
+    for axis in 'xyz':
+        ω0 = 2 * np.pi * tel[f'f{axis}_Hz']
+        S = lambda f: 4 * kB * 295.0 * Γ / tel['mass_kg'] / ((ω0**2 - (2 * np.pi * f)**2)**2 + (2 * np.pi * f * Γ)**2)
+        for distance in (-5.0, -0.1, -0.03, 0.0, 0.0125, 0.05, 0.5, 40.0):
+            i = np.argmin(np.abs(f - (tel[f'f{axis}_Hz'] + distance)))
+            average = quad(S, f[i] - 0.025, f[i] + 0.025, points=[np.clip(tel[f'f{axis}_Hz'], f[i] - 0.025, f[i] + 0.025)], epsabs=0, epsrel=1e-11)[0] / 0.05
+            assert res[f'S{axis}{axis}'][i] == pytest.approx(average, rel=1e-9, abs=0), (axis, distance)
+
+
+def test_material_menu_shows_the_susceptibilities_of_the_library():
+    """Both values of graphite, with the one that holds the weight (x and y) first"""
+    from levisim.physics.materials import BISMUTH, FUSED_SILICA, PYROLYTIC_GRAPHITE
+
+    html = (STATIC_DIR / 'magnetic_trap' / 'index.html').read_text(encoding='utf-8').translate(str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹⁻', '0123456789-'))
+    menu = {name: [float(x.replace('×10', 'e')) for x in re.findall(r'-[\d.]+×10-\d', text)]
+            for name, text in re.findall(r'<option value="(graphite|bismuth|diamond|silica)"[^>]*>(.*?)</option>', html)}
+    assert menu['graphite'] == list(np.diag(PYROLYTIC_GRAPHITE.χ_m)[1:])
+    assert menu['bismuth'] == [BISMUTH.χ_m]
+    assert menu['silica'] == pytest.approx([FUSED_SILICA.χ_m], rel=5e-3, abs=0)
+    assert menu['diamond'] == [-2.2e-5]
+
+
 def test_magnetic_lab_presets_cite_their_papers():
     app = (STATIC_DIR / 'magnetic_trap' / 'app.js').read_text(encoding='utf-8')
     assert "ref: 'Slezak 2018'" in app and "ref: 'Hsu 2016'" in app
@@ -248,7 +291,7 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     """JS and server.py agree with core EddyCurrentDamping, Gas, materials.py, B0 shift, 6-ray depth, and unclamped Sth."""
     if NODE is None:
         pytest.skip('node not installed')
-    from levisim.core.constants import kB, m_air
+    from levisim.core.constants import m_air
     from levisim.core.units import Hz, mbar, mm, μm
     from levisim.physics.fields.elements import Gravity
     from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
@@ -289,12 +332,12 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     assert js_b0['telemetry']['B_eq_T'] == pytest.approx(0.0, abs=1e-12)
     assert py_b0['telemetry']['mass_kg'] == pytest.approx(float(PYROLYTIC_GRAPHITE.ρ * (4.0 / 3.0) * np.pi * (5.0 * μm) ** 3), rel=1e-9, abs=0)
 
-    # 3. Unclamped Sth in UHV: off-resonance wing drops linearly with pressure when P << eddy/floor
-    p_hi = compute_magnetic_spectra({**SLEZAK_2018, 'pressure_mbar': 1e-6, 'num_points': 64})
-    p_lo = compute_magnetic_spectra({**SLEZAK_2018, 'pressure_mbar': 1e-7, 'num_points': 64})
-    floor = 1e-24
-    # At the peak (same 0.05 Hz display width), peak height scales by 10x with unclamped Sth (not 1x!)
-    assert (max(p_hi['Syy']) - floor) / (max(p_lo['Syy']) - floor) == pytest.approx(10.0, rel=1e-3)
+    # 3. In high vacuum the wings of a line fall with the pressure (the thermal force is not clamped), its top does not
+    high, low = (compute_magnetic_spectra({**SLEZAK_2018, 'pressure_mbar': P, 'num_points': 64}) for P in (1e-6, 1e-7))
+    wing = np.abs(np.array(high['f_Hz']) - high['telemetry']['fy_Hz']) > 1.0
+    S_high, S_low = np.array(high['Syy']), np.array(low['Syy'])
+    np.testing.assert_allclose(S_high[wing] / S_low[wing], 10.0, rtol=1e-6)
+    assert S_high.max() == pytest.approx(S_low.max(), rel=5e-3, abs=0)
 
 
 def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
@@ -308,7 +351,7 @@ def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
     monkeypatch.setattr(Trap, 'Sth', property(lambda self: 0.0))
     res = compute_magnetic_spectra(params)
     assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(2.0 * base['telemetry']['gamma_gas_Hz'], rel=1e-12, abs=0)
-    assert max(res['Szz']) == pytest.approx(1e-24, rel=1e-12, abs=0)   # no force noise left: only the display floor
+    assert max(res['Szz']) == 0.0   # no force noise left
 
 
 def test_magnetic_strong_a3_3d_saddle_and_anisotropic_graphite():
@@ -333,3 +376,20 @@ def test_magnetic_strong_a3_3d_saddle_and_anisotropic_graphite():
     assert py_a3['telemetry']['is_levitated'] is True and js_a3['telemetry']['is_levitated'] is True
     assert py_a3['telemetry']['trap_depth_K'] < 5e7
     assert js_a3['telemetry']['trap_depth_K'] == pytest.approx(py_a3['telemetry']['trap_depth_K'], rel=5e-2)
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+def test_js_magnetic_follows_the_core_in_every_control():
+    """One change at a time from a generic quadrupole trap, and a pole-piece trap with strong higher multipoles"""
+    trap = dict(material='bismuth', b_grad_T_m=500, gap_mm=0.8, radius_um=60, gravity_g=0.8, pressure_mbar=3e-4, temperature_K=280, num_points=40)
+    changes = [dict(eddy_damping=False), dict(shape_correction=False), dict(rho_kg_m3=7000), dict(material='graphite'), dict(b_grad_T_m=700),
+               dict(gap_mm=1.1), dict(radius_um=40), dict(gravity_g=1.3), dict(pressure_mbar=3e-2), dict(temperature_K=150),
+               dict(field_model='multipole', b_grad_T_m=11_000, gap_mm=0.075, a3_over_a2=-0.5, a4_over_a2=-0.3, radius_um=4)]
+    assert_engines_agree_in_every_control(MAGNETIC_JS, 'computeMagneticSpectraJS', compute_magnetic_spectra, trap, changes, rtol=1e-8)
+
+
+def test_magnetic_quadrupole_gradient_read_out():
+    """|B| of the quadrupole grows by 2b' per metre along y, the direction of the sag"""
+    params = {'material': 'graphite', 'b_grad_T_m': 310.0, 'num_points': 64}
+    for res in [compute_magnetic_spectra(params)] + ([_run_js_magnetic(params)] if NODE is not None else []):
+        assert res['telemetry']['grad_eq_T_m'] == pytest.approx(620.0, rel=1e-12, abs=0)

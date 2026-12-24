@@ -81,10 +81,13 @@ amplitude²/2 at $\Omega_\text{RF}$ that is drawn 3 % wide. An unstable axis has
 ### Diamagnetic magnetic trap
 Magneto-gravitational levitation (`MagneticTrap`) supporting both the three-harmonic pole-piece
 model (`MultipoleField`) and an ideal linear quadrupole, with gas and eddy-current damping.
-Presets reproduce **Slezak et al., *New J. Phys.* 20, 063028 (2018)** ($(59.6, 96.9, 7.01)$ Hz;
-fit in [`2018_slezak_magneto_gravitational_trap_njp.ipynb`](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb))
-and **Hsu et al., *Sci. Rep.* 6, 30125 (2016)** ($(106.1, 130.3, 9.56)$ Hz). Plots motional PSDs,
-potential well $U(y)$, and field $\lvert\mathbf{B}\rvert(y)$.
+Presets reproduce **Slezak et al., *New J. Phys.* 20, 063028 (2018)** (field fitted to the measured
+$(59.6, 96.9, 7.01)$ Hz in [`2018_slezak_magneto_gravitational_trap_njp.ipynb`](https://github.com/julianiacoponi/levisim/blob/main/notebooks/papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb))
+and **Hsu et al., *Sci. Rep.* 6, 30125 (2016)** (measured $(104, 130, 9.6)$ Hz; the field that they
+publish gives $(106.1, 130.3, 9.56)$ Hz in the lab). Plots the potential well $U(y)$, the field
+$\lvert\mathbf{B}\rvert(y)$ and the motional PSDs, averaged over a resolution bandwidth of 0.05 Hz as by a
+spectrum analyser: a narrower line levels off in height, but the area under it is
+$\langle x^2\rangle = k_B T / (m\Omega^2)$ at every pressure.
 
 ### Structured dark-focus tweezer
 Optical bottle beam (`DarkFocusTweezer`) reproducing **Almeida et al., *PRL* 131, 163601 (2023)**:

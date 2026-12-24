@@ -551,7 +551,7 @@ PRESET_REGIMES = {
         'slezak_uhv': lambda t: t['is_levitated'],
         'hsu_nanodiamond': lambda t: t['is_levitated'],
         'graphite': lambda t: t['is_levitated'],
-        'bismuth': lambda t: t['is_levitated'] and t['gamma_eddy_y_Hz'] > 0,
+        'bismuth': lambda t: t['is_levitated'] and t['gamma_eddy_y_Hz'] > 10 * t['gamma_gas_Hz'],   # called eddy-damped
         'drop_escape': lambda t: not t['is_levitated'],
     },
     'two_tone_entanglement': {
