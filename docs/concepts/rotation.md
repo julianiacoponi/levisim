@@ -68,8 +68,9 @@ which vanishes for an isotropic sphere and reduces in the principal frame to
 $\hbar k^3(\alpha_j - \alpha_k)^2(|E_j|^2 + |E_k|^2)/(12\pi\varepsilon_0)$. A particle that absorbs light
 also gets the shot noise of the absorbed photons, for a sphere $\hbar^2$ times the absorption rate about
 the axes across the polarisation (`levisim.physics.rotation`). Rotational gas damping
-and diffusion $\mathbf D_\text{rot} = 2k_B T\,\boldsymbol\Gamma_\text{rot}\mathbf I$ follow
-Martinetz et al. (2018) (see [Particles and materials](particles_and_materials.md)).
+and diffusion $\mathbf D_\text{rot} = k_B T\,\boldsymbol\Gamma_\text{rot}\mathbf I$, a torque noise of
+two-sided spectral density $2\mathbf D_\text{rot}$, follow Martinetz et al. (2018) (see
+[Particles and materials](particles_and_materials.md)).
 
 **Finite-size alignment torque.** Non-spherical particles sample the trap's intensity curvature over
 their volume, adding the generalised Rayleigh–Gans potential
@@ -106,15 +107,19 @@ The quaternion is renormalised after every step (`project_state`), and the tweez
 live orientation-dependent $\hat{\mathbf e}^*\cdot\boldsymbol\alpha_\text{eff}\cdot\hat{\mathbf e}$,
 coupling translation and rotation. The gas noise includes the trap's directed force noise, as in
 `FreeSpaceSimulation`: a `Trap(tweezer=...)` has $\beta = \sqrt 2$ unless it is given `β=0`.
-Optional arguments: `recoil=True` (force and torque recoil noise
-at the initial orientation), `power_modulation`, `external_torque`, `external_force`, and compiled
-feedback helpers (`parametric_feedback`, `torque_drive`, `angular_damping`).
+Optional arguments: `recoil=True` (force and torque recoil noise), `power_modulation`,
+`external_torque`, `external_force`, and compiled feedback helpers (`parametric_feedback`, `torque_drive`, `angular_damping`).
 
 **Caveats:**
 - Kasdin's RK4 scheme introduces numerical dissipation scaling as $(\Omega\Delta t)^3$; resolve the
   fastest libration with a few hundred steps per period when measuring heating or cooling rates.
-- Translational noise uses the initial orientation's friction tensor (exact for spheres and small
-  librations).
+- The recoil noise is that of the initial orientation: the force noise stays fixed in the lab frame and the
+  torque noise in the body frame, which is right for small librations. The gas noise follows the
+  orientation.
+- The gas also turns a dumbbell of unequal spheres that moves across its axis
+  (`rotranslational_friction_matrix`). `Trap`, `MultiTrap` and `RigidBodySimulation` leave this coupling
+  out: for radii of 50 and 30 nm in 1 mbar the motion across the axis decays with the rates 8105 and
+  11287 1/s, where they use 9148 (translation) and 10245 1/s (rotation).
 - Measured frequencies (`Trap(override_Ω_dict=...)`) do not replace the forces and torques of the
   elements, which a `LevisimWarning` says; only the finite-size torque takes its curvature from them.
 - With pure point-dipole torques and linear polarisation, conical angular momentum about the

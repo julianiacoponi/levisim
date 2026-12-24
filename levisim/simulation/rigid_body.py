@@ -21,17 +21,20 @@ and Langevin dynamics / stochastic splitting follow Leimkuhler and Matthews, Mol
 Hornberger and Kim, Nat. Rev. Phys. 3, 589-597 (2021), Hoang et al., Phys. Rev. Lett. 117, 123604
 (2016), Reimann et al., Phys. Rev. Lett. 121, 033602 (2018), van der Laan et al., Phys. Rev. Lett.
 127, 123605 (2021) and Kamba, Shimizu and Aikawa, Nat. Commun. 14, 7943 (2023). The angular momentum is kept in the body frame, so that the
-rotational friction and its diffusion tensor 2 kB T Γ_rot I are constant and the noise is additive
+rotational friction and the spectral density 2 kB T Γ_rot I of its noise are constant and the noise is additive
 (constant G in dX = F dt + G dW, as the integrators of levisim.simulation.integrators need); the
 rotational fluctuation-dissipation relation holds exactly. The translational momentum is kept in the lab frame (a body-frame momentum would rotate with a
-spinning particle and force Δt ≪ 1/Ω_rot); its gas noise is drawn from the constant body-frame
-diffusion tensor 2 kB T m Γ_cm and rotated to the lab frame at every step by the instantaneous
+spinning particle and force Δt ≪ 1/Ω_rot); its gas noise is drawn with the constant body-frame
+spectral density 2 kB T m Γ_cm and rotated to the lab frame at every step by the instantaneous
 orientation R(q(t)), matching the lab-frame friction R Γ_cm Rᵀ p so that the translational
 fluctuation-dissipation relation holds exactly even for freely rotating anisotropic particles.
 Because q has no direct Brownian noise, R(q) is adapted and introduces zero Itô–Stratonovich drift
 on p. After every step the quaternion is renormalised (a projection method), so ‖q‖ = 1 to
 round-off; the energy error of the deterministic part is that of the integrator (third order for
 'vector_4', see `KasdinRK4`).
+
+The gas couples the translation and rotation of a particle without a centre of symmetry, e.g. a `Dumbbell` of
+unequal spheres (`rotranslational_friction_matrix`); the equations above leave this coupling out.
 """
 
 import warnings
@@ -124,7 +127,8 @@ class RigidBodySimulation(StochasticSimulation):
             a driven rotation's deterministic spin-up
         recoil [False]: the recoil force noise (`Tweezer.noise`) and torque noise
             (`Tweezer.recoil_torque_noise`) of the tweezer light, both evaluated at the initial
-            orientation and kept fixed in the body frame (exact for librations about it)
+            orientation; the force noise then stays fixed in the lab frame and the torque noise in the
+            body frame (right for small librations about that orientation)
         power_modulation [None]: callable (t, X) -> η; the tweezer intensity is multiplied by 1 + η
             (parametric feedback, or a modulated laser)
         external_torque [None]: callable (t, X) -> lab-frame torque [N·m] added to the elements'

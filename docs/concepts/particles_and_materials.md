@@ -151,7 +151,10 @@ $$
 with $c_1 = 4 - 3\alpha_c + \pi\alpha_c\gamma_s/2$. For a sphere with $\alpha_c = \gamma_s = 1$,
 $\Gamma_\text{rot} = \frac{5/4}{1 + \pi/8}\Gamma_\text{th}$. Spheres and cylinders use closed-form
 expressions; ellipsoids, spheroids, and dumbbells evaluate cached Gauss quadratures (unshadowed
-surface flux, exact for convex bodies; sphere-sphere shadowing in a dumbbell is neglected).
+surface flux, exact for convex bodies). In a dumbbell the shadow that each sphere casts on the other is
+neglected: for touching spheres the drag along the axis comes out 27 % too large, and the ratio of the
+drags across and along the axis is 1 instead of 1.26 (Ahn et al., Nat. Nanotechnol. **15**, 89 (2020),
+measured 1.23 ± 0.02).
 
 "Free-molecular" means a mean free path much longer than the particle, a Knudsen number
 $\text{Kn} = \lambda_\text{mfp}/r \gg 1$ (`Gas.knudsen_number`; $r$ is the radius of the sphere of equal

@@ -25,8 +25,9 @@ of `Trap.Γth` (the Epstein drag with the (1 + π/8) factor).
 
 ASSUMPTIONS. Every surface element receives the full, unshadowed thermal flux and each molecule
 hits the particle once: exact for convex bodies (spheres, spheroids, ellipsoids, cylinders), an
-approximation for non-convex ones (a `Dumbbell` near its neck). The particle is much smaller than
-the mean free path and moves much slower than the gas molecules.
+approximation for non-convex ones (the drag of a `Dumbbell` of touching spheres along its axis comes
+out 27 % too large). The particle is much smaller than the mean free path and moves much slower than
+the gas molecules.
 
 Here the surface integrals are evaluated numerically on Gauss quadratures (exact for spheres and
 cylinders, spectrally convergent for ellipsoids) once per shape and cached; the sphere and cylinder
