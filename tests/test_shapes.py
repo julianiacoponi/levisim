@@ -15,7 +15,8 @@ import warnings
 
 import numpy as np
 import pytest
-from scipy.integrate import quad
+from scipy.integrate import dblquad, quad
+from scipy.spatial.transform import Rotation
 
 from levisim.core.constants import kB, m_air, ε0, π
 from levisim.core.units import Hz, mbar, nm, μm
@@ -419,6 +420,88 @@ def test_dumbbell_drag():
 def test_diffusion_matrix_is_positive_semidefinite():
     D = diffusion_matrix(Dumbbell(50*nm, 30*nm).gas_surface_integrals, GAS, 0.7, 1.2)
     assert np.linalg.eigvalsh(D).min() > -1e-12 * np.abs(D).max()
+
+
+def ellipsoid_damping_by_adaptive_integration(a, b, c, ρ, gas, αc, γs):
+    """
+    Principal values of (Γ_cm, Γ_rot) of an ellipsoid from Eq. (40) of Martinetz et al. (2018), integrated over
+    the directions (u, v, w) of a unit sphere: r = (au, bv, cw), n = (u/a, v/b, w/c)/s, dA = abc s dΩ with
+    s² = u²/a² + v²/b² + w²/c². Lengths in units of b, one octant times 8.
+    """
+    a_, c_ = a / b, c / b
+
+    def surface(f):
+        def integrand(φ, w):
+            u, v = np.sqrt(1 - w*w) * np.cos(φ), np.sqrt(1 - w*w) * np.sin(φ)
+            s = np.sqrt((u/a_)**2 + v**2 + (w/c_)**2)
+            return f(u, v, w, s) * a_ * c_
+        return 8 * dblquad(integrand, 0, 1, 0, π/2, epsabs=0, epsrel=1e-10)[0]
+
+    area = surface(lambda u, v, w, s: s)
+    nn = [surface(lambda u, v, w, s: (u/a_)**2 / s), surface(lambda u, v, w, s: v**2 / s),
+          surface(lambda u, v, w, s: (w/c_)**2 / s)]
+    # (r × n)_x = vw (b/c - c/b)/s and its cyclic permutations
+    rn = [surface(lambda u, v, w, s: (v*w * (1/c_ - c_))**2 / s), surface(lambda u, v, w, s: (w*u * (c_/a_ - a_/c_))**2 / s),
+          surface(lambda u, v, w, s: (u*v * (a_ - 1/a_))**2 / s)]
+    # -(r̂²)_xx = y² + z²
+    r2 = [surface(lambda u, v, w, s: (v**2 + (c_*w)**2) * s), surface(lambda u, v, w, s: ((c_*w)**2 + (a_*u)**2) * s),
+          surface(lambda u, v, w, s: ((a_*u)**2 + v**2) * s)]
+    c1 = 4 - 3*αc + π*αc*γs/2
+    flux = gas.P * np.sqrt(gas.m / (2*π * kB * gas.T))
+    m = ρ * (4/3)*π * a*b*c
+    I = m/5 * np.array([b*b + c*c, c*c + a*a, a*a + b*b])
+    return flux * b**2 * (c1 * np.array(nn) + αc * area) / m, flux * b**4 * (c1 * np.array(rn) + αc * np.array(r2)) / I
+
+
+@pytest.mark.parametrize('αc, γs', [(1.0, 1.0), (0.6, 1.3)])
+def test_triaxial_ellipsoid_damping_matches_an_adaptive_integral_axis_by_axis(αc, γs):
+    ellipsoid = Ellipsoid(40*nm, 60*nm, 90*nm)
+    gas = Gas(P=1*mbar)
+    Γ_cm, Γ_rot = ellipsoid_damping_by_adaptive_integration(40*nm, 60*nm, 90*nm, ellipsoid.ρ, gas, αc, γs)
+    for actual, expected in ((ellipsoid.translational_damping_tensor(gas, αc, γs), Γ_cm),
+                             (ellipsoid.rotational_damping_tensor(gas, αc, γs), Γ_rot)):
+        np.testing.assert_allclose(actual, np.diag(expected), rtol=1e-8, atol=1e-10 * expected.max())
+    if (αc, γs) != (1.0, 1.0):
+        return
+    # the longer the axis, the smaller the face it moves: 9689, 7026 and 5327 1/s
+    assert Γ_cm[0] > Γ_cm[1] > Γ_cm[2]
+    # a Trap turns both tensors into the laboratory frame of a tilted particle
+    axis, angle = np.array([1, -2, 0.5]) / np.sqrt(5.25), 0.7
+    trap = Trap(particle=Ellipsoid(40*nm, 60*nm, 90*nm, orientation=axis_angle_quaternion(axis, angle)), gas=gas)
+    R = Rotation.from_rotvec(angle * axis).as_matrix()
+    for actual, by_axis, principal in ((trap.Γth_tensor, trap.Γth_j, Γ_cm), (trap.Γrot_tensor, trap.Γrot_j, Γ_rot)):
+        lab = R @ np.diag(principal) @ R.T
+        np.testing.assert_allclose(actual, lab, rtol=1e-8, atol=1e-10 * principal.max())
+        np.testing.assert_allclose(list(by_axis.values()), np.diag(lab), rtol=1e-8)
+    assert trap.Γth == pytest.approx(Γ_cm.mean(), rel=1e-8)
+
+
+@pytest.mark.parametrize('separation', [None, 120*nm])
+def test_unequal_dumbbell_damping_is_that_of_two_independent_spheres(separation):
+    """
+    Two spheres on a massless rod in Newton's equations: sphere i moves with V + ω z_i across the rod, feels the
+    drag -ζ_i (V + ω z_i) and the torque -ζr_i ω, and its drag turns the dumbbell with the arm z_i
+    """
+    gas = Gas(P=1*mbar)
+    r = np.array([50*nm, 30*nm])
+    dumbbell = Dumbbell(*r, separation=separation)
+    ρ, d = dumbbell.ρ, dumbbell.separation
+    m, z = ρ * (4/3)*π * r**3, np.zeros(2)
+    z[:] = -m[1] * d / m.sum(), m[0] * d / m.sum()
+    flow = gas.P * np.sqrt(8 * gas.m / (π * kB * gas.T))                 # m_g〈v〉n
+    ζ, ζr = m * (1 + π/8) * flow / (ρ * r), (2/5) * m * r**2 * (5/4) * flow / (ρ * r)
+    M, I_across, I_along = m.sum(), ((2/5) * m * r**2 + m * z**2).sum(), ((2/5) * m * r**2).sum()
+    Γ = dumbbell.rotranslational_friction_matrix(gas)
+    # the pair (P_x, J_y); (P_y, J_x) has the opposite coupling
+    expected = np.array([[ζ.sum() / M, (ζ * z).sum() / I_across], [(ζ * z).sum() / M, (ζr + ζ * z**2).sum() / I_across]])
+    np.testing.assert_allclose(Γ[np.ix_([0, 4], [0, 4])], expected, rtol=1e-10)
+    np.testing.assert_allclose(Γ[np.ix_([1, 3], [1, 3])], expected * [[1, -1], [-1, 1]], rtol=1e-10)
+    assert Γ[2, 2] == pytest.approx(ζ.sum() / M, rel=1e-10)
+    assert Γ[5, 5] == pytest.approx(ζr.sum() / I_along, rel=1e-10)
+    if separation is None:
+        assert (Γ[0, 0], Γ[4, 4]) == pytest.approx((9147.6, 10245.0), rel=1e-5)
+        # decay rates of the coupled motion
+        assert sorted(np.linalg.eigvals(expected)) == pytest.approx([8105.5, 11287.1], rel=1e-5)
 
 
 # --------------------------------------------------------------------------------------------------
