@@ -125,6 +125,15 @@ class MagneticTrap(ForceElement):
         """Step of the base class's central differences (not used: the stiffness is analytic) [m]"""
         return 1e-6 * self.source.length_scale
 
+    def missing_physics(self, particle):
+        """Any force at all, if the particle's material has no magnetic susceptibility"""
+        if np.any(particle.material.χ_m_tensor):
+            return ''
+        return (
+            f'MagneticTrap exerts no force on this particle, whose material {particle.material.name!r} has no magnetic'
+            ' susceptibility (χ_m = 0): give it one, e.g. material.replace(χ_m=-1e-5) for a typical diamagnet'
+        )
+
     # ----------------------------------------------------------------------------------------------
     # the particle's response
     # ----------------------------------------------------------------------------------------------
