@@ -33,6 +33,7 @@ if str(FORTRAN_PYTHON_DIR) not in sys.path:
 
 import levisim_fortran as lf  # noqa: E402
 
+from levisim.core.constants import kB  # noqa: E402
 from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm, μs  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
@@ -178,9 +179,11 @@ def test_free_space_baoab_correlated_noise_equipartition():
     X1 = lf.integrate_free_space(trap, num_steps=10_000, dt=0.2 * μs, method='baoab', seed=42)
     X2 = lf.integrate_free_space(trap, num_steps=10_000, dt=0.2 * μs, method='baoab', seed=42)
     assert np.array_equal(X1, X2)
-    assert np.all(np.isfinite(X1))
-    rms_x_nm = np.sqrt(np.mean(X1[:, 0] ** 2)) / nm
-    assert 0.2 < rms_x_nm < 30.0
+
+    # ⟨x²⟩ and ⟨y²⟩ are k_B T_eff/(m Ω²); their means over 1300 and 1600 relaxation times 1/Γ scatter by 4 %
+    X = lf.integrate_free_space(trap, num_steps=500_000, dt=0.2 * μs, method='baoab', seed=42)
+    equipartition = [kB * trap.T_eff[axis] / (trap.bead.m * trap.Ωj[axis] ** 2) for axis in 'xy']
+    assert np.mean(X[:, :2] ** 2, axis=0) == pytest.approx(equipartition, rel=0.12, abs=0)
 
     # with Ωx = Ωy and Γx = Γy, corr(x, y) is the force correlation β² cosψ sinψ / (1 + β² cos²ψ) = 1/2
     # for β = √2, ψ = 45° (σ ≈ 0.026 for this run, as in test_simulation's BAOAB correlation test)
@@ -246,9 +249,9 @@ def test_free_space_builtin_rng_reproducible_and_physical():
     assert not np.array_equal(X1, X3)
     assert np.all(np.isfinite(X1))
 
-    # RMS x position should be on the nanometre scale for a room-temp cooled 60 nm silica bead
+    # √(k_B T_eff/m)/Ω = 3.24 nm along x; the rms over 53 relaxation times 1/Γ scatters by 10 %
     rms_x_nm = np.sqrt(np.mean(X1[:, 0] ** 2)) / nm
-    assert 0.2 < rms_x_nm < 20.0
+    assert rms_x_nm == pytest.approx(3.24, rel=0.3, abs=0)
 
 
 # ---------------------------------------------------------------------------
@@ -275,19 +278,18 @@ def _xoshiro256pp(s0, s1, s2, s3):
         s3 = _rotl(s3, 45)
 
 
-def _xorshift64(x):
-    """The words of xorshift64 after x"""
+def _splitmix64(x):
+    """The words of SplitMix64 (Steele, Lea and Flood, 2014) started at x"""
     while True:
-        x ^= (x << 13) & U64
-        x ^= x >> 7
-        x ^= (x << 17) & U64
-        yield x
+        x = (x + 0x9e3779b97f4a7c15) & U64
+        z = ((x ^ (x >> 30)) * 0xbf58476d1ce4e5b9) & U64
+        z = ((z ^ (z >> 27)) * 0x94d049bb133111eb) & U64
+        yield z ^ (z >> 31)
 
 
 def _uniform_stream(seed):
     """The uniform numbers in [0, 1) of a seeded Fortran run, 53 bits each"""
-    words = _xoshiro256pp(*itertools.islice(_xorshift64(seed ^ 0x517cc1b727220a95), 4))
-    return ((word >> 11) * 2.0**-53 for word in itertools.islice(words, 16, None))
+    return ((word >> 11) * 2.0**-53 for word in _xoshiro256pp(*itertools.islice(_splitmix64(seed), 4)))
 
 
 def _uniforms(seed, n):
@@ -310,6 +312,9 @@ def test_second_implementation_of_the_generator_gives_the_published_words():
     assert list(itertools.islice(_xoshiro256pp(1, 2, 3, 4), 5)) == [
         41943041, 58720359, 3588806011781223, 3591011842654386, 9228616714210784205,
     ]
+    assert list(itertools.islice(_splitmix64(1477776061723855037), 4)) == [
+        1985237415132408290, 2979275885539914483, 13511426838097143398, 8488337342461049707,
+    ]
 
 
 @pytest.mark.parametrize('method, normals_per_step', [('vector_4', (4, 4)), ('vector_2', (4,)), ('baoab', (3,))])
@@ -326,6 +331,27 @@ def test_seeded_run_equals_the_run_with_the_same_normals(method, normals_per_ste
     X_seeded = lf.integrate_free_space(trap, seed=2026, **run)
     X_supplied = lf.integrate_free_space(trap, normals=_normals(2026, (300, *normals_per_step)), **run)
     assert np.max(np.abs(X_seeded - X_supplied) / np.max(np.abs(X_supplied), axis=0)) < 1e-12
+
+
+def test_streams_of_neighbouring_seeds_are_uncorrelated():
+    """
+    Seeds that differ in their last bits, like the runs 0, 1, 2, ... of an ensemble, give independent noise
+
+    A free particle with m = 1 and S Δt = 1 shows its normals as the steps of its momentum. The correlation of N
+    independent pairs of them scatters by 1/√N about zero.
+    """
+    p_vec = np.zeros(17)
+    p_vec[[0, 4]] = 1.0  # m = 1 in a harmonic trap of zero frequency, no damping
+    G = np.zeros((6, 1))
+    G[3, 0] = 1.0
+    seeds = np.arange(2048)
+    normals = np.array([np.diff(lf.free_space_heun(np.zeros(6), p_vec, G, [1.0], 1.0, 16, seed=int(seed))[:, 3])
+                        for seed in seeds])
+    # draw by draw, for all pairs of seeds that differ by the bits of flipped = 1 ... 255
+    correlation = np.array([np.mean(normals * normals[seeds ^ flipped], axis=0) for flipped in range(1, 256)])
+    scatter = 1 / np.sqrt(len(seeds) / 2)
+    assert np.sqrt(np.mean(correlation**2)) == pytest.approx(scatter, rel=0.1)
+    assert np.max(np.abs(correlation)) < 5 * scatter
 
 
 def _make_web_lab_cavity(*, phi2_deg: float = 30.0, phi_sw_pi: float = 0.35) -> MultiTrap:

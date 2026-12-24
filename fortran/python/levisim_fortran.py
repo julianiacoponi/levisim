@@ -397,7 +397,8 @@ def integrate_free_space(
         Stochastic integrator (`'vector_4'` / `'rk4'` for Kasdin RK4, `'vector_2'` / `'heun'`
         for Heun, `'baoab'` for symplectic BAOAB Langevin splitting).
     seed : int
-        64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided).
+        64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided);
+        runs with neighbouring seeds, such as 0, 1, 2, ..., are independent.
     normals : ndarray, optional
         Pre-generated standard normal variates for exact trajectory comparison with NumPy/Numba.
     """

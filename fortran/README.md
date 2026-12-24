@@ -90,7 +90,7 @@ RK4/Heun and multi-particle cavity QLT spectra.
 | Path | Purpose |
 |---|---|
 | `src/constants.f90` | Double-precision (`real64`) constants, units, and Kasdin RK4 coefficients |
-| `src/rng.f90` | Re-entrant `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG |
+| `src/rng.f90` | Re-entrant `xoshiro256++` (Blackman & Vigna, 2021), seeded with SplitMix64, + Marsaglia polar Gaussian PRNG |
 | `src/free_space.f90` | 3D Gaussian/harmonic tweezer drift, Kasdin RK4, Heun, and symplectic BAOAB integrators |
 | `src/cavity_spectra.f90` | Arbitrary-dimension cavity LAM, Numerical Hybridisation, and `ZGEEV` eigenvalues |
 | `src/cavity_presets.f90` | `pairs`/`equal`/`random` 8×2 combs (physical systems are built in Python by `MultiTrap`) |

@@ -62,6 +62,13 @@ contains
         integer(i64) :: w1, w2, w3, w4, a_val, b_val, ab_val
         integer :: i, nonlinear_count
 
+        ! The seeded state is the start of the SplitMix64 stream, here the words of its reference C code
+        call rng_seed(r_ref, 1477776061723855037_i64)
+        call assert_true(r_ref%s(1) == int(z'1b8cfae92bc829e2', i64), 'SplitMix64 word 1 reference match')
+        call assert_true(r_ref%s(2) == int(z'295883a20d7e72f3', i64), 'SplitMix64 word 2 reference match')
+        call assert_true(r_ref%s(3) == int(z'bb823b1f6575a666', i64), 'SplitMix64 word 3 reference match')
+        call assert_true(r_ref%s(4) == int(z'75cca1d6ff12fb6b', i64), 'SplitMix64 word 4 reference match')
+
         ! Exact Blackman & Vigna xoshiro256++ reference vector with 64-bit wraparound
         r_ref%s = [ &
             int(z'fffffffffffffff1', i64), &
