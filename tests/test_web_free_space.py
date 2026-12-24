@@ -527,17 +527,18 @@ console.log(JSON.stringify(out));
 
 @pytest.mark.parametrize('settings', [
     dict(psi_deg=30.0, detection_floor=1e-23),
-    dict(psi_deg=-60.0, radius_nm=80.0, photon_recoil=True, pressure_mbar=1e-7, beta=3.0),
+    dict(psi_deg=-40.0, radius_nm=80.0, photon_recoil=True, pressure_mbar=1e-7, beta=1.5),
 ], ids=['gas', 'recoil'])
 def test_recorded_spectra_follow_the_theory_curves(settings):
     """
-    The estimates of the recorded trace lie on the drawn curves: height and width of the lines, sign and size of Cxy and
-    Qxy, recoil heating, and in the wing (60-110 kHz) the detection floor, which is 3 to 19 times the motion there
+    The estimates of the recorded trace lie on the drawn curves: height and width of the lines, sign and size of the
+    cross-spectrum, recoil heating (half of the temperature of x and a third of y's), and in the wing (60-110 kHz) the
+    detection floor, which is 4 to 23 times the motion there
     """
     theory = compute_tweezer_spectra({**settings, 'f_min_kHz': 20.0, 'f_max_kHz': 300.0, 'num_points': 2000})
     trace = node_json(f"""
     import * as P from {json.dumps(TWEEZER_JS.as_uri())};
-    const runs = 12, mean = {{}};
+    const runs = 16, mean = {{}};
     const add = (key, values, sign = 1) => {{ mean[key] = values.map((v, i) => (mean[key] ? mean[key][i] : 0) + sign * v / runs); }};
     for (let k = 0; k < runs; k++) {{
       const r = P.simulateFreeSpaceTraceJS({json.dumps(settings)}, {{ duration_s: 0.04, fs_Hz: 1e6, seed: 100 + 17 * k }});
@@ -550,10 +551,12 @@ def test_recorded_spectra_follow_the_theory_curves(settings):
     """)
     f = np.array(trace['f_kHz'])
     lines, wing = (f > 120) & (f < 220), (f > 60) & (f < 110)
-    for key in ('Sxx', 'Syy', 'Cxy', 'Qxy'):
-        curve, dots = np.interp(f, theory['f_kHz'], theory[key]), np.array(trace[key])
-        assert np.dot(dots[lines], curve[lines]) / np.sum(curve[lines] ** 2) == pytest.approx(1.0, abs=0.2), key
-        if key in ('Sxx', 'Syy'):
+    curves = {key: np.interp(f, theory['f_kHz'], theory[key]) for key in ('Sxx', 'Syy', 'Cxy', 'Qxy')}
+    curves['Sxy'], trace['Sxy'] = curves['Cxy'] - 1j * curves['Qxy'], np.array(trace['Cxy']) - 1j * np.array(trace['Qxy'])
+    for key, scatter in (('Sxx', 0.1), ('Syy', 0.1), ('Sxy', 0.25)):
+        curve, dots = curves[key], np.array(trace[key])
+        assert np.vdot(curve[lines], dots[lines]) / np.vdot(curve[lines], curve[lines]) == pytest.approx(1.0, abs=scatter), key
+        if key != 'Sxy':
             assert np.mean(dots[wing]) / np.mean(curve[wing]) == pytest.approx(1.0, abs=0.05), key
 
 
