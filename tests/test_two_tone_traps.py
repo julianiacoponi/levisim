@@ -366,6 +366,14 @@ def test_beat_visibility_equals_the_polarisation_route_with_a_tone_phase():
         np.testing.assert_allclose(drive.drift_matrix(t), A, rtol=0, atol=1e-9*np.abs(A).max())
 
 
+def test_heating_rates_are_the_given_ones():
+    optics, geometry, ω_d, m = deplano2025_tweezer()
+    trap = tweezer_trap(optics, [TweezerTone(Δ=-115*kHz, amplitude=1.0)], geometry, ω_d, m)
+    mtrap, _ = multitone_drive([trap], P['κ'], {'x1': 2e4, 'y1': 3e3}, T=4.0)
+    for label, rate in (('x1', 2e4), ('y1', 3e3)):
+        assert mtrap.dimensions[label].Γ * mtrap.dimensions[label].noise_phonons_exact == pytest.approx(rate, rel=1e-14, abs=0)
+
+
 def test_two_tones_at_one_frequency_interfere_statically():
     optics, geometry, ω_d, m = deplano2025_tweezer()
     one = tweezer_trap(optics, [TweezerTone(Δ=-115*kHz, amplitude=1.0)], geometry, ω_d, m)
