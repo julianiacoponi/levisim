@@ -68,8 +68,8 @@ def _trap(ρ, ψ_blue, θ=None, f_pol=1.0, **kwargs):
 def test_one_red_tone_reproduces_deplano():
     optics, geometry, ω_d, m = deplano2025_tweezer()
     trap = tweezer_trap(optics, [TweezerTone(Δ=-115*kHz, amplitude=1.0)], geometry, ω_d, m)
-    assert trap.frequencies['x1'] == pytest.approx(P['Ωx'])
-    assert trap.frequencies['y1'] == pytest.approx(P['Ωy'])
+    assert trap.frequencies['x1'] == pytest.approx(P['Ωx'], rel=1e-12)
+    assert trap.frequencies['y1'] == pytest.approx(P['Ωy'], rel=1e-12)
     assert abs(trap.tones[0].couplings['x1']) == pytest.approx(P['gx'], rel=1e-12)
     assert abs(trap.tones[0].couplings['y1']) == pytest.approx(P['gy'], rel=1e-12)
     assert trap.axes_angle == 0.0 and trap.potentials == []
@@ -78,18 +78,18 @@ def test_one_red_tone_reproduces_deplano():
 @pytest.mark.parametrize('Γ_scale, ratio', [(1/3, 0.525), (0.1, 0.675)])
 def test_copolarised_tones_reproduce_the_two_tone_model(Γ_scale, ratio):
     trap = _trap(ratio, π/2, θ=deplano2025_tweezer()[1].θ)
-    assert [abs(trap.tones[0].couplings[l]) for l in ('x1', 'y1')] == pytest.approx([P['gx'], P['gy']])
+    assert [abs(trap.tones[0].couplings[l]) for l in ('x1', 'y1')] == pytest.approx([P['gx'], P['gy']], rel=1e-12)
     # with the beat: the same Floquet multiplier as two_tone's beat_visibility = 1
     mtrap, drive = multitone_drive([trap], P['κ'], _heating(Γ_scale))
     reference = two_tone_steady_state(deplano2025_multitrap(Γ_scale=Γ_scale), ratio, beat_visibility=1.0, num_samples=4)
-    assert drive.periodic_steady_state(4).largest_multiplier == pytest.approx(reference.floquet_multiplier, rel=1e-6)
+    assert drive.periodic_steady_state(4).largest_multiplier == pytest.approx(reference.floquet_multiplier, rel=1e-12, abs=0)
     # without it: the same entanglement as v = 0
     trap.potentials = []
     mtrap, drive = multitone_drive([trap], P['κ'], _heating(Γ_scale))
     ss = drive.periodic_steady_state(8)
     E = np.mean([log_negativity(dimension_covariance(mtrap, V, ['x1', 'y1'])) for V in ss.covariances])
     assert E == pytest.approx(two_tone_steady_state(deplano2025_multitrap(Γ_scale=Γ_scale), ratio, num_samples=8).E_N,
-                              rel=1e-6)
+                              rel=1e-11, abs=0)
 
 
 @pytest.mark.parametrize('f_pol', [1.0, 0.7])
@@ -97,7 +97,7 @@ def test_orthogonal_tones_give_the_closed_form_trap(f_pol):
     optics = deplano2025_tweezer(f_pol=f_pol)[0]
     trap = _trap(0.4, 0.0, θ=np.radians(45), f_pol=f_pol)
     c_red, c_blue = trap.tones[0].amplitude, trap.tones[1].amplitude
-    assert c_red**2 + c_blue**2 == pytest.approx(1.0)
+    assert c_red**2 + c_blue**2 == pytest.approx(1.0, rel=1e-12)
     Δp, Δs = f_pol * optics.anisotropy, (1 - f_pol) * optics.anisotropy
     Kx = optics.mean_square + (Δs + Δp * (c_red**2 - c_blue**2)) / 2
     Ky = optics.mean_square - (Δs + Δp * (c_red**2 - c_blue**2)) / 2
@@ -132,7 +132,7 @@ def test_orthogonal_entanglement_does_not_depend_on_the_relative_tone_phase():
         ss = drive.periodic_steady_state(16)
         values.append(np.mean([log_negativity(dimension_covariance(mtrap, V, ['x1', 'y1'])) for V in ss.covariances]))
     assert values[0] > 0.1
-    assert np.ptp(values) < 2e-3 * values[0]
+    assert np.ptp(values) < 2e-8 * values[0]
 
 
 def test_static_quadratic_potential_is_levisims_mech_mech_coupling():
