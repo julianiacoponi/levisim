@@ -63,11 +63,11 @@ def binding_arguments(interactions, particles):
 
 
 @njit(cache=True, error_model='numpy')
-def _multi_drift(t, X, P, kicks, ranges, program, origins, terms, binding, out):
+def _multi_drift(t, X, P, ranges, program, origins, terms, binding, out):
     """drift of MultiParticleFreeSpaceSimulation, written into out (length 6N)"""
     N = P.shape[0]
     for n in range(N):
-        _drift(t, X[6*n:6*n + 6], P[n], kicks, ranges[n, 0], ranges[n, 1], program, out[6*n:6*n + 6])
+        _drift(t, X[6*n:6*n + 6], P[n], ranges[n, 0], ranges[n, 1], program, out[6*n:6*n + 6])
     for row in range(terms.shape[0]):
         j = int(terms[row, 0])
         k = int(terms[row, 1])
@@ -106,7 +106,7 @@ def _multi_drift(t, X, P, kicks, ranges, program, origins, terms, binding, out):
 
 
 @njit(cache=True, error_model='numpy')
-def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program, origins, terms, binding):
+def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, ranges, program, origins, terms, binding):
     """Kasdin RK4 over one chunk of steps, in place on X (see numba_free_space._kasdin_chunk)"""
     a21, a31, a32, a41, a42, a43 = c[0], c[1], c[2], c[3], c[4], c[5]
     α1, α2, α3, α4 = c[6], c[7], c[8], c[9]
@@ -123,7 +123,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
         t = time_array[n]
         Xn = X[n]
 
-        _multi_drift(t, Xn, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t, Xn, P, ranges, program, origins, terms, binding, f)
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -132,7 +132,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             Xs[i] = Xn[i] + a21*K1[i]
-        _multi_drift(t + a21*Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t + a21*Δt, Xs, P, ranges, program, origins, terms, binding, f)
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -141,7 +141,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             Xs[i] = Xn[i] + a31*K1[i] + a32*K2[i]
-        _multi_drift(t + (a31 + a32)*Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t + (a31 + a32)*Δt, Xs, P, ranges, program, origins, terms, binding, f)
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -150,7 +150,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             Xs[i] = Xn[i] + a41*K1[i] + a42*K2[i] + a43*K3[i]
-        _multi_drift(t + (a41 + a42 + a43)*Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t + (a41 + a42 + a43)*Δt, Xs, P, ranges, program, origins, terms, binding, f)
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -162,7 +162,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
 
 @njit(cache=True, error_model='numpy')
-def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, program, origins, terms, binding):
+def _heun_chunk(X, start, time_array, dP, Δt, P, ranges, program, origins, terms, binding):
     """Heun over one chunk of steps, in place on X; dP = (normals·σ) Gᵀ per step"""
     dim = X.shape[1]
     f = np.empty(dim)
@@ -172,17 +172,17 @@ def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, program, origin
         n = start + k
         t = time_array[n]
         Xn = X[n]
-        _multi_drift(t, Xn, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t, Xn, P, ranges, program, origins, terms, binding, f)
         for i in range(dim):
             K1[i] = f[i]*Δt + dP[k, i]
             Xs[i] = Xn[i] + K1[i]
-        _multi_drift(t + Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t + Δt, Xs, P, ranges, program, origins, terms, binding, f)
         for i in range(dim):
             X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[k, i]))
 
 
 @njit(cache=True, error_model='numpy')
-def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, program, origins, terms, binding):
+def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, ranges, program, origins, terms, binding):
     """BAOAB symplectic Langevin splitting over one chunk of steps for N particles, in place on X"""
     N = P.shape[0]
     dim = 6 * N
@@ -213,7 +213,7 @@ def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, progr
                 X_zero_p[6 * j + 3 + a] = 0.0
         # B (half kick at t_{n+1}, q_{n+1})
         t_next = time_array[n + 1] if n + 1 < num_steps else time_array[n] + Δt
-        _multi_drift(t_next, X_zero_p, P, kicks, ranges, program, origins, terms, binding, f)
+        _multi_drift(t_next, X_zero_p, P, ranges, program, origins, terms, binding, f)
         for j in range(N):
             for a in range(3):
                 idx = 3 * j + a
@@ -230,7 +230,6 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
     Δt = sim.Δt
     num_steps = len(time_array)
     P = np.array([free_space_parameters(single)[0] for single in sim.single_particle_systems])
-    kicks = np.zeros((0, 4))
     origins = np.ascontiguousarray(sim.trap_positions, dtype=np.float64)
     terms = pair_terms(sim)
     program = element_program(sim.single_particle_systems)
@@ -249,12 +248,12 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
         Σ = integrator.noise_std(S, Δt)
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
             dW = normals * Σ
-            _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, arrays, origins, terms, binding)
+            _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, ranges, arrays, origins, terms, binding)
     elif integrator.name == 'vector_2':
         σ = integrator.noise_std(S, Δt)
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
             dP = np.ascontiguousarray((normals[:, 0, :] * σ) @ G.T)
-            _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, arrays, origins, terms, binding)
+            _heun_chunk(X, start, time_array, dP, Δt, P, ranges, arrays, origins, terms, binding)
     elif integrator.name == 'baoab':
         if num_steps > 0:
             from levisim.simulation.integrators import _ou_coefficients
@@ -266,11 +265,11 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
             X_zero_p = np.ascontiguousarray(X0, dtype=np.float64).copy()
             X_zero_p[p_idx] = 0.0
             f0 = np.empty(len(X0), dtype=np.float64)
-            _multi_drift(time_array[0], X_zero_p, P, kicks, ranges, arrays, origins, terms, binding, f0)
+            _multi_drift(time_array[0], X_zero_p, P, ranges, arrays, origins, terms, binding, f0)
             F = np.ascontiguousarray(f0[p_idx], dtype=np.float64)
             for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, 3 * N):
                 dP = np.ascontiguousarray(normals[:, 0, :] @ L_ou.T)
-                _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, arrays, origins, terms, binding)
+                _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, ranges, arrays, origins, terms, binding)
     else:
         raise ValueError(f'No compiled kernel for the integrator {integrator!r}')
     return X

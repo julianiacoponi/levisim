@@ -153,6 +153,7 @@ class RigidBodySimulation(StochasticSimulation):
 
     default_Δt = 0.01*μs
     state_labels = ('x', 'y', 'z', 'p1', 'p2', 'p3', 'qw', 'qx', 'qy', 'qz', 'L1', 'L2', 'L3')
+    _without_kicks = False  # True while drift evaluates forces_and_torques
     _extra_allowed_kwargs = frozenset({
         'trap', 'gas_damping', 'gas_noise', 'recoil', 'power_modulation',
         'external_torque', 'external_force', 'record_angular_velocity',
@@ -344,7 +345,8 @@ class RigidBodySimulation(StochasticSimulation):
     def forces_and_torques(self, t, X):
         """
         Lab-frame force F [N] and body-frame torque τ_b [N·m] on the particle in the state X at time t
-        (from the elements and the external callables; no gas friction)
+        (from the elements and the external callables; no gas friction). The time loop adds the kicks
+        as their mean force over each step instead, see drift and step_impulse
         """
         r = X[0:3]
         q = X[6:10]
@@ -387,7 +389,8 @@ class RigidBodySimulation(StochasticSimulation):
                 if getattr(element, 'orientation_dependent_force', False):
                     F = F + np.asarray(element.force(r, t, self.particle, orientation=orientation), dtype=float)
                 elif isinstance(element, Kick):
-                    F = F + np.asarray(element.force(r, t, self.particle, gas=self.trap.gas), dtype=float)
+                    if not self._without_kicks:
+                        F = F + np.asarray(element.force(r, t, self.particle, gas=self.trap.gas), dtype=float)
                 elif type(element) is PhotonRecoil:
                     tw = element.tweezer
                     α_body, e = self._recoil_optics[id(element)]
@@ -419,11 +422,32 @@ class RigidBodySimulation(StochasticSimulation):
             τ_b = τ_b + R.T @ np.asarray(self.external_torque(t, X), dtype=float)
         return F, τ_b, R
 
+    @property
+    def step_impulse(self):
+        """
+        The change of the state by the trap's kicks between two times, as a callable (t0, t1) ->
+        state vector with the momentum of Trap.kick_impulse; None for a trap without kicks
+        """
+        trap = self.trap
+        if not trap.kicks:
+            return None
+
+        def impulse(t0, t1):
+            dX = np.zeros(13)
+            dX[3:5] = trap.kick_impulse(t0, t1)
+            return dX
+        return impulse
+
     def drift(self, t, X):
+        """The equations of motion without the kicks, which the integrator adds (see step_impulse)"""
         p = X[3:6]
         q = X[6:10]
         L_b = X[10:13]
-        F, τ_b, R = self.forces_and_torques(t, X)
+        self._without_kicks = True
+        try:
+            F, τ_b, R = self.forces_and_torques(t, X)
+        finally:
+            self._without_kicks = False
         ω = self.inertia_inverse @ L_b
         if self.feedbacks:
             F = F - self.Γ_feedback * p

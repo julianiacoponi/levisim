@@ -34,7 +34,17 @@ class Kick(ForceElement):
     - keep track of kicks imported via Experiment
 
     As a `ForceElement`, a kick is a constant force F0 (cos θ, sin θ, 0) in the x-y plane during
-    start ≤ t < end, with F0 = K·pth/duration and pth the gas's thermal momentum.
+    start ≤ t < end, with F0 = K·pth/duration and pth the gas's thermal momentum. Kicks that overlap
+    add up. The simulators apply the kick force averaged over each time step (`Trap.kick_impulse`), so
+    a kick delivers the momentum K·pth for any start, duration and time step, also when it is much
+    shorter than a step.
+
+    Keyword arguments (defaults in brackets)::
+
+        start [0]: start time [s]
+        duration [100 ns]: length of the pulse, > 0 [s]
+        K [10]: momentum given to the bead, in units of the gas's thermal momentum pth = m·vth
+        θ [45°]: direction in the x-y plane, from x towards y [rad]
     """
 
     simulation_group = 'kick'
@@ -49,7 +59,13 @@ class Kick(ForceElement):
             raise TypeError(f'Kick() got unexpected keyword argument(s): {sorted(unknown)}')
         self.start = kwargs.get('start', 0.0*ms)
         self.duration = kwargs.get('duration', 100*ns)
-        self.end = self.start + self.duration
+        if not np.isfinite(self.start):
+            raise ValueError(f'Kick start must be a finite time [s], not {self.start}')
+        if not (np.isfinite(self.duration) and self.duration > 0):
+            raise ValueError(
+                f'Kick duration must be positive and finite [s], not {self.duration}; for an instantaneous '
+                f'kick use a duration shorter than the time step (the momentum K·pth is the same)'
+            )
 
         self.K = kwargs.get('K', 10)  # multiple of the gas's thermal momentum pth = m.vth
         self.θ = kwargs.get('θ', 45*degrees)
@@ -59,6 +75,11 @@ class Kick(ForceElement):
         self.F0 = None
         self.Fx = None
         self.Fy = None
+
+    @property
+    def end(self):
+        """End of the pulse, start + duration [s]"""
+        return self.start + self.duration
 
     @property
     def info(self):

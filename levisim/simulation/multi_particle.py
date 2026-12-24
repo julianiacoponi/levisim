@@ -118,16 +118,30 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
 
     def drift(self, t, X):
         """
-        Each particle's FreeSpaceSimulation.dynamics_vector, plus the interaction forces on the
-        momentum rows
+        Each particle's FreeSpaceSimulation.drift, plus the interaction forces on the momentum rows;
+        without the kicks, see step_impulse
         [m/s, N]
         """
         dynamics = np.concatenate([
-            single.dynamics_vector(t, X[6*n:6*n + 6]) for n, single in enumerate(self.single_particle_systems)
+            single.drift(t, X[6*n:6*n + 6]) for n, single in enumerate(self.single_particle_systems)
         ])
         if self.interactions:
             dynamics.reshape(self.num_particles, 6)[:, 3:] += self.interaction_forces(X, t)
         return dynamics
+
+    @property
+    def step_impulse(self):
+        """
+        The change of the state by the kicks of every trap between two times, as a callable (t0, t1)
+        -> state vector (see FreeSpaceSimulation.step_impulse); None if no trap has kicks
+        """
+        impulses = [single.step_impulse for single in self.single_particle_systems]
+        if not any(impulses):
+            return None
+
+        def impulse(t0, t1):
+            return np.concatenate([np.zeros(6) if one is None else one(t0, t1) for one in impulses])
+        return impulse
 
     def prepare_numpy_loop(self):
         """Resolves every particle's force dispatch once for the run (FreeSpaceSimulation.prepare_numpy_loop)"""
@@ -186,7 +200,8 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         from levisim.physics.interactions.central import PowerLawPairInteraction
         from levisim.physics.interactions.optical_binding import OpticalBinding
         cls = type(self)
-        for name in ('drift', 'noise_matrix', 'noise_spectral_densities', 'initial_state', 'interaction_forces', 'positions'):
+        for name in ('drift', 'step_impulse', 'noise_matrix', 'noise_spectral_densities', 'initial_state',
+                     'interaction_forces', 'positions'):
             if getattr(cls, name) is not getattr(MultiParticleFreeSpaceSimulation, name):
                 return f'{cls.__name__} overrides {name}'
         for n, single in enumerate(self.single_particle_systems):
