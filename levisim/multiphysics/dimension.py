@@ -601,19 +601,19 @@ class Dimension:
     @property
     def static_cavity_shift(self):
         """
-        The static cavity shift of this dimension's frequency, Ω - Ωtw (zero for toy parameters
-        or with static_cavity_shifts=False); for a hybrid Paul trap with exact frequencies Ωtw is the
-        trap's exact (Floquet) frequency without the static cavity field (`MultiTrap.paul_floquet_Ωj`)
+        The static cavity field's part of this dimension's frequency: Ω minus the frequency without that
+        field, which has the interactions' stiffness and, for a hybrid Paul trap, is the exact (Floquet) one
+        (`MultiTrap.Ωj_without_cavity_field`). Zero for toy parameters, with static_cavity_shifts=False and for
+        a measured frequency (override_Ω_dict). For `MultiTrap.from_nonlinear_equilibrium`, Ω is the frequency
+        at the equilibrium, to which the field also displaces the particles in their traps
         [2π·Hz]
         """
         if self.multitrap.toy_params:
             return 0.0
         if self.is_libration:
             return self.Ω - self.trap.Ωθ[self.axis]
-        floquet = getattr(self.multitrap, 'paul_floquet_Ωj', {})
-        if self.trap_index in floquet:
-            return self.Ω - floquet[self.trap_index][self.axis]
-        return self.Ω - self.trap.Ωj[self.axis]
+        without_cavity = getattr(self.multitrap, 'Ωj_without_cavity_field', {}).get(self.trap_index, self.trap.Ωj)
+        return self.Ω - without_cavity[self.axis]
 
     def zero_point_fluctuation(self, axis):
         """

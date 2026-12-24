@@ -158,14 +158,7 @@ def _validate_free_space_trap(trap) -> None:
     from levisim.physics.tweezer import Tweezer
 
     fields = list(getattr(trap, 'fields', ()))
-    override = getattr(trap, 'override_Ω_dict', None)
-    if override:
-        missing = [axis for axis in ('x', 'y', 'z') if axis not in override]
-        if missing:
-            raise NotImplementedError(
-                f'Fortran free-space kernel requires x, y, and z in override_Ω_dict; missing {missing}'
-            )
-    else:
+    if not trap._harmonic_Ωj:
         field_group = [e for e in fields if getattr(e, 'simulation_group', 'field') == 'field']
         if len(field_group) != 1 or type(field_group[0]) is not Tweezer:
             names = [type(e).__name__ for e in field_group] or ['none']
@@ -207,15 +200,17 @@ def free_space_params_vector(trap) -> np.ndarray:
     """
     Packs a `levisim.physics.trap.Trap` into the 17-element parameter vector expected by Fortran: m, Γx, Γy, Γz,
     override of the frequencies (0 or 1), Ωx, Ωy, Ωz, E0, zR, wx0, wy0, wz0, Re α_eff, Im α_eff, k, photon recoil
-    (0 or 1), in SI units.
+    (0 or 1), in SI units. As in `FreeSpaceSimulation`, an override_Ω_dict that names x, y or z makes the force
+    harmonic along all three, with the calculated frequency of an axis that it does not name.
     """
     _validate_free_space_trap(trap)
     p = np.zeros(17, dtype=np.float64)
     p[0] = trap.bead.m
     p[1:4] = trap.Γx, trap.Γy, trap.Γz
-    if trap.override_Ω_dict:
+    harmonic = trap._harmonic_Ωj
+    if harmonic:
         p[4] = 1.0
-        p[5:8] = trap.override_Ω_dict['x'], trap.override_Ω_dict['y'], trap.override_Ω_dict['z']
+        p[5:8] = harmonic['x'], harmonic['y'], harmonic['z']
     else:
         tw = trap.tweezer
         α_eff = trap.α_eff

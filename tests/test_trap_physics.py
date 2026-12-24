@@ -352,6 +352,19 @@ def test_trap_tweezer_cavity_gravity_interaction_edge_cases():
     assert tr_partial.Ωy == pytest.approx(tr_def.Ωy, rel=1e-12)
     assert tr_partial.Ωz == pytest.approx(tr_def.Ωz, rel=1e-12)
 
+    # its keys are the axes of one trap: other keys, and values that are no frequencies, raise at once
+    for wrong, error, message in (
+        ({'x1': 123*kHz, 'z1': 40*kHz}, ValueError, r"unknown axes \['x1', 'z1'\].*'x', 'y', 'z', 'α', 'β', 'γ'"),
+        ({'x': -123*kHz}, ValueError, 'finite and not negative'),
+        ({'x': np.nan}, ValueError, 'finite and not negative'),
+        ((123*kHz, 120*kHz, 40*kHz), TypeError, 'must be a dict'),
+    ):
+        with pytest.raises(error, match=message):
+            Trap(override_Ω_dict=wrong)
+        with pytest.raises(error, match=message):
+            tr_partial.override_Ω_dict = wrong
+        assert tr_partial.override_Ω_dict == {'x': 123*kHz}
+
     # Tweezer.R(0) is inf for scalar and array
     tw = Tweezer()
     assert tw.R(0.0) == np.inf

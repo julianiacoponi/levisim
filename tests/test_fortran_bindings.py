@@ -75,7 +75,7 @@ def test_the_fortran_marker_selects_this_file(request):
 def _make_web_lab_trap(
     *,
     photon_recoil: bool = False,
-    override_omega: bool = False,
+    override_Ω_dict=None,
     beta: float = float(np.sqrt(2.0)),
     bead=None,
 ) -> Trap:
@@ -93,9 +93,8 @@ def _make_web_lab_trap(
         β=beta,
         ψ=45.0 * degrees,
         photon_recoil=photon_recoil,
+        override_Ω_dict=override_Ω_dict,
     )
-    if override_omega:
-        kwargs['override_Ω_dict'] = {'x': 150.0 * kHz, 'y': 125.0 * kHz, 'z': 40.0 * kHz}
     return Trap(**kwargs)
 
 
@@ -106,9 +105,10 @@ def _sorted_eigs(eigs: np.ndarray) -> np.ndarray:
 
 @pytest.mark.parametrize('rk_method', ['vector_4', 'vector_2'])
 @pytest.mark.parametrize('photon_recoil', [False, True])
-def test_free_space_matches_python_with_same_noise(rk_method, photon_recoil):
+@pytest.mark.parametrize('measured', [None, {'x': 150.0 * kHz}, {'x': 150.0 * kHz, 'y': 125.0 * kHz, 'z': 40.0 * kHz}], ids=['', 'Ωx', 'Ωxyz'])
+def test_free_space_matches_python_with_same_noise(rk_method, photon_recoil, measured):
     """Given identical standard normal draws, Fortran matches NumPy trajectories to round-off."""
-    trap = _make_web_lab_trap(photon_recoil=photon_recoil)
+    trap = _make_web_lab_trap(photon_recoil=photon_recoil, override_Ω_dict=measured)
     num_steps = 512
     dt = 0.2 * μs
     seed = 2026

@@ -107,6 +107,19 @@ PROGRESS_BAR = True
 PHYSICAL_PER_TRAP_KWARGS = ('tweezers', 'beads', 'trap_kwargs')
 
 
+def _shifted_frequency(Ω, K, m):
+    """
+    Frequency √(Ω² + K/m) of an oscillator with the extra stiffness K; nan when this is not positive
+    [2π·Hz]
+    """
+    if K == 0:
+        return Ω
+    if Ω == 0:
+        return np.sqrt(K / m) if K > 0 else np.nan
+    relative = K / (m * Ω**2)
+    return Ω * np.sqrt(1 + relative) if 1 + relative > 0 else np.nan
+
+
 def equilibrium_linearisation(mtrap, model):
     """
     The linear parameters of `MultiTrap.from_nonlinear_equilibrium` from the Jacobian of a
@@ -1100,13 +1113,15 @@ class MultiTrapBase:
             - tweezers: list of `Tweezer` instances, one per trap
             - beads: list of `Bead` instances, one per trap
             - trap_kwargs: list of dicts of extra `Trap` keyword arguments, one per trap, e.g.
-              `override_Ω_dict` to use measured mechanical frequencies, or `cavity_drive_tweezer`
+              `override_Ω_dict` = {'x': Ωx, ...} for the measured frequencies of some axes of that
+              trap (the others keep their calculated ones), or `cavity_drive_tweezer`
               and `cavity_drive_field_ratio` for a bead that scatters into the cavity the light of
               another tweezer than the one trapping it (e.g. a bead in a 976 nm trap, which the
               cavity does not resonate with, scattering the out-of-focus field ζ·E0 of a 1064 nm
               tweezer; see `Trap.cavity_drive_field`). The coherent-scattering couplings then use
-              that tweezer's wavelength, polarisation angle θ and Rayleigh range, and the cavity
-              frequency follows the cavity-drive tweezers
+              that tweezer's wavelength, polarisation angle θ and Rayleigh range, the cavity
+              frequency follows the cavity-drive tweezers, and light of another wavelength than the
+              trapping tweezer's adds its photon recoil
             - trap_positions: list of laboratory-frame positions (X, Y, Z) [m] of the traps (default
               all at the origin; or `position` in each trap's `trap_kwargs`). Only the
               `interactions` use them; the cavity coupling still uses each bead's Φ, and a WARNING
@@ -1534,10 +1549,10 @@ class MultiTrapBase:
 
         and Kxy adds -Kxy·x_zpf·y_zpf/ħ to gxy. Each bead uses the static field in the frame of its
         own tweezer (`static_bead_frame_amplitudes`), and with `cavity_envelope` (the default) K
-        includes the curvature of the cavity mode's transverse envelope (waist `Cavity.waist`). A trap
-        given measured frequencies (`override_Ω_dict` in its `trap_kwargs`) keeps them as they are,
-        since a measured frequency already contains every static stiffness (the couplings are still
-        added). The shifted Ωjn is used self-consistently: it is
+        includes the curvature of the cavity mode's transverse envelope (waist `Cavity.waist`). An axis
+        with a measured frequency (named in the `override_Ω_dict` of its trap) keeps that frequency,
+        since it already contains every static stiffness (the couplings are still added); the other
+        axes of the same trap are shifted. The shifted Ωjn is used self-consistently: it is
         Dimension.Ω (the mechanical susceptibilities), it sets the zero-point fluctuation (so
         every coupling g, gxy, gxz, gyz is rescaled by √(Ωtw/Ω) per dimension), the thermal and
         recoil phonon occupations and the cooling estimates. Both terms vanish when the static
@@ -1548,11 +1563,12 @@ class MultiTrapBase:
         With `interactions`, each trap's own block of the interactions' stiffness
         (`setup_interactions`) is added to K before the frequencies are shifted, whether or not
         static_cavity_shifts is on; `static_cavity_hessians` keeps the cavity part alone. Like the
-        cavity part (since levisim 1.0), it is NOT added to frequencies given through override_Ω_dict,
+        cavity part (since levisim 1.0), it is NOT added to the frequencies given in override_Ω_dict,
         which are taken as measured with the interaction present; MultiTrap(
         interaction_frequency_shifts='all') adds it to them as well (taking them as the trap's own
         frequencies, as levisim <= 0.1.1 did), and interaction_frequency_shifts=False adds it to no
-        frequency. The couplings between the particles are added in every case.
+        frequency. The couplings between the particles are added in every case. The frequencies
+        without the cavity part are kept in `self.Ωj_without_cavity_field` (`Dimension.static_cavity_shift`).
 
         A trap with one `PaulTrap` among its fields (a hybrid Paul-optical trap) takes, with
         `paul_exact_frequencies=True` (the default), the exact (Floquet) secular frequencies of the
@@ -1565,22 +1581,25 @@ class MultiTrapBase:
         part of Ωjn² is 1/(1 - a) times the pseudopotential's, it is too low for a < 1 (the other
         elements hold the particle below Ω_rf/2) and too high for a > 1. The frequencies of such traps
         without the static terms are kept in `self.paul_floquet_Ωj` [2π·Hz], and the trap indices in
-        `self.floquet_paul_traps`. A trap given override_Ω_dict, or with more than one PaulTrap (whose
-        rf drives need not be commensurate), keeps the stiffness formula (the latter with a
-        LevisimWarning).
+        `self.floquet_paul_traps`. An axis given in override_Ω_dict keeps that frequency; a trap with
+        more than one PaulTrap (whose rf drives need not be commensurate) keeps the stiffness formula,
+        with a LevisimWarning.
 
-        Raises ValueError if a modelled dimension is statically unstable (Ωtw² + K/m ≤ 0), or outside
-        every Mathieu stability region (Floquet-unstable) with exact Paul-trap frequencies.
+        Raises ValueError if a modelled dimension is not held by its trap (Ωtw = 0 or nan), statically
+        unstable (Ωtw² + K/m ≤ 0), or outside every Mathieu stability region (Floquet-unstable) with exact
+        Paul-trap frequencies.
         """
         kc = self.cavity.k if self.cavity_wavenumber else None
         cavity_waist = self.cavity.waist if self.cavity_envelope else None
         modelled_axes = ''.join(axis for axis in self.axes_per_trap if axis in 'xyz')
         self.static_cavity_hessians = {}
         self.static_shifted_Ωj = {}
+        self.Ωj_without_cavity_field = {}
         self.paul_floquet_Ωj = {}
         self.floquet_paul_traps = set()
         for trap in self.traps:
             n = trap.trap_index
+            m = trap.bead.m
             if self.static_cavity_shifts:
                 K = static_cavity_hessian(
                     trap, self.cavity.E0, self.static_bead_frame_amplitudes[n], kc=kc, cavity_waist=cavity_waist,
@@ -1589,33 +1608,36 @@ class MultiTrapBase:
             else:
                 K = np.zeros((3, 3))
             self.static_cavity_hessians[n] = K
-            # the particle's own block of the interactions' stiffness (setup_interactions); like the
-            # cavity part it is not added to measured frequencies (override_Ω_dict), unless
-            # interaction_frequency_shifts='all'
-            K_interaction = None
+            # the particle's own block of the interactions' stiffness (setup_interactions)
+            K_interaction = np.zeros((3, 3))
             if self.interactions and self.interaction_frequency_shifts:
-                if not trap.override_Ω_dict or self.interaction_frequency_shifts == 'all':
-                    K_interaction = self.interaction_stiffness_blocks[n - 1, n - 1]
-            # (a trap given override_Ω_dict never takes the Floquet frequencies: _floquet_paul_trap)
+                K_interaction = self.interaction_stiffness_blocks[n - 1, n - 1]
+            # NOTE: the frequencies given in override_Ω_dict are measured ones, which already contain
+            # every static stiffness (the cavity field's and the interactions'), so neither is added
+            # again to these axes (the couplings, e.g. the x-y coupling of the cavity's dispersive
+            # potential and the pair couplings, still are), except the interactions' with
+            # interaction_frequency_shifts='all'
+            measured = trap.override_Ω_dict or {}
             paul = self._floquet_paul_trap(trap)
+            shifted, without_cavity = {}, {}
             if paul is not None:
-                self.static_shifted_Ωj[n] = self._paul_floquet_frequencies(trap, paul, K, K_interaction, modelled_axes)
-                continue
-            shifted = {}
+                shifted, without_cavity = self._paul_floquet_frequencies(trap, paul, K, K_interaction, modelled_axes)
             for ii, axis in enumerate('xyz'):
-                Ω_tw = trap.Ωj[axis]
-                # NOTE: frequencies given through override_Ω_dict are measured ones, which already
-                # contain every static stiffness (the cavity field's and the interactions'), so
-                # neither is added again (the couplings, e.g. the x-y coupling of the cavity's
-                # dispersive potential and the pair couplings, still are)
-                K_jj = 0.0 if trap.override_Ω_dict else K[ii, ii]
-                if K_interaction is not None:
-                    K_jj = K_jj + K_interaction[ii, ii]
-                if K_jj == 0:
-                    shifted[axis] = Ω_tw
+                if axis in shifted:
                     continue
-                relative = K_jj / (trap.bead.m * Ω_tw**2)
-                if 1 + relative <= 0 and axis in modelled_axes:
+                Ω_tw = trap.Ωj[axis]
+                if axis in modelled_axes and not Ω_tw > 0:
+                    msg = (f'trap {n} does not hold its particle along {axis} (Ω{axis}{n} = {Ω_tw:.4g} rad/s), so {axis}{n} cannot'
+                           ' be a MultiTrap dimension: leave this axis out (Cartesian_axes_per_trap), or add an'
+                           ' element that confines it')
+                    logger.error(msg)
+                    raise ValueError(msg)
+                K_cavity = 0.0 if axis in measured else K[ii, ii]
+                K_own = K_interaction[ii, ii] if axis not in measured or self.interaction_frequency_shifts == 'all' else 0.0
+                without_cavity[axis] = _shifted_frequency(Ω_tw, K_own, m)
+                shifted[axis] = _shifted_frequency(Ω_tw, K_cavity + K_own, m)
+                if axis in modelled_axes and np.isnan(shifted[axis]):
+                    relative = (K_cavity + K_own) / (m * Ω_tw**2)
                     msg = (
                         f'the static cavity field and interactions make {axis}{n} statically unstable: Ω{axis}{n},tw/2π ='
                         f' {Ω_tw / kHz:.4g} kHz and the static stiffness K/m = {relative:.4g}·Ω² gives Ω² ≤ 0'
@@ -1623,27 +1645,27 @@ class MultiTrapBase:
                     )
                     logger.error(msg)
                     raise ValueError(msg)
-                shifted[axis] = Ω_tw * np.sqrt(1 + relative) if 1 + relative > 0 else np.nan
             if self.equilibrium_linearisation:
                 # MultiTrap.from_nonlinear_equilibrium: √(K_jj/m) of the stiffness at the equilibrium
                 shifted = dict(self.equilibrium_linearisation['Ω'][n])
             self.static_shifted_Ωj[n] = shifted
+            self.Ωj_without_cavity_field[n] = without_cavity
         if self.static_cavity_shifts:
             logger.debug(
                 'Static cavity shifts of {}: {}', self,
                 ', '.join(
-                    f'δΩ{axis}{trap.trap_index}/2π = {(self.static_shifted_Ωj[trap.trap_index][axis] - trap.Ωj[axis]) / kHz:+.4g} kHz'
-                    for trap in self.traps for axis in modelled_axes
+                    f'δΩ{axis}{n}/2π = {(self.static_shifted_Ωj[n][axis] - Ωj[axis]) / kHz:+.4g} kHz'
+                    for n, Ωj in self.Ωj_without_cavity_field.items() for axis in modelled_axes
                 ),
             )
 
     def _floquet_paul_trap(self, trap):
         """
         The `PaulTrap` whose exact (Floquet) hybrid frequencies this trap takes (see
-        `setup_static_cavity_shifts`), or None: with paul_exact_frequencies off, override_Ω_dict
-        given, no Paul trap, or more than one (logged)
+        `setup_static_cavity_shifts`), or None: with paul_exact_frequencies off, x, y and z all given in
+        override_Ω_dict, no Paul trap, or more than one (logged)
         """
-        if not self.paul_exact_frequencies or trap.override_Ω_dict:
+        if not self.paul_exact_frequencies or set('xyz') <= set(trap.override_Ω_dict or {}):
             return None
         from levisim.physics.fields.electric import PaulTrap
         paul_traps = trap.fields_of_type(PaulTrap)
@@ -1657,24 +1679,26 @@ class MultiTrapBase:
 
     def _paul_floquet_frequencies(self, trap, paul, K_cavity, K_interaction, modelled_axes):
         """
-        Exact (Floquet) secular frequencies {'x': Ωx, 'y': Ωy, 'z': Ωz} of a hybrid trap: the
-        diagonal stiffness of the trap's other elements, of the static cavity field (K_cavity) and of
-        the interactions (K_interaction, or None) folded into the Mathieu a_j of `paul`; also records
-        those without the cavity and interaction terms in `self.paul_floquet_Ωj`
-        [2π·Hz]
+        Exact (Floquet) secular frequencies {'x': Ωx, 'y': Ωy, 'z': Ωz} of a hybrid trap, with and without
+        the static cavity field, for the axes that its override_Ω_dict does not name: the diagonal stiffness
+        of the trap's other elements, of the static cavity field (K_cavity) and of the interactions
+        (K_interaction) folded into the Mathieu a_j of `paul`; also records those without the cavity and
+        interaction terms in `self.paul_floquet_Ωj`
+        [2π·Hz], [2π·Hz]
         """
         n = trap.trap_index
+        axes = {axis: ii for ii, axis in enumerate('xyz') if axis not in (trap.override_Ω_dict or {})}
         K_others = sum(
             (K_element for element, K_element in trap.stiffness_contributions if element is not paul),
             np.zeros((3, 3)),
         )
-        K_static = np.diag(K_others) + np.diag(K_cavity)
-        if K_interaction is not None:
-            K_static = K_static + np.diag(K_interaction)
-        bare = paul.secular_frequencies(trap.bead, 'exact', extra_stiffness=np.diag(K_others))
-        self.paul_floquet_Ωj[n] = {axis: float(bare[ii]) for ii, axis in enumerate('xyz')}
-        exact = paul.secular_frequencies(trap.bead, 'exact', extra_stiffness=K_static)
-        for ii, axis in enumerate('xyz'):
+        K_static = np.diag(K_others) + np.diag(K_cavity) + np.diag(K_interaction)
+        bare, without_cavity, exact = (
+            paul.secular_frequencies(trap.bead, 'exact', extra_stiffness=K)
+            for K in (np.diag(K_others), np.diag(K_others) + np.diag(K_interaction), K_static)
+        )
+        self.paul_floquet_Ωj[n] = {axis: float(bare[ii]) for axis, ii in axes.items()}
+        for axis, ii in axes.items():
             if axis in modelled_axes and not np.isfinite(exact[ii]):
                 a, q = paul.mathieu_parameters(trap.bead, extra_stiffness=K_static)
                 msg = (
@@ -1687,10 +1711,10 @@ class MultiTrapBase:
         self.floquet_paul_traps.add(n)
         logger.debug(
             '{}: exact (Floquet) secular frequencies of the hybrid Paul trap {}: {} (lowest-order: {})', self, n,
-            ', '.join(f'Ω{axis}/2π = {exact[ii] / kHz:.6g} kHz' for ii, axis in enumerate('xyz')),
-            ', '.join(f'{trap.Ωj[axis] / kHz:.6g} kHz' for axis in 'xyz'),
+            ', '.join(f'Ω{axis}/2π = {exact[ii] / kHz:.6g} kHz' for axis, ii in axes.items()),
+            ', '.join(f'{trap.Ωj[axis] / kHz:.6g} kHz' for axis in axes),
         )
-        return {axis: float(exact[ii]) for ii, axis in enumerate('xyz')}
+        return tuple({axis: float(Ω[ii]) for axis, ii in axes.items()} for Ω in (exact, without_cavity))
 
     def setup_librations(self):
         """
@@ -1763,7 +1787,7 @@ class MultiTrapBase:
             for axis in ('α', 'β', 'γ'):
                 j = LIBRATION_AXIS_INDEX[axis]
                 if trap.override_Ω_dict and axis in trap.override_Ω_dict:
-                    frequencies[axis] = float(trap.override_Ω_dict[axis])
+                    frequencies[axis] = trap.override_Ω_dict[axis]
                     continue
                 if K[j, j] > 0:
                     frequencies[axis] = float(np.sqrt(K[j, j] / trap.Ij[axis]))
@@ -2446,6 +2470,7 @@ class MultiTrapBase:
             state[f'traps[{n}].fields (tweezer included)'] = [version(_) for _ in (*trap.fields, trap.cavity_drive_tweezer)]
             state[f'traps[{n}].gas'] = 'gas' if trap.gas is self.gas else public(trap.gas)
             state[f'traps[{n}]'] = public(trap, 'bead', 'gas', 'cavity_drive_tweezer')
+            state[f'traps[{n}].override_Ω_dict'] = repr(trap.override_Ω_dict)
         return state
 
     def _warn_if_edited(self):

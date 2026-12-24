@@ -60,8 +60,8 @@ class ForceElement(StateVersioned):
     Class attributes:
 
     - is_optical [False]: True for a light field that the particle polarises (a `Tweezer`). A
-      `Trap`'s optical-only quantities (U_depth, α_eff, photon_recoil_heating_rates, z_eq, ...)
-      use its first optical element and raise a ValueError if it has none.
+      `Trap`'s optical-only quantities (U_depth, α_eff, z_eq, ...) use its first optical element and
+      raise a ValueError if it has none; its recoil heating is that of all its optical elements.
     - is_conservative [False]: True if `force` = -∇`potential`
     - simulation_group ['field']: the slot in which `FreeSpaceSimulation` adds the force, one of
       'field', 'damping', 'kick', 'recoil', 'gravity' (see SIMULATION_GROUPS)

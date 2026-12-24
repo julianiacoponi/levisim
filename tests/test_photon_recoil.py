@@ -6,6 +6,8 @@ Reference numbers are those of the Delić et al., Science 367, 892 (2020) reprod
 (notebooks/papers on branch round2/paper-reproductions), which added the same heating by hand
 with paper_tools.recoil_heating_rates and paper_tools.add_heating.
 """
+from copy import copy
+
 import numpy as np
 import pytest
 
@@ -13,13 +15,16 @@ from levisim.core.constants import c, ε0, π, ħ
 from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import mode_index, steady_state_covariance
+from levisim.multiphysics.decoherence import decoherence_budget
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
+from levisim.physics.fields import HarmonicPotential
 from levisim.physics.materials import GOLD, SILICON
 from levisim.physics.particle import Sphere, axis_angle_quaternion
-from levisim.physics.shapes import Ellipsoid
-from levisim.physics.trap import Trap
+from levisim.physics.shapes import Ellipsoid, Spheroid
+from levisim.physics.trap import MissingOpticalFieldError, Trap
 from levisim.physics.tweezer import Tweezer
+from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
 
 
 Ω_DELIC = {'x': 305*kHz, 'y': 275*kHz, 'z': 80*kHz}
@@ -144,6 +149,99 @@ def test_rate_equals_photon_counting_estimate():
     for axis, c_j in zip('xyz', (2, 1, beam_weight(tweezer))):
         estimate = c_j / 5 * R * tweezer.k**2 * ħ / (2 * trap.bead.m * trap.Ωj[axis])
         assert trap.photon_recoil_heating_rates[axis] == pytest.approx(estimate, rel=1e-12)
+
+
+# --------------------------------------------------------------------------------------------------
+# every light at the particle heats it
+# --------------------------------------------------------------------------------------------------
+TWEEZER_1064 = Tweezer(Power=150*mW, θ=0.8)
+TWEEZER_1550 = Tweezer(Power=250*mW, λ=1550*nm, wx0=1.3*μm, wy0=1.4*μm, θ=0.8)
+TWEEZER_976 = Tweezer(Power=300*mW, λ=976*nm, wx0=0.6*μm, wy0=0.7*μm, θ=0.8)
+
+
+def heating_by_photons(tweezer, bead, Ωj, amplitude=1.0):
+    """
+    Heating rates (x, y, z) [phonons/s] by the photons that a lossless bead scatters from a tweezer, whose
+    field at the bead is amplitude·E0: R = P_scat/ħω from Larmor's formula, with <Δp_j²> = (c_j/5)(ħk)² each
+    """
+    dipole = abs(tweezer.effective_polarisability(bead)) * amplitude * np.sqrt(4 * tweezer.Power / (π * ε0 * c * tweezer.wx0 * tweezer.wy0))
+    ω = 2 * π * c / tweezer.λ
+    R = ω**4 * dipole**2 / (12 * π * ε0 * c**3) / (ħ * ω)
+    weights = np.array([2, 1, beam_weight(tweezer)]) / 5
+    return R * weights * (ħ * ω / c)**2 / (2 * bead.m * ħ * np.asarray(Ωj))
+
+
+@pytest.mark.parametrize('tweezers', [(TWEEZER_1064, TWEEZER_1550), (TWEEZER_1550, TWEEZER_1064)], ids=['1064 nm first', '1550 nm first'])
+def test_every_tweezer_of_a_trap_heats_in_any_order(tweezers):
+    bead = Bead(r=70*nm, Φ=0.6)
+    trap = Trap(fields=list(tweezers), particle=bead)
+    expected = sum(heating_by_photons(tweezer, bead, list(trap.Ωj.values())) for tweezer in tweezers)
+    np.testing.assert_allclose(list(trap.photon_recoil_heating_rates.values()), expected, rtol=1e-10)
+    np.testing.assert_allclose(np.diag(trap.field_noise_psd) / (2 * bead.m * ħ * np.array(list(trap.Ωj.values()))), expected, rtol=1e-10)
+
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=3, tweezers=[tweezers[0]], beads=[bead], gas_kwargs={'P': 1e-9},
+        trap_kwargs=[{'extra_fields': [tweezers[1]], 'cavity_drive_tweezer': TWEEZER_1064}],
+    )
+    Ωj = [mtrap.dimensions[label].Ω for label in ('x1', 'y1', 'z1')]
+    expected = sum(heating_by_photons(tweezer, bead, Ωj) for tweezer in tweezers)
+    assert expected[0] == pytest.approx(17704, rel=1e-4)
+    np.testing.assert_allclose(list(mtrap.recoil_heating_rate_dict.values()), expected, rtol=1e-10)
+    budget = decoherence_budget(mtrap)
+    np.testing.assert_allclose([budget[label]['photon_recoil'] for label in mtrap.labels], expected, rtol=1e-10)
+    # the baths of the linear and of the nonlinear model: D = Γ(2n + 1) + 2Γ_rec per quadrature
+    gas = np.array([dim.Γ * (2 * dim.noise_phonons_exact + 1) for dim in mtrap.dimensions.values()])
+    np.testing.assert_allclose(NonlinearCavityModel(mtrap, damping='symmetric').diffusion_per_axis[0], gas + 2 * expected, rtol=1e-10)
+    assert occupation(mtrap, 'x1') == pytest.approx(5.391, rel=1e-3)
+
+
+@pytest.mark.parametrize('ζ', [1.0, 0.35])
+def test_the_light_that_a_bead_only_scatters_into_the_cavity_heats_too(ζ):
+    bead = Bead(r=62.5*nm)
+    trap = Trap(tweezer=TWEEZER_976, bead=bead, cavity_drive_tweezer=TWEEZER_1064, cavity_drive_field_ratio=ζ)
+    Ωj = list(trap.Ωj.values())
+    trapping, driving = heating_by_photons(TWEEZER_976, bead, Ωj), heating_by_photons(TWEEZER_1064, bead, Ωj, amplitude=ζ)
+    np.testing.assert_allclose(list(trap.photon_recoil_heating_rates.values()), trapping + driving, rtol=1e-10)
+    np.testing.assert_allclose(np.diag(trap.field_noise_psd) / (2 * bead.m * ħ * np.array(Ωj)), trapping + driving, rtol=1e-10)
+    # a drive tweezer of the trapping wavelength is the trapping light (MultiTrap copies tweezers)
+    same = Trap(tweezer=TWEEZER_976, bead=bead, cavity_drive_tweezer=copy(TWEEZER_976), cavity_drive_field_ratio=ζ)
+    np.testing.assert_allclose(list(same.photon_recoil_heating_rates.values()), trapping, rtol=1e-10)
+    # the librations of a spheroid are heated by both as well
+    spheroid = Spheroid(80*nm, 60*nm)
+    torque = Trap(tweezer=TWEEZER_976, particle=spheroid).torque_noise_psd + ζ**2 * Trap(tweezer=TWEEZER_1064, particle=spheroid).torque_noise_psd
+    both = Trap(tweezer=TWEEZER_976, particle=spheroid, cavity_drive_tweezer=TWEEZER_1064, cavity_drive_field_ratio=ζ)
+    np.testing.assert_allclose(both.torque_noise_psd, torque, rtol=1e-12)
+    assert both.torque_noise_psd[0, 0] > 0
+
+
+@pytest.mark.parametrize('point, intensity', [((0.5, 0, 0), np.exp(-0.5)), ((0, 0, 0.5), 0.8), ((0.3, -0.2, 0.4), None)])
+def test_recoil_of_a_trap_linearised_off_the_focus_follows_the_local_intensity(point, intensity):
+    """point in units of (wx0, wy0, zR)"""
+    tweezer, bead = Tweezer(), Bead()
+    r0 = np.array(point) * [tweezer.wx0, tweezer.wy0, tweezer.zR]
+    if intensity is None:
+        w2 = 1 + 0.4**2
+        intensity = np.exp(-2 * (0.3**2 + 0.2**2) / w2) / w2
+    trap = Trap(tweezer=tweezer, bead=bead, linearisation_point=r0)
+    np.testing.assert_allclose(trap.field_noise_psd, intensity * Trap(tweezer=tweezer, bead=bead).field_noise_psd, rtol=1e-12)
+    expected = heating_by_photons(tweezer, bead, list(trap.Ωj.values()), amplitude=np.sqrt(intensity))
+    np.testing.assert_allclose(list(trap.photon_recoil_heating_rates.values()), expected, rtol=1e-10)
+
+
+def test_two_tweezers_of_one_wavelength_warn_that_they_would_interfere(levisim_warnings):
+    trap = Trap(fields=[Tweezer(), Tweezer(Power=50*mW)])
+    message, = [message for message in levisim_warnings if 'interfer' in message]
+    assert '1064 nm' in message and 'recoil heating of the two are added' in message
+    assert trap.photon_recoil_heating_rates['x'] > 0
+    # crossed polarisations and different wavelengths do not interfere
+    Trap(fields=[Tweezer(), Tweezer(polarisation=(1, 0))])
+    Trap(fields=[TWEEZER_1064, TWEEZER_1550])
+    assert len([message for message in levisim_warnings if 'interfer' in message]) == 1
+
+
+def test_a_trap_without_light_has_no_recoil_rates():
+    with pytest.raises(MissingOpticalFieldError):
+        _ = Trap(fields=[HarmonicPotential(1e-6)]).photon_recoil_heating_rates
 
 
 @pytest.mark.parametrize('angle_deg, expected_c', [

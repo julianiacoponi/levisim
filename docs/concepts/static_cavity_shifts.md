@@ -103,11 +103,11 @@ dispersive pull). **(b)** True equilibrium displacements $r_\mathrm{eq}(\Phi)$ s
 - **Cavity wavenumber (`cavity_wavenumber=True`):** replaces $k_\text{tw}$ with
   $k_\text{c} = (\omega_\text{tw} - \Delta)/c$ in the standing-wave couplings and static shifts
   (`Dimension.standing_wave_k`), while keeping $k_z = k_\text{tw} - 1/z_R$ for the tweezer beam.
-- **Measured frequencies (`override_Ω_dict`):** user-supplied measured frequencies are assumed to
-  include static stiffnesses already, so neither static cavity shifts nor interaction self-stiffnesses
-  are added by default (couplings are still added). Pass `interaction_frequency_shifts='all'` to add
-  interaction self-stiffness onto bare `override_Ω_dict` frequencies, or `False` to omit it
-  everywhere.
+- **Measured frequencies (`override_Ω_dict`):** a measured frequency is assumed to include every static
+  stiffness already, so an axis named in `trap_kwargs=[{'override_Ω_dict': {'x': 150*kHz}}]` gets neither
+  the static cavity shift nor the interactions' self-stiffness (its couplings are still added). An axis
+  that is not named keeps its calculated frequency with both. Pass `interaction_frequency_shifts='all'` to
+  add the interactions' self-stiffness onto the named axes too, or `False` to omit it everywhere.
 
 ## Linearising at the true equilibrium
 
