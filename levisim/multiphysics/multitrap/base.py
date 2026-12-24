@@ -2312,10 +2312,10 @@ class MultiTrapBase:
         NOTE: this is a single PSD, not a sum of cross-spectral densities. A real heterodyne
         measurement with the local oscillator detuned by Ωhet records the two sidebands
         S_aout,aout(ω + Ωhet) + S_aout†,aout†(ω - Ωhet) (PRR 8, Sec. IV mentions this shift and
-        writes the frequencies as Ωhet - ω and ω + Ωhet): a sum of two PSDs at
-        shifted frequencies, which is not the PSD of any single noise vector at ω. That shift is
-        not applied to this spectrum; the time-domain record of `levisim.simulation.Heterodyne`
-        (which uses `cavity.Ωhet`) has it, see `CavitySimulation.record_spectrum`.
+        writes the frequencies as Ωhet - ω and ω + Ωhet): a sum of two PSDs at shifted frequencies,
+        which is not the PSD of any single noise vector at ω. That shift is not applied to this
+        spectrum; the time-domain record of `levisim.simulation.Heterodyne` (which uses
+        `cavity.Ωhet`) has it, see `CavitySimulation.record_spectrum`.
         [1/√Hz]
         """
         a_out_hat, a_out_dag = self.output_light_noise_vectors(method, ω)
@@ -2440,7 +2440,7 @@ class MultiTrapBase:
         Issues a LevisimWarning if something that the drift and noise matrices were built from has been
         edited since: the edit is missing from the result that is about to be calculated
         """
-        edited = [name for name, state in self._state_of_inputs().items() if state != self._built_from[name]]
+        edited = [name for name, state in self._state_of_inputs().items() if state != self._built_from.get(name)]
         if edited:
             advice = 'build a new MultiTrap'
             if edited == ['mechanical_coupling_matrix']:

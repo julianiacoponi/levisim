@@ -216,6 +216,7 @@ def charged_pair(beads=None, **kwargs):
     (lambda mtrap: setattr(mtrap.traps[0].gas, 'P', 5*mbar), 'gas'),
     (lambda mtrap: setattr(mtrap.traps[1].bead, 'Φ', 0.7), 'traps[1].bead'),
     (lambda mtrap: setattr(mtrap.traps[1], 'position', np.zeros(3)), 'traps[1]'),
+    (lambda mtrap: mtrap.traps.append(mtrap.traps[0]), 'traps[2].bead, traps[2].fields (tweezer included), traps[2].gas, traps[2]'),
     (lambda mtrap: setattr(mtrap.dimensions['x2'], 'Ω', 130*kHz), "dimensions['x2']"),
     (lambda mtrap: setattr(mtrap, 'mechanical_coupling_matrix', np.zeros((2, 2))), 'mechanical_coupling_matrix'),
 ])
