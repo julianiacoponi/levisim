@@ -319,7 +319,9 @@ the state's size, cannot avoid that difference and warns once rounding shows in 
 above about e³ or after a long free flight.)
 
 It includes momentum diffusion from the gas (`heating_rate`) and masses released from their traps.
-The tests check the algebra (commutators of bivectors against those of the matrices), the rotor's
+Nothing holds released masses apart: two points at rest have fallen onto each other at
+√(2η) ωt = π/2 (two osmium spheres at L = 2.1 R touch after 4.4 minutes, whatever their size), and
+`log_negativity` warns beyond that. The tests check the algebra (commutators of bivectors against those of the matrices), the rotor's
 sandwich against the matrix exponential, the pairing against ½ tr(hessian σ) and its conservation,
 E_N against levisim's `MultiTrap` with `NewtonianGravity` and `evolve_covariance` (levisim prepares
 the states in the softened traps, a squeezing of ¼ ln(1 − η)), the loss to the gas against the same
@@ -424,9 +426,11 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - The dark focus is levisim's paraxial model with its fitted finite-size factor, not a Mie
   calculation. Optical binding is the first-order point-dipole model with plane-wave driving.
 - The gravity scene keeps gravity to second order in the displacements and treats equal masses in
-  equal states. The gas acts as momentum diffusion without damping, cut off as 1/(1 + (spread/λ)²)
-  once a mass is spread wider than the thermal wavelength λ of the gas molecules; that cut-off is
-  an interpolation made for the page. Blackbody decoherence, which the notebook includes, is left
+  equal states. Its runs of released masses end where the spheres touch, and it warns when a mass
+  falls or spreads by more than a tenth of the gap. The gas acts as momentum diffusion without
+  damping, cut off as 1/(1 + (spread/λ)²) once a mass is spread wider than the thermal wavelength λ
+  of the gas molecules, for the widest spread of the run; that cut-off is an interpolation made for
+  the page. Blackbody decoherence, which the notebook includes, is left
   out. The phase planes are drawn with a compressed radius (true inside the vacuum's circle,
   logarithmic far outside), and their slow common turning and the light along the strands are for
   the eye only.

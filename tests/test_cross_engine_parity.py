@@ -18,7 +18,8 @@ import numpy as np
 import pytest
 from conftest import NODE, node_json
 from scipy.constants import hbar, k as kB
-from scipy.integrate import trapezoid
+from scipy.integrate import solve_ivp, trapezoid
+from scipy.linalg import expm
 
 from levisim.analysis.gaussian_states import is_physical, symplectic_eigenvalues
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
@@ -105,82 +106,75 @@ def test_ga_index_script_hashes_match_disk():
         assert actual == expected_hash, f'Stale script hash for {rel_path}: {expected_hash} != {actual} (run stamp_scripts.py)'
 
 
-@requires_ga_docs
-def test_ga_browser_scenes_startup_self_checks_pass():
-    """All 8 self-checking docs/ga/js/*.js scenes report canvas.dataset.check === 'ok' in Node.js."""
+# A page without a browser: the elements that the scenes ask for, which swallow what is drawn on them
+GA_SCENE_JS = r"""
+import fs from 'fs';
+import path from 'path';
+import vm from 'vm';
+const [dir, name, expressions] = [process.argv[1], process.argv[2], JSON.parse(process.argv[3])];
+const noop = () => {}, elements = {};
+const image = (w, h) => ({ data: new Uint8ClampedArray(4 * w * h), width: w, height: h });
+const context = (canvas) => new Proxy({ canvas }, {
+  set: (t, k, v) => { t[k] = v; return true; },
+  get: (t, k) => k in t ? t[k]
+    : k === 'createImageData' ? image
+    : /^create.*Gradient$/.test(String(k)) ? () => ({ addColorStop: noop })
+    : k === 'measureText' ? (text) => ({ width: 6 * String(text).length }) : noop,
+});
+const element = (id) => {
+  const el = {
+    id, dataset: {}, style: {}, value: '0', hidden: false, disabled: false, textContent: '', innerHTML: '',
+    width: 320, height: 320, clientWidth: 320, clientHeight: 320,
+    classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
+    addEventListener: noop, setAttribute: noop, getAttribute: () => null, appendChild: noop,
+    querySelector: () => null, querySelectorAll: () => [],
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 320 }),
+  };
+  el.getContext = () => context(el);
+  return el;
+};
+const page = {
+  console, Math, Array, Object, Number, String, Boolean, JSON, Date, RegExp, Error, isFinite, isNaN, parseFloat, parseInt,
+  Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Uint32Array, Int16Array,
+  atob: (text) => Buffer.from(text, 'base64').toString('binary'),
+  devicePixelRatio: 1, matchMedia: () => ({ matches: false, addEventListener: noop }), location: { hash: '' },
+  requestAnimationFrame: () => 0, cancelAnimationFrame: noop, setTimeout: noop, clearTimeout: noop, addEventListener: noop,
+  document: {
+    documentElement: { dataset: {}, style: {}, getAttribute: () => null, setAttribute: noop }, hidden: true,
+    getElementById: (id) => (elements[id] ||= element(id)), createElement: element,
+    querySelector: () => null, querySelectorAll: () => [], addEventListener: noop,
+  },
+};
+page.window = page;
+vm.createContext(page);
+const load = (file, edit = (text) => text) => vm.runInContext(edit(fs.readFileSync(path.join(dir, file), 'utf8')), page, { filename: file });
+for (const file of fs.readdirSync(path.join(dir, 'data')).sort()) load('data/' + file);
+load('js/ga.js');
+// the functions of a scene are private to its file: a door for the test to evaluate expressions among them
+load(`js/${name}.js`, (text) => text.replace("'use strict';", "'use strict'; window.within = function (e) { return eval(e); };"));
+console.log(JSON.stringify({ check: elements[name + '-canvas'].dataset.check ?? null, values: expressions.map((e) => page.within(e)) }));
+"""
+
+
+def ga_scene(name, *expressions):
+    """Loads one scene of docs/ga and evaluates JavaScript expressions inside it: (its self-check, their values)"""
     if NODE is None:
         pytest.skip('node is not installed')
-    ga_dir_js = json.dumps(str(GA_DIR))
-    out = node_json(f"""
-    import fs from 'fs';
-    import vm from 'vm';
-    import path from 'path';
+    out = node_json(GA_SCENE_JS, str(GA_DIR), name, json.dumps(expressions))
+    return out['check'], out['values']
 
-    const GA_DIR = {ga_dir_js};
-    const elements = {{}};
-    const noop = () => {{}};
-    function makeCtx(canvas) {{
-      return new Proxy({{ canvas }}, {{
-        get(t, k) {{
-          if (k in t) return t[k];
-          if (k === 'createImageData') return (w, h) => ({{ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }});
-          if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({{ addColorStop: noop }});
-          if (k === 'measureText') return (s) => ({{ width: 6 * String(s).length }});
-          return noop;
-        }},
-        set(t, k, v) {{ t[k] = v; return true; }},
-      }});
-    }}
-    function makeEl(id) {{
-      const el = {{
-        id, dataset: {{}}, style: {{}}, value: '0', hidden: false, disabled: false,
-        textContent: '', innerHTML: '', width: 320, height: 320,
-        clientWidth: 320, clientHeight: 320,
-        classList: {{ add: noop, remove: noop, toggle: noop, contains: () => false }},
-        addEventListener: noop, setAttribute: noop, getAttribute: () => null,
-        querySelector: () => null, querySelectorAll: () => [],
-        getBoundingClientRect: () => ({{ left: 0, top: 0, width: 320, height: 320 }}),
-      }};
-      el.getContext = () => makeCtx(el);
-      return el;
-    }}
-    const sandbox = {{
-      console, Math, Array, Object, Number, String, Boolean, JSON, Date, RegExp, Error,
-      Float32Array, Float64Array, Uint8Array, Uint8ClampedArray, Uint32Array, Int16Array,
-      isFinite, isNaN, parseFloat, parseInt, Infinity, NaN,
-      atob: (s) => Buffer.from(s, 'base64').toString('binary'),
-      devicePixelRatio: 1,
-      matchMedia: () => ({{ matches: false, addEventListener: noop }}),
-      requestAnimationFrame: () => 0,
-      cancelAnimationFrame: noop,
-      addEventListener: noop,
-      location: {{ hash: '' }},
-      document: {{
-        documentElement: {{ dataset: {{}}, style: {{}}, getAttribute: () => null, setAttribute: noop }},
-        getElementById: (id) => (elements[id] ||= makeEl(id)),
-        querySelector: () => null,
-        querySelectorAll: () => [],
-        createElement: (tag) => makeEl(tag),
-        addEventListener: noop,
-        hidden: true,
-      }},
-    }};
-    sandbox.window = sandbox;
-    const ctx = vm.createContext(sandbox);
-    const files = [
-      'data/focus.js', 'data/scatter.js', 'data/noise.js', 'data/array.js', 'data/more.js',
-      'js/ga.js', 'js/focus.js', 'js/noise.js', 'js/array.js', 'js/dark.js',
-      'js/paul.js', 'js/magnetic.js', 'js/binding.js', 'js/libration.js',
-    ];
-    for (const rel of files) {{
-      vm.runInContext(fs.readFileSync(path.join(GA_DIR, rel), 'utf8'), ctx, {{ filename: rel }});
-    }}
-    const checked = ['focus', 'noise', 'array', 'dark', 'paul', 'magnetic', 'binding', 'libration'];
-    const status = Object.fromEntries(checked.map(name => [name, elements[name + '-canvas'].dataset.check || 'missing']));
-    console.log(JSON.stringify(status));
-    """)
-    for name, status in out.items():
-        assert status == 'ok', f'docs/ga/js/{name}.js startup check failed: {status}'
+
+def js_rows(function, *columns):
+    """JavaScript that applies `function` of a[0], a[1], ... to the rows of the columns"""
+    return f'{json.dumps(np.transpose(columns).tolist())}.map(function (a) {{ return {function}; }})'
+
+
+@requires_ga_docs
+@pytest.mark.parametrize('name', ['array', 'binding', 'dark', 'focus', 'gravity', 'libration', 'magnetic', 'noise', 'paul'])
+def test_ga_scene_self_check_passes(name):
+    """Each scene compares its own formulas with the values exported from levisim.ga when the page loads"""
+    check, _ = ga_scene(name)
+    assert check == 'ok', f'docs/ga/js/{name}.js: {check}'
 
 
 @requires_ga_docs
@@ -303,6 +297,88 @@ def test_ga_more_traps_parity():
     dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
     trap_lib = Trap(tweezer=Tweezer(λ=λ, wx0=w0, wy0=w0, Power=1.05), bead=dumbbell)
     assert more['libration']['f_lib_kHz'] == pytest.approx(max(trap_lib.Ωθ.values()) / kHz, abs=0.02)
+
+
+@requires_ga_docs
+def test_ga_gravity_entanglement_parity():
+    """The closed form of the gravity scene is levisim.ga's, at any squeezing, with heating, trapped and released"""
+    pytest.importorskip('numga')
+    from levisim.ga.gravity_entanglement import figure_of_merit, log_negativity
+    cases = [(η, ωt, r, n, heating, released) for η, ωt, released in ((0.2, 0.8, False), (0.2, 1.5, True), (1e-3, 1500.0, False), (1e-3, 30.0, True))
+             for r in (-12.0, -0.4, 0.4, 12.0) for n, heating in ((0.0, 0.0), (0.05, 1e-9))] + [(1e-20, 1000.0, 0.0, 0.0, 3e-21, True)]
+    model = '{ eta: a[0], r: a[2], n: a[3], heating: a[4], released: a[5] }'
+    _, (got, (η, m, ω, L)) = ga_scene(
+        'gravity', js_rows(f'negativity({model}, a[1]).EN', *zip(*cases)), '(function (s) { return [s.eta, s.m, s.w, s.L]; })(setup({ logR: -3, logW: -2, logX: 0.4 }))')
+    expected = [float(log_negativity(η, ωt, r=r, n=n, heating=heating, released=released)) for η, ωt, r, n, heating, released in cases]
+    np.testing.assert_allclose(got, expected, rtol=1e-9)
+    assert np.count_nonzero(np.array(expected) > 0.1) > 20
+    # the sign of r matters to released masses: those that start wide in position, r < 0, feel each other sooner
+    assert log_negativity(0.2, 1.5, r=-0.4, released=True) > 1.2 * log_negativity(0.2, 1.5, r=0.4, released=True)
+    assert η == pytest.approx(figure_of_merit(m, ω, L), rel=1e-12, abs=0)
+
+
+@requires_ga_docs
+def test_ga_gravity_presets_keep_their_states():
+    """The wave packets of Bose et al. and Weiss et al. are wide in position, r < 0"""
+    html = (GA_DIR / 'index.html').read_text(encoding='utf-8')
+    squeezes = [float(r) for r in re.findall(r'data-squeeze="([^"]+)"', html)]
+    assert squeezes == [1.73, 0.0, -17.81, -6.908, 0.0]
+    for low, high in re.findall(r'data-bind="gravity-squeeze" min="([^"]+)" max="([^"]+)"', html):
+        assert float(low) <= min(squeezes) and float(high) >= max(squeezes)
+    bose = "setup({ logR: -6.056, material: 'diamond', logW: 3, logX: 2.7092, r: -17.81, logN: -4, logP: -24, logT: 0, logTau: 0.3979, mode: 'released' })"
+    _, (spread, best) = ga_scene('gravity', f'{bose}.zpf * Math.exp(17.81)', f'largest({bose}.model(), {bose}.wtMax, 96)')
+    assert spread == pytest.approx(125e-6, rel=0.02, abs=0)                          # the 125 μm that its note quotes
+    assert best == pytest.approx(0.1078, rel=2e-3, abs=0)
+
+
+@requires_ga_docs
+@pytest.mark.parametrize('material, R, ω, r, run, gaps', [
+    ('silica', 1e-7, 1e5, 0.0, 10.0, 75.6), ('osmium', 1e-6, 1e5, 0.0, 100.0, 0.748), ('silica', 1e-7, 1e5, 1.73, 10.0, 75.6 * np.exp(1.73)),
+    ('silica', 1e-7, 1e5, -4.0, 1e-3, 4.13e-3),
+])
+def test_ga_gravity_scene_counts_the_free_spreading_of_released_masses(material, R, ω, r, run, gaps):
+    """The widest that a mass released from its trap gets in the run, in the warning and in the cut-off of the gas"""
+    setting = f"{{ material: '{material}', logR: {np.log10(R)}, logW: {np.log10(ω)}, logX: {np.log10(3)}, r: {r}, logN: -4, logTau: {np.log10(run)}, mode: 'released' }}"
+    _, (spread, m, η, λ, cut, warning) = ga_scene('gravity', *(f'setup({setting}).{name}' for name in ('spread', 'm', 'eta', 'wavelength', 'cut')),
+                                                  f'(function () {{ run.best = run.bestCold = 1; return warningText(setup({setting})); }})()')
+    motion = expm(ω * run * np.array([[0, 1, 0, 0], [η, 0, -η, 0], [0, 0, 0, 1], [-η, 0, η, 0]]))      # of (x_A, p_A, x_B, p_B): free but for gravity
+    start = np.diag(np.exp([-2 * r, 2 * r] * 2))
+    assert spread == pytest.approx(np.sqrt(hbar / (2 * m * ω) * (motion @ start @ motion.T)[0, 0]), rel=1e-9, abs=0)
+    assert spread / R == pytest.approx(gaps, rel=5e-3, abs=0)                         # the gap is R at L = 3R
+    assert cut == pytest.approx(1 / (1 + (spread / λ)**2), rel=1e-9, abs=0)
+    assert ('not small beside the gap' in warning) == (gaps > 0.1)
+
+
+@requires_ga_docs
+def test_ga_gravity_scene_ends_the_run_of_released_masses_where_they_touch():
+    """Two osmium spheres at L = 2.1 R, released at rest, fall onto each other in 4.4 minutes: x'' = -4Gm/x² for their distance x"""
+    from levisim.core.constants import G as G_newton
+    setting = "{ logR: -1.6587, logW: -1, logX: Math.log(2.1) / Math.LN10, logTau: 7, mode: '%s' }"
+    warning = '(function () { run.best = run.bestCold = 1; return warningText(setup(%s)); })()'
+    _, (m, R, touch, run, wtMax, EN, text, short, trapped) = ga_scene(
+        'gravity', *(f"setup({setting % 'released'}).{name}" for name in ('m', 'R', 'touch', 'tau', 'wtMax')),
+        f"(function (u) {{ return largest(u.model(), u.wtMax, 96); }})(setup({setting % 'released'}))", warning % (setting % 'released'),
+        warning % (setting % 'released').replace('logTau: 7', 'logTau: 1.5'), f"setup({setting % 'trapped'}).tau")
+    fall = solve_ivp(lambda t, y: [y[1], -2 * G_newton * m / y[0]**2], [0, 400], [2.1 * R, 0], events=lambda t, y: y[0] - 2 * R, rtol=1e-10, atol=1e-14)
+    assert touch == pytest.approx(fall.t_events[0][0], rel=1e-6, abs=0) and run == touch and wtMax == pytest.approx(0.1 * touch, rel=1e-12, abs=0)
+    assert np.isfinite(EN) and 'touch after 4.37 min, where this run ends' in text
+    assert short == '' and trapped == pytest.approx(1e7, rel=1e-12, abs=0)
+
+
+@requires_ga_docs
+def test_ga_gravity_scene_casimir_polder_of_dielectrics_and_mirrors():
+    """23/(4π) ħc α²/L⁷ for dielectric spheres; 143/(16π) ħc R⁶/L⁷ for perfect mirrors, which answer the magnetic field too"""
+    from levisim.core.constants import G as G_newton, c
+    from levisim.physics.interactions import Casimir
+    R, x = 1e-5, 10.0
+    _, (silica, gold, m_silica, m_gold) = ga_scene(
+        'gravity', *(f"casimirRatio(setup({{ logR: -5, material: '{name}' }}), {x})" for name in ('silica', 'gold')), *(f"setup({{ logR: -5, material: '{name}' }}).m" for name in ('silica', 'gold')))
+    positions = np.array([[0.0, 0.0, 0.0], [x * R, 0.0, 0.0]])
+    spheres = [Sphere(r=R, material=FUSED_SILICA) for _ in range(2)]
+    core = abs(Casimir(permittivity=3.8, validity_warning_ratio=0).stiffness_blocks(positions, spheres)[0, 1, 0, 0])
+    assert silica * 2 * G_newton * m_silica**2 / (x * R)**3 == pytest.approx(core, rel=1e-6, abs=0)
+    mirrors = 56 * 143 / (16 * np.pi) * hbar * c * R**6 / (x * R)**9
+    assert gold * 2 * G_newton * m_gold**2 / (x * R)**3 == pytest.approx(mirrors, rel=1e-5, abs=0)
 
 
 @requires_ga_docs

@@ -288,27 +288,26 @@ def gas_wavelength(T, gas_mass):
 
 def _mode_step(Ω2, t):
     """
-    (S - 1, W) for one normal mode of squared frequency Ω2 (negative: an inverted potential) after a
-    time t: S the map of (x, p), W the covariance gained per unit momentum diffusion
+    (S - 1, W, det W) for one normal mode of squared frequency Ω2 (0: free, negative: an inverted
+    potential) after a time t: S the map of (x, p), W the covariance gained per unit momentum diffusion
     """
     t = np.asarray(t, dtype=float)
+    Ω = np.sqrt(abs(Ω2))
+    # S_xp, S_xx - 1 and S_xp S_xx, and with them the integrals over the run of S_xp², S_xp S_xx and S_xx²
     if Ω2 > 0:
-        Ω = np.sqrt(Ω2)
-        s, c1 = np.sin(Ω * t), -2 * np.sin(Ω * t / 2)**2
-        sinc, s2 = s / Ω, np.sin(2 * Ω * t)
-        N = np.array([[c1, sinc], [-Ω * s, c1]])
-        W = np.array([[(t / 2 - s2 / (4 * Ω)) / Ω2, s**2 / (2 * Ω2)], [s**2 / (2 * Ω2), t / 2 + s2 / (4 * Ω)]])
+        s, c1, sc = np.sin(Ω * t) / Ω, -2 * np.sin(Ω * t / 2)**2, np.sin(2 * Ω * t) / (2 * Ω)
     elif Ω2 < 0:
-        κ = np.sqrt(-Ω2)
-        s, c1 = np.sinh(κ * t), 2 * np.sinh(κ * t / 2)**2
-        s2 = np.sinh(2 * κ * t)
-        N = np.array([[c1, s / κ], [κ * s, c1]])
-        W = np.array([[(s2 / (4 * κ) - t / 2) / (-Ω2), s**2 / (2 * (-Ω2))], [s**2 / (2 * (-Ω2)), t / 2 + s2 / (4 * κ)]])
+        s, c1, sc = np.sinh(Ω * t) / Ω, 2 * np.sinh(Ω * t / 2)**2, np.sinh(2 * Ω * t) / (2 * Ω)
     else:
-        zero = np.zeros_like(t)
-        N = np.array([[zero, t], [zero, zero]])
-        W = np.array([[t**3 / 3, t**2 / 2], [t**2 / 2, t]])
-    return np.moveaxis(N, (0, 1), (-2, -1)), np.moveaxis(W, (0, 1), (-2, -1))
+        s, c1, sc = t, np.zeros_like(t), t
+    N = np.array([[c1, s], [-Ω2 * s, c1]])
+    # (t - sc)/2Ω2 and (t² - s²)/4Ω2, by their series in X = Ω2 t² where these differences cancel
+    X = Ω2 * t**2
+    short, Ω2 = np.abs(X) < 3e-3, Ω2 or 1.0
+    W_xx = np.where(short, t**3 * (1 / 3 - X / 15 + 2 * X**2 / 315 - X**3 / 2835), (t - sc) / (2 * Ω2))
+    det_W = np.where(short, t**4 * (1 / 12 - X / 90 + X**2 / 1260 - X**3 / 28350), (t**2 - s**2) / (4 * Ω2))
+    W = np.array([[W_xx, s**2 / 2], [s**2 / 2, (t + sc) / 2]])
+    return np.moveaxis(N, (0, 1), (-2, -1)), np.moveaxis(W, (0, 1), (-2, -1)), det_W
 
 
 def _relative_minus_common(η, t, released):
@@ -343,6 +342,10 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     and evolve for a time ωt under gravity of strength η, with momentum diffusion `heating` on each
     (`heating_rate`). released=True switches the traps off at t = 0. In nats.
 
+    Nothing holds released masses apart: they fall towards each other, by (√(2η) ωt)²/4 of their
+    distance at first, and the expansion behind η needs that to be small beside the gap. A
+    LevisimWarning says so once two points would have met, at √(2η) ωt = π/2.
+
     The state stays a product of the two normal modes. In the frame that follows the common mode,
     and with x multiplied by exp(r) and p divided by it, the common mode keeps ``σ+ = v + W+``
     (v = n + ½, W the heating) and the relative mode has ``σ− = v M M' + W−``, with M = 1 + N the map
@@ -361,8 +364,15 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     """
     ωt = np.asarray(ωt, dtype=float)
     v, stretch = n + 0.5, np.exp(-2 * r)
-    N_common, W_common = _mode_step(0.0 if released else 1.0, ωt)
-    _, W_relative = _mode_step(-2 * η if released else 1 - 2 * η, ωt)
+    if released and np.any(np.sqrt(2 * η) * ωt > np.pi / 2):
+        warnings.warn(
+            f'the released masses have fallen onto each other before the end of this run, ωt = {np.max(ωt):.3g}: two '
+            f'points at rest meet at ωt = π/(2√(2η)) = {np.pi / 2 / np.sqrt(2 * η):.3g}, spheres touch earlier. This '
+            f'entanglement extrapolates gravity expanded about the starting distance; use shorter times.',
+            LevisimWarning, stacklevel=2,
+        )
+    N_common, W_common, det_W_common = _mode_step(0.0 if released else 1.0, ωt)
+    _, W_relative, det_W_relative = _mode_step(-2 * η if released else 1 - 2 * η, ωt)
     E = _relative_minus_common(η, ωt, released)
     # the inverse of the common map (its determinant is 1), and N = S_common⁻¹ (S_relative - S_common)
     inverse = np.stack([np.stack([1 + N_common[..., 1, 1], -N_common[..., 0, 1]], -1),
@@ -380,9 +390,10 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     Wr = heating * (T @ W_relative @ np.swapaxes(T, -1, -2))
     B11, B22, B12 = Wc[..., 0, 0] - Wr[..., 0, 0], Wc[..., 1, 1] - Wr[..., 1, 1], Wc[..., 0, 1] - Wr[..., 0, 1]
     Δ = det_A + (B11 * B22 - B12**2) + A11 * B22 + A22 * B11 - 2 * A12 * B12
-    p = v * (Wc[..., 0, 0] + Wc[..., 1, 1]) + Wc[..., 0, 0] * Wc[..., 1, 1] - Wc[..., 0, 1]**2
-    q = ((v - A11) * Wr[..., 1, 1] + (v - A22) * Wr[..., 0, 0] + 2 * A12 * Wr[..., 0, 1]
-         + Wr[..., 0, 0] * Wr[..., 1, 1] - Wr[..., 0, 1]**2)
+    # a determinant is the same in every frame: in the one that undoes the mode's own motion the state stays v, and the
+    # heating has the diagonal of W, because the run looks the same backwards
+    p, q = (heating * v * (W[..., 0, 0] / stretch + W[..., 1, 1] * stretch) + heating**2 * det_W
+            for W, det_W in ((W_common, det_W_common), (W_relative, det_W_relative)))
     discriminant = np.maximum((p - q)**2 - 2 * (p + q) * Δ + Δ**2 - 4 * v**2 * Δ, 0.0)
     # E_N = ½ ln 4ν'² - ½ ln 4(v² + p) - ½ ln 4(v² + q), and 4v² = 1 + a
     a = 4 * n * (n + 1)

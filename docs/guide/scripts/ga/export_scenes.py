@@ -491,7 +491,7 @@ def export_gravity():
     from levisim.physics.particle import Sphere
     logger.remove()
     osmium = Material('osmium', ρ=22590.0, permittivity=4.0, notes='density only; Krisnanda et al. 2020')
-    # static permittivities for the Casimir estimates (None: treated as a perfect mirror, an upper bound)
+    # static permittivities for the Casimir estimates (None: treated as a perfect mirror)
     materials = {'silica': (FUSED_SILICA, 3.8), 'diamond': (DIAMOND, 5.7), 'gold': (GOLD, None), 'osmium': (osmium, None)}
 
     def stiffness(interaction, R, x, material, charge=0):
@@ -510,7 +510,8 @@ def export_gravity():
         gap = 0.1 * R
         plate = stiffness(near, R, 2.1, material) / (np.pi**3 * hbar * c * R / (240 * gap**4))
         assert np.isclose(stiffness(near, R, 2.3, material), plate * np.pi**3 * hbar * c * R / (240 * (0.3 * R)**4), rtol=1e-6)
-        # the Casimir-Polder stiffness is 56·(23ħc/4π)·α²/L⁹ with α = R³(ε - 1)/(ε + 2)
+        # the Casimir-Polder stiffness is 56·(23ħc/4π)·α²/L⁹ with α = R³(ε - 1)/(ε + 2); a perfect mirror also has a magnetic
+        # polarisability -R³/2, which makes 143/4 of the 23 (the page's script does that for the materials marked as mirrors)
         far_ε = 1e6 if ε is None else ε
         α = R**3 * (far_ε - 1) / (far_ε + 2)
         far = stiffness(Casimir(permittivity=far_ε, validity_warning_ratio=0), R, 10.0, material)
@@ -549,7 +550,8 @@ def export_gravity():
     # with heating, and at couplings below double precision, the closed form itself (tested against levisim in tests/test_ga.py)
     for η, ωt, r, n, heating, released in ((0.0136, 1.593, 0.0, 0.0, 2e-3, False), (0.0136, 100.0, 1.0, 0.0, 1e-4, False),
                                            (1e-3, 20.0, 0.5, 0.0, 1e-4, True), (1e-20, np.pi / 2, 0.0, 0.0, 0.0, False),
-                                           (4.678e-17, 8e4, 0.0, 0.0, 0.0, True), (1e-23, 1.2e23, 3.0, 0.0, 0.0, False)):
+                                           (4.678e-17, 8e4, 0.0, 0.0, 0.0, True), (1e-23, 1.2e23, 3.0, 0.0, 0.0, False),
+                                           (1e-3, 1570.0, -8.0, 3.0, 0.0, False), (1e-3, 1500.0, 20.0, 0.0, 1e-9, False), (1e-20, 1000.0, 0.0, 0.0, 3e-21, True)):
         checks.append({'eta': η, 'wt': float(ωt), 'r': r, 'n': n, 'heating': heating, 'released': released,
                        'EN': float(ge.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released))})
     # levisim's own answer for the notebook's example, which the page quotes

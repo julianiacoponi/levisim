@@ -783,13 +783,29 @@ def _log_negativity_in_80_digits(η, ωt, r, n, heating, released):
 
 @pytest.mark.parametrize('η, ωt, r, n, heating, released', [
     (1e-3, 1570.0, 4.5, 0.0, 0.0, False), (1e-3, 1570.0, -8.0, 0.0, 0.0, False), (1e-3, 1570.0, 20.0, 0.0, 0.0, False),
-    (1e-3, 1570.0, 8.0, 3.0, 0.0, False), (1e-3, 1500.0, 10.0, 0.0, 1e-9, False), (1e-3, 400.0, 0.0, 0.0, 0.0, True),
-    (0.2, 1.5, 0.4, 0.02, 0.01, False), (0.2, 2.4, -0.4, 0.02, 0.01, False), (0.2, 1.5, 0.4, 0.02, 0.01, True), (0.2, 3.3, -0.4, 0.0, 0.01, True),
+    (1e-3, 1570.0, 8.0, 3.0, 0.0, False), (1e-3, 1500.0, 10.0, 0.0, 1e-9, False), (1e-3, 35.0, 10.0, 0.0, 0.0, True),
+    (1e-20, 1000.0, 0.0, 0.0, 3e-21, True), (1e-9, 0.01, 12.0, 0.0, 1e-10, False),
+    (0.2, 1.5, 0.4, 0.02, 0.01, False), (0.2, 2.4, -0.4, 0.02, 0.01, False), (0.2, 1.5, 0.4, 0.02, 0.01, True), (0.2, 2.4, -0.4, 0.0, 0.01, True),
 ])
 def test_entanglement_in_closed_form_at_any_squeezing_and_heating(η, ωt, r, n, heating, released):
     expected = _log_negativity_in_80_digits(η, ωt, r, n, heating, released)
-    assert expected > 0.05
+    assert expected > (0.05 if η > 1e-6 else 0.02 * η * ωt)
     assert gravity_entanglement.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released) == pytest.approx(expected, rel=1e-11, abs=0)
+
+
+def test_released_masses_are_followed_until_they_have_fallen_onto_each_other():
+    """Two points released at rest a distance L apart meet when √(4Gm/L³) t = √(2η) ωt = π/2 (free fall, here integrated)"""
+    from scipy.integrate import solve_ivp
+    fall = solve_ivp(lambda t, y: [y[1], -0.5 / y[0]**2], [0, 2], [1, 0], events=lambda t, y: y[0] - 1e-3, rtol=1e-10, atol=1e-12)
+    assert fall.t_events[0][0] == pytest.approx(np.pi / 2, rel=1e-4, abs=0)
+    η = 1e-3
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        gravity_entanglement.log_negativity(η, np.array([1.0, 35.0]), released=True)      # √(2η) ωt = 1.565
+        gravity_entanglement.log_negativity(η, 1500.0)                                    # the traps hold them
+    with pytest.warns(LevisimWarning, match='have fallen onto each other before the end of this run, ωt = 40') as record:
+        gravity_entanglement.log_negativity(η, np.array([1.0, 40.0]), released=True)
+    assert record[0].filename == __file__
 
 
 def test_the_rotor_route_says_when_strong_squeezing_costs_it_digits():
