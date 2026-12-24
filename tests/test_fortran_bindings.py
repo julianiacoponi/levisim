@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import itertools
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -578,6 +579,53 @@ def test_cli_cavity_combs_match_multitrap(preset, method, tmp_path):
                                np.column_stack([mtrap.ω_range / kHz, position_psds[:, :6]]), rtol=1e-8)
     np.testing.assert_allclose(np.loadtxt(tmp_path / 'FTanOPT.dat'),
                                np.column_stack([mtrap.ω_range / kHz, heterodyne, homodyne]), rtol=1e-8)
+
+
+@needs_cli
+@pytest.mark.parametrize('cli_method, method', [('rk4', 'vector_4'), ('heun', 'vector_2'), ('baoab', 'baoab')])
+def test_cli_free_space_runs_the_default_trap(cli_method, method):
+    """`levisim-fortran free-space` prints the rms of the run that the binding does for `Trap()` with the same seed."""
+    out = _run_cli('free-space', '--steps', 20_000, '--dt-us', 0.1, '--method', cli_method, '--seed', 7).stdout
+    printed_nm = [float(number) for number in re.search(r'RMS \(x, y, z\) \[nm\]:(.*)', out).group(1).split()]
+    X = lf.integrate_free_space(Trap(), num_steps=20_000, dt=0.1 * μs, method=method, seed=7)
+    assert printed_nm == pytest.approx(list(np.sqrt(np.mean(X[:, :3] ** 2, axis=0)) / nm), rel=1e-4, abs=0)  # 5 digits
+
+
+@needs_cli
+def test_cli_examples_of_the_readme_run(tmp_path):
+    """The commands under "CLI Usage" in fortran/README.md run as written; the comb is that of the reference data."""
+    (tmp_path / 'build').mkdir()
+    (tmp_path / 'build' / 'bin').symlink_to(CLI.parent)
+    fortran_dir = FORTRAN_PYTHON_DIR.parent
+    readme = (fortran_dir / 'README.md').read_text(encoding='utf-8')
+    commands = re.search(r'## CLI Usage\s+```sh\n(.*?)```', readme, re.DOTALL).group(1)
+    subprocess.run(['sh', '-e', '-c', commands], cwd=tmp_path, check=True, capture_output=True, timeout=60)
+    for name in ('FTanXYZ.dat', 'FTanOPT.dat'):
+        reference = np.loadtxt(fortran_dir / 'reference_data' / name)  # seven digits
+        written = np.loadtxt(tmp_path / 'build' / 'out' / name)
+        np.testing.assert_allclose(written[:len(reference)], reference, rtol=1e-6)
+
+
+@needs_cli
+@pytest.mark.parametrize('args, message', [
+    ('free-space --steps -5', '--steps must be'),
+    ('free-space --steps 0', '--steps must be'),
+    ('free-space --steps 1e5', 'Not a whole number: 1e5'),
+    ('free-space --steps', '--steps needs a value'),
+    ('free-space --dt-us 0', '--dt-us must be'),
+    ('free-space --dt-us -0.2', '--dt-us must be'),
+    ('free-space --dt-us nan', '--dt-us must be'),
+    ('free-space --dt-us fast', 'Not a number: fast'),
+    ('cavity random --seed', '--seed needs a value'),
+    ('cavity random --seed x', 'Not a whole number: x'),
+    ('cavity pairs --out does/not/exist', '--out must be an existing directory'),
+])
+def test_cli_refuses_impossible_options(args, message, tmp_path):
+    """A wrong option ends the program with a message and exit code 1, not with NaN, a crash or a default value."""
+    result = _run_cli(*args.split(), cwd=tmp_path, check=False)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert 'RMS' not in result.stdout
 
 
 # ---------------------------------------------------------------------------

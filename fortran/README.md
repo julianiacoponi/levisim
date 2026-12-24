@@ -45,12 +45,18 @@ make LDFLAGS="-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib" LDLIBS="-llapack
 ## CLI Usage
 
 ```sh
-# Analytic 8x2 cavity reference comb (presets: pairs, equal, random; methods: lam, hybrid)
+# Analytic 8x2 cavity reference comb (presets: pairs, equal, random; methods: lam, hybrid),
+# written to FTanXYZ.dat and FTanOPT.dat in an existing directory
+mkdir -p build/out
 ./build/bin/levisim-fortran cavity pairs --method hybrid --out build/out
 
-# Free-space 3D Gaussian tweezer stochastic simulation (methods: rk4, heun, baoab)
+# Free-space stochastic simulation of the default trap, levisim.Trap() (methods: rk4, heun, baoab)
 ./build/bin/levisim-fortran free-space --steps 100000 --dt-us 0.2 --method baoab --seed 2026
 ```
+
+`free-space` prints the rms position along x, y and z over the run, which starts at rest at the focus.
+The feedback of `Trap()` cools x and y only: they are stationary after a few tenths of a millisecond,
+while z warms up to 300 K over a few times 37 ms, the damping time of the gas.
 
 ## Python Bindings (`ctypes`)
 
