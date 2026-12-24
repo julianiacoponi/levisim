@@ -690,20 +690,25 @@ def _basin(U, centre, level):
 
 def _saddle_near(trap, r_start, U_eq, axes, centre, U, max_iterations):
     """
-    The saddle point r [m] that Newton's method r ← r + K⁻¹F (steps limited to 2 grid spacings) finds within
-    3 grid spacings of r_start, its energy above U_eq [J] and the eigenvalues of the stiffness there [N/m];
-    None unless it lies in the volume, has exactly one negative eigenvalue, and leads down to r_eq on one
-    side only
+    The saddle point r [m] within 3 grid spacings of r_start, its energy above U_eq [J] and the eigenvalues of
+    the stiffness there [N/m]; None unless it lies in the volume, has exactly one unstable direction, and
+    leads down to r_eq on one side only.
+
+    The steps (at most 2 grid spacings) are those of Newton's method, r ← r + K⁻¹F, but always up in energy
+    along the softest mode of K and down along the others, so that they cannot end on a ridge between two
+    saddles; they start a little off the node, where the symmetry of a field could hold them on one
     """
+    def is_flat(λ):
+        # no stiffness along this mode: a field with an axis of symmetry has a ring of saddles
+        return np.abs(λ) < 1e-9 * np.max(np.abs(λ))
+
     spacing = max(np.max(np.diff(axis)) for axis in axes)
-    r = r_start.copy()
+    r = r_start + spacing * np.array([0.3, 0.2, 0.1])
     for _ in range(max_iterations):
-        F = trap.static_force(r)
         K = _total_stiffness(trap, r)
-        try:
-            step = np.linalg.solve(K, F)
-        except np.linalg.LinAlgError:
-            step = np.linalg.lstsq(K, F, rcond=None)[0]
+        λ, modes = np.linalg.eigh(0.5 * (K + K.T))
+        along_modes = np.array([-1, 1, 1]) * (modes.T @ trap.static_force(r))
+        step = modes @ np.where(is_flat(λ), 0, along_modes / np.where(is_flat(λ), 1, np.abs(λ)))
         norm = np.linalg.norm(step)
         if norm > 2 * spacing:
             step *= 2 * spacing / norm
@@ -715,7 +720,7 @@ def _saddle_near(trap, r_start, U_eq, axes, centre, U, max_iterations):
     K = _total_stiffness(trap, r)
     λ, modes = np.linalg.eigh(0.5 * (K + K.T))
     inside = all(axis[0] <= x <= axis[-1] for axis, x in zip(axes, r))
-    if not inside or np.linalg.norm(r - r_start) > 3 * spacing or np.sum(λ < 0) != 1:
+    if not inside or np.linalg.norm(r - r_start) > 3 * spacing or np.sum((λ < 0) & ~is_flat(λ)) != 1:
         return None
     U_saddle = static_energy(trap, r)
     # so far below the saddle that no step of the grid leads across it
@@ -778,8 +783,9 @@ def find_escape_saddle(trap, r_eq, scan_range, grid_points=41, refine=True, max_
        the minimax energy of all 6-neighbour grid paths from r_eq to a face: the lowest level U* for
        which the connected region {U ≤ U*} around r_eq reaches a face (a bisection over the sorted node
        energies, with `scipy.ndimage.label`). The node at that level is the grid saddle.
-    2. Newton's method on the analytic stiffness, r ← r + K⁻¹F, refines it. The result is accepted if it
-       converges within three grid spacings to a point of the box with exactly one negative stiffness
+    2. Newton's method on the analytic stiffness, r ← r + K⁻¹F, refines it, always uphill along the softest
+       mode of K and downhill along the others. The result is accepted if it converges within three grid
+       spacings to a point of the search volume with exactly one negative stiffness
        eigenvalue (an index-1 saddle), from which the way down leads to r_eq on one side only.
     3. The way out can also end on a face where the energy still rises, often through a valley that is
        narrower than the grid. So U is also minimised continuously on each face, and the lowest of these
