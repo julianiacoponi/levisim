@@ -668,7 +668,7 @@ export function attach(lab) {
     if (step && step.pose) Object.assign(s, step.pose);
     if (guide.robot === 'twinToneBot' && state.mode === 'step') {
       const t = telemetry(lab);
-      s.entangle = Math.min(1, (t.E_N || 0) / 0.8);
+      s.entangle = Math.min(1, (t.en_floquet || 0) / 0.8);
     }
     if (guide.robot === 'nightOwlBot' && state.mode === 'step') {
       // Nyx's eyes show the lab's own bottle: their centres are as bright as the lab's dark core

@@ -33,7 +33,7 @@ Every documentation build also publishes the six browser-only labs directly on G
   <li><a href="labs/index.html"><strong>Interactive Labs Portal</strong></a></li>
   <li><a href="labs/coherent_scattering_cavity/index.html">Coherent-Scattering Cavity Trap Lab</a> (<code>MultiTrap</code>, QLT, Pontin 2023 &amp; Iacoponi 2026)</li>
   <li><a href="labs/free_space_tweezer/index.html">Free-Space Optical Tweezer Lab</a> (<code>Trap</code>, <code>FreeSpaceSimulation</code>, Gosling 2024)</li>
-  <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, RWA Lyapunov &amp; PPT entanglement)</li>
+  <li><a href="labs/two_tone_entanglement/index.html">Two-Tone Entanglement Cavity Lab</a> (<code>two_tone</code>, exact periodic state &amp; PPT entanglement)</li>
   <li><a href="labs/paul_trap/index.html">Quadrupole Paul Trap Lab</a> (<code>PaulTrap</code>, Mathieu stability &amp; micromotion)</li>
   <li><a href="labs/magnetic_trap/index.html">Diamagnetic Magnetic Trap Lab</a> (<code>MagneticTrap</code>, Slezak 2018 &amp; Hsu 2016 multipoles &amp; eddy damping)</li>
   <li><a href="labs/dark_focus_tweezer/index.html">Structured Dark-Focus Tweezer Lab</a> (<code>DarkFocusTweezer</code>, optical bottle beam &amp; Almeida 2023)</li>
@@ -58,9 +58,13 @@ shot-noise spectra, and live recorded stochastic time traces with Bartlett/Welch
 
 ### Two-tone entanglement cavity
 Simultaneous red- and blue-detuned cavity drives (`two_tone`, `gaussian_states`) coupling two
-transverse modes into a two-mode squeezed steady state. Computes the RWA Lyapunov covariance matrix,
-logarithmic negativity $E_N$, Duan and Hillery–Zubairy witnesses, optimal squeezing quadrature,
-cavity output spectra, and stability boundary against drive ratio $G_+/G_-$.
+transverse modes into a two-mode squeezed steady state. The verdict and the read-outs (logarithmic
+negativity $E_N$, smallest symplectic eigenvalue $\tilde\nu_-$ of the partial transpose, phonon numbers,
+purity, Duan ratio) belong to the exact periodic state, averaged over a period of the drive. The curves
+against the drive ratio $G_+/G_-$ use the rotating-wave approximation, which gives $E_N = 0.19$ instead of
+0.13 at the opening settings, and are shaded where they have no steady state: from $G_+ = G_-$ on, or much
+earlier when the intensity beat of the tones modulates the trap. The cooperativity 4.83 quoted there is
+what an ideal reservoir needs; at the default linewidth and coupling entanglement needs 6.2.
 
 ### Quadrupole Paul trap
 Ring and linear RF quadrupole traps (`PaulTrap`), with presets for a stable linear trap, a high-$q$

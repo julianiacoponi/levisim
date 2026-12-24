@@ -1063,15 +1063,19 @@ def compute_magnetic_spectra(params: dict) -> dict:
 
 def compute_two_tone_state(params: dict) -> dict:
     """
-    Computes the two-tone coherent-scattering steady-state entanglement (RWA Lyapunov
-    covariance, log-negativity E_N, PPT symplectic eigenvalue, cooperativity, and sweep)
-    via ``levisim.multiphysics.two_tone``.
+    Computes the steady state of the two-tone drive and its entanglement (E_N, the PPT symplectic
+    eigenvalue ν̃, phonon numbers, purity, Duan ratio) via ``levisim.multiphysics.two_tone``.
+
+    The keys with ``floquet`` describe the exact periodic state, averaged over a period (None where the
+    drive is unstable); those without, and the sweep over the drive ratio, the rotating-wave
+    approximation (None in the sweep where it is unstable).
     """
     from levisim.analysis.gaussian_states import (
         log_negativity,
         mean_phonon_numbers,
         optimised_duan_criterion,
         partially_transposed_symplectic_eigenvalues,
+        phonon_moments,
         purity as gaussian_purity,
     )
     from levisim.multiphysics.two_tone import (
@@ -1133,12 +1137,24 @@ def compute_two_tone_state(params: dict) -> dict:
         num_samples=16,
     )
     stable_floquet = bool(fl_res.stable)
-    en_floquet = float(fl_res.E_N) if stable_floquet else 0.0
-    nu_tilde_floquet = (
-        float(np.mean(fl_res.ν_tildes))
-        if (stable_floquet and fl_res.ν_tildes is not None)
-        else None
-    )
+    en_floquet = float(fl_res.E_N)
+
+    def duan_ratio(Vm):
+        # optimised_duan_criterion in closed form: 16 of its searches would take a second
+        occupations, pairs = phonon_moments(Vm)
+        n_1, n_2 = np.real(np.diag(occupations))
+        return n_1 + n_2 + 1 - np.hypot(n_1 - n_2, 2 * abs(pairs[0, 1]))
+
+    exact = dict.fromkeys(('nu_tilde', 'nx', 'ny', 'purity', 'duan_ratio'))
+    if stable_floquet:
+        states = fl_res.mechanical_covariances
+        exact = {
+            'nu_tilde': float(np.mean(fl_res.ν_tildes)),
+            'nx': float(fl_res.mean_phonons[0]),
+            'ny': float(fl_res.mean_phonons[1]),
+            'purity': float(np.mean([gaussian_purity(Vm) for Vm in states])),
+            'duan_ratio': float(np.mean([duan_ratio(Vm) for Vm in states])),
+        }
     rwa_ent = bool(stable and en > 1e-6)
     fl_ent = bool(stable_floquet and en_floquet > 1e-6)
     rwa_valid = bool(
@@ -1151,8 +1167,8 @@ def compute_two_tone_state(params: dict) -> dict:
     en_rwa, en_an, nu_rwa, nu_an = [], [], [], []
     for rv in ratios:
         s_i, e_i, n_i, *_ = eval_pt(float(rv))
-        en_rwa.append(e_i if s_i else 0.0)
-        nu_rwa.append(min(3.0, n_i) if s_i else 3.0)
+        en_rwa.append(e_i if s_i else None)
+        nu_rwa.append(min(3.0, n_i) if s_i else None)
         sq_r = float(np.arctanh(min(0.999, float(rv))))
         e_a = float(analytic_log_negativity(sq_r, C, fixed_total_power=fixed_power))
         n_add = (np.cosh(2.0 * sq_r) if fixed_power else np.cosh(sq_r) ** 2) / max(1e-12, C)
@@ -1180,7 +1196,7 @@ def compute_two_tone_state(params: dict) -> dict:
             'stable_floquet': stable_floquet,
             'is_entangled_floquet': fl_ent,
             'en_floquet': en_floquet,
-            'nu_tilde_floquet': nu_tilde_floquet,
+            **{f'{key}_floquet': value for key, value in exact.items()},
             'floquet_multiplier': float(fl_res.floquet_multiplier),
             'rwa_valid': rwa_valid,
             'cooperativity': C,
