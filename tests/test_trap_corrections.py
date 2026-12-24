@@ -242,30 +242,31 @@ from levisim.physics.tabulated import TabulatedParticle
 # --------------------------------------------------------------------------------------------------
 # #136: DarkFocusTweezer quartic k_ρz, general (θ, gauss_weight), dispersion & tensor εr guard
 # --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('mie_overlap', [False, True])
 @pytest.mark.parametrize('phase_deg, gauss_weight', [
     (180.0, 0.50),
     (150.0, 0.50),
     (180.0, 0.35),
     (135.0, 0.65),
 ])
-def test_dark_focus_quartic_coefficients_match_2d_finite_differences(phase_deg, gauss_weight):
+def test_dark_focus_quartic_coefficients_match_2d_finite_differences(phase_deg, gauss_weight, mie_overlap):
     df = DarkFocusTweezer(
         Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53,
-        θ=phase_deg * degrees, gauss_weight=gauss_weight,
+        θ=phase_deg * degrees, gauss_weight=gauss_weight, mie_overlap=mie_overlap,
     )
     p = Sphere(r=575 * nm, material=Material('s', ρ=2200.0, permittivity=1.45**2))
     kz, krz, kr = df.quartic_coefficients(p)
 
-    # Check exact closed-form dark-focus values at θ=π, gauss_weight=0.5 (k_ρz factor is 8.0, not 4.0)
-    if phase_deg == 180.0 and gauss_weight == 0.50:
+    # Check exact closed-form dark-focus values of a point dipole at θ=π, gauss_weight=0.5 (k_ρz factor is 8.0, not 4.0)
+    if phase_deg == 180.0 and gauss_weight == 0.50 and not mie_overlap:
         V_scale = df.potential_scale(p)
         assert kz == pytest.approx(4.0 * V_scale / df.zR**2, rel=1e-14, abs=0)
         assert krz == pytest.approx(8.0 * V_scale / (df.w0**2 * df.zR**2), rel=1e-14)
         assert kr == pytest.approx(8.0 * V_scale / df.w0**4, rel=1e-14)
 
     V = lambda rho, z: float(df.potential(np.array([rho, 0.0, z]), p))
-    hz = 1e-8
-    hr = 1e-8
+    hz = 3e-9
+    hr = 3e-9
     # ∂²V/∂z² at (0, 0)
     kz_fd = (V(0.0, hz) - 2.0 * V(0.0, 0.0) + V(0.0, -hz)) / hz**2
     # -¼ ∂⁴V/(∂ρ²∂z²) at (0, 0)
