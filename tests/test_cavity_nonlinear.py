@@ -16,6 +16,7 @@ from scipy.integrate import quad
 from scipy.linalg import expm
 
 from levisim.core.units import K, degrees, mbar, nm, μs
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.output_modes import QuadratureSystem
@@ -688,9 +689,9 @@ def test_multitrap_and_the_linear_simulation_warn_about_kicks(levisim_warnings):
 
     mtrap = kicked([Kick()])
     assert [message for message in levisim_warnings if 'kicks of trap 1' in message and "model='nonlinear'" in message]
-    before = len(levisim_warnings)
-    mtrap.simulate(num_samples=10, Δt=0.1 * μs, seed=1)
-    assert any('leaves out the kicks of trap 1' in message for message in levisim_warnings[before:])
+    with pytest.warns(LevisimWarning, match='leaves out the kicks of trap 1') as caught:
+        mtrap.simulate(num_samples=10, Δt=0.1 * μs, seed=1)
+    assert [w.filename for w in caught if 'leaves out the kicks' in str(w.message)] == [__file__]
     before = len(levisim_warnings)
     kicked([]).simulate(num_samples=10, Δt=0.1 * μs, seed=1)
     assert not any('kicks' in message for message in levisim_warnings[before:])

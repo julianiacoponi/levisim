@@ -21,8 +21,8 @@ import warnings
 import numpy as np
 from scipy.integrate import quad
 
-from levisim.core.constants import G as G_newton, c, ħ, ε0, π
-from levisim.core.warnings import LevisimWarning
+from levisim.core.constants import G as G_newton, c, kB, ħ, ε0, π
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.interactions.base import (
     PairInteraction,
     particle_half_dimensions,
@@ -161,8 +161,7 @@ class Casimir(PowerLawPairInteraction):
 
       (Casimir and Polder, Phys. Rev. 73, 360 (1948), with the static polarisability volume of a
       dielectric sphere; the same form as Eq. (4) of van de Kamp et al., Phys. Rev. A 102, 062807
-      (2020)). Valid for r ≫ R_j, R_k (dipole limit) and r much larger than the wavelengths of the
-      material's absorption lines (retarded limit, static ε).
+      (2020)). Valid for r ≫ R_j, R_k (dipole limit).
     - ``model='proximity_force'``: the proximity-force (Derjaguin) approximation for a gap
       d = r - R_j - R_k ≪ R_j, R_k: the force is 2π·R_eff times the energy per area between
       half-spaces (Klimchitskaya et al., Rev. Mod. Phys. 81, 1827 (2009), Eq. (16) and Eq. (2)), ::
@@ -171,45 +170,65 @@ class Casimir(PowerLawPairInteraction):
 
       with η = `lifshitz_plate_factor`(ε_j, ε_k) (η = 1 with ``ideal_mirrors=True``). For two equal
       spheres this is the expression -f₀·π³ħcR/(1440·d²) quoted by Krisnanda et al., npj Quantum
-      Inf. 6, 12 (2020). Valid for d ≪ R (PFA) and d much larger than the absorption wavelengths
-      (static ε).
+      Inf. 6, 12 (2020). Valid for d ≪ R (PFA).
 
-    Both are zero-temperature results: they hold for separations below the thermal wavelength
-    λ_T = ħc/(kB·T) (7.6 μm at 300 K, 0.57 mm at 4 K); at larger separations the thermal
-    (zero-Matsubara-frequency) term takes over, which is not modelled.
+    Both take ε as independent of frequency. A real material shows its static ε only at distances well
+    beyond the wavelengths of all its absorption lines (9 to 22 μm for the infrared ones of silica), so
+    no constant is quantitative for silica. Compared with the Lifshitz formula for its ε(iξ), the
+    optical 1.98 gives 1.1, 0.9 and 0.7 of the proximity force at gaps of 20, 33 and 100 nm, and the
+    static 3.8 gives 3.5, 3.0 and 2.4 times it. The optical value is the closer one below about 0.3 to
+    0.4 μm (Casimir-Polder: 0.7 to 0.9 μm), where each is off by a factor of about 2, the static one
+    above.
+
+    Both are zero-temperature results, for distances well below the thermal wavelength λ_T = ħc/(kB·T)
+    (7.6 μm at 300 K, 0.57 mm at 4 K). The force at T is larger by 7 % at a gap of 0.13·λ_T (1 μm at
+    300 K) between dielectrics and 4 times larger at λ_T; the Casimir-Polder energy is larger by 2 % at
+    0.4·λ_T (3 μm) and 1.6 times larger at λ_T.
 
     Keyword arguments:
 
     - model ['casimir_polder']: 'casimir_polder' or 'proximity_force'
-    - permittivity [None]: the static relative permittivity ε of every particle (a number), or None
-      to use each particle's `εr`. NOTE: levisim's `εr` is the OPTICAL permittivity (1.98 for the
-      default silica); the static value is larger (≈ 3.8 for fused silica), and makes the
-      Casimir-Polder energy ≈ 3× larger, so pass it explicitly for a quantitative estimate.
+    - permittivity [None]: the relative permittivity ε of every particle (a number), or None to use
+      each particle's `εr`, the optical one (1.98 for the default silica, whose static value is ≈ 3.8);
+      see above for which is closer
     - ideal_mirrors [False]: proximity_force only, use η = 1 (perfectly reflecting surfaces, an
       upper bound)
     - validity_warning_ratio [3.0]: a LevisimWarning is issued once if 'casimir_polder' is evaluated at
-      r < ratio·(R_j + R_k), or 'proximity_force' at a gap d > min(R_j, R_k)/ratio; 0 switches the
-      warning off
+      r < ratio·(R_j + R_k), or 'proximity_force' at a gap d > min(R_j, R_k)/ratio, and once if it is
+      evaluated beyond 0.4·λ_T or 0.13·λ_T; 0 switches these warnings off
+    - T [None]: the temperature of the surroundings [K], for that warning only; None for the gas
+      temperature of the host's traps (the highest), or 300 K without a host
     """
 
     MODELS = ('casimir_polder', 'proximity_force')
+    # the distance (r, or the gap) in units of λ_T = ħc/(kB·T) beyond which the thermal part matters
+    THERMAL_LIMITS = {'casimir_polder': 0.4, 'proximity_force': 0.13}
 
     def __init__(self, model='casimir_polder', permittivity=None, ideal_mirrors=False, pairs=None,
-                 validity_warning_ratio=3.0):
+                 validity_warning_ratio=3.0, T=None):
         super().__init__(pairs=pairs)
         if model not in self.MODELS:
             raise ValueError(f'Casimir model must be one of {self.MODELS}, not {model!r}')
         if ideal_mirrors and model != 'proximity_force':
             raise ValueError("ideal_mirrors=True applies to model='proximity_force' only")
+        if T is not None and not T >= 0:
+            raise ValueError(f'Casimir T must be a temperature in K (≥ 0), not {T!r}')
         self.model = model
         self.permittivity = permittivity
         self.ideal_mirrors = bool(ideal_mirrors)
         self.validity_warning_ratio = float(validity_warning_ratio)
-        self._warned = False
+        self.T = 300.0 if T is None else float(T)
+        self._given_T = T is not None
+        self._warned = set()
         self._plate_factors = {}
 
     def __repr__(self):
         return f'Casimir(model={self.model!r}, permittivity={self.permittivity})'
+
+    def attach_traps(self, traps):
+        """Takes the highest gas temperature of the host's traps as T, unless T was given"""
+        if not self._given_T:
+            self.T = float(max(trap.gas.T for trap in traps))
 
     def _ε(self, particle):
         ε = self.permittivity if self.permittivity is not None else np.real(particle.εr)
@@ -246,16 +265,29 @@ class Casimir(PowerLawPairInteraction):
 
     def check_separation(self, r, particle_j, particle_k):
         super().check_separation(r, particle_j, particle_k)
+        ratio = self.validity_warning_ratio
+        if ratio <= 0:
+            return
         R_j, R_k = self._radii(particle_j, particle_k)
         gap = r - R_j - R_k
-        ratio = self.validity_warning_ratio
-        if self._warned or ratio <= 0:
-            return
         if self.model == 'casimir_polder' and r < ratio * (R_j + R_k):
-            message = f'r = {r:.3g} m < {ratio:g}·(R_j + R_k): the dipole (Casimir-Polder) limit is not accurate here'
+            self._warn_once('shape', '{:.3g} m < {:g}·(R_j + R_k): the dipole (Casimir-Polder) limit is not accurate here',
+                            r, ratio)
         elif self.model == 'proximity_force' and gap > min(R_j, R_k) / ratio:
-            message = f'gap {gap:.3g} m > min(R)/{ratio:g}: the proximity-force approximation is not accurate here'
-        else:
+            self._warn_once('shape', '{:.3g} m (gap) > min(R)/{:g}: the proximity-force approximation is not accurate'
+                            ' here', gap, ratio)
+        distance = r if self.model == 'casimir_polder' else gap
+        limit = self.THERMAL_LIMITS[self.model]
+        if kB * self.T * distance > limit * ħ * c:
+            self._warn_once('thermal', '{:.3g} m is more than {:g} of the thermal wavelength ħc/(kB·T) = {:.3g} m at'
+                            ' T = {:g} K: the thermal part, which this zero-temperature force leaves out, grows from a'
+                            ' few per cent there to the size of the force itself at the thermal wavelength (T= sets the'
+                            ' temperature, validity_warning_ratio=0 silences the warnings)',
+                            distance, limit, ħ * c / (kB * self.T), self.T)
+
+    def _warn_once(self, key, message, *args):
+        if key in self._warned:
             return
-        self._warned = True
-        warnings.warn(f'Casimir(model={self.model!r}): {message} (warned once per instance)', LevisimWarning, stacklevel=3)
+        self._warned.add(key)
+        warnings.warn(f'Casimir(model={self.model!r}): {message.format(*args)} (warned once per instance)',
+                      LevisimWarning, stacklevel=user_stacklevel())

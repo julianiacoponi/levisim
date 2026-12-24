@@ -36,10 +36,28 @@ overlap, that is, when they overlap in every orientation; `Coulomb` and `Newtoni
 as points at any larger distance.
 
 Here $\eta = $ `lifshitz_plate_factor(ε_j, ε_k)` is the zero-temperature Lifshitz reduction factor
-relative to ideal mirrors ($\eta = 0.124$ for silica with static $\varepsilon = 3.8$; $\eta \to 1$
-as $\varepsilon \to \infty$). Both Casimir models are $T = 0$ limits valid below the thermal
-wavelength $\hbar c / k_B T$ (7.6 μm at 300 K) and log a warning outside their geometric range.
-Pass the static dielectric constant via `permittivity=` rather than relying on the optical `εr`.
+relative to ideal mirrors ($\eta = 0.038$ for the optical $\varepsilon = 1.98$ of silica, 0.124 for its
+static 3.8; $\eta \to 1$ as $\varepsilon \to \infty$). Both Casimir models issue a `LevisimWarning`
+outside their geometric range, and rest on two more assumptions:
+
+- **Constant permittivity**, the particle's optical `εr` unless `permittivity=` is given. A real
+  material shows its static $\varepsilon$ only well beyond the wavelengths of all its absorption lines
+  (9 to 22 μm in silica), so no constant is quantitative for silica. The table compares both with the
+  Lifshitz formula at 300 K for the $\varepsilon(i\xi)$ of silica (two oscillator models, which agree
+  within 8 %). The optical value is the closer one below about 0.3 to 0.4 μm (proximity force) and 0.7
+  to 0.9 μm (Casimir-Polder), where each is off by a factor of about 2, the static one above.
+- **Zero temperature**, for distances well below the thermal wavelength $\lambda_T = \hbar c / k_B T$
+  (7.6 μm at 300 K). The proximity force between dielectrics at $T$ is larger by 7 % at a gap of
+  $0.13\,\lambda_T$ (1 μm at 300 K) and 4 times larger at $\lambda_T$; the Casimir-Polder energy is larger
+  by 2 % at $0.4\,\lambda_T$ (3 μm) and 1.6 times larger at $\lambda_T$. Beyond these two distances a
+  `LevisimWarning` is issued, with the gas temperature of the host's traps or `Casimir(T=...)`.
+
+| Ratio to the Lifshitz result, silica at 300 K | 20 nm | 33 nm | 100 nm | 0.3 μm | 1 μm | 3 μm |
+|---|---|---|---|---|---|---|
+| Proximity force, optical $\varepsilon = 1.98$ | 1.1 | 0.9 | 0.7 | 0.6 | 0.4 | 0.2 |
+| Proximity force, static $\varepsilon = 3.8$ | 3.5 | 3.0 | 2.4 | 1.9 | 1.2 | 0.6 |
+| Casimir-Polder, optical $\varepsilon = 1.98$ | | | | 0.65 | 0.47 | 0.31 |
+| Casimir-Polder, static $\varepsilon = 3.8$ | | | | 2.5 | 1.8 | 1.2 |
 
 ## Optical binding
 

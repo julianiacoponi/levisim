@@ -7,11 +7,12 @@ import warnings
 import numpy as np
 import pytest
 
-from levisim.core.constants import c, e, ħ, ε0, π
+from levisim.core.constants import c, e, kB, ħ, ε0, π
 from levisim.core.units import kHz, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
+from levisim.physics.gas import Gas
 from levisim.physics.interactions import (
     Casimir,
     Coulomb,
@@ -25,6 +26,8 @@ from levisim.physics.particle import Particle, Sphere
 from levisim.physics.shapes import Disk, Dumbbell, Ellipsoid, Rod, Spheroid
 from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.trap import Trap
+from levisim.simulation import MultiParticleFreeSpaceSimulation
+from levisim.simulation.backends import numba_available
 
 RNG = np.random.default_rng(7)
 
@@ -153,6 +156,131 @@ def test_lifshitz_plate_factor_limits():
     assert lifshitz_plate_factor(1e9) == pytest.approx(1.0, abs=2e-3)
     values = [lifshitz_plate_factor(ε) for ε in (2, 3.8, 10, 100)]
     assert all(0 < a < b < 1 for a, b in itertools.pairwise(values))
+
+
+def matsubara_sum(term, T, longest):
+    """kB·T·Σ'_n term(ξ_n) over the Matsubara frequencies ξ_n = 2πn·kB·T/ħ (half weight for n = 0), up to c/longest·20"""
+    n = np.arange(int(20 * c / longest * ħ / (2*π * kB * T)) + 2)[:, None]
+    return kB * T * np.sum(np.where(n == 0, 0.5, 1.0) * term(2*π * n * kB * T / ħ))
+
+
+def plate_energy(a, ε, T):
+    """
+    Lifshitz free energy per area [J/m²] of two half-spaces of permittivity ε(iξ) a distance a apart,
+    kB·T/(2π)·Σ'_n ∫ q dq Σ_TM,TE ln(1 - r²·e^(-2aq)) from q = ξ_n/c on, by Gauss-Laguerre quadrature
+    """
+    t, w = np.polynomial.laguerre.laggauss(60)
+
+    def term(ξ):
+        q = ξ / c + t / (2*a)
+        k = np.sqrt(q**2 + (ε(ξ) - 1) * (ξ / c)**2)
+        r_TM, r_TE = (ε(ξ) * q - k) / (ε(ξ) * q + k), (q - k) / (q + k)
+        return w * np.exp(t) * q / (2*a) * sum(np.log1p(-r**2 * np.exp(-2*a*q)) for r in (r_TM, r_TE)) / (2*π)
+    return matsubara_sum(term, T, a)
+
+
+def dipole_energy(r, α, T):
+    """Free energy [J] of two dipoles of polarisability volume α(iξ) [m³], McLachlan, Proc. R. Soc. A 274, 80 (1963)"""
+    def term(ξ):
+        x = ξ * r / c
+        return -2 / r**6 * α(ξ)**2 * np.exp(-2*x) * (x**4 + 2*x**3 + 5*x**2 + 6*x + 3)
+    return matsubara_sum(term, T, r)
+
+
+# Casimir·(model energy)/(energy at T): the energy per area of the plates for the proximity force, that of two
+# dipoles (spheres of R = 1 nm, α = R³(ε - 1)/(ε + 2)) for Casimir-Polder
+def casimir_ratio(model, distance, permittivity, ε, T):
+    sphere = Sphere(r=1*nm)
+    casimir = Casimir(model=model, permittivity=permittivity, validity_warning_ratio=0)
+    if model == 'proximity_force':
+        # F = 2π·R_eff·E with R_eff = R/2
+        _, dU, _ = casimir.pair_derivatives(2*nm + distance, sphere, sphere)
+        return -dU / (π * 1*nm) / plate_energy(distance, ε, T)
+    U, _, _ = casimir.pair_derivatives(distance, sphere, sphere)
+    return U / dipole_energy(distance, lambda ξ: (1*nm)**3 * (ε(ξ) - 1) / (ε(ξ) + 2), T)
+
+
+@pytest.mark.parametrize('model, thermal_part, at_λ_T', [('casimir_polder', 0.024, 0.61), ('proximity_force', 0.070, 0.24)])
+def test_casimir_is_the_zero_temperature_limit(model, thermal_part, at_λ_T):
+    """
+    With a constant ε both models are the T → 0 limit of the Matsubara sums; at T the thermal part is
+    a few per cent of them where the warning starts, and as large as them at the thermal wavelength
+    """
+    def ratio(distance, T):
+        return casimir_ratio(model, distance, 3.8, lambda ξ: 3.8, T)
+
+    λ_T = ħ * c / (kB * 300)
+    assert ratio(0.5*μm, 20) == pytest.approx(1, rel=2e-5, abs=0)
+    assert 1 / ratio(Casimir.THERMAL_LIMITS[model] * λ_T, 300) - 1 == pytest.approx(thermal_part, rel=0.03, abs=0)
+    assert ratio(λ_T, 300) == pytest.approx(at_λ_T, rel=0.01, abs=0)
+
+
+@pytest.mark.parametrize('model, distance, optical, static', [
+    ('proximity_force', 20*nm, 1.1, 3.5), ('proximity_force', 100*nm, 0.7, 2.4), ('proximity_force', 1*μm, 0.4, 1.2),
+    ('casimir_polder', 0.3*μm, 0.65, 2.5), ('casimir_polder', 1*μm, 0.47, 1.8), ('casimir_polder', 3*μm, 0.31, 1.2),
+])
+def test_no_constant_permittivity_is_quantitative_for_silica(model, distance, optical, static):
+    """The table of docs/concepts/interactions.md, with Hough and White's two oscillators for ε(iξ) of fused silica"""
+    def silica(ξ):
+        return 1 + 1.71 / (1 + (ξ / 1.88e14)**2) + 1.098 / (1 + (ξ / 2.024e16)**2)
+
+    for permittivity, expected in ((1.98, optical), (3.8, static)):
+        assert casimir_ratio(model, distance, permittivity, silica, 300) == pytest.approx(expected, rel=0.1, abs=0)
+
+
+@pytest.mark.parametrize('model, limit, R', [('casimir_polder', 0.4, 100*nm), ('proximity_force', 0.13, 100*μm)])
+def test_casimir_warns_beyond_the_reach_of_the_zero_temperature_limit(model, limit, R, levisim_warnings):
+    """Once per instance, from 0.4 (0.13) of the thermal wavelength at T on, 300 K without a host or a keyword"""
+    particles = [Sphere(r=R), Sphere(r=R)]
+
+    def forces(x, T_room, **kwargs):
+        interaction = Casimir(model=model, **kwargs)
+        distance = x * ħ * c / (kB * T_room) + (2*R if model == 'proximity_force' else 0)
+        for _ in range(2):
+            interaction.forces(np.array([[0, 0, 0], [0, distance, 0]]), particles)
+
+    forces(0.99 * limit, 300)
+    forces(0.99 * limit, 77, T=77)
+    forces(1.01 * limit, 300, validity_warning_ratio=0)
+    forces(1.01 * limit, 300, T=0)
+    assert not levisim_warnings
+    forces(1.01 * limit, 300)
+    forces(1.01 * limit, 77, T=77)
+    assert len(levisim_warnings) == 2
+    assert all('thermal wavelength' in message for message in levisim_warnings)
+    assert 'T = 300 K' in levisim_warnings[0] and 'T = 77 K' in levisim_warnings[1]
+    with pytest.raises(ValueError, match='temperature in K'):
+        Casimir(model=model, T=-4)
+
+
+def test_casimir_takes_the_temperature_of_its_host(levisim_warnings):
+    """Two traps 5 μm apart are beyond 0.4 thermal wavelengths at 300 K and far below them at 4 K"""
+    def host(T, casimir):
+        traps = [Trap(position=(0, 5*μm*n, 0), gas=Gas(T=T)) for n in range(2)]
+        MultiParticleFreeSpaceSimulation(traps=traps, interactions=[casimir], num_samples=2, seed=1)
+        return casimir.T
+
+    assert host(4, Casimir()) == 4
+    assert host(300, Casimir(T=4)) == 4
+    assert not levisim_warnings
+    assert host(300, Casimir()) == 300
+    assert len(levisim_warnings) == 1 and 'thermal wavelength' in levisim_warnings[0]
+
+
+@pytest.mark.parametrize('host', ['forces', 'MultiTrap', 'numpy', 'numba'])
+def test_interaction_warnings_point_at_the_line_that_calls_levisim(host):
+    """Not at a line of levisim, however deep in a host the interaction is evaluated"""
+    if host == 'numba' and not numba_available():
+        pytest.skip('needs numba')
+    traps = [Trap(position=(0, 5*μm*n, 0)) for n in range(2)]
+    with pytest.warns(LevisimWarning, match='thermal wavelength') as caught:
+        if host == 'forces':
+            Casimir().forces(np.array([trap.position for trap in traps]), [trap.bead for trap in traps])
+        elif host == 'MultiTrap':
+            charged_pair(interactions=[Casimir()])
+        else:
+            MultiParticleFreeSpaceSimulation(traps=traps, interactions=[Casimir()], num_samples=2, seed=1, backend=host)
+    assert [w.filename for w in caught if 'thermal wavelength' in str(w.message)] == [__file__]
 
 
 def test_overlap_and_contact_raise():
