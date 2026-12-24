@@ -1,5 +1,7 @@
 """Unit tests for ``levisim.physics.DarkFocusTweezer`` (Almeida et al., PRL 2023)."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
@@ -443,3 +445,22 @@ def test_only_spheres_are_accepted():
                 quantity(particle)
     # an ellipsoid with equal semi-axes is a sphere
     assert_allclose(dft.force(r, 0.0, Ellipsoid(100 * nm, 100 * nm, 100 * nm)), dft.force(r, 0.0, bead), rtol=1e-12)
+
+
+def test_recipe_of_the_guide_simulates_the_sphere_in_the_liquid():
+    """The simulated spread of the positions is that of the Boltzmann distribution (here with a tenth of the samples)"""
+    text = (Path(__file__).parents[1] / 'docs' / 'guide' / 'dark_focus.md').read_text(encoding='utf-8')
+    recipe = text.split('```python\n')[1].split('```')[0]
+    assert 'num_samples=50_000' in recipe
+    names = {}
+    with pytest.warns(UserWarning, match='Knudsen'):
+        exec(compile(recipe.replace('num_samples=50_000', 'num_samples=5_000'), 'dark_focus.md', 'exec'), names)
+    report, sim = names['report'], names['sim']
+    assert report['trapped'] and 20 < report['trap_depth_kT'] < 25
+    spread = np.sqrt(np.mean(np.concatenate([sim.x.values, sim.y.values])**2))
+    assert_allclose(spread, report['x_rms'], rtol=0.1)
+    # each step stands for Γ Δt²/2 of the motion in the liquid, 120 times Δt: the decay rate of the correlations shows it
+    step = names['Γ'] * (4e-6)**2 / 2
+    x = sim.x.values
+    decay = np.log(np.mean(x[:-4] * x[4:]) / np.mean(x[:-8] * x[8:])) / (4 * step)
+    assert_allclose(decay, 2 * π * report['fc_x_Hz'], rtol=0.35)

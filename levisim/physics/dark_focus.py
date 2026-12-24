@@ -131,7 +131,8 @@ class DarkFocusTweezer(ForceElement):
       about ``R = 360 nm`` on).
     - Corrections beyond the paraxial beam and the first Born order. In the
       setting of :meth:`almeida2023_preset` the radial wall is within 15 % of
-      the exact Lorenz-Mie force from ``R = 100 nm`` to ``575 nm``.
+      the exact Lorenz-Mie one, averaged over the directions along and across
+      the polarisation, from ``R = 100 nm`` to ``575 nm``.
 
     Parameters
     ----------
@@ -727,7 +728,8 @@ class DarkFocusTweezer(ForceElement):
             (``z = z_eq_m`` for the arrays in x, ``ρ = rho_eq_m`` for those in z), PDF,
             PSD arrays, and scalar telemetry. ``kx_N_m``, ``kz_N_m``, ``krz_N_m3`` and ``kr_N_m3`` are the
             coefficients of the expansion ``(k_x/2) ρ² + (k_z/2) z² − k_ρz ρ²z² + (k_ρ/4) ρ⁴`` about the trap;
-            None if the trap is a ring around the axis (``rho_eq_m > 0``) or there is none.
+            None if the trap is a ring around the axis (``rho_eq_m > 0``) or there is none. If nothing is trapped
+            the corner frequencies are 0, and ``x_rms`` and ``z_rms`` are ``w0`` and ``zR``.
         """
         if num_grid % 2 == 0:
             num_grid += 1
