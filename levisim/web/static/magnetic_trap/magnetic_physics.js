@@ -204,12 +204,12 @@ const nearest = (axis, x) => axis.reduce((best, value, i) => (Math.abs(value - x
  *
  * 1. A grid of n nodes per axis, one of them at the equilibrium, is flooded from there: the level at which the water
  *    reaches a face, and the highest node on its way, which is near the lowest pass.
- * 2. Steps up along the softest direction and down along the others lead from this node to the saddle point. A trap that
- *    is about to open has its pass closer to the equilibrium than the next node, so that the first crests on the lines
- *    through the equilibrium are starting points as well.
- * 3. The cheapest way out can also end on a face where the energy still rises, often through a valley that is narrower
- *    than the grid. So the energy is minimised on the faces, and the lowest point counts from which a way that only goes
+ * 2. The cheapest way out can end on a face where the energy still rises, often through a valley that is narrower than
+ *    the grid. So the energy is minimised on the faces, and the lowest point counts from which a way that only goes
  *    downhill leads back.
+ * 3. Or it leads over a saddle point. Steps up along the softest direction and down along the others find it from the
+ *    node of the flood. A trap that is about to open has its pass closer to the equilibrium than the next node, so that
+ *    the first crests on the lines through the equilibrium are starting points as well.
  *
  * The lowest of these is the barrier. If there is none, a finer grid is tried, and its level taken at last.
  */
@@ -261,7 +261,7 @@ function escapeBarrier(field, uy, weight, dGap, n = 41, previous = Infinity) {
 
   // Where a way that only goes downhill leads from `start`, at the height E: 'in' to the equilibrium or to nodes that the
   // water reaches below `basin`, 'out' of the cube, or nowhere if it ends in another hollow.
-  const wayDown = (start, E, basin = E) => {
+  const wayDown = (start, E, basin) => {
     let u = start;
     for (let step = 0; step < 1000; step++) {
       u = [Math.abs(u[0]), u[1], Math.abs(u[2])];
@@ -280,44 +280,7 @@ function escapeBarrier(field, uy, weight, dGap, n = 41, previous = Infinity) {
     return 'nowhere';
   };
 
-  // 2. the saddle point to which the steps lead from `start`, its energy, and where the ways down on its two sides lead
-  const saddleFrom = (start) => {
-    let u = start;
-    for (let iteration = 0; iteration < 50; iteration++) {
-      const F = force(u);
-      const { values, vectors } = eigen3(stiffness(u));
-      const stiffest = Math.max(...values.map(Math.abs));
-      const flat = values.map(k => Math.abs(k) < 1e-9 * stiffest);     // no step along a direction without stiffness
-      let d = [0.0, 0.0, 0.0];
-      vectors.forEach((v, k) => { if (!flat[k]) d = shifted(d, v, ((k === 0 ? -1 : 1) * dot(v, F)) / Math.abs(values[k])); });
-      const length = Math.hypot(...d);
-      u = shifted(u, d, Math.min(1.0, (2.0 * spacing) / length));
-      if (length > 1e-11) continue;
-      if (u.some(x => Math.abs(x) > 1.0) || values.filter((k, i) => k < 0 && !flat[i]).length !== 1) return null;
-      const E = energy(u);
-      // a step of the grid can lead across the pass, but not that far below it
-      const basin = E + 0.5 * values[0] * spacing ** 2;
-      const away = 0.1 * Math.min(spacing, distance(u, home));
-      return { u, E, ways: [1, -1].map(side => wayDown(shifted(u, vectors[0], side * away), E, basin)) };
-    }
-    return null;
-  };
-  // the steps start a little beside the node and the crests, where the symmetry of the field could hold them on a ridge
-  const saddles = [];
-  const highest = position(top[exit]);
-  const pass = saddleFrom(shifted(highest, [0.3, 0.2, 0.1], spacing));
-  if (pass && distance(pass.u, highest) <= 3.0 * spacing && pass.ways.filter(way => way === 'in').length === 1) {
-    saddles.push(pass.E);
-  }
-  for (const line of [[1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]) {
-    const toFace = 1.0 - line[1] * uy;
-    const distances = Array.from({ length: 301 }, (_, i) => toFace * 10 ** (i / 75 - 4));
-    const crest = distances.find(s => dot(force(shifted(home, line, s)), line) > 0);        // where the force turns outwards
-    const beside = crest && saddleFrom(shifted(shifted(home, line, crest), [0.03, 0.02, 0.01], crest));
-    if (beside && beside.ways.includes('in') && beside.ways.includes('out')) saddles.push(beside.E);
-  }
-
-  // 3. the lowest point of the faces, below `limit`, that leads home
+  // 2. the lowest point of the faces, below `limit`, that leads home
   const lowestExit = () => {
     const found = [];
     for (const [axis, end] of [[0, half - 1], [1, 0], [1, n - 1], [2, half - 1]]) {
@@ -358,11 +321,51 @@ function escapeBarrier(field, uy, weight, dGap, n = 41, previous = Infinity) {
       }
     }
     found.sort((a, b) => a[0] - b[0]);
-    const best = found.find(([E, u]) => E <= limit && wayDown(u, E) === 'in');
+    // the node at the exit itself, reached over a crest next to it, is not below it
+    const best = found.find(([E, u]) => E <= limit && wayDown(u, E, E * (1.0 - 1e-9)) === 'in');
     return best ? best[0] : Infinity;
   };
+  let barrier = lowestExit();
 
-  const barrier = Math.min(...saddles, lowestExit());
+  // 3. the saddle point to which the steps lead from `start`, its energy, and its unstable direction
+  const saddleFrom = (start) => {
+    let u = start;
+    for (let iteration = 0; iteration < 50; iteration++) {
+      const F = force(u);
+      const { values, vectors } = eigen3(stiffness(u));
+      const stiffest = Math.max(...values.map(Math.abs));
+      const flat = values.map(k => Math.abs(k) < 1e-9 * stiffest);     // no step along a direction without stiffness
+      let d = [0.0, 0.0, 0.0];
+      vectors.forEach((v, k) => { if (!flat[k]) d = shifted(d, v, ((k === 0 ? -1 : 1) * dot(v, F)) / Math.abs(values[k])); });
+      const length = Math.hypot(...d);
+      u = shifted(u, d, Math.min(1.0, (2.0 * spacing) / length));
+      if (length > 1e-11) continue;
+      const isSaddle = u.every(x => Math.abs(x) <= 1.0) && values.filter((k, i) => k < 0 && !flat[i]).length === 1;
+      return isSaddle ? { u, E: energy(u), softest: values[0], direction: vectors[0] } : null;
+    }
+    return null;
+  };
+  // where the ways down on its two sides lead, for a saddle below the barrier found so far
+  const sides = ({ u, E, softest, direction }) => {
+    if (E >= barrier) return [];
+    const basin = E + 0.5 * softest * spacing ** 2;       // a step of the grid can lead across the pass, but not that far below it
+    const away = 0.1 * Math.min(spacing, distance(u, home));
+    return [1, -1].map(side => wayDown(shifted(u, direction, side * away), E, basin));
+  };
+  // the steps start a little beside the node and the crests, where the symmetry of the field could hold them on a ridge
+  const highest = position(top[exit]);
+  const pass = saddleFrom(shifted(highest, [0.3, 0.2, 0.1], spacing));
+  if (pass && distance(pass.u, highest) <= 3.0 * spacing && sides(pass).filter(end => end === 'in').length === 1) {
+    barrier = pass.E;
+  }
+  for (const line of [[1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1]]) {
+    const toFace = 1.0 - line[1] * uy;
+    const distances = Array.from({ length: 301 }, (_, i) => toFace * 10 ** (i / 75 - 4));
+    const crest = distances.find(s => dot(force(shifted(home, line, s)), line) > 0);        // where the force turns outwards
+    const beside = crest && saddleFrom(shifted(shifted(home, line, crest), [0.03, 0.02, 0.01], crest));
+    if (beside && sides(beside).sort().join() === 'in,out') barrier = beside.E;
+  }
+
   if (Number.isFinite(barrier)) return barrier;
   if (n > 160 || Math.abs(level[exit] - previous) <= 0.01 * level[exit]) return level[exit];
   return escapeBarrier(field, uy, weight, dGap, 2 * n - 1, level[exit]);

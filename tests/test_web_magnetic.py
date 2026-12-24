@@ -243,6 +243,19 @@ def test_depth_of_a_trap_that_is_about_to_open(margin):
     assert _run_js_magnetic(p)['telemetry']['trap_depth_K'] == pytest.approx(barrier, rel=1e-6, abs=0)
 
 
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+def test_pole_piece_behind_a_crest_is_not_the_way_out():
+    """The crest 0.7 % of the gap above the pole piece sets the depth, although the energy at the pole piece itself is lower"""
+    p = {'material': 'graphite', 'field_model': 'multipole', 'b_grad_T_m': 3858.67, 'gap_mm': 0.0583892, 'a3_over_a2': -0.385953, 'a4_over_a2': 0.0876627,
+         'gravity_g': 1.051432, 'radius_um': 1.418195, 'num_points': 64}
+    equilibrium, saddle = _balance_points(p)
+    assert saddle == pytest.approx(-0.99291, rel=1e-5, abs=0)
+    U_eq = _pole_piece_energy(p, 0, equilibrium, 0)
+    barrier = _pole_piece_energy(p, 0, saddle, 0) - U_eq
+    assert _pole_piece_energy(p, 0, -1, 0) - U_eq < 0.9995 * barrier
+    assert _run_js_magnetic(p)['telemetry']['trap_depth_K'] == pytest.approx(barrier, rel=1e-8, abs=0)
+
+
 @pytest.mark.parametrize('gradient_T_m', [30.0, 300.0, 3000.0])
 def test_pole_piece_trap_too_weak_to_levitate_is_described_at_the_pole_piece(gradient_T_m):
     """Below the gradient that holds the weight in the gap, the particle rests on the lower pole piece"""
