@@ -791,7 +791,7 @@ class SpectralDensityEstimate:
             - Γfit, the damping rate [rad/s]. A segment of finite length broadens the line, to
               Γ + (w_first² + w_last²)/T_segment for a window w of unit mean square, i.e. Γ + 2/T_segment
               for the rectangular window; this broadening is subtracted. What is left for a line of 3 bins
-              is below 1 % (rectangular), 1.3 % (Hann) and 2.5 % (Blackman-Harris)
+              is at most 1 % (rectangular), 1.5 % (Hann) and 3 % (Blackman-Harris)
             - Ωfit, the resonant frequency [rad/s]
             - floor_fit, the floor under the line; it includes what the window leaks of the line [m²/Hz]
 
