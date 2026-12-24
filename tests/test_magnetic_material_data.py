@@ -64,11 +64,15 @@ def test_eddy_damping_uses_the_library_bismuth_conductivity():
     np.testing.assert_allclose(Γ, 8.7e5 * sphere.r**2 * (J.T @ J) / (10 * BISMUTH.ρ), rtol=1e-12)
 
 
-def test_eddy_damping_refuses_an_anisotropic_conductivity_unless_given_one():
+def test_eddy_damping_of_graphite_lies_between_those_of_its_two_conductivities():
     source = _gradient_field()
     sphere = Sphere(r=10e-6, material=PYROLYTIC_GRAPHITE)
-    with pytest.raises(ValueError, match='anisotropic conductivity'):
-        EddyCurrentDamping(source).damping_tensor(sphere)
+    Γ = EddyCurrentDamping(source).damping_rates(sphere)
     Γ_high = EddyCurrentDamping(source, conductivity=2e5).damping_rates(sphere)
     Γ_low = EddyCurrentDamping(source, conductivity=200.0).damping_rates(sphere)
-    assert np.all(Γ_high / Γ_low == pytest.approx(1000.0))
+    np.testing.assert_allclose(Γ_high, 1000 * Γ_low, rtol=1e-12)
+    assert np.all(Γ_low < Γ) and np.all(Γ < Γ_high)
+    # a number given to the element replaces the tensor of the material, a tensor stands for itself
+    np.testing.assert_allclose(EddyCurrentDamping(source, conductivity=PYROLYTIC_GRAPHITE.conductivity).damping_rates(sphere), Γ, rtol=1e-15)
+    with pytest.raises(ValueError, match='symmetric and positive'):
+        EddyCurrentDamping(source, conductivity=np.diag([1e5, 1e5, -1.0]))

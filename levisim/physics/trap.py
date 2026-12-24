@@ -17,7 +17,6 @@ References:
 import warnings
 
 import numpy as np
-from scipy.optimize import fsolve
 
 from levisim.core.constants import kB, ħ, ε0, π
 from levisim.core.warnings import LevisimWarning
@@ -34,6 +33,7 @@ from levisim.core.utils import state_token
 from levisim.physics.bead import Bead
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
+from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap, find_static_equilibrium
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Particle, Sphere
@@ -117,6 +117,23 @@ def _is_spherical(particle):
     return bool(getattr(particle, 'is_sphere', False))
 
 
+def _check_one_magnetic_source(elements):
+    """
+    Raises ValueError if the magnetic field is split over several elements: the force of a `MagneticTrap`
+    and the friction of an `EddyCurrentDamping` are quadratic in the total field, so the sum over two of
+    them has no cross terms between their fields
+    """
+    for element_type in (MagneticTrap, EddyCurrentDamping):
+        count = sum(isinstance(element, element_type) for element in elements)
+        if count > 1:
+            name = element_type.__name__
+            raise ValueError(
+                f'this Trap holds {count} {name} elements: their effect is quadratic in the total magnetic field, so the'
+                f' cross terms of the {count} fields would be missing. Add the sources instead, in one element:'
+                f' {name}(source_a + source_b)'
+            )
+
+
 class Trap:
     """
     Combined physics of a levitated particle in a trap made of force elements, i.e. of
@@ -145,7 +162,9 @@ class Trap:
     kz and the frequencies Ωj = √(kj/m), and its off-diagonal part the `intra_trap_couplings`.
     Optical-only quantities (tweezer, α_eff, U_depth, photon_recoil_heating_rates, σ_scattering,
     z_eq, Utw, Ftw, ...) use the first optical element and raise a `MissingOpticalFieldError` (a
-    ValueError) for a trap without one.
+    ValueError) for a trap without one. The force of a magnetic field is quadratic in the total field:
+    several magnets or coils go into one `MagneticTrap` (and one `EddyCurrentDamping`) as a sum of
+    sources, and a second such element raises a ValueError.
 
     `position` [m] places the trap (its origin, the tweezer focus) in the laboratory frame, default
     (0, 0, 0); only interactions between particles (`levisim.physics.interactions`) use it.
@@ -155,7 +174,8 @@ class Trap:
     - Stochastic, directed force noise in the x-y plane, fdir = β·fth at angle ψ (default β = √2 for the
     tweezer shorthand, the historical value; β = 0 for a trap built with fields=[...])
     - The finite-size alignment torque of an extended particle (`finite_size_torque`, default on for
-    a non-spherical particle in an optical gradient trap, off for a sphere or non-optical traps)
+    a non-spherical particle in an optical gradient trap or a magnetic one (isotropic susceptibility),
+    off for a sphere and in other traps)
     - Kicks at specified times (step-like impulses) in the x-y plane (to be used in Simulation, or deduced from Experiment)
     - Photon recoil (turned on or off)
     - Overriding the Tweezer potential's natural frequencies
@@ -238,7 +258,7 @@ class Trap:
             if linearisation_point != 'equilibrium':
                 raise ValueError(f"linearisation_point must be a position or 'equilibrium', not {linearisation_point!r}")
             # equilibrium_guess: where find_equilibrium starts (default the origin)
-            linearisation_point = self.find_equilibrium(r_guess=kwargs.get('equilibrium_guess'))
+            linearisation_point = self._equilibrium(kwargs.get('equilibrium_guess'))
         self.linearisation_point = (
             np.zeros(3) if linearisation_point is None else as_position(linearisation_point)
         )
@@ -272,13 +292,21 @@ class Trap:
         # Override resonant frequencies (that ignore Tweezer properties)
         # useful to get SpectralDensityTheory curves to match Experiment or Simulation data
         self.override_Ω_dict = kwargs.get('override_Ω_dict', None)
-        # Finite-size alignment torque of an extended particle in an optical gradient trap
+        # Finite-size alignment torque of an extended particle in an intensity or B² gradient
         # (levisim.physics.rotation.finite_size_potential): on by default for a non-spherical
-        # particle when optical gradient elements (Tweezer, DarkFocusTweezer) are present, off
-        # for spheres and non-optical traps (PaulTrap, MagneticTrap, ...); finite_size_torque=False
+        # particle when optical gradient elements (Tweezer, DarkFocusTweezer) or a MagneticTrap are
+        # present, off for spheres and other traps (PaulTrap, ...); finite_size_torque=False
         # keeps the point-dipole torques alone
-        finite_size_default = (not _is_spherical(self.bead)) and bool(self._optical_gradient_elements)
+        gradient_elements = self._optical_gradient_elements + self._magnetic_gradient_elements
+        finite_size_default = (not _is_spherical(self.bead)) and bool(gradient_elements)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', finite_size_default))
+        if self.finite_size_torque and not gradient_elements:
+            warnings.warn(
+                'Trap(finite_size_torque=True) has no effect: only tweezers, and magnetic traps of a particle with an'
+                ' isotropic susceptibility, have a finite-size torque in levisim, and this trap holds'
+                f' {", ".join(element.label for element in self.fields) or "no element"}',
+                LevisimWarning, stacklevel=2,
+            )
 
         # ------------------------------------------------------------------------------------------
         # Cavity drive: the light this bead coherently scatters into a cavity (used by MultiTrap)
@@ -376,6 +404,7 @@ class Trap:
         cached = self.__dict__.get('_element_plan_cache')
         if cached is not None and cached[0] is fields and cached[1] == fields.version:
             return cached[2]
+        _check_one_magnetic_source(fields)
         groups = {}
         for element in self.fields:
             groups.setdefault(element.simulation_group, []).append(element)
@@ -986,7 +1015,8 @@ class Trap:
         K_ij = -∂F_i/∂r_j evaluated at the linearisation_point
         [N/m]
         """
-        return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in self.fields]
+        elements = self._element_plan['elements']
+        return [(element, element.stiffness(self.linearisation_point, self.bead)) for element in elements]
 
     def _stiffness_cache_key(self):
         """
@@ -1137,7 +1167,7 @@ class Trap:
         [N·m]
         """
         total = np.zeros(3)
-        for element in self.fields:
+        for element in self._element_plan['elements']:
             total = total + np.asarray(element.torque(self.linearisation_point, 0.0, self.bead), dtype=float)
         if self.finite_size_torque:
             from levisim.physics.rotation import finite_size_torque
@@ -1154,25 +1184,38 @@ class Trap:
         ]
 
     @property
+    def _magnetic_gradient_elements(self):
+        """
+        The `MagneticTrap` if the particle's susceptibility χ is isotropic: the energy density
+        -(χ/2μ0)·B² of an extended body then follows B² as that in a tweezer follows the intensity. (With an
+        anisotropic χ the density also changes as the body turns: only the torque m_B × B at its centre
+        is included there.)
+        """
+        return [] if self.bead.material.is_magnetically_anisotropic else self.fields_of_type(MagneticTrap)
+
+    def _summed_stiffness(self, elements):
+        """Summed stiffness tensors of `elements` at the `linearisation_point` [N/m]"""
+        return sum(
+            (np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float) for element in elements),
+            np.zeros((3, 3)),
+        )
+
+    @property
     def finite_size_tensors(self):
         """
-        The pair of tensors that the finite-size torque uses: the optical gradient stiffness tensor
-        (m·Ωj² from `override_Ω_dict` when it gives x, y and z and an optical gradient element is
-        present, else the summed stiffness of optical gradient elements `Tweezer` and
-        `DarkFocusTweezer` at `linearisation_point`) and the particle's lab-frame mass-weighted
-        second moment ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`)
+        The pair of tensors that the finite-size torque uses: the summed stiffness of the gradient
+        elements at `linearisation_point`, i.e. of `Tweezer`, `DarkFocusTweezer` and, for a particle with an
+        isotropic susceptibility χ (to first order in χ), `MagneticTrap` (or m·Ωj² from `override_Ω_dict`
+        when it gives x, y and z), and the particle's lab-frame mass-weighted second moment
+        ⟨r rᵀ⟩ = S/m (`levisim.physics.rotation.second_moment_tensor`)
         [N/m], [m²]
         """
         from levisim.physics.rotation import second_moment_tensor
-        optical_elements = self._optical_gradient_elements
-        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz') and optical_elements:
+        elements = self._optical_gradient_elements + self._magnetic_gradient_elements
+        if self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz') and elements:
             k = self.bead.m * np.diag([float(self.override_Ω_dict[axis])**2 for axis in 'xyz'])
         else:
-            k = sum(
-                (np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float)
-                 for element in optical_elements),
-                np.zeros((3, 3)),
-            )
+            k = self._summed_stiffness(elements)
         S_body = second_moment_tensor(self.bead.inertia_tensor) / self.bead.m
         return k, np.asarray(self.bead.lab_tensor(S_body), dtype=float)
 
@@ -1184,7 +1227,7 @@ class Trap:
         [N·m/rad]
         """
         total = np.zeros((3, 3))
-        for element in self.fields:
+        for element in self._element_plan['elements']:
             total = total + element.torque_stiffness(self.bead, None, self.linearisation_point)
         if self.finite_size_torque:
             from levisim.physics.rotation import finite_size_torque_stiffness
@@ -2042,56 +2085,152 @@ class Trap:
                 kick.Fy = F_kick_y
         return F_kick_x, F_kick_y
 
+    @property
+    def _static_elements(self):
+        """The field, recoil and gravity elements of `fields`, whose forces add up to `static_force`"""
+        return [
+            element for element in self._element_plan['elements']
+            if element.simulation_group in ('field', 'recoil', 'gravity')
+        ]
+
+    def _static_forces(self, r, t=0.0):
+        """
+        List of the forces of the `_static_elements` at r and time t; an rf element (a `PaulTrap`) enters
+        through its time-averaged force, which depends on the stiffness of the elements beside it
+        [N]
+        """
+        x, y, z = as_position(r)
+        return [
+            element.static_force((x, y, z), self.bead, self._stiffness_beside(element, r))
+            if element.is_time_dependent else self.element_force(element, x, y, z, t)
+            for element in self._static_elements
+        ]
+
+    def _stiffness_beside(self, element, r):
+        """
+        Summed stiffness tensor at r of the static elements other than `element`
+        [N/m]
+        """
+        others = (other for other in self._static_elements if other is not element)
+        return sum((other.stiffness(r, self.bead) for other in others), np.zeros((3, 3)))
+
     def static_force(self, r, t=0.0):
         """
         Total position-dependent force of the elements at r and time t: the field, recoil and
         gravity elements (not the feedback damping or the kicks); a time-dependent element (a
-        `PaulTrap`) contributes its time-averaged `secular_force` instead of its force at t
+        `PaulTrap`) contributes its time-averaged `static_force`, given the stiffness of the other
+        elements at r, instead of its force at t
         [N]
         """
-        x, y, z = as_position(r)
-        F = np.zeros(3)
-        for element in self.fields:
-            if element.simulation_group in ('field', 'recoil', 'gravity'):
-                if element.is_time_dependent:
-                    # an rf element (PaulTrap) enters through its time-averaged (secular) force
-                    F = F + element.secular_force((x, y, z), self.bead)
-                else:
-                    F = F + self.element_force(element, x, y, z, t)
-        return F
+        return sum(self._static_forces(r, t), np.zeros(3))
+
+    def _static_stiffness(self, r):
+        """
+        Stiffness tensor K_ij = -∂F_i/∂r_j of `static_force` at r (`stiffness_tensor` is the one at the
+        linearisation point)
+        [N/m]
+        """
+        return sum((
+            element.static_stiffness(r, self.bead, self._stiffness_beside(element, r))
+            if element.is_time_dependent else element.stiffness(r, self.bead)
+            for element in self._static_elements
+        ), np.zeros((3, 3)))
 
     def find_equilibrium(self, r_guess=None, t=0.0):
         """
-        Equilibrium position of the particle, the root of `static_force` near r_guess (default the
-        origin), e.g. the gravitational sag -g/Ωj² of a Gravity element, or z_eq_exact with recoil
+        Equilibrium position of the particle, where `static_force` vanishes: the balance that a particle
+        released at r_guess (default the origin) settles to, e.g. the gravitational sag -g/Ωj² of a
+        Gravity element, or z_eq_exact with recoil
         [m]
+
+        Newton's method on the elements' stiffness tensors, with steps that follow the force and stay
+        inside the trap. Raises RuntimeError if nothing balances the forces (the particle falls out of
+        the trap), and warns if they balance at a point that does not hold the particle (a negative
+        stiffness, e.g. at a saddle point).
         """
+        return self._equilibrium(r_guess, t)
+
+    def _equilibrium(self, r_guess, t=0.0):
+        """`find_equilibrium`; called from there and from the constructor, so that its warning points at the user's line"""
         r_guess = np.zeros(3) if r_guess is None else as_position(r_guess)
-        from levisim.physics.fields.magnetic import (
-            MagneticTrap,
-            find_static_equilibrium,
-        )
         magnetic = self.fields_of_type(MagneticTrap)
         if magnetic:
             # a magnetic trap: Newton's method on the analytic stiffness, after a scan of the vertical
             # line through r_guess for the stable force balance with gravity (the origin is usually
             # not near the levitation point, and the stiffness there need not be restoring)
-            return find_static_equilibrium(self, r_guess, magnetic[0].source.length_scale)
-        scale = 1e-9  # solve in nm
-        # residuals in units of the force of a 1 nm displacement (stiffness at the origin)
-        K0 = sum((element.stiffness(None, self.bead) for element in self.fields), np.zeros((3, 3)))
-        force_scale = max(float(np.max(np.abs(np.diag(K0)))) * scale, 1e-30)
+            r = find_static_equilibrium(self, r_guess, magnetic[0].source.length_scale)
+        else:
+            r = self._settle(r_guess, t)
+        K = self._static_stiffness(r)
+        k, axes = np.linalg.eigh(0.5 * (K + K.T))
+        if self._static_elements and (k[0] < -1e-9 * np.max(np.abs(k)) or not np.any(k)):
+            warnings.warn(
+                f'{type(self).__name__}: the forces balance at r = {np.array2string(r / μm, precision=6)} μm, but do not'
+                f' hold the particle there: the stiffness along {np.array2string(axes[:, 0], precision=3)} is'
+                f' {k[0]:.3g} N/m. Start from another r_guess (equilibrium_guess in Trap), or change the trap',
+                LevisimWarning, stacklevel=3,
+            )
+        return r
 
-        def residual(u):
-            return self.static_force(u * scale, t) / force_scale
+    def _settle(self, r, t):
+        """
+        The root of `static_force` reached from r by Newton steps r ← r + K⁻¹F. A step is at most `reach`
+        long, which starts below the size of any optical structure and doubles as long as the force
+        points the same way; it is halved when a step would leave the region where the forces are
+        defined (the space above a superconducting surface) or pass the balance by far
+        [m]
+        """
+        start, reach = r, 1e-7
+        try:
+            forces = self._static_forces(r, t)
+        except ValueError as error:
+            raise ValueError(f'find_equilibrium cannot start at r_guess = {r.tolist()} m: {error}') from error
+        for _ in range(200):
+            F = sum(forces, np.zeros(3))
+            net = np.linalg.norm(F)
+            if net == 0:
+                if r is start or np.any(self._static_stiffness(r)):
+                    return r
+                break                            # so far away that no element acts any more
+            round_off = 1e-10 * sum(np.linalg.norm(force) for force in forces)
+            step = self._newton_step(r, F, net / reach, round_off)
+            length = np.linalg.norm(step)
+            if net <= round_off or length <= min(1e-12 * max(np.linalg.norm(r), 1e-9), 0.5 * reach):
+                return r + step
+            try:
+                forces_there = self._static_forces(r + step, t)
+            except ValueError:
+                reach = 0.5 * length
+                continue
+            work, work_there = F @ step, sum(forces_there, np.zeros(3)) @ step
+            if work_there < -0.5 * work:
+                reach = 0.5 * length
+                continue
+            if work_there > 0 and length > 0.5 * reach:
+                reach = 2 * reach
+            r, forces = r + step, forces_there
+        raise RuntimeError(
+            f'find_equilibrium did not converge from {start.tolist()} m: nothing balances the forces on the particle,'
+            f' which leaves the trap (net force {net:.3g} N at the last point, {r.tolist()} m)'
+        )
 
-        solution, _, status, message = fsolve(residual, r_guess / scale, full_output=True, xtol=1e-13)
-        if status != 1:
-            raise RuntimeError(f'find_equilibrium did not converge: {message}')
-        return solution * scale
+    def _newton_step(self, r, F, softest, round_off):
+        """
+        Newton's step K⁻¹F from r towards the balance of the forces F. Along the axes where the stiffness is
+        below `softest` [N/m], or negative (beyond an inflection of the potential), the step follows the
+        force, F/softest; there is none along an axis with neither stiffness nor force
+        [m]
+        """
+        K = self._static_stiffness(r)
+        k, axes = np.linalg.eigh(0.5 * (K + K.T))
+        if k[0] > softest:
+            return np.linalg.solve(K, F)
+        f = axes.T @ F
+        f[(k < softest) & (np.abs(f) <= round_off)] = 0.0
+        return axes @ (f / np.maximum(k, softest))
 
     def magnetic_trap_report(self, element=None, r_guess=None, scan_range=None, trap_depth_method='saddle',
-                             saddle_grid_points=41):
+                             saddle_grid_points=41, bounds=None):
         """
         Levitation condition and margin, equilibrium (with gravity and every other static element),
         stiffness tensor, axis and normal-mode frequencies, couplings, trap depth (by default from a
@@ -2102,14 +2241,15 @@ class Trap:
         """
         from levisim.physics.fields.magnetic import magnetic_trap_report
         return magnetic_trap_report(self, element=element, r_guess=r_guess, scan_range=scan_range,
-                                    trap_depth_method=trap_depth_method, saddle_grid_points=saddle_grid_points)
+                                    trap_depth_method=trap_depth_method, saddle_grid_points=saddle_grid_points,
+                                    bounds=bounds)
 
     def magnetic_trap_report_str(self, element=None, r_guess=None, scan_range=None, trap_depth_method='saddle',
-                                 saddle_grid_points=41):
+                                 saddle_grid_points=41, bounds=None):
         """The `magnetic_trap_report` as a printable summary"""
         from levisim.physics.fields.magnetic import magnetic_trap_report_str
         return magnetic_trap_report_str(self.magnetic_trap_report(element, r_guess, scan_range, trap_depth_method,
-                                                                  saddle_grid_points))
+                                                                  saddle_grid_points, bounds))
 
 
     def paul_trap_report(self, element=None):

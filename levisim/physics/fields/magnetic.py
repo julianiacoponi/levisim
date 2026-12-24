@@ -21,9 +21,11 @@ graphite) has a body-frame tensor χ, turned into the lab frame by the particle'
 With a `Gravity` element a diamagnet (χ < 0) levitates where the magnetic force balances its weight,
 which needs (for isotropic χ and the field along the vertical ŷ) ::
 
-    B ∂B/∂y = μ0 ρ g / |χ_eff|      (the levitation condition, e.g. 2400 T²/m for silica)
+    |B ∂B/∂y| = μ0 ρ g / |χ_eff|    (the levitation condition, e.g. 2400 T²/m for silica)
 
-independent of the particle's size, as are the trap frequencies Ω_j² = (-χ/2μ0ρ) ∂²B²/∂r_j² (B² = B·B).
+with B falling upwards, B ∂B/∂y < 0: a diamagnet is pushed towards the weaker field (a paramagnet, χ > 0,
+towards the stronger one, so it needs B ∂B/∂y > 0). The condition is independent of the particle's size, as
+are the trap frequencies Ω_j² = (-χ/2μ0ρ) ∂²B²/∂r_j² (B² = B·B).
 `Trap.magnetic_trap_report` solves for the equilibrium and reports the stiffness, frequencies, the
 levitation margin and the trap depth; see the guide page "Magnetic levitation".
 
@@ -36,11 +38,15 @@ and hessB), so the force and the stiffness tensor are analytic in the field deri
 with J_ij = ∂B_i/∂r_j and H_ijk = ∂²B_i/∂r_j∂r_k.
 """
 
+import warnings
+
 import numpy as np
 
 from levisim.core.constants import kB, μ0
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.magnetic_sources import MagneticFieldSource
+from levisim.physics.material import _as_conductivity
 
 __all__ = [
     'EddyCurrentDamping',
@@ -261,9 +267,10 @@ class MagneticTrap(ForceElement):
 
     def required_B_gradB(self, particle, g=None, field_direction=None):
         """
-        The field-gradient product B ∂B/∂h along the upward vertical that holds the particle against
-        gravity, μ0 ρ g / (-χ) (χ < 0 the effective susceptibility along the field direction; for an
-        isotropic particle field_direction is not needed)
+        Magnitude of the field-gradient product B ∂B/∂h along the upward vertical that holds the particle
+        against gravity, μ0 ρ g / ``|χ|``, with χ the effective susceptibility along the field direction (for
+        an isotropic particle field_direction is not needed). The field has to fall upwards for a
+        diamagnet (B ∂B/∂h < 0) and to rise for a paramagnet
         [T²/m]
         """
         from levisim.core.constants import g as g_earth
@@ -302,16 +309,32 @@ class EddyCurrentDamping(ForceElement):
     The Lorentz force ∫ j × (B0 + J r) dV of these currents is -(2π/15) σ R⁵ (Jᵀ Ḃ - Ḃ tr J), the same
     γ since tr J = ∇·B = 0. tests/test_eddy_current_numerical.py checks γ independently: it solves for
     the induced currents in another gauge by minimising the dissipation over polynomial potentials and
-    integrates the Lorentz force (agreement to 1e-9). The conductivity must be isotropic; for a
-    conductivity tensor the smallest and largest principal values bound γ from below and above.
+    integrates the Lorentz force (agreement to 1e-9).
+
+    An anisotropic conductor (a tensor σ, e.g. `PYROLYTIC_GRAPHITE`) builds up surface charges, which
+    keep the currents j = c × r tangential. The currents of a field change along a principal axis of σ
+    flow in the plane of the other two, whose resistivities are in series: 2σ_bσ_c/(σ_b + σ_c) takes
+    the place of σ for this component of Ḃ. In a sphere of graphite only a field change along the c
+    axis drives the currents of the well conducting sheets; for the others the layers block them.
+
     The fluctuating force of the same dissipation at the conductor's temperature T,
     〈F_i F_j〉 = 2 kB T γ_ij δ(t - t'), is added in the time-domain simulation (noise_in_simulation).
 
-    `Trap` uses the diagonal of Γ (`damping_rates`); the off-diagonal part is in `damping_tensor`.
+    The same currents brake the rotation. Turning with the angular velocity ω in a field B, the sphere sees
+    Ḃ = J v - ω × B, so that its current moment -c Ḃ, c = (2π/15) σ R⁵ (a tensor for an anisotropic conductor,
+    `moment_tensor`), gives the force and the torque ::
+
+        F = -Jᵀ c Ḃ,    τ = B × c Ḃ,
+
+    in a uniform field the spin-down rate c B²/I = σB²/(4ρ) of the rotation across B, for every radius (none
+    about B). `RigidBodySimulation` uses this 6×6 friction (`rigid_body_friction_tensor`) with the noise of the
+    fluctuating moment, at the orientation that the particle has at each step. A translation alone sees only its part JᵀJ: `Trap` and `FreeSpaceSimulation` use
+    the diagonal of Γ (`damping_rates`); the off-diagonal part is in `damping_tensor`.
 
     - source: the `MagneticFieldSource` (normally the MagneticTrap's)
-    - position: where J is evaluated, normally the equilibrium (default the origin) [m]
-    - conductivity: σ [S/m]; default the particle material's `conductivity`
+    - position: where B and J are evaluated, normally the equilibrium (default the origin) [m]
+    - conductivity: σ [S/m], a number or a symmetric 3×3 body-frame tensor; default the particle
+      material's `conductivity`
     - temperature: T of the conductor [K] (default 300 K)
     """
 
@@ -324,40 +347,71 @@ class EddyCurrentDamping(ForceElement):
             raise TypeError(f'source must be a MagneticFieldSource, not {type(source).__name__}')
         self.source = source
         self.position = as_position(position)
-        self.conductivity = None if conductivity is None else float(conductivity)
+        self.conductivity = None if conductivity is None else _as_conductivity(conductivity)
         self.temperature = float(temperature)
 
-    def _σ(self, particle):
+    def _circular_conductivity(self, particle):
+        """
+        The body-frame tensor whose component along a principal axis a of σ is the conductivity 2σ_bσ_c/(σ_b + σ_c)
+        of the currents around a, in the plane of the axes b and c (σ itself for an isotropic conductor)
+        [S/m]
+        """
         σ = self.conductivity if self.conductivity is not None else getattr(particle.material, 'conductivity', None)
-        if σ is not None and np.ndim(σ) == 2:
-            σ = np.asarray(σ, dtype=float)
-            if not np.allclose(σ, σ[0, 0] * np.eye(3)):
-                raise ValueError(
-                    'EddyCurrentDamping holds for an isotropic conductivity (E = -½ Ḃ × r needs no surface '
-                    'charge only then); the particle material has an anisotropic conductivity tensor, pass '
-                    'conductivity=... [S/m] explicitly (e.g. the in-plane value as an upper bound)'
-                )
-            σ = float(σ[0, 0])
-        if σ is None or not σ > 0:
+        if σ is None or not np.any(σ):
             raise ValueError(
                 'EddyCurrentDamping needs a conductivity: the particle material has none, pass conductivity=... [S/m]'
             )
-        return σ
+        if np.ndim(σ) == 0:
+            return σ * np.eye(3)
+        principal, axes = np.linalg.eigh(σ)
+        b, c = np.roll(principal, -1), np.roll(principal, -2)
+        around = np.divide(2 * b * c, b + c, out=np.zeros(3), where=b + c > 0)
+        return (axes * around) @ axes.T
 
-    def friction_tensor(self, particle):
+    def moment_tensor(self, particle, orientation=None):
         """
-        γ = (2π/15) σ R⁵ JᵀJ, so that F = -γ v
-        [kg/s]
+        The lab-frame tensor c of the sphere: a field that changes at the rate Ḃ in its frame induces the
+        moment -c Ḃ and dissipates the power Ḃ·c Ḃ. c = (2π/15) σ R⁵ for an isotropic conductor; for an
+        anisotropic one 2σ_bσ_c/(σ_b + σ_c) stands for σ along its principal axis a, and c turns with the
+        orientation (a quaternion, default the particle's own)
+        [A·m²·s/T]
         """
         from levisim.physics.particle import Sphere
         if not isinstance(particle, Sphere):
             raise NotImplementedError('EddyCurrentDamping is written for a sphere only')
+        return (2 * np.pi / 15) * particle.r**5 * particle.lab_tensor(self._circular_conductivity(particle), orientation)
+
+    def friction_tensor(self, particle):
+        """
+        γ = Jᵀ c J with c = (2π/15) σ R⁵ (`moment_tensor`), so that F = -γ v
+        [kg/s]
+        """
         J = self.source.gradB(self.position)
-        return (2 * np.pi / 15) * self._σ(particle) * particle.r**5 * (J.T @ J)
+        return J.T @ self.moment_tensor(particle) @ J
+
+    def field_change_matrix(self):
+        """
+        The 3×6 matrix M of the field change Ḃ = J v - ω × B = M·(v, ω) that a body with velocity v and angular
+        velocity ω sees at `position` (lab frame); Mᵀ turns a moment m into its force ∇(m·B) and torque m × B
+        [T/m] (columns 1-3), [T] (columns 4-6)
+        """
+        Bx, By, Bz = self.source.B(self.position)
+        return np.hstack([self.source.gradB(self.position), [[0, -Bz, By], [Bz, 0, -Bx], [-By, Bx, 0]]])
+
+    def rigid_body_friction_tensor(self, particle, orientation=None):
+        """
+        6×6 friction matrix Mᵀ c M of the translation and the rotation (M: `field_change_matrix`, c:
+        `moment_tensor`), so that (F, τ) = -γ·(v, ω) in the lab frame. Its blocks are the
+        `friction_tensor` Jᵀ c J [kg/s], the rotational friction, c (B²𝟙 - BBᵀ) for an isotropic
+        conductor [N·m·s], and the coupling of the two [N·s] (the off-diagonal blocks, zero without a
+        field gradient or at a field zero)
+        """
+        M = self.field_change_matrix()
+        return M.T @ self.moment_tensor(particle, orientation) @ M
 
     def damping_tensor(self, particle):
         """
-        Γ = γ/m = σ R² JᵀJ / (10 ρ), F = -Γ·p
+        Γ = γ/m = Jᵀ σ J R² / (10 ρ) (σ as in `moment_tensor`), F = -Γ·p
         [2π·Hz]
         """
         return self.friction_tensor(particle) / particle.m
@@ -405,8 +459,8 @@ def _static_elements(trap):
 
 
 def _total_stiffness(trap, r):
-    """Sum of the stiffness tensors of the trap's static (field, recoil, gravity) elements at r [N/m]"""
-    return sum((element.stiffness(r, trap.bead) for element in _static_elements(trap)), np.zeros((3, 3)))
+    """The stiffness tensor -∂F/∂r of the trap's `static_force` at r [N/m]"""
+    return trap._static_stiffness(r)
 
 
 def _gravity_vector(trap):
@@ -465,9 +519,18 @@ def find_static_equilibrium(trap, r_guess, scan_range, max_iterations=60, tolera
     )
 
 
-def _ray_depth(trap, r_eq, direction, scan_range, n=400):
+def _ray_length(r_eq, direction, scan_range, bounds):
+    """The length of a ray from r_eq: scan_range, or up to where it leaves the box `bounds` [m]"""
+    if bounds is None:
+        return scan_range
+    lower, upper = _search_volume(r_eq, scan_range, bounds)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        return float(np.nanmin(np.where(direction > 0, upper - r_eq, lower - r_eq) / np.where(direction == 0, np.nan, direction)))
+
+
+def _ray_depth(trap, r_eq, direction, length, n=400):
     """Work W(s) = -∫₀ˢ F·d̂ ds' along a ray from r_eq; returns (max W, whether the maximum is at the end)"""
-    s = np.linspace(0.0, scan_range, n)
+    s = np.linspace(0.0, length, n)
     F_along = np.array([trap.static_force(r_eq + si * direction) @ direction for si in s])
     W = -np.concatenate([[0.0], np.cumsum(0.5 * (F_along[1:] + F_along[:-1]) * np.diff(s))])
     i = int(np.argmax(W))
@@ -504,6 +567,21 @@ def static_energy(trap, points):
     return float(U[0]) if single else U
 
 
+def _search_volume(r_eq, scan_range, bounds):
+    """
+    The lower and the upper corner of the search volume: bounds, or the cube of half-width scan_range
+    around r_eq
+    [m]
+    """
+    if bounds is None:
+        return r_eq - float(scan_range), r_eq + float(scan_range)
+    lower, upper = (as_position(corner) for corner in bounds)
+    if not np.all((lower < r_eq) & (r_eq < upper)):
+        raise ValueError(f'bounds from {lower.tolist()} to {upper.tolist()} m do not enclose the equilibrium '
+                         f'at {r_eq.tolist()} m')
+    return lower, upper
+
+
 def _component_reaches_boundary(below, centre_index):
     """Whether the connected (6-neighbour) component of `below` holding centre_index touches the box faces"""
     from scipy import ndimage
@@ -515,56 +593,33 @@ def _component_reaches_boundary(below, centre_index):
     return any(np.any(face == label) for face in faces)
 
 
-def find_escape_saddle(trap, r_eq, scan_range, grid_points=41, refine=True, max_iterations=50):
+def _escape_grid(trap, r_eq, lower, upper, n):
     """
-    The lowest energy barrier for escape from the equilibrium r_eq out of the cube of half-width
-    scan_range around it, and the saddle point that sets it, as a dict
-
-    The static energy U (`static_energy`) is evaluated on a grid of grid_points³ nodes (odd, so that
-    r_eq is a node). The barrier on the grid is the minimax energy of all 6-neighbour grid paths from
-    r_eq to a face of the cube: the lowest level U* for which the connected region {U ≤ U*} holding
-    r_eq reaches a face (a bisection over the sorted node energies, with `scipy.ndimage.label`). The
-    node at that level is the grid saddle. With refine=True it is refined by Newton's method on the
-    analytic stiffness, r ← r + K⁻¹F (as `find_static_equilibrium`, steps limited to two grid
-    spacings), and accepted if it converges within three grid spacings of the node to a point with
-    exactly one negative stiffness eigenvalue (an index-1 saddle); the barrier is then U(saddle) -
-    U(r_eq), exact to the convergence of Newton's method.
-
-    If the minimax path reaches its highest energy on a face, the energy is still rising there and the
-    true barrier lies outside the cube: the result is a lower bound ('is_lower_bound' True, no saddle).
-    Any path out of the trap, the rays of `magnetic_trap_report` included, crosses an energy at least
-    as high as the minimax, so the saddle barrier is never above the ray estimate (to the resolution
-    of the grid and of the ray integration).
-
-    Keys:
-
-    - 'barrier' [J]: U(saddle) - U(r_eq) (or the grid value if not refined, or the lower bound)
-    - 'saddle' [m]: the saddle point (None for a lower bound)
-    - 'grid_barrier' [J] and 'grid_saddle' [m]: the grid values before refinement
-    - 'is_lower_bound' [bool], 'refined' [bool]
-    - 'saddle_stiffness_eigenvalues' [N/m]: eigenvalues of the symmetrised stiffness at the saddle
-      (None for a lower bound)
-    - 'direction' [·]: unit vector from r_eq to the saddle (or to the grid node that bounds it)
+    The axes of a grid of n nodes per axis between the corners that has a node at r_eq, the index of
+    this node, and the static energy at all nodes above that at r_eq [J]
     """
-    grid_points = int(grid_points)
-    if grid_points < 5 or grid_points % 2 == 0:
-        raise ValueError(f'grid_points must be an odd number ≥ 5, not {grid_points}')
-    r_eq = as_position(r_eq)
-    scan_range = float(scan_range)
-    axis = np.linspace(-scan_range, scan_range, grid_points)
-    spacing = axis[1] - axis[0]
-    X, Y, Z = np.meshgrid(axis, axis, axis, indexing='ij')
-    nodes = r_eq + np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
-    U = static_energy(trap, nodes).reshape(X.shape)
-    centre = (grid_points // 2,) * 3
-    U_eq = static_energy(trap, r_eq)
+    axes, centre = [], []
+    for low, middle, high in zip(lower, r_eq, upper):
+        below = int(np.clip(round((n - 1) * (middle - low) / (high - low)), 1, n - 2))
+        axes.append(np.concatenate([np.linspace(low, middle, below + 1), np.linspace(middle, high, n - below)[1:]]))
+        centre.append(below)
+    nodes = np.stack(np.meshgrid(*axes, indexing='ij'), axis=-1)
+    U = static_energy(trap, nodes.reshape(-1, 3)).reshape(nodes.shape[:3]) - static_energy(trap, r_eq)
+    return axes, tuple(centre), U
 
-    # bisection over the sorted energies for the lowest level whose basin around r_eq reaches a face
+
+def _lowest_grid_level(U, centre):
+    """
+    The minimax energy over all 6-neighbour grid paths from the node `centre` to a face, i.e. the lowest
+    level whose basin {U ≤ level} around `centre` reaches a face (bisection over the sorted node
+    energies), and the node at this level next to the basin below it
+    """
+    from scipy import ndimage
     levels = np.unique(U[np.isfinite(U)])
     levels = levels[levels >= U[centre]]
     low, high = 0, len(levels) - 1
     if not _component_reaches_boundary(U <= levels[high], centre):
-        raise RuntimeError('find_escape_saddle: the region around r_eq never reaches the faces of the cube')
+        raise RuntimeError('find_escape_saddle: the region around r_eq never reaches the faces of the search volume')
     while low < high:
         middle = (low + high) // 2
         if _component_reaches_boundary(U <= levels[middle], centre):
@@ -572,61 +627,235 @@ def find_escape_saddle(trap, r_eq, scan_range, grid_points=41, refine=True, max_
         else:
             low = middle + 1
     level = levels[low]
-    # the grid saddle: a node at that level, adjacent to the basin below it
-    from scipy import ndimage
-    labels, _ = ndimage.label(U < level)
-    basin = labels == labels[centre] if labels[centre] else np.zeros_like(U, dtype=bool)
+    basin = _basin(U, centre, level)
     basin[centre] = True
-    neighbours = ndimage.binary_dilation(basin)
-    candidates = np.argwhere(np.isclose(U, level, rtol=0, atol=0) & neighbours)
+    candidates = np.argwhere((U == level) & ndimage.binary_dilation(basin))
     if len(candidates) == 0:
         candidates = np.argwhere(U == level)
-    node = tuple(candidates[0])
-    grid_saddle = nodes[np.ravel_multi_index(node, U.shape)]
-    on_face = any(index in (0, grid_points - 1) for index in node)
+    return float(level), tuple(candidates[0])
+
+
+def _way_down(trap, r_start, U_start, basin, axes, max_steps=1000):
+    """
+    Where a path of short steps that only goes down in energy leads from r_start: 'in' if it comes to the
+    grid nodes `basin` without rising above U_start [J], 'out' if it leaves the volume of the grid, None if it
+    ends elsewhere. Each step d solves (K + μ)d = F, with μ just large enough that |d| is at most half a grid
+    spacing and the energy falls along all of d: Newton's method near a minimum, steepest descent on steep
+    ground
+    """
+    step = 0.5 * min(np.min(np.diff(axis)) for axis in axes)
+    r = np.array(r_start, dtype=float)
+    U = static_energy(trap, r)
+    round_off = 1e-9 * abs(U_start - U) + 1e-12 * abs(U_start)
+    for _ in range(max_steps):
+        nearest = tuple(int(np.argmin(np.abs(axis - x))) for axis, x in zip(axes, r))
+        if basin[nearest]:
+            node = np.array([axis[i] for axis, i in zip(axes, nearest)])
+            if np.all(static_energy(trap, r + np.linspace(0, 1, 9)[:, None] * (node - r)) <= U_start + round_off):
+                return 'in'
+        F = trap.static_force(r)
+        K = _total_stiffness(trap, r)
+        λ, modes = np.linalg.eigh(0.5 * (K + K.T))
+        μ = max(0.0, np.linalg.norm(F) / step - λ[0]) + 1e-12 * np.max(np.abs(λ))
+        d = modes @ ((modes.T @ F) / (λ + μ))
+        while np.linalg.norm(d) > 1e-7 * step and static_energy(trap, r + d) > U:
+            d = d / 2
+        if np.linalg.norm(d) <= 1e-7 * step:
+            return None
+        r = r + d
+        U = static_energy(trap, r)
+        if any(x < axis[0] or x > axis[-1] for axis, x in zip(axes, r)):
+            return 'out'
+    return None
+
+
+def _basin(U, centre, level):
+    """The nodes that are connected to the node `centre` below the energy `level`"""
+    from scipy import ndimage
+    labels, _ = ndimage.label(U < level)
+    return labels == labels[centre] if labels[centre] else np.zeros_like(U, dtype=bool)
+
+
+def _saddle_near(trap, r_start, U_eq, axes, centre, U, max_iterations):
+    """
+    The saddle point r [m] within 3 grid spacings of r_start, its energy above U_eq [J] and the eigenvalues of
+    the stiffness there [N/m]; None unless it lies in the volume, has exactly one unstable direction, and
+    leads down to r_eq on one side only.
+
+    The steps (at most 2 grid spacings) are those of Newton's method, r ← r + K⁻¹F, but always up in energy
+    along the softest mode of K and down along the others, so that they cannot end on a ridge between two
+    saddles; they start a little off the node, where the symmetry of a field could hold them on one
+    """
+    def is_flat(λ):
+        # no stiffness along this mode: a field with an axis of symmetry has a ring of saddles
+        return np.abs(λ) < 1e-9 * np.max(np.abs(λ))
+
+    spacing = max(np.max(np.diff(axis)) for axis in axes)
+    r = r_start + spacing * np.array([0.3, 0.2, 0.1])
+    for _ in range(max_iterations):
+        K = _total_stiffness(trap, r)
+        λ, modes = np.linalg.eigh(0.5 * (K + K.T))
+        along_modes = np.array([-1, 1, 1]) * (modes.T @ trap.static_force(r))
+        step = modes @ np.where(is_flat(λ), 0, along_modes / np.where(is_flat(λ), 1, np.abs(λ)))
+        norm = np.linalg.norm(step)
+        if norm > 2 * spacing:
+            step *= 2 * spacing / norm
+        r = r + step
+        if norm < 1e-10 * spacing:
+            break
+    else:
+        return None
+    K = _total_stiffness(trap, r)
+    λ, modes = np.linalg.eigh(0.5 * (K + K.T))
+    inside = all(axis[0] <= x <= axis[-1] for axis, x in zip(axes, r))
+    if not inside or np.linalg.norm(r - r_start) > 3 * spacing or np.sum((λ < 0) & ~is_flat(λ)) != 1:
+        return None
+    U_saddle = static_energy(trap, r)
+    # so far below the saddle that no step of the grid leads across it
+    basin = _basin(U, centre, U_saddle - U_eq + 0.5 * λ[0] * spacing**2)
+    ways = [_way_down(trap, r + side * 0.1 * spacing * modes[:, 0], U_saddle, basin, axes) for side in (1, -1)]
+    return (r, float(U_saddle - U_eq), λ) if ways.count('in') == 1 else None
+
+
+def _lowest_exit(trap, r_eq, U_eq, axes, centre, U, U_max):
+    """
+    The point of the faces with the lowest energy (above U_eq, and below U_max) from which a way that only goes
+    down leads to r_eq, and this energy [J]; None if there is none. The energy is minimised on each face from
+    every node that is lower than its neighbours on the face, a little off the node so that the symmetry of a
+    field cannot hold it on a ridge
+    """
+    from scipy import ndimage
+    from scipy.optimize import minimize
+    lower, upper = (np.array([axis[end] for axis in axes]) for end in (0, -1))
+    middle, half = 0.5 * (lower + upper), 0.5 * (upper - lower)
+    spacing = max(np.max(np.diff(axis)) for axis in axes)
+    exits = []
+    for axis in range(3):
+        others = [k for k in range(3) if k != axis]
+        for end, wall in ((0, lower[axis]), (-1, upper[axis])):
+            face = np.take(U, end, axis=axis)
+            starts = np.argwhere((face == ndimage.minimum_filter(face, size=3, mode='nearest')) & np.isfinite(face))
+            starts = sorted(starts.tolist(), key=lambda index: face[tuple(index)])[:12]
+
+            def point(u):
+                r = np.empty(3)
+                r[axis], r[others] = wall, middle[others] + half[others] * u
+                return r
+
+            def energy_and_slope(u):
+                r = point(u)
+                return (static_energy(trap, r) - U_eq) / U_max, -trap.static_force(r)[others] * half[others] / U_max
+
+            for index in starts:
+                r = np.array([axes[k][i] for k, i in zip(others, index)]) + spacing * np.array([0.3, 0.2])
+                found = minimize(energy_and_slope, np.clip((r - middle[others]) / half[others], -1, 1), jac=True,
+                                 method='L-BFGS-B', bounds=[(-1, 1)] * 2, options={'ftol': 1e-15, 'gtol': 1e-10})
+                exits.append((float(found.fun) * U_max, point(np.clip(found.x, -1, 1))))
+    for energy, r in sorted(exits, key=lambda item: item[0]):
+        if energy > U_max:
+            break
+        if _way_down(trap, r, static_energy(trap, r), _basin(U, centre, energy), axes) == 'in':
+            return r, energy
+    return None
+
+
+def find_escape_saddle(trap, r_eq, scan_range, grid_points=41, refine=True, max_iterations=50, bounds=None):
+    """
+    The lowest energy barrier for escape from the equilibrium r_eq out of a box around it, and the
+    saddle point that sets it, as a dict
+
+    The box is the cube of half-width scan_range [m] around r_eq, or reaches from bounds[0] to bounds[1],
+    two corners [m] (e.g. the gap between two pole pieces, which the particle cannot leave).
+
+    1. The static energy U (`static_energy`) on a grid of grid_points³ nodes (odd; r_eq is a node) gives
+       the minimax energy of all 6-neighbour grid paths from r_eq to a face: the lowest level U* for
+       which the connected region {U ≤ U*} around r_eq reaches a face (a bisection over the sorted node
+       energies, with `scipy.ndimage.label`). The node at that level is the grid saddle.
+    2. Newton's method on the analytic stiffness, r ← r + K⁻¹F, refines it, always uphill along the softest
+       mode of K and downhill along the others. The result is accepted if it converges within three grid
+       spacings to a point of the search volume with exactly one negative stiffness
+       eigenvalue (an index-1 saddle), from which the way down leads to r_eq on one side only.
+    3. The way out can also end on a face where the energy still rises, often through a valley that is
+       narrower than the grid. So U is also minimised continuously on each face, and the lowest of these
+       points counts from which a way that only goes down leads back to the region of r_eq: to come there
+       takes no more than its energy.
+    4. The lower of the two is the barrier, exact to the convergence of the two searches. If there is
+       neither, the search is repeated on grids 2 and 4 times finer; if two of them do not agree within
+       1 % either, a `LevisimWarning` says that the barrier is the value of the grid, which is too high as
+       a rule.
+
+    If the way out ends on a face, the true barrier lies outside the box: the result is a lower bound
+    ('is_lower_bound' True, no saddle). Any path out of the trap, the rays of `magnetic_trap_report`
+    included, crosses an energy at least as high as the minimax, so the barrier is never above the ray
+    estimate (to the resolution of the ray integration).
+
+    refine=False gives the grid value of step 1 alone.
+
+    Keys:
+
+    - 'barrier' [J]: U(saddle) - U(r_eq) (or the lower bound, or the grid value if not refined)
+    - 'saddle' [m]: the saddle point (None for a lower bound)
+    - 'exit' [m]: the point of the face that sets a lower bound (None for a saddle)
+    - 'grid_barrier' [J] and 'grid_saddle' [m]: the values of the last grid before refinement
+    - 'is_lower_bound' [bool], 'refined' [bool] (whether Newton's method converged to the saddle)
+    - 'saddle_stiffness_eigenvalues' [N/m]: eigenvalues of the symmetrised stiffness at the saddle
+      (None for a lower bound)
+    - 'direction' [·]: unit vector from r_eq to the saddle (or to the point that sets the lower bound)
+    """
+    grid_points = int(grid_points)
+    if grid_points < 5 or grid_points % 2 == 0:
+        raise ValueError(f'grid_points must be an odd number ≥ 5, not {grid_points}')
+    r_eq = as_position(r_eq)
+    lower, upper = _search_volume(r_eq, scan_range, bounds)
+    U_eq = static_energy(trap, r_eq)
+
+    saddle = exit_ = None
+    previous = np.inf
+    for n in (grid_points, 2 * grid_points - 1, 4 * grid_points - 3) if refine else (grid_points,):
+        axes, centre, U = _escape_grid(trap, r_eq, lower, upper, n)
+        level, node = _lowest_grid_level(U, centre)
+        grid_saddle = np.array([axis[i] for axis, i in zip(axes, node)])
+        on_face = any(i in (0, n - 1) for i in node)
+        if not refine:
+            break
+        saddle = _saddle_near(trap, grid_saddle, U_eq, axes, centre, U, max_iterations)
+        # a grid path can miss a wall between two nodes, hence the margin
+        exit_ = _lowest_exit(trap, r_eq, U_eq, axes, centre, U, 1.1 * level) if level > 0 else None
+        if saddle is not None or exit_ is not None or abs(level - previous) <= 0.01 * level:
+            break
+        previous = level
+    else:
+        warnings.warn(
+            f'The escape barrier {level:.3g} J is the value of a grid with {n} nodes per axis: neither the saddle '
+            f'point nor the point where the cheapest way leaves the search volume could be refined, so the true '
+            f'barrier is lower as a rule. Try a smaller scan_range, or more grid_points.', LevisimWarning,
+            stacklevel=user_stacklevel())
+
     out = {
-        'grid_barrier': float(level - U_eq),
-        'grid_saddle': grid_saddle,
-        'is_lower_bound': bool(on_face),
-        'refined': False,
+        'barrier': level,
         'saddle': None if on_face else grid_saddle,
-        'barrier': float(level - U_eq),
+        'exit': grid_saddle if on_face else None,
+        'grid_barrier': level,
+        'grid_saddle': grid_saddle,
+        'is_lower_bound': on_face,
+        'refined': False,
         'saddle_stiffness_eigenvalues': None,
     }
-    if not on_face:
+    if saddle is not None and (exit_ is None or saddle[1] <= exit_[1]):
+        out.update(barrier=saddle[1], saddle=saddle[0], exit=None, is_lower_bound=False, refined=True,
+                   saddle_stiffness_eigenvalues=saddle[2])
+    elif exit_ is not None:
+        out.update(barrier=exit_[1], saddle=None, exit=exit_[0], is_lower_bound=True)
+    elif not on_face:
         K = _total_stiffness(trap, grid_saddle)
         out['saddle_stiffness_eigenvalues'] = np.linalg.eigvalsh(0.5 * (K + K.T))
-    if refine and not on_face:
-        r = grid_saddle.copy()
-        converged = False
-        for _ in range(max_iterations):
-            F = trap.static_force(r)
-            K = _total_stiffness(trap, r)
-            try:
-                step = np.linalg.solve(K, F)
-            except np.linalg.LinAlgError:
-                step = np.linalg.lstsq(K, F, rcond=None)[0]
-            norm = np.linalg.norm(step)
-            if norm > 2 * spacing:
-                step *= 2 * spacing / norm
-            r = r + step
-            if norm < 1e-12 * scan_range:
-                converged = True
-                break
-        if converged and np.linalg.norm(r - grid_saddle) <= 3 * spacing:
-            K = _total_stiffness(trap, r)
-            λ = np.linalg.eigvalsh(0.5 * (K + K.T))
-            if np.sum(λ < 0) == 1:
-                out.update(saddle=r, barrier=float(static_energy(trap, r) - U_eq), refined=True,
-                           saddle_stiffness_eigenvalues=λ)
-    target = out['saddle'] if out['saddle'] is not None else grid_saddle
-    offset = target - r_eq
+    offset = (out['exit'] if out['saddle'] is None else out['saddle']) - r_eq
     out['direction'] = offset / np.linalg.norm(offset) if np.linalg.norm(offset) > 0 else offset
     return out
 
 
 def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap_depth_method='saddle',
-                         saddle_grid_points=41):
+                         saddle_grid_points=41, bounds=None):
     """
     Characteristics of a trap holding a `MagneticTrap` (normally with `Gravity`, possibly with other
     elements such as a tweezer), as a dict:
@@ -637,23 +866,25 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
     - 'χ_eff' [·]: the lab-frame effective susceptibility tensor; 'χ_along_B' its projection on B̂
     - 'magnetic_force' [N] and 'weight' [N] (m g, 0 without gravity) at the equilibrium
     - 'required_B_gradB' [T²/m]: μ0 ρ g divided by the magnitude of χ_along_B, the levitation condition (None without gravity)
-    - 'B_gradB' [T²/m]: the actual ½ ∂(B·B)/∂h along the upward vertical at the equilibrium, signed
-      positive when it lifts the particle (equal to 'required_B_gradB' when the field alone holds the
-      weight)
+    - 'B_gradB' [T²/m]: sign(χ)·B ∂B/∂h, with B ∂B/∂h = ½ ∂(B·B)/∂h along the upward vertical at the
+      equilibrium: positive when it lifts the particle, i.e. for a diamagnet where B falls upwards (equal
+      to 'required_B_gradB' when the field alone holds the weight)
     - 'levitation_margin' [·]: the largest upward magnetic force on the vertical line through the
-      equilibrium (± scan_range) divided by the weight; ≥ 1 means the field can hold the particle
+      equilibrium (± scan_range, or inside bounds) divided by the weight; ≥ 1 means the field can hold
+      the particle
     - 'stiffness' [N/m] (all static elements) and 'magnetic_stiffness' [N/m] (this element) at the
       equilibrium; 'Ω_axes' [2π·Hz] = √(K_jj/m) (nan for a non-restoring axis);
       'Ω_normal_modes' [2π·Hz] and 'normal_modes' (columns) from the eigen-decomposition of K/m;
       'stable' (all eigenvalues of K positive); 'coupling_stiffness' [N/m]: the off-diagonal part of K,
       which `Trap(linearisation_point=...)` turns into `intra_trap_couplings`
     - 'trap_depth' [J]: the energy barrier for escape from the equilibrium, by `trap_depth_method`:
-      'saddle' (default) the lowest barrier over all paths out of the cube of half-width scan_range,
-      from the saddle-point search `find_escape_saddle` (saddle_grid_points³ grid, refined by Newton's
-      method); 'rays' the ray estimate below (the value of levisim before the saddle search).
+      'saddle' (default) the lowest barrier over all paths out of the cube of half-width scan_range
+      (or out of bounds), from the search `find_escape_saddle` (a grid of saddle_grid_points³ nodes,
+      then refined); 'rays' the ray estimate below (the value of levisim before the saddle search).
       'trap_depth_direction' (unit vector towards the saddle, or along the lowest ray) and
-      'trap_depth_is_lower_bound' (True if the barrier lies beyond scan_range) belong to the same
-      method; 'trap_depth_method' records it
+      'trap_depth_is_lower_bound' (True if the energy still rises where the cheapest way leaves the
+      search volume, so that the barrier lies beyond it) belong to the same method;
+      'trap_depth_method' records it
     - 'trap_depth_rays' [J]: the smallest energy barrier along rays from the equilibrium in the ±
       normal-mode and ± vertical directions, an upper bound on the saddle-point barrier (which can lie
       off these rays); 'trap_depth_rays_direction' and 'trap_depth_rays_is_lower_bound' (True if the
@@ -662,12 +893,13 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
       trap_depth_method='rays'; 'saddle_refined' (whether Newton's method converged to an index-1
       saddle) and 'saddle_search' (the full `find_escape_saddle` dict, or None)
     - 'eddy_damping_rates' [2π·Hz]: diagonal Γ of eddy-current damping at the equilibrium if the
-      particle is a sphere of a material with an isotropic conductivity (else None);
-      'eddy_damping_rate_bounds' [2π·Hz]: for an anisotropic conductivity tensor (e.g. pyrolytic
-      graphite), the rates with its smallest and largest principal conductivity, which bound the true
-      rates from below and above (else None)
+      particle is a sphere of a conducting material, isotropic or not (else None)
 
-    scan_range defaults to the field source's length_scale [m]. The saddle search needs the potential
+    scan_range defaults to the field source's length_scale [m], and the search volume to the cube of
+    this half-width around the equilibrium. bounds = (lower corner, upper corner) [m] gives the volume
+    in the coordinates of the trap instead, which is needed where the particle cannot go everywhere
+    around the equilibrium: between two pole pieces a sagging particle is nearer to the lower one.
+    A ValueError is raised if the equilibrium is outside. The saddle search needs the potential
     energy of every static element (`static_energy`); if one has none, the report falls back to the
     rays and says so in 'trap_depth_method'.
     """
@@ -683,6 +915,7 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
     scan_range = element.source.length_scale if scan_range is None else float(scan_range)
     r_guess = trap.linearisation_point if r_guess is None else as_position(r_guess)
     r_eq = find_static_equilibrium(trap, r_guess, scan_range)
+    _search_volume(r_eq, scan_range, bounds)          # refuses an equilibrium outside bounds
 
     B = element.source.B(r_eq)
     J = element.source.gradB(r_eq)
@@ -711,7 +944,7 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
         # magnetic force balances gravity, for both isotropic and anisotropic (e.g. tilted graphite)
         # materials: reduces to sign(χ_B) * (up · Jᵀ B) in the isotropic limit.
         out['B_gradB'] = float((up @ (J.T @ (χ @ B))) / abs(χ_B)) if χ_B != 0.0 else 0.0
-        s = np.linspace(-scan_range, scan_range, 801)
+        s = np.linspace(-_ray_length(r_eq, -up, scan_range, bounds), _ray_length(r_eq, up, scan_range, bounds), 801)
         F_up = np.array([element.force(r_eq + si * up, 0.0, particle) @ up for si in s])
         out['levitation_margin'] = float(np.nanmax(F_up) / weight)
     else:
@@ -735,7 +968,7 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
     directions = [modes[:, j] * sign for j in range(3) for sign in (1, -1)]
     if has_gravity:
         directions += [up, -up]
-    depths = [(*_ray_depth(trap, r_eq, d, scan_range), d) for d in directions]
+    depths = [(*_ray_depth(trap, r_eq, d, _ray_length(r_eq, d, scan_range, bounds)), d) for d in directions]
     depth, beyond, direction = min(depths, key=lambda item: item[0])
     out['trap_depth_rays'] = depth
     out['trap_depth_rays_direction'] = direction
@@ -749,7 +982,7 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
     out['saddle_search'] = None
     if trap_depth_method == 'saddle':
         try:
-            saddle = find_escape_saddle(trap, r_eq, scan_range, grid_points=saddle_grid_points)
+            saddle = find_escape_saddle(trap, r_eq, scan_range, grid_points=saddle_grid_points, bounds=bounds)
         except NotImplementedError as error:
             out['trap_depth_method'] = f'rays (no saddle search: {error})'
         else:
@@ -762,20 +995,9 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
             out['saddle_refined'] = saddle['refined']
 
     out['eddy_damping_rates'] = None
-    out['eddy_damping_rate_bounds'] = None
-    material = particle.material
-    if getattr(material, 'is_conductor', False):
+    if getattr(particle.material, 'is_conductor', False):
         try:
-            if getattr(material, 'is_electrically_anisotropic', False):
-                # the dissipation min_φ ∫ e·σ e is monotonic in σ, so the smallest and largest principal
-                # conductivities bound the damping of the anisotropic sphere from below and above
-                σ = np.linalg.eigvalsh(material.conductivity_tensor)
-                out['eddy_damping_rate_bounds'] = tuple(
-                    EddyCurrentDamping(element.source, r_eq, conductivity=float(value)).damping_rates(particle)
-                    for value in (σ[0], σ[-1])
-                )
-            else:
-                out['eddy_damping_rates'] = EddyCurrentDamping(element.source, r_eq).damping_rates(particle)
+            out['eddy_damping_rates'] = EddyCurrentDamping(element.source, r_eq).damping_rates(particle)
         except NotImplementedError:
             pass  # EddyCurrentDamping is written for a sphere only
     return out
@@ -791,7 +1013,7 @@ def magnetic_trap_report_str(report):
     ]
     if r['required_B_gradB'] is not None:
         lines.append(
-            f'  levitation: B∂B/∂h = {r["B_gradB"]:.5g} T²/m (needed {r["required_B_gradB"]:.5g} T²/m), '
+            f'  levitation: sign(χ)·B∂B/∂h = {r["B_gradB"]:.5g} T²/m (needed {r["required_B_gradB"]:.5g} T²/m), '
             f'margin = {r["levitation_margin"]:.4g}'
         )
     lines.append(f'  Ω_axes/2π = {np.array2string(r["Ω_axes"] / Hz, precision=5)} Hz')
@@ -814,10 +1036,4 @@ def magnetic_trap_report_str(report):
         )
     if r['eddy_damping_rates'] is not None:
         lines.append(f'  eddy-current damping Γ/2π = {np.array2string(r["eddy_damping_rates"] / Hz, precision=4)} Hz')
-    if r.get('eddy_damping_rate_bounds') is not None:
-        low, high = r['eddy_damping_rate_bounds']
-        lines.append(
-            f'  eddy-current damping Γ/2π between {np.array2string(low / Hz, precision=4)} and '
-            f'{np.array2string(high / Hz, precision=4)} Hz (anisotropic σ)'
-        )
     return '\n'.join(lines)

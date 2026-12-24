@@ -3,7 +3,10 @@
 A {class}`~levisim.physics.trap.Trap` combines a particle, a gas, and an ordered list of *force
 elements* (`trap.fields`). Total stiffness, trap frequencies, intra-trap couplings, force noise, and
 time-domain forces all sum over `trap.fields`, so optical, Paul, magnetic, dark-focus, and hybrid
-traps share one unified interface.
+traps share one unified interface. Magnetic fields are the exception: the force on a magnetisable
+particle is quadratic in the *total* field, so the fields of several magnets or coils are added as
+sources in one element, `MagneticTrap(source_a + source_b)`. A second `MagneticTrap` (or
+`EddyCurrentDamping`) in the same trap raises a `ValueError`.
 
 ## Building a trap
 
@@ -60,7 +63,7 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | `UniformElectricField(E)` | $Q\mathbf E$ | 0 | — |
 | `MagneticTrap(source)` | Diamagnetic $-\nabla U$, $U = -(V/2\mu_0)\mathbf B\cdot\boldsymbol\chi_\text{eff}\mathbf B$ ([guide](../guide/magnetic_levitation.md)) | Analytic from $\mathbf B, \nabla\mathbf B, \nabla^2\mathbf B$ | — |
 | `MeissnerImagePlane(surface_point, normal)` | Image-dipole repulsion & alignment for a permanent magnet above a superconductor ([guide](../guide/magnetic_levitation.md)) | Analytic | — |
-| `EddyCurrentDamping(source, position)` | $-\Gamma_j p_j$ with $\Gamma = \sigma R^2 J^\top J / (10\rho)$ | 0 | Thermal $2k_B T\gamma$ |
+| `EddyCurrentDamping(source, position)` | $-\Gamma_j p_j$ with $\Gamma = \sigma R^2 J^\top J / (10\rho)$; brakes the rotation too in `RigidBodySimulation` ([guide](../guide/magnetic_levitation.md)) | 0 | Thermal $2k_B T\gamma$ |
 
 `Tweezer.noise` gives the photon-recoil PSD
 $S_j = \frac{\pi\hbar}{15\varepsilon_0}\big(\frac{\|\boldsymbol\alpha_\text{eff}\hat{\mathbf e}\|E_0}{2\pi}\big)^2 k^5 c_j$
@@ -77,6 +80,14 @@ $$
 \qquad \Omega_j = \sqrt{K_{jj} / m_n},
 \qquad g_{jk} = -\frac{K_{jk}\, x_{j,\text{zpf}}\, x_{k,\text{zpf}}}{\hbar}.
 $$
+
+`Trap.find_equilibrium(r_guess)` follows the static forces from `r_guess` (default: the origin) to the
+point where they balance: the gravitational sag, the shift by radiation pressure, the levitation height
+above a superconductor. It raises a `RuntimeError` when nothing balances them (the particle falls out of
+the trap) and gives a `LevisimWarning` when the forces balance at a point that does not hold the particle
+(a negative stiffness, e.g. at a saddle point). A search that cannot start at the origin, such as one
+above a `MeissnerImagePlane` through the origin, needs a start:
+`Trap(..., linearisation_point='equilibrium', equilibrium_guess=(0.5e-3, 0, 0))`.
 
 Off-diagonal entries of $\mathbf K$ (from misaligned trap axes, e.g. a rotated `HarmonicPotential`
 or hybrid field) are stored in `Trap.intra_trap_coupling_stiffness` and converted into `MultiTrap`'s

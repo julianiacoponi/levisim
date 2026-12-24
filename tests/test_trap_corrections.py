@@ -8,7 +8,8 @@ Corrections of `Trap` and its use in `MultiTrap` (levisim 1.0)
 - a hybrid Paul trap in `MultiTrap` has the exact (Floquet) secular frequencies, checked against an
   independent Hill-determinant solution of Mathieu's equation
 - directed force noise β: √2 for the tweezer shorthand, 0 for traps built with fields=
-- the finite-size torque is on by default for non-spherical particles, off for spheres
+- the finite-size torque is on by default for non-spherical particles in optical and magnetic traps,
+  off for spheres
 """
 import numpy as np
 import pytest
@@ -16,6 +17,7 @@ from scipy.optimize import brentq
 
 from levisim.core.constants import ħ
 from levisim.core.units import Hz, mbar, mm, nm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import Spheroid
 from levisim.physics.bead import Bead
@@ -368,8 +370,10 @@ def test_finite_size_torque_restricted_to_optical_gradient_elements():
     np.testing.assert_array_equal(trap_paul.static_torque, np.zeros(3))
     np.testing.assert_array_equal(trap_paul.torque_stiffness_tensor, np.zeros((3, 3)))
 
-    # Even if explicitly opted in on a pure Paul trap, stiffness source is optical-only (zero)
-    trap_paul_forced = Trap(fields=[paul], particle=sph, gas=Gas(P=1e-6 * mbar), finite_size_torque=True)
+    # Even if explicitly opted in on a pure Paul trap, whose field acts on the charge and not on the
+    # volume, there is no such torque, and the trap says so
+    with pytest.warns(LevisimWarning, match='finite_size_torque=True.* has no effect.*PaulTrap'):
+        trap_paul_forced = Trap(fields=[paul], particle=sph, gas=Gas(P=1e-6 * mbar), finite_size_torque=True)
     np.testing.assert_array_equal(trap_paul_forced.static_torque, np.zeros(3))
     np.testing.assert_array_equal(trap_paul_forced.torque_stiffness_tensor, np.zeros((3, 3)))
 

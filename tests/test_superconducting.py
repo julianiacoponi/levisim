@@ -3,6 +3,9 @@ Tests of levisim.physics.fields.superconducting: a permanent magnet above an ide
 plane (image dipole; Vinante et al., Phys. Rev. Applied 13, 064027 (2020))
 """
 
+import re
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -21,6 +24,7 @@ from levisim.physics.rotation import (
     quaternion_multiply,
 )
 
+GUIDE = Path(__file__).resolve().parent.parent / 'docs' / 'guide' / 'magnetic_levitation.md'
 MAGNET = Material('Nd alloy (Vinante et al. 2020)', 7430.0, magnetisation=0.71 / μ0)
 
 
@@ -56,6 +60,21 @@ def test_vinante_image_method_frequencies():
     assert h0 == pytest.approx(311e-6, rel=0.01)
     assert ωz / (2 * π) == pytest.approx(56.5, rel=0.01)
     assert ωβ / (2 * π) == pytest.approx(377, rel=0.01)
+
+
+@pytest.mark.skipif(not GUIDE.is_file(), reason='the guide is not part of an installed package')
+def test_the_example_of_the_guide_levitates():
+    """The magnet of docs/guide/magnetic_levitation.md hangs at h0, with the frequency and tilt stiffness quoted there"""
+    blocks = re.findall(r'```python\n(.*?)```', GUIDE.read_text(encoding='utf-8'), re.S)
+    example = {}
+    exec(next(block for block in blocks if 'MeissnerImagePlane(' in block), example)
+    trap, magnet, h0 = example['trap'], example['magnet'], example['h0']
+    weight = magnet.m * g
+    assert np.linalg.norm(trap.static_force((0, 0, h0))) < 1e-9 * weight
+    assert np.linalg.norm(trap.static_torque) < 1e-9 * weight * h0
+    assert trap.Ωz**2 == pytest.approx(4 * g / h0, rel=1e-9)
+    # the tilts about the axis across the moment (y); a turn about the moment itself changes nothing
+    assert np.diag(trap.torque_stiffness_tensor) == pytest.approx([0, 2 / 3 * weight * h0, 0], rel=1e-9, abs=1e-9 * weight * h0)
 
 
 def test_image_force_torque_and_stiffness_against_finite_differences():
@@ -114,3 +133,25 @@ def test_rigid_body_frequencies_of_the_levitated_magnet():
 
     assert frequency(x) == pytest.approx(Ωz, rel=2e-3)
     assert frequency(θ) == pytest.approx(Ωβ, rel=1e-3)
+
+
+@pytest.mark.parametrize('surface', [0.0, 100e-6, -50e-6, -1e-3, None])
+def test_find_equilibrium_levitates_the_magnet_above_a_surface_anywhere(surface):
+    """
+    h0⁴ = 3μ0μ²/(64π m g) above the surface, wherever it lies (None: at -h0, the balance at the origin) and
+    from 0.3 h0 to 8 h0, where the image force is 100 times the weight and 4000 times weaker than it
+    """
+    particle = magnet(R=25e-6, axis=(1, 0, 0))
+    h0 = meissner_levitation_height(np.linalg.norm(particle.magnetic_moment), particle.m)
+    z = -h0 if surface is None else surface
+    fields = [MeissnerImagePlane(surface_point=(0, 0, z), normal=(0, 0, 1)), Gravity(direction=(0, 0, -1))]
+    trap = Trap(fields=fields, particle=particle, linearisation_point=(0, 0, z + h0))
+    for start in (0.3, 0.7, 1.05, 1.6, 2.5, 8.0):
+        r = trap.find_equilibrium(r_guess=(1e-6, -2e-6, z + start * h0))
+        assert r[2] - z == pytest.approx(h0, rel=1e-9, abs=0)
+        assert r[:2] == pytest.approx([1e-6, -2e-6], rel=1e-9, abs=0)      # a flat surface moves it nowhere sideways
+    at_balance = Trap(fields=fields, particle=particle, linearisation_point='equilibrium',
+                      equilibrium_guess=(0, 0, z + 2 * h0))
+    assert at_balance.Ωz**2 == pytest.approx(4 * g / h0, rel=1e-9)
+    with pytest.raises(ValueError, match='cannot start at r_guess.*not above the superconducting surface'):
+        trap.find_equilibrium(r_guess=(0, 0, z))
