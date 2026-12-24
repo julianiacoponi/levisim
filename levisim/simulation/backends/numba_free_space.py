@@ -52,9 +52,10 @@ def free_space_parameters(sim):
     P = np.zeros(_NUM_PARAMETERS)
     P[_M] = trap.bead.m
     P[_GAMMA_X], P[_GAMMA_Y], P[_GAMMA_Z] = trap.Γx, trap.Γy, trap.Γz
-    if trap.override_Ω_dict:
+    harmonic = trap._harmonic_Ωj
+    if harmonic:
         P[_OVERRIDE] = 1.0
-        P[_OMEGA_X], P[_OMEGA_Y], P[_OMEGA_Z] = (trap.override_Ω_dict[axis] for axis in 'xyz')
+        P[_OMEGA_X], P[_OMEGA_Y], P[_OMEGA_Z] = (harmonic[axis] for axis in 'xyz')
     elif trap._element_plan['single_tweezer']:
         P[_HAS_TWEEZER] = 1.0
         tweezer = trap.tweezer
@@ -91,7 +92,7 @@ def element_program(sims):
     traps = [sim.trap for sim in sims]
     elements = []
     for trap in traps:
-        if trap.override_Ω_dict or trap._element_plan['single_tweezer']:
+        if trap._harmonic_Ωj or trap._element_plan['single_tweezer']:
             elements.append([])
         else:
             elements.append(trap.fields_in_group('field'))

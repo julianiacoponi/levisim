@@ -15,6 +15,7 @@ References:
 """
 
 import warnings
+from collections.abc import Mapping
 
 import numpy as np
 
@@ -189,7 +190,9 @@ class Trap:
     off for a sphere and in other traps)
     - Kicks at specified times (step-like impulses) in the x-y plane (to be used in Simulation, or deduced from Experiment)
     - Photon recoil (turned on or off)
-    - Overriding the Tweezer potential's natural frequencies
+    - Measured frequencies in place of the calculated ones, for all or some of the axes:
+    ``override_Ω_dict={'x': 150*kHz, 'z': 40*kHz}`` with the axes 'x', 'y', 'z' and the rotations 'α', 'β', 'γ' about them
+    as keys (not the labels 'x1', ... of a `MultiTrap`); an axis that is not named keeps its calculated frequency
     """
     _ALLOWED_KWARGS = frozenset({
         'bead', 'particle', 'gas', 'fields', 'tweezer',
@@ -300,9 +303,10 @@ class Trap:
         self.ψ = float(kwargs.get('ψ', 45*degrees))
 
         # ------------------------------------------------------------------------------------------
-        # Override resonant frequencies (that ignore Tweezer properties)
+        # Measured frequencies {axis: Ω} in place of those calculated from the elements (None: no axis)
         # useful to get SpectralDensityTheory curves to match Experiment or Simulation data
-        self.override_Ω_dict = kwargs.get('override_Ω_dict', None)
+        # [2π·Hz]
+        self.override_Ω_dict = kwargs.get('override_Ω_dict')
         # Finite-size alignment torque of an extended particle in an intensity or B² gradient
         # (levisim.physics.rotation.finite_size_potential): on by default for a non-spherical
         # particle when optical gradient elements (Tweezer, DarkFocusTweezer) or a MagneticTrap are
@@ -596,7 +600,11 @@ class Trap:
         # Trap.position (laboratory frame) is newer than some pickles
         state.setdefault('position', np.zeros(3))
         state.pop('_element_plan_cache', None)
+        # a plain attribute in older pickles
+        measured = state.pop('override_Ω_dict', None)
         self.__dict__.update(state)
+        if '_override_Ω_dict' not in state:
+            self.override_Ω_dict = measured
 
     def __getstate__(self):
         """The instance state without the (derived) element-plan cache"""
@@ -1280,7 +1288,7 @@ class Trap:
         elements = optical + magnetic
         tensors = [np.asarray(element.stiffness(self.linearisation_point, self.bead), dtype=float) for element in elements]
         if elements and self.override_Ω_dict and all(axis in self.override_Ω_dict for axis in 'xyz'):
-            measured = self.bead.m * np.diag([float(self.override_Ω_dict[axis])**2 for axis in 'xyz'])
+            measured = self.bead.m * np.diag([self.override_Ω_dict[axis]**2 for axis in 'xyz'])
             n = len(optical) or len(magnetic)
             rest = measured - sum(tensors[n:], np.zeros((3, 3)))
             total = sum(np.trace(k) for k in tensors[:n])
@@ -1355,7 +1363,7 @@ class Trap:
             axis: (float(np.sqrt(K[i, i] / self.Ij[axis])) if K[i, i] > 0 else 0.0)
             for i, axis in enumerate(('α', 'β', 'γ'))
         }
-        measured = {axis: float(Ω) for axis, Ω in (self.override_Ω_dict or {}).items() if axis in frequencies}
+        measured = {axis: Ω for axis, Ω in (self.override_Ω_dict or {}).items() if axis in frequencies}
         modes, _ = self.libration_modes
         if len(measured) < 3 and np.max(np.abs(np.sort(list(frequencies.values())) - modes)) > 1e-3 * np.max(modes):
             warnings.warn(
@@ -1476,6 +1484,46 @@ class Trap:
             'y': self.ky,
             'z': self.kz,
         }
+
+    @property
+    def override_Ω_dict(self):
+        """
+        Measured frequencies {axis: Ω} that replace the calculated ones, or None. The keys are any of the axes 'x',
+        'y', 'z' and of the rotations 'α', 'β', 'γ' about them; an axis that is not named keeps its calculated
+        frequency, and Ω = 0 is a free motion
+        [2π·Hz]
+        """
+        return self._override_Ω_dict
+
+    @override_Ω_dict.setter
+    def override_Ω_dict(self, value):
+        if value is not None and not isinstance(value, Mapping):
+            raise TypeError(
+                "override_Ω_dict must be a dict {axis: Ω} of frequencies in rad/s, e.g. {'x': 150*kHz}, not"
+                f' {type(value).__name__}'
+            )
+        axes = ('x', 'y', 'z', 'α', 'β', 'γ')
+        unknown = [axis for axis in value or {} if axis not in axes]
+        if unknown:
+            raise ValueError(
+                f'override_Ω_dict has unknown axes {unknown}: its keys are the axes {", ".join(map(repr, axes))} of one trap'
+                " (MultiTrap takes one such dict per trap, trap_kwargs=[{'override_Ω_dict': {'x': ...}}, ...], not the"
+                " labels 'x1', 'x2')"
+            )
+        measured = {axis: float(Ω) for axis, Ω in (value or {}).items()}
+        for axis, Ω in measured.items():
+            if not (np.isfinite(Ω) and Ω >= 0):
+                raise ValueError(f'override_Ω_dict[{axis!r}] = {Ω:.4g} rad/s: a frequency must be finite and not negative')
+        self._override_Ω_dict = measured or None
+
+    @property
+    def _harmonic_Ωj(self):
+        """
+        The frequencies {'x': Ωx, 'y': Ωy, 'z': Ωz} of the harmonic force -m·Ωj²·j that takes the place of the elements'
+        forces in the simulations when `override_Ω_dict` names x, y or z (with `Ωj` for those it does not name), or None
+        [2π·Hz]
+        """
+        return self.Ωj if set('xyz') & set(self.override_Ω_dict or {}) else None
 
     def _harmonic_frequency(self, axis):
         """

@@ -47,7 +47,8 @@ $$
 
 Linearising yields $k_j = \mathrm{Re}(\alpha_\mathrm{eff})E_0^2/w_{j_0}^2$ and
 $\Omega_j = \sqrt{k_j/m}$ (defaults $\Omega_{x,y,z}/2\pi = 156.34,\ 135.80,\ 35.06$ kHz). Pass
-`Trap(override_Ω_dict={'x': ..., 'y': ..., 'z': ...})` for purely harmonic forces.
+`Trap(override_Ω_dict={'x': ..., 'y': ..., 'z': ...})` for purely harmonic forces with measured
+frequencies; an axis that the dict does not name gets the harmonic force of its calculated $\Omega_j$.
 
 The one Rayleigh range $z_R = \pi w_{x_0}w_{y_0}/\lambda$ is an approximation for
 $w_{x_0} \ne w_{y_0}$, where a paraxial beam has $\pi w_{x_0}^2/\lambda$ and

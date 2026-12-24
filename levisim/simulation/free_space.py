@@ -112,7 +112,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         tilted against x, y, z. The temperatures stay right, since the noise is that of the same rates
         """
         trap = self.trap
-        if trap.override_Ω_dict:
+        if trap._harmonic_Ωj:
             return
         for element in trap.fields_of_type(EddyCurrentDamping):
             Γ = element.damping_tensor(trap.bead)
@@ -377,7 +377,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         from levisim.physics.fields.elements import Feedback, Gravity, PhotonRecoil
         from levisim.physics.kick import Kick
         trap = self.trap
-        if not trap.override_Ω_dict and not trap._element_plan['single_tweezer']:
+        if not trap._harmonic_Ωj and not trap._element_plan['single_tweezer']:
             from levisim.simulation.backends.numba_elements import unsupported_reason
             reason = unsupported_reason([trap], [trap.fields_in_group('field')])
             if reason:
@@ -425,10 +425,10 @@ class FreeSpaceSimulation(StochasticSimulation):
         trap = self.trap
         plan = trap._element_plan
         m = trap.bead.m
-        override = trap.override_Ω_dict
-        if override:
+        harmonic = trap._harmonic_Ωj
+        if harmonic:
             # -m·Ωj²·j, with the product -m·Ωj² formed exactly as the expression -m * Ωj**2 * j does
-            cx, cy, cz = (-m * (override[axis])**2 for axis in 'xyz')
+            cx, cy, cz = (-m * (harmonic[axis])**2 for axis in 'xyz')
 
             def field(x, y, z, t):
                 return cx * x, cy * y, cz * z
@@ -563,7 +563,8 @@ class FreeSpaceSimulation(StochasticSimulation):
 
         With force elements (`Trap.fields`) the momentum rows are assembled in this fixed order, by
         each element's simulation_group: the sum of the 'field' forces (Ftw above, in the order of
-        fields; replaced by -m Ωj² j with override_Ω_dict), minus the gas + 'damping' (Feedback)
+        fields; replaced by -m Ωj² j on all three axes when override_Ω_dict names x, y or z, with the
+        calculated Ωj of an axis that it does not name), minus the gas + 'damping' (Feedback)
         damping Γj·pj, plus the 'kick' force; then the 'recoil' force is added to dpz/dt and last the
         'gravity' force. This is the order of the single-tweezer code, so its numbers are unchanged.
 

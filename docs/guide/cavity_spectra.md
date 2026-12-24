@@ -35,8 +35,9 @@ Parameters can be supplied in two ways:
 
 - **Physical parameters** (default): tweezers, beads, and cavity standing-wave positions determine
   trap frequencies and coherent-scattering couplings. Pass `tweezers=[Tweezer(...), ...]`,
-  `beads=[Bead(...), ...]`, `trap_kwargs=[dict(...), ...]` (for `override_Ω_dict` or extra force
-  elements), or `φn_dict={2: 30*degrees}` to override the built-in 9-trap defaults. The cavity is
+  `beads=[Bead(...), ...]`, `trap_kwargs=[dict(...), ...]` (extra force elements, or the measured
+  frequencies of some axes, `override_Ω_dict={'x': 150*kHz}`, with the keys `'x'`, `'y'`, `'z'` in every
+  trap), or `φn_dict={2: 30*degrees}` to override the built-in 9-trap defaults. The cavity is
   driven at the first tweezer's frequency unless `cavity_kwargs` sets `ωtw`.
 - **Toy parameters**: pass `toy_params=dict(...)` to set frequencies via `Ω_model` (`'pairs'`,
   `'equal spacing'`, …) and couplings/phases directly (`gjn_dict`, `φn_dict`, `toy_gx`, `toy_gy`,

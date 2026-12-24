@@ -12,6 +12,7 @@ from levisim.physics import Gas, Trap, Tweezer
 from levisim.physics.fields import Feedback, ForceElement, HarmonicPotential, PaulTrap
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Sphere
+from levisim.physics.shapes import Spheroid
 from levisim.simulation import FreeSpaceSimulation
 
 CHARGED = Sphere(r=100*nm, charge=500)
@@ -23,8 +24,8 @@ def per_call_dynamics(sim, t, X):
     trap = sim.trap
     m = trap.bead.m
     plan = trap._element_plan
-    if trap.override_Ω_dict:
-        F = [-m * (trap.override_Ω_dict[axis])**2 * value for axis, value in zip('xyz', (x, y, z))]
+    if set('xyz') & set(trap.override_Ω_dict or {}):
+        F = [-m * (trap.Ωj[axis])**2 * value for axis, value in zip('xyz', (x, y, z))]
     elif plan['single_tweezer']:
         F = trap.Ftw(x, y, z)
     else:
@@ -48,6 +49,8 @@ TRAPS = {
     'recoil, kicks, gravity': (lambda: Trap(photon_recoil=True, kicks=[Kick(start=0.0, duration=200*ns, K=20, θ=0.3)]),
                                {'gravity': True, 'gravity_direction': (0, 1, -2)}),
     'override_Ω_dict': (lambda: Trap(override_Ω_dict={'x': 2*np.pi*150e3, 'y': 2*np.pi*170e3, 'z': 2*np.pi*40e3}), {}),
+    'override_Ω_dict of x': (lambda: Trap(override_Ω_dict={'x': 150*kHz}), {}),
+    'override_Ω_dict of a libration': (lambda: Trap(particle=Spheroid(150*nm, 50*nm), override_Ω_dict={'γ': 600*kHz}), {}),
     'tweezer, harmonic, feedback': (lambda: Trap(fields=[Tweezer(), HarmonicPotential(1e-7), Feedback(2*kHz, 2*kHz)]), {}),
     'hybrid Paul-optical': (lambda: Trap(fields=[Tweezer(), ring(0.1, 300e3)], particle=CHARGED), {'Δt': 1/(40*300e3)}),
 }

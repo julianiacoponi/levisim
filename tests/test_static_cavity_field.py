@@ -8,7 +8,7 @@ The static cavity field of MultiTrap and its consistency with the nonlinear cavi
 - cavity_envelope: the curvature of the cavity mode's transverse envelope
 - cavity_effective_polarisability: Re α_eff in every cavity term
 - override_Ω_dict: measured frequencies get neither the static cavity shift nor the interactions'
-  self-stiffness
+  self-stiffness, the frequencies of the other axes both
 
 The reference for the first three is the Jacobian of the nonlinear drift (NonlinearCavityModel,
 damping='symmetric') evaluated at MultiTrap's static field and the trap centres, which must equal
@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from levisim.core.constants import ħ, π, ε0
-from levisim.core.units import degrees, kHz, nm, μm
+from levisim.core.units import degrees, kHz, mm, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
@@ -28,7 +28,9 @@ from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
+from levisim.physics.fields import PaulTrap
 from levisim.physics.interactions import Coulomb
+from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import numba_available
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
 
@@ -307,6 +309,69 @@ def test_measured_frequencies_get_neither_static_shift():
     assert old.dimensions['y2'].Ω == mtrap.dimensions['y2'].Ω
     with pytest.raises(ValueError, match="'all'"):
         MultiTrap(**kwargs, interaction_frequency_shifts='measured')
+
+
+def coulomb_pair(Φ=π/2, **kwargs):
+    """Two charged beads, 4 μm apart along z, whose repulsion stiffens z by a factor of 9 (at the node by default)"""
+    beads = [Bead(r=60.1*nm, charge=300, Φ=Φ), Bead(r=60.2*nm, charge=300, Φ=Φ)]
+    return MultiTrap(num_traps=2, Cartesian_axes_per_trap=3, beads=beads, φn_dict={2: 0.5}, interactions=[Coulomb()],
+                     trap_positions=[(0, 0, 0), (0, 0, 4*μm)], ω_range=ω_RANGE, cavity_kwargs=DEFAULT_cavity_kwargs,
+                     gas_kwargs=DEFAULT_gas_kwargs, **kwargs)
+
+
+def paul_optical_hybrid(trap_kwargs=({},)):
+    """A weak tweezer in a ring trap about x (|qx| = 0.4), off the node: exact (Floquet) frequencies"""
+    bead = Bead(r=60*nm, charge=500, Φ=π/3)
+    Ω_rf = 100*kHz
+    paul = PaulTrap.ring(0.4 * bead.m * (1*mm)**2 * Ω_rf**2 / (4 * bead.q), Ω_rf, r0=1*mm, axis='x')
+    return MultiTrap(tweezers=[Tweezer(Power=1e-3, θ=45*degrees)], beads=[bead], Cartesian_axes_per_trap=3,
+                     trap_kwargs=[{'extra_fields': [paul], **trap_kwargs[0]}], cavity_kwargs=DEFAULT_cavity_kwargs,
+                     gas_kwargs=DEFAULT_gas_kwargs, ω_range=ω_RANGE)
+
+
+SYSTEMS_WITH_STATIC_SHIFTS = {
+    'one bead at Φ = π/4': lambda **kwargs: build([π/4], **kwargs),
+    'a Coulomb pair': coulomb_pair,
+    'a hybrid Paul trap': paul_optical_hybrid,
+}
+
+
+@pytest.mark.parametrize('system', list(SYSTEMS_WITH_STATIC_SHIFTS))
+def test_a_measured_axis_leaves_the_calculated_frequencies_of_the_others(system):
+    """Naming x with the frequency that the model calculates is the same model; another Ωx changes x only"""
+    make = SYSTEMS_WITH_STATIC_SHIFTS[system]
+
+    def with_measured_x(Ωx):
+        return make(trap_kwargs=[{'override_Ω_dict': {'x': Ωx}}] + [{}] * (calculated.num_traps - 1))
+    calculated = make()
+    x, y, z = (calculated.dimensions[f'{axis}1'] for axis in 'xyz')
+    same = with_measured_x(x.Ω)
+    np.testing.assert_allclose(same.drift_matrix, calculated.drift_matrix, rtol=1e-12)
+    other = with_measured_x(0.8 * x.Ω)
+    assert other.dimensions['x1'].Ω == 0.8 * x.Ω
+    for dim in (y, z):
+        assert other.dimensions[dim.label].Ω == dim.Ω != calculated.traps[0].Ωj[dim.axis]
+        assert other.dimensions[dim.label].G == dim.G
+        assert other.dimensions[dim.label].static_cavity_shift == dim.static_cavity_shift
+    # Gx ∝ x_zpf ∝ 1/√Ωx, and a measured frequency has no part of the cavity field to report
+    assert other.dimensions['x1'].G == pytest.approx(x.G / np.sqrt(0.8), rel=1e-12, abs=0)
+    assert other.dimensions['x1'].static_cavity_shift == 0
+
+
+def test_the_static_cavity_shift_leaves_the_interactions_out():
+    """Dimension.static_cavity_shift is the cavity field's part of Ω: none at the node, where the Coulomb force shifts z"""
+    z = coulomb_pair().dimensions['z1']
+    assert z.Ω > 2.9 * z.trap.Ωz
+    assert abs(z.static_cavity_shift) < 1e-15 * z.Ω   # (cos(π/2) is zero to round-off)
+    assert 'static cavity shift δΩz1 = 0.00000 kHz' in z.info_str
+    off_node = coulomb_pair(Φ=1.2)
+    assert coulomb_pair(Φ=1.2, static_cavity_shifts=False).dimensions['z1'].static_cavity_shift == 0
+    # both act off the node: Ω² = Ωtw² + (K_Coulomb + K_cavity)/m
+    z, m = off_node.dimensions['z1'], off_node.traps[0].bead.m
+    without = np.sqrt(z.trap.Ωz**2 + off_node.interaction_stiffness_blocks[0, 0][2, 2] / m)
+    K_cavity = off_node.static_cavity_hessians[1][2, 2]
+    assert z.static_cavity_shift == pytest.approx(np.sqrt(without**2 + K_cavity / m) - without, rel=1e-10, abs=0)
+    assert z.static_cavity_shift > 0.1*kHz
 
 
 # --------------------------------------------------------------------------------------------------

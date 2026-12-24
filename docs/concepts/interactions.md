@@ -147,7 +147,7 @@ logged if cavity-axis displacements conflict with standing-wave phases $\Phi_n$)
 `MultiTrap(interactions=[...])` evaluates stiffness blocks at `trap.position + trap.linearisation_point`:
 
 - Diagonal blocks shift trap frequencies: $\Omega_j^2 = \Omega_{j,\text{tw}}^2 + K_{jj}/m$
-  (skipped for `override_Ω_dict` unless `interaction_frequency_shifts='all'`).
+  (skipped for the axes named in `override_Ω_dict` unless `interaction_frequency_shifts='all'`).
 - Off-diagonal blocks enter `mechanical_coupling_matrix` as
   $g_{jk} = -K_{jk} x_{\text{zpf},j} x_{\text{zpf},k} / \hbar$. Static pair forces are stored in
   `interaction_static_forces`; to linearise at the true displaced equilibrium, use

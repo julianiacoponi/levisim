@@ -110,6 +110,7 @@ CASES = {
     'gravity': {'gravity': True, 'gravity_direction': (0, 1, -2)},
     'photon recoil': {'trap': lambda: Trap(photon_recoil=True)},
     'override_Ω_dict': {'trap': lambda: Trap(override_Ω_dict={'x': 2*np.pi*150e3, 'y': 2*np.pi*170e3, 'z': 2*np.pi*40e3})},
+    'override_Ω_dict of z': {'trap': lambda: Trap(override_Ω_dict={'z': 2*np.pi*40e3})},
     'directed force': {'trap': lambda: Trap(β=0.3, ψ=0.4)},
     'X0': {'X0': np.array([1e-9, -2e-9, 5e-9, 0, 1e-20, 0])},
     'kicks, recoil, gravity, floor, stored traces': {
