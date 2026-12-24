@@ -80,7 +80,7 @@ aligned with linear polarisation: for an ellipsoid with lab-aligned semi-axes $(
 $\Omega_{lx}^2 = (\Omega_z^2 - \Omega_y^2)(q^2 - r^2)/(q^2 + r^2)$. The stiffness $\mathbf k$ is
 proportional to the polarisability along the light, which turns with the particle, so the same potential
 also reduces the alignment torque of the point dipole to the mean intensity over the particle, by the
-factor $1 - 2\langle x^2/w_x^2 + y^2/w_y^2 + z^2/w_z^2\rangle$. Enabled by default for
+factor $1 - 2\langle x^2/w_x^2 + y^2/w_y^2 + z^2/w_z^2\rangle$ with $w_z = \sqrt 2\,z_R$. Enabled by default for
 non-spherical shapes (`Trap(finite_size_torque=True)`); pass `finite_size_torque=False` for pure
 point-dipole torques.
 

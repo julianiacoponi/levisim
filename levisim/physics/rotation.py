@@ -342,8 +342,8 @@ def finite_size_torque(stiffness, second_moment, α_lab=None, polarisation=None)
 
     The second term belongs to a light field with the polarisation ê. Its stiffness k is proportional
     to the polarisability a along ê, which turns with the particle; for a Gaussian focus the term
-    multiplies the alignment torque of the point dipole by 1 - 2⟨x²/wx² + y²/wy² + z²/wz²⟩, the mean
-    intensity over the particle. α_lab is the effective polarisability of the particle in the lab
+    multiplies the alignment torque of the point dipole by 1 - 2⟨x²/wx² + y²/wy² + z²/wz²⟩ with
+    wz = √2·zR, the mean intensity over the particle. α_lab is the effective polarisability of the particle in the lab
     frame at its present orientation; without it the stiffness does not depend on the orientation.
     [N·m]
     """
