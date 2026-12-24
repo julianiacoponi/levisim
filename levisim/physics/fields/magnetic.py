@@ -507,12 +507,17 @@ def find_static_equilibrium(trap, r_guess, scan_range, max_iterations=60, tolera
     """
     Root of the trap's static force near r_guess by Newton's method on the analytic stiffness,
     r ← r + K⁻¹ F, with steps limited to scan_range/10; first moved to the stable force balance on the
-    vertical line through r_guess (if the trap has gravity)
+    vertical line through r_guess (if the trap has gravity), unless r_guess already is next to a stable
+    balance (within scan_range/400, the resolution of the scan of this line)
     [m]
     """
     element_scale = scan_range
     tolerance = 1e-12 * element_scale if tolerance is None else tolerance
-    r = _vertical_line_guess(trap, None, as_position(r_guess), scan_range)
+    r = as_position(r_guess)
+    K = _total_stiffness(trap, r)
+    holds = np.all(np.linalg.eigvalsh(0.5 * (K + K.T)) > 0)
+    if not holds or np.linalg.norm(np.linalg.solve(K, trap.static_force(r))) > scan_range / 400:
+        r = _vertical_line_guess(trap, None, r, scan_range)
     for _ in range(max_iterations):
         F = trap.static_force(r)
         K = _total_stiffness(trap, r)
@@ -647,20 +652,27 @@ def _lowest_grid_level(U, centre):
     return float(level), tuple(candidates[0])
 
 
-def _way_down(trap, r_start, U_start, basin, axes, max_steps=1000):
+def _nearest_node(r, axes):
+    """The index of the node of the grid that is closest to r"""
+    return tuple(int(np.argmin(np.abs(axis - x))) for axis, x in zip(axes, r))
+
+
+def _way_down(trap, r_eq, r_start, U_start, basin, axes, max_steps=1000):
     """
-    Where a path of short steps that only goes down in energy leads from r_start: 'in' if it comes to the
-    grid nodes `basin` without rising above U_start [J], 'out' if it leaves the volume of the grid, None if it
-    ends elsewhere. Each step d solves (K + μ)d = F, with μ just large enough that |d| is at most half a grid
-    spacing and the energy falls along all of d: Newton's method near a minimum, steepest descent on steep
-    ground
+    Where a path of short steps that only goes down in energy leads from r_start: 'in' if it comes to r_eq, or
+    to the grid nodes `basin` without rising above U_start [J], 'out' if it leaves the volume of the grid, and
+    otherwise the node of the grid closest to its end, in another hollow. Each step d solves (K + μ)d = F, with μ
+    just large enough that |d| is at most half a grid spacing and the energy falls along all of d: Newton's
+    method near a minimum, steepest descent on steep ground
     """
     step = 0.5 * min(np.min(np.diff(axis)) for axis in axes)
     r = np.array(r_start, dtype=float)
     U = static_energy(trap, r)
     round_off = 1e-9 * abs(U_start - U) + 1e-12 * abs(U_start)
     for _ in range(max_steps):
-        nearest = tuple(int(np.argmin(np.abs(axis - x))) for axis, x in zip(axes, r))
+        if np.linalg.norm(r - r_eq) < 1e-4 * step:
+            return 'in'
+        nearest = _nearest_node(r, axes)
         if basin[nearest]:
             node = np.array([axis[i] for axis, i in zip(axes, nearest)])
             if np.all(static_energy(trap, r + np.linspace(0, 1, 9)[:, None] * (node - r)) <= U_start + round_off):
@@ -673,12 +685,17 @@ def _way_down(trap, r_start, U_start, basin, axes, max_steps=1000):
         while np.linalg.norm(d) > 1e-7 * step and static_energy(trap, r + d) > U:
             d = d / 2
         if np.linalg.norm(d) <= 1e-7 * step:
-            return None
+            break
         r = r + d
         U = static_energy(trap, r)
-        if any(x < axis[0] or x > axis[-1] for axis, x in zip(axes, r)):
+        if not _is_inside(r, axes):
             return 'out'
-    return None
+    return _nearest_node(r, axes)
+
+
+def _is_inside(r, axes):
+    """Whether r lies in the volume of the grid"""
+    return all(axis[0] <= x <= axis[-1] for axis, x in zip(axes, r))
 
 
 def _basin(U, centre, level):
@@ -688,45 +705,84 @@ def _basin(U, centre, level):
     return labels == labels[centre] if labels[centre] else np.zeros_like(U, dtype=bool)
 
 
-def _saddle_near(trap, r_start, U_eq, axes, centre, U, max_iterations):
+def _climb_to_saddle(trap, r, reach, max_iterations):
     """
-    The saddle point r [m] within 3 grid spacings of r_start, its energy above U_eq [J] and the eigenvalues of
-    the stiffness there [N/m]; None unless it lies in the volume, has exactly one unstable direction, and
-    leads down to r_eq on one side only.
+    The saddle point r [m] to which steps from r lead, and the eigenvalues [N/m] and modes of the stiffness there;
+    None if they do not converge, or to a point without exactly one unstable direction
 
-    The steps (at most 2 grid spacings) are those of Newton's method, r ← r + K⁻¹F, but always up in energy
-    along the softest mode of K and down along the others, so that they cannot end on a ridge between two
-    saddles; they start a little off the node, where the symmetry of a field could hold them on one
+    The steps (at most `reach` long [m]) are those of Newton's method, r ← r + K⁻¹F, but always up in energy along
+    the softest mode of K and down along the others, so that they cannot end on a ridge between two saddles
     """
     def is_flat(λ):
         # no stiffness along this mode: a field with an axis of symmetry has a ring of saddles
         return np.abs(λ) < 1e-9 * np.max(np.abs(λ))
 
-    spacing = max(np.max(np.diff(axis)) for axis in axes)
-    r = r_start + spacing * np.array([0.3, 0.2, 0.1])
     for _ in range(max_iterations):
         K = _total_stiffness(trap, r)
         λ, modes = np.linalg.eigh(0.5 * (K + K.T))
         along_modes = np.array([-1, 1, 1]) * (modes.T @ trap.static_force(r))
         step = modes @ np.where(is_flat(λ), 0, along_modes / np.where(is_flat(λ), 1, np.abs(λ)))
         norm = np.linalg.norm(step)
-        if norm > 2 * spacing:
-            step *= 2 * spacing / norm
-        r = r + step
-        if norm < 1e-10 * spacing:
-            break
-    else:
-        return None
-    K = _total_stiffness(trap, r)
-    λ, modes = np.linalg.eigh(0.5 * (K + K.T))
-    inside = all(axis[0] <= x <= axis[-1] for axis, x in zip(axes, r))
-    if not inside or np.linalg.norm(r - r_start) > 3 * spacing or np.sum((λ < 0) & ~is_flat(λ)) != 1:
-        return None
+        r = r + step * min(1.0, reach / norm if norm > 0 else 1.0)
+        if norm < 1e-10 * reach:
+            K = _total_stiffness(trap, r)
+            λ, modes = np.linalg.eigh(0.5 * (K + K.T))
+            return (r, λ, modes) if np.sum((λ < 0) & ~is_flat(λ)) == 1 else None
+    return None
+
+
+def _ways_down(trap, r_eq, U_eq, saddle, axes, centre, U):
+    """The energy of a `_climb_to_saddle` above U_eq [J], and where the ways down on its two sides lead (`_way_down`)"""
+    r, λ, modes = saddle
+    spacing = max(np.max(np.diff(axis)) for axis in axes)
     U_saddle = static_energy(trap, r)
     # so far below the saddle that no step of the grid leads across it
     basin = _basin(U, centre, U_saddle - U_eq + 0.5 * λ[0] * spacing**2)
-    ways = [_way_down(trap, r + side * 0.1 * spacing * modes[:, 0], U_saddle, basin, axes) for side in (1, -1)]
-    return (r, float(U_saddle - U_eq), λ) if ways.count('in') == 1 else None
+    aside = 0.1 * min(spacing, np.linalg.norm(r - r_eq)) * modes[:, 0]
+    return float(U_saddle - U_eq), [_way_down(trap, r_eq, r + side * aside, U_saddle, basin, axes) for side in (1, -1)]
+
+
+def _saddle_near_node(trap, r_eq, U_eq, r_node, axes, centre, U, max_iterations):
+    """
+    The saddle point within 3 grid spacings of r_node, its energy above U_eq [J] and the eigenvalues of the
+    stiffness there [N/m]; None unless it leads down to r_eq on one side only. The climb starts a little off the
+    node, where the symmetry of a field could hold it on a ridge
+    """
+    spacing = max(np.max(np.diff(axis)) for axis in axes)
+    saddle = _climb_to_saddle(trap, r_node + spacing * np.array([0.3, 0.2, 0.1]), 2 * spacing, max_iterations)
+    if saddle is None or np.linalg.norm(saddle[0] - r_node) > 3 * spacing or not _is_inside(saddle[0], axes):
+        return None
+    barrier, ways = _ways_down(trap, r_eq, U_eq, saddle, axes, centre, U)
+    return (saddle[0], barrier, saddle[1]) if ways.count('in') == 1 else None
+
+
+def _saddle_beside_equilibrium(trap, r_eq, U_eq, axes, centre, U, U_max, max_iterations):
+    """
+    The lowest saddle point below U_max [J] that leads from r_eq out of the trap, as in `_saddle_near_node`, found
+    from the first crest of the energy on each of the six half-lines along the normal modes at r_eq; None if there is
+    none. A trap that is about to open has such a saddle, and closer to r_eq than the next node of the grid
+    """
+    K = _total_stiffness(trap, r_eq)
+    _, modes = np.linalg.eigh(0.5 * (K + K.T))
+    spacing = max(np.max(np.diff(axis)) for axis in axes)
+    box = tuple(np.array([axis[end] for axis in axes]) for end in (0, -1))
+    lowest = None
+    for direction in np.concatenate([modes.T, -modes.T]):
+        s = _ray_length(r_eq, direction, None, box) * np.geomspace(1e-4, 1, 301)
+        falls = np.flatnonzero(np.diff(static_energy(trap, r_eq + s[:, None] * direction)) < 0)
+        if not falls.size:
+            continue
+        crest = s[falls[0]]
+        # a little beside the line, where the symmetry of a field could hold the steps on a ridge
+        beside = r_eq + crest * (direction + modes @ np.array([0.03, 0.02, 0.01]))
+        saddle = _climb_to_saddle(trap, beside, min(2 * spacing, crest), max_iterations)
+        if saddle is None or not _is_inside(saddle[0], axes) or static_energy(trap, saddle[0]) - U_eq >= U_max:
+            continue
+        barrier, ways = _ways_down(trap, r_eq, U_eq, saddle, axes, centre, U)
+        # the way on the other side leads out, at once or from another hollow without rising above the saddle again
+        if 'in' in ways and any(way == 'out' or way != 'in' and _component_reaches_boundary(U <= barrier, way) for way in ways):
+            lowest, U_max = (saddle[0], barrier, saddle[1]), barrier * (1 - 1e-9)
+    return lowest
 
 
 def _lowest_exit(trap, r_eq, U_eq, axes, centre, U, U_max):
@@ -766,7 +822,9 @@ def _lowest_exit(trap, r_eq, U_eq, axes, centre, U, U_max):
     for energy, r in sorted(exits, key=lambda item: item[0]):
         if energy > U_max:
             break
-        if _way_down(trap, r, static_energy(trap, r), _basin(U, centre, energy), axes) == 'in':
+        # the node at the exit itself, which rounding can put below it, may lie behind a crest that the grid does not see
+        basin = _basin(U, centre, energy * (1 - 1e-9))
+        if _way_down(trap, r_eq, r, static_energy(trap, r), basin, axes) == 'in':
             return r, energy
     return None
 
@@ -786,15 +844,17 @@ def find_escape_saddle(trap, r_eq, scan_range, grid_points=41, refine=True, max_
     2. Newton's method on the analytic stiffness, r ← r + K⁻¹F, refines it, always uphill along the softest
        mode of K and downhill along the others. The result is accepted if it converges within three grid
        spacings to a point of the search volume with exactly one negative stiffness
-       eigenvalue (an index-1 saddle), from which the way down leads to r_eq on one side only.
+       eigenvalue (an index-1 saddle), from which the way down leads to r_eq on one side only. A trap that
+       is about to open has its saddle closer to r_eq than the next node, so the same steps also start at
+       the first crests of U on the lines through r_eq along its normal modes. The saddles they lead to
+       count if one way down leads to r_eq, and the other out of the box without rising above the saddle.
     3. The way out can also end on a face where the energy still rises, often through a valley that is
        narrower than the grid. So U is also minimised continuously on each face, and the lowest of these
        points counts from which a way that only goes down leads back to the region of r_eq: to come there
        takes no more than its energy.
-    4. The lower of the two is the barrier, exact to the convergence of the two searches. If there is
-       neither, the search is repeated on grids 2 and 4 times finer; if two of them do not agree within
-       1 % either, a `LevisimWarning` says that the barrier is the value of the grid, which is too high as
-       a rule.
+    4. The lowest of these is the barrier, exact to the convergence of the searches. If there is none, the
+       search is repeated on grids 2 and 4 times finer; if two of them do not agree within 1 % either, a
+       `LevisimWarning` says that the barrier is the value of the grid, which is too high as a rule.
 
     If the way out ends on a face, the true barrier lies outside the box: the result is a lower bound
     ('is_lower_bound' True, no saddle). Any path out of the trap, the rays of `magnetic_trap_report`
@@ -830,9 +890,12 @@ def find_escape_saddle(trap, r_eq, scan_range, grid_points=41, refine=True, max_
         on_face = any(i in (0, n - 1) for i in node)
         if not refine:
             break
-        saddle = _saddle_near(trap, grid_saddle, U_eq, axes, centre, U, max_iterations)
+        saddle = _saddle_near_node(trap, r_eq, U_eq, grid_saddle, axes, centre, U, max_iterations)
+        found = saddle[1] * (1 - 1e-9) if saddle else np.inf
+        saddle = _saddle_beside_equilibrium(trap, r_eq, U_eq, axes, centre, U, found, max_iterations) or saddle
         # a grid path can miss a wall between two nodes, hence the margin
-        exit_ = _lowest_exit(trap, r_eq, U_eq, axes, centre, U, 1.1 * level) if level > 0 else None
+        highest = max(1.1 * level, saddle[1] if saddle else 0.0)
+        exit_ = _lowest_exit(trap, r_eq, U_eq, axes, centre, U, highest) if highest > 0 else None
         if saddle is not None or exit_ is not None or abs(level - previous) <= 0.01 * level:
             break
         previous = level

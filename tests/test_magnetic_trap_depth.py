@@ -166,6 +166,67 @@ def test_saddle_off_the_rays_matches_closed_form():
     assert ray_x / barrier == pytest.approx(1.5879629629629626, rel=1e-12)
 
 
+@pytest.mark.parametrize('scan_range', [30, 300, 3000])
+def test_saddle_closer_to_the_equilibrium_than_the_nodes(scan_range):
+    """A trap that is about to open has its saddle point within the first cell of the grid, off the normal modes here"""
+    element = CubicWell(k=[1e-6, 2e-6, 3e-6], λ=2e5, n=[0.8, -0.5, 0.3])
+    saddle, barrier = element.closed_form()
+    result = find_escape_saddle(Trap(fields=[element], particle=PARTICLE), np.zeros(3), scan_range * np.linalg.norm(saddle))
+    assert result['refined'] and not result['is_lower_bound']
+    assert result['barrier'] == pytest.approx(barrier, rel=1e-10, abs=0)
+    np.testing.assert_allclose(result['saddle'], saddle, atol=1e-8 * np.linalg.norm(saddle))
+
+
+@pytest.mark.parametrize('bounded', [True, False])
+@pytest.mark.parametrize('margin', [1.02, 1.001, 1.0001, 1.00001])
+def test_depth_of_a_trap_that_is_about_to_open(margin, bounded):
+    """
+    With a weight just below the largest force of the field, the saddle point is close to the equilibrium: 0.2 % of the
+    gap at a margin of 1.00001. By symmetry both are on the vertical axis, where the force carries the weight. Without
+    `bounds` the way out leads through a second well below the pole piece
+    """
+    from scipy.optimize import brentq, minimize_scalar
+    gap = 127 * μm
+    a2 = -5050 * gap / (0.25 * np.sqrt(15 / np.pi))
+    field = MagneticTrap(MultipoleField({(2, -2): a2, (3, 1): -0.79 * a2, (4, -4): 0.46 * a2}, r0=gap))
+    diamond = Sphere(r=1.2 * μm, material=BISMUTH.replace(ρ=3515.0, χ_m=-2.2e-5))
+
+    def lift(u):
+        return field.force((0, u * gap, 0), 0, diamond)[1]
+
+    strongest = minimize_scalar(lambda u: -lift(u) * 1e12, bounds=(-0.6, -0.1), method='bounded', options={'xatol': 1e-12}).x
+    weight = lift(strongest) / margin
+    trap = Trap(fields=[field, Gravity(g=weight / diamond.m, direction=(0, -1, 0))], particle=diamond)
+    r_eq, saddle = (np.array([0, brentq(lambda u: lift(u) / weight - 1, *ends, xtol=1e-15) * gap, 0])
+                    for ends in ((strongest, 0), (-0.8, strongest)))
+    bounds = ((-gap,) * 3, (gap,) * 3) if bounded else None
+    # the report looks for the equilibrium again: it must not take the balance beyond the pole piece
+    report = trap.magnetic_trap_report(r_guess=r_eq, scan_range=gap, bounds=bounds)
+    np.testing.assert_allclose(report['equilibrium'], r_eq, rtol=0, atol=1e-9 * gap)
+    assert report['saddle_refined'] and not report['trap_depth_is_lower_bound']
+    np.testing.assert_allclose(report['saddle_point'], saddle, rtol=0, atol=1e-6 * gap)
+    assert report['trap_depth'] == pytest.approx(static_energy(trap, saddle) - static_energy(trap, r_eq), rel=1e-5, abs=0)
+
+
+def test_exit_behind_a_crest_is_not_the_way_out():
+    """
+    The sphere hangs just above the lower pole piece, and the crest between them is closer to the pole piece than the
+    next node: the barrier is the crest, 0.07 % above the energy at the pole piece
+    """
+    gap = 58.389208194549264 * μm
+    a2 = -3858.669934747777 * gap / (0.25 * np.sqrt(15 / np.pi))
+    field = MultipoleField({(2, -2): a2, (3, 1): -0.38595304437134303 * a2, (4, -4): 0.0876626976001651 * a2}, r0=gap)
+    graphite = Sphere(r=1.4181951829693837 * μm, material=PYROLYTIC_GRAPHITE)
+    trap = Trap(fields=[MagneticTrap(field), Gravity(g=1.0514322184754197 * 9.80665, direction=(0, -1, 0))], particle=graphite)
+    r_eq = trap.find_equilibrium((0, -0.05 * gap, 0))
+    result = find_escape_saddle(trap, r_eq, gap, bounds=((-gap,) * 3, (gap,) * 3))
+    y = np.linspace(r_eq[1], -gap, 40001)
+    along = static_energy(trap, np.stack([0 * y, y, 0 * y], axis=1)) - static_energy(trap, r_eq)
+    assert along[-1] < along.max() * (1 - 5e-4)
+    assert result['barrier'] == pytest.approx(along.max(), rel=1e-8, abs=0)
+    assert not result['is_lower_bound']
+
+
 def test_saddle_on_a_ray_agrees_with_the_ray_estimate():
     # saddle along +z, a normal mode: rays and saddle search must agree (rays: trapezoid on 400 points)
     element = CubicWell(k=[3e-6, 2e-6, 1e-6], λ=2e5, n=[0, 0, 1])
@@ -312,7 +373,7 @@ def test_trap_depth_of_pole_piece_fields_between_two_limits(material, gradient, 
 def test_unrefined_barrier_is_reported(monkeypatch):
     # without a refined saddle or exit the barrier is the one of the grid, and the user is told if finer grids disagree
     import levisim.physics.fields.magnetic as magnetic
-    monkeypatch.setattr(magnetic, '_saddle_near', lambda *args: None)
+    monkeypatch.setattr(magnetic, '_saddle_near_node', lambda *args: None)
     monkeypatch.setattr(magnetic, '_lowest_exit', lambda *args: None)
     trap, K = _narrow_valley(ratio=1e-3)
     with pytest.warns(LevisimWarning, match='value of a grid with 81 nodes per axis') as record:
