@@ -31,6 +31,7 @@ import { SpectrumMonitor } from '../shared/monitor_screen.js';
 import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawPaulSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
+import { paulInstability } from './paul_physics.js';
 
 export const PAUL_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
@@ -309,6 +310,7 @@ export class PaulTrapScene {
   syncVisuals(params, telemetry) {
     this.currentParams = params;
     this.currentTelemetry = telemetry;
+    this.instability = paulInstability(telemetry);
     const isRing = params.trap_type === 'ring';
     this.linearGroup.visible = !isRing;
     this.ringGroup.visible = isRing;
@@ -342,7 +344,9 @@ export class PaulTrapScene {
       const xOff = amp * Math.sin(t * 4.5) * (1 + 0.45 * qx * Math.cos(t * 28.0));
       const yOff = amp * Math.cos(t * 5.2) * (1 + 0.45 * Math.abs(tel.q[1]) * Math.cos(t * 28.0));
       const zOff = amp * 0.7 * Math.sin(t * 2.4);
-      this.bead.position.set(zOff, yOff, xOff);
+      // the axis z lies along the rods of the linear trap, and is the vertical axis of the ring trap
+      if (this.ringGroup.visible) this.bead.position.set(xOff, zOff, yOff);
+      else this.bead.position.set(zOff, yOff, xOff);
 
       if (!stable) {
         const pulse = 0.45 + 0.45 * Math.sin(t * 7.5);
@@ -359,8 +363,8 @@ export class PaulTrapScene {
       if (this.warningSign) {
         const msg = stable
           ? `Mathieu OK · q_x=${tel.q[0].toFixed(2)}, a_x=${tel.a[0].toFixed(3)}`
-          : `MATHIEU UNSTABLE (+${tel.max_growth_rate.toFixed(0)} /s)`;
-        this.warningSign.userData.setWarning(!stable, msg, t, 'LOWER THE RF VOLTAGE OR RAISE ITS FREQUENCY');
+          : `MATHIEU UNSTABLE ALONG ${this.instability.axes} (+${tel.max_growth_rate.toFixed(0)} /s)`;
+        this.warningSign.userData.setWarning(!stable, msg, t, stable ? '' : this.instability.advice);
       }
     }
 

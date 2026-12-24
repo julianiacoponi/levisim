@@ -249,7 +249,7 @@ export const ROBOT_GUIDES = {
         preset: 'stray_micromotion', cam: 'focus', plots: ['psd'],
         say: (t, p) => `A stray static field of ${n(p.E_stray_V_m)} V/m pushes the particle away from the rf null, to where the rf field is not zero and shakes it at the drive frequency: excess micromotion with an amplitude of ${n(t.x_micromotion_um)} μm.`,
         quip: 'Micromotion: the nervous jiggle of a particle pushed off-centre. I get it at conferences.',
-        tryIt: 'Set the stray field to zero and the excess micromotion goes with it.',
+        tryIt: 'Set the stray field to zero: only the 0.01 μm along y stay, which the particle’s own weight drives.',
         holds: (t) => t.is_stable && t.x_micromotion_um > 0,
       },
       {

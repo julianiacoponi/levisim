@@ -519,7 +519,7 @@ export const TOURS = {
       preset: 'stray_micromotion', plots: ['psd'], cam: 'focus',
       holds: (t) => t.is_stable && t.x_micromotion_um > 0,
       text: (t) => `A static stray field pushes the particle off the rf null, to where the rf field is not zero and shakes it: excess micromotion of ${n(t.x_micromotion_um)} μm amplitude at the drive frequency.`,
-      tryIt: 'Set the stray field to zero: the excess micromotion goes with it.',
+      tryIt: 'Set the stray field to zero: only the 0.01 μm along y stay, which the weight of the particle drives.',
     },
   ],
   magnetic_trap: [
@@ -652,7 +652,8 @@ export const VOICES = {
   }),
   paul_trap: (t) => ({
     factor: 1 / 4,
-    voices: [{ name: 'Ωx', hz: 1e3 * t.fx_kHz, pan: -0.7 }, { name: 'Ωy', hz: 1e3 * t.fy_kHz, pan: 0.7 }, { name: 'Ωz', hz: 1e3 * t.fz_kHz, pan: 0 }],
+    // an unstable axis has no frequency (null)
+    voices: [{ name: 'Ωx', hz: 1e3 * t.fx_kHz, pan: -0.7 }, { name: 'Ωy', hz: 1e3 * t.fy_kHz, pan: 0.7 }, { name: 'Ωz', hz: 1e3 * t.fz_kHz, pan: 0 }].filter(v => v.hz > 0),
     unstable: !t.is_stable,
   }),
   magnetic_trap: (t) => ({

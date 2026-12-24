@@ -66,9 +66,13 @@ cavity output spectra, and stability boundary against drive ratio $G_+/G_-$.
 Ring and linear RF quadrupole traps (`PaulTrap`), with presets for a stable linear trap, a high-$q$
 trap near the stability edge ($q \approx 0.85$), a Mathieu-unstable trap ($q > 0.91$), a 3D ring
 trap and stray-field micromotion. Maps the
-Mathieu $(a, q)$ stability diagram and characteristic exponents $\beta_j$, plots secular motional
-PSDs with micromotion sidebands at $\Omega_\text{RF} \pm \omega_j$, and models gas plus electrode
-voltage-noise heating.
+Mathieu $(a, q)$ stability diagram and characteristic exponents $\beta_j$ and plots the motional PSDs:
+the exact response of Hill's equation to the gas and electrode voltage noise, with the secular lines at
+their natural width and their micromotion sidebands at $\Omega_\text{RF} \pm \omega_j$, so that the area
+under them is $\langle x^2\rangle$ at every pressure and up to the stability edge. A stray field along
+$x$ and the particle's weight (along $y$ in the linear trap, along the axis $z$ in the ring trap) push it
+off the rf null; the lab shows this shift and the excess micromotion that it drives, a line of area
+amplitude²/2 at $\Omega_\text{RF}$ that is drawn 3 % wide. An unstable axis has no line and no frequency.
 
 ### Diamagnetic magnetic trap
 Magneto-gravitational levitation (`MagneticTrap`) supporting both the three-harmonic pole-piece

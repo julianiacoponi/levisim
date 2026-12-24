@@ -615,16 +615,21 @@ _RESONANCE_GRID_OFFSETS = (0, 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12,
 
 def _resonance_grid(f_min: float, f_max: float, num_points: int, resonances) -> np.ndarray:
     """
-    Uniform frequency grid with extra points packed around each (f0, width) resonance, so that a
-    line far narrower than the grid spacing is still sampled at its peak; the same construction as
+    Uniform frequency grid with extra points packed around each (f0, width) resonance, out to
+    ±256 widths and then in the same geometric steps to the uniform spacing, so that a line far
+    narrower than that spacing is still drawn with its peak and its area; the same construction as
     ``resonanceGrid`` in ``static/shared/frequency_grid.js``
     [same unit as the arguments]
     """
     grid = list(np.linspace(f_min, f_max, max(64, int(round(num_points)))))
+    spacing = (f_max - f_min) / (len(grid) - 1)
     for f0, width in resonances:
         if not (f0 > 0 and width > 0):
             continue
-        for k in _RESONANCE_GRID_OFFSETS:
+        offsets = list(_RESONANCE_GRID_OFFSETS)
+        while offsets[-1] * width < spacing:
+            offsets += [1.5 * offsets[-1], 2 * offsets[-1]]
+        for k in offsets:
             for sign in ((1,) if k == 0 else (-1, 1)):
                 f = f0 + sign * k * width
                 if f_min < f < f_max:
@@ -632,17 +637,42 @@ def _resonance_grid(f_min: float, f_max: float, num_points: int, resonances) -> 
     return np.sort(np.asarray(grid, dtype=float))
 
 
+def _hill_fraction(a: float, q: float, u, μ: float = 0.0):
+    """
+    Hill's equation with damping, y'' + 2μ y' + (a + 2q cos 2τ) y = f, for a force of the frequency u (in
+    units of Ω_rf/2, like β). The rf field mixes frequencies, so that y has the components u + 2n, with
+    D_n y_n + q (y_(n-1) + y_(n+1)) = f δ_n0 and D_n = a - (u + 2n)² + 2iμ(u + 2n).
+
+    Returns f/y_0 (complex), Σ_n ``|y_n/y_0|²`` and y_1/y_0, from the two continued fractions of the ratios
+    y_n/y_(n∓1); ``hillFraction`` in ``static/paul_trap/paul_physics.js`` is the same
+    [·]
+    """
+    depth = 6 + int(np.ceil((np.max(u) + np.sqrt(abs(a) + 2 * abs(q))) / 2))
+    response, total, first = a - u ** 2 + 2j * μ * u, 1.0, 0.0
+    for sign in (-1, 1) if q else ():
+        ratio, tail = 0.0, 0.0
+        for n in range(depth, 0, -1):
+            v = u + 2 * sign * n
+            ratio = -q / (a - v ** 2 + 2j * μ * v + q * ratio)
+            tail = np.abs(ratio) ** 2 * (1 + tail)
+        response, total, first = response + q * ratio, total + tail, ratio
+    return response, total, first
+
+
 def compute_paul_spectra(params: dict) -> dict:
     """
-    Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies,
-    excess micromotion, and secular + micromotion sideband PSDs via ``PaulTrap`` and ``Trap``.
+    Computes quadrupole Paul trap Mathieu stability, exact Floquet secular frequencies, the displacement
+    and the excess micromotion of the static forces, and the PSDs of the motion via ``PaulTrap`` and ``Trap``.
 
-    The physics (Mathieu parameters, stability, secular frequencies, growth rates, gas damping, the
-    gas and electrode force noise, excess micromotion) is the library's. The spectra are a display
-    model built on it: a Lorentzian at each secular line with a 1 Hz minimum linewidth, its two
-    micromotion sidebands at Ω_rf ± Ω_j with weight (q_j/4)², and a line at Ω_rf for the excess
-    micromotion; ``static/paul_trap/paul_physics.js`` draws the same.
+    The physics (Mathieu parameters, stability, secular frequencies, growth rates, gas damping, the gas and
+    electrode force noise) is the library's. The spectra are the exact response of Hill's equation to that
+    noise, i.e. the secular lines with their natural width and their micromotion sidebands at Ω_rf ± Ω_j,
+    plus a line at Ω_rf for the excess micromotion that the stray field (along x) and the weight (along the
+    vertical: y in the linear trap, z in the ring trap) drive; it has the area amplitude²/2 and is drawn 3 %
+    of Ω_rf wide. An unstable axis has no secular frequency, mean position or stationary spectrum: they are
+    None. ``static/paul_trap/paul_physics.js`` draws the same.
     """
+    from levisim.core.constants import g as g_earth
     from levisim.core.units import mm
     from levisim.physics.fields.electric import PaulTrap, mathieu_floquet_multiplier
     from levisim.physics.gas import Gas
@@ -688,22 +718,13 @@ def compute_paul_spectra(params: dict) -> dict:
     q_list = [float(x) for x in q_arr]
     stable_axes = [bool(st) for st in paul.stable_axes(particle)]
     β_exact = paul.secular_β(particle, 'exact')
-    β_lowest = paul.secular_β(particle, 'lowest')
 
-    beta_list = []
-    omega_sec = []
-    growth_rates = []
-    for j, (aj, qj) in enumerate(zip(a_list, q_list)):
-        if stable_axes[j]:
-            beta_list.append(float(β_exact[j]))
-            omega_sec.append(0.5 * float(β_exact[j]) * ω_rf)
-            growth_rates.append(0.0)
-        else:
-            # an unstable axis is drawn at its pseudopotential frequency (or Ω_rf/10 if it has none)
-            beta_list.append(None)
-            omega_sec.append(0.5 * float(β_lowest[j]) * ω_rf if np.isfinite(β_lowest[j]) else 0.1 * ω_rf)
-            mult = mathieu_floquet_multiplier(aj, qj)
-            growth_rates.append(float(np.log(max(1.0, mult)) * (ω_rf / Hz)))
+    beta_list = [float(β) if stable else None for β, stable in zip(β_exact, stable_axes)]
+    f_sec_kHz = [None if β is None else 0.5 * β * f_rf_kHz for β in beta_list]
+    growth_rates = [
+        0.0 if stable else float(np.log(max(1.0, mathieu_floquet_multiplier(aj, qj))) * (ω_rf / Hz))
+        for aj, qj, stable in zip(a_list, q_list, stable_axes)
+    ]
 
     is_stable = all(stable_axes)
     max_growth_rate = float(max(growth_rates))
@@ -711,75 +732,46 @@ def compute_paul_spectra(params: dict) -> dict:
     m = float(particle.m)
     Q = float(particle.q)
     Gamma_gas = float(trap.Γth)
-    # the display linewidth floor broadens the plotted lines only, not the force noise
-    Gamma_disp = max(Gamma_gas, 1.0 * Hz)
     # one-sided force PSD of each axis: gas, 4 m kB T Γth, plus electrode noise, Q² S_V / r0²
     Sf_tot = 2.0 * (np.array([trap.Sth_j[axis] for axis in 'xyz']) + np.diag(paul.noise(particle)))
 
-    # Exact Hill continued-fraction static DC susceptibility χ(0) and first-harmonic excess micromotion
-    def _hill_static_response(a_val: float, q_val: float, depth: int = 8) -> tuple[float, float]:
-        r_cf = 0.0
-        for n_idx in range(depth, 0, -1):
-            denom = a_val - 4.0 * n_idx * n_idx + q_val * r_cf
-            r_cf = -q_val / denom if abs(denom) > 1e-15 else 0.0
-        denom0 = a_val + 2.0 * q_val * r_cf
-        if not (denom0 > 1e-15):
-            return 0.0, 0.0
-        c0 = 1.0 / denom0
-        return c0, abs(2.0 * r_cf * c0)
+    # static forces: each pushes the particle off the rf null, where the rf field shakes it
+    vertical = 2 if trap_type == 'ring' else 1
+    static_force = [Q * E_stray, 0.0, 0.0]
+    static_force[vertical] = -m * g_earth
+    shift, micromotion = [None] * 3, [None] * 3
+    for j in range(3):
+        if not stable_axes[j]:
+            continue
+        response, _, first = _hill_fraction(a_list[j], q_list[j], 0.0)
+        shift[j] = float(4 * static_force[j] / (m * ω_rf ** 2) / response.real)
+        micromotion[j] = float(abs(2 * first.real * shift[j]))
 
-    def _hill_sideband_weights(a_val: float, q_val: float, beta_val: float | None, depth: int = 8) -> tuple[float, float]:
-        if beta_val is None or not np.isfinite(beta_val) or q_val == 0.0:
-            w_sym = (0.25 * q_val) ** 2
-            return w_sym, w_sym
-
-        def _branch(sign: int) -> float:
-            r_cf = 0.0
-            for k_idx in range(depth, 0, -1):
-                denom = (beta_val + 2.0 * sign * k_idx) ** 2 - a_val - q_val * r_cf
-                r_cf = q_val / denom if abs(denom) > 1e-15 else 0.0
-            return r_cf * r_cf
-
-        return _branch(-1), _branch(+1)
-
-    f0_stray = (4.0 * Q * E_stray) / (m * ω_rf ** 2)
-    c0_x, c1_amp_x = _hill_static_response(a_list[0], q_list[0])
-    x_eq_stray = c0_x * f0_stray
-    x_mm_amp = c1_amp_x * abs(f0_stray)
-
-    f_sec_kHz = [w / kHz for w in omega_sec]
     # the window starts below the slowest secular line, however slow a weak trap makes it
-    slowest = min([f for f in f_sec_kHz if f > 0], default=np.inf)
-    f_min_kHz = min(0.05, 0.3 * slowest)
-    f_max_kHz = max(f_rf_kHz * 1.35, max(f_sec_kHz) * 2.2)
+    stable_f = [f for f in f_sec_kHz if f]
+    f_min_kHz = min(0.05, 0.3 * min(stable_f, default=np.inf))
+    f_max_kHz = max(f_rf_kHz * 1.35, 2.2 * max(stable_f, default=0.0))
     # uniform grid plus points packed around each secular line and its two micromotion sidebands
     resonances = []
-    for f_s in f_sec_kHz:
-        if not f_s > 0:
-            continue
-        resonances.append((f_s, Gamma_disp / kHz))
-        resonances.append((abs(f_rf_kHz - f_s), Gamma_disp / kHz))
-        resonances.append((f_rf_kHz + f_s, Gamma_disp / kHz))
+    for f_s in stable_f:
+        resonances.append((f_s, Gamma_gas / kHz))
+        resonances.append((abs(f_rf_kHz - f_s), Gamma_gas / kHz))
+        resonances.append((f_rf_kHz + f_s, Gamma_gas / kHz))
     f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, resonances)
-    ω = f_kHz * kHz
-    floor = 1e-26
 
-    def _lorentz(w_eval, w0, g_val):
-        return 1.0 / ((w0 ** 2 - w_eval ** 2) ** 2 + (w_eval * g_val) ** 2)
-
+    # noise at every ω + nΩ_rf moves the particle at ω: S_x(ω) = (S_F/m²)·(4/Ω_rf²)²·Σ|y_n/f|²
+    bw = max(2.0 * Gamma_gas, 0.015 * ω_rf)
     psds = []
     for j in range(3):
-        w0 = omega_sec[j]
-        w_minus, w_plus = _hill_sideband_weights(a_list[j], q_list[j], beta_list[j])
-        sec = (Sf_tot[j] / (m * m)) * _lorentz(ω, w0, Gamma_disp)
-        sb_w = np.where(ω <= ω_rf, w_minus, w_plus)
-        sb_diff = sb_w * (Sf_tot[j] / (m * m)) * _lorentz(np.abs(ω - ω_rf), w0, Gamma_disp)
-        sb_sum = w_plus * (Sf_tot[j] / (m * m)) * _lorentz(ω + ω_rf, w0, Gamma_disp)
-        excess = np.zeros_like(ω)
-        if j == 0 and x_mm_amp > 0:
-            bw = max(Gamma_disp * 2.0, 0.015 * ω_rf)
-            excess = (x_mm_amp ** 2 / bw) / (1.0 + ((ω - ω_rf) / bw) ** 2)
-        psds.append((sec + sb_diff + sb_sum + excess + floor).tolist())
+        if not stable_axes[j]:
+            psds.append(None)
+            continue
+        response, total, _ = _hill_fraction(a_list[j], q_list[j], 2 * f_kHz / f_rf_kHz, Gamma_gas / ω_rf)
+        excess = (micromotion[j] ** 2 / bw) / (1.0 + ((f_kHz * kHz - ω_rf) / bw) ** 2)
+        psds.append((Sf_tot[j] / m ** 2 * (4 / ω_rf ** 2) ** 2 * total / np.abs(response) ** 2 + excess).tolist())
+
+    def um(x):
+        return None if x is None else x * 1e6
 
     return {
         'engine': 'python-levisim',
@@ -794,14 +786,17 @@ def compute_paul_spectra(params: dict) -> dict:
             'a': a_list,
             'q': q_list,
             'beta': beta_list,
-            'fx_kHz': float(f_sec_kHz[0]),
-            'fy_kHz': float(f_sec_kHz[1]),
-            'fz_kHz': float(f_sec_kHz[2]),
+            'fx_kHz': f_sec_kHz[0],
+            'fy_kHz': f_sec_kHz[1],
+            'fz_kHz': f_sec_kHz[2],
             'f_rf_kHz': float(f_rf_kHz),
             'gamma_gas_Hz': float(Gamma_gas / Hz),
             'mass_fg': float(m * 1e18),
-            'x_eq_stray_um': float(x_eq_stray * 1e6),
-            'x_micromotion_um': float(x_mm_amp * 1e6),
+            'x_eq_stray_um': um(shift[0]),
+            'x_micromotion_um': um(micromotion[0]),
+            'vertical_axis': 'xyz'[vertical],
+            'sag_um': um(shift[vertical]),
+            'sag_micromotion_um': um(micromotion[vertical]),
         },
     }
 
