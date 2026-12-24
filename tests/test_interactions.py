@@ -117,14 +117,14 @@ def test_coulomb_and_gravity_values():
     positions = np.array([[0, 0, 0], [10*μm, 0, 0]], dtype=float)
     F = Coulomb().forces(positions, particles)
     expected = 1000 * 500 * e**2 / (4*π*ε0 * (10*μm)**2)  # attractive
-    assert F[0, 0] == pytest.approx(expected, rel=1e-14)
-    assert F[1, 0] == pytest.approx(-expected, rel=1e-14)
+    assert F[0, 0] == pytest.approx(expected, rel=1e-14, abs=0)
+    assert F[1, 0] == pytest.approx(-expected, rel=1e-14, abs=0)
     F_g = NewtonianGravity().forces(positions, particles)
-    assert F_g[0, 0] == pytest.approx(G_newton * particles[0].m**2 / (10*μm)**2, rel=1e-14)
+    assert F_g[0, 0] == pytest.approx(G_newton * particles[0].m**2 / (10*μm)**2, rel=1e-14, abs=0)
     # along the line of centres a repulsive Coulomb pair stiffens: K_xx = U'' = 2kq1q2/r³ > 0
     K = Coulomb().stiffness_blocks(positions, [Sphere(r=100*nm, charge=10), Sphere(r=100*nm, charge=10)])
-    assert K[0, 0, 0, 0] == pytest.approx(2 * 100 * e**2 / (4*π*ε0 * (10*μm)**3), rel=1e-14)
-    assert K[0, 0, 1, 1] == pytest.approx(-K[0, 0, 0, 0] / 2, rel=1e-14)
+    assert K[0, 0, 0, 0] == pytest.approx(2 * 100 * e**2 / (4*π*ε0 * (10*μm)**3), rel=1e-14, abs=0)
+    assert K[0, 0, 1, 1] == pytest.approx(-K[0, 0, 0, 0] / 2, rel=1e-14, abs=0)
 
 
 def test_casimir_polder_and_proximity_force_values():
@@ -134,18 +134,18 @@ def test_casimir_polder_and_proximity_force_values():
     positions = np.array([[0, 0, 0], [r, 0, 0]], dtype=float)
     U = Casimir(permittivity=ε).potential(positions, particles)
     # van de Kamp et al., Phys. Rev. A 102, 062807 (2020), Eq. (4)
-    assert U == pytest.approx(-23 * ħ * c / (4*π) * R**6 / r**7 * ((ε - 1)/(ε + 2))**2, rel=1e-14)
+    assert U == pytest.approx(-23 * ħ * c / (4*π) * R**6 / r**7 * ((ε - 1)/(ε + 2))**2, rel=1e-14, abs=0)
     # proximity force with ideal mirrors: Krisnanda et al. npj QI 6, 12 (2020), -π³ħcR/(1440 d²) with f0 = 1
     d = 30*nm
     positions = np.array([[0, 0, 0], [2*R + d, 0, 0]], dtype=float)
     U = Casimir(model='proximity_force', ideal_mirrors=True).potential(positions, particles)
-    assert U == pytest.approx(-π**3 * ħ * c * R / (1440 * d**2), rel=1e-12)
+    assert U == pytest.approx(-π**3 * ħ * c * R / (1440 * d**2), rel=1e-12, abs=0)
 
 
 def test_lifshitz_plate_factor_limits():
     # dilute limit: pairwise summation of the Casimir-Polder r⁻⁷ energy, -23ħc(ε-1)²/(1920π²a³)
     δ = 1e-4
-    assert lifshitz_plate_factor(1 + δ) == pytest.approx(69 / (8 * π**4) * δ**2, rel=1e-3)
+    assert lifshitz_plate_factor(1 + δ) == pytest.approx(69 / (8 * π**4) * δ**2, rel=1e-3, abs=0)
     # ideal mirrors, ε → ∞
     assert lifshitz_plate_factor(1e9) == pytest.approx(1.0, abs=2e-3)
     values = [lifshitz_plate_factor(ε) for ε in (2, 3.8, 10, 100)]
@@ -232,7 +232,7 @@ def test_coupling_rate_conversion_and_frequency_shifts():
         n = dim.trap_index - 1
         expected = np.sqrt(bare.Ω**2 + K[n, n, a, a] / dim.m)
         assert dim.Ω == pytest.approx(expected, rel=1e-13)
-        assert dim.zpf == pytest.approx(np.sqrt(ħ / (2 * dim.m * dim.Ω)), rel=1e-14)
+        assert dim.zpf == pytest.approx(np.sqrt(ħ / (2 * dim.m * dim.Ω)), rel=1e-14, abs=0)
     G = mtrap.mechanical_coupling_matrix
     for jj, lj in enumerate(mtrap.labels):
         for kk, lk in enumerate(mtrap.labels):

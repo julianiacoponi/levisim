@@ -103,10 +103,10 @@ def test_blue_tone_projection_is_minus_cot_theta():
     trap = _trap(0.4, 0.0, θ=θ)
     red, blue = trap.tones
     for label in ('x1', 'y1'):
-        assert blue.couplings[label] / red.couplings[label] == pytest.approx(-1 / np.tan(θ), rel=1e-12)
+        assert blue.couplings[label] / red.couplings[label] == pytest.approx(-1 / np.tan(θ), rel=1e-12, abs=0)
     # and the requested coupling ratio is met once the projections are accounted for
     G_blue, G_red = blue.amplitude * blue.couplings['x1'], red.amplitude * red.couplings['x1']
-    assert abs(G_blue / G_red) == pytest.approx(0.4, rel=1e-12)
+    assert abs(G_blue / G_red) == pytest.approx(0.4, rel=1e-12, abs=0)
 
 
 def test_orthogonal_entanglement_does_not_depend_on_the_relative_tone_phase():

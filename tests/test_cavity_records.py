@@ -177,8 +177,8 @@ def test_instantaneous_variance_and_spectrum_against_closed_forms():
     # ∫ S df over the Nyquist band of the exact discrete spectrum is the variance of the samples
     f = np.linspace(-0.5 / Δt, 0.5 / Δt, 400_001)
     S_inst = sim.record_spectrum('x1_inst', f)
-    assert simpson(S_inst, x=f) == pytest.approx(V, rel=1e-4)
-    assert np.var(sim.records['x1_inst']) == pytest.approx(V, rel=0.05)
+    assert simpson(S_inst, x=f) == pytest.approx(V, rel=1e-4, abs=0)
+    assert np.var(sim.records['x1_inst']) == pytest.approx(V, rel=0.05, abs=0)
     # the averaged record is the filtered one: smaller variance
     assert simpson(sim.record_spectrum('x1', f), x=f) < 0.95 * V      # 0.92 V here
     # the simulated PSD follows the discrete theory, and the continuous theory has no sinc²

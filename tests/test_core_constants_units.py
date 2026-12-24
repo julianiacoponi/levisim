@@ -115,8 +115,8 @@ def test_plain_hertz_family_does_not():
 def test_mass_prefixes_are_relative_to_grams():
     assert units.kg == 1
     assert units.grams == 1e-3
-    assert units.ng == pytest.approx(1e-12)
-    assert units.fg == pytest.approx(1e-18)
+    assert units.ng == pytest.approx(1e-12, rel=1e-12, abs=0)
+    assert units.fg == pytest.approx(1e-18, rel=1e-12, abs=0)
 
 
 def test_pressure_conversions():

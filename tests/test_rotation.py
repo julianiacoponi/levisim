@@ -95,7 +95,7 @@ def test_aligned_particle_has_no_torque_and_the_analytic_stiffness():
     K = tweezer.torque_stiffness(particle)
     expected = 0.5 * E0**2 * (α_par - α_perp)
     # the recoil of the radiated angular momentum changes it at O(k³α) ~ 1e-4
-    assert np.allclose(np.diag(K), [expected, 0, expected], rtol=1e-3)
+    assert np.allclose(np.diag(K), [expected, 0, expected], rtol=1e-3, atol=0)
     # the point-dipole torques alone (the finite-size torque is on by default for a spheroid)
     trap = Trap(tweezer=tweezer, particle=particle, finite_size_torque=False)
     assert trap.Ωθ['α'] == pytest.approx(np.sqrt(K[0, 0] / trap.Ij['α']), rel=1e-12)
@@ -149,7 +149,7 @@ def test_spin_torque_on_a_lossless_anisotropic_particle_in_circular_light():
         α = np.real(np.diag(particle.body_effective_polarisability_tensor(k)))
         τ = tweezer.torque(np.zeros(3), 0.0, particle)
         expected = k**3 * E0**2 * (α[2] - α[0])**2 / (24 * π * ε0)
-        assert τ[2] == pytest.approx(expected, rel=2e-3)
+        assert τ[2] == pytest.approx(expected, rel=2e-3, abs=0)
         assert np.allclose(τ[:2], 0, atol=1e-6 * expected)
 
 
@@ -208,7 +208,7 @@ def test_permanent_dipole_torque_and_libration_frequency():
     field = UniformElectricField((0, 0, E))
     tilted = axis_angle_quaternion('x', 0.01)
     τ = field.torque(np.zeros(3), 0.0, particle, orientation=tilted)
-    assert τ == pytest.approx([-p0 * E * np.sin(0.01), 0, 0], rel=1e-12)
+    assert τ == pytest.approx([-p0 * E * np.sin(0.01), 0, 0], rel=1e-12, abs=0)
     K = field.torque_stiffness(particle)
     assert np.allclose(K, np.diag([p0 * E, p0 * E, 0]), rtol=1e-12, atol=1e-40)
     trap = Trap(fields=[field], particle=particle)
@@ -330,7 +330,7 @@ def test_light_couplings_against_rudolph_2021():
     # the coherent-scattering parts (Dimension.G also has the dispersive coupling of the cavity's own
     # standing wave, which Rudolph et al. do not consider)
     G_x, G_γ = x.G - x.dispersive_G, γ.G - γ.dispersive_G
-    assert (G_γ.real / γ.zpf) / (G_x.real / x.zpf) == pytest.approx(ratio, rel=1e-10)
+    assert (G_γ.real / γ.zpf) / (G_x.real / x.zpf) == pytest.approx(ratio, rel=1e-10, abs=0)
 
 
 def test_generic_expansion_reproduces_the_translational_couplings():
@@ -518,7 +518,7 @@ def test_parametric_feedback_cools_at_the_harmonic_rate():
         θ, θ_dot = -n[:, 0], -np.cross(ω, n)[:, 0]
         E = 0.5 * I * θ_dot**2 + 0.5 * K * θ**2
         energies[sign] = E[-400:].mean()  # over the last period
-    assert energies[1] == pytest.approx(E0 / 2, rel=0.03)
+    assert energies[1] == pytest.approx(E0 / 2, rel=0.03, abs=0)
     assert energies[-1] > E0
 
 
@@ -543,7 +543,7 @@ def test_finite_size_torque_against_finite_differences_and_kamba_eq3():
     particle = Ellipsoid(176*nm, 175.3*nm, 174.5*nm)
     m = particle.m
     S_body = second_moment_tensor(particle.inertia_tensor) / m
-    assert np.allclose(S_body, np.diag([176**2, 175.3**2, 174.5**2]) * nm**2 / 5, rtol=1e-12)
+    assert np.allclose(S_body, np.diag([176**2, 175.3**2, 174.5**2]) * nm**2 / 5, rtol=1e-12, atol=0)
     k = m * np.diag([65.0, 73.5, 205.0])**2 * (2 * π * 1e3)**2
     R0 = quaternion_to_rotation_matrix(quaternion_from_rotation_vector([0.2, -0.3, 0.1]))
     S = R0 @ S_body @ R0.T
@@ -630,5 +630,5 @@ def test_rotating_anisotropic_nanorod_translational_fdt_and_numba_parity():
     )
     KE_trans = sim_eq.translational_kinetic_energies()[20_000:]
     KE_rot = sim_eq.rotational_kinetic_energies()[20_000:]
-    assert np.mean(KE_trans) == pytest.approx(1.5 * kB * trap_free.gas.T, rel=0.18)
-    assert np.mean(KE_rot) == pytest.approx(1.5 * kB * trap_free.gas.T, rel=0.18)
+    assert np.mean(KE_trans) == pytest.approx(1.5 * kB * trap_free.gas.T, rel=0.18, abs=0)
+    assert np.mean(KE_rot) == pytest.approx(1.5 * kB * trap_free.gas.T, rel=0.18, abs=0)

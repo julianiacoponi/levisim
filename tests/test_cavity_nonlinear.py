@@ -13,6 +13,7 @@ Tests of the nonlinear CavitySimulation (levisim.simulation.nonlinear_cavity, mo
 import numpy as np
 import pytest
 from scipy.integrate import quad
+from scipy.linalg import expm
 
 from levisim.core.units import K, degrees, mbar, nm, μs
 from levisim.multiphysics.covariance import quadrature_drift_matrix
@@ -179,7 +180,7 @@ def test_scattering_force_equilibrium_matches_the_trap():
     mtrap = physical(1, 3, trap_kwargs=[{'photon_recoil': True}])
     model = NonlinearCavityModel(mtrap)
     trap = mtrap.traps[0]
-    assert model.r_eq[0, 2] == pytest.approx(trap.z_eq_exact, rel=1e-9)
+    assert model.r_eq[0, 2] == pytest.approx(trap.z_eq_exact, rel=1e-9, abs=0)
     assert abs(model.r_eq[0, 0]) < 1e-15 and abs(model.r_eq[0, 1]) < 1e-15
     # the stiffness there is the tweezer's at z_eq (softer than at the focus)
     K_eq = model.stiffness_at_equilibrium()[0]
@@ -287,7 +288,7 @@ def test_split_step_convergence_order(off_node):
     assert 1.6 < order < 2.4, order
     # at the default Δt = 0.1 μs and thermal amplitude the error is tiny relative to the rms
     h, error = strong_errors(model, 4 * μs, δ, 32, [0, 4], amplitude=1.0)
-    assert h[0] == pytest.approx(0.125 * μs)
+    assert h[0] == pytest.approx(0.125 * μs, rel=1e-12, abs=0)
     assert error[0] < 1e-4
 
 
@@ -381,19 +382,33 @@ def test_numpy_and_numba_agree(off_node, stage):
 
 
 @pytest.mark.slow
-def test_heun_cross_check_and_seeding():
-    mtrap = cold(3)
+@pytest.mark.parametrize('integrator, substeps', [('split', 1), ('heun', 8)])
+def test_both_integrators_reproduce_the_exact_transient_covariance(integrator, substeps):
+    """
+    From rest at the equilibrium the covariance of the linearised model is V(t) = V∞ - exp(At)·V∞·exp(Aᵀt).
+    With a bath at 3 K the motion stays small enough for the nonlinear terms to be negligible. Every entry of
+    the 8 × 8 matrix is compared within five standard errors of a sample covariance, sqrt((V_ii·V_jj + V_ij²)/K).
+    """
+    mtrap, K, N = cold(3), 2000, 100
+    sim = CavitySimulation(mtrap, model='nonlinear', integrator=integrator, substeps=substeps, num_samples=N, Δt=0.1 * μs,
+                           num_trajectories=K, seed=5, initial_state='zero', store_state=True, backend='numpy',
+                           detection=[Position('x1')])
+    assert ('Heun' in sim.RK_method) == (integrator == 'heun')
+    model = sim.nonlinear_model
+    V_ss = model.steady_state_covariance()
+    propagator = expm(model.quadrature_system.A * N * sim.Δt)
+    V = V_ss - propagator @ V_ss @ propagator.T
+    final = sim.states[:, -1]
+    standard_error = np.sqrt((np.outer(np.diag(V), np.diag(V)) + V**2) / K)
+    assert np.all(np.abs(final.T @ final / K - V) < 5 * standard_error)
 
-    def kw():
-        return {'model': 'nonlinear', 'num_samples': 2**12, 'Δt': 0.1 * μs, 'num_trajectories': 8, 'backend': 'numpy',
-                'detection': [Position('x1')]}
-    split = CavitySimulation(mtrap, seed=5, **kw())
-    again = CavitySimulation(mtrap, seed=5, **kw())
-    assert np.array_equal(split.records['x1'], again.records['x1'])
-    heun = CavitySimulation(mtrap, seed=6, integrator='heun', substeps=8, **kw())
-    assert 'Heun' in heun.RK_method
-    v_split, v_heun = np.var(split.records['x1']), np.var(heun.records['x1'])
-    assert v_heun == pytest.approx(v_split, rel=0.25)
+
+def test_the_same_seed_gives_the_same_nonlinear_run():
+    mtrap = cold(3)
+    kw = {'model': 'nonlinear', 'num_samples': 2**8, 'Δt': 0.1 * μs, 'num_trajectories': 2, 'backend': 'numpy'}
+    first, again, other = (CavitySimulation(mtrap, seed=seed, detection=[Position('x1')], **kw).records['x1'] for seed in (5, 5, 6))
+    assert np.array_equal(first, again)
+    assert not np.array_equal(first, other)
 
 
 def test_explicit_numba_without_a_compiled_kernel_raises():

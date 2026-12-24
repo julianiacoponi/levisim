@@ -152,7 +152,7 @@ def test_dispersive_coupling_is_along_the_cavity_axis_with_the_phase_of_the_stat
     θ = mtrap.traps[0].drive_tweezer.θ
     assert z.dispersive_G == 0
     assert abs((x.dispersive_G / α).imag) < 1e-12 * abs(x.dispersive_G / α)  # ∝ ᾱ
-    assert (x.dispersive_G / x.zpf) / (y.dispersive_G / y.zpf) == pytest.approx(np.tan(θ), rel=1e-12)
+    assert (x.dispersive_G / x.zpf) / (y.dispersive_G / y.zpf) == pytest.approx(np.tan(θ), rel=1e-12, abs=0)
     # ~1e-3 of the coherent-scattering coupling
     assert 1e-4 < abs(x.dispersive_G) / abs(x.G) < 1e-2
 
@@ -283,7 +283,7 @@ def test_cavity_terms_use_the_radiation_reaction_corrected_polarisability():
     assert np.real(trap.α_eff) / α0 - 1 == pytest.approx(-x**2 / (1 + x**2), rel=1e-6)
     assert 4e-5 < x**2 < 6e-5
     static = build([π/4], cavity_effective_polarisability=False)
-    assert trap.Ed / static.traps[0].Ed == pytest.approx(np.real(trap.α_eff) / α0, rel=1e-14)
+    assert trap.Ed / static.traps[0].Ed == pytest.approx(np.real(trap.α_eff) / α0, rel=1e-14, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------

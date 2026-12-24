@@ -40,12 +40,13 @@ def test_potential_curvature_is_the_stiffness_and_its_gradient_the_force():
     for j, axis in enumerate('xyz'):
         e = np.eye(3)[j] * h
         curvature = (trap.Utw(*e) - 2 * trap.Utw(0, 0, 0) + trap.Utw(*(-e))) / h**2
-        assert curvature == pytest.approx(trap.kj[axis], rel=1e-5)
+        assert curvature == pytest.approx(trap.kj[axis], rel=1e-5, abs=0)
     r = np.array([0.13, -0.21, 0.4]) * trap.tweezer.w0
+    h = 1e-4 * trap.tweezer.w0          # truncation error (h/w0)² ~ 1e-8 of the force
     gradient = np.array([(trap.Utw(*(r + h*e)) - trap.Utw(*(r - h*e))) / (2*h) for e in np.eye(3)])
-    assert -gradient == pytest.approx(np.array(trap.Ftw(*r)), rel=1e-6)
-    assert trap.U_depth == pytest.approx(np.real(trap.α_eff) * trap.tweezer.E0**2 / 4, rel=1e-14)
-    assert trap.v_escape == pytest.approx(np.sqrt(2 * trap.U_depth / trap.bead.m), rel=1e-14)
+    assert -gradient == pytest.approx(np.array(trap.Ftw(*r)), rel=1e-7, abs=0)
+    assert trap.U_depth == pytest.approx(np.real(trap.α_eff) * trap.tweezer.E0**2 / 4, rel=1e-14, abs=0)
+    assert trap.v_escape == pytest.approx(np.sqrt(2 * trap.U_depth / trap.bead.m), rel=1e-14, abs=0)
     assert trap.tweezer.potential(r, trap.bead) == trap.Utw(*r)
 
 
@@ -164,7 +165,7 @@ def test_hybrid_paul_multitrap_frequencies_are_the_floquet_values(q_axis):
     mt, paul, bead, tweezer = _hybrid_paul_multitrap(q_axis)
     K_tw = np.diag(Trap(tweezer=tweezer, bead=bead).stiffness_tensor)
     a, q = paul.mathieu_parameters(bead, extra_stiffness=K_tw)
-    assert abs(q[0]) == pytest.approx(q_axis, rel=1e-12)
+    assert abs(q[0]) == pytest.approx(q_axis, rel=1e-12, abs=0)
     trap = mt.traps[0]
     assert mt.floquet_paul_traps == {1}
     for j, axis in enumerate('xyz'):
@@ -258,7 +259,7 @@ def test_dark_focus_quartic_coefficients_match_2d_finite_differences(phase_deg, 
     # Check exact closed-form dark-focus values at θ=π, gauss_weight=0.5 (k_ρz factor is 8.0, not 4.0)
     if phase_deg == 180.0 and gauss_weight == 0.50:
         V_scale = df.potential_scale(p)
-        assert kz == pytest.approx(4.0 * V_scale / df.zR**2, rel=1e-14)
+        assert kz == pytest.approx(4.0 * V_scale / df.zR**2, rel=1e-14, abs=0)
         assert krz == pytest.approx(8.0 * V_scale / (df.w0**2 * df.zR**2), rel=1e-14)
         assert kr == pytest.approx(8.0 * V_scale / df.w0**4, rel=1e-14)
 
@@ -283,8 +284,8 @@ def test_dark_focus_evaluates_permittivity_at_beam_wavelength_and_guards_tensor(
     df = DarkFocusTweezer(Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53)
     p_1064 = Sphere(r=575 * nm, material=FUSED_SILICA, λ=1064 * nm)
     p_780 = Sphere(r=575 * nm, material=FUSED_SILICA, λ=780 * nm)
-    assert df.refractive_index_ratio(p_1064) == pytest.approx(df.refractive_index_ratio(p_780), rel=1e-14)
-    assert df.potential_scale(p_1064) == pytest.approx(df.potential_scale(p_780), rel=1e-14)
+    assert df.refractive_index_ratio(p_1064) == pytest.approx(df.refractive_index_ratio(p_780), rel=1e-14, abs=0)
+    assert df.potential_scale(p_1064) == pytest.approx(df.potential_scale(p_780), rel=1e-14, abs=0)
     # Confirm FUSED_SILICA actually differs between 780 nm and 1064 nm
     assert FUSED_SILICA.εr(780 * nm) != pytest.approx(FUSED_SILICA.εr(1064 * nm), rel=1e-4)
 
@@ -292,7 +293,7 @@ def test_dark_focus_evaluates_permittivity_at_beam_wavelength_and_guards_tensor(
     iso_mat = Material('iso_tensor', ρ=2200.0, permittivity=1.45**2 * np.eye(3))
     p_iso = Sphere(r=575 * nm, material=iso_mat)
     p_scalar = Sphere(r=575 * nm, material=Material('s', ρ=2200.0, permittivity=1.45**2))
-    assert df.potential_scale(p_iso) == pytest.approx(df.potential_scale(p_scalar), rel=1e-14)
+    assert df.potential_scale(p_iso) == pytest.approx(df.potential_scale(p_scalar), rel=1e-14, abs=0)
 
     p_aniso = Sphere(r=575 * nm, material=VATERITE)
     with pytest.raises(ValueError, match='isotropic'):
@@ -323,17 +324,17 @@ def test_trap_t_eff_and_theory_satisfy_fdt_with_eddy_current_and_paul_noise():
     # Trap.theory includes per-axis EddyCurrentDamping force noise and satisfies equipartition
     theory = trap.theory
     S_eddy = np.diag(eddy.noise(particle))
-    assert theory.Sffx == pytest.approx(2.0 * (trap.Sth_j['x'] + S_eddy[0]), rel=1e-12)
-    assert theory.Sffz == pytest.approx(2.0 * (trap.Sth_j['z'] + S_eddy[2]), rel=1e-12)
+    assert theory.Sffx == pytest.approx(2.0 * (trap.Sth_j['x'] + S_eddy[0]), rel=1e-12, abs=0)
+    assert theory.Sffz == pytest.approx(2.0 * (trap.Sth_j['z'] + S_eddy[2]), rel=1e-12, abs=0)
     # Integrated one-sided PSD ∫_0^∞ S_jj(f) df = Sff_j / (4 m² Γ_j Ω_j²) = kB T_eff / (m Ω_j²)
     for axis, Sff, Γ, Ω in (
         ('x', theory.Sffx, trap.Γx, trap.Ωx),
         ('z', theory.Sffz, trap.Γz, trap.Ωz),
     ):
         var_from_theory = Sff / (4.0 * particle.m**2 * Γ * Ω**2)
-        assert var_from_theory == pytest.approx(kB * trap.T_eff[axis] / (particle.m * Ω**2), rel=1e-12)
+        assert var_from_theory == pytest.approx(kB * trap.T_eff[axis] / (particle.m * Ω**2), rel=1e-12, abs=0)
     theory.one_sided = False
-    assert theory.Sffz == pytest.approx(trap.Sth_j['z'] + S_eddy[2], rel=1e-12)
+    assert theory.Sffz == pytest.approx(trap.Sth_j['z'] + S_eddy[2], rel=1e-12, abs=0)
 
     # PaulTrap electrode noise enters T_eff and theory iff noise_in_simulation=True
     p_chg = Sphere(r=100 * nm, charge=500)
@@ -347,7 +348,7 @@ def test_trap_t_eff_and_theory_satisfy_fdt_with_eddy_current_and_paul_noise():
         (trap_paul.Sth_j['x'] + S_paul[0]) / (2.0 * p_chg.m * kB * trap_paul.Γx), rel=1e-12,
     )
     assert trap_paul.T_eff['x'] > 300.0
-    assert trap_paul.theory.Sffx == pytest.approx(2.0 * (trap_paul.Sth_j['x'] + S_paul[0]), rel=1e-12)
+    assert trap_paul.theory.Sffx == pytest.approx(2.0 * (trap_paul.Sth_j['x'] + S_paul[0]), rel=1e-12, abs=0)
 
     paul_quiet = PaulTrap.ring(
         200.0, 20 * kHz, r0=1 * mm, voltage_noise_psd=(1e-6)**2, noise_distances=1 * mm,
@@ -521,18 +522,18 @@ def test_focussing_optics_x_polarisation_dispersion_and_medium_index():
     # Optical theorem in medium ε_r: σ_ext = k Im(α)/(ε0 ε_r) == σ_sca = k⁴ |α|²/(6π ε0² ε_r²)
     σ_ext = fo_med.k * np.imag(α_med) / (ε0 * fo_med.εr)
     σ_sca = fo_med.k**4 * abs(α_med)**2 / (6 * π * ε0**2 * fo_med.εr**2)
-    assert σ_ext == pytest.approx(σ_sca, rel=1e-14)
+    assert σ_ext == pytest.approx(σ_sca, rel=1e-14, abs=0)
     # F_scattering = (n σ_ext / c) * S == 0.5 * k * Im(α_med) * |E|² for S = 0.5 * n * ε0 * c * |E|²
     E_sq = 1e14
     S_val = 0.5 * fo_med.n * ε0 * c * E_sq
-    assert fo_med.F_scattering(S_val, particle=bead) == pytest.approx(0.5 * fo_med.k * np.imag(α_med) * E_sq, rel=1e-14)
+    assert fo_med.F_scattering(S_val, particle=bead) == pytest.approx(0.5 * fo_med.k * np.imag(α_med) * E_sq, rel=1e-14, abs=0)
 
 
 def test_gold_has_dc_conductivity_for_eddy_current_damping():
     assert GOLD.conductivity == pytest.approx(4.52e7, rel=1e-6)
     eddy = EddyCurrentDamping(LocalFieldExpansion(gradient=np.diag([100.0, 100.0, -200.0])))
     rates = eddy.damping_rates(Sphere(r=50 * μm, material=GOLD))
-    assert np.all(rates > 0) and rates[2] == pytest.approx(4.0 * rates[0], rel=1e-14)
+    assert np.all(rates > 0) and rates[2] == pytest.approx(4.0 * rates[0], rel=1e-14, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -541,9 +542,9 @@ def test_gold_has_dc_conductivity_for_eddy_current_damping():
 def test_mathieu_pure_dc_axis_q_zero_for_arbitrary_positive_a():
     for a in (0.25, 1.0, 2.0, 4.0, 6.2533, 50.0):
         assert mathieu_first_region_stable(a, 0.0) is True
-        assert mathieu_characteristic_exponent(a, 0.0) == pytest.approx(np.sqrt(a), rel=1e-14)
+        assert mathieu_characteristic_exponent(a, 0.0) == pytest.approx(np.sqrt(a), rel=1e-14, abs=0)
         for order in ('lowest', 'next', 'exact'):
-            assert mathieu_secular_beta(a, 0.0, order) == pytest.approx(np.sqrt(a), rel=1e-14)
+            assert mathieu_secular_beta(a, 0.0, order) == pytest.approx(np.sqrt(a), rel=1e-14, abs=0)
 
     for a in (0.0, -0.5):
         assert mathieu_first_region_stable(a, 0.0) is False

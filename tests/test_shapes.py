@@ -103,10 +103,10 @@ def test_orientation_is_validated_and_rotates_lab_tensors():
     assert np.array_equal(sp.lab_polarisability_tensor(), body)
     sp.orientation = body_axis_to_quaternion((0, 1, 0))
     lab = sp.lab_polarisability_tensor()
-    assert np.isclose(lab[1, 1], body[2, 2], rtol=1e-14)
-    assert np.isclose(lab[0, 0], body[0, 0], rtol=1e-14)
-    assert np.isclose(sp.α, body[2, 2], rtol=1e-14)
-    assert np.allclose(sp.lab_inertia_tensor, sp.rotation_matrix @ sp.inertia_tensor @ sp.rotation_matrix.T)
+    assert np.isclose(lab[1, 1], body[2, 2], rtol=1e-14, atol=0)
+    assert np.isclose(lab[0, 0], body[0, 0], rtol=1e-14, atol=0)
+    assert np.isclose(sp.α, body[2, 2], rtol=1e-14, atol=0)
+    assert np.allclose(sp.lab_inertia_tensor, sp.rotation_matrix @ sp.inertia_tensor @ sp.rotation_matrix.T, atol=0)
     with pytest.raises(ValueError):
         sp.orientation = (0.5, 0, 0, 0)
 
@@ -122,7 +122,7 @@ def test_depolarisation_factors_sum_to_one_and_match_the_integral(abc):
     for i, ai in enumerate(abc):
         integrand = lambda s, ai=ai: 1 / ((s + ai**2) * np.sqrt((s + a**2) * (s + b**2) * (s + c**2)))
         direct = a * b * c / 2 * quad(integrand, 0, np.inf, epsabs=0, epsrel=1e-12, limit=200)[0]
-        assert np.isclose(L[i], direct, rtol=1e-9)
+        assert np.isclose(L[i], direct, rtol=1e-9, atol=0)
 
 
 @pytest.mark.parametrize('p', [1e-3, 0.05, 0.3, 0.9, 0.999, 1.001, 1.2, 3, 20, 1e3])
@@ -146,12 +146,12 @@ def test_depolarisation_limits():
 @pytest.mark.parametrize('abc', [(1, 2, 3), (1, 1, 3), (3, 1, 1), (2, 2, 1), (0.2, 1, 5)])
 def test_ellipsoid_area_matches_quadrature(abc):
     _, _, weights = ellipsoid_surface_quadrature(*abc)
-    assert np.isclose(ellipsoid_surface_area(*abc), weights.sum(), rtol=1e-12)
+    assert np.isclose(ellipsoid_surface_area(*abc), weights.sum(), rtol=1e-12, atol=0)
 
 
 @pytest.mark.parametrize('a, b', [(300*nm, 100*nm), (50*nm, 200*nm)])
 def test_spheroid_area_closed_form(a, b):
-    assert np.isclose(Spheroid(a, b).A, ellipsoid_surface_area(b, b, a), rtol=1e-13)
+    assert np.isclose(Spheroid(a, b).A, ellipsoid_surface_area(b, b, a), rtol=1e-13, atol=0)
 
 
 def volume_integrals(points, weights, ρ):
@@ -177,8 +177,8 @@ def test_ellipsoid_volume_mass_inertia():
     e = Ellipsoid(50*nm, 80*nm, 130*nm, material=M.SILICON)
     pts, w = ellipsoid_volume_quadrature(e.a, e.b, e.c)
     m, I = volume_integrals(pts, w, e.ρ)
-    assert np.isclose(e.V, w.sum(), rtol=1e-12)
-    assert np.isclose(e.m, m, rtol=1e-12)
+    assert np.isclose(e.V, w.sum(), rtol=1e-12, atol=0)
+    assert np.isclose(e.m, m, rtol=1e-12, atol=0)
     assert np.allclose(e.inertia_tensor, I, rtol=1e-11, atol=1e-12 * np.max(I))
 
 
@@ -192,9 +192,9 @@ def test_cylinder_volume_area_inertia():
     W = np.einsum('i,j,k->ijk', wz, wρ, np.full(32, 2*π/32)) * P
     pts = np.stack([P*np.cos(F), P*np.sin(F), Z], -1).reshape(-1, 3)
     _, I = volume_integrals(pts, W.ravel(), c.ρ)
-    assert np.isclose(c.V, W.sum(), rtol=1e-12)
+    assert np.isclose(c.V, W.sum(), rtol=1e-12, atol=0)
     assert np.allclose(c.inertia_tensor, I, rtol=1e-12, atol=1e-12 * np.max(I))
-    assert np.isclose(c.A, cylinder_surface_quadrature(c.length, c.radius)[2].sum(), rtol=1e-13)
+    assert np.isclose(c.A, cylinder_surface_quadrature(c.length, c.radius)[2].sum(), rtol=1e-13, atol=0)
     assert isinstance(Rod(1*μm, 50*nm), Cylinder)
     disk = Disk(radius=200*nm, thickness=20*nm)
     assert disk.length == disk.thickness == 20*nm and disk.aspect_ratio == pytest.approx(0.05)
@@ -204,14 +204,14 @@ def test_dumbbell_inertia_parallel_axis():
     r = 50*nm
     d = Dumbbell(r)
     m_s = Sphere(r=r).m
-    assert np.isclose(d.m, 2*m_s, rtol=1e-15)
+    assert np.isclose(d.m, 2*m_s, rtol=1e-15, atol=0)
     # two touching equal spheres: I_zz = 2·(2/5) m r², I_xx = I_zz + 2 m r²
-    assert np.allclose(np.diag(d.inertia_tensor), [2.8*m_s*r**2, 2.8*m_s*r**2, 0.8*m_s*r**2], rtol=1e-14)
+    assert np.allclose(np.diag(d.inertia_tensor), [2.8*m_s*r**2, 2.8*m_s*r**2, 0.8*m_s*r**2], rtol=1e-14, atol=0)
     u = Dumbbell(50*nm, 30*nm, separation=120*nm)
     (m1, m2), (z1, z2) = u.sphere_masses, u.sphere_positions
     assert np.isclose(m1*z1 + m2*z2, 0, atol=1e-30)
     μ = m1*m2/(m1 + m2)
-    assert np.isclose(u.inertia_tensor[0, 0] - u.inertia_tensor[2, 2], μ * 120e-9**2, rtol=1e-13)
+    assert np.isclose(u.inertia_tensor[0, 0] - u.inertia_tensor[2, 2], μ * 120e-9**2, rtol=1e-13, atol=0)
     with pytest.raises(ValueError):
         Dumbbell(50*nm, 30*nm, separation=70*nm)
 
@@ -259,7 +259,7 @@ def test_spheroid_approaches_the_sphere_continuously():
     near = Spheroid(R0 * (1 + 1e-7), R0)
     assert np.allclose(near.translational_damping_tensor(GAS), sphere.translational_damping_tensor(GAS), rtol=1e-6)
     assert np.allclose(near.rotational_damping_tensor(GAS), sphere.rotational_damping_tensor(GAS), rtol=1e-6)
-    assert np.allclose(near.static_polarisability_tensor(), sphere.static_polarisability_tensor(), rtol=1e-6)
+    assert np.allclose(near.static_polarisability_tensor(), sphere.static_polarisability_tensor(), rtol=1e-6, atol=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -271,7 +271,7 @@ def test_spheroid_polarisability_components():
     L = sp.depolarisation_factors
     α = sp.static_polarisability_tensor()
     for i in range(3):
-        assert np.isclose(α[i, i], ε0 * sp.V * (εr - 1) / (1 + L[i]*(εr - 1)), rtol=1e-15)
+        assert np.isclose(α[i, i], ε0 * sp.V * (εr - 1) / (1 + L[i]*(εr - 1)), rtol=1e-15, atol=0)
     assert α[2, 2] > α[0, 0] == α[1, 1]
     oblate = Spheroid(50*nm, 150*nm).static_polarisability_tensor()
     assert oblate[2, 2] < oblate[0, 0]
@@ -282,7 +282,7 @@ def test_birefringent_spheroid_aligned_axes():
     ε = np.diag(M.VATERITE.εr_tensor())
     L = sp.depolarisation_factors
     α = sp.static_polarisability_tensor()
-    assert np.allclose(np.diag(α), ε0 * sp.V * (ε - 1) / (1 + np.asarray(L)*(ε - 1)), rtol=1e-14)
+    assert np.allclose(np.diag(α), ε0 * sp.V * (ε - 1) / (1 + np.asarray(L)*(ε - 1)), rtol=1e-14, atol=0)
     assert np.allclose(α - np.diag(np.diag(α)), 0)
     # a general (rotated) permittivity tensor: matrix form, symmetric
     R = quaternion_to_rotation_matrix(random_quaternion())
@@ -296,20 +296,20 @@ def test_radiation_reaction_tensor_obeys_the_optical_theorem():
     k = 2*π / sp.λ
     α_eff = sp.lab_polarisability_tensor(radiation_reaction=True)
     for e in np.eye(3):
-        assert np.isclose(np.imag(e @ α_eff @ e), k**3 / (6*π*ε0) * np.linalg.norm(α_eff @ e)**2, rtol=1e-10)
-    assert np.allclose(sp.effective_polarisability_tensor(k), α_eff, rtol=1e-14)
+        assert np.isclose(np.imag(e @ α_eff @ e), k**3 / (6*π*ε0) * np.linalg.norm(α_eff @ e)**2, rtol=1e-10, atol=0)
+    assert np.allclose(sp.effective_polarisability_tensor(k), α_eff, rtol=1e-14, atol=0)
 
 
 def test_dumbbell_polarisability():
     r = 50*nm
     α_s = Sphere(r=r).α
     far = Dumbbell(r, separation=100*μm).static_polarisability_tensor()
-    assert np.allclose(np.diag(far), 2*α_s, rtol=1e-9)
+    assert np.allclose(np.diag(far), 2*α_s, rtol=1e-9, atol=0)
     d = Dumbbell(r)
     α = np.diag(d.static_polarisability_tensor())
     g = α_s / (4*π*ε0 * (2*r)**3)
-    assert np.isclose(α[2], 2*α_s / (1 - 2*g), rtol=1e-13)
-    assert np.isclose(α[0], 2*α_s / (1 + g), rtol=1e-13)
+    assert np.isclose(α[2], 2*α_s / (1 - 2*g), rtol=1e-13, atol=0)
+    assert np.isclose(α[0], 2*α_s / (1 + g), rtol=1e-13, atol=0)
     assert α[2] > 2*α_s > α[0]
     assert np.isclose(sum(d.depolarisation_factors), 1.0, atol=0.05)
 
@@ -318,7 +318,7 @@ def test_cylinder_uses_the_equivalent_spheroid_factors():
     c = Cylinder(length=600*nm, radius=50*nm)
     assert c.depolarisation_factors == spheroid_depolarisation_factors(6.0)
     α = c.static_polarisability_tensor()
-    assert np.isclose(α[2, 2], ε0 * c.V * (c.εr - 1) / (1 + c.depolarisation_factors[2]*(c.εr - 1)))
+    assert np.isclose(α[2, 2], ε0 * c.V * (c.εr - 1) / (1 + c.depolarisation_factors[2]*(c.εr - 1)), atol=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -331,7 +331,7 @@ ACCOMMODATIONS = [(1.0, 1.0), (0.6, 1.3), (0.0, 1.0), (1.0, 0.5)]
 def test_numerical_sphere_drag_matches_table_I(αc, γs):
     s = Sphere(r=100*nm)
     Γ = friction_matrix(surface_integrals(*ellipsoid_surface_quadrature(s.r, s.r, s.r)), s.m, s.inertia_tensor, GAS, αc, γs)
-    assert np.allclose(Γ[:3, :3], s.translational_damping_tensor(GAS, αc, γs), rtol=1e-13)
+    assert np.allclose(Γ[:3, :3], s.translational_damping_tensor(GAS, αc, γs), rtol=1e-13, atol=1e-13 * Γ[0, 0])
     assert np.allclose(Γ[3:, 3:], s.rotational_damping_tensor(GAS, αc), rtol=1e-12, atol=1e-12 * Γ[0, 0])
     # centrosymmetric: no rotranslational coupling (relative to Γ_cm/r)
     assert np.max(np.abs(Γ[:3, 3:])) < 1e-12 * Γ[0, 0] / s.r
@@ -343,7 +343,7 @@ def test_cylinder_table_I_matches_the_surface_integral(length, radius, αc, γs)
     c = Cylinder(length, radius)
     numerical = c.rotranslational_friction_matrix(GAS, αc, γs)
     scale = np.max(np.abs(np.diag(numerical)))
-    assert np.allclose(np.diag(numerical)[:3], np.diag(c.translational_damping_tensor(GAS, αc, γs)), rtol=1e-12)
+    assert np.allclose(np.diag(numerical)[:3], np.diag(c.translational_damping_tensor(GAS, αc, γs)), rtol=1e-12, atol=0)
     assert np.allclose(np.diag(numerical)[3:], np.diag(c.rotational_damping_tensor(GAS, αc, γs)),
                        rtol=1e-12, atol=1e-14 * scale)
     off = numerical - np.diag(np.diag(numerical))
@@ -360,8 +360,8 @@ def test_diffusion_obeys_fluctuation_dissipation_at_gamma_s_1():
         T[:3, :3] = shape.m * np.eye(3)
         T[3:, 3:] = shape.inertia_tensor
         assert mixed_close(D, kB * GAS.T * Γ @ T, rtol=1e-12)
-        assert np.allclose(shape.translational_diffusion_tensor(GAS, 0.8),
-                           kB * GAS.T * shape.m * shape.translational_damping_tensor(GAS, 0.8), rtol=1e-12)
+        assert np.allclose(shape.translational_diffusion_tensor(GAS, 0.8) / (kB * GAS.T * shape.m * Γ[0, 0]),
+                           shape.translational_damping_tensor(GAS, 0.8) / Γ[0, 0], rtol=1e-12, atol=1e-12)
         # a hot surface (γs ≠ 1) breaks the relation
         assert not mixed_close(shape.rotranslational_diffusion_matrix(GAS, 0.8, 1.5),
                                kB * GAS.T * shape.rotranslational_friction_matrix(GAS, 0.8, 1.5) @ T, rtol=1e-3)
@@ -385,7 +385,7 @@ def test_damping_scales_with_gas():
     sp = Spheroid(150*nm, 50*nm)
     other = Gas(P=GAS.P * 7, T=150.0)
     ratio = gas_prefactor(other) / gas_prefactor(GAS)
-    assert np.allclose(sp.translational_damping_tensor(other), ratio * sp.translational_damping_tensor(GAS), rtol=1e-13)
+    assert np.allclose(sp.translational_damping_tensor(other), ratio * sp.translational_damping_tensor(GAS), rtol=1e-13, atol=0)
 
 
 @pytest.mark.parametrize('vth', [None, 500.0])
@@ -399,7 +399,7 @@ def test_near_spherical_spheroid_damps_like_the_sphere_with_and_without_a_vth_ov
     # the sphere's γs ≠ 1 diffusion (through gas_prefactor) scales with the same 〈v〉
     plain = Gas(P=gas.P, T=gas.T)
     ratio = sphere.translational_diffusion_tensor(gas, 1.0, 1.3) / sphere.translational_diffusion_tensor(plain, 1.0, 1.3)
-    assert np.allclose(np.diag(ratio), gas.vth / plain.vth, rtol=1e-13)
+    assert np.allclose(np.diag(ratio), gas.vth / plain.vth, rtol=1e-13, atol=0)
 
 
 def test_dumbbell_drag():
@@ -407,13 +407,13 @@ def test_dumbbell_drag():
     equal = Dumbbell(r)
     Γ = equal.rotranslational_friction_matrix(GAS)
     # translational drag is that of two independent spheres (shadowing is neglected)
-    assert np.allclose(Γ[:3, :3], Sphere(r=r).translational_damping_tensor(GAS), rtol=1e-12)
+    assert np.allclose(Γ[:3, :3], Sphere(r=r).translational_damping_tensor(GAS), rtol=1e-12, atol=1e-12 * Γ[0, 0])
     assert np.max(np.abs(Γ[:3, 3:])) < 1e-12 * Γ[0, 0] / r
     unequal = Dumbbell(50*nm, 30*nm).rotranslational_friction_matrix(GAS)
     assert np.max(np.abs(unequal[:3, 3:])) > 1e-3 * unequal[0, 0] / r
     integrals = Dumbbell(50*nm, 30*nm).gas_surface_integrals
     for G in integrals:
-        assert np.allclose(G, G.T)
+        assert np.allclose(G, G.T, atol=0)
 
 
 def test_diffusion_matrix_is_positive_semidefinite():
@@ -432,13 +432,13 @@ def test_spheroid_trap_uses_the_projected_polarisability(axis):
     e = np.array([0.0, 1.0, 0.0])
     α_eff = e @ sp.lab_polarisability_tensor(radiation_reaction=False) @ e
     expected = np.complex128(e @ sp.effective_polarisability_tensor(tw.k) @ e)
-    assert trap.α_eff == pytest.approx(expected, rel=1e-15)
-    assert trap.α_eff.real == pytest.approx(α_eff, rel=1e-3)
+    assert trap.α_eff == pytest.approx(expected, rel=1e-15, abs=0)
+    assert trap.α_eff.real == pytest.approx(α_eff, rel=1e-3, abs=0)
     for j, w in zip('xyz', (tw.wx0, tw.wy0, tw.wz0)):
         assert trap.Ωj[j] == pytest.approx(np.sqrt(trap.α_eff.real * tw.E0**2 / w**2 / sp.m), rel=1e-14)
     # the closed-form stiffness at the focus equals the finite-difference Hessian of the force
     numerical = super(type(tw), tw).stiffness(np.array([1e-12, 0, 0]), sp)
-    assert np.allclose(np.diag(numerical), np.diag(tw.stiffness(None, sp)), rtol=1e-4)
+    assert np.allclose(np.diag(numerical), np.diag(tw.stiffness(None, sp)), rtol=1e-4, atol=0)
 
 
 def test_spheroid_aligned_with_the_polarisation_is_trapped_more_stiffly():
@@ -465,10 +465,10 @@ def test_tilted_spheroid_gas_damping_per_axis():
     sp = Spheroid(300*nm, 50*nm, orientation=body_axis_to_quaternion((1, 0, 0)))
     trap = Trap(particle=sp)
     body = sp.translational_damping_tensor(trap.gas)
-    assert trap.Γth_j['x'] == pytest.approx(body[2, 2], rel=1e-14)
-    assert trap.Γth_j['y'] == pytest.approx(body[0, 0], rel=1e-14)
-    assert trap.Γth == pytest.approx(np.trace(body) / 3, rel=1e-14)
-    assert trap.Sth_j['x'] == pytest.approx(2 * sp.m * kB * trap.gas.T * trap.Γth_j['x'], rel=1e-14)
+    assert trap.Γth_j['x'] == pytest.approx(body[2, 2], rel=1e-14, abs=0)
+    assert trap.Γth_j['y'] == pytest.approx(body[0, 0], rel=1e-14, abs=0)
+    assert trap.Γth == pytest.approx(np.trace(body) / 3, rel=1e-14, abs=0)
+    assert trap.Sth_j['x'] == pytest.approx(2 * sp.m * kB * trap.gas.T * trap.Γth_j['x'], rel=1e-14, abs=0)
 
 
 def test_anisotropic_particle_in_multitrap_and_simulation():
@@ -492,8 +492,11 @@ def test_birefringent_sphere_in_a_trap_is_scalar():
     trap = Trap(particle=Sphere(r=100*nm, material=M.VATERITE))
     assert np.ndim(trap.α_eff) == 0 and np.ndim(trap.kx) == 0
     no2 = M.VATERITE.εr_tensor()[0, 0]
-    # optic axis (body z) is along the lab z: the y-polarised light sees n_o
-    assert trap.α_eff.real == pytest.approx(Sphere(r=100*nm, material=M.VATERITE.replace(name='o', permittivity=no2)).α, rel=1e-3)
+    # optic axis (body z) is along the lab z: the y-polarised light sees n_o, so α_eff (with its radiation reaction,
+    # which lowers the real part by 1.9e-3 here) is that of an isotropic sphere of index n_o
+    ordinary = Sphere(r=100*nm, material=M.VATERITE.replace(name='o', permittivity=no2))
+    assert abs(trap.α_eff - Trap(particle=ordinary).α_eff) < 1e-12 * abs(trap.α_eff)
+    assert trap.α_eff.real == pytest.approx(ordinary.α, rel=2e-3, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -507,7 +510,7 @@ def test_tabulated_round_trip_of_a_spheroid():
     assert np.array_equal(tab.static_polarisability_tensor(), sp.static_polarisability_tensor())
     assert np.array_equal(tab.translational_damping_tensor(GAS), sp.translational_damping_tensor(GAS))
     other = Gas(P=3e-3, T=200)
-    assert np.allclose(tab.rotational_damping_tensor(other), sp.rotational_damping_tensor(other), rtol=1e-13)
+    assert np.allclose(tab.rotational_damping_tensor(other), sp.rotational_damping_tensor(other), rtol=1e-13, atol=0)
     t_tab, t_sp = Trap(particle=tab), Trap(particle=sp)
     for name in ['α_eff', 'kx', 'Ωx', 'Ωy', 'Ωz', 'Γx', 'Γy', 'Γz']:
         assert np.array_equal(getattr(t_tab, name), getattr(t_sp, name)), name
@@ -526,7 +529,7 @@ def test_tabulated_wavelength_table():
     for λ in λs:
         assert np.array_equal(tab.static_polarisability_tensor(λ), s.static_polarisability_tensor(λ))
     λ = 1064*nm
-    assert np.allclose(tab.static_polarisability_tensor(λ), s.static_polarisability_tensor(λ), rtol=1e-4)
+    assert np.allclose(tab.static_polarisability_tensor(λ), s.static_polarisability_tensor(λ), rtol=1e-4, atol=0)
     assert tab.wavelength_range == (λs[0], λs[-1])
     with pytest.raises(ValueError, match='outside'):
         tab.static_polarisability_tensor(2000*nm)
@@ -535,7 +538,7 @@ def test_tabulated_wavelength_table():
 def test_tabulated_callable_and_constant_inputs():
     α0 = Sphere().α
     tab = TabulatedParticle(mass=1e-18, inertia=[1, 1, 1.5], polarisability=lambda λ: α0 * (1064*nm / λ))
-    assert tab.static_polarisability_tensor(532*nm)[0, 0] == pytest.approx(2*α0)
+    assert tab.static_polarisability_tensor(532*nm)[0, 0] == pytest.approx(2*α0, rel=1e-12, abs=0)
     constant = TabulatedParticle(mass=1e-18, inertia=1.0, polarisability=α0)
     assert np.array_equal(constant.static_polarisability_tensor(), α0 * np.eye(3))
     with pytest.raises(ValueError, match='no volume'):

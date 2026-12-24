@@ -204,7 +204,7 @@ def test_sign_convention_preserves_z_phase_at_zero_tweezer_phase():
 
     for label in ('x1', 'y1', 'z1'):
         assert mt_minus.dimensions[label].G == pytest.approx(mt_plus.dimensions[label].G, rel=1e-14)
-        assert mt_minus.dimensions[label].φ_coupling == pytest.approx(mt_plus.dimensions[label].φ_coupling, rel=1e-14)
+        assert mt_minus.dimensions[label].φ_coupling == pytest.approx(mt_plus.dimensions[label].φ_coupling, rel=1e-14, abs=0)
 
     for method in (QLT.LINEAR_AMPLIFIER_MODEL, QLT.ANALYTIC_INSIDE_CAVITY):
         _, s_plus = mt_plus.all_position_power_spectra(method)
@@ -302,7 +302,7 @@ def test_toy_params_T_recomputes_toy_vth():
         load_in_power_series=False,
     )
     expected_vth = np.sqrt(8 * kB * (10 * K) / (π * mt.gas.m))
-    assert mt.toy_vth == pytest.approx(expected_vth, rel=1e-14)
+    assert mt.toy_vth == pytest.approx(expected_vth, rel=1e-14, abs=0)
     # Explicit vth override must still win
     mt_custom = MultiTrap(
         num_traps=1,
@@ -387,20 +387,20 @@ def test_two_tone_quantum_cooperativity_includes_photon_recoil():
     dims = [mt_rec.dimensions['x1'], mt_rec.dimensions['y1']]
     mean_G2 = np.mean([abs(d.G) ** 2 for d in dims])
     mean_heat = np.mean([d.Γ * d.noise_phonons_exact + mt_rec.recoil_heating_rate_dict[d.label] for d in dims])
-    assert C_rec == pytest.approx(4 * mean_G2 / (mt_rec.cavity.κ * mean_heat), rel=1e-14)
+    assert C_rec == pytest.approx(4 * mean_G2 / (mt_rec.cavity.κ * mean_heat), rel=1e-14, abs=0)
 
 
 def test_two_tone_analytic_optimum_large_cooperativity_closed_form():
     """#149 (PC-m10): analytic_optimum must use exact closed form and never clip at r=4."""
     C = 1e10
     r_p, E_p = analytic_optimum(C, fixed_total_power=True)
-    assert r_p == pytest.approx(0.25 * np.log1p(C), rel=1e-14)
+    assert r_p == pytest.approx(0.25 * np.log1p(C), rel=1e-14, abs=0)
     assert r_p > 5.0
-    assert E_p == pytest.approx(np.log(C / (2 * np.sqrt(1 + C))), rel=1e-14)
+    assert E_p == pytest.approx(np.log(C / (2 * np.sqrt(1 + C))), rel=1e-14, abs=0)
 
     r_r, E_r = analytic_optimum(C, fixed_total_power=False)
-    assert r_r == pytest.approx(0.25 * np.log1p(2 * C), rel=1e-14)
-    assert E_r == pytest.approx(np.log(C / (1 + np.sqrt(1 + 2 * C))), rel=1e-14)
+    assert r_r == pytest.approx(0.25 * np.log1p(2 * C), rel=1e-14, abs=0)
+    assert E_r == pytest.approx(np.log(C / (1 + np.sqrt(1 + 2 * C))), rel=1e-14, abs=0)
 
 
 def test_two_tone_rwa_steady_state_brownian_bath_physical():
@@ -435,13 +435,13 @@ def test_rotate_transverse_axes_renormalisation_and_conditioning():
     Ω1, Ω2 = 122.17 * kHz, 109.37 * kHz
     V0 = rotate_transverse_axes(np.eye(4), Ω1, Ω2, 0.0)
     np.testing.assert_allclose(V0, np.eye(4), atol=1e-14)
-    assert np.linalg.cond(V0) == pytest.approx(1.0, rel=1e-12)
+    assert np.linalg.cond(V0) == pytest.approx(1.0, rel=1e-12, abs=0)
     np.testing.assert_allclose(mean_phonon_numbers(V0), [0.0, 0.0], atol=1e-14)
 
     V45 = rotate_transverse_axes(np.eye(4), Ω1, Ω2, π / 4)
     assert is_physical(V45)
     assert np.linalg.cond(V45) < 10.0
-    assert log_negativity(V45) == pytest.approx(0.5 * abs(np.log(Ω1 / Ω2)), rel=1e-12)
+    assert log_negativity(V45) == pytest.approx(0.5 * abs(np.log(Ω1 / Ω2)), rel=1e-12, abs=0)
 
 
 def test_output_mode_covariance_mirrors_breakpoints_and_splits_tan():
@@ -587,7 +587,7 @@ def test_brownian_bath_homodyne_symmetry_and_covariance_physicality_warning():
     Sqq, Spp, Sqp = output_quadrature_spectra(mt_br, np.array([-150 * kHz, 150 * kHz]), noise='force')
     S_sym = quadrature_spectrum(Sqq, Spp, Sqp, -θ_hom)
 
-    assert S_hom[0] == pytest.approx(S_hom[1], rel=1e-12)
+    assert S_hom[0] == pytest.approx(S_hom[1], rel=1e-12, abs=0)
     np.testing.assert_allclose(S_hom, S_sym, rtol=1e-12)
     np.testing.assert_allclose(S_hom_both, S_hom, rtol=1e-12)
 

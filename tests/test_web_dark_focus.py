@@ -281,7 +281,7 @@ def test_js_dark_focus_off_center_symmetry_quartic_and_malitson():
     dft = DarkFocusTweezer(Power=18.0 * mW, λ=780.0 * nm, NA=0.46, n_medium=1.53,
                            θ=np.pi, gauss_weight=0.70, mie_overlap=True)
     kz_py, krz_py, kr_py = dft.quartic_coefficients(Bead(r=575.0 * nm, λ=780.0 * nm, εr=1.45 ** 2))
-    assert js_gw70['kz_N_m'] == pytest.approx(kz_py, rel=1e-9)
+    assert js_gw70['kz_N_m'] == pytest.approx(kz_py, rel=1e-9, abs=0)
     assert js_gw70['krz_N_m3'] == pytest.approx(krz_py, rel=1e-9)
     assert js_gw70['kr_N_m3'] == pytest.approx(kr_py, rel=1e-9)
 

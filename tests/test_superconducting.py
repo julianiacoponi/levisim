@@ -51,7 +51,7 @@ def test_vinante_image_method_frequencies():
     assert np.allclose(np.delete(np.delete(Kθ, 2, 0), 2, 1), 0, atol=1e-12 * Kθ[2, 2])
     # Eq. (7): R = √(20/3)·g/(ωz ωβ), independent of density and magnetisation
     ωz, ωβ = np.sqrt(4 * g / h0), np.sqrt(5 * h0 * g / (3 * particle.r**2))
-    assert particle.r == pytest.approx(np.sqrt(20 / 3) * g / (ωz * ωβ), rel=1e-12)
+    assert particle.r == pytest.approx(np.sqrt(20 / 3) * g / (ωz * ωβ), rel=1e-12, abs=0)
     # the paper's numbers: z0 = 311 μm, 56.5 Hz and 377 Hz for R = 30.1 μm, ρ = 7430 kg/m³, μ0M = 0.71 T
     assert h0 == pytest.approx(311e-6, rel=0.01)
     assert ωz / (2 * π) == pytest.approx(56.5, rel=0.01)
@@ -67,7 +67,7 @@ def test_image_force_torque_and_stiffness_against_finite_differences():
     assert U > 0
     h = 1e-9
     F_fd = np.array([-(plane.potential(r + h * e, particle) - plane.potential(r - h * e, particle)) / (2 * h) for e in np.eye(3)])
-    assert np.allclose(plane.force(r, 0, particle), F_fd, rtol=1e-6)
+    assert np.allclose(plane.force(r, 0, particle), F_fd, rtol=1e-6, atol=0)
 
     def U_rot(θ):
         return plane.potential(r, particle, orientation=quaternion_multiply(quaternion_from_rotation_vector(θ), q0))

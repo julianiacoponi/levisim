@@ -245,7 +245,7 @@ def test_ga_focus_gas_and_axial_ratio_parity():
     rate = float(np.asarray(bead.translational_damping_tensor(Gas(P=1 * mbar, T=300.0)))[0, 0])
     density = bead.m / (4 / 3 * np.pi * bead.r**3)
     k_py = rate / (2 * np.pi) * density * bead.r
-    assert focus['gas']['k_Hz_kg_per_m2_mbar'] == pytest.approx(k_py, rel=1e-12)
+    assert focus['gas']['k_Hz_kg_per_m2_mbar'] == pytest.approx(k_py, rel=1e-12, abs=0)
 
     # BUG-2 regression on exported axial_ratio: NA=0.60, 0.65 are stably trapped (> 1); NA=0.30, 0.40 are < 1
     ratios = dict(zip(focus['trap']['NA'], focus['trap']['axial_ratio']))
@@ -560,7 +560,7 @@ def test_spectral_density_theory_direct_invariants_and_bendat_piersol():
     for axis, S_fn in (('x', t_one.Sxx), ('y', t_one.Syy), ('z', t_one.Szz)):
         var_int = trapezoid(S_fn(ω), f)
         var_eq = kB * trap.T_eff[axis] / (trap.bead.m * trap.Ωj[axis]**2)
-        assert var_int == pytest.approx(var_eq, rel=2e-3), axis
+        assert var_int == pytest.approx(var_eq, rel=2e-3, abs=0), axis
 
     # Coherence and Bendat-Piersol standard deviations
     assert 0.0 < t_one.γxy < 1.0

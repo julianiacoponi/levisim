@@ -72,9 +72,9 @@ def test_cospectrum_flips_sign_for_mirrored_force_angle():
     pos = compute_tweezer_spectra({'psi_deg': 45.0, 'num_points': 100})
     neg = compute_tweezer_spectra({'psi_deg': -45.0, 'num_points': 100})
 
-    assert np.allclose(pos['Sxx'], neg['Sxx'], rtol=1e-12)
-    assert np.allclose(pos['Syy'], neg['Syy'], rtol=1e-12)
-    assert np.allclose(pos['Cxy'], -np.asarray(neg['Cxy']), rtol=1e-12)
+    assert np.allclose(pos['Sxx'], neg['Sxx'], rtol=1e-12, atol=0)
+    assert np.allclose(pos['Syy'], neg['Syy'], rtol=1e-12, atol=0)
+    assert np.allclose(pos['Cxy'], -np.asarray(neg['Cxy']), rtol=1e-12, atol=0)
 
 
 def test_optical_spectrum_approaches_shot_noise_floor_off_resonance():
@@ -380,8 +380,8 @@ def test_tweezer_quadratic_zeq_blowout_and_sql_recoil_parity():
     trap_core = Trap(tweezer=tw, bead=Bead(r=95.0 * nm, ρ=1850.0, λ=1064.0 * nm, εr=1.98), photon_recoil=True)
     rec_x_core = float(trap_core.photon_recoil_heating_rates['x'])
     sql_core = float(trap_core.x_zpf ** 2 / (2.0 * rec_x_core))
-    assert py_rec['telemetry']['S_imp_sql_x'] == pytest.approx(sql_core, rel=1e-9)
-    assert js_rec['telemetry']['S_imp_sql_x'] == pytest.approx(sql_core, rel=1e-6)
+    assert py_rec['telemetry']['S_imp_sql_x'] == pytest.approx(sql_core, rel=1e-9, abs=0)
+    assert js_rec['telemetry']['S_imp_sql_x'] == pytest.approx(sql_core, rel=1e-6, abs=0)
     assert js_rec['telemetry']['recoil_x_kHz'] == pytest.approx(py_rec['telemetry']['recoil_x_kHz'], rel=1e-6)
 
 
@@ -472,7 +472,7 @@ def test_tweezer_blowout_no_crash_recoil_diffusion_and_step_rounding():
     js_blow = _run_js_tweezer(blow)
     assert py_blow['telemetry']['trapped'] is False and js_blow['telemetry']['trapped'] is False
     assert py_blow['telemetry']['z_eq_nm'] is None and js_blow['telemetry']['z_eq_nm'] is None
-    assert np.allclose(py_blow['Sxx'], js_blow['Sxx'], rtol=1e-12)
+    assert np.allclose(py_blow['Sxx'], js_blow['Sxx'], rtol=1e-12, atol=0)
 
     # A-02 JS: createFreeSpaceTraceRecorder terminates immediately on blowout (no matExp(Infinity) hang)
     rec_script = (
@@ -493,7 +493,7 @@ def test_tweezer_blowout_no_crash_recoil_diffusion_and_step_rounding():
     assert py_on['telemetry']['T_eff_x_K'] > 50.0 * py_off['telemetry']['T_eff_x_K']
     assert js_on['telemetry']['T_eff_x_K'] == pytest.approx(py_on['telemetry']['T_eff_x_K'], rel=1e-6)
     assert js_on['telemetry']['T_eff_z_K'] == pytest.approx(py_on['telemetry']['T_eff_z_K'], rel=1e-6)
-    assert np.allclose(js_on['Szz'], py_on['Szz'], rtol=1e-6)
+    assert np.allclose(js_on['Szz'], py_on['Szz'], rtol=1e-6, atol=0)
 
     # A-38: banker's rounding on segment step at overlap=0.5, segLen=4k+1 (N=1995, segLen=665 -> step=332 -> 5 segs)
     from types import SimpleNamespace

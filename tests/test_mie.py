@@ -37,16 +37,16 @@ def test_cross_sections_match_miepython_efficiencies(r, material):
     σ = mie_cross_sections(r, εr, λ)
     n = np.sqrt(complex(εr))
     qext, qsca, _, _ = miepython.efficiencies_mx(np.conj(n), 2*π*r/λ)
-    assert σ['σ_ext'] == pytest.approx(qext * π * r**2, rel=1e-12)
-    assert σ['σ_sca'] == pytest.approx(qsca * π * r**2, rel=1e-12)
+    assert σ['σ_ext'] == pytest.approx(qext * π * r**2, rel=1e-12, abs=0)
+    assert σ['σ_sca'] == pytest.approx(qsca * π * r**2, rel=1e-12, abs=0)
 
 
 def test_small_sphere_limit_is_the_dipole_with_radiation_reaction():
     s = Sphere(r=5*nm)
     α_eff = s.polarisability_tensor(radiation_reaction=True)[0, 0]
     α_mie = mie_dipole_polarisability(s.r, s.εr, λ)
-    assert α_mie.real == pytest.approx(α_eff.real, rel=1e-5)
-    assert α_mie.imag == pytest.approx(α_eff.imag, rel=1e-4)
+    assert α_mie.real == pytest.approx(α_eff.real, rel=1e-5, abs=0)
+    assert α_mie.imag == pytest.approx(α_eff.imag, rel=1e-4, abs=0)
 
 
 def test_default_bead_agrees_with_the_dipole_model():
@@ -81,19 +81,23 @@ def test_absorbing_sphere_conventions():
     σ = dipole_cross_sections(α_mie, λ)
     assert σ['σ_abs'] > 0
     # exact optical theorem and dipole cross-section formulas
-    assert σ['σ_ext'] == pytest.approx(σ['σ_sca'] + σ['σ_abs'], rel=1e-12)
-    assert σ['σ_ext'] == pytest.approx(k * α_mie.imag / ε0, rel=1e-12)
-    assert σ['σ_sca'] == pytest.approx(k**4 * abs(α_mie)**2 / (6 * π * ε0**2), rel=1e-12)
+    assert σ['σ_ext'] == pytest.approx(σ['σ_sca'] + σ['σ_abs'], rel=1e-12, abs=0)
+    assert σ['σ_ext'] == pytest.approx(k * α_mie.imag / ε0, rel=1e-12, abs=0)
+    assert σ['σ_sca'] == pytest.approx(k**4 * abs(α_mie)**2 / (6 * π * ε0**2), rel=1e-12, abs=0)
 
-    # in the small-particle dipole limit (r = 5 nm gold), dipole_cross_sections agrees quantitatively with Mie
-    small = Sphere(r=5*nm, material=M.GOLD)
-    α_eff = small.polarisability_tensor(radiation_reaction=True, λ=λ)[0, 0]
-    σ_dip = dipole_cross_sections(α_eff, λ)
-    σ_mie = mie_cross_sections(small.r, small.εr, λ)
-    assert σ_dip['σ_ext'] == pytest.approx(σ_dip['σ_sca'] + σ_dip['σ_abs'], rel=1e-12)
-    assert σ_dip['σ_ext'] == pytest.approx(σ_mie['σ_ext'], rel=1e-2)
-    assert σ_dip['σ_abs'] == pytest.approx(σ_mie['σ_abs'], rel=1e-2)
-    assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2e-2)
+    # small-particle limit: what the electric-dipole model leaves out of the extinction of a metal sphere is the
+    # absorption by its magnetic dipole, (kr)²|ε + 2|²/90 of the electric one (the ratio of the leading terms of b_1
+    # and a_1): 0.09 % at r = 1 nm, 2.3 % at 5 nm. The next order is (kr)²
+    for r in (1*nm, 5*nm):
+        small = Sphere(r=r, material=M.GOLD)
+        α_eff = small.polarisability_tensor(radiation_reaction=True, λ=λ)[0, 0]
+        σ_dip = dipole_cross_sections(α_eff, λ)
+        σ_mie = mie_cross_sections(small.r, small.εr, λ)
+        magnetic = (k * r)**2 * abs(small.εr + 2)**2 / 90
+        assert σ_dip['σ_ext'] == pytest.approx(σ_dip['σ_sca'] + σ_dip['σ_abs'], rel=1e-12, abs=0)
+        assert σ_dip['σ_ext'] == pytest.approx(σ_mie['σ_ext'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
+        assert σ_dip['σ_abs'] == pytest.approx(σ_mie['σ_abs'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
+        assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2 * (k * r)**2, abs=0)
 
 
 def test_anisotropic_material_is_refused():

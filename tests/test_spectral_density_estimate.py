@@ -65,8 +65,8 @@ def test_one_vs_two_sided(source):
     assert np.allclose(one.freq_range[:-1], two.freq_range[h:])
     assert one.freq_range[-1] == pytest.approx(-two.freq_range[0], rel=1e-12)
     assert one.values[0] == pytest.approx(positive[0])
-    assert np.allclose(one.values[1:-1], 2 * positive[1:], rtol=1e-12)
-    assert one.values[-1] == pytest.approx(two.values[0], rel=1e-12)
+    assert np.allclose(one.values[1:-1], 2 * positive[1:], rtol=1e-12, atol=0)
+    assert one.values[-1] == pytest.approx(two.values[0], rel=1e-12, abs=0)
 
 
 def test_csd_of_identical_traces_is_the_psd(source):
@@ -77,7 +77,7 @@ def test_csd_of_identical_traces_is_the_psd(source):
     # S_ba = S_ab*
     ab = SpectralDensityEstimate(source, 'ab', num_segments=16)
     ba = SpectralDensityEstimate(source, 'ba', num_segments=16)
-    assert np.allclose(ba.values, np.conj(ab.values))
+    assert np.allclose(ba.values, np.conj(ab.values), atol=0)
 
 
 def test_windows_preserve_broadband_level(source):
@@ -127,7 +127,7 @@ def test_ensemble_of_sources_is_the_mean_of_their_estimates_and_obeys_parseval()
     np.testing.assert_allclose(ensemble.values, np.mean([s.values for s in singles], axis=0), rtol=1e-12, atol=1e-25)
     # Parseval over the ensemble (rectangular window): Σ S Δf = mean over members of 〈a b〉
     covariance = np.mean([np.mean(m.traces['a'].values * m.traces['b'].values) for m in members])
-    assert np.sum(ensemble.values).real * ensemble.Δf == pytest.approx(covariance, rel=1e-10)
+    assert np.sum(ensemble.values).real * ensemble.Δf == pytest.approx(covariance, rel=1e-10, abs=0)
     assert ensemble.is_ensemble and ensemble.num_ensemble_members == 5
     assert ensemble.averaging_time == pytest.approx(5 * N * Δt)
     # the per-segment arrays gain a leading ensemble axis
@@ -166,7 +166,7 @@ def test_parseval_non_divisible_num_samples():
     # 2**16 = 65536 is not divisible by 300 (65536 // 300 = 218 segments, 136 leftover samples)
     est = SpectralDensityEstimate(src, 'aa', num_samples_per_segment=300, one_sided=False)
     assert est.num_segments == 65536 // 300
-    assert est.segment_time == pytest.approx(300 * Δt, rel=1e-14)
+    assert est.segment_time == pytest.approx(300 * Δt, rel=1e-14, abs=0)
     assert est.Δf == pytest.approx(1.0 / (300 * Δt), rel=1e-14)
     used = src.traces['a'].values[:est.num_segments * est.num_samples_per_segment]
     assert np.sum(np.real(est.values)) * est.Δf == pytest.approx(np.mean(used**2), rel=1e-12)
@@ -182,14 +182,14 @@ def test_odd_num_samples_per_segment_monotonicity_and_parseval():
     # Two-sided frequency grid must be strictly increasing with DC at halfway_index
     assert np.all(np.diff(two.freq_range) > 0)
     assert two.freq_range[two.halfway_index] == 0.0
-    assert np.allclose(np.diff(two.freq_range), two.Δf, rtol=1e-12)
+    assert np.allclose(np.diff(two.freq_range), two.Δf, rtol=1e-12, atol=0)
 
     # One-sided must include the (m-1)/2 bin and match the non-negative half of two-sided
     assert len(one.freq_range) == (m + 1) // 2
     assert np.all(np.diff(one.freq_range) > 0)
     assert np.allclose(one.freq_range, two.freq_range[two.halfway_index:], rtol=1e-12)
-    assert one.values[0] == pytest.approx(two.values[two.halfway_index], rel=1e-12)
-    assert np.allclose(one.values[1:], 2 * two.values[two.halfway_index + 1:], rtol=1e-12)
+    assert one.values[0] == pytest.approx(two.values[two.halfway_index], rel=1e-12, abs=0)
+    assert np.allclose(one.values[1:], 2 * two.values[two.halfway_index + 1:], rtol=1e-12, atol=0)
 
     # Exact Parseval for both two-sided and one-sided (odd m has no unpaired Nyquist bin)
     used = src.traces['a'].values[:two.num_segments * m]
@@ -383,7 +383,7 @@ def test_trace_pair_preserves_distinct_same_axis_traces_and_backwards_compat():
     assert pair_xy.traces == {'x': t1, 'y': ty}
     assert pair_xy.axes == ('x', 'y')
     csd_xy = SpectralDensityEstimate(pair_xy, 'xy', num_segments=8, one_sided=False)
-    assert np.allclose(csd_xy.values, csd.values, rtol=1e-12)
+    assert np.allclose(csd_xy.values, csd.values, rtol=1e-12, atol=0)
 
     # Backwards-compatible single-trace PSD
     pair_self = TracePair(t1)
@@ -433,7 +433,7 @@ def test_quantum_psd_helpers_ground_state_no_half_phonon_bias():
     assert Tvar_pos == pytest.approx(T_zpf, rel=0.02)
     assert Tvar_sym == pytest.approx(T_zpf, rel=0.02)
     assert Tvar_neg == pytest.approx(T_zpf, rel=0.02)
-    assert Tvar_pos_m2 == pytest.approx(Tvar_pos, rel=1e-12)
+    assert Tvar_pos_m2 == pytest.approx(Tvar_pos, rel=1e-12, abs=0)
 
 
 def test_quantum_psd_helpers_low_phonon_number_consistency():
@@ -495,7 +495,7 @@ def test_complex_trace_defaults_to_two_sided_and_warns_if_one_sided():
 
     sde_default = SpectralDensityEstimate(tp, 'aa', num_segments=4, fit=False)
     assert sde_default.one_sided is False
-    assert sde_default.area == pytest.approx(1.0, rel=1e-12)
+    assert sde_default.area == pytest.approx(1.0, rel=1e-12, abs=0)
 
     with pytest.warns(LevisimWarning, match='negative frequencies'):
         sde_one = SpectralDensityEstimate(tp, 'aa', num_segments=4, one_sided=True, fit=False)

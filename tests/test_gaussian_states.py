@@ -264,4 +264,4 @@ def test_evolve_covariance_preserves_symplectic_invariants_under_unitary_drift()
     for V_t in trajectory:
         assert is_physical(V_t)
         assert np.allclose(symplectic_eigenvalues(V_t), ν0, rtol=1e-11, atol=1e-12)
-        assert np.isclose(purity(V_t), p0, rtol=1e-11)
+        assert np.isclose(purity(V_t), p0, rtol=1e-11, atol=0)

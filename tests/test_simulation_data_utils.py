@@ -45,7 +45,7 @@ def test_cross_check_kick_indices():
 def test_trace_time_array_matches_values():
     trace = Trace(np.zeros(1000), 0.0, 1e-3, 1e-6, 'x', 'm', None)
     assert len(trace.time_array) == trace.num_samples
-    assert trace.time_array[1] == pytest.approx(1e-6)
+    assert trace.time_array[1] == pytest.approx(1e-6, rel=1e-12, abs=0)
 
 
 def test_experiment_loads_mat_and_bin(tmp_path):

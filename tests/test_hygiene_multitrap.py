@@ -334,10 +334,10 @@ def test_same_trap_xy_z_pairs_in_K_P_via_Pj_and_M_norm_variants():
     M_exact = mt3.M_norm(w)
     for fn in (mt3.M_norm_2, mt3.M_norm_3, mt3.M_norm_4, mt3.M_norm_5, mt3.M_norm_6, mt3.M_norm_7,
                mt3.M_norm_2_2, mt3.M_norm_3_2, mt3.M_norm_4_2, mt3.M_norm_5_2, mt3.M_norm_6_2, mt3.M_norm_7_2):
-        assert np.isclose(fn(w), M_exact, rtol=1e-12)
+        assert np.isclose(fn(w), M_exact, rtol=1e-12, atol=0)
     for opt in ('K', 'H', 'U', 'H_dag', 'U_dag'):
-        assert np.isclose(mt3.M_norm_N(opt, w), M_exact, rtol=1e-12)
-        assert np.isclose(mt3.M_norm_N_2(opt, w), M_exact, rtol=1e-12)
+        assert np.isclose(mt3.M_norm_N(opt, w), M_exact, rtol=1e-12, atol=0)
+        assert np.isclose(mt3.M_norm_N_2(opt, w), M_exact, rtol=1e-12, atol=0)
 
 
 def test_noise_phonons_with_cooling_uses_bose_einstein():
@@ -360,7 +360,7 @@ def test_noise_phonons_with_cooling_uses_bose_einstein():
         load_in_power_series=False,
     )
     d = mt.dimensions['x1']
-    assert d.noise_phonons_with_cooling == pytest.approx(d.noise_phonons_exact, rel=1e-14)
+    assert d.noise_phonons_with_cooling == pytest.approx(d.noise_phonons_exact, rel=1e-14, abs=0)
     assert d.noise_phonons_with_cooling < 1e-2 * d.noise_phonons_approx
 
 

@@ -112,7 +112,7 @@ def test_collective_sums_and_normalisation(mtrap):
     assert mtrap.P(ω) == pytest.approx(D0 * D0_bar - D2 * Dm2, rel=1e-10)
     χC, χC_star, ξC = mtrap.cavity.χC(ω), np.conjugate(mtrap.cavity.χC(-ω)), mtrap.cavity.ξC(ω)
     determinant = (1 + χC * D0) * (1 - χC_star * D0_bar) + ξC * D2 * Dm2
-    assert mtrap.M_norm(ω) == pytest.approx(determinant, rel=1e-12)
+    assert mtrap.M_norm(ω) == pytest.approx(determinant, rel=1e-12, abs=0)
 
 
 def test_bead_local_systems_keep_the_original_kernel():

@@ -70,8 +70,8 @@ def test_in_place_mutation_updates_derived_properties():
     tr_bead = Trap(bead=bead)
     m_initial = bead.m
     bead.r = 2 * bead.r
-    assert bead.m == pytest.approx(8 * m_initial)
-    assert tr_bead.bead.m == pytest.approx(8 * m_initial)
+    assert bead.m == pytest.approx(8 * m_initial, rel=1e-12, abs=0)
+    assert tr_bead.bead.m == pytest.approx(8 * m_initial, rel=1e-12, abs=0)
 
 
 def test_gas_mean_free_path_and_collision_rate():
@@ -87,7 +87,7 @@ def test_gas_mean_free_path_and_collision_rate():
     # molecular impacts on a sphere of radius r: n * v_th * π r²
     expected_rate = (gas.P / (kB * gas.T)) * gas.vth * π * tr.bead.r**2
     assert tr.collision_rate == pytest.approx(expected_rate)
-    assert tr.collision_time == pytest.approx(1 / expected_rate)
+    assert tr.collision_time == pytest.approx(1 / expected_rate, rel=1e-12, abs=0)
 
 
 def test_scattering_force_and_equilibrium():
@@ -96,9 +96,9 @@ def test_scattering_force_and_equilibrium():
     # on axis at the focus: σ_scat I0 / c × (1 - 1/(k zR))
     from levisim.core.constants import c
     expected = trap.σ_scattering * trap.tweezer.I0 / c * (1 - 1/(k*zR))
-    assert trap.F_scattering(0, 0, 0) == pytest.approx(expected, rel=1e-12)
+    assert trap.F_scattering(0, 0, 0) == pytest.approx(expected, rel=1e-12, abs=0)
     # σ_Rayleigh is the small-particle limit of σ_scattering
-    assert trap.σ_Rayleigh == pytest.approx(trap.σ_scattering, rel=1e-3)
+    assert trap.σ_Rayleigh == pytest.approx(trap.σ_scattering, rel=1e-3, abs=0)
     # the exact root balances the forces, and is close to the linearised z_eq
     z0 = trap.z_eq_exact
     assert abs(trap.Ftwz(0, 0, z0) + trap.F_scattering(0, 0, z0)) < 1e-12 * trap.F_scattering(0, 0, 0)
@@ -124,18 +124,18 @@ def test_gravity_shifts_x_equilibrium():
     trap = Trap(Γ_fbx=20*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
     kwargs = dict(trap=trap, num_samples=100_000, Δt=Δt, seed=9, zero_mean=False)
     shift = np.mean(FreeSpaceSimulation(gravity=True, **kwargs).X[20_000:, 0]) - np.mean(FreeSpaceSimulation(**kwargs).X[20_000:, 0])
-    assert shift == pytest.approx(-g / trap.Ωx**2, rel=0.02)
+    assert shift == pytest.approx(-g / trap.Ωx**2, rel=0.02, abs=0)
     # a custom direction is normalised
     sim = FreeSpaceSimulation(trap=trap, num_samples=10, Δt=Δt, seed=9, gravity=True, gravity_direction=(0, 0, -2))
-    assert np.allclose(sim.F_gravity, [0, 0, -trap.bead.weight])
+    assert np.allclose(sim.F_gravity, [0, 0, -trap.bead.weight], atol=0)
 
 
 def test_relaxation_times_equal_inverse_gamma():
     """#81: τj = 1 / Γj [s], not 2π / Γj."""
     trap = Trap(Γ_fbx=10*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
-    assert trap.τx == pytest.approx(1 / trap.Γx, rel=1e-14)
-    assert trap.τy == pytest.approx(1 / trap.Γy, rel=1e-14)
-    assert trap.τz == pytest.approx(1 / trap.Γz, rel=1e-14)
+    assert trap.τx == pytest.approx(1 / trap.Γx, rel=1e-14, abs=0)
+    assert trap.τy == pytest.approx(1 / trap.Γy, rel=1e-14, abs=0)
+    assert trap.τz == pytest.approx(1 / trap.Γz, rel=1e-14, abs=0)
 
 
 def test_gas_ke_and_edge_cases():
@@ -144,7 +144,7 @@ def test_gas_ke_and_edge_cases():
     from levisim.physics.gas import Gas
 
     gas = Gas(T=300.0)
-    assert gas.KE == pytest.approx(1.5 * kB * 300.0, rel=1e-14)
+    assert gas.KE == pytest.approx(1.5 * kB * 300.0, rel=1e-14, abs=0)
     assert Gas(P=0.0).mean_free_path == np.inf
     assert Gas(vth=0.0).vth == 0.0
 
@@ -179,7 +179,7 @@ def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
 
 def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering():
     """#86: real σ_Rayleigh, true σ_scattering vs σ_extinction, |α_eff|² recoil, real static CS."""
-    from levisim.core.constants import ε0
+    from levisim.core.constants import ħ, ε0
     from levisim.physics.coherent_scattering import cavity_mode_polarisability, drive_polarisability
     from levisim.physics.material import Material
     from levisim.physics.materials import VATERITE
@@ -192,8 +192,8 @@ def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering
     assert np.isrealobj(trap_abs.σ_Rayleigh) and trap_abs.σ_Rayleigh > 0
     expected_scat = trap_abs.tweezer.k**4 * abs(trap_abs.α_eff)**2 / (6 * π * ε0**2)
     expected_ext = trap_abs.tweezer.k * np.imag(trap_abs.α_eff) / ε0
-    assert trap_abs.σ_scattering == pytest.approx(expected_scat, rel=1e-14)
-    assert trap_abs.σ_extinction == pytest.approx(expected_ext, rel=1e-14)
+    assert trap_abs.σ_scattering == pytest.approx(expected_scat, rel=1e-14, abs=0)
+    assert trap_abs.σ_extinction == pytest.approx(expected_ext, rel=1e-14, abs=0)
     assert trap_abs.σ_extinction > trap_abs.σ_scattering
 
     # Resonant purely imaginary α_eff (Re α_eff ≈ 0) still has nonzero recoil heating via |α_eff|²
@@ -203,8 +203,8 @@ def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering
     noise_res = tw.noise(bead_res)
     assert noise_res[0, 0] > 0
     assert noise_res[0, 0] == pytest.approx(
-        2 * π * 1.054571817e-34 / (15 * ε0) * (abs(tw.effective_polarisability(bead_res)) * tw.E0 / (2*π))**2 * tw.k**5,
-        rel=1e-10,
+        2 * π * ħ / (15 * ε0) * (abs(tw.effective_polarisability(bead_res)) * tw.E0 / (2*π))**2 * tw.k**5,
+        rel=1e-10, abs=0,
     )
 
     # Birefringent sphere: σ_Rayleigh is a real positive scalar
@@ -214,8 +214,8 @@ def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering
     # coherent_scattering static polarisability returns real float even for absorbing sphere
     α_drive = drive_polarisability(trap_abs, effective_polarisability=False)
     α_cav = cavity_mode_polarisability(trap_abs, effective_polarisability=False)
-    assert isinstance(α_drive, float) and α_drive == pytest.approx(np.real(bead_abs.α))
-    assert isinstance(α_cav, float) and α_cav == pytest.approx(np.real(bead_abs.α))
+    assert isinstance(α_drive, float) and α_drive == pytest.approx(np.real(bead_abs.α), rel=1e-12, abs=0)
+    assert isinstance(α_cav, float) and α_cav == pytest.approx(np.real(bead_abs.α), rel=1e-12, abs=0)
 
 
 def test_trap_tweezer_cavity_gravity_interaction_edge_cases():
@@ -276,4 +276,4 @@ def test_directed_force_cross_spectrum_has_one_definition():
     """#177: the wrong, unused Trap.Sψψ (S_dir cos²ψ sin²ψ) is gone; the x-y cross-PSD is S_dir cos ψ sin ψ"""
     assert not hasattr(Trap, 'Sψψ')
     trap = Trap(ψ=0.3)
-    assert trap.Sdirx * trap.Sdiry == pytest.approx((trap.Sdir * np.cos(trap.ψ) * np.sin(trap.ψ))**2, rel=1e-12)
+    assert trap.Sdirx * trap.Sdiry == pytest.approx((trap.Sdir * np.cos(trap.ψ) * np.sin(trap.ψ))**2, rel=1e-12, abs=0)

@@ -116,14 +116,14 @@ def test_frame_offset_is_only_a_change_of_frame():
     tones = two_tone_drive(mtrap, 0.55, common_shift=ν/10)
     cavity_frame = MultiToneDrive(mtrap, tones)
     shifted_frame = MultiToneDrive(mtrap, tones, frame_offset=ν/10)
-    assert np.isclose(cavity_frame.period, 10 * shifted_frame.period)
+    assert np.isclose(cavity_frame.period, 10 * shifted_frame.period, atol=0)
     V_cavity_frame = cavity_frame.periodic_steady_state(num_samples=1).covariances[0]
     V_shifted_frame = shifted_frame.periodic_steady_state(num_samples=1).covariances[0]
     assert np.allclose(V_cavity_frame, V_shifted_frame, rtol=1e-7, atol=1e-7)
 
 
 def test_common_period():
-    assert np.isclose(common_period([3*kHz, -3*kHz]), 1 / (3e3))
+    assert np.isclose(common_period([3*kHz, -3*kHz]), 1 / (3e3), atol=0)
     assert np.isclose(common_period([2*kHz, 3*kHz]), 1 / 1e3)
     with pytest.raises(ValueError):
         common_period([1*kHz, np.sqrt(2)*kHz], max_denominator=50)

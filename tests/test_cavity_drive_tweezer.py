@@ -63,9 +63,9 @@ def test_coupling_ratio_follows_ζ_position_and_zero_point_motion():
     d = mtrap.dimensions
     for axis in 'xy':
         expected = 0.35 * np.sin(BEADS[1].Φ) / np.sin(BEADS[0].Φ) * np.sqrt(Ω1[axis] / Ω2[axis])
-        assert d[f'{axis}2'].g / d[f'{axis}1'].g == pytest.approx(expected, rel=1e-12)
+        assert d[f'{axis}2'].g / d[f'{axis}1'].g == pytest.approx(expected, rel=1e-12, abs=0)
     # both beads couple with the 1064 nm wavenumber and the 1064 nm tweezer's θ = 45°
-    assert d['x1'].g / d['y1'].g == pytest.approx(np.sqrt(Ω1['y'] / Ω1['x']), rel=1e-12)
+    assert d['x1'].g / d['y1'].g == pytest.approx(np.sqrt(Ω1['y'] / Ω1['x']), rel=1e-12, abs=0)
     assert d['x2'].g / d['y2'].g == pytest.approx(np.sqrt(Ω2['y'] / Ω2['x']), rel=1e-12)
     # Re α_eff at the drive's (1064 nm) wavenumber for both beads
     α_drive = [cs.drive_polarisability(trap) for trap in mtrap.traps]
@@ -154,9 +154,9 @@ def test_1550_nm_tweezers_set_the_cavity_frequency(levisim_warnings):
     assert any('differs from every tweezer frequency' in message for message in levisim_warnings)
     ratio = np.sqrt(mtrap.cavity.ω / at_1064.cavity.ω)
     assert ratio == pytest.approx(np.sqrt(1064 / 1550), rel=1e-8)
-    assert mtrap.cavity.E0 / at_1064.cavity.E0 == pytest.approx(ratio, rel=1e-12)
+    assert mtrap.cavity.E0 / at_1064.cavity.E0 == pytest.approx(ratio, rel=1e-12, abs=0)
     for label in mtrap.labels:
-        assert mtrap.dimensions[label].g / at_1064.dimensions[label].g == pytest.approx(ratio, rel=1e-12)
+        assert mtrap.dimensions[label].g / at_1064.dimensions[label].g == pytest.approx(ratio, rel=1e-12, abs=0)
 
 
 def test_explicit_matching_ωtw_gives_no_warning(levisim_warnings):

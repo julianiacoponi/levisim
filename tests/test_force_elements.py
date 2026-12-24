@@ -149,7 +149,7 @@ def test_harmonic_potential_force_is_minus_gradient():
     element = HarmonicPotential(np.array([[2.0, 0.5, 0.0], [0.5, 1.0, 0.1], [0.0, 0.1, 3.0]]) * 1e-6, centre=(1*nm, 2*nm, 0))
     r, h = np.array([30*nm, -20*nm, 10*nm]), 1e-12
     gradient = [(element.potential(r + h*e, None) - element.potential(r - h*e, None)) / (2*h) for e in np.eye(3)]
-    assert np.allclose(element.force(r, 0.0, None), -np.array(gradient), rtol=1e-6)
+    assert np.allclose(element.force(r, 0.0, None), -np.array(gradient), rtol=1e-6, atol=0)
     with pytest.raises(ValueError, match='symmetric'):
         HarmonicPotential([[1, 2, 0], [0, 1, 0], [0, 0, 1]])
 
@@ -294,7 +294,7 @@ def test_kick_element_force_matches_trap_kick_force():
     t = 0.105*ms
     Fx, Fy = trap.kick_force(t)
     F = kick.force((0, 0, 0), t, trap.bead, gas=trap.gas)
-    assert np.allclose(F, [Fx, Fy, 0.0], rtol=1e-15)
+    assert np.allclose(F, [Fx, Fy, 0.0], rtol=1e-15, atol=0)
     assert not np.any(kick.force((0, 0, 0), 0.0, trap.bead, gas=trap.gas))
     with pytest.raises(ValueError, match='gas'):
         kick.force((0, 0, 0), t, trap.bead)
@@ -338,9 +338,10 @@ def test_harmonic_only_trap_simulates_with_expected_Ω_and_equipartition():
     bead = Bead()
     Ω = np.array([200, 160, 120]) * kHz
     trap = Trap(fields=[HarmonicPotential.from_frequencies(Ω, bead.m)], particle=bead,
-                gas=Gas(P=1*mbar), β=0.0)
+                gas=Gas(P=10*mbar), β=0.0)
     Δt = 1e-7
-    sim = FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=Δt, seed=21, backend='auto')
+    # 0.1 s holds about 7000 energy relaxation times: the variances scatter by 1.6 %
+    sim = FreeSpaceSimulation(trap=trap, num_samples=1_000_000, Δt=Δt, seed=21, backend='auto')
     sim.simulate_dynamics()
     # a HarmonicPotential has a compiled force (numba_elements), so 'auto' compiles this long run
     from levisim.simulation.backends import numba_available
@@ -349,7 +350,7 @@ def test_harmonic_only_trap_simulates_with_expected_Ω_and_equipartition():
         x = sim.traces[axis].values
         variance = np.var(x)
         expected = kB * trap.gas.T / (bead.m * Ω[index]**2)
-        assert variance == pytest.approx(expected, rel=0.15), axis
+        assert variance == pytest.approx(expected, rel=0.06, abs=0), axis
         f, S = welch(x, fs=1/Δt, nperseg=2**14)
         assert f[np.argmax(S)] == pytest.approx(Ω[index] / Hz, rel=0.02), axis
 

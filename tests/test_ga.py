@@ -137,8 +137,8 @@ def test_dipole_field_agrees_with_the_vector_formula_near_and_far():
 def test_dipole_power_is_the_larmor_value_at_any_radius():
     k, p = 2 * np.pi / 1064e-9, np.array([0, 1e-30, 0.3e-30j])
     larmor = c * k**4 * np.sum(abs(p)**2) / (12 * np.pi * ε0)
-    assert np.isclose(coherent_scattering.radiated_power(p, k), larmor, rtol=1e-9)
-    assert np.isclose(coherent_scattering.radiated_power(p, k, radius=5e-8), larmor, rtol=1e-9)
+    assert np.isclose(coherent_scattering.radiated_power(p, k), larmor, rtol=1e-9, atol=0)
+    assert np.isclose(coherent_scattering.radiated_power(p, k, radius=5e-8), larmor, rtol=1e-9, atol=0)
 
 
 def test_standing_wave_alternates_between_electric_and_magnetic():
@@ -156,7 +156,7 @@ def test_scattering_amplitude_is_the_pairing_of_the_electric_parts(Φ):
     trap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=Φ)]).traps[0]
     r = np.random.default_rng(2).normal(size=(8, 3)) * 3e-7
     assert np.allclose(coherent_scattering.scattering_amplitude(r, trap), scattering_amplitude(r, trap), atol=1e-12)
-    assert np.isclose(coherent_scattering.scattering_amplitude(np.zeros(3), trap), np.sin(trap.drive_tweezer.θ) * np.cos(Φ))
+    assert np.isclose(coherent_scattering.scattering_amplitude(np.zeros(3), trap), np.sin(trap.drive_tweezer.θ) * np.cos(Φ), atol=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -173,18 +173,18 @@ def test_spectral_map_reproduces_spectral_density_theory(ψ_degrees):
     theory, ω = trap.theory, np.linspace(120, 172, 53) * kHz
     S = directional_noise.spectral_map(trap, ω)
     x, y = directional_noise.mv.x, directional_noise.mv.y
-    assert np.allclose((x & S(x)).to_array(), theory.Sxx(ω), rtol=1e-12)                   # readout & covariance(readout)
-    assert np.allclose((y & S(y)).to_array(), theory.Syy(ω), rtol=1e-12)
-    assert np.allclose(directional_noise.cross_spectrum(S), theory.Sxy(ω), rtol=1e-12)
-    assert np.allclose(directional_noise.circulation(S), theory.Qxy(ω), rtol=1e-12)
+    assert np.allclose((x & S(x)).to_array(), theory.Sxx(ω), rtol=1e-12, atol=0)                   # readout & covariance(readout)
+    assert np.allclose((y & S(y)).to_array(), theory.Syy(ω), rtol=1e-12, atol=0)
+    assert np.allclose(directional_noise.cross_spectrum(S), theory.Sxy(ω), rtol=1e-12, atol=0)
+    assert np.allclose(directional_noise.circulation(S), theory.Qxy(ω), rtol=1e-12, atol=0)
 
 
 def test_mirroring_the_force_keeps_the_psds_and_flips_tilt_and_circulation():
     ω = np.linspace(120, 172, 53) * kHz
     plus, minus = (directional_noise.spectral_map(Trap(ψ=np.radians(a)), ω) for a in (45, -45))
-    assert np.allclose(np.diagonal(directional_noise.readings(plus), axis1=-2, axis2=-1), np.diagonal(directional_noise.readings(minus), axis1=-2, axis2=-1))
-    assert np.allclose(directional_noise.cross_spectrum(plus), -directional_noise.cross_spectrum(minus))
-    assert np.allclose(directional_noise.circulation(plus), -directional_noise.circulation(minus))
+    assert np.allclose(np.diagonal(directional_noise.readings(plus), axis1=-2, axis2=-1), np.diagonal(directional_noise.readings(minus), axis1=-2, axis2=-1), atol=0)
+    assert np.allclose(directional_noise.cross_spectrum(plus), -directional_noise.cross_spectrum(minus), atol=0)
+    assert np.allclose(directional_noise.circulation(plus), -directional_noise.circulation(minus), atol=0)
     assert np.allclose(directional_noise.motion_ellipse(plus)[2], -directional_noise.motion_ellipse(minus)[2])
 
 
@@ -285,14 +285,14 @@ def test_paul_rf_field_is_the_reflected_position():
     paul = PaulTrap.linear(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm)
     r, t = np.array([[1e-5, 2e-5], [-3e-5, 1e-5]]), 1.3e-5
     reference = np.array([paul.force(np.array([*point, 0.0]), t, particle)[:2] / particle.q for point in r])
-    assert np.allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-12)
+    assert np.allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-12, atol=0)
     assert np.allclose(paul_trap.components(paul_trap.reflected(paul_trap.position([3.0, 4.0]))), [3.0, -4.0])
     # the field is minus the slope of the saddle: its reading along a step is minus the change of potential
     curvature, step = paul.κ_geom * paul.V_rf / paul.r0**2, paul_trap.position([2e-9, -1e-9])
     here = paul_trap.position(r[0])
     change = paul_trap.potential(curvature, here + step) - paul_trap.potential(curvature, here)
     along = (paul_trap.field(paul, here + step * 0.5, 0.0) & (step & paul_trap.time)).to_array()
-    assert np.isclose(along, -change, rtol=1e-9)
+    assert np.isclose(along, -change, rtol=1e-9, atol=0)
 
 
 @pytest.mark.parametrize('a, q', [(0.0, 0.3), (0.1, 0.5), (0.0, 0.95), (-0.2, 0.3)])
@@ -317,15 +317,15 @@ def test_diamagnetic_force_energy_and_frequencies_agree_with_magnetic_trap():
     sphere, b, B0 = Sphere(r=5 * μm, material=Material('Pyrolytic Graphite', ρ=2260.0, χ_m=-4.5e-4)), 380.0, (0.0, 0.0, 0.01)
     trap = MagneticTrap(LocalFieldExpansion(B0=B0, gradient=np.diag([b, -2 * b, b])))
     χ, r = trap.susceptibility(sphere)[0, 0], np.array([1e-6, 2e-6, -3e-6])
-    assert np.allclose(diamagnetic.force(b, r, χ, sphere.V, sphere.m, B0=B0, g=0), trap.force(r, 0.0, sphere), rtol=1e-10)
-    assert np.isclose(diamagnetic.energy(b, r, χ, sphere.V, sphere.m, B0=B0, g=0), trap.potential(r, sphere), rtol=1e-10)
+    assert np.allclose(diamagnetic.force(b, r, χ, sphere.V, sphere.m, B0=B0, g=0), trap.force(r, 0.0, sphere), rtol=1e-10, atol=0)
+    assert np.isclose(diamagnetic.energy(b, r, χ, sphere.V, sphere.m, B0=B0, g=0), trap.potential(r, sphere), rtol=1e-10, atol=0)
     ω = np.sqrt(np.diag(trap.stiffness((0, 0, 0), sphere)) / sphere.m)
     assert np.allclose(diamagnetic.frequencies(b, χ, 2260.0), ω, rtol=1e-9)
     # the slope is a covector: its pairing with a displacement is the change of energy
     step = np.array([3e-9, -2e-9, 1e-9])
     work = (diamagnetic.slope(b, r, χ, sphere.V, sphere.m, B0=B0) & diamagnetic.position(step)).to_array()
     change = diamagnetic.energy(b, r + step / 2, χ, sphere.V, sphere.m, B0=B0) - diamagnetic.energy(b, r - step / 2, χ, sphere.V, sphere.m, B0=B0)
-    assert np.isclose(work, change, rtol=1e-6)
+    assert np.isclose(work, change, rtol=1e-6, atol=0)
     rest = np.array([0.0, -diamagnetic.sag(b, χ, 2260.0), 0.0])                  # the weight is balanced there
     assert np.allclose(diamagnetic.force(b, rest, χ, sphere.V, sphere.m), 0, atol=1e-9 * sphere.m * 9.81)
 
@@ -343,9 +343,9 @@ def test_binding_green_function_and_the_non_reciprocal_force():
     assert np.allclose(optical_binding.transverse_green_derivative(d, k), numerical, rtol=1e-6)
     p = 1e-30
     F1, F2 = optical_binding.pair_forces(p, d, k, 0.0)
-    assert np.allclose(F1, -F2)                                                  # in phase: equal and opposite
+    assert np.allclose(F1, -F2, atol=0)                                                  # in phase: equal and opposite
     F1, F2 = optical_binding.pair_forces(p, d, k, np.pi / 2)
-    assert np.allclose(F1 + F2, -p**2 * np.imag(optical_binding.transverse_green_derivative(d, k)))   # a net force on the pair
+    assert np.allclose(F1 + F2, -p**2 * np.imag(optical_binding.transverse_green_derivative(d, k)), atol=0)   # a net force on the pair
     assert np.allclose(F2 - F1, 0, atol=1e-12 * np.max(abs(F1)))                 # and no binding force at all
 
 
@@ -360,14 +360,14 @@ def test_torque_patch_agrees_with_optical_torque_and_the_closed_form(ellipticity
     α = libration.polarisability_map(α_perp, α_par, θ)
     E = E0 * np.array([np.cos(ellipticity), 1j * np.sin(ellipticity), 0])
     field = algebra.faraday(E, np.zeros(3))
-    assert np.allclose(algebra.components(response(field)), α @ E, rtol=1e-12)
+    assert np.allclose(algebra.components(response(field)), α @ E, rtol=1e-12, atol=0)
     assert np.allclose(libration.torque(response, field), optical_torque(α, E), rtol=1e-12, atol=1e-40)
     assert np.isclose(libration.torque(response, field)[2], libration.restoring_torque(α_par - α_perp, E0, ellipticity, θ), rtol=1e-9, atol=1e-36)
     assert np.allclose(algebra.components(libration.long_axis(θ)), [np.cos(θ), np.sin(θ), 0])
     # the torque is intrinsic and the rate of turning extrinsic: the power they pair to is the same in a mirror
     rate, mirror = 3.0 * algebra.mv.xy + 0.5 * algebra.mv.yz, algebra.mv.x
     patch = libration.torque_patch(response, field)
-    assert np.isclose(libration.power(rate, response, field), 3.0 * libration.torque(response, field)[2] + 0.5 * libration.torque(response, field)[0])
+    assert np.isclose(libration.power(rate, response, field), 3.0 * libration.torque(response, field)[2] + 0.5 * libration.torque(response, field)[0], atol=0)
     assert np.allclose(((mirror >> rate) & (mirror >> patch)).to_array(), (rate & patch).to_array(), rtol=1e-12, atol=1e-40)
 
 
@@ -394,9 +394,9 @@ def test_output_spectra_match_levisim_with_and_without_lost_particles(lost):
     Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
     assert np.allclose(Ω, Ω_kept)
     occupancy = 1.0 / np.expm1(hbar * Ω / (k_B * DEFAULT_gas_kwargs['T']))
-    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12, atol=0)
     for θ in (0.0, 0.6, np.pi / 2):
-        assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ), np.real(build(θ).homodyne_spectrum(LAM)), rtol=1e-12)
+        assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occupancy, ω, θ), np.real(build(θ).homodyne_spectrum(LAM)), rtol=1e-12, atol=0)
     # the scalar that divides the spectra is the one whose roots are the modes
     a_out, _ = array_modes.output_rows(Ω, Γ, g, Δ, κ, ω[:1])
     assert a_out.shape == (1, 2 + 2 * len(Ω))
@@ -439,7 +439,7 @@ def test_trap_depth_is_the_work_against_the_gradient_force_and_high_apertures_ho
     intensity = np.real(np.array([optics.I_focus(s, 0.0, 0.0) for s in line])).ravel()
     force = np.asarray(optics.F_gradient(intensity, line, particle=bead)).ravel()
     work = -np.sum(0.5 * (force[1:] + force[:-1]) * np.diff(line))
-    assert np.isclose(tweezer_focus.trap_depth(optics, bead), work, rtol=2e-2)
+    assert np.isclose(tweezer_focus.trap_depth(optics, bead), work, rtol=2e-2, atol=0)
     # for a sphere of 100 nm radius the gradient force wins on the axis at a high aperture and loses at a low one
     assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.95), bead) > 1 > tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.4), bead)
 
@@ -480,7 +480,7 @@ def test_paul_trap_first_region_and_pure_dc(a, q):
         assert np.isnan(beta_ga) and (np.isnan(beta_ref) or beta_ref >= 1)
     if q == 0.0 and a > 0.0:
         assert paul_trap.is_stable(a, q, first_region=False)
-        assert np.isclose(paul_trap.characteristic_exponent(a, q, first_region=False), np.sqrt(a), rtol=1e-12)
+        assert np.isclose(paul_trap.characteristic_exponent(a, q, first_region=False), np.sqrt(a), rtol=1e-12, atol=0)
 
 
 def test_array_modes_blue_detuning_degenerate_and_dispersive():
@@ -574,8 +574,8 @@ def test_output_spectra_exact_bose_einstein_at_cryo():
     )
     Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
     occ = 1.0 / np.expm1(hbar * Ω / (k_B * T_cryo))
-    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occ, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
-    assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occ, ω, mtrap.cavity.θhom), np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-12)
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occ, ω), np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12, atol=0)
+    assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, g, Δ, κ, occ, ω, mtrap.cavity.θhom), np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-12, atol=0)
 # --------------------------------------------------------------------------------------------------
 # gravity between two trapped masses
 # --------------------------------------------------------------------------------------------------
@@ -626,12 +626,12 @@ def test_the_rotor_sandwich_carries_the_state_as_the_symplectic_map_moves_the_co
         assert np.allclose(ge.covariance(Σ), σ, rtol=1e-9, atol=1e-9)
         # the symplectic eigenvalues from Σ² are those of the covariance matrix
         ν = np.sort(np.abs(np.linalg.eigvals(1j * ge.J @ σ)))[[0, 2]]
-        assert np.allclose(ge.symplectic_eigenvalues(Σ), ν, rtol=1e-8)
+        assert np.allclose(ge.symplectic_eigenvalues(Σ), ν, rtol=1e-8, atol=0)
         # the generator pairs with the state it carries to the mean energy, which the motion keeps
         h = ge.hamiltonian(η, released)
         hessian = np.linalg.inv(ge.J) @ ge.drift_matrix(η, released)
         assert np.isclose(ge.energy(h, ge.state(σ0)), 0.5 * np.trace(hessian @ σ0))
-        assert np.isclose(ge.energy(h, Σ), ge.energy(h, ge.state(σ0)), rtol=1e-9)
+        assert np.isclose(ge.energy(h, Σ), ge.energy(h, ge.state(σ0)), rtol=1e-9, atol=0)
         assert Σ.gatype.orientation != h.gatype.orientation
         assert np.isclose(np.ravel(ge.state_log_negativity(Σ))[0], ge.log_negativity(η, ωt, r=0.5, n=0.2, released=released), rtol=1e-6, atol=1e-10)
 
@@ -643,7 +643,7 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     ω, R = 0.01, 1e-3
     pair = _gravity_pair(R, 2.1, ω)
     η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
-    assert np.isclose(η * ω**2, 1.36e-6, rtol=5e-3)                          # the paper's 1.36e-6 s⁻² for osmium at L = 2.1R
+    assert np.isclose(η * ω**2, 1.36e-6, rtol=5e-3, atol=0)                          # the paper's 1.36e-6 s⁻² for osmium at L = 2.1R
     times = np.linspace(0, 400, 81)[1:]
     # levisim prepares the states in the softened traps, a difference of order η² in E_N
     for n, r in ((0.0, 0.0), (0.003, 0.0), (0.0, 0.5)):
@@ -653,7 +653,7 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     # Bose-Einstein heating_rate includes quantum zero-point fluctuations at low T
     Γ_q, ω_q, T_q = 10.0, 1e6, 10e-6
     n_be = 1.0 / np.expm1(hbar * ω_q / (k_B * T_q))
-    assert np.isclose(ge.heating_rate(Γ_q, T_q, ω_q), 2.0 * (Γ_q / ω_q) * (n_be + 0.5), rtol=1e-12)
+    assert np.isclose(ge.heating_rate(Γ_q, T_q, ω_q), 2.0 * (Γ_q / ω_q) * (n_be + 0.5), rtol=1e-12, atol=0)
     # ground state: about η at ωt = π/2(1 - η); thermal: lower by ln(2n + 1); squeezed: |2r| after π/(2ηω)
     fine = np.linspace(1.4, 1.8, 801)
     E = ge.log_negativity(η, fine)
@@ -661,7 +661,7 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     assert np.isclose(ge.log_negativity(η, fine, n=0.003).max(), η - np.log(1.006), rtol=3e-2)
     assert np.isclose(ge.log_negativity(η, np.linspace(0.8, 1.2, 4001) * np.pi / (2 * η), r=1.73).max(), 2 * 1.73, rtol=1e-2)
     # nothing is lost at couplings far below double precision's 1e-16
-    assert np.isclose(ge.log_negativity(1e-20, np.pi / 2), 1e-20, rtol=1e-6)
+    assert np.isclose(ge.log_negativity(1e-20, np.pi / 2), 1e-20, rtol=1e-6, atol=0)
     # released masses: 100 μg of osmium from 100 kHz traps at L = 3R reach 0.01 (base 2) in 0.8 s
     m = 1e-7
     L = 3 * (3 * m / (4 * np.pi * 22590.0))**(1 / 3)
@@ -725,8 +725,8 @@ def test_array_modes_complex_couplings_degenerate_dark_and_guards():
     for lam in mt_phi.drift_eigenvalues:
         assert abs(array_modes.secular(Ω, Γ, G, Δ, κ, lam)) < 1e-11
     occ = 1.0 / np.expm1(hbar * Ω / (k_B * DEFAULT_gas_kwargs['T']))
-    assert np.allclose(array_modes.output_spectrum(Ω, Γ, G, Δ, κ, occ, ω), np.real(mt_phi.heterodyne_spectrum(LAM)), rtol=1e-12)
-    assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, G, Δ, κ, occ, ω, mt_phi.cavity.θhom), np.real(mt_phi.homodyne_spectrum(LAM)), rtol=1e-12)
+    assert np.allclose(array_modes.output_spectrum(Ω, Γ, G, Δ, κ, occ, ω), np.real(mt_phi.heterodyne_spectrum(LAM)), rtol=1e-12, atol=0)
+    assert np.allclose(array_modes.homodyne_spectrum(Ω, Γ, G, Δ, κ, occ, ω, mt_phi.cavity.θhom), np.real(mt_phi.homodyne_spectrum(LAM)), rtol=1e-12, atol=0)
 
     # Degenerate bare teeth with unequal Γ: exact dark pole and safe mode_shape
     Ω_deg = np.array([300.0, 300.0, 350.0]) * kHz
@@ -812,7 +812,7 @@ def test_paul_trap_ring_dc_and_monodromy_sign():
     ring = PaulTrap.ring(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm, U_dc=50.0, axis='x', κ_geom=0.5)
     r, t = np.array([[1e-5, 2e-5], [-3e-5, 1e-5]]), 1.3e-5
     ref = np.array([ring.force(np.array([*pt, 0.0]), t, particle)[:2] / particle.q for pt in r])
-    assert np.allclose(paul_trap.rf_field(ring, r, t), ref, rtol=1e-12)
+    assert np.allclose(paul_trap.rf_field(ring, r, t), ref, rtol=1e-12, atol=0)
 
     # With x'' + (a + 2q cos 2τ) x = 0 at a = 0, q = 0.5, x(0) = 1, x'(0) = 0 accelerates inward initially
     M = paul_trap.monodromy(0.0, 0.5)

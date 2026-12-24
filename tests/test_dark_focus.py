@@ -49,18 +49,18 @@ def test_dark_focus_beam_geometry_and_bottle_peaks():
     assert dft.potential([0.0, 0.0, 0.0], bead) == pytest.approx(0.0, abs=1e-30)
 
     # Radial intensity peak at rho = w0 with value 2 e^-2
-    assert dft.normalized_intensity(dft.w0, 0.0) == pytest.approx(2.0 * np.exp(-2.0), rel=1e-12)
+    assert dft.normalized_intensity(dft.w0, 0.0) == pytest.approx(2.0 * np.exp(-2.0), rel=1e-12, abs=0)
     # Axial intensity peaks at z = +/- zR with value 0.5
-    assert dft.normalized_intensity(0.0, dft.zR) == pytest.approx(0.5, rel=1e-12)
-    assert dft.normalized_intensity(0.0, -dft.zR) == pytest.approx(0.5, rel=1e-12)
+    assert dft.normalized_intensity(0.0, dft.zR) == pytest.approx(0.5, rel=1e-12, abs=0)
+    assert dft.normalized_intensity(0.0, -dft.zR) == pytest.approx(0.5, rel=1e-12, abs=0)
 
     # Pure Gaussian (gauss_weight=1) has normalized peak 1 at origin
     gauss = DarkFocusTweezer(gauss_weight=1.0)
-    assert gauss.normalized_intensity(0.0, 0.0) == pytest.approx(1.0, rel=1e-12)
+    assert gauss.normalized_intensity(0.0, 0.0) == pytest.approx(1.0, rel=1e-12, abs=0)
 
     # Pure LG01 (gauss_weight=0) has bright central peak 1 at origin
     lg01 = DarkFocusTweezer(gauss_weight=0.0)
-    assert lg01.normalized_intensity(0.0, 0.0) == pytest.approx(1.0, rel=1e-12)
+    assert lg01.normalized_intensity(0.0, 0.0) == pytest.approx(1.0, rel=1e-12, abs=0)
 
 
 def test_quartic_expansion_and_rayleigh_limit():
@@ -73,11 +73,11 @@ def test_quartic_expansion_and_rayleigh_limit():
     rho = 1e-8
     z = 2e-8
     V_eq1 = -(2.0 * π * dft.n_medium * (30 * nm) ** 3 / c) * alpha * dft.intensity(rho, z)
-    assert dft.potential([rho, 0.0, z], small_bead) == pytest.approx(V_eq1, rel=1e-12)
+    assert dft.potential([rho, 0.0, z], small_bead) == pytest.approx(V_eq1, rel=1e-12, abs=0)
 
     kz, krz, kr = dft.quartic_coefficients(small_bead)
     V_eq2 = 0.5 * kz * z ** 2 - krz * (rho ** 2) * (z ** 2) + 0.25 * kr * rho ** 4
-    assert dft.potential([rho, 0.0, z], small_bead) == pytest.approx(V_eq2, rel=1e-3)
+    assert dft.potential([rho, 0.0, z], small_bead) == pytest.approx(V_eq2, rel=1e-3, abs=0)
 
 
 def test_dark_focus_works_inside_trap():

@@ -960,7 +960,7 @@ def test_compare_unit_conversion_and_light_palette():
       skippedIncompatibleY: !ghostPsd,
     }}));
     """)
-    assert out['xs'] == pytest.approx([-0.075, 0.0, 0.075], rel=1e-12)
+    assert out['xs'] == pytest.approx([-0.075, 0.0, 0.075], rel=1e-12, abs=0)
     assert out['key'] == '__ghost__A::U'
     assert out['colorLight'] == '#475569'
     assert out['skippedIncompatibleY'] is True

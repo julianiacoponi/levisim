@@ -157,7 +157,7 @@ def test_finite_differences_of_the_potential_reproduce_every_coupling(Φ_deg, θ
     # the tweezer stiffness is Trap.kj (a check of the |E|² normalisation)
     H_tw = fd_hessian(potential(trap, mtrap, α, 'tweezer'), 1e-3 * np.array([trap.tweezer.wx0, trap.tweezer.wy0, trap.tweezer.zR]))
     for i, axis in enumerate('xyz'):
-        assert H_tw[i, i] == pytest.approx(trap.kj[axis], rel=1e-6)
+        assert H_tw[i, i] == pytest.approx(trap.kj[axis], rel=1e-6, abs=0)
 
     # the static force
     F = static_cavity_force(trap, mtrap.cavity.E0, α)
@@ -182,8 +182,8 @@ def test_the_potential_with_a_wide_cavity_waist_tends_to_the_plane_standing_wave
     plane = optical_potential(r, trap, mtrap.cavity.E0, α, terms=('coherent_scattering', 'cavity'))
     wide = optical_potential(r, trap, mtrap.cavity.E0, α, terms=('coherent_scattering', 'cavity'), cavity_waist=1.0)
     narrow = optical_potential(r, trap, mtrap.cavity.E0, α, terms=('coherent_scattering', 'cavity'), cavity_waist=61*μm)
-    assert wide == pytest.approx(plane, rel=1e-12)
-    assert narrow != plane and narrow == pytest.approx(plane, rel=1e-5)
+    assert wide == pytest.approx(plane, rel=1e-12, abs=0)
+    assert narrow != plane and narrow == pytest.approx(plane, rel=1e-5, abs=0)
     with pytest.raises(ValueError, match='unknown'):
         optical_potential(r, trap, mtrap.cavity.E0, α, terms=('tweezers',))
 
@@ -224,7 +224,7 @@ def test_shifted_frequencies_are_used_self_consistently():
         n, axis = d_on.trap_index, d_on.axis
         K = on.static_cavity_hessians[n]['xyz'.index(axis), 'xyz'.index(axis)]
         assert d_on.Ω**2 == pytest.approx(d_off.Ω**2 + K / d_on.m, rel=1e-12)
-        assert d_on.zpf == pytest.approx(np.sqrt(ħ / (2 * d_on.m * d_on.Ω)), rel=1e-15)
+        assert d_on.zpf == pytest.approx(np.sqrt(ħ / (2 * d_on.m * d_on.Ω)), rel=1e-15, abs=0)
         assert d_on.zero_point_fluctuation(axis) == d_on.zpf
         # every coupling scales with the zero-point fluctuation(s) of its dimension(s)
         assert d_on.g == pytest.approx(d_off.g * np.sqrt(d_off.Ω / d_on.Ω), rel=1e-12)
@@ -310,7 +310,7 @@ def test_cavity_wavenumber_scales_the_standing_wave_couplings():
     mt = build([0.35 * π], axes=3, cavity_wavenumber=True, static_cavity_shifts=False)
     assert bare.cavity_wavenumber is False and mt.cavity_wavenumber is True
     r = mt.cavity.k / mt.traps[0].drive_tweezer.k
-    assert r - 1 == pytest.approx(-mt.cavity.Δ / mt.traps[0].tweezer.ω, rel=1e-6)
+    assert r - 1 == pytest.approx(-mt.cavity.Δ / mt.traps[0].tweezer.ω, rel=1e-6, abs=0)
     b, c = bare.dimensions, mt.dimensions
     assert c['x1'].standing_wave_k == mt.cavity.k
     assert c['x1'].g == pytest.approx(b['x1'].g * r, rel=1e-14)

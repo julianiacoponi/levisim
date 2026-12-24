@@ -111,7 +111,7 @@ def test_lorentzian_fit_of_an_averaged_noisy_peak():
     assert Ω == pytest.approx(Ωy, rel=1e-3)
     assert Γ == pytest.approx(Γy, rel=0.05)
     assert amplitude == pytest.approx(1.0, rel=0.05)
-    assert floor == pytest.approx(2e-23, rel=0.1)
+    assert floor == pytest.approx(2e-23, rel=0.1, abs=0)
     with pytest.raises(ValueError):
         fit_lorentzian_psd(f, G, Ω=Ωy, fix_shape=True)
 

@@ -99,7 +99,7 @@ def test_numerical_eddy_currents_reproduce_the_friction_tensor_of_eddy_current_d
         P, F = _dissipation_and_force(R, σ * np.eye(3), J, B0, v)
         γ_numerical[:, i] = -F
         # the dissipated power is v·γ·v and equals (2π/15) σ R⁵ |J v|²
-        assert P == pytest.approx(v @ γ @ v, rel=1e-10)
+        assert P == pytest.approx(v @ γ @ v, rel=1e-10, abs=0)
     np.testing.assert_allclose(γ_numerical, γ, rtol=1e-9, atol=1e-12 * np.max(np.abs(γ)))
     # in levisim's F = -Γ p form, Γ = σR²JᵀJ/(10ρ)
     np.testing.assert_allclose(EddyCurrentDamping(source).damping_tensor(sphere),
@@ -124,7 +124,7 @@ def test_numerical_eddy_damping_of_an_anisotropic_sphere_lies_between_the_princi
         P, F = _dissipation_and_force(R, σ, J, np.zeros(3), v)
         P_lo = float(v @ γ_lo @ v)
         P_hi = float(v @ γ_hi @ v)
-        assert P == pytest.approx(float(-v @ F), rel=1e-9)
+        assert P == pytest.approx(float(-v @ F), rel=1e-9, abs=0)
         assert P_lo * (1 - 1e-12) <= P <= P_hi * (1 + 1e-12)
         # the anisotropic sphere is not the isotropic one: currents along z are suppressed
         assert P < 0.999 * P_hi

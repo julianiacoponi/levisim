@@ -92,7 +92,7 @@ def test_recoil_rates_match_the_delic_notebook():
     # 5.60 kHz along x (the paper: 6 kHz calculated, 4.3 ± 1 kHz inferred)
     assert rates['x1'] / kHz == pytest.approx(5.5957, rel=1e-4)
     # c = (2, 1, 7) and x_zpf² ∝ 1/Ω
-    assert rates['y1'] / rates['x1'] == pytest.approx(0.5 * Ω_DELIC['x'] / Ω_DELIC['y'], rel=1e-12)
+    assert rates['y1'] / rates['x1'] == pytest.approx(0.5 * Ω_DELIC['x'] / Ω_DELIC['y'], rel=1e-12, abs=0)
     assert rates['z1'] / rates['x1'] == pytest.approx(3.5 * Ω_DELIC['x'] / Ω_DELIC['z'], rel=1e-12)
     # the bath occupation is raised by Γ_rec/Γ, for both noise factors of each mode
     for label, Γ_rec in rates.items():

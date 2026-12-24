@@ -305,7 +305,7 @@ def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute
     t = Trap(bead=bead, fields=[tw])
     K_before = t.stiffness_tensor
     bead.material = DIAMOND
-    assert not np.allclose(t.stiffness_tensor, K_before)
+    assert not np.allclose(t.stiffness_tensor, K_before, atol=0)
     np.testing.assert_array_equal(t.stiffness_tensor, Trap(bead=bead, fields=[tw]).stiffness_tensor)
 
 
@@ -443,7 +443,7 @@ def test_trap_effective_params_and_inverse_constructors():
     # Trap.effective_params
     trap = Trap(bead=bead)
     eff = trap.effective_params
-    assert eff['m'] == pytest.approx(bead.m)
+    assert eff['m'] == pytest.approx(bead.m, rel=1e-12, abs=0)
     assert eff['Ω']['x'] == pytest.approx(trap.Ωx)
     assert eff['Γ']['x'] == pytest.approx(trap.Γx)
     np.testing.assert_allclose(eff['K'], trap.stiffness_tensor)
@@ -472,7 +472,7 @@ def test_trap_effective_params_and_inverse_constructors():
     tr_w = Trap(tweezer=tw_w, bead=bead)
     assert tr_w.Ωx == pytest.approx(160*kHz, rel=1e-13)
     assert tr_w.Ωy == pytest.approx(140*kHz, rel=1e-13)
-    assert tw_w.w0 == pytest.approx(1.0*μm, rel=1e-13)
+    assert tw_w.w0 == pytest.approx(1.0*μm, rel=1e-13, abs=0)
 
     # PaulTrap.from_mathieu exact inversion (linear and ring)
     charged = Sphere(r=100*nm, charge=500)

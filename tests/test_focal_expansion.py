@@ -40,7 +40,7 @@ def test_orthogonal_polarisations_interfere_only_in_xy():
     assert np.allclose(np.diag(H), 0.0, atol=1e-15)
     assert np.allclose(H[:2, 2], 0.0) and np.allclose(H[2, :2], 0.0)
     # E^(x)·E^(y)* ≈ k²(κ_⊥ - κ_∥)·xy, whose Hessian has xy entry κ_⊥ - κ_∥
-    assert H[0, 1] == pytest.approx(fe.anisotropy, rel=1e-12)
+    assert H[0, 1] == pytest.approx(fe.anisotropy, rel=1e-12, abs=0)
     assert fe.anisotropy > 0
 
 
@@ -76,14 +76,15 @@ def test_forces_use_particle_or_polarisability():
     big = Bead(r=100 * nm)
     I = np.array([1.0, 2.0, 4.0])
 
-    # Volume (and α) scales as r³ (8×), radiation-reaction Im(α_eff) scales as r⁶ (64×)
+    # Volume (and α) scales as r³ (8×), radiation-reaction Im(α_eff) scales as r⁶ (64×); the radiation reaction
+    # also lowers Re(α_eff) and Im(α_eff) of the larger sphere, by 1.1e-3
     f_grad_small = fo.F_gradient(I, particle=small)
     f_grad_big = fo.F_gradient(I, particle=big)
-    assert np.allclose(f_grad_big, 8 * f_grad_small, rtol=1e-3)
+    assert np.allclose(f_grad_big, 8 * f_grad_small, rtol=1.2e-3, atol=0)
 
     f_scat_small = fo.F_scattering(1.0, particle=small)
     f_scat_big = fo.F_scattering(1.0, particle=big)
-    assert f_scat_big == pytest.approx(64 * f_scat_small, rel=1e-2)
+    assert f_scat_big == pytest.approx(64 * f_scat_small, rel=1.2e-3, abs=0)
 
     # Explicit complex α_eff (with medium Clausius-Mossotti and radiative reaction k³ / (6π ε0 ε_m)) matches passing particle
     ε0_val = 8.8541878128e-12
@@ -153,7 +154,7 @@ def test_focussing_optics_scattering_force_linearity_and_wavenumber():
     optics = FocussingOptics()
     f1 = optics.F_scattering(S=1.0)
     assert np.isfinite(f1)
-    assert optics.F_scattering(S=2.0) == pytest.approx(2 * f1)
+    assert optics.F_scattering(S=2.0) == pytest.approx(2 * f1, rel=1e-12, abs=0)
     red = FocussingOptics(λ=1550e-9)
     green = FocussingOptics(λ=532e-9)
     assert green.k > red.k and green.F_scattering(S=1.0) > red.F_scattering(S=1.0)

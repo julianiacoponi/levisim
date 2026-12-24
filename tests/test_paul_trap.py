@@ -213,35 +213,35 @@ def test_force_and_secular_stiffness():
     d = r - trap.centre
     # full force at t = 0 and its average over an rf period (the dc part)
     F0 = trap.force(r, 0.0, PARTICLE)
-    assert F0 == pytest.approx(-Q * (trap.dc_curvatures() + trap.rf_curvatures()) * d)
+    assert F0 == pytest.approx(-Q * (trap.dc_curvatures() + trap.rf_curvatures()) * d, rel=1e-12, abs=0)
     ts = np.arange(64) / 64 * 2*np.pi / Ω_RF
     F_mean = np.mean([trap.force(r, t, PARTICLE) for t in ts], axis=0)
     assert F_mean == pytest.approx(-Q * trap.dc_curvatures() * d, rel=1e-10, abs=1e-30)
     # pseudopotential stiffness: Q c_dc + Q²c_rf²/(2mΩ²) = mΩ²(a + q²/2)/4 = m Ω_lowest²
     a, q = trap.mathieu_parameters(PARTICLE)
     K = np.diag(trap.stiffness(None, PARTICLE))
-    assert K == pytest.approx(m * Ω_RF**2 * (a + q**2/2) / 4, rel=1e-12)
-    assert K == pytest.approx(m * trap.secular_frequencies(PARTICLE, 'lowest')**2, rel=1e-12)
-    assert trap.secular_force(r, PARTICLE) == pytest.approx(-K * d)
-    assert trap.potential(r, PARTICLE) == pytest.approx(0.5 * np.sum(K * d**2))
+    assert K == pytest.approx(m * Ω_RF**2 * (a + q**2/2) / 4, rel=1e-12, abs=0)
+    assert K == pytest.approx(m * trap.secular_frequencies(PARTICLE, 'lowest')**2, rel=1e-12, abs=0)
+    assert trap.secular_force(r, PARTICLE) == pytest.approx(-K * d, rel=1e-12, abs=0)
+    assert trap.potential(r, PARTICLE) == pytest.approx(0.5 * np.sum(K * d**2), rel=1e-12, abs=0)
     # a negative charge has the same pseudopotential, a and q change sign
     negative = Sphere(r=100*nm, charge=-500)
     a_n, q_n = trap.mathieu_parameters(negative)
     assert q_n == pytest.approx(-q) and a_n == pytest.approx(-a)
     assert trap.secular_stiffness_diagonal(negative) - negative.q * trap.dc_curvatures() == pytest.approx(
-        K - Q * trap.dc_curvatures(), rel=1e-12)
+        K - Q * trap.dc_curvatures(), rel=1e-12, abs=0)
     # higher orders on request
     exact = ring(0.3, U_dc=0.1, secular_order='exact')
     assert np.diag(exact.stiffness(None, PARTICLE)) == pytest.approx(
-        m * exact.secular_frequencies(PARTICLE, 'exact')**2)
+        m * exact.secular_frequencies(PARTICLE, 'exact')**2, rel=1e-12, abs=0)
 
 
 def test_trap_depth():
     trap = ring(0.2)
     k = trap.secular_stiffness_diagonal(PARTICLE)
     # ideal ring electrodes: r0 radially, r0/√2 axially; q_z = -2q_x gives 4× the stiffness axially
-    assert trap.trap_depth(PARTICLE, per_axis=True) == pytest.approx(0.5 * k * np.array([1, 1, 0.5]) * (1*mm)**2)
-    assert trap.trap_depth(PARTICLE) == pytest.approx(0.5 * k[0] * (1*mm)**2)
+    assert trap.trap_depth(PARTICLE, per_axis=True) == pytest.approx(0.5 * k * np.array([1, 1, 0.5]) * (1*mm)**2, rel=1e-12, abs=0)
+    assert trap.trap_depth(PARTICLE) == pytest.approx(0.5 * k[0] * (1*mm)**2, rel=1e-12, abs=0)
     # an unconfined axis has zero depth
     assert PaulTrap.linear(voltage_for_q(0.2), Ω_RF).trap_depth(PARTICLE) == 0.0
 
@@ -265,7 +265,7 @@ def test_hybrid_trap_adds_stiffnesses_and_folds_them_into_a():
     hybrid = Trap(tweezer=tweezer, bead=bead, extra_fields=[paul])
     optical = Trap(tweezer=tweezer, bead=bead)
     K_paul = paul.secular_stiffness_diagonal(bead)
-    assert hybrid.kx == pytest.approx(optical.kx + K_paul[0], rel=1e-14)
+    assert hybrid.kx == pytest.approx(optical.kx + K_paul[0], rel=1e-14, abs=0)
     assert hybrid.Ωz == pytest.approx(np.sqrt((optical.kz + K_paul[2]) / bead.m), rel=1e-14)
     report = hybrid.paul_trap_report()
     a, _ = paul.mathieu_parameters(bead)
@@ -414,8 +414,8 @@ def test_stray_field_displacement_and_micromotion():
     u = trap.find_equilibrium()
     K = paul.secular_stiffness_diagonal(PARTICLE)
     assert u == pytest.approx(PARTICLE.q * E / K, rel=1e-8, abs=1e-18)
-    assert paul.excess_micromotion_amplitude(u, PARTICLE) == pytest.approx(0.5 * np.abs([0.2, 0.2, 0.4]) * np.abs(u))
-    assert UniformElectricField(E).potential((1, 2, 3), PARTICLE) == pytest.approx(-PARTICLE.q * (E @ [1, 2, 3]))
+    assert paul.excess_micromotion_amplitude(u, PARTICLE) == pytest.approx(0.5 * np.abs([0.2, 0.2, 0.4]) * np.abs(u), rel=1e-12, abs=0)
+    assert UniformElectricField(E).potential((1, 2, 3), PARTICLE) == pytest.approx(-PARTICLE.q * (E @ [1, 2, 3]), rel=1e-12, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -428,17 +428,17 @@ def test_heating_rate_reproduces_dania_et_al_2024():
     """
     ρ = Sphere().ρ
     particle = Sphere(r=(3 * 4.3e-17 / (4*np.pi*ρ))**(1/3), charge=300)
-    assert particle.m == pytest.approx(4.3e-17)
+    assert particle.m == pytest.approx(4.3e-17, rel=1e-12, abs=0)
     paul = PaulTrap.linear(500, 5*kHz, r0=1*mm, voltage_noise_psd=(38e-9)**2, noise_distances=0.92*mm)
     S_E = paul.electric_field_noise_psd()
     assert S_E == pytest.approx(np.full(3, 1.7e-9), rel=0.01)
     S_ff = particle.q**2 * S_E[2]
-    assert S_ff == pytest.approx(4e-42, rel=0.02)
+    assert S_ff == pytest.approx(4e-42, rel=0.02, abs=0)
     Γ = paul.heating_rate(particle, Ω=1.28*kHz)
     assert Γ[2] == pytest.approx(S_ff / (4 * particle.m * ħ * 1.28*kHz))
     assert abs(Γ[2] - 3.1e4) < 0.8e4                   # within the measurement's 1σ
     # two-sided force noise for the simulation: 〈FF〉 = Q² S_E / 2 · δ
-    assert np.diag(paul.noise(particle)) == pytest.approx(particle.q**2 * S_E / 2)
+    assert np.diag(paul.noise(particle)) == pytest.approx(particle.q**2 * S_E / 2, rel=1e-12, abs=0)
 
 
 def test_electrode_noise_raises_the_simulated_temperature():
@@ -455,7 +455,7 @@ def test_electrode_noise_raises_the_simulated_temperature():
     Δt = 1 / (40 * F_RF)
     sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=Δt, seed=4)
     G, S = sim.noise_matrix(), sim.noise_spectral_densities()
-    assert G.shape == (6, 5) and S[4] == pytest.approx(probe.Sth)
+    assert G.shape == (6, 5) and S[4] == pytest.approx(probe.Sth, rel=1e-12, abs=0)
     assert np.abs(G[3:, 4]) == pytest.approx([1, 0, 0])
     # x and y share the directed noise Sdir (cos ψ, sin ψ); the electrode noise adds Sth on x
     S_x = probe.Sth + probe.Sdir * np.cos(probe.ψ)**2
@@ -467,7 +467,7 @@ def test_electrode_noise_raises_the_simulated_temperature():
     assert quiet.noise_matrix().shape == (6, 4)
     off = ring(0.3, voltage_noise_psd=S_V, noise_distances=1*mm, noise_in_simulation=False)
     assert FreeSpaceSimulation(trap=Trap(fields=[off], particle=PARTICLE, gas=gas), num_samples=10, Δt=Δt).noise_matrix().shape == (6, 4)
-    assert trap.field_noise_psd[0, 0] == pytest.approx(probe.Sth)
+    assert trap.field_noise_psd[0, 0] == pytest.approx(probe.Sth, rel=1e-12, abs=0)
 
 
 def test_time_step_must_resolve_the_rf():
@@ -487,7 +487,7 @@ def test_static_force_uses_the_secular_force_only_for_time_dependent_elements():
     trap = Trap(tweezer=Tweezer(), bead=Bead(charge=500), extra_fields=[paul])
     r = (20*nm, -10*nm, 30*nm)
     expected = np.array(trap.Ftw(*r)) + paul.secular_force(r, trap.bead)
-    assert trap.static_force(r, t=1.234e-5) == pytest.approx(expected, rel=1e-14)
+    assert trap.static_force(r, t=1.234e-5) == pytest.approx(expected, rel=1e-14, abs=0)
     assert not Tweezer.is_time_dependent and PaulTrap.is_time_dependent
 
 
@@ -502,14 +502,14 @@ def test_uniform_electric_field_neutral_dipole_and_anisotropic():
     p0 = np.array([1e-28, 2e-28, -1e-28])
     dip_sphere = Sphere(r=100*nm, charge=0, dipole_moment=p0)
     np.testing.assert_array_equal(field.force((1.0, 2.0, 3.0), 0.0, dip_sphere), np.zeros(3))
-    assert field.potential((1.0, 2.0, 3.0), dip_sphere) == pytest.approx(-float(p0 @ E), rel=1e-14)
+    assert field.potential((1.0, 2.0, 3.0), dip_sphere) == pytest.approx(-float(p0 @ E), rel=1e-14, abs=0)
 
     # Neutral anisotropic spheroid
     sph = Spheroid(150*nm, 50*nm, charge=0)
     with pytest.warns(UserWarning, match='optical permittivity'):  # the DC dipole uses εr(λ) (#151)
         np.testing.assert_array_equal(field.force((0.0, 0.0, 0.0), 0.0, sph), np.zeros(3))
     α_lab = np.real(sph.lab_polarisability_tensor())
-    assert field.potential((0.0, 0.0, 0.0), sph) == pytest.approx(-0.5 * float(E @ α_lab @ E), rel=1e-14)
+    assert field.potential((0.0, 0.0, 0.0), sph) == pytest.approx(-0.5 * float(E @ α_lab @ E), rel=1e-14, abs=0)
 
 
 def test_excess_micromotion_independent_of_centre_and_mathieu_next_poles():
@@ -556,7 +556,7 @@ def test_uniform_electric_field_handles_non_optical_materials():
     for mat in (NDFEB, BISMUTH, PYROLYTIC_GRAPHITE):
         sp = Sphere(r=50e-6, material=mat, charge=10, dipole_moment=p0)
         expected_U = -sp.q * float(E @ r) - float(p0 @ E)
-        assert field.potential(r, sp) == pytest.approx(expected_U, rel=1e-14)
+        assert field.potential(r, sp) == pytest.approx(expected_U, rel=1e-14, abs=0)
         np.testing.assert_allclose(field.torque(r, 0.0, sp), np.cross(p0, E), rtol=1e-14)
         K = field.torque_stiffness(sp)
         assert K.shape == (3, 3) and np.all(np.isfinite(K))

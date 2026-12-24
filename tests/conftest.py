@@ -24,6 +24,7 @@ os.environ.setdefault('LEVISIM_LOG_LEVEL', 'WARNING')
 
 from pathlib import Path  # noqa: E402
 
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 from loguru import logger  # noqa: E402
 
@@ -36,7 +37,57 @@ from levisim.multiphysics.utils.shelf import (
 )
 
 
+# Comparisons that cannot fail. pytest.approx has a default absolute tolerance of 1e-12, np.isclose and np.allclose
+# one of 1e-8. Most SI numbers of a levitated particle are far smaller (a force of 1e-14 N, a mass of 1e-18 kg), and
+# compared with such a number everything passes: zero, twice the value, the wrong sign. In this suite a comparison
+# whose default absolute tolerance is larger than the relative tolerance beside it is therefore an error: write abs=0
+# or atol=0, or an absolute tolerance that means something.
+TESTS_DIR = str(Path(__file__).resolve().parent)
+_pytest_approx, _np_isclose, _np_allclose = pytest.approx, np.isclose, np.allclose
+
+
+def _largest(expected):
+    """The largest finite absolute value in a number, array, sequence or dict (0 if there is none)"""
+    if isinstance(expected, dict):
+        expected = list(expected.values())
+    if isinstance(expected, (list, tuple)):
+        return max((_largest(item) for item in expected), default=0.0)
+    try:
+        values = np.abs(np.asarray(expected, dtype=complex))
+    except (TypeError, ValueError):
+        return 0.0
+    return float(np.max(values[np.isfinite(values)], initial=0.0))
+
+
+def _refuse_hidden_tolerance(expected, relative, absolute, keyword):
+    largest = _largest(expected)
+    if 0.0 < relative * largest < absolute:
+        raise AssertionError(
+            f'the default absolute tolerance {absolute:.0e} hides the relative tolerance {relative:.0e} of this '
+            f'comparison with {largest:.1e}: pass {keyword}=0, or an absolute tolerance that means something'
+        )
+
+
+def _approx(expected, rel=None, abs=None, nan_ok=False):
+    if abs is None:
+        _refuse_hidden_tolerance(expected, 1e-6 if rel is None else rel, 1e-12, 'abs')
+    return _pytest_approx(expected, rel=rel, abs=abs, nan_ok=nan_ok)
+
+
+def _checked(function):
+    """np.isclose or np.allclose that refuses a hidden absolute tolerance when a test file calls it"""
+    def compare(a, b, rtol=1e-5, atol=None, equal_nan=False):
+        if atol is None:
+            atol = 1e-8
+            if sys._getframe(1).f_code.co_filename.startswith(TESTS_DIR):
+                _refuse_hidden_tolerance(b, float(np.max(rtol)), atol, 'atol')
+        return function(a, b, rtol=rtol, atol=atol, equal_nan=equal_nan)
+    return compare
+
+
 def pytest_configure(config):
+    pytest.approx = _approx
+    np.isclose, np.allclose = _checked(_np_isclose), _checked(_np_allclose)
     for spec in (
         'slow: test takes more than ~10 seconds (deselect with -m "not slow")',
         'needs_power_series: test exercises symbolic deranged power-series evaluation',

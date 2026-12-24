@@ -72,7 +72,7 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     assert js_res['telemetry']['fx_Hz'] == pytest.approx(py_res['telemetry']['fx_Hz'], rel=1e-12)
     assert js_res['telemetry']['fy_Hz'] == pytest.approx(py_res['telemetry']['fy_Hz'], rel=1e-12)
     assert js_res['telemetry']['fz_Hz'] == pytest.approx(py_res['telemetry']['fz_Hz'], rel=1e-12)
-    assert js_res['telemetry']['levitation_margin'] == pytest.approx(py_res['telemetry']['levitation_margin'], rel=1e-12)
+    assert js_res['telemetry']['levitation_margin'] == pytest.approx(py_res['telemetry']['levitation_margin'], rel=1e-12, abs=0)
     assert js_res['telemetry']['B_eq_T'] == pytest.approx(py_res['telemetry']['B_eq_T'], rel=1e-12, abs=1e-15)
     assert len(js_res['f_Hz']) == len(py_res['f_Hz'])
     assert np.allclose(js_res['f_Hz'], py_res['f_Hz'], rtol=1e-9)
@@ -81,7 +81,7 @@ def test_js_magnetic_matches_python_magnetic_trap(params):
     assert js_res['telemetry']['y_eq_um'] == pytest.approx(py_res['telemetry']['y_eq_um'], rel=1e-12)
     # rel=1e-6 accounts for magnetic_trap_report._ray_depth's 400-point trapezoid O(h^2) ~ 1.8e-7 vs exact U(r)
     assert js_res['telemetry']['trap_depth_K'] == pytest.approx(py_res['telemetry']['trap_depth_K'], rel=1e-6, abs=1e-12)
-    assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12)
+    assert js_res['telemetry']['chi_eff'] == pytest.approx(py_res['telemetry']['chi_eff'], rel=1e-12, abs=0)
     assert _psd_close(js_res, py_res, 'Sxx')
     assert _psd_close(js_res, py_res, 'Syy')
     assert np.allclose(js_res['potential']['U_K'], py_res['potential']['U_K'], rtol=1e-10, atol=1e-3)
@@ -144,7 +144,7 @@ def test_hsu_2016_preset_matches_the_published_trap():
     assert (tel['fx_Hz'], tel['fy_Hz'], tel['fz_Hz']) == pytest.approx((104.0, 130.0, 9.6), rel=0.025)
     assert tel['y_eq_um'] == pytest.approx(-19.0, abs=0.2)
     assert tel['B_eq_T'] == pytest.approx(0.2, abs=0.02)
-    assert tel['mass_kg'] == pytest.approx(28e-15, rel=0.01)   # the paper's 28 pg
+    assert tel['mass_kg'] == pytest.approx(28e-15, rel=0.01, abs=0)   # the paper's 28 pg
 
 
 def test_narrow_lines_are_sampled_at_their_peak():
@@ -189,13 +189,13 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     src = LocalFieldExpansion(B0=(0.0, 0.0, 0.0), gradient=np.diag([800.0, -1600.0, 800.0]))
     p = Sphere(r=5.0 * μm, material=BISMUTH)
     eddy_core = EddyCurrentDamping(src, position=(0.0, 0.0, 0.0)).damping_rates(p)
-    assert py_res['telemetry']['gamma_eddy_y_Hz'] == pytest.approx(float(eddy_core[1] / Hz), rel=1e-9)
-    assert js_res['telemetry']['gamma_eddy_y_Hz'] == pytest.approx(float(eddy_core[1] / Hz), rel=1e-9)
+    assert py_res['telemetry']['gamma_eddy_y_Hz'] == pytest.approx(float(eddy_core[1] / Hz), rel=1e-9, abs=0)
+    assert js_res['telemetry']['gamma_eddy_y_Hz'] == pytest.approx(float(eddy_core[1] / Hz), rel=1e-9, abs=0)
 
     vth_77 = Gas(P=1e-4 * mbar, T=77.0).vth
     gamma_gas_core = (1.0 + np.pi / 8.0) * (1.0 / (BISMUTH.ρ * 5.0 * μm)) * ((m_air * vth_77 * (1e-4 * mbar)) / (kB * 77.0)) / Hz
-    assert py_res['telemetry']['gamma_gas_Hz'] == pytest.approx(gamma_gas_core, rel=1e-9)
-    assert js_res['telemetry']['gamma_gas_Hz'] == pytest.approx(gamma_gas_core, rel=1e-9)
+    assert py_res['telemetry']['gamma_gas_Hz'] == pytest.approx(gamma_gas_core, rel=1e-9, abs=0)
+    assert js_res['telemetry']['gamma_gas_Hz'] == pytest.approx(gamma_gas_core, rel=1e-9, abs=0)
 
     # 6-ray depth matches core magnetic_trap_report (horizontal kx limits escape, not vertical ky)
     trap_core = Trap(fields=[MagneticTrap(src, shape_correction=True), Gravity(g=9.80665, direction=(0, -1, 0))], bead=p)
@@ -209,7 +209,7 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     js_b0 = _run_js_magnetic(b0_params)
     assert py_b0['telemetry']['B_eq_T'] == pytest.approx(0.0, abs=1e-12)
     assert js_b0['telemetry']['B_eq_T'] == pytest.approx(0.0, abs=1e-12)
-    assert py_b0['telemetry']['mass_kg'] == pytest.approx(float(PYROLYTIC_GRAPHITE.ρ * (4.0 / 3.0) * np.pi * (5.0 * μm) ** 3), rel=1e-9)
+    assert py_b0['telemetry']['mass_kg'] == pytest.approx(float(PYROLYTIC_GRAPHITE.ρ * (4.0 / 3.0) * np.pi * (5.0 * μm) ** 3), rel=1e-9, abs=0)
 
     # 3. Unclamped Sth in UHV: off-resonance wing drops linearly with pressure when P << eddy/floor
     p_hi = compute_magnetic_spectra({**SLEZAK_2018, 'pressure_mbar': 1e-6, 'num_points': 64})
@@ -229,8 +229,8 @@ def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
     monkeypatch.setattr(Trap, 'Γth', property(lambda self: 2.0 * base['telemetry']['gamma_gas_Hz'] * 2 * np.pi))
     monkeypatch.setattr(Trap, 'Sth', property(lambda self: 0.0))
     res = compute_magnetic_spectra(params)
-    assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(2.0 * base['telemetry']['gamma_gas_Hz'], rel=1e-12)
-    assert max(res['Szz']) == pytest.approx(1e-24)   # no force noise left: only the display floor
+    assert res['telemetry']['gamma_gas_Hz'] == pytest.approx(2.0 * base['telemetry']['gamma_gas_Hz'], rel=1e-12, abs=0)
+    assert max(res['Szz']) == pytest.approx(1e-24, rel=1e-12, abs=0)   # no force noise left: only the display floor
 
 
 def test_magnetic_strong_a3_3d_saddle_and_anisotropic_graphite():

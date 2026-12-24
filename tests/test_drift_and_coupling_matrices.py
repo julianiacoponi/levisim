@@ -182,7 +182,7 @@ def test_off_bead_entry_is_used_by_hybridisation_and_analytic_methods(make_mtrap
     mtrap.setup_linear_amplifier_model_matrices()
     μ, M = mtrap.dimensions['x1'].μm(300 * kHz), mtrap.dimensions['x1'].M(300 * kHz)
     R_after = mtrap.hybridisation_function_value('x1', 'x2', 300 * kHz)
-    assert R_after - R_before == pytest.approx(1j * μ / M * 1 * kHz, rel=1e-12)
+    assert R_after - R_before == pytest.approx(1j * μ / M * 1 * kHz, rel=1e-12, abs=0)
     lam = np.asarray(mtrap.homodyne_spectrum(LAM))
     mtrap._analytic_kernel_cache = None
     analytic = np.asarray(mtrap.homodyne_spectrum(ANALYTIC_INSIDE))

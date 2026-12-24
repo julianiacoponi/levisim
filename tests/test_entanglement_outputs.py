@@ -76,7 +76,7 @@ def test_squeezed_thermal_covariance():
 def test_particle_log_negativity_of_a_two_mode_squeezed_vacuum():
     mtrap, _ = gravity_pair()
     V = two_mode_squeezed_vacuum(0.4)
-    assert particle_log_negativity(mtrap, V, 1, cavity=False) == pytest.approx(0.8, rel=1e-12)
+    assert particle_log_negativity(mtrap, V, 1, cavity=False) == pytest.approx(0.8, rel=1e-12, abs=0)
     assert particle_mode_indices(mtrap, 2, cavity=True) == [2]
 
 
@@ -129,7 +129,7 @@ def test_gravity_coupling_and_frequency_shift_from_the_interaction():
     mtrap, η = gravity_pair(ω)
     # η = 8πGρ/(3·2.1³·ω²) = 1.36e-6/ω² for osmium (the paper's value)
     assert η * ω**2 == pytest.approx(1.36e-6, rel=5e-3)
-    assert mtrap.dimensions['x1'].Ω == pytest.approx(ω * np.sqrt(1 - η), rel=1e-12)
+    assert mtrap.dimensions['x1'].Ω == pytest.approx(ω * np.sqrt(1 - η), rel=1e-12, abs=0)
     unshifted, _ = gravity_pair(ω, interaction_frequency_shifts=False)
     assert unshifted.dimensions['x1'].Ω == ω
     # by default measured frequencies (override_Ω_dict) already contain the self-stiffness: unshifted,
@@ -203,7 +203,7 @@ def test_decoherence_budget_entries():
     # emission at T_i = 500 K exceeds absorption at 300 K by (5/3)⁶ for particle 1, equal for particle 2
     x1, x2 = budget['x1'], budget['x2']
     assert x1['blackbody_emission'] / x1['blackbody_absorption'] == pytest.approx((5/3)**6, rel=1e-12)
-    assert x2['blackbody_emission'] == pytest.approx(x2['blackbody_absorption'], rel=1e-14)
+    assert x2['blackbody_emission'] == pytest.approx(x2['blackbody_absorption'], rel=1e-14, abs=0)
     # quantitative absolute blackbody heating rates against independent analytical formula (Romero-Isart 2011)
     dim1 = mtrap.dimensions['x1']
     R1 = mtrap.traps[0].bead.r
@@ -211,9 +211,9 @@ def test_decoherence_budget_entries():
     Λ_sc_1 = math.factorial(8) * 8 * zeta(9) * c * R1**6 / (9 * π) * (kB * 300.0 / (ħ * c))**9 * resp.real**2
     Λ_em_1 = 16 * π**5 * c * R1**3 / 189 * (kB * 500.0 / (ħ * c))**6 * resp.imag
     Λ_ab_1 = 16 * π**5 * c * R1**3 / 189 * (kB * 300.0 / (ħ * c))**6 * resp.imag
-    assert x1['blackbody_scattering'] == pytest.approx(ħ * Λ_sc_1 / (dim1.m * dim1.Ω), rel=1e-13)
-    assert x1['blackbody_emission'] == pytest.approx(ħ * Λ_em_1 / (dim1.m * dim1.Ω), rel=1e-13)
-    assert x1['blackbody_absorption'] == pytest.approx(ħ * Λ_ab_1 / (dim1.m * dim1.Ω), rel=1e-13)
+    assert x1['blackbody_scattering'] == pytest.approx(ħ * Λ_sc_1 / (dim1.m * dim1.Ω), rel=1e-13, abs=0)
+    assert x1['blackbody_emission'] == pytest.approx(ħ * Λ_em_1 / (dim1.m * dim1.Ω), rel=1e-13, abs=0)
+    assert x1['blackbody_absorption'] == pytest.approx(ħ * Λ_ab_1 / (dim1.m * dim1.Ω), rel=1e-13, abs=0)
     # literature order-of-magnitude check for room-temperature 60 nm silica at ~150 kHz:
     # emission/absorption dominates over scattering (R ≪ λ_th) and lies around 1e-5 to 1e-2 phonons/s
     assert 1e-5 < x2['blackbody_emission'] < 1e-2
@@ -231,7 +231,7 @@ def test_blackbody_localisation_parameters_formulas():
     R, T, ε = 50*nm, 4.5, 2.1 + 0.57j
     Λ_sc, Λ_e, Λ_a = blackbody_localisation_parameters(R, T, 200.0, ε)
     response = (ε - 1) / (ε + 2)
-    assert Λ_sc == pytest.approx(math.factorial(8) * 8 * zeta(9) * c * R**6 / (9*π) * (kB*T/(ħ*c))**9 * response.real**2, rel=1e-14)
+    assert Λ_sc == pytest.approx(math.factorial(8) * 8 * zeta(9) * c * R**6 / (9*π) * (kB*T/(ħ*c))**9 * response.real**2, rel=1e-14, abs=0)
     assert Λ_e == pytest.approx(16 * π**5 * c * R**3 / 189 * (kB*200/(ħ*c))**6 * response.imag, rel=1e-14)
     assert Λ_e / Λ_a == pytest.approx((200 / 4.5)**6, rel=1e-12)
     assert electric_field_noise_heating_rate(e, 1.0, 1.0, 1.0) == pytest.approx(e**2 / (4 * ħ))

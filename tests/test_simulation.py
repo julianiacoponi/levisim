@@ -144,7 +144,7 @@ def test_equipartition_with_directed_force():
     f = np.linspace(1, 2*megaHz, 400_001)
     cov_theory = trapezoid(theory.Cxy(2*np.pi*f), f)
     cov_sim = np.cov(sim.x.values, sim.y.values)[0, 1]
-    assert cov_sim == pytest.approx(cov_theory, rel=0.25)
+    assert cov_sim == pytest.approx(cov_theory, rel=0.25, abs=0)
 
 
 def test_psd_fit_and_area_temperatures(cold_sim):
@@ -176,7 +176,7 @@ def test_detection_floor_is_measurement_noise_only():
     assert np.array_equal(clean.X, noisy.X)
     est = SpectralDensityEstimate(noisy, 'xx', num_segments=10)
     band = (est.freq_range > 1*megaHz) & (est.freq_range < 4.5*megaHz)
-    assert np.mean(np.real(est.values[band])) == pytest.approx(G_floor, rel=0.03)
+    assert np.mean(np.real(est.values[band])) == pytest.approx(G_floor, rel=0.03, abs=0)
     # per-axis dict: only y gets a floor
     per_axis = FreeSpaceSimulation(num_samples=1000, Δt=Δt, seed=21, detection_floor={'y': G_floor})
     assert np.array_equal(per_axis.position_values['x'], per_axis.X[:, 0])
@@ -221,7 +221,7 @@ def test_baoab_deterministic_energy_conservation_and_numba_parity():
     E = K + U
     # Bounded symplectic oscillation (~(1/4)(Ω Δt)^2 ≈ 2.4e-3) with zero secular drift
     E_osc = E[0] - trap.Utw(0.0, 0.0, 0.0)
-    assert np.mean(E[-2000:]) == pytest.approx(np.mean(E[:2000]), rel=1e-5)
+    assert np.mean(E[-2000:]) == pytest.approx(np.mean(E[:2000]), rel=1e-5, abs=0)
     assert np.ptp(E) / E_osc < 5e-3
 
     if numba_available():
@@ -268,8 +268,8 @@ def test_baoab_uhv_equipartition_position_and_momentum():
     x_var /= n_traj
     p_var /= n_traj
 
-    assert np.allclose(x_var, σ_x**2, rtol=0.18)
-    assert np.allclose(p_var, σ_p**2, rtol=0.18)
+    assert np.allclose(x_var, σ_x**2, rtol=0.18, atol=0)
+    assert np.allclose(p_var, σ_p**2, rtol=0.18, atol=0)
 
 
 def test_empty_fields_and_gravity_only_numpy_numba_parity():
@@ -342,7 +342,7 @@ def test_ou_coefficients_keep_si_sized_correlated_noise():
     assert Σ_OU[0, 0] < 1e-40  # SI-sized: an absolute tolerance would see it as zero
     np.testing.assert_allclose(c_ou, np.exp(-γ * Δt), rtol=1e-15)
     np.testing.assert_allclose(L_ou @ L_ou.T, Σ_OU, rtol=0, atol=1e-12 * Σ_OU.max())
-    assert (L_ou @ L_ou.T)[0, 1] == pytest.approx(trap.Sdir * np.cos(ψ) * np.sin(ψ) * φ[0, 1], rel=1e-10)
+    assert (L_ou @ L_ou.T)[0, 1] == pytest.approx(trap.Sdir * np.cos(ψ) * np.sin(ψ) * φ[0, 1], rel=1e-10, abs=0)
 
 
 def test_baoab_reproduces_directional_noise_correlation():
