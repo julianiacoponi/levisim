@@ -9,7 +9,7 @@
   var GA = window.GA, D = window.GA_GRAVITY, canvas = document.getElementById('gravity-canvas');
   if (!canvas || !D) return;
   var TWO_PI = 2 * Math.PI, K = D.constants, LN10 = Math.LN10;
-  var DEFAULTS = { logR: -1.659, material: 'osmium', logW: -1, logX: 0.3222, r: 1.73, logN: -4, logP: -24, logT: 0, logTau: 5.062, mode: 'trapped' };
+  var DEFAULTS = { logR: -1.659, material: 'osmium', logW: -1, logX: 0.3222, r: -1.73, logN: -4, logP: -24, logT: 0, logTau: 5.062, mode: 'trapped' };
   var state = { map: 'bath' }; Object.keys(DEFAULTS).forEach(function (k) { state[k] = DEFAULTS[k]; });
   var clock = 0, LOOP = 22;                                  // seconds of animation for one pass through the run
   var rng = GA.random(7), SAMPLES = [];

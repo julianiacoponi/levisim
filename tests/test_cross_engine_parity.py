@@ -507,14 +507,18 @@ def test_ga_gravity_entanglement_parity():
 
 @requires_ga_docs
 def test_ga_gravity_presets_keep_their_states():
-    """The wave packets of Bose et al. and Weiss et al. are wide in position, r < 0"""
+    """
+    The papers' states are wide in position, r < 0: the squeezing operator of Krisnanda et al. stretches
+    the position for their s = 1.73, and the wave packets of Bose et al. and Weiss et al. are expanded
+    """
     html = (GA_DIR / 'index.html').read_text(encoding='utf-8')
     squeezes = [float(r) for r in re.findall(r'data-squeeze="([^"]+)"', html)]
-    assert squeezes == [1.73, 0.0, -17.81, -6.908, 0.0]
+    assert squeezes == [-1.73, 0.0, -17.81, -6.908, 0.0]
     for low, high in re.findall(r'data-bind="gravity-squeeze" min="([^"]+)" max="([^"]+)"', html):
         assert float(low) <= min(squeezes) and float(high) >= max(squeezes)
     bose = "setup({ logR: -6.056, material: 'diamond', logW: 3, logX: 2.7092, r: -17.81, logN: -4, logP: -24, logT: 0, logTau: 0.3979, mode: 'released' })"
-    _, (spread, best) = ga_scene('gravity', f'{bose}.zpf * Math.exp(17.81)', f'largest({bose}.model(), {bose}.wtMax, 96)')
+    _, (at_first, spread, best) = ga_scene('gravity', 'setup().r', f'{bose}.zpf * Math.exp(17.81)', f'largest({bose}.model(), {bose}.wtMax, 96)')
+    assert at_first == squeezes[0]                                                   # the page opens with the first preset
     assert spread == pytest.approx(125e-6, rel=0.02, abs=0)                          # the 125 μm that its note quotes
     assert best == pytest.approx(0.1078, rel=2e-3, abs=0)
 
