@@ -29,6 +29,7 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 
 
@@ -108,6 +109,16 @@ class Tweezer(ForceElement):
         # Tweezer beam focus waist in y-axis
         # [m]
         self.wy0 = float(kwargs.get('wy0', 1.0679*μm))
+
+        # the axial trap frequency of an elongated focus is too low by this factor (see `zR`)
+        factor = np.sqrt(2) * self.wx0 * self.wy0 / np.hypot(self.wx0**2, self.wy0**2)
+        if factor < 0.95:
+            warnings.warn(
+                f'Tweezer: one Rayleigh range π wx0 wy0/λ stands for both axes, which makes the axial trap frequency Ωz '
+                f'{100 * (1 - factor):.0f} % lower than that of a paraxial beam with these waists ({self.wx0 / μm:.3g} and '
+                f'{self.wy0 / μm:.3g} μm); Ωx and Ωy are not affected (see Tweezer.zR). Where the z motion matters, give '
+                'Ωz by Trap(override_Ω_dict=...)', LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
         ############################################################################################
         # MULTI-TRAP PROPERTIES
@@ -278,8 +289,13 @@ class Tweezer(ForceElement):
     @property
     def zR(self):
         """
-        Rayleigh range for the tweezer beam in its propagation axis (z-axis)
+        Rayleigh range for the tweezer beam in its propagation axis (z-axis), π w0²/λ
         (distance where beam waist becomes √2 its waist at the origin)
+
+        An approximation for wx0 ≠ wy0: both axes share this range, while a paraxial beam has one of its
+        own for each, π wx0²/λ and π wy0²/λ. The focal plane, and so Ωx and Ωy, are not affected, but Ωz
+        is too low by the factor √(2/(ρ² + ρ⁻²)), ρ = wy0/wx0: by 1.9 % at the default waists
+        (ρ = 1.15), 4.7 % at ρ = 1.25 and 31 % at ρ = 2. The constructor warns above 5 %.
         [m]
         """
         return π * self.w0**2 / self.λ

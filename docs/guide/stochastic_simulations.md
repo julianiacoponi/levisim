@@ -49,6 +49,12 @@ Linearising yields $k_j = \mathrm{Re}(\alpha_\mathrm{eff})E_0^2/w_{j_0}^2$ and
 $\Omega_j = \sqrt{k_j/m}$ (defaults $\Omega_{x,y,z}/2\pi = 156.34,\ 135.80,\ 35.06$ kHz). Pass
 `Trap(override_Ω_dict={'x': ..., 'y': ..., 'z': ...})` for purely harmonic forces.
 
+The one Rayleigh range $z_R = \pi w_{x_0}w_{y_0}/\lambda$ is an approximation for
+$w_{x_0} \ne w_{y_0}$, where a paraxial beam has $\pi w_{x_0}^2/\lambda$ and
+$\pi w_{y_0}^2/\lambda$. It leaves $\Omega_x$ and $\Omega_y$ unchanged and makes $\Omega_z$ too low by
+$\sqrt{2/(\rho^2 + \rho^{-2})}$, $\rho = w_{y_0}/w_{x_0}$: 1.9 % at the default waists, 4.7 % at
+$\rho = 1.25$, 31 % at $\rho = 2$. `Tweezer` warns above 5 %.
+
 ### Gas damping, cold feedback, and directed noise
 
 In the free-molecular (Epstein) regime (Cavalleri et al., Phys. Lett. A **374**, 3365 (2010)),

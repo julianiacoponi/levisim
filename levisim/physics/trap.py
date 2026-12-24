@@ -20,7 +20,7 @@ import numpy as np
 from scipy.optimize import fsolve
 
 from levisim.core.constants import kB, ħ, ε0, π
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import (
     Hz,
     degrees,
@@ -149,6 +149,9 @@ class Trap:
 
     `position` [m] places the trap (its origin, the tweezer focus) in the laboratory frame, default
     (0, 0, 0); only interactions between particles (`levisim.physics.interactions`) use it.
+
+    A tweezer's light acts on the particle as on a point dipole; a `LevisimWarning` is given when that
+    no longer holds, k·r > 1 with r the radius of the sphere of the particle's volume.
 
     This class also allows for:
     - Arbitrary values of feedback damping in x, y, z
@@ -308,6 +311,25 @@ class Trap:
         # Validate that trap parameters and field elements are consistent with the particle
         # (without eagerly importing levisim.analysis)
         _ = (self.Ωx, self.Ωy, self.Ωz, self.Γx, self.Γy, self.Γz)
+        self._warn_beyond_point_dipole()
+
+    def _warn_beyond_point_dipole(self):
+        """Warns if the particle is too large for the point-dipole model of the tweezer's forces, k·r > 1"""
+        if not self.has_optical_field:
+            return
+        try:
+            r = (3 * self.bead.V / (4*π))**(1/3)
+        except ValueError:  # a TabulatedParticle without a volume
+            return
+        kr = self.tweezer.k * r
+        if kr > 1:
+            warnings.warn(
+                f'{type(self).__name__}: the particle has k·r = {kr:.3g} > 1 in the tweezer light (r = {r / μm:.3g} μm, the '
+                'radius of the sphere of its volume), but its optical forces, scattering and recoil are those of a '
+                'point dipole, valid for k·r ≪ 1: the scattering cross section of a silica sphere is 10 % too large '
+                'at k·r = 1.8 and 4 times too small at 3. Compare with levisim.physics.mie.compare_with_dipole',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     @property
     def theory(self):

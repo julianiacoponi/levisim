@@ -16,13 +16,16 @@ from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from levisim.core.constants import ħ
-from levisim.core.units import Hz, mbar, mm, nm
+from levisim.core.units import Hz, mbar, mm, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import Spheroid
 from levisim.physics.bead import Bead
 from levisim.physics.fields import HarmonicPotential, PaulTrap
+from levisim.physics.gas import Gas
 from levisim.physics.particle import Sphere
 from levisim.physics.shapes import Dumbbell, Ellipsoid
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 
@@ -94,6 +97,60 @@ def _mechanical_frequencies(mt):
     # the cavity mode decays at κ/2, the mechanics at the (tiny) gas damping
     mechanical = λ[np.abs(λ.real) < 1e-3 * np.abs(λ.imag).max()]
     return np.sort(np.abs(mechanical.imag))[::2]
+
+
+@pytest.mark.parametrize('wx0, wy0, percent', [
+    (0.9276, 1.0679, None), (0.67, 0.77, None), (0.8, 1.0, None), (0.8, 1.1, 9), (1.2, 0.6, 31),
+])
+def test_axial_frequency_of_an_elongated_focus(wx0, wy0, percent, levisim_warnings):
+    """
+    The curvature on the axis of a paraxial beam of the same focus, summed from its plane waves
+    exp(-(qx² wx0² + qy² wy0²)/4 - i (qx² + qy²) z/2k), against the tweezer's: the factor by which the one
+    Rayleigh range π wx0 wy0/λ lowers Ωz, which the constructor states above 5 %
+    """
+    tw = Tweezer(wx0=wx0 * μm, wy0=wy0 * μm)
+    z = 0.01 * tw.zR
+
+    def amplitude(w):
+        def part(f):
+            return quad(lambda q: f(q**2 * z / (2 * tw.k)) * np.exp(-(q * w)**2 / 4), 0, 12 / w, epsabs=0, epsrel=1e-12)[0]
+        return complex(part(np.cos), part(np.sin)) * w / np.sqrt(np.pi)
+
+    drop = 1 - abs(amplitude(tw.wx0) * amplitude(tw.wy0))**2
+    factor = np.sqrt((1 - (tw.E_field_amplitude(0, 0, z) / tw.E0)**2) / drop)
+    ρ = tw.wy0 / tw.wx0
+    assert factor == pytest.approx(np.sqrt(2 / (ρ**2 + ρ**-2)), rel=1e-3)
+    if percent is None:
+        assert factor > 0.95 and not levisim_warnings
+    else:
+        assert round(100 * (1 - factor)) == percent
+        assert len(levisim_warnings) == 1 and f'Ωz {percent} % lower than that of a paraxial beam' in levisim_warnings[0]
+
+
+def test_trap_warns_of_a_particle_beyond_the_point_dipole_limit(levisim_warnings):
+    """k·r > 1 in the light of a tweezer, i.e. a sphere of the particle's volume above 169.3 nm at 1064 nm"""
+    Trap(bead=Sphere(r=167 * nm))
+    Trap(bead=Sphere(r=240 * nm, λ=1550 * nm), tweezer=Tweezer(λ=1550 * nm))
+    Trap(bead=Spheroid(400 * nm, 100 * nm))  # 159 nm
+    # no tweezer, no point dipole
+    Trap(bead=Sphere(r=5 * μm), fields=[HarmonicPotential(stiffness=1e-6)])
+    Trap(bead=Sphere(r=5 * μm, charge=1000), fields=[PaulTrap(V_rf=500, Ω_rf=2 * np.pi * 2e3, r0=1e-3)])
+    # a particle that does not say how large it is
+    Trap(bead=TabulatedParticle(mass=1e-17, inertia=[1e-31] * 3, polarisability=1e-32, translational_damping=np.eye(3),
+                                damping_gas=Gas()))
+    assert not levisim_warnings
+
+    Trap(bead=Sphere(r=172 * nm))
+    Trap(bead=Spheroid(500 * nm, 100 * nm))  # 171 nm
+    assert len(levisim_warnings) == 2
+    assert 'k·r = 1.02 > 1' in levisim_warnings[0] and 'k·r = 1.01 > 1' in levisim_warnings[1]
+
+
+def test_validity_warnings_point_at_the_line_of_the_user():
+    for build in (lambda: Trap(bead=Sphere(r=172 * nm)), lambda: Tweezer(wx0=1 * μm, wy0=1.4 * μm)):
+        with pytest.warns(LevisimWarning) as record:
+            build()
+        assert [w.filename for w in record] == [__file__]
 
 
 def test_misaligned_hybrid_trap_normal_modes_are_the_hessian_eigenvalues():
@@ -222,7 +279,7 @@ def test_finite_size_torque_default_is_on_for_non_spherical_particles():
 import warnings
 
 from levisim.core.constants import c, kB, ε0, π
-from levisim.core.units import degrees, kHz, mW, μm
+from levisim.core.units import degrees, kHz, mW
 from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields.electric import (
     UniformElectricField,
@@ -233,11 +290,9 @@ from levisim.physics.fields.electric import (
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
 from levisim.physics.focussing_optics import FocussingOptics
-from levisim.physics.gas import Gas
 from levisim.physics.material import Material
 from levisim.physics.materials import FUSED_SILICA, GOLD, VATERITE
 from levisim.physics.particle import axis_angle_quaternion
-from levisim.physics.tabulated import TabulatedParticle
 
 
 # --------------------------------------------------------------------------------------------------
