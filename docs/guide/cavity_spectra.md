@@ -21,7 +21,8 @@ mtrap = MultiTrap(
     Cartesian_axes_per_trap=2,
     gas_kwargs=DEFAULT_gas_kwargs,
     cavity_kwargs=DEFAULT_cavity_kwargs,
-    ω_range=np.arange(100, 200, 0.1) * kHz,
+    φn_dict={2: 0.0, 3: 0.0},  # the same phase for the three tweezers: every mode is damped
+    ω_range=np.arange(110, 170, 0.01) * kHz,
 )
 ```
 
@@ -49,8 +50,9 @@ Parameters can be supplied in two ways:
   bath occupation from $n$ to $n + \Gamma_\mathrm{rec}/\Gamma$ without changing the drift matrix.
   Set `photon_recoil=False` to exclude it; at zero gas pressure it is skipped with a warning.
 - **Frequency grid (`ω_range`)**: evaluated pointwise in angular frequency (`kHz` = $2\pi\times10^3$
-  rad/s). Choose a step well below the narrowest optically damped linewidth (~1 kHz at defaults),
-  and include negative frequencies when sideband asymmetry or spectral integrals matter.
+  rad/s). Choose a step well below the narrowest linewidth, `-2 * mtrap.max_growth_rate` (86 Hz in
+  the example above, with steps of 10 Hz), and include negative frequencies when sideband asymmetry
+  or spectral integrals matter.
 - **Built once**: the drift and noise matrices are built at construction. A later edit of a tweezer,
   bead, gas or interaction has no effect on them, and the next spectrum issues a `LevisimWarning`:
   build a new `MultiTrap` to change the physics. `ω_range` and the detection settings (`cavity.θhom`,

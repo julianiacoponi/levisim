@@ -2311,7 +2311,8 @@ class MultiTrapBase:
         spectrum in the frame of the local oscillator (Ωhet = 0).
         NOTE: this is a single PSD, not a sum of cross-spectral densities. A real heterodyne
         measurement with the local oscillator detuned by Ωhet records the two sidebands
-        S_aout,aout(Ωhet - ω) + S_aout†,aout†(ω + Ωhet) (PRR 8, Sec. IV): a sum of two PSDs at
+        S_aout,aout(ω + Ωhet) + S_aout†,aout†(ω - Ωhet) (PRR 8, Sec. IV mentions this shift and
+        writes the frequencies as Ωhet - ω and ω + Ωhet): a sum of two PSDs at
         shifted frequencies, which is not the PSD of any single noise vector at ω. That shift is
         not applied to this spectrum; the time-domain record of `levisim.simulation.Heterodyne`
         (which uses `cavity.Ωhet`) has it, see `CavitySimulation.record_spectrum`.

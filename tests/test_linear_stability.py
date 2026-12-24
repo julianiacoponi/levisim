@@ -2,7 +2,9 @@
 The linear-stability report of MultiTrap: drift_eigenvalues, max_growth_rate, is_stable,
 least_stable_mode, unstable_modes, and the construction LevisimWarning built from them
 """
+import re
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,6 +15,7 @@ from levisim.multiphysics.covariance import steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.multiphysics.quadrature_squeezing import steady_state_covariance_with_noise
+from levisim.multiphysics.utils import shelf
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs, OFF_NODE_toy_params_pairs
 
 
@@ -29,6 +32,30 @@ def same_eigenvalues(a, b, tol):
     """a and b hold the same eigenvalues to within tol (in any order; a pair λ, λ* with equal real
     parts can come out in either order)"""
     return len(a) == len(b) and all(np.min(np.abs(b - λ)) <= tol for λ in a) and all(np.min(np.abs(a - λ)) <= tol for λ in b)
+
+
+STABILITY_PAGE = Path(__file__).resolve().parents[1] / 'docs' / 'concepts' / 'stability.md'
+
+
+@pytest.mark.skipif(not STABILITY_PAGE.is_file(), reason='docs/ not present (e.g. sdist/wheel run)')
+@pytest.mark.parametrize('row, systems', [
+    ('Physical defaults (1×2)', [(1, 2, 'shelf'), (1, 2, 'constructor')]),
+    ('Physical defaults (2×2', [(2, 2, 'shelf'), (2, 2, 'constructor')]),
+    ('`FORTRAN_toy_params`', [(8, 2, 'shelf'), (8, 2, 'constructor')]),
+    ('`PHASE_EQUAL_toy_params`', [(4, 2, 'shelf'), (4, 2, 'constructor')]),
+    ('`PHASE_DEPENDENT_toy_params`', [(3, 2, 'shelf'), (2, 2, 'constructor'), (3, 2, 'constructor')]),
+    ('`OFF_NODE_toy_params_pairs`', [(2, 3, 'shelf'), (2, 3, 'constructor')]),
+])
+def test_growth_rates_quoted_on_the_stability_page(row, systems):
+    """The table of docs/concepts/stability.md gives max Re λ in 1/s to three digits"""
+    [line] = [_ for _ in STABILITY_PAGE.read_text(encoding='utf-8').splitlines() if _.startswith(f'| {row}')]
+    quoted = [float(a) * 10**int(b or 0) for a, b in re.findall(r'\$([+-][\d.]+)(?:\\times10\^(\d))?', line)]
+    toy_params = getattr(shelf, row.strip('`'), None)
+    cavity_and_gas = dict(shelf=dict(gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs), constructor={})
+    assert quoted == pytest.approx([
+        MultiTrap(num_traps=n, Cartesian_axes_per_trap=axes, toy_params=toy_params, **cavity_and_gas[given]).max_growth_rate
+        for n, axes, given in systems
+    ], rel=2e-3, abs=0)
 
 
 def test_built_in_phases_give_one_growing_mode():

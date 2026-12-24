@@ -29,7 +29,7 @@ NAME = 'stability_two_mode_model'
 
 
 def compute(quick=False):
-    """Eigenvalues of the two-mode model for reciprocal (g12 g21 = +g^2) and dissipative (-g^2) coupling."""
+    """Eigenvalues λ + iΩ̄ of the two-mode model for reciprocal (g12 g21 = +g^2) and dissipative (-g^2) coupling."""
     δ = np.linspace(-4.0, 4.0, 201 if quick else 801)
     γ = 0.5
     out = dict(δ=δ, γ=γ)
@@ -68,7 +68,7 @@ def static_figure(data):
                 for row in (0, 1):
                     axes[row, column].axvline(edge, color='C0', lw=0.8, ls='-.')
             axes[0, column].text(2.1, 1.5, 'EP', color='C0')
-    axes[0, 0].set_ylabel(r'$(\mathrm{Im}\,\lambda - \bar\Omega) / g$')
+    axes[0, 0].set_ylabel(r'$(\mathrm{Im}\,\lambda + \bar\Omega) / g$')
     axes[1, 0].set_ylabel(r'$\mathrm{Re}\,\lambda / g$')
     for ax in axes.flat:
         ax.set_xlim(δ[0], δ[-1])
@@ -115,7 +115,7 @@ def interactive_figure(data):
                     legendgroup=key,
                     showlegend=(idx == 0),
                     line=dict(color=col, width=2.2, dash=dash),
-                    hovertemplate=f'{label} {bname}<br>δ/g = %{{x:.2f}}<br>(Im λ − Ω̄)/g = %{{y:+.3f}}<extra></extra>',
+                    hovertemplate=f'{label} {bname}<br>δ/g = %{{x:.2f}}<br>(Im λ + Ω̄)/g = %{{y:+.3f}}<extra></extra>',
                 ),
                 row=1,
                 col=1,
@@ -149,7 +149,7 @@ def interactive_figure(data):
             mode='markers',
             name='Exceptional points (EP, |δ| = 2g)',
             marker=dict(color=COLOURS['teal'], size=9, symbol='diamond'),
-            hovertemplate='Exceptional point<br>δ/g = %{x:+.0f}<br>Im λ = Ω̄, Re λ = −γ/2<extra></extra>',
+            hovertemplate='Exceptional point<br>δ/g = %{x:+.0f}<br>Im λ = −Ω̄, Re λ = −γ/2<extra></extra>',
         ),
         row=1,
         col=1,
@@ -166,7 +166,7 @@ def interactive_figure(data):
     )
 
     fig.update_xaxes(title_text='bare detuning δ / g', range=[float(δ[0]), float(δ[-1])], row=2, col=1)
-    fig.update_yaxes(title_text='(Im λ − Ω̄) / g', row=1, col=1)
+    fig.update_yaxes(title_text='(Im λ + Ω̄) / g', row=1, col=1)
     fig.update_yaxes(title_text='Re λ / g', range=[-1.4, 0.95], row=2, col=1)
     add_panel_titles(fig, ['(a) Eigenfrequencies: avoided crossing vs level attraction (γ = 0.5 g)', '(b) Growth / damping rates Re λ / g (anti-damping between EPs)'])
     return plotly_layout(fig, height=740, legend_y=1.06)

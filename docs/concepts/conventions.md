@@ -137,7 +137,7 @@ quadratures $\hat A_\text{out} = \hat a_\text{out} + \hat a_\text{out}^\dagger$,
 $\hat P_\text{out} = i(\hat a_\text{out} - \hat a_\text{out}^\dagger)$:
 
 - **Homodyne quadrature (`MultiTrap.homodyne_spectrum`):** for local-oscillator angle
-  $\theta = $ `cavity.θhom` ($\pi/4$ by default),
+  $\theta = $ `cavity.θhom` ($0$ by default, $\pi/4$ in the shelf's `DEFAULT_cavity_kwargs`),
 
   $$
   \hat h(\omega) = \hat A_\text{out}(\omega)\cos\theta + \hat P_\text{out}(\omega)\sin\theta
@@ -148,7 +148,7 @@ $\hat P_\text{out} = i(\hat a_\text{out} - \hat a_\text{out}^\dagger)$:
   $S_\text{het}(\omega) \equiv S_{a_\text{out} a_\text{out}}(\omega) = \langle |\hat a_\text{out}(\omega)|^2 \rangle$
   in the local-oscillator frame ($\Omega_\text{het} = 0$). A real heterodyne detector with the local
   oscillator detuned by $\Omega_\text{het}$ beats both sidebands, giving
-  $S_{a_\text{out} a_\text{out}}(\Omega_\text{het} - \omega) + S_{a_\text{out}^\dagger a_\text{out}^\dagger}(\omega + \Omega_\text{het})$;
+  $S_{a_\text{out} a_\text{out}}(\omega + \Omega_\text{het}) + S_{a_\text{out}^\dagger a_\text{out}^\dagger}(\omega - \Omega_\text{het})$;
   that shifted two-sideband record is computed in the time domain by
   {class}`~levisim.simulation.records.Heterodyne` (using `cavity.Ωhet`) inside
   {class}`~levisim.simulation.cavity.CavitySimulation` (see

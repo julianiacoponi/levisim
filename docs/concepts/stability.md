@@ -137,6 +137,6 @@ Summary for representative presets in {mod}`levisim.multiphysics.utils.shelf` un
 | Physical defaults (1×2) | stable ($-2712\text{ s}^{-1}$) | stable ($-7708\text{ s}^{-1}$) | Single particle; red-detuned cooling |
 | Physical defaults (2×2, $\phi_2 = 90^\circ$) | **unstable** ($+2677\text{ s}^{-1}$, 134.9 kHz) | **unstable** ($+9232\text{ s}^{-1}$, 134.6 kHz) | Non-reciprocal phase coupling (set $\phi_2 = 30^\circ$ for stability) |
 | `FORTRAN_toy_params` (8×2) | stable ($-96.8\text{ s}^{-1}$) | stable ($-262\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
-| `PHASE_EQUAL_toy_params` (4×2) | stable ($-302.7\text{ s}^{-1}$) | stable ($-902.8\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
-| `PHASE_DEPENDENT_toy_params` (2×2 / 3×2) | stable / **unstable** ($+626\text{ s}^{-1}$) | **unstable** ($+1089$ / $+1.76\times10^4\text{ s}^{-1}$) | Non-reciprocal phase coupling ($\propto \sin\Delta\phi$) |
+| `PHASE_EQUAL_toy_params` (4×2) | stable ($-302.7\text{ s}^{-1}$) | stable ($-898.8\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
+| `PHASE_DEPENDENT_toy_params` (2×2 / 3×2) | stable / **unstable** ($+626\text{ s}^{-1}$) | **unstable** ($+1093$ / $+1.76\times10^4\text{ s}^{-1}$) | Non-reciprocal phase coupling ($\propto \sin\Delta\phi$) |
 | `OFF_NODE_toy_params_pairs` (2×3) | **unstable** ($+5.35\times10^5\text{ s}^{-1}$, 0 kHz) | **unstable** ($+4.67\times10^5\text{ s}^{-1}$) | Strong $z$ optical spring pulls $\Omega_z$ through zero |
