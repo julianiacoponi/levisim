@@ -1117,8 +1117,9 @@ class MultiTrapBase:
               another tweezer than the one trapping it (e.g. a bead in a 976 nm trap, which the
               cavity does not resonate with, scattering the out-of-focus field ζ·E0 of a 1064 nm
               tweezer; see `Trap.cavity_drive_field`). The coherent-scattering couplings then use
-              that tweezer's wavelength, polarisation angle θ and Rayleigh range, and the cavity
-              frequency follows the cavity-drive tweezers
+              that tweezer's wavelength, polarisation angle θ and Rayleigh range, the cavity
+              frequency follows the cavity-drive tweezers, and light of another wavelength than the
+              trapping tweezer's adds its photon recoil
             - trap_positions: list of laboratory-frame positions (X, Y, Z) [m] of the traps (default
               all at the origin; or `position` in each trap's `trap_kwargs`). Only the
               `interactions` use them; the cavity coupling still uses each bead's Φ, and a WARNING

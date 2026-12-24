@@ -14,6 +14,7 @@ References:
   **19**, 1009–1013 (2023) (photon recoil & radiation-pressure equilibrium).
 """
 
+import math
 import warnings
 from collections.abc import Mapping
 
@@ -121,6 +122,14 @@ def _is_spherical(particle):
     return bool(getattr(particle, 'is_sphere', False))
 
 
+def _same_wavelength(a, b):
+    """
+    Whether two tweezers have the same wavelength, to 1e-9: a beat slower than about 0.3 MHz, which the motion
+    of the particle follows
+    """
+    return math.isclose(a.λ, b.λ, rel_tol=1e-9)
+
+
 def _over_rate(numerator, rate):
     """numerator / rate, and inf for a rate of zero (no damping, no collisions)"""
     return np.inf if rate == 0 else numerator / rate
@@ -169,9 +178,11 @@ class Trap:
     `linearisation_point` (the origin, i.e. the tweezer focus, by default; a position, or 'equilibrium'
     for `find_equilibrium` started from ``equilibrium_guess``); its diagonal gives kx, ky,
     kz and the frequencies Ωj = √(kj/m), and its off-diagonal part the `intra_trap_couplings`.
-    Optical-only quantities (tweezer, α_eff, U_depth, photon_recoil_heating_rates, σ_scattering,
-    z_eq, Utw, Ftw, ...) use the first optical element and raise a `MissingOpticalFieldError` (a
-    ValueError) for a trap without one. The force of a magnetic field is quadratic in the total field:
+    Optical-only quantities (tweezer, α_eff, U_depth, σ_scattering, z_eq, Utw, Ftw, ...) use the first
+    optical element and raise a `MissingOpticalFieldError` (a ValueError) for a trap without one; the
+    recoil heating (`photon_recoil_heating_rates`, `field_noise_psd`) is that of all of them. Two tweezers
+    of one wavelength would interfere, which is left out with a `LevisimWarning`.
+    The force of a magnetic field is quadratic in the total field:
     several magnets or coils go into one `MagneticTrap` (and one `EddyCurrentDamping`) as a sum of
     sources, and a second such element raises a ValueError.
 
@@ -334,6 +345,7 @@ class Trap:
         #     couplings in place of the trapping tweezer's (default: the trapping tweezer)
         #   - cavity_drive_field_ratio: amplitude of that light at the bead relative to its focal
         #     field E0, e.g. ζ < 1 for a bead away from the focus (default 1)
+        # Light of another wavelength than the trap's tweezers also adds its recoil heating.
         # The phase of the scattered light stays the trapping tweezer's φ (MultiTrap's φn_dict).
         self.cavity_drive_tweezer = kwargs.get('cavity_drive_tweezer', None)
         self.cavity_drive_field_ratio = float(kwargs.get('cavity_drive_field_ratio', 1.0))
@@ -352,10 +364,25 @@ class Trap:
         # (without eagerly importing levisim.analysis)
         _ = (self.Ωx, self.Ωy, self.Ωz, self.Γx, self.Γy, self.Γz)
         # what the elements cannot do for this particle
-        for message in (*(element.missing_physics(self.bead) for element in self.fields), self._rf_instability()):
+        for message in (*(element.missing_physics(self.bead) for element in self.fields), self._rf_instability(),
+                        self._interfering_tweezers()):
             if message:
                 warnings.warn(f'Trap: {message}', LevisimWarning, stacklevel=user_stacklevel())
         self._warn_beyond_point_dipole()
+
+    def _interfering_tweezers(self):
+        """A message if two tweezers of the trap have one wavelength and polarisations that interfere, else ''"""
+        tweezers = [element for element in self.fields if element.is_optical]
+        for i, a in enumerate(tweezers):
+            for b in tweezers[i + 1:]:
+                if _same_wavelength(a, b) and abs(np.vdot(a.polarisation, b.polarisation)) > 1e-9:
+                    return (
+                        f'the trap holds two tweezers of the same wavelength, {a.λ / nm:.6g} nm, whose light interferes at the'
+                        ' particle. The interference is left out: the forces, the stiffness and the recoil heating of the two'
+                        ' are added, as they are for beams whose frequencies differ by much more than the trap frequencies'
+                        ' (give such beams their different λ)'
+                    )
+        return ''
 
     def _warn_beyond_point_dipole(self):
         """Warns if the particle is too large for the point-dipole model of the tweezer's forces, k·r > 1"""
@@ -1210,15 +1237,48 @@ class Trap:
     @property
     def field_noise_psd(self):
         """
-        Sum of the force noises the elements add (e.g. the tweezer's photon-recoil force noise),
-        as a two-sided 3×3 spectral density matrix; it excludes the gas (Sth) and the directed noise
+        Sum of the force noises the elements add (the photon recoil of their light at the
+        linearisation point and of a separate `cavity_drive_tweezer`, the electrode noise of a `PaulTrap`,
+        ...), as a two-sided 3×3 spectral density matrix; it excludes the gas (Sth) and the directed noise
         (Sdir), and is not used by FreeSpaceSimulation
         [N²/Hz]
         """
         total = np.zeros((3, 3))
+        for tweezer, intensity in self._recoil_light:
+            total = total + intensity * tweezer.noise(self.bead)
         for element in self.fields:
-            total = total + element.noise(self.bead)
+            if not element.is_optical:
+                total = total + element.noise(self.bead)
         return total
+
+    @property
+    def _separate_drive_light(self):
+        """
+        The `cavity_drive_tweezer` if its light is not that of an optical element of `fields`, which it is when
+        they have the same wavelength (`MultiTrap` copies tweezers, so the objects can differ), else None
+        """
+        drive = self.cavity_drive_tweezer
+        if drive is None or any(_same_wavelength(drive, element) for element in self.fields if element.is_optical):
+            return None
+        return drive
+
+    @property
+    def _recoil_light(self):
+        """
+        The light whose photons recoil from the particle, as pairs (tweezer, its intensity at the particle in
+        units of its focal intensity E0²): each optical element of `fields` at the `linearisation_point`, and a
+        separate `cavity_drive_tweezer` at cavity_drive_field_ratio². Light of different wavelengths adds up
+        without interference
+        [·]
+        """
+        x, y, z = self.linearisation_point
+        light = [
+            (element, np.exp(-2 * element.ellipse(x, y, z)) / element.w(z)**2)
+            for element in self.fields if element.is_optical
+        ]
+        if self._separate_drive_light is not None:
+            light.append((self._separate_drive_light, self.cavity_drive_field_ratio**2))
+        return light
 
     ################################################################################################
     # ROTATION: librations about the particle's orientation (levisim.physics.rotation)
@@ -1327,12 +1387,15 @@ class Trap:
     @property
     def torque_noise_psd(self):
         """
-        Sum of the elements' torque noises (the tweezer's recoil torque noise), two-sided, lab frame
+        Sum of the elements' torque noises (the recoil torque noise of the tweezers) and that of a separate
+        `cavity_drive_tweezer`, two-sided, lab frame
         [N²·m²/Hz]
         """
         total = np.zeros((3, 3))
         for element in self.fields:
             total = total + element.torque_noise(self.bead, None, self.linearisation_point)
+        if self._separate_drive_light is not None:
+            total = total + self.cavity_drive_field_ratio**2 * self._separate_drive_light.torque_noise(self.bead)
         return total
 
     @property
@@ -1860,11 +1923,16 @@ class Trap:
         Photon-recoil heating rates of the bead's centre-of-mass motion, {'x': Γ_rec,x, ...}
         [2π·Hz, phonons per second: d〈n_j〉/dt = Γ_rec,j]
 
-        ::
+        For one tweezer with the bead at its focus ::
 
             Γ_rec,j = π/(15ħε0) · (α·E0/2π)² · k⁵ · c_j · x_zpf,j²,   (c_x, c_y, c_z) = (2, 1, 2 + 5A² σ_ext/σ_sca)
 
-        i.e. (c_j/5)·R·k²·x_zpf,j² for a rate R = P_scat/ħω of scattered tweezer photons: c_j = 1
+        The rates of several tweezers add up, each with E0² replaced by its |E|² at the `linearisation_point`, and so
+        does that of a `cavity_drive_tweezer` of another wavelength, with (ζ·E0)² (ζ = cavity_drive_field_ratio); one
+        with the wavelength of an element is taken to be that element's light. Away from the focus the momentum of a
+        photon is still taken to be ħkA along z.
+
+        The formula is (c_j/5)·R·k²·x_zpf,j² for a rate R = P_scat/ħω of scattered tweezer photons: c_j = 1
         along the polarisation (levisim's tweezer y axis), 2 perpendicular to it in the focal plane
         (x) and along the beam (z), from the dipole emission pattern, plus 5A² σ_ext/σ_sca along the
         beam from the photons it loses, each with the momentum ħkA of the scattering force
@@ -1880,12 +1948,17 @@ class Trap:
         These are used by `MultiTrap(photon_recoil=True)` (the default with physical parameters); the `photon_recoil` flag of this class
         is separate and switches on the recoil force in `Simulation`.
         """
-        α, coefficients = self.tweezer.recoil_coefficients(self.bead)
-        prefactor = π / (15 * ħ * ε0) * (α * self.tweezer.E0 / (2*π))**2 * self.tweezer.k**5
-        return {
-            axis: prefactor * coefficient * ħ / (2 * self.bead.m * self.Ωj[axis])
-            for axis, coefficient in zip('xyz', coefficients)
-        }
+        light = self._recoil_light
+        if not light:
+            _ = self.tweezer   # raises MissingOpticalFieldError: there is no light to scatter
+        Ωj = self.Ωj
+        rates = dict.fromkeys('xyz', 0.0)
+        for tweezer, intensity in light:
+            α, coefficients = tweezer.recoil_coefficients(self.bead)
+            prefactor = π / (15 * ħ * ε0) * (α * tweezer.E0 / (2*π))**2 * tweezer.k**5 * intensity
+            for axis, coefficient in zip('xyz', coefficients):
+                rates[axis] += prefactor * coefficient * ħ / (2 * self.bead.m * Ωj[axis])
+        return rates
 
     @property
     def σ_scattering(self):

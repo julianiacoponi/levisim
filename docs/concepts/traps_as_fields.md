@@ -71,6 +71,15 @@ $S_j = \frac{\pi\hbar}{15\varepsilon_0}\big(\frac{\|\boldsymbol\alpha_\text{eff}
 the weights $c_j$ are derived in [Particles, materials, and shapes](particles_and_materials.md#orientation)).
 `Trap.field_noise_psd` sums all element noises alongside gas (`Sth`) and directed (`Sdir`) noise.
 
+Every tweezer of a trap heats: `Trap.field_noise_psd` and `Trap.photon_recoil_heating_rates` (which
+`MultiTrap`, the nonlinear cavity model and `decoherence_budget` use) add the recoil of all optical
+elements, each with its intensity at `trap.linearisation_point`. Light that a bead only scatters into the
+cavity (`cavity_drive_tweezer`, amplitude $\zeta E_0$ with $\zeta$ = `cavity_drive_field_ratio`) adds
+$\zeta^2$ times its focal recoil when its wavelength differs from that of the trap's tweezers; with the
+same wavelength it is taken to be the trapping light, which is counted already. Two tweezers of one
+wavelength in the same trap would interfere: `Trap` adds their forces and recoil as for independent beams
+and says so in a `LevisimWarning`.
+
 ## Stiffness, frequencies, and intra-trap couplings
 
 The total stiffness tensor sums the elements at `trap.linearisation_point` (default origin; pass
@@ -98,9 +107,9 @@ and `Trap.intra_trap_couplings`. `MultiTrap` adds them automatically to `mechani
 
 ## Optical-only quantities and time-domain dispatch
 
-Optical quantities (`α_eff`, `Utw`, `U_depth`, `Ftw`, `F_scattering`, `z_eq`, `σ_scattering`,
-`photon_recoil_heating_rates`, and the cavity drive) query the first element with `is_optical=True`
-(`trap.tweezer`). Calling them on a non-optical trap raises
+Optical quantities (`α_eff`, `Utw`, `U_depth`, `Ftw`, `F_scattering`, `z_eq`, `σ_scattering`, and the
+cavity drive) query the first element with `is_optical=True`
+(`trap.tweezer`). Calling them (or `photon_recoil_heating_rates`) on a non-optical trap raises
 {class}`~levisim.physics.trap.MissingOpticalFieldError`; non-optical traps inside a cavity require
 an explicit `cavity_drive_tweezer`. Note that `Utw` is the cycle-averaged dipole potential
 $-\tfrac{1}{4}\mathrm{Re}(\alpha_\text{eff})|E|^2$ (whose negative gradient is `Ftw`).
