@@ -1966,10 +1966,11 @@ class Trap:
         ::
 
             F_scat,z = (Im α_eff / 2) |E(r)|² ∂z[kz - arctan(z/zR)]
-                     = σ_scattering I(r) / c × (1 - zR/(k(zR² + z²)))
+                     = σ_extinction I(r) / c × (1 - zR/(k(zR² + z²)))
 
         with ``|E(r)|² = E_field_amplitude(x, y, z)²``, ``I = ε0 c |E|²/2`` the local intensity, and the
-        Gouy-phase gradient reducing the effective wavenumber near the focus.
+        Gouy-phase gradient reducing the effective wavenumber near the focus (σ_extinction is
+        σ_scattering for a particle that does not absorb).
         The tweezer light is taken to propagate along +z, so the force pushes the bead towards +z,
         consistent with z_eq > 0.
 
