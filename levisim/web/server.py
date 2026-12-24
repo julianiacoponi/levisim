@@ -474,7 +474,7 @@ def compute_cavity_spectra(params: dict) -> dict:
         Physical or mode-comb cavity parameters: ``mode`` (``'physical'`` or ``'comb'``),
         ``num_traps``, ``delta_kHz``, ``finesse``, ``L_cm``, ``waist_um``, ``theta_hom_deg``,
         ``theta_tw_deg``, ``phi_sw_pi``, ``phi2_deg``, ``power_mW``, ``wavelength_nm``,
-        ``radius_nm``, ``pressure_mbar``, ``temperature_K``, ``photon_recoil``, and grid
+        ``radius_nm``, ``density`` (kg/m³), ``eps_r``, ``pressure_mbar``, ``temperature_K``, ``photon_recoil``, and grid
         (``num_points`` equidistant frequencies, plus points of its own for every mechanical line).
 
     Returns
@@ -562,6 +562,8 @@ def compute_cavity_spectra(params: dict) -> dict:
         power_mW = _float_param(params, 'power_mW', 485.0, min_value=10.0, max_value=3000.0)
         wavelength_nm = _float_param(params, 'wavelength_nm', 1064.0, min_value=400.0, max_value=2000.0)
         radius_nm = _float_param(params, 'radius_nm', 60.1, min_value=15.0, max_value=200.0)
+        density = _float_param(params, 'density', 1850.0, min_value=200.0, max_value=20000.0)
+        eps_r = _float_param(params, 'eps_r', 1.98, min_value=1.05, max_value=12.0)
         photon_recoil = bool(params.get('photon_recoil', True))
 
         builtin_waists = [
@@ -591,7 +593,7 @@ def compute_cavity_spectra(params: dict) -> dict:
                 )
             )
         beads = [
-            Bead(r=(radius_nm + 0.1 * i) * nm, Φ=phi_sw_pi * np.pi)
+            Bead(r=(radius_nm + 0.1 * i) * nm, ρ=density, εr=eps_r, Φ=phi_sw_pi * np.pi)
             for i in range(num_traps)
         ]
         mtrap = MultiTrap(

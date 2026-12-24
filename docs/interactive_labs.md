@@ -55,7 +55,10 @@ of the drift matrix. Every line has points of its own on the frequency axis, so 
 motions are drawn to their full height.
 Presets cover the quickstart $2\times 2$ pair, Pontin 2023 cancellation point ($\Phi = 0.247\pi$)
 with 3D normal-mode arrows, and Iacoponi 2026 4- and 8-particle mode combs, which have given
-frequencies and are heated by the gas alone.
+frequencies and are heated by the gas alone. Two presets have the stated parameters of ground-state
+cooling experiments: Delić 2020 ($\bar n_x$ = 0.50 here, 0.43 measured) and Piotrowski 2023, whose own
+coupling formula gives 2.5 and 2.1 times the couplings fitted there, and so 0.22 and 0.28 phonons where
+0.83 and 0.81 were measured. The page says this beside the preset.
 
 ### Free-space optical tweezer
 1064 nm elliptical Gaussian tweezer between NA 0.77 objectives and four directional-force electrodes

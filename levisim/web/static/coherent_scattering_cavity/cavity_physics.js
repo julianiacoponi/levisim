@@ -63,6 +63,8 @@ export const DEFAULT_CAVITY_PARAMS = {
   power_mW: 485.0,
   wavelength_nm: 1064.0,
   radius_nm: 60.1,
+  density: 1850.0, // of the particles, kg/m³
+  eps_r: 1.98,
   pressure_mbar: 1e-6,
   temperature_K: 300.0,
   photon_recoil: true,
@@ -538,8 +540,8 @@ export function buildCavitySystem(rawParams = {}) {
     // cavity_envelope=True, cavity_effective_polarisability=True)
     const Power = p.power_mW * MW;
     const Phi = p.phi_sw_pi * PI;
-    const rho = 1850.0;
-    const epsr = 1.98;
+    const rho = p.density;
+    const epsr = p.eps_r;
     const sinPhi = Math.sin(Phi);
     const cosPhi = Math.cos(Phi);
     const cos2Phi = Math.cos(2.0 * Phi);

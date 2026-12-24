@@ -53,11 +53,11 @@ const PRESETS = {
       theta_hom_deg: 45, theta_tw_deg: 45, f_min_kHz: 125, f_max_kHz: 165,
     },
   },
-  // the quantum ground state by coherent scattering. The tweezer waists are the papers' (Delić) or
-  // set to give their trap frequencies (Piotrowski, who give none); levisim's own model then gives
-  // the couplings and the steady-state phonon numbers shown under Telemetry
+  // the quantum ground state by coherent scattering, from the parameters that the papers state; levisim's
+  // own model gives the couplings and the steady-state phonon numbers shown under Telemetry. Delić 2020 do
+  // not give the waist of the cavity: 41.1 μm is from Toroš 2021, Table I, for the same experiment
   delic2020_ground: {
-    label: 'Delić 2020 · ground state (1D, n̄ₓ = 0.43)',
+    label: 'Delić 2020 · ground state (1D, measured n̄ₓ = 0.43)',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, axes_per_trap: 1,
@@ -66,13 +66,18 @@ const PRESETS = {
       theta_tw_deg: 90, theta_hom_deg: 45, pressure_mbar: 1e-6, f_min_kHz: 180, f_max_kHz: 360,
     },
   },
+  // arXiv 2209.15326, main text and Methods. The paper's x axis, along the polarisation, is levisim's y. The
+  // density is that of 3.4 fg in a sphere of 143 nm, and eps_r is the square of the index 1.439
   piotrowski2023_2d: {
-    label: 'Piotrowski 2023 · 2D ground state (n̄ₓ = 0.83, n̄ᵧ = 0.81)',
+    label: 'Piotrowski 2023 · 2D ground state (measured n̄ = 0.83, 0.81)',
+    note: 'Piotrowski 2023, with the parameters stated in the paper; y here is its x axis, along the polarisation. ' +
+      'Its coupling formula gives |g|/2π = 35 kHz for y and 32 kHz for x, 2.5 and 2.1 times the 14.1 ± 2.7 and 15.4 ± 1.9 kHz ' +
+      'fitted to the spectra. So the phonon numbers here, 0.22 (y) and 0.28 (x), are below the measured 0.83 ± 0.10 and 0.81 ± 0.12.',
     params: {
       ...DEFAULT_CAVITY_PARAMS,
       mode: 'physical', num_traps: 1, axes_per_trap: 2,
-      wavelength_nm: 1550, power_mW: 1200, tweezer_waists_um: [1.053, 0.880], radius_nm: 71.5,
-      finesse: 71000, L_cm: 0.64, waist_um: 105, delta_kHz: -232, phi_sw_pi: 0.5, phi2_deg: 0,
+      wavelength_nm: 1550, power_mW: 1200, tweezer_waists_um: [0.856, 1.023], radius_nm: 71.5, density: 2221, eps_r: 2.0707,
+      finesse: 70000, L_cm: 0.64, waist_um: 48, delta_kHz: -232, phi_sw_pi: 0.5, phi2_deg: 0,
       theta_tw_deg: 45, theta_hom_deg: 45, pressure_mbar: 5e-9, f_min_kHz: 170, f_max_kHz: 320,
     },
   },
@@ -597,6 +602,9 @@ function initUI() {
       if (selAxesEl) selAxesEl.value = String(state.params.axes_per_trap);
       presetBox.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
+      const note = document.getElementById('preset-note');   // where the preset differs from its paper
+      note.textContent = preset.note || '';
+      note.hidden = !preset.note;
       // bring the plot that the preset is about into view (without rearranging the user's tabs
       // when one of them already shows it)
       if (key.startsWith('prr5_')) workspace.focusPanels(['cross']);

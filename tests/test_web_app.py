@@ -11,6 +11,7 @@ import re
 import numpy as np
 import pytest
 import web_page_harness
+from scipy.constants import c, epsilon_0 as ε0, hbar as ħ, pi as π
 
 from levisim.web.server import compute_cavity_spectra, compute_tweezer_spectra, run_tweezer_simulation
 
@@ -198,6 +199,43 @@ def test_comb_greys_out_the_controls_that_it_does_not_use():
 def test_the_second_tweezers_phase_runs_over_the_full_circle(cavity_page):
     """The φ₂ slider, from which the operating-point map takes its marker, follows the tweezer's own control past 180°"""
     assert cavity_page['phase of tweezer 2 to 270 deg']['phi2'] == ['270', '270.0°']
+
+
+def test_piotrowski_preset_is_the_experiment_of_the_paper():
+    """
+    The parameters that Piotrowski 2023 state (arXiv 2209.15326, main text and Methods) give the frequencies and the
+    linewidth that they measure and the recoil heating that they calculate. Their Eq. (1) gives more than twice the
+    couplings that they fit; the page shows the couplings of Eq. (1) and says beside the preset what follows.
+    """
+    out = web_page_harness.run('coherent_scattering_cavity', """
+    const { buildCavitySystem } = await import(new URL('./cavity_physics.js', PAGE_URL).href);
+    const note = () => page.byId('preset-note').hidden ? null : page.text('preset-note');
+    await page.preset('piotrowski2023_2d');
+    Object.assign(out, { note: note(), readouts: readouts(), params: lab.state.params });
+    out.recoil_kHz = Object.fromEntries(buildCavitySystem(lab.state.params).dims.map(d => [d.label, d.Grec / (2e3 * Math.PI)]));
+    await page.preset('quickstart_2x2');
+    out.next_note = note();
+    """)
+    # the paper's x axis is along the polarisation, levisim's y
+    telemetry = compute_cavity_spectra(out['params'])['telemetry']
+    Ω_kHz = {d['label']: d['omega_kHz'] for d in telemetry['dimensions']}
+    assert Ω_kHz['y1'] == pytest.approx(224, abs=2) and Ω_kHz['x1'] == pytest.approx(268, abs=2)
+    assert telemetry['kappa_kHz'] == pytest.approx(330, abs=9) and shows(out['readouts']['ro-kappa'], telemetry['kappa_kHz'])
+    assert out['recoil_kHz']['y1'] == pytest.approx(0.825, rel=0.01) and out['recoil_kHz']['x1'] == pytest.approx(1.379, rel=0.01)
+
+    # Eq. (1) with P = 1.2 W, waists of 1.023 and 0.856 μm, 3.4 fg, R = 71.5 nm, n = 1.439, w_c = 48 μm, L = 6.4 mm, θ = 45°
+    α = 4 * π * ε0 * 71.5e-9**3 * (1.439**2 - 1) / (1.439**2 + 2)
+    E0 = np.sqrt(4 * 1.2 / (π * ε0 * c * 1.023e-6 * 0.856e-6))
+    k, V = 2 * π / 1550e-9, π * 48e-6**2 * 6.4e-3 / 4
+    G0 = α * E0 * np.sqrt(c * k / (2 * ħ * ε0 * V))
+    g_kHz = {axis: G0 / 2 * np.sin(π / 4) * np.cos(π / 4) * k * np.sqrt(ħ / (2 * 3.4e-18 * 2 * π * f)) / (2e3 * π) for axis, f in (('y', 224e3), ('x', 268e3))}
+    for axis, g in g_kHz.items():
+        assert abs(float(out['readouts'][f'ro-g{axis}'].split()[0])) == pytest.approx(g, rel=0.005)
+        assert f'{g:.0f} kHz for {axis}' in out['note']
+    assert f"{g_kHz['y'] / 14.1:.1f} and {g_kHz['x'] / 15.4:.1f} times" in out['note']
+    n = telemetry['occupations']
+    assert f"{n['y1']:.2f} (y) and {n['x1']:.2f} (x)" in out['note'] and out['readouts']['ro-phonons'] == f"x₁ {n['x1']:.2f} · y₁ {n['y1']:.2f}"
+    assert out['next_note'] is None
 
 
 # --------------------------------------------------------------------------------------------------
