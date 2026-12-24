@@ -422,7 +422,7 @@ class MultiTrapBase:
         # PHASE DEPENDENCE
         # ------------------------------------------------------------------------------------------
         # NOTE: the two setup functions above should each define self.φn_dict
-        self.φns = np.array(list(self.φn_dict.values()))
+        self.φns = np.array([self.φn_dict[n] for n in range(1, self.num_traps + 1)])
         self.δφnm_dict = {}
 
         for (n, m), (φn, φm) in zip(
@@ -947,7 +947,7 @@ class MultiTrapBase:
             f'\n'
             f'\n    ρ = {self.toy_ρ:.1f} kg/m³'
             f'\n    r = {self.toy_r / nm:.1f} nm'
-            f'\n    m = {self.toy_m:.5e} kg'
+            f'\n    m = {", ".join(f"{m:.5e}" for m in np.atleast_1d(self.toy_m))} kg'
             f'\n'
             f'\n    P = {self.toy_P / mbar:.1e} mbar'
             f'\n    T = {self.toy_T:.1f} K'
@@ -1034,8 +1034,8 @@ class MultiTrapBase:
               gives g_jk ≠ g_kj. The zero-point fluctuations are at the shifted frequencies.
             - toy parameters: toy_params['g_direct'] = {('z1', 'z2'): (g_12, g_21), ...} sets entry
               [z1, z2] (the rate at which z2 drives z1) to g_12 and entry [z2, z1] to g_21; a single
-              number g instead of the pair means g_12 = g_21 = g. The values are added to any
-              intra-bead coupling of the same pair.
+              number g instead of the pair means g_12 = g_21 = g. Each pair is given once. The values
+              are added to any intra-bead coupling of the same pair.
 
         [2π·Hz]
         """
@@ -1068,6 +1068,9 @@ class MultiTrapBase:
         if self.toy_params and self.toy_params.get('g_direct'):
             for pair, rates in self.toy_params['g_direct'].items():
                 label_j, label_k = pair
+                if (label_k, label_j) in self.toy_params['g_direct'] and label_j != label_k:
+                    raise ValueError(f"toy_params['g_direct'] has the pair {pair!r} in both orders; give it once, as"
+                                     f" {{({label_j!r}, {label_k!r}): (g_{label_j}{label_k}, g_{label_k}{label_j})}}")
                 unknown = [label for label in pair if label not in self.label_to_index]
                 if unknown or label_j == label_k:
                     msg = f"toy_params['g_direct'] key {pair!r} must be two different dimension labels of {self.labels}"
@@ -1894,7 +1897,7 @@ class MultiTrapBase:
         'Ω_model', 'Ωz_to_Ωx_multiplier',
         'P', 'T', 'm', 'r', 'ρ', 'vth', 'use_Γ_formula', 'Γ_formula', 'toy_Γ', 'Γjn_dict',
         'n_bath_dict', 'toy_n_bath', 'Γ_heating_dict',
-        'toy_gx', 'toy_gy', 'toy_gz', 'toy_gxy', 'toy_gxz', 'toy_gyz', 'gjn_dict',
+        'toy_gx', 'toy_gy', 'toy_gz', 'toy_gxy', 'toy_gxz', 'toy_gyz', 'gjn_dict', 'coupling_phase_offset_dict',
         'φ_odd_n', 'φ_even_n', 'φn_dict', 'g_direct',
     })
 
@@ -1916,6 +1919,17 @@ class MultiTrapBase:
             )
         return unknown
 
+    def check_toy_labels(self, params):
+        """
+        Raises ValueError if a per-dimension dict of toy_params names a dimension that this system does
+        not have, e.g. 'x_1' for 'x1'. Not for 'gjn_dict', which has to name every dimension anyway: the
+        presets of `levisim.multiphysics.utils.shelf` carry the couplings of a larger system.
+        """
+        for name in ('toy_Ωjn_dict', 'Γjn_dict', 'n_bath_dict', 'Γ_heating_dict', 'coupling_phase_offset_dict'):
+            unknown = [label for label in params.get(name) or {} if label not in self.label_to_index]
+            if unknown:
+                raise ValueError(f'toy_params[{name!r}] names {unknown}, but the dimensions are {self.labels}')
+
     def setup_toy_parameters(self, **params):
         """
         Setup 'toy' parameters to insert into the model directly, without need to calculate them
@@ -1929,6 +1943,7 @@ class MultiTrapBase:
         self.Ω_model_object = ΩModel.from_toy_params(params)
         self.Ω_model = self.Ω_model_object.kind
         self.warn_about_unknown_toy_parameters(params)
+        self.check_toy_labels({**params, **self.Ω_model_object.params})
         logger.debug('Setting up toy parameters with {!r}', self.Ω_model_object)
         # the model's parameters stay available as attributes, e.g. self.Ω_first for 'pairs'
         for name, value in self.Ω_model_object.params.items():
@@ -1945,6 +1960,13 @@ class MultiTrapBase:
                     xn, zn = f'x{n}', f'z{n}'
                     self.Ωjn_dict[zn] = self.Ωjn_dict[xn] / self.Ωz_to_Ωx_multiplier
                 self.Ω_model_description += f'\n    Ωz_to_Ωx_multiplier = {self.Ωz_to_Ωx_multiplier:.1f}'
+
+        not_positive = [label for label, Ω in self.Ωjn_dict.items() if not Ω > 0]
+        if not_positive:
+            raise ValueError(
+                f'Ω_model {self.Ω_model!r} gives a frequency of zero or below for {", ".join(not_positive)}'
+                f' (Ω{not_positive[0]}/2π = {self.Ωjn_dict[not_positive[0]] / kHz:.4g} kHz); change {list(self.Ω_model_object.params)}'
+            )
 
         if 'x' in self.axes_per_trap:
             Ωxs = np.array([self.Ωjn_dict[label] for label in self.labels if label[0] == 'x'])
@@ -1963,7 +1985,11 @@ class MultiTrapBase:
         # BEAD
         self.toy_ρ = params.get('ρ', 2200*kg/metre**3)
         self.toy_r = params.get('r', 75*nm)
+        # one mass for all beads, or a list with the mass of each
         self.toy_m = params.get('m', self.toy_ρ * (4/3) * π * self.toy_r**3)
+        one_mass = np.ndim(self.toy_m) == 0
+        if not one_mass and np.shape(self.toy_m) != (self.num_traps,):
+            raise ValueError(f"toy_params['m'] must be one mass, or a list of {self.num_traps} (one per bead), got {self.toy_m!r}")
 
         # __________________________________________________________________________________________
         # THERMAL BATH
@@ -1990,6 +2016,9 @@ class MultiTrapBase:
                 )
         else:
             self.use_Γ_formula = not explicit_Γ
+        if self.use_Γ_formula and not one_mass:
+            raise ValueError("the damping formulas are for equal beads: with a list of masses in toy_params['m'], give"
+                             " the damping rates as 'toy_Γ' or 'Γjn_dict'")
 
         if self.use_Γ_formula:
 
@@ -2073,9 +2102,14 @@ class MultiTrapBase:
             else:
                 φn_dict[n] = φ_even_n
         self.φn_dict = params.get('φn_dict', φn_dict)
+        without_phase = [n for n in range(1, self.num_traps + 1) if n not in self.φn_dict]
+        if without_phase:
+            raise ValueError(f"toy_params['φn_dict'] has no phase for the traps {without_phase} of 1 to {self.num_traps}")
 
         # __________________________________________________________________________________________
         # DIMENSION DEFINITIONS
+        # the phase of each coupling beyond that of its tweezer (see Dimension.coupling_phase_offset)
+        phase_offsets = params.get('coupling_phase_offset_dict', {})
         self.dimensions = {}
         for _ in range(self.num_dimensions):
             label = self.labels[_]
@@ -2084,9 +2118,10 @@ class MultiTrapBase:
                 self,
                 label,
                 φ=self.φn_dict[n],
+                coupling_phase_offset=phase_offsets.get(label, 0.0),
 
                 T=self.toy_T,
-                m=self.toy_m,
+                m=self.toy_m if one_mass else self.toy_m[n - 1],
 
                 Ω=self.Ωjn_dict[label],
                 Γ=self.Γjn_dict[label],
@@ -2687,8 +2722,8 @@ class MultiTrapBase:
         Machine-readable snapshot of the reduced effective QLT parameters of this `MultiTrap`.
 
         Works identically for physical and toy `MultiTrap` instances, returning a plain dict of
-        frequencies, dampings, bath occupations, heating rates, couplings, phases, direct
-        mechanical couplings, and cavity parameters.
+        masses (moments of inertia for librations), frequencies, dampings, bath occupations, heating
+        rates, couplings, phases, direct mechanical couplings, and cavity parameters.
         """
         recoil = {label: float(self.recoil_heating_rate_dict.get(label, 0.0)) for label in self.labels}
         extra = getattr(self, 'extra_heating_rate_dict', {})
@@ -2697,12 +2732,14 @@ class MultiTrapBase:
             'labels': list(self.labels),
             'num_traps': int(self.num_traps),
             'axes_per_trap': tuple(self.axes_per_trap),
+            'm': {label: float(dim.m) for label, dim in self.dimensions.items()},
             'Ω': {label: float(dim.Ω) for label, dim in self.dimensions.items()},
             'Γ': {label: float(dim.Γ) for label, dim in self.dimensions.items()},
             'n_bath': {label: float(dim.noise_phonons_exact) for label, dim in self.dimensions.items()},
             'Γ_heating': Γ_heating,
             'g': {label: float(dim.g) for label, dim in self.dimensions.items()},
             'G': {label: complex(dim.G) for label, dim in self.dimensions.items()},
+            'coupling_phase_offset': {label: float(dim.coupling_phase_offset) for label, dim in self.dimensions.items()},
             'φ': {int(n): float(φ) for n, φ in self.φn_dict.items()},
             'g_mech': np.array(self.mechanical_coupling_matrix, dtype=float),
             'Δ': float(self.cavity.Δ),
@@ -2732,11 +2769,16 @@ class MultiTrapBase:
                 brownian_bath=phys.brownian_bath,
             )
 
-        When reconstructed without edits (and without librations or non-zero dispersive phase
-        offsets), the resulting toy `MultiTrap` matches `self.drift_matrix` and spectra to
-        machine precision.
+        When reconstructed without edits, the toy `MultiTrap` has the same drift matrix, spectra and
+        covariances to rounding error, position spectra in m² included. Raises ValueError for a system
+        with librations, which toy parameters cannot describe.
         """
+        librations = [label for label, dim in self.dimensions.items() if dim.is_libration]
+        if librations:
+            raise ValueError(f'{self}: toy parameters describe translations only, not the librations {", ".join(librations)}')
         eff = self.effective_params
+        # one mass per bead, as a single number if they are all equal
+        masses = [next(m for label, m in eff['m'].items() if int(label[1:]) == n) for n in range(1, self.num_traps + 1)]
         toy_params: dict = {
             'Ω_model': 'custom',
             'toy_Ωjn_dict': dict(eff['Ω']),
@@ -2745,8 +2787,12 @@ class MultiTrapBase:
             'gjn_dict': dict(eff['g']),
             'φn_dict': dict(eff['φ']),
             'n_bath_dict': dict(eff['n_bath']),
-            'T': float(self.gas.T),
+            'T': float(self.dimensions[self.labels[0]].T),
+            'm': masses[0] if len(set(masses)) == 1 else masses,
         }
+
+        if any(offset != 0.0 for offset in eff['coupling_phase_offset'].values()):
+            toy_params['coupling_phase_offset_dict'] = dict(eff['coupling_phase_offset'])
 
         if any(rate != 0.0 for rate in eff['Γ_heating'].values()):
             toy_params['Γ_heating_dict'] = dict(eff['Γ_heating'])

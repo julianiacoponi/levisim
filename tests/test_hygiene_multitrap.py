@@ -4,6 +4,8 @@ toy info strings for custom couplings, the per-frequency hybridisation-function 
 array of all position cross spectra, the per-resonance failed-point allowance, and Cavity's
 derived properties following their inputs.
 """
+import re
+
 import numpy as np
 import pytest
 
@@ -12,7 +14,7 @@ import matplotlib.pyplot as plt
 from levisim.core.constants import π, c, ħ, ε0
 from levisim.core.units import kHz
 from levisim.physics.cavity import Cavity
-from levisim.multiphysics.multitrap import ΩModel
+from levisim.multiphysics.multitrap import MultiTrap, ΩModel
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.utils import shelf
 from _array_compare import (
@@ -95,6 +97,30 @@ def test_z_multiplier_described_once(make_mtrap):
     assert mtrap.Ωjn_dict['z2'] == mtrap.Ωjn_dict['x2'] / 10
 
 
+@pytest.mark.parametrize('toy_params, message', [
+    ({'n_bath_dict': {'x_1': 5}}, "'n_bath_dict'] names ['x_1'], but the dimensions are ['x1', 'x2', 'x3']"),
+    ({'Γ_heating_dict': {'X1': 5}}, "'Γ_heating_dict'] names ['X1']"),
+    ({'Γjn_dict': {'x1': 1, 'x2': 1, 'x3': 1, 'y1': 1}}, "'Γjn_dict'] names ['y1']"),
+    ({'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': 1, 'x2': 1, 'x3': 1, 'x4': 1}}, "'toy_Ωjn_dict'] names ['x4']"),
+    ({'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': 1, 'x2': 0, 'x3': -1}}, 'zero or below for x2, x3'),
+    ({'Ω_first': 10*kHz}, "change ['Ω_first', 'Ω_intrapair_gap', 'Ω_interpair_gap']"),
+    ({'g_direct': {('x1', 'x2'): 2*kHz, ('x2', 'x1'): -2*kHz}}, "('x1', 'x2') in both orders"),
+    ({'φn_dict': {2: 0.5}}, 'no phase for the traps [1, 3]'),
+    ({'m': [1e-18, 2e-18]}, 'a list of 3 (one per bead)'),
+    ({'m': [1e-18, 2e-18, 3e-18]}, "give the damping rates as 'toy_Γ' or 'Γjn_dict'"),
+])
+def test_toy_params_that_would_be_misread_are_refused(toy_params, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        MultiTrap(num_traps=3, Cartesian_axes_per_trap=1, toy_params=toy_params, ω_range=OMEGA_RANGE)
+
+
+def test_tweezer_phases_belong_to_their_traps_in_any_order_of_the_keys():
+    phases = {1: 0.0, 3: 0.2, 2: 0.9}
+    mtrap = MultiTrap(num_traps=3, Cartesian_axes_per_trap=1, toy_params={'φn_dict': phases}, ω_range=OMEGA_RANGE)
+    assert list(mtrap.φns) == [0.0, 0.9, 0.2]
+    assert mtrap.δφnm_dict == {'δφ1,2': 0.9, 'δφ1,3': 0.2, 'δφ2,3': 0.7}
+
+
 # --------------------------------------------------------------------------------------------------
 # info strings, ω ranges, spectra bookkeeping
 # --------------------------------------------------------------------------------------------------
@@ -147,7 +173,7 @@ def test_multitrap_is_immutable_after_construction_except_ω_range(make_mtrap):
     drift = mtrap.drift_matrix.copy()
     with pytest.raises(AttributeError, match='immutable after construction'):
         mtrap.cavity.Δ *= 2
-    for name, value in (('cavity', Cavity()), ('traps', list(mtrap.traps)), ('photon_recoil', False)):
+    for name, value in (('cavity', Cavity()), ('traps', list(mtrap.traps)), ('photon_recoil', False), ('brownian_bath', True)):
         with pytest.raises(AttributeError, match='immutable after construction'):
             setattr(mtrap, name, value)
     np.testing.assert_array_equal(mtrap.drift_matrix, drift)

@@ -39,7 +39,9 @@ Parameters can be supplied in two ways:
   driven at the first tweezer's frequency unless `cavity_kwargs` sets `ωtw`.
 - **Toy parameters**: pass `toy_params=dict(...)` to set frequencies via `Ω_model` (`'pairs'`,
   `'equal spacing'`, …) and couplings/phases directly (`gjn_dict`, `φn_dict`, `toy_gx`, `toy_gy`,
-  `toy_gz`). Ready-made presets live in {mod}`levisim.multiphysics.utils.shelf`.
+  `toy_gz`). Ready-made presets live in {mod}`levisim.multiphysics.utils.shelf`. To change one effective
+  number of a physical system, `mtrap.to_toy_params()` returns the `toy_params` and `cavity_kwargs` that
+  rebuild it, with the masses (`m`, one or a list) and the phases of the couplings off the node.
 
 **Key options and caveats:**
 

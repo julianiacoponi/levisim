@@ -213,9 +213,10 @@ class Dimension:
         # `tweezer_phase_sign_convention` (±1) applies ONLY to the tweezer phase φ (selecting
         # G = g·exp(i·(Φjn_CS + sign·φ))), NOT to the fixed coherent-scattering quadrature phase
         # Φjn_CS (0 for x, y; +π/2 for z).
-        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling)
-        self.coupling_phase_offset = 0.0
-        if not self.φ and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
+        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling),
+        # or toy_params['coupling_phase_offset_dict']
+        self.coupling_phase_offset = params.get('coupling_phase_offset', 0.0)
+        if not self.φ and not self.coupling_phase_offset and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
             # NOTE: exact cos and sin of Φjn_CS = 0 or ±π/2, since np.cos(π/2) = 6.1e-17 would leave a
             # spurious amplitude-quadrature coupling of z (these are the values sympy gave, which was
             # used here before; it took about a second to import)

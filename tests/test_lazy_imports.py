@@ -76,6 +76,7 @@ from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Sphere
 from levisim.physics.trap import Trap
+from levisim.physics.shapes import Ellipsoid
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import (
     MIN_THREADED_WORK,
@@ -403,6 +404,35 @@ def test_multitrap_effective_params_and_to_toy_params_round_trip():
     assert tweaked.dimensions['x1'].g == pytest.approx(1.5 * phys.dimensions['x1'].g)
     assert tweaked.mechanical_coupling_matrix[0, 2] == pytest.approx(2*kHz)
     assert tweaked.mechanical_coupling_matrix[2, 0] == pytest.approx(-2*kHz)
+
+
+@pytest.mark.parametrize('radii', [(60*nm, 60*nm), (60*nm, 85*nm)])
+def test_toy_params_off_the_node_carry_the_masses_and_the_phases_of_the_couplings(radii):
+    """Off the node the dispersive coupling turns G = g·exp(iφ) by up to 5 mrad; spectra in m² need the masses"""
+    phys = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, beads=[Bead(r=r, Φ=Φ) for r, Φ in zip(radii, (0.4*π, 0.3*π))],
+        φn_dict={2: 30*degrees}, gas_kwargs={'P': 1e-5*mbar}, cavity_kwargs=DEFAULT_cavity_kwargs,
+        ω_range=np.linspace(-250, 250, 101) * kHz,
+    )
+    assert max(abs(dim.coupling_phase_offset) for dim in phys.dimensions.values()) > 1e-3
+    toy_params, cavity_kwargs = phys.to_toy_params()
+    assert np.array_equal(toy_params['m'], phys.traps[0].bead.m if radii[0] == radii[1] else [trap.bead.m for trap in phys.traps])
+    rebuilt = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, toy_params=toy_params, cavity_kwargs=cavity_kwargs, ω_range=phys.ω_range,
+    )
+    np.testing.assert_allclose(rebuilt.drift_matrix, phys.drift_matrix, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(rebuilt.homodyne_spectrum(QLT.LINEAR_AMPLIFIER_MODEL), phys.homodyne_spectrum(QLT.LINEAR_AMPLIFIER_MODEL), rtol=1e-12, atol=0)
+    psds, rebuilt_psds = (mtrap.all_position_power_spectra(QLT.LINEAR_AMPLIFIER_MODEL, zpf_scaled=False)[0] for mtrap in (phys, rebuilt))
+    np.testing.assert_allclose(rebuilt_psds, psds, rtol=1e-12, atol=0)
+
+
+def test_librations_have_no_toy_params():
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=('x', 'α'), beads=[Ellipsoid(a=50*nm, b=80*nm, c=65*nm, Φ=0.25*π)],
+        dropped_axis_warning=False,
+    )
+    with pytest.raises(ValueError, match='not the librations α1'):
+        mtrap.to_toy_params()
 
 
 def test_multitrap_toy_n_bath_heating_and_auto_infer_gamma():
