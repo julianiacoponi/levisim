@@ -221,11 +221,14 @@ with stiffness_j = (λ + Γ_j/2)² + Ω_j² and cavity_response = Δ/((λ + κ/2
 the paper's result follows from the one dyad:
 
 - the motion the readout reads best is the collective bright mode; the hyperplane that the covector
-  q is holds the motions the light cannot see. For equal frequencies those M − 1 modes are exactly
-  dark (a test checks this);
+  q is holds the motions the light cannot see. For equal frequencies and couplings of one phase those
+  M − 1 modes are exactly dark (a test checks this). Couplings of different phases read the array
+  twice, through q and through q*, and leave M − 2 dark modes: two such particles have none;
 - a diagonal map plus one dyad has a determinant that factorises, so every mode is a root of one
   scalar equation: the readout paired with the motion its own push causes. For a comb, one root is
-  trapped between each pair of teeth (the nearly dark modes) and one is pushed out below it;
+  trapped between each pair of teeth (the nearly dark modes) and one is pushed out below it.
+  `mode_eigenvalues` divides each root out of the equation once it is found, so that every mode of
+  the drift matrix is found once, or an error says how many are missing;
 - the static form `u & K(0)(u)` is real and symmetric, and the array is unstable once its lowest
   eigenvalue (against the Euclidean metric of the scaled coordinates) is negative.
 

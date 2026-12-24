@@ -244,6 +244,81 @@ def test_one_bright_mode_leaves_the_comb_and_the_rest_interlace_it():
     assert brightness[0] > 0.9 and max(brightness[1:]) < 0.02
 
 
+@pytest.mark.parametrize('traps, axes, expected_kHz', [
+    (1, 1, [-1.384 - 155.263j]),
+    (1, 2, [-1.666 - 134.318j, -1.227 - 155.226j]),
+    (2, 1, [-2.878 - 154.184j, 0.075 - 152.101j]),
+    (2, 2, None),
+])
+def test_every_mode_of_levisims_default_traps_is_found_once(traps, axes, expected_kHz):
+    from levisim.multiphysics.multitrap import MultiTrap
+    mtrap = MultiTrap(num_traps=traps, Cartesian_axes_per_trap=axes, dropped_axis_warning=False)
+    array = array_modes.from_multitrap(mtrap)
+    roots = array_modes.mode_eigenvalues(*array, array_modes.interlacing_guesses(*array))
+    drift = mtrap.drift_eigenvalues
+    drift = np.array(sorted(drift[drift.imag < 0], key=lambda λ: λ.real)[1:])      # without the cavity-like eigenvalue
+    np.testing.assert_allclose(np.sort_complex(roots), np.sort_complex(drift), rtol=1e-11)
+    if expected_kHz is not None:
+        np.testing.assert_allclose(np.sort_complex(roots / kHz), np.sort_complex(expected_kHz), rtol=0, atol=6e-4)
+    # one mode for each guess, in the order of the guesses, however many there are
+    np.testing.assert_allclose(array_modes.mode_eigenvalues(*array, drift[::-1]), drift[::-1], rtol=1e-11)
+    np.testing.assert_allclose(array_modes.mode_eigenvalues(*array, drift[-1:].conj()), drift[-1:].conj(), rtol=1e-11)
+
+
+@pytest.mark.parametrize('phases', [False, True])
+@pytest.mark.parametrize('detuning', [-1, 1])
+def test_every_mode_of_an_uneven_comb_is_found_once(phases, detuning):
+    rng = np.random.default_rng(11)
+    for _ in range(25):
+        M = rng.integers(1, 9)
+        Ω, Γ = rng.uniform(150, 320, M) * kHz, np.full(M, 1e-3 * kHz)
+        g = -rng.uniform(1, 40) * kHz * np.exp(1j * phases * rng.uniform(0, 2 * np.pi, M))
+        Δ, κ = detuning * rng.uniform(300, 600) * kHz, rng.uniform(100, 400) * kHz
+        roots = array_modes.mode_eigenvalues(Ω, Γ, g, Δ, κ, array_modes.interlacing_guesses(Ω, Γ, g, Δ, κ))
+        np.testing.assert_allclose(np.sort_complex(roots), np.sort_complex(_mechanical_drift_roots(Ω, Γ, g, Δ, κ)), rtol=1e-10)
+
+
+def test_a_statically_unstable_array_has_its_runaway_among_the_modes():
+    mtrap = _comb(13)
+    array = array_modes.from_multitrap(mtrap)
+    roots = array_modes.mode_eigenvalues(*array, array_modes.interlacing_guesses(*array))
+    runaway = roots[abs(roots.imag) < 1e-6 * kHz]
+    assert len(roots) == 26 and len(runaway) == 1
+    np.testing.assert_allclose(runaway[0], np.max(mtrap.drift_eigenvalues.real), rtol=1e-10)
+
+
+@pytest.mark.parametrize('φ2', [0.7, np.pi / 2])
+def test_mode_shapes_with_unequal_phases_are_eigenvectors_of_the_drift_matrix(φ2):
+    from levisim.multiphysics.multitrap import MultiTrap
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=1,
+        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=20 * kHz, toy_gx=-40 * kHz, φn_dict={1: 0.0, 2: φ2}),
+    )
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
+    eigenvalues, vectors = np.linalg.eig(mtrap.drift_matrix)
+    for λ, v in zip(eigenvalues, vectors.T):
+        u = (v[2::2] + v[3::2]) / np.sqrt(Ω)                                       # the displacement b + b† of each motion
+        overlap = np.vdot(u / np.linalg.norm(u), array_modes.mode_shape(Ω, Γ, g, λ, Δ, κ))
+        assert abs(overlap) == pytest.approx(1, rel=1e-12, abs=0)
+        K = array_modes.dynamical_map(Ω, Γ, g, Δ, κ, λ)
+        assert np.max(abs(K(array_modes.motion(u)).kernel)) < 1e-9 * np.max(abs(K.kernel)) * np.linalg.norm(u)
+    with pytest.raises(ValueError, match='needs Δ and κ'):
+        array_modes.mode_shape(Ω, Γ, g, eigenvalues[0])
+
+
+def test_a_motion_that_the_light_hardly_reads_is_a_mode_of_its_own():
+    """The z motion of a bead at the node: its coupling is the rounding error of cos(π/2)"""
+    from levisim.multiphysics.multitrap import MultiTrap
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3)
+    Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
+    assert 0 < abs(g[2]) < 1e-12 * abs(g[0])
+    pole = -Γ[2] / 2 - 1j * Ω[2]
+    roots = array_modes.mode_eigenvalues(Ω, Γ, g, Δ, κ, array_modes.interlacing_guesses(Ω, Γ, g, Δ, κ))
+    z_mode = roots[np.argmin(abs(roots - pole))]
+    np.testing.assert_allclose(z_mode, pole, rtol=1e-14)
+    np.testing.assert_allclose(abs(array_modes.mode_shape(Ω, Γ, g, z_mode, Δ, κ)), [0, 0, 1], atol=1e-14)
+
+
 def test_equal_frequencies_leave_a_dark_hyperplane_dual_to_the_coupling_vector():
     Ω, g, Δ, κ = np.full(6, 300 * kHz), np.full(6, -40 * kHz), -450 * kHz, 390 * kHz
     values, vectors = array_modes.static_modes(Ω, g, Δ, κ)
@@ -733,7 +808,7 @@ def test_array_modes_complex_couplings_degenerate_dark_and_guards():
     Γ_deg = np.array([1.0, 1.0, 50.0]) * kHz
     g_deg = np.array([-40.0, -40.0, -40.0]) * kHz
     guesses = array_modes.interlacing_guesses(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz)
-    with pytest.raises(RuntimeError, match="secular root did not converge"):
+    with pytest.raises(RuntimeError, match="secular root did not converge: 6 of the 8 eigenvalues"):       # the dark pair needs no search
         array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses, max_steps=1)
     roots = array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses)
     dark_pole = -0.5 * kHz - 300j * kHz
