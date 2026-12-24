@@ -28,7 +28,17 @@ from levisim.physics.fields import (
     real_solid_harmonic,
 )
 from levisim.physics.gas import Gas
-from levisim.physics.materials import BISMUTH, FUSED_SILICA, NDFEB, PYROLYTIC_GRAPHITE
+from levisim.physics.materials import (
+    BISMUTH,
+    DIAMOND,
+    FUSED_SILICA,
+    GOLD,
+    LEVISIM_DEFAULT_SILICA,
+    NDFEB,
+    PYROLYTIC_GRAPHITE,
+    SILICON,
+    VATERITE,
+)
 from levisim.physics.particle import axis_angle_quaternion
 from levisim.physics.shapes import Spheroid
 from levisim.simulation import FreeSpaceSimulation
@@ -652,6 +662,28 @@ def test_cuboid_numba_matches_numpy_on_edge_extensions_and_faces(monkeypatch):
         ne.field_force(0.0, r[0], r[1], r[2], 0, len(program.rows), *program.arrays, F_nb)
         F_np = np.array(trap.field_force(*r, 0.0))
         np.testing.assert_allclose(F_nb, F_np, rtol=1e-13, atol=1e-30)
+
+
+# ==================================================================================================
+# MagneticTrap says when the particle's material does not respond to the field
+# ==================================================================================================
+def test_magnetic_trap_warns_for_a_material_without_susceptibility(levisim_warnings):
+    source = LocalFieldExpansion(B0=(0.0, 0.0, 1.0), gradient=np.diag([10.0, 10.0, -20.0]))
+    for material in (DIAMOND, SILICON, GOLD, VATERITE, LEVISIM_DEFAULT_SILICA, FUSED_SILICA, BISMUTH):
+        particle = Sphere(r=1e-6, material=material)
+        trap = Trap(particle=particle, fields=[MagneticTrap(source)])
+        # B dB/dz = -20 T²/m: F_z = V χ_eff B B′/μ0 pushes a diamagnet up
+        lift = trap.fields[0].force((0, 0, 0), 0.0, particle)[2] / (particle.m * g_earth)
+        χ = material.χ_m / (1 + material.χ_m / 3)
+        assert lift == pytest.approx(-20.0 * χ / (μ0 * material.ρ * g_earth), rel=1e-12, abs=0) and lift > 0
+    assert not levisim_warnings
+
+    unspecified = Material('resin', ρ=1100.0, permittivity=2.4)
+    trap = Trap(particle=Sphere(r=1e-6, material=unspecified), fields=[MagneticTrap(source)])
+    assert len(levisim_warnings) == 1 and "'resin' has no magnetic susceptibility" in levisim_warnings[0]
+    # once per particle, not at every evaluation of the force
+    np.testing.assert_array_equal(trap.fields[0].force((0, 0, 0), 0.0, trap.bead), np.zeros(3))
+    assert len(levisim_warnings) == 1
 
 
 # ==================================================================================================

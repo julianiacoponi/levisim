@@ -56,7 +56,7 @@ import scipy.integrate as integrate
 import levisim
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
-from levisim.core.constants import ħ, π
+from levisim.core.constants import μ0, ħ, π
 from levisim.core.logger import configure_logging, current_log_file, logger
 from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod as QLT
@@ -296,6 +296,11 @@ def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute
     bead = Sphere(r=10*μm, material=DIAMOND)
     t = Trap(bead=bead, fields=[MagneticTrap(FieldSum([loop]))])
     K_before = t.stiffness_tensor
+    # at the centre of the loop B = μ0 I/2a and B″ = -3B/a², so k_zz = 3 V χ B²/(μ0 a²)
+    B = μ0 * 50.0 / (2 * 1e-3)
+    χ = DIAMOND.χ_m / (1 + DIAMOND.χ_m / 3)
+    assert K_before[2, 2] == pytest.approx(3 * bead.V * χ * B**2 / (μ0 * 1e-3**2), rel=1e-8, abs=0)
+    assert K_before[2, 2] < 0  # |B| is largest there along z: a diamagnet is pushed off along the axis
     loop.current = 100.0
     np.testing.assert_allclose(t.stiffness_tensor, 4 * K_before, rtol=1e-9)
 

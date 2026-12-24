@@ -123,8 +123,10 @@ def test_material_is_immutable_and_replace_derives_a_copy():
 
 
 def test_magnetic_flags():
-    assert not LEVISIM_DEFAULT_SILICA.is_magnetic and not LEVISIM_DEFAULT_SILICA.is_diamagnetic
-    assert FUSED_SILICA.is_diamagnetic and not FUSED_SILICA.is_magnetically_anisotropic
+    unspecified = Material('no susceptibility given', ρ=2000.0)
+    assert not unspecified.is_magnetic and not unspecified.is_diamagnetic
+    for material in (LEVISIM_DEFAULT_SILICA, FUSED_SILICA, SILICON, DIAMOND, VATERITE, GOLD):
+        assert material.is_diamagnetic and not material.is_magnetically_anisotropic
     assert BISMUTH.is_magnetic and BISMUTH.is_diamagnetic and not BISMUTH.is_magnetically_anisotropic
     assert PYROLYTIC_GRAPHITE.is_diamagnetic and PYROLYTIC_GRAPHITE.is_magnetically_anisotropic
     assert NDFEB.is_magnetic and not NDFEB.is_diamagnetic and NDFEB.is_conductor
@@ -184,6 +186,14 @@ def test_library_values():
     np.testing.assert_array_equal(np.diag(PYROLYTIC_GRAPHITE.χ_m), [-85e-6, -85e-6, -450e-6])
     assert PYROLYTIC_GRAPHITE.ρ == 2200.0
     assert BISMUTH.χ_m == -170e-6 and BISMUTH.ρ == 9747.0
+    # the other diamagnets from measured molar susceptibilities (cgs, 10⁻⁶ cm³/mol) and molar masses
+    # [g/mol], χ_SI = 4π χ_mol ρ/M
+    for material, χ_mol, M in (
+        (SILICON, -3.2, 28.0855), (DIAMOND, -5.9, 12.011), (VATERITE, -38.2, 100.087), (GOLD, -28.0, 196.967),
+    ):
+        expected = 4 * π * χ_mol * 1e-6 * material.ρ * 1e-3 / M
+        assert material.χ_m == pytest.approx(expected, rel=0.02, abs=0), material.name
+    assert LEVISIM_DEFAULT_SILICA.χ_m / FUSED_SILICA.χ_m == pytest.approx(1850 / 2201, rel=3e-3)
 
     assert NDFEB.ρ == 7400.0
     assert np.isclose(μ0 * np.linalg.norm(NDFEB.magnetisation), 1.23)

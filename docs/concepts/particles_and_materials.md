@@ -29,15 +29,18 @@ N42 = ndfeb_grade('N42')       # commercial NdFeB grade (N35–N55)
 
 | Name | $\rho$ [kg/m³] | Optical response | Magnetic / electrical response |
 |---|---|---|---|
-| `LEVISIM_DEFAULT_SILICA` | 1850 | $\varepsilon_r = 1.98$ | — |
-| `FUSED_SILICA` | 2201 | Malitson (1965) Sellmeier, 0.21–3.71 μm | — |
-| `SILICON` | 2330 | $n, \kappa$ table, 0.25–14 μm (Green 2008; Li 1980) | — |
-| `DIAMOND` | 3515 | $n, \kappa$ table, 0.035–10 μm (Phillip & Taft 1964) | — |
-| `VATERITE` | 2540 | Uniaxial tensor, $n_o = 1.55$, $n_e = 1.65$ | — |
-| `GOLD` | 19320 | $n, \kappa$ table, 0.3–24.9 μm (Olmon et al. 2012) | — |
+| `LEVISIM_DEFAULT_SILICA` | 1850 | $\varepsilon_r = 1.98$ | $\chi_m = -9.5\times10^{-6}$ (fused silica scaled with $\rho$) |
+| `FUSED_SILICA` | 2201 | Malitson (1965) Sellmeier, 0.21–3.71 μm | $\chi_m = -1.128\times10^{-5}$ |
+| `SILICON` | 2330 | $n, \kappa$ table, 0.25–14 μm (Green 2008; Li 1980) | $\chi_m = -3.3\times10^{-6}$ |
+| `DIAMOND` | 3515 | $n, \kappa$ table, 0.035–10 μm (Phillip & Taft 1964) | $\chi_m = -2.2\times10^{-5}$ |
+| `VATERITE` | 2540 | Uniaxial tensor, $n_o = 1.55$, $n_e = 1.65$ | $\chi_m = -1.2\times10^{-5}$ (calcite) |
+| `GOLD` | 19320 | $n, \kappa$ table, 0.3–24.9 μm (Olmon et al. 2012) | $\chi_m = -3.45\times10^{-5}$; $\sigma = 4.5\times10^7$ S/m |
 | `PYROLYTIC_GRAPHITE` | 2200 | — | Anisotropic diamagnet; $\sigma = 2\times10^5$ S/m (in-plane), 200 S/m ($c$) |
 | `BISMUTH` | 9747 | — | Diamagnet, $\chi_m = -1.7\times10^{-4}$; $\sigma = 8.7\times10^5$ S/m |
 | `NDFEB` | 7400 | — | $B_r = 1.23$ T, $\mu_\text{rec} = 1.05$ (easy axis), conductive |
+
+$\chi_m$ is the SI volume susceptibility at room temperature; each source is in `material.references`.
+A `Material` without one has $\chi_m = 0$, and `MagneticTrap` warns that it exerts no force on it.
 
 Tabulated materials (`SILICON`, `DIAMOND`, `GOLD`) linearly interpolate $n(\lambda), \kappa(\lambda)$
 inside `material.wavelength_range` and raise an error outside it; custom tables are constructed via
