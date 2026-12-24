@@ -32,7 +32,7 @@ def _expansion(NA, apodisation='levisim'):
 def test_closed_forms_match_the_full_focal_field(NA, ψ1, ψ2):
     fe = _expansion(NA)
     analytic, numeric = fe.interference_hessian(ψ1, ψ2), fe.numerical_hessian(ψ1, ψ2)
-    assert np.abs(analytic - numeric).max() < 2e-3 * np.abs(analytic).max()
+    assert np.abs(analytic - numeric).max() < 5e-4 * np.abs(analytic).max()      # the step of the differences gives 2e-4
 
 
 @pytest.mark.parametrize('apodisation', ['levisim', 'novotny'])
@@ -59,6 +59,31 @@ def test_rotating_the_polarisation_rotates_the_trap():
     for ψ in (0.3, 1.1, 2.0):
         R = np.array([[np.cos(ψ), -np.sin(ψ)], [np.sin(ψ), np.cos(ψ)]])
         assert np.allclose(fe.intensity_hessian(ψ)[:2, :2], R @ H0 @ R.T, atol=1e-14)
+
+
+def test_frequency_ratios_are_the_square_roots_of_the_intensity_curvatures():
+    """In a harmonic trap Ω² is proportional to the curvature of the intensity: Ω_⊥/Ω_∥ = 1.182 at NA 0.8"""
+    fe = _expansion(0.8)
+    along, across, axial = np.diag(fe.numerical_hessian(0.0, 0.0, step=0.005))      # polarised along x
+    assert fe.frequency_ratios['perp/par'] == pytest.approx(np.sqrt(across / along), rel=1e-4)
+    assert fe.frequency_ratios['perp/z'] == pytest.approx(np.sqrt(across / axial), rel=1e-4)
+    assert fe.frequency_ratios['perp/par'] == pytest.approx(1.182, rel=1e-3)
+
+
+def test_power_through_the_focal_plane_is_the_power_that_passes_the_aperture():
+    """
+    ∫ S_z dA over the focal plane = P (1 - exp(-2a²/w0²)) for a beam of waist w0 cut by an aperture of radius a: the
+    absolute scale of the focal field, which cancels in every comparison of the field with itself
+    """
+    NA = 0.5
+    aperture = FocussingOptics(NA=NA).aperture_radius
+    fo = FocussingOptics(NA=NA, w0=0.4 * aperture)
+    x, w = np.polynomial.legendre.leggauss(120)
+    ρ, w = (x + 1) * 7*μm, w * 7*μm
+    ρρ, φφ = np.meshgrid(ρ, [0.2, 0.2 + π/2], indexing='ij')                    # the mean over φ is that of φ and φ + 90°
+    S_z = fo.S_focus(ρρ * np.cos(φφ), ρρ * np.sin(φφ), 0.0, 0.0)[..., 2]
+    transmitted = fo.Power * (1 - np.exp(-2 * aperture**2 / fo.w0**2))
+    assert np.sum(2*π * ρ * w * S_z.mean(axis=1)) == pytest.approx(transmitted, rel=1e-5)
 
 
 def test_polarisation_matrix():

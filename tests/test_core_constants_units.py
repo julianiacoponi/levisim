@@ -66,6 +66,27 @@ def test_every_engine_carries_the_python_constants(path):
             assert float(literal) == getattr(constants, python_name), (path, name, literal)
 
 
+def test_no_engine_carries_other_digits_of_a_constant():
+    """
+    A number of a JavaScript or Fortran file within 0.5 % of a constant is that constant: this finds 3e8, 9.81, 1.38e-23
+    and older CODATA digits, also in files that are missing in the list above
+    """
+    engines = [path for folder, pattern in (('levisim/web/static', '*.js'), ('docs/ga/js', '*.js'), ('fortran', '*.f90'))
+               for path in (ROOT / folder).rglob(pattern) if 'vendor' not in path.parts]
+    if not engines:
+        pytest.skip('no sources of the engines here (e.g. a test run against an installed wheel)')
+    number = re.compile(r'(?<![\w.])(\d+\.?\d*(?:[eE][-+]?\d+)?)(?:_dp)?(?![\w.])')
+    found = set()
+    for path in engines:
+        for literal in set(number.findall(path.read_text(encoding='utf-8'))):
+            for name in ('ħ', 'kB', 'e', 'ε0', 'μ0', 'c', 'g', 'G', 'u'):
+                value = getattr(constants, name)
+                if abs(float(literal) / value - 1) < 0.005:
+                    assert float(literal) == value, (path.relative_to(ROOT), name, literal)
+                    found.add(name)
+    assert found >= {'ħ', 'kB', 'e', 'ε0', 'μ0', 'c', 'g'}
+
+
 def test_absolute_zero_and_lab_temperature():
     assert constants.absolute_zero == -scipy.constants.zero_Celsius
     assert constants.T_lab == 21.5 + scipy.constants.zero_Celsius

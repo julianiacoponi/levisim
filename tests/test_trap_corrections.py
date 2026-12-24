@@ -120,7 +120,7 @@ def test_axial_frequency_of_an_elongated_focus(wx0, wy0, percent, levisim_warnin
     drop = 1 - abs(amplitude(tw.wx0) * amplitude(tw.wy0))**2
     factor = np.sqrt((1 - (tw.E_field_amplitude(0, 0, z) / tw.E0)**2) / drop)
     ρ = tw.wy0 / tw.wx0
-    assert factor == pytest.approx(np.sqrt(2 / (ρ**2 + ρ**-2)), rel=1e-3)
+    assert factor == pytest.approx(np.sqrt(2 / (ρ**2 + ρ**-2)), rel=2e-4)       # the next order is (z/zR)² = 1e-4
     if percent is None:
         assert factor > 0.95 and not levisim_warnings
     else:
@@ -236,7 +236,7 @@ def test_hybrid_paul_multitrap_frequencies_are_the_floquet_values(q_axis):
     # the lowest-order stiffness is below the Floquet value on x, by 0.9% at |q| = 0.2 and 4.6% at
     # |q| = 0.45 in this hybrid trap
     lowest = mt.dimensions['x1'].Ω / trap.Ωx - 1
-    assert lowest == pytest.approx(0.0088 if q_axis < 0.3 else 0.046, rel=0.05)
+    assert lowest == pytest.approx(0.0088 if q_axis < 0.3 else 0.046, rel=0.01)
     old, *_ = _hybrid_paul_multitrap(q_axis, paul_exact_frequencies=False)
     assert old.floquet_paul_traps == set()
     assert [old.dimensions[f'{axis}1'].Ω for axis in 'xyz'] == [trap.Ωx, trap.Ωy, trap.Ωz]
@@ -455,7 +455,7 @@ def test_z_eq_exact_closed_form_near_escape_and_untrapped():
     tw = Tweezer(wx0=0.45 * μm, wy0=0.45 * μm)
     trap_near = Trap(tweezer=tw, bead=Bead(r=170 * nm))
     z_eq = trap_near.z_eq_exact
-    assert z_eq / tw.zR == pytest.approx(0.7513, abs=2e-3)
+    assert z_eq / tw.zR == pytest.approx(0.7513, abs=1e-4)
     residual = trap_near.Ftwz(0.0, 0.0, z_eq) + trap_near.F_scattering(0.0, 0.0, z_eq)
     assert abs(residual) < 1e-13 * trap_near.F_scattering(0.0, 0.0, 0.0)
 

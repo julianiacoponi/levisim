@@ -54,10 +54,12 @@ from levisim.physics.shapes import (
 )
 from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.trap import Trap
+from levisim.physics.tweezer import Tweezer
 
 R0 = 60.1*nm
 GAS = Gas()
 RNG = np.random.default_rng(20261120)
+TILT = axis_angle_quaternion((1.0, 0.3, 0.2), 0.7)      # a generic orientation: no principal axis along x, y or z
 
 
 def mixed_close(A, B, rtol):
@@ -217,6 +219,19 @@ def test_dumbbell_inertia_parallel_axis():
     assert np.isclose(u.inertia_tensor[0, 0] - u.inertia_tensor[2, 2], μ * 120e-9**2, rtol=1e-13, atol=0)
     with pytest.raises(ValueError):
         Dumbbell(50*nm, 30*nm, separation=70*nm)
+
+
+def test_dumbbell_area_and_equivalent_radii():
+    """The equivalent radius is that of the sphere of the same volume; the spheres of a dumbbell keep their surfaces"""
+    dumbbell = Dumbbell(50*nm, 30*nm)
+    assert dumbbell.A == pytest.approx(4*π * ((50*nm)**2 + (30*nm)**2), rel=1e-13, abs=0)
+    for particle, r_cubed in [
+        (dumbbell, (50*nm)**3 + (30*nm)**3),
+        (Spheroid(150*nm, 50*nm), 150*nm * (50*nm)**2),
+        (Ellipsoid(90*nm, 70*nm, 40*nm), 90*nm * 70*nm * 40*nm),
+        (Cylinder(length=400*nm, radius=50*nm), 3/4 * 400*nm * (50*nm)**2),
+    ]:
+        assert particle.equivalent_radius == pytest.approx(r_cubed**(1/3), rel=1e-13, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -615,7 +630,7 @@ def test_spheroid_trap_uses_the_projected_polarisability(axis):
         assert trap.Ωj[j] == pytest.approx(np.sqrt(trap.α_eff.real * tw.E0**2 / w**2 / sp.m), rel=1e-14)
     # the closed-form stiffness at the focus equals the finite-difference Hessian of the force
     numerical = super(type(tw), tw).stiffness(np.array([1e-12, 0, 0]), sp)
-    assert np.allclose(np.diag(numerical), np.diag(tw.stiffness(None, sp)), rtol=1e-4, atol=0)
+    assert np.allclose(np.diag(numerical), np.diag(tw.stiffness(None, sp)), rtol=1e-6, atol=0)
 
 
 def test_spheroid_aligned_with_the_polarisation_is_trapped_more_stiffly():
@@ -623,8 +638,56 @@ def test_spheroid_aligned_with_the_polarisation_is_trapped_more_stiffly():
     across = Trap(particle=Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((1, 0, 0))))
     ratio = along.Ωx / across.Ωx
     α = Spheroid(120*nm, 60*nm).static_polarisability_tensor()
-    assert ratio == pytest.approx(np.sqrt(α[2, 2] / α[0, 0]), rel=1e-3)
+    assert ratio == pytest.approx(np.sqrt(α[2, 2] / α[0, 0]), rel=1e-4)          # up to the radiation reaction, 4e-5
     assert ratio > 1
+
+
+@pytest.mark.parametrize('make', [
+    lambda λ: Spheroid(120*nm, 60*nm, material=M.FUSED_SILICA, λ=λ),
+    lambda λ: Ellipsoid(120*nm, 80*nm, 60*nm, material=M.FUSED_SILICA, λ=λ),
+    lambda λ: Cylinder(240*nm, 60*nm, material=M.FUSED_SILICA, λ=λ),
+    lambda λ: Dumbbell(60*nm, 40*nm, material=M.FUSED_SILICA, λ=λ),
+], ids=['Spheroid', 'Ellipsoid', 'Cylinder', 'Dumbbell'])
+def test_every_shape_responds_at_the_wavelength_of_its_tweezer(make):
+    """The index of fused silica falls from 1.4496 at 1064 nm to 1.4440 at 1550 nm, which lowers α by 1.0 to 1.2 %"""
+    made_at_1064, made_at_1550 = make(1064*nm), make(1550*nm)
+    α = np.diag(made_at_1064.static_polarisability_tensor(1550*nm))
+    np.testing.assert_allclose(α, np.diag(made_at_1550.static_polarisability_tensor()), rtol=1e-13)
+    assert np.all(α < 0.991 * np.diag(made_at_1064.static_polarisability_tensor()))
+    in_the_trap = [Trap(particle=particle, tweezer=Tweezer(λ=1550*nm)).α_eff for particle in (made_at_1064, made_at_1550)]
+    assert in_the_trap[0] == pytest.approx(in_the_trap[1], rel=1e-13, abs=0)
+
+
+@pytest.mark.parametrize('particle', [
+    Spheroid(120*nm, 60*nm, orientation=TILT), Sphere(r=70*nm, material=M.VATERITE, orientation=TILT),
+], ids=['spheroid', 'birefringent sphere'])
+def test_cross_sections_of_a_tilted_particle_are_the_far_field_power_of_its_dipole(particle):
+    """
+    σ = k⁴/(16π²ε0²) ∮ (|p|² - |n·p|²) dΩ, where the dipole p = α·ŷ per unit field of the light is not along its
+    polarisation y. σ_Rayleigh takes the static α, σ_scattering the one with radiation reaction, and a lossless
+    particle takes from the beam what it scatters
+    """
+    trap = Trap(particle=particle)
+    k, R = trap.tweezer.k, quaternion_to_rotation_matrix(TILT)
+    if isinstance(particle, Spheroid):
+        α = np.diag(particle.static_polarisability_tensor())
+    else:
+        εr = np.diag(M.VATERITE.εr_tensor())
+        α = 4*π*ε0 * particle.r**3 * (εr - 1) / (εr + 2)
+
+    # directions n = (sinθ cosφ, sinθ sinφ, cosθ), Gauss-Legendre in cosθ: exact for the pattern of a dipole
+    cosθ, weight = np.polynomial.legendre.leggauss(4)
+    cosθ, φ = np.meshgrid(cosθ, np.arange(8) * π/4, indexing='ij')
+    n = np.stack([np.sqrt(1 - cosθ**2) * np.cos(φ), np.sqrt(1 - cosθ**2) * np.sin(φ), cosθ], axis=-1)
+
+    def σ(α_body):
+        p = R @ np.diag(α_body) @ R.T @ [0, 1, 0]
+        pattern = np.vdot(p, p).real - np.abs(n @ p)**2
+        return k**4 / (16*π**2 * ε0**2) * np.sum(weight[:, None] * π/4 * pattern)
+
+    assert trap.σ_Rayleigh == pytest.approx(σ(α), rel=1e-11, abs=0)
+    assert trap.σ_scattering == pytest.approx(σ(α / (1 - 1j * k**3 * α / (6*π*ε0))), rel=1e-11, abs=0)
+    assert trap.σ_scattering == pytest.approx(trap.σ_extinction, rel=1e-11, abs=0)
 
 
 def test_recoil_coefficients_generalise():
@@ -633,9 +696,13 @@ def test_recoil_coefficients_generalise():
     _, c = tw.recoil_coefficients(along)
     c_z = 2 + 5 * (1 - 1 / (tw.k * tw.zR))**2  # the photons of the focus carry ħ(k - 1/zR)
     assert np.allclose(c, [2, 1, c_z], rtol=1e-12, atol=0)
-    tilted = Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((1, 1, 0)))
+    # the dipole p = α·ŷ of a tilted spheroid is neither along its axis nor along y, and c_j = 2 - p_j²/p²
+    tilted = Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((1, 2, 0)))
     _, c = tw.recoil_coefficients(tilted)
-    assert np.isclose(c.sum(), 3 + c_z, rtol=1e-12, atol=0) and c[0] < 2 and c[1] > 1
+    across, _, along_the_axis = np.diag(tilted.static_polarisability_tensor())
+    p = np.array([2/5 * (along_the_axis - across), across + 4/5 * (along_the_axis - across)])
+    assert np.allclose(c[:2], 2 - p**2 / (p @ p), rtol=2e-5, atol=0)
+    assert np.isclose(c.sum(), 3 + c_z, rtol=1e-12, atol=0)
     assert np.allclose(np.diag(tw.noise(tilted)) / np.diag(tw.noise(tilted))[2], c / c[2], rtol=1e-12, atol=0)
 
 
@@ -729,6 +796,15 @@ def test_tabulated_wavelength_table():
     assert tab.wavelength_range == (λs[0], λs[-1])
     with pytest.raises(ValueError, match='outside'):
         tab.static_polarisability_tensor(2000*nm)
+
+
+def test_an_absorbing_table_is_interpolated_linearly_and_stays_absorbing():
+    α = np.array([(1 + 0.10j) * np.diag([1.0, 1.0, 2.0]), (2 + 0.60j) * np.diag([1.0, 1.0, 2.0])]) * 1e-32
+    table = {'λ': [1.0*μm, 1.2*μm], 'α': α}
+    particle = TabulatedParticle(mass=1e-18, inertia=[1e-33, 1e-33, 1.5e-33], polarisability=table)
+    between = np.diag(particle.static_polarisability_tensor(1.05*μm))
+    np.testing.assert_allclose(between, np.diag(0.75 * α[0] + 0.25 * α[1]), rtol=1e-13)
+    assert np.all(between.imag > 0)
 
 
 def test_tabulated_callable_and_constant_inputs():
