@@ -78,6 +78,14 @@ $$
 \qquad g_{jk} = -\frac{K_{jk}\, x_{j,\text{zpf}}\, x_{k,\text{zpf}}}{\hbar}.
 $$
 
+`Trap.find_equilibrium(r_guess)` follows the static forces from `r_guess` (default: the origin) to the
+point where they balance: the gravitational sag, the shift by radiation pressure, the levitation height
+above a superconductor. It raises a `RuntimeError` when nothing balances them (the particle falls out of
+the trap) and gives a `LevisimWarning` when the forces balance at a point that does not hold the particle
+(a negative stiffness, e.g. at a saddle point). A search that cannot start at the origin, such as one
+above a `MeissnerImagePlane` through the origin, needs a start:
+`Trap(..., linearisation_point='equilibrium', equilibrium_guess=(0.5e-3, 0, 0))`.
+
 Off-diagonal entries of $\mathbf K$ (from misaligned trap axes, e.g. a rotated `HarmonicPotential`
 or hybrid field) are stored in `Trap.intra_trap_coupling_stiffness` and converted into `MultiTrap`'s
 coupling convention ($\hat H/\hbar \ni -g_{jk}\hat q_j\hat q_k$) as `Trap.intra_trap_coupling_matrix`

@@ -6,6 +6,7 @@ Force elements (levisim.physics.fields) and the multi-field Trap
 - optical-only quantities raise without an optical element
 - a trap made of a HarmonicPotential only simulates with the expected Ω and equipartition
 - gravity sag g/Ω², the gravity keyword vs a Gravity element
+- find_equilibrium against closed forms, and what it does where nothing holds the particle
 - the shorthand Trap(tweezer=, bead=) equals the explicit fields list, number for number
 """
 
@@ -17,9 +18,10 @@ import pytest
 from scipy.signal import welch
 
 from levisim.core.constants import g, kB, ħ
-from levisim.core.units import Hz, kHz, mbar, ms, nm
+from levisim.core.units import Hz, degrees, kHz, mbar, ms, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
+from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields import (
     Feedback,
     ForceElement,
@@ -29,6 +31,9 @@ from levisim.physics.fields import (
 )
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
+from levisim.physics.material import Material
+from levisim.physics.materials import DIAMOND
+from levisim.physics.particle import Sphere
 from levisim.physics.trap import MissingOpticalFieldError, Trap
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation import FreeSpaceSimulation
@@ -328,6 +333,92 @@ def test_gravity_keyword_equals_gravity_element():
         assert np.array_equal(sims[0].traces[axis].values, sims[1].traces[axis].values)
     with pytest.raises(ValueError, match='twice'):
         FreeSpaceSimulation(trap=Trap(fields=[Tweezer(), Gravity()]), gravity=True)
+
+
+# --------------------------------------------------------------------------------------------------
+# find_equilibrium
+# --------------------------------------------------------------------------------------------------
+def test_find_equilibrium_of_every_bead_radius_is_the_gravitational_sag():
+    """A Gaussian well under gravity has the root -g/Ωx² (to the anharmonic term 2x²/w² < 1e-8) at every radius"""
+    for r in np.linspace(40, 300, 131) * nm:
+        trap = Trap(tweezer=Tweezer(), bead=Sphere(r=r), extra_fields=[Gravity()])
+        sag = trap.find_equilibrium()
+        assert sag[0] == pytest.approx(-g / trap.Ωx**2, rel=1e-7, abs=0) and not np.any(sag[1:])
+
+
+def test_find_equilibrium_under_radiation_pressure_is_the_closed_form_and_raises_without_one():
+    """`z_eq_exact` solves the quadratic of gradient and scattering force; it raises where the light blows the bead out"""
+    for r, held in ((61.8*nm, True), (78*nm, True), (100*nm, False)):
+        trap = Trap(tweezer=Tweezer(Power=348*mW), bead=Sphere(r=r), photon_recoil=True)
+        if held:
+            assert trap.find_equilibrium(r_guess=(20*nm, -30*nm, 0)) == pytest.approx(
+                [0, 0, trap.z_eq_exact], rel=1e-9, abs=1e-18)
+        else:
+            with pytest.raises(ValueError, match='No axial equilibrium'):
+                trap.z_eq_exact
+            with pytest.raises(RuntimeError, match='did not converge'):
+                trap.find_equilibrium()
+    # diamond in 5 mW falls out: the only other root is a saddle point 35 μm away, where nothing holds it
+    falling = Trap(tweezer=Tweezer(Power=5*mW), bead=Sphere(r=127.3*nm, material=DIAMOND), extra_fields=[Gravity()],
+                   photon_recoil=True)
+    with pytest.raises(RuntimeError, match='leaves the trap'):
+        falling.find_equilibrium()
+
+
+@pytest.mark.parametrize('degrees_θ', [170, 120, 60])
+def test_find_equilibrium_in_a_displaced_dark_focus(degrees_θ):
+    """The dark focus of equal LG00 and LG01 weights and phase θ lies at z = zR tan((θ - π)/2)"""
+    dark = DarkFocusTweezer(Power=18*mW, λ=780*nm, NA=0.46, n_medium=1.53, θ=degrees_θ*degrees)
+    bead = Sphere(r=100*nm, λ=780*nm)
+    r = Trap(fields=[dark], particle=bead, linearisation_point='equilibrium').linearisation_point
+    assert r == pytest.approx([0, 0, dark.zR * np.tan((degrees_θ*degrees - np.pi) / 2)], rel=1e-9, abs=1e-18)
+
+
+class PeriodicOrQuartic(ForceElement):
+    """U = -U0 cos²(kx) + ½ κ z² + c y⁴: wells at x = nλ/2, no stiffness along y at the origin"""
+
+    U0, k, κ, c = 1e-19, 2*np.pi / (1064*nm), 1e-6, 2e6
+
+    def force(self, r, t, particle):
+        x, y, z = r
+        return np.array([-self.U0 * self.k * np.sin(2 * self.k * x), -4 * self.c * y**3, -self.κ * z])
+
+
+def test_find_equilibrium_settles_in_the_well_it_starts_in_and_in_a_well_without_stiffness():
+    bead = Sphere(r=50*nm)
+    trap = Trap(fields=[PeriodicOrQuartic()], particle=bead)
+    for start, well in ((200, 0), (300, 532), (700, 532), (1000, 1064)):
+        assert trap.find_equilibrium(r_guess=(start*nm, 0, 0)) == pytest.approx([well*nm, 0, 0], rel=1e-9, abs=1e-18)
+    # the weight along y is balanced by the quartic force alone, 4c|y|³ = mg
+    heavy = Trap(fields=[PeriodicOrQuartic(), Gravity(direction=(0, -1, 0))], particle=bead)
+    y = -(bead.m * g / (4 * PeriodicOrQuartic.c))**(1/3)
+    assert heavy.find_equilibrium() == pytest.approx([0, y, 0], rel=1e-9, abs=1e-18)
+
+
+def test_find_equilibrium_warns_where_the_forces_balance_but_do_not_hold_the_particle():
+    """The focus of a tweezer repels a particle of permittivity below that of vacuum: a balance, but no trap"""
+    bubble = Sphere(r=50*nm, material=Material('bubble', ρ=2000.0, permittivity=0.5))
+    with pytest.warns(LevisimWarning, match='not trapped'):
+        trap = Trap(tweezer=Tweezer(), bead=bubble)
+    calls = (trap.find_equilibrium, lambda: Trap(tweezer=Tweezer(), bead=bubble, linearisation_point='equilibrium'))
+    for call in calls:
+        with pytest.warns(LevisimWarning) as caught:
+            call()
+        [warning] = [w for w in caught if 'do not hold the particle' in str(w.message)]
+        assert warning.filename == __file__
+    with pytest.raises(RuntimeError, match='nothing balances'):
+        Trap(fields=[Gravity()], particle=Sphere(r=50*nm)).find_equilibrium()
+
+
+def test_find_equilibrium_is_silent_for_free_axes_and_traps_that_hold():
+    bead = Bead()
+    guide = HarmonicPotential([1e-6, 1e-6, 0])           # nothing holds nor pushes the particle along z
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert Trap(fields=[guide, Gravity()], particle=bead).find_equilibrium() == pytest.approx(
+            [-bead.m * g / 1e-6, 0, 0], rel=1e-12, abs=0)
+        assert not np.any(Trap(linearisation_point='equilibrium').linearisation_point)
+        assert not np.any(Trap(fields=[], linearisation_point='equilibrium').linearisation_point)
 
 
 # --------------------------------------------------------------------------------------------------

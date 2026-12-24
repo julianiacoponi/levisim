@@ -114,3 +114,25 @@ def test_rigid_body_frequencies_of_the_levitated_magnet():
 
     assert frequency(x) == pytest.approx(Ωz, rel=2e-3)
     assert frequency(θ) == pytest.approx(Ωβ, rel=1e-3)
+
+
+@pytest.mark.parametrize('surface', [0.0, 100e-6, -50e-6, -1e-3, None])
+def test_find_equilibrium_levitates_the_magnet_above_a_surface_anywhere(surface):
+    """
+    h0⁴ = 3μ0μ²/(64π m g) above the surface, wherever it lies (None: at -h0, the balance at the origin) and
+    from 0.3 h0 to 8 h0, where the image force is 100 times the weight and 4000 times weaker than it
+    """
+    particle = magnet(R=25e-6, axis=(1, 0, 0))
+    h0 = meissner_levitation_height(np.linalg.norm(particle.magnetic_moment), particle.m)
+    z = -h0 if surface is None else surface
+    fields = [MeissnerImagePlane(surface_point=(0, 0, z), normal=(0, 0, 1)), Gravity(direction=(0, 0, -1))]
+    trap = Trap(fields=fields, particle=particle, linearisation_point=(0, 0, z + h0))
+    for start in (0.3, 0.7, 1.05, 1.6, 2.5, 8.0):
+        r = trap.find_equilibrium(r_guess=(1e-6, -2e-6, z + start * h0))
+        assert r[2] - z == pytest.approx(h0, rel=1e-9, abs=0)
+        assert r[:2] == pytest.approx([1e-6, -2e-6], rel=1e-9, abs=0)      # a flat surface moves it nowhere sideways
+    at_balance = Trap(fields=fields, particle=particle, linearisation_point='equilibrium',
+                      equilibrium_guess=(0, 0, z + 2 * h0))
+    assert at_balance.Ωz**2 == pytest.approx(4 * g / h0, rel=1e-9)
+    with pytest.raises(ValueError, match='cannot start at r_guess.*not above the superconducting surface'):
+        trap.find_equilibrium(r_guess=(0, 0, z))

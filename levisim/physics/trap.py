@@ -17,7 +17,6 @@ References:
 import warnings
 
 import numpy as np
-from scipy.optimize import fsolve
 
 from levisim.core.constants import kB, ħ, ε0, π
 from levisim.core.warnings import LevisimWarning
@@ -238,7 +237,7 @@ class Trap:
             if linearisation_point != 'equilibrium':
                 raise ValueError(f"linearisation_point must be a position or 'equilibrium', not {linearisation_point!r}")
             # equilibrium_guess: where find_equilibrium starts (default the origin)
-            linearisation_point = self.find_equilibrium(r_guess=kwargs.get('equilibrium_guess'))
+            linearisation_point = self._equilibrium(kwargs.get('equilibrium_guess'))
         self.linearisation_point = (
             np.zeros(3) if linearisation_point is None else as_position(linearisation_point)
         )
@@ -2042,6 +2041,24 @@ class Trap:
                 kick.Fy = F_kick_y
         return F_kick_x, F_kick_y
 
+    @property
+    def _static_elements(self):
+        """The field, recoil and gravity elements of `fields`, whose forces add up to `static_force`"""
+        return [element for element in self.fields if element.simulation_group in ('field', 'recoil', 'gravity')]
+
+    def _static_forces(self, r, t=0.0):
+        """
+        List of the forces of the `_static_elements` at r and time t; an rf element (a `PaulTrap`) enters
+        through its time-averaged (secular) force
+        [N]
+        """
+        x, y, z = as_position(r)
+        return [
+            element.secular_force((x, y, z), self.bead) if element.is_time_dependent
+            else self.element_force(element, x, y, z, t)
+            for element in self._static_elements
+        ]
+
     def static_force(self, r, t=0.0):
         """
         Total position-dependent force of the elements at r and time t: the field, recoil and
@@ -2049,46 +2066,112 @@ class Trap:
         `PaulTrap`) contributes its time-averaged `secular_force` instead of its force at t
         [N]
         """
-        x, y, z = as_position(r)
-        F = np.zeros(3)
-        for element in self.fields:
-            if element.simulation_group in ('field', 'recoil', 'gravity'):
-                if element.is_time_dependent:
-                    # an rf element (PaulTrap) enters through its time-averaged (secular) force
-                    F = F + element.secular_force((x, y, z), self.bead)
-                else:
-                    F = F + self.element_force(element, x, y, z, t)
-        return F
+        return sum(self._static_forces(r, t), np.zeros(3))
+
+    def _static_stiffness(self, r):
+        """
+        Stiffness tensor K_ij = -∂F_i/∂r_j of `static_force` at r (`stiffness_tensor` is the one at the
+        linearisation point)
+        [N/m]
+        """
+        return sum((element.stiffness(r, self.bead) for element in self._static_elements), np.zeros((3, 3)))
 
     def find_equilibrium(self, r_guess=None, t=0.0):
         """
-        Equilibrium position of the particle, the root of `static_force` near r_guess (default the
-        origin), e.g. the gravitational sag -g/Ωj² of a Gravity element, or z_eq_exact with recoil
+        Equilibrium position of the particle, where `static_force` vanishes: the balance that a particle
+        released at r_guess (default the origin) settles to, e.g. the gravitational sag -g/Ωj² of a
+        Gravity element, or z_eq_exact with recoil
         [m]
+
+        Newton's method on the elements' stiffness tensors, with steps that follow the force and stay
+        inside the trap. Raises RuntimeError if nothing balances the forces (the particle falls out of
+        the trap), and warns if they balance at a point that does not hold the particle (a negative
+        stiffness, e.g. at a saddle point).
         """
-        r_guess = np.zeros(3) if r_guess is None else as_position(r_guess)
+        return self._equilibrium(r_guess, t)
+
+    def _equilibrium(self, r_guess, t=0.0):
+        """`find_equilibrium`; called from there and from the constructor, so that its warning points at the user's line"""
         from levisim.physics.fields.magnetic import (
             MagneticTrap,
             find_static_equilibrium,
         )
+        r_guess = np.zeros(3) if r_guess is None else as_position(r_guess)
         magnetic = self.fields_of_type(MagneticTrap)
         if magnetic:
             # a magnetic trap: Newton's method on the analytic stiffness, after a scan of the vertical
             # line through r_guess for the stable force balance with gravity (the origin is usually
             # not near the levitation point, and the stiffness there need not be restoring)
-            return find_static_equilibrium(self, r_guess, magnetic[0].source.length_scale)
-        scale = 1e-9  # solve in nm
-        # residuals in units of the force of a 1 nm displacement (stiffness at the origin)
-        K0 = sum((element.stiffness(None, self.bead) for element in self.fields), np.zeros((3, 3)))
-        force_scale = max(float(np.max(np.abs(np.diag(K0)))) * scale, 1e-30)
+            r = find_static_equilibrium(self, r_guess, magnetic[0].source.length_scale)
+        else:
+            r = self._settle(r_guess, t)
+        K = self._static_stiffness(r)
+        k, axes = np.linalg.eigh(0.5 * (K + K.T))
+        if self._static_elements and (k[0] < -1e-9 * np.max(np.abs(k)) or not np.any(k)):
+            warnings.warn(
+                f'{type(self).__name__}: the forces balance at r = {np.array2string(r / μm, precision=6)} μm, but do not'
+                f' hold the particle there: the stiffness along {np.array2string(axes[:, 0], precision=3)} is'
+                f' {k[0]:.3g} N/m. Start from another r_guess (equilibrium_guess in Trap), or change the trap',
+                LevisimWarning, stacklevel=3,
+            )
+        return r
 
-        def residual(u):
-            return self.static_force(u * scale, t) / force_scale
+    def _settle(self, r, t):
+        """
+        The root of `static_force` reached from r by Newton steps r ← r + K⁻¹F. A step is at most `reach`
+        long, which starts below the size of any optical structure and doubles as long as the force
+        points the same way; it is halved when a step would leave the region where the forces are
+        defined (the space above a superconducting surface) or pass the balance by far
+        [m]
+        """
+        start, reach = r, 1e-7
+        try:
+            forces = self._static_forces(r, t)
+        except ValueError as error:
+            raise ValueError(f'find_equilibrium cannot start at r_guess = {r.tolist()} m: {error}') from error
+        for _ in range(200):
+            F = sum(forces, np.zeros(3))
+            net = np.linalg.norm(F)
+            if net == 0:
+                if r is start or np.any(self._static_stiffness(r)):
+                    return r
+                break                            # so far away that no element acts any more
+            round_off = 1e-10 * sum(np.linalg.norm(force) for force in forces)
+            step = self._newton_step(r, F, net / reach, round_off)
+            length = np.linalg.norm(step)
+            if net <= round_off or length <= min(1e-12 * max(np.linalg.norm(r), 1e-9), 0.5 * reach):
+                return r + step
+            try:
+                forces_there = self._static_forces(r + step, t)
+            except ValueError:
+                reach = 0.5 * length
+                continue
+            work, work_there = F @ step, sum(forces_there, np.zeros(3)) @ step
+            if work_there < -0.5 * work:
+                reach = 0.5 * length
+                continue
+            if work_there > 0 and length > 0.5 * reach:
+                reach = 2 * reach
+            r, forces = r + step, forces_there
+        raise RuntimeError(
+            f'find_equilibrium did not converge from {start.tolist()} m: nothing balances the forces on the particle,'
+            f' which leaves the trap (net force {net:.3g} N at the last point, {r.tolist()} m)'
+        )
 
-        solution, _, status, message = fsolve(residual, r_guess / scale, full_output=True, xtol=1e-13)
-        if status != 1:
-            raise RuntimeError(f'find_equilibrium did not converge: {message}')
-        return solution * scale
+    def _newton_step(self, r, F, softest, round_off):
+        """
+        Newton's step K⁻¹F from r towards the balance of the forces F. Along the axes where the stiffness is
+        below `softest` [N/m], or negative (beyond an inflection of the potential), the step follows the
+        force, F/softest; there is none along an axis with neither stiffness nor force
+        [m]
+        """
+        K = self._static_stiffness(r)
+        k, axes = np.linalg.eigh(0.5 * (K + K.T))
+        if k[0] > softest:
+            return np.linalg.solve(K, F)
+        f = axes.T @ F
+        f[(k < softest) & (np.abs(f) <= round_off)] = 0.0
+        return axes @ (f / np.maximum(k, softest))
 
     def magnetic_trap_report(self, element=None, r_guess=None, scan_range=None, trap_depth_method='saddle',
                              saddle_grid_points=41):
