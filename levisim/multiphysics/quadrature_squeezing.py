@@ -110,6 +110,8 @@ def _drift_matrix(mtrap, noise):
     """
     if noise not in NOISE_MODELS:
         raise ValueError(f'{noise=} should be one of {NOISE_MODELS}')
+    mtrap._warn_if_edited()
+    mtrap._warn_if_noise_is_missing()
     A = quadrature_drift_matrix(mtrap.drift_matrix).astype(float)
     if noise == 'force':
         for k in range(1, A.shape[0] // 2):     # mode 0 is the cavity

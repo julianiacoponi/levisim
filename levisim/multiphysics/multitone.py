@@ -212,6 +212,8 @@ class MultiToneDrive:
         self.period = float(period) if period is not None else common_period(frequencies)
         if period is not None:
             self._check_period(frequencies)
+        mtrap._warn_if_edited()
+        mtrap._warn_if_noise_is_missing()
         warn_static_field_of_one_tone(mtrap, self.tones)
 
         self.setup_matrices()

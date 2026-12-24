@@ -38,6 +38,9 @@ from levisim.multiphysics.decoherence import (
     electric_field_noise_heating_rate,
 )
 from levisim.multiphysics.multitrap import MultiTrap
+from levisim.multiphysics.output_modes import QuadratureSystem
+from levisim.multiphysics.quadrature_squeezing import output_quadrature_spectra, steady_state_covariance_with_noise
+from levisim.multiphysics.two_tone import two_tone_rwa_steady_state, two_tone_steady_state
 from levisim.multiphysics.utils.shelf import (
     DEFAULT_cavity_kwargs,
     DEFAULT_gas_kwargs,
@@ -167,18 +170,37 @@ def test_a_one_way_coupling_without_its_noise_warns():
     end up "entangled". Heated at |g_12 - g_21| each, they are a quantum state and separable
     """
     g = 2*kHz
-    mtrap = toy_chain(num_traps=2, g_direct={('x1', 'x2'): (g, 0.0)}, toy_params={'toy_Γ': 1e3})
-    V0, times = product_state_covariance(mtrap, 0.0, cavity=False), np.linspace(0, 3e-4, 100)
-    calls = [lambda **heating: steady_state_covariance(mtrap, cavity=False, **heating),
-             lambda **heating: evolve_covariance(mtrap, V0, times, cavity=False, **heating)]
+    calls = [lambda mtrap, **heating: steady_state_covariance(mtrap, cavity=False, **heating),
+             lambda mtrap, **heating: evolve_covariance(mtrap, np.eye(4), np.linspace(0, 3e-4, 100), cavity=False, **heating)]
     for call in calls:
-        with pytest.warns(LevisimWarning, match=r'ν_min = 0\.\d+, .*g_jk ≠ g_kj needs both motions to be heated') as record:
-            call()
-        assert len(record) == 1 and record[0].filename == __file__
+        mtrap = toy_chain(num_traps=2, g_direct={('x1', 'x2'): (g, 0.0)}, toy_params={'toy_Γ': 1e3})
         with warnings.catch_warnings():
             warnings.simplefilter('error', LevisimWarning)
-            V = call(extra_heating={'x1': g, 'x2': g})
+            V = call(mtrap, extra_heating={'x1': g, 'x2': g})
             assert np.max(particle_log_negativity(mtrap, V, 1, cavity=False)) == 0
+        with pytest.warns(LevisimWarning, match=r'x1 and x2 is not reciprocal .*Both motions must be heated at \|g_jk - g_kj\| or more') as record:
+            V = call(mtrap)
+        assert len(record) == 1 and record[0].filename == __file__
+        with pytest.warns(LevisimWarning, match=r'ν_min = 0\.\d+'):
+            particle_log_negativity(mtrap, V, 1, cavity=False)
+
+
+@pytest.mark.parametrize('calculate', [
+    steady_state_covariance,
+    lambda mtrap: evolve_covariance(mtrap, np.eye(6), [0.0, 1e-5]),
+    lambda mtrap: steady_state_covariance_with_noise(mtrap, noise='force'),
+    lambda mtrap: output_quadrature_spectra(mtrap, [100*kHz]),
+    QuadratureSystem.from_multitrap,
+    lambda mtrap: two_tone_steady_state(mtrap, 0.5, labels=('x1', 'x2')),
+    lambda mtrap: two_tone_rwa_steady_state(mtrap, 0.5, labels=('x1', 'x2')),
+], ids=['steady state', 'evolution', 'force noise', 'output spectra', 'output modes', 'two tones', 'rotating wave'])
+def test_every_use_of_the_matrices_checks_them(calculate, levisim_warnings):
+    """A one-way coupling without its noise, and an edit after the matrices were built, are named wherever the matrices are used"""
+    mtrap = toy_chain(num_traps=2, g_direct={('x1', 'x2'): (2*kHz, 0.0)}, toy_params={'toy_Γ': 1e3, 'toy_G': 10*kHz})
+    mtrap.dimensions['x2'].Ω = 130*kHz
+    calculate(mtrap)
+    assert len([message for message in levisim_warnings if "was built before the change of dimensions['x2']" in message]) == 1
+    assert len([message for message in levisim_warnings if 'x1 and x2 is not reciprocal' in message]) == 1
 
 
 def test_a_brownian_bath_of_few_quanta_warns_in_the_evolution_too():

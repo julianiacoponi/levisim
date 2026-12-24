@@ -6,7 +6,6 @@ saddles and valleys, independent finite differences, brackets that need no searc
 import numpy as np
 import pytest
 
-from levisim.core.constants import kB
 from levisim.core.units import μm
 from levisim.core.warnings import LevisimWarning
 from levisim.physics import Sphere, Trap

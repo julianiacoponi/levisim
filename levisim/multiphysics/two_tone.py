@@ -365,6 +365,8 @@ def two_tone_rwa_steady_state(
     Returns (stable, full rotating-frame covariance matrix or None, mechanical covariance or None).
     """
     red, blue = two_tone_drive(mtrap, ratio, relative_phase, offset, labels, fixed_total_power, common_shift)
+    mtrap._warn_if_edited()
+    mtrap._warn_if_noise_is_missing()
     warn_static_field_of_one_tone(mtrap, (red, blue))
     c_minus, c_plus = red.complex_amplitude, blue.complex_amplitude
     power = np.abs(c_minus)**2 + np.abs(c_plus)**2

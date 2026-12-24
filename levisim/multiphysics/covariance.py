@@ -193,16 +193,12 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
     cavity=False or extra_heating, A and D are those of `quadrature_matrices` (the default
     arguments give the same numbers as before).
     """
-    if not cavity or extra_heating:
-        A, D = quadrature_matrices(mtrap, cavity=cavity, extra_heating=extra_heating)
-        require_steady_state(A, mtrap)
-        V = solve_continuous_lyapunov(A, -D)
-        V = (V + V.T) / 2
-    else:
-        A = quadrature_drift_matrix(mtrap.drift_matrix)
-        require_steady_state(A, mtrap)
-        V = solve_continuous_lyapunov(A, -quadrature_diffusion_matrix(mtrap))
-        V = (V + V.T) / 2
+    mtrap._warn_if_edited()
+    A, D = quadrature_matrices(mtrap, cavity=cavity, extra_heating=extra_heating)
+    require_steady_state(A, mtrap)
+    mtrap._warn_if_noise_is_missing(A, D)
+    V = solve_continuous_lyapunov(A, -D)
+    V = (V + V.T) / 2
     _warn_if_no_state(mtrap, V)
     return V
 
@@ -211,6 +207,8 @@ def _warn_if_no_state(mtrap, V):
     """
     Warns if the MultiTrap's drift and diffusion lead to covariances that no quantum state has, and says what is missing
     """
+    if getattr(mtrap, '_warned_of_missing_noise', False):
+        return
     if getattr(mtrap, 'brownian_bath', False):
         reason = (
             'brownian_bath=True, a white momentum noise without its commutator, violates complete positivity for a bath of few'
@@ -319,7 +317,9 @@ def evolve_covariance(mtrap, V0, times, cavity=True, extra_heating=None):
     noise that its couplings require.
     [shape (len(times), n, n)]
     """
+    mtrap._warn_if_edited()
     A, D = quadrature_matrices(mtrap, cavity=cavity, extra_heating=extra_heating)
+    mtrap._warn_if_noise_is_missing(A, D)
     V = covariance_evolution(A, D, V0, times)
     if not _warn_unphysical(V0):
         _warn_if_no_state(mtrap, V)

@@ -124,6 +124,8 @@ class QuadratureSystem:
         (κ_j, columns) of every port and `cavities[cavity_label]` is the detected port. The default
         single port gives the square B of before, bit for bit.
         """
+        mtrap._warn_if_edited()
+        mtrap._warn_if_noise_is_missing()
         A = quadrature_drift_matrix(mtrap.drift_matrix)
         γ = np.asarray(mtrap.γ, dtype=float)
         factors = np.asarray(mtrap.quantum_factor_per_noise_operator, dtype=float)
