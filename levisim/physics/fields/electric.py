@@ -256,16 +256,6 @@ def _rf_response_ratio(a, q):
     return ratio
 
 
-def _held_against_rf(a, q, b):
-    """
-    Whether the motion along an axis with drag, y'' + 2b y' + (a + 2q cos 2τ) y = 0, b = Γ/Ω_rf, stays
-    bounded: y is exp(-bτ) times a solution of Mathieu's equation for a - b²
-    """
-    if a >= 0 and abs(q) < b**2:                 # always; the two factors below would overflow for large b
-        return True
-    return bool(mathieu_floquet_multiplier(a - b**2, q) * np.exp(-np.pi * b) <= 1)
-
-
 def _mathieu_thermal_variance(a, q, b):
     """
     Variance ⟨r²⟩ of the thermal motion along an axis with an rf field, averaged over the rf period, in units
@@ -284,6 +274,18 @@ def _mathieu_thermal_variance(a, q, b):
     beside = q * (2j * (n[1:] + n[:-1]) + 4 * b)
     s = np.linalg.solve(np.diag(diagonal) + np.diag(beside, 1) + np.diag(beside, -1), 4 * b * (n == 0))
     return float(s[N].real)
+
+
+def _held_against_rf(a, q, b):
+    """
+    Whether the motion along an axis with drag, y'' + 2b y' + (a + 2q cos 2τ) y = 0, b = Γ/Ω_rf, stays
+    bounded: y is exp(-bτ) times a solution of Mathieu's equation for a - b²
+    """
+    if abs(q) < b**2:
+        # too much drag for a parametric resonance: only a mean force can drive the particle out, and there the
+        # thermal variance has passed through infinity to negative values (and the factors below may overflow)
+        return _mathieu_thermal_variance(a, q, b) > 0
+    return bool(mathieu_floquet_multiplier(a - b**2, q) * np.exp(-np.pi * b) <= 1)
 
 
 def _geometry(values, name):
