@@ -222,6 +222,10 @@ def test_shorthand_builds_tweezer_and_feedback():
     assert trap.kicks == [kick] and trap.photon_recoil
 
 
+def test_feedback_damping_rates_are_in_the_order_x_y_z():
+    np.testing.assert_array_equal(Feedback(1*kHz, 2*kHz, 3*kHz).damping_rates(), [1*kHz, 2*kHz, 3*kHz])
+
+
 def test_construction_errors():
     with pytest.raises(ValueError, match='inside fields'):
         Trap(fields=[Tweezer()], tweezer=Tweezer())
@@ -339,6 +343,17 @@ def test_gravity_sag_is_g_over_Ω_squared():
         assert np.allclose(r_eq, g * gravity.direction / Ω**2, rtol=1e-9, atol=1e-25)
     # gravity does not change the stiffness
     assert np.array_equal(trap.stiffness_tensor, np.diag(bead.m * Ω**2))
+
+
+def test_gravity_force_and_energy_for_a_direction_vector_of_any_length():
+    bead = Bead()
+    pull = Gravity(direction=(0, 3, -4))
+    F = bead.m * g * np.array([0, 0.6, -0.8])
+    np.testing.assert_allclose(pull.force((0, 0, 0), 0.0, bead), F, rtol=1e-14)
+    # moving the particle by r costs the work against the force
+    r = np.array([50*nm, -30*nm, 1*μm])
+    cost = pull.potential(r, bead) - pull.potential((0, 0, 0), bead)
+    assert cost == pytest.approx(-F @ r, rel=1e-12, abs=0) and cost > 0
 
 
 def test_gravity_keyword_equals_gravity_element():

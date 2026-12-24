@@ -39,7 +39,9 @@ from levisim.physics.fields import (
 )
 from levisim.physics.fields.electric import _monodromy_trace
 from levisim.physics.gas import Gas
-from levisim.physics.particle import Sphere
+from levisim.physics.particle import Sphere, axis_angle_quaternion
+from levisim.physics.rotation import quaternion_multiply
+from levisim.physics.shapes import Spheroid
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation import FreeSpaceSimulation
@@ -252,14 +254,27 @@ def test_force_and_secular_stiffness():
         m * exact.secular_frequencies(PARTICLE, 'exact')**2, rel=1e-12, abs=0)
 
 
+def test_the_phase_of_the_rf_drive_shifts_it_in_time():
+    # cos(Ω_rf t + φ_rf) is cos(Ω_rf t) at the later time t + φ_rf/Ω_rf
+    r = np.array([110*nm, -40*nm, 25*nm])
+    for t in (0.0, 1.3e-6, 2.9e-5):
+        now, later = ring(0.3, U_dc=0.1, φ_rf=0.7).force(r, t, PARTICLE), ring(0.3, U_dc=0.1).force(r, t + 0.7/Ω_RF, PARTICLE)
+        np.testing.assert_allclose(now, later, rtol=1e-10)
+
+
 def test_trap_depth():
     trap = ring(0.2)
     k = trap.secular_stiffness_diagonal(PARTICLE)
     # ideal ring electrodes: r0 radially, r0/√2 axially; q_z = -2q_x gives 4× the stiffness axially
     assert trap.trap_depth(PARTICLE, per_axis=True) == pytest.approx(0.5 * k * np.array([1, 1, 0.5]) * (1*mm)**2, rel=1e-12, abs=0)
     assert trap.trap_depth(PARTICLE) == pytest.approx(0.5 * k[0] * (1*mm)**2, rel=1e-12, abs=0)
-    # an unconfined axis has zero depth
+    # an axis without confinement has zero depth, and so has one along which the dc field repels the particle
     assert PaulTrap.linear(voltage_for_q(0.2), Ω_RF).trap_depth(PARTICLE) == 0.0
+    repelled = ring(0.1, U_dc=0.1 * voltage_for_q(0.1))
+    a, q = repelled.mathieu_parameters(PARTICLE)
+    assert a[2] + q[2]**2 / 2 == pytest.approx(-0.02, rel=1e-9, abs=0)
+    depth = repelled.trap_depth(PARTICLE, per_axis=True)
+    assert depth[2] == repelled.trap_depth(PARTICLE) == 0.0 and depth[0] == depth[1] > 0
 
 
 # --------------------------------------------------------------------------------------------------
@@ -272,6 +287,17 @@ def test_trap_takes_the_secular_stiffness_and_report():
     report = trap.paul_trap_report()
     assert report['stable'] and report['Ω_exact'] == pytest.approx(paul.secular_frequencies(PARTICLE, 'exact'))
     assert 'q = +0.3' in paul.report_str(PARTICLE)
+
+
+def test_report_gives_the_stiffness_and_the_heating_by_the_electrode_noise():
+    noise, d = 40e-9, np.array([1, 2, 3]) * mm                   # V/√Hz, one-sided
+    paul = ring(0.3, voltage_noise_psd=noise**2, noise_distances=d)
+    report = paul.report(PARTICLE)
+    assert report['stiffness'] == pytest.approx(
+        PARTICLE.m * (Ω_RF/2)**2 * np.array([0.3, 0.3, 0.6])**2 / 2, rel=1e-12, abs=0)
+    # Q² S_E/(4 m ħ Ω) phonons/s with the field noise S_E = S_V/d²
+    Ω = paul.secular_frequencies(PARTICLE, 'exact')
+    assert report['heating_rate'] == pytest.approx(PARTICLE.q**2 * (noise/d)**2 / (4 * PARTICLE.m * ħ * Ω), rel=1e-12, abs=0)
 
 
 def test_hybrid_trap_adds_stiffnesses_and_folds_them_into_a():
@@ -694,8 +720,6 @@ def test_static_force_averages_only_the_time_dependent_elements():
 
 def test_uniform_electric_field_neutral_dipole_and_anisotropic():
     """#101: UniformElectricField allows neutral particles with permanent dipole or anisotropic α."""
-    from levisim.physics.shapes import Spheroid
-
     E = np.array([1e4, -2e4, 3e4])
     field = UniformElectricField(E)
 
@@ -711,6 +735,30 @@ def test_uniform_electric_field_neutral_dipole_and_anisotropic():
         np.testing.assert_array_equal(field.force((0.0, 0.0, 0.0), 0.0, sph), np.zeros(3))
     α_lab = np.real(sph.lab_polarisability_tensor())
     assert field.potential((0.0, 0.0, 0.0), sph) == pytest.approx(-0.5 * float(E @ α_lab @ E), rel=1e-14, abs=0)
+
+
+@pytest.mark.filterwarnings('ignore:UniformElectricField')       # the DC dipole uses εr(λ)
+@pytest.mark.parametrize('dipole_moment', [None, (3e-27, -2e-27, 4e-27)])
+def test_torque_of_a_uniform_field_is_minus_the_slope_of_the_energy(dipole_moment):
+    field = UniformElectricField((2e6, -1e6, 1.5e6))
+    orientation = axis_angle_quaternion((2, -3, 2.5), 0.9)
+
+    def turned(axis, angle):
+        """The rod, turned further by `angle` about an axis of the lab"""
+        turn = quaternion_multiply(axis_angle_quaternion(axis, angle), orientation)
+        return Spheroid(150*nm, 60*nm, charge=0, orientation=turn, dipole_moment=dipole_moment)
+
+    def slopes(quantity, h=1e-4):
+        """Derivatives of quantity(rod) with respect to turns about x, y and z"""
+        return np.array([(quantity(turned(axis, h)) - quantity(turned(axis, -h))) / (2*h) for axis in np.eye(3)])
+
+    def torque(rod):
+        return field.torque((0, 0, 0), 0.0, rod)
+
+    rod = turned((1, 0, 0), 0)
+    assert torque(rod) == pytest.approx(-slopes(lambda rod: field.potential((0, 0, 0), rod)), rel=1e-6, abs=0)
+    K = field.torque_stiffness(rod)                             # K_ij = -∂τ_i/∂θ_j
+    np.testing.assert_allclose(K, -slopes(torque).T, rtol=0, atol=1e-6 * np.abs(K).max())
 
 
 def test_excess_micromotion_independent_of_centre_and_mathieu_next_poles():

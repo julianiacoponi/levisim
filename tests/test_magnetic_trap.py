@@ -30,6 +30,7 @@ from levisim.physics.fields import (
     effective_susceptibility,
     real_solid_harmonic,
 )
+from levisim.physics.fields.magnetic import demagnetising_factors_of
 from levisim.physics.gas import Gas
 from levisim.physics.material import Material
 from levisim.physics.materials import BISMUTH, FUSED_SILICA, NDFEB, PYROLYTIC_GRAPHITE
@@ -241,6 +242,18 @@ def test_solid_harmonics_match_the_tabulated_forms():
     )
 
 
+def test_multipole_field_is_minus_the_gradient_of_its_potential_in_the_frame_of_the_source():
+    # μ0 Φ = a_10 √(3/4π) z + a_2-2 √(15/4π) x y/(2 r0) with x, y, z along the turned axes, from the centre
+    a_10, a_22, r0 = 0.4, -0.3, 75e-6
+    R, centre = _rotation((1, 1, 0), 0.4), np.array([20e-6, 0, -10e-6])
+    source = MultipoleField({(1, 0): a_10, (2, -2): a_22}, r0=r0, centre=centre, rotation=R)
+    r = np.array([3e-6, -2e-6, 1e-6])
+    x, y, _ = R.T @ (r - centre)
+    gradient = (a_10 * np.sqrt(3 / (4 * np.pi)) * np.array([0, 0, 1])
+                + a_22 * np.sqrt(15 / (4 * np.pi)) / (2 * r0) * np.array([y, x, 0]))
+    np.testing.assert_allclose(source.B(r), -R @ gradient, rtol=1e-12)
+
+
 def test_local_expansion_checks_maxwell():
     with pytest.warns(UserWarning, match='does not satisfy'):
         LocalFieldExpansion(gradient=np.diag([1.0, 1.0, 1.0]))
@@ -347,6 +360,17 @@ def test_effective_susceptibility_of_a_sphere():
     np.testing.assert_allclose(element.susceptibility(Sphere(r=1e-6, material=BISMUTH)), χ / (1 + χ / 3) * np.eye(3))
     bare = MagneticTrap(LocalFieldExpansion(B0=(0, 0, 1)), shape_correction=False)
     np.testing.assert_array_equal(bare.susceptibility(Sphere(r=1e-6, material=BISMUTH)), χ * np.eye(3))
+
+
+def test_effective_susceptibility_of_a_superconducting_spheroid():
+    # 2:1 prolate, long axis along z: N_z = (1 - e²)/e² (artanh(e)/e - 1) = 0.1736 (Osborn 1945), N_x + N_y + N_z = 1
+    e = np.sqrt(3) / 2
+    N_z = (1 - e**2) / e**2 * (np.arctanh(e) / e - 1)
+    N = np.array([(1 - N_z) / 2, (1 - N_z) / 2, N_z])
+    rod = Spheroid(100e-9, 50e-9, material=BISMUTH.replace(name='superconductor', χ_m=-1.0))
+    assert rod.inertia_tensor[2, 2] < rod.inertia_tensor[0, 0]
+    np.testing.assert_allclose(demagnetising_factors_of(rod), N, rtol=1e-9)
+    np.testing.assert_allclose(np.diag(MagneticTrap(_quadrupole()).susceptibility(rod)), -1 / (1 - N), rtol=1e-9)
 
 
 @pytest.mark.parametrize('material, χ', [(BISMUTH, -170e-6), (FUSED_SILICA, -11.28e-6)])
@@ -582,6 +606,14 @@ def test_equilibrium_and_report_levitating_bismuth():
     assert 'Ω_axes/2π' in trap.magnetic_trap_report_str(r_guess=(0, 0, 3e-6), scan_range=1e-4)
 
 
+def test_report_takes_the_balance_that_holds_the_particle_and_not_a_nearer_one_that_does_not():
+    # the lift also balances the weight at z = -1.677 mm, but grows with height there: vertically unstable
+    _, trap = _levitating_bismuth()
+    report = trap.magnetic_trap_report(r_guess=(0, 0, -1.2e-3), scan_range=3e-3)
+    np.testing.assert_allclose(report['equilibrium'], 0.0, atol=1e-9)
+    assert report['stable'] and report['trap_depth'] > 0
+
+
 def test_report_normal_modes_and_stability_of_a_tilted_quadrupole():
     # B = G R diag(1/2, 1/2, -1) Rᵀ r: |B|² falls to zero at the origin, which holds a diamagnet with
     # Ω = √(|χ_eff|/(μ0 ρ)) G (1/2, 1/2, 1) along the axes of the quadrupole and expels a paramagnet
@@ -656,12 +688,17 @@ def test_a_bias_field_adds_to_the_source_and_not_as_a_second_element():
 
 
 def test_off_diagonal_stiffness_becomes_intra_trap_couplings():
-    # a quadrupole whose principal axes are turned by 30° about z couples x and y
-    G = _rotation((0, 0, 1), np.pi / 6) @ np.diag([1.0, 0.5, -1.5]) @ _rotation((0, 0, 1), np.pi / 6).T * 1e5
-    trap = Trap(fields=[MagneticTrap(LocalFieldExpansion(gradient=G))], particle=Sphere(r=1e-6, material=BISMUTH))
-    assert abs(trap.intra_trap_coupling_stiffness[0, 1]) > 0
-    np.testing.assert_allclose(trap.intra_trap_coupling_stiffness, trap.intra_trap_coupling_stiffness.T)
-    assert trap.intra_trap_couplings['xy'] != 0 and trap.intra_trap_couplings['xz'] == 0
+    # a quadrupole whose principal axes are turned by 30° about z couples x and y: K = -(χV/μ0) G²
+    R = _rotation((0, 0, 1), np.pi / 6)
+    source = LocalFieldExpansion(gradient=1e5 * R @ np.diag([1.0, 0.5, -1.5]) @ R.T)
+    trap = Trap(fields=[MagneticTrap(source)], particle=Sphere(r=1e-6, material=BISMUTH))
+    χ = BISMUTH.χ_m / (1 + BISMUTH.χ_m / 3)
+    K = -χ * trap.bead.V / μ0 * 1e10 * R @ np.diag([1.0, 0.25, 2.25]) @ R.T
+    expected = np.array([[0, K[0, 1], 0], [K[0, 1], 0, 0], [0, 0, 0]])
+    report = trap.magnetic_trap_report(r_guess=(0, 0, 0), scan_range=1e-4)
+    for coupling in (trap.intra_trap_coupling_stiffness, report['coupling_stiffness']):
+        np.testing.assert_allclose(coupling, expected, rtol=0, atol=1e-9 * K[0, 1])
+    assert K[0, 1] > 0 and trap.intra_trap_couplings['xy'] < 0 and trap.intra_trap_couplings['xz'] == 0
 
 
 @pytest.mark.filterwarnings('ignore:invalid value encountered in sqrt:RuntimeWarning')
