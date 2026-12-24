@@ -165,6 +165,13 @@ the logarithmic negativity $E_N$ via {mod}`levisim.multiphysics.covariance` (see
   $\dot{\mathbf V} = \mathbf A\mathbf V + \mathbf V\mathbf A^\top + \mathbf D$.
 - `particle_log_negativity(mtrap, V, particles_A, particles_B=None)`: bipartite $E_N$ (natural log)
   tracing out unmentioned modes.
+- `dimension_covariance(mtrap, V, labels)`: the block of the named motions, from a $\mathbf V$ with or
+  without the cavity mode.
+
+The vacuum is $\mathbf V = \mathbb 1$. A $\mathbf V$ with a symplectic eigenvalue below 1 belongs to no
+quantum state, for instance because a non-reciprocal coupling lacks the noise it needs, and entanglement
+calculated from it is spurious: the functions above and those of {mod}`levisim.analysis.gaussian_states`
+then issue a `LevisimWarning`.
 
 `levisim.multiphysics.decoherence.decoherence_budget(mtrap, T_environment=..., T_internal=..., ε_bb=2.1+0.57j, electric_field_noise=0)`
 tabulates per-mode heating rates [phonons/s] and provides `budget.extra_heating()` for
