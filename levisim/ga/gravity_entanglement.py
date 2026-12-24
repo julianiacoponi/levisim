@@ -43,11 +43,14 @@ precision down to η of 10⁻³⁰, with heating by momentum diffusion and for m
 traps. Everything is checked against levisim's `MultiTrap` with `NewtonianGravity` and
 `levisim.multiphysics.covariance` in tests/test_ga.py.
 """
+import warnings
+
 import numpy as np
 from numga import NumpyContext
 from numga.algebra.algebra import Algebra
 
 from levisim.core.constants import ħ, kB
+from levisim.core.warnings import LevisimWarning
 from levisim.physics.interactions import G_newton
 
 __all__ = [
@@ -207,25 +210,39 @@ def partial_transpose(ρ):
     return -2 * reversed_momentum.dual()
 
 
-def symplectic_eigenvalues(ρ):
-    """
-    ``(ν−, ν+)`` of a state, ``ν±² = ¼ (state·state ± |state & state|)``: the state's size and the size
-    of its join with itself, both by the metric of Cl(3, 2)
-    """
+def _symplectic_eigenvalues(ρ, stacklevel):
     size = np.real(ρ.dot(ρ).to_array())
     join = ρ & ρ                                                      # [...] Vector-
     spread = np.sqrt(np.maximum(np.real(join.dot(join).to_array()), 0.0))
-    return np.sqrt(np.maximum(size - spread, 0.0)) / 2, np.sqrt(size + spread) / 2
+    kept = np.min((size - spread) / np.sum(np.square(ρ.kernel), axis=-1))       # above 1e-10, rounding changes E_N by less than 1e-6
+    if kept < 1e-10:
+        warnings.warn(
+            f'the smaller symplectic eigenvalue ν− of this state loses digits to rounding: 4ν−² is a difference of squares, {kept:.0e} of '
+            'their size, against 1e-16 in double precision. The state is stretched too far for it (its largest variance is over about 1e5 ν−). '
+            'log_negativity(η, ωt, r, n, released=...) gives E_N in closed form, without this loss', LevisimWarning, stacklevel=stacklevel + 1,
+        )
+    return np.sqrt(np.maximum(size - spread, 0.0)) / 2, np.sqrt(np.maximum(size + spread, 0.0)) / 2
+
+
+def symplectic_eigenvalues(ρ):
+    """
+    ``(ν−, ν+)`` of a state, ``ν±² = ¼ (state·state ± |state & state|)``: the state's size and the size
+    of its join with itself, both by the metric of Cl(3, 2). A LevisimWarning says when the difference
+    loses digits to rounding: once the largest variance is over about 10⁵ ν−, as for r above about 3.
+    """
+    return _symplectic_eigenvalues(ρ, stacklevel=2)
 
 
 def state_log_negativity(ρ):
     """
     ``E_N = max(0, -ln 2ν−)`` of the partially transposed state, in nats (a two-mode squeezed vacuum of
-    squeezing r has E_N = 2r)
+    squeezing r has E_N = 2r). For r above about 3, or after a long free flight, ν− loses digits to
+    rounding, with a LevisimWarning; `log_negativity` has no such limit.
     [·]
     """
-    ν = symplectic_eigenvalues(partial_transpose(ρ))[0]
-    return np.maximum(0.0, -np.log(2 * ν))
+    ν, _ = _symplectic_eigenvalues(partial_transpose(ρ), stacklevel=2)
+    with np.errstate(divide='ignore'):                                # ν− = 0: rounded away, as the warning says
+        return np.maximum(0.0, -np.log(2 * ν))
 
 
 def squeezed_thermal(n=0.0, r=0.0):
@@ -327,7 +344,7 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     (`heating_rate`). released=True switches the traps off at t = 0. In nats.
 
     The state stays a product of the two normal modes. In the frame that follows the common mode,
-    and with x divided by exp(r) and p multiplied by it, the common mode keeps ``σ+ = v + W+``
+    and with x multiplied by exp(r) and p divided by it, the common mode keeps ``σ+ = v + W+``
     (v = n + ½, W the heating) and the relative mode has ``σ− = v M M' + W−``, with M = 1 + N the map
     of the relative mode seen from the common one. The smallest symplectic eigenvalue of the
     partial transpose is then::
@@ -336,8 +353,10 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
 
         Δ = det(σ_+ - σ_-),   p = det σ_+ - v²,   q = det σ_- - v²
 
-    and without heating p = q = 0 and ``Δ = -v² [(N_xx - N_pp)² + (N_xp + N_px)²]``: a sum of squares
-    of small numbers, so nothing is lost at η of 10⁻²⁰ or at squeezing of e¹⁸.
+    and without heating p = q = 0 and ``Δ = -v² [(N_xx - N_pp)² + (N_xp + N_px)²]``: a sum of squares.
+    This root is a small difference of large numbers when the entanglement is large, so it is taken
+    from the other one, ``4ν'²`` (the same with ``+ 2√``), and the product
+    ``(4ν²)(4ν'²) = 16 (v² + p)(v² + q)``. Nothing is lost at η of 10⁻²⁰ or at squeezing of e²⁰.
     [·]
     """
     ωt = np.asarray(ωt, dtype=float)
@@ -365,14 +384,18 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     q = ((v - A11) * Wr[..., 1, 1] + (v - A22) * Wr[..., 0, 0] + 2 * A12 * Wr[..., 0, 1]
          + Wr[..., 0, 0] * Wr[..., 1, 1] - Wr[..., 0, 1]**2)
     discriminant = np.maximum((p - q)**2 - 2 * (p + q) * Δ + Δ**2 - 4 * v**2 * Δ, 0.0)
-    excess = 4 * n * (n + 1) + 2 * (p + q - Δ) - 2 * np.sqrt(discriminant)          # 4ν² - 1
-    return np.maximum(0.0, -0.5 * np.log1p(np.maximum(excess, -1 + 1e-300)))
+    # E_N = ½ ln 4ν'² - ½ ln 4(v² + p) - ½ ln 4(v² + q), and 4v² = 1 + a
+    a = 4 * n * (n + 1)
+    larger = a + 2 * (p + q - Δ) + 2 * np.sqrt(discriminant)
+    return np.maximum(0.0, 0.5 * (np.log1p(larger) - np.log1p(a + 4 * p) - np.log1p(a + 4 * q)))
 
 
 def released_entanglement_krisnanda(m, ω, L, t, n=0.0):
     """
     The paper's closed form for two masses released from the ground state of traps of frequency ω:
-    E = -½ ln(1 + 2s - 2√(s² + s)) - ln(2n + 1), s = 4G²m²ω²t⁶/(9L⁶), valid while √η·ωt ≪ 1. In nats.
+    E = -½ ln(1 + 2s - 2√(s² + s)) - ln(2n + 1), s = 4G²m²ω²t⁶/(9L⁶), valid while √η·ωt ≪ 1 and
+    ωt ≫ 1: it is 3.6 times too small at ωt = 1 and 1.5 % too small at ωt = 10, where `log_negativity`
+    still holds. In nats.
     [·]
     """
     s = 4 * G_newton**2 * m**2 * ω**2 * np.asarray(t, dtype=float)**6 / (9 * L**6)

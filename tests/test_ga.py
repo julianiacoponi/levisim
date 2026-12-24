@@ -3,6 +3,8 @@ levisim.ga (geometric algebra on numga) against levisim's vector-calculus code
 
 Skipped when numga, an optional dependency (`pip install "levisim[ga]"`), is not installed.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -12,6 +14,7 @@ pytest.importorskip('numga')
 from scipy.constants import c, epsilon_0 as ε0, hbar, k as k_B  # noqa: E402
 
 from levisim.core.units import kHz  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.ga import (  # noqa: E402
     algebra, array_modes, coherent_scattering, dark_focus, diamagnetic, directional_noise, gravity_entanglement, libration,
     optical_binding, paul_trap, tweezer_focus,
@@ -654,7 +657,7 @@ def test_output_spectra_exact_bose_einstein_at_cryo():
 # --------------------------------------------------------------------------------------------------
 # gravity between two trapped masses
 # --------------------------------------------------------------------------------------------------
-def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0):
+def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0, **kwargs):
     """Two osmium spheres in harmonic traps coupled by Newtonian gravity, as in the Krisnanda notebook"""
     from levisim.multiphysics.multitrap import MultiTrap
     from levisim.physics.interactions import NewtonianGravity
@@ -665,7 +668,7 @@ def _gravity_pair(R, L_over_R, Ω, P=0.0, T=300.0):
         num_traps=2, Cartesian_axes_per_trap=1, beads=[Sphere(r=R, material=osmium), Sphere(r=R, material=osmium)],
         trap_positions=[(0, 0, 0), (L_over_R * R, 0, 0)], trap_kwargs=[{'override_Ω_dict': {'x': Ω, 'y': Ω, 'z': Ω}}] * 2,
         interactions=[NewtonianGravity()], gas_kwargs={'P': P, 'T': T}, photon_recoil=False, static_cavity_shifts=False,
-        interaction_frequency_shifts='all',
+        interaction_frequency_shifts='all', **kwargs,
     )
 
 
@@ -720,11 +723,11 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
     assert np.isclose(η * ω**2, 1.36e-6, rtol=5e-3, atol=0)                          # the paper's 1.36e-6 s⁻² for osmium at L = 2.1R
     times = np.linspace(0, 400, 81)[1:]
-    # levisim prepares the states in the softened traps, a difference of order η² in E_N
+    # levisim squeezes the vacua of the softened traps ω√(1 - η), which are wider than those of the bare ones by (1 - η)^(-1/4)
     for n, r in ((0.0, 0.0), (0.003, 0.0), (0.0, 0.5)):
         V0 = product_state_covariance(pair, n, cavity=False, squeezing={'x1': (r, 0.0), 'x2': (r, 0.0)} if r else None)
         E = particle_log_negativity(pair, evolve_covariance(pair, V0, times, cavity=False), 1, cavity=False)
-        assert np.allclose(E, ge.log_negativity(η, ω * times, r=r, n=n), atol=6e-4)
+        np.testing.assert_allclose(ge.log_negativity(η, ω * times, r=r + np.log(1 - η) / 4, n=n), E, rtol=0, atol=1e-12)
     # Bose-Einstein heating_rate includes quantum zero-point fluctuations at low T
     Γ_q, ω_q, T_q = 10.0, 1e6, 10e-6
     n_be = 1.0 / np.expm1(hbar * ω_q / (k_B * T_q))
@@ -734,10 +737,11 @@ def test_gravitational_entanglement_matches_levisim_and_the_paper():
     E = ge.log_negativity(η, fine)
     assert np.isclose(E.max(), η, rtol=2e-2) and np.isclose(fine[np.argmax(E)], np.pi / (2 * (1 - η)), atol=2e-3)
     assert np.isclose(ge.log_negativity(η, fine, n=0.003).max(), η - np.log(1.006), rtol=3e-2)
-    assert np.isclose(ge.log_negativity(η, np.linspace(0.8, 1.2, 4001) * np.pi / (2 * η), r=1.73).max(), 2 * 1.73, rtol=1e-2)
+    for r in (1.73, 5.0, -10.0, 20.0):
+        assert np.isclose(ge.log_negativity(η, np.linspace(0.8, 1.2, 4001) * np.pi / (2 * η), r=r).max(), 2 * abs(r), rtol=1e-2)
     # nothing is lost at couplings far below double precision's 1e-16
     assert np.isclose(ge.log_negativity(1e-20, np.pi / 2), 1e-20, rtol=1e-6, atol=0)
-    # released masses: 100 μg of osmium from 100 kHz traps at L = 3R reach 0.01 (base 2) in 0.8 s
+    # released masses: 100 μg of osmium at L = 3R, from traps of ω = 10⁵ s⁻¹ (the paper's 100 kHz), reach 0.01 (base 2) in 0.8 s
     m = 1e-7
     L = 3 * (3 * m / (4 * np.pi * 22590.0))**(1 / 3)
     ω = 1e5
@@ -753,15 +757,63 @@ def test_heating_by_the_gas_removes_the_entanglement_as_in_levisim():
     ge = gravity_entanglement
     ω, R, T = 0.01, 1e-3, 1.0
     times = np.linspace(0, 400, 41)[1:]
-    for P in (1e-19, 1e-18, 3e-18):
-        pair = _gravity_pair(R, 2.1, ω, P=P * mbar, T=T)
+    for P, r in ((1e-19, 0.0), (1e-18, 0.5), (3e-18, 0.0)):
+        pair = _gravity_pair(R, 2.1, ω, P=P * mbar, T=T, brownian_bath=True)         # diffusion of the momentum alone, as here
         η = ge.figure_of_merit(pair.traps[0].bead.m, ω, 2.1 * R)
-        Γ = float(pair.traps[0].Γth)
-        E = particle_log_negativity(pair, evolve_covariance(pair, product_state_covariance(pair, 0.0, cavity=False), times, cavity=False), 1, cavity=False)
-        mine = ge.log_negativity(η, ω * times, heating=ge.heating_rate(Γ, T, ω))
-        # levisim spreads the diffusion over both quadratures, this module puts it on the momentum: the same on average
-        assert np.allclose(E, mine, atol=1.5e-3) and np.isclose(E.max(), mine.max(), rtol=0.1, atol=2e-4)
-    assert mine.max() < 0.6 * η
+        V0 = product_state_covariance(pair, 0.0, cavity=False, squeezing={'x1': (r, 0.0), 'x2': (r, 0.0)} if r else None)
+        E = particle_log_negativity(pair, evolve_covariance(pair, V0, times, cavity=False), 1, cavity=False)
+        heating = ge.heating_rate(float(pair.traps[0].Γth), T, ω)
+        assert E.max() > 0.3 * η
+        np.testing.assert_allclose(ge.log_negativity(η, ω * times, r=r + np.log(1 - η) / 4, heating=heating), E, rtol=0, atol=1e-12)
+    assert E.max() < 0.6 * η
+
+
+def _log_negativity_in_80_digits(η, ωt, r, n, heating, released):
+    """E_N of the two normal modes, each moved and heated by a matrix exponential (van Loan's block form)"""
+    mp = pytest.importorskip('mpmath')
+    with mp.workdps(80):
+        η, v, σ = mp.mpf(η), mp.mpf(n) + mp.mpf(1) / 2, []
+        for stiffness in ((0, -2 * η) if released else (1, 1 - 2 * η)):
+            F = mp.expm(mp.mpf(ωt) * mp.matrix([[0, -1, 0, 0], [stiffness, 0, 0, heating], [0, 0, 0, -stiffness], [0, 0, 1, 0]]))
+            S = F[2:4, 2:4].T
+            σ.append(S * mp.diag([v * mp.exp(-2 * mp.mpf(r)), v * mp.exp(2 * mp.mpf(r))]) * S.T + S * F[0:2, 2:4])
+        both, invariant = mp.det(σ[0]) * mp.det(σ[1]), mp.det(σ[0]) + mp.det(σ[1]) - mp.det(σ[0] - σ[1])
+        return max(0.0, float(-mp.log(2 * (invariant - mp.sqrt(invariant**2 - 4 * both))) / 2))
+
+
+@pytest.mark.parametrize('η, ωt, r, n, heating, released', [
+    (1e-3, 1570.0, 4.5, 0.0, 0.0, False), (1e-3, 1570.0, -8.0, 0.0, 0.0, False), (1e-3, 1570.0, 20.0, 0.0, 0.0, False),
+    (1e-3, 1570.0, 8.0, 3.0, 0.0, False), (1e-3, 1500.0, 10.0, 0.0, 1e-9, False), (1e-3, 400.0, 0.0, 0.0, 0.0, True),
+    (0.2, 1.5, 0.4, 0.02, 0.01, False), (0.2, 2.4, -0.4, 0.02, 0.01, False), (0.2, 1.5, 0.4, 0.02, 0.01, True), (0.2, 3.3, -0.4, 0.0, 0.01, True),
+])
+def test_entanglement_in_closed_form_at_any_squeezing_and_heating(η, ωt, r, n, heating, released):
+    expected = _log_negativity_in_80_digits(η, ωt, r, n, heating, released)
+    assert expected > 0.05
+    assert gravity_entanglement.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released) == pytest.approx(expected, rel=1e-11, abs=0)
+
+
+def test_the_rotor_route_says_when_strong_squeezing_costs_it_digits():
+    ge = gravity_entanglement
+    η, ωt = 1e-2, 157.0
+
+    def carried(r):
+        return ge.evolve(ge.state(np.kron(np.eye(2), ge.squeezed_thermal(0.0, r))), ge.rotor(ge.hamiltonian(η), ωt))
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        np.testing.assert_allclose(ge.state_log_negativity(carried(2.0)), ge.log_negativity(η, ωt, r=2.0), rtol=1e-8)
+    for r in (4.0, 6.0, 10.0):                                                       # 8.0119, inf and inf instead of 2r = 8, 12 and 20
+        with pytest.warns(LevisimWarning, match='loses digits to rounding') as record:
+            ge.state_log_negativity(carried(r))
+        assert record[0].filename == __file__
+    with pytest.warns(LevisimWarning, match='loses digits to rounding'):
+        ge.symplectic_eigenvalues(carried(10.0))
+
+
+def test_thermal_wavelength_of_a_gas_molecule():
+    """λ = h/√(2π m k_B T) = 0.504 Å for helium at 300 K"""
+    from scipy.constants import atomic_mass
+    assert gravity_entanglement.gas_wavelength(300.0, 4.0026 * atomic_mass) == pytest.approx(5.038e-11, rel=1e-3, abs=0)
 
 
 def _mechanical_drift_roots(Ω, Γ, g, Δ, κ):

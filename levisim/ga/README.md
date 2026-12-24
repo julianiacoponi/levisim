@@ -308,19 +308,25 @@ story are told apart by orientation, as a rate of turning is from an angular mom
 
 For equal masses in equal squeezed thermal states the two normal modes (together at ω, apart at
 ω√(1 − 2η)) give a closed form, `log_negativity`, written so that it loses nothing at η of 10⁻²⁰
-or squeezing of e¹⁸: in the frame of the common mode, and with x divided by e^r and p multiplied by
-it, the relative mode's map is 1 + N and, without heating,
+or squeezing of e²⁰: in the frame of the common mode, and with x multiplied by e^r and p divided by
+it (r > 0 squeezes the position), the relative mode's map is 1 + N and, without heating,
 
-    4ν_−² − 1 = 4n(n + 1) + 2s − 2√(s² + 4v²s),    s = v²[(N_xx − N_pp)² + (N_xp + N_px)²],  v = n + ½.
+    4ν_±² = 4v² + 2s ± 2√(s² + 4v²s),    s = v²[(N_xx − N_pp)² + (N_xp + N_px)²],  v = n + ½.
+
+The smaller of the two is a difference of large numbers when the entanglement is large, so it is
+taken from the larger one and their product (4v²)². (`state_log_negativity`, which reads ν_− from
+the state's size, cannot avoid that difference and warns once rounding shows in it, for squeezing
+above about e³ or after a long free flight.)
 
 It includes momentum diffusion from the gas (`heating_rate`) and masses released from their traps.
 The tests check the algebra (commutators of bivectors against those of the matrices), the rotor's
 sandwich against the matrix exponential, the pairing against ½ tr(hessian σ) and its conservation,
-E_N against levisim's `MultiTrap` with `NewtonianGravity` and `evolve_covariance` (to order η²,
-because levisim prepares the states in the softened traps), the loss to the gas against the same,
-and the paper's results: about η from the ground state at ωt = π/2(1 − η), lower by ln(2n + 1) for
-thermal states, 2r for squeezed states after π/(2ηω), and 0.0115 (base 2) after 0.8 s for 100 μg
-released from 100 kHz traps.
+E_N against levisim's `MultiTrap` with `NewtonianGravity` and `evolve_covariance` (levisim prepares
+the states in the softened traps, a squeezing of ¼ ln(1 − η)), the loss to the gas against the same
+with momentum diffusion (`brownian_bath=True`), both against an 80-digit calculation, and the
+paper's results: about η from the ground state at ωt = π/2(1 − η), lower by ln(2n + 1) for thermal
+states, 2r for squeezed states after π/(2ηω), and 0.0115 (base 2) after 0.8 s for 100 μg released
+from traps of ω = 10⁵ s⁻¹ (the paper's 100 kHz; 15.9 kHz as a frequency).
 
 On the page the scene shows the two phase planes with draws of the joint state joined by strands,
 the mirror test in three panels, E_N over the run, a working-point map on any two of its
