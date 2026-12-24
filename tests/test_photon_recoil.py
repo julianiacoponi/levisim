@@ -107,11 +107,21 @@ def test_recoil_rates_match_the_delic_notebook():
 
 
 def test_recoil_limited_minimum_occupation():
+    from scipy.linalg import solve_continuous_lyapunov
+    from levisim.core.constants import kB
     Δs = np.arange(300, 326, 1.0) * kHz
-    n_x = np.array([occupation(delic_multitrap(Δ, P=1e-9*mbar, axes=1), 'x1') for Δ in Δs])
+    mtraps = [delic_multitrap(Δ, P=1e-9*mbar, axes=1) for Δ in Δs]
+    n_x = np.array([occupation(mtrap, 'x1') for mtrap in mtraps])
     # 0.145 at 312-313 kHz; the paper's "< 1e-8 mbar" curve has 0.154 at 304 kHz
     assert n_x.min() == pytest.approx(0.1454, abs=5e-4)
     assert 310*kHz <= Δs[n_x.argmin()] <= 315*kHz
+    # by hand: H/ħ = Δ a†a + Ω b†b + g(a + a†)(b + b†), losses κ and Γ, gas and light add Γn + Γ_rec phonons/s
+    mtrap, Δ = mtraps[n_x.argmin()], Δs[n_x.argmin()]
+    κ, Ω, g, Γ = mtrap.cavity.κ, mtrap.dimensions['x1'].Ω, mtrap.dimensions['x1'].g, mtrap.dimensions['x1'].Γ
+    diffusion = Γ * (2/np.expm1(ħ*Ω / (kB*300.0)) + 1) + 2*mtrap.recoil_heating_rate_dict['x1']
+    A = np.array([[-κ/2, Δ, 0, 0], [-Δ, -κ/2, -2*g, 0], [0, 0, -Γ/2, Ω], [-2*g, 0, -Ω, -Γ/2]])
+    V = solve_continuous_lyapunov(A, -np.diag([κ, κ, diffusion, diffusion]))
+    assert n_x.min() == pytest.approx((V[2, 2] + V[3, 3] - 2)/4, rel=1e-9, abs=0)
 
 
 def test_rate_equals_photon_counting_estimate():

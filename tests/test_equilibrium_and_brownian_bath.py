@@ -5,7 +5,7 @@ Brownian (velocity) bath
 import numpy as np
 import pytest
 
-from levisim.core.constants import kB, ħ, π
+from levisim.core.constants import e, kB, ħ, ε0, π
 from levisim.core.units import Hz, degrees, kHz, mbar, nm, μm
 from levisim.multiphysics.covariance import quadrature_drift_matrix, steady_state_covariance
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
@@ -61,7 +61,7 @@ def test_equilibrium_at_the_node_is_the_trap_centre():
     kwargs = kwargs_for([π/2, π/2], [0.0, 90*degrees], 2, cavity_effective_polarisability=False)
     centre, mtrap = MultiTrap(**kwargs), MultiTrap.from_nonlinear_equilibrium(**kwargs)
     assert np.abs(mtrap.equilibrium_displacements).max() < 1e-20
-    np.testing.assert_allclose(mtrap.drift_matrix, centre.drift_matrix, rtol=0, atol=1e-8 * np.abs(centre.drift_matrix).max())
+    np.testing.assert_allclose(mtrap.drift_matrix, centre.drift_matrix, rtol=0, atol=1e-14 * np.abs(centre.drift_matrix).max())
 
 
 def test_equilibrium_with_pair_forces():
@@ -74,13 +74,16 @@ def test_equilibrium_with_pair_forces():
     alone = MultiTrap.from_nonlinear_equilibrium(**{**kwargs, 'interactions': []})
     δr = mtrap.equilibrium_displacements - alone.equilibrium_displacements
     assert δr[0, 1] > 0 > δr[1, 1]
-    # inter-particle couplings from the Jacobian's off-diagonal blocks
+    # g = ∂²U/∂y² x_zpf,1 x_zpf,2/ħ of U = q1 q2/(4πε0 r) at the distance of the two equilibria: -0.0393 kHz
     i, j = mtrap.labels.index('y1'), mtrap.labels.index('y2')
-    assert mtrap.mechanical_coupling_matrix[i, j] != 0
+    d = np.subtract(*(np.array(kwargs['trap_positions']) + mtrap.equilibrium_displacements))
+    curvature = -(10*e)**2 / (4*π*ε0) * (3*d[1]**2 - d @ d) / np.linalg.norm(d)**5
+    x_zpf = [np.sqrt(ħ / (2*mtrap.dimensions[label].m * mtrap.dimensions[label].Ω)) for label in ('y1', 'y2')]
+    assert mtrap.mechanical_coupling_matrix[i, j] == pytest.approx(curvature * np.prod(x_zpf) / ħ, rel=1e-8, abs=0)
     model = NonlinearCavityModel(mtrap, damping='symmetric', interactions=mtrap.interactions)
     idx = model.modelled_indices()
     A = quadrature_drift_matrix(mtrap.drift_matrix)
-    assert np.abs(model.jacobian[np.ix_(idx, idx)] - A).max() <= 1e-9 * np.abs(A).max()
+    assert np.abs(model.jacobian[np.ix_(idx, idx)] - A).max() <= 1e-11 * np.abs(A).max()
 
 
 def test_from_nonlinear_equilibrium_rejects_toy_parameters():
@@ -121,21 +124,19 @@ def test_brownian_bath_thermalises_the_hybridised_modes():
     V_b = steady_state_covariance(brownian, cavity=False)
     V_r = steady_state_covariance(rotating, cavity=False)
     scale = np.abs(V_gibbs).max()
-    # one temperature for every normal mode: the Gibbs state. The quantum correction is (ħΩ/kT)² ~ 1e-21;
-    # the residual (measured 1.4e-7) is the round-off of the occupation 1/(exp(ħΩ/kT) - 1) at
-    # ħΩ/kT ~ 6e-11 (Dimension.noise_phonons_exact)
-    assert np.abs(V_b - V_gibbs).max() <= 1e-5 * scale
+    # one temperature for every normal mode: the Gibbs state. The quantum correction is (ħΩ/kT)² ~ 1e-21
+    assert np.abs(V_b - V_gibbs).max() <= 1e-13 * scale
     # the rotating-wave bath does not thermalise the hybridised modes
     assert np.abs(V_r - V_gibbs).max() > 1e-2 * scale
     # the same covariance from QuadratureSystem.from_multitrap (the cavity is decoupled here)
     V_q = QuadratureSystem.from_multitrap(brownian).steady_state_covariance()[2:, 2:]
-    np.testing.assert_allclose(V_q, V_b, rtol=1e-9, atol=1e-12 * scale)
+    np.testing.assert_allclose(V_q, V_b, rtol=0, atol=1e-14 * scale)
     # and the LAM spectra integrate to it: ∫ S_qq dω/2π over a wide grid gives ⟨q²⟩ (= V_XX)
     wide = penny_pair(brownian_bath=True)[0]
-    wide.ω_range = np.linspace(-20, 20, 400_001) * kHz * 2 * π / (2 * π)
+    wide.ω_range = np.linspace(-20, 20, 400_001) * kHz
     S = wide.all_position_power_spectra(Q.LINEAR_AMPLIFIER_MODEL)[0]
     variance = np.trapezoid(S[:, 0], wide.ω_range) / (2 * π)
-    assert variance == pytest.approx(V_b[0, 0], rel=2e-3)
+    assert variance == pytest.approx(V_b[0, 0], rel=5e-6, abs=0)
 
 
 def test_brownian_bath_drift_and_noise():
@@ -177,7 +178,6 @@ from levisim.multiphysics.quadrature_squeezing import (
     steady_state_covariance_with_noise,
 )
 from levisim.multiphysics.two_tone import (
-    analytic_optimum,
     quantum_cooperativity,
     two_tone_rwa_steady_state,
 )
@@ -265,11 +265,11 @@ def test_multitrap_scalar_list_omega_range():
     np.testing.assert_allclose(mt.ω_range, [100 * kHz, 200 * kHz])
     hom = mt.homodyne_spectrum(QLT.LINEAR_AMPLIFIER_MODEL)
     assert hom.shape == (2,)
-    assert np.all(np.isfinite(hom))
+    np.testing.assert_allclose(hom, mt.homodyne_spectrum(QLT.ANALYTIC_CAVITY_OUTPUT), rtol=1e-9)
 
 
-def test_brownian_bath_homodyne_and_heterodyne_no_assert():
-    """#147 (PC-M9): homodyne_and_heterodyne_spectra must not raise AssertionError under brownian_bath=True."""
+def test_brownian_bath_spectra():
+    """#147 (PC-M9): homodyne_and_heterodyne_spectra works with brownian_bath=True; both linear amplifier methods have its noise."""
     mt = MultiTrap(
         num_traps=1,
         Cartesian_axes_per_trap=1,
@@ -289,6 +289,8 @@ def test_brownian_bath_homodyne_and_heterodyne_no_assert():
     hom, het = mt.homodyne_and_heterodyne_spectra(QLT.LINEAR_AMPLIFIER_MODEL)
     assert hom.shape == het.shape == (41,)
     assert np.all(np.isfinite(hom)) and np.all(np.isfinite(het))
+    positions, positions_tnt = (mt.all_position_power_spectra(q)[0] for q in (QLT.LINEAR_AMPLIFIER_MODEL, QLT.TNT_LINEAR_AMPLIFIER_MODEL))
+    np.testing.assert_allclose(positions_tnt, positions, rtol=1e-9)
 
 
 def test_toy_params_T_recomputes_toy_vth():
@@ -388,19 +390,6 @@ def test_two_tone_quantum_cooperativity_includes_photon_recoil():
     mean_G2 = np.mean([abs(d.G) ** 2 for d in dims])
     mean_heat = np.mean([d.Γ * d.noise_phonons_exact + mt_rec.recoil_heating_rate_dict[d.label] for d in dims])
     assert C_rec == pytest.approx(4 * mean_G2 / (mt_rec.cavity.κ * mean_heat), rel=1e-14, abs=0)
-
-
-def test_two_tone_analytic_optimum_large_cooperativity_closed_form():
-    """#149 (PC-m10): analytic_optimum must use exact closed form and never clip at r=4."""
-    C = 1e10
-    r_p, E_p = analytic_optimum(C, fixed_total_power=True)
-    assert r_p == pytest.approx(0.25 * np.log1p(C), rel=1e-14, abs=0)
-    assert r_p > 5.0
-    assert E_p == pytest.approx(np.log(C / (2 * np.sqrt(1 + C))), rel=1e-14, abs=0)
-
-    r_r, E_r = analytic_optimum(C, fixed_total_power=False)
-    assert r_r == pytest.approx(0.25 * np.log1p(2 * C), rel=1e-14, abs=0)
-    assert E_r == pytest.approx(np.log(C / (1 + np.sqrt(1 + 2 * C))), rel=1e-14, abs=0)
 
 
 def test_two_tone_rwa_steady_state_brownian_bath_physical():

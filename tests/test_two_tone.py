@@ -262,10 +262,11 @@ def test_analytic_estimate_in_the_weak_coupling_limit(fixed_total_power):
 
 
 @pytest.mark.parametrize('fixed_total_power', [True, False])
-@pytest.mark.parametrize('C', [6.0, 30.0, 100.0])
+@pytest.mark.parametrize('C', [6.0, 30.0, 100.0, 1e10])
 def test_analytic_optimum_is_the_maximum_of_the_analytic_estimate(C, fixed_total_power):
+    """At any cooperativity: C = 1e10 has its maximum at r = 5.8 and 5.9"""
     r, E_N = analytic_optimum(C, fixed_total_power)
-    scan = np.linspace(0.05, 3, 6001)
+    scan = np.linspace(0.05, 8, 8001)
     values = [analytic_log_negativity(x, C, fixed_total_power) for x in scan]
     assert E_N == pytest.approx(max(values), abs=1e-6)
     assert r == pytest.approx(scan[np.argmax(values)], abs=1e-3)
