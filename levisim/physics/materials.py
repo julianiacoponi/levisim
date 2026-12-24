@@ -205,7 +205,7 @@ DIAMOND = Material(
         'Diam. Relat. Mater. 135, 109837 (2023), doi:10.1016/j.diamond.2023.109837) gives n = 2.3744 at '
         '1064 nm and 2.3682 at 1550 nm, against 2.3902 and 2.3878 here. The table is sparse in the near '
         'infrared (rows at 1.03, 1.24, 1.55 and 2.07 μm), so interpolated values between rows carry the '
-        'linear-interpolation error (below 1e-4 in n). Nanodiamonds contain sp² carbon and are less '
+        'linear-interpolation error (up to about 3e-4 in n, 1.4e-4 at 1064 nm). Nanodiamonds contain sp² carbon and are less '
         'dense (about 3.1-3.2 g/cm³).'
     ),
 )

@@ -23,6 +23,7 @@ from levisim.physics.mie import (
     mie_dipole_polarisability,
 )
 from levisim.physics.particle import Sphere
+from levisim.physics.tabulated import TabulatedParticle
 
 λ = 1064*nm
 
@@ -129,6 +130,31 @@ def test_absorbing_sphere_conventions():
         assert σ_dip['σ_ext'] == pytest.approx(σ_mie['σ_ext'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
         assert σ_dip['σ_abs'] == pytest.approx(σ_mie['σ_abs'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
         assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2 * (k * r)**2, abs=0)
+
+
+@pytest.mark.parametrize('material, r, size, Re_α, σ_sca, σ_abs', [
+    (M.SILICON, 60*nm, (0.35, 1.26), -0.054, -0.11, -0.36),
+    (M.SILICON, 100*nm, (0.59, 2.10), -0.14, -0.31, -0.76),
+    (M.GOLD, 20*nm, (0.12, 0.84), -0.009, -0.018, -0.26),
+    (M.GOLD, 40*nm, (0.24, 1.68), -0.034, -0.072, -0.50),
+], ids=lambda value: getattr(value, 'name', None))
+def test_dipole_model_of_silicon_and_gold_fails_in_the_absorption_first(material, r, size, Re_α, σ_sca, σ_abs):
+    """The table of docs/concepts/particles_and_materials.md: k r is small, |n| k r is not"""
+    c = compare_with_dipole(Sphere(r=r, material=material))
+    assert (round(c.x, 2), round(abs(material.n(1064*nm)) * c.x, 2)) == size
+    assert c.polarisability_ratio - 1 == pytest.approx(Re_α, abs=6e-3)
+    assert c.scattering_ratio - 1 == pytest.approx(σ_sca, abs=6e-3)
+    assert c.dipole['σ_abs'] / c.mie['σ_abs'] - 1 == pytest.approx(σ_abs, abs=6e-3)
+
+
+@pytest.mark.parametrize('material', [M.LEVISIM_DEFAULT_SILICA, M.SILICON], ids=lambda m: m.name)
+def test_polarisability_of_an_exact_solver_enters_a_tabulated_particle_without_its_radiation_reaction(material):
+    """α = α_eff (𝟙 + i k³α_eff/6πε0)⁻¹ makes levisim respond with the α_eff of the solver, here Mie theory"""
+    r, k = 100*nm, 2*π / (1064*nm)
+    α_eff = mie_dipole_polarisability(r, material.εr(1064*nm), 1064*nm) * np.eye(3)
+    α = α_eff @ np.linalg.inv(np.eye(3) + 1j * k**3 / (6*π*ε0) * α_eff)
+    particle = TabulatedParticle(mass=1e-17, inertia=[1e-31] * 3, polarisability=α)
+    np.testing.assert_allclose(particle.polarisability_tensor(radiation_reaction=True), α_eff, rtol=1e-13, atol=0)
 
 
 def test_gain_is_refused():

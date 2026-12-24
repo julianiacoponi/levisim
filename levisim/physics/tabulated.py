@@ -7,6 +7,14 @@ discrete-dipole (DDA) or finite-element code and pass the numbers here, together
 inertia and (optionally) gas-damping tensors. Everything is validated on construction: shapes,
 finiteness, symmetry, positive-definiteness, and passivity of the polarisability.
 
+Such a code returns the dipole moment per unit incident field, α_eff, which contains the radiation
+reaction. levisim adds the radiation reaction itself, α_eff = α (𝟙 - i k³α/(6πε0))⁻¹, so what to pass is ::
+
+    α = α_eff (𝟙 + i k³α_eff/(6πε0))⁻¹
+
+α_eff in its place counts the reaction twice (Im α, and with it the scattering force, of a lossless
+particle doubles).
+
 References: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
 (Wiley, 1983), Ch. 5; B. T. Draine, *Astrophys. J.* **333**, 848 (1988) (radiative reaction);
 L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018) (gas damping).
@@ -95,8 +103,8 @@ class TabulatedParticle(Particle):
     - mass: m_n [kg]
     - inertia: body-frame inertia tensor about the centre of mass [kg·m²] (3×3, or the 3 principal
       moments); symmetric, positive definite, obeying I1 + I2 ≥ I3
-    - polarisability: body-frame polarisability [Fm²] (without radiation reaction, which levisim
-      adds), one of
+    - polarisability: body-frame polarisability in vacuum [Fm²], without the radiation reaction, which
+      levisim adds (a solver's α_eff contains it: see the module docstring for the conversion), one of
 
       - a 3×3 tensor (or 3-vector diagonal, or scalar), used at every wavelength
       - a callable α(λ) returning one, λ the vacuum wavelength [m]

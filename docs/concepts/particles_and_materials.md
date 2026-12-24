@@ -211,13 +211,28 @@ real non-negative eigenvalues. Tabulated damping scales to other gases as $\Gamm
 (and diffusion as $D \propto P\sqrt{m_g T}$; pass `translational_diffusion` / `rotational_diffusion`
 explicitly whenever $\gamma_s \neq 1$).
 
+The tabulated $\boldsymbol\alpha$ is the one *without* radiation reaction, which levisim adds. A T-matrix,
+DDA, or FEM solver returns the dipole per unit incident field, $\boldsymbol\alpha_\text{eff}$, with the
+reaction in it; passed as it is, the reaction counts twice, and $\mathrm{Im}\,\boldsymbol\alpha$ and the
+scattering force of a lossless particle double. Pass
+
+$$
+\boldsymbol\alpha = \boldsymbol\alpha_\text{eff}\Big(\mathbb 1 + \frac{ik^3}{6\pi\varepsilon_0}\boldsymbol\alpha_\text{eff}\Big)^{-1}
+$$
+
+(and the solver's accuracy as `rtol`, if the passivity check refuses the small $\mathrm{Im}\,\boldsymbol\alpha$
+that is left).
+
 A tabulated polarisability holds in vacuum. `FocussingOptics` uses it as given in air
 ($|\varepsilon_m - 1| < 10^{-2}$) and raises in a denser medium, where the response depends on the
 particle's shape and permittivity, which the table does not contain.
 
 ## Beyond the dipole limit: Mie theory
 
-The dipole approximation requires $kr \ll 1$. The optional {mod}`levisim.physics.mie` backend
+The dipole approximation requires $kr \ll 1$ and $\lvert n\rvert kr \ll 1$, a field that is uniform
+across the sphere outside and inside it (Bohren & Huffman 1983, Ch. 5); for silicon and metals the
+second is the stricter condition. `Trap` issues a `LevisimWarning` for $kr > 1$ in a tweezer, with $r$ the
+radius of the sphere of the particle's volume. The optional {mod}`levisim.physics.mie` backend
 (`pip install "levisim[mie]"`, powered by `miepython`; see [Getting started](../getting_started.md))
 computes exact Mie cross sections and the dipole-equivalent polarisability
 $\alpha_\text{Mie} = 6\pi i\varepsilon_0 a_1 / k^3$ via `compare_with_dipole(sphere)`:
@@ -241,3 +256,13 @@ The $O((kr)^2)$ correction to $a_1$ is $\frac{3}{5}(kr)^2(\varepsilon_r - 2)/(\v
 which nearly cancels for $\varepsilon_r = 1.98$ (for $\varepsilon_r = 4$ at 60.1 nm the error is
 $-2.4\%$). At 300 nm higher multipoles carry 40% of the scattering; by 1 μm the dipole model fails
 qualitatively.
+
+For a large $\lvert n\rvert$ the absorption fails first, at sizes where the trap stiffness is still
+right to a few per cent (all at 1064 nm):
+
+| Sphere | $kr$ | $\lvert n\rvert kr$ | $\mathrm{Re}\,\alpha_\text{dip}/\mathrm{Re}\,\alpha_\text{Mie} - 1$ | $\sigma_\text{sca,dip}/\sigma_\text{sca,Mie} - 1$ | $\sigma_\text{abs,dip}/\sigma_\text{abs,Mie} - 1$ |
+|---|---|---|---|---|---|
+| `SILICON`, 60 nm | 0.35 | 1.26 | $-0.054$ | $-0.11$ | $-0.36$ |
+| `SILICON`, 100 nm | 0.59 | 2.10 | $-0.14$ | $-0.31$ | $-0.76$ |
+| `GOLD`, 20 nm | 0.12 | 0.84 | $-0.009$ | $-0.018$ | $-0.26$ |
+| `GOLD`, 40 nm | 0.24 | 1.68 | $-0.034$ | $-0.072$ | $-0.50$ |

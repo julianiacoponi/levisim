@@ -2,7 +2,10 @@
 Mie theory for spheres beyond the dipole limit (optional backend: ``pip install levisim[mie]``)
 
 levisim's particles use the quasi-static (Rayleigh) dipole polarisability with the radiation
-reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the size parameter x = k r is small.
+reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the field is uniform across the sphere,
+outside and inside: the size parameter x = k r and |n| x (n the refractive index of the sphere) must
+both be small. For silicon and metals the second is the stricter condition, and the absorption fails
+first (gold of 40 nm at 1064 nm: x = 0.24, |n| x = 1.7, σ_abs half of the exact value).
 For larger spheres this module evaluates the exact Mie solution with the `miepython` package
 (Prahl, MIT licence, https://github.com/scottprahl/miepython) and gives
 
