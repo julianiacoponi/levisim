@@ -6,8 +6,9 @@ A module to handle the shared utilities used throughout levisim, including physi
 
 
 # Every submodule below declares its own __all__, so these wildcard imports have a
-# bounded, declared surface. __all__ here restates that surface, so `from levisim.core import *`
-# and dir() agree and a reader can see what the package exports without opening each file.
+# bounded, declared surface. __all__ here restates that surface, so a reader can see what the package
+# exports without opening each file. The settings of the dark plot style (DARK_BACKGROUND,
+# DARK_LINE_COLOURS and DARK_CMAP_NAME of levisim.core.plotting) are left out of it.
 __all__ = [
     'absolute_zero',
     'all_colours_dict',

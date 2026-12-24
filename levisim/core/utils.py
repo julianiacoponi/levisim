@@ -171,7 +171,11 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
 
 
 def calculate_contrast(data):
-    """Calculates the ratio of the maximum to the root-mean-square of given data"""
+    """
+    Calculates the ratio of the largest magnitude to the root-mean-square of given data,
+    max|x| / √〈|x|²〉
+    [·]
+    """
     data = np.asarray(data)
     # as floats, because the squares of 16-bit counts overflow
     magnitude = np.abs(data) if np.iscomplexobj(data) else np.abs(data.astype(float))
