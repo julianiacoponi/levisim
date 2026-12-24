@@ -660,6 +660,31 @@ def test_a_run_that_leaves_the_validity_range_of_casimir_warns(backend, store_st
     assert len(messages) == 1 and 'thermal wavelength' in messages[0]
 
 
+@needs_numba
+@pytest.mark.parametrize('store_state', [False, True])
+def test_a_run_whose_last_state_is_in_contact_is_returned_by_both_backends(store_state):
+    """
+    Two 50 nm spheres approach at 10 nm per step and overlap by 2 nm at the end: the last force was
+    evaluated half a step before, with 3 nm between them, so neither backend raises
+    """
+    from levisim.core.constants import ħ
+    from levisim.physics.interactions import Casimir
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (3e-6, 0, 0)], interactions=[Casimir()],
+        beads=[Bead(r=50 * nm, Φ=np.pi / 2), Bead(r=50 * nm, Φ=np.pi / 2)], static_cavity_shifts=False,
+    )
+    model = NonlinearCavityModel(mtrap)
+    x1, x2, p2 = 2, 2 + 6, 2 + 7
+    u0 = np.zeros((1, model.n))
+    u0[0, x2] = (398 * nm - 3e-6) / model.zpf[1, 0]
+    u0[0, p2] = -mtrap.traps[1].bead.m * 10 * 2 * model.zpf[1, 0] / ħ
+    run = dict(model='nonlinear', num_trajectories=1, num_samples=30, initial_state=u0, Δt=0.001 * μs, seed=1)
+    numpy, numba = (mtrap.simulate(backend=backend, store_state=store_state, **run) for backend in ('numpy', 'numba'))
+    np.testing.assert_allclose(numba.u_final, numpy.u_final, rtol=1e-9)
+    x = model.positions(model.u_eq + numpy.u_final)[0]
+    assert 3e-6 + x[1, 0] - x[0, 0] == pytest.approx(98 * nm, rel=5e-3, abs=0)
+
+
 # --------------------------------------------------------------------------------------------------
 # kicks of the traps
 # --------------------------------------------------------------------------------------------------

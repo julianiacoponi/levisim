@@ -86,7 +86,9 @@ def check_validity(sim, positions):
     for interaction, j, k in _power_law_pairs(sim):
         if type(interaction).check_separation is not PairInteraction.check_separation:
             r = np.linalg.norm(positions(j) - positions(k), axis=1)
-            for extreme in (r.min(), r.max()):
+            # contact is the matter of the kernel: the last state of a run, where no force is evaluated, may be in it
+            r = r[r > interaction.contact_distance(sim.particles[j], sim.particles[k])]
+            for extreme in (r.min(), r.max()) if len(r) else ():
                 interaction.check_separation(extreme, sim.particles[j], sim.particles[k])
 
 
