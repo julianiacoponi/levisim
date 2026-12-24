@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 import pytest
+import web_scene_harness
 from conftest import NODE, node_json
 
 from levisim.web.server import STATIC_DIR, compute_magnetic_spectra, dispatch_request
@@ -135,6 +136,83 @@ def test_pole_piece_trap_too_weak_to_levitate_is_described_at_the_pole_piece(gra
         for key in ('levitation_margin', 'y_eq_um', 'fx_Hz', 'fy_Hz', 'fz_Hz'):
             assert js[key] == pytest.approx(tel[key], rel=1e-6)
         assert js['is_levitated'] is False
+
+
+def _levitation_problems(settings: list) -> list:
+    """What the page says about the particle at each of the settings: null, or {state, cause, advice}"""
+    return node_json(f"""
+    import {{ computeMagneticSpectraJS as run, levitationProblem as why, DEFAULT_MAGNETIC_PARAMS as D }} from {json.dumps(str(MAGNETIC_JS))};
+    console.log(JSON.stringify(JSON.parse(process.argv[1]).map(p => why({{ ...D, ...p }}, run(p).telemetry))));
+    """, json.dumps(settings))
+
+
+def test_dropped_sphere_rests_on_the_pole_piece_in_the_quadrupole_model():
+    """At 90 T/m the weight of graphite is balanced only 9.8 mm below the centre: the sphere rests on the pole piece at -1 mm"""
+    params = {'material': 'graphite', 'b_grad_T_m': 90.0, 'gap_mm': 1.0, 'radius_um': 5.0, 'num_points': 64}
+    results = [compute_magnetic_spectra(params)] + ([_run_js_magnetic(params)] if NODE is not None else [])
+    for res in results:
+        tel = res['telemetry']
+        assert tel['is_levitated'] is False and tel['trap_depth_K'] == 0
+        assert tel['y_eq_um'] == pytest.approx(-1000.0, rel=1e-12, abs=0)
+        assert tel['B_eq_T'] == pytest.approx(2 * 90.0 * 1e-3, rel=1e-12, abs=0)
+        assert res['potential']['U_K'][0] == pytest.approx(0.0, abs=1e-3)     # energies are counted from there
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+def test_without_weight_there_is_no_margin_and_no_gravity_escape():
+    """The quadrupole still holds the sphere at its field zero; the pole-piece field is flat along z there"""
+    settings = [{'material': 'graphite', 'gravity_g': 0.0, 'num_points': 64}, {**SLEZAK_2018, 'gravity_g': 0.0}]
+    quadrupole, pole_pieces = _levitation_problems(settings)
+    for p in settings:
+        assert compute_magnetic_spectra(p)['telemetry']['levitation_margin'] is None
+        assert _run_js_magnetic(p)['telemetry']['levitation_margin'] is None
+    assert quadrupole is None
+    assert pole_pieces['state'] == 'OPEN ALONG z' and 'GRAVITY ESCAPE' not in pole_pieces['cause']
+    # the advice helps: a little gravity moves the sphere to where the field confines z
+    assert _levitation_problems([{**SLEZAK_2018, 'gravity_g': 0.05}]) == [None]
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+def test_sign_does_not_advise_a_lighter_particle():
+    """Force and weight both go as the volume: only the gradient and |χ|/ρ change the margin"""
+    weak = {**SLEZAK_2018, 'b_grad_T_m': 3000.0}
+    margins = [_run_js_magnetic({**weak, 'radius_um': r})['telemetry']['levitation_margin'] for r in (0.1, 0.77, 5.0)]
+    assert margins == pytest.approx([margins[0]] * 3, rel=1e-9, abs=0) and margins[0] < 1
+    graphite = {**weak, 'material': 'graphite', 'rho_kg_m3': None}
+    problem, stronger, other_material = _levitation_problems([weak, {**weak, 'b_grad_T_m': 4000.0}, graphite])
+    assert problem['state'] == 'DROPPED' and 'LIGHTEN' not in problem['advice']
+    assert 'GRADIENT' in problem['advice'] and '|χ|/ρ' in problem['advice']
+    assert stronger is None and other_material is None
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+@pytest.mark.parametrize('radius_um, gradient_T_m, touches', [(30.0, SLEZAK_2018['b_grad_T_m'], True), (10.0, 4000.0, True), (0.77, 4000.0, False)])
+def test_sphere_that_reaches_the_pole_piece_does_not_float(radius_um, gradient_T_m, touches):
+    params = {**SLEZAK_2018, 'radius_um': radius_um, 'b_grad_T_m': gradient_T_m}
+    tel = compute_magnetic_spectra(params)['telemetry']
+    assert tel['is_levitated'] is True                              # the forces balance ...
+    assert (tel['y_eq_um'] - radius_um < -75.0) is touches          # ... but the sphere has a size
+    problem = _levitation_problems([params])[0]
+    assert (problem is not None) is touches
+    if touches:
+        assert problem['state'] == 'TOUCHES THE POLE'
+
+
+@pytest.mark.skipif(not web_scene_harness.available(), reason='node and three are not installed')
+def test_magnetic_sign_names_the_reason():
+    states = web_scene_harness.run('magnetic_trap', """
+    const { computeMagneticSpectraJS, DEFAULT_MAGNETIC_PARAMS } = await import(new URL('./magnetic_physics.js', SCENE_URL));
+    const trap = { ...DEFAULT_MAGNETIC_PARAMS, ...""" + json.dumps(SLEZAK_2018) + """ };
+    out.signs = [{}, { gravity_g: 0 }, { b_grad_T_m: 3000 }, { radius_um: 30 }].map((change) => {
+      const params = { ...trap, ...change };
+      app.syncVisuals(params, computeMagneticSpectraJS(params).telemetry);
+      app._animate();
+      return app.warningSign.userData.state();
+    });
+    """)['signs']
+    assert [s['active'] for s in states] == [False, True, True, True]
+    assert [s['subtitle'].split(' ')[0] for s in states[1:]] == ['NO', 'GRAVITY', 'SPHERE']
+    assert states[0]['subtitle'].startswith('Levitated')
 
 
 def test_hsu_2016_preset_matches_the_published_trap():

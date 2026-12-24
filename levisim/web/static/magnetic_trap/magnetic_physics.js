@@ -386,6 +386,34 @@ function findMultipoleEscapeBarrier(field, uy, weight, dGap, gridN = 21) {
 }
 
 /**
+ * Why a sphere does not float free of the pole pieces, and what helps; null if it does. Force and weight both go as the
+ * volume, so that the margin depends on the field and on |χ|/ρ, not on the size.
+ */
+export function levitationProblem(p, telemetry) {
+  const t = telemetry;
+  if (t.is_levitated) {
+    return Math.abs(t.y_eq_um) + p.radius_um < 1e3 * p.gap_mm ? null : {
+      state: 'TOUCHES THE POLE',
+      cause: `SPHERE OF RADIUS ${p.radius_um.toFixed(1)} μm AT ${t.y_eq_um.toFixed(1)} μm TOUCHES THE POLE PIECE`,
+      advice: 'TAKE A SMALLER SPHERE OR A STRONGER GRADIENT',
+    };
+  }
+  if (t.levitation_margin !== null && t.levitation_margin < 1.0) {
+    return {
+      state: 'DROPPED',
+      cause: `GRAVITY ESCAPE · Margin ${t.levitation_margin.toFixed(2)}× < 1`,
+      advice: 'RAISE THE FIELD GRADIENT OR TAKE A MATERIAL WITH A LARGER |χ|/ρ',
+    };
+  }
+  const open = ['x', 'y', 'z'].filter(axis => !(t[`f${axis}_Hz`] > 0)).join(', ');
+  return {
+    state: `OPEN ALONG ${open}`,
+    cause: `NO STIFFNESS ALONG ${open} AT THE EQUILIBRIUM`,
+    advice: 'ADD GRAVITY: THE FIELD CONFINES THIS AXIS ONLY BELOW ITS ZERO',
+  };
+}
+
+/**
  * Computes the magneto-gravitational equilibrium, levitation margin, trap depth, the three
  * harmonic frequencies, damping rates, motional PSDs, and the vertical potential well U(y).
  */
@@ -421,12 +449,14 @@ export function computeMagneticSpectraJS(rawParams = {}) {
     kx = (V * absChiX / MU0) * bp * bp;
     ky = 4.0 * (V * absChiY / MU0) * bp * bp;
     kz = (V * absChiZ / MU0) * bp * bp;
-    yEq = -(m * gAcc) / ky; // negative = sagging downward below magnetic null
-    isLevitated = Math.abs(yEq) < dGap;
+    // the sphere hangs below the field zero, or rests on the lower pole piece if that is too far down
+    const sag = (m * gAcc) / ky;
+    isLevitated = sag < dGap;
+    yEq = isLevitated ? -sag : -dGap;
     // Matches magnetic_trap_report: scan ±dGap around y_eq when levitated, or [-dGap, 0] when dropped
     levMargin = gAcc > 0
       ? (isLevitated ? 1.0 + (ky * dGap) / (m * gAcc) : (ky * dGap) / (m * gAcc))
-      : 999.0;
+      : null;
     // Exact escape barrier from r_eq out to ±dGap (minimum of separable harmonic walls)
     trapDepthJ = isLevitated ? 0.5 * Math.min(kx, ky, kz) * dGap * dGap : 0.0;
     gradEq = 2.0 * bp;
@@ -485,7 +515,7 @@ export function computeMagneticSpectraJS(rawParams = {}) {
       const Fup = -field.grad[1].at(0, u, 0) / dGap;
       if (Fup > maxUp) maxUp = Fup;
     }
-    levMargin = weight > 0 ? maxUp / weight : 999.0;
+    levMargin = weight > 0 ? maxUp / weight : null;
     isLevitated = inGap && kx > 0 && ky > 0 && kz > 0;
 
     // 3D minimax escape barrier with index-1 saddle Newton refinement (matches find_escape_saddle)

@@ -902,13 +902,15 @@ def compute_magnetic_spectra(params: dict) -> dict:
         kx, ky, kz = float(K[0, 0]), float(K[1, 1]), float(K[2, 2])
         is_lev = bool(abs(y_eq) < d_gap and report['stable'])
         if is_lev:
-            lev_margin = float(report['levitation_margin']) if report['levitation_margin'] is not None else 999.0
+            lev_margin = report['levitation_margin']      # None without weight
             trap_depth_J = max(0.0, float(report['trap_depth']))
         else:
-            lev_margin = (ky * d_gap) / weight if weight > 0 else 999.0
+            # too heavy for the field between the pole pieces: the sphere rests on the lower one
+            y_eq = r_eq[1] = -d_gap
+            lev_margin = (ky * d_gap) / weight
             trap_depth_J = 0.0
         grad_eq = 2.0 * bp
-        B_eq = float(report['B_magnitude'])
+        B_eq = float(np.linalg.norm(source.B(r_eq)))
 
         def potential_of(y):
             ys = np.atleast_1d(y)
@@ -961,7 +963,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
             B_vec = report['B']
             B_eq = float(report['B_magnitude'])
             grad_eq = float(abs(B_vec @ report['gradB'][:, 1]) / B_eq) if B_eq > 0 else bp
-            lev_margin = float(report['levitation_margin']) if report['levitation_margin'] is not None else 999.0
+            lev_margin = report['levitation_margin']      # None without weight
             is_lev = bool(abs(y_eq) < d_gap and kx > 0 and ky > 0 and kz > 0)
             trap_depth_J = max(0.0, float(report['trap_depth'])) if is_lev else 0.0
         else:
@@ -975,7 +977,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
             grad_eq = float(abs(B_vec @ source.gradB(r_eq)[:, 1]) / B_eq) if B_eq > 0 else bp
             line = np.linspace(-d_gap, 0.0, 801)
             F_up = [float(mag_trap.force(at(y), 0.0, particle)[1]) for y in line]
-            lev_margin = float(max(0.0, np.nanmax(F_up)) / weight) if weight > 0 else 999.0
+            lev_margin = float(max(0.0, np.nanmax(F_up)) / weight)
             is_lev = False
             trap_depth_J = 0.0
 
@@ -1043,7 +1045,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
         'telemetry': {
             'field_model': field_model,
             'is_levitated': bool(is_lev),
-            'levitation_margin': float(lev_margin),
+            'levitation_margin': None if lev_margin is None else float(lev_margin),
             'y_eq_um': float(y_eq * 1e6),
             'trap_depth_K': float(trap_depth_K),
             'fx_Hz': float(fx_Hz),

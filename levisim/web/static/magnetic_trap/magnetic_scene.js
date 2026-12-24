@@ -31,6 +31,7 @@ import { SpectrumMonitor } from '../shared/monitor_screen.js';
 import { addJack, createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawMagneticSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
+import { levitationProblem } from './magnetic_physics.js';
 
 export const MAGNETIC_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
@@ -299,6 +300,7 @@ export class MagneticTrapScene {
   syncVisuals(params, telemetry) {
     this.currentParams = params;
     this.currentTelemetry = telemetry;
+    this.problem = levitationProblem(params, telemetry);
 
     // Scale pole gap visually
     const gapScale = 0.56 + 0.22 * params.gap_mm;
@@ -315,8 +317,8 @@ export class MagneticTrapScene {
         material: telemetry.material_name,
         grad: `${params.b_grad_T_m.toFixed(0)} T/m`,
         yeq: `${Math.abs(telemetry.y_eq_um).toFixed(1)} μm`,
-        margin: `${telemetry.levitation_margin.toFixed(2)}×`,
-        status: telemetry.is_levitated ? 'LEVITATED' : 'DROPPED (M < 1)',
+        margin: telemetry.levitation_margin === null ? 'no weight' : `${telemetry.levitation_margin.toFixed(2)}×`,
+        status: this.problem ? this.problem.state : 'LEVITATED',
       });
     }
   }
@@ -343,10 +345,9 @@ export class MagneticTrapScene {
       this.trapGlow.color.setHex(lev ? 0x10b981 : 0xef4444);
 
       if (this.warningSign) {
-        const msg = lev
-          ? `Levitated · Margin ${tel.levitation_margin.toFixed(2)}×`
-          : `GRAVITY ESCAPE · Margin ${tel.levitation_margin.toFixed(2)}× < 1`;
-        this.warningSign.userData.setWarning(!lev, msg, t, 'RAISE THE FIELD GRADIENT OR LIGHTEN THE PARTICLE');
+        const margin = tel.levitation_margin === null ? 'no weight' : `Margin ${tel.levitation_margin.toFixed(2)}×`;
+        const { cause, advice } = this.problem || { cause: `Levitated · ${margin}`, advice: '' };
+        this.warningSign.userData.setWarning(Boolean(this.problem), cause, t, advice);
       }
     }
 
