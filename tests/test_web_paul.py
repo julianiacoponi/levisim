@@ -7,6 +7,8 @@ import pytest
 from conftest import NODE, node_json
 from scipy.integrate import solve_ivp
 from scipy.linalg import solve_discrete_lyapunov
+from scipy.special import mathieu_a, mathieu_b
+from web_engine_parity import assert_engines_agree_in_every_control
 
 from levisim.core.constants import e, g, kB
 from levisim.web.server import STATIC_DIR, compute_paul_spectra, dispatch_request
@@ -425,3 +427,26 @@ def test_paul_static_susceptibility_and_asymmetric_sidebands_near_boundary():
     kx_sec = m_kg * (2.0 * np.pi * py_res['telemetry']['fx_kHz'] * 1e3) ** 2
     naive_um = (400 * 1.602176634e-19 * 100.0 / kx_sec) * 1e6
     assert py_res['telemetry']['x_eq_stray_um'] > 1.4 * naive_um
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+def test_js_paul_follows_the_core_in_every_control():
+    """One change at a time from a generic linear trap, and ring traps with a dc voltage of either sign"""
+    linear = dict(V_rf=190, f_rf_kHz=17, U_dc=7, r0_mm=1.2, z0_mm=2.3, kappa_geom=0.72, charge_e=350, radius_nm=90, density_kg_m3=1900,
+                  pressure_mbar=3e-2, temperature_K=280, E_stray_V_m=60, voltage_noise_nV_rtHz=55, num_points=40)
+    changes = [dict(V_rf=260), dict(f_rf_kHz=21), dict(U_dc=-3), dict(r0_mm=1.0), dict(z0_mm=1.8), dict(kappa_geom=0.9),
+               dict(charge_e=450), dict(radius_nm=75), dict(density_kg_m3=2200), dict(pressure_mbar=1e-1), dict(temperature_K=200),
+               dict(E_stray_V_m=-90), dict(voltage_noise_nV_rtHz=300, pressure_mbar=1e-5), dict(trap_type='ring'),
+               dict(trap_type='ring', U_dc=-5, r0_mm=1.0)]
+    assert_engines_agree_in_every_control(PAUL_JS, 'computePaulSpectraJS', compute_paul_spectra, linear, changes, rtol=1e-6,
+                                          only_in_the_browser=('boundaries.',))
+
+
+@pytest.mark.skipif(NODE is None, reason='node not installed')
+def test_js_paul_stability_chart_shows_the_mathieu_characteristic_values():
+    """The two curves of the chart are a₀(q) and b₁(q) of the Mathieu functions, which scipy knows as well"""
+    chart = _run_js_paul({'num_points': 32})['boundaries']
+    q = np.array(chart['q'])
+    assert q[0] == 0 and q[-1] > 1 and len(q) > 50
+    np.testing.assert_allclose(chart['a0'], mathieu_a(0, q), rtol=0, atol=3e-5)
+    np.testing.assert_allclose(chart['b1'], mathieu_b(1, q), rtol=0, atol=3e-5)
