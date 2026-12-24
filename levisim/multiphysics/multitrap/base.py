@@ -2419,10 +2419,11 @@ class MultiTrapBase:
             attributes = getattr(obj, '__dict__', {})
             return repr({name: value for name, value in attributes.items() if name[0] != '_' and name not in left_out})
 
+        # what an interaction gets from the last system that used it: its traps, their light and temperature
+        of_the_host = ('traps', 'tweezers', 'foci', 'tweezer_phase_sign_convention', 'T')
         state = {
             'gas': public(self.gas),
-            # (an interaction gets the traps, tweezers and foci from the system that uses it)
-            'interactions': [(type(_).__name__, public(_, 'traps', 'tweezers', 'foci')) for _ in self.interactions],
+            'interactions': [(type(_).__name__, public(_, *of_the_host)) for _ in self.interactions],
             'mechanical_coupling_matrix': self.mechanical_coupling_matrix.tobytes(),
         }
         for label, dim in self.dimensions.items():

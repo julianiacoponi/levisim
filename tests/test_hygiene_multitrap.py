@@ -17,7 +17,7 @@ from levisim.core.units import kHz, mbar, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.physics import Bead, Ellipsoid, Tweezer
 from levisim.physics.cavity import Cavity
-from levisim.physics.interactions import Coulomb, OpticalBinding
+from levisim.physics.interactions import Casimir, Coulomb, OpticalBinding
 from levisim.multiphysics.multitrap import MultiTrap, ΩModel
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.utils import shelf
@@ -231,17 +231,19 @@ def test_an_edit_after_the_matrices_are_built_is_reported(edit, changed, levisim
 
 
 def test_no_edit_is_reported_in_ordinary_use(levisim_warnings):
-    """A second system with the same particles and interactions, a copy, and new detection settings"""
-    beads, interactions = [Bead(charge=80), Bead(charge=80)], [OpticalBinding(), Coulomb()]
+    """A second, different system with the same particles and interactions, a copy, and new detection settings"""
+    beads, interactions = [Bead(charge=80), Bead(charge=80)], [OpticalBinding(), Coulomb(), Casimir()]
     first = charged_pair(beads, interactions=interactions)
-    second = charged_pair(beads, interactions=interactions, φn_dict={2: 1.0})
+    second = charged_pair(
+        beads, interactions=interactions, φn_dict={2: 1.0}, gas_kwargs=dict(T=4.0), tweezer_phase_sign_convention=-1,
+    )
     second.cavity.θhom, second.ω_range = 0.3, OMEGA_RANGE[:5]
     for mtrap in (first, second, deepcopy(first)):
         mtrap.homodyne_spectrum(LAM)
         mtrap.mechanical_coupling_matrix = 2 * mtrap.mechanical_coupling_matrix
         mtrap.setup_linear_amplifier_model_matrices()
         mtrap.homodyne_spectrum(LAM)
-    assert not levisim_warnings
+    assert not [message for message in levisim_warnings if 'was built before' in message]
 
 
 def test_rebuilding_the_matrices_drops_the_cached_results(make_mtrap):
