@@ -448,17 +448,18 @@ def export_more():
     α = dumbbell.polarisability_tensor(λ, radiation_reaction=True)
     α_perp, α_par = α[0, 0], α[2, 2]
     Δα, kλ = float(np.real(α_par - α_perp)), 2 * np.pi / λ
-    E0 = 1.0
+    E0, torques = 1.0, []
     for ε in (0.0, 0.3, 0.6):                       # the closed form against the bivector torque, for a real anisotropy
         for θ in (0.2, 0.9):
             E = E0 * np.array([np.cos(ε), 1j * np.sin(ε), 0])
-            assert np.isclose(libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2],
-                              libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
+            torque = libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2]
+            assert np.isclose(torque, libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
+            torques.append([ε, θ, round(float(torque / (0.5 * Δα * E0**2)), 9)])
     circular = E0 * np.array([1, 1j, 0]) / np.sqrt(2)
     circular_field = algebra.faraday(circular, np.zeros(3))
     spin = np.mean([libration.torque(libration.polarisability(α_perp, α_par, θ), circular_field, k=kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
     libration_data = {'f_lib_kHz': round(float(Ω_lib / kHz), 2), 'spin_over_restoring': float(spin / (0.25 * Δα * E0**2)),
-                      'anisotropy': float(Δα / np.real(α_perp)), 'wavelength_nm': 1565.0, 'power_mW': 1050.0, 'NA': NA}
+                      'anisotropy': float(Δα / np.real(α_perp)), 'wavelength_nm': 1565.0, 'power_mW': 1050.0, 'NA': NA, 'check': torques}
     print(f'  libration: Ω_lib/2π = {libration_data["f_lib_kHz"]} kHz (van der Laan measured 757 kHz); spin torque / restoring torque = {libration_data["spin_over_restoring"]:.3e}')
 
     # --- the four traps side by side: levisim's own frequencies ----------------------------------------

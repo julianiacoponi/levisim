@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from conftest import NODE, node_json
-from scipy.constants import g, hbar, k as kB
+from scipy.constants import epsilon_0 as ε0, g, hbar, k as kB
 from scipy.integrate import quad, solve_ivp, trapezoid
 from scipy.linalg import expm
 
@@ -48,14 +48,17 @@ from levisim.multiphysics.utils.shelf import (
     PHASE_EQUAL_toy_params,
 )
 from levisim.physics import Bead, Dumbbell, Gas, Kick, Trap, Tweezer
+from levisim.physics.coherent_scattering import cavity_axis
 from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields.electric import PaulTrap, mathieu_characteristic_exponent
 from levisim.physics.fields.magnetic import MagneticTrap
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
 from levisim.physics.focussing_optics import FocussingOptics
 from levisim.physics.interactions import Coulomb
+from levisim.physics.interactions.optical_binding import dipole_field
 from levisim.physics.materials import BISMUTH, DIAMOND, FUSED_SILICA, PYROLYTIC_GRAPHITE
 from levisim.physics.particle import Sphere, body_axis_to_quaternion
+from levisim.physics.rotation import optical_torque
 from levisim.web.server import STATIC_DIR
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -174,6 +177,7 @@ def test_ga_scene_self_check_passes(name):
     """Each scene compares its own formulas with the values exported from levisim.ga when the page loads"""
     check, _ = ga_scene(name)
     assert check == 'ok', f'docs/ga/js/{name}.js: {check}'
+    assert "dataset.check = 'ok'" not in (GA_DIR / 'js' / f'{name}.js').read_text(encoding='utf-8'), 'a constant is not a check'
 
 
 @requires_ga_docs
@@ -318,6 +322,114 @@ def test_ga_magnetic_scene_levitates_the_materials_of_the_library():
             if key == 'graphite' and b == 380.0:
                 page = (GA_DIR / 'index.html').read_text(encoding='utf-8')
                 assert f'graphite at 380 T/m ({f[0]:.3g} and {f[1]:.3g} Hz)' in page and f'it oscillates at {f[2]:.3g} Hz' in page
+
+
+@requires_ga_docs
+def test_ga_libration_scene_torque_is_that_of_the_core():
+    """Towards the major axis of the ellipse of the light, and with its spin: E = (cos ε cos ωt, sin ε sin ωt) turns towards +θ, and so does the particle"""
+    θ, ε = (angle.ravel() for angle in np.meshgrid(np.linspace(-1.4, 1.4, 7), np.radians([0, 12, -20, 40])))
+    _, (torque, slope, spin) = ga_scene(
+        'libration', js_rows('torque(a[0], a[1]) / (OMEGA * OMEGA)', θ, ε), js_rows('(potential(a[0] + 1e-5, a[1]) - potential(a[0] - 1e-5, a[1])) / 2e-5', θ, ε), 'SPIN',
+    )
+    rods, light = np.transpose([np.cos(θ), np.sin(θ), 0 * θ]), np.transpose([np.cos(ε), 1j * np.sin(ε), 0 * ε])
+    restoring = [optical_torque(np.outer(n, n), E)[2] / 0.5 for n, E in zip(rods, light)]          # in units of ½ Δα E²
+    np.testing.assert_allclose(torque, restoring + spin * np.sin(2 * ε), atol=1e-12)
+    np.testing.assert_allclose(slope, -np.array(torque), atol=1e-8)
+    assert spin > 0
+
+
+@requires_ga_docs
+def test_ga_binding_scene_forces_for_any_phase_angle_and_power():
+    """F = ½ Re(p*·∂E) on each dipole in the core's field of the other, with φ₁ - φ₂ = Δφ and p₂ = ρ p₁, both at an angle χ to the line that joins them"""
+    k, h, rows = 2 * np.pi, 1e-5, np.array([[d, Δφ, χ, ρ] for d in (0.6, 2.96) for Δφ in (0.0, 0.9, -2.0) for χ in (np.pi / 2, 1.0, 0.0) for ρ in (1.0, 0.5)])
+    _, (forces,) = ga_scene('binding', js_rows('forces(a[0], a[1], a[2], a[3])', *rows.T))
+
+    def coupling(d, χ):                                                                  # lengths in wavelengths, 4πε0 divided out
+        p = np.array([np.cos(χ), np.sin(χ), 0.0])
+        return 4 * np.pi * ε0 * p @ dipole_field(np.array([d, 0.0, 0.0]), np.zeros(3), p, k)
+    slope = np.array([(coupling(d + h, χ) - coupling(d - h, χ)) / (2 * h) for d, _, χ, _ in rows])
+    Δφ, ρ = rows[:, 1], rows[:, 3]
+    expected = np.transpose([-ρ * np.real(np.exp(-1j * Δφ) * slope), ρ * np.real(np.exp(1j * Δφ) * slope)])      # in units of ½ |p₁|²
+    np.testing.assert_allclose(forces, expected, atol=1e-5 * np.max(np.abs(expected)))
+
+
+@requires_ga_docs
+def test_ga_noise_scene_spectra_with_the_sign_of_the_quadrature_part():
+    f = np.array([120.0, 134.0, 137.0, 145.0, 155.0, 158.0, 170.0])
+    _, (spectra,) = ga_scene('noise', js_rows('spectral(a[0], D.psi_deg * Math.PI / 180, D.beta)', f))
+    theory, ω = Trap().theory, f * kHz
+    expected = np.transpose([theory.Sxx(ω), theory.Syy(ω), theory.Cxy(ω), -theory.Qxy(ω)])                       # Q_xy = -Im S_xy
+    np.testing.assert_allclose(np.array(spectra) * expected[0, 0] / spectra[0][0], expected, rtol=2e-3)
+
+
+@requires_ga_docs
+def test_ga_array_scene_homodyne_spectra_of_the_whole_comb():
+    """The spectra that the page solves for eight particles against those exported from MultiTrap; the page's own check compares S_aa and the modes"""
+    _, (worst,) = ga_scene('array', """(function () {
+      var stored = D.models.equal['8'], mine = solve(stored, [0, 1, 2, 3, 4, 5, 6, 7]).data;
+      return ['hom0', 'hom45', 'hom90'].map(function (angle) {
+        var packed = stored['log10_' + angle], levisim = packed.b8 === undefined ? GA.decode(packed) : GA.decode8(packed), worst = 0;
+        for (var k = 0; k < HOM[2]; k++) worst = Math.max(worst, Math.abs(Math.log(mine[angle][k]) / Math.LN10 - levisim[k]));
+        return worst;
+      });
+    })()""")
+    assert max(worst) < 1.2e-3                                                           # decades: the stored values are rounded
+
+
+@requires_ga_docs
+def test_ga_dark_scene_pushes_the_sphere_out_of_the_light():
+    _, ((before, after, x),) = ga_scene('dark', """(function () {
+      rng.normal = function () { return 0; }; bead.x = 0.35; bead.z = 0.6;
+      var before = intensity(Math.abs(bead.x), bead.z);
+      for (var n = 0; n < 40; n++) step();
+      return [before, intensity(Math.abs(bead.x), bead.z), Math.abs(bead.x)];
+    })()""")
+    assert after < 0.9 * before and x < 0.35
+
+
+@requires_ga_docs
+def test_ga_focus_scene_frequencies_go_as_the_root_of_the_power():
+    _, (weak, strong) = ga_scene('focus', 'trap(0.77, -1)', 'trap(0.77, -1 + Math.log(4) / Math.LN10)')
+    np.testing.assert_allclose(np.divide(strong['f'], weak['f']), 2.0, rtol=1e-12)
+    np.testing.assert_allclose(np.divide(strong['sigma'], weak['sigma']), 0.5, rtol=1e-12)
+
+
+@requires_ga_docs
+def test_ga_four_traps_scene_draws_the_dark_focus_of_the_core():
+    x = np.linspace(0, 1.6, 9)
+    _, (profile, peak) = ga_scene('traps', js_rows('darkProfile(a[0])', x), 'darkPeak')
+    beam, _ = DarkFocusTweezer.almeida2023_preset()
+    brightest = beam.normalized_intensity(np.linspace(0, 3e-6, 3001), 0.0).max()
+    np.testing.assert_allclose(np.array(profile) / peak, beam.normalized_intensity(x * μm, 0.0) / brightest, atol=1e-3)
+    assert profile[0] == 0
+
+
+@requires_ga_docs
+def test_ga_scatter_scene_standing_wave_and_outward_flow():
+    _, (wave, outwards) = ga_scene('scatter', """(function () {
+      state.theta = 60; state.phi = 0.4; standing();
+      return [100, 5000, 7777, 12345].map(function (q) { return [X[q], Y[q], cosU[q], sinU[q]]; });
+    })()""", """(function () {                      // the bead at the node: no light in the cavity, the energy of the dipole flows outwards
+      state.phi = Math.PI / 2; standing();
+      var out = 0, all = 0;
+      for (var q = 0; q < N; q++) if (Math.hypot(X[q], Y[q]) > 1 && Math.abs(X[q]) > 0.3) { all++; if (energy.Sx[q] * X[q] + energy.Sy[q] * Y[q] > 0) out++; }
+      return out / all;
+    })()""")
+    x, y, cos_u, sin_u = np.transpose(wave)
+    u = 2 * np.pi * np.stack([x, y], axis=-1) @ cavity_axis(np.radians(60))[:2] + 0.4
+    np.testing.assert_allclose([cos_u, sin_u], [np.cos(u), np.sin(u)], atol=1e-5)
+    assert outwards > 0.98
+
+
+@requires_ga_docs
+def test_ga_paul_scene_gas_damps_the_motion():
+    _, ((early, late, damping),) = ga_scene('paul', """(function () {
+      rng.normal = function () { return 0; }; state.q = 0.3; state.a = 0; gas.shown = 5; tau = 0; p.x = 0.2; p.y = p.vx = p.vy = 0;
+      var early = 0, late = 0;
+      for (var n = 0; n < 300; n++) { advance(0.2, true); if (n < 100) early = Math.max(early, Math.abs(p.x)); if (n >= 200) late = Math.max(late, Math.abs(p.x)); }
+      return [early, late, GAS];
+    })()""")
+    assert late / early == pytest.approx(np.exp(-damping * 40 / 2), rel=0.1, abs=0)     # x″ + γx′ + ... = 0 loses e^(-γτ/2)
 
 
 @requires_ga_docs

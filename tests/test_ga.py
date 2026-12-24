@@ -116,10 +116,13 @@ def test_the_focus_is_not_null_off_axis_and_electric_intensity_is_elongated_alon
     assert E2(4e-7, 0.0) > E2(0.0, 4e-7)
 
 
-def test_gouy_phase_falls_through_the_focus():
-    z = np.linspace(-3e-6, 3e-6, 121)
-    gouy = tweezer_focus.gouy_phase(FocussingOptics(), z)
-    assert np.isclose(gouy[60], 0) and gouy[0] > 1.0 and gouy[-1] < -1.0 and np.all(np.diff(gouy[30:91]) < 0)
+def test_gouy_phase_is_that_of_the_core_field_and_falls_through_the_focus():
+    optics, z = FocussingOptics(), np.linspace(-3e-6, 3e-6, 121)
+    field = np.ravel([optics._E0_focus('x', 0.0, 0.0, height) for height in z])
+    phase = np.unwrap(np.angle(field * np.exp(-1j * optics.k * z)))              # what the field has beyond a plane wave
+    gouy = tweezer_focus.gouy_phase(optics, z)
+    np.testing.assert_allclose(gouy, phase - phase[60], atol=1e-9)
+    assert gouy[0] > 1.2 and gouy[-1] < -1.2 and np.all(np.diff(gouy[30:91]) < 0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -149,6 +152,29 @@ def test_standing_wave_alternates_between_electric_and_magnetic():
     points = np.array([[0, 0, 0], [0, 0.25, 0], [0, 0.125, 0]])    # antinode, node, halfway (in wavelengths)
     scalar, pseudoscalar = algebra.mean_invariants(coherent_scattering.standing_wave(1.0, k, [0, 1, 0], [1, 0, 0], points))
     assert np.allclose(scalar, [0.5, -0.5, 0.0]) and np.allclose(pseudoscalar, 0)
+
+
+def test_standing_wave_has_the_magnetic_field_of_faradays_law():
+    """E = ê cos u with u = k d·r + φ, so Z H = ∇ × E / ik = i (d × ê) sin u"""
+    k, d, e = 2 * np.pi / 1064e-9, np.array([np.sin(0.8), 0.0, np.cos(0.8)]), np.array([-np.cos(0.8), 0.0, np.sin(0.8)])
+    r = np.random.default_rng(3).normal(size=(7, 3)) * 4e-7
+    u = (k * r @ d + 0.4)[:, None]
+    F = coherent_scattering.standing_wave(1.0, k, d, e, r, phase=0.4)
+    np.testing.assert_allclose(algebra.electric(F), np.cos(u) * e, atol=1e-12)
+    np.testing.assert_allclose(algebra.magnetic(F), 1j * np.sin(u) * np.cross(d, e), atol=1e-12)
+
+
+@pytest.mark.parametrize('ê', [(0, 1, 0), (1, 0, 0), (0.6, 0.8, 0), (0.6, 0.8j, 0)])
+def test_scattering_amplitude_projects_the_drive_on_the_polarisation_of_the_cavity(ê):
+    """f e^{iψ} (ê·e_c) cos u: the drive's envelope and phase, an elliptic polarisation as it is and not conjugated"""
+    from levisim.physics import Tweezer
+    from levisim.physics.coherent_scattering import cavity_polarisation, scattering_geometry
+    ê = np.array(ê, dtype=complex)
+    trap = Trap(tweezer=Tweezer(θ=1.1, polarisation=ê))
+    r = np.random.default_rng(2).normal(size=(6, 3)) * 3e-7
+    g = scattering_geometry(r, trap)
+    expected = g['f'] * np.exp(1j * g['ψ']) * np.cos(g['u']) * (cavity_polarisation(1.1) @ ê)
+    np.testing.assert_allclose(coherent_scattering.scattering_amplitude(r, trap), expected, rtol=1e-11)
 
 
 @pytest.mark.parametrize('Φ', [0.0, 0.3 * np.pi, 0.5 * np.pi])
@@ -219,6 +245,17 @@ def test_mirroring_the_force_keeps_the_psds_and_flips_tilt_and_circulation():
     assert np.allclose(directional_noise.cross_spectrum(plus), -directional_noise.cross_spectrum(minus), atol=0)
     assert np.allclose(directional_noise.circulation(plus), -directional_noise.circulation(minus), atol=0)
     assert np.allclose(directional_noise.motion_ellipse(plus)[2], -directional_noise.motion_ellipse(minus)[2])
+
+
+def test_motion_ellipse_has_the_extreme_variances_of_the_spectra():
+    trap = Trap(ψ=np.pi / 6)
+    theory, ω = trap.theory, np.array([130, 136, 140, 150, 157]) * kHz
+    S = np.moveaxis([[theory.Sxx(ω), theory.Cxy(ω)], [theory.Cxy(ω), theory.Syy(ω)]], -1, 0)
+    major, minor, tilt = directional_noise.motion_ellipse(directional_noise.spectral_map(trap, ω))
+    along, across = np.stack([np.cos(tilt), np.sin(tilt)], axis=-1), np.stack([-np.sin(tilt), np.cos(tilt)], axis=-1)
+    np.testing.assert_allclose(np.einsum('ni,nij,nj->n', along, S, along), major**2, rtol=1e-9)
+    np.testing.assert_allclose(np.einsum('ni,nij,nj->n', across, S, across), minor**2, rtol=1e-6)
+    assert np.all(major > minor) and np.all(abs(np.einsum('ni,nij,nj->n', along, S, across)) < 1e-9 * major**2)
 
 
 def test_covariance_gives_the_effective_temperatures_and_an_almost_round_cloud():
@@ -370,12 +407,17 @@ def test_static_instability_agrees_with_levisim(N):
 # --------------------------------------------------------------------------------------------------
 # dark focus
 # --------------------------------------------------------------------------------------------------
-def test_dark_focus_envelope_gives_levisims_intensity_and_a_null_paraxial_field():
+@pytest.mark.parametrize('θ', [np.pi, 2.5, -0.7])
+def test_dark_focus_envelope_gives_levisims_intensity_and_a_null_paraxial_field(θ):
     from levisim.physics.dark_focus import DarkFocusTweezer
     dft, _ = DarkFocusTweezer.almeida2023_preset()
+    dft.θ = θ
     ρ, z = np.linspace(0, 2e-6, 9)[:, None], np.linspace(-6e-6, 6e-6, 13)[None, :]
     assert np.allclose(abs(dark_focus.envelope(dft, ρ, z))**2, dft.normalized_intensity(ρ, z), atol=1e-14)
-    assert abs(dark_focus.envelope(dft, 0.0, 0.0)) < 1e-12                       # dark at the focus for θ = π, equal weights
+    assert (abs(dark_focus.envelope(dft, 0.0, 0.0)) < 1e-12) == (θ == np.pi)    # dark at the focus for θ = π, equal weights
+    far = np.linspace(10, 14, 4001) * dft.zR                                     # both Gouy phases have settled: a plane wave in the liquid
+    slope = np.polyfit(far, np.unwrap(np.angle(dark_focus.envelope(dft, 0.0, far))), 1)[0]
+    assert slope == pytest.approx(2 * np.pi * dft.n_medium / dft.λ, rel=5e-3, abs=0)
     F = dark_focus.field(dft, 3e-7, 1e-7, 1e-6)
     u, S = algebra.mean_energy_flow(F)
     assert np.allclose(algebra.mean_invariants(F), 0, atol=1e-15) and np.allclose(S, [0, 0, u])
@@ -390,10 +432,11 @@ def test_paul_rf_field_is_the_reflected_position():
     from levisim.physics.materials import FUSED_SILICA
     from levisim.physics.particle import Sphere
     particle = Sphere(r=100 * nm, material=FUSED_SILICA, charge=150)
-    paul = PaulTrap.linear(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm)
     r, t = np.array([[1e-5, 2e-5], [-3e-5, 1e-5]]), 1.3e-5
-    reference = np.array([paul.force(np.array([*point, 0.0]), t, particle)[:2] / particle.q for point in r])
-    assert np.allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-12, atol=0)
+    for moved in (dict(φ_rf=0.7, centre=(1.2e-5, -2e-5, 0)), {}):
+        paul = PaulTrap.linear(V_rf=900, Ω_rf=20 * kHz, r0=1 * mm, **moved)
+        reference = np.array([paul.force(np.array([*point, 0.0]), t, particle)[:2] / particle.q for point in r])
+        np.testing.assert_allclose(paul_trap.rf_field(paul, r, t), reference, rtol=1e-11)
     assert np.allclose(paul_trap.components(paul_trap.reflected(paul_trap.position([3.0, 4.0]))), [3.0, -4.0])
     # the field is minus the slope of the saddle: its reading along a step is minus the change of potential
     curvature, step = paul.κ_geom * paul.V_rf / paul.r0**2, paul_trap.position([2e-9, -1e-9])
@@ -637,6 +680,15 @@ def test_array_modes_blue_detuning_degenerate_and_dispersive():
     assert np.isclose(array_modes.from_multitrap(mtrap_disp)[3], mtrap_disp.cavity.Δ_eff, rtol=1e-12)
 
 
+def test_libration_torque_has_all_three_components():
+    from levisim.physics.rotation import optical_torque
+    rng = np.random.default_rng(5)
+    E = rng.normal(size=3) + 1j * rng.normal(size=3)
+    expected = optical_torque(libration.polarisability_map(1.8e-32, 2.0e-32, 0.4), E)
+    np.testing.assert_allclose(libration.torque(libration.polarisability(1.8e-32, 2.0e-32, 0.4), algebra.faraday(E, np.zeros(3))), expected, rtol=1e-10)
+    assert np.min(abs(expected)) > 0.01 * np.max(abs(expected))
+
+
 def test_libration_torque_with_recoil():
     """BUG-10 regression: libration.torque(..., k) matches rotation.optical_torque with recoil."""
     from levisim.core.units import nm
@@ -849,6 +901,20 @@ def test_entanglement_in_closed_form_at_any_squeezing_and_heating(η, ωt, r, n,
     assert gravity_entanglement.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released) == pytest.approx(expected, rel=1e-11, abs=0)
 
 
+@pytest.mark.parametrize('Ω2', [1.0, -0.4, 0.0])
+def test_covariance_that_a_mode_gains_from_a_white_force(Ω2):
+    """W = ∫ S(t') diag(0, 1) S(t')ᵀ dt' from one matrix exponential (Van Loan), below and above abs(Ω²t²) = 3e-3, where the series ends"""
+    from scipy.linalg import expm
+    A, Q = np.array([[0.0, 1.0], [-Ω2, 0.0]]), np.diag([0.0, 1.0])
+    times = np.array([0.05, 0.08, 1.7])
+    N, W, det_W = gravity_entanglement._mode_step(Ω2, times)
+    for t, n, w, d in zip(times, N, W, det_W):
+        F = expm(np.block([[-A, Q], [np.zeros((2, 2)), A.T]]) * t)
+        np.testing.assert_allclose(n, F[2:, 2:].T - np.eye(2), rtol=1e-11, atol=1e-15)
+        np.testing.assert_allclose(w, F[2:, 2:].T @ F[:2, 2:], rtol=1e-10)
+        assert d == pytest.approx(np.linalg.det(F[2:, 2:].T @ F[:2, 2:]), rel=1e-9, abs=0)
+
+
 def test_released_masses_are_followed_until_they_have_fallen_onto_each_other():
     """Two points released at rest a distance L apart meet when √(4Gm/L³) t = √(2η) ωt = π/2 (free fall, here integrated)"""
     from scipy.integrate import solve_ivp
@@ -1048,12 +1114,3 @@ def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
     z_full = np.linspace(-4e-6, 4e-6, 81)
     z_pos = z_full[z_full >= 1e-6]
     assert np.allclose(tweezer_focus.gouy_phase(optics, z_pos), tweezer_focus.gouy_phase(optics, z_full)[z_full >= 1e-6], atol=1e-6)
-
-
-def test_coherent_scattering_tweezer_field_general_polarisation():
-    """A-32 (GA-7) regression: tweezer_field uses drive_tweezer.polarisation instead of hardcoded y."""
-    from levisim.physics import Tweezer
-
-    pol = np.array([1.0, 1.0, 0.0]) / np.sqrt(2.0)
-    trap = Trap(tweezer=Tweezer(θ=np.pi / 4, polarisation=pol))
-    assert abs(coherent_scattering.scattering_amplitude(np.zeros(3), trap)) < 1e-12
