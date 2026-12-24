@@ -845,7 +845,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
         'diamond': (
             'Diamond',
             float(DIAMOND.ρ),
-            -2.2e-5,
+            float(DIAMOND.χ_m),
             0.0,
         ),
         'silica': (

@@ -5,6 +5,7 @@ Skipped when miepython is not installed.
 """
 import numpy as np
 import pytest
+from scipy.special import spherical_jn, spherical_yn
 
 pytestmark = pytest.mark.mie
 miepython = pytest.importorskip('miepython')
@@ -22,6 +23,7 @@ from levisim.physics.mie import (
     mie_dipole_polarisability,
 )
 from levisim.physics.particle import Sphere
+from levisim.physics.tabulated import TabulatedParticle
 
 λ = 1064*nm
 
@@ -47,6 +49,36 @@ def test_small_sphere_limit_is_the_dipole_with_radiation_reaction():
     α_mie = mie_dipole_polarisability(s.r, s.εr, λ)
     assert α_mie.real == pytest.approx(α_eff.real, rel=1e-5, abs=0)
     assert α_mie.imag == pytest.approx(α_eff.imag, rel=1e-4, abs=0)
+
+
+@pytest.mark.parametrize('conjugate', [False, True], ids=['as installed', 'other time convention'])
+@pytest.mark.parametrize('r, material', [(60.1*nm, M.LEVISIM_DEFAULT_SILICA), (100*nm, M.SILICON), (40*nm, M.GOLD)],
+                         ids=['silica', 'silicon', 'gold'])
+def test_dipole_polarisability_in_either_time_convention_of_miepython(monkeypatch, r, material, conjugate):
+    """
+    α_Mie = 6πi ε0 a_1/k³ with a_1 from Bohren and Huffman, Eq. (4.53), evaluated here with scipy, whether
+    miepython returns its coefficients for e^{-iωt} (before 3.4) or e^{+iωt} (3.4)
+    """
+    if conjugate:
+        original = miepython.coefficients
+        monkeypatch.setattr(miepython, 'coefficients', lambda *args, **kwargs: np.conj(original(*args, **kwargs)))
+    k = 2 * π / λ
+    m, x = np.sqrt(complex(material.εr(λ))), k * r
+
+    def ψ(z):
+        return z * spherical_jn(1, z), spherical_jn(1, z) + z * spherical_jn(1, z, derivative=True)
+
+    def ξ(z):
+        h, dh = (spherical_jn(1, z, d) + 1j * spherical_yn(1, z, d) for d in (False, True))
+        return z * h, h + z * dh
+
+    (ψm, dψm), (ψx, dψx), (ξx, dξx) = ψ(m * x), ψ(x), ξ(x)
+    a_1 = (m * ψm * dψx - ψx * dψm) / (m * ψm * dξx - ξx * dψm)
+    α = 6j * π * ε0 * a_1 / k**3
+    assert α.real > 0 and α.imag > 0
+    actual = mie_dipole_polarisability(r, material.εr(λ), λ)
+    assert actual.real == pytest.approx(α.real, rel=1e-9, abs=0)
+    assert actual.imag == pytest.approx(α.imag, rel=1e-9, abs=0)
 
 
 def test_default_bead_agrees_with_the_dipole_model():
@@ -98,6 +130,37 @@ def test_absorbing_sphere_conventions():
         assert σ_dip['σ_ext'] == pytest.approx(σ_mie['σ_ext'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
         assert σ_dip['σ_abs'] == pytest.approx(σ_mie['σ_abs'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
         assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2 * (k * r)**2, abs=0)
+
+
+@pytest.mark.parametrize('material, r, size, Re_α, σ_sca, σ_abs', [
+    (M.SILICON, 60*nm, (0.35, 1.26), -0.054, -0.11, -0.36),
+    (M.SILICON, 100*nm, (0.59, 2.10), -0.14, -0.31, -0.76),
+    (M.GOLD, 20*nm, (0.12, 0.84), -0.009, -0.018, -0.26),
+    (M.GOLD, 40*nm, (0.24, 1.68), -0.034, -0.072, -0.50),
+], ids=lambda value: getattr(value, 'name', None))
+def test_dipole_model_of_silicon_and_gold_fails_in_the_absorption_first(material, r, size, Re_α, σ_sca, σ_abs):
+    """The table of docs/concepts/particles_and_materials.md: k r is small, |n| k r is not"""
+    c = compare_with_dipole(Sphere(r=r, material=material))
+    assert (round(c.x, 2), round(abs(material.n(1064*nm)) * c.x, 2)) == size
+    assert c.polarisability_ratio - 1 == pytest.approx(Re_α, abs=6e-3)
+    assert c.scattering_ratio - 1 == pytest.approx(σ_sca, abs=6e-3)
+    assert c.dipole['σ_abs'] / c.mie['σ_abs'] - 1 == pytest.approx(σ_abs, abs=6e-3)
+
+
+@pytest.mark.parametrize('material', [M.LEVISIM_DEFAULT_SILICA, M.SILICON], ids=lambda m: m.name)
+def test_polarisability_of_an_exact_solver_enters_a_tabulated_particle_without_its_radiation_reaction(material):
+    """α = α_eff (𝟙 + i k³α_eff/6πε0)⁻¹ makes levisim respond with the α_eff of the solver, here Mie theory"""
+    r, k = 100*nm, 2*π / (1064*nm)
+    α_eff = mie_dipole_polarisability(r, material.εr(1064*nm), 1064*nm) * np.eye(3)
+    α = α_eff @ np.linalg.inv(np.eye(3) + 1j * k**3 / (6*π*ε0) * α_eff)
+    particle = TabulatedParticle(mass=1e-17, inertia=[1e-31] * 3, polarisability=α)
+    np.testing.assert_allclose(particle.polarisability_tensor(radiation_reaction=True), α_eff, rtol=1e-13, atol=0)
+
+
+def test_gain_is_refused():
+    for calculate in (mie_cross_sections, mie_dipole_polarisability):
+        with pytest.raises(ValueError, match='amplifies light'):
+            calculate(40*nm, (0.17154 - 7.1058j)**2, 1064*nm)
 
 
 def test_anisotropic_material_is_refused():

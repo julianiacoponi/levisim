@@ -196,15 +196,34 @@ PERMITTIVITY_MODELS = {
 _KINDS = ('none', 'constant', 'tensor', 'model', 'tabulated', 'nk table')
 
 
+def _refuse_gain(value):
+    """Raises ValueError if a complex permittivity amplifies light, i.e. (ε - ε†)/2i has a negative eigenvalue"""
+    tensor = _as_tensor(value)
+    loss = np.linalg.eigvalsh((tensor - tensor.conj().T) / 2j)[0]
+    if loss < -1e-12 * np.max(np.abs(tensor)):
+        raise ValueError(
+            f'a permittivity with a negative imaginary part ({loss:.6g}) amplifies light in the time convention '
+            "e^{-iωt} of levisim, where an absorbing material has ε' + iε'' with ε'' > 0 (n + iκ with κ > 0). For a "
+            'value from a source that uses e^{+iωt} (n - iκ), give the complex conjugate'
+        )
+
+
 def _as_permittivity_value(value):
-    """A scalar (float, or complex if it has an imaginary part) or a 3×3 complex/real ndarray"""
+    """
+    A scalar (float, or complex if it has an imaginary part) or a 3×3 complex/real ndarray; a gain
+    medium is refused
+    """
     if isinstance(value, Number) and not isinstance(value, bool):
         if isinstance(value, complex) or np.iscomplexobj(value):
+            _refuse_gain(value)
             return complex(value)
         return float(value)
     array = np.asarray(value)
     if array.shape == (3, 3):
-        return array.astype(complex if np.iscomplexobj(array) else float)
+        if np.iscomplexobj(array):
+            _refuse_gain(array)
+            return array.astype(complex)
+        return array.astype(float)
     if array.ndim == 0:
         return _as_permittivity_value(array.item())
     raise ValueError(f'a permittivity must be a scalar or a 3×3 body-frame tensor, got shape {array.shape}')
@@ -236,7 +255,8 @@ class Material:
     - permittivity: relative permittivity εr [·], one of
         - None: no optical data (εr raises)
         - a real number, e.g. 1.98
-        - a complex number ε' + iε'' with ε'' > 0 for an absorbing material (e^{-iωt} convention)
+        - a complex number ε' + iε'' with ε'' > 0 for an absorbing material (e^{-iωt} convention;
+          ε'' < 0, e.g. from a source that uses n - iκ, raises)
         - a 3×3 body-frame tensor (real or complex), e.g. diag(no², no², ne²) for a uniaxial crystal
           with its optic axis along the body z axis
         - a callable ε(λ) of the vacuum wavelength λ [m], returning any of the above

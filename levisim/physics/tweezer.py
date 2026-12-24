@@ -13,7 +13,8 @@ References:
 - P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
   S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & forces).
 - V. Jain et al., *Phys. Rev. Lett.* **116**, 243601 (2016);
-  J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating).
+  J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating);
+  F. Tebbenjohanns, M. Frimmer & L. Novotny, *Phys. Rev. A* **100**, 043821 (2019) (its Gouy factor).
 """
 
 import warnings
@@ -28,6 +29,7 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 
 
@@ -107,6 +109,16 @@ class Tweezer(ForceElement):
         # Tweezer beam focus waist in y-axis
         # [m]
         self.wy0 = float(kwargs.get('wy0', 1.0679*μm))
+
+        # the axial trap frequency of an elongated focus is too low by this factor (see `zR`)
+        factor = np.sqrt(2) * self.wx0 * self.wy0 / np.hypot(self.wx0**2, self.wy0**2)
+        if factor < 0.95:
+            warnings.warn(
+                f'Tweezer: one Rayleigh range π wx0 wy0/λ stands for both axes, which makes the axial trap frequency Ωz '
+                f'{100 * (1 - factor):.0f} % lower than that of a paraxial beam with these waists ({self.wx0 / μm:.3g} and '
+                f'{self.wy0 / μm:.3g} μm); Ωx and Ωy are not affected (see Tweezer.zR). Where the z motion matters, give '
+                'Ωz by Trap(override_Ω_dict=...)', LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
         ############################################################################################
         # MULTI-TRAP PROPERTIES
@@ -277,8 +289,13 @@ class Tweezer(ForceElement):
     @property
     def zR(self):
         """
-        Rayleigh range for the tweezer beam in its propagation axis (z-axis)
+        Rayleigh range for the tweezer beam in its propagation axis (z-axis), π w0²/λ
         (distance where beam waist becomes √2 its waist at the origin)
+
+        An approximation for wx0 ≠ wy0: both axes share this range, while a paraxial beam has one of its
+        own for each, π wx0²/λ and π wy0²/λ. The focal plane, and so Ωx and Ωy, are not affected, but Ωz
+        is too low by the factor √(2/(ρ² + ρ⁻²)), ρ = wy0/wx0: by 1.9 % at the default waists
+        (ρ = 1.15), 4.7 % at ρ = 1.25 and 31 % at ρ = 2. The constructor warns above 5 %.
         [m]
         """
         return π * self.w0**2 / self.λ
@@ -592,33 +609,49 @@ class Tweezer(ForceElement):
             return α / (1 - 1j * (self.k**3 / (6*π*ε0)) * α)
         return particle.effective_polarisability_along(self.polarisation, self.k)
 
+    def _recoil_weights(self, particle):
+        """
+        (‖α_eff ê‖, c) with the 3×3 matrix c_ij of the weights of the photon-recoil force noise (see
+        `noise`)
+        [Fm², ·]
+        """
+        ê = self.polarisation
+        if _has_scalar_polarisability(particle):
+            # the dipole of an isotropic particle lies along the polarisation
+            α = self.effective_polarisability(particle)
+            magnitude, p_hat, Im_α = abs(α), ê, np.imag(α)
+        else:
+            p = self.lab_effective_polarisability(particle) @ ê
+            magnitude = float(np.linalg.norm(p))
+            p_hat = p / magnitude if magnitude > 0 else ê
+            Im_α = np.imag(np.vdot(ê, p))
+        # photons taken from the beam per scattered photon, σ_ext/σ_sca: 1 without absorption
+        photons = 6*π*ε0 * Im_α / (self.k**3 * magnitude**2) if magnitude > 0 else 1.0
+        A = 1 - 1 / (self.k * self.zR)
+        weights = 2 * np.eye(3) - np.real(np.outer(p_hat, np.conj(p_hat)))
+        weights[2, 2] += 5 * A**2 * photons
+        return magnitude, weights
+
     def recoil_coefficients(self, particle):
         """
         (‖α_eff ê‖, (c_x, c_y, c_z)): the polarisability and direction weights of the
-        photon-recoil force noise, S_j = π ħ/(15 ε0)·(‖α_eff ê‖·E0/2π)²·k⁵·c_j (see `noise`)
+        photon-recoil force noise, S_jj = π ħ/(15 ε0)·(‖α_eff ê‖·E0/2π)²·k⁵·c_j (the diagonal of `noise`)
 
         The induced dipole p ∝ α_eff ê radiates with the pattern ``1 - |p̂·n|²``, whose mean of n_j² is
-        ``(2 - |p̂_j|²)/5``; the absorbed tweezer photons add 1 along the beam (z). So ::
+        ``(2 - |p̂_j|²)/5``. Each photon taken from the beam adds the momentum ħkA along z, the one of the
+        scattering force (`Trap.F_scattering`), with the Gouy factor A = 1 - 1/(k zR) of the focus. So ::
 
-            c_j = 2 - |p̂_j|² + 5 δ_jz,   |p̂_j|² = |(α_eff ê)_j|²/‖α_eff ê‖²
+            c_j = 2 - |p̂_j|² + 5 A² (σ_ext/σ_sca) δ_jz,   |p̂_j|² = |(α_eff ê)_j|²/‖α_eff ê‖²
 
-        which is (2, 1, 7) for a dipole along the polarisation y (an isotropic particle: then the
-        first entry is ``|α_eff|``).
+        With the dipole along the polarisation y (an isotropic particle: then the first entry is
+        ``|α_eff|``) this is (2, 1, 2 + 5A² σ_ext/σ_sca), where σ_ext/σ_sca is 1 without absorption:
+        (2, 1, 6.44) for a lossless particle in the default tweezer. The plane-wave limit A = 1 gives
+        the (2, 1, 7) of Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4); the factor A is that
+        of Tebbenjohanns et al., Phys. Rev. A 100, 043821 (2019), Eq. (4c).
         [Fm², ·]
         """
-        if self.has_default_polarisation:
-            if _has_scalar_polarisability(particle):
-                return abs(self.effective_polarisability(particle)), np.array([2.0, 1.0, 7.0])
-            p = particle.effective_polarisability_tensor(self.k) @ self.polarisation
-            magnitude = float(np.linalg.norm(p))
-            p_hat2 = np.abs(p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
-            return magnitude, 2 - p_hat2 + np.array([0.0, 0.0, 5.0])
-        # a general (complex) polarisation: the cycle-averaged emission pattern of the dipole
-        # p ∝ α_eff ê gives the weights 2 - |p_j|²/‖p‖² (plus 5 along the beam)
-        p = self.lab_effective_polarisability(particle) @ np.asarray(self.polarisation, dtype=complex)
-        magnitude = float(np.linalg.norm(p))
-        p_hat2 = np.abs(p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
-        return magnitude, 2 - p_hat2 + np.array([0.0, 0.0, 5.0])
+        magnitude, weights = self._recoil_weights(particle)
+        return magnitude, np.diag(weights).copy()
 
     @property
     def finite_difference_step(self):
@@ -676,27 +709,28 @@ class Tweezer(ForceElement):
 
     def noise(self, particle):
         """
-        Photon-recoil force noise of the tweezer light scattered by the particle, two-sided, diagonal
+        Photon-recoil force noise of the tweezer light scattered and absorbed by the particle,
+        two-sided, as a 3×3 matrix
         [N²/Hz]
 
         ::
 
-            S_j = π ħ/(15 ε0) · (|α_eff| · E0/2π)² · k⁵ · c_j,   (c_x, c_y, c_z) = (2, 1, 7)
+            S_ij = π ħ/(15 ε0) · (‖α_eff ê‖ · E0/2π)² · k⁵ · c_ij
+            c_ij = 2 δ_ij - Re(p̂_i p̂_j*) + 5 A² (σ_ext/σ_sca) δ_iz δ_jz,   p̂ = α_eff ê/‖α_eff ê‖
 
-        It is the force noise that heats a mode of frequency Ωj at the rate S_j/(2 m ħ Ωj) phonons
+        The first two terms come from the emission pattern of the induced dipole, the last from the
+        photons taken from the beam (`recoil_coefficients`, the diagonal of c_ij). For an isotropic
+        particle ``‖α_eff ê‖ = |α_eff|``, and with the default polarisation (y) the matrix is diagonal;
+        a dipole that lies between two axes correlates the forces along them.
+
+        It is the force noise that heats a mode of frequency Ωj at the rate S_jj/(2 m ħ Ωj) phonons
         per second, `Trap.photon_recoil_heating_rates` (Jain et al., Phys. Rev. Lett. 116, 243601
-        (2016); Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4)). Not used by
-        FreeSpaceSimulation, which models no recoil heating. For an anisotropic particle the induced
-        dipole need not lie along the polarisation, and ``|α_eff|`` and c_j become ``‖α_eff ê‖`` and
-        the weights of `recoil_coefficients`.
+        (2016); Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4), for A = 1). Not used by
+        FreeSpaceSimulation, which models no recoil heating.
         """
-        if _has_scalar_polarisability(particle) and self.has_default_polarisation:
-            α = abs(self.effective_polarisability(particle))
-            prefactor = π * ħ / (15 * ε0) * (α * self.E0 / (2*π))**2 * self.k**5
-            return np.diag([2 * prefactor, prefactor, 7 * prefactor])
-        α, coefficients = self.recoil_coefficients(particle)
+        α, weights = self._recoil_weights(particle)
         prefactor = π * ħ / (15 * ε0) * (α * self.E0 / (2*π))**2 * self.k**5
-        return np.diag(coefficients * prefactor)
+        return prefactor * weights
 
     def __repr__(self):
         return (f'Tweezer(Power={self.Power / mW:.6g} mW, λ={self.λ / nm:.6g} nm, '

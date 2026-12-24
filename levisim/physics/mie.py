@@ -2,7 +2,10 @@
 Mie theory for spheres beyond the dipole limit (optional backend: ``pip install levisim[mie]``)
 
 levisim's particles use the quasi-static (Rayleigh) dipole polarisability with the radiation
-reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the size parameter x = k r is small.
+reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the field is uniform across the sphere,
+outside and inside: the size parameter x = k r and |n| x (n the refractive index of the sphere) must
+both be small. For silicon and metals the second is the stricter condition, and the absorption fails
+first (gold of 40 nm at 1064 nm: x = 0.24, |n| x = 1.7, σ_abs half of the exact value).
 For larger spheres this module evaluates the exact Mie solution with the `miepython` package
 (Prahl, MIT licence, https://github.com/scottprahl/miepython) and gives
 
@@ -18,7 +21,9 @@ For larger spheres this module evaluates the exact Mie solution with the `miepyt
 Conventions: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
 (Wiley, 1983), Ch. 4 (Mie scattering by a sphere), with levisim's e^{-iωt} time dependence, so an
 absorbing material has Im εr > 0 and Im α > 0. miepython takes the refractive index as m = n - iκ,
-so the conjugate of levisim's index is passed. The sphere is in vacuum (or a dilute gas).
+so the conjugate of levisim's index is passed; the time dependence of the coefficients it returns
+depends on its version and settings and is detected (`mie_coefficients`). The sphere is in vacuum
+(or a dilute gas).
 
 Agreement with the dipole model for the default bead (r = 60.1 nm, εr = 1.98, λ = 1064 nm,
 x ≈ 0.355): see `compare_with_dipole` and the "Particles and materials" concepts page.
@@ -28,6 +33,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from levisim.core.constants import ε0, π
+from levisim.physics.material import _as_permittivity_value
 
 __all__ = [
     'MieComparison',
@@ -60,10 +66,10 @@ def mie_available():
 
 
 def _refractive_index(εr):
-    """√εr with Im n ≥ 0 (levisim's e^{-iωt}) for a scalar εr; anisotropic materials are refused"""
+    """√εr with Im n ≥ 0 (levisim's e^{-iωt}) for a scalar εr; anisotropic and gain materials are refused"""
     if np.ndim(εr) != 0:
         raise ValueError('Mie theory is for isotropic spheres; this material has a tensor permittivity')
-    n = np.sqrt(complex(εr))
+    n = np.sqrt(complex(_as_permittivity_value(εr)))
     return n if n.imag >= 0 else -n
 
 
@@ -80,8 +86,12 @@ def mie_coefficients(r, εr, λ, n_max=None):
     x = 2*π * float(r) / float(λ)
     a, b = miepython.coefficients(np.conj(n), x, n_pole=0 if n_max is None else int(n_max))
     a, b = np.atleast_1d(np.asarray(a, dtype=complex)), np.atleast_1d(np.asarray(b, dtype=complex))
-    # miepython uses the e^{+iωt} convention (m = n - ik); conjugate to convert to Bohren & Huffman's e^{-iωt}.
-    return np.conj(a), np.conj(b)
+    # miepython returns the coefficients for e^{-iωt} before version 3.4 and their conjugates (e^{+iωt}) from
+    # 3.4 on, unless its set_time_convention switches back. The sign of Im a_1 of a small lossless sphere,
+    # negative for e^{-iωt} (a_1 ≈ -i(2x³/3)(m² - 1)/(m² + 2)), tells which one is active
+    if np.ravel(miepython.coefficients(1.5 + 0j, 0.1)[0])[0].imag > 0:
+        a, b = np.conj(a), np.conj(b)
+    return a, b
 
 
 def mie_cross_sections(r, εr, λ):

@@ -646,12 +646,13 @@ export function buildCavitySystem(rawParams = {}) {
       const gxz = axesPerTrap >= 3 ? -P0n * wdSin * (kTw * xzpf) * (kz * zzpf) * sinTh * sinPhi : 0.0;
       const gyz = axesPerTrap >= 3 ? -P0n * wdSin * (kTw * yzpf) * (kz * zzpf) * cosTh * sinPhi : 0.0;
 
-      // Photon recoil uses |alpha_eff|^2 and scales with shifted 1/Omega (matching MultiTrapBase)
+      // Photon recoil uses |alpha_eff|^2 and scales with shifted 1/Omega (matching MultiTrapBase);
+      // weights (2, 1, 2 + 5A²), A = 1 - 1/(k zR), of Tweezer.recoil_coefficients for a lossless bead
       const alphaAbs = Math.hypot(tr.alphaRe, tr.alphaIm);
       const recPref = (PI / (15.0 * HBAR * EPS0)) * ((alphaAbs * tr.E0tw) / (2.0 * PI)) ** 2 * (kTw ** 5);
       const GrecX = p.photon_recoil ? recPref * 2.0 * HBAR / (2.0 * tr.m * Ox) : 0.0;
       const GrecY = p.photon_recoil ? recPref * 1.0 * HBAR / (2.0 * tr.m * Oy) : 0.0;
-      const GrecZ = p.photon_recoil ? recPref * 7.0 * HBAR / (2.0 * tr.m * Oz) : 0.0;
+      const GrecZ = p.photon_recoil ? recPref * (2.0 + 5.0 * (kz / kTw) ** 2) * HBAR / (2.0 * tr.m * Oz) : 0.0;
 
       const nx0 = Tgas > 0 ? 1.0 / Math.expm1((HBAR * Ox) / (KB * Tgas)) : 0.0;
       const ny0 = Tgas > 0 ? 1.0 / Math.expm1((HBAR * Oy) / (KB * Tgas)) : 0.0;

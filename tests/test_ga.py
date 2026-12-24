@@ -456,14 +456,54 @@ def test_paul_trap_unfolds_beta_into_high_regions_like_electric(a, q):
     assert β == pytest.approx(np.sqrt(a), rel=0.03)
 
 
-def test_axial_force_ratio_matches_local_force_balance():
-    """BUG-2 regression: axial_force_ratio compares -F_grad(z) against local F_scat(z) on the main lobe."""
+@pytest.mark.parametrize('NA', [0.30, 0.50, 0.65, 0.95])
+def test_axial_force_ratio_matches_the_forces_of_the_core(NA):
+    """BUG-2 regression: axial_force_ratio compares -F_grad(z) against local F_scat(z) where F_grad is largest."""
     from levisim.physics.bead import Bead
-    bead = Bead(λ=1064e-9, r=100e-9)
-    # NA=0.60 and NA=0.65 are robustly trapped (> 50 kT axial barrier); NA=0.30 is untrapped
-    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.65), bead) > 1.5
-    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.60), bead) > 1.3
-    assert tweezer_focus.axial_force_ratio(FocussingOptics(NA=0.30), bead) < 0.5
+    bead, optics = Bead(λ=1064e-9, r=100e-9), FocussingOptics(NA=NA)
+    z = np.linspace(0.0, 1.2 * optics.λ / NA**2, 4001)
+    restoring = -np.ravel(optics.F_gradient(np.ravel(optics.I_focus(0.0, 0.0, z)), z, particle=bead))
+    peak = np.argmax(restoring)
+    assert 1 < peak < z.size - 1
+    expected = restoring[peak] / optics.F_scattering(0.0, 0.0, z[peak], particle=bead)[2]
+    assert tweezer_focus.axial_force_ratio(optics, bead) == pytest.approx(expected, rel=1e-3, abs=0)
+
+
+def test_axial_force_ratio_refuses_a_window_that_ends_before_the_largest_force():
+    from levisim.physics.bead import Bead
+    bead, optics = Bead(λ=1064e-9, r=100e-9), FocussingOptics(NA=0.30)      # largest at 9.6 μm
+    with pytest.raises(ValueError, match='still grows at reach = 8e-06 m'):
+        tweezer_focus.axial_force_ratio(optics, bead, reach=8e-6)
+    ratio = tweezer_focus.axial_force_ratio(optics, bead, reach=12e-6)
+    assert ratio == pytest.approx(tweezer_focus.axial_force_ratio(optics, bead), rel=1e-3, abs=0)
+
+
+@pytest.mark.parametrize('NA, w0, holds', [
+    (0.20, 5e-3, False), (0.30, 5e-3, False), (0.48, 5e-3, False), (0.50, 5e-3, True), (0.77, 5e-3, True), (0.95, 5e-3, True),
+    (0.77, 0.3e-3, False),  # a beam that fills an eighth of the lens: a focus as long as that of NA = 0.1
+])
+def test_axial_force_ratio_from_the_plane_waves_of_the_lens(NA, w0, holds):
+    """
+    On the axis E(z) = Σ ∫ w(θ) exp(ikz cosθ) dθ, so the restoring force is -¼ Re α d|E|²/dz and the push
+    ½ Im α Im(E* dE/dz): for a silica sphere of 100 nm their ratio passes 1 between NA = 0.48 and 0.50
+    """
+    from levisim.physics.bead import Bead
+    bead, optics = Bead(λ=1064e-9, r=100e-9), FocussingOptics(NA=NA, w0=w0)
+    nodes, weights = np.polynomial.legendre.leggauss(100)
+    θ = 0.5 * np.arcsin(NA / optics.n) * (nodes + 1)
+    w = weights * np.exp(-(optics.focal_length * np.sin(θ) / optics.w0)**2) * np.sqrt(np.cos(θ)) * np.sin(θ) * (1 + np.cos(θ))
+    z = np.linspace(0.0, 2 * optics.λ / min(NA, w0 / optics.focal_length)**2, 8001)
+    phase = np.exp(1j * optics.k * z[:, None] * np.cos(θ))
+    EdE = np.conj(phase @ w) * (phase @ (1j * optics.k * np.cos(θ) * w))
+    α = 3 * bead.V * ε0 * optics.n**2 * (bead.εr - optics.n**2) / (bead.εr + 2 * optics.n**2)
+    α = α / (1 - 1j * optics.k**3 * α / (6 * np.pi * ε0 * optics.n**2))
+    restoring = -0.5 * α.real * EdE.real
+    peak = np.argmax(restoring[:np.argmax(restoring[1:] <= 0) or None])      # on the main lobe
+    assert 1 < peak < z.size - 1
+    expected = restoring[peak] / (0.5 * α.imag * EdE.imag[peak])
+    ratio = tweezer_focus.axial_force_ratio(optics, bead)
+    assert ratio == pytest.approx(expected, rel=1e-3, abs=0)
+    assert (ratio > 1) == holds
 
 
 @pytest.mark.parametrize('a, q', [(0.5, 0.0), (1.5, 0.0), (2.0, 0.3), (0.0, 0.9081)])
@@ -849,6 +889,23 @@ def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
     z_full = np.linspace(-4e-6, 4e-6, 81)
     z_pos = z_full[z_full >= 1e-6]
     assert np.allclose(tweezer_focus.gouy_phase(optics, z_pos), tweezer_focus.gouy_phase(optics, z_full)[z_full >= 1e-6], atol=1e-6)
+
+
+def test_trap_energy_uses_the_whole_tensor_of_a_tabulated_particle():
+    """-¼ Re(E†·Re α_eff·E) with levisim's own field and the table's tensor, off the axis, where E has all three components"""
+    from levisim.physics import TabulatedParticle
+    from levisim.physics.materials import SILICON
+
+    optics = FocussingOptics()
+    α = np.array([[4.0e-32, 1.2e-32, -0.7e-32], [1.2e-32, 2.5e-32 + 3e-34j, 0.4e-32], [-0.7e-32, 0.4e-32, 6.0e-32]])
+    particle = TabulatedParticle(mass=3e-18, inertia=1e-33, polarisability=α, volume=1e-21, material=SILICON)
+    _, response = tweezer_focus._particle(optics, particle)
+    α_eff = np.linalg.inv(np.linalg.inv(α) - 1j * optics.k**3 / (6 * np.pi * ε0 * optics.n**2) * np.eye(3))
+    for r in [(0.21e-6, -0.13e-6, 0.4e-6), (-0.3e-6, 0.25e-6, -0.2e-6)]:
+        E = np.array(optics._E0_components(*r))
+        expected = -0.25 * np.real(E.conj() @ α_eff.real @ E)
+        actual = tweezer_focus.trap_energy(tweezer_focus.focus_field(optics, *r), response)
+        assert float(actual) == pytest.approx(expected, rel=1e-10, abs=0)
 
 
 def test_coherent_scattering_tweezer_field_general_polarisation():

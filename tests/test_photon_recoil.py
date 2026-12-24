@@ -9,12 +9,16 @@ with paper_tools.recoil_heating_rates and paper_tools.add_heating.
 import numpy as np
 import pytest
 
-from levisim.core.constants import π, ħ
+from levisim.core.constants import c, ε0, π, ħ
 from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import mode_index, steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
+from levisim.physics.materials import GOLD, SILICON
+from levisim.physics.particle import Sphere, axis_angle_quaternion
+from levisim.physics.shapes import Ellipsoid
+from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 
 
@@ -33,6 +37,12 @@ def delic_multitrap(Δ_paper, P=1e-6*mbar, axes=3, photon_recoil=True):
         photon_recoil=photon_recoil,
         ω_range=np.array([0.0, 1.0]),
     )
+
+
+def beam_weight(tweezer):
+    """2 + 5A²: c_z of a lossless particle whose dipole is perpendicular to the beam, A = 1 - 1/(k zR)"""
+    zR = π * tweezer.wx0 * tweezer.wy0 / tweezer.λ
+    return 2 + 5 * (1 - tweezer.λ / (2 * π * zR))**2
 
 
 def occupation(mtrap, label):
@@ -91,9 +101,11 @@ def test_recoil_rates_match_the_delic_notebook():
     rates = mtrap.recoil_heating_rate_dict
     # 5.60 kHz along x (the paper: 6 kHz calculated, 4.3 ± 1 kHz inferred)
     assert rates['x1'] / kHz == pytest.approx(5.5957, rel=1e-4)
-    # c = (2, 1, 7) and x_zpf² ∝ 1/Ω
+    # c = (2, 1, 5.950) in this focus and x_zpf² ∝ 1/Ω
+    c_z = beam_weight(mtrap.traps[0].tweezer)
+    assert c_z == pytest.approx(5.950, abs=5e-4)
     assert rates['y1'] / rates['x1'] == pytest.approx(0.5 * Ω_DELIC['x'] / Ω_DELIC['y'], rel=1e-12, abs=0)
-    assert rates['z1'] / rates['x1'] == pytest.approx(3.5 * Ω_DELIC['x'] / Ω_DELIC['z'], rel=1e-12)
+    assert rates['z1'] / rates['x1'] == pytest.approx(0.5 * c_z * Ω_DELIC['x'] / Ω_DELIC['z'], rel=1e-12)
     # the bath occupation is raised by Γ_rec/Γ, for both noise factors of each mode
     for label, Γ_rec in rates.items():
         index = mtrap.label_to_noise_index[label]
@@ -119,27 +131,76 @@ def test_rate_equals_photon_counting_estimate():
     trap = delic_multitrap(315*kHz).traps[0]
     tweezer = trap.tweezer
     R = trap.σ_scattering * tweezer.I0 / (ħ * tweezer.ω)
-    for axis, c_j in zip('xyz', (2, 1, 7)):
+    for axis, c_j in zip('xyz', (2, 1, beam_weight(tweezer))):
         estimate = c_j / 5 * R * tweezer.k**2 * ħ / (2 * trap.bead.m * trap.Ωj[axis])
-        # σ_scat uses Im(α_eff) and the rate Re(α_eff)²; they differ by the radiation-reaction term
-        assert trap.photon_recoil_heating_rates[axis] == pytest.approx(estimate, rel=1e-3)
+        assert trap.photon_recoil_heating_rates[axis] == pytest.approx(estimate, rel=1e-12)
 
 
 @pytest.mark.parametrize('angle_deg, expected_c', [
-    (90.0, (2.0, 1.0, 7.0)),
-    (0.0, (1.0, 2.0, 7.0)),
-    (45.0, (1.5, 1.5, 7.0)),
+    (90.0, (2.0, 1.0)),
+    (0.0, (1.0, 2.0)),
+    (45.0, (1.5, 1.5)),
 ])
 def test_recoil_polarisation_dependence(angle_deg, expected_c):
     """Rotating linear tweezer polarisation swaps (x, y) at 0° and gives c_x = c_y = 1.5 at 45°"""
-    from levisim.physics import Trap, Tweezer
     angle = np.radians(angle_deg)
     trap = Trap(tweezer=Tweezer(polarisation=(np.cos(angle), np.sin(angle))))
     rates = trap.photon_recoil_heating_rates
     # Γ_rec,j · Ω_j ∝ c_j for an isotropic sphere (same mass and k for all axes)
     weighted = np.array([rates[a] * trap.Ωj[a] for a in 'xyz'])
-    c_inferred = 7.0 * weighted / weighted[2]
-    np.testing.assert_allclose(c_inferred, expected_c, rtol=1e-12)
+    c_z = beam_weight(trap.tweezer)
+    np.testing.assert_allclose(c_z * weighted / weighted[2], (*expected_c, c_z), rtol=1e-12)
+
+
+def recoil_noise_of_the_photons(trap):
+    """
+    Two-sided force noise [N²/Hz] of independent photons at the focus: the scattered ones leave with
+    the emission pattern of the induced dipole, 3(1 - |p̂·n|²)/8π, and the ones lost by the beam each
+    bring the momentum F_scattering/rate. Quadrature exact for the pattern times n_i n_j.
+    """
+    tweezer = trap.tweezer
+    E = tweezer.E0 * np.asarray(tweezer.polarisation, dtype=complex)
+    p = tweezer.lab_effective_polarisability(trap.bead) @ E
+    scattered = tweezer.ω**4 * np.vdot(p, p).real / (12 * π * ε0 * c**3) / (ħ * tweezer.ω)
+    lost = 0.5 * tweezer.ω * np.vdot(E, p).imag / (ħ * tweezer.ω)
+    u, weights = np.polynomial.legendre.leggauss(4)
+    φ = 2 * π * np.arange(8) / 8
+    s = np.sqrt(1 - u**2)[:, None]
+    n = np.stack([s * np.cos(φ), s * np.sin(φ), np.tile(u[:, None], 8)], axis=-1)
+    pattern = 3 * (1 - np.abs(n @ p)**2 / np.vdot(p, p).real) / (8 * π) * weights[:, None] * 2 * π / 8
+    S = scattered * (ħ * tweezer.k)**2 * np.einsum('ab,abi,abj->ij', pattern, n, n)
+    S[2, 2] += trap.F_scattering(0, 0, 0)**2 / lost
+    return S
+
+
+@pytest.mark.parametrize('polarisation', [None, (1, 1), (np.cos(π/6), np.sin(π/6)), Tweezer.elliptical_polarisation(0.4, 0.7)])
+@pytest.mark.parametrize('particle', [
+    Bead(),
+    Sphere(r=20*nm, material=GOLD),
+    Ellipsoid(80*nm, 60*nm, 45*nm, material=SILICON, orientation=axis_angle_quaternion((1, 2, 0.5), 0.6)),
+], ids=['silica bead', 'gold bead', 'tilted silicon ellipsoid'])
+def test_recoil_noise_is_that_of_the_scattered_and_lost_photons(particle, polarisation):
+    trap = Trap(tweezer=Tweezer() if polarisation is None else Tweezer(polarisation=polarisation), particle=particle)
+    expected = recoil_noise_of_the_photons(trap)
+    S = trap.tweezer.noise(particle)
+    np.testing.assert_allclose(S, expected, rtol=0, atol=1e-12 * expected[2, 2])
+    # and the heating rates are those of its diagonal
+    for j, axis in enumerate('xyz'):
+        rate = expected[j, j] / (2 * particle.m * ħ * trap.Ωj[axis])
+        assert trap.photon_recoil_heating_rates[axis] == pytest.approx(rate, rel=1e-12)
+
+
+def test_recoil_weights_of_a_focus_and_of_an_absorbing_particle():
+    # plane-wave photons would give (2, 1, 7) for every lossless particle
+    np.testing.assert_allclose(Tweezer().recoil_coefficients(Bead())[1], [2, 1, 6.4378], rtol=1e-5)
+    # a gold bead absorbs 2.51 photons for every one it scatters
+    gold = Trap(particle=Sphere(r=20*nm, material=GOLD))
+    np.testing.assert_allclose(gold.tweezer.recoil_coefficients(gold.bead)[1], [2, 1, 17.57], rtol=1e-3)
+    assert gold.photon_recoil_heating_rates['z'] / (2 * π) == pytest.approx(1.377e4, rel=1e-3)
+    # polarisation between x and y: the recoil along x and y is anticorrelated
+    for polarisation, correlation in (((1, 1), -1/3), ((np.cos(π/6), np.sin(π/6)), -0.29277)):
+        S = Tweezer(polarisation=polarisation).noise(Bead())
+        assert S[0, 1] / np.sqrt(S[0, 0] * S[1, 1]) == pytest.approx(correlation, rel=1e-4)
 
 
 def test_photon_recoil_needs_physical_parameters():

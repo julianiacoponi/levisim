@@ -28,9 +28,19 @@ from levisim.physics.fields import (
     real_solid_harmonic,
 )
 from levisim.physics.gas import Gas
-from levisim.physics.materials import BISMUTH, FUSED_SILICA, NDFEB, PYROLYTIC_GRAPHITE
+from levisim.physics.materials import (
+    BISMUTH,
+    DIAMOND,
+    FUSED_SILICA,
+    GOLD,
+    LEVISIM_DEFAULT_SILICA,
+    NDFEB,
+    PYROLYTIC_GRAPHITE,
+    SILICON,
+    VATERITE,
+)
 from levisim.physics.particle import axis_angle_quaternion
-from levisim.physics.shapes import Spheroid
+from levisim.physics.shapes import Dumbbell, Spheroid
 from levisim.simulation import FreeSpaceSimulation
 from levisim.simulation.backends import resolve_backend
 
@@ -652,6 +662,51 @@ def test_cuboid_numba_matches_numpy_on_edge_extensions_and_faces(monkeypatch):
         ne.field_force(0.0, r[0], r[1], r[2], 0, len(program.rows), *program.arrays, F_nb)
         F_np = np.array(trap.field_force(*r, 0.0))
         np.testing.assert_allclose(F_nb, F_np, rtol=1e-13, atol=1e-30)
+
+
+# ==================================================================================================
+# MagneticTrap says when the particle's material does not respond to the field
+# ==================================================================================================
+def test_magnetic_trap_warns_for_a_material_without_susceptibility(levisim_warnings):
+    source = LocalFieldExpansion(B0=(0.0, 0.0, 1.0), gradient=np.diag([10.0, 10.0, -20.0]))
+    for material in (DIAMOND, SILICON, GOLD, VATERITE, LEVISIM_DEFAULT_SILICA, FUSED_SILICA, BISMUTH):
+        particle = Sphere(r=1e-6, material=material)
+        trap = Trap(particle=particle, fields=[MagneticTrap(source)])
+        # B dB/dz = -20 T²/m: F_z = V χ_eff B B′/μ0 pushes a diamagnet up
+        lift = trap.fields[0].force((0, 0, 0), 0.0, particle)[2] / (particle.m * g_earth)
+        χ = material.χ_m / (1 + material.χ_m / 3)
+        assert lift == pytest.approx(-20.0 * χ / (μ0 * material.ρ * g_earth), rel=1e-12, abs=0) and lift > 0
+    assert not levisim_warnings
+
+    unspecified = Material('resin', ρ=1100.0, permittivity=2.4)
+    trap = Trap(particle=Sphere(r=1e-6, material=unspecified), fields=[MagneticTrap(source)])
+    assert len(levisim_warnings) == 1 and "'resin' has no magnetic susceptibility" in levisim_warnings[0]
+    # once per particle, not at every evaluation of the force
+    np.testing.assert_array_equal(trap.fields[0].force((0, 0, 0), 0.0, trap.bead), np.zeros(3))
+    assert len(levisim_warnings) == 1
+
+
+@pytest.mark.parametrize(
+    'material', [FUSED_SILICA, SILICON, GOLD, VATERITE, BISMUTH, PYROLYTIC_GRAPHITE, BISMUTH.replace(name='superconductor', χ_m=-1.0)],
+    ids=lambda material: material.name)
+def test_dumbbell_carries_the_moment_of_two_coupled_spheres(material):
+    """
+    Two spheres with m_i = (V_i/μ0) χ_s [B + μ0 (3ẑẑ - 𝟙) m_j/(4π d³)], χ_s = χ (1 + χ/3)⁻¹, d apart along
+    the body axis, whatever the material's optical response is; the moment follows an edited separation
+    """
+    source = LocalFieldExpansion(B0=(0.1, 0.0, 0.5), gradient=np.diag([100.0, -200.0, 100.0]))
+    element, r = MagneticTrap(source), (20*μm, -30*μm, 10*μm)
+    dumbbell = Dumbbell(1*μm, material=material)
+    for d in (2*μm, 3*μm):
+        dumbbell.separation = d
+        χ = material.χ_m_tensor
+        scale = 4 / 3 * np.pi * (1*μm)**3 / μ0 * χ @ np.linalg.inv(np.eye(3) + χ / 3)
+        coupling = -scale @ np.diag([-1.0, -1.0, 2.0]) * μ0 / (4 * np.pi * d**3)
+        moments = np.linalg.solve(np.block([[np.eye(3), coupling], [coupling, np.eye(3)]]),
+                                  np.concatenate([scale @ source.B(r)] * 2))
+        moment = moments[:3] + moments[3:]
+        np.testing.assert_allclose(element.magnetic_moment(r, dumbbell), moment, rtol=1e-12, atol=0)
+        np.testing.assert_allclose(element.force(r, 0.0, dumbbell), source.gradB(r).T @ moment, rtol=1e-12, atol=0)
 
 
 # ==================================================================================================

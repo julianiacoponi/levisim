@@ -35,19 +35,25 @@ and $\mathrm{d}W_\mathrm{dir} \sim \mathcal{N}(0, S_\mathrm{dir}\mathrm{d}t)$.
 
 For an elliptical Gaussian beam with waist $w_j(z) = w_{j_0}\sqrt{1 + z^2/z_R^2}$,
 $w_0 = \sqrt{w_{x_0}w_{y_0}}$, $w_{z_0} = \sqrt{2}\,z_R$, and
-$E_0 = \sqrt{4P/(\pi w_0^2\varepsilon_0 c)}$, the dipole potential
-$U_\mathrm{tw} = -\tfrac12\mathrm{Re}(\alpha_\mathrm{eff})\lvert E_\mathrm{tw}\rvert^2$ produces
-full nonlinear gradient forces:
+$E_0 = \sqrt{4P/(\pi w_0^2\varepsilon_0 c)}$, the cycle-averaged dipole potential
+$U_\mathrm{tw} = -\tfrac14\mathrm{Re}(\alpha_\mathrm{eff})\lvert E_\mathrm{tw}\rvert^2$ (`Trap.Utw`) produces
+the full nonlinear gradient force $\mathbf F_\mathrm{tw} = -\nabla U_\mathrm{tw}$ (`Trap.Ftw`):
 
 $$
-F_{\mathrm{tw},x} = \frac{2x}{w_x^2(z)} U_\mathrm{tw}, \qquad
-F_{\mathrm{tw},y} = \frac{2y}{w_y^2(z)} U_\mathrm{tw}, \qquad
-F_{\mathrm{tw},z} = \frac{2z}{w_z^2(z)} U_\mathrm{tw}\!\left[1 - 2\left(\frac{x^2}{w_x^2} + \frac{y^2}{w_y^2}\right)\right].
+F_{\mathrm{tw},x} = \frac{4x}{w_x^2(z)} U_\mathrm{tw}, \qquad
+F_{\mathrm{tw},y} = \frac{4y}{w_y^2(z)} U_\mathrm{tw}, \qquad
+F_{\mathrm{tw},z} = \frac{4z}{w_z^2(z)} U_\mathrm{tw}\!\left[1 - 2\left(\frac{x^2}{w_x^2} + \frac{y^2}{w_y^2}\right)\right].
 $$
 
 Linearising yields $k_j = \mathrm{Re}(\alpha_\mathrm{eff})E_0^2/w_{j_0}^2$ and
 $\Omega_j = \sqrt{k_j/m}$ (defaults $\Omega_{x,y,z}/2\pi = 156.34,\ 135.80,\ 35.06$ kHz). Pass
 `Trap(override_Ω_dict={'x': ..., 'y': ..., 'z': ...})` for purely harmonic forces.
+
+The one Rayleigh range $z_R = \pi w_{x_0}w_{y_0}/\lambda$ is an approximation for
+$w_{x_0} \ne w_{y_0}$, where a paraxial beam has $\pi w_{x_0}^2/\lambda$ and
+$\pi w_{y_0}^2/\lambda$. It leaves $\Omega_x$ and $\Omega_y$ unchanged and makes $\Omega_z$ too low by
+$\sqrt{2/(\rho^2 + \rho^{-2})}$, $\rho = w_{y_0}/w_{x_0}$: 1.9 % at the default waists, 4.7 % at
+$\rho = 1.25$, 31 % at $\rho = 2$. `Tweezer` warns above 5 %.
 
 ### Gas damping, cold feedback, and directed noise
 

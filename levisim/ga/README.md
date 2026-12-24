@@ -376,7 +376,7 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - **Does the tweezer hold?** `tweezer_focus.trap_depth` is (α/4)⟨E E*⟩ at the focus (tested equal
   to the work against levisim's gradient force) and `axial_force_ratio` is the local ratio of
   restoring gradient force to levisim's scattering force at the axial gradient-force peak on the
-  main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.51, whatever the power;
+  main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.49, whatever the power;
   the depth at NA 0.77 and 0.5 W is 380 kT at 300 K.
 - **Parameter maps.** Every scene has a map in its Parameters drawer. Its two axes are any two of
   the scene's sliders, tapping it sets both, and a legend names its regions. For the traps these

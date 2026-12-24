@@ -21,6 +21,7 @@ from levisim.core.constants import kB, ε0, π
 from levisim.core.units import nm, μm
 from levisim.physics import materials as M
 from levisim.physics.bead import Bead
+from levisim.physics.focussing_optics import FocussingOptics
 from levisim.physics.gas import Gas
 from levisim.physics.gas_damping import (
     cylinder_surface_quadrature,
@@ -31,6 +32,7 @@ from levisim.physics.gas_damping import (
     surface_integrals,
 )
 from levisim.physics.particle import (
+    Particle,
     Sphere,
     axis_angle_quaternion,
     body_axis_to_quaternion,
@@ -311,7 +313,10 @@ def test_dumbbell_polarisability():
     assert np.isclose(α[2], 2*α_s / (1 - 2*g), rtol=1e-13, atol=0)
     assert np.isclose(α[0], 2*α_s / (1 + g), rtol=1e-13, atol=0)
     assert α[2] > 2*α_s > α[0]
-    assert np.isclose(sum(d.depolarisation_factors), 1.0, atol=0.05)
+    # its depolarisation factors are exact for equal spheres
+    L = np.array(d.depolarisation_factors)
+    assert np.allclose(L, (3/8, 3/8, 1/4), rtol=1e-14, atol=0)
+    assert np.allclose(α, ε0 * d.V * (d.εr - 1) / (1 + L * (d.εr - 1)), rtol=1e-13, atol=0)
 
 
 def test_cylinder_uses_the_equivalent_spheroid_factors():
@@ -454,11 +459,12 @@ def test_recoil_coefficients_generalise():
     tw = Trap().tweezer
     along = Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((0, 1, 0)))
     _, c = tw.recoil_coefficients(along)
-    assert np.allclose(c, [2, 1, 7], atol=1e-12)
+    c_z = 2 + 5 * (1 - 1 / (tw.k * tw.zR))**2  # the photons of the focus carry ħ(k - 1/zR)
+    assert np.allclose(c, [2, 1, c_z], rtol=1e-12, atol=0)
     tilted = Spheroid(120*nm, 60*nm, orientation=body_axis_to_quaternion((1, 1, 0)))
     _, c = tw.recoil_coefficients(tilted)
-    assert np.isclose(c.sum(), 10) and c[0] < 2 and c[1] > 1
-    assert np.allclose(np.diag(tw.noise(tilted)) / np.diag(tw.noise(tilted))[2], c / c[2])
+    assert np.isclose(c.sum(), 3 + c_z, rtol=1e-12, atol=0) and c[0] < 2 and c[1] > 1
+    assert np.allclose(np.diag(tw.noise(tilted)) / np.diag(tw.noise(tilted))[2], c / c[2], rtol=1e-12, atol=0)
 
 
 def test_tilted_spheroid_gas_damping_per_axis():
@@ -572,14 +578,130 @@ def test_info_strings():
         assert type(particle).__name__ in text and 'mass' in text
 
 
-def test_dumbbell_depolarisation_factors_at_unit_permittivity():
-    """#103: Dumbbell.depolarisation_factors handles εr == 1.0 cleanly without division-by-zero warning."""
-    import warnings
-    from levisim.physics.material import Material
+def test_dumbbell_depolarisation_factors_are_those_of_a_weakly_polarisable_body():
+    """
+    The factors depend on the geometry alone (they also serve as demagnetising factors): they are the
+    same for a material with any optical response or none, and those of two coupled dipoles for εr → 1,
+    1/(εr - 1) + L_i = ε0 V/α_i
+    """
+    dimensions = (60*nm, 40*nm, 130*nm)
+    contrast = 1e-4
+    faint = Dumbbell(*dimensions, material=M.FUSED_SILICA.replace(name='faint', permittivity=1 + contrast))
+    L = ε0 * faint.V / np.diag(faint.static_polarisability_tensor()) - 1 / contrast
+    vacuum_like = M.FUSED_SILICA.replace(name='vacuum-like', permittivity=1.0)
+    for material in (vacuum_like, M.FUSED_SILICA, M.SILICON, M.VATERITE, M.BISMUTH):
+        assert np.allclose(Dumbbell(*dimensions, material=material).depolarisation_factors, L, rtol=1e-6, atol=0)
+    # touching ones too, and each sphere's own 1/3 when they are far apart
+    assert np.allclose(Dumbbell(60*nm, separation=1).depolarisation_factors, 1/3, rtol=1e-14, atol=0)
 
-    vac_mat = Material('vacuum_like', ρ=2000.0, permittivity=1.0)
-    db = Dumbbell(50*nm, 50*nm, material=vac_mat)
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
-        L = db.depolarisation_factors
-    assert all(np.isnan(x) for x in L)
+
+# --------------------------------------------------------------------------------------------------
+# editing the dimensions in place
+# --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('particle, edits, expected', [
+    (Spheroid(100*nm, 50*nm), {'a_axial': 200*nm}, Spheroid(200*nm, 50*nm)),
+    (Spheroid(100*nm, 50*nm), {'b_equatorial': 80*nm}, Spheroid(100*nm, 80*nm)),
+    (Ellipsoid(100*nm, 50*nm, 70*nm), {'a': 90*nm, 'c': 40*nm}, Ellipsoid(90*nm, 50*nm, 40*nm)),
+    (Cylinder(400*nm, 50*nm), {'length': 300*nm, 'radius': 60*nm}, Cylinder(300*nm, 60*nm)),
+    (Disk(200*nm, 20*nm), {'radius': 150*nm}, Disk(150*nm, 20*nm)),
+    (Dumbbell(50*nm), {'r1': 100*nm, 'r2': 100*nm}, Dumbbell(100*nm)),
+    (Dumbbell(50*nm, 40*nm), {'r1': 45*nm}, Dumbbell(45*nm, 40*nm, separation=85*nm)),
+    (Dumbbell(50*nm, 40*nm, separation=120*nm), {'separation': 150*nm, 'r2': 90*nm}, Dumbbell(50*nm, 90*nm, 150*nm)),
+], ids=lambda value: type(value).__name__ if isinstance(value, Particle) else '-'.join(value))
+def test_in_place_edits_give_the_particle_of_the_new_dimensions(particle, edits, expected):
+    def properties(p):
+        return (p.V, p.A, p.m, p.inertia_tensor, p.static_polarisability_tensor(), p.depolarisation_factors,
+                p.equivalent_radius, p.translational_damping_tensor(GAS), tuple(p.dimensions.values()))
+
+    _, _, _, inertia, *_ = properties(particle)  # every cached property has been used once
+    for name, value in edits.items():
+        setattr(particle, name, value)
+    for quantity, fresh in zip(properties(particle), properties(expected), strict=True):
+        assert np.allclose(quantity, fresh, rtol=1e-14, atol=0)
+    assert not np.allclose(particle.inertia_tensor, inertia, rtol=0.1, atol=0)
+
+
+def test_the_semi_axes_of_a_spheroid_are_one_pair():
+    s = Spheroid(100*nm, 50*nm)
+    assert (s.a_axial, s.b_equatorial) == (100*nm, 50*nm) and s.semi_axes == (s.a, s.b, s.c) == (50*nm, 50*nm, 100*nm)
+    s.a_axial = 200*nm
+    assert s.semi_axes == (50*nm, 50*nm, 200*nm)
+    # V = 4/3 π a b² and I_⊥ = m (a² + b²)/5 of the new body
+    assert np.isclose(s.V, 4/3 * π * 200*nm * (50*nm)**2, rtol=1e-14, atol=0)
+    assert np.isclose(s.inertia_tensor[0, 0], s.m * (200**2 + 50**2) * nm**2 / 5, rtol=1e-14, atol=0)
+    # .a is not the constructor's a: what to set instead is said
+    for name in 'abc':
+        with pytest.raises(AttributeError, match=r'set b_equatorial \(= a = b\) or a_axial'):
+            setattr(s, name, 80*nm)
+    assert s.semi_axes == (50*nm, 50*nm, 200*nm)
+
+
+def test_overlapping_spheres_are_refused_when_a_dumbbell_is_edited():
+    d = Dumbbell(50*nm, 50*nm, separation=110*nm)
+    for name, value in (('r1', 70*nm), ('r2', 70*nm), ('separation', 90*nm), ('r1', -50*nm)):
+        with pytest.raises(ValueError, match='overlapping|positive'):
+            setattr(d, name, value)
+        assert d.dimensions == {'r1': 50*nm, 'r2': 50*nm, 'separation': 110*nm}
+    d.separation = None  # touching from here on
+    d.r1 = 70*nm
+    assert d.separation == 70*nm + 50*nm
+
+
+# --------------------------------------------------------------------------------------------------
+# particles in a surrounding medium (FocussingOptics, n = 1.000273 by default)
+# --------------------------------------------------------------------------------------------------
+def with_radiation_reaction(α, optics):
+    """(α⁻¹ - i k³/(6πε0 ε_m) 𝟙)⁻¹ of a 3×3 α in the medium of `optics`"""
+    return np.linalg.inv(np.linalg.inv(α) - 1j * optics.k**3 / (6*π*ε0*optics.n**2) * np.eye(3))
+
+
+@pytest.mark.parametrize('n', [1.000273, 1.33, 1.518])
+@pytest.mark.parametrize('material', [M.FUSED_SILICA, M.SILICON, M.VATERITE], ids=lambda m: m.name)
+def test_shapes_in_a_medium_respond_to_their_contrast_with_it(n, material):
+    """
+    Bohren and Huffman (1983), Eq. (5.32), for an ellipsoid, and two point dipoles of Eq. (5.15)
+    coupled by their near field in the medium for touching spheres:
+    α_∥ = 2α_s/(1 - 2α_s/(4πε0ε_m d³)), α_⊥ = 2α_s/(1 + α_s/(4πε0ε_m d³))
+    """
+    optics = FocussingOptics(n=n)
+    ε, ε_m = np.diag(material.εr(1064*nm) * np.eye(3)), n**2
+    a, b, c = 45*nm, 62*nm, 98*nm
+    L = np.array(depolarisation_factors(a, b, c))
+    ellipsoid = (4/3)*π*a*b*c * ε0*ε_m * (ε - ε_m) / (ε_m + L * (ε - ε_m))
+    r, d = 50*nm, 100*nm
+    single = 4*π*ε0*ε_m * r**3 * (ε - ε_m) / (ε + 2*ε_m)
+    dumbbell = 2*single / (1 - np.array([-1, -1, 2]) * single / (4*π*ε0*ε_m * d**3))
+    orientation = np.array([0.8, 0.3, -0.4, 0.2]) / np.linalg.norm([0.8, 0.3, -0.4, 0.2])
+    R = quaternion_to_rotation_matrix(orientation)
+    for particle, α in [(Ellipsoid(a, b, c, material=material, orientation=orientation), ellipsoid),
+                        (Dumbbell(r, material=material, orientation=orientation), dumbbell)]:
+        expected = with_radiation_reaction(R @ np.diag(α) @ R.T, optics)[0, 0]
+        assert optics._resolve_polarisability(particle=particle) == pytest.approx(expected, rel=1e-9, abs=0)
+
+
+def test_tabulated_polarisability_is_used_as_given_in_air_and_refused_in_water():
+    """
+    The table is the only thing levisim knows about the particle: at the default index of FocussingOptics
+    neither its volume nor its material replaces it, and in a dense medium it says nothing
+    """
+    α_body = np.array([[2.4e-32, 0.3e-32, 0], [0.3e-32, 8.3e-32 + 1.1e-33j, 0], [0, 0, 3.1e-32 + 2e-34j]])
+    orientation = np.array([0.8, 0.3, -0.4, 0.2]) / np.linalg.norm([0.8, 0.3, -0.4, 0.2])
+    R = quaternion_to_rotation_matrix(orientation)
+    given = {'mass': 3e-18, 'inertia': [1e-33, 2e-33, 2.5e-33], 'polarisability': α_body, 'orientation': orientation}
+    optics, water = FocussingOptics(), FocussingOptics(n=1.33)
+    expected = with_radiation_reaction(R @ α_body @ R.T, optics)[0, 0]
+    ramp = np.linspace(1e12, 3e12, 5)        # a linear intensity: the central differences are exact
+    slope = (ramp[1] - ramp[0]) / (30*nm)
+    for extra in ({}, {'volume': 1e-21, 'material': M.SILICON}):
+        particle = TabulatedParticle(**given, **extra)
+        assert optics._resolve_polarisability(particle=particle) == pytest.approx(expected, rel=1e-12, abs=0)
+        force = optics.F_gradient(ramp, 30*nm, particle=particle)
+        np.testing.assert_allclose(force, expected.real * slope / (2 * optics.Y_admittance), rtol=1e-12)
+        with pytest.raises(ValueError, match='in a medium with ε_m = 1.769'):
+            water.F_gradient(ramp, 30*nm, particle=particle)
+    # a particle and its table agree to the index of air (n² - 1 = 5.5e-4)
+    source = Ellipsoid(40*nm, 40*nm, 200*nm, material=M.SILICON, orientation=body_axis_to_quaternion((1, 0, 0)))
+    np.testing.assert_allclose(
+        optics.F_gradient(ramp, 30*nm, particle=TabulatedParticle.from_particle(source)),
+        optics.F_gradient(ramp, 30*nm, particle=source), rtol=3e-4,
+    )
