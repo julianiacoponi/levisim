@@ -430,7 +430,7 @@ slope = m * g * y - gradient.adjugate()(moment)              <span class="c"># [
     <div class="row"><label for="dark-temp">Temperature of the liquid</label><input type="range" id="dark-temp" data-bind="dark-temp" min="270" max="370" step="1" value="300"><output data-out="dark-temp" for="dark-temp"></output></div>
     <div><p class="group-label">Settings used in experiments</p>
       <div class="presets" id="dark-presets">
-        <button type="button" data-theta="1" data-weight="0.5" data-note="&theta; = &pi; with equal power in the two modes: Almeida et al., Phys. Rev. Lett. 131, 163601 (2023). A 780 nm beam at NA 0.46 holds a silica sphere of 575 nm radius in clove oil."><b>2023 Almeida <i>PUC-Rio</i></b><small>&theta; = &pi;, Gaussian share = 50%</small></button>
+        <button type="button" data-theta="1" data-weight="0.5" data-note="&theta; = &pi; with equal power in the two modes: Almeida et al., Phys. Rev. Lett. 131, 163601 (2023). A 780 nm beam at NA 0.46 holds a silica sphere of 575 nm radius in clove oil. The sphere on this page is smaller, 250 nm in radius."><b>2023 Almeida <i>PUC-Rio</i></b><small>&theta; = &pi;, Gaussian share = 50%</small></button>
         <button type="button" data-theta="0" data-weight="0.5" data-note="&theta; = 0: the same two modes add at the focus instead of cancelling, and the bottle turns inside out."><b>In phase</b><small>&theta; = 0, Gaussian share = 50%</small></button>
         <button type="button" data-theta="1" data-weight="1" data-note="All the power in the Gaussian mode: an ordinary bright focus, which pushes this sphere out."><b>Gaussian only</b><small>Gaussian share = 100%</small></button>
       </div>
@@ -440,19 +440,19 @@ slope = m * g * y - gradient.adjugate()(moment)              <span class="c"># [
   <dl class="readout" id="dark-readout"></dl>
   <figure class="chart">
     <canvas class="stage" id="dark-map" style="aspect-ratio: 4 / 3" role="img" aria-label="Map of the phase between the modes against the share of power in the Gaussian mode, coloured by where the sphere is held, with the current setting marked"></canvas>
-    <p class="preset-note">For the 575 nm sphere in oil. Tap or drag to set both settings.</p>
+    <p class="preset-note">For a silica sphere of 250 nm radius in oil. Tap or drag to set both settings.</p>
   </figure>
   <figure class="chart">
-    <p class="group-label">The lowest wall around the sphere against the phase, at this share of power. It must clear 10 kT.</p>
-    <canvas class="stage" id="dark-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="The lowest wall of the central trap and of the ring trap against the phase between the modes, with a line at 10 kT"></canvas>
-    <div class="legend"><span style="--swatch: var(--electric)">centre</span><span style="--swatch: var(--magnetic)">ring off the axis</span><span style="--swatch: var(--dim)">10 kT</span></div>
+    <p class="group-label">The lowest way out of the trap against the phase, at this share of power. It must clear 10 kT.</p>
+    <canvas class="stage" id="dark-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="The lowest way out of the trap on the axis and of the ring trap against the phase between the modes, with a line at 10 kT"></canvas>
+    <div class="legend"><span style="--swatch: var(--electric)">on the axis</span><span style="--swatch: var(--magnetic)">ring off the axis</span><span style="--swatch: var(--dim)">10 kT</span></div>
   </figure>
   <div class="prose">
-    <p>The two modes are a Gaussian and the first radial Laguerre&ndash;Gauss mode. Passing through a focus, every beam slips in phase relative to a plane wave (the Gouy phase), and the second mode slips three times as much as the first. So their relative phase changes along the axis: opposed at the focus, where they cancel, and in step about one Rayleigh range either side, where they add. The dark spot is closed off above and below as well as at the sides.</p>
+    <p>The two modes are a Gaussian and the first radial Laguerre&ndash;Gauss mode. Passing through a focus, every beam slips in phase relative to a plane wave (the Gouy phase), and the second mode slips three times as much as the first. So their relative phase changes along the axis: opposed at the focus, where they cancel, and a quarter of a cycle apart one Rayleigh range either side, where neither helps nor hinders the other and the axis is at its brightest. They come into step only far from the focus, where the beam has spread. The dark spot is closed off above and below as well as at the sides.</p>
     <p>In this paraxial model the beam is one plane wave, <span class="m">x &and; (t &minus; z)</span>, the wedge of its polarisation plane with its null wavevector, multiplied by a complex envelope. It stays null everywhere, in the dark as in the bright: there is no longitudinal field and no imbalance between electric and magnetic parts. Compare scene 1, where a tight focus breaks exactly that.</p>
-    <p>The sphere here is as large as the dark core, so the point-dipole picture of scene 1 is not enough. levisim corrects the depth of the trap with a finite-size factor fitted to the experiment, and this page uses that corrected depth; a full Mie treatment is not in this scene.</p>
-    <p><strong>When it holds.</strong> The plot under the animation draws the energy across the focus with the sphere on it. Two things can fail. If the centre is not a minimum of the light, there is no trap, and the page says so. If it is a minimum but the wall around it is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
-    <p><strong>Rings of darkness.</strong> At some settings the darkest place is not the centre but a ring around the axis, between a bright core and an outer ring of light: the two lobes of the energy curve are that ring cut through. The page looks for it and measures its three walls, towards the axis, outwards and along the beam. Where the lowest is 10 kT or more it reports the sphere held in the ring, and the simulated sphere does settle there. One caution: the energy used is that of a point particle, and these rings are about half a micron across, no larger than this 575 nm sphere. A sphere that size feels the light averaged over its volume, so for it the rings are shallower than the curve says; they are a real trap for a particle a few times smaller.</p>
+    <p>The sphere here is half as wide as the dark core, so the point-dipole picture of scene 1 is not enough. levisim averages the light over the volume of the sphere, and so does this page: the floor of the trap, flat for a point, becomes a bowl, and the walls get lower. The sphere of the experiment, 575 nm in radius, is as large as the core. Its average leaves a barrier of 17 kT, and the pressure of the light along the beam, which is not in this scene, reaches two thirds of the force that pulls it back. That is why a smaller sphere is drawn here, for which the pressure is a correction of a few per cent.</p>
+    <p><strong>When it holds.</strong> The plot under the animation draws the energy across the focus with the sphere on it. Two things can fail. If the light on the sphere has no minimum that is closed on all sides, there is no trap, and the page says so. If it has one, but the lowest way out is only a few kT high, thermal motion carries the sphere over; about 10 kT is the least that holds it, the dashed line. The lowest way out does not cross the walls that the plot shows. It leads between the wall across the beam and the wall along it, and is lower than both. This sphere is in oil, where the liquid is the bath and there is nothing to cool. In vacuum the gain of a dark trap is on the other side of the ledger: the particle sits where there is little light, so it absorbs less and is kicked less by the photons it scatters.</p>
+    <p><strong>Rings of darkness.</strong> At some settings the darkest place is not the centre but a ring around the axis, between a bright core and an outer ring of light: the two lobes of the energy curve are that ring cut through. The page looks for the deepest one and for the lowest way out of it. Where that is 10 kT or more it reports the sphere held on the ring, and the simulated sphere does wander round the axis: with the modes opposed and less than about 30% of the power in the Gaussian one, the axis itself is a low hill of light. The wide ring of the two modes in phase, two thirds of a micron out, is no trap for this sphere: it is so narrow that the light averaged over the sphere leaves a wall of only 0.6 kT.</p>
   </div>
 <pre><span class="c"># levisim/ga/dark_focus.py</span>
 modes = wg * exp(-1j*psi) + wlg * (1 - 2*xi2) * exp(1j*(theta - 3*psi))   <span class="c"># Gouy phases psi and 3 psi</span>
@@ -461,7 +461,7 @@ field = u * (x ^ (t - z))                                                <span c
   <ul class="refs">
     <li>F. Almeida, I. Sousa, O. Kremer, B. Pinheiro da Silva, D. S. Tasca, A. Z. Khoury, G. Tempor&atilde;o and T. Guerreiro, <cite>Trapping microparticles in a structured dark focus</cite>, Phys. Rev. Lett. 131, 163601 (2023).</li>
   </ul>
-  <p class="source">levisim&rsquo;s <code>DarkFocusTweezer</code> with its Almeida preset: w<sub>0</sub> = 0.54 &mu;m, z<sub>R</sub> = 1.80 &mu;m, a potential of 446 k<sub>B</sub>T per unit of peak Gaussian intensity at 300 K. The sphere&rsquo;s motion is overdamped Brownian motion simulated in the browser at about a third of real time; levisim puts its corner frequencies at 11 Hz across the beam and 22 Hz along it.</p>
+  <p class="source">levisim&rsquo;s <code>DarkFocusTweezer</code> with the beam of its Almeida preset (18 mW, a value the paper does not state) and a silica sphere of 250 nm radius: w<sub>0</sub> = 0.54 &mu;m, z<sub>R</sub> = 1.80 &mu;m, an energy of 167 k<sub>B</sub>T at 300 K where the averaged light equals the peak of the Gaussian alone. The sphere&rsquo;s motion is overdamped Brownian motion simulated in the browser at a twentieth of real time; levisim puts its corner frequencies at 37 Hz across the beam and 11 Hz along it.</p>
 </section>
 <section class="scene" id="four-traps">
   <p class="eyebrow">Comparison &middot; scene 5</p>
@@ -489,11 +489,11 @@ field = u * (x ^ (t - z))                                                <span c
     <div class="row"><label for="traps-gain">Feedback gain</label><input type="range" id="traps-gain" data-bind="traps-gain" min="0" max="1" step="0.01" value="0.5"><output data-out="traps-gain" for="traps-gain"></output></div>
   </div>
   <div class="prose">
-    <p>The four shapes are four different arguments. The tweezer is a dip in energy where the light is brightest. The dark focus is the opposite, a flat floor walled in by light, and near its centre the restoring force grows as the cube of the displacement, so the particle wanders rather than rings. The Paul trap has no well at any instant: the curve rocks between a bowl and a hill, and the dashed line is the average that the particle feels. The diamagnetic trap is a true parabola, but gravity has shifted its minimum off the field zero.</p>
+    <p>The four shapes are four different arguments. The tweezer is a dip in energy where the light is brightest. The dark focus is the opposite, a dark floor walled in by light. The floor is flat for a very small particle; one that is not small against the bottle averages the light over its volume and feels a bowl. In oil it wanders in there rather than rings. The Paul trap has no well at any instant: the curve rocks between a bowl and a hill, and the dashed line is the average that the particle feels. The diamagnetic trap is a true parabola, but gravity has shifted its minimum off the field zero.</p>
     <p>The frequencies span five decades, from tens of hertz for the magnet and the oil-damped dark focus to more than a hundred kilohertz for the tweezer in vacuum. That range is why the four are used for different experiments.</p>
     <p><strong>Cooling.</strong> Choose a way of cooling and each trap shows what it does to that trap&rsquo;s well, where it is used at all. Parametric feedback belongs to the tweezer, whose stiffness is the laser power: stiffer while the particle climbs, looser while it falls. Cold damping needs only a force and a measurement, so it serves the tweezer (through the particle&rsquo;s charge), the Paul trap (through its electrodes) and the magnetic trap alike: the well tilts against the motion. A cavity cools by answering late, so the well lags behind the particle. The dark focus shown is in oil, where the liquid sets the temperature. The dashed curve is the well left alone.</p>
   </div>
-  <p class="source">Frequencies from levisim: its default tweezer <code>Trap()</code> (156.3, 135.8 and 35.1 kHz), the Conangla Paul trap (2.14 kHz), graphite at 380 T/m (24 and 48 Hz), and the corner frequencies of the Almeida dark focus in oil (11 and 22 Hz). The curves are schematic in height and the motion is not to a common time scale.</p>
+  <p class="source">Frequencies from levisim: its default tweezer <code>Trap()</code> (156.3, 135.8 and 35.1 kHz), the Conangla Paul trap (2.14 kHz), graphite at 380 T/m (24 and 48 Hz), and the corner frequencies of a silica sphere of 250 nm radius in the Almeida dark focus, in oil (37 and 11 Hz). The curves are schematic in height and the motion is not to a common time scale.</p>
 </section>
 <section class="scene" id="coherent-scattering">
   <p class="eyebrow">Cavity optomechanics &middot; scene 6</p>
@@ -949,17 +949,17 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
 <script src="data/scatter.js?v=43b5dd0f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
-<script src="data/more.js?v=42be6967"></script>
+<script src="data/more.js?v=b7d35a0d"></script>
 <script src="data/gravity.js?v=4f82b3dc"></script>
 <script src="js/ga.js?v=d574c790"></script>
 <script src="js/focus.js?v=b41205ee"></script>
 <script src="js/scatter.js?v=6a9896d9"></script>
 <script src="js/noise.js?v=6261cf82"></script>
 <script src="js/array.js?v=b94c50d2"></script>
-<script src="js/dark.js?v=53dc11a8"></script>
+<script src="js/dark.js?v=7c022247"></script>
 <script src="js/paul.js?v=980ff5ab"></script>
 <script src="js/magnetic.js?v=1184cec4"></script>
-<script src="js/traps.js?v=958daa85"></script>
+<script src="js/traps.js?v=cfed18b7"></script>
 <script src="js/binding.js?v=86b9f95e"></script>
 <script src="js/libration.js?v=cea01a0a"></script>
 <script src="js/gravity.js?v=22fb5df2"></script>
@@ -1009,7 +1009,7 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
     'focus-tracers': { on: ['Flow tracers', 'Specks carried along the cycle-averaged energy flow S, in whichever view is chosen: they show where the light’s energy goes. Switch them off to see the colours and strokes alone.'] },
     'dark-layer': { title: 'What the picture shows',
       intensity: ['Intensity', 'The glow is the light’s intensity |u|² averaged over a cycle: bright above and below a dark point at the focus, the “bottle”. The sphere’s energy rises with the light on it, so it is pushed towards the dark. Whether the dark point is walled in on every side depends on the phase between the two modes and on how the power is shared between them.'],
-      field: ['Field', 'Colour is the field at one instant of the optical cycle. The Gaussian mode and the Laguerre-Gauss mode advance their phase through the focus at different rates (Gouy phases ψ and 3ψ), so their wavefronts slip against each other: the two cancel at the focus and add a Rayleigh range to either side of it.'] },
+      field: ['Field', 'Colour is the field at one instant of the optical cycle. The Gaussian mode and the Laguerre-Gauss mode advance their phase through the focus at different rates (Gouy phases ψ and 3ψ), so their wavefronts slip against each other: the two cancel at the focus, and a Rayleigh range to either side of it they are a quarter of a cycle apart and no longer cancel.'] },
     'scatter-layer': { title: 'What the picture shows',
       field: ['Field', 'Colour is the magnetic field out of the page (Z H) at one instant, and the strokes are the electric vector. The rings leaving the bead are the light it scatters as a dipole; the stripes are the cavity’s standing wave. Where they overlap they interfere, and that overlap is the coupling: the two gauges at the top left give the light scattered into the mode (∝ sin θ cos Φ) and the coupling to motion along the cavity axis (∝ sin θ sin Φ).'],
       balance: ['Electric vs magnetic', 'Colour shows whether the electric or the magnetic half of the field holds more energy. The standing wave alternates between the two every quarter wavelength, an electric antinode being a magnetic node. A polarisable bead feels only the electric fringes, which is why its place on the wave, Φ, decides what it couples to.'] },

@@ -2,6 +2,7 @@
 
 import json
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -320,3 +321,50 @@ def test_js_dark_focus_off_center_symmetry_quartic_and_malitson():
     js_mal = _run_js_dark_focus(mal_params)['telemetry']
     assert js_mal['m_ratio'] == pytest.approx(py_mal['m_ratio'], rel=1e-9)
     assert js_mal['trap_depth_kT'] == pytest.approx(py_mal['trap_depth_kT'], rel=1e-9)
+
+
+# --------------------------------------------------------------------------------------------------
+# The dark focus of the geometric-algebra pages (docs/ga/js/dark.js)
+# --------------------------------------------------------------------------------------------------
+GA_PAGES = Path(__file__).parents[1] / 'docs' / 'ga'
+
+# The scene runs without a page: everything of the browser and of ga.js that it touches is one object that can be called, constructed
+# and read, and answers with itself; only what the scene registers is kept
+GA_SCENE_JS = """
+import fs from 'fs';
+import vm from 'vm';
+const [folder, settings] = process.argv.slice(1), scenes = {};
+const anything = new Proxy(function () {}, {
+  get: (t, key) => (key === Symbol.toPrimitive ? () => 0 : anything), set: () => true, apply: () => anything, construct: () => anything,
+});
+const GA = new Proxy({ register: (name, scene) => { scenes[name] = scene; } }, { get: (t, key) => (key in t ? t[key] : anything) });
+const page = vm.createContext({ GA, document: anything, Math, Float64Array, Float32Array });
+page.window = page;
+for (const file of ['data/more.js', 'js/dark.js']) vm.runInContext(fs.readFileSync(`${folder}/${file}`, 'utf8'), page);
+console.log(JSON.stringify(JSON.parse(settings).map(([degrees, weight, stride]) =>
+  scenes.dark.pockets(degrees * Math.PI / 180, weight, stride))));
+"""
+
+
+@pytest.mark.skipif(not (GA_PAGES / 'index.html').is_file(), reason='docs/ga not present (sdist/wheel run)')
+def test_geometric_algebra_page_finds_the_traps_of_the_core():
+    """
+    The page searches the averaged light on a map of its own: its deepest pocket, on the axis or on a ring, is the trap of
+    `DarkFocusTweezer.analyze`, and its lowest way out is the escape barrier
+    """
+    if NODE is None:
+        pytest.skip('node not installed')
+    dft, bead = DarkFocusTweezer(), Bead(r=250 * nm, λ=780 * nm, εr=1.45**2)
+    scale = dft.potential_scale(bead) / (1.380649e-23 * 300.0)
+    settings = [(180, 0.5), (150, 0.5), (240, 0.5), (165, 0.35), (180, 0.7), (180, 0.3), (180, 0.2), (0, 0.3)]
+    for stride, tolerance in ((1, 0.04), (2, 0.07)):                   # the fine map of the read-outs, the coarse one of the charts
+        pages = node_json(GA_SCENE_JS, str(GA_PAGES), json.dumps([(*pair, stride) for pair in settings]))
+        for (degrees, weight), page in zip(settings, pages):
+            report = DarkFocusTweezer(θ=np.radians(degrees), gauss_weight=weight).analyze(bead)
+            here, other = (page['ring'], page['axis']) if report['rho_eq_m'] > 0 else (page['axis'], page['ring'])
+            assert_allclose(here['depth'] * scale, report['trap_depth_kT'], rtol=tolerance)
+            assert other['depth'] < 0.05 * here['depth']
+            assert abs(here['r'] - report['rho_eq_m'] * 1e6) < 0.03 * stride and abs(here['z'] - report['z_eq_m'] * 1e6) < 0.05 * stride
+            if report['rho_eq_m'] == 0:
+                assert_allclose(here['side'] * scale, report['barrier_rho_kT'], rtol=tolerance)
+                assert_allclose(here['along'] * scale, report['barrier_z_kT'], rtol=tolerance)
