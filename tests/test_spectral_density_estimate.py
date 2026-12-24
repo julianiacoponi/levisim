@@ -226,7 +226,9 @@ from levisim.core.warnings import LevisimWarning
 from levisim.data.trace import TracePair
 from levisim.multiphysics import MultiTrap, QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.parameter import air_temperature
-from levisim.multiphysics.utils.animations import calculate_phonons_and_temperatures_from_PSD
+from levisim.multiphysics.covariance import mode_index, steady_state_covariance
+from levisim.multiphysics.utils import shelf
+from levisim.multiphysics.utils.animations import calculate_area, calculate_phonons_and_temperatures_from_PSD, estimate_area_error
 from levisim.physics.gas import Gas
 
 
@@ -743,6 +745,76 @@ def test_quantum_psd_helpers_low_phonon_number_consistency():
     assert ph_pos == pytest.approx(n_target, rel=0.02)
     assert ph_sym == pytest.approx(n_target, rel=0.02)
     assert ph_pos == pytest.approx(ph_sym, rel=0.02)
+
+
+# --------------------------------------------------------------------------------------------------
+# phonon numbers from the area of a PSD on a grid, against the steady state, which needs none
+# --------------------------------------------------------------------------------------------------
+def phonons_from_area(mtrap, label='x1'):
+    _, psd = mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION, zpf_scaled=True)
+    return calculate_phonons_and_temperatures_from_PSD(mtrap, psd[label], label, zpf_scaled=True)[0]
+
+
+def phonons_of_steady_state(mtrap, label='x1'):
+    """From the variance 2n + 1 of the position in units of the zero-point motion, as the area"""
+    k = mode_index(mtrap, label)
+    return (steady_state_covariance(mtrap)[2 * k, 2 * k] - 1) / 2
+
+
+@pytest.fixture(scope='module')
+def cooled_trap():
+    """The cavity cools x to 2.7 phonons: lines at ±144 and ±170 kHz, 26 and 34 kHz wide"""
+    return MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, gas_kwargs={'P': 1e-6 * mbar},
+                     cavity_kwargs={'Δ': -160 * kHz, 'κ': 60 * kHz}, trap_kwargs=[{'Γ_fbx': 0.0}])
+
+
+def test_phonon_number_does_not_depend_on_the_order_of_the_grid(cooled_trap):
+    coarse, fine = np.arange(0, 400, 5.0) * kHz, np.arange(130, 185, 0.1) * kHz
+    assert phonons_of_steady_state(cooled_trap) == pytest.approx(2.715, rel=1e-3)
+    for ω_range in (np.arange(0, 400, 0.1) * kHz, np.arange(0, 400, 0.1)[::-1] * kHz, np.concatenate([coarse, fine])):
+        cooled_trap.ω_range = ω_range
+        assert phonons_from_area(cooled_trap) == pytest.approx(phonons_of_steady_state(cooled_trap), rel=0.02)
+        # an optical spectrum: the area of a function that is linear in ω is exact on any grid
+        assert calculate_area(cooled_trap, ω_range / Hz) == pytest.approx(np.max(ω_range / Hz)**2 / 2, rel=1e-9)
+
+
+@pytest.mark.parametrize('ω_range, n', [
+    (np.arange(0, 100, 0.1), -0.863),             # ends below the lines
+    (np.arange(116.34, 196.34, 0.1), 2.253),      # cuts their wings
+    (np.arange(-100, 400, 0.1), 1.405),           # holds one of the two sidebands
+])
+def test_grid_that_does_not_cover_the_lines_warns(cooled_trap, ω_range, n):
+    cooled_trap.ω_range = ω_range * kHz
+    with pytest.warns(LevisimWarning, match='ω_range does not cover the lines of x1, or its steps are too large'):
+        assert phonons_from_area(cooled_trap) == pytest.approx(n, rel=0.01)
+
+
+def test_missing_sideband_of_a_narrow_line_warns():
+    """Lines 0.6 and 1 kHz wide have no wings at the ends of -100 to 400 kHz, and n is half of the true one"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs={'P': 1e-2 * mbar}, cavity_kwargs={'Δ': -300 * kHz, 'κ': 60 * kHz},
+                      trap_kwargs=[{'Γ_fbx': 0.0, 'Γ_fby': 0.0}], ω_range=np.arange(-100, 400, 0.05) * kHz)
+    with pytest.warns(LevisimWarning, match='does not cover the lines of x1.* wrong by about 50%'):
+        assert phonons_from_area(mtrap) == pytest.approx(phonons_of_steady_state(mtrap) / 2, rel=0.01)
+
+
+def test_only_a_line_that_the_mode_takes_part_in_has_to_be_resolved():
+    """The default grid resolves x1 and y1, but not z1, 4 Hz wide, whose line is not in their spectra"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        for label in ('x1', 'y1'):
+            assert phonons_from_area(mtrap, label) == pytest.approx(phonons_of_steady_state(mtrap, label), rel=0.005)
+    with pytest.warns(LevisimWarning, match='does not cover the lines of z1, or its steps are too large'):
+        assert phonons_from_area(mtrap, 'z1') < 0.2 * phonons_of_steady_state(mtrap, 'z1')
+
+
+def test_estimated_error_of_the_area_is_the_error_of_the_area():
+    """FORTRAN_8x2 on its grid of 0.5 kHz: 16 modes with lines from 0.03 kHz, whose areas are 57 to 87 % too small"""
+    mtrap = shelf.FORTRAN_8x2
+    _, psd = mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION, zpf_scaled=True)
+    for label in mtrap.labels:
+        ratio = calculate_area(mtrap, psd[label]) / (phonons_of_steady_state(mtrap, label) + 1)
+        assert estimate_area_error(mtrap, label) == pytest.approx(1 - ratio, abs=0.02)
 
 
 # --------------------------------------------------------------------------------------------------

@@ -6,6 +6,7 @@ from copy import copy, deepcopy
 import io
 from pathlib import Path
 import tempfile
+import warnings
 
 import numpy as np
 from tqdm import tqdm
@@ -13,6 +14,7 @@ from tqdm import tqdm
 from levisim.core.logger import logger
 from levisim.core.constants import ħ, kB
 from levisim.core.units import Hz
+from levisim.core.warnings import LevisimWarning
 from levisim.core.colours import discrete_viridis, discrete_plasma, discrete_magma
 
 from levisim.multiphysics.multitrap import MultiTrap
@@ -63,14 +65,57 @@ def spectrum_type_to_units(spectrum_type):
 
 def calculate_area(mtrap, values):
     """
-    Take the area under the given spectral values
+    Take the area under the given spectral values, one per frequency of `mtrap.ω_range` in its order
     """
-    return np.trapezoid(values, mtrap.ω_range / Hz)
+    order = np.argsort(mtrap.ω_range)
+    return np.trapezoid(np.asarray(values)[order], mtrap.ω_range[order] / Hz)
+
+
+def estimate_area_error(mtrap, label):
+    """
+    Estimate the relative error of the area under the PSD of a dimension on the grid `mtrap.ω_range`
+
+    Every eigenvalue λ of the drift matrix gives a Lorentzian line at Im λ of full width 2|Re λ|, whose
+    trapezoidal sum on the grid is compared with its integral. A line that the grid does not hold counts as 1,
+    and one that a single point of a coarse grid hits as more. The lines are weighted by the participation of
+    the dimension in that normal mode over the width (their area if every dimension is heated alike), so a
+    line in which it takes no part does not count.
+    """
+    ω = np.sort(mtrap.ω_range)
+    λ, modes = np.linalg.eig(mtrap.drift_matrix)
+    b = 2 + 2 * mtrap.label_to_index[label]     # the operators are a, a†, then b, b† of every dimension
+    participation = np.sum(np.abs(modes[b:b + 2] * np.linalg.pinv(modes)[:, b:b + 2].T), axis=0)
+    width = 2 * np.maximum(np.abs(λ.real), mtrap.stability_tolerance)
+    area = participation / width
+
+    # the integrals over all ω, or over the half line that the range is on
+    side = 1 if ω[0] >= 0 else -1 if ω[-1] <= 0 else 0
+    integral = 0.5 + side * np.arctan(2 * λ.imag / width) / np.pi if side else np.ones(len(λ))
+    on_grid = np.array([
+        np.trapezoid(w / (2 * np.pi) / ((ω - centre)**2 + (w / 2)**2), ω) for w, centre in zip(width, λ.imag)
+    ])
+    return np.sum(area * np.abs(on_grid - integral)) / np.sum(area * integral)
 
 
 def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_scaled=False):
     """
     Take the area under the given PSD to find the number of phonons and temperature
+
+    The grid has to hold the lines of the dimension and their wings, with steps well below the full widths
+    2|Re λ| of the lines at Im λ (λ: `mtrap.drift_eigenvalues`), of which those of dark modes can be tens of
+    hertz wide or less. A LevisimWarning is issued if the area on this grid is wrong by more than about 5 %.
+    `mean_phonon_numbers(steady_state_covariance(mtrap))` needs no grid: it gives the photon number of the
+    cavity, then the phonon number of every dimension. It averages over position and momentum, whose variances
+    a strong coupling makes different, whereas the area below is that of the position alone.
+
+    Args:
+        mtrap: the MultiTrap that the spectrum belongs to
+        Sqq_values: position PSD S_qq(ω) at the frequencies `mtrap.ω_range`, in their order
+        label: the dimension, e.g. 'x1'
+        zpf_scaled: whether the PSD is in units of the squared zero-point motion per Hz, not m²/Hz
+
+    Returns:
+        the mean phonon number n, the temperature n ħΩ/kB and the temperature from equipartition [K]
 
     ::
 
@@ -91,8 +136,18 @@ def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_sc
     jn = mtrap.dimensions[label]
     ħΩ = ħ * jn.Ω
 
+    area_error = estimate_area_error(mtrap, label)
+    if area_error > 0.05:
+        warnings.warn(
+            f'The grid ω_range does not cover the lines of {label}, or its steps are too large for them: the area under'
+            f' the PSD is wrong by about {area_error:.0%}, and with it the phonon number and the temperatures. Use steps'
+            ' well below the linewidths 2|Re λ| around the frequencies Im λ of mtrap.drift_eigenvalues, or'
+            ' mean_phonon_numbers(steady_state_covariance(mtrap)), which needs no grid.',
+            LevisimWarning, stacklevel=2,
+        )
+
     # convert Sqq(Ω)dΩ to Sqq(f)df with Hz = 2π
-    raw_area = np.trapezoid(Sqq_values, mtrap.ω_range / Hz)
+    raw_area = calculate_area(mtrap, Sqq_values)
     raw_SQQ = raw_area if zpf_scaled else raw_area / jn.zpf**2
 
     if np.min(mtrap.ω_range) >= 0:
