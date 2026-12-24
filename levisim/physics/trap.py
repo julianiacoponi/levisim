@@ -2230,7 +2230,7 @@ class Trap:
         return axes @ (f / np.maximum(k, softest))
 
     def magnetic_trap_report(self, element=None, r_guess=None, scan_range=None, trap_depth_method='saddle',
-                             saddle_grid_points=41):
+                             saddle_grid_points=41, bounds=None):
         """
         Levitation condition and margin, equilibrium (with gravity and every other static element),
         stiffness tensor, axis and normal-mode frequencies, couplings, trap depth (by default from a
@@ -2241,14 +2241,15 @@ class Trap:
         """
         from levisim.physics.fields.magnetic import magnetic_trap_report
         return magnetic_trap_report(self, element=element, r_guess=r_guess, scan_range=scan_range,
-                                    trap_depth_method=trap_depth_method, saddle_grid_points=saddle_grid_points)
+                                    trap_depth_method=trap_depth_method, saddle_grid_points=saddle_grid_points,
+                                    bounds=bounds)
 
     def magnetic_trap_report_str(self, element=None, r_guess=None, scan_range=None, trap_depth_method='saddle',
-                                 saddle_grid_points=41):
+                                 saddle_grid_points=41, bounds=None):
         """The `magnetic_trap_report` as a printable summary"""
         from levisim.physics.fields.magnetic import magnetic_trap_report_str
         return magnetic_trap_report_str(self.magnetic_trap_report(element, r_guess, scan_range, trap_depth_method,
-                                                                  saddle_grid_points))
+                                                                  saddle_grid_points, bounds))
 
 
     def paul_trap_report(self, element=None):

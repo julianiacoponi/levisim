@@ -77,10 +77,12 @@ $\mathrm{sign}(\chi)\,B\,\partial B/\partial h$, which is positive where the fie
 `Trap.magnetic_trap_report(r_guess=..., scan_range=...)` (and `magnetic_trap_report_str`) finds the
 static equilibrium via vertical line scan plus Newton refinement, then reports field values,
 `levitation_margin`, stiffness, normal modes, `eddy_damping_rates`, and escape barrier `trap_depth`.
-By default `find_escape_saddle` locates the lowest index-1 saddle of the static potential on a 3D
-grid and refines it with Newton's method (flagging `trap_depth_is_lower_bound` if the barrier lies
-outside `scan_range`); pass `trap_depth_method='rays'` inside fast parameter sweeps to evaluate the
-upper bound along the normal-mode rays instead.
+By default `find_escape_saddle` finds the lowest way out of the cube of half-width `scan_range` around the
+equilibrium: on a 3D grid first, then exactly, as an index-1 saddle of the static potential or as the
+lowest pass through a face of the cube (`trap_depth_is_lower_bound`: the energy still rises there). Pass
+`trap_depth_method='rays'` inside fast parameter sweeps to evaluate the upper bound along the normal-mode
+rays instead. Between pole pieces the particle sags towards the lower one, so give the free space itself as
+`bounds=(lower corner, upper corner)`; the depth and the margin then end where the particle does.
 
 ```python
 from levisim.physics import Sphere, Trap
