@@ -38,8 +38,8 @@ SIMULATION_GROUPS = ('field', 'damping', 'kick', 'recoil', 'gravity')
 
 
 def as_position(r):
-    """A position (x, y, z) as a float array of shape (3,) [m]"""
-    r = np.asarray(r, dtype=float)
+    """A position (x, y, z) as a new float array of shape (3,), independent of the caller's array [m]"""
+    r = np.array(r, dtype=float)
     if r.shape != (3,):
         raise ValueError(f'A position must have three components (x, y, z), not shape {r.shape}')
     return r

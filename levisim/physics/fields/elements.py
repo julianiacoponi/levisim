@@ -32,7 +32,7 @@ class HarmonicPotential(ForceElement):
     is_conservative = True
 
     def __init__(self, stiffness, centre=(0.0, 0.0, 0.0)):
-        K = np.asarray(stiffness, dtype=float)
+        K = np.array(stiffness, dtype=float)
         if K.ndim == 0:
             K = K * np.eye(3)
         elif K.shape == (3,):

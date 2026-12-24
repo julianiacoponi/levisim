@@ -23,11 +23,15 @@ from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
 from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields import (
+    EddyCurrentDamping,
     Feedback,
     ForceElement,
     Gravity,
     HarmonicPotential,
+    LocalFieldExpansion,
+    PaulTrap,
     PhotonRecoil,
+    UniformElectricField,
 )
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
@@ -227,6 +231,23 @@ def test_construction_errors():
         Trap(fields=[Tweezer(), Feedback(1.0)], Γ_fbx=2.0)
     with pytest.raises(ValueError, match='linearisation_point'):
         Trap(linearisation_point='focus')
+
+
+@pytest.mark.parametrize('name, make', [
+    ('position', lambda values: Trap(position=values)),
+    ('linearisation_point', lambda values: Trap(linearisation_point=values)),
+    ('centre', lambda values: HarmonicPotential(1e-6, centre=values)),
+    ('centre', lambda values: PaulTrap(100.0, 6e5, centre=values)),
+    ('geometry', lambda values: PaulTrap(100.0, 6e5, geometry=values)),
+    ('E', lambda values: UniformElectricField(values)),
+    ('position', lambda values: EddyCurrentDamping(LocalFieldExpansion((0, 0, 1)), values)),
+])
+def test_an_array_that_is_edited_later_does_not_move_what_was_made_with_it(name, make):
+    # as in a loop that builds a row of traps from one position array
+    values = np.array([1e-6, 2e-6, -3e-6])
+    made = make(values)
+    values += 5e-6
+    np.testing.assert_array_equal(getattr(made, name), [1e-6, 2e-6, -3e-6])
 
 
 def test_property_setters_edit_the_fields():

@@ -251,7 +251,7 @@ def _rf_response_ratio(a, q):
 
 
 def _geometry(values, name):
-    values = np.asarray(values, dtype=float)
+    values = np.array(values, dtype=float)
     if values.shape != (3,):
         raise ValueError(f'{name} must be three numbers (a_x, a_y, a_z), not shape {values.shape}')
     scale = max(float(np.max(np.abs(values))), 1e-300)
