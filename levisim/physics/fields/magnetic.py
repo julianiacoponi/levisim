@@ -58,7 +58,8 @@ __all__ = [
 def demagnetising_factors_of(particle):
     """
     The body-frame demagnetising factors (N_x, N_y, N_z) of a particle's shape: its
-    `depolarisation_factors` (ellipsoids, spheroids, cylinders), or (1/3, 1/3, 1/3) for a `Sphere`
+    `depolarisation_factors` (ellipsoids, spheroids, cylinders, dumbbells), or (1/3, 1/3, 1/3) for a
+    `Sphere`
     [·]
     """
     factors = getattr(particle, 'depolarisation_factors', None)
@@ -164,13 +165,14 @@ class MagneticTrap(ForceElement):
     def _response(self, particle, orientation=None):
         """
         V/μ0 and the lab-frame χ_eff, cached for the last particle when orientation is None
-        (recomputed if its material, orientation, volume or this element's settings change), since
-        a simulation calls this every step
+        (recomputed if its material, orientation, volume, shape or this element's settings change),
+        since a simulation calls this every step
         """
         if orientation is not None:
             return (particle.V / μ0, self.susceptibility(particle, orientation))
         key = (
             id(particle), id(particle.material), particle.orientation.tobytes(), particle.V,
+            getattr(particle, 'depolarisation_factors', None),
             self.shape_correction, None if self.demagnetising_factors is None else self.demagnetising_factors.tobytes(),
         )
         cached = self.__dict__.get('_response_cache')

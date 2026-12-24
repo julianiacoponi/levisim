@@ -40,7 +40,7 @@ from levisim.physics.materials import (
     VATERITE,
 )
 from levisim.physics.particle import axis_angle_quaternion
-from levisim.physics.shapes import Spheroid
+from levisim.physics.shapes import Dumbbell, Spheroid
 from levisim.simulation import FreeSpaceSimulation
 from levisim.simulation.backends import resolve_backend
 
@@ -684,6 +684,29 @@ def test_magnetic_trap_warns_for_a_material_without_susceptibility(levisim_warni
     # once per particle, not at every evaluation of the force
     np.testing.assert_array_equal(trap.fields[0].force((0, 0, 0), 0.0, trap.bead), np.zeros(3))
     assert len(levisim_warnings) == 1
+
+
+@pytest.mark.parametrize(
+    'material', [FUSED_SILICA, SILICON, GOLD, VATERITE, BISMUTH, PYROLYTIC_GRAPHITE, BISMUTH.replace(name='superconductor', χ_m=-1.0)],
+    ids=lambda material: material.name)
+def test_dumbbell_carries_the_moment_of_two_coupled_spheres(material):
+    """
+    Two spheres with m_i = (V_i/μ0) χ_s [B + μ0 (3ẑẑ - 𝟙) m_j/(4π d³)], χ_s = χ (1 + χ/3)⁻¹, d apart along
+    the body axis, whatever the material's optical response is; the moment follows an edited separation
+    """
+    source = LocalFieldExpansion(B0=(0.1, 0.0, 0.5), gradient=np.diag([100.0, -200.0, 100.0]))
+    element, r = MagneticTrap(source), (20*μm, -30*μm, 10*μm)
+    dumbbell = Dumbbell(1*μm, material=material)
+    for d in (2*μm, 3*μm):
+        dumbbell.separation = d
+        χ = material.χ_m_tensor
+        scale = 4 / 3 * np.pi * (1*μm)**3 / μ0 * χ @ np.linalg.inv(np.eye(3) + χ / 3)
+        coupling = -scale @ np.diag([-1.0, -1.0, 2.0]) * μ0 / (4 * np.pi * d**3)
+        moments = np.linalg.solve(np.block([[np.eye(3), coupling], [coupling, np.eye(3)]]),
+                                  np.concatenate([scale @ source.B(r)] * 2))
+        moment = moments[:3] + moments[3:]
+        np.testing.assert_allclose(element.magnetic_moment(r, dumbbell), moment, rtol=1e-12, atol=0)
+        np.testing.assert_allclose(element.force(r, 0.0, dumbbell), source.gradB(r).T @ moment, rtol=1e-12, atol=0)
 
 
 # ==================================================================================================

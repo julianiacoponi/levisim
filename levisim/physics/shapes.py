@@ -507,16 +507,29 @@ class Spheroid(Ellipsoid):
     Prolate (needle-like) for a > b, oblate (disk-like) for a < b. An `Ellipsoid(b, b, a)` with
     closed-form depolarisation factors (`spheroid_depolarisation_factors`) and surface area. With
     a = b every number is that of `Sphere(r=a)` exactly.
+
+    The two lengths are the attributes `a_axial` and `b_equatorial`; change these in place. `a`, `b`
+    and `c` are, as for any `Ellipsoid`, the semi-axes along the body x, y and z axes, i.e.
+    a = b = b_equatorial and c = a_axial (so `.a` is not the constructor's a), and cannot be set.
     """
     def __init__(self, a, b, material=None, **kwargs):
         """
         Initialises a Spheroid instance
         """
-        a, b = self._positive('a', a), self._positive('b', b)
-        super().__init__(b, b, a, material=material, **kwargs)
+        _Shape.__init__(self, material, **kwargs)
         # semi-axis along the symmetry axis (body z) and equatorial semi-axis
         # [m]
-        self.a_axial, self.b_equatorial = a, b
+        self.a_axial, self.b_equatorial = self._positive('a', a), self._positive('b', b)
+
+    def _refuse_semi_axis(self, value):
+        raise AttributeError(
+            'a, b and c of a Spheroid are its semi-axes along body x, y and z: set b_equatorial (= a = b) or '
+            'a_axial (= c, along the symmetry axis) instead'
+        )
+
+    a = property(lambda self: self.b_equatorial, _refuse_semi_axis, doc='Semi-axis along body x, `b_equatorial` [m]')
+    b = property(lambda self: self.b_equatorial, _refuse_semi_axis, doc='Semi-axis along body y, `b_equatorial` [m]')
+    c = property(lambda self: self.a_axial, _refuse_semi_axis, doc='Semi-axis along body z, `a_axial` [m]')
 
     @property
     def dimensions(self):
@@ -740,18 +753,49 @@ class Dumbbell(_Shape):
         Initialises a Dumbbell instance
         """
         super().__init__(material, **kwargs)
-        # Sphere radii
-        # [m]
-        self.r1 = self._positive('r1', r1)
-        self.r2 = self.r1 if r2 is None else self._positive('r2', r2)
-        # Centre-to-centre separation
-        # [m]
-        contact = self.r1 + self.r2
-        self.separation = contact if separation is None else self._positive('separation', separation)
-        if self.separation < contact * (1 - 1e-12):
-            raise ValueError(
-                f'separation {self.separation} m < r1 + r2 = {contact} m: overlapping spheres are not supported'
-            )
+        self._set_geometry(r1, r1 if r2 is None else r2, separation)
+
+    def _set_geometry(self, r1, r2, separation):
+        """
+        Stores the sphere radii and the centre-to-centre separation (None: touching spheres) [m];
+        overlapping spheres are refused
+        """
+        r1, r2 = self._positive('r1', r1), self._positive('r2', r2)
+        if separation is not None:
+            separation = self._positive('separation', separation)
+            if separation < (r1 + r2) * (1 - 1e-12):
+                raise ValueError(
+                    f'separation {separation} m < r1 + r2 = {r1 + r2} m: overlapping spheres are not supported (to '
+                    'enlarge the spheres in place, set the separation first, or to None for touching spheres)'
+                )
+        self._geometry = (r1, r2, separation)
+
+    @property
+    def r1(self):
+        """Radius of sphere 1, at negative body z [m]"""
+        return self._geometry[0]
+
+    @r1.setter
+    def r1(self, r1):
+        self._set_geometry(r1, self.r2, self._geometry[2])
+
+    @property
+    def r2(self):
+        """Radius of sphere 2, at positive body z [m]"""
+        return self._geometry[1]
+
+    @r2.setter
+    def r2(self, r2):
+        self._set_geometry(self.r1, r2, self._geometry[2])
+
+    @property
+    def separation(self):
+        """Centre-to-centre separation d; r1 + r2 (touching spheres) as long as none is given [m]"""
+        return self.r1 + self.r2 if self._geometry[2] is None else self._geometry[2]
+
+    @separation.setter
+    def separation(self, separation):
+        self._set_geometry(self.r1, self.r2, separation)
 
     @property
     def dimensions(self):
@@ -823,16 +867,18 @@ class Dumbbell(_Shape):
     @cached_property
     def depolarisation_factors(self):
         """
-        Effective depolarisation factors L_i that give the dumbbell's α_i with its total volume,
-        α_i = ε0 V (εr - 1)/(1 + L_i(εr - 1)), for a real scalar εr (for information; they sum to 1
-        only approximately); NaN for complex or tensor εr
+        Depolarisation (demagnetising) factors of the two coupled dipoles, from the geometry alone ::
+
+            L_∥ = 1/3 - 2Q,   L_⊥ = 1/3 + Q,   Q = V1 V2 / (2π (V1 + V2) d³)
+
+        With the total volume V they give α_i = ε0 V (εr - 1)/(1 + L_i(εr - 1)): exactly for equal
+        spheres, and in the limit εr → 1 for unequal ones, whose polarisability is computed without
+        them (`coupled_dipole_polarisabilities`). Touching equal spheres have (3/8, 3/8, 1/4).
         [·]
         """
-        εr = self.εr
-        if np.ndim(εr) != 0 or np.iscomplexobj(εr) or εr == 1.0:
-            return (np.nan, np.nan, np.nan)
-        α = np.diag(self.static_polarisability_tensor())
-        return tuple(float(L) for L in (ε0 * self.V * (εr - 1) / α - 1) / (εr - 1))
+        V1, V2 = self.sphere_volumes
+        Q = V1 * V2 / (2*π * (V1 + V2) * self.separation**3)
+        return (1/3 + Q, 1/3 + Q, 1/3 - 2*Q)
 
     def static_polarisability_tensor(self, λ=None):
         """

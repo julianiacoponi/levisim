@@ -91,6 +91,11 @@ Sphere(material=FUSED_SILICA, λ=1550 * nm)   # identical ρ, εr, m, α
 Here $\mu = m_1 m_2 / (m_1 + m_2)$ is the reduced mass. `Spheroid(a, a)` and `Ellipsoid(a, a, a)`
 reduce to `Sphere(r=a)` identically.
 
+Dimensions can be edited in place. The two lengths of a `Spheroid` are `a_axial` and `b_equatorial`;
+its `.a`, `.b`, `.c` are, as for every `Ellipsoid`, the semi-axes along body $x, y, z$ (so `.a` is
+equatorial) and are read-only. A `Dumbbell` keeps touching spheres in contact when `r1` or `r2`
+changes, unless a `separation` was given, and refuses overlapping ones.
+
 ### Ellipsoid polarisability
 
 A homogeneous ellipsoid in a uniform field has exact quasi-static polarisability (Bohren & Huffman
