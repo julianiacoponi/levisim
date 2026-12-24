@@ -112,13 +112,14 @@ def test_drift_matrix_has_two_operators_per_degree_of_freedom(make_mtrap, system
 
 @pytest.mark.parametrize('system', SYSTEMS)
 def test_intra_trap_couplings_are_symmetric(make_mtrap, system):
-    mtrap = make_mtrap(system)
-    labels = list(mtrap.labels)
-    for ii, label_j in enumerate(labels):
-        for label_k in labels[ii + 1:]:
-            if label_j[1:] != label_k[1:]:
-                continue
-            assert intra_trap_coupling(mtrap, label_j, label_k) == intra_trap_coupling(mtrap, label_k, label_j)
+    """Off the node the axes of a bead couple through the cavity light: x to y as strongly as y to x"""
+    mtrap = make_mtrap(system, beads=[Bead(Φ=0.8), Bead(Φ=1.1)][:int(system[0])])
+    couplings = mtrap.mechanical_coupling_matrix
+    np.testing.assert_array_equal(couplings, couplings.T)
+    for label_j in mtrap.labels:
+        for label_k in mtrap.labels:
+            if label_j != label_k and label_j[1:] == label_k[1:]:
+                assert abs(couplings[mtrap.label_to_index[label_j], mtrap.label_to_index[label_k]]) > 0.5*kHz
 
 
 @pytest.mark.parametrize('system', ['2×2', '2×3'])
@@ -217,7 +218,7 @@ def test_asymmetric_intra_bead_coupling_agrees_between_LAM_and_numerical_hybridi
     mtrap.setup_linear_amplifier_model_matrices()
     lam, _ = mtrap.all_position_power_spectra(LAM)
     hyb, _ = mtrap.all_position_power_spectra(NUMERICAL_H)
-    np.testing.assert_allclose(np.asarray(hyb), np.asarray(lam), rtol=1e-9)
+    np.testing.assert_allclose(np.asarray(hyb), np.asarray(lam), rtol=1e-12, atol=0)
 
 
 # ----------------------------------------------------------------------------------------------
