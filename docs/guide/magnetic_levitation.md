@@ -22,8 +22,7 @@ U = -\frac{V}{2\mu_0}\,\mathbf{B}\cdot\chi_\mathrm{eff}\,\mathbf{B}, \qquad
 $$
 
 where $N = \mathrm{diag}(N_x, N_y, N_z)$ holds the shape demagnetising factors (`1/3` for a sphere;
-pass `shape_correction=False` to use bare $\chi$). `Trap` warns if the material has no susceptibility
-($\chi_m = 0$, the default of a new `Material`), as the trap then exerts no force. Rotating into the lab frame
+pass `shape_correction=False` to use bare $\chi$). Rotating into the lab frame
 ($\chi_\mathrm{lab} = R\chi_\mathrm{eff}R^\mathsf{T}$), the analytic force and stiffness tensor
 from the field Jacobian $J_{ij} = \partial B_i/\partial r_j$ and Hessian $H_{ijk}$ are
 

@@ -451,17 +451,6 @@ def test_the_force_follows_every_change_of_the_particle():
     assert not np.allclose(before, expected, rtol=0.1, atol=0)
 
 
-def test_trap_says_that_a_particle_without_susceptibility_feels_no_magnetic_force():
-    source = _quadrupole()
-    with pytest.warns(LevisimWarning, match=r"material 'glue' has no magnetic susceptibility \(χ_m = 0\)") as record:
-        trap = Trap(fields=[MagneticTrap(source)], particle=Sphere(r=1e-6, material=Material('glue', ρ=1200.0)))
-    assert record[0].filename == __file__
-    np.testing.assert_array_equal(trap.fields[0].force((1e-6, 0, 0), 0.0, trap.bead), np.zeros(3))
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', LevisimWarning)
-        Trap(fields=[MagneticTrap(source)], particle=Sphere(r=1e-6, material=Material('glue', ρ=1200.0, χ_m=-1e-5)))
-
-
 def test_torque_on_induced_moment():
     element = MagneticTrap(LocalFieldExpansion.axisymmetric(1.0, 10.0, 0.0))
     sphere = Sphere(r=1e-6, material=BISMUTH)
