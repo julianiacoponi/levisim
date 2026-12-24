@@ -141,7 +141,8 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
     Steady-state covariance matrix of the MultiTrap's single-tone Linear Amplifier Model
 
     Solves A·V + V·Aᵀ + D = 0 with levisim's own (time-independent, tweezer-frame) drift matrix.
-    Raises if the drift matrix is unstable, because then no steady state exists. With
+    Raises if the drift matrix is unstable, because then no steady state exists, and warns if no quantum
+    state has this V (a noise that the couplings or the damping require is missing). With
     cavity=False or extra_heating, A and D are those of `quadrature_matrices` (the default
     arguments give the same numbers as before).
     """

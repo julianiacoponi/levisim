@@ -47,6 +47,7 @@ import warnings
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
+from levisim.analysis.gaussian_states import _warn_unphysical
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 
@@ -181,13 +182,16 @@ class QuadratureSystem:
 
     def steady_state_covariance(self):
         """
-        Solves A·V + V·Aᵀ + B·N·Bᵀ = 0 for the intracavity covariance; raises if A is unstable
+        Solves A·V + V·Aᵀ + B·N·Bᵀ = 0 for the intracavity covariance; raises if A is unstable, and warns if no
+        quantum state has this V (the noise that the damping or the couplings in A require is missing)
         """
         growth = self.largest_growth_rate()
         if growth >= 0:
             raise ValueError(f'drift matrix is unstable (largest Re eigenvalue {growth:.3e}), so there is no steady state')
         V = solve_continuous_lyapunov(self.A, -self.diffusion_matrix)
-        return (V + V.T) / 2
+        V = (V + V.T) / 2
+        _warn_unphysical(V, 'B·N·Bᵀ lacks a noise that the damping or the couplings in A require, or two filters of one cavity overlap.')
+        return V
 
     def transfer_matrix(self, ω):
         """

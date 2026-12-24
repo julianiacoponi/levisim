@@ -288,6 +288,13 @@ def test_unstable_system_raises():
         output_mode_covariance(QuadratureSystem.from_multitrap(blue), 'cavity', rectangular_filter(-110*kHz, 30*kHz))
 
 
+def test_a_system_without_the_noise_of_its_damping_warns():
+    """A mode of damping rate γ needs the diffusion γ in the vacuum; half of it leads to V = ½, which no state has"""
+    damped = QuadratureSystem(A=-0.5*kHz*np.eye(2), B=np.sqrt(kHz)*np.eye(2), N=0.5*np.eye(2), labels=['b'])
+    with pytest.warns(LevisimWarning, match='ν_min = 0.5'):
+        damped.steady_state_covariance()
+
+
 def test_overlapping_mirror_support_preserves_vacuum_shot_noise():
     """Overlapping support/mirror (|center| < width/2) keeps raw breakpoints so empty cavity stays V_ff = I."""
     idle = toy_multitrap(dict(x1=150*kHz), dict(x1=0.0), dict(x1=10.0), -150*kHz, κ=60*kHz)

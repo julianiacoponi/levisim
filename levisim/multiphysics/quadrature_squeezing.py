@@ -34,10 +34,14 @@ spectra away from the mechanical resonance: the symmetric bath drives X(ω) with
 (ω² + Ω²)/(2Ω²) relative to a force noise. ``noise='force'`` moves each mechanical mode's position
 diffusion onto its momentum (same dn/dt) and pairs it with Brownian mechanical damping
 (``A_XX = 0, A_PP = -Γ``), which is the model of Deplano et al., Nat. Commun. 16, 4215 (2025),
-Eq. (3), and of the PRA's Appendix A. The cavity's diffusion is unchanged. Note that the
-white-noise Brownian force bath is exact for uncoupled oscillators and in the high-Q / high-n
-regime, but is not completely positive at ultra-low T and low Q (Giovannetti & Vitali, PRA 63,
-023812 (2001)).
+Eq. (3), and of the PRA's Appendix A. The cavity's diffusion is unchanged.
+
+The force noise of a quantum Brownian bath is not white, its symmetrised spectrum rises as
+(ω/Ω) coth(ħω/2kT) (Giovannetti & Vitali, PRA 63, 023812 (2001)). In units of the largest excess
+noise, the spectra with ``noise='force'`` differ from it by 0.4 % for a bath of n = 1 and by 0.006 %
+for n = 10 at g, κ, γ = 2π × (12, 60, 10) kHz and Ω = 2π × 150 kHz, those of levisim's bath by 5 to
+6 %. Below n ≈ 0.1 levisim's bath is the better one (12 % against 2 % at n = 0.02): white force noise
+is not completely positive, the light can violate S_QQ·S_PP − S_QP² ≥ 1, and a warning is issued.
 
 References
 ----------
@@ -52,10 +56,12 @@ import warnings
 import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
-from levisim.core.warnings import LevisimWarning
+from levisim.analysis.gaussian_states import _warn_unphysical
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.covariance import (
     quadrature_diffusion_matrix,
     quadrature_drift_matrix,
+    steady_state_covariance,
 )
 
 __all__ = [
@@ -119,23 +125,17 @@ def steady_state_covariance_with_noise(mtrap, noise='levisim'):
     Solves A·V + V·Aᵀ + D = 0 with the matched drift matrix (`_drift_matrix`, Brownian damping for
     ``noise='force'``) and `diffusion_matrix(mtrap, noise)`; with ``noise='levisim'`` this is
     `levisim.multiphysics.covariance.steady_state_covariance`.
-    Raises ValueError if the drift matrix is unstable.
+    Raises ValueError if the drift matrix is unstable, and warns if no quantum state has this V.
     """
+    if noise == 'levisim':
+        return steady_state_covariance(mtrap)
     A = _drift_matrix(mtrap, noise)
     largest_growth_rate = np.max(np.linalg.eigvals(A).real)
     if largest_growth_rate >= 0:
         raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
     V = solve_continuous_lyapunov(A, -diffusion_matrix(mtrap, noise))
-    if noise == 'force':
-        from levisim.analysis.gaussian_states import symplectic_eigenvalues
-        ν_min = float(symplectic_eigenvalues(V).min())
-        if ν_min < 1.0 - 1e-9:
-            warnings.warn(
-                "steady_state_covariance_with_noise(..., noise='force'): white Brownian force noise "
-                f"violates complete positivity in this low-Q/low-n coupled regime (ν_min = {ν_min:.6f} < 1); "
-                "use noise='levisim' for a completely positive quantum bath.",
-                LevisimWarning, stacklevel=2,
-            )
+    _warn_unphysical(V, "noise='force', a white momentum noise without its commutator, violates complete positivity for a bath of"
+                        " few quanta; use noise='levisim' for a completely positive quantum bath.")
     return V
 
 
@@ -148,11 +148,20 @@ def output_quadrature_spectra(mtrap, ω, noise='levisim'):
     the output quadratures are u_out = −√κ u_c + u_in, where the cavity's noise is n_c = √κ u_in.
     So u_out(ω) = L(ω) n(ω) with L = −√κ [(−iω − A)⁻¹]_c + [1/√κ on the cavity columns], and
     S̄(ω) = L(ω) D L(ω)†. Returns three real arrays over ω, normalised to shot noise (vacuum = 1).
+    Warns if ``noise='force'`` is used for a bath of less than 0.1 quanta (see the module's text).
     ω: angular frequencies [2π·Hz] (scalar or array)
     """
     ω = np.atleast_1d(np.asarray(ω, dtype=float))
     A = _drift_matrix(mtrap, noise)
     D = diffusion_matrix(mtrap, noise)
+    n_bath = min(mtrap.quantum_factor_per_noise_operator[3::2])
+    if noise == 'force' and n_bath < 0.1 and not mtrap.brownian_bath:       # MultiTrap warns about its own brownian_bath
+        warnings.warn(
+            f"{mtrap}: noise='force' is white, but the force noise of a bath of n = {n_bath:.2g} quanta rises with the frequency"
+            ' as (ω/Ω)·coth(ħω/2kT), so the spectra are off by several per cent and can violate S_QQ·S_PP - S_QP² ≥ 1;'
+            " noise='levisim' is closer to a quantum Brownian bath below about 0.1 quanta",
+            LevisimWarning, stacklevel=user_stacklevel(),
+        )
     n = A.shape[0]
     κ = mtrap.cavity.κ
     M = -1j * ω[:, None, None] * np.eye(n)[None] - A[None]
