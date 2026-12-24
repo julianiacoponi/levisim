@@ -101,6 +101,14 @@ def test_a_matrix_that_is_no_state_warns(function):
         function(two_mode_squeezed_vacuum(0.3))
 
 
+def test_a_covariance_in_si_units_is_not_physical():
+    """〈x²〉 and 〈p²〉 of an fg particle in m² and (kg·m/s)²: ν is far below 1, however ill-conditioned the matrix is"""
+    V = np.diag([1e-20, 1e-41, 1e-20, 1e-41])
+    assert not is_physical(V)
+    with pytest.warns(LevisimWarning, match='ν_min = 3.16228e-31'):
+        assert log_negativity(V) > 0
+
+
 def test_hot_and_strongly_squeezed_states_do_not_warn():
     """The rounding errors of ν_min grow with |V|, and with the squeezing"""
     with warnings.catch_warnings():

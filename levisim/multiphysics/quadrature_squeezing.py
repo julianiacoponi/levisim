@@ -154,14 +154,15 @@ def output_quadrature_spectra(mtrap, ω, noise='levisim'):
     ω = np.atleast_1d(np.asarray(ω, dtype=float))
     A = _drift_matrix(mtrap, noise)
     D = diffusion_matrix(mtrap, noise)
-    n_bath = min(mtrap.quantum_factor_per_noise_operator[3::2])
-    if noise == 'force' and n_bath < 0.1 and not mtrap.brownian_bath:       # MultiTrap warns about its own brownian_bath
-        warnings.warn(
-            f"{mtrap}: noise='force' is white, but the force noise of a bath of n = {n_bath:.2g} quanta rises with the frequency"
-            ' as (ω/Ω)·coth(ħω/2kT), so the spectra are off by several per cent and can violate S_QQ·S_PP - S_QP² ≥ 1;'
-            " noise='levisim' is closer to a quantum Brownian bath below about 0.1 quanta",
-            LevisimWarning, stacklevel=user_stacklevel(),
-        )
+    if noise == 'force' and not mtrap.brownian_bath:        # MultiTrap itself warns about its brownian_bath=True
+        n_bath = min(mtrap.quantum_factor_per_noise_operator[3::2])
+        if n_bath < 0.1:
+            warnings.warn(
+                f"{mtrap}: noise='force' is white, but the force noise of a bath of n = {n_bath:.2g} quanta rises with the"
+                ' frequency as (ω/Ω)·coth(ħω/2kT), so the spectra are off by several per cent and can violate'
+                " S_QQ·S_PP - S_QP² ≥ 1; noise='levisim' is closer to a quantum Brownian bath below about 0.1 quanta",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
     n = A.shape[0]
     κ = mtrap.cavity.κ
     M = -1j * ω[:, None, None] * np.eye(n)[None] - A[None]

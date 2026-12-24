@@ -119,7 +119,7 @@ def symplectic_eigenvalues(V):
 
 def _rounding_error(V):
     """
-    Bound on the rounding error of the symplectic eigenvalues of V: ten times ε·cond(V), with ε = 2.2e-16
+    Bound on the relative rounding error of the symplectic eigenvalues of V: ten times ε·cond(V), with ε = 2.2e-16
 
     Strong squeezing next to a warm or anti-squeezed quadrature makes it large: 2e-9 at 30 dB, 2e-7 at 40 dB.
     """
@@ -131,15 +131,15 @@ def is_physical(V, tolerance=1e-9):
     True if V is symmetric, positive definite and satisfies the uncertainty principle
 
     `tolerance` is the largest difference between V_ij and V_ji relative to the largest entry of V (or to 1,
-    the vacuum), and how far a symplectic eigenvalue may be below 1 (or its rounding error, about
-    2e-15·cond(V), if that is larger).
+    the vacuum), and how far a symplectic eigenvalue may be below 1, in addition to its relative rounding
+    error of about 2e-15·cond(V).
     """
     V = np.asarray(V, dtype=float)
     if not np.allclose(V, V.T, rtol=0, atol=tolerance * max(1, np.abs(V).max())):
         return False
     if np.min(np.linalg.eigvalsh(V)) <= 0:
         return False
-    return bool(symplectic_eigenvalues(V).min() >= 1 - max(tolerance, _rounding_error(V)))
+    return bool(symplectic_eigenvalues(V).min() * (1 + _rounding_error(V)) >= 1 - tolerance)
 
 
 def _warn_unphysical(V, reason=(
@@ -232,11 +232,11 @@ def negativity(V, modes=(0,)):
 def is_entangled(V, modes=(0,), tolerance=1e-12):
     """
     PPT test: True if any partially transposed symplectic eigenvalue is below 1 by more than
-    `tolerance` and by more than its rounding error (about 2e-15·cond(V))
+    `tolerance` and by more than its rounding error (about 2e-15·cond(V) of it)
     """
     _warn_unphysical(V)
     ν_tilde = partially_transposed_symplectic_eigenvalues(V, modes)
-    return bool(ν_tilde.min() < 1 - max(tolerance, _rounding_error(V)))
+    return bool(ν_tilde.min() * (1 + _rounding_error(V)) < 1 - tolerance)
 
 
 # ----------------------------------------------------------------------------------------------
