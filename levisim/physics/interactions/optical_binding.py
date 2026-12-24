@@ -238,7 +238,7 @@ def tweezer_polarisation(tweezer):
     return np.real(e).astype(float)
 
 
-def tweezer_field(tweezer, s, order=2, model='gaussian', polarisation=None):
+def tweezer_field(tweezer, s, order=2, model='gaussian', polarisation=None, φ=None):
     """
     Complex field of a Tweezer at the displacement s from its focus, and its derivatives ::
 
@@ -251,14 +251,14 @@ def tweezer_field(tweezer, s, order=2, model='gaussian', polarisation=None):
     whose modulus is `Tweezer.E_field_amplitude`; model='plane_wave': S = i k z. The polarisation ê is
     the tweezer's Jones vector (`Tweezer.polarisation`): real for linear light (lab y by default), so
     the arithmetic of the default tweezer is unchanged, and complex for circular or elliptical light;
-    `polarisation` (a 3-vector) replaces it.
+    `polarisation` (a 3-vector) replaces it. φ [rad] replaces the tweezer's phase `Tweezer.φ`.
     s: shape (3,) [m]
     [V/m, V/m², V/m³]
     """
     x, y, z = (float(value) for value in s)
     k = tweezer.k
     e = tweezer_polarisation(tweezer) if polarisation is None else polarisation
-    amplitude = tweezer.E0 * np.exp(1j * tweezer.φ) * e
+    amplitude = tweezer.E0 * np.exp(1j * (tweezer.φ if φ is None else φ)) * e
     dS = np.zeros(3, dtype=complex)
     d2S = np.zeros((3, 3), dtype=complex)
     if model == 'plane_wave':
@@ -316,8 +316,14 @@ class OpticalBinding(Interaction):
     The stiffness blocks are analytic for order='first' and fourth-order (Richardson-extrapolated)
     central differences of `forces` for 'self_consistent'; `stiffness_blocks(..., method=...)`
     chooses either for cross-validation.
+
+    Attribute `tweezer_phase_sign_convention` [+1]: the sign s of the tweezer phases in the fields,
+    E ∝ exp(i·s·φ). The host sets it (MultiTrap and the nonlinear CavitySimulation to MultiTrap's
+    keyword of this name, MultiParticleFreeSpaceSimulation to +1), so that the binding and the cavity
+    see the same light.
     """
 
+    tweezer_phase_sign_convention = 1
     is_conservative = False
     is_reciprocal = False
 
@@ -426,6 +432,13 @@ class OpticalBinding(Interaction):
             return np.array([0.0, 1.0, 0.0])
         return tweezer_polarisation(self.tweezers[n])
 
+    def tweezer_phase(self, n):
+        """
+        The phase of tweezer n in the fields, `tweezer_phase_sign_convention`·`Tweezer.φ`
+        [rad]
+        """
+        return self.tweezer_phase_sign_convention * self.tweezers[n].φ
+
     def interacting_pairs(self, num_particles):
         """The pairs (n, m), n < m as given, whose tweezers share a wavelength"""
         pairs = []
@@ -448,7 +461,7 @@ class OpticalBinding(Interaction):
         u, du, d2u, α = [], [], [], []
         for n in range(N):
             fields = tweezer_field(self.tweezers[n], positions[n] - self.foci[n], order=order, model=self.tweezer_field,
-                                   polarisation=self.polarisation_of(n))
+                                   polarisation=self.polarisation_of(n), φ=self.tweezer_phase(n))
             u.append(fields[0])
             du.append(fields[1] if order >= 1 else None)
             d2u.append(fields[2] if order >= 2 else None)

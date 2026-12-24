@@ -406,6 +406,58 @@ def test_nonlinear_cavity_simulation_uses_the_binding():
     assert not np.allclose(sim_with.states, sim_without.states)
 
 
+def signed_mtrap(d0, φ, sign, given_traps=False, r=105*nm):
+    """Two equal traps d0 apart along x whose tweezers have the phases φ and 0 in the sign convention `sign`"""
+    interaction = OpticalBinding(traps=pair(d0, φ1=φ, r=r)) if given_traps else OpticalBinding()
+    return MultiTrap(num_traps=2, Cartesian_axes_per_trap=3, tweezers=[Tweezer(Power=400*mW, wx0=730*nm, wy0=730*nm)] * 2,
+                     beads=[Bead(r=r, Φ=π/2), Bead(r=r, Φ=π/2)], trap_positions=[(0, 0, 0), (d0, 0, 0)],
+                     φn_dict={1: φ, 2: 0.0}, tweezer_phase_sign_convention=sign, interactions=[interaction],
+                     gas_kwargs={'P': 1e-3*mbar}, static_cavity_shifts=False)
+
+
+@pytest.mark.parametrize('given_traps', [False, True])
+def test_multitrap_phase_sign_convention_reaches_the_binding(given_traps):
+    """
+    φ = 0.7 with sign -1 is the light of φ = -0.7: the couplings are those of Rieser et al. (2022),
+    Eq. (S3), for Δφ = -0.7, -K_12 = k1 + k2 and -K_21 = k1 - k2, as with φ = -0.7 and sign +1
+    """
+    d0, r = 39.44*μm, 20*nm  # far apart and small: corrections of order 1/kd = 0.4 % and Im α/Re α = 3e-4
+    k1, k2, _ = far_field_constants(pair(d0, φ1=-0.7, r=r))
+    couplings = []
+    for φ, sign in ((0.7, -1), (-0.7, +1)):
+        mtrap = signed_mtrap(d0, φ, sign, given_traps, r)
+        z1, z2 = mtrap.dimensions['z1'], mtrap.dimensions['z2']
+        i, j = mtrap.labels.index('z1'), mtrap.labels.index('z2')
+        g = mtrap.mechanical_coupling_matrix
+        couplings.append(np.array([g[i, j], g[j, i]]) * ħ / (z1.zpf * z2.zpf))
+        np.testing.assert_allclose(couplings[-1], [k1 + k2, k1 - k2], rtol=0.02)
+    np.testing.assert_allclose(couplings[0], couplings[1], rtol=1e-12)
+
+
+@pytest.mark.parametrize('backend', ['numpy', 'numba'])
+def test_nonlinear_cavity_simulation_gives_the_phase_sign_to_the_binding(backend):
+    """The same light in both sign conventions gives the same nonlinear equilibrium and the same trajectory"""
+    if backend == 'numba':
+        pytest.importorskip('numba')
+    runs = [signed_mtrap(3.2*μm, φ, sign).simulate(model='nonlinear', num_samples=50, seed=1, backend=backend,
+                                                   initial_state='zero') for φ, sign in ((0.7, -1), (-0.7, +1))]
+    r_eq = [run.nonlinear_model.r_eq for run in runs]
+    assert np.abs(r_eq[0][:, 2]).min() > 1*nm  # the binding force moves both particles
+    np.testing.assert_allclose(r_eq[0], r_eq[1], rtol=0, atol=1e-9 * np.abs(r_eq[1]).max())
+    np.testing.assert_allclose(runs[0].u_final, runs[1].u_final, rtol=0, atol=1e-8 * np.abs(runs[1].u_final).max())
+
+
+def test_an_interaction_used_in_free_space_takes_the_phases_as_they_are():
+    """One instance used first in a MultiTrap with sign -1 and then in a MultiParticleFreeSpaceSimulation"""
+    traps = pair(3.2*μm, φ1=0.7)
+    positions, particles = at_foci(traps)
+    binding = signed_mtrap(3.2*μm, 0.7, -1).interactions[0]
+    assert binding.tweezer_phase_sign_convention == -1
+    MultiParticleFreeSpaceSimulation(traps=traps, interactions=[binding], num_samples=2, seed=1)
+    assert binding.tweezer_phase_sign_convention == 1
+    np.testing.assert_array_equal(binding.forces(positions, particles), OpticalBinding(traps=traps).forces(positions, particles))
+
+
 # --------------------------------------------------------------------------------------------------
 # Jones-vector polarisation covariance and elliptical-light Jackson cross-check
 # --------------------------------------------------------------------------------------------------

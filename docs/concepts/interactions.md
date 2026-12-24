@@ -109,7 +109,10 @@ or cross-beam overlap (warns above `overlap_tolerance = 1e-3`); tweezers of diff
 not bind (pair skipped with warning); correlated inter-particle recoil shot noise is not modelled.
 Standalone calls need `OpticalBinding(traps=[...])`, whereas `MultiTrap`,
 `MultiParticleFreeSpaceSimulation`, and nonlinear `CavitySimulation` attach their traps
-automatically.
+automatically. The host also sets the sign of the phases in the fields,
+$\mathbf E \propto e^{i s\phi}$, as `binding.tweezer_phase_sign_convention`: `MultiTrap` and the
+nonlinear `CavitySimulation` pass on `MultiTrap`'s keyword of this name, so that cavity and binding
+see the same light.
 
 ## Linearisation in `MultiTrap` and Brownian bath
 

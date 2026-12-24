@@ -187,7 +187,7 @@ class NonlinearCavityModel:
         self.particles = [trap.bead for trap in self.traps]
         self.num_particles = N = len(self.traps)
         for interaction in self.interactions:
-            attach_interaction_traps(interaction, self.traps)
+            attach_interaction_traps(interaction, self.traps, getattr(mtrap, 'tweezer_phase_sign_convention', 1))
         self.n = 2 + 6 * N
         self.labels = ['cavity'] + [f'{axis}{n + 1}' for n in range(N) for axis in 'xyz']
         if trap_positions is None:

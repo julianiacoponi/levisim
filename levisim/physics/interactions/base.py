@@ -27,14 +27,18 @@ __all__ = [
 ]
 
 
-def attach_interaction_traps(interaction, traps):
+def attach_interaction_traps(interaction, traps, tweezer_phase_sign_convention=1):
     """
-    Give an interaction the host's Traps (`Interaction.attach_traps`), if it takes them; objects that
-    only implement `forces` and `stiffness_blocks` are left alone
+    Give an interaction the host's Traps (`Interaction.attach_traps`), if it takes them, and the sign
+    s of the tweezer phases in the host's fields, E ∝ exp(i·s·φ) (`tweezer_phase_sign_convention` of
+    MultiTrap, +1 elsewhere), if it has that attribute (`OpticalBinding`); objects that only implement
+    `forces` and `stiffness_blocks` are left alone
     """
     attach = getattr(interaction, 'attach_traps', None)
     if attach is not None:
         attach(traps)
+    if hasattr(interaction, 'tweezer_phase_sign_convention'):
+        interaction.tweezer_phase_sign_convention = tweezer_phase_sign_convention
 
 
 def as_positions(positions, num_particles=None):

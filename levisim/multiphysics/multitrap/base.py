@@ -1480,7 +1480,7 @@ class MultiTrapBase:
             return
         particles = [trap.bead for trap in self.traps]
         for interaction in self.interactions:
-            _attach_traps(interaction, self.traps)
+            _attach_traps(interaction, self.traps, self.tweezer_phase_sign_convention)
         for interaction in self.interactions:
             self.interaction_stiffness_blocks += interaction.stiffness_blocks(self.interaction_positions, particles)
             self.interaction_static_forces += interaction.forces(self.interaction_positions, particles, 0.0)
