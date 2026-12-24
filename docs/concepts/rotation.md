@@ -93,7 +93,9 @@ $$
 
 The quaternion is renormalised after every step (`project_state`), and the tweezer force uses the
 live orientation-dependent $\hat{\mathbf e}^*\cdot\boldsymbol\alpha_\text{eff}\cdot\hat{\mathbf e}$,
-coupling translation and rotation. Optional arguments: `recoil=True` (force and torque recoil noise
+coupling translation and rotation. The gas noise includes the trap's directed force noise, as in
+`FreeSpaceSimulation`: a `Trap(tweezer=...)` has $\beta = \sqrt 2$ unless it is given `β=0`.
+Optional arguments: `recoil=True` (force and torque recoil noise
 at the initial orientation), `power_modulation`, `external_torque`, `external_force`, and compiled
 feedback helpers (`parametric_feedback`, `torque_drive`, `angular_damping`).
 

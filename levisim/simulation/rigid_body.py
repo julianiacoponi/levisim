@@ -115,8 +115,10 @@ class RigidBodySimulation(StochasticSimulation):
         r0, v0, ω0 [zeros]: initial position [m], lab velocity [m/s] and lab angular velocity
             [rad/s], used when X0 is not given
         gas_damping [True]: rotational and translational gas friction and their thermal noise
-        gas_noise [True]: with gas_damping, include the thermal noise (False keeps only the friction,
-            e.g. to see a driven rotation's deterministic spin-up)
+        gas_noise [True]: with gas_damping, include the thermal noise and the directed force noise of
+            the trap, `Trap.Sdir` = β²·Sth along (cos ψ, sin ψ, 0) as in `FreeSpaceSimulation` (β = √2
+            for the tweezer shorthand, 0 with fields=[...]). False keeps only the friction, e.g. to see
+            a driven rotation's deterministic spin-up
         recoil [False]: the recoil force noise (`Tweezer.noise`) and torque noise
             (`Tweezer.recoil_torque_noise`) of the tweezer light, both evaluated at the initial
             orientation and kept fixed in the body frame (exact for librations about it)
@@ -260,11 +262,15 @@ class RigidBodySimulation(StochasticSimulation):
             T = self.trap.gas.T if self.gas_noise else 0.0
             S_p_gas_body = 2 * kB * T * self.m * self.Γ_cm
             S_L = 2 * kB * T * self.Γ_rot @ self.inertia
+            # the trap's directed force noise, along n in the lab x-y plane
+            n = np.array([np.cos(self.trap.ψ), np.sin(self.trap.ψ), 0.0])
+            S_p_directed = (self.trap.Sdir if self.gas_noise else 0.0) * np.outer(n, n)
         else:
             self.Γ_cm = np.zeros((3, 3))
             self.Γ_rot = np.zeros((3, 3))
             S_p_gas_body = np.zeros((3, 3))
             S_L = np.zeros((3, 3))
+            S_p_directed = np.zeros((3, 3))
         S_p_recoil = np.zeros((3, 3))
         if self.recoil:
             for tweezer in self.tweezers:
@@ -280,9 +286,10 @@ class RigidBodySimulation(StochasticSimulation):
                 else:
                     S_p_field = S_p_field + np.asarray(element.noise(particle), dtype=float)
         self.gas_momentum_noise_psd = S_p_gas_body
+        self.directed_momentum_noise_psd = S_p_directed
         self.recoil_momentum_noise_psd = S_p_recoil
         self.field_momentum_noise_psd = S_p_field
-        self.lab_momentum_noise_psd = S_p_recoil + S_p_field
+        self.lab_momentum_noise_psd = S_p_recoil + S_p_field + S_p_directed
         self.momentum_noise_psd = R0 @ S_p_gas_body @ R0.T + self.lab_momentum_noise_psd
         self.angular_momentum_noise_psd = S_L
 
@@ -469,7 +476,7 @@ class RigidBodySimulation(StochasticSimulation):
     def noise_matrix(self):
         values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
         values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
-        if self.recoil or np.any(self.field_momentum_noise_psd):
+        if self.recoil or np.any(self.lab_momentum_noise_psd):
             values_p_lab, vectors_p_lab = _noise_factor(self.lab_momentum_noise_psd)
             self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_lab])
             G = np.zeros((13, 9))
@@ -488,8 +495,9 @@ class RigidBodySimulation(StochasticSimulation):
         """
         Applies the noise matrix at the instantaneous orientation R(q): body-frame translational gas
         noise (columns 0:3) is rotated to the lab frame by R(q), while body-frame angular momentum
-        noise (columns 3:6) and lab-frame recoil force noise (columns 6:9, when recoil=True) are
-        already in their respective frames.
+        noise (columns 3:6) and the lab-frame force noise (columns 6:9: photon recoil with
+        recoil=True, the trap's directed noise and the elements' own noise) are already in their
+        respective frames.
         """
         G = getattr(self, '_G_cache', None)
         if G is None:

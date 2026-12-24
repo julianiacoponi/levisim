@@ -467,6 +467,38 @@ def controlled_simulation(**kwargs):
     return RigidBodySimulation(**common)
 
 
+def lab_force_noise(sim, orientation=None):
+    """3×3 force noise density that sim.noise_apply gives in the lab frame, from its independent noises one by one"""
+    X = sim.initial_state().copy()
+    if orientation is not None:
+        X[6:10] = orientation
+    S = sim.noise_spectral_densities()
+    columns = np.array([sim.noise_apply(X, unit)[3:6] for unit in np.eye(len(S))])
+    return np.einsum('k,ki,kj->ij', S, columns, columns)
+
+
+def test_rigid_body_force_noise_contains_the_directed_noise_of_the_trap():
+    from levisim.simulation import FreeSpaceSimulation
+    β, ψ = 1.3, 25 * degrees
+    particle = aligned_spheroid()
+    gas = Gas(P=5 * mbar)
+    trap = Trap(tweezer=Tweezer(), particle=particle, gas=gas, β=β, ψ=ψ)
+    # fluctuation-dissipation for the gas and β² times the thermal noise density along (cos ψ, sin ψ, 0), as in the free-space
+    # simulation of the same trap
+    n = np.array([np.cos(ψ), np.sin(ψ), 0])
+    S = 2 * kB * gas.T * particle.m * (trap.Γth_tensor + β**2 * trap.Γth * np.outer(n, n))
+    sim = RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1)
+    np.testing.assert_allclose(lab_force_noise(sim), S, rtol=1e-12, atol=1e-12 * S.max())
+    np.testing.assert_allclose(sim.momentum_noise_psd, S, rtol=1e-12, atol=1e-12 * S.max())
+    free = FreeSpaceSimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1)
+    G = free.noise_matrix()[3:6]
+    np.testing.assert_allclose(G @ np.diag(free.noise_spectral_densities()) @ G.T, S, rtol=1e-12, atol=1e-12 * S.max())
+    # the tweezer shorthand has β = √2; without gas noise there is neither
+    assert Trap(tweezer=Tweezer(), particle=particle).β == pytest.approx(np.sqrt(2), rel=1e-15, abs=0)
+    for quiet in ({'gas_noise': False}, {'gas_damping': False}):
+        assert not np.any(lab_force_noise(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, **quiet)))
+
+
 @pytest.mark.parametrize('method', ['vector_4', 'vector_2'])
 def test_numba_rigid_body_matches_numpy(method):
     pytest.importorskip('numba')
