@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 
 from levisim.core.constants import ħ, π, ε0
-from levisim.core.units import degrees, kHz, mm, nm, μm
+from levisim.core.units import degrees, kHz, mm, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
@@ -28,7 +28,7 @@ from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
-from levisim.physics.fields import PaulTrap
+from levisim.physics.fields import Gravity, HarmonicPotential, PaulTrap
 from levisim.physics.interactions import Coulomb
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import numba_available
@@ -44,7 +44,7 @@ def build(Φs, φs=None, axes=3, **kwargs):
     if φs is not None:
         kwargs['φn_dict'] = {n + 1: φ for n, φ in enumerate(φs)}
     return MultiTrap(num_traps=len(Φs), Cartesian_axes_per_trap=axes, beads=beads, ω_range=ω_RANGE,
-                     cavity_kwargs=DEFAULT_cavity_kwargs, gas_kwargs=DEFAULT_gas_kwargs, **kwargs)
+                     **{'cavity_kwargs': DEFAULT_cavity_kwargs, 'gas_kwargs': DEFAULT_gas_kwargs, **kwargs})
 
 
 def jacobian_at_the_trap_centres(mtrap, model):
@@ -81,6 +81,62 @@ def test_drift_matrix_is_the_nonlinear_jacobian_off_the_node(case):
     U0[0], U0[1] = mtrap.cavity.A0, mtrap.cavity.P0
     dα = model.drift(U0)[:2]
     assert np.abs(dα).max() <= 1e-12 * mtrap.cavity.κ * np.abs(U0[:2]).max()
+
+
+def generic_pair(elements=False, **kwargs):
+    """Two beads off the node in different elliptical beams polarised at θ = 30° and 70° (at 45° x and y are equivalent), the
+    second scattering the light of a third beam into the cavity; optionally with gravity, a tilted harmonic
+    force beside the centre and the scattering force"""
+    extra = {
+        'extra_fields': [
+            Gravity(direction=(0.3, -0.5, -0.8)),
+            HarmonicPotential([[2e-7, 3e-8, 1e-8], [3e-8, 1e-7, -2e-8], [1e-8, -2e-8, 3e-7]], centre=(30*nm, -20*nm, 50*nm)),
+        ],
+        'photon_recoil': True,
+    } if elements else {}
+    drive = Tweezer(Power=400*mW, λ=1064*nm, wx0=1.05*μm, wy0=0.90*μm, θ=70*degrees)
+    return build(
+        [0.6, 1.1], [0.0, 40*degrees],
+        tweezers=[Tweezer(Power=400*mW, λ=1064*nm, wx0=0.95*μm, wy0=0.80*μm, θ=30*degrees),
+                  Tweezer(Power=300*mW, λ=976*nm, wx0=0.65*μm, wy0=0.75*μm, θ=70*degrees)],
+        trap_kwargs=[dict(extra), dict(extra, cavity_drive_tweezer=drive, cavity_drive_field_ratio=0.7)], **kwargs,
+    )
+
+
+def test_drift_matrix_is_the_nonlinear_jacobian_in_different_beams():
+    mtrap = generic_pair()
+    A = quadrature_drift_matrix(mtrap.drift_matrix)
+    J = jacobian_at_the_trap_centres(mtrap, NonlinearCavityModel(mtrap, damping='symmetric'))
+    # measured 2.8e-13 of the largest entry and 5e-11 of every entry
+    assert np.abs(J - A).max() < 1e-11 * np.abs(A).max()
+    entries = np.abs(A) > 1e-9 * np.abs(A).max()
+    np.testing.assert_allclose(J[entries], A[entries], rtol=1e-8)
+
+
+def test_nonlinear_forces_of_the_elements_are_the_sum_of_their_own():
+    """The table of parameters that the NumPy and the compiled drift share, against `force` of every element"""
+    mtrap = generic_pair(elements=True)
+    model = NonlinearCavityModel(mtrap)
+    assert model.compilable and not any(model.generic_elements)
+    for U in model.u_eq + np.random.default_rng(11).normal(scale=400.0, size=(3, model.n)):
+        forces = np.array([
+            sum(np.asarray(element.force(r, 0.0, trap.bead)) for element in trap.fields)
+            for r, trap in zip(model.positions(U[None])[0], mtrap.traps)
+        ])
+        drift = model.term_drift(U[None], ('elements',))[0, 3::2].reshape(2, 3) / model.parameters[:, 3:6]
+        np.testing.assert_allclose(drift, forces, rtol=1e-9, atol=1e-11 * np.abs(forces).max())
+
+
+@pytest.mark.skipif(not numba_available(), reason='needs numba')
+def test_compiled_drift_in_different_beams_with_every_builtin_element():
+    from levisim.simulation.backends.numba_nonlinear import _term_drift
+    model = NonlinearCavityModel(generic_pair(elements=True))
+    for U in model.u_eq + np.random.default_rng(11).normal(scale=400.0, size=(3, model.n)):
+        reference = model.term_drift(U[None], model.terms)[0]
+        compiled = np.zeros(model.n)
+        _term_drift(np.ascontiguousarray(U), np.ascontiguousarray(model.parameters), np.array([True, True, True, False]),
+                    model.compiled_extra_arguments(), compiled)
+        np.testing.assert_allclose(compiled, reference, rtol=1e-11, atol=1e-11 * np.abs(reference).max())
 
 
 @pytest.mark.parametrize('opt_out', ['static_cavity_phases', 'cavity_dispersive_coupling'])
@@ -189,6 +245,8 @@ def test_librational_dispersive_coupling_against_finite_differences():
         d2 = ((U_cav(eθ, ᾱ + 0.5) - U_cav(-eθ, ᾱ + 0.5)) - (U_cav(eθ, ᾱ - 0.5) - U_cav(-eθ, ᾱ - 0.5))) / (2 * h * 2)
         # (central differences with h = 1e-6: ~2e-6 relative error with numpy 2.0 / scipy 1.13)
         assert -d2 * dim.zpf / ħ == pytest.approx(np.real(dim.dispersive_G), rel=1e-5)
+        # ∝ ᾱ, so that this real part gives the whole coupling
+        assert abs((dim.dispersive_G / ᾱ).imag) < 1e-12 * abs(dim.dispersive_G / ᾱ)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -204,8 +262,9 @@ def fd_hessian(f, h):
     return H
 
 
-def test_envelope_hessian_force_and_drive_against_finite_differences():
-    mtrap = build([0.6, 1.1], [0.0, 40*degrees])
+@pytest.mark.parametrize('make', [lambda: build([0.6, 1.1], [0.0, 40*degrees]), generic_pair], ids=['θ = 45°', 'θ = 30°'])
+def test_envelope_hessian_force_and_drive_against_finite_differences(make):
+    mtrap = make()
     trap, E0, w = mtrap.traps[0], mtrap.cavity.E0, mtrap.cavity.waist
     α = mtrap.static_bead_frame_amplitudes[1]
     terms = ('coherent_scattering', 'cavity')
@@ -217,7 +276,8 @@ def test_envelope_hessian_force_and_drive_against_finite_differences():
     np.testing.assert_allclose(H(w) - H(None), K_env, rtol=0, atol=2e-3 * np.abs(K_env).max())
     assert np.abs(K_env).max() < 1e-4 * np.abs(cs.static_cavity_hessian(trap, E0, α)).max()
     d = cs.cavity_axis(trap.drive_tweezer.θ)
-    assert abs(d @ K_env @ d) < 1e-12 * np.abs(K_env).max()  # transverse to the cavity axis
+    # transverse to the cavity axis (K_env is a difference of two matrices 1e4 times larger)
+    assert abs(d @ K_env @ d) < 1e-10 * np.abs(K_env).max()
     # the force with the envelope, against central differences of the potential, away from the centre
     r0 = np.array([40*nm, -25*nm, 60*nm])
     e = np.eye(3)
@@ -395,12 +455,38 @@ def test_dropping_a_light_coupled_axis_warns():
     z = three.dimensions['z1']
     assert G == pytest.approx(abs(z.G), rel=1e-12)
     assert g == pytest.approx(max(abs(three.dimensions['x1'].gxz), abs(three.dimensions['x1'].gyz)), rel=1e-12)
+    # and a dropped y
+    one, _ = capture_warnings(lambda: build([π/4], axes=1))
+    y, x1 = three.dimensions['y1'], three.dimensions['x1']
+    assert one.dropped_axis_couplings()['y1'] == pytest.approx((abs(y.G), abs(x1.gxy)), rel=1e-12)
     # at the node z is decoupled (g_z ∝ cos Φ, g_xz ∝ P0): no warning
     node, warnings = capture_warnings(lambda: build([π/2], axes=2))
     assert not warnings and node.dropped_light_coupled_axes == ()
     # silenced on request
     _, warnings = capture_warnings(lambda: build([π/4], axes=2, dropped_axis_warning=False))
     assert not warnings
+
+
+def test_dropping_the_only_light_coupled_axis_warns():
+    """At the antinode x and y scatter nothing, so that any coupling of z is infinitely larger: it was silent"""
+    antinode, warnings = capture_warnings(lambda: build([0.0], axes=2))
+    assert not np.any(antinode.G_array)
+    assert antinode.dropped_light_coupled_axes == ('z1',) and len(warnings) == 1
+    assert antinode.dropped_axis_couplings()['z1'][0] / kHz == pytest.approx(53.69, rel=1e-4)
+    # a tweezer that is polarised along the cavity axis scatters nothing: no axis couples
+    dark, warnings = capture_warnings(lambda: build([0.0], axes=2, tweezers=[Tweezer(θ=0)]))
+    assert not warnings and dark.dropped_light_coupled_axes == ()
+
+
+def test_dropping_an_axis_along_which_nothing_holds_the_particle_warns():
+    """Blue detuning: the static field pushes the bead out along z, whose couplings are nan (nan > x is False)"""
+    kwargs = dict(cavity_kwargs={**DEFAULT_cavity_kwargs, 'Δ': 195*kHz})
+    with pytest.raises(ValueError, match='z1 statically unstable'):
+        build([0.1*π], axes=3, **kwargs)
+    two, warnings = capture_warnings(lambda: build([0.1*π], axes=2, **kwargs))
+    assert np.isnan(two.dropped_axis_couplings()['z1']).all()
+    assert two.dropped_light_coupled_axes == ('z1',) and len(warnings) == 1
+    assert 'z1: the static forces at the trap centre do not hold the particle' in warnings[0]
 
 
 @pytest.mark.skipif(not numba_available(), reason='needs numba')
@@ -427,7 +513,7 @@ def test_floquet_paul_frequencies_fold_in_the_corrected_static_hessian():
     """A hybrid Paul trap off the node: its exact (Floquet) frequencies include the static cavity Hessian
     with the phases, the envelope and Re α_eff; measured frequencies (decision 8) bypass both"""
     from levisim.core.units import Hz, mbar, mm
-    from levisim.physics.fields import PaulTrap
+    from levisim.physics.fields import Gravity, HarmonicPotential, PaulTrap
     from levisim.physics.trap import Trap
     from levisim.physics.tweezer import Tweezer
     bead = Bead(charge=2000, Φ=π/4)

@@ -69,7 +69,8 @@ Equilibrium and linearisation
 -----------------------------
 `equilibrium()` solves drift(u) = 0 for the whole state by Newton's method from the trap centres
 (the static cavity field and, off the node, the coherent-scattering force displace the particles,
-e.g. tens of nm along z for a 60 nm bead at Φ = π/4). `jacobian` is the derivative of the drift
+e.g. tens of nm along z for a 60 nm bead at Φ = π/4), or follows the forces from there where Newton's
+method ends at a saddle point. `jacobian` is the derivative of the drift
 there (fourth-order central differences of the closed-form forces, per term), and
 `quadrature_system` is the linear model at the TRUE equilibrium, which the split-step integrator
 advances exactly.
@@ -199,11 +200,31 @@ class NonlinearCavityModel:
         self.Δ, self.κ, self.E0 = float(cavity.Δ), float(cavity.κ), float(cavity.E0)
         # the cavity mode's transverse envelope, as MultiTrap(cavity_envelope=True) uses it
         self.cavity_waist = float(cavity.waist) if getattr(mtrap, 'cavity_envelope', False) else None
+        self._warn_about_unused_options()
         self._setup_particles()
         self._setup_linear_part()
         self._setup_noise()
         self.equilibrium()
         self.linearise()
+
+    def _warn_about_unused_options(self):
+        """
+        Issues a LevisimWarning if the MultiTrap leaves out static terms (its options) that follow from the
+        same forces as everything else here, so that they cannot be left out
+        """
+        parts = {
+            'static_cavity_shifts': 'coherent_scattering', 'static_cavity_phases': 'coherent_scattering',
+            'cavity_dispersive_coupling': 'cavity', 'interaction_frequency_shifts': 'interactions',
+        }
+        unused = [f'{name}=False' for name, term in parts.items() if term in self.terms and not getattr(self.mtrap, name, True)]
+        if getattr(self.mtrap, 'cavity_wavenumber', False):
+            unused.append('cavity_wavenumber=True')
+        if unused:
+            warnings.warn(
+                f'the nonlinear cavity model does not use {", ".join(unused)}: its forces contain all of these terms, with the'
+                " tweezers' wavenumber, so its linearisation is that of a MultiTrap without these options",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     # ------------------------------------------------------------------------------------------
     # parameters
@@ -236,6 +257,10 @@ class NonlinearCavityModel:
                 else:
                     shifted = mtrap.static_cavity_shifts or index in getattr(mtrap, 'floquet_paul_traps', ())
                     Ω = mtrap.static_shifted_Ωj[index][axis] if shifted else trap.Ωj[axis]
+                    if not Ω > 0:
+                        # the static forces at the trap centre do not hold the particle along this axis; its
+                        # frequency is only the unit of the quadratures
+                        Ω = trap.Ωj[axis]
                     zpf = np.sqrt(ħ / 2 / (m * Ω))
                     Γ = trap.Γth_j[axis] + trap._element_bath(axis, Ω)[0]
                 self.Ω[n, a] = Ω
@@ -603,36 +628,140 @@ class NonlinearCavityModel:
 
     def equilibrium(self, max_iterations=200, tol=1e-12, max_displacement_step=20e-9):
         """
-        Solves drift(U) = 0 by Newton's method from the trap centres (U = 0); sets u_eq, r_eq, α_eq
+        The state in which the particles rest, drift(U) = 0; sets u_eq, r_eq, α_eq and returns u_eq
+        (absolute quadratures)
 
-        Each Newton step is scaled down, if needed, so that no particle moves by more than
-        max_displacement_step [m] (a trust region: the potential is periodic on the scale λ/2, and a
-        full step from the trap centre can overshoot into the next well when the static field is
-        strong). Converged when the Newton step is below tol on every
-        quadrature (relative to max(1, abs(U))). Returns u_eq (absolute quadratures).
+        Newton's method from the trap centres (U = 0). Each step is scaled down, if needed, so that no
+        particle moves by more than max_displacement_step [m] (a trust region: the potential is
+        periodic on the scale λ/2, and a full step from the trap centre can overshoot into the next
+        well when the static field is strong). Converged when the step is below tol on every quadrature
+        (relative to max(1, abs(U))).
+
+        The forces also balance at points that do not hold the particles: two equal beads with opposite
+        tweezer phases send no light into the cavity while they sit at their trap centres, but the
+        slightest displacement builds up a field that pulls them further apart. If Newton's method ends
+        at such a saddle, or does not converge in max_iterations steps, the equilibrium is the one that
+        the particles reach from the trap centres when they follow the forces slowly (`_settle`; of two
+        mirror images it is one). Raises RuntimeError if they reach none.
         """
-        U = np.zeros(self.n)
-        X_rows = np.array([2 + 2 * j for j in range(3 * self.num_particles)])
-        zpf = self.zpf.ravel()
-        for iteration in range(max_iterations):
-            J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
-            step = np.linalg.solve(J, -self.drift(U, secular=True))
-            largest = np.max(np.abs(step[X_rows]) * zpf) if len(X_rows) else 0.0
-            if largest > max_displacement_step:
-                step = step * (max_displacement_step / largest)
-            U = U + step
-            if np.all(np.abs(step) <= tol * np.maximum(1.0, np.abs(U))):
-                break
-        else:
-            raise RuntimeError(f'the equilibrium solve did not converge in {max_iterations} Newton steps')
-        self.equilibrium_iterations = iteration + 1
+        U, iterations = self._newton(np.zeros(self.n), max_iterations, tol, max_displacement_step)
+        softest = None if U is None else self._softest_stiffness(U)
+        if softest is None or softest.real <= 0:
+            settled, r, steps = self._settle(max_iterations, tol, max_displacement_step)
+            iterations += steps
+            if settled is not None:
+                U = settled
+                logger.debug('Nonlinear equilibrium: Newton\'s method from the trap centres found no point that holds'
+                             ' the particles, which reach one along the forces in {} steps', steps)
+            elif softest is None or softest.real <= -abs(softest.imag):
+                msg = (
+                    'NonlinearCavityModel: found no equilibrium that holds the particles. Following the forces from'
+                    f' the trap centres, they are at r = {np.array2string(r / 1e-9, precision=4)} nm after {steps} steps'
+                    ' and still move. Reduce the forces that pull them out of their traps (the static cavity field, with'
+                    ' a larger detuning or a smaller cavity_drive_field_ratio, or the scattering force of a PhotonRecoil'
+                    ' element), or make the traps stronger'
+                )
+                logger.error(msg)
+                raise RuntimeError(msg)
+            # else: the particles circle about U without coming to rest, because the cavity field follows
+            # them with a phase lag; an instability of the linearised dynamics, which MultiTrap reports
+        self.equilibrium_iterations = iterations
         self.u_eq = U
         self.r_eq = self.positions(U[None])[0]
         self.α_eq = complex(U[0] + 1j * U[1]) / 2
         self.residual = self.drift(U, secular=True)
-        logger.debug('Nonlinear equilibrium in {} Newton steps: α = {:.6g}, r = {} nm', iteration + 1,
+        logger.debug('Nonlinear equilibrium in {} steps: α = {:.6g}, r = {} nm', iterations,
                      self.α_eq, np.array2string(self.r_eq / 1e-9, precision=4))
         return U
+
+    def _newton(self, U, max_iterations, tol, max_displacement_step):
+        """
+        The root of the drift that Newton's method reaches from U (None if it does not converge) and the
+        number of steps; see `equilibrium`
+        """
+        for iteration in range(max_iterations):
+            J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+            try:
+                step = np.linalg.solve(J, -self.drift(U, secular=True))
+            except np.linalg.LinAlgError:
+                return None, iteration
+            largest = np.max(np.abs(step[2::2]) * self.zpf.ravel())
+            if not np.isfinite(largest):
+                return None, iteration
+            if largest > max_displacement_step:
+                step = step * (max_displacement_step / largest)
+            U = U + step
+            if np.all(np.abs(step) <= tol * np.maximum(1.0, np.abs(U))):
+                return U, iteration + 1
+        return None, max_iterations
+
+    def _at_rest(self, r):
+        """
+        The state U of particles that are held at the displacements r (3N,) [m], in the cavity field that
+        they scatter there, the forces F (3N,) on them [N] and their stiffness K = -∂F/∂r (3N, 3N) with
+        the field following the particles [N/m]
+        """
+        cavity, iX, iP = np.arange(2), np.arange(2, self.n, 2), np.arange(3, self.n, 2)
+        zpf, inv_P = self.zpf.ravel(), self.parameters[:, _INV_P].ravel()
+        U = np.zeros((3, self.n))
+        U[:, iX] = r / zpf
+        # dX/dt = 0 (P is not 0 with damping='symmetric')
+        dP_dX = -np.diag(self.L0[np.ix_(iX, iX)]) / np.diag(self.L0[np.ix_(iX, iP)])
+        U[:, iP] = dP_dX * U[:, iX]
+        # dα/dt = 0, which is linear in the field at fixed positions: from its values at A, P = 0 and 1
+        U[1, 0] = U[2, 1] = 1.0
+        dα = self.drift(U, secular=True)[:, cavity]
+        U = U[0]
+        U[cavity] = np.linalg.solve((dα[1:] - dα[0]).T, -dα[0])
+        F = self.drift(U, secular=True)[iP] / inv_P
+        J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+        dα_dX = -np.linalg.solve(J[np.ix_(cavity, cavity)], J[np.ix_(cavity, iX)])
+        dF_dX = J[np.ix_(iP, iX)] + J[np.ix_(iP, cavity)] @ dα_dX + J[np.ix_(iP, iP)] * dP_dX
+        return U, F, -dF_dX / inv_P[:, None] / zpf
+
+    def _softest_stiffness(self, U):
+        """
+        The eigenvalue with the smallest real part of the stiffness of `_at_rest` at the positions in the
+        state U: not positive where the forces do not hold the particles
+        [N/m]
+        """
+        k = np.linalg.eigvals(self._at_rest(U[2::2] * self.zpf.ravel())[2])
+        return complex(k[np.argmin(k.real)])
+
+    def _settle(self, max_iterations, tol, max_displacement_step, max_steps=2000):
+        """
+        Where particles that start at the trap centres come to rest when they move along the forces, at a
+        speed proportional to them (no inertia): the state there (None if they still move after
+        max_steps), the last displacements r (N, 3) [m] and the number of steps
+
+        Implicit Euler steps Δr = (K + k)⁻¹·F of that motion, with K the stiffness of `_at_rest` and k its
+        largest eigenvalue (at least twice a negative one), at most max_displacement_step/2 long [m],
+        until Newton's method reaches a point that holds the particles from there. Where the forces
+        vanish at a saddle, a step of max_displacement_step/20 along its unstable direction leaves it.
+        """
+        r = np.zeros(3 * self.num_particles)
+        reach = 0.5 * max_displacement_step
+        for step in range(max_steps):
+            U, F, K = self._at_rest(r)
+            k, directions = np.linalg.eig(K)
+            softest = np.argmin(k.real)
+            if k[softest].real > 0 and np.max(np.abs(np.linalg.solve(K, F))) <= reach:
+                U_eq, iterations = self._newton(U, max_iterations, tol, max_displacement_step)
+                if U_eq is not None and self._softest_stiffness(U_eq).real > 0:
+                    return U_eq, self.positions(U_eq[None])[0], step + iterations
+            Δr = np.linalg.solve(K + max(np.max(np.abs(k)), -2 * k[softest].real) * np.eye(r.size), F)
+            largest = np.max(np.abs(Δr))
+            if largest > reach:
+                Δr *= reach / largest
+            elif k[softest].real < 0 and largest < 1e-3 * reach:
+                away = directions[:, softest].real
+                away = away / np.max(np.abs(away))
+                push = away @ F / np.max(np.abs(k))
+                # the side to which the forces point; the first large component positive if they do not
+                side = push if abs(push) > 1e-18 else away[np.argmax(np.abs(away) > 0.5)]
+                Δr = 0.1 * reach * np.sign(side) * away
+            r = r + Δr
+        return None, r.reshape(-1, 3), max_steps
 
     def linearise(self):
         """

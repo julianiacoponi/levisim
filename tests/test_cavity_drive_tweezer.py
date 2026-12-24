@@ -18,6 +18,8 @@ from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
 from levisim.physics.fields import HarmonicPotential, PhotonRecoil
+from levisim.physics.particle import body_axis_to_quaternion
+from levisim.physics.shapes import Spheroid
 from levisim.physics.trap import MissingOpticalFieldError, Trap
 from levisim.physics.tweezer import Tweezer
 
@@ -47,6 +49,16 @@ def test_default_drive_is_the_trapping_tweezer_exactly():
     assert trap.drive_tweezer is TWEEZER_976
     assert trap.cavity_drive_field_ratio == 1.0
     assert trap.cavity_drive_field == TWEEZER_976.E0
+
+
+def test_the_drive_uses_the_polarisability_along_its_own_polarisation():
+    """A spheroid that is symmetric about z has the polarisability α_xx for light of any polarisation in the x-y plane,
+    whatever the polarisation of the beam that traps it"""
+    spheroid = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((0, 0, 1)), Φ=0.6)
+    drive = Tweezer(θ=60*degrees)
+    trap = Trap(tweezer=Tweezer(θ=60*degrees, polarisation=(1, 1, 0)), particle=spheroid, cavity_drive_tweezer=drive)
+    α_xx = spheroid.polarisability_tensor(drive.λ, radiation_reaction=True)[0, 0]
+    assert cs.drive_polarisability(trap) == pytest.approx(float(np.real(α_xx)), rel=1e-12, abs=0)
 
 
 def test_explicit_own_tweezer_with_unit_ratio_is_bit_identical():

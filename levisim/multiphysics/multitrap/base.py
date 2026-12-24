@@ -126,8 +126,8 @@ def equilibrium_linearisation(mtrap, model):
     The linear parameters of `MultiTrap.from_nonlinear_equilibrium` from the Jacobian of a
     NonlinearCavityModel (damping='symmetric') of `mtrap` at its equilibrium, as a dict with
     'Ω' {trap index: {axis: Ω}}, 'G' {label: G}, 'mechanical_coupling_matrix' (over mtrap.labels),
-    'α' (cavity-frame static field), 'dispersive_shift' (the pull Δ_eff - Δ) and 'stiffness'
-    (N, 3, N, 3) [N/m]
+    'α' (cavity-frame static field), 'dispersive_shift' (the pull Δ_eff - Δ), 'stiffness'
+    (N, 3, N, 3) [N/m] and 'dropped_axis_couplings' (as `MultiTrap.dropped_axis_couplings`)
 
     The model's quadratures are X_j = r_j/x_zpf,j and P_j = p_j/(m·Ω_j·x_zpf,j) with mtrap's
     frequencies, so the Jacobian gives the physical derivatives: the stiffness
@@ -167,23 +167,29 @@ def equilibrium_linearisation(mtrap, model):
             else:
                 Ω[n][axis] = float(np.sqrt(K_aa / trap.bead.m))
             zpf_new[p, a] = np.sqrt(ħ / 2 / (trap.bead.m * Ω[n][axis]))
-    G = {}
-    for label in mtrap.labels:
-        p, a = mtrap.dimensions[label].trap_index - 1, 'xyz'.index(label[0])
+    # the couplings of every axis of every particle, also of those that mtrap leaves out
+    G_all, g_all = np.zeros((N, 3), dtype=complex), np.zeros((N, 3, N, 3))
+    for p, a in np.ndindex(N, 3):
         dF_dA = J[iX(p, a) + 1, 0] / inv_P[p, a]
         dF_dP = J[iX(p, a) + 1, 1] / inv_P[p, a]
-        G[label] = complex(dF_dA, dF_dP) * zpf_new[p, a] / ħ
-    g = np.zeros((len(mtrap.labels), len(mtrap.labels)))
-    for jj, label_j in enumerate(mtrap.labels):
-        p, a = mtrap.dimensions[label_j].trap_index - 1, 'xyz'.index(label_j[0])
-        for kk, label_k in enumerate(mtrap.labels):
-            if jj == kk:
-                continue
-            q, b = mtrap.dimensions[label_k].trap_index - 1, 'xyz'.index(label_k[0])
-            g[jj, kk] = hessian_to_coupling_rate(K[p, a, q, b], zpf_new[p, a], zpf_new[q, b])
+        G_all[p, a] = complex(dF_dA, dF_dP) * zpf_new[p, a] / ħ
+        for q, b in np.ndindex(N, 3):
+            if (p, a) != (q, b):
+                g_all[p, a, q, b] = hessian_to_coupling_rate(K[p, a, q, b], zpf_new[p, a], zpf_new[q, b])
+    index = {label: (dim.trap_index - 1, 'xyz'.index(label[0])) for label, dim in mtrap.dimensions.items()}
+    G = {label: complex(G_all[index[label]]) for label in mtrap.labels}
+    g = np.array([[g_all[index[j] + index[k]] for k in mtrap.labels] for j in mtrap.labels])
+    left_out = {
+        f'{axis}{p + 1}': (
+            float(abs(G_all[p, a])),
+            float(max((abs(g_all[(p, a) + index[k]]) for k in mtrap.labels if index[k][0] == p), default=0.0)),
+        )
+        for p in range(N) for a, axis in enumerate('xyz') if f'{axis}{p + 1}' not in modelled
+    }
     return {
         'Ω': Ω, 'G': G, 'mechanical_coupling_matrix': g, 'α': model.α_eq,
         'dispersive_shift': float(J[1, 0]) - float(mtrap.cavity.Δ), 'stiffness': K,
+        'dropped_axis_couplings': left_out,
     }
 
 
@@ -399,7 +405,7 @@ class MultiTrapBase:
         # Linear Amplifier Model methods and QuadratureSystem.from_multitrap only
         self.brownian_bath = bool(kwargs.get('brownian_bath', False))
         # the linearisation of MultiTrap.from_nonlinear_equilibrium (None: the closed forms at the
-        # trap centres)
+        # trap centres; empty while it is being calculated)
         self.equilibrium_linearisation = kwargs.get('_equilibrium_linearisation')
 
         if self.toy_params:
@@ -415,6 +421,7 @@ class MultiTrapBase:
             self.setup_levitated_physics(**kwargs)
             self._warn_about_kicks()
             self._warn_about_feedback(kwargs.get('trap_kwargs'))
+            self._warn_about_linearisation_points()
             # the cavity is built after the tweezers, so that it is driven at their frequency
             self.cavity = Cavity(**self._cavity_kwargs_with_tweezer_frequency(cavity_kwargs))
             self._check_trap_positions_against_cavity_phases()
@@ -456,7 +463,11 @@ class MultiTrapBase:
         if self.equilibrium_linearisation:
             # MultiTrap.from_nonlinear_equilibrium: every coupling from the stiffness at the equilibrium
             self.mechanical_coupling_matrix = np.array(self.equilibrium_linearisation['mechanical_coupling_matrix'], dtype=float)
-
+            for dim in self.dimensions.values():
+                for j, k in ('xy', 'xz', 'yz'):
+                    pair = [f'{j}{dim.trap_index}', f'{k}{dim.trap_index}']
+                    if all(label in self.dimensions for label in pair):
+                        setattr(dim, f'g{j}{k}', float(self.mechanical_coupling_matrix[tuple(map(self.labels.index, pair))]))
 
         # ------------------------------------------------------------------------------------------
         # PHOTON RECOIL HEATING (on by default with physical parameters)
@@ -589,8 +600,10 @@ class MultiTrapBase:
         The static cavity force (tens of nm along z off the node), the scattering force of a
         `PhotonRecoil` element, `Gravity` and the pair forces of the `interactions` displace the
         particles from their trap centres, where `MultiTrap` linearises; off the node its drift matrix
-        then differs from the linearisation at the equilibrium by ~1-6 %. This constructor builds
-        `MultiTrap(**kwargs)`, solves for the equilibrium of
+        then differs from the linearisation at the equilibrium by ~1-6 %. The scattering force of the
+        tweezer is often the largest of them (355 nm along z for a 60 nm silica sphere), but a trap has it only
+        with trap_kwargs=[{'photon_recoil': True}]; MultiTrap's own photon_recoil is the heating alone.
+        This constructor builds `MultiTrap(**kwargs)`, solves for the equilibrium of
         `levisim.simulation.nonlinear_cavity.NonlinearCavityModel` (damping='symmetric', with the
         MultiTrap's interactions), and builds the MultiTrap again with every linear parameter taken
         from the Jacobian there (`equilibrium_linearisation`):
@@ -608,10 +621,12 @@ class MultiTrapBase:
         quadratures of the new frequencies), and every method (numerical, hybridisation, analytic)
         uses it. The model is kept as `mtrap.nonlinear_model` and the equilibrium displacements as
         `mtrap.equilibrium_displacements` (N, 3) [m]. Frequencies given through override_Ω_dict are
-        replaced by the curvature of the force elements (the nonlinear model integrates those).
+        replaced by the curvature of the force elements (the nonlinear model integrates those), and
+        static_cavity_shifts, static_cavity_phases, cavity_dispersive_coupling or
+        interaction_frequency_shifts=False and cavity_wavenumber=True have no effect (LevisimWarning).
         Translational dimensions and physical parameters only; not for traps with a `PaulTrap` (a
-        time-dependent force: NotImplementedError). Raises ValueError if a modelled axis has no
-        restoring stiffness at the equilibrium.
+        time-dependent force: NotImplementedError). Raises RuntimeError if the forces hold the particles
+        nowhere, and ValueError if a modelled axis has no restoring stiffness at the equilibrium.
         """
         from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
         if kwargs.get('toy_params'):
@@ -619,7 +634,13 @@ class MultiTrapBase:
             logger.error(msg)
             raise ValueError(msg)
         kwargs.pop('_equilibrium_linearisation', None)
-        centre = cls(**kwargs)
+        # the MultiTrap at the trap centres gives the model its particles, light and baths; its frequencies
+        # are only the units of the model's quadratures, so the forces there need not hold the particles.
+        # Its warnings are about the linearisation at the centres: those that also hold for the one at the
+        # equilibrium are given with it below
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', LevisimWarning)
+            centre = cls(**kwargs, _equilibrium_linearisation={})
         from levisim.physics.fields.electric import PaulTrap
         paul = [trap.trap_index for trap in centre.traps if trap.fields_of_type(PaulTrap)]
         if paul:
@@ -1517,6 +1538,27 @@ class MultiTrapBase:
                 LevisimWarning, stacklevel=user_stacklevel(),
             )
 
+    def _warn_about_linearisation_points(self):
+        """
+        Issues a LevisimWarning if a trap is linearised away from its centre (`Trap.linearisation_point`):
+        its stiffness and its recoil heating are taken there, the light that its bead scatters into the
+        cavity, the static cavity field and the pull of the cavity at the trap centre. At the equilibrium
+        of the nonlinear model all of them are taken at the particle
+        """
+        if self.equilibrium_linearisation:
+            return
+        moved = [trap for trap in self.traps if trap.drive_tweezer.k * np.linalg.norm(trap.linearisation_point) > 0.01]
+        if moved:
+            points = ', '.join(
+                f'{np.array2string(trap.linearisation_point / nm, precision=4)} nm in trap {trap.trap_index}' for trap in moved
+            )
+            warnings.warn(
+                f'{self}: linearisation_point = {points}: the trap frequencies are those at this point, but the couplings to'
+                ' the cavity and its static field are those of a bead at the trap centre.'
+                ' MultiTrap.from_nonlinear_equilibrium takes all of them where the particles rest',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+
     def _warn_about_feedback(self, trap_kwargs):
         """
         Issues a LevisimWarning if `trap_kwargs` asks for feedback damping or for a directed force noise β,
@@ -1688,14 +1730,18 @@ class MultiTrapBase:
                 without_cavity[axis] = _shifted_frequency(Ω_tw, K_own, m)
                 shifted[axis] = _shifted_frequency(Ω_tw, K_cavity + K_own, m)
                 if axis in modelled_axes and np.isnan(shifted[axis]):
-                    relative = (K_cavity + K_own) / (m * Ω_tw**2)
-                    msg = (
-                        f'the static cavity field and interactions make {axis}{n} statically unstable: Ω{axis}{n},tw/2π ='
-                        f' {Ω_tw / kHz:.4g} kHz and the static stiffness K/m = {relative:.4g}·Ω² gives Ω² ≤ 0'
-                        ' (pass static_cavity_shifts=False to leave the static cavity shifts out)'
-                    )
-                    logger.error(msg)
-                    raise ValueError(msg)
+                    if self.equilibrium_linearisation is None:
+                        relative = (K_cavity + K_own) / (m * Ω_tw**2)
+                        msg = (
+                            f'the static cavity field and interactions make {axis}{n} statically unstable: Ω{axis}{n},tw/2π ='
+                            f' {Ω_tw / kHz:.4g} kHz and the static stiffness K/m = {relative:.4g}·Ω² at the trap centre gives'
+                            ' Ω² ≤ 0. If the particles rest elsewhere, MultiTrap.from_nonlinear_equilibrium linearises there;'
+                            ' static_cavity_shifts=False leaves the static cavity shifts out'
+                        )
+                        logger.error(msg)
+                        raise ValueError(msg)
+                    # from_nonlinear_equilibrium: only a unit for the quadratures of the nonlinear model
+                    shifted[axis] = Ω_tw
             if self.equilibrium_linearisation:
                 # MultiTrap.from_nonlinear_equilibrium: √(K_jj/m) of the stiffness at the equilibrium
                 shifted = dict(self.equilibrium_linearisation['Ω'][n])
@@ -1879,13 +1925,16 @@ class MultiTrapBase:
         g_j·e^{iΦ_CS}, plus the dispersive coupling with cavity_dispersive_coupling) and max abs(g)
         the largest direct coupling gjk to a modelled axis k of the same particle (from the
         coherent-scattering Hessian and the static cavity stiffness), both with the axis's zero-point
-        fluctuation at its (shifted) frequency. Off the node z couples to the phase quadrature
-        (g_z ∝ cos Φ) and to x and y (g_xz, g_yz ∝ P0·sin Φ), so a 2-axis model drops a light-coupled
-        axis. Physical parameters only (empty for toy parameters).
+        fluctuation at its (shifted) frequency; nan if the static forces do not hold the particle along
+        the axis. Off the node z couples to the phase quadrature (g_z ∝ cos Φ) and to x and y (g_xz,
+        g_yz ∝ P0·sin Φ), so a 2-axis model drops a light-coupled axis. Physical parameters only (empty
+        for toy parameters).
         """
         couplings = {}
         if self.toy_params:
             return couplings
+        if self.equilibrium_linearisation:
+            return dict(self.equilibrium_linearisation['dropped_axis_couplings'])
         modelled = [axis for axis in self.axes_per_trap if axis in ('x', 'y', 'z')]
         dropped = [axis for axis in 'xyz' if axis not in modelled]
         if not dropped:
@@ -1927,21 +1976,23 @@ class MultiTrapBase:
         """
         Issues a LevisimWarning if a Cartesian axis that this MultiTrap leaves out couples to the light or to a
         modelled axis by more than `threshold` × the largest light-mechanical coupling abs(G) of the
-        modelled dimensions (`dropped_axis_couplings`): its dynamics, which can change the stability
-        and the spectra, are then missing. E.g. off the node a 2 × 2 system can be stable with two
-        axes per particle and unstable with three. MultiTrap(dropped_axis_warning=False) silences it.
+        modelled dimensions (`dropped_axis_couplings`), or if the particle is not held along it: its
+        dynamics, which can change the stability and the spectra, are then missing. E.g. off the node a
+        2 × 2 system can be stable with two axes per particle and unstable with three.
+        MultiTrap(dropped_axis_warning=False) silences it.
         """
         self.dropped_light_coupled_axes = ()
-        couplings = self.dropped_axis_couplings()
-        if not couplings:
-            return
         scale = max((abs(dim.G) for dim in self.dimensions.values()), default=0.0)
-        if not scale > 0:
-            return
-        coupled = {label: values for label, values in couplings.items() if max(values) > threshold * scale}
+        # (not <= also holds for the nan of an axis along which the static forces do not hold the particle)
+        coupled = {
+            label: values for label, values in self.dropped_axis_couplings().items()
+            if any(not value <= threshold * scale for value in values)
+        }
         if coupled:
             details = ', '.join(
-                f'{label}: |G|/2π = {G / kHz:.4g} kHz, max |g|/2π = {g / kHz:.4g} kHz' for label, (G, g) in coupled.items()
+                f'{label}: |G|/2π = {G / kHz:.4g} kHz, max |g|/2π = {g / kHz:.4g} kHz' if np.isfinite(G) else
+                f'{label}: the static forces at the trap centre do not hold the particle'
+                for label, (G, g) in coupled.items()
             )
             warnings.warn(
                 f'{self}: the axes {", ".join(coupled)} are left out (Cartesian_axes_per_trap ='

@@ -118,19 +118,36 @@ linearise around the true static fixed point of the nonlinear cavity model inste
 centres, use the opt-in constructor:
 
 ```python
+from levisim import MultiTrap, Bead
+from levisim.core.constants import π
+from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
+
 mtrap = MultiTrap.from_nonlinear_equilibrium(
-    num_traps=2, Cartesian_axes_per_trap=3,
+    Cartesian_axes_per_trap=3, beads=[Bead(Φ=π/4)], trap_kwargs=[{'photon_recoil': True}],
     gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
 )
 mtrap.equilibrium_displacements   # (N, 3) displacements from trap centres [m]
 mtrap.nonlinear_model             # underlying NonlinearCavityModel
 ```
 
-This builds `MultiTrap` from the exact Jacobian at the solved equilibrium
+**The scattering force of the tweezer is left out by default.** For the 60.1 nm sphere of the figure it is
+$2.9\times10^{-14}$ N along $z$, ten times the cavity's $2.7\times10^{-15}$ N at $\Phi = \pi/4$, and moves
+the equilibrium there from $z = 34.5$ to $390$ nm, with $\Omega/2\pi = (154.7, 134.7, 41.0)$ instead of
+$(157.4, 137.0, 42.1)$ kHz. The `'photon_recoil': True` in `trap_kwargs` above includes it. The
+`photon_recoil` option of `MultiTrap` itself (on by default) is the *heating* by the same photons.
+
+The constructor builds `MultiTrap` from the exact Jacobian at the solved equilibrium
 (`equilibrium_linearisation`), matching the nonlinear drift Jacobian to $\sim 3\times10^{-13}$ for
-all seven QLT methods. Note that `override_Ω_dict` is replaced by the force-element curvature at the
-equilibrium, and librational dimensions are not supported. See
-[Cavity simulations](../guide/cavity_simulations.md) for the full nonlinear time-domain solver.
+all seven QLT methods. Its forces contain all the static terms above, so it warns if you switch one
+off (`cavity_envelope` and `cavity_effective_polarisability` do apply). `override_Ω_dict` is
+replaced by the force-element curvature at the equilibrium, and librational dimensions are not
+supported. See [Cavity simulations](../guide/cavity_simulations.md) for the full nonlinear time-domain solver.
+
+The equilibrium is the one that the particles reach from the trap centres when they follow the forces
+slowly. The balance next to the trap centres need not be one: the light of two beads in antiphase cancels in the
+cavity while they sit there, but any displacement builds up a field that pulls them further apart, to
+$z = -58.5$ and $87.6$ nm at $\Phi_1 = \Phi_2 = 0.2\pi$ (or the mirror image). `RuntimeError` means that
+the forces hold the particles nowhere.
 
 ## Caveat: dropped light-coupled axes
 
@@ -138,4 +155,5 @@ Modeling fewer than three axes per particle off the node drops $z$, which couple
 phase quadrature ($g_z \propto \cos\Phi$) and to $x, y$ ($g_{xz}, g_{yz} \propto P_0\sin\Phi$) —
 and can alter linear stability (e.g. a 2-axis off-node model can appear stable while the full 3-axis
 model is unstable). `MultiTrap` inspects `dropped_axis_couplings` and issues a `LevisimWarning` whenever an
-omitted axis couples above $10^{-3}\max|G|$; pass `dropped_axis_warning=False` to silence it.
+omitted axis couples above $10^{-3}\max|G|$ of the modelled ones, or does not hold the particle; pass
+`dropped_axis_warning=False` to silence it.

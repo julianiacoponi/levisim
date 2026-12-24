@@ -4,6 +4,7 @@ Brownian (velocity) bath
 """
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
 
 from levisim.core.constants import e, kB, ħ, ε0, π
 from levisim.core.units import Hz, degrees, kHz, mbar, nm, μm
@@ -13,6 +14,7 @@ from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 from levisim.physics.bead import Bead
+from levisim.physics.fields.elements import Gravity, HarmonicPotential
 from levisim.physics.gas import Gas
 from levisim.physics.interactions import Coulomb
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
@@ -51,6 +53,10 @@ def test_drift_matrix_is_the_jacobian_at_the_equilibrium(case):
     A_centre = quadrature_drift_matrix(centre.drift_matrix)
     assert np.abs(A_centre - A).max() > 1e-2 * np.abs(A).max()   # 3.5-8.8 % here
     assert mtrap.equilibrium_displacements[0, 2] > 25 * nm
+    # every bead sees the static field there in the frame of its own tweezer
+    for trap in mtrap.traps:
+        αn = model.α_eq * np.exp(-1j * trap.tweezer.φ)
+        assert mtrap.static_bead_frame_amplitudes[trap.trap_index] == pytest.approx(αn, rel=1e-9)
     # every method sees the same linearisation
     lam = mtrap.homodyne_spectrum(Q.LINEAR_AMPLIFIER_MODEL)
     for method in (Q.NUMERICAL_HYBRIDISATION, Q.ANALYTIC_CAVITY_OUTPUT):
@@ -89,6 +95,135 @@ def test_equilibrium_with_pair_forces():
 def test_from_nonlinear_equilibrium_rejects_toy_parameters():
     with pytest.raises(ValueError, match='physical parameters'):
         MultiTrap.from_nonlinear_equilibrium(toy_params={'Ω_model': 'custom'})
+
+
+def rest_after_friction(model):
+    """Displacements [m] of particles that start at the trap centres and move with a strong friction"""
+    P_rows = np.arange(3, model.n, 2)
+
+    def rates(t, U):
+        dU = model.drift(U)
+        dU[P_rows] -= model.Ω.ravel() * U[P_rows]
+        return dU
+
+    end = solve_ivp(rates, (0, 1e-3), np.zeros(model.n), method='LSODA', rtol=1e-9, atol=1e-6).y[:, -1]
+    return model.positions(end[None])[0]
+
+
+def test_the_equilibrium_holds_the_particles(levisim_warnings):
+    """Two beads in antiphase: at the trap centres they send almost no light into the cavity, which is a saddle point.
+    Newton's method from there returned it as the equilibrium, z = (0.66, -0.67) nm, growing at 6.3e4 /s"""
+    kwargs = kwargs_for([0.2*π, 0.2*π], [0.0, π])
+    mtrap = MultiTrap.from_nonlinear_equilibrium(**kwargs)
+    z = mtrap.equilibrium_displacements[:, 2]
+    # an independent model of the light and its forces gives z = -58.53, 87.58 nm, |α| = 1247.9, Re λ = -101.7 /s
+    np.testing.assert_allclose(z / nm, [-58.53, 87.58], atol=0.01)
+    assert abs(mtrap.nonlinear_model.α_eq) == pytest.approx(1247.9, rel=1e-4)
+    assert mtrap.max_growth_rate == pytest.approx(-101.7, rel=1e-3)
+    np.testing.assert_allclose(rest_after_friction(mtrap.nonlinear_model), mtrap.equilibrium_displacements, atol=0.01*nm)
+    # nothing of the unstable trap centres is left in the warnings either
+    assert not levisim_warnings
+    assert MultiTrap(**kwargs).max_growth_rate > 6e4
+
+
+def test_equal_beads_leave_the_saddle_between_them():
+    """No force acts on two equal beads in antiphase at their trap centres, and nothing prefers one of the two mirror images"""
+    kwargs = kwargs_for([0.2*π, 0.2*π], [0.0, π])
+    mtrap = MultiTrap.from_nonlinear_equilibrium(**{**kwargs, 'beads': [Bead(r=60*nm, Φ=0.2*π)] * 2})
+    z = sorted(mtrap.equilibrium_displacements[:, 2] / nm)
+    assert z[0] < -50 and z[1] > 80
+    assert mtrap.is_stable
+
+
+def test_a_particle_that_leaves_its_trap_has_no_equilibrium():
+    kwargs = dict(num_traps=1, Cartesian_axes_per_trap=3, cavity_kwargs=DEFAULT_cavity_kwargs, gas_kwargs=DEFAULT_gas_kwargs)
+    # at the node: the scattering force moves the bead to the balance of the free-space trap...
+    held = MultiTrap.from_nonlinear_equilibrium(beads=[Bead(r=90*nm)], trap_kwargs=[{'photon_recoil': True}], **kwargs)
+    assert held.equilibrium_displacements[0, 2] == pytest.approx(held.traps[0].z_eq_exact, rel=1e-9, abs=0)
+    # ...unless it is stronger than the gradient force everywhere, as (r/λ)³ makes it for larger beads
+    with pytest.raises(RuntimeError, match='no equilibrium that holds the particles.*still move'):
+        MultiTrap.from_nonlinear_equilibrium(beads=[Bead(r=110*nm)], trap_kwargs=[{'photon_recoil': True}], **kwargs)
+
+
+def test_equilibrium_of_particles_that_their_trap_centres_do_not_hold(levisim_warnings):
+    """MultiTrap refuses them and names this constructor, which used to fail with the same error"""
+    kwargs = {
+        **kwargs_for([0.05*π, 0.1*π], [0.0, π]), 'beads': [Bead(r=82*nm, Φ=0.05*π), Bead(r=60.2*nm, Φ=0.1*π)],
+        'cavity_kwargs': {**DEFAULT_cavity_kwargs, 'Δ': -120*kHz},
+    }
+    with pytest.raises(ValueError, match='z2 statically unstable.*from_nonlinear_equilibrium'):
+        MultiTrap(**kwargs)
+    mtrap = MultiTrap.from_nonlinear_equilibrium(**kwargs)
+    assert mtrap.is_stable and not levisim_warnings
+    np.testing.assert_allclose(rest_after_friction(mtrap.nonlinear_model), mtrap.equilibrium_displacements, atol=0.01*nm)
+
+
+@pytest.mark.parametrize('Φ', [0.1*π, 0.25*π])
+@pytest.mark.parametrize('axes', [3, ('z', 'x'), 2])
+def test_the_couplings_that_a_dimension_reports_are_those_of_the_drift_matrix(axes, Φ):
+    """They were calculated with the static field at the equilibrium and the positions at the trap centre: at
+    Φ = π/4, gxy, gxz, gyz = -911, -1507, -1615 Hz for -1042, -1035, -1109 Hz"""
+    for build in (MultiTrap, MultiTrap.from_nonlinear_equilibrium):
+        mtrap = build(**kwargs_for([Φ, 0.4*π], [0.0, 0.5], axes))
+        g = mtrap.mechanical_coupling_matrix
+        for label, dim in mtrap.dimensions.items():
+            for j, k in ('xy', 'xz', 'yz'):
+                pair = [f'{axis}{dim.trap_index}' for axis in (j, k)]
+                modelled = all(name in mtrap.labels for name in pair)
+                expected = g[tuple(map(mtrap.labels.index, pair))] if modelled else 0
+                assert getattr(dim, f'g{j}{k}') == pytest.approx(expected, rel=1e-12, abs=0), (build, label, j, k)
+    if axes == 3 and Φ == 0.25*π:
+        single = MultiTrap.from_nonlinear_equilibrium(**{**kwargs_for([Φ], [0.0]), 'beads': [Bead(Φ=Φ)]})
+        x1 = single.dimensions['x1']
+        np.testing.assert_allclose([x1.gxy / Hz, x1.gxz / Hz, x1.gyz / Hz], [-1041.8, -1034.6, -1109.0], rtol=1e-4)
+
+
+def test_couplings_of_the_axes_left_out_at_the_equilibrium():
+    """Those of the model with three axes, not the ones at the trap centre"""
+    two, three = (MultiTrap.from_nonlinear_equilibrium(**kwargs_for([π/4, 1.1], [0.0, 1.2], axes)) for axes in (2, 3))
+    left_out = two.dropped_axis_couplings()
+    assert set(left_out) == {'z1', 'z2'} == set(two.dropped_light_coupled_axes)
+    for label, (G, g) in left_out.items():
+        n, row = label[1], three.mechanical_coupling_matrix[three.labels.index(label)]
+        assert G == pytest.approx(abs(three.G_dict[label]), rel=1e-6)
+        assert g == pytest.approx(max(abs(row[three.labels.index(axis + n)]) for axis in 'xy'), rel=1e-6)
+
+
+@pytest.mark.parametrize('option', [
+    {'cavity_dispersive_coupling': False}, {'static_cavity_shifts': False}, {'static_cavity_phases': False},
+    {'cavity_wavenumber': True}, {'interaction_frequency_shifts': False},
+], ids=lambda option: next(iter(option)))
+def test_options_that_the_nonlinear_model_does_not_use(option, levisim_warnings):
+    beads = [Bead(r=60.1*nm, Φ=0.3*π, charge=100), Bead(r=66*nm, Φ=0.42*π, charge=100)]
+    kwargs = {
+        **kwargs_for([0.3*π, 0.42*π], [0.0, 0.6]), 'beads': beads,
+        'interactions': [Coulomb()], 'trap_positions': [(0, 0, 0), (0, 0, 5*μm)],
+    }
+    plain = MultiTrap.from_nonlinear_equilibrium(**kwargs)
+    assert not [text for text in levisim_warnings if 'does not use' in text]
+    mtrap = MultiTrap.from_nonlinear_equilibrium(**kwargs, **option)
+    np.testing.assert_allclose(mtrap.drift_matrix, plain.drift_matrix, rtol=0, atol=1e-10 * np.abs(plain.drift_matrix).max())
+    name, value = next(iter(option.items()))
+    assert [f'does not use {name}={value}:' in text for text in levisim_warnings if 'does not use' in text] == [True]
+
+
+def test_linearisation_point_away_from_the_trap_centre(levisim_warnings):
+    """A harmonic force pulls the bead 883 nm along x to where the light has 0.40 of its focal field. The frequencies of
+    the MultiTrap are those there, but its couplings were silently those at the focus: |G|/2π = 19.0, 16.7, 16.5 kHz"""
+    kwargs = dict(num_traps=1, Cartesian_axes_per_trap=3, beads=[Bead(Φ=0.3*π)], ω_range=ω_RANGE,
+                  cavity_kwargs=DEFAULT_cavity_kwargs, gas_kwargs=DEFAULT_gas_kwargs)
+    pulled = {'extra_fields': [HarmonicPotential(2e-6, centre=(1*μm, 0, 0))], 'linearisation_point': 'equilibrium'}
+    mtrap = MultiTrap(trap_kwargs=[pulled], **kwargs)
+    assert len(levisim_warnings) == 1
+    assert 'nm in trap 1: the trap frequencies are those at this point' in levisim_warnings[0]
+    assert 'from_nonlinear_equilibrium' in levisim_warnings[0]
+    # an independent model of the light gives 9.85, 8.30 and 0.95 kHz
+    there = MultiTrap.from_nonlinear_equilibrium(trap_kwargs=[pulled], **kwargs)
+    np.testing.assert_allclose(np.abs(there.G_array) / kHz, [9.849, 8.300, 0.950], atol=6e-4)
+    assert np.abs(mtrap.G_array[2]) > 10 * np.abs(there.G_array[2])
+    # the sag under gravity (0.01 nm) changes nothing
+    MultiTrap(trap_kwargs=[{'extra_fields': [Gravity()], 'linearisation_point': 'equilibrium'}], **kwargs)
+    assert len([text for text in levisim_warnings if 'linearisation_point' in text]) == 1
 
 
 # --------------------------------------------------------------------------------------------------

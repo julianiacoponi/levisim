@@ -163,9 +163,11 @@ static equilibrium `(r_eq, α_eq)`; states and `Position` traces are stored rela
 interval applies a second-order Strang splitting $L(h/2)N(h)L(h/2)$ ($h = \Delta t/\text{substeps}$),
 advancing the equilibrium-linearised drift and detector records *exactly* via Van Loan and integrating
 only the nonlinear remainder $R(u) = F(u_\mathrm{eq} + u) - J u$ with Runge–Kutta (`integrator='heun'`
-is also available as a cross-check). Off the standing-wave node, static radiation pressure shifts
+is also available as a cross-check). Off the standing-wave node, the force of the cavity field shifts
 $r_\mathrm{eq}$ by tens of nm along $z$; use `MultiTrap.from_nonlinear_equilibrium(...)` when you want
-linear spectra evaluated at the same true equilibrium.
+linear spectra evaluated at the same true equilibrium. The scattering force of the tweezer itself, which moves
+a 60 nm sphere by 355 nm, is left out unless `trap_kwargs=[{'photon_recoil': True}]` adds it (see
+[Static cavity shifts](../concepts/static_cavity_shifts.md#linearising-at-the-true-equilibrium)).
 
 ```{levisim-plot} cavity_nonlinear_growth
 :alt: Growth and saturation of the unstable 2x2 system
