@@ -117,9 +117,31 @@ and Bendat–Piersol uncertainty bands).
 `SpectralDensityEstimate(source, 'xx', num_segments=...)` computes Bartlett-averaged one-sided PSDs
 ($G = 2S$ for $0 < f < f_\mathrm{Nyq}$; pass `'xy'` for cross-spectra or tuples like `('px', 'px')`).
 Use a unit-mean-square `window` (`'hann'`, `'blackmanharris'`) whenever broadband tails matter, as
-rectangular-window leakage inflates off-resonance floors. `fit_PSD` fits the Lorentzian
-$S(\omega) = A\Gamma/[(\Omega^2 - \omega^2)^2 + \Gamma^2\omega^2]$ ($A = 2k_B T_\mathrm{eff}/m$
-two-sided), exposing `temperature_via_fit` and `temperature_via_area`.
+rectangular-window leakage inflates off-resonance floors. A window suppresses the ends of the segments;
+`overlap=0.5` recovers most of what they hold. The bins scatter by $1/\sqrt{n}$ of their mean, with
+$n$ = `effective_averages`: 100 for 100 segments, and 189 for the 199 half-overlapping ones of the same run
+with a Hann window.
+
+The PSD of one coordinate is fitted right away (`fit=False` skips this; `fit_PSD` repeats it, e.g. with another
+`fit_range`) with a Lorentzian on a white floor, where $A = 2k_B T_\mathrm{eff}/m$ for a two-sided and twice that
+for a one-sided PSD:
+
+$$
+S(\omega) = \frac{A\Gamma}{(\Omega^2 - \omega^2)^2 + \Gamma^2\omega^2} + S_\mathrm{floor}.
+$$
+
+- **Results:** `Ωfit`, `Γfit`, `Afit` and `floor_fit`, with the standard deviations `Ωfit_sd` etc. that the number of
+  averages, the overlap and the window imply. `temperature_via_fit` uses $A$. `temperature_via_area` uses the
+  variance of the trace, minus the `detection_floor` that a simulation has added. The floor of a measured trace
+  is not known to it, so there the fit is the better choice.
+- **Resolution:** a segment of length $T_\mathrm{seg}$ broadens the line, by $2/T_\mathrm{seg}$ in $\Gamma$ without a
+  window. `Γfit` is corrected for this, but a line narrower than three bins of $1/T_\mathrm{seg}$, such as that of
+  $z$ below (4 Hz), cannot be fitted: there is a `LevisimWarning`, and the results are `None`.
+- **Anharmonicity:** the frequencies of `Trap` are those of small oscillations. The thermal motion of an uncooled
+  $z$, up to 225 nm rms, lowers $\Omega_x$ and $\Omega_y$ by 0.5 % on average and makes them wander: over 24 runs
+  like the one below, $\Gamma_\mathrm{fit}$ is on average 6(2) % above $\Gamma_x$ and 3(1) % above $\Gamma_y$. With
+  $z$ cooled too (`Trap(Γ_fbz=5*kHz)`), the mean fits of $T_\mathrm{eff}$, $\Gamma$ and $\Omega$ agree with the values
+  of `Trap` to 0.6 %, within the scatter of 24 runs.
 
 Pass a list of runs (or a multi-trajectory `CavitySimulation` with `ensemble=True`) to lower bin
 scatter to $1/\sqrt{\text{members}\times\text{segments}}$ without coarsening $\Delta f$:
@@ -143,7 +165,7 @@ sim = FreeSpaceSimulation(trap=trap, num_samples=2_000_000, Δt=0.1*μs, seed=20
 Sxx = SpectralDensityEstimate(sim, 'xx', num_segments=100)
 Sxy = SpectralDensityEstimate(sim, 'xy', num_segments=100)
 theory = trap.theory
-print(trap.T_eff['x'], Sxx.temperature_via_fit)
+print(trap.T_eff['x'], Sxx.temperature_via_fit)  # 1.235 and 1.209 K, the latter ±0.032 K
 ```
 
 `docs/guide/scripts/stochastic_example.py` generates the plots below:
