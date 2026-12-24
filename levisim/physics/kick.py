@@ -201,6 +201,29 @@ def cross_check_kick_indices(indices_a, indices_b, tolerance=10):
     return np.array(confirmed, dtype=int)
 
 
+def _largest_pulses(score, height, n, tolerance):
+    """
+    (indices, starts) of the n pulses with the largest positive `score`, in order of time; fewer if
+    there are no more
+
+    Each search takes the sample i of the largest score with the whole pulse around it: the samples at
+    which `height` exceeds height[i]/2, with gaps of at most `tolerance` samples. The pulse, and
+    `tolerance` samples on either side of it, are left out of the following searches.
+    """
+    score = np.array(score, dtype=float)
+    pulses = []
+    for _ in range(n):
+        i = int(np.argmax(score))
+        if not score[i] > 0:
+            break
+        above = np.flatnonzero(height > height[i] / 2)
+        runs = np.split(above, np.flatnonzero(np.diff(above) > tolerance) + 1)
+        start, stop = next((run[0], run[-1]) for run in runs if run[0] <= i <= run[-1])
+        score[max(0, start - tolerance):stop + tolerance + 1] = 0
+        pulses.append((i, start))
+    return np.array(sorted(pulses), dtype=int).reshape(-1, 2).T
+
+
 def find_kicks(
     kick_trace,
     number_of_kicks_to_look_for,
@@ -208,22 +231,31 @@ def find_kicks(
     tolerance=10,
 ):
     """
-    Finds the times of the n largest kicks in a kick-monitor trace, by two methods:
-    1. the n largest values, and 2. the n steepest rises (largest positive sample-to-sample steps)
-    and issues a LevisimWarning if the two disagree (see cross_check_kick_indices, ±tolerance samples).
-    Returns (kick_times, kick_times_2, kick_voltages) for methods 1 and 2.
+    Finds the times of the n largest kicks of either sign in a kick-monitor trace, by two methods:
+    1. the largest distances from the baseline (the median of the trace), and 2. the steepest rises
+    away from it (the last sample before the largest step). A kick may last any number of samples, and
+    counts once: samples above half its height with gaps of at most `tolerance` samples belong to the
+    same kick, and kicks closer than that are not told apart. The kicks must fill less than half of
+    the trace.
+    Issues a LevisimWarning if fewer than n kicks start where a steepest rise is (see
+    cross_check_kick_indices, ±tolerance samples).
+    Returns (kick_times, kick_times_2, kick_voltages) for methods 1 and 2, each in order of time and
+    with fewer than n entries if the trace holds fewer kicks.
     [s, s, units of the trace]
     """
     n = number_of_kicks_to_look_for
 
-    kick_indices = np.argpartition(-kick_trace.values, n)[:n]
-    kick_indices_2 = np.argpartition(-np.abs(np.diff(kick_trace.values)), n)[:n]
+    height = np.abs(kick_trace.values - np.median(kick_trace.values))
+    kick_indices, kick_starts = _largest_pulses(height, height, n, tolerance)
+    # the baseline before the first sample, for a kick that the trace starts with
+    rises = np.diff(height, prepend=0.0)
+    kick_indices_2 = np.maximum(_largest_pulses(rises, height, n, tolerance)[0] - 1, 0)
 
-    confirmed = cross_check_kick_indices(kick_indices, kick_indices_2, tolerance)
+    confirmed = cross_check_kick_indices(kick_starts, kick_indices_2, tolerance)
     if len(confirmed) < n:
         warnings.warn(
             f'find_kicks: only {len(confirmed)} of {n} kicks were found by both the max and the steepest-rise '
-            f'sorting (within {tolerance} samples); the others may be spurious',
+            f'sorting (within {tolerance} samples); the others may be spurious or missing',
             LevisimWarning, stacklevel=2,
         )
 
@@ -238,8 +270,8 @@ def find_kicks(
 
         plt.plot(0, 0, '-')
         plt.plot(np.max(kick_trace.time_array), 0, '-')
-        plt.plot(kick_times, kick_voltages, 'x', label='max-to-min sorting')
-        plt.plot(kick_times_2, kick_trace.values[kick_indices_2], 'x', label='max-to-min sorting of the abs diffs')
+        plt.plot(kick_times, kick_voltages, 'x', label='largest distances from the median')
+        plt.plot(kick_times_2, kick_trace.values[kick_indices_2], 'x', label='steepest rises')
         plt.title(f'Looking for {n} kicks...')
         plt.legend()
         plt.show()
