@@ -34,7 +34,8 @@ round-off; the energy error of the deterministic part is that of the integrator 
 'vector_4', see `KasdinRK4`).
 
 The gas couples the translation and rotation of a particle without a centre of symmetry, e.g. a `Dumbbell` of
-unequal spheres (`rotranslational_friction_matrix`); the equations above leave this coupling out.
+unequal spheres (`rotranslational_friction_matrix`). The equations above leave this coupling out: it averages
+out in a trap, but changes the damping of a free particle by about 10 % (see `Dumbbell`).
 """
 
 import warnings

@@ -118,8 +118,9 @@ Optional arguments: `recoil=True` (force and torque recoil noise), `power_modula
   orientation.
 - The gas also turns a dumbbell of unequal spheres that moves across its axis
   (`rotranslational_friction_matrix`). `Trap`, `MultiTrap` and `RigidBodySimulation` leave this coupling
-  out: for radii of 50 and 30 nm in 1 mbar the motion across the axis decays with the rates 8105 and
-  11287 1/s, where they use 9148 (translation) and 10245 1/s (rotation).
+  out. In a trap it averages out, because translations and librations have different frequencies; a free
+  dumbbell with radii of 50 and 30 nm in 1 mbar has the decay rates 8105 and 11287 1/s across its axis,
+  where they use 9148 (translation) and 10245 1/s (rotation).
 - Measured frequencies (`Trap(override_Ω_dict=...)`) do not replace the forces and torques of the
   elements, which a `LevisimWarning` says; only the finite-size torque takes its curvature from them.
 - With pure point-dipole torques and linear polarisation, conical angular momentum about the

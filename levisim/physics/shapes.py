@@ -734,9 +734,10 @@ class Dumbbell(_Shape):
     ratio 1.26 where levisim gives 1; Ahn et al., Nat. Nanotechnol. 15, 89 (2020), measured 1.23 ± 0.02.
 
     Unequal spheres have rotranslational coupling (`rotranslational_friction_matrix`): the gas also turns
-    a dumbbell that moves across its axis. `Trap`, `MultiTrap` and `RigidBodySimulation` leave this out:
-    for radii of 50 and 30 nm in 1 mbar the motion across the axis decays with the two rates 8105 and
-    11287 1/s, where they use 9148 (translation) and 10245 1/s (rotation).
+    a dumbbell that moves across its axis. `Trap`, `MultiTrap` and `RigidBodySimulation` leave this out.
+    In a trap it averages out, because translations and librations have different frequencies (the rates
+    change by 0.2 % at 100 mbar). A free dumbbell with radii of 50 and 30 nm in 1 mbar has the decay rates
+    8105 and 11287 1/s across its axis, where they use 9148 (translation) and 10245 1/s (rotation).
     """
     def __init__(self, r1, r2=None, separation=None, material=None, **kwargs):
         """
