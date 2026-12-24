@@ -494,43 +494,44 @@ function drawWhiteboardCavity(ctx) {
   arrow(ctx, 120, 205, 286, 190, BLUE, 1.8);
 }
 
-/** Paul trap: the first stability region of a linear trap (x and y together) and the secular frequency. */
+/** Paul trap: the first stability region, for x and y together, and the secular frequency. */
 function drawWhiteboardPaul(ctx) {
   boardBase(ctx);
-  // x is stable for a_0(q) < a < b_1(q), and y (a → −a) for −b_1(q) < a < −a_0(q); both together
-  // fill the lens between ±min(b_1(q), −a_0(q)), whose tip is q_max ≈ 0.908 on a = 0
-  const ox = 34, oy = 128, sx = 240, sy = 300;            // q in [0, 1.05], a in [-0.33, 0.33]
+  // in the linear and in the ring trap x and y have the same a and the same |q|, so that they are stable
+  // together for a_0(q) < a < b_1(q); without a dc bias (a = 0) that ends at q_max ≈ 0.908
+  const ox = 34, oy = 158, sx = 240, sy = 132;            // q in [0, 1.05], a in [-0.5, 1]
   const X = q => ox + sx * q, Y = a => oy - sy * a;
   const a0 = q => -q * q / 2 + 7 * q ** 4 / 128;
   const b1 = q => 1 - q - q * q / 8 + q ** 3 / 64 - q ** 4 / 1536;
-  const top = q => Math.max(0, Math.min(b1(q), -a0(q)));
+  const qs = Array.from({ length: 81 }, (_, i) => (1.05 * i) / 80);
   ctx.fillStyle = 'rgba(29,78,216,0.18)';
   ctx.beginPath();
-  for (let i = 0; i <= 80; i++) { const q = 0.908 * i / 80; if (i === 0) ctx.moveTo(X(q), Y(top(q))); else ctx.lineTo(X(q), Y(top(q))); }
-  for (let i = 80; i >= 0; i--) { const q = 0.908 * i / 80; ctx.lineTo(X(q), Y(-top(q))); }
+  ctx.moveTo(X(0), Y(b1(0)));
+  for (const q of qs) ctx.lineTo(X(q), Y(b1(q)));
+  for (const q of [...qs].reverse()) ctx.lineTo(X(q), Y(a0(q)));
   ctx.closePath(); ctx.fill();
   ctx.strokeStyle = BLUE; ctx.lineWidth = 2.6;
-  for (const sgn of [1, -1]) {
-    ctx.beginPath();
-    for (let i = 0; i <= 80; i++) { const q = 0.908 * i / 80; const yy = Y(sgn * top(q)); if (i === 0) ctx.moveTo(X(q), yy); else ctx.lineTo(X(q), yy); }
+  for (const edge of [a0, b1]) {
+    ctx.beginPath(); ctx.moveTo(X(0), Y(edge(0)));
+    for (const q of qs) ctx.lineTo(X(q), Y(edge(q)));
     ctx.stroke();
   }
   ctx.strokeStyle = INK; ctx.lineWidth = 2.2;
-  ctx.beginPath(); ctx.moveTo(X(0), Y(0.33)); ctx.lineTo(X(0), Y(-0.33)); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1.05), Y(0)); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X(0), Y(1.02)); ctx.lineTo(X(0), Y(-0.52)); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(1.05), Y(0)); ctx.stroke();
   dot(ctx, X(0.908), Y(0), 5, RED);
   dot(ctx, X(0.3), Y(0), 4, GREEN);
-  text(ctx, 'q_max ≈ 0.908', X(0.6), Y(0) + 76, RED, 17);
-  arrow(ctx, X(0.82), Y(0) + 58, X(0.9), Y(0) + 8, RED, 1.8);
-  text(ctx, 'q', X(1.05) + 4, Y(0) + 6, INK); text(ctx, 'a', X(0) - 20, Y(0.29), INK);
-  text(ctx, 'x and y stable', X(0.44), Y(-0.035), BLUE, 14);
-  text(ctx, 'b_1(q)', X(0.8), Y(0.17), BLUE, 15); text(ctx, '−a_0(q)', X(0.26), Y(0.15), BLUE, 15);
+  text(ctx, 'q_max ≈ 0.908', X(0.5), Y(-0.66), RED, 17);
+  arrow(ctx, X(0.86), Y(-0.53), X(0.9), Y(0) + 8, RED, 1.8);
+  text(ctx, 'q', X(1.05) + 4, Y(0) + 6, INK); text(ctx, 'a', X(0) - 20, Y(0.92), INK);
+  text(ctx, 'x and y stable', X(0.05), Y(0.27), BLUE, 14);
+  text(ctx, 'b_1(q)', X(0.5), Y(0.56), BLUE, 15); text(ctx, 'a_0(q)', X(0.38), Y(-0.31), BLUE, 15);
   // secular frequency for a = 0, q ≪ 1
   // as in paul_physics.js: κ is the trap's geometric efficiency (κ_geom), V the rf amplitude
   text(ctx, 'q = 2κQV / (mr_0²Ω_rf²)', 296, 44, INK, 18);
   text(ctx, 'a = 0,  q ≪ 1:', 300, 92, INK, 18);
   text(ctx, 'Ω ≈ (q / 2√2) Ω_rf', 316, 126, GREEN, 21);
   text(ctx, 'sidebands at Ω_rf ± Ω', 300, 176, ORANGE, 18);
-  text(ctx, 'micromotion ∝ stray E', 300, 208, ORANGE, 17);
+  text(ctx, 'micromotion ∝ stray E, mg', 300, 208, ORANGE, 17);
 }
 
 /** Magnetic trap: the diamagnetic energy, the field of the pole pieces, and the sagged well. */
