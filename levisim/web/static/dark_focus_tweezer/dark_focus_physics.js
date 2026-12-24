@@ -59,34 +59,14 @@ export function sio2RefractiveIndexMalitson(lambdaM) {
 }
 
 /**
- * 2D minimax escape barrier (in kBT) from (rhoEq, zEq) to the outer boundary
- * of [0, 1.85 w0] x [-1.85 zR, 1.85 zR] in cylindrical (rho, z) coordinates.
- * Detects open dark cones (e.g. pure LG01 at gauss_weight = 0) where 1D cuts
- * can appear confined while a 2D diagonal path escapes at zero barrier.
+ * Match Python DarkFocusTweezer._minimax_escape_depth: flood the 8-connected
+ * cylindrical grid inward from its escape faces, then choose its deepest
+ * pocket. The darkest point is not necessarily enclosed (e.g. large phase
+ * detuning can open the on-axis pocket but leave an off-axis one).
  */
-function escapeBarrier2DkT(rhoEq, zEq, IMin, V_scale, kBT, w0, zR, theta, wg, wlg) {
-  const nR = 45, nZ = 89;
-  const rMax = 1.85 * w0, zMax = 1.85 * zR;
-  const V = new Float64Array(nR * nZ);
-  let bestStart = 0, bestD2 = Infinity;
-  for (let ir = 0; ir < nR; ir++) {
-    const rho = (rMax * ir) / (nR - 1);
-    const dr = (rho - rhoEq) / w0;
-    for (let iz = 0; iz < nZ; iz++) {
-      const z = -zMax + (2.0 * zMax * iz) / (nZ - 1);
-      const idx = ir * nZ + iz;
-      V[idx] = (V_scale * (bottleIntensityNorm(rho, z, w0, zR, theta, wg, wlg) - IMin)) / kBT;
-      const dz = (z - zEq) / zR;
-      const d2 = dr * dr + dz * dz;
-      if (d2 < bestD2) { bestD2 = d2; bestStart = idx; }
-    }
-  }
-  const total = nR * nZ;
-  const dist = new Float64Array(total);
-  dist.fill(Infinity);
-  const visited = new Uint8Array(total);
-  dist[bestStart] = Math.max(0.0, V[bestStart]);
-
+function deepestBottlePocket(V, nR, nZ) {
+  const escape = new Float64Array(V.length);
+  escape.fill(Infinity);
   const hCost = [], hIdx = [];
   const push = (cost, idx) => {
     let i = hCost.length;
@@ -99,7 +79,16 @@ function escapeBarrier2DkT(rhoEq, zEq, IMin, V_scale, kBT, w0, zR, theta, wg, wl
     }
     hCost[i] = cost; hIdx[i] = idx;
   };
-  const pop = () => {
+  const seed = (idx) => {
+    escape[idx] = V[idx];
+    push(V[idx], idx);
+  };
+  for (let iz = 0; iz < nZ; iz++) seed((nR - 1) * nZ + iz);
+  for (let ir = 0; ir < nR - 1; ir++) {
+    seed(ir * nZ);
+    seed((ir + 1) * nZ - 1);
+  }
+  while (hCost.length > 0) {
     const cost = hCost[0], idx = hIdx[0];
     const lc = hCost.pop(), li = hIdx.pop();
     if (hCost.length > 0) {
@@ -116,33 +105,26 @@ function escapeBarrier2DkT(rhoEq, zEq, IMin, V_scale, kBT, w0, zR, theta, wg, wl
       }
       hCost[i] = lc; hIdx[i] = li;
     }
-    return [cost, idx];
-  };
-
-  push(dist[bestStart], bestStart);
-  while (hCost.length > 0) {
-    const [cost, idx] = pop();
-    if (visited[idx]) continue;
-    visited[idx] = 1;
-    const ir = Math.floor(idx / nZ);
-    const iz = idx - ir * nZ;
-    // Outer boundary: rho = rMax or |z| = zMax (rho = 0 is the symmetry axis, not an escape face)
-    if (ir === nR - 1 || iz === 0 || iz === nZ - 1) {
-      return Math.max(0.0, cost);
-    }
-    const nbrs = [idx + nZ, idx - 1, idx + 1];
-    if (ir > 0) nbrs.push(idx - nZ);
-    for (let k = 0; k < nbrs.length; k++) {
-      const nb = nbrs[k];
-      if (visited[nb]) continue;
-      const nbCost = cost >= V[nb] ? cost : V[nb];
-      if (nbCost < dist[nb]) {
-        dist[nb] = nbCost;
-        push(nbCost, nb);
+    if (cost > escape[idx]) continue;
+    const ir = Math.floor(idx / nZ), iz = idx % nZ;
+    for (let nr = Math.max(0, ir - 1); nr <= Math.min(nR - 1, ir + 1); nr++) {
+      for (let nz = Math.max(0, iz - 1); nz <= Math.min(nZ - 1, iz + 1); nz++) {
+        const next = nr * nZ + nz;
+        if (next === idx) continue;
+        const saddle = Math.max(cost, V[next]);
+        if (saddle < escape[next]) {
+          escape[next] = saddle;
+          push(saddle, next);
+        }
       }
     }
   }
-  return 0.0;
+  let best = 0, depth = 0;
+  for (let i = 0; i < V.length; i++) {
+    const d = escape[i] - V[i];
+    if (d > depth) { best = i; depth = d; }
+  }
+  return { ir: Math.floor(best / nZ), iz: best % nZ, depth };
 }
 
 /**
@@ -221,64 +203,40 @@ export function computeDarkFocusStateJS(rawParams = {}) {
   const V_x_kT = new Array(num_grid);
   const V_z_kT = new Array(num_grid);
 
-  // Locate the true 2D local minimum (rho_eq, z_eq) of I(rho, z) inside the central bottle
-  // when repulsive (V_scale > 0); keeps exact z -> -z reflection symmetry for detuned theta.
-  let rhoEq = 0.0;
-  let zEq = 0.0;
-  let I_min_norm = bottleIntensityNorm(0.0, 0.0, w0, zR, theta, wg, wlg);
-  if (V_scale > 0.0) {
-    const nRSearch = 41, nZSearch = 81;
-    const rSearchMax = 0.85 * w0;
-    const zSearchMax = 1.0 * zR;
-    for (let ir = 0; ir < nRSearch; ir++) {
-      const rho = (rSearchMax * ir) / (nRSearch - 1);
-      for (let iz = 0; iz < nZSearch; iz++) {
-        const z = -zSearchMax + (2.0 * zSearchMax * iz) / (nZSearch - 1);
-        const val = bottleIntensityNorm(rho, z, w0, zR, theta, wg, wlg);
-        if (val < I_min_norm - 1e-15) {
-          I_min_norm = val;
-          rhoEq = rho;
-          zEq = z;
-        }
-      }
-    }
-    // Local coordinate refinement around (rhoEq, zEq)
-    let dr = rSearchMax / (nRSearch - 1);
-    let dz = (2.0 * zSearchMax) / (nZSearch - 1);
-    for (let iter = 0; iter < 18; iter++) {
-      for (const s of [-1, 1]) {
-        const rTry = Math.max(0.0, Math.min(rSearchMax, rhoEq + s * dr));
-        const vr = bottleIntensityNorm(rTry, zEq, w0, zR, theta, wg, wlg);
-        if (vr < I_min_norm) { I_min_norm = vr; rhoEq = rTry; }
-        const zTry = Math.max(-zSearchMax, Math.min(zSearchMax, zEq + s * dz));
-        const vz = bottleIntensityNorm(rhoEq, zTry, w0, zR, theta, wg, wlg);
-        if (vz < I_min_norm) { I_min_norm = vz; zEq = zTry; }
-      }
-      dr *= 0.5;
-      dz *= 0.5;
-    }
-    if (rhoEq < 1e-6 * w0) rhoEq = 0.0;
-    if (Math.abs(zEq) < 1e-6 * zR) zEq = 0.0;
-    I_min_norm = bottleIntensityNorm(rhoEq, zEq, w0, zR, theta, wg, wlg);
-  }
-
+  const mid = (num_grid - 1) >> 1;
   for (let i = 0; i < num_grid; i++) {
-    const frac = -1.0 + (2.0 * i) / (num_grid - 1);
-    const xm = frac * x_max;
-    const zm = frac * z_max;
-    x_m[i] = xm;
-    z_m[i] = zm;
-    x_um[i] = xm * 1e6;
-    z_um[i] = zm * 1e6;
-    const ix = bottleIntensityNorm(Math.abs(xm), zEq, w0, zR, theta, wg, wlg);
-    const iz = bottleIntensityNorm(rhoEq, zm, w0, zR, theta, wg, wlg);
+    x_m[i] = -x_max + i * ((2.0 * x_max) / (num_grid - 1));
+    z_m[i] = -z_max + i * ((2.0 * z_max) / (num_grid - 1));
+    x_um[i] = x_m[i] * 1e6;
+    z_um[i] = z_m[i] * 1e6;
+  }
+  let rhoEqIdx = mid, zEqIdx = mid, bar2D = 0;
+  if (V_scale > 0.0) {
+    const nR = num_grid - mid;
+    const V = new Float64Array(nR * num_grid);
+    for (let ir = 0; ir < nR; ir++) {
+      const rho = x_m[mid + ir];
+      for (let iz = 0; iz < num_grid; iz++) {
+        V[ir * num_grid + iz] = V_scale * bottleIntensityNorm(rho, z_m[iz], w0, zR, theta, wg, wlg) / kBT;
+      }
+    }
+    const pocket = deepestBottlePocket(V, nR, num_grid);
+    if (pocket.depth >= 3.0) {
+      rhoEqIdx += pocket.ir;
+      zEqIdx = pocket.iz;
+      bar2D = pocket.depth;
+    }
+  }
+  const rhoEq = x_m[rhoEqIdx], zEq = z_m[zEqIdx];
+  const I_min_norm = bottleIntensityNorm(rhoEq, zEq, w0, zR, theta, wg, wlg);
+  for (let i = 0; i < num_grid; i++) {
+    const ix = bottleIntensityNorm(Math.abs(x_m[i]), zEq, w0, zR, theta, wg, wlg);
+    const iz = bottleIntensityNorm(rhoEq, z_m[i], w0, zR, theta, wg, wlg);
     I_x_norm[i] = ix;
     I_z_norm[i] = iz;
     V_x_kT[i] = (V_scale * (ix - I_min_norm)) / kBT;
     V_z_kT[i] = (V_scale * (iz - I_min_norm)) / kBT;
   }
-
-  const mid = (num_grid - 1) >> 1;
 
   function findBarrierFromIdx(V_arr, coord_arr, startIdx, dir) {
     let bestVal = 0.0;
@@ -286,10 +244,10 @@ export function computeDarkFocusStateJS(rawParams = {}) {
     const n = V_arr.length;
     const i1 = startIdx + dir;
     const i2 = startIdx + 2 * dir;
-    if (i1 >= 0 && i1 < n && V_arr[i1] < -1e-6) {
+    if (i1 >= 0 && i1 < n && V_arr[i1] < -1e-9) {
       return { val: 0.0, coord: coord_arr[startIdx], idx: startIdx };
     }
-    if (i2 >= 0 && i2 < n && V_arr[i2] < -1e-6) {
+    if (i2 >= 0 && i2 < n && V_arr[i2] < -1e-9) {
       return { val: 0.0, coord: coord_arr[startIdx], idx: startIdx };
     }
     for (let idx = startIdx + dir; idx >= 0 && idx < n; idx += dir) {
@@ -305,39 +263,14 @@ export function computeDarkFocusStateJS(rawParams = {}) {
     return { val: bestVal, coord: coord_arr[bestIdx], idx: bestIdx };
   }
 
-  // Nearest grid indices to (rhoEq, zEq)
-  const rhoEqIdx = Math.min(num_grid - 1, Math.max(mid, Math.round(mid + (rhoEq / x_max) * mid)));
-  const zEqIdx = Math.min(num_grid - 1, Math.max(0, Math.round(mid + (zEq / z_max) * mid)));
-
-  let barRho = findBarrierFromIdx(V_x_kT, x_m, rhoEqIdx, +1);
-  const barZPos = findBarrierFromIdx(V_z_kT, z_m, zEqIdx, +1);
-  const barZNeg = findBarrierFromIdx(V_z_kT, z_m, zEqIdx, -1);
-  let barZ = barZPos.val <= barZNeg.val ? barZPos : barZNeg;
-
-  // Verify the 2D bottle is actually closed (rules out open dark cones like pure LG01)
-  const bar2D = (V_scale > 0.0 && Math.min(barRho.val, barZ.val) >= 3.0)
-    ? escapeBarrier2DkT(rhoEq, zEq, I_min_norm, V_scale, kBT, w0, zR, theta, wg, wlg)
-    : 0.0;
-  if (bar2D < 3.0) {
-    barRho = { val: 0.0, coord: x_m[mid], idx: mid };
-    barZ = { val: 0.0, coord: z_m[mid], idx: mid };
-  }
+  const zeroRho = { val: 0.0, coord: x_m[rhoEqIdx], idx: rhoEqIdx };
+  const zeroZ = { val: 0.0, coord: z_m[zEqIdx], idx: zEqIdx };
+  const barRho = bar2D > 0.0 ? findBarrierFromIdx(V_x_kT, x_m, rhoEqIdx, +1) : zeroRho;
+  const barZPos = bar2D > 0.0 ? findBarrierFromIdx(V_z_kT, z_m, zEqIdx, +1) : zeroZ;
+  const barZNeg = bar2D > 0.0 ? findBarrierFromIdx(V_z_kT, z_m, zEqIdx, -1) : zeroZ;
+  const barZ = barZPos.val <= barZNeg.val ? barZPos : barZNeg;
   const trap_depth_kT = Math.min(barRho.val, barZ.val);
   const trapped = trap_depth_kT >= 3.0 && bar2D >= 3.0;
-  if (!trapped) {
-    // When untrapped (e.g. pure LG01 bright core or attractive m > 1), slice through origin (0, 0)
-    rhoEq = 0.0;
-    zEq = 0.0;
-    I_min_norm = bottleIntensityNorm(0.0, 0.0, w0, zR, theta, wg, wlg);
-    for (let i = 0; i < num_grid; i++) {
-      const ix = bottleIntensityNorm(Math.abs(x_m[i]), 0.0, w0, zR, theta, wg, wlg);
-      const iz = bottleIntensityNorm(0.0, z_m[i], w0, zR, theta, wg, wlg);
-      I_x_norm[i] = ix;
-      I_z_norm[i] = iz;
-      V_x_kT[i] = (V_scale * (ix - I_min_norm)) / kBT;
-      V_z_kT[i] = (V_scale * (iz - I_min_norm)) / kBT;
-    }
-  }
 
   const cTh = Math.cos(theta);
   const kz_poly = (trapped && alpha < 0)
@@ -368,7 +301,7 @@ export function computeDarkFocusStateJS(rawParams = {}) {
   const xHalfSpan = barRho.idx - mid;
   const i0z = Math.min(zEqIdx, barZNeg.idx);
   const i1z = Math.max(zEqIdx, barZPos.idx);
-  if (trapped && xHalfSpan >= 2 && (i1z - i0z) >= 4) {
+  if (trapped && xHalfSpan >= 2 && i0z < zEqIdx && i1z > zEqIdx) {
     // Radial PDF inside bottle
     const i0x = Math.max(0, mid - xHalfSpan);
     const i1x = Math.min(num_grid - 1, mid + xHalfSpan);
@@ -487,7 +420,7 @@ export function computeDarkFocusStateJS(rawParams = {}) {
       gamma_Ns_m: gamma0,
       D_um2_s: D_th * 1e12,
       rho_bar_um: barRho.coord * 1e6,
-      z_bar_um: barZ.coord * 1e6,
+      z_bar_um: Math.abs(barZ.coord - zEq) * 1e6,
     },
   };
 }

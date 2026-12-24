@@ -27,6 +27,12 @@ def _run_js_dark_focus(params: dict) -> dict:
         {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
         # High-NA tight bottle
         {'power_mW': 18.0, 'na': 0.80, 'phase_deg': 180.0, 'gauss_weight': 0.50, 'n_particle': 1.45, 'n_medium': 1.53},
+        # Detuned phases: off-axis pocket at 60°, the outer axial pocket at
+        # 75°, a shifted central pocket, and its reflected partner.
+        {'phase_deg': 60.0},
+        {'phase_deg': 75.0},
+        {'phase_deg': 150.0},
+        {'phase_deg': 210.0},
         # Off-balance gauss_weight (exercises general quartic coefficients A-17)
         {'power_mW': 18.0, 'na': 0.46, 'phase_deg': 180.0, 'gauss_weight': 0.60, 'n_particle': 1.45, 'n_medium': 1.53},
         # Pure LG01 mode (trap lost: bright center repels low-index sphere)
@@ -46,13 +52,47 @@ def test_js_dark_focus_matches_python(params):
     assert js_res['telemetry']['status'] == py_res['telemetry']['status']
     for key in (
         'm_ratio', 'alpha_cm', 'w0_um', 'zR_um', 'bottle_width_um', 'bottle_height_um',
-        'dark_core_ratio', 'barrier_rho_kT', 'barrier_z_kT', 'trap_depth_kT',
+        'dark_core_ratio', 'rho_eq_um', 'z_eq_um',
+        'barrier_2d_kT', 'barrier_rho_kT', 'barrier_z_kT', 'trap_depth_kT', 'rho_bar_um', 'z_bar_um',
         'fc_x_Hz', 'fc_z_Hz', 'x_rms_nm', 'z_rms_nm', 'kurtosis_x', 'kr_N_m3',
     ):
         assert js_res['telemetry'][key] == pytest.approx(py_res['telemetry'][key], rel=1e-6, abs=1e-9), key
 
     for arr_key in ('f_Hz', 'Sxx', 'Szz', 'x_um', 'z_um', 'I_x_norm', 'I_z_norm', 'V_x_kT', 'V_z_kT', 'pdf_x_um', 'pdf_x_gauss_um'):
         assert np.allclose(js_res[arr_key], py_res[arr_key], rtol=1e-5, atol=1e-12), arr_key
+
+
+@pytest.mark.parametrize(
+    ('power_mW', 'phase_deg', 'trapped', 'status'),
+    [
+        (18.0, 120.0, True, 'TRAPPED IN DARK FOCUS'),
+        (18.0, 150.0, True, 'TRAPPED IN DARK FOCUS'),
+        (18.0, 180.0, True, 'TRAPPED IN DARK FOCUS'),
+        (18.0, 60.0, True, 'TRAPPED IN DARK FOCUS'),
+        (3.0, 60.0, False, 'DARK CORE OPEN (PHASE DETUNED)'),
+        (3.0, 180.0, True, 'TRAPPED IN DARK FOCUS'),
+    ],
+)
+def test_dark_focus_phase_lesson_agrees_between_engines(power_mW, phase_deg, trapped, status):
+    # Test the current centring lesson and mission, plus an off-axis pocket
+    # above and below the trap-depth threshold.
+    params = {'power_mW': power_mW, 'phase_deg': phase_deg}
+    for compute in (compute_dark_focus_state, _run_js_dark_focus):
+        telemetry = compute(params)['telemetry']
+        assert telemetry['trapped'] is trapped
+        assert telemetry['status'] == status
+        assert (telemetry['trap_depth_kT'] >= 3) is trapped
+        if power_mW == 18 and phase_deg == 120:
+            assert telemetry['barrier_z_kT'] < 100
+            assert telemetry['barrier_rho_kT'] < 110
+        if power_mW == 18 and phase_deg == 150:
+            assert telemetry['barrier_z_kT'] < 200
+        if power_mW == 18 and phase_deg == 180:
+            assert telemetry['barrier_z_kT'] > 200
+        if phase_deg == 60 and trapped:
+            assert telemetry['rho_eq_um'] == pytest.approx(0.624, rel=0.01)
+            assert abs(telemetry['z_eq_um']) == pytest.approx(1.038, rel=0.01)
+            assert telemetry['barrier_2d_kT'] == pytest.approx(7.356, rel=1e-3)
 
 
 def test_dark_focus_physics_properties():
