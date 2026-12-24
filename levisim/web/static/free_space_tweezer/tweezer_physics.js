@@ -9,6 +9,8 @@
  * Cross-verified against Python levisim in tests/test_web_free_space.py.
  */
 
+import { resonanceGrid } from '../shared/frequency_grid.js';
+
 export const PI = Math.PI;
 export const HBAR = 1.0545718176461565e-34;
 export const C = 299792458.0;
@@ -204,9 +206,11 @@ export function buildTrapPhysics(rawParams = {}) {
   // One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
   const alphaAbs = Math.hypot(alphaRe, alphaIm);
   const recForcePref = (PI * HBAR / (15.0 * EPS0)) * ((alphaAbs * E0) / (2.0 * PI)) ** 2 * (k ** 5);
-  const SrecTwoX = p.photon_recoil ? 2.0 * recForcePref : 0.0;
-  const SrecTwoY = p.photon_recoil ? 1.0 * recForcePref : 0.0;
-  const SrecTwoZ = p.photon_recoil ? 7.0 * recForcePref : 0.0;
+  // the bead sits at z_eq, where the light is weaker than at the focus
+  const recForceAtZeq = p.photon_recoil ? recForcePref / wProf(zEqExact || 0.0) ** 2 : 0.0;
+  const SrecTwoX = 2.0 * recForceAtZeq;
+  const SrecTwoY = 1.0 * recForceAtZeq;
+  const SrecTwoZ = 7.0 * recForceAtZeq;
   const recX = (2.0 * recForcePref) / (2.0 * m * HBAR * Ox0);
   const xZpf = Math.sqrt(HBAR / (2.0 * m * Ox0));
   const sImpSqlX = recX > 0 ? (xZpf * xZpf) / (2.0 * recX) : 0.0;
@@ -224,10 +228,8 @@ export function buildTrapPhysics(rawParams = {}) {
   const TeffY = (SthTwo * (1.0 + beta * beta * sinPsi * sinPsi) + SrecTwoY) / (2.0 * m * KB * Gy);
   const TeffZ = (SthTwo + SrecTwoZ) / (2.0 * m * KB * Gz);
 
-  // Coherence γ_xy (SpectralDensityTheory.γxy)
-  const Xcoh = (beta * beta * cosPsi * sinPsi) ** 2;
-  const Bcoh = 1.0 + beta * beta;
-  const gammaXY = Math.sqrt(Xcoh / (Xcoh + Bcoh));
+  // Coherence γ_xy = |S_xy| / √(S_xx S_yy): the shared part of the forces on x and y, recoil included
+  const gammaXY = Math.abs(Sfpsi) / Math.sqrt(Sffx * Sffy);
 
   return {
     params: p,
@@ -245,17 +247,16 @@ export function buildTrapPhysics(rawParams = {}) {
 
 /**
  * Evaluates full motional PSDs, co-/quad-spectra, and balanced optical detector spectra
- * on the requested frequency grid.
+ * on the requested frequency grid, with extra points on the three lines (see frequency_grid.js).
  */
 export function computeTweezerSpectraJS(rawParams = {}) {
   const tr = buildTrapPhysics(rawParams);
   const p = tr.params;
-  const N = Math.max(32, Math.round(p.num_points));
-  const fMin = p.f_min_kHz;
-  const fMax = p.f_max_kHz;
+  const lines = tr.trapped ? [[tr.Ox, tr.Gx], [tr.Oy, tr.Gy], [tr.Oz, tr.Gz]] : [];
+  const f_kHz = resonanceGrid(p.f_min_kHz, p.f_max_kHz, p.num_points, lines.map(([O, G]) => [O / KHZ, G / KHZ]));
+  const N = f_kHz.length;
   const floor = p.detection_floor;
 
-  const f_kHz = new Array(N);
   const Sxx = new Array(N);
   const Syy = new Array(N);
   const Szz = new Array(N);
@@ -273,8 +274,6 @@ export function computeTweezerSpectraJS(rawParams = {}) {
   const Oz2 = tr.Oz * tr.Oz;
 
   for (let i = 0; i < N; i++) {
-    const fk = fMin + ((fMax - fMin) * i) / (N - 1);
-    f_kHz[i] = fk;
     if (!tr.trapped) {
       Sxx[i] = floor;
       Syy[i] = floor;
@@ -288,7 +287,7 @@ export function computeTweezerSpectraJS(rawParams = {}) {
       S_opt_z[i] = 1.0;
       continue;
     }
-    const w = fk * KHZ;
+    const w = f_kHz[i] * KHZ;
     const w2 = w * w;
 
     const rx = Ox2 - w2, ix = tr.Gx * w;
@@ -357,7 +356,8 @@ export function computeTweezerSpectraJS(rawParams = {}) {
  * Generates realistic Bartlett-averaged noisy spectral points around the exact theory
  * (using exact Bendat-Piersol chi-squared / Wishart complex Gaussian statistics with `nd`
  * segments, matching SpectralDensityEstimate variance formulas!) for instant 60 FPS
- * simulated-trace overlay in static browser mode.
+ * simulated-trace overlay in static browser mode. The points are evenly spaced in frequency, as
+ * the bins of an estimate are, however dense the grid of the theory is on the lines.
  */
 export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026) {
   // Deterministic Mulberry32 PRNG + Box-Muller normals
@@ -374,10 +374,12 @@ export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026
     return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * PI * u2);
   };
 
-  const stride = Math.max(1, Math.floor(spectra.f_kHz.length / 95));
+  const f = spectra.f_kHz;
+  const spacing = (f[f.length - 1] - f[0]) / 120;
   const fOut = [], sxxOut = [], syyOut = [], cxyOut = [];
 
-  for (let i = 0; i < spectra.f_kHz.length; i += stride) {
+  for (let i = 0; i < f.length; i++) {
+    if (f[i] < f[0] + fOut.length * spacing) continue;
     const Sxx = spectra.Sxx[i];
     const Syy = spectra.Syy[i];
     const Cxy = spectra.Cxy[i];

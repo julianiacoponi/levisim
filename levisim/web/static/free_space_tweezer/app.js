@@ -237,6 +237,13 @@ function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
 }
 
+/** A temperature with the prefix that suits its size: K, mK or μK. */
+function kelvin(T) {
+  if (!Number.isFinite(T)) return '—';
+  if (T >= 0.1) return `${T.toFixed(2)} K`;
+  return T >= 1e-4 ? `${(T * 1e3).toFixed(2)} mK` : `${(T * 1e6).toFixed(2)} μK`;
+}
+
 function buildPanels(spectra, simDots) {
   const tel = spectra.telemetry;
   const p = state.params;
@@ -348,7 +355,7 @@ function buildBase(spectra) {
     statusColor: untrapped ? '#ef4444' : (spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981'),
     footer:
       `Ω_x=${tel.fx_kHz.toFixed(1)} kHz  Ω_y=${tel.fy_kHz.toFixed(1)} kHz  Ω_z=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
-      `T_{eff,x}=${tel.T_eff_x_K.toFixed(2)} K  T_{eff,y}=${tel.T_eff_y_K.toFixed(2)} K  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${zEqStr}`,
+      `T_{eff,x}=${kelvin(tel.T_eff_x_K)}  T_{eff,y}=${kelvin(tel.T_eff_y_K)}  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${zEqStr}`,
   };
 }
 
@@ -382,8 +389,9 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-fx').textContent = `${tel.fx_kHz.toFixed(2)} kHz`;
   document.getElementById('ro-fy').textContent = `${tel.fy_kHz.toFixed(2)} kHz`;
   document.getElementById('ro-fz').textContent = `${tel.fz_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-tx').textContent = tel.T_eff_x_K < 0.01 ? `${(tel.T_eff_x_K * 1e3).toFixed(2)} mK` : `${tel.T_eff_x_K.toFixed(2)} K`;
-  document.getElementById('ro-ty').textContent = tel.T_eff_y_K < 0.01 ? `${(tel.T_eff_y_K * 1e3).toFixed(2)} mK` : `${tel.T_eff_y_K.toFixed(2)} K`;
+  document.getElementById('ro-tx').textContent = kelvin(tel.T_eff_x_K);
+  document.getElementById('ro-ty').textContent = kelvin(tel.T_eff_y_K);
+  document.getElementById('ro-tz').textContent = kelvin(tel.T_eff_z_K);
   document.getElementById('ro-gth').textContent = tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`;
   document.getElementById('ro-coh').textContent = tel.coherence_xy.toFixed(3);
   document.getElementById('ro-zeq').textContent = tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped';
@@ -411,6 +419,7 @@ function syncSlidersFromState() {
   set('sl-logp', Math.log10(p.pressure_mbar), 'val-logp', `${p.pressure_mbar.toExponential(1)} mbar`);
   set('sl-gfbx', p.gamma_fbx_kHz, 'val-gfbx', `${p.gamma_fbx_kHz.toFixed(2)} kHz`);
   set('sl-gfby', p.gamma_fby_kHz, 'val-gfby', `${p.gamma_fby_kHz.toFixed(2)} kHz`);
+  set('sl-gfbz', p.gamma_fbz_kHz, 'val-gfbz', `${p.gamma_fbz_kHz.toFixed(2)} kHz`);
   set('sl-beta', p.beta, 'val-beta', p.beta.toFixed(2));
   set('sl-psi', p.psi_deg, 'val-psi', `${p.psi_deg >= 0 ? '+' : ''}${p.psi_deg.toFixed(1)}°`);
   set('sl-floor', Math.log10(p.detection_floor), 'val-floor', `10^${Math.log10(p.detection_floor).toFixed(1)} m²/Hz`);
@@ -574,6 +583,7 @@ function initUI() {
   bindSlider('sl-logp', v => { state.params.pressure_mbar = Math.pow(10, v); });
   bindSlider('sl-gfbx', v => { state.params.gamma_fbx_kHz = v; });
   bindSlider('sl-gfby', v => { state.params.gamma_fby_kHz = v; });
+  bindSlider('sl-gfbz', v => { state.params.gamma_fbz_kHz = v; });
   bindSlider('sl-beta', v => { state.params.beta = v; });
   bindSlider('sl-psi', v => { state.params.psi_deg = v; });
   bindSlider('sl-floor', v => { state.params.detection_floor = Math.pow(10, v); });

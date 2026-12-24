@@ -202,8 +202,9 @@ def compute_tweezer_spectra(params: dict) -> dict:
         raise ValueError(f'f_max_kHz ({f_max_kHz}) must exceed f_min_kHz ({f_min_kHz})')
     num_points = int(_float_param(params, 'num_points', 360, min_value=32, max_value=2000))
 
-    # When photon recoil is active, shift harmonic frequencies to z_eq_exact and
-    # include Tweezer.noise(bead) recoil momentum diffusion.
+    # When photon recoil is active, shift harmonic frequencies to z_eq_exact and include the recoil
+    # momentum diffusion: Tweezer.noise(bead), given for a bead at the focus, times the intensity at
+    # z_eq relative to the focus.
     trapped = True
     S_rec_two = np.zeros(3, dtype=float)
     if trap.photon_recoil:
@@ -225,16 +226,20 @@ def compute_tweezer_spectra(params: dict) -> dict:
                 trap.Γx, trap.Γy, trap.Γz,
                 trap.fth, trap.β, trap.ψ,
             )
+            S_rec_two = S_rec_two / (1.0 + (z_eq / trap.tweezer.zR) ** 2)
     else:
         z_eq = 0.0
         omega_eff = trap.Ωj
         theory = trap.theory
 
-    f_kHz = np.linspace(f_min_kHz, f_max_kHz, num_points)
+    Γ = {'x': trap.Γx, 'y': trap.Γy, 'z': trap.Γz}
+    f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, [(omega_eff[j] / kHz, Γ[j] / kHz) for j in Γ])
     ω = f_kHz * kHz
 
+    S_rec_one = 2.0 * S_rec_two
+    # coherence of the shared part of the forces on x and y, recoil included
+    γxy = float(abs(theory.Sfψ) / np.sqrt((theory.Sffx + S_rec_one[0]) * (theory.Sffy + S_rec_one[1])))
     if trapped:
-        S_rec_one = 2.0 * S_rec_two
         Sxx_pure = theory.Sxx(ω) + np.abs(theory.χx(ω)) ** 2 * S_rec_one[0]
         Syy_pure = theory.Syy(ω) + np.abs(theory.χy(ω)) ** 2 * S_rec_one[1]
         Szz_pure = theory.Szz(ω) + np.abs(theory.χz(ω)) ** 2 * S_rec_one[2]
@@ -251,16 +256,16 @@ def compute_tweezer_spectra(params: dict) -> dict:
         S_opt_y = 1.0 + Syy_pure / detection_floor
         S_opt_z = 1.0 + Szz_pure / detection_floor
     else:
-        Sxx = np.full(num_points, detection_floor, dtype=float)
-        Syy = np.full(num_points, detection_floor, dtype=float)
-        Szz = np.full(num_points, detection_floor, dtype=float)
-        Sxx_th = np.zeros(num_points, dtype=float)
-        Syy_th = np.zeros(num_points, dtype=float)
-        Cxy = np.zeros(num_points, dtype=float)
-        Qxy = np.zeros(num_points, dtype=float)
-        S_opt_x = np.ones(num_points, dtype=float)
-        S_opt_y = np.ones(num_points, dtype=float)
-        S_opt_z = np.ones(num_points, dtype=float)
+        Sxx = np.full(len(ω), detection_floor, dtype=float)
+        Syy = np.full(len(ω), detection_floor, dtype=float)
+        Szz = np.full(len(ω), detection_floor, dtype=float)
+        Sxx_th = np.zeros(len(ω), dtype=float)
+        Syy_th = np.zeros(len(ω), dtype=float)
+        Cxy = np.zeros(len(ω), dtype=float)
+        Qxy = np.zeros(len(ω), dtype=float)
+        S_opt_x = np.ones(len(ω), dtype=float)
+        S_opt_y = np.ones(len(ω), dtype=float)
+        S_opt_z = np.ones(len(ω), dtype=float)
 
     T_eff_base = trap.T_eff
     denom_kB = 2.0 * trap.bead.m * kB
@@ -298,7 +303,7 @@ def compute_tweezer_spectra(params: dict) -> dict:
             'T_eff_x_K': T_eff_x,
             'T_eff_y_K': T_eff_y,
             'T_eff_z_K': T_eff_z,
-            'coherence_xy': float(theory.γxy),
+            'coherence_xy': γxy,
             'z_eq_nm': float(z_eq / nm) if trapped else None,
             'z_eq_linear_nm': float(trap.z_eq / nm),
             'mass_fg': float(trap.bead.m * 1e18),

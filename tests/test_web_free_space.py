@@ -12,7 +12,6 @@ Verifies that:
 """
 
 import json
-import shutil
 import threading
 import urllib.error
 import urllib.request
@@ -20,6 +19,7 @@ import urllib.request
 import numpy as np
 import pytest
 from conftest import NODE, node_json, run_node
+from scipy.constants import c, epsilon_0, hbar, k as kB
 
 from levisim.web.server import STATIC_DIR, compute_tweezer_spectra, create_server, dispatch_request
 
@@ -54,7 +54,8 @@ def test_js_tweezer_physics_matches_python_levisim(case_name, params):
     py = compute_tweezer_spectra(params)
     js = _run_js_tweezer(params)
 
-    assert np.allclose(js['f_kHz'], py['f_kHz'], rtol=1e-12, atol=1e-12)
+    # (the points that resolve the lines follow each engine's own frequencies)
+    np.testing.assert_allclose(js['f_kHz'], py['f_kHz'], rtol=1e-11)
     for key in ('Sxx', 'Syy', 'Szz', 'Sxx_th', 'Syy_th', 'S_opt_x', 'S_opt_y', 'S_opt_z'):
         assert np.allclose(js[key], py[key], rtol=1e-6, atol=0.0), f'{case_name}: mismatch in {key}'
     for key in ('Cxy', 'Qxy'):
@@ -65,6 +66,85 @@ def test_js_tweezer_physics_matches_python_levisim(case_name, params):
         assert np.isclose(js['telemetry'][tkey], py['telemetry'][tkey], rtol=1e-6, atol=1e-9), (
             f'{case_name}: telemetry mismatch in {tkey}: js={js["telemetry"][tkey]} vs py={py["telemetry"][tkey]}'
         )
+
+
+@pytest.mark.parametrize('engine', [compute_tweezer_spectra, _run_js_tweezer], ids=['python', 'browser'])
+@pytest.mark.parametrize('linewidth_z_Hz, settings', [
+    (204.33, {}),
+    (54.33, dict(gamma_fbx_kHz=0.05, gamma_fby_kHz=0.05, gamma_fbz_kHz=0.05)),
+    (4.332, dict(gamma_fbx_kHz=0.0, gamma_fby_kHz=0.0, gamma_fbz_kHz=0.0)),
+    (0.01083, dict(gamma_fbx_kHz=0.0, gamma_fby_kHz=0.0, gamma_fbz_kHz=0.0, pressure_mbar=1e-5)),
+])
+def test_narrow_lines_are_drawn_to_their_full_height(engine, linewidth_z_Hz, settings):
+    """
+    The highest point of each drawn spectrum is the peak S_FF / (m Γ Ω)² of its line plus the detection floor, also for
+    lines that are far narrower than the 585 Hz between the points of the uniform grid
+    """
+    out = engine(settings)
+    tel = out['telemetry']
+    assert 1e3 * tel['gamma_z_kHz'] == pytest.approx(linewidth_z_Hz, rel=1e-3)
+    m, Γth, β, ψ = tel['mass_fg'] * 1e-18, 2 * np.pi * tel['gamma_th_Hz'], np.sqrt(2.0), np.pi / 4
+    for axis, directed in (('x', (β * np.cos(ψ)) ** 2), ('y', (β * np.sin(ψ)) ** 2), ('z', 0.0)):
+        Ω, Γ = 2e3 * np.pi * tel[f'f{axis}_kHz'], 2e3 * np.pi * tel[f'gamma_{axis}_kHz']
+        S_FF = 4 * m * kB * 300.0 * Γth * (1 + directed)   # one-sided
+        assert max(out[f'S{axis}{axis}']) == pytest.approx(S_FF / (m * Γ * Ω) ** 2 + 1e-27, rel=1e-4, abs=0), axis
+        assert max(out[f'S_opt_{axis}']) == pytest.approx(1 + S_FF / (m * Γ * Ω) ** 2 / 1e-27, rel=1e-4), axis
+
+
+@pytest.mark.parametrize('engine', [compute_tweezer_spectra, _run_js_tweezer], ids=['python', 'browser'])
+@pytest.mark.parametrize('coherence, T_x_μK, settings', [
+    (0.3876, 43.06, dict(radius_nm=60.1, psi_deg=45.0)),
+    (0.2325, 53.34, dict(radius_nm=90.0, psi_deg=-45.0)),
+    (0.7885, 172.2, dict(radius_nm=90.0, psi_deg=45.0, beta=5.0)),
+    (0.0, 40.46, dict(radius_nm=95.0, beta=0.0)),
+])
+def test_photon_recoil_heats_at_the_equilibrium_and_lowers_the_coherence(engine, coherence, T_x_μK, settings):
+    """
+    At 1e-7 mbar the photon recoil is as strong as the gas. Its force noise on x and y (2/5 and 1/5 of (ħk)² per
+    scattered photon, polarisation along y) belongs to a bead at z_eq, where the light is weaker than at the focus. It is
+    in T_eff and in the coherence γ_xy = |S_xy| / √(S_xx S_yy) of the drawn curves, which it lowers.
+    """
+    out = engine({**settings, 'pressure_mbar': 1e-7, 'photon_recoil': True})
+    tel, β, ψ = out['telemetry'], settings.get('beta', np.sqrt(2.0)), np.radians(settings.get('psi_deg', 45.0))
+    λ, w0x, w0y, r = 1064e-9, 0.9276e-6, 1.0679e-6, settings['radius_nm'] * 1e-9
+    k, zR = 2 * np.pi / λ, np.pi * w0x * w0y / λ
+    α0 = 4 * np.pi * epsilon_0 * r**3 * 0.98 / 3.98
+    α = α0 / (1 - 1j * k**3 * α0 / (6 * np.pi * epsilon_0))
+    intensity = 2 * 0.485 / (np.pi * w0x * w0y) / (1 + (tel['z_eq_nm'] * 1e-9 / zR) ** 2)
+    P_scattered = k**4 * abs(α) ** 2 / (6 * np.pi * epsilon_0**2) * intensity
+    recoil = P_scattered * hbar * k / c   # (ħk)² times the photons per second, two-sided [N²/Hz]
+
+    m, Γth = tel['mass_fg'] * 1e-18, 2 * np.pi * tel['gamma_th_Hz']
+    gas = 2 * m * kB * 300.0 * Γth
+    S_x = gas * (1 + (β * np.cos(ψ)) ** 2) + 2 / 5 * recoil
+    S_y = gas * (1 + (β * np.sin(ψ)) ** 2) + 1 / 5 * recoil
+    S_xy = gas * β**2 * np.cos(ψ) * np.sin(ψ)
+    for axis, S in (('x', S_x), ('y', S_y)):
+        T_eff = S / (2 * m * kB * 2e3 * np.pi * tel[f'gamma_{axis}_kHz'])
+        assert tel[f'T_eff_{axis}_K'] == pytest.approx(T_eff, rel=1e-6, abs=0), axis
+    assert 1e6 * tel['T_eff_x_K'] == pytest.approx(T_x_μK, rel=1e-3)
+    assert tel['coherence_xy'] == pytest.approx(abs(S_xy) / np.sqrt(S_x * S_y), rel=1e-6, abs=1e-15)
+    assert tel['coherence_xy'] == pytest.approx(coherence, abs=1e-4)
+
+    S_xx, S_yy, C_xy, Q_xy = (np.array(out[key]) for key in ('Sxx', 'Syy', 'Cxy', 'Qxy'))
+    γ_drawn = np.hypot(C_xy, Q_xy) / np.sqrt((S_xx - 1e-27) * (S_yy - 1e-27))
+    on_a_line = (S_xx > 3e-27) & (S_yy > 3e-27)   # elsewhere the rounding of the floor counts
+    np.testing.assert_allclose(γ_drawn[on_a_line], tel['coherence_xy'], rtol=1e-6, atol=1e-15)
+
+
+def test_estimate_dots_are_evenly_spaced_in_frequency():
+    """The dots of the simulated estimate do not bunch where the grid of the theory resolves a line, and scatter about it"""
+    out = node_json(f"""
+    import * as P from {json.dumps(TWEEZER_JS.as_uri())};
+    const spectra = P.computeTweezerSpectraJS({{ gamma_fbz_kHz: 0.05 }});
+    process.stdout.write(JSON.stringify({{ spectra, dots: P.generateSyntheticEstimate(spectra, 400, 7) }}));
+    """)
+    f, dots = np.array(out['spectra']['f_kHz']), out['dots']
+    spacing = np.diff(dots['f_kHz'])
+    assert np.diff(f).min() < 0.01 and 100 < len(dots['f_kHz']) < 130
+    assert spacing.min() > 0.6 * spacing.mean() and spacing.max() < 1.4 * spacing.mean()
+    for key in ('Sxx', 'Syy'):
+        assert np.mean(np.array(dots[key]) / np.interp(dots['f_kHz'], f, out['spectra'][key])) == pytest.approx(1.0, abs=0.02)
 
 
 def test_cospectrum_flips_sign_for_mirrored_force_angle():
@@ -110,7 +190,8 @@ def test_web_dispatch_static_routes_and_tweezer_api(tmp_path):
     assert status == 200
     payload = json.loads(body.decode('utf-8'))
     assert payload['engine'] == 'python-levisim'
-    assert len(payload['f_kHz']) == 64
+    assert len(payload['f_kHz']) > 64   # the uniform points, and more on the lines
+    np.testing.assert_array_less(0.0, np.diff(payload['f_kHz']))
     assert payload['telemetry']['fx_kHz'] == pytest.approx(156.34, rel=1e-2)
 
     status, _, _, _ = dispatch_request(
@@ -281,14 +362,9 @@ def test_do_post_rejects_bad_and_oversized_content_length():
     assert invoke_post(MAX_REQUEST_BODY_BYTES + 1) == 413
 
 
-def test_recorded_trace_has_the_trap_frequency_and_thermal_variance(tmp_path):
+def test_recorded_trace_has_the_trap_frequency_and_thermal_variance():
     """The JS exact discretisation reproduces Ω_x and k_B T_eff / (m Ω²) at any sample rate."""
-    if NODE is None:
-        pytest.skip('node is not installed')
-    shutil.copy(STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js', tmp_path / 'tweezer_physics.js')
-    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
-    (tmp_path / 'check.js').write_text("""
-import * as P from './tweezer_physics.js';
+    out = node_json(f'import * as P from {json.dumps(TWEEZER_JS.as_uri())};' + """
 const KB = 1.380649e-23;
 const out = {};
 for (const fs of [500000, 1000000, 2000000]) {
@@ -310,23 +386,17 @@ const b = P.createFreeSpaceTraceRecorder({}, { duration_s: 0.01, fs_Hz: 1000000,
 a.step(a.num_samples); while (!b.done) b.step(777);
 out.chunked_equal = a.x.every((v, i) => v === b.x[i]) && b.count === b.num_samples;
 console.log(JSON.stringify(out));
-""", encoding='utf-8')
-    out = json.loads(run_node('check.js', cwd=tmp_path).stdout)
+""")
     for fs in ('500000', '1000000', '2000000'):
         assert out[fs] == pytest.approx(1.0, abs=0.15), (fs, out[fs])
     assert abs(out['peak_kHz'] - out['fx_kHz']) <= max(4 * out['df_kHz'], 0.005 * out['fx_kHz'])
     assert out['chunked_equal']
 
 
-def test_live_trace_is_finite_with_the_thermal_rms(tmp_path):
+def test_live_trace_is_finite_with_the_thermal_rms():
     """The lab's live trace is the recorder's exact stepper: finite, with rms √(k_B T_eff / m Ω²),
     also above f_x = 159 kHz (560 mW), where the old symplectic-Euler live stepper went to NaN."""
-    if shutil.which('node') is None:
-        pytest.skip('node is not installed')
-    shutil.copy(STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js', tmp_path / 'tweezer_physics.js')
-    (tmp_path / 'package.json').write_text('{"type": "module"}', encoding='utf-8')
-    (tmp_path / 'check.js').write_text("""
-import * as P from './tweezer_physics.js';
+    out = node_json(f'import * as P from {json.dumps(TWEEZER_JS.as_uri())};' + """
 const KB = 1.380649e-23;
 const out = {};
 const live = P.createFreeSpaceLiveTrace({ seed: 7 });
@@ -342,12 +412,13 @@ for (const power of [485, 560]) {
   out[power] = { finite, ratio: Math.sqrt(v / n) / sigma_nm, fx_kHz: tr.Ox / 2 / Math.PI / 1e3, len: live.x_nm.length };
 }
 console.log(JSON.stringify(out));
-""", encoding='utf-8')
-    out = json.loads(run_node('check.js', cwd=tmp_path).stdout)
+""")
     assert out['560']['fx_kHz'] > 159.2
     for power in ('485', '560'):
         assert out[power]['finite'] and out[power]['len'] == 400
         assert out[power]['ratio'] == pytest.approx(1.0, abs=0.1), (power, out[power])
+
+
 def test_tweezer_quadratic_zeq_blowout_and_sql_recoil_parity():
     """JS solves exact quadratic z_eq (incl. two-root window & blowout) and matches 1-sided SQL + |alpha_eff|^2 recoil."""
     if NODE is None:

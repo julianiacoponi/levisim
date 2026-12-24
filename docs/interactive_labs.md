@@ -62,6 +62,15 @@ frequencies and are heated by the gas alone.
 (Gosling 2024). Computes one-sided motional PSDs $S_{xx}, S_{yy}, S_{zz}$, directional
 cross-spectra $C_{xy}, Q_{xy}$ (quadrant sign-flip across $\psi = \pm 45°$), balanced-detector
 shot-noise spectra, and live recorded stochastic time traces with Bartlett/Welch periodograms.
+The frequency grid has extra points on the three lines, so that each is drawn to its full height,
+$S_{FF}/(m\Gamma\Omega)^2$, at any pressure.
+
+The page opens with feedback damping on all three axes: 2.1, 2.5 and 0.2 kHz on $x$, $y$ and $z$
+(a `Trap()` has the first two and none on $z$). At 4 × 10⁻³ mbar the gas damps the motion at 4.3 Hz, so
+the 0.2 kHz cool $z$ from 300 K to 6.4 K. *Photon recoil* moves the bead along the beam to the balance
+of the scattering and gradient forces, $z_\mathrm{eq}$, and heats it there: the recoil noise is in the
+spectra and temperatures and lowers the coherence $\gamma_{xy}$ of the two motions, from 0.50 to 0.39
+at 10⁻⁷ mbar.
 
 ### Two-tone entanglement cavity
 Simultaneous red- and blue-detuned cavity drives (`two_tone`, `gaussian_states`) coupling two

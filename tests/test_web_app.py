@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import web_page_harness
 
-from levisim.web.server import compute_cavity_spectra
+from levisim.web.server import compute_cavity_spectra, compute_tweezer_spectra
 
 pytestmark = [
     pytest.mark.web,
@@ -19,10 +19,14 @@ pytestmark = [
 ]
 
 
+PREFIXES = {'mK': 1e3, 'μK': 1e6, 'mHz': 1e3}   # units smaller than those of the telemetry
+
+
 def shows(text: str, value: float | None) -> bool:
     """True if the number at the start of the read-out `text` is `value`, rounded to the digits shown; a dash for None"""
     if value is None:
         return text == '—'
+    value *= PREFIXES.get(text.split()[-1], 1)
     number = re.match(r'[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?', text).group()
     mantissa, _, exponent = number.partition('e')
     last_digit = 10.0 ** (int(exponent or 0) - len(mantissa.partition('.')[2]))
@@ -193,3 +197,107 @@ def test_comb_greys_out_the_controls_that_it_does_not_use():
 def test_the_second_tweezers_phase_runs_over_the_full_circle(cavity_page):
     """The φ₂ slider, from which the operating-point map takes its marker, follows the tweezer's own control past 180°"""
     assert cavity_page['phase of tweezer 2 to 270 deg']['phi2'] == ['270', '270.0°']
+
+
+# --------------------------------------------------------------------------------------------------
+# Tweezer lab
+# --------------------------------------------------------------------------------------------------
+
+# the page's parameters after loading, as a visitor reads them from the controls
+GOSLING = dict(
+    power_mW=485.0, wavelength_nm=1064.0, wx0_um=0.9276, wy0_um=1.0679, radius_nm=60.1, pressure_mbar=4e-3, photon_recoil=False,
+    use_malitson=False, gamma_fbx_kHz=2.1, gamma_fby_kHz=2.5, gamma_fbz_kHz=0.2, beta=2**0.5, psi_deg=45.0, detection_floor=1e-27,
+)
+LASER, ELLIPTICITY, ELECTRODES, FEEDBACK = (
+    '1064 nm Trapping Laser', 'λ/2 Ellipticity Waveplate', '4-Electrode Force Stage', 'Feedback Cold-Damping Controller',
+)
+
+# what a visitor does: (preset, JavaScript, the parameters that the numbers and the curves must then belong to)
+TWEEZER_ACTIONS = {
+    'open the page': ('prr6_pos', '', GOSLING),
+    'mirrored force': ('prr6_neg', '', {**GOSLING, 'psi_deg': -45.0}),
+    'thermal': ('thermal', '', {**GOSLING, 'beta': 0.0, 'gamma_fbx_kHz': 0.5, 'gamma_fby_kHz': 0.5}),
+    'deep cooling': ('deep_cool', '', {**GOSLING, 'pressure_mbar': 1e-5, 'gamma_fbx_kHz': 6.5, 'gamma_fby_kHz': 7.2, 'beta': 0.4, 'detection_floor': 1e-29}),
+    'photon recoil': ('recoil', '', {**GOSLING, 'radius_nm': 75.0, 'power_mW': 650.0, 'photon_recoil': True}),
+    'recoil in ultra-high vacuum': (
+        'recoil', "page.set('sl-logp', -7)", {**GOSLING, 'radius_nm': 75.0, 'power_mW': 650.0, 'photon_recoil': True, 'pressure_mbar': 1e-7},
+    ),
+    'power slider': ('prr6_pos', "page.set('sl-power', 800)", {**GOSLING, 'power_mW': 800.0}),
+    'wavelength slider': ('prr6_pos', "page.set('sl-lambda', 1550)", {**GOSLING, 'wavelength_nm': 1550.0}),
+    'waist slider, x': ('prr6_pos', "page.set('sl-wx', 0.8)", {**GOSLING, 'wx0_um': 0.8}),
+    'waist slider, y': ('prr6_pos', "page.set('sl-wy', 1.2)", {**GOSLING, 'wy0_um': 1.2}),
+    'radius slider': ('prr6_pos', "page.set('sl-radius', 85)", {**GOSLING, 'radius_nm': 85.0}),
+    'pressure slider': ('prr6_pos', "page.set('sl-logp', -1.5)", {**GOSLING, 'pressure_mbar': 10**-1.5}),
+    'feedback slider, x': ('prr6_pos', "page.set('sl-gfbx', 0.05)", {**GOSLING, 'gamma_fbx_kHz': 0.05}),
+    'feedback slider, y': ('prr6_pos', "page.set('sl-gfby', 7)", {**GOSLING, 'gamma_fby_kHz': 7.0}),
+    'feedback slider, z': ('prr6_pos', "page.set('sl-gfbz', 1.5)", {**GOSLING, 'gamma_fbz_kHz': 1.5}),
+    'no feedback at all': (
+        'prr6_pos', "for (const axis of 'xyz') page.set(`sl-gfb${axis}`, 0)", {**GOSLING, 'gamma_fbx_kHz': 0.0, 'gamma_fby_kHz': 0.0, 'gamma_fbz_kHz': 0.0},
+    ),
+    'strength of the directed force': ('prr6_pos', "page.set('sl-beta', 3)", {**GOSLING, 'beta': 3.0}),
+    'angle of the directed force': ('prr6_pos', "page.set('sl-psi', 20)", {**GOSLING, 'psi_deg': 20.0}),
+    'detection floor slider': ('prr6_pos', "page.set('sl-floor', -24)", {**GOSLING, 'detection_floor': 1e-24}),
+    'recoil box': ('prr6_pos', "page.set('chk-recoil', true)", {**GOSLING, 'photon_recoil': True}),
+    'Malitson box': ('prr6_pos', "page.set('chk-malitson', true)", {**GOSLING, 'use_malitson': True}),
+    'drag the laser': ('prr6_pos', f'drag("{LASER}", 50, 0)', {**GOSLING, 'power_mW': 645.0}),
+    'drag the waveplate': ('prr6_pos', f'drag("{ELLIPTICITY}", 40, 0)', {**GOSLING, 'wx0_um': 1.0156}),
+    'drag the electrodes': ('prr6_pos', f'drag("{ELECTRODES}", -100, 0)', {**GOSLING, 'psi_deg': -20.0}),
+    'drag the pressure gauge': ('prr6_pos', f'drag("{GAUGE}", -40, 0)', {**GOSLING, 'pressure_mbar': 4e-4}),
+    'drag the feedback box': ('prr6_pos', f'drag("{FEEDBACK}", 40, 0)', {**GOSLING, 'gamma_fbx_kHz': 3.9, 'gamma_fby_kHz': 4.57}),
+}
+
+
+@pytest.fixture(scope='module')
+def tweezer_page():
+    """What the page of the tweezer lab shows after each of TWEEZER_ACTIONS, from the start of its preset"""
+    actions = ',\n'.join(f'{name!r}: ["{preset}", () => {{ {js}; }}]' for name, (preset, js, _) in TWEEZER_ACTIONS.items())
+    return web_page_harness.run('free_space_tweezer', f"""
+    for (const [name, [preset, act]] of Object.entries({{ {actions} }})) {{
+      await page.preset(preset);
+      act();
+      out[name] = {{ readouts: readouts(), curves: {{ ...curves('psd'), ...curves('cross'), ...curves('optical') }} }};
+    }}
+    """)
+
+
+@pytest.mark.parametrize('action', TWEEZER_ACTIONS)
+def test_tweezer_page_shows_the_physics_of_the_settings(tweezer_page, action):
+    """After each action the numbers and curves on the page are Trap's for the settings that the visitor made"""
+    shown, curves = tweezer_page[action]['readouts'], tweezer_page[action]['curves']
+    window = dict(f_min_kHz=curves['Sxx']['x'][0], f_max_kHz=curves['Sxx']['x'][-1])
+    python = compute_tweezer_spectra({**TWEEZER_ACTIONS[action][2], **window})
+    telemetry = python['telemetry']
+    for readout, key in (('ro-fx', 'fx_kHz'), ('ro-fy', 'fy_kHz'), ('ro-fz', 'fz_kHz'), ('ro-gth', 'gamma_th_Hz'), ('ro-tx', 'T_eff_x_K'),
+                         ('ro-ty', 'T_eff_y_K'), ('ro-tz', 'T_eff_z_K'), ('ro-coh', 'coherence_xy'), ('ro-zeq', 'z_eq_nm')):
+        assert shows(shown[readout], telemetry[key]), (readout, shown[readout], telemetry[key])
+    for axis in 'xyz':   # the three lines are inside the plotted window
+        assert window['f_min_kHz'] < telemetry[f'f{axis}_kHz'] < window['f_max_kHz'], axis
+
+    drawn = {'Sxx': 'Sxx', 'Syy': 'Syy', 'Szz': 'Szz', 'x arm': 'S_opt_x', 'y arm': 'S_opt_y', 'z arm': 'S_opt_z',
+             'Cxy (co-spectrum)': 'Cxy', 'Qxy (quadrature)': 'Qxy'}
+    assert set(curves) == {*drawn, 'sim Sxx', 'sim Syy', 'sim Cxy'}
+    for label, key in drawn.items():
+        np.testing.assert_allclose(curves[label]['x'], python['f_kHz'], rtol=1e-9)
+        np.testing.assert_allclose(curves[label]['y'], python[key], rtol=1e-6, atol=1e-9 * np.abs(python[key]).max(), err_msg=label)
+    # the dots of the simulated estimate scatter about the curves
+    for key in ('Sxx', 'Syy'):
+        dots = curves[f'sim {key}']
+        assert np.mean(np.array(dots['y']) / np.interp(dots['x'], python['f_kHz'], python[key])) == pytest.approx(1.0, abs=0.06), key
+
+
+def test_tweezer_page_opens_with_the_feedback_that_its_controls_show(tweezer_page):
+    """
+    The page damps z by 0.2 kHz unless the visitor changes it, and shows the slider and the temperature that go with it:
+    300 K times Γ_th / (Γ_th + Γ_fb). Without feedback and directed force all three axes are at the gas temperature.
+    """
+    Γth_Hz = compute_tweezer_spectra(GOSLING)['telemetry']['gamma_th_Hz']
+    assert Γth_Hz == pytest.approx(4.332, rel=1e-3)
+    assert shows(tweezer_page['open the page']['readouts']['ro-tz'], 300 * Γth_Hz / (Γth_Hz + 200))
+    out = web_page_harness.run('free_space_tweezer', """
+    const row = (id) => [page.byId(id).value, page.text(id.replace('sl-', 'val-'))];
+    out.opened = ['sl-gfbx', 'sl-gfby', 'sl-gfbz'].map(row);
+    for (const id of ['sl-gfbx', 'sl-gfby', 'sl-gfbz', 'sl-beta']) page.set(id, 0);
+    out.gas_alone = ['ro-tx', 'ro-ty', 'ro-tz'].map(id => page.text(id));
+    """)
+    assert out['opened'] == [['2.1', '2.10 kHz'], ['2.5', '2.50 kHz'], ['0.2', '0.20 kHz']]
+    assert out['gas_alone'] == ['300.00 K'] * 3
