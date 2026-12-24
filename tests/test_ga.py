@@ -743,6 +743,24 @@ def test_output_spectra_with_every_heating_of_the_motions(num_traps, P, toy_para
         np.testing.assert_allclose(occupancy[:2] / thermal[:2], [8.45, 4.73], rtol=2e-3)
 
 
+def test_a_detected_port_sees_its_share_of_the_output_spectrum():
+    """Behind a mirror with the share η of κ the spectrum is η S + 1 - η: the rest of its light is vacuum"""
+    from levisim.core.units import mbar
+    from levisim.multiphysics.enums import QuantumLinearTheoryMethod
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.multiphysics.utils.shelf import DEFAULT_gas_kwargs
+    from levisim.physics.bead import Bead
+    LAM, ω = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL, np.linspace(110, 170, 301) * kHz
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=0.5 * np.pi)], gas_kwargs=dict(DEFAULT_gas_kwargs, P=1e-7 * mbar), ω_range=ω,
+        cavity_kwargs=dict(Δ=-450 * kHz, κ_ports=(270 * kHz, 80 * kHz), κ_loss=40 * kHz, detected_port=1, L=9.6e-3, θhom=0.7),
+    )
+    array, occupancy, η = array_modes.from_multitrap(mtrap), array_modes.bath_occupancies(mtrap), mtrap.cavity.detected_port_efficiency
+    assert η == pytest.approx(80 / 390, rel=1e-12, abs=0)
+    np.testing.assert_allclose(η * array_modes.output_spectrum(*array, occupancy, ω) + 1 - η, np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-9)
+    np.testing.assert_allclose(η * array_modes.homodyne_spectrum(*array, occupancy, ω, 0.7) + 1 - η, np.real(mtrap.homodyne_spectrum(LAM)), rtol=1e-9)
+
+
 def test_output_spectra_exact_bose_einstein_at_cryo():
     """BUG-10 regression: output_spectrum and homodyne_spectrum match MultiTrap(LAM) at T = 10 mK."""
     from levisim.multiphysics.enums import QuantumLinearTheoryMethod
