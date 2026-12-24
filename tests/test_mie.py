@@ -5,6 +5,7 @@ Skipped when miepython is not installed.
 """
 import numpy as np
 import pytest
+from scipy.special import spherical_jn, spherical_yn
 
 pytestmark = pytest.mark.mie
 miepython = pytest.importorskip('miepython')
@@ -47,6 +48,36 @@ def test_small_sphere_limit_is_the_dipole_with_radiation_reaction():
     α_mie = mie_dipole_polarisability(s.r, s.εr, λ)
     assert α_mie.real == pytest.approx(α_eff.real, rel=1e-5, abs=0)
     assert α_mie.imag == pytest.approx(α_eff.imag, rel=1e-4, abs=0)
+
+
+@pytest.mark.parametrize('conjugate', [False, True], ids=['as installed', 'other time convention'])
+@pytest.mark.parametrize('r, material', [(60.1*nm, M.LEVISIM_DEFAULT_SILICA), (100*nm, M.SILICON), (40*nm, M.GOLD)],
+                         ids=['silica', 'silicon', 'gold'])
+def test_dipole_polarisability_in_either_time_convention_of_miepython(monkeypatch, r, material, conjugate):
+    """
+    α_Mie = 6πi ε0 a_1/k³ with a_1 from Bohren and Huffman, Eq. (4.53), evaluated here with scipy, whether
+    miepython returns its coefficients for e^{-iωt} (before 3.4) or e^{+iωt} (3.4)
+    """
+    if conjugate:
+        original = miepython.coefficients
+        monkeypatch.setattr(miepython, 'coefficients', lambda *args, **kwargs: np.conj(original(*args, **kwargs)))
+    k = 2 * π / λ
+    m, x = np.sqrt(complex(material.εr(λ))), k * r
+
+    def ψ(z):
+        return z * spherical_jn(1, z), spherical_jn(1, z) + z * spherical_jn(1, z, derivative=True)
+
+    def ξ(z):
+        h, dh = (spherical_jn(1, z, d) + 1j * spherical_yn(1, z, d) for d in (False, True))
+        return z * h, h + z * dh
+
+    (ψm, dψm), (ψx, dψx), (ξx, dξx) = ψ(m * x), ψ(x), ξ(x)
+    a_1 = (m * ψm * dψx - ψx * dψm) / (m * ψm * dξx - ξx * dψm)
+    α = 6j * π * ε0 * a_1 / k**3
+    assert α.real > 0 and α.imag > 0
+    actual = mie_dipole_polarisability(r, material.εr(λ), λ)
+    assert actual.real == pytest.approx(α.real, rel=1e-9, abs=0)
+    assert actual.imag == pytest.approx(α.imag, rel=1e-9, abs=0)
 
 
 def test_default_bead_agrees_with_the_dipole_model():

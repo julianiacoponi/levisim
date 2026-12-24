@@ -18,7 +18,9 @@ For larger spheres this module evaluates the exact Mie solution with the `miepyt
 Conventions: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
 (Wiley, 1983), Ch. 4 (Mie scattering by a sphere), with levisim's e^{-iωt} time dependence, so an
 absorbing material has Im εr > 0 and Im α > 0. miepython takes the refractive index as m = n - iκ,
-so the conjugate of levisim's index is passed. The sphere is in vacuum (or a dilute gas).
+so the conjugate of levisim's index is passed; the time dependence of the coefficients it returns
+depends on its version and settings and is detected (`mie_coefficients`). The sphere is in vacuum
+(or a dilute gas).
 
 Agreement with the dipole model for the default bead (r = 60.1 nm, εr = 1.98, λ = 1064 nm,
 x ≈ 0.355): see `compare_with_dipole` and the "Particles and materials" concepts page.
@@ -80,8 +82,12 @@ def mie_coefficients(r, εr, λ, n_max=None):
     x = 2*π * float(r) / float(λ)
     a, b = miepython.coefficients(np.conj(n), x, n_pole=0 if n_max is None else int(n_max))
     a, b = np.atleast_1d(np.asarray(a, dtype=complex)), np.atleast_1d(np.asarray(b, dtype=complex))
-    # miepython uses the e^{+iωt} convention (m = n - ik); conjugate to convert to Bohren & Huffman's e^{-iωt}.
-    return np.conj(a), np.conj(b)
+    # miepython returns the coefficients for e^{-iωt} before version 3.4 and their conjugates (e^{+iωt}) from
+    # 3.4 on, unless its set_time_convention switches back. The sign of Im a_1 of a small lossless sphere,
+    # negative for e^{-iωt} (a_1 ≈ -i(2x³/3)(m² - 1)/(m² + 2)), tells which one is active
+    if np.ravel(miepython.coefficients(1.5 + 0j, 0.1)[0])[0].imag > 0:
+        a, b = np.conj(a), np.conj(b)
+    return a, b
 
 
 def mie_cross_sections(r, εr, λ):
