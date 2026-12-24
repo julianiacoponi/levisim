@@ -9,6 +9,7 @@ from scipy.linalg import expm
 
 from levisim.core.constants import kB, ħ, ε0, π
 from levisim.core.units import degrees, kHz, mbar, nm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod as Q,
 )
@@ -497,6 +498,25 @@ def test_rigid_body_force_noise_contains_the_directed_noise_of_the_trap():
     assert Trap(tweezer=Tweezer(), particle=particle).β == pytest.approx(np.sqrt(2), rel=1e-15, abs=0)
     for quiet in ({'gas_noise': False}, {'gas_damping': False}):
         assert not np.any(lab_force_noise(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, **quiet)))
+
+
+def test_rigid_body_says_that_it_does_not_use_measured_frequencies():
+    measured = {'x': 200 * kHz, 'y': 170 * kHz, 'z': 60 * kHz, 'γ': 500 * kHz}
+    trap = Trap(tweezer=Tweezer(), particle=aligned_spheroid(), override_Ω_dict=measured, finite_size_torque=False)
+    with pytest.warns(LevisimWarning, match=r'not its measured frequencies \(override_Ω_dict: x, y, z, γ\)\. ') as record:
+        sim = RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, gas_damping=False)
+    assert [w.filename for w in record] == [__file__]  # it points at the line of the user
+    # the motion has the frequencies of the beam: 161.5, 140.2 and 36.2 kHz
+    beam = Trap(tweezer=Tweezer(), particle=aligned_spheroid(), finite_size_torque=False)
+    X = sim.initial_state().copy()
+    X[:3] = 1e-12
+    force, _, _ = sim.forces_and_torques(0.0, X)
+    np.testing.assert_allclose(np.sqrt(-force / (sim.m * X[:3])), [beam.Ωx, beam.Ωy, beam.Ωz], rtol=1e-8)
+    assert sim.trap.Ωx == 200 * kHz
+    # the finite-size torque is the exception: it takes the curvature of the trap from them
+    trap = Trap(tweezer=Tweezer(), particle=aligned_spheroid(), override_Ω_dict=measured)
+    with pytest.warns(LevisimWarning, match='only the finite-size torque takes its curvature from them'):
+        RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, gas_damping=False)
 
 
 @pytest.mark.parametrize('method', ['vector_4', 'vector_2'])

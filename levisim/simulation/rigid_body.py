@@ -41,6 +41,7 @@ import numpy as np
 from levisim.core.constants import kB, ε0, π
 from levisim.core.logger import logger
 from levisim.core.units import μs
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.kick import Kick
@@ -103,7 +104,9 @@ class RigidBodySimulation(StochasticSimulation):
             and the reference of the recorded angles. Its elements give the forces and torques: a
             `Tweezer` (gradient force with the orientation-dependent polarisability ê*·α_eff·ê,
             alignment and spin torque, any polarisation), `Feedback` (cold damping of the lab
-            momenta), and every other element through its own `force` and `torque`
+            momenta), and every other element through its own `force` and `torque`. Measured
+            frequencies (`override_Ω_dict`) do not replace them, which a LevisimWarning says; only the
+            finite-size torque takes its curvature from them (`Trap.finite_size_tensors`)
         num_samples [1e6], Δt [0.01 μs], RK_method ['vector_4'], seed, detection_floor, zero_mean:
             as `StochasticSimulation`. Kasdin's stochastic Runge–Kutta scheme ('vector_4') is slightly
             dissipative on an undamped oscillator, at a rate growing as (ΩΔt)³: for a libration at
@@ -304,6 +307,7 @@ class RigidBodySimulation(StochasticSimulation):
         if self.X0.shape != (13,):
             raise ValueError(f'X0 must have 13 entries (r, p, q, L_body), not shape {self.X0.shape}')
         self._check_time_step()
+        self._check_measured_frequencies()
         logger.debug(
             'RigidBodySimulation of {} with {} tweezer(s), {} feedback, other elements {}',
             type(particle).__name__, len(self.tweezers), len(self.feedbacks), self.other_elements,
@@ -334,6 +338,22 @@ class RigidBodySimulation(StochasticSimulation):
                     UserWarning,
                     stacklevel=4,
                 )
+
+    def _check_measured_frequencies(self):
+        """Warns that measured frequencies of the trap (override_Ω_dict) do not replace the forces of its elements"""
+        measured = self.trap.override_Ω_dict
+        if not measured:
+            return
+        finite_size = (
+            '; only the finite-size torque takes its curvature from them'
+            if self.finite_size_torque and all(axis in measured for axis in 'xyz') else ''
+        )
+        warnings.warn(
+            f"RigidBodySimulation integrates the forces and torques of the trap's elements, not its measured frequencies"
+            f' (override_Ω_dict: {", ".join(measured)}){finite_size}. The motion has the frequencies of the elements: choose their'
+            f' parameters, e.g. the power and the waists of the tweezer, so that they give the measured ones',
+            LevisimWarning, stacklevel=user_stacklevel(),
+        )
 
     # ------------------------------------------------------------------------------------------
     # hooks of StochasticSimulation

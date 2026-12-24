@@ -104,6 +104,8 @@ feedback helpers (`parametric_feedback`, `torque_drive`, `angular_damping`).
   fastest libration with a few hundred steps per period when measuring heating or cooling rates.
 - Translational noise uses the initial orientation's friction tensor (exact for spheres and small
   librations).
+- Measured frequencies (`Trap(override_Ω_dict=...)`) do not replace the forces and torques of the
+  elements, which a `LevisimWarning` says; only the finite-size torque takes its curvature from them.
 - With pure point-dipole torques and linear polarisation, conical angular momentum about the
   polarisation axis is conserved under intensity modulation alone, limiting single-channel
   parametric cooling of degenerate $\alpha,\gamma$ librations.
