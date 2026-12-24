@@ -23,7 +23,7 @@ from scipy.linalg import expm
 
 from levisim.analysis.gaussian_states import is_physical, symplectic_eigenvalues
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
-from levisim.core.units import degrees, kHz, mbar, mm, ms, nm, ns, μm
+from levisim.core.units import degrees, kHz, mbar, mm, ms, mW, nm, ns, μm
 from levisim.multiphysics.covariance import (
     evolve_covariance,
     mode_index,
@@ -219,14 +219,20 @@ def test_ga_paul_conangla_density_bug6_regression():
 
 @requires_ga_docs
 def test_ga_paul_sign_traps_quartic_scaling_and_export_script():
-    """A-19 & A-32 regressions: paul.js E-field/acceleration sign, traps.js √K dark-focus scaling, export_scenes.py."""
+    """A-19 & A-32 regressions: paul.js E-field/acceleration sign, traps.js dark-focus scaling, export_scenes.py."""
     paul_src = (GA_DIR / 'js' / 'paul.js').read_text(encoding='utf-8')
     assert '-(state.a + c) * p.x' in paul_src
     assert '-(-state.a - c) * p.y' in paul_src
     assert '-(a + 2 * q * Math.cos(2 * t))' in paul_src
 
     traps_src = (GA_DIR / 'js' / 'traps.js').read_text(encoding='utf-8')
-    assert 'tile.overdamped && idx === 1 ? K : Math.sqrt(K)' in traps_src
+    # the corner frequencies k/(2πγ) of the 250 nm sphere go as the power: averaged over it, the light is harmonic in both directions
+    # (√K for the radial one belongs to the quartic well of a point dipole)
+    assert 'f0 * (tile.overdamped ? K : Math.sqrt(K))' in traps_src
+    sphere = Bead(r=250 * nm, λ=780 * nm, εr=1.45**2)
+    once, twice = DarkFocusTweezer(Power=18 * mW).analyze(sphere), DarkFocusTweezer(Power=36 * mW).analyze(sphere)
+    for corner in ('fc_x_Hz', 'fc_z_Hz'):
+        assert twice[corner] / once[corner] == pytest.approx(2.0, rel=0.06)
 
     export_src = (REPO_ROOT / 'docs' / 'guide' / 'scripts' / 'ga' / 'export_scenes.py').read_text(encoding='utf-8')
     assert '8.8541878128e-12' not in export_src
@@ -278,14 +284,18 @@ def test_ga_more_traps_parity():
     """Exported GA_MORE dark, paul, and libration data match Core Python levisim."""
     more = _load_ga_data('more.js')
 
-    # Dark focus (Almeida 2023)
-    dft, dft_bead = DarkFocusTweezer.almeida2023_preset()
+    # Dark focus (the beam of Almeida 2023 with a sphere of 250 nm)
+    dft, dft_bead = DarkFocusTweezer(), Bead(r=250 * nm, λ=780 * nm, εr=1.45**2)
     rho = np.array(more['dark']['check']['rho_over_w0']) * dft.w0
     z = np.array(more['dark']['check']['z_over_zR']) * dft.zR
     R, Z = np.meshgrid(rho, z)
     u_ga = np.array(more['dark']['check']['re']) + 1j * np.array(more['dark']['check']['im'])
     np.testing.assert_allclose(np.abs(u_ga)**2, dft.normalized_intensity(R, Z).ravel(), atol=5e-6)
-    assert more['four']['dark_report']['krz_N_m3'] == pytest.approx(float(dft.analyze(dft_bead)['krz_N_m3']), rel=1e-6)
+    np.testing.assert_allclose(more['dark']['check']['mean'], dft.mean_intensity(R, Z, dft_bead).ravel(), atol=1e-6)
+    assert more['dark']['potential_scale_kT'] == pytest.approx(float(dft.potential_scale(dft_bead)) / (kB * 300), rel=1e-9, abs=0)
+    report = dft.analyze(dft_bead)
+    for key in ('krz_N_m3', 'trap_depth_kT', 'fc_x_Hz', 'fc_z_Hz', 'D_m2_s'):
+        assert more['four']['dark_report'][key] == pytest.approx(float(report[key]), rel=1e-6, abs=0)
 
     # Paul trap (Conangla 2020)
     conangla_p = Sphere(r=100 * nm, material=FUSED_SILICA, charge=150, λ=1064 * nm)

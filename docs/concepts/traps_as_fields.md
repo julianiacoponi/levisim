@@ -53,7 +53,7 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | Element | Force / potential | Stiffness | Noise |
 |---|---|---|---|
 | `Tweezer` | Gradient force $\tfrac{1}{4}\mathrm{Re}(\alpha_\text{eff})\nabla\lvert E\rvert^2$ | Analytic at focus, central diff. elsewhere | Photon recoil $S_j$ |
-| `DarkFocusTweezer` | Optical bottle beam ($l=0, p=0/1$ LG superposition) for $n_p < n_m$; quartic radial well ([guide](../guide/dark_focus.md)) | Analytic / central diff. (zero radial harmonic stiffness at $\theta = \pi$) | — |
+| `DarkFocusTweezer` | Gradient force of an optical bottle beam ($l=0, p=0/1$ LG superposition) on a sphere with $n_p < n_m$, the light averaged over its volume; no radiation pressure ([guide](../guide/dark_focus.md)) | Analytic (radial: harmonic for a finite sphere, zero for a point dipole at $\theta = \pi$) | — |
 | `HarmonicPotential(K, centre)` | $-K(\mathbf r - \mathbf c)$ | $K$ | — |
 | `Gravity(g, direction)` | $m_n g\,\hat{\mathbf d}$ | 0 | — |
 | `Feedback(Γ_fbx, Γ_fby, Γ_fbz)` | $-\Gamma_{\text{fb},j}\,p_j$ | 0 | — (loop noise omitted) |

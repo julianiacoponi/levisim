@@ -356,7 +356,7 @@ def export_more():
     from levisim.core.constants import ε0
     from levisim.core.units import kHz, mW, mm, nm, μm
     from levisim.ga import algebra, dark_focus, diamagnetic, libration, optical_binding, paul_trap
-    from levisim.physics import Dumbbell, Trap, Tweezer
+    from levisim.physics import Bead, Dumbbell, Trap, Tweezer
     from levisim.physics.dark_focus import DarkFocusTweezer
     from levisim.physics.fields.electric import PaulTrap, mathieu_characteristic_exponent
     from levisim.physics.fields.magnetic import MagneticTrap
@@ -366,8 +366,10 @@ def export_more():
 
     rounded = lambda values, digits=6: [round(float(v), digits) for v in np.ravel(values)]  # noqa: E731
 
-    # --- dark focus (Almeida et al. 2023) ---------------------------------------------------------
-    dft, bead = DarkFocusTweezer.almeida2023_preset()
+    # --- dark focus (the beam of Almeida et al. 2023, and a sphere small enough that radiation pressure is a correction) ---
+    dft = DarkFocusTweezer()
+    bead = Bead(r=250 * nm, λ=dft.λ, εr=1.45**2)
+    x, y, h, weight = dft._nodes(bead.r)             # where the sphere samples the light: offsets from its centre, and weights
     ρ, z = np.linspace(0, 2.5, 6) * dft.w0, np.linspace(-2, 2, 9) * dft.zR
     R, Z = np.meshgrid(ρ, z)
     u = dark_focus.envelope(dft, R, Z) * np.exp(-1j * 2 * np.pi * dft.n_medium / dft.λ * Z)   # without the carrier exp(ikz)
@@ -376,7 +378,9 @@ def export_more():
         'wavelength_nm': dft.λ / nm, 'NA': dft.NA, 'n_medium': dft.n_medium, 'w0_um': dft.w0 / μm, 'zR_um': dft.zR / μm,
         'theta_default': float(dft.θ), 'gauss_weight_default': float(dft.gauss_weight), 'bead_radius_um': float(bead.r / μm),
         'potential_scale_kT': float(dft.potential_scale(bead) / (kB * 300)), 'clausius_mossotti': float(dft.clausius_mossotti(bead)),
-        'check': {'rho_over_w0': rounded(ρ / dft.w0), 'z_over_zR': rounded(z / dft.zR), 're': rounded(u.real), 'im': rounded(u.imag)},
+        'sphere': {'x': rounded(x / μm), 'y': rounded(y / μm), 'z': rounded(h / μm), 'w': rounded(weight, 8)},
+        'check': {'rho_over_w0': rounded(ρ / dft.w0), 'z_over_zR': rounded(z / dft.zR), 're': rounded(u.real), 'im': rounded(u.imag),
+                  'mean': rounded(dft.mean_intensity(R, Z, bead))},
     }
     print(f'  dark focus: w0 {dft.w0 / μm:.3f} μm, zR {dft.zR / μm:.2f} μm, potential scale {dark["potential_scale_kT"]:.0f} kT, CM factor {dark["clausius_mossotti"]:.4f}')
 

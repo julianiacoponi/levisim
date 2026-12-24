@@ -1305,10 +1305,11 @@ def compute_two_tone_state(params: dict) -> dict:
 
 def compute_dark_focus_state(params: dict) -> dict:
     """
-    Computes the optical bottle intensity, nonharmonic potential landscape, equilibrium
-    non-Gaussian position PDF, and overdamped position PSD of a structured Dark Focus
+    Computes the optical bottle intensity, the potential of a sphere in it, the equilibrium
+    distribution of its coordinates, and the overdamped position PSD of a structured Dark Focus
     Tweezer by delegating to :class:`levisim.physics.DarkFocusTweezer` and
-    :class:`levisim.physics.Bead`.
+    :class:`levisim.physics.Bead`. ``None`` stands for what does not exist: the expansion
+    coefficients of a trap that is a ring, or the push on a sphere that is not trapped.
     """
     from levisim.physics.bead import Bead
     from levisim.physics.dark_focus import DarkFocusTweezer
@@ -1318,7 +1319,7 @@ def compute_dark_focus_state(params: dict) -> dict:
     na = _float_param(params, 'na', 0.46, min_value=0.20, max_value=1.30)
     phase_deg = _float_param(params, 'phase_deg', 180.0, min_value=0.0, max_value=360.0)
     gauss_weight = _float_param(params, 'gauss_weight', 0.50, min_value=0.0, max_value=1.0)
-    radius_nm = _float_param(params, 'radius_nm', 575.0, min_value=20.0, max_value=1200.0)
+    radius_nm = _float_param(params, 'radius_nm', 250.0, min_value=20.0, max_value=1200.0)
     n_particle = _float_param(params, 'n_particle', 1.45, min_value=1.00, max_value=2.50)
     n_medium = _float_param(params, 'n_medium', 1.53, min_value=1.00, max_value=2.00)
     viscosity_mPas = _float_param(params, 'viscosity_mPas', 1.55, min_value=0.05, max_value=50.0)
@@ -1381,6 +1382,7 @@ def compute_dark_focus_state(params: dict) -> dict:
             'bottle_width_um': res['bottle_width'] * 1e6,
             'bottle_height_um': res['bottle_height'] * 1e6,
             'dark_core_ratio': res['dark_core_ratio'],
+            'mean_intensity_ratio': res['mean_intensity_ratio'],
             'rho_eq_um': res['rho_eq_m'] * 1e6,
             'z_eq_um': res['z_eq_m'] * 1e6,
             'barrier_2d_kT': res['barrier_2d_kT'],
@@ -1392,6 +1394,7 @@ def compute_dark_focus_state(params: dict) -> dict:
             'x_rms_nm': res['x_rms'] * 1e9,
             'z_rms_nm': res['z_rms'] * 1e9,
             'kurtosis_x': res['kurtosis_x'],
+            'kx_N_m': res['kx_N_m'],
             'kz_N_m': res['kz_N_m'],
             'krz_N_m3': res['krz_N_m3'],
             'kr_N_m3': res['kr_N_m3'],
@@ -1400,6 +1403,8 @@ def compute_dark_focus_state(params: dict) -> dict:
             'D_um2_s': res['D_m2_s'] * 1e12,
             'rho_bar_um': res['rho_bar_m'] * 1e6,
             'z_bar_um': res['z_bar_m'] * 1e6,
+            'scattering_force_N': res['scattering_force_N'],
+            'scattering_ratio': res['scattering_ratio'],
         },
     }
 

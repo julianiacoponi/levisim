@@ -120,11 +120,14 @@ and **Hsu et al., *Sci. Rep.* 6, 30125 (2016)** ($(106.1, 130.3, 9.56)$ Hz). Plo
 potential well $U(y)$, and field $\lvert\mathbf{B}\rvert(y)$.
 
 ### Structured dark-focus tweezer
-Optical bottle beam (`DarkFocusTweezer`) reproducing **Almeida et al., *PRL* 131, 163601 (2023)**:
+Optical bottle beam (`DarkFocusTweezer`) after **Almeida et al., *PRL* 131, 163601 (2023)**:
 a 780 nm $\text{LG}_{00} + \text{LG}_{01}$ superposition ($\theta = \pi$) trapping a low-index
-silica microsphere ($n_p = 1.45$) in clove oil ($n_m = 1.53$) via repulsive gradient forces, with
-optical-shielding toggle, quartic potential $V(\rho, 0) \propto \rho^4$, non-Gaussian Boltzmann PDF
-(excess kurtosis $\kappa \approx -0.81$), and overdamped QPD spectra.
+silica microsphere ($n_p = 1.45$) in clove oil ($n_m = 1.53$) via repulsive gradient forces. The sphere
+feels the light averaged over its volume: a sphere much smaller than the bottle has a flat-floored,
+quartic well and a non-Gaussian Boltzmann PDF (excess kurtosis $-0.41$ at 100 nm radius and 120 mW), one of
+250 nm a nearly harmonic trap, and one of 650 nm no wall at all. Plots the potential with its escape
+barrier, the bottle profile, the PDF and the overdamped QPD spectra, and shows how large the
+radiation pressure is that the model leaves out.
 
 ## Shared lab interface features
 

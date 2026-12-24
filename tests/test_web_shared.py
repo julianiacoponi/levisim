@@ -562,9 +562,11 @@ PRESET_REGIMES = {
         'parametric_unstable': lambda t: not t['stable'],
     },
     'dark_focus_tweezer': {
-        'almeida2023': lambda t: t['trapped'],
-        'tight_bottle': lambda t: t['trapped'],
-        'phase_detuned': lambda t: t['trapped'] and t['barrier_z_kT'] < 180,
+        # radiation pressure is not in the model: it must be small, but for the large sphere of the paper
+        'small_sphere': lambda t: t['trapped'] and t['scattering_ratio'] < 0.1,
+        'almeida2023': lambda t: t['trapped'] and t['scattering_ratio'] > 0.5,
+        'tight_bottle': lambda t: t['trapped'] and t['scattering_ratio'] < 0.1,
+        'phase_detuned': lambda t: t['trapped'] and t['barrier_z_kT'] < 40,
         'pure_lg_lost': lambda t: not t['trapped'],
         'high_index_unstable': lambda t: not t['trapped'],
     },

@@ -6,9 +6,14 @@
   var GA = window.GA, M = window.GA_MORE, canvas = document.getElementById('traps-canvas');
   if (!canvas || !M) return;
   var D = M.four, state = { energy: 0.35, strength: 0, gas: -6 }, rng = GA.random(3), TWO_PI = 2 * Math.PI;
-  var w0 = M.dark.w0_um;
-  function darkProfile(x) { var xi2 = x * x / (w0 * w0), l = 1 - 2 * xi2; return Math.exp(-2 * xi2) * 0.5 * (1 + l * l - 2 * l); }   // θ = π, equal weights
-  var darkPeak = 0; for (var s = 0; s < 3; s += 0.01) darkPeak = Math.max(darkPeak, darkProfile(s));
+  // the dark focus at θ = π and equal weights: its light in the focal plane, averaged over the volume of the sphere, every 5 nm from the axis
+  var darkLight = [], ball = M.dark.sphere;
+  for (var s = 0; s <= 300; s++) darkLight.push(ball.w.reduce(function (sum, share, q) {
+    var x = 0.005 * s + ball.x[q], zeta = ball.z[q] / M.dark.zR_um, spread = 1 / (1 + zeta * zeta), l = 1 - 2 * (x * x + ball.y[q] * ball.y[q]) * spread / (M.dark.w0_um * M.dark.w0_um);
+    return sum + share * spread * Math.exp(l - 1) * 0.5 * (1 + l * l - 2 * l * (1 - zeta * zeta) * spread);
+  }, 0));
+  var darkPeak = Math.max.apply(null, darkLight);
+  function darkProfile(x) { var at = Math.min(299.9, Math.abs(x) / 0.005), k = Math.floor(at); return darkLight[k] + (at - k) * (darkLight[k + 1] - darkLight[k]) - darkLight[0]; }
   var TILES = [
     { tint: 'electric', dot: 'electric', bead: 'glass', axis: 'x →', rule: function (k) { return [1, '1 μm']; }, name: 'Optical tweezer', note: 'bright focus, drawn to its light', f: D.tweezer_kHz.map(function (v) { return v * 1e3; }), span: 1.6, unit: 'μm',
       U: function (x) { return 1 - Math.exp(-2 * x * x / (0.93 * 0.93)); }, freq: 1.0, cools: { parametric: 'by the laser power, at 2Ω', cold: 'by an electric force on its charge', cavity: 'by light scattered into a cavity' } },
@@ -17,9 +22,9 @@
     { tint: 'electric', dot: 'dim', bead: 'graphite', axis: 'y ↑', raise: true, hangs: true, rule: function (k) { return [1, 'sag = ' + (M.magnetic.materials.graphite.sag_um_at_380 / k).toPrecision(3) + ' μm']; }, name: 'Diamagnetic trap', note: 'field zero, hanging under gravity', f: D.magnetic_Hz, span: 3.2, unit: 'sag',
       U: function (y) { return 0.5 * ((y + 1) * (y + 1) / 4.84); }, freq: 0.7, rest: -1, cools: { cold: 'by a feedback force' }, why: 'not usual for this trap' },
     { tint: 'magnetic', dot: 'magnetic', bead: 'glass', axis: 'x →', rule: function (k) { return [1, '1 μm']; }, name: 'Dark focus', note: 'bottle beam, pushed from its light', f: [D.dark_report.fc_x_Hz, D.dark_report.fc_z_Hz], span: 1.4, unit: 'μm',
-      U: function (x) { return darkProfile(x) / darkPeak; }, freq: 0.45, overdamped: true, cools: {}, why: 'in oil: the liquid is the bath' }
+      U: function (x) { return darkProfile(x) / (darkPeak - darkLight[0]); }, freq: 0.45, overdamped: true, cools: {}, why: 'in oil: the liquid is the bath' }
   ];
-  function scaleFreq(tile, f0, idx, K) { return f0 * (tile.overdamped && idx === 1 ? K : Math.sqrt(K)); }
+  function scaleFreq(tile, f0, K) { return f0 * (tile.overdamped ? K : Math.sqrt(K)); }      // a corner frequency k/(2πγ) goes as the stiffness, an oscillation frequency as its square root
   var phases = TILES.map(function () { return rng() * TWO_PI; }), walk = [0, 0, 0, 0], shrink = [1, 1, 1, 1], share = [1, 1, 1, 1], cool = { method: 'none', G: 0, s: 0.5 };
 
   function draw(t, dt) {
@@ -62,7 +67,7 @@
       // the gas exchanges energy with the particle at RATE, so its energy wanders about the mean (a thermal oscillator's energy is exponentially distributed)
       share[index] += RATE * (1 - share[index]) * dt + Math.sqrt(2 * RATE * Math.max(0.02, share[index]) * dt) * rng.normal(); share[index] = Math.max(0.03, Math.min(2.6, share[index]));
       var tight = tile.hangs ? Math.sqrt(K) : 1 / Math.sqrt(K), amp = 0.55 * tile.span * Math.sqrt(state.energy * share[index]) * shrink[index] * tight, centre = tile.rest || 0, pos;
-      if (tile.overdamped) { walk[index] += dt * (-2.5 * K * Math.pow(walk[index], 3) / Math.max(0.05, state.energy)) + Math.sqrt(dt) * 0.55 * rng.normal(); walk[index] = Math.max(-0.8, Math.min(0.8, walk[index])); pos = walk[index] * 0.55 * tile.span * Math.sqrt(0.3 + state.energy); }
+      if (tile.overdamped) { walk[index] += dt * (-1.2 * K * walk[index] / Math.max(0.05, state.energy)) + Math.sqrt(dt) * 0.55 * rng.normal(); walk[index] = Math.max(-0.8, Math.min(0.8, walk[index])); pos = walk[index] * 0.55 * tile.span * Math.sqrt(0.3 + state.energy); }
       else { phases[index] += dt * TWO_PI * tile.freq * Math.sqrt(K); pos = centre + amp * Math.cos(phases[index]) * (tile.micromotion ? 1 + 0.22 * Math.cos(TWO_PI * t / 0.55) : 1); }
       pos = Math.max(-0.96 * tile.span, Math.min(0.96 * tile.span, pos));
       GA.trail(ctx, 'tile' + index, X(pos), Y(live(pos, t)) - 5.5 * px, px, { max: 34 });
@@ -73,7 +78,7 @@
       var rule = tile.rule(K), rl = rule[0] / tile.span * ww / 2;
       ctx.beginPath(); ctx.moveTo(x0, base + 8 * px); ctx.lineTo(x0 + rl, base + 8 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.8); ctx.lineWidth = 1.6 * px; ctx.stroke();
       GA.label(ctx, rule[1], x0 + rl + 5 * px, base + 12 * px, px, { size: 9.5, colour: GA.css(GA.colours.dim) });
-      var f = tile.f.map(function (v, idx) { return scaleFreq(tile, v, idx, K); }), text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
+      var f = tile.f.map(function (v) { return scaleFreq(tile, v, K); }), text = f.map(function (v) { return v >= 1000 ? (v / 1000).toPrecision(3) : v.toPrecision(3); }).join(', ') + (f[0] >= 1000 ? ' kHz' : ' Hz');
       GA.label(ctx, (tile.overdamped ? 'corner frequency ' : 'Ω/2π = ') + text, x0, y0 + hh - 9 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.85) });
     });
     // one logarithmic axis for all of levisim's frequencies
@@ -81,8 +86,8 @@
     ctx.strokeStyle = GA.css(GA.colours.ink, 0.35); ctx.lineWidth = 1 * px; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
     [[10, '10 Hz'], [1e3, '1 kHz'], [1e5, '100 kHz']].forEach(function (tick) { ctx.beginPath(); ctx.moveTo(X2(tick[0]), y - 4 * px); ctx.lineTo(X2(tick[0]), y + 4 * px); ctx.stroke(); GA.label(ctx, tick[1], X2(tick[0]), y + 18 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.dim) }); });
     TILES.forEach(function (tile, index) {
-      tile.f.forEach(function (f0, idx) { var f = scaleFreq(tile, f0, idx, K); ctx.beginPath(); ctx.arc(X2(f), y - (tile.raise ? 5 * px : 0), 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });   // raised: its frequencies fall on those of another trap
-      var mid = Math.exp(tile.f.reduce(function (a, v, idx) { return a + Math.log(scaleFreq(tile, v, idx, K)); }, 0) / tile.f.length);
+      tile.f.forEach(function (f0) { var f = scaleFreq(tile, f0, K); ctx.beginPath(); ctx.arc(X2(f), y - (tile.raise ? 5 * px : 0), 4.2 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours[tile.dot]); ctx.fill(); });   // raised: its frequencies fall on those of another trap
+      var mid = Math.exp(tile.f.reduce(function (a, v) { return a + Math.log(scaleFreq(tile, v, K)); }, 0) / tile.f.length);
       GA.label(ctx, tile.name.replace(' trap', '').replace('Optical ', ''), X2(mid), y - 12 * px - (tile.raise ? 13 * px : 0), px, { align: 'center', size: 10, colour: GA.css(GA.colours.ink, 0.85) });
     });
     GA.label(ctx, 'where each trap’s frequencies fall, Ω/2π on a logarithmic axis', left, h - stripH + 2 * px, px, { size: 10, colour: GA.css(GA.colours.ink, 0.7) });

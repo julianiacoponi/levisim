@@ -261,7 +261,8 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   frequencies √(−χ/μ0ρ) b′ (1, 2, 1) are independent of the particle's size.
 - **Dark focus** (Almeida et al., Phys. Rev. Lett. **131**, 163601 (2023)). The bottle beam is one
   plane wave, `x ^ (t - z)`, times a complex envelope: a Gaussian mode plus the Laguerre-Gauss mode
-  (0, 1), whose Gouy phases ψ and 3ψ make them cancel at the focus and add a Rayleigh range away.
+  (0, 1), whose Gouy phases ψ and 3ψ make them cancel at the focus and not elsewhere: a Rayleigh range
+  away they are a quarter of a cycle apart, and there the axis is brightest.
   In the paraxial model the field stays null everywhere, unlike the tight focus of scene 1.
 - **Four traps, one grammar.** The same drawing rules for the tweezer, the Paul trap, the
   diamagnetic trap and the dark focus, with levisim's frequencies for each on one logarithmic axis.
@@ -374,10 +375,10 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   Stokes' drag in dense gas). Real quality factors are
   far beyond what an animation can show, so the motion is drawn with Q capped (at 40, or 18 in the
   Paul trap) and the true Γ and Q are quoted under the slider. The dark focus is in oil and has none.
-- **Rings in the dark focus.** Besides the centre, the page looks for a minimum of the light away
-  from the axis (a ring) and measures its walls towards the axis, outwards and along the beam. In
-  phase with equal powers there is one 0.54 μm out with a lowest wall of 16 kT. The energy is a
-  point particle's; the page's 575 nm sphere is larger than these rings and would feel them less.
+- **Rings in the dark focus.** Besides the axis, the page looks for a minimum of the averaged light
+  away from it (a ring) and for the lowest way out of it. With the modes opposed and 30 % of the power
+  in the Gaussian one, the 250 nm sphere is held on a ring 0.1 μm out by 14 kT. The ring of the two
+  modes in phase, 0.66 μm out, is too narrow for it: the average leaves a wall of 0.6 kT.
 - **Sizes.** Every animation carries a length scale. Where a particle cannot be drawn to scale
   (60 nm against a 3 nm thermal spread in the noise scene; 100 nm in a Paul trap with r₀ = 1 mm;
   1 μm against a sag of several hundred) the page says so. levisim's cavity is 9.6 mm long with a 61 μm
@@ -412,11 +413,11 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   the criterion itself (margins, lowest wall, Floquet growth rate, field at the resting point).
 - **Trails.** Every oscillating particle leaves a faint trail. The sphere of the dark focus is
   overdamped: its Brownian path is jagged at every scale, so it is drawn at the average of its last
-  tenth of a second on screen, 150 ms of its wandering to the second.
-- **Stability.** The dark focus is tested for a minimum of light at its centre and for a wall of
-  at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap by the sign of χ and by whether
-  the field at the resting point, 2b′ × sag, is within what permanent magnets give (taken as 1.4 T);
-  the array by the sign of its static stiffness.
+  tenth of a second on screen, 50 ms of its wandering to the second.
+- **Stability.** The dark focus is tested for a minimum of the averaged light that is closed on all
+  sides, with a lowest way out of at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap
+  by the sign of χ and by whether the field at the resting point, 2b′ × sag, is within what permanent
+  magnets give (taken as 1.4 T); the array by the sign of its static stiffness.
 
 ## Limits
 
@@ -431,8 +432,10 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - Scenes 5 to 11 evaluate closed forms in the browser, checked on load against values exported
   from `levisim.ga`. Their particle motions are simulated in the browser for the picture, with
   damping and time scales chosen for it; the page says where.
-- The dark focus is levisim's paraxial model with its fitted finite-size factor, not a Mie
-  calculation. Optical binding is the first-order point-dipole model with plane-wave driving.
+- The dark focus is levisim's paraxial model with the light averaged over the sphere (first Born
+  order), not a Mie calculation, and without radiation pressure, which is 3 % of the largest restoring
+  force on the page's 250 nm sphere and two thirds on the 575 nm sphere of the paper. Optical binding
+  is the first-order point-dipole model with plane-wave driving.
 - The gravity scene keeps gravity to second order in the displacements and treats equal masses in
   equal states. Its runs of released masses end where the spheres touch, and it warns when a mass
   falls or spreads by more than a tenth of the gap. The gas acts as momentum diffusion without

@@ -587,7 +587,7 @@ function drawWhiteboardTwoTone(ctx) {
   ctx.strokeStyle = RED; ctx.lineWidth = 2.2; ctx.strokeRect(30, 194, 116, 38);
 }
 
-/** Dark focus: the bottle beam's dark core, the repulsion of a low-index particle, the quartic well. */
+/** Dark focus: the bottle beam's dark core, the repulsion of a low-index particle, the quartic well of a small sphere. */
 function drawWhiteboardDarkFocus(ctx) {
   boardBase(ctx);
   // intensity across the focus: a ring with a dark core, I ∝ ρ⁴ near the axis
@@ -600,7 +600,7 @@ function drawWhiteboardDarkFocus(ctx) {
   text(ctx, 'dark core', ox + (w - 8) * 0.5 - 38, oy + 22, BLUE, 15);
   text(ctx, 'Gauss + LG (p = 1), phase θ = π', 250, 30, INK, 17);
   text(ctx, 'n_p < n_m: pushed to the dark', 250, 62, GREEN, 18);
-  text(ctx, 'V ∝ ρ⁴  (quartic)', 250, 96, BLUE, 20);
+  text(ctx, 'R ≪ w₀:  V ∝ ρ⁴', 250, 96, BLUE, 20);
   // flat-topped position distribution against a Gaussian
   const px = 260, py = 226, pw = 220, ph = 80;
   axes(ctx, px, py, pw, ph + 4, INK);

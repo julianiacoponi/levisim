@@ -8,9 +8,14 @@ import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
 import { publishLab } from '../shared/lab_handle.js';
 
+// 18 mW and 1.55 mPa·s are choices of the lab: Almeida et al. state neither the power at the focus nor the viscosity
 const PRESETS = {
+  small_sphere: {
+    label: 'Small sphere (R = 250 nm, NA=0.46)',
+    params: { ...DEFAULT_DARK_FOCUS_PARAMS },
+  },
   almeida2023: {
-    label: 'Almeida 2023 (DFT, NA=0.46)',
+    label: 'Almeida 2023 sphere (R = 575 nm)',
     params: {
       ...DEFAULT_DARK_FOCUS_PARAMS,
       power_mW: 18.0, na: 0.46, phase_deg: 180.0, gauss_weight: 0.50,
@@ -23,7 +28,7 @@ const PRESETS = {
     params: {
       ...DEFAULT_DARK_FOCUS_PARAMS,
       power_mW: 18.0, na: 0.80, phase_deg: 180.0, gauss_weight: 0.50,
-      radius_nm: 575.0, n_particle: 1.45, n_medium: 1.53, viscosity_mPas: 1.55,
+      radius_nm: 200.0, n_particle: 1.45, n_medium: 1.53, viscosity_mPas: 1.55,
       shielding_demo: true,
     },
   },
@@ -32,7 +37,7 @@ const PRESETS = {
     params: {
       ...DEFAULT_DARK_FOCUS_PARAMS,
       power_mW: 18.0, na: 0.46, phase_deg: 150.0, gauss_weight: 0.50,
-      radius_nm: 575.0, n_particle: 1.45, n_medium: 1.53, viscosity_mPas: 1.55,
+      radius_nm: 250.0, n_particle: 1.45, n_medium: 1.53, viscosity_mPas: 1.55,
       shielding_demo: false,
     },
   },
@@ -41,7 +46,7 @@ const PRESETS = {
     params: {
       ...DEFAULT_DARK_FOCUS_PARAMS,
       power_mW: 18.0, na: 0.46, phase_deg: 180.0, gauss_weight: 0.0,
-      radius_nm: 575.0, n_particle: 1.45, n_medium: 1.53, viscosity_mPas: 1.55,
+      radius_nm: 250.0, n_particle: 1.45, n_medium: 1.53, viscosity_mPas: 1.55,
       shielding_demo: false,
     },
   },
@@ -50,7 +55,7 @@ const PRESETS = {
     params: {
       ...DEFAULT_DARK_FOCUS_PARAMS,
       power_mW: 18.0, na: 0.46, phase_deg: 180.0, gauss_weight: 0.50,
-      radius_nm: 575.0, n_particle: 1.45, n_medium: 1.33, viscosity_mPas: 0.89,
+      radius_nm: 250.0, n_particle: 1.45, n_medium: 1.33, viscosity_mPas: 0.89,
       shielding_demo: false,
     },
   },
@@ -59,8 +64,8 @@ const PRESETS = {
 // Every plot the monitor can show; the user arranges any of them into tabs (plot_workspace.js)
 const PLOT_CATALOG = [
   { id: 'psd', label: 'Overdamped position PSD S_xx(f) & S_zz(f)', short: 'PSD' },
-  { id: 'potential', label: 'Anharmonic optical potential V(x) & V(z)', short: 'Potential' },
-  { id: 'pdf', label: 'Non-Gaussian position PDF P(x) vs Gaussian', short: 'PDF' },
+  { id: 'potential', label: 'Potential of the sphere V(x) & V(z)', short: 'Potential' },
+  { id: 'pdf', label: 'Position PDF P(x) vs Gaussian', short: 'PDF' },
   { id: 'intensity', label: 'Optical bottle intensity I(x) & I(z)', short: 'Intensity' },
 ];
 const DEFAULT_TABS = [
@@ -71,9 +76,9 @@ const DEFAULT_TABS = [
 ];
 
 const state = {
-  params: { ...PRESETS.almeida2023.params },
+  params: { ...PRESETS.small_sphere.params },
   backendAvailable: false,
-  activePreset: 'almeida2023',
+  activePreset: 'small_sphere',
 };
 
 let sceneApp = null;
@@ -84,18 +89,21 @@ let fetchAbort = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+/** toFixed with a true minus sign, and without the sign of a number that rounds to zero. */
+function signed(v, digits) { return v.toFixed(digits).replace(/^-(?=0\.?0*$)/, '').replace('-', '−'); }
+
 function buildPanels(res) {
   const tel = res.telemetry;
   const psdRefs = tel.trapped && tel.fc_x_Hz > 0
     ? [{ x: tel.fc_x_Hz, label: `f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz` }]
     : [];
   const potRefs = tel.trapped && tel.rho_bar_um > 0
-    ? [{ x: -tel.rho_bar_um, label: '−w₀' }, { x: tel.rho_bar_um, label: '+w₀' }]
+    ? [{ x: -tel.rho_bar_um, label: 'wall' }, { x: tel.rho_bar_um, label: 'wall' }]
     : [];
 
   return {
     psd: {
-      title: `OVERDAMPED POSITION PSD · f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz  (Almeida 2023: 13.4 ± 0.7 Hz)`,
+      title: `OVERDAMPED POSITION PSD · f_{c,x} = ${tel.fc_x_Hz.toFixed(1)} Hz, f_{c,z} = ${tel.fc_z_Hz.toFixed(1)} Hz`,
       xLabel: 'Frequency f (Hz)',
       yLabel: 'S(f) (m²/Hz)',
       hoverUnit: 'Hz',
@@ -109,7 +117,7 @@ function buildPanels(res) {
       ],
     },
     potential: {
-      title: `OPTICAL BOTTLE POTENTIAL V(r) / k_B T · barrier = ${tel.trap_depth_kT.toFixed(1)} k_B T`,
+      title: `POTENTIAL V / k_B T · escape barrier = ${tel.trap_depth_kT.toFixed(1)} k_B T`,
       xLabel: 'Displacement x (radial) or z (axial) (μm)',
       yLabel: 'V / k_B T',
       hoverUnit: 'μm',
@@ -124,8 +132,8 @@ function buildPanels(res) {
     },
     pdf: {
       title: tel.trapped
-        ? `NON-GAUSSIAN EQUILIBRIUM PDF P(x) · excess kurtosis κ = ${tel.kurtosis_x.toFixed(2)} (quartic ≈ −0.81)`
-        : 'NON-GAUSSIAN EQUILIBRIUM PDF P(x) · κ = — (unconfined)',
+        ? `EQUILIBRIUM PDF P(x) · excess kurtosis κ = ${signed(tel.kurtosis_x, 2)}`
+        : 'EQUILIBRIUM PDF P(x) · κ = — (unconfined)',
       xLabel: 'Radial position x (μm)',
       yLabel: 'P(x) (μm⁻¹)',
       hoverUnit: 'μm',
@@ -146,8 +154,8 @@ function buildPanels(res) {
       yMin: 0,
       xs: res.x_um,
       series: [
-        { ys: res.I_x_norm, label: 'I(x, 0) / I₀ radial', colorIndex: 0, fill: true },
-        { xs: res.z_um, ys: res.I_z_norm, label: 'I(0, z) / I₀ axial', colorIndex: 3, dashed: true },
+        { ys: res.I_x_norm, label: 'I(x, z_{eq}) radial', colorIndex: 0, fill: true },
+        { xs: res.z_um, ys: res.I_z_norm, label: 'I(ρ_{eq}, z) axial', colorIndex: 3, dashed: true },
       ],
     },
   };
@@ -165,9 +173,9 @@ function buildBase(res) {
     statusText: statusTxt,
     statusColor: tel.trapped ? '#10b981' : '#ef4444',
     footer:
-      `f_{c,x}=${tel.fc_x_Hz.toFixed(1)} Hz  κ=${tel.kurtosis_x.toFixed(2)}  |  ` +
+      `f_{c,x}=${tel.fc_x_Hz.toFixed(1)} Hz  κ=${signed(tel.kurtosis_x, 2)}  |  ` +
       `W=${tel.bottle_width_um.toFixed(2)} μm  H=${tel.bottle_height_um.toFixed(2)} μm  ` +
-      `depth=${tel.trap_depth_kT.toFixed(0)} k_B T  m=${tel.m_ratio.toFixed(3)}`,
+      `barrier=${tel.trap_depth_kT.toFixed(1)} k_B T  m=${tel.m_ratio.toFixed(3)}`,
   };
 }
 
@@ -189,15 +197,21 @@ function updateTelemetryDOM(tel) {
   }
 
   document.getElementById('ro-fc').textContent = tel.trapped ? `${tel.fc_x_Hz.toFixed(1)} Hz` : '0.0 Hz';
-  document.getElementById('ro-kurt').textContent = tel.trapped ? tel.kurtosis_x.toFixed(2) : '—';
+  document.getElementById('ro-kurt').textContent = tel.trapped ? signed(tel.kurtosis_x, 2) : '—';
   document.getElementById('ro-bottle').textContent = `${tel.bottle_width_um.toFixed(2)} × ${tel.bottle_height_um.toFixed(2)} μm`;
   document.getElementById('ro-depth').textContent = `${tel.trap_depth_kT.toFixed(1)} k_B T`;
   document.getElementById('ro-rms').textContent = tel.trapped
     ? `${tel.x_rms_nm.toFixed(0)} / ${tel.z_rms_nm.toFixed(0)} nm`
     : 'unconfined';
-  document.getElementById('ro-kr').textContent = tel.kr_N_m3 > 0
-    ? `${tel.kr_N_m3.toExponential(2)} N/m³`
+  // no stiffness for a ring around the axis, nor without a trap
+  document.getElementById('ro-k').textContent = tel.kx_N_m !== null
+    ? `${(tel.kx_N_m * 1e6).toPrecision(3)} / ${(tel.kz_N_m * 1e6).toPrecision(3)} μN/m`
     : '—';
+  // radiation pressure is not in the potential; above a tenth of the restoring force that matters
+  const push = document.getElementById('ro-push'), pushMatters = tel.scattering_ratio > 0.1;
+  push.textContent = tel.scattering_ratio !== null ? `${(100 * tel.scattering_ratio).toFixed(0)} % of F_{max}` : '—';
+  push.className = 'readout-v' + (pushMatters ? ' warn' : '');
+  document.getElementById('push-note').hidden = !pushMatters;
   document.getElementById('ro-m').textContent = `${tel.m_ratio.toFixed(3)} (${tel.alpha_cm >= 0 ? '+' : ''}${tel.alpha_cm.toFixed(3)})`;
 }
 
