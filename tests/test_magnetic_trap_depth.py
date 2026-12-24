@@ -78,6 +78,62 @@ class DoubleWell(ForceElement):
         return np.diag([4 * self.c * (3 * x**2 - self.b**2), self.k, self.k])
 
 
+class TwinPasses(ForceElement):
+    """
+    U = ½ k r² - ⅓ λ [(n₊·r)³ + (n₋·r)³] with n± = (±sin θ, cos θ, 0), symmetric in x (test element): for
+    tan²θ > ½ two saddles (±x, y, 0) and between them, on the symmetry plane, a ridge that is a little higher
+    """
+
+    is_conservative = True
+
+    def __init__(self, k, λ, θ):
+        self.k, self.a, self.b = float(k), 2 * λ * np.cos(θ)**3, 2 * λ * np.cos(θ) * np.sin(θ)**2
+
+    def potential(self, r, particle):
+        x, y, z = as_position(r)
+        return 0.5 * self.k * (x**2 + y**2 + z**2) - self.a * y**3 / 3 - self.b * x**2 * y
+
+    def force(self, r, t, particle):
+        x, y, z = as_position(r)
+        return -np.array([self.k * x - 2 * self.b * x * y, self.k * y - self.a * y**2 - self.b * x**2, self.k * z])
+
+    def stiffness(self, r0=None, particle=None):
+        x, y, _ = np.zeros(3) if r0 is None else as_position(r0)
+        return np.array([[self.k - 2 * self.b * y, -2 * self.b * x, 0], [-2 * self.b * x, self.k - 2 * self.a * y, 0],
+                         [0, 0, self.k]])
+
+    def closed_form(self):
+        """(x, y) of the saddle on the positive side, and the energies of the saddles and of the ridge"""
+        y = self.k / (2 * self.b)
+        x = np.sqrt(y * (self.k - self.a * y) / self.b)
+        return x, y, self.potential((x, y, 0), None), self.k**3 / (6 * self.a**2)
+
+
+class RoundWell(ForceElement):
+    """U = A ρ² (1 - ρ²/2b²) + ½ k z² with ρ² = x² + y²: a ring of saddles at ρ = b, of height ½ A b² (test element)"""
+
+    is_conservative = True
+
+    def __init__(self, A, b, k):
+        self.A, self.b, self.k = float(A), float(b), float(k)
+
+    def potential(self, r, particle):
+        x, y, z = as_position(r)
+        ρ2 = x**2 + y**2
+        return self.A * ρ2 * (1 - ρ2 / (2 * self.b**2)) + 0.5 * self.k * z**2
+
+    def force(self, r, t, particle):
+        x, y, z = as_position(r)
+        radial = -2 * self.A * (1 - (x**2 + y**2) / self.b**2)
+        return np.array([radial * x, radial * y, -self.k * z])
+
+    def stiffness(self, r0=None, particle=None):
+        x, y, _ = np.zeros(3) if r0 is None else as_position(r0)
+        K = np.diag([2 * self.A * (1 - (x**2 + y**2) / self.b**2)] * 2 + [self.k])
+        K[:2, :2] -= 4 * self.A / self.b**2 * np.outer([x, y], [x, y])
+        return K
+
+
 class ForceOnly(ForceElement):
     """A harmonic force without a potential method (to test the fallback)"""
 
@@ -175,6 +231,28 @@ def test_exit_through_a_valley_narrower_than_the_grid(bounds):
     np.testing.assert_allclose(result['exit'], exit_, rtol=1e-5)
     # the nodes of the grid miss the valley
     assert result['grid_barrier'] > 3 * result['barrier']
+
+
+@pytest.mark.parametrize('degrees, half_width', [(35.27, 1.6e-6), (35.42, 1.7e-6), (35.43, 1.7e-6), (40.0, 1.6e-6)])
+def test_saddles_on_both_sides_of_a_symmetry_plane(degrees, half_width):
+    # in the first three cases the node of the lowest grid path lies on the symmetry plane: from there Newton's
+    # method ends on the ridge between the saddles (which meet it at tan²θ = ½, θ = 35.264°)
+    trap = Trap(fields=[TwinPasses(k=1e-6, λ=1.0, θ=np.radians(degrees))], particle=PARTICLE)
+    x, y, barrier, ridge = trap.fields[0].closed_form()
+    assert barrier < ridge
+    result = find_escape_saddle(trap, [0, 0, 0], half_width)
+    assert result['refined'] and not result['is_lower_bound']
+    assert result['barrier'] == pytest.approx(barrier, rel=1e-9, abs=0)
+    np.testing.assert_allclose(np.abs(result['saddle']), [x, y, 0], atol=1e-5 * y)
+
+
+def test_ring_of_saddles():
+    # along the ring there is neither a force nor a stiffness: 1.0 pN/μm · (0.7 μm)²/2 in every direction
+    trap = Trap(fields=[RoundWell(A=1e-6, b=0.7e-6, k=2e-6)], particle=PARTICLE)
+    result = find_escape_saddle(trap, [0, 0, 0], 1.2e-6)
+    assert result['refined'] and not result['is_lower_bound']
+    assert result['barrier'] == pytest.approx(0.5e-6 * 0.7e-6**2, rel=1e-9, abs=0)
+    assert np.hypot(*result['saddle'][:2]) == pytest.approx(0.7e-6, rel=1e-6, abs=0)
 
 
 @pytest.mark.parametrize('end', [1.3, 1.7])
