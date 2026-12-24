@@ -135,7 +135,9 @@ $$
 \dot P_j = -\Omega_j X_j - \Gamma_j P_j + \ldots + \sqrt{2\Gamma_j}\,P_{\text{in},j},
 $$
 
-which equilibrates any coupled potential to the exact Gibbs state. It is supported by the LAM
+which equilibrates any coupled potential to its classical Gibbs state, i.e. to the quantum one for
+$k_B T \gg \hbar\Omega$: the position variances of two equal oscillators with $g/\Omega = 0.2$ are
+0.33 %, 1.2 % and 6.7 % too large at $\hbar\Omega/k_B T = 0.5$, 1 and 3. It is supported by the LAM
 methods (1)–(3), `QuadratureSystem.from_multitrap`, and the covariance tools; hybridisation and
 analytic methods (4)–(7) raise `NotImplementedError`.
 

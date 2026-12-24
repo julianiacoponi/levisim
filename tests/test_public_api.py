@@ -79,6 +79,12 @@ def test_expected_name_is_importable_from_the_top_level(name):
     assert hasattr(levisim, name), f'levisim.{name} is gone'
 
 
+def test_every_lazy_name_resolves():
+    """A name that its module does not have would only raise when somebody uses it for the first time"""
+    for name in (*levisim._PUBLIC_EXPORTS, *levisim._BACKCOMPAT_EXPORTS):
+        assert hasattr(levisim, name), f'levisim.{name}'
+
+
 def test_submodule_objects_are_not_part_of_the_star_surface():
     """
     `from levisim import *` should not bind submodule objects

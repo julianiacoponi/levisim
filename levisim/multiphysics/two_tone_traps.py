@@ -567,6 +567,8 @@ def subsystem_log_negativity(mtrap, V, labels_A, labels_B):
     For one mode against one mode the PPT test is necessary and sufficient; for larger groups a
     positive value still proves entanglement, but zero does not prove separability.
     """
+    if not labels_A or not labels_B or set(labels_A) & set(labels_B):
+        raise ValueError(f'entanglement needs two separate groups of dimensions, got {labels_A} and {labels_B}')
     V_AB = dimension_covariance(mtrap, V, list(labels_A) + list(labels_B))
     return log_negativity(V_AB, modes=tuple(range(len(labels_A))))
 
