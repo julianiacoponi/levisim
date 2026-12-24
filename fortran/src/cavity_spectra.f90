@@ -185,6 +185,7 @@ contains
     end subroutine build_drift_matrix
 
     !> Compute optical (S_hh, S_het) and motional (S_pos, Re S_x1y1) spectra via exact LAM.
+    !> S_x1y1_re is that of dimensions 1 and 2, which are x1 and y1 in the usual order x1, y1, (z1,) x2, ...
     !> `S_pos` has Fortran shape (num_dims, n_omega), matching C-order (n_omega, num_dims).
     subroutine compute_lam_spectra(sys, n_omega, omega_grid, S_hh, S_het, S_pos, S_x1y1_re, info)
         type(cavity_system), intent(in) :: sys
@@ -253,7 +254,7 @@ contains
                 S_pos(d, k) = psd
             end do
 
-            ! Real part of x1-y1 cross-spectrum (when at least 2 dimensions exist)
+            ! Real part of the cross-spectrum of dimensions 1 and 2 (when at least 2 dimensions exist)
             if (sys%num_dims >= 2) then
                 csd_re = 0.0_dp
                 do j = 1, n
@@ -359,7 +360,7 @@ contains
                 S_pos(d, k) = psd
             end do
 
-            ! Cross-spectrum Re S_x1y1
+            ! Real part of the cross-spectrum of dimensions 1 and 2 (when at least 2 dimensions exist)
             if (nd >= 2) then
                 csd_re = 0.0_dp
                 do j = 1, nops

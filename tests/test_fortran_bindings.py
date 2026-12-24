@@ -541,6 +541,22 @@ def test_cavity_drift_eigenvalues_match_multitrap(phi2_deg, expected_stable):
     assert bool(np.max(eigs_ft.real) <= 1e-3) is expected_stable
 
 
+@pytest.mark.parametrize('axes, has_x1y1', [
+    (('x', 'y'), True), (('x', 'y', 'z'), True), (('y', 'x'), True), (('x',), False), (('z', 'x'), False),
+    (('x', 'z', 'y'), False),
+])
+def test_x1y1_re_is_the_cross_spectrum_of_x1_and_y1_or_absent(axes, has_x1y1):
+    """The Fortran cross-spectrum is that of the first two dimensions, so it has this name only if they are x1, y1."""
+    mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=axes, dropped_axis_warning=False,
+                      gas_kwargs=dict(P=10.0 * mbar), ω_range=np.array([30.0, 131.0, 140.0, 152.0]) * kHz)
+    for method in ('lam', 'hybrid'):
+        spectra = lf.cavity_spectra(mtrap, method=method)
+        assert ('x1y1_re' in spectra) is has_x1y1
+        if has_x1y1:
+            LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+            np.testing.assert_allclose(spectra['x1y1_re'], mtrap.position_cross_spectrum('x1', 'y1', LAM).real, rtol=1e-9)
+
+
 # ---------------------------------------------------------------------------
 # The command-line program (`make -C fortran cli`)
 # ---------------------------------------------------------------------------

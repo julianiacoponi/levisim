@@ -506,7 +506,14 @@ def cavity_spectra_raw(
     method: str = 'lam',
     lib_path: str | Path | None = None,
 ) -> dict[str, np.ndarray]:
-    """Low-level cavity spectra call accepting raw SI/rad-s NumPy arrays."""
+    """
+    Low-level cavity spectra call accepting raw SI/rad-s NumPy arrays.
+
+    Returns a dict of the grid `omega` [rad/s], the output spectra `homodyne` and `heterodyne`, the
+    `position_psd` of all dimensions, shape (frequencies, dimensions), in units of the zero-point
+    motion, and `x1y1_re`, the real part of the cross-spectrum of the first two dimensions, whatever
+    they are (zero for a single dimension).
+    """
     (
         num_dims, omega_m_a, gamma_m_a, g_light_a, phase_a, n_bath_a, g_mech_a,
     ) = _validate_cavity_arrays(omega_m, gamma_m, g_light, phase, n_bath, g_mech)
@@ -563,6 +570,9 @@ def cavity_spectra(
     Computes optical (homodyne, heterodyne) and motional (all position PSDs, Re S_x1y1)
     spectra for a `levisim.multiphysics.multitrap.MultiTrap` in Fortran.
 
+    Returns the dict of `cavity_spectra_raw`; `x1y1_re` is in it only if the first two dimensions of
+    `mtrap` are x1 and y1 (`MultiTrap.position_cross_spectrum` gives the cross-spectrum of any two).
+
     Applies `mtrap.at_detected_port(...)` to the homodyne and heterodyne output spectra so
     lossy / multi-port cavities match `MultiTrap` exactly. Raises `NotImplementedError` for
     `MultiTrap(brownian_bath=True)`.
@@ -580,6 +590,8 @@ def cavity_spectra(
     if hasattr(mtrap, 'at_detected_port'):
         result['homodyne'] = np.asarray(mtrap.at_detected_port(result['homodyne']), dtype=np.float64)
         result['heterodyne'] = np.asarray(mtrap.at_detected_port(result['heterodyne']), dtype=np.float64)
+    if sorted(list(mtrap.dimensions)[:2]) != ['x1', 'y1']:
+        del result['x1y1_re']
     return result
 
 
