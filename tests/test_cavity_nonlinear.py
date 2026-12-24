@@ -603,6 +603,38 @@ def test_nonlinear_cavity_inherits_multitrap_interactions():
     assert abs(nl_off.r_eq[0, 1]) < 1e-15
 
 
+@needs_numba
+@pytest.mark.parametrize('threading', ['none', 'setups'])
+def test_compiled_run_stops_when_two_particles_touch(threading, monkeypatch):
+    """
+    Trajectory 1 of 3 starts with its opposite charges 0.4 μm apart, and they fall together: the kernel
+    raises the error of the NumPy loop, and names a time before which the NumPy run is still going
+    """
+    import re
+    from types import SimpleNamespace
+
+    from levisim.physics.interactions import Coulomb
+    from levisim.simulation import cavity
+    monkeypatch.setattr(cavity, 'choose_threading', lambda **kwargs: SimpleNamespace(axis=threading))
+    distance = 3e-6
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (distance, 0, 0)],
+        beads=[Bead(r=60 * nm, Φ=np.pi / 2, charge=50), Bead(r=60 * nm, Φ=np.pi / 2, charge=-50)],
+        interactions=[Coulomb()], static_cavity_shifts=False,
+    )
+    model = NonlinearCavityModel(mtrap)
+    u0 = np.zeros((3, model.n))
+    u0[1, 2 + 6] = (0.4e-6 - distance) / model.zpf[1, 0]
+    run = dict(model='nonlinear', num_trajectories=3, initial_state=u0, Δt=0.01 * μs, seed=1)
+    with pytest.raises(ValueError, match='Coulomb: the particles overlap') as error:
+        mtrap.simulate(num_samples=500, backend='numba', **run)
+    samples = float(re.search(r'at t = (\S+) s', str(error.value)).group(1)) / (0.01 * μs)
+    assert samples > 10
+    mtrap.simulate(num_samples=int(samples + 1e-6), backend='numpy', **run)
+    with pytest.raises(ValueError, match='Coulomb: the particles overlap'):
+        mtrap.simulate(num_samples=int(samples + 1e-6) + 1, backend='numpy', **run)
+
+
 # --------------------------------------------------------------------------------------------------
 # kicks of the traps
 # --------------------------------------------------------------------------------------------------

@@ -11,8 +11,9 @@ sums differs). Besides one Tweezer, its PhotonRecoil, Gravity, HarmonicPotential
 kernel evaluates the static elements of `numba_elements` (MagneticTrap with polynomial, current-loop,
 cuboid or summed sources, UniformElectricField) and the interactions: power-law pair potentials
 (Coulomb, NewtonianGravity, Casimir) and one OpticalBinding (`numba_binding`), at the laboratory
-positions trap_positions + r. Other configurations (a PaulTrap, whose force depends on time, other
-elements or interactions) have no kernel (NumPy is used).
+positions trap_positions + r. A trajectory stops at the first evaluation that finds a pair in contact,
+and `split_step_chunk` raises the error of the NumPy loop. Other configurations (a PaulTrap, whose
+force depends on time, other elements or interactions) have no kernel (NumPy is used).
 
 Threading: with several trajectories (`choose_threading` says 'setups') each trajectory is advanced
 in its own thread; otherwise serially.
@@ -25,6 +26,7 @@ from numba import njit, prange
 
 from levisim.simulation.backends.numba_binding import binding_forces
 from levisim.simulation.backends.numba_elements import field_force
+from levisim.simulation.backends.numba_multi_particle import NO_CONTACT, check_contact
 
 __all__ = [
     'remainder',
@@ -43,7 +45,10 @@ _CS = 30
 
 @njit(cache=True, fastmath=False, error_model='numpy')
 def _interaction_forces(U, P, extra):
-    """The pair forces (N, 3) at the laboratory positions trap_positions + r of the quadratures U"""
+    """
+    The pair forces (N, 3) at the laboratory positions trap_positions + r of the quadratures U, and
+    NO_CONTACT or the first pair in contact (the forces are then incomplete)
+    """
     origins, terms, use_binding, meta, real, cplx = extra[4], extra[5], extra[6], extra[7], extra[8], extra[9]
     N = P.shape[0]
     positions = np.empty((N, 3))
@@ -62,6 +67,8 @@ def _interaction_forces(U, P, extra):
         dy = positions[j, 1] - positions[k, 1]
         dz = positions[j, 2] - positions[k, 2]
         r = math.sqrt(dx*dx + dy*dy + dz*dz)
+        if not r > terms[row, 5]:
+            return F, (row, r)
         d = r - s
         Upair = C * d**(-power)
         dU = -power * Upair / d
@@ -76,14 +83,14 @@ def _interaction_forces(U, P, extra):
         F[k, 2] -= fz
     if use_binding:
         binding_forces(positions, meta, real, cplx, F)
-    return F
+    return F, NO_CONTACT
 
 
 @njit(cache=True, fastmath=False, error_model='numpy')
 def _term_drift(U, P, flags, extra, out):
     """
     Drift of the flagged terms (elements, coherent scattering, cavity, interactions) at absolute
-    quadratures U
+    quadratures U; returns NO_CONTACT, or the first pair in contact (out is then incomplete)
     """
     n = U.shape[0]
     for i in range(n):
@@ -94,7 +101,9 @@ def _term_drift(U, P, flags, extra, out):
     use_elements, use_cs, use_cav, use_int = flags[0], flags[1], flags[2], flags[3]
     ranges, rows, sources, data = extra[0], extra[1], extra[2], extra[3]
     if use_int:
-        F_int = _interaction_forces(U, P, extra)
+        F_int, contact = _interaction_forces(U, P, extra)
+        if contact[0] >= 0:
+            return contact
     else:
         F_int = np.zeros((0, 3))
     element_force = np.empty(3)
@@ -205,48 +214,60 @@ def _term_drift(U, P, flags, extra, out):
         out[base + 5] = Fz * P[p, _INV_P + 2]
     out[0] = 2 * dα.real
     out[1] = 2 * dα.imag
+    return NO_CONTACT
 
 
 @njit(cache=True, fastmath=False)
 def remainder(u, U_eq, P, flags, extra, F0, J, out, work):
     """
     R(u) = drift_nl(U_eq + u) - F0 - J·u for one state u (n,), with J = (indptr, indices, data) in
-    CSR form (it couples each particle only to itself and to the cavity); `work` is a scratch (n,)
+    CSR form (it couples each particle only to itself and to the cavity); `work` is a scratch (n,).
+    Returns NO_CONTACT, or the first pair in contact, as _term_drift
     """
     indptr, indices, data = J
     n = u.shape[0]
     for i in range(n):
         work[i] = U_eq[i] + u[i]
-    _term_drift(work, P, flags, extra, out)
+    contact = _term_drift(work, P, flags, extra, out)
+    if contact[0] >= 0:
+        return contact
     for i in range(n):
         s = 0.0
         for jj in range(indptr[i], indptr[i + 1]):
             s += data[jj] * u[indices[jj]]
         out[i] -= F0[i] + s
+    return NO_CONTACT
 
 
 @njit(cache=True, fastmath=False)
 def _rk_step(u, h, U_eq, P, flags, extra, F0, J, rk4, k1, k2, k3, k4, tmp, work):
+    """One Runge-Kutta step of the remainder, in place on u; stops at a pair in contact, as remainder"""
     n = u.shape[0]
-    remainder(u, U_eq, P, flags, extra, F0, J, k1, work)
-    if not rk4:
-        for i in range(n):
-            tmp[i] = u[i] + 0.5 * h * k1[i]
-        remainder(tmp, U_eq, P, flags, extra, F0, J, k2, work)
-        for i in range(n):
-            u[i] += h * k2[i]
-        return
+    contact = remainder(u, U_eq, P, flags, extra, F0, J, k1, work)
+    if contact[0] >= 0:
+        return contact
     for i in range(n):
         tmp[i] = u[i] + 0.5 * h * k1[i]
-    remainder(tmp, U_eq, P, flags, extra, F0, J, k2, work)
+    contact = remainder(tmp, U_eq, P, flags, extra, F0, J, k2, work)
+    if contact[0] >= 0:
+        return contact
+    if not rk4:
+        for i in range(n):
+            u[i] += h * k2[i]
+        return NO_CONTACT
     for i in range(n):
         tmp[i] = u[i] + 0.5 * h * k2[i]
-    remainder(tmp, U_eq, P, flags, extra, F0, J, k3, work)
+    contact = remainder(tmp, U_eq, P, flags, extra, F0, J, k3, work)
+    if contact[0] >= 0:
+        return contact
     for i in range(n):
         tmp[i] = u[i] + h * k3[i]
-    remainder(tmp, U_eq, P, flags, extra, F0, J, k4, work)
+    contact = remainder(tmp, U_eq, P, flags, extra, F0, J, k4, work)
+    if contact[0] >= 0:
+        return contact
     for i in range(n):
         u[i] += (h / 6) * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i])
+    return NO_CONTACT
 
 
 @njit(cache=True, fastmath=False)
@@ -261,6 +282,10 @@ def _matvec(Φ, z, out):
 
 @njit(cache=True, fastmath=False)
 def _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl):
+    """
+    Trajectory j over the chunk; returns (contact, substep): NO_CONTACT, or the pair in contact and the
+    substep of the chunk at which the trajectory stopped
+    """
     nn = ξ.shape[0]
     n = u.shape[1]
     m = Φh.shape[0]
@@ -285,7 +310,9 @@ def _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, ext
             if has_nl:
                 for i in range(n):
                     uj[i] = z[i]
-                _rk_step(uj, h, U_eq, P, flags, extra, F0, J, rk4, k1, k2, k3, k4, tmp, work)
+                contact = _rk_step(uj, h, U_eq, P, flags, extra, F0, J, rk4, k1, k2, k3, k4, tmp, work)
+                if contact[0] >= 0:
+                    return contact, k * M + step
                 for i in range(n):
                     z[i] = uj[i]
             if step < M - 1:
@@ -300,18 +327,27 @@ def _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, ext
                 states[k, j, i] = z[i]
         for c in range(m - n):
             Y[k, j, c] = z[n + c]
+    return NO_CONTACT, 0
 
 
 @njit(cache=True)
 def _serial(Φh, Φf, ξ, u, Y, states, store, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl):
+    """Every trajectory in turn; returns a row [pair, distance, substep] each (pair = -1: no contact)"""
+    contacts = np.empty((u.shape[0], 3))
     for j in range(u.shape[0]):
-        _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl)
+        contact, substep = _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl)
+        contacts[j, 0], contacts[j, 1], contacts[j, 2] = contact[0], contact[1], substep
+    return contacts
 
 
 @njit(cache=True, parallel=True)
 def _parallel(Φh, Φf, ξ, u, Y, states, store, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl):
+    """As _serial, with one thread per trajectory"""
+    contacts = np.empty((u.shape[0], 3))
     for j in prange(u.shape[0]):
-        _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl)
+        contact, substep = _advance_one(Φh, Φf, ξ, u, Y, states, store, j, M, h, U_eq, P, flags, extra, F0, J, rk4, has_nl)
+        contacts[j, 0], contacts[j, 1], contacts[j, 2] = contact[0], contact[1], substep
+    return contacts
 
 
 def _csr(J):
@@ -348,13 +384,14 @@ def kernel_arguments(sim):
     return args
 
 
-def split_step_chunk(sim, ξ, u, Y, states, threaded):
+def split_step_chunk(sim, ξ, u, Y, states, threaded, start=0):
     """
     Advances K trajectories over one chunk of samples, in place
 
     ξ: (nn, substeps + 1, K, n + q) noise of the linear flows; u: (K, n) deviations (the returned
     array holds the final state); Y: (nn, K, q) output of the records' integrals; states:
-    (nn, K, n) or None; threaded: thread over the trajectories.
+    (nn, K, n) or None; threaded: thread over the trajectories; start: the index of the chunk's first
+    sample. Raises the ValueError of the NumPy loop, with the time, if two particles touch.
     """
     a = kernel_arguments(sim)
     u = np.ascontiguousarray(u, dtype=np.float64).copy()
@@ -364,8 +401,12 @@ def split_step_chunk(sim, ξ, u, Y, states, threaded):
     y_is_c = Y.flags.c_contiguous and Y.dtype == np.float64
     Yc = Y if y_is_c else np.empty(Y.shape, dtype=np.float64)
     run = _parallel if threaded else _serial
-    run(a['Φh'], a['Φf'], ξ, u, Yc, buffer, store, a['M'], a['h'], a['U_eq'], a['P'], a['flags'], a['extra'], a['F0'],
-        a['J'], a['rk4'], a['has_nl'])
+    contacts = run(a['Φh'], a['Φf'], ξ, u, Yc, buffer, store, a['M'], a['h'], a['U_eq'], a['P'], a['flags'], a['extra'],
+                   a['F0'], a['J'], a['rk4'], a['has_nl'])
+    contacts = contacts[contacts[:, 0] >= 0]
+    if len(contacts):
+        row, r, substep = contacts[np.argmin(contacts[:, 2])]
+        check_contact(sim.nonlinear_model, (int(row), r), (start * a['M'] + substep) * a['h'])
     if not y_is_c:
         Y[...] = Yc
     return u

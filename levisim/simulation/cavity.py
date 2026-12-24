@@ -761,7 +761,7 @@ class CavitySimulation(StochasticSimulation):
                     ξ[:, :M, :, :n] += kicks[:, :, None]
                 if kernel is not None:
                     u = kernel(self, ξ, u, Y[start:start + nn], chunk_out,
-                               self.threading.axis == 'setups')
+                               self.threading.axis == 'setups', start)
                 else:
                     u = self._split_step_numpy(ξ, u, start, Y[start:start + nn], chunk_out)
             else:

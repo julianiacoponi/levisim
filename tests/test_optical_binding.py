@@ -11,13 +11,14 @@ from levisim.core.units import mbar, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_matrices
 from levisim.multiphysics.multitrap import MultiTrap
-from levisim.physics import Bead, Gas, OpticalBinding, Spheroid, Trap, Tweezer
+from levisim.physics import Bead, Gas, OpticalBinding, Sphere, Spheroid, Trap, Tweezer
 from levisim.physics.interactions import (
     dipole_field,
     dipole_green_tensor,
     dipole_green_tensor_derivatives,
     tweezer_field,
 )
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.simulation import MultiParticleFreeSpaceSimulation
 
 k_1064 = 2 * π / (1064 * nm)
@@ -293,6 +294,19 @@ def test_mismatched_wavelengths_do_not_bind():
         F = OpticalBinding(traps=traps).forces(*at_foci(traps))
         K = OpticalBinding(traps=traps).stiffness_blocks(*at_foci(traps))
     assert np.all(F == 0) and np.all(K == 0)
+
+
+@pytest.mark.parametrize('particle, kR', [
+    (Sphere(r=150*nm), 0.886), (Spheroid(150*nm, 150*nm), 0.886), (Spheroid(400*nm, 100*nm), 2.36),
+    (TabulatedParticle.from_particle(Spheroid(400*nm, 250*nm), gas=Gas()), 1.73), (Spheroid(100*nm, 50*nm), None),
+], ids=['sphere', 'equal axes', 'needle', 'tabulated', 'small'])
+def test_particles_too_large_for_a_point_dipole_warn(particle, kR, levisim_warnings):
+    """k times the largest half-dimension, or the radius of the sphere of the same volume of a tabulated particle"""
+    traps = pair(4*μm, particles=[particle, particle])
+    OpticalBinding(traps=traps).forces(*at_foci(traps))
+    messages = [message for message in levisim_warnings if 'point-dipole model is inaccurate' in message]
+    assert len(messages) == (0 if kR is None else 2)
+    assert all(f'has kR = {kR:.3g} > 0.6' in message for message in messages)
 
 
 def test_momentum_balance_of_two_radiating_dipoles():

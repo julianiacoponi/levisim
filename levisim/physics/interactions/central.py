@@ -23,7 +23,11 @@ from scipy.integrate import quad
 
 from levisim.core.constants import G as G_newton, c, ħ, ε0, π
 from levisim.core.warnings import LevisimWarning
-from levisim.physics.interactions.base import PairInteraction, particle_radius
+from levisim.physics.interactions.base import (
+    PairInteraction,
+    particle_half_dimensions,
+    particle_radius,
+)
 
 __all__ = [
     'Casimir',
@@ -66,9 +70,8 @@ class Coulomb(PowerLawPairInteraction):
     def power_law(self, particle_j, particle_k):
         return k_Coulomb * particle_j.q * particle_k.q, 0.0, 1
 
-    def check_separation(self, r, particle_j, particle_k):
-        super().check_separation(r, particle_j, particle_k)
-        _check_outside_contact(self.label, r, particle_j, particle_k)
+    def contact_distance(self, particle_j, particle_k):
+        return _touching_distance(particle_j, particle_k)
 
 
 class NewtonianGravity(PowerLawPairInteraction):
@@ -82,17 +85,16 @@ class NewtonianGravity(PowerLawPairInteraction):
     def power_law(self, particle_j, particle_k):
         return -G_newton * particle_j.m * particle_k.m, 0.0, 1
 
-    def check_separation(self, r, particle_j, particle_k):
-        super().check_separation(r, particle_j, particle_k)
-        _check_outside_contact(self.label, r, particle_j, particle_k)
+    def contact_distance(self, particle_j, particle_k):
+        return _touching_distance(particle_j, particle_k)
 
 
-def _check_outside_contact(label, r, particle_j, particle_k):
-    R_j, R_k = particle_radius(particle_j), particle_radius(particle_k)
-    if R_j is not None and R_k is not None and r <= R_j + R_k:
-        raise ValueError(
-            f'{label}: the particles overlap (centre-to-centre distance {r:.4g} m ≤ R_j + R_k = {R_j + R_k:.4g} m)'
-        )
+def _touching_distance(particle_j, particle_k):
+    """
+    R_j + R_k [m], with R the radius of a sphere, and for another shape that of the largest sphere
+    about the centre that fits inside: closer particles overlap whatever their orientation
+    """
+    return particle_half_dimensions(particle_j)[0] + particle_half_dimensions(particle_k)[0]
 
 
 def _li4(x):
@@ -239,12 +241,13 @@ class Casimir(PowerLawPairInteraction):
         R_eff = R_j * R_k / (R_j + R_k)
         return -self.plate_factor(ε_j, ε_k) * π**3 * ħ * c * R_eff / 720, R_j + R_k, 2
 
+    def contact_distance(self, particle_j, particle_k):
+        return sum(self._radii(particle_j, particle_k))
+
     def check_separation(self, r, particle_j, particle_k):
         super().check_separation(r, particle_j, particle_k)
         R_j, R_k = self._radii(particle_j, particle_k)
         gap = r - R_j - R_k
-        if gap <= 0:
-            raise ValueError(f'Casimir: the spheres touch or overlap (gap {gap:.4g} m)')
         ratio = self.validity_warning_ratio
         if self._warned or ratio <= 0:
             return

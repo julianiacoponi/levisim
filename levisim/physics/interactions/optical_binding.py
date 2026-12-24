@@ -84,7 +84,11 @@ import numpy as np
 
 from levisim.core.constants import ε0, π
 from levisim.core.warnings import LevisimWarning
-from levisim.physics.interactions.base import Interaction, as_positions, particle_radius
+from levisim.physics.interactions.base import (
+    Interaction,
+    as_positions,
+    particle_half_dimensions,
+)
 
 __all__ = [
     'OpticalBinding',
@@ -473,11 +477,12 @@ class OpticalBinding(Interaction):
             return
         self._warned.add('validity')
         for n, particle in enumerate(particles):
-            radius = particle_radius(particle)
-            if radius is not None and self.tweezers[n].k * radius > 0.6:
+            _, R = particle_half_dimensions(particle)
+            if self.tweezers[n].k * R > 0.6:
                 warnings.warn(
-                    f'OpticalBinding: particle {n} has kR = {self.tweezers[n].k * radius:.3g} > 0.6, where the'
-                    ' point-dipole model is inaccurate (warned once per instance)', LevisimWarning, stacklevel=2,
+                    f'OpticalBinding: particle {n} has kR = {self.tweezers[n].k * R:.3g} > 0.6 (R: its radius or'
+                    ' largest half-dimension), where the point-dipole model is inaccurate (warned once per'
+                    ' instance)', LevisimWarning, stacklevel=2,
                 )
         if self.tweezer_field != 'gaussian':
             return

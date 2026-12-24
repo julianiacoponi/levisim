@@ -29,6 +29,12 @@ $K_{jj} = K_{kk} = -K_{jk} = U''\hat{\mathbf r}\hat{\mathbf r}^\top + (U'/r)(\ma
 | `Casimir(model='casimir_polder')` | $-\dfrac{23\hbar c}{4\pi}\dfrac{\alpha_j \alpha_k}{r^7}$, $\alpha = R^3\dfrac{\varepsilon - 1}{\varepsilon + 2}$ | Dipole limit $r \gg R_j + R_k$, retarded ($T = 0$) |
 | `Casimir(model='proximity_force')` | $-\eta\,\dfrac{\pi^3\hbar c R_\text{eff}}{720\,d^2}$, $d = r - R_j - R_k$, $R_\text{eff} = \dfrac{R_j R_k}{R_j + R_k}$ | Proximity-force limit $d \ll R$, retarded ($T = 0$) |
 
+Particles that touch, $r \le R_j + R_k$, raise a `ValueError`: at the start, and at any force
+evaluation of a run, with NumPy as well as with numba (which adds the time). The shapes other than
+spheres count as in contact when the largest spheres about their centres of mass that fit inside them
+overlap, that is, when they overlap in every orientation; `Coulomb` and `NewtonianGravity` treat them
+as points at any larger distance.
+
 Here $\eta = $ `lifshitz_plate_factor(ε_j, ε_k)` is the zero-temperature Lifshitz reduction factor
 relative to ideal mirrors ($\eta = 0.124$ for silica with static $\varepsilon = 3.8$; $\eta \to 1$
 as $\varepsilon \to \infty$). Both Casimir models are $T = 0$ limits valid below the thermal
@@ -104,7 +110,8 @@ anti-reciprocal parts vs optical phase at $d_0 = 3.2$ μm. **(c)** Separation al
 axis has no $1/d_0$ far-field term and decays as $1/d_0^2$.
 ```
 
-**Caveats:** point-dipole model (warns for $kR > 0.6$); paraxial tweezers without longitudinal field
+**Caveats:** point-dipole model (warns for $kR > 0.6$, with $R$ the radius or, for other shapes, the
+largest half-dimension); paraxial tweezers without longitudinal field
 or cross-beam overlap (warns above `overlap_tolerance = 1e-3`); tweezers of different wavelengths do
 not bind (pair skipped with warning); correlated inter-particle recoil shot noise is not modelled.
 Standalone calls need `OpticalBinding(traps=[...])`, whereas `MultiTrap`,

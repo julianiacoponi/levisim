@@ -405,7 +405,7 @@ class NonlinearCavityModel:
         """
         The arrays of the generic elements and interactions that the numba kernel reads (built once):
         (ranges, rows, sources, data) of the element program, the trap positions, the power-law pair
-        rows [j, k, C, s, n] and the OpticalBinding (flag, meta, real, cplx)
+        rows [j, k, C, s, n, contact distance] and the OpticalBinding (flag, meta, real, cplx)
         """
         cached = self.__dict__.get('_compiled_extra')
         if cached is not None:
@@ -420,7 +420,7 @@ class NonlinearCavityModel:
             terms = pair_terms(self)
             binding = binding_arguments(self.interactions, self.particles)
         else:
-            terms = np.zeros((0, 5))
+            terms = np.zeros((0, 6))
             binding = binding_arguments([], self.particles)
         extra = (program.ranges, *program.arrays, np.ascontiguousarray(self.trap_positions, dtype=np.float64),
                  np.ascontiguousarray(terms, dtype=np.float64), *binding)

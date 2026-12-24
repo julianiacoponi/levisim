@@ -19,8 +19,11 @@ from levisim.physics.interactions import (
     Interaction,
     NewtonianGravity,
     lifshitz_plate_factor,
+    particle_half_dimensions,
 )
-from levisim.physics.particle import Sphere
+from levisim.physics.particle import Particle, Sphere
+from levisim.physics.shapes import Disk, Dumbbell, Ellipsoid, Rod, Spheroid
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.trap import Trap
 
 RNG = np.random.default_rng(7)
@@ -156,8 +159,38 @@ def test_overlap_and_contact_raise():
     particles = [Sphere(r=1*μm), Sphere(r=1*μm)]
     positions = np.array([[0, 0, 0], [1.5*μm, 0, 0]], dtype=float)
     for interaction in (NewtonianGravity(), Casimir(), Coulomb()):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match='the particles overlap'):
             interaction.forces(positions, particles)
+        with pytest.raises(ValueError, match='is nan'):
+            interaction.forces(positions * np.nan, particles)
+
+
+@pytest.mark.parametrize('shape, inscribed, largest', [
+    (Sphere(r=1.5), 1.5, 1.5), (Ellipsoid(2, 1, 3), 1, 3), (Spheroid(4, 0.5), 0.5, 4), (Rod(8, 0.5), 0.5, 4),
+    (Disk(3, 0.4), 0.2, 3),
+    # the centre of mass of two touching spheres: their contact, or 1/3 from the centre of the 8 times heavier one
+    (Dumbbell(1, 1), 0, 2), (Dumbbell(2, 1), 2 - 1/3, 3), (Dumbbell(1, 1, separation=3), 0, 2.5),
+    (TabulatedParticle(1, np.ones(3), np.ones(3), volume=4/3*π*8), 0, 2), (TabulatedParticle(1, np.ones(3), np.ones(3)), 0, 0),
+], ids=lambda value: type(value).__name__ if isinstance(value, Particle) else '')
+def test_half_dimensions_of_every_shape(shape, inscribed, largest):
+    assert particle_half_dimensions(shape) == pytest.approx((inscribed, largest), rel=1e-12, abs=1e-15)
+
+
+@pytest.mark.parametrize('interaction', [Coulomb(), NewtonianGravity()], ids=['Coulomb', 'NewtonianGravity'])
+def test_contact_of_non_spherical_particles(interaction):
+    """A spheroid of equal axes is the sphere; rods side by side may be closer than their length, but not than 2R"""
+    def force(particle, distance):
+        return interaction.forces(np.array([[0, 0, 0], [distance, 0, 0]]), [particle, particle])[0, 0]
+
+    sphere, spheroid = Sphere(r=150*nm, charge=10), Spheroid(150*nm, 150*nm, charge=10)
+    assert force(spheroid, 301*nm) == force(sphere, 301*nm)
+    for particle in (sphere, spheroid):
+        with pytest.raises(ValueError, match='the particles overlap'):
+            force(particle, 299*nm)
+    rod = Rod(length=800*nm, radius=50*nm, charge=10)
+    assert np.isfinite(force(rod, 300*nm))
+    with pytest.raises(ValueError, match='the particles overlap'):
+        force(rod, 99*nm)
 
 
 def test_pairs_restrict_the_interaction():
