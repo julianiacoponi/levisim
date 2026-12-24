@@ -56,6 +56,7 @@ from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import (
     quadrature_diffusion_matrix,
     quadrature_drift_matrix,
+    require_steady_state,
 )
 
 __all__ = [
@@ -122,9 +123,7 @@ def steady_state_covariance_with_noise(mtrap, noise='levisim'):
     Raises ValueError if the drift matrix is unstable.
     """
     A = _drift_matrix(mtrap, noise)
-    largest_growth_rate = np.max(np.linalg.eigvals(A).real)
-    if largest_growth_rate >= 0:
-        raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
+    require_steady_state(A, mtrap)
     V = solve_continuous_lyapunov(A, -diffusion_matrix(mtrap, noise))
     if noise == 'force':
         from levisim.analysis.gaussian_states import symplectic_eigenvalues

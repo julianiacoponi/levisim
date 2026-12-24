@@ -98,7 +98,8 @@ every $180^\circ$ (see the interactive phase sweep in [Showcase](../showcase.md)
 conservative forces have symmetric $g_{jk} = g_{kj}$ (reciprocal), whereas non-conservative forces
 such as `OpticalBinding` (see [Interactions](interactions.md)) can have $g_{12}g_{21} < 0$, causing
 level attraction and growth at $\sqrt{|g_{12}g_{21}|} - \Gamma/2$ once the coupling exceeds the
-damping.
+damping. Such a coupling also needs its own quantum noise, which leaves the stability unchanged (see
+[Direct couplings](calculation_methods.md#direct-couplings-between-dimensions)).
 
 ## Checking stability in `MultiTrap`
 
@@ -108,7 +109,7 @@ damping.
 |---|---|
 | `drift_eigenvalues` | All $2N + 2$ eigenvalues $\lambda$ of $\mathbf A$, sorted by descending $\mathrm{Re}\,\lambda$ [s⁻¹] |
 | `max_growth_rate` | $\max \mathrm{Re}\,\lambda$ [s⁻¹] ($< 0$ when stable) |
-| `is_stable` | `True` when every $\mathrm{Re}\,\lambda$ is below `stability_tolerance` ($10^{-8}\max\lvert A_{ij}\rvert$) |
+| `is_stable` | `True` when every $\mathrm{Re}\,\lambda$ is below `stability_tolerance` ($10^{-12}\max\lvert A_{ij}\rvert$, some $10^{-6}$ s⁻¹: rounding error). The covariance functions use the same criterion |
 | `least_stable_mode` | $(\Omega, \mathrm{Re}\,\lambda)$ of the mode with largest real part ($\Omega = \lvert\mathrm{Im}\,\lambda\rvert$ [2π·Hz]) |
 | `unstable_modes` | List of $(\Omega, \mathrm{Re}\,\lambda)$ for each growing mode (one entry per conjugate pair) |
 

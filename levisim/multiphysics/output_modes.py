@@ -48,7 +48,7 @@ import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
 from levisim.core.warnings import LevisimWarning
-from levisim.multiphysics.covariance import quadrature_drift_matrix
+from levisim.multiphysics.covariance import quadrature_drift_matrix, require_steady_state
 
 __all__ = [
     'QuadratureSystem',
@@ -178,9 +178,7 @@ class QuadratureSystem:
         """
         Solves A·V + V·Aᵀ + B·N·Bᵀ = 0 for the intracavity covariance; raises if A is unstable
         """
-        growth = self.largest_growth_rate()
-        if growth >= 0:
-            raise ValueError(f'drift matrix is unstable (largest Re eigenvalue {growth:.3e}), so there is no steady state')
+        require_steady_state(self.A)
         V = solve_continuous_lyapunov(self.A, -self.diffusion_matrix)
         return (V + V.T) / 2
 

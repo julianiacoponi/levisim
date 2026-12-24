@@ -27,8 +27,9 @@ with $\hat q_{j_n} \equiv \hat b_{j_n} + \hat b_{j_n}^\dagger$ and
 $\hat L_{j_n} \equiv G_{j_n} \hat a^\dagger + G_{j_n}^* \hat a$. The light-mechanics couplings
 $G_{j_n} = g_{j_n} e^{i\phi_n}$ carry the tweezer phase $\phi_n$ of particle $n$. Direct mechanical
 couplings $g_{j_n k_m}$ (from static cavity terms, misaligned trap axes, or inter-particle
-interactions) enter the equation of motion of $\hat b_{j_n}$ as $+i\sum_{k_m} g_{j_n k_m}\hat q_{k_m}$
-and need not be symmetric.
+interactions) enter the equation of motion of $\hat b_{j_n}$ as $+i\sum_{k_m} g_{j_n k_m}\hat q_{k_m}$.
+They need not be symmetric, but a non-reciprocal coupling must come with quantum noise (see
+[Direct couplings](calculation_methods.md#direct-couplings-between-dimensions)).
 
 **Detuning.** $\Delta \equiv \omega_\text{tw} - \omega_\text{c}$ (tweezer minus cavity resonance),
 so a red-detuned cooling drive has $\Delta < 0$ and the cavity Hamiltonian term is

@@ -7,10 +7,12 @@ import warnings
 import numpy as np
 import pytest
 
-from levisim.core.units import degrees, kHz
+from levisim.core.units import Hz, degrees, kHz
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
+from levisim.multiphysics.output_modes import QuadratureSystem
+from levisim.multiphysics.quadrature_squeezing import steady_state_covariance_with_noise
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs, OFF_NODE_toy_params_pairs
 
 
@@ -99,3 +101,43 @@ def test_photon_recoil_does_not_change_the_report():
     on, off = default_2x2(), default_2x2(photon_recoil=False)
     assert np.array_equal(on.drift_eigenvalues, off.drift_eigenvalues)
     assert on.unstable_modes == off.unstable_modes
+
+
+@pytest.mark.parametrize('Δ, stable', [(+300*kHz, False), (-300*kHz, True)])
+@pytest.mark.parametrize('g', [10*Hz, 40*Hz])
+def test_slow_growth_is_not_called_stable(Δ, stable, g):
+    """
+    A weakly coupled motion grows (blue detuning) or decays (red) at half its gas and optical damping,
+    (Γ + Γ_opt)/2, here some 0.01 /s: 10^8 times slower than it oscillates, 10^6 times the rounding error
+    """
+    Ω, κ, Γ = 300*kHz, 200*kHz, 1e-4
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        mtrap = MultiTrap(
+            num_traps=1, Cartesian_axes_per_trap=1, cavity_kwargs=dict(Δ=Δ, κ=κ), ω_range=np.array([Ω]),
+            toy_params={'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': Ω}, 'gjn_dict': {'x1': g}, 'φn_dict': {1: 0.0},
+                        'use_Γ_formula': False, 'Γjn_dict': {'x1': Γ}},
+        )
+    Γ_opt = g**2 * κ * (1/((Δ + Ω)**2 + κ**2/4) - 1/((Δ - Ω)**2 + κ**2/4))
+    assert mtrap.max_growth_rate == pytest.approx(-(Γ + Γ_opt)/2, rel=1e-3, abs=0)
+    assert mtrap.is_stable is stable and bool(mtrap.unstable_modes) is not stable
+    # every function that needs a steady state agrees, and the warning points at this file
+    assert [w.filename for w in caught if 'unstable' in str(w.message)] == ([] if stable else [__file__])
+    for covariance in (steady_state_covariance, steady_state_covariance_with_noise,
+                       lambda mtrap: QuadratureSystem.from_multitrap(mtrap).steady_state_covariance()):
+        if stable:
+            assert np.all(np.linalg.eigvalsh(covariance(mtrap)) > 0)
+        else:
+            with pytest.raises(ValueError, match='is unstable'):
+                covariance(mtrap)
+
+
+def test_a_motion_without_damping_has_no_steady_state():
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=1, ω_range=np.array([0.0]),
+        toy_params={'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': 300*kHz}, 'gjn_dict': {'x1': 0.0}, 'φn_dict': {1: 0.0},
+                    'use_Γ_formula': False, 'Γjn_dict': {'x1': 0.0}, 'toy_n_bath': 1.0},
+    )
+    assert mtrap.max_growth_rate == 0.0 and mtrap.is_stable
+    with pytest.raises(ValueError, match='mode without damping'):
+        steady_state_covariance(mtrap)

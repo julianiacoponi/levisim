@@ -52,7 +52,9 @@ Parameters can be supplied in two ways:
 - **Equilibrium linearisation & Brownian bath**: by default `MultiTrap` linearises at the trap
   centres with a rotating-wave bath. Off-node setups can linearise at the exact static equilibrium
   of the nonlinear coherent-scattering potential, and `brownian_bath=True` switches to momentum-only
-  Brownian noise (supported by the Linear Amplifier Model methods):
+  Brownian noise (supported by the Linear Amplifier Model methods). That white noise has no
+  commutator, so half a quantum is missing from each bath: below an occupation of about 10 the
+  sideband heights are wrong, the light can fall below the shot noise, and `MultiTrap` warns.
 
 ```python
 mtrap_eq = MultiTrap.from_nonlinear_equilibrium(

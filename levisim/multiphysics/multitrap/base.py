@@ -38,6 +38,7 @@ References
 """
 
 import itertools
+import sys
 import warnings
 from copy import copy
 from functools import cached_property
@@ -66,6 +67,7 @@ from levisim.core.units import (
     nm,
 )
 from levisim.core.wrappers import profiler, progress_bar, timer
+from levisim.multiphysics.covariance import missing_quantum_noise, quadrature_matrices, stability_tolerance
 from levisim.multiphysics.dimension import Dimension
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod,
@@ -103,6 +105,17 @@ PROGRESS_BAR = True
 
 # keyword arguments of MultiTrap that replace the built-in per-trap physics (one entry per trap)
 PHYSICAL_PER_TRAP_KWARGS = ('tweezers', 'beads', 'trap_kwargs')
+
+
+def _stacklevel_of_caller():
+    """
+    The `stacklevel` with which `warnings.warn`, called where this is, points at the first line
+    outside levisim, however many levisim functions and decorators are in between
+    """
+    frame, stacklevel = sys._getframe(1), 1
+    while frame.f_back and frame.f_globals.get('__name__', '').split('.')[0] == 'levisim':
+        frame, stacklevel = frame.f_back, stacklevel + 1
+    return stacklevel
 
 
 def equilibrium_linearisation(mtrap, model):
@@ -186,7 +199,7 @@ class MultiTrapBase:
     # the inputs the drift and noise matrices are built from at construction
     _FIXED_AFTER_CONSTRUCTION = frozenset({
         'num_traps', 'Cartesian_axes_per_trap', 'toy_params', 'cavity', 'gas', 'tweezers', 'beads', 'traps',
-        'dimensions', 'photon_recoil',
+        'dimensions', 'photon_recoil', 'brownian_bath',
     })
     # the cached_property values computed on the ω_range grid
     _ω_RANGE_CACHES = (
@@ -375,8 +388,9 @@ class MultiTrapBase:
         # quadratures of each dimension at Γ/2 with its own input noise; True is the Brownian
         # (velocity) bath of Caldeira-Leggett, a force -Γ·p with momentum noise only, which
         # thermalises coupled (hybridised) normal modes to the bath temperature at any coupling
-        # strength (see LinearAmplifierMixin.setup_linear_amplifier_model_matrices). Linear Amplifier
-        # Model methods and QuadratureSystem.from_multitrap only
+        # strength, for kB·T ≫ ħΩ (see LinearAmplifierMixin.setup_linear_amplifier_model_matrices).
+        # Its white noise has no commutator, so it is not for cold baths (see the warning below).
+        # Linear Amplifier Model methods and QuadratureSystem.from_multitrap only
         self.brownian_bath = bool(kwargs.get('brownian_bath', False))
         # the linearisation of MultiTrap.from_nonlinear_equilibrium (None: the closed forms at the
         # trap centres)
@@ -530,6 +544,18 @@ class MultiTrapBase:
             self.quantum_factor_per_noise_operator.append(njn + 1)
             # phonon creation operators, 〈bjn_in†(ω)·bjn_in(-ω)〉= njn
             self.quantum_factor_per_noise_operator.append(njn)
+
+        if self.brownian_bath:
+            # the occupation of each bath, heating included
+            coldest, n = min(zip(self.labels, self.quantum_factor_per_noise_operator[3::2]), key=lambda pair: pair[1])
+            if n < 10:
+                warnings.warn(
+                    f'{self}: brownian_bath=True drives each motion with white momentum noise, which has no commutator,'
+                    f' so half a quantum is missing from a bath of occupation n = {n:.3g} ({coldest}): sideband heights'
+                    ' are wrong, and the light can fall below the shot noise. Use brownian_bath=False (the'
+                    ' rotating-wave bath) for baths below about 10 quanta',
+                    LevisimWarning, stacklevel=2,
+                )
 
         # ------------------------------------------------------------------------------------------
         # QUANTUM LINEAR THEORY METHOD
@@ -723,7 +749,7 @@ class MultiTrapBase:
                 ' so the linearised dynamics are unstable and have no steady state: the stationary'
                 ' spectra are formally finite but do not describe a physical steady state.'
                 ' Check the detuning Δ, the couplings and the tweezer phases φn.',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=_stacklevel_of_caller(),
             )
 
     ################################################################################################
@@ -750,13 +776,13 @@ class MultiTrapBase:
     @property
     def stability_tolerance(self):
         """
-        Largest Re λ still counted as stable: 1e-8 of the largest ``|A|`` entry
+        Largest Re λ still counted as stable: zero to within the rounding errors of the eigenvalues,
+        1e-12 of the largest ``|A|`` entry (`levisim.multiphysics.covariance.stability_tolerance`)
 
-        It ignores round-off in the decay rates of dark modes, which can be as small as the gas
-        damping.
+        The decay rates of dark modes can be as small as the gas damping.
         [1/s]
         """
-        return 1e-8 * np.abs(self.drift_matrix).max()
+        return stability_tolerance(self.drift_matrix)
 
     @property
     def max_growth_rate(self):
@@ -979,8 +1005,9 @@ class MultiTrapBase:
             dbj/dt ∋ +i·gjk·qk,   dbj†/dt ∋ -i·gjk·qk
 
         Both axes are ordered as `self.labels`. The matrix is real and need not be symmetric (a
-        non-reciprocal coupling has gjk ≠ gkj). It is what the drift matrix, the hybridisation
-        functions and the analytic methods read their mechanical couplings from.
+        non-reciprocal coupling has gjk ≠ gkj; it must come with quantum noise, see
+        `_warn_if_noise_is_missing`). It is what the drift matrix, the hybridisation functions and the
+        analytic methods read their mechanical couplings from.
 
         Built from the Dimensions, it holds the couplings between the axes of one bead (gxy, gxz
         and gyz, from the coherent-scattering expansion or the toy parameters toy_gxy, toy_gxz,
@@ -2074,6 +2101,17 @@ class MultiTrapBase:
     ################################################################################################
     # METHOD DISPATCH (the light and the positions call each other across the mixins)
     # ----------------------------------------------------------------------------------------------
+    def _require_rotating_wave_bath(self, method):
+        """
+        Raises NotImplementedError if the system has a Brownian bath and `method` is one of 4-7, whose
+        positions and light are derived for the rotating-wave bath
+        """
+        if self.brownian_bath and not method.is_linear_amplifier_model:
+            msg = (f'{method!r} assumes the rotating-wave bath; with brownian_bath=True use a Linear Amplifier Model'
+                   ' method (LINEAR_AMPLIFIER_MODEL, HYBRID_LINEAR_AMPLIFIER_MODEL, TNT_LINEAR_AMPLIFIER_MODEL)')
+            logger.error(msg)
+            raise NotImplementedError(msg)
+
     def light_noise_vectors(self, method, ω):
         """
         The noise vectors for the annihilation and creation operators of photons
@@ -2085,6 +2123,7 @@ class MultiTrapBase:
         `analytic_cavity_output_light_noise_vectors` (ANALYTIC_CAVITY_OUTPUT), and otherwise
         `light_noise_vectors_from_positions`.
         """
+        self._require_rotating_wave_bath(method)
         if method == QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL:
             return self.linear_amplifier_light_noise_vectors(ω)
 
@@ -2148,6 +2187,7 @@ class MultiTrapBase:
         ANALYTIC_CAVITY_OUTPUT has its own closed form (`analytic_output_light_noise_vectors`);
         every other method applies the relations above to `light_noise_vectors`.
         """
+        self._require_rotating_wave_bath(method)
         if method == QuantumLinearTheoryMethod.ANALYTIC_CAVITY_OUTPUT:
             return self.analytic_output_light_noise_vectors(ω)
 
@@ -2169,6 +2209,7 @@ class MultiTrapBase:
         POWER_SERIES_HYBRIDISATION) and `analytic_hybridised_positions` (both analytic methods).
         TNT_LINEAR_AMPLIFIER_MODEL has no per-frequency noise vectors and raises ValueError.
         """
+        self._require_rotating_wave_bath(method)
         if (
             method.is_linear_amplifier_model
             and
@@ -2198,6 +2239,7 @@ class MultiTrapBase:
 
         qjn(ω) = bjn(ω) + bjn†(ω)
         """
+        self._require_rotating_wave_bath(method)
         if method.is_analytic:
             return self.analytic_hybridised_positions(method, ω)[self.label_to_index[label]]
 
@@ -2310,9 +2352,10 @@ class MultiTrapBase:
         """
         Logs the spectrum about to be calculated (INFO) and the branch `method` takes (DEBUG)
 
-        Raises ValueError for the TNT LAM outside `all_position_power_spectra`, and AttributeError
-        for the power-series method on a system built without a power series - both with a message
-        that says why, instead of the TypeError or AttributeError deep inside the ω loop.
+        Raises ValueError for the TNT LAM outside `all_position_power_spectra`, AttributeError for the
+        power-series method on a system built without a power series, and NotImplementedError for
+        methods 4-7 with a Brownian bath, each with a message that says why. Warns if the noise of the
+        model is less than its couplings require (`_warn_if_noise_is_missing`).
         """
         if method == QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL and not allow_TNT:
             msg = f'{method!r} only gives position power spectra: use all_position_power_spectra, or another method for the {quantity}'
@@ -2322,16 +2365,8 @@ class MultiTrapBase:
             msg = f'{method!r} needs a power series: build the MultiTrap with load_in_power_series=True or generate_power_series=True'
             logger.error(msg)
             raise AttributeError(msg)
-        lam_methods = (
-            QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL,
-            QuantumLinearTheoryMethod.HYBRID_LINEAR_AMPLIFIER_MODEL,
-            QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL,
-        )
-        if getattr(self, 'brownian_bath', False) and method not in lam_methods:
-            msg = (f'{method!r} assumes the rotating-wave bath; with brownian_bath=True use a Linear Amplifier Model'
-                   ' method (LINEAR_AMPLIFIER_MODEL, HYBRID_LINEAR_AMPLIFIER_MODEL, TNT_LINEAR_AMPLIFIER_MODEL)')
-            logger.error(msg)
-            raise NotImplementedError(msg)
+        self._require_rotating_wave_bath(method)
+        self._warn_if_noise_is_missing()
         options_str = ''.join(f', {name}={value}' for name, value in options.items())
         logger.info('🧮 Calculating {} via {!r} over {} ω points{}', quantity, method, len(self.ω_range), options_str)
         logger.opt(lazy=True).debug(
@@ -2346,8 +2381,62 @@ class MultiTrapBase:
         if num_not_finite:
             warnings.warn(
                 f'{self} {quantity} via {method!r} has {num_not_finite} non-finite value(s) out of {values.size}',
-                LevisimWarning, stacklevel=3,
+                LevisimWarning, stacklevel=_stacklevel_of_caller(),
             )
+
+    def _warn_if_noise_is_missing(self, A=None, D=None):
+        """
+        Issues one LevisimWarning per MultiTrap if a direct coupling with g_jk ≠ g_kj comes without the
+        quantum noise it requires (`levisim.multiphysics.covariance.missing_quantum_noise`)
+
+        A, D: the drift and diffusion matrices in quadratures that are about to be used, by default
+        those of `quadrature_matrices(self)`. Not for brownian_bath=True, whose noise has no commutator
+        for any coupling (a cold one is warned about at construction).
+        """
+        g = self.mechanical_coupling_matrix
+        if self.brownian_bath or getattr(self, '_warned_of_missing_noise', False) or np.array_equal(g, g.T):
+            return
+        if A is None:
+            A, D = quadrature_matrices(self)
+        smallest = missing_quantum_noise(A, D)
+        if smallest > -1e-9 * np.abs(D).max():
+            return
+        self._warned_of_missing_noise = True
+        jj, kk = np.unravel_index(np.argmax(np.abs(g - g.T)), g.shape)
+        warnings.warn(
+            f'{self}: the direct coupling of {self.labels[jj]} and {self.labels[kk]} is not reciprocal'
+            f' (g/2π = {g[jj, kk] / kHz:.4g} and {g[kk, jj] / kHz:.4g} kHz), and the quantum noise that such a'
+            ' coupling must bring along is missing: the light can fall below the shot noise, and occupations and'
+            ' entanglement are wrong near the ground state. Both motions must be heated at |g_jk - g_kj| or more,'
+            f' here {-smallest / 2:.3g} phonons/s more than they are: with toy_params["Γ_heating_dict"], with'
+            ' extra_heating={label: rate} in the covariance functions, or with photon_recoil=True',
+            LevisimWarning, stacklevel=_stacklevel_of_caller(),
+        )
+
+    def _warn_if_below_vacuum(self, method, heterodyne_spectrum):
+        """
+        Issues a LevisimWarning if S_aout,aout falls below 1: 〈a_out·a_out†〉 = 〈a_out†·a_out〉 + 1 for
+        every state of the light, so a smaller value comes from the model or from rounding errors
+
+        Left to the warnings that name the cause: missing noise (`_warn_if_noise_is_missing`), and the
+        power series, which is an approximation if truncated.
+        """
+        lowest = float(np.min(heterodyne_spectrum, initial=1.0))
+        if (
+            not lowest < 1 - 1e-9
+            or getattr(self, '_warned_of_missing_noise', False)
+            or method == QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION
+        ):
+            return
+        cause = (
+            'the white momentum noise of brownian_bath=True has no commutator; use brownian_bath=False for a cold bath'
+            if self.brownian_bath else 'its rounding errors are too large; compare it with another method'
+        )
+        warnings.warn(
+            f'{self} heterodyne spectrum via {method!r} falls to {lowest:.4g}, below the vacuum level 1 that holds for'
+            f' every state of the light: {cause}',
+            LevisimWarning, stacklevel=_stacklevel_of_caller(),
+        )
 
     def at_detected_port(self, output_spectrum):
         """
@@ -2391,6 +2480,7 @@ class MultiTrapBase:
 
     def hybridised_positions_batch(self, method, ω_array):
         """Batched hybridised position noise vectors over ω_array, shape (N_ω, num_dimensions, num_operators)."""
+        self._require_rotating_wave_bath(method)
         if method.is_linear_amplifier_model and method != QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL:
             return self.linear_amplifier_hybridised_positions_batch(ω_array)
         if method.is_hybridisation:
@@ -2406,6 +2496,7 @@ class MultiTrapBase:
 
     def light_noise_vectors_batch(self, method, ω_array):
         """Batched intracavity light noise vectors (a(ω), a†(ω)), each shape (N_ω, num_operators)."""
+        self._require_rotating_wave_bath(method)
         ω = np.asarray(ω_array, dtype=float)
         if method == QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL:
             return self.linear_amplifier_light_noise_vectors_batch(ω)
@@ -2434,6 +2525,7 @@ class MultiTrapBase:
 
     def output_light_noise_vectors_batch(self, method, ω_array):
         """Batched output light noise vectors (a_out(ω), a_out†(ω)), each shape (N_ω, num_operators)."""
+        self._require_rotating_wave_bath(method)
         ω = np.asarray(ω_array, dtype=float)
         if method == QuantumLinearTheoryMethod.ANALYTIC_CAVITY_OUTPUT:
             return self.analytic_output_light_noise_vectors_batch(ω)
@@ -2481,7 +2573,9 @@ class MultiTrapBase:
         self._log_spectrum_call('heterodyne spectrum', method)
 
         a_out_hat, _ = self.output_light_noise_vectors_batch(method, self.ω_range)
-        heterodyne_spectrum = self.at_detected_port(self._noise_vectors_to_power_spectrum_batch(a_out_hat))
+        heterodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(a_out_hat)
+        self._warn_if_below_vacuum(method, heterodyne_spectrum)
+        heterodyne_spectrum = self.at_detected_port(heterodyne_spectrum)
         self._warn_if_not_finite('heterodyne spectrum', method, heterodyne_spectrum)
         return heterodyne_spectrum
 
@@ -2502,16 +2596,7 @@ class MultiTrapBase:
         symmetrised = bool(getattr(self, 'brownian_bath', False))
         homodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(homodyne_nv, symmetrised=symmetrised)
         heterodyne_spectrum = self._noise_vectors_to_power_spectrum_batch(a_out_hat)
-
-        if (
-            not getattr(self, 'brownian_bath', False)
-            and (method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION or self.evaluation_order == self.num_dimensions)
-        ):
-            min_het = float(np.min(heterodyne_spectrum)) if len(heterodyne_spectrum) else 1.0
-            if min_het < 1.0 - 1e-12:
-                raise ValueError(
-                    f'heterodyne_value={min_het} < 1 - this should never happen since 1 is the shot noise limit!'
-                )
+        self._warn_if_below_vacuum(method, heterodyne_spectrum)
 
         homodyne_spectrum = self.at_detected_port(homodyne_spectrum)
         heterodyne_spectrum = self.at_detected_port(heterodyne_spectrum)

@@ -50,6 +50,9 @@ __all__ = [
     'mode_index',
     'dimension_covariance',
     'quadrature_matrices',
+    'stability_tolerance',
+    'require_steady_state',
+    'missing_quantum_noise',
     'covariance_evolution',
     'evolve_covariance',
     'product_state_covariance',
@@ -134,6 +137,50 @@ def quadrature_matrices(mtrap, cavity=True, extra_heating=None):
     return A, D
 
 
+def stability_tolerance(A):
+    """
+    Largest growth rate Re λ of the drift matrix A that is zero to rounding error: 1e-12 of its
+    largest entry (the eigenvalues carry errors of about 1e-15 of it)
+
+    The one criterion of `MultiTrap.is_stable` and of every function that needs a steady state.
+    [1/s]
+    """
+    return 1e-12 * float(np.abs(A).max())
+
+
+def require_steady_state(A, name='the drift matrix'):
+    """
+    Raises ValueError unless every eigenvalue λ of the drift matrix A has Re λ < 0
+
+    `name` is the system the message is about. Growth above `stability_tolerance` is an instability;
+    a Re λ that is zero to rounding error is a mode without damping, which has no steady state either.
+    """
+    growth_rate = float(np.max(np.linalg.eigvals(A).real))
+    if growth_rate >= 0:
+        problem = 'is unstable' if growth_rate > stability_tolerance(A) else 'has a mode without damping'
+        raise ValueError(f'{name} {problem} (largest Re eigenvalue {growth_rate:.3e}), so it has no steady state')
+
+
+def missing_quantum_noise(A, D):
+    """
+    Smallest eigenvalue of D - i(A·J + J·Aᵀ): negative if the diffusion D is less than the drift
+    matrix A requires of a quantum system, J = ⊕[[0, 1], [-1, 0]]
+
+    A and D are in quadratures (vacuum = 1, see the module docstring), so V + iJ = 〈u·uᵀ〉 must stay a
+    positive matrix, which is the uncertainty relation, and the commutators iJ must stay constant.
+    The noise that keeps them so has the correlations D - i(A·J + J·Aᵀ), a positive matrix. Damping
+    satisfies this through its vacuum noise, γ(2n + 1) ≥ γ, and a Hamiltonian coupling needs no
+    noise, but a direct coupling with g_jk ≠ g_kj needs each of the two motions to be heated at
+    ``|g_jk - g_kj|`` [phonons/s] or more. Below zero, spectra can fall below the shot noise and V can
+    break the uncertainty relation; heating every mode at -½ of the returned value makes up for it.
+    White momentum noise without its commutator (brownian_bath=True) is always a little below zero.
+    [2π·Hz]
+    """
+    A, D = np.asarray(A, dtype=float), np.asarray(D, dtype=float)
+    J = np.kron(np.eye(A.shape[0] // 2), [[0.0, 1.0], [-1.0, 0.0]])
+    return float(np.linalg.eigvalsh(D - 1j * (A @ J + J @ A.T))[0])
+
+
 def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
     """
     Steady-state covariance matrix of the MultiTrap's single-tone Linear Amplifier Model
@@ -145,16 +192,12 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
     """
     if not cavity or extra_heating:
         A, D = quadrature_matrices(mtrap, cavity=cavity, extra_heating=extra_heating)
-        largest_growth_rate = np.max(np.linalg.eigvals(A).real)
-        if largest_growth_rate >= 0:
-            raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
+        require_steady_state(A, mtrap)
         V = solve_continuous_lyapunov(A, -D)
         V = (V + V.T) / 2
     else:
         A = quadrature_drift_matrix(mtrap.drift_matrix)
-        largest_growth_rate = np.max(np.linalg.eigvals(A).real)
-        if largest_growth_rate >= 0:
-            raise ValueError(f'{mtrap} is unstable (largest Re eigenvalue {largest_growth_rate:.3e}), so it has no steady state')
+        require_steady_state(A, mtrap)
         V = solve_continuous_lyapunov(A, -quadrature_diffusion_matrix(mtrap))
         V = (V + V.T) / 2
     if getattr(mtrap, 'brownian_bath', False):

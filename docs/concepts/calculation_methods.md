@@ -103,7 +103,7 @@ Caveats:
 - `POWER_SERIES_HYBRIDISATION` requires a pre-generated derangement pickle for the exact mode layout
   (1×2, 2×2, and 3×2 are shipped).
 - `MultiTrap(brownian_bath=True)` is supported by the LAM family (1)–(3); methods (4)–(7) assume
-  the rotating-wave mechanical bath and raise `NotImplementedError`.
+  the rotating-wave mechanical bath and raise `NotImplementedError`, for spectra and noise vectors.
 
 ## Direct couplings between dimensions
 
@@ -111,7 +111,18 @@ Direct mechanical couplings $g_{jk}$ (`MultiTrapBase.mechanical_coupling_matrix`
 $[j, k]$ is the rate at which mode $k$ drives mode $j$ in $\hat H/\hbar \ni -g_{jk}\hat q_j\hat q_k$)
 arise from static cavity terms, misaligned trap axes, `MultiTrap(interactions=[...])` (see
 [Interactions](interactions.md)), or `toy_params['g_direct']`, and need not be symmetric. All seven
-methods handle arbitrary $g_{jk}$:
+methods handle arbitrary $g_{jk}$, as described below.
+
+**A non-reciprocal coupling needs noise.** For $g_{jk} \neq g_{kj}$ the forces change the commutator
+$[\hat p_j, \hat p_k]$, so whatever transmits them (the light, for optical binding) must also bring
+along quantum noise: a heating of at least $|g_{jk} - g_{kj}|$ [phonons/s] of both motions. Without it
+the model is not a quantum system: near the ground state, spectra can fall below the shot noise and
+covariances can show entanglement that is not there. `MultiTrap` adds no noise by itself. It checks
+that $\mathbf D - i(\mathbf A\mathbf J + \mathbf J\mathbf A^\top)$ has no negative eigenvalue
+(drift $\mathbf A$, diffusion $\mathbf D$, symplectic form $\mathbf J$, see
+{func}`~levisim.multiphysics.covariance.missing_quantum_noise`) and otherwise issues one
+`LevisimWarning` with the heating that is missing. Photon recoil (on by default) supplies it for
+`OpticalBinding`; toy systems take it as `toy_params['Γ_heating_dict']`.
 
 - **(1)–(3):** read $\mathbf g$ directly from the drift matrix $\mathbf A$.
 - **(4)–(5):** add $g_{j_n k_m}$ to every off-diagonal hybridisation element,
