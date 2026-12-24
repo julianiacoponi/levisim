@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from conftest import NODE, node_json
 from scipy.constants import hbar, k as kB
-from scipy.integrate import solve_ivp, trapezoid
+from scipy.integrate import quad, solve_ivp, trapezoid
 from scipy.linalg import expm
 
 from levisim.analysis.gaussian_states import is_physical, symplectic_eigenvalues
@@ -245,6 +245,14 @@ def test_ga_focus_gas_and_axial_ratio_parity():
     ratios = dict(zip(focus['trap']['NA'], focus['trap']['axial_ratio']))
     assert ratios[0.3] < 0.5 and ratios[0.4] < 0.8
     assert ratios[0.6] > 1.3 and ratios[0.65] > 1.6 and ratios[0.95] > 4.0
+    if HAS_NUMGA:                                                  # the exported traps are those of the present code
+        from levisim.ga import tweezer_focus
+        trap = focus['trap']
+        for i in (9, 13):
+            optics = FocussingOptics(NA=trap['NA'][i])
+            np.testing.assert_allclose(trap['f_kHz'][i], tweezer_focus.trap_frequencies(optics, bead) / kHz, rtol=2e-5)
+            assert trap['depth_K'][i] == pytest.approx(tweezer_focus.trap_depth(optics, bead) / kB, rel=2e-5, abs=0)
+            assert trap['axial_ratio'][i] == pytest.approx(tweezer_focus.axial_force_ratio(optics, bead), rel=3e-5, abs=0)
 
     # Verify Richards-Wolf check values at focus against FocussingOptics
     optics = FocussingOptics(NA=0.77)
@@ -297,6 +305,61 @@ def test_ga_more_traps_parity():
     dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
     trap_lib = Trap(tweezer=Tweezer(λ=λ, wx0=w0, wy0=w0, Power=1.05), bead=dumbbell)
     assert more['libration']['f_lib_kHz'] == pytest.approx(max(trap_lib.Ωθ.values()) / kHz, abs=0.02)
+
+
+@requires_ga_docs
+def test_ga_cooling_laws_are_the_means_of_the_stationary_states():
+    """
+    Cold damping and a cavity add G to the damping and leave kT/(1 + G). Parametric feedback damps in proportion to the
+    energy E, dE/dt = Γ(1 - E - GE²) + noise, and leaves the mean of exp(-E - GE²/2)
+    """
+    gains = np.array([0.1, 0.5, 1.0, 9.0, 30.0, 99.0])
+    simulate = """(function () {      // the bead that the scenes draw, followed for 60 000 radians
+      var mote = new GA.Mote([1], 3, 40), sum = 0, n = 0;
+      for (var t = 0; t < 6e4; t += 1) { mote.step(1, 'parametric', 9); if (t > 500) { sum += (mote.x[0] * mote.x[0] + mote.v[0] * mote.v[0]) / 2; n++; } }
+      return sum / n;
+    })()"""
+    _, (cooled, simulated) = ga_scene('traps', js_rows("['cold', 'cavity', 'parametric'].map(function (law) { return GA.cooled(law, a[0]); })", gains), simulate)
+    cold, cavity, parametric = np.transpose(cooled)
+    np.testing.assert_allclose([cold, cavity], [1 / (1 + gains)] * 2, rtol=1e-12)
+    mean = [quad(lambda E: E * np.exp(-E - G * E**2 / 2), 0, 40)[0] / quad(lambda E: np.exp(-E - G * E**2 / 2), 0, 40)[0] for G in gains]
+    np.testing.assert_allclose(parametric, mean, rtol=0.032)
+    assert simulated == pytest.approx(mean[3], rel=0.05, abs=0)
+
+
+@requires_ga_docs
+def test_ga_gas_damping_from_free_molecules_to_stokes_drag():
+    """levisim's free-molecular rate while Kn = λ/r is large (Beresnev et al. 1990 in between), and at small Kn Stokes' 6πηr/m with the viscosity of air"""
+    r, P = np.transpose([(50e-9, 1.0), (100e-9, 10.0), (100e-6, 1.0), (100e-6, 10.0), (1e-3, 1013.25)])
+    note = "(function () { state.logr = %g; gas.logP = %g; gas.update(); return document.getElementById('magnetic-gas-note').textContent; })()"
+    _, (rates, large, small) = ga_scene('magnetic', js_rows('GA.gasRate(a[1], 2201, a[0])', r, P), note % (2, 0), note % (-0.5, 1))
+    spheres, gases = [Sphere(r=ri, material=FUSED_SILICA) for ri in r], [Gas(P=Pi * mbar, T=300.0) for Pi in P]
+    free = np.array([s.translational_damping_tensor(gas)[0, 0] for s, gas in zip(spheres, gases)]) / (2 * np.pi)
+    Kn = np.array([gas.mean_free_path for gas in gases]) / r
+    np.testing.assert_allclose(rates, free * Kn / (0.619 + Kn) * (1 + 0.31 * Kn / (0.785 + 1.152 * Kn + Kn**2)), rtol=1e-9)
+    np.testing.assert_allclose(rates / free, [1.0, 1.0, 0.575, 0.1005, 1.074e-4], rtol=6e-3)
+    assert 2 * np.pi * rates[-1] * spheres[-1].m / (6 * np.pi * r[-1]) == pytest.approx(1.85e-5, rel=0.02, abs=0)          # [Pa s] at 300 K
+    # the note under the slider speaks of the sphere's size, not of the pressure alone: 100 μm at 1 mbar, 0.3 μm at 10 mbar
+    assert '58% of the free-molecular value' in large and 'free-molecular' not in small
+
+
+@requires_ga_docs
+def test_ga_paul_scene_outside_the_stable_region():
+    """The motion grows by exp(πμ) in an rf period, and a drag holds it once it outruns that growth, which no static field allows for long"""
+    def largest_factor(a, q, γ):
+        flow = solve_ivp(lambda τ, y: np.ravel([y[2:], -(a + 2 * q * np.cos(2 * τ)) * y[:2] - γ * y[2:]]), [0, np.pi], [1, 0, 0, 1], rtol=1e-10, atol=1e-12)
+        return np.max(np.abs(np.linalg.eigvals(flow.y[:, -1].reshape(2, 2))))
+
+    a, q, γ = np.transpose([(0, 0.3, 0), (0, 0.95, 0), (0, 1.2, 0), (0.05, 0.95, 0.2), (-0.12, 0.5, 0.55), (0, 0.297, 0.1), (0, 0.95, 0.4)])
+    warning = """(function () { state.a = %g; state.q = %g; gas.logP = %g; gas.update(); cool.set('%s', %g); var m = motion(); return m.lost || m.free ? warningText(m) : ''; })()"""
+    _, (growth, needed, never, vacuum, cooled, dense, inside, field) = ga_scene(
+        'paul', js_rows('growth(a[0], a[1], a[2])', a, q, γ), 'needed(0, 0.95)', 'needed(0.3, 0.3) === Infinity', warning % (0, 0.95, -6, 'none', 0), warning % (0, 0.95, -6, 'cold', 1),
+        warning % (0, 0.95, 1, 'none', 0), warning % (0, 0.297, -6, 'none', 0), warning % (0.3, 0.3, 1, 'none', 0))
+    np.testing.assert_allclose(np.exp(np.pi * np.array(growth)), [largest_factor(*row) for row in zip(a, q, γ)], rtol=1e-5)
+    assert np.exp(np.pi * growth[1]) == pytest.approx(1.822, rel=1e-3, abs=0)
+    assert largest_factor(0, 0.95, needed) == pytest.approx(1, rel=1e-4, abs=0) and needed * 20 / 2 == pytest.approx(2.93, rel=2e-3, abs=0) and never
+    assert 'grows 1.82-fold in every rf period' in vacuum and 'Γ/2π above 2.93 kHz' in vacuum and 'the gas and the feedback give 54.7 mHz' in cooled
+    assert 'would grow' in dense and 'holds the particle' in dense and inside == '' and 'No drag holds the particle there' in field
 
 
 @requires_ga_docs

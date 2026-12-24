@@ -15,7 +15,7 @@ with one scale per array, and written as base64 inside a small JavaScript file t
                 optical binding, libration and the four-traps comparison
     gravity.js  scene 11: constants, materials, Casimir factors and check values of the logarithmic negativity
 
-Run from the repository root:  python docs/guide/scripts/ga/export_scenes.py
+Run from the repository root:  python docs/guide/scripts/ga/export_scenes.py [names of files to export, without .js]
 """
 import base64
 import json
@@ -92,13 +92,16 @@ def export_focus():
         }
     from scipy.constants import k as k_B
     from levisim.physics.bead import Bead
-    # gas damping of a sphere in the free-molecular regime, from levisim: Γ = k P / (ρ r). The page uses k for every sphere.
+    # gas damping of a sphere in the free-molecular regime, from levisim: Γ = k P / (ρ r). The page uses k for every sphere, and
+    # the mean free path (inversely proportional to P) to tell where that regime ends.
     from levisim.core.units import mbar
     from levisim.physics.gas import Gas
     probe = Bead(λ=reference.λ, r=100e-9)
-    rate = float(np.asarray(probe.translational_damping_tensor(Gas(P=1 * mbar, T=300.0)))[0, 0])
+    gas = Gas(P=1 * mbar, T=300.0)
+    rate = float(np.asarray(probe.translational_damping_tensor(gas))[0, 0])
     density = probe.m / (4 / 3 * np.pi * probe.r**3)
-    payload['gas'] = {'k_Hz_kg_per_m2_mbar': rate / (2 * np.pi) * density * probe.r, 'temperature_K': 300.0, 'bead_density': density}
+    payload['gas'] = {'k_Hz_kg_per_m2_mbar': rate / (2 * np.pi) * density * probe.r, 'temperature_K': 300.0, 'bead_density': density,
+                      'mean_free_path_m_mbar': float(gas.mean_free_path)}
     # the trap that each aperture makes for the page's bead (100 nm radius, silica, 300 K): frequencies from the
     # curvature of the bivector field, and the thermal spread of the bead in each direction
     bead = Bead(λ=reference.λ, r=100e-9)
@@ -570,15 +573,7 @@ def export_gravity():
 
 
 if __name__ == '__main__':
-    targets = sys.argv[1:]
-    if 'array' in targets or not targets:
-        export_array()
-    if 'more' in targets or not targets:
-        export_more()
-    if 'gravity' in targets or not targets:
-        export_gravity()
-    if targets and targets != ['all']:
-        sys.exit()
-    export_focus()
-    export_scatter()
-    export_noise()
+    exports = {'focus': export_focus, 'scatter': export_scatter, 'noise': export_noise,
+               'array': export_array, 'more': export_more, 'gravity': export_gravity}
+    for name in sys.argv[1:] or exports:
+        exports[name]()

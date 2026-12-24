@@ -177,9 +177,11 @@ def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
 def gouy_phase(optics, z, num_nodes=200):
     """
     The phase of the on-axis field, read along the polarisation, relative to a plane wave exp(ikz),
-    unwrapped and zero at the focus: the Gouy phase of the focussed beam. It runs through less than
-    the paraxial π at high NA only because the window of z is finite; far from the focus it tends
-    to ∓π/2. References z = 0 even when 0 is not inside `z`.
+    unwrapped and zero at the focus: the Gouy phase of the focussed beam. Far from the focus it swings
+    about ∓π/2 by ±arcsin(q), because light from the rim of the aperture meets the light from its
+    centre: q = √s (1 + s)/2 times the apodisation at the rim, with s the cosine of the rim's angle
+    (q = 0.52 for the default optics, a swing of ±0.35 of π/2). It tends to ∓π/2 only for an aperture
+    that the beam underfills, q → 0. References z = 0 even when 0 is not inside `z`.
     [rad]
     """
     z = np.asarray(z, dtype=float)

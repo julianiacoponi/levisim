@@ -360,12 +360,16 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - **Cooling.** The trap scenes share one model (`GA.Mote` in `docs/ga/js/ga.js`): oscillators with
   gas damping and the matching thermal kicks, plus one of three feedback laws with a gain G, the
   damping added in units of the gas damping. Cold damping and cavity cooling add a drag and leave
-  kT/(1 + G); parametric feedback changes the stiffness by an amount proportional to x·v and
-  leaves kT(√(1 + 4G) − 1)/(2G). These ignore measurement noise and quantum back-action, so they
+  kT/(1 + G); parametric feedback changes the stiffness by an amount proportional to x·v, so that
+  its damping grows with the energy E: the stationary law is exp(−E − GE²/2), with E in kT, and
+  leaves kT(√(1 + 2πG) − 1)/(πG), to about 3 %. These ignore measurement noise and quantum back-action, so they
   have no floor. The four-traps scene shows which law is used with which trap.
 - **Pressure.** The focus, Paul and diamagnetic scenes have a pressure slider. The gas damping of
   the scene's sphere is levisim's free-molecular rate, Γ = k P / (ρ r), with k taken from
-  `Particle.translational_damping_tensor` (a test checks the scaling). Real quality factors are
+  `Particle.translational_damping_tensor`, times the share of it that is left once the mean free
+  path of the molecules, `Gas.mean_free_path`, is no longer long beside the sphere (Beresnev,
+  Chernyak and Fomyagin, J. Fluid Mech. 219, 405 (1990): 58 % for a 100 μm sphere at 1 mbar, and
+  Stokes' drag in dense gas). Real quality factors are
   far beyond what an animation can show, so the motion is drawn with Q capped (at 40, or 18 in the
   Paul trap) and the true Γ and Q are quoted under the slider. The dark focus is in oil and has none.
 - **Rings in the dark focus.** Besides the centre, the page looks for a minimum of the light away

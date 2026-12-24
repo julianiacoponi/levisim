@@ -307,23 +307,23 @@ turning = conjugate(d) &amp; d                                  <span class="c">
         <button type="button" data-q="0.187" data-a="0" data-note="q &asymp; 0.19, a = 0: Millen et al., Phys. Rev. Lett. 114, 123602 (2015), UCL, a charged silica sphere of 209 nm radius in a Paul trap inside an optical cavity. The paper gives a 100 Hz secular frequency for its 1.5 kHz drive; q is worked out here from that ratio and is not quoted in the paper. Fonseca et al., Phys. Rev. Lett. 117, 173602 (2016), UCL, use the same trap."><b>2015 Millen <i>UCL</i></b><small>q &asymp; 0.19, a = 0</small></button>
         <button type="button" data-q="0.297" data-a="0" data-note="q = 0.297, a = 0: the strong axis of the endcap trap in levisim&rsquo;s reproduction of Conangla et al., Nano Lett. 20, 6018 (2020): 150 charges, 900 V at &Omega;<sub>rf</sub>/2&pi; = 20 kHz, giving a secular frequency of 2.14 kHz."><b>2020 Conangla <i>ICFO</i></b><small>q = 0.297, a = 0</small></button>
         <button type="button" data-q="0.9" data-a="0" data-note="q = 0.90: just inside the edge at q = 0.908. The secular motion is nearly as fast as it can be, half the radio frequency."><b>Near the edge</b><small>q = 0.90, a = 0</small></button>
-        <button type="button" data-q="0.95" data-a="0" data-note="q = 0.95: past the edge. |tr M| exceeds 2 and the motion grows without bound."><b>Past the edge</b><small>q = 0.95, a = 0</small></button>
+        <button type="button" data-q="0.95" data-a="0" data-note="q = 0.95: past the edge. |tr M| exceeds 2 and the motion grows 1.82-fold in every rf period."><b>Past the edge</b><small>q = 0.95, a = 0</small></button>
       </div>
       <p class="preset-note" id="paul-preset-note" aria-live="polite"></p></div>
   </div>
   <figure class="chart">
     <canvas class="stage" id="paul-chart" style="aspect-ratio: 5 / 3" role="img" aria-label="Stability diagram of the Mathieu equation in the plane of q and a, with the current working point"></canvas>
-    <p class="preset-note">With q and a as the axes, the lines are the exact edges of the bounded region for x and (the other colour) for y. Tap or drag to set both settings.</p>
+    <p class="preset-note">With q and a as the axes, the lines are the exact edges of the bounded region without drag, for x and (the other colour) for y. Tap or drag to set both settings.</p>
   </figure>
   <figure class="chart">
-    <p class="group-label">How fast the motion grows, against q at this a. Zero means bounded; above zero it grows by that factor each unit of rf phase.</p>
+    <p class="group-label">How fast the motion grows, against q at this a. Zero means bounded; above zero the motion grows as e<sup>&mu;&tau;</sup> with &tau; = &Omega;<sub>rf</sub>t/2, that is by a factor e<sup>&pi;&mu;</sup> in each rf period (1.82 at q = 0.95, a = 0). A drag of rate &Gamma; lowers it by about &Gamma;/&Omega;<sub>rf</sub>.</p>
     <canvas class="stage" id="paul-criterion" style="aspect-ratio: 5 / 3" role="img" aria-label="Growth rate of the motion along x and along y against the rf strength q"></canvas>
     <div class="legend"><span style="--swatch: var(--electric)">growth rate along x</span><span style="--swatch: var(--magnetic)">growth rate along y</span></div>
   </figure>
   <div class="prose">
     <p>The potential at any moment is a saddle, and a saddle is a quadric: a map from the particle&rsquo;s position to the slope of the potential there, <span class="m">c (x (x &amp; r) &minus; y (y &amp; r))</span>. It is the position mirrored in one axis, (x, y) to (x, &minus;y), turned into a slope, and the field is that slope wedged with time. No static saddle can trap. Reversing it at the radio frequency can, because the particle is always a little further out when the push is inward than when it is outward. The slow orbit you see is that net effect, the secular motion, and the fast ripple on it is the micromotion.</p>
     <p>Whether it works is one question about one linear map. Over a single rf period the equation of motion carries position and velocity to M applied to them. If <span class="m">|tr M| &lt; 2</span> the map is a rotation in disguise and the motion stays bounded, with <span class="m">tr M = 2 cos &pi;&beta;</span> giving the secular frequency &beta;&Omega;<sub>rf</sub>/2. Otherwise it stretches, and the particle leaves. The curves in the diagram are where the trace equals &plusmn;2.</p>
-    <p><strong>Cooling, and its limit.</strong> A charged particle can be cooled by a voltage on the electrodes that opposes its measured velocity, or by a cavity around the trap as in Millen et al. (2015). Both add a drag, and the inset shows the time-averaged well tilting or lagging accordingly. What shrinks is the slow, secular motion. The fast wobble at the rf frequency is driven, not thermal: it is proportional to the distance from the centre, so it shrinks only because the particle stays closer to the centre. Outside the stable region no gain helps; the page warns when the working point is there.</p>
+    <p><strong>Cooling, and its limit.</strong> A charged particle can be cooled by a voltage on the electrodes that opposes its measured velocity, or by a cavity around the trap as in Millen et al. (2015). Both add a drag, and the inset shows the time-averaged well tilting or lagging accordingly. What shrinks is the slow, secular motion. The fast wobble at the rf frequency is driven, not thermal: it is proportional to the distance from the centre, so it shrinks only because the particle stays closer to the centre. Outside the stable region weak cooling does not help, because the motion grows faster than the drag takes energy out. Only a drag that outruns the growth holds the particle there: at q = 0.95, a = 0 and 20 kHz that is &Gamma;/2&pi; above 2.9 kHz, the damping of a 100 nm sphere in about 5 mbar of air. The page warns when the working point is there.</p>
   </div>
 <pre><span class="c"># levisim/ga/paul_trap.py, in the algebra x+ y+ t-</span>
 saddle = c * (x * (x &amp; Position) - y * (y &amp; Position))   <span class="c"># Vector+ &lt;- Antivector-: a quadric</span>
@@ -945,19 +945,19 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
   section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dvh - var(--chrome, 130px) - 36px) * var(--ratio, 1))); }
 }
 </style>
-<script src="data/focus.js?v=c3267e05"></script>
+<script src="data/focus.js?v=c4750515"></script>
 <script src="data/scatter.js?v=43b5dd0f"></script>
 <script src="data/noise.js?v=9b0e683b"></script>
 <script src="data/array.js?v=120443a6"></script>
 <script src="data/more.js?v=42be6967"></script>
 <script src="data/gravity.js?v=6147e455"></script>
-<script src="js/ga.js?v=d574c790"></script>
+<script src="js/ga.js?v=7223ee51"></script>
 <script src="js/focus.js?v=b41205ee"></script>
 <script src="js/scatter.js?v=6a9896d9"></script>
 <script src="js/noise.js?v=6261cf82"></script>
 <script src="js/array.js?v=b94c50d2"></script>
 <script src="js/dark.js?v=53dc11a8"></script>
-<script src="js/paul.js?v=980ff5ab"></script>
+<script src="js/paul.js?v=844ce347"></script>
 <script src="js/magnetic.js?v=1184cec4"></script>
 <script src="js/traps.js?v=958daa85"></script>
 <script src="js/binding.js?v=86b9f95e"></script>
@@ -1026,7 +1026,7 @@ section.scene > figure:first-of-type canvas.stage { width: min(100%, calc((100dv
       released: ['Released at t = 0', 'The traps are switched off and the masses spread freely. Gravity acts on the growing spreads, so the entanglement grows without recurring, for as long as the gas allows and until the two, which nothing holds apart any more, have fallen onto each other.'] },
     'cool': { title: 'How the motion is cooled',
       none: ['None', 'The gas alone: it damps the motion and kicks it, and the two balance at the gas temperature, kT.'],
-      parametric: ['Parametric feedback', 'The trap is stiffened while the bead moves outwards and softened while it returns, a modulation at twice its frequency. The damping grows with the amplitude, so it leaves kT(√(1 + 4G) − 1)/(2G) and works less well the colder the bead.'],
+      parametric: ['Parametric feedback', 'The trap is stiffened while the bead moves outwards and softened while it returns, a modulation at twice its frequency. The damping grows with the amplitude, so it leaves kT(√(1 + 2πG) − 1)/(πG), to about 3 %, and works less well the colder the bead.'],
       cold: ['Cold damping', 'A force is applied against the measured velocity, a drag with no thermal kicks of its own: it leaves kT/(1 + G).'],
       cavity: ['Cavity', 'The cavity’s light answers the motion with a delay and acts as a drag (coherent scattering, red-detuned): in this model it also leaves kT/(1 + G).'] }
   };
