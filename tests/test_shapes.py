@@ -17,8 +17,8 @@ import numpy as np
 import pytest
 from scipy.integrate import quad
 
-from levisim.core.constants import kB, ε0, π
-from levisim.core.units import nm, μm
+from levisim.core.constants import kB, m_air, ε0, π
+from levisim.core.units import Hz, mbar, nm, μm
 from levisim.physics import materials as M
 from levisim.physics.bead import Bead
 from levisim.physics.gas import Gas
@@ -422,6 +422,81 @@ def test_diffusion_matrix_is_positive_semidefinite():
 
 
 # --------------------------------------------------------------------------------------------------
+# the gas state: pressure from a damping rate, vacuum, values without meaning
+# --------------------------------------------------------------------------------------------------
+GAS_PARTICLES = {
+    'sphere': Sphere(r=75*nm),
+    'spherical ellipsoid': Ellipsoid(75*nm, 75*nm, 75*nm),
+    'prolate': Spheroid(150*nm, 50*nm),
+    'oblate': Spheroid(20*nm, 100*nm),
+    'tilted ellipsoid': Ellipsoid(100*nm, 60*nm, 40*nm, orientation=body_axis_to_quaternion((1, 2, 3))),
+    'cylinder': Cylinder(720*nm, 56*nm),
+    'dumbbell': Dumbbell(50*nm, 30*nm),
+    'tabulated': TabulatedParticle.from_particle(Spheroid(150*nm, 50*nm), gas=GAS),
+}
+
+
+@pytest.mark.parametrize('vth', [None, 500.0])
+@pytest.mark.parametrize('name', GAS_PARTICLES)
+def test_gas_from_damping_gives_every_particle_the_damping_asked_for(name, vth):
+    particle = GAS_PARTICLES[name]
+    gas = Gas.from_damping(10*Hz, particle, T=290.0, vth=vth)
+    assert (gas.T, gas.override_vth) == (290.0, vth)
+    assert Trap(particle=particle, gas=gas).Γth == pytest.approx(10*Hz, rel=1e-12)
+    assert Gas.from_damping(0.0, particle).P == 0
+
+
+def test_gas_from_damping_of_a_dumbbell_of_equal_spheres_is_that_of_one_sphere():
+    """Twice the drag of one sphere (no shadowing) and twice its mass"""
+    dumbbell, sphere = Dumbbell(85*nm), Sphere(r=85*nm)
+    assert Gas.from_damping(10*Hz, dumbbell).P == pytest.approx(Gas.from_damping(10*Hz, sphere).P, rel=1e-10, abs=0)
+    # a tabulated particle needs no volume, and says so when it has no damping to invert
+    table = TabulatedParticle.from_particle(dumbbell, gas=GAS, volume=None)
+    assert Gas.from_damping(10*Hz, table).P == pytest.approx(Gas.from_damping(10*Hz, sphere).P, rel=1e-10, abs=0)
+    with pytest.raises(NotImplementedError, match='no translational damping'):
+        Gas.from_damping(10*Hz, TabulatedParticle.from_particle(dumbbell))
+
+
+@pytest.mark.parametrize('T', [300.0, 0.0])
+@pytest.mark.parametrize('name', GAS_PARTICLES)
+def test_vacuum_damps_nothing_and_its_trap_can_be_printed(name, T):
+    particle, vacuum = GAS_PARTICLES[name], Gas(P=0.0, T=T)
+    for method in ('translational_damping_tensor', 'rotational_damping_tensor',
+                   'translational_diffusion_tensor', 'rotational_diffusion_tensor'):
+        assert np.array_equal(getattr(particle, method)(vacuum), np.zeros((3, 3))), method
+    trap = Trap(particle=particle, gas=vacuum, Γ_fbx=0.0, Γ_fby=0.0)
+    assert trap.Γth == 0 and trap.Γrot_j == {'α': 0.0, 'β': 0.0, 'γ': 0.0}
+    assert vacuum.number_density == 0 and trap.collision_time == np.inf
+    assert trap.τj == {'x': np.inf, 'y': np.inf, 'z': np.inf} == trap.Q
+    assert 'τz = inf ms' in trap.info_str
+
+
+@pytest.mark.parametrize('kwargs', [
+    {'P': -1e-4}, {'P': np.nan}, {'P': np.inf}, {'T': -1.0}, {'T': 0.0}, {'T': np.nan}, {'m': 0.0}, {'m': -m_air},
+    {'d': 0.0}, {'vth': -500.0},
+])
+def test_gas_refuses_a_state_without_meaning(kwargs):
+    with pytest.raises(ValueError):
+        Gas(**kwargs)
+    # an edit is refused as well, and leaves the gas as it was
+    gas = Gas()
+    (name, value), = kwargs.items()
+    attribute = 'override_vth' if name == 'vth' else name
+    with pytest.raises(ValueError):
+        setattr(gas, attribute, value)
+    assert getattr(gas, attribute) == getattr(Gas(), attribute)
+
+
+@pytest.mark.parametrize('αc, γs', [(-0.5, 1.0), (1.5, 1.0), (np.nan, 1.0), (1.0, -0.1), (0.5, np.nan)])
+@pytest.mark.parametrize('name', [name for name in GAS_PARTICLES if name != 'tabulated'])
+def test_every_shape_refuses_a_meaningless_accommodation_or_surface_temperature(name, αc, γs):
+    for method in ('translational_damping_tensor', 'rotational_damping_tensor',
+                   'translational_diffusion_tensor', 'rotational_diffusion_tensor'):
+        with pytest.raises(ValueError, match='accommodation|surface temperature'):
+            getattr(GAS_PARTICLES[name], method)(GAS, αc, γs)
+
+
+# --------------------------------------------------------------------------------------------------
 # translational trapping of anisotropic particles
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize('axis', [(0, 1, 0), (1, 0, 0), (0, 0, 1), (1, 1, 1)])
@@ -520,6 +595,24 @@ def test_tabulated_round_trip_of_a_spheroid():
     assert np.array_equal(again.translational_damping_tensor(other), tab.translational_damping_tensor(other))
     with pytest.raises(ValueError):
         tab.translational_damping_tensor(GAS, accommodation=0.5)
+
+
+@pytest.mark.parametrize('reference', [GAS, Gas(P=1.0, T=250.0, m=4.65e-26, vth=450.0)])
+@pytest.mark.parametrize('gas', [Gas(P=2.0, T=77.0, m=6.6465e-27), Gas(P=5e-2, T=300.0, vth=500.0), GAS])
+def test_tabulated_damping_and_diffusion_follow_the_gas(gas, reference):
+    """Pressure, temperature, molecular mass (helium) and a mean speed given by hand, between any two gases"""
+    spheroid = Spheroid(150*nm, 50*nm)
+    αc, γs = 0.8, 1.3
+    tabulated = TabulatedParticle.from_particle(spheroid, gas=reference, accommodation=αc, surface_temperature_ratio=γs)
+    for table in (tabulated, TabulatedParticle(**tabulated.to_dict())):
+        for method in ('translational_damping_tensor', 'rotational_damping_tensor',
+                       'translational_diffusion_tensor', 'rotational_diffusion_tensor'):
+            expected = np.diag(getattr(spheroid, method)(gas, αc, γs))
+            np.testing.assert_allclose(np.diag(getattr(table, method)(gas, αc, γs)), expected, rtol=1e-12, err_msg=method)
+    # the mean speed stays that of the temperature unless it was given
+    assert TabulatedParticle(**tabulated.to_dict()).damping_gas.override_vth == reference.override_vth
+    with pytest.raises(ValueError, match='P > 0'):
+        TabulatedParticle.from_particle(spheroid, gas=Gas(P=0.0))
 
 
 def test_tabulated_wavelength_table():

@@ -20,13 +20,15 @@ import numpy as np
 from scipy.optimize import fsolve
 
 from levisim.core.constants import kB, ħ, ε0, π
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import (
     Hz,
     degrees,
     eV,
     kHz,
+    mbar,
     ms,
+    nm,
     zN,
     μm,
 )
@@ -34,7 +36,8 @@ from levisim.core.utils import state_token
 from levisim.physics.bead import Bead
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
-from levisim.physics.gas import Gas
+from levisim.physics.gas import Gas, _equivalent_radius
+from levisim.physics.gas_damping import gas_prefactor
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Particle, Sphere
 from levisim.physics.tweezer import Tweezer
@@ -115,6 +118,11 @@ def _is_spherical(particle):
     if isinstance(particle, Sphere):
         return True
     return bool(getattr(particle, 'is_sphere', False))
+
+
+def _over_rate(numerator, rate):
+    """numerator / rate, and inf for a rate of zero (no damping, no collisions)"""
+    return np.inf if rate == 0 else numerator / rate
 
 
 class Trap:
@@ -552,8 +560,8 @@ class Trap:
         sphere_damping_lines = ''
         if hasattr(self.bead, 'r'):
             sphere_damping_lines = (
-                f'\n    Γth ~ 15Pr²/(m〈v〉) = {self.Γth_2 / Hz:.6e} Hz'
-                f'\n    Γth ~ (8+π)P/(πρr〈v〉) = {self.Γth_3 / Hz:.6e} Hz'
+                f'\n    Γth (from m and r) = {self.Γth_2 / Hz:.6e} Hz'
+                f'\n    Γth (from ρ and r) = {self.Γth_3 / Hz:.6e} Hz'
             )
         return (
             f'Trap(id={id(self)}'
@@ -675,17 +683,40 @@ class Trap:
         """
         return isinstance(self.bead, Sphere) or not isinstance(self.bead, Particle)
 
+    def _check_gas_is_free_molecular(self):
+        """
+        LevisimWarning when the gas is too dense for the free-molecular damping (Knudsen number below
+        10, `Gas.knudsen_number`), once for each gas density and particle size
+        """
+        radius = _equivalent_radius(self.bead)
+        if radius is None:
+            return
+        checked = (self.gas.mean_free_path, radius)
+        if getattr(self, '_checked_gas_density', None) == checked:
+            return
+        self._checked_gas_density = checked
+        Kn = self.gas.knudsen_number(radius)
+        if Kn < 10:
+            warnings.warn(
+                f'the gas is too dense for levisim\'s free-molecular damping: at P = {self.gas.P / mbar:.3g} mbar the mean'
+                f' free path is only Kn = {Kn:.2g} times the radius of the particle ({radius / nm:.4g} nm), and the gas'
+                f' damping and gas noise are too large by a factor of up to about 1 + 0.6/Kn = {1 + 0.6/Kn:.3g}. Lower the'
+                ' pressure, or use the pressure that gives the damping rate you measured (Gas.from_damping)',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+
     @property
     def Γth_tensor(self):
         """
         Thermal gas damping-rate tensor of the centre-of-mass motion in the lab frame, for full
         diffuse accommodation with the surface at the gas temperature (αc = γs = 1, as `Γth`): Γth·𝟙
         for a sphere, R Γ_cm Rᵀ of the particle's current orientation otherwise
-        (`Particle.lab_translational_damping_tensor`)
+        (`Particle.lab_translational_damping_tensor`). Free-molecular regime (see `Γth`)
         [2π·Hz]
         """
         if self.gas.P == 0:
             return np.zeros((3, 3))
+        self._check_gas_is_free_molecular()
         if self._uses_sphere_gas_damping:
             return self.Γth * np.eye(3)
         return np.asarray(self.bead.lab_translational_damping_tensor(self.gas), dtype=float)
@@ -728,11 +759,16 @@ class Trap:
         Thermal gas mechanical damping rate (for a non-spherical particle: the mean of the diagonal of
         `Γth_tensor`, i.e. its trace/3; the per-axis rates are `Γth_j`)
         [2π·Hz]
+
+        The free-molecular (Epstein) drag, for a mean free path much longer than the particle; a
+        LevisimWarning is issued for a Knudsen number below 10 (`Gas.knudsen_number`), e.g. a sphere
+        of radius 1 μm in air above 7 mbar.
         """
         if self.gas.P == 0:
             return 0.0
         if self.gas.T <= 0:
             raise ValueError(f'Gas temperature T must be positive when P > 0, got T = {self.gas.T}')
+        self._check_gas_is_free_molecular()
         if not self._uses_sphere_gas_damping:
             tensor = self.Γth_tensor
             if np.all(tensor == tensor[0, 0] * np.eye(3)):
@@ -752,25 +788,20 @@ class Trap:
     @property
     def Γth_2(self):
         """
-        (Alternative formula for)
-        Thermal gas mechanical damping rate
+        `Γth` of a sphere written with its mass, (16π/3)(1 + π/8) (n_g m_g〈v〉/4) r²/m, which is
+        (4/3)(8 + π) P r²/(m〈v〉) ≈ 15 P r²/(m〈v〉) for the Maxwell-Boltzmann mean speed
         [2π·Hz]
         """
-        if self.gas.P == 0:
-            return 0.0
-        return 15 * self.gas.P * self.bead.r**2 / (self.bead.m * self.gas.vth)
+        return (16*π/3) * (1 + π/8) * gas_prefactor(self.gas) * self.bead.r**2 / self.bead.m
 
     @property
     def Γth_3(self):
         """
-        (Alternative formula for)
-        Thermal gas mechanical damping rate, (8 + π) P / (π ρ r 〈v〉)
+        `Γth` of a sphere written with its density, (4 + π/2) (n_g m_g〈v〉/4)/(ρ r), which is
+        (8 + π) P/(π ρ r〈v〉) for the Maxwell-Boltzmann mean speed
         [2π·Hz]
         """
-        if self.gas.P == 0:
-            return 0.0
-        return (8 + π) * self.gas.P / (π * self.bead.ρ * self.bead.r * self.gas.vth)
-
+        return (4 + π/2) * gas_prefactor(self.gas) / (self.bead.ρ * self.bead.r)
 
     @property
     def fth(self):
@@ -946,26 +977,26 @@ class Trap:
     @property
     def τx(self):
         """
-        Autocorrelation / thermalisation time for x-motion oscillations, 1/Γx
+        Autocorrelation / thermalisation time for x-motion oscillations, 1/Γx (inf without damping)
         [s]
         """
-        return 1 / self.Γx
+        return _over_rate(1, self.Γx)
 
     @property
     def τy(self):
         """
-        Autocorrelation / thermalisation time for y-motion oscillations, 1/Γy
+        Autocorrelation / thermalisation time for y-motion oscillations, 1/Γy (inf without damping)
         [s]
         """
-        return 1 / self.Γy
+        return _over_rate(1, self.Γy)
 
     @property
     def τz(self):
         """
-        Autocorrelation / thermalisation time for z-motion oscillations, 1/Γz
+        Autocorrelation / thermalisation time for z-motion oscillations, 1/Γz (inf without damping)
         [s]
         """
-        return 1 / self.Γz
+        return _over_rate(1, self.Γz)
 
     @property
     def τj(self):
@@ -1233,9 +1264,13 @@ class Trap:
     def Γrot_tensor(self):
         """
         Rotational gas damping-rate tensor in the lab frame, R Γ_rot Rᵀ (Martinetz et al., Phys. Rev. E
-        97, 052112 (2018), αc = γs = 1), so that dJ/dt = -Γ J for the angular momentum J
+        97, 052112 (2018), αc = γs = 1), so that dJ/dt = -Γ J for the angular momentum J.
+        Free-molecular regime (see `Γth`)
         [2π·Hz]
         """
+        if self.gas.P == 0:
+            return np.zeros((3, 3))
+        self._check_gas_is_free_molecular()
         return np.asarray(self.bead.lab_rotational_damping_tensor(self.gas), dtype=float)
 
     @property
@@ -1375,27 +1410,26 @@ class Trap:
     @property
     def Qx(self):
         """
-        Quality factor of the oscillation in the x-axis
+        Quality factor of the oscillation in the x-axis (inf without damping)
         [·]
         """
-        return self.Ωx / self.Γx
+        return _over_rate(self.Ωx, self.Γx)
 
     @property
     def Qy(self):
         """
-        Quality factor of the oscillation in the y-axis
+        Quality factor of the oscillation in the y-axis (inf without damping)
         [·]
         """
-        return self.Ωy / self.Γy
+        return _over_rate(self.Ωy, self.Γy)
 
     @property
     def Qz(self):
         """
-        Quality factor of the oscillation in the z-axis
+        Quality factor of the oscillation in the z-axis (inf without damping)
         [·]
         """
-        return self.Ωz / self.Γz
-
+        return _over_rate(self.Ωz, self.Γz)
 
     @property
     def Q(self):
@@ -1558,10 +1592,10 @@ class Trap:
     @property
     def collision_time(self):
         """
-        Average time between gas collisions into the bead
+        Average time between gas collisions into the bead (inf in vacuum)
         [s]
         """
-        return 1 / self.collision_rate
+        return _over_rate(1, self.collision_rate)
 
     # ----------------------------------------------------------------------------------------------
     # OTHER PROPERTIES OF THE TWEEZER TRAP POTENTIAL

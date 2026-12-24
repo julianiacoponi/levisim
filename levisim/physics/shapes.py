@@ -46,9 +46,11 @@ from functools import cached_property
 import numpy as np
 from scipy.special import ellipeinc, ellipkinc, elliprd
 
-from levisim.core.constants import kB, ε0, π
+from levisim.core.constants import ε0, π
 from levisim.core.units import fg, nm
 from levisim.physics.gas_damping import (
+    _coefficients,
+    _sphere_gas_factor,
     cylinder_surface_quadrature,
     diffusion_matrix,
     ellipsoid_surface_quadrature,
@@ -468,10 +470,10 @@ class Ellipsoid(_Shape):
         [2π·Hz]
         """
         if self.is_sphere:
+            _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
             geometric_factor = (1 + π/8 * accommodation * surface_temperature_ratio)
             particle_factor = 1 / (self.ρ * self.a)
-            gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-            return geometric_factor * particle_factor * gas_factor * np.eye(3)
+            return geometric_factor * particle_factor * _sphere_gas_factor(gas) * np.eye(3)
         return super().translational_damping_tensor(gas, accommodation, surface_temperature_ratio)
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
@@ -481,8 +483,8 @@ class Ellipsoid(_Shape):
         [2π·Hz]
         """
         if self.is_sphere:
-            gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-            return (5/4) * accommodation * gas_factor / (self.ρ * self.a) * np.eye(3)
+            _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
+            return (5/4) * accommodation * _sphere_gas_factor(gas) / (self.ρ * self.a) * np.eye(3)
         return super().rotational_damping_tensor(gas, accommodation, surface_temperature_ratio)
 
 
@@ -621,6 +623,7 @@ class Cylinder(_Shape):
 
     def _table_I(self, gas, accommodation, surface_temperature_ratio):
         """(Γ⊥cm, Γ∥cm, Γ⊥rot, Γ∥rot) of Table I of Martinetz et al. (2018) [2π·Hz]"""
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
         αc, γs = float(accommodation), float(surface_temperature_ratio)
         R, ℓ = self.radius, self.length
         x = R / ℓ

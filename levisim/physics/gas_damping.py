@@ -83,11 +83,24 @@ def gas_prefactor(gas):
     """
     n_g m_g 〈v〉/4, the mass flux scale of Eqs. (40)-(41) of Martinetz et al. (2018), with the mean
     speed 〈v〉 = `gas.vth` (honouring a Gas(vth=...) override, as Sphere and Trap.Γth do); for the
-    Maxwell-Boltzmann mean speed √(8 kB T/π m_g) this is n_g √(m_g kB T/2π)
+    Maxwell-Boltzmann mean speed √(8 kB T/π m_g) this is n_g √(m_g kB T/2π). Zero in vacuum (P = 0)
     [kg/(m²·s)]
     """
+    if gas.P == 0:
+        return 0.0
     n_g = gas.P / (kB * gas.T)
     return n_g * gas.m * gas.vth / 4
+
+
+def _sphere_gas_factor(gas):
+    """
+    n_g m_g 〈v〉 = m_g 〈v〉 P/(kB T), four times `gas_prefactor`, as the closed forms of the sphere
+    write it. Zero in vacuum (P = 0)
+    [kg/(m²·s)]
+    """
+    if gas.P == 0:
+        return 0.0
+    return (gas.m * gas.vth * gas.P) / (kB * gas.T)
 
 
 def surface_integrals(points, normals, weights):
@@ -115,10 +128,14 @@ def surface_integrals(points, normals, weights):
 
 
 def _coefficients(accommodation, surface_temperature_ratio):
+    """
+    (αc, c₁, c₂, c₃) of Eqs. (40)-(41) of Martinetz et al. (2018); a ValueError for an accommodation
+    coefficient outside [0, 1] or a negative γs
+    """
     αc, γs = float(accommodation), float(surface_temperature_ratio)
     if not 0 <= αc <= 1:
         raise ValueError(f'the accommodation coefficient αc must be in [0, 1], not {accommodation}')
-    if γs < 0:
+    if not 0 <= γs < np.inf:
         raise ValueError(f'the surface temperature ratio γs = √(Ts/T) must be ≥ 0, not {surface_temperature_ratio}')
     c1 = 4 - 3*αc + π*αc*γs/2
     c2 = 4 - (7 - γs**2)*αc/2 + π*αc*γs/2

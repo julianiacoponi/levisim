@@ -60,6 +60,10 @@ $$
 $$
 
 where $S_\mathrm{th}$ is the two-sided thermal force PSD [N²/Hz] (one-sided $G_\mathrm{th} = 2 S_\mathrm{th}$).
+The mean free path must be much longer than the particle, $\mathrm{Kn} = \lambda_\mathrm{mfp}/r \gg 1$
+(`Gas.knudsen_number`). In a denser gas $\Gamma_\mathrm{th}$ is too large, by a factor of up to about
+$1 + 0.6/\mathrm{Kn}$ (10 for $r = 1$ μm in air at atmospheric pressure), and `Trap` issues a
+`LevisimWarning` for $\mathrm{Kn} < 10$.
 Ideal velocity feedback adds damping without force noise, $\Gamma_j = \Gamma_\mathrm{th} + \Gamma_{\mathrm{fb},j}$,
 giving effective temperatures
 

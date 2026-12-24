@@ -2,6 +2,8 @@
 Tests of the opt-in free-space physics: photon recoil (scattering force) and the shifted z
 equilibrium, gravity, and the Malitson SiO2 permittivity. Every feature defaults to off.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -147,6 +149,58 @@ def test_gas_ke_and_edge_cases():
     assert gas.KE == pytest.approx(1.5 * kB * 300.0, rel=1e-14, abs=0)
     assert Gas(P=0.0).mean_free_path == np.inf
     assert Gas(vth=0.0).vth == 0.0
+
+
+def test_three_ways_to_write_the_damping_of_a_sphere_agree():
+    from levisim.core.constants import kB, m_air
+    from levisim.core.units import mbar
+    from levisim.multiphysics.utils.shelf import DEFAULT_gas_kwargs
+    from levisim.physics.gas import Gas
+
+    for gas in (Gas(), Gas(P=2e-3*mbar, T=77.0, m=6.6465e-27), Gas(**DEFAULT_gas_kwargs)):
+        trap = Trap(gas=gas)
+        assert trap.Γth_2 == pytest.approx(trap.Γth, rel=1e-13, abs=0)
+        assert trap.Γth_3 == pytest.approx(trap.Γth, rel=1e-13, abs=0)
+    # Epstein's drag on a sphere with diffuse reflection, (1 + π/8)(4π/3) r² n m_g〈v〉 V
+    P, T, r = 4e-3*mbar, 300.0, trap.bead.r
+    drag = (1 + π/8) * (4*π/3) * r**2 * P / (kB*T) * m_air * np.sqrt(8*kB*T / (π*m_air))
+    assert Trap().Γth_2 == pytest.approx(drag / trap.bead.m, rel=1e-12, abs=0)
+
+
+def test_a_gas_too_dense_for_the_free_molecular_damping_is_reported_once():
+    from levisim.core.units import mbar
+    from levisim.core.warnings import LevisimWarning
+    from levisim.physics.gas import Gas
+    from levisim.physics.shapes import Spheroid
+
+    atmosphere = 101325.0
+    with pytest.warns(LevisimWarning, match='free-molecular') as caught:
+        trap = Trap(bead=Bead(r=1*μm), gas=Gas(P=atmosphere))
+    assert [w.filename for w in caught] == [__file__]
+    # what it warns about: the damping is 9 times the Stokes drag of air (viscosity 1.85e-5 Pa s at 300 K), which no
+    # gas exceeds, and that ratio is the 0.6/Kn of the message
+    stokes = 6*π * 1.85e-5 * trap.bead.r / trap.bead.m
+    assert trap.Γth / stokes == pytest.approx(9.2, rel=0.01)
+    assert trap.Γth / stokes == pytest.approx(0.6 / trap.gas.knudsen_number(trap.bead.r), rel=0.06)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        # the same gas is not reported again, whatever is asked of the trap
+        _ = trap.Γth, trap.Γth_j, trap.Γrot_j, trap.T_eff
+        # and ordinary set-ups are not reported at all: loading pressures, a large sphere in vacuum, no gas
+        for r, P in ((60.1*nm, 4e-3*mbar), (75*nm, 50*mbar), (1*μm, 5*mbar), (10*μm, 1e-3*mbar), (1*μm, 0.0)):
+            Trap(bead=Bead(r=r), gas=Gas(P=P))
+
+    # a later edit is, at the line of the user even when a simulation is what reads the damping
+    trap.gas.P = 100*mbar
+    with pytest.warns(LevisimWarning, match=r'P = 100 mbar .*Kn = 0\.67') as caught:
+        FreeSpaceSimulation(trap=trap, num_samples=2, Δt=1e-9)
+    assert __file__ in [w.filename for w in caught if 'free-molecular' in str(w.message)]
+    # non-spherical particles count with the radius of the sphere of equal volume
+    with pytest.warns(LevisimWarning, match=r'radius of the particle \(721\.1 nm\)'):
+        Trap(particle=Spheroid(1.5*μm, 0.5*μm), gas=Gas(P=100*mbar))
+    with pytest.warns(LevisimWarning, match='Kn = '):
+        Gas.from_damping(1e4*kHz, Spheroid(150*nm, 50*nm))
 
 
 def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
