@@ -15,6 +15,7 @@ import warnings
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 from scipy.signal import welch
 
 from levisim.core.constants import g, kB, ħ
@@ -430,11 +431,34 @@ def test_find_equilibrium_under_radiation_pressure_is_the_closed_form_and_raises
 
 @pytest.mark.parametrize('degrees_θ', [170, 120, 60])
 def test_find_equilibrium_in_a_displaced_dark_focus(degrees_θ):
-    """The dark focus of equal LG00 and LG01 weights and phase θ lies at z = zR tan((θ - π)/2)"""
-    dark = DarkFocusTweezer(Power=18*mW, λ=780*nm, NA=0.46, n_medium=1.53, θ=degrees_θ*degrees)
+    """
+    The dark focus of equal LG00 and LG01 weights and phase θ lies at z = zR tan((θ - π)/2), and so does the
+    equilibrium of a point dipole; that of a sphere is where the intensity averaged over its volume is lowest
+    """
+    optics = {'Power': 18*mW, 'λ': 780*nm, 'NA': 0.46, 'n_medium': 1.53, 'θ': degrees_θ*degrees}
     bead = Sphere(r=100*nm, λ=780*nm)
-    r = Trap(fields=[dark], particle=bead, linearisation_point='equilibrium').linearisation_point
-    assert r == pytest.approx([0, 0, dark.zR * np.tan((degrees_θ*degrees - np.pi) / 2)], rel=1e-9, abs=1e-18)
+
+    def equilibrium(dark):
+        return Trap(fields=[dark], particle=bead, linearisation_point='equilibrium').linearisation_point
+
+    point = DarkFocusTweezer(**optics, mie_overlap=False)
+    focus = point.zR * np.tan((degrees_θ*degrees - np.pi) / 2)
+    assert equilibrium(point) == pytest.approx([0, 0, focus], rel=1e-9, abs=1e-18)
+
+    # the volume average written as an integral over slices of the sphere, each a disc of radius R√(1 - u²)
+    u, weight_u = np.polynomial.legendre.leggauss(40)
+    v, weight_v = (u + 1) / 2, weight_u / 2
+
+    def mean_intensity(z):
+        ρ = bead.r * np.sqrt((1 - u[:, None]**2) * v)
+        return 0.75 * weight_u @ ((1 - u**2) * (point.intensity(ρ, z + bead.r * u[:, None]) @ weight_v))
+
+    def slope(z, h=2*nm):
+        return 8 * (mean_intensity(z + h) - mean_intensity(z - h)) - mean_intensity(z + 2*h) + mean_intensity(z - 2*h)
+
+    expected = brentq(slope, focus - 30*nm, focus + 30*nm, xtol=1e-16)
+    assert abs(expected - focus) > 0.5*nm
+    assert equilibrium(DarkFocusTweezer(**optics)) == pytest.approx([0, 0, expected], rel=1e-6, abs=1e-18)
 
 
 class PeriodicOrQuartic(ForceElement):
