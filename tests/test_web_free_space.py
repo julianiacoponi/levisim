@@ -482,6 +482,95 @@ console.log(JSON.stringify(out));
     assert out['chunked_equal']
 
 
+@pytest.mark.parametrize('settings', [
+    dict(psi_deg=30.0, detection_floor=1e-23),
+    dict(psi_deg=-60.0, radius_nm=80.0, photon_recoil=True, pressure_mbar=1e-7, beta=3.0),
+], ids=['gas', 'recoil'])
+def test_recorded_spectra_follow_the_theory_curves(settings):
+    """
+    The estimates of the recorded trace lie on the drawn curves: height and width of the lines, sign and size of Cxy and
+    Qxy, recoil heating, and in the wing (60-110 kHz) the detection floor, which is 3 to 19 times the motion there
+    """
+    theory = compute_tweezer_spectra({**settings, 'f_min_kHz': 20.0, 'f_max_kHz': 300.0, 'num_points': 2000})
+    trace = node_json(f"""
+    import * as P from {json.dumps(TWEEZER_JS.as_uri())};
+    const runs = 12, mean = {{}};
+    const add = (key, values, sign = 1) => {{ mean[key] = values.map((v, i) => (mean[key] ? mean[key][i] : 0) + sign * v / runs); }};
+    for (let k = 0; k < runs; k++) {{
+      const r = P.simulateFreeSpaceTraceJS({json.dumps(settings)}, {{ duration_s: 0.04, fs_Hz: 1e6, seed: 100 + 17 * k }});
+      const estimate = (a, b) => P.estimateSpectralDensityJS(a, b, r.dt, {{ num_segments: 16, window: 'hann' }});
+      const [xx, yy, xy] = [estimate(r.x, r.x), estimate(r.y, r.y), estimate(r.x, r.y)];
+      mean.f_kHz = xx.freq_kHz;
+      add('Sxx', xx.values_re); add('Syy', yy.values_re); add('Cxy', xy.values_re); add('Qxy', xy.values_im, -1);   // Sxy = Cxy - i Qxy
+    }}
+    console.log(JSON.stringify(mean));
+    """)
+    f = np.array(trace['f_kHz'])
+    lines, wing = (f > 120) & (f < 220), (f > 60) & (f < 110)
+    for key in ('Sxx', 'Syy', 'Cxy', 'Qxy'):
+        curve, dots = np.interp(f, theory['f_kHz'], theory[key]), np.array(trace[key])
+        assert np.dot(dots[lines], curve[lines]) / np.sum(curve[lines] ** 2) == pytest.approx(1.0, abs=0.2), key
+        if key in ('Sxx', 'Syy'):
+            assert np.mean(dots[wing]) / np.mean(curve[wing]) == pytest.approx(1.0, abs=0.05), key
+
+
+@pytest.mark.parametrize('overlap, window, correlations', [
+    (0.0, 'hann', []),
+    (0.5, 'rectangular', [1 / 2]),
+    (0.5, 'hann', [1 / 6]),
+    (0.75, 'hann', [0.65916, 1 / 6, 0.0075]),
+])
+def test_periodogram_counts_overlapping_data_once(overlap, window, correlations):
+    """
+    100 ms of white noise in 16 segments, overlapping or not, cover 100 ms, and give the bins the scatter of K_eff
+    independent segments: K / [1 + 2 Σ_j (1 - j/K) c_j²], with the correlations c_j of a window and its shifted copies
+    """
+    noise = np.random.default_rng(3).standard_normal(100_000)
+    script = f"""
+    import {{ estimateSpectralDensityJS }} from {json.dumps(TWEEZER_JS.as_uri())};
+    const x = Float64Array.from(JSON.parse(await new Promise(r => {{ let s = ''; process.stdin.on('data', c => s += c); process.stdin.on('end', () => r(s)); }})));
+    console.log(JSON.stringify(estimateSpectralDensityJS(x, x, 1e-6, {{ num_segments: 16, overlap: {overlap}, window: '{window}' }})));
+    """
+    est = json.loads(run_node('--input-type=module', '-e', script, input=json.dumps(noise.tolist())).stdout)
+    K = est['num_segments_to_average']
+    assert est['averaging_time_ms'] == pytest.approx(100.0, rel=1e-3)
+    assert est['measurement_bandwidth_Hz'] == pytest.approx(10.0, rel=1e-3)
+    K_eff = K / (1 + 2 * sum((1 - j / K) * c_j**2 for j, c_j in enumerate(correlations, start=1)))
+    assert est['effective_averages'] == pytest.approx(K_eff, rel=1e-3)
+    bins = np.array(est['values_re'][5:-5]) / 2e-6   # the one-sided density of unit white noise is 2Δt
+    assert np.mean(bins) == pytest.approx(1.0, abs=0.02)
+    assert 1 / np.var(bins) == pytest.approx(K_eff, rel=0.12)
+
+
+def test_dots_of_a_long_estimate_keep_the_lines():
+    """
+    0.5 s in one segment has 105 000 bins of 2 Hz in the window. About 300 dots stand for them: they reach the highest bins
+    of a line of 54 Hz and keep the level of the wings, where each dot is an average (not a maximum) of its bins
+    """
+    f = np.arange(0.0, 250.0, 0.002)
+    line = lambda f0: 0.027**2 / ((f - f0) ** 2 + 0.027**2) + 1e-5   # noqa: E731
+    noise = np.random.default_rng(4).exponential(size=(2, len(f)))
+    estimate = dict(f_kHz=f.tolist(), Sxx=(line(156.3401) * noise[0]).tolist(), Syy=(line(135.8) * noise[1]).tolist(), Cxy=np.sign(f - 150).tolist())
+    script = f"""
+    import {{ thinnedEstimate }} from {json.dumps(TWEEZER_JS.as_uri())};
+    const estimate = JSON.parse(await new Promise(r => {{ let s = ''; process.stdin.on('data', c => s += c); process.stdin.on('end', () => r(s)); }}));
+    console.log(JSON.stringify(thinnedEstimate(estimate, [156.3401, 135.8], 10, 220)));
+    """
+    dots = json.loads(run_node('--input-type=module', '-e', script, input=json.dumps(estimate)).stdout)
+    x = np.array(dots['f_kHz'])
+    assert 200 < len(x) < 360 and x[0] >= 10.0 and x[-1] <= 220.0 and np.all(np.diff(x) > 0)
+    for key, f0 in (('Sxx', 156.3401), ('Syy', 135.8)):
+        y, bins = np.array(dots[key]), np.array(estimate[key])
+        assert y.max() > 0.8 * bins[np.abs(f - f0) < 0.01].max()
+        wing = np.abs(x - f0) > 15.0
+        assert np.mean(y[wing] / np.interp(x[wing], f, line(f0))) == pytest.approx(1.0, abs=0.05)
+        # and the dots follow the flanks of the line from half a line width to twenty
+        flank = (np.abs(x - f0) > 0.027) & (np.abs(x - f0) < 1.0)
+        assert flank.sum() > 25
+        assert np.mean(y[flank] / np.interp(x[flank], f, line(f0))) == pytest.approx(1.0, abs=0.2)
+    np.testing.assert_allclose(np.array(dots['Cxy'])[np.abs(x - 150) > 2], np.sign(x[np.abs(x - 150) > 2] - 150))
+
+
 def test_live_trace_is_finite_with_the_thermal_rms():
     """The lab's live trace is the recorder's exact stepper: finite, with rms √(k_B T_eff / m Ω²),
     also above f_x = 159 kHz (560 mW), where the old symplectic-Euler live stepper went to NaN."""

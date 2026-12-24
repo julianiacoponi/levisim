@@ -209,9 +209,10 @@
           </label>
           <div class="readout-grid" style="margin-top:6px">
             <div class="readout-card"><div class="readout-k">&Delta;f (resolution)</div><div id="ro-sde-df" class="readout-v">—</div></div>
-            <div class="readout-card"><div class="readout-k">T<sub>seg</sub> / T<sub>avg</sub></div><div id="ro-sde-tavg" class="readout-v">—</div></div>
-            <div class="readout-card"><div class="readout-k">&sigma;<sub>x</sub> (via Area)</div><div id="ro-sde-sigx" class="readout-v">—</div></div>
+            <div class="readout-card" title="The length of a segment, and the time that the averaged segments cover"><div class="readout-k">T<sub>seg</sub> / T<sub>avg</sub></div><div id="ro-sde-tavg" class="readout-v">—</div></div>
+            <div class="readout-card" title="The rms motion: the area under S_xx without that of the detection floor"><div class="readout-k">&sigma;<sub>x</sub> (via Area)</div><div id="ro-sde-sigx" class="readout-v">—</div></div>
             <div class="readout-card"><div class="readout-k">BW (1/T<sub>avg</sub>)</div><div id="ro-sde-bw" class="readout-v">—</div></div>
+            <div class="readout-card" title="The number of independent segments that would scatter as little (overlapping segments share data), and the scatter of one bin, 1/√K_eff"><div class="readout-k">K<sub>eff</sub> · scatter of a bin</div><div id="ro-sde-keff" class="readout-v">—</div></div>
           </div>
         </div>
       </div>

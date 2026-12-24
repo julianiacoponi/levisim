@@ -341,3 +341,100 @@ def test_tweezer_page_draws_the_run_of_the_python_server():
     assert out['moved']['hidden'] and out['moved']['labels'] == out['before']['labels'] == ['simulated Sxx', 'simulated Syy']
     assert 'run it again' in out['changed']['status'] and out['changed']['labels'] == out['before']['labels']
     assert out['refused']['status'] == 'Python simulation: nothing to simulate'
+
+
+# records a trace on the page to its end, or until `stop(fraction recorded)` is true
+RECORD = """
+Date.now = () => 123456;   // the page takes the seed of a recording from the clock
+const record = async (stop = () => false) => {
+  await page.click('btn-record-trace');
+  do page.frames(1); while (/^Recording \\d/.test(page.text('rec-status')) && !stop(page.byId('trace-progress').value));
+};
+const estimated = () => ({
+  dots: Object.fromEntries(Object.entries({ ...curves('psd'), ...curves('cross') }).filter(([key]) => key.startsWith('sim '))),
+  labels: lab.workspace.rawPanels.psd.series.filter(s => s.dots).map(s => s.label),
+  status: page.text('rec-status'), mode: page.text('trace-mode'), readouts: readouts(),
+});
+"""
+
+
+def test_tweezer_page_estimates_the_recording_that_its_curves_predict():
+    """
+    A recording's dots lie on the curves, also where the detection floor is larger than the motion, and σx is the rms motion
+    without that floor. Overlapping segments cover the recording once and are worth fewer independent ones.
+    """
+    out = web_page_harness.run('free_space_tweezer', RECORD + """
+    page.set('sl-floor', -23.2); page.set('sl-psi', 30);
+    await record();
+    page.set('sl-sde-ov', 50); page.set('sl-sde-navg', 31); page.set('sel-sde-win', 'hann');
+    Object.assign(out, estimated());
+    """)
+    settings = {**GOSLING, 'detection_floor': 10**-23.2, 'psi_deg': 30.0}
+    theory = compute_tweezer_spectra(settings)
+    tel, shown = theory['telemetry'], out['readouts']
+    assert out['labels'] == ['estimate (hann, K=31) Sxx', 'estimate (hann, K=31) Syy']
+    assert out['status'].startswith('Recorded 0.100 s') and 'choose' not in out['status']
+    σx_nm = 1e9 * np.sqrt(1.380649e-23 * tel['T_eff_x_K'] / (tel['mass_fg'] * 1e-18)) / (2e3 * np.pi * tel['fx_kHz'])
+    assert float(shown['ro-sde-sigx'].split()[0]) == pytest.approx(σx_nm, rel=0.06)   # with the floor it is 1.6 times that
+    assert (shown['ro-sde-tavg'], shown['ro-sde-bw'], shown['ro-sde-keff']) == ('6.2 / 100.0 ms', '10.00 Hz', '29.4 · 18 %')
+    for key in ('Sxx', 'Syy', 'Cxy'):
+        f, dots = np.array(out['dots'][f'sim {key}']['x']), np.array(out['dots'][f'sim {key}']['y'])
+        curve = np.interp(f, theory['f_kHz'], theory[key])
+        assert np.dot(dots, curve) / np.dot(curve, curve) == pytest.approx(1.0, abs=0.25), key
+        if key != 'Cxy':
+            wing = (f > 60) & (f < 110)
+            assert np.mean(dots[wing] / curve[wing]) == pytest.approx(1.0, abs=0.1), key
+
+
+def test_tweezer_page_shows_the_top_of_a_narrow_line():
+    """With 0.05 kHz of feedback the lines are 54 Hz wide: the dots of 0.1 s in one segment (10 Hz per bin) reach their peaks"""
+    out = web_page_harness.run('free_space_tweezer', RECORD + """
+    page.set('sl-gfbx', 0.05); page.set('sl-gfby', 0.05); page.set('sl-sde-segs', 1);
+    await record();
+    Object.assign(out, estimated());
+    """)
+    theory = compute_tweezer_spectra({**GOSLING, 'gamma_fbx_kHz': 0.05, 'gamma_fby_kHz': 0.05})
+    for key in ('Sxx', 'Syy'):
+        dots = out['dots'][f'sim {key}']
+        assert len(dots['x']) < 360   # the monitor would leave some out
+        assert 1.0 < max(dots['y']) / max(theory[key]) < 6.0, key   # the highest of a few bins with a scatter of 100 %
+
+
+def test_tweezer_page_drops_a_recording_when_the_settings_change():
+    """Dots, read-outs and frozen trace of a recording go when a slider moves, after the recording or while it runs"""
+    out = web_page_harness.run('free_space_tweezer', RECORD + """
+    await record();
+    out.recorded = estimated();
+    page.set('sl-power', 800); page.set('sl-sde-segs', 8);
+    out.moved_after = estimated();
+    await record(fraction => fraction > 0.3);
+    page.set('sl-power', 600);
+    page.frames(200);
+    out.moved_during = { ...estimated(), record: page.byId('btn-record-trace').disabled, stop: page.byId('btn-stop-trace').disabled };
+    await record();
+    out.again = estimated();
+    """)
+    assert out['recorded']['labels'][0].startswith('estimate') and out['recorded']['mode'].startswith('■ Recorded')
+    for moment in ('moved_after', 'moved_during'):
+        seen = out[moment]
+        assert seen['labels'] == ['simulated Sxx', 'simulated Syy'], moment
+        assert seen['status'] == 'Recording dropped: the settings changed' and seen['mode'] == '● Live', moment
+        assert {seen['readouts'][name] for name in ('ro-sde-df', 'ro-sde-tavg', 'ro-sde-sigx', 'ro-sde-bw', 'ro-sde-keff')} == {'—'}, moment
+    assert (out['moved_during']['record'], out['moved_during']['stop']) == (False, True)
+    dots = out['again']['dots']['sim Sxx']
+    assert dots['x'][int(np.argmax(dots['y']))] == pytest.approx(compute_tweezer_spectra({**GOSLING, 'power_mW': 600.0})['telemetry']['fx_kHz'], rel=0.02)
+
+
+def test_tweezer_page_warns_of_lines_above_half_the_sample_rate():
+    """Lines at 803 and 736 kHz, sampled at 1 MHz, appear at 197 and 264 kHz: the page says so, and not at 2 MHz"""
+    out = web_page_harness.run('free_space_tweezer', RECORD + """
+    page.set('sl-power', 1500); page.set('sl-wx', 0.55); page.set('sl-wy', 0.6);
+    await record();
+    out.folded = page.text('rec-status');
+    page.set('sel-rec-fs', '2000000');
+    await record();
+    out.resolved = page.text('rec-status');
+    """)
+    assert 'f_x = 803 kHz is above f_s/2 = 500 kHz and appears at 197 kHz: choose a higher f_s' in out['folded']
+    assert 'f_y = 736 kHz is above f_s/2 = 500 kHz and appears at 264 kHz' in out['folded']
+    assert out['resolved'].startswith('Recorded 0.100 s · 200k pts') and 'choose' not in out['resolved']

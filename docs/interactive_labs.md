@@ -78,6 +78,14 @@ stationary state, includes the recoil heating if it is switched on, and lasts 12
 the damping is weak. The area of a line still scatters by about $\sqrt{2/\Gamma T}$ from run to run,
 which the page states after each run.
 
+A recorded trace needs no server. Its samples are the motion plus the white noise of the detector, so
+that the estimated spectra level off at the detection floor; the $\sigma_x$ below them is that of the
+motion alone. Close to a line every frequency bin is a dot, and farther away a dot is the average of the
+bins around it. Overlapping segments share data: $T_\mathrm{avg}$ is the time that they cover, and a bin
+scatters as with $K_\mathrm{eff}$ independent segments. A recording belongs to its settings and is
+dropped when one of them changes. The page warns if a line lies above half the sample rate, where it
+would appear at a wrong frequency.
+
 ### Two-tone entanglement cavity
 Simultaneous red- and blue-detuned cavity drives (`two_tone`, `gaussian_states`) coupling two
 transverse modes into a two-mode squeezed steady state. Computes the RWA Lyapunov covariance matrix,

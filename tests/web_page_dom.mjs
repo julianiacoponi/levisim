@@ -24,19 +24,24 @@ function compound(text) {
   });
 }
 
-function matches(el, selector) {
-  return selector.split(',').some(one => {
-    const steps = one.trim().split(/\s+/).map(compound);
-    if (!steps.pop()(el)) return false;
-    let above = el.parentElement;
-    while (steps.length) {
-      while (above && !steps[steps.length - 1](above)) above = above.parentElement;
-      if (!above) return false;
-      steps.pop();
-      above = above.parentElement;
-    }
-    return true;
-  });
+const selectors = new Map();   // each selector is parsed once
+
+/** A selector (a list of descendant selectors) as a test of an element */
+function selectorTest(selector) {
+  if (!selectors.has(selector)) {
+    const list = selector.split(',').map(one => one.trim().split(/\s+/).map(compound));
+    selectors.set(selector, (el) => list.some(steps => {
+      if (!steps[steps.length - 1](el)) return false;
+      let above = el.parentElement;
+      for (let i = steps.length - 2; i >= 0; i--) {
+        while (above && !steps[i](above)) above = above.parentElement;
+        if (!above) return false;
+        above = above.parentElement;
+      }
+      return true;
+    }));
+  }
+  return selectors.get(selector);
 }
 
 class PageText {
@@ -141,9 +146,20 @@ class PageElement {
   set innerHTML(html) { this.textContent = ''; parseInto(this, String(html)); }
 
   // ---- selectors
-  matches(selector) { return matches(this, selector); }
-  closest(selector) { for (let at = this; at; at = at.parentElement) if (matches(at, selector)) return at; return null; }
-  querySelectorAll(selector) { return this.children.flatMap(child => [...(matches(child, selector) ? [child] : []), ...child.querySelectorAll(selector)]); }
+  matches(selector) { return selectorTest(selector)(this); }
+  closest(selector) { for (let at = this; at; at = at.parentElement) if (at.matches(selector)) return at; return null; }
+  querySelectorAll(selector) {
+    const test = selectorTest(selector), found = [];
+    const walk = (el) => {
+      for (const child of el.childNodes) {
+        if (!(child instanceof PageElement)) continue;
+        if (test(child)) found.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return found;
+  }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
 
   // ---- events

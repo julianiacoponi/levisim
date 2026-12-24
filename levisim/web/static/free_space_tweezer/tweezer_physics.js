@@ -602,17 +602,38 @@ function cholesky(Q) {
   return L;
 }
 
+/** Standard normal numbers from a seed: Mulberry32 and Box-Muller (both outputs used). */
+function normalNumbers(seed) {
+  let s = (seed >>> 0) || 1;
+  const rand = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  let spare = null;
+  return () => {
+    if (spare !== null) { const v = spare; spare = null; return v; }
+    const r = Math.sqrt(-2.0 * Math.log(Math.max(1e-12, rand())));
+    const a = 2.0 * PI * rand();
+    spare = r * Math.sin(a);
+    return r * Math.cos(a);
+  };
+}
+
 /**
  * A stochastic free-space Langevin time trace of (x, y), recorded in chunks so that the lab can
  * show it while it is being recorded. The motion of each axis is a damped oscillator driven by the
  * thermal force noise and by the directional (ψ, β) force noise, which is common to x and y. It is
  * stepped with the exact discretisation of that linear system at the sample interval (Van Loan's
  * method: one matrix exponential, once), so the trace has the trap's frequencies, damping and
- * variances at any sample rate, at one step per sample.
+ * variances at any sample rate, at one step per sample. The stored samples are what the detector gives:
+ * the motion plus white noise of the one-sided density detection_floor, the floor of the spectra.
  *
  * Returns { x, y (Float64Array, metres), dt, fs_Hz, num_samples, trap, count, done, step(n), state() }:
  * step(n) adds up to n more samples and returns how many it added; state() is the current
- * (x, vx, y, vy) in m and m/s. initial_state, in the same form, replaces the stationary start.
+ * (x, vx, y, vy) in m and m/s, without detection noise. initial_state, in the same form, replaces the
+ * stationary start.
  */
 export function createFreeSpaceTraceRecorder(rawParams = {}, {
   duration_s = 0.15,
@@ -685,24 +706,13 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
   for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) { const v = 0.5 * (Qd[i][j] + Qd[j][i]); Qd[i][j] = v; Qd[j][i] = v; }
   const L = cholesky(Qd);
 
-  // Mulberry32 PRNG + Box-Muller (both outputs used)
-  let s = (seed >>> 0) || 1;
-  const rand = () => {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  let spare = null;
-  const randn = () => {
-    if (spare !== null) { const v = spare; spare = null; return v; }
-    const r = Math.sqrt(-2.0 * Math.log(Math.max(1e-12, rand())));
-    const a = 2.0 * PI * rand();
-    spare = r * Math.sin(a);
-    return r * Math.cos(a);
-  };
+  const randn = normalNumbers(seed);
+  // the detection noise has its own numbers, so that the floor does not change the motion
+  const detectorNoise = normalNumbers(seed + 1);
+  const detector_rms = Math.sqrt((p.detection_floor * fs_Hz) / 2);
 
-  // start in the stationary state: thermal equilibrium at the trap's effective temperatures
+  // start in the stationary state of each axis, at the trap's effective temperatures (without the x-y
+  // correlation of the directed force, which builds up within a damping time)
   const sx = Math.sqrt((KB * tr.TeffX) / (tr.m * wx * wx));
   const sy = Math.sqrt((KB * tr.TeffY) / (tr.m * wy * wy));
   let st = [sx * randn(), sx * randn(), sy * randn(), sy * randn()];
@@ -721,8 +731,8 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
     step(n = numSamples) {
       const end = Math.min(numSamples, rec.count + Math.max(0, Math.floor(n)));
       for (let i = rec.count; i < end; i++) {
-        rec.x[i] = st[0];
-        rec.y[i] = st[2];
+        rec.x[i] = st[0] + detector_rms * detectorNoise();
+        rec.y[i] = st[2] + detector_rms * detectorNoise();
         const w0 = randn(), w1 = randn(), w2 = randn(), w3 = randn();
         const next = [0, 0, 0, 0];
         for (let r = 0; r < 4; r++) {
@@ -798,6 +808,12 @@ export function simulateFreeSpaceTraceJS(rawParams = {}, options = {}) {
  * Exact JS port of levisim.analysis.SpectralDensityEstimate (Bartlett / Welch periodogram).
  * Supports num_segments, overlap [0..0.75], window, subtract_segment_mean,
  * num_segments_to_average, and one_sided, matching Python to machine precision.
+ *
+ * averaging_time_ms is the time that the averaged segments cover, in which samples shared by overlapping
+ * segments count once. effective_averages is the number of independent segments with the same scatter,
+ * so that a bin has the relative standard deviation 1/√effective_averages:
+ * n / [1 + 2 Σ_j (1 - j/n) c_j²], with c_j = Σ_k w_k w_{k+jD} / Σ_k w_k² for a window w and segments that
+ * start D samples apart (Welch, IEEE Trans. Audio Electroacoust. 15, 70 (1967)).
  */
 export function estimateSpectralDensityJS(traceA, traceB, dt, {
   num_segments = 16,
@@ -857,8 +873,14 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
   }
 
   const segTime = segLen * dt;
-  const averagingTime = nAvg * segTime;
-  const norm = (dt * dt) / averagingTime;
+  const norm = (dt * dt) / (nAvg * segTime);   // every segment counts in full, also where they overlap
+  const averagingTime = (segLen + (nAvg - 1) * step) * dt;
+  let correlation = 1;
+  for (let j = 1; j < nAvg && j * step < segLen; j++) {
+    let c = 0;
+    for (let k = 0; k + j * step < segLen; k++) c += (w[k] * w[k + j * step]) / segLen;
+    correlation += 2 * (1 - j / nAvg) * c * c;
+  }
   const df = 1.0 / segTime;
   // Number of non-negative frequency bins matching SpectralDensityEstimate: segLen // 2 + 1
   // Even segLen=2m -> [0, ..., m] (len m+1, Nyquist undoubled); odd segLen=2m+1 -> [0, ..., m] (len m+1)
@@ -909,6 +931,7 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
     segment_time_ms: segTime * 1e3,
     df_Hz: df,
     averaging_time_ms: averagingTime * 1e3,
+    effective_averages: nAvg / correlation,
     measurement_bandwidth_Hz: 1.0 / averagingTime,
     overlap: ov,
     window,

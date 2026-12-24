@@ -6,6 +6,7 @@
 import {
   DEFAULT_TWEEZER_PARAMS,
   KB,
+  KHZ,
   computeTweezerSpectraJS,
   createFreeSpaceLiveTrace,
   createFreeSpaceTraceRecorder,
@@ -87,7 +88,7 @@ const sdeState = {
 // A recording in progress: the trace is integrated in chunks, one per animation frame, and the
 // time-trace plot fills from left to right with it, over the whole duration, until it is complete or
 // stopped; then the plot stays frozen on the recorded trace until the live trace is resumed.
-const recording = { rec: null, frame: 0, chunk: 0 };
+const recording = { rec: null, frame: 0, chunk: 0, drop: () => {} };
 // what the time-trace plot shows: 'live' (the running trace), 'paused' (the live trace, frozen),
 // 'recording' (filling with the recording) or 'recorded' (the finished recording, frozen)
 const traceView = { mode: 'live' };
@@ -201,37 +202,36 @@ function recomputeRecordedEstimate() {
   const navgVal = document.getElementById('val-sde-navg');
   if (navgVal) navgVal.textContent = `${sxx.num_segments_to_average} / ${sxx.num_segments}`;
 
-  // Slice to display window [f_min, f_max] and downsample slightly for crisp plotting
-  const fMin = state.params.f_min_kHz;
-  const fMax = state.params.f_max_kHz;
-  const fOut = [], sxxOut = [], syyOut = [], cxyOut = [];
-  const inBand = [];
-  for (let i = 0; i < sxx.freq_kHz.length; i++) {
-    const fk = sxx.freq_kHz[i];
-    if (fk >= fMin && fk <= fMax) inBand.push(i);
-  }
-  const stride = Math.max(1, Math.floor(inBand.length / 260));
-  for (let j = 0; j < inBand.length; j += stride) {
-    const i = inBand[j];
-    fOut.push(sxx.freq_kHz[i]);
-    sxxOut.push(Math.max(1e-36, sxx.values_re[i]));
-    syyOut.push(Math.max(1e-36, syy.values_re[i]));
-    cxyOut.push(sxy.values_re[i]);
-  }
-  sdeState.estimateOverlay = {
-    f_kHz: fOut,
-    Sxx: sxxOut,
-    Syy: syyOut,
-    Cxy: cxyOut,
-    meta: sxx,
-  };
+  // the estimate inside the plotted window, as dots
+  const bins = { f_kHz: sxx.freq_kHz, Sxx: sxx.values_re, Syy: syy.values_re, Cxy: sxy.values_re };
+  const lines = [rec.trap.Ox / KHZ, rec.trap.Oy / KHZ];
+  sdeState.estimateOverlay = { ...thinnedEstimate(bins, lines, state.params.f_min_kHz, state.params.f_max_kHz), meta: sxx };
 
   // Update Periodogram estimator readouts
-  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  setTxt('ro-sde-df', `${sxx.df_Hz.toFixed(1)} Hz`);
-  setTxt('ro-sde-tavg', `${sxx.segment_time_ms.toFixed(1)} / ${sxx.averaging_time_ms.toFixed(1)} ms`);
-  setTxt('ro-sde-sigx', `${sxx.sigma_nm.toFixed(2)} nm`);
-  setTxt('ro-sde-bw', `${sxx.measurement_bandwidth_Hz.toFixed(2)} Hz`);
+  const variance = sxx.area_m2 - (rec.trap.params.detection_floor * rec.fs_Hz) / 2;   // of the motion alone
+  showEstimateReadouts({
+    'ro-sde-df': `${sxx.df_Hz.toFixed(1)} Hz`,
+    'ro-sde-tavg': `${sxx.segment_time_ms.toFixed(1)} / ${sxx.averaging_time_ms.toFixed(1)} ms`,
+    'ro-sde-sigx': `${(1e9 * Math.sqrt(Math.max(0, variance))).toFixed(2)} nm`,
+    'ro-sde-bw': `${sxx.measurement_bandwidth_Hz.toFixed(2)} Hz`,
+    'ro-sde-keff': `${sxx.effective_averages.toFixed(1)} · ${(100 / Math.sqrt(sxx.effective_averages)).toFixed(0)} %`,
+  });
+}
+
+/** The read-outs of the periodogram: the given texts, a dash where there is none */
+function showEstimateReadouts(texts = {}) {
+  for (const id of ['ro-sde-df', 'ro-sde-tavg', 'ro-sde-sigx', 'ro-sde-bw', 'ro-sde-keff']) {
+    document.getElementById(id).textContent = texts[id] || '—';
+  }
+}
+
+/** A warning if the lines of a recording lie above half its sample rate, where they appear at a wrong place ('' if not) */
+function foldedLines(rec) {
+  const { Ox, Oy } = rec.trap;
+  const nyquist = rec.fs_Hz / 2e3;
+  return [['x', Ox / KHZ], ['y', Oy / KHZ]].filter(([, f]) => f > nyquist)
+    .map(([axis, f]) => ` · f_${axis} = ${f.toFixed(0)} kHz is above f_s/2 = ${nyquist.toFixed(0)} kHz and appears at ${Math.abs(f - 2 * nyquist * Math.round(f / (2 * nyquist))).toFixed(0)} kHz: choose a higher f_s`)
+    .join('');
 }
 
 function clamp(v, lo, hi) {
@@ -469,10 +469,12 @@ function reportPythonRun(text) {
   line.hidden = !text;
 }
 
+/** Drops the dots and the recording that belong to the settings before a change */
 function clearStaleOverlays() {
   state.pythonSimOverlay = null;
   sdeState.estimateOverlay = null;
   reportPythonRun('');
+  recording.drop();
 }
 
 function recomputeAndRender() {
@@ -480,7 +482,6 @@ function recomputeAndRender() {
   let spectra = computeTweezerSpectraJS(state.params);
   if (trackFrequencyWindow(spectra.telemetry)) {
     spectra = computeTweezerSpectraJS(state.params);
-    if (sdeState.recordedTrace && sdeState.estimateOverlay) recomputeRecordedEstimate();   // the estimate is cut to the window
   }
   lastSpectra = spectra;
   const simDots = resolveSimDots(spectra);
@@ -748,7 +749,11 @@ function initUI() {
   const slRecDur = document.getElementById('sl-rec-dur');
   const selRecFs = document.getElementById('sel-rec-fs');
   const btnRecord = document.getElementById('btn-record-trace');
-  const recStatus = document.getElementById('rec-status');
+  const sayRecording = (text, warn = false) => {
+    const line = document.getElementById('rec-status');
+    line.textContent = text;
+    line.style.color = warn ? 'var(--amber)' : 'var(--emerald)';
+  };
   if (slRecDur) {
     slRecDur.addEventListener('input', (ev) => {
       sdeState.duration_s = parseFloat(ev.target.value);
@@ -770,6 +775,17 @@ function initUI() {
     }
   };
 
+  recording.drop = () => {
+    if (!recording.rec && !sdeState.recordedTrace) return;
+    cancelAnimationFrame(recording.frame);
+    recording.rec = null;
+    sdeState.recordedTrace = null;
+    setRecordingButtons(false);
+    showEstimateReadouts();
+    sayRecording('Recording dropped: the settings changed');
+    if (traceView.mode !== 'paused') setTraceView('live');
+  };
+
   // ends the recording, complete or stopped, and estimates the spectra from what was recorded
   const finishRecording = () => {
     const rec = recording.rec;
@@ -779,7 +795,7 @@ function initUI() {
     setRecordingButtons(false);
     const n = rec.count;
     if (n < 4096) {
-      if (recStatus) recStatus.textContent = 'Stopped: too short to estimate';
+      sayRecording('Stopped: too short to estimate');
       setTraceView('live');
       recomputeAndRender();
       return;
@@ -790,7 +806,8 @@ function initUI() {
     state.showSimulated = true;
     document.getElementById('chk-sim').checked = true;
     recomputeRecordedEstimate();
-    if (recStatus) recStatus.textContent = `${rec.done ? 'Recorded' : 'Stopped at'} ${(n * rec.dt).toFixed(3)} s · ${(n / 1e3).toFixed(0)}k pts`;
+    const folded = foldedLines(rec);
+    sayRecording(`${rec.done ? 'Recorded' : 'Stopped at'} ${(n * rec.dt).toFixed(3)} s · ${(n / 1e3).toFixed(0)}k pts${folded}`, Boolean(folded));
     recomputeAndRender();
   };
 
@@ -798,7 +815,7 @@ function initUI() {
     const rec = recording.rec;
     if (!rec) return;
     rec.step(recording.chunk);
-    if (recStatus) recStatus.textContent = `Recording ${(rec.count * rec.dt).toFixed(3)} / ${rec.duration_s.toFixed(2)} s`;
+    sayRecording(`Recording ${(rec.count * rec.dt).toFixed(3)} / ${rec.duration_s.toFixed(2)} s`);
     if (traceProgress) traceProgress.value = rec.count / rec.num_samples;
     if (lastSpectra) {
       const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
@@ -812,7 +829,7 @@ function initUI() {
     btnRecord.addEventListener('click', () => {
       if (recording.rec) return;
       if (lastSpectra && lastSpectra.telemetry && lastSpectra.telemetry.trapped === false) {
-        if (recStatus) recStatus.textContent = 'Cannot record: particle is untrapped (blowout)';
+        sayRecording('Cannot record: particle is untrapped (blowout)');
         return;
       }
       const rec = createFreeSpaceTraceRecorder(state.params, {
