@@ -77,6 +77,9 @@ class StochasticSimulation:
       consumes the random numbers exactly as `integrator.integrate` does (return None when the
       configuration has no kernel, after setting self.compiled_kernel_unsupported to the reason;
       NumPy is then used with backend='auto' and UnsupportedBackendError raised with 'numba')
+    - optionally `step_impulse`: a callable (t0, t1) -> the change of the state between two times by
+      impulsive forces that `drift` leaves out (the kicks of a trap), or None (the default); the
+      integrators spread it evenly over each step (see Integrator.integrate)
     - optionally `prepare_numpy_loop()` and `release_numpy_loop()`: called just before and just after
       the NumPy time loop (e.g. to resolve the force dispatch once per run instead of once per drift
       evaluation)
@@ -86,6 +89,8 @@ class StochasticSimulation:
     project_state = None
     # optional callable (X, dW) -> state_noise applied per step (e.g. RigidBodySimulation rotating noise)
     noise_apply = None
+    # optional callable (t0, t1) -> change of the state by impulsive forces (e.g. the kicks of a trap)
+    step_impulse = None
 
     default_num_samples = 1*megasamples
     default_Δt = 0.1*μs
@@ -245,13 +250,17 @@ class StochasticSimulation:
                 self.backend_used = 'numba'
         if X is None:
             # a subclass with a constrained state (RigidBodySimulation) projects after every step
-            # or rotates its noise with the instantaneous state; keywords are passed only when set
+            # or rotates its noise with the instantaneous state, and a trap with kicks adds their
+            # impulse per step; keywords are passed only when set
             # so integrators written before them keep working
             extra_kwargs = {}
             if self.project_state is not None:
                 extra_kwargs['project'] = self.project_state
             if self.noise_apply is not None:
                 extra_kwargs['noise_apply'] = self.noise_apply
+            step_impulse = self.step_impulse
+            if step_impulse is not None:
+                extra_kwargs['impulse'] = step_impulse
             # (looked up with getattr: duck-typed systems that borrow simulate_dynamics may lack them)
             getattr(self, 'prepare_numpy_loop', _no_hook)()
             try:

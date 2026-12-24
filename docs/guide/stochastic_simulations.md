@@ -94,8 +94,12 @@ and Bendat–Piersol uncertainty bands).
 
 ### Kicks, detection floor, and optional physics
 
-- **Kicks:** `Kick` (`generate_kick_list`) applies an impulse $K m_\mathrm{gas}\bar v$ over duration
-  $\tau$ in the $x$–$y$ plane.
+- **Kicks:** `Kick` (`generate_kick_list`) gives the bead the momentum $K m_\mathrm{gas}\bar v$ in the
+  $x$–$y$ plane, as a constant force over its duration $\tau$; overlapping kicks add up. The simulators
+  apply the kick force averaged over each step, so a kick gives its whole momentum for any start,
+  $\tau$ and $\Delta t$, also for $\tau \ll \Delta t$ (its time is then resolved to one step). With a
+  cavity, kicks act in `MultiTrap.simulate(model='nonlinear')` only: the spectra and the linear
+  simulation leave them out, with a `LevisimWarning`.
 - **Detection floor:** `FreeSpaceSimulation(detection_floor=G_floor)` adds white measurement noise
   $\mathcal{N}(0, G_\mathrm{floor}/2\Delta t)$ to recorded traces only (one-sided PSD `G_floor` [m²/Hz];
   accepts a per-axis dict).

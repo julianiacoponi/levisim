@@ -1,14 +1,24 @@
 """
 MultiParticleFreeSpaceSimulation: several free-space traps with pair forces
 """
+import re
+
 import numpy as np
 import pytest
 
-from levisim.core.units import kHz, mbar, μm, μs
+from levisim.core.constants import c, e, ħ, ε0, π
+from levisim.core.units import kHz, mbar, nm, μm, μs
 from levisim.physics.bead import Bead
+from levisim.physics.fields import HarmonicPotential
 from levisim.physics.gas import Gas
-from levisim.physics.interactions import Coulomb, Interaction, NewtonianGravity
+from levisim.physics.interactions import (
+    Casimir,
+    Coulomb,
+    Interaction,
+    NewtonianGravity,
+)
 from levisim.physics.kick import Kick
+from levisim.physics.particle import Sphere
 from levisim.physics.trap import Trap
 from levisim.simulation import FreeSpaceSimulation, MultiParticleFreeSpaceSimulation
 from levisim.simulation.backends import numba_available
@@ -92,6 +102,63 @@ def test_numba_raises_and_auto_falls_back_for_kicks_and_other_interactions():
     sim = MultiParticleFreeSpaceSimulation(traps=[kicked, Trap(position=(0, 3*μm, 0))],
                                            num_samples=AUTO_NUMBA_MIN_STEPS, backend='auto')
     assert sim.backend_used == 'numpy'
+
+
+def free_pair(distance, charge=0):
+    """Two spheres of 100 nm radius and opposite charges, at rest, in traps too weak to matter"""
+    return [Trap(fields=[HarmonicPotential(1e-12)], particle=Sphere(r=100*nm, charge=sign * charge), gas=Gas(P=1e-9*mbar),
+                 position=(n * distance, 0, 0)) for n, sign in enumerate((1, -1))]
+
+
+def fall_until_contact(case):
+    """
+    (traps, interaction, t): two spheres that fall together from rest, and the time t until they touch
+
+    With the energy conserved and the reduced mass μ = m/2: U = -A/r from r = d0 to 2R takes
+    √(μ·d0³/(2A))·(arccos√x + √(x(1 - x))), x = 2R/d0; U = -A/d² from the gap d0 to 0 takes √(μ/(2A))·d0²
+    """
+    R = 100*nm
+    if case == 'Coulomb':
+        d0 = 0.6*μm
+        traps, interaction = free_pair(d0, charge=50), Coulomb()
+        A, x = (50*e)**2 / (4*π*ε0), 2*R / d0
+        shape = d0**1.5 * (np.arccos(np.sqrt(x)) + np.sqrt(x * (1 - x)))
+    else:
+        gap = 15*nm
+        traps, interaction = free_pair(2*R + gap), Casimir(model='proximity_force', ideal_mirrors=True)
+        A, shape = π**3 * ħ * c * (R / 2) / 720, gap**2
+    return traps, interaction, np.sqrt(traps[0].bead.m / 2 / (2 * A)) * shape
+
+
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+@pytest.mark.parametrize('case, RK_method', [('Coulomb', 'vector_4'), ('Coulomb', 'vector_2'), ('Coulomb', 'baoab'),
+                                             ('Casimir', 'vector_4')])
+def test_a_run_stops_when_the_particles_touch(case, RK_method, backend):
+    """The run raises at the time of contact in every backend; one that ends just before does not"""
+    traps, interaction, t_contact = fall_until_contact(case)
+    kwargs = {'traps': traps, 'interactions': [interaction], 'Δt': t_contact / 200.5, 'RK_method': RK_method,
+              'seed': 1, 'backend': backend}
+    sim = MultiParticleFreeSpaceSimulation(num_samples=197, **kwargs)
+    assert sim.backend_used == backend
+    with pytest.raises(ValueError, match='the particles overlap') as error:
+        MultiParticleFreeSpaceSimulation(num_samples=1000, **kwargs)
+    if backend == 'numba':
+        # the compiled loop names the time, to within the last step
+        t = float(re.search(r'at t = (\S+) s', str(error.value)).group(1))
+        assert t == pytest.approx(t_contact, rel=0.01, abs=0)
+
+
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+def test_a_run_that_leaves_the_validity_range_of_casimir_warns(backend, levisim_warnings):
+    """Two spheres that start 20 nm apart, inside the range of the proximity force, and fly apart to 60 nm"""
+    traps = free_pair(220*nm)
+    X0 = np.zeros((2, 6))
+    X0[:, 3] = np.array([-1, 1]) * traps[0].bead.m * 0.2  # 0.4 nm further apart in every step of 1 ns
+    kwargs = {'traps': traps, 'X0': X0, 'Δt': 1e-3*μs, 'seed': 1, 'backend': backend}
+    MultiParticleFreeSpaceSimulation(interactions=[Casimir(model='proximity_force')], num_samples=20, **kwargs)
+    assert not levisim_warnings
+    MultiParticleFreeSpaceSimulation(interactions=[Casimir(model='proximity_force')], num_samples=100, **kwargs)
+    assert len(levisim_warnings) == 1 and 'proximity-force approximation is not accurate' in levisim_warnings[0]
 
 
 def equilibrium(traps, interaction):

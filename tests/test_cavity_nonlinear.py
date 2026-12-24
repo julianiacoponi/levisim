@@ -16,6 +16,7 @@ from scipy.integrate import quad
 from scipy.linalg import expm
 
 from levisim.core.units import K, degrees, mbar, nm, μs
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.output_modes import QuadratureSystem
@@ -601,3 +602,145 @@ def test_nonlinear_cavity_inherits_multitrap_interactions():
     nl_off = NonlinearCavityModel(mt, interactions=())
     assert len(nl_off.interactions) == 0
     assert abs(nl_off.r_eq[0, 1]) < 1e-15
+
+
+@needs_numba
+@pytest.mark.parametrize('threading', ['none', 'setups'])
+def test_compiled_run_stops_when_two_particles_touch(threading, monkeypatch):
+    """
+    Trajectory 1 of 3 starts with its opposite charges 0.4 μm apart, and they fall together: the kernel
+    raises the error of the NumPy loop, and names a time before which the NumPy run is still going
+    """
+    import re
+    from types import SimpleNamespace
+
+    from levisim.physics.interactions import Coulomb
+    from levisim.simulation import cavity
+    monkeypatch.setattr(cavity, 'choose_threading', lambda **kwargs: SimpleNamespace(axis=threading))
+    distance = 3e-6
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (distance, 0, 0)],
+        beads=[Bead(r=60 * nm, Φ=np.pi / 2, charge=50), Bead(r=60 * nm, Φ=np.pi / 2, charge=-50)],
+        interactions=[Coulomb()], static_cavity_shifts=False,
+    )
+    model = NonlinearCavityModel(mtrap)
+    u0 = np.zeros((3, model.n))
+    u0[1, 2 + 6] = (0.4e-6 - distance) / model.zpf[1, 0]
+    run = dict(model='nonlinear', num_trajectories=3, initial_state=u0, Δt=0.01 * μs, seed=1)
+    with pytest.raises(ValueError, match='Coulomb: the particles overlap') as error:
+        mtrap.simulate(num_samples=500, backend='numba', **run)
+    samples = float(re.search(r'at t = (\S+) s', str(error.value)).group(1)) / (0.01 * μs)
+    assert samples > 10
+    mtrap.simulate(num_samples=int(samples + 1e-6), backend='numpy', **run)
+    with pytest.raises(ValueError, match='Coulomb: the particles overlap'):
+        mtrap.simulate(num_samples=int(samples + 1e-6) + 1, backend='numpy', **run)
+
+
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+@pytest.mark.parametrize('store_state', [False, True])
+def test_a_run_that_leaves_the_validity_range_of_casimir_warns(backend, store_state, levisim_warnings):
+    """
+    Two traps 3 μm apart, 0.39 thermal wavelengths at 300 K, are inside the range of the Casimir-Polder
+    energy; the trajectory that starts 100 nm further apart is not
+    """
+    from levisim.physics.interactions import Casimir
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (3e-6, 0, 0)], interactions=[Casimir()],
+        beads=[Bead(r=60 * nm, Φ=np.pi / 2), Bead(r=60 * nm, Φ=np.pi / 2)], static_cavity_shifts=False,
+    )
+    model = NonlinearCavityModel(mtrap)
+    u0 = np.zeros((2, model.n))
+    run = dict(model='nonlinear', num_trajectories=2, num_samples=5, Δt=0.01 * μs, seed=1, backend=backend,
+               store_state=store_state)
+    mtrap.simulate(initial_state=u0, **run)
+    assert not [message for message in levisim_warnings if 'Casimir' in message]
+    u0[1, 2 + 6] = 100 * nm / model.zpf[1, 0]
+    mtrap.simulate(initial_state=u0, **run)
+    messages = [message for message in levisim_warnings if 'Casimir' in message]
+    assert len(messages) == 1 and 'thermal wavelength' in messages[0]
+
+
+@needs_numba
+@pytest.mark.parametrize('store_state', [False, True])
+def test_a_run_whose_last_state_is_in_contact_is_returned_by_both_backends(store_state):
+    """
+    Two 50 nm spheres approach at 10 nm per step and overlap by 2 nm at the end: the last force was
+    evaluated half a step before, with 3 nm between them, so neither backend raises
+    """
+    from levisim.core.constants import ħ
+    from levisim.physics.interactions import Casimir
+    mtrap = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (3e-6, 0, 0)], interactions=[Casimir()],
+        beads=[Bead(r=50 * nm, Φ=np.pi / 2), Bead(r=50 * nm, Φ=np.pi / 2)], static_cavity_shifts=False,
+    )
+    model = NonlinearCavityModel(mtrap)
+    x1, x2, p2 = 2, 2 + 6, 2 + 7
+    u0 = np.zeros((1, model.n))
+    u0[0, x2] = (398 * nm - 3e-6) / model.zpf[1, 0]
+    u0[0, p2] = -mtrap.traps[1].bead.m * 10 * 2 * model.zpf[1, 0] / ħ
+    run = dict(model='nonlinear', num_trajectories=1, num_samples=30, initial_state=u0, Δt=0.001 * μs, seed=1)
+    numpy, numba = (mtrap.simulate(backend=backend, store_state=store_state, **run) for backend in ('numpy', 'numba'))
+    np.testing.assert_allclose(numba.u_final, numpy.u_final, rtol=1e-9)
+    x = model.positions(model.u_eq + numpy.u_final)[0]
+    assert 3e-6 + x[1, 0] - x[0, 0] == pytest.approx(98 * nm, rel=5e-3, abs=0)
+
+
+# --------------------------------------------------------------------------------------------------
+# kicks of the traps
+# --------------------------------------------------------------------------------------------------
+def kicked(kicks, **kwargs):
+    """One particle at a node with the given kicks in its trap, θ = 45° so that x and y couple to the cavity"""
+    from levisim.physics.tweezer import Tweezer
+    return MultiTrap(num_traps=1, Cartesian_axes_per_trap=3, tweezers=[Tweezer(θ=np.pi / 4)],
+                     beads=[Bead(r=60 * nm, Φ=np.pi / 2)], trap_kwargs=[{'kicks': kicks}],
+                     cavity_kwargs=shelf.DEFAULT_cavity_kwargs, gas_kwargs=shelf.DEFAULT_gas_kwargs, **kwargs)
+
+
+@pytest.mark.filterwarnings('ignore:.*the kicks of trap 1')
+@pytest.mark.parametrize('options', [
+    dict(backend='numpy'), dict(backend='numpy', substeps=3), dict(backend='numpy', integrator='heun', substeps=20),
+    pytest.param(dict(backend='numba'), marks=pytest.mark.skipif(not numba_available(), reason='needs numba')),
+], ids=str)
+def test_kicks_act_on_the_nonlinear_cavity_simulation(options):
+    """
+    Two overlapping kicks, the first active at t = 0, leave the equilibrium alone and change a run with
+    the same noise by the exact response of the linearised system,
+    ∫ exp(J·(T - t))·ΔP/duration dt over each pulse, with ΔP = K·pth/(m·Ω·x_zpf)
+    """
+    from levisim.core.constants import ħ
+    from levisim.physics.kick import Kick
+
+    pulses = [dict(start=0.0, duration=2.0 * μs, K=3, θ=0.7), dict(start=1.5 * μs, duration=0.8 * μs, K=-2, θ=2.2)]
+    run = dict(model='nonlinear', num_samples=60, Δt=0.1 * μs, seed=3, initial_state='zero', **options)
+    still = kicked([]).simulate(**run)
+    sim = kicked([Kick(**pulse) for pulse in pulses]).simulate(**run)
+    model = sim.nonlinear_model
+    assert np.array_equal(model.u_eq, still.nonlinear_model.u_eq) and model.compilable
+    trap = sim.mtrap.traps[0]
+    expected = np.zeros(model.n)
+    T = 60 * 0.1 * μs
+    for pulse in pulses:
+        ΔP = np.zeros(model.n)
+        # p in units of m·Ω·x_zpf = √(ħ·m·Ω/2), in the P quadratures of x and y
+        ΔP[[3, 5]] = (pulse['K'] * trap.gas.pth * np.array([np.cos(pulse['θ']), np.sin(pulse['θ'])])
+                      / np.sqrt(ħ * trap.bead.m * model.Ω[0, :2] / 2))
+        start, end = pulse['start'], pulse['start'] + pulse['duration']
+        flows = expm(model.jacobian * (T - start)) - expm(model.jacobian * (T - end))
+        expected += np.linalg.solve(model.jacobian, flows @ ΔP) / pulse['duration']
+    difference = (sim.u_final - still.u_final)[0]
+    # the splitting error is of order (Ωh)²/24 = 4e-4; the kicks move the particle by < 0.1 nm
+    np.testing.assert_allclose(difference, expected, rtol=0, atol=2e-3 * np.linalg.norm(expected))
+
+
+def test_multitrap_and_the_linear_simulation_warn_about_kicks(levisim_warnings):
+    """Kicks have no place in the steady state: both say so and name the trap and model='nonlinear'"""
+    from levisim.physics.kick import Kick
+
+    mtrap = kicked([Kick()])
+    assert [message for message in levisim_warnings if 'kicks of trap 1' in message and "model='nonlinear'" in message]
+    with pytest.warns(LevisimWarning, match='leaves out the kicks of trap 1') as caught:
+        mtrap.simulate(num_samples=10, Δt=0.1 * μs, seed=1)
+    assert [w.filename for w in caught if 'leaves out the kicks' in str(w.message)] == [__file__]
+    before = len(levisim_warnings)
+    kicked([]).simulate(num_samples=10, Δt=0.1 * μs, seed=1)
+    assert not any('kicks' in message for message in levisim_warnings[before:])

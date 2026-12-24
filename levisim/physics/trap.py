@@ -2177,27 +2177,16 @@ class Trap:
 
     def kick_force(self, t):
         """
-        The kick force (F_kick,x, F_kick,y) at time t; as Simulation always has, the last active kick
-        wins, and its p, F0, Fx and Fy attributes are set
+        The force (F_kick,x, F_kick,y) of the kicks that are active at time t, summed; their p, F0,
+        Fx and Fy attributes are set
         [N]
         """
         F_kick_x, F_kick_y = 0, 0
         for kick in self._element_plan['kicks']:
-            if kick.start <= t < kick.end:
-                # K = p_kick / pth
-                kick.p = kick.K * self.gas.pth
-
-                # since
-                # p_kick = F0 * duration
-                # then
-                # F0 = p_kick / duration
-                kick.F0 = kick.p / kick.duration
-
-                F_kick_x = kick.F0 * np.cos(kick.θ)
-                F_kick_y = kick.F0 * np.sin(kick.θ)
-
-                kick.Fx = F_kick_x
-                kick.Fy = F_kick_y
+            if kick.is_active(t):
+                self._set_kick_strength(kick)
+                F_kick_x += kick.Fx
+                F_kick_y += kick.Fy
         return F_kick_x, F_kick_y
 
     @property
@@ -2228,6 +2217,33 @@ class Trap:
         """
         others = (other for other in self._static_elements if other is not element)
         return sum((other.stiffness(r, self.bead) for other in others), np.zeros((3, 3)))
+
+    def kick_impulse(self, t0, t1):
+        """
+        The momentum (p_x, p_y) that the kicks give between the times t0 and t1: for every kick K·pth
+        along θ, times the fraction of its duration that lies in the interval; the p, F0, Fx and Fy
+        attributes of these kicks are set
+
+        The simulators apply it to each time step as the constant force kick_impulse(t, t + Δt)/Δt. A
+        kick then delivers K·pth whatever its start and duration, which its force sampled at the
+        integrator's stage times does not. A subclass that overrides kick_force overrides this too.
+        [kg·m/s]
+        """
+        p_x, p_y = 0, 0
+        for kick in self._element_plan['kicks']:
+            overlap = min(t1, kick.end) - max(t0, kick.start)
+            if overlap > 0:
+                self._set_kick_strength(kick)
+                p_x += kick.Fx * overlap
+                p_y += kick.Fy * overlap
+        return p_x, p_y
+
+    def _set_kick_strength(self, kick):
+        """Sets the kick's momentum and force, which its K gives once there is a gas to compare with"""
+        kick.p = kick.K * self.gas.pth  # K = p_kick / pth
+        kick.F0 = kick.p / kick.duration  # p_kick = F0 * duration
+        kick.Fx = kick.F0 * np.cos(kick.θ)
+        kick.Fy = kick.F0 * np.sin(kick.θ)
 
     def static_force(self, r, t=0.0):
         """

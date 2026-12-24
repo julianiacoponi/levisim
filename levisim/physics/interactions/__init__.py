@@ -22,6 +22,7 @@ from levisim.physics.interactions.base import (
     PairInteraction,
     as_positions,
     attach_interaction_traps,
+    particle_half_dimensions,
     particle_radius,
 )
 from levisim.physics.interactions.central import (
@@ -55,6 +56,7 @@ __all__ = [
     'dipole_green_tensor',
     'dipole_green_tensor_derivatives',
     'lifshitz_plate_factor',
+    'particle_half_dimensions',
     'particle_radius',
     'tweezer_field',
 ]

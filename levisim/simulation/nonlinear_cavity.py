@@ -96,6 +96,7 @@ from levisim.physics.fields.elements import (
     PhotonRecoil,
 )
 from levisim.physics.interactions.base import attach_interaction_traps
+from levisim.physics.kick import Kick
 from levisim.physics.tweezer import Tweezer
 
 __all__ = [
@@ -148,6 +149,9 @@ class NonlinearCavityModel:
             trap's `position` attribute if it has one, else the origin
         feedback [False]: include the damping of the traps' Feedback elements (MultiTrap ignores it)
 
+    The traps' kicks are in none of the terms: they do not enter the equilibrium or the linearisation,
+    and the time loop adds their momentum step by step (`kick_impulse`; left out without 'elements').
+
     Attributes: labels, n (state dimension), u_eq (absolute quadratures at equilibrium), α_eq,
     r_eq (N, 3) [m], jacobian, quadrature_system, parameters (per-particle table), zpf, Ω.
     """
@@ -183,7 +187,7 @@ class NonlinearCavityModel:
         self.particles = [trap.bead for trap in self.traps]
         self.num_particles = N = len(self.traps)
         for interaction in self.interactions:
-            attach_interaction_traps(interaction, self.traps)
+            attach_interaction_traps(interaction, self.traps, getattr(mtrap, 'tweezer_phase_sign_convention', 1))
         self.n = 2 + 6 * N
         self.labels = ['cavity'] + [f'{axis}{n + 1}' for n in range(N) for axis in 'xyz']
         if trap_positions is None:
@@ -240,7 +244,7 @@ class NonlinearCavityModel:
             tweezers = [el for el in trap.fields if isinstance(el, Tweezer)]
             recoils = [el for el in trap.fields if isinstance(el, PhotonRecoil)]
             for element in trap.fields:
-                if isinstance(element, (Tweezer, PhotonRecoil)):
+                if isinstance(element, (Tweezer, PhotonRecoil, Kick)):
                     continue
                 if isinstance(element, Gravity):
                     P[n, _GRAV:_GRAV + 3] += element.force(np.zeros(3), 0.0, trap.bead)
@@ -286,6 +290,7 @@ class NonlinearCavityModel:
             self.not_compilable_reason = 'pair interactions outside the compiled set (power laws and one OpticalBinding)'
         self.parameters = P
         self.zpf = P[:, _ZPF].copy()
+        self.kicks = [kick for trap in self.traps for kick in trap.kicks] if 'elements' in self.terms else []
 
     def _setup_linear_part(self):
         """The exactly linear part L0 of the drift: free cavity, p/m and damping"""
@@ -400,7 +405,7 @@ class NonlinearCavityModel:
         """
         The arrays of the generic elements and interactions that the numba kernel reads (built once):
         (ranges, rows, sources, data) of the element program, the trap positions, the power-law pair
-        rows [j, k, C, s, n] and the OpticalBinding (flag, meta, real, cplx)
+        rows [j, k, C, s, n, contact distance] and the OpticalBinding (flag, meta, real, cplx)
         """
         cached = self.__dict__.get('_compiled_extra')
         if cached is not None:
@@ -415,7 +420,7 @@ class NonlinearCavityModel:
             terms = pair_terms(self)
             binding = binding_arguments(self.interactions, self.particles)
         else:
-            terms = np.zeros((0, 5))
+            terms = np.zeros((0, 6))
             binding = binding_arguments([], self.particles)
         extra = (program.ranges, *program.arrays, np.ascontiguousarray(self.trap_positions, dtype=np.float64),
                  np.ascontiguousarray(terms, dtype=np.float64), *binding)
@@ -543,8 +548,19 @@ class NonlinearCavityModel:
         out[:, 3::2] = dP.reshape(K, 3 * N)
         return out
 
+    def kick_impulse(self, t0, t1):
+        """
+        What the traps' kicks add to the state between the times t0 and t1, shape (n,): the momentum of
+        `Trap.kick_impulse` in the P quadratures of x and y, p/(m·Ω·x_zpf) [quadratures]
+        """
+        du = np.zeros(self.n)
+        for p, trap in enumerate(self.traps):
+            iP = 2 + 6 * p + 1  # P of the particle's x; that of y is two further
+            du[[iP, iP + 2]] = trap.kick_impulse(t0, t1) * self.parameters[p, _INV_P][:2]
+        return du
+
     def drift(self, U, t=0.0, secular=False):
-        """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,) [2π·Hz]"""
+        """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,), without kicks [2π·Hz]"""
         U = np.asarray(U, dtype=float)
         single = U.ndim == 1
         U2 = np.atleast_2d(U)

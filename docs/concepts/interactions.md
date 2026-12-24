@@ -29,11 +29,35 @@ $K_{jj} = K_{kk} = -K_{jk} = U''\hat{\mathbf r}\hat{\mathbf r}^\top + (U'/r)(\ma
 | `Casimir(model='casimir_polder')` | $-\dfrac{23\hbar c}{4\pi}\dfrac{\alpha_j \alpha_k}{r^7}$, $\alpha = R^3\dfrac{\varepsilon - 1}{\varepsilon + 2}$ | Dipole limit $r \gg R_j + R_k$, retarded ($T = 0$) |
 | `Casimir(model='proximity_force')` | $-\eta\,\dfrac{\pi^3\hbar c R_\text{eff}}{720\,d^2}$, $d = r - R_j - R_k$, $R_\text{eff} = \dfrac{R_j R_k}{R_j + R_k}$ | Proximity-force limit $d \ll R$, retarded ($T = 0$) |
 
+Particles that touch, $r \le R_j + R_k$, raise a `ValueError`: at the start, and at any force
+evaluation of a run, with NumPy as well as with numba (which adds the time). The shapes other than
+spheres count as in contact when the largest spheres about their centres of mass that fit inside them
+overlap, that is, when they overlap in every orientation; `Coulomb` and `NewtonianGravity` treat them
+as points at any larger distance.
+
 Here $\eta = $ `lifshitz_plate_factor(ε_j, ε_k)` is the zero-temperature Lifshitz reduction factor
-relative to ideal mirrors ($\eta = 0.124$ for silica with static $\varepsilon = 3.8$; $\eta \to 1$
-as $\varepsilon \to \infty$). Both Casimir models are $T = 0$ limits valid below the thermal
-wavelength $\hbar c / k_B T$ (7.6 μm at 300 K) and log a warning outside their geometric range.
-Pass the static dielectric constant via `permittivity=` rather than relying on the optical `εr`.
+relative to ideal mirrors ($\eta = 0.038$ for the optical $\varepsilon = 1.98$ of silica, 0.124 for its
+static 3.8; $\eta \to 1$ as $\varepsilon \to \infty$). Both Casimir models issue a `LevisimWarning`
+outside their geometric range, and rest on two more assumptions:
+
+- **Constant permittivity**, the particle's optical `εr` unless `permittivity=` is given. A real
+  material shows its static $\varepsilon$ only well beyond the wavelengths of all its absorption lines
+  (9 to 22 μm in silica), so no constant is quantitative for silica. The table compares both with the
+  Lifshitz formula at 300 K for the $\varepsilon(i\xi)$ of silica (two oscillator models, which agree
+  within 8 %). The optical value is the closer one below about 0.3 to 0.4 μm (proximity force) and 0.7
+  to 0.9 μm (Casimir-Polder), where each is off by a factor of about 2, the static one above.
+- **Zero temperature**, for distances well below the thermal wavelength $\lambda_T = \hbar c / k_B T$
+  (7.6 μm at 300 K). The proximity force between dielectrics at $T$ is larger by 7 % at a gap of
+  $0.13\,\lambda_T$ (1 μm at 300 K) and 4 times larger at $\lambda_T$; the Casimir-Polder energy is larger
+  by 2 % at $0.4\,\lambda_T$ (3 μm) and 1.6 times larger at $\lambda_T$. Beyond these two distances a
+  `LevisimWarning` is issued, with the gas temperature of the host's traps or `Casimir(T=...)`.
+
+| Ratio to the Lifshitz result, silica at 300 K | 20 nm | 33 nm | 100 nm | 0.3 μm | 1 μm | 3 μm |
+|---|---|---|---|---|---|---|
+| Proximity force, optical $\varepsilon = 1.98$ | 1.1 | 0.9 | 0.7 | 0.6 | 0.4 | 0.2 |
+| Proximity force, static $\varepsilon = 3.8$ | 3.5 | 3.0 | 2.4 | 1.9 | 1.2 | 0.6 |
+| Casimir-Polder, optical $\varepsilon = 1.98$ | | | | 0.65 | 0.47 | 0.31 |
+| Casimir-Polder, static $\varepsilon = 3.8$ | | | | 2.5 | 1.8 | 1.2 |
 
 ## Optical binding
 
@@ -104,12 +128,17 @@ anti-reciprocal parts vs optical phase at $d_0 = 3.2$ μm. **(c)** Separation al
 axis has no $1/d_0$ far-field term and decays as $1/d_0^2$.
 ```
 
-**Caveats:** point-dipole model (warns for $kR > 0.6$); paraxial tweezers without longitudinal field
+**Caveats:** point-dipole model (warns for $kR > 0.6$, with $R$ the radius or, for other shapes, the
+largest half-dimension); paraxial tweezers without longitudinal field
 or cross-beam overlap (warns above `overlap_tolerance = 1e-3`); tweezers of different wavelengths do
-not bind (pair skipped with warning); correlated inter-particle recoil shot noise is not modelled.
+not bind (pair skipped with warning), and of several tweezers in one trap only the first binds (with
+warning); correlated inter-particle recoil shot noise is not modelled.
 Standalone calls need `OpticalBinding(traps=[...])`, whereas `MultiTrap`,
 `MultiParticleFreeSpaceSimulation`, and nonlinear `CavitySimulation` attach their traps
-automatically.
+automatically. The host also sets the sign of the phases in the fields,
+$\mathbf E \propto e^{i s\phi}$, as `binding.tweezer_phase_sign_convention`: `MultiTrap` and the
+nonlinear `CavitySimulation` pass on `MultiTrap`'s keyword of this name, so that cavity and binding
+see the same light.
 
 ## Linearisation in `MultiTrap` and Brownian bath
 

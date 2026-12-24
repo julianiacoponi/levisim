@@ -78,6 +78,7 @@ class FreeSpaceSimulation(StochasticSimulation):
     """
 
     state_labels = ('x', 'y', 'z', 'px', 'py', 'pz')
+    _without_kicks = False  # True while drift evaluates dynamics_vector
     _extra_allowed_kwargs = frozenset({
         'trap', 'X0', 'gravity', 'gravity_direction', 'store_momenta', 'store_radial',
     })
@@ -199,8 +200,35 @@ class FreeSpaceSimulation(StochasticSimulation):
         return self.X0
 
     def drift(self, t, X):
-        """Deterministic part of the equations of motion, see dynamics_vector"""
-        return self.dynamics_vector(t, X)
+        """
+        Deterministic part of the equations of motion (dynamics_vector) without the kicks, which the
+        integrator adds as their mean force over each step, see step_impulse
+        """
+        self._without_kicks = True
+        try:
+            return self.dynamics_vector(t, X)
+        finally:
+            self._without_kicks = False
+
+    @property
+    def step_impulse(self):
+        """
+        The change of the state by the trap's kicks between two times, as a callable (t0, t1) ->
+        [0, 0, 0, p_x, p_y, 0] with the momentum of Trap.kick_impulse; None for a trap without kicks
+        """
+        trap = self.trap
+        if not trap.kicks:
+            return None
+        if type(trap).kick_force is not Trap.kick_force and type(trap).kick_impulse is Trap.kick_impulse:
+            raise TypeError(
+                f'{type(trap).__name__} overrides kick_force: override kick_impulse(t0, t1) as well, which '
+                f'the simulation uses for its time steps'
+            )
+
+        def impulse(t0, t1):
+            p_x, p_y = trap.kick_impulse(t0, t1)
+            return np.array([0.0, 0.0, 0.0, p_x, p_y, 0.0])
+        return impulse
 
     def noise_matrix(self):
         """
@@ -305,7 +333,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         from levisim.physics.tweezer import Tweezer
         from levisim.simulation.integrators import BAOAB, Heun, KasdinRK4
         cls = type(self)
-        for name in ('dynamics_vector', 'drift', 'noise_matrix', 'noise_matrix_RK4',
+        for name in ('dynamics_vector', 'drift', 'step_impulse', 'noise_matrix', 'noise_matrix_RK4',
                      'noise_spectral_densities', 'initial_state', 'F_gravity'):
             if getattr(cls, name) is not getattr(FreeSpaceSimulation, name):
                 return f'{cls.__name__} overrides {name}'
@@ -313,7 +341,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         if reason:
             return reason
         checks = [(self.trap, Trap, ('Ftw', 'Utw', 'F_scattering', 'F_photon_recoil', 'field_force',
-                                     'kick_force', 'element_force'))]
+                                     'kick_force', 'kick_impulse', 'element_force'))]
         if self.trap.has_optical_field:
             checks.append((self.trap.tweezer, Tweezer, ('w', 'wx', 'wy', 'wz', 'ellipse', 'E_field_amplitude')))
         for obj, base, names in checks:
@@ -522,7 +550,8 @@ class FreeSpaceSimulation(StochasticSimulation):
             F = (px/m, py/m, pz/m, Ftw,x - Γx px + F_kick,x, Ftw,y - Γy py + F_kick,y, Ftw,z - Γz pz)
 
         i.e. Hamilton's equations for ``H = |p|²/2m + Utw(r)``, plus the (gas + feedback) damping and
-        any Kick impulses active at time t.
+        the force of any Kicks active at time t (the time loop uses `drift` and `step_impulse`
+        instead, so that a kick shorter than a step gives its whole momentum).
         [m/s, m/s, m/s, N, N, N]
 
         With force elements (`Trap.fields`) the momentum rows are assembled in this fixed order, by
@@ -544,8 +573,8 @@ class FreeSpaceSimulation(StochasticSimulation):
 
         F_kick_x, F_kick_y = 0, 0
         kick = dispatch['kick']
-        if kick is not None:
-            # as always, the last kick active at t wins (Trap.kick_force)
+        if kick is not None and not self._without_kicks:
+            # the sum of the kicks active at t (Trap.kick_force)
             F_kick_x, F_kick_y = kick(t)
 
         dynamics = np.array([

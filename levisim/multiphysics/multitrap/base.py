@@ -55,7 +55,7 @@ from levisim.core.constants import (
     π,
 )
 from levisim.core.logger import logger
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import (
     Hz,
     degrees,
@@ -393,6 +393,7 @@ class MultiTrapBase:
             self.setup_toy_parameters(**self.toy_params)
         else:
             self.setup_levitated_physics(**kwargs)
+            self._warn_about_kicks()
             # the cavity is built after the tweezers, so that it is driven at their frequency
             self.cavity = Cavity(**self._cavity_kwargs_with_tweezer_frequency(cavity_kwargs))
             self._check_trap_positions_against_cavity_phases()
@@ -1441,6 +1442,16 @@ class MultiTrapBase:
                 ' are used only by the interactions', LevisimWarning, stacklevel=2,
             )
 
+    def _warn_about_kicks(self):
+        """Issues a LevisimWarning if a trap holds kicks, which have no place in the steady state"""
+        kicked = [str(trap.trap_index) for trap in self.traps if trap.kicks]
+        if kicked:
+            warnings.warn(
+                f"{self}: the kicks of trap {', '.join(kicked)} act only in simulate(model='nonlinear'): the"
+                ' spectra, the covariances and the linear simulation describe the system without them',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+
     def setup_interactions(self):
         """
         Setup the direct interactions between the particles (`interactions=[...]`)
@@ -1469,7 +1480,7 @@ class MultiTrapBase:
             return
         particles = [trap.bead for trap in self.traps]
         for interaction in self.interactions:
-            _attach_traps(interaction, self.traps)
+            _attach_traps(interaction, self.traps, self.tweezer_phase_sign_convention)
         for interaction in self.interactions:
             self.interaction_stiffness_blocks += interaction.stiffness_blocks(self.interaction_positions, particles)
             self.interaction_static_forces += interaction.forces(self.interaction_positions, particles, 0.0)

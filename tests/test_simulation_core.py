@@ -13,10 +13,19 @@ import numpy as np
 import pytest
 
 import levisim
+from levisim.core.units import kHz, nm
 from levisim.data.simulation import Simulation
+from levisim.physics.fields.elements import HarmonicPotential
+from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
+from levisim.physics.shapes import Spheroid
 from levisim.physics.trap import Trap
-from levisim.simulation import FreeSpaceSimulation, StochasticSimulation
+from levisim.simulation import (
+    FreeSpaceSimulation,
+    MultiParticleFreeSpaceSimulation,
+    RigidBodySimulation,
+    StochasticSimulation,
+)
 from levisim.simulation.integrators import INTEGRATORS, Heun, KasdinRK4, get_integrator
 
 Δt = 1e-7
@@ -111,6 +120,78 @@ def test_all_options_seeded_and_picklable(RK_method):
     assert a.trap.kicks[0].Fx is not None  # the kick was applied
     c = pickle.loads(pickle.dumps(a))
     assert np.array_equal(c.X, a.X) and np.array_equal(c.r.values, a.r.values)
+
+
+KICKS = {
+    'default start and duration': [dict(K=7, θ=0.4)],
+    'shorter than a step': [dict(start=12.34*Δt, duration=0.1*Δt, K=7, θ=0.4)],
+    'two and a half steps': [dict(start=12*Δt, duration=2.5*Δt, K=7, θ=0.4)],
+    'between the time points': [dict(start=12.34*Δt, duration=5.4*Δt, K=-7, θ=2.1)],
+    'overlapping': [dict(start=12.34*Δt, duration=5*Δt, K=7, θ=0.4), dict(start=14.9*Δt, duration=6*Δt, K=4, θ=1.9)],
+}
+
+
+@pytest.mark.parametrize('kicks', KICKS.values(), ids=KICKS.keys())
+@pytest.mark.parametrize('host, RK_method, backend', [
+    ('free space', 'vector_4', 'numpy'), ('free space', 'vector_4', 'numba'),
+    ('free space', 'vector_2', 'numpy'), ('free space', 'vector_2', 'numba'),
+    ('free space', 'baoab', 'numpy'), ('free space', 'baoab', 'numba'),
+    ('two particles', 'vector_4', 'numpy'), ('two particles', 'baoab', 'numpy'),
+    ('rigid body', 'vector_4', 'numpy'), ('rigid body', 'vector_2', 'numpy'),
+])
+def test_kicks_deliver_their_momentum(host, RK_method, backend, kicks):
+    """
+    A free particle in vacuum ends with the vector sum of K·pth (cos θ, sin θ), for every start and
+    duration of the kicks, integrator and simulator
+    """
+    if backend == 'numba':
+        pytest.importorskip('numba')
+    gas = Gas(P=0.0)
+    trap = Trap(fields=[Kick(**kick) for kick in kicks], gas=gas, particle=Spheroid(70*nm, 90*nm))
+    kwargs = dict(num_samples=40, Δt=Δt, RK_method=RK_method, backend=backend, seed=1)
+    if host == 'free space':
+        p = FreeSpaceSimulation(trap=trap, **kwargs).X[-1, 3:6]
+    elif host == 'two particles':
+        at_rest = Trap(fields=[], gas=gas)
+        X = MultiParticleFreeSpaceSimulation(traps=[at_rest, trap], **kwargs).X[-1]
+        assert not np.any(X[:6])
+        p = X[9:12]
+    else:
+        p = RigidBodySimulation(trap=trap, **kwargs).X[-1, 3:6]
+    expected = sum(k['K'] * gas.pth * np.array([np.cos(k['θ']), np.sin(k['θ']), 0]) for k in kicks)
+    # the weights of vector_4 add up to 1 - 1.0e-8
+    np.testing.assert_allclose(p, expected, rtol=2e-8)
+    assert all(kick.p == pytest.approx(kick.K * gas.pth, rel=1e-14, abs=0) for kick in trap.kicks)
+
+
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
+def test_kicked_oscillator_follows_the_exact_response(RK_method):
+    """
+    A constant force F0 from t0 to t1 on an oscillator at rest gives, for t > t1,
+    x = F0/(mΩ²) [cos Ω(t - t1) - cos Ω(t - t0)] and p = F0/Ω [sin Ω(t - t0) - sin Ω(t - t1)]: the
+    kick acts in its own steps, not half a step early
+    """
+    Ω = 20*kHz
+    trap = Trap(gas=Gas(P=0.0))
+    m = trap.bead.m
+    kick = Kick(start=5*Δt, duration=10*Δt, K=100, θ=0.0)
+    trap.fields = [HarmonicPotential(m * Ω**2), kick]
+    sim = FreeSpaceSimulation(trap=trap, num_samples=60, Δt=Δt, RK_method=RK_method, backend='numpy', seed=1)
+    F0 = kick.K * trap.gas.pth / kick.duration
+    after, until = Ω * (60*Δt - kick.start), Ω * (60*Δt - kick.end)
+    # Heun's phase error is (ΩΔt)²/6 = 3e-5 per radian; half a step is ΩΔt/2 = 6e-3
+    assert sim.X[-1, 0] == pytest.approx(F0 / (m * Ω**2) * (np.cos(until) - np.cos(after)), rel=1e-4, abs=0)
+    assert sim.X[-1, 3] == pytest.approx(F0 / Ω * (np.sin(after) - np.sin(until)), rel=1e-4, abs=0)
+
+
+def test_a_trap_that_changes_the_kick_force_must_change_the_impulse_too():
+    """The time loop uses kick_impulse, so a subclass with kick_force alone would lose its force silently"""
+    class SmoothKicks(Trap):
+        def kick_force(self, t):
+            return 1e-15, 0.0
+
+    with pytest.raises(TypeError, match='kick_impulse'):
+        FreeSpaceSimulation(trap=SmoothKicks(kicks=[Kick()]), num_samples=10, Δt=Δt, seed=1, backend='numpy')
 
 
 def test_time_axis_properties():

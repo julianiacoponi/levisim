@@ -15,7 +15,12 @@ import pytest
 from levisim.core.units import ms, ns
 from levisim.physics.kick import Kick
 from levisim.physics.trap import Trap
-from levisim.simulation import FreeSpaceSimulation, backends
+from levisim.simulation import (
+    FreeSpaceSimulation,
+    MultiParticleFreeSpaceSimulation,
+    RigidBodySimulation,
+    backends,
+)
 from levisim.simulation.backends import (
     AUTO_NUMBA_MIN_STEPS,
     choose_threading,
@@ -148,6 +153,25 @@ class ModifiedPhysics(FreeSpaceSimulation):
 
     def dynamics_vector(self, t, X):
         return 1.01 * super().dynamics_vector(t, X)
+
+
+@pytest.mark.parametrize('host', [FreeSpaceSimulation, MultiParticleFreeSpaceSimulation, RigidBodySimulation],
+                         ids=lambda host: host.__name__)
+def test_a_subclass_with_its_own_step_impulse(host):
+    """The NumPy loop adds the impulse of each step to the state; the compiled kernels, which cannot, refuse it"""
+    from levisim.simulation.backends import UnsupportedBackendError
+    P0 = 1e-22  # kg·m/s
+
+    class Pushed(host):
+        step_impulse = property(lambda self: lambda t0, t1: P0 * (np.arange(self.initial_state().size) == 3))
+
+    kwargs = {'num_samples': 5, 'Δt': Δt, 'seed': 1}
+    difference = Pushed(backend='numpy', **kwargs).X[1:] - host(backend='numpy', **kwargs).X[1:]
+    # 5 pushes of the first particle along x, in a trap that has turned the phase by Ω·5Δt < 0.5
+    np.testing.assert_allclose(difference[:, 3], P0 * np.arange(1, 6), rtol=0.1)
+    if numba_available():
+        with pytest.raises(UnsupportedBackendError, match='overrides'):
+            Pushed(backend='numba', **kwargs)
 
 
 @needs_numba

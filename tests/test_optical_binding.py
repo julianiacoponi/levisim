@@ -11,13 +11,14 @@ from levisim.core.units import mbar, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_matrices
 from levisim.multiphysics.multitrap import MultiTrap
-from levisim.physics import Bead, Gas, OpticalBinding, Spheroid, Trap, Tweezer
+from levisim.physics import Bead, Gas, OpticalBinding, Sphere, Spheroid, Trap, Tweezer
 from levisim.physics.interactions import (
     dipole_field,
     dipole_green_tensor,
     dipole_green_tensor_derivatives,
     tweezer_field,
 )
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.simulation import MultiParticleFreeSpaceSimulation
 
 k_1064 = 2 * π / (1064 * nm)
@@ -197,6 +198,26 @@ def test_first_order_and_self_consistent_agree_at_large_separation():
     assert differences[-1] < differences[0] / 3
 
 
+@pytest.mark.parametrize('d0', [0.8*μm, 1.6*μm])
+def test_self_consistent_binding_of_two_dipoles_in_closed_form(d0):
+    """
+    Two dipoles along y, a distance d0 apart along x: p_1 = α(E_1 + g·E_2)/(1 - g²) and p_2 likewise, with g = α·G and
+    G the transverse dipole field at d0; the force on particle 2 along x is ½·Re(p_2*·G'·p_1)
+    """
+    traps = pair(d0, φ1=0.7)
+    positions, particles = at_foci(traps)
+    α = traps[0].tweezer.effective_polarisability(particles[0])
+    E = traps[0].tweezer.E0 * np.exp(1j * np.array([0.7, 0]))
+    kd = k_1064 * d0
+    G = k_1064**3 / (4*π*ε0) * np.exp(1j*kd) * (1/kd + 1j/kd**2 - 1/kd**3)
+    dG = k_1064**4 / (4*π*ε0) * np.exp(1j*kd) * (1j/kd - 2/kd**2 - 3j/kd**3 + 3/kd**4)
+    p = α * (E + α * G * E[::-1]) / (1 - (α * G)**2)
+    binding = OpticalBinding(traps=traps, order='self_consistent', overlap_tolerance=1)
+    np.testing.assert_allclose(binding.induced_dipoles(positions, particles)[:, 1], p, rtol=1e-12)
+    F = 0.5 * np.real(np.conj(p) * dG * p[::-1]) * np.array([-1, 1])
+    np.testing.assert_allclose(binding.forces(positions, particles)[:, 0], F, rtol=1e-10)
+
+
 @pytest.mark.parametrize('field', ['gaussian', 'plane_wave'])
 def test_far_field_coupling_is_rieser_eq_s3(field):
     # The zz stiffness tends to Rieser et al.'s Eq. (S3), K = [[k1 + k2, -(k1 + k2)], [-(k1 - k2), k1 - k2]],
@@ -295,6 +316,47 @@ def test_mismatched_wavelengths_do_not_bind():
     assert np.all(F == 0) and np.all(K == 0)
 
 
+@pytest.mark.parametrize('particle, kR', [
+    (Sphere(r=150*nm), 0.886), (Spheroid(150*nm, 150*nm), 0.886), (Spheroid(400*nm, 100*nm), 2.36),
+    (TabulatedParticle.from_particle(Spheroid(400*nm, 250*nm), gas=Gas()), 1.73), (Spheroid(100*nm, 50*nm), None),
+], ids=['sphere', 'equal axes', 'needle', 'tabulated', 'small'])
+def test_particles_too_large_for_a_point_dipole_warn(particle, kR, levisim_warnings):
+    """k times the largest half-dimension, or the radius of the sphere of the same volume of a tabulated particle"""
+    traps = pair(4*μm, particles=[particle, particle])
+    OpticalBinding(traps=traps).forces(*at_foci(traps))
+    messages = [message for message in levisim_warnings if 'point-dipole model is inaccurate' in message]
+    assert len(messages) == (0 if kR is None else 2)
+    assert all(f'has kR = {kR:.3g} > 0.6' in message for message in messages)
+
+
+def test_overlapping_tweezers_warn(levisim_warnings):
+    """Foci 1 μm apart, waists of 0.73 μm: the other tweezer's field, left out, is exp(-(1/0.73)²) of a particle's own"""
+    far, near = pair(5*μm, r=60*nm), pair(1*μm, r=60*nm)
+    OpticalBinding(traps=far).forces(*at_foci(far))
+    assert not [message for message in levisim_warnings if 'envelopes overlap' in message]
+    OpticalBinding(traps=near).forces(*at_foci(near))
+    messages = [message for message in levisim_warnings if 'envelopes overlap' in message]
+    assert len(messages) == 2
+    assert all(f'at particle {n} is {np.exp(-(1/0.73)**2):.3g} of its own' in message for n, message in enumerate(messages))
+
+
+def test_a_trap_with_two_tweezers_binds_with_the_first_and_warns(levisim_warnings):
+    """1064 nm and 976 nm in each trap: the force is that of the first tone alone, and each trap is named once"""
+    first, second = pair(4*μm), pair(4*μm, λ2=976*nm)
+    second[0].tweezer = Tweezer(Power=400*mW, wx0=730*nm, wy0=730*nm, λ=976*nm)
+    both = [Trap(particle=a.bead, fields=[a.tweezer, b.tweezer], position=a.position) for a, b in zip(first, second)]
+    F = OpticalBinding(traps=first).forces(*at_foci(first))
+    assert not [message for message in levisim_warnings if 'optical element' in message]
+    binding = OpticalBinding()
+    for _ in range(2):
+        binding.attach_traps(both)
+        np.testing.assert_array_equal(binding.forces(*at_foci(both)), F)
+    messages = [message for message in levisim_warnings if 'optical element' in message]
+    assert len(messages) == 2
+    assert all(f'trap {n} holds 1 more optical element(s) besides its first tweezer (λ = 1064 nm)' in message
+               for n, message in enumerate(messages))
+
+
 def test_momentum_balance_of_two_radiating_dipoles():
     # two fixed dipoles: the total force on them is minus the momentum per unit time that their
     # radiation carries away, which is the far-field interference term (each dipole alone radiates
@@ -341,26 +403,33 @@ def test_multitrap_attaches_its_traps_and_converts_the_stiffness():
     K = binding.stiffness_blocks(mtrap.interaction_positions, [trap.bead for trap in mtrap.traps])
     np.testing.assert_array_equal(K, mtrap.interaction_stiffness_blocks)
     G = mtrap.mechanical_coupling_matrix
+    A, _ = quadrature_matrices(mtrap, cavity=False)
     labels = mtrap.labels
     for j, k in (('z1', 'z2'), ('z2', 'z1'), ('x1', 'x2'), ('x2', 'z1')):
         dj, dk = mtrap.dimensions[j], mtrap.dimensions[k]
         Kjk = K[dj.trap_index - 1, dk.trap_index - 1, 'xyz'.index(dj.axis), 'xyz'.index(dk.axis)]
         assert G[labels.index(j), labels.index(k)] == pytest.approx(-Kjk * dj.zpf * dk.zpf / ħ, rel=1e-13)
+        # the force of particle k on particle j drives the momentum of j: dP_j/dt = 2·g_jk·X_k
+        assert A[2*labels.index(j) + 1, 2*labels.index(k)] == pytest.approx(-2 * Kjk * dj.zpf * dk.zpf / ħ, rel=1e-13)
     # non-reciprocal: g_12 ≠ g_21
     assert G[labels.index('z1'), labels.index('z2')] != pytest.approx(G[labels.index('z2'), labels.index('z1')], rel=1e-3)
 
 
 def test_rieser_normal_mode_splitting_at_equal_frequencies():
-    # Δφ = 0 at d0 = 3.15 μm: conservative coupling, the CoM mode keeps Ω and the breathing mode
-    # moves by ≈ 2g (Rieser et al. 2022, Eq. (S7))
+    # Δφ = 0 at d0 = 3.15 μm: conservative coupling, the CoM mode (z1 = z2) keeps the frequency of one particle
+    # alone and the breathing mode (z1 = -z2) moves by ≈ 2g (Rieser et al. 2022, Eq. (S7))
     mtrap = rieser_mtrap(3.15*μm, 0.0)
     labels = mtrap.labels
     g = mtrap.mechanical_coupling_matrix[labels.index('z1'), labels.index('z2')]
     A, _ = quadrature_matrices(mtrap, cavity=False)
     index = [2 * labels.index('z1'), 2 * labels.index('z1') + 1, 2 * labels.index('z2'), 2 * labels.index('z2') + 1]
-    frequencies = np.sort(np.abs(np.linalg.eigvals(A[np.ix_(index, index)]).imag))[::2]
+    λ, modes = np.linalg.eig(A[np.ix_(index, index)])
+    z2_over_z1 = modes[2] / modes[0]
+    np.testing.assert_allclose(np.abs(z2_over_z1), 1, rtol=1e-6)
+    CoM, breathing = np.abs(λ[z2_over_z1.real > 0].imag), np.abs(λ[z2_over_z1.real < 0].imag)
     Ω = mtrap.dimensions['z1'].Ω
-    assert frequencies[1] - frequencies[0] == pytest.approx(2 * g, rel=0.05)
+    np.testing.assert_allclose(CoM, mtrap.traps[0].Ωj['z'], rtol=2e-3)       # exact up to 1/(k'·zR)²
+    np.testing.assert_allclose(breathing - CoM, 2 * g, rtol=0.05)
     assert g / Ω == pytest.approx(0.0876, abs=0.002)
 
 
@@ -404,6 +473,58 @@ def test_nonlinear_cavity_simulation_uses_the_binding():
         np.testing.assert_allclose(Δdrift[3 + 6*n:3 + 6*n + 6:2], F[n] * model.parameters[n, 3:6], rtol=1e-12)
     # and changes the simulated trajectories
     assert not np.allclose(sim_with.states, sim_without.states)
+
+
+def signed_mtrap(d0, φ, sign, given_traps=False, r=105*nm):
+    """Two equal traps d0 apart along x whose tweezers have the phases φ and 0 in the sign convention `sign`"""
+    interaction = OpticalBinding(traps=pair(d0, φ1=φ, r=r)) if given_traps else OpticalBinding()
+    return MultiTrap(num_traps=2, Cartesian_axes_per_trap=3, tweezers=[Tweezer(Power=400*mW, wx0=730*nm, wy0=730*nm)] * 2,
+                     beads=[Bead(r=r, Φ=π/2), Bead(r=r, Φ=π/2)], trap_positions=[(0, 0, 0), (d0, 0, 0)],
+                     φn_dict={1: φ, 2: 0.0}, tweezer_phase_sign_convention=sign, interactions=[interaction],
+                     gas_kwargs={'P': 1e-3*mbar}, static_cavity_shifts=False)
+
+
+@pytest.mark.parametrize('given_traps', [False, True])
+def test_multitrap_phase_sign_convention_reaches_the_binding(given_traps):
+    """
+    φ = 0.7 with sign -1 is the light of φ = -0.7: the couplings are those of Rieser et al. (2022),
+    Eq. (S3), for Δφ = -0.7, -K_12 = k1 + k2 and -K_21 = k1 - k2, as with φ = -0.7 and sign +1
+    """
+    d0, r = 39.44*μm, 20*nm  # far apart and small: corrections of order 1/kd = 0.4 % and Im α/Re α = 3e-4
+    k1, k2, _ = far_field_constants(pair(d0, φ1=-0.7, r=r))
+    couplings = []
+    for φ, sign in ((0.7, -1), (-0.7, +1)):
+        mtrap = signed_mtrap(d0, φ, sign, given_traps, r)
+        z1, z2 = mtrap.dimensions['z1'], mtrap.dimensions['z2']
+        i, j = mtrap.labels.index('z1'), mtrap.labels.index('z2')
+        g = mtrap.mechanical_coupling_matrix
+        couplings.append(np.array([g[i, j], g[j, i]]) * ħ / (z1.zpf * z2.zpf))
+        np.testing.assert_allclose(couplings[-1], [k1 + k2, k1 - k2], rtol=0.02)
+    np.testing.assert_allclose(couplings[0], couplings[1], rtol=1e-12)
+
+
+@pytest.mark.parametrize('backend', ['numpy', 'numba'])
+def test_nonlinear_cavity_simulation_gives_the_phase_sign_to_the_binding(backend):
+    """The same light in both sign conventions gives the same nonlinear equilibrium and the same trajectory"""
+    if backend == 'numba':
+        pytest.importorskip('numba')
+    runs = [signed_mtrap(3.2*μm, φ, sign).simulate(model='nonlinear', num_samples=50, seed=1, backend=backend,
+                                                   initial_state='zero') for φ, sign in ((0.7, -1), (-0.7, +1))]
+    r_eq = [run.nonlinear_model.r_eq for run in runs]
+    assert np.abs(r_eq[0][:, 2]).min() > 1*nm  # the binding force moves both particles
+    np.testing.assert_allclose(r_eq[0], r_eq[1], rtol=0, atol=1e-9 * np.abs(r_eq[1]).max())
+    np.testing.assert_allclose(runs[0].u_final, runs[1].u_final, rtol=0, atol=1e-8 * np.abs(runs[1].u_final).max())
+
+
+def test_an_interaction_used_in_free_space_takes_the_phases_as_they_are():
+    """One instance used first in a MultiTrap with sign -1 and then in a MultiParticleFreeSpaceSimulation"""
+    traps = pair(3.2*μm, φ1=0.7)
+    positions, particles = at_foci(traps)
+    binding = signed_mtrap(3.2*μm, 0.7, -1).interactions[0]
+    assert binding.tweezer_phase_sign_convention == -1
+    MultiParticleFreeSpaceSimulation(traps=traps, interactions=[binding], num_samples=2, seed=1)
+    assert binding.tweezer_phase_sign_convention == 1
+    np.testing.assert_array_equal(binding.forces(positions, particles), OpticalBinding(traps=traps).forces(positions, particles))
 
 
 # --------------------------------------------------------------------------------------------------

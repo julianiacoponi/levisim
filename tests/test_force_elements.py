@@ -305,6 +305,33 @@ def test_kick_element_force_matches_trap_kick_force():
         kick.force((0, 0, 0), t, trap.bead)
 
 
+def test_overlapping_kicks_add_up_and_share_their_momentum_over_time():
+    """kick_force sums the active kicks; kick_impulse gives each kick's share of K·pth in the interval"""
+    a = Kick(start=1.0*ms, duration=4e-6, K=10, θ=0.3)
+    b = Kick(start=1.0*ms + 2e-6, duration=8e-6, K=-3, θ=1.1)
+    trap = Trap(kicks=[a, b])
+    p_a = 10 * trap.gas.pth * np.array([np.cos(0.3), np.sin(0.3)])
+    p_b = -3 * trap.gas.pth * np.array([np.cos(1.1), np.sin(1.1)])
+    np.testing.assert_allclose(trap.kick_force(1.0*ms + 3e-6), p_a / 4e-6 + p_b / 8e-6, rtol=1e-12)
+    # the interval holds the last 3 μs of a's 4 μs and the first 5 μs of b's 8 μs
+    np.testing.assert_allclose(trap.kick_impulse(1.0*ms + 1e-6, 1.0*ms + 7e-6), 3/4 * p_a + 5/8 * p_b, rtol=1e-8)
+    np.testing.assert_allclose(trap.kick_impulse(0, 1), p_a + p_b, rtol=1e-8)
+    assert trap.kick_impulse(0, 1.0*ms) == (0, 0)
+
+
+@pytest.mark.parametrize('duration', [0.0, -1e-7, np.nan, np.inf])
+def test_kick_needs_a_positive_duration(duration):
+    """F0 = K·pth/duration; a duration of 0 used to give a kick that never acts"""
+    with pytest.raises(ValueError, match='duration must be positive'):
+        Kick(duration=duration)
+
+
+def test_kick_end_follows_start_and_duration():
+    kick = Kick(start=1.0*ms, duration=2e-6)
+    kick.start = 3.0*ms
+    assert kick.end == 3.0*ms + 2e-6 and kick.is_active(3.0*ms + 1e-6) and not kick.is_active(1.0*ms + 1e-6)
+
+
 # --------------------------------------------------------------------------------------------------
 # gravity
 # --------------------------------------------------------------------------------------------------

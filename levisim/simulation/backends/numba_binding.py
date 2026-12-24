@@ -50,7 +50,7 @@ def encode_binding(binding, particles):
         tweezer = binding.tweezers[n]
         k = tweezer.k
         real[n, :7] = [k, tweezer.zR, tweezer.wx0**2, tweezer.wy0**2, *binding.foci[n]]
-        amplitude = tweezer.E0 * np.exp(1j * tweezer.φ) * binding.polarisation_of(n)
+        amplitude = tweezer.E0 * np.exp(1j * binding.tweezer_phase(n)) * binding.polarisation_of(n)
         f, h = _radial_coefficients(k)
         f1, h1 = _derivative(f, k), _derivative(h, k)
         # the powers are -1, -2, -3 (f), -3, -4, -5 (h), -1..-4 (f'), -3..-6 (h'), in this order

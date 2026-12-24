@@ -62,7 +62,7 @@ class Integrator:
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         """
         Integrates dX = drift(t, X) dt + G dW from X0 over the time points in time_array
@@ -81,6 +81,10 @@ class Integrator:
             project: optional callable X -> X applied to the state after every full step (a
                 projection onto a constraint manifold, e.g. renormalising the quaternion of a
                 rigid body); None (the default) leaves the steps untouched
+            impulse: optional callable (t0, t1) -> the change of the state between t0 and t1 by
+                impulsive forces, which drift leaves out (the kicks of a trap). It is applied as a
+                constant force over each step, impulse(t, t + Δt)/Δt, so a pulse delivers its whole
+                impulse even if it is shorter than a step or starts within one
 
         Returns X of shape (len(time_array) + 1, len(X0)), with X[0] = X0.
         """
@@ -88,6 +92,11 @@ class Integrator:
 
     def __repr__(self):
         return f'{type(self).__name__}(name={self.name!r})'
+
+
+def _step_end(time_array, n, Δt):
+    """End of step n: the start of the next one, so that the steps cover the time without gaps [s]"""
+    return time_array[n + 1] if n + 1 < len(time_array) else time_array[n] + Δt
 
 
 def _allocate(X0, num_steps):
@@ -142,7 +151,7 @@ class KasdinRK4(Integrator):
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         num_steps = len(time_array)
         X = _allocate(X0, num_steps)
@@ -177,6 +186,9 @@ class KasdinRK4(Integrator):
                     g2 = noise_apply(Xn, dW2)
                     g3 = noise_apply(Xn, dW3)
                     g4 = noise_apply(Xn, dW4)
+                if impulse is not None:
+                    f = impulse(t, _step_end(time_array, n, Δt)) / Δt
+                    g1, g2, g3, g4 = g1 + f, g2 + f, g3 + f, g4 + f
 
                 # step 1
                 K1 = (drift(t, Xn) + g1)*Δt
@@ -240,7 +252,7 @@ class Heun(Integrator):
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         num_steps = len(time_array)
         X = _allocate(X0, num_steps)
@@ -254,6 +266,8 @@ class Heun(Integrator):
                 n = start + k
                 t = time_array[n]
                 dP_k = dP[k] if noise_apply is None else noise_apply(X[n], dW[k])
+                if impulse is not None:
+                    dP_k = dP_k + impulse(t, _step_end(time_array, n, Δt))
                 K1 = drift(t, X[n])*Δt + dP_k
                 K2 = drift(t + Δt, X[n] + K1)*Δt + dP_k
                 X[n + 1] = X[n] + 0.5 * (K1 + K2)
@@ -316,6 +330,8 @@ class BAOAB(Integrator):
         A (Δt/2):  q ← q + ½ Δt M⁻¹ p
         B (Δt/2):  p ← p + ½ Δt F(t + Δt, q)
 
+    An impulse J of the step (see `Integrator.integrate`) is added as ½ J in each of the two B steps.
+
     Properties:
 
     - When Γ = 0 and S = 0, reduces identically to symplectic Velocity-Verlet (zero secular energy
@@ -350,7 +366,7 @@ class BAOAB(Integrator):
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         if noise_apply is not None:
             raise ValueError('BAOAB does not support state-dependent noise_apply')
@@ -394,6 +410,11 @@ class BAOAB(Integrator):
                 n = start + k
                 q = X[n, q_idx]
                 p = X[n, p_idx]
+                t_next = _step_end(time_array, n, Δt)
+                if impulse is not None:
+                    # kept apart from F, which the next step uses again
+                    half_J = 0.5 * impulse(time_array[n], t_next)[p_idx]
+                    p = p + half_J
 
                 # B (half kick)
                 p_half = p + half_dt * F
@@ -404,10 +425,11 @@ class BAOAB(Integrator):
                 # A (half drift)
                 q_next = q_half + half_dt * inv_m * p_ou
                 # B (half kick at t_{n+1}, q_{n+1})
-                t_next = float(time_array[n + 1]) if n + 1 < num_steps else float(time_array[n]) + Δt
                 X_zero_p[q_idx] = q_next
-                F = np.asarray(drift(t_next, X_zero_p), dtype=float)[p_idx]
+                F = np.asarray(drift(float(t_next), X_zero_p), dtype=float)[p_idx]
                 p_next = p_ou + half_dt * F
+                if impulse is not None:
+                    p_next = p_next + half_J
 
                 X[n + 1, q_idx] = q_next
                 X[n + 1, p_idx] = p_next

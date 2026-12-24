@@ -18,23 +18,30 @@ import itertools
 
 import numpy as np
 
+from levisim.core.constants import π
+
 __all__ = [
     'Interaction',
     'PairInteraction',
     'as_positions',
     'attach_interaction_traps',
+    'particle_half_dimensions',
     'particle_radius',
 ]
 
 
-def attach_interaction_traps(interaction, traps):
+def attach_interaction_traps(interaction, traps, tweezer_phase_sign_convention=1):
     """
-    Give an interaction the host's Traps (`Interaction.attach_traps`), if it takes them; objects that
-    only implement `forces` and `stiffness_blocks` are left alone
+    Give an interaction the host's Traps (`Interaction.attach_traps`), if it takes them, and the sign
+    s of the tweezer phases in the host's fields, E ∝ exp(i·s·φ) (`tweezer_phase_sign_convention` of
+    MultiTrap, +1 elsewhere), if it has that attribute (`OpticalBinding`); objects that only implement
+    `forces` and `stiffness_blocks` are left alone
     """
     attach = getattr(interaction, 'attach_traps', None)
     if attach is not None:
         attach(traps)
+    if hasattr(interaction, 'tweezer_phase_sign_convention'):
+        interaction.tweezer_phase_sign_convention = tweezer_phase_sign_convention
 
 
 def as_positions(positions, num_particles=None):
@@ -54,6 +61,34 @@ def particle_radius(particle):
     """
     radius = getattr(particle, 'r', None)
     return None if radius is None else float(radius)
+
+
+def particle_half_dimensions(particle):
+    """
+    (inscribed, largest) of a particle: the radius of the largest sphere about its centre of mass that
+    fits inside it, and its largest half-dimension (semi-axis, radius or half length)
+
+    Both are r for a sphere. A particle of unknown shape (`TabulatedParticle`) gives 0 and the radius
+    of the sphere of its volume (its largest half-dimension is not smaller), or 0 without a volume.
+    [m]
+    """
+    radius = particle_radius(particle)
+    if radius is not None:
+        return radius, radius
+    from levisim.physics.shapes import Cylinder, Dumbbell, Ellipsoid
+    if isinstance(particle, Ellipsoid):
+        return min(particle.semi_axes), max(particle.semi_axes)
+    if isinstance(particle, Cylinder):
+        half_dimensions = particle.length / 2, particle.radius
+        return min(half_dimensions), max(half_dimensions)
+    if isinstance(particle, Dumbbell):
+        z1, z2 = particle.sphere_positions
+        inscribed = max(0.0, particle.r1 - abs(z1), particle.r2 - abs(z2))
+        return inscribed, (particle.r1 + particle.separation + particle.r2) / 2
+    try:
+        return 0.0, float((3 * particle.V / (4*π))**(1/3))
+    except (AttributeError, NotImplementedError, ValueError):
+        return 0.0, 0.0
 
 
 class Interaction:
@@ -189,10 +224,28 @@ class PairInteraction(Interaction):
         """(U, dU/dr, d²U/dr²) of one pair at centre-to-centre distance r [J, N, N/m]"""
         raise NotImplementedError
 
+    def contact_distance(self, particle_j, particle_k):
+        """
+        The centre-to-centre distance at which the two particles touch; 0 (the default) for points
+        [m]
+        """
+        return 0.0
+
     def check_separation(self, r, particle_j, particle_k):
-        """Hook to reject separations outside the model's validity (raises ValueError)"""
-        if not r > 0:
-            raise ValueError(f'{self.label}: two particles at the same position')
+        """
+        Hook to reject separations outside the model's validity (raises ValueError): here those up to
+        `contact_distance`, which the compiled time loops check too, at every evaluation of the forces
+        """
+        contact = self.contact_distance(particle_j, particle_k)
+        if r > contact:
+            return
+        if np.isnan(r):
+            reason = 'the distance between two particles is nan (has the integration diverged?)'
+        elif contact == 0:
+            reason = 'two particles at the same position'
+        else:
+            reason = f'the particles overlap (centre-to-centre distance {r:.4g} m ≤ R_j + R_k = {contact:.4g} m)'
+        raise ValueError(f'{self.label}: {reason}')
 
     def _pair_geometry(self, positions, j, k, particles):
         displacement = positions[j] - positions[k]
