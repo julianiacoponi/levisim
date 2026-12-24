@@ -577,9 +577,10 @@ class Tweezer(ForceElement):
     def recoil_torque_noise(self, particle, orientation=None, r0=None):
         """
         Two-sided recoil torque noise of the scattered tweezer light, S_τ = ħk³/(12πε0)·Re(M M†)
-        (`levisim.physics.rotation.recoil_torque_noise`), the rotational counterpart of `noise`
-        (Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)). Zero for a sphere of isotropic
-        material.
+        (Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)), and of the absorbed light, ħ² times
+        the absorption rate about the axes across the polarisation of a sphere
+        (`levisim.physics.rotation.recoil_torque_noise`), the rotational counterpart of `noise`. Zero for
+        a lossless sphere of isotropic material.
         [N²·m²/Hz]
         """
         from levisim.physics.rotation import recoil_torque_noise

@@ -272,11 +272,14 @@ class SpectralDensityTheory:
 
     @property
     def γxy(self):
-        """ The coherence of the x(t), y(t) signals """
-        X = (self.β**2 * np.cos(self.ψ) * np.sin(self.ψ))**2
-        B = 1 + self.β**2
-        # coherence of x, y signals
-        return np.sqrt(X / (X + B))
+        """
+        The coherence of the x(t), y(t) signals, ``|Sxy| / √(Sxx Syy) = |Sfψ| / √(Sffx Sffy)`` at every
+        frequency (0 without any force noise). With the same thermal noise on both axes it is
+        ``β² |cos ψ sin ψ| / √((1 + β² cos²ψ) (1 + β² sin²ψ))``, 1/2 for β = √2 and ψ = 45°
+        [·]
+        """
+        total = np.sqrt(self.Sffx) * np.sqrt(self.Sffy)
+        return np.abs(self.Sfψ) / total if total > 0 else 0.0
 
     # SUSCEPTIBILITES
     def χ(self, Ωj, Γj, ω):

@@ -185,7 +185,18 @@ $$
 with $c_1 = 4 - 3\alpha_c + \pi\alpha_c\gamma_s/2$. For a sphere with $\alpha_c = \gamma_s = 1$,
 $\Gamma_\text{rot} = \frac{5/4}{1 + \pi/8}\Gamma_\text{th}$. Spheres and cylinders use closed-form
 expressions; ellipsoids, spheroids, and dumbbells evaluate cached Gauss quadratures (unshadowed
-surface flux, exact for convex bodies; sphere-sphere shadowing in a dumbbell is neglected).
+surface flux, exact for convex bodies). In a dumbbell the shadow that each sphere casts on the other is
+neglected: for touching spheres the drag along the axis comes out 27 % too large, and the ratio of the
+drags across and along the axis is 1 instead of 1.26 (Ahn et al., Nat. Nanotechnol. **15**, 89 (2020),
+measured 1.23 ± 0.02).
+
+"Free-molecular" means a mean free path much longer than the particle, a Knudsen number
+$\text{Kn} = \lambda_\text{mfp}/r \gg 1$ (`Gas.knudsen_number`; $r$ is the radius of the sphere of equal
+volume). In a denser gas the true drag lies below these tensors, which are too large by a factor of
+up to about $1 + 0.6/\text{Kn}$: 1.06 at $\text{Kn} = 10$, 1.6 at $\text{Kn} = 1$, and 10 for a sphere of
+radius 1 μm in air at atmospheric pressure. `Trap` issues a `LevisimWarning` for $\text{Kn} < 10$.
+`Gas.from_damping(Γ, particle)` gives the pressure at which a particle of any shape has the
+translational damping rate $\Gamma$ (the mean of its three rates).
 
 ## Tabulated particles
 
@@ -207,8 +218,9 @@ tab = TabulatedParticle.from_particle(Spheroid(150e-9, 50e-9), gas=Gas())
 Inputs are validated at construction: $\mathbf I$ must be symmetric positive-definite satisfying
 $I_1 + I_2 \ge I_3$; each $\boldsymbol\alpha$ must be symmetric and passive
 ($\mathrm{Im}\,\boldsymbol\alpha \succeq 0$ under $e^{-i\omega t}$); damping tensors must have
-real non-negative eigenvalues. Tabulated damping scales to other gases as $\Gamma \propto P\sqrt{m_g/T}$
-(and diffusion as $D \propto P\sqrt{m_g T}$; pass `translational_diffusion` / `rotational_diffusion`
+real non-negative eigenvalues. Tabulated damping scales to other gases as
+$\Gamma \propto P m_g\bar v/T$, i.e. $P\sqrt{m_g/T}$ unless `Gas(vth=...)` sets the mean speed $\bar v$
+(and diffusion as $D \propto P m_g\bar v$; pass `translational_diffusion` / `rotational_diffusion`
 explicitly whenever $\gamma_s \neq 1$).
 
 The tabulated $\boldsymbol\alpha$ is the one *without* radiation reaction, which levisim adds. A T-matrix,

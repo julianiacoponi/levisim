@@ -3,12 +3,16 @@ Rigid-body rotation: kinematics, torques, recoil torque noise, RigidBodySimulati
 librational dimensions of MultiTrap (levisim.physics.rotation, levisim.simulation.rigid_body)
 """
 
+import warnings
+
 import numpy as np
 import pytest
 from scipy.linalg import expm
+from scipy.spatial.transform import Rotation
 
 from levisim.core.constants import kB, ħ, ε0, π
-from levisim.core.units import degrees, kHz, mbar, nm
+from levisim.core.units import degrees, kHz, mbar, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod as Q,
 )
@@ -18,6 +22,7 @@ from levisim.physics import (
     Ellipsoid,
     Gas,
     HarmonicPotential,
+    Material,
     Spheroid,
     Trap,
     Tweezer,
@@ -123,7 +128,7 @@ def test_torque_stiffness_is_the_derivative_of_the_torque(ψ):
 
 
 def test_spin_torque_on_a_sphere_is_the_absorbed_power_over_ω():
-    from levisim.physics import Material, Sphere
+    from levisim.physics import Sphere
     lossless = Bead()
     absorbing = Sphere(r=60*nm, material=Material('lossy glass', 2200.0, permittivity=2.1 + 0.02j))
     for ψ in (π/4, 0.2, -0.3):
@@ -200,6 +205,51 @@ def test_recoil_torque_noise_principal_frame_and_rudolph_weights():
     assert np.all(S == 0)
 
 
+def test_torque_noise_of_an_absorbing_sphere_is_the_shot_noise_of_its_photons():
+    from levisim.physics import Sphere
+    from levisim.physics.materials import GOLD
+    sphere = Sphere(r=40*nm, material=GOLD, λ=1064*nm)
+    for ψ, ζ in ((0, 0), (0.3, 0.4), (π/4, 0)):
+        tweezer = Tweezer(Power=100e-3, λ=1064*nm, polarisation=Tweezer.elliptical_polarisation(ψ, ζ))
+        k, α = tweezer.k, tweezer.effective_polarisability(sphere)
+        # extinction minus scattering cross-section, times the photon flux of the focus
+        σ = k * np.imag(α) / ε0 - k**4 * abs(α)**2 / (6 * π * ε0**2)
+        photons = σ * tweezer.I0 / (ħ * tweezer.ω)
+        e = tweezer.polarisation
+        S = tweezer.recoil_torque_noise(sphere)
+        np.testing.assert_allclose(S, ħ**2 * photons * (np.eye(3) - np.real(np.outer(e, np.conj(e)))), rtol=1e-9, atol=1e-9 * S.max())
+        assert S[2, 2] == pytest.approx(5.65e-56, rel=2e-3, abs=0)
+
+
+@pytest.mark.parametrize('gyrotropic', [False, True])
+def test_torque_noise_of_an_absorbing_ellipsoid_against_the_scattering_matrix(gyrotropic):
+    """
+    The electric dipole wave with polarisation amplitudes a (a†a photons per second) leaves as S a + N b, S = 1 + 2iβα,
+    β = k³/6πε0, with vacuum b from the losses, N N† = 1 - S S†; the torque is the angular momentum a† L a that comes in
+    minus the one that goes out, (L_i)_jk = -iħ ε_ijk
+    """
+    particle = Ellipsoid(14*nm, 9*nm, 6*nm, material=Material('lossy glass', 2200.0, permittivity=2.1 + 1e-6j),
+                         orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0.35, 0.6))
+    α, E, β = tweezer.lab_effective_polarisability(particle), tweezer.field_vector((0, 0, 0)), tweezer.k**3 / (6 * π * ε0)
+    if gyrotropic:  # a magnetised particle: an antisymmetric part, with loss, of the polarisability before its radiation reaction
+        bare = np.linalg.inv(np.linalg.inv(α) + 1j * β * np.eye(3))
+        weakest_loss = np.linalg.eigvalsh((bare - np.conj(bare).T) / 2j).min()
+        bare = bare + (0.8 * weakest_loss + 0.05j * np.linalg.norm(bare)) * np.cross(np.eye(3), (0.3, -0.5, 0.8))
+        α = np.linalg.inv(np.linalg.inv(bare) - 1j * β * np.eye(3))
+    S, a, L = np.eye(3) + 2j * β * α, E / np.sqrt(8 * ħ * β), 1j * ħ * GENERATORS
+    vacuum = [L[i] - np.conj(S).T @ L[i] @ S for i in range(3)]
+    losses = np.eye(3) - S @ np.conj(S).T
+    scattered, absorbed = np.zeros((3, 3)), np.zeros((3, 3))
+    for i in range(3):
+        for j in range(3):
+            scattered[i, j] = np.real(np.conj(a) @ vacuum[i] @ np.conj(vacuum[j]).T @ a)
+            absorbed[i, j] = np.real(np.conj(S @ a) @ L[i] @ losses @ L[j] @ S @ a)
+    assert 0.2 < absorbed.max() / scattered.max() < 5  # the test sees both
+    # recoil_torque_noise keeps the leading order in β‖α‖ = 5e-5
+    np.testing.assert_allclose(recoil_torque_noise(α, E, tweezer.k), scattered + absorbed, atol=2e-4 * (scattered + absorbed).max())
+
+
 def test_libration_recoil_heating_rate():
     trap = Trap(tweezer=Tweezer(), particle=aligned_spheroid())
     S = np.diag(trap.torque_noise_psd)
@@ -207,6 +257,72 @@ def test_libration_recoil_heating_rate():
         j = (0, 2)[i]
         assert trap.libration_recoil_heating_rates[axis] == pytest.approx(S[j] / (2 * trap.Ij[axis] * ħ * trap.Ωθ[axis]))
     assert trap.libration_recoil_heating_rates['β'] == 0.0
+
+
+def prolate_spheroid_in_linear_light(a, b, ρ, ε, E0, k):
+    """
+    Closed forms for the two confined librations of a point dipole with the polarisability of a prolate spheroid, its long
+    axis along the polarisation: frequency, moment of inertia and recoil torque noise
+    """
+    e = np.sqrt(1 - (b / a)**2)
+    L_par = (1 - e**2) / e**3 * (np.arctanh(e) - e)  # depolarisation factor along the long axis
+    V = 4 * π / 3 * a * b**2
+    β = k**3 / (6 * π * ε0)
+    α_par, α_perp = (ε0 * V * (ε - 1) / (1 + (L - 1j * β * V * ε0) * (ε - 1)) for L in (L_par, (1 - L_par) / 2))
+    K = E0**2 * (0.5 * np.real(α_par - α_perp) - β * np.imag(np.conj(α_par) * α_perp))
+    I = ρ * V * (a**2 + b**2) / 5
+    return np.sqrt(K / I), I, ħ * β / 2 * abs(α_par - α_perp)**2 * E0**2
+
+
+@pytest.mark.parametrize('ζ', [0, 30 * degrees, 135 * degrees])
+def test_librations_for_any_direction_of_the_polarisation(ζ):
+    """Turning the light and the particle together about the beam changes nothing but the axes of the librations"""
+    a, b, ρ, ε = 90*nm, 55*nm, 2100.0, 2.3
+    polarisation = np.array([-np.sin(ζ), np.cos(ζ), 0])
+    particle = Spheroid(a=a, b=b, material=Material('glass', ρ, permittivity=ε), orientation=body_axis_to_quaternion(polarisation))
+    tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0, ζ))
+    trap = Trap(tweezer=tweezer, particle=particle, finite_size_torque=False)
+    Ω, I, S = prolate_spheroid_in_linear_light(a, b, ρ, ε, tweezer.E0, tweezer.k)
+
+    frequencies, axes = trap.libration_modes
+    np.testing.assert_allclose(frequencies, [0, Ω, Ω], rtol=1e-9)
+    assert abs(axes[:, 0] @ polarisation) == pytest.approx(1, rel=1e-12, abs=0)  # the free rotation
+    for n in axes.T[1:]:
+        assert n @ particle.lab_inertia_tensor @ n == pytest.approx(I, rel=1e-9, abs=0)
+        assert n @ trap.torque_noise_psd @ n == pytest.approx(S, rel=1e-9, abs=0)
+
+    if ζ == 0:
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            for axis in ('α', 'γ'):
+                assert trap.Ωθ[axis] == pytest.approx(Ω, rel=1e-9, abs=0)
+                assert trap.θ_zpf[axis] == pytest.approx(np.sqrt(ħ / (2 * I * Ω)), rel=1e-9, abs=0)
+                assert trap.libration_recoil_heating_rates[axis] == pytest.approx(S / (2 * I * ħ * Ω), rel=1e-9, abs=0)
+        assert trap.Ωθ['β'] == trap.libration_recoil_heating_rates['β'] == 0
+        assert trap.θ_zpf['β'] == np.inf
+    else:
+        # the frequencies about x, y, z are not those of the particle: 641, 641 and 830 kHz instead of 0, 830 and 830 kHz for
+        # a 70:50 nm spheroid at 45 degrees
+        for name in ('Ωθ', 'θ_zpf', 'libration_recoil_heating_rates'):
+            with pytest.warns(LevisimWarning, match='Use `Trap.libration_modes`') as record:
+                getattr(trap, name)
+            assert [w.filename for w in record] == [__file__]
+
+
+def test_libration_frequencies_of_an_aligned_particle_need_no_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        # the spin torque of elliptical light couples the librations, which changes the frequencies by less than 1e-4
+        for ψ in (0, 0.2, π/4):
+            tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(ψ))
+            for particle in (aligned_spheroid(), Bead(), Ellipsoid(90*nm, 60*nm, 40*nm)):
+                trap = Trap(tweezer=tweezer, particle=particle)
+                frequencies, modes = np.sort(list(trap.Ωθ.values())), trap.libration_modes[0]
+                np.testing.assert_allclose(frequencies, modes, rtol=1e-4, atol=1e-4 * np.max(modes))
+        # nothing is computed when the three frequencies were measured
+        turned = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((0.6, 0.8, 0)))
+        measured = {'α': 800 * kHz, 'β': 20 * kHz, 'γ': 700 * kHz}
+        assert Trap(tweezer=Tweezer(), particle=turned, override_Ω_dict=measured).Ωθ == measured
 
 
 # --------------------------------------------------------------------------------------------------
@@ -414,6 +530,11 @@ def test_static_libration_terms_against_finite_differences():
     # 10⁻⁶ of the largest entry, which differs between platforms and numpy versions
     assert np.allclose(H[3:, 3:], K_θθ, rtol=1e-4, atol=1e-5 * np.max(np.abs(K_θθ)))
     assert np.allclose(H[:3, 3:], K_rθ, rtol=1e-4, atol=1e-5 * np.max(np.abs(K_rθ)))
+    # the static torque is minus the first derivative (the tweezer exerts none on the aligned particle)
+    h = 1e-4
+    τ = np.array([-(U(np.eye(6)[3 + j] * h) - U(-np.eye(6)[3 + j] * h)) / (2 * h) for j in range(3)])
+    assert np.max(np.abs(τ)) > 1e-23
+    np.testing.assert_allclose(mt.librational_static_torques[1], τ, rtol=1e-6, atol=1e-6 * np.max(np.abs(τ)))
 
 
 def test_librational_frequencies_and_damping():
@@ -437,11 +558,14 @@ def test_all_methods_agree_with_librations():
         assert np.all(np.isfinite(spectrum)) and np.max(spectrum) > 0
 
 
-def test_free_space_jacobian_matches_trap_libration_frequencies():
+@pytest.mark.parametrize('ζ', [0, 40 * degrees])
+def test_free_space_jacobian_matches_trap_libration_frequencies(ζ):
     """Jacobian of the rigid-body drift at the aligned equilibrium: the libration eigenfrequencies
-    are Trap.Ωθ (the linear model of MultiTrap without a cavity)"""
-    particle = aligned_spheroid()
-    trap = Trap(tweezer=Tweezer(), particle=particle)
+    are Trap.Ωθ (the linear model of MultiTrap without a cavity) for a particle along y, and those of
+    Trap.libration_modes for any direction of the polarisation (here in a round beam)"""
+    particle = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((-np.sin(ζ), np.cos(ζ), 0)))
+    waists = {} if ζ == 0 else {'wx0': 0.7*μm, 'wy0': 0.7*μm}
+    trap = Trap(tweezer=Tweezer(polarisation=Tweezer.elliptical_polarisation(0, ζ), **waists), particle=particle)
     sim = RigidBodySimulation(trap=trap, num_samples=1, Δt=1e-9, gas_damping=False)
     X0 = sim.initial_state()
     # coordinates: small rotation vector θ (lab) and the lab angular momentum
@@ -462,8 +586,11 @@ def test_free_space_jacobian_matches_trap_libration_frequencies():
         J[:, j] = (f(e) - f(-e)) / (2 * h[j])
     eigenvalues = np.linalg.eigvals(J)
     frequencies = np.sort(np.abs(eigenvalues.imag))[::2]
-    expected = np.sort([trap.Ωθ['α'], trap.Ωθ['β'], trap.Ωθ['γ']])
-    assert np.allclose(frequencies, expected, rtol=1e-6, atol=1.0)
+    # the round-off of the finite differences is an offset of the squares, which matters for the free rotation
+    squares = trap.libration_modes[0]**2
+    assert np.allclose(frequencies**2, squares, rtol=2e-6, atol=1e-11 * np.max(squares))
+    if ζ == 0:
+        assert np.allclose(frequencies, np.sort(list(trap.Ωθ.values())), rtol=1e-6, atol=1.0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -477,6 +604,116 @@ def controlled_simulation(**kwargs):
                   'ω0': (1e4, 2e4, 3e4)}
     common.update(kwargs)
     return RigidBodySimulation(**common)
+
+
+def noise_densities(sim):
+    """
+    3×3 noise densities of dp/dt (lab frame) and dL/dt (body frame) at the initial state, from what sim.noise_apply makes of
+    each of the independent noises
+    """
+    S = sim.noise_spectral_densities()
+    columns = np.array([sim.noise_apply(sim.initial_state(), unit) for unit in np.eye(len(S))])
+    return tuple(np.einsum('k,ki,kj->ij', S, columns[:, part], columns[:, part]) for part in (slice(3, 6), slice(10, 13)))
+
+
+def test_rigid_body_gas_noise_keeps_the_thermal_distribution():
+    particle = Ellipsoid(90*nm, 65*nm, 40*nm, orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    gas = Gas(P=3 * mbar, T=250.0)
+    sim = RigidBodySimulation(trap=Trap(fields=[], particle=particle, gas=gas), num_samples=5, Δt=1e-9, seed=1)
+    # the friction of the equations of motion, from the drift itself: dp/dt = -A p, dL/dt = -B L (L small enough to drop ω × L)
+    def friction(index, step):
+        X = np.array([sim.initial_state()] * 2)
+        X[:, index] += [step, -step]
+        return (sim.drift(0.0, X[1]) - sim.drift(0.0, X[0])) / (2 * step)
+    A = np.array([friction(3 + j, 1e-20)[3:6] for j in range(3)]).T
+    B = np.array([friction(10 + j, 1e-30)[10:13] for j in range(3)]).T
+    # the momenta keep the covariances m kB T and I kB T if the noise density is what the friction takes from them
+    m, I = particle.m, particle.inertia_tensor
+    S_p, S_L = noise_densities(sim)
+    np.testing.assert_allclose(S_p, m * kB * gas.T * (A + A.T), rtol=1e-6, atol=1e-6 * S_p.max())
+    np.testing.assert_allclose(S_L, kB * gas.T * (B @ I + I @ B.T), rtol=1e-6, atol=1e-6 * S_L.max())
+    np.testing.assert_allclose(np.diag(S_L), 2 * kB * gas.T * np.diag(particle.rotational_damping_tensor(gas) @ I), rtol=1e-9)
+
+
+def test_rigid_body_recoil_noise_of_a_turned_particle():
+    particle = Ellipsoid(90*nm, 65*nm, 40*nm, orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    tweezer = Tweezer(polarisation=Tweezer.elliptical_polarisation(0.3, 0.5))
+    # a pressure at which the recoil and the gas give noises of the same order
+    trap = Trap(fields=[tweezer], particle=particle, gas=Gas(P=1e-8 * mbar))
+    (S_p_gas, S_L_gas), (S_p, S_L) = (
+        noise_densities(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, recoil=recoil)) for recoil in (False, True)
+    )
+    # the torque noise in the frame of the particle, where α is diagonal: M_il = Σ_k ε_ilk (α_l - α_k) E_k in the notation of
+    # levisim.physics.rotation
+    R0 = Rotation.from_quat(np.roll(particle.orientation, -1)).as_matrix()  # (x, y, z, w) in scipy
+    E = R0.T @ tweezer.polarisation * tweezer.E0
+    α = np.diag(particle.body_effective_polarisability_tensor(tweezer.k))
+    S_τ = np.zeros((3, 3))
+    for i, j, l in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+        S_τ[i, i] = abs(α[j] - α[l])**2 * (abs(E[j])**2 + abs(E[l])**2)
+        S_τ[i, j] = S_τ[j, i] = -np.real((α[l] - α[j]) * np.conj(α[l] - α[i]) * E[j] * np.conj(E[i]))
+    S_τ *= ħ * tweezer.k**3 / (12 * π * ε0)
+    np.testing.assert_allclose(S_L - S_L_gas, S_τ, rtol=1e-9, atol=1e-9 * S_τ.max())
+    S_F = tweezer.noise(particle)
+    np.testing.assert_allclose(S_p - S_p_gas, S_F, rtol=1e-9, atol=1e-9 * S_F.max())
+
+
+def test_recorded_angles_and_velocities_against_the_rotation_matrices():
+    particle = Ellipsoid(90*nm, 65*nm, 40*nm, orientation=axis_angle_quaternion((1, -2, 0.5), 0.9))
+    ω0 = np.array([3e5, -2e5, 4e5])
+    sim = RigidBodySimulation(trap=free_trap(particle), num_samples=1500, Δt=2e-9, ω0=ω0, gas_damping=False,
+                              record_angular_velocity=True, zero_mean=False)
+    np.testing.assert_allclose(sim.angular_velocities_lab()[0], ω0, rtol=1e-12)
+    R = Rotation.from_quat(sim.quaternions[:, [1, 2, 3, 0]]).as_matrix()  # body to lab, (x, y, z, w) in scipy
+    θ = np.array([sim.traces[axis].values for axis in 'αβγ']).T
+    assert np.max(np.abs(θ)) > 0.5  # a turn of the order of a radian
+    np.testing.assert_allclose(Rotation.from_rotvec(θ).as_matrix() @ R[0], R, atol=1e-12)
+    # R(t + Δt) R(t - Δt)ᵀ is the rotation by 2 ω Δt about the lab axes
+    ω = Rotation.from_matrix(R[2:] @ R[:-2].transpose(0, 2, 1)).as_rotvec() / (2 * sim.Δt)
+    recorded = np.array([sim.traces[axis].values for axis in ('ωx', 'ωy', 'ωz')]).T
+    assert np.max(np.abs(np.ptp(recorded, axis=0))) > 1e5  # the lab velocity precesses
+    np.testing.assert_allclose(recorded[1:-1], ω, atol=1e-5 * np.linalg.norm(ω0))
+
+
+def test_rigid_body_force_noise_contains_the_directed_noise_of_the_trap():
+    from levisim.simulation import FreeSpaceSimulation
+    β, ψ = 1.3, 25 * degrees
+    particle = aligned_spheroid()
+    gas = Gas(P=5 * mbar)
+    trap = Trap(tweezer=Tweezer(), particle=particle, gas=gas, β=β, ψ=ψ)
+    # fluctuation-dissipation for the gas and β² times the thermal noise density along (cos ψ, sin ψ, 0), as in the free-space
+    # simulation of the same trap
+    n = np.array([np.cos(ψ), np.sin(ψ), 0])
+    S = 2 * kB * gas.T * particle.m * (trap.Γth_tensor + β**2 * trap.Γth * np.outer(n, n))
+    sim = RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1)
+    np.testing.assert_allclose(noise_densities(sim)[0], S, rtol=1e-12, atol=1e-12 * S.max())
+    np.testing.assert_allclose(sim.momentum_noise_psd, S, rtol=1e-12, atol=1e-12 * S.max())
+    free = FreeSpaceSimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1)
+    G = free.noise_matrix()[3:6]
+    np.testing.assert_allclose(G @ np.diag(free.noise_spectral_densities()) @ G.T, S, rtol=1e-12, atol=1e-12 * S.max())
+    # the tweezer shorthand has β = √2; without gas noise there is neither
+    assert Trap(tweezer=Tweezer(), particle=particle).β == pytest.approx(np.sqrt(2), rel=1e-15, abs=0)
+    for quiet in ({'gas_noise': False}, {'gas_damping': False}):
+        assert not np.any(noise_densities(RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, seed=1, **quiet)))
+
+
+def test_rigid_body_says_that_it_does_not_use_measured_frequencies():
+    measured = {'x': 200 * kHz, 'y': 170 * kHz, 'z': 60 * kHz, 'γ': 500 * kHz}
+    trap = Trap(tweezer=Tweezer(), particle=aligned_spheroid(), override_Ω_dict=measured, finite_size_torque=False)
+    with pytest.warns(LevisimWarning, match=r'not its measured frequencies \(override_Ω_dict: x, y, z, γ\)\. ') as record:
+        sim = RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, gas_damping=False)
+    assert [w.filename for w in record] == [__file__]  # it points at the line of the user
+    # the motion has the frequencies of the beam: 161.5, 140.2 and 36.2 kHz
+    beam = Trap(tweezer=Tweezer(), particle=aligned_spheroid(), finite_size_torque=False)
+    X = sim.initial_state().copy()
+    X[:3] = 1e-12
+    force, _, _ = sim.forces_and_torques(0.0, X)
+    np.testing.assert_allclose(np.sqrt(-force / (sim.m * X[:3])), [beam.Ωx, beam.Ωy, beam.Ωz], rtol=1e-8)
+    assert sim.trap.Ωx == 200 * kHz
+    # the finite-size torque is the exception: it takes the curvature of the trap from them
+    trap = Trap(tweezer=Tweezer(), particle=aligned_spheroid(), override_Ω_dict=measured)
+    with pytest.warns(LevisimWarning, match='only the finite-size torque takes its curvature from them'):
+        RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, gas_damping=False)
 
 
 @pytest.mark.parametrize('method', ['vector_4', 'vector_2'])
@@ -508,6 +745,12 @@ def test_angular_damping_and_torque_drive():
     t = sim.time_array
     expected = 1e-24 / (I * 2e5) * (1 - np.exp(-2e5 * t))
     assert np.max(np.abs(ω - expected)) < 1e-6 * expected[-1]
+    # an oscillating torque τ cos(ω t + φ) alone: L_z = τ (sin(ω t + φ) - sin φ)/ω
+    τ, ω_drive, φ = 3e-24, 2 * π * 1.7e5, 0.6
+    sim = RigidBodySimulation(trap=free_trap(particle), num_samples=2000, Δt=1e-8, gas_damping=False,
+                              torque_drive={'amplitude': (0, 0, τ), 'ω': ω_drive, 'phase': φ})
+    expected = τ * (np.sin(ω_drive * sim.time_array + φ) - np.sin(φ)) / ω_drive
+    np.testing.assert_allclose(sim.angular_momenta_lab()[:, 2], expected, atol=1e-6 * τ / ω_drive)
 
 
 @pytest.mark.slow
@@ -572,6 +815,81 @@ def test_finite_size_torque_against_finite_differences_and_kamba_eq3():
     assert K[0, 0] / I[0, 0] == pytest.approx((Ω2[2] - Ω2[1]) * (q**2 - r**2) / (q**2 + r**2), rel=1e-10)
     assert K[1, 1] / I[1, 1] == pytest.approx((Ω2[2] - Ω2[0]) * (p**2 - r**2) / (p**2 + r**2), rel=1e-10)
     assert K[2, 2] / I[2, 2] == pytest.approx((Ω2[1] - Ω2[0]) * (p**2 - q**2) / (p**2 + q**2), rel=1e-10)
+
+
+def energy_of_the_whole_particle(tweezer, α_body, semi_axes, R):
+    """-¼ ∫ Re(E*·α·E) dV/V over an ellipsoid with the axes R in the beam (generalised Rayleigh–Gans), by Gauss quadrature"""
+    x, weights = np.polynomial.legendre.leggauss(8)
+    ρ, cosθ, φ = np.meshgrid((x + 1) / 2, x, 2 * π * np.arange(12) / 12, indexing='ij')
+    sinθ = np.sqrt(1 - cosθ**2)
+    points = np.stack([ρ * sinθ * np.cos(φ), ρ * sinθ * np.sin(φ), ρ * cosθ]).reshape(3, -1) * np.reshape(semi_axes, (3, 1))
+    w = np.broadcast_to((weights * (x + 1)**2)[:, None, None] * weights[None, :, None], ρ.shape).ravel()
+    X, Y, Z = R @ points
+    wz2 = 1 + (Z / tweezer.zR)**2
+    intensity = np.exp(-2 * (X**2 / tweezer.wx0**2 + Y**2 / tweezer.wy0**2) / wz2) / wz2
+    e = tweezer.polarisation
+    a = np.real(np.conj(e) @ (R @ α_body @ R.T) @ e)
+    return -0.25 * tweezer.E0**2 * a * np.sum(w * intensity) / np.sum(w)
+
+
+GYROTROPIC = np.array([[2.1, 0.1j, 0], [-0.1j, 2.1, 0], [0, 0, 2.1]])  # permittivity of a particle magnetised along z
+
+
+@pytest.mark.parametrize('ψ, ζ, permittivity', [(0.3, 0.0, 2.1), (0.4, 0.5, GYROTROPIC)])
+def test_finite_size_torque_is_the_derivative_of_the_energy_of_the_whole_particle(ψ, ζ, permittivity):
+    # small against the waist, so that the quadratic expansion of the intensity is good to 6e-4
+    semi_axes = np.array([6*nm, 10*nm, 15*nm])
+    tweezer = Tweezer(wx0=0.7*μm, wy0=0.9*μm, polarisation=Tweezer.elliptical_polarisation(ψ, ζ))
+    q = axis_angle_quaternion((1, 2, -1), 0.8)
+    particle = Ellipsoid(*semi_axes, orientation=q, material=Material('glass', 2200.0, permittivity=permittivity))
+    α_body = particle.body_effective_polarisability_tensor(tweezer.k)
+    trap, point = Trap(fields=[tweezer], particle=particle), Trap(fields=[tweezer], particle=particle, finite_size_torque=False)
+
+    def energy(θ1, θ2=np.zeros(3)):
+        """what the extent of the particle changes, after a rotation θ1 and then θ2"""
+        R = quaternion_to_rotation_matrix(quaternion_multiply(
+            quaternion_from_rotation_vector(θ2), quaternion_multiply(quaternion_from_rotation_vector(θ1), q)))
+        a = np.real(np.conj(tweezer.polarisation) @ (R @ α_body @ R.T) @ tweezer.polarisation)
+        return energy_of_the_whole_particle(tweezer, α_body, semi_axes, R) + 0.25 * tweezer.E0**2 * a
+
+    h, axes = 2e-3, np.eye(3)
+    torque = lambda θ: np.array([(energy(θ, -h * e) - energy(θ, h * e)) / (2 * h) for e in axes])
+    τ = torque(np.zeros(3))
+    np.testing.assert_allclose(trap.static_torque - point.static_torque, τ, atol=1e-3 * np.abs(τ).max())
+    K = np.stack([(torque(-h * e) - torque(h * e)) / (2 * h) for e in axes], axis=1)
+    np.testing.assert_allclose(trap.torque_stiffness_tensor - point.torque_stiffness_tensor, K, atol=1e-3 * np.abs(K).max())
+
+
+def test_libration_frequencies_with_the_finite_size_of_the_particle():
+    particle = aligned_spheroid()  # 70:50 nm along the polarisation
+    tweezer = Tweezer()
+    R0 = quaternion_to_rotation_matrix(particle.orientation)
+    α_body = particle.body_effective_polarisability_tensor(tweezer.k)
+    trap = Trap(tweezer=tweezer, particle=particle)
+    for i, axis in ((0, 'α'), (2, 'γ')):
+        h = 5e-3 * np.eye(3)[i]
+        U = [energy_of_the_whole_particle(tweezer, α_body, (50*nm, 50*nm, 70*nm),
+                                          quaternion_to_rotation_matrix(quaternion_from_rotation_vector(s * h)) @ R0) for s in (-1, 0, 1)]
+        K = (U[0] - 2 * U[1] + U[2]) / h[i]**2
+        assert trap.Ωθ[axis] == pytest.approx(np.sqrt(K / trap.Ij[axis]), rel=1e-4, abs=0)
+    assert trap.Ωθ['γ'] / (2 * π * 1e3) == pytest.approx(829.64, rel=1e-4, abs=0)
+
+
+@pytest.mark.parametrize('beams', [1, 2])
+def test_rigid_body_has_the_torque_of_the_trap_at_every_orientation(beams):
+    from levisim.simulation.backends import numba_available
+    fields = [Tweezer(polarisation=Tweezer.elliptical_polarisation(0.4, 0.5)), Tweezer(wx0=1.1*μm, wy0=0.8*μm)][:beams]
+    start, turned = (Ellipsoid(60*nm, 90*nm, 150*nm, orientation=q, material=Material('magnetised glass', 2200.0, permittivity=GYROTROPIC))
+                     for q in (axis_angle_quaternion((1, 2, -1), 0.8), axis_angle_quaternion((-1, 1, 2), 2.1)))
+    common = {'trap': Trap(fields=fields, particle=start), 'gas_damping': False, 'Δt': 2e-9, 'num_samples': 200}
+    sim = RigidBodySimulation(backend='numpy', **common)
+    X = sim.X0.copy()
+    X[:6], X[6:10] = 0, turned.orientation
+    _, τ_body, R = sim.forces_and_torques(0.0, X)
+    np.testing.assert_allclose(R @ τ_body, Trap(fields=fields, particle=turned).static_torque, rtol=1e-9)
+    if beams == 1 and numba_available():
+        compiled = RigidBodySimulation(backend='numba', **common)
+        np.testing.assert_allclose(compiled.X, sim.X, rtol=1e-9, atol=1e-12 * np.abs(sim.X).max())
 
 
 def test_finite_size_torque_in_trap_and_rigid_body():

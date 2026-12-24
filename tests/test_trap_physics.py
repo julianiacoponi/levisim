@@ -2,6 +2,8 @@
 Tests of the opt-in free-space physics: photon recoil (scattering force) and the shifted z
 equilibrium, gravity, and the Malitson SiO2 permittivity. Every feature defaults to off.
 """
+import warnings
+
 import numpy as np
 import pytest
 
@@ -149,6 +151,58 @@ def test_gas_ke_and_edge_cases():
     assert Gas(vth=0.0).vth == 0.0
 
 
+def test_three_ways_to_write_the_damping_of_a_sphere_agree():
+    from levisim.core.constants import kB, m_air
+    from levisim.core.units import mbar
+    from levisim.multiphysics.utils.shelf import DEFAULT_gas_kwargs
+    from levisim.physics.gas import Gas
+
+    for gas in (Gas(), Gas(P=2e-3*mbar, T=77.0, m=6.6465e-27), Gas(**DEFAULT_gas_kwargs)):
+        trap = Trap(gas=gas)
+        assert trap.Γth_2 == pytest.approx(trap.Γth, rel=1e-13, abs=0)
+        assert trap.Γth_3 == pytest.approx(trap.Γth, rel=1e-13, abs=0)
+    # Epstein's drag on a sphere with diffuse reflection, (1 + π/8)(4π/3) r² n m_g〈v〉 V
+    P, T, r = 4e-3*mbar, 300.0, trap.bead.r
+    drag = (1 + π/8) * (4*π/3) * r**2 * P / (kB*T) * m_air * np.sqrt(8*kB*T / (π*m_air))
+    assert Trap().Γth_2 == pytest.approx(drag / trap.bead.m, rel=1e-12, abs=0)
+
+
+def test_a_gas_too_dense_for_the_free_molecular_damping_is_reported_once():
+    from levisim.core.units import mbar
+    from levisim.core.warnings import LevisimWarning
+    from levisim.physics.gas import Gas
+    from levisim.physics.shapes import Spheroid
+
+    atmosphere = 101325.0
+    with pytest.warns(LevisimWarning, match='free-molecular') as caught:
+        trap = Trap(bead=Bead(r=1*μm), gas=Gas(P=atmosphere))
+    assert [w.filename for w in caught] == [__file__]
+    # what it warns about: the damping is 9 times the Stokes drag of air (viscosity 1.85e-5 Pa s at 300 K), which no
+    # gas exceeds, and that ratio is the 0.6/Kn of the message
+    stokes = 6*π * 1.85e-5 * trap.bead.r / trap.bead.m
+    assert trap.Γth / stokes == pytest.approx(9.2, rel=0.01)
+    assert trap.Γth / stokes == pytest.approx(0.6 / trap.gas.knudsen_number(trap.bead.r), rel=0.06)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        # the same gas is not reported again, whatever is asked of the trap
+        _ = trap.Γth, trap.Γth_j, trap.Γrot_j, trap.T_eff
+        # and ordinary set-ups are not reported at all: loading pressures, a large sphere in vacuum, no gas
+        for r, P in ((60.1*nm, 4e-3*mbar), (75*nm, 50*mbar), (1*μm, 5*mbar), (10*μm, 1e-3*mbar), (1*μm, 0.0)):
+            Trap(bead=Bead(r=r), gas=Gas(P=P))
+
+    # a later edit is, at the line of the user even when a simulation is what reads the damping
+    trap.gas.P = 100*mbar
+    with pytest.warns(LevisimWarning, match=r'P = 100 mbar .*Kn = 0\.67') as caught:
+        FreeSpaceSimulation(trap=trap, num_samples=2, Δt=1e-9)
+    assert __file__ in [w.filename for w in caught if 'free-molecular' in str(w.message)]
+    # non-spherical particles count with the radius of the sphere of equal volume
+    with pytest.warns(LevisimWarning, match=r'radius of the particle \(721\.1 nm\)'):
+        Trap(particle=Spheroid(1.5*μm, 0.5*μm), gas=Gas(P=100*mbar))
+    with pytest.warns(LevisimWarning, match='Kn = '):
+        Gas.from_damping(1e4*kHz, Spheroid(150*nm, 50*nm))
+
+
 def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
     """#83, #103: T_eff uses per-axis Γth_j / Sth_j, handles P == 0, and Trap.theory stays fresh."""
     from levisim.core.units import mbar
@@ -175,6 +229,42 @@ def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
     g_obj.P = 2 * g_obj.P
     assert tr.theory.Ωx == pytest.approx(2 * Ωx0, rel=1e-12)
     assert tr.theory.Γx == pytest.approx(2 * Γx0, rel=1e-12)
+
+
+def test_coherence_of_x_and_y_with_different_noise_on_the_two_axes():
+    """γxy = |Sxy|/√(Sxx Syy) = β²|cos ψ sin ψ| Sth/√(Sffx Sffy), with Sffx, Sffy the total force noises of the two axes"""
+    from levisim.core.constants import kB
+    from levisim.core.units import mbar
+    from levisim.physics import Gas, PaulTrap, Sphere, Spheroid
+    from levisim.physics.particle import body_axis_to_quaternion
+    ψ, β, gas = 0.7, 1.2, Gas(P=1e-3 * mbar)
+    along_y = body_axis_to_quaternion((0, 1, 0))
+    paul = PaulTrap.linear(V_rf=100, Ω_rf=20 * kHz, r0=1e-3, U_endcap=0, z0=1e-3, κ_geom=0.3, voltage_noise_psd=(3e-4)**2,
+                           noise_distances=(1e-3, 5e-3, 5e-3))
+    traps = {
+        'the same on both axes': Trap(particle=Sphere(r=60 * nm), gas=gas, ψ=ψ, β=β),
+        'an elongated particle': Trap(particle=Spheroid(150 * nm, 50 * nm, orientation=along_y), gas=gas, ψ=ψ, β=β),
+        'electrode noise on x': Trap(tweezer=Tweezer(), particle=Sphere(r=60 * nm, charge=200), extra_fields=[paul], gas=gas, ψ=ψ, β=β),
+    }
+    values = {}
+    for name, trap in traps.items():
+        thermal = 2 * trap.bead.m * kB * gas.T * np.diag(trap.Γth_tensor)
+        electrodes = np.diag(paul.noise(trap.bead)) if paul in trap.fields else np.zeros(3)
+        directed = β**2 * 2 * trap.bead.m * kB * gas.T * trap.Γth
+        x, y = (thermal + electrodes)[:2] + directed * np.array([np.cos(ψ)**2, np.sin(ψ)**2])
+        expected = directed * np.cos(ψ) * np.sin(ψ) / np.sqrt(x * y)
+        theory = trap.theory
+        assert theory.γxy == pytest.approx(expected, rel=1e-9, abs=0), name
+        ω = np.array([0.9, 1.0, 1.3]) * trap.Ωx
+        np.testing.assert_allclose(np.abs(theory.Sxy(ω)) / np.sqrt(theory.Sxx(ω) * theory.Syy(ω)), theory.γxy, rtol=1e-12)
+        values[name] = theory.γxy
+    # the equal-noise formula alone would give the first value for all
+    c, s = np.cos(ψ), np.sin(ψ)
+    assert values['the same on both axes'] == pytest.approx(
+        β**2 * c * s / np.sqrt((1 + β**2 * c**2) * (1 + β**2 * s**2)), rel=1e-12, abs=0)
+    assert values['an elongated particle'] > 1.02 * values['the same on both axes']
+    assert values['electrode noise on x'] < 0.9 * values['the same on both axes']
+    assert Trap(gas=Gas(P=0)).theory.γxy == 0
 
 
 def test_absorbing_and_anisotropic_cross_sections_recoil_and_coherent_scattering():

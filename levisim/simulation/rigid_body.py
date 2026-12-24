@@ -21,17 +21,21 @@ and Langevin dynamics / stochastic splitting follow Leimkuhler and Matthews, Mol
 Hornberger and Kim, Nat. Rev. Phys. 3, 589-597 (2021), Hoang et al., Phys. Rev. Lett. 117, 123604
 (2016), Reimann et al., Phys. Rev. Lett. 121, 033602 (2018), van der Laan et al., Phys. Rev. Lett.
 127, 123605 (2021) and Kamba, Shimizu and Aikawa, Nat. Commun. 14, 7943 (2023). The angular momentum is kept in the body frame, so that the
-rotational friction and its diffusion tensor 2 kB T Γ_rot I are constant and the noise is additive
+rotational friction and the spectral density 2 kB T Γ_rot I of its noise are constant and the noise is additive
 (constant G in dX = F dt + G dW, as the integrators of levisim.simulation.integrators need); the
 rotational fluctuation-dissipation relation holds exactly. The translational momentum is kept in the lab frame (a body-frame momentum would rotate with a
-spinning particle and force Δt ≪ 1/Ω_rot); its gas noise is drawn from the constant body-frame
-diffusion tensor 2 kB T m Γ_cm and rotated to the lab frame at every step by the instantaneous
+spinning particle and force Δt ≪ 1/Ω_rot); its gas noise is drawn with the constant body-frame
+spectral density 2 kB T m Γ_cm and rotated to the lab frame at every step by the instantaneous
 orientation R(q(t)), matching the lab-frame friction R Γ_cm Rᵀ p so that the translational
 fluctuation-dissipation relation holds exactly even for freely rotating anisotropic particles.
 Because q has no direct Brownian noise, R(q) is adapted and introduces zero Itô–Stratonovich drift
 on p. After every step the quaternion is renormalised (a projection method), so ‖q‖ = 1 to
 round-off; the energy error of the deterministic part is that of the integrator (third order for
 'vector_4', see `KasdinRK4`).
+
+The gas couples the translation and rotation of a particle without a centre of symmetry, e.g. a `Dumbbell` of
+unequal spheres (`rotranslational_friction_matrix`). The equations above leave this coupling out: it averages
+out in a trap, but changes the damping of a free particle by about 10 % (see `Dumbbell`).
 """
 
 import warnings
@@ -41,11 +45,12 @@ import numpy as np
 from levisim.core.constants import kB, ε0, π
 from levisim.core.logger import logger
 from levisim.core.units import μs
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Feedback, PhotonRecoil
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.kick import Kick
 from levisim.physics.particle import quaternion_to_rotation_matrix
-from levisim.physics.rotation import finite_size_torque, rotation_vector_between
+from levisim.physics.rotation import finite_size_torque, rotation_vector_between, second_moment_tensor
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.base import StochasticSimulation
@@ -103,7 +108,9 @@ class RigidBodySimulation(StochasticSimulation):
             and the reference of the recorded angles. Its elements give the forces and torques: a
             `Tweezer` (gradient force with the orientation-dependent polarisability ê*·α_eff·ê,
             alignment and spin torque, any polarisation), `Feedback` (cold damping of the lab
-            momenta), and every other element through its own `force` and `torque`
+            momenta), and every other element through its own `force` and `torque`. Measured
+            frequencies (`override_Ω_dict`) do not replace them, which a LevisimWarning says; only the
+            finite-size torque takes its curvature from them (`Trap.finite_size_tensors`)
         num_samples [1e6], Δt [0.01 μs], RK_method ['vector_4'], seed, detection_floor, zero_mean:
             as `StochasticSimulation`. Kasdin's stochastic Runge–Kutta scheme ('vector_4') is slightly
             dissipative on an undamped oscillator, at a rate growing as (ΩΔt)³: for a libration at
@@ -115,11 +122,14 @@ class RigidBodySimulation(StochasticSimulation):
         r0, v0, ω0 [zeros]: initial position [m], lab velocity [m/s] and lab angular velocity
             [rad/s], used when X0 is not given
         gas_damping [True]: rotational and translational gas friction and their thermal noise
-        gas_noise [True]: with gas_damping, include the thermal noise (False keeps only the friction,
-            e.g. to see a driven rotation's deterministic spin-up)
+        gas_noise [True]: with gas_damping, include the thermal noise and the directed force noise of
+            the trap, `Trap.Sdir` = β²·Sth along (cos ψ, sin ψ, 0) as in `FreeSpaceSimulation` (β = √2
+            for the tweezer shorthand, 0 with fields=[...]). False keeps only the friction, e.g. to see
+            a driven rotation's deterministic spin-up
         recoil [False]: the recoil force noise (`Tweezer.noise`) and torque noise
             (`Tweezer.recoil_torque_noise`) of the tweezer light, both evaluated at the initial
-            orientation and kept fixed in the body frame (exact for librations about it)
+            orientation; the force noise then stays fixed in the lab frame and the torque noise in the
+            body frame (right for small librations about that orientation)
         power_modulation [None]: callable (t, X) -> η; the tweezer intensity is multiplied by 1 + η
             (parametric feedback, or a modulated laser)
         external_torque [None]: callable (t, X) -> lab-frame torque [N·m] added to the elements'
@@ -139,7 +149,8 @@ class RigidBodySimulation(StochasticSimulation):
         angular_damping [None]: (Γx, Γy, Γz) [1/s]: a lab-frame cold-damping torque -Γj·L_lab,j
         finite_size_torque [trap.finite_size_torque]: the finite-size alignment torque of the extended
             particle in the trap's translational stiffness (`Trap.finite_size_tensors`, harmonic,
-            evaluated at the trap centre; scaled with the tweezer intensity modulation)
+            evaluated at the trap centre; it follows the polarisability along the light as the particle
+            turns, and the tweezer intensity modulation)
 
     backend ['auto']: 'numba' compiles the loop for a trap of at most one `Tweezer` plus `Feedback`
     elements, with the built-in controls but no callables; anything else runs the NumPy loop with
@@ -208,13 +219,6 @@ class RigidBodySimulation(StochasticSimulation):
         angular_damping = kwargs.get('angular_damping')
         self.angular_damping = None if angular_damping is None else np.asarray(angular_damping, dtype=float).reshape(3)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', getattr(self.trap, 'finite_size_torque', False)))
-        if self.finite_size_torque:
-            self._fs_k, _ = self.trap.finite_size_tensors
-            from levisim.physics.rotation import second_moment_tensor
-            self._fs_S_body = second_moment_tensor(self.particle.inertia_tensor) / self.particle.m
-        else:
-            self._fs_k = np.zeros((3, 3))
-            self._fs_S_body = np.zeros((3, 3))
 
         # the elements by role
         self.tweezers = [element for element in self.trap.fields if isinstance(element, Tweezer)]
@@ -241,6 +245,18 @@ class RigidBodySimulation(StochasticSimulation):
             (tweezer, particle.body_effective_polarisability_tensor(tweezer.k), np.asarray(tweezer.polarisation, dtype=complex))
             for tweezer in self.tweezers
         ]
+        # finite-size torque: the stiffness of each tweezer per polarisability along its light, which turns with
+        # the particle, and the stiffness of the other elements (dark focus)
+        self._fs_k_per_α = [np.zeros((3, 3)) for _ in self.tweezers]
+        self._fs_k = np.zeros((3, 3))
+        self._fs_S_body = second_moment_tensor(particle.inertia_tensor) / particle.m
+        if self.finite_size_torque:
+            for element, k in self.trap._finite_size_stiffness:
+                if element in self.tweezers:
+                    α0 = np.real(element.effective_polarisability(particle))
+                    self._fs_k_per_α[self.tweezers.index(element)] = k / α0 if α0 else k
+                else:
+                    self._fs_k = self._fs_k + k
         self._recoil_optics = {
             id(element): (
                 particle.body_effective_polarisability_tensor(element.tweezer.k),
@@ -260,11 +276,15 @@ class RigidBodySimulation(StochasticSimulation):
             T = self.trap.gas.T if self.gas_noise else 0.0
             S_p_gas_body = 2 * kB * T * self.m * self.Γ_cm
             S_L = 2 * kB * T * self.Γ_rot @ self.inertia
+            # the trap's directed force noise, along n in the lab x-y plane
+            n = np.array([np.cos(self.trap.ψ), np.sin(self.trap.ψ), 0.0])
+            S_p_directed = (self.trap.Sdir if self.gas_noise else 0.0) * np.outer(n, n)
         else:
             self.Γ_cm = np.zeros((3, 3))
             self.Γ_rot = np.zeros((3, 3))
             S_p_gas_body = np.zeros((3, 3))
             S_L = np.zeros((3, 3))
+            S_p_directed = np.zeros((3, 3))
         S_p_recoil = np.zeros((3, 3))
         if self.recoil:
             for tweezer in self.tweezers:
@@ -280,9 +300,10 @@ class RigidBodySimulation(StochasticSimulation):
                 else:
                     S_p_field = S_p_field + np.asarray(element.noise(particle), dtype=float)
         self.gas_momentum_noise_psd = S_p_gas_body
+        self.directed_momentum_noise_psd = S_p_directed
         self.recoil_momentum_noise_psd = S_p_recoil
         self.field_momentum_noise_psd = S_p_field
-        self.lab_momentum_noise_psd = S_p_recoil + S_p_field
+        self.lab_momentum_noise_psd = S_p_recoil + S_p_field + S_p_directed
         self.momentum_noise_psd = R0 @ S_p_gas_body @ R0.T + self.lab_momentum_noise_psd
         self.angular_momentum_noise_psd = S_L
 
@@ -297,6 +318,7 @@ class RigidBodySimulation(StochasticSimulation):
         if self.X0.shape != (13,):
             raise ValueError(f'X0 must have 13 entries (r, p, q, L_body), not shape {self.X0.shape}')
         self._check_time_step()
+        self._check_measured_frequencies()
         logger.debug(
             'RigidBodySimulation of {} with {} tweezer(s), {} feedback, other elements {}',
             type(particle).__name__, len(self.tweezers), len(self.feedbacks), self.other_elements,
@@ -327,6 +349,22 @@ class RigidBodySimulation(StochasticSimulation):
                     UserWarning,
                     stacklevel=4,
                 )
+
+    def _check_measured_frequencies(self):
+        """Warns that measured frequencies of the trap (override_Ω_dict) do not replace the forces of its elements"""
+        measured = self.trap.override_Ω_dict
+        if not measured:
+            return
+        finite_size = (
+            '; only the finite-size torque takes its curvature from them'
+            if self.finite_size_torque and all(axis in measured for axis in 'xyz') else ''
+        )
+        warnings.warn(
+            f"RigidBodySimulation integrates the forces and torques of the trap's elements, not its measured frequencies"
+            f' (override_Ω_dict: {", ".join(measured)}){finite_size}. The motion has the frequencies of the elements: choose their'
+            f' parameters, e.g. the power and the waists of the tweezer, so that they give the measured ones',
+            LevisimWarning, stacklevel=user_stacklevel(),
+        )
 
     # ------------------------------------------------------------------------------------------
     # hooks of StochasticSimulation
@@ -362,7 +400,9 @@ class RigidBodySimulation(StochasticSimulation):
                 factor = factor + min(max(gain * s * ṡ, -η_max), η_max)
         if self.power_modulation is not None:
             factor = factor + float(self.power_modulation(t, X))
-        for tweezer, α_body, e in self._optics:
+        if self.finite_size_torque:
+            k_fs, S_fs = self._fs_k, R @ self._fs_S_body @ R.T
+        for (tweezer, α_body, e), k_per_α in zip(self._optics, self._fs_k_per_α):
             x, y, z = r
             amplitude2 = factor * tweezer.E_field_amplitude(x, y, z)**2
             u = R.T @ e  # the polarisation in the body frame
@@ -381,6 +421,11 @@ class RigidBodySimulation(StochasticSimulation):
             τ_b = τ_b + amplitude2 * (
                 0.5 * np.real(_cross(np.conj(v), u)) - tweezer.k**3 / (12 * π * ε0) * np.imag(_cross(np.conj(v), v))
             )
+            if self.finite_size_torque:
+                k_fs = k_fs + a * k_per_α
+                # change of a = u*·α_body·u with a rotation about each body axis, from the Hermitian part of α_body
+                da = np.real(_cross(np.conj(v + np.conj(α_body).T @ u), u))
+                τ_b = τ_b - 0.5 * factor * np.trace(k_per_α @ S_fs) * da
         if self.other_elements:
             orientation = q / np.sqrt(q @ q)
             for element in self.other_elements:
@@ -404,7 +449,7 @@ class RigidBodySimulation(StochasticSimulation):
                 if np.any(τ):
                     τ_b = τ_b + R.T @ τ
         if self.finite_size_torque:
-            τ_b = τ_b + factor * (R.T @ finite_size_torque(self._fs_k, R @ self._fs_S_body @ R.T))
+            τ_b = τ_b + factor * (R.T @ finite_size_torque(k_fs, S_fs))
         τ_lab = np.zeros(3)
         if self.torque_drive is not None:
             d = self.torque_drive
@@ -469,7 +514,7 @@ class RigidBodySimulation(StochasticSimulation):
     def noise_matrix(self):
         values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
         values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
-        if self.recoil or np.any(self.field_momentum_noise_psd):
+        if self.recoil or np.any(self.lab_momentum_noise_psd):
             values_p_lab, vectors_p_lab = _noise_factor(self.lab_momentum_noise_psd)
             self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_lab])
             G = np.zeros((13, 9))
@@ -488,8 +533,9 @@ class RigidBodySimulation(StochasticSimulation):
         """
         Applies the noise matrix at the instantaneous orientation R(q): body-frame translational gas
         noise (columns 0:3) is rotated to the lab frame by R(q), while body-frame angular momentum
-        noise (columns 3:6) and lab-frame recoil force noise (columns 6:9, when recoil=True) are
-        already in their respective frames.
+        noise (columns 3:6) and the lab-frame force noise (columns 6:9: photon recoil with
+        recoil=True, the trap's directed noise and the elements' own noise) are already in their
+        respective frames.
         """
         G = getattr(self, '_G_cache', None)
         if G is None:

@@ -46,9 +46,11 @@ from functools import cached_property
 import numpy as np
 from scipy.special import ellipeinc, ellipkinc, elliprd
 
-from levisim.core.constants import kB, ε0, π
+from levisim.core.constants import ε0, π
 from levisim.core.units import fg, nm
 from levisim.physics.gas_damping import (
+    _coefficients,
+    _sphere_gas_factor,
     cylinder_surface_quadrature,
     diffusion_matrix,
     ellipsoid_surface_quadrature,
@@ -477,10 +479,10 @@ class Ellipsoid(_Shape):
         [2π·Hz]
         """
         if self.is_sphere:
+            _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
             geometric_factor = (1 + π/8 * accommodation * surface_temperature_ratio)
             particle_factor = 1 / (self.ρ * self.a)
-            gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-            return geometric_factor * particle_factor * gas_factor * np.eye(3)
+            return geometric_factor * particle_factor * _sphere_gas_factor(gas) * np.eye(3)
         return super().translational_damping_tensor(gas, accommodation, surface_temperature_ratio)
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
@@ -490,8 +492,8 @@ class Ellipsoid(_Shape):
         [2π·Hz]
         """
         if self.is_sphere:
-            gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-            return (5/4) * accommodation * gas_factor / (self.ρ * self.a) * np.eye(3)
+            _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
+            return (5/4) * accommodation * _sphere_gas_factor(gas) / (self.ρ * self.a) * np.eye(3)
         return super().rotational_damping_tensor(gas, accommodation, surface_temperature_ratio)
 
 
@@ -643,6 +645,7 @@ class Cylinder(_Shape):
 
     def _table_I(self, gas, accommodation, surface_temperature_ratio):
         """(Γ⊥cm, Γ∥cm, Γ⊥rot, Γ∥rot) of Table I of Martinetz et al. (2018) [2π·Hz]"""
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
         αc, γs = float(accommodation), float(surface_temperature_ratio)
         R, ℓ = self.radius, self.length
         x = R / ℓ
@@ -744,9 +747,19 @@ class Dumbbell(_Shape):
     α_⊥ = 2α_s/(1 + α_s/(4πε0 d³)). Approximations: point dipoles (the higher multipoles induced near
     the contact of touching spheres are left out, which underestimates the anisotropy; for exact
     values use `TabulatedParticle`), no retardation across the dumbbell (k d ≪ 1). The radiation reaction is applied to the total
-    tensor. The gas damping integrates Eq. (40) of Martinetz et al. (2018) over both sphere
-    surfaces, neglecting that each sphere shadows part of the other from the gas (exact for
-    separations ≫ r); unequal spheres have rotranslational coupling (`rotranslational_friction_matrix`).
+    tensor.
+
+    The gas damping integrates Eq. (40) of Martinetz et al. (2018) over both sphere surfaces,
+    neglecting that each sphere shadows part of the other from the gas (exact for separations ≫ r).
+    For equal spheres that touch, the drag along the axis is really 0.79 of that of two free spheres
+    (0.85 at a separation of 2.5 r, 0.93 at 4 r), so that the drags across and along the axis have the
+    ratio 1.26 where levisim gives 1; Ahn et al., Nat. Nanotechnol. 15, 89 (2020), measured 1.23 ± 0.02.
+
+    Unequal spheres have rotranslational coupling (`rotranslational_friction_matrix`): the gas also turns
+    a dumbbell that moves across its axis. `Trap`, `MultiTrap` and `RigidBodySimulation` leave this out.
+    In a trap it averages out, because translations and librations have different frequencies (the rates
+    change by 0.2 % at 100 mbar). A free dumbbell with radii of 50 and 30 nm in 1 mbar has the decay rates
+    8105 and 11287 1/s across its axis, where they use 9148 (translation) and 10245 1/s (rotation).
     """
     def __init__(self, r1, r2=None, separation=None, material=None, **kwargs):
         """

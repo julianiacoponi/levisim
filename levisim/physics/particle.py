@@ -26,7 +26,7 @@ import numpy as np
 from levisim.core.constants import e, g, kB, ε0, π
 from levisim.core.units import aN, fg, nm
 from levisim.core.utils import StateVersioned
-from levisim.physics.gas_damping import _coefficients, gas_prefactor
+from levisim.physics.gas_damping import _coefficients, _sphere_gas_factor, gas_prefactor
 from levisim.physics.material import Material, _as_tensor, _is_isotropic
 
 # trapping position phase along the cavity axis: antinode, halfnode, node = 0, π/4, π/2
@@ -808,10 +808,10 @@ class Sphere(Particle):
 
         With αc = γs = 1 (the defaults) this is `Trap.Γth` exactly. `surface_temperature_ratio` is γs.
         """
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
         geometric_factor = (1 + π/8 * accommodation * surface_temperature_ratio)
         particle_factor = 1 / (self.ρ * self.r)
-        gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-        return geometric_factor * particle_factor * gas_factor * np.eye(3)
+        return geometric_factor * particle_factor * _sphere_gas_factor(gas) * np.eye(3)
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
@@ -825,8 +825,8 @@ class Sphere(Particle):
         Only diffusely reflected gas molecules (αc > 0) exert a torque on a sphere; the result does
         not depend on the surface temperature ratio γs (accepted for a uniform signature).
         """
-        gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-        return (5/4) * accommodation * gas_factor / (self.ρ * self.r) * np.eye(3)
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
+        return (5/4) * accommodation * _sphere_gas_factor(gas) / (self.ρ * self.r) * np.eye(3)
 
     def translational_diffusion_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
