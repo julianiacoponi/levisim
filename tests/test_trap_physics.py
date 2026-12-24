@@ -176,7 +176,7 @@ def test_a_gas_too_dense_for_the_free_molecular_damping_is_reported_once():
     atmosphere = 101325.0
     with pytest.warns(LevisimWarning, match='free-molecular') as caught:
         trap = Trap(bead=Bead(r=1*μm), gas=Gas(P=atmosphere))
-    assert [w.filename for w in caught] == [__file__]
+    assert [w.filename for w in caught if 'free-molecular' in str(w.message)] == [__file__]
     # what it warns about: the damping is 9 times the Stokes drag of air (viscosity 1.85e-5 Pa s at 300 K), which no
     # gas exceeds, and that ratio is the 0.6/Kn of the message
     stokes = 6*π * 1.85e-5 * trap.bead.r / trap.bead.m
@@ -185,6 +185,7 @@ def test_a_gas_too_dense_for_the_free_molecular_damping_is_reported_once():
 
     with warnings.catch_warnings():
         warnings.simplefilter('error', LevisimWarning)
+        warnings.filterwarnings('ignore', message='.*k·r = .* in the tweezer light')  # of the larger spheres, no point dipoles
         # the same gas is not reported again, whatever is asked of the trap
         _ = trap.Γth, trap.Γth_j, trap.Γrot_j, trap.T_eff
         # and ordinary set-ups are not reported at all: loading pressures, a large sphere in vacuum, no gas
