@@ -34,22 +34,23 @@ spectra away from the mechanical resonance: the symmetric bath drives X(ω) with
 (ω² + Ω²)/(2Ω²) relative to a force noise. ``noise='force'`` moves each mechanical mode's position
 diffusion onto its momentum (same dn/dt) and pairs it with Brownian mechanical damping
 (``A_XX = 0, A_PP = -Γ``), which is the model of Deplano et al., Nat. Commun. 16, 4215 (2025),
-Eq. (3), and of the PRA's Appendix A. The cavity's diffusion is unchanged.
+Eq. (3), and of the PRA's Appendix A, which leaves the mechanical damping out. The cavity's diffusion
+is unchanged.
 
 The force noise of a quantum Brownian bath is not white, its symmetrised spectrum rises as
 (ω/Ω) coth(ħω/2kT) (Giovannetti & Vitali, PRA 63, 023812 (2001)). In units of the largest excess
 noise, the spectra with ``noise='force'`` differ from it by 0.4 % for a bath of n = 1 and by 0.006 %
-for n = 10 at g, κ, γ = 2π × (12, 60, 10) kHz and Ω = 2π × 150 kHz, those of levisim's bath by 5 to
-6 %. Below n ≈ 0.1 levisim's bath is the better one (12 % against 2 % at n = 0.02): white force noise
+for n = 10 at g, κ, γ = 2π × (12, 60, 10) kHz and Ω = -Δ = 2π × 150 kHz, those of levisim's bath by 5
+to 6 %. Below n ≈ 0.1 levisim's bath is the better one (12 % against 2 % at n = 0.02): white force noise
 is not completely positive, the light can violate S_QQ·S_PP − S_QP² ≥ 1, and a warning is issued.
 
 References
 ----------
-- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5–6 (*Spectrum of Squeezing*, *Squeezed Light*)
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7–8 (*Input–Output Formulation of Optical Cavities*, *Generation and Applications of Squeezed Light*)
 - C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 10 (*Squeezing*)
 - V. Giovannetti & D. Vitali, *Phys. Rev. A* **63**, 023812 (2001)
-- A. Deplano et al., *Nat. Commun.* **16**, 4215 (2025)
-- A. Pontin, A. Deplano, F. Marino & F. Marin, *Phys. Rev. A* **114**, 053704 (2026)
+- Q. Deplano et al., *Nat. Commun.* **16**, 4215 (2025)
+- A. Pontin, Q. Deplano, F. Marino & F. Marin, *Phys. Rev. A* **114**, 053704 (2026)
 """
 import warnings
 
@@ -186,7 +187,7 @@ def with_detection_efficiency(S_QQ, S_PP, S_QP, η):
     Spectra seen by a detector of total efficiency η: S → η S + (1 − η) on the diagonal, S_QP → η S_QP
 
     For a heterodyne (or dual-homodyne) measurement of both quadratures, η includes the factor 1/2
-    of the simultaneous measurement (PRA 114, 053704, Appendix A and the text after Eq. (1)).
+    of the simultaneous measurement (PRA 114, 053704, the text before Eq. (1) and the end of Appendix A).
     """
     if not 0 <= η <= 1:
         raise ValueError(f'{η=} should be in [0, 1]')
@@ -231,7 +232,7 @@ def optimal_quadrature_spectrum(S_QQ, S_PP, S_QP, σθ2=0.0):
     Least-noisy quadrature at every frequency: (S_opt, φ_opt)
 
     S_opt = ½[S_QQ + S_PP − e^(−2σ²) √((S_QQ − S_PP)² + 4 S_QP²)], the minimum of
-    `quadrature_spectrum` over φ, reached at φ_opt = ½ atan2(−2 S_QP, −(S_QQ − S_PP)) ∈ (−π/2, π/2].
+    `quadrature_spectrum` over φ, reached at φ_opt = ½ atan2(−2 S_QP, −(S_QQ − S_PP)) ∈ [−π/2, π/2].
     (PRA 114, 053704, Eq. (3) as printed lacks the overall factor ½, without which the vacuum would
     give S_opt = 2 instead of 1.)
     """
