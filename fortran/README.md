@@ -1,16 +1,16 @@
 # `levisim` Fortran Engine
 
-Modern Fortran 2008 implementation of `levisim`'s two core capabilities (matching the interactive
-web labs), with a zero-dependency Python `ctypes` interface and a unified CLI:
+Modern Fortran 2008 implementation of two core capabilities of `levisim`, with a zero-dependency
+Python `ctypes` interface and a unified CLI:
 
-1. **Free-space optical tweezer stochastic Runge-Kutta simulation** (`src/free_space.f90`):
+1. **Free-space optical tweezer stochastic simulation** (`src/free_space.f90`):
    - 3D elliptical Gaussian optical tweezer potential (or harmonic frequency override), gas +
      cold-feedback damping, optional axial photon-recoil radiation pressure, and arbitrary additive
      white noise channels (thermal + directed force).
    - All three `levisim` stochastic integrators: **Kasdin RK4** (`vector_4`), **Heun / improved
      Euler** (`vector_2`), and symplectic **BAOAB** (`baoab`), with either a fast built-in
      `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG or externally supplied
-     normal variates for bit-for-bit verification against NumPy/Numba.
+     normal variates, with which it agrees with NumPy/Numba to floating-point round-off.
 2. **Analytic multi-particle coherent-scattering cavity QLT spectra** (`src/cavity_spectra.f90`):
    - **Linear Amplifier Model (LAM)** solving $(-i\omega I - A) C = \operatorname{diag}(\sqrt{\gamma})$
      via LAPACK `ZGESV` for arbitrary $N$ traps, arbitrary tweezer phases $\phi_n$, and
@@ -68,16 +68,23 @@ import sys
 sys.path.insert(0, 'fortran/python')
 import levisim_fortran as lf
 
-# 1. Free-space stochastic Runge-Kutta on any levisim Trap
+# 1. Free-space stochastic trajectory [x, y, z, px, py, pz] of a levisim Trap (one Gaussian tweezer)
 from levisim.physics.trap import Trap
 from levisim.core.units import μs
-X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2 * μs, method='vector_4', seed=2026)
+X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2 * μs, method='baoab', seed=2026)
 
 # 2. Analytic cavity QLT spectra and drift eigenvalues on any levisim MultiTrap
 from levisim.multiphysics.utils.shelf import FORTRAN_8x2
 spectra = lf.cavity_spectra(FORTRAN_8x2, method='hybrid')   # or method='lam'
 eigs    = lf.cavity_drift_eigenvalues(FORTRAN_8x2)
 ```
+
+`'baoab'` gives the position variance of a harmonic trap exactly. The default `'vector_4'` (Kasdin
+RK4) damps an oscillation at the rate $\Omega^4 \Delta t^3 / 12$ in addition to the gas and the
+feedback: for `Trap()` and this time step the variances along x, y and z come out 4.4, 2.2 and 5.4 %
+too small, and in high vacuum it outweighs the damping of the gas. `'vector_2'` (Heun) amplifies it at
+the rate $\Omega^4 \Delta t^3 / 4$ (variances 15, 6 and 21 % too large here), and diverges where that is
+faster than the damping.
 
 Cross-verification against `levisim`'s Python engines lives in `tests/test_fortran_bindings.py`:
 

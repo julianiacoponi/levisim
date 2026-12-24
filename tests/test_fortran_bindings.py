@@ -27,6 +27,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.linalg import solve_discrete_lyapunov
 
 FORTRAN_PYTHON_DIR = Path(__file__).resolve().parent.parent / 'fortran' / 'python'
 if str(FORTRAN_PYTHON_DIR) not in sys.path:
@@ -334,6 +335,34 @@ def test_seeded_run_equals_the_run_with_the_same_normals(method, normals_per_ste
     assert np.max(np.abs(X_seeded - X_supplied) / np.max(np.abs(X_supplied), axis=0)) < 1e-12
 
 
+@pytest.mark.parametrize('method, normals_per_step, numerical_damping, rel', [
+    ('baoab', (3,), 0.0, 1e-9), ('vector_4', (4, 4), 1 / 12, 1e-3), ('vector_2', (4,), -1 / 4, 2e-2),
+])
+def test_stationary_variances_of_the_integrators(method, normals_per_step, numerical_damping, rel):
+    """
+    The exact stationary ⟨x²⟩, ⟨y²⟩ and ⟨z²⟩ of a harmonic trap with the frequencies of `Trap()`, at Δt = 0.2 μs
+
+    The step X → M X + N ξ of an integrator has the stationary covariance P = M P Mᵀ + N Nᵀ. BAOAB gives equipartition,
+    k_B T_eff/(m Ω²); the numerical damping c Ω⁴ Δt³ of the Runge-Kutta methods adds to Γ (lowest order in Δt).
+    """
+    Δt = 0.2 * μs
+    trap = Trap(override_Ω_dict=Trap().Ωj)
+    unit = np.repeat([1e-9, trap.bead.m * 1e-3], 3)  # nm and mm/s
+
+    def step(X, ξ):
+        run = dict(num_steps=1, dt=Δt, method=method, X0=X * unit, normals=ξ.reshape(1, *normals_per_step))
+        return lf.integrate_free_space(trap, **run)[1] / unit
+
+    num_normals = math.prod(normals_per_step)
+    M = np.column_stack([step(X, np.zeros(num_normals)) for X in np.eye(6)])
+    N = np.column_stack([step(np.zeros(6), ξ) for ξ in np.eye(num_normals)])
+    variances = np.diag(solve_discrete_lyapunov(M, N @ N.T))[:3] * unit[:3]**2
+
+    Ω, Γ, T_eff = (np.array([values[axis] for axis in 'xyz']) for values in (trap.Ωj, trap.Γj, trap.T_eff))
+    equipartition = kB * T_eff / (trap.bead.m * Ω**2)
+    np.testing.assert_allclose(variances, equipartition * Γ / (Γ + numerical_damping * Ω**4 * Δt**3), rtol=rel)
+
+
 def test_streams_of_neighbouring_seeds_are_uncorrelated():
     """
     Seeds that differ in their last bits, like the runs 0, 1, 2, ... of an ensemble, give independent noise
@@ -553,8 +582,8 @@ def test_x1y1_re_is_the_cross_spectrum_of_x1_and_y1_or_absent(axes, has_x1y1):
         spectra = lf.cavity_spectra(mtrap, method=method)
         assert ('x1y1_re' in spectra) is has_x1y1
         if has_x1y1:
-            LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
-            np.testing.assert_allclose(spectra['x1y1_re'], mtrap.position_cross_spectrum('x1', 'y1', LAM).real, rtol=1e-9)
+            S_x1y1 = mtrap.position_cross_spectrum('x1', 'y1', QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL)
+            np.testing.assert_allclose(spectra['x1y1_re'], S_x1y1.real, rtol=1e-9)
 
 
 # ---------------------------------------------------------------------------
@@ -782,17 +811,17 @@ def test_ctypes_validation_rejects_bad_shapes_dtypes_and_contiguity():
         lf._ptr(np.zeros(4, dtype=np.float32))
 
 
-@pytest.mark.parametrize('run, normals', [
-    (lf.free_space_rk4, np.zeros((2, 4, 4))), (lf.free_space_heun, np.zeros((2, 4))), (lf.free_space_baoab, np.zeros((2, 3))),
+@pytest.mark.parametrize('run, normals_per_step', [
+    (lf.free_space_rk4, (4, 4)), (lf.free_space_heun, (4,)), (lf.free_space_baoab, (3,)),
 ])
 @pytest.mark.parametrize('name', ['X0', 'p_vec', 'G', 'S', 'normals'])
 @pytest.mark.parametrize('bad', [np.nan, np.inf])
-def test_non_finite_numbers_are_refused(run, normals, name, bad):
+def test_non_finite_numbers_are_refused(run, normals_per_step, name, bad):
     """A NaN (or inf) in the trap or in the state is an error, not a trajectory of NaN or a failure of LAPACK."""
     G = np.zeros((6, 4))
     G[3, 0] = G[4, 1] = G[5, 2] = G[3, 3] = G[4, 3] = 1.0
     arrays = dict(X0=np.zeros(6), p_vec=lf.free_space_params_vector(_make_web_lab_trap()), G=G, S=np.full(4, 1e-36),
-                  normals=normals.copy())
+                  normals=np.zeros((2, *normals_per_step)))
     arrays[name].flat[-1] = bad
     with pytest.raises(ValueError, match=f'{name} must be finite'):
         run(arrays['X0'], arrays['p_vec'], arrays['G'], arrays['S'], 0.2 * μs, 2, normals=arrays['normals'])

@@ -32,8 +32,8 @@ using `CallableField`, `MeissnerImagePlane`, `DarkFocusTweezer`, `PaulTrap` insi
 
 ## Fortran 2008 engine (`fortran/`)
 
-The optional Fortran 2008 engine accelerates free-space Kasdin RK4 / Heun trajectories and LAPACK
-analytic multi-particle cavity QLT spectra (`lam`, `hybrid`, and `ZGEEV` stability eigenvalues).
+The optional Fortran 2008 engine accelerates free-space trajectories (BAOAB, Kasdin RK4, Heun) and
+LAPACK analytic multi-particle cavity QLT spectra (`lam`, `hybrid`, and `ZGEEV` stability eigenvalues).
 Requires `gfortran` and LAPACK/BLAS (Apple Accelerate on macOS, `liblapack-dev` on Linux):
 
 ```sh
@@ -51,10 +51,15 @@ from levisim.physics.trap import Trap
 from levisim.core.units import μs
 from levisim.multiphysics.utils.shelf import FORTRAN_8x2
 
-X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2*μs, method='vector_4', seed=2026)
+X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2*μs, method='baoab', seed=2026)
 spectra = lf.cavity_spectra(FORTRAN_8x2, method='hybrid')   # or method='lam'
 eigs = lf.cavity_drift_eigenvalues(FORTRAN_8x2)
 ```
+
+`'baoab'` gives the position variance of a harmonic trap exactly. The default `'vector_4'` (Kasdin
+RK4) damps an oscillation at the rate $\Omega^4 \Delta t^3 / 12$ in addition to the gas and the
+feedback: for `Trap()` and this time step the variances along x, y and z come out 4.4, 2.2 and 5.4 %
+too small, and in high vacuum it outweighs the damping of the gas.
 
 See [`fortran/README.md`](https://github.com/julianiacoponi/levisim/blob/main/fortran/README.md) for
 CLI options, custom LAPACK flags, and

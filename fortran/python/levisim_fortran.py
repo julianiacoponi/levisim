@@ -410,7 +410,9 @@ def integrate_free_space(
         64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided);
         runs with neighbouring seeds, such as 0, 1, 2, ..., are independent.
     normals : ndarray, optional
-        Pre-generated standard normal variates for exact trajectory comparison with NumPy/Numba.
+        Pre-generated standard normal variates, of shape `(num_steps, 4, 4)` (step, stage, noise) for
+        `'vector_4'`, `(num_steps, 4)` for `'vector_2'` and `(num_steps, 3)` for `'baoab'`, with which
+        the trajectory equals that of NumPy/Numba to floating-point round-off.
     """
     p_vec = free_space_params_vector(trap)
     X0_arr = np.zeros(6, dtype=np.float64) if X0 is None else _f64(X0, name='X0', ndim=1, shape=(6,))
