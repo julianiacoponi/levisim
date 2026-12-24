@@ -171,6 +171,11 @@ gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the e
 - `PaulTrap` acts on the net charge $Q$ only. The torque $\mathbf{p}\times\mathbf{E}$ of its field on a
   permanent dipole moment (`Sphere(dipole_moment=...)`) and the force on it, a shift of the trap centre by
   $-\mathbf{p}/Q$, are missing; `Trap` says so with the size of the shift.
+- The pseudopotential in `Trap.Ωj`, the depth and `Trap.find_equilibrium` is that of a particle without
+  drag. Drag weakens it to $1/(1 + (\Gamma/\Omega_\mathrm{rf})^2)$ of that: by 1 % at
+  $\Gamma = 0.1\,\Omega_\mathrm{rf}$ (1.5 mbar for a silica sphere of 100 nm radius and 10 kHz), and in air
+  so much that a small repulsive dc field expels the particle. The simulations and
+  `Trap.equipartition_factor` include it.
 - `Trap.Ωj` uses lowest-order pseudopotential stiffness (additive); `MultiTrap` computes per-axis
   exact Floquet frequencies folding in diagonal stiffnesses (off-diagonal terms enter as couplings; a
   trap with two `PaulTrap` elements falls back to summed lowest-order stiffness). In a Paul trap alone

@@ -689,6 +689,14 @@ def test_simulated_variance_in_a_paul_trap_gives_the_temperature_of_the_gas():
 def test_a_particle_that_is_not_held_has_no_temperature():
     factor = Trap(fields=[ring(0.6)], particle=PARTICLE, gas=UHV).equipartition_factor
     assert np.isnan(factor['z']) and factor['x'] > 0
+    # drag weakens the pseudopotential by 1/(1 + (Γ/Ω_rf)²): in air the endcaps (a = -0.01) push the particle out
+    k_dc = 0.01 * PARTICLE.m * Ω_RF**2 / 4
+    linear = PaulTrap.linear(voltage_for_q(0.3), Ω_RF, r0=1*mm, U_endcap=2*k_dc*(1*mm)**2/PARTICLE.q, z0=1*mm)
+    assert linear.mathieu_parameters(PARTICLE)[0] == pytest.approx([-0.01, -0.01, 0.02], rel=1e-9, abs=0)
+    for pressure, held in ((1e-3*mbar, True), (10*mbar, True), (100*mbar, False), (1000*mbar, False)):
+        trap = Trap(fields=[linear], particle=PARTICLE, gas=Gas(P=pressure))
+        k = -0.01 + 0.3**2 / 2 / (1 + (trap.Γx / Ω_RF)**2)
+        assert (k > 0) == held == np.isfinite(trap.equipartition_factor['x'])
 
 
 def test_time_step_must_resolve_the_rf():
