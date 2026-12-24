@@ -182,6 +182,36 @@ def test_spectral_map_reproduces_spectral_density_theory(ψ_degrees):
     assert np.allclose(directional_noise.circulation(S), theory.Qxy(ω), rtol=1e-12, atol=0)
 
 
+@pytest.mark.parametrize('system', ['tilted spheroid', 'noisy electrodes'])
+def test_spectral_map_and_covariance_with_a_noise_of_its_own_on_each_axis(system):
+    from scipy.linalg import solve_continuous_lyapunov
+
+    from levisim.core.units import mm, nm
+    from levisim.physics import Bead, Gas, Spheroid
+    from levisim.physics.fields.electric import PaulTrap
+    if system == 'tilted spheroid':
+        trap = Trap(bead=Spheroid(120 * nm, 50 * nm, orientation=(np.cos(0.5), 0, np.sin(0.5), 0)), gas=Gas(P=2e-2), ψ=0.6, β=1.1)
+        S_axes = [trap.Sth_j['x'], trap.Sth_j['y']]
+    else:
+        paul = PaulTrap(V_rf=300, Ω_rf=20 * kHz, r0=1 * mm, voltage_noise_psd=1e-13, noise_distances=(1 * mm, 2 * mm, 1 * mm))
+        trap = Trap(fields=[paul], particle=Bead(r=70 * nm, charge=200), gas=Gas(P=1e-5), ψ=0.6, β=1.1)
+        S_axes = trap.Sth + np.diag(paul.noise(trap.particle))[:2]
+    assert abs(S_axes[0] / S_axes[1] - 1) > 0.2 and abs(S_axes[0] / trap.Sth - 1) > 0.05
+
+    theory, ω = trap.theory, np.array([0.8, 1.01, 1.3]) * trap.Ωx
+    S = directional_noise.readings(directional_noise.spectral_map(trap, ω))
+    expected = np.array([[theory.Sxx(ω), theory.Sxy(ω)], [np.conj(theory.Sxy(ω)), theory.Syy(ω)]])
+    np.testing.assert_allclose(S, np.moveaxis(expected, -1, 0), rtol=1e-12)
+
+    # the variances of x″ + Γx′ + Ω²x = F/m in the white forces, from the Lyapunov equation in the time unit 1/Ωx
+    w, u = trap.Ωx, np.array([np.cos(trap.ψ), np.sin(trap.ψ)])
+    A = np.kron(np.eye(2), [[0, 1], [0, 0]]) - np.kron(np.diag([1, (trap.Ωy / w)**2]), [[0, 0], [1, 0]]) - np.diag([0, trap.Γx, 0, trap.Γy]) / w
+    force = np.diag(S_axes) + trap.β**2 * trap.Sth * np.outer(u, u)
+    V = solve_continuous_lyapunov(A, -np.kron(force / force.max(), [[0, 0], [0, 1]]))[::2, ::2] * force.max() / (trap.particle.m**2 * w**3)
+    scale = np.sqrt(np.outer(V.diagonal(), V.diagonal()))
+    np.testing.assert_allclose(directional_noise.covariance_map(trap) / scale, V / scale, rtol=0, atol=2e-4)
+
+
 def test_mirroring_the_force_keeps_the_psds_and_flips_tilt_and_circulation():
     ω = np.linspace(120, 172, 53) * kHz
     plus, minus = (directional_noise.spectral_map(Trap(ψ=np.radians(a)), ω) for a in (45, -45))

@@ -184,7 +184,9 @@ S_xy = mv.x & S(mv.y)                                    # [] Scalar+
 ```
 
 The response carries the noise forward and its adjugate pulls the readout back, with no metric; the
-metric of the plane enters once, in the isotropic part of D. The map S(ω) is Hermitian:
+metric of the plane enters once, in the isotropic part of D. (A body that is not a sphere, or a charge
+between noisy electrodes, has a noise of its own along each axis: `spectral_map` then replaces that
+part by one dyad per axis, with the densities that `Trap.theory` uses.) The map S(ω) is Hermitian:
 
 - its real symmetric part is an ellipse: the path the bead traces when its motion is filtered to a
   narrow band around ω. The long axis shows which motion dominates there, and the tilt is the
