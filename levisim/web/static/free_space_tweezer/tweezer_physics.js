@@ -102,20 +102,20 @@ export function buildTrapPhysics(rawParams = {}) {
   const Oy0 = Math.sqrt(ky0 / m);
   const Oz0 = Math.sqrt(kz0 / m);
 
-  // Gaussian beam force & scattering helpers (matching Trap.Ftwj & Trap.F_scattering)
+  // Gaussian beam potential, force & scattering helpers (matching Trap.Utw, Trap.Ftwj & Trap.F_scattering)
   const wProf = z => Math.sqrt(1.0 + (z / zR) ** 2);
   const EampSq = (x, y, z) => {
     const wz = wProf(z);
     const ell = (x / (wx0 * wz)) ** 2 + (y / (wy0 * wz)) ** 2;
     return (E0sq / (wz * wz)) * Math.exp(-2.0 * ell);
   };
-  const Utw = (x, y, z) => -0.5 * alphaRe * EampSq(x, y, z);
-  const Ftwx = (x, y, z) => 0.5 * ((4.0 * x) / ((wx0 * wProf(z)) ** 2)) * Utw(x, y, z);
-  const Ftwy = (x, y, z) => 0.5 * ((4.0 * y) / ((wy0 * wProf(z)) ** 2)) * Utw(x, y, z);
+  const Utw = (x, y, z) => -0.25 * alphaRe * EampSq(x, y, z);
+  const Ftwx = (x, y, z) => ((4.0 * x) / ((wx0 * wProf(z)) ** 2)) * Utw(x, y, z);
+  const Ftwy = (x, y, z) => ((4.0 * y) / ((wy0 * wProf(z)) ** 2)) * Utw(x, y, z);
   const Ftwz = (x, y, z) => {
     const wz = wProf(z);
     const ell = (x / (wx0 * wz)) ** 2 + (y / (wy0 * wz)) ** 2;
-    return 0.5 * ((4.0 * z) / ((wz0 * wz) ** 2)) * Utw(x, y, z) * (1.0 - 2.0 * ell);
+    return ((4.0 * z) / ((wz0 * wz) ** 2)) * Utw(x, y, z) * (1.0 - 2.0 * ell);
   };
   const Fscat = (x, y, z) => {
     const phaseGrad = k - zR / (zR * zR + z * z);
