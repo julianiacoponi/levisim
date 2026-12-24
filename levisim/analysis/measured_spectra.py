@@ -233,9 +233,11 @@ def fit_lorentzian_psd(f, G, Ω=None, Γ=None, fix_shape=False):
 
     The fit describes the spectrum as it was estimated, and segments of a finite length T (bins of 1/T)
     broaden a line. Without a window Γ comes out as the damping rate + 2/T, which is 7 % too large for a
-    line of 4.7 bins; with a Hann or a Blackman-Harris window it is 1.3 % or 2.3 % too large there, and
-    the excess falls with the square of the number of bins. A line narrower than about 3 bins mostly shows
-    the window. The area of the line, ∝ A/Γ, does not change.
+    line of 4.7 bins. With a window the excess depends on the band as well: with a Hann or a
+    Blackman-Harris window it is 1.7 % or 3.2 % there for a band of ±3 linewidths around the peak, and
+    0.5 % or 0.9 % for ±10; it falls with the square of the number of bins. The peak of a line of 3 bins
+    is 12 % (no window), 18 % (Hann) or 30 % (Blackman-Harris) wider at half maximum than the line. The
+    area of the line, ∝ A/Γ, does not change.
 
     Args:
         f: frequencies [Hz] of a band around one peak
@@ -319,9 +321,10 @@ def force_matrix_in_thermal_units(on, off, x_band, y_band, xy_band=None, fix_sha
         num_bins = Γ / (2 * np.pi * np.median(np.diff(f)))
         if num_bins < 3:
             warnings.warn(
-                f'The thermal line of {axis} is only {num_bins:.1f} frequency bins wide: it shows the finite length of '
-                'the segments behind the spectra more than the damping, so F_xy, and with it the directed force, '
-                'comes out too small. Use spectra from longer segments, with at least 3 bins per linewidth.',
+                f'The thermal line of {axis} is only {num_bins:.1f} frequency bins wide: the finite length of the '
+                'segments behind the spectra broadens such a line (by more than 10 % without a window), so F_xy, and '
+                'with it the directed force, comes out too small. Use spectra from longer segments, with at least 3 '
+                'bins per linewidth.',
                 LevisimWarning, stacklevel=2,
             )
 

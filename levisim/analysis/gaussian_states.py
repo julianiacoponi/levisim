@@ -333,8 +333,8 @@ def gaussian_discord(V, measured_mode=1):
     """
     Gaussian quantum discord of a two-mode state, for Gaussian measurements on `measured_mode`
 
-    D = g(b) - g(ν_-) - g(ν_+) + g(√ε), Adesso & Datta, PRL 105, 030501 (2010). Local operations bring V
-    to blocks a·1 and b·1 (measured) with the correlations c ≥ |d| of X with X and P with P. A measurement
+    ``D = g(b) - g(ν_-) - g(ν_+) + g(√ε)``, Adesso & Datta, PRL 105, 030501 (2010). Local operations bring V
+    to blocks a·1 and b·1 (measured) with the correlations ``c ≥ |d|`` of X with X and P with P. A measurement
     that projects on states of covariance diag(λ, 1/λ) then leaves the other mode with the determinant
     ε(λ) = (a - c²/(b + λ))·(a - d²/(b + 1/λ)), whose minimum is at λ = 0 (homodyne detection of X) or at
     the root of a quadratic equation. Discord is positive for almost every correlated state,

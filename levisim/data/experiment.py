@@ -35,18 +35,24 @@ class Experiment:
 
     Keyword arguments (defaults in brackets)::
 
-        channel_dict [see load_matfile, load_binfile]: the channel of each trace, e.g. {'x': 'B', 'y': 'A'}
+        channel_dict [{'x': 'B', 'y': 'A', 'kick': 'D'} for .mat, {'x': 0, 'y': 1, 'kick': 3} for .bin]:
+            the channel of each trace
         V_per_m_calibrations_dict [{}]: calibrations {axis: V/m}; these traces are converted to metres
         volts_per_count [None]: the volts of one count of a .bin file, e.g. 2/32767 for a ±2 V range
         trap [Trap()]: the model of the trap. The mass of its bead goes into the temperatures of a
             SpectralDensityEstimate, which warns if it has to use the default, a silica bead of 60 nm radius
     """
 
+    _ALLOWED_KWARGS = frozenset({'channel_dict', 'V_per_m_calibrations_dict', 'volts_per_count', 'trap'})
+
     def __init__(
         self,
         data_path,
         **kwargs,
     ):
+        unknown = set(kwargs) - self._ALLOWED_KWARGS
+        if unknown:
+            raise TypeError(f'{type(self).__name__}() got unexpected keyword argument(s): {sorted(unknown)}')
         self.data_path = data_path
 
         self.channel_dict = kwargs.get('channel_dict', None)
@@ -128,8 +134,6 @@ class Experiment:
         - to acquire `num_samples` and `Δt`
         - to assign the trace data to the traces dict
         """
-        # NOTE: the loaders were called while *building* a dict of their results, so loading a .mat
-        # file also ran load_binfile (and vice versa), which fails; look the loader up first instead
         loaders = {
             'mat': self.load_matfile,
             'bin': self.load_binfile,
@@ -191,7 +195,6 @@ class Experiment:
                 self.Δt = 1 / float(sample_rate)
 
         data = np.fromfile(self.data_path, dtype='int16')
-        # NOTE: num_samples was never set for .bin files, so time_length (used just below) raised
         self.num_samples = len(data) // num_channels
 
         if self.volts_per_count is None and any(self.V_per_m_calibrations_dict.get(axis) for axis in self.channel_dict):
