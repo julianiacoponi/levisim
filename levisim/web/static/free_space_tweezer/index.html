@@ -64,9 +64,10 @@
   <aside id="drawer" class="drawer">
     <div class="drawer-header">
       <h2>Trap Parameters</h2>
-      <button id="btn-run-rk" class="pill-btn" style="display:none">Run Python RK Simulation</button>
+      <button id="btn-run-rk" class="pill-btn" style="display:none" title="Integrates the Langevin equation of this trap on the Python server (BAOAB steps) and draws the spectra of the run as dots">Run Python Simulation</button>
     </div>
     <div class="drawer-body">
+      <p id="rk-status" class="trace-help" hidden></p>
       <div class="section">
         <div class="section-title">levisim Presets</div>
         <div id="preset-grid" class="preset-grid"></div>

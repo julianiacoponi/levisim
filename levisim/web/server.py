@@ -173,6 +173,29 @@ def _build_trap_from_params(params: dict):
     return trap
 
 
+def _tweezer_equilibrium(trap) -> tuple[float | None, dict]:
+    """
+    Position ``z_eq`` [m] of the bead on the beam axis and its angular frequencies ``{'x': Ωx, ...}`` [rad/s] there;
+    ``None`` and zeros if the scattering force pushes the bead out of the trap
+    """
+    if not trap.photon_recoil:
+        return 0.0, trap.Ωj
+    try:
+        z_eq, Ωj = float(trap.z_eq_exact), trap.Ωj_at_z_eq
+    except ValueError:
+        return None, dict.fromkeys('xyz', 0.0)
+    return (z_eq, Ωj) if min(Ωj.values()) > 0 else (None, dict.fromkeys('xyz', 0.0))
+
+
+def _recoil_noise_at(trap, z: float) -> np.ndarray:
+    """
+    Two-sided 3×3 recoil force noise of the bead at ``z`` on the beam axis: ``Tweezer.noise``, given for a bead at the
+    focus, times the intensity at ``z`` relative to the focus
+    [N²/Hz]
+    """
+    return np.asarray(trap.tweezer.noise(trap.bead), dtype=float) / (1.0 + (z / trap.tweezer.zR) ** 2)
+
+
 def compute_tweezer_spectra(params: dict) -> dict:
     """
     Computes live free-space tweezer motional and optical spectra using ``Trap``.
@@ -202,35 +225,18 @@ def compute_tweezer_spectra(params: dict) -> dict:
         raise ValueError(f'f_max_kHz ({f_max_kHz}) must exceed f_min_kHz ({f_min_kHz})')
     num_points = int(_float_param(params, 'num_points', 360, min_value=32, max_value=2000))
 
-    # When photon recoil is active, shift harmonic frequencies to z_eq_exact and include the recoil
-    # momentum diffusion: Tweezer.noise(bead), given for a bead at the focus, times the intensity at
-    # z_eq relative to the focus.
-    trapped = True
-    S_rec_two = np.zeros(3, dtype=float)
-    if trap.photon_recoil:
-        S_rec_two = np.diag(np.asarray(trap.tweezer.noise(trap.bead), dtype=float))
-        try:
-            z_eq = float(trap.z_eq_exact)
-            omega_eff = trap.Ωj_at_z_eq
-            if not (omega_eff['x'] > 0 and omega_eff['y'] > 0 and omega_eff['z'] > 0):
-                raise ValueError('Non-positive shifted trap stiffness')
-        except ValueError:
-            trapped = False
-            z_eq = None
-            omega_eff = {'x': 0.0, 'y': 0.0, 'z': 0.0}
-            theory = trap.theory
-        else:
-            theory = SpectralDensityTheory(
-                trap.bead.m,
-                omega_eff['x'], omega_eff['y'], omega_eff['z'],
-                trap.Γx, trap.Γy, trap.Γz,
-                trap.fth, trap.β, trap.ψ,
-            )
-            S_rec_two = S_rec_two / (1.0 + (z_eq / trap.tweezer.zR) ** 2)
-    else:
-        z_eq = 0.0
-        omega_eff = trap.Ωj
-        theory = trap.theory
+    # When photon recoil is active, the frequencies are those at z_eq and the recoil adds its momentum diffusion there
+    z_eq, omega_eff = _tweezer_equilibrium(trap)
+    trapped = z_eq is not None
+    S_rec_two = np.diag(_recoil_noise_at(trap, z_eq or 0.0)) if trap.photon_recoil else np.zeros(3)
+    theory = trap.theory
+    if trap.photon_recoil and trapped:
+        theory = SpectralDensityTheory(
+            trap.bead.m,
+            omega_eff['x'], omega_eff['y'], omega_eff['z'],
+            trap.Γx, trap.Γy, trap.Γz,
+            trap.fth, trap.β, trap.ψ,
+        )
 
     Γ = {'x': trap.Γx, 'y': trap.Γy, 'z': trap.Γz}
     f_kHz = _resonance_grid(f_min_kHz, f_max_kHz, num_points, [(omega_eff[j] / kHz, Γ[j] / kHz) for j in Γ])
@@ -314,26 +320,52 @@ def compute_tweezer_spectra(params: dict) -> dict:
     }
 
 
+def _stationary_state(trap, z_eq: float, Ωj: dict, S_recoil: np.ndarray, seed: int) -> np.ndarray:
+    """
+    A state [x, y, z, p_x, p_y, p_z] [m, kg·m/s] drawn from the stationary distribution of the motion about ``z_eq``
+    under the gas, the directed force and the recoil noise ``S_recoil`` (3×3, two-sided) [N²/Hz]
+    """
+    from scipy.linalg import solve_continuous_lyapunov
+
+    Ω, zero = np.array([Ωj[axis] for axis in 'xyz']), np.zeros((3, 3))
+    direction = np.array([np.cos(trap.ψ), np.sin(trap.ψ), 0.0])
+    S = np.diag([trap.Sth_j[axis] for axis in 'xyz']) + trap.Sdir * np.outer(direction, direction) + S_recoil
+    # the state (Ωj·qj, pj/m), in which every entry is a velocity
+    drift = np.block([[zero, np.diag(Ω)], [-np.diag(Ω), -np.diag([trap.Γx, trap.Γy, trap.Γz])]])
+    diffusion = np.block([[zero, zero], [zero, S / trap.bead.m**2]])
+    covariance = solve_continuous_lyapunov(drift, -diffusion)
+    state = np.random.default_rng([seed, 1]).multivariate_normal(np.zeros(6), covariance)
+    return np.concatenate([state[:3] / Ω + [0.0, 0.0, z_eq], trap.bead.m * state[3:]])
+
+
 def run_tweezer_simulation(params: dict) -> dict:
     """
     Runs a short stochastic BAOAB ``FreeSpaceSimulation`` and returns Bartlett spectral estimates.
 
+    The bead starts in the stationary state of its trap (at ``z_eq`` with photon recoil, whose heating is then
+    included), so that the estimates scatter about the spectra of ``compute_tweezer_spectra``. The scatter of the area
+    of a line is about ``√(2/ΓT)`` for a run of length T: a run lasts 12 ms, or 80 ms if ``Γ·12 ms < 30`` on x or y.
+
     Parameters
     ----------
     params : dict
-        Free-space trap parameters plus optional ``num_samples``, ``num_segments`` and ``seed``.
+        Free-space trap parameters plus optional ``num_samples`` (the length of the run in steps of 0.2 μs; a trap
+        with Ω > 1 rad/μs takes shorter steps, ``0.2/Ω``), ``num_segments`` and ``seed``.
 
     Returns
     -------
     dict
-        Estimated frequency bins (kHz) and one-sided ``Sxx``, ``Syy`` and ``Cxy`` arrays.
+        Estimated frequency bins (kHz) and one-sided ``Sxx``, ``Syy`` and ``Cxy`` arrays, with the length of the run
+        and the longest damping time ``1/Γ`` of x and y (ms).
     """
     from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
     from levisim.simulation import FreeSpaceSimulation
 
     trap = _build_trap_from_params(params)
     detection_floor = _float_param(params, 'detection_floor', 1e-27, min_value=1e-32, max_value=1e-18)
-    num_samples = int(_float_param(params, 'num_samples', 60_000, min_value=4_000, max_value=400_000))
+    Γ_min = min(trap.Γx, trap.Γy)
+    default_samples = 60_000 if Γ_min * 60_000 * 0.2 * μs >= 30 else 400_000
+    num_samples = int(_float_param(params, 'num_samples', default_samples, min_value=4_000, max_value=400_000))
     num_segments = int(_float_param(params, 'num_segments', 12, min_value=2, max_value=80))
     seed = int(_float_param(params, 'seed', 2026, min_value=0, max_value=1_000_000))
     f_min_kHz = _float_param(params, 'f_min_kHz', 10.0, min_value=0.1, max_value=1000.0)
@@ -341,17 +373,31 @@ def run_tweezer_simulation(params: dict) -> dict:
     if f_max_kHz <= f_min_kHz:
         raise ValueError(f'f_max_kHz ({f_max_kHz}) must exceed f_min_kHz ({f_min_kHz})')
 
+    z_eq, Ωj = _tweezer_equilibrium(trap)
+    if z_eq is None:
+        raise ValueError('nothing to simulate: the scattering force pushes the bead out of the trap')
+    S_recoil = np.zeros((3, 3))
+    if trap.photon_recoil:
+        # FreeSpaceSimulation leaves the recoil heating out unless told otherwise; here it is that of the bead at z_eq
+        S_recoil = _recoil_noise_at(trap, z_eq)
+        trap.tweezer.noise = lambda bead: S_recoil
+        trap.tweezer.noise_in_simulation = True
+
+    # BAOAB shifts a line by (ΩΔt)²/24: steps of at most 0.2/Ω keep that below 0.2 %
+    Δt = min(0.2 * μs, 0.2 / max(Ωj.values()))
     sim = FreeSpaceSimulation(
         trap=trap,
-        num_samples=num_samples,
-        Δt=0.2 * μs,
+        num_samples=min(400_000, round(num_samples * 0.2 * μs / Δt)),
+        Δt=Δt,
+        X0=_stationary_state(trap, z_eq, Ωj, S_recoil, seed),
         RK_method='baoab',
         seed=seed,
         detection_floor=detection_floor,
     )
-    est_xx = SpectralDensityEstimate(sim, 'xx', num_segments=num_segments, window='hann')
-    est_yy = SpectralDensityEstimate(sim, 'yy', num_segments=num_segments, window='hann')
-    est_xy = SpectralDensityEstimate(sim, 'xy', num_segments=num_segments, window='hann')
+    est_xx, est_yy, est_xy = (
+        SpectralDensityEstimate(sim, axes, num_segments=num_segments, window='hann', fit=False)
+        for axes in ('xx', 'yy', 'xy')
+    )
 
     freq_kHz = np.asarray(est_xx.freq_range, dtype=float) / 1e3
     mask = (freq_kHz >= f_min_kHz) & (freq_kHz <= f_max_kHz)
@@ -362,6 +408,8 @@ def run_tweezer_simulation(params: dict) -> dict:
         'Sxx': np.real(np.asarray(est_xx.values, dtype=complex))[mask].tolist(),
         'Syy': np.real(np.asarray(est_yy.values, dtype=complex))[mask].tolist(),
         'Cxy': np.real(np.asarray(est_xy.values, dtype=complex))[mask].tolist(),
+        'duration_ms': 1e3 * sim.num_samples * Δt,
+        'damping_time_ms': 1e3 / Γ_min,
     }
 
 

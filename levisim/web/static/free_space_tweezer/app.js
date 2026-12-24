@@ -11,6 +11,7 @@ import {
   createFreeSpaceTraceRecorder,
   estimateSpectralDensityJS,
   generateSyntheticEstimate,
+  thinnedEstimate,
 } from './tweezer_physics.js';
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
@@ -256,7 +257,9 @@ function buildPanels(spectra, simDots) {
 
   const twoSided = Boolean(sdeState.estimateOverlay && sdeState.one_sided === false);
   const scaleArr = (arr) => (twoSided && arr ? arr.map(v => v * 0.5) : arr);
-  const simLbl = sdeState.estimateOverlay ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'simulated';
+  const simLbl = sdeState.estimateOverlay
+    ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})`
+    : (state.pythonSimOverlay ? 'Python run' : 'simulated');
 
   const psdSeries = [
     { ys: scaleArr(spectra.Sxx), label: 'Sxx', colorIndex: 0 },
@@ -459,9 +462,17 @@ function resolveSimDots(spectra) {
   return sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
 }
 
+/** The line of text about the Python simulation, under its button (none when empty) */
+function reportPythonRun(text) {
+  const line = document.getElementById('rk-status');
+  line.textContent = text;
+  line.hidden = !text;
+}
+
 function clearStaleOverlays() {
   state.pythonSimOverlay = null;
   sdeState.estimateOverlay = null;
+  reportPythonRun('');
 }
 
 function recomputeAndRender() {
@@ -659,24 +670,38 @@ function initUI() {
   // Optional live Python stochastic Langevin simulation button (visible when levisim-web server is active)
   const rkBtn = document.getElementById('btn-run-rk');
   if (rkBtn) {
+    const label = rkBtn.textContent;
     rkBtn.addEventListener('click', async () => {
       rkBtn.disabled = true;
       rkBtn.textContent = 'Running Python Simulation...';
+      const settings = JSON.stringify(state.params);
       try {
         const res = await fetch('/api/tweezer/simulate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(state.params),
+          body: settings,
         });
-        if (res.ok) {
-          state.pythonSimOverlay = await res.json();
+        const run = await res.json();
+        if (!res.ok) {
+          reportPythonRun(`Python simulation: ${run.error}`);
+        } else if (JSON.stringify(state.params) !== settings) {
+          reportPythonRun('The settings changed during the Python simulation: run it again.');
+        } else {
+          const { fx_kHz, fy_kHz } = lastSpectra.telemetry;
+          state.pythonSimOverlay = thinnedEstimate(run, [fx_kHz, fy_kHz], state.params.f_min_kHz, state.params.f_max_kHz);
+          sdeState.estimateOverlay = null;   // the dots of a recording give way to those asked for last
           state.showSimulated = true;
           syncSlidersFromState();
           recomputeAndRender();
+          const dampingTimes = run.duration_ms / run.damping_time_ms;
+          reportPythonRun(`Python run of ${run.duration_ms.toFixed(0)} ms, ${dampingTimes < 10 ? dampingTimes.toPrecision(2) : dampingTimes.toFixed(0)} `
+            + `damping times 1/Γ: the area of a line scatters by about ${(100 * Math.min(1, Math.sqrt(2 / dampingTimes))).toFixed(0)} % from run to run.`);
         }
+      } catch (_) {
+        reportPythonRun('Python simulation: the server did not answer.');
       } finally {
         rkBtn.disabled = false;
-        rkBtn.textContent = 'Run Python RK Simulation';
+        rkBtn.textContent = label;
       }
     });
   }

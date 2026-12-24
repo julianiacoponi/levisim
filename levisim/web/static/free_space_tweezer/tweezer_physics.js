@@ -414,6 +414,29 @@ export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026
 }
 
 /**
+ * The bins of an estimate { f_kHz, Sxx, Syy, Cxy } on [fMin, fMax] as dots for a plot, at most about
+ * 300 however fine the bins are: each dot is the average of the bins in an interval of a sixth of its
+ * distance to the nearest of `lines` (frequencies in kHz), at most 1/140 of the window. So the bins
+ * beside a line are all kept, the line is neither missed nor smeared, and the wings keep their level.
+ */
+export function thinnedEstimate(estimate, lines, fMin, fMax) {
+  const inside = estimate.f_kHz.map((f, i) => [f, i]).filter(([f]) => f >= fMin && f <= fMax);
+  const out = { f_kHz: [], Sxx: [], Syy: [], Cxy: [] };
+  if (inside.length < 2) return out;
+  const df = inside[1][0] - inside[0][0];
+  const average = (values, bins) => bins.reduce((sum, [, i]) => sum + values[i], 0) / bins.length;
+  for (let j = 0; j < inside.length;) {
+    const distance = Math.min(...lines.map(f0 => Math.abs(inside[j][0] - f0)));
+    const width = Math.min(distance / 6, (fMax - fMin) / 140);
+    const bins = inside.slice(j, j + Math.max(1, Math.floor(width / df)));
+    out.f_kHz.push(bins.reduce((sum, [f]) => sum + f, 0) / bins.length);
+    for (const key of ['Sxx', 'Syy', 'Cxy']) out[key].push(average(estimate[key], bins));
+    j += bins.length;
+  }
+  return out;
+}
+
+/**
  * In-place radix-2 Cooley-Tukey FFT (forward if inverse=false, inverse unscaled if inverse=true).
  */
 function fftRadix2(re, im, inverse = false) {

@@ -5,13 +5,14 @@ and drag the parts on the bench, then compare the numbers and curves that the pa
 library gives for the parameters which the visitor has set. Needs node and the ``three`` npm package (``npm ci``).
 """
 
+import json
 import re
 
 import numpy as np
 import pytest
 import web_page_harness
 
-from levisim.web.server import compute_cavity_spectra, compute_tweezer_spectra
+from levisim.web.server import compute_cavity_spectra, compute_tweezer_spectra, run_tweezer_simulation
 
 pytestmark = [
     pytest.mark.web,
@@ -301,3 +302,42 @@ def test_tweezer_page_opens_with_the_feedback_that_its_controls_show(tweezer_pag
     """)
     assert out['opened'] == [['2.1', '2.10 kHz'], ['2.5', '2.50 kHz'], ['0.2', '0.20 kHz']]
     assert out['gas_alone'] == ['300.00 K'] * 3
+
+
+def test_tweezer_page_draws_the_run_of_the_python_server():
+    """
+    The button for the Python simulation draws the spectra of that run as dots, and says how long it was. The dots go when
+    a slider moves; a run whose settings were changed meanwhile is not drawn, and a refusal is shown in the server's words.
+    """
+    run = run_tweezer_simulation({'num_samples': 20_000, 'num_segments': 4})
+    out = web_page_harness.run('free_space_tweezer', f"""
+    const answer = (ok, body) => {{ globalThis.fetch = async () => ({{ ok, json: async () => body }}); }};
+    const dots = () => Object.fromEntries(Object.entries({{ ...curves('psd'), ...curves('cross') }}).filter(([key]) => key.startsWith('sim ')));
+    const look = () => ({{ dots: dots(), status: page.text('rk-status'), hidden: page.byId('rk-status').hidden,
+      labels: lab.workspace.rawPanels.psd.series.filter(s => s.dots).map(s => s.label) }});
+    out.before = look();
+    answer(true, {json.dumps(run)});
+    await page.click('btn-run-rk');
+    out.drawn = look();
+    page.set('sl-power', 600);
+    out.moved = look();
+    globalThis.fetch = async () => {{ page.set('sl-power', 700); return {{ ok: true, json: async () => ({json.dumps(run)}) }}; }};
+    await page.click('btn-run-rk');
+    out.changed = look();
+    answer(false, {{ error: 'nothing to simulate' }});
+    await page.click('btn-run-rk');
+    out.refused = look();
+    """)
+    drawn = out['drawn']
+    assert drawn['labels'] == ['Python run Sxx', 'Python run Syy']
+    assert drawn['status'].startswith('Python run of 4 ms, 53 damping times 1/Γ') and 'about 19 %' in drawn['status']
+    f = np.array(run['f_kHz'])
+    for key, dots in drawn['dots'].items():
+        values = np.array(run[key.removeprefix('sim ')])
+        near = np.abs(f - 156.34) < 1.5   # further from the lines a dot can be the average of several bins
+        at = [int(np.argmin(np.abs(np.array(dots['x']) - x))) for x in f[near]]
+        np.testing.assert_allclose(np.array(dots['x'])[at], f[near])
+        np.testing.assert_allclose(np.array(dots['y'])[at], values[near])
+    assert out['moved']['hidden'] and out['moved']['labels'] == out['before']['labels'] == ['simulated Sxx', 'simulated Syy']
+    assert 'run it again' in out['changed']['status'] and out['changed']['labels'] == out['before']['labels']
+    assert out['refused']['status'] == 'Python simulation: nothing to simulate'

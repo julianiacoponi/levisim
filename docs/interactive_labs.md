@@ -72,6 +72,12 @@ of the scattering and gradient forces, $z_\mathrm{eq}$, and heats it there: the 
 spectra and temperatures and lowers the coherence $\gamma_{xy}$ of the two motions, from 0.50 to 0.39
 at 10⁻⁷ mbar.
 
+With a local server, *Run Python Simulation* integrates the Langevin equation of the trap
+(`FreeSpaceSimulation`, BAOAB) and draws the spectra of the run as dots. The run starts in the
+stationary state, includes the recoil heating if it is switched on, and lasts 12 ms, or 80 ms where
+the damping is weak. The area of a line still scatters by about $\sqrt{2/\Gamma T}$ from run to run,
+which the page states after each run.
+
 ### Two-tone entanglement cavity
 Simultaneous red- and blue-detuned cavity drives (`two_tone`, `gaussian_states`) coupling two
 transverse modes into a two-mode squeezed steady state. Computes the RWA Lyapunov covariance matrix,

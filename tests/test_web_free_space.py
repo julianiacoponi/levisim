@@ -20,8 +20,9 @@ import numpy as np
 import pytest
 from conftest import NODE, node_json, run_node
 from scipy.constants import c, epsilon_0, hbar, k as kB
+from scipy.integrate import trapezoid
 
-from levisim.web.server import STATIC_DIR, compute_tweezer_spectra, create_server, dispatch_request
+from levisim.web.server import STATIC_DIR, compute_tweezer_spectra, create_server, dispatch_request, run_tweezer_simulation
 
 TWEEZER_JS = STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js'
 
@@ -308,8 +309,6 @@ def test_spectral_density_estimate_overlap_validation():
 
 def test_run_tweezer_simulation_zero_feedback_stable_and_fmax_validation():
     """run_tweezer_simulation uses BAOAB (stable at gamma_fb=0 in high vacuum) and validates f_max > f_min."""
-    from levisim.web.server import run_tweezer_simulation
-
     out = run_tweezer_simulation({
         'gamma_fbx_kHz': 0.0,
         'gamma_fby_kHz': 0.0,
@@ -330,6 +329,96 @@ def test_run_tweezer_simulation_zero_feedback_stable_and_fmax_validation():
         json.dumps({'f_min_kHz': 200.0, 'f_max_kHz': 100.0}).encode('utf-8'),
     )
     assert status == 400
+
+
+def _simulation_arguments(params: dict) -> dict:
+    """The arguments with which the endpoint starts its FreeSpaceSimulation, without the run"""
+    class Started(Exception):
+        """Raised in place of the run"""
+
+    def start(**arguments):
+        raise Started(arguments)
+
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(Started) as started:
+        patch.setattr('levisim.simulation.FreeSpaceSimulation', start)
+        run_tweezer_simulation(params)
+    return started.value.args[0]
+
+
+@pytest.mark.parametrize('settings, num_samples, spectra', [
+    (dict(psi_deg=30.0), 60_000, ('Sxx', 'Syy', 'Cxy')),
+    (dict(radius_nm=75.0, power_mW=650.0, photon_recoil=True, pressure_mbar=1e-7, gamma_fbx_kHz=10.0, gamma_fby_kHz=9.0), 30_000, ('Sxx', 'Syy')),
+    (dict(radius_nm=95.0, photon_recoil=True, pressure_mbar=1e-7, gamma_fbx_kHz=10.0, gamma_fby_kHz=9.0, beta=0.0), 30_000, ('Sxx', 'Syy')),
+], ids=['gas', 'recoil', 'recoil far from the focus'])
+def test_server_simulation_scatters_about_the_theory_curves(settings, num_samples, spectra):
+    """The dots of the Python run have the areas of the curves under them, also where the recoil heats, and the sign of Cxy"""
+    settings = {**settings, 'detection_floor': 1e-32, 'f_min_kHz': 10.0, 'f_max_kHz': 400.0}
+    runs = [run_tweezer_simulation({**settings, 'num_samples': num_samples, 'seed': seed}) for seed in (1, 2)]
+    theory = compute_tweezer_spectra(settings)
+    f = np.array(runs[0]['f_kHz'])
+    for key in spectra:
+        mean = np.mean([run[key] for run in runs], axis=0)
+        if key == 'Cxy':   # it changes its sign between the lines: compare the shape
+            curve = np.interp(f, theory['f_kHz'], theory[key])
+            ratio = np.dot(mean, curve) / np.dot(curve, curve)
+        else:
+            ratio = np.sum(mean) * (f[1] - f[0]) / trapezoid(theory[key], theory['f_kHz'])
+        assert ratio == pytest.approx(1.0, abs=0.25), key
+
+
+def test_server_simulation_starts_in_the_stationary_state():
+    """
+    Weakly damped motion keeps the energy it starts with for 1/Γ. The states in which runs with different seeds start
+    have the moments of the stationary motion about z_eq, with the correlation ∫ C_xy df of two almost equal frequencies.
+    """
+    settings = dict(wx0_um=1.0, wy0_um=1.004, gamma_fbx_kHz=0.5, gamma_fby_kHz=0.3, psi_deg=40.0, beta=2.0, radius_nm=90.0,
+                    pressure_mbar=1e-6, photon_recoil=True, detection_floor=1e-32, f_min_kHz=50.0, f_max_kHz=300.0, num_points=2000)
+    theory = compute_tweezer_spectra(settings)
+    tel, m = theory['telemetry'], theory['telemetry']['mass_fg'] * 1e-18
+    states = np.array([_simulation_arguments({**settings, 'seed': seed})['X0'] for seed in range(1500)])
+    assert np.mean(states[:, 2]) == pytest.approx(tel['z_eq_nm'] * 1e-9, rel=2e-3, abs=0)
+    covariance = np.cov(states.T)
+    for i, axis in enumerate('xyz'):
+        kT, Ω = kB * tel[f'T_eff_{axis}_K'], 2e3 * np.pi * tel[f'f{axis}_kHz']
+        assert covariance[i, i] == pytest.approx(kT / (m * Ω**2), rel=0.12, abs=0), axis
+        assert covariance[i + 3, i + 3] == pytest.approx(m * kT, rel=0.12, abs=0), axis
+    correlation = trapezoid(theory['Cxy'], theory['f_kHz']) / np.sqrt(
+        trapezoid(theory['Sxx'], theory['f_kHz']) * trapezoid(theory['Syy'], theory['f_kHz']))
+    assert correlation == pytest.approx(0.263, abs=0.002)
+    assert np.corrcoef(states.T)[0, 1] == pytest.approx(correlation, abs=0.08)
+
+
+def test_server_simulation_resolves_a_stiff_trap():
+    """At 803 kHz a step of 0.2 μs would put the line 4.8 % too high; the run takes shorter steps and lasts as long"""
+    settings = dict(power_mW=1500.0, wx0_um=0.55, wy0_um=0.6, f_min_kHz=700.0, f_max_kHz=900.0)
+    fx = compute_tweezer_spectra(settings)['telemetry']['fx_kHz']
+    run = run_tweezer_simulation({**settings, 'num_samples': 10_000, 'num_segments': 4})
+    f, S = np.array(run['f_kHz']), np.array(run['Sxx'])
+    line = np.abs(f - f[np.argmax(S)]) < 6.0
+    assert fx == pytest.approx(803.39, abs=0.01)
+    assert np.sum((f * S)[line]) / np.sum(S[line]) == pytest.approx(fx, rel=0.004)
+    assert run['duration_ms'] == pytest.approx(2.0, rel=1e-3)
+
+
+@pytest.mark.parametrize('feedback_kHz, duration_ms', [(2.1, 12.0), (0.05, 80.0), (0.0, 80.0)])
+def test_server_simulation_lasts_longer_when_the_damping_is_weak(feedback_kHz, duration_ms):
+    """A run lasts 12 ms, or 80 ms (400 000 steps) where 12 ms are fewer than 30 damping times 1/Γ"""
+    arguments = _simulation_arguments({'gamma_fbx_kHz': feedback_kHz})
+    assert 1e3 * arguments['num_samples'] * arguments['Δt'] == pytest.approx(duration_ms, rel=1e-6)
+
+
+def test_server_simulation_says_how_long_it_was():
+    run = run_tweezer_simulation({'num_samples': 5_000})
+    assert run['duration_ms'] == pytest.approx(1.0, rel=1e-3)
+    assert run['damping_time_ms'] == pytest.approx(1e3 / (2 * np.pi * 2104.332), rel=1e-5)
+
+
+def test_server_simulation_of_a_bead_that_leaves_the_trap():
+    """At a radius of 120 nm the scattering force exceeds the gradient force: there is nothing to simulate"""
+    status, _, body, _ = dispatch_request(
+        'POST', '/api/tweezer/simulate', json.dumps({'photon_recoil': True, 'radius_nm': 120.0}).encode('utf-8'))
+    assert status == 400
+    assert 'pushes the bead out of the trap' in json.loads(body.decode('utf-8'))['error']
 
 
 def test_do_post_rejects_bad_and_oversized_content_length():
