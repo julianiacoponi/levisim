@@ -14,8 +14,9 @@ and the angular momentum L_b in the BODY frame. The equations of motion are ::
     dL_b/dt = Rᵀ τ(r, q, t) - ω × L_b - Γ_rot L_b           + ξ_L
 
 with the body-frame gas friction tensors Γ_cm, Γ_rot (Martinetz et al., Phys. Rev. E 97, 052112
-(2018), from levisim.physics.shapes); rigid-body quaternion kinematics and Euler equations follow
-Goldstein, Poole and Safko, Classical Mechanics, 3rd ed. (Addison-Wesley, 2002), Ch. 4 and Ch. 5,
+(2018), from levisim.physics.shapes). An `EddyCurrentDamping` adds its friction and noise of the
+translation and of the rotation, which a field gradient couples. Rigid-body quaternion kinematics and
+Euler equations follow Goldstein, Poole and Safko, Classical Mechanics, 3rd ed. (Addison-Wesley, 2002), Ch. 4 and Ch. 5,
 and Langevin dynamics / stochastic splitting follow Leimkuhler and Matthews, Molecular Dynamics
 (Springer, 2015), Ch. 7 §7.3. For levitated nanoparticle rotation, libration and cooling see Stickler,
 Hornberger and Kim, Nat. Rev. Phys. 3, 589-597 (2021), Hoang et al., Phys. Rev. Lett. 117, 123604
@@ -239,6 +240,12 @@ class RigidBodySimulation(StochasticSimulation):
                 if np.any(rates):
                     self.Γ_field = self.Γ_field + np.diag(rates)
         self._has_field_damping = bool(np.any(self.Γ_field))
+        # eddy currents also brake the rotation of a conductor and couple it to the translation: the 6×6
+        # friction of (v, ω) in the lab frame, without the block of v on v that Γ_field holds
+        self._eddy_currents = next(iter(self.trap.fields_of_type(EddyCurrentDamping)), None)
+        if self._eddy_currents is not None:
+            self._eddy_friction = self._eddy_currents.rigid_body_friction_tensor(particle)
+            self._eddy_friction[:3, :3] = 0.0
 
         # per tweezer: (tweezer, body-frame α_eff, Jones vector)
         self._optics = [
@@ -275,14 +282,16 @@ class RigidBodySimulation(StochasticSimulation):
                 S_p_recoil = S_p_recoil + np.asarray(tweezer.noise(particle), dtype=float)
                 S_L = S_L + R0.T @ tweezer.recoil_torque_noise(particle) @ R0
         S_p_field = np.zeros((3, 3))
+        S_p_eddy = np.zeros((3, 3))
         for element in self.other_elements:
             if getattr(element, 'noise_in_simulation', False):
-                if type(element) is EddyCurrentDamping:
-                    S_p_field = S_p_field + 2 * kB * element.temperature * np.asarray(
-                        element.friction_tensor(particle), dtype=float
-                    )
+                if element is self._eddy_currents:
+                    S_p_eddy = 2 * kB * element.temperature * element.friction_tensor(particle)
                 else:
                     S_p_field = S_p_field + np.asarray(element.noise(particle), dtype=float)
+        # force noise in the lab frame, apart from that of the eddy currents, which comes with a torque noise
+        self._lab_force_noise_psd = S_p_recoil + S_p_field
+        S_p_field = S_p_field + S_p_eddy
         self.gas_momentum_noise_psd = S_p_gas_body
         self.recoil_momentum_noise_psd = S_p_recoil
         self.field_momentum_noise_psd = S_p_field
@@ -436,6 +445,10 @@ class RigidBodySimulation(StochasticSimulation):
             F = F - self.Γ_feedback * p
         if self._has_field_damping:
             F = F - self.Γ_field @ p
+        if self._eddy_currents is not None:
+            friction = self._eddy_friction @ np.concatenate([p / self.m, R @ ω])
+            F = F - friction[:3]
+            τ_b = τ_b - R.T @ friction[3:]
         dX = np.empty(13)
         dX[0:3] = p / self.m
         dX[3:6] = F - R @ (self.Γ_cm @ (R.T @ p))
@@ -476,27 +489,31 @@ class RigidBodySimulation(StochasticSimulation):
     def noise_matrix(self):
         values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
         values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
-        if self.recoil or np.any(self.field_momentum_noise_psd):
-            values_p_lab, vectors_p_lab = _noise_factor(self.lab_momentum_noise_psd)
-            self._noise_psd = np.concatenate([values_p_gas, values_L, values_p_lab])
-            G = np.zeros((13, 9))
-            G[3:6, 0:3] = vectors_p_gas
-            G[10:13, 3:6] = vectors_L
-            G[3:6, 6:9] = vectors_p_lab
-        else:
-            self._noise_psd = np.concatenate([values_p_gas, values_L])
-            G = np.zeros((13, 6))
-            G[3:6, 0:3] = vectors_p_gas
-            G[10:13, 3:6] = vectors_L
+        lab_noises = []         # (spectral densities, 6×3 columns of the lab-frame force and torque)
+        if self.recoil or np.any(self._lab_force_noise_psd):
+            values_p_lab, vectors_p_lab = _noise_factor(self._lab_force_noise_psd)
+            lab_noises.append((values_p_lab, np.vstack([vectors_p_lab, np.zeros((3, 3))])))
+        eddy = self._eddy_currents
+        if eddy is not None and eddy.noise_in_simulation and eddy.temperature > 0:
+            # the fluctuating moment of the thermal currents, with its force ∇(m·B) and torque m × B
+            S_moment = 2 * kB * eddy.temperature * eddy.moment_coefficient(self.particle)
+            lab_noises.append((np.full(3, S_moment), eddy.field_change_matrix().T))
+        self._noise_psd = np.concatenate([values_p_gas, values_L, *(values for values, _ in lab_noises)])
+        G = np.zeros((13, len(self._noise_psd)))
+        G[3:6, 0:3] = vectors_p_gas
+        G[10:13, 3:6] = vectors_L
+        for k, (_, columns) in enumerate(lab_noises, start=2):
+            G[3:6, 3 * k:3 * k + 3] = columns[:3]
+            G[10:13, 3 * k:3 * k + 3] = columns[3:]
         self._G_cache = G
         return G
 
     def noise_apply(self, X, dW):
         """
         Applies the noise matrix at the instantaneous orientation R(q): body-frame translational gas
-        noise (columns 0:3) is rotated to the lab frame by R(q), while body-frame angular momentum
-        noise (columns 3:6) and lab-frame recoil force noise (columns 6:9, when recoil=True) are
-        already in their respective frames.
+        noise (columns 0:3) is rotated to the lab frame by R(q), body-frame angular momentum noise
+        (columns 3:6) and lab-frame forces (columns from 6: recoil, elements, eddy currents) are already in
+        their respective frames, and the lab-frame torque of the eddy currents is rotated to the body frame.
         """
         G = getattr(self, '_G_cache', None)
         if G is None:
@@ -506,9 +523,10 @@ class RigidBodySimulation(StochasticSimulation):
         out = np.zeros(13)
         g_body = G[3:6, 0:3] @ dW[0:3]
         out[3:6] = R @ g_body
-        if G.shape[1] > 6:
-            out[3:6] += G[3:6, 6:9] @ dW[6:9]
         out[10:13] = G[10:13, 3:6] @ dW[3:6]
+        if G.shape[1] > 6:
+            out[3:6] += G[3:6, 6:] @ dW[6:]
+            out[10:13] += R.T @ (G[10:13, 6:] @ dW[6:])
         return out
 
     def noise_spectral_densities(self):

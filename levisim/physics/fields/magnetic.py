@@ -310,10 +310,18 @@ class EddyCurrentDamping(ForceElement):
     The fluctuating force of the same dissipation at the conductor's temperature T,
     〈F_i F_j〉 = 2 kB T γ_ij δ(t - t'), is added in the time-domain simulation (noise_in_simulation).
 
-    `Trap` uses the diagonal of Γ (`damping_rates`); the off-diagonal part is in `damping_tensor`.
+    The same currents brake the rotation. Turning with the angular velocity ω in a field B, the sphere sees
+    Ḃ = J v - ω × B, so that its current moment -c Ḃ, c = (2π/15) σ R⁵, gives the force and the torque ::
+
+        F = -c JᵀḂ,    τ = c B × Ḃ,
+
+    in a uniform field the spin-down rate c B²/I = σB²/(4ρ) of the rotation across B, for every radius (none
+    about B). `RigidBodySimulation` uses this 6×6 friction (`rigid_body_friction_tensor`) with the noise of the
+    fluctuating moment. A translation alone sees only its part JᵀJ: `Trap` and `FreeSpaceSimulation` use
+    the diagonal of Γ (`damping_rates`); the off-diagonal part is in `damping_tensor`.
 
     - source: the `MagneticFieldSource` (normally the MagneticTrap's)
-    - position: where J is evaluated, normally the equilibrium (default the origin) [m]
+    - position: where B and J are evaluated, normally the equilibrium (default the origin) [m]
     - conductivity: σ [S/m]; default the particle material's `conductivity`
     - temperature: T of the conductor [K] (default 300 K)
     """
@@ -347,16 +355,44 @@ class EddyCurrentDamping(ForceElement):
             )
         return σ
 
+    def moment_coefficient(self, particle):
+        """
+        c = (2π/15) σ R⁵ of the sphere: a field that changes at the rate Ḃ in its frame induces the moment -c Ḃ
+        and dissipates the power c Ḃ·Ḃ
+        [A·m²·s/T]
+        """
+        from levisim.physics.particle import Sphere
+        if not isinstance(particle, Sphere):
+            raise NotImplementedError('EddyCurrentDamping is written for a sphere only')
+        return (2 * np.pi / 15) * self._σ(particle) * particle.r**5
+
     def friction_tensor(self, particle):
         """
         γ = (2π/15) σ R⁵ JᵀJ, so that F = -γ v
         [kg/s]
         """
-        from levisim.physics.particle import Sphere
-        if not isinstance(particle, Sphere):
-            raise NotImplementedError('EddyCurrentDamping is written for a sphere only')
+        c = self.moment_coefficient(particle)
         J = self.source.gradB(self.position)
-        return (2 * np.pi / 15) * self._σ(particle) * particle.r**5 * (J.T @ J)
+        return c * (J.T @ J)
+
+    def field_change_matrix(self):
+        """
+        The 3×6 matrix M of the field change Ḃ = J v - ω × B = M·(v, ω) that a body with velocity v and angular
+        velocity ω sees at `position` (lab frame); Mᵀ turns a moment m into its force ∇(m·B) and torque m × B
+        [T/m] (columns 1-3), [T] (columns 4-6)
+        """
+        Bx, By, Bz = self.source.B(self.position)
+        return np.hstack([self.source.gradB(self.position), [[0, -Bz, By], [Bz, 0, -Bx], [-By, Bx, 0]]])
+
+    def rigid_body_friction_tensor(self, particle):
+        """
+        6×6 friction matrix c MᵀM of the translation and the rotation (M: `field_change_matrix`), so that
+        (F, τ) = -γ·(v, ω) in the lab frame. Its blocks are the `friction_tensor` c JᵀJ [kg/s], the
+        rotational friction c (B²𝟙 - BBᵀ) [N·m·s] and the coupling of the two [N·s] (the off-diagonal
+        blocks, zero without a field gradient or at a field zero)
+        """
+        M = self.field_change_matrix()
+        return self.moment_coefficient(particle) * (M.T @ M)
 
     def damping_tensor(self, particle):
         """

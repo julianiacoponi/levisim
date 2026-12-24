@@ -63,7 +63,7 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | `UniformElectricField(E)` | $Q\mathbf E$ | 0 | — |
 | `MagneticTrap(source)` | Diamagnetic $-\nabla U$, $U = -(V/2\mu_0)\mathbf B\cdot\boldsymbol\chi_\text{eff}\mathbf B$ ([guide](../guide/magnetic_levitation.md)) | Analytic from $\mathbf B, \nabla\mathbf B, \nabla^2\mathbf B$ | — |
 | `MeissnerImagePlane(surface_point, normal)` | Image-dipole repulsion & alignment for a permanent magnet above a superconductor ([guide](../guide/magnetic_levitation.md)) | Analytic | — |
-| `EddyCurrentDamping(source, position)` | $-\Gamma_j p_j$ with $\Gamma = \sigma R^2 J^\top J / (10\rho)$ | 0 | Thermal $2k_B T\gamma$ |
+| `EddyCurrentDamping(source, position)` | $-\Gamma_j p_j$ with $\Gamma = \sigma R^2 J^\top J / (10\rho)$; brakes the rotation too in `RigidBodySimulation` ([guide](../guide/magnetic_levitation.md)) | 0 | Thermal $2k_B T\gamma$ |
 
 `Tweezer.noise` gives the photon-recoil PSD
 $S_j = \frac{\pi\hbar}{15\varepsilon_0}\big(\frac{\|\boldsymbol\alpha_\text{eff}\hat{\mathbf e}\|E_0}{2\pi}\big)^2 k^5 c_j$

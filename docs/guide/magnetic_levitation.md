@@ -134,7 +134,22 @@ $$
 Add `EddyCurrentDamping(source, position, conductivity=None, temperature=300)` to `Trap.fields`
 (uses `Material.conductivity` for isotropic conductors such as `BISMUTH`, or an explicit scalar conductivity;
 for anisotropic conductors like `PYROLYTIC_GRAPHITE`, `magnetic_trap_report` reports lower and upper
-`eddy_damping_rate_bounds`).
+`eddy_damping_rate_bounds`). `Trap` and `FreeSpaceSimulation` use the diagonal of the tensor, i.e. the
+damping along $x$, $y$ and $z$. In a trap whose axes are tilted against them the ring-down rates of the
+normal modes differ (2.5 times for a quadrupole at 45°; `FreeSpaceSimulation` warns beyond 10 %), and
+`RigidBodySimulation`, which has the full tensor, is the one to use.
+
+The currents brake the rotation as well: with an angular velocity $\boldsymbol\omega$ the sphere sees the
+field change $\dot{\mathbf B} = J\mathbf v - \boldsymbol\omega\times\mathbf B$, and
+
+$$
+\mathbf F = -c\,J^\mathsf{T}\dot{\mathbf B}, \qquad
+\boldsymbol\tau = c\,\mathbf B\times\dot{\mathbf B}, \qquad c = \tfrac{2\pi}{15}\sigma R^5 .
+$$
+
+A spin across the field decays at $\sigma B^2/4\rho$, whatever the radius (5.6 s⁻¹ for bismuth at 0.5 T);
+a spin about the field is not braked. `RigidBodySimulation` includes this friction, its coupling to the
+translation, and its thermal noise (`EddyCurrentDamping.rigid_body_friction_tensor`).
 
 ## Permanent magnets and superconductors (`MeissnerImagePlane`)
 
