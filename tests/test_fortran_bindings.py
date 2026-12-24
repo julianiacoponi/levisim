@@ -9,20 +9,23 @@ Tests both web-lab capabilities and parity edge cases:
      `tweezer_phase_sign_convention=-1`, lossy/multi-port detection, zero-coupling `d.g==0`).
   3. Explicit `NotImplementedError` guards (`brownian_bath=True`, extra `Trap.fields` /
      `field_noise_modes`) and `ValueError` ctypes FFI input validation.
+  4. The seeded runs (the built-in random numbers), against a second implementation of the generator.
+  5. The command-line program `levisim-fortran`, against `MultiTrap` and the binding.
 
-Tests skip cleanly if `fortran/build/lib/liblevisim_fortran.{dylib,so}` has not been built yet
-(build with `make -C fortran lib`).
+Tests skip cleanly if `fortran/build/lib/liblevisim_fortran.{dylib,so}` or
+`fortran/build/bin/levisim-fortran` has not been built yet (build both with `make -C fortran`).
 """
 
 from __future__ import annotations
 
+import itertools
+import math
+import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
-
-pytestmark = pytest.mark.fortran
 
 FORTRAN_PYTHON_DIR = Path(__file__).resolve().parent.parent / 'fortran' / 'python'
 if str(FORTRAN_PYTHON_DIR) not in sys.path:
@@ -33,6 +36,7 @@ import levisim_fortran as lf  # noqa: E402
 from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm, μs  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
+from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs  # noqa: E402
 from levisim.physics.bead import Bead  # noqa: E402
 from levisim.physics.fields.electric import PaulTrap  # noqa: E402
 from levisim.physics.fields.elements import Gravity, HarmonicPotential  # noqa: E402
@@ -46,10 +50,23 @@ from levisim.physics.trap import Trap  # noqa: E402
 from levisim.physics.tweezer import Tweezer  # noqa: E402
 from levisim.simulation.free_space import FreeSpaceSimulation  # noqa: E402
 
-pytestmark = pytest.mark.skipif(
-    not lf.default_library_path().is_file(),
-    reason=f'Fortran shared library not built ({lf.default_library_path()}); run `make -C fortran lib`',
+CLI = lf.default_library_path().parents[1] / 'bin' / 'levisim-fortran'
+
+pytestmark = [
+    pytest.mark.fortran,
+    pytest.mark.skipif(
+        not lf.default_library_path().is_file(),
+        reason=f'Fortran shared library not built ({lf.default_library_path()}); run `make -C fortran lib`',
+    ),
+]
+needs_cli = pytest.mark.skipif(
+    not CLI.is_file(), reason=f'Fortran command-line program not built ({CLI}); run `make -C fortran cli`',
 )
+
+
+def test_the_fortran_marker_selects_this_file(request):
+    """`pytest -m fortran` runs these tests: the module's list of marks holds the marker beside the skip."""
+    assert request.node.get_closest_marker('fortran') is not None
 
 
 def _make_web_lab_trap(
@@ -232,6 +249,83 @@ def test_free_space_builtin_rng_reproducible_and_physical():
     # RMS x position should be on the nanometre scale for a room-temp cooled 60 nm silica bead
     rms_x_nm = np.sqrt(np.mean(X1[:, 0] ** 2)) / nm
     assert 0.2 < rms_x_nm < 20.0
+
+
+# ---------------------------------------------------------------------------
+# Seeded runs: a second implementation of the generator in fortran/src/rng.f90
+# ---------------------------------------------------------------------------
+
+U64 = 2**64 - 1
+
+
+def _rotl(x, k):
+    return ((x << k) | (x >> (64 - k))) & U64
+
+
+def _xoshiro256pp(s0, s1, s2, s3):
+    """The words of xoshiro256++ (Blackman and Vigna, 2021) from a state of four 64-bit words"""
+    while True:
+        yield (_rotl((s0 + s3) & U64, 23) + s0) & U64
+        t = (s1 << 17) & U64
+        s2 ^= s0
+        s3 ^= s1
+        s1 ^= s2
+        s0 ^= s3
+        s2 ^= t
+        s3 = _rotl(s3, 45)
+
+
+def _xorshift64(x):
+    """The words of xorshift64 after x"""
+    while True:
+        x ^= (x << 13) & U64
+        x ^= x >> 7
+        x ^= (x << 17) & U64
+        yield x
+
+
+def _uniform_stream(seed):
+    """The uniform numbers in [0, 1) of a seeded Fortran run, 53 bits each"""
+    words = _xoshiro256pp(*itertools.islice(_xorshift64(seed ^ 0x517cc1b727220a95), 4))
+    return ((word >> 11) * 2.0**-53 for word in itertools.islice(words, 16, None))
+
+
+def _uniforms(seed, n):
+    return np.array(list(itertools.islice(_uniform_stream(seed), n)))
+
+
+def _normals(seed, shape):
+    """The standard normals of a seeded Fortran run in the order of their use (Marsaglia's polar method)"""
+    uniform, normals = _uniform_stream(seed), []
+    while len(normals) < math.prod(shape):
+        u, v = 2.0 * next(uniform) - 1.0, 2.0 * next(uniform) - 1.0
+        s = u * u + v * v
+        if 0.0 < s < 1.0:
+            normals += [u * math.sqrt(-2.0 * math.log(s) / s), v * math.sqrt(-2.0 * math.log(s) / s)]
+    return np.array(normals[:math.prod(shape)]).reshape(shape)
+
+
+def test_second_implementation_of_the_generator_gives_the_published_words():
+    """The words that the authors' C code gives (as listed in the tests of the Rust crate rand_xoshiro 0.6.0)."""
+    assert list(itertools.islice(_xoshiro256pp(1, 2, 3, 4), 5)) == [
+        41943041, 58720359, 3588806011781223, 3591011842654386, 9228616714210784205,
+    ]
+
+
+@pytest.mark.parametrize('method, normals_per_step', [('vector_4', (4, 4)), ('vector_2', (4,)), ('baoab', (3,))])
+def test_seeded_run_equals_the_run_with_the_same_normals(method, normals_per_step):
+    """
+    The built-in noise is the generator's stream of normals and nothing else
+
+    The seeded integrators are separate copies of the loops that take the normals as an array (which the tests above
+    compare with Python), so they are compared with those, at a trap with every noise: thermal on x, y, z and the
+    directed force that correlates x and y (β = √2, ψ = 45°).
+    """
+    trap = _make_web_lab_trap(photon_recoil=True)
+    run = dict(num_steps=300, dt=0.2 * μs, method=method, X0=[3e-9, -2e-9, 2e-8, 1e-21, 2e-21, -1e-21])
+    X_seeded = lf.integrate_free_space(trap, seed=2026, **run)
+    X_supplied = lf.integrate_free_space(trap, normals=_normals(2026, (300, *normals_per_step)), **run)
+    assert np.max(np.abs(X_seeded - X_supplied) / np.max(np.abs(X_supplied), axis=0)) < 1e-12
 
 
 def _make_web_lab_cavity(*, phi2_deg: float = 30.0, phi_sw_pi: float = 0.35) -> MultiTrap:
@@ -418,6 +512,46 @@ def test_cavity_drift_eigenvalues_match_multitrap(phi2_deg, expected_stable):
     np.testing.assert_allclose(eigs_ft, eigs_py, rtol=1e-9, atol=1e-6)
     assert bool(mtrap.is_stable) is expected_stable
     assert bool(np.max(eigs_ft.real) <= 1e-3) is expected_stable
+
+
+# ---------------------------------------------------------------------------
+# The command-line program (`make -C fortran cli`)
+# ---------------------------------------------------------------------------
+
+def _run_cli(*args, cwd=None, check=True):
+    """Runs `levisim-fortran *args` and returns the completed process, stdout and stderr as text"""
+    return subprocess.run([CLI, *map(str, args)], cwd=cwd, check=check, capture_output=True, text=True, timeout=60)
+
+
+@needs_cli
+@pytest.mark.parametrize('method', ['lam', 'hybrid'])
+@pytest.mark.parametrize('preset', ['pairs', 'equal', 'random'])
+def test_cli_cavity_combs_match_multitrap(preset, method, tmp_path):
+    """The spectra that `levisim-fortran cavity` writes are those of the same 8×2 toy systems in Python."""
+    seed = 7
+    j = np.arange(16)  # x1, y1, x2, y2, ... x8, y8
+    Ω_kHz = {
+        'pairs': 312.0 - 15.0 * (j // 2) + 1.5 * (j % 2),
+        'equal': np.where((j == 4) | (j == 11), 5000.0, 320.0 - 3.0 * j),  # x3 and y6 are parked at 5 MHz
+        'random': 350.0 - 7.5 * j + 2.5 * (2.0 * _uniforms(seed, 16) - 1.0),
+    }[preset]
+    labels = [f'{axis}{n}' for n in range(1, 9) for axis in 'xy']
+    mtrap = MultiTrap(
+        num_traps=8, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(Ω_model='custom', toy_Ωjn_dict=dict(zip(labels, Ω_kHz * kHz)),
+                        toy_gx=-40.0 * kHz, toy_gy=-40.0 * kHz, Γ_formula='fortran'),
+        ω_range=np.arange(1, 801) * 0.5 * kHz,
+    )
+    LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
+    homodyne, heterodyne = mtrap.homodyne_and_heterodyne_spectra(LAM)
+    position_psds, _ = mtrap.all_position_power_spectra(LAM, zpf_scaled=True)
+
+    _run_cli('cavity', preset, '--method', method, '--seed', seed, '--out', tmp_path)
+    # nine significant digits are written; the first file holds the PSDs of x1, y1, x2, y2, x3, y3
+    np.testing.assert_allclose(np.loadtxt(tmp_path / 'FTanXYZ.dat'),
+                               np.column_stack([mtrap.ω_range / kHz, position_psds[:, :6]]), rtol=1e-8)
+    np.testing.assert_allclose(np.loadtxt(tmp_path / 'FTanOPT.dat'),
+                               np.column_stack([mtrap.ω_range / kHz, heterodyne, homodyne]), rtol=1e-8)
 
 
 # ---------------------------------------------------------------------------
