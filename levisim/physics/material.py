@@ -222,6 +222,20 @@ def _is_isotropic(tensor):
     return bool(np.all(tensor == tensor[0, 0] * np.eye(3)))
 
 
+def _as_conductivity(value):
+    """An electrical conductivity [S/m]: a float ≥ 0, or a symmetric, positive semi-definite 3×3 ndarray"""
+    σ = np.asarray(value, dtype=float)
+    if σ.shape == (3, 3):
+        if not np.all(np.isfinite(σ)) or not np.allclose(σ, σ.T) or np.any(np.linalg.eigvalsh(σ) < 0):
+            raise ValueError('a conductivity tensor must be symmetric and positive semi-definite')
+        return σ
+    if σ.ndim == 0:
+        if not np.isfinite(σ) or σ < 0:
+            raise ValueError(f'conductivity must be finite and non-negative, got {float(σ)}')
+        return float(σ)
+    raise ValueError(f'conductivity must be a scalar or a 3×3 body-frame tensor, got shape {σ.shape}')
+
+
 class Material:
     """
     A bulk material: density, permittivity, magnetic susceptibility, magnetisation, conductivity
@@ -338,21 +352,7 @@ class Material:
 
         # Electrical conductivity, scalar or body-frame tensor
         # [S/m]
-        if conductivity is None:
-            self.conductivity = None
-        else:
-            σ = np.asarray(conductivity, dtype=float)
-            if σ.shape == (3, 3):
-                if not np.all(np.isfinite(σ)) or not np.allclose(σ, σ.T) or np.any(np.linalg.eigvalsh(σ) < 0):
-                    raise ValueError('a conductivity tensor must be symmetric and positive semi-definite')
-                self.conductivity = σ
-            elif σ.ndim == 0:
-                σ_val = float(σ)
-                if not np.isfinite(σ_val) or σ_val < 0:
-                    raise ValueError(f'conductivity must be finite and non-negative, got {σ_val}')
-                self.conductivity = σ_val
-            else:
-                raise ValueError(f'conductivity must be a scalar or a 3×3 body-frame tensor, got shape {σ.shape}')
+        self.conductivity = None if conductivity is None else _as_conductivity(conductivity)
 
         self.references = dict(references or {})
         self.notes = str(notes)

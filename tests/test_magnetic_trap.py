@@ -456,17 +456,17 @@ def test_report_eddy_damping_for_isotropic_and_anisotropic_conductors():
     source = trap.fields[0].source
     np.testing.assert_allclose(rep['eddy_damping_rates'],
                                EddyCurrentDamping(source, rep['equilibrium']).damping_rates(particle), rtol=1e-14)
-    assert rep['eddy_damping_rate_bounds'] is None
     graphite = Sphere(r=2e-6, material=PYROLYTIC_GRAPHITE)
     source = _quadrupole(G0=1e3)
     g_trap = Trap(fields=[MagneticTrap(source)], particle=graphite)
     g_rep = g_trap.magnetic_trap_report(r_guess=(0, 0, 0), scan_range=1e-4)
-    assert g_rep['eddy_damping_rates'] is None
-    low, high = g_rep['eddy_damping_rate_bounds']
-    np.testing.assert_allclose(high, 1000 * low, rtol=1e-12)
-    np.testing.assert_allclose(high, EddyCurrentDamping(source, g_rep['equilibrium'], conductivity=2e5)
-                               .damping_rates(graphite), rtol=1e-14)
-    assert '(anisotropic σ)' in g_trap.magnetic_trap_report_str(r_guess=(0, 0, 0), scan_range=1e-4)
+    # the field of the quadrupole changes along x, y, z for a motion along x, y, z: only the z motion drives the
+    # currents within the sheets
+    in_plane, c_axis = 2e5, 200.0
+    σ = np.array([2 * in_plane * c_axis / (in_plane + c_axis)] * 2 + [in_plane])
+    np.testing.assert_allclose(g_rep['eddy_damping_rates'], σ * graphite.r**2 * np.diag(source.gradB(g_rep['equilibrium']))**2
+                               / (10 * PYROLYTIC_GRAPHITE.ρ), rtol=1e-12)
+    assert 'eddy-current damping Γ/2π' in g_trap.magnetic_trap_report_str(r_guess=(0, 0, 0), scan_range=1e-4)
 
 
 def test_find_equilibrium_and_linearisation_at_equilibrium():
@@ -860,7 +860,7 @@ def test_rigid_body_simulation_eddy_current_damping_and_fdt():
 
     sim = RigidBodySimulation(trap=trap, Δt=1e-7, num_samples=5, seed=1, backend='numpy')
     # Diagonal lab damping matches Trap.Γj
-    Γ_lab_total = sim.Γ_cm + sim.Γ_field
+    Γ_lab_total = sim.Γ_cm + eddy.damping_tensor(sphere)
     np.testing.assert_allclose(np.diag(Γ_lab_total), [trap.Γx, trap.Γy, trap.Γz], rtol=1e-12)
     # Full 3x3 FDT holds at T_gas = T_cond = 300 K
     np.testing.assert_allclose(sim.momentum_noise_psd, 2 * kB * 300.0 * sphere.m * Γ_lab_total, rtol=1e-12)
@@ -903,29 +903,33 @@ def test_spin_of_a_conducting_sphere_stops_in_a_magnetic_field():
 
 
 @pytest.mark.parametrize('recoil', [False, True])
-def test_eddy_current_noise_of_a_rigid_body_matches_its_friction_of_translation_and_rotation(recoil):
-    """〈ξξᵀ〉 = 2 kB T γ for the 6×6 friction γ of (v, ω), read off the drift at an arbitrary orientation"""
-    conductor = Material('conductor', ρ=2260.0, permittivity=2.1, conductivity=2.5e5)
+@pytest.mark.parametrize('conductivity', [2.5e5, np.diag([2.5e5, 4e4, 300.0])])
+def test_eddy_current_noise_of_a_rigid_body_matches_its_friction_of_translation_and_rotation(recoil, conductivity):
+    """〈ξξᵀ〉 = 2 kB T γ for the 6×6 friction γ of (v, ω), read off the drift at an orientation that the particle reaches"""
+    conductor = Material('conductor', ρ=2260.0, permittivity=2.1, conductivity=conductivity)
     sphere = Sphere(r=50 * μm, material=conductor, orientation=axis_angle_quaternion((0.2, -1, 0.4), 0.8))
     source = LocalFieldExpansion(B0=(0.02, -0.03, 0.05), gradient=np.diag([400.0, 900.0, -1300.0]))
     fields = [EddyCurrentDamping(source, temperature=77.0)] + ([Tweezer()] if recoil else [])
     sim = RigidBodySimulation(trap=Trap(particle=sphere, fields=fields, gas=Gas(P=1e-9 * mbar)), Δt=1e-6, num_samples=2,
                               gas_damping=False, recoil=recoil)
-    R = sphere.rotation_matrix
+    turned = axis_angle_quaternion((1, 0.5, -0.3), 1.1)
+    R = quaternion_to_rotation_matrix(turned)
     to_lab = np.block([[np.eye(3), np.zeros((3, 3))], [np.zeros((3, 3)), R]])
     rows = [3, 4, 5, 10, 11, 12]
+    at_rest = sim.X0.copy()
+    at_rest[6:10] = turned
 
     def drift(velocities):
-        X = sim.X0.copy()
+        X = at_rest.copy()
         X[3:6], X[10:13] = sphere.m * velocities[:3], R.T @ (sphere.inertia_tensor[0, 0] * velocities[3:])
         return to_lab @ sim.drift(0.0, X)[rows]
 
     γ = -np.stack([drift(e) - drift(np.zeros(6)) for e in np.eye(6)], axis=1)
     scale = np.sqrt(np.outer(np.diag(γ), np.diag(γ)))          # (the blocks have different units)
-    np.testing.assert_allclose(γ / scale, fields[0].rigid_body_friction_tensor(sphere) / scale, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(γ / scale, fields[0].rigid_body_friction_tensor(sphere, orientation=turned) / scale, rtol=1e-9, atol=1e-12)
     assert np.max(np.abs((γ / scale)[:3, 3:])) > 0.1           # translation and rotation are coupled here
     S = sim.noise_spectral_densities()
-    noise = to_lab @ np.stack([sim.noise_apply(sim.X0, e)[rows] for e in np.eye(len(S))], axis=1)
+    noise = to_lab @ np.stack([sim.noise_apply(at_rest, e)[rows] for e in np.eye(len(S))], axis=1)
     covariance = noise @ np.diag(S) @ noise.T
     covariance[:3, :3] -= sim.recoil_momentum_noise_psd
     covariance[3:, 3:] -= R @ sim.angular_momentum_noise_psd @ R.T

@@ -132,9 +132,11 @@ $$
 $$
 
 Add `EddyCurrentDamping(source, position, conductivity=None, temperature=300)` to `Trap.fields`
-(uses `Material.conductivity` for isotropic conductors such as `BISMUTH`, or an explicit scalar conductivity;
-for anisotropic conductors like `PYROLYTIC_GRAPHITE`, `magnetic_trap_report` reports lower and upper
-`eddy_damping_rate_bounds`). `Trap` and `FreeSpaceSimulation` use the diagonal of the tensor, i.e. the
+(the default is the `Material.conductivity` of the particle). In an anisotropic conductor such as `PYROLYTIC_GRAPHITE`
+($2\times10^5$ S/m in the sheets, 200 S/m across them) the currents of a field change along a principal axis $a$ flow in the
+plane of the other two axes, and $2\sigma_b\sigma_c/(\sigma_b + \sigma_c)$ replaces $\sigma$ for this component of
+$\dot{\mathbf B} = J\mathbf v$: a field that changes along the $c$ axis drives the currents of the sheets, one that
+changes across it only those of 400 S/m. `Trap` and `FreeSpaceSimulation` use the diagonal of the tensor, i.e. the
 damping along $x$, $y$ and $z$. In a trap whose axes are tilted against them the ring-down rates of the
 normal modes differ (2.5 times for a quadrupole at 45°; `FreeSpaceSimulation` warns beyond 10 %), and
 `RigidBodySimulation`, which has the full tensor, is the one to use.

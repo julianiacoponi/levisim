@@ -231,8 +231,16 @@ class RigidBodySimulation(StochasticSimulation):
         self.Γ_feedback = np.zeros(3)
         for element in self.feedbacks:
             self.Γ_feedback = self.Γ_feedback + np.asarray(element.damping_rates(particle), dtype=float)
-        self.Γ_field = np.zeros((3, 3))
+        # eddy currents brake the translation and the rotation of a conductor through the moment that the
+        # changing field induces in it; the moment tensor of an anisotropic conductor turns with the particle
+        self._eddy_currents = next(iter(self.trap.fields_of_type(EddyCurrentDamping)), None)
+        if self._eddy_currents is not None:
+            self._eddy_moment_tensor = R0.T @ self._eddy_currents.moment_tensor(particle) @ R0      # (body frame)
+            self._eddy_field_change = self._eddy_currents.field_change_matrix()
+        self.Γ_field = np.zeros((3, 3))                          # damping by the other elements
         for element in self.other_elements:
+            if element is self._eddy_currents:
+                continue
             if hasattr(element, 'damping_tensor'):
                 self.Γ_field = self.Γ_field + np.asarray(element.damping_tensor(particle), dtype=float)
             else:
@@ -240,12 +248,6 @@ class RigidBodySimulation(StochasticSimulation):
                 if np.any(rates):
                     self.Γ_field = self.Γ_field + np.diag(rates)
         self._has_field_damping = bool(np.any(self.Γ_field))
-        # eddy currents also brake the rotation of a conductor and couple it to the translation: the 6×6
-        # friction of (v, ω) in the lab frame, without the block of v on v that Γ_field holds
-        self._eddy_currents = next(iter(self.trap.fields_of_type(EddyCurrentDamping)), None)
-        if self._eddy_currents is not None:
-            self._eddy_friction = self._eddy_currents.rigid_body_friction_tensor(particle)
-            self._eddy_friction[:3, :3] = 0.0
 
         # per tweezer: (tweezer, body-frame α_eff, Jones vector)
         self._optics = [
@@ -446,15 +448,21 @@ class RigidBodySimulation(StochasticSimulation):
         if self._has_field_damping:
             F = F - self.Γ_field @ p
         if self._eddy_currents is not None:
-            friction = self._eddy_friction @ np.concatenate([p / self.m, R @ ω])
-            F = F - friction[:3]
-            τ_b = τ_b - R.T @ friction[3:]
+            Ḃ = self._eddy_field_change @ np.concatenate([p / self.m, R @ ω])
+            F_eddy, τ_eddy = self._force_and_torque_of_moment(-R @ (self._eddy_moment_tensor @ (R.T @ Ḃ)))
+            F = F + F_eddy
+            τ_b = τ_b + R.T @ τ_eddy
         dX = np.empty(13)
         dX[0:3] = p / self.m
         dX[3:6] = F - R @ (self.Γ_cm @ (R.T @ p))
         dX[6:10] = _quaternion_rate(q, ω)
         dX[10:13] = τ_b - _cross(ω, L_b) - self.Γ_rot @ L_b
         return dX
+
+    def _force_and_torque_of_moment(self, moment):
+        """The force ∇(m·B) and the torque m × B on a moment m of the eddy currents (lab frame)"""
+        F_τ = self._eddy_field_change.T @ moment
+        return F_τ[:3], F_τ[3:]
 
     def compiled_integrate(self, integrator, G, S, X0, time_array):
         """The numba loop (levisim.simulation.backends.numba_rigid_body), or None when this configuration needs NumPy"""
@@ -494,10 +502,12 @@ class RigidBodySimulation(StochasticSimulation):
             values_p_lab, vectors_p_lab = _noise_factor(self._lab_force_noise_psd)
             lab_noises.append((values_p_lab, np.vstack([vectors_p_lab, np.zeros((3, 3))])))
         eddy = self._eddy_currents
-        if eddy is not None and eddy.noise_in_simulation and eddy.temperature > 0:
-            # the fluctuating moment of the thermal currents, with its force ∇(m·B) and torque m × B
-            S_moment = 2 * kB * eddy.temperature * eddy.moment_coefficient(self.particle)
-            lab_noises.append((np.full(3, S_moment), eddy.field_change_matrix().T))
+        self._eddy_noise = eddy is not None and eddy.noise_in_simulation and eddy.temperature > 0
+        if self._eddy_noise:
+            # the fluctuating moment of the thermal currents along the principal axes of its (body-frame) tensor
+            values_m, self._eddy_moments = _noise_factor(2 * kB * eddy.temperature * self._eddy_moment_tensor)
+            R0 = quaternion_to_rotation_matrix(self.q_reference)
+            lab_noises.append((values_m, self._eddy_field_change.T @ R0 @ self._eddy_moments))
         self._noise_psd = np.concatenate([values_p_gas, values_L, *(values for values, _ in lab_noises)])
         G = np.zeros((13, len(self._noise_psd)))
         G[3:6, 0:3] = vectors_p_gas
@@ -512,8 +522,8 @@ class RigidBodySimulation(StochasticSimulation):
         """
         Applies the noise matrix at the instantaneous orientation R(q): body-frame translational gas
         noise (columns 0:3) is rotated to the lab frame by R(q), body-frame angular momentum noise
-        (columns 3:6) and lab-frame forces (columns from 6: recoil, elements, eddy currents) are already in
-        their respective frames, and the lab-frame torque of the eddy currents is rotated to the body frame.
+        (columns 3:6) and lab-frame forces (columns 6:9: recoil, elements) are already in their respective
+        frames; the last three columns are for the moment of the eddy currents, along axes that turn with the particle.
         """
         G = getattr(self, '_G_cache', None)
         if G is None:
@@ -524,9 +534,12 @@ class RigidBodySimulation(StochasticSimulation):
         g_body = G[3:6, 0:3] @ dW[0:3]
         out[3:6] = R @ g_body
         out[10:13] = G[10:13, 3:6] @ dW[3:6]
-        if G.shape[1] > 6:
-            out[3:6] += G[3:6, 6:] @ dW[6:]
-            out[10:13] += R.T @ (G[10:13, 6:] @ dW[6:])
+        forces = slice(6, G.shape[1] - 3 * self._eddy_noise)
+        out[3:6] += G[3:6, forces] @ dW[forces]
+        if self._eddy_noise:
+            F_eddy, τ_eddy = self._force_and_torque_of_moment(R @ (self._eddy_moments @ dW[-3:]))
+            out[3:6] += F_eddy
+            out[10:13] += R.T @ τ_eddy
         return out
 
     def noise_spectral_densities(self):

@@ -9,8 +9,8 @@ B(x) = B0 + J x, the field changes uniformly, Ḃ = J v. With the vector potenti
 gauge, Ȧ = (Ḃ_y z, Ḃ_z x, Ḃ_x y) (curl Ȧ = Ḃ), the electric field is E = -(Ȧ + ∇φ), and φ is found by
 minimising the dissipation ∫ (Ȧ + ∇φ)·σ(Ȧ + ∇φ) dV over polynomials (its stationarity is ∇·j = 0
 inside and j·n = 0 on the surface), on an exact Gauss quadrature of the ball. The dissipated power
-and the Lorentz force ∫ j × B dV are then compared with the closed form, and for an anisotropic σ the
-damping is checked to lie between the closed forms with the smallest and largest principal σ.
+and the Lorentz force ∫ j × B dV are then compared with the closed form, also for an anisotropic σ, where
+surface charges keep the currents tangential.
 """
 import itertools
 
@@ -19,6 +19,8 @@ import pytest
 
 from levisim.physics import EddyCurrentDamping, Material, Sphere
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
+from levisim.physics.materials import PYROLYTIC_GRAPHITE
+from levisim.physics.particle import axis_angle_quaternion
 
 
 def _ball_quadrature(R, n=10):
@@ -79,12 +81,12 @@ def _dissipation_and_force(R, σ, J, B0, v):
 def _force_and_torque_of_a_moving_sphere(R, σ, J, B0, v, ω):
     """
     ∫ j × B dV and ∫ x × (j × B) dV in the lab frame, where the field B0 + J x is static and the currents
-    j = σ (u × B - ∇φ) are driven by the motion u = v + ω × x of the conductor
+    j = σ (u × B - ∇φ) (σ a 3×3 tensor in the lab frame) are driven by the motion u = v + ω × x of the conductor
     """
     X, W = _ball_quadrature(R)
     B = B0 + X @ J.T
-    e = _least_dissipation(X, W, R, σ * np.eye(3), np.cross(v + np.cross(ω, X), B))
-    f = np.cross(σ * e, B)
+    e = _least_dissipation(X, W, R, σ, np.cross(v + np.cross(ω, X), B))
+    f = np.cross(e @ σ, B)
     return np.concatenate([W @ f, W @ np.cross(X, f)])
 
 
@@ -134,7 +136,7 @@ def test_eddy_currents_of_a_spinning_sphere_brake_its_rotation_and_couple_it_to_
     sphere = Sphere(r=R, material=Material('conductor', 9747.0, conductivity=σ))
     eddy = EddyCurrentDamping(LocalFieldExpansion(B0=B0, gradient=J))
     γ = eddy.rigid_body_friction_tensor(sphere)
-    numerical = np.stack([-_force_and_torque_of_a_moving_sphere(R, σ, J, B0, e[:3], e[3:]) for e in np.eye(6)], axis=1)
+    numerical = np.stack([-_force_and_torque_of_a_moving_sphere(R, σ * np.eye(3), J, B0, e[:3], e[3:]) for e in np.eye(6)], axis=1)
     for block in (np.s_[:3, :3], np.s_[:3, 3:], np.s_[3:, :3], np.s_[3:, 3:]):
         np.testing.assert_allclose(γ[block], numerical[block], rtol=1e-5, atol=1e-5 * np.max(np.abs(γ[block])))
     np.testing.assert_array_equal(γ[:3, :3], eddy.friction_tensor(sphere))
@@ -146,25 +148,35 @@ def test_eddy_currents_of_a_spinning_sphere_brake_its_rotation_and_couple_it_to_
     assert np.linalg.norm(rate @ b) < 1e-12 * rate.max()
 
 
-def test_numerical_eddy_damping_of_an_anisotropic_sphere_lies_between_the_principal_bounds():
+# principal conductivities [S/m]: pyrolytic graphite (c axis along z), three different ones, an insulating axis
+@pytest.mark.parametrize('principal', [(2e5, 2e5, 200.0), (7e5, 3e4, 2e3), (1e5, 4e5, 0.0)])
+def test_currents_of_an_anisotropic_sphere_give_its_friction_at_any_orientation(principal):
+    """
+    The moment of the currents around a principal axis a of σ is that of the conductivity 2σ_bσ_c/(σ_b + σ_c).
+    All blocks of the 6×6 friction for a tilted sphere, from the numerically solved currents
+    """
     rng = np.random.default_rng(3)
-    R = 20e-6
-    σ_lo, σ_hi = 200.0, 2e5
-    σ = np.diag([σ_hi, σ_hi, σ_lo])                          # pyrolytic graphite, c axis along z
-    J = _random_gradient(rng)
-    source = LocalFieldExpansion(B0=np.zeros(3), gradient=J)
-    sphere = Sphere(r=R, material=Material('graphite', 2260.0, conductivity=σ))
-    # production EddyCurrentDamping rejects an anisotropic tensor unless an explicit scalar bound is given
-    with pytest.raises(ValueError, match='isotropic'):
-        EddyCurrentDamping(source).friction_tensor(sphere)
-    γ_lo = EddyCurrentDamping(source, conductivity=σ_lo).friction_tensor(sphere)
-    γ_hi = EddyCurrentDamping(source, conductivity=σ_hi).friction_tensor(sphere)
-    for _ in range(5):
-        v = rng.normal(size=3)
-        P, F = _dissipation_and_force(R, σ, J, np.zeros(3), v)
-        P_lo = float(v @ γ_lo @ v)
-        P_hi = float(v @ γ_hi @ v)
-        assert P == pytest.approx(float(-v @ F), rel=1e-9, abs=0)
-        assert P_lo * (1 - 1e-12) <= P <= P_hi * (1 + 1e-12)
-        # the anisotropic sphere is not the isotropic one: currents along z are suppressed
-        assert P < 0.999 * P_hi
+    R, σ = 0.4e-6, np.diag(principal)          # (J R/B0)² ~ 1e-7 of the quadrupole currents, which the sheets carry better
+    J, B0 = _random_gradient(rng), np.array([0.1, -0.2, 0.5])
+    sphere = Sphere(r=R, material=Material('conductor', 2200.0, conductivity=σ), orientation=axis_angle_quaternion((0.3, -0.4, 0.2), 1.2))
+    eddy = EddyCurrentDamping(LocalFieldExpansion(B0=B0, gradient=J))
+    turn = sphere.rotation_matrix
+    σ_lab = turn @ σ @ turn.T
+    γ = eddy.rigid_body_friction_tensor(sphere)
+    numerical = np.stack([-_force_and_torque_of_a_moving_sphere(R, σ_lab, J, B0, e[:3], e[3:]) for e in np.eye(6)], axis=1)
+    for block in (np.s_[:3, :3], np.s_[:3, 3:], np.s_[3:, :3], np.s_[3:, 3:]):
+        np.testing.assert_allclose(γ[block], numerical[block], rtol=1e-5, atol=1e-5 * np.max(np.abs(γ[block])))
+    np.testing.assert_allclose(γ[:3, :3], sphere.m * eddy.damping_tensor(sphere), rtol=1e-12, atol=1e-12 * np.max(γ[:3, :3]))
+    # an upright particle, and the same tensor given to the element instead of the material
+    upright = Sphere(r=R, material=Material('no conductivity', 2200.0))
+    np.testing.assert_allclose(EddyCurrentDamping(eddy.source, conductivity=σ_lab).friction_tensor(upright), γ[:3, :3], rtol=1e-12)
+    # the friction for an orientation that the particle does not have yet, as a simulation needs it
+    np.testing.assert_allclose(eddy.rigid_body_friction_tensor(Sphere(r=R, material=sphere.material), orientation=sphere.orientation), γ, rtol=1e-12)
+
+
+def test_the_layers_of_graphite_block_the_currents_unless_the_field_changes_along_the_c_axis():
+    """2 × 2e5 × 200/(2e5 + 200) = 399.6 S/m for a field change in the basal plane, 2e5 S/m along the c axis"""
+    graphite = Sphere(r=30e-6, material=PYROLYTIC_GRAPHITE)
+    G = 1e3 * np.diag([1.0, 1.0, -2.0])
+    rates = EddyCurrentDamping(LocalFieldExpansion(gradient=G)).damping_rates(graphite)
+    np.testing.assert_allclose(rates, np.array([399.6004, 399.6004, 2e5]) * graphite.r**2 * np.diag(G)**2 / (10 * 2200.0), rtol=1e-7)

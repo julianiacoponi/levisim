@@ -43,6 +43,7 @@ import numpy as np
 from levisim.core.constants import kB, μ0
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.fields.magnetic_sources import MagneticFieldSource
+from levisim.physics.material import _as_conductivity
 
 __all__ = [
     'EddyCurrentDamping',
@@ -305,24 +306,32 @@ class EddyCurrentDamping(ForceElement):
     The Lorentz force ∫ j × (B0 + J r) dV of these currents is -(2π/15) σ R⁵ (Jᵀ Ḃ - Ḃ tr J), the same
     γ since tr J = ∇·B = 0. tests/test_eddy_current_numerical.py checks γ independently: it solves for
     the induced currents in another gauge by minimising the dissipation over polynomial potentials and
-    integrates the Lorentz force (agreement to 1e-9). The conductivity must be isotropic; for a
-    conductivity tensor the smallest and largest principal values bound γ from below and above.
+    integrates the Lorentz force (agreement to 1e-9).
+
+    An anisotropic conductor (a tensor σ, e.g. `PYROLYTIC_GRAPHITE`) builds up surface charges, which
+    keep the currents j = c × r tangential. The currents of a field change along a principal axis of σ
+    flow in the plane of the other two, whose resistivities are in series: 2σ_bσ_c/(σ_b + σ_c) takes
+    the place of σ for this component of Ḃ. In a sphere of graphite only a field change along the c
+    axis drives the currents of the well conducting sheets; for the others the layers block them.
+
     The fluctuating force of the same dissipation at the conductor's temperature T,
     〈F_i F_j〉 = 2 kB T γ_ij δ(t - t'), is added in the time-domain simulation (noise_in_simulation).
 
     The same currents brake the rotation. Turning with the angular velocity ω in a field B, the sphere sees
-    Ḃ = J v - ω × B, so that its current moment -c Ḃ, c = (2π/15) σ R⁵, gives the force and the torque ::
+    Ḃ = J v - ω × B, so that its current moment -c Ḃ, c = (2π/15) σ R⁵ (a tensor for an anisotropic conductor,
+    `moment_tensor`), gives the force and the torque ::
 
-        F = -c JᵀḂ,    τ = c B × Ḃ,
+        F = -Jᵀ c Ḃ,    τ = B × c Ḃ,
 
     in a uniform field the spin-down rate c B²/I = σB²/(4ρ) of the rotation across B, for every radius (none
     about B). `RigidBodySimulation` uses this 6×6 friction (`rigid_body_friction_tensor`) with the noise of the
-    fluctuating moment. A translation alone sees only its part JᵀJ: `Trap` and `FreeSpaceSimulation` use
+    fluctuating moment, at the orientation that the particle has at each step. A translation alone sees only its part JᵀJ: `Trap` and `FreeSpaceSimulation` use
     the diagonal of Γ (`damping_rates`); the off-diagonal part is in `damping_tensor`.
 
     - source: the `MagneticFieldSource` (normally the MagneticTrap's)
     - position: where B and J are evaluated, normally the equilibrium (default the origin) [m]
-    - conductivity: σ [S/m]; default the particle material's `conductivity`
+    - conductivity: σ [S/m], a number or a symmetric 3×3 body-frame tensor; default the particle
+      material's `conductivity`
     - temperature: T of the conductor [K] (default 300 K)
     """
 
@@ -335,45 +344,47 @@ class EddyCurrentDamping(ForceElement):
             raise TypeError(f'source must be a MagneticFieldSource, not {type(source).__name__}')
         self.source = source
         self.position = as_position(position)
-        self.conductivity = None if conductivity is None else float(conductivity)
+        self.conductivity = None if conductivity is None else _as_conductivity(conductivity)
         self.temperature = float(temperature)
 
-    def _σ(self, particle):
+    def _circular_conductivity(self, particle):
+        """
+        The body-frame tensor whose component along a principal axis a of σ is the conductivity 2σ_bσ_c/(σ_b + σ_c)
+        of the currents around a, in the plane of the axes b and c (σ itself for an isotropic conductor)
+        [S/m]
+        """
         σ = self.conductivity if self.conductivity is not None else getattr(particle.material, 'conductivity', None)
-        if σ is not None and np.ndim(σ) == 2:
-            σ = np.asarray(σ, dtype=float)
-            if not np.allclose(σ, σ[0, 0] * np.eye(3)):
-                raise ValueError(
-                    'EddyCurrentDamping holds for an isotropic conductivity (E = -½ Ḃ × r needs no surface '
-                    'charge only then); the particle material has an anisotropic conductivity tensor, pass '
-                    'conductivity=... [S/m] explicitly (e.g. the in-plane value as an upper bound)'
-                )
-            σ = float(σ[0, 0])
-        if σ is None or not σ > 0:
+        if σ is None or not np.any(σ):
             raise ValueError(
                 'EddyCurrentDamping needs a conductivity: the particle material has none, pass conductivity=... [S/m]'
             )
-        return σ
+        if np.ndim(σ) == 0:
+            return σ * np.eye(3)
+        principal, axes = np.linalg.eigh(σ)
+        b, c = np.roll(principal, -1), np.roll(principal, -2)
+        around = np.divide(2 * b * c, b + c, out=np.zeros(3), where=b + c > 0)
+        return (axes * around) @ axes.T
 
-    def moment_coefficient(self, particle):
+    def moment_tensor(self, particle, orientation=None):
         """
-        c = (2π/15) σ R⁵ of the sphere: a field that changes at the rate Ḃ in its frame induces the moment -c Ḃ
-        and dissipates the power c Ḃ·Ḃ
+        The lab-frame tensor c of the sphere: a field that changes at the rate Ḃ in its frame induces the
+        moment -c Ḃ and dissipates the power Ḃ·c Ḃ. c = (2π/15) σ R⁵ for an isotropic conductor; for an
+        anisotropic one 2σ_bσ_c/(σ_b + σ_c) stands for σ along its principal axis a, and c turns with the
+        orientation (a quaternion, default the particle's own)
         [A·m²·s/T]
         """
         from levisim.physics.particle import Sphere
         if not isinstance(particle, Sphere):
             raise NotImplementedError('EddyCurrentDamping is written for a sphere only')
-        return (2 * np.pi / 15) * self._σ(particle) * particle.r**5
+        return (2 * np.pi / 15) * particle.r**5 * particle.lab_tensor(self._circular_conductivity(particle), orientation)
 
     def friction_tensor(self, particle):
         """
-        γ = (2π/15) σ R⁵ JᵀJ, so that F = -γ v
+        γ = Jᵀ c J with c = (2π/15) σ R⁵ (`moment_tensor`), so that F = -γ v
         [kg/s]
         """
-        c = self.moment_coefficient(particle)
         J = self.source.gradB(self.position)
-        return c * (J.T @ J)
+        return J.T @ self.moment_tensor(particle) @ J
 
     def field_change_matrix(self):
         """
@@ -384,19 +395,20 @@ class EddyCurrentDamping(ForceElement):
         Bx, By, Bz = self.source.B(self.position)
         return np.hstack([self.source.gradB(self.position), [[0, -Bz, By], [Bz, 0, -Bx], [-By, Bx, 0]]])
 
-    def rigid_body_friction_tensor(self, particle):
+    def rigid_body_friction_tensor(self, particle, orientation=None):
         """
-        6×6 friction matrix c MᵀM of the translation and the rotation (M: `field_change_matrix`), so that
-        (F, τ) = -γ·(v, ω) in the lab frame. Its blocks are the `friction_tensor` c JᵀJ [kg/s], the
-        rotational friction c (B²𝟙 - BBᵀ) [N·m·s] and the coupling of the two [N·s] (the off-diagonal
-        blocks, zero without a field gradient or at a field zero)
+        6×6 friction matrix Mᵀ c M of the translation and the rotation (M: `field_change_matrix`, c:
+        `moment_tensor`), so that (F, τ) = -γ·(v, ω) in the lab frame. Its blocks are the
+        `friction_tensor` Jᵀ c J [kg/s], the rotational friction, c (B²𝟙 - BBᵀ) for an isotropic
+        conductor [N·m·s], and the coupling of the two [N·s] (the off-diagonal blocks, zero without a
+        field gradient or at a field zero)
         """
         M = self.field_change_matrix()
-        return self.moment_coefficient(particle) * (M.T @ M)
+        return M.T @ self.moment_tensor(particle, orientation) @ M
 
     def damping_tensor(self, particle):
         """
-        Γ = γ/m = σ R² JᵀJ / (10 ρ), F = -Γ·p
+        Γ = γ/m = Jᵀ σ J R² / (10 ρ) (σ as in `moment_tensor`), F = -Γ·p
         [2π·Hz]
         """
         return self.friction_tensor(particle) / particle.m
@@ -701,10 +713,7 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
       trap_depth_method='rays'; 'saddle_refined' (whether Newton's method converged to an index-1
       saddle) and 'saddle_search' (the full `find_escape_saddle` dict, or None)
     - 'eddy_damping_rates' [2π·Hz]: diagonal Γ of eddy-current damping at the equilibrium if the
-      particle is a sphere of a material with an isotropic conductivity (else None);
-      'eddy_damping_rate_bounds' [2π·Hz]: for an anisotropic conductivity tensor (e.g. pyrolytic
-      graphite), the rates with its smallest and largest principal conductivity, which bound the true
-      rates from below and above (else None)
+      particle is a sphere of a conducting material, isotropic or not (else None)
 
     scan_range defaults to the field source's length_scale [m]. The saddle search needs the potential
     energy of every static element (`static_energy`); if one has none, the report falls back to the
@@ -801,20 +810,9 @@ def magnetic_trap_report(trap, element=None, r_guess=None, scan_range=None, trap
             out['saddle_refined'] = saddle['refined']
 
     out['eddy_damping_rates'] = None
-    out['eddy_damping_rate_bounds'] = None
-    material = particle.material
-    if getattr(material, 'is_conductor', False):
+    if getattr(particle.material, 'is_conductor', False):
         try:
-            if getattr(material, 'is_electrically_anisotropic', False):
-                # the dissipation min_φ ∫ e·σ e is monotonic in σ, so the smallest and largest principal
-                # conductivities bound the damping of the anisotropic sphere from below and above
-                σ = np.linalg.eigvalsh(material.conductivity_tensor)
-                out['eddy_damping_rate_bounds'] = tuple(
-                    EddyCurrentDamping(element.source, r_eq, conductivity=float(value)).damping_rates(particle)
-                    for value in (σ[0], σ[-1])
-                )
-            else:
-                out['eddy_damping_rates'] = EddyCurrentDamping(element.source, r_eq).damping_rates(particle)
+            out['eddy_damping_rates'] = EddyCurrentDamping(element.source, r_eq).damping_rates(particle)
         except NotImplementedError:
             pass  # EddyCurrentDamping is written for a sphere only
     return out
@@ -853,10 +851,4 @@ def magnetic_trap_report_str(report):
         )
     if r['eddy_damping_rates'] is not None:
         lines.append(f'  eddy-current damping Γ/2π = {np.array2string(r["eddy_damping_rates"] / Hz, precision=4)} Hz')
-    if r.get('eddy_damping_rate_bounds') is not None:
-        low, high = r['eddy_damping_rate_bounds']
-        lines.append(
-            f'  eddy-current damping Γ/2π between {np.array2string(low / Hz, precision=4)} and '
-            f'{np.array2string(high / Hz, precision=4)} Hz (anisotropic σ)'
-        )
     return '\n'.join(lines)
