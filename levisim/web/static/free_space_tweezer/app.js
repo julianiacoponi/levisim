@@ -5,12 +5,15 @@
  */
 import {
   DEFAULT_TWEEZER_PARAMS,
+  HBAR,
   KB,
+  KHZ,
   computeTweezerSpectraJS,
   createFreeSpaceLiveTrace,
   createFreeSpaceTraceRecorder,
   estimateSpectralDensityJS,
   generateSyntheticEstimate,
+  thinnedEstimate,
 } from './tweezer_physics.js';
 import { FreeSpaceTweezerScene } from './tweezer_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
@@ -86,7 +89,7 @@ const sdeState = {
 // A recording in progress: the trace is integrated in chunks, one per animation frame, and the
 // time-trace plot fills from left to right with it, over the whole duration, until it is complete or
 // stopped; then the plot stays frozen on the recorded trace until the live trace is resumed.
-const recording = { rec: null, frame: 0, chunk: 0 };
+const recording = { rec: null, frame: 0, chunk: 0, drop: () => {} };
 // what the time-trace plot shows: 'live' (the running trace), 'paused' (the live trace, frozen),
 // 'recording' (filling with the recording) or 'recorded' (the finished recording, frozen)
 const traceView = { mode: 'live' };
@@ -200,41 +203,47 @@ function recomputeRecordedEstimate() {
   const navgVal = document.getElementById('val-sde-navg');
   if (navgVal) navgVal.textContent = `${sxx.num_segments_to_average} / ${sxx.num_segments}`;
 
-  // Slice to display window [f_min, f_max] and downsample slightly for crisp plotting
-  const fMin = state.params.f_min_kHz;
-  const fMax = state.params.f_max_kHz;
-  const fOut = [], sxxOut = [], syyOut = [], cxyOut = [];
-  const inBand = [];
-  for (let i = 0; i < sxx.freq_kHz.length; i++) {
-    const fk = sxx.freq_kHz[i];
-    if (fk >= fMin && fk <= fMax) inBand.push(i);
-  }
-  const stride = Math.max(1, Math.floor(inBand.length / 260));
-  for (let j = 0; j < inBand.length; j += stride) {
-    const i = inBand[j];
-    fOut.push(sxx.freq_kHz[i]);
-    sxxOut.push(Math.max(1e-36, sxx.values_re[i]));
-    syyOut.push(Math.max(1e-36, syy.values_re[i]));
-    cxyOut.push(sxy.values_re[i]);
-  }
-  sdeState.estimateOverlay = {
-    f_kHz: fOut,
-    Sxx: sxxOut,
-    Syy: syyOut,
-    Cxy: cxyOut,
-    meta: sxx,
-  };
+  // the estimate inside the plotted window, as dots
+  const bins = { f_kHz: sxx.freq_kHz, Sxx: sxx.values_re, Syy: syy.values_re, Cxy: sxy.values_re };
+  const lines = [rec.trap.Ox / KHZ, rec.trap.Oy / KHZ];
+  sdeState.estimateOverlay = { ...thinnedEstimate(bins, lines, state.params.f_min_kHz, state.params.f_max_kHz), meta: sxx };
 
   // Update Periodogram estimator readouts
-  const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  setTxt('ro-sde-df', `${sxx.df_Hz.toFixed(1)} Hz`);
-  setTxt('ro-sde-tavg', `${sxx.segment_time_ms.toFixed(1)} / ${sxx.averaging_time_ms.toFixed(1)} ms`);
-  setTxt('ro-sde-sigx', `${sxx.sigma_nm.toFixed(2)} nm`);
-  setTxt('ro-sde-bw', `${sxx.measurement_bandwidth_Hz.toFixed(2)} Hz`);
+  const variance = sxx.area_m2 - (rec.trap.params.detection_floor * rec.fs_Hz) / 2;   // of the motion alone
+  showEstimateReadouts({
+    'ro-sde-df': `${sxx.df_Hz.toFixed(1)} Hz`,
+    'ro-sde-tavg': `${sxx.segment_time_ms.toFixed(1)} / ${sxx.averaging_time_ms.toFixed(1)} ms`,
+    'ro-sde-sigx': `${(1e9 * Math.sqrt(Math.max(0, variance))).toFixed(2)} nm`,
+    'ro-sde-bw': `${sxx.measurement_bandwidth_Hz.toFixed(2)} Hz`,
+    'ro-sde-keff': `${sxx.effective_averages.toFixed(1)} · ${(100 / Math.sqrt(sxx.effective_averages)).toFixed(0)} %`,
+  });
+}
+
+/** The read-outs of the periodogram: the given texts, a dash where there is none */
+function showEstimateReadouts(texts = {}) {
+  for (const id of ['ro-sde-df', 'ro-sde-tavg', 'ro-sde-sigx', 'ro-sde-bw', 'ro-sde-keff']) {
+    document.getElementById(id).textContent = texts[id] || '—';
+  }
+}
+
+/** A warning if the lines of a recording lie above half its sample rate, where they appear at a wrong place ('' if not) */
+function foldedLines(rec) {
+  const { Ox, Oy } = rec.trap;
+  const nyquist = rec.fs_Hz / 2e3;
+  return [['x', Ox / KHZ], ['y', Oy / KHZ]].filter(([, f]) => f > nyquist)
+    .map(([axis, f]) => ` · f_${axis} = ${f.toFixed(0)} kHz is above f_s/2 = ${nyquist.toFixed(0)} kHz and appears at ${Math.abs(f - 2 * nyquist * Math.round(f / (2 * nyquist))).toFixed(0)} kHz: choose a higher f_s`)
+    .join('');
 }
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
+}
+
+/** A temperature with the prefix that suits its size: K, mK or μK. */
+function kelvin(T) {
+  if (!Number.isFinite(T)) return '—';
+  if (T >= 0.1) return `${T.toFixed(2)} K`;
+  return T >= 1e-4 ? `${(T * 1e3).toFixed(2)} mK` : `${(T * 1e6).toFixed(2)} μK`;
 }
 
 function buildPanels(spectra, simDots) {
@@ -249,7 +258,9 @@ function buildPanels(spectra, simDots) {
 
   const twoSided = Boolean(sdeState.estimateOverlay && sdeState.one_sided === false);
   const scaleArr = (arr) => (twoSided && arr ? arr.map(v => v * 0.5) : arr);
-  const simLbl = sdeState.estimateOverlay ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})` : 'simulated';
+  const simLbl = sdeState.estimateOverlay
+    ? `estimate (${sdeState.window}, K=${sdeState.estimateOverlay.meta.num_segments_to_average})`
+    : (state.pythonSimOverlay ? 'Python run' : 'simulated');
 
   const psdSeries = [
     { ys: scaleArr(spectra.Sxx), label: 'Sxx', colorIndex: 0 },
@@ -346,9 +357,9 @@ function buildBase(spectra) {
     spectrogramResetKey: '',
     statusText: untrapped ? 'UNTRAPPED (BLOWOUT)' : engineTag,
     statusColor: untrapped ? '#ef4444' : (spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981'),
-    footer:
+    footer: untrapped ? 'The scattering force pushes the particle out of the focus: no lines, no temperatures' :
       `Ω_x=${tel.fx_kHz.toFixed(1)} kHz  Ω_y=${tel.fy_kHz.toFixed(1)} kHz  Ω_z=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
-      `T_{eff,x}=${tel.T_eff_x_K.toFixed(2)} K  T_{eff,y}=${tel.T_eff_y_K.toFixed(2)} K  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${zEqStr}`,
+      `T_{eff,x}=${kelvin(tel.T_eff_x_K)}  T_{eff,y}=${kelvin(tel.T_eff_y_K)}  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${zEqStr}`,
   };
 }
 
@@ -378,21 +389,43 @@ function trackFrequencyWindow(tel) {
   return true;
 }
 
+/** The axes on which the classical temperature is below the zero-point energy ħΩ/2 */
+function belowZeroPoint(tel) {
+  return ['x', 'y', 'z'].filter(axis => 2 * KB * tel[`T_eff_${axis}_K`] < HBAR * tel[`f${axis}_kHz`] * KHZ);
+}
+
+/** What the harmonic, classical model leaves out at these settings ('' if it does not matter) */
+function cautions(tel) {
+  if (tel.trapped === false) return 'The scattering force pushes the particle out of the focus. A smaller sphere or a tighter focus holds it; more power raises both forces alike.';
+  const notes = [];
+  if (tel.depth_kT < 10) notes.push(`The trap is only ${tel.depth_kT.toFixed(1)} k_B T deep: the particle can escape, which the harmonic lines do not show.`);
+  const cold = belowZeroPoint(tel);
+  if (cold.length) notes.push(`k_B T_eff of ${cold.join(', ')} is below the zero-point energy ħΩ/2. The model is classical and its feedback adds no noise: a real particle stays above ħΩ/2.`);
+  return notes.join(' ');
+}
+
 function updateTelemetryDOM(tel) {
-  document.getElementById('ro-fx').textContent = `${tel.fx_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-fy').textContent = `${tel.fy_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-fz').textContent = `${tel.fz_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-tx').textContent = tel.T_eff_x_K < 0.01 ? `${(tel.T_eff_x_K * 1e3).toFixed(2)} mK` : `${tel.T_eff_x_K.toFixed(2)} K`;
-  document.getElementById('ro-ty').textContent = tel.T_eff_y_K < 0.01 ? `${(tel.T_eff_y_K * 1e3).toFixed(2)} mK` : `${tel.T_eff_y_K.toFixed(2)} K`;
-  document.getElementById('ro-gth').textContent = tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`;
-  document.getElementById('ro-coh').textContent = tel.coherence_xy.toFixed(3);
-  document.getElementById('ro-zeq').textContent = tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped';
-  const btnRecord = document.getElementById('btn-record-trace');
-  if (btnRecord) {
-    const untrapped = tel.trapped === false;
-    btnRecord.disabled = Boolean(recording.rec) || untrapped;
-    btnRecord.title = untrapped ? 'Cannot record: particle is untrapped (blowout)' : 'Record a stochastic time trace';
+  const untrapped = tel.trapped === false;
+  const show = (id, text) => { document.getElementById(id).textContent = text; };
+  const showTrapped = (id, text) => show(id, untrapped ? '—' : text());   // what only a trapped particle has
+  const tone = (id, good) => { document.getElementById(id).className = `readout-v ${good ? 'good' : 'warn'}`; };
+  const cold = belowZeroPoint(tel);
+  for (const axis of ['x', 'y', 'z']) {
+    showTrapped(`ro-f${axis}`, () => `${tel[`f${axis}_kHz`].toFixed(2)} kHz`);
+    showTrapped(`ro-t${axis}`, () => kelvin(tel[`T_eff_${axis}_K`]));
+    tone(`ro-t${axis}`, untrapped || !cold.includes(axis));
   }
+  show('ro-gth', tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`);
+  showTrapped('ro-coh', () => tel.coherence_xy.toFixed(3));
+  show('ro-zeq', tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped');
+  showTrapped('ro-depth', () => (tel.depth_kT < 1e5 ? tel.depth_kT.toFixed(tel.depth_kT < 100 ? 1 : 0) : tel.depth_kT.toExponential(1)));
+  tone('ro-depth', !untrapped && tel.depth_kT >= 10);
+  const note = document.getElementById('tel-note');
+  note.textContent = cautions(tel);
+  note.hidden = !note.textContent;
+  const btnRecord = document.getElementById('btn-record-trace');
+  btnRecord.disabled = Boolean(recording.rec) || untrapped;
+  btnRecord.title = untrapped ? 'Cannot record: particle is untrapped (blowout)' : 'Record a stochastic time trace';
 }
 
 function syncSlidersFromState() {
@@ -411,6 +444,7 @@ function syncSlidersFromState() {
   set('sl-logp', Math.log10(p.pressure_mbar), 'val-logp', `${p.pressure_mbar.toExponential(1)} mbar`);
   set('sl-gfbx', p.gamma_fbx_kHz, 'val-gfbx', `${p.gamma_fbx_kHz.toFixed(2)} kHz`);
   set('sl-gfby', p.gamma_fby_kHz, 'val-gfby', `${p.gamma_fby_kHz.toFixed(2)} kHz`);
+  set('sl-gfbz', p.gamma_fbz_kHz, 'val-gfbz', `${p.gamma_fbz_kHz.toFixed(2)} kHz`);
   set('sl-beta', p.beta, 'val-beta', p.beta.toFixed(2));
   set('sl-psi', p.psi_deg, 'val-psi', `${p.psi_deg >= 0 ? '+' : ''}${p.psi_deg.toFixed(1)}°`);
   set('sl-floor', Math.log10(p.detection_floor), 'val-floor', `10^${Math.log10(p.detection_floor).toFixed(1)} m²/Hz`);
@@ -450,9 +484,19 @@ function resolveSimDots(spectra) {
   return sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(spectra, 40, 2026) : null);
 }
 
+/** The line of text about the Python simulation, under its button (none when empty) */
+function reportPythonRun(text) {
+  const line = document.getElementById('rk-status');
+  line.textContent = text;
+  line.hidden = !text;
+}
+
+/** Drops the dots and the recording that belong to the settings before a change */
 function clearStaleOverlays() {
   state.pythonSimOverlay = null;
   sdeState.estimateOverlay = null;
+  reportPythonRun('');
+  recording.drop();
 }
 
 function recomputeAndRender() {
@@ -460,7 +504,6 @@ function recomputeAndRender() {
   let spectra = computeTweezerSpectraJS(state.params);
   if (trackFrequencyWindow(spectra.telemetry)) {
     spectra = computeTweezerSpectraJS(state.params);
-    if (sdeState.recordedTrace && sdeState.estimateOverlay) recomputeRecordedEstimate();   // the estimate is cut to the window
   }
   lastSpectra = spectra;
   const simDots = resolveSimDots(spectra);
@@ -574,6 +617,7 @@ function initUI() {
   bindSlider('sl-logp', v => { state.params.pressure_mbar = Math.pow(10, v); });
   bindSlider('sl-gfbx', v => { state.params.gamma_fbx_kHz = v; });
   bindSlider('sl-gfby', v => { state.params.gamma_fby_kHz = v; });
+  bindSlider('sl-gfbz', v => { state.params.gamma_fbz_kHz = v; });
   bindSlider('sl-beta', v => { state.params.beta = v; });
   bindSlider('sl-psi', v => { state.params.psi_deg = v; });
   bindSlider('sl-floor', v => { state.params.detection_floor = Math.pow(10, v); });
@@ -649,24 +693,38 @@ function initUI() {
   // Optional live Python stochastic Langevin simulation button (visible when levisim-web server is active)
   const rkBtn = document.getElementById('btn-run-rk');
   if (rkBtn) {
+    const label = rkBtn.textContent;
     rkBtn.addEventListener('click', async () => {
       rkBtn.disabled = true;
       rkBtn.textContent = 'Running Python Simulation...';
+      const settings = JSON.stringify(state.params);
       try {
         const res = await fetch('/api/tweezer/simulate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(state.params),
+          body: settings,
         });
-        if (res.ok) {
-          state.pythonSimOverlay = await res.json();
+        const run = await res.json();
+        if (!res.ok) {
+          reportPythonRun(`Python simulation: ${run.error}`);
+        } else if (JSON.stringify(state.params) !== settings) {
+          reportPythonRun('The settings changed during the Python simulation: run it again.');
+        } else {
+          const { fx_kHz, fy_kHz } = lastSpectra.telemetry;
+          state.pythonSimOverlay = thinnedEstimate(run, [fx_kHz, fy_kHz], state.params.f_min_kHz, state.params.f_max_kHz);
+          sdeState.estimateOverlay = null;   // the dots of a recording give way to those asked for last
           state.showSimulated = true;
           syncSlidersFromState();
           recomputeAndRender();
+          const dampingTimes = run.duration_ms / run.damping_time_ms;
+          reportPythonRun(`Python run of ${run.duration_ms.toFixed(0)} ms, ${dampingTimes < 10 ? dampingTimes.toPrecision(2) : dampingTimes.toFixed(0)} `
+            + `damping times 1/Γ: the area of a line scatters by about ${(100 * Math.min(1, Math.sqrt(2 / dampingTimes))).toFixed(0)} % from run to run.`);
         }
+      } catch (_) {
+        reportPythonRun('Python simulation: the server did not answer.');
       } finally {
         rkBtn.disabled = false;
-        rkBtn.textContent = 'Run Python RK Simulation';
+        rkBtn.textContent = label;
       }
     });
   }
@@ -713,7 +771,11 @@ function initUI() {
   const slRecDur = document.getElementById('sl-rec-dur');
   const selRecFs = document.getElementById('sel-rec-fs');
   const btnRecord = document.getElementById('btn-record-trace');
-  const recStatus = document.getElementById('rec-status');
+  const sayRecording = (text, warn = false) => {
+    const line = document.getElementById('rec-status');
+    line.textContent = text;
+    line.style.color = warn ? 'var(--amber)' : 'var(--emerald)';
+  };
   if (slRecDur) {
     slRecDur.addEventListener('input', (ev) => {
       sdeState.duration_s = parseFloat(ev.target.value);
@@ -735,6 +797,17 @@ function initUI() {
     }
   };
 
+  recording.drop = () => {
+    if (!recording.rec && !sdeState.recordedTrace) return;
+    cancelAnimationFrame(recording.frame);
+    recording.rec = null;
+    sdeState.recordedTrace = null;
+    setRecordingButtons(false);
+    showEstimateReadouts();
+    sayRecording('Recording dropped: the settings changed');
+    if (traceView.mode !== 'paused') setTraceView('live');
+  };
+
   // ends the recording, complete or stopped, and estimates the spectra from what was recorded
   const finishRecording = () => {
     const rec = recording.rec;
@@ -744,7 +817,7 @@ function initUI() {
     setRecordingButtons(false);
     const n = rec.count;
     if (n < 4096) {
-      if (recStatus) recStatus.textContent = 'Stopped: too short to estimate';
+      sayRecording('Stopped: too short to estimate');
       setTraceView('live');
       recomputeAndRender();
       return;
@@ -755,7 +828,8 @@ function initUI() {
     state.showSimulated = true;
     document.getElementById('chk-sim').checked = true;
     recomputeRecordedEstimate();
-    if (recStatus) recStatus.textContent = `${rec.done ? 'Recorded' : 'Stopped at'} ${(n * rec.dt).toFixed(3)} s · ${(n / 1e3).toFixed(0)}k pts`;
+    const folded = foldedLines(rec);
+    sayRecording(`${rec.done ? 'Recorded' : 'Stopped at'} ${(n * rec.dt).toFixed(3)} s · ${(n / 1e3).toFixed(0)}k pts${folded}`, Boolean(folded));
     recomputeAndRender();
   };
 
@@ -763,7 +837,7 @@ function initUI() {
     const rec = recording.rec;
     if (!rec) return;
     rec.step(recording.chunk);
-    if (recStatus) recStatus.textContent = `Recording ${(rec.count * rec.dt).toFixed(3)} / ${rec.duration_s.toFixed(2)} s`;
+    sayRecording(`Recording ${(rec.count * rec.dt).toFixed(3)} / ${rec.duration_s.toFixed(2)} s`);
     if (traceProgress) traceProgress.value = rec.count / rec.num_samples;
     if (lastSpectra) {
       const simDots = sdeState.estimateOverlay || state.pythonSimOverlay || (state.showSimulated ? generateSyntheticEstimate(lastSpectra, 40, 2026) : null);
@@ -777,7 +851,7 @@ function initUI() {
     btnRecord.addEventListener('click', () => {
       if (recording.rec) return;
       if (lastSpectra && lastSpectra.telemetry && lastSpectra.telemetry.trapped === false) {
-        if (recStatus) recStatus.textContent = 'Cannot record: particle is untrapped (blowout)';
+        sayRecording('Cannot record: particle is untrapped (blowout)');
         return;
       }
       const rec = createFreeSpaceTraceRecorder(state.params, {

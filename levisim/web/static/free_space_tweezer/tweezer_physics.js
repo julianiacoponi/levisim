@@ -9,6 +9,8 @@
  * Cross-verified against Python levisim in tests/test_web_free_space.py.
  */
 
+import { resonanceGrid } from '../shared/frequency_grid.js';
+
 export const PI = Math.PI;
 export const HBAR = 1.0545718176461565e-34;
 export const C = 299792458.0;
@@ -205,10 +207,12 @@ export function buildTrapPhysics(rawParams = {}) {
   // One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
   const alphaAbs = Math.hypot(alphaRe, alphaIm);
   const recForcePref = (PI * HBAR / (15.0 * EPS0)) * ((alphaAbs * E0) / (2.0 * PI)) ** 2 * (k ** 5);
-  const SrecTwoX = p.photon_recoil ? 2.0 * recForcePref : 0.0;
-  const SrecTwoY = p.photon_recoil ? 1.0 * recForcePref : 0.0;
+  // the bead sits at z_eq, where the light is weaker than at the focus
+  const recForceAtZeq = p.photon_recoil ? recForcePref / wProf(zEqExact || 0.0) ** 2 : 0.0;
   const A = 1.0 - 1.0 / (k * zR);
-  const SrecTwoZ = p.photon_recoil ? (2.0 + 5.0 * A * A) * recForcePref : 0.0;
+  const SrecTwoX = 2.0 * recForceAtZeq;
+  const SrecTwoY = 1.0 * recForceAtZeq;
+  const SrecTwoZ = (2.0 + 5.0 * A * A) * recForceAtZeq;
   const recX = (2.0 * recForcePref) / (2.0 * m * HBAR * Ox0);
   const xZpf = Math.sqrt(HBAR / (2.0 * m * Ox0));
   const sImpSqlX = recX > 0 ? (xZpf * xZpf) / (2.0 * recX) : 0.0;
@@ -226,10 +230,17 @@ export function buildTrapPhysics(rawParams = {}) {
   const TeffY = (SthTwo * (1.0 + beta * beta * sinPsi * sinPsi) + SrecTwoY) / (2.0 * m * KB * Gy);
   const TeffZ = (SthTwo + SrecTwoZ) / (2.0 * m * KB * Gz);
 
-  // Coherence γ_xy (SpectralDensityTheory.γxy)
-  const Xcoh = (beta * beta * cosPsi * sinPsi) ** 2;
-  const Bcoh = 1.0 + beta * beta;
-  const gammaXY = Math.sqrt(Xcoh / (Xcoh + Bcoh));
+  // The energy that the bead needs to leave the trap, in units of k_B times the highest of the three
+  // temperatures: the depth of the well or, with photon recoil, the lower barrier on the side to which the
+  // light pushes. Uz is the potential of both forces on the beam axis, u = z / zR; they balance at two
+  // points, the equilibrium u1 and the top of the barrier (1 - 1/kzR) / u1.
+  const Uz = u => -0.25 * E0sq * (alphaRe / (1.0 + u * u) + alphaIm * ((2.0 * k * zR - 1.0) * Math.atan(u) - u / (1.0 + u * u)));
+  const u1 = (p.photon_recoil && zEqExact) ? zEqExact / zR : 0.0;
+  const escapeEnergy = u1 > 0 ? Uz((1.0 - 1.0 / (k * zR)) / u1) - Uz(u1) : 0.25 * alphaRe * E0sq;
+  const depthKT = trapped ? escapeEnergy / (KB * Math.max(TeffX, TeffY, TeffZ)) : null;
+
+  // Coherence γ_xy = |S_xy| / √(S_xx S_yy): the shared part of the forces on x and y, recoil included
+  const gammaXY = Math.abs(Sfpsi) / Math.sqrt(Sffx * Sffy);
 
   return {
     params: p,
@@ -239,7 +250,7 @@ export function buildTrapPhysics(rawParams = {}) {
     Ox, Oy, Oz, Ox0, Oy0, Oz0,
     Gth, Gx, Gy, Gz,
     fth, SthTwo, SthOne, SdirOne, SrecTwoX, SrecTwoY, SrecTwoZ, Sffx, Sffy, Sffz, Sfpsi,
-    TeffX, TeffY, TeffZ, gammaXY,
+    TeffX, TeffY, TeffZ, depthKT, gammaXY,
     zEqLinear, zEqExact,
     xZpf, recX, sImpSqlX,
   };
@@ -247,17 +258,16 @@ export function buildTrapPhysics(rawParams = {}) {
 
 /**
  * Evaluates full motional PSDs, co-/quad-spectra, and balanced optical detector spectra
- * on the requested frequency grid.
+ * on the requested frequency grid, with extra points on the three lines (see frequency_grid.js).
  */
 export function computeTweezerSpectraJS(rawParams = {}) {
   const tr = buildTrapPhysics(rawParams);
   const p = tr.params;
-  const N = Math.max(32, Math.round(p.num_points));
-  const fMin = p.f_min_kHz;
-  const fMax = p.f_max_kHz;
+  const lines = tr.trapped ? [[tr.Ox, tr.Gx], [tr.Oy, tr.Gy], [tr.Oz, tr.Gz]] : [];
+  const f_kHz = resonanceGrid(p.f_min_kHz, p.f_max_kHz, p.num_points, lines.map(([O, G]) => [O / KHZ, G / KHZ]));
+  const N = f_kHz.length;
   const floor = p.detection_floor;
 
-  const f_kHz = new Array(N);
   const Sxx = new Array(N);
   const Syy = new Array(N);
   const Szz = new Array(N);
@@ -275,8 +285,6 @@ export function computeTweezerSpectraJS(rawParams = {}) {
   const Oz2 = tr.Oz * tr.Oz;
 
   for (let i = 0; i < N; i++) {
-    const fk = fMin + ((fMax - fMin) * i) / (N - 1);
-    f_kHz[i] = fk;
     if (!tr.trapped) {
       Sxx[i] = floor;
       Syy[i] = floor;
@@ -290,7 +298,7 @@ export function computeTweezerSpectraJS(rawParams = {}) {
       S_opt_z[i] = 1.0;
       continue;
     }
-    const w = fk * KHZ;
+    const w = f_kHz[i] * KHZ;
     const w2 = w * w;
 
     const rx = Ox2 - w2, ix = tr.Gx * w;
@@ -344,6 +352,7 @@ export function computeTweezerSpectraJS(rawParams = {}) {
       T_eff_x_K: tr.TeffX,
       T_eff_y_K: tr.TeffY,
       T_eff_z_K: tr.TeffZ,
+      depth_kT: tr.depthKT,
       coherence_xy: tr.gammaXY,
       z_eq_nm: tr.trapped ? tr.zEqExact / NM : null,
       z_eq_linear_nm: tr.zEqLinear / NM,
@@ -359,7 +368,8 @@ export function computeTweezerSpectraJS(rawParams = {}) {
  * Generates realistic Bartlett-averaged noisy spectral points around the exact theory
  * (using exact Bendat-Piersol chi-squared / Wishart complex Gaussian statistics with `nd`
  * segments, matching SpectralDensityEstimate variance formulas!) for instant 60 FPS
- * simulated-trace overlay in static browser mode.
+ * simulated-trace overlay in static browser mode. The points are evenly spaced in frequency, as
+ * the bins of an estimate are, however dense the grid of the theory is on the lines.
  */
 export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026) {
   // Deterministic Mulberry32 PRNG + Box-Muller normals
@@ -376,10 +386,12 @@ export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026
     return Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * PI * u2);
   };
 
-  const stride = Math.max(1, Math.floor(spectra.f_kHz.length / 95));
+  const f = spectra.f_kHz;
+  const spacing = (f[f.length - 1] - f[0]) / 120;
   const fOut = [], sxxOut = [], syyOut = [], cxyOut = [];
 
-  for (let i = 0; i < spectra.f_kHz.length; i += stride) {
+  for (let i = 0; i < f.length; i++) {
+    if (f[i] < f[0] + fOut.length * spacing) continue;
     const Sxx = spectra.Sxx[i];
     const Syy = spectra.Syy[i];
     const Cxy = spectra.Cxy[i];
@@ -411,6 +423,29 @@ export function generateSyntheticEstimate(spectra, numSegments = 40, seed = 2026
     cxyOut.push(accC / numSegments);
   }
   return { f_kHz: fOut, Sxx: sxxOut, Syy: syyOut, Cxy: cxyOut };
+}
+
+/**
+ * The bins of an estimate { f_kHz, Sxx, Syy, Cxy } on [fMin, fMax] as dots for a plot, at most about
+ * 300 however fine the bins are: each dot is the average of the bins in an interval of a sixth of its
+ * distance to the nearest of `lines` (frequencies in kHz), at most 1/140 of the window. So the bins
+ * beside a line are all kept, the line is neither missed nor smeared, and the wings keep their level.
+ */
+export function thinnedEstimate(estimate, lines, fMin, fMax) {
+  const inside = estimate.f_kHz.map((f, i) => [f, i]).filter(([f]) => f >= fMin && f <= fMax);
+  const out = { f_kHz: [], Sxx: [], Syy: [], Cxy: [] };
+  if (inside.length < 2) return out;
+  const df = inside[1][0] - inside[0][0];
+  const average = (values, bins) => bins.reduce((sum, [, i]) => sum + values[i], 0) / bins.length;
+  for (let j = 0; j < inside.length;) {
+    const distance = Math.min(...lines.map(f0 => Math.abs(inside[j][0] - f0)));
+    const width = Math.min(distance / 6, (fMax - fMin) / 140);
+    const bins = inside.slice(j, j + Math.max(1, Math.floor(width / df)));
+    out.f_kHz.push(bins.reduce((sum, [f]) => sum + f, 0) / bins.length);
+    for (const key of ['Sxx', 'Syy', 'Cxy']) out[key].push(average(estimate[key], bins));
+    j += bins.length;
+  }
+  return out;
 }
 
 /**
@@ -579,17 +614,38 @@ function cholesky(Q) {
   return L;
 }
 
+/** Standard normal numbers from a seed: Mulberry32 and Box-Muller (both outputs used). */
+function normalNumbers(seed) {
+  let s = (seed >>> 0) || 1;
+  const rand = () => {
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  let spare = null;
+  return () => {
+    if (spare !== null) { const v = spare; spare = null; return v; }
+    const r = Math.sqrt(-2.0 * Math.log(Math.max(1e-12, rand())));
+    const a = 2.0 * PI * rand();
+    spare = r * Math.sin(a);
+    return r * Math.cos(a);
+  };
+}
+
 /**
  * A stochastic free-space Langevin time trace of (x, y), recorded in chunks so that the lab can
  * show it while it is being recorded. The motion of each axis is a damped oscillator driven by the
  * thermal force noise and by the directional (ψ, β) force noise, which is common to x and y. It is
  * stepped with the exact discretisation of that linear system at the sample interval (Van Loan's
  * method: one matrix exponential, once), so the trace has the trap's frequencies, damping and
- * variances at any sample rate, at one step per sample.
+ * variances at any sample rate, at one step per sample. The stored samples are what the detector gives:
+ * the motion plus white noise of the one-sided density detection_floor, the floor of the spectra.
  *
  * Returns { x, y (Float64Array, metres), dt, fs_Hz, num_samples, trap, count, done, step(n), state() }:
  * step(n) adds up to n more samples and returns how many it added; state() is the current
- * (x, vx, y, vy) in m and m/s. initial_state, in the same form, replaces the stationary start.
+ * (x, vx, y, vy) in m and m/s, without detection noise. initial_state, in the same form, replaces the
+ * stationary start.
  */
 export function createFreeSpaceTraceRecorder(rawParams = {}, {
   duration_s = 0.15,
@@ -662,24 +718,13 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
   for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) { const v = 0.5 * (Qd[i][j] + Qd[j][i]); Qd[i][j] = v; Qd[j][i] = v; }
   const L = cholesky(Qd);
 
-  // Mulberry32 PRNG + Box-Muller (both outputs used)
-  let s = (seed >>> 0) || 1;
-  const rand = () => {
-    s = (s + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  let spare = null;
-  const randn = () => {
-    if (spare !== null) { const v = spare; spare = null; return v; }
-    const r = Math.sqrt(-2.0 * Math.log(Math.max(1e-12, rand())));
-    const a = 2.0 * PI * rand();
-    spare = r * Math.sin(a);
-    return r * Math.cos(a);
-  };
+  const randn = normalNumbers(seed);
+  // the detection noise has its own numbers, so that the floor does not change the motion
+  const detectorNoise = normalNumbers(seed + 1);
+  const detector_rms = Math.sqrt((p.detection_floor * fs_Hz) / 2);
 
-  // start in the stationary state: thermal equilibrium at the trap's effective temperatures
+  // start in the stationary state of each axis, at the trap's effective temperatures (without the x-y
+  // correlation of the directed force, which builds up within a damping time)
   const sx = Math.sqrt((KB * tr.TeffX) / (tr.m * wx * wx));
   const sy = Math.sqrt((KB * tr.TeffY) / (tr.m * wy * wy));
   let st = [sx * randn(), sx * randn(), sy * randn(), sy * randn()];
@@ -698,8 +743,8 @@ export function createFreeSpaceTraceRecorder(rawParams = {}, {
     step(n = numSamples) {
       const end = Math.min(numSamples, rec.count + Math.max(0, Math.floor(n)));
       for (let i = rec.count; i < end; i++) {
-        rec.x[i] = st[0];
-        rec.y[i] = st[2];
+        rec.x[i] = st[0] + detector_rms * detectorNoise();
+        rec.y[i] = st[2] + detector_rms * detectorNoise();
         const w0 = randn(), w1 = randn(), w2 = randn(), w3 = randn();
         const next = [0, 0, 0, 0];
         for (let r = 0; r < 4; r++) {
@@ -775,6 +820,12 @@ export function simulateFreeSpaceTraceJS(rawParams = {}, options = {}) {
  * Exact JS port of levisim.analysis.SpectralDensityEstimate (Bartlett / Welch periodogram).
  * Supports num_segments, overlap [0..0.75], window, subtract_segment_mean,
  * num_segments_to_average, and one_sided, matching Python to machine precision.
+ *
+ * averaging_time_ms is the time that the averaged segments cover, in which samples shared by overlapping
+ * segments count once. effective_averages is the number of independent segments with the same scatter,
+ * so that a bin has the relative standard deviation 1/√effective_averages:
+ * n / [1 + 2 Σ_j (1 - j/n) c_j²], with c_j = Σ_k w_k w_{k+jD} / Σ_k w_k² for a window w and segments that
+ * start D samples apart (Welch, IEEE Trans. Audio Electroacoust. 15, 70 (1967)).
  */
 export function estimateSpectralDensityJS(traceA, traceB, dt, {
   num_segments = 16,
@@ -834,8 +885,14 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
   }
 
   const segTime = segLen * dt;
-  const averagingTime = nAvg * segTime;
-  const norm = (dt * dt) / averagingTime;
+  const norm = (dt * dt) / (nAvg * segTime);   // every segment counts in full, also where they overlap
+  const averagingTime = (segLen + (nAvg - 1) * step) * dt;
+  let correlation = 1;
+  for (let j = 1; j < nAvg && j * step < segLen; j++) {
+    let c = 0;
+    for (let k = 0; k + j * step < segLen; k++) c += (w[k] * w[k + j * step]) / segLen;
+    correlation += 2 * (1 - j / nAvg) * c * c;
+  }
   const df = 1.0 / segTime;
   // Number of non-negative frequency bins matching SpectralDensityEstimate: segLen // 2 + 1
   // Even segLen=2m -> [0, ..., m] (len m+1, Nyquist undoubled); odd segLen=2m+1 -> [0, ..., m] (len m+1)
@@ -886,6 +943,7 @@ export function estimateSpectralDensityJS(traceA, traceB, dt, {
     segment_time_ms: segTime * 1e3,
     df_Hz: df,
     averaging_time_ms: averagingTime * 1e3,
+    effective_averages: nAvg / correlation,
     measurement_bandwidth_Hz: 1.0 / averagingTime,
     overlap: ov,
     window,

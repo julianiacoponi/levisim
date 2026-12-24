@@ -62,10 +62,10 @@ export const ROBOT_GUIDES = {
       },
       {
         title: 'The gas: kicks and drag',
-        preset: 'thermal', set: [['sl-logp', -0.5]], cam: 'monitor', plots: ['psd'],
-        say: (t, p) => `Gas molecules hit the sphere from every side. Each hit is a random kick, and together they act as a drag. At ${n(p.pressure_mbar)} mbar the gas damps the motion at Γ_gas = ${n(t.gamma_th_Hz)} Hz, and its kicks keep the sphere at T_{eff,x} = ${n(t.T_eff_x_K)} K, close to the ${n(p.temperature_K)} K of the gas, although the feedback is on.`,
+        preset: 'thermal', set: [['sl-logp', -0.5], ['sl-gfbx', 0]], cam: 'monitor', plots: ['psd'],
+        say: (t, p) => `Gas molecules hit the sphere from every side. Each hit is a random kick, and together they act as a drag. At ${n(p.pressure_mbar)} mbar the gas damps the motion at Γ_gas = ${n(t.gamma_th_Hz)} Hz. I’ve switched the feedback on x off, so the kicks and the drag balance at the temperature of the gas: T_{eff,x} = ${n(t.T_eff_x_K)} K.`,
         quip: 'It’s like trying to dance in a crowded pub: lots of bumping, not much progress.',
-        holds: (t) => t.T_eff_x_K > 50,
+        holds: (t, p) => Math.abs(t.T_eff_x_K / p.temperature_K - 1) < 1e-6,
       },
       {
         title: 'Cold damping',
@@ -76,8 +76,8 @@ export const ROBOT_GUIDES = {
       },
       {
         title: 'Below a millikelvin',
-        preset: 'thermal', set: [['sl-logp', -7], ['sl-gfbx', 15]], cam: 'monitor', plots: ['psd'],
-        say: (t, p) => `T_eff = T Γ_gas / (Γ_gas + Γ_fb): fewer kicks and more feedback multiply. At ${n(p.pressure_mbar)} mbar and ${n(p.gamma_fbx_kHz)} kHz of feedback, x is at ${n(t.T_eff_x_K)} K, well below a millikelvin.`,
+        preset: 'thermal', set: [['sl-logp', -6], ['sl-gfbx', 15]], cam: 'monitor', plots: ['psd'],
+        say: (t, p) => `T_eff = T Γ_gas / (Γ_gas + Γ_fb): fewer kicks and more feedback multiply. At ${n(p.pressure_mbar)} mbar and ${n(p.gamma_fbx_kHz)} kHz of feedback, x is at ${n(t.T_eff_x_K * 1e6)} μK, well below a millikelvin.`,
         quip: 'Nature abhors a vacuum. I adore one: nobody bumps into you.',
         holds: (t) => t.T_eff_x_K < 1e-3,
       },
@@ -142,7 +142,7 @@ export const ROBOT_GUIDES = {
         preset: 'quickstart_2x2', set: [['sl-delta', 150]], cam: 'monitor', plots: ['eigen', 'motional'],
         say: (t) => `Tune above resonance, Δ/2π = +${n(t.delta_kHz)} kHz, and the cavity favours photons that leave with less energy: the difference goes into the motion. A mode now grows at ${n(t.max_growth_rate)} s⁻¹ and the system is unstable.`,
         quip: 'Blue-detuned: the cavity pays the particles to dance, and they never stop.',
-        tryIt: 'Bring Δ back below zero and watch the eigenvalues cross back to the left.',
+        tryIt: 'Bring Δ well below zero, past about −170 kHz, and watch the eigenvalues cross back to the left.',
         holds: (t) => !t.is_stable && t.delta_kHz > 0,
       },
       {
@@ -155,9 +155,9 @@ export const ROBOT_GUIDES = {
       {
         title: 'Turning the modes',
         preset: 'prr5_cancel', cam: 'focus', plots: ['cross', 'optical'],
-        say: (t) => `Move off the node to Φ = 0.247π and the cavity fills with light. A direct x–y coupling appears, g_xy/2π = ${n(t.gxy1_kHz)} kHz, which turns the motional modes away from the x and y axes. Pontin 2023 showed how to control these orientations; at this position the x–y cross-spectrum cancels.`,
+        say: (t) => `Move off the node to Φ = 0.247π and the cavity fills with light. A direct x–y coupling appears, g_xy/2π = ${n(t.gxy1_kHz)} kHz. Alone it would turn the motional modes by ${n(t.cs_angle_deg)}°, and the cavity’s response alone by ${n(t.dyn_angle_deg)}°. Here the two cancel: the modes lie along x and y, and the x–y cross-spectrum vanishes. Pontin 2023 showed how to control these orientations.`,
         quip: 'Mode orientation is like parking a crane: it’s all in the angle of approach.',
-        holds: (t) => t.is_stable && Math.abs(t.gxy1_kHz) > 0.5,
+        holds: (t) => t.is_stable && Math.abs(t.gxy1_kHz) > 0.5 && Math.abs(t.mode_angle_deg) < 0.1,
       },
       {
         title: 'A one-sided conversation',

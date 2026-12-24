@@ -64,9 +64,10 @@
   <aside id="drawer" class="drawer">
     <div class="drawer-header">
       <h2>Trap Parameters</h2>
-      <button id="btn-run-rk" class="pill-btn" style="display:none">Run Python RK Simulation</button>
+      <button id="btn-run-rk" class="pill-btn" style="display:none" title="Integrates the Langevin equation of this trap on the Python server (BAOAB steps) and draws the spectra of the run as dots">Run Python Simulation</button>
     </div>
     <div class="drawer-body">
+      <p id="rk-status" class="trace-help" hidden></p>
       <div class="section">
         <div class="section-title">levisim Presets</div>
         <div id="preset-grid" class="preset-grid"></div>
@@ -103,7 +104,7 @@
           <input id="sl-logp" type="range" min="-7" max="0" step="0.05" value="-2.398" />
         </div>
         <label class="toggle-row">
-          <span>Photon Recoil Shift (z<sub>eq</sub>)</span>
+          <span>Photon Recoil (z<sub>eq</sub> shift, heating)</span>
           <input id="chk-recoil" type="checkbox" />
         </label>
         <label class="toggle-row">
@@ -121,6 +122,10 @@
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Cold Damping &Gamma;<sub>fb,y</sub></span><span id="val-gfby" class="ctrl-val">2.50 kHz</span></div>
           <input id="sl-gfby" type="range" min="0" max="15" step="0.05" value="2.5" />
+        </div>
+        <div class="ctrl" title="0.20 kHz unless you change it: without damping along the beam, the z line is as narrow as the gas alone makes it">
+          <div class="ctrl-head"><span class="ctrl-label">Cold Damping &Gamma;<sub>fb,z</sub></span><span id="val-gfbz" class="ctrl-val">0.20 kHz</span></div>
+          <input id="sl-gfbz" type="range" min="0" max="15" step="0.05" value="0.2" />
         </div>
         <div class="ctrl">
           <div class="ctrl-head"><span class="ctrl-label">Directed Noise Angle &psi;</span><span id="val-psi" class="ctrl-val">+45.0&deg;</span></div>
@@ -204,9 +209,10 @@
           </label>
           <div class="readout-grid" style="margin-top:6px">
             <div class="readout-card"><div class="readout-k">&Delta;f (resolution)</div><div id="ro-sde-df" class="readout-v">—</div></div>
-            <div class="readout-card"><div class="readout-k">T<sub>seg</sub> / T<sub>avg</sub></div><div id="ro-sde-tavg" class="readout-v">—</div></div>
-            <div class="readout-card"><div class="readout-k">&sigma;<sub>x</sub> (via Area)</div><div id="ro-sde-sigx" class="readout-v">—</div></div>
+            <div class="readout-card" title="The length of a segment, and the time that the averaged segments cover"><div class="readout-k">T<sub>seg</sub> / T<sub>avg</sub></div><div id="ro-sde-tavg" class="readout-v">—</div></div>
+            <div class="readout-card" title="The rms motion: the area under S_xx without that of the detection floor"><div class="readout-k">&sigma;<sub>x</sub> (via Area)</div><div id="ro-sde-sigx" class="readout-v">—</div></div>
             <div class="readout-card"><div class="readout-k">BW (1/T<sub>avg</sub>)</div><div id="ro-sde-bw" class="readout-v">—</div></div>
+            <div class="readout-card" title="The number of independent segments that would scatter as little (overlapping segments share data), and the scatter of one bin, 1/√K_eff"><div class="readout-k">K<sub>eff</sub> · scatter of a bin</div><div id="ro-sde-keff" class="readout-v">—</div></div>
           </div>
         </div>
       </div>
@@ -220,9 +226,12 @@
           <div class="readout-card"><div class="readout-k">&Gamma;<sub>th</sub> / 2&pi;</div><div id="ro-gth" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">T<sub>eff,x</sub></div><div id="ro-tx" class="readout-v good">—</div></div>
           <div class="readout-card"><div class="readout-k">T<sub>eff,y</sub></div><div id="ro-ty" class="readout-v good">—</div></div>
+          <div class="readout-card"><div class="readout-k">T<sub>eff,z</sub></div><div id="ro-tz" class="readout-v good">—</div></div>
           <div class="readout-card"><div class="readout-k">Coherence &gamma;<sub>xy</sub></div><div id="ro-coh" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">z<sub>eq</sub> shift</div><div id="ro-zeq" class="readout-v">—</div></div>
+          <div class="readout-card" title="The energy that the particle needs to leave the trap, over k_B times the highest of the three temperatures. Below about 10 it escapes thermally."><div class="readout-k">Trap depth / k<sub>B</sub>T<sub>eff</sub></div><div id="ro-depth" class="readout-v good">—</div></div>
         </div>
+        <p id="tel-note" class="trace-help" style="color:var(--st-warn, var(--amber))" hidden></p>
       </div>
     </div>
   </aside>

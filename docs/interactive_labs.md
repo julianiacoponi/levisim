@@ -44,17 +44,58 @@ Every documentation build also publishes the six browser-only labs directly on G
 
 ### Coherent-scattering cavity trap
 Fabry-Pérot cavity with $N = 1\text{–}8$ vertical tweezers, volumetric standing wave, balanced
-homodyne stage, and live $(2N+2)\times(2N+2)$ Linear Amplifier Model QLT spectra ($S_{hh}$,
-$S_\text{het}$, $S_{x_n x_n}$, $S_{y_n y_n}$, $\mathrm{Re}\,S_{x_1 y_1}$) plus exact drift
-eigenvalues flagging non-reciprocal ($\phi_2 \in [54.4°, 125.6°]$) and blue-detuned instabilities.
+homodyne stage, and live Linear Amplifier Model QLT spectra ($S_{hh}$, $S_\text{het}$, $S_{x_n x_n}$,
+$S_{y_n y_n}$, $\mathrm{Re}\,S_{x_1 y_1}$). With $d = 1\text{–}3$ modelled axes per particle the drift
+matrix is $(2Nd+2)\times(2Nd+2)$, 10×10 for two particles in x and y. Its exact eigenvalues flag
+non-reciprocal ($\phi_2 \in [54.4°, 125.6°]$ and $[234.4°, 305.6°]$ for the quickstart pair) and
+blue-detuned instabilities. The static cavity field can also push a particle out of its trap: the page
+then names the axis, whether or not its motion is modelled, and gives no growth rate or phonon number.
+The mode tilt is the direction of the x-like normal mode of the first particle, from the eigenvector
+of the drift matrix. Every line has points of its own on the frequency axis, so that weakly damped
+motions are drawn to their full height.
 Presets cover the quickstart $2\times 2$ pair, Pontin 2023 cancellation point ($\Phi = 0.247\pi$)
-with 3D normal-mode arrows, and Iacoponi 2026 4- and 8-particle mode combs.
+with 3D normal-mode arrows, and Iacoponi 2026 4- and 8-particle mode combs, which have given
+frequencies and are heated by the gas alone. Two presets have the stated parameters of ground-state
+cooling experiments: Delić 2020 ($\bar n_x$ = 0.50 here, 0.43 measured) and Piotrowski 2023, whose own
+coupling formula gives 2.5 and 2.1 times the couplings fitted there, and so 0.22 and 0.28 phonons where
+0.83 and 0.81 were measured. The page says this beside the preset.
 
 ### Free-space optical tweezer
 1064 nm elliptical Gaussian tweezer between NA 0.77 objectives and four directional-force electrodes
 (Gosling 2024). Computes one-sided motional PSDs $S_{xx}, S_{yy}, S_{zz}$, directional
 cross-spectra $C_{xy}, Q_{xy}$ (quadrant sign-flip across $\psi = \pm 45°$), balanced-detector
 shot-noise spectra, and live recorded stochastic time traces with Bartlett/Welch periodograms.
+The frequency grid has extra points on the three lines, so that each is drawn to its full height,
+$S_{FF}/(m\Gamma\Omega)^2$, at any pressure.
+
+The page opens with feedback damping on all three axes: 2.1, 2.5 and 0.2 kHz on $x$, $y$ and $z$
+(a `Trap()` has the first two and none on $z$). At 4 × 10⁻³ mbar the gas damps the motion at 4.3 Hz, so
+the 0.2 kHz cool $z$ from 300 K to 6.4 K. *Photon recoil* moves the bead along the beam to the balance
+of the scattering and gradient forces, $z_\mathrm{eq}$, and heats it there: the recoil noise is in the
+spectra and temperatures and lowers the coherence $\gamma_{xy}$ of the two motions, from 0.50 to 0.39
+at 10⁻⁷ mbar.
+
+The lines are those of a harmonic trap and a classical motion, and the telemetry says where this ends.
+*Trap depth* is the energy that the bead needs to leave the trap over $k_B$ times the highest of its three
+temperatures; with photon recoil it is the lower barrier on the side to which the light pushes, which
+shrinks from 64 % of the depth of the well at a radius of 60 nm to 0.4 % at 95 nm. Below 10 the page warns
+that the bead can escape. A temperature below the zero-point energy, $k_B T_\mathrm{eff} < \hbar\Omega/2$,
+is marked too: the feedback of the model adds no noise, that of a real one keeps the bead above it. If the
+light pushes the bead out of the focus, the sign on the table and the page say so.
+
+With a local server, *Run Python Simulation* integrates the Langevin equation of the trap
+(`FreeSpaceSimulation`, BAOAB) and draws the spectra of the run as dots. The run starts in the
+stationary state, includes the recoil heating if it is switched on, and lasts 12 ms, or 80 ms where
+the damping is weak. The area of a line still scatters by about $\sqrt{2/\Gamma T}$ from run to run,
+which the page states after each run.
+
+A recorded trace needs no server. Its samples are the motion plus the white noise of the detector, so
+that the estimated spectra level off at the detection floor; the $\sigma_x$ below them is that of the
+motion alone. Close to a line every frequency bin is a dot, and farther away a dot is the average of the
+bins around it. Overlapping segments share data: $T_\mathrm{avg}$ is the time that they cover, and a bin
+scatters as with $K_\mathrm{eff}$ independent segments. A recording belongs to its settings and is
+dropped when one of them changes. The page warns if a line lies above half the sample rate, where it
+would appear at a wrong frequency.
 
 ### Two-tone entanglement cavity
 Simultaneous red- and blue-detuned cavity drives (`two_tone`, `gaussian_states`) coupling two
