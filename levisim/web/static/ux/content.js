@@ -182,8 +182,8 @@ export const MISSIONS = {
       metric: (t) => t.T_eff_x_K, target: 1e-3, direction: 'below', log: true,
       show: (v) => `T_{eff,x} = ${n(v)} K`,
       hint: 'Two knobs matter: feedback adds damping, and a lower pressure removes the heating it has to fight.',
-      solution: [['sl-logp', -7], ['sl-gfbx', 15]],
-      debrief: 'T_eff = T · Γ_gas / (Γ_gas + Γ_fb): the temperature falls with the ratio of gas damping to total damping, so pumping down and damping harder multiply.',
+      solution: [['sl-logp', -6], ['sl-gfbx', 15]],
+      debrief: 'T_eff = T · Γ_gas / (Γ_gas + Γ_fb): the temperature falls with the ratio of gas damping to total damping, so pumping down and damping harder multiply. The formula is classical and its feedback adds no noise: it holds only above the zero-point energy, k_B T_eff = ħΩ/2, which is 4 μK here.',
     },
     {
       id: 'degenerate',
@@ -433,7 +433,7 @@ export const TOURS = {
     {
       title: 'A force with a direction',
       preset: 'prr6_pos', plots: ['psd', 'cross'], cam: 'monitor',
-      text: (t, p) => `A fluctuating force along a fixed direction in the x–y plane, at ψ = ${n(p.psi_deg)}° with strength β = ${n(p.beta)}, drives x and y with the same noise. The motional spectra hardly show it; the cross-spectrum does: coherence ${n(t.coherence_xy)}.`,
+      text: (t, p) => `A fluctuating force along a fixed direction in the x–y plane, at ψ = ${n(p.psi_deg)}° with strength β = ${n(p.beta)}, drives x and y with the same noise. It makes the x line ${n(1 + (p.beta * Math.cos(p.psi_deg * Math.PI / 180)) ** 2)} times as high, as a hotter gas would. That both motions share one force shows only in the cross-spectrum: coherence ${n(t.coherence_xy)}.`,
       tryIt: 'Set β to zero: both lines remain and the cross-spectrum vanishes.',
     },
     {

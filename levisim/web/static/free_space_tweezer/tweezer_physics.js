@@ -228,6 +228,15 @@ export function buildTrapPhysics(rawParams = {}) {
   const TeffY = (SthTwo * (1.0 + beta * beta * sinPsi * sinPsi) + SrecTwoY) / (2.0 * m * KB * Gy);
   const TeffZ = (SthTwo + SrecTwoZ) / (2.0 * m * KB * Gz);
 
+  // The energy that the bead needs to leave the trap, in units of k_B times the highest of the three
+  // temperatures: the depth of the well or, with photon recoil, the lower barrier on the side to which the
+  // light pushes. Uz is the potential of both forces on the beam axis, u = z / zR; they balance at two
+  // points, the equilibrium u1 and the top of the barrier (1 - 1/kzR) / u1.
+  const Uz = u => -0.25 * E0sq * (alphaRe / (1.0 + u * u) + alphaIm * ((2.0 * k * zR - 1.0) * Math.atan(u) - u / (1.0 + u * u)));
+  const u1 = (p.photon_recoil && zEqExact) ? zEqExact / zR : 0.0;
+  const escapeEnergy = u1 > 0 ? Uz((1.0 - 1.0 / (k * zR)) / u1) - Uz(u1) : 0.25 * alphaRe * E0sq;
+  const depthKT = trapped ? escapeEnergy / (KB * Math.max(TeffX, TeffY, TeffZ)) : null;
+
   // Coherence γ_xy = |S_xy| / √(S_xx S_yy): the shared part of the forces on x and y, recoil included
   const gammaXY = Math.abs(Sfpsi) / Math.sqrt(Sffx * Sffy);
 
@@ -239,7 +248,7 @@ export function buildTrapPhysics(rawParams = {}) {
     Ox, Oy, Oz, Ox0, Oy0, Oz0,
     Gth, Gx, Gy, Gz,
     fth, SthTwo, SthOne, SdirOne, SrecTwoX, SrecTwoY, SrecTwoZ, Sffx, Sffy, Sffz, Sfpsi,
-    TeffX, TeffY, TeffZ, gammaXY,
+    TeffX, TeffY, TeffZ, depthKT, gammaXY,
     zEqLinear, zEqExact,
     xZpf, recX, sImpSqlX,
   };
@@ -341,6 +350,7 @@ export function computeTweezerSpectraJS(rawParams = {}) {
       T_eff_x_K: tr.TeffX,
       T_eff_y_K: tr.TeffY,
       T_eff_z_K: tr.TeffZ,
+      depth_kT: tr.depthKT,
       coherence_xy: tr.gammaXY,
       z_eq_nm: tr.trapped ? tr.zEqExact / NM : null,
       z_eq_linear_nm: tr.zEqLinear / NM,

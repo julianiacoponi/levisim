@@ -572,12 +572,25 @@ export class FreeSpaceTweezerScene {
     this.coneRight.scale.set(wScale, 1, wScale);
   }
 
+  /** The sign on the table: whether the light holds the particle, and in how deep a trap */
+  _updateSign(tel, t) {
+    const { setWarning } = this.warningSign.userData;
+    if (!tel.trapped) {
+      setWarning(true, 'The scattering force pushes the particle out of the focus', t, 'USE A SMALLER SPHERE OR A TIGHTER FOCUS');
+    } else if (tel.depth_kT < 10) {
+      setWarning(false, `Only ${tel.depth_kT.toFixed(1)} k_B T deep: the particle can escape`, t, '', { colour: '#fbbf24' });
+    } else {
+      setWarning(false, 'Trapped, all motions damped', t);
+    }
+  }
+
   _animate() {
     requestAnimationFrame(() => this._animate());
     const dt = Math.min(0.04, this.clock.getDelta());
 
     this.controls.update();
     this.diegetic.update();
+    if (this.currentTelemetry && this.warningSign) this._updateSign(this.currentTelemetry, this.clock.elapsedTime);
 
     // Live exaggerated stochastic Langevin motion of the levitated silica nanosphere
     if (this.currentParams && this.currentTelemetry) {

@@ -72,6 +72,14 @@ of the scattering and gradient forces, $z_\mathrm{eq}$, and heats it there: the 
 spectra and temperatures and lowers the coherence $\gamma_{xy}$ of the two motions, from 0.50 to 0.39
 at 10⁻⁷ mbar.
 
+The lines are those of a harmonic trap and a classical motion, and the telemetry says where this ends.
+*Trap depth* is the energy that the bead needs to leave the trap over $k_B$ times the highest of its three
+temperatures; with photon recoil it is the lower barrier on the side to which the light pushes, which
+shrinks from 64 % of the depth of the well at a radius of 60 nm to 0.4 % at 95 nm. Below 10 the page warns
+that the bead can escape. A temperature below the zero-point energy, $k_B T_\mathrm{eff} < \hbar\Omega/2$,
+is marked too: the feedback of the model adds no noise, that of a real one keeps the bead above it. If the
+light pushes the bead out of the focus, the sign on the table and the page say so.
+
 With a local server, *Run Python Simulation* integrates the Langevin equation of the trap
 (`FreeSpaceSimulation`, BAOAB) and draws the spectra of the run as dots. The run starts in the
 stationary state, includes the recoil heating if it is switched on, and lasts 12 ms, or 80 ms where

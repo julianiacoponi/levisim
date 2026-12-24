@@ -62,10 +62,10 @@ export const ROBOT_GUIDES = {
       },
       {
         title: 'The gas: kicks and drag',
-        preset: 'thermal', set: [['sl-logp', -0.5]], cam: 'monitor', plots: ['psd'],
-        say: (t, p) => `Gas molecules hit the sphere from every side. Each hit is a random kick, and together they act as a drag. At ${n(p.pressure_mbar)} mbar the gas damps the motion at Γ_gas = ${n(t.gamma_th_Hz)} Hz, and its kicks keep the sphere at T_{eff,x} = ${n(t.T_eff_x_K)} K, close to the ${n(p.temperature_K)} K of the gas, although the feedback is on.`,
+        preset: 'thermal', set: [['sl-logp', -0.5], ['sl-gfbx', 0]], cam: 'monitor', plots: ['psd'],
+        say: (t, p) => `Gas molecules hit the sphere from every side. Each hit is a random kick, and together they act as a drag. At ${n(p.pressure_mbar)} mbar the gas damps the motion at Γ_gas = ${n(t.gamma_th_Hz)} Hz. I’ve switched the feedback on x off, so the kicks and the drag balance at the temperature of the gas: T_{eff,x} = ${n(t.T_eff_x_K)} K.`,
         quip: 'It’s like trying to dance in a crowded pub: lots of bumping, not much progress.',
-        holds: (t) => t.T_eff_x_K > 50,
+        holds: (t, p) => Math.abs(t.T_eff_x_K / p.temperature_K - 1) < 1e-6,
       },
       {
         title: 'Cold damping',
@@ -76,8 +76,8 @@ export const ROBOT_GUIDES = {
       },
       {
         title: 'Below a millikelvin',
-        preset: 'thermal', set: [['sl-logp', -7], ['sl-gfbx', 15]], cam: 'monitor', plots: ['psd'],
-        say: (t, p) => `T_eff = T Γ_gas / (Γ_gas + Γ_fb): fewer kicks and more feedback multiply. At ${n(p.pressure_mbar)} mbar and ${n(p.gamma_fbx_kHz)} kHz of feedback, x is at ${n(t.T_eff_x_K)} K, well below a millikelvin.`,
+        preset: 'thermal', set: [['sl-logp', -6], ['sl-gfbx', 15]], cam: 'monitor', plots: ['psd'],
+        say: (t, p) => `T_eff = T Γ_gas / (Γ_gas + Γ_fb): fewer kicks and more feedback multiply. At ${n(p.pressure_mbar)} mbar and ${n(p.gamma_fbx_kHz)} kHz of feedback, x is at ${n(t.T_eff_x_K * 1e6)} μK, well below a millikelvin.`,
         quip: 'Nature abhors a vacuum. I adore one: nobody bumps into you.',
         holds: (t) => t.T_eff_x_K < 1e-3,
       },

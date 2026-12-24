@@ -269,7 +269,7 @@ def test_tweezer_page_shows_the_physics_of_the_settings(tweezer_page, action):
     python = compute_tweezer_spectra({**TWEEZER_ACTIONS[action][2], **window})
     telemetry = python['telemetry']
     for readout, key in (('ro-fx', 'fx_kHz'), ('ro-fy', 'fy_kHz'), ('ro-fz', 'fz_kHz'), ('ro-gth', 'gamma_th_Hz'), ('ro-tx', 'T_eff_x_K'),
-                         ('ro-ty', 'T_eff_y_K'), ('ro-tz', 'T_eff_z_K'), ('ro-coh', 'coherence_xy'), ('ro-zeq', 'z_eq_nm')):
+                         ('ro-ty', 'T_eff_y_K'), ('ro-tz', 'T_eff_z_K'), ('ro-coh', 'coherence_xy'), ('ro-zeq', 'z_eq_nm'), ('ro-depth', 'depth_kT')):
         assert shows(shown[readout], telemetry[key]), (readout, shown[readout], telemetry[key])
     for axis in 'xyz':   # the three lines are inside the plotted window
         assert window['f_min_kHz'] < telemetry[f'f{axis}_kHz'] < window['f_max_kHz'], axis
@@ -302,6 +302,50 @@ def test_tweezer_page_opens_with_the_feedback_that_its_controls_show(tweezer_pag
     """)
     assert out['opened'] == [['2.1', '2.10 kHz'], ['2.5', '2.50 kHz'], ['0.2', '0.20 kHz']]
     assert out['gas_alone'] == ['300.00 K'] * 3
+
+
+def test_tweezer_page_says_when_its_model_does_not_apply():
+    """
+    The page and the sign on the table tell a trapped particle from one that the light pushes out of the focus (r = 120 nm
+    with photon recoil), and warn of a trap of 5 k_B T and of a temperature below the zero-point energy (2.2 against 3.8 μK)
+    """
+    out = web_page_harness.run('free_space_tweezer', """
+    const look = () => {
+      page.frames(2);
+      const { active, subtitle, hint } = lab.sceneApp.warningSign.userData.state();
+      return { note: page.byId('tel-note').hidden ? null : page.text('tel-note'), sign: { active, subtitle, hint }, readouts: readouts(),
+        warned: ['ro-tx', 'ro-ty', 'ro-tz', 'ro-depth'].filter(id => page.byId(id).className.includes('warn')) };
+    };
+    const without_feedback = () => ['sl-gfbx', 'sl-gfby', 'sl-gfbz'].forEach(id => page.set(id, 0));
+    out.opened = look();
+    page.set('sl-radius', 120); page.set('chk-recoil', true);
+    out.pushed_out = look();
+    await page.preset('thermal');
+    page.set('sl-radius', 40); page.set('sl-power', 100); page.set('sl-wx', 1); page.set('sl-wy', 1); page.set('sl-logp', 0); without_feedback();
+    out.shallow = look();
+    await page.preset('thermal');
+    page.set('sl-logp', -7); page.set('sl-gfbx', 15);
+    out.too_cold = look();
+    page.set('chk-recoil', true);
+    out.heated_by_the_light = look();
+    """)
+    trapped = {'active': False, 'subtitle': 'Trapped, all motions damped', 'hint': ''}
+    assert out['opened']['note'] is None and out['opened']['sign'] == trapped and out['opened']['warned'] == []
+
+    pushed_out = out['pushed_out']
+    assert pushed_out['sign'] == {'active': True, 'subtitle': 'The scattering force pushes the particle out of the focus', 'hint': 'USE A SMALLER SPHERE OR A TIGHTER FOCUS'}
+    assert 'pushes the particle out of the focus' in pushed_out['note']
+    assert {pushed_out['readouts'][name] for name in ('ro-fx', 'ro-fy', 'ro-fz', 'ro-tx', 'ro-ty', 'ro-tz', 'ro-coh', 'ro-depth')} == {'—'}
+    assert pushed_out['readouts']['ro-zeq'] == 'escaped'
+
+    shallow = out['shallow']
+    assert shallow['note'].startswith('The trap is only 5.1 k_B T deep') and shallow['warned'] == ['ro-depth']
+    assert not shallow['sign']['active'] and shallow['sign']['subtitle'] == 'Only 5.1 k_B T deep: the particle can escape'
+
+    cold = out['too_cold']
+    assert cold['readouts']['ro-tx'] == '2.17 μK' and cold['warned'] == ['ro-tx'] and cold['sign'] == trapped
+    assert cold['note'].startswith('k_B T_eff of x is below the zero-point energy ħΩ/2')
+    assert out['heated_by_the_light']['note'] is None and out['heated_by_the_light']['warned'] == []
 
 
 def test_tweezer_page_draws_the_run_of_the_python_server():

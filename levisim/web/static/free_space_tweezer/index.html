@@ -104,7 +104,7 @@
           <input id="sl-logp" type="range" min="-7" max="0" step="0.05" value="-2.398" />
         </div>
         <label class="toggle-row">
-          <span>Photon Recoil Shift (z<sub>eq</sub>)</span>
+          <span>Photon Recoil (z<sub>eq</sub> shift, heating)</span>
           <input id="chk-recoil" type="checkbox" />
         </label>
         <label class="toggle-row">
@@ -229,7 +229,9 @@
           <div class="readout-card"><div class="readout-k">T<sub>eff,z</sub></div><div id="ro-tz" class="readout-v good">—</div></div>
           <div class="readout-card"><div class="readout-k">Coherence &gamma;<sub>xy</sub></div><div id="ro-coh" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">z<sub>eq</sub> shift</div><div id="ro-zeq" class="readout-v">—</div></div>
+          <div class="readout-card" title="The energy that the particle needs to leave the trap, over k_B times the highest of the three temperatures. Below about 10 it escapes thermally."><div class="readout-k">Trap depth / k<sub>B</sub>T<sub>eff</sub></div><div id="ro-depth" class="readout-v good">—</div></div>
         </div>
+        <p id="tel-note" class="trace-help" style="color:var(--st-warn, var(--amber))" hidden></p>
       </div>
     </div>
   </aside>

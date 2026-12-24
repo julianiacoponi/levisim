@@ -20,9 +20,10 @@ import numpy as np
 import pytest
 from conftest import NODE, node_json, run_node
 from scipy.constants import c, epsilon_0, hbar, k as kB
-from scipy.integrate import trapezoid
+from scipy.integrate import quad, trapezoid
+from scipy.optimize import brentq
 
-from levisim.web.server import STATIC_DIR, compute_tweezer_spectra, create_server, dispatch_request, run_tweezer_simulation
+from levisim.web.server import STATIC_DIR, _build_trap_from_params, compute_tweezer_spectra, create_server, dispatch_request, run_tweezer_simulation
 
 TWEEZER_JS = STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js'
 
@@ -131,6 +132,33 @@ def test_photon_recoil_heats_at_the_equilibrium_and_lowers_the_coherence(engine,
     γ_drawn = np.hypot(C_xy, Q_xy) / np.sqrt((S_xx - 1e-27) * (S_yy - 1e-27))
     on_a_line = (S_xx > 3e-27) & (S_yy > 3e-27)   # elsewhere the rounding of the floor counts
     np.testing.assert_allclose(γ_drawn[on_a_line], tel['coherence_xy'], rtol=1e-6, atol=1e-15)
+
+
+@pytest.mark.parametrize('settings, depth', [
+    (dict(radius_nm=40.0, power_mW=100.0, wx0_um=1.0, wy0_um=1.0, pressure_mbar=1.0, gamma_fbx_kHz=0.0, gamma_fby_kHz=0.0, gamma_fbz_kHz=0.0, beta=0.0), 5.08),
+    (dict(radius_nm=75.0, photon_recoil=True), 3507.0),
+    (dict(radius_nm=95.0, photon_recoil=True, gamma_fbz_kHz=0.0), 1.49),
+], ids=['shallow', 'recoil', 'close to blow-out'])
+def test_trap_depth_is_the_energy_that_the_bead_needs_to_leave(settings, depth):
+    """
+    The work against the trap's own forces along the beam, from the equilibrium to where they balance again (or to
+    infinity), over k_B times the highest temperature. Close to the blow-out by the light it is 0.4 % of the depth of the
+    well: of 300 beads of 95 nm at 1 mbar, whose well is 333 k_B T deep, 72 % left within 1 ms in a Langevin run.
+    """
+    trap = _build_trap_from_params(settings)
+    zR = trap.tweezer.zR
+
+    def force(ζ):   # on the beam axis, ζ = z/zR
+        return float(trap.Ftwz(0, 0, ζ * zR) + trap.F_photon_recoil(0, 0, ζ * zR))
+
+    ζ_eq = trap.z_eq_exact / zR if trap.photon_recoil else 0.0
+    ζ_top = brentq(force, 1.01 * ζ_eq, 60.0) if trap.photon_recoil else np.inf
+    work = -zR * quad(force, ζ_eq, ζ_top, epsabs=0)[0]
+    py, js = compute_tweezer_spectra(settings)['telemetry'], _run_js_tweezer(settings)['telemetry']
+    hottest = max(py[f'T_eff_{axis}_K'] for axis in 'xyz')
+    assert py['depth_kT'] == pytest.approx(work / (kB * hottest), rel=1e-6)
+    assert py['depth_kT'] == pytest.approx(depth, rel=0.01)
+    assert js['depth_kT'] == pytest.approx(py['depth_kT'], rel=1e-9)
 
 
 def test_estimate_dots_are_evenly_spaced_in_frequency():

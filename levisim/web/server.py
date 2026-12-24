@@ -196,6 +196,24 @@ def _recoil_noise_at(trap, z: float) -> np.ndarray:
     return np.asarray(trap.tweezer.noise(trap.bead), dtype=float) / (1.0 + (z / trap.tweezer.zR) ** 2)
 
 
+def _escape_energy(trap, z_eq: float) -> float:
+    """
+    Energy that a bead at ``z_eq`` needs to leave the trap: the depth of the potential well or, with photon recoil, the
+    lower barrier on the side to which the light pushes
+    [J]
+    """
+    if z_eq == 0.0:
+        return trap.U_depth
+    α, zR, kzR = complex(trap.α_eff), trap.tweezer.zR, trap.tweezer.k * trap.tweezer.zR
+
+    def U(ζ):   # potential of the gradient and scattering forces on the beam axis, ζ = z/zR
+        return -trap.tweezer.E0**2 / 4 * (α.real / (1 + ζ**2) + α.imag * ((2 * kzR - 1) * np.arctan(ζ) - ζ / (1 + ζ**2)))
+
+    # the forces balance at two points with ζ1 ζ2 = 1 - 1/(k zR): the equilibrium and the top of the barrier
+    ζ_eq = z_eq / zR
+    return float(U((1 - 1 / kzR) / ζ_eq) - U(ζ_eq))
+
+
 def compute_tweezer_spectra(params: dict) -> dict:
     """
     Computes live free-space tweezer motional and optical spectra using ``Trap``.
@@ -279,6 +297,8 @@ def compute_tweezer_spectra(params: dict) -> dict:
     T_eff_y = float(T_eff_base['y'] + S_rec_two[1] / (denom_kB * trap.Γy)) if trap.Γy > 0 else float('nan')
     T_eff_z = float(T_eff_base['z'] + S_rec_two[2] / (denom_kB * trap.Γz)) if trap.Γz > 0 else float('nan')
 
+    depth_kT = _escape_energy(trap, z_eq) / (kB * max(T_eff_x, T_eff_y, T_eff_z)) if trapped else None
+
     recoil_rates = trap.photon_recoil_heating_rates
     # One-sided imprecision SQL: G_xx^imp * G_FF^ba >= ħ^2 => G_xx^imp,SQL = x_zpf^2 / (2 Γ_rec)
     S_imp_sql_x = float(trap.x_zpf ** 2 / (2.0 * recoil_rates['x'])) if recoil_rates['x'] > 0 else 0.0
@@ -309,6 +329,7 @@ def compute_tweezer_spectra(params: dict) -> dict:
             'T_eff_x_K': T_eff_x,
             'T_eff_y_K': T_eff_y,
             'T_eff_z_K': T_eff_z,
+            'depth_kT': depth_kT,
             'coherence_xy': γxy,
             'z_eq_nm': float(z_eq / nm) if trapped else None,
             'z_eq_linear_nm': float(trap.z_eq / nm),

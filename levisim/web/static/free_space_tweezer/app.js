@@ -5,6 +5,7 @@
  */
 import {
   DEFAULT_TWEEZER_PARAMS,
+  HBAR,
   KB,
   KHZ,
   computeTweezerSpectraJS,
@@ -356,7 +357,7 @@ function buildBase(spectra) {
     spectrogramResetKey: '',
     statusText: untrapped ? 'UNTRAPPED (BLOWOUT)' : engineTag,
     statusColor: untrapped ? '#ef4444' : (spectra.engine === 'python-levisim' ? '#fbbf24' : '#10b981'),
-    footer:
+    footer: untrapped ? 'The scattering force pushes the particle out of the focus: no lines, no temperatures' :
       `Ω_x=${tel.fx_kHz.toFixed(1)} kHz  Ω_y=${tel.fy_kHz.toFixed(1)} kHz  Ω_z=${tel.fz_kHz.toFixed(1)} kHz  |  ` +
       `T_{eff,x}=${kelvin(tel.T_eff_x_K)}  T_{eff,y}=${kelvin(tel.T_eff_y_K)}  |  γ_xy=${tel.coherence_xy.toFixed(2)}  |  z_eq=${zEqStr}`,
   };
@@ -388,22 +389,43 @@ function trackFrequencyWindow(tel) {
   return true;
 }
 
+/** The axes on which the classical temperature is below the zero-point energy ħΩ/2 */
+function belowZeroPoint(tel) {
+  return ['x', 'y', 'z'].filter(axis => 2 * KB * tel[`T_eff_${axis}_K`] < HBAR * tel[`f${axis}_kHz`] * KHZ);
+}
+
+/** What the harmonic, classical model leaves out at these settings ('' if it does not matter) */
+function cautions(tel) {
+  if (tel.trapped === false) return 'The scattering force pushes the particle out of the focus. A smaller sphere or a tighter focus holds it; more power raises both forces alike.';
+  const notes = [];
+  if (tel.depth_kT < 10) notes.push(`The trap is only ${tel.depth_kT.toFixed(1)} k_B T deep: the particle can escape, which the harmonic lines do not show.`);
+  const cold = belowZeroPoint(tel);
+  if (cold.length) notes.push(`k_B T_eff of ${cold.join(', ')} is below the zero-point energy ħΩ/2. The model is classical and its feedback adds no noise: a real particle stays above ħΩ/2.`);
+  return notes.join(' ');
+}
+
 function updateTelemetryDOM(tel) {
-  document.getElementById('ro-fx').textContent = `${tel.fx_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-fy').textContent = `${tel.fy_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-fz').textContent = `${tel.fz_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-tx').textContent = kelvin(tel.T_eff_x_K);
-  document.getElementById('ro-ty').textContent = kelvin(tel.T_eff_y_K);
-  document.getElementById('ro-tz').textContent = kelvin(tel.T_eff_z_K);
-  document.getElementById('ro-gth').textContent = tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`;
-  document.getElementById('ro-coh').textContent = tel.coherence_xy.toFixed(3);
-  document.getElementById('ro-zeq').textContent = tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped';
-  const btnRecord = document.getElementById('btn-record-trace');
-  if (btnRecord) {
-    const untrapped = tel.trapped === false;
-    btnRecord.disabled = Boolean(recording.rec) || untrapped;
-    btnRecord.title = untrapped ? 'Cannot record: particle is untrapped (blowout)' : 'Record a stochastic time trace';
+  const untrapped = tel.trapped === false;
+  const show = (id, text) => { document.getElementById(id).textContent = text; };
+  const showTrapped = (id, text) => show(id, untrapped ? '—' : text());   // what only a trapped particle has
+  const tone = (id, good) => { document.getElementById(id).className = `readout-v ${good ? 'good' : 'warn'}`; };
+  const cold = belowZeroPoint(tel);
+  for (const axis of ['x', 'y', 'z']) {
+    showTrapped(`ro-f${axis}`, () => `${tel[`f${axis}_kHz`].toFixed(2)} kHz`);
+    showTrapped(`ro-t${axis}`, () => kelvin(tel[`T_eff_${axis}_K`]));
+    tone(`ro-t${axis}`, untrapped || !cold.includes(axis));
   }
+  show('ro-gth', tel.gamma_th_Hz < 0.1 ? `${(tel.gamma_th_Hz * 1e3).toFixed(2)} mHz` : `${tel.gamma_th_Hz.toFixed(2)} Hz`);
+  showTrapped('ro-coh', () => tel.coherence_xy.toFixed(3));
+  show('ro-zeq', tel.z_eq_nm != null ? `${tel.z_eq_nm.toFixed(1)} nm` : 'escaped');
+  showTrapped('ro-depth', () => (tel.depth_kT < 1e5 ? tel.depth_kT.toFixed(tel.depth_kT < 100 ? 1 : 0) : tel.depth_kT.toExponential(1)));
+  tone('ro-depth', !untrapped && tel.depth_kT >= 10);
+  const note = document.getElementById('tel-note');
+  note.textContent = cautions(tel);
+  note.hidden = !note.textContent;
+  const btnRecord = document.getElementById('btn-record-trace');
+  btnRecord.disabled = Boolean(recording.rec) || untrapped;
+  btnRecord.title = untrapped ? 'Cannot record: particle is untrapped (blowout)' : 'Record a stochastic time trace';
 }
 
 function syncSlidersFromState() {
