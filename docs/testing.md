@@ -11,7 +11,8 @@ python -m pytest -n auto          # full suite in parallel
 python -m pytest -m "not slow"    # skip tests taking > ~10 s
 ```
 
-The web labs' 3D scene tests also need the `three` npm package: `npm ci` installs the version pinned
+The tests of the web labs' 3D scenes, and those that use whole pages as a visitor does
+(`test_web_app.py`), also need the `three` npm package: `npm ci` installs the version pinned
 in `package-lock.json` into `./node_modules` (without it they skip, as do all the web parity tests
 without node).
 
@@ -28,7 +29,7 @@ expects the working directory on `sys.path` (fails if `PYTHONSAFEPATH` is set wi
 | **Single-particle & traps** | `test_trap_*.py`, `test_paul_trap.py`, `test_magnetic_*.py`, `test_dark_focus.py`, `test_shapes.py`, `test_rotation.py`, `test_mie.py` | Tweezer, dark-focus, Paul, magnetic, Meissner, non-spherical shapes, Mie scattering, 6-DOF rotation |
 | **Cavity QLT & quantum states** | `test_drift_and_coupling_matrices.py`, `test_method_equivalence.py`, `test_static_cavity_shifts.py`, `test_two_tone*.py`, `test_gaussian_states.py`, `test_output_modes.py` | All 7 QLT methods agree to `< 3e-13`, stability, static shifts, Floquet covariance, PPT entanglement |
 | **Time-domain & Numba** | `test_simulation*.py`, `test_cavity_simulation.py`, `test_compiled_kernels.py`, `test_optical_binding.py`, `test_spectral_density_*.py` | Linear/nonlinear cavity & free-space SDEs, Numba/NumPy equivalence, pair interactions, PSD estimators |
-| **Web labs & docs** | `test_web_*.py`, `test_quickstart.py`, `test_readme_showcase.py` | Python/JS parity across all 6 web labs, runnable quickstart & showcase snippets |
+| **Web labs & docs** | `test_web_*.py`, `test_quickstart.py`, `test_readme_showcase.py` | Python/JS parity across all 6 web labs, the numbers and curves that the cavity and tweezer pages show, runnable quickstart & showcase snippets |
 | **Fortran engine** | `test_fortran_reference.py`, `test_fortran_bindings.py` | Historical `FORTRAN_8x2` `.dat` parity ($7.4 \times 10^{-7}$ format limit) and compiled C-ABI bindings |
 
 Registered pytest markers (`pytest.ini`): `slow` (tests taking > ~10 s), `needs_power_series`,
