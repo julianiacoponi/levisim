@@ -62,7 +62,7 @@ def read_labs_pyproject():
         import tomllib  # Python 3.11+
     except ImportError:  # Python 3.10
         tomllib = pytest.importorskip('tomli')
-    with open(STATIC_DIR.parent / 'pyproject.toml', 'rb') as file:
+    with open(REPO_ROOT / 'levisim' / 'web' / 'pyproject.toml', 'rb') as file:
         return tomllib.load(file)
 
 
@@ -102,10 +102,10 @@ def test_lab_portal_shows_the_logo_in_both_themes():
 def test_every_web_lab_file_is_listed_in_package_data():
     """A file under levisim/web/static/ that no package-data glob matches would be missing from the wheel"""
     globs = read_labs_pyproject()['tool']['setuptools']['package-data']['levisim.web']
-    package = STATIC_DIR.parent
+    package = REPO_ROOT / 'levisim' / 'web'         # the checkout: an installed package lacks the files that no glob matches
     unlisted = [
         path.relative_to(package).as_posix()
-        for path in sorted(STATIC_DIR.rglob('*'))
+        for path in sorted((package / 'static').rglob('*'))
         if path.is_file() and path.name != '.DS_Store'
         and not any(PurePosixPath(path.relative_to(package).as_posix()).match(glob) for glob in globs)
     ]

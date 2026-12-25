@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 import pytest
+import web_scene_harness
 from conftest import NODE, node_json
 from scipy.integrate import solve_ivp
 from scipy.linalg import solve_discrete_lyapunov
@@ -279,22 +280,20 @@ def test_paul_sign_blames_what_drives_the_particle_out():
     assert wrong_sign['moreRf'] == wrong_sign['lessRf'] == pytest.approx(wrong_sign['now'], rel=1e-12, abs=0)
 
 
+@pytest.mark.skipif(not web_scene_harness.available(), reason='node and three are not installed')
 def test_paul_whiteboard_shades_the_first_region_of_x_and_y():
     """Both traps have a_x = a_y, so x and y are stable together for a_0(q) < a < b_1(q), not in the smaller
     lens between a and -a of a mass filter: U_dc = -30 V, V_rf = 60 V (a = 0.0125, q = 0.100) is inside"""
-    if NODE is None:
-        pytest.skip('node not installed')
-    script = f"""
-    import {{ drawWhiteboard }} from {json.dumps((STATIC_DIR / 'shared' / 'lab_room.js').as_uri())};
-    import {{ mathieuStabilityBoundaries }} from {json.dumps(str(PAUL_JS))};
+    out = web_scene_harness.run('paul_trap', """
+    const { drawWhiteboard } = await import(SHARED_DIR + 'lab_room.js');
+    const { mathieuStabilityBoundaries } = await import(SHARED_DIR + '../paul_trap/paul_physics.js');
     let path = [], region = null;
-    const ctx = new Proxy({{}}, {{ set: () => true, get: (_, k) => ({{
-      beginPath: () => {{ path = []; }}, moveTo: (x, y) => path.push([x, y]), lineTo: (x, y) => path.push([x, y]),
-      fill: () => {{ if (path.length > 50) region = path; }}, measureText: () => ({{ width: 10 }}) }}[k] || (() => ({{ addColorStop() {{}} }}))) }});
+    const ctx = new Proxy({}, { set: () => true, get: (_, k) => ({
+      beginPath: () => { path = []; }, moveTo: (x, y) => path.push([x, y]), lineTo: (x, y) => path.push([x, y]),
+      fill: () => { if (path.length > 50) region = path; }, measureText: () => ({ width: 10 }) }[k] || (() => ({ addColorStop() {} }))) });
     drawWhiteboard(ctx, 'paul_trap');
-    console.log(JSON.stringify({{ region, exact: mathieuStabilityBoundaries(90) }}));
-    """
-    out = node_json(script)
+    Object.assign(out, { region, exact: mathieuStabilityBoundaries(90) });
+    """, scene=False)
     x, y = np.array(out['region']).T
     # the region starts at a = b_1(0) = 1 and ends at a = a_0(0) = 0 on the a axis; its right edge is q = 1.05
     half = len(x) // 2
