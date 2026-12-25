@@ -407,12 +407,13 @@ def test_geometric_algebra_page_finds_the_traps_of_the_core():
     dft, bead = DarkFocusTweezer(), Bead(r=250 * nm, λ=780 * nm, εr=1.45**2)
     scale = dft.potential_scale(bead) / (1.380649e-23 * 300.0)
     settings = [(180, 0.5), (150, 0.5), (240, 0.5), (165, 0.35), (180, 0.7), (180, 0.3), (180, 0.2), (0, 0.3)]
-    for stride, tolerance in ((1, 0.04), (2, 0.07)):                   # the fine map of the read-outs, the coarse one of the charts
+    # the fine map of the read-outs and the coarse one of the charts; relative tolerance for a wall above and below 3 k_BT
+    for stride, tolerance, tolerance_low in ((1, 0.005, 0.02), (2, 0.025, 0.08)):
         pages = node_json(GA_SCENE_JS, str(GA_PAGES), json.dumps([(*pair, stride) for pair in settings]))
-        for (degrees, weight), page in zip(settings, pages):
+        for (degrees, weight), page in zip(settings, pages, strict=True):
             report = DarkFocusTweezer(θ=np.radians(degrees), gauss_weight=weight).analyze(bead)
             here, other = (page['ring'], page['axis']) if report['rho_eq_m'] > 0 else (page['axis'], page['ring'])
-            assert_allclose(here['depth'] * scale, report['trap_depth_kT'], rtol=tolerance)
+            assert_allclose(here['depth'] * scale, report['trap_depth_kT'], rtol=tolerance if report['trap_depth_kT'] > 3 else tolerance_low)
             assert other['depth'] < 0.05 * here['depth']
             assert abs(here['r'] - report['rho_eq_m'] * 1e6) < 0.03 * stride and abs(here['z'] - report['z_eq_m'] * 1e6) < 0.05 * stride
             if report['rho_eq_m'] == 0:

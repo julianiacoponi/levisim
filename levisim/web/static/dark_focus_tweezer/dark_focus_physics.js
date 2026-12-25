@@ -321,8 +321,12 @@ function deepestPocket(light) {
   const index = escape.findIndex((e, i) => e - map[i] > deepest * (1 - 1e-9));        // the first of equals
   const minimum = polishMinimum(light, rho[index], z[index % GRID_COLUMNS]);
   if (!minimum) return null;
-  const [rhoEq, zEq] = minimum;
-  return { rho: rhoEq, z: zEq, lowest: mean(rhoEq, zEq), escape: escape[index], gridRho: rho, gridZ: z, gridLight: map, index };
+  const [rhoEq, zEq] = minimum, gridEscape = escape[index], pass = map.indexOf(gridEscape);
+  const passLight = polishPass(light, rho[pass], z[pass % GRID_COLUMNS]);
+  return {
+    rho: rhoEq, z: zEq, lowest: mean(rhoEq, zEq), escape: passLight === null ? gridEscape : passLight, gridEscape,
+    gridRho: rho, gridZ: z, gridLight: map, index,
+  };
 }
 
 /**
@@ -353,6 +357,32 @@ function polishMinimum(light, rho, z) {
     z -= clip(stepZ, -zR / 20, zR / 20);
   }
   return Math.abs(stepRho) < 1e-6 * w0 && Math.abs(stepZ) < 1e-6 * zR ? [rho, z + 0] : null;
+}
+
+/**
+ * The averaged light at the saddle next to a grid point, by Newton's method. null if there is none within three
+ * steps of the search grid: the pass out of an open bottle can be a mere edge of that grid.
+ */
+function polishPass(light, rho, z) {
+  const { w0, zR } = light;
+  const place = () => {                                                                // in steps of the search grid
+    const psi = Math.atan(z / zR);
+    return [(12 * Math.SQRT2 * rho * Math.cos(psi)) / w0, (psi * 90) / Math.PI];
+  };
+  const start = place();
+  let stepRho = 0, stepZ = 0;
+  for (let step = 0; step < 24; step++) {
+    const [Ir, Iz, Irr, Irz, Izz] = light.derivatives(rho, z);
+    const det = rho === 0 ? Irr * Izz : Irr * Izz - Irz * Irz;
+    if (det >= 0) return null;
+    stepRho = rho === 0 ? 0 : (Izz * Ir - Irz * Iz) / det;
+    stepZ = rho === 0 ? Iz / Izz : (Irr * Iz - Irz * Ir) / det;
+    rho -= clip(stepRho, -w0 / 12, w0 / 12);
+    z -= clip(stepZ, -zR / 20, zR / 20);
+  }
+  const end = place(), moved = Math.max(Math.abs(end[0] - start[0]), Math.abs(end[1] - start[1]));
+  const converged = Math.abs(stepRho) < 1e-6 * w0 && Math.abs(stepZ) < 1e-6 * zR && moved < 3;
+  return converged ? light.mean(rho, z) : null;
 }
 
 /**
@@ -400,7 +430,7 @@ function packedPoints(centre, start, end, width, n) {
  * `_thermal_averages` in Python. `scale` is the potential scale over k_BT.
  */
 function thermalAverages(light, pocket, scale) {
-  const escape = scale * (pocket.escape - pocket.lowest), reach = Math.min(escape, 40);
+  const escape = scale * (pocket.gridEscape - pocket.lowest), reach = Math.min(escape, 40);
   // the box of the grid cells that thermal motion can reach, with their neighbours
   const cells = connected(pocket.gridLight.map(v => (scale * (v - pocket.lowest) < reach ? 1 : 0)), GRID_ROWS, GRID_COLUMNS, pocket.index);
   let row0 = GRID_ROWS, row1 = 0, column0 = GRID_COLUMNS, column1 = 0;

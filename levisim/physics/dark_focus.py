@@ -61,11 +61,15 @@ def _unit_ball_rule(n_height, n_radius, n_angle):
 
 
 class _Pocket(NamedTuple):
-    """A dark pocket of the averaged light: its minimum, its escape energy (in units of I0), and the search grid"""
+    """
+    A dark pocket of the averaged light: its minimum, the light on the lowest pass out of it (in units of
+    I0), the same as found on the search grid (which separates the pocket from the outside there), and that grid
+    """
     ρ: float
     z: float
     lowest: float
     escape: float
+    grid_escape: float
     grid_ρ: np.ndarray
     grid_z: np.ndarray
     grid_light: np.ndarray
@@ -583,7 +587,10 @@ class DarkFocusTweezer(ForceElement):
             return None
         ρ_eq, z_eq = minimum
         lowest = float(self._mean_intensity(ρ_eq, z_eq, R))
-        return _Pocket(ρ_eq, z_eq, lowest, float(escape[ir, iz]), ρ, z, light, (ir, iz))
+        grid_escape = float(escape[ir, iz])
+        i, j = np.argwhere(light == grid_escape)[0]
+        pass_light = self._polish_pass(ρ[i, j], z[j], R)
+        return _Pocket(ρ_eq, z_eq, lowest, grid_escape if pass_light is None else pass_light, grid_escape, ρ, z, light, (ir, iz))
 
     @staticmethod
     def _is_closed(pocket) -> bool:
@@ -614,6 +621,27 @@ class DarkFocusTweezer(ForceElement):
             z -= float(np.clip(Δz, -self.zR / 20, self.zR / 20))
         converged = abs(Δρ) < 1e-6 * self.w0 and abs(Δz) < 1e-6 * self.zR
         return (float(ρ), float(z) + 0.0) if converged else None             # + 0.0: no negative zero
+
+    def _polish_pass(self, ρ, z, R):
+        """
+        The averaged light at the saddle next to the grid point (ρ, z), by Newton's method. None if there is none
+        within three steps of the search grid: the pass out of an open bottle can be a mere edge of that grid
+        """
+        def place(ρ, z):                                                    # in steps of the search grid
+            ψ = np.arctan(z / self.zR)
+            return np.array([12 * np.sqrt(2) * ρ / self.w0 * np.cos(ψ), np.degrees(ψ) / 2])
+
+        start = place(ρ, z)
+        for _ in range(24):
+            (Iρ, Iz), (Iρρ, Iρz, Izz) = self._mean_derivatives(ρ, z, R)
+            det = Iρρ * Izz if ρ == 0 else Iρρ * Izz - Iρz**2
+            if det >= 0:
+                return None
+            Δρ, Δz = (0.0, Iz / Izz) if ρ == 0 else ((Izz * Iρ - Iρz * Iz) / det, (Iρρ * Iz - Iρz * Iρ) / det)
+            ρ -= float(np.clip(Δρ, -self.w0 / 12, self.w0 / 12))
+            z -= float(np.clip(Δz, -self.zR / 20, self.zR / 20))
+        converged = abs(Δρ) < 1e-6 * self.w0 and abs(Δz) < 1e-6 * self.zR and np.abs(place(ρ, z) - start).max() < 3
+        return float(self._mean_intensity(ρ, z, R)) if converged else None
 
     def _first_wall(self, ρ, z, R):
         """
@@ -651,7 +679,7 @@ class DarkFocusTweezer(ForceElement):
         P(z): n(ρ) = ∫e^{-V}dz at the points ρ_i, and p(z) = ∫e^{-V}ρdρ/∫∫ at the points z_j
         """
         scale = V_scale / kBT
-        escape = scale * (pocket.escape - pocket.lowest)
+        escape = scale * (pocket.grid_escape - pocket.lowest)
         # the cells of the search grid that thermal motion can reach, with their neighbours
         cells = _connected(scale * (pocket.grid_light - pocket.lowest) < min(escape, 40.0), pocket.index)
         rows, columns = np.flatnonzero(cells.any(axis=1)), np.flatnonzero(cells.any(axis=0))

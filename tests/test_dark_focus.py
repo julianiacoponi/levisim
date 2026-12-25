@@ -260,21 +260,23 @@ def test_dark_focus_analyze_off_center_and_reflection_symmetry():
 # --------------------------------------------------------------------------------------------------
 # analyze(): escape barrier, thermal distribution, coefficients at the trap
 # --------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize('settings, saddle, depth', [
-    ({}, (0.69, 0.49), 64.25),
-    ({'θ': 150 * degrees}, (0.7, -0.75), 46.03),
-    ({'gauss_weight': 0.40}, (0.75, 0.45), 49.16),
+@pytest.mark.filterwarnings('ignore:the force of DarkFocusTweezer leaves out radiation pressure')
+@pytest.mark.parametrize('trap, saddle, depth', [
+    (point_dipole(), (0.69, 0.49), 64.25),
+    (point_dipole(θ=150 * degrees), (0.7, -0.75), 46.03),
+    (point_dipole(gauss_weight=0.40), (0.75, 0.45), 49.16),
+    ((DarkFocusTweezer(θ=140 * degrees), silica(575)), (0.55, -1.0), 24.01),       # the points of the search grid are 2.4 % too low
 ])
-def test_trap_depth_is_the_lowest_pass_out_of_the_trap(settings, saddle, depth):
+def test_trap_depth_is_the_lowest_pass_out_of_the_trap(trap, saddle, depth):
     """The pass lies off the axes, where the gradient of the light vanishes, at about half the height of the walls on them"""
-    dft, bead = point_dipole(**settings)
+    dft, bead = trap
     report = dft.analyze(bead)
     pass_ = root(lambda p: dft.force([p[0] * dft.w0, 0.0, p[1] * dft.zR], 0.0, bead)[[0, 2]] / 1e-13, saddle)
     assert pass_.success and pass_.x[0] > 0.4 and abs(pass_.x[1]) > 0.2
     ρ, z = pass_.x * (dft.w0, dft.zR)
     height = (dft.potential([ρ, 0.0, z], bead) - dft.potential([report['rho_eq_m'], 0.0, report['z_eq_m']], bead)) / kT
     assert_allclose(height, depth, rtol=2e-3)
-    assert_allclose(report['trap_depth_kT'], height, rtol=5e-3)
+    assert_allclose(report['trap_depth_kT'], height, rtol=1e-9)
     assert report['trap_depth_kT'] < 0.6 * min(report['barrier_rho_kT'], report['barrier_z_kT'])
 
 

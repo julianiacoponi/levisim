@@ -50,6 +50,14 @@
     var low = Math.min(values[at - 1], values[at + 1], values[at + nz - 1], values[at + nz], values[at + nz + 1]);
     return at < nz ? low : Math.min(low, values[at - nz - 1], values[at - nz], values[at - nz + 1]);
   }
+  // the light at the minimum or on the pass next to a place of the map, and how many columns away it is: the level point of the
+  // parabola through the eight places around
+  function level(light, c, nz) {
+    var up = c + nz, down = c < nz ? up : c - nz, gi = (light[up] - light[down]) / 2, gj = (light[c + 1] - light[c - 1]) / 2;
+    var ii = light[up] + light[down] - 2 * light[c], jj = light[c + 1] + light[c - 1] - 2 * light[c], ij = c < nz ? 0 : (light[up + 1] - light[up - 1] - light[down + 1] + light[down - 1]) / 4;
+    var det = ii * jj - ij * ij, di = (ij * gj - jj * gi) / det, dj = (ij * gi - ii * gj) / det;
+    return Math.max(Math.abs(di), Math.abs(dj)) < 1 ? [light[c] + (gi * di + gj * dj) / 2, dj] : [light[c], 0];
+  }
   var known = {};
   function pockets(theta, weight, stride) {
     var id = theta.toFixed(4) + '/' + weight.toFixed(4) + '/' + stride; if (known[id]) return known[id];
@@ -70,10 +78,16 @@
       c = i * nz + j; var kind = i ? 'ring' : 'axis';
       if (out[c] - light[c] > found[kind].depth && light[c] <= lowestNeighbour(light, c, nz)) found[kind] = { depth: out[c] - light[c], r: rhoAt[stride * (i * NZ + j)], z: zAt[stride * j], i: i, j: j };
     }
+    [found.axis, found.ring].forEach(function (p) {
+      if (!p.depth) return;
+      var at = p.i * nz + p.j, pass = light.indexOf(out[at]), edge = pass >= (nr - 1) * nz || pass % nz === 0 || pass % nz === nz - 1;
+      var bottom = level(light, at, nz); p.low = bottom[0]; p.dj = bottom[1];
+      p.depth = Math.max(0, (edge ? light[pass] : level(light, pass, nz)[0]) - p.low);
+    });
     if (found.axis.depth) {      // the walls on the two lines through it: across the beam, and the lower of the two along it
-      var a = found.axis, up = 0, down = 0; a.side = 0;
-      for (i = 0; i < nr; i++) a.side = Math.max(a.side, light[i * nz + a.j] - light[a.j]);
-      for (j = 0; j < nz; j++) if (j > a.j) up = Math.max(up, light[j] - light[a.j]); else down = Math.max(down, light[j] - light[a.j]);
+      var a = found.axis, up = 0, down = 0, wall = [-1, 0, 1].map(function (dj) { var top = 0; for (i = 0; i < nr; i++) top = Math.max(top, light[i * nz + a.j + dj]); return top; });
+      a.side = wall[1] + a.dj * (wall[2] - wall[0]) / 2 + a.dj * a.dj * (wall[2] + wall[0] - 2 * wall[1]) / 2 - a.low;
+      for (j = 0; j < nz; j++) if (j > a.j) up = Math.max(up, light[j] - a.low); else down = Math.max(down, light[j] - a.low);
       a.along = Math.min(up, down);
     }
     return known[id] = found;
