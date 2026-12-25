@@ -480,6 +480,71 @@ def test_dropping_the_only_light_coupled_axis_warns():
     assert not warnings and dark.dropped_light_coupled_axes == ()
 
 
+def direct_couplings(three, label, modelled):
+    """The largest direct coupling of a dimension of the 3-axis model to those that end in or start with `modelled`"""
+    g, row = three.mechanical_coupling_matrix, three.labels.index(label)
+    others = [k for k, other in enumerate(three.labels) if other[0] in modelled]
+    return max(np.abs(g[row, others]).max(), np.abs(g[others, row]).max())
+
+
+def test_dropping_an_axis_with_a_direct_coupling_warns():
+    """At the node z does not see the light, but a field at an angle to the tweezer couples it to x"""
+    K = Bead(r=60.1*nm).m * (2*π*20e3)**2 * np.array([[4.0, 0, 1.0], [0, 0, 0], [1.0, 0, 4.0]])
+    kwargs = dict(trap_kwargs=[{'extra_fields': [HarmonicPotential(stiffness=K)]}])
+    two, warnings = capture_warnings(lambda: build([π/2], axes=2, **kwargs))
+    three, warnings3 = capture_warnings(lambda: build([π/2], axes=3, **kwargs))
+    assert two.dropped_light_coupled_axes == ('z1',) and len(warnings) == 1 and not warnings3
+    G, g = two.dropped_axis_couplings()['z1']
+    assert G < 1e-12 * abs(two.G_dict['x1'])
+    assert g == pytest.approx(abs(three.mechanical_coupling_matrix[0, 2]), rel=1e-12)
+    # K_xz·x_zpf·z_zpf/ħ with K_xz = m·(20 kHz)²
+    x1, z1 = three.dimensions['x1'], three.dimensions['z1']
+    assert g / kHz == pytest.approx(20**2 / 2 / np.sqrt(x1.Ω / kHz * z1.Ω / kHz), rel=1e-12)
+    # without that coupling in the model there is nothing to report
+    assert not capture_warnings(lambda: build([π/2], axes=2, intra_trap_couplings=False, **kwargs))[1]
+
+
+@pytest.mark.parametrize('make', [MultiTrap, MultiTrap.from_nonlinear_equilibrium], ids=['centre', 'equilibrium'])
+def test_dropping_an_axis_that_a_pair_force_couples_warns(make):
+    """Two charges side by side at 45° to x and z: stable with x and y alone, unstable with z"""
+    def charges(axes, positions, charge=300, **kwargs):
+        return capture_warnings(lambda: make(
+            num_traps=2, Cartesian_axes_per_trap=axes, beads=[Bead(r=70*nm, Φ=π/2, charge=charge) for _ in range(2)],
+            trap_positions=positions, interactions=[Coulomb()], gas_kwargs=DEFAULT_gas_kwargs, ω_range=ω_RANGE, **kwargs,
+        ))
+
+    tilted = [(0, 0, 0), (2*μm, 0, 2*μm)]
+    if make is MultiTrap:
+        two, warnings = charges(2, tilted)
+        three, warnings3 = charges(3, tilted)
+        assert two.is_stable and three.max_growth_rate > 1e5
+    else:
+        # the particles are pushed apart, so they start from weaker charges
+        two, warnings = charges(2, tilted, charge=100)
+        three, warnings3 = charges(3, tilted, charge=100)
+    assert two.dropped_light_coupled_axes == ('z1', 'z2') and len(warnings) == 1 and not warnings3
+    for label, (_, g) in two.dropped_axis_couplings().items():
+        assert g == pytest.approx(direct_couplings(three, label, 'xy'), rel=1e-6)
+    # side by side along x there is no such coupling
+    if make is MultiTrap:
+        assert not charges(2, [(0, 0, 0), (4*μm, 0, 0)], charge=100)[1]
+
+
+def test_rounding_errors_of_a_numerical_stiffness_are_no_coupling():
+    """A field without a closed-form stiffness, in the dark: the scale of the light is 0"""
+    class Numerical(HarmonicPotential):
+        def stiffness(self, r0=None, particle=None):
+            return super(HarmonicPotential, self).stiffness(r0, particle)
+
+    m = Bead(r=70*nm).m
+    axes = np.linalg.qr(np.array([[1.0, 0.3, 0.0], [-0.3, 1.0, 0.0], [0.0, 0.0, 1.0]]))[0]
+    trap = {'fields': [Numerical(stiffness=axes @ np.diag(m * (2*π*np.array([50e3, 60e3, 20e3]))**2) @ axes.T)],
+            'cavity_drive_tweezer': Tweezer(Power=0)}
+    mtrap, warnings = capture_warnings(lambda: MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(r=70*nm)], trap_kwargs=[trap], ω_range=ω_RANGE))
+    assert not warnings and mtrap.mechanical_coupling_matrix[0, 1] != 0 and mtrap.dropped_light_coupled_axes == ()
+
+
 def test_dropping_an_axis_along_which_nothing_holds_the_particle_warns():
     """Blue detuning: the static field pushes the bead out along z, whose couplings are nan (nan > x is False)"""
     kwargs = dict(cavity_kwargs={**DEFAULT_cavity_kwargs, 'Δ': 195*kHz})

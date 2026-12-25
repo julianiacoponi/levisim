@@ -155,6 +155,8 @@ the forces hold the particles nowhere.
 Modeling fewer than three axes per particle off the node drops $z$, which couples both to the cavity
 phase quadrature ($g_z \propto \cos\Phi$) and to $x, y$ ($g_{xz}, g_{yz} \propto P_0\sin\Phi$) —
 and can alter linear stability (e.g. a 2-axis off-node model can appear stable while the full 3-axis
-model is unstable). `MultiTrap` inspects `dropped_axis_couplings` and issues a `LevisimWarning` whenever an
-omitted axis couples above $10^{-3}\max|G|$ of the modelled ones, or does not hold the particle; pass
-`dropped_axis_warning=False` to silence it.
+model is unstable). A field whose own axes are at an angle to the tweezer couples a dropped axis in the same
+way, and so does a pair force between particles that do not sit along one of the axes. `MultiTrap` inspects
+`dropped_axis_couplings` and issues a `LevisimWarning` whenever an omitted axis couples to the light above
+$10^{-3}\max|G|$ of the modelled ones, or directly to one of them above $10^{-3}$ of their largest coupling, or
+does not hold the particle; pass `dropped_axis_warning=False` to silence it.

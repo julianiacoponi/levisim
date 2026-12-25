@@ -75,14 +75,14 @@ class LinearAmplifierMixin:
         the matrices and drops every cached result computed from the old ones.
         """
         self._clear_cached_properties()
-        for name in ('_analytic_kernel_cache', '_quantum_factors_arr', '_warned_of_missing_noise'):
+        for name in ('_analytic_kernel_cache', '_warned_of_missing_noise'):
             self.__dict__.pop(name, None)
         self.identity_matrix = np.eye(self.num_operators)
         self.drift_matrix = np.zeros((self.num_operators, self.num_operators), dtype=np.complex128)
 
         Δ, κ = self.cavity.Δ_eff, self.cavity.κ
 
-        # the overall dampings for the nosies in the PSDs
+        # the overall dampings for the noises in the PSDs
         self.γ = np.zeros(self.num_operators)
         self.γ[0] = κ
         self.γ[1] = κ

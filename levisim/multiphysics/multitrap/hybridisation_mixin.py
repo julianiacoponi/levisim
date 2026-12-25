@@ -109,7 +109,7 @@ class HybridisationMixin:
     # FUNCTIONS OF ONLY FREQUENCY
     # ----------------------------------------------------------------------------------------------
     def _hybridisation_system_arrays(self):
-        """Cached 1D/2D NumPy parameter arrays for vectorized hybridisation evaluation."""
+        """The parameters as NumPy arrays, for the vectorised evaluation of the hybridisation functions."""
         dims = list(self.dimensions.values())
         Ω = np.array([d.Ω for d in dims], dtype=float)
         Γ = np.array([d.Γ for d in dims], dtype=float)
@@ -463,6 +463,8 @@ class HybridisationMixin:
                         label_jn + label_km, ω, R_values=R_values
                     )
             return deranged_adjugate_matrix / self.deranged_determinant(ω, R_values=R_values)
+
+        raise ValueError(f'Unsupported hybridisation method: {method!r}')
 
     def _deranged_determinant_batch(self, R_batch, ω):
         """`deranged_determinant` over all ω points simultaneously, shape (len(ω),)."""
