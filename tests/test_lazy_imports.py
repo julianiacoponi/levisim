@@ -282,12 +282,12 @@ def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute
 
     # PaulTrap.r0 was not in the key: Ω ∝ 1/r0²
     p = Sphere(charge=1000)
-    pt = PaulTrap(V_rf=500, Ω_rf=2*π*20e3, r0=1e-3)
+    pt = PaulTrap(V_rf=7.5, Ω_rf=2*π*20e3, r0=1e-3)
     t = Trap(bead=p, fields=[pt])
     Ω_before = t.Ωx
     pt.r0 = 0.5e-3
     assert t.Ωx == fresh(t) == pytest.approx(4 * Ω_before, rel=1e-9)
-    assert t.Ωx == pytest.approx(1071844, rel=1e-6)
+    assert t.Ωx == pytest.approx(p.q * 7.5 / (np.sqrt(2) * p.m * 2*π*20e3 * 0.5e-3**2), rel=1e-12)
 
     # a HarmonicPotential's stiffness
     hp = HarmonicPotential(stiffness=1e-6)

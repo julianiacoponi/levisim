@@ -419,8 +419,8 @@ def test_near_spherical_spheroid_damps_like_the_sphere_with_and_without_a_vth_ov
     assert np.allclose(spheroid.rotational_damping_tensor(gas), sphere.rotational_damping_tensor(gas), rtol=1e-6)
     # the sphere's γs ≠ 1 diffusion (through gas_prefactor) scales with the same 〈v〉
     plain = Gas(P=gas.P, T=gas.T)
-    ratio = sphere.translational_diffusion_tensor(gas, 1.0, 1.3) / sphere.translational_diffusion_tensor(plain, 1.0, 1.3)
-    assert np.allclose(np.diag(ratio), gas.vth / plain.vth, rtol=1e-13, atol=0)
+    diffusion, plain_diffusion = (np.diag(sphere.translational_diffusion_tensor(each, 1.0, 1.3)) for each in (gas, plain))
+    assert np.allclose(diffusion / plain_diffusion, gas.vth / plain.vth, rtol=1e-13, atol=0)
 
 
 def test_dumbbell_drag():

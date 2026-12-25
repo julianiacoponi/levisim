@@ -219,7 +219,7 @@ def test_spectral_map_and_covariance_with_a_noise_of_its_own_on_each_axis(system
         trap = Trap(bead=Spheroid(120 * nm, 50 * nm, orientation=(np.cos(0.5), 0, np.sin(0.5), 0)), gas=Gas(P=2e-2), ψ=0.6, β=1.1)
         S_axes = [trap.Sth_j['x'], trap.Sth_j['y']]
     else:
-        paul = PaulTrap(V_rf=300, Ω_rf=20 * kHz, r0=1 * mm, voltage_noise_psd=1e-13, noise_distances=(1 * mm, 2 * mm, 1 * mm))
+        paul = PaulTrap(V_rf=100, Ω_rf=20 * kHz, r0=1 * mm, voltage_noise_psd=1e-13, noise_distances=(1 * mm, 2 * mm, 1 * mm))
         trap = Trap(fields=[paul], particle=Bead(r=70 * nm, charge=200), gas=Gas(P=1e-5), ψ=0.6, β=1.1)
         S_axes = trap.Sth + np.diag(paul.noise(trap.particle))[:2]
     assert abs(S_axes[0] / S_axes[1] - 1) > 0.2 and abs(S_axes[0] / trap.Sth - 1) > 0.05

@@ -52,7 +52,7 @@ TRAPS = {
     'override_Ω_dict of x': (lambda: Trap(override_Ω_dict={'x': 150*kHz}), {}),
     'override_Ω_dict of a libration': (lambda: Trap(particle=Spheroid(150*nm, 50*nm), override_Ω_dict={'γ': 600*kHz}), {}),
     'tweezer, harmonic, feedback': (lambda: Trap(fields=[Tweezer(), HarmonicPotential(1e-7), Feedback(2*kHz, 2*kHz)]), {}),
-    'hybrid Paul-optical': (lambda: Trap(fields=[Tweezer(), ring(0.1, 300e3)], particle=CHARGED), {'Δt': 1/(40*300e3)}),
+    'hybrid Paul-optical': (lambda: Trap(fields=[Tweezer(), ring(0.1, 500e3)], particle=CHARGED), {'Δt': 1/(40*500e3)}),
 }
 
 

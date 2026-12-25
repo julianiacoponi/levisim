@@ -326,13 +326,15 @@ def paul_and_tweezer():
                      beads=[Bead(Φ=node - 20*degrees, charge=300)], trap_kwargs=[{'extra_fields': [paul]}], dropped_axis_warning=False)
 
 
+@pytest.mark.parametrize('substeps', [1, 4])
 @pytest.mark.parametrize('system, backend', [
     ('off_node', 'numpy'), pytest.param('off_node', 'numba', marks=needs_numba), ('paul_and_tweezer', 'numpy'),
 ])
-def test_the_simulation_converges_to_the_equations_of_motion(system, backend, off_node):
+def test_the_simulation_converges_to_the_equations_of_motion(system, backend, substeps, off_node):
     """
-    Without noise, with the steps of CavitySimulation itself: the error against an integration of du/dt = J·u + R(u, t) with
-    an adaptive scheme falls as Δt², at every phase of an rf field (the tests above use a copy of the splitting)
+    Without noise, with the steps and substeps of CavitySimulation itself: the error against an integration of
+    du/dt = J·u + R(u, t) with an adaptive scheme falls as Δt², at every phase of an rf field (the tests above use a copy of
+    the splitting)
     """
     mtrap = off_node if system == 'off_node' else paul_and_tweezer()
     model = NonlinearCavityModel(mtrap)
@@ -347,7 +349,8 @@ def test_the_simulation_converges_to_the_equations_of_motion(system, backend, of
     errors = []
     steps = np.array([64, 128, 256])
     for N in steps:
-        sim = Noiseless(mtrap, model='nonlinear', num_samples=N, Δt=T/N, initial_state=u0, backend=backend, detection=[Homodyne()])
+        sim = Noiseless(mtrap, model='nonlinear', num_samples=N // substeps, Δt=T * substeps / N, substeps=substeps,
+                        initial_state=u0, backend=backend, detection=[Homodyne()])
         assert sim.backend_used == backend
         errors.append(np.max(np.abs(sim.u_final[0] - exact) / np.abs(u0)))
     order = -np.polyfit(np.log(steps), np.log(errors), 1)[0]
