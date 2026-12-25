@@ -224,9 +224,9 @@ class CavitySimulation(StochasticSimulation):
         seed [None], backend ['auto'], zero_mean [True], save...: see
             StochasticSimulation. With backend 'numba' (or 'auto' and numba installed) the time loop
             is compiled; it consumes the same random numbers as the NumPy loop. A nonlinear model
-            without a compiled kernel (integrator='heun', pair interactions, force elements outside
-            the compiled set) falls back to NumPy with 'auto' and raises UnsupportedBackendError
-            with 'numba'
+            without a compiled kernel (integrator='heun', or a PaulTrap or another force element or
+            interaction that `levisim.simulation.backends.numba_nonlinear` does not know) falls back to
+            NumPy with 'auto' and raises UnsupportedBackendError with 'numba'
         chunk_size [2¹⁴]: time steps per block of pre-generated random numbers
 
     Keyword arguments of model='nonlinear' only (see `NonlinearCavityModel` for the first six)::
@@ -234,8 +234,8 @@ class CavitySimulation(StochasticSimulation):
         damping ['velocity']: 'velocity' (-Γ·p) or 'symmetric' (MultiTrap's rotating-wave form)
         terms, linearised_terms: which drift terms to include, and which to linearise about the
             equilibrium ('elements', 'coherent_scattering', 'cavity', 'interactions')
-        interactions [()], trap_positions [None]: pair forces (objects with
-            forces(positions, particles, t)) and the lab-frame trap centres [m]
+        interactions [None], trap_positions [None]: pair forces (objects with forces(positions, particles, t)) and the
+            lab-frame trap centres [m]; by default those of the MultiTrap, interactions=() for no pair forces
         feedback [False]: include the damping of the traps' Feedback elements
         integrator ['split']: 'split' (exact linear flow + Runge-Kutta remainder) or 'heun'
         substeps [1]: integration steps per sample interval

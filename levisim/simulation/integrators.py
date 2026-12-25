@@ -9,9 +9,6 @@ spectral densities, so that dW_k has variance S_k dt. The random numbers come fr
 declares how many normals it consumes per noise and per step (`num_stages`), so any simulation that
 provides F, G and S can use any integrator without knowing its internals.
 
-These are the schemes of levisim's free-space `Simulation`, moved here unchanged: the arithmetic is
-written exactly as before, so seeded trajectories are bit-identical to earlier versions.
-
 - `KasdinRK4` ('vector_4'): Kasdin's four-stage stochastic Runge-Kutta method (3rd-order deterministic;
   N. J. Kasdin, J. Guid. Control Dyn. 18(1), 114-120 (1995))
 - `Heun` ('vector_2'): improved Euler (Heun) scheme for additive noise, strong order 1 (Kloeden and

@@ -182,9 +182,9 @@ $k_B T \gg \hbar\Omega$: the position variances of two equal oscillators with $g
 methods (1)–(3), `QuadratureSystem.from_multitrap`, and the covariance tools; hybridisation and
 analytic methods (4)–(7) raise `NotImplementedError`.
 
-This white momentum noise has no commutator, so half a quantum is missing from each bath. Below an
-occupation of about 10 `MultiTrap` therefore warns: sideband heights are wrong, and the light can fall
-below the shot noise.
+This white momentum noise has no commutator: a bath of occupation $n$ gives $n + \tfrac12$ to both
+sidebands instead of $n + 1$ and $n$. Below an occupation of about 10 `MultiTrap` therefore warns:
+sideband heights are wrong, and the light can fall below the shot noise.
 
 ## Time-domain simulation
 

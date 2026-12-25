@@ -3,10 +3,10 @@ Compiled (numba) time loops of RigidBodySimulation
 
 The kernels advance the 13-entry state [r, p, q, L_body] with the arithmetic of
 `RigidBodySimulation.drift` for a trap of at most one `Tweezer` (any polarisation) plus `Feedback`,
-with gas damping, recoil noise and the built-in controls (parametric_feedback, torque_drive,
-angular_damping), for both integrators. They take the random numbers from the simulation's own
-`_noise_chunks`, scaled as the NumPy loops scale them, and renormalise the quaternion after every
-step, so trajectories agree with the NumPy reference to round-off.
+with gas damping, the noises of the gas, the directed force and the photon recoil, and the built-in
+controls (parametric_feedback, torque_drive, angular_damping), for both integrators. They take the
+random numbers from the simulation's own `_noise_chunks`, scaled as the NumPy loops scale them, and
+renormalise the quaternion after every step, so trajectories agree with the NumPy reference to round-off.
 """
 
 import numpy as np
@@ -230,7 +230,7 @@ def _normalise(X, n):
 
 @njit(cache=True, error_model='numpy')
 def _apply_noise_rotated(Xn, G, dW_vec, out):
-    """Applies body-frame gas p-noise rotated by R(q), body-frame L-noise, and optional lab recoil"""
+    """Body-frame gas noise of p, rotated by R(q), body-frame noise of L, and lab-frame force noise if any (recoil, directed)"""
     qw, qx, qy, qz = Xn[6], Xn[7], Xn[8], Xn[9]
     norm = np.sqrt(qw*qw + qx*qx + qy*qy + qz*qz)
     w, a, b, c = qw / norm, qx / norm, qy / norm, qz / norm

@@ -3,12 +3,12 @@ Compiled (numba) time loops of FreeSpaceSimulation
 
 The kernels advance the state [x, y, z, px, py, pz] with the arithmetic of
 `FreeSpaceSimulation.dynamics_vector` and of the NumPy integrators (Kasdin RK4 'vector_4', Heun
-'vector_2'), and take the random numbers from the simulation's own `_noise_chunks`, scaled in NumPy
+'vector_2', BAOAB 'baoab'), and take the random numbers from the simulation's own `_noise_chunks`, scaled in NumPy
 exactly as the NumPy loops scale them. Trajectories therefore agree with the NumPy reference to
 round-off (the compiled exp, and the order of the products in G·dW, can differ in the last bit).
 
 Supported: the Gaussian-beam tweezer force (or override_Ω_dict), gas + feedback (and eddy-current)
-damping, kicks, photon recoil, gravity, both integrators, and any sum of the 'field' elements with a
+damping, kicks, photon recoil, gravity, the three integrators, and any sum of the 'field' elements with a
 compiled force (`numba_elements`: the trap's tweezer, PaulTrap, MagneticTrap with polynomial,
 current-loop, cuboid or summed sources, HarmonicPotential, UniformElectricField), with the extra
 white noise of the elements that add it (a PaulTrap's electrode noise). Other force elements run the

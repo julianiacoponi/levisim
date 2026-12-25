@@ -87,7 +87,7 @@ class Record:
     """
     Base class of the records of a `CavitySimulation`
 
-    A record supplies `rows(sim)` (a `RecordRows`) and `finish(values, sim, rng)`, which turns the
+    A record supplies `rows(sim)` (a `RecordRows`) and `finish(values, sim)`, which turns the
     sample averages of its auxiliary integrals, shape (K, num_samples, q), into the recorded values,
     shape (K, num_samples). `label` names the record in `sim.traces`; `units` is set by `rows`.
     """
@@ -384,7 +384,7 @@ class Heterodyne(OpticalRecord):
 
         S_h(ω) = S_aout,aout(ω + Ωhet) + S_aout†,aout†(ω − Ωhet),
 
-    symmetrised as ½[S_h(ω) + S_h(-ω)] (`heterodyne_record_spectrum`). The vacuum gives 1. The
+    which is symmetric in ω (`CavitySimulation.record_spectrum`). The vacuum gives 1. The
     asymmetry between the Stokes and anti-Stokes sidebands of S_aout,aout appears at
     ω = ±(Ωhet + Ω) and ±(Ωhet − Ω), well apart if Ωhet exceeds the mechanical frequencies.
 

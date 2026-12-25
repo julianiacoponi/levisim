@@ -16,7 +16,7 @@ the particle back along one axis and away along the other, and the two swap ever
 static field of this kind can trap (Earnshaw), but the alternation can.
 
 Whether it does is decided by one linear map. Over one rf period the equation of motion
-x'' + (a - 2q cos 2τ) x = 0 carries the state (x, x') to M (x, x'), and M (the monodromy) has unit
+x'' + (a + 2q cos 2τ) x = 0 carries the state (x, x') to M (x, x'), and M (the monodromy) has unit
 determinant. The motion is bounded when abs(tr M) ≤ 2, in which case tr M = 2 cos(π β) gives the
 secular frequency β Ω_rf / 2, with β unfolded into the stability region n < β < n + 1 that (a, q)
 lies in (`levisim.physics.fields.electric.mathieu_characteristic_exponent`).
@@ -131,7 +131,7 @@ def is_stable(a, q, first_region=True):
     a, q = float(a), float(q)
     if q == 0.0:
         return bool(a > 0.0)
-    band = mathieu_stability_band(a, q)        # the shift τ -> τ + π/2 takes -2q cos 2τ to +2q cos 2τ
+    band = mathieu_stability_band(a, q)
     return band is not None and (band == 0 or not first_region)
 
 

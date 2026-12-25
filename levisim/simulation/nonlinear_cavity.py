@@ -139,7 +139,7 @@ class NonlinearCavityModel:
         linearised_terms [()]: terms replaced by their linearisation about the equilibrium (a
             diagnostic: e.g. ('elements',) keeps the tweezer harmonic)
         interactions [None]: objects with forces(positions (N, 3), particles, t) -> (N, 3) [N] for
-            lab-frame positions (the round-5 Interaction interface); default inherits
+            lab-frame positions (`levisim.physics.interactions`); by default those of the MultiTrap,
             `mtrap.interactions` (pass `()` to disable)
         trap_positions [None]: lab-frame trap centres (N, 3) [m] for the interactions; default each
             trap's `position` attribute if it has one, else the origin

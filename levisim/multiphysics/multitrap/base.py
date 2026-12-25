@@ -562,10 +562,10 @@ class MultiTrapBase:
             coldest, n = min(zip(self.labels, self.quantum_factor_per_noise_operator[3::2]), key=lambda pair: pair[1])
             if n < 10:
                 warnings.warn(
-                    f'{self}: brownian_bath=True drives each motion with white momentum noise, which has no commutator,'
-                    f' so half a quantum is missing from a bath of occupation n = {n:.3g} ({coldest}): sideband heights'
-                    ' are wrong, and the light can fall below the shot noise. Use brownian_bath=False (the'
-                    ' rotating-wave bath) for baths below about 10 quanta',
+                    f'{self}: brownian_bath=True drives each motion with white momentum noise, which has no commutator:'
+                    f' a bath of occupation n = {n:.3g} ({coldest}) gives n + 1/2 to both sidebands instead of n + 1 and'
+                    ' n. Their heights are wrong, and the light can fall below the shot noise. Use brownian_bath=False'
+                    ' (the rotating-wave bath) for baths below about 10 quanta',
                     LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
