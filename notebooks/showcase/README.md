@@ -14,7 +14,7 @@ and displayed with `IPython.display.Image`.
   animated GIFs** of impulse and directional force sensing in `FreeSpaceSimulation` — a calibrated
   $45^\circ$ `Kick` jolting a cold-damped nanosphere in 2D phase space and ringing down, followed by
   a $360^\circ$ rotating directional force compass showing the quadrant sign flip of the cross-spectrum
-  $C_{xy}(\omega)$ verified against `SpectralDensityEstimate` (~14 s).
+  $C_{xy}(\omega)$ verified against `SpectralDensityEstimate` (~30 s).
 - [`many_particles_one_cavity`](many_particles_one_cavity.ipynb): a comb of 100 levitated particles
   coupled to one cavity mode, solved exactly in the linearised quantum theory and cross-checked by
   independent routes (LAM, TNT and the closed form for the spectra; the Lyapunov equation against
