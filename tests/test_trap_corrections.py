@@ -136,6 +136,7 @@ def test_trap_warns_of_a_particle_beyond_the_point_dipole_limit(levisim_warnings
     # no tweezer, no point dipole
     Trap(bead=Sphere(r=5 * μm), fields=[HarmonicPotential(stiffness=1e-6)])
     Trap(bead=Sphere(r=5 * μm, charge=1000), fields=[PaulTrap(V_rf=500, Ω_rf=2 * np.pi * 2e3, r0=1e-3)])
+    Trap(bead=Sphere(r=5 * μm), tweezer=Tweezer(Power=0), extra_fields=[HarmonicPotential(stiffness=1e-6)])  # switched off
     # a particle that does not say how large it is
     Trap(bead=TabulatedParticle(mass=1e-17, inertia=[1e-31] * 3, polarisability=1e-32, translational_damping=np.eye(3),
                                 damping_gas=Gas()))

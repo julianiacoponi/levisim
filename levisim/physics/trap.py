@@ -401,7 +401,7 @@ class Trap:
 
     def _warn_beyond_point_dipole(self):
         """Warns if the particle is too large for the point-dipole model of the tweezer's forces, k·r > 1"""
-        if not self.has_optical_field:
+        if not self.has_optical_field or self.tweezer.Power == 0:
             return
         try:
             r = (3 * self.bead.V / (4*π))**(1/3)
