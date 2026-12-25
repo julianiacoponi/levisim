@@ -29,9 +29,8 @@ class Kick(ForceElement):
     """
     Step-like impulses on the levitated bead
 
-    This class is used both to
-    - simulate kicks via Simulation
-    - keep track of kicks imported via Experiment
+    Kicks are given to a `Trap` (kicks=[...]) and act in the simulators; the kicks in a measured
+    kick-monitor trace are found by `find_kicks`.
 
     As a `ForceElement`, a kick is a constant force F0 (cos θ, sin θ, 0) in the x-y plane during
     start ≤ t < end, with F0 = K·pth/duration and pth the gas's thermal momentum. Kicks that overlap
@@ -91,12 +90,8 @@ class Kick(ForceElement):
     @property
     def info_str(self):
         """
-        String describing the Kick instance
-
-        NOTE: this was named `info`, which shadowed the `info` method above - so `Kick.info`
-        returned the string instead of printing it, and `self.info_str` (which the method
-        references) did not exist at all. Renamed to match the info()/info_str convention
-        used by Gas, Bead, Trap, Tweezer, Cavity, FocussingOptics, Dimension and MultiTrap.
+        String describing the Kick instance. F0, Fx, Fy and p are n/a until the kick has acted in a
+        `Trap`, whose gas gives the thermal momentum pth
         """
         F0 = f'{self.F0 / fN:.1f} fN' if self.F0 is not None else 'n/a'
         Fx = f'{self.Fx / fN:.1f} fN' if self.Fx is not None else 'n/a'
@@ -166,7 +161,13 @@ def generate_kick_list(
     strengths=None,  # multiple of the thermal gas momentum
     angles=None,  # radians in x-y plane
 ):
-    """Provides a list of Kicks that can be assigned to the kicks attribute of a Trap instance"""
+    """
+    Provides a list of Kicks that can be assigned to the kicks attribute of a Trap instance
+
+    starts [s], durations [s], strengths (`Kick.K`) [·] and angles (`Kick.θ`) [rad] are each one number
+    for all kicks or a sequence of num_kicks numbers; all four are needed. Without num_kicks the list
+    is empty.
+    """
     if num_kicks is None:
         return []
 

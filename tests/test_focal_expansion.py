@@ -5,6 +5,8 @@ It is checked against finite differences of FocussingOptics' full focal field, a
 symmetry statements the two-tone trap model is built on: light is softer along its polarisation,
 and two orthogonal polarisations interfere only in an x-y term equal to the anisotropy.
 """
+import re
+
 import numpy as np
 import pytest
 from scipy.integrate import quad
@@ -242,3 +244,25 @@ def test_scattering_force_is_the_part_of_the_dipole_force_that_has_no_potential(
     # and on arrays of points
     points = np.array([r, (0.1 * μm, 0.2 * μm, 0.3 * μm)])
     np.testing.assert_allclose(fo.F_scattering(*points.T, α=α)[0], fo.F_scattering(*r, α=α), rtol=1e-12)
+
+
+def test_gradient_force_of_an_intensity_on_a_grid_has_one_array_per_axis():
+    """On a 3D grid F_gradient gives ∂_i of ¼ Re α ‖E‖², here ½ Re α Re(E*·∂_i E) from the field and its gradient"""
+    from levisim.physics.bead import Bead
+
+    fo = FocussingOptics()
+    bead = Bead(r=50 * nm)
+    axes = [centre + np.linspace(-2, 2, 5) * nm for centre in (200 * nm, -100 * nm, 300 * nm)]
+    forces = fo.F_gradient(fo.I_focus(*np.meshgrid(*axes, indexing='ij')), *axes, particle=bead)
+    assert [force.shape for force in forces] == [(5, 5, 5)] * 3
+
+    centre = [axis[2] for axis in axes]
+    Re_α = fo.effective_polarisability_tensor(bead)[0, 0].real
+    expected = 0.5 * Re_α * np.real(fo._E0_gradient(*centre) @ np.conj(fo._E0_components(*centre)))
+    np.testing.assert_allclose([force[2, 2, 2] for force in forces], expected, rtol=1e-4, atol=0)
+
+
+def test_info_prints_the_field_prefactor_in_the_unit_it_names():
+    fo = FocussingOptics()
+    printed = re.search(r'Σ = (\S+) V/μm', fo.info_str)
+    assert complex(printed.group(1)) / μm == pytest.approx(fo.Σ, rel=1e-3)

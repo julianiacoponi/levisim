@@ -38,8 +38,10 @@ coefficient αc, surface temperature Ts = γs² T; levisim's defaults αc = γs 
 `Trap.Γth`). Spheres and cylinders use the closed forms of their Table I, ellipsoids and dumbbells
 the surface integrals of their Eqs. (40)-(41) evaluated numerically once (levisim.physics.gas_damping).
 
-SPHERE LIMIT. An Ellipsoid with a = b = c and a Spheroid with a = b reproduce `Sphere` (and so
-`Bead`) bit for bit: in that limit they use the sphere's own formulas.
+SPHERE LIMIT. An Ellipsoid with a = b = c and a Spheroid with a = b have the volume, area, mass,
+inertia, polarisability and gas damping of `Sphere` (and so of `Bead`) bit for bit: in that limit they
+use the sphere's own formulas. The diffusion tensors and the polarisability in a medium equal the
+sphere's to round-off.
 """
 from functools import cached_property
 
@@ -354,12 +356,12 @@ class Ellipsoid(_Shape):
     ::
 
         Ellipsoid(a, b, c, material=LEVISIM_DEFAULT_SILICA, charge=0, λ=1064 nm, Φ=π/2,
-                  orientation=(1, 0, 0, 0))
+                  orientation=(1, 0, 0, 0), dipole_moment=None)
 
     V = (4/3)π abc, m_n = ρV, I = (m_n/5)·diag(b² + c², a² + c², a² + b²), A from Legendre's
     elliptic-integral form, α from the depolarisation factors (module docstring), gas damping from
-    the numerically integrated Eq. (40) of Martinetz et al. (2018). With a = b = c every number is
-    that of `Sphere(r=a)` exactly.
+    the numerically integrated Eq. (40) of Martinetz et al. (2018). With a = b = c the numbers are
+    those of `Sphere(r=a)` (sphere limit in the module docstring).
     """
     def __init__(self, a, b, c, material=None, **kwargs):
         """
@@ -504,11 +506,11 @@ class Spheroid(Ellipsoid):
     ::
 
         Spheroid(a, b, material=LEVISIM_DEFAULT_SILICA, charge=0, λ=1064 nm, Φ=π/2,
-                 orientation=(1, 0, 0, 0))
+                 orientation=(1, 0, 0, 0), dipole_moment=None)
 
     Prolate (needle-like) for a > b, oblate (disk-like) for a < b. An `Ellipsoid(b, b, a)` with
     closed-form depolarisation factors (`spheroid_depolarisation_factors`) and surface area. With
-    a = b every number is that of `Sphere(r=a)` exactly.
+    a = b the numbers are those of `Sphere(r=a)` (sphere limit in the module docstring).
 
     The two lengths are the attributes `a_axial` and `b_equatorial`; change these in place. `a`, `b`
     and `c` are, as for any `Ellipsoid`, the semi-axes along the body x, y and z axes, i.e.
@@ -573,7 +575,7 @@ class Cylinder(_Shape):
     ::
 
         Cylinder(length, radius, material=LEVISIM_DEFAULT_SILICA, charge=0, λ=1064 nm, Φ=π/2,
-                 orientation=(1, 0, 0, 0))
+                 orientation=(1, 0, 0, 0), dipole_moment=None)
 
     V = πR²ℓ, A = 2πRℓ + 2πR², and (Martinetz et al. (2018), Eq. (48b))
 

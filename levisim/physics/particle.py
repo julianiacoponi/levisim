@@ -6,7 +6,7 @@ particle: mass m, volume V, body-frame inertia tensor I, charge q, polarisabilit
 an optional radiation-reaction correction) and the gas-damping tensors. `Sphere` is the only shape
 implemented here; `Bead` (levisim.physics.bead) is a `Sphere` that keeps the original keyword
 arguments and numbers. The non-spherical shapes (Spheroid, Ellipsoid, Cylinder, Rod, Disk, Dumbbell)
-are in levisim.physics.shapes and `TabulatedParticle` in levisim.physics.tabulated. A particle has a
+are in levisim.physics.shapes and `TabulatedParticle` in levisim.physics.tabulated. A particle has an
 orientation (a unit quaternion) that turns body-frame tensors into lab-frame ones; the rotational
 dynamics are in levisim.physics.rotation and levisim.simulation.rigid_body.
 
@@ -32,8 +32,8 @@ from levisim.physics.material import Material, _as_tensor, _is_isotropic
 # trapping position phase along the cavity axis: antinode, halfnode, node = 0, π/4, π/2
 _NODE = π/2
 
-# levisim's tweezer polarisation direction (lab frame): every Tweezer propagates along z and is
-# polarised along y (see levisim.physics.coherent_scattering)
+# levisim's default tweezer polarisation direction (lab frame): every Tweezer propagates along z and is
+# polarised along y unless `Tweezer(polarisation=...)` says otherwise (see levisim.physics.coherent_scattering)
 TWEEZER_POLARISATION = np.array([0.0, 1.0, 0.0])
 
 
@@ -44,7 +44,7 @@ def _radiation_reaction(α, k, ε_m=1.0):
 
 def as_unit_quaternion(orientation):
     """
-    The orientation as a float array (w, x, y, z), checked to be a unit quaternion (to 1e-8)
+    The orientation as a float array (w, x, y, z), checked to be a unit quaternion (to 1e-5)
     [·]
     """
     q = np.asarray(orientation, dtype=float)
@@ -141,7 +141,7 @@ class Particle(StateVersioned):
 
     ::
 
-        Particle(material, charge=0, λ=1064 nm, Φ=π/2, orientation=(1, 0, 0, 0))
+        Particle(material, charge=0, λ=1064 nm, Φ=π/2, orientation=(1, 0, 0, 0), dipole_moment=None)
 
     - material: a `Material` (see levisim.physics.materials for a library)
     - charge: net charge in units of the elementary charge e (an integer for a real particle) [·]
@@ -399,9 +399,10 @@ class Particle(StateVersioned):
     def α(self):
         """
         Static polarisability seen by light polarised along levisim's tweezer polarisation (lab y)
-        in the current orientation, ŷ·(R α_body Rᵀ)·ŷ, at the particle's wavelength λ. It is the
-        scalar that `Trap` and `MultiTrap` use for the coherent-scattering drive `Ed` and the cavity
-        terms; the tweezer itself uses `effective_polarisability_along`.
+        in the current orientation, ŷ·(R α_body Rᵀ)·ŷ, at the particle's wavelength λ. The tweezer
+        itself uses `effective_polarisability_along`, and the coherent-scattering drive `Ed` and the
+        cavity terms of `MultiTrap` project the effective tensor on the cavity mode's polarisation
+        (`coherent_scattering.drive_polarisability` and `cavity_mode_polarisability`).
         [Fm²]
         """
         value = TWEEZER_POLARISATION @ self.lab_polarisability_tensor() @ TWEEZER_POLARISATION
@@ -526,7 +527,7 @@ class Particle(StateVersioned):
         [2π·Hz]
         """
         raise NotImplementedError(
-            f'{type(self).__name__} has no translational gas-damping tensor yet (only Sphere does)'
+            f'{type(self).__name__} has no translational gas-damping tensor (Sphere, the shapes and TabulatedParticle do)'
         )
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
@@ -535,7 +536,7 @@ class Particle(StateVersioned):
         [2π·Hz]
         """
         raise NotImplementedError(
-            f'{type(self).__name__} has no rotational gas-damping tensor yet (only Sphere does)'
+            f'{type(self).__name__} has no rotational gas-damping tensor (Sphere, the shapes and TabulatedParticle do)'
         )
 
     def lab_translational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
