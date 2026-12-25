@@ -629,7 +629,7 @@ def test_uniform_electric_field_warns_once_on_optical_permittivity():
     field = UniformElectricField((1e4, 0.0, 0.0))
     sph = Spheroid(150 * nm, 50 * nm, charge=0)
 
-    with pytest.warns(UserWarning, match='optical permittivity'):
+    with pytest.warns(LevisimWarning, match='optical permittivity'):
         _ = field.torque((0.0, 0.0, 0.0), 0.0, sph)
 
     # Second call on the same instance does not re-warn

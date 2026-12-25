@@ -114,16 +114,26 @@ and Bendat–Piersol uncertainty bands).
 
 - **Kasdin RK4** (`RK_method='vector_4'`, default; Proc. IEEE **83**, 802 (1995)): four-stage
   stochastic Runge–Kutta scheme with independent stage noises $\mathcal{N}(0, q_i S/\Delta t)$
-  (tabulated in `levisim.simulation.integrators`).
-- **Heun / improved Euler** (`RK_method='vector_2'`): two-stage scheme; cheaper per step but less
-  accurate near Nyquist.
+  (tabulated in `levisim.simulation.integrators`). It damps an oscillation at the additional rate
+  $\Omega^4\Delta t^3/12$, 78 1/s along $x$ of `Trap()` at $\Delta t = 0.1\ \mu$s.
+- **Heun / improved Euler** (`RK_method='vector_2'`): two-stage scheme; cheaper per step, but it heats an
+  oscillation at the rate $\Omega^4\Delta t^3/4$, makes it unstable when the damping is smaller, and raises its
+  frequency by the fraction $(\Omega\Delta t)^2/6$.
+- **BAOAB** (`RK_method='baoab'`; Leimkuhler and Matthews (2015)): Langevin splitting for free-space simulations.
+  It adds no damping, so take it in high vacuum: the position variance in a harmonic trap is exact, and the
+  frequency is too high by the fraction $(\Omega\Delta t)^2/24$.
 - **Seeding & backend:** Pass `seed=...` for an isolated `np.random.default_rng` stream (`seed=None`
   uses NumPy's legacy global stream). With `levisim[fast]` (Numba) installed, `backend='auto'` compiles
   runs of at least $2^{14}$ steps across tweezers, `PaulTrap`, `MagneticTrap`, `HarmonicPotential`,
   `UniformElectricField`, kicks, gravity, and recoil, matching NumPy to round-off (see
   [Performance & Fortran backend](performance_and_fortran.md)).
 - **Choosing $\Delta t$ and $N$:** Resolve the fastest oscillation ($\Delta t = 0.1\ \mu$s gives ~64
-  steps/period at 156 kHz and $f_\mathrm{Nyq} = 5$ MHz). Ensure total time $T = N\Delta t \gg 1/\Gamma_j$
+  steps/period at 156 kHz and $f_\mathrm{Nyq} = 5$ MHz), with $\Omega^4\Delta t^3/12 \ll \Gamma$ for Kasdin's
+  scheme, and the damping, $\Gamma\Delta t < 1$. In a `PaulTrap` the force of the rf field takes the place of
+  $m\Omega^2 x$: with the Mathieu parameter $q$, the numerical damping is $(\Omega^4 + q^2\Omega_\mathrm{rf}^4/8)\Delta t^3/12$.
+  A `LevisimWarning` names the motion and a shorter step when a run would get an energy wrong by more than 10 %
+  or a frequency by more than 1 % (`levisim.simulation.time_step`), for coupled particles from their normal modes.
+  Ensure total time $T = N\Delta t \gg 1/\Gamma_j$
   (variance relative error $\approx \sqrt{2/(\Gamma_j T)}$) and spectral bin width
   $\Delta f = n_\mathrm{seg}/T \ll \Gamma_j/2\pi$.
 

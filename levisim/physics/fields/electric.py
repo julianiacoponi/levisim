@@ -37,6 +37,7 @@ from scipy.special import mathieu_a, mathieu_b
 
 from levisim.core.constants import e, ħ
 from levisim.core.units import Hz, kHz, mm, nm
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.material import _as_tensor
 
@@ -530,7 +531,7 @@ class PaulTrap(ForceElement):
         - Passing a 3-sequence for ``a`` or ``q`` specifies the full `(x, y, z)` vector (checked
           against Laplace's equation ``Σ a_j = 0``, ``Σ q_j = 0``).
 
-        Emits `UserWarning` if the target working point is outside the first Mathieu stability
+        Emits a `LevisimWarning` if the target working point is outside the first Mathieu stability
         region or violates the adiabaticity condition ``|q| <= 0.4``.
         """
         Q = _particle_charge(particle)
@@ -643,15 +644,13 @@ class PaulTrap(ForceElement):
         if not all(mathieu_stable(float(aj), float(qj)) for aj, qj in zip(a_check, q_check)):
             warnings.warn(
                 f'PaulTrap.from_mathieu: (a={a_check}, q={q_check}) is outside the Mathieu stability regions.',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         if float(np.max(np.abs(q_check))) > 0.4:
             warnings.warn(
                 f'PaulTrap.from_mathieu: max|q| = {float(np.max(np.abs(q_check))):.3f} > 0.4 '
                 '(pseudopotential adiabaticity approximation degrades).',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         return trap
 
@@ -953,7 +952,8 @@ class PaulTrap(ForceElement):
 
         With the Kasdin RK4 integrator ('vector_4') the secular frequency of the simulated (noise-free)
         motion is then within ~2e-4 of the Floquet value (q = 0.3, a = 0; ~2e-5 at 40 steps per period);
-        Heun ('vector_2') is second order and is off by ~1.6% at 20 steps (~0.1% at 80).
+        Heun ('vector_2') is second order and is off by ~1.6% at 20 steps (~0.1% at 80). The split step of
+        a nonlinear `CavitySimulation` averages the drive over each step and is within 0.2% at 5 steps.
         """
         return 2*np.pi / (20 * self.Ω_rf)
 
@@ -1080,8 +1080,7 @@ class UniformElectricField(ForceElement):
                     'permittivity εr(λ) rather than its static/DC permittivity (e.g. ~2.1 vs ~3.8 for '
                     'fused silica); pass a Material with the DC permittivity for quantitative DC '
                     'induced-dipole torques (warned once per instance).',
-                    UserWarning,
-                    stacklevel=3,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
             α = np.real(particle.lab_tensor(_as_tensor(particle.static_polarisability_tensor()), orientation))
         return p0, α

@@ -9,6 +9,7 @@ floor), saving and the summary printed by `info`.
 """
 
 import time
+import warnings
 from os import makedirs
 
 import numpy as np
@@ -20,6 +21,7 @@ from levisim.core.units import (
     μs,
 )
 from levisim.core.utils import generate_time_array, save_variable_to_pickle
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.data.trace import Trace
 from levisim.simulation.backends import (
     BACKENDS,
@@ -49,7 +51,8 @@ class StochasticSimulation:
         RK_method ['vector_4']: 'vector_4' (Kasdin stochastic RK4), 'vector_2' (improved Euler,
             Heun), 'baoab' (Langevin splitting, where the simulation supports it) or an Integrator
             instance (see levisim.simulation.integrators). 'vector_4' adds a numerical damping
-            ≈ Ω⁴Δt³/12 that can dominate gas damping in high vacuum (see `KasdinRK4`)
+            ≈ Ω⁴Δt³/12 that can dominate gas damping in high vacuum (see `KasdinRK4`). levisim's
+            simulations warn when Δt is too long for the motion (see levisim.simulation.time_step)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         backend ['auto']: 'numpy' (the reference time loop), 'numba' (compiled kernels, needs
@@ -277,6 +280,13 @@ class StochasticSimulation:
             self.num_samples, elapsed_seconds, 1e6 * elapsed_seconds / max(self.num_samples, 1), self.backend_used,
         )
 
+        if not np.all(np.isfinite(X[-1])):
+            step = int(np.argmin(np.isfinite(X).all(axis=1)))
+            warnings.warn(
+                f'{type(self).__name__}: the run diverged, its state is not finite from step {step} (t = {step * self.Δt:.4g} s) on.'
+                " Use a shorter time step or, where it is available, RK_method='baoab'",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
         self.X = X
         self.record(X)
 

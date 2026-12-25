@@ -17,7 +17,7 @@ from levisim.core.units import (
     eV, keV,
     mbar,
 )
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 
 def _equivalent_radius(particle):
@@ -144,13 +144,13 @@ class Gas:
                 f'Kn = {gas.knudsen_number(r):.2f} < 10 (outside the free-molecular regime): the real gas damps less at '
                 'this pressure (see Gas.knudsen_number).',
                 LevisimWarning,
-                stacklevel=2,
+                stacklevel=user_stacklevel(),
             )
         if 0 < gas.P < 1e-12 * mbar:
             warnings.warn(
                 f'Gas.from_damping: required P = {gas.P / mbar:.3e} mbar is below typical XHV limits (1e-12 mbar).',
                 LevisimWarning,
-                stacklevel=2,
+                stacklevel=user_stacklevel(),
             )
         return gas
 

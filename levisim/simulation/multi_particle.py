@@ -11,6 +11,11 @@ from levisim.physics.interactions.base import attach_interaction_traps as _attac
 from levisim.physics.trap import Trap
 from levisim.simulation.base import StochasticSimulation
 from levisim.simulation.free_space import FreeSpaceSimulation
+from levisim.simulation.time_step import (
+    check_drive,
+    check_time_step,
+    translational_motions,
+)
 
 __all__ = [
     'MultiParticleFreeSpaceSimulation',
@@ -77,12 +82,9 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         for n, trap in enumerate(self.traps):
             single = object.__new__(FreeSpaceSimulation)
             single.rk_loop_debug = self.rk_loop_debug
-            # the per-particle configure reads the time step and integrator (e.g. to warn when Δt does
-            # not resolve a PaulTrap's rf drive)
-            single.Δt = self.Δt
-            single.RK_method = self.RK_method
-            single.configure(trap=trap, X0=self.X0[6*n:6*n + 6], gravity=self.gravity,
-                             gravity_direction=self.gravity_direction_given)
+            single._read_options(trap=trap, X0=self.X0[6*n:6*n + 6], gravity=self.gravity,
+                                 gravity_direction=self.gravity_direction_given)
+            single._check_trap(f'{type(self).__name__}, trap {n + 1}')
             self.single_particle_systems.append(single)
         self.particles = [trap.bead for trap in self.traps]
         self.trap_positions = np.array([trap.position for trap in self.traps])
@@ -96,6 +98,22 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
                 'MultiParticleFreeSpaceSimulation: {} particles, interactions {}; initial pair forces {} N',
                 self.num_particles, self.interactions, np.array2string(self.interaction_forces(self.X0), precision=4),
             )
+        self._check_time_step()
+
+    def _check_time_step(self):
+        """
+        Warns if Δt is too long for the normal modes of the particles, coupled by the interactions at their initial
+        positions, see `levisim.simulation.time_step`
+        """
+        method = getattr(self.RK_method, 'name', self.RK_method)
+        owner = type(self).__name__
+        check_drive(owner, method, self.Δt, [trap for trap in self.traps if not trap._harmonic_Ωj])
+        coupling = np.zeros((self.num_particles, self.num_particles, 3, 3))
+        for interaction in self.interactions:
+            if hasattr(interaction, 'stiffness_blocks'):
+                coupling += interaction.stiffness_blocks(self.positions(self.X0), self.particles)
+        check_time_step(owner, method, self.Δt, self.time_length, translational_motions(self.traps, coupling=coupling),
+                        friction=max(Γ for trap in self.traps for Γ in trap.Γj.values()))
 
     # ------------------------------------------------------------------------------------------
     # physics

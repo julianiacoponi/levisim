@@ -21,10 +21,10 @@ class LevisimWarning(UserWarning):
 def user_stacklevel():
     """
     The `stacklevel` with which a ``warnings.warn`` in the calling function points at the first line
-    outside levisim, for a warning that the user's code reaches directly as well as through other
-    parts of levisim
+    outside levisim (and its Fortran bindings), for a warning that the user's code reaches directly as
+    well as through other parts of levisim
     """
     frame, level = sys._getframe(1), 1
-    while frame.f_back is not None and frame.f_globals.get('__name__', '').split('.')[0] == 'levisim':
+    while frame.f_back is not None and frame.f_globals.get('__name__', '').split('.')[0] in ('levisim', 'levisim_fortran'):
         frame, level = frame.f_back, level + 1
     return level

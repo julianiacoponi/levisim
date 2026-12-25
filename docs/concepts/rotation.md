@@ -118,8 +118,12 @@ Optional arguments: `recoil=True` (force and torque recoil noise), `power_modula
 `external_torque`, `external_force`, and compiled feedback helpers (`parametric_feedback`, `torque_drive`, `angular_damping`).
 
 **Caveats:**
-- Kasdin's RK4 scheme introduces numerical dissipation scaling as $(\Omega\Delta t)^3$; resolve the
-  fastest libration with a few hundred steps per period when measuring heating or cooling rates.
+- Kasdin's RK4 scheme damps a libration numerically at the rate $\Omega^4\Delta t^3/12$; resolve the
+  fastest libration with a few hundred steps per period when measuring heating or cooling rates. A spin at
+  $\omega$ needs shorter steps too: it raises $\Omega$ in this rate by up to $\tfrac{3}{4}\omega$, 11 000 instead of
+  900 1/s for an 85 nm × 50 nm spheroid that spins at $10^7$ rad/s at $\Delta t = 25$ ns. The free thermal rotation of a
+  small rod gets the wrong energy from about 0.15 rad per step on. A `LevisimWarning` says when that matters
+  for a run.
 - The recoil noise is that of the initial orientation: the force noise stays fixed in the lab frame and the
   torque noise in the body frame, which is right for small librations. The gas noise follows the
   orientation.

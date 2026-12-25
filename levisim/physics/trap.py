@@ -331,7 +331,7 @@ class Trap:
                 'Trap(finite_size_torque=True) has no effect: only tweezers, and magnetic traps of a particle with an'
                 ' isotropic susceptibility, have a finite-size torque in levisim, and this trap holds'
                 f' {", ".join(element.label for element in self.fields) or "no element"}',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
         # ------------------------------------------------------------------------------------------
@@ -1661,7 +1661,7 @@ class Trap:
         if k < 0:
             warnings.warn(
                 f'{type(self).__name__}: the particle is not trapped along {axis} (stiffness k{axis} = {k:.4g} N/m < 0,'
-                f' a repulsive force): Ω{axis} is nan', LevisimWarning, stacklevel=3,
+                f' a repulsive force): Ω{axis} is nan', LevisimWarning, stacklevel=user_stacklevel(),
             )
             return np.nan
         return np.sqrt(k / self.bead.m)
@@ -2514,7 +2514,7 @@ class Trap:
                 f'{type(self).__name__}: the forces balance at r = {np.array2string(r / μm, precision=6)} μm, but do not'
                 f' hold the particle there: the stiffness along {np.array2string(axes[:, 0], precision=3)} is'
                 f' {k[0]:.3g} N/m. Start from another r_guess (equilibrium_guess in Trap), or change the trap',
-                LevisimWarning, stacklevel=3,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         return r
 

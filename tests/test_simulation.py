@@ -298,11 +298,8 @@ def test_empty_fields_and_gravity_only_numpy_numba_parity():
             np.testing.assert_allclose(sim_nb.X, sim_np.X, rtol=1e-11, atol=1e-25)
 
 
-def test_kasdin_debug_empty_noise_and_heun_instability_warning():
-    """KasdinRK4(debug=True) handles len(S)==0 without IndexError; Heun warns in unstable regime."""
-    from levisim.core.units import mbar, μs
-    from levisim.physics import Gas
-    from levisim.simulation import FreeSpaceSimulation
+def test_kasdin_debug_empty_noise():
+    """KasdinRK4(debug=True) handles len(S)==0 without IndexError"""
     from levisim.simulation.integrators import KasdinRK4
 
     def drift(t, X):
@@ -316,12 +313,6 @@ def test_kasdin_debug_empty_noise_and_heun_instability_warning():
         np.arange(10) * 0.01, 0.01, chunks, debug=True,
     )
     assert X.shape == (11, 2) and np.all(np.isfinite(X))
-
-    with pytest.warns(UserWarning, match='linearly unstable'):
-        FreeSpaceSimulation(
-            trap=Trap(gas=Gas(P=1e-6 * mbar), β=0.0),
-            num_samples=50, Δt=0.2 * μs, RK_method='vector_2', seed=1,
-        )
 
 
 # ------------------------------------------------------------------------------------------
@@ -406,22 +397,6 @@ def test_exact_stationary_variances_of_the_integrators(ΩΔt, Γ_over_Ω):
 
     _, ρ = _stationary_covariance(Heun(), Γ, Δt_)
     assert (ρ > 1) == (Γ < Ω**4 * Δt_**3 / 4)
-
-
-def test_kasdin_numerical_damping_warning():
-    """'vector_4' warns when Γ < 10 Ω⁴Δt³/12 on an axis (z of the default Trap at 1e-6 mbar)"""
-    import warnings
-
-    from levisim.core.units import mbar
-    from levisim.physics import Gas
-
-    uhv = Trap(gas=Gas(P=1e-6 * mbar))
-    with pytest.warns(UserWarning, match=r"'vector_4' \(Kasdin\) adds a numerical damping.*z: Γ"):
-        FreeSpaceSimulation(trap=uhv, num_samples=10, seed=1)
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
-        FreeSpaceSimulation(trap=uhv, num_samples=10, seed=1, RK_method='baoab')
-        FreeSpaceSimulation(trap=Trap(), num_samples=10, seed=1)
 
 
 def test_ou_coefficients_and_baoab_under_antidamping():

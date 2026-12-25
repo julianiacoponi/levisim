@@ -37,7 +37,7 @@ from scipy.ndimage import label
 
 from levisim.core.constants import c, kB, π
 from levisim.core.units import mW, nm
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 
 __all__ = ['DarkFocusTweezer']
@@ -798,7 +798,7 @@ class DarkFocusTweezer(ForceElement):
                     f'(radius {R / nm:.0f} nm) it is about {ratio:.1f} of the largest force that pulls it back along the '
                     'beam. The real sphere rests further along +z, behind lower walls, or is pushed out. Use a smaller '
                     'sphere, or a force from generalised Lorenz-Mie theory',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
         f_Hz = np.geomspace(float(f_min_Hz), float(f_max_Hz), int(num_freq))

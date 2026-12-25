@@ -76,7 +76,7 @@ from dataclasses import dataclass, field
 
 from levisim.core.constants import kB, π, ħ
 from levisim.core.units import kHz, nm, K
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.multitone import MultiToneDrive, QuadraticPotential, Tone
 from levisim.multiphysics.covariance import dimension_covariance
@@ -467,7 +467,7 @@ def _warn_missing_cavity_field(traps):
                 f' scatter {photons:.3g} photons into it: the frequencies, axes and couplings of its particle are not right.'
                 ' Build every trap with cavity_field=common_cavity_field([(tones, geometry, ω_d), ...], κ), or all of them'
                 ' with coherent_field=False to leave this field out.',
-                LevisimWarning, stacklevel=3,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
             return
 

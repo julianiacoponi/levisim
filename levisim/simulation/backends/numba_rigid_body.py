@@ -64,7 +64,7 @@ def rigid_body_parameters(sim):
     return P, α_body, e, tensors, parametric
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _drift(t, X, P, A, e, T, Q, out):
     """RigidBodySimulation.drift, written into out (length 13)"""
     x, y, z = X[0], X[1], X[2]
@@ -220,14 +220,14 @@ def _drift(t, X, P, A, e, T, Q, out):
     out[12] -= ω[0]*L1 - ω[1]*L0
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _normalise(X, n):
     norm = np.sqrt(X[n, 6]**2 + X[n, 7]**2 + X[n, 8]**2 + X[n, 9]**2)
     for i in range(6, 10):
         X[n, i] = X[n, i] / norm
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _apply_noise_rotated(Xn, G, dW_vec, out):
     """Applies body-frame gas p-noise rotated by R(q), body-frame L-noise, and optional lab recoil"""
     qw, qx, qy, qz = Xn[6], Xn[7], Xn[8], Xn[9]
@@ -261,7 +261,7 @@ def _apply_noise_rotated(Xn, G, dW_vec, out):
     out[12] = G[12, 3]*dW_vec[3] + G[12, 4]*dW_vec[4] + G[12, 5]*dW_vec[5]
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q):
     a21, a31, a32, a41, a42, a43 = c[0], c[1], c[2], c[3], c[4], c[5]
     α1, α2, α3, α4 = c[6], c[7], c[8], c[9]
@@ -304,7 +304,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q):
         _normalise(X, n + 1)
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _heun_chunk(X, start, time_array, dW, G, Δt, P, A, e, T, Q):
     dim = X.shape[1]
     f = np.empty(dim)

@@ -163,7 +163,7 @@ FREE_SPACE_CASES = {
 }
 
 
-@pytest.mark.filterwarnings('ignore:.*Heun, second order.*:UserWarning')
+@pytest.mark.filterwarnings('ignore::levisim.core.warnings.LevisimWarning')     # (coarse time steps: only the backends are compared)
 @pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
 @pytest.mark.parametrize('case', list(FREE_SPACE_CASES))
 def test_free_space_kernel_matches_numpy(case, RK_method):
@@ -214,7 +214,7 @@ MULTI_CASES = {
 }
 
 
-@pytest.mark.filterwarnings('ignore:.*Heun, second order.*:UserWarning')
+@pytest.mark.filterwarnings('ignore::levisim.core.warnings.LevisimWarning')     # (coarse time steps: only the backends are compared)
 @pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
 @pytest.mark.parametrize('case', list(MULTI_CASES))
 def test_multi_particle_kernel_matches_numpy(case, RK_method):

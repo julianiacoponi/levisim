@@ -162,8 +162,11 @@ $$
 static equilibrium `(r_eq, α_eq)`; states and `Position` traces are stored relative to it. Each
 interval applies a second-order Strang splitting $L(h/2)N(h)L(h/2)$ ($h = \Delta t/\text{substeps}$),
 advancing the equilibrium-linearised drift and detector records *exactly* via Van Loan and integrating
-only the nonlinear remainder $R(u) = F(u_\mathrm{eq} + u) - J u$ with Runge–Kutta (`integrator='heun'`
-is also available as a cross-check). Off the standing-wave node, the force of the cavity field shifts
+only the nonlinear remainder $R(u) = F(u_\mathrm{eq} + u) - J u$ with Runge–Kutta, so the step need not
+resolve the oscillations, only the rf field of a `PaulTrap` (5 steps per period or more). `integrator='heun'` is
+available as a cross-check. It heats the motion and raises the frequencies like Heun's scheme in free space: with
+$\Delta t = 0.1\ \mu$s the variances of $x$ and $y$ in this example come out 4 and 1.5 % too large. Off the
+standing-wave node, the force of the cavity field shifts
 $r_\mathrm{eq}$ by tens of nm along $z$; use `MultiTrap.from_nonlinear_equilibrium(...)` when you want
 linear spectra evaluated at the same true equilibrium. The scattering force of the tweezer itself, which moves
 a 60 nm sphere by 355 nm, is left out unless `trap_kwargs=[{'photon_recoil': True}]` adds it (see

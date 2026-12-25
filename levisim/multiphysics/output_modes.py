@@ -48,7 +48,7 @@ import numpy as np
 from scipy.linalg import solve_continuous_lyapunov
 
 from levisim.analysis.gaussian_states import _warn_unphysical
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.covariance import quadrature_drift_matrix, require_steady_state
 
 __all__ = [
@@ -494,7 +494,7 @@ def _warn_shared_output(system, cavity, modes, spectral_filter, η, ω_limits=No
             'filter alone with the intracavity modes is right; for the two together choose filters whose distance is much '
             'larger than their widths.',
             LevisimWarning,
-            stacklevel=3,
+            stacklevel=user_stacklevel(),
         )
 
 
@@ -578,7 +578,7 @@ def output_mode_covariance(system, cavity, spectral_filter, η=1.0, modes=None, 
             'use lorentzian_filter or cascade_lorentzian_filter for a physical joint state '
             '(pass warn_noncausal=False to silence).',
             LevisimWarning,
-            stacklevel=2,
+            stacklevel=user_stacklevel(),
         )
 
     poles = 1j * np.linalg.eigvals(system.A)            # of G(ω) = (−iω − A)⁻¹: a line at ±Im λ with the half-width abs(Re λ)
@@ -672,7 +672,7 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
             'use lorentzian_filter or cascade_lorentzian_filter for a physical joint state '
             '(pass warn_noncausal=False to silence).',
             LevisimWarning,
-            stacklevel=2,
+            stacklevel=user_stacklevel(),
         )
     m = system.B.shape[1]
 

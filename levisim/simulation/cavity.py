@@ -66,6 +66,7 @@ from scipy.linalg import expm
 from levisim.core.logger import logger
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import ms, μs
+from levisim.multiphysics.covariance import stability_tolerance
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.simulation.backends import (
     choose_threading,
@@ -80,6 +81,7 @@ from levisim.simulation.records import (
     Position,
     Record,
 )
+from levisim.simulation.time_step import Motion, check_drive, check_time_step
 
 __all__ = [
     'CavitySimulation',
@@ -166,7 +168,7 @@ def _psd_square_root(Q):
     if w.min() < -1e-9 * largest:
         warnings.warn(
             f'one-step noise covariance has a negative eigenvalue {w.min():.3e} (largest {largest:.3e},'
-            ' unit-diagonal scaling); clipped', LevisimWarning, stacklevel=2,
+            ' unit-diagonal scaling); clipped', LevisimWarning, stacklevel=user_stacklevel(),
         )
     return scale[:, None] * (V * np.sqrt(np.clip(w, 0, None)))
 
@@ -348,6 +350,29 @@ class CavitySimulation(StochasticSimulation):
             self.RK_method = f'split step (exact linear flow, {self.nonlinear_stage} remainder, {self.substeps} per sample)'
         else:
             self.RK_method = f'Heun ({self.substeps} per sample)'
+        self._check_time_step()
+
+    def _check_time_step(self):
+        """
+        Warns if the steps Δt/substeps of the nonlinear model do not resolve the drive of a `PaulTrap` or, with
+        integrator='heun', the oscillations and decays of the linearised model, which the split step takes exactly; see
+        `levisim.simulation.time_step`
+        """
+        owner, h = type(self).__name__, self.Δt / self.substeps
+        symbol = 'Δt' if self.substeps == 1 else 'Δt/substeps'
+        heun = self.integrator_name == 'heun'
+        if 'elements' in self.nonlinear_model.terms:
+            # the secular frequency is wrong by up to 0.2 % at 5 steps per rf period with Runge-Kutta 4 for the remainder,
+            # which averages the drive over the step, and by 0.3 % at 20 steps with the midpoint rule 'rk2' (|q| ≤ 0.6)
+            steps = 20 if heun or self.nonlinear_stage == 'rk2' else 5
+            check_drive(owner, 'vector_2' if heun else None, h, self.mtrap.traps, steps=steps, symbol=symbol)
+        if heun:
+            λ, modes = np.linalg.eig(self.system.A)
+            weights = (np.abs(modes)**2).reshape(len(self.system.labels), 2, -1).sum(axis=1)    # X and P of every mode
+            motions = [Motion(self.system.labels[np.argmax(weights[:, k])], λ[k].imag, -2 * λ[k].real, λ[k].imag**4)
+                       for k in np.flatnonzero(λ.imag > 0)]
+            check_time_step(owner, 'vector_2', h, self.time_length, motions, friction=np.max(-λ.real),
+                            option="integrator='heun'", instead="integrator='split'", symbol=symbol)
 
     def default_detection(self):
         """Homodyne() of every cavity mode and Position of every mechanical mode"""
@@ -519,9 +544,10 @@ class CavitySimulation(StochasticSimulation):
                 raise ValueError(f'initial_state={spec!r}: use {options} or an array')
             growth = self.system.largest_growth_rate()
             if growth >= 0:
+                problem = 'is linearly unstable' if growth > stability_tolerance(self.system.A) else 'has a mode without damping'
                 raise ValueError(
-                    f'the system is linearly unstable (largest growth rate {growth:.4g} s⁻¹), so it has no steady'
-                    " state to start in: pass initial_state='zero' (or an array) to simulate its growth"
+                    f'the system {problem} (largest growth rate {growth:.4g} s⁻¹), so it has no steady state to start in:'
+                    " pass initial_state='zero' (or an array) to simulate how it develops"
                 )
             V = self.system.steady_state_covariance()
             try:
@@ -551,10 +577,10 @@ class CavitySimulation(StochasticSimulation):
         n, q = aug['n'], aug['q']
         K, N = self.num_trajectories, self.num_samples
         growth = self.system.largest_growth_rate()
-        if growth > 0:
+        if growth > stability_tolerance(self.system.A):
             warnings.warn(
                 f'Simulating a linearly unstable system (largest growth rate {growth:.4g} s⁻¹): amplitudes grow by'
-                f' e^{growth * self.time_length:.3g} over the run', LevisimWarning, stacklevel=2,
+                f' e^{growth * self.time_length:.3g} over the run', LevisimWarning, stacklevel=user_stacklevel(),
             )
         logger.info(
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, exact linear model with {} records, seed={!r}',
@@ -688,10 +714,10 @@ class CavitySimulation(StochasticSimulation):
         n, q = aug['n'], aug['q']
         K, N, M = self.num_trajectories, self.num_samples, self.substeps
         growth = self.system.largest_growth_rate()
-        if growth > 0:
+        if growth > stability_tolerance(self.system.A):
             warnings.warn(
                 f'Simulating a linearly unstable system (largest growth rate {growth:.4g} s⁻¹ at the equilibrium)',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         logger.info(
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, nonlinear model ({}) with {} records, seed={!r}',
@@ -741,6 +767,7 @@ class CavitySimulation(StochasticSimulation):
             B̃ = aug['B']
             w, V = np.linalg.eigh(aug['N'])
             L_c = B̃ @ (V * np.sqrt(np.clip(w, 0, None)))      # L_c·L_cᵀ = B̃ÑB̃ᵀ
+        diverged = False
         for start in range(0, N, self.chunk_size):
             nn = min(self.chunk_size, N - start)
             if states is not None:
@@ -771,10 +798,11 @@ class CavitySimulation(StochasticSimulation):
                 take = min(nn, N - 1 - start)
                 if take > 0:
                     U_buf[start + 1:start + 1 + take] = chunk_out[:take, :, idx]
-            if not np.all(np.isfinite(u)):
+            if not diverged and not np.all(np.isfinite(u)):
+                diverged = True
                 warnings.warn(
                     f'The nonlinear simulation diverged (non-finite state) before sample {start + nn}',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
         self.u_final = u
         if len(idx):

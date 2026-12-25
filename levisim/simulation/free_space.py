@@ -16,11 +16,16 @@ from levisim.core.units import (
     mbar,
     nm,
 )
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Gravity
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.trap import Trap
 from levisim.simulation.base import StochasticSimulation
+from levisim.simulation.time_step import (
+    check_drive,
+    check_time_step,
+    translational_motions,
+)
 
 __all__ = [
     'FreeSpaceSimulation',
@@ -48,9 +53,10 @@ class FreeSpaceSimulation(StochasticSimulation):
         RK_method ['vector_4']: 'baoab' (symplectic Langevin splitting, Leimkuhler and Matthews
             (2015), Ch. 7 §7.3; exact ⟨x²⟩ equipartition and no energy drift in high vacuum),
             'vector_4' (Kasdin 4-stage stochastic RK, 3rd-order deterministic), or 'vector_2'
-            (improved Euler / Heun). 'vector_4' damps each axis numerically at Γ_num ≈ Ω⁴Δt³/12,
-            which dominates gas damping in high vacuum (≈ 0.2 s⁻¹ along z of the default Trap at
-            Δt = 0.1 μs); a UserWarning is issued when Γ < 10 Γ_num on any axis
+            (improved Euler / Heun). 'vector_4' damps an oscillation numerically at Γ_num ≈ Ω⁴Δt³/12,
+            which dominates gas damping in high vacuum (78 s⁻¹ along x of the default Trap at Δt = 0.1 μs),
+            and 'vector_2' heats it at three times that rate. A LevisimWarning says when the energy of an
+            axis changes by more than 10 % this way (see `levisim.simulation.time_step`)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         gravity [False]: add the bead's weight m·g along gravity_direction [(-1, 0, 0), i.e. -x];
@@ -62,7 +68,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         zero_mean [True]: subtract each trace's mean
         store_momenta [False]: also store px, py, pz traces [kg·m/s] (self.px etc., traces 'px', ...)
         store_radial [False]: also store the radial trace r = √(x² + y²) [m] (self.r, traces 'r')
-        (a trap with a PaulTrap needs Δt ≤ 1/(20 f_rf), else a UserWarning; its electrode noise is
+        (a trap with a PaulTrap needs Δt ≤ 1/(20 f_rf), else a LevisimWarning; its electrode noise is
             added as extra white force noise, see field_noise_modes)
         backend ['auto']: 'auto', 'numpy' or 'numba' (compiled loop, `pip install levisim[fast]`),
             see StochasticSimulation; every option above has a compiled kernel, for a trap whose
@@ -84,6 +90,12 @@ class FreeSpaceSimulation(StochasticSimulation):
     })
 
     def configure(self, **kwargs):
+        """Reads the trap, initial state and the optional physics, and warns about what the simulation cannot follow"""
+        self._read_options(**kwargs)
+        self._check_time_step()
+        self._check_trap(type(self).__name__)
+
+    def _read_options(self, **kwargs):
         """Reads the trap, initial state and the optional physics (gravity, stored traces)"""
         self.trap = kwargs.get('trap', Trap())
         self.X0 = kwargs.get('X0', np.array([0, 0, 0, 0, 0, 0]))  # initial conditions of [x, y, z, px, py, pz]
@@ -101,11 +113,15 @@ class FreeSpaceSimulation(StochasticSimulation):
             )
         self.store_momenta = bool(kwargs.get('store_momenta', False))
         self.store_radial = bool(kwargs.get('store_radial', False))
-        self._check_time_step()
-        self._check_eddy_current_axes()
-        self._check_rf_stability()
 
-    def _check_eddy_current_axes(self):
+    def _check_trap(self, owner):
+        """Warns, as `owner`, about eddy currents along tilted axes and a `PaulTrap` that does not hold the particle"""
+        self._check_eddy_current_axes(owner)
+        message = self.trap._rf_instability()       # (`Trap` says so when it is made)
+        if message:
+            warnings.warn(f'{owner}: {message}', LevisimWarning, stacklevel=user_stacklevel())
+
+    def _check_eddy_current_axes(self, owner):
         """
         Warns if the eddy-current damping tensor has off-diagonal elements (which this simulation leaves out)
         that change the damping rate of a normal mode by more than 10%: in a magnetic trap that is
@@ -123,81 +139,21 @@ class FreeSpaceSimulation(StochasticSimulation):
             if np.any(np.abs(left_out) > 0.1 * rates):
                 here, true = (', '.join(f'{rate:.3g}' for rate in values) for values in (rates, rates + left_out))
                 warnings.warn(
-                    'FreeSpaceSimulation damps the motion along x, y and z with the diagonal of the eddy-current damping'
+                    f'{owner} damps the motion along x, y and z with the diagonal of the eddy-current damping'
                     f' tensor, but the axes of this trap are tilted: its normal modes decay at ({here}) s⁻¹ here instead'
                     f' of ({true}) s⁻¹. Turn the field source so that they are x, y and z, or use RigidBodySimulation, which'
                     ' has the full tensor',
-                    LevisimWarning, stacklevel=4,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
-
-    def _check_rf_stability(self):
-        """Warns if a PaulTrap does not hold the simulated particle (`Trap` does so when made)"""
-        message = self.trap._rf_instability()
-        if message:
-            warnings.warn(f'FreeSpaceSimulation: {message}', LevisimWarning, stacklevel=4)
 
     def _check_time_step(self):
-        """
-        Warns if Δt is longer than an element's max_time_step (a PaulTrap's 1/(20 f_rf)): the
-        integrators evaluate an explicitly time-dependent force at their stage times, which is accurate
-        only when Δt resolves the drive. For a harmonic trap it also warns when Heun ('vector_2') is
-        linearly unstable (Γ < Ω⁴Δt³/4) or when Kasdin's numerical damping ('vector_4',
-        Γ_num ≈ Ω⁴Δt³/12) is not small against the physical damping (Γ < 10 Γ_num) on any axis
-        """
+        """Warns if Δt is too long for the motion in the trap, see `levisim.simulation.time_step`"""
         method = getattr(self.RK_method, 'name', self.RK_method)
-        heun = method == 'vector_2'
-        for element in self.trap.fields:
-            Δt_max = element.max_time_step(self.trap.bead)
-            if Δt_max is None:
-                continue
-            if self.Δt > Δt_max:
-                warnings.warn(
-                    f'FreeSpaceSimulation: Δt = {self.Δt:.4g} s does not resolve {element.label}: use '
-                    f'Δt ≤ {Δt_max:.4g} s (20 steps per rf period or more)',
-                    UserWarning,
-                    stacklevel=4,
-                )
-            elif heun and self.Δt > Δt_max / 5:
-                warnings.warn(
-                    f"FreeSpaceSimulation: RK_method='vector_2' (Heun, second order) shifts the secular "
-                    f'frequency of a {element.label} by ~1.6% at 20 steps per rf period: use '
-                    f"RK_method='baoab', RK_method='vector_4', or Δt ≤ {Δt_max / 5:.4g} s (100 steps per period)",
-                    UserWarning,
-                    stacklevel=4,
-                )
-        if method in ('vector_2', 'vector_4') and (self.trap.override_Ω_dict or self.trap.has_optical_field):
-            Ωj = self.trap.Ωj
-            Γj = {'x': self.trap.Γx, 'y': self.trap.Γy, 'z': self.trap.Γz}
-            if heun:
-                unstable = [
-                    axis for axis in 'xyz'
-                    if Ωj[axis] > 0 and Γj[axis] < 0.25 * (Ωj[axis] ** 4) * (self.Δt ** 3)
-                ]
-                if unstable:
-                    warnings.warn(
-                        f"FreeSpaceSimulation: RK_method='vector_2' (Heun) is linearly unstable on axis "
-                        f"{', '.join(unstable)} (Γ < (1/4) Ω⁴ Δt³ at Δt = {self.Δt:.4g} s); use "
-                        f"RK_method='baoab' or a smaller Δt",
-                        UserWarning,
-                        stacklevel=4,
-                    )
-            else:
-                # Kasdin's scheme damps an oscillator numerically at Γ_num ≈ Ω⁴ Δt³ / 12 (see
-                # KasdinRK4), so the stationary energy is ≈ kT Γ / (Γ + Γ_num)
-                Γ_num = {axis: Ωj[axis] ** 4 * self.Δt ** 3 / 12 for axis in 'xyz'}
-                drained = [axis for axis in 'xyz' if Ωj[axis] > 0 and Γj[axis] < 10 * Γ_num[axis]]
-                if drained:
-                    details = ', '.join(
-                        f'{axis}: Γ = {Γj[axis]:.3g} s⁻¹, Γ_num = {Γ_num[axis]:.3g} s⁻¹' for axis in drained
-                    )
-                    warnings.warn(
-                        f"FreeSpaceSimulation: RK_method='vector_4' (Kasdin) adds a numerical damping "
-                        f'Γ_num ≈ Ω⁴ Δt³ / 12 not small against the physical damping Γ at Δt = {self.Δt:.4g} s '
-                        f'({details}): the stationary energy is ≈ kT Γ / (Γ + Γ_num), below equipartition; '
-                        f"use RK_method='baoab' or a smaller Δt",
-                        UserWarning,
-                        stacklevel=4,
-                    )
+        owner = type(self).__name__
+        if not self.trap._harmonic_Ωj:      # (measured frequencies replace the forces of the elements)
+            check_drive(owner, method, self.Δt, [self.trap])
+        check_time_step(owner, method, self.Δt, self.time_length, translational_motions([self.trap]),
+                        friction=max(self.trap.Γj.values()))
 
     # ------------------------------------------------------------------------------------------
     # system hooks of StochasticSimulation

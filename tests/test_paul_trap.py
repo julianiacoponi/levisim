@@ -742,9 +742,9 @@ def test_a_particle_that_is_not_held_has_no_temperature():
 
 def test_time_step_must_resolve_the_rf():
     trap = Trap(fields=[ring(0.3)], particle=PARTICLE, gas=UHV)
-    with pytest.warns(UserWarning, match='does not resolve'):
+    with pytest.warns(LevisimWarning, match='does not resolve'):
         FreeSpaceSimulation(trap=trap, num_samples=10, Δt=1/(10*F_RF))
-    with pytest.warns(UserWarning, match='Heun'):
+    with pytest.warns(LevisimWarning, match='Heun'):
         FreeSpaceSimulation(trap=trap, num_samples=10, Δt=1/(40*F_RF), RK_method='vector_2')
     with warnings.catch_warnings():
         warnings.simplefilter('error')
@@ -780,7 +780,7 @@ def test_uniform_electric_field_neutral_dipole_and_anisotropic():
 
     # Neutral anisotropic spheroid
     sph = Spheroid(150*nm, 50*nm, charge=0)
-    with pytest.warns(UserWarning, match='optical permittivity'):  # the DC dipole uses εr(λ) (#151)
+    with pytest.warns(LevisimWarning, match='optical permittivity'):  # the DC dipole uses εr(λ) (#151)
         np.testing.assert_array_equal(field.force((0.0, 0.0, 0.0), 0.0, sph), np.zeros(3))
     α_lab = np.real(sph.lab_polarisability_tensor())
     assert field.potential((0.0, 0.0, 0.0), sph) == pytest.approx(-0.5 * float(E @ α_lab @ E), rel=1e-14, abs=0)

@@ -453,7 +453,7 @@ def test_recipe_of_the_guide_simulates_the_sphere_in_the_liquid():
     recipe = text.split('```python\n')[1].split('```')[0]
     assert 'num_samples=50_000' in recipe
     names = {}
-    with pytest.warns(UserWarning, match='Knudsen'):
+    with pytest.warns(LevisimWarning, match='Knudsen'):
         exec(compile(recipe.replace('num_samples=50_000', 'num_samples=5_000'), 'dark_focus.md', 'exec'), names)
     report, sim = names['report'], names['sim']
     assert report['trapped'] and 20 < report['trap_depth_kT'] < 25

@@ -94,9 +94,9 @@ print(f'simulated x_rms = {np.std(sim.x.values) / nm:.1f} nm')
 gas stands for the liquid, only its damping rate and temperature are used, and the warning can be ignored.
 
 The time step resolves the trap ($\Omega\,\Delta t = 0.5$, where $\Omega = \sqrt{k_x/M}$) but not the drag
-($\Gamma\,\Delta t = 240$). BAOAB then still draws the positions from the right distribution, but its
-clock runs too fast: each step stands for $\Gamma\,\Delta t^2/2 = 0.48$ ms of the motion in the oil. Take
-spectra of the overdamped motion from `analyze()`, or give the samples this time step.
+($\Gamma\,\Delta t = 240$), and the simulation warns about it. BAOAB then still draws the positions from the
+right distribution, but its clock runs too fast: each step stands for $\Gamma\,\Delta t^2/2 = 0.48$ ms of the
+motion in the oil. Take spectra of the overdamped motion from `analyze()`, or give the samples this time step.
 
 ## Key caveats
 

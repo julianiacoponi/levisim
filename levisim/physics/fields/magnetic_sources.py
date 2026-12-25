@@ -37,6 +37,7 @@ ramp), and every quantity of a trap that holds the source follows. An array is a
 source keeps its own copy, whose elements are read-only.
 """
 
+import warnings
 from math import comb, factorial
 
 import numpy as np
@@ -44,6 +45,7 @@ from scipy.special import ellipe, ellipk
 
 from levisim.core.constants import μ0, π
 from levisim.core.utils import StateVersioned
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 __all__ = [
     'CallableField',
@@ -463,10 +465,10 @@ class LocalFieldExpansion(_PolynomialField):
         self.gradient = np.zeros((3, 3)) if gradient is None else gradient
         self.curvature = np.zeros((3, 3, 3)) if curvature is None else curvature
         self._check = check
-        self._build(stacklevel=3)
+        self._build()
 
-    def _build(self, stacklevel=4):
-        """Prepares the polynomials (stacklevel: the user's line, by default that of an assignment)"""
+    def _build(self):
+        """Prepares the polynomials"""
         if not np.allclose(self.curvature, np.swapaxes(self.curvature, 1, 2), rtol=1e-12, atol=0):
             raise ValueError('curvature C_ijk must be symmetric in its last two indices (∂²B_i/∂r_j∂r_k)')
         components = []
@@ -486,12 +488,10 @@ class LocalFieldExpansion(_PolynomialField):
         if self._check:
             residuals = self.maxwell_residuals()
             if max(residuals.values()) > 1e-9:
-                import warnings
                 warnings.warn(
                     f'LocalFieldExpansion does not satisfy ∇·B = 0 and ∇×B = 0 (relative residuals {residuals});'
                     ' the gradient must be symmetric and traceless and the curvature symmetric and traceless',
-                    UserWarning,
-                    stacklevel=stacklevel,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
     @property

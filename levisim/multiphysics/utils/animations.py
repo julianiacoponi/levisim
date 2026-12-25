@@ -14,7 +14,7 @@ from tqdm import tqdm
 from levisim.core.logger import logger
 from levisim.core.constants import ħ, kB
 from levisim.core.units import Hz
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.colours import discrete_viridis, discrete_plasma, discrete_magma
 
 from levisim.multiphysics.multitrap import MultiTrap
@@ -143,7 +143,7 @@ def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_sc
             f' the PSD is wrong by about {area_error:.0%}, and with it the phonon number and the temperatures. Use steps'
             ' well below the linewidths 2|Re λ| around the frequencies Im λ of mtrap.drift_eigenvalues, or'
             ' mean_phonon_numbers(steady_state_covariance(mtrap)), which needs no grid.',
-            LevisimWarning, stacklevel=2,
+            LevisimWarning, stacklevel=user_stacklevel(),
         )
 
     # convert Sqq(Ω)dΩ to Sqq(f)df with Hz = 2π

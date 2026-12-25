@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 
 from levisim.core.constants import c
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import (
     degrees,
     fN,
@@ -256,7 +256,7 @@ def find_kicks(
         warnings.warn(
             f'find_kicks: only {len(confirmed)} of {n} kicks were found by both the max and the steepest-rise '
             f'sorting (within {tolerance} samples); the others may be spurious or missing',
-            LevisimWarning, stacklevel=2,
+            LevisimWarning, stacklevel=user_stacklevel(),
         )
 
     kick_times = kick_trace.time_array[kick_indices]

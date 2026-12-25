@@ -16,7 +16,7 @@ from levisim.core.units import (
     megaHz,
 )
 from levisim.core.logger import logger
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.trap import Trap
 from levisim.data.trace import Trace
 
@@ -204,7 +204,7 @@ class Experiment:
                 f'Experiment: {self.file_name} holds digitiser counts, not volts, so dividing them by'
                 ' V_per_m_calibrations_dict gives metres only if the calibrations are in counts/m; for calibrations'
                 ' in V/m give volts_per_count, e.g. 2/32767 for a ±2 V range',
-                LevisimWarning, stacklevel=4,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
         for axis, channel in self.channel_dict.items():

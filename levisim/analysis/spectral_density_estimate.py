@@ -22,7 +22,7 @@ from levisim.core.units import (
 )
 from levisim.core.logger import logger
 from levisim.core.utils import whole_steps
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 
 class SpectralDensityEstimate:
@@ -186,8 +186,7 @@ class SpectralDensityEstimate:
                     'SpectralDensityEstimate: one_sided=True on complex traces discards negative '
                     'frequencies (f < 0) and breaks Parseval\'s theorem; pass one_sided=False (or '
                     'leave one_sided=None) for a two-sided spectrum.',
-                    LevisimWarning,
-                    stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
         if A == B:
@@ -394,7 +393,7 @@ class SpectralDensityEstimate:
         trap = getattr(source, 'trap', None)
         if self.type == 'PSD' and trap is not None and self.A.axis in trap.Γj and kwargs.get('fit', True):
             fit_PSD_kwargs = kwargs.get('fit_PSD_kwargs', {})
-            self.fit_PSD(stacklevel=3, **fit_PSD_kwargs)
+            self.fit_PSD(**fit_PSD_kwargs)
 
     @staticmethod
     def _ensemble_members(source, ensemble):
@@ -719,13 +718,13 @@ class SpectralDensityEstimate:
             warnings.warn(
                 f'SpectralDensityEstimate: the trace {self.A.axis!r} is in {units}, not in metres, so its temperature'
                 ' is None; calibrate the trace first, e.g. with the V_per_m_calibrations_dict of an Experiment',
-                LevisimWarning, stacklevel=3,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         elif getattr(self.source, 'trap_is_default', False):
             warnings.warn(
                 f'SpectralDensityEstimate: the temperature uses the mass of the default bead, {self.source.trap.bead.m:.3g} kg,'
                 ' because the Experiment was given no trap; pass Experiment(..., trap=...) with your bead',
-                LevisimWarning, stacklevel=3,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         return units == 'm'
 
@@ -790,8 +789,6 @@ class SpectralDensityEstimate:
         # the range of Hz values in which to look for the line; None defaults to (1 kHz, min(500 kHz, f_Nyq))
         fit_range=None,
         debug=False,
-        # which line of code the LevisimWarning points at, as in warnings.warn
-        stacklevel=2,
     ):
         """
         Fits the resonance line of a PSD with a Lorentzian on a white floor
@@ -847,7 +844,7 @@ class SpectralDensityEstimate:
                 ' Ωfit and temperature_via_fit are None. A narrow line needs longer segments (fewer num_segments, or a'
                 ' longer trace), and one of several lines a fit_range of its own; pass fit=False if you only need the'
                 ' spectrum',
-                LevisimWarning, stacklevel=stacklevel,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
     @staticmethod

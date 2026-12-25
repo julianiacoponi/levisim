@@ -59,6 +59,7 @@ from levisim.analysis.spectral_density_theory import SpectralDensityTheory
 from levisim.core.constants import μ0, ħ, π
 from levisim.core.logger import configure_logging, current_log_file, logger
 from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod as QLT
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.animations import display_gif
@@ -487,7 +488,7 @@ def test_trap_effective_params_and_inverse_constructors():
     Γ_target = 12.5 * Hz
     gas = Gas.from_damping(Γ_target, bead, T=300.0)
     assert Trap(bead=bead, gas=gas).Γth == pytest.approx(Γ_target, rel=1e-13)
-    with pytest.warns(UserWarning, match='Knudsen'):
+    with pytest.warns(LevisimWarning, match='Knudsen'):
         Gas.from_damping(1e6 * Hz, bead, T=300.0)
 
     # Tweezer.from_frequencies exact inversion (Ωz, Power, and w0 modes)

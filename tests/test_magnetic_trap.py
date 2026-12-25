@@ -265,7 +265,7 @@ def test_multipole_field_is_minus_the_gradient_of_its_potential_in_the_frame_of_
 
 
 def test_local_expansion_checks_maxwell():
-    with pytest.warns(UserWarning, match='does not satisfy'):
+    with pytest.warns(LevisimWarning, match='does not satisfy'):
         LocalFieldExpansion(gradient=np.diag([1.0, 1.0, 1.0]))
     with warnings.catch_warnings():
         warnings.simplefilter('error')
@@ -349,9 +349,9 @@ def test_a_source_keeps_its_own_copy_of_an_array():
 
 def test_an_assigned_expansion_is_checked_like_a_new_one():
     field = LocalFieldExpansion(gradient=np.diag([1.0, 1.0, -2.0]))
-    with pytest.warns(UserWarning, match='does not satisfy') as record:
+    with pytest.warns(LevisimWarning, match='does not satisfy') as record:
         field.gradient = np.diag([1.0, 1.0, 1.0])
-    with pytest.warns(UserWarning, match='does not satisfy') as made:
+    with pytest.warns(LevisimWarning, match='does not satisfy') as made:
         LocalFieldExpansion(gradient=np.diag([1.0, 1.0, 1.0]))
     assert record[0].filename == made[0].filename == __file__
     unchecked = LocalFieldExpansion(check=False)
@@ -1211,8 +1211,8 @@ def test_rigid_body_simulation_paul_trap_noise_and_max_time_step_warning():
     )
     trap = Trap(particle=particle, gas=Gas(P=1e-9 * mbar), fields=[paul])
 
-    # Exceeding max_time_step = 1/(20 * 20 kHz) = 2.5 μs must emit UserWarning
-    with pytest.warns(UserWarning, match='does not resolve PaulTrap'):
+    # Exceeding max_time_step = 1/(20 * 20 kHz) = 2.5 μs must emit a LevisimWarning
+    with pytest.warns(LevisimWarning, match='does not resolve PaulTrap'):
         sim = RigidBodySimulation(trap=trap, Δt=5 * μs, num_samples=5, seed=2, backend='numpy')
 
     # Electrode noise is included in momentum_noise_psd and noise_matrix

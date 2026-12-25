@@ -120,9 +120,8 @@ class KasdinRK4(Integrator):
     Γ_num ≈ (1/12) Ω⁴ Δt³ on an oscillator of angular frequency Ω. In high vacuum where Γ ≲ Γ_num
     this drains thermal energy and violates equipartition: the stationary energy is
     ≈ k_B T Γ / (Γ + Γ_num) (e.g. 0.03 k_B T along z of the default Trap at 1e-6 mbar and
-    Δt = 0.1 μs); use `BAOAB` ('baoab') or choose Δt small enough that (1/12) Ω⁴ Δt³ ≪ Γ.
-    `FreeSpaceSimulation` (and hence `MultiParticleFreeSpaceSimulation`) warns when Γ < 10 Γ_num on
-    any axis.
+    Δt = 0.1 μs); use `BAOAB` ('baoab') or choose Δt small enough that (1/12) Ω⁴ Δt³ ≪ Γ. The
+    simulations warn when an energy changes by more than 10 % (`levisim.simulation.time_step`).
     """
     name = 'vector_4'
     num_stages = 4
@@ -237,10 +236,12 @@ class Heun(Integrator):
     With b = G·√S_k constant (additive noise) the ±S√Δt terms cancel exactly in K1 + K2, so S need
     not be drawn: the scheme reduces to Heun's method with one ΔW per step.
 
-    Stability note: on a harmonic oscillator with damping Γ and frequency Ω, Heun has an
-    amplification factor ``|1 + λΔt + ½(λΔt)²| > 1`` whenever Γ < (1/4) Ω⁴ Δt³, causing exponential
-    numerical blow-up in lightly damped / high-vacuum traps. Use `BAOAB` ('baoab') or `KasdinRK4`
-    ('vector_4') instead.
+    Stability note: Heun adds energy to an oscillator of frequency Ω at the rate (1/4) Ω⁴ Δt³. Against
+    a damping Γ the stationary energy is ≈ k_B T Γ / (Γ - (1/4) Ω⁴ Δt³), and for a smaller Γ
+    (amplification factor ``|1 + λΔt + ½(λΔt)²| > 1``) the motion blows up exponentially, as in lightly
+    damped / high-vacuum traps. It also raises the frequency by the fraction (ΩΔt)²/6. Use `BAOAB`
+    ('baoab') or `KasdinRK4` ('vector_4') instead; the simulations warn when an energy changes by more
+    than 10 % or a frequency by more than 1 % (`levisim.simulation.time_step`).
     """
     name = 'vector_2'
     num_stages = 1

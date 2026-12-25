@@ -166,7 +166,7 @@ class Tweezer(ForceElement):
         - ``w0`` given: fixes geometric mean waist ``w0 = √(wx0 wy0)`` and solves ``Power``.
         - ``Power`` given (or none of the three, defaulting to ``Power = 485 mW``): solves ``w0``.
 
-        Emits `UserWarning` if the resulting waist violates the diffraction limit (``< λ/2``) or
+        Emits a `LevisimWarning` if the resulting waist violates the diffraction limit (``< λ/2``) or
         if the trap depth ``U_depth / (kB · 300 K) < 10``.
         """
         Ωx, Ωy = float(Ωx), float(Ωy)
@@ -208,16 +208,14 @@ class Tweezer(ForceElement):
             warnings.warn(
                 f'Tweezer.from_frequencies: waist ({wx0 / μm:.3f}, {wy0 / μm:.3f}) μm is below the '
                 f'diffraction limit λ/2 = {0.5 * λ / μm:.3f} μm.',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         tw = cls(Power=Power_val, λ=λ, wx0=wx0, wy0=wy0, θ=θ, φ=φ, polarisation=polarisation)
         U_depth = 0.25 * α * tw.E0**2
         if U_depth / (kB * 300.0) < 10.0:
             warnings.warn(
                 f'Tweezer.from_frequencies: shallow trap depth U_depth / kB·300K = {U_depth / (kB * 300.0):.2f} < 10.',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         return tw
 

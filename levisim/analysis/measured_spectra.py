@@ -35,7 +35,7 @@ import numpy as np
 from scipy.optimize import least_squares, nnls
 
 from levisim.analysis.spectral_estimates import force_matrix_fit
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 
 __all__ = [
@@ -322,7 +322,7 @@ def force_matrix_in_thermal_units(on, off, x_band, y_band, xy_band=None, fix_sha
                 f'The thermal line of {axis} is only {num_bins:.1f} frequency bins wide: it shows the finite length of '
                 'the segments behind the spectra more than the damping, so F_xy, and with it the directed force, '
                 'comes out too small. Use spectra from longer segments, with at least 3 bins per linewidth.',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
 
     def fit_settings(f, G, fit):

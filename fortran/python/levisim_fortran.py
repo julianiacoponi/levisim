@@ -402,7 +402,8 @@ def integrate_free_space(
         Stochastic integrator (`'vector_4'` / `'rk4'` for Kasdin RK4, `'vector_2'` / `'heun'`
         for Heun, `'baoab'` for symplectic BAOAB Langevin splitting). An oscillation at Ω has a
         numerical damping rate Ω⁴Δt³/12 with Kasdin RK4 and grows at the rate Ω⁴Δt³/4 with Heun;
-        BAOAB does neither, which matters most in high vacuum.
+        BAOAB does neither, which matters most in high vacuum. A LevisimWarning says, as for
+        `FreeSpaceSimulation`, when `dt` is too long for the trap (`levisim.simulation.time_step`).
     seed : int
         64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided);
         runs with neighbouring seeds, such as 0, 1, 2, ..., are independent.
@@ -411,6 +412,16 @@ def integrate_free_space(
         `'vector_4'`, `(num_steps, 4)` for `'vector_2'` and `(num_steps, 3)` for `'baoab'`, with which
         the trajectory equals that of NumPy/Numba to floating-point round-off.
     """
+    from levisim.simulation.time_step import check_time_step, translational_motions
+
+    runs = {
+        'vector_4': free_space_rk4, 'rk4': free_space_rk4, 'vector_2': free_space_heun, 'heun': free_space_heun,
+        'baoab': free_space_baoab,
+    }
+    if method not in runs:
+        raise ValueError(
+            f'Unknown method {method!r}; expected "vector_4"/"rk4", "vector_2"/"heun", or "baoab"'
+        )
     p_vec = free_space_params_vector(trap)
     X0_arr = np.zeros(6, dtype=np.float64) if X0 is None else _f64(X0, name='X0', ndim=1, shape=(6,))
 
@@ -427,15 +438,13 @@ def integrate_free_space(
     Sth_j = trap.Sth_j
     S = np.array([Sth_j['x'], Sth_j['y'], Sth_j['z'], trap.Sdir], dtype=np.float64)
 
-    if method in ('vector_4', 'rk4'):
-        return free_space_rk4(X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
-    if method in ('vector_2', 'heun'):
-        return free_space_heun(X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
-    if method == 'baoab':
-        return free_space_baoab(X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
-    raise ValueError(
-        f'Unknown method {method!r}; expected "vector_4"/"rk4", "vector_2"/"heun", or "baoab"'
+    X = runs[method](X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
+    check_time_step(
+        'integrate_free_space', {'rk4': 'vector_4', 'heun': 'vector_2'}.get(method, method), dt, num_steps * dt,
+        translational_motions([trap]), friction=max(trap.Γj.values()),
+        option=f'method={method!r}', instead="method='baoab'", symbol='dt',
     )
+    return X
 
 
 # ---------------------------------------------------------------------------

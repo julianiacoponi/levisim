@@ -90,8 +90,9 @@ and solves the exact Floquet secular frequencies (raising `ValueError` if any ax
 
 **Time domain (full rf force):** `FreeSpaceSimulation` evaluates `PaulTrap.force(r, t, particle)` at
 every Runge–Kutta stage. Choose $\Delta t \le 1/(20 f_\mathrm{rf})$ for Kasdin RK4 (`vector_4`) and
-$\Delta t \le 1/(100 f_\mathrm{rf})$ for Heun (`vector_2`); `FreeSpaceSimulation` warns above these
-limits. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and hybrid traps
+$\Delta t \le 1/(100 f_\mathrm{rf})$ for Heun (`vector_2`); the simulations warn above these
+limits. The split step of a nonlinear `CavitySimulation` averages the rf force over each step and needs only
+$\Delta t \le 1/(5 f_\mathrm{rf})$. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and hybrid traps
 (including electrode noise) for runs of at least $2^{14}$ steps (see
 [Performance & Fortran backend](performance_and_fortran.md)).
 

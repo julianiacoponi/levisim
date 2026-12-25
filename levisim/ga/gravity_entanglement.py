@@ -50,7 +50,7 @@ from numga import NumpyContext
 from numga.algebra.algebra import Algebra
 
 from levisim.core.constants import ħ, kB
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.interactions import G_newton
 
 __all__ = [
@@ -210,7 +210,7 @@ def partial_transpose(ρ):
     return -2 * reversed_momentum.dual()
 
 
-def _symplectic_eigenvalues(ρ, stacklevel):
+def _symplectic_eigenvalues(ρ):
     size = np.real(ρ.dot(ρ).to_array())
     join = ρ & ρ                                                      # [...] Vector-
     spread = np.sqrt(np.maximum(np.real(join.dot(join).to_array()), 0.0))
@@ -219,7 +219,7 @@ def _symplectic_eigenvalues(ρ, stacklevel):
         warnings.warn(
             f'the smaller symplectic eigenvalue ν− of this state loses digits to rounding: 4ν−² is a difference of squares, {kept:.0e} of '
             'their size, against 1e-16 in double precision. The state is stretched too far for it (its largest variance is over about 1e5 ν−). '
-            'log_negativity(η, ωt, r, n, released=...) gives E_N in closed form, without this loss', LevisimWarning, stacklevel=stacklevel + 1,
+            'log_negativity(η, ωt, r, n, released=...) gives E_N in closed form, without this loss', LevisimWarning, stacklevel=user_stacklevel(),
         )
     return np.sqrt(np.maximum(size - spread, 0.0)) / 2, np.sqrt(np.maximum(size + spread, 0.0)) / 2
 
@@ -230,7 +230,7 @@ def symplectic_eigenvalues(ρ):
     of its join with itself, both by the metric of Cl(3, 2). A LevisimWarning says when the difference
     loses digits to rounding: once the largest variance is over about 10⁵ ν−, as for r above about 3.
     """
-    return _symplectic_eigenvalues(ρ, stacklevel=2)
+    return _symplectic_eigenvalues(ρ)
 
 
 def state_log_negativity(ρ):
@@ -240,7 +240,7 @@ def state_log_negativity(ρ):
     rounding, with a LevisimWarning; `log_negativity` has no such limit.
     [·]
     """
-    ν, _ = _symplectic_eigenvalues(partial_transpose(ρ), stacklevel=2)
+    ν, _ = _symplectic_eigenvalues(partial_transpose(ρ))
     with np.errstate(divide='ignore'):                                # ν− = 0: rounded away, as the warning says
         return np.maximum(0.0, -np.log(2 * ν))
 
@@ -369,7 +369,7 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
             f'the released masses have fallen onto each other before the end of this run, ωt = {np.max(ωt):.3g}: two '
             f'points at rest meet at ωt = π/(2√(2η)) = {np.pi / 2 / np.sqrt(2 * η):.3g}, spheres touch earlier. This '
             f'entanglement extrapolates gravity expanded about the starting distance; use shorter times.',
-            LevisimWarning, stacklevel=2,
+            LevisimWarning, stacklevel=user_stacklevel(),
         )
     N_common, W_common, det_W_common = _mode_step(0.0 if released else 1.0, ωt)
     _, W_relative, det_W_relative = _mode_step(-2 * η if released else 1 - 2 * η, ωt)

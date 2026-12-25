@@ -55,10 +55,20 @@ from levisim.physics.rotation import finite_size_torque, rotation_vector_between
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.base import StochasticSimulation
+from levisim.simulation.time_step import (
+    ENERGY_LIMIT,
+    SCHEMES,
+    Motion,
+    check_drive,
+    check_time_step,
+    translational_motions,
+)
 
 __all__ = [
     'RigidBodySimulation',
 ]
+
+_AXES = ((0, 1, 2), (1, 2, 0), (2, 0, 1))       # (i, j, k): an axis and the other two
 
 
 def _cross(a, b):
@@ -113,11 +123,13 @@ class RigidBodySimulation(StochasticSimulation):
             frequencies (`override_Ω_dict`) do not replace them, which a LevisimWarning says; only the
             finite-size torque takes its curvature from them (`Trap.finite_size_tensors`)
         num_samples [1e6], Δt [0.01 μs], RK_method ['vector_4'], seed, detection_floor, zero_mean:
-            as `StochasticSimulation`. Kasdin's stochastic Runge–Kutta scheme ('vector_4') is slightly
-            dissipative on an undamped oscillator, at a rate growing as (ΩΔt)³: for a libration at
-            Ω/2π = 800 kHz the energy decays at ≈ 6 × 10³ s⁻¹ with 25 steps per period and ≈ 6 s⁻¹
-            with 250, so resolve the fastest libration with a few hundred steps when its energy
-            matters (heating and feedback cooling rates)
+            as `StochasticSimulation`, without 'baoab'. Kasdin's stochastic Runge–Kutta scheme
+            ('vector_4') damps a libration at Ω numerically, at the rate Ω⁴Δt³/12: at Ω/2π = 800 kHz the
+            energy decays at 6.6 × 10³ s⁻¹ with 25 steps per period and 6.6 s⁻¹ with 250, so resolve the
+            fastest libration with a few hundred steps when its energy matters (heating and feedback
+            cooling rates). A spin at ω raises Ω to as much as Ω + ¾ω here. A LevisimWarning says when
+            the librations, the spin of the initial state, that reached in the run, or the thermal
+            rotation of a free particle need a shorter step (see levisim.simulation.time_step)
         X0 [None]: initial state (13 entries, see the module docstring); by default the particle at
             rest at the origin in its orientation
         r0, v0, ω0 [zeros]: initial position [m], lab velocity [m/s] and lab angular velocity
@@ -342,29 +354,119 @@ class RigidBodySimulation(StochasticSimulation):
 
     def _check_time_step(self):
         """
-        Warns if Δt exceeds an element's max_time_step (e.g. a PaulTrap's 1/(20 f_rf)), matching
-        `FreeSpaceSimulation._check_time_step`
+        Warns if Δt is too long for the motion of the particle in the trap, its librations, the spin of the initial state or
+        the thermal rotation, see `levisim.simulation.time_step`
         """
-        heun = getattr(self.RK_method, 'name', self.RK_method) == 'vector_2'
-        for element in self.trap.fields:
-            Δt_max = element.max_time_step(self.trap.bead)
-            if Δt_max is None:
+        method = getattr(self.RK_method, 'name', self.RK_method)
+        owner = type(self).__name__
+        check_drive(owner, method, self.Δt, [self.trap])
+        R0 = quaternion_to_rotation_matrix(self.q_reference)
+        friction = R0 @ self.Γ_cm @ R0.T + np.diag(self.Γ_feedback) + self.Γ_field
+        if self._eddy_currents is not None:
+            friction = friction + self._eddy_currents.damping_tensor(self.particle)
+        motions = translational_motions([self.trap], damping=[np.diag(friction)], measured=False)
+
+        # turning one principal axis of the polarisability α towards another in linearly polarised light has the stiffness
+        # E0²·Δα/2, whatever the orientation of the particle is now; plus the torques of the trap for the orientation it has
+        E2α = sum((tw.E_field_amplitude(0, 0, 0)**2 * np.real(α + α.conj().T) / 2 for tw, α, _ in self._optics), np.zeros((3, 3)))
+        E2α, axes = np.linalg.eigh(E2α)
+        I = np.einsum('ik,ij,jk->k', axes, self.inertia, axes)
+        light = max(abs(E2α[j] - E2α[k]) / (2 * I[i]) for i, j, k in _AXES)
+        self._Ω_libration = float(np.sqrt(max(light, np.max(self.trap.libration_modes[0])**2)))
+        Γ_rot = np.linalg.eigvalsh((self.Γ_rot + self.Γ_rot.T) / 2)
+        self._Γ_rotation = float(Γ_rot[0]) + (0.0 if self.angular_damping is None else float(np.min(self.angular_damping)))
+        if self._Ω_libration:
+            motions.append(Motion('libration', self._Ω_libration, self._Γ_rotation, self._Ω_libration**4))
+        motions += self._spin_motion(self.angular_velocities_body(self.X0), 'spin of the initial state', self._Ω_libration**4)
+        check_time_step(owner, method, self.Δt, self.time_length, motions, instead='',
+                        friction=max(np.max(np.diag(friction)), Γ_rot[-1]))
+        self._largest_Ω4 = max((m.Ω4 for m in motions), default=0.0)
+        if self.gas_damping and self.gas_noise and method in SCHEMES:
+            self._check_thermal_rotation(method)
+            self._largest_Ω4 += 3 * (kB * self.trap.gas.T / np.linalg.eigvalsh(self.inertia)[0])**2
+
+    def _spin_motion(self, ω, name, slower):
+        """
+        The rotation at the body-frame angular velocities ω, shape (n, 3), as a list of one `Motion`; empty if its Ω⁴ is not more
+        than twice that of the `slower` motions, and for a body whose rotation does not depend on its orientation (a sphere
+        without a torque)
+
+        In the body frame, in which the simulation works, the torques and the angular momentum turn at ω. The integrator
+        changes the energy of the wobble of the rotation axis as that of an oscillation at Ω + (3/4 - I_s/(2 I_p))·ω, with the
+        frequency Ω of the librations and the moments of inertia I_s about the rotation axis and I_p across it. This is an
+        empirical rule, from simulations of 72 spheroids of aspect ratio 1.05 to 3.5 that spin about their long axis: the
+        frequency is right to 4 % up to ω = 2Ω, and for ω = 2Ω to 11Ω between 4 % too low and 19 % too high. About a short axis
+        the change is smaller than that at Ω + ω/4, which is taken there.
+        """
+        speeds = np.linalg.norm(ω, axis=1)
+        isotropic = np.ptp(np.linalg.eigvalsh(self.inertia)) <= 1e-9 * np.max(self.inertia)
+        if isotropic and not self._Ω_libration:
+            return []
+        axes = ω / np.where(speeds > 0, speeds, 1.0)[:, None]
+        I_s = np.einsum('ni,ij,nj->n', axes, self.inertia, axes)
+        I_p = (np.trace(self.inertia) - I_s) / 2
+        Ω4 = float(np.mean((self._Ω_libration + np.maximum(0.75 - I_s / (2 * I_p), 0.25) * speeds)**4))
+        if Ω4 <= 2 * slower:
+            return []
+        return [Motion(name, float(np.sqrt(np.mean(speeds**2))), self._Γ_rotation, Ω4, rotation=True)]
+
+    def _check_thermal_rotation(self, method):
+        """
+        Warns if the integrator changes the energy k_B T/2 of the free rotation about a principal axis by more than 10 %
+
+        The thermal rotation about a principal axis i turns the angular momentum about the other two, j and k, at the root mean
+        square rate Ω_i = √(k_B T/I_i)·√(|1 - I_i/I_j||1 - I_i/I_k|). This has two effects on their energy:
+
+        - the stages of a step see other values of the noise of the spin than the end of the step does, and turn the angular
+          momentum without keeping its length: the energy rises by the fraction C·Γ_i/√(Γ_j Γ_k)·(Ω_i Δt)²·(1 + 5√(Γ_j Γ_k)Δt)²,
+          C = 4 for Kasdin's scheme and 1/4 for Heun's (from their coefficients, and simulated for seven shapes)
+        - the numerical damping c·Γ of an oscillation at the present rate z·Ω_i, with c = (z·Ω_i)⁴Δt³/(12 Γ) for Kasdin's scheme
+          and z normally distributed: the energy falls to the mean of 1/(1 + c). Heun's scheme heats instead
+
+        From Ω_i Δt ≈ 0.5 a fluctuation of the spin makes the scheme unstable, and the energy runs away.
+        """
+        I, axes = np.linalg.eigh(self.inertia)
+        Γ = np.einsum('ik,ij,jk->k', axes, self.Γ_rot, axes)
+        Δt, C, D = self.Δt, {'vector_4': 4.0, 'vector_2': 0.25}.get(method, 0.0), SCHEMES[method].damping
+        z = np.linspace(-6, 6, 1201)
+        changes, steps = [0.0], []
+        for i, j, k in _AXES:
+            Γ_others = np.sqrt(Γ[j] * Γ[k])
+            if not Γ_others > 0:
                 continue
-            if self.Δt > Δt_max:
-                warnings.warn(
-                    f'RigidBodySimulation: Δt = {self.Δt:.4g} s does not resolve {element.label}: use '
-                    f'Δt ≤ {Δt_max:.4g} s (20 steps per rf period or more)',
-                    UserWarning,
-                    stacklevel=4,
-                )
-            elif heun and self.Δt > Δt_max / 5:
-                warnings.warn(
-                    f"RigidBodySimulation: RK_method='vector_2' (Heun, second order) shifts the secular "
-                    f'frequency of a {element.label} by ~1.6% at 20 steps per rf period: use '
-                    f"RK_method='vector_4' or Δt ≤ {Δt_max / 5:.4g} s (100 steps per period)",
-                    UserWarning,
-                    stacklevel=4,
-                )
+            acts = min(1.0, Γ_others * self.time_length)        # a change of the energy takes a time 1/Γ
+            Ω = np.sqrt(kB * self.trap.gas.T / I[i] * abs((1 - I[i] / I[j]) * (1 - I[i] / I[k])))
+            raised = C * Γ[i] / Γ_others * (Ω * Δt * (1 + 5 * Γ_others * Δt))**2
+            if raised * acts > ENERGY_LIMIT:
+                changes.append(raised)
+                steps.append((Ω * Δt, Δt * np.sqrt(ENERGY_LIMIT / raised)))
+            c = abs(D) * Ω**4 * Δt**3 / Γ_others
+            if 3 * c * acts > ENERGY_LIMIT:
+                damped = 1 - np.average(1 / (1 + c * z**4), weights=np.exp(-z**2 / 2))
+                changes.append(-damped if D > 0 else 3 * c)
+                steps.append((Ω * Δt, Δt * (ENERGY_LIMIT / (3 * c))**(1/3)))
+        if steps:
+            change = max(changes, key=abs)
+            warnings.warn(
+                f'{type(self).__name__}: RK_method={method!r} ({SCHEMES[method].name}) does not resolve the free rotation at'
+                f' Δt = {Δt:.4g} s: the thermal spin about one axis of the particle turns the angular momentum about the others by'
+                f' {max(angle for angle, _ in steps):.2g} rad per step. That {"raises" if change > 0 else "lowers"} their energy by about'
+                f' {100 * abs(change):.2g} %, and it runs away from about 0.5 rad on; use Δt ≤ {min(step for _, step in steps):.2g} s',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+
+    def _check_spin_of_the_run(self, X):
+        """
+        Warns, as `_check_time_step` does for the initial state, if the particle has been spun up during the run, by circularly
+        polarised light or an external torque: from its angular velocities at 10 000 times or fewer
+        """
+        if not np.all(np.isfinite(X[-1])):
+            return
+        ω = self.angular_velocities_body(X[::max(1, len(X) // 10_000)])
+        motions = self._spin_motion(ω, 'rotation during the run', self._largest_Ω4)
+        if motions:
+            check_time_step(type(self).__name__, getattr(self.RK_method, 'name', self.RK_method), self.Δt, self.time_length,
+                            motions, instead='')
 
     def _check_measured_frequencies(self):
         """Warns that measured frequencies of the trap (override_Ω_dict) do not replace the forces of its elements"""
@@ -618,6 +720,7 @@ class RigidBodySimulation(StochasticSimulation):
         return self._noise_psd
 
     def record(self, X):
+        self._check_spin_of_the_run(X)
         self.positions = X[:, 0:3]
         self.quaternions = X[:, 6:10]
         self.angles = rotation_vector_between(self.q_reference, self.quaternions)
