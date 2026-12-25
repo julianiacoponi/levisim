@@ -21,9 +21,9 @@ pip install -e ".[dev]"          # editable install with pytest and ruff
 
 | Extra | Installs | Purpose |
 |---|---|---|
-| `fast` | `numba>=0.59` | Compiled JIT kernels for time-domain SDEs ([Performance & Fortran](guide/performance_and_fortran.md)) |
+| `fast` | `numba>=0.60` | Compiled JIT kernels for time-domain SDEs ([Performance & Fortran](guide/performance_and_fortran.md)) |
 | `mie` | `miepython>=3.0` | Exact Mie scattering for spheres (also pulls `numba`; pass `backend='numpy'` or `LEVISIM_DISABLE_NUMBA=1` to keep the NumPy reference loop) |
-| `ga` | `numga` | Geometric-algebra subpackage (`levisim.ga`) using extensors |
+| `ga` | `numga` | Geometric-algebra subpackage (`levisim.ga`) using extensors (needs Python ≥ 3.11) |
 | `notebooks` | `jupyterlab`, `ipykernel`, `nbclient`, `networkx`, `sympy` | Running the tutorial, showcase, and paper notebooks |
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, … | Building this documentation site |
 | `dev` | `pytest`, `pytest-xdist`, `ruff`, `nbstripout`, `pre-commit`, `build`, `twine` | Running tests, linting, and packaging |

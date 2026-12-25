@@ -160,8 +160,9 @@ pip install -e ".[dev]"              # editable install from a clone with pytest
 
 | Extra | Installs | Purpose |
 |---|---|---|
-| `fast` | `numba>=0.59` | Compiled JIT kernels for free-space, cavity, Paul, magnetic, and multi-particle SDEs |
+| `fast` | `numba>=0.60` | Compiled JIT kernels for free-space, cavity, Paul, magnetic, and multi-particle SDEs |
 | `mie` | `miepython>=3.0` | Exact Mie scattering for spheres beyond the dipole limit (also pulls `numba`) |
+| `ga` | `numga` | The geometric-algebra subpackage `levisim.ga` (needs Python ≥ 3.11) |
 | `labs` | `levisim-labs` | The interactive 3D web labs and their local server, `levisim-web` (a separate 2 MB distribution) |
 | `notebooks` | `jupyterlab`, `ipykernel`, `nbclient`, `networkx`, `sympy` | Running the tutorial, showcase, and paper-reproduction notebooks |
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, `numga`, … | Building the Sphinx documentation site and interactive showcase plots |

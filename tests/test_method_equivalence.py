@@ -105,7 +105,7 @@ def test_optical_spectra_agree_across_non_analytic_methods(make_mtrap, system, s
     Homodyne and heterodyne spectra must agree across the non-analytic methods
 
     TNT LAM is excluded: it does not account for input-output theory, so it cannot produce
-    optical spectra (comparison.py skips it for optical spectrum types for the same reason).
+    optical spectra.
     """
     mtrap = build(make_mtrap, system)
     methods = [LAM, HYBRID_LAM, NUMERICAL_H]

@@ -16,7 +16,10 @@ The tests of the web labs' 3D scenes, and those that use whole pages as a visito
 in `package-lock.json` into `./node_modules` (without it they skip, as do all the web parity tests
 without node).
 
-Tests run automatically on every pull request and push to main in `.github/workflows/tests.yml`. Note that
+Tests run automatically on every pull request and push to main in `.github/workflows/tests.yml`: without the
+optional parts on Python 3.10 to 3.13, with the lowest versions that `pyproject.toml` allows on Python 3.10, and
+with everything optional (numba, miepython, numga, Fortran, node, sphinx and plotly) on Python 3.11 and 3.13. In
+the last two runs nothing may be skipped, since a skip would mean that a part is missing or does not load. Note that
 `tests/test_import.py::test_no_multitrap_fixtures_built_at_import` spawns a clean subprocess and
 expects the working directory on `sys.path` (fails if `PYTHONSAFEPATH` is set without installing
 `levisim`).
