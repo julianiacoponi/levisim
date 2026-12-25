@@ -123,8 +123,8 @@ bands).
   oscillation at the rate $\Omega^4\Delta t^3/4$, makes it unstable when the damping is smaller, and raises its
   frequency by the fraction $(\Omega\Delta t)^2/6$.
 - **BAOAB** (`RK_method='baoab'`; Leimkuhler and Matthews (2015)): Langevin splitting for free-space simulations.
-  It adds no damping, so take it in high vacuum: the position variance in a harmonic trap is exact, and the
-  frequency is too high by the fraction $(\Omega\Delta t)^2/24$.
+  It adds no damping, so take it in high vacuum: the position variance in a harmonic trap is exact, that of the
+  momentum too small by the fraction $(\Omega\Delta t)^2/4$, and the frequency too high by $(\Omega\Delta t)^2/24$.
 - **Seeding & backend:** Pass `seed=...` for an isolated `np.random.default_rng` stream (`seed=None`
   uses NumPy's legacy global stream). With `levisim[fast]` (Numba) installed, `backend='auto'` compiles
   runs of at least $2^{14}$ steps across tweezers, `PaulTrap`, `MagneticTrap`, `HarmonicPotential`,

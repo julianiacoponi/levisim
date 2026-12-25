@@ -56,7 +56,170 @@ platform for levitated optomechanics.
   homodyne/heterodyne conventions and Numba threshold docs, condensed `DISCLAIMER.md`, and clean
   GitHub Pages builds (excluding `.doctrees`).
 
-### Fixed (found in the pre-1.0.0 audit)
+### The physics audit before 1.0.0 (#208–#223)
+
+Every formula, sign, unit and default was checked once more before the release: derived again, compared
+with exactly solvable cases, and compared between the implementations (Python, numba, Fortran, the browser
+labs and `levisim.ga`). Errors were also planted in copies of the code to see whether the tests notice: 308
+of 615 passed every test before the audit, none does now. The sixteen issues hold the derivations.
+
+#### Results that change
+
+"Before" is 1.0.0rc1, or `main` just before the audit (†) for what 1.0.0rc1 did not have.
+
+| What, and why | Example | Before | Now |
+|---|---|---|---|
+| Cooled phonon numbers of a `Dimension` include photon recoil and the backaction of the light (#214) | x1, y1 of one bead in the shelf's cavity, 1e-6 mbar | 42.9, 51.1 | 46.5, 53.5 |
+| | the same at 1e-9 mbar | 0.043, 0.051 | 3.7, 2.5 |
+| Frequencies when only some axes are measured: the others keep their static cavity shift (#220) | Ωz/2π at Φ = π/4 with `override_Ω_dict={'x': ...}` | 35.06 kHz † | 41.78 kHz |
+| Photon recoil along the beam (#208) | `Trap()` | 3.38e5 /s | 3.10e5 /s |
+| Torque noise of a particle that absorbs light (#209) | gold sphere of 40 nm radius in the default tweezer | 0 | 2.7e-55 N²m²/Hz |
+| Librations with `finite_size_torque` (#209) | dumbbell of two spheres of 136 nm radius | 157.9, 205.1 kHz | 152.5, 200.9 kHz |
+| `Gas.from_damping` for particles that are not spheres (#209) | disc with semi-axes of 5 and 200 nm, 1 kHz | 0.90 mbar † | 0.15 mbar |
+| Momentum that a `Kick` delivers, in units of K p_th (#212) | the default kick; one of 10 ns between two time steps | 1.25; 0 | 1; 1 |
+| Temperature from the variance along an rf axis of a `PaulTrap` (#210) | gas of 300 K, \|q\| = 0.3 and 0.6 | 319, 423 K | 300 K |
+| Tweezer 1 μm beside the centre of a `PaulTrap`: displacement and micromotion (#210) | 150 charges, 900 V at 20 kHz | 5.4 nm, 810 nm | −0.09 nm, 13.5 nm |
+| Rotation of a conductor in a magnetic field, `EddyCurrentDamping` in `RigidBodySimulation` (#211) | bismuth sphere at 0.5 T, 100 rad/s at the start, after 0.2 s | 100 rad/s | 32.4 rad/s |
+| Escape barrier of a magnetic trap between pole pieces (#211) | `magnetic_trap_report` | up to 69 % too high | |
+| Couplings that a `Dimension` reports at a nonlinear equilibrium (#220) | gxy, gxz, gyz at Φ = π/4 | −911, −1507, −1615 Hz | −1042, −1035, −1109 Hz |
+| Decoherence budget of a hot particle: new row `gas_hot_surface` (#220) | x1 with `T_internal=1000`, gas | 2.9e5 /s | 2.9e5 + 3.1e5 /s |
+| Output modes of the cavity with the default quadrature (#218) | two beads, two axes, 20 kHz Lorentzian, 1e-9 mbar | E_N = 0.77 | E_N = 0.26 |
+| `two_tone_traps` with several tweezers: every particle feels the light of all of them (#218) | phonons along x, y of a particle at a node, the other at Φ = π/4 | 28, 23 | 292, 413 |
+| Uncertainties of `SpectralDensityEstimate.fit_PSD` (#217) | | 3 to 16 times too small | |
+| Photon records in volts, `VoltageConversion` (#219) | shot noise at 1064 nm with 0.7 A/W | 18 % too low | |
+| `DarkFocusTweezer`: the light is averaged over the sphere (#215) | Almeida preset: depth; corner frequencies along x, z | 121 k_BT; 11, 22 Hz † | 17 k_BT; 23, 4.5 Hz |
+| Two-tone lab: the exact periodic state, not the rotating-wave model (#221) | E_N with the opening settings | 0.192 † | 0.130 |
+
+- **Seeded runs** with correlated noise (`RigidBodySimulation`, `CavitySimulation`, `'baoab'` with a directed force)
+  change their numbers once, not their statistics: they no longer depend on the LAPACK library.
+- **On `main` since 1.0.0rc1, before the audit:** `Trap.τx` is 1/Γx (it was 2π/Γx), the mean free path at 1 mbar is 67
+  μm (it was 0.65 nm), `Gas.KE` is 3/2 k_BT (it was 15 % less), and `T_eff` of a particle that is not a sphere takes
+  the damping of each axis (spheroid of 120 and 60 nm, feedback of 1 kHz, 1 mbar: 153.8, 153.8 and 121.1 K, it was
+  135.5, 135.5 and 165.9 K).
+
+#### What existing scripts may need to change
+
+- `FocussingOptics.F_scattering(x, y, z)` takes a position and returns the force as a vector. It took an intensity S
+  and returned σ_ext S/c, which is 19 % too high on the axis of a lens of NA 0.77.
+- `SpectralDensityEstimate.fit_PSD` has lost `A0`, `ftol` and `maxfev`; `fit_params` has the white floor as a fourth
+  entry; `Γ` is `Γfit`. Lines that the segments do not resolve give a warning and `None`.
+- `Experiment` takes the traces of `.bin` files as counts unless `volts_per_count` is given. `Experiment` and
+  `SpectralDensityEstimate` raise a `TypeError` for unknown keywords, like the other classes.
+- Two `MagneticTrap` or two `EddyCurrentDamping` elements in one `Trap` raise a `ValueError`, since energy and
+  friction are quadratic in the total field. Pass one element with the sum of the sources.
+- `brownian_bath=True` works with the three linear-amplifier methods. The other methods, and the functions that they
+  are built from, raise `NotImplementedError` instead of returning the result of the rotating-wave bath.
+- Input that was misread or ignored raises a `ValueError`: toy parameters with unknown labels, frequencies of zero or
+  below, or a `g_direct` pair in both orders; invalid entries of `override_Ω_dict`; `detection_floor` for an unknown
+  trace; an unknown `simulation_group`; an `X0` of the wrong shape; covariance matrices of the wrong size, and unknown
+  labels in them (these gave a `KeyError`).
+- Own integrators need an argument `impulse=None`: `drift(t, X)` no longer contains the kicks, which the simulations
+  add as impulses. A `Trap` subclass that overrides `kick_force` must override `kick_impulse(t0, t1)` too.
+- `a`, `b` and `c` of a `Spheroid` are read-only (set `a_axial` and `b_equatorial`). Positions, fields and stiffnesses
+  given as arrays are copied, so editing the array later has no effect.
+- An interaction that uses the traps, such as `OpticalBinding`, is copied by every system it is given to: read
+  `system.interactions`, not the object that was passed in.
+- Gone: `DarkFocusTweezer.mie_overlap_factor` (see `mean_intensity`), `nonlinear_cavity.lyapunov_sample`,
+  `backends.MIN_PARTICLES_TO_THREAD` and the argument `num_particles` of `choose_threading`.
+- Gone since 1.0.0rc1, before the audit: `levisim.core.elk` with the `elk` extra and the `levisim-logs` command,
+  `levisim.core.testing`, `levisim.multiphysics.utils.comparison`, the stored pickles of the power series and
+  `Trap.Sψψ`. `find_kicks` and its companions moved from `levisim.core.utils` to `levisim.physics.kick`.
+- The `fast` extra needs numba 0.60 or newer.
+
+#### Fixed
+
+- **Optics and particles (#208):** the scattering force of a strong focus; the polarisability of tabulated, complex
+  and birefringent particles in `FocussingOptics` (some gave nan); the sign of Re α with every miepython from 3.0 on;
+  `Spheroid` and `Dumbbell` whose dimensions are edited in place; the depolarisation factors of dumbbells, so that
+  they work in a `MagneticTrap`; sourced diamagnetic susceptibilities for diamond, silicon, gold, vaterite and the
+  default silica. A permittivity with gain is refused.
+- **Gas and rotation (#209):** gas damping of flat ellipsoids (up to 27 % low for a 1:200 disc), and of a
+  `TabulatedParticle` in another gas; `RigidBodySimulation` includes the directed noise β; `SpectralDensityTheory.γxy`
+  takes the noise of each axis. `Gas` refuses meaningless pressures, temperatures and accommodation coefficients.
+- **Equilibrium and Paul traps (#210):** `Trap.find_equilibrium` no longer fails on roots that are exact to rounding.
+  The static balance beside an rf field uses the exact time average of its force. Spectra along an rf axis give the
+  right temperature (300 K read 341 K at |q| = 0.3).
+- **Magnetic traps (#211):** the torque of a field gradient on rods and discs; sources that follow parameters assigned
+  later; second derivatives far from a source; eddy currents in anisotropic conductors such as graphite; the sign of
+  the guide's levitation condition, and its Meissner example, which now levitates.
+- **Kicks and interactions (#212):** overlapping kicks add up; the nonlinear cavity simulation applies kicks;
+  `OpticalBinding` follows `tweezer_phase_sign_convention=-1` (g12 and g21 were interchanged); compiled runs stop
+  where two particles touch, as the NumPy ones do; systems no longer change each other through a shared interaction.
+- **Fortran (#213):** neighbouring seeds give independent runs; NaN input and failures of LAPACK are reported instead
+  of ending the Python process; impossible options of the command-line program are refused, and so are traps with a
+  force of their own, which the engine would leave out.
+- **Calculation methods (#214):** one stability criterion everywhere; `to_toy_params` exports masses and phases, so
+  that the rebuilt system has the same spectra; an edit of a tweezer, bead or gas after the construction of a
+  `MultiTrap` is reported instead of ignored; librations with a flipped polarisation no longer raise a `KeyError`.
+- **Dark focus (#215):** the trap depth is the lowest pass out of the trap; positions, kurtosis and corner frequencies
+  are those of the coordinates that a detector sees; metals are pushed out of the dark core; open beams and spheres
+  too large for the bottle are reported as such.
+- **Geometric algebra (#216):** `mode_eigenvalues` finds every mode once or raises; entanglement by gravity at any
+  squeezing (it was inf or 0 from r = 4.5 on); `axial_force_ratio` at low aperture (up to 3 times too low); tweezers
+  in a dense medium; the page's graphite, bismuth, feedback and gravity scenes agree with levisim.
+- **Spectral estimates (#217):** fits of lines narrower than the bins ran for hours or gave negative temperatures;
+  `temperature_via_area` counted the detection floor as motion; `averaging_time` counted overlapping samples more than
+  once; overflow of 16-bit traces; phonon numbers from a grid that is not ascending.
+- **Quantum states (#218):** `dimension_covariance` returned the next dimension when the cavity mode was left out;
+  `gaussian_discord` and the entropies lost their digits near pure states; `is_entangled` and `is_physical` misjudged
+  strongly squeezed states.
+- **Simulations (#219):** the time step is checked for every trap and simulator, not for tweezers only (at 1e-2 mbar
+  and 0.1 μs the default integrator leaves 21 % of the thermal energy at 156 kHz, in silence for a
+  `HarmonicPotential`); the compiled loops respect overridden methods; forces of user-written elements act in every
+  simulation; `'baoab'` refuses forces that it would leave out; librations are recorded in rad; saved runs of a
+  `RigidBodySimulation` are named after their description.
+- **MultiTrap (#220):** the recoil of all beams, also away from the focus; damping and noise of eddy currents and
+  electrodes; an equilibrium is never a saddle; the time-averaged rf force in the nonlinear model;
+  `static_cavity_shift` holds the cavity's part only; direct couplings of the axes that are left out are reported.
+- **Web labs (#221):** the modulator and the waveplate on the bench change the physics, not only the labels; narrow
+  lines are drawn to their full height; one verdict on stability, with advice that lowers the growth rate; comb
+  presets open stable; the Piotrowski 2023 preset has the parameters of the paper; the Paul lab draws the exact
+  spectra of Hill's equation; the magnetic lab counts margin and depth between the pole pieces only, and damps
+  graphite with currents across its layers; the runs of the Python server scatter about the curves on the page.
+
+#### Added
+
+- `Trap.libration_modes`, `Trap.kick_impulse`, `Gas.knudsen_number`, `Particle.medium_polarisability_tensor`,
+  `FocussingOptics.effective_polarisability_tensor`, `MieComparison.extinction_ratio` and `absorption_ratio`.
+- `PaulTrap.static_force`, `static_stiffness`, and `extra_stiffness` for its micromotion; conductivity tensors for
+  `EddyCurrentDamping`, with `rigid_body_friction_tensor`; `bounds` for the escape barrier of a magnetic trap.
+- `DarkFocusTweezer.mean_intensity`, `radiation_pressure_cross_section` and `scattering_force_estimate`;
+  `Casimir(T=...)`; `common_cavity_field` for `two_tone_traps`.
+- `SpectralDensityEstimate.effective_averages`, `floor_fit`; `Dimension.backaction_heating_rate`, `Γ_gas` and
+  `element_heating_rate`; `covariance.require_steady_state` and `missing_quantum_noise`;
+  `levisim.ga.array_modes.bath_occupancies`.
+- `MultiTrap` accepts traps without a tweezer in a cavity. A cavity's waist and mirrors can be assigned later.
+
+#### Warnings
+
+levisim advises where it used to be silent. Each `LevisimWarning` names the cause and a way out, and points at the
+line of your script. The new ones say when
+
+- **a model leaves its range:** particles too large for a point dipole, in a tweezer or in optical binding; a gas too
+  dense for free-molecular damping; an elongated focus; radiation pressure in a dark focus; Casimir forces at distances
+  where the temperature matters; coupled librations; a power series that cancels; a charge given in coulombs;
+- **something that matters is left out:** photon recoil in a run without a cavity, noise of a trap's elements, kicks
+  in the linear cavity model, direct couplings of an axis that is not modelled, options that the nonlinear model does
+  not use, an edit after the construction of a `MultiTrap`;
+- **a run cannot be trusted:** steps too long for the oscillation, the damping, the rotation or an rf field; a run
+  that diverged; a start state beyond the harmonic part of the trap; a saved run that is overwritten;
+- **a trap does not hold the particle:** a repulsive axis, a Paul trap outside its stability regions, drag that
+  weakens the pseudopotential, forces that balance at a saddle;
+- **a result is no quantum state:** covariance matrices below the uncertainty relation, a non-reciprocal coupling
+  without the noise that it brings, output filters that overlap, spectra below the vacuum level.
+
+#### Tests, notebooks and documentation (#222, #223)
+
+- The tests refuse comparisons whose default absolute tolerance hides the result, and compare every control of the
+  labs in both engines. CI runs all optional parts on Python 3.11 and 3.13 and allows no skipped test there.
+- All 42 notebooks were checked, corrected and run again. CI compares what they print with the stored output
+  (`notebooks/check_outputs.py`; the zoo of phase-dependent functions is stored without output). Conclusions that
+  rested on one random seed or a short run now have the statistics they need, and differences from published numbers
+  are stated with their likely cause.
+- The examples on every documentation page run, and figures whose stored data no longer came from the present code
+  were drawn again.
+
+### Fixed (found in the first audit before 1.0.0)
 - **Paul trap stability (#168):** `PaulTrap` stability and β cover every Mathieu stability region, not
   only the first, so hybrid Paul + tweezer traps no longer report "unstable" with NaN frequencies
   (Python, the Paul web lab and `levisim.ga`).
