@@ -959,7 +959,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
             'Pyrolytic Graphite',
             float(PYROLYTIC_GRAPHITE.ρ),
             np.asarray(PYROLYTIC_GRAPHITE.χ_m, dtype=float),
-            float(np.max(np.diag(PYROLYTIC_GRAPHITE.conductivity))),
+            PYROLYTIC_GRAPHITE.conductivity,
         ),
         'bismuth': (
             'Bismuth',
@@ -971,13 +971,13 @@ def compute_magnetic_spectra(params: dict) -> dict:
             'Diamond',
             float(DIAMOND.ρ),
             float(DIAMOND.χ_m),
-            0.0,
+            None,
         ),
         'silica': (
             'Fused Silica',
             float(FUSED_SILICA.ρ),
             float(FUSED_SILICA.χ_m),
-            0.0,
+            None,
         ),
     }
     mat_key = str(params.get('material', 'graphite')).lower()
@@ -1005,7 +1005,7 @@ def compute_magnetic_spectra(params: dict) -> dict:
     eddy_on = bool(params.get('eddy_damping', True))
     num_points = int(_float_param(params, 'num_points', 300, min_value=32, max_value=1500))
 
-    mat = Material(mat_name, ρ=rho, χ_m=chi_m, conductivity=(sigma if sigma > 0 else None))
+    mat = Material(mat_name, ρ=rho, χ_m=chi_m, conductivity=sigma)
     particle = Sphere(r=radius_um * μm, material=mat)
     m = float(particle.m)
     g_acc = gravity_g * 9.80665
@@ -1075,8 +1075,8 @@ def compute_magnetic_spectra(params: dict) -> dict:
     Gamma_gas = float(trap_obj.Γth)
     # one-sided force PSD of each axis: gas, 2 Sth = 4 m kB T Γth, plus the eddy-current noise
     S_F = np.full(3, 2.0 * float(trap_obj.Sth))
-    if eddy_on and sigma > 0:
-        eddy = EddyCurrentDamping(source, position=r_eq, conductivity=sigma, temperature=temperature_K)
+    if eddy_on and sigma is not None:
+        eddy = EddyCurrentDamping(source, position=r_eq, temperature=temperature_K)
         eddy_rates = eddy.damping_rates(particle)
         Gamma_eddy_x, Gamma_eddy_y, Gamma_eddy_z = (float(eddy_rates[0]), float(eddy_rates[1]), float(eddy_rates[2]))
         S_F += 2.0 * np.diag(eddy.noise(particle))

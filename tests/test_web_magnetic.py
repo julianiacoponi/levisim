@@ -468,6 +468,26 @@ def test_magnetic_matches_core_eddy_gas_materials_b0_and_6ray_depth():
     assert S_high.max() == pytest.approx(S_low.max(), rel=5e-3, abs=0)
 
 
+@pytest.mark.parametrize('field_model', ['quadrupole', 'multipole'])
+def test_eddy_currents_of_graphite_have_to_cross_its_layers(field_model):
+    """
+    The vertical motion changes the field in the plane of the layers. Its currents flow along the layers and across them,
+    with 2·2e5·200/(2e5 + 200) = 399.6 S/m instead of the 2e5 S/m of the layers, which would brake 500 times too much
+    """
+    params = {'material': 'graphite', 'field_model': field_model, 'b_grad_T_m': 5000.0, 'gap_mm': 0.3, 'radius_um': 30.0,
+              'pressure_mbar': 1e-9, 'num_points': 64}
+    for res in [compute_magnetic_spectra(params)] + ([_run_js_magnetic(params)] if NODE is not None else []):
+        tel = res['telemetry']
+        gradient = 2 * 5000.0 if field_model == 'quadrupole' else tel['grad_eq_T_m']
+        Γ_y = 2 * 2e5 * 200 / (2e5 + 200) * (30e-6 * gradient)**2 / (10 * PYROLYTIC_GRAPHITE.ρ)
+        assert tel['gamma_eddy_y_Hz'] == pytest.approx(Γ_y / (2 * np.pi), rel=1e-9, abs=0)
+        if field_model == 'quadrupole':
+            # the axial motion changes the field along the c axis: currents within the layers, 2e5 S/m. Beside the lines
+            # S·(ω_j² - ω²)² is the force noise, in proportion to the damping
+            force_x, force_z = (res[S][-1] * (tel[f_j]**2 - res['f_Hz'][-1]**2)**2 for S, f_j in (('Sxx', 'fx_Hz'), ('Szz', 'fz_Hz')))
+            assert force_z / force_x == pytest.approx((2e5 + 200) / (2 * 200), rel=1e-4, abs=0)
+
+
 def test_server_magnetic_damping_comes_from_the_library(monkeypatch):
     """The server takes the gas damping and the force noise from Trap (and EddyCurrentDamping) rather
     than from a copy of their formulas, so that JS-vs-server parity tests the library."""
@@ -512,7 +532,8 @@ def test_js_magnetic_follows_the_core_in_every_control():
     trap = dict(material='bismuth', b_grad_T_m=500, gap_mm=0.8, radius_um=60, gravity_g=0.8, pressure_mbar=3e-4, temperature_K=280, num_points=40)
     changes = [dict(eddy_damping=False), dict(shape_correction=False), dict(rho_kg_m3=7000), dict(material='graphite'), dict(b_grad_T_m=700),
                dict(gap_mm=1.1), dict(radius_um=40), dict(gravity_g=1.3), dict(pressure_mbar=3e-2), dict(temperature_K=150),
-               dict(field_model='multipole', b_grad_T_m=11_000, gap_mm=0.075, a3_over_a2=-0.5, a4_over_a2=-0.3, radius_um=4)]
+               dict(field_model='multipole', b_grad_T_m=11_000, gap_mm=0.075, a3_over_a2=-0.5, a4_over_a2=-0.3, radius_um=4),
+               dict(field_model='multipole', material='graphite', b_grad_T_m=11_000, gap_mm=0.075, radius_um=30)]
     assert_engines_agree_in_every_control(MAGNETIC_JS, 'computeMagneticSpectraJS', compute_magnetic_spectra, trap, changes, rtol=1e-8)
 
 

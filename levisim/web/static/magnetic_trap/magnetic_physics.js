@@ -32,14 +32,25 @@ export const UM = 1e-6;
 export const MBAR = 100.0;
 
 // Aligned with levisim/physics/materials.py (PYROLYTIC_GRAPHITE, BISMUTH, DIAMOND, FUSED_SILICA).
-// Pyrolytic graphite uses its full diagonal susceptibility tensor diag([-8.5e-5, -8.5e-5, -4.5e-4])
-// (c-axis along z, matching PYROLYTIC_GRAPHITE.χ_m) and in-plane conductivity (2.0e5 S/m).
+// Pyrolytic graphite has a susceptibility and a conductivity for each axis, with the c axis (normal to its layers) along z.
 export const DIAMAGNETIC_MATERIALS = {
-  graphite: { name: 'Pyrolytic Graphite', rho: 2200.0, chi_m: [-8.5e-5, -8.5e-5, -4.5e-4], sigma: 2.0e5 },
+  graphite: { name: 'Pyrolytic Graphite', rho: 2200.0, chi_m: [-8.5e-5, -8.5e-5, -4.5e-4], sigma: [2.0e5, 2.0e5, 200.0] },
   bismuth:  { name: 'Bismuth',            rho: 9747.0, chi_m: -1.70e-4, sigma: 8.7e5 },
   diamond:  { name: 'Diamond',            rho: 3515.0, chi_m: -2.2e-5, sigma: 0.0 },
   silica:   { name: 'Fused Silica',       rho: 2201.0, chi_m: -1.128e-5, sigma: 0.0 },
 };
+
+/**
+ * Conductivity [S/m] of the eddy currents that a change of the field along x, y and z drives in a sphere. They flow around
+ * that axis, through the two other directions in turn: 2σ_bσ_c/(σ_b + σ_c), as in levisim's EddyCurrentDamping.
+ */
+function circularConductivity(sigma) {
+  const s = Array.isArray(sigma) ? sigma : [sigma, sigma, sigma];
+  return s.map((_, i) => {
+    const b = s[(i + 1) % 3], c = s[(i + 2) % 3];
+    return b + c > 0 ? (2.0 * b * c) / (b + c) : 0.0;
+  });
+}
 
 /** Gradient at the field zero of the quadrupole term alone: G0 = QUAD_GRADIENT_FACTOR |a2| / r0. */
 export const QUAD_GRADIENT_FACTOR = Math.sqrt(15.0 / PI) / 4.0;
@@ -590,12 +601,13 @@ export function computeMagneticSpectraJS(rawParams = {}) {
   const Tgas = p.temperature_K;
   const vth = Math.sqrt((8.0 * KB * Tgas) / (PI * M_AIR));
   const GammaGas = (1.0 + PI / 8.0) * (1.0 / (rho * r)) * ((M_AIR * vth * Pgas) / (KB * Tgas));
-  const eddyFactor = p.eddy_damping && mat.sigma > 0 ? (mat.sigma * r * r) / (10.0 * rho) : 0.0;
-  const gradX = multipole ? gradEq : bp;
-  const gradY = multipole ? gradEq : 2.0 * bp;
-  const GammaEddyX = eddyFactor * gradX * gradX;
-  const GammaEddyY = eddyFactor * gradY * gradY;
-  const GammaEddyZ = multipole ? 0.0 : GammaEddyX;
+  // In the quadrupole a motion changes the field along itself; between the pole pieces a motion along x changes B_y,
+  // one along y changes B_x and one along z nothing
+  const eddyFactor = p.eddy_damping ? (r * r) / (10.0 * rho) : 0.0;
+  const [sigmaX, sigmaY, sigmaZ] = circularConductivity(mat.sigma);
+  const GammaEddyX = eddyFactor * (multipole ? sigmaY * gradEq ** 2 : sigmaX * bp ** 2);
+  const GammaEddyY = eddyFactor * (multipole ? sigmaX * gradEq ** 2 : sigmaY * (2.0 * bp) ** 2);
+  const GammaEddyZ = multipole ? 0.0 : eddyFactor * sigmaZ * bp ** 2;
 
   const Gx = GammaGas + GammaEddyX;
   const Gy = GammaGas + GammaEddyY;
