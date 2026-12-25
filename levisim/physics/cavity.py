@@ -74,7 +74,7 @@ class Cavity:
         self.L = float(kwargs.get('L', 1.223*cm))
 
         # ------------------------------------------------------------------------------------------
-        # Cavity mode profile waist at centre
+        # Cavity mode profile waist at centre (also as `w`, the name of the keyword)
         # [m]
         self.waist = float(kwargs.get('w', 61*μm))
 
@@ -110,7 +110,6 @@ class Cavity:
                     f'κ = {float(self.override_κ):.6g} differs from the sum of κ_ports and κ_loss ({total:.6g}):'
                     ' give κ_ports (and κ_loss) only, or rates that add up to κ'
                 )
-            self.override_κ = total
         self._check_ports()
 
         # ------------------------------------------------------------------------------------------
@@ -192,7 +191,7 @@ class Cavity:
                 f'\n    ωd_total/2π = {self.ωd_total / Hz:.5e} Hz'
                 f'\n    Ed_total = {self.Ed_total:.5e} J'
             )
-        κ_note = ' (overridden; L/Finesse not used)' if self.override_κ is not None else ''
+        κ_note = ' (overridden; L/Finesse not used)' if self.override_κ is not None or self.κ_ports is not None else ''
         return (
             f'Cavity(id={id(self)}'
             f'\n    Length = {self.L / cm:.5f} cm'
@@ -224,6 +223,18 @@ class Cavity:
             f'\n    κ_ports/2π = ({ports}) kHz, κ_loss/2π = {self.κ_loss / kHz:.5f} kHz'
             f'\n    detected_port = {self.detected_port} (η_port = {self.detected_port_efficiency:.5f})'
         )
+
+    @property
+    def w(self):
+        """
+        The waist of the cavity mode under the name of its keyword; the same as `waist`
+        [m]
+        """
+        return self.waist
+
+    @w.setter
+    def w(self, value):
+        self.waist = float(value)
 
     ################################################################################################
     # FABRY-PEROT PORTS
@@ -277,9 +288,11 @@ class Cavity:
     @property
     def κ(self):
         """
-        Cavity energy decay rate
+        Cavity energy decay rate: the sum of `κ_ports` and `κ_loss` if the ports are given, else the given κ, else π c/(Finesse·L)
         [2π·Hz]
         """
+        if self.κ_ports is not None:
+            return sum(self.κ_ports) + self.κ_loss
         if self.override_κ is not None:
             return float(self.override_κ)
         return π * c / (self.Finesse * self.L)

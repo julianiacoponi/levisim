@@ -426,13 +426,11 @@ class PaulTrap(ForceElement):
         if not np.isfinite(self.r0) or self.r0 <= 0:
             raise ValueError(f'r0 must be a positive length, not {r0}')
         self.U_dc = float(U_dc)
-        self.geometry = _geometry(geometry, 'geometry')
-        self.dc_geometry = self.geometry.copy() if dc_geometry is None else _geometry(dc_geometry, 'dc_geometry')
-        self.dc_r0 = self.r0 if dc_r0 is None else float(dc_r0)
-        if not np.isfinite(self.dc_r0) or self.dc_r0 <= 0:
-            raise ValueError(f'dc_r0 must be a positive length, not {dc_r0}')
+        self.geometry = geometry
+        self.dc_geometry = dc_geometry
+        self.dc_r0 = dc_r0
         self.κ_geom = float(κ_geom)
-        self.κ_dc = self.κ_geom if κ_dc is None else float(κ_dc)
+        self.κ_dc = κ_dc
         self.φ_rf = float(φ_rf)
         self.centre = as_position(centre)
         if secular_order not in ('lowest', 'next', 'exact'):
@@ -446,6 +444,56 @@ class PaulTrap(ForceElement):
         if self.voltage_noise_psd > 0 and self.noise_distances is None:
             raise ValueError('voltage_noise_psd needs noise_distances (the distances d_j with E_j = V_noise/d_j)')
         self.noise_in_simulation = bool(noise_in_simulation)
+
+    @property
+    def geometry(self):
+        """
+        The curvatures (a_x, a_y, a_z) of the rf potential, with the sum 0
+        [·]
+        """
+        return self._geometry
+
+    @geometry.setter
+    def geometry(self, value):
+        self._geometry = _geometry(value, 'geometry')
+
+    @property
+    def dc_geometry(self):
+        """
+        The curvatures of the dc potential: those of the rf potential, `geometry`, unless they are given
+        [·]
+        """
+        return self.geometry if self._dc_geometry is None else self._dc_geometry
+
+    @dc_geometry.setter
+    def dc_geometry(self, value):
+        self._dc_geometry = None if value is None else _geometry(value, 'dc_geometry')
+
+    @property
+    def dc_r0(self):
+        """
+        The length scale of the dc potential: that of the rf potential, `r0`, unless it is given
+        [m]
+        """
+        return self.r0 if self._dc_r0 is None else self._dc_r0
+
+    @dc_r0.setter
+    def dc_r0(self, value):
+        if value is not None and not (np.isfinite(float(value)) and float(value) > 0):
+            raise ValueError(f'dc_r0 must be a positive length, not {value}')
+        self._dc_r0 = None if value is None else float(value)
+
+    @property
+    def κ_dc(self):
+        """
+        The geometric efficiency of the electrodes for the dc potential: `κ_geom`, unless it is given
+        [·]
+        """
+        return self.κ_geom if self._κ_dc is None else self._κ_dc
+
+    @κ_dc.setter
+    def κ_dc(self, value):
+        self._κ_dc = None if value is None else float(value)
 
     @staticmethod
     def _three(values, name):
@@ -501,7 +549,7 @@ class PaulTrap(ForceElement):
         dc_geometry[index] = 1.0
         return cls(
             V_rf, Ω_rf, r0=r0, U_dc=U_endcap, geometry=geometry, dc_geometry=dc_geometry,
-            dc_r0=r0 if z0 is None else z0, κ_dc=κ_endcap, **kwargs,
+            dc_r0=z0, κ_dc=κ_endcap, **kwargs,
         )
 
     @classmethod
@@ -592,7 +640,7 @@ class PaulTrap(ForceElement):
                     U_dc = 0.0
                 trap = cls(
                     V_rf, Ω_rf, r0=r0, U_dc=U_dc, geometry=geometry, dc_geometry=dc_geometry,
-                    dc_r0=z0_eff, κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+                    dc_r0=z0, κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
                 )
         elif kind in ('ring', 'endcap'):
             canon = np.ones(3)

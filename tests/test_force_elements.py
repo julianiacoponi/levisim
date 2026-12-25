@@ -256,6 +256,33 @@ def test_an_array_that_is_edited_later_does_not_move_what_was_made_with_it(name,
     np.testing.assert_array_equal(getattr(made, name), [1e-6, 2e-6, -3e-6])
 
 
+@pytest.mark.parametrize('settings', [{}, dict(dc_r0=3*mm), dict(dc_geometry=(-0.5, -0.5, 1.0)), dict(κ_dc=0.7)])
+@pytest.mark.parametrize('name, value', [
+    ('r0', 2*mm), ('geometry', (1.0, -1.0, 0.0)), ('κ_geom', 0.5), ('dc_r0', 2*mm), ('dc_geometry', (1.0, -1.0, 0.0)), ('κ_dc', 0.4),
+])
+def test_a_paul_trap_with_an_assigned_parameter_is_the_trap_made_with_it(settings, name, value):
+    # the dc potential follows the rf electrodes unless it was given electrodes of its own
+    particle, r = Sphere(r=100*nm, charge=500), (1*μm, 2*μm, -3*μm)
+    made = PaulTrap(100.0, 2*np.pi * 20*kHz, U_dc=1.5, **{**settings, name: value})
+    assigned = PaulTrap(100.0, 2*np.pi * 20*kHz, U_dc=1.5, **settings)
+    setattr(assigned, name, value)
+    for t in (0.0, 1e-5):
+        np.testing.assert_allclose(assigned.force(r, t, particle), made.force(r, t, particle), rtol=1e-14, atol=0)
+    np.testing.assert_allclose(assigned.mathieu_parameters(particle), made.mathieu_parameters(particle), rtol=1e-14, atol=0)
+
+
+def test_a_harmonic_potential_takes_a_new_stiffness():
+    element = HarmonicPotential(1e-6)
+    for K in (2e-6, (1e-6, 2e-6, 3e-6), [[2e-6, 1e-7, 0], [1e-7, 3e-6, 0], [0, 0, 1e-6]]):
+        element.K = K
+        np.testing.assert_array_equal(element.stiffness(), HarmonicPotential(K).stiffness())
+    with pytest.raises(ValueError, match='symmetric'):
+        element.K = [[2e-6, 1e-7, 0], [0, 3e-6, 0], [0, 0, 1e-6]]
+    # the name of the keyword is that of a method, which a number must not replace
+    with pytest.raises(AttributeError, match='assign the new stiffness to K'):
+        element.stiffness = 5e-6
+
+
 def test_property_setters_edit_the_fields():
     trap = Trap()
     trap.Γ_fbx = 7*kHz

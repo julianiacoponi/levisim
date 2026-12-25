@@ -122,6 +122,18 @@ def test_ports_set_kappa_and_are_checked():
         Cavity(κ=100e3, κ_loss=100e3)
 
 
+@pytest.mark.parametrize('given', [{}, dict(κ=160e3), dict(κ_ports=(100e3, 50e3), κ_loss=10e3)])
+@pytest.mark.parametrize('name, value', [('κ_ports', (90e3, 40e3, 20e3)), ('κ_loss', 30e3), ('w', 50e-6), ('L', 2e-2), ('Finesse', 1e5)])
+def test_a_cavity_with_an_assigned_parameter_is_the_cavity_made_with_it(given, name, value):
+    settings = {**given, name: value}
+    if name == 'κ_ports':
+        settings.pop('κ', None)  # the ports set κ
+    made, assigned = Cavity(**settings), Cavity(**given)
+    setattr(assigned, name, value)
+    for quantity in ('κ', 'port_rates', 'detected_port_efficiency', 'E0', 'V', 'xR'):
+        assert getattr(assigned, quantity) == getattr(made, quantity), quantity
+
+
 def test_an_explicit_single_port_changes_no_number(single, κ):
     explicit = shelf_multitrap(κ_ports=(κ,))
     assert not explicit.cavity.has_default_ports and explicit.cavity.κ == κ
