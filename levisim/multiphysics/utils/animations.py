@@ -57,9 +57,12 @@ def spectrum_type_to_latex(spectrum_type, **kwargs):
 def spectrum_type_to_units(spectrum_type):
     """
     Returns a units string given a choice of spectrum
+
+    The optical spectra are those of the field that leaves the cavity, a flux of photons, so they have no
+    dimension (photons/s per Hz) and shot noise is 1.
     """
     if spectrum_type.is_optical:
-        return '[photons/Hz]'
+        return '[shot-noise units]'
     return '[m²/Hz]'
 
 

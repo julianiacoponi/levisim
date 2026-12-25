@@ -109,7 +109,7 @@ def static_figure(data):
     ax1.set_xlim(f[0], f[-1])
     ax1.set_ylim(0.3, 1e4)
     ax1.set_xlabel(r'$\omega / 2\pi$ (kHz)')
-    ax1.set_ylabel('heterodyne PSD (photons/Hz)')
+    ax1.set_ylabel(r'heterodyne $S_\mathrm{het}$ (shot-noise units)')
     ax1.text(0.02, 0.86, r'$N = 8$ particles', transform=ax1.transAxes, fontsize=11)
 
     norm = LogNorm(vmin=0.3, vmax=100)
@@ -166,7 +166,7 @@ def interactive_figure(data):
         name='heterodyne, N = 8',
         showlegend=False,
         line=dict(color=COLOURS['blue'], width=1.6),
-        hovertemplate='ω/2π = %{x:.2f} kHz<br>S<sub>het</sub> = %{y:.3g} photons/Hz<extra></extra>',
+        hovertemplate='ω/2π = %{x:.2f} kHz<br>S<sub>het</sub> = %{y:.3g} (shot-noise units)<extra></extra>',
     )
 
     # Restore Panel (a) annotations from static figure
@@ -286,7 +286,7 @@ def interactive_figure(data):
         )
 
     log_range = [float(np.log10(y_floor)), 4.0]
-    fig.update_yaxes(type='log', title_text='heterodyne PSD (photons/Hz)', range=log_range, row=1, col=1)
+    fig.update_yaxes(type='log', title_text='heterodyne S<sub>het</sub> (shot-noise units)', range=log_range, row=1, col=1)
     fig.update_xaxes(title_text='ω/2π (kHz)', range=[float(f[0]), float(f[-1])], row=1, col=1)
     fig.update_xaxes(title_text='number of particles N', dtick=1, row=2, col=1)
     fig.update_yaxes(title_text='mode frequency / 2π (kHz)', row=2, col=1)

@@ -9,7 +9,7 @@ and displayed with `IPython.display.Image`.
   **live animated GIFs** of multi-particle cavity optomechanical hybridisation — sweeping cavity
   detuning $\Delta$ to watch a broad collective bright mode and sharp dark mode separate alongside
   complex drift-matrix eigenvalue trajectories, and sweeping relative tweezer phase $\phi_2$ across
-  the non-reciprocal Hopf instability boundary (~7 s).
+  the non-reciprocal Hopf instability boundary (~25 s).
 - [`animated_kick_and_cross_correlation`](animated_kick_and_cross_correlation.ipynb): **live
   animated GIFs** of impulse and directional force sensing in `FreeSpaceSimulation` — a calibrated
   $45^\circ$ `Kick` jolting a cold-damped nanosphere in 2D phase space and ringing down, followed by

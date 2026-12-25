@@ -45,7 +45,7 @@ Runtimes are execution times measured on a laptop with committed settings; ✓ m
 
 | Notebook | What it shows | Runtime | CI |
 | --- | --- | --- | --- |
-| [`animated_cavity_spectra_and_hybridisation`](showcase/animated_cavity_spectra_and_hybridisation.ipynb) | **live animated GIFs:** detuning sweep (bright/dark modes & complex eigenvalues) and tweezer-phase non-reciprocal instability | ~7 s | ✓ |
+| [`animated_cavity_spectra_and_hybridisation`](showcase/animated_cavity_spectra_and_hybridisation.ipynb) | **live animated GIFs:** detuning sweep (bright/dark modes & complex eigenvalues) and tweezer-phase non-reciprocal instability | ~25 s | ✓ |
 | [`animated_kick_and_cross_correlation`](showcase/animated_kick_and_cross_correlation.ipynb) | **live animated GIFs:** 2D `Kick` impulse ring-down and $360^\circ$ directional force compass ($C_{xy}$ cross-spectrum) | ~14 s | ✓ |
 | [`many_particles_one_cavity`](showcase/many_particles_one_cavity.ipynb) | a 100-particle comb in one cavity mode: superradiant and subradiant modes, cross-checked by independent routes | ~105 s | ✓ |
 | [`quantum_gravity_horizon`](showcase/quantum_gravity_horizon.ipynb) | gravity vs. Casimir/optical-binding/Coulomb/magnetic-dipole forces, decoherence of optical and Meissner levitation, and the 2D $(R, d)$ gravitational entanglement window | ~6 s | ✓ |
