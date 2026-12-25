@@ -21,7 +21,7 @@ and displayed with `IPython.display.Image`.
   the integrated spectra for the occupations; an exact sum rule; an analytic instability threshold).
   It shows the comb turning collective - one superradiant mode, the rest subradiant - once the
   particles' summed cooling rate exceeds the spread of their frequencies, and what that costs in
-  phonons (~83 s).
+  phonons (~105 s).
 - [`quantum_gravity_horizon`](quantum_gravity_horizon.ipynb): can two levitated spheres entangle
   through gravity? Compares `NewtonianGravity`, `Casimir`, `OpticalBinding`, and `Coulomb` forces,
   uses `DecoherenceBudget` and `MeissnerImagePlane` to contrast optical vs. superconducting magnetic
