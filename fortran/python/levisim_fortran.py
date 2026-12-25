@@ -371,6 +371,9 @@ def free_space_baoab(
             _ptr(X0_a), _ptr(p_a), num_noises, _ptr(G_a), _ptr(S_a),
             dt_f, n_steps, int(seed), _ptr(X_out), ctypes.byref(info),
         )
+    if info.value == 1000:      # info_overflow in free_space.f90
+        raise RuntimeError('the growth exp(-Γ·Δt) of an anti-damped axis in one BAOAB step, or the noise that grows with it, overflows: '
+                           'use a shorter Δt')
     if info.value != 0:
         raise RuntimeError(f'LAPACK DSYEVD failed with INFO = {info.value}')
     return X_out

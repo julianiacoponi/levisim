@@ -901,26 +901,17 @@ def test_non_finite_cavity_parameters_are_refused(monkeypatch):
         lf.cavity_drift_eigenvalues(mtrap)
 
 
-def test_lapack_failure_in_baoab_is_an_exception():
+@pytest.mark.parametrize('Γx, S', [(-1000.0, 1.0), (-1000.0, 0.0), (-400.0, 1.0)])
+def test_overflow_in_a_baoab_step_is_an_exception(Γx, S):
     """
-    A noise covariance that LAPACK cannot diagonalise raises RuntimeError and leaves the Python process alive
-
-    Finite numbers can cause it: here the growth exp(1000) of an anti-damped axis in one step overflows. It runs in a
-    process of its own.
+    The growth exp(1000) of an anti-damped axis in one step raises RuntimeError, and so does noise that grows by exp(800).
+    The engine cannot leave it to LAPACK: some versions return NaN with INFO = 0, and a diagonal covariance never reaches them
     """
-    code = '''
-import numpy as np, levisim_fortran as lf
-p_vec = np.zeros(17)
-p_vec[[0, 1, 4]] = 1.0, -1000.0, 1.0  # m, Γx and the switch to a harmonic trap
-for noise in dict(seed=1), dict(normals=np.ones((2, 3))):
-    try:
-        lf.free_space_baoab(np.zeros(6), p_vec, np.eye(6)[:, 3:], np.ones(3), 1.0, 2, **noise)
-    except RuntimeError as error:
-        print(error)
-'''
-    result = subprocess.run([sys.executable, '-c', code], cwd=FORTRAN_PYTHON_DIR,
-                            capture_output=True, text=True, timeout=60)
-    assert result.stdout.count('LAPACK DSYEVD failed') == 2, result.stderr
+    p_vec = np.zeros(17)
+    p_vec[[0, 1, 4]] = 1.0, Γx, 1.0  # m, Γx and the switch to a harmonic trap
+    for noise in dict(seed=1), dict(normals=np.ones((2, 3))):
+        with pytest.raises(RuntimeError, match='overflows'):
+            lf.free_space_baoab(np.zeros(6), p_vec, np.eye(6)[:, 3:], np.full(3, S), 1.0, 2, **noise)
 
 
 def test_fortran_baoab_noise_has_the_exact_covariance():

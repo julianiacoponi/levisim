@@ -27,6 +27,9 @@ module levisim_free_space
     public :: integrate_baoab
     public :: integrate_baoab_noise
 
+    !> `info` of a BAOAB run whose growth or noise in one step overflows (LAPACK's own codes for a 3x3 matrix end at 15)
+    integer, parameter, public :: info_overflow = 1000
+
     interface
         subroutine dsyevd(jobz, uplo, n, a, lda, w, work, lwork, iwork, liwork, info)
             import :: dp
@@ -335,7 +338,8 @@ contains
     !> L_ou is the symmetric root of the covariance of one step, which unlike V*sqrt(w) does not depend on the signs that
     !> LAPACK gives the eigenvectors V.
     !> Matches `levisim.simulation.integrators._ou_coefficients`.
-    !> `info` is 0, or the INFO of LAPACK DSYEVD if it cannot diagonalise the noise covariance.
+    !> `info` is 0, `info_overflow` if a coefficient is not finite (the growth of an anti-damped axis; LAPACK may return NaN
+    !> from such a covariance with INFO = 0), or the INFO of LAPACK DSYEVD if it cannot diagonalise the noise covariance.
     subroutine compute_ou_coefficients(gamma, num_noises, G_p, S, dt, c_ou, L_ou, info)
         use, intrinsic :: iso_c_binding, only: c_double
         real(dp), intent(in)  :: gamma(3)
@@ -365,6 +369,10 @@ contains
         L_ou = 0.0_dp
         info = 0
 
+        if (.not. all(c_ou <= huge(1.0_dp))) then      ! (true for NaN as well)
+            info = info_overflow
+            return
+        end if
         if (num_noises <= 0) return
         if (all(S <= 0.0_dp)) return
 
@@ -390,6 +398,10 @@ contains
             end do
         end do
         sigma_ou = 0.5_dp * (sigma_ou + transpose(sigma_ou))
+        if (.not. all(abs(sigma_ou) <= huge(1.0_dp))) then
+            info = info_overflow
+            return
+        end if
 
         ! relative test (sigma_ou is ~1e-45 in SI units, so no absolute floor)
         max_diag = max(abs(sigma_ou(1, 1)), max(abs(sigma_ou(2, 2)), abs(sigma_ou(3, 3))))

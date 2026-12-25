@@ -142,7 +142,7 @@ contains
         integer(c_int), value          :: num_steps
         integer(c_int64_t), value      :: seed
         real(c_double), intent(out)    :: X_out(6, num_steps + 1)
-        integer(c_int), intent(out)    :: info   !< 0, or the INFO of LAPACK DSYEVD
+        integer(c_int), intent(out)    :: info   !< that of `compute_ou_coefficients`
 
         type(free_space_params) :: p
         real(dp) :: G_f(6, num_noises)
@@ -165,7 +165,7 @@ contains
         integer(c_int), value       :: num_steps
         real(c_double), intent(in)  :: normals(3, num_steps)
         real(c_double), intent(out) :: X_out(6, num_steps + 1)
-        integer(c_int), intent(out) :: info   !< 0, or the INFO of LAPACK DSYEVD
+        integer(c_int), intent(out) :: info   !< that of `compute_ou_coefficients`
 
         type(free_space_params) :: p
         real(dp) :: G_f(6, num_noises)

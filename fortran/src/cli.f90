@@ -10,7 +10,7 @@ program levisim_cli
                                       compute_lam_spectra, compute_hybridisation_spectra
     use levisim_cavity_presets, only: build_comb_preset
     use levisim_free_space, only: free_space_params, integrate_kasdin_rk4, &
-                                  integrate_heun, integrate_baoab
+                                  integrate_heun, integrate_baoab, info_overflow
     implicit none
 
     integer :: nargs
@@ -265,6 +265,7 @@ contains
             call integrate_heun(X0, p, 4, G, S, dt, num_steps, seed, X_out)
         else if (trim(method) == 'baoab') then
             call integrate_baoab(X0, p, 4, G, S, dt, num_steps, seed, X_out, info)
+            if (info == info_overflow) call fail('the growth or the noise of a baoab step overflows: use a shorter time step')
             if (info /= 0) call fail('LAPACK DSYEVD failed')
         else
             call fail('Unknown integrator (use rk4, heun, or baoab): ' // trim(method))

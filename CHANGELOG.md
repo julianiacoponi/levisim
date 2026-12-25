@@ -145,9 +145,9 @@ of 615 passed every test before the audit, none does now. The sixteen issues hol
 - **Kicks and interactions (#212):** overlapping kicks add up; the nonlinear cavity simulation applies kicks;
   `OpticalBinding` follows `tweezer_phase_sign_convention=-1` (g12 and g21 were interchanged); compiled runs stop
   where two particles touch, as the NumPy ones do; systems no longer change each other through a shared interaction.
-- **Fortran (#213):** neighbouring seeds give independent runs; NaN input and failures of LAPACK are reported instead
-  of ending the Python process; impossible options of the command-line program are refused, and so are traps with a
-  force of their own, which the engine would leave out.
+- **Fortran (#213):** neighbouring seeds give independent runs; NaN input, overflows and failures of LAPACK are
+  reported instead of ending the Python process or giving NaN; impossible options of the command-line program
+  are refused, and so are traps with a force of their own, which the engine would leave out.
 - **Calculation methods (#214):** one stability criterion everywhere; `to_toy_params` exports masses and phases, so
   that the rebuilt system has the same spectra; an edit of a tweezer, bead or gas after the construction of a
   `MultiTrap` is reported instead of ignored; librations with a flipped polarisation no longer raise a `KeyError`.
