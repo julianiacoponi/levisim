@@ -17,7 +17,6 @@ so its pairing with its own excitation vanishes: unlike the tightly focussed twe
 """
 import numpy as np
 
-from levisim.ga import algebra
 from levisim.ga.tweezer_focus import plane_wave
 
 __all__ = ['envelope', 'field']

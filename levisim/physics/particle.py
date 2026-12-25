@@ -19,6 +19,7 @@ References:
 - L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018) (gas damping).
 """
 
+import warnings
 from functools import cached_property
 
 import numpy as np
@@ -26,6 +27,7 @@ import numpy as np
 from levisim.core.constants import e, g, kB, ε0, π
 from levisim.core.units import aN, fg, nm
 from levisim.core.utils import StateVersioned
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.gas_damping import _coefficients, _sphere_gas_factor, gas_prefactor
 from levisim.physics.material import Material, _as_tensor, _is_isotropic
 
@@ -269,6 +271,24 @@ class Particle(StateVersioned):
     @εr.setter
     def εr(self, value):
         self.material = self.material.replace(name=f'{self.material.name} (εr={value!r})', permittivity=value)
+
+    @property
+    def charge(self):
+        """
+        Net charge in units of the elementary charge e (`q` is the charge in coulombs)
+        [·]
+        """
+        return self._charge
+
+    @charge.setter
+    def charge(self, value):
+        if 0 < abs(value) < 1e-3:
+            warnings.warn(
+                f'charge={value:.4g} is almost no charge: levisim counts it in elementary charges, not in coulombs. For'
+                f' {value:.4g} C pass charge={value / e:.4g}',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+        self._charge = value
 
     @property
     def q(self):

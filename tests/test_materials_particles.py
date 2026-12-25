@@ -246,6 +246,18 @@ def test_particle_base_needs_a_shape():
         Particle(FUSED_SILICA, orientation=(1, 1, 0, 0))
 
 
+def test_a_charge_in_coulombs_is_reported(levisim_warnings):
+    """Charges are counted in e: 100 e given in coulombs would switch every electric force off without a word"""
+    sphere = Sphere(charge=100 * e)
+    assert len(levisim_warnings) == 1 and 'pass charge=100' in levisim_warnings[0]
+    sphere.charge = -3 * e
+    assert len(levisim_warnings) == 2 and 'pass charge=-3' in levisim_warnings[1]
+    for charge in (0, 1, -3, 0.5, np.int64(250)):
+        sphere.charge = charge
+        assert sphere.charge == charge and sphere.q == charge * e
+    assert len(levisim_warnings) == 2
+
+
 def test_sphere_geometry_mass_inertia_and_charge():
     sphere = Sphere(r=100*nm, material=DIAMOND, charge=-3)
     assert sphere.V == (4/3)*π * (100*nm)**3
