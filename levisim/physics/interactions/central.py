@@ -161,7 +161,9 @@ class Casimir(PowerLawPairInteraction):
 
       (Casimir and Polder, Phys. Rev. 73, 360 (1948), with the static polarisability volume of a
       dielectric sphere; the same form as Eq. (4) of van de Kamp et al., Phys. Rev. A 102, 062807
-      (2020)). Valid for r ≫ R_j, R_k (dipole limit).
+      (2020)). Valid for r ≫ R_j, R_k (dipole limit). For metals this is the electric part alone: a
+      sphere that the field does not penetrate also has the magnetic polarisability -R³/2, which raises
+      23 to 143/4, 1.55 times the force (Emig et al., Phys. Rev. Lett. 99, 170403 (2007)).
     - ``model='proximity_force'``: the proximity-force (Derjaguin) approximation for a gap
       d = r - R_j - R_k ≪ R_j, R_k: the force is 2π·R_eff times the energy per area between
       half-spaces (Klimchitskaya et al., Rev. Mod. Phys. 81, 1827 (2009), Eq. (16) and Eq. (2)), ::

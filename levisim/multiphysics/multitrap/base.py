@@ -480,7 +480,7 @@ class MultiTrapBase:
         # levisim's bath noise drives both quadratures; the two are equivalent in the rotating-wave
         # sense used throughout (Ω much larger than every damping, heating and optical rate).
         #   - physical parameters: on unless photon_recoil=False. If it was not asked for explicitly
-        #     and a dimension has no damping (gas pressure 0), there is no bath to carry the heating:
+        #     and a heated dimension has no damping (gas pressure 0), there is no bath to carry the heating:
         #     a LevisimWarning is issued and recoil is left out. photon_recoil=True then raises ValueError.
         #   - toy parameters: there is no tweezer or bead to scatter from, so recoil is always off;
         #     photon_recoil=True raises ValueError.
@@ -495,7 +495,8 @@ class MultiTrapBase:
                 msg = 'photon_recoil=True needs physical parameters (tweezers and beads), not toy_params'
                 logger.error(msg)
                 raise ValueError(msg)
-            undamped = [label for label, dimension in self.dimensions.items() if not dimension.Γ > 0]
+            rates = {label: dim.trap._recoil_heating_rate(dim.axis, dim.Ω) for label, dim in self.dimensions.items()}
+            undamped = [label for label, dim in self.dimensions.items() if rates[label] and not dim.Γ > 0]
             if undamped and recoil_requested:
                 msg = f'photon_recoil=True needs a non-zero damping Γ{undamped[0]} (gas pressure > 0) to carry the recoil heating'
                 logger.error(msg)
@@ -508,8 +509,7 @@ class MultiTrapBase:
                 )
                 self.photon_recoil = False
         if self.photon_recoil:
-            for label, dimension in self.dimensions.items():
-                self.recoil_heating_rate_dict[label] = dimension.trap._recoil_heating_rate(dimension.axis, dimension.Ω)
+            self.recoil_heating_rate_dict = rates
             logger.debug(
                 'Photon recoil heating added to the baths of {}: {}', self,
                 ', '.join(f'Γ_rec,{label}/2π = {Γ_rec / kHz:.4g} kHz' for label, Γ_rec in self.recoil_heating_rate_dict.items()),
@@ -543,8 +543,9 @@ class MultiTrapBase:
             # since kB·T >> ħΩ for T = 300K
             # njn = self.dimensions[label].noise_phonons_approx
             njn = self.dimensions[label].bath_phonons
-            if self.photon_recoil:
-                njn = njn + self.recoil_heating_rate_dict[label] / self.dimensions[label].Γ
+            recoil = self.recoil_heating_rate_dict.get(label)
+            if recoil:
+                njn = njn + recoil / self.dimensions[label].Γ
             extra_Γh = getattr(self, 'extra_heating_rate_dict', {}).get(label, 0.0)
             if extra_Γh:
                 if not self.dimensions[label].Γ > 0:

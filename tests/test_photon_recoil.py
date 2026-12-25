@@ -101,6 +101,18 @@ def test_default_is_left_out_with_a_warning_without_damping_but_explicit_true_ra
         MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs=dict(P=0.0), photon_recoil=True)
 
 
+def test_no_word_about_recoil_in_a_trap_without_light(levisim_warnings):
+    """Nothing is left out where nothing recoils: a trap without light, and a tweezer that is switched off, need no damping"""
+    trap = dict(fields=[HarmonicPotential.from_frequencies((3*kHz, 2*kHz, 1*kHz), Bead().m)], cavity_drive_tweezer=Tweezer(Power=0))
+    kwargs = dict(tweezers=[None], beads=[Bead()], trap_kwargs=[trap], gas_kwargs=dict(P=0.0))
+    dark = MultiTrap(**kwargs)
+    assert set(dark.recoil_heating_rate_dict.values()) == {0.0}
+    n = [dark.dimensions[label].noise_phonons_exact for label in dark.labels]
+    assert dark.quantum_factor_per_noise_operator[2:] == [x for njn in n for x in (njn + 1, njn)]
+    assert MultiTrap(**kwargs, photon_recoil=True).noise_matrix == pytest.approx(dark.noise_matrix, rel=1e-15, abs=0)
+    assert not [message for message in levisim_warnings if 'recoil' in message]
+
+
 def test_recoil_rates_match_the_delic_notebook():
     mtrap = delic_multitrap(315*kHz)
     rates = mtrap.recoil_heating_rate_dict

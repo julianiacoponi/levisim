@@ -42,7 +42,7 @@ as points at any larger distance.
 Here $\eta = $ `lifshitz_plate_factor(ε_j, ε_k)` is the zero-temperature Lifshitz reduction factor
 relative to ideal mirrors ($\eta = 0.038$ for the optical $\varepsilon = 1.98$ of silica, 0.124 for its
 static 3.8; $\eta \to 1$ as $\varepsilon \to \infty$). Both Casimir models issue a `LevisimWarning`
-outside their geometric range, and rest on two more assumptions:
+outside their geometric range, and rest on three more assumptions:
 
 - **Constant permittivity**, the particle's optical `εr` unless `permittivity=` is given. A real
   material shows its static $\varepsilon$ only well beyond the wavelengths of all its absorption lines
@@ -55,6 +55,10 @@ outside their geometric range, and rest on two more assumptions:
   $0.13\,\lambda_T$ (1 μm at 300 K) and 4 times larger at $\lambda_T$; the Casimir-Polder energy is larger
   by 2 % at $0.4\,\lambda_T$ (3 μm) and 1.6 times larger at $\lambda_T$. Beyond these two distances a
   `LevisimWarning` is issued, with the gas temperature of the host's traps or `Casimir(T=...)`.
+- **Dielectric spheres** (Casimir-Polder). With a very large $\varepsilon$ the formula gives the electric
+  part of the force between conductors. A sphere that the field does not penetrate also has the magnetic
+  polarisability $-R^3/2$, which raises the 23 to $143/4$, a force 1.55 times stronger
+  ([Emig et al., Phys. Rev. Lett. 99, 170403 (2007)](https://arxiv.org/abs/0707.1862)).
 
 | Ratio to the Lifshitz result, silica at 300 K | 20 nm | 33 nm | 100 nm | 0.3 μm | 1 μm | 3 μm |
 |---|---|---|---|---|---|---|
