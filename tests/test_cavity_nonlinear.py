@@ -327,10 +327,11 @@ def paul_and_tweezer():
 
 
 @pytest.mark.parametrize('substeps', [1, 4])
-@pytest.mark.parametrize('system, backend', [
-    ('off_node', 'numpy'), pytest.param('off_node', 'numba', marks=needs_numba), ('paul_and_tweezer', 'numpy'),
+@pytest.mark.parametrize('system, integrator, backend', [       # (Heun has no compiled loop)
+    ('off_node', 'split', 'numpy'), pytest.param('off_node', 'split', 'numba', marks=needs_numba), ('off_node', 'heun', 'numpy'),
+    ('paul_and_tweezer', 'split', 'numpy'), ('paul_and_tweezer', 'heun', 'numpy'),
 ])
-def test_the_simulation_converges_to_the_equations_of_motion(system, backend, substeps, off_node):
+def test_the_simulation_converges_to_the_equations_of_motion(system, backend, integrator, substeps, off_node):
     """
     Without noise, with the steps and substeps of CavitySimulation itself: the error against an integration of
     du/dt = J·u + R(u, t) with an adaptive scheme falls as Δt², at every phase of an rf field (the tests above use a copy of
@@ -347,10 +348,10 @@ def test_the_simulation_converges_to_the_equations_of_motion(system, backend, su
             return np.zeros(shape)
 
     errors = []
-    steps = np.array([64, 128, 256])
+    steps = np.array([64, 128, 256]) * (8 if integrator == 'heun' else 1)
     for N in steps:
         sim = Noiseless(mtrap, model='nonlinear', num_samples=N // substeps, Δt=T * substeps / N, substeps=substeps,
-                        initial_state=u0, backend=backend, detection=[Homodyne()])
+                        integrator=integrator, initial_state=u0, backend=backend, detection=[Homodyne()])
         assert sim.backend_used == backend
         errors.append(np.max(np.abs(sim.u_final[0] - exact) / np.abs(u0)))
     order = -np.polyfit(np.log(steps), np.log(errors), 1)[0]
