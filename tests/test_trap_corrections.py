@@ -13,6 +13,7 @@ Corrections of `Trap` and its use in `MultiTrap` (levisim 1.0)
 """
 import numpy as np
 import pytest
+from numpy.polynomial import chebyshev
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
@@ -307,7 +308,7 @@ from levisim.physics.particle import axis_angle_quaternion
     (180.0, 0.35),
     (135.0, 0.65),
 ])
-def test_dark_focus_quartic_coefficients_match_2d_finite_differences(phase_deg, gauss_weight, mie_overlap):
+def test_dark_focus_quartic_coefficients_are_those_of_the_potential(phase_deg, gauss_weight, mie_overlap):
     df = DarkFocusTweezer(
         Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53,
         θ=phase_deg * degrees, gauss_weight=gauss_weight, mie_overlap=mie_overlap,
@@ -322,21 +323,15 @@ def test_dark_focus_quartic_coefficients_match_2d_finite_differences(phase_deg, 
         assert krz == pytest.approx(8.0 * V_scale / (df.w0**2 * df.zR**2), rel=1e-14)
         assert kr == pytest.approx(8.0 * V_scale / df.w0**4, rel=1e-14)
 
-    V = lambda rho, z: float(df.potential(np.array([rho, 0.0, z]), p))
-    hz = 3e-9
-    hr = 3e-9
-    # ∂²V/∂z² at (0, 0)
-    kz_fd = (V(0.0, hz) - 2.0 * V(0.0, 0.0) + V(0.0, -hz)) / hz**2
-    # -¼ ∂⁴V/(∂ρ²∂z²) at (0, 0)
-    d2z = lambda r: (V(r, hz) - 2.0 * V(r, 0.0) + V(r, -hz)) / hz**2
-    krz_fd = -0.25 * (d2z(hr) - 2.0 * d2z(0.0) + d2z(-hr)) / hr**2
-    # (1/6) ∂⁴V/∂ρ⁴ = 2 ∂²V/∂(ρ²)² at (0, 0), since V(ρ, 0) is an even function of ρ
-    dx = 1e-18  # m² (ρ ~ 1 nm, well inside w0 ≈ 540 nm)
-    kr_fd = 2.0 * (V(np.sqrt(2.0 * dx), 0.0) - 2.0 * V(np.sqrt(dx), 0.0) + V(0.0, 0.0)) / dx**2
-
-    assert kz == pytest.approx(kz_fd, rel=2e-3)
-    assert krz == pytest.approx(krz_fd, rel=5e-3)
-    assert kr == pytest.approx(kr_fd, rel=1e-4)
+    # the same coefficients of a polynomial in u = ρ²/(100 nm)² and v = z/(300 nm) through the potential itself:
+    # V = V0 + (kz/2) z² - k_ρz ρ²z² + (k_ρ/4) ρ⁴ + other powers
+    size_ρ, size_z = 100*nm, 300*nm
+    u, v = (1 + chebyshev.chebpts1(7))/2, chebyshev.chebpts1(13)
+    V = np.array([[df.potential(np.array([size_ρ*np.sqrt(a), 0.0, size_z*b]), p) for b in v] for a in u])
+    powers = np.linalg.solve(np.vander(u, increasing=True), np.linalg.solve(np.vander(v, increasing=True), V.T).T)
+    assert kz == pytest.approx(2*powers[0, 2]/size_z**2, rel=1e-7, abs=0)
+    assert krz == pytest.approx(-powers[1, 2]/(size_ρ*size_z)**2, rel=1e-7, abs=0)
+    assert kr == pytest.approx(4*powers[2, 0]/size_ρ**4, rel=1e-7, abs=0)
 
 
 def test_dark_focus_evaluates_permittivity_at_beam_wavelength_and_guards_tensor():
