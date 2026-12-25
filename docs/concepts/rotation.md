@@ -170,7 +170,7 @@ mode and has zero light coupling.
 
 **Linear-model caveats:** lab-frame inertia and rotational damping are assumed diagonal (warning if
 principal axes are tilted); unconfined rotations (e.g. `'β'` in linear light) raise `ValueError`;
-static torques at the reference orientation are logged without rotating the particle.
+a static torque at the reference orientation is reported in a `LevisimWarning`, without rotating the particle.
 
 ```{levisim-plot} rotation_libration_psd
 :alt: Libration PSD of a 70:50 nm spheroid comparing RigidBodySimulation, Brownian Lorentzian, and MultiTrap

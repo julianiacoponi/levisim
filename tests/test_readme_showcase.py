@@ -131,7 +131,7 @@ def test_stability_window_of_the_default_two_particle_system():
     module = load('stability_tweezer_phase')
     data = module.compute(quick=True)
     lo, hi = module.unstable_window(data)
-    assert abs(lo - 54.40) < 0.01 and abs(hi - 125.60) < 0.01
+    assert abs(lo - 54.407) < 0.002 and abs(hi - 125.593) < 0.002
     assert abs(data['max_growth_rate'].max() - 2677.5) < 1
     # the eigenvalues at φ2 and 180° - φ2 coincide
     λ = data['eigenvalues']

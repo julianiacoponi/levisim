@@ -88,6 +88,6 @@ Three conventions to keep in mind:
   PSDs come from `mtrap.all_position_power_spectra(method)`, and steady-state phonon occupancies
   from `steady_state_covariance(mtrap)` + `mean_phonon_numbers(V)`.
 - **Linear stability:** unequal tweezer phases add non-reciprocal coupling
-  $\propto \sin(\phi_2 - \phi_1)$; for this system $54.40° < |\phi_2 - \phi_1| < 125.60°$ is
+  $\propto \sin(\phi_2 - \phi_1)$; for this system $54.41° < |\phi_2 - \phi_1| < 125.59°$ is
   linearly unstable (`MultiTrap` issues a `LevisimWarning` and exposes `is_stable`, `max_growth_rate`, and
   `drift_eigenvalues`; see [Stability](concepts/stability.md)).

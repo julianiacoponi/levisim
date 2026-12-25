@@ -90,7 +90,7 @@ $$
 The $\sin(\phi_n - \phi_m)$ part is antisymmetric under particle exchange, producing non-reciprocal
 coupling whenever tweezer phases differ. For the default 2×2 physical system ($\phi_1 = 0$, shelf
 gas and cavity kwargs), one hybridised $y$ mode near 135 kHz is unstable across the phase window
-$54.40^\circ < \phi_2 < 125.60^\circ$ (peaking at $\mathrm{Re}\,\lambda = +2677\text{ s}^{-1}$ at
+$54.41^\circ < \phi_2 < 125.59^\circ$ (peaking at $\mathrm{Re}\,\lambda = +2677\text{ s}^{-1}$ at
 $\phi_2 = 90^\circ$; with constructor defaults, $35.6^\circ < \phi_2 < 144.4^\circ$), repeating
 every $180^\circ$ (see the interactive phase sweep in [Showcase](../showcase.md)).
 
@@ -139,4 +139,4 @@ Summary for representative presets in {mod}`levisim.multiphysics.utils.shelf` un
 | `FORTRAN_toy_params` (8×2) | stable ($-96.8\text{ s}^{-1}$) | stable ($-262\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
 | `PHASE_EQUAL_toy_params` (4×2) | stable ($-302.7\text{ s}^{-1}$) | stable ($-898.8\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
 | `PHASE_DEPENDENT_toy_params` (2×2 / 3×2) | stable / **unstable** ($+626\text{ s}^{-1}$) | **unstable** ($+1093$ / $+1.76\times10^4\text{ s}^{-1}$) | Non-reciprocal phase coupling ($\propto \sin\Delta\phi$) |
-| `OFF_NODE_toy_params_pairs` (2×3) | **unstable** ($+5.35\times10^5\text{ s}^{-1}$, 0 kHz) | **unstable** ($+4.67\times10^5\text{ s}^{-1}$) | Strong $z$ optical spring pulls $\Omega_z$ through zero |
+| `OFF_NODE_toy_params_pairs` (2×3) | **unstable** ($+5.35\times10^5\text{ s}^{-1}$, 0 kHz) | **unstable** ($+4.67\times10^5\text{ s}^{-1}$, 38.7 kHz) | Strong $z$ coupling: the optical spring pulls $\Omega_z$ through zero (shelf) or the motion grows while it oscillates |

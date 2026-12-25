@@ -151,8 +151,8 @@ see the same light.
 
 ## Linearisation in `MultiTrap` and Brownian bath
 
-Set lab positions via `Trap(position=(X, Y, Z))` or `MultiTrap(trap_positions=[...])` (a warning is
-logged if cavity-axis displacements conflict with standing-wave phases $\Phi_n$).
+Set lab positions via `Trap(position=(X, Y, Z))` or `MultiTrap(trap_positions=[...])` (`MultiTrap`
+warns if displacements along the cavity axis conflict with the standing-wave phases $\Phi_n$).
 `MultiTrap(interactions=[...])` evaluates stiffness blocks at `trap.position + trap.linearisation_point`:
 
 - Diagonal blocks shift trap frequencies: $\Omega_j^2 = \Omega_{j,\text{tw}}^2 + K_{jj}/m$

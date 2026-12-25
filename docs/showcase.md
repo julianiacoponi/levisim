@@ -146,7 +146,7 @@ eigenvalues = mtrap.drift_eigenvalues   # the bright mode is the broadest mechan
 Stationary spectra stay finite even when a drift-matrix eigenvalue crosses $\mathrm{Re}\,\lambda > 0$.
 Sweeping the second tweezer phase $\phi_2$ in the quickstart $2\times 2$ system adds non-reciprocal
 coupling $\propto \sin(\phi_2 - \phi_1)$ that destabilises one hybridised $y$ mode across
-$54.40° < \phi_2 < 125.60°$ (peaking at $\mathrm{Re}\,\lambda = +2.68 \times 10^3\,\text{s}^{-1}$ at
+$54.41° < \phi_2 < 125.59°$ (peaking at $\mathrm{Re}\,\lambda = +2.68 \times 10^3\,\text{s}^{-1}$ at
 $90°$). See [Stability](concepts/stability.md).
 
 ```{levisim-plot} stability_tweezer_phase
