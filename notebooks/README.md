@@ -92,7 +92,7 @@ Runtimes are execution times measured on a laptop with committed settings; ✓ m
 
 | Notebook | What it shows | Runtime | CI |
 | --- | --- | --- | --- |
-| [`cavity/series/hybridisation_number_theory`](cavity/series/hybridisation_number_theory.ipynb) | counting derangement power-series terms against closed forms & OEIS sequences | ~5 s | ✓ |
+| [`cavity/series/hybridisation_number_theory`](cavity/series/hybridisation_number_theory.ipynb) | counting derangement power-series terms against closed forms & OEIS sequences | ~10 s | ✓ |
 | [`cavity/phases/zoo_of_phase_dependent_functions`](cavity/phases/zoo_of_phase_dependent_functions.ipynb) | compendium of scalar phase-dependent functions behind the closed form (outputs stripped) | ~50 s | |
 | [`optics/focussing_optics_plots`](optics/focussing_optics_plots.ipynb) | streamlined Richards–Wolf focal diffraction integrals, ellipticity vs. NA, 2D intensity maps, and gradient forces | ~8 s | ✓ |
 | [`../fortran/benchmark`](../fortran/benchmark.ipynb) | `liblevisim_fortran` vs. NumPy (and optional Numba) across stochastic RK4/Heun and cavity QLT | ~24 s | ✓ (`fortran`) |
