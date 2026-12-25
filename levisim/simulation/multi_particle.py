@@ -70,10 +70,10 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         self.num_particles = len(self.traps)
         self.interactions = list(kwargs.get('interactions') or [])
         X0 = kwargs.get('X0')
-        X0 = np.zeros(6 * self.num_particles) if X0 is None else np.asarray(X0, dtype=float).reshape(-1)
-        if X0.shape != (6 * self.num_particles,):
-            raise ValueError(f'X0 must have shape ({self.num_particles}, 6) or ({6 * self.num_particles},)')
-        self.X0 = X0
+        X0 = np.zeros(6 * self.num_particles) if X0 is None else np.asarray(X0, dtype=float)
+        if X0.shape not in ((self.num_particles, 6), (6 * self.num_particles,)):
+            raise ValueError(f'X0 must have shape ({self.num_particles}, 6) or ({6 * self.num_particles},), not {X0.shape}')
+        self.X0 = X0.reshape(-1)
         self.gravity = bool(kwargs.get('gravity', False))
         self.gravity_direction_given = kwargs.get('gravity_direction', (-1, 0, 0))
         self.store_momenta = bool(kwargs.get('store_momenta', False))
@@ -188,6 +188,9 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
     def noise_spectral_densities(self):
         """The four force spectral densities of every particle, in order [N²/Hz]"""
         return np.concatenate([single.noise_spectral_densities() for single in self.single_particle_systems])
+
+    def detection_floor_labels(self):
+        return self.labels
 
     def record(self, X):
         """Stores the position traces 'x1', 'y1', 'z1', 'x2', ... (and momenta if asked for)"""

@@ -21,7 +21,6 @@ random streams as NumPy, agreeing to floating-point round-off, and cache on disk
 | `AUTO_NUMBA_MAX_STATE` | $n \le 384$ | Linear `CavitySimulation` (above $n = 384$, dense BLAS products dominate) |
 | `AUTO_NUMBA_MAX_STATE_NONLINEAR` | $n \le 128$ | Nonlinear split-step `CavitySimulation` (checked against `num_samples * substeps >= 2**14`) |
 | `MIN_SETUPS_TO_THREAD` | $K \ge 8$ | Multi-trajectory / multi-setup parallel threading (`choose_threading`) |
-| `MIN_PARTICLES_TO_THREAD` | $N \ge 128$ | Single-setup multi-particle pair-force threading |
 
 **Compiled element coverage:** `numba_elements` covers Gaussian `Tweezer`, `PaulTrap`,
 `MagneticTrap` (polynomial, `CurrentLoop`, `CuboidMagnet`, `CoilPair`, `FieldSum`),

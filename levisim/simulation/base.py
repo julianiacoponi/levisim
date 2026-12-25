@@ -11,6 +11,7 @@ floor), saving and the summary printed by `info`.
 import time
 import warnings
 from os import makedirs
+from os.path import exists
 
 import numpy as np
 
@@ -62,9 +63,11 @@ class StochasticSimulation:
             configuration without a compiled kernel falls back to NumPy; an explicit 'numba' raises
             UnsupportedBackendError for it instead. self.backend_used says which ran.
         detection_floor [0]: one-sided white noise PSD added to the recorded traces only (a number,
-            or a dict per trace label) [trace units²/Hz]
+            or a dict per trace label, see `detection_floor_labels`) [trace units²/Hz]
         zero_mean [True]: subtract each trace's mean
-        save, save_dir, save_description, save_fmt: optional pickling of the instance
+        save [False], save_dir ['pickle'], save_description ['default'], save_fmt ['.0e']: pickles the
+            finished simulation to save_dir/save_name. The name (`save_name`) has the description, but
+            not the seed; a file of the same name is overwritten with a warning
         debug, rk_loop_debug [False]: extra DEBUG logging, and per-step TRACE logging of the loop
 
     A subclass provides the system through these hooks:
@@ -135,6 +138,7 @@ class StochasticSimulation:
         self.zero_mean = kwargs.get('zero_mean', True)  # subtract the mean of the time traces from all values
 
         self.configure(**kwargs)
+        self._check_detection_floor()
 
         self.simulate_dynamics()
 
@@ -145,7 +149,14 @@ class StochasticSimulation:
 
         if self.save:
             makedirs(self.save_dir, exist_ok=True)
-            save_variable_to_pickle(self, self.save_dir + '/' + self.save_name)
+            path = self.save_dir + '/' + self.save_name
+            if exists(path):
+                warnings.warn(
+                    f'{type(self).__name__} overwrites {path}, a run that was saved under the same name before (the seed is not'
+                    ' part of the name): pass another save_description to keep both',
+                    LevisimWarning, stacklevel=user_stacklevel(),
+                )
+            save_variable_to_pickle(self, path)
 
     # ------------------------------------------------------------------------------------------
     # hooks for subclasses
@@ -307,10 +318,24 @@ class StochasticSimulation:
             zero_mean=self.zero_mean,
         )
 
+    def detection_floor_labels(self):
+        """The labels that a `detection_floor` given as a dict can have (hook; None, the default, accepts any)"""
+
+    def _check_detection_floor(self):
+        """Raises ValueError, before the integration, for a `detection_floor` that no trace would get"""
+        labels = self.detection_floor_labels()
+        if labels is None or not self.detection_floor:
+            return
+        unknown = [label for label in self.detection_floor if label not in labels] if isinstance(self.detection_floor, dict) else []
+        if unknown or not labels:
+            raise ValueError(f'detection_floor = {self.detection_floor}: {type(self).__name__} can add one to the traces'
+                             f' {list(labels)}{", not to " if unknown else ""}{", ".join(map(repr, unknown))}')
+
     def detection_floor_for(self, axis):
         """
-        One-sided PSD of the white detection (imprecision) noise for a given trace label
-        `detection_floor` may be a single number (all traces) or a dict {'x': ..., 'y': ..., 'z': ...}
+        One-sided PSD of the white detection (imprecision) noise for a given trace label, one of
+        `detection_floor_labels` (e.g. 'x', or 'x1' for the first of several particles). A label that
+        is left out of a dict has none
         [m²/Hz for positions]
         """
         if isinstance(self.detection_floor, dict):

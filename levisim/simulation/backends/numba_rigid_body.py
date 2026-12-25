@@ -112,6 +112,7 @@ def _drift(t, X, P, A, e, T, Q, out):
         elif η < -η_max:
             η = -η_max
         factor += η
+    factor = max(factor, 0.0)
 
     F = np.zeros(3)
     τ_b = np.zeros(3)

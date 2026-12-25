@@ -42,7 +42,10 @@ from levisim.physics.rotation import (
     rotated_tensor_derivatives,
     rotation_vector_between,
 )
+from levisim.simulation.backends import numba_available
 from levisim.simulation.rigid_body import RigidBodySimulation
+
+needs_numba = pytest.mark.skipif(not numba_available(), reason='numba is not installed (or disabled)')
 
 
 def rotate(T, θ):
@@ -728,12 +731,9 @@ def test_rigid_body_says_that_it_does_not_use_measured_frequencies():
         RigidBodySimulation(trap=trap, num_samples=5, Δt=1e-9, gas_damping=False)
 
 
+@needs_numba
 @pytest.mark.parametrize('method', ['vector_4', 'vector_2'])
 def test_numba_rigid_body_matches_numpy(method):
-    pytest.importorskip('numba')
-    from levisim.simulation.backends import numba_available
-    if not numba_available():
-        pytest.skip('numba disabled')
     a = controlled_simulation(backend='numpy', RK_method=method)
     b = controlled_simulation(backend='numba', RK_method=method)
     assert b.backend_used == 'numba'
@@ -787,6 +787,26 @@ def test_parametric_feedback_cools_at_the_harmonic_rate():
         energies[sign] = E[-400:].mean()  # over the last period
     assert energies[1] == pytest.approx(E0 / 2, rel=0.03, abs=0)
     assert energies[-1] > E0
+
+
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+def test_the_intensity_of_the_light_does_not_fall_below_zero(backend):
+    """Three loops of max_modulation = 0.5 multiplied it by -0.5, and the tweezer pushed the particle out"""
+    # the long axis is 0.1 rad off the polarisation and turns back (or on): s·ṡ < 0 (> 0), every loop at its limit
+    turned = quaternion_multiply(axis_angle_quaternion((0, 0, 1), 0.1), body_axis_to_quaternion((0, 1, 0)))
+    trap = Trap(tweezer=Tweezer(), particle=Spheroid(a=70*nm, b=50*nm, orientation=turned))
+
+    def push(loops, rate, **limit):
+        sim = RigidBodySimulation(trap=trap, r0=(50*nm, 0, 0), ω0=(0, 0, rate), num_samples=1, Δt=1e-10, gas_damping=False, backend=backend,
+                                  parametric_feedback=[{'gain': 1.0, 'body_axis': (0, 0, 1), 'lab_axis': (1, 0, 0), **limit}] * loops)
+        return sim.X[1, 3]
+
+    pushes = np.array([push(loops, -1e5) for loops in (0, 1, 2, 3)] + [push(3, 1e5)])
+    assert pushes[0] < 0
+    np.testing.assert_allclose(pushes / pushes[0], [1, 0.5, 0, 0, 2.5], rtol=1e-4, atol=1e-12)
+    for limit in (1.5, -0.1):
+        with pytest.raises(ValueError, match='max_modulation'):
+            push(1, -1e5, max_modulation=limit)
 
 
 def test_nonlinear_cavity_model_rejects_librations():
@@ -889,7 +909,6 @@ def test_libration_frequencies_with_the_finite_size_of_the_particle():
 
 @pytest.mark.parametrize('beams', [1, 2])
 def test_rigid_body_has_the_torque_of_the_trap_at_every_orientation(beams):
-    from levisim.simulation.backends import numba_available
     fields = [Tweezer(polarisation=Tweezer.elliptical_polarisation(0.4, 0.5)), Tweezer(wx0=1.1*μm, wy0=0.8*μm)][:beams]
     start, turned = (Ellipsoid(60*nm, 90*nm, 150*nm, orientation=q, material=Material('magnetised glass', 2200.0, permittivity=GYROTROPIC))
                      for q in (axis_angle_quaternion((1, 2, -1), 0.8), axis_angle_quaternion((-1, 1, 2), 2.1)))
@@ -905,7 +924,6 @@ def test_rigid_body_has_the_torque_of_the_trap_at_every_orientation(beams):
 
 
 def test_finite_size_torque_in_trap_and_rigid_body():
-    from levisim.simulation.backends import numba_available
     particle = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((0, 1, 0)))
     plain = Trap(tweezer=Tweezer(), particle=particle, gas=Gas(P=1 * mbar), finite_size_torque=False)
     extended = Trap(tweezer=Tweezer(), particle=particle, gas=Gas(P=1 * mbar))
@@ -931,7 +949,6 @@ def test_finite_size_torque_in_trap_and_rigid_body():
 @pytest.mark.slow
 def test_rotating_anisotropic_nanorod_translational_fdt_and_numba_parity():
     """Translational noise rotates with R(q(t)), preserving FDT/equipartition and NumPy/Numba parity."""
-    from levisim.simulation.backends import numba_available
 
     # High-aspect-ratio prolate nanorod (strongly anisotropic translational friction tensor)
     nanorod = Spheroid(a=150 * nm, b=30 * nm, orientation=body_axis_to_quaternion((1, 0, 0)))

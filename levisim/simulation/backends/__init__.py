@@ -21,7 +21,7 @@ only when a compiled loop is actually used, so `import levisim` stays fast witho
   compiled loop would ignore, for which it is not used
 - `UnsupportedBackendError`: raised when backend='numba' is requested explicitly for a configuration
   without a compiled kernel (backend='auto' falls back to NumPy instead)
-- `choose_threading(num_setups, num_particles)`: the threading plan for compiled kernels
+- `choose_threading(num_setups)`: the threading plan for compiled kernels
 """
 
 import importlib.util
@@ -77,7 +77,8 @@ def unsupported_backend_error(owner, reason):
 # made of its result
 _OUTSIDE_THE_LOOP = frozenset({
     'configure', 'default_num_samples', 'default_Δt', '_base_allowed_kwargs', '_extra_allowed_kwargs', 'state_labels',
-    'record', 'make_trace', 'add_detection_floor', 'detection_floor_for', 'info', 'info_str', '_info_body', 'save_name',
+    'record', 'make_trace', 'add_detection_floor', 'detection_floor_for', 'detection_floor_labels', 'info', 'info_str',
+    '_info_body', 'save_name',
     '_without_kicks',       # a flag that the NumPy loop itself sets
 })
 
@@ -160,37 +161,34 @@ class ThreadingPlan:
     """
     How a compiled kernel should use threads
 
-    axis: 'serial' (one thread), 'setups' (independent trajectories or parameter sets in parallel,
-    each integrated serially) or 'particles' (the force/pair loop of one large system in parallel)
+    axis: 'serial' (one thread) or 'setups' (independent trajectories or parameter sets in parallel,
+    each integrated serially)
     num_threads: threads to use (1 for 'serial')
     """
     axis: str
     num_threads: int
 
 
-# thresholds from the round-5 backend benchmark (bench_summary.md, 8-core arm64): threading over
-# setups paid off from K = 16 (2.6x) to K = 4096 (4.2x); threading the pair loop of one system lost
-# at N = 8 and N = 64 (thread start-up per step dominates) and won only at N = 256 (1.4x)
+# threshold from a benchmark on 8 arm64 cores: threading over setups paid off from K = 16 (2.6x) to
+# K = 4096 (4.2x). Threading the pair loop of one system lost at N = 8 and N = 64 (thread start-up per
+# step dominates) and won only at N = 256 (1.4x), so the loops over the particles are serial
 MIN_SETUPS_TO_THREAD = 8
-MIN_PARTICLES_TO_THREAD = 128
 # Minimum count * num_steps work required before enabling prange threading, preventing
 # OpenMP/TBB barrier overhead regressions on short runs (e.g. K=8, N=1024).
 MIN_THREADED_WORK = 2**15
 
 
-def choose_threading(num_setups=1, num_particles=1, max_threads=None, num_steps=None):
+def choose_threading(num_setups=1, max_threads=None, num_steps=None):
     """
     Chooses the threading of a compiled kernel from the problem's shape
 
     - several independent setups (ensemble members, parameter sweeps): thread over the setups,
       which share nothing and scale almost linearly
-    - one setup with many particles: thread over the particles (pair forces accumulated into
-      per-particle local scalars, never into a shared array inside the inner loop)
-    - otherwise (e.g. one free-space bead, or a short run below ``MIN_THREADED_WORK``): serial,
-      since thread-barrier overhead would outweigh the parallel work
+    - otherwise (one setup, whatever its number of particles, or a short run below
+      ``MIN_THREADED_WORK``): serial, since thread-barrier overhead would outweigh the parallel work
 
     ``num_steps`` is optional: when given, threading is only enabled if
-    ``count * num_steps >= MIN_THREADED_WORK``.
+    ``num_setups * num_steps >= MIN_THREADED_WORK``.
     ``max_threads`` defaults to ``NUMBA_NUM_THREADS`` if set, else ``os.cpu_count()``.
     """
     if max_threads is None:
@@ -198,7 +196,4 @@ def choose_threading(num_setups=1, num_particles=1, max_threads=None, num_steps=
     if num_setups >= MIN_SETUPS_TO_THREAD and max_threads > 1:
         if num_steps is None or (num_setups * num_steps >= MIN_THREADED_WORK):
             return ThreadingPlan('setups', min(max_threads, num_setups))
-    if num_setups == 1 and num_particles >= MIN_PARTICLES_TO_THREAD and max_threads > 1:
-        if num_steps is None or (num_particles * num_steps >= MIN_THREADED_WORK):
-            return ThreadingPlan('particles', max_threads)
     return ThreadingPlan('serial', 1)

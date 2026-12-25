@@ -66,12 +66,10 @@ def test_resolve_backend(without_numba):
 
 
 def test_threading_policy():
-    """One free-space bead is serial; ensembles thread over setups, large systems over particles"""
-    assert choose_threading(1, 1, max_threads=8).axis == 'serial'
-    assert choose_threading(1, 64, max_threads=8).axis == 'serial'
-    assert choose_threading(1, 256, max_threads=8) == backends.ThreadingPlan('particles', 8)
-    assert choose_threading(16, 2, max_threads=8) == backends.ThreadingPlan('setups', 8)
-    assert choose_threading(4096, 2, max_threads=1).axis == 'serial'
+    """One setup is serial, ensembles thread over the setups"""
+    assert choose_threading(1, max_threads=8).axis == 'serial'
+    assert choose_threading(16, max_threads=8) == backends.ThreadingPlan('setups', 8)
+    assert choose_threading(4096, max_threads=1).axis == 'serial'
 
 
 def test_import_levisim_does_not_import_numba():

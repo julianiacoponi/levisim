@@ -156,8 +156,9 @@ class RigidBodySimulation(StochasticSimulation):
         parametric_feedback [None]: a dict, or a list of dicts, of parametric feedback on the tweezer
             intensity (van der Laan et al., Phys. Rev. Lett. 127, 123605 (2021)): with the measured
             angle s = ê·(R b̂), the lab component ê of a body axis b̂, the intensity is multiplied by
-            1 + η, η = clip(gain·s·ṡ, ±max_modulation); a positive gain stiffens the trap while the angle grows and so cools it. Keys: gain [s], body_axis, lab_axis,
-            max_modulation [0.5]
+            1 + η, η = clip(gain·s·ṡ, ±max_modulation); a positive gain stiffens the trap while the
+            angle grows and so cools it. Keys: gain [s], body_axis, lab_axis, max_modulation [0.5].
+            The η of several loops (and of power_modulation) add up; the intensity stops at zero
         torque_drive [None]: dict(amplitude=(τx, τy, τz) [N·m], ω [rad/s], phase [rad], offset [N·m]):
             a lab-frame torque offset + amplitude·cos(ω t + phase)
         angular_damping [None]: (Γx, Γy, Γz) [1/s]: a lab-frame cold-damping torque -Γj·L_lab,j
@@ -216,10 +217,11 @@ class RigidBodySimulation(StochasticSimulation):
                 raise ValueError(f'unknown parametric_feedback keys {sorted(unknown)}')
             b = np.asarray(entry.get('body_axis', (0, 0, 1)), dtype=float)
             e = np.asarray(entry.get('lab_axis', (1, 0, 0)), dtype=float)
-            self.parametric_feedback[index] = [
-                float(entry['gain']), *(b / np.linalg.norm(b)), *(e / np.linalg.norm(e)),
-                float(entry.get('max_modulation', 0.5)),
-            ]
+            η_max = float(entry.get('max_modulation', 0.5))
+            if not 0 <= η_max <= 1:
+                raise ValueError(f'parametric_feedback max_modulation = {η_max:g}: it must be between 0 and 1, the intensity'
+                                 ' of the light being multiplied by 1 ± max_modulation at most')
+            self.parametric_feedback[index] = [float(entry['gain']), *(b / np.linalg.norm(b)), *(e / np.linalg.norm(e)), η_max]
         drive = kwargs.get('torque_drive')
         self.torque_drive = None
         if drive is not None:
@@ -540,6 +542,7 @@ class RigidBodySimulation(StochasticSimulation):
                 factor = factor + min(max(gain * s * ṡ, -η_max), η_max)
         if self.power_modulation is not None:
             factor = factor + float(self.power_modulation(t, X))
+        factor = max(factor, 0.0)
         if self.finite_size_torque:
             k_fs, S_fs = self._fs_k, R @ self._fs_S_body @ R.T
         for (tweezer, α_body, e), (own_force, own_torque), k_per_α in zip(self._optics, self._own_optics, self._fs_k_per_α):
@@ -747,6 +750,9 @@ class RigidBodySimulation(StochasticSimulation):
             self.noise_matrix()
         return self._noise_psd
 
+    def detection_floor_labels(self):
+        return 'x', 'y', 'z', 'α', 'β', 'γ'
+
     def record(self, X):
         self._check_spin_of_the_run(X)
         self.positions = X[:, 0:3]
@@ -827,7 +833,3 @@ class RigidBodySimulation(StochasticSimulation):
             f'\n    gas_damping = {self.gas_damping}, recoil = {self.recoil}'
             f'\n    tweezers = {len(self.tweezers)}, other elements = {self.other_elements}'
         )
-
-    @property
-    def save_name(self):
-        return f'rigid_body_simulation_{self.num_samples}_samples'

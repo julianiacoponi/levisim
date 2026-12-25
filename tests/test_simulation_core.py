@@ -15,15 +15,21 @@ import pytest
 import levisim
 from levisim.core.constants import π
 from levisim.core.units import kHz, nm
+from levisim.core.utils import load_variable_from_pickle
 from levisim.data.simulation import Simulation
+from levisim.multiphysics.multitrap import MultiTrap
+from levisim.multiphysics.utils import shelf
 from levisim.physics.fields.elements import HarmonicPotential
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
 from levisim.physics.shapes import Spheroid
 from levisim.physics.trap import Trap
 from levisim.simulation import (
+    CavitySimulation,
     FreeSpaceSimulation,
+    Homodyne,
     MultiParticleFreeSpaceSimulation,
+    Position,
     RigidBodySimulation,
     StochasticSimulation,
 )
@@ -225,6 +231,54 @@ def test_every_step_starts_from_the_projected_state(RK_method):
     for state in sim.X[1:]:
         X = TowardsTheCentre(num_samples=1, X0=X, **kwargs).X[1]
         np.testing.assert_allclose(state, X, rtol=1e-12)
+
+
+def cavity_simulation(**kwargs):
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, cavity_kwargs=shelf.DEFAULT_cavity_kwargs, gas_kwargs=shelf.DEFAULT_gas_kwargs)
+    return CavitySimulation(mtrap, **{'detection': [Homodyne(), Position('x1', trace_label='x')], **kwargs})
+
+
+HOSTS = [FreeSpaceSimulation, MultiParticleFreeSpaceSimulation, RigidBodySimulation, cavity_simulation]
+
+
+@pytest.mark.parametrize('host', HOSTS)
+def test_every_simulation_can_be_saved_under_its_description(host, tmp_path, levisim_warnings):
+    """The rigid-body simulation ignored save_description, so the second run replaced the first one"""
+    def saved(**kwargs):
+        return host(num_samples=20, Δt=1e-9, save=True, save_dir=str(tmp_path), **kwargs)
+
+    runs = {description: saved(seed=seed, save_description=description) for seed, description in enumerate(['at 1 mbar', 'at 10 mbar'])}
+    assert not [message for message in levisim_warnings if 'overwrites' in message]
+    assert len(list(tmp_path.iterdir())) == 2
+    for description, run in runs.items():
+        assert description.replace(' ', '_') in run.save_name
+        loaded = load_variable_from_pickle(str(tmp_path / run.save_name))
+        for label, trace in run.traces.items():
+            np.testing.assert_array_equal(loaded.traces[label].values, trace.values)
+    # the name does not contain the seed: the same description again replaces the file, and says so
+    saved(seed=5, save_description='at 1 mbar')
+    (message,) = [message for message in levisim_warnings if 'overwrites' in message]
+    assert 'at_1_mbar' in message and 'save_description' in message
+    assert len(list(tmp_path.iterdir())) == 2
+
+
+@pytest.mark.parametrize('host, known, unknown', [
+    (FreeSpaceSimulation, 'x', 'x1'), (MultiParticleFreeSpaceSimulation, 'x2', 'x'), (RigidBodySimulation, 'β', 'x1'),
+    (cavity_simulation, 'x1', 'homodyne'), (cavity_simulation, 'x1', 'y1'),
+])
+def test_a_detection_floor_for_an_unknown_trace_raises(host, known, unknown):
+    """It was left out in silence"""
+    G, kwargs = 1e-20, {'num_samples': 2000, 'Δt': 1e-9, 'seed': 3, 'zero_mean': False}
+    with pytest.raises(ValueError, match=f"not to '{unknown}'"):
+        host(detection_floor={known: G, unknown: G}, **kwargs)
+    label = 'x' if host is cavity_simulation else known
+    noise = host(detection_floor={known: G}, **kwargs).traces[label].values - host(**kwargs).traces[label].values
+    assert np.var(noise) == pytest.approx(G / (2 * 1e-9), rel=0.15, abs=0)
+
+
+def test_a_detection_floor_without_a_position_record_raises():
+    with pytest.raises(ValueError, match='detection_floor'):
+        cavity_simulation(num_samples=2, detection=[Homodyne()], detection_floor=1e-20)
 
 
 def test_time_axis_properties():

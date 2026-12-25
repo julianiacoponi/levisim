@@ -57,6 +57,19 @@ def test_two_particles_without_interactions_are_independent():
     assert np.array_equal(multi.drift(0.0, X)[:6], drift[:6])
 
 
+def test_the_initial_state_has_one_row_per_particle():
+    """Its transpose was accepted and scrambled: x2 became y1"""
+    traps = [harmonic_trap((0, 0, 0)), harmonic_trap((0, 5*μm, 0)), harmonic_trap((0, 10*μm, 0))]
+    X0 = np.zeros((3, 6))
+    X0[1, 0], X0[2, 3] = 1e-8, 1e-20
+    for start in (X0, X0.ravel(), X0.tolist()):
+        X = MultiParticleFreeSpaceSimulation(traps=traps, X0=start, num_samples=1, Δt=1e-12).X[0]
+        assert X[6] == 1e-8 and X[15] == 1e-20 and np.count_nonzero(X) == 2
+    for start in (X0.T, X0[:2], X0.reshape(2, 9)):
+        with pytest.raises(ValueError, match=r'X0 must have shape \(3, 6\)'):
+            MultiParticleFreeSpaceSimulation(traps=traps, X0=start, num_samples=1)
+
+
 def test_drift_adds_the_interaction_forces():
     traps = [harmonic_trap((0, 0, 0)), harmonic_trap((0, 4*μm, 0))]
     plain = MultiParticleFreeSpaceSimulation(traps=traps, num_samples=10, seed=1, backend='numpy')

@@ -348,9 +348,8 @@ def test_choose_threading_work_floor():
     assert choose_threading(num_setups=8, max_threads=8, num_steps=1024) == ThreadingPlan('serial', 1)
     # Long run: K=8, N=MIN_THREADED_WORK//8 => threads over setups
     assert choose_threading(num_setups=8, max_threads=8, num_steps=MIN_THREADED_WORK // 8) == ThreadingPlan('setups', 8)
-    # Short particle run stays serial, long particle run threads
-    assert choose_threading(num_setups=1, num_particles=128, max_threads=8, num_steps=64) == ThreadingPlan('serial', 1)
-    assert choose_threading(num_setups=1, num_particles=128, max_threads=8, num_steps=MIN_THREADED_WORK // 128) == ThreadingPlan('particles', 8)
+    # one setup stays serial, however long
+    assert choose_threading(num_setups=1, max_threads=8, num_steps=2**24) == ThreadingPlan('serial', 1)
 
 
 @pytest.mark.skipif(not numba_available(), reason='numba not installed')

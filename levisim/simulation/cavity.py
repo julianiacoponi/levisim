@@ -219,7 +219,9 @@ class CavitySimulation(StochasticSimulation):
             unstable system), 'zero', or an array u0 of shape (n,) or (K, n) [quadratures]
         store_state [False]: keep the state at every sample time, self.states, shape
             (K, num_samples + 1, n); the final state is always kept as self.u_final
-        seed [None], backend ['auto'], detection_floor [0], zero_mean [True], save...: see
+        detection_floor [0]: of the Position records, a number or a dict per mode [m²/Hz] (the optical
+            records have an `electronic_noise` of their own)
+        seed [None], backend ['auto'], zero_mean [True], save...: see
             StochasticSimulation. With backend 'numba' (or 'auto' and numba installed) the time loop
             is compiled; it consumes the same random numbers as the NumPy loop. A nonlinear model
             without a compiled kernel (integrator='heun', pair interactions, force elements outside
@@ -316,6 +318,9 @@ class CavitySimulation(StochasticSimulation):
         duplicates = sorted({label for label in labels if labels.count(label) > 1})
         if duplicates:
             raise ValueError(f'records with the same label {duplicates}: give each record its own label=...')
+
+    def detection_floor_labels(self):
+        return list(dict.fromkeys(record.mode for record in self.detection if isinstance(record, Position)))
 
     def _configure_nonlinear(self, system, kwargs):
         """Builds the NonlinearCavityModel and its linearisation, and reads the integrator options"""
@@ -799,7 +804,7 @@ class CavitySimulation(StochasticSimulation):
                 from levisim.simulation.backends.numba_nonlinear import split_step_chunk
                 kernel = split_step_chunk
                 self.backend_used = 'numba'
-                self.threading = choose_threading(num_setups=K, num_particles=model.num_particles, num_steps=N)
+                self.threading = choose_threading(num_setups=K, num_steps=N)
         else:
             if self.backend == 'numba':
                 raise unsupported_backend_error('nonlinear CavitySimulation', "integrator='heun'")

@@ -16,7 +16,7 @@ NumPy loop. Kernels are compiled on first use and cached on disk (numba's cache=
 processes only load them.
 
 Threading: one free-space bead has nothing to thread over, so these kernels are serial (see
-`levisim.simulation.backends.choose_threading` for the multi-particle and ensemble policy).
+`levisim.simulation.backends.choose_threading` for ensembles).
 """
 
 import numpy as np

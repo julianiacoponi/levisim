@@ -236,6 +236,9 @@ class FreeSpaceSimulation(StochasticSimulation):
         keep = λ > 1e-12 * np.max(np.abs(λ))
         return λ[keep], U[:, keep]
 
+    def detection_floor_labels(self):
+        return 'x', 'y', 'z'
+
     def record(self, X):
         """
         Stores the position traces x, y, z (plus the detection floor, if any), and optionally the
