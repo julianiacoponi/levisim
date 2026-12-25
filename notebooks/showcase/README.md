@@ -23,10 +23,11 @@ and displayed with `IPython.display.Image`.
   particles' summed cooling rate exceeds the spread of their frequencies, and what that costs in
   phonons (~105 s).
 - [`quantum_gravity_horizon`](quantum_gravity_horizon.ipynb): can two levitated spheres entangle
-  through gravity? Compares `NewtonianGravity`, `Casimir`, `OpticalBinding`, and `Coulomb` forces,
-  uses `DecoherenceBudget` and `MeissnerImagePlane` to contrast optical vs. superconducting magnetic
-  levitation, cross-checks dynamical vs. steady-state gravitational entanglement (`log_negativity`),
-  and maps the 2D $(R, d)$ quantum-gravity window (~18 s).
+  through gravity? Compares `NewtonianGravity`, `Casimir`, `OpticalBinding`, `Coulomb` and magnetic
+  dipole forces, uses `DecoherenceBudget` and `MeissnerImagePlane` to contrast optical vs.
+  superconducting magnetic levitation, cross-checks dynamical vs. steady-state gravitational
+  entanglement (`log_negativity`), and maps the 2D $(R, d)$ quantum-gravity window of particles
+  without a magnetic moment (~6 s).
 - [`nonreciprocal_exceptional_points_and_chaos`](nonreciprocal_exceptional_points_and_chaos.ipynb):
   broken Newton's third law, second-order exceptional points (eigenvector coalescence and $2\pi$
   Riemann-sheet mode swapping in `MultiTrap`), Hopf bifurcation where linear theory breaks down,
