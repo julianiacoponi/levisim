@@ -245,7 +245,8 @@ def _as_conductivity(value):
     """An electrical conductivity [S/m]: a float ≥ 0, or a symmetric, positive semi-definite 3×3 ndarray"""
     σ = np.asarray(value, dtype=float)
     if σ.shape == (3, 3):
-        if not np.all(np.isfinite(σ)) or not np.allclose(σ, σ.T) or np.any(np.linalg.eigvalsh(σ) < 0):
+        rounding = 1e-9 * np.max(np.abs(σ))         # of a tensor that was turned, e.g. one with a principal value of 0
+        if not np.all(np.isfinite(σ)) or np.max(np.abs(σ - σ.T)) > rounding or np.linalg.eigvalsh(σ)[0] < -rounding:
             raise ValueError('a conductivity tensor must be symmetric and positive semi-definite')
         return σ
     if σ.ndim == 0:

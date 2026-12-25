@@ -149,6 +149,22 @@ def test_eddy_currents_of_a_spinning_sphere_brake_its_rotation_and_couple_it_to_
 
 
 # principal conductivities [S/m]: pyrolytic graphite (c axis along z), three different ones, an insulating axis
+def test_a_turned_conductivity_tensor_may_have_principal_values_of_zero():
+    """Rounding made such a value negative for about half of the orientations, and the tensor was refused"""
+    rng = np.random.default_rng(5)
+    source, sphere = LocalFieldExpansion(B0=(0.1, -0.2, 0.5), gradient=_random_gradient(rng)), Sphere(r=1e-6, material=Material('m', 2200.0))
+    for quaternion in rng.normal(size=(200, 4)):
+        turn = Sphere(r=1e-6, orientation=quaternion/np.linalg.norm(quaternion)).rotation_matrix
+        layers, wires = (EddyCurrentDamping(source, conductivity=turn @ np.diag(σ) @ turn.T) for σ in ((1e5, 4e5, 0.0), (0.0, 0.0, 1e5)))
+        # the currents need two conducting directions: around the axis of the layers only, and none in thin wires
+        around = 2 * 1e5 * 4e5 / 5e5 * np.outer(turn[:, 2], turn[:, 2])
+        np.testing.assert_allclose(layers.moment_tensor(sphere), 2*np.pi/15 * sphere.r**5 * around, rtol=0, atol=1e-12 * 2*np.pi/15 * sphere.r**5 * 1.6e5)
+        assert np.max(np.abs(wires.moment_tensor(sphere))) < 1e-12 * 2*np.pi/15 * sphere.r**5 * 1e5
+    for wrong in (np.diag([1.0, 1.0, -1e-6]), [[1.0, 1e-6, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]):
+        with pytest.raises(ValueError, match='symmetric and positive semi-definite'):
+            EddyCurrentDamping(source, conductivity=wrong)
+
+
 @pytest.mark.parametrize('principal', [(2e5, 2e5, 200.0), (7e5, 3e4, 2e3), (1e5, 4e5, 0.0)])
 def test_currents_of_an_anisotropic_sphere_give_its_friction_at_any_orientation(principal):
     """

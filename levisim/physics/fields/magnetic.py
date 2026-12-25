@@ -377,6 +377,7 @@ class EddyCurrentDamping(ForceElement):
         if np.ndim(σ) == 0:
             return σ * np.eye(3)
         principal, axes = np.linalg.eigh(σ)
+        principal = np.maximum(principal, 0.0)                              # a zero may be rounded to a negative value
         b, c = np.roll(principal, -1), np.roll(principal, -2)
         around = np.divide(2 * b * c, b + c, out=np.zeros(3), where=b + c > 0)
         return (axes * around) @ axes.T
