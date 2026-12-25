@@ -531,8 +531,8 @@ class PaulTrap(ForceElement):
         - Passing a 3-sequence for ``a`` or ``q`` specifies the full `(x, y, z)` vector (checked
           against Laplace's equation ``Σ a_j = 0``, ``Σ q_j = 0``).
 
-        Emits a `LevisimWarning` if the target working point is outside the first Mathieu stability
-        region or violates the adiabaticity condition ``|q| <= 0.4``.
+        Emits a `LevisimWarning` if the motion is unstable (or not confined) along an axis at this
+        working point, and for ``|q|`` > 0.4, where the pseudopotential is a poor approximation.
         """
         Q = _particle_charge(particle)
         if Q == 0:
@@ -951,9 +951,10 @@ class PaulTrap(ForceElement):
         [s]
 
         With the Kasdin RK4 integrator ('vector_4') the secular frequency of the simulated (noise-free)
-        motion is then within ~2e-4 of the Floquet value (q = 0.3, a = 0; ~2e-5 at 40 steps per period);
-        Heun ('vector_2') is second order and is off by ~1.6% at 20 steps (~0.1% at 80). The split step of
-        a nonlinear `CavitySimulation` averages the drive over each step and is within 0.2% at 5 steps.
+        motion is then within 6e-5 of the Floquet value (q = 0.3, a = 0; 4e-6 at 40 steps per period). The
+        second-order integrators need more steps: 'baoab' is 0.4% too high at 20 steps (0.03% at 80), Heun
+        ('vector_2') 1.6% (0.1% at 80). The split step of a nonlinear `CavitySimulation` averages the drive
+        over each step and is within 0.2% at 5 steps.
         """
         return 2*np.pi / (20 * self.Ω_rf)
 

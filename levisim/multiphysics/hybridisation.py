@@ -94,8 +94,8 @@ class HybridisationTerm(namedtuple('_HybridisationTermFields', ['sign', 'pairs']
 
 def term_string(term):
     """
-    Generates a string that represents the hybridistaion term
-    e.g. Rx1y1.Ry1x2.Rx2x1
+    Generates a string that represents the hybridisation term
+    e.g. +Rx1y1·Ry1x2·Rx2x1
     """
     if not term.pairs:
         return '+1'
@@ -109,8 +109,8 @@ def term_string(term):
 
 def term_latex(term, with_ω=True):
     r"""
-    Generates latex that represents the hybridistaion term
-    e.g. ``R_{x_{1} y{1}} \cdot R_{y{1}x{2}} \cdot R_{x{2}x{1}}``
+    Generates latex that represents the hybridisation term
+    e.g. ``+R_{x_{1}y_{1}} \cdot R_{y_{1}x_{2}} \cdot R_{x_{2}x_{1}}`` with ``with_ω=False``
     """
     if not term.pairs:
         return '+1'

@@ -1077,7 +1077,7 @@ class Trap:
     @property
     def Γx(self):
         """
-        Total mechanical damping rate of (x, y, z)-motion oscillations
+        Total mechanical damping rate of x-motion oscillations: gas, feedback and the other elements
         [2π·Hz]
         """
         Γ = self.Γth_j['x'] + self.Γ_fbx
@@ -1204,16 +1204,13 @@ class Trap:
 
         Works for optical tweezers, Paul traps, magnetic traps, and hybrid field combinations.
         Returns a dict with keys ``'m'``, ``'Ω'``, ``'Γ'``, ``'Γ_th'``, ``'Γ_fb'``, ``'S_th'``,
-        ``'K'``, ``'g_intra'``, ``'I'``, ``'Ω_θ'``, and ``'Γ_rot'``.
+        ``'K'``, ``'g_intra'``, ``'I'``, ``'Ω_θ'``, and ``'Γ_rot'``. ``'Γ_rot'`` is nan for a
+        `TabulatedParticle` without a rotational damping tensor.
         """
         try:
-            Ω_θ = {ax: float(v) for ax, v in self.Ωθ.items()}
-        except Exception:
-            Ω_θ = {'α': 0.0, 'β': 0.0, 'γ': 0.0}
-        try:
             Γ_rot = {ax: float(v) for ax, v in self.Γrot_j.items()}
-        except Exception:
-            Γ_rot = {'α': 0.0, 'β': 0.0, 'γ': 0.0}
+        except NotImplementedError:
+            Γ_rot = {'α': np.nan, 'β': np.nan, 'γ': np.nan}
         return {
             'm': float(self.bead.m),
             'Ω': {ax: float(v) for ax, v in self.Ωj.items()},
@@ -1224,7 +1221,7 @@ class Trap:
             'K': self.stiffness_tensor,
             'g_intra': np.array(self.intra_trap_coupling_matrix, dtype=float),
             'I': {ax: float(v) for ax, v in self.Ij.items()},
-            'Ω_θ': Ω_θ,
+            'Ω_θ': {ax: float(v) for ax, v in self.Ωθ.items()},
             'Γ_rot': Γ_rot,
         }
 
@@ -1297,12 +1294,12 @@ class Trap:
 
             Γ_el·n_el = S_jj/(2 m ħ Ω) - Γ_el/2,   not below zero,
 
-        with S_jj the two-sided force noise of the elements that have noise_in_simulation, apart from light, whose
-        recoil has its own rate (`photon_recoil_heating_rates`). A bath of damping Γ
-        and occupation n takes phonons at the rate Γ(n + 1) and gives them at the rate Γ·n; together they are
-        the force noise 2mħΩ·Γ(n + 1/2), in which Γ/2 is the vacuum noise that belongs to the damping. The
-        friction of a conductor at the temperature T, S = 2kB·T·m·Γ_el, thus has n_el = kB·T/ħΩ - 1/2, the
-        Bose-Einstein occupation to within ħΩ/12kB·T. Noise without friction heats at S/(2mħΩ).
+        with S_jj the two-sided force noise of the elements that have noise_in_simulation, apart from light,
+        whose recoil has its own rate (`photon_recoil_heating_rates`). A bath of damping Γ and occupation n
+        takes phonons at the rate Γ(n + 1) and gives them at the rate Γ·n; together they are the force noise
+        2mħΩ·Γ(n + 1/2), in which Γ/2 is the vacuum noise that belongs to the damping. The friction of a
+        conductor at the temperature T, S = 2kB·T·m·Γ_el, thus has n_el = kB·T/ħΩ - 1/2, the Bose-Einstein
+        occupation to within ħΩ/12kB·T. Noise without friction heats at S/(2mħΩ).
         """
         i = 'xyz'.index(axis)
         damping = self._other_damping_rates
@@ -1316,8 +1313,9 @@ class Trap:
         """
         Sum of the force noises the elements add (the photon recoil of their light at the
         linearisation point and of a separate `cavity_drive_tweezer`, the electrode noise of a `PaulTrap`,
-        ...), as a two-sided 3×3 spectral density matrix; it excludes the gas (Sth) and the directed noise
-        (Sdir), and is not used by FreeSpaceSimulation
+        ...), as a two-sided 3×3 spectral density matrix, without the gas (Sth) and the directed noise
+        (Sdir). `FreeSpaceSimulation` includes the noise of the elements with noise_in_simulation, but not
+        the recoil
         [N²/Hz]
         """
         total = np.zeros((3, 3))
@@ -1365,7 +1363,7 @@ class Trap:
         """
         Total torque of the elements on the particle in its current orientation at the
         linearisation point. The librational quantities below linearise about that orientation; a
-        torque that is not zero means that it is not an equilibrium (it is logged by `MultiTrap`)
+        torque that is not zero means that it is not an equilibrium (`MultiTrap` warns about it)
         [N·m]
         """
         total = np.zeros(3)
@@ -1708,7 +1706,7 @@ class Trap:
     @property
     def Ωx(self):
         """
-        Resonant frequencies for x-axis oscillation
+        Resonant frequency of the x-axis oscillation: √(kx/m), or that of `override_Ω_dict`
         [2π·Hz]
         """
         if self.override_Ω_dict and 'x' in self.override_Ω_dict:
@@ -1718,7 +1716,7 @@ class Trap:
     @property
     def Ωy(self):
         """
-        Resonant frequencies for y-axis oscillation
+        Resonant frequency of the y-axis oscillation: √(ky/m), or that of `override_Ω_dict`
         [2π·Hz]
         """
         if self.override_Ω_dict and 'y' in self.override_Ω_dict:
@@ -1728,7 +1726,7 @@ class Trap:
     @property
     def Ωz(self):
         """
-        Resonant frequencies for z-axis oscillation
+        Resonant frequency of the z-axis oscillation: √(kz/m), or that of `override_Ω_dict`
         [2π·Hz]
         """
         if self.override_Ω_dict and 'z' in self.override_Ω_dict:
@@ -1738,7 +1736,7 @@ class Trap:
     @property
     def Ωj(self):
         """
-        Resonant frequencies for y-axis oscillation
+        Dict of the resonant frequencies {'x': Ωx, 'y': Ωy, 'z': Ωz}
         [2π·Hz]
         """
         return {
@@ -2044,8 +2042,8 @@ class Trap:
         -Γ(r)·[q, [q, ρ]], which heats at 2Γ(r) phonons per second. α is ``|α_eff|`` (or ``‖α_eff ê‖``
         for an anisotropic particle), and x_zpf uses the trap frequencies Ωj (override_Ω_dict if given).
 
-        These are used by `MultiTrap(photon_recoil=True)` (the default with physical parameters); the `photon_recoil` flag of this class
-        is separate and switches on the recoil force in `Simulation`.
+        These are used by `MultiTrap(photon_recoil=True)` (the default with physical parameters); the
+        `photon_recoil` flag of this class is separate and switches on the recoil force in `Simulation`.
         """
         light = self._recoil_light
         if not light:
@@ -2208,7 +2206,7 @@ class Trap:
     def equipartition_factor(self):
         """
         Conversion factor of position variance into temperature
-        [kg.(2π·Hz)² / (J/K)] = [K.(2π/m)]
+        [K/m²]
 
         Equipartition theorem states ::
 
@@ -2648,7 +2646,6 @@ class Trap:
         from levisim.physics.fields.magnetic import magnetic_trap_report_str
         return magnetic_trap_report_str(self.magnetic_trap_report(element, r_guess, scan_range, trap_depth_method,
                                                                   saddle_grid_points, bounds))
-
 
     def _rf_axes(self):
         """

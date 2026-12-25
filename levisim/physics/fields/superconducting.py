@@ -14,21 +14,18 @@ turns its moment parallel to the surface. With gravity along -n̂ the magnet lev
     h0⁴ = 3μ0‖μ‖² / (64π m g),     Ωz² = 4g/h0,     κ_tilt = 2μ0‖μ‖²/(64π h0³) = (2/3) m g h0
 
 (the tilt of μ out of the surface plane; Vinante et al., Phys. Rev. Applied 13, 064027 (2020),
-doi:10.1103/PhysRevApplied.13.064027, Eqs. (1)-(6)). A flat surface gives no lateral confinement and no confinement of the azimuth of μ or
-of the rotation about μ; a real trap (a cylindrical well) adds them through its side walls, which this
-element does not model.
+doi:10.1103/PhysRevApplied.13.064027, Eqs. (1)-(6)). A flat surface confines neither the lateral motion
+nor the azimuth of μ nor the rotation about μ; a real trap (a cylindrical well) does so through its side
+walls, which this element does not model.
 
 `MeissnerImagePlane` is a `ForceElement` and works with `Gravity` in `Trap` (Ωj, Ωθ) and
 `RigidBodySimulation` (the NumPy loop, through `force` and `torque`). The particle's moment is
 `Particle.magnetic_moment` (from its material's remanent magnetisation).
 
-Reconciliation with the stage-1 magnetic sources (round5/wip/diamagnetic): that track's
-`MagneticTrap` describes induced moments, U = -(V/2μ0) B·χ_eff·B with the demagnetising correction
-χ_eff = χ(𝟙 + Nχ)⁻¹; it rejects remanent magnetisation. A superconducting sphere in a source field
-(an anti-Helmholtz `CoilPair`) is then the material χ = -1 in that element, whose shape correction
-gives the Meissner value χ_eff = -3/2 (N = 1/3) with no new element. This module covers the opposite
-case, a permanent magnet next to a superconducting surface, which has no external source; a permanent
-magnet in a source field (U = -μ·B(r), τ = μ × B) belongs with the sources and is left to that track.
+The opposite case, a superconducting sphere in the field of magnets or coils, needs no element of its own:
+it is `MagneticTrap` with a material of susceptibility χ = -1, whose demagnetising correction
+χ_eff = χ(𝟙 + Nχ)⁻¹ gives the Meissner value -3/2 of a sphere (N = 1/3). A permanent magnet in the field
+of such sources (U = -μ·B(r), τ = μ × B) is not described: `MagneticTrap` refuses a remanent magnetisation.
 """
 
 import numpy as np

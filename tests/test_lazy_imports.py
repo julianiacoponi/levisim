@@ -79,6 +79,7 @@ from levisim.physics.kick import Kick
 from levisim.physics.particle import Sphere
 from levisim.physics.trap import Trap
 from levisim.physics.shapes import Ellipsoid
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import (
     MIN_THREADED_WORK,
@@ -485,6 +486,14 @@ def test_trap_effective_params_and_inverse_constructors():
     assert eff['Ω']['x'] == pytest.approx(trap.Ωx)
     assert eff['Γ']['x'] == pytest.approx(trap.Γx)
     np.testing.assert_allclose(eff['K'], trap.stiffness_tensor)
+
+    # what is not known is nan, not 0
+    gas = Gas(P=1e-5*mbar)
+    tabulated = TabulatedParticle(
+        mass=bead.m, inertia=bead.inertia_tensor, polarisability=bead.α, translational_damping=1*Hz, damping_gas=gas)
+    eff = Trap(bead=tabulated, gas=gas).effective_params
+    assert eff['Γ_th'] == pytest.approx(1*Hz, rel=1e-12)
+    assert all(np.isnan(Γ) for Γ in eff['Γ_rot'].values())
 
     # Gas.from_damping exact Epstein inversion
     Γ_target = 12.5 * Hz

@@ -696,8 +696,8 @@ class Dimension:
 
     def Q_THERM(self, ω):
         """
-        The thermal noise vector for this dimension
-        [complex 1/√(2π·Hz)]
+        The thermal noise vector for this dimension, without the factor √Γ: χ(ω)·bin + χ*(-ω)·bin†
+        [complex (2π·Hz)⁻¹]
         """
         χ, χ_star = self.χ(ω), np.conjugate(self.χ(-ω))
         Q_TH = np.zeros(self.multitrap.num_operators, dtype=np.complex128)

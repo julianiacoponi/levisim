@@ -340,8 +340,9 @@ class EddyCurrentDamping(ForceElement):
 
     in a uniform field the spin-down rate c B²/I = σB²/(4ρ) of the rotation across B, for every radius (none
     about B). `RigidBodySimulation` uses this 6×6 friction (`rigid_body_friction_tensor`) with the noise of the
-    fluctuating moment, at the orientation that the particle has at each step. A translation alone sees only its part JᵀJ: `Trap` and `FreeSpaceSimulation` use
-    the diagonal of Γ (`damping_rates`); the off-diagonal part is in `damping_tensor`.
+    fluctuating moment, at the orientation that the particle has at each step. A translation alone sees only
+    its part Jᵀ c J: `Trap` and `FreeSpaceSimulation` use the diagonal of Γ (`damping_rates`); the off-diagonal
+    part is in `damping_tensor`.
 
     - source: the `MagneticFieldSource` (normally the MagneticTrap's)
     - position: where B and J are evaluated, normally the equilibrium (default the origin) [m]

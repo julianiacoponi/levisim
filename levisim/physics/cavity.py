@@ -81,11 +81,11 @@ class Cavity:
         # ------------------------------------------------------------------------------------------
         # Finesse
         # [·]
-        # ~ number of times a photon reflects off the mirrors before leaving the cavity
+        # a photon reflects off the mirrors Finesse/π times on average before it leaves the cavity
         self.Finesse = float(kwargs.get('Finesse', 30_000))
 
         # ------------------------------------------------------------------------------------------
-        # Detuning from tweezer
+        # Detuning of the tweezer light from the cavity mode, Δ = ωtw - ω (Δ < 0: red-detuned light)
         # [2π·Hz]
         self.Δ = float(kwargs.get('Δ', -180*kHz))
 
@@ -337,7 +337,7 @@ class Cavity:
     @property
     def E0(self):
         """
-        Magnitude of the cavity's electric field at the origin
+        Amplitude √(ħω/(2 ε0 V)) of the cavity's electric field operator at the origin (an antinode)
         [V/m]
         """
         return np.sqrt(ħ * self.ω / (2 * ε0 * self.V))
@@ -390,14 +390,14 @@ class Cavity:
     def ξC(self, ω):
         """
         Product of the Hermitian conjugate optical susceptibilities
-        for photon annihilation in the cavity
-        [complex (2π·Hz)⁻¹]
+        for photon annihilation and creation in the cavity
+        [complex (2π·Hz)⁻²]
         """
         return self.χC(ω) * np.conjugate(self.χC(-ω))
 
     def ηφ_A(self, φ, ω):
         """
-        Generalised phase-dependent difference of the Hermitian conjugate optical susceptibilities
+        Generalised phase-dependent sum of the Hermitian conjugate optical susceptibilities
         for photon annihilation and creation in the cavity
         (Amplitude form ~ χC* + χC)
         [complex (2π·Hz)⁻¹]

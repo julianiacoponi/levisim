@@ -497,8 +497,8 @@ class LocalFieldExpansion(_PolynomialField):
     @property
     def length_scale(self):
         """
-        norm(B0)/norm(G) or norm(G)/norm(C) (Frobenius norms, whichever is defined), the scale of the expansion's variation; 1 m if the
-        field is uniform
+        norm(B0)/norm(G) or norm(G)/norm(C) (Frobenius norms, whichever is defined), the scale of the
+        expansion's variation; 1 m if the field is uniform
         [m]
         """
         nB, nG, nC = (np.linalg.norm(v) for v in (self.B0, self.gradient, self.curvature))

@@ -57,7 +57,7 @@ class ForceElement(StateVersioned):
     - `stiffness` defaults to central differences of `force` at t = 0, with step
       `finite_difference_step` (the same scheme as `Trap.Ωj_at_z_eq`)
     - `potential` raises NotImplementedError (non-conservative or not yet written)
-    - `torque` and `noise` are zero, and `damping_rates` are zero
+    - `torque`, `noise` and `damping_rates` are zero
 
     Class attributes:
 
@@ -222,7 +222,7 @@ class ForceElement(StateVersioned):
         Linear velocity-damping rates (Γx, Γy, Γz) of the element, i.e. a force -Γj·pj on axis j
         [2π·Hz]
 
-        Zero by default (only `Feedback` damps).
+        Zero by default. Of levisim's own elements `Feedback` and `EddyCurrentDamping` damp.
         """
         return np.zeros(3)
 

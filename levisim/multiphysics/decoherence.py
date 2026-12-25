@@ -34,11 +34,10 @@ extra heating rate Γ_h is the same as raising the bath occupation n → n + Γ_
   to 1.2 times
 - electric_field_noise: a charged particle in fluctuating electric fields (patch potentials, or
   electrodes that the trap does not contain), Γ = q²·S_E(Ω)/(4mħΩ) with S_E the single-sided
-  electric-field noise spectral
-  density at the mode frequency [V²/m²/Hz] (Brownnutt et al., Rev. Mod. Phys. 87, 1419 (2015),
-  Eq. (10) without RF micromotion). Electrode voltage noise S_V on electrodes a distance d away
-  gives S_E ≈ S_V/d² (times a geometry factor of order one). The noise that a `PaulTrap` was given
-  is under trap_elements
+  electric-field noise spectral density at the mode frequency [V²/m²/Hz] (Brownnutt et al., Rev. Mod.
+  Phys. 87, 1419 (2015), Eq. (10) without RF micromotion). Electrode voltage noise S_V on electrodes a
+  distance d away gives S_E ≈ S_V/d² (times a geometry factor of order one). The noise that a
+  `PaulTrap` was given is under trap_elements
 
 These rates are valid in the long-wavelength (localisation) regime and for Q = Ω/Γ ≫ 1, which is
 where levisim's linear Gaussian model applies. The blackbody rates are those of a point dipole,

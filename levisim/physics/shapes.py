@@ -14,7 +14,8 @@ field E_in = [𝟙 + L(ε - 𝟙)]⁻¹ E0, so its polarisability is ::
 
 (Bohren and Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley, 1983), Ch. 5 §5.1–5.3;
 Landau and Lifshitz, *Electrodynamics of Continuous Media*, Vol. 8, 2nd ed. (Pergamon, 1984), Ch. II §4 & §8;
-rigid-body inertia tensors: H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (2002), Ch. 5), with depolarisation factors ::
+rigid-body inertia tensors: H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (2002),
+Ch. 5), with depolarisation factors ::
 
     L_i = (a_x a_y a_z / 2) ∫₀^∞ ds / [(s + a_i²) √((s + a_x²)(s + a_y²)(s + a_z²))]
         = (a_x a_y a_z / 3) R_D(a_j², a_k², a_i²)                         (Carlson's integral)
@@ -748,8 +749,8 @@ class Dumbbell(_Shape):
     so α = p_1 + p_2 per unit field; for equal scalar α_s, α_∥ = 2α_s/(1 - 2α_s/(4πε0 d³)) and
     α_⊥ = 2α_s/(1 + α_s/(4πε0 d³)). Approximations: point dipoles (the higher multipoles induced near
     the contact of touching spheres are left out, which underestimates the anisotropy; for exact
-    values use `TabulatedParticle`), no retardation across the dumbbell (k d ≪ 1). The radiation reaction is applied to the total
-    tensor.
+    values use `TabulatedParticle`), no retardation across the dumbbell (k d ≪ 1). The radiation reaction
+    is applied to the total tensor.
 
     The gas damping integrates Eq. (40) of Martinetz et al. (2018) over both sphere surfaces,
     neglecting that each sphere shadows part of the other from the gas (exact for separations ≫ r).
