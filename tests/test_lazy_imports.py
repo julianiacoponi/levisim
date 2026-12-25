@@ -47,7 +47,6 @@ def test_lazily_imported_helpers_still_work():
 # ==========================================================================================
 # Package de-bloat, vectorised solvers, and toy/physical parameter round-trips
 # ==========================================================================================
-import warnings
 
 import numpy as np
 import pytest
@@ -56,7 +55,7 @@ import scipy.integrate as integrate
 import levisim
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
-from levisim.core.constants import μ0, ħ, π
+from levisim.core.constants import μ0, π
 from levisim.core.logger import configure_logging, current_log_file, logger
 from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
 from levisim.core.warnings import LevisimWarning

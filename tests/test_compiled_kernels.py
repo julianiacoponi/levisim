@@ -82,7 +82,6 @@ FIELD_CASES = {
 }
 
 
-@pytest.mark.filterwarnings('ignore:invalid value encountered in sqrt:RuntimeWarning')
 @pytest.mark.parametrize('case', list(FIELD_CASES))
 def test_compiled_element_forces_match_numpy(case):
     from levisim.simulation.backends.numba_elements import encode_elements, field_force
@@ -151,13 +150,14 @@ FREE_SPACE_CASES = {
                                                                  Gravity(direction=(0, 0, -1))],
                                                          particle=Sphere(r=1e-6, material=BISMUTH), gas=Gas(P=5*mbar), β=0.0),
                                             4000, 10e-6, {}),
-    # Gaussian tweezer and magnet, in the harmonic regime
+    # Gaussian tweezer and magnet, near the focus
     'tweezer, current loop and cuboid': (lambda: Trap(fields=[
         MagneticTrap(CurrentLoop(1*mm, 200.0, centre=(0, 0, 0.6*mm)) + CuboidMagnet((1*mm, 1*mm, 1*mm), remanence=1.2,
                                                                                      centre=(0, 0, -1.5*mm))), Tweezer()],
         particle=Sphere(r=1e-6, material=FUSED_SILICA)), 4000, 0.1e-6, {}),
-    'hybrid Paul-optical, small amplitude': (lambda: Trap(fields=[Tweezer(), ring(0.1, 300e3, axis='x')], particle=CHARGED,
-                                                          gas=UHV), 3000, 1/(40*300e3), {}),
+    # (an rf of 300 kHz would drive the particle out of the tweezer: twice its frequency along x)
+    'hybrid Paul-optical': (lambda: Trap(fields=[Tweezer(), ring(0.1, 500e3, axis='x')], particle=CHARGED, gas=UHV),
+                            3000, 1/(40*500e3), {'X0': np.array([100*nm, 60*nm, 200*nm, 0, 0, 0])}),
 }
 
 
@@ -168,6 +168,7 @@ def test_free_space_kernel_matches_numpy(case, RK_method):
     """Same random numbers, compiled forces: ≲ 1e-12 relative (observed ≲ 1e-14)"""
     make_trap, num_samples, Δt, kwargs = FREE_SPACE_CASES[case]
     a, b = run_both(make_trap, num_samples, Δt, RK_method=RK_method, **kwargs)
+    assert np.max(np.abs(a.X[:, :3])) < 5*μm, 'the particle has left the trap: no error would show beside such numbers'
     assert max_relative_difference(a.X[:, :3], b.X[:, :3]) < 1e-12
     assert max_relative_difference(a.X[:, 3:], b.X[:, 3:]) < 1e-12
     # the random stream (with the electrode-noise columns) is consumed identically

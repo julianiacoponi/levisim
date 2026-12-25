@@ -356,7 +356,7 @@ from levisim.multiphysics.two_tone import (
     quantum_cooperativity,
     two_tone_rwa_steady_state,
 )
-from levisim.physics import Cavity, Ellipsoid
+from levisim.physics import Ellipsoid
 
 
 # ----------------------------------------------------------------------------------------------

@@ -920,9 +920,7 @@ import types
 from levisim.core.constants import kB
 from levisim.core.units import kHz, mm, nm, μm, μs
 from levisim.multiphysics.multitrap import MultiTrap
-from levisim.physics import Cavity
 from levisim.physics.fields import (
-    HarmonicPotential,
     PaulTrap,
     PhotonRecoil,
 )

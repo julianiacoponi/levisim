@@ -513,7 +513,7 @@ def test_floquet_paul_frequencies_fold_in_the_corrected_static_hessian():
     """A hybrid Paul trap off the node: its exact (Floquet) frequencies include the static cavity Hessian
     with the phases, the envelope and Re α_eff; measured frequencies (decision 8) bypass both"""
     from levisim.core.units import Hz, mbar, mm
-    from levisim.physics.fields import Gravity, HarmonicPotential, PaulTrap
+    from levisim.physics.fields import PaulTrap
     from levisim.physics.trap import Trap
     from levisim.physics.tweezer import Tweezer
     bead = Bead(charge=2000, Φ=π/4)
