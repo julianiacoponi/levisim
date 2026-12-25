@@ -743,7 +743,8 @@ class Dimension:
     # ----------------------------------------------------------------------------------------------
     def K(self, ω):
         """
-        Core phase-dependent function
+        Core phase-dependent function K_j = 2·Σ_(k≠j) g_k²·μ_k·sin²(θ_j - θ_k), with θ = arg G
+        (`φ_coupling`). It enters the normalisation function as M = 1 + Σ_j g_j²·μ_j·(ηm - ξC·K_j)
         [complex 2π·Hz]
         """
         return 2 * np.sum([
@@ -802,7 +803,10 @@ class Dimension:
 
     def K_2(self, ω):
         """
-        Alternative definition of K
+        Alternative definition of K: Σ_k g_k²·μ_k·(1 - exp(2i(θ_j - θ_k)))
+
+        It differs from `K` by -i·Σ_k g_k²·μ_k·sin 2(θ_j - θ_k), which cancels in the sum
+        Σ_j g_j²·μ_j·K_j, the only place where K_j enters the normalisation function.
         [complex 2π·Hz]
         """
         return np.sum([
@@ -826,7 +830,10 @@ class Dimension:
 
     def H_dag_2(self, ω):
         """
-        Alternative definition of H_dag
+        Alternative definition of H_dag: χC(ω)·K_2(ω)
+
+        This is not the Hermitian conjugate of `H_2`: conj(H_2(-ω)) has the exponent -2i(θ_j - θ_k).
+        Both give the same normalisation function, and this form makes `N_2` the same for every option.
         [complex]
         """
         return self.multitrap.cavity.χC(ω) * np.sum([
@@ -845,7 +852,7 @@ class Dimension:
 
     def U_dag_2(self, ω):
         """
-        Alternative definition of U_dag
+        Alternative definition of U_dag: 1 + H_dag_2 (see there: not the Hermitian conjugate of U_2)
         [complex]
         """
         return 1 + self.H_dag_2(ω)
