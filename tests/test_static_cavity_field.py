@@ -19,7 +19,7 @@ import warnings
 import numpy as np
 import pytest
 
-from levisim.core.constants import ħ, π, ε0
+from levisim.core.constants import g, ħ, π, ε0
 from levisim.core.units import degrees, kHz, mm, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
@@ -28,8 +28,10 @@ from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
-from levisim.physics.fields import Gravity, HarmonicPotential, PaulTrap
+from levisim.physics.fields import Gravity, HarmonicPotential, MeissnerImagePlane, PaulTrap, meissner_levitation_height
 from levisim.physics.interactions import Coulomb
+from levisim.physics.materials import NDFEB
+from levisim.physics.particle import Sphere
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import numba_available
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
@@ -487,6 +489,35 @@ def test_dropping_an_axis_along_which_nothing_holds_the_particle_warns():
     assert np.isnan(two.dropped_axis_couplings()['z1']).all()
     assert two.dropped_light_coupled_axes == ('z1',) and len(warnings) == 1
     assert 'z1: the static forces at the trap centre do not hold the particle' in warnings[0]
+
+
+def test_magnet_above_a_superconductor_in_the_dark():
+    """
+    The image dipole does not hold the magnet sideways (Ωy = Ωz = 0), and there is no light: no coupling and no recoil
+    along any axis, without numpy's 0·∞, and no word about where the light is taken. With light there is one
+    """
+    magnet = Sphere(r=25*μm, material=NDFEB.replace(permittivity=4.0))
+    h0 = meissner_levitation_height(np.linalg.norm(magnet.magnetic_moment), magnet.m)
+    levitation = dict(fields=[MeissnerImagePlane(surface_point=(0, 0, 0), normal=(1, 0, 0)), Gravity()],
+                      linearisation_point=(h0, 0, 0))
+
+    def mtrap(drive):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always', LevisimWarning)
+            result = MultiTrap(beads=[magnet], tweezers=[None], Cartesian_axes_per_trap=1,
+                               trap_kwargs=[dict(levitation, cavity_drive_tweezer=drive)])
+        return result, [str(w.message) for w in caught]
+
+    dark, messages = mtrap(Tweezer(Power=0))
+    assert dark.dimensions['x1'].Ω == pytest.approx(np.sqrt(4 * g / h0), rel=1e-12)
+    assert dark.dimensions['x1'].G == 0
+    assert dark.traps[0].photon_recoil_heating_rates == {'x': 0, 'y': 0, 'z': 0}
+    assert len(messages) == 1
+    for axis in ('y1', 'z1'):
+        assert f'{axis}: the static forces at the trap centre do not hold the particle' in messages[0]
+
+    _, messages = mtrap(Tweezer(Power=1*mW, θ=90*degrees))
+    assert sum('linearisation_point' in message for message in messages) == 1
 
 
 @pytest.mark.skipif(not numba_available(), reason='needs numba')

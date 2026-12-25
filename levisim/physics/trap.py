@@ -2053,10 +2053,13 @@ class Trap:
         Ωj = self.Ωj
         rates = dict.fromkeys('xyz', 0.0)
         for tweezer, intensity in light:
+            if tweezer.E0 * intensity == 0:
+                continue   # no light, no recoil, also along an axis without a trap frequency
             α, coefficients = tweezer.recoil_coefficients(self.bead)
             prefactor = π / (15 * ħ * ε0) * (α * tweezer.E0 / (2*π))**2 * tweezer.k**5 * intensity
-            for axis, coefficient in zip('xyz', coefficients):
-                rates[axis] += prefactor * coefficient * ħ / (2 * self.bead.m * Ωj[axis])
+            with np.errstate(divide='ignore'):   # inf along an axis without a trap frequency
+                for axis, coefficient in zip('xyz', coefficients):
+                    rates[axis] += prefactor * coefficient * ħ / (2 * self.bead.m * Ωj[axis])
         return rates
 
     @property

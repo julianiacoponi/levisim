@@ -421,11 +421,11 @@ class MultiTrapBase:
             self.setup_levitated_physics(**kwargs)
             self._warn_about_kicks()
             self._warn_about_feedback(kwargs.get('trap_kwargs'))
-            self._warn_about_linearisation_points()
             # the cavity is built after the tweezers, so that it is driven at their frequency
             self.cavity = Cavity(**self._cavity_kwargs_with_tweezer_frequency(cavity_kwargs))
             self._check_trap_positions_against_cavity_phases()
             self.setup_linearised_coherent_scattering_physics(**kwargs)
+            self._warn_about_linearisation_points()
             self.setup_interactions()
             self.setup_static_cavity_shifts()
             self.setup_librations()
@@ -1543,9 +1543,10 @@ class MultiTrapBase:
         Issues a LevisimWarning if a trap is linearised away from its centre (`Trap.linearisation_point`):
         its stiffness and its recoil heating are taken there, the light that its bead scatters into the
         cavity, the static cavity field and the pull of the cavity at the trap centre. At the equilibrium
-        of the nonlinear model all of them are taken at the particle
+        of the nonlinear model all of them are taken at the particle, and without light in the cavity
+        there is nothing to take
         """
-        if self.equilibrium_linearisation:
+        if self.equilibrium_linearisation or not any(trap.ωd * np.sin(trap.drive_tweezer.θ) for trap in self.traps):
             return
         moved = [trap for trap in self.traps if trap.drive_tweezer.k * np.linalg.norm(trap.linearisation_point) > 0.01]
         if moved:
@@ -1964,7 +1965,8 @@ class MultiTrapBase:
             K[0, 2] = K[2, 0] = K[0, 2] + Ed * s_ * P0 * k * kz * s_ * np.sin(Φ)
             K[1, 2] = K[2, 1] = K[1, 2] + Ed * s_ * P0 * k * kz * c_ * np.sin(Φ)
             δ = cavity_mode_polarisability(trap, effective) * self.cavity.E0**2 / ħ if self.cavity_dispersive_coupling else 0.0
-            zpf = {axis: np.sqrt(ħ / 2 / (trap.bead.m * self.static_shifted_Ωj[n][axis])) for axis in 'xyz'}
+            Ωj = self.static_shifted_Ωj[n]
+            zpf = {axis: np.sqrt(ħ / 2 / (trap.bead.m * Ωj[axis])) if Ωj[axis] > 0 else np.nan for axis in 'xyz'}
             for axis in dropped:
                 a = 'xyz'.index(axis)
                 G = abs(trap.ωd * grad_D[a] * phase_factor * zpf[axis] - δ * k * np.sin(2 * Φ) * d[a] * zpf[axis] * ᾱ)
