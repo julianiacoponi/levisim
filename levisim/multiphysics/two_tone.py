@@ -209,7 +209,7 @@ def bogoliubov_coefficients(mtrap, ratio, relative_phase=0.0, labels=('x1', 'y1'
     RWA, normalised to ``|u|² - |v|² = 1``. For G_x ≠ G_y one of the two can have
     ``|c_+·G_other| > |c_-·G_same|``: it is then the CREATION operator of a mode, normalised to
     ``|u|² - |v|² = -1``, which the cavity heats. The drive is stable nevertheless: the two combinations are not
-    the normal modes, and each of x and y is cooled more than it is heated for every ratio c_+/c_- < 1.
+    the normal modes, and each of x and y is cooled more than it is heated for every ratio ``c_+/c_- < 1``.
     If the two terms are exactly equal there is no such mode, and its coefficients are NaN.
     """
     red, blue = two_tone_drive(mtrap, ratio, relative_phase, labels=labels, fixed_total_power=fixed_total_power)

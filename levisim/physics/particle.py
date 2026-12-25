@@ -341,7 +341,7 @@ class Particle(StateVersioned):
         The particle responds to its contrast with the surroundings, α(ε, ε_m) = ε_m α(ε/ε_m), which
         `Sphere` and the shapes evaluate. A particle that only knows its polarisability in vacuum
         (`TabulatedParticle`, a subclass that does not override this method) returns that one in vacuum
-        and gases, |ε_m - 1| < 1e-2 (relative error about ε_m - 1, 5e-4 in air), and raises otherwise.
+        and gases, ``|ε_m - 1| < 1e-2`` (relative error about ε_m - 1, 5e-4 in air), and raises otherwise.
         [Fm²]
         """
         if abs(ε_m - 1) < 1e-2:

@@ -190,7 +190,7 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
 def calculate_contrast(data):
     """
     Calculates the ratio of the largest magnitude to the root-mean-square of given data,
-    max|x| / √〈|x|²〉
+    ``max|x| / √〈|x|²〉``
     [·]
     """
     data = np.asarray(data)

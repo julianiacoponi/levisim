@@ -2088,7 +2088,7 @@ class Trap:
 
             Γ_rec,j = π/(15ħε0) · (α·E0/2π)² · k⁵ · c_j · x_zpf,j²,   (c_x, c_y, c_z) = (2, 1, 2 + 5A² σ_ext/σ_sca)
 
-        The rates of several tweezers add up, each with E0² replaced by its |E|² at the `linearisation_point`, and so
+        The rates of several tweezers add up, each with E0² replaced by its ``|E|²`` at the `linearisation_point`, and so
         does that of a `cavity_drive_tweezer` of another wavelength, with (ζ·E0)² (ζ = cavity_drive_field_ratio); one
         with the wavelength of an element is taken to be that element's light. Away from the focus the momentum of a
         photon is still taken to be ħkA along z.

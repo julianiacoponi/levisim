@@ -333,7 +333,7 @@ class Dimension:
 
         where Γ·n_bath is the heating of the gas, the trap's other elements, the photon recoil and
         `toy_params['Γ_heating_dict']`, and A₊ that of the scattered light. For a motion alone in the
-        cavity at weak coupling (|G| ≪ κ); `levisim.multiphysics.covariance.steady_state_covariance` has
+        cavity at weak coupling (``|G| ≪ κ``); `levisim.multiphysics.covariance.steady_state_covariance` has
         neither limit.
         Infinite if the light amplifies the motion.
         [phonons]
