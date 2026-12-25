@@ -342,7 +342,8 @@ class NonlinearCavityModel:
     def _setup_noise(self):
         """
         B and N of the noise (cavity ports as `QuadratureSystem.from_multitrap`, then an (X, P)
-        pair of columns per mechanical axis) and the ports
+        pair of columns per mechanical axis), the ports, and the diffusion of the momentum
+        quadratures in B·N·Bᵀ, `diffusion_per_axis`, shape (N, 3) [2π·Hz]
         """
         mtrap = self.mtrap
         cavity = mtrap.cavity
@@ -362,7 +363,6 @@ class NonlinearCavityModel:
         for j, κ_j in enumerate(channels):
             B[0, 2 * j] = B[1, 2 * j + 1] = np.sqrt(κ_j)
             Nn[2 * j, 2 * j] = Nn[2 * j + 1, 2 * j + 1] = N_cavity
-        self.diffusion_per_axis = np.zeros((self.num_particles, 3))
         T = mtrap.gas.T
         for p, trap in enumerate(self.traps):
             index = trap.trap_index
@@ -390,14 +390,13 @@ class NonlinearCavityModel:
                 iX = 2 + 6 * p + 2 * a
                 col = c + 6 * p + 2 * a
                 if self.damping == 'velocity':
-                    self.diffusion_per_axis[p, a] = 2 * D
                     B[iX + 1, col + 1] = np.sqrt(2 * D)
                 else:
-                    self.diffusion_per_axis[p, a] = D
                     B[iX, col] = np.sqrt(D)
                     B[iX + 1, col + 1] = np.sqrt(D)
         self.B = B
         self.N = Nn
+        self.diffusion_per_axis = np.diag(B @ Nn @ B.T)[3::2].reshape(self.num_particles, 3).copy()
         ports = [(κ_j, (2 * j, 2 * j + 1)) for j, κ_j in enumerate(rates)]
         if getattr(cavity, 'has_default_ports', True):
             self.cavities = {'cavity': (self.κ, (0, 1))}

@@ -279,15 +279,36 @@ def test_voltage_conversion_and_electronic_noise(single):
     assert abs(np.mean(S[far]) / (shot + floor) - 1) < 0.01
 
 
-def test_photon_number_in_volts_uses_the_mean_detected_power():
+def test_photon_number_in_volts_is_the_photocurrent_of_the_detected_photons(levisim_warnings):
+    """
+    η·Φ̄ photoelectrons per second make the current I = e·η·Φ̄ with the shot noise 2e·I·G², whatever the responsivity ℛ: η
+    includes the photodiode's quantum efficiency ℛħω/e, which was multiplied in a second time
+    """
     mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, cavity_kwargs=shelf.DEFAULT_cavity_kwargs,
                       gas_kwargs=shelf.DEFAULT_gas_kwargs, beads=[Bead(Φ=node - 20 * degrees)])
-    volts = VoltageConversion(responsivity=0.6, transimpedance_gain=2e3)
-    sim = mtrap.simulate(num_samples=64, seed=0, detection=[PhotonNumber(η=0.5, volts=volts), PhotonNumber(η=0.5, label='snu')])
-    record = sim.detection[0]
-    power = 0.5 * record.mean_flux * 1.054571817e-34 * mtrap.cavity.ω
-    np.testing.assert_allclose(record.shot_noise_power(sim), power, rtol=1e-9)
-    np.testing.assert_allclose(record.scale(sim), 2e3 * np.sqrt(ELEMENTARY_CHARGE * 0.6 * power), rtol=1e-9)
+    G, f = 2e3, np.array([1.4e5, 4e6])
+
+    def simulate(η, **options):
+        """The simulation, and its warnings"""
+        before = len(levisim_warnings)
+        sim = mtrap.simulate(num_samples=64, seed=0, detection=[PhotonNumber(η=η, label='flux', **options)])
+        return sim, list(levisim_warnings)[before:]
+
+    counted = simulate(0.5, units='photons/s')[0]
+    flux = mtrap.cavity.κ * abs(counted.static_field('cavity'))**2
+    for ℛ in (0.7, 0.6, 0.45):
+        sim, messages = simulate(0.5, volts=VoltageConversion(responsivity=ℛ, transimpedance_gain=G))
+        assert not messages
+        np.testing.assert_allclose(sim.records['flux'], G * ELEMENTARY_CHARGE * counted.records['flux'], rtol=1e-12)
+        np.testing.assert_allclose(sim.record_spectrum('flux', f), (G * ELEMENTARY_CHARGE)**2 * counted.record_spectrum('flux', f), rtol=1e-12)
+        shot_noise = 2 * ELEMENTARY_CHARGE * (ELEMENTARY_CHARGE * 0.5 * flux) * G**2     # one-sided
+        assert 2 * sim.record_spectrum('flux', f)[1] == pytest.approx(shot_noise, rel=0.02, abs=0)
+    # a diode of 0.7 A/W detects 82 % of the photons at 1064 nm
+    assert not simulate(0.8, volts=VoltageConversion(responsivity=0.7))[1]
+    (message,) = simulate(0.83, volts=VoltageConversion(responsivity=0.7))[1]
+    assert 'detects at most 0.816 of the photons' in message
+    # a power that is given sets the shot noise, as for the other records
+    assert not simulate(1.0, volts=VoltageConversion(responsivity=0.7, power=1e-3))[1]
     with pytest.raises(ValueError, match='no local oscillator'):
         PhotonNumber(phase_noise=PhaseNoise.white(1e-9))
 

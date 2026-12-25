@@ -63,10 +63,11 @@ import warnings
 import numpy as np
 from scipy.linalg import expm
 
+from levisim.core.constants import kB, ħ
 from levisim.core.logger import logger
+from levisim.core.units import ms, nm, μs
 from levisim.core.utils import replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
-from levisim.core.units import ms, μs
 from levisim.multiphysics.covariance import stability_tolerance
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.simulation.backends import (
@@ -464,8 +465,12 @@ class CavitySimulation(StochasticSimulation):
         """Angular frequency of the cavity light, cavity.ω [rad/s]"""
         return float(self._cavity_object('the optical frequency').ω)
 
+    def is_libration(self, mode):
+        """Whether a mechanical mode is a libration of a MultiTrap, whose x_zpf is an angle [rad]"""
+        return self.mtrap is not None and mode in self.mtrap.dimensions and self.mtrap.dimensions[mode].is_libration
+
     def zero_point_fluctuation(self, mode):
-        """x_zpf of a mechanical mode, from the MultiTrap's Dimension (or the nonlinear model's scaling) [m]"""
+        """x_zpf of a mechanical mode, from the MultiTrap's Dimension (or the nonlinear model's scaling) [m, rad for a libration]"""
         if self.nonlinear_model is not None:
             model = self.nonlinear_model
             index = model.labels.index(mode) - 1
@@ -551,6 +556,8 @@ class CavitySimulation(StochasticSimulation):
                     " pass initial_state='zero' (or an array) to simulate how it develops"
                 )
             V = self.system.steady_state_covariance()
+            if self.nonlinear_model is not None:
+                self._check_start_state(V)
             try:
                 L = np.linalg.cholesky(V)
             except np.linalg.LinAlgError:
@@ -562,6 +569,36 @@ class CavitySimulation(StochasticSimulation):
         if u0.shape == (K, n):
             return u0.copy()
         raise ValueError(f'initial_state has shape {u0.shape}; expected ({n},) or ({K}, {n})')
+
+    def _check_start_state(self, V):
+        """
+        Warns if the steady state of the linearised model (covariance V), from which the nonlinear one starts, reaches to where
+        the trap is not harmonic: if at 2 standard deviations a force along the motion differs by more than 30 % from the
+        linear one. In the focus of a tweezer of depth U0 that is at k_B·T = 0.1 U0 along the beam, 0.18 U0 across it
+        """
+        model = self.nonlinear_model
+        # (pair forces are left out: they raise an error for particles that touch)
+        terms = [term for term in model.nonlinear_terms if term != 'interactions']
+        X = np.arange(2, model.n, 2)
+        σ = np.sqrt(np.diag(V)[X])
+        u = np.zeros((2, len(X), model.n))      # the displacements ±2σ along every motion
+        u[:, np.arange(len(X)), X] = np.outer([1, -1], 2 * σ)
+        nonlinear = (model.term_drift(model.u_eq + u.reshape(-1, model.n), terms, secular=True)
+                     - model.term_drift(model.u_eq[None], terms, secular=True)).reshape(u.shape)
+        nonlinear -= u @ sum((model.term_jacobians[term] for term in terms), np.zeros((model.n, model.n))).T
+        linear = model.jacobian[X + 1, X] * 2 * σ
+        change = np.max(np.abs(nonlinear[:, np.arange(len(X)), X + 1]), axis=0) / np.abs(linear)
+        worst = np.argmax(change)
+        if change[worst] > 0.3:
+            Ω, zpf = model.Ω.ravel()[worst], model.zpf.ravel()[worst]
+            label = model.labels[1 + worst]
+            warnings.warn(
+                f"CavitySimulation starts {label} in the steady state of the linearised model (initial_state='steady'), at a"
+                f' temperature of {ħ * Ω * σ[worst]**2 / (2 * kB):.3g} K with a standard deviation of {σ[worst] * zpf / nm:.3g} nm.'
+                f' At twice that distance the force of the trap differs by {100 * change[worst]:.0f} % from the linear one, so this'
+                " is no steady state of the trap, and the particle may leave it. Use initial_state='equilibrium' (at rest) or an array",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     # ------------------------------------------------------------------------------------------
     # integration

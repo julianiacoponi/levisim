@@ -10,12 +10,15 @@ Tests of the nonlinear CavitySimulation (levisim.simulation.nonlinear_cavity, mo
 - the Duffing frequency shift of the tweezer against the exact period and FreeSpaceSimulation
 - NumPy against numba, Heun against the split step, pair-force interactions, argument checks
 """
+import re
+
 import numpy as np
 import pytest
-from scipy.integrate import quad
+from scipy.integrate import quad, solve_ivp
 from scipy.linalg import expm
 
-from levisim.core.units import K, degrees, mbar, nm, μs
+from levisim.core.constants import kB, ħ
+from levisim.core.units import K, degrees, kHz, mbar, mm, nm, μs
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.multitrap import MultiTrap
@@ -23,6 +26,7 @@ from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.multiphysics.utils import shelf
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
+from levisim.physics.fields import PaulTrap
 from levisim.simulation import FreeSpaceSimulation, Homodyne, PhotonNumber, Position
 from levisim.simulation.backends import numba_available
 from levisim.simulation.cavity import (
@@ -33,6 +37,7 @@ from levisim.simulation.cavity import (
 from levisim.simulation.nonlinear_cavity import NONLINEAR_TERMS, NonlinearCavityModel
 
 ALL_TERMS = ('elements', 'coherent_scattering', 'cavity')
+node = np.pi / 2
 needs_numba = pytest.mark.skipif(not numba_available(), reason='long statistical run: needs numba')
 
 
@@ -293,9 +298,86 @@ def test_split_step_convergence_order(off_node):
     assert error[0] < 1e-4
 
 
+def paul_and_tweezer():
+    """A charged sphere in a tweezer and a linear Paul trap whose field turns 25 times in 5 μs"""
+    paul = PaulTrap.linear(V_rf=2000.0, Ω_rf=5000*kHz, r0=0.1*mm, U_endcap=0.0, z0=0.1*mm, κ_geom=0.3)
+    return MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, cavity_kwargs=shelf.DEFAULT_cavity_kwargs, gas_kwargs=shelf.DEFAULT_gas_kwargs,
+                     beads=[Bead(Φ=node - 20*degrees, charge=300)], trap_kwargs=[{'extra_fields': [paul]}], dropped_axis_warning=False)
+
+
+@pytest.mark.parametrize('system, backend', [
+    ('off_node', 'numpy'), pytest.param('off_node', 'numba', marks=needs_numba), ('paul_and_tweezer', 'numpy'),
+])
+def test_the_simulation_converges_to_the_equations_of_motion(system, backend, off_node):
+    """
+    Without noise, with the steps of CavitySimulation itself: the error against an integration of du/dt = J·u + R(u, t) with
+    an adaptive scheme falls as Δt², at every phase of an rf field (the tests above use a copy of the splitting)
+    """
+    mtrap = off_node if system == 'off_node' else paul_and_tweezer()
+    model = NonlinearCavityModel(mtrap)
+    u0 = 10 * np.sqrt(np.diag(model.steady_state_covariance())) * np.resize([1, -0.5, 0.7], model.n)
+    T = 5*μs
+    exact = solve_ivp(lambda t, u: model.jacobian @ u + model.remainder(u[None], t)[0], (0, T), u0, method='DOP853', rtol=1e-11, atol=1e-11).y[:, -1]
+
+    class Noiseless(CavitySimulation):
+        def standard_normals(self, shape):
+            return np.zeros(shape)
+
+    errors = []
+    steps = np.array([64, 128, 256])
+    for N in steps:
+        sim = Noiseless(mtrap, model='nonlinear', num_samples=N, Δt=T/N, initial_state=u0, backend=backend, detection=[Homodyne()])
+        assert sim.backend_used == backend
+        errors.append(np.max(np.abs(sim.u_final[0] - exact) / np.abs(u0)))
+    order = -np.polyfit(np.log(steps), np.log(errors), 1)[0]
+    assert 1.95 < order < 2.1 and errors[-1] < 2e-3, (order, errors)     # 2.00 and 4e-7, 2.03 and 8e-4 with the rf field
+
+
 # --------------------------------------------------------------------------------------------------
 # beyond the spectra
 # --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('damping', ['velocity', 'symmetric'])
+def test_a_motion_beside_the_cavity_has_the_temperature_of_the_gas(damping):
+    """z at the node, not cooled: at 1e-2 mbar the recoil adds ħΩΓ_rec/(k_B·Γ) = 0.007 K. The noise of 'velocity' was not tested"""
+    mtrap = physical(1, 2, gas_kwargs={'P': 1e-2*mbar, 'T': 300.0})
+    model = NonlinearCavityModel(mtrap, damping=damping)
+    trap, i, Ω = mtrap.traps[0], model.labels.index('z1'), model.Ω[0, 2]
+    V = model.steady_state_covariance()
+    recoil = ħ * Ω * trap.photon_recoil_heating_rates['z'] / (kB * trap.Γth_j['z'])
+    for quadrature in (2 * i, 2 * i + 1):
+        assert ħ * Ω * V[quadrature, quadrature] / (2 * kB) == pytest.approx(300 + recoil, rel=1e-4, abs=0)
+
+
+def test_the_steady_start_has_the_steady_covariance(off_node):
+    """With the unit vectors as the random numbers of n trajectories, the states at the start are the columns of L, L·Lᵀ = V"""
+    n = 8
+    sim = CavitySimulation(off_node, model='nonlinear', num_samples=1, num_trajectories=n, seed=1)
+    sim.standard_normals = lambda shape: np.eye(n).reshape(shape)
+    u0 = sim.initial_state()
+    V = sim.nonlinear_model.steady_state_covariance()
+    scale = np.sqrt(np.diag(V))
+    np.testing.assert_allclose((u0.T @ u0) / np.outer(scale, scale), V / np.outer(scale, scale), atol=1e-12, rtol=0)
+
+
+def test_a_start_state_that_the_trap_does_not_hold_is_named(levisim_warnings):
+    """
+    At 1e-9 mbar the linearised model has z at 7e4 K, in a trap 25 000 K deep. On the axis of a tweezer the force is that of a
+    spring times (1 + z²/zR²)⁻²
+    """
+    def start(P, **kwargs):
+        mtrap, before = physical(1, 2, gas_kwargs={'P': P*mbar, 'T': 300.0}), len(levisim_warnings)
+        CavitySimulation(mtrap, model='nonlinear', num_samples=2, seed=1, **kwargs)
+        return [w for w in list(levisim_warnings)[before:] if 'no steady state of the trap' in w], mtrap.traps[0].tweezer.zR
+
+    (message,), zR = start(1e-9)
+    T, σ, change = (float(re.search(pattern, message).group(1)) for pattern in (r'temperature of (\S+) K', r'deviation of (\S+) nm', r'by (\S+) %'))
+    assert 'starts z1' in message and "initial_state='equilibrium'" in message and 6e4 < T < 9e4
+    assert change == pytest.approx(100 * (1 - (1 + (2 * σ*nm / zR)**2)**-2), abs=1)
+    assert not start(1e-9, initial_state='equilibrium')[0]
+    assert not start(1e-9, linearised_terms=ALL_TERMS)[0]
+    assert not start(1e-6)[0]
+
+
 def _energies(sim):
     """(X² + P²)/4 per mechanical axis, shape (K, T, 3N)"""
     s = sim.states
