@@ -26,7 +26,7 @@ from typing import NamedTuple
 import numpy as np
 
 from levisim.core.units import kHz
-from levisim.core.warnings import LevisimWarning, user_stacklevel
+from levisim.core.warnings import LevisimWarning, rounded_down, user_stacklevel
 
 __all__ = [
     'Motion',
@@ -132,7 +132,7 @@ def check_drive(owner, method, Δt, traps, steps=20, symbol='Δt'):
     """
     Warns if the time step Δt (called `symbol` in the messages) is too long for an element whose force depends on time
     (`ForceElement.max_time_step`: 1/(20 f_rf) for a `PaulTrap`). `steps` is the number of steps per rf period that the
-    integrator `method` needs; Heun shifts the secular frequency by about 1.6 % at 20 of them.
+    integrator `method` needs; Heun shifts the secular frequency by about 1.6 % at 20 of them and needs 100.
     """
     for trap in traps:
         for element in trap.fields:
@@ -140,15 +140,17 @@ def check_drive(owner, method, Δt, traps, steps=20, symbol='Δt'):
             if Δt_max is None:
                 continue
             Δt_max *= 20 / steps
+            fine = max(steps, 100) if method == 'vector_2' else steps
+            Δt_fine = Δt_max * (steps / fine)
             if Δt > Δt_max:
                 warnings.warn(
-                    f'{owner}: {symbol} = {Δt:.4g} s does not resolve {element.label}: use {symbol} ≤ {Δt_max:.4g} s'
-                    f' ({steps} steps per rf period or more)', LevisimWarning, stacklevel=user_stacklevel(),
+                    f'{owner}: {symbol} = {Δt:.4g} s does not resolve {element.label}: use {symbol} ≤ {rounded_down(Δt_fine, 4)} s'
+                    f' ({fine} steps per rf period or more)', LevisimWarning, stacklevel=user_stacklevel(),
                 )
-            elif method == 'vector_2' and Δt > Δt_max / 5:
+            elif Δt > Δt_fine:
                 warnings.warn(
                     f'{owner}: Heun (second order) shifts the secular frequency of a {element.label} by ~1.6% at 20 steps per'
-                    f' rf period: use another integrator, or {symbol} ≤ {Δt_max / 5:.4g} s (100 steps per period)',
+                    f' rf period: use another integrator, or {symbol} ≤ {rounded_down(Δt_fine, 4)} s ({fine} steps per period)',
                     LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
@@ -188,9 +190,9 @@ def check_time_step(owner, method, Δt, duration, motions, friction=0.0, option=
     if affected:
         Δt_max = min((needed(m) / abs(numerical_damping(method, m.Ω4, 1.0)))**(1/3) for m in affected)
         Δt_always = min((ENERGY_LIMIT * abs(m.Γ) / abs(numerical_damping(method, m.Ω4, 1.0)))**(1/3) for m in affected)
-        limit = f'{symbol} ≤ {Δt_max:.2g} s'
+        limit = f'{symbol} ≤ {rounded_down(Δt_max)} s'
         if 0 < Δt_always < 0.99 * Δt_max:
-            limit += f' ({Δt_always:.2g} s for a run of any length)'
+            limit += f' ({rounded_down(Δt_always)} s for a run of any length)'
         unstable = [m for m in affected if m.Γ + numerical_damping(method, m.Ω4, Δt) < 0]
         rates = _listed([f'{m.name}: Γ = {m.Γ:.3g} s⁻¹, Γ_num = {numerical_damping(method, m.Ω4, Δt):.3g} s⁻¹'
                          for m in unstable or affected], '; ')
@@ -223,7 +225,7 @@ def check_time_step(owner, method, Δt, duration, motions, friction=0.0, option=
         frequencies = _listed([f'{m.name}: {m.Ω / kHz:.4g} kHz' for m in fast], ', ')
         warnings.warn(
             f'{chosen} {effect} at {symbol} = {Δt:.4g} s, only {2 * np.pi / (Ω * Δt):.3g} steps per period of the fastest'
-            f' oscillation ({frequencies}); use {symbol} ≤ {ΩΔt_max / Ω:.2g} s', LevisimWarning, stacklevel=user_stacklevel(),
+            f' oscillation ({frequencies}); use {symbol} ≤ {rounded_down(ΩΔt_max / Ω)} s', LevisimWarning, stacklevel=user_stacklevel(),
         )
 
     ΓΔt = friction * Δt
@@ -237,6 +239,6 @@ def check_time_step(owner, method, Δt, duration, motions, friction=0.0, option=
             effect = f'the variance of what it damps is wrong (by 10 % at {scheme.friction}, and it diverges for longer steps)'
         warnings.warn(
             f'{chosen} does not resolve the damping at {symbol} = {Δt:.4g} s: with Γ·{symbol} = {ΓΔt:.3g} {effect}; {use}'
-            f' {symbol} ≤ {scheme.friction / friction:.2g} s', LevisimWarning, stacklevel=user_stacklevel(),
+            f' {symbol} ≤ {rounded_down(scheme.friction / friction)} s', LevisimWarning, stacklevel=user_stacklevel(),
         )
     return bool(affected or fast or ΓΔt > scheme.friction)

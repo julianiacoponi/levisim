@@ -47,7 +47,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from levisim.core.constants import ħ
-from levisim.core.warnings import LevisimWarning, user_stacklevel
+from levisim.core.warnings import LevisimWarning, rounded_down, user_stacklevel
 
 __all__ = [
     'ELEMENTARY_CHARGE',
@@ -470,8 +470,8 @@ class PhotonNumber(OpticalRecord):
         η_diode = ℛ * ħω / ELEMENTARY_CHARGE
         if self.η > η_diode * (1 + 1e-9):
             warnings.warn(
-                f'PhotonNumber(η={self.η:g}): a photodiode of responsivity {ℛ:g} A/W detects at most {η_diode:.3g} of the photons'
-                f' of this light (ℛħω/e), and η includes this quantum efficiency: pass η ≤ {η_diode:.3g}',
+                f'PhotonNumber(η={self.η:g}): a photodiode of responsivity {ℛ:g} A/W detects at most {rounded_down(η_diode, 3)} of the photons'
+                f' of this light (ℛħω/e), and η includes this quantum efficiency: pass η ≤ {rounded_down(η_diode, 3)}',
                 LevisimWarning, stacklevel=user_stacklevel(),
             )
         return self.η / η_diode * self.mean_flux * ħω

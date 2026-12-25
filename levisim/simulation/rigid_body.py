@@ -47,7 +47,7 @@ from levisim.core.constants import kB, ε0, π
 from levisim.core.logger import logger
 from levisim.core.units import μs
 from levisim.core.utils import independent_noises, replaced
-from levisim.core.warnings import LevisimWarning, user_stacklevel
+from levisim.core.warnings import LevisimWarning, rounded_down, user_stacklevel
 from levisim.physics.fields.elements import Feedback
 from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
 from levisim.physics.particle import quaternion_to_rotation_matrix
@@ -459,7 +459,7 @@ class RigidBodySimulation(StochasticSimulation):
                 f'{type(self).__name__}: RK_method={method!r} ({SCHEMES[method].name}) does not resolve the free rotation at'
                 f' Δt = {Δt:.4g} s: the thermal spin about one axis of the particle turns the angular momentum about the others by'
                 f' {max(angle for angle, _ in steps):.2g} rad per step. That {"raises" if change > 0 else "lowers"} their energy by about'
-                f' {100 * abs(change):.2g} %, and it runs away from about 0.5 rad on; use Δt ≤ {min(step for _, step in steps):.2g} s',
+                f' {100 * abs(change):.2g} %, and it runs away from about 0.5 rad on; use Δt ≤ {rounded_down(min(step for _, step in steps))} s',
                 LevisimWarning, stacklevel=user_stacklevel(),
             )
         return bool(steps)
@@ -492,7 +492,7 @@ class RigidBodySimulation(StochasticSimulation):
             f' Δt = {self.Δt:.4g} s: the particle turns by {np.sqrt(3 * thermal + driven) * self.Δt:.2g} rad per step (root mean'
             f' square). With the noise of the gas, its angular momentum in the lab then decays {100 * excess:.2g} % faster than'
             ' friction alone would make it: a torque spins the particle up less, and the lines in the spectrum of its rotation are too'
-            f' broad; use Δt ≤ {self.Δt * (ENERGY_LIMIT / (excess * acts))**0.25:.2g} s',
+            f' broad; use Δt ≤ {rounded_down(self.Δt * (ENERGY_LIMIT / (excess * acts))**0.25)} s',
             LevisimWarning, stacklevel=user_stacklevel(),
         )
         return True

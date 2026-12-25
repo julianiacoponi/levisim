@@ -307,7 +307,7 @@ def test_photon_number_in_volts_is_the_photocurrent_of_the_detected_photons(levi
     # a diode of 0.7 A/W detects 82 % of the photons at 1064 nm
     assert not simulate(0.8, volts=VoltageConversion(responsivity=0.7))[1]
     (message,) = simulate(0.83, volts=VoltageConversion(responsivity=0.7))[1]
-    assert 'detects at most 0.816 of the photons' in message
+    assert 'detects at most 0.815 of the photons' in message and message.endswith('pass η ≤ 0.815')
     # a power that is given sets the shot noise, as for the other records
     assert not simulate(1.0, volts=VoltageConversion(responsivity=0.7, power=1e-3))[1]
     with pytest.raises(ValueError, match='no local oscillator'):

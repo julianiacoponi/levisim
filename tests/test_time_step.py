@@ -20,7 +20,7 @@ from levisim.physics.particle import body_axis_to_quaternion
 from levisim.physics.shapes import Cylinder, Spheroid
 from levisim.simulation import FreeSpaceSimulation, MultiParticleFreeSpaceSimulation, RigidBodySimulation
 from levisim.simulation.integrators import INTEGRATORS
-from levisim.simulation.time_step import SCHEMES, Motion, check_time_step, numerical_damping, translational_motions
+from levisim.simulation.time_step import SCHEMES, Motion, check_drive, check_time_step, numerical_damping, translational_motions
 
 METHODS = ('vector_4', 'vector_2', 'baoab')
 BEAD = Sphere(r=70*nm, charge=100)
@@ -178,7 +178,7 @@ DENSE = dict(particle=Sphere(r=25*nm), gas=Gas.from_damping(1.5e7, Sphere(r=25*n
     (UNCOOLED, dict(num_samples=20_000, RK_method='baoab'), None),
     # Kasdin's scheme drains, Heun's heats: the same for a tweezer and for any other element
     (UNCOOLED, dict(num_samples=20_000), r"'vector_4' \(Kasdin\) adds a numerical damping .*\(x: Γ = 27.2 s⁻¹, Γ_num = 77.6 s⁻¹\)"),
-    (UHV_HARMONIC, dict(num_samples=20_000), r"\(Kasdin\) adds a numerical damping .*\(x: .*'baoab' or Δt ≤ 9.1e-08 s \(2.1e-09 s for a run of any length\)"),
+    (UHV_HARMONIC, dict(num_samples=20_000), r"\(Kasdin\) adds a numerical damping .*\(x: .*'baoab' or Δt ≤ 9.1e-08 s \(2e-09 s for a run of any length\)"),
     (UHV_HARMONIC, dict(num_samples=20_000, RK_method='vector_2'), r"'vector_2' \(Heun\) is linearly unstable .*\(x: "),
     (dict(UHV_HARMONIC, gas=Gas(P=0.2*mbar)), dict(num_samples=20_000, RK_method='vector_2'), r'\(Heun\) heats the motion .*\(x: .*; y: .*\)'),
     # too few steps per period
@@ -196,6 +196,20 @@ def test_warnings_of_a_free_space_run(trap_kwargs, run, expected):
     else:
         assert len(messages) == 1 and messages[0].startswith('FreeSpaceSimulation: ')
         assert re.search(expected, messages[0]), messages[0]
+
+
+def test_recommended_step_is_short_enough():
+    """The step of a message, typed as it is printed, satisfies the same check, for an oscillation, a friction and an rf field"""
+    rng = np.random.default_rng(3)
+    for method in METHODS * 20:
+        Ω, Γ, duration, friction = 10**rng.uniform([4, 0, -4, 5], [7, 5, 0, 8])
+        run = dict(method=method, duration=duration, motions=[Motion('x', Ω, Γ, Ω**4)], friction=friction)
+        ion = Trap(particle=BEAD, fields=[PaulTrap.ring(20, rng.uniform(5, 30)*kHz)], gas=Gas(P=1*mbar), **UNCOOLED)
+        for check in (lambda Δt: check_time_step('run', Δt=Δt, **run), lambda Δt: check_drive('run', method, Δt, [ion])):
+            messages = told(lambda: check(3e-3 if Ω < 1e5 else 3e-5))
+            assert messages
+            steps = [float(re.search(r'≤ (\S+) s', message).group(1)) for message in messages]
+            assert not told(lambda: check(min(steps)))
 
 
 def test_warnings_of_a_run_of_two_charged_particles():
@@ -369,11 +383,13 @@ def test_warnings_of_the_nonlinear_cavity_simulation():
     assert not told(lambda: system.simulate(Δt=0.4*μs, **run))                     # the split step takes the oscillations exactly
     message, = [text for text in told(lambda: system.simulate(Δt=0.8*μs, substeps=2, integrator='heun', **run)) if 'frequency' in text]
     assert message.startswith("CavitySimulation: integrator='heun' (Heun) raises the frequency by about 9.5 % at Δt/substeps = 4e-07 s")
-    assert '(cavity: 300' in message and 'use Δt/substeps ≤ 1.3e-07 s' in message
+    assert '(cavity: 300' in message and 'use Δt/substeps ≤ 1.2e-07 s' in message
 
 
-@pytest.mark.parametrize('options, steps', [({}, 5), ({'nonlinear_stage': 'rk2'}, 20), ({'integrator': 'heun'}, 20)])
-def test_nonlinear_cavity_simulation_resolves_an_rf_field(options, steps):
+@pytest.mark.parametrize('options, steps, recommended', [
+    ({}, 5, 5), ({'nonlinear_stage': 'rk2'}, 20, 20), ({'integrator': 'heun'}, 20, 100),
+])
+def test_nonlinear_cavity_simulation_resolves_an_rf_field(options, steps, recommended):
     f_rf = 200e3
     paul = PaulTrap.ring(500.0, 2*np.pi*f_rf, r0=0.5e-3)
     system = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3, tweezers=[Tweezer(Power=40*mW, θ=np.pi/4)],
@@ -384,5 +400,5 @@ def test_nonlinear_cavity_simulation_resolves_an_rf_field(options, steps):
         return [text for text in told(lambda: system.simulate(Δt=Δt, substeps=substeps, **run)) if 'does not resolve PaulTrap' in text]
     assert not rf_warnings(0.99 / (steps * f_rf))
     message, = rf_warnings(1.01 / (steps * f_rf))
-    assert f'({steps} steps per rf period or more)' in message
+    assert f'({recommended} steps per rf period or more)' in message
     assert not rf_warnings(1.9 / (steps * f_rf), substeps=2)
