@@ -168,7 +168,7 @@ pip install -e ".[dev]"              # editable install from a clone with pytest
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, `numga`, … | Building the Sphinx documentation site and interactive showcase plots |
 | `dev` | `pytest`, `pytest-xdist`, `ruff`, `nbstripout`, `pre-commit`, `build`, `twine` | Running the test suite, linter, and package builds |
 
-The notebooks are not part of the install (they are 9 MB with their figures, several times the library): browse them in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html) or run them from a clone, with `pip install "levisim[notebooks]"` for what they need.
+The notebooks are not part of the install (they are 27 MB with their figures, several times the library): browse them in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html) or run them from a clone, with `pip install "levisim[notebooks]"` for what they need.
 
 An optional **Fortran 2008** C-ABI engine lives in [`fortran/`](fortran/README.md) (`make -C fortran` builds the shared library and CLI; `make -C fortran test` runs its self-tests). Note: avoid importing `levisim` from the parent folder of a git clone, where the repo directory shadows the package.
 

@@ -1,9 +1,9 @@
 name: notebooks
 
 # Lints every tracked notebook (syntax warnings, stripped execution counts, no local paths, size
-# cap), then smoke-runs the curated notebooks in notebooks/smoke_list.txt across 3 parallel shards
-# plus a dedicated Fortran-notebooks job with a real Jupyter kernel (nbclient).
-# Executed notebooks are discarded: nothing is written back to the repository.
+# cap), then executes the notebooks of notebooks/smoke_list.txt in 3 parallel shards, and those of the
+# Fortran engine in a job of their own, and compares what they print with the outputs stored in git
+# (notebooks/check_outputs.py). Nothing is written back to the repository.
 
 on:
   pull_request:
@@ -129,65 +129,13 @@ jobs:
           python -m pip install --upgrade pip
           # with the [fast] extra: the time limits in notebooks/smoke_list.txt are measured with numba
           pip install -e ".[fast]"
-          pip install nbclient nbformat ipykernel sympy Pillow
+          pip install nbclient nbformat ipykernel networkx sympy Pillow
           python -m ipykernel install --user --name python3
 
-      - name: Execute shard notebooks
+      - name: Execute the notebooks and compare their printed results with the stored ones
         env:
-          MPLBACKEND: Agg
           PYTHONUNBUFFERED: '1'
-          SHARD_PREFIXES: ${{ matrix.prefixes }}
-        run: |
-          python - <<'EOF'
-          """Executes the shard's notebooks from notebooks/smoke_list.txt in their own directories."""
-          import os
-          import subprocess
-          import sys
-          import time
-          from pathlib import Path
-
-          DEFAULT_LIMIT = 600
-          prefixes = tuple(p.strip() for p in os.environ['SHARD_PREFIXES'].split(',') if p.strip())
-
-          EXECUTE = '''
-          import sys
-          from pathlib import Path
-          import nbformat
-          from nbclient import NotebookClient
-          path = Path(sys.argv[1])
-          nb = nbformat.read(path, as_version=4)
-          NotebookClient(nb, timeout=None, kernel_name='python3',
-                         resources={'metadata': {'path': str(path.parent)}}).execute()
-          '''
-
-          entries = []
-          for line in Path('notebooks/smoke_list.txt').read_text(encoding='utf-8').splitlines():
-              line = line.split('#', 1)[0].strip()
-              if not line:
-                  continue
-              rel, *limit = line.split()
-              if rel.startswith(prefixes):
-                  entries.append((Path('notebooks') / rel, int(limit[0]) if limit else DEFAULT_LIMIT))
-
-          failures = []
-          for path, limit in entries:
-              print(f'::group::{path} (limit {limit} s)')
-              start = time.perf_counter()
-              try:
-                  result = subprocess.run([sys.executable, '-c', EXECUTE, str(path)], timeout=limit)
-                  ok, reason = result.returncode == 0, f'exit code {result.returncode}'
-              except subprocess.TimeoutExpired:
-                  ok, reason = False, f'took longer than {limit} s'
-              elapsed = time.perf_counter() - start
-              print('::endgroup::')
-              print(f'{"PASS" if ok else "FAIL"}  {path}  ({elapsed:.0f} s)')
-              if not ok:
-                  failures.append(f'{path}: {reason}')
-                  print(f'::error file={path}::{reason}')
-
-          print(f'\n{len(entries) - len(failures)} of {len(entries)} shard notebooks ran')
-          sys.exit(1 if failures else 0)
-          EOF
+        run: python notebooks/check_outputs.py --prefix '${{ matrix.prefixes }}'
 
   fortran-notebooks:
     name: Fortran notebooks
@@ -214,45 +162,7 @@ jobs:
       - name: Build and self-test Fortran engine
         run: make -C fortran lib test
 
-      - name: Execute Fortran Python-hybrid notebooks
+      - name: Execute the notebooks and compare their printed results with the stored ones
         env:
-          MPLBACKEND: Agg
           PYTHONUNBUFFERED: '1'
-        run: |
-          python - <<'EOF'
-          import subprocess
-          import sys
-          import time
-          from pathlib import Path
-
-          EXECUTE = '''
-          import sys
-          from pathlib import Path
-          import nbformat
-          from nbclient import NotebookClient
-          path = Path(sys.argv[1])
-          nb = nbformat.read(path, as_version=4)
-          NotebookClient(nb, timeout=None, kernel_name='python3',
-                         resources={'metadata': {'path': str(path.parent)}}).execute()
-          '''
-
-          notebooks = [
-              (Path('fortran/benchmark.ipynb'), 300),
-              (Path('fortran/high_throughput_phase_maps_and_ensembles.ipynb'), 300),
-          ]
-          failures = []
-          for path, limit in notebooks:
-              print(f'::group::{path} (limit {limit} s)')
-              start = time.perf_counter()
-              try:
-                  res = subprocess.run([sys.executable, '-c', EXECUTE, str(path)], timeout=limit)
-                  ok, reason = res.returncode == 0, f'exit code {res.returncode}'
-              except subprocess.TimeoutExpired:
-                  ok, reason = False, f'took longer than {limit} s'
-              elapsed = time.perf_counter() - start
-              print('::endgroup::')
-              print(f'{"PASS" if ok else "FAIL"}  {path}  ({elapsed:.0f} s)')
-              if not ok:
-                  failures.append(f'{path}: {reason}')
-          sys.exit(1 if failures else 0)
-          EOF
+        run: python notebooks/check_outputs.py fortran/*.ipynb

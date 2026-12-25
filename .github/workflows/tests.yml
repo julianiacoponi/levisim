@@ -77,7 +77,7 @@ jobs:
 
   full-optional-deps:
     # Exercises all optional parts (numba, miepython, numga, Fortran, node with the three package, sphinx and
-    # plotly for the documentation's figures, mpmath, PyYAML, Pillow) on the oldest Python that numga and the
+    # plotly for the documentation's figures, nbclient, mpmath, PyYAML, Pillow) on the oldest Python that numga and the
     # newest miepython install on, and on the newest one. Nothing is skipped here: a skip fails the job.
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -111,7 +111,7 @@ jobs:
       - name: Install levisim with all optional test extras
         run: |
           python -m pip install --upgrade pip
-          pip install ".[fast,mie,ga]" pytest pytest-xdist mpmath pyyaml pillow "sphinx>=7.2" "plotly>=5.0"
+          pip install ".[fast,mie,ga]" pytest pytest-xdist mpmath pyyaml pillow nbclient ipykernel "sphinx>=7.2" "plotly>=5.0"
 
       - name: Build and test the Fortran engine, its shared library and its command-line program
         run: make -C fortran test lib cli
