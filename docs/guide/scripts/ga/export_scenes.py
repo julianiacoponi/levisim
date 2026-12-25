@@ -443,9 +443,10 @@ def export_more():
                          'dG_im': rounded(np.imag(optical_binding.transverse_green_derivative(d, k)) * scale)}}
 
     # --- libration (van der Laan et al. 2021: a silica dumbbell in a 1565 nm tweezer) ----------------
-    λ, NA, P = 1565 * nm, 0.7, 1050 * mW
-    w0 = λ / (np.pi * NA)
-    dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
+    # the waist is that of the exact focus of their lens and the spheres give the moment of inertia that they measured, as in
+    # notebooks/papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb
+    λ, NA, P, w0 = 1565 * nm, 0.7, 1050 * mW, 1090 * nm
+    dumbbell = Dumbbell(57.3 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
     tweezer = Tweezer(λ=λ, wx0=w0, wy0=w0, Power=P)
     trap = Trap(tweezer=tweezer, bead=dumbbell)
     Ω_lib = max(trap.Ωθ.values())

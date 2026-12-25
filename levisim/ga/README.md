@@ -445,6 +445,6 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   out. The phase planes are drawn with a compressed radius (true inside the vacuum's circle,
   logarithmic far outside), and their slow common turning and the light along the strands are for
   the eye only.
-- In the libration scene the spin torque is drawn 134 times stronger than levisim's value
-  (7.4e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
+- In the libration scene the spin torque is drawn 225 times stronger than levisim's value
+  (4.5e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
   is visible.

@@ -328,9 +328,8 @@ def test_ga_more_traps_parity():
 
     # Libration frequency (van der Laan 2021)
     λ = 1565 * nm
-    w0 = λ / (np.pi * 0.7)
-    dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
-    trap_lib = Trap(tweezer=Tweezer(λ=λ, wx0=w0, wy0=w0, Power=1.05), bead=dumbbell)
+    dumbbell = Dumbbell(57.3 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
+    trap_lib = Trap(tweezer=Tweezer(λ=λ, wx0=1090 * nm, wy0=1090 * nm, Power=1.05), bead=dumbbell)
     assert more['libration']['f_lib_kHz'] == pytest.approx(max(trap_lib.Ωθ.values()) / kHz, abs=0.02)
 
 

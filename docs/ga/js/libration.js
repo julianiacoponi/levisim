@@ -88,7 +88,7 @@
     axis(lift + rad, Z, 0.3); wave(lift + 1.25 * rad, Z, 1);
     a = P(0, 0, Z); ctx.beginPath(); ctx.moveTo(a[0], a[1] - 9 * px); ctx.lineTo(a[0] - 4.5 * px, a[1]); ctx.lineTo(a[0] + 4.5 * px, a[1]); ctx.closePath(); ctx.fillStyle = GA.css(GA.colours.ink, 0.55); ctx.fill();
     GA.label(ctx, 'z (beam)', a[0] + 9 * px, a[1] - 2 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.7) });
-    GA.scaleBar(ctx, w - 14 * px, 0.74 * h, rad / 0.68, px, '100 nm');   // each sphere of the dumbbell is 68 nm in radius
+    GA.scaleBar(ctx, w - 14 * px, 0.74 * h, rad / 0.573, px, '100 nm');   // each sphere of the dumbbell is 57.3 nm in radius
     var spinning = Math.abs(body.w) > 1.2 * OMEGA * Math.sqrt(Math.max(0.02, Math.cos(2 * eps))) && SPIN * Math.sin(2 * eps) > 0.5 * Math.cos(2 * eps);
     var fLib = D.f_lib_kHz * Math.sqrt(Math.pow(10, state.power) * Math.max(0, Math.cos(2 * eps)));
     GA.scrim(ctx, w, 80 * px);
