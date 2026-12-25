@@ -322,6 +322,43 @@ def test_free_thermal_rotation(pressure, Δt, expected):
         assert mean - 1 == pytest.approx(change if expected == 'raises' else -change, abs=4*error)
 
 
+@pytest.mark.parametrize('method, turn, spin, said', [
+    ('vector_4', 0.2, 3, None),          # thermal rotation by 0.2 rad per step about each axis, spun up to three times that rate
+    ('vector_4', 0.4, 3, 0.16),          # (the drive makes the difference, so the warning comes after the run)
+    ('vector_4', 0.65, 1, 0.48),         # (the thermal rotation alone is too fast)
+    ('vector_2', 0.4, 3, None), ('vector_2', 0.75, 3, 0.18),
+])
+def test_sphere_that_turns_too_far_per_step(method, turn, spin, said):
+    """
+    A torque that is fixed in the lab spins a sphere up to τ/(IΓ) in a thermal gas, less if the step does not resolve the
+    rotation. What is lost is the direction of the angular momentum: its length still balances the work of the torque, the friction
+    and the noise. Without the noise nothing is lost
+    """
+    sphere = Sphere(r=75*nm)
+    I = sphere.inertia_tensor[2, 2]
+    Ω_th = np.sqrt(kB * 300 / I)
+    Δt, ω = turn / Ω_th, spin * Ω_th
+    pressure = 5e-3 / Δt / sphere.rotational_damping_tensor(Gas(P=1*mbar))[2, 2] * mbar          # ΓΔt = 0.005
+    trap = Trap(particle=sphere, fields=[], gas=Gas(P=pressure))
+    run = dict(trap=trap, num_samples=200_000, Δt=Δt, RK_method=method, ω0=(0, 0, ω), seed=2,
+               torque_drive={'amplitude': (0, 0, 0), 'ω': 0.0, 'offset': (0, 0, I * trap.Γrot_j['γ'] * ω)})
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        sim = RigidBodySimulation(**run)
+    rate = np.mean(sim.angular_velocities_lab()[2000:, 2]) / ω
+    scatter = np.sqrt(2 / (0.005 * 198_000)) / spin
+    if said is None:
+        assert not caught and rate == pytest.approx(1, abs=0.02 + 3*scatter)
+    else:
+        message, = (str(warning.message) for warning in caught)
+        assert 'does not resolve the rotation' in message
+        assert float(message.split('decays ')[1].split(' %')[0]) / 100 == pytest.approx(said, rel=0.05, abs=0)
+        assert 1 / rate - 1 == pytest.approx(said, rel=0.25, abs=3*scatter) and 1 / rate - 1 > said / 2
+    mean_square = np.mean(np.sum((sim.X[2000:, 10:13] / I)**2, axis=1))
+    assert mean_square == pytest.approx(3 * Ω_th**2 + rate * ω**2, rel=0.05, abs=0)
+    assert not told(lambda: RigidBodySimulation(**run | dict(gas_noise=False, num_samples=2000)))
+
+
 # ------------------------------------------------------------------------------------------
 # the nonlinear cavity model
 # ------------------------------------------------------------------------------------------

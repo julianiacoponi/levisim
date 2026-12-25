@@ -167,10 +167,12 @@ def check_time_step(owner, method, Δt, duration, motions, friction=0.0, option=
     - option, instead: the argument that selected the integrator and the one that selects a better one, for the messages;
       an empty `instead` if there is none
     - symbol: what the messages call the time step
+
+    Returns True if it warned
     """
     scheme = SCHEMES.get(method)
     if scheme is None or not Δt > 0 or not duration > 0:
-        return
+        return False
     chosen = f'{owner}: {option or f"RK_method={method!r}"} ({scheme.name})'
     use = f'use {instead} or' if instead and method != 'baoab' else 'use'
 
@@ -237,3 +239,4 @@ def check_time_step(owner, method, Δt, duration, motions, friction=0.0, option=
             f'{chosen} does not resolve the damping at {symbol} = {Δt:.4g} s: with Γ·{symbol} = {ΓΔt:.3g} {effect}; {use}'
             f' {symbol} ≤ {scheme.friction / friction:.2g} s', LevisimWarning, stacklevel=user_stacklevel(),
         )
+    return bool(affected or fast or ΓΔt > scheme.friction)

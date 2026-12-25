@@ -122,8 +122,9 @@ Optional arguments: `recoil=True` (force and torque recoil noise), `power_modula
   fastest libration with a few hundred steps per period when measuring heating or cooling rates. A spin at
   $\omega$ needs shorter steps too: it raises $\Omega$ in this rate by up to $\tfrac{3}{4}\omega$, 11 000 instead of
   900 1/s for an 85 nm × 50 nm spheroid that spins at $10^7$ rad/s at $\Delta t = 25$ ns. The free thermal rotation of a
-  small rod gets the wrong energy from about 0.15 rad per step on. A `LevisimWarning` says when that matters
-  for a run.
+  small rod gets the wrong energy from about 0.15 rad per step on. A sphere keeps the right thermal energy, but from
+  about 0.7 rad per step on it loses its angular momentum in the lab more than 10 % faster than by friction, and a torque
+  spins it up less. A `LevisimWarning` says when that matters for a run.
 - The recoil noise is that of the initial orientation: the force noise stays fixed in the lab frame and the
   torque noise in the body frame, which is right for small librations. The gas noise follows the
   orientation.

@@ -386,8 +386,9 @@ class RigidBodySimulation(StochasticSimulation):
         check_time_step(owner, method, self.Δt, self.time_length, motions, instead='',
                         friction=max(np.max(np.diag(friction)), Γ_rot[-1]))
         self._largest_Ω4 = max((m.Ω4 for m in motions), default=0.0)
+        self._told_about_rotation = False
         if self.gas_damping and self.gas_noise and method in SCHEMES:
-            self._check_thermal_rotation(method)
+            self._told_about_rotation = self._check_thermal_rotation(method) or self._check_turn_per_step(method)
             self._largest_Ω4 += 3 * (kB * self.trap.gas.T / np.linalg.eigvalsh(self.inertia)[0])**2
 
     def _spin_motion(self, ω, name, slower):
@@ -429,6 +430,8 @@ class RigidBodySimulation(StochasticSimulation):
           and z normally distributed: the energy falls to the mean of 1/(1 + c). Heun's scheme heats instead
 
         From Ω_i Δt ≈ 0.5 a fluctuation of the spin makes the scheme unstable, and the energy runs away.
+
+        Returns True if it warned
         """
         I, axes = np.linalg.eigh(self.inertia)
         Γ = np.einsum('ik,ij,jk->k', axes, self.Γ_rot, axes)
@@ -459,19 +462,55 @@ class RigidBodySimulation(StochasticSimulation):
                 f' {100 * abs(change):.2g} %, and it runs away from about 0.5 rad on; use Δt ≤ {min(step for _, step in steps):.2g} s',
                 LevisimWarning, stacklevel=user_stacklevel(),
             )
+        return bool(steps)
+
+    def _check_turn_per_step(self, method, ω=None):
+        """
+        Warns if the integrator adds more than 10 % to the friction of the angular momentum in the lab frame, with the body-frame
+        angular velocities ω of the run, shape (n, 3), or before the run for the thermal rotation alone
+
+        The gas noise acts in the frame of the body, which turns during a step. The stages of the step see other values of the
+        noise than its end does, so the angular momentum is not turned exactly about itself. Its length is right, and so is the
+        thermal energy, but its direction in the lab is lost faster than by friction alone, by the fraction ::
+
+            (ω_th Δt)²·(A (ω_th Δt)² + B (ω_d Δt)²),   ω_th² = k_B T/I
+
+        with the root mean square ω_d of the rotation that the particle has besides the thermal one; A = 2.7 and B = 0.43 for
+        Kasdin's scheme, 0.26 and 0.04 for Heun's (simulated for spheres, with ω_d up to 10 ω_th from a torque).
+
+        Returns True if it warned
+        """
+        A, B = {'vector_4': (2.7, 0.43), 'vector_2': (0.26, 0.04)}.get(method, (0.0, 0.0))
+        thermal = kB * self.trap.gas.T * np.mean(1 / np.linalg.eigvalsh(self.inertia))
+        driven = 0.0 if ω is None else max(np.mean(np.sum(ω**2, axis=1)) - 3 * thermal, 0.0)
+        excess = thermal * (A * thermal + B * driven) * self.Δt**4
+        acts = min(1.0, np.trace(self.Γ_rot) / 3 * self.time_length)       # the direction takes a time 1/Γ to change
+        if excess * acts <= ENERGY_LIMIT:
+            return False
+        warnings.warn(
+            f'{type(self).__name__}: RK_method={method!r} ({SCHEMES[method].name}) does not resolve the rotation at'
+            f' Δt = {self.Δt:.4g} s: the particle turns by {np.sqrt(3 * thermal + driven) * self.Δt:.2g} rad per step (root mean'
+            f' square). With the noise of the gas, its angular momentum in the lab then decays {100 * excess:.2g} % faster than'
+            ' friction alone would make it: a torque spins the particle up less, and the lines in the spectrum of its rotation are too'
+            f' broad; use Δt ≤ {self.Δt * (ENERGY_LIMIT / (excess * acts))**0.25:.2g} s',
+            LevisimWarning, stacklevel=user_stacklevel(),
+        )
+        return True
 
     def _check_spin_of_the_run(self, X):
         """
-        Warns, as `_check_time_step` does for the initial state, if the particle has been spun up during the run, by circularly
-        polarised light or an external torque: from its angular velocities at 10 000 times or fewer
+        Warns, as `_check_time_step` does for the initial state and the thermal rotation, if the particle has been spun up during
+        the run, by circularly polarised light or an external torque: from its angular velocities at 10 000 times or fewer
         """
         if not np.all(np.isfinite(X[-1])):
             return
         ω = self.angular_velocities_body(X[::max(1, len(X) // 10_000)])
         motions = self._spin_motion(ω, 'rotation during the run', self._largest_Ω4)
-        if motions:
-            check_time_step(type(self).__name__, getattr(self.RK_method, 'name', self.RK_method), self.Δt, self.time_length,
-                            motions, instead='')
+        method = getattr(self.RK_method, 'name', self.RK_method)
+        if motions and check_time_step(type(self).__name__, method, self.Δt, self.time_length, motions, instead=''):
+            return
+        if self.gas_damping and self.gas_noise and not self._told_about_rotation:
+            self._check_turn_per_step(method, ω)
 
     def _check_forces_of_the_trap(self):
         """
