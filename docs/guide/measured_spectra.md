@@ -37,6 +37,8 @@ Synthetic spectra stand in for measured files here: PSDs on a kHz axis with a de
 co-spectrum alone, one row per setting, in a unit of its own.
 
 ```python
+from pathlib import Path
+
 import numpy as np
 from levisim.analysis import (MeasuredSpectra, force_matrix_in_thermal_units, load_spectra,
                               principal_axis, rank_one_cross_scale, susceptibility)
@@ -53,7 +55,7 @@ for n, ψ_set in enumerate(np.deg2rad([10, 30, 50, 70, -20, -60])):
     np.savetxt(f'x_on_{n}.txt', 2e-6 * np.abs(χx)**2 * F[0, 0] + 1e-26)
     np.savetxt(f'y_on_{n}.txt', 2e-6 * np.abs(χy)**2 * F[1, 1] + 1e-26)
     cross_rows.append(','.join(f'{c:.6e}' for c in 5 * np.real(χx * np.conj(χy)) * F[0, 1]) + ',')
-open('cross.txt', 'w').write('\n'.join(cross_rows))
+Path('cross.txt').write_text('\n'.join(cross_rows))
 ```
 
 The analysis of the files:

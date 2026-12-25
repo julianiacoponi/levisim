@@ -4,7 +4,7 @@ The Fabry-Perot optical cavity (Cavity)
 References
 ----------
 - C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
-- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5 (*Input–Output Formulation of Optical Cavities*)
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7 (*Input–Output Formulation of Optical Cavities*)
 - M. J. Collett & C. W. Gardiner, *Phys. Rev. A* **30**, 1386 (1984); C. W. Gardiner & M. J. Collett, *Phys. Rev. A* **31**, 3761 (1985)
 - A. A. Clerk, M. H. Devoret, S. M. Girvin, F. Marquardt & R. J. Schoelkopf, *Rev. Mod. Phys.* **82**, 1155 (2010), Secs. II & V
 - M. Toroš & T. S. Monteiro, *Phys. Rev. Research* **2**, 023228 (2020), App. A

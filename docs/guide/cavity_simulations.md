@@ -105,8 +105,11 @@ effective efficiency $\eta_j = \kappa_j/\kappa$ on single-port spectra (`detecte
 `CavitySimulation` tracks all ports jointly so cross-port correlations are exact:
 
 ```python
-mtrap = MultiTrap(..., cavity_kwargs={**DEFAULT_cavity_kwargs, 'κ_ports': (0.6*κ, 0.3*κ), 'κ_loss': 0.1*κ})
-sim = mtrap.simulate(detection=[Homodyne(port=0, label='transmitted'), Homodyne(port=1, label='reflected')])
+κ = mtrap.cavity.κ
+two_ports = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs,
+                      cavity_kwargs={**DEFAULT_cavity_kwargs, 'κ_ports': (0.6*κ, 0.3*κ), 'κ_loss': 0.1*κ})
+sim = two_ports.simulate(num_samples=2**16, Δt=0.1*μs, seed=1,
+                         detection=[Homodyne(port=0, label='transmitted'), Homodyne(port=1, label='reflected')])
 ```
 
 ### Detection realism options

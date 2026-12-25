@@ -2,7 +2,8 @@
 
 Off a cavity standing-wave node, light coherently scattered by the trapped particles builds a
 static intracavity field $\alpha = (A_0 + iP_0)/2$ (typically $\sim 10^6$ photons for one 60 nm
-sphere in the default cavity). `MultiTrap` linearises the full coherent-scattering and cavity
+sphere in the cavity of `DEFAULT_cavity_kwargs`, $\Delta/2\pi = -450$ kHz, which all numbers on this page
+are for). `MultiTrap` linearises the full coherent-scattering and cavity
 standing-wave dipole potential about this static field. For physical parameters, five static-field
 terms are enabled by default so that `MultiTrap.drift_matrix` matches the exact Jacobian of the
 nonlinear cavity model (`CavitySimulation(model='nonlinear')`) at the trap centres to machine
@@ -15,7 +16,7 @@ precision ($\sim 2 \times 10^{-13}$):
 | `cavity_dispersive_coupling` (`True`) | Dispersive light coupling $G_\text{disp}$ and cavity pull $\Delta_\text{eff}$ | $\lvert G_\text{disp}\rvert/\lvert G\rvert \approx 7\times10^{-3}$, pull 1.7 kHz |
 | `cavity_envelope` (`True`) | Curvature of the transverse Gaussian cavity envelope $e^{-\rho^2/w^2}$ | $\sim 2\times10^{-5}$ of static stiffness |
 | `cavity_effective_polarisability` (`True`) | Radiation-reaction $\mathrm{Re}\,\alpha_\text{eff}$ in all cavity terms | $-5.4\times10^{-5}$ on every cavity coupling |
-| `cavity_wavenumber` (`False`) | Use $k_\text{c} = \omega_\text{c}/c$ instead of $k_\text{tw}$ in the standing wave | $\lvert\Delta\rvert/\omega_\text{tw} \approx 6\times10^{-10}$ |
+| `cavity_wavenumber` (`False`) | Use $k_\text{c} = \omega_\text{c}/c$ instead of $k_\text{tw}$ in the standing wave | $\lvert\Delta\rvert/\omega_\text{tw} \approx 1.6\times10^{-9}$ |
 
 All six keywords are ignored (with a warning) for toy parameters, which have no standing wave or
 static field. Setting the first five to `False` disables all static-field corrections.
@@ -74,8 +75,8 @@ net frequency shift crosses zero near $\Phi_\text{c} \approx 0.25\pi$.
 ```{levisim-plot} static_cavity_shifts
 :alt: Static frequency shifts and nonlinear equilibrium displacements across standing-wave phase
 
-Sweep of standing-wave phase $\Phi \in [0, \pi/2]$ for one 60.1 nm silica sphere in the default
-cavity. **(a)** Static frequency shifts $\delta\Omega_{x,y,z}/2\pi$ (full static field vs without
+Sweep of standing-wave phase $\Phi \in [0, \pi/2]$ for one 60.1 nm silica sphere in the cavity of
+`DEFAULT_cavity_kwargs`. **(a)** Static frequency shifts $\delta\Omega_{x,y,z}/2\pi$ (full static field vs without
 dispersive pull). **(b)** True equilibrium displacements $r_\mathrm{eq}(\Phi)$ solved by
 `NonlinearCavityModel`, highlighting the $+34.5$ nm axial shift at $\Phi = \pi/4$.
 ```
@@ -113,8 +114,8 @@ dispersive pull). **(b)** True equilibrium displacements $r_\mathrm{eq}(\Phi)$ s
 
 Off the node, {func}`~levisim.physics.coherent_scattering.static_cavity_force` (along with
 `PhotonRecoil`, `Gravity`, and pair `interactions`) displaces each particle from its tweezer focus
-(e.g. by $(-2.8, -3.8, 34.5)$ nm at $\Phi = \pi/4$, shifting the drift matrix by 3.5–9%). To
-linearise around the true static fixed point of the nonlinear cavity model instead of the trap
+(e.g. by $(-2.8, -3.8, 34.5)$ nm at $\Phi = \pi/4$, which changes the drift matrix by 3.4% in the
+Frobenius norm; by 92 nm along $z$ and 12% in the closer-to-resonance `Cavity()`). To linearise around the true static fixed point of the nonlinear cavity model instead of the trap
 centres, use the opt-in constructor:
 
 ```python

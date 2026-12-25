@@ -723,8 +723,8 @@ class Tweezer(ForceElement):
         a dipole that lies between two axes correlates the forces along them.
 
         It is the force noise that heats a mode of frequency Ωj at the rate S_jj/(2 m ħ Ωj) phonons
-        per second, `Trap.photon_recoil_heating_rates` (Jain et al., Phys. Rev. Lett. 116, 243601
-        (2016); Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4), for A = 1). Not used by
+        per second, `Trap.photon_recoil_heating_rates` (Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4),
+        for A = 1; Jain et al., Phys. Rev. Lett. 116, 243601 (2016) for the two axes across the beam). Not used by
         FreeSpaceSimulation, which models no recoil heating.
         """
         α, weights = self._recoil_weights(particle)

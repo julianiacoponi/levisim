@@ -4,7 +4,7 @@ One mechanical degree of freedom (Dimension) of a multi-particle cavity trap
 References
 ----------
 - W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4
-- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Secs. III and V
 - C. Gonzalez-Ballestero, P. Maurer, D. Windey, L. Novotny, R. Reimann & O. Romero-Isart,
   *Phys. Rev. A* **100**, 013805 (2019)
 - D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*

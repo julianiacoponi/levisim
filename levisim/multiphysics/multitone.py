@@ -57,7 +57,7 @@ References
 - A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 6–7
 - M. J. Woolley & A. A. Clerk, *Phys. Rev. A* **89**, 063805 (2014)
 - C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
-- A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
+- Q. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
 import math
 import itertools

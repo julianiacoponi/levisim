@@ -5,8 +5,12 @@ coordinates, feeding both `MultiTrap` (frequency-domain QLT and covariance) and 
 solvers (`MultiParticleFreeSpaceSimulation`, nonlinear `CavitySimulation`):
 
 ```python
+import numpy as np
+from levisim.physics import Bead
 from levisim.physics.interactions import Coulomb, NewtonianGravity, Casimir
 
+particles = [Bead(charge=100), Bead(charge=-60)]      # charges in units of e
+positions = np.array([[0, 0, 0], [0, 10e-6, 0]])      # [m], in the laboratory
 F = Coulomb().forces(positions, particles)            # (N, 3) [N]
 K = Coulomb().stiffness_blocks(positions, particles)  # (N, N, 3, 3) [N/m], K[j, k] = -∂F_j/∂r_k
 ```
@@ -90,13 +94,14 @@ $$
   $y$-polarised tweezers.
 
 ```python
-from levisim.core.constants import π
+import numpy as np
+from levisim.core.units import degrees, nm
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import OpticalBinding
 
-mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=3,
-                  trap_positions=[(0, 0, 0), (3.2e-6, 0, 0)],
-                  φn_dict={1: 0.5 * π, 2: 0.0}, interactions=[OpticalBinding()])
+d = 2 * np.sqrt(2) * 1064*nm     # two wavelengths along the cavity, at 45° to x: both beads stay at a node
+mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=3, trap_positions=[(0, 0, 0), (d, 0, 0)],
+                  φn_dict={2: 30*degrees}, interactions=[OpticalBinding()])
 binding = mtrap.interactions[0]                 # traps attached automatically by MultiTrap
 parts = binding.coupling_decomposition(mtrap.interaction_positions, [t.bead for t in mtrap.traps])
 parts['reciprocal'], parts['antireciprocal']    # (K ± Kᵀ)/2 [N/m]

@@ -89,8 +89,8 @@ S_{yy} = \lvert\chi_y\rvert^2 S_\mathrm{th}(1 + \beta^2\sin^2\psi), \qquad
 S_{xy}(\omega) = \chi_x^*(\omega)\chi_y(\omega)\,S_\mathrm{dir}\cos\psi\sin\psi.
 $$
 
-The co-spectrum $C_{xy} = \mathrm{Re}\,S_{xy}$ changes sign between $\Omega_x$ and $\Omega_y$,
-enabling directional force recovery (`SpectralDensityTheory` implements $S_{xx}, S_{yy}, C_{xy}, Q_{xy}$
+The co-spectrum $C_{xy} = \mathrm{Re}\,S_{xy}$ has the sign of $\sin 2\psi$ below both resonances and above both,
+and the opposite sign between them, which tells the quadrant of the force (`SpectralDensityTheory` implements $S_{xx}, S_{yy}, C_{xy}, Q_{xy}$
 and Bendat–Piersol uncertainty bands).
 
 ### Kicks, detection floor, and optional physics
@@ -172,6 +172,11 @@ Pass a list of runs (or a multi-trajectory `CavitySimulation` with `ensemble=Tru
 scatter to $1/\sqrt{\text{members}\times\text{segments}}$ without coarsening $\Delta f$:
 
 ```python
+from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
+from levisim.simulation import FreeSpaceSimulation
+from levisim.physics.trap import Trap
+
+trap = Trap()
 runs = [FreeSpaceSimulation(trap=trap, num_samples=2**18, seed=s) for s in range(8)]
 Sxx = SpectralDensityEstimate(runs, 'xx', num_segments=16, window='blackmanharris')
 ```
@@ -200,7 +205,7 @@ print(trap.T_eff['x'], Sxx.temperature_via_fit)  # 1.235 and 1.209 K, the latter
 :fallback: guide/figures/stochastic_psd.png
 
 **(a)** One-sided $S_{xx}$ and $S_{yy}$ against `SpectralDensityTheory` plus floor. **(b)** Co-spectrum
-$C_{xy}$ flipping sign between the two resonances, with $\pm 1\sigma$ theory band.
+$C_{xy}$, which changes its sign at each of the two resonances, with $\pm 1\sigma$ theory band.
 ```
 
 ```{levisim-plot} stochastic_broadband

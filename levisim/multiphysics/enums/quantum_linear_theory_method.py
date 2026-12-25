@@ -115,7 +115,7 @@ class QuantumLinearTheoryMethod(Enum):
                 - different for optical spectra (homodyne, heterodyne, via input-output theory).
 
         TNT_LINEAR_AMPLIFIER_MODEL
-            » NOTE: 2020-05-26 -- Monteiro, Toros -- Quantum sensing and cooling in three-dimensional levitated cavity optomechanics -- PRR2
+            » NOTE: 2020-05-26 -- Toroš, Monteiro -- Quantum sensing and cooling in three-dimensional levitated cavity optomechanics -- PRR2
             » Appendix A of https://doi.org/10.1103/PhysRevResearch.2.023228
 
             Numerically inverts for T(ω), as above, but:

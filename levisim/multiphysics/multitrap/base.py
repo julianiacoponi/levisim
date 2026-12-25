@@ -27,7 +27,7 @@ References
 ----------
 - W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4, 9
 - C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
-- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Secs. III and V
 - C. Gonzalez-Ballestero et al., *Science* **374**, eabg3027 (2021)
 - C. Gonzalez-Ballestero et al., *Phys. Rev. A* **100**, 013805 (2019)
 - D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*
@@ -347,7 +347,7 @@ class MultiTrapBase:
         #     static_cavity_shifts=False for the numbers of levisim <= 0.1.1
         #   - cavity_wavenumber: the standing wave (and so the couplings gx, gy, gxy, gxz, gyz and
         #     the static shifts) uses the cavity wavenumber Cavity.k, not the tweezer's (off by default;
-        #     a relative change of |Δ|/ωtw ~ 6e-10)
+        #     a relative change of |Δ|/ωtw ~ 1e-9)
         #   - static_cavity_phases: the static cavity field sums each bead's drive with its tweezer
         #     phase, Σ ωd·sin θ·cos Φn·e^{iφn}, and each bead sees it in the frame of its own tweezer,
         #     α·e^{-iφn} (the cotrapping shifts and gxy, gxz, gyz), as the nonlinear cavity model does

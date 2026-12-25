@@ -66,7 +66,7 @@ References
 - W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 4–5
 - M. J. Woolley & A. A. Clerk, *Phys. Rev. A* **89**, 063805 (2014)
 - C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
-- A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
+- Q. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
 import warnings
 

@@ -205,14 +205,18 @@ Import tensors from external electromagnetic solvers via
 
 ```python
 from levisim.physics import TabulatedParticle, Spheroid, Gas
+from levisim.core.units import nm
 
+rod, gas = Spheroid(150*nm, 50*nm), Gas(P=1.0, T=300)  # here levisim's own spheroid stands in for the solver
+wavelengths = [1000*nm, 1064*nm, 1100*nm]
 tab = TabulatedParticle(
-    mass=m, inertia=[I1, I2, I3],
-    polarisability={'λ': wavelengths, 'α': tensors},  # or 3×3 array, or callable α(λ)
-    translational_damping=Γ_cm, rotational_damping=Γ_rot, damping_gas=Gas(P=..., T=...),
-    volume=V,
+    mass=rod.m, inertia=rod.inertia_tensor,            # [kg], [kg·m²]: 3×3, or the three principal moments
+    polarisability={'λ': wavelengths, 'α': [rod.polarisability_tensor(λ) for λ in wavelengths]},  # or one 3×3 array, or a callable α(λ)
+    translational_damping=rod.translational_damping_tensor(gas),
+    rotational_damping=rod.rotational_damping_tensor(gas), damping_gas=gas,
+    volume=rod.V,
 )
-tab = TabulatedParticle.from_particle(Spheroid(150e-9, 50e-9), gas=Gas())
+tab = TabulatedParticle.from_particle(rod, gas=gas)    # the same in one call, for a particle that levisim knows
 ```
 
 Inputs are validated at construction: $\mathbf I$ must be symmetric positive-definite satisfying

@@ -2037,8 +2037,9 @@ class Trap:
         (A = 1 - 1/(k zR), 0.942 for the default tweezer; σ_ext/σ_sca = 1 without absorption). See
         `Tweezer.recoil_coefficients`, which also covers anisotropic particles and other
         polarisations. The plane-wave limit A = 1 is Eq. (4) of Piotrowski et al., Nat. Phys. 19, 1009
-        (2023), whose polarisation is along their x (see also Jain et al., Phys. Rev. Lett. 116,
-        243601 (2016)). Eq. (B33) of Gonzalez-Ballestero et al.,
+        (2023), whose polarisation is along their x. Jain et al., Phys. Rev. Lett. 116, 243601 (2016) give
+        the same rates across the beam, but along it the emission pattern alone (c_z = 2, without the 5
+        of the photons taken from the beam). Eq. (B33) of Gonzalez-Ballestero et al.,
         Phys. Rev. A 100, 013805 (2019) has π/30 because its Γ(r) is the rate of the dissipator
         -Γ(r)·[q, [q, ρ]], which heats at 2Γ(r) phonons per second. α is ``|α_eff|`` (or ``‖α_eff ê‖``
         for an anisotropic particle), and x_zpf uses the trap frequencies Ωj (override_Ω_dict if given).

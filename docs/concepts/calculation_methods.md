@@ -5,10 +5,12 @@ seven independent routes, selected via
 {class}`~levisim.multiphysics.enums.quantum_linear_theory_method.QuantumLinearTheoryMethod`:
 
 ```python
+from levisim import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs, MultiTrap
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
 
+mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3, gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs)
 S_hom = mtrap.homodyne_spectrum(QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL)
-S_pos = mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL)
+S_pos, S_pos_by_label = mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.TNT_LINEAR_AMPLIFIER_MODEL)
 ```
 
 Each method exposes a different layer of the physics (drift matrix, mode hybridisation, or
@@ -26,7 +28,7 @@ flowchart TD
     subgraph LAM["Linear amplifier model: (1) (2) (3)"]
         A["drift_matrix A<br/>all 2N+2 operators"] --> T["T_matrix<br/>T(ω) = (−iωI − A)⁻¹"]
         T --> C["c_noise_vector<br/>ĉ = T ĉ_in"]
-        T --> TNT["(3) TNT<br/>S_cc† = T N T†<br/>position PSDs only"]
+        T --> TNT["(3) TNT<br/>S_cc† = T N T†<br/>position spectra only"]
         C --> L1["(1) LAM<br/>q̂_j and â, â† sliced from ĉ"]
         C --> L2["(2) Hybrid LAM<br/>q̂_j sliced from ĉ"]
     end
@@ -80,8 +82,8 @@ flowchart TD
 |---|---|---|---|---|
 | (1) | `LINEAR_AMPLIFIER_MODEL` (LAM) | Invert $\mathbf T(\omega) = (-i\omega\mathbf I - \mathbf A)^{-1}$ of size $2N + 2$ at each $\omega$ | all | default reference; supports `brownian_bath=True` |
 | (2) | `HYBRID_LINEAR_AMPLIFIER_MODEL` | Positions from $\mathbf T$; optical fields rebuilt via $\chi_\text{c}(\omega), \chi_\text{c}^*(-\omega)$ | all | independent check on the optical pathway; supports `brownian_bath=True` |
-| (3) | `TNT_LINEAR_AMPLIFIER_MODEL` | Matrix product $\mathbf T \mathbf N \mathbf T^\dagger$ (Monteiro & Toroš, [PRR **2**, 023228 (2020)](https://doi.org/10.1103/PhysRevResearch.2.023228), App. A) | all position PSDs only | fastest route to every position PSD at once; raises `ValueError` for optical or single-mode spectra |
-| (4) | `NUMERICAL_HYBRIDISATION` | Eliminate cavity; invert $\mathbf D(\omega) = \mathbf I - \mathbf R(\omega)$ numerically ($\hat{\mathbf q} = \mathbf D^{-1}\hat{\mathbf q}_\text{1D}$) | all | inspecting pairwise hybridisation $R_{j_n k_m}(\omega)$; matches the Fortran reference engine |
+| (3) | `TNT_LINEAR_AMPLIFIER_MODEL` | Matrix product $\mathbf T \mathbf N \mathbf T^\dagger$ (Toroš & Monteiro, [PRR **2**, 023228 (2020)](https://doi.org/10.1103/PhysRevResearch.2.023228), App. A) | all position PSDs and cross-spectra only | compact matrix form with every position cross-spectrum in one array, `position_cross_spectra_array`; raises `ValueError` for optical or single-mode spectra |
+| (4) | `NUMERICAL_HYBRIDISATION` | Eliminate cavity; invert $\mathbf D(\omega) = \mathbf I - \mathbf R(\omega)$ numerically ($\hat{\mathbf q} = \mathbf D^{-1}\hat{\mathbf q}_\text{1D}$) | all | fastest route to every position PSD (for 2 to 8 particles in a third of the time of LAM; TNT takes a tenth longer than LAM); inspecting pairwise hybridisation $R_{j_n k_m}(\omega)$; matches the Fortran reference engine |
 | (5) | `POWER_SERIES_HYBRIDISATION` | As (4), with $\mathbf D^{-1} = \operatorname{adj}\mathbf D / \det\mathbf D$ expanded in derangement cycles | all | order-by-order hybridisation analysis; needs `load_in_power_series=True`, scales factorially in $N$, and is inaccurate where several motions share a resonance (see below) |
 | (6) | `ANALYTIC_INSIDE_CAVITY` | Closed-form elimination of the rank-2 cavity via collective modes $\hat Q_\phi, \hat Q_\phi^\dagger$; intracavity field first | all | closed-form analytic insight and fast scaling with $N$ |
 | (7) | `ANALYTIC_CAVITY_OUTPUT` | As (6), solving directly for the output field $\hat a_\text{out}, \hat a_\text{out}^\dagger$ first | all | as (6) |
@@ -103,7 +105,8 @@ $\varepsilon = 2 \times 10^{-16}$ and $\lambda$ the eigenvalue of the line (see 
 $10^{-11}$ at a quality factor of $10^5$.
 
 Caveats:
-- `TNT_LINEAR_AMPLIFIER_MODEL` computes only `all_position_power_spectra` (no input-output theory).
+- `TNT_LINEAR_AMPLIFIER_MODEL` computes only `all_position_power_spectra` and `position_cross_spectra_array`
+  (no input-output theory).
 - `POWER_SERIES_HYBRIDISATION` is inaccurate at a resonance that several motions share: the terms of
   $\det\mathbf D$ stay of order 1 and cancel. Four identical particles come out wrong by a factor of 4.6
   at their common resonance, and well separated motions are not affected. `MultiTrap` issues a
