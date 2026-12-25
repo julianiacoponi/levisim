@@ -19,12 +19,14 @@ from levisim.physics.interactions.base import Interaction
 from levisim.physics.particle import body_axis_to_quaternion
 from levisim.physics.shapes import Cylinder, Spheroid
 from levisim.simulation import FreeSpaceSimulation, MultiParticleFreeSpaceSimulation, RigidBodySimulation
+from levisim.simulation.backends import numba_available
 from levisim.simulation.integrators import INTEGRATORS
 from levisim.simulation.time_step import SCHEMES, Motion, check_drive, check_time_step, numerical_damping, translational_motions
 
 METHODS = ('vector_4', 'vector_2', 'baoab')
 BEAD = Sphere(r=70*nm, charge=100)
 UNCOOLED = dict(Γ_fbx=0, Γ_fby=0, Γ_fbz=0, β=0)
+needs_numba = pytest.mark.skipif(not numba_available(), reason='long statistical run: needs numba')
 
 
 def told(make):
@@ -248,8 +250,9 @@ def spheroid_trap(polarisation=(0, 1, 0), P=4e-3*mbar, axis=None):
 
 
 @pytest.mark.parametrize('axis', [(0, 1, 0), (1, 0, 0), (0.3, 0.8, 0.5)])
-def test_librations_are_checked_at_any_orientation(axis):
+def test_librations_are_checked_at_any_orientation(axis, monkeypatch):
     """The fastest rotation of a spheroid is its libration in the light, even if it starts across the polarisation"""
+    monkeypatch.setattr(RigidBodySimulation, 'simulate_dynamics', lambda self: None)        # (the check comes before the run)
     trap = spheroid_trap(axis=axis)
     run = dict(trap=trap, num_samples=200_000, seed=1)
     aligned = spheroid_trap(axis=(0, 1, 0))
@@ -294,6 +297,7 @@ def test_spin_needs_a_shorter_step_than_the_libration():
     assert max(rates) == pytest.approx(said, rel=0.2, abs=0) and min(rates) < 0.1 * said
 
 
+@needs_numba
 def test_spin_that_builds_up_during_a_run():
     """
     Circularly polarised light spins a spheroid up about a short axis: the warning comes after the run, for the rotation that it
@@ -307,6 +311,7 @@ def test_spin_that_builds_up_during_a_run():
     assert not told(lambda: RigidBodySimulation(trap=traps[1], **run))
 
 
+@needs_numba
 @pytest.mark.parametrize('pressure, Δt, expected', [
     (20*mbar, 3*ns, None), (20*mbar, 9*ns, 'raises'), (2*mbar, 9*ns, 'lowers'), (2*mbar, 2.5*ns, None),
 ])
@@ -336,6 +341,7 @@ def test_free_thermal_rotation(pressure, Δt, expected):
         assert mean - 1 == pytest.approx(change if expected == 'raises' else -change, abs=4*error)
 
 
+@needs_numba
 @pytest.mark.parametrize('method, turn, spin, said', [
     ('vector_4', 0.2, 3, None),          # thermal rotation by 0.2 rad per step about each axis, spun up to three times that rate
     ('vector_4', 0.4, 3, 0.16),          # (the drive makes the difference, so the warning comes after the run)
