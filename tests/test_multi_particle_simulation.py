@@ -47,8 +47,8 @@ def test_one_particle_is_bit_identical_to_free_space_simulation(backend, RK_meth
 
 
 def different_traps(kicks=False):
-    """Three traps with another particle, gas, tweezer, feedback (and kick) each"""
-    return [Trap(particle=Bead(r=(60 + 10*n)*nm, charge=50), gas=Gas(P=(1 + n)*mbar, T=100.0*(1 + n)), β=0.0,
+    """Three traps with another particle, gas, tweezer, feedback, directed noise (and kick) each"""
+    return [Trap(particle=Bead(r=(60 + 10*n)*nm, charge=50), gas=Gas(P=(1 + n)*mbar, T=100.0*(1 + n)), β=0.5*n, ψ=0.3 + 0.8*n,
                  fields=[Tweezer(Power=0.2 + 0.05*n), Feedback(1e3*(1 + n), 2e3*(1 + n), 3e3)]
                  + ([Kick(K=2.0 + n, θ=0.3*n, start=1*μs, duration=2*μs)] if kicks else []),
                  position=(0, 5*μm*n, 0)) for n in range(3)]
