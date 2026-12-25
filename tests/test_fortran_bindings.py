@@ -42,7 +42,7 @@ from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs  # noqa: E402
 from levisim.physics.bead import Bead  # noqa: E402
 from levisim.physics.fields.electric import PaulTrap  # noqa: E402
-from levisim.physics.fields.elements import Gravity, HarmonicPotential  # noqa: E402
+from levisim.physics.fields.elements import Feedback, Gravity, HarmonicPotential  # noqa: E402
 from levisim.physics.fields.magnetic import EddyCurrentDamping  # noqa: E402
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion  # noqa: E402
 from levisim.physics.gas import Gas  # noqa: E402
@@ -705,6 +705,19 @@ def test_free_space_unsupported_force_elements_raise_not_implemented():
         lf.free_space_params_vector(trap_grav)
     with pytest.raises(NotImplementedError, match='Gravity'):
         lf.integrate_free_space(trap_grav, num_steps=10, dt=0.2 * μs)
+
+    # a subclass with its own force, of an element or of the trap
+    class PushingFeedback(Feedback):
+        def force(self, r, t, particle):
+            return np.array([0.0, 0.0, 1e-14])
+
+    class ShallowTrap(Trap):
+        def Utw(self, x, y, z):
+            return 0.5 * super().Utw(x, y, z)
+
+    for trap, name in ((Trap(fields=[tw, PushingFeedback()]), 'PushingFeedback'), (ShallowTrap(), 'the Utw of ShallowTrap')):
+        with pytest.raises(NotImplementedError, match=name):
+            lf.integrate_free_space(trap, num_steps=10, dt=0.2 * μs)
 
     # Kick
     trap_kick = Trap(fields=[tw, Kick(K=10.0, start=1.0 * μs, duration=1.0 * μs)])

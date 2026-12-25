@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from levisim.core.constants import c, e, ħ, ε0, π
-from levisim.core.units import kHz, mbar, nm, μm, μs
+from levisim.core.units import kHz, mbar, nm, ns, μm, μs
 from levisim.physics.bead import Bead
 from levisim.physics.fields import HarmonicPotential
 from levisim.physics.gas import Gas
@@ -108,6 +108,52 @@ def free_pair(distance, charge=0):
     """Two spheres of 100 nm radius and opposite charges, at rest, in traps too weak to matter"""
     return [Trap(fields=[HarmonicPotential(1e-12)], particle=Sphere(r=100*nm, charge=sign * charge), gas=Gas(P=1e-9*mbar),
                  position=(n * distance, 0, 0)) for n, sign in enumerate((1, -1))]
+
+
+class ScreenedCoulomb(Coulomb):
+    """U = U_Coulomb·exp(-r/λ) with λ = 1 μm"""
+
+    def pair_derivatives(self, r, particle_j, particle_k):
+        U, dU, d2U = super().pair_derivatives(r, particle_j, particle_k)
+        λ, s = 1*μm, np.exp(-r / (1*μm))
+        return U * s, (dU - U / λ) * s, (d2U - 2 * dU / λ + U / λ**2) * s
+
+
+class WeakerCoulomb(Coulomb):
+    """The Coulomb force in a medium with the static permittivity 2"""
+
+    def power_law(self, particle_j, particle_k):
+        C, s, n = super().power_law(particle_j, particle_k)
+        return C / 2, s, n
+
+
+class ForcesOnly:
+    """An interaction that is only its forces, here F on the first particle"""
+
+    def forces(self, positions, particles, t=0.0):
+        F = np.zeros((len(particles), 3))
+        F[0, 0] = 1e-18
+        return F
+
+
+@needs_numba
+def test_the_pair_force_of_a_subclass_is_not_replaced_by_the_compiled_power_law():
+    """Two charges that attract from rest approach by F·t²/m; the compiled loop took the force of the parent class"""
+    from levisim.simulation.backends import AUTO_NUMBA_MIN_STEPS, UnsupportedBackendError
+    d, t = 3*μm, AUTO_NUMBA_MIN_STEPS * 10*ns
+    kwargs = dict(traps=free_pair(d, charge=1), num_samples=AUTO_NUMBA_MIN_STEPS, Δt=10*ns, seed=1, RK_method='vector_2')
+    F = e**2 / (4*π*ε0 * d**2)
+    for interaction, share, backend in ((Coulomb(), 1, 'numba'), (WeakerCoulomb(), 1/2, 'numba'),
+                                        (ScreenedCoulomb(), (1 + d/μm) * np.exp(-d/μm), 'numpy')):
+        sim = MultiParticleFreeSpaceSimulation(interactions=[interaction], **kwargs)
+        assert sim.backend_used == backend
+        approach = sim.X[-1, 0] - sim.X[-1, 6]
+        assert approach == pytest.approx(share * F * t**2 / kwargs['traps'][0].bead.m, rel=0.05, abs=0), interaction
+    kwargs.update(num_samples=10, backend='numba')
+    with pytest.raises(UnsupportedBackendError, match='ScreenedCoulomb overrides pair_derivatives'):
+        MultiParticleFreeSpaceSimulation(interactions=[ScreenedCoulomb()], **kwargs)
+    with pytest.raises(UnsupportedBackendError, match='no compiled kernel for the ForcesOnly interaction'):
+        MultiParticleFreeSpaceSimulation(interactions=[ForcesOnly()], **kwargs)
 
 
 def fall_until_contact(case):

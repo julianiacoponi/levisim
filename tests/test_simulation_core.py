@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import levisim
+from levisim.core.constants import π
 from levisim.core.units import kHz, nm
 from levisim.data.simulation import Simulation
 from levisim.physics.fields.elements import HarmonicPotential
@@ -192,6 +193,38 @@ def test_a_trap_that_changes_the_kick_force_must_change_the_impulse_too():
 
     with pytest.raises(TypeError, match='kick_impulse'):
         FreeSpaceSimulation(trap=SmoothKicks(kicks=[Kick()]), num_samples=10, Δt=Δt, seed=1, backend='numpy')
+
+
+@pytest.mark.parametrize('rate', [
+    lambda q: 2*π*1e3 * np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 0]]),   # the magnetic force on a charge
+    lambda q: -1e4 * (q[0] / (1*nm))**2 * np.eye(3),                    # a friction that grows with x²
+], ids=['magnetic force', 'position-dependent friction'])
+def test_baoab_refuses_a_force_that_it_would_leave_out(rate):
+    """It reads one friction rate per coordinate from the drift at the start, and left out any other force that depends on p"""
+    class WithForce(FreeSpaceSimulation):
+        def dynamics_vector(self, t, X):
+            dX = super().dynamics_vector(t, X)
+            dX[3:] += rate(X[:3]) @ X[3:]
+            return dX
+
+    WithForce(num_samples=200, Δt=Δt, seed=1, RK_method='vector_4')
+    with pytest.raises(ValueError, match="depends on the momenta in another way .* use RK_method='vector_4'"):
+        WithForce(num_samples=200, Δt=Δt, seed=1, RK_method='baoab')
+
+
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
+def test_every_step_starts_from_the_projected_state(RK_method):
+    """N steps with a projection are N runs of one step ('baoab' began each step with the force before the projection)"""
+    class TowardsTheCentre(FreeSpaceSimulation):
+        def project_state(self, X):
+            return X * [0.5, 1, 1, 1, 1, 1]
+
+    kwargs = dict(trap=Trap(gas=Gas(P=0.0), β=0.0), Δt=Δt, seed=1, RK_method=RK_method)
+    X = np.array([80*nm, 40*nm, 100*nm, 0, 0, 0])
+    sim = TowardsTheCentre(num_samples=5, X0=X, **kwargs)
+    for state in sim.X[1:]:
+        X = TowardsTheCentre(num_samples=1, X0=X, **kwargs).X[1]
+        np.testing.assert_allclose(state, X, rtol=1e-12)
 
 
 def test_time_axis_properties():

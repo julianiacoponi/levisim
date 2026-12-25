@@ -7,6 +7,7 @@ The numba tests are skipped when numba is not installed; the selection tests run
 import os
 import subprocess
 import sys
+from inspect import getattr_static
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,7 @@ import pytest
 from levisim.core.units import ms, ns
 from levisim.physics.kick import Kick
 from levisim.physics.trap import Trap
+from levisim.physics.tweezer import Tweezer
 from levisim.simulation import (
     FreeSpaceSimulation,
     MultiParticleFreeSpaceSimulation,
@@ -183,6 +185,63 @@ def test_explicit_numba_for_unsupported_configurations_raises():
     with pytest.raises(UnsupportedBackendError, match='rk_loop_debug'):
         FreeSpaceSimulation(num_samples=100, Δt=Δt, seed=1, backend='numba', rk_loop_debug=True)
     assert FreeSpaceSimulation(num_samples=100, Δt=Δt, seed=1, backend='numba').backend_used == 'numba'
+
+
+PARTS_OF_THE_LOOP = [
+    *((FreeSpaceSimulation, name) for name in (
+        'dynamics_vector', 'force_dispatch', 'noise_matrix', 'noise_apply', 'project_state', 'prepare_numpy_loop', 'F_gravity')),
+    *((MultiParticleFreeSpaceSimulation, name) for name in ('drift', 'noise_apply', 'project_state', 'interaction_forces')),
+    *((RigidBodySimulation, name) for name in ('drift', 'noise_apply', 'project_state', 'noise_spectral_densities')),
+    *((Trap, name) for name in ('Ftw', 'Utw', 'F_scattering', 'field_force', 'element_force', 'kick_impulse')),
+    *((Tweezer, name) for name in ('force', 'potential', 'wz', 'E_field_amplitude')),
+]
+
+
+def rewritten(attribute):
+    """What a subclass has that defines a method or property (or a hook, None in the base class) again, here to the same effect"""
+    if isinstance(attribute, property):
+        return property(lambda self: attribute.fget(self))
+    return lambda self, *args: args[0] if attribute is None else attribute(self, *args)
+
+
+@needs_numba
+@pytest.mark.parametrize('cls, name', PARTS_OF_THE_LOOP, ids=lambda value: getattr(value, '__name__', value))
+def test_the_compiled_loops_refuse_a_subclass_that_replaces_a_part_of_them(cls, name):
+    """
+    They knew only some of the names: a simulation with its own `project_state` or `noise_apply` ran with it up to 16 383
+    steps, and without it, in silence, from 16 384 steps on
+    """
+    from levisim.simulation.backends import UnsupportedBackendError
+    own = type('Own', (cls,), {name: rewritten(getattr_static(cls, name))})
+    host, kwargs = FreeSpaceSimulation, {}
+    if cls in (Trap, Tweezer):
+        kwargs['trap'] = own() if cls is Trap else Trap(tweezer=own())
+    else:
+        host = own
+    with pytest.raises(UnsupportedBackendError, match=f'Own overrides {name}|no compiled force for the Own element'):
+        host(num_samples=2, Δt=Δt, seed=1, backend='numba', **kwargs)
+
+
+@needs_numba
+def test_auto_keeps_what_a_subclass_does_in_every_step():
+    class InAPlane(FreeSpaceSimulation):
+        """Holds the particle in the plane z = 0"""
+        def project_state(self, X):
+            return X * [1, 1, 0, 1, 1, 0]
+
+    sim = InAPlane(num_samples=AUTO_NUMBA_MIN_STEPS, Δt=Δt, seed=1, backend='auto')
+    assert sim.backend_used == 'numpy' and not np.any(sim.X[:, [2, 5]]) and np.all(np.std(sim.X[:, :2], axis=0) > 1e-9)
+
+
+@needs_numba
+def test_a_subclass_that_only_changes_what_is_recorded_is_compiled():
+    class Heights(FreeSpaceSimulation):
+        def record(self, X):
+            super().record(X)
+            self.highest = X[:, 2].max()
+
+    sim = Heights(num_samples=100, Δt=Δt, seed=1, backend='numba')
+    assert sim.backend_used == 'numba' and sim.highest == sim.X[:, 2].max()
 
 
 @needs_numba

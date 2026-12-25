@@ -16,10 +16,12 @@ from levisim.core.units import (
     mbar,
     nm,
 )
+from levisim.core.utils import replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Gravity
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.trap import Trap
+from levisim.simulation.backends import replaced_in_the_loop
 from levisim.simulation.base import StochasticSimulation
 from levisim.simulation.time_step import (
     check_drive,
@@ -180,13 +182,8 @@ class FreeSpaceSimulation(StochasticSimulation):
         [0, 0, 0, p_x, p_y, 0] with the momentum of Trap.kick_impulse; None for a trap without kicks
         """
         trap = self.trap
-        if not trap.kicks:
+        if not trap._kicked:
             return None
-        if type(trap).kick_force is not Trap.kick_force and type(trap).kick_impulse is Trap.kick_impulse:
-            raise TypeError(
-                f'{type(trap).__name__} overrides kick_force: override kick_impulse(t0, t1) as well, which '
-                f'the simulation uses for its time steps'
-            )
 
         def impulse(t0, t1):
             p_x, p_y = trap.kick_impulse(t0, t1)
@@ -295,22 +292,19 @@ class FreeSpaceSimulation(StochasticSimulation):
         """Why the compiled kernel cannot reproduce this configuration ('' if it can)"""
         from levisim.physics.tweezer import Tweezer
         from levisim.simulation.integrators import BAOAB, Heun, KasdinRK4
-        cls = type(self)
-        for name in ('dynamics_vector', 'drift', 'step_impulse', 'noise_matrix', 'noise_matrix_RK4',
-                     'noise_spectral_densities', 'initial_state', 'F_gravity'):
-            if getattr(cls, name) is not getattr(FreeSpaceSimulation, name):
-                return f'{cls.__name__} overrides {name}'
+        name = replaced_in_the_loop(self, FreeSpaceSimulation)
+        if name:
+            return f'{type(self).__name__} overrides {name}'
         reason = self._compiled_kernel_unsupported_fields()
         if reason:
             return reason
-        checks = [(self.trap, Trap, ('Ftw', 'Utw', 'F_scattering', 'F_photon_recoil', 'field_force',
-                                     'kick_force', 'kick_impulse', 'element_force'))]
+        checks = [(self.trap, Trap, Trap._FORCE_METHODS)]
         if self.trap.has_optical_field:
             checks.append((self.trap.tweezer, Tweezer, ('w', 'wx', 'wy', 'wz', 'ellipse', 'E_field_amplitude')))
         for obj, base, names in checks:
-            for name in names:
-                if getattr(type(obj), name) is not getattr(base, name):
-                    return f'{type(obj).__name__} overrides {name}'
+            name = replaced(obj, base, names)
+            if name:
+                return f'{type(obj).__name__} overrides {name}'
         if type(integrator) not in (KasdinRK4, Heun, BAOAB):
             return f'no compiled kernel for {integrator!r}'
         if self.rk_loop_debug:
@@ -330,20 +324,16 @@ class FreeSpaceSimulation(StochasticSimulation):
         EddyCurrentDamping elements (through Γx, Γy, Γz), kicks, one PhotonRecoil of the trap
         tweezer, and gravity.
         """
-        from levisim.physics.fields.elements import Feedback, Gravity, PhotonRecoil
-        from levisim.physics.kick import Kick
         trap = self.trap
-        if not trap._harmonic_Ωj and not trap._element_plan['single_tweezer']:
+        plan = trap._element_plan
+        if not trap._harmonic_Ωj and not plan['single_tweezer']:
             from levisim.simulation.backends.numba_elements import unsupported_reason
             reason = unsupported_reason([trap], [trap.fields_in_group('field')])
             if reason:
                 return reason
-        for element in trap.fields:
-            if element.simulation_group == 'field':
-                continue
-            if type(element) not in (Feedback, Kick, PhotonRecoil, Gravity, EddyCurrentDamping):
-                return f'no compiled kernel for the {element.label} element'
-        recoils = trap.fields_of_type(PhotonRecoil)
+        if plan['own_force']:
+            return f"no compiled kernel for the {plan['own_force'][0].label} element"
+        recoils = plan['recoils']
         if recoils and (len(recoils) > 1 or recoils[0].tweezer is not trap.tweezer):
             return 'the compiled kernel supports one PhotonRecoil of the trap tweezer only'
         return ''
@@ -368,7 +358,8 @@ class FreeSpaceSimulation(StochasticSimulation):
         """
         The per-run plan of dynamics_vector, a dict: the mass m, the damping rates Γx, Γy, Γz, the
         'field' force as a callable (x, y, z, t) -> (Fx, Fy, Fz), the kick force callable (or None),
-        the photon recoil callable (or None) and the total gravity force (or None)
+        the photon recoil callable (or None), the total gravity force (or None) and the force of the
+        elements of the other groups that have their own `force`, as a callable (x, y, z, t) (or None)
 
         For a plain Trap and Tweezer the tweezer force and its photon recoil are bound with the
         tweezer's constants (E0, zR, waists, Re and Im α_eff) read once, and the beam profile w(z) is
@@ -401,15 +392,20 @@ class FreeSpaceSimulation(StochasticSimulation):
             else:
                 recoil = trap.F_photon_recoil
         gravity = None
-        if self.gravity_field is not None or 'gravity' in plan['groups']:
+        if self.gravity_field is not None or plan['gravity']:
             gravity = self.F_gravity
+        own = None
+        if plan['own_force']:
+            def own(x, y, z, t, elements=tuple(plan['own_force']), force=trap.element_force):
+                return sum((force(element, x, y, z, t) for element in elements), np.zeros(3))
         return {
             'm': m,
             'Γ': (trap.Γx, trap.Γy, trap.Γz),
             'field': field,
-            'kick': trap.kick_force if plan['kicks'] else None,
+            'kick': trap.kick_force if trap._kicked else None,
             'recoil': recoil,
             'gravity': gravity,
+            'own': own,
         }
 
     @staticmethod
@@ -490,7 +486,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         tweezer_force = None if tweezer is None else FreeSpaceSimulation._tweezer_force_dispatch(trap)
         forces = []
         for element in elements:
-            if element.is_optical and element is tweezer:
+            if plan['Ftw'] and element is tweezer:
                 forces.append(lambda x, y, z, t: np.array(tweezer_force(x, y, z, t)))
             else:
                 # (Kick is a 'kick' element, never in the 'field' group)
@@ -521,8 +517,10 @@ class FreeSpaceSimulation(StochasticSimulation):
         each element's simulation_group: the sum of the 'field' forces (Ftw above, in the order of
         fields; replaced by -m Ωj² j on all three axes when override_Ω_dict names x, y or z, with the
         calculated Ωj of an axis that it does not name), minus the gas + 'damping' (Feedback)
-        damping Γj·pj, plus the 'kick' force; then the 'recoil' force is added to dpz/dt and last the
-        'gravity' force. This is the order of the single-tweezer code, so its numbers are unchanged.
+        damping Γj·pj, plus the 'kick' force; then the 'recoil' force is added to dpz/dt and the
+        'gravity' force. This is the order of the single-tweezer code, so its numbers are unchanged. Last
+        comes the `force` of any other element of the groups 'damping', 'kick', 'recoil' and 'gravity'
+        that is not levisim's own (`Trap._element_plan`), at the time t of the integrator's stage.
 
         Which elements contribute is resolved by `force_dispatch`: once per run inside the NumPy time
         loop (so edits to `trap.fields` during a run are ignored), afresh on every direct call.
@@ -559,6 +557,8 @@ class FreeSpaceSimulation(StochasticSimulation):
         if gravity is not None:
             # m g ≈ 16.5 aN for the default 1.68 fg bead, along gravity_direction (default -x)
             dynamics[3:] += gravity
+        if dispatch['own'] is not None:
+            dynamics[3:] += dispatch['own'](x, y, z, t)
 
         return dynamics
 
@@ -604,7 +604,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         The Gravity force elements acting in this simulation: the one of the gravity keyword (if on)
         and any 'gravity' elements of the trap's fields
         """
-        trap_gravity = self.trap._element_plan['groups'].get('gravity', [])
+        trap_gravity = self.trap._element_plan['gravity']
         if self.gravity_field is None:
             return trap_gravity
         return [self.gravity_field, *trap_gravity]

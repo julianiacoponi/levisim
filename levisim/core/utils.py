@@ -52,6 +52,18 @@ class StateVersioned:
         object.__setattr__(self, '_state_version', next(_state_versions))
 
 
+def replaced(obj, base, names):
+    """
+    The first of the attributes `names` of the class `base` that a subclass, or obj itself, replaces by its own, '' if none is
+
+    For code that does the work of some methods of `base` in another way, such as a compiled time loop, and would otherwise
+    ignore the replacement.
+    """
+    classes = type(obj).__mro__
+    own = classes[:classes.index(base)] if base in classes else classes
+    return next((name for name in names if name in getattr(obj, '__dict__', ()) or any(name in vars(cls) for cls in own)), '')
+
+
 def state_token(obj):
     """
     Hashable token (id, state version, tokens of its `_state_children`) that changes whenever an

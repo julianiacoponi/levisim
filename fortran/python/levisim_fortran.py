@@ -154,9 +154,14 @@ def _ptr(arr: np.ndarray):
 
 def _validate_free_space_trap(trap) -> None:
     """Raises NotImplementedError if `trap` uses elements not modelled by the Fortran free-space kernel."""
+    from levisim.core.utils import replaced
     from levisim.physics.fields.elements import Feedback, PhotonRecoil
+    from levisim.physics.trap import Trap
     from levisim.physics.tweezer import Tweezer
 
+    name = replaced(trap, Trap, Trap._FORCE_METHODS)
+    if name:
+        raise NotImplementedError(f'Fortran free-space kernel does not know the {name} of {type(trap).__name__}')
     fields = list(getattr(trap, 'fields', ()))
     if not trap._harmonic_Ωj:
         field_group = [e for e in fields if getattr(e, 'simulation_group', 'field') == 'field']

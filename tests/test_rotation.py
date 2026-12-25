@@ -309,6 +309,18 @@ def test_librations_for_any_direction_of_the_polarisation(ζ):
             assert [w.filename for w in record] == [__file__]
 
 
+def test_rigid_body_simulation_names_the_force_of_a_trap_class_that_it_leaves_out(levisim_warnings):
+    """It adds the forces of the elements; that of a Trap subclass was left out in silence"""
+    class PushedTrap(Trap):
+        def field_force(self, x, y, z, t=0.0):
+            return np.asarray(super().field_force(x, y, z, t)) + [0, 0, 1e-14]
+
+    RigidBodySimulation(trap=Trap(), num_samples=2, seed=1, backend='numpy')
+    assert not levisim_warnings
+    RigidBodySimulation(trap=PushedTrap(), num_samples=2, seed=1, backend='numpy')
+    assert len(levisim_warnings) == 1 and 'leaves out PushedTrap.field_force' in levisim_warnings[0]
+
+
 def test_libration_frequencies_of_an_aligned_particle_need_no_warning():
     with warnings.catch_warnings():
         warnings.simplefilter('error')

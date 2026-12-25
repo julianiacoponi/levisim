@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from levisim.core.constants import kB, ħ, π
-from levisim.core.units import kHz, mbar, mm, nm
+from levisim.core.units import degrees, kHz, mbar, mm, nm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import dimension_covariance, quadrature_matrices, steady_state_covariance
 from levisim.multiphysics.decoherence import decoherence_budget
@@ -17,6 +17,7 @@ from levisim.multiphysics.two_tone import quantum_cooperativity
 from levisim.physics.bead import Bead
 from levisim.physics.fields import EddyCurrentDamping, Feedback, HarmonicPotential, PaulTrap
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
+from levisim.physics.tweezer import Tweezer
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
 
 CAVITY = {'Δ': -450*kHz, 'L': 0.96e-2, 'Finesse': 40_000}
@@ -48,6 +49,19 @@ def bead_in_an_eddy_brake(P=1e-6*mbar, conductivity=6e7, axes=3, **kwargs):
         num_traps=1, Cartesian_axes_per_trap=axes, beads=[Bead(r=100*nm)], gas_kwargs={'P': P, 'T': 300.0},
         trap_kwargs=[{'extra_fields': [brake], **NO_FEEDBACK}], dropped_axis_warning=False, cavity_kwargs=CAVITY, **kwargs,
     )
+
+
+def test_the_recoil_of_light_is_no_second_bath():
+    """noise_in_simulation, which asks FreeSpaceSimulation for the recoil of a tweezer, does not add it to the elements' baths"""
+    heating = {}
+    for asked_for in (False, True):
+        tweezer = Tweezer(θ=30*degrees)
+        tweezer.noise_in_simulation = asked_for
+        mtrap = MultiTrap(beads=[Bead(r=60*nm)], tweezers=[tweezer], gas_kwargs={'P': 1e-9*mbar}, cavity_kwargs=CAVITY)
+        assert mtrap.traps[0].tweezer.noise_in_simulation == asked_for
+        assert all(dim.element_heating_rate == 0 for dim in mtrap.dimensions.values())
+        heating[asked_for] = dict(decoherence_budget(mtrap))
+    assert heating[True] == heating[False]
 
 
 def test_electrode_noise_heats_a_motion_in_the_cavity():

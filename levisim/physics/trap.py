@@ -33,10 +33,10 @@ from levisim.core.units import (
     zN,
     μm,
 )
-from levisim.core.utils import state_token
+from levisim.core.utils import replaced, state_token
 from levisim.physics.bead import Bead
-from levisim.physics.fields.base import ForceElement, as_position
-from levisim.physics.fields.elements import Feedback, PhotonRecoil
+from levisim.physics.fields.base import SIMULATION_GROUPS, ForceElement, as_position
+from levisim.physics.fields.elements import Feedback, Gravity, PhotonRecoil
 from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap, find_static_equilibrium
 from levisim.physics.gas import Gas, _equivalent_radius
 from levisim.physics.gas_damping import gas_prefactor
@@ -128,6 +128,11 @@ def _same_wavelength(a, b):
     of the particle follows
     """
     return math.isclose(a.λ, b.λ, rel_tol=1e-9)
+
+
+def _has_own_force(tweezer):
+    """Whether an optical element has another gradient force than `Tweezer`: a subclass with its own `force` or `potential`"""
+    return bool(replaced(tweezer, Tweezer, ('force', 'potential')))
 
 
 def _over_rate(numerator, rate):
@@ -469,30 +474,57 @@ class Trap:
     def fields(self, value):
         self._fields = FieldList(value)
 
+    # the methods that give the forces of the whole trap: a subclass that replaces one has a force that is not the sum of the
+    # `force` of its elements
+    _FORCE_METHODS = ('Ftw', 'Utw', 'F_scattering', 'F_photon_recoil', 'field_force', 'element_force', 'kick_force', 'kick_impulse')
+
+    # the elements outside the 'field' group whose forces the simulations take in a special way (the impulse of a kick, the
+    # scattering force of the trap's tweezer, a constant weight, no force at all but a damping rate), with the methods that
+    # a subclass must not replace for that
+    _KNOWN_FORCES = {
+        'kick': {Kick: ('force', 'is_active')},
+        'recoil': {PhotonRecoil: ('force',)},
+        'gravity': {Gravity: ('force',)},
+        'damping': {Feedback: ('force',), EddyCurrentDamping: ('force',)},
+    }
+
     @property
     def _element_plan(self):
         """
         The elements of `fields` sorted by role (optical element, simulation groups, kicks, recoil),
-        recomputed only when the list of elements changes, so the simulation loop does not rescan it
+        recomputed only when the list of elements changes, so the simulation loop does not rescan it.
+        'own_force' lists the elements outside the 'field' group whose `force` is not one of `_KNOWN_FORCES`
         """
         fields = self._fields
         cached = self.__dict__.get('_element_plan_cache')
         if cached is not None and cached[0] is fields and cached[1] == fields.version:
             return cached[2]
         _check_one_magnetic_source(fields)
-        groups = {}
+        groups, known, own_force = {}, {group: [] for group in self._KNOWN_FORCES}, []
         for element in self.fields:
-            groups.setdefault(element.simulation_group, []).append(element)
+            group = element.simulation_group
+            if group not in SIMULATION_GROUPS:
+                raise ValueError(f'{element.label} has the simulation_group {group!r}; it must be one of {SIMULATION_GROUPS}')
+            groups.setdefault(group, []).append(element)
+            if group in known:
+                as_known = any(isinstance(element, cls) and not replaced(element, cls, methods)
+                               for cls, methods in self._KNOWN_FORCES[group].items())
+                (known[group] if as_known else own_force).append(element)
         optical = [element for element in self.fields if element.is_optical]
         field_group = groups.get('field', [])
+        # the trap's tweezer pushes with Trap.Ftw, unless its class has another force and the trap's class keeps Ftw
+        Ftw = bool(optical) and (not _has_own_force(optical[0]) or bool(replaced(self, Trap, ('Ftw', 'Utw'))))
         plan = {
             # the cache holds the elements themselves, so their ids cannot be reused while cached
             'elements': tuple(self.fields),
             'groups': groups,
             'tweezer': optical[0] if optical else None,
-            'single_tweezer': len(field_group) == 1 and bool(optical) and field_group[0] is optical[0],
-            'kicks': [element for element in self.fields if isinstance(element, Kick)],
-            'recoils': [element for element in self.fields if isinstance(element, PhotonRecoil)],
+            'Ftw': Ftw,
+            'single_tweezer': len(field_group) == 1 and Ftw and field_group[0] is optical[0],
+            'kicks': known['kick'],
+            'recoils': known['recoil'],
+            'gravity': known['gravity'],
+            'own_force': own_force,
         }
         self.__dict__['_element_plan_cache'] = (fields, fields.version, plan)
         return plan
@@ -593,7 +625,7 @@ class Trap:
     @property
     def kicks(self):
         """The Kick elements of `fields` (step-like impulses), in order"""
-        return list(self._element_plan['kicks'])
+        return self.fields_of_type(Kick)
 
     @kicks.setter
     def kicks(self, value):
@@ -606,7 +638,7 @@ class Trap:
         a PhotonRecoil element; setting it adds one for the trap's tweezer, or removes them
         [bool]
         """
-        return bool(self._element_plan['recoils'])
+        return bool(self.fields_of_type(PhotonRecoil))
 
     @photon_recoil.setter
     def photon_recoil(self, value):
@@ -1030,12 +1062,13 @@ class Trap:
     @property
     def _other_damping_rates(self):
         """
-        Summed damping_rates of the 'damping' elements other than Feedback (e.g. EddyCurrentDamping),
+        Summed damping_rates of the elements other than Feedback that have some (e.g. EddyCurrentDamping),
         or None if there are none (so that the damping of every other trap is computed as before)
         [2π·Hz]
         """
         others = [
-            element for element in self.fields_in_group('damping') if not isinstance(element, Feedback)
+            element for element in self.fields
+            if not isinstance(element, Feedback) and replaced(element, ForceElement, ('damping_rates',))
         ]
         if not others:
             return None
@@ -1245,13 +1278,13 @@ class Trap:
         Summed diagonal of the two-sided force noise PSD [N²/Hz] of elements with
         ``noise_in_simulation=True`` (e.g. ``EddyCurrentDamping``, ``PaulTrap``), or None if none
         """
-        elements = [element for element in self.fields if element.noise_in_simulation]
+        return self._noise_diag([element for element in self.fields if element.noise_in_simulation])
+
+    def _noise_diag(self, elements):
+        """Summed diagonal of the elements' two-sided force noise PSD [N²/Hz], None without elements"""
         if not elements:
             return None
-        total = np.zeros(3, dtype=float)
-        for element in elements:
-            total = total + np.diag(np.asarray(element.noise(self.bead), dtype=float))
-        return total
+        return np.sum([np.diag(np.asarray(element.noise(self.bead), dtype=float)) for element in elements], axis=0)
 
     def _element_bath(self, axis, Ω):
         """
@@ -1264,14 +1297,16 @@ class Trap:
 
             Γ_el·n_el = S_jj/(2 m ħ Ω) - Γ_el/2,   not below zero,
 
-        with S_jj the two-sided force noise of the elements that have noise_in_simulation. A bath of damping Γ
+        with S_jj the two-sided force noise of the elements that have noise_in_simulation, apart from light, whose
+        recoil has its own rate (`photon_recoil_heating_rates`). A bath of damping Γ
         and occupation n takes phonons at the rate Γ(n + 1) and gives them at the rate Γ·n; together they are
         the force noise 2mħΩ·Γ(n + 1/2), in which Γ/2 is the vacuum noise that belongs to the damping. The
         friction of a conductor at the temperature T, S = 2kB·T·m·Γ_el, thus has n_el = kB·T/ħΩ - 1/2, the
         Bose-Einstein occupation to within ħΩ/12kB·T. Noise without friction heats at S/(2mħΩ).
         """
         i = 'xyz'.index(axis)
-        damping, noise = self._other_damping_rates, self._simulation_field_noise_diag
+        damping = self._other_damping_rates
+        noise = self._noise_diag([e for e in self.fields if e.noise_in_simulation and not e.is_optical])
         Γ = 0.0 if damping is None else float(damping[i])
         S = 0.0 if noise is None else float(noise[i])
         return Γ, max(S / (2 * self.bead.m * ħ * Ω) - Γ / 2, 0.0)
@@ -2360,12 +2395,13 @@ class Trap:
     # ----------------------------------------------------------------------------------------------
     def element_force(self, element, x, y, z, t=0.0):
         """
-        Force of one element of `fields` on the particle at (x, y, z) and time t, as a (3,) array;
-        the trap's tweezer goes through Ftw (so that a Trap subclass overriding Utw/Ftw is honoured)
-        and kicks are given the trap's gas
+        Force of one element of `fields` on the particle at (x, y, z) and time t, as a (3,) array; a kick is given the
+        trap's gas. The trap's tweezer goes through Ftw, so that a Trap subclass with its own Utw or Ftw is honoured, unless
+        the tweezer is of a subclass with its own `force` (or `potential`) in a trap that keeps them
         [N]
         """
-        if element.is_optical and element is self.tweezer:
+        plan = self._element_plan
+        if plan['Ftw'] and element is plan['tweezer']:
             return np.array(self.Ftw(x, y, z))
         if isinstance(element, Kick):
             return element.force((x, y, z), t, self.bead, gas=self.gas)
@@ -2406,10 +2442,12 @@ class Trap:
 
     @property
     def _static_elements(self):
-        """The field, recoil and gravity elements of `fields`, whose forces add up to `static_force`"""
+        """The elements of `fields` whose forces add up to `static_force`: all but the 'kick' group, Feedback and eddy currents"""
+        plan = self._element_plan
+        own_force = {id(element) for element in plan['own_force']}
         return [
-            element for element in self._element_plan['elements']
-            if element.simulation_group in ('field', 'recoil', 'gravity')
+            element for element in plan['elements'] if element.simulation_group in ('field', 'recoil', 'gravity')
+            or element.simulation_group == 'damping' and id(element) in own_force
         ]
 
     def _static_forces(self, r, t=0.0):
@@ -2432,6 +2470,16 @@ class Trap:
         """
         others = (other for other in self._static_elements if other is not element)
         return sum((other.stiffness(r, self.bead) for other in others), np.zeros((3, 3)))
+
+    @property
+    def _kicked(self):
+        """Whether `kick_impulse` can be other than zero: the trap holds kicks, or its class has its own kick_force"""
+        if replaced(self, Trap, ('kick_force',)) and not replaced(self, Trap, ('kick_impulse',)):
+            raise TypeError(
+                f'{type(self).__name__} overrides kick_force: override kick_impulse(t0, t1) as well, which '
+                f'the simulations use for their time steps'
+            )
+        return bool(self._element_plan['kicks'] or replaced(self, Trap, ('kick_impulse',)))
 
     def kick_impulse(self, t0, t1):
         """

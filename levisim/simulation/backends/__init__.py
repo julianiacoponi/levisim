@@ -17,6 +17,8 @@ only when a compiled loop is actually used, so `import levisim` stays fast witho
 - `numba_available()`: whether numba can be imported
 - `require_numba()`: raises an ImportError with installation advice when it cannot
 - `resolve_backend(backend, num_steps)`: which backend a simulation should use
+- `replaced_in_the_loop(sim, simulation_class)`, `unsupported_interactions(interactions)`: what of a user's own code a
+  compiled loop would ignore, for which it is not used
 - `UnsupportedBackendError`: raised when backend='numba' is requested explicitly for a configuration
   without a compiled kernel (backend='auto' falls back to NumPy instead)
 - `choose_threading(num_setups, num_particles)`: the threading plan for compiled kernels
@@ -27,6 +29,8 @@ import os
 from dataclasses import dataclass
 from functools import lru_cache
 
+from levisim.core.utils import replaced
+
 __all__ = [
     'AUTO_NUMBA_MIN_STEPS',
     'BACKENDS',
@@ -35,8 +39,10 @@ __all__ = [
     'UnsupportedBackendError',
     'choose_threading',
     'numba_available',
+    'replaced_in_the_loop',
     'require_numba',
     'resolve_backend',
+    'unsupported_interactions',
 ]
 
 BACKENDS = ('auto', 'numpy', 'numba')
@@ -65,6 +71,49 @@ def unsupported_backend_error(owner, reason):
         f"backend='numba' was requested, but this {owner} configuration has no compiled kernel "
         f"({reason}). Use backend='numpy', or backend='auto' to fall back to NumPy automatically."
     )
+
+
+# what a subclass of a simulation can replace without a change of its time loop: what is read before the loop, and what is
+# made of its result
+_OUTSIDE_THE_LOOP = frozenset({
+    'configure', 'default_num_samples', 'default_Δt', '_base_allowed_kwargs', '_extra_allowed_kwargs', 'state_labels',
+    'record', 'make_trace', 'add_detection_floor', 'detection_floor_for', 'info', 'info_str', '_info_body', 'save_name',
+    '_without_kicks',       # a flag that the NumPy loop itself sets
+})
+
+
+def replaced_in_the_loop(sim, simulation_class):
+    """
+    The first attribute of simulation_class that a subclass, or sim itself, replaces by its own and that may have a part in
+    the time loop, e.g. `drift` or the hooks `project_state` and `noise_apply`; '' if there is none. The compiled loops of
+    simulation_class would ignore the replacement, so such a simulation runs the NumPy loop
+    """
+    names = (name for name in dir(simulation_class) if not name.startswith('__') and name not in _OUTSIDE_THE_LOOP)
+    return replaced(sim, simulation_class, names)
+
+
+def unsupported_interactions(interactions):
+    """
+    Why the compiled loops cannot evaluate these interactions between particles ('' if they can)
+
+    They know one `OpticalBinding` and the power laws of `PowerLawPairInteraction`. A subclass of a power law may have its
+    own `power_law` and `contact_distance`, which are read before the loop, but not its own way to the force.
+    """
+    from levisim.physics.interactions.central import Casimir, PowerLawPairInteraction
+    from levisim.physics.interactions.optical_binding import OpticalBinding
+    bindings = 0
+    for interaction in interactions:
+        if type(interaction) is OpticalBinding:
+            bindings += 1
+            continue
+        label = getattr(interaction, 'label', type(interaction).__name__)
+        if not isinstance(interaction, PowerLawPairInteraction):
+            return f'no compiled kernel for the {label} interaction'
+        known = Casimir if isinstance(interaction, Casimir) else PowerLawPairInteraction
+        name = replaced(interaction, known, ('forces', 'pair_derivatives', 'check_separation', '_pair_geometry'))
+        if name:
+            return f'{label} overrides {name}'
+    return 'the compiled kernel supports one OpticalBinding' if bindings > 1 else ''
 
 
 @lru_cache(maxsize=1)

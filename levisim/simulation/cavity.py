@@ -64,6 +64,7 @@ import numpy as np
 from scipy.linalg import expm
 
 from levisim.core.logger import logger
+from levisim.core.utils import replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import ms, μs
 from levisim.multiphysics.covariance import stability_tolerance
@@ -750,11 +751,12 @@ class CavitySimulation(StochasticSimulation):
                 # backends were within the run-to-run spread of a shared machine (NumPy 690-750 μs,
                 # numba 256-910 μs per step for one trajectory), so this choice is not benchmark-proven
                 use_numba = False
-            if use_numba and not model.compilable:
+            name = replaced(self, CavitySimulation, ('nonlinear_flow', '_split_step_numpy'))
+            reason = f'{type(self).__name__} overrides {name}' if name else model.not_compilable_reason
+            if use_numba and reason:
                 if self.backend == 'numba':
-                    raise unsupported_backend_error('nonlinear CavitySimulation', model.not_compilable_reason)
-                logger.debug('No compiled kernel for this nonlinear configuration ({}): using NumPy',
-                             model.not_compilable_reason)
+                    raise unsupported_backend_error('nonlinear CavitySimulation', reason)
+                logger.debug('No compiled kernel for this nonlinear configuration ({}): using NumPy', reason)
                 use_numba = False
             if use_numba:
                 from levisim.simulation.backends.numba_nonlinear import split_step_chunk

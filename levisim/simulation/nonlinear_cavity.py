@@ -84,21 +84,17 @@ from scipy.sparse import csr_matrix
 
 from levisim.core.constants import kB, ħ
 from levisim.core.logger import logger
+from levisim.core.utils import replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.physics.coherent_scattering import (
     cavity_mode_polarisability,
     drive_polarisability,
 )
-from levisim.physics.fields.elements import (
-    Feedback,
-    Gravity,
-    HarmonicPotential,
-    PhotonRecoil,
-)
+from levisim.physics.fields.elements import Feedback, HarmonicPotential
 from levisim.physics.interactions.base import attach_interaction_traps
-from levisim.physics.kick import Kick
 from levisim.physics.tweezer import Tweezer
+from levisim.simulation.backends import unsupported_interactions
 
 __all__ = [
     'NONLINEAR_TERMS',
@@ -268,30 +264,32 @@ class NonlinearCavityModel:
                 P[n, a] = zpf
                 P[n, 3 + a] = 1 / (m * Ω * zpf)
 
+            plan = trap._element_plan
+            own_force, gravity = ({id(element) for element in plan[key]} for key in ('own_force', 'gravity'))
             tweezers = [el for el in trap.fields if isinstance(el, Tweezer)]
-            recoils = [el for el in trap.fields if isinstance(el, PhotonRecoil)]
+            recoils = plan['recoils']
             for element in trap.fields:
-                if isinstance(element, (Tweezer, PhotonRecoil, Kick)):
-                    continue
-                if isinstance(element, Gravity):
+                if isinstance(element, Feedback) and self.feedback:
+                    self.Γ[n] += element.damping_rates(trap.bead)
+                if id(element) in gravity:
                     P[n, _GRAV:_GRAV + 3] += element.force(np.zeros(3), 0.0, trap.bead)
-                elif isinstance(element, HarmonicPotential):
+                elif isinstance(element, HarmonicPotential) and not replaced(element, HarmonicPotential, ('force',)):
                     P[n, _HARM_K:_HARM_K + 9] += element.K.ravel()
                     P[n, _HARM_KC:_HARM_KC + 3] += element.K @ element.centre
-                elif isinstance(element, Feedback):
-                    if self.feedback:
-                        self.Γ[n] += element.damping_rates(trap.bead)
-                elif element.simulation_group == 'damping':
-                    continue        # no force: its friction and noise are in the baths (Trap._element_bath)
-                else:
+                elif id(element) in own_force or element.simulation_group == 'field' and not isinstance(element, Tweezer):
                     self.generic_elements[n].append(element)
-            if len(tweezers) == 1:
+                # else a tweezer or its recoil (below), a kick (`kick_impulse`), or a damping without a force: its friction
+                # and noise are in the baths (Trap._element_bath)
+            # one Gaussian beam is in the table, others are evaluated through their `force`
+            gaussian = len(tweezers) == 1 and not replaced(
+                tweezers[0], Tweezer, ('force', 'potential', 'w', 'wx', 'wy', 'wz', 'ellipse', 'E_field_amplitude'))
+            if gaussian:
                 tw = tweezers[0]
                 α_eff = tw.effective_polarisability(trap.bead)
                 P[n, _TW:_TW + 6] = [np.real(α_eff), tw.E0, tw.wx0, tw.wy0, tw.zR, 1.0]
             else:
                 self.generic_elements[n].extend(tweezers)
-            if len(recoils) == 1 and len(tweezers) == 1 and recoils[0].tweezer is tweezers[0]:
+            if len(recoils) == 1 and gaussian and recoils[0].tweezer is tweezers[0]:
                 tw = recoils[0].tweezer
                 P[n, _REC:_REC + 3] = [0.5 * np.imag(tw.effective_polarisability(trap.bead)), tw.k, 1.0]
             else:
@@ -314,12 +312,13 @@ class NonlinearCavityModel:
                 Ed / ħ, 2 * Ed, np.cos(φ), np.sin(φ), α_cav * self.E0**2 / ħ, α_cav * self.E0**2,
                 1 / self.cavity_waist**2 if self.cavity_waist is not None else 0.0,
             ]
-        if self.interactions and not self._compilable_interactions():
+        reason = unsupported_interactions(self.interactions)
+        if reason:
             self.compilable = False
-            self.not_compilable_reason = 'pair interactions outside the compiled set (power laws and one OpticalBinding)'
+            self.not_compilable_reason = reason
         self.parameters = P
         self.zpf = P[:, _ZPF].copy()
-        self.kicks = [kick for trap in self.traps for kick in trap.kicks] if 'elements' in self.terms else []
+        self.kicks = [kick for trap in self.traps for kick in trap._element_plan['kicks']] if 'elements' in self.terms else []
 
     def _setup_linear_part(self):
         """The exactly linear part L0 of the drift: free cavity, p/m and damping"""
@@ -417,19 +416,6 @@ class NonlinearCavityModel:
         from levisim.physics.fields.magnetic import MagneticTrap
         return all(type(element) in (MagneticTrap, UniformElectricField) for element in elements)
 
-    def _compilable_interactions(self):
-        """Whether the numba kernel can evaluate the interactions (power laws and one OpticalBinding)"""
-        from levisim.physics.interactions.central import PowerLawPairInteraction
-        from levisim.physics.interactions.optical_binding import OpticalBinding
-        bindings = 0
-        for interaction in self.interactions:
-            if type(interaction) is OpticalBinding:
-                bindings += 1
-            elif not isinstance(interaction, PowerLawPairInteraction) or (
-                    type(interaction).forces is not PowerLawPairInteraction.forces):
-                return False
-        return bindings <= 1
-
     def compiled_extra_arguments(self):
         """
         The arrays of the generic elements and interactions that the numba kernel reads (built once):
@@ -511,11 +497,13 @@ class NonlinearCavityModel:
             for p, elements in enumerate(self.generic_elements):
                 for element in elements:
                     use_secular = secular and getattr(element, 'is_time_dependent', False)
+                    if secular and element.simulation_group == 'kick':
+                        continue        # a pulse of a user's own has no part in the equilibrium
                     for k in range(K):
                         if use_secular:
                             force[k, p] += element.secular_force(r[k, p], self.particles[p])
                         else:
-                            force[k, p] += element.force(r[k, p], t, self.particles[p])
+                            force[k, p] += self.traps[p].element_force(element, *r[k, p], t)
 
         if 'coherent_scattering' in terms or 'cavity' in terms:
             s, c, kk, Φ, wx0, wy0, zR = (P[:, _CS + i] for i in range(7))

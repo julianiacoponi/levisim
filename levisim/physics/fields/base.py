@@ -34,6 +34,8 @@ __all__ = [
 # fixes the floating-point order of the sum, which is what keeps seeded traces bit-identical to the
 # single-tweezer code that preceded the force elements:
 #   dp/dt = (Σ 'field' forces) - Γ·p + 'kick' force [x, y], then += 'recoil' [z], then += 'gravity'
+# levisim's own elements of the last four groups have special paths (a kick's impulse, the scattering force of the
+# trap's tweezer, a constant weight); the `force` of any other element of these groups is added at the end
 SIMULATION_GROUPS = ('field', 'damping', 'kick', 'recoil', 'gravity')
 
 
@@ -63,8 +65,11 @@ class ForceElement(StateVersioned):
       `Trap`'s optical-only quantities (U_depth, α_eff, z_eq, ...) use its first optical element and
       raise a ValueError if it has none; its recoil heating is that of all its optical elements.
     - is_conservative [False]: True if `force` = -∇`potential`
-    - simulation_group ['field']: the slot in which `FreeSpaceSimulation` adds the force, one of
-      'field', 'damping', 'kick', 'recoil', 'gravity' (see SIMULATION_GROUPS)
+    - simulation_group ['field']: what kind of force the element is, one of 'field', 'damping', 'kick',
+      'recoil', 'gravity' (see SIMULATION_GROUPS). The simulations add the `force` of every element,
+      evaluated a few times per step, so a pulse has to be several steps long (a `Kick` need not).
+      Measured frequencies (`Trap.override_Ω_dict`) replace the forces of the 'field' elements only, and
+      `Trap.static_force` leaves out those of the 'kick' elements
     - is_time_dependent [False]: True if `force` depends explicitly on t beyond switching on and off
       (a `PaulTrap`); `Trap.static_force` then uses the time-averaged `static_force`
     - noise_in_simulation [False]: True if `FreeSpaceSimulation` adds the element's `noise` as extra

@@ -46,14 +46,15 @@ import numpy as np
 from levisim.core.constants import kB, ε0, π
 from levisim.core.logger import logger
 from levisim.core.units import μs
+from levisim.core.utils import replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
-from levisim.physics.fields.elements import Feedback, PhotonRecoil
+from levisim.physics.fields.elements import Feedback
 from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
-from levisim.physics.kick import Kick
 from levisim.physics.particle import quaternion_to_rotation_matrix
 from levisim.physics.rotation import finite_size_torque, rotation_vector_between, second_moment_tensor
-from levisim.physics.trap import Trap
+from levisim.physics.trap import Trap, _has_own_force
 from levisim.physics.tweezer import Tweezer
+from levisim.simulation.backends import replaced_in_the_loop
 from levisim.simulation.base import StochasticSimulation
 from levisim.simulation.time_step import (
     ENERGY_LIMIT,
@@ -143,8 +144,8 @@ class RigidBodySimulation(StochasticSimulation):
             (`Tweezer.recoil_torque_noise`) of the tweezer light, both evaluated at the initial
             orientation; the force noise then stays fixed in the lab frame and the torque noise in the
             body frame (right for small librations about that orientation)
-        power_modulation [None]: callable (t, X) -> η; the tweezer intensity is multiplied by 1 + η
-            (parametric feedback, or a modulated laser)
+        power_modulation [None]: callable (t, X) -> η; the intensity of the tweezers (and of a
+            `DarkFocusTweezer`) is multiplied by 1 + η (parametric feedback, or a modulated laser)
         external_torque [None]: callable (t, X) -> lab-frame torque [N·m] added to the elements'
             (a modulated drive, or a feedback torque from a measured angle)
         external_force [None]: callable (t, X) -> lab-frame force [N]
@@ -235,13 +236,18 @@ class RigidBodySimulation(StochasticSimulation):
         self.angular_damping = None if angular_damping is None else np.asarray(angular_damping, dtype=float).reshape(3)
         self.finite_size_torque = bool(kwargs.get('finite_size_torque', getattr(self.trap, 'finite_size_torque', False)))
 
-        # the elements by role
+        # the elements by role; a Feedback of a subclass with its own force acts as one of the others too
+        from levisim.physics.dark_focus import DarkFocusTweezer
+        plan = self.trap._element_plan
+        own_force = {id(element) for element in plan['own_force']}
         self.tweezers = [element for element in self.trap.fields if isinstance(element, Tweezer)]
         self.feedbacks = [element for element in self.trap.fields if isinstance(element, Feedback)]
         self.other_elements = [
-            element for element in self.trap.fields
-            if not isinstance(element, (Tweezer, Feedback))
+            element for element in self.trap.fields if not isinstance(element, Tweezer)
+            and (not isinstance(element, Feedback) or id(element) in own_force)
         ]
+        self._kicks = {id(kick) for kick in plan['kicks']}      # (step_impulse gives their momentum)
+        self._dark_foci = {id(element) for element in self.other_elements if isinstance(element, DarkFocusTweezer)}
         self.Γ_feedback = np.zeros(3)
         for element in self.feedbacks:
             self.Γ_feedback = self.Γ_feedback + np.asarray(element.damping_rates(particle), dtype=float)
@@ -253,7 +259,7 @@ class RigidBodySimulation(StochasticSimulation):
             self._eddy_field_change = self._eddy_currents.field_change_matrix()
         self.Γ_field = np.zeros((3, 3))                          # damping by the other elements
         for element in self.other_elements:
-            if element is self._eddy_currents:
+            if element is self._eddy_currents or element in self.feedbacks:
                 continue
             if hasattr(element, 'damping_tensor'):
                 self.Γ_field = self.Γ_field + np.asarray(element.damping_tensor(particle), dtype=float)
@@ -263,9 +269,15 @@ class RigidBodySimulation(StochasticSimulation):
                     self.Γ_field = self.Γ_field + np.diag(rates)
         self._has_field_damping = bool(np.any(self.Γ_field))
 
-        # per tweezer: (tweezer, body-frame α_eff, Jones vector)
+        # per tweezer: (tweezer, body-frame α_eff, Jones vector), and whether a subclass (of Trap or Tweezer) has its own force
+        # and its own torque
         self._optics = [
             (tweezer, particle.body_effective_polarisability_tensor(tweezer.k), np.asarray(tweezer.polarisation, dtype=complex))
+            for tweezer in self.tweezers
+        ]
+        trap_force = bool(replaced(self.trap, Trap, ('Ftw', 'Utw', 'element_force')))
+        self._own_optics = [
+            (_has_own_force(tweezer) or trap_force and tweezer is self.trap.tweezer, bool(replaced(tweezer, Tweezer, ('torque',))))
             for tweezer in self.tweezers
         ]
         # finite-size torque: the stiffness of each tweezer per polarisability along its light, which turns with
@@ -288,8 +300,7 @@ class RigidBodySimulation(StochasticSimulation):
                 particle.body_effective_polarisability_tensor(element.tweezer.k),
                 np.asarray(element.tweezer.polarisation, dtype=complex),
             )
-            for element in self.other_elements
-            if type(element) is PhotonRecoil
+            for element in plan['recoils']
         }
 
         # gas friction (body frame) and its noise; for a sphere the translational rate is the
@@ -346,7 +357,7 @@ class RigidBodySimulation(StochasticSimulation):
         if self.X0.shape != (13,):
             raise ValueError(f'X0 must have 13 entries (r, p, q, L_body), not shape {self.X0.shape}')
         self._check_time_step()
-        self._check_measured_frequencies()
+        self._check_forces_of_the_trap()
         logger.debug(
             'RigidBodySimulation of {} with {} tweezer(s), {} feedback, other elements {}',
             type(particle).__name__, len(self.tweezers), len(self.feedbacks), self.other_elements,
@@ -468,8 +479,18 @@ class RigidBodySimulation(StochasticSimulation):
             check_time_step(type(self).__name__, getattr(self.RK_method, 'name', self.RK_method), self.Δt, self.time_length,
                             motions, instead='')
 
-    def _check_measured_frequencies(self):
-        """Warns that measured frequencies of the trap (override_Ω_dict) do not replace the forces of its elements"""
+    def _check_forces_of_the_trap(self):
+        """
+        Warns that neither the measured frequencies of the trap (override_Ω_dict) nor the summed forces of a subclass of
+        `Trap` replace the forces of its elements
+        """
+        name = replaced(self.trap, Trap, ('field_force', 'F_scattering', 'F_photon_recoil'))
+        if name:
+            warnings.warn(
+                f"RigidBodySimulation sums the forces of the trap's elements and leaves out {type(self.trap).__name__}.{name}:"
+                ' put this force in a ForceElement, which every simulation adds',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
         measured = self.trap.override_Ω_dict
         if not measured:
             return
@@ -521,25 +542,31 @@ class RigidBodySimulation(StochasticSimulation):
             factor = factor + float(self.power_modulation(t, X))
         if self.finite_size_torque:
             k_fs, S_fs = self._fs_k, R @ self._fs_S_body @ R.T
-        for (tweezer, α_body, e), k_per_α in zip(self._optics, self._fs_k_per_α):
+        for (tweezer, α_body, e), (own_force, own_torque), k_per_α in zip(self._optics, self._own_optics, self._fs_k_per_α):
             x, y, z = r
             amplitude2 = factor * tweezer.E_field_amplitude(x, y, z)**2
             u = R.T @ e  # the polarisation in the body frame
             v = α_body @ u
             # ê*·α_lab·ê = u*·α_body·u; the gradient force of levisim's Tweezer.force
             a = float(np.real(np.conj(u) @ v))
-            U = -(a / 2) * amplitude2
-            wx, wy, wz = tweezer.wx(z), tweezer.wy(z), tweezer.wz(z)
-            ellipse = tweezer.ellipse(x, y, z)
-            F = F + np.array([
-                0.5 * (4 * x / wx**2) * U,
-                0.5 * (4 * y / wy**2) * U,
-                0.5 * (4 * z / wz**2) * U * (1 - 2 * ellipse),
-            ])
-            # τ_b = Rᵀ·[½Re(p* × E) - c Im(p* × p)] = ‖E‖²·[½Re(v* × u) - c Im(v* × v)], v = α_body u
-            τ_b = τ_b + amplitude2 * (
-                0.5 * np.real(_cross(np.conj(v), u)) - tweezer.k**3 / (12 * π * ε0) * np.imag(_cross(np.conj(v), v))
-            )
+            if own_force:
+                F = F + factor * self.trap.element_force(tweezer, x, y, z, t)
+            else:
+                U = -(a / 2) * amplitude2
+                wx, wy, wz = tweezer.wx(z), tweezer.wy(z), tweezer.wz(z)
+                ellipse = tweezer.ellipse(x, y, z)
+                F = F + np.array([
+                    0.5 * (4 * x / wx**2) * U,
+                    0.5 * (4 * y / wy**2) * U,
+                    0.5 * (4 * z / wz**2) * U * (1 - 2 * ellipse),
+                ])
+            if own_torque:
+                τ_b = τ_b + factor * (R.T @ np.asarray(tweezer.torque(r, t, self.particle, orientation=q), dtype=float))
+            else:
+                # τ_b = Rᵀ·[½Re(p* × E) - c Im(p* × p)] = ‖E‖²·[½Re(v* × u) - c Im(v* × v)], v = α_body u
+                τ_b = τ_b + amplitude2 * (
+                    0.5 * np.real(_cross(np.conj(v), u)) - tweezer.k**3 / (12 * π * ε0) * np.imag(_cross(np.conj(v), v))
+                )
             if self.finite_size_torque:
                 k_fs = k_fs + a * k_per_α
                 # change of a = u*·α_body·u with a rotation about each body axis, from the Hermitian part of α_body
@@ -548,12 +575,11 @@ class RigidBodySimulation(StochasticSimulation):
         if self.other_elements:
             orientation = q / np.sqrt(q @ q)
             for element in self.other_elements:
+                if id(element) in self._kicks:
+                    continue
                 if getattr(element, 'orientation_dependent_force', False):
                     F = F + np.asarray(element.force(r, t, self.particle, orientation=orientation), dtype=float)
-                elif isinstance(element, Kick):
-                    if not self._without_kicks:
-                        F = F + np.asarray(element.force(r, t, self.particle, gas=self.trap.gas), dtype=float)
-                elif type(element) is PhotonRecoil:
+                elif id(element) in self._recoil_optics:
                     tw = element.tweezer
                     α_body, e = self._recoil_optics[id(element)]
                     u = R.T @ e
@@ -564,7 +590,7 @@ class RigidBodySimulation(StochasticSimulation):
                     Fz = 0.5 * im_α * scale * tw.E_field_amplitude(x, y, z)**2 * phase_gradient
                     F = F + np.array([0.0, 0.0, Fz])
                 else:
-                    F = F + np.asarray(element.force(r, t, self.particle), dtype=float)
+                    F = F + (factor if id(element) in self._dark_foci else 1.0) * self.trap.element_force(element, *r, t)
                 τ = np.asarray(element.torque(r, t, self.particle, orientation=orientation), dtype=float)
                 if np.any(τ):
                     τ_b = τ_b + R.T @ τ
@@ -584,6 +610,8 @@ class RigidBodySimulation(StochasticSimulation):
             F = F + np.asarray(self.external_force(t, X), dtype=float)
         if self.external_torque is not None:
             τ_b = τ_b + R.T @ np.asarray(self.external_torque(t, X), dtype=float)
+        if not self._without_kicks and self.trap._kicked:
+            F = F + np.array([*self.trap.kick_force(t), 0.0])
         return F, τ_b, R
 
     @property
@@ -593,7 +621,7 @@ class RigidBodySimulation(StochasticSimulation):
         state vector with the momentum of Trap.kick_impulse; None for a trap without kicks
         """
         trap = self.trap
-        if not trap.kicks:
+        if not trap._kicked:
             return None
 
         def impulse(t0, t1):
@@ -650,17 +678,17 @@ class RigidBodySimulation(StochasticSimulation):
             return f'no kernel for the integrator {integrator!r}'
         if self.power_modulation is not None or self.external_torque is not None or self.external_force is not None:
             return 'callables (power_modulation, external_torque, external_force)'
-        if self.other_elements:
+        if self.other_elements or self.trap._kicked:
             return f'force elements {self.other_elements}'
         if self._has_field_damping or np.any(self.field_momentum_noise_psd):
             return 'field element damping or noise'
         if len(self.tweezers) > 1:
             return 'more than one tweezer'
-        for name in ('drift', 'forces_and_torques', 'step_impulse'):
-            if getattr(type(self), name) is not getattr(RigidBodySimulation, name):
-                return 'a subclass overrides the physics'
-        if any(type(tweezer) is not Tweezer for tweezer in self.tweezers):
-            return 'a Tweezer subclass'
+        name = replaced_in_the_loop(self, RigidBodySimulation)
+        if name:
+            return f'{type(self).__name__} overrides {name}'
+        if any(type(tweezer) is not Tweezer for tweezer in self.tweezers) or any(map(any, self._own_optics)):
+            return 'a Tweezer or Trap subclass with its own optical force'
         if self.rk_loop_debug:
             return 'rk_loop_debug'
         return None

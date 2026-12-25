@@ -19,11 +19,12 @@ from scipy.optimize import brentq
 from scipy.signal import welch
 
 from levisim.core.constants import g, kB, ħ
-from levisim.core.units import Hz, degrees, kHz, mbar, ms, mW, nm, μm
+from levisim.core.units import Hz, degrees, kHz, mbar, mm, ms, mW, nm, μm, μs
 from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
 from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields import (
+    SIMULATION_GROUPS,
     EddyCurrentDamping,
     Feedback,
     ForceElement,
@@ -572,6 +573,83 @@ def test_numba_falls_back_to_numpy_for_other_elements():
         runs[backend] = sim
     assert runs['numba'].backend_used == 'numba'
     assert np.allclose(runs['numba'].x.values, runs['numpy'].x.values, rtol=1e-9, atol=1e-18)
+
+
+class Push(ForceElement):
+    """The force F - K·r, in any simulation_group"""
+
+    def __init__(self, F, K=0.0, group='field'):
+        self.F, self.K, self.simulation_group = np.asarray(F, dtype=float), K, group
+
+    def force(self, r, t, particle):
+        return self.F - self.K * np.asarray(r)
+
+
+class WithAPush:
+    """Mixed into an element, adds a constant force to its `force`"""
+
+    def force(self, r, t, particle, **kwargs):
+        return np.asarray(super().force(r, t, particle, **kwargs)) + [2e-14, -1e-14, 3e-14]
+
+
+def pushing(cls, *args, **kwargs):
+    return type(f'Pushing{cls.__name__}', (WithAPush, cls), {})(*args, **kwargs)
+
+
+OWN_FORCES = {
+    **{f'group {group!r}': lambda tweezer, group=group: Push((2e-14, -1e-14, 3e-14), 1e-7, group) for group in SIMULATION_GROUPS},
+    'Tweezer': lambda tweezer: pushing(Tweezer, θ=30*degrees),
+    'HarmonicPotential': lambda tweezer: pushing(HarmonicPotential, 1e-7),
+    'PaulTrap': lambda tweezer: pushing(PaulTrap, V_rf=100.0, Ω_rf=20*kHz),
+    'Feedback': lambda tweezer: pushing(Feedback, 1*kHz, 2*kHz, 3*kHz),
+    'PhotonRecoil': lambda tweezer: pushing(PhotonRecoil, tweezer),
+    'Gravity': lambda tweezer: pushing(Gravity, direction=(1, 2, 3)),
+    'Kick': lambda tweezer: pushing(Kick, start=0.0, duration=1*μs, K=5),
+}
+
+
+@pytest.mark.parametrize('name', list(OWN_FORCES))
+def test_every_simulation_adds_the_force_of_every_element(name):
+    """
+    A particle at rest gets the momentum F·Δt of the plain sum of its elements' forces, in every simulation. Those of a
+    user's element outside the 'field' group were left out in silence, by some simulations or by all of them
+    """
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.simulation import MultiParticleFreeSpaceSimulation, RigidBodySimulation
+    from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
+    bead, gas, r = Sphere(r=60*nm, charge=50), Gas(P=0.0), np.array([30*nm, -20*nm, 50*nm])
+    tweezer = OWN_FORCES[name](None) if name == 'Tweezer' else Tweezer(θ=30*degrees)
+    elements = [tweezer, HarmonicPotential(2e-7)] + ([] if name == 'Tweezer' else [OWN_FORCES[name](tweezer)])
+    trap = Trap(fields=elements, particle=bead, gas=gas)
+    expected = sum(np.asarray(e.force(tuple(r), 0.0, bead, **({'gas': gas} if isinstance(e, Kick) else {}))) for e in elements)
+
+    step = dict(num_samples=1, Δt=1e-10, seed=1, backend='numpy')
+    at_rest = np.zeros(6)
+    momenta = {
+        'free space': FreeSpaceSimulation(trap=trap, X0=[*r, 0, 0, 0], **step).X[-1, 3:6],
+        'many particles': MultiParticleFreeSpaceSimulation(
+            traps=[Trap(position=(0, 1*mm, 0)), trap], X0=[at_rest, [*r, 0, 0, 0]], **step).X[-1, 9:12],
+        'rigid body': RigidBodySimulation(trap=trap, X0=[*r, 0, 0, 0, *bead.orientation, 0, 0, 0], **step).X[-1, 3:6],
+    }
+    for simulation, p in momenta.items():
+        np.testing.assert_allclose(p / step['Δt'], expected, rtol=1e-3, err_msg=simulation)
+
+    model = NonlinearCavityModel(MultiTrap(
+        beads=[bead], trap_kwargs=[{'fields': elements}], gas_kwargs={'P': 0.0}, cavity_kwargs={'Δ': -300*kHz, 'κ': 400*kHz}))
+    u = np.zeros((1, model.n))
+    u[0, 2::2] = r / model.zpf.ravel()
+    dp = model.term_drift(u, ('elements',), 0.0)[0, 3::2] * ħ / (2 * model.zpf.ravel())
+    np.testing.assert_allclose(dp, expected, rtol=1e-12)
+
+    if name not in ("group 'kick'", 'Kick', 'PaulTrap'):    # a kick and the rf force have no part in the equilibrium
+        r_eq = trap.find_equilibrium()
+        assert np.max(np.abs(sum(np.asarray(e.force(r_eq, 0.0, bead)) for e in elements))) < 1e-6 * np.max(np.abs(expected))
+
+
+def test_an_unknown_simulation_group_raises():
+    """The force of an element with a misspelt group acted nowhere"""
+    with pytest.raises(ValueError, match="Push has the simulation_group 'fields'; it must be one of"):
+        Trap(fields=[Tweezer(), Push((0, 0, 3e-14), group='fields')])
 
 
 def test_force_element_defaults():

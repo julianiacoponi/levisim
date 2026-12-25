@@ -343,6 +343,10 @@ class BAOAB(Integrator):
       an O(Δt²) error, ⟨p²⟩ = m k_B T [1 - (ΩΔt)²/4].
     - Requires canonical (q, p) state vectors of length 6N (3D particles) or 2 (1D oscillator), with
       noise acting only on momenta.
+    - The momenta may enter the drift only as above: a velocity p/m and a friction -Γj·pj with a
+      constant rate per coordinate. Any other force that depends on p (the magnetic force on a
+      charge, a friction that depends on the position) raises a ValueError, since the splitting
+      would leave it out.
     """
     name = 'baoab'
     num_stages = 1
@@ -383,12 +387,20 @@ class BAOAB(Integrator):
         if np.any(G[q_idx]):
             raise ValueError('BAOAB requires noise to act only on momenta (G[q_idx] must be zero)')
 
+        def refuse(t):
+            raise ValueError(
+                "RK_method='baoab' integrates dq = p/m dt, dp = F(t, q) dt - Γ p dt + noise with a constant friction rate Γ for"
+                f' each coordinate, but this drift depends on the momenta in another way (seen at t = {t:.4g} s), which would be'
+                " left out: use RK_method='vector_4'"
+            )
+
         # Infer inverse masses M⁻¹ and diagonal damping Γ from the linear p-dependence of drift
         t0 = float(time_array[0])
         X_base = np.asarray(X0, dtype=float).copy()
         X_base[p_idx] = 0.0
         inv_m = np.empty(d_p, dtype=float)
         gamma = np.empty(d_p, dtype=float)
+        others = np.zeros(dim)      # the largest effect of a momentum on the other coordinates
         for i in range(d_p):
             X_plus = X_base.copy()
             X_minus = X_base.copy()
@@ -397,9 +409,33 @@ class BAOAB(Integrator):
             diff = 0.5 * (drift(t0, X_plus) - drift(t0, X_minus))
             inv_m[i] = diff[q_idx[i]]
             gamma[i] = -diff[p_idx[i]]
+            diff[[q_idx[i], p_idx[i]]] = 0.0
+            others = np.maximum(others, np.abs(diff))
+        # a rate that changes a momentum by less than 0.1 % in the whole run does not matter
+        slow = 1e-3 / (num_steps * Δt)
+        if (np.any(others[q_idx] > 1e-9 * np.max(np.abs(inv_m)))
+                or np.any(others[p_idx] > 1e-9 * np.max(np.abs(gamma)) + slow)):
+            refuse(t0)
 
         c_ou, L_ou = _ou_coefficients(gamma, G[p_idx], S, Δt)
         half_dt = 0.5 * Δt
+        axes = 3 if dim % 6 == 0 else 1     # per particle
+
+        def largest(values):
+            """The largest magnitude among the axes of each particle, for each of them"""
+            return np.repeat(np.max(np.abs(values).reshape(-1, axes), axis=1), axes)
+
+        def check_momenta(t, Xn, F):
+            """Refuses a drift that in the state Xn, with the force F at its positions, is not (M⁻¹p, F - Γp)"""
+            if not np.all(np.isfinite(Xn)):
+                return
+            p = Xn[p_idx]
+            dX = np.asarray(drift(t, Xn), dtype=float)
+            v, friction = inv_m * p, gamma * p
+            negligible = 1e-9 * (largest(F) + largest(friction)) + slow * largest(p)
+            if (np.any(np.abs(dX[q_idx] - v) > 1e-9 * largest(v))
+                    or np.any(np.abs(dX[p_idx] - (F - friction)) > negligible)):
+                refuse(t)
 
         # Initial conservative force F(t_0, q_0) (FSAL: reused at the start of each subsequent step)
         X_zero_p = X_base.copy()
@@ -436,8 +472,12 @@ class BAOAB(Integrator):
                 X[n + 1, p_idx] = p_next
                 if project is not None:
                     X[n + 1] = project(X[n + 1])
+                    X_zero_p[q_idx] = X[n + 1, q_idx]
+                    F = np.asarray(drift(float(t_next), X_zero_p), dtype=float)[p_idx]
                 if trace_steps:
                     logger.trace('BAOAB loop #{}: dP={}, X={}', n + 1, dP[k], X[n + 1])
+            if len(normals):
+                check_momenta(float(t_next), X[n + 1], F)
         return X
 
 

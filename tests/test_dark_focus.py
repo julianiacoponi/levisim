@@ -436,6 +436,18 @@ def test_gold_is_pulled_out_of_the_dark_core(λ, n_medium, expected):
     assert dft.analyze(gold)['trapped'] is False
 
 
+def test_power_modulation_acts_on_the_dark_focus():
+    """The rigid-body simulation multiplied the force of other tweezers with it and left that of a dark focus as it was"""
+    from levisim.simulation import RigidBodySimulation
+    dft, bead = DarkFocusTweezer.almeida2023_preset()
+    trap = Trap(fields=[dft], particle=bead)
+    X = np.array([100*nm, 50*nm, 200*nm, 0, 0, 0, *bead.orientation, 0, 0, 0])
+    steady, brighter = (RigidBodySimulation(trap=trap, num_samples=1, seed=1, backend='numpy', **options).drift(0.0, X)[3:6]
+                        for options in ({}, {'power_modulation': lambda t, X: 0.3}))
+    assert np.all(steady != 0)
+    assert_allclose(brighter, 1.3 * steady, rtol=1e-14)
+
+
 def test_only_spheres_are_accepted():
     dft, bead = DarkFocusTweezer(), Sphere(r=100 * nm)
     r = [1e-7, 0.0, 2e-7]

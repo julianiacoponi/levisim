@@ -9,6 +9,7 @@ from levisim.core.units import nm
 from levisim.physics.interactions.base import as_positions
 from levisim.physics.interactions.base import attach_interaction_traps as _attach_traps
 from levisim.physics.trap import Trap
+from levisim.simulation.backends import replaced_in_the_loop, unsupported_interactions
 from levisim.simulation.base import StochasticSimulation
 from levisim.simulation.free_space import FreeSpaceSimulation
 from levisim.simulation.time_step import (
@@ -215,31 +216,16 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
 
     def _compiled_kernel_unsupported_reason(self, integrator):
         """Why the compiled kernel cannot reproduce this configuration ('' if it can)"""
-        from levisim.physics.interactions.central import PowerLawPairInteraction
-        from levisim.physics.interactions.optical_binding import OpticalBinding
-        cls = type(self)
-        for name in ('drift', 'step_impulse', 'noise_matrix', 'noise_spectral_densities', 'initial_state',
-                     'interaction_forces', 'positions'):
-            if getattr(cls, name) is not getattr(MultiParticleFreeSpaceSimulation, name):
-                return f'{cls.__name__} overrides {name}'
+        name = replaced_in_the_loop(self, MultiParticleFreeSpaceSimulation)
+        if name:
+            return f'{type(self).__name__} overrides {name}'
         for n, single in enumerate(self.single_particle_systems):
-            if single.trap.kicks:
+            if single.trap._kicked:
                 return f'trap {n + 1} has kicks'
             reason = single._compiled_kernel_unsupported_reason(integrator, single.noise_matrix(), single.X0)
             if reason:
                 return f'trap {n + 1}: {reason}'
-        bindings = 0
-        for interaction in self.interactions:
-            if type(interaction) is OpticalBinding:
-                bindings += 1
-                continue
-            if not isinstance(interaction, PowerLawPairInteraction):
-                return f'no compiled kernel for the {interaction.label} interaction'
-            if type(interaction).forces is not PowerLawPairInteraction.forces:
-                return f'{interaction.label} overrides forces'
-        if bindings > 1:
-            return 'the compiled kernel supports one OpticalBinding'
-        return ''
+        return unsupported_interactions(self.interactions)
 
     # ------------------------------------------------------------------------------------------
     # summary

@@ -47,6 +47,8 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | `noise(particle)` | Two-sided force PSD matrix added by the element | N²/Hz |
 | `damping_rates(particle)` | Linear damping rates $(\Gamma_x, \Gamma_y, \Gamma_z)$ giving $-\Gamma_j p_j$ | 2π·Hz |
 | `is_optical`, `is_time_dependent` | Flags for optical-field lookup and secular averaging | bool |
+| `simulation_group` | Kind of force: `'field'` (default), `'damping'`, `'kick'`, `'recoil'` or `'gravity'` ([below](#optical-only-quantities-and-time-domain-dispatch)) | str |
+| `noise_in_simulation` | Whether the simulations in free space add `noise`: yes for a `PaulTrap` and an `EddyCurrentDamping`, no for light, whose recoil is left out | bool |
 
 ### Built-in force elements
 
@@ -145,10 +147,18 @@ $$
 + F_j^\text{kick} \;\big[+ F_z^\text{recoil}\big] \;\big[+ F_j^\text{gravity}\big].
 $$
 
+The `force` of an element that you write yourself, or of a subclass of a built-in element, acts in every
+simulation, whichever `simulation_group` it has (`'field'` by default; another name raises a
+`ValueError`). The group matters for two things: measured frequencies (`override_Ω_dict`) replace the
+`'field'` forces only, and the equilibrium leaves out the `'kick'` ones. Such a force is evaluated a few times
+per time step, so a pulse of your own must last several steps; the built-in `Kick` gives its whole momentum
+also when it is shorter than one. The `damping_rates` of an element damp the momenta in the same way.
+
 The compiled Numba kernel (`levisim.simulation.backends.numba_elements`) accelerates `Tweezer`,
 `PaulTrap`, `MagneticTrap` (analytic sources), `HarmonicPotential`, `UniformElectricField`,
 `Feedback`, `EddyCurrentDamping`, `Kick`, `PhotonRecoil`, and `Gravity`. Elements without a compiled
-kernel (e.g. `DarkFocusTweezer`, `MeissnerImagePlane`, `CallableField`, or custom subclasses)
-automatically fall back to the NumPy loop under `backend='auto'` (see
+kernel (e.g. `DarkFocusTweezer`, `MeissnerImagePlane`, `CallableField`, or custom subclasses), and
+simulations, traps, tweezers and interactions of a subclass that replaces a force or another part of the time
+loop, automatically fall back to the NumPy loop under `backend='auto'` (see
 [Performance and Fortran](../guide/performance_and_fortran.md)). Element dispatch is frozen at the
 start of a run, so do not mutate `trap.fields` mid-integration.

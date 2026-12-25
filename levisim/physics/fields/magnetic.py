@@ -463,13 +463,6 @@ class EddyCurrentDamping(ForceElement):
 ####################################################################################################
 # The report of a Trap holding a MagneticTrap
 # --------------------------------------------------------------------------------------------------
-_STATIC_GROUPS = ('field', 'recoil', 'gravity')
-
-
-def _static_elements(trap):
-    return [element for element in trap.fields if element.simulation_group in _STATIC_GROUPS]
-
-
 def _total_stiffness(trap, r):
     """The stiffness tensor -∂F/∂r of the trap's `static_force` at r [N/m]"""
     return trap._static_stiffness(r)
@@ -569,7 +562,7 @@ def static_energy(trap, points):
     points = np.atleast_2d(points)
     particle = trap.bead
     U = np.zeros(len(points))
-    for element in _static_elements(trap):
+    for element in trap._static_elements:
         if isinstance(element, MagneticTrap):
             scale, χ = element._response(particle)
             B = np.asarray(element.source.B(points), dtype=float).reshape(len(points), 3)
