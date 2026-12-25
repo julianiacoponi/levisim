@@ -16,7 +16,7 @@ from levisim.core.units import (
     mbar,
     nm,
 )
-from levisim.core.utils import replaced
+from levisim.core.utils import independent_noises, replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Gravity
 from levisim.physics.fields.magnetic import EddyCurrentDamping
@@ -194,7 +194,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         """
         Constant noise matrix G, see noise_matrix_RK4 [·]; with elements whose noise enters the
         simulation (noise_in_simulation, e.g. a PaulTrap's electrode noise) one more column per
-        principal axis of their summed force noise (see field_noise_modes)
+        axis of their summed force noise (see field_noise_modes)
         """
         G = self.noise_matrix_RK4(0, self.X0)
         modes = self.field_noise_modes()
@@ -222,9 +222,9 @@ class FreeSpaceSimulation(StochasticSimulation):
     def field_noise_modes(self):
         """
         The force noise of the elements with noise_in_simulation (a PaulTrap's electrode noise), as
-        independent white noises: (spectral densities λ_k [N²/Hz], unit directions as the columns of a
-        3×K array) from the eigen-decomposition of the summed two-sided 3×3 matrix; None if there is
-        none, which leaves G and S (and so the random-number stream) exactly as without such elements
+        independent white noises: (spectral densities [N²/Hz], directions as the columns of a 3×K
+        array), see `independent_noises`, of the summed two-sided 3×3 matrix; None if there is none,
+        which leaves G and S (and so the random-number stream) exactly as without such elements
         """
         elements = [element for element in self.trap.fields if element.noise_in_simulation]
         if not elements:
@@ -232,9 +232,9 @@ class FreeSpaceSimulation(StochasticSimulation):
         S = sum(np.asarray(element.noise(self.trap.bead), dtype=float) for element in elements)
         if not np.any(S):
             return None
-        λ, U = np.linalg.eigh(0.5 * (S + S.T))
-        keep = λ > 1e-12 * np.max(np.abs(λ))
-        return λ[keep], U[:, keep]
+        densities, directions = independent_noises(S)
+        keep = densities > 1e-12 * np.max(densities)
+        return densities[keep], directions[:, keep]
 
     def detection_floor_labels(self):
         return 'x', 'y', 'z'

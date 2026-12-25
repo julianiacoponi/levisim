@@ -175,7 +175,7 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
     def noise_matrix(self):
         """
         Block-diagonal noise matrix, one FreeSpaceSimulation block per particle: 6 × 4, plus one column
-        per principal axis of an element's simulated noise (e.g. a PaulTrap's electrode noise) [·]
+        per axis of an element's simulated noise (e.g. a PaulTrap's electrode noise) [·]
         """
         blocks = [single.noise_matrix() for single in self.single_particle_systems]
         G = np.zeros((6 * self.num_particles, sum(block.shape[1] for block in blocks)))

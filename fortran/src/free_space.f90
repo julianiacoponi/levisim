@@ -332,6 +332,8 @@ contains
 
     !> Exact Ornstein-Uhlenbeck step coefficients (c_ou, L_ou) for
     !>   dp = -diag(gamma) * p dt + G_p dW,  Var(dW_k) = S_k dt
+    !> L_ou is the symmetric root of the covariance of one step, which unlike V*sqrt(w) does not depend on the signs that
+    !> LAPACK gives the eigenvectors V.
     !> Matches `levisim.simulation.integrators._ou_coefficients`.
     !> `info` is 0, or the INFO of LAPACK DSYEVD if it cannot diagonalise the noise covariance.
     subroutine compute_ou_coefficients(gamma, num_noises, G_p, S, dt, c_ou, L_ou, info)
@@ -346,7 +348,7 @@ contains
         integer, intent(out)  :: info
 
         integer, parameter :: lwork = 64, liwork = 32
-        real(dp) :: D(3, 3), sigma_ou(3, 3), eigvecs(3, 3), eigvals(3), work(lwork)
+        real(dp) :: D(3, 3), sigma_ou(3, 3), eigvecs(3, 3), eigvals(3), scaled(3, 3), work(lwork)
         integer  :: iwork(liwork)
         real(dp) :: gsum, x, phi_val, max_diag, off_diag
         integer  :: i, j, k
@@ -403,8 +405,9 @@ contains
         call dsyevd('V', 'L', 3, eigvecs, 3, eigvals, work, lwork, iwork, liwork, info)
         if (info /= 0) return
         do j = 1, 3
-            L_ou(:, j) = eigvecs(:, j) * sqrt(max(0.0_dp, eigvals(j)))
+            scaled(:, j) = eigvecs(:, j) * sqrt(max(0.0_dp, eigvals(j)))
         end do
+        L_ou = matmul(scaled, transpose(eigvecs))
     end subroutine compute_ou_coefficients
 
     !> Symplectic BAOAB Langevin splitting integrator (Leimkuhler & Matthews 2013)

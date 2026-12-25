@@ -15,7 +15,7 @@ import pytest
 import levisim
 from levisim.core.constants import π
 from levisim.core.units import kHz, nm
-from levisim.core.utils import load_variable_from_pickle
+from levisim.core.utils import independent_noises, load_variable_from_pickle
 from levisim.data.simulation import Simulation
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils import shelf
@@ -279,6 +279,63 @@ def test_a_detection_floor_for_an_unknown_trace_raises(host, known, unknown):
 def test_a_detection_floor_without_a_position_record_raises():
     with pytest.raises(ValueError, match='detection_floor'):
         cavity_simulation(num_samples=2, detection=[Homodyne()], detection_floor=1e-20)
+
+
+class NoisyElectrodes(HarmonicPotential):
+    """A harmonic trap whose electrodes add a force noise in a tilted direction"""
+    noise_in_simulation = True
+
+    def noise(self, particle):
+        n = np.array([1.0, 2.0, -0.5])
+        return 1e-41 * (np.outer(n, n) + np.diag([0.5, 0.0, 0.2]))
+
+
+def tilted_spheroid_run(**kwargs):
+    q = np.array([0.8, 0.3, -0.4, 0.2])
+    trap = Trap(particle=Spheroid(a=70*nm, b=50*nm, orientation=q / np.linalg.norm(q)), gas=Gas(P=1e3))
+    return RigidBodySimulation(trap=trap, recoil=True, num_samples=400, Δt=5e-9, seed=8, **kwargs)
+
+
+SEEDED_RUNS = {
+    'electrode noise': lambda: FreeSpaceSimulation(
+        trap=Trap(fields=[NoisyElectrodes.from_frequencies((100*kHz, 120*kHz, 50*kHz), 2e-18)]), num_samples=400, Δt=Δt, seed=8),
+    'directed noise in baoab': lambda: FreeSpaceSimulation(trap=Trap(β=1.0, ψ=0.4), num_samples=400, Δt=Δt, seed=8, RK_method='baoab'),
+    'rigid body': tilted_spheroid_run,
+    'cavity': lambda: cavity_simulation(num_samples=400, seed=8),
+    'nonlinear cavity': lambda: cavity_simulation(model='nonlinear', num_samples=400, seed=8),
+    'nonlinear cavity, heun': lambda: cavity_simulation(model='nonlinear', integrator='heun', num_samples=400, seed=8),
+}
+
+
+@pytest.mark.parametrize('run', SEEDED_RUNS.values(), ids=SEEDED_RUNS.keys())
+def test_a_seeded_run_does_not_depend_on_the_lapack_library(run, monkeypatch):
+    """The signs of eigenvectors, and their choice for equal eigenvalues, are arbitrary; runs with correlated noise depended on them"""
+    eigh = np.linalg.eigh
+
+    def another_eigh(S):
+        w, V = eigh(S)
+        V = V * (-1.0)**np.arange(len(w))
+        for k in np.flatnonzero(np.diff(w) <= 1e-12 * np.max(np.abs(w))):
+            V[:, k:k + 2] = V[:, k:k + 2] @ [[np.cos(0.7), -np.sin(0.7)], [np.sin(0.7), np.cos(0.7)]]
+        return w, V
+
+    here = run()
+    monkeypatch.setattr(np.linalg, 'eigh', another_eigh)
+    there = run()
+    for label, trace in here.traces.items():
+        np.testing.assert_allclose(there.traces[label].values, trace.values, rtol=0, atol=1e-6 * np.std(trace.values), err_msg=label)
+
+
+def test_independent_noises_add_up_to_their_spectral_densities():
+    rng = np.random.default_rng(4)
+    for scale in (1.0, 1e-42):
+        A = scale * rng.normal(size=(3, 3))
+        for S in (A @ A.T / scale, np.diag([3.0, 0.0, 1.0]) * scale, np.outer([1, 2, 0], [1, 2, 0]) * scale, np.zeros((3, 3))):
+            densities, directions = independent_noises(S)
+            np.testing.assert_allclose(directions * densities @ directions.T, S, rtol=0, atol=1e-13 * scale * (1 + np.max(np.abs(S)) / scale))
+            np.testing.assert_allclose(np.linalg.norm(directions, axis=0), 1, rtol=1e-7)
+            np.testing.assert_array_equal(densities, np.diag(S))
+    np.testing.assert_array_equal(independent_noises(np.diag([3.0, 0.0, 1.0]))[1], np.eye(3))
 
 
 def test_time_axis_properties():

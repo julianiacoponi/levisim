@@ -171,7 +171,7 @@ def test_instantaneous_samples_are_the_state_at_the_sample_times(backend):
 def test_instantaneous_variance_and_spectrum_against_closed_forms():
     mtrap = shelf_multitrap()
     Δt = 1 * μs           # coarse: the averaged record is visibly filtered by sinc²(fΔt)
-    sim = mtrap.simulate(num_samples=2**15, Δt=Δt, seed=11, num_trajectories=16, zero_mean=False, detection=[
+    sim = mtrap.simulate(num_samples=2**15, Δt=Δt, seed=11, num_trajectories=64, zero_mean=False, detection=[
         Position('x1'), Position('x1', sampling='instantaneous', trace_label='x1_inst')])
     zpf = mtrap.dimensions['x1'].zpf
     i = sim.system.quadrature_indices('x1')[0]
@@ -180,7 +180,7 @@ def test_instantaneous_variance_and_spectrum_against_closed_forms():
     f = np.linspace(-0.5 / Δt, 0.5 / Δt, 400_001)
     S_inst = sim.record_spectrum('x1_inst', f)
     assert simpson(S_inst, x=f) == pytest.approx(V, rel=1e-4, abs=0)
-    assert np.var(sim.records['x1_inst']) == pytest.approx(V, rel=0.05, abs=0)
+    assert np.var(sim.records['x1_inst']) == pytest.approx(V, rel=0.06, abs=0)      # the standard error is 1.4 %
     # the averaged record is the filtered one: smaller variance
     assert simpson(sim.record_spectrum('x1', f), x=f) < 0.95 * V      # 0.92 V here
     # the simulated PSD follows the discrete theory, and the continuous theory has no sinc²

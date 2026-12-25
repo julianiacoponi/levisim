@@ -28,6 +28,7 @@ For exact linear Gaussian SDEs (e.g. `CavitySimulation`), see `van_loan_discreti
 import numpy as np
 
 from levisim.core.logger import logger
+from levisim.core.utils import symmetric_root
 
 __all__ = [
     'BAOAB',
@@ -285,7 +286,7 @@ def _ou_coefficients(gamma, G_p, S, Δt):
     with Var(dW_k) = S_k dt over step Δt (Risken, The Fokker-Planck Equation, 2nd ed. (Springer,
     1989), Ch. 3 §3.1-3.2).
 
-    Returns c_ou = exp(-gamma Δt) (shape (d,)) and L_ou (shape (d, d)) such that
+    Returns c_ou = exp(-gamma Δt) (shape (d,)) and the symmetric root L_ou (shape (d, d)),
     L_ou @ L_ou.T = Σ_OU, where (Σ_OU)_{ab} = D_{ab} * (1 - exp(-(gamma_a + gamma_b) Δt)) / (gamma_a + gamma_b)
     with D = G_p diag(S) G_p.T (and the exact limit Δt when gamma_a + gamma_b = 0).
     """
@@ -305,16 +306,7 @@ def _ou_coefficients(gamma, G_p, S, Δt):
         -np.expm1(-x) / safe_gsum,
         Δt * (1.0 - 0.5 * x + (x * x) / 6.0),
     )
-    sigma_ou = 0.5 * (D * phi + (D * phi).T)
-    diag = np.diag(sigma_ou)
-    # relative test: Σ_OU is a momentum covariance, ~1e-45 kg² m² s⁻² in SI units, so an absolute
-    # floor would treat any correlated noise as diagonal
-    off_diag = np.max(np.abs(sigma_ou - np.diag(diag)))
-    if off_diag <= 1e-12 * np.max(np.abs(diag)):
-        return c_ou, np.diag(np.sqrt(np.clip(diag, 0.0, None)))
-    eigvals, eigvecs = np.linalg.eigh(sigma_ou)
-    L_ou = eigvecs * np.sqrt(np.clip(eigvals, 0.0, None))
-    return c_ou, L_ou
+    return c_ou, symmetric_root(D * phi)
 
 
 class BAOAB(Integrator):

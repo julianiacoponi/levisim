@@ -66,7 +66,7 @@ from scipy.linalg import expm
 from levisim.core.constants import kB, ħ
 from levisim.core.logger import logger
 from levisim.core.units import ms, nm, μs
-from levisim.core.utils import replaced
+from levisim.core.utils import replaced, symmetric_root
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.covariance import stability_tolerance
 from levisim.multiphysics.output_modes import QuadratureSystem
@@ -159,20 +159,20 @@ def _psd_square_root(Q):
 
     The entries of Q span many orders of magnitude (thermal mechanical quadratures against the
     sample integrals of shot noise, ~Δt), so Q is first scaled to unit diagonal,
-    Q = S·Q'·S with S = diag(√Q_ii), and the eigen-decomposition is taken of Q'; otherwise its
+    Q = S·Q'·S with S = diag(√Q_ii), and L = S·√Q' with the `symmetric_root` of Q'; otherwise its
     round-off, relative to the largest entry, would swamp the smallest ones.
     """
     d = np.sqrt(np.clip(np.diag(Q), 0, None))
     scale = np.where(d > 0, d, 1.0)
     Q_scaled = Q / np.outer(scale, scale)
-    w, V = np.linalg.eigh((Q_scaled + Q_scaled.T) / 2)
+    w = np.linalg.eigvalsh((Q_scaled + Q_scaled.T) / 2)
     largest = max(np.abs(w).max(), 1e-300)
     if w.min() < -1e-9 * largest:
         warnings.warn(
             f'one-step noise covariance has a negative eigenvalue {w.min():.3e} (largest {largest:.3e},'
             ' unit-diagonal scaling); clipped', LevisimWarning, stacklevel=user_stacklevel(),
         )
-    return scale[:, None] * (V * np.sqrt(np.clip(w, 0, None)))
+    return scale[:, None] * symmetric_root(Q_scaled)
 
 
 class _TrajectoryView:
@@ -808,9 +808,7 @@ class CavitySimulation(StochasticSimulation):
         else:
             if self.backend == 'numba':
                 raise unsupported_backend_error('nonlinear CavitySimulation', "integrator='heun'")
-            B̃ = aug['B']
-            w, V = np.linalg.eigh(aug['N'])
-            L_c = B̃ @ (V * np.sqrt(np.clip(w, 0, None)))      # L_c·L_cᵀ = B̃ÑB̃ᵀ
+            L_c = aug['B'] @ symmetric_root(aug['N'])      # L_c·L_cᵀ = B̃ÑB̃ᵀ
         diverged = False
         for start in range(0, N, self.chunk_size):
             nn = min(self.chunk_size, N - start)

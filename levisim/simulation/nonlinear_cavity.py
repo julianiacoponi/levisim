@@ -79,7 +79,6 @@ advances exactly.
 import warnings
 
 import numpy as np
-from scipy.linalg import solve_continuous_lyapunov
 from scipy.sparse import csr_matrix
 
 from levisim.core.constants import kB, ħ
@@ -844,15 +843,3 @@ class NonlinearCavityModel:
     def __repr__(self):
         return (f'NonlinearCavityModel({self.num_particles} particles, damping={self.damping!r}, terms={self.terms},'
                 f' linearised={self.linearised_terms})')
-
-
-def lyapunov_sample(system, normals):
-    """Samples of the steady state of a stable QuadratureSystem: normals (K, n) -> (K, n)"""
-    V = solve_continuous_lyapunov(system.A, -system.diffusion_matrix)
-    V = (V + V.T) / 2
-    try:
-        L = np.linalg.cholesky(V)
-    except np.linalg.LinAlgError:
-        w, Q = np.linalg.eigh(V)
-        L = Q * np.sqrt(np.clip(w, 0, None))
-    return normals @ L.T

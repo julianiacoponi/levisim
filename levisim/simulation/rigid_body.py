@@ -46,7 +46,7 @@ import numpy as np
 from levisim.core.constants import kB, ε0, π
 from levisim.core.logger import logger
 from levisim.core.units import μs
-from levisim.core.utils import replaced
+from levisim.core.utils import independent_noises, replaced
 from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Feedback
 from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
@@ -100,14 +100,6 @@ def _quaternion_rate(q, ω):
         w*b - x*c + z*a,
         w*c + x*b - y*a,
     ])
-
-
-def _noise_factor(S):
-    """(eigenvalues, eigenvectors) of a symmetric positive semi-definite noise matrix S"""
-    S = 0.5 * (np.asarray(S, dtype=float) + np.asarray(S, dtype=float).T)
-    values, vectors = np.linalg.eigh(S)
-    values = np.where(values > 0, values, 0.0)
-    return values, vectors
 
 
 class RigidBodySimulation(StochasticSimulation):
@@ -697,23 +689,23 @@ class RigidBodySimulation(StochasticSimulation):
         return None
 
     def noise_matrix(self):
-        values_p_gas, vectors_p_gas = _noise_factor(self.gas_momentum_noise_psd)
-        values_L, vectors_L = _noise_factor(self.angular_momentum_noise_psd)
+        S_p_gas, directions_p_gas = independent_noises(self.gas_momentum_noise_psd)
+        S_L, directions_L = independent_noises(self.angular_momentum_noise_psd)
         lab_noises = []         # (spectral densities, 6×3 columns of the lab-frame force and torque)
         if self.recoil or np.any(self._lab_force_noise_psd):
-            values_p_lab, vectors_p_lab = _noise_factor(self._lab_force_noise_psd)
-            lab_noises.append((values_p_lab, np.vstack([vectors_p_lab, np.zeros((3, 3))])))
+            S_p_lab, directions_p_lab = independent_noises(self._lab_force_noise_psd)
+            lab_noises.append((S_p_lab, np.vstack([directions_p_lab, np.zeros((3, 3))])))
         eddy = self._eddy_currents
         self._eddy_noise = eddy is not None and eddy.noise_in_simulation and eddy.temperature > 0
         if self._eddy_noise:
-            # the fluctuating moment of the thermal currents along the principal axes of its (body-frame) tensor
-            values_m, self._eddy_moments = _noise_factor(2 * kB * eddy.temperature * self._eddy_moment_tensor)
+            # the fluctuating moment of the thermal currents, from its (body-frame) tensor
+            S_m, self._eddy_moments = independent_noises(2 * kB * eddy.temperature * self._eddy_moment_tensor)
             R0 = quaternion_to_rotation_matrix(self.q_reference)
-            lab_noises.append((values_m, self._eddy_field_change.T @ R0 @ self._eddy_moments))
-        self._noise_psd = np.concatenate([values_p_gas, values_L, *(values for values, _ in lab_noises)])
+            lab_noises.append((S_m, self._eddy_field_change.T @ R0 @ self._eddy_moments))
+        self._noise_psd = np.concatenate([S_p_gas, S_L, *(S for S, _ in lab_noises)])
         G = np.zeros((13, len(self._noise_psd)))
-        G[3:6, 0:3] = vectors_p_gas
-        G[10:13, 3:6] = vectors_L
+        G[3:6, 0:3] = directions_p_gas
+        G[10:13, 3:6] = directions_L
         for k, (_, columns) in enumerate(lab_noises, start=2):
             G[3:6, 3 * k:3 * k + 3] = columns[:3]
             G[10:13, 3 * k:3 * k + 3] = columns[3:]

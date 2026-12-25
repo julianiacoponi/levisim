@@ -1,5 +1,6 @@
 """
-General helpers: pickling, time arrays and slices, signal filtering, and state versions for caches
+General helpers: pickling, time arrays and slices, signal filtering, square roots of noise covariances,
+and state versions for caches
 """
 
 import itertools
@@ -23,6 +24,10 @@ __all__ = [
     # signal processing
     'apply_filter',
     'calculate_contrast',
+
+    # noise covariances
+    'symmetric_root',
+    'independent_noises',
 ]
 
 
@@ -199,3 +204,34 @@ def __getattr__(name):
         from levisim.physics import kick
         return getattr(kick, name)
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+####################################################################################################
+# noise covariances
+# --------------------------------------------------------------------------------------------------
+def symmetric_root(S):
+    """
+    The symmetric root R = V·√w·Vᵀ of a symmetric positive semi-definite matrix S = V·w·Vᵀ, R·R = S
+
+    Every L with L·Lᵀ = S makes correlated noise out of independent random numbers. V·√w is one, but the signs of
+    eigenvectors, and their choice for equal eigenvalues, are up to the LAPACK library, so that a seeded simulation would
+    differ from one machine to the next. R is unique. Negative eigenvalues, from round-off, count as zero.
+    """
+    S = np.asarray(S, dtype=float)
+    diagonal = np.diag(S)
+    if np.max(np.abs(S - np.diag(diagonal)), initial=0) <= 1e-12 * np.max(np.abs(diagonal), initial=0):
+        return np.diag(np.sqrt(np.clip(diagonal, 0, None)))
+    w, V = np.linalg.eigh((S + S.T) / 2)
+    return (V * np.sqrt(np.clip(w, 0, None))) @ V.T
+
+
+def independent_noises(S):
+    """
+    Independent white noises that together have the matrix S of spectral densities (n×n): their spectral densities, the
+    diagonal of S, and their directions, the columns of its `symmetric_root` divided by the root of these densities, so that
+    S = D·diag(densities)·Dᵀ. Without off-diagonal elements the directions are the axes. A noise of density 0 is along its axis.
+    """
+    densities = np.clip(np.diag(S), 0, None).astype(float)
+    quiet = densities == 0
+    directions = np.where(quiet, 0, symmetric_root(S)) / np.sqrt(np.where(quiet, 1, densities))
+    return densities, directions + np.diag(quiet.astype(float))
