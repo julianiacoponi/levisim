@@ -724,8 +724,9 @@ class Tweezer(ForceElement):
 
         It is the force noise that heats a mode of frequency Ωj at the rate S_jj/(2 m ħ Ωj) phonons
         per second, `Trap.photon_recoil_heating_rates` (Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4),
-        for A = 1; Jain et al., Phys. Rev. Lett. 116, 243601 (2016) for the two axes across the beam). Not used by
-        FreeSpaceSimulation, which models no recoil heating.
+        for A = 1; Jain et al., Phys. Rev. Lett. 116, 243601 (2016) for the two axes across the beam). `Trap.theory`,
+        `Trap.T_eff` and the simulations without a cavity leave it out, with a LevisimWarning where it matters, unless
+        the attribute noise_in_simulation of the tweezer is set to True.
         """
         α, weights = self._recoil_weights(particle)
         prefactor = π * ħ / (15 * ε0) * (α * self.E0 / (2*π))**2 * self.k**5

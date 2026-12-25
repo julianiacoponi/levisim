@@ -449,6 +449,10 @@ def integrate_free_space(
         translational_motions([trap]), friction=max(trap.Γj.values()),
         option=f'method={method!r}', instead="method='baoab'", symbol='dt',
     )
+    trap._warn_of_missing_recoil(
+        'integrate_free_space', num_steps * dt, X0_arr,
+        remedy='use FreeSpaceSimulation with trap.tweezer.noise_in_simulation = True to include it',
+    )
     return X
 
 

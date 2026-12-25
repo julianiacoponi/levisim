@@ -52,6 +52,36 @@ class MissingOpticalFieldError(ValueError):
 _PER_AXIS_THEORY_CLS = None
 
 
+def warn_of_missing_recoil(owner, recoil, included, motions, remedy):
+    """
+    LevisimWarning if the photon recoil, which `owner` leaves out, would add more than 10 % to the energy of one of the `motions`,
+    from the spectral densities of its noise and of the noise that is `included`, one per motion in a common unit. Returns
+    True if it warned
+    """
+    with np.errstate(divide='ignore', invalid='ignore'):
+        added = np.where(np.asarray(recoil) > 0, np.divide(recoil, included), 0.0)
+    worst = int(np.argmax(added))
+    if added[worst] <= 0.1:
+        return False
+    effect = (f'with it, the motion {motions[worst]} would have {1 + added[worst]:.3g} times the energy'
+              if np.isfinite(added[worst]) else f'it is the only noise of the motion {motions[worst]}')
+    warnings.warn(
+        f'{owner} leaves out the recoil of the photons that the particle scatters: {effect}; {remedy}',
+        LevisimWarning, stacklevel=user_stacklevel(),
+    )
+    return True
+
+
+def noise_of_initial_energy(energy, m, Γ, duration):
+    """
+    The white noise 2m·E·Γ/(exp(Γt) - 1) that gives a motion of mass (or moment of inertia) m and damping Γ, from rest and
+    within the time t = `duration`, the energy that is left then of the `energy` E it starts with
+    [N²/Hz]
+    """
+    decay = np.minimum(np.asarray(Γ, dtype=float) * duration, 700.0)
+    return 2 * m * energy / duration * np.divide(decay, np.expm1(decay), out=np.ones_like(decay), where=decay > 0)
+
+
 def _get_per_axis_theory_cls():
     """Lazily construct the per-axis SpectralDensityTheory subclass (breaks physics <-> analysis cycle)."""
     global _PER_AXIS_THEORY_CLS
@@ -422,10 +452,12 @@ class Trap:
         """
         Theoretical spectral density curves for the trap's current parameters (including per-axis
         thermal gas noise Sth_j and any field elements with ``noise_in_simulation=True`` such as
-        ``EddyCurrentDamping`` or ``PaulTrap`` electrode noise)
+        ``EddyCurrentDamping`` or ``PaulTrap`` electrode noise). The heating by photon recoil is part of them if
+        ``trap.tweezer.noise_in_simulation`` is set to True; otherwise a LevisimWarning says when it matters
         """
         from levisim.analysis.spectral_density_theory import SpectralDensityTheory
 
+        self._warn_of_missing_recoil('Trap.theory')
         extra_noise = self._simulation_field_noise_diag
         Sth_j = self.Sth_j
         has_extra = extra_noise is not None and bool(np.any(extra_noise > 0.0))
@@ -1277,6 +1309,39 @@ class Trap:
         """
         return self._noise_diag([element for element in self.fields if element.noise_in_simulation])
 
+    @property
+    def _simulated_force_noise(self):
+        """
+        Two-sided force noise along x, y, z in `theory`, `T_eff` and the simulations without a cavity: gas, directed noise and
+        the elements with noise_in_simulation, shape (3,)
+        [N²/Hz]
+        """
+        Sth_j, Sdirj, elements = self.Sth_j, self.Sdirj, self._simulation_field_noise_diag
+        return np.array([
+            Sth_j[axis] + Sdirj[axis] + (0.0 if elements is None else float(elements[i])) for i, axis in enumerate('xyz')
+        ], dtype=float)
+
+    def _warn_of_missing_recoil(self, owner, duration=np.inf, X0=None, remedy=(
+            'set trap.tweezer.noise_in_simulation = True (for every tweezer) to include it in the simulations, Trap.theory and'
+            ' Trap.T_eff')):
+        """
+        Warns, as `owner`, if the photon recoil that it leaves out (of the tweezers without noise_in_simulation) would add more
+        than 10 % to the energy of the motion along x, y or z: in the steady state, or at the end of a run of `duration` [s]
+        from the state X0 = [x, y, z, px, py, pz]. A run without any noise along an axis is taken to be meant so. Returns
+        True if it warned
+        """
+        recoil = self._noise_diag([e for e in self.fields if e.is_optical and not e.noise_in_simulation])
+        if recoil is None or not np.any(recoil):
+            return False
+        included = self._simulated_force_noise
+        if np.isfinite(duration):
+            m, x, p = self.bead.m, np.asarray(X0, dtype=float)[:3], np.asarray(X0, dtype=float)[3:]
+            Γ, Ω = (np.array([rates[axis] for axis in 'xyz'], dtype=float) for rates in (self.Γj, self.Ωj))
+            energy = p**2 / (2*m) + m * np.nan_to_num(Ω)**2 * x**2 / 2
+            recoil = np.where(included > 0, recoil, 0.0)
+            included = included + noise_of_initial_energy(energy, m, Γ, duration)
+        return warn_of_missing_recoil(owner, recoil, included, [f'along {axis}' for axis in 'xyz'], remedy)
+
     def _noise_diag(self, elements):
         """Summed diagonal of the elements' two-sided force noise PSD [N²/Hz], None without elements"""
         if not elements:
@@ -1314,8 +1379,8 @@ class Trap:
         Sum of the force noises the elements add (the photon recoil of their light at the
         linearisation point and of a separate `cavity_drive_tweezer`, the electrode noise of a `PaulTrap`,
         ...), as a two-sided 3×3 spectral density matrix, without the gas (Sth) and the directed noise
-        (Sdir). `FreeSpaceSimulation` includes the noise of the elements with noise_in_simulation, but not
-        the recoil
+        (Sdir). `FreeSpaceSimulation` includes the noise of the elements with noise_in_simulation, which a
+        `Tweezer` does not have unless it is set to True
         [N²/Hz]
         """
         total = np.zeros((3, 3))
@@ -2186,20 +2251,16 @@ class Trap:
             T_eff,j = (Sth,j + Sdir,j + Sfield,j) / (2 m kB Γj)
 
         which satisfies the fluctuation-dissipation theorem (T_eff = T when all dissipative baths
-        share temperature T and Γfb = β = 0, and 0 when gas.P == 0, Sfield = 0 and Γfb,j > 0).
+        share temperature T and Γfb = β = 0, and 0 when gas.P == 0, Sfield = 0 and Γfb,j > 0). The photon recoil
+        is one of these elements if ``trap.tweezer.noise_in_simulation`` is set to True; otherwise a
+        LevisimWarning says when it matters.
         """
-        Sth_j = self.Sth_j
-        Sdirj = self.Sdirj
+        self._warn_of_missing_recoil('Trap.T_eff')
         Γj = self.Γj
-        extra_noise = self._simulation_field_noise_diag
         denom_scale = 2 * self.bead.m * kB
         return {
-            axis: (
-                (Sth_j[axis] + Sdirj[axis] + (0.0 if extra_noise is None else float(extra_noise[i])))
-                / (denom_scale * Γj[axis])
-                if Γj[axis] > 0 else np.nan
-            )
-            for i, axis in enumerate(('x', 'y', 'z'))
+            axis: noise / (denom_scale * Γj[axis]) if Γj[axis] > 0 else np.nan
+            for axis, noise in zip('xyz', self._simulated_force_noise)
         }
 
     @property

@@ -87,6 +87,9 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
                                  gravity_direction=self.gravity_direction_given)
             single._check_trap(f'{type(self).__name__}, trap {n + 1}')
             self.single_particle_systems.append(single)
+        # the photon recoil of the light, which is left out, is told once, for the first trap in which it matters
+        any(single._check_recoil(f'{type(self).__name__}, trap {n + 1}', self.time_length)
+            for n, single in enumerate(self.single_particle_systems))
         self.particles = [trap.bead for trap in self.traps]
         self.trap_positions = np.array([trap.position for trap in self.traps])
         self.labels = [f'{axis}{n + 1}' for n in range(self.num_particles) for axis in 'xyz']

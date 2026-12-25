@@ -96,6 +96,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         self._read_options(**kwargs)
         self._check_time_step()
         self._check_trap(type(self).__name__)
+        self._check_recoil(type(self).__name__, self.time_length)
 
     def _read_options(self, **kwargs):
         """Reads the trap, initial state and the optional physics (gravity, stored traces)"""
@@ -122,6 +123,15 @@ class FreeSpaceSimulation(StochasticSimulation):
         message = self.trap._rf_instability()       # (`Trap` says so when it is made)
         if message:
             warnings.warn(f'{owner}: {message}', LevisimWarning, stacklevel=user_stacklevel())
+
+    def _check_recoil(self, owner, duration):
+        """
+        Warns, as `owner`, if the photon recoil of the light, which is left out, matters in a run of `duration` [s]. Returns
+        True if it warned
+        """
+        if replaced(self, FreeSpaceSimulation, ('noise_matrix', 'noise_spectral_densities', 'field_noise_modes')):
+            return False    # a subclass with its own noise
+        return self.trap._warn_of_missing_recoil(owner, duration, self.X0)
 
     def _check_eddy_current_axes(self, owner):
         """

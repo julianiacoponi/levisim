@@ -52,7 +52,7 @@ from levisim.physics.fields.elements import Feedback
 from levisim.physics.fields.magnetic import EddyCurrentDamping, MagneticTrap
 from levisim.physics.particle import quaternion_to_rotation_matrix
 from levisim.physics.rotation import finite_size_torque, rotation_vector_between, second_moment_tensor
-from levisim.physics.trap import Trap, _has_own_force
+from levisim.physics.trap import Trap, _has_own_force, noise_of_initial_energy, warn_of_missing_recoil
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import replaced_in_the_loop
 from levisim.simulation.base import StochasticSimulation
@@ -132,10 +132,12 @@ class RigidBodySimulation(StochasticSimulation):
             the trap, `Trap.Sdir` = β²·Sth along (cos ψ, sin ψ, 0) as in `FreeSpaceSimulation` (β = √2
             for the tweezer shorthand, 0 with fields=[...]). False keeps only the friction, e.g. to see
             a driven rotation's deterministic spin-up
-        recoil [False]: the recoil force noise (`Tweezer.noise`) and torque noise
+        recoil [None]: the recoil force noise (`Tweezer.noise`) and torque noise
             (`Tweezer.recoil_torque_noise`) of the tweezer light, both evaluated at the initial
             orientation; the force noise then stays fixed in the lab frame and the torque noise in the
-            body frame (right for small librations about that orientation)
+            body frame (right for small librations about that orientation). True includes it, False
+            leaves it out. By default it is included, as in `FreeSpaceSimulation`, for the tweezers whose
+            noise_in_simulation is set to True, and a LevisimWarning says where the rest matters
         power_modulation [None]: callable (t, X) -> η; the intensity of the tweezers (and of a
             `DarkFocusTweezer`) is multiplied by 1 + η (parametric feedback, or a modulated laser)
         external_torque [None]: callable (t, X) -> lab-frame torque [N·m] added to the elements'
@@ -192,7 +194,7 @@ class RigidBodySimulation(StochasticSimulation):
 
         self.gas_damping = bool(kwargs.get('gas_damping', True))
         self.gas_noise = bool(kwargs.get('gas_noise', True))
-        self.recoil = bool(kwargs.get('recoil', False))
+        self.recoil = kwargs.get('recoil')
         self.power_modulation = kwargs.get('power_modulation')
         self.external_torque = kwargs.get('external_torque')
         self.external_force = kwargs.get('external_force')
@@ -317,10 +319,15 @@ class RigidBodySimulation(StochasticSimulation):
             S_L = np.zeros((3, 3))
             S_p_directed = np.zeros((3, 3))
         S_p_recoil = np.zeros((3, 3))
-        if self.recoil:
-            for tweezer in self.tweezers:
-                S_p_recoil = S_p_recoil + np.asarray(tweezer.noise(particle), dtype=float)
-                S_L = S_L + R0.T @ tweezer.recoil_torque_noise(particle) @ R0
+        left_out = [np.zeros((3, 3)), np.zeros((3, 3))]     # recoil that the run does not have: force (lab), torque (body)
+        for tweezer in self.tweezers:
+            S_p = np.asarray(tweezer.noise(particle), dtype=float)
+            S_torque = R0.T @ tweezer.recoil_torque_noise(particle) @ R0
+            if self.recoil or self.recoil is None and tweezer.noise_in_simulation:
+                S_p_recoil, S_L = S_p_recoil + S_p, S_L + S_torque
+            elif self.recoil is None:
+                left_out = [left_out[0] + S_p, left_out[1] + S_torque]
+        self.recoil = bool(self.recoil or np.any(S_p_recoil))
         S_p_field = np.zeros((3, 3))
         S_p_eddy = np.zeros((3, 3))
         for element in self.other_elements:
@@ -352,6 +359,7 @@ class RigidBodySimulation(StochasticSimulation):
             raise ValueError(f'X0 must have 13 entries (r, p, q, L_body), not shape {self.X0.shape}')
         self._check_time_step()
         self._check_forces_of_the_trap()
+        self._check_recoil(*left_out)
         logger.debug(
             'RigidBodySimulation of {} with {} tweezer(s), {} feedback, other elements {}',
             type(particle).__name__, len(self.tweezers), len(self.feedbacks), self.other_elements,
@@ -511,6 +519,33 @@ class RigidBodySimulation(StochasticSimulation):
             return
         if self.gas_damping and self.gas_noise and not self._told_about_rotation:
             self._check_turn_per_step(method, ω)
+
+    def _check_recoil(self, S_p, S_L):
+        """
+        Warns if the photon recoil that the run leaves out, with the force noise S_p [N²/Hz] and the torque noise S_L [(N·m)²/Hz] in
+        the frame of the body, would add more than 10 % to the energy of a motion at the end of the run (`warn_of_missing_recoil`)
+        """
+        if not (np.any(S_p) or np.any(S_L)):
+            return
+        R0 = quaternion_to_rotation_matrix(self.q_reference)
+        r, p, L = self.X0[:3], self.X0[3:6], self.X0[10:]
+        Ω = np.nan_to_num([self.trap.Ωj[axis] for axis in 'xyz'])
+        Γ = np.concatenate([np.diag(R0 @ self.Γ_cm @ R0.T + np.diag(self.Γ_feedback) + self.Γ_field), np.diag(self.Γ_rot)])
+        inertia = np.concatenate([np.full(3, self.m), np.diag(self.inertia)])
+        tilt = 0.0      # energy of the initial orientation in the light, above that of the best aligned one
+        for tweezer, α, ê in self._optics:
+            α = R0 @ np.real(α + α.conj().T) @ R0.T / 2
+            aligned, now = np.linalg.eigvalsh(α)[-1], np.real(np.vdot(ê, α @ ê))
+            tilt += tweezer.E0**2 / 4 * (aligned - now if aligned - now > 1e-12 * abs(aligned) else 0.0)
+        energy = np.concatenate([p**2 / (2*self.m) + self.m * Ω**2 * r**2 / 2, tilt + L**2 / (2*np.diag(self.inertia))])
+        recoil = np.concatenate([np.diag(S_p), np.diag(S_L)])
+        included = np.concatenate([np.diag(self.momentum_noise_psd), np.diag(self.angular_momentum_noise_psd)])
+        warn_of_missing_recoil(
+            type(self).__name__, np.where(included > 0, recoil, 0.0),
+            included + noise_of_initial_energy(energy, inertia, Γ, self.time_length),
+            [*(f'along {axis}' for axis in 'xyz'), *(f"about the particle's axis {axis}" for axis in ('x', 'y', 'z'))],
+            'use recoil=True to include it (recoil=False leaves it out without this warning)',
+        )
 
     def _check_forces_of_the_trap(self):
         """

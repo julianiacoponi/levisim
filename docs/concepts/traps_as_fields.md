@@ -48,7 +48,7 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | `damping_rates(particle)` | Linear damping rates $(\Gamma_x, \Gamma_y, \Gamma_z)$ giving $-\Gamma_j p_j$ | 2π·Hz |
 | `is_optical`, `is_time_dependent` | Flags for optical-field lookup and secular averaging | bool |
 | `simulation_group` | Kind of force: `'field'` (default), `'damping'`, `'kick'`, `'recoil'` or `'gravity'` ([below](#optical-only-quantities-and-time-domain-dispatch)) | str |
-| `noise_in_simulation` | Whether the simulations in free space add `noise`: yes for a `PaulTrap` and an `EddyCurrentDamping`, no for light, whose recoil is left out | bool |
+| `noise_in_simulation` | Whether the simulations in free space, `Trap.theory` and `Trap.T_eff` add `noise`: yes for a `PaulTrap` and an `EddyCurrentDamping`; no for a `Tweezer`, whose photon recoil is left out, with a `LevisimWarning` where it matters, until you set this to `True` | bool |
 
 ### Built-in force elements
 

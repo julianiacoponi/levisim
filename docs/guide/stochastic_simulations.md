@@ -106,7 +106,9 @@ bands).
   $\mathcal{N}(0, G_\mathrm{floor}/2\Delta t)$ to recorded traces only (one-sided PSD `G_floor` [m²/Hz];
   accepts a per-axis dict).
 - **Optional physics (off by default):** `Trap(photon_recoil=True)` adds the on-axis radiation-pressure
-  scattering force (displacing $z_\mathrm{eq} \approx 355$ nm downstream, including the Gouy phase);
+  scattering force (displacing $z_\mathrm{eq} \approx 355$ nm downstream, including the Gouy phase), and
+  `trap.tweezer.noise_in_simulation = True` the heating by the recoil of the scattered photons
+  (`Tweezer.noise`), also in `trap.theory` and `trap.T_eff`;
   `FreeSpaceSimulation(gravity=True, gravity_direction=(-1, 0, 0))` adds weight $m\mathbf{g}$;
   `Bead(permittivity_model='Malitson', λ=1064e-9)` computes $\varepsilon_r = n(\lambda)^2$ from the
   fused-silica Sellmeier formula.
@@ -225,6 +227,7 @@ windowing removes spectral leakage down to the $10^{-27}$ m²/Hz floor.
   `store_momenta=True` for `px, py, pz`, `store_radial=True` for `r`. `sim.X` holds the noise-free
   $(N+1, 6)$ state; `sim.temperature_via_variance(axis)` computes equipartition temperature.
 - **Caveats:** Classical dynamics only (no quantum back-action); Markovian white gas bath; ideal
-  delay-free feedback; directed force in $x$–$y$ only; `Trap(photon_recoil=True)` models on-axis
-  scattering force without recoil momentum diffusion (use `MultiTrap` or `CavitySimulation` for recoil
-  heating); point-dipole Rayleigh bead unless using [Mie / non-spherical shapes](../concepts/particles_and_materials.md).
+  delay-free feedback; directed force in $x$–$y$ only; no recoil heating unless
+  `trap.tweezer.noise_in_simulation = True`. In the default trap it exceeds the gas heating below about
+  $3\times10^{-7}$ mbar along $z$, and a `LevisimWarning` says when it would add more than 10 % to the energy
+  of the motion (`MultiTrap` and `CavitySimulation` include it); point-dipole Rayleigh bead unless using [Mie / non-spherical shapes](../concepts/particles_and_materials.md).

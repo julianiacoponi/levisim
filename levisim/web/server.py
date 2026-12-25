@@ -247,6 +247,8 @@ def compute_tweezer_spectra(params: dict) -> dict:
     z_eq, omega_eff = _tweezer_equilibrium(trap)
     trapped = z_eq is not None
     S_rec_two = np.diag(_recoil_noise_at(trap, z_eq or 0.0)) if trap.photon_recoil else np.zeros(3)
+    # (told that its tweezer adds no noise, `trap` does not warn that it leaves out the recoil, which is added here)
+    trap.tweezer.noise, trap.tweezer.noise_in_simulation = (lambda bead: np.zeros((3, 3))), True
     theory = trap.theory
     if trap.photon_recoil and trapped:
         theory = SpectralDensityTheory(
@@ -397,12 +399,10 @@ def run_tweezer_simulation(params: dict) -> dict:
     z_eq, Ωj = _tweezer_equilibrium(trap)
     if z_eq is None:
         raise ValueError('nothing to simulate: the scattering force pushes the bead out of the trap')
-    S_recoil = np.zeros((3, 3))
-    if trap.photon_recoil:
-        # FreeSpaceSimulation leaves the recoil heating out unless told otherwise; here it is that of the bead at z_eq
-        S_recoil = _recoil_noise_at(trap, z_eq)
-        trap.tweezer.noise = lambda bead: S_recoil
-        trap.tweezer.noise_in_simulation = True
+    # FreeSpaceSimulation leaves the recoil heating out unless told otherwise; here it is that of the bead at z_eq, or
+    # none if it is switched off in the lab
+    S_recoil = _recoil_noise_at(trap, z_eq) if trap.photon_recoil else np.zeros((3, 3))
+    trap.tweezer.noise, trap.tweezer.noise_in_simulation = (lambda bead: S_recoil), True
 
     # BAOAB shifts a line by (ΩΔt)²/24: steps of at most 0.2/Ω keep that below 0.2 %
     Δt = min(0.2 * μs, 0.2 / max(Ωj.values()))

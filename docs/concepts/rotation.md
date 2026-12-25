@@ -114,7 +114,8 @@ The quaternion is renormalised after every step (`project_state`), and the tweez
 live orientation-dependent $\hat{\mathbf e}^*\cdot\boldsymbol\alpha_\text{eff}\cdot\hat{\mathbf e}$,
 coupling translation and rotation. The gas noise includes the trap's directed force noise, as in
 `FreeSpaceSimulation`: a `Trap(tweezer=...)` has $\beta = \sqrt 2$ unless it is given `β=0`.
-Optional arguments: `recoil=True` (force and torque recoil noise), `power_modulation`,
+Optional arguments: `recoil=True` (force and torque recoil noise; a `LevisimWarning` says when a run without it
+misses more than 10 % of the energy of a motion), `power_modulation`,
 `external_torque`, `external_force`, and compiled feedback helpers (`parametric_feedback`, `torque_drive`, `angular_damping`).
 
 **Caveats:**

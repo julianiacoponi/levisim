@@ -11,19 +11,21 @@ from copy import copy
 import numpy as np
 import pytest
 
-from levisim.core.constants import c, ε0, π, ħ
-from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm
+from levisim.core.constants import c, kB, ε0, π, ħ
+from levisim.core.units import cm, degrees, kHz, mbar, mW, nm, μm, μs
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import mode_index, steady_state_covariance
 from levisim.multiphysics.decoherence import decoherence_budget
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics.bead import Bead
 from levisim.physics.fields import HarmonicPotential
+from levisim.physics.gas import Gas
 from levisim.physics.materials import GOLD, SILICON
-from levisim.physics.particle import Sphere, axis_angle_quaternion
+from levisim.physics.particle import Sphere, axis_angle_quaternion, quaternion_to_rotation_matrix
 from levisim.physics.shapes import Ellipsoid, Spheroid
-from levisim.physics.trap import MissingOpticalFieldError, Trap
+from levisim.physics.trap import MissingOpticalFieldError, Trap, noise_of_initial_energy
 from levisim.physics.tweezer import Tweezer
+from levisim.simulation import FreeSpaceSimulation, MultiParticleFreeSpaceSimulation, RigidBodySimulation
 from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
 
 
@@ -327,3 +329,106 @@ def test_photon_recoil_needs_physical_parameters():
     toy_params = dict(Ω_model='custom', toy_Ωjn_dict={'x1': 100*kHz}, gjn_dict={'x1': -10*kHz})
     with pytest.raises(ValueError, match='needs physical parameters'):
         MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=toy_params, photon_recoil=True)
+
+
+# ----------------------------------------------------------------------------------------------
+# Trap.theory, Trap.T_eff and the simulations without a cavity: left out unless it is asked for
+# ----------------------------------------------------------------------------------------------
+def cooled_trap(P=1e-8*mbar, recoil=False, **kwargs):
+    trap = Trap(gas=Gas(P=P), β=0.0, Γ_fbx=3*kHz, Γ_fby=3*kHz, Γ_fbz=3*kHz, **kwargs)
+    if recoil:
+        trap.tweezer.noise_in_simulation = True
+    return trap
+
+
+def two_traps(trap, **run):
+    other = cooled_trap(trap.gas.P, trap.tweezer.noise_in_simulation, position=(0, 10*μm, 0))
+    X0 = run.pop('X0', np.zeros(6))
+    return MultiParticleFreeSpaceSimulation(traps=[trap, other], X0=np.concatenate([X0, X0]), **run)
+
+
+WITHOUT_CAVITY = {
+    'Trap.theory': lambda trap, **run: trap.theory,
+    'Trap.T_eff': lambda trap, **run: trap.T_eff,
+    'FreeSpaceSimulation': lambda trap, **run: FreeSpaceSimulation(trap=trap, **run),
+    'MultiParticleFreeSpaceSimulation, trap 1': two_traps,
+    'RigidBodySimulation': lambda trap, **run: RigidBodySimulation(
+        trap=trap, **{k: v for k, v in run.items() if k != 'X0'}, r0=run.get('X0', np.zeros(6))[:3]),
+}
+
+
+def recoil_warnings(messages):
+    return [message for message in messages if 'leaves out the recoil of the photons' in message]
+
+
+@pytest.mark.parametrize('owner', WITHOUT_CAVITY)
+def test_leaving_out_a_recoil_that_matters_is_told(owner, levisim_warnings):
+    """At 1e-8 mbar the recoil heats the z motion 25.6 times as much as the gas does, which nothing said"""
+    run, make = dict(num_samples=4, Δt=0.01*μs, seed=1), WITHOUT_CAVITY[owner]
+    trap = cooled_trap()
+    ratio = trap.tweezer.noise(trap.bead)[2, 2] / trap.Sth
+    assert ratio == pytest.approx(25.6, abs=0.05)
+    make(trap, **run)
+    [message] = recoil_warnings(levisim_warnings)
+    assert message.startswith(owner + ' leaves out') and f'along z would have {1 + ratio:.3g} times the energy' in message
+    # nothing to say when the recoil is included, small next to the gas, or small next to the motion there is
+    told = len(levisim_warnings)
+    make(cooled_trap(recoil=True), **run)
+    make(cooled_trap(P=1e-5*mbar), **run)
+    if 'Simulation' in owner:
+        make(cooled_trap(), **run, X0=np.array([10*nm, 10*nm, 10*nm, 0, 0, 0]))
+        make(cooled_trap(P=0.0), **run)       # a run without noise
+    assert not recoil_warnings(levisim_warnings[told:])
+
+
+def test_vacuum_without_the_recoil_is_told(levisim_warnings):
+    """Without gas the recoil is the only noise, and T_eff = 0 K"""
+    assert set(cooled_trap(P=0.0).T_eff.values()) == {0.0}
+    [message] = recoil_warnings(levisim_warnings)
+    assert 'it is the only noise of the motion along' in message
+
+
+def test_rigid_body_without_recoil_is_told_about_the_librations(levisim_warnings):
+    """
+    The torque noise counts too, here for a particle that oscillates widely enough to hide the force noise. recoil=False is an
+    answer, and a particle that also starts tilted has more energy than the recoil gives it
+    """
+    def run(tilt=0.0, **kwargs):
+        particle = Spheroid(120*nm, 60*nm, orientation=axis_angle_quaternion((1, 0, 0), tilt - π/2))     # long axis along y
+        return RigidBodySimulation(trap=cooled_trap(particle=particle), r0=(20*nm, 20*nm, 20*nm), num_samples=4, Δt=0.01*μs, seed=1, **kwargs)
+    sim = run()
+    R0 = quaternion_to_rotation_matrix(sim.particle.orientation)
+    ratio = (R0.T @ sim.trap.tweezer.recoil_torque_noise(sim.particle) @ R0)[0, 0] / sim.angular_momentum_noise_psd[0, 0]
+    [message] = recoil_warnings(levisim_warnings)
+    assert ratio > 10 and f"about the particle's axis x would have {1 + ratio:.3g} times the energy; use recoil=True" in message
+    run(recoil=False), run(recoil=True), run(tilt=0.1)
+    assert len(recoil_warnings(levisim_warnings)) == 1
+
+
+def test_the_switch_of_the_tweezer_adds_the_same_noise_everywhere():
+    """noise_in_simulation = True on the tweezer: gas and recoil, in every simulation without a cavity, T_eff and theory"""
+    trap = cooled_trap(recoil=True)
+    expected = trap.Sth * np.eye(3) + trap.tweezer.noise(trap.bead)
+    run = dict(num_samples=4, Δt=0.01*μs, seed=1)
+
+    def momentum_noise(sim):
+        G, S = sim.noise_matrix(), sim.noise_spectral_densities()
+        return ((G * S) @ G.T)[3:6, 3:6]
+    for sim in (FreeSpaceSimulation(trap=trap, **run), two_traps(trap, **run)):
+        np.testing.assert_allclose(momentum_noise(sim), expected, rtol=1e-12, atol=1e-12*expected[0, 0])
+    rigid = RigidBodySimulation(trap=trap, **run)
+    np.testing.assert_allclose(rigid.momentum_noise_psd, expected, rtol=1e-12, atol=1e-12*expected[0, 0])
+    asked = RigidBodySimulation(trap=cooled_trap(), recoil=True, **run)
+    np.testing.assert_array_equal(asked.momentum_noise_psd, rigid.momentum_noise_psd)
+    for i, axis in enumerate('xyz'):
+        assert trap.T_eff[axis] == pytest.approx(expected[i, i] / (2 * trap.bead.m * kB * trap.Γj[axis]), rel=1e-12, abs=0)
+        assert getattr(trap.theory, f'Sff{axis}') == pytest.approx(2 * expected[i, i], rel=1e-12, abs=0)     # one-sided
+
+
+@pytest.mark.parametrize('Γ', [0.0, 1e-3, 40.0, 1e4, 1e9])
+def test_noise_of_initial_energy(Γ):
+    """dE/dt = -Γ E + S/2m from rest gives the energy that is left of the initial one"""
+    m, energy, t = 2.0, 3.0, 0.02
+    S = noise_of_initial_energy(energy, m, Γ, t)
+    gained = S / (2*m) * (t if Γ == 0 else -np.expm1(-Γ*t) / Γ)
+    assert gained == pytest.approx(energy * np.exp(-Γ*t), rel=1e-12, abs=1e-290)
