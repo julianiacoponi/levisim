@@ -211,13 +211,14 @@ line of your script. The new ones say when
 #### Tests, notebooks and documentation (#222, #223)
 
 - The tests refuse comparisons whose default absolute tolerance hides the result, and compare every control of the
-  labs in both engines. CI runs all optional parts on Python 3.11 and 3.13 and allows no skipped test there.
+  labs in both engines. CI runs all optional parts on Python 3.11 and 3.13 and allows no skipped test there. The
+  release workflow can pass again: one of its tests read a file that no installed package has.
 - All 42 notebooks were checked, corrected and run again. CI compares what they print with the stored output
   (`notebooks/check_outputs.py`; the zoo of phase-dependent functions is stored without output). Conclusions that
   rested on one random seed or a short run now have the statistics they need, and differences from published numbers
   are stated with their likely cause.
 - The examples on every documentation page run, and figures whose stored data no longer came from the present code
-  were drawn again.
+  were drawn again. The API pages no longer cut the description of a property at its first colon.
 
 ### Fixed (found in the first audit before 1.0.0)
 - **Paul trap stability (#168):** `PaulTrap` stability and β cover every Mathieu stability region, not
