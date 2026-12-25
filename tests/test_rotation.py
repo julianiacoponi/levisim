@@ -11,7 +11,7 @@ from scipy.linalg import expm
 from scipy.spatial.transform import Rotation
 
 from levisim.core.constants import kB, ħ, ε0, π
-from levisim.core.units import degrees, kHz, mbar, nm, μm
+from levisim.core.units import degrees, kHz, mbar, nm, ns, μm
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod as Q,
@@ -20,6 +20,7 @@ from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import (
     Bead,
     Ellipsoid,
+    Feedback,
     Gas,
     HarmonicPotential,
     Material,
@@ -412,14 +413,49 @@ def test_libration_frequency_and_equipartition_in_time_domain():
     crossings = np.where(np.diff(np.sign(γ)) != 0)[0]
     period = 2 * np.mean(np.diff(crossings)) * sim.Δt
     assert 2 * π / period == pytest.approx(Ω, rel=2e-3)
-    # thermal: 〈θ²〉 = kB T/K for the confined librations
-    sim = RigidBodySimulation(trap=trap, num_samples=60000, Δt=5e-9, seed=4)
+    # thermal: 〈θ²〉 = kB T/K for the confined librations; the standard error is 5 %
+    sim = RigidBodySimulation(trap=trap, num_samples=300_000, Δt=5e-9, seed=4)
     K = np.diag(trap.torque_stiffness_tensor)
     # the tilt of the symmetry axis (body z, along y at rest) towards x is the libration γ; the
     # rotation about the symmetry axis itself diffuses freely
     n = sim.lab_directions((0, 0, 1))
-    assert np.var(-n[10000:, 0]) == pytest.approx(kB * trap.gas.T / K[2], rel=0.25)
-    assert np.var(n[10000:, 2]) == pytest.approx(kB * trap.gas.T / K[0], rel=0.25)
+    assert np.var(-n[10000:, 0]) == pytest.approx(kB * trap.gas.T / K[2], rel=0.2)
+    assert np.var(n[10000:, 2]) == pytest.approx(kB * trap.gas.T / K[0], rel=0.2)
+
+
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+def test_friction_and_feedback_of_a_turned_ellipsoid(backend):
+    """
+    Without noise and torques the momentum decays as exp(-(Γ + Γ_fb)·t), with the friction tensor of the particle in its
+    orientation and the feedback along the lab axes, and a spin about each axis of the body at that axis's own rate
+    """
+    feedback = np.array([1e4, 2e4, 3e4])
+    particle = Ellipsoid(90*nm, 60*nm, 75*nm, orientation=(0.7, 0.1, -0.5, 0.5))
+    gas = Gas(P=20 * mbar)
+    trap = Trap(fields=[Feedback(*feedback)], particle=particle, gas=gas)
+    run = {'trap': trap, 'num_samples': 2000, 'Δt': 10 * ns, 'gas_noise': False, 'zero_mean': False, 'backend': backend}
+    Γ = trap.Γth_tensor
+    assert np.max(np.abs(Γ - np.diag(np.diag(Γ)))) > 0.02 * np.max(Γ)       # the particle is turned against the lab axes
+    sim = RigidBodySimulation(v0=(0.01, -0.02, 0.03), **run)
+    assert sim.backend_used == backend
+    t = sim.time_array
+    np.testing.assert_allclose(sim.X[-1, 3:6], expm(-(Γ + np.diag(feedback)) * t[-1]) @ sim.X[0, 3:6], rtol=1e-6)
+    R, g = quaternion_to_rotation_matrix(particle.orientation), np.diag(particle.rotational_damping_tensor(gas))
+    for axis in range(3):
+        L = RigidBodySimulation(ω0=1e3 * R[:, axis], **run).angular_momenta_lab()
+        np.testing.assert_allclose(L, np.outer(1e3 * particle.inertia_tensor[axis, axis] * np.exp(-g[axis] * t), R[:, axis]),
+                                   rtol=0, atol=1e-6 * np.linalg.norm(L[0]))
+
+
+def test_detection_floor_of_an_angle():
+    """A one-sided floor of S [rad²/Hz] adds the variance S/(2Δt) to the record of that angle only"""
+    S, trap = 1e-12, Trap(tweezer=Tweezer(), particle=aligned_spheroid(), gas=Gas(P=1 * mbar))
+    run = {'trap': trap, 'num_samples': 20_000, 'Δt': 5 * ns, 'seed': 1, 'zero_mean': False}
+    clean, noisy = RigidBodySimulation(**run), RigidBodySimulation(detection_floor={'α': S}, **run)
+    np.testing.assert_array_equal(noisy.X, clean.X)
+    noise = {label: noisy.traces[label].values - clean.traces[label].values for label in clean.traces}
+    assert np.var(noise.pop('α')) * 2 * noisy.Δt == pytest.approx(S, rel=0.05, abs=0)       # 5 standard errors
+    assert not any(np.any(values) for values in noise.values())
 
 
 # --------------------------------------------------------------------------------------------------
@@ -612,7 +648,8 @@ def test_free_space_jacobian_matches_trap_libration_frequencies(ζ):
 # built-in controls and the compiled loop
 # --------------------------------------------------------------------------------------------------
 def controlled_simulation(**kwargs):
-    trap = Trap(tweezer=Tweezer(polarisation=Tweezer.elliptical_polarisation(0.2)), particle=aligned_spheroid(), gas=Gas(P=1 * mbar))
+    trap = Trap(fields=[Tweezer(polarisation=Tweezer.elliptical_polarisation(0.2)), Feedback(1e4, 2e4, 3e4)],
+                particle=aligned_spheroid(), gas=Gas(P=1 * mbar), β=1.3, ψ=0.4)
     common = {'trap': trap, 'num_samples': 1500, 'Δt': 5e-9, 'seed': 3, 'recoil': True,
                   'parametric_feedback': {'gain': 1e-7, 'lab_axis': (1, 0, 0)},
                   'torque_drive': {'amplitude': (0, 0, 1e-22), 'ω': 2 * π * 1e5}, 'angular_damping': (1e3, 0, 0),

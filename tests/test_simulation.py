@@ -11,10 +11,18 @@ import pytest
 from scipy.integrate import trapezoid
 
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
-from levisim.core.units import kHz, megaHz, Hz
+from levisim.core.constants import kB
+from levisim.core.units import Hz, degrees, kHz, mbar, megaHz, nm, μs
+from levisim.physics.bead import Bead
+from levisim.physics.fields.elements import ForceElement
+from levisim.physics.gas import Gas
+from levisim.physics.particle import body_axis_to_quaternion
+from levisim.physics.shapes import Spheroid
 from levisim.physics.trap import Trap
 from levisim.simulation import FreeSpaceSimulation
+from levisim.simulation.backends import numba_available
 
+needs_numba = pytest.mark.skipif(not numba_available(), reason='numba is not installed (or disabled)')
 
 Δt = 1e-7
 # large feedback damping => short correlation times => tight statistics from short runs
@@ -104,9 +112,10 @@ def test_T_eff_formula():
     for axis in 'xyz':
         assert trap.T_eff[axis] == pytest.approx(trap.gas.T * trap.Γth / (trap.Γth + getattr(trap, f'Γ_fb{axis}')))
     # with the directed force, x and y get the extra Sdir,j = β² Sth cos²ψ (sin²ψ); z gets nothing
-    trap = Trap(β=np.sqrt(2), ψ=np.pi/4, **COLD)
-    assert trap.T_eff['x'] == pytest.approx(2 * trap.gas.T * trap.Γth / trap.Γx)
-    assert trap.T_eff['z'] == pytest.approx(trap.gas.T * trap.Γth / trap.Γz)
+    trap = Trap(β=1.3, ψ=20*degrees, Γ_fbx=2e3, Γ_fby=5e3, Γ_fbz=1e3)
+    directed = {'x': 1.3**2 * np.cos(20*degrees)**2, 'y': 1.3**2 * np.sin(20*degrees)**2, 'z': 0}
+    for axis in 'xyz':
+        assert trap.T_eff[axis] == pytest.approx(trap.gas.T * trap.Γth / trap.Γj[axis] * (1 + directed[axis]), rel=1e-12)
 
 
 def test_theory_uses_total_damping():
@@ -168,15 +177,18 @@ def test_psd_matches_theory(cold_sim):
 
 
 def test_detection_floor_is_measurement_noise_only():
-    """The floor is added to the recorded traces, not the state, and sets the far-off-resonance PSD"""
+    """The floor is added to the recorded traces, not the state, and adds to the spectrum of the motion"""
     G_floor = 1e-26  # one-sided [m²/Hz], ~3 orders above the motional PSD at > 1 MHz
-    clean = FreeSpaceSimulation(num_samples=100_000, Δt=Δt, seed=21)
-    noisy = FreeSpaceSimulation(num_samples=100_000, Δt=Δt, seed=21, detection_floor=G_floor)
+    clean = FreeSpaceSimulation(num_samples=200_000, Δt=Δt, seed=21)
+    noisy = FreeSpaceSimulation(num_samples=200_000, Δt=Δt, seed=21, detection_floor=G_floor)
     # same seed => identical dynamics: the floor did not feed back into X
     assert np.array_equal(clean.X, noisy.X)
-    est = SpectralDensityEstimate(noisy, 'xx', num_segments=10)
+    # through a rectangular window the leakage of the resonance adds 3 % to this floor
+    est = SpectralDensityEstimate(noisy, 'xx', num_segments=20, window='blackmanharris')
     band = (est.freq_range > 1*megaHz) & (est.freq_range < 4.5*megaHz)
-    assert np.mean(np.real(est.values[band])) == pytest.approx(G_floor, rel=0.03, abs=0)
+    expected = G_floor + np.mean(noisy.trap.theory.Sxx(2*np.pi*est.freq_range[band]))
+    σ = np.sqrt(2.0 / (20 * band.sum()))        # 0.5 %; the noise bandwidth of this window is 2.0 bins
+    assert np.mean(np.real(est.values[band])) == pytest.approx(expected, rel=5*σ, abs=0)
     # per-axis dict: only y gets a floor
     per_axis = FreeSpaceSimulation(num_samples=1000, Δt=Δt, seed=21, detection_floor={'y': G_floor})
     assert np.array_equal(per_axis.position_values['x'], per_axis.X[:, 0])
@@ -190,16 +202,85 @@ def test_off_resonance_tail_matches_theory_with_window():
     band by ~60% for these settings)
     """
     trap = Trap()
-    sim = FreeSpaceSimulation(trap=trap, num_samples=40_000, Δt=Δt, seed=1)
-    est = SpectralDensityEstimate(sim, 'xx', num_segments=4, window='blackmanharris')
+    sim = FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=Δt, seed=1)
+    est = SpectralDensityEstimate(sim, 'xx', num_segments=20, window='blackmanharris')
     band = (est.freq_range > 0.8*megaHz) & (est.freq_range < 1.2*megaHz)
     ratio = np.mean(np.real(est.values[band])) / np.mean(trap.theory.Sxx(2*np.pi*est.freq_range[band]))
-    assert ratio == pytest.approx(1, rel=0.08)
+    assert ratio == pytest.approx(1, rel=0.08)      # 5 standard errors
+
+
+def test_records_are_the_columns_of_the_state():
+    X0 = np.array([3e-8, -2e-8, 5e-8, 1e-20, -3e-20, 2e-20])
+    sim = FreeSpaceSimulation(num_samples=400, seed=2, store_momenta=True, store_radial=True, zero_mean=False, X0=X0)
+    for column, label in enumerate(('x', 'y', 'z', 'px', 'py', 'pz')):
+        np.testing.assert_array_equal(sim.traces[label].values, sim.X[:, column])
+    np.testing.assert_array_equal(sim.traces['r'].values, np.hypot(sim.X[:, 0], sim.X[:, 1]))
+    # the temperature for a given frequency is mΩ²·Var(y)/kB of the same record
+    Ω = 1.1 * sim.trap.Ωy
+    expected = sim.trap.bead.m * Ω**2 * np.var(sim.X[:, 1]) / kB
+    assert sim.temperature_via_variance('y', Ω) == pytest.approx(expected, rel=1e-12)
+
+
+def test_force_noise_of_a_rod_with_a_directed_force():
+    """S = 2·kB·T·m·Γ + Sdir·n·nᵀ, with a friction tensor that differs between x and y and a direction n away from 45°"""
+    ψ = 0.4
+    rod = Spheroid(a=150*nm, b=30*nm, orientation=body_axis_to_quaternion((0, 1, 0)))
+    trap = Trap(particle=rod, gas=Gas(P=5*mbar, T=250.0), β=0.8, ψ=ψ)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=5, seed=1)
+    G, S = sim.noise_matrix(), sim.noise_spectral_densities()
+    Γ, n = np.asarray(trap.Γth_tensor), np.array([np.cos(ψ), np.sin(ψ), 0.0])
+    assert Γ[0, 0] > 1.2 * Γ[1, 1]
+    expected = 2 * kB * 250.0 * rod.m * Γ + trap.Sdir * np.outer(n, n)
+    np.testing.assert_allclose(((G * S) @ G.T)[3:, 3:], expected, rtol=1e-10, atol=1e-10 * expected.max())
 
 
 # --------------------------------------------------------------------------------------------------
 # BAOAB symplectic Langevin integrator, Kasdin/Heun edge cases, empty-field Numba parity
 # --------------------------------------------------------------------------------------------------
+class RotatingForce(ForceElement):
+    """A uniform force of the size F0 that turns in the xy plane at the angular frequency ω"""
+
+    def __init__(self, F0, ω):
+        self.F0, self.ω = F0, ω
+
+    def force(self, r, t, particle):
+        return self.F0 * np.array([np.cos(self.ω * t), np.sin(self.ω * t), 0.0])
+
+
+@pytest.mark.parametrize('RK_method, limit_p, limit_x', [('vector_4', 2e-6, 3e-5), ('vector_2', 5e-4, 1e-3), ('baoab', 5e-4, 1e-3)])
+def test_a_time_dependent_force_is_taken_at_the_times_of_the_stages(RK_method, limit_p, limit_x):
+    """
+    A free particle in F0·(cos ωt, sin ωt) has p = (F0/ω)(sin ωt, 1 - cos ωt) and x = F0/(mω²)·(1 - cos ωt). A stage that
+    takes the force of another time, e.g. of the start of the step, is wrong by up to ωΔt = 5 %
+    """
+    F0, ω = 1e-15, 2*np.pi*1e5
+    trap = Trap(fields=[RotatingForce(F0, ω)], particle=Bead(), gas=Gas(P=0.0), β=0.0)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=400, Δt=0.05/ω, RK_method=RK_method, backend='numpy')
+    ωt = 0.05 * np.arange(401)
+    np.testing.assert_allclose(sim.X[:, 3] * ω / F0, np.sin(ωt), rtol=0, atol=limit_p)
+    np.testing.assert_allclose(sim.X[:, 4] * ω / F0, 1 - np.cos(ωt), rtol=0, atol=limit_p)
+    np.testing.assert_allclose(sim.X[:, 0] * trap.bead.m * ω**2 / F0, 1 - np.cos(ωt), rtol=0, atol=limit_x)
+
+
+@pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
+def test_baoab_heats_a_particle_from_rest_at_the_rate_of_the_gas(backend, given_normals):
+    """
+    ⟨E⟩ = kB·T·Γt for a particle at rest in ultra-high vacuum, Γt << 1. The covariance of a linear scheme is the sum of its
+    squared responses to one unit normal, so there is no statistical error. (The numerical damping of 'vector_4', 526 /s
+    here, would take away more than half of this energy within these 4 ms.)
+    """
+    N, Δt, T, Ω = 20_000, 0.2*μs, 300.0, 150*kHz
+    trap = Trap(gas=Gas(P=1e-8*mbar, T=T), β=0.0, Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0, override_Ω_dict=dict.fromkeys('xyz', Ω))
+    normals = np.zeros((N, 1, 3))
+    normals[0] = 1
+    given_normals(normals)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=N, Δt=Δt, RK_method='baoab', backend=backend)
+    assert sim.backend_used == backend
+    x, p = sim.X[1:, :3], sim.X[1:, 3:]
+    E = np.sum(p**2 / (2 * trap.bead.m) + trap.bead.m * Ω**2 * x**2 / 2, axis=0)
+    np.testing.assert_allclose(E / (kB * T), trap.Γx * N * Δt, rtol=0.01)
+
+
 def test_baoab_deterministic_energy_conservation_and_numba_parity():
     """BAOAB reduces to symplectic Velocity-Verlet at Γ=0, preserving energy without secular drift."""
     from levisim.core.units import μs
@@ -231,45 +312,6 @@ def test_baoab_deterministic_energy_conservation_and_numba_parity():
         )
         assert sim_nb.backend_used == 'numba'
         assert np.allclose(sim_nb.X, sim_np.X, rtol=1e-10, atol=1e-12 * np.abs(sim_np.X).max(axis=0))
-
-
-def test_baoab_uhv_equipartition_position_and_momentum():
-    """BAOAB preserves exact thermal equipartition in UHV where KasdinRK4 drains thermal energy."""
-    from levisim.core.constants import kB
-    from levisim.core.units import mbar, μs
-    from levisim.physics import Gas
-    from levisim.simulation import FreeSpaceSimulation
-
-    T = 300.0
-    trap = Trap(
-        gas=Gas(P=1e-8 * mbar, T=T),  # UHV: Γ ~ 1e-2 s⁻¹
-        β=0.0,
-        Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0,
-        override_Ω_dict={'x': 2 * np.pi * 150e3, 'y': 2 * np.pi * 130e3, 'z': 2 * np.pi * 40e3},
-    )
-    assert trap.Γx < 0.1 and trap.Γy < 0.1 and trap.Γz < 0.1
-    m = trap.bead.m
-    Ω = np.array([trap.Ωj['x'], trap.Ωj['y'], trap.Ωj['z']])
-    σ_x = np.sqrt(kB * T / (m * Ω**2))
-    σ_p = np.sqrt(m * kB * T)
-
-    rng = np.random.default_rng(42)
-    n_traj = 64
-    x_var = np.zeros(3)
-    p_var = np.zeros(3)
-    for k in range(n_traj):
-        X0 = np.concatenate([rng.normal(0.0, σ_x), rng.normal(0.0, σ_p, size=3)])
-        sim = FreeSpaceSimulation(
-            trap=trap, num_samples=10_000, Δt=0.1 * μs, X0=X0,
-            RK_method='baoab', seed=100 + k, zero_mean=False, store_momenta=True, backend='auto',
-        )
-        x_var += np.mean(sim.X[2000:, :3]**2, axis=0)
-        p_var += np.mean(sim.X[2000:, 3:]**2, axis=0)
-    x_var /= n_traj
-    p_var /= n_traj
-
-    assert np.allclose(x_var, σ_x**2, rtol=0.18, atol=0)
-    assert np.allclose(p_var, σ_p**2, rtol=0.18, atol=0)
 
 
 def test_empty_fields_and_gravity_only_numpy_numba_parity():

@@ -13,7 +13,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from levisim.core.units import ms, ns
+from levisim.core.units import mbar, ms, ns, μs
+from levisim.physics import Bead, Feedback, Gas, PaulTrap
 from levisim.physics.kick import Kick
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
@@ -113,6 +114,14 @@ CASES = {
     'override_Ω_dict of z': {'trap': lambda: Trap(override_Ω_dict={'z': 2*np.pi*40e3})},
     'directed force': {'trap': lambda: Trap(β=0.3, ψ=0.4)},
     'X0': {'X0': np.array([1e-9, -2e-9, 5e-9, 0, 1e-20, 0])},
+    # the kick is in the second block of random numbers
+    'rf field, kick, three damping rates, more than one block of random numbers': {
+        'trap': lambda: Trap(
+            fields=[Tweezer(Power=0.2), PaulTrap(V_rf=300.0, Ω_rf=2*np.pi*20e3, r0=0.5e-3), Feedback(2e3, 3e3, 4e3),
+                    Kick(start=2**15*Δt + 3*μs, duration=7.3*μs, K=1, θ=0.7)],
+            particle=Bead(charge=300), gas=Gas(P=1*mbar), β=0.9, ψ=0.6),
+        'num_samples': 2**15 + 500,
+    },
     'kicks, recoil, gravity, floor, stored traces': {
         'trap': kicked_trap, 'gravity': True, 'detection_floor': {'y': 1e-27}, 'store_momenta': True, 'store_radial': True,
     },
@@ -120,12 +129,12 @@ CASES = {
 
 
 @needs_numba
-@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
 @pytest.mark.parametrize('case', list(CASES))
 def test_numba_matches_numpy_to_round_off(RK_method, case):
     """
-    Same random numbers, same arithmetic: positions agree to ≲ 1e-12 relative (observed ≲ 3e-13 over
-    33 768 steps; the compiled exp can differ from NumPy's in the last bit)
+    Same random numbers, same arithmetic: positions agree to ≲ 1e-12 relative (observed ≲ 3e-13; the compiled exp can
+    differ from NumPy's in the last bit)
     """
     a, b = run_both(RK_method, **CASES[case])
     assert max_relative_difference(a.X[:, :3], b.X[:, :3]) < 1e-12

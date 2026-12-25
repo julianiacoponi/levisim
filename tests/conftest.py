@@ -111,6 +111,23 @@ def _preserve_loguru_handlers():
             importlib.reload(logger_mod)
 
 
+@pytest.fixture
+def given_normals(monkeypatch):
+    """
+    give(z): from now on the free-space, many-particle and rigid-body simulations take the standard normals z
+    (steps, stages, columns) instead of random numbers, in every backend
+    """
+    from levisim.simulation.base import StochasticSimulation
+
+    def give(z):
+        def chunks(self, num_steps, num_stages, num_noises, chunk_size=2**15):
+            assert z.shape == (num_steps, num_stages, num_noises)
+            for start in range(0, num_steps, chunk_size):
+                yield start, z[start:start + chunk_size]
+        monkeypatch.setattr(StochasticSimulation, '_noise_chunks', chunks)
+    return give
+
+
 class LevisimWarningMessages:
     """The messages of the LevisimWarnings among caught warnings, read live (a list of str)"""
 

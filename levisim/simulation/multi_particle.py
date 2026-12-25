@@ -186,7 +186,7 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         return G
 
     def noise_spectral_densities(self):
-        """The four force spectral densities of every particle, in order [N²/Hz]"""
+        """The force spectral densities of every particle, in the order of the columns of `noise_matrix` [N²/Hz]"""
         return np.concatenate([single.noise_spectral_densities() for single in self.single_particle_systems])
 
     def detection_floor_labels(self):

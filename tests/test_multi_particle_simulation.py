@@ -9,7 +9,7 @@ import pytest
 from levisim.core.constants import c, e, ħ, ε0, π
 from levisim.core.units import kHz, mbar, nm, ns, μm, μs
 from levisim.physics.bead import Bead
-from levisim.physics.fields import HarmonicPotential
+from levisim.physics.fields import Feedback, HarmonicPotential
 from levisim.physics.gas import Gas
 from levisim.physics.interactions import (
     Casimir,
@@ -20,6 +20,7 @@ from levisim.physics.interactions import (
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Sphere
 from levisim.physics.trap import Trap
+from levisim.physics.tweezer import Tweezer
 from levisim.simulation import FreeSpaceSimulation, MultiParticleFreeSpaceSimulation
 from levisim.simulation.backends import numba_available
 
@@ -36,7 +37,7 @@ def harmonic_trap(position, charge=20):
 
 
 @pytest.mark.parametrize('backend', ['numpy', pytest.param('numba', marks=needs_numba)])
-@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
 def test_one_particle_is_bit_identical_to_free_space_simulation(backend, RK_method):
     kwargs = {'num_samples': 3000, 'seed': 11, 'RK_method': RK_method, 'backend': backend}
     multi = MultiParticleFreeSpaceSimulation(traps=[Trap(photon_recoil=True)], gravity=True, **kwargs)
@@ -45,16 +46,54 @@ def test_one_particle_is_bit_identical_to_free_space_simulation(backend, RK_meth
     assert np.array_equal(multi.traces['x1'].values, single.x.values)
 
 
-def test_two_particles_without_interactions_are_independent():
-    traps = [Trap(), Trap(position=(0, 5*μm, 0))]
-    multi = MultiParticleFreeSpaceSimulation(traps=traps, num_samples=500, seed=2, backend='numpy')
-    assert multi.X.shape == (501, 12)
-    assert list(multi.traces) == ['x1', 'y1', 'z1', 'x2', 'y2', 'z2']
-    # the drift of particle 1 does not depend on particle 2's state
-    X = multi.X[100].copy()
-    drift = multi.drift(0.0, X)
-    X[6:] += 1e-8
-    assert np.array_equal(multi.drift(0.0, X)[:6], drift[:6])
+def different_traps(kicks=False):
+    """Three traps with another particle, gas, tweezer, feedback (and kick) each"""
+    return [Trap(particle=Bead(r=(60 + 10*n)*nm, charge=50), gas=Gas(P=(1 + n)*mbar, T=100.0*(1 + n)), β=0.0,
+                 fields=[Tweezer(Power=0.2 + 0.05*n), Feedback(1e3*(1 + n), 2e3*(1 + n), 3e3)]
+                 + ([Kick(K=2.0 + n, θ=0.3*n, start=1*μs, duration=2*μs)] if kicks else []),
+                 position=(0, 5*μm*n, 0)) for n in range(3)]
+
+
+@pytest.mark.parametrize('RK_method, stages, columns', [('vector_4', 4, 4), ('vector_2', 1, 4), ('baoab', 1, 3)])
+def test_particles_without_interactions_move_like_their_own_free_space_runs(RK_method, stages, columns, given_normals):
+    """Every particle in its own trap, gas, feedback, kick and noise: three different ones, with the same random numbers"""
+    normals = np.random.default_rng(5).standard_normal((200, stages, 3*columns))
+    kwargs = {'num_samples': 200, 'Δt': 0.05*μs, 'RK_method': RK_method, 'gravity': True, 'backend': 'numpy'}
+    given_normals(normals)
+    multi = MultiParticleFreeSpaceSimulation(traps=different_traps(kicks=True), **kwargs)
+    assert multi.X.shape == (201, 18)
+    for n, trap in enumerate(different_traps(kicks=True)):
+        given_normals(normals[:, :, columns*n:columns*(n + 1)])
+        own = FreeSpaceSimulation(trap=trap, **kwargs).X
+        assert np.all(np.abs(multi.X[:, 6*n:6*n + 6] - own) <= 1e-11 * np.abs(own).max(axis=0))
+
+
+def test_the_records_of_every_particle():
+    """Position and momentum records are columns of the state, and a detection floor S adds the variance S/(2Δt) to its own"""
+    S = 1e-20
+    sim = MultiParticleFreeSpaceSimulation(traps=different_traps(), num_samples=20_000, seed=3, store_momenta=True,
+                                           zero_mean=False, detection_floor={'y2': S})
+    for n in range(3):
+        for column, axis in enumerate('xyz'):
+            np.testing.assert_array_equal(sim.traces[f'p{axis}{n + 1}'].values, sim.X[:, 6*n + 3 + column])
+            if f'{axis}{n + 1}' != 'y2':
+                np.testing.assert_array_equal(sim.traces[f'{axis}{n + 1}'].values, sim.X[:, 6*n + column])
+    noise = sim.traces['y2'].values - sim.X[:, 7]
+    assert np.var(noise) * 2 * sim.Δt == pytest.approx(S, rel=0.05, abs=0)       # 5 standard errors
+
+
+def test_pair_forces_act_between_the_positions_of_the_particles_in_the_laboratory():
+    """Four charges in traps at different places, each displaced in its trap, against Coulomb's law"""
+    charges = np.array([50, -30, 20, 70])
+    positions = np.array([[0, 0, 0], [4, 1, -2], [-3, 5, 1], [2, -4, 6]]) * μm
+    traps = [Trap(particle=Bead(charge=int(q)), position=tuple(R)) for q, R in zip(charges, positions)]
+    X0 = np.zeros((4, 6))
+    X0[:, :3] = np.random.default_rng(1).normal(size=(4, 3)) * 100*nm
+    d = (positions + X0[:, :3])[:, None] - (positions + X0[:, :3])[None, :]
+    r = np.linalg.norm(d, axis=2) + np.eye(4)
+    F = np.sum((charges[:, None] * charges[None, :] * e**2 / (4*π*ε0) / r**3)[:, :, None] * d, axis=1)
+    sim = MultiParticleFreeSpaceSimulation(traps=traps, interactions=[Coulomb()], X0=X0, num_samples=1, seed=1)
+    np.testing.assert_allclose(sim.interaction_forces(sim.X0), F, rtol=1e-9)
 
 
 def test_the_initial_state_has_one_row_per_particle():
@@ -83,10 +122,10 @@ def test_drift_adds_the_interaction_forces():
 
 
 @needs_numba
-@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
 def test_numba_agrees_with_numpy_to_round_off(RK_method):
-    traps = [Trap(bead=Bead(charge=300)), Trap(bead=Bead(charge=-200), position=(0, 3*μm, 0)),
-             Trap(bead=Bead(charge=100), position=(2*μm, 0, 1*μm))]
+    traps = [Trap(bead=Bead(charge=300), gas=Gas(P=3*mbar)), Trap(bead=Bead(charge=-200), position=(0, 3*μm, 0)),
+             Trap(bead=Bead(charge=100), Γ_fbz=2*kHz, position=(2*μm, 0, 1*μm))]
     kwargs = {'traps': traps, 'interactions': [Coulomb(), NewtonianGravity()], 'num_samples': 2000, 'seed': 5, 'RK_method': RK_method}
     numpy_run = MultiParticleFreeSpaceSimulation(backend='numpy', **kwargs)
     numba_run = MultiParticleFreeSpaceSimulation(backend='numba', **kwargs)
@@ -262,12 +301,11 @@ def test_coulomb_normal_modes_and_beating_match_the_stiffness_blocks():
     assert starts[i] * Δt == pytest.approx(T_exchange, abs=2 * period * Δt)
     assert amplitude_1[i] < 0.03e-9
     assert amplitude_2[i] > 0.97e-9
-    # the frequencies in the record are the predicted normal modes
-    spectrum = np.abs(np.fft.rfft((y1 + y2) * np.hanning(len(y1))))
-    frequencies = 2*np.pi * np.fft.rfftfreq(len(y1), Δt)
-    assert frequencies[np.argmax(spectrum)] == pytest.approx(ω_minus, abs=2*np.pi / (num_samples * Δt))
-    spectrum = np.abs(np.fft.rfft((y1 - y2) * np.hanning(len(y1))))
-    assert frequencies[np.argmax(spectrum)] == pytest.approx(ω_plus, abs=2*np.pi / (num_samples * Δt))
+    # the frequencies in the record are the predicted normal modes, in phase and out of phase, to 1/17 of their splitting
+    frequencies = 2*np.pi * np.fft.rfftfreq(64 * len(y1), Δt)
+    for mode, ω in ((y1 + y2, ω_minus), (y1 - y2, ω_plus)):
+        spectrum = np.abs(np.fft.rfft(mode * np.hanning(len(mode)), 64 * len(mode)))
+        assert frequencies[np.argmax(spectrum)] == pytest.approx(ω, abs=2*np.pi * 25)
 
 
 def test_paul_traps_with_electrode_noise_and_coulomb():
