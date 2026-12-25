@@ -51,8 +51,8 @@ Runtimes are execution times measured on a laptop with committed settings; ✓ m
 | [`quantum_gravity_horizon`](showcase/quantum_gravity_horizon.ipynb) | gravity vs. Casimir/optical-binding/Coulomb, Meissner levitation decoherence relief, and the 2D $(R, d)$ gravitational entanglement window | ~18 s | ✓ |
 | [`nonreciprocal_exceptional_points_and_chaos`](showcase/nonreciprocal_exceptional_points_and_chaos.ipynb) | non-reciprocal cavity coupling, exceptional points and $2\pi$ mode swapping, Hopf bifurcation, and nonlinear optomechanical chaos | ~20 s | ✓ |
 | [`beating_the_standard_quantum_limit`](showcase/beating_the_standard_quantum_limit.ipynb) | Heisenberg trade-off & SQL, ponderomotive squeezing, variational readout, loss/phase-noise fragility, and sub-SQL recoil `Kick` sensing | ~16 s | ✓ |
-| [`quantum_to_classical_boundary`](showcase/quantum_to_classical_boundary.ipynb) | decoherence waterfall ($30\text{ nm}$–$2\,\mu\text{m}$), Mie scattering beyond the dipole limit, CSL bounds, and vanishing entanglement | ~31 s | ✓ |
-| [`nanoscale_gyroscopes_and_rotation`](showcase/nanoscale_gyroscopes_and_rotation.ipynb) | shape anisotropy, Adler libration-to-spinning transition, gyroscopic stabilization & nutation, and non-equilibrium recoil-torque thermodynamics | ~40 s | ✓ |
+| [`quantum_to_classical_boundary`](showcase/quantum_to_classical_boundary.ipynb) | decoherence waterfall ($30\text{ nm}$–$2\,\mu\text{m}$), Mie scattering beyond the dipole limit, CSL bounds, and vanishing entanglement | ~6 s | ✓ |
+| [`nanoscale_gyroscopes_and_rotation`](showcase/nanoscale_gyroscopes_and_rotation.ipynb) | shape anisotropy, hysteretic libration-to-spinning transition, precession & nutation of a spinning dumbbell, and non-equilibrium recoil-torque thermodynamics | ~25 s | ✓ |
 
 **[`papers/`](papers/)** (22 notebooks, outputs kept; full comparison tables in [`papers/README.md`](papers/README.md))
 

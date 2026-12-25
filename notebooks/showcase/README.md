@@ -40,10 +40,10 @@ and displayed with `IPython.display.Image`.
 - [`quantum_to_classical_boundary`](quantum_to_classical_boundary.ipynb): a decoherence waterfall
   across $30\text{ nm}$–$2\,\mu\text{m}$ radii (`DecoherenceBudget`), Mie scattering and recoil
   sweet spots beyond the dipole limit, Continuous Spontaneous Localization (CSL) bounds, and
-  watching stationary light–mechanics entanglement (`output_mode_covariance`, `log_negativity`)
-  vanish across the classical boundary (~31 s).
+  watching stationary light–mechanics entanglement (`cascade_lorentzian_filter`, `log_negativity`)
+  vanish across the classical boundary (~6 s).
 - [`nanoscale_gyroscopes_and_rotation`](nanoscale_gyroscopes_and_rotation.ipynb): shape anisotropy
-  and depolarisation factors (`Spheroid`, `Dumbbell`, `Rod`, `Disk`), the Adler libration-to-spinning
-  transition in elliptically polarized light (`RigidBodySimulation`), gyroscopic stabilization and
-  precession/nutation sidebands, and non-equilibrium rotational thermodynamics with `recoil_torque_noise`
-  (~40 s).
+  and depolarisation factors (`Spheroid`, `Dumbbell`, `Rod`, `Disk`), the hysteretic transition from
+  libration to spinning in elliptically polarized light (`RigidBodySimulation`), the precession and
+  nutation of a spinning dumbbell, and non-equilibrium rotational thermodynamics with `recoil_torque_noise`
+  (~25 s).
