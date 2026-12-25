@@ -1,8 +1,8 @@
 """
-Unified 4-way cross-engine parity (Geometric Algebra `levisim.ga` & `docs/ga/`, Core Python
-`levisim`, Web Labs JS `*_physics.js`, and Fortran `liblevisim_fortran`) plus core physics
-invariants (Robertson-Schrödinger uncertainty positivity, Parseval spectrum-vs-covariance
-consistency, and direct unit tests for `SpectralDensityTheory` and `Kick`).
+The engines of levisim against the Python core: `levisim.ga` and the pages of `docs/ga/`, the web labs
+(`*_physics.js`) and Fortran (`liblevisim_fortran`), one test per engine, which is skipped with the reason
+where that engine is missing. Then core physics invariants (Robertson-Schrödinger uncertainty positivity,
+Parseval spectrum-vs-covariance consistency, and direct unit tests for `SpectralDensityTheory` and `Kick`).
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import importlib.util
 import json
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -81,19 +82,43 @@ def _decode8(packed: dict) -> np.ndarray:
     return packed['lo'] + raw * (packed['hi'] - packed['lo']) / 255.0
 
 
-def _try_load_fortran():
+def fortran_engine():
+    """The Fortran binding: a library that is not built skips the test and says so, one that does not load fails it"""
+    if not FORTRAN_PYTHON_DIR.is_dir():
+        pytest.skip('fortran/ not present (sdist/wheel run)')
     if str(FORTRAN_PYTHON_DIR) not in sys.path:
         sys.path.insert(0, str(FORTRAN_PYTHON_DIR))
-    try:
-        import levisim_fortran as lf
-        lf.load_library()
-        return lf
-    except Exception:
-        return None
+    import levisim_fortran as lf
+    if not lf.default_library_path().is_file():
+        pytest.skip('Fortran shared library not built; run `make -C fortran lib`')
+    lf.load_library()
+    return lf
+
+
+@lru_cache
+def comb_multitrap(N):
+    """N particles with two motions each, their 2N frequencies evenly spaced around 300 kHz, as levisim.ga exports them for the page"""
+    spacing = _load_ga_data('array.js')['spacing_kHz']
+    return MultiTrap(
+        num_traps=N, Cartesian_axes_per_trap=2,
+        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
+        toy_params=dict(
+            Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=spacing * (2 * N - 1) * kHz,
+            toy_gx=-40 * kHz, toy_gy=-40 * kHz,
+        ),
+        ω_range=np.arange(-400.0, 401.0, 25.0) * kHz,
+    )
+
+
+def mechanical_modes(eigenvalues):
+    """The modes of the motion, lowest frequency first: one of each conjugate pair, without the cavity's own, the most damped"""
+    lower = eigenvalues[eigenvalues.imag < -1e-6 * kHz]
+    modes = np.delete(lower, np.argmin(lower.real))
+    return modes[np.argsort(-modes.imag)]
 
 
 # ==================================================================================================
-# 1. Tier-1 GA Parity (zero `numga`: docs/ga/data/*.js + docs/ga/js/*.js vs Python, Web JS, Fortran)
+# 1. docs/ga, the web labs and Fortran against the core (without `numga`)
 # ==================================================================================================
 @requires_ga_docs
 def test_ga_index_script_hashes_match_disk():
@@ -181,32 +206,24 @@ def test_ga_scene_self_check_passes(name):
 
 
 @requires_ga_docs
-def test_ga_array_heterodyne_folding_bug1_regression():
-    """BUG-1 regression: docs/ga/js/array.js folds S_het(f) = S_aa(Ω_het - f) + S_aa(Ω_het + f) - 1."""
-    src = (GA_DIR / 'js' / 'array.js').read_text(encoding='utf-8')
-    assert 'Saa(data, state.het - f) + Saa(data, state.het + f) - 1' in src
-    assert 'Saa(data, -f - state.het)' not in src
-
-    arr = _load_ga_data('array.js')
-    het_lo, het_hi, het_n = arr['het_kHz']
-    f_grid = np.linspace(het_lo, het_hi, het_n)
-    entry = arr['models']['equal']['1']
-    s_aa = 10.0 ** _decode8(entry['log10_Saa'])
-    f_bright = entry['modes'][0]['f']  # ~286.7 kHz
-
-    def eval_saa(f_val):
-        return float(np.interp(np.clip(f_val, het_lo, het_hi), f_grid, s_aa))
-
-    def s_het(het_kHz, f_val):
-        return eval_saa(het_kHz - f_val) + eval_saa(het_kHz + f_val) - 1.0
-
-    # At Ω_het = 100 kHz: anti-Stokes peak at f = |100 - f_b| ≈ 186.7 kHz must be stronger than Stokes at 100 + f_b
-    anti_stokes = s_het(100.0, abs(100.0 - f_bright))
-    stokes = s_het(100.0, 100.0 + f_bright)
-    assert anti_stokes > 2.5 * stokes and anti_stokes > 5.0
-    # At Ω_het = 0 kHz: both sidebands fold onto f_bright -> S_aa(+f_b) + S_aa(-f_b) - 1
-    assert s_het(0.0, f_bright) == pytest.approx(eval_saa(f_bright) + eval_saa(-f_bright) - 1.0, rel=1e-12)
-    assert s_het(0.0, f_bright) > anti_stokes
+def test_ga_array_scene_folds_both_sidebands_of_a_heterodyne_record():
+    """
+    The record i(t) = a_out e^{iΩt} + h.c. of a beat note Ω has the spectrum S_aa(Ω - ω) + S_aa(Ω + ω) - 1, with the
+    S_aa(ω) of MultiTrap. The expression that the page draws, for beats that fold the halves onto each other or not
+    """
+    source = (GA_DIR / 'js' / 'array.js').read_text(encoding='utf-8')
+    drawn, = re.findall(r'if \(het\) S = (.*?);', source)
+    mtrap = comb_multitrap(4)
+    s_aa = dict(zip(np.round(mtrap.ω_range / kHz), np.real(mtrap.heterodyne_spectrum(LAM))))
+    beat, f = np.meshgrid([0.0, 100.0, 175.0], np.arange(0.0, 226.0, 25.0), indexing='ij')
+    _, (shown,) = ga_scene('array', f"""(function () {{
+      var data = solve(D.models.equal['4'], [0, 1, 2, 3]).data;
+      return {json.dumps(np.transpose([beat.ravel(), f.ravel()]).tolist())}.map(function (row) {{ state.het = row[0]; var f = row[1]; return {drawn}; }});
+    }})()""")
+    expected = [s_aa[Ω - ω] + s_aa[Ω + ω] - 1 for Ω, ω in zip(beat.ravel(), f.ravel())]
+    # the page solves the comb with frequencies that are stored to 1e-3 kHz, which matters beside a line 0.7 kHz wide
+    np.testing.assert_allclose(shown, expected, rtol=3e-4)
+    assert max(expected) > 40                                        # there is a line among the points
 
 
 @requires_ga_docs
@@ -591,134 +608,100 @@ def test_ga_gravity_scene_casimir_polder_of_dielectrics_and_mirrors():
 
 
 @requires_ga_docs
-def test_ga_directional_noise_3way_parity():
-    """GA_NOISE Cxy & Qxy agree to machine precision with Core Python and Web Labs tweezer_physics.js."""
-    noise = _load_ga_data('noise.js')
-    trap = Trap()
-    theory = trap.theory
-    f_kHz = np.array(noise['check']['f_kHz'])
-    ω = f_kHz * kHz
+def test_ga_directional_noise_exported_to_the_page():
+    """Cxy and Qxy that levisim.ga exported for the page, against the core"""
+    check = _load_ga_data('noise.js')['check']
+    theory = Trap().theory
+    ω = np.array(check['f_kHz']) * kHz
+    np.testing.assert_allclose(check['Cxy'], theory.Cxy(ω), rtol=1e-12)
+    np.testing.assert_allclose(check['Qxy'], theory.Qxy(ω), rtol=1e-12)
 
-    np.testing.assert_allclose(noise['check']['Cxy'], theory.Cxy(ω), rtol=1e-12)
-    np.testing.assert_allclose(noise['check']['Qxy'], theory.Qxy(ω), rtol=1e-12)
 
-    if NODE is not None:
-        js_mod = json.dumps((STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js').as_uri())
-        out = node_json(f"""
-        import {{ computeTweezerSpectraJS }} from {js_mod};
-        const res = computeTweezerSpectraJS({{
-          f_min_kHz: {float(f_kHz[0])}, f_max_kHz: {float(f_kHz[-1])}, num_points: 53,
-        }});
-        console.log(JSON.stringify({{ f: res.f_kHz, Cxy: res.Cxy, Qxy: res.Qxy }}));
-        """)
-        ω_js = np.array(out['f']) * kHz
-        np.testing.assert_allclose(out['Cxy'], theory.Cxy(ω_js), rtol=1e-11)
-        np.testing.assert_allclose(out['Qxy'], theory.Qxy(ω_js), rtol=1e-11)
+@pytest.mark.skipif(NODE is None, reason='node is not installed')
+def test_directional_noise_of_the_web_lab():
+    """Cxy and Qxy of tweezer_physics.js, against the core"""
+    theory = Trap().theory
+    js_mod = json.dumps((STATIC_DIR / 'free_space_tweezer' / 'tweezer_physics.js').as_uri())
+    out = node_json(f"""
+    import {{ computeTweezerSpectraJS }} from {js_mod};
+    const res = computeTweezerSpectraJS({{ f_min_kHz: 125, f_max_kHz: 165, num_points: 53 }});
+    console.log(JSON.stringify({{ f: res.f_kHz, Cxy: res.Cxy, Qxy: res.Qxy }}));
+    """)
+    ω = np.array(out['f']) * kHz
+    np.testing.assert_allclose(out['Cxy'], theory.Cxy(ω), rtol=1e-11)
+    np.testing.assert_allclose(out['Qxy'], theory.Qxy(ω), rtol=1e-11)
 
 
 @requires_ga_docs
 @pytest.mark.parametrize('N', [4, 8])
-def test_ga_array_comb_4way_parity(N):
-    """4-way parity for PRR 8 comb (N=4, 8): GA_ARRAY vs Core Python MultiTrap, Web Labs JS, and Fortran."""
-    arr = _load_ga_data('array.js')
+def test_ga_array_comb_exported_to_the_page(N):
+    """Modes and spectrum of the comb that levisim.ga exported for the page, against MultiTrap"""
+    arr, mtrap = _load_ga_data('array.js'), comb_multitrap(N)
     entry = arr['models']['equal'][str(N)]
-    spacing = arr['spacing_kHz']
-    f_het = np.linspace(arr['het_kHz'][0], arr['het_kHz'][1], arr['het_kHz'][2])
-    ω_sample = np.array([-300.0, -150.0, 0.0, 150.0, 300.0]) * kHz
+    modes = mechanical_modes(mtrap.drift_eigenvalues)
+    # stored with 6 or fewer digits
+    np.testing.assert_allclose([m['f'] for m in entry['modes']], -modes.imag / kHz, rtol=0, atol=1e-3)
+    np.testing.assert_allclose([m['width'] for m in entry['modes']], -2 * modes.real / kHz, rtol=0, atol=1e-3)
+    # stored in 256 steps of the logarithm, about 0.01 decades each
+    f_het = np.linspace(*arr['het_kHz'])
+    stored = np.interp(mtrap.ω_range / kHz, f_het, _decode8(entry['log10_Saa']))
+    step = (entry['log10_Saa']['hi'] - entry['log10_Saa']['lo']) / 255
+    np.testing.assert_allclose(stored, np.log10(np.real(mtrap.heterodyne_spectrum(LAM))), rtol=0, atol=0.51 * step)
 
-    mtrap = MultiTrap(
-        num_traps=N, Cartesian_axes_per_trap=2,
-        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
-        toy_params=dict(
-            Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=spacing * (2 * N - 1) * kHz,
-            toy_gx=-40 * kHz, toy_gy=-40 * kHz,
-        ),
-        ω_range=ω_sample,
-    )
 
-    # 1. Core Python eigenvalues vs GA_ARRAY exported bright & dark modes
-    drift = mtrap.drift_eigenvalues
-    lower = drift[drift.imag < -1e-6 * kHz]
-    cavity_idx = int(np.argmin(lower.real))
-    mech = np.delete(lower, cavity_idx)
-    mech = mech[np.argsort(-mech.imag)]
-    ga_f = np.array([m['f'] for m in entry['modes']])
-    ga_w = np.array([m['width'] for m in entry['modes']])
-    np.testing.assert_allclose(ga_f, -mech.imag / kHz, atol=2e-3)
-    np.testing.assert_allclose(ga_w, -2 * mech.real / kHz, atol=2e-3)
+@pytest.mark.skipif(NODE is None, reason='node is not installed')
+@requires_ga_docs
+@pytest.mark.parametrize('N', [4, 8])
+def test_comb_modes_of_the_web_lab(N):
+    """Every mode of the comb that cavity_physics.js calculates, against MultiTrap"""
+    js_mod = json.dumps((STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_physics.js').as_uri())
+    spacing = _load_ga_data('array.js')['spacing_kHz']
+    out = node_json(f"""
+    import {{ computeCavitySpectraJS }} from {js_mod};
+    const res = computeCavitySpectraJS({{
+      mode: 'comb', num_traps: {N}, axes: 2, comb_mid_kHz: 300, comb_span_kHz: {spacing * (2 * N - 1)!r}, comb_g_kHz: -40,
+      phi2_deg: 0, delta_kHz: -450, f_min_kHz: 100, f_max_kHz: 400, num_points: 32,
+    }});
+    console.log(JSON.stringify(res.eigenvalues));
+    """)
+    modes = mechanical_modes(np.array([e['re'] + 1j * e['im_kHz'] * kHz for e in out]))
+    np.testing.assert_allclose(modes, mechanical_modes(comb_multitrap(N).drift_eigenvalues), rtol=0, atol=1e-6 * kHz)
 
-    # 2. Core Python LAM heterodyne spectrum vs GA_ARRAY exported log10_Saa
-    s_aa_py = np.real(mtrap.heterodyne_spectrum(LAM))
-    s_aa_ga = 10.0 ** np.interp(ω_sample / kHz, f_het, _decode8(entry['log10_Saa']))
-    # 8-bit log10 quantisation has step ~0.04 in log10 (~10% linear tolerance)
-    np.testing.assert_allclose(np.log10(s_aa_ga), np.log10(s_aa_py), atol=0.06)
 
-    # 3. Web Labs cavity_physics.js comb eigenvalues vs Core Python
-    if NODE is not None:
-        js_mod = json.dumps((STATIC_DIR / 'coherent_scattering_cavity' / 'cavity_physics.js').as_uri())
-        out = node_json(f"""
-        import {{ computeCavitySpectraJS }} from {js_mod};
-        const res = computeCavitySpectraJS({{
-          mode: 'comb', num_traps: {N}, axes: 2,
-          comb_mid_kHz: 300.0, comb_span_kHz: {spacing * (2 * N - 1):.12f},
-          comb_g_kHz: -40.0, phi2_deg: 0.0,
-          delta_kHz: -450.0,
-          f_min_kHz: 100.0, f_max_kHz: 400.0, num_points: 32,
-        }});
-        console.log(JSON.stringify({{ eigs: res.eigenvalues }}));
-        """)
-        js_lower = [e for e in out['eigs'] if e['im_kHz'] < -1e-6]
-        cav_idx = int(np.argmin([e['re'] for e in js_lower]))
-        js_mech = [e for i, e in enumerate(js_lower) if i != cav_idx]
-        js_mech.sort(key=lambda e: -e['im_kHz'])
-        js_f = np.array([-e['im_kHz'] for e in js_mech])
-        js_w = np.array([-2.0 * e['re'] / kHz for e in js_mech])
-        np.testing.assert_allclose(js_f, -mech.imag / kHz, atol=1e-2)
-        np.testing.assert_allclose(js_w, -2 * mech.real / kHz, atol=1e-2)
-
-    # 4. Fortran shared library (if built locally / in CI) vs Core Python
-    lf = _try_load_fortran()
-    if lf is not None:
-        f_eigs = lf.cavity_drift_eigenvalues(mtrap)
-        f_lower = f_eigs[f_eigs.imag < -1e-6 * kHz]
-        f_mech = np.delete(f_lower, int(np.argmin(f_lower.real)))
-        f_mech = f_mech[np.argsort(-f_mech.imag)]
-        np.testing.assert_allclose(f_mech, mech, rtol=1e-11, atol=1e-9 * kHz)
-        f_spec = lf.cavity_spectra(mtrap, method='lam')
-        np.testing.assert_allclose(f_spec['heterodyne'], s_aa_py, rtol=1e-12)
+@requires_ga_docs
+@pytest.mark.parametrize('N', [4, 8])
+def test_comb_modes_and_spectrum_of_the_fortran_engine(N):
+    lf, mtrap = fortran_engine(), comb_multitrap(N)
+    modes = mechanical_modes(lf.cavity_drift_eigenvalues(mtrap))
+    np.testing.assert_allclose(modes, mechanical_modes(mtrap.drift_eigenvalues), rtol=1e-11, atol=1e-9 * kHz)
+    spectrum = lf.cavity_spectra(mtrap, method='lam')['heterodyne']
+    np.testing.assert_allclose(spectrum, np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
 
 
 # ==================================================================================================
-# 2. Tier-2 `numga` Direct 4-Way Parity (runs whenever `levisim[ga]` is installed)
+# 2. `levisim.ga` itself (runs whenever `levisim[ga]` is installed)
 # ==================================================================================================
 @pytest.mark.ga
 @pytest.mark.skipif(not HAS_NUMGA, reason='numga optional dependency not installed')
-def test_ga_numga_4way_array_and_noise_parity():
-    """Direct levisim.ga.array_modes & directional_noise match Python, Web JS, and Fortran to ~1e-12."""
-    from levisim.ga import array_modes, directional_noise
+def test_ga_array_spectrum_is_that_of_multitrap():
+    from levisim.ga import array_modes
 
-    ω = np.linspace(-350, 350, 15) * kHz
-    mtrap = MultiTrap(
-        num_traps=4, Cartesian_axes_per_trap=2,
-        gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs,
-        toy_params=dict(Ω_model='equal spacing', Ω_mid=300 * kHz, Ω_span=(100 / 15) * 7 * kHz, toy_gx=-40 * kHz, toy_gy=-40 * kHz),
-        ω_range=ω,
-    )
+    mtrap = comb_multitrap(4)
     Ω, Γ, g, Δ, κ = array_modes.from_multitrap(mtrap)
-    occ = 1.0 / np.expm1(hbar * Ω / (kB * DEFAULT_gas_kwargs['T']))
-    s_ga = array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occ, ω)
-    s_py = np.real(mtrap.heterodyne_spectrum(LAM))
-    np.testing.assert_allclose(s_ga, s_py, rtol=1e-12)
+    occupation = 1.0 / np.expm1(hbar * Ω / (kB * DEFAULT_gas_kwargs['T']))
+    spectrum = array_modes.output_spectrum(Ω, Γ, g, Δ, κ, occupation, mtrap.ω_range)
+    np.testing.assert_allclose(spectrum, np.real(mtrap.heterodyne_spectrum(LAM)), rtol=1e-12)
 
-    lf = _try_load_fortran()
-    if lf is not None:
-        np.testing.assert_allclose(s_ga, lf.cavity_spectra(mtrap, method='lam')['heterodyne'], rtol=1e-12)
 
-    trap = Trap()
-    ω_n = np.linspace(125, 165, 9) * kHz
-    S = directional_noise.spectral_map(trap, ω_n)
-    np.testing.assert_allclose(np.real(directional_noise.cross_spectrum(S)), trap.theory.Cxy(ω_n), rtol=1e-12)
-    np.testing.assert_allclose(directional_noise.circulation(S), trap.theory.Qxy(ω_n), rtol=1e-12)
+@pytest.mark.ga
+@pytest.mark.skipif(not HAS_NUMGA, reason='numga optional dependency not installed')
+def test_ga_directional_noise_is_that_of_the_core():
+    from levisim.ga import directional_noise
+
+    trap, ω = Trap(), np.linspace(125, 165, 9) * kHz
+    S = directional_noise.spectral_map(trap, ω)
+    np.testing.assert_allclose(np.real(directional_noise.cross_spectrum(S)), trap.theory.Cxy(ω), rtol=1e-12)
+    np.testing.assert_allclose(directional_noise.circulation(S), trap.theory.Qxy(ω), rtol=1e-12)
 
 
 # ==================================================================================================

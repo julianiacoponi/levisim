@@ -537,6 +537,53 @@ def test_cavity_lossy_and_multiport_parity(method, port_mode):
     _assert_cavity_parity(mtrap, method)
 
 
+def _langevin_spectra(delta, kappa, theta_hom, noise_photons, omega_m, gamma_m, g_light, phase, n_bath, g_mech, omega_grid):
+    """
+    Homodyne, heterodyne and position spectra from the Langevin equations, written down without levisim ::
+
+        ȧ = (iΔ - κ/2) a + i Σ G_j q_j + √κ a_in,          G_j = g_j exp(iφ_j),  q_j = b_j + b_j†
+        ḃ_j = -(iΩ_j + Γ_j/2) b_j + i (G_j* a + G_j a†) + i Σ g_jk q_k + √Γ_j b_in,
+        a_out = a_in - √κ a,   h = a_out exp(iθ) + a_out† exp(-iθ),   S(ω) = Σ |T(ω)|² (n + 1 or n)
+    """
+    N = len(omega_m)
+    G = np.asarray(g_light) * np.exp(1j * np.asarray(phase))
+    A = np.zeros((2 * N + 2, 2 * N + 2), complex)                              # of (a, a†, b₁, b₁†, ...)
+    q = np.zeros((N, 2 * N + 2))
+    q[np.arange(N), 2 + 2 * np.arange(N)] = q[np.arange(N), 3 + 2 * np.arange(N)] = 1
+    A[0], A[1] = 1j * G @ q, -1j * G.conj() @ q
+    A[0, 0], A[1, 1] = 1j * delta - kappa / 2, -1j * delta - kappa / 2
+    for j in range(N):
+        force = 1j * np.asarray(g_mech)[j] @ q
+        force[0], force[1] = 1j * G[j].conj(), 1j * G[j]
+        A[2 + 2 * j], A[3 + 2 * j] = force, -force
+        A[2 + 2 * j, 2 + 2 * j] -= 1j * omega_m[j] + gamma_m[j] / 2
+        A[3 + 2 * j, 3 + 2 * j] += 1j * omega_m[j] - gamma_m[j] / 2
+    rates = np.sqrt(np.r_[kappa, kappa, np.repeat(gamma_m, 2)])
+    quanta = np.r_[noise_photons + 1, noise_photons, np.c_[np.asarray(n_bath) + 1, n_bath].ravel()]
+    T = np.linalg.solve(-1j * omega_grid[:, None, None] * np.eye(2 * N + 2) - A, np.diag(rates).astype(complex)[None])
+    a_out = np.eye(2 * N + 2)[:2] - np.sqrt(kappa) * T[:, :2]
+    h = a_out[:, 0] * np.exp(1j * theta_hom) + a_out[:, 1] * np.exp(-1j * theta_hom)
+    return np.abs(h)**2 @ quanta, np.abs(a_out[:, 0])**2 @ quanta, np.abs(q @ T)**2 @ quanta
+
+
+@pytest.mark.parametrize('method', ['lam', 'hybrid'])
+def test_cavity_spectra_follow_from_the_langevin_equations(method):
+    """Thermal light at the input, direct couplings with g_jk ≠ g_kj, three motions and no special angle; then the empty cavity"""
+    system = dict(
+        delta=-240 * kHz, kappa=190 * kHz, theta_hom=0.4, noise_photons=0.7, omega_m=np.array([151.0, 133.0, 46.0]) * kHz,
+        gamma_m=np.array([1.3, 0.9, 0.5]) * kHz, g_light=np.array([-14.0, 9.0, 5.0]) * kHz, phase=np.array([0.3, 1.1, -0.7]),
+        n_bath=np.array([4.0, 0.6, 11.0]), g_mech=np.array([[0, 3.0, 1.0], [-1.5, 0, 2.0], [0.4, -0.8, 0]]) * kHz,
+        omega_grid=np.linspace(-200, 200, 41) * kHz)
+    spectra = lf.cavity_spectra_raw(**system, method=method)
+    for name, expected in zip(['homodyne', 'heterodyne', 'position_psd'], _langevin_spectra(**system)):
+        np.testing.assert_allclose(spectra[name], expected, rtol=1e-11, err_msg=name)
+
+    # an empty cavity returns the light that enters it: 2n + 1 in homodyne, n + 1 in heterodyne detection
+    empty = lf.cavity_spectra_raw(**{**system, 'g_light': np.zeros(3)}, method=method)
+    np.testing.assert_allclose(empty['homodyne'], 2 * 0.7 + 1, rtol=1e-12)
+    np.testing.assert_allclose(empty['heterodyne'], 0.7 + 1, rtol=1e-12)
+
+
 def test_cavity_zero_coupling_guard():
     """Modes with d.g == 0 (e.g. z at node Φ=pi/2) do not trigger division by zero."""
     omega_range = np.linspace(20.0, 180.0, 32) * kHz

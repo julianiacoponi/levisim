@@ -11,11 +11,13 @@ import copy
 import numpy as np
 import pytest
 
-from levisim.core.units import degrees, kHz
+from levisim.core.constants import kB, ħ
+from levisim.core.units import degrees, kHz, mbar
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod, SpectrumType
 from levisim.multiphysics.enums.parameter import Parameter, ParameterType
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.animations import (
+    calculate_phonons_and_temperatures_from_PSD,
     calculate_spectra_for_all_frames,
     update_parameter_in_multitrap_kwargs,
 )
@@ -72,6 +74,30 @@ def test_homodyne_angle_frames_differ():
         method=QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL,
     )
     assert np.max(np.abs(all_spectra[1] / all_spectra[0] - 1)) > 1e-3
+
+
+@pytest.mark.parametrize('kind, value, read', [
+    (ParameterType.CAVITY_DETUNING, -612 * kHz, lambda m: m.cavity.Δ),
+    (ParameterType.OPTICAL_DAMPING, 251 * kHz, lambda m: m.cavity.κ),
+    (ParameterType.HOMODYNE_ANGLE, 0.61, lambda m: m.cavity.θhom),
+    (ParameterType.AIR_PRESSURE, 0.37 * mbar, lambda m: m.gas.P),
+    (ParameterType.AIR_TEMPERATURE, 77.0, lambda m: m.gas.T),
+    (ParameterType.LIGHT_MECH_COUPLING, -33 * kHz, lambda m: m.dimensions['x2'].g),
+    (ParameterType.LIGHT_MECH_COUPLING, -33 * kHz, lambda m: m.dimensions['y1'].g),
+], ids=['Δ', 'κ', 'θhom', 'P', 'T', 'g of x2', 'g of y1'])
+def test_an_animated_parameter_reaches_the_quantity_it_names(kind, value, read):
+    kwargs = toy_kwargs() | dict(Cartesian_axes_per_trap=2, toy_params=dict(
+        Ω_model='equal spacing', Ω_mid=300*kHz, Ω_span=20*kHz, toy_gx=-40*kHz, toy_gy=-40*kHz))
+    changed = MultiTrap(**update_parameter_in_multitrap_kwargs(kwargs, parameter(kind, 1.0, [value]), value))
+    assert read(changed) == pytest.approx(value, rel=1e-12, abs=0)
+    assert read(MultiTrap(**kwargs)) != pytest.approx(value, rel=0.1, abs=0)
+
+
+@pytest.mark.parametrize('axes', [2, ('x', 'z')])
+def test_evaluation_order_selects_the_power_series_below_the_highest_order(axes):
+    order = parameter(ParameterType.EVALUATION_ORDER, 1, [1])
+    methods = [update_parameter_in_multitrap_kwargs(dict(num_traps=2, Cartesian_axes_per_trap=axes), order, n)['QLT_method'] for n in (1, 3, 4)]
+    assert methods == [QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION] * 2 + [QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION]
 
 
 def test_unknown_parameter_type_raises():
@@ -131,8 +157,6 @@ def test_heatmap_frames_pair_titles_and_spectra_in_forward_order():
 
 def test_psd_phonon_and_temperature_helpers_one_sided_vs_two_sided_and_zpf_scaled():
     """Positive-only ω_range and symmetric two-sided ω_range must give the same T, for both zpf_scaled flags"""
-    from levisim.multiphysics.utils.animations import calculate_phonons_and_temperatures_from_PSD
-
     T_bath = 300.0
     Ω0 = 100 * kHz
     # Uncoupled 1D bead: exact Lorentzian with known variance kB*T/(m*Ω0^2)
@@ -162,3 +186,21 @@ def test_psd_phonon_and_temperature_helpers_one_sided_vs_two_sided_and_zpf_scale
     assert Tph_pos == pytest.approx(Tph_sym, rel=1e-3)
     assert ph_zpf == pytest.approx(ph_pos, rel=1e-12)
     assert Tvar_zpf == pytest.approx(Tvar_pos, rel=1e-12)
+
+
+@pytest.mark.parametrize('side', ['positive', 'negative', 'both'])
+def test_phonons_near_the_ground_state_from_one_sideband_or_both(side):
+    """The areas are n + 1, n and 2n + 1; at the 6e7 phonons of 300 K the three could not be told apart"""
+    Ω, T = 100 * kHz, 10e-6
+    n = 1 / np.expm1(ħ * Ω / (kB * T))
+    assert 1 < n < 2
+    ω = np.linspace(0, 150, 6001) * kHz
+    ω = {'positive': ω, 'negative': -ω[::-1], 'both': np.concatenate([-ω[:0:-1], ω])}[side]
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, toy_params=dict(Ω_model='custom', toy_Ωjn_dict={'x1': Ω}, toy_gx=0.0),
+                      gas_kwargs=dict(T=T, P=2e-4*mbar), ω_range=ω)
+    S_qq = mtrap.position_power_spectrum('x1', QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL, zpf_scaled=True)
+    phonons, T_phonons, T_variance = calculate_phonons_and_temperatures_from_PSD(mtrap, np.real(S_qq), 'x1', zpf_scaled=True)
+    # the wings of the line, 0.8 kHz wide, beyond 150 kHz and on the other side of 0 hold up to 0.5 % of the area
+    assert phonons == pytest.approx(n, rel=0.01, abs=0)
+    assert T_phonons == pytest.approx(n * ħ * Ω / kB, rel=0.01, abs=0)
+    assert T_variance == pytest.approx((2 * n + 1) * ħ * Ω / (2 * kB), rel=0.01, abs=0)

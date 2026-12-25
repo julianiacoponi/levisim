@@ -79,6 +79,20 @@ def test_expected_name_is_importable_from_the_top_level(name):
     assert hasattr(levisim, name), f'levisim.{name} is gone'
 
 
+def test_star_import_binds_the_names_and_the_units_are_those_of_core():
+    """hasattr is not enough: a name outside __all__ resolves as an attribute, but the star import does not bind it"""
+    namespace = {}
+    exec('from levisim import *', namespace)
+    for name in ('MultiTrap', 'Trap', 'Cavity', 'Bead', 'Gas', 'Tweezer', 'FreeSpaceSimulation', 'CavitySimulation', 'PaulTrap',
+                 'MagneticTrap', 'DarkFocusTweezer', 'QuantumLinearTheoryMethod', 'kHz', 'mbar', 'ħ', 'kB'):
+        assert name in namespace, name
+    for module in (units, constants):
+        shared = set(module.__all__) & set(levisim.__all__)
+        assert len(shared) > 10
+        for name in shared:
+            assert namespace[name] == getattr(module, name), name
+
+
 def test_every_lazy_name_resolves():
     """A name that its module does not have would only raise when somebody uses it for the first time"""
     for name in (*levisim._PUBLIC_EXPORTS, *levisim._BACKCOMPAT_EXPORTS):
