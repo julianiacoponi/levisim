@@ -362,7 +362,7 @@ def finite_size_torque_stiffness(stiffness, second_moment, α_lab=None, polarisa
     Torque stiffness K_ij = -∂τ_i/∂θ_j of `finite_size_torque` (same arguments) for small lab rotations
     θ at the current orientation. With a stiffness k = m·diag(Ωx², Ωy², Ωz²) that does not depend on the
     orientation (no α_lab), an ellipsoid with principal axes along the lab axes has τ = 0 and
-    K_x = (Ωz² - Ωy²)·(S_yy - S_zz), so that Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
+    K_x = m(Ωz² - Ωy²)·(S_yy - S_zz), so that Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
     [N·m/rad]
     """
     k = np.asarray(stiffness, dtype=float)

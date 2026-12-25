@@ -75,7 +75,8 @@ class FocussingOptics:
         # Incoming Gaussian beam waist [m]
         self.w0 = float(kwargs.get('w0', 5*mm))
 
-        # Focal length of focussing lens [m] (default integer + 0.75 λ -> positive real amplitude)
+        # Focal length of focussing lens [m] (default an integer + 0.75 wavelengths in vacuum: with n = 1
+        # the amplitude Σ is real and positive, in air its phase is 0.40 π)
         self.focal_length = float(kwargs.get('focal_length', 2935.75 * self.λ))
 
         # Numerical aperture of focussing lens [·]
@@ -148,7 +149,7 @@ class FocussingOptics:
             f'\n        aperture radius, a = f sin(θ_max) = {self.aperture_radius / mm:.3f} mm'
             f'\n        filling factor, f0 = w0/a = {self.f0:.3f}'
             f'\n        Fresnel number, F = a²/(f·λ/n) = {self.Fresnel_number:.3f}'
-            f'\n        Σ = {self.Σ / (Volt / μm):.3e} V/m'
+            f'\n        Σ = {self.Σ / (Volt / μm):.3e} V/μm'
             f'\n        Σ / Z_imp = {self.Σ / self.Z_impedance:.3e} A/m'
             f'\n)'
         )
@@ -646,7 +647,8 @@ class FocussingOptics:
         Gradient force due to intensity of the focussed electric field on a nanosphere
         with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`).
         Optional positional `*varargs` (grid spacings or coordinate arrays) are forwarded to
-        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted). An anisotropic particle enters
+        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted). Returns an array for an `I` of one
+        dimension, else a list with one array per axis of `I`. An anisotropic particle enters
         with its polarisability along x only, which leaves out its response to the y and z components
         that the focussed field has off the axis.
         [N]
@@ -654,7 +656,7 @@ class FocussingOptics:
         Re_α = np.real(self._resolve_polarisability(α=α, particle=particle))
         grad_I = np.gradient(I, *varargs)
         factor = Re_α / (2 * self.Y_admittance)
-        if isinstance(grad_I, list):
+        if isinstance(grad_I, (list, tuple)):
             return [factor * g for g in grad_I]
         return factor * grad_I
 

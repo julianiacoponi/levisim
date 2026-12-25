@@ -66,8 +66,8 @@ class Tweezer(ForceElement):
     (the same arithmetic as `Trap.Ftw`), `potential` the dipole energy ``-(Re α_eff/4)|E|²``, `stiffness`
     the Hessian (closed form at the focus) and `noise` the photon-recoil force noise.
 
-    The light is polarised along the lab y axis (`polarisation`). For a non-spherical or
-    birefringent particle in a fixed orientation, α_eff is the projection ê·α_eff·ê of its lab-frame
+    The light is polarised along the lab y axis unless `polarisation` is given. For a non-spherical or
+    birefringent particle in a fixed orientation, α_eff is the projection ê*·α_eff·ê of its lab-frame
     tensor on that polarisation (`effective_polarisability`), which sets the translational trap.
     """
 
@@ -340,7 +340,7 @@ class Tweezer(ForceElement):
     def ellipticity(self):
         """
         Ellipticity of the Gaussian beam
-        a.k.a. its eccentricity 0 < e < 1
+        a.k.a. its eccentricity 0 ≤ e < 1
         NOTE: https://mathworld.wolfram.com/Ellipticity.html
         [·]
         """
@@ -433,8 +433,8 @@ class Tweezer(ForceElement):
         The time-dependent phase of the electric field, kz + ψ_G(z) - ωt + φ
         [·]
         """
-        # NOTE: this is the only temporal function, but is not actually used
-        # since this oscillation is averaged out via the rotating wave approximation
+        # NOTE: this and E_field are the only temporal functions; the dynamics do not use them,
+        # since the forces are averages over the optical cycle
         return self.k * z + self.Gouy(z) - self.ω * t + self.φ
 
     def E_field(self, x, y, z, t):
@@ -476,7 +476,7 @@ class Tweezer(ForceElement):
         (0: linear along ê1, π/4: circular) and major axis ê1 = (-sin ζ, cos ζ, 0) at the angle ζ
         from levisim's y axis, ê2 = ẑ × ê1. The light's spin Im(ê* × ê) is sin 2ψ·ẑ, so ψ > 0 turns
         a particle about +z, the propagation direction (as Rudolph et al., Phys. Rev. A 103, 043514
-        (2021), Eq. (12), whose ζ is measured from x)
+        (2021), Eq. (12), whose ζ is measured from x towards -y)
         [·]
         """
         e1 = np.array([-np.sin(ζ), np.cos(ζ), 0.0])
@@ -485,7 +485,7 @@ class Tweezer(ForceElement):
 
     @property
     def has_default_polarisation(self):
-        """Whether the light is linearly polarised along y, levisim's default [bool]"""
+        """Whether no `polarisation` was given, so that the light is linearly polarised along y [bool]"""
         return getattr(self, '_polarisation', None) is None
 
     @property
@@ -554,9 +554,9 @@ class Tweezer(ForceElement):
             ∂_j p = ∂_j α E,   ∂_j α = G_j α - α G_j
 
         For linear polarisation along y and a particle whose principal axes lie along the lab axes
-        it is diag(½E0²(α_y - α_z), 0, ½E0²(α_y - α_x)) with Re α_eff: rotations about x and z are
-        confined when the most polarisable axis is along the polarisation, and rotation about the
-        polarisation is free.
+        it is diag(½E0²(α_y - α_z), 0, ½E0²(α_y - α_x)) with Re α_eff (the second term adds the relative
+        2(k³α/(6πε0))², 6e-4 for silica of radius 80 nm): rotations about x and z are confined when the most
+        polarisable axis is along the polarisation, and rotation about the polarisation is free.
         [N·m/rad]
         """
         from levisim.physics.rotation import rotated_tensor_derivatives
@@ -600,9 +600,9 @@ class Tweezer(ForceElement):
         Effective polarisability of the particle at this tweezer's wavenumber, including the
         radiation reaction: α_eff = α / (1 - i k³α/(6πε0)) (`Trap.α_eff`) for an isotropic sphere.
         For any other particle (a non-spherical shape, a birefringent material or a tabulated
-        particle) it is ê·α_eff·ê, the lab-frame tensor α_eff = α_lab (𝟙 - i k³α_lab/(6πε0))⁻¹ of the
-        particle's current orientation projected on the polarisation ê = ŷ
-        (`Particle.effective_polarisability_along`).
+        particle) it is ê*·α_eff·ê, the lab-frame tensor α_eff = α_lab (𝟙 - i k³α_lab/(6πε0))⁻¹ of the
+        particle's current orientation projected on the polarisation ê (`polarisation`, by default ŷ;
+        `Particle.effective_polarisability_along`).
         [complex Fm²]
         """
         if _has_scalar_polarisability(particle):
