@@ -243,8 +243,8 @@ def test_far_field_coupling_is_rieser_eq_s3(field):
 def test_first_order_force_is_the_gradient_of_rieser_eq_s2():
     # independent check with Jackson's dipole field: for real polarisabilities the first-order force
     # is F_n = ∇_n Re[α_n·α_m/(2ε0)·E_n*(r_n)·G(r_n - r_m)·E_m(r_m)] (Rieser et al. 2022, Eq. (S2),
-    # whose G·p/ε0 is Jackson's field of p). A 30 nm sphere keeps Im α/Re α (not in S2) at 1e-3.
-    traps = pair(2.3*μm, φ1=0.7, axis=(0.8, 0.6, 0), r=30*nm, P=(300*mW, 500*mW))
+    # whose G·p/ε0 is Jackson's field of p). Im α/Re α, which S2 leaves out, is 3e-5 for a sphere of 10 nm.
+    traps = pair(2.3*μm, φ1=0.7, axis=(0.8, 0.6, 0), r=10*nm, P=(300*mW, 500*mW))
     positions, particles = at_foci(traps)
     positions = positions + np.array([[10, -20, 30], [-15, 5, 25]]) * nm
     α = [np.real(trap.tweezer.effective_polarisability(trap.bead)) for trap in traps]
@@ -264,23 +264,25 @@ def test_first_order_force_is_the_gradient_of_rieser_eq_s2():
             e[a] = h
             F[n, a] = (W(n, positions[n] + e, positions[1 - n]) - W(n, positions[n] - e, positions[1 - n])) / (2*h)
     np.testing.assert_allclose(OpticalBinding(traps=traps).forces(positions, particles), F, rtol=0,
-                               atol=5e-3 * np.abs(F).max())
+                               atol=2e-4 * np.abs(F).max())
 
 
 def test_reciprocal_and_antireciprocal_parts():
-    traps = pair(3.0*μm, φ1=0.0)
-    positions, particles = at_foci(traps)
-    parts = OpticalBinding(traps=traps).coupling_decomposition(positions, particles)
-    np.testing.assert_allclose(parts['K'], parts['reciprocal'] + parts['antireciprocal'])
-    # equal phases and identical particles: the zz coupling is reciprocal
     z1, z2 = 2, 5
-    assert parts['antireciprocal'][z1, z2] == pytest.approx(0, abs=1e-12 * abs(parts['K'][z1, z2]))
-    traps = pair(3.0*μm, φ1=π/2)
+    # equal phases and identical particles: the zz coupling is reciprocal
+    traps = pair(3.0*μm, φ1=0.0)
     parts = OpticalBinding(traps=traps).coupling_decomposition(*at_foci(traps))
-    _, k2, _ = far_field_constants(traps)
-    # Rieser Eq. (1): K_12 = -(k1 + k2), K_21 = -(k1 - k2): anti-reciprocal part -k2 on [z1, z2]
-    assert parts['antireciprocal'][z1, z2] == pytest.approx(-k2, rel=0.15)
-    assert parts['K'][z1, z1] - parts['K'][z2, z2] == pytest.approx(2 * k2, rel=0.15)
+    assert parts['antireciprocal'][z1, z2] == pytest.approx(0, abs=1e-12 * abs(parts['K'][z1, z2]))
+    # Rieser Eq. (1): K_12 = -(k1 + k2), K_21 = -(k1 - k2), i.e. -k1 and -k2 on [z1, z2], for small spheres far
+    # apart; on the diagonal the axial fall of the tweezer's amplitude adds 1/(k'·zR)²
+    for Δφ in (0.0, 0.6, π/2):
+        traps = pair(64*μm, φ1=Δφ, r=20*nm)
+        parts = OpticalBinding(traps=traps).coupling_decomposition(*at_foci(traps))
+        k1, k2, envelope = far_field_constants(traps)
+        diagonal = 1 + 1 / (traps[0].tweezer.k * traps[0].tweezer.zR - 1)**2
+        assert parts['reciprocal'][z1, z2] == pytest.approx(-k1, abs=1e-3 * envelope)
+        assert parts['antireciprocal'][z1, z2] == pytest.approx(-k2, abs=1e-3 * envelope)
+        assert parts['K'][z1, z1] - parts['K'][z2, z2] == pytest.approx(2 * k2 * diagonal, abs=1e-3 * envelope)
 
 
 def test_zero_far_field_along_the_polarisation():
@@ -293,10 +295,10 @@ def test_zero_far_field_along_the_polarisation():
             K = OpticalBinding(traps=traps).stiffness_blocks(*at_foci(traps))
             values.append(abs(K[0, 1, 2, 2]))
         return max(values)
-    ratio_x = envelope((1, 0, 0), 16*μm) / envelope((1, 0, 0), 4*μm)
-    ratio_y = envelope((0, 1, 0), 16*μm) / envelope((0, 1, 0), 4*μm)
-    assert ratio_x == pytest.approx(1/4, rel=0.15)
-    assert ratio_y == pytest.approx(1/16, rel=0.25)
+    ratio_x = envelope((1, 0, 0), 256*μm) / envelope((1, 0, 0), 64*μm)
+    ratio_y = envelope((0, 1, 0), 256*μm) / envelope((0, 1, 0), 64*μm)
+    assert ratio_x == pytest.approx(1/4, rel=5e-3)
+    assert ratio_y == pytest.approx(1/16, rel=5e-3)
     # Rieser et al. (2022), Eq. (S9): at d0 = 3λ the residual coupling for polarisation along the
     # separation is estimated as 2/(kd)² = 5.6e-3 of the coupling at Θ = 0 (radial near field only);
     # the full model stays below that estimate
@@ -417,7 +419,8 @@ def test_multitrap_attaches_its_traps_and_converts_the_stiffness():
 
 def test_rieser_normal_mode_splitting_at_equal_frequencies():
     # Δφ = 0 at d0 = 3.15 μm: conservative coupling, the CoM mode (z1 = z2) keeps the frequency of one particle
-    # alone and the breathing mode (z1 = -z2) moves by ≈ 2g (Rieser et al. 2022, Eq. (S7))
+    # alone and the breathing mode (z1 = -z2) moves by ≈ 2g (Rieser et al. 2022, Eq. (S7)); exactly, the squares of the
+    # two frequencies are Ω² ∓ 2gΩ
     mtrap = rieser_mtrap(3.15*μm, 0.0)
     labels = mtrap.labels
     g = mtrap.mechanical_coupling_matrix[labels.index('z1'), labels.index('z2')]
@@ -429,8 +432,11 @@ def test_rieser_normal_mode_splitting_at_equal_frequencies():
     CoM, breathing = np.abs(λ[z2_over_z1.real > 0].imag), np.abs(λ[z2_over_z1.real < 0].imag)
     Ω = mtrap.dimensions['z1'].Ω
     np.testing.assert_allclose(CoM, mtrap.traps[0].Ωj['z'], rtol=2e-3)       # exact up to 1/(k'·zR)²
-    np.testing.assert_allclose(breathing - CoM, 2 * g, rtol=0.05)
-    assert g / Ω == pytest.approx(0.0876, abs=0.002)
+    np.testing.assert_allclose(CoM, np.sqrt(Ω**2 - 2*g*Ω), rtol=1e-9)
+    np.testing.assert_allclose(breathing, np.sqrt(Ω**2 + 2*g*Ω), rtol=1e-9)
+    # g is that of the far field, k1/(2mΩ), up to the near field (1.5 % at this distance)
+    k1, _, _ = far_field_constants(mtrap.traps)
+    np.testing.assert_allclose(g, k1 / (2 * mtrap.traps[0].bead.m * Ω), rtol=0.02)
 
 
 def test_multi_particle_simulation_adds_the_binding_forces():
@@ -499,7 +505,7 @@ def test_multitrap_phase_sign_convention_reaches_the_binding(given_traps):
         i, j = mtrap.labels.index('z1'), mtrap.labels.index('z2')
         g = mtrap.mechanical_coupling_matrix
         couplings.append(np.array([g[i, j], g[j, i]]) * ħ / (z1.zpf * z2.zpf))
-        np.testing.assert_allclose(couplings[-1], [k1 + k2, k1 - k2], rtol=0.02)
+        np.testing.assert_allclose(couplings[-1], [k1 + k2, k1 - k2], rtol=3e-3)
     np.testing.assert_allclose(couplings[0], couplings[1], rtol=1e-12)
 
 

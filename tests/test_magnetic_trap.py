@@ -436,7 +436,6 @@ def _quadrupole(G0=1e5, ratios=(1.0, 0.5, -1.5), centre=(0, 0, 0)):
     return LocalFieldExpansion(gradient=G0 * np.diag(ratios), centre=centre)
 
 
-@pytest.mark.filterwarnings('ignore:invalid value encountered in sqrt:RuntimeWarning')
 def test_frequencies_in_a_pure_quadratic_field():
     particle = Sphere(r=1e-6, material=BISMUTH)
     χ = MagneticTrap(_quadrupole()).susceptibility(particle)[0, 0]
@@ -722,7 +721,6 @@ def test_off_diagonal_stiffness_becomes_intra_trap_couplings():
     assert K[0, 1] > 0 and trap.intra_trap_couplings['xy'] < 0 and trap.intra_trap_couplings['xz'] == 0
 
 
-@pytest.mark.filterwarnings('ignore:invalid value encountered in sqrt:RuntimeWarning')
 def test_hsu_2016_multipole_trap_regression():
     # Hsu et al., Sci. Rep. 6, 30125 (2016): a2 = -1.3 T, a3 = 0.018 T, a4 = 0.72 T, y0 = 75 μm give, for their
     # diamond cluster, ω/2π = (104, 130, 9.6) Hz and y_eq = -19 μm. Their χ is not stated; with
@@ -981,7 +979,6 @@ def _load_numba_elements(monkeypatch):
     return mod
 
 
-@pytest.mark.filterwarnings('ignore:invalid value encountered in sqrt:RuntimeWarning')
 def test_cuboid_numba_matches_numpy_on_edge_extensions_and_faces(monkeypatch):
     ne = _load_numba_elements(monkeypatch)
 
@@ -1111,7 +1108,7 @@ def test_rigid_body_simulation_with_kick():
     )
     # After 10 steps (= 1 μs = duration), total impulse equals K * gas.pth along (cos θ, sin θ, 0)
     expected_p = kick.K * gas.pth * np.array([np.cos(kick.θ), np.sin(kick.θ), 0.0])
-    np.testing.assert_allclose(sim.X[-1, 3:6], expected_p, rtol=1e-2, atol=1e-30)
+    np.testing.assert_allclose(sim.X[-1, 3:6], expected_p, rtol=1e-6, atol=1e-6 * np.abs(expected_p).max())
 
 
 def test_rigid_body_simulation_eddy_current_damping_and_fdt():
