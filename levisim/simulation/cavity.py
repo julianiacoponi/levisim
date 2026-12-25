@@ -619,6 +619,7 @@ class CavitySimulation(StochasticSimulation):
         self.discretise()
         n, q = aug['n'], aug['q']
         K, N = self.num_trajectories, self.num_samples
+        u = self.initial_state()
         growth = self.system.largest_growth_rate()
         if growth > stability_tolerance(self.system.A):
             warnings.warn(
@@ -629,8 +630,6 @@ class CavitySimulation(StochasticSimulation):
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, exact linear model with {} records, seed={!r}',
             N, self.Δt / μs, self.time_length / ms, K, len(self.detection), self.seed,
         )
-        u = self.initial_state()
-
         Y = np.empty((N, K, q))
         states = np.empty((N + 1, K, n)) if self.store_state else None
         if states is not None:
@@ -756,6 +755,7 @@ class CavitySimulation(StochasticSimulation):
         self.discretise()        # Φ, Q of the linearised model over Δt, for record_spectrum
         n, q = aug['n'], aug['q']
         K, N, M = self.num_trajectories, self.num_samples, self.substeps
+        u = self.initial_state()
         growth = self.system.largest_growth_rate()
         if growth > stability_tolerance(self.system.A):
             warnings.warn(
@@ -766,7 +766,6 @@ class CavitySimulation(StochasticSimulation):
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, nonlinear model ({}) with {} records, seed={!r}',
             N, self.Δt / μs, self.time_length / ms, K, self.RK_method, len(self.detection), self.seed,
         )
-        u = self.initial_state()
         Y = np.empty((N, K, q))
         # instantaneous samples need only the requested columns (idx); avoid allocating the full
         # (N + 1, K, n) state history when store_state=False

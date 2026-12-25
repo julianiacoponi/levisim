@@ -36,6 +36,7 @@ from levisim.physics.bead import Bead
 from levisim.physics.cavity import Cavity
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation import (
+    CavitySimulation,
     Heterodyne,
     Homodyne,
     PhaseNoise,
@@ -330,6 +331,21 @@ def test_photon_number_is_the_detected_flux_along_the_static_field():
     # (the noises of linearly dependent records come from the square root of a singular covariance matrix, hence √ε)
     np.testing.assert_allclose(sim.records['ideal'], along_the_field, rtol=0, atol=1e-7 * np.abs(along_the_field).max())
     assert min(abs(ᾱ.real), abs(ᾱ.imag)) > 0.05 * abs(ᾱ), 'both homodyne records should matter'
+
+
+def test_flux_and_carrier_are_those_of_the_detected_port(κ, monkeypatch):
+    """Port 1 of 0.6 κ, 0.3 κ and a loss of 0.1 κ: it emits 0.3 κ·|ᾱ|² photons per second, and its carrier is 2√(η·0.3 κ)·|ᾱ|"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=node - 20 * degrees)], gas_kwargs=shelf.DEFAULT_gas_kwargs,
+                      cavity_kwargs={**shelf.DEFAULT_cavity_kwargs, 'κ_ports': (0.6 * κ, 0.3 * κ), 'κ_loss': 0.1 * κ, 'detected_port': 1})
+    α, η = complex(mtrap.cavity.αR, mtrap.cavity.αI), 0.3
+    flux = 0.3 * κ * abs(α)**2
+    monkeypatch.setattr(CavitySimulation, 'standard_normals', lambda self, shape: np.zeros(shape))
+    sim = mtrap.simulate(num_samples=64, detection=[PhotonNumber(η=η, units='photons/s', label='flux'),
+                                                    Homodyne(θ=-np.angle(-α), η=η, static_carrier=True, label='carrier')])
+    assert sim.detection[0].mean_flux == pytest.approx(flux, rel=1e-12)
+    shot_noise = sim.record_spectrum('flux', [4.5e6], kind='continuous')[0] / np.sinc(4.5e6 * sim.Δt)**2
+    assert shot_noise == pytest.approx(η * flux, rel=0.01)
+    np.testing.assert_allclose(sim.records['carrier'], 2 * np.sqrt(η * flux), rtol=1e-9)
 
 
 def test_records_load_as_experiment_data(single, tmp_path):

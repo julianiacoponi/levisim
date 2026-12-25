@@ -273,7 +273,7 @@ def test_envelope_hessian_force_and_drive_against_finite_differences(make):
     # the envelope part of the static Hessian: the difference of the full Hessians with and without it
     H = lambda waist: fd_hessian(lambda r: cs.optical_potential(r, trap, E0, α, terms=terms, cavity_waist=waist), h)
     K_env = cs.static_cavity_hessian(trap, E0, α, cavity_waist=w) - cs.static_cavity_hessian(trap, E0, α)
-    np.testing.assert_allclose(H(w) - H(None), K_env, rtol=0, atol=2e-3 * np.abs(K_env).max())
+    np.testing.assert_allclose(H(w) - H(None), K_env, rtol=0, atol=1e-4 * np.abs(K_env).max())
     assert np.abs(K_env).max() < 1e-4 * np.abs(cs.static_cavity_hessian(trap, E0, α)).max()
     d = cs.cavity_axis(trap.drive_tweezer.θ)
     # transverse to the cavity axis (K_env is a difference of two matrices 1e4 times larger)
@@ -285,7 +285,7 @@ def test_envelope_hessian_force_and_drive_against_finite_differences(make):
         U = lambda r: cs.optical_potential(r, trap, E0, α, terms=terms, cavity_waist=waist)
         F_fd = np.array([-(U(r0 + 1e-11 * e[i]) - U(r0 - 1e-11 * e[i])) / 2e-11 for i in range(3)])
         F = cs.optical_force(r0, trap, E0, α, terms=terms, cavity_waist=waist)
-        np.testing.assert_allclose(F, F_fd, rtol=0, atol=1e-6 * np.abs(F).max())
+        np.testing.assert_allclose(F, F_fd, rtol=0, atol=1e-8 * np.abs(F).max())
         # the drive is -(i/ħ)·∂U/∂α* (∂/∂α* = (∂/∂αR + i∂/∂αI)/2), for the bead-frame amplitude (φ = 0)
         ε = 1e-3
         dU_dR = (cs.optical_potential(r0, trap, E0, α + ε, terms=terms, cavity_waist=waist)
@@ -293,7 +293,7 @@ def test_envelope_hessian_force_and_drive_against_finite_differences(make):
         dU_dI = (cs.optical_potential(r0, trap, E0, α + 1j*ε, terms=terms, cavity_waist=waist)
                  - cs.optical_potential(r0, trap, E0, α - 1j*ε, terms=terms, cavity_waist=waist)) / (2 * ε)
         drive = cs.cavity_drive(r0, trap, E0, α, terms=terms, cavity_waist=waist)
-        assert drive == pytest.approx(-1j / ħ * (dU_dR + 1j * dU_dI) / 2, rel=1e-6)
+        assert drive == pytest.approx(-1j / ħ * (dU_dR + 1j * dU_dI) / 2, rel=1e-8)
 
 
 def test_nonlinear_drift_with_the_envelope_matches_the_closed_forms():

@@ -18,7 +18,7 @@ from scipy.integrate import quad, solve_ivp
 from scipy.linalg import expm
 
 from levisim.core.constants import kB, ħ
-from levisim.core.units import K, degrees, kHz, mbar, mm, nm, μs
+from levisim.core.units import Hz, K, degrees, kHz, mbar, mm, nm, μs
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import quadrature_drift_matrix
 from levisim.multiphysics.multitrap import MultiTrap
@@ -27,7 +27,7 @@ from levisim.multiphysics.utils import shelf
 from levisim.physics import coherent_scattering as cs
 from levisim.physics.bead import Bead
 from levisim.physics.fields import PaulTrap
-from levisim.simulation import FreeSpaceSimulation, Homodyne, PhotonNumber, Position
+from levisim.simulation import FreeSpaceSimulation, Heterodyne, Homodyne, PhotonNumber, Position
 from levisim.simulation.backends import numba_available
 from levisim.simulation.cavity import (
     CavitySimulation,
@@ -132,10 +132,10 @@ def test_jacobian_equals_the_drift_matrix_at_the_node(num_traps, axes):
     J = model.jacobian[np.ix_(idx, idx)]
     A = quadrature_drift_matrix(mtrap.drift_matrix)
     scale = np.abs(A).max()
-    assert np.abs(J - A).max() <= 1e-8 * scale
-    # every entry above round-off (MultiTrap's cos(π/2) leaves ~1e-18 relative entries) to 1e-8
+    assert np.abs(J - A).max() <= 1e-11 * scale
+    # every entry above round-off (MultiTrap's cos(π/2) leaves ~1e-18 relative entries) to 1e-11
     big = np.abs(A) > 1e-12 * scale
-    assert np.all(np.abs(J - A)[big] <= 1e-8 * np.abs(A[big]))
+    assert np.all(np.abs(J - A)[big] <= 1e-11 * np.abs(A[big]))
     assert abs(model.α_eq) < 1e-9 and np.abs(model.r_eq).max() < 1e-20
     # the modelled block has MultiTrap's eigenvalues; the axes MultiTrap leaves out are decoupled at
     # the node (gz ∝ cos Φ = 0), so they only add their own weakly damped modes (-Γ/2)
@@ -148,8 +148,8 @@ def test_jacobian_equals_the_drift_matrix_at_the_node(num_traps, axes):
         for a in range(3):
             iX = 2 + 6 * p + 2 * a
             Γ = model.Γ[p, a]
-            assert D[iX, iX] == pytest.approx(Γ / 2, rel=1e-6, abs=1e-9 * scale)
-            assert D[iX + 1, iX + 1] == pytest.approx(-Γ / 2, rel=1e-6, abs=1e-9 * scale)
+            assert D[iX, iX] == pytest.approx(Γ / 2, rel=1e-12, abs=0)
+            assert D[iX + 1, iX + 1] == pytest.approx(-Γ / 2, rel=1e-12, abs=0)
             D[iX, iX] = D[iX + 1, iX + 1] = 0
     assert np.abs(D).max() <= 1e-9 * scale
     # the noise: the symmetric form reproduces QuadratureSystem.from_multitrap's diffusion
@@ -191,18 +191,24 @@ def test_scattering_force_equilibrium_matches_the_trap():
     # the stiffness there is the tweezer's at z_eq (softer than at the focus)
     K_eq = model.stiffness_at_equilibrium()[0]
     K_fd = sum(element.stiffness(np.array([0, 0, trap.z_eq_exact]), trap.bead) for element in trap.fields)
-    np.testing.assert_allclose(np.diag(K_eq), np.diag(K_fd), rtol=1e-6)
+    np.testing.assert_allclose(np.diag(K_eq), np.diag(K_fd), rtol=1e-7)
 
 
 # --------------------------------------------------------------------------------------------------
 # small amplitude: the linear model
 # --------------------------------------------------------------------------------------------------
-def test_everything_linearised_has_no_remainder():
-    mtrap = cold(3)
-    model = NonlinearCavityModel(mtrap, linearised_terms=ALL_TERMS)
-    u = np.random.default_rng(1).normal(size=(5, model.n)) * 100
-    assert np.array_equal(model.remainder(u), np.zeros_like(u))
-    assert NonlinearCavityModel(mtrap).remainder(np.zeros((1, model.n))).max() == 0.0
+def test_the_remainder_is_what_the_linear_model_leaves_out():
+    """
+    remainder(u) = f(u_eq + u) - f(u_eq) - J·u is quadratic in a small u, a quarter for half of it, if J is the whole
+    Jacobian at the equilibrium; with every term linearised there is none
+    """
+    mtrap = physical(1, 3, Φ=[0.6])
+    model = NonlinearCavityModel(mtrap)
+    u = np.random.default_rng(1).normal(size=(1, model.n)) * 20
+    R = [np.linalg.norm(model.remainder(share * u)) for share in (1, 1/2, 1/4)]
+    assert R[2] > 0
+    assert [R[0] / R[1], R[1] / R[2]] == pytest.approx([4, 4], abs=0.1)
+    assert not np.any(NonlinearCavityModel(mtrap, linearised_terms=ALL_TERMS).remainder(u))
 
 
 def test_pathwise_difference_from_the_linear_model_scales_with_amplitude():
@@ -220,8 +226,26 @@ def test_pathwise_difference_from_the_linear_model_scales_with_amplitude():
     assert 5 < differences[0] / differences[1] < 20
 
 
+def expected_psd(sim, label, segment):
+    """
+    The expected value of `averaged_psd` for segments of this many samples: the exact spectrum of the record through their
+    Hann window, i.e. the transform of (autocovariance of the record)·(autocorrelation of the window)
+    """
+    f = np.fft.rfftfreq(2**17, sim.Δt)
+    f[0] = f[1]
+    autocovariance = np.fft.irfft(sim.record_spectrum(label, f, kind='discrete'))[:segment]
+    window = 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(segment) / segment)
+    overlap = np.fft.ifft(np.abs(np.fft.fft(window, 2 * segment))**2).real[:segment] / np.sum(window**2)
+    overlap[1:] *= 2        # the lags of both signs
+    return np.fft.rfft(autocovariance * overlap).real
+
+
 @needs_numba
 def test_small_amplitude_spectra_converge_to_the_linear_model():
+    """
+    The lines are 1 kHz wide and the bins 2.4 kHz, so the window raises their wings, by 5 % in the median over 100-160 kHz:
+    it belongs to the expected value. The tolerances are 5 standard errors of the mean over each band (from 12 seeds)
+    """
     mtrap = cold(0.03)
     detection = lambda: [Homodyne(), Position('x1'), Position('y1')]
     nl = CavitySimulation(mtrap, model='nonlinear', damping='symmetric', num_samples=2**16, Δt=0.1 * μs, seed=21,
@@ -229,13 +253,10 @@ def test_small_amplitude_spectra_converge_to_the_linear_model():
     lin = CavitySimulation(mtrap, model='linear', num_samples=16, Δt=0.1 * μs, seed=1, detection=detection())
     for label in ('homodyne', 'x1', 'y1'):
         f, S = nl.averaged_psd(label, num_segments=16)
-        theory = lin.record_spectrum(label, f[1:], kind='discrete')
-        # the band of the mechanical resonances (100-160 kHz) scatters more from one noise path to the
-        # next: its median ratio for x1 is 1.055, 1.039, 1.076, 1.097 for seeds 21-24 (levisim 0.1.x
-        # parameters) and 1.064 for seed 21 with the radiation-reaction corrected polarisability
-        for (lo, hi), tolerance in zip(((1e3, 100e3), (100e3, 160e3), (160e3, 400e3), (1e6, 4.9e6)), (0.06, 0.12, 0.06, 0.06)):
-            band = (f[1:] > lo) & (f[1:] < hi)
-            assert abs(np.median(S[1:][band] / theory[band]) - 1) < tolerance, (label, lo, hi)
+        ratio = S / expected_psd(lin, label, 2**12)
+        for (lo, hi), tolerance in {(3e3, 100e3): 0.05, (100e3, 160e3): 0.05, (160e3, 400e3): 0.04, (1e6, 4.9e6): 0.015}.items():
+            band = (f > lo) & (f < hi)
+            assert np.mean(ratio[band]) == pytest.approx(1, abs=tolerance), (label, lo, hi)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -398,7 +419,7 @@ def test_unstable_system_grows_at_max_growth_rate_then_saturates():
         i0, i1 = np.argmax(E[k] > 1e4), np.argmax(E[k] > 1e7)
         assert 0 < i0 < i1
         rates.append(np.polyfit(t[i0:i1], np.log(E[k, i0:i1]), 1)[0] / 2)
-    assert np.mean(rates) == pytest.approx(mtrap.max_growth_rate, rel=0.03)
+    assert np.mean(rates) == pytest.approx(mtrap.max_growth_rate, rel=0.03)     # 3 standard errors
     # it saturates: every trajectory peaks within the run and is below its peak at the end (8 ms); the
     # motion stays bounded and finite. How fast a saturated trajectory decays afterwards depends on the
     # noise path: with seed 2 all four were below 10% of their peak at 8 ms in levisim 0.1.x, but with
@@ -486,6 +507,36 @@ def test_both_integrators_reproduce_the_exact_transient_covariance(integrator, s
     assert np.all(np.abs(final.T @ final / K - V) < 5 * standard_error)
 
 
+def test_the_noises_of_the_substeps_add_up_to_that_of_the_step():
+    """The half and full linear steps of substeps=4 have together the exact covariance Q(Δt) of one step"""
+    sim = CavitySimulation(physical(1, 3, Φ=[0.6]), model='nonlinear', num_samples=2, Δt=0.4 * μs, substeps=4, seed=1,
+                           detection=[Position('x1')], backend='numpy')
+    split, augmented = sim.split, sim.augmented
+    Q = van_loan_discretisation(augmented['A'], augmented['B'] @ augmented['N'] @ augmented['B'].T, sim.Δt)[1]
+    V = split['L_half'] @ split['L_half'].T
+    for step in ('full', 'full', 'full', 'half'):
+        V = split[f'Φ_{step}'] @ V @ split[f'Φ_{step}'].T + split[f'L_{step}'] @ split[f'L_{step}'].T
+    np.testing.assert_allclose(V, Q, rtol=0, atol=1e-12 * np.abs(Q).max())
+
+
+def test_an_rf_field_goes_on_from_one_block_of_random_numbers_to_the_next(monkeypatch):
+    monkeypatch.setattr(CavitySimulation, 'standard_normals', lambda self, shape: np.zeros(shape))
+    system = paul_and_tweezer()
+    whole, parts = (CavitySimulation(system, model='nonlinear', num_samples=200, Δt=0.02 * μs, chunk_size=chunk_size,
+                                     detection=[Position('x1')], backend='numpy', initial_state=np.full(8, 100.0)).records['x1']
+                    for chunk_size in (200, 37))
+    assert np.ptp(whole) > 0
+    np.testing.assert_allclose(parts, whole, rtol=0, atol=1e-10 * np.abs(whole).max())
+
+
+def test_the_feedback_option_adds_a_damping_without_noise():
+    """z at the node, uncoupled: with feedback=True its variance falls by Γ/(Γ + Γ_fb)"""
+    mtrap = physical(1, 3, Φ=[node], trap_kwargs=[{'Γ_fbx': 0, 'Γ_fby': 0, 'Γ_fbz': 50.0}])
+    without, cooled = (NonlinearCavityModel(mtrap, feedback=feedback).steady_state_covariance()[6:8, 6:8] for feedback in (False, True))
+    Γ = mtrap.traps[0].Γth_j['z']
+    np.testing.assert_allclose(np.diag(cooled) / np.diag(without), Γ / (Γ + 50.0), rtol=1e-6)
+
+
 def test_the_same_seed_gives_the_same_nonlinear_run():
     mtrap = cold(3)
     kw = {'model': 'nonlinear', 'num_samples': 2**8, 'Δt': 0.1 * μs, 'num_trajectories': 2, 'backend': 'numpy'}
@@ -551,9 +602,20 @@ def test_records_and_state_conventions(off_node):
     # default detection: homodyne plus every axis of every particle (MultiTrap models only x, y here)
     default = physical(1, 2).simulate(model='nonlinear', num_samples=10, seed=1)
     assert list(default.records) == ['homodyne', 'x1', 'y1', 'z1']
-    # theory spectra of the records are those of the linearised model
-    f = np.array([10e3, 150e3])
-    assert np.all(sim.record_spectrum('homodyne', f) > 0)
+
+
+def test_theory_spectra_are_those_of_the_linearised_model():
+    """At the node the equilibrium is the centre of the trap, and both models have the same spectra of every record"""
+    mtrap = physical(1, 3, Φ=[node])
+    detection = lambda: [Homodyne(), Heterodyne(Ωhet=1e6 * Hz), Position('x1'), Position('y1'), Position('z1')]
+    linear = CavitySimulation(mtrap, num_samples=2, seed=1, detection=detection())
+    nonlinear = CavitySimulation(mtrap, model='nonlinear', damping='symmetric', num_samples=2, seed=1, detection=detection(),
+                                 initial_state='equilibrium')
+    f = np.concatenate([np.linspace(5e3, 400e3, 80), [1e6, 4.9e6]])
+    for label in linear.records:
+        for kind in ('discrete', 'continuous'):
+            np.testing.assert_allclose(nonlinear.record_spectrum(label, f, kind=kind), linear.record_spectrum(label, f, kind=kind),
+                                       rtol=1e-9, err_msg=label)
 
 
 def test_argument_checks(off_node):
