@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from levisim.core.units import mbar, ms, ns, μs
+from levisim.core.units import mbar, ms, ns, μm, μs
 from levisim.physics import Bead, Feedback, Gas, PaulTrap
 from levisim.physics.kick import Kick
 from levisim.physics.trap import Trap
@@ -114,11 +114,11 @@ CASES = {
     'override_Ω_dict of z': {'trap': lambda: Trap(override_Ω_dict={'z': 2*np.pi*40e3})},
     'directed force': {'trap': lambda: Trap(β=0.3, ψ=0.4)},
     'X0': {'X0': np.array([1e-9, -2e-9, 5e-9, 0, 1e-20, 0])},
-    # the kick is in the second block of random numbers
+    # the kick is in the second block of random numbers; the rf field shakes the particle but leaves it in the trap
     'rf field, kick, three damping rates, more than one block of random numbers': {
         'trap': lambda: Trap(
-            fields=[Tweezer(Power=0.2), PaulTrap(V_rf=300.0, Ω_rf=2*np.pi*20e3, r0=0.5e-3), Feedback(2e3, 3e3, 4e3),
-                    Kick(start=2**15*Δt + 3*μs, duration=7.3*μs, K=1, θ=0.7)],
+            fields=[Tweezer(Power=0.2), PaulTrap(V_rf=30.0, Ω_rf=2*np.pi*150e3, r0=0.5e-3), Feedback(2e3, 3e3, 4e3),
+                    Kick(start=2**15*Δt + 3*μs, duration=7.3*μs, K=300, θ=0.7)],
             particle=Bead(charge=300), gas=Gas(P=1*mbar), β=0.9, ψ=0.6),
         'num_samples': 2**15 + 500,
     },
@@ -137,6 +137,7 @@ def test_numba_matches_numpy_to_round_off(RK_method, case):
     differ from NumPy's in the last bit)
     """
     a, b = run_both(RK_method, **CASES[case])
+    assert np.max(np.abs(a.X[:, :3])) < 5*μm, 'the particle has left the trap: no error would show beside such numbers'
     assert max_relative_difference(a.X[:, :3], b.X[:, :3]) < 1e-12
     assert max_relative_difference(a.X[:, 3:], b.X[:, 3:]) < 1e-12
     assert list(a.traces) == list(b.traces)
