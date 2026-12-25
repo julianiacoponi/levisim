@@ -37,7 +37,7 @@ and displayed with `IPython.display.Image`.
   imprecision–back-action trade-off and exact Standard Quantum Limit (SQL), ponderomotive squeezing
   and variational readout (`quadrature_squeezing`), degradation by detection efficiency and phase
   noise, and sub-SQL matched-filter detection of a calibrated recoil `Kick` in `CavitySimulation`
-  (~16 s).
+  (~7 s).
 - [`quantum_to_classical_boundary`](quantum_to_classical_boundary.ipynb): a decoherence waterfall
   across $30\text{ nm}$–$2\,\mu\text{m}$ radii (`DecoherenceBudget`), Mie scattering and recoil
   sweet spots beyond the dipole limit, Continuous Spontaneous Localization (CSL) bounds, and
