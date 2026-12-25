@@ -159,6 +159,21 @@ class SpectralDensityTheory:
     "angular force spectrum" ::
 
         Sfψ = Sdir.cos(ψ)sin(ψ) = ½.Sdir.sin(2ψ)
+
+
+    --- ARGUMENTS ---
+
+    ::
+
+        m: mass [kg]
+        Ωx, Ωy, Ωz: resonant frequencies [rad/s]
+        Γx, Γy, Γz: total damping rates, with any feedback cooling [rad/s]
+        fth: thermal force noise, the same along every axis, √(2 m kB T Γth) (two-sided) [N/√Hz]
+        β: ratio of the directed force noise to fth [·]
+        ψ: angle of the directed force from the x-axis, in the x-y plane [rad]
+        one_sided [True]: spectra for ω ≥ 0 only: Sth, Sdir etc. and every displacement spectrum are twice
+            those of the formulas above, which are two-sided
+        nd [1]: number of averages of an estimate, for its standard deviations σSxx etc.
     """
 
     _ALLOWED_KWARGS = frozenset({'one_sided', 'nd'})
@@ -357,7 +372,10 @@ class SpectralDensityTheory:
     def σSxy(self, ω):
         """
         Standard deviation of ``|Sxy|`` from Bendat & Piersol, 4th ed., Ch. 9, Table 9.6
-        (``|Sxy| / (|γxy| √nd) = √(Sxx Syy / nd)``; exact RMS at zero coherence)
+        (``|Sxy| / (|γxy| √nd) = √(Sxx Syy / nd)``)
+
+        This is exactly the root-mean-square distance of the complex estimate from Sxy, √(σCxy² + σQxy²). The
+        modulus of the estimate scatters less: for many averages by √((1 + γxy²)/2) of it
         """
         return np.sqrt(self.Sxx(ω) * self.Syy(ω) / self.nd)
 

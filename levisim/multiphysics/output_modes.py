@@ -36,9 +36,9 @@ Two independent routes give the filtered-mode covariance:
 References
 ----------
 - C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 12 (*Cascaded Quantum Systems*)
-- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5 & Ch. 11
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7 (*Input–Output Formulation of Optical Cavities*)
 - C. Genes, A. Mari, P. Tombesi & D. Vitali, *Phys. Rev. A* **78**, 032316 (2008)
-- A. Deplano et al., *Nat. Commun.* **16**, 4215 (2025) & *Science* **394**, 113 (2026)
+- Q. Deplano et al., *Nat. Commun.* **16**, 4215 (2025) & *Science* **394**, 113 (2026)
 """
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -115,14 +115,15 @@ class QuadratureSystem:
 
         A = T·A_c·T⁻¹ (levisim.multiphysics.covariance), B = diag(√γ_k) and N = diag(2n_k + 1) on
         both quadratures of each operator pair, so that B·N·Bᵀ is
-        `covariance.quadrature_diffusion_matrix(mtrap)`. Each pair's noise enters only its own
+        `covariance.quadrature_diffusion_matrix(mtrap)`. With brownian_bath=True, the noise of a
+        motion enters its momentum alone, with √(2γ_k). Each pair's noise enters only its own
         mode, so the noise columns are in the same order as the modes.
 
         A cavity with Fabry-Perot ports (`Cavity.κ_ports`, `Cavity.κ_loss`) has one pair of noise
         columns per port and one for the loss channel, each entering the cavity with √κ_j (and the
         same N as the single port), so B·N·Bᵀ is unchanged; `ports[cavity_label]` lists
-        (κ_j, columns) of every port and `cavities[cavity_label]` is the detected port. The default
-        single port gives the square B of before, bit for bit.
+        (κ_j, columns) of every port and `cavities[cavity_label]` is the detected port. With the
+        default single port, B is square and `ports` is empty.
         """
         mtrap._warn_if_edited()
         mtrap._warn_if_noise_is_missing()
@@ -277,8 +278,8 @@ def add_mechanical_mode(system, label, Ω, couplings, heating, damping):
     `MultiTrap` z dimension instead couples with G = i·g, the node coherent-scattering phase.
 
     Ω: frequency [2π·Hz]; couplings: {cavity label: g} [2π·Hz]; heating: phonon heating rate
-    [2π·Hz]; damping: bath damping of both quadratures [2π·Hz] (the bath occupation is then
-    heating/damping, as in levisim's own baths)
+    [2π·Hz]; damping: bath damping of both quadratures, larger than 0 [2π·Hz] (the bath occupation
+    is then heating/damping, as in levisim's own baths)
     """
     n, m = system.B.shape
     A = np.zeros((n + 2, n + 2))
@@ -314,6 +315,7 @@ class SpectralFilter:
       compact support
     - breakpoints: frequencies where ξ or its derivative jumps inside the support (integration
       panels end there)
+    - description: the name of the filter in warnings
     - center, scale: for a filter without compact support, the whole real axis is integrated over
       θ ∈ (−π/2, π/2) with ω = center + scale·tan θ, so no tail is cut off [2π·Hz]
     - causal: True if the temporal envelope ξ̃(t) vanishes for t > 0 (required for equal-time
@@ -645,7 +647,8 @@ def rectangular_filter_scan(system, cavity, center, widths, η=1.0, modes=None, 
     panel by panel, with a panel edge at every window edge center ± Γ_ξ/2, and reused for every width.
     Returns an array of shape (len(widths), 2 + 2·len(modes), 2 + 2·len(modes)), in the order of
     `widths`. max_panel_width: longest panel [2π·Hz] (default: an eighth of the smallest width); the panels
-    around the lines of the system are as short as these need.
+    around the lines of the system are as short as these need. A window that reaches ω = 0, where it would
+    overlap with its mirror image, raises a ValueError.
 
     Note: rectangular frequency windows are non-causal (temporal weight at t > 0), so combining
     them with equal-time intracavity modes can violate V + iΩ ≥ 0; pass ``warn_noncausal=False``

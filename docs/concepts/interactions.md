@@ -153,8 +153,8 @@ logged if cavity-axis displacements conflict with standing-wave phases $\Phi_n$)
   `interaction_static_forces`; to linearise at the true displaced equilibrium, use
   `MultiTrap.from_nonlinear_equilibrium` (see [Static cavity shifts](static_cavity_shifts.md)).
 - Toy mode accepts `toy_params['g_direct'] = {('z1', 'z2'): (g_12, g_21)}`, each pair once.
-- A non-reciprocal coupling, $g_{jk} \neq g_{kj}$, needs a heating of at least $|g_{jk} - g_{kj}|$ of
-  both motions; `MultiTrap` warns where it is missing (see
+- A non-reciprocal coupling, $g_{jk} \neq g_{kj}$, needs a heating of both motions, e.g. each at
+  $|g_{jk} - g_{kj}|$; `MultiTrap` warns where it is missing (see
   [Direct couplings](calculation_methods.md#direct-couplings-between-dimensions)).
 
 **Ultrastrong coupling (`brownian_bath=True`).** `MultiTrap`'s default rotating-wave mechanical bath

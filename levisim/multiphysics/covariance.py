@@ -14,7 +14,8 @@ has the vacuum as the identity, which is the convention of `levisim.analysis.gau
 
 The noise is levisim's: each operator pair (c_k, c_k†) with damping γ_k and occupation n_k
 (the factors in `MultiTrap.quantum_factor_per_noise_operator`) contributes γ_k(2n_k + 1) to the
-diffusion of both of its quadratures. An extra heating rate Γ_h [phonons/s] of a mode (e.g. from
+diffusion of both of its quadratures; with brownian_bath=True, a motion gets twice that on its
+momentum and nothing on its position. An extra heating rate Γ_h [phonons/s] of a mode (e.g. from
 `levisim.multiphysics.decoherence.decoherence_budget`) adds 2Γ_h, the same as raising its bath
 occupation n → n + Γ_h/γ, which is how MultiTrap already adds photon recoil.
 
@@ -94,7 +95,8 @@ def quadrature_diffusion_matrix(mtrap):
     Diffusion matrix D for the Lyapunov equation, from the MultiTrap's dampings and occupations
 
     D = diag(γ_k(2n_k + 1)) on both quadratures of every mode, with 2n_k + 1 being the sum of
-    the pair of factors (n_k + 1, n_k) levisim keeps per operator pair.
+    the pair of factors (n_k + 1, n_k) levisim keeps per operator pair. With brownian_bath=True, the
+    mechanical modes have 2γ_k(2n_k + 1) on the momentum and 0 on the position.
     [2π·Hz]
     """
     γ = np.asarray(mtrap.γ, dtype=float)
@@ -155,7 +157,8 @@ def require_steady_state(A, name='the drift matrix'):
     Raises ValueError unless every eigenvalue λ of the drift matrix A has Re λ < 0
 
     `name` is the system the message is about. Growth above `stability_tolerance` is an instability;
-    a Re λ that is zero to rounding error is a mode without damping, which has no steady state either.
+    a smaller Re λ ≥ 0 is a mode without damping, which has no steady state either. Such a mode is not
+    noticed if the rounding error of its eigenvalue happens to be negative.
     """
     growth_rate = float(np.max(np.linalg.eigvals(A).real))
     if growth_rate >= 0:
@@ -172,9 +175,10 @@ def missing_quantum_noise(A, D):
     positive matrix, which is the uncertainty relation, and the commutators iJ must stay constant.
     The noise that keeps them so has the correlations D - i(A·J + J·Aᵀ), a positive matrix. Damping
     satisfies this through its vacuum noise, γ(2n + 1) ≥ γ, and a Hamiltonian coupling needs no
-    noise, but a direct coupling with g_jk ≠ g_kj needs each of the two motions to be heated at
-    ``|g_jk - g_kj|`` [phonons/s] or more. Below zero, spectra can fall below the shot noise and V can
-    break the uncertainty relation; heating every mode at -½ of the returned value makes up for it.
+    noise, but a direct coupling with g_jk ≠ g_kj needs both motions to be heated, at rates
+    [phonons/s] whose product is at least (g_jk - g_kj)², e.g. each at ``|g_jk - g_kj|``. Below zero,
+    spectra can fall below the shot noise and V can break the uncertainty relation; heating every mode
+    at -½ of the returned value makes up for it.
     White momentum noise without its commutator (brownian_bath=True) is always a little below zero.
     [2π·Hz]
     """
@@ -189,9 +193,8 @@ def steady_state_covariance(mtrap, cavity=True, extra_heating=None):
 
     Solves A·V + V·Aᵀ + D = 0 with levisim's own (time-independent, tweezer-frame) drift matrix.
     Raises if the drift matrix is unstable, because then no steady state exists, and warns if no quantum
-    state has this V (a noise that the couplings or the damping require is missing). With
-    cavity=False or extra_heating, A and D are those of `quadrature_matrices` (the default
-    arguments give the same numbers as before).
+    state has this V (a noise that the couplings or the damping require is missing). A and D are those of
+    `quadrature_matrices` with the given `cavity` and `extra_heating`.
     """
     mtrap._warn_if_edited()
     A, D = quadrature_matrices(mtrap, cavity=cavity, extra_heating=extra_heating)
@@ -217,7 +220,7 @@ def _warn_if_no_state(mtrap, V):
     else:
         reason = (
             'The noise that the couplings of the MultiTrap require is missing: a direct coupling with g_jk ≠ g_kj needs both'
-            ' motions to be heated at |g_jk - g_kj| or more (extra_heating={label: rate}, toy_params["Γ_heating_dict"] or'
+            ' motions to be heated, e.g. each at |g_jk - g_kj| (extra_heating={label: rate}, toy_params["Γ_heating_dict"] or'
             ' photon_recoil=True).'
         )
     _warn_unphysical(V, reason)

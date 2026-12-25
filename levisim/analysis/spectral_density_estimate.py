@@ -40,12 +40,13 @@ class SpectralDensityEstimate:
     exactly: Σ S(f_k) Δf = 〈a b〉 over the averaged samples. Units: [A][B]/Hz, e.g. m²/Hz.
 
     Any trace in source.traces can be used, e.g. 'x', 'y', 'z', the momenta 'px', 'py', 'pz'
-    (Simulation(store_momenta=True)) or the radial 'r' = √(x² + y²) (Simulation(store_radial=True));
-    pass multi-character axes as a tuple, e.g. ('px', 'px'). A PSD of 'x', 'y' or 'z' is fitted
-    automatically (fit_PSD) when the source has a Trap.
+    (FreeSpaceSimulation(store_momenta=True)) or the radial 'r' = √(x² + y²)
+    (FreeSpaceSimulation(store_radial=True)); pass multi-character axes as a tuple, e.g. ('px', 'px').
+    A PSD of 'x', 'y' or 'z' is fitted automatically (fit_PSD) when the source has a Trap.
     NOTE: momentum spectra follow from the position ones, Spp(ω) = m²ω² Sxx(ω) (since p = m dx/dt);
-    the radial trace r(t) is a non-linear function of x, y, so its spectrum mixes them (difference and
-    sum frequencies Ωx ± Ωy, and near-DC power from 〈r〉 fluctuations) and has no single Lorentzian form.
+    the radial trace r(t) is a non-linear function of x² and y², so its spectrum has no line at Ωx or Ωy
+    but at 2Ωx, 2Ωy, 2(Ωx ± Ωy) and higher even orders, near-DC power from the slow changes of the
+    amplitudes, and no single Lorentzian form.
 
     Ensembles: the periodograms can also be averaged over independent members of an ensemble
     (Bartlett's method over members × segments). Either pass a list of sources (e.g. seeded
@@ -56,7 +57,9 @@ class SpectralDensityEstimate:
     (fft_per_segment_A/B, SDs_per_segment, covariance matrices) gain a leading ensemble axis of
     length num_ensemble_members. Without an ensemble nothing changes.
 
-    Keyword arguments: window [None => rectangular], see make_window; fit [True] and fit_PSD_kwargs, see
+    Keyword arguments: one of num_segments, num_samples_per_segment and desired_Δf [Hz], see
+    define_averaging_variables; one_sided [None => one-sided for real traces, two-sided for complex ones];
+    window [None => rectangular], see make_window; fit [True] and fit_PSD_kwargs, see
     fit_PSD; num_segments_to_average; overlap [0] (the fraction of its length, in [0, 1), that a segment
     shares with the next; see effective_averages); subtract_segment_mean [False] (subtract each segment's
     mean before windowing); keep_segments [False] (True stores the per-segment arrays, which hold
@@ -68,7 +71,7 @@ class SpectralDensityEstimate:
         'debug',
     })
 
-    # fit_PSD gives no result for a narrower line, whose width and height are those of the window's transform
+    # fit_PSD gives no result for a narrower line, whose width and height depend on the window more than a little
     min_bins_per_linewidth = 3
 
     properties = [
@@ -107,7 +110,7 @@ class SpectralDensityEstimate:
     def __init__(
         self,
 
-        # this will either be from Simulation, Experiment or a TracePair
+        # a simulation, an Experiment or a TracePair
         source,
 
         # a string of the two axes to get the spectrum of, e.g. 'xx' for Sxx, 'xy' for Sxy
@@ -222,8 +225,8 @@ class SpectralDensityEstimate:
         # (-92 dB sidelobes) are better for measuring a weak floor next to a strong, narrow peak.
         # `window` takes any scipy.signal.get_window spec (e.g. 'hann', 'blackmanharris') or an array.
         # It is normalised to unit mean square, w / √〈w²〉, which preserves the level (and area) of
-        # broadband PSDs. Jon's Blackman-Harris normalisation, 1/((287/800)√2), is this to within 0.1%:
-        # 287/800 = 0.35875 is the window's mean (a0), and 0.35875·√2 = 0.50735 vs √〈w²〉 = 0.50784
+        # broadband PSDs. Jon's Blackman-Harris normalisation, 1/((287/800)√2), is this to 0.1%:
+        # 287/800 = 0.35875 is the window's mean (a0), and 0.35875·√2 = 0.50735 vs √〈w²〉 = 0.50790
         # (4096-sample periodic window).
         self.window_spec = kwargs.get('window', None)
         self.window = self.make_window(self.window_spec, self.num_samples_per_segment)
@@ -359,9 +362,7 @@ class SpectralDensityEstimate:
         # (if num_segments_to_average ≠ num_segments, then it does!)
 
         # generate the frequency range for the selected num_samples_per_segment and Δt, units are Hz!
-        # for n = int(num_samples_per_segment // 2)
-        # [0, Δf, 2Δf, ... (n-1)Δf, nΔf, -nΔf, -(n-1)Δf, ..., -2Δf, -Δf], len = 2n
-        # i.e. zero first, then positive, then most negative, toward zero again (weird right?)
+        # zero first, then positive, then most negative, toward zero again (weird right?)
         fftfreqs = np.fft.fftfreq(self.num_samples_per_segment, d=source.Δt)
 
         # adapted from the np.fft.fftfreq docstring:
@@ -640,7 +641,8 @@ class SpectralDensityEstimate:
         """
         Discrete Parseval area under the spectral density estimate: Σ Re(S(f_k)) Δf.
         Uses a Riemann sum rather than the trapezoidal rule so the DC bin (f = 0) is not halved.
-        This is the variance of the whole trace, with any detection floor up to the Nyquist frequency.
+        This is the mean square of the whole trace, with any detection floor up to the Nyquist frequency:
+        its variance, unless the trace kept its mean (zero_mean=False).
         [units of the trace]²
         """
         return float(np.sum(np.real(self.values)) * self.Δf)
@@ -670,8 +672,8 @@ class SpectralDensityEstimate:
         is known and is subtracted. The floor of a measured trace is not known here, and makes T too high by
         mΩ² G f_Nyq / kb: use temperature_via_fit, where the floor is fitted.
 
-        NOTE: since 〈z〉≠ 0, Var(z) =〈z²〉- 〈z〉², so the z-trace needs to be adjusted for it to
-        give a sensible answer for the temperature_via_area
+        NOTE: the mean of a trace must not count, since Var(z) =〈z²〉- 〈z〉². A Trace has its mean
+        subtracted, unless it was made with zero_mean=False
 
         None, with a LevisimWarning, if the trace is not in metres.
         [K]
@@ -757,13 +759,14 @@ class SpectralDensityEstimate:
 
         if self.one_sided:
             # for one-sided spectra, I throw away the negative frequencies, leaving:
-            # freq_range = [0, Δf, 2Δf, ... nΔf], len = n = num_samples_per_segment // 2
+            # freq_range = [0, Δf, 2Δf, ... nΔf], len = n + 1 for n = num_samples_per_segment // 2
             if lower_bound_Hz < 0 or upper_bound_Hz < 0:
                 raise ValueError(f'One-sided frequency bounds must be non-negative, got ({lower_bound_Hz}, {upper_bound_Hz})')
             return lower_index, upper_index
 
         # for two-sided spectra, I reorder the frequencies to be:
-        # freq_range = [-nΔf, -(n-1)Δf, ..., -2Δf, -Δf, 0, Δf, 2Δf, ... (n-1)Δf, nΔf], len = 2n = num_samples_per_segment
+        # freq_range = [-nΔf, -(n-1)Δf, ..., -2Δf, -Δf, 0, Δf, 2Δf, ... (n-1)Δf], len = 2n = num_samples_per_segment
+        # (and nΔf at the end if num_samples_per_segment = 2n + 1)
         # so, if the bounds are negative, then the indices will be negative too
         # so adding this to the halfway index will give the desired index
         return self.halfway_index + lower_index, self.halfway_index + upper_index
@@ -903,7 +906,7 @@ class SpectralDensityEstimate:
         self.fit_params, self.fit_params_covariance_matrix, self.fit_params_st_devs = fit_params, covariance_matrix, st_devs
 
         # convert the amplitude to angular variables like Γ and Ω. The Lorentzian Γ/((Ω²-ω²)²+Γ²ω²)
-        # has dimensions time³, so this needs (2π)³ (earlier versions used (2π)², giving A/2π; see Trap.A_rad).
+        # has dimensions time³, so this needs (2π)³ (see Trap.A_Hz).
         # Afit is then directly comparable to 2 kB T_eff / m (Trap.A at T_eff), ×2 if one-sided.
         to_angular = np.array([Hz**3, Hz, Hz, 1])
         self.Afit, self.Γfit, self.Ωfit, self.floor_fit = fit_params * to_angular

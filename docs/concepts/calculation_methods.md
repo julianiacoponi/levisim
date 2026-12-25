@@ -121,9 +121,10 @@ methods handle arbitrary $g_{jk}$, as described below.
 
 **A non-reciprocal coupling needs noise.** For $g_{jk} \neq g_{kj}$ the forces change the commutator
 $[\hat p_j, \hat p_k]$, so whatever transmits them (the light, for optical binding) must also bring
-along quantum noise: a heating of at least $|g_{jk} - g_{kj}|$ [phonons/s] of both motions. Without it
-the model is not a quantum system: near the ground state, spectra can fall below the shot noise and
-covariances can show entanglement that is not there. `MultiTrap` adds no noise by itself. It checks
+along quantum noise: a heating of both motions, at rates [phonons/s] whose product is at least
+$(g_{jk} - g_{kj})^2$, e.g. each at $|g_{jk} - g_{kj}|$. Without it the model is not a quantum system:
+near the ground state, spectra can fall below the shot noise and covariances can show entanglement
+that is not there. `MultiTrap` adds no noise by itself. It checks
 that $\mathbf D - i(\mathbf A\mathbf J + \mathbf J\mathbf A^\top)$ has no negative eigenvalue
 (drift $\mathbf A$, diffusion $\mathbf D$, symplectic form $\mathbf J$, see
 {func}`~levisim.multiphysics.covariance.missing_quantum_noise`) and otherwise issues one

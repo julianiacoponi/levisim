@@ -15,7 +15,8 @@ class Trace:
     """
     Class to represent a time trace a.k.a. time series data that helps keep track of::
 
-        - values: all values of the time trace
+        - values: all values of the time trace, minus their mean, unless zero_mean=False or the axis is 'kick'
+        - mean: the mean of the values that were given
 
         - start_time: what point in time does this trace start
         - end_time: what point in time does this trace end
@@ -28,7 +29,7 @@ class Trace:
             'kg·m/s' for simulation of px,py,pz momentum in kilogram-metres-per-second
             'V' for experimental data in Volts
             'counts' for experimental data from a digitiser whose volts_per_count is not given
-        - source: either of type Simulation, or Experiment
+        - source: the simulation or the Experiment that the trace belongs to
     """
 
     def __init__(
@@ -124,8 +125,6 @@ class Trace:
     def time_array(self):
         """
         Array of the time of each sample in the trace, start_time + n Δt for n = 0, ..., num_samples - 1
-        NOTE: this was generate_time_array(start_time, end_time, num_samples), which has num_samples + 1
-        entries, one more than the values.
         [s]
         """
         return self.start_time + self.Δt * np.arange(self.num_samples)

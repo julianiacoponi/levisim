@@ -60,6 +60,8 @@ from levisim.core.constants import μ0, ħ, π
 from levisim.core.logger import configure_logging, current_log_file, logger
 from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
 from levisim.core.warnings import LevisimWarning
+from levisim.data.experiment import Experiment
+from levisim.data.trace import Trace, TracePair
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod as QLT
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.animations import display_gif
@@ -167,7 +169,7 @@ def test_layer_cycles_are_broken():
 
 
 # --------------------------------------------------------------------------------------------------
-# 2. Strict unknown-kwarg TypeError validation across all 10 **kwargs constructors
+# 2. Strict unknown-kwarg TypeError validation across the **kwargs constructors
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize('call', [
     lambda: Cavity(finesse=10_000, w0=50*μm, length=1e-2),
@@ -181,6 +183,8 @@ def test_layer_cycles_are_broken():
     lambda: StochasticSimulation(num_steps=16),
     lambda: SpectralDensityTheory(1e-18, 1e5, 1e5, 1e4, 1.0, 1.0, 1.0, 1e-20, 0.0, 0.0, bad_opt=True),
     lambda: FocussingOptics(wavelength=1064*nm),
+    lambda: SpectralDensityEstimate(TracePair(Trace(np.arange(8.0), 0, 8, 1, 'x', 'm', None)), 'xx', num_segments=1, widow='hann'),
+    lambda: Experiment('run.mat', V_per_m={'x': 1e6}),
 ])
 def test_unknown_kwargs_raise_type_error(call):
     with pytest.raises(TypeError, match='unexpected keyword argument'):
