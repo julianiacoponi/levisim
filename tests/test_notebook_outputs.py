@@ -34,6 +34,9 @@ NOTEBOOKS = sorted(
     ('3 of 10 modes grow', '4 of 10 modes grow', False),
     ('stable: True', 'stable: False', False),
     ('x [ 1.00 -0.00]', 'x [1.00  0.00]', True),
+    ('g12/g21 = -1.0000+0.0000j', 'g12/g21 = -1.0000-0.0000j', True),
+    ('g12/g21 = 1.2e-03+0.5000j', 'g12/g21 = 1.2e-03-0.5000j', False),
+    ('modes 3-4 of 6 grow', 'modes 3-5 of 6 grow', False),
     # round-off is told from small numbers in SI units by the words of the line
     ('largest relative difference 4.5e-15', 'largest relative difference 0.0e+00', True),
     ('largest relative difference 4.5e-15', 'largest relative difference 4.5e-08', False),

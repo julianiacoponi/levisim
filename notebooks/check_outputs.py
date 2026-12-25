@@ -51,6 +51,7 @@ DEFAULT_LIMIT = 600     # [s]
 DEFAULT_RTOL = 1e-3
 
 NUMBER = re.compile(r'(?<![\w.])[-+]?(?:\d{1,3}(?:,\d{3})+(?:\.\d*)?|\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?')
+IMAGINARY_PART = re.compile(r'(?<=[\d.])(?=[-+][\d.]+(?:[eE][-+]?\d+)?j\b)')      # 1.0+0.0j: without a space its sign is a word
 DEPENDS_ON_MACHINE = re.compile(r'run ?time|computation time|wall time|inline GIF|\bms per\b|\bms at\b|(?:steps|solves)/s', re.I)
 SECONDS_TAKEN = re.compile(r'\bin \d+(?:\.\d+)? s\b')
 WARNING = re.compile(r'\b(?:LevisimWarning|RuntimeWarning): .*')
@@ -90,6 +91,7 @@ def same_line(stored, fresh, rtol=DEFAULT_RTOL, atol=0.0):
     """
     True if two printed lines have the same words and, within the tolerances, the same numbers
     """
+    stored, fresh = IMAGINARY_PART.sub(' ', stored), IMAGINARY_PART.sub(' ', fresh)
     words = [re.sub(r'\s+', ' ', re.sub(r'([\[(|])\s+', r'\1', NUMBER.sub('#', line))) for line in (stored, fresh)]
     if words[0] != words[1]:
         return False
