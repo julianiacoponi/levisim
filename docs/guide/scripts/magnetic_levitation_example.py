@@ -201,7 +201,8 @@ def compute_psd(quick=False, use_cache=True):
     )
     n_samples = 4096 if quick else 40_000
     nperseg = 1024 if quick else 2**13
-    sim = FreeSpaceSimulation(trap=trap, num_samples=n_samples, Δt=0.2e-3, X0=np.r_[rep['equilibrium'], 0, 0, 0], seed=7)
+    sim = FreeSpaceSimulation(trap=trap, num_samples=n_samples, Δt=0.2e-3, RK_method='baoab',
+                              X0=np.r_[rep['equilibrium'], 0, 0, 0], seed=7)
     sim.simulate_dynamics()
     out = dict(Ω_axes_Hz=rep['Ω_axes'] / Hz, Γ_Hz=float(trap.Γx / Hz))
     for axis in 'xyz':

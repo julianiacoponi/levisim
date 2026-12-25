@@ -28,7 +28,6 @@ from common import (  # noqa: E402
     colormap_to_plotly,
     panel_colorbar,
     plotly_layout,
-    quiet_console,
     rgb_hex,
     rgba_str,
     save,
@@ -71,7 +70,6 @@ def mechanical_modes(mtrap):
 
 def compute(quick=False):
     """The N = 8 heterodyne spectrum, and the mechanical modes for each N"""
-    quiet_console()
     mtrap = array(8, np.arange(100, 400, 0.25 if quick else 0.05) * kHz)
     assert mtrap.is_stable
     data = dict(ω_range=mtrap.ω_range, S_het=mtrap.heterodyne_spectrum(LAM),

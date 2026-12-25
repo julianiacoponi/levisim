@@ -162,9 +162,10 @@ $$
 $$
 
 **Equilibrium & Strang split-step integrator:** Before stepping, Newton's method finds the full
-static equilibrium `(r_eq, α_eq)`; states and `Position` traces are stored relative to it. Each
-interval applies a second-order Strang splitting $L(h/2)N(h)L(h/2)$ ($h = \Delta t/\text{substeps}$),
-advancing the equilibrium-linearised drift and detector records *exactly* via Van Loan and integrating
+static equilibrium `(r_eq, α_eq)`, or levisim follows the forces to it where Newton's method ends at a
+saddle; states and `Position` traces are stored relative to it. Each interval applies a second-order
+Strang splitting $L(h/2)N(h)L(h/2)$ ($h = \Delta t/\text{substeps}$), advancing the
+equilibrium-linearised drift and detector records *exactly* via Van Loan and integrating
 only the nonlinear remainder $R(u) = F(u_\mathrm{eq} + u) - J u$ with Runge–Kutta, so the step need not
 resolve the oscillations, only the rf field of a `PaulTrap` (5 steps per period or more). `integrator='heun'` is
 available as a cross-check. It heats the motion and raises the frequencies like Heun's scheme in free space: with

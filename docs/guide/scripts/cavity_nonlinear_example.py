@@ -9,6 +9,7 @@ docs/_plot_data/cavity_nonlinear_growth.npz).
 """
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -28,8 +29,8 @@ from plotly_style import (  # noqa: E402
     stacked_panels,
 )
 
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.core.units import ms, nm, μs  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
 from levisim.multiphysics.utils import shelf  # noqa: E402
 from levisim.physics.bead import Bead  # noqa: E402
@@ -71,7 +72,11 @@ def compute(quick=False, use_cache=True):
         z = np.load(CACHE_FILE)
         return {k: z[k] for k in z.files}
 
-    set_console_level('ERROR')
+    # the figure shows how an unstable system grows and saturates
+    warnings.filterwarnings('ignore', '.*have a positive real part', LevisimWarning)
+    warnings.filterwarnings('ignore', 'Simulating a linearly unstable system', LevisimWarning)
+    # with linear coherent scattering nothing stops the growth
+    warnings.filterwarnings('ignore', '.*nonlinear simulation diverged', LevisimWarning)
     mtrap22 = _physical(2, 2)
     λ = float(mtrap22.max_growth_rate)
     K_traj = 2 if quick else 4
@@ -112,6 +117,7 @@ def compute(quick=False, use_cache=True):
             log_E = np.where(valid, np.log(np.where(valid, Exy, 1.0)), 0.0)
             count = valid.sum(axis=0)
             mean_E = np.where(count > 0, np.exp(np.divide(log_E.sum(axis=0), np.maximum(count, 1))), np.nan)
+        mean_E[~(mean_E < 1e30)] = np.nan   # far off the axis: linear coherent scattering grows without limit
         td, ed = decimate_envelope(t_ms, mean_E, max_bins=350)
         out[f't_{key}'] = td
         out[f'E_{key}'] = ed
@@ -154,7 +160,7 @@ def static_figure(data):
     λ = float(data['λ'])
     guide_t = np.linspace(0.6, 3.2, 20) * ms
     ax1.semilogy(guide_t / ms, 3e3 * np.exp(2 * λ * (guide_t - guide_t[0])), 'k--', lw=1.1,
-                 label=r'$\propto e^{2\lambda t}$, $\lambda$ = max\_growth\_rate')
+                 label=r'$\propto e^{2\lambda t}$, $\lambda$ = max_growth_rate')
     ax1.set_ylim(1, 1e11)
     ax1.set_xlim(0, float(data['t_max_ms']))
     ax1.set_xlabel('time [ms]')

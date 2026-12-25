@@ -1,13 +1,13 @@
 # Static cavity field: shifts, couplings, and equilibrium
 
-Off a cavity standing-wave node, light coherently scattered by the trapped particles builds a
-static intracavity field $\alpha = (A_0 + iP_0)/2$ (typically $\sim 10^6$ photons for one 60 nm
-sphere in the cavity of `DEFAULT_cavity_kwargs`, $\Delta/2\pi = -450$ kHz, which all numbers on this page
-are for). `MultiTrap` linearises the full coherent-scattering and cavity
-standing-wave dipole potential about this static field. For physical parameters, five static-field
-terms are enabled by default so that `MultiTrap.drift_matrix` matches the exact Jacobian of the
-nonlinear cavity model (`CavitySimulation(model='nonlinear')`) at the trap centres to machine
-precision ($\sim 2 \times 10^{-13}$):
+Off a cavity standing-wave node, light coherently scattered by the trapped particles builds a static
+intracavity field $\alpha = (A_0 + iP_0)/2$ (typically $\sim 10^6$ photons for one 60 nm sphere in the
+cavity of `DEFAULT_cavity_kwargs`, $\Delta/2\pi = -450$ kHz, which all numbers on this page are for).
+`MultiTrap` linearises the full coherent-scattering and cavity standing-wave dipole potential about this
+static field. For physical parameters, five static-field terms are enabled by default so that
+`MultiTrap.drift_matrix` matches the exact Jacobian of the nonlinear cavity model
+(`CavitySimulation(model='nonlinear')`) at the trap centres to machine precision
+($\sim 2 \times 10^{-13}$):
 
 | Keyword (default) | Physical effect included | Typical size at $\Phi = \pi/4$ (60 nm sphere) |
 |---|---|---|
@@ -113,10 +113,10 @@ dispersive pull). **(b)** True equilibrium displacements $r_\mathrm{eq}(\Phi)$ s
 ## Linearising at the true equilibrium
 
 Off the node, {func}`~levisim.physics.coherent_scattering.static_cavity_force` (along with
-`PhotonRecoil`, `Gravity`, and pair `interactions`) displaces each particle from its tweezer focus
-(e.g. by $(-2.8, -3.8, 34.5)$ nm at $\Phi = \pi/4$, which changes the drift matrix by 3.4% in the
-Frobenius norm; by 92 nm along $z$ and 12% in the closer-to-resonance `Cavity()`). To linearise around the true static fixed point of the nonlinear cavity model instead of the trap
-centres, use the opt-in constructor:
+`PhotonRecoil`, `Gravity`, and pair `interactions`) displaces each particle from its tweezer focus (e.g.
+by $(-2.8, -3.8, 34.5)$ nm at $\Phi = \pi/4$, which changes the drift matrix by 3.4% in the Frobenius
+norm; by 92 nm along $z$ and 12% in the closer-to-resonance `Cavity()`). To linearise around the true
+static fixed point of the nonlinear cavity model instead of the trap centres, use the opt-in constructor:
 
 ```python
 from levisim import MultiTrap, Bead

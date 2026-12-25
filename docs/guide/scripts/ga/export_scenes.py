@@ -195,7 +195,6 @@ def export_scatter():
     assert np.isclose(D, np.sin(trap.drive_tweezer.θ) * np.cos(0.3 * np.pi))
 
     # PRR 5: rotation of the x-like mode against the trap position, at two detunings
-    prr5.quiet_console()
     Φs = np.linspace(0.0, 0.5, 101) * np.pi
     rotation = {}
     for Δ_kHz in (-450, -150):
@@ -274,7 +273,6 @@ def export_array():
     from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
     import prr8_mode_comb as prr8
 
-    prr8.quiet_console()
     LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
     f_het, f_hom = np.arange(-450, 450.01, 0.5), np.arange(0, 400.01, 0.5)
 
@@ -489,7 +487,6 @@ def export_gravity():
     that the page's own closed form is checked against when it loads.
     """
     from levisim.core.constants import c, e, kB as k_B, ε0 as epsilon_0, ħ as hbar
-    from levisim.core.logger import logger
     from levisim.core.units import mbar
     from levisim.ga import gravity_entanglement as ge
     from levisim.multiphysics.covariance import evolve_covariance, particle_log_negativity, product_state_covariance
@@ -498,7 +495,6 @@ def export_gravity():
     from levisim.physics.material import Material
     from levisim.physics.materials import DIAMOND, FUSED_SILICA, GOLD
     from levisim.physics.particle import Sphere
-    logger.remove()
     osmium = Material('osmium', ρ=22590.0, permittivity=4.0, notes='density only; Krisnanda et al. 2020')
     # static permittivities for the Casimir estimates (None: treated as a perfect mirror)
     materials = {'silica': (FUSED_SILICA, 3.8), 'diamond': (DIAMOND, 5.7), 'gold': (GOLD, None), 'osmium': (osmium, None)}

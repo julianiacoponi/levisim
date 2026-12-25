@@ -80,13 +80,14 @@ Fractional error of the pseudopotential vs next-order approximation relative to 
 ## Secular stiffness vs full-rf simulation
 
 **Frequency domain (secular & Floquet):** `PaulTrap.stiffness(r0, particle)` returns the additive
-pseudopotential stiffness $k_j = \tfrac14 m_n\Omega_\mathrm{rf}^2(a_j + q_j^2/2)$, which sets
-`Trap.Ωj`. A static balance (`Trap.find_equilibrium`) needs the time average of the rf force on a
-particle that is held at a mean position, `PaulTrap.static_force`, which is exact and does not depend on
-`secular_order` (see [below](#micromotion-sag-and-electrode-heating)). By default,
-`MultiTrap(paul_exact_frequencies=True)` folds the diagonal stiffness of all other elements, static cavity shifts, and interactions into $a_j$
-and solves the exact Floquet secular frequencies (raising `ValueError` if any axis is unstable;
-`Trap.paul_trap_report()` returns the full hybrid Mathieu report, depth, and heating rates).
+pseudopotential stiffness $k_j = \tfrac14 m_n\Omega_\mathrm{rf}^2(a_j + q_j^2/2)$, which sets `Trap.Ωj`.
+A static balance (`Trap.find_equilibrium`) needs the time average of the rf force on a particle that is
+held at a mean position, `PaulTrap.static_force`, which is exact and does not depend on `secular_order`
+(see [below](#micromotion-sag-and-electrode-heating)). By default,
+`MultiTrap(paul_exact_frequencies=True)` folds the diagonal stiffness of all other elements, static
+cavity shifts, and interactions into $a_j$ and solves the exact Floquet secular frequencies (raising
+`ValueError` if any axis is unstable; `Trap.paul_trap_report()` returns the full hybrid Mathieu report,
+depth, and heating rates).
 
 **Time domain (full rf force):** `FreeSpaceSimulation` evaluates `PaulTrap.force(r, t, particle)` at
 every Runge–Kutta stage. Choose $\Delta t \le 1/(20 f_\mathrm{rf})$ for Kasdin RK4 (`vector_4`) and

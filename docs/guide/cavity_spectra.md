@@ -100,9 +100,10 @@ linear system per call.
 :alt: Homodyne spectrum map and steady-state phonon occupancies vs cavity detuning
 :fallback: guide/figures/quickstart_detuning.png
 
-Detuning sweep of the two-particle quickstart system ($\phi_2 = 30^\circ$, `docs/guide/scripts/quickstart_homodyne.py`).
-**(a)** Homodyne spectrum $S_{hh}(\omega, \Delta)$ vs cavity detuning $-\Delta/2\pi$. **(b)** Steady-state
-phonon occupancy $\langle b^\dagger b \rangle$ from `steady_state_covariance`, showing the dark-mode cooling bottleneck on $y_2$.
+Detuning sweep of the two-particle quickstart system ($\phi_2 = 30^\circ$,
+`docs/guide/scripts/quickstart_homodyne.py`). **(a)** Homodyne spectrum $S_{hh}(\omega, \Delta)$ vs
+cavity detuning $-\Delta/2\pi$. **(b)** Steady-state phonon occupancy $\langle b^\dagger b \rangle$ from
+`steady_state_covariance`, showing the dark-mode cooling bottleneck on $y_2$.
 ```
 
 ## Cross-checking methods and covariance states

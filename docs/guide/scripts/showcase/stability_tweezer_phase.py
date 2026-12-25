@@ -15,6 +15,7 @@ The eigenvalues at φ2 and 180° - φ2 are the same (to ~1e-8 s⁻¹), so (a) sh
 panels colour φ2 folded into 0-90°.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,6 @@ from common import (  # noqa: E402
     colormap_to_plotly,
     panel_colorbar,
     plotly_layout,
-    quiet_console,
     rgba_str,
     save,
     setup_matplotlib,
@@ -34,6 +34,7 @@ from common import (  # noqa: E402
 )
 
 from levisim.core.units import degrees, kHz  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs  # noqa: E402
 
@@ -54,7 +55,8 @@ def two_particles(φ2):
 
 def compute(quick=False):
     """Mechanical drift eigenvalues [s⁻¹, rad/s] and max Re λ for φ2 over 0-180°"""
-    quiet_console()
+    # the unstable range of phases is what the figure shows
+    warnings.filterwarnings('ignore', '.*have a positive real part', LevisimWarning)
     φ2 = np.arange(0, 180.0001, 2.0 if quick else 0.2) * degrees
     eigenvalues, growth = [], []
     for φ in φ2:

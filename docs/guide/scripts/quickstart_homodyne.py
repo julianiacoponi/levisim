@@ -32,7 +32,6 @@ from common import (  # noqa: E402
     colormap_to_plotly,
     panel_colorbar,
     plotly_layout,
-    quiet_console,
     rgba_str,
     save,
     setup_matplotlib,
@@ -228,7 +227,6 @@ DETUNING_CACHE = PLOT_DATA / 'cavity_detuning_sweep.npz'
 
 def compute_homodyne(quick=False):
     """Compute the quickstart 2x2 homodyne & displacement spectra."""
-    quiet_console()
     step = 0.08 if quick else 0.04
     mtrap = quickstart_system(ω_range=np.arange(125, 165, step) * kHz)
     S_hh = mtrap.homodyne_spectrum(LAM)
@@ -375,7 +373,6 @@ def compute_detuning(quick=False, use_cache=True):
             Δ_default=float(z['Δ_default']),
             n_bath=float(z['n_bath']),
         )
-    quiet_console()
     det = -np.arange(200, 1001, 40.0 if quick else 10.0)
     ω = np.arange(120, 165, 0.25 if quick else 0.1) * kHz
     sweep = detuning_sweep(detunings=det, ω_range=ω)
@@ -499,7 +496,6 @@ def interactive_detuning_figure(data):
 
 
 def main():
-    quiet_console()
     setup_matplotlib()
     mtrap = quickstart_system()
     mtrap.info

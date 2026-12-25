@@ -4,6 +4,7 @@ Two-sided S_qq(ω) showing Stokes (+Ω, weight n+1) vs anti-Stokes (-Ω, weight 
 and Parseval normalisation ∫ S_qq(ω) dω/(2π) = 2n + 1.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -22,8 +23,8 @@ from plotly_style import (  # noqa: E402
     rgba_str,
 )
 
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.core.units import kHz, mbar  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.multiphysics.covariance import steady_state_covariance  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod as Q  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
@@ -34,7 +35,8 @@ NAME = 'conventions_sideband_asymmetry'
 
 def compute(quick=False):
     """Low-phonon red-detuned cavity mode where Stokes (+Ω) vs anti-Stokes (-Ω) asymmetry is clearly visible."""
-    set_console_level('ERROR')
+    # one motion is enough to show its two sidebands
+    warnings.filterwarnings('ignore', '.*the axes y1 are left out', LevisimWarning)
     # Use ultra-high vacuum (1e-9 mbar) so cavity cools near the ground state (n ~ 1-2) and asymmetry is dramatic!
     gas_uhv = dict(DEFAULT_gas_kwargs, P=1e-9 * mbar)
     cav = dict(DEFAULT_cavity_kwargs, Δ=-156.3 * kHz)

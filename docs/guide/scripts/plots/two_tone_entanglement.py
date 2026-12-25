@@ -21,7 +21,6 @@ from plotly_style import (  # noqa: E402
 )
 
 from levisim.analysis.gaussian_states import log_negativity, optimised_duan_criterion  # noqa: E402
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.multiphysics.two_tone import (  # noqa: E402
     deplano2025_multitrap,
     two_tone_rwa_steady_state,
@@ -32,7 +31,6 @@ NAME = 'two_tone_entanglement'
 
 
 def compute(quick=False):
-    set_console_level('ERROR')
     mtrap = deplano2025_multitrap(Γ_scale=1 / 3, balanced=True)
     ratios = np.linspace(0.05, 0.85, 11 if quick else 21)
     E_fl, E_rwa, duan_fl, nb1, nb2, margin = [], [], [], [], [], []

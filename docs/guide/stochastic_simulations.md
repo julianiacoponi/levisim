@@ -89,9 +89,10 @@ S_{yy} = \lvert\chi_y\rvert^2 S_\mathrm{th}(1 + \beta^2\sin^2\psi), \qquad
 S_{xy}(\omega) = \chi_x^*(\omega)\chi_y(\omega)\,S_\mathrm{dir}\cos\psi\sin\psi.
 $$
 
-The co-spectrum $C_{xy} = \mathrm{Re}\,S_{xy}$ has the sign of $\sin 2\psi$ below both resonances and above both,
-and the opposite sign between them, which tells the quadrant of the force (`SpectralDensityTheory` implements $S_{xx}, S_{yy}, C_{xy}, Q_{xy}$
-and Bendat–Piersol uncertainty bands).
+The co-spectrum $C_{xy} = \mathrm{Re}\,S_{xy}$ has the sign of $\sin 2\psi$ below both resonances and
+above both, and the opposite sign between them, which tells the quadrant of the force
+(`SpectralDensityTheory` implements $S_{xx}, S_{yy}, C_{xy}, Q_{xy}$ and Bendat–Piersol uncertainty
+bands).
 
 ### Kicks, detection floor, and optional physics
 
@@ -128,14 +129,14 @@ and Bendat–Piersol uncertainty bands).
   `UniformElectricField`, kicks, gravity, and recoil, matching NumPy to round-off (see
   [Performance & Fortran backend](performance_and_fortran.md)).
 - **Choosing $\Delta t$ and $N$:** Resolve the fastest oscillation ($\Delta t = 0.1\ \mu$s gives ~64
-  steps/period at 156 kHz and $f_\mathrm{Nyq} = 5$ MHz), with $\Omega^4\Delta t^3/12 \ll \Gamma$ for Kasdin's
-  scheme, and the damping, $\Gamma\Delta t < 1$. In a `PaulTrap` the force of the rf field takes the place of
-  $m\Omega^2 x$: with the Mathieu parameter $q$, the numerical damping is $(\Omega^4 + q^2\Omega_\mathrm{rf}^4/8)\Delta t^3/12$.
-  A `LevisimWarning` names the motion and a shorter step when a run would get an energy wrong by more than 10 %
-  or a frequency by more than 1 % (`levisim.simulation.time_step`), for coupled particles from their normal modes.
-  Ensure total time $T = N\Delta t \gg 1/\Gamma_j$
-  (variance relative error $\approx \sqrt{2/(\Gamma_j T)}$) and spectral bin width
-  $\Delta f = n_\mathrm{seg}/T \ll \Gamma_j/2\pi$.
+  steps/period at 156 kHz and $f_\mathrm{Nyq} = 5$ MHz), with $\Omega^4\Delta t^3/12 \ll \Gamma$ for
+  Kasdin's scheme, and the damping, $\Gamma\Delta t < 1$. In a `PaulTrap` the force of the rf field takes
+  the place of $m\Omega^2 x$: with the Mathieu parameter $q$, the numerical damping is
+  $(\Omega^4 + q^2\Omega_\mathrm{rf}^4/8)\Delta t^3/12$. A `LevisimWarning` names the motion and a
+  shorter step when a run would get an energy wrong by more than 10 % or a frequency by more than 1 %
+  (`levisim.simulation.time_step`), for coupled particles from their normal modes. Ensure total time
+  $T = N\Delta t \gg 1/\Gamma_j$ (variance relative error $\approx \sqrt{2/(\Gamma_j T)}$) and spectral
+  bin width $\Delta f = n_\mathrm{seg}/T \ll \Gamma_j/2\pi$.
 
 ## Spectral estimates and ensembles
 
