@@ -237,6 +237,12 @@ def test_methods_of_the_rotating_wave_bath_refuse_a_brownian_one(method):
     ] + [
         (name, (method, [ω])) for name in ('light_noise_vectors_batch', 'output_light_noise_vectors_batch', 'hybridised_positions_batch')
     ] + [('hybridised_position_noise_vector', ('x1', method, ω))]
+    # the functions that belong to these methods
+    calls += [('x1D_noise_vector', (ω,)), ('x1D_noise_vector_batch', ([ω],))] if method.is_hybridisation else [
+        (f'analytic_{light}_light_noise_vectors{batch}', (([ω] if batch else ω),))
+        for light in ('inside_cavity', 'output') for batch in ('', '_batch')
+    ] + [('analytic_cavity_output_light_noise_vectors', (ω,)), ('analytic_hybridised_positions', (method, ω)),
+         ('analytic_hybridised_positions_batch', ([ω],))]
     for name, arguments in calls:
         with pytest.raises(NotImplementedError, match='rotating-wave bath'):
             getattr(mtrap, name)(*arguments)

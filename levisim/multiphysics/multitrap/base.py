@@ -2297,10 +2297,12 @@ class MultiTrapBase:
     def _require_rotating_wave_bath(self, method):
         """
         Raises NotImplementedError if the system has a Brownian bath and `method` is one of 4-7, whose
-        positions and light are derived for the rotating-wave bath
+        positions and light are derived for the rotating-wave bath. The functions of these methods that
+        put the noise of the bath in check as well, with their name for `method`.
         """
-        if self.brownian_bath and not method.is_linear_amplifier_model:
-            msg = (f'{method!r} assumes the rotating-wave bath; with brownian_bath=True use a Linear Amplifier Model'
+        if self.brownian_bath and not getattr(method, 'is_linear_amplifier_model', False):
+            name = method if isinstance(method, str) else repr(method)
+            msg = (f'{name} assumes the rotating-wave bath; with brownian_bath=True use a Linear Amplifier Model'
                    ' method (LINEAR_AMPLIFIER_MODEL, HYBRID_LINEAR_AMPLIFIER_MODEL, TNT_LINEAR_AMPLIFIER_MODEL)')
             logger.error(msg)
             raise NotImplementedError(msg)

@@ -123,6 +123,7 @@ class HybridisationMixin:
         Batched 1D noise vectors x1D(ω) over a 1D frequency array.
         Shape: (len(ω_array), num_dimensions, num_operators).
         """
+        self._require_rotating_wave_bath('x1D_noise_vector')
         ω = np.asarray(ω_array, dtype=float)
         W = len(ω)
         N = self.num_dimensions
