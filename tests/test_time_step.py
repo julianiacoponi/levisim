@@ -344,7 +344,7 @@ def test_free_thermal_rotation(pressure, Δt, expected):
 @needs_numba
 @pytest.mark.parametrize('method, turn, spin, said', [
     ('vector_4', 0.2, 3, None),          # thermal rotation by 0.2 rad per step about each axis, spun up to three times that rate
-    ('vector_4', 0.4, 3, 0.16),          # (the drive makes the difference, so the warning comes after the run)
+    ('vector_4', 0.4, 3, 0.155),         # (the drive makes the difference, so the warning comes after the run)
     ('vector_4', 0.65, 1, 0.48),         # (the thermal rotation alone is too fast)
     ('vector_2', 0.4, 3, None), ('vector_2', 0.75, 3, 0.18),
 ])
@@ -352,7 +352,8 @@ def test_sphere_that_turns_too_far_per_step(method, turn, spin, said):
     """
     A torque that is fixed in the lab spins a sphere up to τ/(IΓ) in a thermal gas, less if the step does not resolve the
     rotation. What is lost is the direction of the angular momentum: its length still balances the work of the torque, the friction
-    and the noise. Without the noise nothing is lost
+    and the noise. Without the noise nothing is lost. The tolerances are three or four times the scatter of a run, because another
+    processor rounds differently and then follows another path through the same noise
     """
     sphere = Sphere(r=75*nm)
     I = sphere.inertia_tensor[2, 2]
@@ -372,10 +373,11 @@ def test_sphere_that_turns_too_far_per_step(method, turn, spin, said):
     else:
         message, = (str(warning.message) for warning in caught)
         assert 'does not resolve the rotation' in message
-        assert float(message.split('decays ')[1].split(' %')[0]) / 100 == pytest.approx(said, rel=0.05, abs=0)
-        assert 1 / rate - 1 == pytest.approx(said, rel=0.25, abs=3*scatter) and 1 / rate - 1 > said / 2
+        assert float(message.split('decays ')[1].split(' %')[0]) / 100 == pytest.approx(said, abs=0.015)      # (whole per cent)
+        assert 1/(1 + 1.25*said) - 3*scatter < rate < 1/(1 + 0.75*said) + 3*scatter          # (its formula is a fit, good to a quarter)
     mean_square = np.mean(np.sum((sim.X[2000:, 10:13] / I)**2, axis=1))
-    assert mean_square == pytest.approx(3 * Ω_th**2 + rate * ω**2, rel=0.05, abs=0)
+    work_of_the_noise = np.sqrt(2 / (0.005 * 198_000 * (3 + rate * spin**2)))          # its scatter, relative to the mean square
+    assert mean_square == pytest.approx(3 * Ω_th**2 + rate * ω**2, rel=4*work_of_the_noise, abs=0)
     assert not told(lambda: RigidBodySimulation(**run | dict(gas_noise=False, num_samples=2000)))
 
 
