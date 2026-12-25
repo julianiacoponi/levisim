@@ -374,6 +374,22 @@ def test_integrator_registry():
     assert KasdinRK4().stage_offsets[2] == pytest.approx(0.63836696743415)
 
 
+@pytest.mark.parametrize('host, entries, wrong', [
+    (lambda **kw: FreeSpaceSimulation(trap=Trap(), **kw), 6, [(3,), (6, 1), (1, 6)]),
+    (lambda **kw: MultiParticleFreeSpaceSimulation(traps=[Trap()], **kw), 6, [(3,), (6, 1)]),
+    (lambda **kw: RigidBodySimulation(trap=Trap(bead=Spheroid(70*nm, 50*nm)), **kw), 13, [(12,), (13, 1)]),
+], ids=['free space', 'several particles', 'rigid body'])
+def test_the_initial_state_is_checked_and_none_means_at_rest(host, entries, wrong):
+    settings = dict(num_samples=20, Δt=1e-8, seed=3)
+    default = host(**settings)
+    assert default.initial_state().shape == (entries,)
+    np.testing.assert_array_equal(host(X0=None, **settings).X, default.X)
+    np.testing.assert_array_equal(host(X0=default.initial_state().tolist(), **settings).X, default.X)
+    for shape in wrong:
+        with pytest.raises(ValueError, match='X0 must have'):
+            host(X0=np.zeros(shape), **settings)
+
+
 class OrnsteinUhlenbeck(StochasticSimulation):
     """A system that is not a bead: dv = -γ v dt + dW, Var dW = S dt, recorded as 'v'"""
 

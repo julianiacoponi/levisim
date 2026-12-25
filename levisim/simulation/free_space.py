@@ -101,7 +101,10 @@ class FreeSpaceSimulation(StochasticSimulation):
     def _read_options(self, **kwargs):
         """Reads the trap, initial state and the optional physics (gravity, stored traces)"""
         self.trap = kwargs.get('trap', Trap())
-        self.X0 = kwargs.get('X0', np.array([0, 0, 0, 0, 0, 0]))  # initial conditions of [x, y, z, px, py, pz]
+        X0 = kwargs.get('X0')
+        self.X0 = np.zeros(6) if X0 is None else np.asarray(X0, dtype=float)
+        if self.X0.ndim != 1 or self.X0.size < 6:       # (a subclass may append to the state)
+            raise ValueError(f'X0 must have 6 entries (x, y, z, px, py, pz), not shape {self.X0.shape}')
         # gravity, off by default; when on, it points along gravity_direction (default -x: in the
         # experiment the tweezer axis is horizontal and, per Antonio, gravity is along negative x)
         self.gravity = bool(kwargs.get('gravity', False))
