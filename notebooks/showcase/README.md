@@ -30,8 +30,8 @@ and displayed with `IPython.display.Image`.
 - [`nonreciprocal_exceptional_points_and_chaos`](nonreciprocal_exceptional_points_and_chaos.ipynb):
   broken Newton's third law, second-order exceptional points (eigenvector coalescence and $2\pi$
   Riemann-sheet mode swapping in `MultiTrap`), Hopf bifurcation where linear theory breaks down,
-  and the transition from limit cycles to optomechanical chaos in `NonlinearCavityModel` with
-  maximal Lyapunov exponents (~20 s).
+  and the route from limit cycles through quasi-periodic orbits to narrow windows of chaos in
+  `NonlinearCavityModel`, with converged maximal Lyapunov exponents (needs `numba`; ~30 s).
 - [`beating_the_standard_quantum_limit`](beating_the_standard_quantum_limit.ipynb): the Heisenberg
   imprecision–back-action trade-off and exact Standard Quantum Limit (SQL), ponderomotive squeezing
   and variational readout (`quadrature_squeezing`), degradation by detection efficiency and phase
