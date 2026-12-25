@@ -70,11 +70,11 @@ Runtimes are execution times measured on a laptop with committed settings; ✓ m
 | **Optics & dark focus** | | | |
 | [`optics/2023_almeida_dark_focus_trapping_prl`](papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb) | Almeida *et al.*, PRL 131, 163601 (2023): optical bottle beam, quartic non-Gaussian PDF & $f_c \propto P^{1/2}$ | ~2 s | ✓ |
 | **Rotation and libration** | | | |
-| [`rotation/2016_hoang_torsional_optomechanics_prl`](papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb) | Hoang *et al.*, PRL 117, 123604 (2016): torsional vibration of a levitated ellipsoid | ~10 s | ✓ |
-| [`rotation/2018_reimann_ghz_rotation_prl`](papers/rotation/2018_reimann_ghz_rotation_prl.ipynb) | Reimann *et al.*, PRL 121, 033602 (2018): GHz rotation in circularly polarised light | ~5 s | ✓ |
-| [`rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol`](papers/rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb) | Ahn *et al.*, Nat. Nanotechnol. 15, 89 (2020): ultrasensitive torque detection | ~80 s | ✓ |
-| [`rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl`](papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb) | van der Laan *et al.*, PRL 127, 123605 (2021): sub-Kelvin feedback cooling of a librator | ~90 s | ✓ |
-| [`rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun`](papers/rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb) | Kamba *et al.*, Nat. Commun. 14, 7943 (2023): 6-DOF feedback control of a near-sphere | ~130 s | ✓ |
+| [`rotation/2016_hoang_torsional_optomechanics_prl`](papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb) | Hoang *et al.*, PRL 117, 123604 (2016): torsional vibration of a levitated ellipsoid | ~35 s | ✓ |
+| [`rotation/2018_reimann_ghz_rotation_prl`](papers/rotation/2018_reimann_ghz_rotation_prl.ipynb) | Reimann *et al.*, PRL 121, 033602 (2018): GHz rotation in circularly polarised light | ~4 s | ✓ |
+| [`rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol`](papers/rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb) | Ahn *et al.*, Nat. Nanotechnol. 15, 89 (2020): ultrasensitive torque detection | ~65 s | ✓ |
+| [`rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl`](papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb) | van der Laan *et al.*, PRL 127, 123605 (2021): sub-Kelvin feedback cooling of a librator | ~155 s | ✓ |
+| [`rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun`](papers/rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb) | Kamba *et al.*, Nat. Commun. 14, 7943 (2023): 6-DOF feedback control of a near-sphere | ~115 s | ✓ |
 | **Optical binding** | | | |
 | [`binding/2022_rieser_tunable_optical_binding_science`](papers/binding/2022_rieser_tunable_optical_binding_science.ipynb) | Rieser *et al.*, Science 377, 987 (2022): tunable light-induced dipole-dipole interaction | ~10 s | ✓ |
 | [`binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys`](papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb) | Reisenbauer *et al.*, Nat. Phys. 20, 1629 (2024): non-Hermitian non-reciprocal optical binding | ~15 s | ✓ |
