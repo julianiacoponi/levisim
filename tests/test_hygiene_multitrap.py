@@ -233,6 +233,20 @@ def test_an_edit_after_the_matrices_are_built_is_reported(edit, changed, levisim
     assert f'was built before the change of {changed}, so its drift and noise matrices' in message
 
 
+@pytest.mark.parametrize('interaction, name, value', [
+    (OpticalBinding(), 'order', 'self_consistent'), (Casimir(), 'model', 'proximity_force'),
+])
+def test_an_edit_of_the_interaction_that_the_user_holds_is_reported(interaction, name, value, levisim_warnings):
+    """The MultiTrap has a copy of an interaction that takes its traps, which such an edit does not reach"""
+    assert hasattr(interaction, name)
+    mtrap = charged_pair(interactions=[interaction])
+    mtrap.homodyne_spectrum(LAM)
+    assert not [message for message in levisim_warnings if 'was built before' in message]
+    setattr(interaction, name, value)
+    mtrap.homodyne_spectrum(LAM)
+    assert [message for message in levisim_warnings if 'was built before the change of interactions' in message]
+
+
 def test_no_edit_is_reported_in_ordinary_use(levisim_warnings):
     """A second, different system with the same particles and interactions, a copy, and new detection settings"""
     beads, interactions = [Bead(charge=80), Bead(charge=80)], [OpticalBinding(), Coulomb(), Casimir()]

@@ -90,8 +90,7 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         self.particles = [trap.bead for trap in self.traps]
         self.trap_positions = np.array([trap.position for trap in self.traps])
         self.labels = [f'{axis}{n + 1}' for n in range(self.num_particles) for axis in 'xyz']
-        for interaction in self.interactions:
-            _attach_traps(interaction, self.traps)
+        self.interactions = [_attach_traps(interaction, self.traps) for interaction in self.interactions]
         if self.interactions:
             # rejects overlapping particles before the integration starts
             self.interaction_forces(self.X0)

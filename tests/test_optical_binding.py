@@ -490,6 +490,37 @@ def signed_mtrap(d0, φ, sign, given_traps=False, r=105*nm):
                      gas_kwargs={'P': 1e-3*mbar}, static_cavity_shifts=False)
 
 
+def free_space_force(interactions, separation):
+    traps = pair(separation, φ1=0.4)
+    sim = MultiParticleFreeSpaceSimulation(traps=traps, interactions=interactions, num_samples=2, seed=1)
+    return lambda: sim.drift(0.0, np.zeros(12))
+
+
+def nonlinear_cavity_force(interactions, separation):
+    from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
+    model = NonlinearCavityModel(rieser_mtrap(separation, 0.3), interactions=interactions)
+    return lambda: model.drift(np.zeros((1, model.n)))
+
+
+def multitrap_force(interactions, separation):
+    mtrap = MultiTrap(num_traps=2, Cartesian_axes_per_trap=3, tweezers=[Tweezer(Power=400*mW, wx0=730*nm, wy0=730*nm)] * 2,
+                      beads=[Bead(r=105*nm, Φ=π/2)] * 2, trap_positions=[(0, 0, 0), (separation, 0, 0)],
+                      interactions=interactions, static_cavity_shifts=False)
+    [binding] = mtrap.interactions
+    return lambda: binding.forces(mtrap.interaction_positions, [trap.bead for trap in mtrap.traps])
+
+
+@pytest.mark.parametrize('host', [free_space_force, nonlinear_cavity_force, multitrap_force])
+def test_one_object_serves_the_systems_of_a_sweep(host):
+    """A second system with the same OpticalBinding gave its traps to the first, whose forces then belonged to neither"""
+    separations = (3.0*μm, 3.15*μm, 3.3*μm)
+    interactions = [OpticalBinding()]
+    sweep = [host(interactions, separation) for separation in separations]
+    for force, separation in zip(sweep, separations):
+        np.testing.assert_array_equal(force(), host([OpticalBinding()], separation)())
+    assert np.max(np.abs(sweep[0]() - sweep[2]())) > 1e-3 * np.max(np.abs(sweep[0]()))
+
+
 @pytest.mark.parametrize('given_traps', [False, True])
 def test_multitrap_phase_sign_convention_reaches_the_binding(given_traps):
     """

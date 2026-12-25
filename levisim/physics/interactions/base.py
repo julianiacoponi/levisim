@@ -15,6 +15,7 @@ particles, for which the forces, the potential and the stiffness blocks follow f
 in closed form.
 """
 
+import copy
 import itertools
 
 import numpy as np
@@ -33,16 +34,26 @@ __all__ = [
 
 def attach_interaction_traps(interaction, traps, tweezer_phase_sign_convention=1):
     """
-    Give an interaction the host's Traps (`Interaction.attach_traps`), if it takes them, and the sign
-    s of the tweezer phases in the host's fields, E ∝ exp(i·s·φ) (`tweezer_phase_sign_convention` of
-    MultiTrap, +1 elsewhere), if it has that attribute (`OpticalBinding`); objects that only implement
-    `forces` and `stiffness_blocks` are left alone
+    The interaction for a host with these Traps, which it is given (`Interaction.attach_traps`), and with
+    the sign s of the tweezer phases in the fields, E ∝ exp(i·s·φ) (`tweezer_phase_sign_convention` of
+    MultiTrap, +1 elsewhere), if it has that attribute (`OpticalBinding`)
+
+    An interaction that takes one of the two is copied, so that one object can serve several hosts: the
+    next host does not change the forces of this one. The object itself takes them as well, for a call of
+    its own methods. Any other object, e.g. one with only `forces` and `stiffness_blocks`, is returned
+    as it is.
     """
-    attach = getattr(interaction, 'attach_traps', None)
-    if attach is not None:
-        attach(traps)
-    if hasattr(interaction, 'tweezer_phase_sign_convention'):
-        interaction.tweezer_phase_sign_convention = tweezer_phase_sign_convention
+    takes_traps = getattr(type(interaction), 'attach_traps', None) is not Interaction.attach_traps and hasattr(interaction, 'attach_traps')
+    has_sign = hasattr(interaction, 'tweezer_phase_sign_convention')
+    if not takes_traps and not has_sign:
+        return interaction
+    own = copy.copy(interaction)
+    for item in (interaction, own):
+        if takes_traps:
+            item.attach_traps(traps)
+        if has_sign:
+            item.tweezer_phase_sign_convention = tweezer_phase_sign_convention
+    return own
 
 
 def as_positions(positions, num_particles=None):
@@ -162,7 +173,8 @@ class Interaction:
     def attach_traps(self, traps):
         """
         Called by every host (MultiTrap, MultiParticleFreeSpaceSimulation, the nonlinear
-        CavitySimulation) with its Traps, in the order of the particles, before the first `forces`.
+        CavitySimulation) with its Traps, in the order of the particles, before the first `forces`. The
+        host uses a shallow copy of an interaction that implements this method (`host.interactions`).
         Interactions that need more than the particles (e.g. `OpticalBinding`, which needs the tweezers
         and their foci) keep them; the default does nothing.
         """

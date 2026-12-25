@@ -319,7 +319,8 @@ class MultiTrapBase:
 
         # direct interactions between the particles (levisim.physics.interactions), physical
         # parameters only (toy parameters give direct couplings as toy_params['g_direct'])
-        self.interactions = list(kwargs.get('interactions') or [])
+        self._given_interactions = list(kwargs.get('interactions') or [])
+        self.interactions = list(self._given_interactions)
         # whether each particle's own block of the interactions' stiffness shifts its frequencies:
         # True shifts the frequencies levisim computes but not measured ones given through
         # override_Ω_dict (since levisim 1.0; see setup_static_cavity_shifts), 'all' shifts those
@@ -1611,8 +1612,7 @@ class MultiTrapBase:
         if not self.interactions:
             return
         particles = [trap.bead for trap in self.traps]
-        for interaction in self.interactions:
-            _attach_traps(interaction, self.traps, self.tweezer_phase_sign_convention)
+        self.interactions = [_attach_traps(_, self.traps, self.tweezer_phase_sign_convention) for _ in self.interactions]
         for interaction in self.interactions:
             self.interaction_stiffness_blocks += interaction.stiffness_blocks(self.interaction_positions, particles)
             self.interaction_static_forces += interaction.forces(self.interaction_positions, particles, 0.0)
@@ -2589,7 +2589,7 @@ class MultiTrapBase:
         of_the_host = ('traps', 'tweezers', 'foci', 'tweezer_phase_sign_convention', 'T')
         state = {
             'gas': public(self.gas),
-            'interactions': [(type(_).__name__, public(_, *of_the_host)) for _ in self.interactions],
+            'interactions': [(type(_).__name__, public(_, *of_the_host)) for _ in (*self.interactions, *self._given_interactions)],
             'mechanical_coupling_matrix': self.mechanical_coupling_matrix.tobytes(),
         }
         for label, dim in self.dimensions.items():
