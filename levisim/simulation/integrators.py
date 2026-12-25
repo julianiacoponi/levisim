@@ -421,7 +421,14 @@ class BAOAB(Integrator):
             p = Xn[p_idx]
             dX = np.asarray(drift(t, Xn), dtype=float)
             v, friction = inv_m * p, gamma * p
-            negligible = 1e-9 * (largest(F) + largest(friction)) + slow * largest(p)
+            # Forces that cancel, as those on a particle at rest in its equilibrium, leave their rounding errors in F and dX.
+            # Their size is not known here, but that of the force on a particle pushed aside by its own coordinate or by 1 μm is:
+            # it is found from a displacement 10⁶ times smaller.
+            nearby = Xn.copy()
+            nearby[p_idx] = 0.0
+            nearby[q_idx] += 1e-6 * (np.abs(Xn[q_idx]) + 1e-6)
+            pushed = 1e6 * (np.asarray(drift(t, nearby), dtype=float)[p_idx] - F)
+            negligible = 1e-9 * (largest(F) + largest(friction)) + 1e-12 * largest(pushed) + slow * largest(p)
             if (np.any(np.abs(dX[q_idx] - v) > 1e-9 * largest(v))
                     or np.any(np.abs(dX[p_idx] - (F - friction)) > negligible)):
                 refuse(t)

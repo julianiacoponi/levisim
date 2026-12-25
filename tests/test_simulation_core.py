@@ -14,16 +14,18 @@ import pytest
 
 import levisim
 from levisim.core.constants import π
-from levisim.core.units import kHz, nm
+from levisim.core.units import kHz, mW, nm
 from levisim.core.utils import independent_noises, load_variable_from_pickle
 from levisim.data.simulation import Simulation
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils import shelf
-from levisim.physics.fields.elements import HarmonicPotential
+from levisim.physics.bead import Bead
+from levisim.physics.fields import Feedback, Gravity, HarmonicPotential, UniformElectricField
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
 from levisim.physics.shapes import Spheroid
 from levisim.physics.trap import Trap
+from levisim.physics.tweezer import Tweezer
 from levisim.simulation import (
     CavitySimulation,
     FreeSpaceSimulation,
@@ -216,6 +218,19 @@ def test_baoab_refuses_a_force_that_it_would_leave_out(rate):
     WithForce(num_samples=200, Δt=Δt, seed=1, RK_method='vector_4')
     with pytest.raises(ValueError, match="depends on the momenta in another way .* use RK_method='vector_4'"):
         WithForce(num_samples=200, Δt=Δt, seed=1, RK_method='baoab')
+
+
+@pytest.mark.parametrize('stray', [(100.0, 0, 0), (0, 150.0, 0), (80.0, -40.0, 90.0), (-60.0, 20.0, 150.0)])
+@pytest.mark.parametrize('host', [FreeSpaceSimulation, MultiParticleFreeSpaceSimulation])
+def test_baoab_runs_for_a_particle_at_rest_in_its_equilibrium(host, stray):
+    """The forces cancel there, and the check above took the rounding errors that they leave for a dependence on p"""
+    trap = Trap(gas=Gas(P=0.0), fields=[
+        Tweezer(Power=300*mW), Feedback(4*kHz, 5*kHz, 3*kHz), Gravity(), UniformElectricField(stray),
+    ], bead=Bead(charge=150))
+    X0 = np.concatenate([trap.find_equilibrium(), np.zeros(3)])
+    traps = dict(trap=trap) if host is FreeSpaceSimulation else dict(traps=[trap])
+    sim = host(num_samples=50, Δt=Δt, X0=X0, RK_method='baoab', backend='numpy', seed=1, **traps)
+    np.testing.assert_allclose(sim.X[-1, :3], X0[:3], rtol=0, atol=1e-20)
 
 
 @pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
