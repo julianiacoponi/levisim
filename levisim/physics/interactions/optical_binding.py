@@ -303,7 +303,8 @@ class OpticalBinding(Interaction):
     Keyword arguments (defaults in brackets):
 
     - traps [None]: the Traps of the particles, in order (their tweezers and foci `position`); None
-      to let the host attach them (`attach_traps`)
+      to let the host attach them (`attach_traps`). One object may serve several systems, each with
+      its own traps; `forces` called on the object itself then uses those of the last one
     - order ['first']: 'first' (second order in the polarisabilities, the published optical binding
       force) or 'self_consistent' (the coupled-dipole equations solved exactly)
     - tweezer_field ['gaussian']: 'gaussian' (levisim's paraxial beam, with the Gouy phase) or
