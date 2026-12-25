@@ -24,10 +24,10 @@ random streams as NumPy, agreeing to floating-point round-off, and cache on disk
 
 **Compiled element coverage:** `numba_elements` covers Gaussian `Tweezer`, `PaulTrap`,
 `MagneticTrap` (polynomial, `CurrentLoop`, `CuboidMagnet`, `CoilPair`, `FieldSum`),
-`HarmonicPotential`, `UniformElectricField`, `Feedback`, `PhotonRecoil`, `Gravity`, power-law
-interactions (`Coulomb`, `NewtonianGravity`, `Casimir`), and one `OpticalBinding`. Configurations
-using `CallableField`, `MeissnerImagePlane`, `DarkFocusTweezer`, `PaulTrap` inside nonlinear
-`CavitySimulation`, or custom subclasses run in NumPy under `backend='auto'`.
+`HarmonicPotential`, `UniformElectricField`, `Feedback`, `EddyCurrentDamping`, `Kick`,
+`PhotonRecoil`, `Gravity`, power-law interactions (`Coulomb`, `NewtonianGravity`, `Casimir`), and one
+`OpticalBinding`. Configurations using `CallableField`, `MeissnerImagePlane`, `DarkFocusTweezer`,
+`PaulTrap` inside nonlinear `CavitySimulation`, or custom subclasses run in NumPy under `backend='auto'`.
 
 ## Fortran 2008 engine (`fortran/`)
 
