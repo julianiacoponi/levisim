@@ -57,9 +57,9 @@ def test_vinante_image_method_frequencies():
     ωz, ωβ = np.sqrt(4 * g / h0), np.sqrt(5 * h0 * g / (3 * particle.r**2))
     assert particle.r == pytest.approx(np.sqrt(20 / 3) * g / (ωz * ωβ), rel=1e-12, abs=0)
     # the paper's numbers: z0 = 311 μm, 56.5 Hz and 377 Hz for R = 30.1 μm, ρ = 7430 kg/m³, μ0M = 0.71 T
-    assert h0 == pytest.approx(311e-6, rel=0.01)
-    assert ωz / (2 * π) == pytest.approx(56.5, rel=0.01)
-    assert ωβ / (2 * π) == pytest.approx(377, rel=0.01)
+    assert h0 == pytest.approx(311e-6, rel=2e-3)
+    assert ωz / (2 * π) == pytest.approx(56.5, rel=2e-3)
+    assert ωβ / (2 * π) == pytest.approx(377, rel=2e-3)
 
 
 @pytest.mark.skipif(not GUIDE.is_file(), reason='the guide is not part of an installed package')
@@ -119,7 +119,7 @@ def test_rigid_body_frequencies_of_the_levitated_magnet():
     Ωz = np.sqrt(4 * g / h0)
     Ωβ = np.sqrt(trap.torque_stiffness_tensor[2, 2] / particle.inertia_tensor[0, 0])
     # small vertical and tilt oscillations, no damping
-    sim = RigidBodySimulation(trap=trap, num_samples=40_000, Δt=2 * π / Ωβ / 200, gas_damping=False,
+    sim = RigidBodySimulation(trap=trap, num_samples=10_000, Δt=2 * π / Ωβ / 200, gas_damping=False,
                               r0=(0.1e-6, 0, 0), ω0=(0, 0, 1e-4 * Ωβ))
     assert sim.backend_used == 'numpy'
     x = sim.X[:, 0]
@@ -131,8 +131,8 @@ def test_rigid_body_frequencies_of_the_levitated_magnet():
         times = (up - s[up] / (s[up + 1] - s[up])) * sim.Δt
         return 2 * π / np.diff(times).mean()
 
-    assert frequency(x) == pytest.approx(Ωz, rel=2e-3)
-    assert frequency(θ) == pytest.approx(Ωβ, rel=1e-3)
+    assert frequency(x) == pytest.approx(Ωz, rel=1e-5)
+    assert frequency(θ) == pytest.approx(Ωβ, rel=1e-5)
 
 
 @pytest.mark.parametrize('surface', [0.0, 100e-6, -50e-6, -1e-3, None])

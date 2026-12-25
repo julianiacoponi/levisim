@@ -48,7 +48,7 @@ def test_small_sphere_limit_is_the_dipole_with_radiation_reaction():
     α_eff = s.polarisability_tensor(radiation_reaction=True)[0, 0]
     α_mie = mie_dipole_polarisability(s.r, s.εr, λ)
     assert α_mie.real == pytest.approx(α_eff.real, rel=1e-5, abs=0)
-    assert α_mie.imag == pytest.approx(α_eff.imag, rel=1e-4, abs=0)
+    assert α_mie.imag == pytest.approx(α_eff.imag, rel=1e-5, abs=0)
 
 
 @pytest.mark.parametrize('conjugate', [False, True], ids=['as installed', 'other time convention'])
@@ -94,6 +94,7 @@ def test_default_bead_agrees_with_the_dipole_model():
     # lossless: extinction is scattering in both models
     assert c.mie['σ_abs'] == pytest.approx(0, abs=1e-12 * c.mie['σ_ext'])
     assert c.dipole['σ_abs'] == pytest.approx(0, abs=1e-12 * c.dipole['σ_ext'])
+    assert c.extinction_ratio == pytest.approx(c.scattering_ratio, rel=1e-12) and np.isnan(c.absorption_ratio)
 
 
 @pytest.mark.parametrize('r, minimum', [(300*nm, 0.05), (1*μm, 0.5)])
@@ -111,25 +112,37 @@ def test_absorbing_sphere_conventions():
     α_mie = mie_dipole_polarisability(s.r, s.εr, λ)
     assert α_mie.imag > 0
     σ = dipole_cross_sections(α_mie, λ)
+    # the light that the electric-dipole term of the Mie series removes, scatters and absorbs
+    assert σ['σ_ext'] == pytest.approx(6 * π / k**2 * a[0].real, rel=1e-12, abs=0)
+    assert σ['σ_sca'] == pytest.approx(6 * π / k**2 * abs(a[0])**2, rel=1e-12, abs=0)
+    assert σ['σ_abs'] == pytest.approx(6 * π / k**2 * (a[0].real - abs(a[0])**2), rel=1e-12, abs=0)
     assert σ['σ_abs'] > 0
-    # exact optical theorem and dipole cross-section formulas
-    assert σ['σ_ext'] == pytest.approx(σ['σ_sca'] + σ['σ_abs'], rel=1e-12, abs=0)
+    # and the same from its polarisability
     assert σ['σ_ext'] == pytest.approx(k * α_mie.imag / ε0, rel=1e-12, abs=0)
     assert σ['σ_sca'] == pytest.approx(k**4 * abs(α_mie)**2 / (6 * π * ε0**2), rel=1e-12, abs=0)
 
-    # small-particle limit: what the electric-dipole model leaves out of the extinction of a metal sphere is the
-    # absorption by its magnetic dipole, (kr)²|ε + 2|²/90 of the electric one (the ratio of the leading terms of b_1
-    # and a_1): 0.09 % at r = 1 nm, 2.3 % at 5 nm. The next order is (kr)²
-    for r in (1*nm, 5*nm):
-        small = Sphere(r=r, material=M.GOLD)
-        α_eff = small.polarisability_tensor(radiation_reaction=True, λ=λ)[0, 0]
-        σ_dip = dipole_cross_sections(α_eff, λ)
-        σ_mie = mie_cross_sections(small.r, small.εr, λ)
-        magnetic = (k * r)**2 * abs(small.εr + 2)**2 / 90
-        assert σ_dip['σ_ext'] == pytest.approx(σ_dip['σ_sca'] + σ_dip['σ_abs'], rel=1e-12, abs=0)
-        assert σ_dip['σ_ext'] == pytest.approx(σ_mie['σ_ext'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
-        assert σ_dip['σ_abs'] == pytest.approx(σ_mie['σ_abs'] / (1 + magnetic), rel=2 * (k * r)**2, abs=0)
-        assert σ_dip['σ_sca'] == pytest.approx(σ_mie['σ_sca'], rel=2 * (k * r)**2, abs=0)
+
+@pytest.mark.parametrize('r', [1*nm, 5*nm])
+def test_dipole_model_of_a_small_gold_sphere_is_the_electric_dipole_and_leaves_out_the_eddy_currents(r):
+    """
+    The dipole model is the term a_1 of Mie theory. What it leaves out of a small metal sphere is the absorption by
+    the magnetic dipole b_1, (kr)²|ε + 2|²/90 of the electric one (the ratio of the leading terms of b_1 and a_1):
+    0.09 % at r = 1 nm, 2.3 % at 5 nm. The next order is (kr)²
+    """
+    k, sphere = 2 * π / λ, Sphere(r=r, material=M.GOLD)
+    next_order = 2 * (k * r)**2
+    a, b = mie_coefficients(r, sphere.εr, λ)
+    electric, magnetic = (6 * π / k**2 * (c.real - abs(c)**2) for c in (a[0], b[0]))        # what each of them absorbs
+    share = (k * r)**2 * abs(sphere.εr + 2)**2 / 90
+    assert magnetic / electric == pytest.approx(share, rel=0.05, abs=0)
+
+    c = compare_with_dipole(sphere)
+    assert c.dipole['σ_abs'] == pytest.approx(electric, rel=next_order, abs=0)
+    assert c.mie['σ_abs'] == pytest.approx(electric + magnetic, rel=1e-4, abs=0)
+    assert c.absorption_ratio == pytest.approx(1 / (1 + share), rel=next_order)
+    assert c.extinction_ratio == pytest.approx(1 / (1 + share), rel=next_order)
+    # neither the polarisability nor the scattering shows it
+    assert c.scattering_ratio == pytest.approx(1, abs=next_order) and c.multipole_fraction < 1e-5
 
 
 @pytest.mark.parametrize('material, r, size, Re_α, σ_sca, σ_abs', [
@@ -144,7 +157,9 @@ def test_dipole_model_of_silicon_and_gold_fails_in_the_absorption_first(material
     assert (round(c.x, 2), round(abs(material.n(1064*nm)) * c.x, 2)) == size
     assert c.polarisability_ratio - 1 == pytest.approx(Re_α, abs=6e-3)
     assert c.scattering_ratio - 1 == pytest.approx(σ_sca, abs=6e-3)
-    assert c.dipole['σ_abs'] / c.mie['σ_abs'] - 1 == pytest.approx(σ_abs, abs=6e-3)
+    assert c.absorption_ratio - 1 == pytest.approx(σ_abs, abs=6e-3)
+    # the extinction is their sum, so its ratio lies between theirs
+    assert c.absorption_ratio < c.extinction_ratio < c.scattering_ratio
 
 
 @pytest.mark.parametrize('material', [M.LEVISIM_DEFAULT_SILICA, M.SILICON], ids=lambda m: m.name)

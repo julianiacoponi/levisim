@@ -86,6 +86,17 @@ def periodic_response(a, q, Ω, acceleration, N=30):
     return c[N].real, 2*abs(c[N + 1]), np.sum(c).real, np.sum(1j*n*Ω*c).real
 
 
+def characteristic_value(β, q, a):
+    """
+    The a at which Mathieu's equation y'' + (a + 2q cos 2τ) y = 0 has a solution e^(iβτ) Σ c_n e^(2inτ): the eigenvalue
+    closest to a of (a - (β + 2n)²) c_n = q (c_(n-1) + c_(n+1))
+    """
+    n = np.arange(-20, 21)
+    hill = np.diag((β + 2*n)**2) + q * (np.eye(len(n), k=1) + np.eye(len(n), k=-1))
+    values = np.linalg.eigvalsh(hill)
+    return values[np.argmin(np.abs(values - a))]
+
+
 # --------------------------------------------------------------------------------------------------
 # Mathieu's equation
 # --------------------------------------------------------------------------------------------------
@@ -118,7 +129,7 @@ def test_stability_and_beta_in_every_region_against_the_characteristic_values(q)
             assert mathieu_stable(a, q) and mathieu_stability_band(a, q) == n
             β = mathieu_characteristic_exponent(a, q)
             assert n < β < n + 1
-            assert np.cos(np.pi*β) == pytest.approx(_monodromy_trace(a, q) / 2, abs=1e-9)
+            assert characteristic_value(β, q, a) == pytest.approx(a, abs=1e-10)
         gap = 0.5*(mathieu_b(n + 1, abs(q)) + mathieu_a(n + 1, abs(q)))
         if mathieu_a(n + 1, abs(q)) - mathieu_b(n + 1, abs(q)) > 1e-4:
             assert not mathieu_stable(gap, q) and mathieu_stability_band(gap, q) is None
@@ -137,8 +148,8 @@ def test_quick_stability_check_agrees_with_the_monodromy_matrix():
 
 
 @pytest.mark.parametrize('a, q, n, β_expected, tolerance', [
-    (2.016, 0.3, 1, 1.404, 1e-3),            # the hybrid-trap fixture's x axis (issue #168)
-    (6.25, 0.1, 2, 2.49981, 1e-5),           # β² ≈ a + q²/((β+2)² - a) + q²/((β-2)² - a), Leibfried Eq. (11)
+    (2.016, 0.3, 1, 1.404221337, 1e-9),      # the hybrid-trap fixture's x axis (issue #168)
+    (6.25, 0.1, 2, 2.499809409, 1e-9),       # β² ≈ a + q²/((β+2)² - a) + q²/((β-2)² - a), Leibfried Eq. (11)
     (2.5e5, 0.1, 499, 500.0, 1e-5),          # deep in a hybrid trap: a_499 < a < b_500 ≈ 500² + 2e-8
 ])
 def test_beta_unfolds_into_higher_regions_from_the_floquet_trace(a, q, n, β_expected, tolerance):
@@ -147,16 +158,16 @@ def test_beta_unfolds_into_higher_regions_from_the_floquet_trace(a, q, n, β_exp
     assert mathieu_stability_band(a, q) == n
     β = mathieu_characteristic_exponent(a, q)
     assert n <= β <= n + 1
-    assert np.cos(np.pi*β) == pytest.approx(_monodromy_trace(a, q) / 2, abs=1e-9)
     assert β == pytest.approx(β_expected, abs=tolerance)
+    assert characteristic_value(β_expected, q, a) == pytest.approx(a, abs=2 * β * tolerance)
     assert mathieu_secular_beta(a, q, 'exact') == β
 
 
 @pytest.mark.parametrize('a', [-0.01, 0.0, 0.01])
 def test_small_q_limit_and_next_order(a):
     for q in (0.02, 0.05, 0.1, 0.2, 0.4):
-        if a + q**2/2 <= 0.01:
-            continue                                 # unconfined or marginal (a < a_0(q))
+        if a + q**2/2 <= 0:
+            continue                                 # unconfined (a < a_0(q))
         exact = mathieu_secular_beta(a, q, 'exact')
         lowest = mathieu_secular_beta(a, q, 'lowest')
         nxt = mathieu_secular_beta(a, q, 'next')
@@ -165,7 +176,7 @@ def test_small_q_limit_and_next_order(a):
         # the next order is better by at least an order of magnitude here
         assert abs(nxt - exact) <= 0.1 * abs(lowest - exact) + 1e-9
     # Leibfried et al. 2003 Eq. (15) in the limit
-    assert mathieu_secular_beta(0.0, 0.01, 'exact') == pytest.approx(0.01/np.sqrt(2), rel=1e-4)
+    assert mathieu_secular_beta(0.0, 0.01, 'exact') == pytest.approx(0.01/np.sqrt(2), rel=3e-5)
 
 
 def test_secular_beta_rejects_unknown_order():
@@ -317,9 +328,10 @@ def test_hybrid_trap_adds_stiffnesses_and_folds_them_into_a():
     assert report['Ω_lowest'] == pytest.approx([hybrid.Ωx, hybrid.Ωy, hybrid.Ωz], rel=1e-12)
     # #168: the tweezer puts a_x, a_y ≈ 2.02, 1.52 (q = 0.3) in the second stability region, which is stable
     assert report['stable'] and report['stable_axes'] == (True, True, True)
-    assert np.all(np.isfinite(report['Ω_exact'])) and np.all(np.isfinite(report['heating_rate']))
-    β = report['Ω_exact'] / (paul.Ω_rf / 2)
+    a, q, β = report['a'], report['q'], report['Ω_exact'] / (paul.Ω_rf / 2)
     assert 1 < β[0] < 2 and 1 < β[1] < 2 and 0 < β[2] < 1
+    assert [characteristic_value(β[j], q[j], a[j]) for j in range(3)] == pytest.approx(a, rel=1e-9)
+    assert not np.any(report['heating_rate'])        # no noise of the electrodes
     with pytest.raises(ValueError, match='no PaulTrap'):
         optical.paul_trap_report()
     with pytest.raises(TypeError, match='extra_fields'):
@@ -330,7 +342,7 @@ def test_multitrap_uses_the_hybrid_secular_frequencies_and_they_match_the_simula
     """
     A weak tweezer plus a Paul trap (q = -0.2 on its axis x, 0.1 radially) in MultiTrap: its Ωj are
     the exact (Floquet, `Trap.paul_trap_report`) frequencies of the hybrid trap, which the simulated
-    (noise-free) motion of the same Trap follows to 1e-3; with paul_exact_frequencies=False they are
+    (noise-free) motion of the same Trap follows to 3e-4; with paul_exact_frequencies=False they are
     √((k_tw + k_ps)/m), off by their pseudopotential error (0.9% on x here, 0.2-0.3% on y, z)
     """
     from levisim.multiphysics.multitrap import MultiTrap
@@ -357,7 +369,7 @@ def test_multitrap_uses_the_hybrid_secular_frequencies_and_they_match_the_simula
                               X0=np.array([5*nm, 5*nm, 5*nm, 0, 0, 0]))
     for j, axis in enumerate('xyz'):
         f_sim = peak_frequency(sim.traces[axis].values, Δt, 2e3, 60e3)
-        assert f_sim == pytest.approx(mt.dimensions[f'{axis}1'].Ω / Hz, rel=1e-3)
+        assert f_sim == pytest.approx(mt.dimensions[f'{axis}1'].Ω / Hz, rel=3e-4)
         assert f_sim == pytest.approx(lowest.dimensions[f'{axis}1'].Ω / Hz, rel=1.2e-2)
     assert abs(peak_frequency(sim.x.values, Δt, 2e3, 60e3) / (lowest.dimensions['x1'].Ω / Hz) - 1) > 5e-3
 
@@ -381,7 +393,7 @@ def test_simulated_secular_frequency_is_the_floquet_value(ring_simulation):
     lowest = paul.secular_frequencies(PARTICLE, 'lowest') / Hz
     for j, axis in enumerate('xyz'):
         f_sim = peak_frequency(sim.traces[axis].values, Δt, 300, 4000)
-        assert f_sim == pytest.approx(exact[j], rel=1e-3)
+        assert f_sim == pytest.approx(exact[j], rel=3e-4)        # 1/30 of a bin of the spectrum
     # z (q = -0.6) is 8% above the lowest-order value, which the simulation resolves
     assert abs(peak_frequency(sim.z.values, Δt, 300, 4000) / lowest[2] - 1) > 0.05
 
@@ -393,8 +405,8 @@ def test_micromotion_sidebands_at_rf_plus_minus_secular(ring_simulation):
         f_sim = peak_frequency(sim.x.values, Δt, f_expected - 300, f_expected + 300)
         assert f_sim == pytest.approx(f_expected, abs=3.0)
     # relative sideband amplitudes C∓2/C0 = q/((β ∓ 2)² - a) from the Floquet recursion
-    # [a - (2n + β)²] C_2n + q (C_2n-2 + C_2n+2) = 0, neglecting C±4 (→ q/4 each for β → 0,
-    # Leibfried et al. 2003 Eq. 10); the lower sideband is 25% stronger than q/4 at q = 0.3
+    # [a - (2n + β)²] C_2n + q (C_2n-2 + C_2n+2) = 0, neglecting C±4, which is 0.2 % here (→ q/4 each for
+    # β → 0, Leibfried et al. 2003 Eq. 10); the lower sideband is 25% stronger than q/4 at q = 0.3
     x = sim.x.values - sim.x.values.mean()
     f = np.fft.rfftfreq(len(x), Δt)
     amplitude = np.abs(np.fft.rfft(x * np.hanning(len(x))))
@@ -405,8 +417,8 @@ def test_micromotion_sidebands_at_rf_plus_minus_secular(ring_simulation):
 
     β = paul.secular_β(PARTICLE, 'exact')[0]
     carrier = line(f_sec)
-    assert line(F_RF - f_sec) / carrier == pytest.approx(0.3 / (β - 2)**2, rel=0.05)
-    assert line(F_RF + f_sec) / carrier == pytest.approx(0.3 / (β + 2)**2, rel=0.05)
+    assert line(F_RF - f_sec) / carrier == pytest.approx(0.3 / (β - 2)**2, rel=5e-3)
+    assert line(F_RF + f_sec) / carrier == pytest.approx(0.3 / (β + 2)**2, rel=5e-3)
 
 
 def test_motion_grows_beyond_the_stability_boundary():
@@ -424,7 +436,7 @@ def test_motion_grows_beyond_the_stability_boundary():
         else:
             λ = mathieu_floquet_multiplier(0.0, q)
             rate = np.polyfit(np.arange(20, 40), np.log(envelope[20:]), 1)[0]
-            assert rate == pytest.approx(np.log(λ), rel=0.02)
+            assert rate == pytest.approx(np.log(λ), rel=5e-4)
             assert envelope[-1] > 1e3 * nm
 
 
@@ -535,11 +547,11 @@ def test_gravitational_sag_and_its_excess_micromotion():
     Δt = 1 / (40 * F_RF)
     sim = FreeSpaceSimulation(trap=trap, num_samples=40_000, Δt=Δt, seed=2, zero_mean=False,
                               X0=np.array([x0, 0, 0, PARTICLE.m * v0, 0, 0]))
-    x = sim.x.values
+    x = sim.x.values[:-1]                            # 1000 rf periods
     t = np.arange(len(x)) * Δt
-    assert x.mean() == pytest.approx(mean, rel=1e-3)
+    assert x.mean() == pytest.approx(mean, rel=2e-4, abs=0)
     amplitude = 2 * np.hypot(np.mean(x * np.cos(Ω_RF*t)), np.mean(x * np.sin(Ω_RF*t)))
-    assert amplitude == pytest.approx(micromotion, rel=2e-3)
+    assert amplitude == pytest.approx(micromotion, rel=2e-4, abs=0)
 
 
 def test_stray_field_displacement_and_micromotion():
@@ -641,9 +653,8 @@ def test_heating_rate_reproduces_dania_et_al_2024():
 
 def test_electrode_noise_raises_the_simulated_temperature():
     """
-    Electrode noise on x only, equal to the thermal force noise Sth: the x variance grows by
-    1 + S_el/S_x relative to y (T_eff = T (1 + S_el/S_x)); without noise the noise matrix is the
-    usual 6×4
+    Electrode noise on x only, equal to the thermal force noise Sth: it doubles the force noise of the simulated
+    motion along x and with it the temperature S/(2 m kB Γ); without noise the noise matrix is the usual 6×4
     """
     gas = Gas(P=0.3*mbar)
     probe = Trap(fields=[ring(0.3)], particle=PARTICLE, gas=gas)
@@ -655,11 +666,16 @@ def test_electrode_noise_raises_the_simulated_temperature():
     G, S = sim.noise_matrix(), sim.noise_spectral_densities()
     assert G.shape == (6, 5) and S[4] == pytest.approx(probe.Sth, rel=1e-12, abs=0)
     assert np.abs(G[3:, 4]) == pytest.approx([1, 0, 0])
-    # x and y share the directed noise Sdir (cos ψ, sin ψ); the electrode noise adds Sth on x
-    S_x = probe.Sth + probe.Sdir * np.cos(probe.ψ)**2
-    S_y = probe.Sth + probe.Sdir * np.sin(probe.ψ)**2
-    ratio = np.var(sim.x.values) / np.var(sim.y.values)
-    assert ratio == pytest.approx((S_x + probe.Sth) / S_y, rel=0.15)
+    assert probe.Sdir == 0
+    # what the linear equation of motion leaves unexplained in the momentum steps is the force noise, ⟨ΔF²⟩ = S Δt; the
+    # mean over the steps is good to √(2/N) = 0.45 %, while the variances of the position scatter by up to 10 %
+    t = np.arange(len(sim.X) - 1) * Δt
+    for i, S in enumerate([2 * probe.Sth, probe.Sth, probe.Sth]):
+        x, p, steps = sim.X[:-1, i], sim.X[:-1, i + 3], np.diff(sim.X[:, i + 3])
+        drift = np.stack([x, p, x * np.cos(Ω_RF*t), x * np.sin(Ω_RF*t)], axis=1)
+        drift /= drift.std(axis=0)
+        noise = steps - drift @ np.linalg.lstsq(drift, steps, rcond=None)[0]
+        assert np.mean(noise**2) / Δt == pytest.approx(S, rel=0.02, abs=0)
     # without noise the matrices are those of every other trap
     quiet = FreeSpaceSimulation(trap=Trap(fields=[ring(0.3)], particle=PARTICLE, gas=gas), num_samples=10, Δt=Δt, seed=4)
     assert quiet.noise_matrix().shape == (6, 4)

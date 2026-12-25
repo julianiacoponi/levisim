@@ -96,29 +96,30 @@ def test_scattering_force_and_equilibrium():
     trap = Trap()
     k, zR = trap.tweezer.k, trap.tweezer.zR
     # on axis at the focus: σ_scat I0 / c × (1 - 1/(k zR))
-    from levisim.core.constants import c
+    from levisim.core.constants import c, ε0
     expected = trap.σ_scattering * trap.tweezer.I0 / c * (1 - 1/(k*zR))
     assert trap.F_scattering(0, 0, 0) == pytest.approx(expected, rel=1e-12, abs=0)
-    # σ_Rayleigh is the small-particle limit of σ_scattering
-    assert trap.σ_Rayleigh == pytest.approx(trap.σ_scattering, rel=1e-3, abs=0)
-    # the exact root balances the forces, and is close to the linearised z_eq
+    # σ_Rayleigh is the small-particle limit of σ_scattering, which contains the radiation reaction (5e-5 here)
+    radiation_reaction = 1 + (k**3 * trap.bead.α / (6*π*ε0))**2
+    assert trap.σ_Rayleigh == pytest.approx(trap.σ_scattering * radiation_reaction, rel=1e-12, abs=0)
+    # the exact root balances the forces; the linearised z_eq leaves out that both change on the way there (1.5 % here)
     z0 = trap.z_eq_exact
     assert abs(trap.Ftwz(0, 0, z0) + trap.F_scattering(0, 0, z0)) < 1e-12 * trap.F_scattering(0, 0, 0)
-    assert z0 == pytest.approx(trap.z_eq, rel=0.03)
+    assert z0 == pytest.approx(trap.z_eq * (1 + (z0 / zR)**2 / (1 - 1/(k*zR))), rel=1e-12, abs=0)
     # Eq. (A4) of arXiv:2012.15822 is z_eq without the Gouy factor (1 - 1/(k zR)), to leading order in size
     b = trap.bead
     z0_A4 = (b.εr - 1)/(b.εr + 2) * 2 * k**4 * zR**2 / 3 * b.r**3
-    assert trap.z_eq / (1 - 1/(k*zR)) == pytest.approx(z0_A4, rel=1e-3)
+    assert trap.z_eq / (1 - 1/(k*zR)) == pytest.approx(z0_A4, rel=1e-12, abs=0)
     # the beam is wider at z0, so the transverse frequencies drop
     assert trap.Ωj_at_z_eq['x'] < trap.Ωx
 
 
 def test_simulated_mean_z_with_recoil():
-    """With recoil the bead settles at z_eq_exact (strong z feedback: σz ≈ 2 nm ≪ z_eq ≈ 355 nm)"""
+    """With recoil the bead settles at z_eq_exact ≈ 355 nm (strong z feedback: σz ≈ 2 nm, and 0.24 nm of the mean)"""
     trap = Trap(photon_recoil=True, Γ_fbz=50*kHz)
     sim = FreeSpaceSimulation(trap=trap, num_samples=20_000, Δt=Δt, seed=2, zero_mean=False)
     z = sim.z.values[10_000:]
-    assert np.mean(z) == pytest.approx(trap.z_eq_exact, rel=0.01)
+    assert np.mean(z) == pytest.approx(trap.z_eq_exact, abs=1*nm)
 
 
 def test_gravity_shifts_x_equilibrium():
@@ -126,7 +127,7 @@ def test_gravity_shifts_x_equilibrium():
     trap = Trap(Γ_fbx=20*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
     kwargs = dict(trap=trap, num_samples=100_000, Δt=Δt, seed=9, zero_mean=False)
     shift = np.mean(FreeSpaceSimulation(gravity=True, **kwargs).X[20_000:, 0]) - np.mean(FreeSpaceSimulation(**kwargs).X[20_000:, 0])
-    assert shift == pytest.approx(-g / trap.Ωx**2, rel=0.02, abs=0)
+    assert shift == pytest.approx(-g / trap.Ωx**2, rel=1e-4, abs=0)
     # a custom direction is normalised
     sim = FreeSpaceSimulation(trap=trap, num_samples=10, Δt=Δt, seed=9, gravity=True, gravity_direction=(0, 0, -2))
     assert np.allclose(sim.F_gravity, [0, 0, -trap.bead.weight], atol=0)
@@ -138,6 +139,25 @@ def test_relaxation_times_equal_inverse_gamma():
     assert trap.τx == pytest.approx(1 / trap.Γx, rel=1e-14, abs=0)
     assert trap.τy == pytest.approx(1 / trap.Γy, rel=1e-14, abs=0)
     assert trap.τz == pytest.approx(1 / trap.Γz, rel=1e-14, abs=0)
+
+
+def test_quality_factor_equipartition_factor_and_gas_force():
+    """Q = Ω/Γ, T/〈x²〉 = mΩ²/kB, and the pressure of the gas on the whole surface, 1.816e-14 N for the default trap"""
+    from levisim.core.constants import kB
+    trap = Trap(Γ_fbx=12*kHz, Γ_fby=7*kHz, Γ_fbz=3*kHz)
+    for axis in 'xyz':
+        Ω, Γ = trap.Ωj[axis], trap.Γj[axis]
+        assert getattr(trap, f'Q{axis}') == trap.Q[axis] == pytest.approx(Ω / Γ, rel=1e-12, abs=0)
+        assert trap.equipartition_factor[axis] == pytest.approx(trap.bead.m * Ω**2 / kB, rel=1e-12, abs=0)
+    assert trap.F_gas == pytest.approx(trap.gas.P * 4*π * trap.bead.r**2, rel=1e-12, abs=0)
+    assert trap.F_gas == pytest.approx(1.816e-14, rel=1e-3, abs=0)
+
+
+@pytest.mark.parametrize('ζ', [-2.0, 0.3, 1.0, 5.0])
+def test_wavefront_radius_away_from_the_rayleigh_range(ζ):
+    """R(z) = z + zR²/z; at z = zR alone every power of zR/z would give 2 zR"""
+    tweezer = Tweezer()
+    assert tweezer.R(ζ * tweezer.zR) == pytest.approx((ζ + 1/ζ) * tweezer.zR, rel=1e-13, abs=0)
 
 
 def test_standard_quantum_limits_are_those_of_the_best_measurement():
@@ -252,6 +272,29 @@ def test_t_eff_equipartition_and_zero_pressure_and_theory_property():
     g_obj.P = 2 * g_obj.P
     assert tr.theory.Ωx == pytest.approx(2 * Ωx0, rel=1e-12)
     assert tr.theory.Γx == pytest.approx(2 * Γx0, rel=1e-12)
+
+
+@pytest.mark.parametrize('ψ', [0.0, 0.3, 2.0])
+@pytest.mark.parametrize('shape', ['sphere', 'spheroid'])
+def test_directed_noise_acts_along_ψ_in_the_force_noise_the_temperatures_and_the_theory(shape, ψ):
+    """
+    The directed force points along (cos ψ, sin ψ, 0) and carries β² times the thermal force noise of the mean damping. It
+    adds to the thermal noise of each axis, heats it to T_eff = S_F/(2 m kB Γ) and enters the spectra of `Trap.theory`.
+    At the default ψ = 45° the shares of x and y are equal, and an exchange of the two could not be seen
+    """
+    from levisim.core.constants import kB
+    from levisim.physics.particle import Sphere
+    from levisim.physics.shapes import Spheroid
+    β = 1.3
+    particle = {'sphere': Sphere(r=60*nm), 'spheroid': Spheroid(150*nm, 60*nm)}[shape]
+    trap = Trap(particle=particle, ψ=ψ, β=β, Γ_fbx=12*kHz, Γ_fby=7*kHz, Γ_fbz=3*kHz)
+    unit = 2 * particle.m * kB * trap.gas.T                                     # S_F = unit·Γ, two-sided
+    for axis, share in {'x': np.cos(ψ)**2, 'y': np.sin(ψ)**2, 'z': 0.0}.items():
+        directed = β**2 * share * unit * trap.Γth
+        total = unit * trap.Γth_j[axis] + directed
+        np.testing.assert_allclose(getattr(trap, f'Sdir{axis}'), directed, rtol=1e-12)
+        np.testing.assert_allclose(trap.T_eff[axis], total / (unit * trap.Γj[axis]) * trap.gas.T, rtol=1e-12)
+        np.testing.assert_allclose(getattr(trap.theory, f'Sff{axis}'), 2 * total, rtol=1e-12)       # one-sided
 
 
 def test_coherence_of_x_and_y_with_different_noise_on_the_two_axes():

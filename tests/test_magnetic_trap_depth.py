@@ -395,9 +395,9 @@ def test_search_volume_in_the_coordinates_of_the_trap():
     assert -0.9 * gap < y < -0.1 * gap
     K = rep['stiffness']
     assert rep['trap_depth'] == pytest.approx(static_energy(trap, [0, -gap, 0]) - static_energy(trap, rep['equilibrium']), rel=1e-9, abs=0)
-    assert rep['trap_depth'] == pytest.approx(0.5 * K[1, 1] * (gap + y)**2, rel=2e-2, abs=0)
+    assert rep['trap_depth'] == pytest.approx(0.5 * K[1, 1] * (gap + y)**2, rel=1e-9, abs=0)
     np.testing.assert_allclose(rep['trap_depth_direction'], [0, -1, 0], atol=1e-6)
-    assert rep['trap_depth_rays'] == pytest.approx(rep['trap_depth'], rel=1e-4, abs=0)
+    assert rep['trap_depth_rays'] == pytest.approx(rep['trap_depth'], rel=1e-9, abs=0)
     # the lift of the field is largest at the lower end of the volume
     lift = [trap.fields_of_type(MagneticTrap)[0].force([0, h, 0], 0.0, trap.bead)[1] for h in (-gap, gap)]
     assert rep['levitation_margin'] == pytest.approx(max(lift) / rep['weight'], rel=1e-9, abs=0)

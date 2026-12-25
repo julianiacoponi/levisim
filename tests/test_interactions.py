@@ -111,7 +111,7 @@ def test_analytic_stiffness_blocks_equal_finite_differences(interaction):
             K_fd[:, k, :, b] = -five_point(lambda x: interaction.forces(x, particles), positions, step) / h
     # the base class's default (second-order central differences) agrees to its truncation error
     np.testing.assert_allclose(Interaction.stiffness_blocks(interaction, positions, particles),
-                               K, rtol=2e-3, atol=2e-3 * np.abs(K).max())
+                               K, rtol=2e-4, atol=2e-4 * np.abs(K).max())
     assert K.shape == (len(particles), len(particles), 3, 3)
     tolerance = 1e-6 if getattr(interaction, 'model', '') == 'proximity_force' else 1e-7
     np.testing.assert_allclose(K, K_fd, rtol=tolerance, atol=tolerance * np.abs(K).max())
@@ -154,9 +154,9 @@ def test_casimir_polder_and_proximity_force_values():
 def test_lifshitz_plate_factor_limits():
     # dilute limit: pairwise summation of the Casimir-Polder r⁻⁷ energy, -23ħc(ε-1)²/(1920π²a³)
     δ = 1e-4
-    assert lifshitz_plate_factor(1 + δ) == pytest.approx(69 / (8 * π**4) * δ**2, rel=1e-3, abs=0)
-    # ideal mirrors, ε → ∞
-    assert lifshitz_plate_factor(1e9) == pytest.approx(1.0, abs=2e-3)
+    assert lifshitz_plate_factor(1 + δ) == pytest.approx(69 / (8 * π**4) * δ**2, rel=2 * δ, abs=0)
+    # ideal mirrors, ε → ∞: 1 - η falls as ln(ε)/√ε
+    assert lifshitz_plate_factor(1e12) == pytest.approx(1.0, abs=5e-5)
     values = [lifshitz_plate_factor(ε) for ε in (2, 3.8, 10, 100)]
     assert all(0 < a < b < 1 for a, b in itertools.pairwise(values))
 
