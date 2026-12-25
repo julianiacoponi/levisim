@@ -2,7 +2,7 @@
 Animations of the spectra of a MultiTrap as its parameters are varied (heatmaps and slices)
 """
 
-from copy import copy, deepcopy
+from copy import deepcopy
 import io
 from pathlib import Path
 import tempfile
@@ -183,6 +183,8 @@ def update_parameter_in_multitrap_kwargs(multitrap_kwargs, parameter, new_value)
     logger.debug(f'Updating {parameter.type} to {new_value / parameter.units:{parameter.format_specifier}}{parameter.unit_symbol}')
 
     if parameter.type == ParameterType.LIGHT_MECH_COUPLING:
+        if not multitrap_kwargs.get('toy_params'):
+            raise ValueError('The light-mechanical coupling can only be set for toy parameters: a physical system calculates its own')
         multitrap_kwargs['toy_params']['toy_gx'] = new_value
         multitrap_kwargs['toy_params']['toy_gy'] = new_value
 
@@ -235,6 +237,7 @@ def update_parameter_in_multitrap_kwargs(multitrap_kwargs, parameter, new_value)
 
     return multitrap_kwargs
 
+
 def calculate_spectra_across_y_range_for_one_frame(
     multitrap_kwargs,
     spectrum_type,
@@ -247,9 +250,13 @@ def calculate_spectra_across_y_range_for_one_frame(
     """
     Given a value of the frame variable, returns a spectrum calculated at each value in the
     y-variable's range
+
+    `spectrum_type` is HETERODYNE, HOMODYNE or POSITION_PSD (of the dimension `PSD_label`); ValueError for others.
     """
     if spectrum_type == SpectrumType.POSITION_PSD:
         PSD_label = kwargs.get('PSD_label', 'x1')
+    elif not spectrum_type.is_optical:
+        raise ValueError(f'The animations show homodyne and heterodyne spectra and position PSDs, not {spectrum_type!r}')
 
     # define the value for this frame
     multitrap_kwargs = update_parameter_in_multitrap_kwargs(multitrap_kwargs, frame, frame_value)
@@ -302,6 +309,29 @@ def calculate_spectra_across_y_range_for_one_frame(
     return spectra_across_y_range.T, info_for_one_frame
 
 
+def parameter_values(mtrap):
+    """
+    The values that the parameters of the animations have in a MultiTrap, as {ParameterType: value}
+
+    Without the phase of the second tweezer if there is none, and without the light-mechanical coupling if
+    it is not the same for every x and y dimension.
+    """
+    values = {
+        ParameterType.CAVITY_DETUNING: mtrap.cavity.Δ,
+        ParameterType.OPTICAL_DAMPING: mtrap.cavity.κ,
+        ParameterType.AIR_PRESSURE: mtrap.gas.P,
+        ParameterType.AIR_TEMPERATURE: mtrap.gas.T,
+        ParameterType.HOMODYNE_ANGLE: mtrap.cavity.θhom,
+        ParameterType.EVALUATION_ORDER: mtrap.evaluation_order,
+    }
+    if mtrap.num_traps > 1:
+        values[ParameterType.PHASE_OF_2ND_TWEEZER] = mtrap.φn_dict[2]
+    couplings = {dim.g for label, dim in mtrap.dimensions.items() if label[0] in 'xy'}
+    if len(couplings) == 1:
+        values[ParameterType.LIGHT_MECH_COUPLING] = couplings.pop()
+    return values
+
+
 def title_string_for_one_frame(
     multitrap_kwargs,
     spectrum_type,
@@ -310,24 +340,26 @@ def title_string_for_one_frame(
     **kwargs,
 ):
     """
-    Generate a title that updates each frame
+    The title of one frame: the system, the two parameters that vary, and the values of the others of
+    `all_parameters` in that system (see `parameter_values`)
     """
-    other_params = copy(all_parameters)
-    other_params.pop(y.type, None)
-    other_params.pop(frame.type, None)
+    frame_kwargs = update_parameter_in_multitrap_kwargs(multitrap_kwargs, frame, frame_value)
+    method = frame_kwargs.pop('QLT_method', kwargs.get('method'))
+    with warnings.catch_warnings():
+        # the calculation of the frame has already issued them
+        warnings.simplefilter('ignore', LevisimWarning)
+        values = parameter_values(MultiTrap(**frame_kwargs))
+    left_out = {y.type, frame.type}
     if spectrum_type != SpectrumType.HOMODYNE:
-        other_params.pop(ParameterType.HOMODYNE_ANGLE, None)
-
-    symbols_str = ''
-    defaults_str = ''
-    for param in other_params.values():
-        fs = param.format_specifier
-        symbols_str = symbols_str + f'{param.symbol}, '
-        defaults_str = defaults_str + f'{param.default_value / param.units:{param.format_specifier}}{param.unit_symbol}, '
-
-    # remove the final extra ', '
-    symbols_str = symbols_str[:-2]
-    defaults_str = defaults_str[:-2]
+        left_out.add(ParameterType.HOMODYNE_ANGLE)
+    if method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
+        left_out.add(ParameterType.EVALUATION_ORDER)
+    others = [param for _type, param in all_parameters.items() if _type in values and _type not in left_out]
+    symbols_str = ', '.join(param.symbol for param in others)
+    values_str = ', '.join(
+        f'{values[param.type] / param.units:{param.format_specifier}}{param.unit_symbol}' for param in others
+    )
+    others_str = f'\n({symbols_str})=({values_str})' if others else ''
 
     return (
         f'{multitrap_kwargs["num_traps"]}×{multitrap_kwargs["Cartesian_axes_per_trap"]} system'
@@ -337,10 +369,7 @@ def title_string_for_one_frame(
         f'{frame.symbol}'
         f'='
         f'{frame_value / frame.units:{frame.format_specifier}}{frame.unit_symbol}'
-        f'\n'
-        f'({symbols_str})'
-        f'='
-        f'({defaults_str})'
+        f'{others_str}'
     )
 
 
@@ -377,6 +406,7 @@ def calculate_spectra_for_all_frames(
     limits = global_min, global_max
 
     return all_spectra, limits, info_for_all_frames
+
 
 def generate_heatmap_animation_frames(
     multitrap_kwargs,
@@ -462,7 +492,8 @@ def generate_heatmap_animation_frames(
                 y.axis_range,
                 squeezed,
                 cmap='coolwarm',
-                vmin=global_min,
+                # (a colour scale needs a range even if the light is squeezed nowhere)
+                vmin=min(global_min, 0.99 * squeezed_threshold),
                 vmax=squeezed_threshold,
                 shading='nearest',
             )

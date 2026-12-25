@@ -14,11 +14,13 @@ import pytest
 from levisim.core.constants import kB, ħ
 from levisim.core.units import degrees, kHz, mbar
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod, SpectrumType
-from levisim.multiphysics.enums.parameter import Parameter, ParameterType
+from levisim.multiphysics.enums.parameter import Parameter, ParameterType, all_parameters
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.animations import (
+    animate_spectra,
     calculate_phonons_and_temperatures_from_PSD,
     calculate_spectra_for_all_frames,
+    title_string_for_one_frame,
     update_parameter_in_multitrap_kwargs,
 )
 
@@ -153,6 +155,60 @@ def test_heatmap_frames_pair_titles_and_spectra_in_forward_order():
             np.testing.assert_allclose(mesh.get_array().reshape(all_spectra[ii].shape), all_spectra[ii])
     finally:
         plt.close(fig)
+
+
+@pytest.mark.parametrize('spectrum_type', [SpectrumType.HOMODYNE, SpectrumType.HETERODYNE, SpectrumType.POSITION_PSD],
+                         ids=lambda _: _.name.lower())
+@pytest.mark.parametrize('kind', ['slices', 'heatmap'])
+def test_every_animation_can_be_drawn(kind, spectrum_type):
+    """The homodyne heat map failed for light that is squeezed nowhere, as here"""
+    import matplotlib.pyplot as plt
+
+    animation = animate_spectra(
+        kind, toy_kwargs(), all_parameters, ω_RANGE / kHz, COUPLING_Y, PHASE_FRAMES, spectrum_type,
+        method=QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL, PSD_label='x2',
+    )
+    try:
+        for artists in animation._framedata:
+            for artist in artists:
+                artist.set_visible(True)
+        animation._fig.canvas.draw()
+        assert len(animation._framedata) == len(PHASE_FRAMES.range)
+    finally:
+        animation._draw_was_started = True   # not played, which matplotlib would warn of
+        plt.close(animation._fig)
+
+
+def test_cross_spectra_are_refused():
+    """The frames were filled with zeros"""
+    with pytest.raises(ValueError, match='not Position CSD'):
+        calculate_spectra_for_all_frames(toy_kwargs(), SpectrumType.POSITION_CSD, COUPLING_Y, PHASE_FRAMES)
+
+
+def test_titles_show_the_values_of_the_system():
+    """They listed the default values of the Parameter objects, whatever the system was"""
+    toy = dict(num_traps=2, Cartesian_axes_per_trap=2, ω_range=ω_RANGE, gas_kwargs=dict(P=1e-3*mbar, T=4),
+               cavity_kwargs=dict(Δ=-300*kHz, κ=200*kHz, θhom=30*degrees),
+               toy_params=dict(Ω_model='custom', toy_Ωjn_dict={'x1': 110*kHz, 'y1': 115*kHz, 'x2': 120*kHz, 'y2': 125*kHz},
+                               toy_gx=-20*kHz, toy_gy=-20*kHz))
+    phase, detuning = all_parameters[ParameterType.PHASE_OF_2ND_TWEEZER], all_parameters[ParameterType.CAVITY_DETUNING]
+
+    def last_line(kwargs, spectrum_type=SpectrumType.HOMODYNE, **options):
+        return title_string_for_one_frame(
+            kwargs, spectrum_type, detuning, phase, 40*degrees, all_parameters, **options).split('\n')[-1]
+
+    symbols, values = last_line(toy).split('=')
+    assert values == '(-20 kHz, 200 kHz, 1e-03 mbar, 4.0 K, 30°)'
+    assert symbols == r'($g$/2π, $\kappa$/2π, $P_{air}$, $T_{air}$, θ$_{hom}$)'
+    # only what the spectrum depends on: no homodyne angle for the heterodyne spectrum, and the order of the
+    # power series only where that is the method
+    assert last_line(toy, SpectrumType.HETERODYNE).endswith('=(-20 kHz, 200 kHz, 1e-03 mbar, 4.0 K)')
+    assert last_line(toy, method=QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION).endswith(', 30°, 4)')
+    # a physical system calculates its couplings, which differ from one dimension to the next
+    physical = {key: value for key, value in toy.items() if key != 'toy_params'}
+    assert last_line(physical) == r'($\kappa$/2π, $P_{air}$, $T_{air}$, θ$_{hom}$)=(200 kHz, 1e-03 mbar, 4.0 K, 30°)'
+    with pytest.raises(ValueError, match='only be set for toy parameters'):
+        update_parameter_in_multitrap_kwargs(physical, COUPLING_Y, -10*kHz)
 
 
 def test_psd_phonon_and_temperature_helpers_one_sided_vs_two_sided_and_zpf_scaled():
