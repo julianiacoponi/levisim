@@ -118,8 +118,8 @@ function buildPanels(res) {
       xs: res.x_um,
       refs: potRefs,
       series: [
-        { ys: res.V_x_kT, label: 'V(x, 0) quartic ρ⁴', colorIndex: 2, fill: true },
-        { xs: res.z_um, ys: res.V_z_kT, label: 'V(0, z) harmonic z²', colorIndex: 0, dashed: true },
+        { ys: res.V_x_kT, label: 'V(x, z_{eq}) radial', colorIndex: 2, fill: true },
+        { xs: res.z_um, ys: res.V_z_kT, label: 'V(ρ_{eq}, z) axial', colorIndex: 0, dashed: true },
       ],
     },
     pdf: {

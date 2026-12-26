@@ -689,6 +689,20 @@ def test_heating_by_the_gas_removes_the_entanglement_as_in_levisim():
     assert mine.max() < 0.6 * η
 
 
+def _mechanical_drift_roots(Ω, Γ, g, Δ, κ):
+    # Independent first-order cavity and mechanical quadrature equations.
+    drift = np.zeros((2 + 2 * len(Ω), 2 + 2 * len(Ω)))
+    drift[:2, :2] = [[-κ / 2, -Δ], [Δ, -κ / 2]]
+    for j, (Ωj, Γj, gj) in enumerate(zip(Ω, Γ, g)):
+        q, p = 2 * j + 2, 2 * j + 3
+        drift[q:p + 1, q:p + 1] = [[-Γj / 2, Ωj], [-Ωj, -Γj / 2]]
+        drift[p, 0] = drift[1, q] = -2 * gj.real
+        drift[p, 1], drift[0, q] = -2 * gj.imag, 2 * gj.imag
+    eigs = np.linalg.eigvals(drift)
+    # In these fixtures the most heavily damped pair is cavity-like.
+    return sorted(eigs[eigs.imag < 0], key=lambda λ: λ.real)[1:]
+
+
 def test_array_modes_complex_couplings_degenerate_dark_and_guards():
     """A-18 regression: complex d.G, degenerate dark poles with unequal Γ, and guards on g_jk / brownian_bath."""
     from levisim.core.units import nm, μm
@@ -719,9 +733,13 @@ def test_array_modes_complex_couplings_degenerate_dark_and_guards():
     Γ_deg = np.array([1.0, 1.0, 50.0]) * kHz
     g_deg = np.array([-40.0, -40.0, -40.0]) * kHz
     guesses = array_modes.interlacing_guesses(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz)
+    with pytest.raises(RuntimeError, match="secular root did not converge"):
+        array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses, max_steps=1)
     roots = array_modes.mode_eigenvalues(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz, guesses)
     dark_pole = -0.5 * kHz - 300j * kHz
     assert np.min(np.abs(roots - dark_pole)) < 1e-9 * kHz
+    mechanical = _mechanical_drift_roots(Ω_deg, Γ_deg, g_deg, -450 * kHz, 390 * kHz)
+    np.testing.assert_allclose(np.sort_complex(roots), np.sort_complex(mechanical), rtol=0, atol=1e-9 * kHz)
     u_dark = array_modes.mode_shape(Ω_deg, Γ_deg, g_deg, dark_pole)
     assert np.isclose(np.linalg.norm(u_dark), 1.0)
     assert array_modes.brightness(Ω_deg, g_deg, u_dark) < 1e-20
@@ -744,6 +762,31 @@ def test_array_modes_complex_couplings_degenerate_dark_and_guards():
     )
     with pytest.raises(NotImplementedError, match='mechanical_coupling_matrix'):
         array_modes.from_multitrap(mt_coul)
+
+
+@pytest.mark.parametrize(('g', 'is_dark'), [
+    (np.array([1 + 1j, 1 + 1j]) / np.sqrt(2), True),
+    (np.array([1, 1j]), False),
+    (np.array([1, 1j, 1]), True),
+])
+def test_degenerate_dark_pole_depends_on_coupling_phase_rank(g, is_dark):
+    Ω = np.full(len(g), 300 * kHz)
+    Γ = np.full(len(g), kHz)
+    g = 40 * kHz * g
+    Δ, κ = -450 * kHz, 390 * kHz
+    pole = -Γ[0] / 2 - 1j * Ω[0]
+
+    if is_dark:
+        u = array_modes.mode_shape(Ω, Γ, g, pole, Δ, κ)
+        np.testing.assert_allclose(np.array([g, g.conj()]) @ u, 0.0, atol=1e-9 * kHz)
+    else:
+        with pytest.raises(ValueError, match="no dark mechanical mode"):
+            array_modes.mode_shape(Ω, Γ, g, pole, Δ, κ)
+
+    guesses = array_modes.interlacing_guesses(Ω, Γ, g, Δ, κ)
+    roots = array_modes.mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses)
+    expected = _mechanical_drift_roots(Ω, Γ, g, Δ, κ)
+    np.testing.assert_allclose(np.sort_complex(roots), np.sort_complex(expected), rtol=0, atol=1e-9 * kHz)
 
 
 def test_directional_noise_covariance_high_q_equipartition():
@@ -777,19 +820,30 @@ def test_paul_trap_ring_dc_and_monodromy_sign():
 
 
 def test_tweezer_focus_medium_anisotropy_and_gouy_off_zero():
-    """A-32 (GA-6) regression: 1/n² medium factor, anisotropic tensor, and gouy_phase when 0 ∉ z."""
+    """A-32 (GA-6) regression: host-medium contrast, anisotropic tensor and Gouy phase."""
     from levisim.physics import Bead, Dumbbell
 
     optics_oil = FocussingOptics(n=1.518)
     bead = Bead(λ=optics_oil.λ)
     _, resp = tweezer_focus._particle(optics_oil, bead)
     F_x = algebra.faraday([1.0, 0.0, 0.0], [0.0, 0.0, 0.0])
-    assert np.isclose(algebra.components(resp(F_x))[0], np.real(optics_oil._resolve_polarisability(particle=bead)), rtol=1e-12)
+    assert np.isclose(algebra.components(resp(F_x))[0], np.real(optics_oil._resolve_polarisability(particle=bead)), rtol=1e-12, atol=0.0)
+    assert np.real(algebra.components(resp(F_x))[0]) < 0  # silica is less refractive than the host
+
+    # Non-unit permeability: relative permittivity n²/μr controls both contrast and radiation reaction.
+    for n, mu in ((1.33, 1.0), (1.518, 1.2)):
+        optics_med = FocussingOptics(n=n, μr=mu)
+        _, resp_med = tweezer_focus._particle(optics_med, bead)
+        ε_m = optics_med.εr
+        α0 = 3 * bead.V * ε0 * ε_m * (bead.εr - ε_m) / (bead.εr + 2 * ε_m)
+        α_eff = α0 / (1 - 1j * optics_med.k**3 * α0 / (6 * np.pi * ε0 * ε_m))
+        np.testing.assert_allclose(algebra.components(resp_med(F_x))[0], α_eff.real, rtol=1e-12, atol=0.0)
 
     db = Dumbbell(68e-9, λ=optics_oil.λ)
     _, resp_db = tweezer_focus._particle(optics_oil, db)
     F_z = algebra.faraday([0.0, 0.0, 1.0], [0.0, 0.0, 0.0])
     assert not np.isclose(tweezer_focus.trap_energy(F_x, resp_db), tweezer_focus.trap_energy(F_z, resp_db), rtol=1e-3, atol=0)
+    np.testing.assert_allclose(algebra.components(resp_db(F_x))[0], optics_oil._resolve_polarisability(particle=db).real, rtol=1e-12, atol=0.0)
 
     optics = FocussingOptics()
     z_full = np.linspace(-4e-6, 4e-6, 81)

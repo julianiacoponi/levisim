@@ -146,38 +146,83 @@ def secular(Ω, Γ, g, Δ, κ, λ):
     return 1 + (η - ηc) * Σ_pm + η * ηc * (Σ_pp * Σ_mm - Σ_pm**2)
 
 
+def _bare_pole_indices(Ω, Γ, λ):
+    return np.flatnonzero(np.abs((λ + Γ / 2)**2 + Ω**2) <= 1e-12 * np.maximum(Ω**2, 1.0))
+
+
+def _dark_subspace_constraints(Ω, g, indices):
+    # Both optical quadratures must vanish. For a common optical phase these
+    # constraints are dependent, while two independent phases can lift a dark pole.
+    q = 2 * np.asarray(g, dtype=complex)[indices] * np.sqrt(Ω[indices])
+    return np.stack((q, q.conj()))
+
+
 def mode_eigenvalues(Ω, Γ, g, Δ, κ, guesses, tolerance=1e-12, max_steps=80):
     """
-    Roots λ of `secular` by Newton's method from the complex `guesses` (`interlacing_guesses`, or
-    the eigenvalues of a drift matrix), each polished to a relative step below `tolerance`.
-    Degenerate bare frequencies (where at least two uncoupled oscillators share the same pole
-    ``k_j(λ) = 0``) are returned directly as exact dark modes without dividing by a singular `K0`.
+    Roots λ of `secular` by safeguarded Newton iteration from the complex `guesses`
+    (`interlacing_guesses`, or the eigenvalues of a drift matrix). Reduce a trial step if it
+    increases the residual; raise RuntimeError rather than returning an unconverged root.
+    True dark modes at bare poles ``k_j(λ) = 0`` are returned directly without dividing by a
+    singular `K0`. A shared bare pole alone need not be dark for complex couplings.
     [2π·Hz]
     """
     Ω_arr = np.asarray(Ω, dtype=float)
     Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
     roots = []
-    for λ in np.asarray(guesses, dtype=complex):
-        k0 = (λ + Γ_arr / 2)**2 + Ω_arr**2
-        if int(np.sum(np.abs(k0) <= 1e-12 * np.maximum(Ω_arr**2, 1.0))) >= 2:
-            roots.append(λ)
-            continue
+    dark_counts = {}
+    residual_tolerance = max(10 * tolerance, 100 * np.finfo(float).eps)
+    for guess in np.asarray(guesses, dtype=complex):
+        λ = guess
+        pole_indices = _bare_pole_indices(Ω_arr, Γ_arr, λ)
+        if pole_indices.size:
+            constraints = _dark_subspace_constraints(Ω_arr, g, pole_indices)
+            # Repeated seeds at a bare pole can return only as many exact dark
+            # roots as the nullity; all remaining seeds must enter the solver.
+            key = (tuple(pole_indices), np.sign(λ.imag))
+            used = dark_counts.get(key, 0)
+            if used < pole_indices.size - np.linalg.matrix_rank(constraints):
+                dark_counts[key] = used + 1
+                roots.append(λ)
+                continue
+        converged = False
         for _ in range(max_steps):
-            h = 1e-7 * (abs(λ) + 1.0)
+            scale = abs(λ) + 1.0
+            h = 1e-7 * scale
             try:
                 f_val = secular(Ω_arr, Γ_arr, g, Δ, κ, λ)
                 slope = (secular(Ω_arr, Γ_arr, g, Δ, κ, λ + h) - secular(Ω_arr, Γ_arr, g, Δ, κ, λ - h)) / (2 * h)
             except np.linalg.LinAlgError:
-                λ = λ + 1e-6 * (abs(λ) + 1.0) * (1.0 + 1.0j)
+                λ += 1e-6 * scale * (1.0 + 1.0j)
                 continue
-            if not (np.isfinite(f_val) and np.isfinite(slope)) or slope == 0:
+            if f_val == 0:
+                converged = True
+                break
+            if not np.isfinite(f_val) or not np.isfinite(slope) or slope == 0:
                 break
             step = f_val / slope
-            if not np.isfinite(step) or abs(step) > 1e6 * (abs(λ) + 1.0):
+            if not np.isfinite(step):
                 break
-            λ = λ - step
-            if abs(step) < tolerance * (abs(λ) + 1.0):
+            if abs(step) <= tolerance * scale and abs(f_val) <= residual_tolerance:
+                converged = True
                 break
+            accepted = False
+            for halves in range(21):
+                trial = λ - step * 0.5**halves
+                if trial == λ:
+                    break
+                if not np.isfinite(trial):
+                    continue
+                try:
+                    if abs(secular(Ω_arr, Γ_arr, g, Δ, κ, trial)) < abs(f_val):
+                        λ = trial
+                        accepted = True
+                        break
+                except np.linalg.LinAlgError:
+                    continue
+            if not accepted:
+                break
+        if not converged:
+            raise RuntimeError(f"secular root did not converge from {guess!r}")
         roots.append(λ)
     return np.array(roots)
 
@@ -220,27 +265,22 @@ def mode_shape(Ω, Γ, g, λ, Δ=None, κ=None):
     """
     The mode at the root λ, brought to unit Euclidean length. For non-degenerate poles with real (or
     common-phase) couplings this is K0(λ)⁻¹(q); at exact degenerate dark poles (k_j(λ) = 0) it
-    returns a unit nullspace vector in the degenerate dark hyperplane without raising `LinAlgError`.
+    returns a unit nullspace vector orthogonal to both optical coupling rows. If the rows
+    span the entire degenerate group, this is not a dark mode and ValueError is raised.
     Pass `Δ` and `κ` for general complex couplings with unequal phases.
     """
     Ω_arr = np.asarray(Ω, dtype=float)
     Γ_arr = np.broadcast_to(np.asarray(Γ, dtype=float), Ω_arr.shape)
     g_arr = np.asarray(g, dtype=complex)
-    k0 = (λ + Γ_arr / 2)**2 + Ω_arr**2
-    zero_idx = np.where(np.abs(k0) <= 1e-12 * np.maximum(Ω_arr**2, 1.0))[0]
-    if len(zero_idx) >= 1:
+    zero_idx = _bare_pole_indices(Ω_arr, Γ_arr, λ)
+    if zero_idx.size:
+        constraints = _dark_subspace_constraints(Ω_arr, g_arr, zero_idx)
+        if np.linalg.matrix_rank(constraints) == zero_idx.size:
+            raise ValueError("the supplied bare pole has no dark mechanical mode")
+        _, _, vh = np.linalg.svd(constraints)
         u = np.zeros(len(Ω_arr), dtype=complex)
-        if len(zero_idx) == 1:
-            u[zero_idx[0]] = 1.0
-        else:
-            q_sub = 2 * g_arr[zero_idx] * np.sqrt(Ω_arr[zero_idx])
-            if np.all(np.imag(q_sub) == 0) or len(zero_idx) == 2:
-                A = q_sub[None, :]
-            else:
-                A = np.vstack([q_sub, np.conj(q_sub)])
-            _, _, vh = np.linalg.svd(A)
-            u[zero_idx] = np.conj(vh[-1])
-        return u / np.linalg.norm(u)
+        u[zero_idx] = vh[-1].conj()
+        return u
     if Δ is not None and κ is not None and np.any(np.imag(g_arr) != 0):
         η, ηc = _cavity_propagators(λ, Δ, κ)
         K0 = oscillator_map(Ω_arr, Γ_arr, λ)

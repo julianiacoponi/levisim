@@ -81,10 +81,28 @@ def plane_wave(amplitude, direction, polarisation):
 def _particle(optics, particle):
     from levisim.physics.bead import Bead
     particle = Bead(λ=optics.λ) if particle is None else particle
-    rr_factor = optics.k**3 / (6 * np.pi * ε0 * optics.n**2)
-    if hasattr(particle, 'lab_polarisability_tensor'):
-        α_lab = np.asarray(particle.lab_polarisability_tensor(optics.λ, radiation_reaction=False), dtype=complex)
-        α_eff_lab = α_lab @ np.linalg.inv(np.eye(3) - 1j * rr_factor * α_lab)
+    ε_m = optics.εr
+    rr_factor = optics.k**3 / (6 * np.pi * ε0 * ε_m)
+    α_lab = None
+    # The field induces a dipole relative to the *host* medium, not vacuum.
+    # Keep the full lab-frame tensor: the focus contains longitudinal fields.
+    if not np.isclose(ε_m, 1.0, rtol=0.0, atol=1e-15) and hasattr(particle, 'V'):
+        ε_p = getattr(particle, 'εr', None)
+        material = getattr(particle, 'material', None)
+        if material is not None and (ε_p is None or float(optics.λ) != getattr(particle, 'λ', None)):
+            ε_p = material.εr(float(optics.λ))
+        if ε_p is not None:
+            # In a homogeneous host the ellipsoid response is evaluated at
+            # relative contrast ε_p/ε_m, with the host permittivity as prefactor.
+            from levisim.physics.shapes import ellipsoid_polarisability
+            L = getattr(particle, 'depolarisation_factors', np.full(3, 1 / 3))
+            α_body = ε_m * ellipsoid_polarisability(particle.V, ε_p / ε_m, L)
+            α_lab = particle.to_lab_frame(α_body) if hasattr(particle, 'to_lab_frame') else α_body
+    if α_lab is None and hasattr(particle, 'lab_polarisability_tensor'):
+        α_lab = particle.lab_polarisability_tensor(optics.λ, radiation_reaction=False)
+    if α_lab is not None:
+        α_lab = np.asarray(α_lab, dtype=complex)
+        α_eff_lab = np.linalg.solve(np.eye(3) - 1j * rr_factor * α_lab, α_lab)
         α_real = np.real(α_eff_lab)
         if np.allclose(α_real, α_real[0, 0] * np.eye(3), rtol=1e-12, atol=0.0):
             return particle, algebra.polarisability(float(α_real[0, 0]))
