@@ -6,7 +6,7 @@ Jupyter notebooks that use `levisim`, from short API tutorials and live GitHub-p
 | --- | --- | --- |
 | [`tutorials/`](tutorials/) | Six short, task-focused walk-throughs of the `levisim` API, each a few minutes to read and run. Rendered in the docs [notebook gallery](../docs/notebooks.md). | kept (light) |
 | [`showcase/`](showcase/) | Eight fundamental-physics showcases, including **two live GitHub-playable animated GIF notebooks** (cavity hybridisation & impulse/cross-correlation force compass). Rendered in the docs gallery. | kept (light + inline GIFs) |
-| [`papers/`](papers/) | Twenty-two published experiments and proposals recomputed with `levisim`, grouped by topic (`cavity/`, `optics/`, `rotation/`, `binding/`, `paul/`, `magnetic/`, `gravity/`) and named `<year>_<first_author>_<title>_<journal>.ipynb`. Rendered in the docs gallery and linked directly from the 3D Web Labs Papers drawer/window. | kept (light) |
+| [`papers/`](papers/) | Twenty-three published experiments and proposals recomputed with `levisim`, grouped by topic (`cavity/`, `optics/`, `rotation/`, `binding/`, `paul/`, `magnetic/`, `gravity/`) and named `<year>_<first_author>_<title>_<journal>.ipynb`. Rendered in the docs gallery and linked directly from the 3D Web Labs Papers drawer/window. | kept (light) |
 | [`cavity/`](cavity/) | Two focused theory companions behind the multi-particle cavity closed form: `series/hybridisation_number_theory.ipynb` (OEIS/derangement counting) and `phases/zoo_of_phase_dependent_functions.ipynb` (outputs stripped). | light / stripped |
 | [`optics/`](optics/) | Streamlined single-particle Richards–Wolf focal-field companion (`focussing_optics_plots.ipynb`). | kept (light) |
 | [`../fortran/`](../fortran/) | Three compiled Fortran engine notebooks: `benchmark.ipynb` (Fortran vs. NumPy/Numba), `high_throughput_phase_maps_and_ensembles.ipynb` (10,000-point stability map + $8\times 10^6$-step Monte Carlo ensemble), and `native_lfortran_demo.ipynb` (pure Fortran 2008 cells). | kept (light) |
@@ -25,7 +25,7 @@ Jupyter notebooks that use `levisim`, from short API tutorials and live GitHub-p
 
 ## Checks in CI
 
-[`smoke_list.txt`](smoke_list.txt) lists the **38** Python notebooks that [`.github/workflows/notebooks.yml`](../.github/workflows/notebooks.yml) executes end to end and compares with their stored outputs, across **3 parallel matrix shards** (`tutorials-showcase`, `papers-cavity-binding-gravity-optics`, `papers-rotation-paul-magnetic`). A fast hygiene/lint gate runs first, and a separate **`fortran-notebooks`** job compiles `liblevisim_fortran`, runs `make -C fortran test`, and does the same with the three Fortran notebooks.
+[`smoke_list.txt`](smoke_list.txt) lists the **39** Python notebooks that [`.github/workflows/notebooks.yml`](../.github/workflows/notebooks.yml) executes end to end and compares with their stored outputs, across **3 parallel matrix shards** (`tutorials-showcase`, `papers-cavity-binding-gravity-optics`, `papers-rotation-paul-magnetic`). A fast hygiene/lint gate runs first, and a separate **`fortran-notebooks`** job compiles `liblevisim_fortran`, runs `make -C fortran test`, and does the same with the three Fortran notebooks.
 
 ## Every notebook
 
@@ -55,7 +55,7 @@ Run times were measured on a four-core Linux machine with `numba`; ✓ marks not
 | [`quantum_to_classical_boundary`](showcase/quantum_to_classical_boundary.ipynb) | decoherence waterfall ($30\text{ nm}$–$2\,\mu\text{m}$), Mie scattering beyond the dipole limit, CSL bounds, and vanishing entanglement | ~6 s | ✓ |
 | [`nanoscale_gyroscopes_and_rotation`](showcase/nanoscale_gyroscopes_and_rotation.ipynb) | shape anisotropy, hysteretic libration-to-spinning transition, precession & nutation of a spinning dumbbell, and non-equilibrium recoil-torque thermodynamics | ~25 s | ✓ |
 
-**[`papers/`](papers/)** (22 notebooks, outputs kept; full comparison tables in [`papers/README.md`](papers/README.md))
+**[`papers/`](papers/)** (23 notebooks, outputs kept; full comparison tables in [`papers/README.md`](papers/README.md))
 
 | Topic / Notebook | Paper | Runtime | CI |
 | --- | --- | --- | --- |
@@ -70,6 +70,7 @@ Run times were measured on a four-core Linux machine with `numba`; ✓ marks not
 | [`cavity/2026_deplano_stationary_entanglement_optical_field_science`](papers/cavity/2026_deplano_stationary_entanglement_optical_field_science.ipynb) | Deplano *et al.*, Science 394, 113 (2026): stationary entanglement of motion with an optical field | ~8 s | ✓ |
 | **Optics & dark focus** | | | |
 | [`optics/2023_almeida_dark_focus_trapping_prl`](papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb) | Almeida *et al.*, PRL 131, 163601 (2023): a sphere as large as the waist in an optical bottle beam | ~20 s | ✓ |
+| [`optics/2026_dinter_bottle_beam_state_expansion_arxiv`](papers/optics/2026_dinter_bottle_beam_state_expansion_arxiv.ipynb) | Dinter *et al.*, arXiv:2612.35223 (2026): state expansion in the dark focus of a bottle beam, reproduced and audited | ~35 s | ✓ |
 | **Rotation and libration** | | | |
 | [`rotation/2016_hoang_torsional_optomechanics_prl`](papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb) | Hoang *et al.*, PRL 117, 123604 (2016): torsional vibration of a levitated ellipsoid | ~35 s | ✓ |
 | [`rotation/2018_reimann_ghz_rotation_prl`](papers/rotation/2018_reimann_ghz_rotation_prl.ipynb) | Reimann *et al.*, PRL 121, 033602 (2018): GHz rotation in circularly polarised light | ~4 s | ✓ |

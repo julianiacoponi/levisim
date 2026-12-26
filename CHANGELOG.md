@@ -35,7 +35,7 @@ platform for levitated optomechanics.
   Piotrowski 2023) with a phonon readout from the Lyapunov equation, first-author institutions and
   research groups in the papers library, lab logos and favicons, the g∧a logo and idents, and robot
   shows in the character select.
-- **Notebooks:** one reproduction notebook per paper (22 papers), linked from each paper in the web
+- **Notebooks:** one reproduction notebook per paper (23 papers), linked from each paper in the web
   labs' papers library and the landing page; animated GitHub-rendered showcases; and two Fortran
   notebooks beside `fortran/benchmark.ipynb`.
 - **Directional-noise analysis (`levisim.analysis.spectral_estimates`):** `block_spectra` (windowed

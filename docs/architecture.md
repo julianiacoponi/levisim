@@ -64,7 +64,7 @@ flowchart TD
     subgraph FRONT["Interactive Labs, Notebooks & Docs  (levisim.web, notebooks/, docs/)"]
         direction LR
         WEB["levisim-web (6 Three.js 3D Labs)<br/>(Cavity, Tweezer, Two-Tone,<br/>Paul, Magnetic, Dark-Focus)"]:::front
-        NBS["notebooks/<br/>(tutorials, showcase, 22 papers,<br/>cavity, optics, fortran)"]:::front
+        NBS["notebooks/<br/>(tutorials, showcase, 23 papers,<br/>cavity, optics, fortran)"]:::front
     end
 
     CORE --> PHYS

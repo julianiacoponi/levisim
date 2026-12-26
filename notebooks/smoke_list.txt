@@ -40,6 +40,7 @@ papers/cavity/2026_deplano_stationary_entanglement_optical_field_science.ipynb  
 
 # paper reproductions — optics & dark focus
 papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb                               300   # [20 s]
+papers/optics/2026_dinter_bottle_beam_state_expansion_arxiv.ipynb                      300   # [35 s]
 
 # paper reproductions — optical binding
 papers/binding/2022_rieser_tunable_optical_binding_science.ipynb                       180   # [16 s]
