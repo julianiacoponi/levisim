@@ -14,7 +14,8 @@ field E_in = [𝟙 + L(ε - 𝟙)]⁻¹ E0, so its polarisability is ::
 
 (Bohren and Huffman, *Absorption and Scattering of Light by Small Particles* (Wiley, 1983), Ch. 5 §5.1–5.3;
 Landau and Lifshitz, *Electrodynamics of Continuous Media*, Vol. 8, 2nd ed. (Pergamon, 1984), Ch. II §4 & §8;
-rigid-body inertia tensors: H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (2002), Ch. 5), with depolarisation factors ::
+rigid-body inertia tensors: H. Goldstein, C. P. Poole & J. L. Safko, *Classical Mechanics*, 3rd ed. (2002),
+Ch. 5), with depolarisation factors ::
 
     L_i = (a_x a_y a_z / 2) ∫₀^∞ ds / [(s + a_i²) √((s + a_x²)(s + a_y²)(s + a_z²))]
         = (a_x a_y a_z / 3) R_D(a_j², a_k², a_i²)                         (Carlson's integral)
@@ -38,17 +39,21 @@ coefficient αc, surface temperature Ts = γs² T; levisim's defaults αc = γs 
 `Trap.Γth`). Spheres and cylinders use the closed forms of their Table I, ellipsoids and dumbbells
 the surface integrals of their Eqs. (40)-(41) evaluated numerically once (levisim.physics.gas_damping).
 
-SPHERE LIMIT. An Ellipsoid with a = b = c and a Spheroid with a = b reproduce `Sphere` (and so
-`Bead`) bit for bit: in that limit they use the sphere's own formulas.
+SPHERE LIMIT. An Ellipsoid with a = b = c and a Spheroid with a = b have the volume, area, mass,
+inertia, polarisability and gas damping of `Sphere` (and so of `Bead`) bit for bit: in that limit they
+use the sphere's own formulas. The diffusion tensors and the polarisability in a medium equal the
+sphere's to round-off.
 """
 from functools import cached_property
 
 import numpy as np
 from scipy.special import ellipeinc, ellipkinc, elliprd
 
-from levisim.core.constants import kB, ε0, π
+from levisim.core.constants import ε0, π
 from levisim.core.units import fg, nm
 from levisim.physics.gas_damping import (
+    _coefficients,
+    _sphere_gas_factor,
     cylinder_surface_quadrature,
     diffusion_matrix,
     ellipsoid_surface_quadrature,
@@ -240,6 +245,15 @@ class _Shape(Particle):
         εr = self.εr if λ is None else self.material.εr(float(λ))
         return ellipsoid_polarisability(self.V, εr, self.depolarisation_factors)
 
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Quasi-static polarisability tensor in the body frame in a medium of relative permittivity ε_m
+        at vacuum wavelength λ (default: the particle's λ), ε_m α(ε/ε_m)
+        [Fm²]
+        """
+        εr = self.εr if λ is None else self.material.εr(float(λ))
+        return ε_m * ellipsoid_polarisability(self.V, εr / ε_m, self.depolarisation_factors)
+
     # ----------------------------------------------------------------------------------------------
     # gas damping
     # ----------------------------------------------------------------------------------------------
@@ -343,12 +357,12 @@ class Ellipsoid(_Shape):
     ::
 
         Ellipsoid(a, b, c, material=LEVISIM_DEFAULT_SILICA, charge=0, λ=1064 nm, Φ=π/2,
-                  orientation=(1, 0, 0, 0))
+                  orientation=(1, 0, 0, 0), dipole_moment=None)
 
     V = (4/3)π abc, m_n = ρV, I = (m_n/5)·diag(b² + c², a² + c², a² + b²), A from Legendre's
     elliptic-integral form, α from the depolarisation factors (module docstring), gas damping from
-    the numerically integrated Eq. (40) of Martinetz et al. (2018). With a = b = c every number is
-    that of `Sphere(r=a)` exactly.
+    the numerically integrated Eq. (40) of Martinetz et al. (2018). With a = b = c the numbers are
+    those of `Sphere(r=a)` (sphere limit in the module docstring).
     """
     def __init__(self, a, b, c, material=None, **kwargs):
         """
@@ -468,10 +482,10 @@ class Ellipsoid(_Shape):
         [2π·Hz]
         """
         if self.is_sphere:
+            _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
             geometric_factor = (1 + π/8 * accommodation * surface_temperature_ratio)
             particle_factor = 1 / (self.ρ * self.a)
-            gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-            return geometric_factor * particle_factor * gas_factor * np.eye(3)
+            return geometric_factor * particle_factor * _sphere_gas_factor(gas) * np.eye(3)
         return super().translational_damping_tensor(gas, accommodation, surface_temperature_ratio)
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
@@ -481,8 +495,8 @@ class Ellipsoid(_Shape):
         [2π·Hz]
         """
         if self.is_sphere:
-            gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-            return (5/4) * accommodation * gas_factor / (self.ρ * self.a) * np.eye(3)
+            _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
+            return (5/4) * accommodation * _sphere_gas_factor(gas) / (self.ρ * self.a) * np.eye(3)
         return super().rotational_damping_tensor(gas, accommodation, surface_temperature_ratio)
 
 
@@ -493,21 +507,34 @@ class Spheroid(Ellipsoid):
     ::
 
         Spheroid(a, b, material=LEVISIM_DEFAULT_SILICA, charge=0, λ=1064 nm, Φ=π/2,
-                 orientation=(1, 0, 0, 0))
+                 orientation=(1, 0, 0, 0), dipole_moment=None)
 
     Prolate (needle-like) for a > b, oblate (disk-like) for a < b. An `Ellipsoid(b, b, a)` with
     closed-form depolarisation factors (`spheroid_depolarisation_factors`) and surface area. With
-    a = b every number is that of `Sphere(r=a)` exactly.
+    a = b the numbers are those of `Sphere(r=a)` (sphere limit in the module docstring).
+
+    The two lengths are the attributes `a_axial` and `b_equatorial`; change these in place. `a`, `b`
+    and `c` are, as for any `Ellipsoid`, the semi-axes along the body x, y and z axes, i.e.
+    a = b = b_equatorial and c = a_axial (so `.a` is not the constructor's a), and cannot be set.
     """
     def __init__(self, a, b, material=None, **kwargs):
         """
         Initialises a Spheroid instance
         """
-        a, b = self._positive('a', a), self._positive('b', b)
-        super().__init__(b, b, a, material=material, **kwargs)
+        _Shape.__init__(self, material, **kwargs)
         # semi-axis along the symmetry axis (body z) and equatorial semi-axis
         # [m]
-        self.a_axial, self.b_equatorial = a, b
+        self.a_axial, self.b_equatorial = self._positive('a', a), self._positive('b', b)
+
+    def _refuse_semi_axis(self, value):
+        raise AttributeError(
+            'a, b and c of a Spheroid are its semi-axes along body x, y and z: set b_equatorial (= a = b) or '
+            'a_axial (= c, along the symmetry axis) instead'
+        )
+
+    a = property(lambda self: self.b_equatorial, _refuse_semi_axis, doc='Semi-axis along body x, `b_equatorial` [m]')
+    b = property(lambda self: self.b_equatorial, _refuse_semi_axis, doc='Semi-axis along body y, `b_equatorial` [m]')
+    c = property(lambda self: self.a_axial, _refuse_semi_axis, doc='Semi-axis along body z, `a_axial` [m]')
 
     @property
     def dimensions(self):
@@ -549,7 +576,7 @@ class Cylinder(_Shape):
     ::
 
         Cylinder(length, radius, material=LEVISIM_DEFAULT_SILICA, charge=0, λ=1064 nm, Φ=π/2,
-                 orientation=(1, 0, 0, 0))
+                 orientation=(1, 0, 0, 0), dipole_moment=None)
 
     V = πR²ℓ, A = 2πRℓ + 2πR², and (Martinetz et al. (2018), Eq. (48b))
 
@@ -621,6 +648,7 @@ class Cylinder(_Shape):
 
     def _table_I(self, gas, accommodation, surface_temperature_ratio):
         """(Γ⊥cm, Γ∥cm, Γ⊥rot, Γ∥rot) of Table I of Martinetz et al. (2018) [2π·Hz]"""
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
         αc, γs = float(accommodation), float(surface_temperature_ratio)
         R, ℓ = self.radius, self.length
         x = R / ℓ
@@ -721,28 +749,69 @@ class Dumbbell(_Shape):
     so α = p_1 + p_2 per unit field; for equal scalar α_s, α_∥ = 2α_s/(1 - 2α_s/(4πε0 d³)) and
     α_⊥ = 2α_s/(1 + α_s/(4πε0 d³)). Approximations: point dipoles (the higher multipoles induced near
     the contact of touching spheres are left out, which underestimates the anisotropy; for exact
-    values use `TabulatedParticle`), no retardation across the dumbbell (k d ≪ 1). The radiation reaction is applied to the total
-    tensor. The gas damping integrates Eq. (40) of Martinetz et al. (2018) over both sphere
-    surfaces, neglecting that each sphere shadows part of the other from the gas (exact for
-    separations ≫ r); unequal spheres have rotranslational coupling (`rotranslational_friction_matrix`).
+    values use `TabulatedParticle`), no retardation across the dumbbell (k d ≪ 1). The radiation reaction
+    is applied to the total tensor.
+
+    The gas damping integrates Eq. (40) of Martinetz et al. (2018) over both sphere surfaces,
+    neglecting that each sphere shadows part of the other from the gas (exact for separations ≫ r).
+    For equal spheres that touch, the drag along the axis is really 0.79 of that of two free spheres
+    (0.85 at a separation of 2.5 r, 0.93 at 4 r), so that the drags across and along the axis have the
+    ratio 1.26 where levisim gives 1; Ahn et al., Nat. Nanotechnol. 15, 89 (2020), measured 1.23 ± 0.02.
+
+    Unequal spheres have rotranslational coupling (`rotranslational_friction_matrix`): the gas also turns
+    a dumbbell that moves across its axis. `Trap`, `MultiTrap` and `RigidBodySimulation` leave this out.
+    In a trap it averages out, because translations and librations have different frequencies (the rates
+    change by 0.2 % at 100 mbar). A free dumbbell with radii of 50 and 30 nm in 1 mbar has the decay rates
+    8105 and 11287 1/s across its axis, where they use 9148 (translation) and 10245 1/s (rotation).
     """
     def __init__(self, r1, r2=None, separation=None, material=None, **kwargs):
         """
         Initialises a Dumbbell instance
         """
         super().__init__(material, **kwargs)
-        # Sphere radii
-        # [m]
-        self.r1 = self._positive('r1', r1)
-        self.r2 = self.r1 if r2 is None else self._positive('r2', r2)
-        # Centre-to-centre separation
-        # [m]
-        contact = self.r1 + self.r2
-        self.separation = contact if separation is None else self._positive('separation', separation)
-        if self.separation < contact * (1 - 1e-12):
-            raise ValueError(
-                f'separation {self.separation} m < r1 + r2 = {contact} m: overlapping spheres are not supported'
-            )
+        self._set_geometry(r1, r1 if r2 is None else r2, separation)
+
+    def _set_geometry(self, r1, r2, separation):
+        """
+        Stores the sphere radii and the centre-to-centre separation (None: touching spheres) [m];
+        overlapping spheres are refused
+        """
+        r1, r2 = self._positive('r1', r1), self._positive('r2', r2)
+        if separation is not None:
+            separation = self._positive('separation', separation)
+            if separation < (r1 + r2) * (1 - 1e-12):
+                raise ValueError(
+                    f'separation {separation} m < r1 + r2 = {r1 + r2} m: overlapping spheres are not supported (to '
+                    'enlarge the spheres in place, set the separation first, or to None for touching spheres)'
+                )
+        self._geometry = (r1, r2, separation)
+
+    @property
+    def r1(self):
+        """Radius of sphere 1, at negative body z [m]"""
+        return self._geometry[0]
+
+    @r1.setter
+    def r1(self, r1):
+        self._set_geometry(r1, self.r2, self._geometry[2])
+
+    @property
+    def r2(self):
+        """Radius of sphere 2, at positive body z [m]"""
+        return self._geometry[1]
+
+    @r2.setter
+    def r2(self, r2):
+        self._set_geometry(self.r1, r2, self._geometry[2])
+
+    @property
+    def separation(self):
+        """Centre-to-centre separation d; r1 + r2 (touching spheres) as long as none is given [m]"""
+        return self.r1 + self.r2 if self._geometry[2] is None else self._geometry[2]
+
+    @separation.setter
+    def separation(self, separation):
+        self._set_geometry(self.r1, self.r2, separation)
 
     @property
     def dimensions(self):
@@ -796,16 +865,17 @@ class Dumbbell(_Shape):
         perp = own + m1 * z1**2 + m2 * z2**2
         return np.diag([perp, perp, own])
 
-    def coupled_dipole_polarisabilities(self, λ=None):
+    def coupled_dipole_polarisabilities(self, λ=None, ε_m=1.0):
         """
         (α_1, α_2): the polarisability tensors of each sphere in the dumbbell (its induced dipole per
         unit applied field, including the near field of the other), body frame, at vacuum wavelength λ
+        in a medium of relative permittivity ε_m (default vacuum)
         [Fm²]
         """
         εr = self.εr if λ is None else self.material.εr(float(λ))
-        α1 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[0], εr))
-        α2 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[1], εr))
-        G = (3 * np.diag([0.0, 0.0, 1.0]) - np.eye(3)) / (4*π*ε0 * self.separation**3)
+        α1 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[0], εr, ε_m))
+        α2 = _as_tensor(Sphere._clausius_mossotti(self.sphere_volumes[1], εr, ε_m))
+        G = (3 * np.diag([0.0, 0.0, 1.0]) - np.eye(3)) / (4*π*ε0*ε_m * self.separation**3)
         system = np.block([[np.eye(3), -α1 @ G], [-α2 @ G, np.eye(3)]])
         solution = np.linalg.solve(system, np.vstack([α1, α2]))
         return solution[:3], solution[3:]
@@ -813,16 +883,18 @@ class Dumbbell(_Shape):
     @cached_property
     def depolarisation_factors(self):
         """
-        Effective depolarisation factors L_i that give the dumbbell's α_i with its total volume,
-        α_i = ε0 V (εr - 1)/(1 + L_i(εr - 1)), for a real scalar εr (for information; they sum to 1
-        only approximately); NaN for complex or tensor εr
+        Depolarisation (demagnetising) factors of the two coupled dipoles, from the geometry alone ::
+
+            L_∥ = 1/3 - 2Q,   L_⊥ = 1/3 + Q,   Q = V1 V2 / (2π (V1 + V2) d³)
+
+        With the total volume V they give α_i = ε0 V (εr - 1)/(1 + L_i(εr - 1)): exactly for equal
+        spheres, and in the limit εr → 1 for unequal ones, whose polarisability is computed without
+        them (`coupled_dipole_polarisabilities`). Touching equal spheres have (3/8, 3/8, 1/4).
         [·]
         """
-        εr = self.εr
-        if np.ndim(εr) != 0 or np.iscomplexobj(εr) or εr == 1.0:
-            return (np.nan, np.nan, np.nan)
-        α = np.diag(self.static_polarisability_tensor())
-        return tuple(float(L) for L in (ε0 * self.V * (εr - 1) / α - 1) / (εr - 1))
+        V1, V2 = self.sphere_volumes
+        Q = V1 * V2 / (2*π * (V1 + V2) * self.separation**3)
+        return (1/3 + Q, 1/3 + Q, 1/3 - 2*Q)
 
     def static_polarisability_tensor(self, λ=None):
         """
@@ -830,6 +902,15 @@ class Dumbbell(_Shape):
         [Fm²]
         """
         α1, α2 = self.coupled_dipole_polarisabilities(λ)
+        return α1 + α2
+
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Coupled-dipole polarisability tensor of the dumbbell in the body frame in a medium of relative
+        permittivity ε_m at vacuum wavelength λ (default: the particle's λ)
+        [Fm²]
+        """
+        α1, α2 = self.coupled_dipole_polarisabilities(λ, ε_m)
         return α1 + α2
 
     def _surface_quadrature(self):

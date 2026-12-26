@@ -17,11 +17,34 @@ from levisim.core.units import (
     eV, keV,
     mbar,
 )
+from levisim.core.warnings import LevisimWarning, user_stacklevel
+
+
+def _equivalent_radius(particle):
+    """
+    Radius of a sphere, or of the sphere with the volume of any other particle; None for a tabulated
+    particle without a volume. The size that the Knudsen number compares the mean free path with
+    [m]
+    """
+    if hasattr(particle, 'r'):
+        return float(particle.r)
+    try:
+        return float((3 * particle.V / (4*π)) ** (1/3))
+    except (AttributeError, NotImplementedError, ValueError):
+        return None
 
 
 class Gas:
     """
     The environmental gas that the tweezer levitates the bead in
+
+    ::
+
+        Gas(P=4e-3 mbar, T=300 K, m=m_air, d=d_air, vth=None)
+
+    P = 0 is vacuum: no gas damping and no gas noise. Pressure and temperature must be finite and
+    non-negative (T = 0 only in vacuum), the mass and diameter of a molecule positive; a meaningless
+    value raises a ValueError, also when an attribute is edited later (``gas.P = ...``).
     """
     _ALLOWED_KWARGS = frozenset({'m', 'd', 'P', 'T', 'vth'})
 
@@ -62,6 +85,19 @@ class Gas:
         # [m/s]
         self.override_vth = kwargs.get('vth')
 
+    def __setattr__(self, name, value):
+        """Sets an attribute, after checking that the state of the gas stays a physical one"""
+        if name in ('m', 'd') and not 0 < value < np.inf:
+            raise ValueError(f'Gas {name} must be positive and finite, not {value}')
+        if name in ('P', 'T') and not 0 <= value < np.inf:
+            raise ValueError(f'Gas {name} must be non-negative and finite, not {value}')
+        if name == 'override_vth' and value is not None and not 0 <= value < np.inf:
+            raise ValueError(f'Gas vth must be non-negative and finite (or None), not {value}')
+        state = {**self.__dict__, name: value}
+        if state.get('T') == 0 and state['P'] > 0:
+            raise ValueError(f'the gas temperature T must be positive at a pressure P > 0 (P = {state["P"]} Pa), not 0')
+        super().__setattr__(name, value)
+
     @classmethod
     def from_damping(
         cls,
@@ -74,13 +110,18 @@ class Gas:
         vth: float | None = None,
     ) -> 'Gas':
         """
-        Inverse Epstein constructor: build a `Gas` whose free-molecular damping on `bead` equals
-        `Γth` [rad/s] at temperature `T` [K]::
+        Inverse constructor: build a `Gas` whose free-molecular damping on `bead` equals `Γth` [rad/s]
+        at temperature `T` [K]. The damping is proportional to the pressure, so ::
 
-            P = Γth · ρ · r · kB · T / ((1 + π/8) · m_gas · 〈v〉)
+            P = Γth / Γth(P = 1 Pa) · 1 Pa
 
-        Emits a `UserWarning` if the required pressure leaves the free-molecular Epstein regime
-        (Knudsen number ``Kn = λ_mfp / r < 10``) or falls below typical XHV limits (``1e-12 mbar``).
+        with the particle's own damping rate, which for a sphere (Epstein drag, αc = γs = 1) gives
+        P = Γth · ρ · r · kB · T / ((1 + π/8) · m_gas · 〈v〉). For a non-spherical particle `Γth` is the
+        mean of the three translational rates, as `Trap.Γth` is.
+
+        Emits a `LevisimWarning` if the required pressure leaves the free-molecular regime (Knudsen
+        number ``Kn = λ_mfp / r < 10``, see `knudsen_number`) or falls below typical XHV limits
+        (``1e-12 mbar``).
         """
         Γth = float(Γth)
         T = float(T)
@@ -88,28 +129,30 @@ class Gas:
             raise ValueError(f'Γth must be non-negative, not {Γth}')
         if T <= 0:
             raise ValueError(f'T must be positive [K], not {T}')
-        vth_eff = float(vth) if vth is not None else float(np.sqrt(8.0 * kB * T / (π * m)))
-        r = float(bead.r if hasattr(bead, 'r') else bead.equivalent_radius)
-        ρ = float(bead.ρ)
-        P = Γth * ρ * r * kB * T / ((1.0 + π / 8.0) * m * vth_eff)
+        unit_gas = cls(P=1.0, T=T, m=m, d=d, vth=vth)
+        if hasattr(bead, 'translational_damping_tensor'):
+            Γ_unit = float(np.trace(bead.translational_damping_tensor(unit_gas))) / 3
+        else:
+            # a sphere-like object with only a radius and a density, as `Trap.Γth` treats it
+            Γ_unit = (1 + π/8) * m * unit_gas.vth / (kB * T * float(bead.ρ) * float(bead.r))
+        gas = cls(P=Γth / Γ_unit, T=T, m=m, d=d, vth=vth)
 
-        if P > 0.0:
-            λ_mfp = kB * T / (np.sqrt(2.0) * π * d**2 * P)
-            Kn = λ_mfp / r
-            if Kn < 10.0:
-                warnings.warn(
-                    f'Gas.from_damping: required P = {P / mbar:.3e} mbar gives Knudsen number '
-                    f'Kn = {Kn:.2f} < 10 (outside the free-molecular Epstein regime).',
-                    UserWarning,
-                    stacklevel=2,
-                )
-            if P < 1e-12 * mbar:
-                warnings.warn(
-                    f'Gas.from_damping: required P = {P / mbar:.3e} mbar is below typical XHV limits (1e-12 mbar).',
-                    UserWarning,
-                    stacklevel=2,
-                )
-        return cls(P=P, T=T, m=m, d=d, vth=vth)
+        r = _equivalent_radius(bead)
+        if r is not None and gas.knudsen_number(r) < 10:
+            warnings.warn(
+                f'Gas.from_damping: required P = {gas.P / mbar:.3e} mbar gives Knudsen number '
+                f'Kn = {gas.knudsen_number(r):.2f} < 10 (outside the free-molecular regime): the real gas damps less at '
+                'this pressure (see Gas.knudsen_number).',
+                LevisimWarning,
+                stacklevel=user_stacklevel(),
+            )
+        if 0 < gas.P < 1e-12 * mbar:
+            warnings.warn(
+                f'Gas.from_damping: required P = {gas.P / mbar:.3e} mbar is below typical XHV limits (1e-12 mbar).',
+                LevisimWarning,
+                stacklevel=user_stacklevel(),
+            )
+        return gas
 
     ################################################################################################
     # INFORMATION PRINTING FUNCTIONS
@@ -190,6 +233,8 @@ class Gas:
         Ideal-gas molecular number density, n = P / (kB T)
         [m⁻³]
         """
+        if self.P == 0:
+            return 0.0
         return self.P / (kB * self.T)
 
     @property
@@ -202,3 +247,17 @@ class Gas:
             return np.inf
         return kB * self.T / (np.sqrt(2) * π * self.d**2 * self.P)
 
+    def knudsen_number(self, radius):
+        """
+        Knudsen number Kn = λ_mfp / radius of a particle of that radius [m]
+        [·]
+
+        levisim's gas damping and gas noise are those of a free-molecular gas, Kn ≫ 1: the molecules
+        that leave the particle do not meet the arriving ones. In a denser gas the drag grows more
+        slowly with pressure and ends at the Stokes drag of a viscous fluid, which does not depend on
+        it. The free-molecular drag is then too large, by a factor of up to about 1 + 0.6/Kn (0.6/Kn is
+        its ratio to the Stokes drag): 1.06 at Kn = 10, 1.6 at Kn = 1 and 10 for a sphere of radius
+        1 μm in air at atmospheric pressure (Kn = 0.07). `Trap` and `Gas.from_damping` issue a
+        `LevisimWarning` for Kn < 10.
+        """
+        return self.mean_free_path / radius

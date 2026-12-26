@@ -141,14 +141,13 @@ def test_the_steady_state_is_a_fixed_point_of_one_exact_step(m1x2, m2x2, Δt):
 
 
 def test_equal_time_covariance_matches_steady_state_covariance(m1x2):
-    sim = CavitySimulation(m1x2, num_samples=2**17, seed=3, num_trajectories=8, store_state=True, detection=[])
+    """The step is exact at any Δt: 1 ms, longer than the correlation times of ~0.4 ms, gives 32 768 almost independent samples"""
+    sim = CavitySimulation(m1x2, num_samples=2**12, Δt=1e-3, seed=3, num_trajectories=8, store_state=True, detection=[])
     states = sim.states.reshape(-1, sim.states.shape[-1])
     V_sim = states.T @ states / len(states)
     V = sim.system.steady_state_covariance()
     d = np.sqrt(np.diag(V))
-    # 8 trajectories × 13 ms against mechanical correlation times of ~0.4 ms: a few % sampling error
-    assert np.max(np.abs(V_sim - V) / np.outer(d, d)) < 0.06
-    np.testing.assert_allclose(np.diag(V_sim), np.diag(V), rtol=0.08)
+    assert np.max(np.abs(V_sim - V) / np.outer(d, d)) < 0.05        # 5 standard errors
 
 
 # ----------------------------------------------------------------------------------------------
@@ -198,19 +197,21 @@ def test_continuous_record_spectrum_is_the_symmetrised_multitrap_spectrum(m1x2, 
                                        position_theory(mtrap, label, f, sim.Δt), rtol=1e-9)
 
 
-def test_discrete_record_spectrum_differs_from_sinc_squared_only_by_aliasing(m1x2):
+@pytest.mark.parametrize('record, rtol', [(Homodyne(label='record'), 1e-12), (Heterodyne(Ωhet=1e6 * Hz, label='record'), 1e-6)],
+                         ids=['homodyne', 'heterodyne'])
+def test_discrete_record_spectrum_differs_from_sinc_squared_only_by_aliasing(m1x2, record, rtol):
     """
     The exact spectrum of the sampled record = Σ_k S_c(f + k/Δt)·sinc²(fΔt + k); its white part
     (the vacuum, level 1) is not aliased at all, since Σ_k sinc²(x + k) = 1
     """
-    sim = m1x2.simulate(num_samples=4, seed=0)
-    f = np.linspace(10e3, 4.9e6, 97)
-    discrete = sim.record_spectrum('homodyne', f)
+    sim = m1x2.simulate(num_samples=4, seed=0, detection=[record])
+    f = np.concatenate([np.linspace(10e3, 4.9e6, 97), np.linspace(0.6e6, 1.4e6, 41)])
+    discrete = sim.record_spectrum('record', f)
     fs = 1 / sim.Δt
-    aliased = sum(sim.record_spectrum('homodyne', f + k * fs, kind='continuous') for k in range(-60, 61))
+    aliased = sum(sim.record_spectrum('record', f + k * fs, kind='continuous') for k in range(-60, 61))
     k = np.arange(-60, 61)
     tail = 1 - np.sinc(f[:, None] * sim.Δt + k[None]).__pow__(2).sum(axis=1)     # aliases beyond ±60, at the vacuum level
-    np.testing.assert_allclose(discrete, aliased + tail, rtol=2e-5)
+    np.testing.assert_allclose(discrete, aliased + tail, rtol=rtol)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -334,7 +335,19 @@ def test_unstable_system_refuses_a_steady_start_and_grows_at_max_growth_rate():
     t = np.arange(power.size) * sim.Δt
     late = t > 1.5e-3
     rate = np.polyfit(t[late], np.log(power[late]), 1)[0] / 2
-    np.testing.assert_allclose(rate, mtrap.max_growth_rate, rtol=0.01)
+    np.testing.assert_allclose(rate, mtrap.max_growth_rate, rtol=3e-3)
+
+
+@pytest.mark.parametrize('growth, problem', [(1e-14, 'has a mode without damping'), (1e-3, 'is linearly unstable')])
+def test_a_growth_rate_within_rounding_errors_is_no_instability(growth, problem, levisim_warnings):
+    """A mode without damping has the eigenvalues ±iΩ, whose computed real part can be positive: no steady state, but no growth"""
+    Ω = 1e6
+    system = QuadratureSystem([[growth * Ω, Ω], [-Ω, growth * Ω]], np.eye(2), np.eye(2), ['x1'])
+    run = {'num_samples': 4, 'seed': 0, 'detection': [Position('x1', units='zpf')]}
+    with pytest.raises(ValueError, match=problem):
+        CavitySimulation(system, **run)
+    CavitySimulation(system, initial_state='zero', **run)
+    assert ['linearly unstable system' in message for message in levisim_warnings] == ([True] if growth == 1e-3 else [])
 
 
 # ----------------------------------------------------------------------------------------------

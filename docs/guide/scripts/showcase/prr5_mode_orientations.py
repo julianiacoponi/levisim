@@ -26,6 +26,7 @@ stiffening minus optical spring) crosses zero at Φ = 0.256π (x) and 0.255π (y
 and at 0.315π and 0.3085π for -150 kHz: the paper's coincidence of the two cancellations.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -37,7 +38,6 @@ from common import (  # noqa: E402
     colormap_to_plotly,
     panel_colorbar,
     plotly_layout,
-    quiet_console,
     rgb_hex,
     rgba_str,
     save,
@@ -46,6 +46,7 @@ from common import (  # noqa: E402
 )
 
 from levisim.core.units import kHz  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs  # noqa: E402
@@ -92,7 +93,8 @@ def mode_rotations(mtrap):
 
 def compute(quick=False):
     """S_xy at a set of trap positions, and the x-mode rotation over (Φ, Δ)"""
-    quiet_console()
+    # the paper has the two motions across the tweezer beam only
+    warnings.filterwarnings('ignore', '.*the axes z1 are left out', LevisimWarning)
     Φ_curves = np.linspace(0.5, 0.05, 4 if quick else 10) * np.pi
     S_xy, ω_range = [], None
     for Φ in Φ_curves:
@@ -180,7 +182,7 @@ def interactive_figure(data):
                 customdata=S,
                 hovertemplate=(
                     'ω/2π = %{x:.2f} kHz<br>'
-                    'Re S<sub>xy</sub> = %{customdata:.3e} x<sub>zpf</sub>y<sub>zpf</sub>/(rad/s)'
+                    'Re S<sub>xy</sub> = %{customdata:.3e} x<sub>zpf</sub>y<sub>zpf</sub>/Hz'
                     '<extra>%{fullData.name}</extra>'
                 ),
                 visible=True if k in (0, n // 2, n - 1) else 'legendonly',

@@ -47,18 +47,19 @@ dependencies = [
 # optional conveniences - none of these are needed to import levisim or run the physics
 [project.optional-dependencies]
 # compiled (numba) time loops for the stochastic simulations, see levisim.simulation.backends
-fast = ["numba>=0.59"]
+# (numba 0.59 runs with numpy 1 only, so 0.60 is the first one that installs beside numpy>=2.0)
+fast = ["numba>=0.60"]
 # Mie theory for spheres beyond the dipole limit, see levisim.physics.mie (miepython: MIT licence);
 # miepython>=3 itself requires numba and matplotlib, so this extra also installs numba (see docs/getting_started.md)
 mie = ["miepython>=3.0"]
-# geometric algebra with extensors for levisim.ga (numga: MIT licence), see levisim/ga/README.md
+# geometric algebra with extensors for levisim.ga (numga: MIT licence, needs Python 3.11), see levisim/ga/README.md
 ga = ["numga"]
 # the interactive 3D web labs, served locally by `levisim-web` (a separate distribution; see levisim/web/)
 labs = ["levisim-labs"]
 # running the notebooks in notebooks/
 notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
-# building the documentation site
-docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numba>=0.59", "numga"]
+# building the documentation site (needs Python 3.11, as numga does)
+docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numba>=0.60", "numga"]
 # running the test suite and the linter, and building releases
 dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
 

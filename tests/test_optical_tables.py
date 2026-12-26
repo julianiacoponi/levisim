@@ -38,9 +38,9 @@ def test_values_at_1064_and_1550_nm_are_those_of_the_former_two_point_library_bi
 
 
 def test_library_tables_cover_their_sources_ranges():
-    assert np.allclose(SILICON.wavelength_range, (0.25*μm, 14*μm), rtol=1e-12)
-    assert np.allclose(DIAMOND.wavelength_range, (0.035424054*μm, 10*μm), rtol=1e-12)
-    assert np.allclose(GOLD.wavelength_range, (0.3*μm, 24.93*μm), rtol=1e-12)
+    assert np.allclose(SILICON.wavelength_range, (0.25*μm, 14*μm), rtol=1e-12, atol=0)
+    assert np.allclose(DIAMOND.wavelength_range, (0.035424054*μm, 10*μm), rtol=1e-12, atol=0)
+    assert np.allclose(GOLD.wavelength_range, (0.3*μm, 24.93*μm), rtol=1e-12, atol=0)
     for material in (SILICON, DIAMOND, GOLD):
         assert material.permittivity_kind == 'nk table' and material.is_dispersive
         assert 'doi:' in material.permittivity.source
@@ -50,7 +50,7 @@ def test_any_wavelength_inside_the_table_is_interpolated_and_rows_are_exact():
     # a tabulated row comes back exactly; the midpoint of two rows is their mean
     assert GOLD.n(1.06*μm) == 0.1705 + 7.075j
     mid = GOLD.n(1.065*μm)
-    assert np.isclose(mid, 0.5 * ((0.1705 + 7.075j) + (0.1731 + 7.152j)), rtol=1e-14)
+    assert np.isclose(mid, 0.5 * ((0.1705 + 7.075j) + (0.1731 + 7.152j)), rtol=1e-14, atol=0)
     # silicon at a common laser wavelength in the visible absorbs strongly; beyond 1.45 μm κ = 0
     assert SILICON.is_absorbing(633*nm) and not SILICON.is_absorbing(2*μm)
     # a sphere evaluates the table at its own λ
@@ -94,7 +94,7 @@ def test_refractive_index_table_validation_and_user_tables():
         RefractiveIndexTable([1e-6, 2e-6], [1.5, 1.5], [0.0, -1.0])
     table = RefractiveIndexTable([1e-6, 2e-6], [1.5, 1.4], name='glass')
     material = Material('glass', 2500.0, permittivity=table)
-    assert material.εr(1.5e-6) == pytest.approx(1.45**2, rel=1e-14)
+    assert material.εr(1.5e-6) == pytest.approx(1.45**2, rel=1e-14, abs=0)
     assert isinstance(material.εr(1.5e-6), float)
     assert material.tabulated_wavelengths == ()
     assert DIAMOND_NK.refractive_index(1.55*μm) == DIAMOND.n(1.55*μm)

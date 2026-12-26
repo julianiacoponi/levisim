@@ -69,7 +69,8 @@ Equilibrium and linearisation
 -----------------------------
 `equilibrium()` solves drift(u) = 0 for the whole state by Newton's method from the trap centres
 (the static cavity field and, off the node, the coherent-scattering force displace the particles,
-e.g. tens of nm along z for a 60 nm bead at Φ = π/4). `jacobian` is the derivative of the drift
+e.g. tens of nm along z for a 60 nm bead at Φ = π/4), or follows the forces from there where Newton's
+method ends at a saddle point. `jacobian` is the derivative of the drift
 there (fourth-order central differences of the closed-form forces, per term), and
 `quadrature_system` is the linear model at the TRUE equilibrium, which the split-step integrator
 advances exactly.
@@ -78,25 +79,21 @@ advances exactly.
 import warnings
 
 import numpy as np
-from scipy.linalg import solve_continuous_lyapunov
 from scipy.sparse import csr_matrix
 
 from levisim.core.constants import kB, ħ
 from levisim.core.logger import logger
-from levisim.core.warnings import LevisimWarning
+from levisim.core.utils import replaced
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.physics.coherent_scattering import (
     cavity_mode_polarisability,
     drive_polarisability,
 )
-from levisim.physics.fields.elements import (
-    Feedback,
-    Gravity,
-    HarmonicPotential,
-    PhotonRecoil,
-)
+from levisim.physics.fields.elements import Feedback, HarmonicPotential
 from levisim.physics.interactions.base import attach_interaction_traps
 from levisim.physics.tweezer import Tweezer
+from levisim.simulation.backends import unsupported_interactions
 
 __all__ = [
     'NONLINEAR_TERMS',
@@ -142,11 +139,14 @@ class NonlinearCavityModel:
         linearised_terms [()]: terms replaced by their linearisation about the equilibrium (a
             diagnostic: e.g. ('elements',) keeps the tweezer harmonic)
         interactions [None]: objects with forces(positions (N, 3), particles, t) -> (N, 3) [N] for
-            lab-frame positions (the round-5 Interaction interface); default inherits
+            lab-frame positions (`levisim.physics.interactions`); by default those of the MultiTrap,
             `mtrap.interactions` (pass `()` to disable)
         trap_positions [None]: lab-frame trap centres (N, 3) [m] for the interactions; default each
             trap's `position` attribute if it has one, else the origin
         feedback [False]: include the damping of the traps' Feedback elements (MultiTrap ignores it)
+
+    The traps' kicks are in none of the terms: they do not enter the equilibrium or the linearisation,
+    and the time loop adds their momentum step by step (`kick_impulse`; left out without 'elements').
 
     Attributes: labels, n (state dimension), u_eq (absolute quadratures at equilibrium), α_eq,
     r_eq (N, 3) [m], jacobian, quadrature_system, parameters (per-particle table), zpf, Ω.
@@ -182,8 +182,8 @@ class NonlinearCavityModel:
         self.traps = list(mtrap.traps)
         self.particles = [trap.bead for trap in self.traps]
         self.num_particles = N = len(self.traps)
-        for interaction in self.interactions:
-            attach_interaction_traps(interaction, self.traps)
+        sign = getattr(mtrap, 'tweezer_phase_sign_convention', 1)
+        self.interactions = [attach_interaction_traps(interaction, self.traps, sign) for interaction in self.interactions]
         self.n = 2 + 6 * N
         self.labels = ['cavity'] + [f'{axis}{n + 1}' for n in range(N) for axis in 'xyz']
         if trap_positions is None:
@@ -195,11 +195,31 @@ class NonlinearCavityModel:
         self.Δ, self.κ, self.E0 = float(cavity.Δ), float(cavity.κ), float(cavity.E0)
         # the cavity mode's transverse envelope, as MultiTrap(cavity_envelope=True) uses it
         self.cavity_waist = float(cavity.waist) if getattr(mtrap, 'cavity_envelope', False) else None
+        self._warn_about_unused_options()
         self._setup_particles()
         self._setup_linear_part()
         self._setup_noise()
         self.equilibrium()
         self.linearise()
+
+    def _warn_about_unused_options(self):
+        """
+        Issues a LevisimWarning if the MultiTrap leaves out static terms (its options) that follow from the
+        same forces as everything else here, so that they cannot be left out
+        """
+        parts = {
+            'static_cavity_shifts': 'coherent_scattering', 'static_cavity_phases': 'coherent_scattering',
+            'cavity_dispersive_coupling': 'cavity', 'interaction_frequency_shifts': 'interactions',
+        }
+        unused = [f'{name}=False' for name, term in parts.items() if term in self.terms and not getattr(self.mtrap, name, True)]
+        if getattr(self.mtrap, 'cavity_wavenumber', False):
+            unused.append('cavity_wavenumber=True')
+        if unused:
+            warnings.warn(
+                f'the nonlinear cavity model does not use {", ".join(unused)}: its forces contain all of these terms, with the'
+                " tweezers' wavenumber, so its linearisation is that of a MultiTrap without these options",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     # ------------------------------------------------------------------------------------------
     # parameters
@@ -215,11 +235,13 @@ class NonlinearCavityModel:
         self.not_compilable_reason = ''    # why compilable is False
         for n, trap in enumerate(self.traps):
             index = trap.trap_index
-            if trap.override_Ω_dict:
+            measured = [axis for axis in 'xyz' if axis in (trap.override_Ω_dict or {})]
+            if measured:
                 warnings.warn(
-                    f'trap {index} has measured frequencies (override_Ω_dict): the nonlinear model integrates its force'
-                    " elements, whose curvature need not match them, so its Jacobian differs from MultiTrap's",
-                    LevisimWarning, stacklevel=2,
+                    f'trap {index} has measured frequencies (override_Ω_dict: {", ".join(measured)}): the nonlinear model'
+                    ' integrates its force elements, whose curvature need not match them, so its Jacobian differs from'
+                    " MultiTrap's",
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
             m = trap.bead.m
             for a, axis in enumerate('xyz'):
@@ -230,35 +252,43 @@ class NonlinearCavityModel:
                 else:
                     shifted = mtrap.static_cavity_shifts or index in getattr(mtrap, 'floquet_paul_traps', ())
                     Ω = mtrap.static_shifted_Ωj[index][axis] if shifted else trap.Ωj[axis]
+                    if not Ω > 0:
+                        # the static forces at the trap centre do not hold the particle along this axis; its
+                        # frequency is only the unit of the quadratures
+                        Ω = trap.Ωj[axis]
                     zpf = np.sqrt(ħ / 2 / (m * Ω))
-                    Γ = trap.Γth_j[axis]
+                    Γ = trap.Γth_j[axis] + trap._element_bath(axis, Ω)[0]
                 self.Ω[n, a] = Ω
                 self.Γ[n, a] = Γ
                 P[n, a] = zpf
                 P[n, 3 + a] = 1 / (m * Ω * zpf)
 
+            plan = trap._element_plan
+            own_force, gravity = ({id(element) for element in plan[key]} for key in ('own_force', 'gravity'))
             tweezers = [el for el in trap.fields if isinstance(el, Tweezer)]
-            recoils = [el for el in trap.fields if isinstance(el, PhotonRecoil)]
+            recoils = plan['recoils']
             for element in trap.fields:
-                if isinstance(element, (Tweezer, PhotonRecoil)):
-                    continue
-                if isinstance(element, Gravity):
+                if isinstance(element, Feedback) and self.feedback:
+                    self.Γ[n] += element.damping_rates(trap.bead)
+                if id(element) in gravity:
                     P[n, _GRAV:_GRAV + 3] += element.force(np.zeros(3), 0.0, trap.bead)
-                elif isinstance(element, HarmonicPotential):
+                elif isinstance(element, HarmonicPotential) and not replaced(element, HarmonicPotential, ('force',)):
                     P[n, _HARM_K:_HARM_K + 9] += element.K.ravel()
                     P[n, _HARM_KC:_HARM_KC + 3] += element.K @ element.centre
-                elif isinstance(element, Feedback):
-                    if self.feedback:
-                        self.Γ[n] += element.damping_rates(trap.bead)
-                else:
+                elif id(element) in own_force or element.simulation_group == 'field' and not isinstance(element, Tweezer):
                     self.generic_elements[n].append(element)
-            if len(tweezers) == 1:
+                # else a tweezer or its recoil (below), a kick (`kick_impulse`), or a damping without a force: its friction
+                # and noise are in the baths (Trap._element_bath)
+            # one Gaussian beam is in the table, others are evaluated through their `force`
+            gaussian = len(tweezers) == 1 and not replaced(
+                tweezers[0], Tweezer, ('force', 'potential', 'w', 'wx', 'wy', 'wz', 'ellipse', 'E_field_amplitude'))
+            if gaussian:
                 tw = tweezers[0]
                 α_eff = tw.effective_polarisability(trap.bead)
                 P[n, _TW:_TW + 6] = [np.real(α_eff), tw.E0, tw.wx0, tw.wy0, tw.zR, 1.0]
             else:
                 self.generic_elements[n].extend(tweezers)
-            if len(recoils) == 1 and len(tweezers) == 1 and recoils[0].tweezer is tweezers[0]:
+            if len(recoils) == 1 and gaussian and recoils[0].tweezer is tweezers[0]:
                 tw = recoils[0].tweezer
                 P[n, _REC:_REC + 3] = [0.5 * np.imag(tw.effective_polarisability(trap.bead)), tw.k, 1.0]
             else:
@@ -275,17 +305,19 @@ class NonlinearCavityModel:
             Ed = 0.5 * drive_polarisability(trap, effective) * trap.cavity_drive_field * self.E0
             α_cav = cavity_mode_polarisability(trap, effective)
             sign = float(getattr(mtrap, 'tweezer_phase_sign_convention', 1))
-            φ = sign * float(trap.tweezer.φ if trap.has_optical_field else drive.φ)
+            φ = sign * trap._drive_phase
             P[n, _CS:_CS + 14] = [
                 np.sin(drive.θ), np.cos(drive.θ), drive.k, trap.bead.Φ, drive.wx0, drive.wy0, drive.zR,
                 Ed / ħ, 2 * Ed, np.cos(φ), np.sin(φ), α_cav * self.E0**2 / ħ, α_cav * self.E0**2,
                 1 / self.cavity_waist**2 if self.cavity_waist is not None else 0.0,
             ]
-        if self.interactions and not self._compilable_interactions():
+        reason = unsupported_interactions(self.interactions)
+        if reason:
             self.compilable = False
-            self.not_compilable_reason = 'pair interactions outside the compiled set (power laws and one OpticalBinding)'
+            self.not_compilable_reason = reason
         self.parameters = P
         self.zpf = P[:, _ZPF].copy()
+        self.kicks = [kick for trap in self.traps for kick in trap._element_plan['kicks']] if 'elements' in self.terms else []
 
     def _setup_linear_part(self):
         """The exactly linear part L0 of the drift: free cavity, p/m and damping"""
@@ -309,7 +341,8 @@ class NonlinearCavityModel:
     def _setup_noise(self):
         """
         B and N of the noise (cavity ports as `QuadratureSystem.from_multitrap`, then an (X, P)
-        pair of columns per mechanical axis) and the ports
+        pair of columns per mechanical axis), the ports, and the diffusion of the momentum
+        quadratures in B·N·Bᵀ, `diffusion_per_axis`, shape (N, 3) [2π·Hz]
         """
         mtrap = self.mtrap
         cavity = mtrap.cavity
@@ -329,7 +362,6 @@ class NonlinearCavityModel:
         for j, κ_j in enumerate(channels):
             B[0, 2 * j] = B[1, 2 * j + 1] = np.sqrt(κ_j)
             Nn[2 * j, 2 * j] = Nn[2 * j + 1, 2 * j + 1] = N_cavity
-        self.diffusion_per_axis = np.zeros((self.num_particles, 3))
         T = mtrap.gas.T
         for p, trap in enumerate(self.traps):
             index = trap.trap_index
@@ -341,30 +373,29 @@ class NonlinearCavityModel:
                     if Γ_bath > 0:
                         D = Γ_bath * (factors[2 * k] + factors[2 * k + 1])
                     else:
-                        D = 0.0
+                        # no damping: heating alone, 2Γ_h per quadrature in the symmetric form
+                        D = 2.0 * mtrap.dimensions[label].element_heating_rate
                         if mtrap.photon_recoil:
-                            Ω = self.Ω[p, a]
-                            Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
-                            D = 2.0 * Γ_rec
+                            D = D + 2.0 * trap._recoil_heating_rate(axis, self.Ω[p, a])
                 else:
                     Γ_bath = trap.Γth_j[axis]
                     Ω = self.Ω[p, a]
                     n_bar_th = _bose_einstein(Ω, T) if T > 0 else 0.0
                     D = Γ_bath * (2 * n_bar_th + 1)
+                    Γ_elements, heating = trap._element_bath(axis, Ω)
+                    D = D + Γ_elements + 2.0 * heating
                     if mtrap.photon_recoil:
-                        Γ_rec = trap.photon_recoil_heating_rates[axis] * trap.Ωj[axis] / Ω
-                        D = D + 2.0 * Γ_rec        # per quadrature in the symmetric form
+                        D = D + 2.0 * trap._recoil_heating_rate(axis, Ω)        # per quadrature in the symmetric form
                 iX = 2 + 6 * p + 2 * a
                 col = c + 6 * p + 2 * a
                 if self.damping == 'velocity':
-                    self.diffusion_per_axis[p, a] = 2 * D
                     B[iX + 1, col + 1] = np.sqrt(2 * D)
                 else:
-                    self.diffusion_per_axis[p, a] = D
                     B[iX, col] = np.sqrt(D)
                     B[iX + 1, col + 1] = np.sqrt(D)
         self.B = B
         self.N = Nn
+        self.diffusion_per_axis = np.diag(B @ Nn @ B.T)[3::2].reshape(self.num_particles, 3).copy()
         ports = [(κ_j, (2 * j, 2 * j + 1)) for j, κ_j in enumerate(rates)]
         if getattr(cavity, 'has_default_ports', True):
             self.cavities = {'cavity': (self.κ, (0, 1))}
@@ -383,24 +414,11 @@ class NonlinearCavityModel:
         from levisim.physics.fields.magnetic import MagneticTrap
         return all(type(element) in (MagneticTrap, UniformElectricField) for element in elements)
 
-    def _compilable_interactions(self):
-        """Whether the numba kernel can evaluate the interactions (power laws and one OpticalBinding)"""
-        from levisim.physics.interactions.central import PowerLawPairInteraction
-        from levisim.physics.interactions.optical_binding import OpticalBinding
-        bindings = 0
-        for interaction in self.interactions:
-            if type(interaction) is OpticalBinding:
-                bindings += 1
-            elif not isinstance(interaction, PowerLawPairInteraction) or (
-                    type(interaction).forces is not PowerLawPairInteraction.forces):
-                return False
-        return bindings <= 1
-
     def compiled_extra_arguments(self):
         """
         The arrays of the generic elements and interactions that the numba kernel reads (built once):
         (ranges, rows, sources, data) of the element program, the trap positions, the power-law pair
-        rows [j, k, C, s, n] and the OpticalBinding (flag, meta, real, cplx)
+        rows [j, k, C, s, n, contact distance] and the OpticalBinding (flag, meta, real, cplx)
         """
         cached = self.__dict__.get('_compiled_extra')
         if cached is not None:
@@ -415,7 +433,7 @@ class NonlinearCavityModel:
             terms = pair_terms(self)
             binding = binding_arguments(self.interactions, self.particles)
         else:
-            terms = np.zeros((0, 5))
+            terms = np.zeros((0, 6))
             binding = binding_arguments([], self.particles)
         extra = (program.ranges, *program.arrays, np.ascontiguousarray(self.trap_positions, dtype=np.float64),
                  np.ascontiguousarray(terms, dtype=np.float64), *binding)
@@ -435,8 +453,9 @@ class NonlinearCavityModel:
         """
         The drift of the given terms (a subset of NONLINEAR_TERMS) at absolute quadratures U,
         shape (K, n) -> (K, n); the full drift is L0·U plus this for every term in `self.terms`.
-        With secular=True, explicitly time-dependent elements (e.g. `PaulTrap`) use their
-        time-averaged `secular_force` instead of evaluating `force` at t.
+        With secular=True, explicitly time-dependent elements (e.g. `PaulTrap`) use the `secular_force`
+        of the slow motion instead of evaluating `force` at t (the particles rest where their `static_force`
+        balances the others: `_mean_rf_forces`).
         [2π·Hz]
         """
         U = np.atleast_2d(np.asarray(U, dtype=float))
@@ -476,11 +495,13 @@ class NonlinearCavityModel:
             for p, elements in enumerate(self.generic_elements):
                 for element in elements:
                     use_secular = secular and getattr(element, 'is_time_dependent', False)
+                    if secular and element.simulation_group == 'kick':
+                        continue        # a pulse of a user's own has no part in the equilibrium
                     for k in range(K):
                         if use_secular:
                             force[k, p] += element.secular_force(r[k, p], self.particles[p])
                         else:
-                            force[k, p] += element.force(r[k, p], t, self.particles[p])
+                            force[k, p] += self.traps[p].element_force(element, *r[k, p], t)
 
         if 'coherent_scattering' in terms or 'cavity' in terms:
             s, c, kk, Φ, wx0, wy0, zR = (P[:, _CS + i] for i in range(7))
@@ -543,8 +564,19 @@ class NonlinearCavityModel:
         out[:, 3::2] = dP.reshape(K, 3 * N)
         return out
 
+    def kick_impulse(self, t0, t1):
+        """
+        What the traps' kicks add to the state between the times t0 and t1, shape (n,): the momentum of
+        `Trap.kick_impulse` in the P quadratures of x and y, p/(m·Ω·x_zpf) [quadratures]
+        """
+        du = np.zeros(self.n)
+        for p, trap in enumerate(self.traps):
+            iP = 2 + 6 * p + 1  # P of the particle's x; that of y is two further
+            du[[iP, iP + 2]] = trap.kick_impulse(t0, t1) * self.parameters[p, _INV_P][:2]
+        return du
+
     def drift(self, U, t=0.0, secular=False):
-        """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,) [2π·Hz]"""
+        """The full drift dU/dt at absolute quadratures U, shape (K, n) or (n,), without kicks [2π·Hz]"""
         U = np.asarray(U, dtype=float)
         single = U.ndim == 1
         U2 = np.atleast_2d(U)
@@ -581,38 +613,176 @@ class NonlinearCavityModel:
             J[:, col] = (-F[i, 0] + 8 * F[i, 1] - 8 * F[i, 2] + F[i, 3]) / (12 * h[col])
         return J
 
+    def _balance(self, U):
+        """
+        The drift and its Jacobian at the state U of particles at rest, whose mean positions the
+        time-dependent elements hold by their time-averaged `static_force`, (n,) and (n, n)
+        """
+        J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
+        mean, stiffness = self._mean_rf_forces(U, J)
+        return self.drift(U, secular=True) + mean, J - stiffness
+
+    def _mean_rf_forces(self, U, J):
+        """
+        What the time-averaged force on a resting particle (`static_force` of an rf element, e.g. a
+        `PaulTrap`) adds to the drift with its `secular_force` at the state U, (n,), and its stiffness to that
+        in the Jacobian J, (n, n)
+
+        A constant force moves a particle in an rf field less or more than the frequency of its slow motion
+        says: where a tweezer holds it above the rf frequency, the field pushes it away from its null
+        """
+        mean, stiffness = np.zeros(self.n), np.zeros((self.n, self.n))
+        if 'elements' not in self.terms:
+            return mean, stiffness
+        for p, elements in enumerate(self.generic_elements):
+            iX = 2 + 6 * p + 2 * np.arange(3)
+            zpf, inv_P = self.zpf[p], self.parameters[p, _INV_P]
+            for element in elements:
+                if not getattr(element, 'is_time_dependent', False):
+                    continue
+                r, particle = U[iX] * zpf, self.particles[p]
+                K = element.stiffness(r, particle)
+                beside = -J[np.ix_(iX + 1, iX)] / inv_P[:, None] / zpf - K
+                mean[iX + 1] += inv_P * (element.static_force(r, particle, beside) - element.secular_force(r, particle))
+                stiffness[np.ix_(iX + 1, iX)] += inv_P[:, None] * (element.static_stiffness(r, particle, beside) - K) * zpf
+        return mean, stiffness
+
     def equilibrium(self, max_iterations=200, tol=1e-12, max_displacement_step=20e-9):
         """
-        Solves drift(U) = 0 by Newton's method from the trap centres (U = 0); sets u_eq, r_eq, α_eq
+        The state in which the particles rest, drift(U) = 0; sets u_eq, r_eq, α_eq and returns u_eq
+        (absolute quadratures)
 
-        Each Newton step is scaled down, if needed, so that no particle moves by more than
-        max_displacement_step [m] (a trust region: the potential is periodic on the scale λ/2, and a
-        full step from the trap centre can overshoot into the next well when the static field is
-        strong). Converged when the Newton step is below tol on every
-        quadrature (relative to max(1, abs(U))). Returns u_eq (absolute quadratures).
+        Newton's method from the trap centres (U = 0). Each step is scaled down, if needed, so that no
+        particle moves by more than max_displacement_step [m] (a trust region: the potential is
+        periodic on the scale λ/2, and a full step from the trap centre can overshoot into the next
+        well when the static field is strong). Converged when the step is below tol on every quadrature
+        (relative to max(1, abs(U))).
+
+        The forces also balance at points that do not hold the particles: two equal beads with opposite
+        tweezer phases send no light into the cavity while they sit at their trap centres, but the
+        slightest displacement builds up a field that pulls them further apart. If Newton's method ends
+        at such a saddle, or does not converge in max_iterations steps, the equilibrium is the one that
+        the particles reach from the trap centres when they follow the forces slowly (`_settle`; of two
+        mirror images it is one). Raises RuntimeError if they reach none.
         """
-        U = np.zeros(self.n)
-        X_rows = np.array([2 + 2 * j for j in range(3 * self.num_particles)])
-        zpf = self.zpf.ravel()
+        U, iterations = self._newton(np.zeros(self.n), max_iterations, tol, max_displacement_step)
+        softest = None if U is None else self._softest_stiffness(U)
+        if softest is None or softest.real <= 0:
+            settled, r, steps = self._settle(max_iterations, tol, max_displacement_step)
+            iterations += steps
+            if settled is not None:
+                U = settled
+                logger.debug('Nonlinear equilibrium: Newton\'s method from the trap centres found no point that holds'
+                             ' the particles, which reach one along the forces in {} steps', steps)
+            elif softest is None or softest.real <= -abs(softest.imag):
+                msg = (
+                    'NonlinearCavityModel: found no equilibrium that holds the particles. Following the forces from'
+                    f' the trap centres, they are at r = {np.array2string(r / 1e-9, precision=4)} nm after {steps} steps'
+                    ' and still move. Reduce the forces that pull them out of their traps (the static cavity field, with'
+                    ' a larger detuning or a smaller cavity_drive_field_ratio, or the scattering force of a PhotonRecoil'
+                    ' element), or make the traps stronger'
+                )
+                logger.error(msg)
+                raise RuntimeError(msg)
+            # else: the particles circle about U without coming to rest, because the cavity field follows
+            # them with a phase lag; an instability of the linearised dynamics, which MultiTrap reports
+        self.equilibrium_iterations = iterations
+        self.u_eq = U
+        self.r_eq = self.positions(U[None])[0]
+        self.α_eq = complex(U[0] + 1j * U[1]) / 2
+        self.residual = self._balance(U)[0]
+        logger.debug('Nonlinear equilibrium in {} steps: α = {:.6g}, r = {} nm', iterations,
+                     self.α_eq, np.array2string(self.r_eq / 1e-9, precision=4))
+        return U
+
+    def _newton(self, U, max_iterations, tol, max_displacement_step):
+        """
+        The root of the drift that Newton's method reaches from U (None if it does not converge) and the
+        number of steps; see `equilibrium`
+        """
         for iteration in range(max_iterations):
-            J = self.L0 + self.term_jacobian(U, self.terms, secular=True)
-            step = np.linalg.solve(J, -self.drift(U, secular=True))
-            largest = np.max(np.abs(step[X_rows]) * zpf) if len(X_rows) else 0.0
+            dU, J = self._balance(U)
+            try:
+                step = np.linalg.solve(J, -dU)
+            except np.linalg.LinAlgError:
+                return None, iteration
+            largest = np.max(np.abs(step[2::2]) * self.zpf.ravel())
+            if not np.isfinite(largest):
+                return None, iteration
             if largest > max_displacement_step:
                 step = step * (max_displacement_step / largest)
             U = U + step
             if np.all(np.abs(step) <= tol * np.maximum(1.0, np.abs(U))):
-                break
-        else:
-            raise RuntimeError(f'the equilibrium solve did not converge in {max_iterations} Newton steps')
-        self.equilibrium_iterations = iteration + 1
-        self.u_eq = U
-        self.r_eq = self.positions(U[None])[0]
-        self.α_eq = complex(U[0] + 1j * U[1]) / 2
-        self.residual = self.drift(U, secular=True)
-        logger.debug('Nonlinear equilibrium in {} Newton steps: α = {:.6g}, r = {} nm', iteration + 1,
-                     self.α_eq, np.array2string(self.r_eq / 1e-9, precision=4))
-        return U
+                return U, iteration + 1
+        return None, max_iterations
+
+    def _at_rest(self, r):
+        """
+        The state U of particles that are held at the displacements r (3N,) [m], in the cavity field that
+        they scatter there, the forces F (3N,) on them [N] and their stiffness K = -∂F/∂r (3N, 3N) with
+        the field following the particles [N/m]
+        """
+        cavity, iX, iP = np.arange(2), np.arange(2, self.n, 2), np.arange(3, self.n, 2)
+        zpf, inv_P = self.zpf.ravel(), self.parameters[:, _INV_P].ravel()
+        U = np.zeros((3, self.n))
+        U[:, iX] = r / zpf
+        # dX/dt = 0 (P is not 0 with damping='symmetric')
+        dP_dX = -np.diag(self.L0[np.ix_(iX, iX)]) / np.diag(self.L0[np.ix_(iX, iP)])
+        U[:, iP] = dP_dX * U[:, iX]
+        # dα/dt = 0, which is linear in the field at fixed positions: from its values at A, P = 0 and 1
+        U[1, 0] = U[2, 1] = 1.0
+        dα = self.drift(U, secular=True)[:, cavity]
+        U = U[0]
+        U[cavity] = np.linalg.solve((dα[1:] - dα[0]).T, -dα[0])
+        dU, J = self._balance(U)
+        F = dU[iP] / inv_P
+        dα_dX = -np.linalg.solve(J[np.ix_(cavity, cavity)], J[np.ix_(cavity, iX)])
+        dF_dX = J[np.ix_(iP, iX)] + J[np.ix_(iP, cavity)] @ dα_dX + J[np.ix_(iP, iP)] * dP_dX
+        return U, F, -dF_dX / inv_P[:, None] / zpf
+
+    def _softest_stiffness(self, U):
+        """
+        The eigenvalue with the smallest real part of the stiffness of `_at_rest` at the positions in the
+        state U: not positive where the forces do not hold the particles
+        [N/m]
+        """
+        k = np.linalg.eigvals(self._at_rest(U[2::2] * self.zpf.ravel())[2])
+        return complex(k[np.argmin(k.real)])
+
+    def _settle(self, max_iterations, tol, max_displacement_step, max_steps=2000):
+        """
+        Where particles that start at the trap centres come to rest when they move along the forces, at a
+        speed proportional to them (no inertia): the state there (None if they still move after
+        max_steps), the last displacements r (N, 3) [m] and the number of steps
+
+        Implicit Euler steps Δr = (K + k)⁻¹·F of that motion, with K the stiffness of `_at_rest` and k its
+        largest eigenvalue (at least twice a negative one), at most max_displacement_step/2 long [m],
+        until Newton's method reaches a point that holds the particles from there. Where the forces
+        vanish at a saddle, a step of max_displacement_step/20 along its unstable direction leaves it.
+        """
+        r = np.zeros(3 * self.num_particles)
+        reach = 0.5 * max_displacement_step
+        for step in range(max_steps):
+            U, F, K = self._at_rest(r)
+            k, directions = np.linalg.eig(K)
+            softest = np.argmin(k.real)
+            if k[softest].real > 0 and np.max(np.abs(np.linalg.solve(K, F))) <= reach:
+                U_eq, iterations = self._newton(U, max_iterations, tol, max_displacement_step)
+                if U_eq is not None and self._softest_stiffness(U_eq).real > 0:
+                    return U_eq, self.positions(U_eq[None])[0], step + iterations
+            Δr = np.linalg.solve(K + max(np.max(np.abs(k)), -2 * k[softest].real) * np.eye(r.size), F)
+            largest = np.max(np.abs(Δr))
+            if largest > reach:
+                Δr *= reach / largest
+            elif k[softest].real < 0 and largest < 1e-3 * reach:
+                away = directions[:, softest].real
+                away = away / np.max(np.abs(away))
+                push = away @ F / np.max(np.abs(k))
+                # the side to which the forces point; the first large component positive if they do not
+                side = push if abs(push) > 1e-18 else away[np.argmax(np.abs(away) > 0.5)]
+                Δr = 0.1 * reach * np.sign(side) * away
+            r = r + Δr
+        return None, r.reshape(-1, 3), max_steps
 
     def linearise(self):
         """
@@ -625,6 +795,8 @@ class NonlinearCavityModel:
         # sparse: each particle couples only to itself and to the cavity (pair forces aside)
         self._nonlinear_jacobian_sparse = csr_matrix(self.nonlinear_jacobian)
         self.nonlinear_drift_at_equilibrium = self.term_drift(self.u_eq[None], self.nonlinear_terms, secular=True)[0]
+        if 'elements' in self.nonlinear_terms:
+            self.nonlinear_drift_at_equilibrium += self._mean_rf_forces(self.u_eq, self.jacobian)[0]
         self.quadrature_system = QuadratureSystem(
             self.jacobian, self.B, self.N, list(self.labels), cavities=dict(self.cavities), ports=dict(self.ports),
         )
@@ -671,15 +843,3 @@ class NonlinearCavityModel:
     def __repr__(self):
         return (f'NonlinearCavityModel({self.num_particles} particles, damping={self.damping!r}, terms={self.terms},'
                 f' linearised={self.linearised_terms})')
-
-
-def lyapunov_sample(system, normals):
-    """Samples of the steady state of a stable QuadratureSystem: normals (K, n) -> (K, n)"""
-    V = solve_continuous_lyapunov(system.A, -system.diffusion_matrix)
-    V = (V + V.T) / 2
-    try:
-        L = np.linalg.cholesky(V)
-    except np.linalg.LinAlgError:
-        w, Q = np.linalg.eigh(V)
-        L = Q * np.sqrt(np.clip(w, 0, None))
-    return normals @ L.T

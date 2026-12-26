@@ -4,7 +4,7 @@ The Fabry-Perot optical cavity (Cavity)
 References
 ----------
 - C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
-- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5 (*Input–Output Formulation of Optical Cavities*)
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7 (*Input–Output Formulation of Optical Cavities*)
 - M. J. Collett & C. W. Gardiner, *Phys. Rev. A* **30**, 1386 (1984); C. W. Gardiner & M. J. Collett, *Phys. Rev. A* **31**, 3761 (1985)
 - A. A. Clerk, M. H. Devoret, S. M. Girvin, F. Marquardt & R. J. Schoelkopf, *Rev. Mod. Phys.* **82**, 1155 (2010), Secs. II & V
 - M. Toroš & T. S. Monteiro, *Phys. Rev. Research* **2**, 023228 (2020), App. A
@@ -74,18 +74,18 @@ class Cavity:
         self.L = float(kwargs.get('L', 1.223*cm))
 
         # ------------------------------------------------------------------------------------------
-        # Cavity mode profile waist at centre
+        # Cavity mode profile waist at centre (also as `w`, the name of the keyword)
         # [m]
         self.waist = float(kwargs.get('w', 61*μm))
 
         # ------------------------------------------------------------------------------------------
         # Finesse
         # [·]
-        # ~ number of times a photon reflects off the mirrors before leaving the cavity
+        # a photon reflects off the mirrors Finesse/π times on average before it leaves the cavity
         self.Finesse = float(kwargs.get('Finesse', 30_000))
 
         # ------------------------------------------------------------------------------------------
-        # Detuning from tweezer
+        # Detuning of the tweezer light from the cavity mode, Δ = ωtw - ω (Δ < 0: red-detuned light)
         # [2π·Hz]
         self.Δ = float(kwargs.get('Δ', -180*kHz))
 
@@ -110,7 +110,6 @@ class Cavity:
                     f'κ = {float(self.override_κ):.6g} differs from the sum of κ_ports and κ_loss ({total:.6g}):'
                     ' give κ_ports (and κ_loss) only, or rates that add up to κ'
                 )
-            self.override_κ = total
         self._check_ports()
 
         # ------------------------------------------------------------------------------------------
@@ -192,7 +191,7 @@ class Cavity:
                 f'\n    ωd_total/2π = {self.ωd_total / Hz:.5e} Hz'
                 f'\n    Ed_total = {self.Ed_total:.5e} J'
             )
-        κ_note = ' (overridden; L/Finesse not used)' if self.override_κ is not None else ''
+        κ_note = ' (overridden; L/Finesse not used)' if self.override_κ is not None or self.κ_ports is not None else ''
         return (
             f'Cavity(id={id(self)}'
             f'\n    Length = {self.L / cm:.5f} cm'
@@ -224,6 +223,18 @@ class Cavity:
             f'\n    κ_ports/2π = ({ports}) kHz, κ_loss/2π = {self.κ_loss / kHz:.5f} kHz'
             f'\n    detected_port = {self.detected_port} (η_port = {self.detected_port_efficiency:.5f})'
         )
+
+    @property
+    def w(self):
+        """
+        The waist of the cavity mode under the name of its keyword; the same as `waist`
+        [m]
+        """
+        return self.waist
+
+    @w.setter
+    def w(self, value):
+        self.waist = float(value)
 
     ################################################################################################
     # FABRY-PEROT PORTS
@@ -277,9 +288,11 @@ class Cavity:
     @property
     def κ(self):
         """
-        Cavity energy decay rate
+        Cavity energy decay rate: the sum of `κ_ports` and `κ_loss` if the ports are given, else the given κ, else π c/(Finesse·L)
         [2π·Hz]
         """
+        if self.κ_ports is not None:
+            return sum(self.κ_ports) + self.κ_loss
         if self.override_κ is not None:
             return float(self.override_κ)
         return π * c / (self.Finesse * self.L)
@@ -337,7 +350,7 @@ class Cavity:
     @property
     def E0(self):
         """
-        Magnitude of the cavity's electric field at the origin
+        Amplitude √(ħω/(2 ε0 V)) of the cavity's electric field operator at the origin (an antinode)
         [V/m]
         """
         return np.sqrt(ħ * self.ω / (2 * ε0 * self.V))
@@ -390,14 +403,14 @@ class Cavity:
     def ξC(self, ω):
         """
         Product of the Hermitian conjugate optical susceptibilities
-        for photon annihilation in the cavity
-        [complex (2π·Hz)⁻¹]
+        for photon annihilation and creation in the cavity
+        [complex (2π·Hz)⁻²]
         """
         return self.χC(ω) * np.conjugate(self.χC(-ω))
 
     def ηφ_A(self, φ, ω):
         """
-        Generalised phase-dependent difference of the Hermitian conjugate optical susceptibilities
+        Generalised phase-dependent sum of the Hermitian conjugate optical susceptibilities
         for photon annihilation and creation in the cavity
         (Amplitude form ~ χC* + χC)
         [complex (2π·Hz)⁻¹]

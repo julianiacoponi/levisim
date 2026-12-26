@@ -18,14 +18,16 @@ import numpy as np
 import pytest
 from scipy.integrate import simpson
 
-from levisim.core.constants import node
-from levisim.core.units import degrees, μs
+from levisim.core.constants import kB, node, ħ
+from levisim.core.units import degrees, mbar, nm, μs
 from levisim.multiphysics.enums.quantum_linear_theory_method import (
     QuantumLinearTheoryMethod,
 )
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils import shelf
 from levisim.physics.bead import Bead
+from levisim.physics.particle import body_axis_to_quaternion
+from levisim.physics.shapes import Spheroid
 from levisim.simulation import (
     CavitySimulation,
     Heterodyne,
@@ -169,7 +171,7 @@ def test_instantaneous_samples_are_the_state_at_the_sample_times(backend):
 def test_instantaneous_variance_and_spectrum_against_closed_forms():
     mtrap = shelf_multitrap()
     Δt = 1 * μs           # coarse: the averaged record is visibly filtered by sinc²(fΔt)
-    sim = mtrap.simulate(num_samples=2**15, Δt=Δt, seed=11, num_trajectories=16, zero_mean=False, detection=[
+    sim = mtrap.simulate(num_samples=2**15, Δt=Δt, seed=11, num_trajectories=64, zero_mean=False, detection=[
         Position('x1'), Position('x1', sampling='instantaneous', trace_label='x1_inst')])
     zpf = mtrap.dimensions['x1'].zpf
     i = sim.system.quadrature_indices('x1')[0]
@@ -177,8 +179,8 @@ def test_instantaneous_variance_and_spectrum_against_closed_forms():
     # ∫ S df over the Nyquist band of the exact discrete spectrum is the variance of the samples
     f = np.linspace(-0.5 / Δt, 0.5 / Δt, 400_001)
     S_inst = sim.record_spectrum('x1_inst', f)
-    assert simpson(S_inst, x=f) == pytest.approx(V, rel=1e-4)
-    assert np.var(sim.records['x1_inst']) == pytest.approx(V, rel=0.05)
+    assert simpson(S_inst, x=f) == pytest.approx(V, rel=1e-4, abs=0)
+    assert np.var(sim.records['x1_inst']) == pytest.approx(V, rel=0.06, abs=0)      # the standard error is 1.4 %
     # the averaged record is the filtered one: smaller variance
     assert simpson(sim.record_spectrum('x1', f), x=f) < 0.95 * V      # 0.92 V here
     # the simulated PSD follows the discrete theory, and the continuous theory has no sinc²
@@ -238,3 +240,32 @@ def test_pontin_parameter_squeezing_matches_multitrap():
         # 512 periodograms × 8 bins: ±1.6% on the band mean
         assert np.mean(S[label][dip] / theory) == pytest.approx(1, abs=0.05), label
     assert np.mean(S['ideal'][dip]) < 0.92          # theory 0.88 over the band: squeezed
+
+
+def test_the_record_of_a_libration_is_an_angle():
+    """The values were in radians and called metres"""
+    spheroid = Spheroid(a=70*nm, b=50*nm, orientation=body_axis_to_quaternion((0, 1, 0)))
+    mtrap = MultiTrap(num_traps=1, beads=[spheroid], Cartesian_axes_per_trap=('x', 'γ'), gas_kwargs={'P': 1.0*mbar, 'T': 300.0},
+                      cavity_kwargs=shelf.DEFAULT_cavity_kwargs, dropped_axis_warning=False)
+    sim = mtrap.simulate(num_samples=2**10, seed=1, detection=[
+        Position('γ1'), Position('x1'), Position('γ1', units='zpf', trace_label='q'), Position('γ1', units='rad', trace_label='angle')])
+    assert [sim.traces[label].units for label in ('γ1', 'x1', 'q', 'angle')] == ['rad', 'm', 'zpf', 'rad']
+    assert {label: trace.units for label, trace in mtrap.simulate(num_samples=2).traces.items()}['γ1'] == 'rad'
+    # √(ħ/2IΩ)·(b + b†), whose steady state has the energy kB·T/2 in the stiffness I·Ω²
+    I, Ω, i = mtrap.traps[0].Ij['γ'], mtrap.dimensions['γ1'].Ω, 2 * (1 + mtrap.labels.index('γ1'))
+    unit = np.sqrt(ħ / (2 * I * Ω))
+    for label in ('γ1', 'angle'):
+        np.testing.assert_allclose(sim.records[label], unit * sim.records['q'], rtol=0, atol=1e-6 * unit * np.std(sim.records['q']))
+    assert I * Ω**2 * unit**2 * sim.system.steady_state_covariance()[i, i] == pytest.approx(kB * 300, rel=1e-3, abs=0)
+    with pytest.raises(ValueError, match="'x1' is a position, not an angle"):
+        mtrap.simulate(num_samples=2, detection=[Position('x1', units='rad')])
+
+
+def test_the_detection_floor_of_a_position_is_one_sided(off_node):
+    """White noise of the one-sided density G has the variance G/(2Δt) in samples Δt apart"""
+    G, quiet, noisy = 1e-22, Position('x1', detection_floor=0.0), Position('x1', detection_floor=1e-22)
+    sims = [off_node.simulate(num_samples=2**16, seed=4, detection=[record], zero_mean=False) for record in (quiet, noisy)]
+    noise = sims[1].records['x1'] - sims[0].records['x1']
+    assert 2 * sims[0].Δt * np.var(noise) == pytest.approx(G, rel=0.03, abs=0)
+    f = np.array([1e4, 1e6])
+    np.testing.assert_allclose(sims[1].record_spectrum('x1', f) - sims[0].record_spectrum('x1', f), G / 2, rtol=1e-6)

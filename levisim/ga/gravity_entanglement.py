@@ -43,11 +43,14 @@ precision down to η of 10⁻³⁰, with heating by momentum diffusion and for m
 traps. Everything is checked against levisim's `MultiTrap` with `NewtonianGravity` and
 `levisim.multiphysics.covariance` in tests/test_ga.py.
 """
+import warnings
+
 import numpy as np
 from numga import NumpyContext
 from numga.algebra.algebra import Algebra
 
 from levisim.core.constants import ħ, kB
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.interactions import G_newton
 
 __all__ = [
@@ -207,25 +210,39 @@ def partial_transpose(ρ):
     return -2 * reversed_momentum.dual()
 
 
-def symplectic_eigenvalues(ρ):
-    """
-    ``(ν−, ν+)`` of a state, ``ν±² = ¼ (state·state ± |state & state|)``: the state's size and the size
-    of its join with itself, both by the metric of Cl(3, 2)
-    """
+def _symplectic_eigenvalues(ρ):
     size = np.real(ρ.dot(ρ).to_array())
     join = ρ & ρ                                                      # [...] Vector-
     spread = np.sqrt(np.maximum(np.real(join.dot(join).to_array()), 0.0))
-    return np.sqrt(np.maximum(size - spread, 0.0)) / 2, np.sqrt(size + spread) / 2
+    kept = np.min((size - spread) / np.sum(np.square(ρ.kernel), axis=-1))       # above 1e-10, rounding changes E_N by less than 1e-6
+    if kept < 1e-10:
+        warnings.warn(
+            f'the smaller symplectic eigenvalue ν− of this state loses digits to rounding: 4ν−² is a difference of squares, {kept:.0e} of '
+            'their size, against 1e-16 in double precision. The state is stretched too far for it (its largest variance is over about 1e5 ν−). '
+            'log_negativity(η, ωt, r, n, released=...) gives E_N in closed form, without this loss', LevisimWarning, stacklevel=user_stacklevel(),
+        )
+    return np.sqrt(np.maximum(size - spread, 0.0)) / 2, np.sqrt(np.maximum(size + spread, 0.0)) / 2
+
+
+def symplectic_eigenvalues(ρ):
+    """
+    ``(ν−, ν+)`` of a state, ``ν±² = ¼ (state·state ± |state & state|)``: the state's size and the size
+    of its join with itself, both by the metric of Cl(3, 2). A LevisimWarning says when the difference
+    loses digits to rounding: once the largest variance is over about 10⁵ ν−, as for r above about 3.
+    """
+    return _symplectic_eigenvalues(ρ)
 
 
 def state_log_negativity(ρ):
     """
     ``E_N = max(0, -ln 2ν−)`` of the partially transposed state, in nats (a two-mode squeezed vacuum of
-    squeezing r has E_N = 2r)
+    squeezing r has E_N = 2r). For r above about 3, or after a long free flight, ν− loses digits to
+    rounding, with a LevisimWarning; `log_negativity` has no such limit.
     [·]
     """
-    ν = symplectic_eigenvalues(partial_transpose(ρ))[0]
-    return np.maximum(0.0, -np.log(2 * ν))
+    ν, _ = _symplectic_eigenvalues(partial_transpose(ρ))
+    with np.errstate(divide='ignore'):                                # ν− = 0: rounded away, as the warning says
+        return np.maximum(0.0, -np.log(2 * ν))
 
 
 def squeezed_thermal(n=0.0, r=0.0):
@@ -271,27 +288,26 @@ def gas_wavelength(T, gas_mass):
 
 def _mode_step(Ω2, t):
     """
-    (S - 1, W) for one normal mode of squared frequency Ω2 (negative: an inverted potential) after a
-    time t: S the map of (x, p), W the covariance gained per unit momentum diffusion
+    (S - 1, W, det W) for one normal mode of squared frequency Ω2 (0: free, negative: an inverted
+    potential) after a time t: S the map of (x, p), W the covariance gained per unit momentum diffusion
     """
     t = np.asarray(t, dtype=float)
+    Ω = np.sqrt(abs(Ω2))
+    # S_xp, S_xx - 1 and S_xp S_xx, and with them the integrals over the run of S_xp², S_xp S_xx and S_xx²
     if Ω2 > 0:
-        Ω = np.sqrt(Ω2)
-        s, c1 = np.sin(Ω * t), -2 * np.sin(Ω * t / 2)**2
-        sinc, s2 = s / Ω, np.sin(2 * Ω * t)
-        N = np.array([[c1, sinc], [-Ω * s, c1]])
-        W = np.array([[(t / 2 - s2 / (4 * Ω)) / Ω2, s**2 / (2 * Ω2)], [s**2 / (2 * Ω2), t / 2 + s2 / (4 * Ω)]])
+        s, c1, sc = np.sin(Ω * t) / Ω, -2 * np.sin(Ω * t / 2)**2, np.sin(2 * Ω * t) / (2 * Ω)
     elif Ω2 < 0:
-        κ = np.sqrt(-Ω2)
-        s, c1 = np.sinh(κ * t), 2 * np.sinh(κ * t / 2)**2
-        s2 = np.sinh(2 * κ * t)
-        N = np.array([[c1, s / κ], [κ * s, c1]])
-        W = np.array([[(s2 / (4 * κ) - t / 2) / (-Ω2), s**2 / (2 * (-Ω2))], [s**2 / (2 * (-Ω2)), t / 2 + s2 / (4 * κ)]])
+        s, c1, sc = np.sinh(Ω * t) / Ω, 2 * np.sinh(Ω * t / 2)**2, np.sinh(2 * Ω * t) / (2 * Ω)
     else:
-        zero = np.zeros_like(t)
-        N = np.array([[zero, t], [zero, zero]])
-        W = np.array([[t**3 / 3, t**2 / 2], [t**2 / 2, t]])
-    return np.moveaxis(N, (0, 1), (-2, -1)), np.moveaxis(W, (0, 1), (-2, -1))
+        s, c1, sc = t, np.zeros_like(t), t
+    N = np.array([[c1, s], [-Ω2 * s, c1]])
+    # (t - sc)/2Ω2 and (t² - s²)/4Ω2, by their series in X = Ω2 t² where these differences cancel
+    X = Ω2 * t**2
+    short, Ω2 = np.abs(X) < 3e-3, Ω2 or 1.0
+    W_xx = np.where(short, t**3 * (1 / 3 - X / 15 + 2 * X**2 / 315 - X**3 / 2835), (t - sc) / (2 * Ω2))
+    det_W = np.where(short, t**4 * (1 / 12 - X / 90 + X**2 / 1260 - X**3 / 28350), (t**2 - s**2) / (4 * Ω2))
+    W = np.array([[W_xx, s**2 / 2], [s**2 / 2, (t + sc) / 2]])
+    return np.moveaxis(N, (0, 1), (-2, -1)), np.moveaxis(W, (0, 1), (-2, -1)), det_W
 
 
 def _relative_minus_common(η, t, released):
@@ -326,8 +342,12 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     and evolve for a time ωt under gravity of strength η, with momentum diffusion `heating` on each
     (`heating_rate`). released=True switches the traps off at t = 0. In nats.
 
+    Nothing holds released masses apart: they fall towards each other, by (√(2η) ωt)²/4 of their
+    distance at first, and the expansion behind η needs that to be small beside the gap. A
+    LevisimWarning says so once two points would have met, at √(2η) ωt = π/2.
+
     The state stays a product of the two normal modes. In the frame that follows the common mode,
-    and with x divided by exp(r) and p multiplied by it, the common mode keeps ``σ+ = v + W+``
+    and with x multiplied by exp(r) and p divided by it, the common mode keeps ``σ+ = v + W+``
     (v = n + ½, W the heating) and the relative mode has ``σ− = v M M' + W−``, with M = 1 + N the map
     of the relative mode seen from the common one. The smallest symplectic eigenvalue of the
     partial transpose is then::
@@ -336,14 +356,23 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
 
         Δ = det(σ_+ - σ_-),   p = det σ_+ - v²,   q = det σ_- - v²
 
-    and without heating p = q = 0 and ``Δ = -v² [(N_xx - N_pp)² + (N_xp + N_px)²]``: a sum of squares
-    of small numbers, so nothing is lost at η of 10⁻²⁰ or at squeezing of e¹⁸.
+    and without heating p = q = 0 and ``Δ = -v² [(N_xx - N_pp)² + (N_xp + N_px)²]``: a sum of squares.
+    This root is a small difference of large numbers when the entanglement is large, so it is taken
+    from the other one, ``4ν'²`` (the same with ``+ 2√``), and the product
+    ``(4ν²)(4ν'²) = 16 (v² + p)(v² + q)``. Nothing is lost at η of 10⁻²⁰ or at squeezing of e²⁰.
     [·]
     """
     ωt = np.asarray(ωt, dtype=float)
     v, stretch = n + 0.5, np.exp(-2 * r)
-    N_common, W_common = _mode_step(0.0 if released else 1.0, ωt)
-    _, W_relative = _mode_step(-2 * η if released else 1 - 2 * η, ωt)
+    if released and np.any(np.sqrt(2 * η) * ωt > np.pi / 2):
+        warnings.warn(
+            f'the released masses have fallen onto each other before the end of this run, ωt = {np.max(ωt):.3g}: two '
+            f'points at rest meet at ωt = π/(2√(2η)) = {np.pi / 2 / np.sqrt(2 * η):.3g}, spheres touch earlier. This '
+            f'entanglement extrapolates gravity expanded about the starting distance; use shorter times.',
+            LevisimWarning, stacklevel=user_stacklevel(),
+        )
+    N_common, W_common, det_W_common = _mode_step(0.0 if released else 1.0, ωt)
+    _, W_relative, det_W_relative = _mode_step(-2 * η if released else 1 - 2 * η, ωt)
     E = _relative_minus_common(η, ωt, released)
     # the inverse of the common map (its determinant is 1), and N = S_common⁻¹ (S_relative - S_common)
     inverse = np.stack([np.stack([1 + N_common[..., 1, 1], -N_common[..., 0, 1]], -1),
@@ -361,18 +390,23 @@ def log_negativity(η, ωt, r=0.0, n=0.0, heating=0.0, released=False):
     Wr = heating * (T @ W_relative @ np.swapaxes(T, -1, -2))
     B11, B22, B12 = Wc[..., 0, 0] - Wr[..., 0, 0], Wc[..., 1, 1] - Wr[..., 1, 1], Wc[..., 0, 1] - Wr[..., 0, 1]
     Δ = det_A + (B11 * B22 - B12**2) + A11 * B22 + A22 * B11 - 2 * A12 * B12
-    p = v * (Wc[..., 0, 0] + Wc[..., 1, 1]) + Wc[..., 0, 0] * Wc[..., 1, 1] - Wc[..., 0, 1]**2
-    q = ((v - A11) * Wr[..., 1, 1] + (v - A22) * Wr[..., 0, 0] + 2 * A12 * Wr[..., 0, 1]
-         + Wr[..., 0, 0] * Wr[..., 1, 1] - Wr[..., 0, 1]**2)
+    # a determinant is the same in every frame: in the one that undoes the mode's own motion the state stays v, and the
+    # heating has the diagonal of W, because the run looks the same backwards
+    p, q = (heating * v * (W[..., 0, 0] / stretch + W[..., 1, 1] * stretch) + heating**2 * det_W
+            for W, det_W in ((W_common, det_W_common), (W_relative, det_W_relative)))
     discriminant = np.maximum((p - q)**2 - 2 * (p + q) * Δ + Δ**2 - 4 * v**2 * Δ, 0.0)
-    excess = 4 * n * (n + 1) + 2 * (p + q - Δ) - 2 * np.sqrt(discriminant)          # 4ν² - 1
-    return np.maximum(0.0, -0.5 * np.log1p(np.maximum(excess, -1 + 1e-300)))
+    # E_N = ½ ln 4ν'² - ½ ln 4(v² + p) - ½ ln 4(v² + q), and 4v² = 1 + a
+    a = 4 * n * (n + 1)
+    larger = a + 2 * (p + q - Δ) + 2 * np.sqrt(discriminant)
+    return np.maximum(0.0, 0.5 * (np.log1p(larger) - np.log1p(a + 4 * p) - np.log1p(a + 4 * q)))
 
 
 def released_entanglement_krisnanda(m, ω, L, t, n=0.0):
     """
     The paper's closed form for two masses released from the ground state of traps of frequency ω:
-    E = -½ ln(1 + 2s - 2√(s² + s)) - ln(2n + 1), s = 4G²m²ω²t⁶/(9L⁶), valid while √η·ωt ≪ 1. In nats.
+    E = -½ ln(1 + 2s - 2√(s² + s)) - ln(2n + 1), s = 4G²m²ω²t⁶/(9L⁶), valid while √η·ωt ≪ 1 and
+    ωt ≫ 1: it is 3.6 times too small at ωt = 1 and 1.5 % too small at ωt = 10, where `log_negativity`
+    still holds. In nats.
     [·]
     """
     s = 4 * G_newton**2 * m**2 * ω**2 * np.asarray(t, dtype=float)**6 / (9 * L**6)

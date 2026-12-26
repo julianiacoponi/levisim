@@ -73,9 +73,10 @@ white-noise force along direction $\psi$ in the $x$–$y$ plane.
 
 A directional white-noise force raises $S_{xx}$ and $S_{yy}$ identically for $\psi$ and $-\psi$,
 whereas the co-spectrum $C_{xy} = \mathrm{Re}\,S_{xy}$ is zero for uncorrelated thermal noise and
-flips sign across $\psi = \pm 45°$ (lobes $\pm 4.3 \times 10^{-23}\,\text{m}^2/\text{Hz}$ at
-$\Omega_y/2\pi = 135.8$ kHz and $\Omega_x/2\pi = 156.3$ kHz), giving a calibration-free quadrant
-signature. See [Stochastic simulations](guide/stochastic_simulations.md).
+changes its sign with that of $\psi$, giving a calibration-free quadrant signature. For $\psi = \pm 45°$ it has two
+lobes of $\pm 4.3 \times 10^{-23}\,\text{m}^2/\text{Hz}$ around each resonance ($\Omega_y/2\pi = 135.8$ kHz and
+$\Omega_x/2\pi = 156.3$ kHz), half a linewidth below and above it, and between the resonances the sign opposite to
+$\sin 2\psi$. See [Stochastic simulations](guide/stochastic_simulations.md).
 
 ```{levisim-plot} prr6_directional_force
 :alt: Position PSDs and co-spectrum C_xy for directional force at +45 and -45 degrees
@@ -145,7 +146,7 @@ eigenvalues = mtrap.drift_eigenvalues   # the bright mode is the broadest mechan
 Stationary spectra stay finite even when a drift-matrix eigenvalue crosses $\mathrm{Re}\,\lambda > 0$.
 Sweeping the second tweezer phase $\phi_2$ in the quickstart $2\times 2$ system adds non-reciprocal
 coupling $\propto \sin(\phi_2 - \phi_1)$ that destabilises one hybridised $y$ mode across
-$54.40° < \phi_2 < 125.60°$ (peaking at $\mathrm{Re}\,\lambda = +2.68 \times 10^3\,\text{s}^{-1}$ at
+$54.41° < \phi_2 < 125.59°$ (peaking at $\mathrm{Re}\,\lambda = +2.68 \times 10^3\,\text{s}^{-1}$ at
 $90°$). See [Stability](concepts/stability.md).
 
 ```{levisim-plot} stability_tweezer_phase

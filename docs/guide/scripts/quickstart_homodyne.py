@@ -32,7 +32,6 @@ from common import (  # noqa: E402
     colormap_to_plotly,
     panel_colorbar,
     plotly_layout,
-    quiet_console,
     rgba_str,
     save,
     setup_matplotlib,
@@ -160,7 +159,7 @@ def spectrum_figure(mtrap):
     ax2.set_ylim(6e-6, 20)
     ax2.set_xlim(f[0], f[-1])
     ax2.set_xlabel(r'$\omega / 2\pi$ (kHz)')
-    ax2.set_ylabel(r'displacement $S_{qq}(\omega)$ ($x_\mathrm{zpf}^2$ per rad/s)')
+    ax2.set_ylabel(r'displacement $S_{qq}(\omega)$ ($x_\mathrm{zpf}^2$/Hz)')
     ax2.text(0.012, 0.95, '(b)', transform=ax2.transAxes, va='top', fontsize=14)
     fig.subplots_adjust(left=0.1, right=0.985, top=0.985, bottom=0.085)
     return fig
@@ -228,7 +227,6 @@ DETUNING_CACHE = PLOT_DATA / 'cavity_detuning_sweep.npz'
 
 def compute_homodyne(quick=False):
     """Compute the quickstart 2x2 homodyne & displacement spectra."""
-    quiet_console()
     step = 0.08 if quick else 0.04
     mtrap = quickstart_system(ω_range=np.arange(125, 165, step) * kHz)
     S_hh = mtrap.homodyne_spectrum(LAM)
@@ -346,7 +344,7 @@ def interactive_homodyne_figure(data):
                 y=S_qq[label],
                 name=sub,
                 line=dict(color=colour, width=1.9),
-                hovertemplate=f'ω/2π = %{{x:.2f}} kHz<br>S<sub>qq</sub>({sub}) = %{{y:.3e}} x<sub>zpf</sub>²/(rad/s)<extra></extra>',
+                hovertemplate=f'ω/2π = %{{x:.2f}} kHz<br>S<sub>qq</sub>({sub}) = %{{y:.3e}} x<sub>zpf</sub>²/Hz<extra></extra>',
             ),
             row=2,
             col=1,
@@ -355,7 +353,7 @@ def interactive_homodyne_figure(data):
     log_r1 = [float(np.log10(y_floor)), float(np.log10(6e5))]
     log_r2 = [float(np.log10(6e-6)), float(np.log10(20.0))]
     fig.update_yaxes(type='log', title_text='homodyne S<sub>hh</sub> (shot-noise units)', range=log_r1, row=1, col=1)
-    fig.update_yaxes(type='log', title_text='displacement S<sub>qq</sub> (x<sub>zpf</sub>²/(rad/s))', range=log_r2, row=2, col=1)
+    fig.update_yaxes(type='log', title_text='displacement S<sub>qq</sub> (x<sub>zpf</sub>²/Hz)', range=log_r2, row=2, col=1)
     fig.update_xaxes(title_text='ω/2π (kHz)', range=[float(f[0]), float(f[-1])], row=2, col=1)
     add_panel_titles(fig, ['(a) Cavity homodyne spectrum S<sub>hh</sub>(ω) (φ₁ = 0°, φ₂ = 30°)', '(b) Individual displacement spectra S<sub>qq</sub>(ω)'])
     add_log_linear_toggle(fig, rows=(1, 2), log_ranges={1: log_r1, 2: log_r2})
@@ -375,7 +373,6 @@ def compute_detuning(quick=False, use_cache=True):
             Δ_default=float(z['Δ_default']),
             n_bath=float(z['n_bath']),
         )
-    quiet_console()
     det = -np.arange(200, 1001, 40.0 if quick else 10.0)
     ω = np.arange(120, 165, 0.25 if quick else 0.1) * kHz
     sweep = detuning_sweep(detunings=det, ω_range=ω)
@@ -499,7 +496,6 @@ def interactive_detuning_figure(data):
 
 
 def main():
-    quiet_console()
     setup_matplotlib()
     mtrap = quickstart_system()
     mtrap.info

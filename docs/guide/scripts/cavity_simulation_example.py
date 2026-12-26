@@ -13,6 +13,7 @@ docs/_plot_data/cavity_simulation_psd.npz.
 """
 import sys
 import time
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -33,8 +34,8 @@ from plotly_style import (  # noqa: E402
     stacked_panels,
 )
 
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.core.units import Hz, kHz, ms, μs  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.multiphysics.enums.quantum_linear_theory_method import (  # noqa: E402
     QuantumLinearTheoryMethod,
 )
@@ -69,7 +70,9 @@ def compute(quick=False, use_cache=True):
         z = np.load(CACHE_FILE)
         return {k: z[k] for k in z.files}
 
-    set_console_level('ERROR')
+    # panel (d) shows the growth of an unstable system
+    warnings.filterwarnings('ignore', '.*have a positive real part', LevisimWarning)
+    warnings.filterwarnings('ignore', 'Simulating a linearly unstable system', LevisimWarning)
     mtrap = MultiTrap(
         num_traps=1,
         Cartesian_axes_per_trap=2,

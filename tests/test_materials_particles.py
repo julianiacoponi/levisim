@@ -52,6 +52,27 @@ def test_complex_permittivity_is_absorbing_with_positive_imaginary_index():
     assert n.real > 0 and n.imag > 0
 
 
+@pytest.mark.parametrize('ε', [
+    (0.17154 - 7.1058j)**2,  # gold at 1064 nm from a table of n - iκ
+    np.diag([2.4, 2.4, 2.7 - 1e-3j]),
+    np.array([[2.0, 0.3j, 0.0], [0.3j, 2.0, 0.0], [0.0, 0.0, 2.0]]),  # principal values 2 ± 0.3i
+], ids=['scalar', 'principal axis', 'off-diagonal'])
+@pytest.mark.parametrize('form', [lambda ε: ε, lambda ε: lambda λ: ε, lambda ε: {1064*nm: ε}], ids=['constant', 'model', 'table'])
+def test_a_permittivity_that_amplifies_light_is_refused(ε, form):
+    with pytest.raises(ValueError, match='amplifies light.*give the complex conjugate'):
+        Material('gain', ρ=2000.0, permittivity=form(ε)).εr(1064*nm)
+
+
+@pytest.mark.parametrize('ε', [
+    (0.17154 + 7.1058j)**2,
+    complex(1.98, -1e-17),  # rounding
+    np.diag([2.4, 2.4, 2.7 + 1e-3j]),
+    np.array([[2.0, 0.3j, 0.0], [-0.3j, 2.0, 0.0], [0.0, 0.0, 2.0]]),  # gyrotropic: Hermitian, so lossless
+], ids=['absorbing', 'rounding', 'dichroic', 'gyrotropic'])
+def test_a_passive_permittivity_is_kept_as_given(ε):
+    np.testing.assert_array_equal(Material('passive', ρ=2000.0, permittivity=ε).εr(), ε)
+
+
 def test_tensor_permittivity_is_anisotropic_and_gives_principal_indices():
     ε = np.diag([1.5**2, 1.5**2, 1.6**2])
     material = Material('uniaxial', 2500.0, permittivity=ε)
@@ -123,8 +144,10 @@ def test_material_is_immutable_and_replace_derives_a_copy():
 
 
 def test_magnetic_flags():
-    assert not LEVISIM_DEFAULT_SILICA.is_magnetic and not LEVISIM_DEFAULT_SILICA.is_diamagnetic
-    assert FUSED_SILICA.is_diamagnetic and not FUSED_SILICA.is_magnetically_anisotropic
+    unspecified = Material('no susceptibility given', ρ=2000.0)
+    assert not unspecified.is_magnetic and not unspecified.is_diamagnetic
+    for material in (LEVISIM_DEFAULT_SILICA, FUSED_SILICA, SILICON, DIAMOND, VATERITE, GOLD):
+        assert material.is_diamagnetic and not material.is_magnetically_anisotropic
     assert BISMUTH.is_magnetic and BISMUTH.is_diamagnetic and not BISMUTH.is_magnetically_anisotropic
     assert PYROLYTIC_GRAPHITE.is_diamagnetic and PYROLYTIC_GRAPHITE.is_magnetically_anisotropic
     assert NDFEB.is_magnetic and not NDFEB.is_diamagnetic and NDFEB.is_conductor
@@ -184,6 +207,14 @@ def test_library_values():
     np.testing.assert_array_equal(np.diag(PYROLYTIC_GRAPHITE.χ_m), [-85e-6, -85e-6, -450e-6])
     assert PYROLYTIC_GRAPHITE.ρ == 2200.0
     assert BISMUTH.χ_m == -170e-6 and BISMUTH.ρ == 9747.0
+    # the other diamagnets from measured molar susceptibilities (cgs, 10⁻⁶ cm³/mol) and molar masses
+    # [g/mol], χ_SI = 4π χ_mol ρ/M
+    for material, χ_mol, M in (
+        (SILICON, -3.2, 28.0855), (DIAMOND, -5.9, 12.011), (VATERITE, -38.2, 100.087), (GOLD, -28.0, 196.967),
+    ):
+        expected = 4 * π * χ_mol * 1e-6 * material.ρ * 1e-3 / M
+        assert material.χ_m == pytest.approx(expected, rel=0.02, abs=0), material.name
+    assert LEVISIM_DEFAULT_SILICA.χ_m / FUSED_SILICA.χ_m == pytest.approx(1850 / 2201, rel=3e-3)
 
     assert NDFEB.ρ == 7400.0
     assert np.isclose(μ0 * np.linalg.norm(NDFEB.magnetisation), 1.23)
@@ -215,6 +246,18 @@ def test_particle_base_needs_a_shape():
         Particle(FUSED_SILICA, orientation=(1, 1, 0, 0))
 
 
+def test_a_charge_in_coulombs_is_reported(levisim_warnings):
+    """Charges are counted in e: 100 e given in coulombs would switch every electric force off without a word"""
+    sphere = Sphere(charge=100 * e)
+    assert len(levisim_warnings) == 1 and 'pass charge=100' in levisim_warnings[0]
+    sphere.charge = -3 * e
+    assert len(levisim_warnings) == 2 and 'pass charge=-3' in levisim_warnings[1]
+    for charge in (0, 1, -3, 0.5, np.int64(250)):
+        sphere.charge = charge
+        assert sphere.charge == charge and sphere.q == charge * e
+    assert len(levisim_warnings) == 2
+
+
 def test_sphere_geometry_mass_inertia_and_charge():
     sphere = Sphere(r=100*nm, material=DIAMOND, charge=-3)
     assert sphere.V == (4/3)*π * (100*nm)**3
@@ -238,7 +281,7 @@ def test_sphere_polarisability_of_an_anisotropic_material_is_diagonal_clausius_m
     assert not sphere.has_scalar_polarisability
     for i, n in enumerate([1.55, 1.55, 1.65]):
         εr = n**2
-        assert np.isclose(α[i, i], 3 * sphere.V * 8.8541878128e-12 * (εr - 1) / (εr + 2), rtol=1e-9)
+        assert np.isclose(α[i, i], 3 * sphere.V * 8.8541878128e-12 * (εr - 1) / (εr + 2), rtol=1e-9, atol=0)
     assert np.allclose(α - np.diag(np.diag(α)), 0)
 
 
@@ -273,9 +316,9 @@ def test_sphere_rotational_damping_against_martinetz_table_one():
     # Martinetz et al. 2018, Table I, written directly in terms of the gas number density
     n_g = gas.P / (kB * gas.T)
     expected = 10 * n_g * sphere.r**2 * np.sqrt(2*π * gas.m * kB * gas.T) / (3 * sphere.m)
-    assert np.isclose(Γ_rot, expected, rtol=1e-12)
+    assert np.isclose(Γ_rot, expected, rtol=1e-12, atol=0)
     Γ_cm = sphere.translational_damping_tensor(gas)[0, 0]
-    assert np.isclose(Γ_rot / Γ_cm, (5/4) / (1 + π/8), rtol=1e-12)
+    assert np.isclose(Γ_rot / Γ_cm, (5/4) / (1 + π/8), rtol=1e-12, atol=0)
     assert sphere.rotational_damping_tensor(gas, accommodation=0)[0, 0] == 0
 
 
@@ -380,7 +423,7 @@ def test_alpha_is_a_scalar_projection_and_alpha_tensor_the_body_tensor_for_every
         assert np.ndim(p.α) == 0, type(p).__name__
         assert np.shape(p.α_tensor) == (3, 3)
         np.testing.assert_allclose(p.α_tensor, p.polarisability_tensor(), rtol=0, atol=0)
-        assert p.α == pytest.approx(y @ p.lab_polarisability_tensor() @ y, rel=1e-14)
+        assert p.α == pytest.approx(y @ p.lab_polarisability_tensor() @ y, rel=1e-14, abs=0)
     # the projection follows the orientation of an anisotropic sphere
     upright = Sphere(r=200*nm, material=VATERITE)
     assert upright.α == upright.α_tensor[1, 1] and particles[0].α != upright.α
@@ -399,7 +442,7 @@ def test_dispersive_polarisability_uses_tweezer_wavelength():
     s_532 = Sphere(r=60*nm, material=FUSED_SILICA, λ=532*nm)
     assert s_1064.εr != s_532.εr
 
-    assert tw_532.effective_polarisability(s_1064) == pytest.approx(tw_532.effective_polarisability(s_532), rel=1e-13)
+    assert tw_532.effective_polarisability(s_1064) == pytest.approx(tw_532.effective_polarisability(s_532), rel=1e-13, abs=0)
     np.testing.assert_allclose(
         tw_532.lab_effective_polarisability(s_1064),
         tw_532.lab_effective_polarisability(s_532),

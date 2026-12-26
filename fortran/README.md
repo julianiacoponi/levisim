@@ -1,16 +1,16 @@
 # `levisim` Fortran Engine
 
-Modern Fortran 2008 implementation of `levisim`'s two core capabilities (matching the interactive
-web labs), with a zero-dependency Python `ctypes` interface and a unified CLI:
+Modern Fortran 2008 implementation of two core capabilities of `levisim`, with a zero-dependency
+Python `ctypes` interface and a unified CLI:
 
-1. **Free-space optical tweezer stochastic Runge-Kutta simulation** (`src/free_space.f90`):
+1. **Free-space optical tweezer stochastic simulation** (`src/free_space.f90`):
    - 3D elliptical Gaussian optical tweezer potential (or harmonic frequency override), gas +
      cold-feedback damping, optional axial photon-recoil radiation pressure, and arbitrary additive
      white noise channels (thermal + directed force).
    - All three `levisim` stochastic integrators: **Kasdin RK4** (`vector_4`), **Heun / improved
      Euler** (`vector_2`), and symplectic **BAOAB** (`baoab`), with either a fast built-in
      `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG or externally supplied
-     normal variates for bit-for-bit verification against NumPy/Numba.
+     normal variates, with which it agrees with NumPy/Numba to floating-point round-off.
 2. **Analytic multi-particle coherent-scattering cavity QLT spectra** (`src/cavity_spectra.f90`):
    - **Linear Amplifier Model (LAM)** solving $(-i\omega I - A) C = \operatorname{diag}(\sqrt{\gamma})$
      via LAPACK `ZGESV` for arbitrary $N$ traps, arbitrary tweezer phases $\phi_n$, and
@@ -45,12 +45,18 @@ make LDFLAGS="-L$CONDA_PREFIX/lib -Wl,-rpath,$CONDA_PREFIX/lib" LDLIBS="-llapack
 ## CLI Usage
 
 ```sh
-# Analytic 8x2 cavity reference comb (presets: pairs, equal, random; methods: lam, hybrid)
+# Analytic 8x2 cavity reference comb (presets: pairs, equal, random; methods: lam, hybrid),
+# written to FTanXYZ.dat and FTanOPT.dat in an existing directory
+mkdir -p build/out
 ./build/bin/levisim-fortran cavity pairs --method hybrid --out build/out
 
-# Free-space 3D Gaussian tweezer stochastic simulation (methods: rk4, heun, baoab)
+# Free-space stochastic simulation of the default trap, levisim.Trap() (methods: rk4, heun, baoab)
 ./build/bin/levisim-fortran free-space --steps 100000 --dt-us 0.2 --method baoab --seed 2026
 ```
+
+`free-space` prints the rms position along x, y and z over the run, which starts at rest at the focus.
+The feedback of `Trap()` cools x and y only: they are stationary after a few tenths of a millisecond,
+while z warms up to 300 K over a few times 37 ms, the damping time of the gas.
 
 ## Python Bindings (`ctypes`)
 
@@ -62,16 +68,23 @@ import sys
 sys.path.insert(0, 'fortran/python')
 import levisim_fortran as lf
 
-# 1. Free-space stochastic Runge-Kutta on any levisim Trap
+# 1. Free-space stochastic trajectory [x, y, z, px, py, pz] of a levisim Trap (one Gaussian tweezer)
 from levisim.physics.trap import Trap
 from levisim.core.units import μs
-X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2 * μs, method='vector_4', seed=2026)
+X = lf.integrate_free_space(Trap(), num_steps=100_000, dt=0.2 * μs, method='baoab', seed=2026)
 
 # 2. Analytic cavity QLT spectra and drift eigenvalues on any levisim MultiTrap
 from levisim.multiphysics.utils.shelf import FORTRAN_8x2
 spectra = lf.cavity_spectra(FORTRAN_8x2, method='hybrid')   # or method='lam'
 eigs    = lf.cavity_drift_eigenvalues(FORTRAN_8x2)
 ```
+
+`'baoab'` gives the position variance of a harmonic trap exactly. The default `'vector_4'` (Kasdin
+RK4) damps an oscillation at the rate $\Omega^4 \Delta t^3 / 12$ in addition to the gas and the
+feedback: for `Trap()` and this time step the variances along x, y and z come out 4.4, 2.2 and 5.4 %
+too small, and in high vacuum it outweighs the damping of the gas. `'vector_2'` (Heun) amplifies it at
+the rate $\Omega^4 \Delta t^3 / 4$ (variances 15, 6 and 21 % too large here), and diverges where that is
+faster than the damping.
 
 Cross-verification against `levisim`'s Python engines lives in `tests/test_fortran_bindings.py`:
 
@@ -90,7 +103,7 @@ RK4/Heun and multi-particle cavity QLT spectra.
 | Path | Purpose |
 |---|---|
 | `src/constants.f90` | Double-precision (`real64`) constants, units, and Kasdin RK4 coefficients |
-| `src/rng.f90` | Re-entrant `xoshiro256++` (Blackman & Vigna, 2021) + Marsaglia polar Gaussian PRNG |
+| `src/rng.f90` | Re-entrant `xoshiro256++` (Blackman & Vigna, 2021), seeded with SplitMix64, + Marsaglia polar Gaussian PRNG |
 | `src/free_space.f90` | 3D Gaussian/harmonic tweezer drift, Kasdin RK4, Heun, and symplectic BAOAB integrators |
 | `src/cavity_spectra.f90` | Arbitrary-dimension cavity LAM, Numerical Hybridisation, and `ZGEEV` eigenvalues |
 | `src/cavity_presets.f90` | `pairs`/`equal`/`random` 8×2 combs (physical systems are built in Python by `MultiTrap`) |

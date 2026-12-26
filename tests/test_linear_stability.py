@@ -2,15 +2,20 @@
 The linear-stability report of MultiTrap: drift_eigenvalues, max_growth_rate, is_stable,
 least_stable_mode, unstable_modes, and the construction LevisimWarning built from them
 """
+import re
 import warnings
+from pathlib import Path
 
 import numpy as np
 import pytest
 
-from levisim.core.units import degrees, kHz
+from levisim.core.units import Hz, degrees, kHz
 from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.covariance import steady_state_covariance
 from levisim.multiphysics.multitrap import MultiTrap
+from levisim.multiphysics.output_modes import QuadratureSystem
+from levisim.multiphysics.quadrature_squeezing import steady_state_covariance_with_noise
+from levisim.multiphysics.utils import shelf
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs, OFF_NODE_toy_params_pairs
 
 
@@ -27,6 +32,30 @@ def same_eigenvalues(a, b, tol):
     """a and b hold the same eigenvalues to within tol (in any order; a pair λ, λ* with equal real
     parts can come out in either order)"""
     return len(a) == len(b) and all(np.min(np.abs(b - λ)) <= tol for λ in a) and all(np.min(np.abs(a - λ)) <= tol for λ in b)
+
+
+STABILITY_PAGE = Path(__file__).resolve().parents[1] / 'docs' / 'concepts' / 'stability.md'
+
+
+@pytest.mark.skipif(not STABILITY_PAGE.is_file(), reason='docs/ not present (e.g. sdist/wheel run)')
+@pytest.mark.parametrize('row, systems', [
+    ('Physical defaults (1×2)', [(1, 2, 'shelf'), (1, 2, 'constructor')]),
+    ('Physical defaults (2×2', [(2, 2, 'shelf'), (2, 2, 'constructor')]),
+    ('`FORTRAN_toy_params`', [(8, 2, 'shelf'), (8, 2, 'constructor')]),
+    ('`PHASE_EQUAL_toy_params`', [(4, 2, 'shelf'), (4, 2, 'constructor')]),
+    ('`PHASE_DEPENDENT_toy_params`', [(3, 2, 'shelf'), (2, 2, 'constructor'), (3, 2, 'constructor')]),
+    ('`OFF_NODE_toy_params_pairs`', [(2, 3, 'shelf'), (2, 3, 'constructor')]),
+])
+def test_growth_rates_quoted_on_the_stability_page(row, systems):
+    """The table of docs/concepts/stability.md gives max Re λ in 1/s to three digits"""
+    [line] = [_ for _ in STABILITY_PAGE.read_text(encoding='utf-8').splitlines() if _.startswith(f'| {row}')]
+    quoted = [float(a) * 10**int(b or 0) for a, b in re.findall(r'\$([+-][\d.]+)(?:\\times10\^(\d))?', line)]
+    toy_params = getattr(shelf, row.strip('`'), None)
+    cavity_and_gas = dict(shelf=dict(gas_kwargs=DEFAULT_gas_kwargs, cavity_kwargs=DEFAULT_cavity_kwargs), constructor={})
+    assert quoted == pytest.approx([
+        MultiTrap(num_traps=n, Cartesian_axes_per_trap=axes, toy_params=toy_params, **cavity_and_gas[given]).max_growth_rate
+        for n, axes, given in systems
+    ], rel=2e-3, abs=0)
 
 
 def test_built_in_phases_give_one_growing_mode():
@@ -99,3 +128,43 @@ def test_photon_recoil_does_not_change_the_report():
     on, off = default_2x2(), default_2x2(photon_recoil=False)
     assert np.array_equal(on.drift_eigenvalues, off.drift_eigenvalues)
     assert on.unstable_modes == off.unstable_modes
+
+
+@pytest.mark.parametrize('Δ, stable', [(+300*kHz, False), (-300*kHz, True)])
+@pytest.mark.parametrize('g', [10*Hz, 40*Hz])
+def test_slow_growth_is_not_called_stable(Δ, stable, g):
+    """
+    A weakly coupled motion grows (blue detuning) or decays (red) at half its gas and optical damping,
+    (Γ + Γ_opt)/2, here some 0.01 /s: 10^8 times slower than it oscillates, 10^6 times the rounding error
+    """
+    Ω, κ, Γ = 300*kHz, 200*kHz, 1e-4
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always', LevisimWarning)
+        mtrap = MultiTrap(
+            num_traps=1, Cartesian_axes_per_trap=1, cavity_kwargs=dict(Δ=Δ, κ=κ), ω_range=np.array([Ω]),
+            toy_params={'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': Ω}, 'gjn_dict': {'x1': g}, 'φn_dict': {1: 0.0},
+                        'use_Γ_formula': False, 'Γjn_dict': {'x1': Γ}},
+        )
+    Γ_opt = g**2 * κ * (1/((Δ + Ω)**2 + κ**2/4) - 1/((Δ - Ω)**2 + κ**2/4))
+    assert mtrap.max_growth_rate == pytest.approx(-(Γ + Γ_opt)/2, rel=1e-3, abs=0)
+    assert mtrap.is_stable is stable and bool(mtrap.unstable_modes) is not stable
+    # every function that needs a steady state agrees, and the warning points at this file
+    assert [w.filename for w in caught if 'unstable' in str(w.message)] == ([] if stable else [__file__])
+    for covariance in (steady_state_covariance, steady_state_covariance_with_noise,
+                       lambda mtrap: QuadratureSystem.from_multitrap(mtrap).steady_state_covariance()):
+        if stable:
+            assert np.all(np.linalg.eigvalsh(covariance(mtrap)) > 0)
+        else:
+            with pytest.raises(ValueError, match='is unstable'):
+                covariance(mtrap)
+
+
+def test_a_motion_without_damping_has_no_steady_state():
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=1, ω_range=np.array([0.0]),
+        toy_params={'Ω_model': 'custom', 'toy_Ωjn_dict': {'x1': 300*kHz}, 'gjn_dict': {'x1': 0.0}, 'φn_dict': {1: 0.0},
+                    'use_Γ_formula': False, 'Γjn_dict': {'x1': 0.0}, 'toy_n_bath': 1.0},
+    )
+    assert mtrap.max_growth_rate == 0.0 and mtrap.is_stable
+    with pytest.raises(ValueError, match='mode without damping'):
+        steady_state_covariance(mtrap)

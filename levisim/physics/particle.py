@@ -6,7 +6,7 @@ particle: mass m, volume V, body-frame inertia tensor I, charge q, polarisabilit
 an optional radiation-reaction correction) and the gas-damping tensors. `Sphere` is the only shape
 implemented here; `Bead` (levisim.physics.bead) is a `Sphere` that keeps the original keyword
 arguments and numbers. The non-spherical shapes (Spheroid, Ellipsoid, Cylinder, Rod, Disk, Dumbbell)
-are in levisim.physics.shapes and `TabulatedParticle` in levisim.physics.tabulated. A particle has a
+are in levisim.physics.shapes and `TabulatedParticle` in levisim.physics.tabulated. A particle has an
 orientation (a unit quaternion) that turns body-frame tensors into lab-frame ones; the rotational
 dynamics are in levisim.physics.rotation and levisim.simulation.rigid_body.
 
@@ -19,6 +19,7 @@ References:
 - L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018) (gas damping).
 """
 
+import warnings
 from functools import cached_property
 
 import numpy as np
@@ -26,25 +27,26 @@ import numpy as np
 from levisim.core.constants import e, g, kB, ε0, π
 from levisim.core.units import aN, fg, nm
 from levisim.core.utils import StateVersioned
-from levisim.physics.gas_damping import _coefficients, gas_prefactor
+from levisim.core.warnings import LevisimWarning, user_stacklevel
+from levisim.physics.gas_damping import _coefficients, _sphere_gas_factor, gas_prefactor
 from levisim.physics.material import Material, _as_tensor, _is_isotropic
 
 # trapping position phase along the cavity axis: antinode, halfnode, node = 0, π/4, π/2
 _NODE = π/2
 
-# levisim's tweezer polarisation direction (lab frame): every Tweezer propagates along z and is
-# polarised along y (see levisim.physics.coherent_scattering)
+# levisim's default tweezer polarisation direction (lab frame): every Tweezer propagates along z and is
+# polarised along y unless `Tweezer(polarisation=...)` says otherwise (see levisim.physics.coherent_scattering)
 TWEEZER_POLARISATION = np.array([0.0, 1.0, 0.0])
 
 
-def _radiation_reaction(α, k):
-    """α (𝟙 - i k³/(6πε0) α)⁻¹ for a 3×3 polarisability α [Fm²] at wavenumber k [1/m]"""
-    return α @ np.linalg.inv(np.eye(3) - 1j * (k**3 / (6*π*ε0)) * α)
+def _radiation_reaction(α, k, ε_m=1.0):
+    """α (𝟙 - i k³/(6πε0 ε_m) α)⁻¹ for a 3×3 polarisability α [Fm²] at wavenumber k [1/m] in a medium ε_m"""
+    return α @ np.linalg.inv(np.eye(3) - 1j * (k**3 / (6*π*ε0*ε_m)) * α)
 
 
 def as_unit_quaternion(orientation):
     """
-    The orientation as a float array (w, x, y, z), checked to be a unit quaternion (to 1e-8)
+    The orientation as a float array (w, x, y, z), checked to be a unit quaternion (to 1e-5)
     [·]
     """
     q = np.asarray(orientation, dtype=float)
@@ -141,7 +143,7 @@ class Particle(StateVersioned):
 
     ::
 
-        Particle(material, charge=0, λ=1064 nm, Φ=π/2, orientation=(1, 0, 0, 0))
+        Particle(material, charge=0, λ=1064 nm, Φ=π/2, orientation=(1, 0, 0, 0), dipole_moment=None)
 
     - material: a `Material` (see levisim.physics.materials for a library)
     - charge: net charge in units of the elementary charge e (an integer for a real particle) [·]
@@ -271,6 +273,24 @@ class Particle(StateVersioned):
         self.material = self.material.replace(name=f'{self.material.name} (εr={value!r})', permittivity=value)
 
     @property
+    def charge(self):
+        """
+        Net charge in units of the elementary charge e (`q` is the charge in coulombs)
+        [·]
+        """
+        return self._charge
+
+    @charge.setter
+    def charge(self, value):
+        if 0 < abs(value) < 1e-3:
+            warnings.warn(
+                f'charge={value:.4g} is almost no charge: levisim counts it in elementary charges, not in coulombs. For'
+                f' {value:.4g} C pass charge={value / e:.4g}',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+        self._charge = value
+
+    @property
     def q(self):
         """
         Net charge
@@ -312,6 +332,25 @@ class Particle(StateVersioned):
         [Fm²]
         """
         raise NotImplementedError(f'{type(self).__name__} does not define its polarisability')
+
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Polarisability tensor (body frame) without radiation reaction for a particle surrounded by a
+        medium of relative permittivity ε_m, at vacuum wavelength λ (default: the particle's λ)
+
+        The particle responds to its contrast with the surroundings, α(ε, ε_m) = ε_m α(ε/ε_m), which
+        `Sphere` and the shapes evaluate. A particle that only knows its polarisability in vacuum
+        (`TabulatedParticle`, a subclass that does not override this method) returns that one in vacuum
+        and gases, ``|ε_m - 1| < 1e-2`` (relative error about ε_m - 1, 5e-4 in air), and raises otherwise.
+        [Fm²]
+        """
+        if abs(ε_m - 1) < 1e-2:
+            return self.static_polarisability_tensor(λ)
+        raise ValueError(
+            f'{type(self).__name__} has a polarisability in vacuum only: in a medium with ε_m = {ε_m:.4g} it depends on '
+            'the shape and permittivity of the particle, which are not known. Use Sphere or a shape of '
+            'levisim.physics.shapes, or pass the polarisability computed in this medium as α=...'
+        )
 
     ################################################################################################
     # DERIVED PROPERTIES
@@ -380,9 +419,10 @@ class Particle(StateVersioned):
     def α(self):
         """
         Static polarisability seen by light polarised along levisim's tweezer polarisation (lab y)
-        in the current orientation, ŷ·(R α_body Rᵀ)·ŷ, at the particle's wavelength λ. It is the
-        scalar that `Trap` and `MultiTrap` use for the coherent-scattering drive `Ed` and the cavity
-        terms; the tweezer itself uses `effective_polarisability_along`.
+        in the current orientation, ŷ·(R α_body Rᵀ)·ŷ, at the particle's wavelength λ. The tweezer
+        itself uses `effective_polarisability_along`, and the coherent-scattering drive `Ed` and the
+        cavity terms of `MultiTrap` project the effective tensor on the cavity mode's polarisation
+        (`coherent_scattering.drive_polarisability` and `cavity_mode_polarisability`).
         [Fm²]
         """
         value = TWEEZER_POLARISATION @ self.lab_polarisability_tensor() @ TWEEZER_POLARISATION
@@ -507,7 +547,7 @@ class Particle(StateVersioned):
         [2π·Hz]
         """
         raise NotImplementedError(
-            f'{type(self).__name__} has no translational gas-damping tensor yet (only Sphere does)'
+            f'{type(self).__name__} has no translational gas-damping tensor (Sphere, the shapes and TabulatedParticle do)'
         )
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
@@ -516,7 +556,7 @@ class Particle(StateVersioned):
         [2π·Hz]
         """
         raise NotImplementedError(
-            f'{type(self).__name__} has no rotational gas-damping tensor yet (only Sphere does)'
+            f'{type(self).__name__} has no rotational gas-damping tensor (Sphere, the shapes and TabulatedParticle do)'
         )
 
     def lab_translational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
@@ -696,12 +736,12 @@ class Sphere(Particle):
         return (2/5) * self.m * self.r**2
 
     @staticmethod
-    def _clausius_mossotti(V, εr):
-        """3Vε0(εr - 1)/(εr + 2), or its matrix form for a 3×3 εr"""
+    def _clausius_mossotti(V, εr, ε_m=1.0):
+        """3Vε0ε_m(εr - ε_m)/(εr + 2ε_m) in a medium ε_m (default vacuum), or its matrix form for a 3×3 εr"""
         if np.ndim(εr) == 0:
-            return 3 * V * ε0 * (εr - 1) / (εr + 2)
-        identity = np.eye(3)
-        return 3 * V * ε0 * (εr - identity) @ np.linalg.inv(εr + 2*identity)
+            return 3 * V * ε0 * ε_m * (εr - ε_m) / (εr + 2*ε_m)
+        medium = ε_m * np.eye(3)
+        return 3 * V * ε0 * ε_m * (εr - medium) @ np.linalg.inv(εr + 2*medium)
 
     @cached_property
     def _α_body(self):
@@ -763,6 +803,15 @@ class Sphere(Particle):
             return _as_tensor(self._α_body)
         return _as_tensor(self._clausius_mossotti(self.V, self.material.εr(float(λ))))
 
+    def medium_polarisability_tensor(self, ε_m, λ=None):
+        """
+        Clausius-Mossotti polarisability tensor (body frame) in a medium of relative permittivity ε_m,
+        3 V ε0 ε_m (εr - ε_m)/(εr + 2ε_m), at vacuum wavelength λ (default: the sphere's λ)
+        [Fm²]
+        """
+        εr = self.εr if λ is None else self.material.εr(float(λ))
+        return _as_tensor(self._clausius_mossotti(self.V, εr, ε_m))
+
     ################################################################################################
     # GAS DAMPING
     # ----------------------------------------------------------------------------------------------
@@ -780,10 +829,10 @@ class Sphere(Particle):
 
         With αc = γs = 1 (the defaults) this is `Trap.Γth` exactly. `surface_temperature_ratio` is γs.
         """
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
         geometric_factor = (1 + π/8 * accommodation * surface_temperature_ratio)
         particle_factor = 1 / (self.ρ * self.r)
-        gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-        return geometric_factor * particle_factor * gas_factor * np.eye(3)
+        return geometric_factor * particle_factor * _sphere_gas_factor(gas) * np.eye(3)
 
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
@@ -797,8 +846,8 @@ class Sphere(Particle):
         Only diffusely reflected gas molecules (αc > 0) exert a torque on a sphere; the result does
         not depend on the surface temperature ratio γs (accepted for a uniform signature).
         """
-        gas_factor = (gas.m * gas.vth * gas.P) / (kB * gas.T)
-        return (5/4) * accommodation * gas_factor / (self.ρ * self.r) * np.eye(3)
+        _coefficients(accommodation, surface_temperature_ratio)  # refuses values that have no meaning
+        return (5/4) * accommodation * _sphere_gas_factor(gas) / (self.ρ * self.r) * np.eye(3)
 
     def translational_diffusion_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """

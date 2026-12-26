@@ -79,7 +79,7 @@ $\Delta t$. A `QuadratureSystem` can also be passed directly (e.g. stacked cavit
 | `Homodyne(θ, η)` | $h = X_\mathrm{out}\cos\theta + P_\mathrm{out}\sin\theta$ | shot-noise units |
 | `Heterodyne(Ωhet, η)` | $h(t)$ with $\theta(t) = \Omega_\mathrm{het}t + \phi_0$ | shot-noise units |
 | `PhotonNumber(η)` | flux fluctuation $\lvert\bar\alpha_\mathrm{out}\rvert\, h(\theta_\alpha)$, $\theta_\alpha = -\arg\bar\alpha_\mathrm{out}$ | shot-noise units (or photons/s) |
-| `Position(label)` | $x = x_\mathrm{zpf}(b + b^\dagger)$ | m (or `units='zpf'`) |
+| `Position(label)` | $x = x_\mathrm{zpf}(b + b^\dagger)$ | m, rad for a libration (or `units='zpf'`) |
 
 - **Output convention:** $a_\mathrm{out} = -\sqrt{\kappa}\,a + a_\mathrm{in}$, with
   $X_\mathrm{out} = a_\mathrm{out} + a_\mathrm{out}^\dagger$ and
@@ -105,8 +105,11 @@ effective efficiency $\eta_j = \kappa_j/\kappa$ on single-port spectra (`detecte
 `CavitySimulation` tracks all ports jointly so cross-port correlations are exact:
 
 ```python
-mtrap = MultiTrap(..., cavity_kwargs={**DEFAULT_cavity_kwargs, 'κ_ports': (0.6*κ, 0.3*κ), 'κ_loss': 0.1*κ})
-sim = mtrap.simulate(detection=[Homodyne(port=0, label='transmitted'), Homodyne(port=1, label='reflected')])
+κ = mtrap.cavity.κ
+two_ports = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs=DEFAULT_gas_kwargs,
+                      cavity_kwargs={**DEFAULT_cavity_kwargs, 'κ_ports': (0.6*κ, 0.3*κ), 'κ_loss': 0.1*κ})
+sim = two_ports.simulate(num_samples=2**16, Δt=0.1*μs, seed=1,
+                         detection=[Homodyne(port=0, label='transmitted'), Homodyne(port=1, label='reflected')])
 ```
 
 ### Detection realism options
@@ -117,7 +120,7 @@ sim = mtrap.simulate(detection=[Homodyne(port=0, label='transmitted'), Homodyne(
 | `phase_noise` | LO `PhaseNoise.white(S_φ)`, `.random_walk(D)`, or `.ornstein_uhlenbeck(σ, τ)` held per sample. |
 | `static_carrier=True` | Adds port static field $\bar\alpha_\mathrm{out} = -\sqrt{\kappa_j}\,\alpha$ to `Homodyne`/`Heterodyne` (converting LO phase noise into amplitude/phase fluctuations). |
 | `electronic_noise` | Additive white one-sided noise PSD in the record's final units. |
-| `volts` | `VoltageConversion(power, responsivity, transimpedance_gain)` scaling to $V = G\sqrt{e\mathcal{R}P}\,h$. |
+| `volts` | `VoltageConversion(power, responsivity, transimpedance_gain)` scaling to $V = G\sqrt{e\mathcal{R}P}\,h$, with $P$ the power on the photodiode. For a `PhotonNumber` without `power` the photocurrent is $e\eta\bar\Phi$, whatever $\mathcal{R}$ is; $\eta$ includes the quantum efficiency $\mathcal{R}\hbar\omega/e$, so a larger $\eta$ gives a warning. |
 
 Use `channels = sim.save_matfile('run.mat')` to export records directly in the layout read by
 `levisim.data.Experiment`. Note that `sim.record_spectrum` accounts for `η`, `electronic_noise`,
@@ -159,13 +162,24 @@ $$
 $$
 
 **Equilibrium & Strang split-step integrator:** Before stepping, Newton's method finds the full
-static equilibrium `(r_eq, α_eq)`; states and `Position` traces are stored relative to it. Each
-interval applies a second-order Strang splitting $L(h/2)N(h)L(h/2)$ ($h = \Delta t/\text{substeps}$),
-advancing the equilibrium-linearised drift and detector records *exactly* via Van Loan and integrating
-only the nonlinear remainder $R(u) = F(u_\mathrm{eq} + u) - J u$ with Runge–Kutta (`integrator='heun'`
-is also available as a cross-check). Off the standing-wave node, static radiation pressure shifts
+static equilibrium `(r_eq, α_eq)`, or levisim follows the forces to it where Newton's method ends at a
+saddle; states and `Position` traces are stored relative to it. Each interval applies a second-order
+Strang splitting $L(h/2)N(h)L(h/2)$ ($h = \Delta t/\text{substeps}$), advancing the
+equilibrium-linearised drift and detector records *exactly* via Van Loan and integrating
+only the nonlinear remainder $R(u) = F(u_\mathrm{eq} + u) - J u$ with Runge–Kutta, so the step need not
+resolve the oscillations, only the rf field of a `PaulTrap` (5 steps per period or more). `integrator='heun'` is
+available as a cross-check. It heats the motion and raises the frequencies like Heun's scheme in free space: with
+$\Delta t = 0.1\ \mu$s the variances of $x$ and $y$ in this example come out 4 and 1.5 % too large. Off the
+standing-wave node, the force of the cavity field shifts
 $r_\mathrm{eq}$ by tens of nm along $z$; use `MultiTrap.from_nonlinear_equilibrium(...)` when you want
-linear spectra evaluated at the same true equilibrium.
+linear spectra evaluated at the same true equilibrium. The scattering force of the tweezer itself, which moves
+a 60 nm sphere by 355 nm, is left out unless `trap_kwargs=[{'photon_recoil': True}]` adds it (see
+[Static cavity shifts](../concepts/static_cavity_shifts.md#linearising-at-the-true-equilibrium)).
+
+**Initial state:** `initial_state='steady'` draws the start from the steady state of the *linearised* model. In
+ultra-high vacuum that can be a state the trap does not hold: at $10^{-9}$ mbar the recoil of the light heats an uncooled
+$z$ motion to $7\times10^4$ K in a trap 25 000 K deep, though only after $1/\Gamma = 38$ hours. levisim warns when the
+trap is not harmonic over the extent of the start state; use `initial_state='equilibrium'` (at rest) then.
 
 ```{levisim-plot} cavity_nonlinear_growth
 :alt: Growth and saturation of the unstable 2x2 system

@@ -61,6 +61,14 @@ stable too. `mathieu_first_region_stable` tests the first region $a_0(q) < a < b
 $a = 0$, $\lvert q\rvert < 0.908046$). Where the motion is unstable, `mathieu_floquet_multiplier` gives
 the per-period growth factor $\lvert\lambda\rvert$.
 
+`Trap` and `FreeSpaceSimulation` warn when the rf field drives the particle out along an axis, with the
+stiffness of the other elements in $a_j$; in a hybrid trap that also happens at a parametric resonance,
+$a_j \approx 1, 4, 9, \dots$ The warning takes the drag into account: at a damping rate $\Gamma$ the motion
+is $e^{-\Gamma t/2}$ times a solution for $a_j - (\Gamma/\Omega_\mathrm{rf})^2$, so gas widens the stable
+range at $a = 0$ to $\lvert q\rvert < 0.93$, $1.08$ and $2.37$ for $\Gamma/\Omega_\mathrm{rf} = 0.1$, $0.3$
+and $1$. They also warn when the drag weakens the pseudopotential so much that a repulsive static field
+($a_j < 0$, such as that of the endcaps) pushes the particle out.
+
 ```{levisim-plot} paul_trap_stability
 :alt: First stability region with ring-trap operating points, and error of lowest- and next-order secular frequencies
 :fallback: guide/figures/paul_trap_stability.png
@@ -72,18 +80,30 @@ Fractional error of the pseudopotential vs next-order approximation relative to 
 ## Secular stiffness vs full-rf simulation
 
 **Frequency domain (secular & Floquet):** `PaulTrap.stiffness(r0, particle)` returns the additive
-pseudopotential stiffness $k_j = \tfrac14 m_n\Omega_\mathrm{rf}^2(a_j + q_j^2/2)$, which sets
-`Trap.Ωj` and static sag (`Trap.find_equilibrium`). By default, `MultiTrap(paul_exact_frequencies=True)`
-folds the diagonal stiffness of all other elements, static cavity shifts, and interactions into $a_j$
-and solves the exact Floquet secular frequencies (raising `ValueError` if any axis is unstable;
-`Trap.paul_trap_report()` returns the full hybrid Mathieu report, depth, and heating rates).
+pseudopotential stiffness $k_j = \tfrac14 m_n\Omega_\mathrm{rf}^2(a_j + q_j^2/2)$, which sets `Trap.Ωj`.
+A static balance (`Trap.find_equilibrium`) needs the time average of the rf force on a particle that is
+held at a mean position, `PaulTrap.static_force`, which is exact and does not depend on `secular_order`
+(see [below](#micromotion-sag-and-electrode-heating)). By default,
+`MultiTrap(paul_exact_frequencies=True)` folds the diagonal stiffness of all other elements, static
+cavity shifts, and interactions into $a_j$ and solves the exact Floquet secular frequencies (raising
+`ValueError` if any axis is unstable; `Trap.paul_trap_report()` returns the full hybrid Mathieu report,
+depth, and heating rates).
 
 **Time domain (full rf force):** `FreeSpaceSimulation` evaluates `PaulTrap.force(r, t, particle)` at
 every Runge–Kutta stage. Choose $\Delta t \le 1/(20 f_\mathrm{rf})$ for Kasdin RK4 (`vector_4`) and
-$\Delta t \le 1/(100 f_\mathrm{rf})$ for Heun (`vector_2`); `FreeSpaceSimulation` warns above these
-limits. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and hybrid traps
+$\Delta t \le 1/(100 f_\mathrm{rf})$ for Heun (`vector_2`); the simulations warn above these
+limits. The split step of a nonlinear `CavitySimulation` averages the rf force over each step and needs only
+$\Delta t \le 1/(5 f_\mathrm{rf})$. With `levisim[fast]` (Numba), `backend='auto'` compiles `PaulTrap` and hybrid traps
 (including electrode noise) for runs of at least $2^{14}$ steps (see
 [Performance & Fortran backend](performance_and_fortran.md)).
+
+**Temperature:** the thermal variance along an rf axis, averaged over the rf period, is larger than
+$k_\mathrm{B}T/(m_n\Omega_j^2)$: with the pseudopotential frequency a particle at 300 K would read 308,
+319, 337 and 423 K at $\lvert q\rvert$ = 0.2, 0.3, 0.4 and 0.6 ($a = 0$, weak damping).
+`Trap.equipartition_factor` and `FreeSpaceSimulation.temperature_via_variance` therefore use the
+stationary variance of the full rf equation with drag, with the stiffness of the other elements in $a_j$. So do
+`temperature_via_area` and `temperature_via_fit` of a `SpectralDensityEstimate`; the fit also allows for the share of
+the variance in the micromotion lines, 1 % at $\lvert q\rvert = 0.3$ and 7 % at 0.6.
 
 ```python
 from levisim import PaulTrap, Trap, Tweezer, Bead
@@ -97,9 +117,35 @@ hybrid = Trap(tweezer=Tweezer(), bead=Bead(charge=150), extra_fields=[paul])
 ## Micromotion, sag, and electrode heating
 
 A static displacement $u_j$ from the rf null (from gravity, `UniformElectricField(E)` giving
-$u_j = QE_j/k_j$, or an offset tweezer) drives excess micromotion at $\Omega_\mathrm{rf}$ with
-amplitude $\lvert q_j\rvert u_j/2$ (`excess_micromotion_amplitude`), alongside secular micromotion
-sidebands at $f_\mathrm{rf} \mp \Omega_j/2\pi$.
+$u_j = QE_j/k_j$, or an offset tweezer) drives excess micromotion at $\Omega_\mathrm{rf}$, alongside
+secular micromotion sidebands at $f_\mathrm{rf} \mp \Omega_j/2\pi$. With the stiffness $K$ of the other
+elements that hold the particle, its amplitude $A_j$ and the mean rf force are, for a small
+$\lvert q_j\rvert$,
+
+$$
+A_j = \left\lvert\frac{q_j u_j/2}{1 - K_{jj}/(m_n\Omega_\mathrm{rf}^2)}\right\rvert, \qquad
+\langle F_j^\mathrm{rf}\rangle = -\frac{\tfrac18 m_n\Omega_\mathrm{rf}^2 q_j^2\, u_j}
+{1 - K_{jj}/(m_n\Omega_\mathrm{rf}^2)}.
+$$
+
+In a Paul trap alone ($K = 0$) these are $\lvert q_j\rvert u_j/2$ and the pseudopotential force. A tweezer
+that holds the particle well above the rf frequency suppresses the micromotion by
+$\Omega_\mathrm{rf}^2/\Omega_\mathrm{opt}^2$, and the mean rf force then points *away* from the rf null.
+`PaulTrap.excess_micromotion_amplitude` (give it `extra_stiffness=K` in a hybrid trap) and
+`Trap.find_equilibrium` use the exact response, from Hill's equation:
+
+```python
+from levisim.core.units import nm, μm
+
+tweezer, bead = Tweezer(), Bead(charge=150)
+offset = PaulTrap.ring(V_rf=900, Ω_rf=20*kHz, r0=1*mm, axis='x', κ_geom=0.5, centre=(1*μm, 0, 0))
+r = Trap(tweezer=tweezer, bead=bead, extra_fields=[offset]).find_equilibrium()   # x = -0.09 nm
+K = tweezer.stiffness(None, bead)
+offset.excess_micromotion_amplitude(r - offset.centre, bead, extra_stiffness=K)  # 13.5 nm along x
+```
+
+Here $\Omega_\mathrm{opt}/\Omega_\mathrm{rf} = 7.8$: $\lvert q_x\rvert u_x/2$ would be 814 nm, and the
+pseudopotential would pull the particle 5.4 nm towards the rf null.
 
 ```{levisim-plot} paul_trap_spectrum
 :alt: Simulated spectrum of a ring trap under gravity
@@ -120,14 +166,35 @@ S_{E,j} = \frac{S_V}{d_j^2}, \qquad
 S_{FF,j}^\text{two-sided} = \frac{Q^2 S_{E,j}}{2}.
 $$
 
-`FreeSpaceSimulation` injects this automatically as independent white noise channels. `trap_depth`
+`FreeSpaceSimulation` injects this automatically as independent white noise channels, and `MultiTrap`
+adds $\Gamma_j$ to the bath of each motion (`Dimension.element_heating_rate`): it is part of the spectra,
+the covariances and the nonlinear cavity model, and is listed under `trap_elements` by
+`decoherence_budget`. `trap_depth`
 gives the pseudopotential upper-bound depth $\min_j \tfrac12 k_j d_j^2$ at the electrodes.
 
 ## Caveats
 
 - Quadrupole axes are aligned with lab axes, without higher multipoles or axial rf leakage in linear
   traps.
+- `PaulTrap` acts on the net charge $Q$ only. The torque $\mathbf{p}\times\mathbf{E}$ of its field on a
+  permanent dipole moment (`Sphere(dipole_moment=...)`) and the force on it, a shift of the trap centre by
+  $-\mathbf{p}/Q$, are missing; `Trap` says so with the size of the shift.
+- The pseudopotential in `Trap.Ωj`, the depth and `Trap.find_equilibrium` is that of a particle without
+  drag. Drag weakens it to $1/(1 + (\Gamma/\Omega_\mathrm{rf})^2)$ of that: by 1 % at
+  $\Gamma = 0.1\,\Omega_\mathrm{rf}$ (1.5 mbar for a silica sphere of 100 nm radius and 10 kHz), and in air
+  so much that a small repulsive dc field expels the particle (`Trap` warns then). The simulations and
+  `Trap.equipartition_factor` include it.
 - `Trap.Ωj` uses lowest-order pseudopotential stiffness (additive); `MultiTrap` computes per-axis
   exact Floquet frequencies folding in diagonal stiffnesses (off-diagonal terms enter as couplings; a
-  trap with two `PaulTrap` elements falls back to summed lowest-order stiffness).
+  trap with two `PaulTrap` elements falls back to summed lowest-order stiffness). In a Paul trap alone
+  the lowest order is too low by 0.8, 1.8 and 3.3 % at $\lvert q\rvert$ = 0.2, 0.3 and 0.4. In a hybrid
+  trap the rf part of $\Omega_j^2$ is $1/(1 - a_j)$ times that of the pseudopotential: the lowest order is
+  too low where the other elements hold the particle below $\Omega_\mathrm{rf}/2$ ($a_j < 1$), too high
+  above (by 0.3 % along $x$ in the hybrid trap of this page).
+- The zero-point length $\sqrt{\hbar/(2m_n\Omega_j)}$, and with it the couplings of `MultiTrap`, and the
+  heating rates $S_{FF}/(2m_n\hbar\Omega_j)$ are those of a harmonic oscillator at $\Omega_j$, also with
+  exact frequencies. The driven motion of an axis held by the rf field has a larger zero-point variance
+  (its part at $\Omega_j$) and heating rate: 1.037 and 1.050 times these at $\lvert q\rvert = 0.3$, 1.066
+  and 1.089 times at $(a, q) = (-0.033, 0.4)$, 1.20 and 1.29 times at $\lvert q\rvert = 0.6$. A coupling
+  $\propto \sqrt{\hbar/(2m_n\Omega_j)}$ is 1.8 % too small at $\lvert q\rvert = 0.3$.
 - Electrode noise is additive white noise; rf amplitude (parametric) noise is not modelled.

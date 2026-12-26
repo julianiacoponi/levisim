@@ -33,19 +33,28 @@ circular light, rotating in the plane of the field, τ = k³ E0² (α_1 - α_2)�
 amplitude, α_1, α_2 its in-plane polarisabilities), whatever its angle.
 
 Recoil torque noise. The induced dipole interferes with the vacuum field; the torque that is linear
-in the vacuum field δE is τ_i = M_il δE_l with ::
+in the vacuum field δE is τ_i = ½ Re(M_il* δE_l) with ::
 
-    M_il = ε_ijk (α_jl E_k) + ε_ijl p_j,     p = α E
+    M_il = ε_ijk α_lj E_k + ε_ijl p_j,     p = α E
 
 and the two-sided torque noise is ::
 
     S_τ = ħ k³/(12π ε0) · Re(M M†)                                                [N²m²/Hz]
 
-normalised so that the same construction for the force reproduces levisim's translational recoil
-noise (`Tweezer.noise`, (2, 1, 7)·ħ k⁵ ‖α‖² E0²/(60π ε0)). In the principal frame of α, for
-rotation about axis i (j, k the other two) it is ħ k³ (α_j - α_k)² (‖E_j‖² + ‖E_k‖²)/(12π ε0),
-which is the rotational recoil heating of Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)
-(their ξ_q = S_τ,q·θ_zpf²/ħ², with the photon scattering rate γsc ε² χ² written as k³‖α‖²E0²/(12π ε0 ħ)).
+normalised so that the same construction for the force gives the recoil noise of the scattered light
+across the beam (`Tweezer.noise`, (2, 1)·ħ k⁵ ‖α‖² E0²/(60π ε0) along x and y for light polarised along
+y). In the principal frame of α, for rotation about axis i (j, k the other two) it is
+ħ k³ (α_j - α_k)² (‖E_j‖² + ‖E_k‖²)/(12π ε0), which is the rotational recoil heating of Rudolph et al.,
+Phys. Rev. A 103, 043514 (2021), Eq. (31b) (their ξ_q = S_τ,q·θ_zpf²/ħ², with the photon scattering rate
+γsc ε² χ² written as k³‖α‖²E0²/(12π ε0 ħ)).
+
+Absorbed photons add their shot noise. The losses in the particle make its dipole fluctuate in turn, with
+the strength of the part Q of the polarisability that absorbs, and the field turns that dipole ::
+
+    S_τ,abs = (ħ/2) · Re(X Q X†),   X_ij = ε_ijk E_k*,   Q = (α - α†)/2i - k³/(6π ε0) α α†
+
+For a sphere, which absorbs G = Q E0²/(2ħ) photons per second, it is ħ² G (δ_ij - Re(e_i e_j*)): ħ² G about
+every axis across a linear polarisation, and none about the polarisation.
 
 References:
 
@@ -229,20 +238,31 @@ def magnetic_torque(B, magnetic_moment=None, χ_lab=None, V=None):
 
 def recoil_torque_noise(α_lab, E, k):
     """
-    Two-sided recoil torque noise S_τ (3×3, lab frame) of a dipole α_lab (complex 3×3, lab frame)
-    in a light field of complex amplitude E (3,) and wavenumber k [1/m] (see the module docstring)
+    Two-sided recoil torque noise S_τ (3×3, lab frame) of the light that a dipole α_lab (complex 3×3,
+    lab frame) scatters and absorbs from a field of complex amplitude E (3,) and wavenumber k [1/m] (see
+    the module docstring) ::
 
-        S_τ = ħ k³/(12π ε0) · Re(M M†),   M_il = ε_ijk α_jl E_k + ε_ijl p_j,   p = α E
+        S_τ = ħ k³/(12π ε0) · Re(M M†) + (ħ/2) · Re(X Q X†)
+        scattered:  M_il = ε_ijk α_lj E_k + ε_ijl p_j,   p = α E
+        absorbed:   X_ij = ε_ijk E_k*,   Q = (α - α†)/2i - k³/(6π ε0) α α†
 
-    The full complex α_lab is used for the scattering amplitudes, matching `Tweezer.noise`.
+    The full complex α_lab is used for the scattering amplitudes, matching `Tweezer.noise`. α_lab has to
+    contain the radiation reaction, as `Tweezer.lab_effective_polarisability` does, for Q to be the
+    absorption; a Q below 0 (e.g. of a real α) counts as none.
     [N²·m²/Hz]
     """
     α = np.asarray(α_lab, dtype=complex)
     E = np.asarray(E, dtype=complex)
     p = α @ E
     ε = -GENERATORS  # ε[i, j, k] = ε_ijk
-    M = np.einsum('ijk,jl,k->il', ε, α, E) + np.einsum('ijl,j->il', ε, p)
-    return ħ * k**3 / (12 * π * ε0) * np.real(M @ np.conj(M).T)
+    M = np.einsum('ijk,lj,k->il', ε, α, E) + np.einsum('ijl,j->il', ε, p)
+    S = ħ * k**3 / (12 * π * ε0) * np.real(M @ np.conj(M).T)
+    Q, axes = np.linalg.eigh((α - np.conj(α).T) / 2j - k**3 / (6 * π * ε0) * (α @ np.conj(α).T))
+    Q = np.where(Q > 1e-12 * np.max(np.abs(α)), Q, 0.0)  # a lossless particle leaves round-off
+    if np.any(Q):
+        X = np.einsum('ijk,k->ij', ε, np.conj(E)) @ axes
+        S = S + ħ / 2 * np.real((X * Q) @ np.conj(X).T)
+    return S
 
 
 # --------------------------------------------------------------------------------------------------
@@ -306,34 +326,68 @@ def finite_size_potential(stiffness, second_moment):
     (`second_moment` is S/m). In the generalised Rayleigh–Gans picture the potential energy density
     follows the intensity, so the particle's own extent samples the trap curvature: the longer axis
     turns towards the weaker confinement (Kamba et al., Nat. Commun. 14, 7943 (2023), Eq. (3);
-    Seberson and Robicheaux, Phys. Rev. Research 2, 033437 (2020))
+    Seberson and Robicheaux, Phys. Rev. Research 2, 033437 (2020)). k is the stiffness at the
+    orientation of the particle: in a light field it is proportional to the polarisability along the
+    light (see `finite_size_torque`)
     [J]
     """
     return 0.5 * float(np.trace(np.asarray(stiffness, dtype=float) @ np.asarray(second_moment, dtype=float)))
 
 
-def finite_size_torque(stiffness, second_moment):
+def finite_size_torque(stiffness, second_moment, α_lab=None, polarisation=None):
     """
-    Lab-frame torque τ_j = -∂U/∂θ_j of `finite_size_potential` for small lab rotations θ
+    Lab-frame torque τ_j = -∂U/∂θ_j of `finite_size_potential` for small lab rotations θ ::
+
+        τ_j = -½·Tr(k ∂_j S) - ½·Tr(k S)·∂_j a/a,   S = ⟨r rᵀ⟩,   a = Re(ê*·α_lab·ê)
+
+    The second term belongs to a light field with the polarisation ê. Its stiffness k is proportional
+    to the polarisability a along ê, which turns with the particle; for a Gaussian focus the term
+    multiplies the alignment torque of the point dipole by 1 - 2⟨x²/wx² + y²/wy² + z²/wz²⟩ with
+    wz = √2·zR, the mean intensity over the particle. α_lab is the effective polarisability of the particle in the lab
+    frame at its present orientation; without it the stiffness does not depend on the orientation.
     [N·m]
     """
     k = np.asarray(stiffness, dtype=float)
     S = np.asarray(second_moment, dtype=float)
-    dS, _ = rotated_tensor_derivatives(S)
-    return -0.5 * np.einsum('ab,jba->j', k, dS)
+    dS, _ = _rotation_derivatives(S)
+    τ = -0.5 * np.einsum('ab,jba->j', k, dS)
+    if α_lab is not None:
+        da, _ = _relative_polarisability_derivatives(α_lab, polarisation)
+        τ = τ - 0.5 * np.trace(k @ S) * da
+    return τ
 
 
-def finite_size_torque_stiffness(stiffness, second_moment):
+def finite_size_torque_stiffness(stiffness, second_moment, α_lab=None, polarisation=None):
     """
-    Torque stiffness K_ij = -∂τ_i/∂θ_j of `finite_size_torque` for small lab rotations θ at the
-    current orientation; for an ellipsoid with principal axes along the lab axes (τ = 0) and
-    k = m·diag(Ωx², Ωy², Ωz²), K_x = (Ωz² - Ωy²)·(S_yy - S_zz), so that
-    Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
+    Torque stiffness K_ij = -∂τ_i/∂θ_j of `finite_size_torque` (same arguments) for small lab rotations
+    θ at the current orientation. With a stiffness k = m·diag(Ωx², Ωy², Ωz²) that does not depend on the
+    orientation (no α_lab), an ellipsoid with principal axes along the lab axes has τ = 0 and
+    K_x = m(Ωz² - Ωy²)·(S_yy - S_zz), so that Ω_lx² = (Ωz² - Ωy²)(q² - r²)/(q² + r²) (Kamba et al.)
     [N·m/rad]
     """
     k = np.asarray(stiffness, dtype=float)
     S = np.asarray(second_moment, dtype=float)
-    G = GENERATORS
-    dS, _ = rotated_tensor_derivatives(S)
-    ddS = np.einsum('iab,jbc->ijac', G, dS) - np.einsum('jab,ibc->ijac', dS, G)
-    return 0.5 * np.einsum('ab,ijba->ij', k, ddS)
+    dS, ddS = _rotation_derivatives(S)
+    K = 0.5 * np.einsum('ab,ijba->ij', k, ddS)
+    if α_lab is not None:
+        da, dda = _relative_polarisability_derivatives(α_lab, polarisation)
+        kdS = np.einsum('ab,jba->j', k, dS)
+        K = K + 0.5 * (np.outer(kdS, da) + np.outer(da, kdS) + np.trace(k @ S) * dda)
+    return K
+
+
+def _rotation_derivatives(T):
+    """
+    dT[i] = G_i T - T G_i, the change of the lab tensor T with a rotation about the lab axis i, and
+    ddT[i, j] = G_i dT[j] - dT[j] G_i, the change of dT[i] with a rotation about j
+    """
+    dT, _ = rotated_tensor_derivatives(T)
+    return dT, np.einsum('iab,jbc->ijac', GENERATORS, dT) - np.einsum('jab,ibc->ijac', dT, GENERATORS)
+
+
+def _relative_polarisability_derivatives(α_lab, polarisation):
+    """The two derivatives of `_rotation_derivatives` for a = Re(ê*·α_lab·ê), divided by a (0 for a = 0)"""
+    e = np.asarray(polarisation, dtype=complex)
+    α = (α_lab + np.conj(α_lab).T) / 2
+    a, da, dda = (np.real(np.einsum('a,...ab,b->...', np.conj(e), T, e)) for T in (α, *_rotation_derivatives(α)))
+    return (da / a, dda / a) if a else (np.zeros(3), np.zeros((3, 3)))

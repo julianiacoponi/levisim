@@ -52,22 +52,29 @@ let fetchAbort = null;
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+// an unstable axis has no secular frequency and no mean position: its values are null
+const kHz = f => (f === null ? 'unstable' : `${f.toFixed(2)} kHz`);
+const signed = (v, digits) => (v === null ? '–' : v.toFixed(digits).replace('-', '−'));
+
 function buildPanels(spectra) {
   const tel = spectra.telemetry;
   const panels = {};
-  const refs = [
+  const secularRefs = [
     { x: tel.fx_kHz, label: 'Ω_x' },
     { x: tel.fy_kHz, label: 'Ω_y' },
     { x: tel.fz_kHz, label: 'Ω_z' },
-    { x: tel.f_rf_kHz, label: 'Ω_rf' },
-  ];
+  ].filter(r => r.x !== null);
+  const refs = [...secularRefs, { x: tel.f_rf_kHz, label: 'Ω_rf' }];
   const series = [
     { ys: spectra.Sxx, label: 'Sxx', colorIndex: 0, fill: true },
     { ys: spectra.Syy, label: 'Syy', colorIndex: 1 },
     { ys: spectra.Szz, label: 'Szz', colorIndex: 2, dashed: true },
-  ];
+  ].filter(s => s.ys !== null);
+  const lost = ['x', 'y', 'z'].filter((_, j) => !tel.stable_axes[j]).join(', ');
   panels.psd = {
-    title: 'MOTION SPECTRA · secular lines Ω_j and rf sidebands Ω_rf ± Ω_j',
+    title: lost
+      ? `MOTION SPECTRA · unstable along ${lost}: no stationary motion there`
+      : 'MOTION SPECTRA · secular lines Ω_j and rf sidebands Ω_rf ± Ω_j',
     xLabel: 'ω / 2π (kHz)',
     yLabel: 'PSD (m²/Hz)',
     hoverUnit: 'kHz',
@@ -78,7 +85,7 @@ function buildPanels(spectra) {
   };
 
   // The same spectra, restricted to the band of the three secular frequencies
-  const secular = [tel.fx_kHz, tel.fy_kHz, tel.fz_kHz].filter(f => f > 0);
+  const secular = secularRefs.map(r => r.x).filter(f => f > 0);
   if (secular.length) {
     const lo = Math.max(spectra.f_kHz[0], Math.min(...secular) * 0.6);
     const hi = Math.min(spectra.f_kHz[spectra.f_kHz.length - 1], Math.max(...secular) * 1.4);
@@ -92,7 +99,7 @@ function buildPanels(spectra) {
         hoverUnit: 'kHz',
         logY: true,
         xs: keep.map(i => spectra.f_kHz[i]),
-        refs: refs.slice(0, 3),
+        refs: secularRefs,
         series: series.map(s => ({ ...s, ys: keep.map(i => s.ys[i]) })),
       };
     }
@@ -133,7 +140,7 @@ function buildBase(spectra) {
     statusText: stableTxt,
     statusColor: tel.is_stable ? '#10b981' : '#ef4444',
     footer:
-      `Ωx=${tel.fx_kHz.toFixed(2)} kHz  Ωy=${tel.fy_kHz.toFixed(2)} kHz  Ωz=${tel.fz_kHz.toFixed(2)} kHz  |  ` +
+      `Ωx=${kHz(tel.fx_kHz)}  Ωy=${kHz(tel.fy_kHz)}  Ωz=${kHz(tel.fz_kHz)}  |  ` +
       `q=(${tel.q[0].toFixed(2)}, ${tel.q[1].toFixed(2)}, ${tel.q[2].toFixed(2)})  a_x=${tel.a[0].toFixed(3)}`,
   };
 }
@@ -152,12 +159,14 @@ function updateTelemetryDOM(tel) {
     pill.textContent = tel.is_stable ? 'Mathieu Stable' : `Mathieu Unstable (+${tel.max_growth_rate.toFixed(0)} /s)`;
     pill.className = 'pill-btn ' + (tel.is_stable ? 'active' : 'warn');
   }
-  document.getElementById('ro-fx').textContent = `${tel.fx_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-fy').textContent = `${tel.fy_kHz.toFixed(2)} kHz`;
-  document.getElementById('ro-fz').textContent = `${tel.fz_kHz.toFixed(2)} kHz`;
+  document.getElementById('ro-fx').textContent = kHz(tel.fx_kHz);
+  document.getElementById('ro-fy').textContent = kHz(tel.fy_kHz);
+  document.getElementById('ro-fz').textContent = kHz(tel.fz_kHz);
   document.getElementById('ro-qx').textContent = `${tel.q[0].toFixed(3)} / ${tel.a[0].toFixed(3)}`;
   document.getElementById('ro-qz').textContent = `${tel.q[2].toFixed(3)} / ${tel.a[2].toFixed(3)}`;
-  document.getElementById('ro-mm').textContent = `${tel.x_micromotion_um.toFixed(2)} μm`;
+  const v = tel.vertical_axis;
+  document.getElementById('ro-shift').textContent = `x ${signed(tel.x_eq_stray_um, 2)} · ${v} ${signed(tel.sag_um, 2)} μm`;
+  document.getElementById('ro-mm').textContent = `x ${signed(tel.x_micromotion_um, 3)} · ${v} ${signed(tel.sag_micromotion_um, 3)} μm`;
 }
 
 function syncSlidersFromState() {

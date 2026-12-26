@@ -9,7 +9,9 @@ floor), saving and the summary printed by `info`.
 """
 
 import time
+import warnings
 from os import makedirs
+from os.path import exists
 
 import numpy as np
 
@@ -20,6 +22,7 @@ from levisim.core.units import (
     μs,
 )
 from levisim.core.utils import generate_time_array, save_variable_to_pickle
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.data.trace import Trace
 from levisim.simulation.backends import (
     BACKENDS,
@@ -49,7 +52,8 @@ class StochasticSimulation:
         RK_method ['vector_4']: 'vector_4' (Kasdin stochastic RK4), 'vector_2' (improved Euler,
             Heun), 'baoab' (Langevin splitting, where the simulation supports it) or an Integrator
             instance (see levisim.simulation.integrators). 'vector_4' adds a numerical damping
-            ≈ Ω⁴Δt³/12 that can dominate gas damping in high vacuum (see `KasdinRK4`)
+            ≈ Ω⁴Δt³/12 that can dominate gas damping in high vacuum (see `KasdinRK4`). levisim's
+            simulations warn when Δt is too long for the motion (see levisim.simulation.time_step)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         backend ['auto']: 'numpy' (the reference time loop), 'numba' (compiled kernels, needs
@@ -59,9 +63,11 @@ class StochasticSimulation:
             configuration without a compiled kernel falls back to NumPy; an explicit 'numba' raises
             UnsupportedBackendError for it instead. self.backend_used says which ran.
         detection_floor [0]: one-sided white noise PSD added to the recorded traces only (a number,
-            or a dict per trace label) [trace units²/Hz]
+            or a dict per trace label, see `detection_floor_labels`) [trace units²/Hz]
         zero_mean [True]: subtract each trace's mean
-        save, save_dir, save_description, save_fmt: optional pickling of the instance
+        save [False], save_dir ['pickle'], save_description ['default'], save_fmt ['.0e']: pickles the
+            finished simulation to save_dir/save_name. The name (`save_name`) has the description, but
+            not the seed; a file of the same name is overwritten with a warning
         debug, rk_loop_debug [False]: extra DEBUG logging, and per-step TRACE logging of the loop
 
     A subclass provides the system through these hooks:
@@ -77,6 +83,9 @@ class StochasticSimulation:
       consumes the random numbers exactly as `integrator.integrate` does (return None when the
       configuration has no kernel, after setting self.compiled_kernel_unsupported to the reason;
       NumPy is then used with backend='auto' and UnsupportedBackendError raised with 'numba')
+    - optionally `step_impulse`: a callable (t0, t1) -> the change of the state between two times by
+      impulsive forces that `drift` leaves out (the kicks of a trap), or None (the default); the
+      integrators spread it evenly over each step (see Integrator.integrate)
     - optionally `prepare_numpy_loop()` and `release_numpy_loop()`: called just before and just after
       the NumPy time loop (e.g. to resolve the force dispatch once per run instead of once per drift
       evaluation)
@@ -86,6 +95,8 @@ class StochasticSimulation:
     project_state = None
     # optional callable (X, dW) -> state_noise applied per step (e.g. RigidBodySimulation rotating noise)
     noise_apply = None
+    # optional callable (t0, t1) -> change of the state by impulsive forces (e.g. the kicks of a trap)
+    step_impulse = None
 
     default_num_samples = 1*megasamples
     default_Δt = 0.1*μs
@@ -127,6 +138,7 @@ class StochasticSimulation:
         self.zero_mean = kwargs.get('zero_mean', True)  # subtract the mean of the time traces from all values
 
         self.configure(**kwargs)
+        self._check_detection_floor()
 
         self.simulate_dynamics()
 
@@ -137,7 +149,14 @@ class StochasticSimulation:
 
         if self.save:
             makedirs(self.save_dir, exist_ok=True)
-            save_variable_to_pickle(self, self.save_dir + '/' + self.save_name)
+            path = self.save_dir + '/' + self.save_name
+            if exists(path):
+                warnings.warn(
+                    f'{type(self).__name__} overwrites {path}, a run that was saved under the same name before (the seed is not'
+                    ' part of the name): pass another save_description to keep both',
+                    LevisimWarning, stacklevel=user_stacklevel(),
+                )
+            save_variable_to_pickle(self, path)
 
     # ------------------------------------------------------------------------------------------
     # hooks for subclasses
@@ -245,13 +264,17 @@ class StochasticSimulation:
                 self.backend_used = 'numba'
         if X is None:
             # a subclass with a constrained state (RigidBodySimulation) projects after every step
-            # or rotates its noise with the instantaneous state; keywords are passed only when set
+            # or rotates its noise with the instantaneous state, and a trap with kicks adds their
+            # impulse per step; keywords are passed only when set
             # so integrators written before them keep working
             extra_kwargs = {}
             if self.project_state is not None:
                 extra_kwargs['project'] = self.project_state
             if self.noise_apply is not None:
                 extra_kwargs['noise_apply'] = self.noise_apply
+            step_impulse = self.step_impulse
+            if step_impulse is not None:
+                extra_kwargs['impulse'] = step_impulse
             # (looked up with getattr: duck-typed systems that borrow simulate_dynamics may lack them)
             getattr(self, 'prepare_numpy_loop', _no_hook)()
             try:
@@ -268,6 +291,13 @@ class StochasticSimulation:
             self.num_samples, elapsed_seconds, 1e6 * elapsed_seconds / max(self.num_samples, 1), self.backend_used,
         )
 
+        if not np.all(np.isfinite(X[-1])):
+            step = int(np.argmin(np.isfinite(X).all(axis=1)))
+            warnings.warn(
+                f'{type(self).__name__}: the run diverged, its state is not finite from step {step} (t = {step * self.Δt:.4g} s) on.'
+                " Use a shorter time step or, where it is available, RK_method='baoab'",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
         self.X = X
         self.record(X)
 
@@ -288,10 +318,24 @@ class StochasticSimulation:
             zero_mean=self.zero_mean,
         )
 
+    def detection_floor_labels(self):
+        """The labels that a `detection_floor` given as a dict can have (hook; None, the default, accepts any)"""
+
+    def _check_detection_floor(self):
+        """Raises ValueError, before the integration, for a `detection_floor` that no trace would get"""
+        labels = self.detection_floor_labels()
+        if labels is None or not self.detection_floor:
+            return
+        unknown = [label for label in self.detection_floor if label not in labels] if isinstance(self.detection_floor, dict) else []
+        if unknown or not labels:
+            raise ValueError(f'detection_floor = {self.detection_floor}: {type(self).__name__} can add one to the traces'
+                             f' {list(labels)}{", not to " if unknown else ""}{", ".join(map(repr, unknown))}')
+
     def detection_floor_for(self, axis):
         """
-        One-sided PSD of the white detection (imprecision) noise for a given trace label
-        `detection_floor` may be a single number (all traces) or a dict {'x': ..., 'y': ..., 'z': ...}
+        One-sided PSD of the white detection (imprecision) noise for a given trace label, one of
+        `detection_floor_labels` (e.g. 'x', or 'x1' for the first of several particles). A label that
+        is left out of a dict has none
         [m²/Hz for positions]
         """
         if isinstance(self.detection_floor, dict):

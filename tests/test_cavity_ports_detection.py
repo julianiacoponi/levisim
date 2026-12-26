@@ -36,6 +36,7 @@ from levisim.physics.bead import Bead
 from levisim.physics.cavity import Cavity
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation import (
+    CavitySimulation,
     Heterodyne,
     Homodyne,
     PhaseNoise,
@@ -121,6 +122,18 @@ def test_ports_set_kappa_and_are_checked():
         Cavity(κ=100e3, κ_loss=100e3)
 
 
+@pytest.mark.parametrize('given', [{}, dict(κ=160e3), dict(κ_ports=(100e3, 50e3), κ_loss=10e3)])
+@pytest.mark.parametrize('name, value', [('κ_ports', (90e3, 40e3, 20e3)), ('κ_loss', 30e3), ('w', 50e-6), ('L', 2e-2), ('Finesse', 1e5)])
+def test_a_cavity_with_an_assigned_parameter_is_the_cavity_made_with_it(given, name, value):
+    settings = {**given, name: value}
+    if name == 'κ_ports':
+        settings.pop('κ', None)  # the ports set κ
+    made, assigned = Cavity(**settings), Cavity(**given)
+    setattr(assigned, name, value)
+    for quantity in ('κ', 'port_rates', 'detected_port_efficiency', 'E0', 'V', 'xR'):
+        assert getattr(assigned, quantity) == getattr(made, quantity), quantity
+
+
 def test_an_explicit_single_port_changes_no_number(single, κ):
     explicit = shelf_multitrap(κ_ports=(κ,))
     assert not explicit.cavity.has_default_ports and explicit.cavity.κ == κ
@@ -184,15 +197,22 @@ def test_every_port_of_the_simulation_matches_multitrap(κ):
     for label, port in (('port0', 0), ('port1', 1)):
         mtrap.cavity.detected_port = port
         np.testing.assert_allclose(sim.record_spectrum(label, F, kind='continuous'), symmetrised_homodyne(mtrap, F, sim.Δt),
-                                   rtol=1e-9)
+                                   rtol=3e-13)
         f, S = sim.averaged_psd(label, num_segments=16)
         band = (f > 20e3) & (f < 390e3)
         r = S[band] / symmetrised_homodyne(mtrap, f[band], sim.Δt)
         assert abs(np.median(r) - 1) < 0.03 and abs(np.mean(r) - 1) < 0.03, (label, np.median(r), np.mean(r))
     mtrap.cavity.detected_port = 1
-    # the two ports see the same cavity field, so their records are correlated
-    c = np.corrcoef(sim.records['port0'].ravel(), sim.records['port1'].ravel())[0, 1]
-    assert abs(c) > 0.02
+    # the two ports see the same cavity field: the excess noise is s·κ_j/κ, and their records are correlated, not
+    # anticorrelated, by √(κ_0·κ_1)/κ·s (0.78 of their noise between 120 and 170 kHz; five seeds are within 0.013)
+    s = [(sim.record_spectrum(label, F) - 1) / share for label, share in (('port0', 0.6), ('port1', 0.3))]
+    np.testing.assert_allclose(s[0], s[1], rtol=1e-12, atol=1e-13)
+    f = np.fft.rfftfreq(2**17, sim.Δt)
+    lines = (f > 120e3) & (f < 170e3)
+    a, b = (np.fft.rfft(sim.records[label].reshape(-1, 2**17), axis=1)[:, lines] for label in ('port0', 'port1'))
+    correlation = np.sum((a.conj() * b).real) / np.sqrt(np.sum(np.abs(a)**2) * np.sum(np.abs(b)**2))
+    s = np.mean(sim.record_spectrum('port1', f[lines]) - 1) / 0.3
+    assert correlation == pytest.approx(np.sqrt(0.6 * 0.3) * s / np.sqrt((0.6 * s + 1) * (0.3 * s + 1)), abs=0.05)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -203,7 +223,7 @@ def test_detection_efficiency_scales_the_signal_above_shot_noise(single):
     sim = single.simulate(num_samples=2**17, seed=6, num_trajectories=8,
                           detection=[Homodyne(label='ideal'), Homodyne(η=η, label='lossy')])
     # exact: S_η − 1 = η·(S_1 − 1) for the sampled records (white vacuum is not aliased)
-    np.testing.assert_allclose(sim.record_spectrum('lossy', F) - 1, η * (sim.record_spectrum('ideal', F) - 1), rtol=1e-6)
+    np.testing.assert_allclose(sim.record_spectrum('lossy', F) - 1, η * (sim.record_spectrum('ideal', F) - 1), rtol=3e-11)
     f, S_ideal = sim.averaged_psd('ideal', num_segments=16)
     _, S_lossy = sim.averaged_psd('lossy', num_segments=16)
     peaks = (f > 120e3) & (f < 170e3)
@@ -264,7 +284,7 @@ def test_voltage_conversion_and_electronic_noise(single):
     assert sim.traces['homodyne'].units == 'V' and sim.traces['snu'].units == 'shot noise units'
     shot = 2 * ELEMENTARY_CHARGE * 0.7 * 1e-3 * 1e4**2      # one-sided 2·e·I·G²
     f = np.array([3e6, 4e6])
-    np.testing.assert_allclose(2 * sim.record_spectrum('homodyne', f), shot + floor, rtol=1e-4)
+    np.testing.assert_allclose(2 * sim.record_spectrum('homodyne', f), shot + floor, rtol=3e-5)
     np.testing.assert_allclose(sim.record_spectrum('homodyne', F),
                                volts.volts_per_shot_noise_unit()**2 * sim.record_spectrum('snu', F) + floor / 2, rtol=1e-12)
     fs, S = sim.averaged_psd('homodyne', num_segments=8, one_sided=True)
@@ -272,17 +292,72 @@ def test_voltage_conversion_and_electronic_noise(single):
     assert abs(np.mean(S[far]) / (shot + floor) - 1) < 0.01
 
 
-def test_photon_number_in_volts_uses_the_mean_detected_power():
+def test_photon_number_in_volts_is_the_photocurrent_of_the_detected_photons(levisim_warnings):
+    """
+    η·Φ̄ photoelectrons per second make the current I = e·η·Φ̄ with the shot noise 2e·I·G², whatever the responsivity ℛ: η
+    includes the photodiode's quantum efficiency ℛħω/e, which was multiplied in a second time
+    """
     mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, cavity_kwargs=shelf.DEFAULT_cavity_kwargs,
                       gas_kwargs=shelf.DEFAULT_gas_kwargs, beads=[Bead(Φ=node - 20 * degrees)])
-    volts = VoltageConversion(responsivity=0.6, transimpedance_gain=2e3)
-    sim = mtrap.simulate(num_samples=64, seed=0, detection=[PhotonNumber(η=0.5, volts=volts), PhotonNumber(η=0.5, label='snu')])
-    record = sim.detection[0]
-    power = 0.5 * record.mean_flux * 1.054571817e-34 * mtrap.cavity.ω
-    np.testing.assert_allclose(record.shot_noise_power(sim), power, rtol=1e-9)
-    np.testing.assert_allclose(record.scale(sim), 2e3 * np.sqrt(ELEMENTARY_CHARGE * 0.6 * power), rtol=1e-9)
+    G, f = 2e3, np.array([1.4e5, 4e6])
+
+    def simulate(η, **options):
+        """The simulation, and its warnings"""
+        before = len(levisim_warnings)
+        sim = mtrap.simulate(num_samples=64, seed=0, detection=[PhotonNumber(η=η, label='flux', **options)])
+        return sim, list(levisim_warnings)[before:]
+
+    counted = simulate(0.5, units='photons/s')[0]
+    flux = mtrap.cavity.κ * abs(counted.static_field('cavity'))**2
+    for ℛ in (0.7, 0.6, 0.45):
+        sim, messages = simulate(0.5, volts=VoltageConversion(responsivity=ℛ, transimpedance_gain=G))
+        assert not messages
+        np.testing.assert_allclose(sim.records['flux'], G * ELEMENTARY_CHARGE * counted.records['flux'], rtol=1e-12)
+        np.testing.assert_allclose(sim.record_spectrum('flux', f), (G * ELEMENTARY_CHARGE)**2 * counted.record_spectrum('flux', f), rtol=1e-12)
+        shot_noise = 2 * ELEMENTARY_CHARGE * (ELEMENTARY_CHARGE * 0.5 * flux) * G**2     # one-sided
+        assert 2 * sim.record_spectrum('flux', f)[1] == pytest.approx(shot_noise, rel=0.02, abs=0)
+    # a diode of 0.7 A/W detects 82 % of the photons at 1064 nm
+    assert not simulate(0.8, volts=VoltageConversion(responsivity=0.7))[1]
+    (message,) = simulate(0.83, volts=VoltageConversion(responsivity=0.7))[1]
+    assert 'detects at most 0.815 of the photons' in message and message.endswith('pass η ≤ 0.815')
+    # a power that is given sets the shot noise, as for the other records
+    assert not simulate(1.0, volts=VoltageConversion(responsivity=0.7, power=1e-3))[1]
     with pytest.raises(ValueError, match='no local oscillator'):
         PhotonNumber(phase_noise=PhaseNoise.white(1e-9))
+
+
+def test_photon_number_is_the_detected_flux_along_the_static_field():
+    """|ᾱ + δa|² - |ᾱ|² = 2|ᾱ|·Re(e^(-i·arg ᾱ)·δa) at a detector of efficiency η, whose shot noise is the flux η|ᾱ|²"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, cavity_kwargs=shelf.DEFAULT_cavity_kwargs,
+                      gas_kwargs=shelf.DEFAULT_gas_kwargs, beads=[Bead(Φ=node - 20 * degrees)])
+    sim = mtrap.simulate(num_samples=4096, seed=3, detection=[
+        PhotonNumber(η=0.5, units='photons/s', label='flux'), PhotonNumber(η=0.5, label='snu'), PhotonNumber(label='ideal'),
+        Homodyne(θ=0.0, label='Q'), Homodyne(θ=np.pi / 2, label='P')])
+    ᾱ = -np.sqrt(mtrap.cavity.κ) * sim.static_field('cavity')
+    f = np.array([1.4e5, 3e6, 4e6])
+    flux = sim.record_spectrum('flux', f)
+    np.testing.assert_allclose(flux, 0.5 * abs(ᾱ)**2 * sim.record_spectrum('snu', f), rtol=1e-12)
+    np.testing.assert_allclose(flux[1:], 0.5 * abs(ᾱ)**2, rtol=0.02)
+    # the homodyne records are Q = a + a† and P = i(a - a†), so 2δa = Q - iP
+    along_the_field = np.real(np.exp(-1j * np.angle(ᾱ)) * (sim.records['Q'] - 1j * sim.records['P']))
+    # (the noises of linearly dependent records come from the square root of a singular covariance matrix, hence √ε)
+    np.testing.assert_allclose(sim.records['ideal'], along_the_field, rtol=0, atol=1e-7 * np.abs(along_the_field).max())
+    assert min(abs(ᾱ.real), abs(ᾱ.imag)) > 0.05 * abs(ᾱ), 'both homodyne records should matter'
+
+
+def test_flux_and_carrier_are_those_of_the_detected_port(κ, monkeypatch):
+    """Port 1 of 0.6 κ, 0.3 κ and a loss of 0.1 κ: it emits 0.3 κ·|ᾱ|² photons per second, and its carrier is 2√(η·0.3 κ)·|ᾱ|"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, beads=[Bead(Φ=node - 20 * degrees)], gas_kwargs=shelf.DEFAULT_gas_kwargs,
+                      cavity_kwargs={**shelf.DEFAULT_cavity_kwargs, 'κ_ports': (0.6 * κ, 0.3 * κ), 'κ_loss': 0.1 * κ, 'detected_port': 1})
+    α, η = complex(mtrap.cavity.αR, mtrap.cavity.αI), 0.3
+    flux = 0.3 * κ * abs(α)**2
+    monkeypatch.setattr(CavitySimulation, 'standard_normals', lambda self, shape: np.zeros(shape))
+    sim = mtrap.simulate(num_samples=64, detection=[PhotonNumber(η=η, units='photons/s', label='flux'),
+                                                    Homodyne(θ=-np.angle(-α), η=η, static_carrier=True, label='carrier')])
+    assert sim.detection[0].mean_flux == pytest.approx(flux, rel=1e-12)
+    shot_noise = sim.record_spectrum('flux', [4.5e6], kind='continuous')[0] / np.sinc(4.5e6 * sim.Δt)**2
+    assert shot_noise == pytest.approx(η * flux, rel=0.01)
+    np.testing.assert_allclose(sim.records['carrier'], 2 * np.sqrt(η * flux), rtol=1e-9)
 
 
 def test_records_load_as_experiment_data(single, tmp_path):

@@ -23,7 +23,6 @@ the depth of the trap and its three frequencies are that one pairing and its cur
 """
 import numpy as np
 
-from levisim.core.constants import ε0
 from levisim.ga import algebra
 from levisim.ga.algebra import mv
 
@@ -79,42 +78,21 @@ def plane_wave(amplitude, direction, polarisation):
 
 
 def _particle(optics, particle):
+    """
+    The particle and its dipole response (`Antivector- <- Bivector+`): the real part of its lab-frame
+    polarisability tensor in the medium around it, `FocussingOptics.effective_polarisability_tensor`
+    (the whole tensor, since the focussed field also has a component along the axis)
+    """
     from levisim.physics.bead import Bead
     particle = Bead(λ=optics.λ) if particle is None else particle
-    ε_m = optics.εr
-    rr_factor = optics.k**3 / (6 * np.pi * ε0 * ε_m)
-    α_lab = None
-    # The field induces a dipole relative to the *host* medium, not vacuum.
-    # Keep the full lab-frame tensor: the focus contains longitudinal fields.
-    if not np.isclose(ε_m, 1.0, rtol=0.0, atol=1e-15) and hasattr(particle, 'V'):
-        ε_p = getattr(particle, 'εr', None)
-        material = getattr(particle, 'material', None)
-        if material is not None and (ε_p is None or float(optics.λ) != getattr(particle, 'λ', None)):
-            ε_p = material.εr(float(optics.λ))
-        if ε_p is not None:
-            # In a homogeneous host the ellipsoid response is evaluated at
-            # relative contrast ε_p/ε_m, with the host permittivity as prefactor.
-            from levisim.physics.shapes import ellipsoid_polarisability
-            L = getattr(particle, 'depolarisation_factors', np.full(3, 1 / 3))
-            α_body = ε_m * ellipsoid_polarisability(particle.V, ε_p / ε_m, L)
-            α_lab = particle.to_lab_frame(α_body) if hasattr(particle, 'to_lab_frame') else α_body
-    if α_lab is None and hasattr(particle, 'lab_polarisability_tensor'):
-        α_lab = particle.lab_polarisability_tensor(optics.λ, radiation_reaction=False)
-    if α_lab is not None:
-        α_lab = np.asarray(α_lab, dtype=complex)
-        α_eff_lab = np.linalg.solve(np.eye(3) - 1j * rr_factor * α_lab, α_lab)
-        α_real = np.real(α_eff_lab)
-        if np.allclose(α_real, α_real[0, 0] * np.eye(3), rtol=1e-12, atol=0.0):
-            return particle, algebra.polarisability(float(α_real[0, 0]))
-        terms = [
-            float(α_real[i, j]) * algebra.axes[i] * (algebra.Field & algebra.swept_planes[j])
-            for i in range(3) for j in range(3) if α_real[i, j] != 0.0
-        ]
-        response = sum(terms[1:], terms[0]) if terms else algebra.polarisability(0.0)
-        return particle, response                                     # Antivector- <- Bivector+
-    α0 = particle.α
-    α_eff = α0 / (1 - 1j * rr_factor * α0)
-    return particle, algebra.polarisability(float(np.real(α_eff)))    # Antivector- <- Bivector+
+    α = np.real(optics.effective_polarisability_tensor(particle))
+    if np.allclose(α, α[0, 0] * np.eye(3), rtol=1e-12, atol=0.0):
+        return particle, algebra.polarisability(float(α[0, 0]))
+    terms = [
+        float(α[i, j]) * algebra.axes[i] * (algebra.Field & algebra.swept_planes[j])
+        for i in range(3) for j in range(3) if α[i, j] != 0.0
+    ]
+    return particle, sum(terms[1:], terms[0])
 
 
 def trap_energy(field, response):
@@ -150,36 +128,46 @@ def trap_depth(optics, particle=None):
     return float(-trap_energy(focus_field(optics, 0.0, 0.0, 0.0), response))
 
 
-def axial_force_ratio(optics, particle=None, reach=8e-6, samples=801):
+def axial_force_ratio(optics, particle=None, reach=None, samples=4001):
     """
     The local ratio of restoring gradient force to scattering force at the point of largest axial
     restoring gradient force on the main focal lobe downstream of the focus (levisim's
-    `F_scattering` of the local energy flow, which the stress-energy map of the field reads along z
-    at that same height). Above 1 the gradient force overcomes the push of the scattered light at
-    the gradient peak; below 1 the sphere is driven out along the beam
+    `FocussingOptics.F_scattering` at that same height). Above 1 the gradient force overcomes the
+    push of the scattered light at the gradient peak; below 1 the sphere is driven out along the beam.
+
+    The largest force is sought at `samples` heights from the focus to `reach` [m]. By default the
+    window follows the length of the focus: 1.5 wavelengths in the medium over sin²θ_max, about twice
+    the distance of that point, and longer if it is not inside (an underfilled lens). A given `reach`
+    that ends before it raises a ValueError.
     [1]
     """
     particle, response = _particle(optics, particle)
-    z = np.linspace(0.0, reach, samples)
-    F = focus_field(optics, 0.0, 0.0, z)
-    energy = trap_energy(F, response)
-    restoring = np.gradient(energy, z)                              # dU/dz > 0 pulls back towards the focus
-    non_positive = np.where((z > 0.0) & (restoring <= 0.0))[0]
-    end = int(non_positive[0]) if len(non_positive) else len(z)
-    lobe = slice(1, max(2, end))                                    # the main lobe, before the first turn
-    peak = int(np.argmax(restoring[lobe])) + 1
-    _, flow = algebra.mean_energy_flow(F)
-    intensity_z = float(np.real(flow[peak, 2]) / optics.Z_impedance)
-    push = float(np.real(np.ravel(optics.F_scattering(intensity_z, particle=particle))[0]))
+    window = 1.5 * 2 * np.pi / optics.k / np.sin(optics.θ_max)**2 if reach is None else float(reach)
+    while True:
+        z = np.linspace(0.0, window, samples)
+        energy = trap_energy(focus_field(optics, 0.0, 0.0, z), response)
+        restoring = np.gradient(energy, z)                          # dU/dz > 0 pulls back towards the focus
+        non_positive = np.where((z > 0.0) & (restoring <= 0.0))[0]
+        end = int(non_positive[0]) if len(non_positive) else len(z)
+        lobe = slice(1, max(2, end))                                # the main lobe, before the first turn
+        peak = int(np.argmax(restoring[lobe])) + 1
+        if peak < samples - 1:
+            break
+        if reach is not None:
+            raise ValueError(f'the restoring force still grows at reach = {window:.3g} m: give a larger reach, or none')
+        window *= 2
+    push = optics.F_scattering(0.0, 0.0, z[peak], particle=particle)[2]
     return float(restoring[peak] / push)
 
 
 def gouy_phase(optics, z, num_nodes=200):
     """
     The phase of the on-axis field, read along the polarisation, relative to a plane wave exp(ikz),
-    unwrapped and zero at the focus: the Gouy phase of the focussed beam. It runs through less than
-    the paraxial π at high NA only because the window of z is finite; far from the focus it tends
-    to ∓π/2. References z = 0 even when 0 is not inside `z`.
+    unwrapped and zero at the focus: the Gouy phase of the focussed beam. Far from the focus it swings
+    about ∓π/2 by ±arcsin(q), because light from the rim of the aperture meets the light from its
+    centre: q = √s (1 + s)/2 times the apodisation at the rim, with s the cosine of the rim's angle
+    (q = 0.52 for the default optics, a swing of ±0.35 of π/2). It tends to ∓π/2 only for an aperture
+    that the beam underfills, q → 0. References z = 0 even when 0 is not inside `z`.
     [rad]
     """
     z = np.asarray(z, dtype=float)

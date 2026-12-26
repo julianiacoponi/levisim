@@ -83,8 +83,12 @@ import warnings
 import numpy as np
 
 from levisim.core.constants import ε0, π
-from levisim.core.warnings import LevisimWarning
-from levisim.physics.interactions.base import Interaction, as_positions, particle_radius
+from levisim.core.warnings import LevisimWarning, user_stacklevel
+from levisim.physics.interactions.base import (
+    Interaction,
+    as_positions,
+    particle_half_dimensions,
+)
 
 __all__ = [
     'OpticalBinding',
@@ -238,7 +242,7 @@ def tweezer_polarisation(tweezer):
     return np.real(e).astype(float)
 
 
-def tweezer_field(tweezer, s, order=2, model='gaussian', polarisation=None):
+def tweezer_field(tweezer, s, order=2, model='gaussian', polarisation=None, φ=None):
     """
     Complex field of a Tweezer at the displacement s from its focus, and its derivatives ::
 
@@ -251,14 +255,14 @@ def tweezer_field(tweezer, s, order=2, model='gaussian', polarisation=None):
     whose modulus is `Tweezer.E_field_amplitude`; model='plane_wave': S = i k z. The polarisation ê is
     the tweezer's Jones vector (`Tweezer.polarisation`): real for linear light (lab y by default), so
     the arithmetic of the default tweezer is unchanged, and complex for circular or elliptical light;
-    `polarisation` (a 3-vector) replaces it.
+    `polarisation` (a 3-vector) replaces it. φ [rad] replaces the tweezer's phase `Tweezer.φ`.
     s: shape (3,) [m]
     [V/m, V/m², V/m³]
     """
     x, y, z = (float(value) for value in s)
     k = tweezer.k
     e = tweezer_polarisation(tweezer) if polarisation is None else polarisation
-    amplitude = tweezer.E0 * np.exp(1j * tweezer.φ) * e
+    amplitude = tweezer.E0 * np.exp(1j * (tweezer.φ if φ is None else φ)) * e
     dS = np.zeros(3, dtype=complex)
     d2S = np.zeros((3, 3), dtype=complex)
     if model == 'plane_wave':
@@ -299,7 +303,8 @@ class OpticalBinding(Interaction):
     Keyword arguments (defaults in brackets):
 
     - traps [None]: the Traps of the particles, in order (their tweezers and foci `position`); None
-      to let the host attach them (`attach_traps`)
+      to let the host attach them (`attach_traps`). One object may serve several systems, each with
+      its own traps; `forces` called on the object itself then uses those of the last one
     - order ['first']: 'first' (second order in the polarisabilities, the published optical binding
       force) or 'self_consistent' (the coupled-dipole equations solved exactly)
     - tweezer_field ['gaussian']: 'gaussian' (levisim's paraxial beam, with the Gouy phase) or
@@ -316,8 +321,14 @@ class OpticalBinding(Interaction):
     The stiffness blocks are analytic for order='first' and fourth-order (Richardson-extrapolated)
     central differences of `forces` for 'self_consistent'; `stiffness_blocks(..., method=...)`
     chooses either for cross-validation.
+
+    Attribute `tweezer_phase_sign_convention` [+1]: the sign s of the tweezer phases in the fields,
+    E ∝ exp(i·s·φ). The host sets it (MultiTrap and the nonlinear CavitySimulation to MultiTrap's
+    keyword of this name, MultiParticleFreeSpaceSimulation to +1), so that the binding and the cavity
+    see the same light.
     """
 
+    tweezer_phase_sign_convention = 1
     is_conservative = False
     is_reciprocal = False
 
@@ -356,6 +367,14 @@ class OpticalBinding(Interaction):
                 tweezers.append(trap.tweezer)
             except ValueError as error:
                 raise ValueError(f'OpticalBinding: trap {n} has no tweezer to polarise its particle') from error
+            others = sum(element.is_optical for element in getattr(trap, 'fields', ())) - 1
+            if others > 0:
+                self._warn_once(
+                    ('tweezers', n),
+                    'trap {} holds {} more optical element(s) besides its first tweezer (λ = {:.6g} nm): only the light'
+                    ' of the first one binds, so the force depends on their order; put the tweezer whose light the'
+                    ' particles share first', n, others, tweezers[-1].λ * 1e9,
+                )
         self.traps = traps
         self.tweezers = tweezers
         self.foci = np.array([np.asarray(getattr(trap, 'position', np.zeros(3)), dtype=float) for trap in traps])
@@ -382,7 +401,8 @@ class OpticalBinding(Interaction):
         if key in self._warned:
             return
         self._warned.add(key)
-        warnings.warn(f'OpticalBinding: {message.format(*args)} (warned once per instance)', LevisimWarning, stacklevel=3)
+        warnings.warn(f'OpticalBinding: {message.format(*args)} (warned once per instance)', LevisimWarning,
+                      stacklevel=user_stacklevel())
 
     @property
     def label(self):
@@ -426,6 +446,13 @@ class OpticalBinding(Interaction):
             return np.array([0.0, 1.0, 0.0])
         return tweezer_polarisation(self.tweezers[n])
 
+    def tweezer_phase(self, n):
+        """
+        The phase of tweezer n in the fields, `tweezer_phase_sign_convention`·`Tweezer.φ`
+        [rad]
+        """
+        return self.tweezer_phase_sign_convention * self.tweezers[n].φ
+
     def interacting_pairs(self, num_particles):
         """The pairs (n, m), n < m as given, whose tweezers share a wavelength"""
         pairs = []
@@ -448,7 +475,7 @@ class OpticalBinding(Interaction):
         u, du, d2u, α = [], [], [], []
         for n in range(N):
             fields = tweezer_field(self.tweezers[n], positions[n] - self.foci[n], order=order, model=self.tweezer_field,
-                                   polarisation=self.polarisation_of(n))
+                                   polarisation=self.polarisation_of(n), φ=self.tweezer_phase(n))
             u.append(fields[0])
             du.append(fields[1] if order >= 1 else None)
             d2u.append(fields[2] if order >= 2 else None)
@@ -460,11 +487,12 @@ class OpticalBinding(Interaction):
             return
         self._warned.add('validity')
         for n, particle in enumerate(particles):
-            radius = particle_radius(particle)
-            if radius is not None and self.tweezers[n].k * radius > 0.6:
+            _, R = particle_half_dimensions(particle)
+            if self.tweezers[n].k * R > 0.6:
                 warnings.warn(
-                    f'OpticalBinding: particle {n} has kR = {self.tweezers[n].k * radius:.3g} > 0.6, where the'
-                    ' point-dipole model is inaccurate (warned once per instance)', LevisimWarning, stacklevel=2,
+                    f'OpticalBinding: particle {n} has kR = {self.tweezers[n].k * R:.3g} > 0.6 (R: its radius or'
+                    ' largest half-dimension), where the point-dipole model is inaccurate (warned once per'
+                    ' instance)', LevisimWarning, stacklevel=user_stacklevel(),
                 )
         if self.tweezer_field != 'gaussian':
             return
@@ -476,7 +504,7 @@ class OpticalBinding(Interaction):
                     warnings.warn(
                         f'OpticalBinding: the (neglected) field of tweezer {b} at particle {a} is {other / own:.3g} of'
                         " its own tweezer's: the tweezer envelopes overlap (warned once per instance)",
-                        LevisimWarning, stacklevel=2,
+                        LevisimWarning, stacklevel=user_stacklevel(),
                     )
 
     def induced_dipoles(self, positions, particles):

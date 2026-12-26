@@ -10,31 +10,50 @@ is what `MultiTrap` linearises. The two methods are the interface shared with ev
 - ``stiffness_blocks(positions0, particles)`` -> ndarray (N, N, 3, 3) [N/m], with
   ``K[j, k, a, b] = -∂F_j,a/∂r_k,b`` at positions0
 
-`PairInteraction` is the common case of a central pair potential U(r) of the distance r between two particles, for which the
-forces, the potential and the stiffness blocks follow from U'(r) and U''(r) in closed form.
+`PairInteraction` is the common case of a central pair potential U(r) of the distance r between two
+particles, for which the forces, the potential and the stiffness blocks follow from U'(r) and U''(r)
+in closed form.
 """
 
+import copy
 import itertools
 
 import numpy as np
+
+from levisim.core.constants import π
 
 __all__ = [
     'Interaction',
     'PairInteraction',
     'as_positions',
     'attach_interaction_traps',
+    'particle_half_dimensions',
     'particle_radius',
 ]
 
 
-def attach_interaction_traps(interaction, traps):
+def attach_interaction_traps(interaction, traps, tweezer_phase_sign_convention=1):
     """
-    Give an interaction the host's Traps (`Interaction.attach_traps`), if it takes them; objects that
-    only implement `forces` and `stiffness_blocks` are left alone
+    The interaction for a host with these Traps, which it is given (`Interaction.attach_traps`), and with
+    the sign s of the tweezer phases in the fields, E ∝ exp(i·s·φ) (`tweezer_phase_sign_convention` of
+    MultiTrap, +1 elsewhere), if it has that attribute (`OpticalBinding`)
+
+    An interaction that takes one of the two is copied, so that one object can serve several hosts: the
+    next host does not change the forces of this one. The object itself takes them as well, for a call of
+    its own methods. Any other object, e.g. one with only `forces` and `stiffness_blocks`, is returned
+    as it is.
     """
-    attach = getattr(interaction, 'attach_traps', None)
-    if attach is not None:
-        attach(traps)
+    takes_traps = getattr(type(interaction), 'attach_traps', None) is not Interaction.attach_traps and hasattr(interaction, 'attach_traps')
+    has_sign = hasattr(interaction, 'tweezer_phase_sign_convention')
+    if not takes_traps and not has_sign:
+        return interaction
+    own = copy.copy(interaction)
+    for item in (interaction, own):
+        if takes_traps:
+            item.attach_traps(traps)
+        if has_sign:
+            item.tweezer_phase_sign_convention = tweezer_phase_sign_convention
+    return own
 
 
 def as_positions(positions, num_particles=None):
@@ -54,6 +73,34 @@ def particle_radius(particle):
     """
     radius = getattr(particle, 'r', None)
     return None if radius is None else float(radius)
+
+
+def particle_half_dimensions(particle):
+    """
+    (inscribed, largest) of a particle: the radius of the largest sphere about its centre of mass that
+    fits inside it, and its largest half-dimension (semi-axis, radius or half length)
+
+    Both are r for a sphere. A particle of unknown shape (`TabulatedParticle`) gives 0 and the radius
+    of the sphere of its volume (its largest half-dimension is not smaller), or 0 without a volume.
+    [m]
+    """
+    radius = particle_radius(particle)
+    if radius is not None:
+        return radius, radius
+    from levisim.physics.shapes import Cylinder, Dumbbell, Ellipsoid
+    if isinstance(particle, Ellipsoid):
+        return min(particle.semi_axes), max(particle.semi_axes)
+    if isinstance(particle, Cylinder):
+        half_dimensions = particle.length / 2, particle.radius
+        return min(half_dimensions), max(half_dimensions)
+    if isinstance(particle, Dumbbell):
+        z1, z2 = particle.sphere_positions
+        inscribed = max(0.0, particle.r1 - abs(z1), particle.r2 - abs(z2))
+        return inscribed, (particle.r1 + particle.separation + particle.r2) / 2
+    try:
+        return 0.0, float((3 * particle.V / (4*π))**(1/3))
+    except (AttributeError, NotImplementedError, ValueError):
+        return 0.0, 0.0
 
 
 class Interaction:
@@ -126,7 +173,8 @@ class Interaction:
     def attach_traps(self, traps):
         """
         Called by every host (MultiTrap, MultiParticleFreeSpaceSimulation, the nonlinear
-        CavitySimulation) with its Traps, in the order of the particles, before the first `forces`.
+        CavitySimulation) with its Traps, in the order of the particles, before the first `forces`. The
+        host uses a shallow copy of an interaction that implements this method (`host.interactions`).
         Interactions that need more than the particles (e.g. `OpticalBinding`, which needs the tweezers
         and their foci) keep them; the default does nothing.
         """
@@ -189,10 +237,28 @@ class PairInteraction(Interaction):
         """(U, dU/dr, d²U/dr²) of one pair at centre-to-centre distance r [J, N, N/m]"""
         raise NotImplementedError
 
+    def contact_distance(self, particle_j, particle_k):
+        """
+        The centre-to-centre distance at which the two particles touch; 0 (the default) for points
+        [m]
+        """
+        return 0.0
+
     def check_separation(self, r, particle_j, particle_k):
-        """Hook to reject separations outside the model's validity (raises ValueError)"""
-        if not r > 0:
-            raise ValueError(f'{self.label}: two particles at the same position')
+        """
+        Hook to reject separations outside the model's validity (raises ValueError): here those up to
+        `contact_distance`, which the compiled time loops check too, at every evaluation of the forces
+        """
+        contact = self.contact_distance(particle_j, particle_k)
+        if r > contact:
+            return
+        if np.isnan(r):
+            reason = 'the distance between two particles is nan (has the integration diverged?)'
+        elif contact == 0:
+            reason = 'two particles at the same position'
+        else:
+            reason = f'the particles overlap (centre-to-centre distance {r:.4g} m ≤ R_j + R_k = {contact:.4g} m)'
+        raise ValueError(f'{self.label}: {reason}')
 
     def _pair_geometry(self, positions, j, k, particles):
         displacement = positions[j] - positions[k]

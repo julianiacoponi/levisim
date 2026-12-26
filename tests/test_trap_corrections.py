@@ -8,20 +8,26 @@ Corrections of `Trap` and its use in `MultiTrap` (levisim 1.0)
 - a hybrid Paul trap in `MultiTrap` has the exact (Floquet) secular frequencies, checked against an
   independent Hill-determinant solution of Mathieu's equation
 - directed force noise β: √2 for the tweezer shorthand, 0 for traps built with fields=
-- the finite-size torque is on by default for non-spherical particles, off for spheres
+- the finite-size torque is on by default for non-spherical particles in optical and magnetic traps,
+  off for spheres
 """
 import numpy as np
 import pytest
+from numpy.polynomial import chebyshev
+from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from levisim.core.constants import ħ
-from levisim.core.units import Hz, mbar, mm, nm
+from levisim.core.units import Hz, mbar, mm, nm, μm
+from levisim.core.warnings import LevisimWarning
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.physics import Spheroid
 from levisim.physics.bead import Bead
 from levisim.physics.fields import HarmonicPotential, PaulTrap
+from levisim.physics.gas import Gas
 from levisim.physics.particle import Sphere
 from levisim.physics.shapes import Dumbbell, Ellipsoid
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.trap import Trap
 from levisim.physics.tweezer import Tweezer
 
@@ -40,12 +46,13 @@ def test_potential_curvature_is_the_stiffness_and_its_gradient_the_force():
     for j, axis in enumerate('xyz'):
         e = np.eye(3)[j] * h
         curvature = (trap.Utw(*e) - 2 * trap.Utw(0, 0, 0) + trap.Utw(*(-e))) / h**2
-        assert curvature == pytest.approx(trap.kj[axis], rel=1e-5)
+        assert curvature == pytest.approx(trap.kj[axis], rel=1e-5, abs=0)
     r = np.array([0.13, -0.21, 0.4]) * trap.tweezer.w0
+    h = 1e-4 * trap.tweezer.w0          # truncation error (h/w0)² ~ 1e-8 of the force
     gradient = np.array([(trap.Utw(*(r + h*e)) - trap.Utw(*(r - h*e))) / (2*h) for e in np.eye(3)])
-    assert -gradient == pytest.approx(np.array(trap.Ftw(*r)), rel=1e-6)
-    assert trap.U_depth == pytest.approx(np.real(trap.α_eff) * trap.tweezer.E0**2 / 4, rel=1e-14)
-    assert trap.v_escape == pytest.approx(np.sqrt(2 * trap.U_depth / trap.bead.m), rel=1e-14)
+    assert -gradient == pytest.approx(np.array(trap.Ftw(*r)), rel=1e-7, abs=0)
+    assert trap.U_depth == pytest.approx(np.real(trap.α_eff) * trap.tweezer.E0**2 / 4, rel=1e-14, abs=0)
+    assert trap.v_escape == pytest.approx(np.sqrt(2 * trap.U_depth / trap.bead.m), rel=1e-14, abs=0)
     assert trap.tweezer.potential(r, trap.bead) == trap.Utw(*r)
 
 
@@ -92,6 +99,61 @@ def _mechanical_frequencies(mt):
     # the cavity mode decays at κ/2, the mechanics at the (tiny) gas damping
     mechanical = λ[np.abs(λ.real) < 1e-3 * np.abs(λ.imag).max()]
     return np.sort(np.abs(mechanical.imag))[::2]
+
+
+@pytest.mark.parametrize('wx0, wy0, percent', [
+    (0.9276, 1.0679, None), (0.67, 0.77, None), (0.8, 1.0, None), (0.8, 1.1, 9), (1.2, 0.6, 31),
+])
+def test_axial_frequency_of_an_elongated_focus(wx0, wy0, percent, levisim_warnings):
+    """
+    The curvature on the axis of a paraxial beam of the same focus, summed from its plane waves
+    exp(-(qx² wx0² + qy² wy0²)/4 - i (qx² + qy²) z/2k), against the tweezer's: the factor by which the one
+    Rayleigh range π wx0 wy0/λ lowers Ωz, which the constructor states above 5 %
+    """
+    tw = Tweezer(wx0=wx0 * μm, wy0=wy0 * μm)
+    z = 0.01 * tw.zR
+
+    def amplitude(w):
+        def part(f):
+            return quad(lambda q: f(q**2 * z / (2 * tw.k)) * np.exp(-(q * w)**2 / 4), 0, 12 / w, epsabs=0, epsrel=1e-12)[0]
+        return complex(part(np.cos), part(np.sin)) * w / np.sqrt(np.pi)
+
+    drop = 1 - abs(amplitude(tw.wx0) * amplitude(tw.wy0))**2
+    factor = np.sqrt((1 - (tw.E_field_amplitude(0, 0, z) / tw.E0)**2) / drop)
+    ρ = tw.wy0 / tw.wx0
+    assert factor == pytest.approx(np.sqrt(2 / (ρ**2 + ρ**-2)), rel=2e-4)       # the next order is (z/zR)² = 1e-4
+    if percent is None:
+        assert factor > 0.95 and not levisim_warnings
+    else:
+        assert round(100 * (1 - factor)) == percent
+        assert len(levisim_warnings) == 1 and f'Ωz {percent} % lower than that of a paraxial beam' in levisim_warnings[0]
+
+
+def test_trap_warns_of_a_particle_beyond_the_point_dipole_limit(levisim_warnings):
+    """k·r > 1 in the light of a tweezer, i.e. a sphere of the particle's volume above 169.3 nm at 1064 nm"""
+    Trap(bead=Sphere(r=167 * nm))
+    Trap(bead=Sphere(r=240 * nm, λ=1550 * nm), tweezer=Tweezer(λ=1550 * nm))
+    Trap(bead=Spheroid(400 * nm, 100 * nm))  # 159 nm
+    # no tweezer, no point dipole
+    Trap(bead=Sphere(r=5 * μm), fields=[HarmonicPotential(stiffness=1e-6)])
+    Trap(bead=Sphere(r=5 * μm, charge=1000), fields=[PaulTrap(V_rf=500, Ω_rf=2 * np.pi * 2e3, r0=1e-3)])
+    Trap(bead=Sphere(r=5 * μm), tweezer=Tweezer(Power=0), extra_fields=[HarmonicPotential(stiffness=1e-6)])  # switched off
+    # a particle that does not say how large it is
+    Trap(bead=TabulatedParticle(mass=1e-17, inertia=[1e-31] * 3, polarisability=1e-32, translational_damping=np.eye(3),
+                                damping_gas=Gas()))
+    assert not levisim_warnings
+
+    Trap(bead=Sphere(r=172 * nm))
+    Trap(bead=Spheroid(500 * nm, 100 * nm))  # 171 nm
+    assert len(levisim_warnings) == 2
+    assert 'k·r = 1.02 > 1' in levisim_warnings[0] and 'k·r = 1.01 > 1' in levisim_warnings[1]
+
+
+def test_validity_warnings_point_at_the_line_of_the_user():
+    for build in (lambda: Trap(bead=Sphere(r=172 * nm)), lambda: Tweezer(wx0=1 * μm, wy0=1.4 * μm)):
+        with pytest.warns(LevisimWarning) as record:
+            build()
+        assert [w.filename for w in record] == [__file__]
 
 
 def test_misaligned_hybrid_trap_normal_modes_are_the_hessian_eigenvalues():
@@ -164,7 +226,7 @@ def test_hybrid_paul_multitrap_frequencies_are_the_floquet_values(q_axis):
     mt, paul, bead, tweezer = _hybrid_paul_multitrap(q_axis)
     K_tw = np.diag(Trap(tweezer=tweezer, bead=bead).stiffness_tensor)
     a, q = paul.mathieu_parameters(bead, extra_stiffness=K_tw)
-    assert abs(q[0]) == pytest.approx(q_axis, rel=1e-12)
+    assert abs(q[0]) == pytest.approx(q_axis, rel=1e-12, abs=0)
     trap = mt.traps[0]
     assert mt.floquet_paul_traps == {1}
     for j, axis in enumerate('xyz'):
@@ -176,7 +238,7 @@ def test_hybrid_paul_multitrap_frequencies_are_the_floquet_values(q_axis):
     # the lowest-order stiffness is below the Floquet value on x, by 0.9% at |q| = 0.2 and 4.6% at
     # |q| = 0.45 in this hybrid trap
     lowest = mt.dimensions['x1'].Ω / trap.Ωx - 1
-    assert lowest == pytest.approx(0.0088 if q_axis < 0.3 else 0.046, rel=0.05)
+    assert lowest == pytest.approx(0.0088 if q_axis < 0.3 else 0.046, rel=0.01)
     old, *_ = _hybrid_paul_multitrap(q_axis, paul_exact_frequencies=False)
     assert old.floquet_paul_traps == set()
     assert [old.dimensions[f'{axis}1'].Ω for axis in 'xyz'] == [trap.Ωx, trap.Ωy, trap.Ωz]
@@ -220,7 +282,7 @@ def test_finite_size_torque_default_is_on_for_non_spherical_particles():
 import warnings
 
 from levisim.core.constants import c, kB, ε0, π
-from levisim.core.units import degrees, kHz, mW, μm
+from levisim.core.units import degrees, kHz, mW
 from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields.electric import (
     UniformElectricField,
@@ -231,60 +293,53 @@ from levisim.physics.fields.electric import (
 from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
 from levisim.physics.focussing_optics import FocussingOptics
-from levisim.physics.gas import Gas
 from levisim.physics.material import Material
 from levisim.physics.materials import FUSED_SILICA, GOLD, VATERITE
 from levisim.physics.particle import axis_angle_quaternion
-from levisim.physics.tabulated import TabulatedParticle
 
 
 # --------------------------------------------------------------------------------------------------
 # #136: DarkFocusTweezer quartic k_ρz, general (θ, gauss_weight), dispersion & tensor εr guard
 # --------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('mie_overlap', [False, True])
 @pytest.mark.parametrize('phase_deg, gauss_weight', [
     (180.0, 0.50),
     (150.0, 0.50),
     (180.0, 0.35),
     (135.0, 0.65),
 ])
-def test_dark_focus_quartic_coefficients_match_2d_finite_differences(phase_deg, gauss_weight):
+def test_dark_focus_quartic_coefficients_are_those_of_the_potential(phase_deg, gauss_weight, mie_overlap):
     df = DarkFocusTweezer(
         Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53,
-        θ=phase_deg * degrees, gauss_weight=gauss_weight,
+        θ=phase_deg * degrees, gauss_weight=gauss_weight, mie_overlap=mie_overlap,
     )
     p = Sphere(r=575 * nm, material=Material('s', ρ=2200.0, permittivity=1.45**2))
     kz, krz, kr = df.quartic_coefficients(p)
 
-    # Check exact closed-form dark-focus values at θ=π, gauss_weight=0.5 (k_ρz factor is 8.0, not 4.0)
-    if phase_deg == 180.0 and gauss_weight == 0.50:
+    # Check exact closed-form dark-focus values of a point dipole at θ=π, gauss_weight=0.5 (k_ρz factor is 8.0, not 4.0)
+    if phase_deg == 180.0 and gauss_weight == 0.50 and not mie_overlap:
         V_scale = df.potential_scale(p)
-        assert kz == pytest.approx(4.0 * V_scale / df.zR**2, rel=1e-14)
+        assert kz == pytest.approx(4.0 * V_scale / df.zR**2, rel=1e-14, abs=0)
         assert krz == pytest.approx(8.0 * V_scale / (df.w0**2 * df.zR**2), rel=1e-14)
         assert kr == pytest.approx(8.0 * V_scale / df.w0**4, rel=1e-14)
 
-    V = lambda rho, z: float(df.potential(np.array([rho, 0.0, z]), p))
-    hz = 1e-8
-    hr = 1e-8
-    # ∂²V/∂z² at (0, 0)
-    kz_fd = (V(0.0, hz) - 2.0 * V(0.0, 0.0) + V(0.0, -hz)) / hz**2
-    # -¼ ∂⁴V/(∂ρ²∂z²) at (0, 0)
-    d2z = lambda r: (V(r, hz) - 2.0 * V(r, 0.0) + V(r, -hz)) / hz**2
-    krz_fd = -0.25 * (d2z(hr) - 2.0 * d2z(0.0) + d2z(-hr)) / hr**2
-    # (1/6) ∂⁴V/∂ρ⁴ = 2 ∂²V/∂(ρ²)² at (0, 0), since V(ρ, 0) is an even function of ρ
-    dx = 1e-18  # m² (ρ ~ 1 nm, well inside w0 ≈ 540 nm)
-    kr_fd = 2.0 * (V(np.sqrt(2.0 * dx), 0.0) - 2.0 * V(np.sqrt(dx), 0.0) + V(0.0, 0.0)) / dx**2
-
-    assert kz == pytest.approx(kz_fd, rel=2e-3)
-    assert krz == pytest.approx(krz_fd, rel=5e-3)
-    assert kr == pytest.approx(kr_fd, rel=1e-4)
+    # the same coefficients of a polynomial in u = ρ²/(100 nm)² and v = z/(300 nm) through the potential itself:
+    # V = V0 + (kz/2) z² - k_ρz ρ²z² + (k_ρ/4) ρ⁴ + other powers
+    size_ρ, size_z = 100*nm, 300*nm
+    u, v = (1 + chebyshev.chebpts1(7))/2, chebyshev.chebpts1(13)
+    V = np.array([[df.potential(np.array([size_ρ*np.sqrt(a), 0.0, size_z*b]), p) for b in v] for a in u])
+    powers = np.linalg.solve(np.vander(u, increasing=True), np.linalg.solve(np.vander(v, increasing=True), V.T).T)
+    assert kz == pytest.approx(2*powers[0, 2]/size_z**2, rel=1e-7, abs=0)
+    assert krz == pytest.approx(-powers[1, 2]/(size_ρ*size_z)**2, rel=1e-7, abs=0)
+    assert kr == pytest.approx(4*powers[2, 0]/size_ρ**4, rel=1e-7, abs=0)
 
 
 def test_dark_focus_evaluates_permittivity_at_beam_wavelength_and_guards_tensor():
     df = DarkFocusTweezer(Power=18 * mW, λ=780 * nm, NA=0.46, n_medium=1.53)
     p_1064 = Sphere(r=575 * nm, material=FUSED_SILICA, λ=1064 * nm)
     p_780 = Sphere(r=575 * nm, material=FUSED_SILICA, λ=780 * nm)
-    assert df.refractive_index_ratio(p_1064) == pytest.approx(df.refractive_index_ratio(p_780), rel=1e-14)
-    assert df.potential_scale(p_1064) == pytest.approx(df.potential_scale(p_780), rel=1e-14)
+    assert df.refractive_index_ratio(p_1064) == pytest.approx(df.refractive_index_ratio(p_780), rel=1e-14, abs=0)
+    assert df.potential_scale(p_1064) == pytest.approx(df.potential_scale(p_780), rel=1e-14, abs=0)
     # Confirm FUSED_SILICA actually differs between 780 nm and 1064 nm
     assert FUSED_SILICA.εr(780 * nm) != pytest.approx(FUSED_SILICA.εr(1064 * nm), rel=1e-4)
 
@@ -292,7 +347,7 @@ def test_dark_focus_evaluates_permittivity_at_beam_wavelength_and_guards_tensor(
     iso_mat = Material('iso_tensor', ρ=2200.0, permittivity=1.45**2 * np.eye(3))
     p_iso = Sphere(r=575 * nm, material=iso_mat)
     p_scalar = Sphere(r=575 * nm, material=Material('s', ρ=2200.0, permittivity=1.45**2))
-    assert df.potential_scale(p_iso) == pytest.approx(df.potential_scale(p_scalar), rel=1e-14)
+    assert df.potential_scale(p_iso) == pytest.approx(df.potential_scale(p_scalar), rel=1e-14, abs=0)
 
     p_aniso = Sphere(r=575 * nm, material=VATERITE)
     with pytest.raises(ValueError, match='isotropic'):
@@ -323,17 +378,17 @@ def test_trap_t_eff_and_theory_satisfy_fdt_with_eddy_current_and_paul_noise():
     # Trap.theory includes per-axis EddyCurrentDamping force noise and satisfies equipartition
     theory = trap.theory
     S_eddy = np.diag(eddy.noise(particle))
-    assert theory.Sffx == pytest.approx(2.0 * (trap.Sth_j['x'] + S_eddy[0]), rel=1e-12)
-    assert theory.Sffz == pytest.approx(2.0 * (trap.Sth_j['z'] + S_eddy[2]), rel=1e-12)
+    assert theory.Sffx == pytest.approx(2.0 * (trap.Sth_j['x'] + S_eddy[0]), rel=1e-12, abs=0)
+    assert theory.Sffz == pytest.approx(2.0 * (trap.Sth_j['z'] + S_eddy[2]), rel=1e-12, abs=0)
     # Integrated one-sided PSD ∫_0^∞ S_jj(f) df = Sff_j / (4 m² Γ_j Ω_j²) = kB T_eff / (m Ω_j²)
     for axis, Sff, Γ, Ω in (
         ('x', theory.Sffx, trap.Γx, trap.Ωx),
         ('z', theory.Sffz, trap.Γz, trap.Ωz),
     ):
         var_from_theory = Sff / (4.0 * particle.m**2 * Γ * Ω**2)
-        assert var_from_theory == pytest.approx(kB * trap.T_eff[axis] / (particle.m * Ω**2), rel=1e-12)
+        assert var_from_theory == pytest.approx(kB * trap.T_eff[axis] / (particle.m * Ω**2), rel=1e-12, abs=0)
     theory.one_sided = False
-    assert theory.Sffz == pytest.approx(trap.Sth_j['z'] + S_eddy[2], rel=1e-12)
+    assert theory.Sffz == pytest.approx(trap.Sth_j['z'] + S_eddy[2], rel=1e-12, abs=0)
 
     # PaulTrap electrode noise enters T_eff and theory iff noise_in_simulation=True
     p_chg = Sphere(r=100 * nm, charge=500)
@@ -347,7 +402,7 @@ def test_trap_t_eff_and_theory_satisfy_fdt_with_eddy_current_and_paul_noise():
         (trap_paul.Sth_j['x'] + S_paul[0]) / (2.0 * p_chg.m * kB * trap_paul.Γx), rel=1e-12,
     )
     assert trap_paul.T_eff['x'] > 300.0
-    assert trap_paul.theory.Sffx == pytest.approx(2.0 * (trap_paul.Sth_j['x'] + S_paul[0]), rel=1e-12)
+    assert trap_paul.theory.Sffx == pytest.approx(2.0 * (trap_paul.Sth_j['x'] + S_paul[0]), rel=1e-12, abs=0)
 
     paul_quiet = PaulTrap.ring(
         200.0, 20 * kHz, r0=1 * mm, voltage_noise_psd=(1e-6)**2, noise_distances=1 * mm,
@@ -367,8 +422,10 @@ def test_finite_size_torque_restricted_to_optical_gradient_elements():
     np.testing.assert_array_equal(trap_paul.static_torque, np.zeros(3))
     np.testing.assert_array_equal(trap_paul.torque_stiffness_tensor, np.zeros((3, 3)))
 
-    # Even if explicitly opted in on a pure Paul trap, stiffness source is optical-only (zero)
-    trap_paul_forced = Trap(fields=[paul], particle=sph, gas=Gas(P=1e-6 * mbar), finite_size_torque=True)
+    # Even if explicitly opted in on a pure Paul trap, whose field acts on the charge and not on the
+    # volume, there is no such torque, and the trap says so
+    with pytest.warns(LevisimWarning, match='finite_size_torque=True.* has no effect.*PaulTrap'):
+        trap_paul_forced = Trap(fields=[paul], particle=sph, gas=Gas(P=1e-6 * mbar), finite_size_torque=True)
     np.testing.assert_array_equal(trap_paul_forced.static_torque, np.zeros(3))
     np.testing.assert_array_equal(trap_paul_forced.torque_stiffness_tensor, np.zeros((3, 3)))
 
@@ -395,7 +452,7 @@ def test_z_eq_exact_closed_form_near_escape_and_untrapped():
     tw = Tweezer(wx0=0.45 * μm, wy0=0.45 * μm)
     trap_near = Trap(tweezer=tw, bead=Bead(r=170 * nm))
     z_eq = trap_near.z_eq_exact
-    assert z_eq / tw.zR == pytest.approx(0.7513, abs=2e-3)
+    assert z_eq / tw.zR == pytest.approx(0.7513, abs=1e-4)
     residual = trap_near.Ftwz(0.0, 0.0, z_eq) + trap_near.F_scattering(0.0, 0.0, z_eq)
     assert abs(residual) < 1e-13 * trap_near.F_scattering(0.0, 0.0, 0.0)
 
@@ -521,18 +578,19 @@ def test_focussing_optics_x_polarisation_dispersion_and_medium_index():
     # Optical theorem in medium ε_r: σ_ext = k Im(α)/(ε0 ε_r) == σ_sca = k⁴ |α|²/(6π ε0² ε_r²)
     σ_ext = fo_med.k * np.imag(α_med) / (ε0 * fo_med.εr)
     σ_sca = fo_med.k**4 * abs(α_med)**2 / (6 * π * ε0**2 * fo_med.εr**2)
-    assert σ_ext == pytest.approx(σ_sca, rel=1e-14)
-    # F_scattering = (n σ_ext / c) * S == 0.5 * k * Im(α_med) * |E|² for S = 0.5 * n * ε0 * c * |E|²
-    E_sq = 1e14
-    S_val = 0.5 * fo_med.n * ε0 * c * E_sq
-    assert fo_med.F_scattering(S_val, particle=bead) == pytest.approx(0.5 * fo_med.k * np.imag(α_med) * E_sq, rel=1e-14)
+    assert σ_ext == pytest.approx(σ_sca, rel=1e-14, abs=0)
+    # At the focus F_scattering = ½ Im(α_med) Im(E*·∂_z E), the momentum n ħk⟨cosθ⟩ of each photon taken out of the beam
+    a0, a1 = (quad(lambda θ: fo_med._fw(θ) * np.sqrt(np.cos(θ)) * np.sin(θ) * (1 + np.cos(θ)) * np.cos(θ)**m, 0, fo_med.θ_max)[0]
+              for m in (0, 1))
+    S_z = fo_med.S_focus(0, 0, 0)[2]
+    assert fo_med.F_scattering(0, 0, 0, particle=bead)[2] == pytest.approx(fo_med.n * σ_ext * S_z / c * a1/a0, rel=1e-9, abs=0)
 
 
 def test_gold_has_dc_conductivity_for_eddy_current_damping():
     assert GOLD.conductivity == pytest.approx(4.52e7, rel=1e-6)
     eddy = EddyCurrentDamping(LocalFieldExpansion(gradient=np.diag([100.0, 100.0, -200.0])))
     rates = eddy.damping_rates(Sphere(r=50 * μm, material=GOLD))
-    assert np.all(rates > 0) and rates[2] == pytest.approx(4.0 * rates[0], rel=1e-14)
+    assert np.all(rates > 0) and rates[2] == pytest.approx(4.0 * rates[0], rel=1e-14, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -541,9 +599,9 @@ def test_gold_has_dc_conductivity_for_eddy_current_damping():
 def test_mathieu_pure_dc_axis_q_zero_for_arbitrary_positive_a():
     for a in (0.25, 1.0, 2.0, 4.0, 6.2533, 50.0):
         assert mathieu_first_region_stable(a, 0.0) is True
-        assert mathieu_characteristic_exponent(a, 0.0) == pytest.approx(np.sqrt(a), rel=1e-14)
+        assert mathieu_characteristic_exponent(a, 0.0) == pytest.approx(np.sqrt(a), rel=1e-14, abs=0)
         for order in ('lowest', 'next', 'exact'):
-            assert mathieu_secular_beta(a, 0.0, order) == pytest.approx(np.sqrt(a), rel=1e-14)
+            assert mathieu_secular_beta(a, 0.0, order) == pytest.approx(np.sqrt(a), rel=1e-14, abs=0)
 
     for a in (0.0, -0.5):
         assert mathieu_first_region_stable(a, 0.0) is False
@@ -567,7 +625,7 @@ def test_uniform_electric_field_warns_once_on_optical_permittivity():
     field = UniformElectricField((1e4, 0.0, 0.0))
     sph = Spheroid(150 * nm, 50 * nm, charge=0)
 
-    with pytest.warns(UserWarning, match='optical permittivity'):
+    with pytest.warns(LevisimWarning, match='optical permittivity'):
         _ = field.torque((0.0, 0.0, 0.0), 0.0, sph)
 
     # Second call on the same instance does not re-warn

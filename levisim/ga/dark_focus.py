@@ -4,8 +4,10 @@ The dark focus (optical bottle beam) as a paraxial field
 levisim's `DarkFocusTweezer` superposes a Gaussian mode with the radial Laguerre-Gauss mode
 (l = 0, p = 1) at relative phase θ (Almeida et al., Phys. Rev. Lett. 131, 163601 (2023)). The two
 modes pick up different Gouy phases, ψ and 3ψ with ψ = arctan(z/z_R), so their interference
-changes along the axis: destructive at the focus for θ = π, constructive a Rayleigh range away.
-That is the bottle.
+changes along the axis: destructive at the focus for θ = π, none a Rayleigh range away, where the
+modes are a quarter of a cycle apart and their intensities add, and constructive only far beyond.
+The spreading of the beam makes z = ±z_R the brightest points of the axis, with half the reference
+intensity. That is the bottle.
 
 Here the beam is the paraxial field x ^ (t - z) times a complex envelope u(ρ, z): one plane wave,
 the wedge of its polarisation plane with its null wavevector, with u u* equal to levisim's
@@ -15,7 +17,6 @@ so its pairing with its own excitation vanishes: unlike the tightly focussed twe
 """
 import numpy as np
 
-from levisim.ga import algebra
 from levisim.ga.tweezer_focus import plane_wave
 
 __all__ = ['envelope', 'field']

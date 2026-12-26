@@ -15,7 +15,8 @@ aligned matrices and grouped constants stay legible:
   `sphinx.ext.napoleon`.
 - **Logging:** log via `from levisim.core.logger import logger` (lazy formatting, no `print()` for
   diagnostics, keep `DEBUG`/`INFO` out of hot loops, log `ERROR` before raising). Conditions the
-  user should act on are `warnings.warn(message, LevisimWarning, stacklevel=2)`, not
+  user should act on are `warnings.warn(message, LevisimWarning, stacklevel=user_stacklevel())` (both
+  from `levisim.core.warnings`; the second points the warning at the user's line), not
   `logger.warning`. See [Utilities: Logging](utilities.md#logging) for level definitions.
 
 ## Pre-commit and `ruff`

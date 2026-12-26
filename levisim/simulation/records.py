@@ -31,8 +31,9 @@ Records
 - `Homodyne(θ, η)`: one output quadrature
 - `Heterodyne(Ωhet, η)`: the beat of the output field with a local oscillator detuned by Ωhet
 - `PhotonNumber(η)`: the fluctuation of the output photon flux about the static field (linearised)
-- `Position(label)`: a mechanical position, x_zpf-scaled to metres; sample-averaged like every
-  record by default, or the instantaneous value at the sample time (`sampling='instantaneous'`)
+- `Position(label)`: a mechanical position, x_zpf-scaled to metres (the angle of a libration in
+  radians); sample-averaged like every record by default, or the instantaneous value at the sample
+  time (`sampling='instantaneous'`)
 
 Detection realism (optical records): efficiency η (vacuum admixture), local-oscillator phase noise
 (`PhaseNoise`), an electronic noise floor, and conversion to volts (`VoltageConversion`). Homodyne
@@ -40,11 +41,13 @@ and heterodyne records can also carry the static output carrier (`static_carrier
 term 2√η·abs(ᾱ_out)·cos(θ − θ_α) and, with phase noise, its conversion into the record.
 """
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
 
 from levisim.core.constants import ħ
+from levisim.core.warnings import LevisimWarning, rounded_down, user_stacklevel
 
 __all__ = [
     'ELEMENTARY_CHARGE',
@@ -84,7 +87,7 @@ class Record:
     """
     Base class of the records of a `CavitySimulation`
 
-    A record supplies `rows(sim)` (a `RecordRows`) and `finish(values, sim, rng)`, which turns the
+    A record supplies `rows(sim)` (a `RecordRows`) and `finish(values, sim)`, which turns the
     sample averages of its auxiliary integrals, shape (K, num_samples, q), into the recorded values,
     shape (K, num_samples). `label` names the record in `sim.traces`; `units` is set by `rows`.
     """
@@ -187,13 +190,13 @@ class VoltageConversion:
 
         V(t) = G·√(e·ℛ·P)·h(t)
 
-    with G the transimpedance gain [V/A], ℛ the responsivity [A/W] and P the optical power that
-    sets the shot noise: the local-oscillator power for (balanced) homodyne and heterodyne
-    detection, the mean detected signal power for direct detection (`PhotonNumber`, where
-    `power=None` uses the simulated mean output power). A record h of two-sided level 1 for the
+    with G the transimpedance gain [V/A], ℛ the responsivity [A/W] and P the optical power on the
+    photodiode, which sets the shot noise: the local-oscillator power for (balanced) homodyne and
+    heterodyne detection, the mean signal power for direct detection (`PhotonNumber`, where
+    `power=None` takes it from the simulation, see there). A record h of two-sided level 1 for the
     vacuum then has the one-sided shot-noise level 2·e·I·G² [V²/Hz] with I = ℛ·P, the textbook
-    shot noise of the photocurrent. The detection efficiency (including the photodiode's quantum
-    efficiency) is set separately by the record's η; ℛ only sets the shot-noise current.
+    shot noise of the photocurrent. The detection efficiency is set separately by the record's η,
+    which includes the quantum efficiency ℛħω/e of the photodiode (0.82 for 0.7 A/W at 1064 nm).
 
     power [W], responsivity [A/W], transimpedance_gain [V/A]
     """
@@ -336,7 +339,7 @@ class OpticalRecord(Record):
         """Factor from shot-noise units to the record's units"""
         if self.volts is None:
             return 1.0
-        return self.volts.volts_per_shot_noise_unit(self.shot_noise_power(sim))
+        return self.volts.volts_per_shot_noise_unit(None if self.volts.power is not None else self.shot_noise_power(sim))
 
 
 class Homodyne(OpticalRecord):
@@ -381,7 +384,7 @@ class Heterodyne(OpticalRecord):
 
         S_h(ω) = S_aout,aout(ω + Ωhet) + S_aout†,aout†(ω − Ωhet),
 
-    symmetrised as ½[S_h(ω) + S_h(-ω)] (`heterodyne_record_spectrum`). The vacuum gives 1. The
+    which is symmetric in ω (`CavitySimulation.record_spectrum`). The vacuum gives 1. The
     asymmetry between the Stokes and anti-Stokes sidebands of S_aout,aout appears at
     ω = ±(Ωhet + Ω) and ±(Ωhet − Ω), well apart if Ωhet exceeds the mechanical frequencies.
 
@@ -423,8 +426,9 @@ class PhotonNumber(OpticalRecord):
     no local oscillator, so phase noise does not apply.
 
     units: 'shot noise' (default; h(θ_α), vacuum level 1) or 'photons/s' (√(η·Φ̄)·h, whose
-    two-sided shot-noise level is the detected mean flux η·Φ̄). With `volts`, the shot noise is
-    set by the mean detected power η·Φ̄·ħω unless `volts.power` is given.
+    two-sided shot-noise level is the detected mean flux η·Φ̄). With `volts`, unless `volts.power`
+    is given, the photocurrent is I = e·η·Φ̄, one electron per detected photon: η includes the
+    quantum efficiency ℛħω/e of the photodiode, so it should not be larger than that.
     α: the static intracavity field to use [√photons] (default: from the MultiTrap; required for
     a QuadratureSystem). Raises ValueError when the static field is zero (e.g. every particle at
     a node), where the flux has no linear fluctuation.
@@ -461,7 +465,16 @@ class PhotonNumber(OpticalRecord):
         return np.full((1, 1), self.θ_used)
 
     def shot_noise_power(self, sim):
-        return self.η * self.mean_flux * ħ * sim.optical_angular_frequency()
+        """The mean power on the photodiode, η·Φ̄·e/ℛ: the part η/(ℛħω/e) of the output power, the diode detecting ℛħω/e of it [W]"""
+        ℛ, ħω = self.volts.responsivity, ħ * sim.optical_angular_frequency()
+        η_diode = ℛ * ħω / ELEMENTARY_CHARGE
+        if self.η > η_diode * (1 + 1e-9):
+            warnings.warn(
+                f'PhotonNumber(η={self.η:g}): a photodiode of responsivity {ℛ:g} A/W detects at most {rounded_down(η_diode, 3)} of the photons'
+                f' of this light (ℛħω/e), and η includes this quantum efficiency: pass η ≤ {rounded_down(η_diode, 3)}',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
+        return self.η / η_diode * self.mean_flux * ħω
 
     def scale(self, sim):
         if self.volts is None and self.flux_units == 'photons/s':
@@ -476,7 +489,8 @@ class Position(Record):
     """
     Position of one mechanical mode, sample-averaged like every record (or sampled instantaneously)
 
-    label: the mode label, e.g. 'x1'; units 'm' (default, x = x_zpf·q with q = b + b†) or 'zpf'
+    label: the mode label, e.g. 'x1'; units 'm' (default, x = x_zpf·q with q = b + b†; the angle
+    of a libration such as 'γ1' is recorded in 'rad') or 'zpf'
     (q itself, as `MultiTrap.position_power_spectrum(zpf_scaled=True)`); detection_floor: one-sided
     white noise PSD added to the record [units²/Hz] (default: the simulation's `detection_floor`,
     as in `FreeSpaceSimulation`).
@@ -495,8 +509,8 @@ class Position(Record):
 
     def __init__(self, label, units='m', detection_floor=None, sampling='average', trace_label=None):
         super().__init__(trace_label or label)
-        if units not in ('m', 'zpf'):
-            raise ValueError(f"Position units {units!r}: use 'm' or 'zpf'")
+        if units not in ('m', 'rad', 'zpf'):
+            raise ValueError(f"Position units {units!r}: use 'm' ('rad' for a libration) or 'zpf'")
         if sampling not in self.SAMPLINGS:
             raise ValueError(f'Position sampling {sampling!r}: use one of {self.SAMPLINGS}')
         self.mode = label
@@ -513,8 +527,12 @@ class Position(Record):
         system = sim.system
         n, m = system.B.shape
         iX, _ = system.quadrature_indices(self.mode)
-        self.factor = sim.zero_point_fluctuation(self.mode) if self.position_units == 'm' else 1.0
-        self.units = 'm' if self.position_units == 'm' else 'zpf'
+        if self.position_units == 'zpf':
+            self.factor, self.units = 1.0, 'zpf'
+        else:
+            self.factor, self.units = sim.zero_point_fluctuation(self.mode), 'rad' if sim.is_libration(self.mode) else 'm'
+            if self.position_units == 'rad' and self.units == 'm':
+                raise ValueError(f"{self.mode!r} is a position, not an angle: use units='m' or 'zpf'")
         self.state_index = iX
         if self.instantaneous:
             # no auxiliary integral: the simulation samples state component iX at every t_k

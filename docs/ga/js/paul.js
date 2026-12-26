@@ -26,10 +26,29 @@
   (function () { var worst = 0; D.check.forEach(function (c) { worst = Math.max(worst, Math.abs(beta(c[0], c[1]) - c[2])); }); canvas.dataset.check = worst < 1e-6 ? 'ok' : 'differs by ' + worst.toExponential(2); })();
 
   var side = document.getElementById('paul-side');
-  var GAS = 0.012, cool = { method: 'none', G: 0 }, gas = null;   // GAS: damping per unit of τ = Ω_rf t / 2, set by the pressure and kept within what the animation can show
-  function advance(dtau) {
-    var bq = beta(state.a, state.q); if (gas && !isNaN(bq)) GAS = bq / gas.shown;
-    var gamma = GAS * (1 + (cool.method === 'none' ? 0 : cool.G)), n = Math.max(1, Math.ceil(dtau / 0.03)), h = dtau / n;   // cooling adds damping: a force against the velocity, from the electrodes or from a cavity
+  var GAS = 0.012, cool = { method: 'none', G: 0 }, gas = null;   // GAS: damping by the gas per unit of τ = Ω_rf t / 2, as drawn
+  // the damping per unit of τ, 2Γ/Ω_rf, by gas of this pressure and a feedback of gain G on the trap's 100 nm sphere
+  function realDrag(P_mbar, G) { return 2 * GA.gasRate(P_mbar, D.conangla.rho, 1e-7) * (1 + G) / (1e3 * D.conangla.f_rf_kHz); }
+  // which axes are unbounded at the working point without a drag (free) and with it (lost), and by how much the free motion grows in an rf period
+  function motion() {
+    var gamma = realDrag(gas.P, cool.method === 'none' ? 0 : cool.G), a = state.a, q = state.q, free = [growth(a, q, 0), growth(-a, -q, 0)];
+    function axes(rates) { return rates[0] > 0 && rates[1] > 0 ? 'x and y' : rates[0] > 0 ? 'x' : rates[1] > 0 ? 'y' : ''; }
+    return { gamma: gamma, free: axes(free), lost: axes([growth(a, q, gamma), growth(-a, -q, gamma)]), factor: Math.exp(Math.PI * Math.max(free[0], free[1])) };
+  }
+  // the least damping per unit of τ that holds the particle outside the stable region (Infinity: a static field that pushes it out on the average)
+  var least = {};
+  function needed(a, q) {
+    var id = a + ',' + q, lo, hi, mid; if (least[id]) return least[id];
+    function grows(gamma) { return Math.max(growth(a, q, gamma), growth(-a, -q, gamma)) > 0; }
+    for (hi = 0.02; hi < 4 && grows(hi); hi += 0.02) { /* the first step that holds */ }
+    if (hi >= 4) return least[id] = Infinity;
+    for (lo = hi - 0.02; hi - lo > 1e-5;) { mid = (lo + hi) / 2; if (grows(mid)) lo = mid; else hi = mid; }
+    return least[id] = hi;
+  }
+  function advance(dtau, stable) {
+    // the ring-down in the trap is kept within what the animation can show; where the motion is not simply stable the real drag decides
+    GAS = stable ? beta(state.a, state.q) / gas.shown : realDrag(gas.P, 0);
+    var gamma = Math.min(20, GAS * (1 + (cool.method === 'none' ? 0 : cool.G))), n = Math.max(1, Math.ceil(dtau / 0.03)), h = dtau / n;   // cooling adds damping: a force against the velocity, from the electrodes or from a cavity
     for (var m = 0; m < n; m++) {
       var c = 2 * state.q * Math.cos(2 * tau), kick = 0.0016 * Math.sqrt(GAS / 0.012) * Math.sqrt(h);
       p.vx += (-(state.a + c) * p.x - gamma * p.vx) * h + kick * rng.normal(); p.vy += (-(-state.a - c) * p.y - gamma * p.vy) * h + kick * rng.normal();
@@ -40,8 +59,9 @@
 
   function draw(t, dt) {
     var c = GA.fit(canvas), ctx = c.ctx, w = c.w, h = c.h, px = c.px, P = raster.pixels, k;
-    advance(dt * Math.PI / RF);
-    var drive = Math.cos(2 * tau), bx = beta(state.a, state.q), by = beta(-state.a, -state.q), stable = !isNaN(bx) && !isNaN(by);
+    var bx = beta(state.a, state.q), by = beta(-state.a, -state.q), m0 = motion(), stable = !isNaN(bx) && !isNaN(by) && !m0.lost, held = !stable && !m0.lost;
+    advance(dt * Math.PI / RF, stable);
+    var drive = Math.cos(2 * tau);
     for (k = 0; k < N; k++) {
       var v = (X[k] * X[k] - Y[k] * Y[k]) * drive;                       // the rf potential: a saddle that flips
       P[k] = GA.diverging[Math.max(0, Math.min(511, (255.5 + 235 * v) | 0))];
@@ -74,45 +94,60 @@
         var spread = 0.0016 / Math.sqrt(2 * 0.012) / Math.max(0.05, d[0]), force = cool.method === 'none' ? 0 : -cool.G * GAS * (d[2] || 0) / (d[0] * d[0]);
         GA.well(sx, { x: m + k * (bw + m), y: m, w: bw, h: sh - 2 * m }, px, { x: d[1] / spread, mod: 0, push: force / spread, method: cool.method, G: cool.G, title: 'time-averaged well along ' + d[3] });
       });
-      else GA.label(sx, 'no time-averaged well: the motion is unstable', sw / 2, sh / 2 + 4 * px, px, { align: 'center', size: 11, colour: GA.css(GA.colours.ink, 0.75) });
+      else GA.label(sx, held ? 'no time-averaged well: only the drag holds the particle' : 'no time-averaged well: the motion is unstable', sw / 2, sh / 2 + 4 * px, px, { align: 'center', size: 11, colour: GA.css(GA.colours.ink, 0.75) });
     }
-    if (!stable) GA.banner(ctx, w, h - 16 * px, px, 'UNSTABLE: ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' outside the stable region');
-    GA.warn('paul-warning', stable ? '' : 'At q = ' + state.q.toFixed(3) + ', a = ' + state.a.toFixed(3) + ' the motion along ' + (isNaN(bx) && isNaN(by) ? 'x and y' : isNaN(bx) ? 'x' : 'y') + ' grows without bound (|tr M| > 2 over one rf period): the working point is outside the region bounded by the curves in the diagram below. No cooling rescues it; lower q or bring a back towards zero.');
+    if (!stable) GA.banner(ctx, w, h - 16 * px, px, held ? 'HELD BY ITS DRAG: ' + (m0.free || 'x') + ' outside the stable region' : 'UNSTABLE: ' + m0.lost + (m0.free ? ' outside the stable region' : ' pushed out through the drag'));
+    GA.warn('paul-warning', stable ? '' : warningText(m0));
     GA.scrim(ctx, w, 80 * px);
     lost = Math.max(0, lost - dt);
-    GA.label(ctx, lost > 0 ? 'Lost: the particle is put back' : stable ? 'A saddle that flips before the particle can fall' : 'Unstable: the particle is thrown out', 12 * px, 22 * px, px, { weight: 600, size: 13 });
+    GA.label(ctx, lost > 0 ? 'Lost: the particle is put back' : stable ? 'A saddle that flips before the particle can fall' : held ? 'Unstable, but the drag holds the particle' : 'Unstable: the particle is thrown out', 12 * px, 22 * px, px, { weight: 600, size: 13 });
     GA.label(ctx, 'colour: rf potential · streaks: the field eₓ r eₓ, reversing each half period', 12 * px, 39 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.72) });
-    GA.label(ctx, 'q = ' + state.q.toFixed(3) + '  ·  a = ' + state.a.toFixed(3) + (stable ? '  ·  secular / rf frequency: ' + (bx / 2).toFixed(3) + ' (x), ' + (by / 2).toFixed(3) + ' (y)' : '  ·  |tr M| > 2'), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+    GA.label(ctx, 'q = ' + state.q.toFixed(3) + '  ·  a = ' + state.a.toFixed(3) + (stable ? '  ·  secular / rf frequency: ' + (bx / 2).toFixed(3) + ' (x), ' + (by / 2).toFixed(3) + ' (y)' : m0.free ? '  ·  |tr M| > 2' : ''), 12 * px, 55 * px, px, { size: 10.5, colour: GA.css(GA.colours.ink, 0.6) });
+  }
+
+  function warningText(m) {
+    var f = 1e3 * D.conangla.f_rf_kHz, here = GA.rateText(m.gamma * f / 2), point = 'At q = ' + state.q.toFixed(3) + ', a = ' + state.a.toFixed(3) + ' ', most, sources = 'the gas' + (cool.method === 'none' ? '' : ' and the feedback');
+    if (!m.free && m.lost) return point + 'the rf field holds the particle in vacuum. The drag here, Γ/2π = ' + here + ', weakens the wobble that the trap works by, and the static field pushes the particle out along ' + m.lost + '. Lower the pressure or the gain, or bring a back towards zero.';
+    point += 'the motion along ' + (m.free || 'x') + (m.lost ? ' grows ' : ' would grow ') + m.factor.toFixed(2) + '-fold in every rf period (|tr M| > 2): the working point is outside the region bounded by the curves in the diagram below. ';
+    if (!m.lost) return point + 'The drag of ' + sources + ', Γ/2π = ' + here + ', takes energy out faster than that and holds the particle.';
+    most = needed(state.a, state.q);
+    return point + (isFinite(most) ? 'Only a strong drag holds the particle there, Γ/2π above ' + GA.rateText(most * f / 2) + ' for this trap; ' + sources + ' give' + (cool.method === 'none' ? 's ' : ' ') + here + '. Lower q or bring a back towards zero.' : 'No drag holds the particle there, because the static field pushes it out on the average. Bring a back towards zero.');
   }
 
   // the stability diagram is the working-point chooser; below it, how fast the motion grows against q
   var chart = document.getElementById('paul-chart'), critCanvas = document.getElementById('paul-criterion'), drawMap = null;
-  function fastTrace(a, q) {      // tr M by RK4 with plain numbers, for the map (the scene itself uses the finer `trace`)
+  function fastTrace(a, q, gamma) {      // tr M of the motion with a drag γ, x'' + γx' + (a + 2q cos 2τ) x = 0, by RK4 with plain numbers (β above comes from the finer `trace`)
     var n = 140, h = Math.PI / n, x1 = 1, v1 = 0, x2 = 0, v2 = 1;
     for (var m = 0; m < n; m++) {
       var t = m * h, k0 = -(a + 2 * q * Math.cos(2 * t)), km = -(a + 2 * q * Math.cos(2 * t + h)), k1 = -(a + 2 * q * Math.cos(2 * (t + h)));
       [0, 1].forEach(function (which) {
         var x = which ? x2 : x1, v = which ? v2 : v1;
-        var a1 = v, b1 = k0 * x, a2 = v + h / 2 * b1, b2 = km * (x + h / 2 * a1), a3 = v + h / 2 * b2, b3 = km * (x + h / 2 * a2), a4 = v + h * b3, b4 = k1 * (x + h * a3);
+        var a1 = v, b1 = k0 * x - gamma * a1, a2 = v + h / 2 * b1, b2 = km * (x + h / 2 * a1) - gamma * a2, a3 = v + h / 2 * b2, b3 = km * (x + h / 2 * a2) - gamma * a3, a4 = v + h * b3, b4 = k1 * (x + h * a3) - gamma * a4;
         x += h / 6 * (a1 + 2 * a2 + 2 * a3 + a4); v += h / 6 * (b1 + 2 * b2 + 2 * b3 + b4);
         if (which) { x2 = x; v2 = v; } else { x1 = x; v1 = v; }
       });
     }
     return x1 + v2;
   }
-  function growth(a, q) { var tr = Math.abs(fastTrace(a, q)); return tr <= 2 ? 0 : Math.log(tr / 2 + Math.sqrt(tr * tr / 4 - 1)) / Math.PI; }   // Re of the Floquet exponent, per unit of τ = Ω_rf t / 2
+  // The two factors of the motion over one rf period multiply to det M = exp(-πγ). `growth` is Re μ of the larger one, exp(πμ):
+  // the motion grows as exp(μτ) with τ = Ω_rf t / 2. It swings unless both factors are real and positive
+  function floquet(a, q, gamma) {
+    var half = fastTrace(a, q, gamma) / 2, spread = half * half - Math.exp(-Math.PI * gamma);
+    return { growth: spread <= 0 ? -gamma / 2 : Math.log(Math.abs(half) + Math.sqrt(spread)) / Math.PI, swings: spread <= 0 || half < 0 };
+  }
+  function growth(a, q, gamma) { return floquet(a, q, gamma).growth; }
   function drawChart() {
     if (drawMap) drawMap();
     if (!critCanvas) return;
     var qs = [], gx = [], gy = [], top = 0.05;
-    for (var q = 0.05; q <= 1.2001; q += 0.005) { qs.push(q); gx.push(growth(state.a, q)); gy.push(growth(-state.a, -q)); top = Math.max(top, gx[gx.length - 1], gy[gy.length - 1]); }
+    for (var q = 0.05; q <= 1.2001; q += 0.005) { qs.push(q); gx.push(growth(state.a, q, 0)); gy.push(growth(-state.a, -q, 0)); top = Math.max(top, gx[gx.length - 1], gy[gy.length - 1]); }
     top = Math.ceil(top * 11) / 10;
     var ticks = [[0, '0']]; for (var v = 0.1; v <= top + 1e-9; v += top > 0.45 ? 0.2 : 0.1) ticks.push([v, v.toFixed(1)]);
     GA.chart(critCanvas, { x: [0.05, 1.2], y: [-0.06 * top, top], yLabel: 'growth rate, Re μ', yTicks: ticks, xTicks: [[0.05, 'q = 0.05'], [0.5, '0.5'], [0.908, '0.908'], [1.2, '1.2']], mark: state.q,
       series: [{ x: qs, y: gx, colour: GA.colours.electric }, { x: qs, y: gy, colour: GA.colours.magnetic }],
-      markDots: [[growth(state.a, state.q), GA.colours.electric], [growth(-state.a, -state.q), GA.colours.magnetic]] });
+      markDots: [[growth(state.a, state.q, 0), GA.colours.electric], [growth(-state.a, -state.q, 0), GA.colours.magnetic]] });
   }
-  var traces = {}, traceCount = 0;
+  var rates = {}, rateCount = 0;
   if (chart) drawMap = GA.workingPoint(chart, { set mapDirty(v) { if (v && scene) scene.chartDirty = true; } }, { nx: 82, ny: 56, key: function () { return 'paul'; },
     // the four sliders of the panel: the two fields decide whether the motion is bounded, the gas and the feedback whether it rings
     axes: [
@@ -121,13 +156,14 @@
       { key: 'gain', slider: 'paul-gain', get: function () { return cool.method === 'none' ? 0 : cool.s; }, set: function (v) { cool.set(cool.method === 'none' ? 'cold' : cool.method, v); }, min: 0, max: 1, label: 'feedback gain', ticks: [[0, 'off'], [0.5, '×9'], [1, '×99']] },
       { key: 'gas', bind: 'paul-pressure', min: -9, max: 1, label: 'gas pressure (mbar)', ticks: [[-9, '10⁻⁹'], [-6, '10⁻⁶'], [-3, '10⁻³'], [0, '1']] }
     ],
-    classes: [{ colour: 'electric', alpha: 0.6, name: 'stable, and it rings' }, { colour: 'electric', alpha: 0.22, name: 'stable, but overdamped' }, { colour: 'dim', alpha: 0.45, name: 'bounded along one axis only' }, { colour: 'magnetic', alpha: 0.55, name: 'unstable along both' }],
+    classes: [{ colour: 'electric', alpha: 0.6, name: 'bounded, and it rings' }, { colour: 'electric', alpha: 0.22, name: 'bounded, but overdamped' }, { colour: 'dim', alpha: 0.45, name: 'bounded along one axis only' }, { colour: 'magnetic', alpha: 0.55, name: 'unstable along both' }],
     verdict: function (o) {
-      var q = o.q !== undefined ? o.q : state.q, a = o.a !== undefined ? o.a : state.a, id = q.toFixed(4) + ',' + a.toFixed(4), pairOf = traces[id] || (traces[id] = [fastTrace(a, q), fastTrace(-a, -q)]), tx = pairOf[0], sx = Math.abs(tx) <= 2, sy = Math.abs(pairOf[1]) <= 2;
-      if (++traceCount > 40000) { traces = {}; traceCount = 0; }
-      if (!(sx && sy)) return sx || sy ? 2 : 3;
-      var secular = 0.5 * Math.acos(tx / 2) / Math.PI * 1e3 * D.conangla.f_rf_kHz, s = o.gain !== undefined ? o.gain : (cool.method === 'none' ? -1 : cool.s);
-      return secular / (GA.gasRate(Math.pow(10, o.gas !== undefined ? o.gas : gas.logP), (D.conangla && D.conangla.rho) || 2201, 1e-7) * (1 + GA.gain(s))) >= 0.5 ? 0 : 1;
+      var q = o.q !== undefined ? o.q : state.q, a = o.a !== undefined ? o.a : state.a, s = o.gain !== undefined ? o.gain : (cool.method === 'none' ? -1 : cool.s);
+      var gamma = realDrag(Math.pow(10, o.gas !== undefined ? o.gas : gas.logP), GA.gain(s)), id = q.toFixed(4) + ',' + a.toFixed(4) + ',' + gamma.toPrecision(3);
+      var both = rates[id] || (rates[id] = [floquet(a, q, gamma), floquet(-a, -q, gamma)]), x = both[0].growth <= 0, y = both[1].growth <= 0;
+      if (++rateCount > 40000) { rates = {}; rateCount = 0; }
+      if (!(x && y)) return x || y ? 2 : 3;
+      return both[0].swings ? 0 : 1;
     },
     overlay: function (ctx, X, Y, px) {      // the exact edges of the region for x (first pair) and for y (their mirror images)
       [[D.a_lower, 1, GA.colours.electric], [D.a_upper, 1, GA.colours.electric], [D.a_upper, -1, GA.colours.magnetic], [D.a_lower, -1, GA.colours.magnetic]].forEach(function (c) {

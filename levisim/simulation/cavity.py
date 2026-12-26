@@ -51,6 +51,10 @@ record integrals are linear in u and are advanced only by L. Consecutive half st
 are merged into full ones. With R = 0 (every term linearised) the scheme is the exact linear model.
 `integrator='heun'` integrates the same equations with the plain Heun scheme instead (a
 cross-check; it has time-step error in the fast cavity too).
+
+A `Kick` of a trap adds the momentum that it gives during a step at the centre of that step (next to
+N(h), which does not depend on the momenta), the same in every trajectory. The linear model has no
+kicks and warns about them.
 """
 
 import time
@@ -59,9 +63,12 @@ import warnings
 import numpy as np
 from scipy.linalg import expm
 
+from levisim.core.constants import kB, ħ
 from levisim.core.logger import logger
-from levisim.core.warnings import LevisimWarning
-from levisim.core.units import ms, μs
+from levisim.core.units import ms, nm, μs
+from levisim.core.utils import replaced, symmetric_root
+from levisim.core.warnings import LevisimWarning, user_stacklevel
+from levisim.multiphysics.covariance import stability_tolerance
 from levisim.multiphysics.output_modes import QuadratureSystem
 from levisim.simulation.backends import (
     choose_threading,
@@ -76,6 +83,7 @@ from levisim.simulation.records import (
     Position,
     Record,
 )
+from levisim.simulation.time_step import Motion, check_drive, check_time_step
 
 __all__ = [
     'CavitySimulation',
@@ -151,20 +159,20 @@ def _psd_square_root(Q):
 
     The entries of Q span many orders of magnitude (thermal mechanical quadratures against the
     sample integrals of shot noise, ~Δt), so Q is first scaled to unit diagonal,
-    Q = S·Q'·S with S = diag(√Q_ii), and the eigen-decomposition is taken of Q'; otherwise its
+    Q = S·Q'·S with S = diag(√Q_ii), and L = S·√Q' with the `symmetric_root` of Q'; otherwise its
     round-off, relative to the largest entry, would swamp the smallest ones.
     """
     d = np.sqrt(np.clip(np.diag(Q), 0, None))
     scale = np.where(d > 0, d, 1.0)
     Q_scaled = Q / np.outer(scale, scale)
-    w, V = np.linalg.eigh((Q_scaled + Q_scaled.T) / 2)
+    w = np.linalg.eigvalsh((Q_scaled + Q_scaled.T) / 2)
     largest = max(np.abs(w).max(), 1e-300)
     if w.min() < -1e-9 * largest:
         warnings.warn(
             f'one-step noise covariance has a negative eigenvalue {w.min():.3e} (largest {largest:.3e},'
-            ' unit-diagonal scaling); clipped', LevisimWarning, stacklevel=2,
+            ' unit-diagonal scaling); clipped', LevisimWarning, stacklevel=user_stacklevel(),
         )
-    return scale[:, None] * (V * np.sqrt(np.clip(w, 0, None)))
+    return scale[:, None] * symmetric_root(Q_scaled)
 
 
 class _TrajectoryView:
@@ -211,12 +219,14 @@ class CavitySimulation(StochasticSimulation):
             unstable system), 'zero', or an array u0 of shape (n,) or (K, n) [quadratures]
         store_state [False]: keep the state at every sample time, self.states, shape
             (K, num_samples + 1, n); the final state is always kept as self.u_final
-        seed [None], backend ['auto'], detection_floor [0], zero_mean [True], save...: see
+        detection_floor [0]: of the Position records, a number or a dict per mode [m²/Hz] (the optical
+            records have an `electronic_noise` of their own)
+        seed [None], backend ['auto'], zero_mean [True], save...: see
             StochasticSimulation. With backend 'numba' (or 'auto' and numba installed) the time loop
             is compiled; it consumes the same random numbers as the NumPy loop. A nonlinear model
-            without a compiled kernel (integrator='heun', pair interactions, force elements outside
-            the compiled set) falls back to NumPy with 'auto' and raises UnsupportedBackendError
-            with 'numba'
+            without a compiled kernel (integrator='heun', or a PaulTrap or another force element or
+            interaction that `levisim.simulation.backends.numba_nonlinear` does not know) falls back to
+            NumPy with 'auto' and raises UnsupportedBackendError with 'numba'
         chunk_size [2¹⁴]: time steps per block of pre-generated random numbers
 
     Keyword arguments of model='nonlinear' only (see `NonlinearCavityModel` for the first six)::
@@ -224,8 +234,8 @@ class CavitySimulation(StochasticSimulation):
         damping ['velocity']: 'velocity' (-Γ·p) or 'symmetric' (MultiTrap's rotating-wave form)
         terms, linearised_terms: which drift terms to include, and which to linearise about the
             equilibrium ('elements', 'coherent_scattering', 'cavity', 'interactions')
-        interactions [()], trap_positions [None]: pair forces (objects with
-            forces(positions, particles, t)) and the lab-frame trap centres [m]
+        interactions [None], trap_positions [None]: pair forces (objects with forces(positions, particles, t)) and the
+            lab-frame trap centres [m]; by default those of the MultiTrap, interactions=() for no pair forces
         feedback [False]: include the damping of the traps' Feedback elements
         integrator ['split']: 'split' (exact linear flow + Runge-Kutta remainder) or 'heun'
         substeps [1]: integration steps per sample interval
@@ -281,6 +291,13 @@ class CavitySimulation(StochasticSimulation):
         elif hasattr(system, 'drift_matrix') and hasattr(system, 'quantum_factor_per_noise_operator'):
             self.mtrap = system
             self.system = QuadratureSystem.from_multitrap(system)
+            kicked = [str(trap.trap_index) for trap in getattr(system, 'traps', None) or () if trap.kicks]
+            if kicked:
+                warnings.warn(
+                    f"CavitySimulation: the linear model leaves out the kicks of trap {', '.join(kicked)}: use"
+                    " model='nonlinear', or start from a kicked state (initial_state)",
+                    LevisimWarning, stacklevel=user_stacklevel(),
+                )
         else:
             raise TypeError(f'CavitySimulation needs a MultiTrap or a QuadratureSystem, not {type(system).__name__}')
 
@@ -301,6 +318,9 @@ class CavitySimulation(StochasticSimulation):
         duplicates = sorted({label for label in labels if labels.count(label) > 1})
         if duplicates:
             raise ValueError(f'records with the same label {duplicates}: give each record its own label=...')
+
+    def detection_floor_labels(self):
+        return list(dict.fromkeys(record.mode for record in self.detection if isinstance(record, Position)))
 
     def _configure_nonlinear(self, system, kwargs):
         """Builds the NonlinearCavityModel and its linearisation, and reads the integrator options"""
@@ -337,6 +357,29 @@ class CavitySimulation(StochasticSimulation):
             self.RK_method = f'split step (exact linear flow, {self.nonlinear_stage} remainder, {self.substeps} per sample)'
         else:
             self.RK_method = f'Heun ({self.substeps} per sample)'
+        self._check_time_step()
+
+    def _check_time_step(self):
+        """
+        Warns if the steps Δt/substeps of the nonlinear model do not resolve the drive of a `PaulTrap` or, with
+        integrator='heun', the oscillations and decays of the linearised model, which the split step takes exactly; see
+        `levisim.simulation.time_step`
+        """
+        owner, h = type(self).__name__, self.Δt / self.substeps
+        symbol = 'Δt' if self.substeps == 1 else 'Δt/substeps'
+        heun = self.integrator_name == 'heun'
+        if 'elements' in self.nonlinear_model.terms:
+            # the secular frequency is wrong by up to 0.2 % at 5 steps per rf period with Runge-Kutta 4 for the remainder,
+            # which averages the drive over the step, and by 0.3 % at 20 steps with the midpoint rule 'rk2' (|q| ≤ 0.6)
+            steps = 20 if heun or self.nonlinear_stage == 'rk2' else 5
+            check_drive(owner, 'vector_2' if heun else None, h, self.mtrap.traps, steps=steps, symbol=symbol)
+        if heun:
+            λ, modes = np.linalg.eig(self.system.A)
+            weights = (np.abs(modes)**2).reshape(len(self.system.labels), 2, -1).sum(axis=1)    # X and P of every mode
+            motions = [Motion(self.system.labels[np.argmax(weights[:, k])], λ[k].imag, -2 * λ[k].real, λ[k].imag**4)
+                       for k in np.flatnonzero(λ.imag > 0)]
+            check_time_step(owner, 'vector_2', h, self.time_length, motions, friction=np.max(-λ.real),
+                            option="integrator='heun'", instead="integrator='split'", symbol=symbol)
 
     def default_detection(self):
         """Homodyne() of every cavity mode and Position of every mechanical mode"""
@@ -427,8 +470,12 @@ class CavitySimulation(StochasticSimulation):
         """Angular frequency of the cavity light, cavity.ω [rad/s]"""
         return float(self._cavity_object('the optical frequency').ω)
 
+    def is_libration(self, mode):
+        """Whether a mechanical mode is a libration of a MultiTrap, whose x_zpf is an angle [rad]"""
+        return self.mtrap is not None and mode in self.mtrap.dimensions and self.mtrap.dimensions[mode].is_libration
+
     def zero_point_fluctuation(self, mode):
-        """x_zpf of a mechanical mode, from the MultiTrap's Dimension (or the nonlinear model's scaling) [m]"""
+        """x_zpf of a mechanical mode, from the MultiTrap's Dimension (or the nonlinear model's scaling) [m, rad for a libration]"""
         if self.nonlinear_model is not None:
             model = self.nonlinear_model
             index = model.labels.index(mode) - 1
@@ -508,11 +555,14 @@ class CavitySimulation(StochasticSimulation):
                 raise ValueError(f'initial_state={spec!r}: use {options} or an array')
             growth = self.system.largest_growth_rate()
             if growth >= 0:
+                problem = 'is linearly unstable' if growth > stability_tolerance(self.system.A) else 'has a mode without damping'
                 raise ValueError(
-                    f'the system is linearly unstable (largest growth rate {growth:.4g} s⁻¹), so it has no steady'
-                    " state to start in: pass initial_state='zero' (or an array) to simulate its growth"
+                    f'the system {problem} (largest growth rate {growth:.4g} s⁻¹), so it has no steady state to start in:'
+                    " pass initial_state='zero' (or an array) to simulate how it develops"
                 )
             V = self.system.steady_state_covariance()
+            if self.nonlinear_model is not None:
+                self._check_start_state(V)
             try:
                 L = np.linalg.cholesky(V)
             except np.linalg.LinAlgError:
@@ -524,6 +574,36 @@ class CavitySimulation(StochasticSimulation):
         if u0.shape == (K, n):
             return u0.copy()
         raise ValueError(f'initial_state has shape {u0.shape}; expected ({n},) or ({K}, {n})')
+
+    def _check_start_state(self, V):
+        """
+        Warns if the steady state of the linearised model (covariance V), from which the nonlinear one starts, reaches to where
+        the trap is not harmonic: if at 2 standard deviations a force along the motion differs by more than 30 % from the
+        linear one. In the focus of a tweezer of depth U0 that is at k_B·T = 0.1 U0 along the beam, 0.18 U0 across it
+        """
+        model = self.nonlinear_model
+        # (pair forces are left out: they raise an error for particles that touch)
+        terms = [term for term in model.nonlinear_terms if term != 'interactions']
+        X = np.arange(2, model.n, 2)
+        σ = np.sqrt(np.diag(V)[X])
+        u = np.zeros((2, len(X), model.n))      # the displacements ±2σ along every motion
+        u[:, np.arange(len(X)), X] = np.outer([1, -1], 2 * σ)
+        nonlinear = (model.term_drift(model.u_eq + u.reshape(-1, model.n), terms, secular=True)
+                     - model.term_drift(model.u_eq[None], terms, secular=True)).reshape(u.shape)
+        nonlinear -= u @ sum((model.term_jacobians[term] for term in terms), np.zeros((model.n, model.n))).T
+        linear = model.jacobian[X + 1, X] * 2 * σ
+        change = np.max(np.abs(nonlinear[:, np.arange(len(X)), X + 1]), axis=0) / np.abs(linear)
+        worst = np.argmax(change)
+        if change[worst] > 0.3:
+            Ω, zpf = model.Ω.ravel()[worst], model.zpf.ravel()[worst]
+            label = model.labels[1 + worst]
+            warnings.warn(
+                f"CavitySimulation starts {label} in the steady state of the linearised model (initial_state='steady'), at a"
+                f' temperature of {ħ * Ω * σ[worst]**2 / (2 * kB):.3g} K with a standard deviation of {σ[worst] * zpf / nm:.3g} nm.'
+                f' At twice that distance the force of the trap differs by {100 * change[worst]:.0f} % from the linear one, so this'
+                " is no steady state of the trap, and the particle may leave it. Use initial_state='equilibrium' (at rest) or an array",
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     # ------------------------------------------------------------------------------------------
     # integration
@@ -539,18 +619,17 @@ class CavitySimulation(StochasticSimulation):
         self.discretise()
         n, q = aug['n'], aug['q']
         K, N = self.num_trajectories, self.num_samples
+        u = self.initial_state()
         growth = self.system.largest_growth_rate()
-        if growth > 0:
+        if growth > stability_tolerance(self.system.A):
             warnings.warn(
                 f'Simulating a linearly unstable system (largest growth rate {growth:.4g} s⁻¹): amplitudes grow by'
-                f' e^{growth * self.time_length:.3g} over the run', LevisimWarning, stacklevel=2,
+                f' e^{growth * self.time_length:.3g} over the run', LevisimWarning, stacklevel=user_stacklevel(),
             )
         logger.info(
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, exact linear model with {} records, seed={!r}',
             N, self.Δt / μs, self.time_length / ms, K, len(self.detection), self.seed,
         )
-        u = self.initial_state()
-
         Y = np.empty((N, K, q))
         states = np.empty((N + 1, K, n)) if self.store_state else None
         if states is not None:
@@ -648,6 +727,23 @@ class CavitySimulation(StochasticSimulation):
         }
         return self.split
 
+    def _kick_increments(self, start, nn):
+        """
+        What the traps' kicks add to the state in every step of the chunk of nn samples from sample
+        `start`, shape (nn, substeps, n); None without kicks [quadratures]
+        """
+        model, M = self.nonlinear_model, self.substeps
+        if not model.kicks:
+            return None
+        edges = (start * M + np.arange(nn * M + 1)) * (self.Δt / M)  # where the steps start and end
+        kicked = np.zeros(nn * M, dtype=bool)
+        for kick in model.kicks:
+            kicked |= (edges[:-1] < kick.end) & (edges[1:] > kick.start)
+        increments = np.zeros((nn * M, model.n))
+        for step in np.flatnonzero(kicked):
+            increments[step] = model.kick_impulse(edges[step], edges[step + 1])
+        return increments.reshape(nn, M, model.n)
+
     def _simulate_nonlinear(self):
         """
         Integrates the nonlinear model (split step or Heun) over num_samples intervals and records
@@ -659,17 +755,17 @@ class CavitySimulation(StochasticSimulation):
         self.discretise()        # Φ, Q of the linearised model over Δt, for record_spectrum
         n, q = aug['n'], aug['q']
         K, N, M = self.num_trajectories, self.num_samples, self.substeps
+        u = self.initial_state()
         growth = self.system.largest_growth_rate()
-        if growth > 0:
+        if growth > stability_tolerance(self.system.A):
             warnings.warn(
                 f'Simulating a linearly unstable system (largest growth rate {growth:.4g} s⁻¹ at the equilibrium)',
-                LevisimWarning, stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         logger.info(
             'Simulating {} samples of Δt = {:.4g} μs ({:.4g} ms), {} trajectories, nonlinear model ({}) with {} records, seed={!r}',
             N, self.Δt / μs, self.time_length / ms, K, self.RK_method, len(self.detection), self.seed,
         )
-        u = self.initial_state()
         Y = np.empty((N, K, q))
         # instantaneous samples need only the requested columns (idx); avoid allocating the full
         # (N + 1, K, n) state history when store_state=False
@@ -696,23 +792,23 @@ class CavitySimulation(StochasticSimulation):
                 # backends were within the run-to-run spread of a shared machine (NumPy 690-750 μs,
                 # numba 256-910 μs per step for one trajectory), so this choice is not benchmark-proven
                 use_numba = False
-            if use_numba and not model.compilable:
+            name = replaced(self, CavitySimulation, ('nonlinear_flow', '_split_step_numpy'))
+            reason = f'{type(self).__name__} overrides {name}' if name else model.not_compilable_reason
+            if use_numba and reason:
                 if self.backend == 'numba':
-                    raise unsupported_backend_error('nonlinear CavitySimulation', model.not_compilable_reason)
-                logger.debug('No compiled kernel for this nonlinear configuration ({}): using NumPy',
-                             model.not_compilable_reason)
+                    raise unsupported_backend_error('nonlinear CavitySimulation', reason)
+                logger.debug('No compiled kernel for this nonlinear configuration ({}): using NumPy', reason)
                 use_numba = False
             if use_numba:
                 from levisim.simulation.backends.numba_nonlinear import split_step_chunk
                 kernel = split_step_chunk
                 self.backend_used = 'numba'
-                self.threading = choose_threading(num_setups=K, num_particles=model.num_particles, num_steps=N)
+                self.threading = choose_threading(num_setups=K, num_steps=N)
         else:
             if self.backend == 'numba':
                 raise unsupported_backend_error('nonlinear CavitySimulation', "integrator='heun'")
-            B̃ = aug['B']
-            w, V = np.linalg.eigh(aug['N'])
-            L_c = B̃ @ (V * np.sqrt(np.clip(w, 0, None)))      # L_c·L_cᵀ = B̃ÑB̃ᵀ
+            L_c = aug['B'] @ symmetric_root(aug['N'])      # L_c·L_cᵀ = B̃ÑB̃ᵀ
+        diverged = False
         for start in range(0, N, self.chunk_size):
             nn = min(self.chunk_size, N - start)
             if states is not None:
@@ -721,28 +817,33 @@ class CavitySimulation(StochasticSimulation):
                 chunk_out = chunk_states[:nn]
             else:
                 chunk_out = None
+            kicks = self._kick_increments(start, nn)
             if self.integrator_name == 'split':
                 normals = self.standard_normals((nn, M + 1, K, n + q))
                 ξ = np.empty_like(normals)
                 ξ[:, [0, M]] = normals[:, [0, M]] @ self.split['L_half'].T
                 if M > 1:
                     ξ[:, 1:M] = normals[:, 1:M] @ self.split['L_full'].T
+                if kicks is not None:
+                    # the noise ξ[:, i] is added just before the nonlinear flow of step i, at its centre
+                    ξ[:, :M, :, :n] += kicks[:, :, None]
                 if kernel is not None:
                     u = kernel(self, ξ, u, Y[start:start + nn], chunk_out,
-                               self.threading.axis == 'setups')
+                               self.threading.axis == 'setups', start)
                 else:
                     u = self._split_step_numpy(ξ, u, start, Y[start:start + nn], chunk_out)
             else:
                 normals = self.standard_normals((nn, M, K, L_c.shape[1]))
-                u = self._heun_numpy(normals, L_c, u, start, Y[start:start + nn], chunk_out)
+                u = self._heun_numpy(normals, L_c, u, start, Y[start:start + nn], chunk_out, kicks)
             if U_buf is not None:
                 take = min(nn, N - 1 - start)
                 if take > 0:
                     U_buf[start + 1:start + 1 + take] = chunk_out[:take, :, idx]
-            if not np.all(np.isfinite(u)):
+            if not diverged and not np.all(np.isfinite(u)):
+                diverged = True
                 warnings.warn(
                     f'The nonlinear simulation diverged (non-finite state) before sample {start + nn}',
-                    LevisimWarning, stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
         self.u_final = u
         if len(idx):
@@ -779,8 +880,11 @@ class CavitySimulation(StochasticSimulation):
                 states[k] = u
         return u
 
-    def _heun_numpy(self, normals, L_c, u, start, Y, states):
-        """Heun's scheme for the augmented system (state and record integrals) over one chunk"""
+    def _heun_numpy(self, normals, L_c, u, start, Y, states, kicks=None):
+        """
+        Heun's scheme for the augmented system (state and record integrals) over one chunk; the kicks
+        of a step (_kick_increments) are a constant force over it, added like the noise
+        """
         aug = self.augmented
         A_T = aug['A'].T
         n = u.shape[1]
@@ -796,6 +900,8 @@ class CavitySimulation(StochasticSimulation):
             for i in range(M):
                 t = t0 + i * h
                 dW = normals[k, i] @ L_T
+                if kicks is not None:
+                    dW[:, :n] += kicks[k, i]
                 f1 = z @ A_T
                 f1[:, :n] += R(z[:, :n], t)
                 z_pred = z + h * f1 + dW

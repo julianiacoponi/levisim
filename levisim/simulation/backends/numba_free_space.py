@@ -3,12 +3,12 @@ Compiled (numba) time loops of FreeSpaceSimulation
 
 The kernels advance the state [x, y, z, px, py, pz] with the arithmetic of
 `FreeSpaceSimulation.dynamics_vector` and of the NumPy integrators (Kasdin RK4 'vector_4', Heun
-'vector_2'), and take the random numbers from the simulation's own `_noise_chunks`, scaled in NumPy
+'vector_2', BAOAB 'baoab'), and take the random numbers from the simulation's own `_noise_chunks`, scaled in NumPy
 exactly as the NumPy loops scale them. Trajectories therefore agree with the NumPy reference to
 round-off (the compiled exp, and the order of the products in G·dW, can differ in the last bit).
 
 Supported: the Gaussian-beam tweezer force (or override_Ω_dict), gas + feedback (and eddy-current)
-damping, kicks, photon recoil, gravity, both integrators, and any sum of the 'field' elements with a
+damping, kicks, photon recoil, gravity, the three integrators, and any sum of the 'field' elements with a
 compiled force (`numba_elements`: the trap's tweezer, PaulTrap, MagneticTrap with polynomial,
 current-loop, cuboid or summed sources, HarmonicPotential, UniformElectricField), with the extra
 white noise of the elements that add it (a PaulTrap's electrode noise). Other force elements run the
@@ -16,7 +16,7 @@ NumPy loop. Kernels are compiled on first use and cached on disk (numba's cache=
 processes only load them.
 
 Threading: one free-space bead has nothing to thread over, so these kernels are serial (see
-`levisim.simulation.backends.choose_threading` for the multi-particle and ensemble policy).
+`levisim.simulation.backends.choose_threading` for ensembles).
 """
 
 import numpy as np
@@ -52,9 +52,10 @@ def free_space_parameters(sim):
     P = np.zeros(_NUM_PARAMETERS)
     P[_M] = trap.bead.m
     P[_GAMMA_X], P[_GAMMA_Y], P[_GAMMA_Z] = trap.Γx, trap.Γy, trap.Γz
-    if trap.override_Ω_dict:
+    harmonic = trap._harmonic_Ωj
+    if harmonic:
         P[_OVERRIDE] = 1.0
-        P[_OMEGA_X], P[_OMEGA_Y], P[_OMEGA_Z] = (trap.override_Ω_dict[axis] for axis in 'xyz')
+        P[_OMEGA_X], P[_OMEGA_Y], P[_OMEGA_Z] = (harmonic[axis] for axis in 'xyz')
     elif trap._element_plan['single_tweezer']:
         P[_HAS_TWEEZER] = 1.0
         tweezer = trap.tweezer
@@ -75,7 +76,7 @@ def free_space_parameters(sim):
 
     kicks = np.zeros((len(trap.kicks), 4))
     for index, kick in enumerate(trap.kicks):
-        # the same expressions as dynamics_vector, evaluated once
+        # the same expressions as Trap.kick_impulse, evaluated once
         p = kick.K * trap.gas.pth
         F0 = p / kick.duration
         kicks[index] = kick.start, kick.end, F0 * np.cos(kick.θ), F0 * np.sin(kick.θ)
@@ -91,7 +92,7 @@ def element_program(sims):
     traps = [sim.trap for sim in sims]
     elements = []
     for trap in traps:
-        if trap.override_Ω_dict or trap._element_plan['single_tweezer']:
+        if trap._harmonic_Ωj or trap._element_plan['single_tweezer']:
             elements.append([])
         else:
             elements.append(trap.fields_in_group('field'))
@@ -101,10 +102,11 @@ def element_program(sims):
 
 
 @njit(cache=True, error_model='numpy')
-def _drift(t, X, P, kicks, start, end, program, out):
+def _drift(t, X, P, start, end, program, out):
     """
-    dynamics_vector of FreeSpaceSimulation, written into out (length 6); the 'field' force is that of
-    the element program rows [start, end) if there are any, else the single tweezer or override_Ω_dict
+    drift of FreeSpaceSimulation (without the kicks), written into out (length 6); the 'field' force is
+    that of the element program rows [start, end) if there are any, else the single tweezer or
+    override_Ω_dict
     """
     x, y, z, px, py, pz = X[0], X[1], X[2], X[3], X[4], X[5]
     m = P[_M]
@@ -134,19 +136,11 @@ def _drift(t, X, P, kicks, start, end, program, out):
         Ftwy = 0.0
         Ftwz = 0.0
 
-    # as in dynamics_vector, the last active kick wins
-    F_kick_x = 0.0
-    F_kick_y = 0.0
-    for index in range(kicks.shape[0]):
-        if kicks[index, 0] <= t < kicks[index, 1]:
-            F_kick_x = kicks[index, 2]
-            F_kick_y = kicks[index, 3]
-
     out[0] = px / m
     out[1] = py / m
     out[2] = pz / m
-    out[3] = Ftwx - P[_GAMMA_X]*px + F_kick_x
-    out[4] = Ftwy - P[_GAMMA_Y]*py + F_kick_y
+    out[3] = Ftwx - P[_GAMMA_X]*px
+    out[4] = Ftwy - P[_GAMMA_Y]*py
     out[5] = Ftwz - P[_GAMMA_Z]*pz
 
     if P[_RECOIL] != 0.0:
@@ -160,6 +154,21 @@ def _drift(t, X, P, kicks, start, end, program, out):
         out[3] += P[_GX]
         out[4] += P[_GY]
         out[5] += P[_GZ]
+
+
+@njit(cache=True, error_model='numpy')
+def _kick_impulse(time_array, n, Δt, kicks):
+    """Trap.kick_impulse of step n, which ends where the next one starts [kg·m/s]"""
+    t0 = time_array[n]
+    t1 = time_array[n + 1] if n + 1 < time_array.shape[0] else t0 + Δt
+    p_x = 0.0
+    p_y = 0.0
+    for index in range(kicks.shape[0]):
+        overlap = min(t1, kicks[index, 1]) - max(t0, kicks[index, 0])
+        if overlap > 0.0:
+            p_x += kicks[index, 2] * overlap
+            p_y += kicks[index, 3] * overlap
+    return p_x, p_y
 
 
 @njit(cache=True, error_model='numpy')
@@ -180,14 +189,18 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, e0, e1, program
     K2 = np.empty(dim)
     K3 = np.empty(dim)
     K4 = np.empty(dim)
+    F_kick = np.zeros(dim)  # mean force of the kicks over the step, the same in the four stages
     for k in range(dW.shape[0]):
         n = start + k
         t = time_array[n]
         Xn = X[n]
+        p_x, p_y = _kick_impulse(time_array, n, Δt, kicks)
+        F_kick[3] = p_x / Δt
+        F_kick[4] = p_y / Δt
 
-        _drift(t, Xn, P, kicks, e0, e1, program, f)
+        _drift(t, Xn, P, e0, e1, program, f)
         for i in range(dim):
-            g = 0.0
+            g = F_kick[i]
             for j in range(num_noises):
                 g += G[i, j] * dW[k, 0, j]
             K1[i] = (f[i] + g)*Δt
@@ -195,9 +208,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, e0, e1, program
         t2 = t + a21*Δt
         for i in range(dim):
             Xs[i] = Xn[i] + a21*K1[i]
-        _drift(t2, Xs, P, kicks, e0, e1, program, f)
+        _drift(t2, Xs, P, e0, e1, program, f)
         for i in range(dim):
-            g = 0.0
+            g = F_kick[i]
             for j in range(num_noises):
                 g += G[i, j] * dW[k, 1, j]
             K2[i] = (f[i] + g)*Δt
@@ -205,9 +218,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, e0, e1, program
         t3 = t + (a31 + a32)*Δt
         for i in range(dim):
             Xs[i] = Xn[i] + a31*K1[i] + a32*K2[i]
-        _drift(t3, Xs, P, kicks, e0, e1, program, f)
+        _drift(t3, Xs, P, e0, e1, program, f)
         for i in range(dim):
-            g = 0.0
+            g = F_kick[i]
             for j in range(num_noises):
                 g += G[i, j] * dW[k, 2, j]
             K3[i] = (f[i] + g)*Δt
@@ -215,9 +228,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, e0, e1, program
         t4 = t + (a41 + a42 + a43)*Δt
         for i in range(dim):
             Xs[i] = Xn[i] + a41*K1[i] + a42*K2[i] + a43*K3[i]
-        _drift(t4, Xs, P, kicks, e0, e1, program, f)
+        _drift(t4, Xs, P, e0, e1, program, f)
         for i in range(dim):
-            g = 0.0
+            g = F_kick[i]
             for j in range(num_noises):
                 g += G[i, j] * dW[k, 3, j]
             K4[i] = (f[i] + g)*Δt
@@ -237,11 +250,14 @@ def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, e0, e1, program):
         n = start + k
         t = time_array[n]
         Xn = X[n]
-        _drift(t, Xn, P, kicks, e0, e1, program, f)
+        p_x, p_y = _kick_impulse(time_array, n, Δt, kicks)
+        dP[k, 3] += p_x
+        dP[k, 4] += p_y
+        _drift(t, Xn, P, e0, e1, program, f)
         for i in range(dim):
             K1[i] = f[i]*Δt + dP[k, i]
             Xs[i] = Xn[i] + K1[i]
-        _drift(t + Δt, Xs, P, kicks, e0, e1, program, f)
+        _drift(t + Δt, Xs, P, e0, e1, program, f)
         for i in range(dim):
             X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[k, i]))
 
@@ -257,9 +273,11 @@ def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, e0, e1, progr
     for k in range(dP.shape[0]):
         n = start + k
         Xn = X[n]
+        # half of the kicks' impulse goes into each B step, apart from F, which the next step uses again
+        p_x, p_y = _kick_impulse(time_array, n, Δt, kicks)
         # B (half kick)
-        p0 = Xn[3] + half_dt * F[0]
-        p1 = Xn[4] + half_dt * F[1]
+        p0 = Xn[3] + 0.5 * p_x + half_dt * F[0]
+        p1 = Xn[4] + 0.5 * p_y + half_dt * F[1]
         p2 = Xn[5] + half_dt * F[2]
         # A (half drift)
         q0 = Xn[0] + half_dt * inv_m * p0
@@ -278,42 +296,16 @@ def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, e0, e1, progr
         X_zero_p[0] = q0
         X_zero_p[1] = q1
         X_zero_p[2] = q2
-        _drift(t_next, X_zero_p, P, kicks, e0, e1, program, f)
+        _drift(t_next, X_zero_p, P, e0, e1, program, f)
         F[0] = f[3]
         F[1] = f[4]
         F[2] = f[5]
         X[n + 1, 0] = q0
         X[n + 1, 1] = q1
         X[n + 1, 2] = q2
-        X[n + 1, 3] = p0 + half_dt * F[0]
-        X[n + 1, 4] = p1 + half_dt * F[1]
+        X[n + 1, 3] = p0 + half_dt * F[0] + 0.5 * p_x
+        X[n + 1, 4] = p1 + half_dt * F[1] + 0.5 * p_y
         X[n + 1, 5] = p2 + half_dt * F[2]
-
-
-def _mark_applied_kicks(sim, integrator, time_array):
-    """
-    Sets kick.p, F0, Fx, Fy on every Kick that was active at some evaluated stage time, as the NumPy
-    loop does as a side effect of dynamics_vector
-    """
-    trap = sim.trap
-    if not trap.kicks:
-        return
-    Δt = sim.Δt
-    if integrator.name == 'vector_4':
-        stage_times = (
-            time_array,
-            time_array + integrator.a21*Δt,
-            time_array + (integrator.a31 + integrator.a32)*Δt,
-            time_array + (integrator.a41 + integrator.a42 + integrator.a43)*Δt,
-        )
-    else:
-        stage_times = (time_array, time_array + Δt)
-    for kick in trap.kicks:
-        if any(np.any((kick.start <= t) & (t < kick.end)) for t in stage_times):
-            kick.p = kick.K * trap.gas.pth
-            kick.F0 = kick.p / kick.duration
-            kick.Fx = kick.F0 * np.cos(kick.θ)
-            kick.Fy = kick.F0 * np.sin(kick.θ)
 
 
 def integrate_free_space(sim, integrator, G, S, X0, time_array):
@@ -354,12 +346,14 @@ def integrate_free_space(sim, integrator, G, S, X0, time_array):
             F = np.empty(3, dtype=np.float64)
             X_zero_p = np.array([X0[0], X0[1], X0[2], 0.0, 0.0, 0.0], dtype=np.float64)
             f0 = np.empty(6, dtype=np.float64)
-            _drift(time_array[0], X_zero_p, P, kicks, e0, e1, arrays, f0)
+            _drift(time_array[0], X_zero_p, P, e0, e1, arrays, f0)
             F[:] = f0[3:6]
             for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, 3):
                 dP = np.ascontiguousarray(normals[:, 0, :] @ L_ou.T)
                 _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, e0, e1, arrays)
     else:
         raise ValueError(f'No compiled kernel for the integrator {integrator!r}')
-    _mark_applied_kicks(sim, integrator, time_array)
+    if num_steps > 0:
+        # sets p, F0, Fx and Fy of the kicks that acted during the run, as the NumPy loop does
+        sim.trap.kick_impulse(time_array[0], time_array[-1] + Δt)
     return X

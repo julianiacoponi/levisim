@@ -2,6 +2,7 @@
 Packaging: version consistency, PEP 561 py.typed marker, wheel package-data (including web static
 assets), and cached on-the-fly power-series generation (no shipped binary pickles).
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,27 @@ def test_elk_removed_from_pyproject():
     assert 'elk' not in project.get('optional-dependencies', {})
     assert 'levisim-logs' not in project.get('scripts', {})
     assert 'levisim-web' not in project.get('scripts', {})   # it belongs to levisim-labs
+
+
+def test_continuous_integration_tests_the_declared_versions():
+    """tests.yml runs every Python version of the classifiers, and its `minimum` job installs the declared floors"""
+    workflow = REPO_ROOT / '.github' / 'workflows' / 'tests.yml'
+    if not workflow.is_file():
+        pytest.skip('.github/workflows/tests.yml not present (e.g. an sdist)')
+    text = workflow.read_text(encoding='utf-8')
+    project = read_pyproject()['project']
+
+    tested = re.search(r"python-version: \[(.*?)\]\n +dependencies: \['latest'\]", text)[1].replace("'", '').split(', ')
+    classified = [c.rsplit(' ', 1)[1] for c in project['classifiers'] if re.fullmatch(r'Programming Language :: Python :: 3\.\d+', c)]
+    assert tested == classified and project['requires-python'] == f'>={tested[0]}'
+
+    extras = project['optional-dependencies']
+    floors = dict(re.findall(r'([a-z-]+)>=([\d.]+)', ' '.join(project['dependencies'] + extras['fast'] + extras['notebooks'])))
+    minimum = text[text.index('= "minimum" ]; then'):]
+    installed = dict(re.findall(r'"([a-z-]+)==([\d.]+?)(?:\.\*)?"', minimum[:minimum.index('fi\n')]))
+    assert installed.keys() == floors.keys() and {'numpy', 'scipy', 'numba'} <= floors.keys()
+    for name, floor in floors.items():
+        assert f'{installed[name]}.'.startswith(f'{floor}.'), f'{name}: {installed[name]} is tested, >={floor} declared'
 
 
 def test_multitrap_load_in_power_series_generates_in_memory():

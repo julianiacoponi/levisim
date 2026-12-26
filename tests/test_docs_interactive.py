@@ -23,7 +23,7 @@ pytestmark = pytest.mark.skipif(not EXT.is_dir(), reason='docs/_ext not present'
 
 @pytest.fixture(scope='module')
 def levisim_plotly():
-    pytest.importorskip('docutils')
+    pytest.importorskip('sphinx')
     pytest.importorskip('plotly')
     if str(EXT) not in sys.path:
         sys.path.insert(0, str(EXT))
@@ -51,7 +51,6 @@ def test_all_declared_npz_caches_exist(levisim_plotly):
 
 
 def test_all_registered_plots_build_compact_fragments_without_inline_plotlyjs(levisim_plotly):
-    pytest.importorskip('plotly')
     from plotly_style import compact_figure
 
     for name, spec in levisim_plotly.PLOT_REGISTRY.items():

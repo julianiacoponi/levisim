@@ -65,8 +65,8 @@ def test_one_vs_two_sided(source):
     assert np.allclose(one.freq_range[:-1], two.freq_range[h:])
     assert one.freq_range[-1] == pytest.approx(-two.freq_range[0], rel=1e-12)
     assert one.values[0] == pytest.approx(positive[0])
-    assert np.allclose(one.values[1:-1], 2 * positive[1:], rtol=1e-12)
-    assert one.values[-1] == pytest.approx(two.values[0], rel=1e-12)
+    assert np.allclose(one.values[1:-1], 2 * positive[1:], rtol=1e-12, atol=0)
+    assert one.values[-1] == pytest.approx(two.values[0], rel=1e-12, abs=0)
 
 
 def test_csd_of_identical_traces_is_the_psd(source):
@@ -77,7 +77,7 @@ def test_csd_of_identical_traces_is_the_psd(source):
     # S_ba = S_ab*
     ab = SpectralDensityEstimate(source, 'ab', num_segments=16)
     ba = SpectralDensityEstimate(source, 'ba', num_segments=16)
-    assert np.allclose(ba.values, np.conj(ab.values))
+    assert np.allclose(ba.values, np.conj(ab.values), atol=0)
 
 
 def test_windows_preserve_broadband_level(source):
@@ -106,14 +106,18 @@ def test_momentum_spectrum_and_radial_trace():
     sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=1e-7, seed=13, store_momenta=True, store_radial=True)
     assert set(sim.traces) == {'x', 'y', 'z', 'px', 'py', 'pz', 'r'}
     m = trap.bead.m
-    assert np.var(sim.px.values) / (m * kB) == pytest.approx(trap.T_eff['x'], rel=0.1)
-    sxx = SpectralDensityEstimate(sim, 'xx', num_segments=10)
-    spp = SpectralDensityEstimate(sim, ('px', 'px'), num_segments=10)
+    # the variance of a trace of length t has the relative standard error √(2/Γt), here 4 %
+    standard_error = np.sqrt(2 / (trap.Γx * sim.time_length))
+    assert np.var(sim.px.values) / (m * kB) == pytest.approx(trap.T_eff['x'], rel=4.5*standard_error)
+    # a window that vanishes at both ends of a segment, where p = m dx/dt leaves boundary terms
+    sxx = SpectralDensityEstimate(sim, 'xx', num_segments=10, window='hann')
+    spp = SpectralDensityEstimate(sim, ('px', 'px'), num_segments=10, window='hann')
     assert not hasattr(spp, 'Afit')  # not fitted: 'px' is not a position axis
     f0 = trap.Ωx / Hz
     band = (sxx.freq_range > f0 - 20e3) & (sxx.freq_range < f0 + 20e3)
     ratio = np.real(spp.values[band]) / (m**2 * (2*np.pi*sxx.freq_range[band])**2 * np.real(sxx.values[band]))
-    assert np.allclose(ratio, 1, rtol=0.05)
+    # the bins scatter by 0.3 %
+    np.testing.assert_allclose(ratio, 1, rtol=0.02)
     assert np.all(sim.r.values + sim.r.mean >= 0)
 
 
@@ -127,7 +131,7 @@ def test_ensemble_of_sources_is_the_mean_of_their_estimates_and_obeys_parseval()
     np.testing.assert_allclose(ensemble.values, np.mean([s.values for s in singles], axis=0), rtol=1e-12, atol=1e-25)
     # Parseval over the ensemble (rectangular window): Σ S Δf = mean over members of 〈a b〉
     covariance = np.mean([np.mean(m.traces['a'].values * m.traces['b'].values) for m in members])
-    assert np.sum(ensemble.values).real * ensemble.Δf == pytest.approx(covariance, rel=1e-10)
+    assert np.sum(ensemble.values).real * ensemble.Δf == pytest.approx(covariance, rel=1e-10, abs=0)
     assert ensemble.is_ensemble and ensemble.num_ensemble_members == 5
     assert ensemble.averaging_time == pytest.approx(5 * N * Δt)
     # the per-segment arrays gain a leading ensemble axis
@@ -166,7 +170,7 @@ def test_parseval_non_divisible_num_samples():
     # 2**16 = 65536 is not divisible by 300 (65536 // 300 = 218 segments, 136 leftover samples)
     est = SpectralDensityEstimate(src, 'aa', num_samples_per_segment=300, one_sided=False)
     assert est.num_segments == 65536 // 300
-    assert est.segment_time == pytest.approx(300 * Δt, rel=1e-14)
+    assert est.segment_time == pytest.approx(300 * Δt, rel=1e-14, abs=0)
     assert est.Δf == pytest.approx(1.0 / (300 * Δt), rel=1e-14)
     used = src.traces['a'].values[:est.num_segments * est.num_samples_per_segment]
     assert np.sum(np.real(est.values)) * est.Δf == pytest.approx(np.mean(used**2), rel=1e-12)
@@ -182,14 +186,14 @@ def test_odd_num_samples_per_segment_monotonicity_and_parseval():
     # Two-sided frequency grid must be strictly increasing with DC at halfway_index
     assert np.all(np.diff(two.freq_range) > 0)
     assert two.freq_range[two.halfway_index] == 0.0
-    assert np.allclose(np.diff(two.freq_range), two.Δf, rtol=1e-12)
+    assert np.allclose(np.diff(two.freq_range), two.Δf, rtol=1e-12, atol=0)
 
     # One-sided must include the (m-1)/2 bin and match the non-negative half of two-sided
     assert len(one.freq_range) == (m + 1) // 2
     assert np.all(np.diff(one.freq_range) > 0)
     assert np.allclose(one.freq_range, two.freq_range[two.halfway_index:], rtol=1e-12)
-    assert one.values[0] == pytest.approx(two.values[two.halfway_index], rel=1e-12)
-    assert np.allclose(one.values[1:], 2 * two.values[two.halfway_index + 1:], rtol=1e-12)
+    assert one.values[0] == pytest.approx(two.values[two.halfway_index], rel=1e-12, abs=0)
+    assert np.allclose(one.values[1:], 2 * two.values[two.halfway_index + 1:], rtol=1e-12, atol=0)
 
     # Exact Parseval for both two-sided and one-sided (odd m has no unpaired Nyquist bin)
     used = src.traces['a'].values[:two.num_segments * m]
@@ -217,17 +221,23 @@ import warnings
 import levisim.analysis.spectral_density_estimate as sde_mod
 import levisim.analysis.spectral_density_theory as sdt_mod
 from levisim.core.constants import ħ, kB
-from levisim.core.units import kHz, K, μs
+from levisim.core.units import kHz, K, mbar, μs
+from levisim.core.warnings import LevisimWarning
 from levisim.data.trace import TracePair
 from levisim.multiphysics import MultiTrap, QuantumLinearTheoryMethod
 from levisim.multiphysics.enums.parameter import air_temperature
-from levisim.multiphysics.utils.animations import calculate_phonons_and_temperatures_from_PSD
+from levisim.multiphysics.covariance import mode_index, steady_state_covariance
+from levisim.multiphysics.utils import shelf
+from levisim.multiphysics.utils.animations import calculate_area, calculate_phonons_and_temperatures_from_PSD, estimate_area_error
+from levisim.physics.gas import Gas
 
 
 class _MinimalSource:
-    """Minimal trace source without a Trap attribute."""
+    """Minimal trace source, without a Trap attribute unless one is given."""
 
-    def __init__(self, traces_dict, Δt):
+    def __init__(self, traces_dict, Δt, trap=None, units='m'):
+        if trap is not None:
+            self.trap = trap
         first = next(iter(traces_dict.values()))
         self.num_samples = len(first)
         self.Δt = Δt
@@ -236,7 +246,7 @@ class _MinimalSource:
         self.Nyquist_frequency = 1.0 / (2.0 * Δt)
         self.time_array = np.arange(self.num_samples) * Δt
         self.traces = {
-            axis: Trace(vals, 0.0, self.time_length, Δt, axis, 'm', self, zero_mean=False)
+            axis: Trace(vals, 0.0, self.time_length, Δt, axis, units, self, zero_mean=False)
             for axis, vals in traces_dict.items()
         }
 
@@ -268,10 +278,12 @@ def test_sde_two_sided_omega_and_gamma_match_one_sided_with_dc_offset():
     assert two.Ω == pytest.approx(f0 * Hz, rel=0.01)
     assert two.Ω == pytest.approx(one.Ω, rel=1e-12)
 
-    assert two.Γ is not None
-    assert two.Γ == pytest.approx(γ_hz * Hz, rel=0.2)
-    assert two.Γ < 0.25 * two.Ω  # must NOT return ~2Ω (~200 kHz)
-    assert two.Γ == pytest.approx(one.Γ, rel=1e-12)
+    # the width is that of the fit, which a source without a trap has to ask for
+    assert one.Γ is None and two.Γ is None
+    one.fit_PSD()
+    two.fit_PSD()
+    assert two.Γ == pytest.approx(γ_hz * Hz, rel=0.005)
+    assert two.Γ == pytest.approx(one.Γ, rel=1e-9)
 
 
 @pytest.mark.parametrize('one_sided', [True, False])
@@ -304,8 +316,12 @@ def test_sde_guards_fit_false_and_missing_trap(capsys):
     psd_no_trap.info  # must not crash
     out = capsys.readouterr().out
     assert 'SpectralDensityEstimate' in out
-    with pytest.raises(ValueError, match='starting guess'):
+    # a fit needs no trap, but white noise has no line
+    with pytest.warns(LevisimWarning, match='no clear line'):
         psd_no_trap.fit_PSD()
+    assert psd_no_trap.Afit is None and psd_no_trap.Γ is None
+    psd_no_trap.info  # must not crash
+    capsys.readouterr()
 
     # CSD with negative real area must not crash .info
     csd = SpectralDensityEstimate(src, 'xy', num_segments=4)
@@ -339,9 +355,287 @@ def test_sde_dynamic_fit_range_cap_at_and_below_500khz_nyquist(Δt):
     # Fit 'z' (Ωz ≈ 45 kHz) so the resonance is well below Nyquist (250–500 kHz) and well-resolved
     est = SpectralDensityEstimate(sim, 'zz', num_segments=8, fit=True)
 
-    assert hasattr(est, 'Afit')
+    assert est.Afit is not None
     assert est.fit_range[1] <= sim.Nyquist_frequency
     assert est.Ωfit == pytest.approx(trap.Ωz, rel=0.05)
+
+
+# --------------------------------------------------------------------------------------------------
+# fit_PSD and the temperatures, on traces and spectra that are known exactly
+# --------------------------------------------------------------------------------------------------
+@pytest.fixture(scope='module')
+def gas_trap():
+    """Gas damping alone, Γx/2π = 5.0 kHz at Ωx/2π = 156 kHz, so x is a thermal line at the temperature of the gas"""
+    return Trap(gas=Gas(P=4.65*mbar, T=300.0), β=0.0, Γ_fbx=0.0, Γ_fby=0.0, Γ_fbz=0.0)
+
+
+def thermal_line(trap, T, f, floor=0.0):
+    """One-sided PSD of x at temperature T on a white floor, 4 kB T Γ/m / ((Ω² - ω²)² + Γ²ω²) + floor [m²/Hz]"""
+    ω = 2 * np.pi * f
+    return 4 * kB * T * trap.Γx / trap.bead.m / ((trap.Ωx**2 - ω**2)**2 + (trap.Γx * ω)**2) + floor
+
+
+def trace_with_psd(G, Δt, rng=None):
+    """
+    A trace whose one-sided PSD is G on np.fft.rfftfreq(num_samples, Δt): in every bin exactly, or, with rng,
+    as the mean over many stationary Gaussian traces
+    """
+    num_samples = 2 * (len(G) - 1)
+    X = np.sqrt(G * num_samples / (2 * Δt)) * np.exp(2j * np.pi * np.random.default_rng(1).uniform(size=len(G)))
+    if rng is not None:
+        X = np.sqrt(G * num_samples / (4 * Δt)) * (rng.standard_normal(len(G)) + 1j * rng.standard_normal(len(G)))
+    X[0] = X[-1] = 0
+    return np.fft.irfft(X, num_samples)
+
+
+@pytest.mark.parametrize('one_sided', [True, False])
+def test_fit_of_an_exact_line_on_a_floor(gas_trap, one_sided):
+    """One segment that repeats exactly has no broadening by the window: its bins are the Lorentzian plus the floor"""
+    T, floor, Δt = 250.0, 2e-23, 1 * μs
+    x = trace_with_psd(thermal_line(gas_trap, T, np.fft.rfftfreq(2**16, Δt), floor), Δt)
+    est = SpectralDensityEstimate(_MinimalSource({'x': x}, Δt, gas_trap), 'xx', num_segments=1, one_sided=one_sided)
+    assert est.temperature_via_fit == pytest.approx(T, rel=1e-6)
+    assert est.Ωfit == pytest.approx(gas_trap.Ωx, rel=1e-6)
+    assert est.Γfit + 2 / est.segment_time == pytest.approx(gas_trap.Γx, rel=1e-6)
+    assert est.Γ == est.Γfit
+    assert est.floor_fit == pytest.approx(floor if one_sided else floor / 2, rel=1e-5, abs=0)
+    f, S = est.get_plot_points(100e3, 200e3)
+    np.testing.assert_allclose(est.fitting_func(f, *est.fit_params), np.real(S), rtol=1e-5)
+    # the same bins from both, 100 and 200 kHz being 6553.6 and 13107.2 bins: half of the power is at -f
+    np.testing.assert_allclose(f, np.arange(6553, 13107) / (2**16 * Δt), rtol=1e-12)
+    np.testing.assert_allclose(np.real(S), thermal_line(gas_trap, T, f, floor) / (1 if one_sided else 2), rtol=1e-6)
+
+
+def expected_estimate(trap, T, est):
+    """
+    The mean of a one-sided estimate over many thermal traces: the transform of the autocorrelation
+    kB T/mΩ² e^(-Γτ/2) [cos ω₁τ + Γ/2ω₁ sin ω₁τ], ω₁² = Ω² - Γ²/4, times that of the window
+    """
+    M, Δt = est.num_samples_per_segment, est.source.Δt
+    τ, ω1 = Δt * np.arange(M), np.sqrt(trap.Ωx**2 - trap.Γx**2 / 4)
+    R = kB * T / (trap.bead.m * trap.Ωx**2) * np.exp(-trap.Γx * τ / 2)
+    R = R * (np.cos(ω1 * τ) + trap.Γx / (2 * ω1) * np.sin(ω1 * τ))
+    window = np.ones(M) * est.window
+    R = R * np.correlate(window, window, 'full')[M - 1:] / M
+    return 2 * Δt * (2 * np.real(np.fft.rfft(R)) - R[0])
+
+
+@pytest.mark.parametrize('window, limit', [(None, 0.01), ('hann', 0.013), ('blackmanharris', 0.025)])
+def test_fit_corrects_the_broadening_by_the_window(gas_trap, window, limit):
+    """A line of 3.2 bins: 10 % too wide without a window and without the correction; its temperature is right"""
+    Δt, M = 1 * μs, 640
+    source = _MinimalSource({'x': np.zeros(20 * M)}, Δt, gas_trap)
+    est = SpectralDensityEstimate(source, 'xx', num_segments=20, window=window, fit=False)
+    assert gas_trap.Γx / Hz / est.Δf == pytest.approx(3.2, rel=0.01)
+    est.values = expected_estimate(gas_trap, 300.0, est).astype(complex)
+    est.fit_PSD()
+    assert est.Γfit == pytest.approx(gas_trap.Γx, rel=limit)
+    assert est.temperature_via_fit == pytest.approx(300.0, rel=2e-3)
+    if window is None:
+        assert est.fit_params[1] * Hz == pytest.approx(gas_trap.Γx + 2 / est.segment_time, rel=limit)
+
+
+def fit_scatter(fits, quoted):
+    """Ratio of the scatter of (T, Γ, Ω) over many fits to their quoted standard deviations, and the mean error in standard errors"""
+    fits, quoted = np.array(fits), np.array(quoted)
+    scatter = np.std(fits, axis=0, ddof=1)
+    return scatter / np.mean(quoted, axis=0), (np.mean(fits, axis=0) - 1) / scatter * np.sqrt(len(fits))
+
+
+def fitted_ratios(est, trap, T):
+    """T, Γ and Ω of a fit over their true values, and the quoted relative standard deviations"""
+    fit = est.temperature_via_fit / T, est.Γfit / trap.Γx, est.Ωfit / trap.Ωx
+    return fit, (est.Afit_sd / est.Afit, est.Γfit_sd / est.Γfit, est.Ωfit_sd / est.Ωfit)
+
+
+def test_quoted_uncertainties_are_the_scatter_of_averaged_spectra(gas_trap):
+    """A bin averaged over n independent periodograms is gamma distributed about the spectrum, with scatter 1/√n"""
+    rng, n, T = np.random.default_rng(5), 50, 300.0
+    est = SpectralDensityEstimate(_MinimalSource({'x': np.zeros(n * 2000)}, 1 * μs, gas_trap), 'xx', num_segments=n, fit=False)
+    G = thermal_line(gas_trap, T, est.freq_range, floor=1e-22)
+    results = []
+    for _ in range(80):
+        est.values = G * rng.gamma(n, 1 / n, size=len(G)) + 0j
+        est.fit_PSD()
+        results.append(fitted_ratios(est, gas_trap, T))
+    ratio, error = fit_scatter(*zip(*results))
+    # the scatter of 80 fits is known to 8 %
+    np.testing.assert_allclose(ratio, 1, atol=0.3)
+    # the line is not broadened here, so Γfit is low by what is subtracted, 3 %
+    assert abs(error[0]) < 4 and abs(error[2]) < 4
+
+
+def test_quoted_uncertainties_count_the_window_and_the_overlap(gas_trap):
+    """Neighbouring bins of a Hann window are correlated, as are overlapping segments: sd is 1.45/√n here, not 1/√n"""
+    rng, Δt, T = np.random.default_rng(6), 1 * μs, 300.0
+    G = thermal_line(gas_trap, T, np.fft.rfftfreq(100_000, Δt))
+    results = []
+    for _ in range(60):
+        source = _MinimalSource({'x': trace_with_psd(G, Δt, rng)}, Δt, gas_trap)
+        est = SpectralDensityEstimate(source, 'xx', num_samples_per_segment=1000, window='hann', overlap=0.5)
+        results.append(fitted_ratios(est, gas_trap, T))
+    ratio, error = fit_scatter(*zip(*results))
+    np.testing.assert_allclose(ratio, 1, atol=0.3)
+    assert np.all(np.abs(error) < 4)
+
+
+def test_a_line_narrower_than_the_bins_has_no_fit():
+    """z of the default trap, 4 Hz wide, in bins of 1 kHz: a warning, no fit, and T from the area with the trap's Ωz"""
+    trap = Trap()
+    sim = FreeSpaceSimulation(trap=trap, num_samples=100_000, Δt=0.1 * μs, seed=2)
+    with pytest.warns(LevisimWarning, match='S_zz has no clear line .* wider than 3 frequency bins of 1000 Hz') as record:
+        est = SpectralDensityEstimate(sim, 'zz', num_segments=10)
+    assert [w.filename for w in record] == [__file__]
+    assert est.Afit is est.Γfit is est.Ωfit is est.floor_fit is est.Γ is est.temperature_via_fit is None
+    assert est.temperature_via_area == pytest.approx(trap.bead.m * trap.Ωz**2 / kB * np.mean(sim.z.values[:100_000]**2), rel=1e-9)
+    # an undamped line between two bins
+    t = 1 * μs * np.arange(20_000)
+    with pytest.warns(LevisimWarning, match='no clear line'):
+        assert SpectralDensityEstimate(_MinimalSource({'x': np.cos(2*np.pi*100.3e3*t)}, 1 * μs, trap), 'xx', num_segments=20).Γ is None
+
+
+def test_temperatures_without_the_detection_floor():
+    """A floor of 1 pm/√Hz has 9 times the variance of a motion at 65 mK; neither temperature counts it"""
+    trap = Trap(β=0.0, Γ_fbx=20*kHz, Γ_fby=20*kHz, Γ_fbz=5*kHz)
+    without, with_floor = (
+        SpectralDensityEstimate(
+            FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=0.1 * μs, seed=4, detection_floor=G), 'xx', num_segments=20)
+        for G in (0, 1e-24)
+    )
+    assert with_floor.area == pytest.approx(without.area + 1e-24 * 5e6, rel=0.02, abs=0)
+    # the variance of 2e5 samples of the floor is known to 0.3 %, 3 % of that of the motion
+    assert with_floor.temperature_via_area == pytest.approx(without.temperature_via_area, rel=0.1)
+    assert with_floor.temperature_via_fit == pytest.approx(without.temperature_via_fit, rel=0.1)
+    assert with_floor.temperature_via_fit == pytest.approx(trap.T_eff['x'], rel=0.1)
+    assert with_floor.floor_fit == pytest.approx(1e-24, rel=0.1, abs=0)
+
+
+def test_only_a_trace_in_metres_has_a_temperature(gas_trap, capsys):
+    """Volts keep their Ω and Γ, but give no temperature; .info prints the variance in the units of the trace"""
+    Δt, V_per_m = 1 * μs, 2e6
+    x = trace_with_psd(thermal_line(gas_trap, 300.0, np.fft.rfftfreq(2**15, Δt)), Δt)
+    metres = SpectralDensityEstimate(_MinimalSource({'x': x}, Δt, gas_trap), 'xx', num_segments=1)
+    volts = SpectralDensityEstimate(_MinimalSource({'x': V_per_m * x}, Δt, gas_trap, units='V'), 'xx', num_segments=1)
+    assert (volts.Ωfit, volts.Γfit) == pytest.approx((metres.Ωfit, metres.Γfit), rel=1e-6)
+    assert volts.Afit == pytest.approx(V_per_m**2 * metres.Afit, rel=1e-6)
+    for temperature in ('temperature_via_fit', 'temperature_via_area'):
+        assert getattr(metres, temperature) == pytest.approx(300.0, rel=1e-3)
+        with pytest.warns(LevisimWarning, match="'x' is in V, not in metres") as record:
+            assert getattr(volts, temperature) is None
+        assert [w.filename for w in record] == [__file__]
+    capsys.readouterr()
+    metres.info
+    volts.info
+    printed_metres, printed_volts = capsys.readouterr().out.split('SpectralDensityEstimate(')[1:]
+    assert f'Var = Area = {np.var(x) * 1e18:.3f} nm²' in printed_metres and 'temperature' in printed_metres
+    assert f'Var = Area = {np.var(V_per_m * x):.4g} (V)²' in printed_volts and 'temperature' not in printed_volts
+
+
+# --------------------------------------------------------------------------------------------------
+# segments, averages and cross-spectra
+# --------------------------------------------------------------------------------------------------
+def test_an_unknown_keyword_is_refused():
+    source = _MinimalSource({'x': np.ones(1000)}, 1 * μs)
+    with pytest.raises(TypeError, match=r"unexpected keyword argument\(s\): \['fit_range'\] .* go into fit_PSD_kwargs"):
+        SpectralDensityEstimate(source, 'xx', num_segments=10, fit_range=(1e3, 1e4))
+
+
+def test_segments_bandwidth_and_covariances():
+    x, y = np.random.default_rng(1).standard_normal((2, 20_000))
+    y = y + 0.5 * x
+    est = SpectralDensityEstimate(_MinimalSource({'x': x, 'y': y}, 1 * μs), 'xy', desired_Δf=500.0, keep_segments=True)
+    assert est.num_segments == 10 and est.Δf == pytest.approx(500.0, rel=1e-12)
+    assert est.measurement_bandwidth == pytest.approx(1 / 0.02, rel=1e-12)
+    np.testing.assert_allclose(est.covariance_matrices_per_segment[3], np.cov(x[6000:8000], y[6000:8000]), rtol=1e-12)
+
+
+def test_multiples_of_the_finest_bin_width_give_as_many_segments():
+    """k/T is seldom exact in floating point, so T·(k/T) can be a little less than k"""
+    for num_samples in (1028, 5003, 20_000):
+        source = _MinimalSource({'x': np.zeros(num_samples)}, 1 * μs)
+        for k in range(1, 100):
+            est = SpectralDensityEstimate(source, 'xx', desired_Δf=k / (num_samples * 1e-6), fit=False)
+            assert (est.num_segments, est.num_samples_per_segment) == (k, num_samples // k)
+
+
+@pytest.mark.parametrize('settings', [
+    dict(num_segments=2000), dict(num_samples_per_segment=1024), dict(desired_Δf=2e6), dict(num_segments=10, num_segments_to_average=0),
+])
+def test_impossible_segments_are_named(settings):
+    source = _MinimalSource({'x': np.ones(1000)}, 1 * μs)
+    with pytest.raises(ValueError, match='1000 samples|at least 1'):
+        SpectralDensityEstimate(source, 'xx', **settings)
+
+
+@pytest.mark.parametrize('overlap, window, averages', [(0.0, None, 100), (0.5, 'hann', 188.6), (0.75, 'hann', 206.5)])
+def test_averages_of_overlapping_segments(overlap, window, averages):
+    """
+    100 ms of white noise in segments of 1 ms: the averaging time is 100 ms at any overlap, and the bins scatter
+    by 1/√averages. Two Hann windows a fraction s of their length apart have the correlation
+    ρ = (2/3)(1 - s)(1 + cos(2πs)/2) + sin(2πs)/2π, i.e. 1/6 at s = 1/2, and 0.6592 and 0.0075 at 1/4 and 3/4
+    """
+    rng, Δt = np.random.default_rng(8), 4 * μs
+    values = []
+    for _ in range(12):
+        source = _MinimalSource({'a': rng.standard_normal(25_000)}, Δt)
+        est = SpectralDensityEstimate(source, 'aa', num_segments=100, overlap=overlap, window=window)
+        values.append(np.real(est.values[2:-2]) / (2 * Δt))
+    assert est.averaging_time == pytest.approx(0.1, rel=1e-3)
+    assert est.measurement_bandwidth == pytest.approx(10.0, rel=1e-3)
+    assert est.effective_averages == pytest.approx(averages, rel=1e-3)
+    assert np.mean(values) == pytest.approx(1, rel=0.01)
+    assert 1 / np.var(values) == pytest.approx(averages, rel=0.2)
+
+
+def test_phase_of_two_sided_cross_spectra():
+    """b lags a by φ: S_ab = e^(-iφ)/4 at +f and e^(+iφ)/4 at -f for unit cosines; e^(-iφ) at -f for a = e^(-iωt), b = a e^(-iφ)"""
+    N, Δt, φ = 4096, 1 * μs, 0.7
+    ωt = 2 * np.pi * 200 / N * np.arange(N)
+
+    def power(a, b, **kwargs):
+        est = SpectralDensityEstimate(_MinimalSource({'a': a, 'b': b}, Δt), 'ab', num_segments=1, **kwargs)
+        return dict(zip(np.round(est.freq_range * N * Δt).astype(int), est.values * est.Δf))
+
+    two_sided = power(np.cos(ωt), np.cos(ωt - φ), one_sided=False)
+    assert two_sided[200] == pytest.approx(0.25 * np.exp(-1j * φ), rel=1e-9)
+    assert two_sided[-200] == pytest.approx(0.25 * np.exp(1j * φ), rel=1e-9)
+    assert power(np.cos(ωt), np.cos(ωt - φ))[200] == pytest.approx(0.5 * np.exp(-1j * φ), rel=1e-9)
+    assert power(np.exp(-1j * ωt), np.exp(-1j * (ωt + φ)))[-200] == pytest.approx(np.exp(-1j * φ), rel=1e-9)
+
+
+def test_cross_spectrum_of_two_driven_modes_has_the_phase_of_the_theory():
+    """A common force F cos ωt gives x = |χx| F cos(ωt - φx), tan φx = Γω/(Ω² - ω²): S_xy has the phase φx - φy"""
+    trap, N, Δt = Trap(β=1.5, ψ=0.6), 2**14, 1 * μs
+    k = round((trap.Ωx + trap.Ωy) / 2 / Hz * N * Δt)       # between the resonances, where x and y are in antiphase
+    ω = 2 * np.pi * k / (N * Δt)
+    φx, φy = np.arctan2(trap.Γx * ω, trap.Ωx**2 - ω**2), np.arctan2(trap.Γy * ω, trap.Ωy**2 - ω**2)
+    t = Δt * np.arange(N)
+    est = SpectralDensityEstimate(_MinimalSource({'x': np.cos(ω*t - φx), 'y': np.cos(ω*t - φy)}, Δt), 'xy', num_segments=1)
+    assert np.angle(est.values[k]) == pytest.approx(φx - φy, rel=1e-9)
+    assert trap.theory.θxy(ω) == pytest.approx(φx - φy, rel=1e-9)
+    assert trap.theory.Qxy(ω) > 0
+
+
+def test_scatter_of_the_co_and_quadrature_spectrum():
+    """σ_C, σ_Q and the coherence of the theory against circular Gaussian pairs with the covariance (Sxx, Syy, Sxy); 5 sigma"""
+    trap = Trap(β=2.0, ψ=0.6)
+    theory = trap.theory
+    ω = np.linspace(0.8 * trap.Ωx, 1.2 * trap.Ωx, 4001)
+    ω = ω[np.argmax(np.abs(theory.Cxy(ω)**2 - theory.Qxy(ω)**2) / (theory.Sxx(ω) * theory.Syy(ω)))]
+    Sxx, Syy, Sxy = theory.Sxx(ω), theory.Syy(ω), theory.Cxy(ω) + 1j * theory.Qxy(ω)
+    assert abs(Sxy.real**2 - Sxy.imag**2) > 0.3 * Sxx * Syy
+    rng, runs, nd = np.random.default_rng(1), 20_000, 10
+    u, v = (rng.standard_normal((2, runs, nd)) + 1j * rng.standard_normal((2, runs, nd))) / np.sqrt(2)
+    a = np.sqrt(Sxx) * u
+    b = np.conj(Sxy) / np.sqrt(Sxx) * u + np.sqrt(Syy - abs(Sxy)**2 / Sxx) * v
+    estimate = np.mean(a * np.conj(b), axis=1)
+    scale = np.sqrt(theory.nd / nd)
+    assert np.std(estimate.real) == pytest.approx(scale * theory.σCxy(ω), rel=5 / np.sqrt(2 * runs), abs=0)
+    assert np.std(estimate.imag) == pytest.approx(scale * theory.σQxy(ω), rel=5 / np.sqrt(2 * runs), abs=0)
+    # the coherence is the correlation of the forces fx = f + 2 cos ψ f_d and fy = f' + 2 sin ψ f_d
+    c, s = 2 * np.cos(0.6), 2 * np.sin(0.6)
+    assert theory.γxy == pytest.approx(c * s / np.sqrt((1 + c**2) * (1 + s**2)), rel=1e-12, abs=0)
+    assert theory.γxy == pytest.approx(abs(Sxy) / np.sqrt(Sxx * Syy), rel=1e-12, abs=0)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -383,7 +677,7 @@ def test_trace_pair_preserves_distinct_same_axis_traces_and_backwards_compat():
     assert pair_xy.traces == {'x': t1, 'y': ty}
     assert pair_xy.axes == ('x', 'y')
     csd_xy = SpectralDensityEstimate(pair_xy, 'xy', num_segments=8, one_sided=False)
-    assert np.allclose(csd_xy.values, csd.values, rtol=1e-12)
+    assert np.allclose(csd_xy.values, csd.values, rtol=1e-12, atol=0)
 
     # Backwards-compatible single-trace PSD
     pair_self = TracePair(t1)
@@ -433,7 +727,7 @@ def test_quantum_psd_helpers_ground_state_no_half_phonon_bias():
     assert Tvar_pos == pytest.approx(T_zpf, rel=0.02)
     assert Tvar_sym == pytest.approx(T_zpf, rel=0.02)
     assert Tvar_neg == pytest.approx(T_zpf, rel=0.02)
-    assert Tvar_pos_m2 == pytest.approx(Tvar_pos, rel=1e-12)
+    assert Tvar_pos_m2 == pytest.approx(Tvar_pos, rel=1e-12, abs=0)
 
 
 def test_quantum_psd_helpers_low_phonon_number_consistency():
@@ -457,6 +751,76 @@ def test_quantum_psd_helpers_low_phonon_number_consistency():
     assert ph_pos == pytest.approx(n_target, rel=0.02)
     assert ph_sym == pytest.approx(n_target, rel=0.02)
     assert ph_pos == pytest.approx(ph_sym, rel=0.02)
+
+
+# --------------------------------------------------------------------------------------------------
+# phonon numbers from the area of a PSD on a grid, against the steady state, which needs none
+# --------------------------------------------------------------------------------------------------
+def phonons_from_area(mtrap, label='x1'):
+    _, psd = mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION, zpf_scaled=True)
+    return calculate_phonons_and_temperatures_from_PSD(mtrap, psd[label], label, zpf_scaled=True)[0]
+
+
+def phonons_of_steady_state(mtrap, label='x1'):
+    """From the variance 2n + 1 of the position in units of the zero-point motion, as the area"""
+    k = mode_index(mtrap, label)
+    return (steady_state_covariance(mtrap)[2 * k, 2 * k] - 1) / 2
+
+
+@pytest.fixture(scope='module')
+def cooled_trap():
+    """The cavity cools x to 2.7 phonons: lines at ±144 and ±170 kHz, 26 and 34 kHz wide"""
+    return MultiTrap(num_traps=1, Cartesian_axes_per_trap=1, gas_kwargs={'P': 1e-6 * mbar},
+                     cavity_kwargs={'Δ': -160 * kHz, 'κ': 60 * kHz}, trap_kwargs=[{'Γ_fbx': 0.0}])
+
+
+def test_phonon_number_does_not_depend_on_the_order_of_the_grid(cooled_trap):
+    coarse, fine = np.arange(0, 400, 5.0) * kHz, np.arange(130, 185, 0.1) * kHz
+    assert phonons_of_steady_state(cooled_trap) == pytest.approx(2.715, rel=1e-3)
+    for ω_range in (np.arange(0, 400, 0.1) * kHz, np.arange(0, 400, 0.1)[::-1] * kHz, np.concatenate([coarse, fine])):
+        cooled_trap.ω_range = ω_range
+        assert phonons_from_area(cooled_trap) == pytest.approx(phonons_of_steady_state(cooled_trap), rel=0.02)
+        # an optical spectrum: the area of a function that is linear in ω is exact on any grid
+        assert calculate_area(cooled_trap, ω_range / Hz) == pytest.approx(np.max(ω_range / Hz)**2 / 2, rel=1e-9)
+
+
+@pytest.mark.parametrize('ω_range, n', [
+    (np.arange(0, 100, 0.1), -0.863),             # ends below the lines
+    (np.arange(116.34, 196.34, 0.1), 2.253),      # cuts their wings
+    (np.arange(-100, 400, 0.1), 1.405),           # holds one of the two sidebands
+])
+def test_grid_that_does_not_cover_the_lines_warns(cooled_trap, ω_range, n):
+    cooled_trap.ω_range = ω_range * kHz
+    with pytest.warns(LevisimWarning, match='ω_range does not cover the lines of x1, or its steps are too large'):
+        assert phonons_from_area(cooled_trap) == pytest.approx(n, rel=0.01)
+
+
+def test_missing_sideband_of_a_narrow_line_warns():
+    """Lines 0.6 and 1 kHz wide have no wings at the ends of -100 to 400 kHz, and n is half of the true one"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=2, gas_kwargs={'P': 1e-2 * mbar}, cavity_kwargs={'Δ': -300 * kHz, 'κ': 60 * kHz},
+                      trap_kwargs=[{'Γ_fbx': 0.0, 'Γ_fby': 0.0}], ω_range=np.arange(-100, 400, 0.05) * kHz)
+    with pytest.warns(LevisimWarning, match='does not cover the lines of x1.* wrong by about 50%'):
+        assert phonons_from_area(mtrap) == pytest.approx(phonons_of_steady_state(mtrap) / 2, rel=0.01)
+
+
+def test_only_a_line_that_the_mode_takes_part_in_has_to_be_resolved():
+    """The default grid resolves x1 and y1, but not z1, 4 Hz wide, whose line is not in their spectra"""
+    mtrap = MultiTrap(num_traps=1, Cartesian_axes_per_trap=3)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        for label in ('x1', 'y1'):
+            assert phonons_from_area(mtrap, label) == pytest.approx(phonons_of_steady_state(mtrap, label), rel=0.005)
+    with pytest.warns(LevisimWarning, match='does not cover the lines of z1, or its steps are too large'):
+        assert phonons_from_area(mtrap, 'z1') < 0.2 * phonons_of_steady_state(mtrap, 'z1')
+
+
+def test_estimated_error_of_the_area_is_the_error_of_the_area():
+    """FORTRAN_8x2 on its grid of 0.5 kHz: 16 modes with lines from 0.03 kHz, whose areas are 57 to 87 % too small"""
+    mtrap = shelf.FORTRAN_8x2
+    _, psd = mtrap.all_position_power_spectra(QuantumLinearTheoryMethod.NUMERICAL_HYBRIDISATION, zpf_scaled=True)
+    for label in mtrap.labels:
+        ratio = calculate_area(mtrap, psd[label]) / (phonons_of_steady_state(mtrap, label) + 1)
+        assert estimate_area_error(mtrap, label) == pytest.approx(1 - ratio, abs=0.02)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -495,7 +859,7 @@ def test_complex_trace_defaults_to_two_sided_and_warns_if_one_sided():
 
     sde_default = SpectralDensityEstimate(tp, 'aa', num_segments=4, fit=False)
     assert sde_default.one_sided is False
-    assert sde_default.area == pytest.approx(1.0, rel=1e-12)
+    assert sde_default.area == pytest.approx(1.0, rel=1e-12, abs=0)
 
     with pytest.warns(LevisimWarning, match='negative frequencies'):
         sde_one = SpectralDensityEstimate(tp, 'aa', num_segments=4, one_sided=True, fit=False)

@@ -184,7 +184,9 @@ S_xy = mv.x & S(mv.y)                                    # [] Scalar+
 ```
 
 The response carries the noise forward and its adjugate pulls the readout back, with no metric; the
-metric of the plane enters once, in the isotropic part of D. The map S(ω) is Hermitian:
+metric of the plane enters once, in the isotropic part of D. (A body that is not a sphere, or a charge
+between noisy electrodes, has a noise of its own along each axis: `spectral_map` then replaces that
+part by one dyad per axis, with the densities that `Trap.theory` uses.) The map S(ω) is Hermitian:
 
 - its real symmetric part is an ellipse: the path the bead traces when its motion is filtered to a
   narrow band around ω. The long axis shows which motion dominates there, and the tilt is the
@@ -221,11 +223,14 @@ with stiffness_j = (λ + Γ_j/2)² + Ω_j² and cavity_response = Δ/((λ + κ/2
 the paper's result follows from the one dyad:
 
 - the motion the readout reads best is the collective bright mode; the hyperplane that the covector
-  q is holds the motions the light cannot see. For equal frequencies those M − 1 modes are exactly
-  dark (a test checks this);
+  q is holds the motions the light cannot see. For equal frequencies and couplings of one phase those
+  M − 1 modes are exactly dark (a test checks this). Couplings of different phases read the array
+  twice, through q and through q*, and leave M − 2 dark modes: two such particles have none;
 - a diagonal map plus one dyad has a determinant that factorises, so every mode is a root of one
   scalar equation: the readout paired with the motion its own push causes. For a comb, one root is
-  trapped between each pair of teeth (the nearly dark modes) and one is pushed out below it;
+  trapped between each pair of teeth (the nearly dark modes) and one is pushed out below it.
+  `mode_eigenvalues` divides each root out of the equation once it is found, so that every mode of
+  the drift matrix is found once, or an error says how many are missing;
 - the static form `u & K(0)(u)` is real and symmetric, and the array is unstable once its lowest
   eigenvalue (against the Euclidean metric of the scaled coordinates) is negative.
 
@@ -256,7 +261,8 @@ The roots equal the mechanical eigenvalues of `MultiTrap.drift_matrix` to 1e-12 
   frequencies √(−χ/μ0ρ) b′ (1, 2, 1) are independent of the particle's size.
 - **Dark focus** (Almeida et al., Phys. Rev. Lett. **131**, 163601 (2023)). The bottle beam is one
   plane wave, `x ^ (t - z)`, times a complex envelope: a Gaussian mode plus the Laguerre-Gauss mode
-  (0, 1), whose Gouy phases ψ and 3ψ make them cancel at the focus and add a Rayleigh range away.
+  (0, 1), whose Gouy phases ψ and 3ψ make them cancel at the focus and not elsewhere: a Rayleigh range
+  away they are a quarter of a cycle apart, and there the axis is brightest.
   In the paraxial model the field stays null everywhere, unlike the tight focus of scene 1.
 - **Four traps, one grammar.** The same drawing rules for the tweezer, the Paul trap, the
   diamagnetic trap and the dark focus, with levisim's frequencies for each on one logarithmic axis.
@@ -305,19 +311,27 @@ story are told apart by orientation, as a rate of turning is from an angular mom
 
 For equal masses in equal squeezed thermal states the two normal modes (together at ω, apart at
 ω√(1 − 2η)) give a closed form, `log_negativity`, written so that it loses nothing at η of 10⁻²⁰
-or squeezing of e¹⁸: in the frame of the common mode, and with x divided by e^r and p multiplied by
-it, the relative mode's map is 1 + N and, without heating,
+or squeezing of e²⁰: in the frame of the common mode, and with x multiplied by e^r and p divided by
+it (r > 0 squeezes the position), the relative mode's map is 1 + N and, without heating,
 
-    4ν_−² − 1 = 4n(n + 1) + 2s − 2√(s² + 4v²s),    s = v²[(N_xx − N_pp)² + (N_xp + N_px)²],  v = n + ½.
+    4ν_±² = 4v² + 2s ± 2√(s² + 4v²s),    s = v²[(N_xx − N_pp)² + (N_xp + N_px)²],  v = n + ½.
+
+The smaller of the two is a difference of large numbers when the entanglement is large, so it is
+taken from the larger one and their product (4v²)². (`state_log_negativity`, which reads ν_− from
+the state's size, cannot avoid that difference and warns once rounding shows in it, for squeezing
+above about e³ or after a long free flight.)
 
 It includes momentum diffusion from the gas (`heating_rate`) and masses released from their traps.
-The tests check the algebra (commutators of bivectors against those of the matrices), the rotor's
+Nothing holds released masses apart: two points at rest have fallen onto each other at
+√(2η) ωt = π/2 (two osmium spheres at L = 2.1 R touch after 4.4 minutes, whatever their size), and
+`log_negativity` warns beyond that. The tests check the algebra (commutators of bivectors against those of the matrices), the rotor's
 sandwich against the matrix exponential, the pairing against ½ tr(hessian σ) and its conservation,
-E_N against levisim's `MultiTrap` with `NewtonianGravity` and `evolve_covariance` (to order η²,
-because levisim prepares the states in the softened traps), the loss to the gas against the same,
-and the paper's results: about η from the ground state at ωt = π/2(1 − η), lower by ln(2n + 1) for
-thermal states, 2r for squeezed states after π/(2ηω), and 0.0115 (base 2) after 0.8 s for 100 μg
-released from 100 kHz traps.
+E_N against levisim's `MultiTrap` with `NewtonianGravity` and `evolve_covariance` (levisim prepares
+the states in the softened traps, a squeezing of ¼ ln(1 − η)), the loss to the gas against the same
+with momentum diffusion (`brownian_bath=True`), both against an 80-digit calculation, and the
+paper's results: about η from the ground state at ωt = π/2(1 − η), lower by ln(2n + 1) for thermal
+states, 2r for squeezed states after π/(2ηω), and 0.0115 (base 2) after 0.8 s for 100 μg released
+from traps of ω = 10⁵ s⁻¹ (the paper's 100 kHz; 15.9 kHz as a frequency).
 
 On the page the scene shows the two phase planes with draws of the joint state joined by strands,
 the mirror test in three panels, E_N over the run, a working-point map on any two of its
@@ -349,21 +363,25 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - **Cooling.** The trap scenes share one model (`GA.Mote` in `docs/ga/js/ga.js`): oscillators with
   gas damping and the matching thermal kicks, plus one of three feedback laws with a gain G, the
   damping added in units of the gas damping. Cold damping and cavity cooling add a drag and leave
-  kT/(1 + G); parametric feedback changes the stiffness by an amount proportional to x·v and
-  leaves kT(√(1 + 4G) − 1)/(2G). These ignore measurement noise and quantum back-action, so they
+  kT/(1 + G); parametric feedback changes the stiffness by an amount proportional to x·v, so that
+  its damping grows with the energy E: the stationary law is exp(−E − GE²/2), with E in kT, and
+  leaves kT(√(1 + 2πG) − 1)/(πG), to about 3 %. These ignore measurement noise and quantum back-action, so they
   have no floor. The four-traps scene shows which law is used with which trap.
 - **Pressure.** The focus, Paul and diamagnetic scenes have a pressure slider. The gas damping of
   the scene's sphere is levisim's free-molecular rate, Γ = k P / (ρ r), with k taken from
-  `Particle.translational_damping_tensor` (a test checks the scaling). Real quality factors are
+  `Particle.translational_damping_tensor`, times the share of it that is left once the mean free
+  path of the molecules, `Gas.mean_free_path`, is no longer long beside the sphere (Beresnev,
+  Chernyak and Fomyagin, J. Fluid Mech. 219, 405 (1990): 58 % for a 100 μm sphere at 1 mbar, and
+  Stokes' drag in dense gas). Real quality factors are
   far beyond what an animation can show, so the motion is drawn with Q capped (at 40, or 18 in the
   Paul trap) and the true Γ and Q are quoted under the slider. The dark focus is in oil and has none.
-- **Rings in the dark focus.** Besides the centre, the page looks for a minimum of the light away
-  from the axis (a ring) and measures its walls towards the axis, outwards and along the beam. In
-  phase with equal powers there is one 0.54 μm out with a lowest wall of 16 kT. The energy is a
-  point particle's; the page's 575 nm sphere is larger than these rings and would feel them less.
+- **Rings in the dark focus.** Besides the axis, the page looks for a minimum of the averaged light
+  away from it (a ring) and for the lowest way out of it. With the modes opposed and 30 % of the power
+  in the Gaussian one, the 250 nm sphere is held on a ring 0.1 μm out by 14 kT. The ring of the two
+  modes in phase, 0.66 μm out, is too narrow for it: the average leaves a wall of 0.6 kT.
 - **Sizes.** Every animation carries a length scale. Where a particle cannot be drawn to scale
   (60 nm against a 3 nm thermal spread in the noise scene; 100 nm in a Paul trap with r₀ = 1 mm;
-  1 μm against a sag of a hundred) the page says so. levisim's cavity is 9.6 mm long with a 61 μm
+  1 μm against a sag of several hundred) the page says so. levisim's cavity is 9.6 mm long with a 61 μm
   waist, so its Rayleigh range, 11 mm, exceeds its length: a particle couples almost equally well
   anywhere along the axis.
 - **Axes.** Every scene marks its Cartesian axes; the axis normal to the page is a dot in a circle
@@ -371,12 +389,14 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - **Lost particles.** `array_modes.output_spectrum` and `homodyne_spectrum` are closed forms for
   the light leaving the cavity: the motions enter through Z = Σ g_j(b_j + b_j†), which is divided
   by the secular function at λ = −iω. They equal levisim's spectra (tested with and without
-  particles removed), and the page uses the same formulas to solve an array from which particles
+  particles removed) for the occupancies `bath_occupancies(mtrap)`, which hold the photon recoil
+  beside the thermal phonons (at 10⁻⁸ mbar it heats a default bead four to seven times as much as
+  the gas does). The page uses the same formulas to solve an array from which particles
   have been lost with the others' frequencies unchanged.
 - **Does the tweezer hold?** `tweezer_focus.trap_depth` is (α/4)⟨E E*⟩ at the focus (tested equal
   to the work against levisim's gradient force) and `axial_force_ratio` is the local ratio of
   restoring gradient force to levisim's scattering force at the axial gradient-force peak on the
-  main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.51, whatever the power;
+  main focal lobe. For a 100 nm silica bead the ratio passes 1 near NA 0.49, whatever the power;
   the depth at NA 0.77 and 0.5 W is 380 kT at 300 K.
 - **Parameter maps.** Every scene has a map in its Parameters drawer. Its two axes are any two of
   the scene's sliders, tapping it sets both, and a legend names its regions. For the traps these
@@ -393,11 +413,11 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
   the criterion itself (margins, lowest wall, Floquet growth rate, field at the resting point).
 - **Trails.** Every oscillating particle leaves a faint trail. The sphere of the dark focus is
   overdamped: its Brownian path is jagged at every scale, so it is drawn at the average of its last
-  tenth of a second on screen, 150 ms of its wandering to the second.
-- **Stability.** The dark focus is tested for a minimum of light at its centre and for a wall of
-  at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap by the sign of χ and by whether
-  the field at the resting point, 2b′ × sag, is within what permanent magnets give (taken as 1.4 T);
-  the array by the sign of its static stiffness.
+  tenth of a second on screen, 50 ms of its wandering to the second.
+- **Stability.** The dark focus is tested for a minimum of the averaged light that is closed on all
+  sides, with a lowest way out of at least 10 kT; the Paul trap by |tr M| < 2; the diamagnetic trap
+  by the sign of χ and by whether the field at the resting point, 2b′ × sag, is within what permanent
+  magnets give (taken as 1.4 T); the array by the sign of its static stiffness.
 
 ## Limits
 
@@ -412,15 +432,19 @@ al. (2017) and Weiss et al. (2021), each of which says where it departs from its
 - Scenes 5 to 11 evaluate closed forms in the browser, checked on load against values exported
   from `levisim.ga`. Their particle motions are simulated in the browser for the picture, with
   damping and time scales chosen for it; the page says where.
-- The dark focus is levisim's paraxial model with its fitted finite-size factor, not a Mie
-  calculation. Optical binding is the first-order point-dipole model with plane-wave driving.
+- The dark focus is levisim's paraxial model with the light averaged over the sphere (first Born
+  order), not a Mie calculation, and without radiation pressure, which is 3 % of the largest restoring
+  force on the page's 250 nm sphere and two thirds on the 575 nm sphere of the paper. Optical binding
+  is the first-order point-dipole model with plane-wave driving.
 - The gravity scene keeps gravity to second order in the displacements and treats equal masses in
-  equal states. The gas acts as momentum diffusion without damping, cut off as 1/(1 + (spread/λ)²)
-  once a mass is spread wider than the thermal wavelength λ of the gas molecules; that cut-off is
-  an interpolation made for the page. Blackbody decoherence, which the notebook includes, is left
+  equal states. Its runs of released masses end where the spheres touch, and it warns when a mass
+  falls or spreads by more than a tenth of the gap. The gas acts as momentum diffusion without
+  damping, cut off as 1/(1 + (spread/λ)²) once a mass is spread wider than the thermal wavelength λ
+  of the gas molecules, for the widest spread of the run; that cut-off is an interpolation made for
+  the page. Blackbody decoherence, which the notebook includes, is left
   out. The phase planes are drawn with a compressed radius (true inside the vacuum's circle,
   logarithmic far outside), and their slow common turning and the light along the strands are for
   the eye only.
-- In the libration scene the spin torque is drawn 134 times stronger than levisim's value
-  (7.4e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
+- In the libration scene the spin torque is drawn 225 times stronger than levisim's value
+  (4.5e-4 of the restoring torque for the van der Laan dumbbell), so that the handover to rotation
   is visible.

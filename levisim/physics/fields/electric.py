@@ -36,7 +36,8 @@ from scipy.integrate import solve_ivp
 from scipy.special import mathieu_a, mathieu_b
 
 from levisim.core.constants import e, ħ
-from levisim.core.units import Hz, kHz, mm
+from levisim.core.units import Hz, kHz, mm, nm
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 from levisim.physics.material import _as_tensor
 
@@ -123,6 +124,12 @@ def mathieu_stable(a, q):
     a, q = float(a), float(q)
     if q == 0.0:
         return bool(a > 0.0)
+    if abs(q) <= 1.0:
+        # inside region n the characteristic values answer a thousand times faster than the monodromy matrix
+        # (only for small q, where scipy's are reliable)
+        n = int(np.sqrt(max(a, 0.0)))
+        if mathieu_a(n, abs(q)) < a < mathieu_b(n + 1, abs(q)):
+            return True
     return bool(abs(_monodromy_trace(a, q)) <= 2)
 
 
@@ -232,8 +239,78 @@ def mathieu_secular_beta(a, q, order='lowest'):
     return float(np.sqrt(β2)) if β2 > 0 else np.nan
 
 
+def _rf_response_ratio(a, q):
+    """
+    Ratio c_1/c_0 of the harmonics of the periodic solution y = Σ c_n exp(2inτ), c_-n = c_n, of Hill's
+    equation y'' + (a + 2q cos 2τ) y = f with a constant f, i.e. of a particle that a constant force
+    holds away from the rf null: c_0 is its mean displacement, 2``|c_1|`` the amplitude at Ω_rf
+    [·]
+
+    Exact, from the continued fraction of (a - 4n²) c_n + q (c_(n-1) + c_(n+1)) = 0; for ``|a|``, ``|q|`` ≪ 1
+    it is q/4, the pseudopotential limit.
+    """
+    if q == 0:
+        return 0.0
+    ratio = 0.0
+    for n in range(10 + int(np.sqrt(abs(a) + abs(q))), 0, -1):
+        ratio = -q / (a - 4 * n**2 + q * ratio)
+    return ratio
+
+
+def _mathieu_thermal_variance(a, q, b):
+    """
+    Variance ⟨r²⟩ of the thermal motion along an axis with an rf field, averaged over the rf period, in units
+    of 4 kB·T/(m Ω_rf²)
+
+    With τ = Ω_rf t/2, k = a + 2q cos 2τ and b = Γ/Ω_rf, the moments ⟨r²⟩ = s, ⟨r r'⟩ and ⟨r'²⟩ of
+    r'' + 2b r' + k r = white noise combine to one equation, whose periodic solution s = Σ s_n exp(2inτ)
+    has the average s_0 (1/a without rf field) ::
+
+        s'''/2 + 3b s'' + (2k + 4b²) s' + (k' + 4b k) s = 4b
+    """
+    b = max(b, 1e-6)                             # the limit of weak damping
+    N = 10 + int(np.sqrt(abs(a) + abs(q)))
+    n = np.arange(-N, N + 1)
+    diagonal = -4j * n**3 - 12 * b * n**2 + 4j * (a + 2 * b**2) * n + 4 * b * a
+    beside = q * (2j * (n[1:] + n[:-1]) + 4 * b)
+    s = np.linalg.solve(np.diag(diagonal) + np.diag(beside, 1) + np.diag(beside, -1), 4 * b * (n == 0))
+    return float(s[N].real)
+
+
+def _secular_line_share(a, q, b):
+    """
+    Share of the thermal variance ⟨r²⟩ (`_mathieu_thermal_variance`) in the line of the spectrum at the secular
+    frequency β Ω_rf/2; the rest is in the lines of the micromotion at nΩ_rf ± β Ω_rf/2. It is c_0²/Σ c_n² with the
+    harmonics of the solution exp(-bτ) Σ c_n exp(i(β + 2n)τ), where (a - b² - (β + 2n)²) c_n + q (c_(n-1) + c_(n+1)) = 0
+    [·]
+    """
+    a = a - b**2
+    β = mathieu_characteristic_exponent(a, q)
+    N = 10 + int(np.sqrt(abs(a) + abs(q)))
+    harmonics = []
+    for side in (1, -1):
+        ratios, ratio = [], 0.0
+        for n in range(N, 0, -1):
+            ratio = -q / (a - (β + 2 * side * n)**2 + q * ratio)        # c_n/c_(n-1), counted away from 0
+            ratios.append(ratio)
+        harmonics.append(np.cumprod(ratios[::-1]))
+    return float(1 / (1 + np.sum(np.square(harmonics))))
+
+
+def _held_against_rf(a, q, b):
+    """
+    Whether the motion along an axis with drag, y'' + 2b y' + (a + 2q cos 2τ) y = 0, b = Γ/Ω_rf, stays
+    bounded: y is exp(-bτ) times a solution of Mathieu's equation for a - b²
+    """
+    if abs(q) < b**2:
+        # too much drag for a parametric resonance: only a mean force can drive the particle out, and there the
+        # thermal variance has passed through infinity to negative values (and the factors below may overflow)
+        return _mathieu_thermal_variance(a, q, b) > 0
+    return bool(mathieu_floquet_multiplier(a - b**2, q) * np.exp(-np.pi * b) <= 1)
+
+
 def _geometry(values, name):
-    values = np.asarray(values, dtype=float)
+    values = np.array(values, dtype=float)
     if values.shape != (3,):
         raise ValueError(f'{name} must be three numbers (a_x, a_y, a_z), not shape {values.shape}')
     scale = max(float(np.max(np.abs(values))), 1e-300)
@@ -304,15 +381,19 @@ class PaulTrap(ForceElement):
 
     - `force(r, t, particle)`: the full rf + dc force (time domain)
     - `secular_force(r, particle)`, `potential(r, particle)` and `stiffness(r0, particle)`: the
-      time-averaged (pseudopotential) force, energy and stiffness, ::
+      (pseudopotential) force, energy and stiffness of the slow motion, ::
 
           U_sec = Q²|∇φ_rf|²/(4 m Ω_rf²) + Q φ_dc,     φ_rf = κ_geom V_rf Σ a_j r_j²/(2r0²)
 
+    - `static_force(r, particle, extra_stiffness)`: the exact time average of the force on a particle
+      that is held at r, which `Trap.find_equilibrium` balances with the other forces
     - `mathieu_parameters`, `secular_frequencies`, `is_stable`, `trap_depth`, `report`
 
-    The trap's axes are the lab axes (no rotation). Gravity, a stray `UniformElectricField` or an offset
-    tweezer displace the particle from the rf null, which drives excess micromotion of amplitude
-    ``|q_j|`` u_j / 2 at Ω_rf (`excess_micromotion_amplitude`).
+    The trap's axes are the lab axes (no rotation), and the field acts on the net charge only, not on a
+    permanent dipole moment of the particle. Gravity, a stray `UniformElectricField` or an offset
+    tweezer displace the particle by u from the rf null, which drives excess micromotion at Ω_rf
+    (`excess_micromotion_amplitude`): ``|q_j|`` u_j/2 for a small ``|q_j|`` in a Paul trap alone, but only
+    (Ω_rf/Ω_j)² of that when a tweezer holds the particle at a frequency Ω_j ≫ Ω_rf.
     """
 
     is_conservative = False
@@ -345,13 +426,11 @@ class PaulTrap(ForceElement):
         if not np.isfinite(self.r0) or self.r0 <= 0:
             raise ValueError(f'r0 must be a positive length, not {r0}')
         self.U_dc = float(U_dc)
-        self.geometry = _geometry(geometry, 'geometry')
-        self.dc_geometry = self.geometry.copy() if dc_geometry is None else _geometry(dc_geometry, 'dc_geometry')
-        self.dc_r0 = self.r0 if dc_r0 is None else float(dc_r0)
-        if not np.isfinite(self.dc_r0) or self.dc_r0 <= 0:
-            raise ValueError(f'dc_r0 must be a positive length, not {dc_r0}')
+        self.geometry = geometry
+        self.dc_geometry = dc_geometry
+        self.dc_r0 = dc_r0
         self.κ_geom = float(κ_geom)
-        self.κ_dc = self.κ_geom if κ_dc is None else float(κ_dc)
+        self.κ_dc = κ_dc
         self.φ_rf = float(φ_rf)
         self.centre = as_position(centre)
         if secular_order not in ('lowest', 'next', 'exact'):
@@ -365,6 +444,56 @@ class PaulTrap(ForceElement):
         if self.voltage_noise_psd > 0 and self.noise_distances is None:
             raise ValueError('voltage_noise_psd needs noise_distances (the distances d_j with E_j = V_noise/d_j)')
         self.noise_in_simulation = bool(noise_in_simulation)
+
+    @property
+    def geometry(self):
+        """
+        The curvatures (a_x, a_y, a_z) of the rf potential, with the sum 0
+        [·]
+        """
+        return self._geometry
+
+    @geometry.setter
+    def geometry(self, value):
+        self._geometry = _geometry(value, 'geometry')
+
+    @property
+    def dc_geometry(self):
+        """
+        The curvatures of the dc potential: those of the rf potential, `geometry`, unless they are given
+        [·]
+        """
+        return self.geometry if self._dc_geometry is None else self._dc_geometry
+
+    @dc_geometry.setter
+    def dc_geometry(self, value):
+        self._dc_geometry = None if value is None else _geometry(value, 'dc_geometry')
+
+    @property
+    def dc_r0(self):
+        """
+        The length scale of the dc potential: that of the rf potential, `r0`, unless it is given
+        [m]
+        """
+        return self.r0 if self._dc_r0 is None else self._dc_r0
+
+    @dc_r0.setter
+    def dc_r0(self, value):
+        if value is not None and not (np.isfinite(float(value)) and float(value) > 0):
+            raise ValueError(f'dc_r0 must be a positive length, not {value}')
+        self._dc_r0 = None if value is None else float(value)
+
+    @property
+    def κ_dc(self):
+        """
+        The geometric efficiency of the electrodes for the dc potential: `κ_geom`, unless it is given
+        [·]
+        """
+        return self.κ_geom if self._κ_dc is None else self._κ_dc
+
+    @κ_dc.setter
+    def κ_dc(self, value):
+        self._κ_dc = None if value is None else float(value)
 
     @staticmethod
     def _three(values, name):
@@ -420,7 +549,7 @@ class PaulTrap(ForceElement):
         dc_geometry[index] = 1.0
         return cls(
             V_rf, Ω_rf, r0=r0, U_dc=U_endcap, geometry=geometry, dc_geometry=dc_geometry,
-            dc_r0=r0 if z0 is None else z0, κ_dc=κ_endcap, **kwargs,
+            dc_r0=z0, κ_dc=κ_endcap, **kwargs,
         )
 
     @classmethod
@@ -450,8 +579,8 @@ class PaulTrap(ForceElement):
         - Passing a 3-sequence for ``a`` or ``q`` specifies the full `(x, y, z)` vector (checked
           against Laplace's equation ``Σ a_j = 0``, ``Σ q_j = 0``).
 
-        Emits `UserWarning` if the target working point is outside the first Mathieu stability
-        region or violates the adiabaticity condition ``|q| <= 0.4``.
+        Emits a `LevisimWarning` if the motion is unstable (or not confined) along an axis at this
+        working point, and for ``|q|`` > 0.4, where the pseudopotential is a poor approximation.
         """
         Q = _particle_charge(particle)
         if Q == 0:
@@ -511,7 +640,7 @@ class PaulTrap(ForceElement):
                     U_dc = 0.0
                 trap = cls(
                     V_rf, Ω_rf, r0=r0, U_dc=U_dc, geometry=geometry, dc_geometry=dc_geometry,
-                    dc_r0=z0_eff, κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
+                    dc_r0=z0, κ_geom=κ_geom, κ_dc=κ_dc, **kwargs,
                 )
         elif kind in ('ring', 'endcap'):
             canon = np.ones(3)
@@ -563,15 +692,13 @@ class PaulTrap(ForceElement):
         if not all(mathieu_stable(float(aj), float(qj)) for aj, qj in zip(a_check, q_check)):
             warnings.warn(
                 f'PaulTrap.from_mathieu: (a={a_check}, q={q_check}) is outside the Mathieu stability regions.',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         if float(np.max(np.abs(q_check))) > 0.4:
             warnings.warn(
                 f'PaulTrap.from_mathieu: max|q| = {float(np.max(np.abs(q_check))):.3f} > 0.4 '
                 '(pseudopotential adiabaticity approximation degrades).',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         return trap
 
@@ -648,17 +775,38 @@ class PaulTrap(ForceElement):
         a, q = self.mathieu_parameters(particle, extra_stiffness)
         return tuple(mathieu_stable(a_j, q_j) for a_j, q_j in zip(a, q))
 
-    def adiabaticity_warning(self, particle):
+    def adiabaticity_warning(self, particle, extra_stiffness=None):
         """
-        A message if the pseudopotential is a poor approximation (``|q_j|`` > 0.4 or ``|a_j|`` > 0.1 on an axis),
-        else ''
+        A message if the pseudopotential is a poor approximation, i.e. if the lowest-order secular
+        frequency of an axis is more than 3% from the exact one (at a_j = 0 from ``|q_j|`` = 0.38) or the
+        axis is unstable, else ''
         """
-        a, q = self.mathieu_parameters(particle)
-        bad = [AXES[j] for j in range(3) if abs(q[j]) > 0.4 or abs(a[j]) > 0.1]
-        if not bad:
+        lowest, exact = (self.secular_frequencies(particle, order, extra_stiffness) for order in ('lowest', 'exact'))
+        errors = [
+            f'{axis} ({"unstable" if np.isnan(Ω) else f"{Ω0 / Ω - 1:+.1%}"})'
+            for axis, q, Ω0, Ω in zip(AXES, self.mathieu_parameters(particle)[1], lowest, exact)
+            if q != 0 and not abs(Ω0 / Ω - 1) <= 0.03
+        ]
+        if not errors:
             return ''
-        return (f'PaulTrap: |q| > 0.4 or |a| > 0.1 on axes {", ".join(bad)}; the lowest-order secular '
-                "stiffness is off by more than ~3% there (use secular_order='exact')")
+        return (f'PaulTrap: the lowest-order secular frequency is off by more than 3% along {", ".join(errors)}'
+                " (use secular_order='exact')")
+
+    def missing_physics(self, particle):
+        """
+        The force and torque of the field on a permanent dipole moment p of the particle, which this
+        element leaves out: the force -c_j (Q r_j + p_j) is that of a trap whose centre is moved by -p/Q
+        """
+        p = getattr(particle, 'dipole_moment', None)
+        if p is None or not np.any(p):
+            return ''
+        p = np.linalg.norm(p)
+        return (
+            f'PaulTrap acts on the charge of the particle only, not on its permanent dipole moment p = {p:.3g} C·m: the'
+            f' torque p × E and a shift of the trap centre by p/Q = {p / abs(particle.q) / nm:.3g} nm are missing. They'
+            ' matter if p·E is not small against kB·T, or p/Q against the motion; only UniformElectricField acts on a'
+            ' dipole moment'
+        )
 
     # ----------------------------------------------------------------------------------------------
     # forces
@@ -705,11 +853,47 @@ class PaulTrap(ForceElement):
 
     def secular_force(self, r, particle):
         """
-        Time-averaged (secular) force -K·(r - c), with K the `stiffness`
+        Force -K·(r - c) of the slow (secular) motion, with K the `stiffness` at `secular_order`; the
+        balance with other forces is the `static_force`
         [N]
         """
         d = as_position(r) - self.centre
         return -self.secular_stiffness_diagonal(particle) * d
+
+    def static_stiffness_diagonal(self, particle, extra_stiffness=None):
+        """
+        Static stiffnesses (k_x, k_y, k_z): a particle held at the mean displacement u from the rf null
+        feels the time-averaged force -k_j u_j of this trap ::
+
+            k_j = Q c^dc_j + (m Ω_rf²/4)·2 q_j ρ_j,     ρ_j → q_j/(4 - a_j)  for a small ``|q_j|``
+
+        with a_j including extra_stiffness, the stiffness K of the other elements (as in
+        `mathieu_parameters`), and ρ_j from Hill's equation, exact for every (a_j, q_j)
+        [N/m]
+
+        The rf part is the pseudopotential's Q²(c^rf_j)²/(2mΩ_rf²) divided by 1 - K_jj/(mΩ_rf²): where a
+        tweezer holds the particle above the rf frequency it is small and pushes the particle away from
+        the rf null. It does not depend on `secular_order`, and it is not m Ω_j²: the secular frequency
+        follows from the response at β_j Ω_rf/2, not from the one to a constant force.
+        """
+        a, q = self.mathieu_parameters(particle, extra_stiffness)
+        ratio = np.array([_rf_response_ratio(a_j, q_j) for a_j, q_j in zip(a, q)])
+        return _particle_charge(particle) * self.dc_curvatures() + particle.m * self.Ω_rf**2 / 2 * q * ratio
+
+    def static_force(self, r, particle, extra_stiffness=None):
+        """
+        Time-averaged force -k_j (r_j - c_j) on a particle held at the mean position r, with the
+        `static_stiffness_diagonal`; extra_stiffness is the stiffness of the elements that hold it there
+        [N]
+        """
+        return -self.static_stiffness_diagonal(particle, extra_stiffness) * (as_position(r) - self.centre)
+
+    def static_stiffness(self, r, particle, extra_stiffness=None):
+        """
+        The tensor diag(k_x, k_y, k_z) of the `static_stiffness_diagonal`, independent of r
+        [N/m]
+        """
+        return np.diag(self.static_stiffness_diagonal(particle, extra_stiffness))
 
     def potential(self, r, particle):
         """
@@ -757,14 +941,20 @@ class PaulTrap(ForceElement):
         depth = np.where(k > 0, depth, 0.0)
         return depth if per_axis else float(np.min(depth))
 
-    def excess_micromotion_amplitude(self, displacement, particle):
+    def excess_micromotion_amplitude(self, displacement, particle, extra_stiffness=None):
         """
-        Amplitude of the micromotion at Ω_rf of a particle displaced by u from the rf null (by gravity, a
-        stray field, an offset tweezer), ``|q_j|`` u_j/2 per axis (Leibfried et al. 2003, Eq. (15))
+        Amplitude of the micromotion at Ω_rf of a particle whose mean position is displaced by u from the
+        rf null (by gravity, a stray field, an offset tweezer), per axis
         [m]
+
+        Exact, from Hill's equation. For a small ``|q_j|`` it is ``|q_j|`` u_j/2 in a Paul trap alone
+        (Leibfried et al. 2003, Eq. (15)) and ``|q_j|`` u_j/2 / ``|1 - K_jj/(m Ω_rf²)|`` when other elements
+        of stiffness K hold the particle as well: give K as extra_stiffness (a 3×3 tensor or three
+        numbers [N/m], e.g. ``tweezer.stiffness(None, particle)``) for a hybrid trap.
         """
-        _, q = self.mathieu_parameters(particle)
-        return 0.5 * np.abs(q) * np.abs(np.asarray(displacement, dtype=float))
+        a, q = self.mathieu_parameters(particle, extra_stiffness)
+        ratio = np.array([_rf_response_ratio(a_j, q_j) for a_j, q_j in zip(a, q)])
+        return 2 * np.abs(ratio) * np.abs(np.asarray(displacement, dtype=float))
 
     def electric_field_noise_psd(self):
         """
@@ -809,8 +999,10 @@ class PaulTrap(ForceElement):
         [s]
 
         With the Kasdin RK4 integrator ('vector_4') the secular frequency of the simulated (noise-free)
-        motion is then within ~2e-4 of the Floquet value (q = 0.3, a = 0; ~2e-5 at 40 steps per period);
-        Heun ('vector_2') is second order and is off by ~1.6% at 20 steps (~0.1% at 80).
+        motion is then within 6e-5 of the Floquet value (q = 0.3, a = 0; 4e-6 at 40 steps per period). The
+        second-order integrators need more steps: 'baoab' is 0.4% too high at 20 steps (0.03% at 80), Heun
+        ('vector_2') 1.6% (0.1% at 80). The split step of a nonlinear `CavitySimulation` averages the drive
+        over each step and is within 0.2% at 5 steps.
         """
         return 2*np.pi / (20 * self.Ω_rf)
 
@@ -865,7 +1057,7 @@ class UniformElectricField(ForceElement):
     the field of compensation electrodes)
 
     With a `PaulTrap` it displaces the particle from the rf null by u_j = Q E_j/k_j and so drives excess
-    micromotion of amplitude ``|q_j|`` u_j/2 at Ω_rf.
+    micromotion at Ω_rf (`PaulTrap.excess_micromotion_amplitude`, ``|q_j|`` u_j/2 for a small ``|q_j|``).
 
     - E: the field (E_x, E_y, E_z) [V/m]
     - warn_optical_permittivity [True]: warn once per instance when an anisotropic particle's induced
@@ -937,8 +1129,7 @@ class UniformElectricField(ForceElement):
                     'permittivity εr(λ) rather than its static/DC permittivity (e.g. ~2.1 vs ~3.8 for '
                     'fused silica); pass a Material with the DC permittivity for quantitative DC '
                     'induced-dipole torques (warned once per instance).',
-                    UserWarning,
-                    stacklevel=3,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
             α = np.real(particle.lab_tensor(_as_tensor(particle.static_polarisability_tensor()), orientation))
         return p0, α

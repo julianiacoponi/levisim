@@ -391,10 +391,20 @@ def _copy_ga_pages(app, exception):
     shutil.copytree(src, dst)
 
 
+def _keep_first_lines_whole(app, what, name, obj, options, lines):
+    """
+    napoleon takes the words before a colon in the first line of a property's docstring for its type, and shows them after the
+    rest of the description. With a line break after the colon it leaves them where they are
+    """
+    if what in ('property', 'attribute') and lines and (colon := re.search(r'(?<!:):(?=\s)', lines[0])):
+        lines[:1] = [lines[0][:colon.end()], lines[0][colon.end():].strip()]
+
+
 def setup(app):
     app.connect('builder-inited', _build_notebook_gallery_hook)
     app.connect('source-read', _convert_source)
     app.connect('include-read', _convert_include)
     app.connect('autodoc-process-docstring', _point_reexported_instances_to_their_docs)
+    app.connect('autodoc-process-docstring', _keep_first_lines_whole, priority=400)         # before napoleon (500)
     app.connect('build-finished', _copy_web_labs)
     app.connect('build-finished', _copy_ga_pages)

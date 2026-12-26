@@ -1,6 +1,6 @@
 """
 Interactive figure for docs/guide/dark_focus.md:
-Almeida et al. (2023) structured dark-focus optical bottle potential & quartic Boltzmann PDF.
+potential of a silica sphere in the dark-focus optical bottle, and the light that spheres of different size feel.
 """
 import sys
 from pathlib import Path
@@ -18,52 +18,44 @@ from plotly_style import (  # noqa: E402
     colormap_to_plotly,
     panel_colorbar,
     plotly_layout,
-    rgba_str,
     stacked_panels,
 )
 
 from levisim.core.constants import kB  # noqa: E402
-from levisim.core.units import μm  # noqa: E402
-from levisim.physics import DarkFocusTweezer  # noqa: E402
+from levisim.core.units import nm, μm  # noqa: E402
+from levisim.physics import Bead, DarkFocusTweezer  # noqa: E402
 
 NAME = 'dark_focus_bottle'
 
+T = 300.0
+RADIUS = 250                 # sphere of panel (a) [nm]
+RADII = (250, 450, 575, 750)  # spheres of panel (b) [nm]
+# one hue from light to dark for the spheres that have a wall, another for the one that has none
+RADIUS_COLOURS = ('#93b4f7', '#6690f2', COLOURS['blue'], COLOURS['orange'])
+
 
 def compute(quick=False):
-    dft, bead = DarkFocusTweezer.almeida2023_preset()
-    T = 300.0
-    kT = kB * T
-    report = dft.analyze(bead, T=T, viscosity=1.55e-3)
+    dft = DarkFocusTweezer()     # 18 mW, 780 nm, NA = 0.46, in clove oil (n = 1.53)
 
-    n_rho = 45 if quick else 81
-    n_z = 55 if quick else 91
-    rho_um = np.linspace(-1.4, 1.4, n_rho)
-    z_um = np.linspace(-3.5, 3.5, n_z)
-    R, Z = np.meshgrid(rho_um * μm, z_um * μm)
-    scale = float(dft.potential((0.5 * μm, 0.0, 0.0), bead)) / float(dft.normalized_intensity(0.5 * μm, 0.0))
-    V_kT = scale * np.asarray(dft.normalized_intensity(np.abs(R), Z), dtype=float) / kT
-    V_kT = V_kT - float(np.min(V_kT))
+    def silica(radius):
+        return Bead(r=radius * nm, λ=dft.λ, εr=1.45**2)
 
-    # 1D radial cut at z = 0: potential & flat-topped quartic Boltzmann PDF vs Gaussian
-    x_um = np.linspace(-0.7, 0.7, 121 if quick else 241)
-    Vx_kT = scale * np.asarray(dft.normalized_intensity(np.abs(x_um * μm), np.zeros_like(x_um)), dtype=float) / kT
-    Vx_kT = Vx_kT - float(np.min(Vx_kT))
-    w = np.exp(-np.clip(Vx_kT, 0, 50))
-    pdf = w / np.trapezoid(w, x_um)
-    var_x = float(np.trapezoid(x_um**2 * pdf, x_um))
-    std_x = np.sqrt(var_x)
-    pdf_gauss = np.exp(-0.5 * (x_um / std_x)**2) / (np.sqrt(2 * np.pi) * std_x)
+    bead = silica(RADIUS)
+    rho_um = np.linspace(-1.4, 1.4, 57 if quick else 141)
+    z_um = np.linspace(-3.5, 3.5, 71 if quick else 141)
+    ρ, z = np.meshgrid(np.abs(rho_um) * μm, z_um * μm)
+    light = dft.mean_intensity(ρ, z, bead)
+    V_kT = dft.potential_scale(bead) * (light - dft.mean_intensity(0.0, 0.0, bead)) / (kB * T)
 
+    x_um = np.linspace(0.0, 1.4, 71 if quick else 141)
     return dict(
         rho_um=rho_um,
         z_um=z_um,
         V_kT=V_kT,
+        depth_kT=float(dft.analyze(bead, T=T)['trap_depth_kT']),
         x_um=x_um,
-        Vx_kT=Vx_kT,
-        pdf=pdf,
-        pdf_gauss=pdf_gauss,
-        kurtosis_x=float(report['kurtosis_x']),
-        depth_kT=float(report['trap_depth_kT']),
+        light_at_centre=np.asarray(dft.normalized_intensity(x_um * μm, 0.0)),
+        light_on_sphere={radius: dft.mean_intensity(x_um * μm, 0.0, silica(radius)) for radius in RADII},
     )
 
 
@@ -72,15 +64,14 @@ def interactive_figure(data):
 
     fig = stacked_panels(rows=2, row_heights=[0.54, 0.46])
 
-    # Panel (a): 2D optical bottle potential V(ρ, z) / k_B T
-    vmax = min(float(np.percentile(data['V_kT'], 98)), 80.0)
+    # Panel (a): potential of the sphere in the plane of the beam axis, and the edge of the trap
+    depth = data['depth_kT']
     fig.add_trace(
         go.Heatmap(
             x=data['z_um'],
             y=data['rho_um'],
             z=data['V_kT'].T,
             zmin=0.0,
-            zmax=vmax,
             colorscale=colormap_to_plotly('inferno', 15),
             colorbar=panel_colorbar(fig, 'V(ρ, z) / k<sub>B</sub>T', row=1),
             hovertemplate='z = %{x:.2f} μm<br>ρ = %{y:.2f} μm<br>V = %{z:.1f} k<sub>B</sub>T<extra></extra>',
@@ -89,72 +80,66 @@ def interactive_figure(data):
         row=1,
         col=1,
     )
+    fig.add_trace(
+        go.Contour(
+            x=data['z_um'],
+            y=data['rho_um'],
+            z=data['V_kT'].T,
+            contours=dict(start=depth, end=depth, size=1.0, coloring='none'),
+            line=dict(color='#ffffff', width=1.6),
+            showscale=False,
+            showlegend=False,
+            hoverinfo='skip',
+        ),
+        row=1,
+        col=1,
+    )
     fig.add_annotation(
-        text=f'dark core (trap depth {data["depth_kT"]:.1f} k<sub>B</sub>T)',
+        text=f'white: V = {depth:.1f} k<sub>B</sub>T; its four crossings are the lowest passes out of the trap',
         xref='x',
         yref='y',
         x=0.0,
-        y=0.0,
-        ax=55,
-        ay=-42,
-        showarrow=True,
-        arrowhead=2,
-        arrowcolor='#ffffff',
+        y=-1.22,
+        showarrow=False,
         font=dict(size=11, color='#ffffff'),
-        bgcolor='rgba(17,24,39,0.72)',
     )
 
-    # Panel (b): Radial quartic potential V(x, 0)/k_B T + flat-topped Boltzmann PDF vs Gaussian
-    x_um = data['x_um']
+    # Panel (b): the light averaged over the sphere, in the focal plane
     fig.add_trace(
         go.Scatter(
-            x=x_um,
-            y=data['pdf'],
-            name=f'quartic Boltzmann P(x) (κ = {data["kurtosis_x"]:.2f})',
-            line=dict(color=COLOURS['blue'], width=2.4),
-            fill='tozeroy',
-            fillcolor=rgba_str(COLOURS['blue'], 0.16),
-            hovertemplate='x = %{x:+.3f} μm<br>P<sub>quartic</sub>(x) = %{y:.2f} μm⁻¹<extra></extra>',
-        ),
-        row=2,
-        col=1,
-    )
-    fig.add_trace(
-        go.Scatter(
-            x=x_um,
-            y=data['pdf_gauss'],
-            name='same-variance Gaussian (κ = 0)',
+            x=data['x_um'],
+            y=data['light_at_centre'],
+            name='R → 0 (point dipole)',
             line=dict(color='#111827', width=1.8, dash='dash'),
             meta={'ink': True},
-            hovertemplate='x = %{x:+.3f} μm<br>P<sub>Gauss</sub>(x) = %{y:.2f} μm⁻¹<extra></extra>',
+            hovertemplate='ρ = %{x:.2f} μm<br>I/I<sub>0</sub> = %{y:.3f}<extra>R → 0</extra>',
         ),
         row=2,
         col=1,
     )
-    # Scaled potential overlay V(x, 0)/k_B T (clipped to 6 kT, scaled to PDF axis)
-    v_scale = float(np.max(data['pdf'])) / 6.0
-    fig.add_trace(
-        go.Scatter(
-            x=x_um,
-            y=np.where(data['Vx_kT'] <= 6.5, data['Vx_kT'] * v_scale, np.nan),
-            name='quartic well V(x, 0) (scaled, 0–6 k_BT)',
-            line=dict(color=COLOURS['orange'], width=1.8, dash='dot'),
-            customdata=data['Vx_kT'],
-            hovertemplate='x = %{x:+.3f} μm<br>V(x, 0) = %{customdata:.2f} k<sub>B</sub>T<extra></extra>',
-        ),
-        row=2,
-        col=1,
-    )
+    for (radius, light), colour in zip(data['light_on_sphere'].items(), RADIUS_COLOURS):
+        has_wall = light.max() > light[0]
+        fig.add_trace(
+            go.Scatter(
+                x=data['x_um'],
+                y=light,
+                name=f'{radius} nm' if has_wall else f'{radius} nm (no wall)',
+                line=dict(color=colour, width=2.2, simplify=False),
+                hovertemplate=f'ρ = %{{x:.2f}} μm<br>⟨I⟩/I<sub>0</sub> = %{{y:.3f}}<extra>R = {radius} nm</extra>',
+            ),
+            row=2,
+            col=1,
+        )
 
     fig.update_xaxes(title_text='axial position z (μm)', row=1, col=1)
     fig.update_yaxes(title_text='radial position ρ (μm)', row=1, col=1)
-    fig.update_xaxes(title_text='radial position x (μm)', range=[-0.65, 0.65], row=2, col=1)
-    fig.update_yaxes(title_text='Boltzmann PDF P(x) (μm⁻¹)', row=2, col=1)
+    fig.update_xaxes(title_text='radial position of the centre of the sphere ρ (μm)', range=[0.0, 1.4], row=2, col=1)
+    fig.update_yaxes(title_text='light felt by the sphere ⟨I⟩ / I<sub>0</sub>', rangemode='tozero', row=2, col=1)
     add_panel_titles(
         fig,
         [
-            '(a) 3D optical bottle potential V(ρ, z) / k<sub>B</sub>T (Almeida et al. 2023 preset)',
-            '(b) Flat-topped quartic Boltzmann distribution P(x) vs Gaussian reference (κ<sub>x</sub> < 0)',
+            f'(a) Potential of a silica sphere of {RADIUS} nm radius, V(ρ, z) / k<sub>B</sub>T',
+            '(b) Light averaged over the sphere in the focal plane, for spheres of radius R',
         ],
     )
     return plotly_layout(fig, height=820, legend_y=1.05)

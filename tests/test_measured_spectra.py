@@ -3,6 +3,7 @@ Unit tests of levisim.analysis.measured_spectra: text loading, the spectra conta
 force matrix in thermal units, on synthetic spectra built from the model
 """
 import re
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +14,7 @@ from levisim.analysis.measured_spectra import (
     MeasuredSpectra, fit_lorentzian_psd, force_matrix_in_thermal_units, interpolate_spectrum, load_spectra,
     lorentzian_psd, rank_one_cross_scale, read_text_array, susceptibility,
 )
+from levisim.core.warnings import LevisimWarning
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -70,6 +72,13 @@ def test_load_spectra_from_one_file_per_spectrum_or_one_row_per_spectrum(tmp_pat
         load_spectra([1.0, 2.0], tmp_path / 'rows.txt')
 
 
+def test_scale_of_spectra_read_from_a_list_of_files(tmp_path):
+    for i in range(2):
+        np.savetxt(tmp_path / f'G{i}.txt', [i + 1.0, i + 2.0])
+    _, G = load_spectra([1.0, 2.0], [tmp_path / f'G{i}.txt' for i in range(2)], spectrum_scale=1e-24)
+    np.testing.assert_allclose(G, [[1e-24, 2e-24], [2e-24, 3e-24]], rtol=1e-12)
+
+
 def test_interpolate_spectrum_is_linear_and_refuses_to_extrapolate():
     G = np.array([3 * f + 1, -f + 2j * f])            # two rows, one of them complex
     f_new = np.linspace(121e3, 160e3, 7)
@@ -111,9 +120,22 @@ def test_lorentzian_fit_of_an_averaged_noisy_peak():
     assert Ω == pytest.approx(Ωy, rel=1e-3)
     assert Γ == pytest.approx(Γy, rel=0.05)
     assert amplitude == pytest.approx(1.0, rel=0.05)
-    assert floor == pytest.approx(2e-23, rel=0.1)
+    assert floor == pytest.approx(2e-23, rel=0.1, abs=0)
     with pytest.raises(ValueError):
         fit_lorentzian_psd(f, G, Ω=Ωy, fix_shape=True)
+
+
+@pytest.mark.parametrize('n', [10, 40])
+def test_lorentzian_fit_is_unbiased_for_few_averages(n):
+    """Weights 1/G alone, without the second pass, make the amplitude and the floor (n - 2)/n of the truth: 20 % low at n = 10"""
+    rng, truth = np.random.default_rng(4), np.array([1.0, 2e-23])
+    G = lorentzian_psd(f, Ωy, Γy, *truth)
+    fits = np.array([
+        fit_lorentzian_psd(f, G * rng.gamma(n, 1 / n, size=len(f)), Ωy, Γy, fix_shape=True)[2:] for _ in range(60)
+    ])
+    standard_error = np.std(fits, axis=0, ddof=1) / np.sqrt(60) / truth
+    assert np.all(standard_error < 0.012)
+    assert np.all(np.abs(np.mean(fits, axis=0) / truth - 1) < 5 * standard_error)
 
 
 def test_susceptibility_convention_matches_force_matrix_fit():
@@ -166,6 +188,41 @@ def test_one_setting_and_free_shapes_give_floats():
     assert Fxy / GAIN_XY == pytest.approx(β**2 / 2, rel=1e-4)
     no_cross = MeasuredSpectra(f, on.Gxx, on.Gyy)
     assert force_matrix_in_thermal_units(no_cross, off, (128e3, 148e3), (141e3, 161e3))[2] is None
+
+
+def averaged_over_segments(G, num_segments):
+    """The mean periodogram (no window) of the segments of a trace with the spectrum G: its autocorrelation times 1 - |τ|/T"""
+    R = np.fft.irfft(G)
+    τ = np.minimum(np.arange(len(R)), len(R) - np.arange(len(R))) * num_segments / len(R)
+    return np.fft.rfft(R * np.maximum(1 - τ, 0))[::num_segments]
+
+
+@pytest.mark.parametrize('num_segments, resolved', [(32, True), (64, False)])
+def test_finite_segments_broaden_the_lines_and_reduce_the_cross_element(num_segments, resolved):
+    """Bins of 488 and 977 Hz: Γfit = Γ + 2/T, F_xx and F_yy unchanged, F_xy low by √(ΓxΓy/(Γfit,x Γfit,y))"""
+    T = 2**16 * 1e-6 / num_segments
+    f_run = np.fft.rfftfreq(2**16, 1e-6)
+    χx, χy = susceptibility(f_run, Ωx, Γx), susceptibility(f_run, Ωy, Γy)
+    F = force_matrix(np.sqrt(2.385), np.deg2rad(-37))
+    Gxx, Gyy, Gxy = (
+        averaged_over_segments(G, num_segments) for G in (2 * np.abs(χx)**2, 2 * np.abs(χy)**2, 2 * χx * np.conj(χy))
+    )
+    bins = f_run[::num_segments]
+    off = MeasuredSpectra(bins, Gxx.real, Gyy.real)
+    on = MeasuredSpectra(bins, Gxx.real * F[0, 0], Gyy.real * F[1, 1], Gxy * F[0, 1])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        Fxx, Fyy, Fxy, (fit_x, fit_y) = force_matrix_in_thermal_units(
+            on, off, (126e3, 144.5e3), (144.5e3, 163e3), xy_band=(126e3, 163e3))
+    assert (fit_x[1], fit_y[1]) == pytest.approx((Γx + 2 / T, Γy + 2 / T), rel=0.006)
+    assert (Fxx, Fyy) == pytest.approx((F[0, 0], F[1, 1]), rel=1e-6)
+    assert Fxy / F[0, 1] == pytest.approx(np.sqrt(Γx * Γy / (fit_x[1] * fit_y[1])), rel=0.005)
+    if resolved:
+        assert not caught
+    else:
+        assert [(w.category, w.filename) for w in caught] == 2 * [(LevisimWarning, __file__)]
+        assert 'line of x is only 2.7 frequency bins wide' in str(caught[0].message)
+        assert 'line of y is only 2.4 frequency bins wide' in str(caught[1].message)
 
 
 def test_rank_one_cross_scale_needs_a_directed_force_in_both_axes():

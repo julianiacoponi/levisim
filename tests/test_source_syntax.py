@@ -46,3 +46,19 @@ def test_docstrings_parse_as_doctests():
                     except ValueError as exc:
                         failures.append(f'{path.relative_to(REPO_ROOT)}: {exc}')
     assert not failures, '\n'.join(failures)
+
+
+def test_every_warning_can_be_filtered_and_points_at_the_line_of_the_user():
+    """warnings.warn(message, LevisimWarning, stacklevel=user_stacklevel()): one class to filter, and a line outside levisim"""
+    found, others = 0, []
+    for path in sorted((REPO_ROOT / 'levisim').rglob('*.py')):
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            if isinstance(node, ast.Call) and ast.unparse(node.func) in ('warnings.warn', 'warn'):
+                found += 1
+                arguments = {'category': 'UserWarning', 'stacklevel': '1'}
+                arguments |= {name: ast.unparse(value) for name, value in zip(('message', 'category', 'stacklevel'), node.args)}
+                arguments |= {keyword.arg: ast.unparse(keyword.value) for keyword in node.keywords}
+                if (arguments['category'], arguments['stacklevel']) != ('LevisimWarning', 'user_stacklevel()'):
+                    others.append((path.relative_to(REPO_ROOT).as_posix(), arguments['category']))
+    assert found > 50
+    assert others == [('levisim/data/simulation.py', 'DeprecationWarning')]     # the alias Simulation, until levisim 2.0

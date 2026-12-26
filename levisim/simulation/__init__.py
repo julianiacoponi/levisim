@@ -15,6 +15,7 @@ Stochastic time-domain simulations
 - records.py: `Homodyne`, `Heterodyne`, `PhotonNumber`, `Position`, and the detection realism
   `PhaseNoise`, `VoltageConversion`
 - integrators.py: Kasdin stochastic RK4 ('vector_4'), Heun ('vector_2'), and symplectic BAOAB ('baoab')
+- time_step.py: what the integrators do to an oscillation at a given time step, and the warnings about it
 """
 
 __all__ = [

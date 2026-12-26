@@ -2,9 +2,8 @@
 The levitated nanoparticle (Bead): a `Sphere` with the original keyword arguments
 
 `Bead` is kept for backward compatibility; it is a `levisim.physics.particle.Sphere` whose material
-is built from the original keywords `ρ`, `εr` and `permittivity_model`. Every number it gives is the
-same as before the `Material`/`Particle` refactor. The refractive index of fused silica now lives in
-`levisim.physics.material` and is re-exported here.
+is built from the original keywords `ρ`, `εr` and `permittivity_model`. The refractive index of fused
+silica is in `levisim.physics.material` and is re-exported here.
 
 References:
 
@@ -40,8 +39,8 @@ class Bead(Sphere):
       Sellmeier formula for fused silica at the wavelength λ (pass the Tweezer's λ)
     - λ: vacuum wavelength for the permittivity model [m]
     - Φ: trapping position phase along the cavity axis [·] (default π/2, a node)
-    - charge: net charge in units of e [·] (new, default 0)
-    - material: a `Material` instead of ρ/εr/permittivity_model (new)
+    - charge: net charge in units of e [·] (default 0)
+    - material: a `Material` instead of ρ/εr/permittivity_model
 
     With none of ρ, εr, permittivity_model or material given (or with exactly ρ = 1850.0 and
     εr = 1.98) the material is the library's `LEVISIM_DEFAULT_SILICA`; otherwise an ad-hoc

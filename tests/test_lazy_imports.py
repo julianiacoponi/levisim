@@ -47,7 +47,6 @@ def test_lazily_imported_helpers_still_work():
 # ==========================================================================================
 # Package de-bloat, vectorised solvers, and toy/physical parameter round-trips
 # ==========================================================================================
-import warnings
 
 import numpy as np
 import pytest
@@ -56,9 +55,12 @@ import scipy.integrate as integrate
 import levisim
 from levisim.analysis.spectral_density_estimate import SpectralDensityEstimate
 from levisim.analysis.spectral_density_theory import SpectralDensityTheory
-from levisim.core.constants import ħ, π
+from levisim.core.constants import μ0, π
 from levisim.core.logger import configure_logging, current_log_file, logger
 from levisim.core.units import Hz, degrees, kHz, mbar, mm, mW, nm, μm
+from levisim.core.warnings import LevisimWarning
+from levisim.data.experiment import Experiment
+from levisim.data.trace import Trace, TracePair
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod as QLT
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.animations import display_gif
@@ -76,6 +78,8 @@ from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
 from levisim.physics.particle import Sphere
 from levisim.physics.trap import Trap
+from levisim.physics.shapes import Ellipsoid
+from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation.backends import (
     MIN_THREADED_WORK,
@@ -165,7 +169,7 @@ def test_layer_cycles_are_broken():
 
 
 # --------------------------------------------------------------------------------------------------
-# 2. Strict unknown-kwarg TypeError validation across all 10 **kwargs constructors
+# 2. Strict unknown-kwarg TypeError validation across the **kwargs constructors
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize('call', [
     lambda: Cavity(finesse=10_000, w0=50*μm, length=1e-2),
@@ -179,6 +183,8 @@ def test_layer_cycles_are_broken():
     lambda: StochasticSimulation(num_steps=16),
     lambda: SpectralDensityTheory(1e-18, 1e5, 1e5, 1e4, 1.0, 1.0, 1.0, 1e-20, 0.0, 0.0, bad_opt=True),
     lambda: FocussingOptics(wavelength=1064*nm),
+    lambda: SpectralDensityEstimate(TracePair(Trace(np.arange(8.0), 0, 8, 1, 'x', 'm', None)), 'xx', num_segments=1, widow='hann'),
+    lambda: Experiment('run.mat', V_per_m={'x': 1e6}),
 ])
 def test_unknown_kwargs_raise_type_error(call):
     with pytest.raises(TypeError, match='unexpected keyword argument'):
@@ -277,12 +283,12 @@ def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute
 
     # PaulTrap.r0 was not in the key: Ω ∝ 1/r0²
     p = Sphere(charge=1000)
-    pt = PaulTrap(V_rf=500, Ω_rf=2*π*20e3, r0=1e-3)
+    pt = PaulTrap(V_rf=7.5, Ω_rf=2*π*20e3, r0=1e-3)
     t = Trap(bead=p, fields=[pt])
     Ω_before = t.Ωx
     pt.r0 = 0.5e-3
     assert t.Ωx == fresh(t) == pytest.approx(4 * Ω_before, rel=1e-9)
-    assert t.Ωx == pytest.approx(1071844, rel=1e-6)
+    assert t.Ωx == pytest.approx(p.q * 7.5 / (np.sqrt(2) * p.m * 2*π*20e3 * 0.5e-3**2), rel=1e-12)
 
     # a HarmonicPotential's stiffness
     hp = HarmonicPotential(stiffness=1e-6)
@@ -296,6 +302,11 @@ def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute
     bead = Sphere(r=10*μm, material=DIAMOND)
     t = Trap(bead=bead, fields=[MagneticTrap(FieldSum([loop]))])
     K_before = t.stiffness_tensor
+    # at the centre of the loop B = μ0 I/2a and B″ = -3B/a², so k_zz = 3 V χ B²/(μ0 a²)
+    B = μ0 * 50.0 / (2 * 1e-3)
+    χ = DIAMOND.χ_m / (1 + DIAMOND.χ_m / 3)
+    assert K_before[2, 2] == pytest.approx(3 * bead.V * χ * B**2 / (μ0 * 1e-3**2), rel=1e-8, abs=0)
+    assert K_before[2, 2] < 0  # |B| is largest there along z: a diamagnet is pushed off along the axis
     loop.current = 100.0
     np.testing.assert_allclose(t.stiffness_tensor, 4 * K_before, rtol=1e-9)
 
@@ -305,7 +316,7 @@ def test_trap_frequencies_follow_in_place_edits_of_any_element_or_bead_attribute
     t = Trap(bead=bead, fields=[tw])
     K_before = t.stiffness_tensor
     bead.material = DIAMOND
-    assert not np.allclose(t.stiffness_tensor, K_before)
+    assert not np.allclose(t.stiffness_tensor, K_before, atol=0)
     np.testing.assert_array_equal(t.stiffness_tensor, Trap(bead=bead, fields=[tw]).stiffness_tensor)
 
 
@@ -341,9 +352,8 @@ def test_choose_threading_work_floor():
     assert choose_threading(num_setups=8, max_threads=8, num_steps=1024) == ThreadingPlan('serial', 1)
     # Long run: K=8, N=MIN_THREADED_WORK//8 => threads over setups
     assert choose_threading(num_setups=8, max_threads=8, num_steps=MIN_THREADED_WORK // 8) == ThreadingPlan('setups', 8)
-    # Short particle run stays serial, long particle run threads
-    assert choose_threading(num_setups=1, num_particles=128, max_threads=8, num_steps=64) == ThreadingPlan('serial', 1)
-    assert choose_threading(num_setups=1, num_particles=128, max_threads=8, num_steps=MIN_THREADED_WORK // 128) == ThreadingPlan('particles', 8)
+    # one setup stays serial, however long
+    assert choose_threading(num_setups=1, max_threads=8, num_steps=2**24) == ThreadingPlan('serial', 1)
 
 
 @pytest.mark.skipif(not numba_available(), reason='numba not installed')
@@ -405,6 +415,35 @@ def test_multitrap_effective_params_and_to_toy_params_round_trip():
     assert tweaked.mechanical_coupling_matrix[2, 0] == pytest.approx(-2*kHz)
 
 
+@pytest.mark.parametrize('radii', [(60*nm, 60*nm), (60*nm, 85*nm)])
+def test_toy_params_off_the_node_carry_the_masses_and_the_phases_of_the_couplings(radii):
+    """Off the node the dispersive coupling turns G = g·exp(iφ) by up to 5 mrad; spectra in m² need the masses"""
+    phys = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, beads=[Bead(r=r, Φ=Φ) for r, Φ in zip(radii, (0.4*π, 0.3*π))],
+        φn_dict={2: 30*degrees}, gas_kwargs={'P': 1e-5*mbar}, cavity_kwargs=DEFAULT_cavity_kwargs,
+        ω_range=np.linspace(-250, 250, 101) * kHz,
+    )
+    assert max(abs(dim.coupling_phase_offset) for dim in phys.dimensions.values()) > 1e-3
+    toy_params, cavity_kwargs = phys.to_toy_params()
+    assert np.array_equal(toy_params['m'], phys.traps[0].bead.m if radii[0] == radii[1] else [trap.bead.m for trap in phys.traps])
+    rebuilt = MultiTrap(
+        num_traps=2, Cartesian_axes_per_trap=3, toy_params=toy_params, cavity_kwargs=cavity_kwargs, ω_range=phys.ω_range,
+    )
+    np.testing.assert_allclose(rebuilt.drift_matrix, phys.drift_matrix, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(rebuilt.homodyne_spectrum(QLT.LINEAR_AMPLIFIER_MODEL), phys.homodyne_spectrum(QLT.LINEAR_AMPLIFIER_MODEL), rtol=1e-12, atol=0)
+    psds, rebuilt_psds = (mtrap.all_position_power_spectra(QLT.LINEAR_AMPLIFIER_MODEL, zpf_scaled=False)[0] for mtrap in (phys, rebuilt))
+    np.testing.assert_allclose(rebuilt_psds, psds, rtol=1e-12, atol=0)
+
+
+def test_librations_have_no_toy_params():
+    mtrap = MultiTrap(
+        num_traps=1, Cartesian_axes_per_trap=('x', 'α'), beads=[Ellipsoid(a=50*nm, b=80*nm, c=65*nm, Φ=0.25*π)],
+        dropped_axis_warning=False,
+    )
+    with pytest.raises(ValueError, match='not the librations α1'):
+        mtrap.to_toy_params()
+
+
 def test_multitrap_toy_n_bath_heating_and_auto_infer_gamma():
     # Passing toy_Γ without use_Γ_formula=False must auto-infer use_Γ_formula=False
     mt = MultiTrap(
@@ -443,16 +482,24 @@ def test_trap_effective_params_and_inverse_constructors():
     # Trap.effective_params
     trap = Trap(bead=bead)
     eff = trap.effective_params
-    assert eff['m'] == pytest.approx(bead.m)
+    assert eff['m'] == pytest.approx(bead.m, rel=1e-12, abs=0)
     assert eff['Ω']['x'] == pytest.approx(trap.Ωx)
     assert eff['Γ']['x'] == pytest.approx(trap.Γx)
     np.testing.assert_allclose(eff['K'], trap.stiffness_tensor)
+
+    # what is not known is nan, not 0
+    gas = Gas(P=1e-5*mbar)
+    tabulated = TabulatedParticle(
+        mass=bead.m, inertia=bead.inertia_tensor, polarisability=bead.α, translational_damping=1*Hz, damping_gas=gas)
+    eff = Trap(bead=tabulated, gas=gas).effective_params
+    assert eff['Γ_th'] == pytest.approx(1*Hz, rel=1e-12)
+    assert all(np.isnan(Γ) for Γ in eff['Γ_rot'].values())
 
     # Gas.from_damping exact Epstein inversion
     Γ_target = 12.5 * Hz
     gas = Gas.from_damping(Γ_target, bead, T=300.0)
     assert Trap(bead=bead, gas=gas).Γth == pytest.approx(Γ_target, rel=1e-13)
-    with pytest.warns(UserWarning, match='Knudsen'):
+    with pytest.warns(LevisimWarning, match='Knudsen'):
         Gas.from_damping(1e6 * Hz, bead, T=300.0)
 
     # Tweezer.from_frequencies exact inversion (Ωz, Power, and w0 modes)
@@ -472,7 +519,7 @@ def test_trap_effective_params_and_inverse_constructors():
     tr_w = Trap(tweezer=tw_w, bead=bead)
     assert tr_w.Ωx == pytest.approx(160*kHz, rel=1e-13)
     assert tr_w.Ωy == pytest.approx(140*kHz, rel=1e-13)
-    assert tw_w.w0 == pytest.approx(1.0*μm, rel=1e-13)
+    assert tw_w.w0 == pytest.approx(1.0*μm, rel=1e-13, abs=0)
 
     # PaulTrap.from_mathieu exact inversion (linear and ring)
     charged = Sphere(r=100*nm, charge=500)

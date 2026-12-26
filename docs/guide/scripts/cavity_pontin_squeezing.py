@@ -1,6 +1,6 @@
 """
-Docs figure for docs/guide/cavity_simulations.md: ponderomotive squeezing of the cavity output with
-the parameters of Pontin et al.
+Ponderomotive squeezing of the cavity output with the parameters of Pontin et al., simulated and from
+theory (tests/test_cavity_records.py runs the same system with fewer samples).
 
 System: one 100 nm silica sphere whose two transverse modes couple to a sideband-resolved cavity,
 with the parameters fitted in Q. Deplano, A. Pontin, A. Ranfagni, F. Marino and F. Marin, Nat.
@@ -21,7 +21,8 @@ with numba.
 
     python docs/guide/scripts/cavity_pontin_squeezing.py
 
-Writes docs/guide/figures/cavity_pontin_squeezing.png and prints the numbers quoted in the guide.
+Prints the squeezing at the best angle and writes cavity_pontin_squeezing.png to the current folder (no
+page of the docs shows it).
 """
 import sys
 import time
@@ -48,7 +49,6 @@ from levisim.physics.bead import Bead
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation import Homodyne
 
-FIGURES = Path(__file__).resolve().parents[1] / 'figures'
 LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
 
 # Nat. Commun. 16, 4215 (2025), Table 1 and text
@@ -160,7 +160,5 @@ if __name__ == '__main__':
     ax_r.set_xlim(60, 170)
     fig.align_ylabels()
     fig.tight_layout()
-    FIGURES.mkdir(exist_ok=True)
-    out = FIGURES / 'cavity_pontin_squeezing.png'
-    fig.savefig(out, dpi=150)
-    print(f'wrote {out.relative_to(ROOT)}')
+    fig.savefig('cavity_pontin_squeezing.png', dpi=150)
+    print('wrote cavity_pontin_squeezing.png')

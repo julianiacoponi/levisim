@@ -53,7 +53,7 @@ static polarisability in the coherent-scattering and cavity terms instead, as le
 References
 ----------
 - W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4
-- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Secs. III and V
 - D. E. Chang et al., *PNAS* **107**, 1005 (2010)
 - C. Gonzalez-Ballestero, P. Maurer, D. Windey, L. Novotny, R. Reimann & O. Romero-Isart,
   *Phys. Rev. A* **100**, 013805 (2019)
