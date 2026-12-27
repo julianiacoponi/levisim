@@ -39,8 +39,11 @@ def focal_integrals(optics, ρ, z, num_nodes=200):
     The integrals I00, I01, I02 of `FocussingOptics` at radii ρ and heights z (broadcast together),
     by Gauss-Legendre quadrature over the lens angle θ of the integrand levisim itself defines
     (`FocussingOptics._I0n_integrand`); `scipy.integrate.quad`, one point at a time, in levisim.
+    They are those of a Gaussian beam: a ValueError for radially or azimuthally polarised light.
     [·]
     """
+    if optics.polarisation != 'linear':
+        raise ValueError(f'levisim.ga describes the focus of linearly polarised light, not {optics.polarisation} polarisation')
     ρ, z = np.broadcast_arrays(np.asarray(ρ, dtype=float), np.asarray(z, dtype=float))
     nodes, weights = np.polynomial.legendre.leggauss(num_nodes)
     θ = 0.5 * optics.θ_max * (nodes + 1)

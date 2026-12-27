@@ -1350,16 +1350,16 @@ class Trap:
 
     def _element_bath(self, axis, Ω):
         """
-        The bath that the trap's elements other than light and feedback are for the motion along x, y or z at
+        The bath that the trap's elements other than tweezers and feedback are for the motion along x, y or z at
         the frequency Ω, as (Γ_el, Γ_el·n_el): the friction of an `EddyCurrentDamping`, the electrode noise of
-        a `PaulTrap`
+        a `PaulTrap`, the photon recoil of a `VectorialTweezer`
         [(2π·Hz, phonons/s)]
 
         ::
 
             Γ_el·n_el = S_jj/(2 m ħ Ω) - Γ_el/2,   not below zero,
 
-        with S_jj the two-sided force noise of the elements that have noise_in_simulation, apart from light,
+        with S_jj the two-sided force noise of the elements that have noise_in_simulation, apart from tweezers,
         whose recoil has its own rate (`photon_recoil_heating_rates`). A bath of damping Γ and occupation n
         takes phonons at the rate Γ(n + 1) and gives them at the rate Γ·n; together they are the force noise
         2mħΩ·Γ(n + 1/2), in which Γ/2 is the vacuum noise that belongs to the damping. The friction of a

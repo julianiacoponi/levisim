@@ -74,6 +74,7 @@ guide/measured_spectra
 guide/paul_traps
 guide/magnetic_levitation
 guide/dark_focus
+guide/vector_beams
 guide/two_tone_entanglement
 guide/performance_and_fortran
 ```

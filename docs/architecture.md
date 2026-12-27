@@ -29,7 +29,7 @@ flowchart TD
     subgraph PHYS["Single-Particle Physics  (levisim.physics)"]
         direction LR
         MAT["Material & Particle<br/>(Sphere/Bead, Spheroid,<br/>Ellipsoid, Dumbbell, Mie)"]:::physics
-        FIELDS["ForceElement Fields<br/>(Tweezer, DarkFocusTweezer,<br/>FocussingOptics, PaulTrap,<br/>MagneticTrap, Meissner, Gravity)"]:::physics
+        FIELDS["ForceElement Fields<br/>(Tweezer, VectorialTweezer,<br/>DarkFocusTweezer, PaulTrap,<br/>MagneticTrap, Meissner, Gravity)"]:::physics
         TRAP["Trap & Gas & Cavity<br/>(coherent_scattering,<br/>gas_damping, rotation)"]:::physics
         INTER["Pairwise Interactions<br/>(Coulomb, Gravity,<br/>Casimir, OpticalBinding)"]:::physics
         MAT --> TRAP
@@ -64,7 +64,7 @@ flowchart TD
     subgraph FRONT["Interactive Labs, Notebooks & Docs  (levisim.web, notebooks/, docs/)"]
         direction LR
         WEB["levisim-web (6 Three.js 3D Labs)<br/>(Cavity, Tweezer, Two-Tone,<br/>Paul, Magnetic, Dark-Focus)"]:::front
-        NBS["notebooks/<br/>(tutorials, showcase, 22 papers,<br/>cavity, optics, fortran)"]:::front
+        NBS["notebooks/<br/>(tutorials, showcase, 23 papers,<br/>cavity, optics, fortran)"]:::front
     end
 
     CORE --> PHYS

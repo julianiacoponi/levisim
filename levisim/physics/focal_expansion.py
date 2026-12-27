@@ -61,7 +61,8 @@ class FocalExpansion:
     """
     Taylor coefficients of a FocussingOptics focal field about the focus
 
-        - optics: a FocussingOptics instance (wavelength, NA, filling factor, apodisation)
+        - optics: a FocussingOptics instance (wavelength, NA, filling factor, apodisation) with linear
+          polarisation; a ValueError for radial or azimuthal light, which has other coefficients
         - apodisation: 'levisim' uses FocussingOptics._fw; 'novotny' evaluates
           exp(-sin²θ / (f0²·sin²θmax)) (Novotny & Hecht Eq. 3.52) directly. Both give identical
           weights and curvatures (kept for backward compatibility).
@@ -69,6 +70,8 @@ class FocalExpansion:
     def __init__(self, optics, apodisation='levisim'):
         if apodisation not in ('levisim', 'novotny'):
             raise ValueError(f"apodisation must be 'levisim' or 'novotny', not {apodisation!r}")
+        if optics.polarisation != 'linear':
+            raise ValueError(f'FocalExpansion describes linearly polarised light, not {optics.polarisation} polarisation')
         self.optics = optics
         self.apodisation = apodisation
 

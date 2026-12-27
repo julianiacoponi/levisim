@@ -32,6 +32,8 @@ NUMBERS = {
                                  ('offset.excess_micromotion_amplitude(r - offset.centre, bead, extra_stiffness=K)[0] / nm', 13.5, 5e-3)],
     'docs/guide/stochastic_simulations.md': [('trap.T_eff["x"]', 1.235, 5e-4), ('Sxx.temperature_via_fit', 1.209, 1e-3)],
     'docs/guide/two_tone_entanglement.md': [('res.E_N', 0.18, 0.03)],
+    'docs/guide/vector_beams.md': [('[trap.Ωx / kHz, trap.Ωz / kHz, pushed.linearisation_point[2] / nm]', [61.1, 24.1, 194], 3e-3),
+                                   ('[rates["x"], rates["z"]]', [2.4e4, 9.0e4], 2e-2)],
 }
 
 
