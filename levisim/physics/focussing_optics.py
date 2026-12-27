@@ -1,12 +1,14 @@
 """
-The Richards-Wolf focal field of a strongly focussed Gaussian beam (FocussingOptics)
+The Richards-Wolf focal field of a strongly focussed beam (FocussingOptics): a Gaussian with linear
+polarisation, or a doughnut with radial or azimuthal polarisation
 
 References:
 
 - B. Richards & E. Wolf, *Proc. R. Soc. A* **253**, 358–379 (1959) (vectorial diffraction).
 - L. Novotny & B. Hecht, *Principles of Nano-Optics*, 2nd ed. (Cambridge Univ. Press, 2012),
-  Ch. 3 §3.5–3.6 (focusing & focal fields) and Ch. 14 §14.4–14.5 (optical dipole forces &
-  optical tweezers).
+  Ch. 3 §3.5–3.7 (focusing, focal fields & focusing of higher-order modes) and Ch. 14 §14.4–14.5
+  (optical dipole forces & optical tweezers).
+- K. S. Youngworth & T. G. Brown, *Opt. Express* **7**, 77 (2000) (radial & azimuthal polarisation).
 - P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
   S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & dipole forces).
 """
@@ -14,7 +16,7 @@ References:
 from functools import cached_property, lru_cache
 
 import numpy as np
-from scipy.special import jv as Jn
+from scipy.special import j0, j1, jv as Jn
 
 from levisim.core.constants import c, ε0, μ0, π
 from levisim.core.units import (
@@ -26,6 +28,7 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.core.utils import StateVersioned
 from levisim.physics.material import _as_tensor
 from levisim.physics.particle import _radiation_reaction
 
@@ -38,7 +41,7 @@ def _leggauss_cached(n: int):
     return np.polynomial.legendre.leggauss(n)
 
 
-class FocussingOptics:
+class FocussingOptics(StateVersioned):
     """
     Defines the optics for an incoming Gaussian into a strongly focussed spot
 
@@ -46,14 +49,28 @@ class FocussingOptics:
     linearly polarised along x at the focus. Note that `Tweezer` is polarised along y by default,
     so comparing the two requires swapping x and y.
 
+    With ``polarisation='radial'`` or ``'azimuthal'`` the incoming beam is a doughnut whose field
+    points away from the axis or runs around it, as behind a vortex wave plate::
+
+        E_in = E0·(√2 ρ/w0)·exp(-ρ²/w0²)·ρ̂    (radial; φ̂ for azimuthal)
+
+    It has the power and the E0 of the Gaussian beam with the same w0; its strongest field is E0/√e, at
+    ρ = w0/√2. The lens turns radial light towards the axis, so its focus is bright and polarised along
+    z there. The focus of azimuthal light is dark on the whole axis.
+
+    `Power` is that of the incoming beam, of which the aperture lets the fraction `transmission` pass:
+    at the same w0 less of a doughnut than of a Gaussian (0.08 and 0.37 for the default optics).
+
     Richards-Wolf diffraction integrals ``I00``, ``I01``, ``I02`` are evaluated with vectorized
     Gauss-Legendre quadrature (``np.polynomial.legendre.leggauss``) over arbitrary scalar or
-    array coordinate inputs.
+    array coordinate inputs. The fields, their gradient, the intensity, the Poynting vector and the
+    forces are those of the chosen polarisation. `VectorialTweezer` makes a trap of them.
     """
 
     _ALLOWED_KWARGS = frozenset({
-        'Power', 'λ', 'w0', 'focal_length', 'NA', 'n', 'μr', 'n_quad',
+        'Power', 'λ', 'w0', 'focal_length', 'NA', 'n', 'μr', 'n_quad', 'polarisation',
     })
+    POLARISATIONS = ('linear', 'radial', 'azimuthal')
 
     def __init__(
         self,
@@ -68,6 +85,9 @@ class FocussingOptics:
 
         # Incoming laser power [W]
         self.Power = float(kwargs.get('Power', 500*mW))
+
+        # Polarisation of the incoming beam: 'linear' (along x), 'radial' or 'azimuthal'
+        self.polarisation = kwargs.get('polarisation', 'linear')
 
         # Incoming laser wavelength [m]
         self.λ = float(kwargs.get('λ', 1064*nm))
@@ -99,6 +119,20 @@ class FocussingOptics:
                     if isinstance(descriptor, cached_property):
                         self.__dict__.pop(attr, None)
 
+    @property
+    def polarisation(self):
+        """
+        Polarisation of the incoming beam: 'linear' (a Gaussian polarised along x), 'radial' or 'azimuthal' (a doughnut)
+        [str]
+        """
+        return getattr(self, '_polarisation', 'linear')     # (a pickle of an older version has none)
+
+    @polarisation.setter
+    def polarisation(self, value):
+        if not isinstance(value, str) or value not in self.POLARISATIONS:
+            raise ValueError(f'polarisation must be one of {self.POLARISATIONS}, not {value!r}')
+        self._polarisation = value
+
     ################################################################################################
     # INFORMATION PRINTING FUNCTIONS
     # ----------------------------------------------------------------------------------------------
@@ -116,8 +150,9 @@ class FocussingOptics:
         """
         return (
             f'FocussingOptics(id={id(self)}'
-            f'\n    INCOMING GAUSSIAN LASER BEAM'
+            f'\n    INCOMING {"GAUSSIAN" if self.polarisation == "linear" else "DOUGHNUT"} LASER BEAM'
             f'\n    Defined'
+            f'\n        polarisation = {self.polarisation}{" (along x)" if self.polarisation == "linear" else ""}'
             f'\n        Power = {self.Power / mW:.1f} mW'
             f'\n        λ = {self.λ / nm:.1f} nm'
             f'\n        w0 = {self.w0 / mm:.3f} mm'
@@ -148,6 +183,7 @@ class FocussingOptics:
             f'\n        θ_max = sin⁻¹(NA/n) = {self.θ_max / degrees:.2f}°'
             f'\n        aperture radius, a = f sin(θ_max) = {self.aperture_radius / mm:.3f} mm'
             f'\n        filling factor, f0 = w0/a = {self.f0:.3f}'
+            f'\n        fraction of the power that passes the aperture = {self.transmission:.3f}'
             f'\n        Fresnel number, F = a²/(f·λ/n) = {self.Fresnel_number:.3f}'
             f'\n        Σ = {self.Σ / (Volt / μm):.3e} V/μm'
             f'\n        Σ / Z_imp = {self.Σ / self.Z_impedance:.3e} A/m'
@@ -184,7 +220,8 @@ class FocussingOptics:
     @cached_property
     def E0(self):
         """
-        Peak electric field value of incoming Gaussian laser beam in the surrounding medium
+        Peak electric field value of incoming Gaussian laser beam in the surrounding medium; that of a
+        doughnut (radial or azimuthal polarisation) is E0/√e
         [V/m]
         """
         return np.sqrt(4 * self.Power / (π * self.w0**2 * self.Y_admittance))
@@ -192,7 +229,8 @@ class FocussingOptics:
     @cached_property
     def I0(self):
         """
-        Peak electric field intensity of incoming Gaussian laser beam
+        Peak electric field intensity of incoming Gaussian laser beam; that of a doughnut (radial or
+        azimuthal polarisation) is I0/e
         [W/m²]
         """
         return 2 * self.Power / (π * self.w0**2)
@@ -244,6 +282,16 @@ class FocussingOptics:
         [·]
         """
         return self.w0 / self.aperture_radius
+
+    @cached_property
+    def transmission(self):
+        """
+        Fraction of the incoming power that passes the aperture of the lens, with u = 2/f0²:
+        1 - e⁻ᵘ of a Gaussian, 1 - (1 + u)·e⁻ᵘ of a doughnut (radial or azimuthal polarisation)
+        [·]
+        """
+        u = 2 / self.f0**2
+        return -np.expm1(-u) - (0.0 if self.polarisation == 'linear' else u * np.exp(-u))
 
     @cached_property
     def Fresnel_number(self):
@@ -361,6 +409,94 @@ class FocussingOptics:
     I02 = _I02
 
     # ----------------------------------------------------------------------------------------------
+    # FIELDS OF A DOUGHNUT BEAM (RADIAL OR AZIMUTHAL POLARISATION)
+    # ----------------------------------------------------------------------------------------------
+    # The lens turns the doughnut into plane waves that are polarised in the meridional plane (E of radial
+    # light, H of azimuthal light) or around the axis (E of azimuthal, H of radial light). Their sum has one
+    # component u(ρ, z) across the axis, along ρ̂ or φ̂, and only the meridional one has a component v(ρ, z) along ẑ:
+    #     u = i Σ_θ a J1(qρ) e^{ikz cosθ},   v = -Σ_θ b J0(qρ) e^{ikz cosθ},   q = k sinθ
+    def _doughnut_weights(self, table):
+        """
+        What `_doughnut_parts` needs for the nodes θ of a `_quad_table`: q = k sinθ, k cosθ, and for waves
+        polarised in the meridional plane (True) or around the axis (False) the weights (b, a q, b k cosθ) of J0 and
+        (a, b q, a k cosθ) of J1. They are the Gaussian's times √2 f sinθ/w0
+        """
+        sin_θ, cos_θ, (w0, w1, w2) = table
+        q, kz = self.k * sin_θ, self.k * cos_θ
+        doughnut = np.sqrt(2) * self.focal_length * sin_θ / self.w0
+        weights = {}
+        for meridional, a, b in ((True, w0 - w2, 2 * w1), (False, w0 + w2, np.zeros_like(w1))):
+            a, b = doughnut * a, doughnut * b
+            weights[meridional] = np.stack([b, a * q, b * kz], axis=-1), np.stack([a, b * q, a * kz], axis=-1)
+        return q, kz, weights
+
+    @cached_property
+    def _doughnut_table(self):
+        """Cached `_doughnut_weights` of the default quadrature table"""
+        return self._doughnut_weights(self._quad_table)
+
+    def _doughnut_parts(self, ρ, z, meridional):
+        """
+        The components u across and v along the axis of a doughnut's field and their derivatives, as
+        (u, v, ∂u/∂ρ, u/ρ, ∂u/∂z, ∂v/∂ρ, ∂v/∂z), in units of Σ for E and Σ/Z for H
+        [·, ·, 1/m, ...]
+        """
+        table = self._quad_table_for(ρ, z)
+        q, kz, weights = self._doughnut_table if table is self._quad_table else self._doughnut_weights(table)
+        qρ, phase = ρ[..., None] * q, np.exp(1j * z[..., None] * kz)
+        J0, J1 = (j0(qρ) * phase) @ weights[meridional][0], (j1(qρ) * phase) @ weights[meridional][1]
+        on_axis = ρ == 0
+        u_over_ρ = 1j * np.where(on_axis, J0[..., 1] / 2, J1[..., 0] / (ρ + on_axis))       # J1(x) → x/2
+        return (1j * J1[..., 0], -J0[..., 0], 1j * J0[..., 1] - u_over_ρ, u_over_ρ,          # J1'(x) = J0(x) - J1(x)/x
+                -J1[..., 2], J1[..., 1], -1j * J0[..., 2])
+
+    @staticmethod
+    def _cylindrical_coordinates(x, y, z):
+        """(ρ, z) of the points (x, y, z) and the unit vectors ρ̂ and φ̂ there, shape (..., 3); (x̂, ŷ) on the axis"""
+        x, y, z = np.broadcast_arrays(*(np.asarray(_, dtype=float) for _ in (x, y, z)))
+        ρ = np.hypot(x, y)
+        on_axis = ρ == 0
+        cosφ, sinφ, zero = (x + on_axis) / (ρ + on_axis), y / (ρ + on_axis), np.zeros_like(ρ)
+        return ρ, z, np.stack([cosφ, sinφ, zero], axis=-1), np.stack([-sinφ, cosφ, zero], axis=-1)
+
+    def _doughnut_field(self, x, y, z, meridional):
+        """The field u ρ̂ + v ẑ (meridional) or u φ̂ of `_doughnut_parts`, shape (..., 3) [·]"""
+        ρ, z, ρ_hat, φ_hat = self._cylindrical_coordinates(x, y, z)
+        u, v, *_ = self._doughnut_parts(ρ, z, meridional)
+        field = u[..., None] * (ρ_hat if meridional else φ_hat)
+        field[..., 2] = v
+        return field
+
+    def _doughnut_gradient(self, x, y, z, meridional):
+        """
+        The derivatives ∂_i of the component j of `_doughnut_field`, shape (..., 3, 3) with i first ::
+
+            ∇(u ρ̂ + v ẑ) = ∂_ρu ρ̂ρ̂ + (u/ρ) φ̂φ̂ + ∂_zu ẑρ̂ + ∂_ρv ρ̂ẑ + ∂_zv ẑẑ
+            ∇(u φ̂)       = ∂_ρu ρ̂φ̂ - (u/ρ) φ̂ρ̂ + ∂_zu ẑφ̂
+
+        [1/m]
+        """
+        ρ, z, ρ_hat, φ_hat = self._cylindrical_coordinates(x, y, z)
+        _, _, u_ρ, u_over_ρ, u_z, v_ρ, v_z = (part[..., None] for part in self._doughnut_parts(ρ, z, meridional))
+        across, turned = (ρ_hat, φ_hat) if meridional else (φ_hat, -ρ_hat)       # the direction of u, and its ∂/∂φ
+        gradient = (u_ρ * ρ_hat)[..., None] * across[..., None, :] + (u_over_ρ * φ_hat)[..., None] * turned[..., None, :]
+        gradient[..., 2, :] = u_z * across
+        gradient[..., :, 2] = v_ρ * ρ_hat
+        gradient[..., 2, 2] = v_z[..., 0]
+        return gradient
+
+    @staticmethod
+    def _doughnut_components(field):
+        """The three components of a field of shape (..., 3), as complex numbers for a single point"""
+        return tuple(complex(_) for _ in field) if field.ndim == 1 else tuple(np.moveaxis(field, -1, 0))
+
+    @staticmethod
+    def _component_index(component):
+        if component not in ('x', 'y', 'z'):
+            raise ValueError(f"Unknown field component {component!r}; expected 'x', 'y', or 'z'")
+        return 'xyz'.index(component)
+
+    # ----------------------------------------------------------------------------------------------
     # FOCUSSED ELECTRIC FIELD
     # ----------------------------------------------------------------------------------------------
     def _IE_00(self, component, x, y, z):
@@ -394,12 +530,16 @@ class FocussingOptics:
 
     def _E0_focus(self, component, x, y, z):
         """Given component of focussed electric field's complex amplitude vector [complex V/m]"""
+        if self.polarisation != 'linear':
+            return self._E0_components(x, y, z)[self._component_index(component)]
         return self.Σ * self._IE_00(component, x, y, z)
 
     E0_focus = _E0_focus
 
     def _E0_components(self, x, y, z):
         """All three (E0x, E0y, E0z) computed from one shared (I00, I01, I02) quadrature pass."""
+        if self.polarisation != 'linear':
+            return self._doughnut_components(self.Σ * self._doughnut_field(x, y, z, self.polarisation == 'radial'))
         scalar = (np.ndim(x) == 0) and (np.ndim(y) == 0) and (np.ndim(z) == 0)
         x_a, y_a, z_a = np.broadcast_arrays(
             np.asarray(x, dtype=float),
@@ -425,6 +565,8 @@ class FocussingOptics:
         ``(*broadcast_shape, 3, 3)`` with the direction i of the derivative first.
         [complex V/m²]
         """
+        if self.polarisation != 'linear':
+            return self.Σ * self._doughnut_gradient(x, y, z, self.polarisation == 'radial')
         x, y, z = np.broadcast_arrays(*(np.asarray(_, dtype=float) for _ in (x, y, z)))
         ρ, φ = np.hypot(x, y), np.arctan2(y, x)
         sin_θ, cos_θ, (w0, w1, w2) = self._quad_table_for(ρ, z)
@@ -443,6 +585,23 @@ class FocussingOptics:
                       1j * (J2 @ (w2*kz)) * np.sin(2*φ),
                       2 * (J1 @ (w1*kz)) * np.cos(φ)], axis=-1),
         ], axis=-2)
+
+    def _E0_dot_gradient(self, x, y, z):
+        """
+        E0_j* ∂E0_j/∂r_i (summed over j) of the focussed electric field's complex amplitude vector: its real part is
+        half the gradient of ``|E0|²``, its imaginary part ``|E0|²`` times the local wavevector. Shape
+        ``(*broadcast_shape, 3)``
+        [V²/m³]
+        """
+        if self.polarisation == 'linear':
+            E = np.stack(self._E0_components(x, y, z), axis=-1)
+            return np.einsum('...j,...ij->...i', E.conj(), self._E0_gradient(x, y, z))
+        # both kinds of doughnut keep their length and phase around the axis: there is no part along φ̂
+        ρ, z, ρ_hat, _ = self._cylindrical_coordinates(x, y, z)
+        u, v, u_ρ, _, u_z, v_ρ, v_z = self._doughnut_parts(ρ, z, self.polarisation == 'radial')
+        out = (np.conj(u) * u_ρ + np.conj(v) * v_ρ)[..., None] * ρ_hat
+        out[..., 2] = np.conj(u) * u_z + np.conj(v) * v_z
+        return abs(self.Σ)**2 * out
 
     def _Ex_focus(self, x, y, z, t):
         """Focussed electric field vector's x-component [V/m]"""
@@ -519,12 +678,19 @@ class FocussingOptics:
 
     def _H0_focus(self, component, x, y, z):
         """Given component of focussed magnetising field's complex amplitude vector [complex A/m]"""
+        if self.polarisation != 'linear':
+            return self._H0_components(x, y, z)[self._component_index(component)]
         return (self.Σ / self.Z_impedance) * self._IH_00(component, x, y, z)
 
     H0_focus = _H0_focus
 
     def _H0_components(self, x, y, z):
         """All three (H0x, H0y, H0z) computed from one shared (I00, I01, I02) quadrature pass."""
+        if self.polarisation != 'linear':
+            # H = k̂ × E/Z of each wave: k̂ × θ̂ = φ̂ for radial light, k̂ × φ̂ = -θ̂ for azimuthal light
+            radial = self.polarisation == 'radial'
+            field = self._doughnut_field(x, y, z, not radial)
+            return self._doughnut_components((1 if radial else -1) * self.Σ / self.Z_impedance * field)
         scalar = (np.ndim(x) == 0) and (np.ndim(y) == 0) and (np.ndim(z) == 0)
         x_a, y_a, z_a = np.broadcast_arrays(
             np.asarray(x, dtype=float),
@@ -589,6 +755,9 @@ class FocussingOptics:
         The (time-averaged) Poynting vector of the focussed EM fields [W/m²].
         Returns shape ``(3,)`` for scalar inputs or ``(*broadcast_shape, 3)`` for array inputs.
         """
+        if self.polarisation != 'linear':
+            E, H = (np.stack(field(x, y, z), axis=-1) for field in (self._E0_components, self._H0_components))
+            return 0.5 * np.real(np.cross(E, np.conjugate(H), axis=-1))
         x_a, y_a, z_a = np.broadcast_arrays(
             np.asarray(x, dtype=float),
             np.asarray(y, dtype=float),
@@ -633,14 +802,19 @@ class FocussingOptics:
 
     def _resolve_polarisability(self, α=None, particle=None):
         """
-        The polarisability along the beam polarisation (lab x) [Fm²]: an explicit α as given, or the
-        xx element of `effective_polarisability_tensor` of a particle (default `Bead(λ=self.λ)`)
+        The polarisability along the light's polarisation at the focus [Fm²]: an explicit α as given, or the
+        element of `effective_polarisability_tensor` of a particle (default `Bead(λ=self.λ)`) along lab x for
+        linear and along z for radial polarisation. Azimuthal light has every direction across the axis, so its
+        particle needs the same polarisability along x and y
         """
         if α is not None and particle is not None:
             raise ValueError('Pass either α or particle, not both')
         if α is not None:
             return α
-        return complex(self.effective_polarisability_tensor(particle)[0, 0])
+        α = self.effective_polarisability_tensor(particle)
+        if self.polarisation == 'azimuthal' and not np.allclose(α[:2, :2], α[0, 0] * np.eye(2), rtol=1e-9, atol=1e-9 * abs(α[0, 0])):
+            raise ValueError('F_gradient needs a particle with the same polarisability along x and y for azimuthal light')
+        return complex(α[2, 2] if self.polarisation == 'radial' else α[0, 0])
 
     def F_gradient(self, I, *varargs, α=None, particle=None):
         """
@@ -649,8 +823,8 @@ class FocussingOptics:
         Optional positional `*varargs` (grid spacings or coordinate arrays) are forwarded to
         `np.gradient(I, *varargs)` (default spacing 1.0 if omitted). Returns an array for an `I` of one
         dimension, else a list with one array per axis of `I`. An anisotropic particle enters
-        with its polarisability along x only, which leaves out its response to the y and z components
-        that the focussed field has off the axis.
+        with its polarisability along x only (z for radial polarisation), which leaves out its response to
+        the other components that the focussed field has off the axis.
         [N]
         """
         Re_α = np.real(self._resolve_polarisability(α=α, particle=particle))

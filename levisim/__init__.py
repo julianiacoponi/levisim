@@ -117,6 +117,7 @@ _PUBLIC_EXPORTS: dict[str, tuple[str, str | None]] = {
     'Trap': ('levisim.physics.trap', 'Trap'),
     'MissingOpticalFieldError': ('levisim.physics.trap', 'MissingOpticalFieldError'),
     'Tweezer': ('levisim.physics.tweezer', 'Tweezer'),
+    'VectorialTweezer': ('levisim.physics.vectorial_tweezer', 'VectorialTweezer'),
     'ForceElement': ('levisim.physics.fields.base', 'ForceElement'),
     'HarmonicPotential': ('levisim.physics.fields.elements', 'HarmonicPotential'),
     'Gravity': ('levisim.physics.fields.elements', 'Gravity'),
