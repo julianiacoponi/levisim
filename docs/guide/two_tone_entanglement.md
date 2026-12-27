@@ -20,9 +20,13 @@ $$
 \hat\beta_2 \propto c_- G_y \hat b_y + c_+ G_x \hat b_x^\dagger \qquad (c_+ < c_-)
 $$
 
-towards a two-mode squeezed vacuum with ideal entanglement $E_N = 2r$ ($\tanh r = G_+/G_-$) and
-fixed-power RWA threshold cooperativity $C_\mathrm{th} = 2 + 2\sqrt{2} \approx 4.83$ (higher in the
-full Floquet treatment when counter-rotating sidebands at $\pm 2\bar\Omega$ are non-negligible).
+towards a two-mode squeezed vacuum with ideal entanglement $E_N = 2r$, where
+$\tanh r = G_+/G_- = c_+/c_-$ for equal couplings $G_\pm = c_\pm G$. At fixed total power an ideal
+reservoir (every Bogoliubov mode resolved and well inside the cavity line) entangles above the
+cooperativity $C_\mathrm{th} = 2 + 2\sqrt{2} \approx 4.83$. For the calibration used below, the finite
+$\kappa$ and mode splitting raise the threshold to 5.84 in the rotating-wave approximation (RWA), and the
+counter-rotating sidebands at $\pm 2\bar\Omega$ to 6.20 in the full Floquet model, from where on the state
+is entangled during a part of each drive period (from 6.6 on, at all times).
 
 For two-mode Gaussian states with $4\times 4$ quadrature covariance $V$ (vacuum $= \mathbb{1}$),
 the Peres–Horodecki (PPT) **logarithmic negativity** is necessary, sufficient, and quadrature-basis
@@ -48,9 +52,9 @@ a resonant two-mode squeezing drive in the rotating frame.
 | {mod}`levisim.multiphysics.covariance` | Real quadrature drift/diffusion matrices and Lyapunov steady state (`steady_state_covariance`, `dimension_covariance`) |
 | {mod}`levisim.multiphysics.multitone` | Arbitrary multi-tone drives (`Tone`, `QuadraticPotential`, `MultiToneDrive`), exact Floquet `periodic_steady_state` |
 | {mod}`levisim.multiphysics.two_tone` | Deplano et al. (2025) calibration (`deplano2025_multitrap`), Floquet & RWA solvers (`two_tone_steady_state`), Bogoliubov analysis |
-| {mod}`levisim.multiphysics.two_tone_traps` | Polarisation-resolved multi-tone traps, cavity geometry (`CavityGeometry`), off-node carrier terms, multi-particle setups |
+| {mod}`levisim.multiphysics.two_tone_traps` | Polarisation-resolved multi-tone traps, cavity geometry (`CavityGeometry`), off-node carrier terms, several particles in the carrier field of all tweezers (`common_cavity_field`) |
 | {mod}`levisim.physics.focal_expansion` | Second-order Richards–Wolf focal moments and two-tone interference Hessians (`FocalExpansion`, `polarisation_matrix`) |
-| {mod}`levisim.analysis.gaussian_states` | `log_negativity`, `ppt_symplectic_eigenvalues`, Duan & Hillery–Zubairy criteria, Gaussian discord, phase averaging |
+| {mod}`levisim.analysis.gaussian_states` | `log_negativity`, `partially_transposed_symplectic_eigenvalues`, Duan & Hillery–Zubairy criteria, Gaussian discord, phase averaging |
 
 ## Recipes
 
@@ -67,10 +71,12 @@ print(res.summary_str)
 ```{levisim-plot} two_tone_entanglement
 :alt: Logarithmic negativity E_N (Floquet vs RWA), Duan witness, and Bogoliubov occupancies vs drive ratio
 
-Drive-ratio sweep $r = G_+/G_-$ for the Deplano et al. (2025) calibration (`Γ_scale = 1/3`,
+Sweep of the drive ratio $G_+/G_-$ for the Deplano et al. (2025) calibration (`Γ_scale = 1/3`,
 `balanced=True`). **(a)** Exact Floquet vs RWA logarithmic negativity $E_N$ and Duan witness
-violation $1 - \Delta_\mathrm{Duan}$. **(b)** Bogoliubov mode occupancies and relaxation margin
-$-\max\mathrm{Re}\,\lambda$ approaching the parametric instability threshold.
+violation $1 - \Delta_\mathrm{Duan}$. **(b)** Bogoliubov mode occupancies and the stability margin
+$1 - |\mu|$, with $\mu$ the largest Floquet multiplier: the part of the slowest deviation from the steady
+state that decays in one drive period $2\pi/\bar\Omega$ (0.175 at the ratio 0.525). It reaches 0 at the
+instability threshold $G_+ = G_-$.
 ```
 
 **Orthogonally polarised tones with full focal-field beat:**
@@ -104,5 +110,13 @@ E_N = np.mean([log_negativity(dimension_covariance(mtrap, V, ['x1', 'y1'])) for 
 - **Difference-frequency lock & phase reference:** Entanglement requires locking the tone difference
   to $\Omega_x + \Omega_y$ within $\sim\pm 1$–$2$ kHz and demodulating with a phase reference locked
   to the tones (phase-averaging erases the pair correlations).
+- **Unequal couplings:** From $c_+ G_x = c_- G_y$ on, $\hat\beta_2$ is the creation operator of a mode that
+  the cavity heats (`bogoliubov_occupations` then gives the phonon number of that mode). Each of $x$ and
+  $y$ is still cooled more than heated, so a steady state exists for every $c_+ < c_-$.
+- **Particles off a node:** The frequencies and couplings of a physical `MultiTrap` contain the static
+  cavity field of *one* tone of the full power, so `MultiToneDrive` and `two_tone_steady_state` warn when
+  they get one off a node. `two_tone_traps` derives the static and the beating field of all tones; for
+  several tweezers in one cavity, give each `tweezer_trap` the
+  `cavity_field=common_cavity_field(tweezers, κ)` of all of them.
 - **Stability margin:** With orthogonal tones, the unconstrained optimum sits right at the parametric
   threshold (`ss.monodromy` eigenvalues near 1); enforce a finite relaxation margin when optimising.

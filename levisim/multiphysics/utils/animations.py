@@ -2,10 +2,11 @@
 Animations of the spectra of a MultiTrap as its parameters are varied (heatmaps and slices)
 """
 
-from copy import copy, deepcopy
+from copy import deepcopy
 import io
 from pathlib import Path
 import tempfile
+import warnings
 
 import numpy as np
 from tqdm import tqdm
@@ -13,6 +14,7 @@ from tqdm import tqdm
 from levisim.core.logger import logger
 from levisim.core.constants import ħ, kB
 from levisim.core.units import Hz
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.colours import discrete_viridis, discrete_plasma, discrete_magma
 
 from levisim.multiphysics.multitrap import MultiTrap
@@ -55,22 +57,68 @@ def spectrum_type_to_latex(spectrum_type, **kwargs):
 def spectrum_type_to_units(spectrum_type):
     """
     Returns a units string given a choice of spectrum
+
+    The optical spectra are those of the field that leaves the cavity, a flux of photons, so they have no
+    dimension (photons/s per Hz) and shot noise is 1.
     """
     if spectrum_type.is_optical:
-        return '[photons/Hz]'
+        return '[shot-noise units]'
     return '[m²/Hz]'
 
 
 def calculate_area(mtrap, values):
     """
-    Take the area under the given spectral values
+    Take the area under the given spectral values, one per frequency of `mtrap.ω_range` in its order
     """
-    return np.trapezoid(values, mtrap.ω_range / Hz)
+    order = np.argsort(mtrap.ω_range)
+    return np.trapezoid(np.asarray(values)[order], mtrap.ω_range[order] / Hz)
+
+
+def estimate_area_error(mtrap, label):
+    """
+    Estimate the relative error of the area under the PSD of a dimension on the grid `mtrap.ω_range`
+
+    Every eigenvalue λ of the drift matrix gives a Lorentzian line at Im λ of full width 2|Re λ|, whose
+    trapezoidal sum on the grid is compared with its integral. A line that the grid does not hold counts as 1,
+    and one that a single point of a coarse grid hits as more. The lines are weighted by the participation of
+    the dimension in that normal mode over the width (their area if every dimension is heated alike), so a
+    line in which it takes no part does not count.
+    """
+    ω = np.sort(mtrap.ω_range)
+    λ, modes = np.linalg.eig(mtrap.drift_matrix)
+    b = 2 + 2 * mtrap.label_to_index[label]     # the operators are a, a†, then b, b† of every dimension
+    participation = np.sum(np.abs(modes[b:b + 2] * np.linalg.pinv(modes)[:, b:b + 2].T), axis=0)
+    width = 2 * np.maximum(np.abs(λ.real), mtrap.stability_tolerance)
+    area = participation / width
+
+    # the integrals over all ω, or over the half line that the range is on
+    side = 1 if ω[0] >= 0 else -1 if ω[-1] <= 0 else 0
+    integral = 0.5 + side * np.arctan(2 * λ.imag / width) / np.pi if side else np.ones(len(λ))
+    on_grid = np.array([
+        np.trapezoid(w / (2 * np.pi) / ((ω - centre)**2 + (w / 2)**2), ω) for w, centre in zip(width, λ.imag)
+    ])
+    return np.sum(area * np.abs(on_grid - integral)) / np.sum(area * integral)
 
 
 def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_scaled=False):
     """
     Take the area under the given PSD to find the number of phonons and temperature
+
+    The grid has to hold the lines of the dimension and their wings, with steps well below the full widths
+    2|Re λ| of the lines at Im λ (λ: `mtrap.drift_eigenvalues`), of which those of dark modes can be tens of
+    hertz wide or less. A LevisimWarning is issued if the area on this grid is wrong by more than about 5 %.
+    `mean_phonon_numbers(steady_state_covariance(mtrap))` needs no grid: it gives the photon number of the
+    cavity, then the phonon number of every dimension. It averages over position and momentum, whose variances
+    a strong coupling makes different, whereas the area below is that of the position alone.
+
+    Args:
+        mtrap: the MultiTrap that the spectrum belongs to
+        Sqq_values: position PSD S_qq(ω) at the frequencies `mtrap.ω_range`, in their order
+        label: the dimension, e.g. 'x1'
+        zpf_scaled: whether the PSD is in units of the squared zero-point motion per Hz, not m²/Hz
+
+    Returns:
+        the mean phonon number n, the temperature n ħΩ/kB and the temperature from equipartition [K]
 
     ::
 
@@ -91,8 +139,18 @@ def calculate_phonons_and_temperatures_from_PSD(mtrap, Sqq_values, label, zpf_sc
     jn = mtrap.dimensions[label]
     ħΩ = ħ * jn.Ω
 
+    area_error = estimate_area_error(mtrap, label)
+    if area_error > 0.05:
+        warnings.warn(
+            f'The grid ω_range does not cover the lines of {label}, or its steps are too large for them: the area under'
+            f' the PSD is wrong by about {area_error:.0%}, and with it the phonon number and the temperatures. Use steps'
+            ' well below the linewidths 2|Re λ| around the frequencies Im λ of mtrap.drift_eigenvalues, or'
+            ' mean_phonon_numbers(steady_state_covariance(mtrap)), which needs no grid.',
+            LevisimWarning, stacklevel=user_stacklevel(),
+        )
+
     # convert Sqq(Ω)dΩ to Sqq(f)df with Hz = 2π
-    raw_area = np.trapezoid(Sqq_values, mtrap.ω_range / Hz)
+    raw_area = calculate_area(mtrap, Sqq_values)
     raw_SQQ = raw_area if zpf_scaled else raw_area / jn.zpf**2
 
     if np.min(mtrap.ω_range) >= 0:
@@ -125,6 +183,8 @@ def update_parameter_in_multitrap_kwargs(multitrap_kwargs, parameter, new_value)
     logger.debug(f'Updating {parameter.type} to {new_value / parameter.units:{parameter.format_specifier}}{parameter.unit_symbol}')
 
     if parameter.type == ParameterType.LIGHT_MECH_COUPLING:
+        if not multitrap_kwargs.get('toy_params'):
+            raise ValueError('The light-mechanical coupling can only be set for toy parameters: a physical system calculates its own')
         multitrap_kwargs['toy_params']['toy_gx'] = new_value
         multitrap_kwargs['toy_params']['toy_gy'] = new_value
 
@@ -177,6 +237,7 @@ def update_parameter_in_multitrap_kwargs(multitrap_kwargs, parameter, new_value)
 
     return multitrap_kwargs
 
+
 def calculate_spectra_across_y_range_for_one_frame(
     multitrap_kwargs,
     spectrum_type,
@@ -189,9 +250,13 @@ def calculate_spectra_across_y_range_for_one_frame(
     """
     Given a value of the frame variable, returns a spectrum calculated at each value in the
     y-variable's range
+
+    `spectrum_type` is HETERODYNE, HOMODYNE or POSITION_PSD (of the dimension `PSD_label`); ValueError for others.
     """
     if spectrum_type == SpectrumType.POSITION_PSD:
         PSD_label = kwargs.get('PSD_label', 'x1')
+    elif not spectrum_type.is_optical:
+        raise ValueError(f'The animations show homodyne and heterodyne spectra and position PSDs, not {spectrum_type!r}')
 
     # define the value for this frame
     multitrap_kwargs = update_parameter_in_multitrap_kwargs(multitrap_kwargs, frame, frame_value)
@@ -244,6 +309,29 @@ def calculate_spectra_across_y_range_for_one_frame(
     return spectra_across_y_range.T, info_for_one_frame
 
 
+def parameter_values(mtrap):
+    """
+    The values that the parameters of the animations have in a MultiTrap, as {ParameterType: value}
+
+    Without the phase of the second tweezer if there is none, and without the light-mechanical coupling if
+    it is not the same for every x and y dimension.
+    """
+    values = {
+        ParameterType.CAVITY_DETUNING: mtrap.cavity.Δ,
+        ParameterType.OPTICAL_DAMPING: mtrap.cavity.κ,
+        ParameterType.AIR_PRESSURE: mtrap.gas.P,
+        ParameterType.AIR_TEMPERATURE: mtrap.gas.T,
+        ParameterType.HOMODYNE_ANGLE: mtrap.cavity.θhom,
+        ParameterType.EVALUATION_ORDER: mtrap.evaluation_order,
+    }
+    if mtrap.num_traps > 1:
+        values[ParameterType.PHASE_OF_2ND_TWEEZER] = mtrap.φn_dict[2]
+    couplings = {dim.g for label, dim in mtrap.dimensions.items() if label[0] in 'xy'}
+    if len(couplings) == 1:
+        values[ParameterType.LIGHT_MECH_COUPLING] = couplings.pop()
+    return values
+
+
 def title_string_for_one_frame(
     multitrap_kwargs,
     spectrum_type,
@@ -252,24 +340,26 @@ def title_string_for_one_frame(
     **kwargs,
 ):
     """
-    Generate a title that updates each frame
+    The title of one frame: the system, the two parameters that vary, and the values of the others of
+    `all_parameters` in that system (see `parameter_values`)
     """
-    other_params = copy(all_parameters)
-    other_params.pop(y.type, None)
-    other_params.pop(frame.type, None)
+    frame_kwargs = update_parameter_in_multitrap_kwargs(multitrap_kwargs, frame, frame_value)
+    method = frame_kwargs.pop('QLT_method', kwargs.get('method'))
+    with warnings.catch_warnings():
+        # the calculation of the frame has already issued them
+        warnings.simplefilter('ignore', LevisimWarning)
+        values = parameter_values(MultiTrap(**frame_kwargs))
+    left_out = {y.type, frame.type}
     if spectrum_type != SpectrumType.HOMODYNE:
-        other_params.pop(ParameterType.HOMODYNE_ANGLE, None)
-
-    symbols_str = ''
-    defaults_str = ''
-    for param in other_params.values():
-        fs = param.format_specifier
-        symbols_str = symbols_str + f'{param.symbol}, '
-        defaults_str = defaults_str + f'{param.default_value / param.units:{param.format_specifier}}{param.unit_symbol}, '
-
-    # remove the final extra ', '
-    symbols_str = symbols_str[:-2]
-    defaults_str = defaults_str[:-2]
+        left_out.add(ParameterType.HOMODYNE_ANGLE)
+    if method != QuantumLinearTheoryMethod.POWER_SERIES_HYBRIDISATION:
+        left_out.add(ParameterType.EVALUATION_ORDER)
+    others = [param for _type, param in all_parameters.items() if _type in values and _type not in left_out]
+    symbols_str = ', '.join(param.symbol for param in others)
+    values_str = ', '.join(
+        f'{values[param.type] / param.units:{param.format_specifier}}{param.unit_symbol}' for param in others
+    )
+    others_str = f'\n({symbols_str})=({values_str})' if others else ''
 
     return (
         f'{multitrap_kwargs["num_traps"]}×{multitrap_kwargs["Cartesian_axes_per_trap"]} system'
@@ -279,10 +369,7 @@ def title_string_for_one_frame(
         f'{frame.symbol}'
         f'='
         f'{frame_value / frame.units:{frame.format_specifier}}{frame.unit_symbol}'
-        f'\n'
-        f'({symbols_str})'
-        f'='
-        f'({defaults_str})'
+        f'{others_str}'
     )
 
 
@@ -319,6 +406,7 @@ def calculate_spectra_for_all_frames(
     limits = global_min, global_max
 
     return all_spectra, limits, info_for_all_frames
+
 
 def generate_heatmap_animation_frames(
     multitrap_kwargs,
@@ -404,7 +492,8 @@ def generate_heatmap_animation_frames(
                 y.axis_range,
                 squeezed,
                 cmap='coolwarm',
-                vmin=global_min,
+                # (a colour scale needs a range even if the light is squeezed nowhere)
+                vmin=min(global_min, 0.99 * squeezed_threshold),
                 vmax=squeezed_threshold,
                 shading='nearest',
             )

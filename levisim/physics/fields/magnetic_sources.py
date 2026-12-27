@@ -9,8 +9,9 @@ Every source supplies ::
     hessB(r)   the second derivatives H_ijk = ∂²B_i/∂r_j∂r_k, (..., 3) → (..., 3, 3, 3)  [T/m²]
 
 in the laboratory frame. A source that knows only B (a current loop, a magnet block, a user callable)
-gets gradB and hessB from fourth-order central differences with steps set by its `length_scale`;
-the polynomial sources (`LocalFieldExpansion`, `MultipoleField`) give them exactly.
+gets gradB and hessB from fourth-order central differences with steps set by its `length_scale`, and
+by the distance far from a loop or block; the polynomial sources (`LocalFieldExpansion`,
+`MultipoleField`) give them exactly.
 
 Sources:
 
@@ -30,8 +31,13 @@ Every source can be placed with ``centre`` (the origin of its own coordinates, i
 ``rotation`` (a 3×3 rotation matrix, own frame → lab frame); the transformation is applied to B, J
 and H. `divergence` and `curl` evaluate ∇·B and ∇×B from gradB, which vanish for a static field in
 a current-free region (Maxwell's equations); the tests check both for every source.
+
+The parameters of a source can be assigned after construction (``coils.current = 30`` for a current
+ramp), and every quantity of a trap that holds the source follows. An array is assigned as a whole: a
+source keeps its own copy, whose elements are read-only.
 """
 
+import warnings
 from math import comb, factorial
 
 import numpy as np
@@ -39,6 +45,7 @@ from scipy.special import ellipe, ellipk
 
 from levisim.core.constants import μ0, π
 from levisim.core.utils import StateVersioned
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 
 __all__ = [
     'CallableField',
@@ -66,6 +73,20 @@ def _as_points(r):
     return r
 
 
+def _constant_array(value, shape=(3,)):
+    """A float copy of value that refuses in-place edits, which would go unnoticed"""
+    array = np.array(value, dtype=float).reshape(shape)
+    array.flags.writeable = False
+    return array
+
+
+def _as_centre(centre):
+    """A position (x, y, z)"""
+    if np.shape(centre) != (3,):
+        raise ValueError(f'centre must be a position (x, y, z), not shape {np.shape(centre)}')
+    return _constant_array(centre)
+
+
 def _as_rotation(rotation):
     """A 3×3 rotation matrix (proper, orthonormal), or None for the identity"""
     if rotation is None:
@@ -75,15 +96,20 @@ def _as_rotation(rotation):
         raise ValueError(f'rotation must be a 3×3 matrix, not shape {R.shape}')
     if not np.allclose(R @ R.T, np.eye(3), atol=1e-10) or np.linalg.det(R) < 0:
         raise ValueError('rotation must be a proper rotation matrix (R Rᵀ = 𝟙, det R = +1)')
-    return R
+    return _constant_array(R, (3, 3))
+
+
+def _unit_vector(axis):
+    """The unit vector along axis"""
+    a = np.asarray(axis, dtype=float)
+    if a.shape != (3,) or not np.linalg.norm(a) > 0:
+        raise ValueError(f'axis must be a non-zero 3-vector, not {axis!r}')
+    return a / np.linalg.norm(a)
 
 
 def _rotation_to_axis(axis):
     """A rotation matrix that takes the local z axis to the unit vector along axis (None if axis is z)"""
-    a = np.asarray(axis, dtype=float)
-    if a.shape != (3,) or not np.linalg.norm(a) > 0:
-        raise ValueError(f'axis must be a non-zero 3-vector, not {axis!r}')
-    a = a / np.linalg.norm(a)
+    a = _unit_vector(axis)
     ez = np.array([0.0, 0.0, 1.0])
     c = float(a @ ez)
     if np.isclose(c, 1.0, rtol=0, atol=1e-15):
@@ -96,26 +122,62 @@ def _rotation_to_axis(axis):
     return np.eye(3) + vx + vx @ vx * ((1 - c) / s**2)
 
 
+class _Parameter:
+    """
+    A parameter of a source: the value goes through `convert`, and assigning it to a finished source runs
+    the source's `_build` again, which checks the parameters and prepares what the source stores of its
+    field. A value that is refused there leaves the source as it was.
+    """
+
+    def __init__(self, convert):
+        self.convert = convert
+
+    def __set_name__(self, owner, name):
+        self.name = name
+
+    def __get__(self, source, owner):
+        return self if source is None else source.__dict__[self.name]
+
+    def __set__(self, source, value):
+        values = source.__dict__
+        is_finished = self.name in values  # its constructor calls _build itself
+        previous = values.get(self.name)
+        values[self.name] = self.convert(value)
+        if is_finished:
+            try:
+                source._build()
+            except ValueError:
+                values[self.name] = previous
+                raise
+
+
 class MagneticFieldSource(StateVersioned):
     """
     Base class of the static magnetic field sources (see the module docstring)
 
-    Subclasses implement `_B_local(u)` (the field in their own frame at local positions u of shape
+    Subclasses declare their parameters with `_Parameter`, check them and prepare what they store of the
+    field in `_build`, implement `_B_local(u)` (the field in their own frame at local positions u of shape
     (..., 3)) and set `length_scale` [m], the distance over which their field varies, which sets the
     finite-difference steps of the default `_gradB_local` and `_hessB_local` (1e-3 and 3e-3 of it).
-    Polynomial sources override those with exact derivatives.
+    A subclass that sets `_extent` [m], the size of its currents or magnets, gets steps of 1e-3 and 3e-3
+    of the distance beyond 10 `_extent`, where the field varies over the distance.
+    Polynomial sources override both with exact derivatives.
 
     - centre: the origin of the source's own coordinates in the lab frame [m]
     - rotation: 3×3 rotation matrix from the source's frame to the lab frame (None: aligned)
     """
 
     length_scale = 1.0
+    _extent = np.inf
+    centre = _Parameter(_as_centre)
+    rotation = _Parameter(_as_rotation)
 
     def __init__(self, centre=(0.0, 0.0, 0.0), rotation=None):
-        self.centre = np.asarray(centre, dtype=float)
-        if self.centre.shape != (3,):
-            raise ValueError(f'centre must be a position (x, y, z), not shape {self.centre.shape}')
-        self.rotation = _as_rotation(rotation)
+        self.centre = centre
+        self.rotation = rotation
+
+    def _build(self):
+        """Checks the parameters and prepares the stored part of the field (here there is none)"""
 
     # ----------------------------------------------------------------------------------------------
     # frame transformations
@@ -213,7 +275,7 @@ class MagneticFieldSource(StateVersioned):
     @property
     def gradient_step(self):
         """
-        Step of the central differences of the default gradB
+        Step of the central differences of the default gradB near the source
         [m]
         """
         return 1e-3 * self.length_scale
@@ -221,23 +283,28 @@ class MagneticFieldSource(StateVersioned):
     @property
     def hessian_step(self):
         """
-        Step of the central differences of gradB in the default hessB
+        Step of the central differences of gradB in the default hessB near the source
         [m]
         """
         return 3e-3 * self.length_scale
 
-    @staticmethod
-    def _central_difference(function, u, h):
+    def _central_difference(self, function, u, step):
         """
         ∂f/∂u_k by fourth-order central differences, f(u) of shape (..., *S) → (..., *S, 3)
+
+        `step` holds near the source. Beyond 10 `_extent` it grows with the distance: the field of a
+        loop of radius a falls as d⁻³ there, and differences over a fixed step would be lost in the
+        rounding error of B (its second derivatives are off by 2 % at d = 200 a with steps of 3e-3 a).
         """
         u = _as_points(u)
-        steps = np.eye(3)[:, None, :] * (h * _D1_OFFSETS)[None, :, None]  # (3 directions, 4 offsets, 3)
-        points = u[..., None, None, :] + steps  # (..., 3, 4, 3)
+        d = np.linalg.norm(u, axis=-1)
+        h = np.where(d > 10 * self._extent, step * (d / self.length_scale), step)
+        directions = np.eye(3)[:, None, :] * _D1_OFFSETS[None, :, None]  # (3 directions, 4 offsets, 3)
+        points = u[..., None, None, :] + h[..., None, None, None] * directions  # (..., 3, 4, 3)
         values = function(points)  # (..., 3, 4, *S)
-        extra = values.ndim - (u.ndim - 1) - 2
-        weights = _D1_WEIGHTS.reshape((4,) + (1,) * extra)
-        derivative = np.sum(values * weights, axis=u.ndim) / h  # (..., 3, *S)
+        extra = (1,) * (values.ndim - (u.ndim - 1) - 2)
+        weights = _D1_WEIGHTS.reshape((4,) + extra)
+        derivative = np.sum(values * weights, axis=u.ndim) / h.reshape(h.shape + (1,) + extra)  # (..., 3, *S)
         return np.moveaxis(derivative, u.ndim - 1, -1)  # (..., *S, 3)
 
     def _gradB_local(self, u):
@@ -383,17 +450,25 @@ class LocalFieldExpansion(_PolynomialField):
     Maxwell's equations in a current-free region (∇·B = 0, ∇×B = 0) require G to be symmetric and
     traceless and C to be fully symmetric and traceless in every pair of indices. `maxwell_residuals`
     reports how far a given expansion is from that; the constructor warns if it is not consistent
-    (check=True), because a force from an inconsistent field is not that of any real magnet. See
-    `LocalFieldExpansion.axisymmetric` for the consistent form about a symmetry axis.
+    (check=True), because a force from an inconsistent field is not that of any real magnet, and so does
+    a later assignment. See `LocalFieldExpansion.axisymmetric` for the consistent form about a symmetry
+    axis.
     """
+
+    B0 = _Parameter(_constant_array)
+    gradient = _Parameter(lambda G: _constant_array(G, (3, 3)))
+    curvature = _Parameter(lambda C: _constant_array(C, (3, 3, 3)))
 
     def __init__(self, B0=(0.0, 0.0, 0.0), gradient=None, curvature=None, centre=(0.0, 0.0, 0.0), check=True):
         super().__init__(centre=centre)
-        self.B0 = np.asarray(B0, dtype=float).reshape(3)
-        self.gradient = np.zeros((3, 3)) if gradient is None else np.asarray(gradient, dtype=float).reshape(3, 3)
-        self.curvature = (
-            np.zeros((3, 3, 3)) if curvature is None else np.asarray(curvature, dtype=float).reshape(3, 3, 3)
-        )
+        self.B0 = B0
+        self.gradient = np.zeros((3, 3)) if gradient is None else gradient
+        self.curvature = np.zeros((3, 3, 3)) if curvature is None else curvature
+        self._check = check
+        self._build()
+
+    def _build(self):
+        """Prepares the polynomials"""
         if not np.allclose(self.curvature, np.swapaxes(self.curvature, 1, 2), rtol=1e-12, atol=0):
             raise ValueError('curvature C_ijk must be symmetric in its last two indices (∂²B_i/∂r_j∂r_k)')
         components = []
@@ -410,22 +485,20 @@ class LocalFieldExpansion(_PolynomialField):
                     polynomial.add_term(powers2, 0.5 * self.curvature[i, j, k])
             components.append(polynomial)
         self._set_components(components)
-        if check:
+        if self._check:
             residuals = self.maxwell_residuals()
             if max(residuals.values()) > 1e-9:
-                import warnings
                 warnings.warn(
                     f'LocalFieldExpansion does not satisfy ∇·B = 0 and ∇×B = 0 (relative residuals {residuals});'
                     ' the gradient must be symmetric and traceless and the curvature symmetric and traceless',
-                    UserWarning,
-                    stacklevel=2,
+                    LevisimWarning, stacklevel=user_stacklevel(),
                 )
 
     @property
     def length_scale(self):
         """
-        norm(B0)/norm(G) or norm(G)/norm(C) (Frobenius norms, whichever is defined), the scale of the expansion's variation; 1 m if the
-        field is uniform
+        norm(B0)/norm(G) or norm(G)/norm(C) (Frobenius norms, whichever is defined), the scale of the
+        expansion's variation; 1 m if the field is uniform
         [m]
         """
         nB, nG, nC = (np.linalg.norm(v) for v in (self.B0, self.gradient, self.curvature))
@@ -530,16 +603,23 @@ class MultipoleField(_PolynomialField):
     magneto-gravitational trap (Y_lm: `real_solid_harmonic`). The field is a polynomial, so it satisfies
     ∇·B = 0 and ∇×B = 0 exactly, and gradB and hessB are exact.
 
-    - coefficients: {(l, m): a_lm} [T]; a_lm is the field scale of the 2^l-pole at r = r0
+    - coefficients: {(l, m): a_lm} [T]; a_lm is the field scale of the 2^l-pole at r = r0 (to change one,
+      assign the whole dictionary: an edited item is not noticed)
     - r0: the reference radius (Hsu: the distance from the trap centre to the pole pieces) [m]
     """
 
+    coefficients = _Parameter(lambda terms: {(int(l), int(m)): float(a) for (l, m), a in dict(terms).items()})
+    r0 = _Parameter(float)
+
     def __init__(self, coefficients, r0, centre=(0.0, 0.0, 0.0), rotation=None):
         super().__init__(centre=centre, rotation=rotation)
-        self.coefficients = {(int(l), int(m)): float(a) for (l, m), a in dict(coefficients).items()}
-        self.r0 = float(r0)
+        self.coefficients = coefficients
+        self.r0 = r0
+        self._build()
+
+    def _build(self):
         if not self.r0 > 0:
-            raise ValueError(f'r0 must be a positive length, not {r0}')
+            raise ValueError(f'r0 must be a positive length, not {self.r0}')
         potential = _Polynomial3()  # μ0 Φ
         for (l, m), a in self.coefficients.items():
             if l < 1:
@@ -588,18 +668,38 @@ class CurrentLoop(MagneticFieldSource):
     - radius a [m], current I [A]
     """
 
+    radius = _Parameter(float)
+    current = _Parameter(float)
+
     def __init__(self, radius, current, centre=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0)):
         super().__init__(centre=centre, rotation=_rotation_to_axis(axis))
-        self.radius = float(radius)
-        self.current = float(current)
-        self.axis = np.asarray(axis, dtype=float) / np.linalg.norm(axis)
+        self.radius = radius
+        self.current = current
+        self._build()
+
+    def _build(self):
         if not self.radius > 0:
-            raise ValueError(f'radius must be positive, not {radius}')
+            raise ValueError(f'radius must be positive, not {self.radius}')
+
+    @property
+    def axis(self):
+        """
+        Unit vector along the loop's normal (the z axis of its own frame) in the lab frame; assigning it
+        turns the loop
+        [·]
+        """
+        return np.array([0.0, 0.0, 1.0]) if self.rotation is None else self.rotation[:, 2].copy()
+
+    @axis.setter
+    def axis(self, axis):
+        self.rotation = _rotation_to_axis(axis)
 
     @property
     def length_scale(self):
         """The loop radius [m]"""
         return self.radius
+
+    _extent = length_scale
 
     def on_axis_field(self, s):
         """
@@ -656,18 +756,26 @@ class CurrentLoop(MagneticFieldSource):
         )
 
 
+def _refuse_pose(source, value):
+    raise AttributeError(
+        f'a {type(source).__name__} has no centre or rotation of its own: assign them to its sources, which are'
+        ' placed one by one (a CoilPair is placed by its centre and axis)'
+    )
+
+
 class FieldSum(MagneticFieldSource):
     """
-    The sum of several field sources (each placed by its own centre and rotation); B, gradB and hessB
-    are the sums of the sources' (exact where theirs are)
+    The sum of several field sources; B, gradB and hessB are the sums of the sources' (exact where theirs
+    are). Each source is placed by its own centre and rotation, the sum has none.
 
     - sources: a list of `MagneticFieldSource`
     """
 
     _state_children = ('sources',)
+    centre = property(lambda self: np.zeros(3), _refuse_pose, doc='The origin: the sources hold lab positions [m]')
+    rotation = property(lambda self: None, _refuse_pose, doc='None: the sources hold their own rotations')
 
     def __init__(self, sources):
-        super().__init__()
         self.sources = list(sources)
         if not self.sources:
             raise ValueError('FieldSum needs at least one source')
@@ -701,21 +809,32 @@ class CoilPair(FieldSum):
       gradient dB_s/ds = 3 μ0 I a² (d/2) / (a² + d²/4)^{5/2}; anti=False: equal currents (Helmholtz for
       d = a)
     - radius a [m], current I [A] (of the loop at +d/2), separation d [m]
+    - sources: the two loops [upper, lower]; assigning a parameter of the pair makes them anew
     """
 
+    radius = _Parameter(float)
+    current = _Parameter(float)
+    separation = _Parameter(float)
+    anti = _Parameter(bool)
+    centre = _Parameter(_as_centre)
+    axis = _Parameter(lambda axis: _constant_array(_unit_vector(axis)))
+
     def __init__(self, radius, current, separation, anti=True, centre=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0)):
-        a = np.asarray(axis, dtype=float)
-        a = a / np.linalg.norm(a)
-        centre = np.asarray(centre, dtype=float)
-        self.radius = float(radius)
-        self.current = float(current)
-        self.separation = float(separation)
-        self.anti = bool(anti)
-        self.axis = a
-        upper = CurrentLoop(radius, current, centre=centre + 0.5 * separation * a, axis=a)
-        lower = CurrentLoop(radius, -current if anti else current, centre=centre - 0.5 * separation * a, axis=a)
-        super().__init__([upper, lower])
+        self.radius = radius
+        self.current = current
+        self.separation = separation
+        self.anti = anti
         self.centre = centre
+        self.axis = axis
+        self._build()
+
+    def _build(self):
+        offset = 0.5 * self.separation * self.axis
+        lower_current = -self.current if self.anti else self.current
+        self.sources = [
+            CurrentLoop(self.radius, self.current, centre=self.centre + offset, axis=self.axis),
+            CurrentLoop(self.radius, lower_current, centre=self.centre - offset, axis=self.axis),
+        ]
 
     @classmethod
     def anti_helmholtz(cls, radius, current, centre=(0.0, 0.0, 0.0), axis=(0.0, 0.0, 1.0)):
@@ -850,24 +969,35 @@ class CuboidMagnet(MagneticFieldSource):
     - centre, rotation: placement in the lab frame (rotation: block frame → lab frame)
     """
 
+    dimensions = _Parameter(_constant_array)
+    magnetisation = _Parameter(_constant_array)
+
     def __init__(self, dimensions, magnetisation=None, remanence=None, direction=(0.0, 0.0, 1.0),
                  centre=(0.0, 0.0, 0.0), rotation=None):
         super().__init__(centre=centre, rotation=rotation)
-        self.dimensions = np.asarray(dimensions, dtype=float).reshape(3)
-        if np.any(self.dimensions <= 0):
-            raise ValueError(f'dimensions must be positive side lengths, not {dimensions}')
+        self.dimensions = dimensions
         if (magnetisation is None) == (remanence is None):
             raise ValueError('give either magnetisation (a 3-vector, A/m) or remanence (T) with a direction')
         if magnetisation is not None:
-            self.magnetisation = np.asarray(magnetisation, dtype=float).reshape(3)
+            self.magnetisation = magnetisation
         else:
             d = np.asarray(direction, dtype=float)
             self.magnetisation = float(remanence) / μ0 * d / np.linalg.norm(d)
+        self._build()
+
+    def _build(self):
+        if np.any(self.dimensions <= 0):
+            raise ValueError(f'dimensions must be positive side lengths, not {self.dimensions}')
 
     @property
     def length_scale(self):
         """The smallest side of the block [m]"""
         return float(np.min(self.dimensions))
+
+    @property
+    def _extent(self):
+        """The longest side of the block [m]"""
+        return float(np.max(self.dimensions))
 
     @property
     def magnetic_moment(self):

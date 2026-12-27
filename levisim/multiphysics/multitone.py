@@ -45,8 +45,11 @@ Lyapunov equation): with Φ = 𝒯exp∫A and W the noise accumulated over one p
 
     V(0) = Φ·V(0)·Φᵀ + W
 
-which is a discrete Lyapunov equation. NOTE: the trap frequencies Ω_j are taken from the
-MultiTrap as given. Keep Σ_k c_k² = 1 (total tweezer power fixed) for this to be consistent.
+which is a discrete Lyapunov equation. NOTE: the trap frequencies Ω_j and the static couplings between
+the motions are taken from the MultiTrap as given. Keep Σ_k c_k² = 1 (total tweezer power fixed) for this
+to be consistent. Off a node of the standing wave they contain the static cavity field of ONE tone of the full
+power at cavity.Δ, which is not the field that several tones build up; MultiToneDrive then warns, and
+levisim.multiphysics.two_tone_traps derives the static and beating potentials of all tones.
 
 References
 ----------
@@ -54,10 +57,11 @@ References
 - A. Serafini, *Quantum Continuous Variables* (CRC Press, 2017/2023), Ch. 6–7
 - M. J. Woolley & A. A. Clerk, *Phys. Rev. A* **89**, 063805 (2014)
 - C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
-- A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
+- Q. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
 import math
 import itertools
+import warnings
 
 import numpy as np
 
@@ -68,6 +72,7 @@ from scipy.integrate import solve_ivp
 from scipy.linalg import solve_discrete_lyapunov
 
 from levisim.core.units import kHz, μs
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.multiphysics.covariance import (
     complex_to_quadrature_transform,
     mode_index,
@@ -150,6 +155,27 @@ def common_period(frequencies, max_denominator=1000, tolerance=1e-9):
     return 2 * np.pi / fundamental
 
 
+def warn_static_field_of_one_tone(mtrap, tones):
+    """
+    Warns if the MultiTrap contains the static cavity field of one tone (off a node) and `tones` are others
+
+    Less than one static photon is no field: the static terms are proportional to its number of photons, and
+    1e6 photons shift the frequencies by about 1 kHz.
+    """
+    photons = abs(complex(mtrap.cavity.αR, mtrap.cavity.αI))**2
+    its_own_tone = len(tones) == 1 and tones[0].Δ == mtrap.cavity.Δ and abs(tones[0].complex_amplitude) == 1
+    if photons < 1 or its_own_tone:
+        return
+    warnings.warn(
+        f'{mtrap} is off a node of the cavity standing wave: its frequencies and its x-y, x-z and y-z couplings contain the'
+        f' static cavity field ({photons:.3g} photons) of ONE tone of the full power at cavity.Δ/2π = {mtrap.cavity.Δ / kHz:.4g} kHz.'
+        ' The field of several tones is another one and also beats at their difference frequencies, so phonon numbers can be'
+        ' wrong by 10 % and more. Build the traps with levisim.multiphysics.two_tone_traps (tweezer_trap, multitone_drive), which'
+        ' derives these terms from all tones, or put the particles at nodes (Φ = π/2).',
+        LevisimWarning, stacklevel=user_stacklevel(),
+    )
+
+
 class MultiToneDrive:
     """
     The Linear Amplifier Model of a MultiTrap driven by several coherently scattering tones
@@ -158,7 +184,9 @@ class MultiToneDrive:
         """
             - tones: the Tones; their Δ are always measured from the cavity resonance [2π·Hz]
             - beat_visibility: fraction of the tones' intensity beat that modulates the trap [·]
-            - period: drive period, if not the common period of the tone frequencies [s]
+            - period: drive period, if not the common period of the tone frequencies. A period after which
+              a tone, a beat or a potential is out of phase by more than 1e-6 of a cycle gives a warning,
+              because the state it leads to is then not that of the drive [s]
             - frame_offset: the light is described in the frame rotating at ω_c + frame_offset.
               This is only a choice of frame (it rotates the cavity quadratures and leaves every
               mechanical moment unchanged), but it can make the drive periodic with a much shorter
@@ -182,6 +210,11 @@ class MultiToneDrive:
             frequencies += [self.Δs[k] - self.Δs[l] for k, l in self.beat_pairs]
         frequencies += [potential.frequency for potential in self.potentials if potential.frequency]
         self.period = float(period) if period is not None else common_period(frequencies)
+        if period is not None:
+            self._check_period(frequencies)
+        mtrap._warn_if_edited()
+        mtrap._warn_if_noise_is_missing()
+        warn_static_field_of_one_tone(mtrap, self.tones)
 
         self.setup_matrices()
 
@@ -216,6 +249,23 @@ class MultiToneDrive:
             f'\n    period = {self.period / μs:.5f} μs'
             f'\n)'
         )
+
+    def _check_period(self, frequencies):
+        """
+        Warns if the drive does not repeat after `period`: A(t + T) = A(t) needs whole cycles of every frequency
+        """
+        cycles = np.array(frequencies) * self.period / (2*np.pi)
+        worst = np.argmax(np.abs(cycles - np.round(cycles)))
+        mismatch = abs(cycles[worst] - np.round(cycles[worst]))
+        if mismatch > 1e-6:
+            warnings.warn(
+                f'period = {self.period / μs:.6g} μs is not a period of the drive: it holds {abs(cycles[worst]):.6f} cycles of the frequency'
+                f' {abs(frequencies[worst]) / kHz:.6g} kHz, a phase mismatch of {2*np.pi*mismatch:.2g} rad. The multipliers and the periodic'
+                ' steady state are then those of another drive, and can even have the wrong stability. Leave period out for'
+                ' the common period of the tones (2π/ν for tones at ∓ν), or, for frequencies without one, give a longer'
+                ' period with a smaller mismatch.',
+                LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
     # ------------------------------------------------------------------------------------------
     # MATRICES

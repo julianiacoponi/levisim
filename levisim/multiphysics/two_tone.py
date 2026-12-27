@@ -1,7 +1,7 @@
 """
 Two-tone coherent scattering: steady-state entanglement of the transverse motions of a particle
 
-docs/two_tone_entanglement/README.md derives the scheme step by step; in brief:
+docs/guide/two_tone_entanglement.md shows the scheme with recipes; in brief:
 
 1. With one tweezer tone, making a pair of phonons in x and y costs ħ(Ω_x + Ω_y), which a single
    frequency cannot supply resonantly, so the cavity mediates (almost) only phonon EXCHANGE.
@@ -30,7 +30,7 @@ References
 - M. J. Woolley & A. A. Clerk, *Phys. Rev. A* **89**, 063805 (2014) (*Two-mode squeezed states in
   cavity optomechanics via engineering of a single reservoir*)
 - C. F. Ockeloen-Korppi et al., *Nature* **556**, 478 (2018)
-- A. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
+- Q. Deplano, A. Pontin, A. Ranfagni, F. Marino & F. Marin, *Nat. Commun.* **16**, 4215 (2025)
 """
 import numpy as np
 
@@ -42,7 +42,7 @@ from scipy.optimize import minimize_scalar
 from levisim.core.constants import ħ, kB
 from levisim.core.units import kHz, K
 from levisim.multiphysics.multitrap import MultiTrap
-from levisim.multiphysics.multitone import Tone, MultiToneDrive
+from levisim.multiphysics.multitone import Tone, MultiToneDrive, warn_static_field_of_one_tone
 from levisim.multiphysics.covariance import (
     quadrature_drift_matrix,
     quadrature_diffusion_matrix,
@@ -93,7 +93,7 @@ DEPLANO2025 = {
 
 
 def _bose_einstein(Ω, T):
-    return 1 / (np.exp(ħ * Ω / (kB * T)) - 1)
+    return 1 / np.expm1(ħ * Ω / (kB * T))
 
 
 def deplano2025_multitrap(
@@ -206,37 +206,37 @@ def bogoliubov_coefficients(mtrap, ratio, relative_phase=0.0, labels=('x1', 'y1'
     (u_1, v_1, u_2, v_2) with β_1 = u_1·b_x + v_1·b_y† and β_2 = u_2·b_y + v_2·b_x†
 
     ``β_1 ∝ c_-·G_x·b_x + c̃_+·G_y·b_y†`` is the combination the cavity sees rotating with b_x in the
-    RWA, and ``|u|² - |v|² = 1`` normalises it. If ``|c_+·G_y| ≥ |c_-·G_x|`` that combination is not an
-    annihilation operator: the cavity then AMPLIFIES it and there is no steady state, which is
-    returned as NaN coefficients.
+    RWA, normalised to ``|u|² - |v|² = 1``. For G_x ≠ G_y one of the two can have
+    ``|c_+·G_other| > |c_-·G_same|``: it is then the CREATION operator of a mode, normalised to
+    ``|u|² - |v|² = -1``, which the cavity heats. The drive is stable nevertheless: the two combinations are not
+    the normal modes, and each of x and y is cooled more than it is heated for every ratio ``c_+/c_- < 1``.
+    If the two terms are exactly equal there is no such mode, and its coefficients are NaN.
     """
     red, blue = two_tone_drive(mtrap, ratio, relative_phase, labels=labels, fixed_total_power=fixed_total_power)
     c_minus, c_plus = red.complex_amplitude, blue.complex_amplitude
     Gx, Gy = (mtrap.dimensions[label].G for label in labels)
     coefficients = []
     for G_same, G_other in [(Gx, Gy), (Gy, Gx)]:
-        norm_squared = np.abs(c_minus * G_same)**2 - np.abs(c_plus * G_other)**2
-        if norm_squared <= 0:
-            coefficients += [np.nan, np.nan]
-            continue
-        norm = np.sqrt(norm_squared)
-        coefficients += [c_minus * G_same / norm, c_plus * G_other / norm]
+        norm = np.sqrt(np.abs(np.abs(c_minus * G_same)**2 - np.abs(c_plus * G_other)**2))
+        coefficients += [c_minus * G_same / norm, c_plus * G_other / norm] if norm else [np.nan, np.nan]
     return tuple(coefficients)
 
 
 def bogoliubov_occupations(V_rotating, mtrap, ratio, relative_phase=0.0, labels=('x1', 'y1'), fixed_total_power=True):
     """
-    〈β_1†β_1〉, 〈β_2†β_2〉 from a ROTATING-frame x-y covariance matrix
+    Phonon numbers of the two Bogoliubov modes from a ROTATING-frame x-y covariance matrix
 
-    ``〈β†β〉 = |u|²〈b†b〉 + |v|²(〈b'†b'〉 + 1) + 2Re(u·v*·〈b b'〉)``. Both are zero exactly when the
-    state is the two-mode squeezed vacuum the scheme aims for.
+    ``〈β†β〉 = |u|²〈b†b〉 + |v|²(〈b'†b'〉 + 1) + 2Re(u·v*·〈b b'〉)``, less 1 for a β that is a creation operator
+    (see `bogoliubov_coefficients`), whose mode has the phonon number 〈ββ†〉. Both are zero exactly when the
+    state is the joint vacuum of the two modes, which for G_x = G_y is the two-mode squeezed vacuum the
+    scheme aims for.
     """
     u1, v1, u2, v2 = bogoliubov_coefficients(mtrap, ratio, relative_phase, labels, fixed_total_power)
     N, M = phonon_moments(V_rotating)
     nx, ny, mxy = np.real(N[0, 0]), np.real(N[1, 1]), M[0, 1]
     β1 = np.abs(u1)**2 * nx + np.abs(v1)**2 * (ny + 1) + 2 * np.real(u1 * np.conjugate(v1) * mxy)
     β2 = np.abs(u2)**2 * ny + np.abs(v2)**2 * (nx + 1) + 2 * np.real(u2 * np.conjugate(v2) * mxy)
-    return float(β1), float(β2)
+    return float(β1 - (abs(v1) > abs(u1))), float(β2 - (abs(v2) > abs(u2)))
 
 
 @dataclass
@@ -306,7 +306,7 @@ def two_tone_steady_state(
     Exact (linearised, all counter-rotating terms kept) periodic steady state of the two-tone drive
     """
     tones = two_tone_drive(mtrap, ratio, relative_phase, offset, labels, fixed_total_power, common_shift)
-    # light in the frame rotating at ω_c + common_shift, where the drive has period π/ν
+    # light in the frame rotating at ω_c + common_shift, where the drive has the period 2π/ν
     drive = MultiToneDrive(mtrap, tones, beat_visibility=beat_visibility, frame_offset=common_shift)
     ν = (tones[1].Δ - tones[0].Δ) / 2
     steady_state = drive.periodic_steady_state(num_samples)
@@ -359,10 +359,15 @@ def two_tone_rwa_steady_state(
 
     (s = common_shift; the light is in the frame rotating at ω_c + s.)
     It is time independent, so one Lyapunov solve gives the state. Comparing it with
-    `two_tone_steady_state` isolates what the counter-rotating terms do.
+    `two_tone_steady_state` isolates what the counter-rotating terms do. They matter unless κ is well below
+    ν: with the calibration of Deplano et al. (ν/2π = 116 kHz), a fifth of its heating and the ratio 0.5, E_N is
+    0.35, 0.27 and 0.10 here for κ/2π = 57, 80 and 120 kHz, but 0.33, 0.20 and 0 in the exact model.
     Returns (stable, full rotating-frame covariance matrix or None, mechanical covariance or None).
     """
     red, blue = two_tone_drive(mtrap, ratio, relative_phase, offset, labels, fixed_total_power, common_shift)
+    mtrap._warn_if_edited()
+    mtrap._warn_if_noise_is_missing()
+    warn_static_field_of_one_tone(mtrap, (red, blue))
     c_minus, c_plus = red.complex_amplitude, blue.complex_amplitude
     power = np.abs(c_minus)**2 + np.abs(c_plus)**2
     ν = (blue.Δ - red.Δ) / 2
@@ -423,18 +428,16 @@ def quantum_cooperativity(mtrap, labels=('x1', 'y1'), include_lorentzian=True):
     ``C = 4〈|G|²〉/(κ·〈Γn〉)`` for a pair of dimensions, optionally times L = 1/(1 + ((Ω_x - Ω_y)/κ)²)
 
     ``4|G|²/κ`` is the resolved-sideband cooling rate a single red tone of the full power gives one
-    dimension at Δ = -Ω, and Γ·n its thermal heating rate, so C is that dimension's quantum
-    cooperativity; the pair's couplings and heating rates are averaged. In the two-tone scheme
-    the Bogoliubov modes sit at ±(Ω_x - Ω_y)/2 from the cavity resonance, which the Lorentzian
-    factor accounts for.
+    dimension at Δ = -Ω, and Γ·n its heating rate (gas, other elements of the trap, photon recoil,
+    `Γ_heating_dict`), so C is that dimension's quantum cooperativity; the pair's couplings and
+    heating rates are averaged. In the two-tone scheme the Bogoliubov modes sit at ±(Ω_x - Ω_y)/2
+    from the cavity resonance, which the Lorentzian factor accounts for.
     [·]
     """
     dimensions = [mtrap.dimensions[label] for label in labels]
     mean_G_squared = np.mean([np.abs(dim.G)**2 for dim in dimensions])
-    recoil_dict = mtrap.recoil_heating_rate_dict if getattr(mtrap, 'photon_recoil', False) else {}
     mean_heating_rate = np.mean([
-        dim.Γ * dim.noise_phonons_exact + recoil_dict.get(dim.label, 0.0)
-        for dim in dimensions
+        dim.Γ * mtrap.quantum_factor_per_noise_operator[dim.noise_index + 1] for dim in dimensions
     ])
     C = 4 * mean_G_squared / (mtrap.cavity.κ * mean_heating_rate)
     if include_lorentzian:

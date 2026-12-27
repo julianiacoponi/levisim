@@ -69,13 +69,13 @@ def _configure_signatures(lib: ctypes.CDLL) -> None:
 
     lib.levisim_free_space_baoab.argtypes = [
         _c_double_p, _c_double_p, ctypes.c_int, _c_double_p, _c_double_p,
-        ctypes.c_double, ctypes.c_int, ctypes.c_int64, _c_double_p,
+        ctypes.c_double, ctypes.c_int, ctypes.c_int64, _c_double_p, _c_int_p,
     ]
     lib.levisim_free_space_baoab.restype = None
 
     lib.levisim_free_space_baoab_noise.argtypes = [
         _c_double_p, _c_double_p, ctypes.c_int, _c_double_p, _c_double_p,
-        ctypes.c_double, ctypes.c_int, _c_double_p, _c_double_p,
+        ctypes.c_double, ctypes.c_int, _c_double_p, _c_double_p, _c_int_p,
     ]
     lib.levisim_free_space_baoab_noise.restype = None
 
@@ -119,7 +119,7 @@ def _f64(
     ndim: int | None = None,
     shape: tuple[int, ...] | None = None,
 ) -> np.ndarray:
-    """Validates a real numeric array and returns a C-contiguous float64 ndarray."""
+    """Validates a real array of finite numbers and returns a C-contiguous float64 ndarray."""
     raw = np.asarray(arr)
     if np.iscomplexobj(raw):
         raise ValueError(f'{name} must be real-valued, got complex dtype {raw.dtype}')
@@ -132,6 +132,9 @@ def _f64(
         raise ValueError(f'Expected {name} shape {shape}, got {out.shape}')
     if out.dtype != np.float64 or not out.flags['C_CONTIGUOUS']:
         raise ValueError(f'{name} must be a C-contiguous float64 array')
+    if not np.all(np.isfinite(out)):
+        index = np.argwhere(~np.isfinite(out))[0]
+        raise ValueError(f'{name} must be finite, got {out[tuple(index)]} at index {index.tolist()}')
     return out
 
 
@@ -151,18 +154,16 @@ def _ptr(arr: np.ndarray):
 
 def _validate_free_space_trap(trap) -> None:
     """Raises NotImplementedError if `trap` uses elements not modelled by the Fortran free-space kernel."""
+    from levisim.core.utils import replaced
     from levisim.physics.fields.elements import Feedback, PhotonRecoil
+    from levisim.physics.trap import Trap
     from levisim.physics.tweezer import Tweezer
 
+    name = replaced(trap, Trap, Trap._FORCE_METHODS)
+    if name:
+        raise NotImplementedError(f'Fortran free-space kernel does not know the {name} of {type(trap).__name__}')
     fields = list(getattr(trap, 'fields', ()))
-    override = getattr(trap, 'override_Ω_dict', None)
-    if override:
-        missing = [axis for axis in ('x', 'y', 'z') if axis not in override]
-        if missing:
-            raise NotImplementedError(
-                f'Fortran free-space kernel requires x, y, and z in override_Ω_dict; missing {missing}'
-            )
-    else:
+    if not trap._harmonic_Ωj:
         field_group = [e for e in fields if getattr(e, 'simulation_group', 'field') == 'field']
         if len(field_group) != 1 or type(field_group[0]) is not Tweezer:
             names = [type(e).__name__ for e in field_group] or ['none']
@@ -201,14 +202,20 @@ def _validate_free_space_trap(trap) -> None:
 
 
 def free_space_params_vector(trap) -> np.ndarray:
-    """Packs a `levisim.physics.trap.Trap` into the 17-element parameter vector expected by Fortran."""
+    """
+    Packs a `levisim.physics.trap.Trap` into the 17-element parameter vector expected by Fortran: m, Γx, Γy, Γz,
+    override of the frequencies (0 or 1), Ωx, Ωy, Ωz, E0, zR, wx0, wy0, wz0, Re α_eff, Im α_eff, k, photon recoil
+    (0 or 1), in SI units. As in `FreeSpaceSimulation`, an override_Ω_dict that names x, y or z makes the force
+    harmonic along all three, with the calculated frequency of an axis that it does not name.
+    """
     _validate_free_space_trap(trap)
     p = np.zeros(17, dtype=np.float64)
     p[0] = trap.bead.m
     p[1:4] = trap.Γx, trap.Γy, trap.Γz
-    if trap.override_Ω_dict:
+    harmonic = trap._harmonic_Ωj
+    if harmonic:
         p[4] = 1.0
-        p[5:8] = trap.override_Ω_dict['x'], trap.override_Ω_dict['y'], trap.override_Ω_dict['z']
+        p[5:8] = harmonic['x'], harmonic['y'], harmonic['z']
     else:
         tw = trap.tweezer
         α_eff = trap.α_eff
@@ -237,8 +244,8 @@ def _validate_free_space_inputs(X0, p_vec, G, S, dt: float, num_steps: int):
         raise ValueError(f'Expected G shape (6, num_noises) with num_noises >= 1, got {G_a.shape}')
     num_noises = G_a.shape[1]
     S_a = _f64(S, name='S', ndim=1, shape=(num_noises,))
-    if np.any(S_a < 0.0) or not np.all(np.isfinite(S_a)):
-        raise ValueError('S must contain finite non-negative spectral densities')
+    if np.any(S_a < 0.0):
+        raise ValueError('S must contain non-negative spectral densities')
     dt_f = float(dt)
     if not np.isfinite(dt_f) or dt_f <= 0.0:
         raise ValueError(f'dt must be finite and positive, got {dt!r}')
@@ -351,18 +358,24 @@ def free_space_baoab(
 
     lib = load_library(lib_path)
     X_out = np.empty((n_steps + 1, 6), dtype=np.float64)
+    info = ctypes.c_int(0)
 
     if normals is not None:
         n_a = _f64(normals, name='normals', ndim=2, shape=(n_steps, 3))
         lib.levisim_free_space_baoab_noise(
             _ptr(X0_a), _ptr(p_a), num_noises, _ptr(G_a), _ptr(S_a),
-            dt_f, n_steps, _ptr(n_a), _ptr(X_out),
+            dt_f, n_steps, _ptr(n_a), _ptr(X_out), ctypes.byref(info),
         )
     else:
         lib.levisim_free_space_baoab(
             _ptr(X0_a), _ptr(p_a), num_noises, _ptr(G_a), _ptr(S_a),
-            dt_f, n_steps, int(seed), _ptr(X_out),
+            dt_f, n_steps, int(seed), _ptr(X_out), ctypes.byref(info),
         )
+    if info.value == 1000:      # info_overflow in free_space.f90
+        raise RuntimeError('the growth exp(-Γ·Δt) of an anti-damped axis in one BAOAB step, or the noise that grows with it, overflows: '
+                           'use a shorter Δt')
+    if info.value != 0:
+        raise RuntimeError(f'LAPACK DSYEVD failed with INFO = {info.value}')
     return X_out
 
 
@@ -395,12 +408,28 @@ def integrate_free_space(
         Initial state `[x, y, z, px, py, pz]`. Defaults to zeros.
     method : {'vector_4', 'rk4', 'vector_2', 'heun', 'baoab'}
         Stochastic integrator (`'vector_4'` / `'rk4'` for Kasdin RK4, `'vector_2'` / `'heun'`
-        for Heun, `'baoab'` for symplectic BAOAB Langevin splitting).
+        for Heun, `'baoab'` for symplectic BAOAB Langevin splitting). An oscillation at Ω has a
+        numerical damping rate Ω⁴Δt³/12 with Kasdin RK4 and grows at the rate Ω⁴Δt³/4 with Heun;
+        BAOAB does neither, which matters most in high vacuum. A LevisimWarning says, as for
+        `FreeSpaceSimulation`, when `dt` is too long for the trap (`levisim.simulation.time_step`).
     seed : int
-        64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided).
+        64-bit seed for Fortran's built-in xoshiro256++ PRNG (ignored if `normals` is provided);
+        runs with neighbouring seeds, such as 0, 1, 2, ..., are independent.
     normals : ndarray, optional
-        Pre-generated standard normal variates for exact trajectory comparison with NumPy/Numba.
+        Pre-generated standard normal variates, of shape `(num_steps, 4, 4)` (step, stage, noise) for
+        `'vector_4'`, `(num_steps, 4)` for `'vector_2'` and `(num_steps, 3)` for `'baoab'`, with which
+        the trajectory equals that of NumPy/Numba to floating-point round-off.
     """
+    from levisim.simulation.time_step import check_time_step, translational_motions
+
+    runs = {
+        'vector_4': free_space_rk4, 'rk4': free_space_rk4, 'vector_2': free_space_heun, 'heun': free_space_heun,
+        'baoab': free_space_baoab,
+    }
+    if method not in runs:
+        raise ValueError(
+            f'Unknown method {method!r}; expected "vector_4"/"rk4", "vector_2"/"heun", or "baoab"'
+        )
     p_vec = free_space_params_vector(trap)
     X0_arr = np.zeros(6, dtype=np.float64) if X0 is None else _f64(X0, name='X0', ndim=1, shape=(6,))
 
@@ -417,15 +446,17 @@ def integrate_free_space(
     Sth_j = trap.Sth_j
     S = np.array([Sth_j['x'], Sth_j['y'], Sth_j['z'], trap.Sdir], dtype=np.float64)
 
-    if method in ('vector_4', 'rk4'):
-        return free_space_rk4(X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
-    if method in ('vector_2', 'heun'):
-        return free_space_heun(X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
-    if method == 'baoab':
-        return free_space_baoab(X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
-    raise ValueError(
-        f'Unknown method {method!r}; expected "vector_4"/"rk4", "vector_2"/"heun", or "baoab"'
+    X = runs[method](X0_arr, p_vec, G, S, dt, num_steps, seed=seed, normals=normals, lib_path=lib_path)
+    check_time_step(
+        'integrate_free_space', {'rk4': 'vector_4', 'heun': 'vector_2'}.get(method, method), dt, num_steps * dt,
+        translational_motions([trap]), friction=max(trap.Γj.values()),
+        option=f'method={method!r}', instead="method='baoab'", symbol='dt',
     )
+    trap._warn_of_missing_recoil(
+        'integrate_free_space', num_steps * dt, X0_arr,
+        remedy='use FreeSpaceSimulation with trap.tweezer.noise_in_simulation = True to include it',
+    )
+    return X
 
 
 # ---------------------------------------------------------------------------
@@ -473,9 +504,8 @@ def _extract_multitrap_arrays(mtrap):
     noise_photons = float(qfac[1])
     n_bath = _f64(qfac[3::2], name='n_bath', ndim=1, shape=(num_dims,))
     g_mech = _f64(mtrap.mechanical_coupling_matrix, name='g_mech', ndim=2, shape=(num_dims, num_dims))
-    delta = float(mtrap.cavity.Δ_eff)
-    kappa = float(mtrap.cavity.κ)
-    theta_hom = float(mtrap.cavity.θhom)
+    cavity = mtrap.cavity
+    delta, kappa, theta_hom = _f64([cavity.Δ_eff, cavity.κ, cavity.θhom], name='cavity [Δ_eff, κ, θhom]', ndim=1)
     return num_dims, delta, kappa, theta_hom, noise_photons, omega_m, gamma_m, g_light, phase, n_bath, g_mech
 
 
@@ -495,10 +525,18 @@ def cavity_spectra_raw(
     method: str = 'lam',
     lib_path: str | Path | None = None,
 ) -> dict[str, np.ndarray]:
-    """Low-level cavity spectra call accepting raw SI/rad-s NumPy arrays."""
+    """
+    Low-level cavity spectra call accepting raw SI/rad-s NumPy arrays.
+
+    Returns a dict of the grid `omega` [rad/s], the output spectra `homodyne` and `heterodyne`, the
+    `position_psd` of all dimensions, shape (frequencies, dimensions), in units of the zero-point
+    motion, and `x1y1_re`, the real part of the cross-spectrum of the first two dimensions, whatever
+    they are (zero for a single dimension).
+    """
     (
         num_dims, omega_m_a, gamma_m_a, g_light_a, phase_a, n_bath_a, g_mech_a,
     ) = _validate_cavity_arrays(omega_m, gamma_m, g_light, phase, n_bath, g_mech)
+    _f64([delta, kappa, theta_hom, noise_photons], name='[delta, kappa, theta_hom, noise_photons]', ndim=1)
     omega_a = _f64(omega_grid, name='omega_grid', ndim=1)
     n_omega = len(omega_a)
 
@@ -552,6 +590,9 @@ def cavity_spectra(
     Computes optical (homodyne, heterodyne) and motional (all position PSDs, Re S_x1y1)
     spectra for a `levisim.multiphysics.multitrap.MultiTrap` in Fortran.
 
+    Returns the dict of `cavity_spectra_raw`; `x1y1_re` is in it only if the first two dimensions of
+    `mtrap` are x1 and y1 (`MultiTrap.position_cross_spectrum` gives the cross-spectrum of any two).
+
     Applies `mtrap.at_detected_port(...)` to the homodyne and heterodyne output spectra so
     lossy / multi-port cavities match `MultiTrap` exactly. Raises `NotImplementedError` for
     `MultiTrap(brownian_bath=True)`.
@@ -569,6 +610,8 @@ def cavity_spectra(
     if hasattr(mtrap, 'at_detected_port'):
         result['homodyne'] = np.asarray(mtrap.at_detected_port(result['homodyne']), dtype=np.float64)
         result['heterodyne'] = np.asarray(mtrap.at_detected_port(result['heterodyne']), dtype=np.float64)
+    if sorted(list(mtrap.dimensions)[:2]) != ['x1', 'y1']:
+        del result['x1y1_re']
     return result
 
 

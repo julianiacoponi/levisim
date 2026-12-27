@@ -4,12 +4,20 @@ Gaussian-state tools in levisim.analysis.gaussian_states
 Every expected value here is a closed-form result for a reference state, so these tests pin the
 conventions (vacuum = identity, natural logarithms, X = b + b†, P = i(b† - b)) as well as the
 code. The 'witness' tests document, rather than hide, where the sufficient-only criteria fail.
+Generic states (all correlations present) are compared with a direct search or with formulas
+written out here.
 """
+import warnings
+
 import numpy as np
 import pytest
+from scipy.linalg import expm
+from scipy.optimize import minimize, minimize_scalar
 
+from levisim.core.warnings import LevisimWarning
 from levisim.analysis.gaussian_states import (
     common_phase_averaged,
+    direct_sum,
     duan_criterion,
     gaussian_discord,
     hillery_zubairy_ratio,
@@ -19,12 +27,14 @@ from levisim.analysis.gaussian_states import (
     log_negativity,
     mean_phonon_numbers,
     mutual_information,
+    negativity,
     optimised_duan_criterion,
     partially_transposed_symplectic_eigenvalues,
     phonon_moments,
     purity,
     reduced_covariance,
     rotate_transverse_axes,
+    squeezed_thermal_covariance,
     symplectic_eigenvalues,
     symplectic_occupations,
     thermal_covariance,
@@ -75,6 +85,66 @@ def test_thermal_states_are_separable_with_no_correlations():
 
 def test_unphysical_matrix_is_rejected():
     assert not is_physical(np.diag([0.5, 0.5, 1, 1]))
+
+
+@pytest.mark.parametrize('function', [
+    log_negativity, negativity, is_entangled, purity, von_neumann_entropy, mutual_information, gaussian_discord,
+    duan_criterion, optimised_duan_criterion, hillery_zubairy_ratio,
+])
+def test_a_matrix_that_is_no_state_warns(function):
+    """Two vacua written with the vacuum 1/2 have "E_N = 2 ln 2" and "purity 4"; as a state (vacuum 1) nothing warns"""
+    with pytest.warns(LevisimWarning, match='ν_min = 0.5, and the uncertainty principle') as record:
+        function(0.5*np.eye(4))
+    assert len(record) == 1 and record[0].filename == __file__
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        function(two_mode_squeezed_vacuum(0.3))
+
+
+def test_a_covariance_in_si_units_is_not_physical():
+    """〈x²〉 and 〈p²〉 of an fg particle in m² and (kg·m/s)²: ν is far below 1, however ill-conditioned the matrix is"""
+    V = np.diag([1e-20, 1e-41, 1e-20, 1e-41])
+    assert not is_physical(V)
+    with pytest.warns(LevisimWarning, match='ν_min = 3.16228e-31'):
+        assert log_negativity(V) > 0
+
+
+def test_hot_and_strongly_squeezed_states_do_not_warn():
+    """The rounding errors of ν_min grow with |V|, and with the squeezing"""
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', LevisimWarning)
+        for r in (0.0, 3.5):                                          # 30 dB
+            state = local_rotation(direct_sum(two_mode_squeezed_vacuum(r, 0.4), thermal_covariance([4e8])), [0.3, 0.9, 2.0])
+            assert log_negativity(state) == pytest.approx(2*r, rel=1e-5, abs=1e-5)
+
+
+@pytest.mark.parametrize('dB', [20, 30, 40])
+def test_product_states_with_strong_squeezing_are_physical_and_not_entangled(dB):
+    r = dB*np.log(10)/20
+    for θ in np.linspace(0, 3, 50):
+        state = direct_sum(squeezed_thermal_covariance(0.0, r, θ), squeezed_thermal_covariance(0.7, 0.5, 2*θ))
+        assert is_physical(state) and not is_entangled(state)
+    assert is_entangled(two_mode_squeezed_vacuum(1e-6))
+
+
+def test_is_physical_rejects_an_asymmetric_matrix():
+    """V_ij = V_ji to within `tolerance` times the largest entry, 4.8 here"""
+    V = two_mode_squeezed_vacuum(1.0) + np.eye(4)
+    V[0, 2] += 1e-5
+    assert not is_physical(V)
+    assert is_physical(V, tolerance=1e-5)
+
+
+def test_thermal_occupations_are_not_negative():
+    for call in (lambda: thermal_covariance([1.0, -0.1]), lambda: squeezed_thermal_covariance(-0.3, 0.2)):
+        with pytest.raises(ValueError, match='cannot be negative'):
+            call()
+
+
+def test_reduced_covariance_of_a_stack():
+    stack = np.array([generic_state(3, seed) for seed in (1, 2)])
+    np.testing.assert_array_equal(reduced_covariance(stack, [2, 0]), [reduced_covariance(V, [2, 0]) for V in stack])
+    np.testing.assert_array_equal(reduced_covariance(stack, [2, 0])[1][:2, 2:], stack[1][4:, :2])
 
 
 def test_pure_state_discord_and_mutual_information_are_entanglement_entropies():
@@ -198,10 +268,8 @@ def test_is_physical_rejects_off_diagonal_heisenberg_violation():
     A symmetric positive-definite matrix whose single-mode blocks satisfy det(V_k) >= 1
     can still violate V + iΩ >= 0 via off-diagonal correlations; is_physical must reject it.
     """
-    # Each diagonal block is 2*I_2 (det = 4 >= 1), and eigenvalues of V are 2 ± 1.5 > 0,
-    # so V is SPD, yet X1 - X2 has variance 2 + 2 - 3 = 1 and P1 + P2 has variance 2 + 2 - 3 = 1
-    # wait: make correlation 1.8 so eigenvalues of V are 2 ± 1.8 = 0.2, 3.8 (still SPD!),
-    # while the symplectic eigenvalue drops to sqrt(0.2 * 0.2) = 0.2 < 1.
+    # Each diagonal block is 2*I_2 (det = 4 >= 1) and the eigenvalues of V are 2 ± 1.8 > 0,
+    # while the symplectic eigenvalue is sqrt(2² - 1.8²) = 0.87 < 1.
     c = 1.8
     V = np.array([
         [2.0, 0.0, c, 0.0],
@@ -211,13 +279,12 @@ def test_is_physical_rejects_off_diagonal_heisenberg_violation():
     ])
     assert np.min(np.linalg.eigvalsh(V)) > 0
     assert np.linalg.det(V[:2, :2]) >= 1 and np.linalg.det(V[2:, 2:]) >= 1
-    assert symplectic_eigenvalues(V).min() < 1.0
+    assert symplectic_eigenvalues(V).min() == pytest.approx(np.sqrt(2**2 - c**2), rel=1e-12, abs=0)
     assert not is_physical(V)
 
 
 def test_three_mode_gaussian_state_invariants():
     """N=3 Gaussian state: physicality, symplectic spectrum, reduced states, and bipartition E_N"""
-    from levisim.analysis.gaussian_states import direct_sum
     r = 0.6
     V_3 = direct_sum(two_mode_squeezed_vacuum(r), thermal_covariance([1.5]))
     assert is_physical(V_3)
@@ -264,4 +331,146 @@ def test_evolve_covariance_preserves_symplectic_invariants_under_unitary_drift()
     for V_t in trajectory:
         assert is_physical(V_t)
         assert np.allclose(symplectic_eigenvalues(V_t), ν0, rtol=1e-11, atol=1e-12)
-        assert np.isclose(purity(V_t), p0, rtol=1e-11)
+        assert np.isclose(purity(V_t), p0, rtol=1e-11, atol=0)
+
+
+# ----------------------------------------------------------------------------------------------
+# generic states: independent formulas
+# ----------------------------------------------------------------------------------------------
+def symplectic_form(num_modes):
+    return np.kron(np.eye(num_modes), [[0.0, 1.0], [-1.0, 0.0]])
+
+
+def generic_state(num_modes, seed):
+    """S·diag(ν_k)·Sᵀ with a random symplectic matrix S and ν_k between 1 and 1.6"""
+    rng = np.random.default_rng(seed)
+    H = rng.normal(size=(2*num_modes, 2*num_modes))
+    S = expm(0.25 * symplectic_form(num_modes) @ (H + H.T))
+    return S @ np.diag(np.repeat(1 + rng.uniform(0, 0.6, num_modes), 2)) @ S.T
+
+
+def ν_of(V):
+    return np.sort(np.abs(np.linalg.eigvals(symplectic_form(len(V)//2) @ V)))[::2]
+
+
+def entropy_of(ν):
+    n = (np.maximum(ν, 1 + 1e-14) - 1)/2
+    return np.sum((n + 1)*np.log(n + 1) - n*np.log(n))
+
+
+def test_log_negativity_of_two_modes_against_two():
+    """E_N sums over every ν̃ below 1; here there are two"""
+    V = generic_state(4, seed=3)
+    flip = np.array([1, -1, 1, -1, 1, 1, 1, 1])
+    ν_tilde = ν_of(V*np.outer(flip, flip))
+    assert np.sum(ν_tilde < 1) == 2
+    assert log_negativity(V, modes=(0, 1)) == pytest.approx(-np.sum(np.log(ν_tilde[ν_tilde < 1])), rel=1e-9, abs=0)
+
+
+def test_negativity_of_the_two_mode_squeezed_vacuum():
+    """From its Schmidt coefficients √(1 - λ²)·λ^k with λ = tanh r: N = ((Σ c_k)² - 1)/2 = λ/(1 - λ)"""
+    r = 0.7
+    assert negativity(two_mode_squeezed_vacuum(r, 0.4)) == pytest.approx(np.tanh(r)/(1 - np.tanh(r)), rel=1e-12, abs=0)
+
+
+def test_mutual_information_of_two_modes_out_of_three():
+    V = generic_state(3, seed=5)
+    S_A, S_B, S_AB = (entropy_of(ν_of(V[np.ix_(q, q)])) for q in ([0, 1], [2, 3], [0, 1, 2, 3]))
+    assert mutual_information(V, (0,), (1,)) == pytest.approx(S_A + S_B - S_AB, rel=1e-9, abs=0)
+
+
+def discord_by_direct_search(V):
+    """
+    Discord with the smallest conditional entropy of mode 1 over all pure Gaussian measurements of mode 2: finite squeezing
+    exp([[a, b], [b, -a]]), and the limit of homodyne detection of any quadrature u, where V_1|u = A - C·u·uᵀ·Cᵀ/(uᵀ·B·u)
+    """
+    A, B, C = V[:2, :2], V[2:, 2:], V[:2, 2:]
+
+    def finite(p):
+        s = np.hypot(*p)
+        a, b = p/max(s, 1e-300)
+        s = min(s, 10.0)
+        σ = np.cosh(s)*np.eye(2) + np.sinh(s)*np.array([[a, b], [b, -a]])
+        return np.linalg.det(A - C @ np.linalg.solve(B + σ, C.T))
+
+    def homodyne(φ):
+        u = np.array([np.cos(φ), np.sin(φ)])
+        return np.linalg.det(A - np.outer(C @ u, C @ u)/(u @ B @ u))
+
+    φ0 = min(np.linspace(0, np.pi, 361), key=homodyne)
+    best = minimize_scalar(homodyne, bounds=(φ0 - 0.02, φ0 + 0.02), method='bounded', options=dict(xatol=1e-12)).fun
+    for s in (0.3, 2.0):
+        for φ in np.linspace(0, 2*np.pi, 6, endpoint=False):
+            start = np.array([s*np.cos(φ), s*np.sin(φ)])
+            best = min(best, minimize(finite, start, method='Nelder-Mead', options=dict(xatol=1e-8, fatol=1e-13)).fun)
+    return entropy_of(np.sqrt([np.linalg.det(B)])) - entropy_of(ν_of(V)) + entropy_of(np.sqrt([best]))
+
+
+@pytest.mark.parametrize('c, d', [(1.5, 0.0), (1.5, 0.2), (1.5, -0.4), (1.5, 0.7), (1.5, 0.9), (1.0, 0.9), (1.0, -1.0)])
+def test_discord_against_a_direct_search_over_the_measurements(c, d):
+    """The best measurement is homodyne detection for the first five states and has a finite squeezing for the last two"""
+    V = np.array([[3, 0, c, 0], [0, 3, 0, d], [c, 0, 2, 0], [0, d, 0, 2.0]])
+    assert is_physical(V)
+    assert gaussian_discord(V, measured_mode=1) == pytest.approx(discord_by_direct_search(V), rel=1e-6, abs=0)
+    swapped = V[np.ix_([2, 3, 0, 1], [2, 3, 0, 1])]
+    assert gaussian_discord(swapped, measured_mode=0) == pytest.approx(gaussian_discord(V), rel=1e-12, abs=0)
+
+
+@pytest.mark.parametrize('r, rel', [(2e-6, 1e-4), (5e-5, 1e-6), (1e-3, 1e-8), (0.4, 1e-12)])
+def test_discord_of_a_squeezed_vacuum_is_its_entanglement_entropy(r, rel):
+    """(1 + n)·ln(1 + n) - n·ln(n) with n = sinh²r; close to the vacuum the state is known to 1e-16/n"""
+    n = np.sinh(r)**2
+    for mode in (0, 1):
+        assert gaussian_discord(two_mode_squeezed_vacuum(r, 0.7), mode) == pytest.approx((1 + n)*np.log1p(n) - n*np.log(n), rel=rel, abs=0)
+
+
+def test_entropies_of_hot_modes():
+    """Two motions at room temperature: S = 1 + ln(n + ½), and a discord of 2.6e-11 between S's of 18.5"""
+    n = np.array([4e7, 4.4e7])
+    assert von_neumann_entropy(thermal_covariance(n)) == pytest.approx(np.sum(1 + np.log(n + 0.5)), rel=1e-14, abs=0)
+    a, b, c = 2*n[0]*np.cos(0.7)**2 + 2*n[1]*np.sin(0.7)**2 + 1, 2*n[0]*np.sin(0.7)**2 + 2*n[1]*np.cos(0.7)**2 + 1, (n[1] - n[0])*np.sin(1.4)
+    V = np.kron([[a, c], [c, b]], np.eye(2))
+    # g(ν) = 1 + ln(ν/2) for ν >> 1, and a heterodyne measurement leaves the other mode with √ε = a - c²/(b + 1)
+    assert gaussian_discord(V) == pytest.approx(np.log1p(c**2 / ((b + 1)*(a*b - c**2))), rel=1e-3, abs=0)
+    assert mutual_information(V) == pytest.approx(np.log(a*b / (a*b - c**2)), rel=1e-9, abs=0)
+
+
+def test_rotated_axes_from_positions_in_metres():
+    """x' = x cos φ + y sin φ for a correlated state with Ω1 ≠ Ω2, in units of the zero-point width along x'"""
+    Ω1, Ω2, φ = 150.0, 110.0, 0.3
+    V = generic_state(2, seed=11)
+    x, y = 1/np.sqrt(Ω1), 1/np.sqrt(Ω2)
+    c, s = np.cos(φ), np.sin(φ)
+    along_1 = (c*x)**2*V[0, 0] + 2*c*s*x*y*V[0, 2] + (s*y)**2*V[2, 2]
+    along_2 = (s*x)**2*V[0, 0] - 2*c*s*x*y*V[0, 2] + (c*y)**2*V[2, 2]
+    W = rotate_transverse_axes(V, Ω1, Ω2, φ)
+    np.testing.assert_allclose([W[0, 0], W[2, 2]], [along_1*np.hypot(Ω1*c, Ω2*s), along_2*np.hypot(Ω1*s, Ω2*c)], rtol=1e-12)
+
+
+def test_phonon_moments_of_a_beam_splitter_with_a_phase():
+    """〈b_j†b_k〉 of two thermal modes n = (2, 0.5) after b → U·b with a complex U"""
+    θ, φ = 0.6, 0.9
+    U = np.array([[np.cos(θ), np.sin(θ)*np.exp(1j*φ)], [-np.sin(θ)*np.exp(-1j*φ), np.cos(θ)]])
+    S = np.kron(U.real, np.eye(2)) + np.kron(U.imag, [[0, -1], [1, 0]])
+    N, M = phonon_moments(S @ np.diag([5.0, 5.0, 2.0, 2.0]) @ S.T)
+    np.testing.assert_allclose(N, np.conj(U) @ np.diag([2.0, 0.5]) @ U.T, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(M, 0, rtol=0, atol=1e-12)
+
+
+def test_phonon_number_and_occupation_of_a_squeezed_thermal_state():
+    """〈b†b〉 = (n + 1/2)·cosh 2r - 1/2 contains the squeezing energy, the thermal occupation n does not"""
+    V = squeezed_thermal_covariance(0.3, 0.5, 0.4)
+    assert mean_phonon_numbers(V)[0] == pytest.approx(0.8*np.cosh(1.0) - 0.5, rel=1e-12, abs=0)
+    assert symplectic_occupations(V)[0] == pytest.approx(0.3, rel=1e-12, abs=0)
+
+
+def test_duan_criterion_is_one_for_the_vacuum_at_any_weight():
+    for a in (0.5, 1.0, 1.7):
+        assert duan_criterion(np.eye(4), a=a) == pytest.approx(1.0, rel=1e-12, abs=0)
+
+
+def test_optimised_duan_criterion_returns_the_angles_and_the_weight_of_its_minimum():
+    V = local_rotation(two_mode_squeezed_vacuum(0.6, 0.9) + np.diag([0.4, 0.4, 0, 0]), [0.3, -0.2])
+    ratio, θ1, θ2, a = optimised_duan_criterion(V)
+    assert duan_criterion(V, θ1, θ2, a) == pytest.approx(ratio, rel=1e-6, abs=0)
+    assert abs(np.log(a)) > 0.05 and ratio < duan_criterion(V, θ1, θ2) - 1e-3

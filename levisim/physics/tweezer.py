@@ -13,7 +13,8 @@ References:
 - P. C. Chaumet & M. Nieto-Vesperinas, *Opt. Lett.* **25**, 1065 (2000);
   S. Albaladejo et al., *Phys. Rev. Lett.* **102**, 113602 (2009) (radiative reaction & forces).
 - V. Jain et al., *Phys. Rev. Lett.* **116**, 243601 (2016);
-  J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating).
+  J. Piotrowski et al., *Nat. Phys.* **19**, 1009–1013 (2023) (photon-recoil heating);
+  F. Tebbenjohanns, M. Frimmer & L. Novotny, *Phys. Rev. A* **100**, 043821 (2019) (its Gouy factor).
 """
 
 import warnings
@@ -28,6 +29,7 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.base import ForceElement, as_position
 
 
@@ -64,8 +66,8 @@ class Tweezer(ForceElement):
     (the same arithmetic as `Trap.Ftw`), `potential` the dipole energy ``-(Re α_eff/4)|E|²``, `stiffness`
     the Hessian (closed form at the focus) and `noise` the photon-recoil force noise.
 
-    The light is polarised along the lab y axis (`polarisation`). For a non-spherical or
-    birefringent particle in a fixed orientation, α_eff is the projection ê·α_eff·ê of its lab-frame
+    The light is polarised along the lab y axis unless `polarisation` is given. For a non-spherical or
+    birefringent particle in a fixed orientation, α_eff is the projection ê*·α_eff·ê of its lab-frame
     tensor on that polarisation (`effective_polarisability`), which sets the translational trap.
     """
 
@@ -107,6 +109,16 @@ class Tweezer(ForceElement):
         # Tweezer beam focus waist in y-axis
         # [m]
         self.wy0 = float(kwargs.get('wy0', 1.0679*μm))
+
+        # the axial trap frequency of an elongated focus is too low by this factor (see `zR`)
+        factor = np.sqrt(2) * self.wx0 * self.wy0 / np.hypot(self.wx0**2, self.wy0**2)
+        if factor < 0.95:
+            warnings.warn(
+                f'Tweezer: one Rayleigh range π wx0 wy0/λ stands for both axes, which makes the axial trap frequency Ωz '
+                f'{100 * (1 - factor):.0f} % lower than that of a paraxial beam with these waists ({self.wx0 / μm:.3g} and '
+                f'{self.wy0 / μm:.3g} μm); Ωx and Ωy are not affected (see Tweezer.zR). Where the z motion matters, give '
+                'Ωz by Trap(override_Ω_dict=...)', LevisimWarning, stacklevel=user_stacklevel(),
+            )
 
         ############################################################################################
         # MULTI-TRAP PROPERTIES
@@ -154,7 +166,7 @@ class Tweezer(ForceElement):
         - ``w0`` given: fixes geometric mean waist ``w0 = √(wx0 wy0)`` and solves ``Power``.
         - ``Power`` given (or none of the three, defaulting to ``Power = 485 mW``): solves ``w0``.
 
-        Emits `UserWarning` if the resulting waist violates the diffraction limit (``< λ/2``) or
+        Emits a `LevisimWarning` if the resulting waist violates the diffraction limit (``< λ/2``) or
         if the trap depth ``U_depth / (kB · 300 K) < 10``.
         """
         Ωx, Ωy = float(Ωx), float(Ωy)
@@ -196,16 +208,14 @@ class Tweezer(ForceElement):
             warnings.warn(
                 f'Tweezer.from_frequencies: waist ({wx0 / μm:.3f}, {wy0 / μm:.3f}) μm is below the '
                 f'diffraction limit λ/2 = {0.5 * λ / μm:.3f} μm.',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         tw = cls(Power=Power_val, λ=λ, wx0=wx0, wy0=wy0, θ=θ, φ=φ, polarisation=polarisation)
         U_depth = 0.25 * α * tw.E0**2
         if U_depth / (kB * 300.0) < 10.0:
             warnings.warn(
                 f'Tweezer.from_frequencies: shallow trap depth U_depth / kB·300K = {U_depth / (kB * 300.0):.2f} < 10.',
-                UserWarning,
-                stacklevel=2,
+                LevisimWarning, stacklevel=user_stacklevel(),
             )
         return tw
 
@@ -277,8 +287,13 @@ class Tweezer(ForceElement):
     @property
     def zR(self):
         """
-        Rayleigh range for the tweezer beam in its propagation axis (z-axis)
+        Rayleigh range for the tweezer beam in its propagation axis (z-axis), π w0²/λ
         (distance where beam waist becomes √2 its waist at the origin)
+
+        An approximation for wx0 ≠ wy0: both axes share this range, while a paraxial beam has one of its
+        own for each, π wx0²/λ and π wy0²/λ. The focal plane, and so Ωx and Ωy, are not affected, but Ωz
+        is too low by the factor √(2/(ρ² + ρ⁻²)), ρ = wy0/wx0: by 1.9 % at the default waists
+        (ρ = 1.15), 4.7 % at ρ = 1.25 and 31 % at ρ = 2. The constructor warns above 5 %.
         [m]
         """
         return π * self.w0**2 / self.λ
@@ -323,7 +338,7 @@ class Tweezer(ForceElement):
     def ellipticity(self):
         """
         Ellipticity of the Gaussian beam
-        a.k.a. its eccentricity 0 < e < 1
+        a.k.a. its eccentricity 0 ≤ e < 1
         NOTE: https://mathworld.wolfram.com/Ellipticity.html
         [·]
         """
@@ -416,8 +431,8 @@ class Tweezer(ForceElement):
         The time-dependent phase of the electric field, kz + ψ_G(z) - ωt + φ
         [·]
         """
-        # NOTE: this is the only temporal function, but is not actually used
-        # since this oscillation is averaged out via the rotating wave approximation
+        # NOTE: this and E_field are the only temporal functions; the dynamics do not use them,
+        # since the forces are averages over the optical cycle
         return self.k * z + self.Gouy(z) - self.ω * t + self.φ
 
     def E_field(self, x, y, z, t):
@@ -459,7 +474,7 @@ class Tweezer(ForceElement):
         (0: linear along ê1, π/4: circular) and major axis ê1 = (-sin ζ, cos ζ, 0) at the angle ζ
         from levisim's y axis, ê2 = ẑ × ê1. The light's spin Im(ê* × ê) is sin 2ψ·ẑ, so ψ > 0 turns
         a particle about +z, the propagation direction (as Rudolph et al., Phys. Rev. A 103, 043514
-        (2021), Eq. (12), whose ζ is measured from x)
+        (2021), Eq. (12), whose ζ is measured from x towards -y)
         [·]
         """
         e1 = np.array([-np.sin(ζ), np.cos(ζ), 0.0])
@@ -468,7 +483,7 @@ class Tweezer(ForceElement):
 
     @property
     def has_default_polarisation(self):
-        """Whether the light is linearly polarised along y, levisim's default [bool]"""
+        """Whether no `polarisation` was given, so that the light is linearly polarised along y [bool]"""
         return getattr(self, '_polarisation', None) is None
 
     @property
@@ -537,9 +552,9 @@ class Tweezer(ForceElement):
             ∂_j p = ∂_j α E,   ∂_j α = G_j α - α G_j
 
         For linear polarisation along y and a particle whose principal axes lie along the lab axes
-        it is diag(½E0²(α_y - α_z), 0, ½E0²(α_y - α_x)) with Re α_eff: rotations about x and z are
-        confined when the most polarisable axis is along the polarisation, and rotation about the
-        polarisation is free.
+        it is diag(½E0²(α_y - α_z), 0, ½E0²(α_y - α_x)) with Re α_eff (the second term adds the relative
+        2(k³α/(6πε0))², 6e-4 for silica of radius 80 nm): rotations about x and z are confined when the most
+        polarisable axis is along the polarisation, and rotation about the polarisation is free.
         [N·m/rad]
         """
         from levisim.physics.rotation import rotated_tensor_derivatives
@@ -560,9 +575,10 @@ class Tweezer(ForceElement):
     def recoil_torque_noise(self, particle, orientation=None, r0=None):
         """
         Two-sided recoil torque noise of the scattered tweezer light, S_τ = ħk³/(12πε0)·Re(M M†)
-        (`levisim.physics.rotation.recoil_torque_noise`), the rotational counterpart of `noise`
-        (Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)). Zero for a sphere of isotropic
-        material.
+        (Rudolph et al., Phys. Rev. A 103, 043514 (2021), Eq. (31b)), and of the absorbed light, ħ² times
+        the absorption rate about the axes across the polarisation of a sphere
+        (`levisim.physics.rotation.recoil_torque_noise`), the rotational counterpart of `noise`. Zero for
+        a lossless sphere of isotropic material.
         [N²·m²/Hz]
         """
         from levisim.physics.rotation import recoil_torque_noise
@@ -582,9 +598,9 @@ class Tweezer(ForceElement):
         Effective polarisability of the particle at this tweezer's wavenumber, including the
         radiation reaction: α_eff = α / (1 - i k³α/(6πε0)) (`Trap.α_eff`) for an isotropic sphere.
         For any other particle (a non-spherical shape, a birefringent material or a tabulated
-        particle) it is ê·α_eff·ê, the lab-frame tensor α_eff = α_lab (𝟙 - i k³α_lab/(6πε0))⁻¹ of the
-        particle's current orientation projected on the polarisation ê = ŷ
-        (`Particle.effective_polarisability_along`).
+        particle) it is ê*·α_eff·ê, the lab-frame tensor α_eff = α_lab (𝟙 - i k³α_lab/(6πε0))⁻¹ of the
+        particle's current orientation projected on the polarisation ê (`polarisation`, by default ŷ;
+        `Particle.effective_polarisability_along`).
         [complex Fm²]
         """
         if _has_scalar_polarisability(particle):
@@ -592,33 +608,49 @@ class Tweezer(ForceElement):
             return α / (1 - 1j * (self.k**3 / (6*π*ε0)) * α)
         return particle.effective_polarisability_along(self.polarisation, self.k)
 
+    def _recoil_weights(self, particle):
+        """
+        (‖α_eff ê‖, c) with the 3×3 matrix c_ij of the weights of the photon-recoil force noise (see
+        `noise`)
+        [Fm², ·]
+        """
+        ê = self.polarisation
+        if _has_scalar_polarisability(particle):
+            # the dipole of an isotropic particle lies along the polarisation
+            α = self.effective_polarisability(particle)
+            magnitude, p_hat, Im_α = abs(α), ê, np.imag(α)
+        else:
+            p = self.lab_effective_polarisability(particle) @ ê
+            magnitude = float(np.linalg.norm(p))
+            p_hat = p / magnitude if magnitude > 0 else ê
+            Im_α = np.imag(np.vdot(ê, p))
+        # photons taken from the beam per scattered photon, σ_ext/σ_sca: 1 without absorption
+        photons = 6*π*ε0 * Im_α / (self.k**3 * magnitude**2) if magnitude > 0 else 1.0
+        A = 1 - 1 / (self.k * self.zR)
+        weights = 2 * np.eye(3) - np.real(np.outer(p_hat, np.conj(p_hat)))
+        weights[2, 2] += 5 * A**2 * photons
+        return magnitude, weights
+
     def recoil_coefficients(self, particle):
         """
         (‖α_eff ê‖, (c_x, c_y, c_z)): the polarisability and direction weights of the
-        photon-recoil force noise, S_j = π ħ/(15 ε0)·(‖α_eff ê‖·E0/2π)²·k⁵·c_j (see `noise`)
+        photon-recoil force noise, S_jj = π ħ/(15 ε0)·(‖α_eff ê‖·E0/2π)²·k⁵·c_j (the diagonal of `noise`)
 
         The induced dipole p ∝ α_eff ê radiates with the pattern ``1 - |p̂·n|²``, whose mean of n_j² is
-        ``(2 - |p̂_j|²)/5``; the absorbed tweezer photons add 1 along the beam (z). So ::
+        ``(2 - |p̂_j|²)/5``. Each photon taken from the beam adds the momentum ħkA along z, the one of the
+        scattering force (`Trap.F_scattering`), with the Gouy factor A = 1 - 1/(k zR) of the focus. So ::
 
-            c_j = 2 - |p̂_j|² + 5 δ_jz,   |p̂_j|² = |(α_eff ê)_j|²/‖α_eff ê‖²
+            c_j = 2 - |p̂_j|² + 5 A² (σ_ext/σ_sca) δ_jz,   |p̂_j|² = |(α_eff ê)_j|²/‖α_eff ê‖²
 
-        which is (2, 1, 7) for a dipole along the polarisation y (an isotropic particle: then the
-        first entry is ``|α_eff|``).
+        With the dipole along the polarisation y (an isotropic particle: then the first entry is
+        ``|α_eff|``) this is (2, 1, 2 + 5A² σ_ext/σ_sca), where σ_ext/σ_sca is 1 without absorption:
+        (2, 1, 6.44) for a lossless particle in the default tweezer. The plane-wave limit A = 1 gives
+        the (2, 1, 7) of Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4); the factor A is that
+        of Tebbenjohanns et al., Phys. Rev. A 100, 043821 (2019), Eq. (4c).
         [Fm², ·]
         """
-        if self.has_default_polarisation:
-            if _has_scalar_polarisability(particle):
-                return abs(self.effective_polarisability(particle)), np.array([2.0, 1.0, 7.0])
-            p = particle.effective_polarisability_tensor(self.k) @ self.polarisation
-            magnitude = float(np.linalg.norm(p))
-            p_hat2 = np.abs(p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
-            return magnitude, 2 - p_hat2 + np.array([0.0, 0.0, 5.0])
-        # a general (complex) polarisation: the cycle-averaged emission pattern of the dipole
-        # p ∝ α_eff ê gives the weights 2 - |p_j|²/‖p‖² (plus 5 along the beam)
-        p = self.lab_effective_polarisability(particle) @ np.asarray(self.polarisation, dtype=complex)
-        magnitude = float(np.linalg.norm(p))
-        p_hat2 = np.abs(p / magnitude)**2 if magnitude > 0 else np.array([0.0, 1.0, 0.0])
-        return magnitude, 2 - p_hat2 + np.array([0.0, 0.0, 5.0])
+        magnitude, weights = self._recoil_weights(particle)
+        return magnitude, np.diag(weights).copy()
 
     @property
     def finite_difference_step(self):
@@ -676,27 +708,29 @@ class Tweezer(ForceElement):
 
     def noise(self, particle):
         """
-        Photon-recoil force noise of the tweezer light scattered by the particle, two-sided, diagonal
+        Photon-recoil force noise of the tweezer light scattered and absorbed by the particle,
+        two-sided, as a 3×3 matrix
         [N²/Hz]
 
         ::
 
-            S_j = π ħ/(15 ε0) · (|α_eff| · E0/2π)² · k⁵ · c_j,   (c_x, c_y, c_z) = (2, 1, 7)
+            S_ij = π ħ/(15 ε0) · (‖α_eff ê‖ · E0/2π)² · k⁵ · c_ij
+            c_ij = 2 δ_ij - Re(p̂_i p̂_j*) + 5 A² (σ_ext/σ_sca) δ_iz δ_jz,   p̂ = α_eff ê/‖α_eff ê‖
 
-        It is the force noise that heats a mode of frequency Ωj at the rate S_j/(2 m ħ Ωj) phonons
-        per second, `Trap.photon_recoil_heating_rates` (Jain et al., Phys. Rev. Lett. 116, 243601
-        (2016); Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4)). Not used by
-        FreeSpaceSimulation, which models no recoil heating. For an anisotropic particle the induced
-        dipole need not lie along the polarisation, and ``|α_eff|`` and c_j become ``‖α_eff ê‖`` and
-        the weights of `recoil_coefficients`.
+        The first two terms come from the emission pattern of the induced dipole, the last from the
+        photons taken from the beam (`recoil_coefficients`, the diagonal of c_ij). For an isotropic
+        particle ``‖α_eff ê‖ = |α_eff|``, and with the default polarisation (y) the matrix is diagonal;
+        a dipole that lies between two axes correlates the forces along them.
+
+        It is the force noise that heats a mode of frequency Ωj at the rate S_jj/(2 m ħ Ωj) phonons
+        per second, `Trap.photon_recoil_heating_rates` (Piotrowski et al., Nat. Phys. 19, 1009 (2023), Eq. (4),
+        for A = 1; Jain et al., Phys. Rev. Lett. 116, 243601 (2016) for the two axes across the beam). `Trap.theory`,
+        `Trap.T_eff` and the simulations without a cavity leave it out, with a LevisimWarning where it matters, unless
+        the attribute noise_in_simulation of the tweezer is set to True.
         """
-        if _has_scalar_polarisability(particle) and self.has_default_polarisation:
-            α = abs(self.effective_polarisability(particle))
-            prefactor = π * ħ / (15 * ε0) * (α * self.E0 / (2*π))**2 * self.k**5
-            return np.diag([2 * prefactor, prefactor, 7 * prefactor])
-        α, coefficients = self.recoil_coefficients(particle)
+        α, weights = self._recoil_weights(particle)
         prefactor = π * ħ / (15 * ε0) * (α * self.E0 / (2*π))**2 * self.k**5
-        return np.diag(coefficients * prefactor)
+        return prefactor * weights
 
     def __repr__(self):
         return (f'Tweezer(Power={self.Power / mW:.6g} mW, λ={self.λ / nm:.6g} nm, '

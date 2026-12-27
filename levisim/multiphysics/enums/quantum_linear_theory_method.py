@@ -115,7 +115,7 @@ class QuantumLinearTheoryMethod(Enum):
                 - different for optical spectra (homodyne, heterodyne, via input-output theory).
 
         TNT_LINEAR_AMPLIFIER_MODEL
-            » NOTE: 2020-05-26 -- Monteiro, Toros -- Quantum sensing and cooling in three-dimensional levitated cavity optomechanics -- PRR2
+            » NOTE: 2020-05-26 -- Toroš, Monteiro -- Quantum sensing and cooling in three-dimensional levitated cavity optomechanics -- PRR2
             » Appendix A of https://doi.org/10.1103/PhysRevResearch.2.023228
 
             Numerically inverts for T(ω), as above, but:
@@ -203,8 +203,8 @@ class QuantumLinearTheoryMethod(Enum):
                 - Gjn ≡ gjn·exp(-iφn) (for my code derivation)
                 - D(±2) → D(∓ 2) (for the analytic phase dependent derivation)
 
-            NOTE: this analytic derivation only works for x and y degrees of freedom i.e. those coupled
-            to the amplitude of the cavity light under coherent scattering (not z, which is coupled to the phase)
+            NOTE: φn is written for x and y, which couple to the amplitude of the cavity light under coherent
+            scattering. z couples to its phase: for z, φn stands for φn + π/2 (see `Dimension.φ_coupling`)
 
             The shared cavity mode operators are written in terms of the phase-dependent collective modes Q, Q†
                 a  = χC(ω)  [ i·gbar·Q  + √κ·a_in]
@@ -229,8 +229,8 @@ class QuantumLinearTheoryMethod(Enum):
                 χjn(ω) ≡ [-i(ω - Ωjn) + Γjn/2]⁻¹ ≡ mechanical susceptibility/response function
 
                 M_norm ≡ 1 + ηm·D(0) - ξC·P = collective normalisation function
-                D(n) ≡ ∑ gjn·μm(ω)·exp(iφn)
-                [D(n)]† = -D(-n) since [μm(ω)]† ≡ μm*(-ω) = -μm(ω)
+                D(m) ≡ ∑ gjn²·μjn(ω)·exp(i·m·φn) for m = 0, ±2
+                [D(m)]† = -D(-m) since [μjn(ω)]† ≡ μjn*(-ω) = -μjn(ω)
                 P ≡ D(0)² - D(2)·D(-2)
                 ξC(ω) ≡ χC(ω)·χC*(-ω) = ηm(ω) / 2iΔ
 
@@ -339,7 +339,6 @@ class QuantumLinearTheoryMethod(Enum):
     def is_analytic(self):
         """
         Boolean for whether the QLT method uses analytically derived phase-dependent functions
-        (valid for x,y couplings only, not z)
         """
         return self in [
             QuantumLinearTheoryMethod.ANALYTIC_INSIDE_CAVITY,

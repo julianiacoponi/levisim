@@ -23,6 +23,8 @@ __all__ = [
     'cavity_detuning',
     'optical_damping',
     'air_pressure',
+    'air_temperature',
+    'homodyne_angle',
     'evaluation_order',
 
     'all_parameters',

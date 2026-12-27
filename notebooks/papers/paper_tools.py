@@ -109,9 +109,9 @@ def heterodyne(mtrap, ω, drift_matrix=None):
     Same noise vector as `MultiTrap.heterodyne_spectrum(LINEAR_AMPLIFIER_MODEL)`:
     a_out = −√κ · [T(ω) c_in]_0 + a_in with T(ω) = (−iω − A)⁻¹. S_het − 1 is the normally ordered
     spectrum, so the ω > 0 side is anti-Stokes (∝ n) and the ω < 0 side Stokes (∝ n + 1).
-    `drift_matrix` replaces `mtrap.drift_matrix` A, e.g. with a direct coupling that levisim does not
-    model added to it (the Coulomb coupling in the Pontin et al. 2025 notebook); the noise inputs
-    stay those of `mtrap`.
+    `drift_matrix` replaces `mtrap.drift_matrix` A, e.g. to add a direct coupling written out by hand
+    (the Coulomb coupling in the Pontin et al. 2025 notebook, which compares two signs of it); the
+    noise inputs stay those of `mtrap`.
     """
     ω = np.atleast_1d(np.asarray(ω, dtype=float))
     n = mtrap.num_operators

@@ -2,7 +2,13 @@
 Mie theory for spheres beyond the dipole limit (optional backend: ``pip install levisim[mie]``)
 
 levisim's particles use the quasi-static (Rayleigh) dipole polarisability with the radiation
-reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the size parameter x = k r is small.
+reaction, α_eff = α/(1 - i k³α/(6πε0)), which is accurate while the field is uniform across the sphere,
+outside and inside: the size parameter x = k r and ``|n| x`` (n the refractive index of the sphere) must
+both be small. For silicon and metals the second is the stricter condition, and the absorption fails
+first (gold of 40 nm at 1064 nm: x = 0.24, ``|n| x`` = 1.7, σ_abs half of the exact value). Most of what the
+dipole model leaves out there is absorbed by the magnetic dipole b₁, in a metal by the eddy currents that
+the magnetic field of the light drives: for ``|n| x → 0`` it is ``x²|εr + 2|²/90`` of the absorption by the
+electric dipole, 2.3 % for gold of 5 nm.
 For larger spheres this module evaluates the exact Mie solution with the `miepython` package
 (Prahl, MIT licence, https://github.com/scottprahl/miepython) and gives
 
@@ -18,7 +24,9 @@ For larger spheres this module evaluates the exact Mie solution with the `miepyt
 Conventions: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
 (Wiley, 1983), Ch. 4 (Mie scattering by a sphere), with levisim's e^{-iωt} time dependence, so an
 absorbing material has Im εr > 0 and Im α > 0. miepython takes the refractive index as m = n - iκ,
-so the conjugate of levisim's index is passed. The sphere is in vacuum (or a dilute gas).
+so the conjugate of levisim's index is passed; the time dependence of the coefficients it returns
+depends on its version and settings and is detected (`mie_coefficients`). The sphere is in vacuum
+(or a dilute gas).
 
 Agreement with the dipole model for the default bead (r = 60.1 nm, εr = 1.98, λ = 1064 nm,
 x ≈ 0.355): see `compare_with_dipole` and the "Particles and materials" concepts page.
@@ -28,6 +36,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from levisim.core.constants import ε0, π
+from levisim.physics.material import _as_permittivity_value
 
 __all__ = [
     'MieComparison',
@@ -60,10 +69,10 @@ def mie_available():
 
 
 def _refractive_index(εr):
-    """√εr with Im n ≥ 0 (levisim's e^{-iωt}) for a scalar εr; anisotropic materials are refused"""
+    """√εr with Im n ≥ 0 (levisim's e^{-iωt}) for a scalar εr; anisotropic and gain materials are refused"""
     if np.ndim(εr) != 0:
         raise ValueError('Mie theory is for isotropic spheres; this material has a tensor permittivity')
-    n = np.sqrt(complex(εr))
+    n = np.sqrt(complex(_as_permittivity_value(εr)))
     return n if n.imag >= 0 else -n
 
 
@@ -80,8 +89,12 @@ def mie_coefficients(r, εr, λ, n_max=None):
     x = 2*π * float(r) / float(λ)
     a, b = miepython.coefficients(np.conj(n), x, n_pole=0 if n_max is None else int(n_max))
     a, b = np.atleast_1d(np.asarray(a, dtype=complex)), np.atleast_1d(np.asarray(b, dtype=complex))
-    # miepython uses the e^{+iωt} convention (m = n - ik); conjugate to convert to Bohren & Huffman's e^{-iωt}.
-    return np.conj(a), np.conj(b)
+    # miepython returns the coefficients for e^{-iωt} before version 3.4 and their conjugates (e^{+iωt}) from
+    # 3.4 on, unless its set_time_convention switches back. The sign of Im a_1 of a small lossless sphere,
+    # negative for e^{-iωt} (a_1 ≈ -i(2x³/3)(m² - 1)/(m² + 2)), tells which one is active
+    if np.ravel(miepython.coefficients(1.5 + 0j, 0.1)[0])[0].imag > 0:
+        a, b = np.conj(a), np.conj(b)
+    return a, b
 
 
 def mie_cross_sections(r, εr, λ):
@@ -138,6 +151,10 @@ class MieComparison:
     - mie, dipole: the cross sections {'σ_ext', 'σ_sca', 'σ_abs'} [m²]
     - multipole_fraction: the share of σ_sca not in the electric dipole a₁,
       ``1 - 3|a₁|²/Σ(2n+1)(|a_n|²+|b_n|²)`` [·]
+
+    The ratios are those of the dipole model to Mie theory. For a metal look at `absorption_ratio` too: with
+    gold of 20 nm at 1064 nm the polarisability and the scattering agree to 1 and 2 %, but the dipole
+    model absorbs 26 % less.
     """
     r: float
     λ: float
@@ -158,6 +175,16 @@ class MieComparison:
     def scattering_ratio(self):
         """σ_sca(dipole)/σ_sca(Mie), the ratio that sets the recoil heating [·]"""
         return self.dipole['σ_sca'] / self.mie['σ_sca']
+
+    @property
+    def extinction_ratio(self):
+        """σ_ext(dipole)/σ_ext(Mie), the ratio that sets the scattering force of a small sphere [·]"""
+        return self.dipole['σ_ext'] / self.mie['σ_ext']
+
+    @property
+    def absorption_ratio(self):
+        """σ_abs(dipole)/σ_abs(Mie), the ratio that sets the heating by the light (NaN for a lossless sphere) [·]"""
+        return self.dipole['σ_abs'] / self.mie['σ_abs'] if self.εr.imag else np.nan
 
 
 def compare_with_dipole(sphere, λ=None):

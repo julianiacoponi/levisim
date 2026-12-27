@@ -64,12 +64,19 @@ LEVISIM_DEFAULT_SILICA = Material(
     # (a measurement, a supplier value or a fit) is not recorded. It is inconsistent with ρ = 1850
     # under Lorentz-Lorenz (see notes) and kept for continuity with published numbers
     permittivity=1.98,
+    # the diamagnetic susceptibility of FUSED_SILICA (below) scaled with the density,
+    # -11.28 × 10⁻⁶ × 1850/2201
+    χ_m=-9.5e-6,
     references={
         'ρ': (
             'microParticles GmbH SiO2-R specification (1.85 g/cm³), https://www.microparticles-shop.de/'
             'Monodisperse-Particles-for-Research-Purposes/Silica-particles-SiO2-R-in-the-size-range-150-nm-25-m:::1_6.html'
         ),
         'εr': 'value used in earlier group simulations; source not recorded',
+        'χ_m': (
+            'SiO2 of FUSED_SILICA scaled with the density, -11.28 × 10⁻⁶ × 1850/2201: Houlton et al., '
+            'Rev. Sci. Instrum. 89, 125107 (2018), doi:10.1063/1.5051667, Table 1'
+        ),
     },
     notes=(
         'The default material of Bead(). KNOWN INCONSISTENCY, kept deliberately: ρ and εr are not '
@@ -142,8 +149,15 @@ SILICON = Material(
     # NIST SRD 126 Table 1: Si, 2.330 g/cm³
     ρ=2330.0,
     permittivity=SILICON_NK,
+    # measured -6.4 × 10⁻⁶ cm³ per mole of Si2 (cgs), i.e. 4π·(-6.4e-6 cm³)·ρ/(2 × 28.09 g) in SI: Ohno,
+    # Mauri and Louie, Phys. Rev. B 56, 1009 (1997), read in Table 2 of Lü et al., arXiv:2505.06585
+    χ_m=-3.3e-6,
     references={
         'ρ': NIST_SRD_126 + ' (Si: 2.330 g/cm³)',
+        'χ_m': (
+            'measured -6.4 × 10⁻⁶ cm³ per mole of Si2: Ohno, Mauri and Louie, Phys. Rev. B 56, 1009 (1997), '
+            'doi:10.1103/PhysRevB.56.1009, as given in Table 2 of Lü et al., https://arxiv.org/abs/2505.06585'
+        ),
         'εr(0.25-1.45 μm)': 'Green, Sol. Energ. Mat. Sol. Cells 92, 1305 (2008), doi:10.1016/j.solmat.2008.06.009',
         'εr(1.5-14 μm)': 'Li, J. Phys. Chem. Ref. Data 9, 561 (1980), doi:10.1063/1.555624',
         'tables': 'refractiveindex.info database (CC0), https://github.com/polyanskiy/refractiveindex.info-database, '
@@ -172,8 +186,16 @@ DIAMOND = Material(
     # https://www.ioffe.ru/SVA/NSM/Semicond/Diamond/basic.html
     ρ=3515.0,
     permittivity=DIAMOND_NK,
+    # measured -11.8 × 10⁻⁶ cm³ per mole of C2 (cgs), i.e. 4π·(-11.8e-6 cm³)·ρ/(2 × 12.01 g) in SI: Mauri
+    # and Louie, Phys. Rev. Lett. 76, 4246 (1996), Table II; the CRC Handbook has the same -2.2 × 10⁻⁵
+    # (as quoted by Elahi et al., arXiv:2411.02325)
+    χ_m=-2.2e-5,
     references={
         'ρ': 'Ioffe NSM archive, Diamond basic parameters (3.515 g/cm³), https://www.ioffe.ru/SVA/NSM/Semicond/Diamond/basic.html',
+        'χ_m': (
+            'measured -11.8 × 10⁻⁶ cm³ per mole of C2: Mauri and Louie, Phys. Rev. Lett. 76, 4246 (1996), '
+            'doi:10.1103/PhysRevLett.76.4246, Table II'
+        ),
         'εr': 'Phillip and Taft, Phys. Rev. 136, A1445 (1964), doi:10.1103/PhysRev.136.A1445',
         'tables': 'refractiveindex.info database (CC0), https://github.com/polyanskiy/refractiveindex.info-database, '
                   'shipped as levisim/physics/optical_data/diamond_phillip1964.csv',
@@ -183,8 +205,8 @@ DIAMOND = Material(
         'Diam. Relat. Mater. 135, 109837 (2023), doi:10.1016/j.diamond.2023.109837) gives n = 2.3744 at '
         '1064 nm and 2.3682 at 1550 nm, against 2.3902 and 2.3878 here. The table is sparse in the near '
         'infrared (rows at 1.03, 1.24, 1.55 and 2.07 μm), so interpolated values between rows carry the '
-        'linear-interpolation error (below 1e-4 in n). Nanodiamonds contain sp² carbon and are less '
-        'dense (about 3.1-3.2 g/cm³).'
+        'linear-interpolation error (up to about 3e-4 in n, 1.4e-4 at 1064 nm). Nanodiamonds contain sp² '
+        'carbon and are less dense (about 3.1-3.2 g/cm³).'
     ),
 )
 
@@ -202,14 +224,24 @@ VATERITE = Material(
     ρ=2540.0,
     # body frame: optic axis along z
     permittivity=np.diag([_vaterite_no**2, _vaterite_no**2, _vaterite_ne**2]),
+    # calcite, the other crystal of CaCO3: mean of the measured principal values -11.72 (twice) and
+    # -12.82 × 10⁻⁶ of a pure single crystal, Schmidt, Günther and Hirt, Tectonophysics 418, 63 (2006),
+    # read in Hamrle, Machek and Kusbach, arXiv:2609.38451, Table 1
+    χ_m=-1.2e-5,
     references={
         'ρ': 'Arita et al., Sci. Adv. 6, eaaz9858 (2020), doi:10.1126/sciadv.aaz9858',
         'εr': 'Bishop et al., Phys. Rev. Lett. 92, 198104 (2004), doi:10.1103/PhysRevLett.92.198104',
+        'χ_m': (
+            'pure calcite, mean -12.08 × 10⁻⁶: Schmidt, Günther and Hirt, Tectonophysics 418, 63 (2006), '
+            'doi:10.1016/j.tecto.2005.12.019, as given in Table 1 of Hamrle et al., https://arxiv.org/abs/2609.38451'
+        ),
     },
     notes=(
         'Bulk-crystal indices without a stated wavelength (treated as non-dispersive). Synthetic '
         'vaterite spheres are polycrystalline with a spherulitic optic-axis structure, and their '
-        'effective birefringence is smaller, Δn ≈ 0.06-0.09 (e.g. Arita 2020 measured 0.09 ± 0.02).'
+        'effective birefringence is smaller, Δn ≈ 0.06-0.09 (e.g. Arita 2020 measured 0.09 ± 0.02). '
+        'χ_m is that of calcite (2.71 g/cm³), the other crystal of CaCO3; scaled with the density it '
+        'would be -1.13 × 10⁻⁵.'
     ),
 )
 
@@ -225,11 +257,18 @@ GOLD = Material(
     # NIST SRD 126 Table 1: Au, 19.32 g/cm³
     ρ=19320.0,
     permittivity=GOLD_NK,
+    # bulk gold, -28 × 10⁻⁶ cm³/mol (cgs), i.e. 4π·(-28e-6 cm³)·ρ/(196.97 g) in SI: Reich, Leitus and
+    # Feldman, arXiv:cond-mat/0606375
+    χ_m=-3.45e-5,
     # Matula, J. Phys. Chem. Ref. Data 8, 1147 (1979), doi:10.1063/1.555614: bulk Au DC conductivity at 293 K
     conductivity=4.52e7,
     references={
         'ρ': NIST_SRD_126 + ' (Au: 19.32 g/cm³)',
         'εr': 'Olmon et al., Phys. Rev. B 86, 235147 (2012), doi:10.1103/PhysRevB.86.235147 (evaporated gold)',
+        'χ_m': (
+            'bulk gold, -28 × 10⁻⁶ cm³/mol: Reich, Leitus and Feldman, Observation of magnetism in Au thin '
+            'films, https://arxiv.org/abs/cond-mat/0606375'
+        ),
         'conductivity': (
             'Matula, J. Phys. Chem. Ref. Data 8, 1147 (1979), doi:10.1063/1.555614 '
             '(bulk gold at 293 K: ρ_e = 2.214 × 10⁻⁸ Ω·m, σ = 4.52 × 10⁷ S/m)'
@@ -284,9 +323,8 @@ PYROLYTIC_GRAPHITE = Material(
         'Anisotropic diamagnet and conductor (body z = c axis, normal to the sheets). χ_m depends on the '
         'grade and falls in magnitude with temperature (about 1 ppm/K out of plane); ρ depends on the '
         'grade (about 2.1-2.26 g/cm³). The conductivity is a tensor: in-plane 2 × 10⁵ S/m, along the c '
-        'axis 200 S/m, and is grade-dependent. EddyCurrentDamping needs an isotropic σ: pass '
-        'conductivity=... explicitly (the in-plane value bounds the sphere damping from above, the c-axis '
-        'value from below). No optical data here (graphite is absorbing and optically anisotropic).'
+        'axis 200 S/m, and is grade-dependent. No optical data here (graphite is absorbing and optically '
+        'anisotropic).'
     ),
 )
 

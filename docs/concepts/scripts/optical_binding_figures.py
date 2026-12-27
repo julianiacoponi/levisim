@@ -27,7 +27,6 @@ from plotly_style import (  # noqa: E402
 )
 
 from levisim.core.constants import π  # noqa: E402
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.core.units import mW, nm, μm  # noqa: E402
 from levisim.physics import Bead, OpticalBinding, Trap, Tweezer  # noqa: E402
 
@@ -55,7 +54,6 @@ def axial_rates(d0, Δφ, axis=(1, 0, 0)):
 
 
 def compute(quick=False):
-    set_console_level('ERROR')
     n_sep = 80 if quick else 301
     n_ph = 60 if quick else 181
     separations = np.linspace(1.0, 6.0, n_sep) * μm

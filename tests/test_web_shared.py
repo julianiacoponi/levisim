@@ -551,7 +551,7 @@ PRESET_REGIMES = {
         'slezak_uhv': lambda t: t['is_levitated'],
         'hsu_nanodiamond': lambda t: t['is_levitated'],
         'graphite': lambda t: t['is_levitated'],
-        'bismuth': lambda t: t['is_levitated'] and t['gamma_eddy_y_Hz'] > 0,
+        'bismuth': lambda t: t['is_levitated'] and t['gamma_eddy_y_Hz'] > 10 * t['gamma_gas_Hz'],   # called eddy-damped
         'drop_escape': lambda t: not t['is_levitated'],
     },
     'two_tone_entanglement': {
@@ -562,9 +562,11 @@ PRESET_REGIMES = {
         'parametric_unstable': lambda t: not t['stable'],
     },
     'dark_focus_tweezer': {
-        'almeida2023': lambda t: t['trapped'],
-        'tight_bottle': lambda t: t['trapped'],
-        'phase_detuned': lambda t: t['trapped'] and t['barrier_z_kT'] < 180,
+        # radiation pressure is not in the model: it must be small, but for the large sphere of the paper
+        'small_sphere': lambda t: t['trapped'] and t['scattering_ratio'] < 0.1,
+        'almeida2023': lambda t: t['trapped'] and t['scattering_ratio'] > 0.5,
+        'tight_bottle': lambda t: t['trapped'] and t['scattering_ratio'] < 0.1,
+        'phase_detuned': lambda t: t['trapped'] and t['barrier_z_kT'] < 40,
         'pure_lg_lost': lambda t: not t['trapped'],
         'high_index_unstable': lambda t: not t['trapped'],
     },
@@ -960,7 +962,7 @@ def test_compare_unit_conversion_and_light_palette():
       skippedIncompatibleY: !ghostPsd,
     }}));
     """)
-    assert out['xs'] == pytest.approx([-0.075, 0.0, 0.075], rel=1e-12)
+    assert out['xs'] == pytest.approx([-0.075, 0.0, 0.075], rel=1e-12, abs=0)
     assert out['key'] == '__ghost__A::U'
     assert out['colorLight'] == '#475569'
     assert out['skippedIncompatibleY'] is True
@@ -975,8 +977,8 @@ def test_lab_apps_fetch_race_guards_labels_and_schematic_zindex():
 
     # B-12: Two-Tone footer guards unstable sentinels and does not clamp ratio to 0.94
     tt = _read('two_tone_entanglement', 'app.js')
-    assert "tel.stable ? tel.nu_tilde.toFixed(3) : '∞'" in tt
-    assert "tel.stable ? tel.duan_ratio.toFixed(2) : '∞'" in tt
+    assert "stable ? tel.nu_tilde_floquet.toFixed(3) : '∞'" in tt
+    assert "stable ? tel.duan_ratio_floquet.toFixed(2) : '∞'" in tt
     assert 'Math.min(0.94, p.ratio)' not in tt
     assert 'G_+/G_− ≥ 1: unstable' in tt
 

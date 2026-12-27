@@ -239,8 +239,14 @@ def _loop_B_local(u0, u1, u2, a, current, μ0, out):
 
 @njit(cache=True, error_model='numpy')
 def _loop_BJ_local(u, a, current, h, μ0, B, J):
-    """B and the fourth-order central-difference Jacobian of CurrentLoop at one local point"""
+    """
+    B and the fourth-order central-difference Jacobian of CurrentLoop at one local point; the step h grows
+    with the distance beyond 10 a (MagneticFieldSource._central_difference)
+    """
     _loop_B_local(u[0], u[1], u[2], a, current, μ0, B)
+    d = math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2])
+    if d > 10.0 * a:
+        h = h * (d / a)
     offsets = (-2.0, -1.0, 1.0, 2.0)
     weights = (1.0 / 12.0, -8.0 / 12.0, 8.0 / 12.0, -1.0 / 12.0)
     value = np.empty(3)

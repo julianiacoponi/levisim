@@ -2,11 +2,13 @@
 !>
 !> Implements the standard xoshiro256++ generator of Blackman & Vigna,
 !> "Scrambled Linear Pseudorandom Number Generators", ACM Trans. Math. Softw. 47(4),
-!> Article 36 (2021), DOI: 10.1145/3460772.
+!> Article 36 (2021), DOI: 10.1145/3460772. The state is seeded with SplitMix64 (Steele, Lea &
+!> Flood, OOPSLA 2014, DOI: 10.1145/2660193.2660195), as they recommend, so that the streams of
+!> neighbouring seeds (the runs 0, 1, 2, ... of an ensemble) are uncorrelated.
 !>
-!> Modular 64-bit unsigned addition is implemented via 32-bit halves (`u64_add`) so that
-!> every operation is 100% standard Fortran 2008 with zero signed-integer overflow
-!> undefined behaviour, and state is fully re-entrant via `rng_state`.
+!> Modular 64-bit unsigned addition (`u64_add`, via 32-bit halves) and multiplication (`u64_mul`)
+!> are written so that every operation is 100% standard Fortran 2008 with zero signed-integer
+!> overflow undefined behaviour, and state is fully re-entrant via `rng_state`.
 module levisim_rng
     use levisim_constants, only: dp, i64
     implicit none
@@ -49,32 +51,31 @@ contains
         res    = ior(iand(sum_lo, mask32), ishft(sum_hi, 32))
     end function u64_add
 
-    !> Pure bitwise xorshift64 step (zero signed-overflow UB) to expand a 64-bit seed.
-    pure function xorshift64(x) result(z)
-        integer(i64), intent(in) :: x
-        integer(i64)             :: z
-        z = x
-        if (z == 0_i64) z = int(z'2545f4914f6cdd1d', i64)
-        z = ieor(z, ishft(z, 13))
-        z = ieor(z, ishft(z, -7))
-        z = ieor(z, ishft(z, 17))
-    end function xorshift64
+    !> Exact modular 64-bit unsigned product (a * b) mod 2^64: the sum of a * 2^k over the bits k of b.
+    pure function u64_mul(a, b) result(res)
+        integer(i64), intent(in) :: a, b
+        integer(i64)             :: res
+        integer                  :: k
 
-    !> Initialise `state` deterministically from a 64-bit integer `seed`.
+        res = 0_i64
+        do k = 0, 63
+            if (btest(b, k)) res = u64_add(res, ishft(a, k))
+        end do
+    end function u64_mul
+
+    !> Initialise `state` with four consecutive words of SplitMix64 started at the 64-bit integer `seed`.
     subroutine rng_seed(state, seed)
         type(rng_state), intent(out) :: state
         integer(i64), intent(in)     :: seed
-        integer(i64) :: x
+        integer(i64) :: x, z
         integer :: i
 
-        x = ieor(seed, int(z'517cc1b727220a95', i64))
+        x = seed
         do i = 1, 4
-            x = xorshift64(x)
-            state%s(i) = x
-        end do
-        ! Warm up state
-        do i = 1, 16
-            x = rng_next_u64(state)
+            x = u64_add(x, int(z'9e3779b97f4a7c15', i64))
+            z = u64_mul(ieor(x, ishft(x, -30)), int(z'bf58476d1ce4e5b9', i64))
+            z = u64_mul(ieor(z, ishft(z, -27)), int(z'94d049bb133111eb', i64))
+            state%s(i) = ieor(z, ishft(z, -31))
         end do
         state%has_spare = .false.
         state%spare = 0.0_dp

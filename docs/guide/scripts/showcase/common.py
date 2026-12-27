@@ -11,7 +11,6 @@ site (``docs/_ext/levisim_plotly.py`` runs it at build time). Run a script direc
 import sys
 from pathlib import Path
 
-from levisim.core.logger import set_console_level
 from levisim.core.plotting import set_plt_rcParams_to_xmgrace_style
 
 DOCS_DIR = Path(__file__).resolve().parents[3]
@@ -38,11 +37,6 @@ from plotly_style import (  # noqa: E402, F401
 FIGURES = Path(__file__).resolve().parents[2] / 'figures' / 'showcase'
 PLOT_DATA = DOCS_DIR / '_plot_data'
 DOCS_URL = 'https://julianiacoponi.github.io/levisim/showcase/'
-
-
-def quiet_console():
-    """Console logging at ERROR: sweeps build many systems on purpose, some unstable, and their WARNINGs are expected."""
-    set_console_level('ERROR')
 
 
 def setup_matplotlib():

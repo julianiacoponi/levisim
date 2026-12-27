@@ -9,9 +9,6 @@ spectral densities, so that dW_k has variance S_k dt. The random numbers come fr
 declares how many normals it consumes per noise and per step (`num_stages`), so any simulation that
 provides F, G and S can use any integrator without knowing its internals.
 
-These are the schemes of levisim's free-space `Simulation`, moved here unchanged: the arithmetic is
-written exactly as before, so seeded trajectories are bit-identical to earlier versions.
-
 - `KasdinRK4` ('vector_4'): Kasdin's four-stage stochastic Runge-Kutta method (3rd-order deterministic;
   N. J. Kasdin, J. Guid. Control Dyn. 18(1), 114-120 (1995))
 - `Heun` ('vector_2'): improved Euler (Heun) scheme for additive noise, strong order 1 (Kloeden and
@@ -28,6 +25,7 @@ For exact linear Gaussian SDEs (e.g. `CavitySimulation`), see `van_loan_discreti
 import numpy as np
 
 from levisim.core.logger import logger
+from levisim.core.utils import symmetric_root
 
 __all__ = [
     'BAOAB',
@@ -62,7 +60,7 @@ class Integrator:
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         """
         Integrates dX = drift(t, X) dt + G dW from X0 over the time points in time_array
@@ -81,6 +79,10 @@ class Integrator:
             project: optional callable X -> X applied to the state after every full step (a
                 projection onto a constraint manifold, e.g. renormalising the quaternion of a
                 rigid body); None (the default) leaves the steps untouched
+            impulse: optional callable (t0, t1) -> the change of the state between t0 and t1 by
+                impulsive forces, which drift leaves out (the kicks of a trap). It is applied as a
+                constant force over each step, impulse(t, t + Δt)/Δt, so a pulse delivers its whole
+                impulse even if it is shorter than a step or starts within one
 
         Returns X of shape (len(time_array) + 1, len(X0)), with X[0] = X0.
         """
@@ -88,6 +90,11 @@ class Integrator:
 
     def __repr__(self):
         return f'{type(self).__name__}(name={self.name!r})'
+
+
+def _step_end(time_array, n, Δt):
+    """End of step n: the start of the next one, so that the steps cover the time without gaps [s]"""
+    return time_array[n + 1] if n + 1 < len(time_array) else time_array[n] + Δt
 
 
 def _allocate(X0, num_steps):
@@ -111,9 +118,8 @@ class KasdinRK4(Integrator):
     Γ_num ≈ (1/12) Ω⁴ Δt³ on an oscillator of angular frequency Ω. In high vacuum where Γ ≲ Γ_num
     this drains thermal energy and violates equipartition: the stationary energy is
     ≈ k_B T Γ / (Γ + Γ_num) (e.g. 0.03 k_B T along z of the default Trap at 1e-6 mbar and
-    Δt = 0.1 μs); use `BAOAB` ('baoab') or choose Δt small enough that (1/12) Ω⁴ Δt³ ≪ Γ.
-    `FreeSpaceSimulation` (and hence `MultiParticleFreeSpaceSimulation`) warns when Γ < 10 Γ_num on
-    any axis.
+    Δt = 0.1 μs); use `BAOAB` ('baoab') or choose Δt small enough that (1/12) Ω⁴ Δt³ ≪ Γ. The
+    simulations warn when an energy changes by more than 10 % (`levisim.simulation.time_step`).
     """
     name = 'vector_4'
     num_stages = 4
@@ -142,7 +148,7 @@ class KasdinRK4(Integrator):
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         num_steps = len(time_array)
         X = _allocate(X0, num_steps)
@@ -177,6 +183,9 @@ class KasdinRK4(Integrator):
                     g2 = noise_apply(Xn, dW2)
                     g3 = noise_apply(Xn, dW3)
                     g4 = noise_apply(Xn, dW4)
+                if impulse is not None:
+                    f = impulse(t, _step_end(time_array, n, Δt)) / Δt
+                    g1, g2, g3, g4 = g1 + f, g2 + f, g3 + f, g4 + f
 
                 # step 1
                 K1 = (drift(t, Xn) + g1)*Δt
@@ -225,10 +234,12 @@ class Heun(Integrator):
     With b = G·√S_k constant (additive noise) the ±S√Δt terms cancel exactly in K1 + K2, so S need
     not be drawn: the scheme reduces to Heun's method with one ΔW per step.
 
-    Stability note: on a harmonic oscillator with damping Γ and frequency Ω, Heun has an
-    amplification factor ``|1 + λΔt + ½(λΔt)²| > 1`` whenever Γ < (1/4) Ω⁴ Δt³, causing exponential
-    numerical blow-up in lightly damped / high-vacuum traps. Use `BAOAB` ('baoab') or `KasdinRK4`
-    ('vector_4') instead.
+    Stability note: Heun adds energy to an oscillator of frequency Ω at the rate (1/4) Ω⁴ Δt³. Against
+    a damping Γ the stationary energy is ≈ k_B T Γ / (Γ - (1/4) Ω⁴ Δt³), and for a smaller Γ
+    (amplification factor ``|1 + λΔt + ½(λΔt)²| > 1``) the motion blows up exponentially, as in lightly
+    damped / high-vacuum traps. It also raises the frequency by the fraction (ΩΔt)²/6. Use `BAOAB`
+    ('baoab') or `KasdinRK4` ('vector_4') instead; the simulations warn when an energy changes by more
+    than 10 % or a frequency by more than 1 % (`levisim.simulation.time_step`).
     """
     name = 'vector_2'
     num_stages = 1
@@ -240,7 +251,7 @@ class Heun(Integrator):
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         num_steps = len(time_array)
         X = _allocate(X0, num_steps)
@@ -254,6 +265,8 @@ class Heun(Integrator):
                 n = start + k
                 t = time_array[n]
                 dP_k = dP[k] if noise_apply is None else noise_apply(X[n], dW[k])
+                if impulse is not None:
+                    dP_k = dP_k + impulse(t, _step_end(time_array, n, Δt))
                 K1 = drift(t, X[n])*Δt + dP_k
                 K2 = drift(t + Δt, X[n] + K1)*Δt + dP_k
                 X[n + 1] = X[n] + 0.5 * (K1 + K2)
@@ -270,7 +283,7 @@ def _ou_coefficients(gamma, G_p, S, Δt):
     with Var(dW_k) = S_k dt over step Δt (Risken, The Fokker-Planck Equation, 2nd ed. (Springer,
     1989), Ch. 3 §3.1-3.2).
 
-    Returns c_ou = exp(-gamma Δt) (shape (d,)) and L_ou (shape (d, d)) such that
+    Returns c_ou = exp(-gamma Δt) (shape (d,)) and the symmetric root L_ou (shape (d, d)),
     L_ou @ L_ou.T = Σ_OU, where (Σ_OU)_{ab} = D_{ab} * (1 - exp(-(gamma_a + gamma_b) Δt)) / (gamma_a + gamma_b)
     with D = G_p diag(S) G_p.T (and the exact limit Δt when gamma_a + gamma_b = 0).
     """
@@ -290,16 +303,7 @@ def _ou_coefficients(gamma, G_p, S, Δt):
         -np.expm1(-x) / safe_gsum,
         Δt * (1.0 - 0.5 * x + (x * x) / 6.0),
     )
-    sigma_ou = 0.5 * (D * phi + (D * phi).T)
-    diag = np.diag(sigma_ou)
-    # relative test: Σ_OU is a momentum covariance, ~1e-45 kg² m² s⁻² in SI units, so an absolute
-    # floor would treat any correlated noise as diagonal
-    off_diag = np.max(np.abs(sigma_ou - np.diag(diag)))
-    if off_diag <= 1e-12 * np.max(np.abs(diag)):
-        return c_ou, np.diag(np.sqrt(np.clip(diag, 0.0, None)))
-    eigvals, eigvecs = np.linalg.eigh(sigma_ou)
-    L_ou = eigvecs * np.sqrt(np.clip(eigvals, 0.0, None))
-    return c_ou, L_ou
+    return c_ou, symmetric_root(D * phi)
 
 
 class BAOAB(Integrator):
@@ -316,6 +320,8 @@ class BAOAB(Integrator):
         A (Δt/2):  q ← q + ½ Δt M⁻¹ p
         B (Δt/2):  p ← p + ½ Δt F(t + Δt, q)
 
+    An impulse J of the step (see `Integrator.integrate`) is added as ½ J in each of the two B steps.
+
     Properties:
 
     - When Γ = 0 and S = 0, reduces identically to symplectic Velocity-Verlet (zero secular energy
@@ -326,6 +332,10 @@ class BAOAB(Integrator):
       an O(Δt²) error, ⟨p²⟩ = m k_B T [1 - (ΩΔt)²/4].
     - Requires canonical (q, p) state vectors of length 6N (3D particles) or 2 (1D oscillator), with
       noise acting only on momenta.
+    - The momenta may enter the drift only as above: a velocity p/m and a friction -Γj·pj with a
+      constant rate per coordinate. Any other force that depends on p (the magnetic force on a
+      charge, a friction that depends on the position) raises a ValueError, since the splitting
+      would leave it out.
     """
     name = 'baoab'
     num_stages = 1
@@ -350,7 +360,7 @@ class BAOAB(Integrator):
 
     def integrate(
         self, drift, G, S, X0, time_array, Δt, noise_chunks, *,
-        debug=False, trace_steps=False, project=None, noise_apply=None,
+        debug=False, trace_steps=False, project=None, noise_apply=None, impulse=None,
     ):
         if noise_apply is not None:
             raise ValueError('BAOAB does not support state-dependent noise_apply')
@@ -366,12 +376,20 @@ class BAOAB(Integrator):
         if np.any(G[q_idx]):
             raise ValueError('BAOAB requires noise to act only on momenta (G[q_idx] must be zero)')
 
+        def refuse(t):
+            raise ValueError(
+                "RK_method='baoab' integrates dq = p/m dt, dp = F(t, q) dt - Γ p dt + noise with a constant friction rate Γ for"
+                f' each coordinate, but this drift depends on the momenta in another way (seen at t = {t:.4g} s), which would be'
+                " left out: use RK_method='vector_4'"
+            )
+
         # Infer inverse masses M⁻¹ and diagonal damping Γ from the linear p-dependence of drift
         t0 = float(time_array[0])
         X_base = np.asarray(X0, dtype=float).copy()
         X_base[p_idx] = 0.0
         inv_m = np.empty(d_p, dtype=float)
         gamma = np.empty(d_p, dtype=float)
+        others = np.zeros(dim)      # the largest effect of a momentum on the other coordinates
         for i in range(d_p):
             X_plus = X_base.copy()
             X_minus = X_base.copy()
@@ -380,9 +398,40 @@ class BAOAB(Integrator):
             diff = 0.5 * (drift(t0, X_plus) - drift(t0, X_minus))
             inv_m[i] = diff[q_idx[i]]
             gamma[i] = -diff[p_idx[i]]
+            diff[[q_idx[i], p_idx[i]]] = 0.0
+            others = np.maximum(others, np.abs(diff))
+        # a rate that changes a momentum by less than 0.1 % in the whole run does not matter
+        slow = 1e-3 / (num_steps * Δt)
+        if (np.any(others[q_idx] > 1e-9 * np.max(np.abs(inv_m)))
+                or np.any(others[p_idx] > 1e-9 * np.max(np.abs(gamma)) + slow)):
+            refuse(t0)
 
         c_ou, L_ou = _ou_coefficients(gamma, G[p_idx], S, Δt)
         half_dt = 0.5 * Δt
+        axes = 3 if dim % 6 == 0 else 1     # per particle
+
+        def largest(values):
+            """The largest magnitude among the axes of each particle, for each of them"""
+            return np.repeat(np.max(np.abs(values).reshape(-1, axes), axis=1), axes)
+
+        def check_momenta(t, Xn, F):
+            """Refuses a drift that in the state Xn, with the force F at its positions, is not (M⁻¹p, F - Γp)"""
+            if not np.all(np.isfinite(Xn)):
+                return
+            p = Xn[p_idx]
+            dX = np.asarray(drift(t, Xn), dtype=float)
+            v, friction = inv_m * p, gamma * p
+            # Forces that cancel, as those on a particle at rest in its equilibrium, leave their rounding errors in F and dX.
+            # Their size is not known here, but that of the force on a particle pushed aside by its own coordinate or by 1 μm is:
+            # it is found from a displacement 10⁶ times smaller.
+            nearby = Xn.copy()
+            nearby[p_idx] = 0.0
+            nearby[q_idx] += 1e-6 * (np.abs(Xn[q_idx]) + 1e-6)
+            pushed = 1e6 * (np.asarray(drift(t, nearby), dtype=float)[p_idx] - F)
+            negligible = 1e-9 * (largest(F) + largest(friction)) + 1e-12 * largest(pushed) + slow * largest(p)
+            if (np.any(np.abs(dX[q_idx] - v) > 1e-9 * largest(v))
+                    or np.any(np.abs(dX[p_idx] - (F - friction)) > negligible)):
+                refuse(t)
 
         # Initial conservative force F(t_0, q_0) (FSAL: reused at the start of each subsequent step)
         X_zero_p = X_base.copy()
@@ -394,6 +443,11 @@ class BAOAB(Integrator):
                 n = start + k
                 q = X[n, q_idx]
                 p = X[n, p_idx]
+                t_next = _step_end(time_array, n, Δt)
+                if impulse is not None:
+                    # kept apart from F, which the next step uses again
+                    half_J = 0.5 * impulse(time_array[n], t_next)[p_idx]
+                    p = p + half_J
 
                 # B (half kick)
                 p_half = p + half_dt * F
@@ -404,17 +458,22 @@ class BAOAB(Integrator):
                 # A (half drift)
                 q_next = q_half + half_dt * inv_m * p_ou
                 # B (half kick at t_{n+1}, q_{n+1})
-                t_next = float(time_array[n + 1]) if n + 1 < num_steps else float(time_array[n]) + Δt
                 X_zero_p[q_idx] = q_next
-                F = np.asarray(drift(t_next, X_zero_p), dtype=float)[p_idx]
+                F = np.asarray(drift(float(t_next), X_zero_p), dtype=float)[p_idx]
                 p_next = p_ou + half_dt * F
+                if impulse is not None:
+                    p_next = p_next + half_J
 
                 X[n + 1, q_idx] = q_next
                 X[n + 1, p_idx] = p_next
                 if project is not None:
                     X[n + 1] = project(X[n + 1])
+                    X_zero_p[q_idx] = X[n + 1, q_idx]
+                    F = np.asarray(drift(float(t_next), X_zero_p), dtype=float)[p_idx]
                 if trace_steps:
                     logger.trace('BAOAB loop #{}: dP={}, X={}', n + 1, dP[k], X[n + 1])
+            if len(normals):
+                check_momenta(float(t_next), X[n + 1], F)
         return X
 
 

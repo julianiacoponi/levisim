@@ -12,7 +12,7 @@ import matplotlib
 import numpy as np
 import pytest
 
-from levisim.core.units import degrees
+from levisim.core.units import Hz, degrees
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
 
@@ -75,12 +75,20 @@ def test_readme_phonon_occupancy_snippet_gives_the_quoted_numbers(tmp_path, monk
 
 @pytest.mark.skipif(not (REPO_ROOT / 'docs').is_dir(), reason='docs/ not present (e.g. sdist/wheel run)')
 def test_cavity_spectra_guide_snippets_run(tmp_path, monkeypatch):
-    """The code blocks of docs/guide/cavity_spectra.md run in order (one imported a removed module)"""
+    """
+    The code blocks of docs/guide/cavity_spectra.md run in order, for a stable system whose narrowest
+    line has the quoted width and is resolved by the frequency grid
+    """
     monkeypatch.chdir(tmp_path)
     text = (REPO_ROOT / 'docs' / 'guide' / 'cavity_spectra.md').read_text(encoding='utf-8')
     namespace = {}
     for block in re.findall(r'```python\n(.*?)```', text, flags=re.DOTALL):
         exec(compile(block, 'cavity_spectra.md', 'exec'), namespace)
+    mtrap = namespace['mtrap']
+    assert mtrap.is_stable
+    width = -2 * mtrap.max_growth_rate
+    assert width / Hz == pytest.approx(86.0, abs=0.1)
+    assert np.diff(mtrap.ω_range).max() < width / 5
 
 
 @pytest.mark.skipif(not (REPO_ROOT / 'docs').is_dir(), reason='docs/ not present (e.g. sdist/wheel run)')

@@ -10,7 +10,7 @@ once as T·N·T†.
 References
 ----------
 - C. W. Gardiner & P. Zoller, *Quantum Noise*, 3rd ed. (Springer, 2004), Ch. 3, 5, 7
-- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 5
+- D. F. Walls & G. J. Milburn, *Quantum Optics*, 2nd ed. (Springer, 2008), Ch. 7
 - M. J. Collett & C. W. Gardiner, *Phys. Rev. A* **30**, 1386 (1984); C. W. Gardiner & M. J. Collett, *Phys. Rev. A* **31**, 3761 (1985)
 - A. A. Clerk et al., *Rev. Mod. Phys.* **82**, 1155 (2010), Secs. II & V
 - M. Toroš & T. S. Monteiro, *Phys. Rev. Research* **2**, 023228 (2020), App. A
@@ -75,14 +75,14 @@ class LinearAmplifierMixin:
         the matrices and drops every cached result computed from the old ones.
         """
         self._clear_cached_properties()
-        for name in ('_analytic_kernel_cache', '_quantum_factors_arr'):
+        for name in ('_analytic_kernel_cache', '_warned_of_missing_noise'):
             self.__dict__.pop(name, None)
         self.identity_matrix = np.eye(self.num_operators)
         self.drift_matrix = np.zeros((self.num_operators, self.num_operators), dtype=np.complex128)
 
         Δ, κ = self.cavity.Δ_eff, self.cavity.κ
 
-        # the overall dampings for the nosies in the PSDs
+        # the overall dampings for the noises in the PSDs
         self.γ = np.zeros(self.num_operators)
         self.γ[0] = κ
         self.γ[1] = κ
@@ -194,6 +194,9 @@ class LinearAmplifierMixin:
         if getattr(self, 'brownian_bath', False):
             B = self.noise_input_matrix
             self.noise_matrix = B @ np.diag(np.asarray(self.quantum_factor_per_noise_operator, dtype=float)) @ B.conj().T
+
+        # to notice an edit of them after this point (_warn_if_edited)
+        self._built_from = self._state_of_inputs()
 
         self._check_linear_stability()
 

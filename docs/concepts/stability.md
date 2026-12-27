@@ -90,7 +90,7 @@ $$
 The $\sin(\phi_n - \phi_m)$ part is antisymmetric under particle exchange, producing non-reciprocal
 coupling whenever tweezer phases differ. For the default 2×2 physical system ($\phi_1 = 0$, shelf
 gas and cavity kwargs), one hybridised $y$ mode near 135 kHz is unstable across the phase window
-$54.40^\circ < \phi_2 < 125.60^\circ$ (peaking at $\mathrm{Re}\,\lambda = +2677\text{ s}^{-1}$ at
+$54.41^\circ < \phi_2 < 125.59^\circ$ (peaking at $\mathrm{Re}\,\lambda = +2677\text{ s}^{-1}$ at
 $\phi_2 = 90^\circ$; with constructor defaults, $35.6^\circ < \phi_2 < 144.4^\circ$), repeating
 every $180^\circ$ (see the interactive phase sweep in [Showcase](../showcase.md)).
 
@@ -98,7 +98,8 @@ every $180^\circ$ (see the interactive phase sweep in [Showcase](../showcase.md)
 conservative forces have symmetric $g_{jk} = g_{kj}$ (reciprocal), whereas non-conservative forces
 such as `OpticalBinding` (see [Interactions](interactions.md)) can have $g_{12}g_{21} < 0$, causing
 level attraction and growth at $\sqrt{|g_{12}g_{21}|} - \Gamma/2$ once the coupling exceeds the
-damping.
+damping. Such a coupling also needs its own quantum noise, which leaves the stability unchanged (see
+[Direct couplings](calculation_methods.md#direct-couplings-between-dimensions)).
 
 ## Checking stability in `MultiTrap`
 
@@ -108,7 +109,7 @@ damping.
 |---|---|
 | `drift_eigenvalues` | All $2N + 2$ eigenvalues $\lambda$ of $\mathbf A$, sorted by descending $\mathrm{Re}\,\lambda$ [s⁻¹] |
 | `max_growth_rate` | $\max \mathrm{Re}\,\lambda$ [s⁻¹] ($< 0$ when stable) |
-| `is_stable` | `True` when every $\mathrm{Re}\,\lambda$ is below `stability_tolerance` ($10^{-8}\max\lvert A_{ij}\rvert$) |
+| `is_stable` | `True` when every $\mathrm{Re}\,\lambda$ is below `stability_tolerance` ($10^{-12}\max\lvert A_{ij}\rvert$, some $10^{-6}$ s⁻¹: rounding error). The covariance functions use the same criterion, and also refuse a mode without any damping, which has no steady state |
 | `least_stable_mode` | $(\Omega, \mathrm{Re}\,\lambda)$ of the mode with largest real part ($\Omega = \lvert\mathrm{Im}\,\lambda\rvert$ [2π·Hz]) |
 | `unstable_modes` | List of $(\Omega, \mathrm{Re}\,\lambda)$ for each growing mode (one entry per conjugate pair) |
 
@@ -136,6 +137,6 @@ Summary for representative presets in {mod}`levisim.multiphysics.utils.shelf` un
 | Physical defaults (1×2) | stable ($-2712\text{ s}^{-1}$) | stable ($-7708\text{ s}^{-1}$) | Single particle; red-detuned cooling |
 | Physical defaults (2×2, $\phi_2 = 90^\circ$) | **unstable** ($+2677\text{ s}^{-1}$, 134.9 kHz) | **unstable** ($+9232\text{ s}^{-1}$, 134.6 kHz) | Non-reciprocal phase coupling (set $\phi_2 = 30^\circ$ for stability) |
 | `FORTRAN_toy_params` (8×2) | stable ($-96.8\text{ s}^{-1}$) | stable ($-262\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
-| `PHASE_EQUAL_toy_params` (4×2) | stable ($-302.7\text{ s}^{-1}$) | stable ($-902.8\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
-| `PHASE_DEPENDENT_toy_params` (2×2 / 3×2) | stable / **unstable** ($+626\text{ s}^{-1}$) | **unstable** ($+1089$ / $+1.76\times10^4\text{ s}^{-1}$) | Non-reciprocal phase coupling ($\propto \sin\Delta\phi$) |
-| `OFF_NODE_toy_params_pairs` (2×3) | **unstable** ($+5.35\times10^5\text{ s}^{-1}$, 0 kHz) | **unstable** ($+4.67\times10^5\text{ s}^{-1}$) | Strong $z$ optical spring pulls $\Omega_z$ through zero |
+| `PHASE_EQUAL_toy_params` (4×2) | stable ($-302.7\text{ s}^{-1}$) | stable ($-898.8\text{ s}^{-1}$) | Equal phases; reciprocal coupling |
+| `PHASE_DEPENDENT_toy_params` (2×2 / 3×2) | stable / **unstable** ($+626\text{ s}^{-1}$) | **unstable** ($+1093$ / $+1.76\times10^4\text{ s}^{-1}$) | Non-reciprocal phase coupling ($\propto \sin\Delta\phi$) |
+| `OFF_NODE_toy_params_pairs` (2×3) | **unstable** ($+5.35\times10^5\text{ s}^{-1}$, 0 kHz) | **unstable** ($+4.67\times10^5\text{ s}^{-1}$, 38.7 kHz) | Strong $z$ coupling: the optical spring pulls $\Omega_z$ through zero (shelf) or the motion grows while it oscillates |

@@ -6,6 +6,7 @@ Force elements (levisim.physics.fields) and the multi-field Trap
 - optical-only quantities raise without an optical element
 - a trap made of a HarmonicPotential only simulates with the expected Ω and equipartition
 - gravity sag g/Ω², the gravity keyword vs a Gravity element
+- find_equilibrium against closed forms, and what it does where nothing holds the particle
 - the shorthand Trap(tweezer=, bead=) equals the explicit fields list, number for number
 """
 
@@ -14,21 +15,31 @@ import warnings
 
 import numpy as np
 import pytest
+from scipy.optimize import brentq
 from scipy.signal import welch
 
 from levisim.core.constants import g, kB, ħ
-from levisim.core.units import Hz, kHz, mbar, ms, nm
+from levisim.core.units import Hz, degrees, kHz, mbar, mm, ms, mW, nm, μm, μs
 from levisim.core.warnings import LevisimWarning
 from levisim.physics.bead import Bead
+from levisim.physics.dark_focus import DarkFocusTweezer
 from levisim.physics.fields import (
+    SIMULATION_GROUPS,
+    EddyCurrentDamping,
     Feedback,
     ForceElement,
     Gravity,
     HarmonicPotential,
+    LocalFieldExpansion,
+    PaulTrap,
     PhotonRecoil,
+    UniformElectricField,
 )
 from levisim.physics.gas import Gas
 from levisim.physics.kick import Kick
+from levisim.physics.material import Material
+from levisim.physics.materials import DIAMOND
+from levisim.physics.particle import Sphere
 from levisim.physics.trap import MissingOpticalFieldError, Trap
 from levisim.physics.tweezer import Tweezer
 from levisim.simulation import FreeSpaceSimulation
@@ -149,7 +160,7 @@ def test_harmonic_potential_force_is_minus_gradient():
     element = HarmonicPotential(np.array([[2.0, 0.5, 0.0], [0.5, 1.0, 0.1], [0.0, 0.1, 3.0]]) * 1e-6, centre=(1*nm, 2*nm, 0))
     r, h = np.array([30*nm, -20*nm, 10*nm]), 1e-12
     gradient = [(element.potential(r + h*e, None) - element.potential(r - h*e, None)) / (2*h) for e in np.eye(3)]
-    assert np.allclose(element.force(r, 0.0, None), -np.array(gradient), rtol=1e-6)
+    assert np.allclose(element.force(r, 0.0, None), -np.array(gradient), rtol=1e-6, atol=0)
     with pytest.raises(ValueError, match='symmetric'):
         HarmonicPotential([[1, 2, 0], [0, 1, 0], [0, 0, 1]])
 
@@ -213,6 +224,10 @@ def test_shorthand_builds_tweezer_and_feedback():
     assert trap.kicks == [kick] and trap.photon_recoil
 
 
+def test_feedback_damping_rates_are_in_the_order_x_y_z():
+    np.testing.assert_array_equal(Feedback(1*kHz, 2*kHz, 3*kHz).damping_rates(), [1*kHz, 2*kHz, 3*kHz])
+
+
 def test_construction_errors():
     with pytest.raises(ValueError, match='inside fields'):
         Trap(fields=[Tweezer()], tweezer=Tweezer())
@@ -222,6 +237,50 @@ def test_construction_errors():
         Trap(fields=[Tweezer(), Feedback(1.0)], Γ_fbx=2.0)
     with pytest.raises(ValueError, match='linearisation_point'):
         Trap(linearisation_point='focus')
+
+
+@pytest.mark.parametrize('name, make', [
+    ('position', lambda values: Trap(position=values)),
+    ('linearisation_point', lambda values: Trap(linearisation_point=values)),
+    ('centre', lambda values: HarmonicPotential(1e-6, centre=values)),
+    ('centre', lambda values: PaulTrap(100.0, 6e5, centre=values)),
+    ('geometry', lambda values: PaulTrap(100.0, 6e5, geometry=values)),
+    ('E', lambda values: UniformElectricField(values)),
+    ('position', lambda values: EddyCurrentDamping(LocalFieldExpansion((0, 0, 1)), values)),
+])
+def test_an_array_that_is_edited_later_does_not_move_what_was_made_with_it(name, make):
+    # as in a loop that builds a row of traps from one position array
+    values = np.array([1e-6, 2e-6, -3e-6])
+    made = make(values)
+    values += 5e-6
+    np.testing.assert_array_equal(getattr(made, name), [1e-6, 2e-6, -3e-6])
+
+
+@pytest.mark.parametrize('settings', [{}, dict(dc_r0=3*mm), dict(dc_geometry=(-0.5, -0.5, 1.0)), dict(κ_dc=0.7)])
+@pytest.mark.parametrize('name, value', [
+    ('r0', 2*mm), ('geometry', (1.0, -1.0, 0.0)), ('κ_geom', 0.5), ('dc_r0', 2*mm), ('dc_geometry', (1.0, -1.0, 0.0)), ('κ_dc', 0.4),
+])
+def test_a_paul_trap_with_an_assigned_parameter_is_the_trap_made_with_it(settings, name, value):
+    # the dc potential follows the rf electrodes unless it was given electrodes of its own
+    particle, r = Sphere(r=100*nm, charge=500), (1*μm, 2*μm, -3*μm)
+    made = PaulTrap(100.0, 2*np.pi * 20*kHz, U_dc=1.5, **{**settings, name: value})
+    assigned = PaulTrap(100.0, 2*np.pi * 20*kHz, U_dc=1.5, **settings)
+    setattr(assigned, name, value)
+    for t in (0.0, 1e-5):
+        np.testing.assert_allclose(assigned.force(r, t, particle), made.force(r, t, particle), rtol=1e-14, atol=0)
+    np.testing.assert_allclose(assigned.mathieu_parameters(particle), made.mathieu_parameters(particle), rtol=1e-14, atol=0)
+
+
+def test_a_harmonic_potential_takes_a_new_stiffness():
+    element = HarmonicPotential(1e-6)
+    for K in (2e-6, (1e-6, 2e-6, 3e-6), [[2e-6, 1e-7, 0], [1e-7, 3e-6, 0], [0, 0, 1e-6]]):
+        element.K = K
+        np.testing.assert_array_equal(element.stiffness(), HarmonicPotential(K).stiffness())
+    with pytest.raises(ValueError, match='symmetric'):
+        element.K = [[2e-6, 1e-7, 0], [0, 3e-6, 0], [0, 0, 1e-6]]
+    # the name of the keyword is that of a method, which a number must not replace
+    with pytest.raises(AttributeError, match='assign the new stiffness to K'):
+        element.stiffness = 5e-6
 
 
 def test_property_setters_edit_the_fields():
@@ -294,10 +353,37 @@ def test_kick_element_force_matches_trap_kick_force():
     t = 0.105*ms
     Fx, Fy = trap.kick_force(t)
     F = kick.force((0, 0, 0), t, trap.bead, gas=trap.gas)
-    assert np.allclose(F, [Fx, Fy, 0.0], rtol=1e-15)
+    assert np.allclose(F, [Fx, Fy, 0.0], rtol=1e-15, atol=0)
     assert not np.any(kick.force((0, 0, 0), 0.0, trap.bead, gas=trap.gas))
     with pytest.raises(ValueError, match='gas'):
         kick.force((0, 0, 0), t, trap.bead)
+
+
+def test_overlapping_kicks_add_up_and_share_their_momentum_over_time():
+    """kick_force sums the active kicks; kick_impulse gives each kick's share of K·pth in the interval"""
+    a = Kick(start=1.0*ms, duration=4e-6, K=10, θ=0.3)
+    b = Kick(start=1.0*ms + 2e-6, duration=8e-6, K=-3, θ=1.1)
+    trap = Trap(kicks=[a, b])
+    p_a = 10 * trap.gas.pth * np.array([np.cos(0.3), np.sin(0.3)])
+    p_b = -3 * trap.gas.pth * np.array([np.cos(1.1), np.sin(1.1)])
+    np.testing.assert_allclose(trap.kick_force(1.0*ms + 3e-6), p_a / 4e-6 + p_b / 8e-6, rtol=1e-12)
+    # the interval holds the last 3 μs of a's 4 μs and the first 5 μs of b's 8 μs
+    np.testing.assert_allclose(trap.kick_impulse(1.0*ms + 1e-6, 1.0*ms + 7e-6), 3/4 * p_a + 5/8 * p_b, rtol=1e-8)
+    np.testing.assert_allclose(trap.kick_impulse(0, 1), p_a + p_b, rtol=1e-8)
+    assert trap.kick_impulse(0, 1.0*ms) == (0, 0)
+
+
+@pytest.mark.parametrize('duration', [0.0, -1e-7, np.nan, np.inf])
+def test_kick_needs_a_positive_duration(duration):
+    """F0 = K·pth/duration; a duration of 0 used to give a kick that never acts"""
+    with pytest.raises(ValueError, match='duration must be positive'):
+        Kick(duration=duration)
+
+
+def test_kick_end_follows_start_and_duration():
+    kick = Kick(start=1.0*ms, duration=2e-6)
+    kick.start = 3.0*ms
+    assert kick.end == 3.0*ms + 2e-6 and kick.is_active(3.0*ms + 1e-6) and not kick.is_active(1.0*ms + 1e-6)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -313,6 +399,17 @@ def test_gravity_sag_is_g_over_Ω_squared():
         assert np.allclose(r_eq, g * gravity.direction / Ω**2, rtol=1e-9, atol=1e-25)
     # gravity does not change the stiffness
     assert np.array_equal(trap.stiffness_tensor, np.diag(bead.m * Ω**2))
+
+
+def test_gravity_force_and_energy_for_a_direction_vector_of_any_length():
+    bead = Bead()
+    pull = Gravity(direction=(0, 3, -4))
+    F = bead.m * g * np.array([0, 0.6, -0.8])
+    np.testing.assert_allclose(pull.force((0, 0, 0), 0.0, bead), F, rtol=1e-14)
+    # moving the particle by r costs the work against the force
+    r = np.array([50*nm, -30*nm, 1*μm])
+    cost = pull.potential(r, bead) - pull.potential((0, 0, 0), bead)
+    assert cost == pytest.approx(-F @ r, rel=1e-12, abs=0) and cost > 0
 
 
 def test_gravity_keyword_equals_gravity_element():
@@ -331,6 +428,115 @@ def test_gravity_keyword_equals_gravity_element():
 
 
 # --------------------------------------------------------------------------------------------------
+# find_equilibrium
+# --------------------------------------------------------------------------------------------------
+def test_find_equilibrium_of_every_bead_radius_is_the_gravitational_sag():
+    """A Gaussian well under gravity has the root -g/Ωx² (to the anharmonic term 2x²/w² < 1e-8) at every radius"""
+    for r in np.linspace(40, 300, 131) * nm:
+        trap = Trap(tweezer=Tweezer(), bead=Sphere(r=r), extra_fields=[Gravity()])
+        sag = trap.find_equilibrium()
+        assert sag[0] == pytest.approx(-g / trap.Ωx**2, rel=1e-7, abs=0) and not np.any(sag[1:])
+
+
+def test_find_equilibrium_under_radiation_pressure_is_the_closed_form_and_raises_without_one():
+    """`z_eq_exact` solves the quadratic of gradient and scattering force; it raises where the light blows the bead out"""
+    for r, held in ((61.8*nm, True), (78*nm, True), (100*nm, False)):
+        trap = Trap(tweezer=Tweezer(Power=348*mW), bead=Sphere(r=r), photon_recoil=True)
+        if held:
+            assert trap.find_equilibrium(r_guess=(20*nm, -30*nm, 0)) == pytest.approx(
+                [0, 0, trap.z_eq_exact], rel=1e-9, abs=1e-18)
+        else:
+            with pytest.raises(ValueError, match='No axial equilibrium'):
+                trap.z_eq_exact
+            with pytest.raises(RuntimeError, match='did not converge'):
+                trap.find_equilibrium()
+    # diamond in 5 mW falls out: the only other root is a saddle point 35 μm away, where nothing holds it
+    falling = Trap(tweezer=Tweezer(Power=5*mW), bead=Sphere(r=127.3*nm, material=DIAMOND), extra_fields=[Gravity()],
+                   photon_recoil=True)
+    with pytest.raises(RuntimeError, match='leaves the trap'):
+        falling.find_equilibrium()
+
+
+@pytest.mark.parametrize('degrees_θ', [170, 120, 60])
+def test_find_equilibrium_in_a_displaced_dark_focus(degrees_θ):
+    """
+    The dark focus of equal LG00 and LG01 weights and phase θ lies at z = zR tan((θ - π)/2), and so does the
+    equilibrium of a point dipole; that of a sphere is where the intensity averaged over its volume is lowest
+    """
+    optics = {'Power': 18*mW, 'λ': 780*nm, 'NA': 0.46, 'n_medium': 1.53, 'θ': degrees_θ*degrees}
+    bead = Sphere(r=100*nm, λ=780*nm)
+
+    def equilibrium(dark):
+        return Trap(fields=[dark], particle=bead, linearisation_point='equilibrium').linearisation_point
+
+    point = DarkFocusTweezer(**optics, mie_overlap=False)
+    focus = point.zR * np.tan((degrees_θ*degrees - np.pi) / 2)
+    assert equilibrium(point) == pytest.approx([0, 0, focus], rel=1e-9, abs=1e-18)
+
+    # the volume average written as an integral over slices of the sphere, each a disc of radius R√(1 - u²)
+    u, weight_u = np.polynomial.legendre.leggauss(40)
+    v, weight_v = (u + 1) / 2, weight_u / 2
+
+    def mean_intensity(z):
+        ρ = bead.r * np.sqrt((1 - u[:, None]**2) * v)
+        return 0.75 * weight_u @ ((1 - u**2) * (point.intensity(ρ, z + bead.r * u[:, None]) @ weight_v))
+
+    def slope(z, h=2*nm):
+        return 8 * (mean_intensity(z + h) - mean_intensity(z - h)) - mean_intensity(z + 2*h) + mean_intensity(z - 2*h)
+
+    expected = brentq(slope, focus - 30*nm, focus + 30*nm, xtol=1e-16)
+    assert abs(expected - focus) > 0.5*nm
+    assert equilibrium(DarkFocusTweezer(**optics)) == pytest.approx([0, 0, expected], rel=1e-6, abs=1e-18)
+
+
+class PeriodicOrQuartic(ForceElement):
+    """U = -U0 cos²(kx) + ½ κ z² + c y⁴: wells at x = nλ/2, no stiffness along y at the origin"""
+
+    U0, k, κ, c = 1e-19, 2*np.pi / (1064*nm), 1e-6, 2e6
+
+    def force(self, r, t, particle):
+        x, y, z = r
+        return np.array([-self.U0 * self.k * np.sin(2 * self.k * x), -4 * self.c * y**3, -self.κ * z])
+
+
+def test_find_equilibrium_settles_in_the_well_it_starts_in_and_in_a_well_without_stiffness():
+    bead = Sphere(r=50*nm)
+    trap = Trap(fields=[PeriodicOrQuartic()], particle=bead)
+    for start, well in ((200, 0), (300, 532), (700, 532), (1000, 1064)):
+        assert trap.find_equilibrium(r_guess=(start*nm, 0, 0)) == pytest.approx([well*nm, 0, 0], rel=1e-9, abs=1e-18)
+    # the weight along y is balanced by the quartic force alone, 4c|y|³ = mg
+    heavy = Trap(fields=[PeriodicOrQuartic(), Gravity(direction=(0, -1, 0))], particle=bead)
+    y = -(bead.m * g / (4 * PeriodicOrQuartic.c))**(1/3)
+    assert heavy.find_equilibrium() == pytest.approx([0, y, 0], rel=1e-9, abs=1e-18)
+
+
+def test_find_equilibrium_warns_where_the_forces_balance_but_do_not_hold_the_particle():
+    """The focus of a tweezer repels a particle of permittivity below that of vacuum: a balance, but no trap"""
+    bubble = Sphere(r=50*nm, material=Material('bubble', ρ=2000.0, permittivity=0.5))
+    with pytest.warns(LevisimWarning, match='not trapped'):
+        trap = Trap(tweezer=Tweezer(), bead=bubble)
+    calls = (trap.find_equilibrium, lambda: Trap(tweezer=Tweezer(), bead=bubble, linearisation_point='equilibrium'))
+    for call in calls:
+        with pytest.warns(LevisimWarning) as caught:
+            call()
+        [warning] = [w for w in caught if 'do not hold the particle' in str(w.message)]
+        assert warning.filename == __file__
+    with pytest.raises(RuntimeError, match='nothing balances'):
+        Trap(fields=[Gravity()], particle=Sphere(r=50*nm)).find_equilibrium()
+
+
+def test_find_equilibrium_is_silent_for_free_axes_and_traps_that_hold():
+    bead = Bead()
+    guide = HarmonicPotential([1e-6, 1e-6, 0])           # nothing holds nor pushes the particle along z
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert Trap(fields=[guide, Gravity()], particle=bead).find_equilibrium() == pytest.approx(
+            [-bead.m * g / 1e-6, 0, 0], rel=1e-12, abs=0)
+        assert not np.any(Trap(linearisation_point='equilibrium').linearisation_point)
+        assert not np.any(Trap(fields=[], linearisation_point='equilibrium').linearisation_point)
+
+
+# --------------------------------------------------------------------------------------------------
 # simulations of non-tweezer traps
 # --------------------------------------------------------------------------------------------------
 @pytest.mark.slow
@@ -338,9 +544,10 @@ def test_harmonic_only_trap_simulates_with_expected_Ω_and_equipartition():
     bead = Bead()
     Ω = np.array([200, 160, 120]) * kHz
     trap = Trap(fields=[HarmonicPotential.from_frequencies(Ω, bead.m)], particle=bead,
-                gas=Gas(P=1*mbar), β=0.0)
+                gas=Gas(P=10*mbar), β=0.0)
     Δt = 1e-7
-    sim = FreeSpaceSimulation(trap=trap, num_samples=200_000, Δt=Δt, seed=21, backend='auto')
+    # 0.1 s holds about 7000 energy relaxation times: the variances scatter by 1.6 %
+    sim = FreeSpaceSimulation(trap=trap, num_samples=1_000_000, Δt=Δt, seed=21, backend='auto')
     sim.simulate_dynamics()
     # a HarmonicPotential has a compiled force (numba_elements), so 'auto' compiles this long run
     from levisim.simulation.backends import numba_available
@@ -349,7 +556,7 @@ def test_harmonic_only_trap_simulates_with_expected_Ω_and_equipartition():
         x = sim.traces[axis].values
         variance = np.var(x)
         expected = kB * trap.gas.T / (bead.m * Ω[index]**2)
-        assert variance == pytest.approx(expected, rel=0.15), axis
+        assert variance == pytest.approx(expected, rel=0.06, abs=0), axis
         f, S = welch(x, fs=1/Δt, nperseg=2**14)
         assert f[np.argmax(S)] == pytest.approx(Ω[index] / Hz, rel=0.02), axis
 
@@ -393,6 +600,83 @@ def test_numba_falls_back_to_numpy_for_other_elements():
         runs[backend] = sim
     assert runs['numba'].backend_used == 'numba'
     assert np.allclose(runs['numba'].x.values, runs['numpy'].x.values, rtol=1e-9, atol=1e-18)
+
+
+class Push(ForceElement):
+    """The force F - K·r, in any simulation_group"""
+
+    def __init__(self, F, K=0.0, group='field'):
+        self.F, self.K, self.simulation_group = np.asarray(F, dtype=float), K, group
+
+    def force(self, r, t, particle):
+        return self.F - self.K * np.asarray(r)
+
+
+class WithAPush:
+    """Mixed into an element, adds a constant force to its `force`"""
+
+    def force(self, r, t, particle, **kwargs):
+        return np.asarray(super().force(r, t, particle, **kwargs)) + [2e-14, -1e-14, 3e-14]
+
+
+def pushing(cls, *args, **kwargs):
+    return type(f'Pushing{cls.__name__}', (WithAPush, cls), {})(*args, **kwargs)
+
+
+OWN_FORCES = {
+    **{f'group {group!r}': lambda tweezer, group=group: Push((2e-14, -1e-14, 3e-14), 1e-7, group) for group in SIMULATION_GROUPS},
+    'Tweezer': lambda tweezer: pushing(Tweezer, θ=30*degrees),
+    'HarmonicPotential': lambda tweezer: pushing(HarmonicPotential, 1e-7),
+    'PaulTrap': lambda tweezer: pushing(PaulTrap, V_rf=100.0, Ω_rf=20*kHz),
+    'Feedback': lambda tweezer: pushing(Feedback, 1*kHz, 2*kHz, 3*kHz),
+    'PhotonRecoil': lambda tweezer: pushing(PhotonRecoil, tweezer),
+    'Gravity': lambda tweezer: pushing(Gravity, direction=(1, 2, 3)),
+    'Kick': lambda tweezer: pushing(Kick, start=0.0, duration=1*μs, K=5),
+}
+
+
+@pytest.mark.parametrize('name', list(OWN_FORCES))
+def test_every_simulation_adds_the_force_of_every_element(name):
+    """
+    A particle at rest gets the momentum F·Δt of the plain sum of its elements' forces, in every simulation. Those of a
+    user's element outside the 'field' group were left out in silence, by some simulations or by all of them
+    """
+    from levisim.multiphysics.multitrap import MultiTrap
+    from levisim.simulation import MultiParticleFreeSpaceSimulation, RigidBodySimulation
+    from levisim.simulation.nonlinear_cavity import NonlinearCavityModel
+    bead, gas, r = Sphere(r=60*nm, charge=50), Gas(P=0.0), np.array([30*nm, -20*nm, 50*nm])
+    tweezer = OWN_FORCES[name](None) if name == 'Tweezer' else Tweezer(θ=30*degrees)
+    elements = [tweezer, HarmonicPotential(2e-7)] + ([] if name == 'Tweezer' else [OWN_FORCES[name](tweezer)])
+    trap = Trap(fields=elements, particle=bead, gas=gas)
+    expected = sum(np.asarray(e.force(tuple(r), 0.0, bead, **({'gas': gas} if isinstance(e, Kick) else {}))) for e in elements)
+
+    step = dict(num_samples=1, Δt=1e-10, seed=1, backend='numpy')
+    at_rest = np.zeros(6)
+    momenta = {
+        'free space': FreeSpaceSimulation(trap=trap, X0=[*r, 0, 0, 0], **step).X[-1, 3:6],
+        'many particles': MultiParticleFreeSpaceSimulation(
+            traps=[Trap(position=(0, 1*mm, 0)), trap], X0=[at_rest, [*r, 0, 0, 0]], **step).X[-1, 9:12],
+        'rigid body': RigidBodySimulation(trap=trap, X0=[*r, 0, 0, 0, *bead.orientation, 0, 0, 0], **step).X[-1, 3:6],
+    }
+    for simulation, p in momenta.items():
+        np.testing.assert_allclose(p / step['Δt'], expected, rtol=1e-3, err_msg=simulation)
+
+    model = NonlinearCavityModel(MultiTrap(
+        beads=[bead], trap_kwargs=[{'fields': elements}], gas_kwargs={'P': 0.0}, cavity_kwargs={'Δ': -300*kHz, 'κ': 400*kHz}))
+    u = np.zeros((1, model.n))
+    u[0, 2::2] = r / model.zpf.ravel()
+    dp = model.term_drift(u, ('elements',), 0.0)[0, 3::2] * ħ / (2 * model.zpf.ravel())
+    np.testing.assert_allclose(dp, expected, rtol=1e-12)
+
+    if name not in ("group 'kick'", 'Kick', 'PaulTrap'):    # a kick and the rf force have no part in the equilibrium
+        r_eq = trap.find_equilibrium()
+        assert np.max(np.abs(sum(np.asarray(e.force(r_eq, 0.0, bead)) for e in elements))) < 1e-6 * np.max(np.abs(expected))
+
+
+def test_an_unknown_simulation_group_raises():
+    """The force of an element with a misspelt group acted nowhere"""
+    with pytest.raises(ValueError, match="Push has the simulation_group 'fields'; it must be one of"):
+        Trap(fields=[Tweezer(), Push((0, 0, 3e-14), group='fields')])
 
 
 def test_force_element_defaults():

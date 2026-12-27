@@ -1,14 +1,17 @@
 """
 levisim's loguru logger and opt-in logging configuration
 
-Importing `levisim` (or `levisim.core.logger`) is intentionally polite:
+Without a ``LEVISIM_LOG_*`` environment variable, importing `levisim` (or `levisim.core.logger`) is
+intentionally polite:
+
 - It never calls ``logger.remove(0)`` on the process-global loguru logger, so a host application's
   existing loguru sinks are left completely untouched.
 - It never creates ``~/.levisim/logs/levisim.jsonl`` on import.
 
 To configure console and/or file logging explicitly, call :func:`configure_logging` (or
 :func:`set_console_level`), or set ``LEVISIM_LOG_LEVEL`` (e.g. ``INFO``, ``DEBUG``, ``WARNING``,
-``OFF``) / ``LEVISIM_LOG_FILE=1`` in the environment before import.
+``OFF``) / ``LEVISIM_LOG_FILE=1`` in the environment before import. Setting a console level, in
+either way, replaces loguru's default stderr handler (id 0).
 
 The logger carries DEBUG/INFO diagnostics (and ERROR records just before raising); conditions the
 user should act on are issued as a `LevisimWarning` (levisim.core.warnings) instead.

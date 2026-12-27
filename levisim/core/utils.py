@@ -1,5 +1,6 @@
 """
-General helpers: pickling, time arrays and slices, signal filtering, and state versions for caches
+General helpers: pickling, time arrays and slices, signal filtering, square roots of noise covariances,
+and state versions for caches
 """
 
 import itertools
@@ -23,6 +24,10 @@ __all__ = [
     # signal processing
     'apply_filter',
     'calculate_contrast',
+
+    # noise covariances
+    'symmetric_root',
+    'independent_noises',
 ]
 
 
@@ -50,6 +55,18 @@ class StateVersioned:
     def __setattr__(self, name, value):
         super().__setattr__(name, value)
         object.__setattr__(self, '_state_version', next(_state_versions))
+
+
+def replaced(obj, base, names):
+    """
+    The first of the attributes `names` of the class `base` that a subclass, or obj itself, replaces by its own, '' if none is
+
+    For code that does the work of some methods of `base` in another way, such as a compiled time loop, and would otherwise
+    ignore the replacement.
+    """
+    classes = type(obj).__mro__
+    own = classes[:classes.index(base)] if base in classes else classes
+    return next((name for name in names if name in getattr(obj, '__dict__', ()) or any(name in vars(cls) for cls in own)), '')
 
 
 def state_token(obj):
@@ -92,14 +109,23 @@ def generate_time_array(start_time, end_time, num_samples):
     return np.linspace(start_time, end_time, num_samples + 1, endpoint=True)
 
 
+def whole_steps(value, step):
+    """
+    The number of whole steps in value, ⌊value / step⌋
+
+    A quotient within 1e-6 below an integer counts as that integer, because the multiples of a decimal step
+    are not exact in floating point: 13e-6 // 1e-6 is 12.
+    [·]
+    """
+    return int(np.floor(value / step + 1e-6))
+
+
 def time_slice(array, start_time, end_time, Δt):
     """
     Returns a slice of a time series `array` (of resolution `Δt`)
     from a given `start_time` to `end_time`
     """
-    start_index = int(start_time // Δt)
-    end_index = int(end_time // Δt)
-    return array[start_index:end_index]
+    return array[whole_steps(start_time, Δt):whole_steps(end_time, Δt)]
 
 
 ####################################################################################################
@@ -112,6 +138,8 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
     (2nd-order IIR peak of quality factor centre_freq / bandwidth)
     The filter is applied as second-order sections (scipy.signal.sosfiltfilt), which avoids the
     round-off problems of the transfer-function (b, a) form for high orders or narrow bands.
+    plot: show the frequency response of one pass, h(f), and that of the filter as applied: the backward
+    pass multiplies by ``h*``, so it has gain ``|h|²`` (-6 dB at the edges of the band) and no phase
     [units of signal]
     """
     # imported here, not at the top: scipy.signal takes about half a second to import
@@ -138,13 +166,19 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
 
     if plot:
         import matplotlib.pyplot as plt
-        freq, h = scipy.signal.sosfreqz(sos, fs=2*Nyquist_freq)
+        # finer around the band, where the phase turns by 180° per pole; without 0 and the Nyquist frequency,
+        # where the response is zero and has no phase
+        freq = np.linspace(0, Nyquist_freq, 514)
+        freq = np.union1d(freq, np.clip(centre_freq + bandwidth * np.linspace(-3, 3, 301), 0, Nyquist_freq))[1:-1]
+        freq, h = scipy.signal.sosfreqz(sos, worN=freq, fs=2*Nyquist_freq)
         _, ax = plt.subplots(2, 1, figsize=(8, 6))
-        ax[0].plot(freq, 20*np.log10(np.maximum(abs(h), 1e-5)), '.-', color='blue')
+        for response, label, colour in ((h, 'one pass', 'lightgrey'), (abs(h)**2, 'both passes, as applied', 'blue')):
+            ax[0].plot(freq, 20*np.log10(np.maximum(abs(response), 1e-5)), color=colour, label=label)
+            ax[1].plot(freq, np.unwrap(np.angle(response, deg=True), period=360), color=colour, label=label)
         ax[0].set_title('Frequency Response')
         ax[0].set_ylabel('Amplitude [dB]')
         ax[0].grid(True)
-        ax[1].plot(freq, np.unwrap(np.angle(h, deg=True)), '.-', color='green')
+        ax[0].legend()
         ax[1].set_ylabel('Angle [degrees]')
         ax[1].set_xlabel('Frequency [Hz]')
         ax[1].grid(True)
@@ -154,10 +188,15 @@ def apply_filter(signal, Nyquist_freq, centre_freq, filter_type, bandwidth, plot
 
 
 def calculate_contrast(data):
-    """Calculates the ratio of the maximum to the root-mean-square of given data"""
-    abs_max = np.max(np.abs(data))
-    rms = np.sqrt(np.mean(np.abs(data)**2))
-    return abs_max / rms
+    """
+    Calculates the ratio of the largest magnitude to the root-mean-square of given data,
+    ``max|x| / √〈|x|²〉``
+    [·]
+    """
+    data = np.asarray(data)
+    # as floats, because the squares of 16-bit counts overflow
+    magnitude = np.abs(data) if np.iscomplexobj(data) else np.abs(data.astype(float))
+    return np.max(magnitude) / np.sqrt(np.mean(magnitude**2))
 
 
 _LAZY_KICK_HELPERS = ('generate_kick_list', 'cross_check_kick_indices', 'find_kicks')
@@ -169,3 +208,34 @@ def __getattr__(name):
         from levisim.physics import kick
         return getattr(kick, name)
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
+
+
+####################################################################################################
+# noise covariances
+# --------------------------------------------------------------------------------------------------
+def symmetric_root(S):
+    """
+    The symmetric root R = V·√w·Vᵀ of a symmetric positive semi-definite matrix S = V·w·Vᵀ, R·R = S
+
+    Every L with L·Lᵀ = S makes correlated noise out of independent random numbers. V·√w is one, but the signs of
+    eigenvectors, and their choice for equal eigenvalues, are up to the LAPACK library, so that a seeded simulation would
+    differ from one machine to the next. R is unique. Negative eigenvalues, from round-off, count as zero.
+    """
+    S = np.asarray(S, dtype=float)
+    diagonal = np.diag(S)
+    if np.max(np.abs(S - np.diag(diagonal)), initial=0) <= 1e-12 * np.max(np.abs(diagonal), initial=0):
+        return np.diag(np.sqrt(np.clip(diagonal, 0, None)))
+    w, V = np.linalg.eigh((S + S.T) / 2)
+    return (V * np.sqrt(np.clip(w, 0, None))) @ V.T
+
+
+def independent_noises(S):
+    """
+    Independent white noises that together have the matrix S of spectral densities (n×n): their spectral densities, the
+    diagonal of S, and their directions, the columns of its `symmetric_root` divided by the root of these densities, so that
+    S = D·diag(densities)·Dᵀ. Without off-diagonal elements the directions are the axes. A noise of density 0 is along its axis.
+    """
+    densities = np.clip(np.diag(S), 0, None).astype(float)
+    quiet = densities == 0
+    directions = np.where(quiet, 0, symmetric_root(S)) / np.sqrt(np.where(quiet, 1, densities))
+    return densities, directions + np.diag(quiet.astype(float))

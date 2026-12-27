@@ -131,7 +131,7 @@ contains
         call integrate_heun_noise(X0, p, num_noises, G_f, S, dt, num_steps, normals, X_out)
     end subroutine levisim_free_space_heun_noise
 
-    subroutine levisim_free_space_baoab(X0, p_vec, num_noises, G_c, S, dt, num_steps, seed, X_out) &
+    subroutine levisim_free_space_baoab(X0, p_vec, num_noises, G_c, S, dt, num_steps, seed, X_out, info) &
         bind(C, name="levisim_free_space_baoab")
         real(c_double), intent(in)     :: X0(6)
         real(c_double), intent(in)     :: p_vec(17)
@@ -142,16 +142,19 @@ contains
         integer(c_int), value          :: num_steps
         integer(c_int64_t), value      :: seed
         real(c_double), intent(out)    :: X_out(6, num_steps + 1)
+        integer(c_int), intent(out)    :: info   !< that of `compute_ou_coefficients`
 
         type(free_space_params) :: p
         real(dp) :: G_f(6, num_noises)
+        integer  :: lapack_info
 
         p   = unpack_free_space_params(p_vec)
         G_f = transpose(G_c)
-        call integrate_baoab(X0, p, num_noises, G_f, S, dt, num_steps, int(seed, i64), X_out)
+        call integrate_baoab(X0, p, num_noises, G_f, S, dt, num_steps, int(seed, i64), X_out, lapack_info)
+        info = int(lapack_info, c_int)
     end subroutine levisim_free_space_baoab
 
-    subroutine levisim_free_space_baoab_noise(X0, p_vec, num_noises, G_c, S, dt, num_steps, normals, X_out) &
+    subroutine levisim_free_space_baoab_noise(X0, p_vec, num_noises, G_c, S, dt, num_steps, normals, X_out, info) &
         bind(C, name="levisim_free_space_baoab_noise")
         real(c_double), intent(in)  :: X0(6)
         real(c_double), intent(in)  :: p_vec(17)
@@ -162,13 +165,16 @@ contains
         integer(c_int), value       :: num_steps
         real(c_double), intent(in)  :: normals(3, num_steps)
         real(c_double), intent(out) :: X_out(6, num_steps + 1)
+        integer(c_int), intent(out) :: info   !< that of `compute_ou_coefficients`
 
         type(free_space_params) :: p
         real(dp) :: G_f(6, num_noises)
+        integer  :: lapack_info
 
         p   = unpack_free_space_params(p_vec)
         G_f = transpose(G_c)
-        call integrate_baoab_noise(X0, p, num_noises, G_f, S, dt, num_steps, normals, X_out)
+        call integrate_baoab_noise(X0, p, num_noises, G_f, S, dt, num_steps, normals, X_out, lapack_info)
+        info = int(lapack_info, c_int)
     end subroutine levisim_free_space_baoab_noise
 
     subroutine pack_cavity_system(num_dims, delta, kappa, theta_hom, noise_photons, &

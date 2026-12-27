@@ -19,7 +19,6 @@ from plotly_style import (  # noqa: E402
     stacked_panels,
 )
 
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.core.units import kHz, nm  # noqa: E402
 from levisim.multiphysics.multitrap import MultiTrap  # noqa: E402
 from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs  # noqa: E402
@@ -30,7 +29,6 @@ NAME = 'static_cavity_shifts'
 
 
 def compute(quick=False):
-    set_console_level('ERROR')
     n_pts = 16 if quick else 46
     Φ_pi = np.linspace(0.0, 0.5, n_pts)
     dΩ_tot = np.zeros((n_pts, 3))

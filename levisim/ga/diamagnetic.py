@@ -23,6 +23,10 @@ map by its adjugate, with no component in sight:
 The force levisim returns is minus that slope, read along the axes. The stiffness uses the gradient
 twice, so twice the gradient along y gives four times the stiffness: the frequencies
 √(-χ/(μ0 ρ)) b' (1, 2, 1) do not depend on the particle's size, and it hangs g/ω_y² below the zero.
+
+χ is one number, that of the body for the field it sits in. A crystal has more than one: pyrolytic
+graphite turns its sheets into the field, so with its c axis along z the motions along x and y go with
+the susceptibility along the sheets, and only the one along z with the larger one across them.
 """
 import numpy as np
 from numga import Algebra, NumpyContext, stack

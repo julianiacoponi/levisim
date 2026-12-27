@@ -100,12 +100,12 @@
 
       <div class="section">
         <div class="section-title">Gaussian Entanglement Telemetry</div>
-        <div id="rwa-disclosure" class="model-note" style="font-size:calc(11px * var(--ui-text, 1));opacity:0.78;margin:-2px 0 8px;line-height:1.35">RWA steady state (see Python Floquet solver for counter-rotating corrections)</div>
+        <div id="rwa-disclosure" class="model-note" style="font-size:calc(11px * var(--ui-text, 1));opacity:0.78;margin:-2px 0 8px;line-height:1.35">Exact steady state, averaged over one drive period. The curves on the monitor use the rotating-wave approximation, which leaves out the terms that oscillate at &Omega;<sub>x</sub> + &Omega;<sub>y</sub>. It gives E<sub>N</sub> = <span id="ro-rwa">—</span>.</div>
         <div class="readout-grid">
           <div class="readout-card"><div class="readout-k">State</div><div id="ro-stable" class="readout-v good">—</div></div>
           <div class="readout-card"><div class="readout-k">Log-Negativity E<sub>N</sub></div><div id="ro-en" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">PPT &nu;&#771;<sub>&minus;</sub> (&lt;1 ent.)</div><div id="ro-nu" class="readout-v">—</div></div>
-          <div class="readout-card"><div class="readout-k">Cooperativity C</div><div id="ro-coop" class="readout-v">—</div></div>
+          <div class="readout-card" title="In brackets: what an ideal reservoir needs for entanglement. A finite cavity linewidth and the splitting of the two frequencies raise it: to about 6.2 at the default linewidth and coupling."><div class="readout-k">Cooperativity C</div><div id="ro-coop" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">Phonons n<sub>x</sub> / n<sub>y</sub></div><div id="ro-nxy" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">Purity &mu;</div><div id="ro-purity" class="readout-v">—</div></div>
           <div class="readout-card"><div class="readout-k">Duan Witness (&lt;1)</div><div id="ro-duan" class="readout-v">—</div></div>

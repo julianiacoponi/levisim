@@ -14,8 +14,9 @@ linearisation point):
 - ``noise(particle)``: the (two-sided) force spectral density the element adds, a 3×3 matrix [N²/Hz]
 - ``damping_rates(particle)``: linear velocity damping rates (Γx, Γy, Γz), F = -Γ·p [2π·Hz]
 - ``is_optical``: whether the element is a light field that polarises the particle
-- ``is_time_dependent``, ``secular_force(r, particle)``: for an explicitly time-dependent element
-  (a `PaulTrap`), the time-averaged force that static quantities (`Trap.find_equilibrium`) use
+- ``is_time_dependent``, ``static_force(r, particle, extra_stiffness)``: for an explicitly
+  time-dependent element (a `PaulTrap`), the time-averaged force that static quantities
+  (`Trap.find_equilibrium`) use
 - ``max_time_step(particle)``: the largest time step that resolves the element in a time-domain
   simulation (None if it sets no limit)
 """
@@ -33,12 +34,14 @@ __all__ = [
 # fixes the floating-point order of the sum, which is what keeps seeded traces bit-identical to the
 # single-tweezer code that preceded the force elements:
 #   dp/dt = (Σ 'field' forces) - Γ·p + 'kick' force [x, y], then += 'recoil' [z], then += 'gravity'
+# levisim's own elements of the last four groups have special paths (a kick's impulse, the scattering force of the
+# trap's tweezer, a constant weight); the `force` of any other element of these groups is added at the end
 SIMULATION_GROUPS = ('field', 'damping', 'kick', 'recoil', 'gravity')
 
 
 def as_position(r):
-    """A position (x, y, z) as a float array of shape (3,) [m]"""
-    r = np.asarray(r, dtype=float)
+    """A position (x, y, z) as a new float array of shape (3,), independent of the caller's array [m]"""
+    r = np.array(r, dtype=float)
     if r.shape != (3,):
         raise ValueError(f'A position must have three components (x, y, z), not shape {r.shape}')
     return r
@@ -54,21 +57,25 @@ class ForceElement(StateVersioned):
     - `stiffness` defaults to central differences of `force` at t = 0, with step
       `finite_difference_step` (the same scheme as `Trap.Ωj_at_z_eq`)
     - `potential` raises NotImplementedError (non-conservative or not yet written)
-    - `torque` and `noise` are zero, and `damping_rates` are zero
+    - `torque`, `noise` and `damping_rates` are zero
 
     Class attributes:
 
     - is_optical [False]: True for a light field that the particle polarises (a `Tweezer`). A
-      `Trap`'s optical-only quantities (U_depth, α_eff, photon_recoil_heating_rates, z_eq, ...)
-      use its first optical element and raise a ValueError if it has none.
+      `Trap`'s optical-only quantities (U_depth, α_eff, z_eq, ...) use its first optical element and
+      raise a ValueError if it has none; its recoil heating is that of all its optical elements.
     - is_conservative [False]: True if `force` = -∇`potential`
-    - simulation_group ['field']: the slot in which `FreeSpaceSimulation` adds the force, one of
-      'field', 'damping', 'kick', 'recoil', 'gravity' (see SIMULATION_GROUPS)
+    - simulation_group ['field']: what kind of force the element is, one of 'field', 'damping', 'kick',
+      'recoil', 'gravity' (see SIMULATION_GROUPS). The simulations add the `force` of every element,
+      evaluated a few times per step, so a pulse has to be several steps long (a `Kick` need not).
+      Measured frequencies (`Trap.override_Ω_dict`) replace the forces of the 'field' elements only, and
+      `Trap.static_force` leaves out those of the 'kick' elements
     - is_time_dependent [False]: True if `force` depends explicitly on t beyond switching on and off
-      (a `PaulTrap`); `Trap.static_force` then uses the time-averaged `secular_force`
-    - noise_in_simulation [False]: True if `FreeSpaceSimulation` adds the element's `noise` as extra
-      white force noise (the tweezer's recoil noise is not added, as before; a `PaulTrap`'s electrode
-      noise is)
+      (a `PaulTrap`); `Trap.static_force` then uses the time-averaged `static_force`
+    - noise_in_simulation [False]: True if the simulations without a cavity, `Trap.theory` and `Trap.T_eff`
+      add the element's `noise` as extra white force noise. A `PaulTrap` (electrode noise) and an
+      `EddyCurrentDamping` have it on; the photon recoil of a `Tweezer` is left out, with a
+      LevisimWarning where it matters, unless you set it to True
 
     Every attribute assignment (``element.r0 = ...``) bumps the element's state version, which is
     what a `Trap` keys its cached stiffness on; assign an array attribute rather than changing it in
@@ -103,12 +110,30 @@ class ForceElement(StateVersioned):
 
     def secular_force(self, r, particle):
         """
-        Time-averaged force at r, used for static quantities such as `Trap.find_equilibrium`
+        Force of the slow (secular) motion at r, i.e. the one whose gradient is `stiffness`
         [N]
 
         For an element that is not time dependent this is force(r, 0, particle).
         """
         return self.force(r, 0.0, particle)
+
+    def static_force(self, r, particle, extra_stiffness=None):
+        """
+        Time-averaged force on a particle that the trap holds at the mean position r, used for static
+        quantities such as `Trap.find_equilibrium`. The answer of a driven particle depends on what else
+        holds it: extra_stiffness is the stiffness tensor of the other elements at r (None: no others)
+        [N]
+
+        By default the `secular_force`; a `PaulTrap` overrides it.
+        """
+        return self.secular_force(r, particle)
+
+    def static_stiffness(self, r, particle, extra_stiffness=None):
+        """
+        Stiffness tensor K_ij = -∂F_i/∂r_j of `static_force` at r (by default `stiffness`)
+        [N/m]
+        """
+        return self.stiffness(r, particle)
 
     def max_time_step(self, particle=None):
         """
@@ -117,6 +142,14 @@ class ForceElement(StateVersioned):
 
         None by default: a static element sets no limit.
         """
+
+    def missing_physics(self, particle):
+        """
+        What the element leaves out for `particle`, with what to do about it, as the text of a
+        `LevisimWarning` that `Trap` gives when it is made; '' (the default) if nothing
+        [str]
+        """
+        return ''
 
     def torque(self, r, t, particle, orientation=None):
         """
@@ -190,7 +223,7 @@ class ForceElement(StateVersioned):
         Linear velocity-damping rates (Γx, Γy, Γz) of the element, i.e. a force -Γj·pj on axis j
         [2π·Hz]
 
-        Zero by default (only `Feedback` damps).
+        Zero by default. Of levisim's own elements `Feedback` and `EddyCurrentDamping` damp.
         """
         return np.zeros(3)
 

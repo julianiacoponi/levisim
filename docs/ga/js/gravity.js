@@ -9,7 +9,7 @@
   var GA = window.GA, D = window.GA_GRAVITY, canvas = document.getElementById('gravity-canvas');
   if (!canvas || !D) return;
   var TWO_PI = 2 * Math.PI, K = D.constants, LN10 = Math.LN10;
-  var DEFAULTS = { logR: -1.659, material: 'osmium', logW: -1, logX: 0.3222, r: 1.73, logN: -4, logP: -24, logT: 0, logTau: 5.062, mode: 'trapped' };
+  var DEFAULTS = { logR: -1.659, material: 'osmium', logW: -1, logX: 0.3222, r: -1.73, logN: -4, logP: -24, logT: 0, logTau: 5.062, mode: 'trapped' };
   var state = { map: 'bath' }; Object.keys(DEFAULTS).forEach(function (k) { state[k] = DEFAULTS[k]; });
   var clock = 0, LOOP = 22;                                  // seconds of animation for one pass through the run
   var rng = GA.random(7), SAMPLES = [];
@@ -19,14 +19,16 @@
   function mul(A, B) { return [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3]]; }
   function tr(A) { return [A[0], A[2], A[1], A[3]]; }
   function add(A, B, f) { f = f === undefined ? 1 : f; return [A[0] + f * B[0], A[1] + f * B[1], A[2] + f * B[2], A[3] + f * B[3]]; }
-  function det(M) { return M[0] * M[3] - M[1] * M[1]; }
   function sinh(x) { return Math.sinh ? Math.sinh(x) : (Math.exp(x) - Math.exp(-x)) / 2; }
-  // (S - 1, W) of one mode of squared frequency W2 after a time t: S the map of (x, p), W the covariance gained per unit of momentum diffusion
+  function log1p(x) { return Math.log1p ? Math.log1p(x) : Math.log(1 + x); }
+  // (S - 1, W, det W) of one mode of squared frequency W2 after a time t: S the map of (x, p), W the covariance gained per
+  // unit of momentum diffusion. The differences t - sc and t² - s² cancel over a short run and are taken from their series there
   function modeStep(W2, t) {
-    var s, c1, s2, w, k;
-    if (W2 > 0) { w = Math.sqrt(W2); s = Math.sin(w * t); c1 = -2 * Math.pow(Math.sin(w * t / 2), 2); s2 = Math.sin(2 * w * t); return { N: [c1, s / w, -w * s, c1], W: [(t / 2 - s2 / (4 * w)) / W2, s * s / (2 * W2), s * s / (2 * W2), t / 2 + s2 / (4 * w)] }; }
-    if (W2 < 0) { k = Math.sqrt(-W2); s = sinh(k * t); c1 = 2 * Math.pow(sinh(k * t / 2), 2); s2 = sinh(2 * k * t); return { N: [c1, s / k, k * s, c1], W: [(s2 / (4 * k) - t / 2) / (-W2), s * s / (2 * -W2), s * s / (2 * -W2), t / 2 + s2 / (4 * k)] }; }
-    return { N: [0, t, 0, 0], W: [t * t * t / 3, t * t / 2, t * t / 2, t] };
+    var w = Math.sqrt(Math.abs(W2)), X = W2 * t * t, short = Math.abs(X) < 3e-3, s = t, c1 = 0, sc = t;
+    if (W2 > 0) { s = Math.sin(w * t) / w; c1 = -2 * Math.pow(Math.sin(w * t / 2), 2); sc = Math.sin(2 * w * t) / (2 * w); }
+    if (W2 < 0) { s = sinh(w * t) / w; c1 = 2 * Math.pow(sinh(w * t / 2), 2); sc = sinh(2 * w * t) / (2 * w); }
+    var Wxx = short ? Math.pow(t, 3) * (1 / 3 - X / 15 + 2 * X * X / 315 - X * X * X / 2835) : (t - sc) / (2 * W2);
+    return { N: [c1, s, -W2 * s, c1], W: [Wxx, s * s / 2, s * s / 2, (t + sc) / 2], det: short ? Math.pow(t, 4) * (1 / 12 - X / 90 + X * X / 1260 - X * X * X / 28350) : (t * t - s * s) / (4 * W2) };
   }
   // S_apart - S_together without cancellation at small η
   function difference(eta, t, released) {
@@ -35,23 +37,33 @@
     var dcos = 2 * Math.sin((t + th) / 2) * half, dsin = -2 * Math.cos((t + th) / 2) * half;
     return [dcos, dsin + lag / root * Math.sin(th), -dsin + lag * Math.sin(th), dcos];
   }
-  // The two normal modes in the frame that follows the common one, with x divided by exp(r) and p multiplied by it:
-  // N = S_common⁻¹ S_relative - 1, and the heating of each mode (Wc, Wr) in the same frame. o = { eta, r, n, heating, released }
+  // The two normal modes in the frame that follows the common one, with x multiplied by exp(r) and p divided by it (r > 0
+  // squeezes the position): N = S_common⁻¹ S_relative - 1, the heating of each mode (Wc, Wr) in the same frame, and what it
+  // adds to the determinant of each mode's state (p, q), which no frame changes. o = { eta, r, n, heating, released }
   function frame(o, t) {
-    var sq = Math.exp(2 * o.r), c = modeStep(o.released ? 0 : 1, t), rel = modeStep(o.released ? -2 * o.eta : 1 - 2 * o.eta, t), E = difference(o.eta, t, o.released);
+    var sq = Math.exp(-2 * o.r), c = modeStep(o.released ? 0 : 1, t), rel = modeStep(o.released ? -2 * o.eta : 1 - 2 * o.eta, t), E = difference(o.eta, t, o.released);
     var inv = [1 + c.N[3], -c.N[1], -c.N[2], 1 + c.N[0]], N = mul(inv, E), root = Math.sqrt(sq), T = [inv[0] / root, inv[1] / root, inv[2] * root, inv[3] * root];
     function carry(W) { var M = mul(mul(T, W), tr(T)); return [o.heating * M[0], o.heating * M[1], o.heating * M[2], o.heating * M[3]]; }
-    return { N: [N[0], N[1] / sq, N[2] * sq, N[3]], Wc: carry(c.W), Wr: carry(rel.W) };
+    function gain(mode) { return o.heating * (o.n + 0.5) * (mode.W[0] / sq + mode.W[3] * sq) + o.heating * o.heating * mode.det; }
+    return { N: [N[0], N[1] / sq, N[2] * sq, N[3]], Wc: carry(c.W), Wr: carry(rel.W), p: gain(c), q: gain(rel) };
   }
-  // E_N in nats, and 4ν² - 1 of the partial transpose (0 = the vacuum's)
+  // E_N in nats, and 2ν = exp(-E_N) of the partial transpose (1 = the vacuum's, more: not entangled)
   function negativity(o, t) {
-    var f = frame(o, t), N = f.N, Wc = f.Wc, Wr = f.Wr, v = o.n + 0.5;
+    var f = frame(o, t), N = f.N, Wc = f.Wc, Wr = f.Wr, p = f.p, q = f.q, v = o.n + 0.5;
     var A11 = -v * (2 * N[0] + N[0] * N[0] + N[1] * N[1]), A22 = -v * (2 * N[3] + N[2] * N[2] + N[3] * N[3]), A12 = -v * (N[1] + N[2] + N[0] * N[2] + N[1] * N[3]);
     var detA = -v * v * (Math.pow(N[0] - N[3], 2) + Math.pow(N[1] + N[2], 2));
     var B11 = Wc[0] - Wr[0], B22 = Wc[3] - Wr[3], B12 = Wc[1] - Wr[1], delta = detA + B11 * B22 - B12 * B12 + A11 * B22 + A22 * B11 - 2 * A12 * B12;
-    var p = v * (Wc[0] + Wc[3]) + det(Wc), q = (v - A11) * Wr[3] + (v - A22) * Wr[0] + 2 * A12 * Wr[1] + det(Wr);
-    var disc = Math.max(0, Math.pow(p - q, 2) - 2 * (p + q) * delta + delta * delta - 4 * v * v * delta), excess = Math.max(4 * o.n * (o.n + 1) + 2 * (p + q - delta) - 2 * Math.sqrt(disc), -1 + 1e-300);
-    return { EN: Math.max(0, -0.5 * (Math.log1p ? Math.log1p(excess) : Math.log(1 + excess))), excess: excess };
+    var disc = Math.max(0, Math.pow(p - q, 2) - 2 * (p + q) * delta + delta * delta - 4 * v * v * delta), a = 4 * o.n * (o.n + 1);
+    // the smaller root 4ν² from the larger one and the product of the two: as a difference it would be lost in rounding at strong squeezing
+    var E = 0.5 * (log1p(a + 2 * (p + q - delta) + 2 * Math.sqrt(disc)) - log1p(a + 4 * p) - log1p(a + 4 * q));
+    return { EN: Math.max(0, E), twoNu: Math.exp(-E) };
+  }
+  // the widest that each mass gets up to the time t, in units of √(ħ/2mω): in a trap the long axis of its state turns into the
+  // position; a released pair flies apart, freely when moving together and pushed on by gravity when moving apart
+  function widest(o, t) {
+    if (!o.released) return Math.sqrt(2 * o.n + 1) * Math.exp(Math.abs(o.r));
+    var N = modeStep(-2 * o.eta, t).N;
+    return Math.sqrt((2 * o.n + 1) * ((1 + Math.pow(1 + N[0], 2)) * Math.exp(-2 * o.r) + (t * t + N[1] * N[1]) * Math.exp(2 * o.r)) / 2);
   }
   // the largest E_N over the run, from `count` times spread over it
   function largest(o, wtMax, count) { var best = 0; for (var k = 1; k <= count; k++) { var e = negativity(o, wtMax * k / count).EN; if (e > best) best = e; } return best; }
@@ -67,14 +79,16 @@
   function setup(over) {
     var v = {}; Object.keys(DEFAULTS).forEach(function (k) { v[k] = over && over[k] !== undefined ? over[k] : state[k]; });
     var mat = D.materials[v.material], R = Math.pow(10, v.logR), w = Math.pow(10, v.logW), x = Math.pow(10, v.logX), L = x * R, m = mat.rho * 4 / 3 * Math.PI * R * R * R;
-    var P = v.logP <= -23.99 ? 0 : Math.pow(10, v.logP), T = Math.pow(10, v.logT), tau = Math.pow(10, v.logTau), n = v.logN <= -3.999 ? 0 : Math.pow(10, v.logN);
+    var P = v.logP <= -23.99 ? 0 : Math.pow(10, v.logP), T = Math.pow(10, v.logT), released = v.mode === 'released', n = v.logN <= -3.999 ? 0 : Math.pow(10, v.logN);
     var gasHz = D.gas.k_Hz_kg_per_m2_mbar * P / (mat.rho * R) * Math.sqrt(D.gas.temperature_K / T), Gamma = TWO_PI * gasHz;
     var eta = 2 * K.G * m / (w * w * L * L * L), zpf = Math.sqrt(K.hbar / (2 * m * w));
+    // nothing holds released masses apart: from rest at a distance L they fall until they touch at 2R, and the run ends there
+    var touch = released ? (Math.acos(Math.sqrt(2 / x)) + Math.sqrt(2 / x * (1 - 2 / x))) / (Math.sqrt(2 * eta) * w) : Infinity, tau = Math.min(Math.pow(10, v.logTau), touch);
     // the kicks of the gas act as momentum diffusion only while the mass is spread over less than the thermal wavelength
-    // of the molecules; a wider state cannot lose coherence faster than they arrive, and the rate is cut off accordingly
-    var spread = zpf * Math.exp(Math.abs(v.r)) * Math.sqrt(2 * n + 1), wavelength = TWO_PI * K.hbar / Math.sqrt(TWO_PI * D.gas.molecule_kg * K.kB * T), cut = 1 / (1 + Math.pow(spread / wavelength, 2));
-    return { v: v, mat: mat, R: R, w: w, x: x, L: L, m: m, P: P, T: T, tau: tau, n: n, r: v.r, eta: eta, zpf: zpf, Gamma: Gamma, gasHz: gasHz, spread: spread, wavelength: wavelength, cut: cut,
-      nth: K.kB * T / (K.hbar * w), heating: 2 * (Gamma / w) * K.kB * T / (K.hbar * w) * cut, released: v.mode === 'released', wtMax: w * tau,
+    // of the molecules; a wider state cannot lose coherence faster than they arrive, and the rate is cut off for the widest spread of the run
+    var spread = zpf * widest({ eta: eta, r: v.r, n: n, released: released }, w * tau), wavelength = TWO_PI * K.hbar / Math.sqrt(TWO_PI * D.gas.molecule_kg * K.kB * T), cut = 1 / (1 + Math.pow(spread / wavelength, 2));
+    return { v: v, mat: mat, R: R, w: w, x: x, L: L, m: m, P: P, T: T, tau: tau, touch: touch, n: n, r: v.r, eta: eta, zpf: zpf, Gamma: Gamma, gasHz: gasHz, spread: spread, wavelength: wavelength, cut: cut,
+      nth: K.kB * T / (K.hbar * w), heating: 2 * (Gamma / w) * K.kB * T / (K.hbar * w) * cut, released: released, wtMax: w * tau,
       model: function (heated) { return { eta: this.eta, r: this.r, n: this.n, heating: heated === false ? 0 : this.heating, released: this.released }; } };
   }
   // the coupling stiffness of the other forces, relative to gravity's 2Gm²/L³
@@ -82,7 +96,8 @@
   function casimirRatio(u, x) {
     var L = x * u.R, gravity = 2 * K.G * u.m * u.m / (L * L * L);
     if (x < 2.5) { var gap = L - 2 * u.R; return u.mat.plate_factor * Math.pow(Math.PI, 3) * K.hbar * K.c * u.R / (240 * Math.pow(gap, 4)) / gravity; }
-    if (x > 6) { var alpha = Math.pow(u.R, 3) * u.mat.polarisability_factor; return 56 * 23 * K.hbar * K.c / (4 * Math.PI) * alpha * alpha / Math.pow(L, 9) / gravity; }
+    // a perfect mirror also answers the magnetic field (α_M = -R³/2), which raises Casimir and Polder's 23 to 143/4
+    if (x > 6) { var alpha = Math.pow(u.R, 3) * u.mat.polarisability_factor; return 56 * (u.mat.mirror ? 143 / 4 : 23) * K.hbar * K.c / (4 * Math.PI) * alpha * alpha / Math.pow(L, 9) / gravity; }
     return null;
   }
 
@@ -101,7 +116,7 @@
   function frequencyText(w) { return 'ω = ' + sci(w) + ' s⁻¹ (ω/2π = ' + GA.rateText(w / TWO_PI) + ')'; }
 
   // ---- the state to draw: the two normal modes in the frame that follows the common motion --------
-  // Positions are divided by exp(r) and momenta multiplied by it, so that the starting state is a circle.
+  // Positions are multiplied by exp(r) and momenta divided by it, so that the starting state is a circle.
   function picture(u, t) {
     var f = frame(u.model(), t), v = u.n + 0.5, M = add([1, 0, 0, 1], f.N);
     var plus = add([v, 0, 0, v], f.Wc), minus = add(mul(M, tr(M)).map(function (z) { return v * z; }), f.Wr);
@@ -137,8 +152,8 @@
     run.top = Math.max(run.bestCold, run.best, 1e-300);
   }
   function warningText(u) {
-    var spread = u.zpf * Math.exp(Math.abs(u.r)) * Math.sqrt(2 * u.n + 1) * (u.released && u.r < 0 ? Math.sqrt(1 + Math.pow(u.wtMax * Math.exp(-2 * u.r), 2)) : 1);
-    if (spread > 0.1 * (u.L - 2 * u.R)) return 'Each mass is spread over ' + lengthText(spread) + ', which is not small beside the gap of ' + lengthText(u.L - 2 * u.R) + ' between the spheres. The model keeps gravity to second order in the displacements and no longer holds here.';
+    if (u.tau > 0.3 * u.touch) return 'Nothing holds the released masses apart: they fall towards each other and touch after ' + timeText(u.touch) + (u.tau < u.touch ? '' : ', where this run ends') + '. The model expands gravity about the starting distance and holds only well before that.';
+    if (u.spread > 0.1 * (u.L - 2 * u.R)) return 'Each mass is spread over up to ' + lengthText(u.spread) + ' in this run, which is not small beside the gap of ' + lengthText(u.L - 2 * u.R) + ' between the spheres. The model keeps gravity to second order in the displacements and no longer holds here.';
     if (run.bestCold > 0 && run.best === 0) return 'The gas heats the masses faster than gravity entangles them: with this bath there is no entanglement at any time in the run.';
     if (run.bestCold > 0 && run.best < 0.5 * run.bestCold) return 'Heating by the gas removes more than half of the entanglement that gravity alone would give in this run.';
     return '';
@@ -231,7 +246,7 @@
     ctx.beginPath(); ctx.moveTo(mx, base); ctx.lineTo(mx, base - tall - 4 * px); ctx.strokeStyle = GA.css(GA.colours.ink, 0.8); ctx.lineWidth = 1.2 * px; ctx.stroke();
     ctx.beginPath(); ctx.arc(mx, base - Math.min(1, EN / top) * tall, 3.4 * px, 0, TWO_PI); ctx.fillStyle = GA.css(GA.colours.ink); ctx.fill();
     GA.label(ctx, 'entanglement E_N = ' + (EN > 0 ? sci(EN) : '0') + '  ·  t = ' + timeText(now / u.w) + ' of ' + timeText(u.tau), left, h - 10 * px, px, { size: 10.5, colour: GA.css(GA.colours.electric) });
-    var gx = w - 46 * px, gy = base - tall / 2 - 2 * px, gr = 0.42 * tall + 6 * px, twoNu = Math.sqrt(Math.max(0, 1 + verdict.excess));
+    var gx = w - 46 * px, gy = base - tall / 2 - 2 * px, gr = 0.42 * tall + 6 * px, twoNu = verdict.twoNu;
     ctx.setLineDash([3 * px, 3 * px]); ctx.beginPath(); ctx.arc(gx, gy, gr, 0, TWO_PI); ctx.strokeStyle = GA.css(GA.colours.ink, 0.7); ctx.lineWidth = 1.1 * px; ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(gx, gy, gr * Math.min(1.25, Math.sqrt(twoNu)), 0, TWO_PI); ctx.fillStyle = GA.css(EN > 0 ? GA.colours.electric : GA.colours.dim, 0.5); ctx.fill(); ctx.strokeStyle = GA.css(EN > 0 ? GA.colours.electric : GA.colours.dim); ctx.lineWidth = 1.6 * px; ctx.stroke();
     GA.label(ctx, 'mirror test', gx, h - 10 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.ink, 0.75) });
@@ -249,7 +264,7 @@
   var mirror = document.getElementById('gravity-mirror');
   function drawMirror(u, pic, verdict, now) {
     if (!mirror || !mirror.offsetParent) return;
-    var c = GA.fit(mirror), ctx = c.ctx, w = c.w, h = c.h, px = c.px, EN = verdict.EN, twoNu = Math.sqrt(Math.max(0, 1 + verdict.excess));
+    var c = GA.fit(mirror), ctx = c.ctx, w = c.w, h = c.h, px = c.px, EN = verdict.EN, twoNu = verdict.twoNu;
     ctx.clearRect(0, 0, w, h); ctx.fillStyle = GA.css(GA.colours.ground); ctx.fillRect(0, 0, w, h);
     var cy = 0.42 * h, R = Math.min(0.1 * w, 0.19 * h), cols = [0.17 * w, 0.5 * w, 0.83 * w];
     var hybridA = [pic.plus[0], 0, 0, pic.minus[3]], hybridB = [pic.minus[0], 0, 0, pic.plus[3]];
@@ -272,7 +287,7 @@
     ctx.setLineDash([3 * px, 4 * px]); ctx.beginPath(); ctx.arc(cols[2], cy, R, 0, TWO_PI); ctx.strokeStyle = GA.css(GA.colours.ink, 0.7); ctx.lineWidth = 1.2 * px; ctx.stroke(); ctx.setLineDash([]);
     ctx.beginPath(); ctx.arc(cols[2], cy, R * Math.min(1.3, Math.sqrt(twoNu)), 0, TWO_PI); ctx.fillStyle = GA.css(EN > 0 ? GA.colours.electric : GA.colours.dim, 0.45); ctx.fill(); ctx.strokeStyle = GA.css(EN > 0 ? GA.colours.electric : GA.colours.dim); ctx.lineWidth = 2 * px; ctx.stroke();
     var below = cy + 1.4 * R + 13 * px;
-    GA.label(ctx, EN > 0 ? (EN > 0.01 ? twoNu.toPrecision(2) : '1 − ' + sci(-(Math.expm1 ? Math.expm1(-EN) : Math.exp(-EN) - 1), 2)) : twoNu > 1.0005 ? twoNu.toPrecision(4) : '1', cols[2], below, px, { align: 'center', size: 10.5, weight: 600 });
+    GA.label(ctx, EN > 0 ? (EN > 0.01 ? sci(twoNu, 2) : '1 − ' + sci(-(Math.expm1 ? Math.expm1(-EN) : Math.exp(-EN) - 1), 2)) : twoNu > 1.0005 ? twoNu.toPrecision(4) : '1', cols[2], below, px, { align: 'center', size: 10.5, weight: 600 });
     GA.label(ctx, EN > 0 ? 'smaller: entangled' : 'not smaller: not entangled', cols[2], below + 13 * px, px, { align: 'center', size: 10, colour: GA.css(EN > 0 ? GA.colours.electric : GA.colours.dim) });
     GA.label(ctx, 'moving together', cols[0], below, px, { align: 'center', size: 10, colour: GA.css(GA.colours.electric) }); GA.label(ctx, 'moving apart', cols[0], below + 13 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.magnetic) });
     GA.label(ctx, 'x together, p apart', cols[1], below, px, { align: 'center', size: 10, colour: GA.css(GA.colours.electric) }); GA.label(ctx, 'x apart, p together', cols[1], below + 13 * px, px, { align: 'center', size: 10, colour: GA.css(GA.colours.magnetic) });
@@ -325,7 +340,7 @@
     { key: 'logP', name: 'Gas pressure', bind: 'gravity-pressure', min: -24, max: -6, label: 'pressure (mbar)', ticks: [[-24, 'none'], [-18, pow10(-18)], [-12, pow10(-12)], [-6, pow10(-6)]] },
     { key: 'logT', name: 'Gas temperature', bind: 'gravity-temperature', min: -2, max: 2.5, label: 'temperature of the gas (K)', ticks: [[-2, '0.01'], [0, '1'], [2, '100']] },
     { key: 'logW', name: 'Trap frequency', bind: 'gravity-frequency', min: -2.5, max: 6, label: 'trap frequency ω (s⁻¹)', ticks: [[-2, '0.01'], [0, '1'], [2, '100'], [4, pow10(4)], [6, pow10(6)]] },
-    { key: 'r', name: 'Squeezing', bind: 'gravity-squeeze', min: 0, max: 20, label: 'squeezing r', ticks: [[0, '0'], [5, '5'], [10, '10'], [15, '15'], [20, '20']] },
+    { key: 'r', name: 'Squeezing', bind: 'gravity-squeeze', min: -20, max: 20, label: 'squeezing r of the position', ticks: [[-20, '−20'], [-10, '−10'], [0, '0'], [10, '10'], [20, '20']] },
     { key: 'logR', name: 'Radius', bind: 'gravity-radius', min: -7, max: -1.5, label: 'radius of each sphere (m)', ticks: [[-7, '100 nm'], [-5, '10 μm'], [-3, '1 mm'], [-2, '1 cm']] },
     { key: 'logX', name: 'Separation', bind: 'gravity-separation', min: 0.3222, max: 3, label: 'distance between centres', ticks: [[0.3222, '2.1 R'], [1, '10 R'], [2, '100 R'], [3, '1000 R']] },
     { key: 'logN', name: 'Phonons', bind: 'gravity-thermal', min: -4, max: 1.3, label: 'phonons left by the cooling', ticks: [[-4, '0'], [-2, '0.01'], [0, '1'], [1.3, '20']] },
@@ -367,18 +382,19 @@
     shows['gravity-radius'](state.logR, 'R = ' + lengthText(u.R) + ' (' + massText(u.m) + ')');
     shows['gravity-frequency'](state.logW, frequencyText(u.w));
     shows['gravity-separation'](state.logX, 'L = ' + sci(u.x) + ' R = ' + lengthText(u.L));
-    shows['gravity-squeeze'](state.r, 'r = ' + state.r.toFixed(2) + ' (spread ×' + sci(Math.exp(state.r)) + ')');
+    shows['gravity-squeeze'](state.r, 'r = ' + state.r.toFixed(2) + ' (spread ×' + sci(Math.exp(-state.r)) + ')');
     shows['gravity-thermal'](state.logN, u.n ? 'n = ' + sci(u.n) : 'n = 0 (ground state)');
     shows['gravity-pressure'](state.logP, u.P ? GA.pressureText(u.P) : 'no gas');
     shows['gravity-temperature'](state.logT, sci(u.T) + ' K');
     shows['gravity-time'](state.logTau, timeText(u.tau));
     pickMaterial(state.material); pickMode(state.mode); pickMap(state.map);
     var el = document.getElementById('gravity-readout'), casimir = casimirRatio(u, u.x), note = document.getElementById('gravity-gas-note');
-    if (note) note.textContent = !u.P ? 'No gas: the lowest setting of the pressure slider switches the bath off.' : 'Gas damping of each sphere: Γ/2π = ' + sci(u.gasHz) + ' Hz. ' + (u.released ? 'Its kicks spread the momentum of a released mass at the same rate as a trapped one.' : 'A bath at ' + sci(u.T) + ' K holds n = ' + sci(u.nth) + ' phonons of this trap, so the motion gains ' + sci(u.Gamma * u.nth) + ' phonons a second.') + (u.cut < 0.5 ? ' Each mass is spread over ' + lengthText(u.spread) + ', wider than the ' + lengthText(u.wavelength) + ' wavelength of the gas molecules, so a kick cannot do more than localise it: the loss is cut to ' + sci(u.cut, 2) + ' of the diffusion rate.' : '');
+    if (note) note.textContent = !u.P ? 'No gas: the lowest setting of the pressure slider switches the bath off.' : 'Gas damping of each sphere: Γ/2π = ' + sci(u.gasHz) + ' Hz. ' + (u.released ? 'Its kicks spread the momentum of a released mass at the same rate as a trapped one.' : 'A bath at ' + sci(u.T) + ' K holds n = ' + sci(u.nth) + ' phonons of this trap, so the motion gains ' + sci(u.Gamma * u.nth) + ' phonons a second.') + (u.cut < 0.5 ? ' Each mass is spread over up to ' + lengthText(u.spread) + ' in this run, wider than the ' + lengthText(u.wavelength) + ' wavelength of the gas molecules, so a kick cannot do more than localise it: the loss is cut to ' + sci(u.cut, 2) + ' of the diffusion rate.' : '');
     if (el) el.innerHTML = '<div><dt>Coupling, η = 2Gm/ω²L³</dt><dd>' + sci(u.eta) + '</dd></div>' +
       '<div><dt>Zero-point spread, √(ħ/2mω)</dt><dd>' + lengthText(u.zpf) + '</dd></div>' +
-      '<div><dt>Spread of each mass at the start</dt><dd>' + lengthText(u.zpf * Math.exp(u.r) * Math.sqrt(2 * u.n + 1)) + '</dd></div>' +
-      (u.released ? '' : '<div><dt>Time for a full exchange, π/(2ηω)</dt><dd>' + timeText(Math.PI / (2 * u.eta * u.w)) + '</dd></div>') +
+      '<div><dt>Spread of each mass at the start</dt><dd>' + lengthText(u.zpf * Math.exp(-u.r) * Math.sqrt(2 * u.n + 1)) + '</dd></div>' +
+      '<div><dt>Widest spread in this run</dt><dd>' + lengthText(u.spread) + '</dd></div>' +
+      (u.released ? '' : '<div><dt>Time for half an exchange, π/(2ηω)</dt><dd>' + timeText(Math.PI / (2 * u.eta * u.w)) + '</dd></div>') +
       '<div><dt>Most entanglement in this run</dt><dd>' + (run.best > 0 ? sci(run.best) + ' nats' : 'none') + (run.bestCold > run.best * 1.001 ? ' (' + sci(run.bestCold) + ' without the gas)' : '') + '</dd></div>' +
       '<div><dt>One stray charge on each, against gravity</dt><dd>' + sci(coulombRatio(u)) + ' ×</dd></div>' +
       '<div><dt>Casimir coupling, against gravity</dt><dd>' + (casimir === null ? 'between the two formulas' : sci(casimir) + ' ×') + '</dd></div>';

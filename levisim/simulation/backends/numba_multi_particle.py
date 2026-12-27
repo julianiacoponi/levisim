@@ -4,8 +4,10 @@ Compiled (numba) time loops of MultiParticleFreeSpaceSimulation
 Each particle's own forces are those of the free-space kernel (`numba_free_space._drift`, one row
 of parameters and one range of the element program per particle); the interactions are power-law
 pair potentials U = C·(r - s)^(-n) (`PowerLawPairInteraction.power_law`), given as rows
-[j, k, C, s, n], and at most one `OpticalBinding` (`numba_binding`). The pair loop accumulates each
-pair's force in local scalars and writes it once to both particles. The random numbers are the
+[j, k, C, s, n, contact distance], and at most one `OpticalBinding` (`numba_binding`). The pair loop
+accumulates each pair's force in local scalars and writes it once to both particles. Every evaluation
+checks that no pair is in contact; the kernel stops at the first one that is, and `check_contact`
+raises the error of the NumPy loop. The random numbers are the
 simulation's own (`_noise_chunks`), scaled in NumPy exactly as the NumPy loops scale them, so
 trajectories agree with the NumPy reference to round-off.
 
@@ -18,6 +20,7 @@ power-law interactions (Coulomb, NewtonianGravity, Casimir) and one OpticalBindi
 import numpy as np
 from numba import njit
 
+from levisim.physics.interactions.base import PairInteraction
 from levisim.simulation.backends.numba_binding import binding_forces, encode_binding
 from levisim.simulation.backends.numba_free_space import (
     _GAMMA_X,
@@ -30,23 +33,69 @@ from levisim.simulation.backends.numba_free_space import (
 )
 
 __all__ = [
+    'NO_CONTACT',
     'binding_arguments',
+    'check_contact',
+    'check_validity',
     'integrate_multi_particle',
     'pair_terms',
 ]
 
 
-def pair_terms(sim):
-    """Rows [j, k, C, s, n] of every interacting pair of every interaction of the simulation"""
+# what the kernels return where no pair is in contact: (row of the pair in `pair_terms`, distance)
+NO_CONTACT = (-1, 0.0)
+
+
+def _power_law_pairs(sim):
+    """(interaction, j, k) of every pair of every power-law interaction, in the order of `pair_terms`"""
     from levisim.physics.interactions.central import PowerLawPairInteraction
+    return [(interaction, j, k) for interaction in sim.interactions if isinstance(interaction, PowerLawPairInteraction)
+            for j, k in interaction.pair_indices(sim.num_particles)]
+
+
+def pair_terms(sim):
+    """Rows [j, k, C, s, n, contact distance] of every pair of every power-law interaction of the simulation"""
     rows = []
-    for interaction in sim.interactions:
-        if not isinstance(interaction, PowerLawPairInteraction):
-            continue
-        for j, k in interaction.pair_indices(sim.num_particles):
-            C, s, n = interaction.power_law(sim.particles[j], sim.particles[k])
-            rows.append([j, k, C, s, n])
-    return np.array(rows, dtype=np.float64).reshape(-1, 5)
+    for interaction, j, k in _power_law_pairs(sim):
+        pair = sim.particles[j], sim.particles[k]
+        rows.append([j, k, *interaction.power_law(*pair), interaction.contact_distance(*pair)])
+    return np.array(rows, dtype=np.float64).reshape(-1, 6)
+
+
+def check_contact(sim, contact, t):
+    """
+    Raises the ValueError of the NumPy loop (`PairInteraction.check_separation`), with the time t [s],
+    if a kernel stopped at the pair contact = (row of `pair_terms`, distance [m])
+    """
+    row, r = contact
+    if row < 0:
+        return
+    interaction, j, k = _power_law_pairs(sim)[row]
+    try:
+        PairInteraction.check_separation(interaction, r, sim.particles[j], sim.particles[k])
+    except ValueError as error:
+        raise ValueError(f'{error} at t = {t:.6g} s') from None
+
+
+def check_validity(sim, positions):
+    """
+    The checks that an interaction adds in its own `check_separation` (the validity warnings of
+    Casimir), at the extreme distances among the states that a kernel returned; positions(j) gives the
+    laboratory positions (M, 3) of particle j in them [m]
+    """
+    for interaction, j, k in _power_law_pairs(sim):
+        if type(interaction).check_separation is not PairInteraction.check_separation:
+            r = np.linalg.norm(positions(j) - positions(k), axis=1)
+            # contact is the matter of the kernel: the last state of a run, where no force is evaluated, may be in it
+            r = r[r > interaction.contact_distance(sim.particles[j], sim.particles[k])]
+            for extreme in (r.min(), r.max()) if len(r) else ():
+                interaction.check_separation(extreme, sim.particles[j], sim.particles[k])
+
+
+def _check_chunk(sim, X, contact, t):
+    """check_contact and check_validity after a chunk of steps from the states X"""
+    check_contact(sim, contact, t)
+    check_validity(sim, lambda j: sim.trap_positions[j] + X[:, 6*j:6*j + 3])
 
 
 def binding_arguments(interactions, particles):
@@ -63,11 +112,14 @@ def binding_arguments(interactions, particles):
 
 
 @njit(cache=True, error_model='numpy')
-def _multi_drift(t, X, P, kicks, ranges, program, origins, terms, binding, out):
-    """drift of MultiParticleFreeSpaceSimulation, written into out (length 6N)"""
+def _multi_drift(t, X, P, ranges, program, origins, terms, binding, out):
+    """
+    drift of MultiParticleFreeSpaceSimulation, written into out (length 6N); returns NO_CONTACT, or
+    the first pair in contact (out is then incomplete)
+    """
     N = P.shape[0]
     for n in range(N):
-        _drift(t, X[6*n:6*n + 6], P[n], kicks, ranges[n, 0], ranges[n, 1], program, out[6*n:6*n + 6])
+        _drift(t, X[6*n:6*n + 6], P[n], ranges[n, 0], ranges[n, 1], program, out[6*n:6*n + 6])
     for row in range(terms.shape[0]):
         j = int(terms[row, 0])
         k = int(terms[row, 1])
@@ -78,6 +130,8 @@ def _multi_drift(t, X, P, kicks, ranges, program, origins, terms, binding, out):
         dy = (origins[j, 1] + X[6*j + 1]) - (origins[k, 1] + X[6*k + 1])
         dz = (origins[j, 2] + X[6*j + 2]) - (origins[k, 2] + X[6*k + 2])
         r = np.sqrt(dx*dx + dy*dy + dz*dz)
+        if not r > terms[row, 5]:
+            return row, r
         d = r - s
         U = C * d**(-p)
         dU = -p * U / d
@@ -103,11 +157,15 @@ def _multi_drift(t, X, P, kicks, ranges, program, origins, terms, binding, out):
             out[6*n + 3] += F[n, 0]
             out[6*n + 4] += F[n, 1]
             out[6*n + 5] += F[n, 2]
+    return NO_CONTACT
 
 
 @njit(cache=True, error_model='numpy')
-def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program, origins, terms, binding):
-    """Kasdin RK4 over one chunk of steps, in place on X (see numba_free_space._kasdin_chunk)"""
+def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, ranges, program, origins, terms, binding):
+    """
+    Kasdin RK4 over one chunk of steps, in place on X (see numba_free_space._kasdin_chunk); returns
+    (contact, t): NO_CONTACT, or the pair in contact and the time at which the kernel stopped
+    """
     a21, a31, a32, a41, a42, a43 = c[0], c[1], c[2], c[3], c[4], c[5]
     α1, α2, α3, α4 = c[6], c[7], c[8], c[9]
     dim = X.shape[1]
@@ -123,7 +181,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
         t = time_array[n]
         Xn = X[n]
 
-        _multi_drift(t, Xn, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t, Xn, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -132,7 +192,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             Xs[i] = Xn[i] + a21*K1[i]
-        _multi_drift(t + a21*Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t + a21*Δt, Xs, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t + a21*Δt
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -141,7 +203,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             Xs[i] = Xn[i] + a31*K1[i] + a32*K2[i]
-        _multi_drift(t + (a31 + a32)*Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t + (a31 + a32)*Δt, Xs, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t + (a31 + a32)*Δt
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -150,7 +214,9 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             Xs[i] = Xn[i] + a41*K1[i] + a42*K2[i] + a43*K3[i]
-        _multi_drift(t + (a41 + a42 + a43)*Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t + (a41 + a42 + a43)*Δt, Xs, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t + (a41 + a42 + a43)*Δt
         for i in range(dim):
             g = 0.0
             for j in range(num_noises):
@@ -159,11 +225,15 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, program
 
         for i in range(dim):
             X[n + 1, i] = Xn[i] + α1*K1[i] + α2*K2[i] + α3*K3[i] + α4*K4[i]
+    return NO_CONTACT, 0.0
 
 
 @njit(cache=True, error_model='numpy')
-def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, program, origins, terms, binding):
-    """Heun over one chunk of steps, in place on X; dP = (normals·σ) Gᵀ per step"""
+def _heun_chunk(X, start, time_array, dP, Δt, P, ranges, program, origins, terms, binding):
+    """
+    Heun over one chunk of steps, in place on X; dP = (normals·σ) Gᵀ per step. Returns (contact, t) as
+    _kasdin_chunk
+    """
     dim = X.shape[1]
     f = np.empty(dim)
     K1 = np.empty(dim)
@@ -172,18 +242,26 @@ def _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, program, origin
         n = start + k
         t = time_array[n]
         Xn = X[n]
-        _multi_drift(t, Xn, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t, Xn, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t
         for i in range(dim):
             K1[i] = f[i]*Δt + dP[k, i]
             Xs[i] = Xn[i] + K1[i]
-        _multi_drift(t + Δt, Xs, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t + Δt, Xs, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t + Δt
         for i in range(dim):
             X[n + 1, i] = Xn[i] + 0.5 * (K1[i] + (f[i]*Δt + dP[k, i]))
+    return NO_CONTACT, 0.0
 
 
 @njit(cache=True, error_model='numpy')
-def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, program, origins, terms, binding):
-    """BAOAB symplectic Langevin splitting over one chunk of steps for N particles, in place on X"""
+def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, ranges, program, origins, terms, binding):
+    """
+    BAOAB symplectic Langevin splitting over one chunk of steps for N particles, in place on X; returns
+    (contact, t) as _kasdin_chunk
+    """
     N = P.shape[0]
     dim = 6 * N
     half_dt = 0.5 * Δt
@@ -213,13 +291,16 @@ def _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, progr
                 X_zero_p[6 * j + 3 + a] = 0.0
         # B (half kick at t_{n+1}, q_{n+1})
         t_next = time_array[n + 1] if n + 1 < num_steps else time_array[n] + Δt
-        _multi_drift(t_next, X_zero_p, P, kicks, ranges, program, origins, terms, binding, f)
+        contact = _multi_drift(t_next, X_zero_p, P, ranges, program, origins, terms, binding, f)
+        if contact[0] >= 0:
+            return contact, t_next
         for j in range(N):
             for a in range(3):
                 idx = 3 * j + a
                 F[idx] = f[6 * j + 3 + a]
                 X[n + 1, 6 * j + a] = q_tmp[idx]
                 X[n + 1, 6 * j + 3 + a] = p_tmp[idx] + half_dt * F[idx]
+    return NO_CONTACT, 0.0
 
 
 def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
@@ -230,7 +311,6 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
     Δt = sim.Δt
     num_steps = len(time_array)
     P = np.array([free_space_parameters(single)[0] for single in sim.single_particle_systems])
-    kicks = np.zeros((0, 4))
     origins = np.ascontiguousarray(sim.trap_positions, dtype=np.float64)
     terms = pair_terms(sim)
     program = element_program(sim.single_particle_systems)
@@ -249,12 +329,14 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
         Σ = integrator.noise_std(S, Δt)
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
             dW = normals * Σ
-            _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, kicks, ranges, arrays, origins, terms, binding)
+            contact, t = _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, ranges, arrays, origins, terms, binding)
+            _check_chunk(sim, X[start:start + len(dW)], contact, t)
     elif integrator.name == 'vector_2':
         σ = integrator.noise_std(S, Δt)
         for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, len(S)):
             dP = np.ascontiguousarray((normals[:, 0, :] * σ) @ G.T)
-            _heun_chunk(X, start, time_array, dP, Δt, P, kicks, ranges, arrays, origins, terms, binding)
+            contact, t = _heun_chunk(X, start, time_array, dP, Δt, P, ranges, arrays, origins, terms, binding)
+            _check_chunk(sim, X[start:start + len(dP)], contact, t)
     elif integrator.name == 'baoab':
         if num_steps > 0:
             from levisim.simulation.integrators import _ou_coefficients
@@ -266,11 +348,14 @@ def integrate_multi_particle(sim, integrator, G, S, X0, time_array):
             X_zero_p = np.ascontiguousarray(X0, dtype=np.float64).copy()
             X_zero_p[p_idx] = 0.0
             f0 = np.empty(len(X0), dtype=np.float64)
-            _multi_drift(time_array[0], X_zero_p, P, kicks, ranges, arrays, origins, terms, binding, f0)
+            contact = _multi_drift(time_array[0], X_zero_p, P, ranges, arrays, origins, terms, binding, f0)
+            check_contact(sim, contact, time_array[0])
             F = np.ascontiguousarray(f0[p_idx], dtype=np.float64)
             for start, normals in sim._noise_chunks(num_steps, integrator.num_stages, 3 * N):
                 dP = np.ascontiguousarray(normals[:, 0, :] @ L_ou.T)
-                _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, kicks, ranges, arrays, origins, terms, binding)
+                contact, t = _baoab_chunk(X, start, time_array, dP, Δt, c_ou, F, P, ranges, arrays, origins, terms,
+                                          binding)
+                _check_chunk(sim, X[start:start + len(dP)], contact, t)
     else:
         raise ValueError(f'No compiled kernel for the integrator {integrator!r}')
     return X

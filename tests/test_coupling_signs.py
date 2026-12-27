@@ -12,7 +12,7 @@ from levisim.core.constants import π
 from levisim.core.units import kHz, nm
 from levisim.multiphysics.enums import QuantumLinearTheoryMethod
 from levisim.multiphysics.multitrap import MultiTrap
-from levisim.physics.bead import Bead
+from levisim.physics import Bead, Ellipsoid, Tweezer
 
 LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
 ω_RANGE = np.arange(-400, 400, 2.0) * kHz
@@ -82,6 +82,18 @@ def test_blue_detuning_off_the_node_builds():
     d2U_dxdy = (U(h, h) - U(h, -h) - U(-h, h) + U(-h, -h)) / (4 * h**2)
     gxy_fd = -d2U_dxdy * mtrap.dimensions['x1'].zpf * mtrap.dimensions['y1'].zpf / ħ
     assert gxy == pytest.approx(gxy_fd, rel=1e-6)
+
+
+@pytest.mark.parametrize('sign', [-1, np.exp(1j*π), np.exp(-1j*π)])
+def test_opposite_polarisation_reverses_the_coupling_of_a_libration(sign):
+    """exp(±iπ)·(0, 1) is the same light as -(0, 1), although its phase is ±π instead of 0"""
+    def coupling(polarisation):
+        return MultiTrap(
+            num_traps=1, Cartesian_axes_per_trap=('γ',), dropped_axis_warning=False, ω_range=[1.0],
+            tweezers=[Tweezer(θ=π/3, polarisation=polarisation)], beads=[Ellipsoid(a=50*nm, b=80*nm, c=65*nm, Φ=0.3)],
+        ).dimensions['γ1'].G
+    assert abs(coupling((0, 1))) > 1*kHz
+    assert coupling((0, sign)) == pytest.approx(-coupling((0, 1)), rel=1e-12, abs=0)
 
 
 def test_toy_couplings_of_either_sign_build():

@@ -84,8 +84,9 @@ def report(sim, spectra):
         T_var = trap.equipartition_factor[axis] * (np.var(sim.traces[axis].values) - floor_var)
         print(
             f'{axis}: T_eff = {trap.T_eff[axis]:.3f} K | via Var (floor removed) = {T_var:.3f} K'
-            f' | via fit = {est.temperature_via_fit:.3f} K'
-            f' | Ωfit/Ω = {est.Ωfit/trap.Ωj[axis]:.4f} | Γfit/Γ = {est.Γfit/trap.Γj[axis]:.3f}'
+            f' | via fit = {est.temperature_via_fit:.3f} ± {est.temperature_via_fit*est.Afit_sd/est.Afit:.3f} K'
+            f' | Ωfit/Ω = {est.Ωfit/trap.Ωj[axis]:.4f} ± {est.Ωfit_sd/trap.Ωj[axis]:.4f}'
+            f' | Γfit/Γ = {est.Γfit/trap.Γj[axis]:.3f} ± {est.Γfit_sd/trap.Γj[axis]:.3f}'
             f' | correlation times in the run = {sim.time_length * trap.Γj[axis]:.0f}'
         )
     for lo, hi in ((0.3e6, 0.5e6), (1e6, 4.5e6)):
@@ -283,7 +284,7 @@ def _compute_all(quick=False, use_cache=True):
 
     trap = Trap()
     n_samples = 100_000 if quick else 2_000_000
-    n_seg = 10 if quick else NUM_SEGMENTS
+    n_seg = 5 if quick else NUM_SEGMENTS  # 2 ms each: the fits need bins well below the linewidths
     sim = FreeSpaceSimulation(trap=trap, num_samples=n_samples, Δt=0.1 * μs, seed=2026, detection_floor=G_FLOOR)
     spectra = {AB: SpectralDensityEstimate(sim, AB, num_segments=n_seg) for AB in ('xx', 'yy', 'xy')}
     spectra['xx, Blackman-Harris'] = SpectralDensityEstimate(sim, 'xx', num_segments=n_seg, window='blackmanharris')

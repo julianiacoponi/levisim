@@ -21,9 +21,9 @@ pip install -e ".[dev]"          # editable install with pytest and ruff
 
 | Extra | Installs | Purpose |
 |---|---|---|
-| `fast` | `numba>=0.59` | Compiled JIT kernels for time-domain SDEs ([Performance & Fortran](guide/performance_and_fortran.md)) |
+| `fast` | `numba>=0.60` | Compiled JIT kernels for time-domain SDEs ([Performance & Fortran](guide/performance_and_fortran.md)) |
 | `mie` | `miepython>=3.0` | Exact Mie scattering for spheres (also pulls `numba`; pass `backend='numpy'` or `LEVISIM_DISABLE_NUMBA=1` to keep the NumPy reference loop) |
-| `ga` | `numga` | Geometric-algebra subpackage (`levisim.ga`) using extensors |
+| `ga` | `numga` | Geometric-algebra subpackage (`levisim.ga`) using extensors (needs Python ≥ 3.11) |
 | `notebooks` | `jupyterlab`, `ipykernel`, `nbclient`, `networkx`, `sympy` | Running the tutorial, showcase, and paper notebooks |
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, … | Building this documentation site |
 | `dev` | `pytest`, `pytest-xdist`, `ruff`, `nbstripout`, `pre-commit`, `build`, `twine` | Running tests, linting, and packaging |
@@ -88,6 +88,6 @@ Three conventions to keep in mind:
   PSDs come from `mtrap.all_position_power_spectra(method)`, and steady-state phonon occupancies
   from `steady_state_covariance(mtrap)` + `mean_phonon_numbers(V)`.
 - **Linear stability:** unequal tweezer phases add non-reciprocal coupling
-  $\propto \sin(\phi_2 - \phi_1)$; for this system $54.40° < |\phi_2 - \phi_1| < 125.60°$ is
+  $\propto \sin(\phi_2 - \phi_1)$; for this system $54.41° < |\phi_2 - \phi_1| < 125.59°$ is
   linearly unstable (`MultiTrap` issues a `LevisimWarning` and exposes `is_stable`, `max_growth_rate`, and
   `drift_eigenvalues`; see [Stability](concepts/stability.md)).

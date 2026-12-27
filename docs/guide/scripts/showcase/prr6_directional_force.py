@@ -32,7 +32,6 @@ from common import (  # noqa: E402
     add_log_linear_toggle,
     add_panel_titles,
     plotly_layout,
-    quiet_console,
     rgba_str,
     save,
     setup_matplotlib,
@@ -86,13 +85,12 @@ def compute(quick=False, use_cache=True):
     """Seeded simulations at ψ = ±45° and their theory curves, one-sided, in m²/Hz."""
     if not quick and use_cache and CACHE_FILE.is_file():
         return _load_cache()
-    quiet_console()
     num_samples, num_segments = (50_000, 10) if quick else (400_000, 40)
     data = {}
     for ψ in ANGLES:
         trap = Trap(ψ=ψ * degrees)   # β = √2: directed force twice the thermal force PSD
         sim = FreeSpaceSimulation(trap=trap, num_samples=num_samples, Δt=0.1 * μs, seed=2024)
-        estimates = {ij: SpectralDensityEstimate(sim, ij, num_segments=num_segments) for ij in ('xx', 'yy', 'xy')}
+        estimates = {ij: SpectralDensityEstimate(sim, ij, num_segments=num_segments, fit=False) for ij in ('xx', 'yy', 'xy')}
         f = estimates['xx'].freq_range
         band = (f > BAND[0]) & (f < BAND[1])
         data[ψ] = {ij: np.real(est.values[band]) for ij, est in estimates.items()}

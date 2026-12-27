@@ -201,6 +201,7 @@ def compute_spectrum(quick=False, use_cache=True):
         trap=trap,
         num_samples=n_samples,
         Δt=Δt,
+        RK_method='baoab',      # no numerical damping: the gas damps at only 4e-6 s⁻¹
         seed=3,
         zero_mean=False,
         X0=np.array([sag[0] + 80 * nm, 60 * nm, 40 * nm, 0, 0, 0]),

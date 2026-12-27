@@ -91,14 +91,15 @@ def test_cavity_occupations_solve_the_lyapunov_equation_and_reach_the_ground_sta
     console.log(JSON.stringify({{ rel: res / scale,
       delic: occ({{ num_traps: 1, axes_per_trap: 1, wavelength_nm: 1064, power_mW: 400, tweezer_waists_um: [0.67, 0.77], radius_nm: 71.5,
         finesse: 73000, L_cm: 1.07, waist_um: 41.1, delta_kHz: -315, phi_sw_pi: 0.5, theta_tw_deg: 90, pressure_mbar: 1e-6 }}),
-      piot: occ({{ num_traps: 1, axes_per_trap: 2, wavelength_nm: 1550, power_mW: 1200, tweezer_waists_um: [1.053, 0.880], radius_nm: 71.5,
-        finesse: 71000, L_cm: 0.64, waist_um: 105, delta_kHz: -232, phi_sw_pi: 0.5, theta_tw_deg: 45, pressure_mbar: 5e-9 }}),
+      piot: occ({{ num_traps: 1, axes_per_trap: 2, wavelength_nm: 1550, power_mW: 1200, tweezer_waists_um: [0.856, 1.023], radius_nm: 71.5,
+        density: 2221, eps_r: 2.0707, finesse: 70000, L_cm: 0.64, waist_um: 48, delta_kHz: -232, phi_sw_pi: 0.5, theta_tw_deg: 45, pressure_mbar: 5e-9 }}),
       unstable: occ({{ num_traps: 2, phi2_deg: 90 }}) }}));
     """)
     assert out['rel'] < 1e-8
-    # Delić 2020 measured 0.43 along x; Piotrowski 2023 0.83 and 0.81: below one phonon here too
+    # Delić 2020 measured 0.43 along x. Piotrowski 2023 measured 0.83 ± 0.10 (levisim's y) and 0.81 ± 0.12 (x), with fitted
+    # couplings of less than half of those that their stated parameters give: with these, the model cools further
     assert 0.3 < out['delic']['x1'] < 0.7
-    assert 0.5 < out['piot']['x1'] < 1.0 and 0.3 < out['piot']['y1'] < 1.0
+    assert 0.0 < out['piot']['y1'] < 0.73 and 0.0 < out['piot']['x1'] < 0.69
     assert out['unstable'] is None
 
 

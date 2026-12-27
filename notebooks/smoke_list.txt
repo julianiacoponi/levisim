@@ -1,72 +1,69 @@
 # Notebooks executed end to end by .github/workflows/notebooks.yml on pull requests that touch
-# notebooks/, fortran/, or levisim/. One path per line, relative to notebooks/, optionally
-# followed by a per-notebook time limit in seconds (default 600). Blank lines and # comments are
-# ignored.
+# notebooks/, fortran/, or levisim/, and compared with their stored outputs (check_outputs.py). One path
+# per line, relative to notebooks/, optionally followed by a time limit in seconds (default 600). Blank
+# lines and # comments are ignored; the times in brackets were measured on four cores with numba.
 #
 # The CI workflow shards this list into 3 parallel matrix jobs (`tutorials-showcase`,
-# `papers-cavity-binding-gravity-optics`, `papers-rotation-paul-magnetic`) plus a dedicated
-# `fortran-notebooks` job covering `fortran/benchmark.ipynb` and
-# `fortran/high_throughput_phase_maps_and_ensembles.ipynb`.
+# `papers-cavity-binding-gravity-optics`, `papers-rotation-paul-magnetic`). A `fortran-notebooks` job
+# does the same with the three notebooks of fortran/.
 #
-# Not listed in Python smoke CI:
-# - `cavity/phases/zoo_of_phase_dependent_functions.ipynb` (outputs-stripped reference compendium)
-# - `fortran/native_lfortran_demo.ipynb` (pure Fortran 2008 / LFortran kernel demo; verified in
-#   CI metadata/lint check and via `make -C fortran test`).
+# Not listed: `cavity/phases/zoo_of_phase_dependent_functions.ipynb` (a reference compendium of two
+# minutes, without stored outputs).
 
 # tutorials
-tutorials/01_quickstart_cavity_spectra.ipynb         180   # [3 s]
-tutorials/02_seven_methods_agree.ipynb               180   # [8 s]
-tutorials/03_stochastic_free_space.ipynb             300   # [15 s]
-tutorials/04_two_tone_entanglement.ipynb             180   # [6 s]
+tutorials/01_quickstart_cavity_spectra.ipynb         180   # [4 s]
+tutorials/02_seven_methods_agree.ipynb               180   # [3 s]
+tutorials/03_stochastic_free_space.ipynb             180   # [5 s]
+tutorials/04_two_tone_entanglement.ipynb             180   # [12 s]
 tutorials/05_derangements_and_hybridisation.ipynb    180   # [4 s]
-tutorials/06_parameter_sweeps.ipynb                  180   # [2 s]
+tutorials/06_parameter_sweeps.ipynb                  180   # [4 s]
 
 # showcase (including live GitHub-playable animated GIF notebooks)
-showcase/many_particles_one_cavity.ipynb                      600   # [80 s]
-showcase/quantum_gravity_horizon.ipynb                        180   # [18 s]
-showcase/nonreciprocal_exceptional_points_and_chaos.ipynb     180   # [20 s]
-showcase/beating_the_standard_quantum_limit.ipynb             180   # [16 s]
-showcase/quantum_to_classical_boundary.ipynb                  300   # [31 s]
-showcase/nanoscale_gyroscopes_and_rotation.ipynb              300   # [40 s]
-showcase/animated_cavity_spectra_and_hybridisation.ipynb      180   # [7 s]
-showcase/animated_kick_and_cross_correlation.ipynb            180   # [14 s]
+showcase/many_particles_one_cavity.ipynb                      600   # [105 s]
+showcase/quantum_gravity_horizon.ipynb                        180   # [7 s]
+showcase/nonreciprocal_exceptional_points_and_chaos.ipynb     600   # [30 s]
+showcase/beating_the_standard_quantum_limit.ipynb             180   # [7 s]
+showcase/quantum_to_classical_boundary.ipynb                  180   # [8 s]
+showcase/nanoscale_gyroscopes_and_rotation.ipynb              300   # [27 s]
+showcase/animated_cavity_spectra_and_hybridisation.ipynb      300   # [27 s]
+showcase/animated_kick_and_cross_correlation.ipynb            300   # [32 s]
 
 # paper reproductions — cavity optomechanics
-papers/cavity/2020_delic_ground_state_cooling_science.ipynb                            180   # [1 s]
-papers/cavity/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb             180   # [3 s]
-papers/cavity/2023_pontin_six_dof_cavity_cooling_nat_phys.ipynb                        300   # [20 s with numba]
-papers/cavity/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb      180   # [1 s]
-papers/cavity/2025_pontin_strong_coupling_dark_modes_prl.ipynb                         300   # [57 s]
-papers/cavity/2026_iacoponi_nanoparticle_arrays_cavity_prr.ipynb                       180   # [7 s]
-papers/cavity/2026_pontin_optical_squeezing_ground_state_pra.ipynb                     180   # [2 s]
-papers/cavity/2026_deplano_stationary_entanglement_optical_field_science.ipynb         180   # [7 s]
+papers/cavity/2020_delic_ground_state_cooling_science.ipynb                            180   # [4 s]
+papers/cavity/2023_piotrowski_two_mode_ground_state_cooling_nat_phys.ipynb             180   # [8 s]
+papers/cavity/2023_pontin_six_dof_cavity_cooling_nat_phys.ipynb                        300   # [43 s]
+papers/cavity/2024_vijayan_cavity_mediated_long_range_interactions_nat_phys.ipynb      180   # [7 s]
+papers/cavity/2025_pontin_strong_coupling_dark_modes_prl.ipynb                         600   # [105 s]
+papers/cavity/2026_iacoponi_nanoparticle_arrays_cavity_prr.ipynb                       180   # [6 s]
+papers/cavity/2026_pontin_optical_squeezing_ground_state_pra.ipynb                     180   # [4 s]
+papers/cavity/2026_deplano_stationary_entanglement_optical_field_science.ipynb         180   # [10 s]
 
 # paper reproductions — optics & dark focus
-papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb                               180   # [2 s]
+papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb                               300   # [20 s]
 
 # paper reproductions — optical binding
-papers/binding/2022_rieser_tunable_optical_binding_science.ipynb                       180   # [6-8 s]
-papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb           900   # [15 s with numba]
+papers/binding/2022_rieser_tunable_optical_binding_science.ipynb                       180   # [16 s]
+papers/binding/2024_reisenbauer_nonreciprocal_optical_binding_nat_phys.ipynb           300   # [12 s]
 
 # paper reproductions — quantum gravity
-papers/gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb      180   # [15 s]
+papers/gravity/2020_krisnanda_gravity_mediated_entanglement_npj_quantum_inf.ipynb      300   # [38 s]
 
 # paper reproductions — rotation and libration
-papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb                           180   # [10 s with numba]
-papers/rotation/2018_reimann_ghz_rotation_prl.ipynb                                    180   # [3 s with numba]
-papers/rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb         600   # [80 s with numba]
-papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb               600   # [90 s with numba]
-papers/rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb             600   # [130 s with numba]
+papers/rotation/2016_hoang_torsional_optomechanics_prl.ipynb                           300   # [37 s]
+papers/rotation/2018_reimann_ghz_rotation_prl.ipynb                                    180   # [5 s]
+papers/rotation/2020_ahn_ultrasensitive_torque_detection_nat_nanotechnol.ipynb         600   # [67 s]
+papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb               900   # [159 s]
+papers/rotation/2023_kamba_six_dof_near_sphere_librations_nat_commun.ipynb             900   # [118 s]
 
 # paper reproductions — Paul and hybrid traps
-papers/paul/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb                     600   # [10 s with numba]
-papers/paul/2023_penny_sympathetic_cooling_prr.ipynb                                   300   # [50-55 s with numba]
-papers/paul/2024_dania_ultrahigh_q_paul_trap_prl.ipynb                                 300   # [2 s with numba]
+papers/paul/2020_conangla_hybrid_paul_optical_trap_nano_lett.ipynb                     300   # [20 s]
+papers/paul/2023_penny_sympathetic_cooling_prr.ipynb                                   300   # [38 s]
+papers/paul/2024_dania_ultrahigh_q_paul_trap_prl.ipynb                                 300   # [24 s]
 
 # paper reproductions — magnetic and superconducting
-papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb                       300   # [12-15 s with numba]
-papers/magnetic/2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb            300   # [20 s]
+papers/magnetic/2018_slezak_magneto_gravitational_trap_njp.ipynb                       300   # [25 s]
+papers/magnetic/2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb            300   # [44 s]
 
 # theory & optics companions
-cavity/series/hybridisation_number_theory.ipynb                                        180   # [4 s]
-optics/focussing_optics_plots.ipynb                                                    180   # [8 s]
+cavity/series/hybridisation_number_theory.ipynb                                        180   # [9 s]
+optics/focussing_optics_plots.ipynb                                                    180   # [4 s]

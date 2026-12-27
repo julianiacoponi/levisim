@@ -27,8 +27,9 @@ with $\hat q_{j_n} \equiv \hat b_{j_n} + \hat b_{j_n}^\dagger$ and
 $\hat L_{j_n} \equiv G_{j_n} \hat a^\dagger + G_{j_n}^* \hat a$. The light-mechanics couplings
 $G_{j_n} = g_{j_n} e^{i\phi_n}$ carry the tweezer phase $\phi_n$ of particle $n$. Direct mechanical
 couplings $g_{j_n k_m}$ (from static cavity terms, misaligned trap axes, or inter-particle
-interactions) enter the equation of motion of $\hat b_{j_n}$ as $+i\sum_{k_m} g_{j_n k_m}\hat q_{k_m}$
-and need not be symmetric.
+interactions) enter the equation of motion of $\hat b_{j_n}$ as $+i\sum_{k_m} g_{j_n k_m}\hat q_{k_m}$.
+They need not be symmetric, but a non-reciprocal coupling must come with quantum noise (see
+[Direct couplings](calculation_methods.md#direct-couplings-between-dimensions)).
 
 **Detuning.** $\Delta \equiv \omega_\text{tw} - \omega_\text{c}$ (tweezer minus cavity resonance),
 so a red-detuned cooling drive has $\Delta < 0$ and the cavity Hamiltonian term is
@@ -136,7 +137,7 @@ quadratures $\hat A_\text{out} = \hat a_\text{out} + \hat a_\text{out}^\dagger$,
 $\hat P_\text{out} = i(\hat a_\text{out} - \hat a_\text{out}^\dagger)$:
 
 - **Homodyne quadrature (`MultiTrap.homodyne_spectrum`):** for local-oscillator angle
-  $\theta = $ `cavity.θhom` ($\pi/4$ by default),
+  $\theta = $ `cavity.θhom` ($0$ by default, $\pi/4$ in the shelf's `DEFAULT_cavity_kwargs`),
 
   $$
   \hat h(\omega) = \hat A_\text{out}(\omega)\cos\theta + \hat P_\text{out}(\omega)\sin\theta
@@ -147,7 +148,7 @@ $\hat P_\text{out} = i(\hat a_\text{out} - \hat a_\text{out}^\dagger)$:
   $S_\text{het}(\omega) \equiv S_{a_\text{out} a_\text{out}}(\omega) = \langle |\hat a_\text{out}(\omega)|^2 \rangle$
   in the local-oscillator frame ($\Omega_\text{het} = 0$). A real heterodyne detector with the local
   oscillator detuned by $\Omega_\text{het}$ beats both sidebands, giving
-  $S_{a_\text{out} a_\text{out}}(\Omega_\text{het} - \omega) + S_{a_\text{out}^\dagger a_\text{out}^\dagger}(\omega + \Omega_\text{het})$;
+  $S_{a_\text{out} a_\text{out}}(\omega + \Omega_\text{het}) + S_{a_\text{out}^\dagger a_\text{out}^\dagger}(\omega - \Omega_\text{het})$;
   that shifted two-sideband record is computed in the time domain by
   {class}`~levisim.simulation.records.Heterodyne` (using `cavity.Ωhet`) inside
   {class}`~levisim.simulation.cavity.CavitySimulation` (see

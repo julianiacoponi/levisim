@@ -25,8 +25,9 @@ of `Trap.Γth` (the Epstein drag with the (1 + π/8) factor).
 
 ASSUMPTIONS. Every surface element receives the full, unshadowed thermal flux and each molecule
 hits the particle once: exact for convex bodies (spheres, spheroids, ellipsoids, cylinders), an
-approximation for non-convex ones (a `Dumbbell` near its neck). The particle is much smaller than
-the mean free path and moves much slower than the gas molecules.
+approximation for non-convex ones (the drag of a `Dumbbell` of touching spheres along its axis comes
+out 27 % too large). The particle is much smaller than the mean free path and moves much slower than
+the gas molecules.
 
 Here the surface integrals are evaluated numerically on Gauss quadratures (exact for spheres and
 cylinders, spectrally convergent for ellipsoids) once per shape and cached; the sphere and cylinder
@@ -59,8 +60,8 @@ __all__ = [
 ]
 
 # default quadrature order: the number of Gauss-Legendre nodes in the polar angle (twice as many
-# equally spaced azimuthal nodes); ellipsoid integrals with aspect ratios up to ~10 converge to
-# ~1e-12 relative at this order
+# azimuthal nodes). At this order the integrals of an ellipsoid of any shape are converged to 1e-11
+# relative for aspect ratios up to 20, to 2e-8 up to 50 and to 2e-6 up to 200
 DEFAULT_ORDER = 64
 
 
@@ -83,11 +84,24 @@ def gas_prefactor(gas):
     """
     n_g m_g 〈v〉/4, the mass flux scale of Eqs. (40)-(41) of Martinetz et al. (2018), with the mean
     speed 〈v〉 = `gas.vth` (honouring a Gas(vth=...) override, as Sphere and Trap.Γth do); for the
-    Maxwell-Boltzmann mean speed √(8 kB T/π m_g) this is n_g √(m_g kB T/2π)
+    Maxwell-Boltzmann mean speed √(8 kB T/π m_g) this is n_g √(m_g kB T/2π). Zero in vacuum (P = 0)
     [kg/(m²·s)]
     """
+    if gas.P == 0:
+        return 0.0
     n_g = gas.P / (kB * gas.T)
     return n_g * gas.m * gas.vth / 4
+
+
+def _sphere_gas_factor(gas):
+    """
+    n_g m_g 〈v〉 = m_g 〈v〉 P/(kB T), four times `gas_prefactor`, as the closed forms of the sphere
+    write it. Zero in vacuum (P = 0)
+    [kg/(m²·s)]
+    """
+    if gas.P == 0:
+        return 0.0
+    return (gas.m * gas.vth * gas.P) / (kB * gas.T)
 
 
 def surface_integrals(points, normals, weights):
@@ -115,10 +129,14 @@ def surface_integrals(points, normals, weights):
 
 
 def _coefficients(accommodation, surface_temperature_ratio):
+    """
+    (αc, c₁, c₂, c₃) of Eqs. (40)-(41) of Martinetz et al. (2018); a ValueError for an accommodation
+    coefficient outside [0, 1] or a negative γs
+    """
     αc, γs = float(accommodation), float(surface_temperature_ratio)
     if not 0 <= αc <= 1:
         raise ValueError(f'the accommodation coefficient αc must be in [0, 1], not {accommodation}')
-    if γs < 0:
+    if not 0 <= γs < np.inf:
         raise ValueError(f'the surface temperature ratio γs = √(Ts/T) must be ≥ 0, not {surface_temperature_ratio}')
     c1 = 4 - 3*αc + π*αc*γs/2
     c2 = 4 - (7 - γs**2)*αc/2 + π*αc*γs/2
@@ -167,19 +185,33 @@ def ellipsoid_surface_quadrature(a, b, c, centre=(0.0, 0.0, 0.0), order=DEFAULT_
     """
     Quadrature of the surface of the ellipsoid x²/a² + y²/b² + z²/c² = 1 (semi-axes a, b, c [m]
     along x, y, z, shifted by `centre`): (points, unit normals, area weights), from
-    r = (a sinθ cosφ, b sinθ sinφ, c cosθ) with Gauss-Legendre nodes in θ and equally spaced φ.
-    The area element is the norm of ∂r/∂θ × ∂r/∂φ = sinθ·(bc sinθ cosφ, ac sinθ sinφ, ab cosθ).
+    r = (a sinθ cosφ, b sinθ sinφ, c cosθ). The area element is the norm of
+    ∂r/∂θ × ∂r/∂φ = sinθ·(bc sinθ cosφ, ac sinθ sinφ, ab cosθ).
+
+    The nodes are dense where the surface is strongly curved: θ has Gauss-Legendre nodes, for a flat
+    ellipsoid in s with θ = π/2 + ε sinh s, ε = c/max(a, b) the width of its rim; φ has equally
+    spaced nodes in the argument u of the Jacobi elliptic functions (cosφ, sinφ) = (cn u, sn u) for
+    a ≤ b and (sn u, cn u) for a > b, whose parameter is m = 1 - (min(a, b)/max(a, b))² (φ = u for a = b).
     """
-    θ_nodes, θ_weights = np.polynomial.legendre.leggauss(order)
-    θ = (θ_nodes + 1) * π/2
-    wθ = θ_weights * π/2
-    φ = np.arange(2*order) * (2*π / (2*order))
-    wφ = 2*π / (2*order)
-    T, P = np.meshgrid(θ, φ, indexing='ij')
-    W = np.outer(wθ, np.full(2*order, wφ))
-    s, c_ = np.sin(T), np.cos(T)
-    points = np.stack([a*s*np.cos(P), b*s*np.sin(P), c*c_], axis=-1).reshape(-1, 3)
-    area_vector = (s[..., None] * np.stack([b*c*s*np.cos(P), a*c*s*np.sin(P), a*b*c_], axis=-1)).reshape(-1, 3)
+    from scipy.special import ellipj, ellipk
+    nodes, node_weights = np.polynomial.legendre.leggauss(order)
+    ε = c / max(a, b)
+    if ε < 1:
+        s_max = np.arcsinh(π/2 / ε)
+        θ = π/2 + ε * np.sinh(s_max * nodes)
+        wθ = node_weights * s_max * ε * np.cosh(s_max * nodes)
+    else:
+        θ = (nodes + 1) * π/2
+        wθ = node_weights * π/2
+    m = 1 - (min(a, b) / max(a, b))**2
+    Δu = 4 * ellipk(m) / (2*order)
+    sn, cn, dn, _ = ellipj(np.arange(2*order) * Δu, m)
+    cos_φ, sin_φ = (cn, sn) if a <= b else (sn, cn)
+    W = np.outer(wθ, dn * Δu)
+    s, cos_φ = np.meshgrid(np.sin(θ), cos_φ, indexing='ij')
+    c_, sin_φ = np.meshgrid(np.cos(θ), sin_φ, indexing='ij')
+    points = np.stack([a*s*cos_φ, b*s*sin_φ, c*c_], axis=-1).reshape(-1, 3)
+    area_vector = (s[..., None] * np.stack([b*c*s*cos_φ, a*c*s*sin_φ, a*b*c_], axis=-1)).reshape(-1, 3)
     dA = np.linalg.norm(area_vector, axis=1)
     normals = area_vector / dA[:, None]
     weights = dA * W.ravel()

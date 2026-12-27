@@ -11,8 +11,6 @@ test here needs numba and is skipped without it (or with LEVISIM_DISABLE_NUMBA=1
 import numpy as np
 import pytest
 
-pytestmark = pytest.mark.numba
-
 from levisim.core.units import Hz, mbar, mm, nm, μm, μs
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils import shelf
@@ -43,7 +41,7 @@ from levisim.simulation import (
 )
 from levisim.simulation.backends import numba_available
 
-pytestmark = pytest.mark.skipif(not numba_available(), reason='numba is not installed (or is disabled)')
+pytestmark = [pytest.mark.numba, pytest.mark.skipif(not numba_available(), reason='numba is not installed (or is disabled)')]
 
 CHARGED = Sphere(r=100*nm, charge=500)
 SILICA = Sphere(r=1e-6, material=FUSED_SILICA, charge=500)
@@ -84,7 +82,6 @@ FIELD_CASES = {
 }
 
 
-@pytest.mark.filterwarnings('ignore:invalid value encountered in sqrt:RuntimeWarning')
 @pytest.mark.parametrize('case', list(FIELD_CASES))
 def test_compiled_element_forces_match_numpy(case):
     from levisim.simulation.backends.numba_elements import encode_elements, field_force
@@ -153,23 +150,25 @@ FREE_SPACE_CASES = {
                                                                  Gravity(direction=(0, 0, -1))],
                                                          particle=Sphere(r=1e-6, material=BISMUTH), gas=Gas(P=5*mbar), β=0.0),
                                             4000, 10e-6, {}),
-    # Gaussian tweezer and magnet, in the harmonic regime
+    # Gaussian tweezer and magnet, near the focus
     'tweezer, current loop and cuboid': (lambda: Trap(fields=[
         MagneticTrap(CurrentLoop(1*mm, 200.0, centre=(0, 0, 0.6*mm)) + CuboidMagnet((1*mm, 1*mm, 1*mm), remanence=1.2,
                                                                                      centre=(0, 0, -1.5*mm))), Tweezer()],
         particle=Sphere(r=1e-6, material=FUSED_SILICA)), 4000, 0.1e-6, {}),
-    'hybrid Paul-optical, small amplitude': (lambda: Trap(fields=[Tweezer(), ring(0.1, 300e3, axis='x')], particle=CHARGED,
-                                                          gas=UHV), 3000, 1/(40*300e3), {}),
+    # (an rf of 300 kHz would drive the particle out of the tweezer: twice its frequency along x)
+    'hybrid Paul-optical': (lambda: Trap(fields=[Tweezer(), ring(0.1, 500e3, axis='x')], particle=CHARGED, gas=UHV),
+                            3000, 1/(40*500e3), {'X0': np.array([100*nm, 60*nm, 200*nm, 0, 0, 0])}),
 }
 
 
-@pytest.mark.filterwarnings('ignore:.*Heun, second order.*:UserWarning')
-@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
+@pytest.mark.filterwarnings('ignore::levisim.core.warnings.LevisimWarning')     # (coarse time steps: only the backends are compared)
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
 @pytest.mark.parametrize('case', list(FREE_SPACE_CASES))
 def test_free_space_kernel_matches_numpy(case, RK_method):
     """Same random numbers, compiled forces: ≲ 1e-12 relative (observed ≲ 1e-14)"""
     make_trap, num_samples, Δt, kwargs = FREE_SPACE_CASES[case]
     a, b = run_both(make_trap, num_samples, Δt, RK_method=RK_method, **kwargs)
+    assert np.max(np.abs(a.X[:, :3])) < 5*μm, 'the particle has left the trap: no error would show beside such numbers'
     assert max_relative_difference(a.X[:, :3], b.X[:, :3]) < 1e-12
     assert max_relative_difference(a.X[:, 3:], b.X[:, 3:]) < 1e-12
     # the random stream (with the electrode-noise columns) is consumed identically
@@ -207,15 +206,15 @@ MULTI_CASES = {
     'binding first, plane wave, circular': (lambda: binding_traps(Tweezer.elliptical_polarisation(np.pi/4)),
                                             [OpticalBinding(tweezer_field='plane_wave')]),
     'binding self-consistent': (binding_traps, [OpticalBinding(order='self_consistent')]),
-    'Paul traps, Coulomb, gravity, Casimir': (
+    'Paul traps with Coulomb': (
         lambda: [Trap(fields=[ring(0.3, 10e3)], particle=CHARGED, gas=UHV),
                  Trap(fields=[ring(0.3, 10e3)], particle=Sphere(r=100*nm, charge=400), gas=UHV, position=(0, 30*μm, 0))],
-        [Coulomb(), NewtonianGravity(), Casimir()]),
+        [Coulomb()]),
 }
 
 
-@pytest.mark.filterwarnings('ignore:.*Heun, second order.*:UserWarning')
-@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2'])
+@pytest.mark.filterwarnings('ignore::levisim.core.warnings.LevisimWarning')     # (coarse time steps: only the backends are compared)
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
 @pytest.mark.parametrize('case', list(MULTI_CASES))
 def test_multi_particle_kernel_matches_numpy(case, RK_method):
     make_traps, interactions = MULTI_CASES[case]
@@ -226,6 +225,32 @@ def test_multi_particle_kernel_matches_numpy(case, RK_method):
     assert runs['numba'].backend_used == 'numba'
     scale = np.abs(runs['numpy'].X).max(axis=0)
     assert np.all(np.abs(runs['numba'].X - runs['numpy'].X) <= 1e-11 * scale)
+
+
+class StrongGravity(NewtonianGravity):
+    """Gravity 10¹⁸ times stronger: 6e-14 N between two of the particles below, enough to be seen in their motion"""
+
+    def power_law(self, particle_j, particle_k):
+        C, s, n = super().power_law(particle_j, particle_k)
+        return 1e18 * C, s, n
+
+
+@pytest.mark.filterwarnings('ignore::levisim.core.warnings.LevisimWarning')     # (coarse time steps: only the backends are compared)
+@pytest.mark.parametrize('RK_method', ['vector_4', 'vector_2', 'baoab'])
+@pytest.mark.parametrize('interaction', [Casimir(model='casimir_polder'), Casimir(model='proximity_force'), StrongGravity()],
+                         ids=['casimir_polder', 'proximity_force', 'gravity'])
+def test_compiled_pair_forces_other_than_coulomb(interaction, RK_method):
+    """The powers of the distance in the compiled loop, 260 nm apart, where each of these forces matters"""
+    def run(backend, interactions):
+        traps = [Trap(fields=[HarmonicPotential(1e-4)], particle=Bead(r=100*nm), gas=Gas(P=(1 + n)*mbar), β=0.0,
+                      position=(0, 260*nm*n, 0)) for n in range(2)]
+        return MultiParticleFreeSpaceSimulation(traps=traps, interactions=interactions, num_samples=400, Δt=0.05*μs, seed=5,
+                                                RK_method=RK_method, backend=backend)
+    a, b, without = run('numpy', [interaction]), run('numba', [interaction]), run('numpy', [])
+    assert b.backend_used == 'numba'
+    scale = np.abs(a.X).max(axis=0)
+    assert np.max(np.abs(a.X - without.X) / scale) > 1e-3
+    assert np.all(np.abs(a.X - b.X) <= 1e-11 * scale)
 
 
 def test_multi_particle_kernel_takes_one_binding():

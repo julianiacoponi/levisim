@@ -1,7 +1,9 @@
 /**
  * Application controller for the Diamagnetic Levitation Magnetic Trap Three.js Lab.
  */
-import { DEFAULT_MAGNETIC_PARAMS, QUAD_GRADIENT_FACTOR, computeMagneticSpectraJS } from './magnetic_physics.js';
+import {
+  DEFAULT_MAGNETIC_PARAMS, QUAD_GRADIENT_FACTOR, RESOLUTION_HZ, computeMagneticSpectraJS, levitationProblem,
+} from './magnetic_physics.js';
 import { MagneticTrapScene } from './magnetic_scene.js';
 import { initSharedLabChrome } from '../shared/lab_common.js';
 import { PlotWorkspace } from '../shared/plot_workspace.js';
@@ -80,7 +82,8 @@ const PRESETS = {
   bismuth: {
     label: 'Bismuth (Eddy-Damped)',
     group: 'ideal',
-    params: { ...DEFAULT_MAGNETIC_PARAMS, material: 'bismuth', b_grad_T_m: 800, gap_mm: 1.0, radius_um: 5.0, gravity_g: 1.0 },
+    // at this pressure the gas damps ten times less than the eddy currents
+    params: { ...DEFAULT_MAGNETIC_PARAMS, material: 'bismuth', b_grad_T_m: 800, gap_mm: 1.0, radius_um: 5.0, gravity_g: 1.0, pressure_mbar: 1e-6 },
   },
   drop_escape: {
     label: 'Gravity Drop (Unlevitated)',
@@ -115,6 +118,10 @@ function fmtHz(f) {
   return f >= 100 ? f.toFixed(1) : (f >= 10 ? f.toFixed(2) : f.toFixed(3));
 }
 
+function fmtMargin(tel) {
+  return tel.levitation_margin === null ? 'no weight' : `${tel.levitation_margin.toFixed(2)}×`;
+}
+
 function buildPanels(spectra) {
   const tel = spectra.telemetry;
   const pot = spectra.potential;
@@ -131,7 +138,7 @@ function buildPanels(spectra) {
   ];
   if (distinctZ) psdSeries.push({ ys: spectra.Szz, label: 'Szz (axial)', colorIndex: 2 });
   panels.psd = {
-    title: `MOTION SPECTRA · ${tel.material_name} (gas${tel.gamma_eddy_y_Hz > 0 ? ' + eddy-current' : ''} damping)`,
+    title: `MOTION SPECTRA · ${tel.material_name} (gas${tel.gamma_eddy_y_Hz > 0 ? ' + eddy-current' : ''} damping) · resolution ${RESOLUTION_HZ} Hz`,
     xLabel: 'ω / 2π (Hz)',
     yLabel: 'PSD (m²/Hz)',
     hoverUnit: 'Hz',
@@ -146,10 +153,11 @@ function buildPanels(spectra) {
     const k = useUm ? 1000.0 : 1.0;
     const ys = pot.y_mm.map(v => v * k);
     const unit = useUm ? 'μm' : 'mm';
+    const dropped = tel.levitation_margin !== null && tel.levitation_margin < 1;
     panels.potential = {
-      title: tel.is_levitated
-        ? `POTENTIAL U(y) / k_B · equilibrium ${Math.abs(tel.y_eq_um).toFixed(1)} μm ${tel.y_eq_um <= 0 ? 'below' : 'above'} the field zero`
-        : 'POTENTIAL U(y) / k_B · no levitated equilibrium in gap',
+      title: dropped
+        ? 'POTENTIAL U(y) / k_B · no levitated equilibrium in gap'
+        : `POTENTIAL U(y) / k_B · equilibrium ${Math.abs(tel.y_eq_um).toFixed(1)} μm ${tel.y_eq_um <= 0 ? 'below' : 'above'} the field zero`,
       xLabel: `Vertical position y (${unit})`,
       yLabel: 'U(y) / k_B (K)',
       hoverUnit: unit,
@@ -176,17 +184,17 @@ function buildPanels(spectra) {
 
 function buildBase(spectra) {
   const tel = spectra.telemetry;
-  const statusTxt = tel.is_levitated
-    ? (spectra.engine === 'python-levisim' ? 'LEVITATED · PYTHON' : 'LEVITATED')
-    : 'NO LEVITATION';
+  const problem = levitationProblem(state.params, tel);
+  const statusTxt = problem ? problem.state
+    : (spectra.engine === 'python-levisim' ? 'LEVITATED · PYTHON' : 'LEVITATED');
   return {
     title: `LEVISIM · MAGNETIC TRAP (${tel.material_name.toUpperCase()})`,
     spectrogramResetKey: `${state.params.material}|${state.params.field_model}`,
     statusText: statusTxt,
-    statusColor: tel.is_levitated ? '#10b981' : '#ef4444',
+    statusColor: problem ? '#ef4444' : '#10b981',
     footer:
       `Ωx=${fmtHz(tel.fx_Hz)}  Ωy=${fmtHz(tel.fy_Hz)}  Ωz=${fmtHz(tel.fz_Hz)} Hz  |  ` +
-      `y_eq=${tel.y_eq_um.toFixed(1)} μm  margin=${tel.levitation_margin.toFixed(2)}×  depth=${tel.trap_depth_K.toExponential(1)} K`,
+      `y_eq=${tel.y_eq_um.toFixed(1)} μm  margin=${fmtMargin(tel)}  depth=${tel.trap_depth_K.toExponential(1)} K`,
   };
 }
 
@@ -196,13 +204,14 @@ function renderMonitor(spectra, opts = {}) {
 
 function updateTelemetryDOM(tel) {
   const st = document.getElementById('ro-stable');
-  st.textContent = tel.is_levitated ? `LEVITATED (${tel.levitation_margin.toFixed(2)}×)` : `DROPPED (${tel.levitation_margin.toFixed(2)}×)`;
-  st.className = 'readout-v ' + (tel.is_levitated ? 'good' : 'bad');
+  const problem = levitationProblem(state.params, tel);
+  st.textContent = `${problem ? problem.state : 'LEVITATED'} (${fmtMargin(tel)})`;
+  st.className = 'readout-v ' + (problem ? 'bad' : 'good');
 
   const pill = document.getElementById('stability-pill');
   if (pill) {
-    pill.textContent = tel.is_levitated ? 'Diamagnet Levitated' : 'Not Levitated';
-    pill.className = 'pill-btn ' + (tel.is_levitated ? 'active' : 'warn');
+    pill.textContent = !problem ? 'Diamagnet Levitated' : (tel.is_levitated ? 'Touches the Pole Piece' : 'Not Levitated');
+    pill.className = 'pill-btn ' + (problem ? 'warn' : 'active');
   }
   document.getElementById('ro-fx').textContent = `${fmtHz(tel.fx_Hz)} Hz`;
   document.getElementById('ro-fy').textContent = `${fmtHz(tel.fy_Hz)} Hz`;
@@ -211,7 +220,7 @@ function updateTelemetryDOM(tel) {
   document.getElementById('ro-depth').textContent = `${tel.trap_depth_K.toExponential(2)} K`;
   document.getElementById('ro-beq').textContent = `${tel.B_eq_T.toFixed(3)} T`;
   document.getElementById('ro-gas').textContent = `${tel.gamma_gas_Hz.toExponential(1)} Hz`;
-  document.getElementById('ro-eddy').textContent = `${tel.gamma_eddy_y_Hz.toFixed(3)} Hz`;
+  document.getElementById('ro-eddy').textContent = tel.gamma_eddy_y_Hz > 0 ? `${tel.gamma_eddy_y_Hz.toExponential(1)} Hz` : '0 Hz';
   document.getElementById('ro-chi').textContent = tel.chi_eff.toExponential(2);
   document.getElementById('ro-mass').textContent = `${tel.mass_kg.toExponential(2)} kg`;
 }

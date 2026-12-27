@@ -44,7 +44,8 @@ ENGINE_CONSTANTS = {
     'levisim/web/static/free_space_tweezer/tweezer_physics.js': {'HBAR': 'ħ', 'C': 'c', 'KB': 'kB', 'EPS0': 'ε0'},
     'levisim/web/static/coherent_scattering_cavity/cavity_physics.js': {'HBAR': 'ħ', 'C': 'c', 'KB': 'kB', 'EPS0': 'ε0'},
     'levisim/web/static/magnetic_trap/magnetic_physics.js': {'MU0': 'μ0', 'G_ACCEL': 'g', 'KB': 'kB'},
-    'levisim/web/static/paul_trap/paul_physics.js': {'E_CHARGE': 'e', 'KB': 'kB'},
+    'levisim/web/static/paul_trap/paul_physics.js': {'E_CHARGE': 'e', 'KB': 'kB', 'G_ACCEL': 'g'},
+    'levisim/web/static/two_tone_entanglement/two_tone_physics.js': {'HBAR': 'ħ', 'KB': 'kB'},
     'levisim/web/static/dark_focus_tweezer/dark_focus_physics.js': {'KB': 'kB', 'C_LIGHT': 'c'},
     'docs/ga/js/magnetic.js': {'MU0': 'μ0', 'G0': 'g'},
     'docs/ga/js/array.js': {'HBAR': 'ħ', 'KB': 'kB'},
@@ -64,6 +65,27 @@ def test_every_engine_carries_the_python_constants(path):
         assert found, f'{path}: no literal value for {name}'
         for literal in found:
             assert float(literal) == getattr(constants, python_name), (path, name, literal)
+
+
+def test_no_engine_carries_other_digits_of_a_constant():
+    """
+    A number of a JavaScript or Fortran file within 0.5 % of a constant is that constant: this finds 3e8, 9.81, 1.38e-23
+    and older CODATA digits, also in files that are missing in the list above
+    """
+    engines = [path for folder, pattern in (('levisim/web/static', '*.js'), ('docs/ga/js', '*.js'), ('fortran', '*.f90'))
+               for path in (ROOT / folder).rglob(pattern) if 'vendor' not in path.parts]
+    if not engines:
+        pytest.skip('no sources of the engines here (e.g. a test run against an installed wheel)')
+    number = re.compile(r'(?<![\w.])(\d+\.?\d*(?:[eE][-+]?\d+)?)(?:_dp)?(?![\w.])')
+    found = set()
+    for path in engines:
+        for literal in set(number.findall(path.read_text(encoding='utf-8'))):
+            for name in ('ħ', 'kB', 'e', 'ε0', 'μ0', 'c', 'g', 'G', 'u'):
+                value = getattr(constants, name)
+                if abs(float(literal) / value - 1) < 0.005:
+                    assert float(literal) == value, (path.relative_to(ROOT), name, literal)
+                    found.add(name)
+    assert found >= {'ħ', 'kB', 'e', 'ε0', 'μ0', 'c', 'g'}
 
 
 def test_absolute_zero_and_lab_temperature():
@@ -115,8 +137,8 @@ def test_plain_hertz_family_does_not():
 def test_mass_prefixes_are_relative_to_grams():
     assert units.kg == 1
     assert units.grams == 1e-3
-    assert units.ng == pytest.approx(1e-12)
-    assert units.fg == pytest.approx(1e-18)
+    assert units.ng == pytest.approx(1e-12, rel=1e-12, abs=0)
+    assert units.fg == pytest.approx(1e-18, rel=1e-12, abs=0)
 
 
 def test_pressure_conversions():

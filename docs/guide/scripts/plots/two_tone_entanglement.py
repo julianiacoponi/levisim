@@ -1,6 +1,6 @@
 """
 Interactive figure for docs/guide/two_tone_entanglement.md:
-Logarithmic negativity E_N (RWA vs Floquet), Duan witness, and Bogoliubov occupancies vs drive ratio r = G_+/G_-.
+Logarithmic negativity E_N (RWA vs Floquet), Duan witness, and Bogoliubov occupancies vs drive ratio G_+/G_-.
 """
 import sys
 from pathlib import Path
@@ -21,7 +21,6 @@ from plotly_style import (  # noqa: E402
 )
 
 from levisim.analysis.gaussian_states import log_negativity, optimised_duan_criterion  # noqa: E402
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.multiphysics.two_tone import (  # noqa: E402
     deplano2025_multitrap,
     two_tone_rwa_steady_state,
@@ -32,7 +31,6 @@ NAME = 'two_tone_entanglement'
 
 
 def compute(quick=False):
-    set_console_level('ERROR')
     mtrap = deplano2025_multitrap(Γ_scale=1 / 3, balanced=True)
     ratios = np.linspace(0.05, 0.85, 11 if quick else 21)
     E_fl, E_rwa, duan_fl, nb1, nb2, margin = [], [], [], [], [], []
@@ -71,7 +69,7 @@ def interactive_figure(data):
             line=dict(color=COLOURS['blue'], width=2.4),
             fill='tozeroy',
             fillcolor=rgba_str(COLOURS['blue'], 0.14),
-            hovertemplate='r = G₊/G₋ = %{x:.2f}<br>E<sub>N</sub> (Floquet) = %{y:.4f}<extra></extra>',
+            hovertemplate='G₊/G₋ = %{x:.2f}<br>E<sub>N</sub> (Floquet) = %{y:.4f}<extra></extra>',
         ),
         row=1,
         col=1,
@@ -82,7 +80,7 @@ def interactive_figure(data):
             y=data['E_rwa'],
             name='E<sub>N</sub> (RWA)',
             line=dict(color=COLOURS['purple'], width=2.0, dash='dash'),
-            hovertemplate='r = G₊/G₋ = %{x:.2f}<br>E<sub>N</sub> (RWA) = %{y:.4f}<extra></extra>',
+            hovertemplate='G₊/G₋ = %{x:.2f}<br>E<sub>N</sub> (RWA) = %{y:.4f}<extra></extra>',
         ),
         row=1,
         col=1,
@@ -94,7 +92,7 @@ def interactive_figure(data):
             name='Duan violation 1 − Δ<sub>Duan</sub> (> 0 entangled)',
             line=dict(color=COLOURS['teal'], width=1.9, dash='dot'),
             customdata=data['duan_fl'],
-            hovertemplate='r = %{x:.2f}<br>Δ<sub>Duan</sub> = %{customdata:.3f} (entangled if < 1)<extra></extra>',
+            hovertemplate='G₊/G₋ = %{x:.2f}<br>Δ<sub>Duan</sub> = %{customdata:.3f} (entangled if < 1)<extra></extra>',
         ),
         row=1,
         col=1,
@@ -107,7 +105,7 @@ def interactive_figure(data):
             y=data['nb1'],
             name='Bogoliubov mode ⟨β₁†β₁⟩',
             line=dict(color=COLOURS['red'], width=2.0),
-            hovertemplate='r = %{x:.2f}<br>⟨β₁†β₁⟩ = %{y:.3f}<extra></extra>',
+            hovertemplate='G₊/G₋ = %{x:.2f}<br>⟨β₁†β₁⟩ = %{y:.3f}<extra></extra>',
         ),
         row=2,
         col=1,
@@ -118,7 +116,7 @@ def interactive_figure(data):
             y=data['nb2'],
             name='Bogoliubov mode ⟨β₂†β₂⟩',
             line=dict(color=COLOURS['orange'], width=2.0, dash='dash'),
-            hovertemplate='r = %{x:.2f}<br>⟨β₂†β₂⟩ = %{y:.3f}<extra></extra>',
+            hovertemplate='G₊/G₋ = %{x:.2f}<br>⟨β₂†β₂⟩ = %{y:.3f}<extra></extra>',
         ),
         row=2,
         col=1,
@@ -127,10 +125,10 @@ def interactive_figure(data):
         go.Scatter(
             x=r,
             y=data['margin'],
-            name='stability margin 1 − |μ_Floquet| (> 0 stable)',
+            name='stability margin 1 − |μ<sub>Floquet</sub>| per drive period (> 0 stable)',
             line=dict(color='#111827', width=1.7, dash='dot'),
             meta={'ink': True},
-            hovertemplate='r = %{x:.2f}<br>1 − |μ<sub>Floquet</sub>| = %{y:.3f}<extra></extra>',
+            hovertemplate='G₊/G₋ = %{x:.2f}<br>1 − |μ<sub>Floquet</sub>| = %{y:.3f}<extra></extra>',
         ),
         row=2,
         col=1,
@@ -139,7 +137,7 @@ def interactive_figure(data):
 
     fig.update_yaxes(title_text='E<sub>N</sub> / Duan violation', row=1, col=1)
     fig.update_yaxes(title_text='⟨β†β⟩ / stability margin', row=2, col=1)
-    fig.update_xaxes(title_text='drive ratio r = G₊ / G₋', range=[float(r[0]), float(r[-1])], row=2, col=1)
+    fig.update_xaxes(title_text='drive ratio G₊ / G₋', range=[float(r[0]), float(r[-1])], row=2, col=1)
     add_panel_titles(
         fig,
         [

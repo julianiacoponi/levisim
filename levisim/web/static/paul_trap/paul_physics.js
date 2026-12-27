@@ -1,11 +1,13 @@
 /**
- * Exact ES module port of levisim.physics.fields.electric.PaulTrap:
+ * ES module port of levisim.physics.fields.electric.PaulTrap:
  *   - Linear and 3D Ring/Endcap quadrupole geometries
  *   - Mathieu parameters (a_j, q_j)
- *   - Exact Floquet monodromy trace via RK4 (matching scipy DOP853 to < 1e-9)
+ *   - Floquet monodromy trace via RK4 (within about 1e-7 of scipy's DOP853)
  *   - Stability |Δ| ≤ 2 in every stability region, β unfolded into region n, and Floquet growth rates
- *   - Secular frequencies Ω_j = β_j Ω_rf / 2, excess micromotion from stray E-field,
- *     and one-sided secular + micromotion sideband PSDs.
+ *   - Secular frequencies Ω_j = β_j Ω_rf / 2, with β refined to rounding on Hill's continued fraction
+ *   - Displacement from the rf null, and the excess micromotion it drives, by a stray field and the weight
+ *   - One-sided PSDs of the motion: the exact response of Hill's equation to the force noise, that is
+ *     the secular lines with their micromotion sidebands, plus the excess-micromotion line at Ω_rf.
  */
 
 import { resonanceGrid } from '../shared/frequency_grid.js';
@@ -14,6 +16,7 @@ export const PI = Math.PI;
 export const E_CHARGE = 1.602176634e-19;
 export const KB = 1.380649e-23;
 export const M_AIR = 4.8e-26;
+export const G_ACCEL = 9.80665;
 export const HZ = 2.0 * PI;
 export const KHZ = 1e3 * HZ;
 export const MM = 1e-3;
@@ -33,17 +36,18 @@ export const DEFAULT_PAUL_PARAMS = {
   density_kg_m3: 2200.0,
   pressure_mbar: 1e-5, // Background gas pressure [mbar]
   temperature_K: 300.0,
-  E_stray_V_m: 0.0,    // Stray uniform DC field along x [V/m] -> excess micromotion
+  E_stray_V_m: 0.0,    // Stray uniform DC field along x [V/m]
   voltage_noise_nV_rtHz: 38.0, // Electrode voltage noise √S_V [nV/√Hz]
   num_points: 320,
 };
 
 /**
- * Default number of RK4 steps over τ ∈ [0, π]: 160, and 160 per unit of the local angular
- * frequency √|a| once |a| > 1, so that each oscillation stays resolved deep in a hybrid trap.
+ * Default number of RK4 steps over τ ∈ [0, π]: 160, and 160 per unit of the largest local angular
+ * frequency √(|a| + 2|q|) once that exceeds 1, so that each oscillation stays resolved at a large q
+ * and deep in a hybrid trap.
  */
-export function monodromySteps(a) {
-  return Math.max(160, Math.ceil(160 * Math.sqrt(Math.abs(a))));
+export function monodromySteps(a, q) {
+  return Math.max(160, Math.ceil(160 * Math.sqrt(Math.abs(a) + 2.0 * Math.abs(q))));
 }
 
 /**
@@ -52,7 +56,7 @@ export function monodromySteps(a) {
  * Prüfer angle θ (s y2 = r sin θ, y2' = r cos θ, θ' = s cos²θ + (k/s) sin²θ, s = √max(|a|, 1)),
  * as levisim.physics.fields.electric._monodromy does.
  */
-export function mathieuFloquet(a, q, steps = monodromySteps(a)) {
+export function mathieuFloquet(a, q, steps = monodromySteps(a, q)) {
   const h = PI / steps;
   const s = Math.sqrt(Math.max(Math.abs(a), 1.0));
   // State: [y1, y1', y2, y2', θ]
@@ -99,7 +103,7 @@ export function mathieuFloquet(a, q, steps = monodromySteps(a)) {
  * Computes the Floquet monodromy trace Δ = y1(π) + y2'(π) of
  * y'' + (a + 2q cos(2τ)) y = 0 over τ ∈ [0, π] using RK4 (`monodromySteps` steps).
  */
-export function monodromyTrace(a, q, steps = monodromySteps(a)) {
+export function monodromyTrace(a, q, steps = monodromySteps(a, q)) {
   return mathieuFloquet(a, q, steps).trace;
 }
 
@@ -133,15 +137,51 @@ export function mathieuFirstRegionStable(a, q) {
 }
 
 /**
+ * Hill's equation with damping, y'' + 2μ y' + (a + 2q cos 2τ) y = f, for a force of the frequency u (in
+ * units of Ω_rf/2, like β). The rf field mixes frequencies, so that y has the components u + 2n, with
+ *   D_n y_n + q (y_{n−1} + y_{n+1}) = f δ_{n0},   D_n = a − (u + 2n)² + 2iμ(u + 2n).
+ * Returns f/y_0 = re + i·im, from the two continued fractions of the ratios y_n/y_{n∓1}, with
+ * sum = Σ_n |y_n/y_0|² and first = Re y_1/y_0. Without damping re vanishes at u = β.
+ */
+export function hillFraction(a, q, u, mu = 0.0) {
+  const depth = 6 + Math.ceil((u + Math.sqrt(Math.abs(a) + 2.0 * Math.abs(q))) / 2.0);
+  let re = a - u * u, im = 2.0 * mu * u, sum = 1.0, first = 0.0;
+  if (q === 0.0) return { re, im, sum, first };
+  for (const sign of [1, -1]) {
+    let rRe = 0.0, rIm = 0.0, tail = 0.0;   // y_n/y_{n∓1}, and Σ |y_m/y_n|² over the m beyond n
+    for (let n = depth; n >= 1; n--) {
+      const v = u + 2.0 * sign * n;
+      const dRe = a - v * v + q * rRe;
+      const dIm = 2.0 * mu * v + q * rIm;
+      const d2 = dRe * dRe + dIm * dIm;
+      rRe = (-q * dRe) / d2;
+      rIm = (q * dIm) / d2;
+      tail = (rRe * rRe + rIm * rIm) * (1.0 + tail);
+    }
+    re += q * rRe;
+    im += q * rIm;
+    sum += tail;
+    if (sign === 1) first = rRe;
+  }
+  return { re, im, sum, first };
+}
+
+/**
  * Characteristic exponent β in whichever stability region n holds (a, q): β = n + arccos(Δ/2)/π for
- * even n and n + 1 - arccos(Δ/2)/π for odd n; NaN where unstable.
+ * even n and n + 1 - arccos(Δ/2)/π for odd n; NaN where unstable. One Newton step on `hillFraction`
+ * takes it from the accuracy of the RK4 trace to rounding, as the lines in high vacuum need: they are
+ * narrower than 1e-8 of their frequency.
  */
 export function mathieuCharacteristicExponent(a, q) {
   if (q === 0.0) return a > 0.0 ? Math.sqrt(a) : NaN;
   const { trace, zeros } = mathieuFloquet(a, q);
   if (Math.abs(trace) > 2.0) return NaN;
   const base = Math.acos(Math.max(-1.0, Math.min(1.0, trace * 0.5))) / PI;
-  return zeros % 2 === 0 ? zeros + base : zeros + 1 - base;
+  const beta = zeros % 2 === 0 ? zeros + base : zeros + 1 - base;
+  const h = 1e-5;
+  const slope = (hillFraction(a, q, beta + h).re - hillFraction(a, q, beta - h).re) / (2.0 * h);
+  const step = hillFraction(a, q, beta).re / slope;
+  return Math.abs(step) < 1e-3 ? beta - step : beta;   // at the very edge of a region the slope is 0
 }
 
 export function mathieuFloquetMultiplier(a, q) {
@@ -196,45 +236,39 @@ export function mathieuStabilityBoundaries(numPts = 90) {
 }
 
 /**
- * Exact Hill continued-fraction static DC response of y'' + (a + 2q cos 2τ) y = 1:
- * returns { c0, c1Amp } where y(τ) = c0 + 2 c1 cos(2τ) + ..., so x_eq = c0 * f0 and
- * first-harmonic excess micromotion amplitude is c1Amp * |f0| (f0 = 4 F_stray / (m Ω_rf²)).
+ * Stationary motion of a stable axis under a constant force f in y'' + (a + 2q cos 2τ) y = f, per unit f:
+ * the mean displacement c0 and the amplitude 2|c1| at Ω_rf of the excess micromotion that it drives
+ * (f = 4F/(mΩ_rf²) for a force F).
  */
-export function mathieuStaticResponse(a, q, depth = 8) {
-  let r = 0.0;
-  for (let n = depth; n >= 1; n--) {
-    const denom = a - 4.0 * n * n + q * r;
-    r = Math.abs(denom) > 1e-15 ? -q / denom : 0.0;
-  }
-  const denom0 = a + 2.0 * q * r;
-  if (!(denom0 > 1e-15)) return { c0: 0.0, c1Amp: 0.0 };
-  const c0 = 1.0 / denom0;
-  return { c0, c1Amp: Math.abs(2.0 * r * c0) };
+export function mathieuStaticResponse(a, q) {
+  const { re, first } = hillFraction(a, q, 0.0);
+  return { c0: 1.0 / re, c1Amp: Math.abs((2.0 * first) / re) };
 }
 
 /**
- * Exact Hill continued-fraction Floquet sideband weights (C_{-2}/C_0)^2 and (C_{+2}/C_0)^2
- * at |ω - Ω_rf| (lower) and ω + Ω_rf (upper) for a stable Mathieu axis (a, q, β).
+ * Why the trap loses its particle, for the warning sign: the unstable axes, what drives out the one that
+ * grows fastest, and the change of the controls that helps; null for a stable trap. Below the first
+ * region, a < a_0(q), the solution y2 has no zero: the static bias pushes the particle out more strongly
+ * than the rf holds it. Everywhere else the rf itself feeds the motion.
  */
-export function mathieuSidebandWeights(a, q, beta, depth = 8) {
-  if (!Number.isFinite(beta) || q === 0.0) {
-    const w = (0.25 * q) ** 2;
-    return { wMinus: w, wPlus: w };
+export function paulInstability({ a, q, stable_axes: stable }) {
+  const unstable = [0, 1, 2].filter(j => !stable[j]);
+  if (!unstable.length) return null;
+  const growth = unstable.map(j => mathieuFloquetMultiplier(a[j], q[j]));
+  const j = unstable[growth.indexOf(Math.max(...growth))];
+  const { trace, zeros } = mathieuFloquet(a[j], q[j]);
+  const axes = unstable.map(k => 'xyz'[k]).join(', ');
+  if (q[j] === 0.0) return { axes, cause: 'bias', advice: `ONLY THE DC BIAS HOLDS ${'xyz'[j]}: MAKE U_dc POSITIVE` };
+  if (trace > 2.0 && zeros === 0) {
+    return { axes, cause: 'bias', advice: 'RAISE THE RF VOLTAGE, LOWER ITS FREQUENCY OR REDUCE |U_dc|' };
   }
-  const branch = sign => {
-    let r = 0.0;
-    for (let k = depth; k >= 1; k--) {
-      const denom = (beta + 2.0 * sign * k) ** 2 - a - q * r;
-      r = Math.abs(denom) > 1e-15 ? q / denom : 0.0;
-    }
-    return r * r;
-  };
-  return { wMinus: branch(-1), wPlus: branch(+1) };
+  return { axes, cause: 'rf', advice: 'LOWER THE RF VOLTAGE OR RAISE ITS FREQUENCY' };
 }
 
 /**
- * Computes Paul trap Mathieu parameters, exact Floquet stability, secular frequencies,
- * excess micromotion, and one-sided secular + micromotion sideband PSDs.
+ * Computes Paul trap Mathieu parameters, exact Floquet stability, secular frequencies, the displacement
+ * and the excess micromotion of the static forces, and the one-sided PSDs of the motion. An unstable axis
+ * has no secular frequency, no mean position and no stationary spectrum: they are null.
  */
 export function computePaulSpectraJS(rawParams = {}) {
   const p = { ...DEFAULT_PAUL_PARAMS, ...rawParams };
@@ -252,10 +286,9 @@ export function computePaulSpectraJS(rawParams = {}) {
 
   const aArr = [0, 0, 0];
   const qArr = [0, 0, 0];
-  const betaArr = [0, 0, 0];
-  const omegaSec = [0, 0, 0];
+  const betaArr = [null, null, null];
+  const fSecKHz = [null, null, null];
   const stableAxes = [false, false, false];
-  const floquetMult = [1, 1, 1];
   const growthRates = [0, 0, 0];
 
   for (let j = 0; j < 3; j++) {
@@ -266,19 +299,10 @@ export function computePaulSpectraJS(rawParams = {}) {
     const isSt = mathieuStable(aj, qj);
     stableAxes[j] = isSt;
     if (isSt) {
-      const beta = mathieuCharacteristicExponent(aj, qj);
-      betaArr[j] = beta;
-      omegaSec[j] = 0.5 * beta * omegaRF;
-      floquetMult[j] = 1.0;
-      growthRates[j] = 0.0;
+      betaArr[j] = mathieuCharacteristicExponent(aj, qj);
+      fSecKHz[j] = 0.5 * betaArr[j] * p.f_rf_kHz;
     } else {
-      betaArr[j] = NaN;
-      // Fallback pseudopotential frequency for display if unstable
-      const b2 = aj + 0.5 * qj * qj;
-      omegaSec[j] = b2 > 0 ? 0.5 * Math.sqrt(b2) * omegaRF : 0.1 * omegaRF;
-      const mult = mathieuFloquetMultiplier(aj, qj);
-      floquetMult[j] = mult;
-      growthRates[j] = Math.log(Math.max(1.0, mult)) * (omegaRF / HZ);
+      growthRates[j] = Math.log(Math.max(1.0, mathieuFloquetMultiplier(aj, qj))) * (omegaRF / HZ);
     }
   }
 
@@ -290,76 +314,60 @@ export function computePaulSpectraJS(rawParams = {}) {
   const Tgas = p.temperature_K;
   const vth = Math.sqrt((8.0 * KB * Tgas) / (PI * M_AIR));
   const GammaGas = (1.0 + PI / 8.0) * (1.0 / (p.density_kg_m3 * r)) * ((M_AIR * vth * Pgas) / (KB * Tgas));
-  const GammaDisp = Math.max(GammaGas, 1.0 * HZ); // visual linewidth floor (decoupled from thermal noise)
 
   // Electrode voltage noise force PSD: S_F = Q^2 S_V / r0^2 (one-sided)
-  // Thermal force PSD uses the unclamped physical gas damping GammaGas
   const Sv = Math.pow(p.voltage_noise_nV_rtHz * 1e-9, 2);
   const SfElec = (Q * Q * Sv) / (r0 * r0);
   const SfTh = 4.0 * m * KB * Tgas * GammaGas;
   const SfTot = SfTh + SfElec;
 
-  // Excess micromotion from stray DC electric field along x using exact Hill static susceptibility χ(0)
-  const f0Stray = (4.0 * Q * p.E_stray_V_m) / (m * omegaRF * omegaRF);
-  const staticRespX = mathieuStaticResponse(aArr[0], qArr[0]);
-  const xEqStray = staticRespX.c0 * f0Stray;
-  const xMicromotionAmp = staticRespX.c1Amp * Math.abs(f0Stray);
+  // Static forces: the stray field along x, and the weight along the vertical, which is y in the linear
+  // trap (rods horizontal) and the symmetry axis z in the ring trap. Each pushes the particle off the rf
+  // null, where the rf field shakes it: excess micromotion.
+  const vertical = isRing ? 2 : 1;
+  const staticForce = [Q * p.E_stray_V_m, 0.0, 0.0];
+  staticForce[vertical] = -m * G_ACCEL;
+  const shift = [null, null, null];
+  const micromotion = [null, null, null];
+  for (let j = 0; j < 3; j++) {
+    if (!stableAxes[j]) continue;
+    const { c0, c1Amp } = mathieuStaticResponse(aArr[j], qArr[j]);
+    const f0 = (4.0 * staticForce[j]) / (m * omegaRF * omegaRF);
+    shift[j] = c0 * f0;
+    micromotion[j] = c1Amp * Math.abs(f0);
+  }
 
   // Dynamic frequency grid spanning secular frequencies + first RF micromotion sidebands
-  const fSecKHz = omegaSec.map(w => w / KHZ);
   // the window starts below the slowest secular line, however slow a weak trap makes it
-  const slowest = Math.min(...fSecKHz.filter(f => f > 0), Infinity);
-  const fMinKHz = Math.min(0.05, 0.3 * slowest);
-  const fMaxKHz = Math.max(p.f_rf_kHz * 1.35, Math.max(...fSecKHz) * 2.2);
+  const stableF = fSecKHz.filter(f => f > 0);
+  const fMinKHz = Math.min(0.05, 0.3 * Math.min(...stableF, Infinity));
+  const fMaxKHz = Math.max(p.f_rf_kHz * 1.35, 2.2 * Math.max(...stableF, 0.0));
   // uniform grid plus points packed around each secular line and its two micromotion sidebands
   const resonances = [];
-  for (let j = 0; j < 3; j++) {
-    const fs = fSecKHz[j];
-    if (!(fs > 0)) continue;
-    resonances.push([fs, GammaDisp / KHZ]);
-    resonances.push([Math.abs(p.f_rf_kHz - fs), GammaDisp / KHZ]);
-    resonances.push([p.f_rf_kHz + fs, GammaDisp / KHZ]);
+  for (const fs of stableF) {
+    resonances.push([fs, GammaGas / KHZ]);
+    resonances.push([Math.abs(p.f_rf_kHz - fs), GammaGas / KHZ]);
+    resonances.push([p.f_rf_kHz + fs, GammaGas / KHZ]);
   }
   const f_kHz = resonanceGrid(fMinKHz, fMaxKHz, p.num_points, resonances);
-  const N = f_kHz.length;
-  const Sxx = new Array(N);
-  const Syy = new Array(N);
-  const Szz = new Array(N);
-  const floor = 1e-26;
 
-  const lorentz = (w, w0, g) => 1.0 / ((w0 * w0 - w * w) ** 2 + (w * g) ** 2);
+  // S_x(ω) = (S_F/m²)·(4/Ω_rf²)²·Σ|y_n/f|²: noise at every ω + nΩ_rf moves the particle at ω. The excess
+  // micromotion is a coherent line of area amplitude²/2 at Ω_rf, drawn 3 % of Ω_rf wide.
+  const noise = (SfTot / (m * m)) * (4.0 / (omegaRF * omegaRF)) ** 2;
+  const bw = Math.max(2.0 * GammaGas, 0.015 * omegaRF);
+  const psd = j => (stableAxes[j] ? f_kHz.map(f => {
+    const { re, im, sum } = hillFraction(aArr[j], qArr[j], (2.0 * f) / p.f_rf_kHz, GammaGas / omegaRF);
+    const excess = (micromotion[j] ** 2 / bw) / (1.0 + ((f * KHZ - omegaRF) / bw) ** 2);
+    return (noise * sum) / (re * re + im * im) + excess;
+  }) : null);
 
-  const sbWeights = [0, 1, 2].map(j => mathieuSidebandWeights(aArr[j], qArr[j], betaArr[j]));
-
-  for (let i = 0; i < N; i++) {
-    const w = f_kHz[i] * KHZ;
-    const out = [0, 0, 0];
-    for (let j = 0; j < 3; j++) {
-      const w0 = omegaSec[j];
-      const { wMinus, wPlus } = sbWeights[j];
-      // Secular Lorentzian + exact Hill Floquet micromotion sidebands at Ω_rf ± Ω_j
-      const sec = (SfTot / (m * m)) * lorentz(w, w0, GammaDisp);
-      const sbWeight = w <= omegaRF ? wMinus : wPlus;
-      const sbDiff = sbWeight * (SfTot / (m * m)) * lorentz(Math.abs(w - omegaRF), w0, GammaDisp);
-      const sbSum = wPlus * (SfTot / (m * m)) * lorentz(w + omegaRF, w0, GammaDisp);
-      let excessMM = 0.0;
-      if (j === 0 && xMicromotionAmp > 0) {
-        const bw = Math.max(GammaDisp * 2.0, 0.015 * omegaRF);
-        excessMM = (xMicromotionAmp * xMicromotionAmp / bw) / (1.0 + ((w - omegaRF) / bw) ** 2);
-      }
-      out[j] = sec + sbDiff + sbSum + excessMM + floor;
-    }
-    Sxx[i] = out[0];
-    Syy[i] = out[1];
-    Szz[i] = out[2];
-  }
-
+  const um = x => (x === null ? null : x * 1e6);
   return {
     engine: 'js-paul',
     f_kHz,
-    Sxx,
-    Syy,
-    Szz,
+    Sxx: psd(0),
+    Syy: psd(1),
+    Szz: psd(2),
     boundaries: mathieuStabilityBoundaries(80),
     telemetry: {
       is_stable: isStable,
@@ -367,15 +375,18 @@ export function computePaulSpectraJS(rawParams = {}) {
       max_growth_rate: maxGrowthRate,
       a: aArr,
       q: qArr,
-      beta: betaArr.map(v => (Number.isFinite(v) ? v : null)),
+      beta: betaArr,
       fx_kHz: fSecKHz[0],
       fy_kHz: fSecKHz[1],
       fz_kHz: fSecKHz[2],
       f_rf_kHz: p.f_rf_kHz,
       gamma_gas_Hz: GammaGas / HZ,
       mass_fg: m * 1e18,
-      x_eq_stray_um: xEqStray * 1e6,
-      x_micromotion_um: xMicromotionAmp * 1e6,
+      x_eq_stray_um: um(shift[0]),
+      x_micromotion_um: um(micromotion[0]),
+      vertical_axis: 'xyz'[vertical],
+      sag_um: um(shift[vertical]),
+      sag_micromotion_um: um(micromotion[vertical]),
     },
   };
 }

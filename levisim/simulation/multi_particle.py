@@ -9,8 +9,14 @@ from levisim.core.units import nm
 from levisim.physics.interactions.base import as_positions
 from levisim.physics.interactions.base import attach_interaction_traps as _attach_traps
 from levisim.physics.trap import Trap
+from levisim.simulation.backends import replaced_in_the_loop, unsupported_interactions
 from levisim.simulation.base import StochasticSimulation
 from levisim.simulation.free_space import FreeSpaceSimulation
+from levisim.simulation.time_step import (
+    check_drive,
+    check_time_step,
+    translational_motions,
+)
 
 __all__ = [
     'MultiParticleFreeSpaceSimulation',
@@ -64,10 +70,10 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         self.num_particles = len(self.traps)
         self.interactions = list(kwargs.get('interactions') or [])
         X0 = kwargs.get('X0')
-        X0 = np.zeros(6 * self.num_particles) if X0 is None else np.asarray(X0, dtype=float).reshape(-1)
-        if X0.shape != (6 * self.num_particles,):
-            raise ValueError(f'X0 must have shape ({self.num_particles}, 6) or ({6 * self.num_particles},)')
-        self.X0 = X0
+        X0 = np.zeros(6 * self.num_particles) if X0 is None else np.asarray(X0, dtype=float)
+        if X0.shape not in ((self.num_particles, 6), (6 * self.num_particles,)):
+            raise ValueError(f'X0 must have shape ({self.num_particles}, 6) or ({6 * self.num_particles},), not {X0.shape}')
+        self.X0 = X0.reshape(-1)
         self.gravity = bool(kwargs.get('gravity', False))
         self.gravity_direction_given = kwargs.get('gravity_direction', (-1, 0, 0))
         self.store_momenta = bool(kwargs.get('store_momenta', False))
@@ -77,18 +83,17 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         for n, trap in enumerate(self.traps):
             single = object.__new__(FreeSpaceSimulation)
             single.rk_loop_debug = self.rk_loop_debug
-            # the per-particle configure reads the time step and integrator (e.g. to warn when Δt does
-            # not resolve a PaulTrap's rf drive)
-            single.Δt = self.Δt
-            single.RK_method = self.RK_method
-            single.configure(trap=trap, X0=self.X0[6*n:6*n + 6], gravity=self.gravity,
-                             gravity_direction=self.gravity_direction_given)
+            single._read_options(trap=trap, X0=self.X0[6*n:6*n + 6], gravity=self.gravity,
+                                 gravity_direction=self.gravity_direction_given)
+            single._check_trap(f'{type(self).__name__}, trap {n + 1}')
             self.single_particle_systems.append(single)
+        # the photon recoil of the light, which is left out, is told once, for the first trap in which it matters
+        any(single._check_recoil(f'{type(self).__name__}, trap {n + 1}', self.time_length)
+            for n, single in enumerate(self.single_particle_systems))
         self.particles = [trap.bead for trap in self.traps]
         self.trap_positions = np.array([trap.position for trap in self.traps])
         self.labels = [f'{axis}{n + 1}' for n in range(self.num_particles) for axis in 'xyz']
-        for interaction in self.interactions:
-            _attach_traps(interaction, self.traps)
+        self.interactions = [_attach_traps(interaction, self.traps) for interaction in self.interactions]
         if self.interactions:
             # rejects overlapping particles before the integration starts
             self.interaction_forces(self.X0)
@@ -96,6 +101,22 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
                 'MultiParticleFreeSpaceSimulation: {} particles, interactions {}; initial pair forces {} N',
                 self.num_particles, self.interactions, np.array2string(self.interaction_forces(self.X0), precision=4),
             )
+        self._check_time_step()
+
+    def _check_time_step(self):
+        """
+        Warns if Δt is too long for the normal modes of the particles, coupled by the interactions at their initial
+        positions, see `levisim.simulation.time_step`
+        """
+        method = getattr(self.RK_method, 'name', self.RK_method)
+        owner = type(self).__name__
+        check_drive(owner, method, self.Δt, [trap for trap in self.traps if not trap._harmonic_Ωj])
+        coupling = np.zeros((self.num_particles, self.num_particles, 3, 3))
+        for interaction in self.interactions:
+            if hasattr(interaction, 'stiffness_blocks'):
+                coupling += interaction.stiffness_blocks(self.positions(self.X0), self.particles)
+        check_time_step(owner, method, self.Δt, self.time_length, translational_motions(self.traps, coupling=coupling),
+                        friction=max(Γ for trap in self.traps for Γ in trap.Γj.values()))
 
     # ------------------------------------------------------------------------------------------
     # physics
@@ -118,16 +139,30 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
 
     def drift(self, t, X):
         """
-        Each particle's FreeSpaceSimulation.dynamics_vector, plus the interaction forces on the
-        momentum rows
+        Each particle's FreeSpaceSimulation.drift, plus the interaction forces on the momentum rows;
+        without the kicks, see step_impulse
         [m/s, N]
         """
         dynamics = np.concatenate([
-            single.dynamics_vector(t, X[6*n:6*n + 6]) for n, single in enumerate(self.single_particle_systems)
+            single.drift(t, X[6*n:6*n + 6]) for n, single in enumerate(self.single_particle_systems)
         ])
         if self.interactions:
             dynamics.reshape(self.num_particles, 6)[:, 3:] += self.interaction_forces(X, t)
         return dynamics
+
+    @property
+    def step_impulse(self):
+        """
+        The change of the state by the kicks of every trap between two times, as a callable (t0, t1)
+        -> state vector (see FreeSpaceSimulation.step_impulse); None if no trap has kicks
+        """
+        impulses = [single.step_impulse for single in self.single_particle_systems]
+        if not any(impulses):
+            return None
+
+        def impulse(t0, t1):
+            return np.concatenate([np.zeros(6) if one is None else one(t0, t1) for one in impulses])
+        return impulse
 
     def prepare_numpy_loop(self):
         """Resolves every particle's force dispatch once for the run (FreeSpaceSimulation.prepare_numpy_loop)"""
@@ -142,7 +177,7 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
     def noise_matrix(self):
         """
         Block-diagonal noise matrix, one FreeSpaceSimulation block per particle: 6 × 4, plus one column
-        per principal axis of an element's simulated noise (e.g. a PaulTrap's electrode noise) [·]
+        per axis of an element's simulated noise (e.g. a PaulTrap's electrode noise) [·]
         """
         blocks = [single.noise_matrix() for single in self.single_particle_systems]
         G = np.zeros((6 * self.num_particles, sum(block.shape[1] for block in blocks)))
@@ -153,8 +188,11 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
         return G
 
     def noise_spectral_densities(self):
-        """The four force spectral densities of every particle, in order [N²/Hz]"""
+        """The force spectral densities of every particle, in the order of the columns of `noise_matrix` [N²/Hz]"""
         return np.concatenate([single.noise_spectral_densities() for single in self.single_particle_systems])
+
+    def detection_floor_labels(self):
+        return self.labels
 
     def record(self, X):
         """Stores the position traces 'x1', 'y1', 'z1', 'x2', ... (and momenta if asked for)"""
@@ -183,30 +221,16 @@ class MultiParticleFreeSpaceSimulation(StochasticSimulation):
 
     def _compiled_kernel_unsupported_reason(self, integrator):
         """Why the compiled kernel cannot reproduce this configuration ('' if it can)"""
-        from levisim.physics.interactions.central import PowerLawPairInteraction
-        from levisim.physics.interactions.optical_binding import OpticalBinding
-        cls = type(self)
-        for name in ('drift', 'noise_matrix', 'noise_spectral_densities', 'initial_state', 'interaction_forces', 'positions'):
-            if getattr(cls, name) is not getattr(MultiParticleFreeSpaceSimulation, name):
-                return f'{cls.__name__} overrides {name}'
+        name = replaced_in_the_loop(self, MultiParticleFreeSpaceSimulation)
+        if name:
+            return f'{type(self).__name__} overrides {name}'
         for n, single in enumerate(self.single_particle_systems):
-            if single.trap.kicks:
+            if single.trap._kicked:
                 return f'trap {n + 1} has kicks'
             reason = single._compiled_kernel_unsupported_reason(integrator, single.noise_matrix(), single.X0)
             if reason:
                 return f'trap {n + 1}: {reason}'
-        bindings = 0
-        for interaction in self.interactions:
-            if type(interaction) is OpticalBinding:
-                bindings += 1
-                continue
-            if not isinstance(interaction, PowerLawPairInteraction):
-                return f'no compiled kernel for the {interaction.label} interaction'
-            if type(interaction).forces is not PowerLawPairInteraction.forces:
-                return f'{interaction.label} overrides forces'
-        if bindings > 1:
-            return 'the compiled kernel supports one OpticalBinding'
-        return ''
+        return unsupported_interactions(self.interactions)
 
     # ------------------------------------------------------------------------------------------
     # summary

@@ -18,14 +18,19 @@ A rate of turning (`Bivector+`) pairs with it to give the power the light delive
 `rate & torque`, with no metric and the same sign in a mirror. (levisim's `optical_torque` returns
 the same three numbers as ½ Re(p* × E).) For light of ellipticity ε,
 E = E_0 (cos ε x + i sin ε y), and n at angle θ from x in the plane of polarisation, a real response
-gives, read by the plane xy,
+gives, read by the plane xy ::
 
     -¼ (α_∥ - α_⊥) E_0² cos 2ε · sin 2θ
 
 a restoring torque towards the major axis of the polarisation ellipse, which the particle librates
 about. It weakens as the light becomes circular and vanishes there: circular light has no axis to
-align to. What remains is the torque of the spin the particle scatters, the recoil term of
-`optical_torque`, which is largest for circular light and sets the particle spinning.
+align to. What remains is the spin that the particle takes out of the light less the spin that it
+scatters on (the recoil term of `optical_torque`). The two nearly cancel, and for a lossless particle ::
+
+    k³ |α_∥ - α_⊥|² E_0² / (24π ε_0)
+
+is left, along the spin of circular light: small, but with nothing to balance it, so that it sets the
+particle spinning.
 """
 import numpy as np
 

@@ -15,7 +15,7 @@ with one scale per array, and written as base64 inside a small JavaScript file t
                 optical binding, libration and the four-traps comparison
     gravity.js  scene 11: constants, materials, Casimir factors and check values of the logarithmic negativity
 
-Run from the repository root:  python docs/guide/scripts/ga/export_scenes.py
+Run from the repository root:  python docs/guide/scripts/ga/export_scenes.py [names of files to export, without .js]
 """
 import base64
 import json
@@ -92,13 +92,16 @@ def export_focus():
         }
     from scipy.constants import k as k_B
     from levisim.physics.bead import Bead
-    # gas damping of a sphere in the free-molecular regime, from levisim: Γ = k P / (ρ r). The page uses k for every sphere.
+    # gas damping of a sphere in the free-molecular regime, from levisim: Γ = k P / (ρ r). The page uses k for every sphere, and
+    # the mean free path (inversely proportional to P) to tell where that regime ends.
     from levisim.core.units import mbar
     from levisim.physics.gas import Gas
     probe = Bead(λ=reference.λ, r=100e-9)
-    rate = float(np.asarray(probe.translational_damping_tensor(Gas(P=1 * mbar, T=300.0)))[0, 0])
+    gas = Gas(P=1 * mbar, T=300.0)
+    rate = float(np.asarray(probe.translational_damping_tensor(gas))[0, 0])
     density = probe.m / (4 / 3 * np.pi * probe.r**3)
-    payload['gas'] = {'k_Hz_kg_per_m2_mbar': rate / (2 * np.pi) * density * probe.r, 'temperature_K': 300.0, 'bead_density': density}
+    payload['gas'] = {'k_Hz_kg_per_m2_mbar': rate / (2 * np.pi) * density * probe.r, 'temperature_K': 300.0, 'bead_density': density,
+                      'mean_free_path_m_mbar': float(gas.mean_free_path)}
     # the trap that each aperture makes for the page's bead (100 nm radius, silica, 300 K): frequencies from the
     # curvature of the bivector field, and the thermal spread of the bead in each direction
     bead = Bead(λ=reference.λ, r=100e-9)
@@ -192,7 +195,6 @@ def export_scatter():
     assert np.isclose(D, np.sin(trap.drive_tweezer.θ) * np.cos(0.3 * np.pi))
 
     # PRR 5: rotation of the x-like mode against the trap position, at two detunings
-    prr5.quiet_console()
     Φs = np.linspace(0.0, 0.5, 101) * np.pi
     rotation = {}
     for Δ_kHz in (-450, -150):
@@ -271,7 +273,6 @@ def export_array():
     from levisim.multiphysics.utils.shelf import DEFAULT_cavity_kwargs, DEFAULT_gas_kwargs
     import prr8_mode_comb as prr8
 
-    prr8.quiet_console()
     LAM = QuantumLinearTheoryMethod.LINEAR_AMPLIFIER_MODEL
     f_het, f_hom = np.arange(-450, 450.01, 0.5), np.arange(0, 400.01, 0.5)
 
@@ -353,19 +354,20 @@ def export_more():
     from levisim.core.constants import ε0
     from levisim.core.units import kHz, mW, mm, nm, μm
     from levisim.ga import algebra, dark_focus, diamagnetic, libration, optical_binding, paul_trap
-    from levisim.physics import Dumbbell, Trap, Tweezer
+    from levisim.physics import Bead, Dumbbell, Trap, Tweezer
     from levisim.physics.dark_focus import DarkFocusTweezer
     from levisim.physics.fields.electric import PaulTrap, mathieu_characteristic_exponent
     from levisim.physics.fields.magnetic import MagneticTrap
     from levisim.physics.fields.magnetic_sources import LocalFieldExpansion
-    from levisim.physics.material import Material
-    from levisim.physics.materials import FUSED_SILICA
+    from levisim.physics.materials import BISMUTH, DIAMOND, FUSED_SILICA, PYROLYTIC_GRAPHITE
     from levisim.physics.particle import Sphere, body_axis_to_quaternion
 
     rounded = lambda values, digits=6: [round(float(v), digits) for v in np.ravel(values)]  # noqa: E731
 
-    # --- dark focus (Almeida et al. 2023) ---------------------------------------------------------
-    dft, bead = DarkFocusTweezer.almeida2023_preset()
+    # --- dark focus (the beam of Almeida et al. 2023, and a sphere small enough that radiation pressure is a correction) ---
+    dft = DarkFocusTweezer()
+    bead = Bead(r=250 * nm, λ=dft.λ, εr=1.45**2)
+    x, y, h, weight = dft._nodes(bead.r)             # where the sphere samples the light: offsets from its centre, and weights
     ρ, z = np.linspace(0, 2.5, 6) * dft.w0, np.linspace(-2, 2, 9) * dft.zR
     R, Z = np.meshgrid(ρ, z)
     u = dark_focus.envelope(dft, R, Z) * np.exp(-1j * 2 * np.pi * dft.n_medium / dft.λ * Z)   # without the carrier exp(ikz)
@@ -374,7 +376,9 @@ def export_more():
         'wavelength_nm': dft.λ / nm, 'NA': dft.NA, 'n_medium': dft.n_medium, 'w0_um': dft.w0 / μm, 'zR_um': dft.zR / μm,
         'theta_default': float(dft.θ), 'gauss_weight_default': float(dft.gauss_weight), 'bead_radius_um': float(bead.r / μm),
         'potential_scale_kT': float(dft.potential_scale(bead) / (kB * 300)), 'clausius_mossotti': float(dft.clausius_mossotti(bead)),
-        'check': {'rho_over_w0': rounded(ρ / dft.w0), 'z_over_zR': rounded(z / dft.zR), 're': rounded(u.real), 'im': rounded(u.imag)},
+        'sphere': {'x': rounded(x / μm), 'y': rounded(y / μm), 'z': rounded(h / μm), 'w': rounded(weight, 8)},
+        'check': {'rho_over_w0': rounded(ρ / dft.w0), 'z_over_zR': rounded(z / dft.zR), 're': rounded(u.real), 'im': rounded(u.imag),
+                  'mean': rounded(dft.mean_intensity(R, Z, bead))},
     }
     print(f'  dark focus: w0 {dft.w0 / μm:.3f} μm, zR {dft.zR / μm:.2f} μm, potential scale {dark["potential_scale_kT"]:.0f} kT, CM factor {dark["clausius_mossotti"]:.4f}')
 
@@ -413,17 +417,18 @@ def export_more():
     print(f'  Paul trap: first region closes at q = {paul["q_max"]}; Conangla q = {paul["conangla"]["q"]}, secular {paul["conangla"]["secular_kHz"]} kHz')
 
     # --- diamagnetic levitation ---------------------------------------------------------------------
-    materials = {'graphite': ('Pyrolytic graphite', 2260.0, -4.5e-4), 'bismuth': ('Bismuth', 9780.0, -1.66e-4),
-                 'diamond': ('Diamond', 3515.0, -2.2e-5), 'silica': ('Fused silica', 2201.0, -1.128e-5)}
+    # The materials of the magnetic trap lab. The c axis of the graphite, its body z axis, points out of the page: the field in
+    # the plane of the page runs along the sheets and meets the weaker of the two susceptibilities
+    materials = {'graphite': PYROLYTIC_GRAPHITE, 'bismuth': BISMUTH, 'diamond': DIAMOND.replace(χ_m=-2.2e-5), 'silica': FUSED_SILICA}
     magnetic = {'materials': {}}
-    for key, (name, density, χ_m) in materials.items():
-        sphere = Sphere(r=5 * μm, material=Material(name, ρ=density, χ_m=χ_m))
+    for key, material in materials.items():
+        sphere = Sphere(r=5 * μm, material=material)
         trap = MagneticTrap(LocalFieldExpansion(gradient=np.diag([380.0, -760.0, 380.0])))
         χ = float(trap.susceptibility(sphere)[0, 0])
         ω = np.sqrt(np.diag(trap.stiffness((0, 0, 0), sphere)) / sphere.m)
-        assert np.allclose(diamagnetic.frequencies(380.0, χ, density), ω, rtol=1e-9)
-        magnetic['materials'][key] = {'name': name, 'rho': density, 'chi': χ, 'f_y_Hz_at_380': round(float(ω[1] / (2 * np.pi)), 4),
-                                      'sag_um_at_380': round(float(diamagnetic.sag(380.0, χ, density) / μm), 3)}
+        assert np.allclose(diamagnetic.frequencies(380.0, χ, sphere.ρ)[:2], ω[:2], rtol=1e-9)
+        magnetic['materials'][key] = {'name': material.name.capitalize(), 'rho': sphere.ρ, 'chi': χ, 'f_y_Hz_at_380': round(float(ω[1] / (2 * np.pi)), 4),
+                                      'sag_um_at_380': round(float(diamagnetic.sag(380.0, χ, sphere.ρ) / μm), 3)}
     print('  diamagnetic, 380 T/m: ' + ', '.join(f'{k} {v["f_y_Hz_at_380"]:.1f} Hz, sag {v["sag_um_at_380"]:.0f} μm' for k, v in magnetic['materials'].items()))
 
     # --- optical binding ------------------------------------------------------------------------------
@@ -436,26 +441,28 @@ def export_more():
                          'dG_im': rounded(np.imag(optical_binding.transverse_green_derivative(d, k)) * scale)}}
 
     # --- libration (van der Laan et al. 2021: a silica dumbbell in a 1565 nm tweezer) ----------------
-    λ, NA, P = 1565 * nm, 0.7, 1050 * mW
-    w0 = λ / (np.pi * NA)
-    dumbbell = Dumbbell(68 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
+    # the waist is that of the exact focus of their lens and the spheres give the moment of inertia that they measured, as in
+    # notebooks/papers/rotation/2021_van_der_laan_sub_kelvin_libration_cooling_prl.ipynb
+    λ, NA, P, w0 = 1565 * nm, 0.7, 1050 * mW, 1090 * nm
+    dumbbell = Dumbbell(57.3 * nm, material=FUSED_SILICA, λ=λ, orientation=body_axis_to_quaternion((0, 1, 0)))
     tweezer = Tweezer(λ=λ, wx0=w0, wy0=w0, Power=P)
     trap = Trap(tweezer=tweezer, bead=dumbbell)
     Ω_lib = max(trap.Ωθ.values())
     α = dumbbell.polarisability_tensor(λ, radiation_reaction=True)
     α_perp, α_par = α[0, 0], α[2, 2]
     Δα, kλ = float(np.real(α_par - α_perp)), 2 * np.pi / λ
-    E0 = 1.0
+    E0, torques = 1.0, []
     for ε in (0.0, 0.3, 0.6):                       # the closed form against the bivector torque, for a real anisotropy
         for θ in (0.2, 0.9):
             E = E0 * np.array([np.cos(ε), 1j * np.sin(ε), 0])
-            assert np.isclose(libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2],
-                              libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
+            torque = libration.torque(libration.polarisability(np.real(α_perp), np.real(α_par), θ), algebra.faraday(E, np.zeros(3)))[2]
+            assert np.isclose(torque, libration.restoring_torque(Δα, E0, ε, θ), rtol=1e-9, atol=0)
+            torques.append([ε, θ, round(float(torque / (0.5 * Δα * E0**2)), 9)])
     circular = E0 * np.array([1, 1j, 0]) / np.sqrt(2)
     circular_field = algebra.faraday(circular, np.zeros(3))
     spin = np.mean([libration.torque(libration.polarisability(α_perp, α_par, θ), circular_field, k=kλ)[2] for θ in np.linspace(0, np.pi, 60, endpoint=False)])
     libration_data = {'f_lib_kHz': round(float(Ω_lib / kHz), 2), 'spin_over_restoring': float(spin / (0.25 * Δα * E0**2)),
-                      'anisotropy': float(Δα / np.real(α_perp)), 'wavelength_nm': 1565.0, 'power_mW': 1050.0, 'NA': NA}
+                      'anisotropy': float(Δα / np.real(α_perp)), 'wavelength_nm': 1565.0, 'power_mW': 1050.0, 'NA': NA, 'check': torques}
     print(f'  libration: Ω_lib/2π = {libration_data["f_lib_kHz"]} kHz (van der Laan measured 757 kHz); spin torque / restoring torque = {libration_data["spin_over_restoring"]:.3e}')
 
     # --- the four traps side by side: levisim's own frequencies ----------------------------------------
@@ -480,7 +487,6 @@ def export_gravity():
     that the page's own closed form is checked against when it loads.
     """
     from levisim.core.constants import c, e, kB as k_B, ε0 as epsilon_0, ħ as hbar
-    from levisim.core.logger import logger
     from levisim.core.units import mbar
     from levisim.ga import gravity_entanglement as ge
     from levisim.multiphysics.covariance import evolve_covariance, particle_log_negativity, product_state_covariance
@@ -489,9 +495,8 @@ def export_gravity():
     from levisim.physics.material import Material
     from levisim.physics.materials import DIAMOND, FUSED_SILICA, GOLD
     from levisim.physics.particle import Sphere
-    logger.remove()
     osmium = Material('osmium', ρ=22590.0, permittivity=4.0, notes='density only; Krisnanda et al. 2020')
-    # static permittivities for the Casimir estimates (None: treated as a perfect mirror, an upper bound)
+    # static permittivities for the Casimir estimates (None: treated as a perfect mirror)
     materials = {'silica': (FUSED_SILICA, 3.8), 'diamond': (DIAMOND, 5.7), 'gold': (GOLD, None), 'osmium': (osmium, None)}
 
     def stiffness(interaction, R, x, material, charge=0):
@@ -510,7 +515,8 @@ def export_gravity():
         gap = 0.1 * R
         plate = stiffness(near, R, 2.1, material) / (np.pi**3 * hbar * c * R / (240 * gap**4))
         assert np.isclose(stiffness(near, R, 2.3, material), plate * np.pi**3 * hbar * c * R / (240 * (0.3 * R)**4), rtol=1e-6)
-        # the Casimir-Polder stiffness is 56·(23ħc/4π)·α²/L⁹ with α = R³(ε - 1)/(ε + 2)
+        # the Casimir-Polder stiffness is 56·(23ħc/4π)·α²/L⁹ with α = R³(ε - 1)/(ε + 2); a perfect mirror also has a magnetic
+        # polarisability -R³/2, which makes 143/4 of the 23 (the page's script does that for the materials marked as mirrors)
         far_ε = 1e6 if ε is None else ε
         α = R**3 * (far_ε - 1) / (far_ε + 2)
         far = stiffness(Casimir(permittivity=far_ε, validity_warning_ratio=0), R, 10.0, material)
@@ -549,7 +555,8 @@ def export_gravity():
     # with heating, and at couplings below double precision, the closed form itself (tested against levisim in tests/test_ga.py)
     for η, ωt, r, n, heating, released in ((0.0136, 1.593, 0.0, 0.0, 2e-3, False), (0.0136, 100.0, 1.0, 0.0, 1e-4, False),
                                            (1e-3, 20.0, 0.5, 0.0, 1e-4, True), (1e-20, np.pi / 2, 0.0, 0.0, 0.0, False),
-                                           (4.678e-17, 8e4, 0.0, 0.0, 0.0, True), (1e-23, 1.2e23, 3.0, 0.0, 0.0, False)):
+                                           (4.678e-17, 8e4, 0.0, 0.0, 0.0, True), (1e-23, 1.2e23, 3.0, 0.0, 0.0, False),
+                                           (1e-3, 1570.0, -8.0, 3.0, 0.0, False), (1e-3, 1500.0, 20.0, 0.0, 1e-9, False), (1e-20, 1000.0, 0.0, 0.0, 3e-21, True)):
         checks.append({'eta': η, 'wt': float(ωt), 'r': r, 'n': n, 'heating': heating, 'released': released,
                        'EN': float(ge.log_negativity(η, ωt, r=r, n=n, heating=heating, released=released))})
     # levisim's own answer for the notebook's example, which the page quotes
@@ -568,15 +575,7 @@ def export_gravity():
 
 
 if __name__ == '__main__':
-    targets = sys.argv[1:]
-    if 'array' in targets or not targets:
-        export_array()
-    if 'more' in targets or not targets:
-        export_more()
-    if 'gravity' in targets or not targets:
-        export_gravity()
-    if targets and targets != ['all']:
-        sys.exit()
-    export_focus()
-    export_scatter()
-    export_noise()
+    exports = {'focus': export_focus, 'scatter': export_scatter, 'noise': export_noise,
+               'array': export_array, 'more': export_more, 'gravity': export_gravity}
+    for name in sys.argv[1:] or exports:
+        exports[name]()

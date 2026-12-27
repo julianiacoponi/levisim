@@ -26,6 +26,8 @@ from levisim.core.units import (
     nm,
     μm,
 )
+from levisim.physics.material import _as_tensor
+from levisim.physics.particle import _radiation_reaction
 
 __all__ = ['FocussingOptics']
 
@@ -73,7 +75,8 @@ class FocussingOptics:
         # Incoming Gaussian beam waist [m]
         self.w0 = float(kwargs.get('w0', 5*mm))
 
-        # Focal length of focussing lens [m] (default integer + 0.75 λ -> positive real amplitude)
+        # Focal length of focussing lens [m] (default an integer + 0.75 wavelengths in vacuum: with n = 1
+        # the amplitude Σ is real and positive, in air its phase is 0.40 π)
         self.focal_length = float(kwargs.get('focal_length', 2935.75 * self.λ))
 
         # Numerical aperture of focussing lens [·]
@@ -146,7 +149,7 @@ class FocussingOptics:
             f'\n        aperture radius, a = f sin(θ_max) = {self.aperture_radius / mm:.3f} mm'
             f'\n        filling factor, f0 = w0/a = {self.f0:.3f}'
             f'\n        Fresnel number, F = a²/(f·λ/n) = {self.Fresnel_number:.3f}'
-            f'\n        Σ = {self.Σ / (Volt / μm):.3e} V/m'
+            f'\n        Σ = {self.Σ / (Volt / μm):.3e} V/μm'
             f'\n        Σ / Z_imp = {self.Σ / self.Z_impedance:.3e} A/m'
             f'\n)'
         )
@@ -414,6 +417,33 @@ class FocussingOptics:
             return complex(Ex), complex(Ey), complex(Ez)
         return Ex, Ey, Ez
 
+    def _E0_gradient(self, x, y, z):
+        """
+        The gradient ∂E0_j/∂r_i of the focussed electric field's complex amplitude vector, from the
+        derivatives of the integrands of I00, I01 and I02: along the axis a factor ik cosθ, across it
+        J_n(qρ) at azimuth nφ turns into J_{n±1}(qρ) at (n±1)φ, with q = k sinθ. Returns shape
+        ``(*broadcast_shape, 3, 3)`` with the direction i of the derivative first.
+        [complex V/m²]
+        """
+        x, y, z = np.broadcast_arrays(*(np.asarray(_, dtype=float) for _ in (x, y, z)))
+        ρ, φ = np.hypot(x, y), np.arctan2(y, x)
+        sin_θ, cos_θ, (w0, w1, w2) = self._quad_table_for(ρ, z)
+        q, kz = self.k * sin_θ, self.k * cos_θ
+        J0, J1, J2, J3 = (Jn(n, ρ[..., None] * q) * np.exp(1j * z[..., None] * kz) for n in range(4))
+        x0, x2, y2 = J1 @ (w0*q), J1 @ (w2*q) / 2, J3 @ (w2*q) / 2
+        z0, z2 = J0 @ (w1*q), J2 @ (w1*q)
+        return self.Σ * np.stack([
+            np.stack([(x2 - x0) * np.cos(φ) - y2 * np.cos(3*φ),
+                      x2 * np.sin(φ) - y2 * np.sin(3*φ),
+                      -1j * (z0 - z2 * np.cos(2*φ))], axis=-1),
+            np.stack([-(x2 + x0) * np.sin(φ) - y2 * np.sin(3*φ),
+                      x2 * np.cos(φ) + y2 * np.cos(3*φ),
+                      1j * z2 * np.sin(2*φ)], axis=-1),
+            np.stack([1j * (J0 @ (w0*kz) + J2 @ (w2*kz) * np.cos(2*φ)),
+                      1j * (J2 @ (w2*kz)) * np.sin(2*φ),
+                      2 * (J1 @ (w1*kz)) * np.cos(φ)], axis=-1),
+        ], axis=-2)
+
     def _Ex_focus(self, x, y, z, t):
         """Focussed electric field vector's x-component [V/m]"""
         return np.real(self._E0_focus('x', x, y, z) * np.exp(-1j * self.ω * t))
@@ -583,88 +613,75 @@ class FocussingOptics:
 
     S_focus = _S_focus
 
+    def effective_polarisability_tensor(self, particle=None):
+        """
+        Lab-frame effective polarisability α_eff of a particle (default `Bead(λ=self.λ)`) at this
+        optics' vacuum wavelength λ in the surrounding medium ε_m = n²/μ_r: its
+        `medium_polarisability_tensor` α in the current orientation, with the radiation reaction of
+        the medium, α_eff = α (𝟙 - i k³/(6πε0 ε_m) α)⁻¹, k = 2πn/λ. An object that is not a levisim
+        `Particle` needs `α`, its scalar polarisability in this medium.
+        [complex Fm²]
+        """
+        if particle is None:
+            from levisim.physics.bead import Bead
+            particle = Bead(λ=self.λ)
+        if hasattr(particle, 'medium_polarisability_tensor'):
+            α = particle.to_lab_frame(particle.medium_polarisability_tensor(self.εr, self.λ))
+        else:
+            α = particle.α * np.eye(3)
+        return _radiation_reaction(α, self.k, self.εr)
+
     def _resolve_polarisability(self, α=None, particle=None):
         """
-        Resolve effective complex polarisability α_eff [Fm²] along the beam polarisation (lab x)
-        from an explicit α, a Bead/Particle (evaluated at this optics' vacuum wavelength λ in the
-        surrounding medium permittivity ε_m = n² / μ_r with medium radiative reaction
-        k³ / (6π ε0 ε_m)), or a default Bead at this optics' wavelength.
+        The polarisability along the beam polarisation (lab x) [Fm²]: an explicit α as given, or the
+        xx element of `effective_polarisability_tensor` of a particle (default `Bead(λ=self.λ)`)
         """
         if α is not None and particle is not None:
             raise ValueError('Pass either α or particle, not both')
         if α is not None:
             return α
-        if particle is None:
-            from levisim.physics.bead import Bead
-            particle = Bead(λ=self.λ)
-        ε_m = self.εr
-        if (
-            np.isclose(ε_m, 1.0, rtol=0.0, atol=1e-15)
-            and np.isclose(self.n, 1.0, rtol=0.0, atol=1e-15)
-            and hasattr(particle, 'effective_polarisability_along')
-        ):
-            return particle.effective_polarisability_along(np.array([1.0, 0.0, 0.0]), self.k)
-        rr_factor = self.k**3 / (6 * π * ε0 * ε_m)
-        α_lab = None
-        if not np.isclose(ε_m, 1.0, rtol=0.0, atol=1e-15):
-            ε_p = None
-            if hasattr(particle, 'material') and particle.material is not None:
-                if float(self.λ) == getattr(particle, 'λ', None) and hasattr(particle, 'εr'):
-                    ε_p = particle.εr
-                else:
-                    ε_p = particle.material.εr(float(self.λ))
-            elif hasattr(particle, 'εr'):
-                ε_p = particle.εr
-            if ε_p is not None and hasattr(particle, 'V'):
-                if hasattr(particle, 'depolarisation_factors') and hasattr(particle, 'to_lab_frame'):
-                    from levisim.physics.shapes import ellipsoid_polarisability
-                    α_body = ε_m * ellipsoid_polarisability(particle.V, ε_p / ε_m, particle.depolarisation_factors)
-                    α_lab = np.asarray(particle.to_lab_frame(α_body))
-                else:
-                    ε_p_arr = np.asarray(ε_p)
-                    if ε_p_arr.ndim == 0:
-                        α_med = 3 * particle.V * ε0 * ε_m * (ε_p - ε_m) / (ε_p + 2 * ε_m)
-                        return complex(α_med / (1 - 1j * rr_factor * α_med))
-                    ε_rel = ε_p_arr / ε_m
-                    I3 = np.eye(3)
-                    α_body = 3 * particle.V * ε0 * ε_m * ((ε_rel - I3) @ np.linalg.inv(ε_rel + 2 * I3))
-                    α_lab = np.asarray(particle.to_lab_frame(α_body)) if hasattr(particle, 'to_lab_frame') else α_body
-        if α_lab is None and hasattr(particle, 'lab_polarisability_tensor'):
-            α_lab = np.asarray(particle.lab_polarisability_tensor(self.λ, radiation_reaction=False))
-        if α_lab is not None:
-            α_eff_lab = α_lab @ np.linalg.inv(np.eye(3) - 1j * rr_factor * α_lab)
-            return complex(α_eff_lab[0, 0])
-        α0 = particle.α
-        return α0 / (1 - 1j * rr_factor * α0)
+        return complex(self.effective_polarisability_tensor(particle)[0, 0])
 
     def F_gradient(self, I, *varargs, α=None, particle=None):
         """
         Gradient force due to intensity of the focussed electric field on a nanosphere
         with a given effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`).
         Optional positional `*varargs` (grid spacings or coordinate arrays) are forwarded to
-        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted).
+        `np.gradient(I, *varargs)` (default spacing 1.0 if omitted). Returns an array for an `I` of one
+        dimension, else a list with one array per axis of `I`. An anisotropic particle enters
+        with its polarisability along x only, which leaves out its response to the y and z components
+        that the focussed field has off the axis.
         [N]
         """
         Re_α = np.real(self._resolve_polarisability(α=α, particle=particle))
         grad_I = np.gradient(I, *varargs)
         factor = Re_α / (2 * self.Y_admittance)
-        if isinstance(grad_I, list):
+        if isinstance(grad_I, (list, tuple)):
             return [factor * g for g in grad_I]
         return factor * grad_I
 
-    def F_scattering(self, S, α=None, particle=None):
+    def F_scattering(self, x, y, z, α=None, particle=None):
         """
-        Scattering (extinction / radiation-pressure) force of the focussed electric field on a
-        dipole with effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`),
-        in a medium of refractive index n and relative permittivity ε_r = n² / μ_r:
-        σ_ext = k Im(α_eff) / (ε0 ε_r), F = (n σ_ext / c) S.
+        Scattering force (radiation pressure) of the focussed field on a dipole at (x, y, z) with
+        effective polarisability `α` (or `particle`, defaulting to `Bead(λ=self.λ)`): the part of the
+        cycle-averaged dipole force ½ Re(p_j* ∂_i E_j), p = α_eff E, that is not the gradient of an
+        energy ::
+
+            F_i = ½ Im(E_j* (Im α_eff)_jl ∂_i E_l) = ½ Im(α_eff) Im(E_j* ∂_i E_j)   (scalar α_eff)
+
+        In a plane wave this is n σ_ext S/c, with σ_ext = k Im(α_eff)/(ε0 ε_r) and ε_r = n²/μ_r. A
+        focus is a sum of plane waves that push along their own directions, so on the axis the force
+        is n σ_ext S_z/c times the mean cosine of the lens angle (0.84 for the default lens, NA = 0.77).
+
         If a real static polarisability `α` is passed, medium radiation reaction is applied to obtain
-        α_eff = α / (1 - i k³ α / (6π ε0 ε_r)).
+        α_eff = α / (1 - i k³ α / (6π ε0 ε_r)). Returns shape ``(*broadcast_shape, 3)``.
         [N]
         """
-        α_val = self._resolve_polarisability(α=α, particle=particle)
-        if not np.iscomplexobj(α_val):
-            α_val = α_val / (1 - 1j * (self.k**3 / (6 * π * ε0 * self.εr)) * α_val)
-        Im_α = np.imag(α_val)
-        σ_ext = self.k * Im_α / (ε0 * self.εr)
-        return (self.n * σ_ext / c) * S
+        if α is None:
+            α = self.effective_polarisability_tensor(particle)
+        elif particle is not None:
+            raise ValueError('Pass either α or particle, not both')
+        elif not np.iscomplexobj(α):
+            α = _radiation_reaction(_as_tensor(α), self.k, self.εr)
+        E = np.stack(self._E0_components(x, y, z), axis=-1)
+        return 0.5 * np.imag(np.einsum('...j,jl,...il->...i', E.conj(), np.imag(_as_tensor(α)), self._E0_gradient(x, y, z)))

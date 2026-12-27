@@ -3,10 +3,10 @@ Compiled (numba) time loops of RigidBodySimulation
 
 The kernels advance the 13-entry state [r, p, q, L_body] with the arithmetic of
 `RigidBodySimulation.drift` for a trap of at most one `Tweezer` (any polarisation) plus `Feedback`,
-with gas damping, recoil noise and the built-in controls (parametric_feedback, torque_drive,
-angular_damping), for both integrators. They take the random numbers from the simulation's own
-`_noise_chunks`, scaled as the NumPy loops scale them, and renormalise the quaternion after every
-step, so trajectories agree with the NumPy reference to round-off.
+with gas damping, the noises of the gas, the directed force and the photon recoil, and the built-in
+controls (parametric_feedback, torque_drive, angular_damping), for both integrators. They take the
+random numbers from the simulation's own `_noise_chunks`, scaled as the NumPy loops scale them, and
+renormalise the quaternion after every step, so trajectories agree with the NumPy reference to round-off.
 """
 
 import numpy as np
@@ -25,7 +25,7 @@ _FB = 7          # 3 feedback rates (lab)
 _DRIVE = 10      # flag, offset (3), amplitude (3), ω, phase
 _ANG = 19        # flag, 3 angular damping rates (lab)
 _RECOIL_C = 23   # k³/(12π ε0) of the tweezer (recoil of the radiated angular momentum)
-_FS = 24         # flag: finite-size alignment torque (tensors 3: k, 4: S_body/m, 5-7: generators)
+_FS = 24         # flag: finite-size alignment torque (tensors 3: k per polarisability, 4: S_body/m, 5-7: generators)
 _NUM_PARAMETERS = 25
 
 
@@ -56,14 +56,15 @@ def rigid_body_parameters(sim):
     if sim.finite_size_torque:
         P[_FS] = 1.0
     from levisim.physics.rotation import GENERATORS
+    k_per_α = sim._fs_k_per_α[0] if sim._optics else np.zeros((3, 3))
     tensors = np.ascontiguousarray(
-        np.stack([sim.inertia_inverse, sim.Γ_cm, sim.Γ_rot, sim._fs_k, sim._fs_S_body, *GENERATORS]), dtype=np.float64,
+        np.stack([sim.inertia_inverse, sim.Γ_cm, sim.Γ_rot, k_per_α, sim._fs_S_body, *GENERATORS]), dtype=np.float64,
     )
     parametric = np.ascontiguousarray(sim.parametric_feedback, dtype=np.float64).reshape(-1, 8)
     return P, α_body, e, tensors, parametric
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _drift(t, X, P, A, e, T, Q, out):
     """RigidBodySimulation.drift, written into out (length 13)"""
     x, y, z = X[0], X[1], X[2]
@@ -111,6 +112,7 @@ def _drift(t, X, P, A, e, T, Q, out):
         elif η < -η_max:
             η = -η_max
         factor += η
+    factor = max(factor, 0.0)
 
     F = np.zeros(3)
     τ_b = np.zeros(3)
@@ -144,8 +146,9 @@ def _drift(t, X, P, A, e, T, Q, out):
         τ_b[1] = amplitude2 * (0.5 * (vc2*u[0] - vc0*u[2]).real - cr * (vc2*v[0] - vc0*v[2]).imag)
         τ_b[2] = amplitude2 * (0.5 * (vc0*u[1] - vc1*u[0]).real - cr * (vc0*v[1] - vc1*v[0]).imag)
 
-    if P[_FS] != 0.0:
-        # τ_j = -½ Tr(k dS_j), dS_j = G_j S - S G_j, S = R S_body Rᵀ (levisim.physics.rotation)
+    if P[_FS] != 0.0 and P[_TWEEZER] != 0.0:
+        # τ_j = -½ Tr(k dS_j) - ½ Tr(k S) da_j/a, dS_j = G_j S - S G_j, S = R S_body Rᵀ (levisim.physics.rotation),
+        # k = a T[3] with the polarisability a along the light
         S_lab = np.zeros((3, 3))
         for a in range(3):
             for b in range(3):
@@ -168,9 +171,16 @@ def _drift(t, X, P, A, e, T, Q, out):
                 for b in range(3):
                     acc += T[5 + j, a, b] * B[b, a]
             τ_fs[j] = -0.5 * acc
+        kS = 0.0
+        αu = np.zeros(3, dtype=np.complex128)
         for i in range(3):
             for j in range(3):
-                τ_b[i] += factor * R[j, i] * τ_fs[j]
+                τ_b[i] += factor * av * R[j, i] * τ_fs[j]
+                kS += T[3, i, j] * S_lab[j, i]
+                αu[i] += (np.conj(A[i, j]) + A[j, i]) / 2 * np.conj(u[j])
+        τ_b[0] -= factor * kS * (αu[1]*u[2] - αu[2]*u[1]).real
+        τ_b[1] -= factor * kS * (αu[2]*u[0] - αu[0]*u[2]).real
+        τ_b[2] -= factor * kS * (αu[0]*u[1] - αu[1]*u[0]).real
 
     τ_lab = np.zeros(3)
     extra = False
@@ -211,16 +221,16 @@ def _drift(t, X, P, A, e, T, Q, out):
     out[12] -= ω[0]*L1 - ω[1]*L0
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _normalise(X, n):
     norm = np.sqrt(X[n, 6]**2 + X[n, 7]**2 + X[n, 8]**2 + X[n, 9]**2)
     for i in range(6, 10):
         X[n, i] = X[n, i] / norm
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _apply_noise_rotated(Xn, G, dW_vec, out):
-    """Applies body-frame gas p-noise rotated by R(q), body-frame L-noise, and optional lab recoil"""
+    """Body-frame gas noise of p, rotated by R(q), body-frame noise of L, and lab-frame force noise if any (recoil, directed)"""
     qw, qx, qy, qz = Xn[6], Xn[7], Xn[8], Xn[9]
     norm = np.sqrt(qw*qw + qx*qx + qy*qy + qz*qz)
     w, a, b, c = qw / norm, qx / norm, qy / norm, qz / norm
@@ -252,7 +262,7 @@ def _apply_noise_rotated(Xn, G, dW_vec, out):
     out[12] = G[12, 3]*dW_vec[3] + G[12, 4]*dW_vec[4] + G[12, 5]*dW_vec[5]
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q):
     a21, a31, a32, a41, a42, a43 = c[0], c[1], c[2], c[3], c[4], c[5]
     α1, α2, α3, α4 = c[6], c[7], c[8], c[9]
@@ -295,7 +305,7 @@ def _kasdin_chunk(X, start, time_array, dW, G, Δt, c, P, A, e, T, Q):
         _normalise(X, n + 1)
 
 
-@njit(cache=True)
+@njit(cache=True, error_model='numpy')
 def _heun_chunk(X, start, time_array, dW, G, Δt, P, A, e, T, Q):
     dim = X.shape[1]
     f = np.empty(dim)

@@ -16,7 +16,7 @@ levisim is for **play, learning and research**, in that order of arrival: a newc
 
 | | Principle | In practice |
 |---|---|---|
-| **Verification** | More than one independent route, where possible | A quantity worth computing is computed twice by methods that share as little as possible: seven quantum-linear-theory methods agree to `< 3e-13`, and analytic spectra are checked against stochastic simulation. |
+| **Verification** | More than one independent route, where possible | A quantity worth computing is computed twice by methods that share as little as possible: seven quantum-linear-theory methods agree to rounding error (`< 1e-12` on the shelf presets), and analytic spectra are checked against stochastic simulation. |
 | | Model assumptions are explicit | Which baths and which approximations a result includes should be readable from the objects that produced it, with a warning when something left out would matter. levisim advises; it never switches a model for you. |
 | | Guided by peer-reviewed literature | Papers set the defaults and the notation, and their figures are reproduced in notebooks. They are guides, not the source of truth: a disagreement with a paper is investigated, not tuned away. |
 | **Engineering** | A fast core with fast defaults | The default call is the quick one. Compiled Numba and Fortran backends are optional and give the same numbers. |

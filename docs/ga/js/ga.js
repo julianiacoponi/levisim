@@ -381,7 +381,8 @@
     cavity: { name: 'Cavity cooling', does: 'the cavity’s light answers late, so the well lags behind the particle' }
   };
   GA.gain = function (s) { return s < 0 ? 0 : Math.pow(10, 2 * s) - 1; };          // slider 0..1 → G from 0 to 99
-  GA.cooled = function (method, G) { return method === 'none' || !(G > 0) ? 1 : method === 'parametric' ? (Math.sqrt(1 + 4 * G) - 1) / (2 * G) : 1 / (1 + G); };
+  // parametric feedback damps in proportion to the energy E, so the stationary law is exp(-E - GE²/2): this is its mean, to about 3 %
+  GA.cooled = function (method, G) { return method === 'none' || !(G > 0) ? 1 : method === 'parametric' ? (Math.sqrt(1 + 2 * Math.PI * G) - 1) / (Math.PI * G) : 1 / (1 + G); };
   GA.cooledText = function (method, G) { var e = GA.cooled(method, G); return method === 'none' || !(G > 0) ? 'kT (the gas temperature)' : (e >= 0.1 ? (100 * e).toFixed(0) : (100 * e).toFixed(1)) + '% of kT'; };
   GA.gainText = function (method, G) { return method === 'none' ? 'off' : G < 0.005 ? '0' : (G < 10 ? G.toFixed(1) : G.toFixed(0)) + ' × gas damping'; };
   GA.Mote = function (rates, seed, quality) {
@@ -433,7 +434,10 @@
     GA.label(ctx, GA.COOLING[o.method].name + (o.method === 'none' ? '' : ': ' + GA.cooledText(o.method, o.G)), x0 + 6 * px, y0 + 25 * px, px, { size: 9.5, colour: GA.css(o.method === 'none' ? GA.colours.dim : GA.colours.electric) });
   };
   // ---- the gas: damping of a sphere at a pressure, from levisim (free-molecular: Γ = k P / (ρ r)) -----
-  GA.gasRate = function (P_mbar, rho, radius) { var g = window.GA_FOCUS && window.GA_FOCUS.gas; return g ? g.k_Hz_kg_per_m2_mbar * P_mbar / (rho * radius) : NaN; };   // Γ/2π in Hz
+  // the share of the free-molecular drag that is left when the mean free path λ is not long beside the sphere, from Kn = λ/radius
+  // (the interpolation of Beresnev, Chernyak and Fomyagin 1990: 1 at large Kn, Stokes' drag at small Kn)
+  GA.dragShare = function (P_mbar, radius) { var Kn = window.GA_FOCUS.gas.mean_free_path_m_mbar / (P_mbar * radius); return Kn / (0.619 + Kn) * (1 + 0.31 * Kn / (0.785 + 1.152 * Kn + Kn * Kn)); };
+  GA.gasRate = function (P_mbar, rho, radius) { var g = window.GA_FOCUS && window.GA_FOCUS.gas; return g ? g.k_Hz_kg_per_m2_mbar * P_mbar / (rho * radius) * GA.dragShare(P_mbar, radius) : NaN; };   // Γ/2π in Hz
   GA.pressureText = function (P) { var e = Math.floor(Math.log(P) / Math.LN10 + 1e-9), m = P / Math.pow(10, e); return (e >= -2 && e <= 2 ? P.toPrecision(2) : m.toFixed(1) + '×10' + String(e).replace('-', '⁻').replace(/\d/g, function (d) { return '⁰¹²³⁴⁵⁶⁷⁸⁹'[+d]; })) + ' mbar'; };
   GA.rateText = function (hz) { return hz >= 1e3 ? (hz / 1e3).toPrecision(3) + ' kHz' : hz >= 1 ? hz.toPrecision(3) + ' Hz' : hz >= 1e-3 ? (hz * 1e3).toPrecision(3) + ' mHz' : (hz * 1e6).toPrecision(3) + ' μHz'; };
   // a scene's pressure slider and the note under it: sphere = { rho, radius, what }, frequency() the motion's Ω/2π in Hz.
@@ -442,11 +446,11 @@
     var gas = { logP: -6, P: 1e-6, rate: 0, Q: Infinity, shown: most }, note = document.getElementById(prefix + '-gas-note');
     var show = GA.bind(prefix + '-pressure', function (v) { gas.logP = v; gas.update(); });
     gas.update = function () {
-      var s = typeof sphere === 'function' ? sphere() : sphere, f = frequency();
-      gas.P = Math.pow(10, gas.logP); gas.rate = GA.gasRate(gas.P, s.rho, s.radius); gas.Q = f / gas.rate; gas.shown = isFinite(gas.Q) ? Math.max(least, Math.min(most, gas.Q)) : most;
+      var s = typeof sphere === 'function' ? sphere() : sphere, f = frequency(), share;
+      gas.P = Math.pow(10, gas.logP); share = GA.dragShare(gas.P, s.radius); gas.rate = GA.gasRate(gas.P, s.rho, s.radius); gas.Q = f / gas.rate; gas.shown = isFinite(gas.Q) ? Math.max(least, Math.min(most, gas.Q)) : most;
       show(gas.logP, GA.pressureText(gas.P));
       if (note) note.textContent = 'Gas damping of ' + s.what + ': Γ/2π = ' + GA.rateText(gas.rate) + (isFinite(gas.Q) ? ', so the motion at ' + GA.rateText(f) + ' has Q = ' + (gas.Q >= 1000 ? gas.Q.toExponential(1).replace('e+', '×10^') : gas.Q.toPrecision(2)) : '') + '. ' +
-        (gas.Q > most ? 'The animation cannot show a ring-down that slow and draws Q = ' + most + '.' : gas.Q < 0.5 ? 'The motion is overdamped.' : '') + (gas.P > 3 ? ' Above a few mbar the gas is no longer free-molecular for a sphere this size and the true damping is lower.' : '');
+        (gas.Q > most ? 'The animation cannot show a ring-down that slow and draws Q = ' + most + '.' : gas.Q < 0.5 ? 'The motion is overdamped.' : '') + (share < 0.95 ? ' The molecules no longer fly far beside a sphere of this size, and collide with each other in front of it: its damping is ' + (100 * share).toFixed(0) + '% of the free-molecular value.' : '');
       scene.dirty = true; if (onChange) onChange(gas);
     };
     gas.update();

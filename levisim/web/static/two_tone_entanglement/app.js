@@ -56,9 +56,12 @@ function buildPanels(res) {
   const sw = res.sweep;
   const p = state.params;
   const refs = [{ x: p.ratio, label: `G_+/G_− = ${p.ratio.toFixed(2)}` }];
-  const extraX = p.ratio > 0.94
-    ? { xMax: Math.max(1.05, p.ratio + 0.04), shadeX: { from: 1.0, label: 'G_+/G_− ≥ 1: unstable' } }
+  // the sweep has no value where its model has no steady state
+  const unstableFrom = sw.ratios.find((_, i) => sw.nu_rwa[i] === null) ?? 1.0;
+  const extraX = p.ratio > 0.94 || unstableFrom < 1.0
+    ? { xMax: Math.max(1.05, p.ratio + 0.04), shadeX: { from: unstableFrom, label: unstableFrom < 1.0 ? 'unstable (beat)' : 'G_+/G_− ≥ 1: unstable' } }
     : {};
+  const exactPoint = (value) => ({ xs: [p.ratio], ys: [value], label: 'exact, at this ratio', colorIndex: 4, dots: true, markerSize: 7 });
   return {
     en: {
       title: `LOGARITHMIC NEGATIVITY E_N(G_+/G_−) · quantum cooperativity C = ${tel.cooperativity.toFixed(2)}`,
@@ -71,8 +74,9 @@ function buildPanels(res) {
       refs,
       ...extraX,
       series: [
-        { ys: sw.E_N_rwa, label: 'RWA Lyapunov E_N', colorIndex: 2, fill: true },
-        { ys: sw.E_N_analytic, label: 'analytic ideal E_N', colorIndex: 0, dashed: true },
+        { ys: sw.E_N_rwa, label: 'rotating-wave model', colorIndex: 2, fill: true },
+        { ys: sw.E_N_analytic, label: 'ideal reservoir', colorIndex: 0, dashed: true },
+        ...(tel.stable_floquet ? [exactPoint(tel.en_floquet)] : []),
       ],
     },
     ppt: {
@@ -87,8 +91,9 @@ function buildPanels(res) {
       ...extraX,
       floorValue: 1.0,
       series: [
-        { ys: sw.nu_rwa, label: 'RWA ν̃−', colorIndex: 1 },
-        { ys: sw.nu_analytic, label: 'analytic ν̃−', colorIndex: 3, dashed: true },
+        { ys: sw.nu_rwa, label: 'rotating-wave model', colorIndex: 1 },
+        { ys: sw.nu_analytic, label: 'ideal reservoir', colorIndex: 3, dashed: true },
+        ...(tel.stable_floquet ? [exactPoint(tel.nu_tilde_floquet)] : []),
       ],
     },
   };
@@ -97,22 +102,24 @@ function buildPanels(res) {
 function buildBase(res) {
   const tel = res.telemetry;
   const p = state.params;
-  const statusTxt = !tel.stable
+  const stable = tel.stable_floquet;
+  const entangled = tel.is_entangled_floquet;
+  const statusTxt = !stable
     ? 'PARAMETRIC UNSTABLE'
-    : (tel.is_entangled
-      ? (res.engine === 'python-levisim' ? `ENTANGLED (E_N=${tel.E_N.toFixed(2)}) · PY` : `ENTANGLED (E_N=${tel.E_N.toFixed(2)})`)
+    : (entangled
+      ? (res.engine === 'python-levisim' ? `ENTANGLED (E_N=${tel.en_floquet.toFixed(2)}) · PY` : `ENTANGLED (E_N=${tel.en_floquet.toFixed(2)})`)
       : 'SEPARABLE (E_N = 0)');
-  const nuStr = tel.stable ? tel.nu_tilde.toFixed(3) : '∞';
-  const nxStr = tel.stable ? tel.nx.toFixed(2) : '∞';
-  const nyStr = tel.stable ? tel.ny.toFixed(2) : '∞';
-  const duanStr = tel.stable ? tel.duan_ratio.toFixed(2) : '∞';
+  const nuStr = stable ? tel.nu_tilde_floquet.toFixed(3) : '∞';
+  const nxStr = stable ? tel.nx_floquet.toFixed(2) : '∞';
+  const nyStr = stable ? tel.ny_floquet.toFixed(2) : '∞';
+  const duanStr = stable ? tel.duan_ratio_floquet.toFixed(2) : '∞';
   return {
-    title: 'LEVISIM · TWO-TONE COHERENT-SCATTERING ENTANGLEMENT (RWA)',
+    title: 'LEVISIM · TWO-TONE COHERENT-SCATTERING ENTANGLEMENT',
     spectrogramResetKey: `${p.balanced ? 1 : 0}`,
     statusText: statusTxt,
-    statusColor: !tel.stable ? '#ef4444' : (tel.is_entangled ? '#c084fc' : '#fb923c'),
+    statusColor: !stable ? '#ef4444' : (entangled ? '#c084fc' : '#fb923c'),
     footer:
-      `E_N=${tel.E_N.toFixed(3)}  ν̃−=${nuStr}  |  ` +
+      `E_N=${tel.en_floquet.toFixed(3)}  ν̃−=${nuStr}  |  ` +
       `n_x=${nxStr}  n_y=${nyStr}  C=${tel.cooperativity.toFixed(2)}  Duan=${duanStr}`,
   };
 }
@@ -122,22 +129,27 @@ function renderMonitor(res, opts = {}) {
 }
 
 function updateTelemetryDOM(tel) {
+  const stable = tel.stable_floquet;
+  const entangled = tel.is_entangled_floquet;
   const st = document.getElementById('ro-stable');
-  st.textContent = !tel.stable ? 'UNSTABLE' : (tel.is_entangled ? 'ENTANGLED' : 'SEPARABLE');
-  st.className = 'readout-v ' + (!tel.stable ? 'bad' : (tel.is_entangled ? 'good' : ''));
-  st.style.color = !tel.stable ? '' : (tel.is_entangled ? '#c084fc' : '#fb923c');
+  st.textContent = !stable ? 'UNSTABLE' : (entangled ? 'ENTANGLED' : 'SEPARABLE');
+  st.className = 'readout-v ' + (!stable ? 'bad' : (entangled ? 'good' : ''));
+  st.style.color = !stable ? '' : (entangled ? '#c084fc' : '#fb923c');
 
   const pill = document.getElementById('stability-pill');
   if (pill) {
-    pill.textContent = !tel.stable ? 'Parametric Instability' : (tel.is_entangled ? `Entangled · E_N = ${tel.E_N.toFixed(3)}` : 'Separable (E_N = 0)');
-    pill.className = 'pill-btn ' + (!tel.stable ? 'warn' : 'active');
+    pill.textContent = !stable ? 'Parametric Instability' : (entangled ? `Entangled · E_N = ${tel.en_floquet.toFixed(3)}` : 'Separable (E_N = 0)');
+    pill.className = 'pill-btn ' + (!stable ? 'warn' : 'active');
   }
-  document.getElementById('ro-en').textContent = tel.E_N.toFixed(4);
-  document.getElementById('ro-nu').textContent = tel.stable ? tel.nu_tilde.toFixed(4) : '∞';
-  document.getElementById('ro-coop').textContent = `${tel.cooperativity.toFixed(2)} (thr ${tel.threshold_C.toFixed(1)})`;
-  document.getElementById('ro-nxy').textContent = tel.stable ? `${tel.nx.toFixed(2)} / ${tel.ny.toFixed(2)}` : '∞';
-  document.getElementById('ro-purity').textContent = tel.purity.toFixed(3);
-  document.getElementById('ro-duan').textContent = tel.stable ? `${tel.duan_ratio.toFixed(3)}${tel.duan_ratio < 1 ? ' ✓' : ''}` : '∞';
+  document.getElementById('ro-en').textContent = tel.en_floquet.toFixed(4);
+  document.getElementById('ro-nu').textContent = stable ? tel.nu_tilde_floquet.toFixed(4) : '∞';
+  document.getElementById('ro-coop').textContent = `${tel.cooperativity.toFixed(2)} (ideal: > ${tel.threshold_C.toFixed(1)})`;
+  document.getElementById('ro-nxy').textContent = stable ? `${tel.nx_floquet.toFixed(2)} / ${tel.ny_floquet.toFixed(2)}` : '∞';
+  document.getElementById('ro-purity').textContent = stable ? tel.purity_floquet.toFixed(3) : '0';
+  document.getElementById('ro-duan').textContent = stable ? `${tel.duan_ratio_floquet.toFixed(3)}${tel.duan_ratio_floquet < 1 ? ' ✓' : ''}` : '∞';
+  document.getElementById('ro-rwa').textContent = tel.stable
+    ? `${tel.E_N.toFixed(4)}${tel.rwa_valid ? '' : ' (not reliable here)'}`
+    : 'no steady state';
 }
 
 function syncSlidersFromState() {

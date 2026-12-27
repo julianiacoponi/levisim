@@ -16,7 +16,6 @@ from loguru import logger
 
 from levisim.core.units import kHz
 from levisim.core.wrappers import timer
-from levisim.data.simulation import Simulation
 from levisim.multiphysics.enums.quantum_linear_theory_method import QuantumLinearTheoryMethod
 from levisim.multiphysics.hybridisation import generate_determinant_and_adjugate_by_order
 from levisim.multiphysics.multitrap import MultiTrap

@@ -7,6 +7,14 @@ discrete-dipole (DDA) or finite-element code and pass the numbers here, together
 inertia and (optionally) gas-damping tensors. Everything is validated on construction: shapes,
 finiteness, symmetry, positive-definiteness, and passivity of the polarisability.
 
+Such a code returns the dipole moment per unit incident field, α_eff, which contains the radiation
+reaction. levisim adds the radiation reaction itself, α_eff = α (𝟙 - i k³α/(6πε0))⁻¹, so what to pass is ::
+
+    α = α_eff (𝟙 + i k³α_eff/(6πε0))⁻¹
+
+α_eff in its place counts the reaction twice (Im α, and with it the scattering force, of a lossless
+particle doubles).
+
 References: C. F. Bohren & D. R. Huffman, *Absorption and Scattering of Light by Small Particles*
 (Wiley, 1983), Ch. 5; B. T. Draine, *Astrophys. J.* **333**, 848 (1988) (radiative reaction);
 L. Martinetz, K. Hornberger & B. A. Stickler, *Phys. Rev. E* **97**, 052112 (2018) (gas damping).
@@ -19,10 +27,16 @@ import numpy as np
 from levisim.core.constants import π
 from levisim.core.units import fg, nm
 from levisim.physics.gas import Gas
+from levisim.physics.gas_damping import gas_prefactor
 from levisim.physics.material import Material
 from levisim.physics.particle import _NODE, Particle
 
 __all__ = ['TabulatedParticle']
+
+
+def _gas_arguments(gas):
+    """Keyword arguments that rebuild a `Gas`: `vth` is its override (None: the Maxwell-Boltzmann mean speed)"""
+    return {'P': gas.P, 'T': gas.T, 'm': gas.m, 'd': gas.d, 'vth': gas.override_vth}
 
 
 def _matrix(name, value, allow_complex=False):
@@ -95,8 +109,8 @@ class TabulatedParticle(Particle):
     - mass: m_n [kg]
     - inertia: body-frame inertia tensor about the centre of mass [kg·m²] (3×3, or the 3 principal
       moments); symmetric, positive definite, obeying I1 + I2 ≥ I3
-    - polarisability: body-frame polarisability [Fm²] (without radiation reaction, which levisim
-      adds), one of
+    - polarisability: body-frame polarisability in vacuum [Fm²], without the radiation reaction, which
+      levisim adds (a solver's α_eff contains it: see the module docstring for the conversion), one of
 
       - a 3×3 tensor (or 3-vector diagonal, or scalar), used at every wavelength
       - a callable α(λ) returning one, λ the vacuum wavelength [m]
@@ -107,15 +121,16 @@ class TabulatedParticle(Particle):
       Each tensor must be symmetric (reciprocity) and passive (Im α positive semi-definite).
     - translational_damping, rotational_damping: body-frame gas damping-rate tensors [2π·Hz] (the
       Γ_cm and Γ_rot of Martinetz et al. (2018)), either 3×3 arrays valid in `damping_gas` (a `Gas`
-      or {'P': .., 'T': .., 'm': ..}), scaled to any other gas by the free-molecular law
-      Γ ∝ P √(m_g/T) at the same accommodation, or callables f(gas, accommodation,
+      or {'P': .., 'T': .., 'm': .., 'vth': ..}), scaled to any other gas by the free-molecular law
+      Γ ∝ P m_g〈v〉/T (`levisim.physics.gas_damping.gas_prefactor`; P √(m_g/T) for the
+      Maxwell-Boltzmann mean speed) at the same accommodation, or callables f(gas, accommodation,
       surface_temperature_ratio) → 3×3. Arrays are valid only for the accommodation coefficient and
       surface-temperature ratio they were computed with (`damping_accommodation`,
       `damping_surface_temperature_ratio`); asking for others raises.
     - translational_diffusion, rotational_diffusion: optional body-frame momentum diffusion tensors
       [N²·s], [N²·m²·s] (d〈P_i P_j〉/dt = 2D_ij, Eq. (41) of Martinetz et al. (2018)), arrays valid in
       `damping_gas` at the same accommodation and γs as the damping arrays, scaled to another gas by
-      D ∝ P √(m_g T), or callables f(gas, accommodation, surface_temperature_ratio) → 3×3. They are
+      D ∝ P m_g〈v〉, or callables f(gas, accommodation, surface_temperature_ratio) → 3×3. They are
       needed only for a surface temperature ratio γs ≠ 1: without them the diffusion is
       D = kB T Γ diag(m_n, I) (fluctuation-dissipation, exact for γs = 1), and asking for γs ≠ 1
       raises. `from_particle` fills them for γs ≠ 1.
@@ -229,8 +244,8 @@ class TabulatedParticle(Particle):
             return value
         Γ = _matrix(name, value)
         _check_damping(name, Γ, self.rtol)
-        if self.damping_gas is None:
-            raise ValueError(f'{name} given as an array needs damping_gas, the gas it was computed for')
+        if self.damping_gas is None or self.damping_gas.P == 0:
+            raise ValueError(f'{name} given as an array needs damping_gas, the gas (P > 0) it was computed for')
         return Γ
 
     def _set_diffusion(self, name, value):
@@ -240,8 +255,8 @@ class TabulatedParticle(Particle):
         _check_symmetric(name, D, self.rtol)
         if np.linalg.eigvalsh(0.5 * (D + D.T))[0] < -self.rtol * np.max(np.abs(D)):
             raise ValueError(f'{name} must be positive semi-definite (a diffusion tensor)')
-        if self.damping_gas is None:
-            raise ValueError(f'{name} given as an array needs damping_gas, the gas it was computed for')
+        if self.damping_gas is None or self.damping_gas.P == 0:
+            raise ValueError(f'{name} given as an array needs damping_gas, the gas (P > 0) it was computed for')
         return D
 
     # ----------------------------------------------------------------------------------------------
@@ -347,14 +362,12 @@ class TabulatedParticle(Particle):
                 f'the tabulated {kind} damping holds for αc = {self.damping_accommodation}, '
                 f'γs = {self.damping_surface_temperature_ratio}; pass a callable to vary them'
             )
-        reference = self.damping_gas
-        scale = (gas.P / reference.P) * np.sqrt((gas.m / reference.m) * (reference.T / gas.T))
-        return stored * scale
+        return stored * (gas_prefactor(gas) / gas_prefactor(self.damping_gas))
 
     def translational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
         Centre-of-mass gas damping-rate tensor in the body frame: the tabulated tensor scaled from
-        `damping_gas` by P √(m_g/T), or the callable's value
+        `damping_gas` by P m_g〈v〉/T, or the callable's value
         [2π·Hz]
         """
         return self._damping(self._translational_damping, 'translational', gas, accommodation, surface_temperature_ratio)
@@ -362,7 +375,7 @@ class TabulatedParticle(Particle):
     def rotational_damping_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
         Rotational gas damping-rate tensor in the body frame: the tabulated tensor scaled from
-        `damping_gas` by P √(m_g/T), or the callable's value
+        `damping_gas` by P m_g〈v〉/T, or the callable's value
         [2π·Hz]
         """
         return self._damping(self._rotational_damping, 'rotational', gas, accommodation, surface_temperature_ratio)
@@ -376,13 +389,12 @@ class TabulatedParticle(Particle):
                 f'γs = {self.damping_surface_temperature_ratio}; pass a callable to vary them'
             )
         reference = self.damping_gas
-        scale = (gas.P / reference.P) * np.sqrt((gas.m / reference.m) * (gas.T / reference.T))
-        return stored * scale
+        return stored * (gas_prefactor(gas) / gas_prefactor(reference) * (gas.T / reference.T))
 
     def translational_diffusion_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
         Centre-of-mass momentum diffusion tensor D_cm in the body frame, d〈P_i P_j〉/dt = 2 D_ij: the
-        tabulated tensor (scaled from `damping_gas` by P √(m_g T)) or the callable's value if given,
+        tabulated tensor (scaled from `damping_gas` by P m_g〈v〉) or the callable's value if given,
         else kB T m_n Γ_cm, which holds for γs = 1 only (other γs raise)
         [N²·s]
         """
@@ -399,7 +411,7 @@ class TabulatedParticle(Particle):
     def rotational_diffusion_tensor(self, gas, accommodation=1.0, surface_temperature_ratio=1.0):
         """
         Angular-momentum diffusion tensor D_rot in the body frame, d〈J_i J_j〉/dt = 2 D_ij: the tabulated
-        tensor (scaled by P √(m_g T)) or the callable's value if given, else kB T Γ_rot I (γs = 1 only)
+        tensor (scaled by P m_g〈v〉) or the callable's value if given, else kB T Γ_rot I (γs = 1 only)
         [N²·m²·s]
         """
         if self._rotational_diffusion is not None:
@@ -451,7 +463,7 @@ class TabulatedParticle(Particle):
             arguments.update(
                 translational_damping=particle.translational_damping_tensor(gas, accommodation, surface_temperature_ratio),
                 rotational_damping=particle.rotational_damping_tensor(gas, accommodation, surface_temperature_ratio),
-                damping_gas={'P': gas.P, 'T': gas.T, 'm': gas.m},
+                damping_gas=_gas_arguments(gas),
                 damping_accommodation=accommodation,
                 damping_surface_temperature_ratio=surface_temperature_ratio,
             )
@@ -487,7 +499,7 @@ class TabulatedParticle(Particle):
             'polarisability': polarisability,
             'translational_damping': damping(self._translational_damping),
             'rotational_damping': damping(self._rotational_damping),
-            'damping_gas': None if gas is None else {'P': gas.P, 'T': gas.T, 'm': gas.m},
+            'damping_gas': None if gas is None else _gas_arguments(gas),
             'damping_accommodation': self.damping_accommodation,
             'damping_surface_temperature_ratio': self.damping_surface_temperature_ratio,
             'translational_diffusion': damping(self._translational_diffusion),

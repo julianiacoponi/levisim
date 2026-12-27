@@ -18,6 +18,12 @@ readout to a direction, whose pairing with a second readout is the correlation o
 `x & S(y)` is levisim's S_xy(ω). The metric of the plane enters once, in the isotropic part of D;
 the response and its adjugate carry the noise forward without it.
 
+The thermal force is isotropic for a sphere in a gas. A body of another shape feels a different drag,
+and so a different noise, along x and y, and so does a charge between noisy electrodes. Then the two
+axes have densities S_x and S_y of their own, and the isotropic part of D gives way to two dyads:
+
+    D = Σ_j S_j axis_j (· & axis_j) + β² S_th u (· & u)
+
 S(ω) is Hermitian. Its real symmetric part is an ellipse, whose tilt is set by the co-spectrum
 C_xy = Re S_xy; its antisymmetric part is the sense in which the motion in that band circulates
 (levisim's quad-spectrum Q_xy = -Im S_xy). Mirroring the force direction, ψ → -ψ, leaves S_xx and
@@ -51,12 +57,15 @@ def force_direction(ψ):
     return turn >> axes[0]
 
 
-def force_noise_map(Sth, β, ψ):
+def force_noise_map(Sth, β, ψ, S_axes=None):
     """
-    The force noise (`Antivector- <- Vector+`), S_th (dual + β² u (· & u)): two-sided, in N²/Hz
+    The force noise (`Antivector- <- Vector+`), S_th (dual + β² u (· & u)): two-sided, in N²/Hz. With
+    `S_axes` = (S_x, S_y) the noise that has no direction of its own is Σ_j S_j axis_j (· & axis_j)
+    instead of S_th dual
     """
     u = force_direction(ψ)                                            # [] Antivector-
-    return Sth * (Readout.dual() + β**2 * (u * (Readout & u)))
+    undirected = Sth * Readout.dual() if S_axes is None else (np.asarray(S_axes) * (axes * (Readout & axes))).sum(axis=-1)
+    return undirected + β**2 * Sth * (u * (Readout & u))
 
 
 def susceptibility_map(trap, ω, conjugate=False):
@@ -76,12 +85,15 @@ def susceptibility_map(trap, ω, conjugate=False):
 def spectral_map(trap, ω, one_sided=None):
     """
     S(ω) = χ*(D(χ.adjugate())) (`[...] Antivector- <- Vector+`), the spectral density of the x-y
-    displacement, batched over ω: `covector_i & S(covector_j)` is levisim's S_ij(ω). One-sided
-    (twice the two-sided density, for ω > 0) when `trap.theory` is, which is levisim's default.
+    displacement, batched over ω: `covector_i & S(covector_j)` is levisim's S_ij(ω), with the force
+    noise that `trap.theory` counts along each axis: the gas, and elements such as noisy electrodes.
+    One-sided (twice the two-sided density, for ω > 0) when `trap.theory` is, which is levisim's default.
     [m²/Hz]
     """
-    one_sided = trap.theory.one_sided if one_sided is None else one_sided
-    D = (2 if one_sided else 1) * force_noise_map(trap.Sth, trap.β, trap.ψ)       # Antivector- <- Vector+
+    theory = trap.theory
+    one_sided = theory.one_sided if one_sided is None else one_sided
+    S_axes = np.array([theory.Sffx - theory.Sdirx, theory.Sffy - theory.Sdiry])    # what is left without the directed force
+    D = (2 if one_sided else 1) / (2 if theory.one_sided else 1) * force_noise_map(theory.Sth, trap.β, trap.ψ, S_axes)       # Antivector- <- Vector+
     χ = susceptibility_map(trap, ω)                                               # [...] Antivector- <- Antivector-
     return susceptibility_map(trap, ω, conjugate=True)(D(χ.adjugate()))
 

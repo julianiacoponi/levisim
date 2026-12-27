@@ -55,6 +55,7 @@ __all__ = [
     'calculate_spectra_across_y_range_for_one_frame',
     'calculate_spectra_for_all_frames',
     'cavity_detuning',
+    'common_cavity_field',
     'common_period',
     'complex_to_quadrature_transform',
     'deplano2025_multitrap',

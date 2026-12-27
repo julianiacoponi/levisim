@@ -4,7 +4,7 @@ One mechanical degree of freedom (Dimension) of a multi-particle cavity trap
 References
 ----------
 - W. P. Bowen & G. J. Milburn, *Quantum Optomechanics* (CRC Press, 2015), Ch. 2–4
-- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Sec. IV
+- M. Aspelmeyer, T. J. Kippenberg & F. Marquardt, *Rev. Mod. Phys.* **86**, 1391 (2014), Secs. III and V
 - C. Gonzalez-Ballestero, P. Maurer, D. Windey, L. Novotny, R. Reimann & O. Romero-Isart,
   *Phys. Rev. A* **100**, 013805 (2019)
 - D. Windey et al., *Phys. Rev. Lett.* **122**, 123601 (2019); U. Delić et al., *Phys. Rev. Lett.*
@@ -29,8 +29,9 @@ __all__ = [
 ]
 
 
-# (cos, sin) of the coupling phases Φjn_CS = 0 (x, y) and ±π/2 (z), keyed by the multiple of π/2
-EXACT_COS_SIN_OF_QUARTER_TURNS = {0: (1.0, 0.0), 1: (0.0, 1.0), -1: (0.0, -1.0)}
+# (cos, sin) of 0, 1, 2 and 3 quarter turns. The coupling phase Φjn_CS is 0 (x, y), π/2 (z), or for a
+# libration that of the tweezer's polarisation, which is 0 or ±π if it is linear
+EXACT_COS_SIN_OF_QUARTER_TURNS = ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0))
 
 
 class Dimension:
@@ -43,7 +44,13 @@ class Dimension:
         - m: mass of bead associated with this dimension [kg]
 
         - Ω: resonant frequency of motion associated with this dimension [2π·Hz]
-        - Γ: mechanical damping rate [2π·Hz]
+        - Γ: mechanical damping rate of the gas (Γ_gas) and the trap's other elements, such as an
+          `EddyCurrentDamping` [2π·Hz]
+        - noise_phonons_exact: thermal occupation at the gas temperature [·]
+        - element_heating_rate: heating by the trap's other elements, such as the electrode noise of a
+          `PaulTrap` [phonons/s]
+        - bath_phonons: occupation of the baths together (Γ·bath_phonons is their heating rate); the
+          photon recoil comes on top, see `noise_phonons_with_cooling` [·]
 
         - g: light-mech coupling rate [2π·Hz]
         - gxy, gxz, gyz: mech-mech coupling rates [2π·Hz]
@@ -117,7 +124,7 @@ class Dimension:
             self.Φ = self.trap.bead.Φ
 
         if self.φ is None:
-            self.φ = self.trap.tweezer.φ
+            self.φ = self.trap._drive_phase
 
         if self.T is None:
             self.T = self.multitrap.gas.T
@@ -130,10 +137,15 @@ class Dimension:
             # the tweezer frequency, plus the static cavity shifts if MultiTrap(static_cavity_shifts=True)
             self.Ω = self.mechanical_frequency(self.axis)
 
+        # the baths: the gas (Trap.Γth for a sphere; the rotational gas damping Trap.Γrot_j for a
+        # libration) and the other elements of the trap, for the translations (Trap._element_bath)
+        self.Γ_gas, self.element_heating_rate = self.Γ, 0.0
         if self.Γ is None:
-            # the gas damping of this axis (Trap.Γth for a sphere; the rotational gas damping
-            # Trap.Γrot_j for a libration)
-            self.Γ = self.trap.Γrot_j[self.axis] if self.is_libration else self.trap.Γth_j[self.axis]
+            self.Γ_gas = self.trap.Γrot_j[self.axis] if self.is_libration else self.trap.Γth_j[self.axis]
+            self.Γ = self.Γ_gas
+            if not self.is_libration:
+                Γ_elements, self.element_heating_rate = self.trap._element_bath(self.axis, self.Ω)
+                self.Γ = self.Γ_gas + Γ_elements
 
         # Light-mech coupling goes H/ħ = -X·L
         # X = b† + b
@@ -213,13 +225,14 @@ class Dimension:
         # `tweezer_phase_sign_convention` (±1) applies ONLY to the tweezer phase φ (selecting
         # G = g·exp(i·(Φjn_CS + sign·φ))), NOT to the fixed coherent-scattering quadrature phase
         # Φjn_CS (0 for x, y; +π/2 for z).
-        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling)
-        self.coupling_phase_offset = 0.0
-        if not self.φ and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
-            # NOTE: exact cos and sin of Φjn_CS = 0 or ±π/2, since np.cos(π/2) = 6.1e-17 would leave a
+        # the phase of G beyond Φjn_CS + sign·φ that the dispersive coupling below adds (see φ_coupling),
+        # or toy_params['coupling_phase_offset_dict']
+        self.coupling_phase_offset = params.get('coupling_phase_offset', 0.0)
+        if not self.φ and not self.coupling_phase_offset and round(Φjn_CS / (π/2)) * (π/2) == Φjn_CS:
+            # NOTE: exact cos and sin of a multiple of π/2, since np.cos(π/2) = 6.1e-17 would leave a
             # spurious amplitude-quadrature coupling of z (these are the values sympy gave, which was
             # used here before; it took about a second to import)
-            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2))]
+            cos_Φ, sin_Φ = EXACT_COS_SIN_OF_QUARTER_TURNS[round(Φjn_CS / (π/2)) % 4]
             self.G = self.g * (cos_Φ + 1j * sin_Φ)
         else:
             self.G = self.g * np.exp(1j * self.φ_coupling)
@@ -279,6 +292,11 @@ class Dimension:
                 self.noise_phonons_exact = 0.0 if x > 700 else 1.0 / np.expm1(x)
             self.noise_phonons_approx = kBT / ħΩ
 
+        # Γ·bath_phonons = Γ_gas·noise_phonons_exact + element_heating_rate
+        self.bath_phonons = self.noise_phonons_exact
+        if self.Γ > 0 and (self.Γ != self.Γ_gas or self.element_heating_rate > 0):
+            self.bath_phonons = (self.Γ_gas * self.noise_phonons_exact + self.element_heating_rate) / self.Γ
+
         # NOTE: this is the standard weak-coupling sideband-cooling (optical damping) rate,
         #   Γ_opt = |G|²·κ·[1/((Δ + Ω)² + (κ/2)²) - 1/((Δ - Ω)² + (κ/2)²)] = A₋ - A₊
         # (anti-Stokes minus Stokes scattering rates; Aspelmeyer, Kippenberg & Marquardt, Rev. Mod.
@@ -287,29 +305,57 @@ class Dimension:
         # which is the g of that reference. No factor or sign is missing: checked against the exact
         # optical damping -2·Re(λ) - Γ of the 1×1 drift-matrix eigenvalue λ, the ratio is 1.00007,
         # 1.0012 and 1.006 for g = -5, -20 and -40 kHz (κ = 2π·390 kHz); the residual is the
-        # strong-coupling correction O(|G|²/κ²). Two limits of the derived quantities below: they
-        # ignore the backaction floor n_min = A₊/(A₋ - A₊) (so the cooled phonon number is an
-        # underestimate near the ground state), and they are per dimension, with no hybridisation.
+        # strong-coupling correction O(|G|²/κ²). It is per dimension, with no hybridisation, and so are
+        # the quantities derived from it below and in `noise_phonons_with_cooling`.
         Δ, κ = self.multitrap.cavity.Δ_eff, self.multitrap.cavity.κ
         Cp = 1 / ((Δ + self.Ω)**2 + (κ/2)**2)
         Cm = 1 / ((Δ - self.Ω)**2 + (κ/2)**2)
         self.cooling_rate = κ * np.abs(self.G)**2 * (Cp - Cm)
+        # A₊, the phonons per second that Stokes scattering into the cavity adds
+        self.backaction_heating_rate = κ * np.abs(self.G)**2 * Cm
         total_damping = self.Γ + self.cooling_rate
         if total_damping > 0:
             self.cooling_factor = self.Γ / total_damping
-            self.noise_phonons_with_cooling = self.noise_phonons_exact * self.cooling_factor
-            self.T_with_cooling = ħΩ * self.noise_phonons_with_cooling / kB
         elif self.Γ == 0 and self.cooling_rate == 0:
             self.cooling_factor = 1.0
-            self.noise_phonons_with_cooling = self.noise_phonons_exact
-            self.T_with_cooling = self.T
         else:
             # Blue-detuned anti-damping (Γ + Γ_opt <= 0): unstable, no cooled steady state
             self.cooling_factor = np.inf
-            self.noise_phonons_with_cooling = np.inf
-            self.T_with_cooling = np.inf
 
         self.zpf = np.sqrt(ħ/2 / (self.m * self.Ω))
+
+    @property
+    def noise_phonons_with_cooling(self):
+        """
+        Steady-state occupation of this motion, cooled by the cavity ::
+
+            n = (Γ·n_bath + A₊)/(Γ + Γ_opt)
+
+        where Γ·n_bath is the heating of the gas, the trap's other elements, the photon recoil and
+        `toy_params['Γ_heating_dict']`, and A₊ that of the scattered light. For a motion alone in the
+        cavity at weak coupling (``|G| ≪ κ``); `levisim.multiphysics.covariance.steady_state_covariance` has
+        neither limit.
+        Infinite if the light amplifies the motion.
+        [phonons]
+        """
+        # the occupation behind every noise spectrum: 〈b_in†(ω)·b_in(-ω)〉
+        n_bath = self.multitrap.quantum_factor_per_noise_operator[self.noise_index + 1]
+        if np.isinf(self.cooling_factor):
+            return np.inf
+        if self.Γ + self.cooling_rate == 0:
+            return n_bath
+        return (self.Γ * n_bath + self.backaction_heating_rate) / (self.Γ + self.cooling_rate)
+
+    @property
+    def T_with_cooling(self):
+        """
+        Temperature of a motion with the occupation `noise_phonons_with_cooling`, ħΩ/(kB·ln(1 + 1/n))
+        [K]
+        """
+        n = self.noise_phonons_with_cooling
+        if n == 0 or np.isinf(n):
+            return float(n)
+        return ħ * self.Ω / (kB * np.log1p(1 / n))
 
     def __repr__(self):
         return f'Dimension({self.label})'
@@ -328,6 +374,10 @@ class Dimension:
         """
         Φ_str = '' if not self.Φ else f'\n    (Φ{self.trap_index}/2π) = (x0/λ) = {self.Φ / (2*π):.5f}'
         zpf_unit = 'rad' if self.is_libration else 'm'
+        recoil = 'with' if self.multitrap.photon_recoil else 'without'
+        element_bath = ''
+        if self.element_heating_rate > 0 or self.Γ != self.Γ_gas:
+            element_bath = f'\n    n{self.label} = {self.bath_phonons:.5e} phonons (with the other elements of the trap)'
         return (
             f'Dimension('
             f'\n    jn = label = {self.label}'
@@ -345,10 +395,11 @@ class Dimension:
             f'\n'
             f'\n    n{self.label} = {self.noise_phonons_exact:.5e} phonons (exact)'
             f'\n    n{self.label} = {self.noise_phonons_approx:.5e} phonons (approx.)'
+            f'{element_bath}'
             f'\n'
             f'\n    cooling_rate = {self.cooling_rate / Hz:.5e} Hz'
             f'\n    cooling_factor = {self.cooling_factor:.5e}'
-            f'\n    cooled n{self.label} = {self.noise_phonons_with_cooling:.5e} phonons'
+            f'\n    cooled n{self.label} = {self.noise_phonons_with_cooling:.5e} phonons ({recoil} photon recoil)'
             f'\n    cooled T{self.label} = {self.T_with_cooling:.5e} K'
             f'\n'
             f'\n    g{self.label} = {self.g / kHz:.5f} kHz'
@@ -571,19 +622,19 @@ class Dimension:
     @property
     def static_cavity_shift(self):
         """
-        The static cavity shift of this dimension's frequency, Ω - Ωtw (zero for toy parameters
-        or with static_cavity_shifts=False); for a hybrid Paul trap with exact frequencies Ωtw is the
-        trap's exact (Floquet) frequency without the static cavity field (`MultiTrap.paul_floquet_Ωj`)
+        The static cavity field's part of this dimension's frequency: Ω minus the frequency without that
+        field, which has the interactions' stiffness and, for a hybrid Paul trap, is the exact (Floquet) one
+        (`MultiTrap.Ωj_without_cavity_field`). Zero for toy parameters, with static_cavity_shifts=False and for
+        a measured frequency (override_Ω_dict). For `MultiTrap.from_nonlinear_equilibrium`, Ω is the frequency
+        at the equilibrium, to which the field also displaces the particles in their traps
         [2π·Hz]
         """
         if self.multitrap.toy_params:
             return 0.0
         if self.is_libration:
             return self.Ω - self.trap.Ωθ[self.axis]
-        floquet = getattr(self.multitrap, 'paul_floquet_Ωj', {})
-        if self.trap_index in floquet:
-            return self.Ω - floquet[self.trap_index][self.axis]
-        return self.Ω - self.trap.Ωj[self.axis]
+        without_cavity = getattr(self.multitrap, 'Ωj_without_cavity_field', {}).get(self.trap_index, self.trap.Ωj)
+        return self.Ω - without_cavity[self.axis]
 
     def zero_point_fluctuation(self, axis):
         """
@@ -645,8 +696,8 @@ class Dimension:
 
     def Q_THERM(self, ω):
         """
-        The thermal noise vector for this dimension
-        [complex 1/√(2π·Hz)]
+        The thermal noise vector for this dimension, without the factor √Γ: χ(ω)·bin + χ*(-ω)·bin†
+        [complex (2π·Hz)⁻¹]
         """
         χ, χ_star = self.χ(ω), np.conjugate(self.χ(-ω))
         Q_TH = np.zeros(self.multitrap.num_operators, dtype=np.complex128)
@@ -692,7 +743,8 @@ class Dimension:
     # ----------------------------------------------------------------------------------------------
     def K(self, ω):
         """
-        Core phase-dependent function
+        Core phase-dependent function K_j = 2·Σ_(k≠j) g_k²·μ_k·sin²(θ_j - θ_k), with θ = arg G
+        (`φ_coupling`). It enters the normalisation function as M = 1 + Σ_j g_j²·μ_j·(ηm - ξC·K_j)
         [complex 2π·Hz]
         """
         return 2 * np.sum([
@@ -751,7 +803,10 @@ class Dimension:
 
     def K_2(self, ω):
         """
-        Alternative definition of K
+        Alternative definition of K: Σ_k g_k²·μ_k·(1 - exp(2i(θ_j - θ_k)))
+
+        It differs from `K` by -i·Σ_k g_k²·μ_k·sin 2(θ_j - θ_k), which cancels in the sum
+        Σ_j g_j²·μ_j·K_j, the only place where K_j enters the normalisation function.
         [complex 2π·Hz]
         """
         return np.sum([
@@ -775,7 +830,10 @@ class Dimension:
 
     def H_dag_2(self, ω):
         """
-        Alternative definition of H_dag
+        Alternative definition of H_dag: χC(ω)·K_2(ω)
+
+        This is not the Hermitian conjugate of `H_2`: conj(H_2(-ω)) has the exponent -2i(θ_j - θ_k).
+        Both give the same normalisation function, and this form makes `N_2` the same for every option.
         [complex]
         """
         return self.multitrap.cavity.χC(ω) * np.sum([
@@ -794,7 +852,7 @@ class Dimension:
 
     def U_dag_2(self, ω):
         """
-        Alternative definition of U_dag
+        Alternative definition of U_dag: 1 + H_dag_2 (see there: not the Hermitian conjugate of U_2)
         [complex]
         """
         return 1 + self.H_dag_2(ω)

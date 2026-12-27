@@ -32,6 +32,7 @@ import { SpectrumMonitor } from '../shared/monitor_screen.js';
 import { createCable, dropFrom, restY } from '../shared/cables.js';
 import { drawTwoToneSchematic } from '../shared/schematics.js';
 import { DiegeticController } from '../shared/diegetic_ux.js';
+import { twoToneInstability } from './two_tone_physics.js';
 
 export const TWO_TONE_BOOKMARKS = {
   // framed so that the front edge of the table, with the schematic sticker, is in view
@@ -283,7 +284,7 @@ export class TwoToneEntanglementScene {
       object: this.benchSticker,
       title: 'Two-Tone Entanglement Schematic',
       hint: 'Click to expand diagrammatic layout',
-      getValue: () => this.currentTelemetry ? `E_N = ${this.currentTelemetry.E_N.toFixed(3)}` : 'Two-Tone',
+      getValue: () => this.currentTelemetry ? `E_N = ${this.currentTelemetry.en_floquet.toFixed(3)}` : 'Two-Tone',
       onClick: () => this.callbacks.onOpenSchematic && this.callbacks.onOpenSchematic(),
     });
   }
@@ -298,14 +299,15 @@ export class TwoToneEntanglementScene {
   syncVisuals(params, telemetry) {
     this.currentParams = params;
     this.currentTelemetry = telemetry;
+    this.instability = twoToneInstability(params, telemetry);
     if (this.benchSticker && this.benchSticker.userData.redraw) {
       this.benchSticker.userData.redraw({
         ratio: params.ratio.toFixed(2),
         C: telemetry.cooperativity.toFixed(1),
-        E_N: telemetry.E_N.toFixed(3),
-        nu: telemetry.nu_tilde.toFixed(3),
-        entangled: telemetry.is_entangled,
-        status: !telemetry.stable ? 'UNSTABLE (G+ >= G-)' : (telemetry.is_entangled ? 'ENTANGLED (E_N > 0)' : 'SEPARABLE (E_N = 0)'),
+        E_N: telemetry.en_floquet.toFixed(3),
+        nu: telemetry.stable_floquet ? telemetry.nu_tilde_floquet.toFixed(3) : '—',
+        entangled: telemetry.is_entangled_floquet,
+        status: this.instability ? `UNSTABLE (${this.instability.cause})` : (telemetry.is_entangled_floquet ? 'ENTANGLED (E_N > 0)' : 'SEPARABLE (E_N = 0)'),
       });
     }
   }
@@ -318,10 +320,10 @@ export class TwoToneEntanglementScene {
 
     if (this.currentTelemetry && this.currentParams) {
       const tel = this.currentTelemetry;
-      const stable = tel.stable;
-      const ent = tel.is_entangled;
+      const stable = tel.stable_floquet;
+      const ent = tel.is_entangled_floquet;
       // Visualize two-mode squeezing ratio on 3D ellipsoid
-      const squeeze = stable ? Math.min(2.6, 1.0 + 1.8 * tel.E_N) : 2.2;
+      const squeeze = stable ? Math.min(2.6, 1.0 + 1.8 * tel.en_floquet) : 2.2;
       this.squeezeEllipsoid.scale.set(squeeze, 0.72, 1.0 / squeeze);
       this.squeezeEllipsoid.rotation.y = Math.PI / 4 + t * 0.45;
 
@@ -346,10 +348,11 @@ export class TwoToneEntanglementScene {
       }
 
       if (this.warningSign) {
+        const { ratio, beat_visibility: beat } = this.currentParams;
         const msg = stable
-          ? (ent ? `ENTANGLED · E_N = ${tel.E_N.toFixed(3)}` : `SEPARABLE · E_N = 0`)
-          : `PARAMETRIC INSTABILITY (G_+ / G_− = ${this.currentParams.ratio.toFixed(2)})`;
-        this.warningSign.userData.setWarning(!stable, msg, t, 'KEEP THE BLUE TONE WEAKER THAN THE RED (G_+ < G_−)',
+          ? (ent ? `ENTANGLED · E_N = ${tel.en_floquet.toFixed(3)}` : `SEPARABLE · E_N = 0`)
+          : `PARAMETRIC INSTABILITY (${this.instability.cause === 'beat' ? `beat v = ${beat.toFixed(2)}` : `G_+ / G_− = ${ratio.toFixed(2)}`})`;
+        this.warningSign.userData.setWarning(!stable, msg, t, this.instability ? this.instability.advice : '',
           { colour: ent ? ENTANGLED_CSS : SEPARABLE_CSS, big: true });
       }
     }

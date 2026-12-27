@@ -27,6 +27,9 @@ module levisim_free_space
     public :: integrate_baoab
     public :: integrate_baoab_noise
 
+    !> `info` of a BAOAB run whose growth or noise in one step overflows (LAPACK's own codes for a 3x3 matrix end at 15)
+    integer, parameter, public :: info_overflow = 1000
+
     interface
         subroutine dsyevd(jobz, uplo, n, a, lda, w, work, lwork, iwork, liwork, info)
             import :: dp
@@ -332,8 +335,12 @@ contains
 
     !> Exact Ornstein-Uhlenbeck step coefficients (c_ou, L_ou) for
     !>   dp = -diag(gamma) * p dt + G_p dW,  Var(dW_k) = S_k dt
+    !> L_ou is the symmetric root of the covariance of one step, which unlike V*sqrt(w) does not depend on the signs that
+    !> LAPACK gives the eigenvectors V.
     !> Matches `levisim.simulation.integrators._ou_coefficients`.
-    subroutine compute_ou_coefficients(gamma, num_noises, G_p, S, dt, c_ou, L_ou)
+    !> `info` is 0, `info_overflow` if a coefficient is not finite (the growth of an anti-damped axis; LAPACK may return NaN
+    !> from such a covariance with INFO = 0), or the INFO of LAPACK DSYEVD if it cannot diagonalise the noise covariance.
+    subroutine compute_ou_coefficients(gamma, num_noises, G_p, S, dt, c_ou, L_ou, info)
         use, intrinsic :: iso_c_binding, only: c_double
         real(dp), intent(in)  :: gamma(3)
         integer, intent(in)   :: num_noises
@@ -342,10 +349,11 @@ contains
         real(dp), intent(in)  :: dt
         real(dp), intent(out) :: c_ou(3)
         real(dp), intent(out) :: L_ou(3, 3)
+        integer, intent(out)  :: info
 
         integer, parameter :: lwork = 64, liwork = 32
-        real(dp) :: D(3, 3), sigma_ou(3, 3), eigvecs(3, 3), eigvals(3), work(lwork)
-        integer  :: iwork(liwork), info
+        real(dp) :: D(3, 3), sigma_ou(3, 3), eigvecs(3, 3), eigvals(3), scaled(3, 3), work(lwork)
+        integer  :: iwork(liwork)
         real(dp) :: gsum, x, phi_val, max_diag, off_diag
         integer  :: i, j, k
 
@@ -359,7 +367,12 @@ contains
 
         c_ou = exp(-gamma * dt)
         L_ou = 0.0_dp
+        info = 0
 
+        if (.not. all(c_ou <= huge(1.0_dp))) then      ! (true for NaN as well)
+            info = info_overflow
+            return
+        end if
         if (num_noises <= 0) return
         if (all(S <= 0.0_dp)) return
 
@@ -385,6 +398,10 @@ contains
             end do
         end do
         sigma_ou = 0.5_dp * (sigma_ou + transpose(sigma_ou))
+        if (.not. all(abs(sigma_ou) <= huge(1.0_dp))) then
+            info = info_overflow
+            return
+        end if
 
         ! relative test (sigma_ou is ~1e-45 in SI units, so no absolute floor)
         max_diag = max(abs(sigma_ou(1, 1)), max(abs(sigma_ou(2, 2)), abs(sigma_ou(3, 3))))
@@ -398,18 +415,18 @@ contains
 
         eigvecs = sigma_ou
         call dsyevd('V', 'L', 3, eigvecs, 3, eigvals, work, lwork, iwork, liwork, info)
-        if (info /= 0) then
-            error stop "compute_ou_coefficients: LAPACK DSYEVD failed"
-        end if
+        if (info /= 0) return
         do j = 1, 3
-            L_ou(:, j) = eigvecs(:, j) * sqrt(max(0.0_dp, eigvals(j)))
+            scaled(:, j) = eigvecs(:, j) * sqrt(max(0.0_dp, eigvals(j)))
         end do
+        L_ou = matmul(scaled, transpose(eigvecs))
     end subroutine compute_ou_coefficients
 
     !> Symplectic BAOAB Langevin splitting integrator (Leimkuhler & Matthews 2013)
     !> using pre-supplied standard normal variates.
     !> `normals` has Fortran shape (3, num_steps), matching C-order (num_steps, 3).
-    subroutine integrate_baoab_noise(X0, p, num_noises, G, S, dt, num_steps, normals, X_out)
+    !> `info` is that of `compute_ou_coefficients`; `X_out` holds only X0 if it is not 0.
+    subroutine integrate_baoab_noise(X0, p, num_noises, G, S, dt, num_steps, normals, X_out, info)
         real(dp), intent(in)                :: X0(6)
         type(free_space_params), intent(in) :: p
         integer, intent(in)                 :: num_noises
@@ -419,16 +436,19 @@ contains
         integer, intent(in)                 :: num_steps
         real(dp), intent(in)                :: normals(3, num_steps)
         real(dp), intent(out)               :: X_out(6, num_steps + 1)
+        integer, intent(out)                :: info
 
         real(dp) :: c_ou(3), L_ou(3, 3), F(3), q(3), pm(3), mom_noise(3)
         real(dp) :: G_p(3, num_noises), half_dt, inv_m
         integer  :: n
 
         X_out(:, 1) = X0
+        info = 0
         if (num_steps <= 0) return
 
         G_p = G(4:6, :)
-        call compute_ou_coefficients(p%gamma, num_noises, G_p, S, dt, c_ou, L_ou)
+        call compute_ou_coefficients(p%gamma, num_noises, G_p, S, dt, c_ou, L_ou, info)
+        if (info /= 0) return
         half_dt = 0.5_dp * dt
         inv_m   = 1.0_dp / p%m
 
@@ -457,7 +477,8 @@ contains
     end subroutine integrate_baoab_noise
 
     !> Symplectic BAOAB Langevin splitting integrator generating noise on-the-fly.
-    subroutine integrate_baoab(X0, p, num_noises, G, S, dt, num_steps, seed, X_out)
+    !> `info` is that of `compute_ou_coefficients`; `X_out` holds only X0 if it is not 0.
+    subroutine integrate_baoab(X0, p, num_noises, G, S, dt, num_steps, seed, X_out, info)
         real(dp), intent(in)                :: X0(6)
         type(free_space_params), intent(in) :: p
         integer, intent(in)                 :: num_noises
@@ -467,6 +488,7 @@ contains
         integer, intent(in)                 :: num_steps
         integer(i64), intent(in)            :: seed
         real(dp), intent(out)               :: X_out(6, num_steps + 1)
+        integer, intent(out)                :: info
 
         type(rng_state) :: rng
         real(dp) :: c_ou(3), L_ou(3, 3), F(3), q(3), pm(3), z(3), mom_noise(3)
@@ -474,11 +496,13 @@ contains
         integer  :: n, j
 
         X_out(:, 1) = X0
+        info = 0
         if (num_steps <= 0) return
 
         call rng_seed(rng, seed)
         G_p = G(4:6, :)
-        call compute_ou_coefficients(p%gamma, num_noises, G_p, S, dt, c_ou, L_ou)
+        call compute_ou_coefficients(p%gamma, num_noises, G_p, S, dt, c_ou, L_ou, info)
+        if (info /= 0) return
         half_dt = 0.5_dp * dt
         inv_m   = 1.0_dp / p%m
 

@@ -32,7 +32,25 @@ class HarmonicPotential(ForceElement):
     is_conservative = True
 
     def __init__(self, stiffness, centre=(0.0, 0.0, 0.0)):
-        K = np.asarray(stiffness, dtype=float)
+        self.K = stiffness
+        self.centre = as_position(centre)
+
+    def __setattr__(self, name, value):
+        if name == 'stiffness' and not callable(value):
+            raise AttributeError('HarmonicPotential.stiffness is a method: assign the new stiffness to K [N/m]')
+        super().__setattr__(name, value)
+
+    @property
+    def K(self):
+        """
+        The stiffness tensor; a number (isotropic) or three numbers (Kx, Ky, Kz) can be assigned as well
+        [N/m]
+        """
+        return self._K
+
+    @K.setter
+    def K(self, stiffness):
+        K = np.array(stiffness, dtype=float)
         if K.ndim == 0:
             K = K * np.eye(3)
         elif K.shape == (3,):
@@ -41,8 +59,7 @@ class HarmonicPotential(ForceElement):
             raise ValueError(f'stiffness must be a number, three numbers or a 3×3 tensor, not shape {K.shape}')
         if not np.allclose(K, K.T, rtol=1e-12, atol=0):
             raise ValueError('a harmonic potential has a symmetric stiffness tensor')
-        self.K = K
-        self.centre = as_position(centre)
+        self._K = K
 
     @classmethod
     def from_frequencies(cls, Ω, m, centre=(0.0, 0.0, 0.0)):

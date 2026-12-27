@@ -690,6 +690,7 @@ class AnalyticMixin:
         left at zero for the caller to fill.
         [complex 1/√(2π·Hz) × units of the coefficients]
         """
+        self._require_rotating_wave_bath('analytic_thermal_noise_vector')
         noise_vector = np.zeros(self.num_operators, dtype=np.complex128)
         for coefficient, dim in zip(coefficients, self.dimensions.values()):
             index = dim.noise_index
@@ -860,6 +861,7 @@ class AnalyticMixin:
         ANALYTIC_CAVITY_OUTPUT share this closed form). Rows are ordered as `self.labels`.
         [complex 1/√(2π·Hz)]
         """
+        self._require_rotating_wave_bath(method)
         kernel = self.analytic_kernel(ω)
         κ = self.cavity.κ
         χC, χC_star = self.cavity.χC(ω), np.conjugate(self.cavity.χC(-ω))
@@ -962,6 +964,7 @@ class AnalyticMixin:
 
     def analytic_output_light_noise_vectors_batch(self, ω_array):
         """Batched output light noise vectors (a_out, a_out†) for ANALYTIC_CAVITY_OUTPUT."""
+        self._require_rotating_wave_bath('analytic_output_light_noise_vectors')
         k = self._analytic_kernel_batch(ω_array)
         W_len = len(k['χC'])
         κ = self.cavity.κ
@@ -994,6 +997,7 @@ class AnalyticMixin:
 
     def analytic_inside_cavity_light_noise_vectors_batch(self, ω_array):
         """Batched intracavity light noise vectors (a, a†) for ANALYTIC_INSIDE_CAVITY."""
+        self._require_rotating_wave_bath('analytic_inside_cavity_light_noise_vectors')
         k = self._analytic_kernel_batch(ω_array)
         W_len = len(k['χC'])
         κ = self.cavity.κ
@@ -1025,6 +1029,7 @@ class AnalyticMixin:
 
     def analytic_hybridised_positions_batch(self, ω_array):
         """Batched hybridised position noise vectors for ANALYTIC_INSIDE_CAVITY / ANALYTIC_CAVITY_OUTPUT."""
+        self._require_rotating_wave_bath('analytic_hybridised_positions')
         k = self._analytic_kernel_batch(ω_array)
         W_len = len(k['χC'])
         N = self.num_dimensions

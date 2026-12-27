@@ -16,9 +16,18 @@ from levisim.core.units import (
     mbar,
     nm,
 )
+from levisim.core.utils import independent_noises, replaced
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.physics.fields.elements import Gravity
+from levisim.physics.fields.magnetic import EddyCurrentDamping
 from levisim.physics.trap import Trap
+from levisim.simulation.backends import replaced_in_the_loop
 from levisim.simulation.base import StochasticSimulation
+from levisim.simulation.time_step import (
+    check_drive,
+    check_time_step,
+    translational_motions,
+)
 
 __all__ = [
     'FreeSpaceSimulation',
@@ -46,9 +55,10 @@ class FreeSpaceSimulation(StochasticSimulation):
         RK_method ['vector_4']: 'baoab' (symplectic Langevin splitting, Leimkuhler and Matthews
             (2015), Ch. 7 §7.3; exact ⟨x²⟩ equipartition and no energy drift in high vacuum),
             'vector_4' (Kasdin 4-stage stochastic RK, 3rd-order deterministic), or 'vector_2'
-            (improved Euler / Heun). 'vector_4' damps each axis numerically at Γ_num ≈ Ω⁴Δt³/12,
-            which dominates gas damping in high vacuum (≈ 0.2 s⁻¹ along z of the default Trap at
-            Δt = 0.1 μs); a UserWarning is issued when Γ < 10 Γ_num on any axis
+            (improved Euler / Heun). 'vector_4' damps an oscillation numerically at Γ_num ≈ Ω⁴Δt³/12,
+            which dominates gas damping in high vacuum (78 s⁻¹ along x of the default Trap at Δt = 0.1 μs),
+            and 'vector_2' heats it at three times that rate. A LevisimWarning says when the energy of an
+            axis changes by more than 10 % this way (see `levisim.simulation.time_step`)
         seed [None]: None uses numpy's legacy global RandomState (reproducible with np.random.seed);
             an int (or SeedSequence / Generator) uses np.random.default_rng(seed)
         gravity [False]: add the bead's weight m·g along gravity_direction [(-1, 0, 0), i.e. -x];
@@ -60,7 +70,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         zero_mean [True]: subtract each trace's mean
         store_momenta [False]: also store px, py, pz traces [kg·m/s] (self.px etc., traces 'px', ...)
         store_radial [False]: also store the radial trace r = √(x² + y²) [m] (self.r, traces 'r')
-        (a trap with a PaulTrap needs Δt ≤ 1/(20 f_rf), else a UserWarning; its electrode noise is
+        (a trap with a PaulTrap needs Δt ≤ 1/(20 f_rf), else a LevisimWarning; its electrode noise is
             added as extra white force noise, see field_noise_modes)
         backend ['auto']: 'auto', 'numpy' or 'numba' (compiled loop, `pip install levisim[fast]`),
             see StochasticSimulation; every option above has a compiled kernel, for a trap whose
@@ -76,14 +86,25 @@ class FreeSpaceSimulation(StochasticSimulation):
     """
 
     state_labels = ('x', 'y', 'z', 'px', 'py', 'pz')
+    _without_kicks = False  # True while drift evaluates dynamics_vector
     _extra_allowed_kwargs = frozenset({
         'trap', 'X0', 'gravity', 'gravity_direction', 'store_momenta', 'store_radial',
     })
 
     def configure(self, **kwargs):
+        """Reads the trap, initial state and the optional physics, and warns about what the simulation cannot follow"""
+        self._read_options(**kwargs)
+        self._check_time_step()
+        self._check_trap(type(self).__name__)
+        self._check_recoil(type(self).__name__, self.time_length)
+
+    def _read_options(self, **kwargs):
         """Reads the trap, initial state and the optional physics (gravity, stored traces)"""
         self.trap = kwargs.get('trap', Trap())
-        self.X0 = kwargs.get('X0', np.array([0, 0, 0, 0, 0, 0]))  # initial conditions of [x, y, z, px, py, pz]
+        X0 = kwargs.get('X0')
+        self.X0 = np.zeros(6) if X0 is None else np.asarray(X0, dtype=float)
+        if self.X0.ndim != 1 or self.X0.size < 6:       # (a subclass may append to the state)
+            raise ValueError(f'X0 must have 6 entries (x, y, z, px, py, pz), not shape {self.X0.shape}')
         # gravity, off by default; when on, it points along gravity_direction (default -x: in the
         # experiment the tweezer axis is horizontal and, per Antonio, gravity is along negative x)
         self.gravity = bool(kwargs.get('gravity', False))
@@ -98,70 +119,56 @@ class FreeSpaceSimulation(StochasticSimulation):
             )
         self.store_momenta = bool(kwargs.get('store_momenta', False))
         self.store_radial = bool(kwargs.get('store_radial', False))
-        self._check_time_step()
+
+    def _check_trap(self, owner):
+        """Warns, as `owner`, about eddy currents along tilted axes and a `PaulTrap` that does not hold the particle"""
+        self._check_eddy_current_axes(owner)
+        message = self.trap._rf_instability()       # (`Trap` says so when it is made)
+        if message:
+            warnings.warn(f'{owner}: {message}', LevisimWarning, stacklevel=user_stacklevel())
+
+    def _check_recoil(self, owner, duration):
+        """
+        Warns, as `owner`, if the photon recoil of the light, which is left out, matters in a run of `duration` [s]. Returns
+        True if it warned
+        """
+        if replaced(self, FreeSpaceSimulation, ('noise_matrix', 'noise_spectral_densities', 'field_noise_modes')):
+            return False    # a subclass with its own noise
+        return self.trap._warn_of_missing_recoil(owner, duration, self.X0)
+
+    def _check_eddy_current_axes(self, owner):
+        """
+        Warns if the eddy-current damping tensor has off-diagonal elements (which this simulation leaves out)
+        that change the damping rate of a normal mode by more than 10%: in a magnetic trap that is
+        tilted against x, y, z. The temperatures stay right, since the noise is that of the same rates
+        """
+        trap = self.trap
+        if trap._harmonic_Ωj:
+            return
+        for element in trap.fields_of_type(EddyCurrentDamping):
+            Γ = element.damping_tensor(trap.bead)
+            K = trap.stiffness_tensor
+            modes = np.linalg.eigh(0.5 * (K + K.T))[1]
+            rates = np.einsum('ik,i,ik->k', modes, [trap.Γx, trap.Γy, trap.Γz], modes)
+            left_out = np.einsum('ik,ij,jk->k', modes, Γ - np.diag(np.diag(Γ)), modes)
+            if np.any(np.abs(left_out) > 0.1 * rates):
+                here, true = (', '.join(f'{rate:.3g}' for rate in values) for values in (rates, rates + left_out))
+                warnings.warn(
+                    f'{owner} damps the motion along x, y and z with the diagonal of the eddy-current damping'
+                    f' tensor, but the axes of this trap are tilted: its normal modes decay at ({here}) s⁻¹ here instead'
+                    f' of ({true}) s⁻¹. Turn the field source so that they are x, y and z, or use RigidBodySimulation, which'
+                    ' has the full tensor',
+                    LevisimWarning, stacklevel=user_stacklevel(),
+                )
 
     def _check_time_step(self):
-        """
-        Warns if Δt is longer than an element's max_time_step (a PaulTrap's 1/(20 f_rf)): the
-        integrators evaluate an explicitly time-dependent force at their stage times, which is accurate
-        only when Δt resolves the drive. For a harmonic trap it also warns when Heun ('vector_2') is
-        linearly unstable (Γ < Ω⁴Δt³/4) or when Kasdin's numerical damping ('vector_4',
-        Γ_num ≈ Ω⁴Δt³/12) is not small against the physical damping (Γ < 10 Γ_num) on any axis
-        """
+        """Warns if Δt is too long for the motion in the trap, see `levisim.simulation.time_step`"""
         method = getattr(self.RK_method, 'name', self.RK_method)
-        heun = method == 'vector_2'
-        for element in self.trap.fields:
-            Δt_max = element.max_time_step(self.trap.bead)
-            if Δt_max is None:
-                continue
-            if self.Δt > Δt_max:
-                warnings.warn(
-                    f'FreeSpaceSimulation: Δt = {self.Δt:.4g} s does not resolve {element.label}: use '
-                    f'Δt ≤ {Δt_max:.4g} s (20 steps per rf period or more)',
-                    UserWarning,
-                    stacklevel=4,
-                )
-            elif heun and self.Δt > Δt_max / 5:
-                warnings.warn(
-                    f"FreeSpaceSimulation: RK_method='vector_2' (Heun, second order) shifts the secular "
-                    f'frequency of a {element.label} by ~1.6% at 20 steps per rf period: use '
-                    f"RK_method='baoab', RK_method='vector_4', or Δt ≤ {Δt_max / 5:.4g} s (100 steps per period)",
-                    UserWarning,
-                    stacklevel=4,
-                )
-        if method in ('vector_2', 'vector_4') and (self.trap.override_Ω_dict or self.trap.has_optical_field):
-            Ωj = self.trap.Ωj
-            Γj = {'x': self.trap.Γx, 'y': self.trap.Γy, 'z': self.trap.Γz}
-            if heun:
-                unstable = [
-                    axis for axis in 'xyz'
-                    if Ωj[axis] > 0 and Γj[axis] < 0.25 * (Ωj[axis] ** 4) * (self.Δt ** 3)
-                ]
-                if unstable:
-                    warnings.warn(
-                        f"FreeSpaceSimulation: RK_method='vector_2' (Heun) is linearly unstable on axis "
-                        f"{', '.join(unstable)} (Γ < (1/4) Ω⁴ Δt³ at Δt = {self.Δt:.4g} s); use "
-                        f"RK_method='baoab' or a smaller Δt",
-                        UserWarning,
-                        stacklevel=4,
-                    )
-            else:
-                # Kasdin's scheme damps an oscillator numerically at Γ_num ≈ Ω⁴ Δt³ / 12 (see
-                # KasdinRK4), so the stationary energy is ≈ kT Γ / (Γ + Γ_num)
-                Γ_num = {axis: Ωj[axis] ** 4 * self.Δt ** 3 / 12 for axis in 'xyz'}
-                drained = [axis for axis in 'xyz' if Ωj[axis] > 0 and Γj[axis] < 10 * Γ_num[axis]]
-                if drained:
-                    details = ', '.join(
-                        f'{axis}: Γ = {Γj[axis]:.3g} s⁻¹, Γ_num = {Γ_num[axis]:.3g} s⁻¹' for axis in drained
-                    )
-                    warnings.warn(
-                        f"FreeSpaceSimulation: RK_method='vector_4' (Kasdin) adds a numerical damping "
-                        f'Γ_num ≈ Ω⁴ Δt³ / 12 not small against the physical damping Γ at Δt = {self.Δt:.4g} s '
-                        f'({details}): the stationary energy is ≈ kT Γ / (Γ + Γ_num), below equipartition; '
-                        f"use RK_method='baoab' or a smaller Δt",
-                        UserWarning,
-                        stacklevel=4,
-                    )
+        owner = type(self).__name__
+        if not self.trap._harmonic_Ωj:      # (measured frequencies replace the forces of the elements)
+            check_drive(owner, method, self.Δt, [self.trap])
+        check_time_step(owner, method, self.Δt, self.time_length, translational_motions([self.trap]),
+                        friction=max(self.trap.Γj.values()))
 
     # ------------------------------------------------------------------------------------------
     # system hooks of StochasticSimulation
@@ -171,14 +178,36 @@ class FreeSpaceSimulation(StochasticSimulation):
         return self.X0
 
     def drift(self, t, X):
-        """Deterministic part of the equations of motion, see dynamics_vector"""
-        return self.dynamics_vector(t, X)
+        """
+        Deterministic part of the equations of motion (dynamics_vector) without the kicks, which the
+        integrator adds as their mean force over each step, see step_impulse
+        """
+        self._without_kicks = True
+        try:
+            return self.dynamics_vector(t, X)
+        finally:
+            self._without_kicks = False
+
+    @property
+    def step_impulse(self):
+        """
+        The change of the state by the trap's kicks between two times, as a callable (t0, t1) ->
+        [0, 0, 0, p_x, p_y, 0] with the momentum of Trap.kick_impulse; None for a trap without kicks
+        """
+        trap = self.trap
+        if not trap._kicked:
+            return None
+
+        def impulse(t0, t1):
+            p_x, p_y = trap.kick_impulse(t0, t1)
+            return np.array([0.0, 0.0, 0.0, p_x, p_y, 0.0])
+        return impulse
 
     def noise_matrix(self):
         """
         Constant noise matrix G, see noise_matrix_RK4 [·]; with elements whose noise enters the
         simulation (noise_in_simulation, e.g. a PaulTrap's electrode noise) one more column per
-        principal axis of their summed force noise (see field_noise_modes)
+        axis of their summed force noise (see field_noise_modes)
         """
         G = self.noise_matrix_RK4(0, self.X0)
         modes = self.field_noise_modes()
@@ -206,9 +235,9 @@ class FreeSpaceSimulation(StochasticSimulation):
     def field_noise_modes(self):
         """
         The force noise of the elements with noise_in_simulation (a PaulTrap's electrode noise), as
-        independent white noises: (spectral densities λ_k [N²/Hz], unit directions as the columns of a
-        3×K array) from the eigen-decomposition of the summed two-sided 3×3 matrix; None if there is
-        none, which leaves G and S (and so the random-number stream) exactly as without such elements
+        independent white noises: (spectral densities [N²/Hz], directions as the columns of a 3×K
+        array), see `independent_noises`, of the summed two-sided 3×3 matrix; None if there is none,
+        which leaves G and S (and so the random-number stream) exactly as without such elements
         """
         elements = [element for element in self.trap.fields if element.noise_in_simulation]
         if not elements:
@@ -216,9 +245,12 @@ class FreeSpaceSimulation(StochasticSimulation):
         S = sum(np.asarray(element.noise(self.trap.bead), dtype=float) for element in elements)
         if not np.any(S):
             return None
-        λ, U = np.linalg.eigh(0.5 * (S + S.T))
-        keep = λ > 1e-12 * np.max(np.abs(λ))
-        return λ[keep], U[:, keep]
+        densities, directions = independent_noises(S)
+        keep = densities > 1e-12 * np.max(densities)
+        return densities[keep], directions[:, keep]
+
+    def detection_floor_labels(self):
+        return 'x', 'y', 'z'
 
     def record(self, X):
         """
@@ -276,22 +308,19 @@ class FreeSpaceSimulation(StochasticSimulation):
         """Why the compiled kernel cannot reproduce this configuration ('' if it can)"""
         from levisim.physics.tweezer import Tweezer
         from levisim.simulation.integrators import BAOAB, Heun, KasdinRK4
-        cls = type(self)
-        for name in ('dynamics_vector', 'drift', 'noise_matrix', 'noise_matrix_RK4',
-                     'noise_spectral_densities', 'initial_state', 'F_gravity'):
-            if getattr(cls, name) is not getattr(FreeSpaceSimulation, name):
-                return f'{cls.__name__} overrides {name}'
+        name = replaced_in_the_loop(self, FreeSpaceSimulation)
+        if name:
+            return f'{type(self).__name__} overrides {name}'
         reason = self._compiled_kernel_unsupported_fields()
         if reason:
             return reason
-        checks = [(self.trap, Trap, ('Ftw', 'Utw', 'F_scattering', 'F_photon_recoil', 'field_force',
-                                     'kick_force', 'element_force'))]
+        checks = [(self.trap, Trap, Trap._FORCE_METHODS)]
         if self.trap.has_optical_field:
             checks.append((self.trap.tweezer, Tweezer, ('w', 'wx', 'wy', 'wz', 'ellipse', 'E_field_amplitude')))
         for obj, base, names in checks:
-            for name in names:
-                if getattr(type(obj), name) is not getattr(base, name):
-                    return f'{type(obj).__name__} overrides {name}'
+            name = replaced(obj, base, names)
+            if name:
+                return f'{type(obj).__name__} overrides {name}'
         if type(integrator) not in (KasdinRK4, Heun, BAOAB):
             return f'no compiled kernel for {integrator!r}'
         if self.rk_loop_debug:
@@ -311,21 +340,16 @@ class FreeSpaceSimulation(StochasticSimulation):
         EddyCurrentDamping elements (through Γx, Γy, Γz), kicks, one PhotonRecoil of the trap
         tweezer, and gravity.
         """
-        from levisim.physics.fields.elements import Feedback, Gravity, PhotonRecoil
-        from levisim.physics.fields.magnetic import EddyCurrentDamping
-        from levisim.physics.kick import Kick
         trap = self.trap
-        if not trap.override_Ω_dict and not trap._element_plan['single_tweezer']:
+        plan = trap._element_plan
+        if not trap._harmonic_Ωj and not plan['single_tweezer']:
             from levisim.simulation.backends.numba_elements import unsupported_reason
             reason = unsupported_reason([trap], [trap.fields_in_group('field')])
             if reason:
                 return reason
-        for element in trap.fields:
-            if element.simulation_group == 'field':
-                continue
-            if type(element) not in (Feedback, Kick, PhotonRecoil, Gravity, EddyCurrentDamping):
-                return f'no compiled kernel for the {element.label} element'
-        recoils = trap.fields_of_type(PhotonRecoil)
+        if plan['own_force']:
+            return f"no compiled kernel for the {plan['own_force'][0].label} element"
+        recoils = plan['recoils']
         if recoils and (len(recoils) > 1 or recoils[0].tweezer is not trap.tweezer):
             return 'the compiled kernel supports one PhotonRecoil of the trap tweezer only'
         return ''
@@ -350,7 +374,8 @@ class FreeSpaceSimulation(StochasticSimulation):
         """
         The per-run plan of dynamics_vector, a dict: the mass m, the damping rates Γx, Γy, Γz, the
         'field' force as a callable (x, y, z, t) -> (Fx, Fy, Fz), the kick force callable (or None),
-        the photon recoil callable (or None) and the total gravity force (or None)
+        the photon recoil callable (or None), the total gravity force (or None) and the force of the
+        elements of the other groups that have their own `force`, as a callable (x, y, z, t) (or None)
 
         For a plain Trap and Tweezer the tweezer force and its photon recoil are bound with the
         tweezer's constants (E0, zR, waists, Re and Im α_eff) read once, and the beam profile w(z) is
@@ -363,10 +388,10 @@ class FreeSpaceSimulation(StochasticSimulation):
         trap = self.trap
         plan = trap._element_plan
         m = trap.bead.m
-        override = trap.override_Ω_dict
-        if override:
+        harmonic = trap._harmonic_Ωj
+        if harmonic:
             # -m·Ωj²·j, with the product -m·Ωj² formed exactly as the expression -m * Ωj**2 * j does
-            cx, cy, cz = (-m * (override[axis])**2 for axis in 'xyz')
+            cx, cy, cz = (-m * (harmonic[axis])**2 for axis in 'xyz')
 
             def field(x, y, z, t):
                 return cx * x, cy * y, cz * z
@@ -383,15 +408,20 @@ class FreeSpaceSimulation(StochasticSimulation):
             else:
                 recoil = trap.F_photon_recoil
         gravity = None
-        if self.gravity_field is not None or 'gravity' in plan['groups']:
+        if self.gravity_field is not None or plan['gravity']:
             gravity = self.F_gravity
+        own = None
+        if plan['own_force']:
+            def own(x, y, z, t, elements=tuple(plan['own_force']), force=trap.element_force):
+                return sum((force(element, x, y, z, t) for element in elements), np.zeros(3))
         return {
             'm': m,
             'Γ': (trap.Γx, trap.Γy, trap.Γz),
             'field': field,
-            'kick': trap.kick_force if plan['kicks'] else None,
+            'kick': trap.kick_force if trap._kicked else None,
             'recoil': recoil,
             'gravity': gravity,
+            'own': own,
         }
 
     @staticmethod
@@ -472,7 +502,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         tweezer_force = None if tweezer is None else FreeSpaceSimulation._tweezer_force_dispatch(trap)
         forces = []
         for element in elements:
-            if element.is_optical and element is tweezer:
+            if plan['Ftw'] and element is tweezer:
                 forces.append(lambda x, y, z, t: np.array(tweezer_force(x, y, z, t)))
             else:
                 # (Kick is a 'kick' element, never in the 'field' group)
@@ -495,14 +525,18 @@ class FreeSpaceSimulation(StochasticSimulation):
             F = (px/m, py/m, pz/m, Ftw,x - Γx px + F_kick,x, Ftw,y - Γy py + F_kick,y, Ftw,z - Γz pz)
 
         i.e. Hamilton's equations for ``H = |p|²/2m + Utw(r)``, plus the (gas + feedback) damping and
-        any Kick impulses active at time t.
+        the force of any Kicks active at time t (the time loop uses `drift` and `step_impulse`
+        instead, so that a kick shorter than a step gives its whole momentum).
         [m/s, m/s, m/s, N, N, N]
 
         With force elements (`Trap.fields`) the momentum rows are assembled in this fixed order, by
         each element's simulation_group: the sum of the 'field' forces (Ftw above, in the order of
-        fields; replaced by -m Ωj² j with override_Ω_dict), minus the gas + 'damping' (Feedback)
-        damping Γj·pj, plus the 'kick' force; then the 'recoil' force is added to dpz/dt and last the
-        'gravity' force. This is the order of the single-tweezer code, so its numbers are unchanged.
+        fields; replaced by -m Ωj² j on all three axes when override_Ω_dict names x, y or z, with the
+        calculated Ωj of an axis that it does not name), minus the gas + 'damping' (Feedback)
+        damping Γj·pj, plus the 'kick' force; then the 'recoil' force is added to dpz/dt and the
+        'gravity' force. This is the order of the single-tweezer code, so its numbers are unchanged. Last
+        comes the `force` of any other element of the groups 'damping', 'kick', 'recoil' and 'gravity'
+        that is not levisim's own (`Trap._element_plan`), at the time t of the integrator's stage.
 
         Which elements contribute is resolved by `force_dispatch`: once per run inside the NumPy time
         loop (so edits to `trap.fields` during a run are ignored), afresh on every direct call.
@@ -517,8 +551,8 @@ class FreeSpaceSimulation(StochasticSimulation):
 
         F_kick_x, F_kick_y = 0, 0
         kick = dispatch['kick']
-        if kick is not None:
-            # as always, the last kick active at t wins (Trap.kick_force)
+        if kick is not None and not self._without_kicks:
+            # the sum of the kicks active at t (Trap.kick_force)
             F_kick_x, F_kick_y = kick(t)
 
         dynamics = np.array([
@@ -539,6 +573,8 @@ class FreeSpaceSimulation(StochasticSimulation):
         if gravity is not None:
             # m g ≈ 16.5 aN for the default 1.68 fg bead, along gravity_direction (default -x)
             dynamics[3:] += gravity
+        if dispatch['own'] is not None:
+            dynamics[3:] += dispatch['own'](x, y, z, t)
 
         return dynamics
 
@@ -584,7 +620,7 @@ class FreeSpaceSimulation(StochasticSimulation):
         The Gravity force elements acting in this simulation: the one of the gravity keyword (if on)
         and any 'gravity' elements of the trap's fields
         """
-        trap_gravity = self.trap._element_plan['groups'].get('gravity', [])
+        trap_gravity = self.trap._element_plan['gravity']
         if self.gravity_field is None:
             return trap_gravity
         return [self.gravity_field, *trap_gravity]
@@ -618,7 +654,8 @@ class FreeSpaceSimulation(StochasticSimulation):
             j = x, y, z
 
         Ωj may be passed to account for how the simulated frequencies are shifted from the first
-        order (harmonic) approximations; by default the Trap's harmonic Ωj is used.
+        order (harmonic) approximations; by default the Trap's harmonic Ωj is used, and along an axis with
+        the rf field of a `PaulTrap` the exact variance of the driven motion (`Trap.equipartition_factor`).
         NOTE: includes the detection floor's variance if one was added to the trace.
         [K]
         """

@@ -7,7 +7,7 @@ import warnings
 import numpy as np
 
 from levisim.core.constants import c
-from levisim.core.warnings import LevisimWarning
+from levisim.core.warnings import LevisimWarning, user_stacklevel
 from levisim.core.units import (
     degrees,
     fN,
@@ -29,12 +29,21 @@ class Kick(ForceElement):
     """
     Step-like impulses on the levitated bead
 
-    This class is used both to
-    - simulate kicks via Simulation
-    - keep track of kicks imported via Experiment
+    Kicks are given to a `Trap` (kicks=[...]) and act in the simulators; the kicks in a measured
+    kick-monitor trace are found by `find_kicks`.
 
     As a `ForceElement`, a kick is a constant force F0 (cos θ, sin θ, 0) in the x-y plane during
-    start ≤ t < end, with F0 = K·pth/duration and pth the gas's thermal momentum.
+    start ≤ t < end, with F0 = K·pth/duration and pth the gas's thermal momentum. Kicks that overlap
+    add up. The simulators apply the kick force averaged over each time step (`Trap.kick_impulse`), so
+    a kick delivers the momentum K·pth for any start, duration and time step, also when it is much
+    shorter than a step.
+
+    Keyword arguments (defaults in brackets)::
+
+        start [0]: start time [s]
+        duration [100 ns]: length of the pulse, > 0 [s]
+        K [10]: momentum given to the bead, in units of the gas's thermal momentum pth = m·vth
+        θ [45°]: direction in the x-y plane, from x towards y [rad]
     """
 
     simulation_group = 'kick'
@@ -49,7 +58,13 @@ class Kick(ForceElement):
             raise TypeError(f'Kick() got unexpected keyword argument(s): {sorted(unknown)}')
         self.start = kwargs.get('start', 0.0*ms)
         self.duration = kwargs.get('duration', 100*ns)
-        self.end = self.start + self.duration
+        if not np.isfinite(self.start):
+            raise ValueError(f'Kick start must be a finite time [s], not {self.start}')
+        if not (np.isfinite(self.duration) and self.duration > 0):
+            raise ValueError(
+                f'Kick duration must be positive and finite [s], not {self.duration}; for an instantaneous '
+                f'kick use a duration shorter than the time step (the momentum K·pth is the same)'
+            )
 
         self.K = kwargs.get('K', 10)  # multiple of the gas's thermal momentum pth = m.vth
         self.θ = kwargs.get('θ', 45*degrees)
@@ -61,6 +76,11 @@ class Kick(ForceElement):
         self.Fy = None
 
     @property
+    def end(self):
+        """End of the pulse, start + duration [s]"""
+        return self.start + self.duration
+
+    @property
     def info(self):
         """
         Prints information on the Kick instance
@@ -70,12 +90,8 @@ class Kick(ForceElement):
     @property
     def info_str(self):
         """
-        String describing the Kick instance
-
-        NOTE: this was named `info`, which shadowed the `info` method above - so `Kick.info`
-        returned the string instead of printing it, and `self.info_str` (which the method
-        references) did not exist at all. Renamed to match the info()/info_str convention
-        used by Gas, Bead, Trap, Tweezer, Cavity, FocussingOptics, Dimension and MultiTrap.
+        String describing the Kick instance. F0, Fx, Fy and p are n/a until the kick has acted in a
+        `Trap`, whose gas gives the thermal momentum pth
         """
         F0 = f'{self.F0 / fN:.1f} fN' if self.F0 is not None else 'n/a'
         Fx = f'{self.Fx / fN:.1f} fN' if self.Fx is not None else 'n/a'
@@ -145,7 +161,13 @@ def generate_kick_list(
     strengths=None,  # multiple of the thermal gas momentum
     angles=None,  # radians in x-y plane
 ):
-    """Provides a list of Kicks that can be assigned to the kicks attribute of a Trap instance"""
+    """
+    Provides a list of Kicks that can be assigned to the kicks attribute of a Trap instance
+
+    starts [s], durations [s], strengths (`Kick.K`) [·] and angles (`Kick.θ`) [rad] are each one number
+    for all kicks or a sequence of num_kicks numbers; all four are needed. Without num_kicks the list
+    is empty.
+    """
     if num_kicks is None:
         return []
 
@@ -180,6 +202,29 @@ def cross_check_kick_indices(indices_a, indices_b, tolerance=10):
     return np.array(confirmed, dtype=int)
 
 
+def _largest_pulses(score, height, n, tolerance):
+    """
+    (indices, starts) of the n pulses with the largest positive `score`, in order of time; fewer if
+    there are no more
+
+    Each search takes the sample i of the largest score with the whole pulse around it: the samples at
+    which `height` exceeds height[i]/2, with gaps of at most `tolerance` samples. The pulse, and
+    `tolerance` samples on either side of it, are left out of the following searches.
+    """
+    score = np.array(score, dtype=float)
+    pulses = []
+    for _ in range(n):
+        i = int(np.argmax(score))
+        if not score[i] > 0:
+            break
+        above = np.flatnonzero(height > height[i] / 2)
+        runs = np.split(above, np.flatnonzero(np.diff(above) > tolerance) + 1)
+        start, stop = next((run[0], run[-1]) for run in runs if run[0] <= i <= run[-1])
+        score[max(0, start - tolerance):stop + tolerance + 1] = 0
+        pulses.append((i, start))
+    return np.array(sorted(pulses), dtype=int).reshape(-1, 2).T
+
+
 def find_kicks(
     kick_trace,
     number_of_kicks_to_look_for,
@@ -187,23 +232,32 @@ def find_kicks(
     tolerance=10,
 ):
     """
-    Finds the times of the n largest kicks in a kick-monitor trace, by two methods:
-    1. the n largest values, and 2. the n steepest rises (largest positive sample-to-sample steps)
-    and issues a LevisimWarning if the two disagree (see cross_check_kick_indices, ±tolerance samples).
-    Returns (kick_times, kick_times_2, kick_voltages) for methods 1 and 2.
+    Finds the times of the n largest kicks of either sign in a kick-monitor trace, by two methods:
+    1. the largest distances from the baseline (the median of the trace), and 2. the steepest rises
+    away from it (the last sample before the largest step). A kick may last any number of samples, and
+    counts once: samples above half its height with gaps of at most `tolerance` samples belong to the
+    same kick, and kicks closer than that are not told apart. The kicks must fill less than half of
+    the trace.
+    Issues a LevisimWarning if fewer than n kicks start where a steepest rise is (see
+    cross_check_kick_indices, ±tolerance samples).
+    Returns (kick_times, kick_times_2, kick_voltages) for methods 1 and 2, each in order of time and
+    with fewer than n entries if the trace holds fewer kicks.
     [s, s, units of the trace]
     """
     n = number_of_kicks_to_look_for
 
-    kick_indices = np.argpartition(-kick_trace.values, n)[:n]
-    kick_indices_2 = np.argpartition(-np.abs(np.diff(kick_trace.values)), n)[:n]
+    height = np.abs(kick_trace.values - np.median(kick_trace.values))
+    kick_indices, kick_starts = _largest_pulses(height, height, n, tolerance)
+    # the baseline before the first sample, for a kick that the trace starts with
+    rises = np.diff(height, prepend=0.0)
+    kick_indices_2 = np.maximum(_largest_pulses(rises, height, n, tolerance)[0] - 1, 0)
 
-    confirmed = cross_check_kick_indices(kick_indices, kick_indices_2, tolerance)
+    confirmed = cross_check_kick_indices(kick_starts, kick_indices_2, tolerance)
     if len(confirmed) < n:
         warnings.warn(
             f'find_kicks: only {len(confirmed)} of {n} kicks were found by both the max and the steepest-rise '
-            f'sorting (within {tolerance} samples); the others may be spurious',
-            LevisimWarning, stacklevel=2,
+            f'sorting (within {tolerance} samples); the others may be spurious or missing',
+            LevisimWarning, stacklevel=user_stacklevel(),
         )
 
     kick_times = kick_trace.time_array[kick_indices]
@@ -217,8 +271,8 @@ def find_kicks(
 
         plt.plot(0, 0, '-')
         plt.plot(np.max(kick_trace.time_array), 0, '-')
-        plt.plot(kick_times, kick_voltages, 'x', label='max-to-min sorting')
-        plt.plot(kick_times_2, kick_trace.values[kick_indices_2], 'x', label='max-to-min sorting of the abs diffs')
+        plt.plot(kick_times, kick_voltages, 'x', label='largest distances from the median')
+        plt.plot(kick_times_2, kick_trace.values[kick_indices_2], 'x', label='steepest rises')
         plt.title(f'Looking for {n} kicks...')
         plt.legend()
         plt.show()

@@ -19,7 +19,7 @@ __all__ = [
 # textwidth in in: \printinunitsof{in}\prntlen{\textwidth}
 LATEX_FIG_WIDTH = 5.5129 # inches
 
-# the dark style: the web labs' background, and the colours of the labs' six robots
+# the dark style: the dark ground of the robots' badges in the web labs, and the colours of the six robots
 # (Ali, Freida, Nyx, Anti & Stokes, Quentin, Magnus) as the line cycle
 DARK_BACKGROUND = '#0b1018'
 DARK_INK = '#dfe6f0'

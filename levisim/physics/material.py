@@ -196,15 +196,34 @@ PERMITTIVITY_MODELS = {
 _KINDS = ('none', 'constant', 'tensor', 'model', 'tabulated', 'nk table')
 
 
+def _refuse_gain(value):
+    """Raises ValueError if a complex permittivity amplifies light, i.e. (ε - ε†)/2i has a negative eigenvalue"""
+    tensor = _as_tensor(value)
+    loss = np.linalg.eigvalsh((tensor - tensor.conj().T) / 2j)[0]
+    if loss < -1e-12 * np.max(np.abs(tensor)):
+        raise ValueError(
+            f'a permittivity with a negative imaginary part ({loss:.6g}) amplifies light in the time convention '
+            "e^{-iωt} of levisim, where an absorbing material has ε' + iε'' with ε'' > 0 (n + iκ with κ > 0). For a "
+            'value from a source that uses e^{+iωt} (n - iκ), give the complex conjugate'
+        )
+
+
 def _as_permittivity_value(value):
-    """A scalar (float, or complex if it has an imaginary part) or a 3×3 complex/real ndarray"""
+    """
+    A scalar (float, or complex if it has an imaginary part) or a 3×3 complex/real ndarray; a gain
+    medium is refused
+    """
     if isinstance(value, Number) and not isinstance(value, bool):
         if isinstance(value, complex) or np.iscomplexobj(value):
+            _refuse_gain(value)
             return complex(value)
         return float(value)
     array = np.asarray(value)
     if array.shape == (3, 3):
-        return array.astype(complex if np.iscomplexobj(array) else float)
+        if np.iscomplexobj(array):
+            _refuse_gain(array)
+            return array.astype(complex)
+        return array.astype(float)
     if array.ndim == 0:
         return _as_permittivity_value(array.item())
     raise ValueError(f'a permittivity must be a scalar or a 3×3 body-frame tensor, got shape {array.shape}')
@@ -222,6 +241,21 @@ def _is_isotropic(tensor):
     return bool(np.all(tensor == tensor[0, 0] * np.eye(3)))
 
 
+def _as_conductivity(value):
+    """An electrical conductivity [S/m]: a float ≥ 0, or a symmetric, positive semi-definite 3×3 ndarray"""
+    σ = np.asarray(value, dtype=float)
+    if σ.shape == (3, 3):
+        rounding = 1e-9 * np.max(np.abs(σ))         # of a tensor that was turned, e.g. one with a principal value of 0
+        if not np.all(np.isfinite(σ)) or np.max(np.abs(σ - σ.T)) > rounding or np.linalg.eigvalsh(σ)[0] < -rounding:
+            raise ValueError('a conductivity tensor must be symmetric and positive semi-definite')
+        return σ
+    if σ.ndim == 0:
+        if not np.isfinite(σ) or σ < 0:
+            raise ValueError(f'conductivity must be finite and non-negative, got {float(σ)}')
+        return float(σ)
+    raise ValueError(f'conductivity must be a scalar or a 3×3 body-frame tensor, got shape {σ.shape}')
+
+
 class Material:
     """
     A bulk material: density, permittivity, magnetic susceptibility, magnetisation, conductivity
@@ -236,7 +270,8 @@ class Material:
     - permittivity: relative permittivity εr [·], one of
         - None: no optical data (εr raises)
         - a real number, e.g. 1.98
-        - a complex number ε' + iε'' with ε'' > 0 for an absorbing material (e^{-iωt} convention)
+        - a complex number ε' + iε'' with ε'' > 0 for an absorbing material (e^{-iωt} convention;
+          ε'' < 0, e.g. from a source that uses n - iκ, raises)
         - a 3×3 body-frame tensor (real or complex), e.g. diag(no², no², ne²) for a uniaxial crystal
           with its optic axis along the body z axis
         - a callable ε(λ) of the vacuum wavelength λ [m], returning any of the above
@@ -338,21 +373,7 @@ class Material:
 
         # Electrical conductivity, scalar or body-frame tensor
         # [S/m]
-        if conductivity is None:
-            self.conductivity = None
-        else:
-            σ = np.asarray(conductivity, dtype=float)
-            if σ.shape == (3, 3):
-                if not np.all(np.isfinite(σ)) or not np.allclose(σ, σ.T) or np.any(np.linalg.eigvalsh(σ) < 0):
-                    raise ValueError('a conductivity tensor must be symmetric and positive semi-definite')
-                self.conductivity = σ
-            elif σ.ndim == 0:
-                σ_val = float(σ)
-                if not np.isfinite(σ_val) or σ_val < 0:
-                    raise ValueError(f'conductivity must be finite and non-negative, got {σ_val}')
-                self.conductivity = σ_val
-            else:
-                raise ValueError(f'conductivity must be a scalar or a 3×3 body-frame tensor, got shape {σ.shape}')
+        self.conductivity = None if conductivity is None else _as_conductivity(conductivity)
 
         self.references = dict(references or {})
         self.notes = str(notes)

@@ -8,6 +8,7 @@ Writes docs/concepts/figures/rotation_libration_psd.png (240 DPI) and
 docs/_plot_data/rotation_libration_psd.npz.
 """
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -27,8 +28,8 @@ from plotly_style import (  # noqa: E402
 )
 
 from levisim.core.constants import kB  # noqa: E402
-from levisim.core.logger import set_console_level  # noqa: E402
 from levisim.core.units import mbar, nm  # noqa: E402
+from levisim.core.warnings import LevisimWarning  # noqa: E402
 from levisim.multiphysics.enums.quantum_linear_theory_method import (  # noqa: E402
     QuantumLinearTheoryMethod as Q,
 )
@@ -47,7 +48,10 @@ def compute(quick=False, use_cache=True):
     if not quick and use_cache and CACHE_FILE.is_file():
         z = np.load(CACHE_FILE)
         return {k: z[k] for k in z.files}
-    set_console_level('ERROR')
+    # the libration γ does not couple to the motion along y
+    warnings.filterwarnings('ignore', '.*the axes y1 are left out', LevisimWarning)
+    # at 3 K and 10 mbar the damping formula is off by up to a half; all four curves use the same damping
+    warnings.filterwarnings('ignore', '.*the gas is too dense', LevisimWarning)
     gas = Gas(P=10 * mbar, T=3.0)
     particle = Spheroid(a=70 * nm, b=50 * nm, orientation=body_axis_to_quaternion((0, 1, 0)))
     trap = Trap(tweezer=Tweezer(), particle=particle, gas=gas)
@@ -115,7 +119,7 @@ def static_figure(data):
     fig, ax = plt.subplots(figsize=(7.2, 4.6))
     ax.semilogy(data['f_sim_kHz'], data['G_sim'], color=COLOURS['blue'], lw=1.2, alpha=0.85, label='RigidBodySimulation (Welch)')
     ax.semilogy(data['f_sim_kHz'], data['G_theory'], '--', color='k', lw=1.5, label=r'Analytic Brownian Lorentzian')
-    ax.semilogy(data['f_mt_kHz'], data['G_mt_br'], color=COLOURS['teal'], lw=1.6, alpha=0.9, label=r'MultiTrap $\gamma_1$ (brownian\_bath=True)')
+    ax.semilogy(data['f_mt_kHz'], data['G_mt_br'], color=COLOURS['teal'], lw=1.6, alpha=0.9, label=r'MultiTrap $\gamma_1$ (brownian_bath=True)')
     ax.semilogy(data['f_mt_kHz'], data['G_mt_rwa'], ':', color=COLOURS['red'], lw=2.2, label=r'MultiTrap $\gamma_1$ (RWA bath)')
     ax.set_xlim(500, 1200)
     ax.set_xlabel('frequency [kHz]')

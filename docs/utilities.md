@@ -16,7 +16,7 @@ ax.margins(x=0)
 ```
 
 For a dark editor or notebook theme, `set_plt_rcParams_to_dark_style()` keeps the same fonts,
-ticks and sizes on the web labs' dark background. Lines cycle through the colours of the labs' six
+ticks and sizes on a near-black background (`DARK_BACKGROUND`). Lines cycle through the colours of the labs' six
 robots (`DARK_LINE_COLOURS`), and images default to the `levisim_cavity` colour map, which runs
 from the background through cerulean and violet to vermilion (`'levisim_cavity_r'` reverses it).
 `set_plt_rcParams_to_xmgrace_style()` switches back.
@@ -33,10 +33,11 @@ from the background through cerulean and violet to vermilion (`'levisim_cavity_r
   ([Conventions](concepts/conventions.md#units)).
 - **Presets ({mod}`levisim.multiphysics.utils.shelf`):** holds `DEFAULT_gas_kwargs`,
   `DEFAULT_cavity_kwargs`, and lazily built `MultiTrap` fixtures (`FORTRAN_8x2`, etc.).
-- **Spectral animations ({mod}`levisim.multiphysics.utils.animations`):** `animate_spectra` and
-  `animate_spectral_heatmaps` sweep a `MultiTrap` parameter to `.gif` or `.mp4`.
-- **Timing & formatting ({mod}`levisim.core.wrappers`, {mod}`levisim.core.utils`):** timing
-  decorators and array-formatting helpers.
+- **Spectral animations ({mod}`levisim.multiphysics.utils.animations`):** `animate_spectra` sweeps a
+  `MultiTrap` parameter, as slices or as heat maps (`animation_type`), to `.gif` or `.mp4`; `display_gif`
+  shows it in a notebook.
+- **Timing & signals ({mod}`levisim.core.wrappers`, {mod}`levisim.core.utils`):** timing
+  decorators; pickling, time arrays and band-pass filtering.
 
 ## Logging
 
@@ -89,7 +90,8 @@ set_console_level(None)      # silence console (file sink unaffected)
 Inspect the JSON-lines log with `jq`:
 
 ```sh
-tail -f ~/.levisim/logs/levisim.jsonl  # after configure_logging(file=True) or LEVISIM_LOG_FILE=1 | jq -r '"\(.timestamp) \(.level) \(.name):\(.line) \(.message)"'
+# after configure_logging(file=True), or with LEVISIM_LOG_FILE=1
+tail -f ~/.levisim/logs/levisim.jsonl | jq -r '"\(.timestamp) \(.level) \(.name):\(.line) \(.message)"'
 ```
 
 (`print()` is reserved for documented output such as `.info` properties and `verbose=True` reports.)

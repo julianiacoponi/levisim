@@ -113,7 +113,7 @@ export const REFERENCES = [
     journal: 'Phys. Rev. Lett. 131, 163601 (2023)',
     doi: '10.1103/PhysRevLett.131.163601',
     labs: ['dark_focus_tweezer'],
-    use: 'The dark-focus lab’s optical bottle, its presets, and the measured corner frequency it is compared with.',
+    use: 'The dark-focus lab’s optical bottle, and the large sphere of one of its presets.',
     summary: 'Silica microspheres trapped in the dark focus of structured light. A Gaussian and a Laguerre–Gauss beam, set against each other by a spatial light modulator, cancel at the focus, and a particle of lower refractive index than the liquid around it is held in the dark. The trap is not harmonic, and the measured position distributions are not Gaussian.',
     notebook: 'papers/optics/2023_almeida_dark_focus_trapping_prl.ipynb',
   },
