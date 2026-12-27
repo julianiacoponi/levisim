@@ -8,7 +8,9 @@ import * as THREE from 'three';
 const TABLE_HALF = [8.2, 5.1];
 const ROOM_FLOOR = -4.2;
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
-import { LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, buildShelfRobot, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
+import { photonTransfer, quantumSparkle } from '../shared/quantum_jump.js';
+export { quantumSparkle };
+import { BAY_FRACTION, outsideBay, LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, buildShelfRobot, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
 
 // Lines with speakers ("Anti: “…” Stokes: “…”"): each speaker's line in their own colour, Anti in
@@ -357,56 +359,6 @@ export function jetThrust(u) {
 }
 
 /**
- * The sparkle of a quantum jump at `pos` (world): a swirl of red and blue motes that spiral in (as
- * they vanish) or burst out (as they appear), a ring that snaps out, and a flash. set(k) poses it
- * for k from 0 to 1 (0 and 1: nothing to see); `inward` makes the swirl collapse instead of burst.
- */
-export function quantumSparkle(pos, size = 1, inward = false) {
-  const g = new THREE.Group();
-  g.name = 'quantum-sparkle';
-  g.position.set(...pos);
-  const mat = (c) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-  const motes = [];
-  const moteGeo = new THREE.SphereGeometry(0.035 * size, 6, 4);
-  const mats = [mat(0xff3a4a), mat(0x4a7bff), mat(0xc47bff), mat(0xe6f4ff)];
-  for (let i = 0; i < 36; i++) {
-    const m = new THREE.Mesh(moteGeo, mats[i % 4]);
-    m.userData = { a: (i / 36) * Math.PI * 2 * 3.7, r: (0.35 + 0.65 * ((i * 7) % 11) / 11) * size, y: (0.15 + 1.4 * ((i * 5) % 13) / 13) * size };
-    g.add(m);
-    motes.push(m);
-  }
-  const ringMat = mat(0xb48cff);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5 * size, 0.02 * size, 6, 40), ringMat);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.y = 0.05;
-  g.add(ring);
-  const flashMat = mat(0xffffff);
-  const flash = new THREE.Mesh(new THREE.SphereGeometry(0.35 * size, 14, 10), flashMat);
-  flash.position.y = 0.8 * size;
-  g.add(flash);
-  g.userData.set = (k) => {
-    const on = k > 0 && k < 1;
-    g.visible = on;
-    if (!on) return;
-    const env = Math.sin(Math.PI * k);
-    const w = inward ? 1 - k : k;
-    for (const m of motes) {
-      const a = m.userData.a + (inward ? 1 : -1) * 6 * k;
-      const r = m.userData.r * (inward ? 1.6 * (1 - k) + 0.05 : 0.2 + 1.4 * k);
-      m.position.set(r * Math.cos(a), m.userData.y * (inward ? 0.4 + 0.6 * (1 - k) : 0.4 + 0.6 * k), r * Math.sin(a));
-    }
-    for (const mm of mats) mm.opacity = env;
-    ring.scale.setScalar(0.2 + 1.6 * w);
-    ringMat.opacity = env * (1 - w);
-    const f = Math.max(0, 1 - Math.abs(k - (inward ? 0.85 : 0.15)) / 0.12);
-    flash.scale.setScalar(0.3 + 1.2 * f);
-    flashMat.opacity = 0.8 * f;
-  };
-  g.userData.set(0);
-  return g;
-}
-
-/**
  * Nyx's perch on the bench, Thunderbirds-style: at `spot` a hatch in the table top slides open and
  * the perch rises out of the table on its post; set(u) poses it (0: closed and down; 1: up).
  */
@@ -559,7 +511,7 @@ export function attach(lab) {
   const sceneApp = lab.sceneApp;
   const state = {
     robot: null, spot: null, report: null, phase: 'away', step: -1, open: false,
-    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null, calls: 0, benchOnLand: false,
+    props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null, benchOnLand: false,
   };
   // Keep animation time continuous across tab suspensions and shader compilation.
   let lastFrame, animationTime = 0;
@@ -723,7 +675,7 @@ export function attach(lab) {
   }
   function openingForward() { opening.forward(); showOpening(); }
   function openingBack() { opening.back(); showOpening(); }
-  function finishTutorial() { flyTo('bench'); showBubble('bye'); }
+  function finishTutorial() { showBench(); showBubble('bye'); }
 
   next.addEventListener('click', () => {
     if (state.mode === 'hello' || state.mode === 'job') openingForward();
@@ -900,7 +852,13 @@ export function attach(lab) {
     if (state.props) { if (state.props.parent) state.props.parent.remove(state.props); disposeTree(state.props); state.props = null; }
     if (state.cable) { if (state.cable.parent) state.cable.parent.remove(state.cable); disposeTree(state.cable); state.cable = null; }
   }
+  function clearJump() {
+    if (!state.fx) return;
+    for (const fx of state.fx) { sceneApp.scene.remove(fx); disposeTree(fx); }
+    state.fx = null;
+  }
   function startTravel(dir, from, to) {
+    clearJump();
     clearProps();
     let kind = guide.entrance;
     // round the monitor, the chamber and everything else in the way (see planRoute)
@@ -914,8 +872,10 @@ export function attach(lab) {
     if (kind === 'thread') { state.cable = threadCable(kind, from, to, route); sceneApp.scene.add(state.cable); }
     // a quantum jump leaves a sparkle where they vanish and one where they appear
     if (kind === 'apparate') {
-      const sz = Math.max(0.6, Math.max(from.scale, to.scale));
-      state.fx = [quantumSparkle(from.pos, sz * (from.scale / Math.max(from.scale, to.scale)), true), quantumSparkle(to.pos, sz * (to.scale / Math.max(from.scale, to.scale)), false)];
+      const source = from.dock ? outsideBay(from) : from;
+      const target = to.dock ? outsideBay(to) : to;
+      state.fx = [quantumSparkle(source.pos,source.scale,true),
+        quantumSparkle(target.pos,target.scale),photonTransfer(source,target)];
       for (const fx of state.fx) sceneApp.scene.add(fx);
     }
     // Nyx's perch rises out of the table for an arrival (it is already up for a departure); the
@@ -926,10 +886,30 @@ export function attach(lab) {
       if (state.robot.userData.perch) state.robot.userData.perch.visible = false;
     }
     state.phase = dir === 'in' ? 'travel-in' : 'travel-out';
+    state.benchOnLand = true;
   }
+  // Orbiting or zooming during the trip gives control back to the user.
+  sceneApp?.controls?.addEventListener?.('start',() => {
+    if (!state.travel) return;
+    state.benchOnLand = false;
+    state.travel.framed = true;
+    if (sceneApp.diegetic) sceneApp.diegetic.camAnim = null;
+  });
   function travelFrame(t) {
     const tr = state.travel;
     const u = (t - tr.t0) / tr.T;
+    // Start on the first live frame, after preview warm-up. The overview's
+    // lower edge cuts through the front-left pad in the original framing.
+    if (!tr.framed) {
+      tr.framed = true;
+      if (sceneApp.diegetic?.flyTo) {
+        const aspect = sceneApp.camera.aspect;
+        const pad = Math.min(1.3,Math.max(1,1.34*sceneApp.camera.zoom/aspect));
+        const target = [.7,2.14,-.28];
+        const pos = [-15,11,26.8].map((v,i)=>target[i]+(v-target[i])*pad);
+        sceneApp.diegetic.flyTo(pos,target,1150);
+      }
+    }
     const pose = travelPose(tr.kind, tr.from, tr.to, u, tr.route);
     const robot = state.robot;
     const rs = robot.userData.state;
@@ -937,6 +917,11 @@ export function attach(lab) {
     robot.rotation.set(pose.pitch || 0, pose.yaw, pose.roll, 'YXZ');
     robot.scale.setScalar(Math.max(0.001, pose.scale));
     rs.rotors = pose.rotors;
+    if ('charge' in rs) {
+      rs.charge = pose.charge || 0;
+      const dock = tr.dir === 'in' ? tr.from : tr.to;
+      rs.gap = Math.max(0,pose.pos[1] - (pose.inBay ? dock.pos[1] : 0))/Math.max(.05,pose.scale);
+    }
     // Magnus rides his field lines, which reach down to the lower of the two surfaces of the journey
     if ('lev' in rs) {
       rs.lev = pose.lev || 0;
@@ -951,9 +936,10 @@ export function attach(lab) {
     }
     if ('spread' in rs) rs.spread = pose.spread || 0;
     if (state.fx) {
-      const k = Math.min(1, Math.max(0, u));
-      state.fx[0].userData.set(k / 0.5);
-      state.fx[1].userData.set((k - 0.5) / 0.5);
+      const k = (u-(tr.from.dock ? BAY_FRACTION : 0))/(tr.from.dock || tr.to.dock ? 1-BAY_FRACTION : 1);
+      state.fx[0].userData.set((k-.01)/.38);
+      state.fx[1].userData.set((k-.59)/.38);
+      state.fx[2].userData.set((k-.34)/.30);
     }
     if (state.perchLift) {
       const k = Math.min(1, Math.max(0, u));
@@ -964,7 +950,7 @@ export function attach(lab) {
     if ('thrust' in rs) {
       // Time the burn to the flying portion only. Sliding in the bay used
       // to consume most of the take-off burst.
-      const progress = tr.dir === 'in' ? (u-.16)/.84 : u/.84;
+      const progress = (u-(tr.from.dock ? BAY_FRACTION : 0))/(1-BAY_FRACTION);
       rs.clearance = Math.max(0,pose.pos[1])/Math.max(.05,pose.scale);
       rs.thrust = pose.inBay ? 0 : jetThrust(progress) * smooth(rs.clearance/.22);
     }
@@ -972,7 +958,14 @@ export function attach(lab) {
     if ('walk' in rs) rs.walk = pose.walk;
     if (state.props) {
       state.props.visible = tr.kind === 'parachute' ? pose.canopy > 0 : pose.cables;
+      if (pose.cables) {
+        const f = (u-(tr.from.dock ? BAY_FRACTION : 0))/(1-BAY_FRACTION);
+        // Hook the load before it rises and reel up after setting it down.
+        const latched = smooth(f/.076)*(tr.to.dock ? smooth((1-f)/.076) : 1);
+        state.props.position.y = (1-latched)*15/pose.scale;
+      }
       if (pose.cables) for (const cable of state.props.children) {
+        cable.rotation.x = -pose.pitch;
         cable.scale.y = Math.max(.01, (15-pose.pos[1])/pose.scale - cable.position.y);
       }
       if (tr.kind === 'parachute') state.props.scale.setScalar(Math.max(0.05, pose.canopy));
@@ -980,7 +973,7 @@ export function attach(lab) {
     if (u >= 1) {
       robot.rotation.set(0, tr.to.yaw, 0, 'YXZ');
       state.travel = null;
-      if (state.fx) { for (const fx of state.fx) { sceneApp.scene.remove(fx); disposeTree(fx); } state.fx = null; }
+      clearJump();
       if ('lev' in rs) rs.lev = 0;
       if ('spread' in rs) rs.spread = 0;
       if (tr.dir === 'in') land(t);
@@ -990,7 +983,7 @@ export function attach(lab) {
   function land(t) {
     state.phase = 'landed';
     state.landedAt = t;
-    if (state.benchOnLand && !select.pending) flyTo('bench');
+    if (state.benchOnLand && !select.pending) showBench();
     state.benchOnLand = false;
     // the robot's resting box, widened to the same reach whichever way it turns (see placeBubble)
     const props = state.props && state.props.parent === state.robot ? state.props : null;
@@ -1043,6 +1036,8 @@ export function attach(lab) {
     }
     if (state.robot.userData.perch) state.robot.userData.perch.visible = true;
     if (shelf) shelf.userData.dock(lab.key);
+    if (!select.pending && state.benchOnLand) showBench();
+    state.benchOnLand = false;
     state.robot = null;
     state.closed = null;
     state.phase = 'away';
@@ -1106,10 +1101,7 @@ export function attach(lab) {
     state.jobT0 = null;
     state.jobDue = false;
     closeBubble();
-    // the first call, as the lab opens, leaves the camera on the opening overview, so that the robot
-    // is seen to come from the hangar; the camera comes down to the bench once it has landed
-    if (state.calls++ === 0 && window.__LEVISIM_OPENED_ON_OVERVIEW__) state.benchOnLand = true;
-    else flyTo('bench');
+    // The camera comes down to the bench after landing.
     startTravel('in', from, { pos: [spot.x, 0, spot.z], yaw: spot.yaw || 0, scale: spot.scale || 1 });
     setStatus();
   }
@@ -1413,6 +1405,15 @@ export function attach(lab) {
     if (front && front.bio && goBtn.parentNode !== front.bio) front.bio.appendChild(goBtn);
     if (shelf) shelf.userData.setFlourish(slotLab === lab.key ? null : slotLab);
   }
+  // The guide view keeps the front-left pad inside the frame without
+  // changing the lab's own bench bookmark.
+  function showBench() {
+    if (!guide || !sceneApp?.camera) return flyTo('bench');
+    const {pos,target} = guide.bench;
+    lab.fitGuideBench?.();
+    const extra = Math.min(1.46,Math.max(1,1.36*sceneApp.camera.zoom/sceneApp.camera.aspect));
+    flyCamera(pos.map((v,i) => target[i]+(v-target[i])*extra),target);
+  }
   function flyCamera(pos, target) {
     const d = sceneApp && sceneApp.diegetic;
     if (d && typeof d.flyTo === 'function') { d.flyTo(pos, target, 900); return; }
@@ -1499,7 +1500,7 @@ export function attach(lab) {
     if (menu.parentNode) menu.parentNode.removeChild(menu);
     if (shelf) shelf.userData.setFlourish(null);
     if (toBench) {
-      flyTo('bench');
+      showBench();
       if (!lab.botPreview && state.phase === 'landed' && !state.closed && state.opening.key) showOpening();
     }
   }
@@ -1618,7 +1619,7 @@ export function attach(lab) {
   if (!lab.botPreview) frame();
 
   return {
-    frame, guide, state, shelf, opening, call, sendHome, replayJob, goStep, openRobotDock, closeRobotDock, selectTarget, select, menu, bubble,
+    frame, guide, state, shelf, opening, call, sendHome, showBench, replayJob, goStep, openRobotDock, closeRobotDock, selectTarget, select, menu, bubble,
     /** called by the Tools box when the panel is hidden: the robot goes back to the dock */
     setOn(on) { if (!on) { state.shown = false; sendHome(); } },
     /** called by the Tools box whenever the panel is shown: the robot comes when it was hidden before */

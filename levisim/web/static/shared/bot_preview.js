@@ -156,6 +156,12 @@ export async function preview(handle) {
   const { state } = robot;
   replay.onclick = robot.replayJob;
   let auto = true;
+  handle.fitGuideBench = () => {
+    if (auto) return;
+    releaseTime = null;
+    overview = 1;
+    frameOverview();
+  };
   overview = state.phase === 'travel-in' && window.__LEVISIM_OPENED_ON_OVERVIEW__ ? 1 : 0;
   renderer.domElement.addEventListener('pointerdown', () => { auto = false; });
   renderer.domElement.addEventListener('wheel', () => { auto = false; }, {passive:true});
@@ -239,10 +245,10 @@ export async function preview(handle) {
     app.cameraTargetPos = null;
     app.diegetic.flyTo([x + d*Math.sin(angle), h*.55 + d*.23, z + d*Math.cos(angle)], [x,h*.52,z], 800);
   };
-  detail.onclick = closeUp;
-  bench.onclick = () => { releaseOverview(); auto = false; app.flyToBookmark('bench'); };
+  detail.onclick = () => { releaseOverview(); closeUp(); };
+  bench.onclick = () => { auto = false; robot.showBench(); };
   flight.onclick = () => {
-    bench.click();
+    auto = false;
     if (state.phase === 'landed') robot.sendHome();
     else robot.call();
   };
@@ -258,7 +264,11 @@ export async function preview(handle) {
       replay.disabled = detail.disabled = phase !== 'landed';
       flight.disabled = phase.startsWith('travel');
       flight.textContent = flight.disabled ? 'Flying…' : phase === 'away' ? 'Call' : 'Fly home';
-      if (phase !== 'travel-in') releaseOverview();
+      if (phase.startsWith('travel')) {
+        releaseTime = null;
+        overview = 1;
+        frameOverview();
+      } else if (auto || robot.select.open) releaseOverview();
       if (phase === 'landed') {
         robot.bubble.querySelector('.ux-robot-close')?.click();
         if (auto) closeUp();

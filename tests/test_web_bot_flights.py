@@ -21,6 +21,8 @@ def test_guide_clearance(lab):
     const { spot, report } = R.chooseSpot(bot, guide.spots, layout, guide.bench);
     out.report = report;
     if (spot) {
+      out.left = spot.x-layout.table.min.x;
+      out.front = layout.table.max.z-spot.z;
       const bench = {pos:[spot.x,0,spot.z],yaw:spot.yaw,scale:spot.scale};
       const solids = R.travelSolids(app, [shelf,bot]);
       const size = R.robotSize(bot);
@@ -29,9 +31,18 @@ def test_guide_clearance(lab):
       for (const [from,to] of [[dock,bench],[bench,dock]]) {
         const route = S.planRoute(kind, from, to, solids, size);
         if (!route.clear) out.errors.push(S.journeyHits(kind, from, to, route, solids, size)[0]);
+        // Both directions must start and finish at rest on the chosen surface.
+        for (const [u,rest] of [[.0001,from],[.9999,to]]) {
+          const p = S.travelPose(kind,from,to,u,route);
+          if (p.pos.some((x,i) => Math.abs(x-rest.pos[i])>.0001) ||
+              Math.abs(p.yaw-rest.yaw)>.001 || Math.abs(p.pitch)+Math.abs(p.roll)>.001)
+            out.errors.push(['contact',u,p]);
+        }
         for (let i=0;i<=240;i++) {
           const p = S.travelPose(kind, from, to, i/240, route);
           const end = from.dock ? i : 240-i;
+          if (LAB==='paul_trap' && (p.rotors || bot.userData.rotorRig ||
+              (i>60 && i<180 && !(p.charge>.99)))) out.errors.push(['rf',i]);
           if (end < 38 && (p.rotors || p.flap || Math.abs(p.yaw-dock.yaw)>.001 ||
               Math.abs(p.scale-dock.scale)>.001)) out.errors.push(['bay',i]);
           const hit = S.poseBoxes(p,size).find(b => b.min[1] < -1e-5 &&
@@ -43,6 +54,7 @@ def test_guide_clearance(lab):
     }
     """)
     assert result['report']['ok'], result
+    assert 0 < result['left'] < 2 and 0 < result['front'] < 2.2, result
     assert not result['errors'], result['errors'][:3]
 
 

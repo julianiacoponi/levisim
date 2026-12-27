@@ -17,11 +17,11 @@
  *
  * group.userData.state holds a few numbers that the tick reads, so that a guide can make a robot
  * perform its lab action (lower the hoist, turn up the rf, stop walking, fire the two tones, turn
- * the phase) without knowing how the robot is built. Every robot also has state.rotors (0 to 1):
- * a set of little drone rotors on arms that unfold out of its body and spin for a flight across the
- * room, and fold away again (hidden) when it lands.
+ * the phase) without knowing how the robot is built. The tracker, optical
+ * effects and articulated parts are driven by that same state.
  */
 import * as THREE from 'three';
+import { quantumSparkle } from './quantum_jump.js';
 import { plume } from './robot_flame.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -359,41 +359,81 @@ export function createGoggleBot(mats = {}) {
   rod(head, [0.1, 0.44, -0.02], [0.15, 0.64, -0.04], 0.012, m.stainless, 6);
   const antennaLed = add(head, new THREE.SphereGeometry(0.035, 10, 8), m.ledRed, [0.152, 0.66, -0.04]);
 
-  // Right arm: a hex driver for kinematic-mount adjusters
-  const sR = [0.31, 0.92, 0.02], eR = [0.43, 0.72, 0.24], hR = [0.36, 0.7, 0.48];
-  add(g, new THREE.SphereGeometry(0.07, 12, 8), m.stainless, sR);
-  rod(g, sR, eR, 0.04, m.shell);
-  add(g, new THREE.SphereGeometry(0.05, 10, 8), m.anodized, eR);
-  rod(g, eR, hR, 0.035, m.shell);
-  add(g, new THREE.SphereGeometry(0.052, 10, 8), m.anodized, hR);
+  // Two rigid links per arm. Solve the elbow from the wrist each frame
+  // so the forward kinematics of the stylus end exactly on the screen.
+  const arm = (side) => {
+    const shoulder = new THREE.Vector3(side*.31,.92,.02);
+    add(g,new THREE.SphereGeometry(.072,12,8),m.stainless,shoulder.toArray());
+    const elbow = new THREE.Group();
+    elbow.name = 'rover-elbow';
+    g.add(elbow);
+    add(elbow,new THREE.SphereGeometry(.061,12,8),m.anodized);
+    rim(elbow,m.brass,.044,.008,side*.039,0,0,'x');
+    const hand = new THREE.Group();
+    hand.name = 'rover-wrist';
+    g.add(hand);
+    add(hand,new THREE.SphereGeometry(.053,12,8),m.nickel);
+    const link = (length,radius) => {
+      const joint = new THREE.Group();
+      g.add(joint);
+      add(joint,new THREE.CylinderGeometry(radius,radius,length,12),m.shell,[0,length*.5,0]);
+      for(const y of [.23,.76]) rim(joint,m.trim,radius,.006,0,y*length,0,'y');
+      add(joint,new THREE.CylinderGeometry(.009,.009,length,8),m.brass,[side*radius,length*.5,0]);
+      const dir = new THREE.Vector3();
+      return (from,to) => {
+        joint.position.copy(from);
+        joint.quaternion.setFromUnitVectors(UP,dir.subVectors(to,from).normalize());
+      };
+    };
+    const a = .346, b = .382;
+    const upper = link(a,.041), lower = link(b,.035);
+    const axis = new THREE.Vector3(), bend = new THREE.Vector3();
+    return wrist => {
+      axis.subVectors(wrist,shoulder);
+      const d = axis.length();
+      axis.normalize();
+      const along = (a*a-b*b+d*d)/(2*d);
+      bend.set(side,-.87,0);
+      bend.addScaledVector(axis,-bend.dot(axis)).normalize();
+      elbow.position.copy(shoulder).addScaledVector(axis,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
+      hand.position.copy(wrist);
+      upper(shoulder,elbow.position);
+      lower(elbow.position,wrist);
+    };
+  };
+  const displayArm = arm(-1), pointerArm = arm(1);
   const driver = new THREE.Group();
-  driver.position.set(...hR);
-  const driverBase = new THREE.Quaternion().setFromUnitVectors(UP, new THREE.Vector3(0, -0.3, 1).normalize());
-  add(driver, new THREE.CylinderGeometry(0.03, 0.026, 0.12, 6), m.anodizedRed, [0, 0.04, 0]);
-  add(driver, new THREE.CylinderGeometry(0.009, 0.009, 0.16, 6), m.stainless, [0, 0.18, 0]);
+  driver.name = 'alignment-pointer';
+  const driverBase = new THREE.Quaternion().setFromUnitVectors(UP,new THREE.Vector3(0,-.3,1).normalize());
+  add(driver,new THREE.CylinderGeometry(.034,.026,.128,10),m.anodizedRed,[0,.04,0]);
+  rim(driver,m.brass,.028,.006,0,.097,0,'y');
+  add(driver,new THREE.CylinderGeometry(.009,.009,.15,6),m.stainless,[0,.177,0]);
+  add(driver,new THREE.SphereGeometry(.013,10,8),m.ledAmber,[0,.26,0]);
   g.add(driver);
-
-  // Left arm: an IR viewer card with a glowing beam spot
-  const sL = [-0.31, 0.92, 0.02], eL = [-0.45, 0.78, 0.22], hL = [-0.38, 0.88, 0.42];
-  add(g, new THREE.SphereGeometry(0.07, 12, 8), m.stainless, sL);
-  rod(g, sL, eL, 0.04, m.shell);
-  add(g, new THREE.SphereGeometry(0.05, 10, 8), m.anodized, eL);
-  rod(g, eL, hL, 0.035, m.shell);
-  add(g, new THREE.SphereGeometry(0.052, 10, 8), m.anodized, hL);
   const card = new THREE.Group();
-  card.position.set(-0.38, 1.0, 0.46);
-  card.rotation.set(-0.2, 0.35, 0.05);
-  add(card, new THREE.BoxGeometry(0.22, 0.15, 0.008), m.anodized);
-  add(card, new THREE.PlaneGeometry(0.16, 0.1), m.phosphor, [0, 0, 0.0045]);
-  const spot = add(card, new THREE.CircleGeometry(0.022, 14), glow(0xfaffb0, 3.0), [0.01, 0.005, 0.005]);
+  card.name = 'beam-profiler';
+  add(card,new RoundedBoxGeometry(.346,.235,.039,2,.017),m.nickel);
+  add(card,new RoundedBoxGeometry(.32,.213,.023,2,.011),m.screen,[0,0,.017]);
+  const grid = new THREE.MeshBasicMaterial({color:0x176577});
+  for(let i=-3;i<=3;i++) add(card,new THREE.BoxGeometry(.002,.186,.002),grid,[i*.044,0,.03]);
+  for(let j=-2;j<=2;j++) add(card,new THREE.BoxGeometry(.292,.002,.002),grid,[0,j*.042,.03]);
+  const reticle = glow(0x56eafb,.88);
+  rim(card,reticle,.047,.003,0,0,.031);
+  const spot = new THREE.Group();
+  spot.name = 'beam-centroid';
+  add(spot,new THREE.CircleGeometry(.014,18),m.ledWhite);
+  const halo = glow(0xff5d21,1);
+  rim(spot,halo,.022,.006,0,0,0);
+  card.add(spot);
   g.add(card);
-
+  const wrist = new THREE.Vector3(), goal = new THREE.Vector3(), direction = new THREE.Vector3();
+  const pointing = new THREE.Quaternion();
   const spin = new THREE.Quaternion();
   let drive = 0, previous = 0;
   pupil.userData.blink = true;
   // state.tweak (0 to 1) turns the driver faster and steadies the head on the job in hand;
   // state.thrust (0 to 1) fires the jets under her pack
-  const state = { tweak: 0, thrust: 0, drive: 0, steer: 0, clearance: 0 };
+  const state = { tweak:0, thrust:0, drive:0, steer:0, clearance:0, present:0, point:0, align:0, scan:0 };
   // A parachute pack on her back, with the reel that winds the canopy back in after a landing
   add(g, new THREE.BoxGeometry(0.34, 0.3, 0.13), m.trim, [0, 0.84, -0.33]);
   add(g, new THREE.BoxGeometry(0.36, 0.08, 0.15), std(0xff7a1a, 0.0, 0.7), [0, 1.0, -0.33]);
@@ -430,15 +470,35 @@ export function createGoggleBot(mats = {}) {
     });
     head.rotation.y = (.34*Math.sin(.7*t)+.065*Math.sin(1.9*t)) * (1-.8*state.tweak);
     head.rotation.x = .055*Math.sin(1.4*t+.3) + .11*state.tweak;
-    card.rotation.z = .05 + .04*Math.sin(1.1*t);
+    const {present,point,align,scan} = state;
+    const sway = .028*Math.sin(2.7*scan)*present;
+    card.position.set(-.37+.245*present,1.005+.082*present+sway,.447+.056*present);
+    card.rotation.set(-.22+.055*present,.34-.47*present,(.05+.04*Math.sin(1.1*t))*(1-present));
+    wrist.set(0,-.126,0).applyQuaternion(card.quaternion).add(card.position);
+    displayArm(wrist);
+    const offset = 1-present*align;
+    spot.position.set(offset*(.068*present*Math.cos(scan*2.7)+.033),
+      offset*.047*present*Math.sin(scan*3.8),.034);
+    halo.color.setHex(align>.92 && present>.8 ? 0x21ff85 : 0xff5d21);
+    reticle.emissiveIntensity = .55+1.6*align*present;
+    goal.copy(spot.position);
+    goal.z += .028;
+    goal.applyQuaternion(card.quaternion).add(card.position);
+    direction.set(-1,.37,-.34).normalize();
+    pointing.setFromUnitVectors(UP,direction);
+    driver.position.set(.36+.069*present,.7+.126*present,.48+.032*present);
+    driver.position.lerp(goal.addScaledVector(direction,-.26),point);
+    pointerArm(driver.position);
+    head.rotation.x += .41*present;
+    head.rotation.y = head.rotation.y*(1-present) + present*(-.18+spot.position.x);
     pupil.scale.y = lid(t,4.8,.8);
     drive += (3 + 9 * state.tweak) * Math.max(0, Math.min(.05, t - previous));
     previous = t;
     spin.setFromAxisAngle(UP, drive);
-    driver.quaternion.copy(driverBase).multiply(spin);
+    driver.quaternion.copy(driverBase).slerp(pointing,point).multiply(spin);
     antennaLed.material.emissiveIntensity = .25 + 3.75*Math.pow(.5+.5*Math.cos(TAU*t/1.2),12);
     pupil.material.emissiveIntensity = 1.6 + 0.8 * Math.sin(2.2 * t);
-    spot.material.emissiveIntensity = 2.4 + 0.8 * Math.sin(5.0 * t);
+    halo.emissiveIntensity = 1+.47*Math.sin(5*t);
   }, state);
 }
 
@@ -536,18 +596,39 @@ export function createGantryBot(mats = {}) {
   hoist.name = 'measuring-head';
   trolley.add(hoist);
   const piston = add(hoist,new THREE.CylinderGeometry(.042,.042,1,12),m.stainless);
-  // A range spot and crosshair converge as the head settles on a reading.
+  // Side-mounted triangulation scanner. The visible beam goes from the
+  // red lens to the moving reticle, never through the centre of the hoist.
+  const emitter = new THREE.Group();
+  emitter.name = 'laser-aperture';
+  emitter.position.set(.224,-.196,.066);
+  hoist.add(emitter);
+  add(emitter,new THREE.CylinderGeometry(.047,.04,.109,16),m.anodized,[0,-.013,0]);
+  rim(emitter,m.brass,.041,.008,0,-.055,0,'y');
+  const laser = new THREE.MeshBasicMaterial({color:0xff1426,toneMapped:false});
+  add(emitter,new THREE.CylinderGeometry(.031,.031,.013,16),laser,[0,-.071,0]);
   const probe = new THREE.Group();
   probe.name = 'range-finder';
   trolley.add(probe);
-  const lime = glow(0x43fada,1.3);
-  const ray = add(probe,new THREE.CylinderGeometry(.006,.006,1,6),lime);
+  const ray = add(probe,new THREE.CylinderGeometry(.005,.005,1,6),laser);
+  ray.name = 'scan-ray';
   ray.userData.live = true;
+  const halo = new THREE.MeshBasicMaterial({color:0xff1837,transparent:true,opacity:.18,depthWrite:false});
+  const scatter = add(ray,new THREE.CylinderGeometry(.017,.017,1,8),halo);
+  scatter.userData.emitter = ray.userData.emitter = true;
   const target = new THREE.Group();
+  target.name = 'laser-reticle';
   probe.add(target);
   target.position.y = .012;
-  rim(target,lime,.095,.006,0,0,0,'y');
-  for (const axis of [0,Math.PI/2]) add(target,new THREE.BoxGeometry(.265,.006,.009),lime,null,[0,axis,0]);
+  for (let i=0;i<4;i++) {
+    const a = i*Math.PI/2;
+    add(target,arcTorus(.118,.006,.99,a+Math.PI/4),laser);
+    add(target,new THREE.BoxGeometry(.091,.006,.009),laser,
+      [.11*Math.cos(a),0,.11*Math.sin(a)],[0,-a,0]);
+  }
+  add(target,new THREE.SphereGeometry(.023,12,8),laser);
+  rim(target,halo,.04,.015,0,0,0,'y');
+  const source = new THREE.Vector3(), aim = new THREE.Vector3();
+  const down = new THREE.Vector3(0,-1,0);
   add(hoist, new THREE.BoxGeometry(0.16, 0.08, 0.16), m.anodized, [0, -0.04, 0]);
   add(hoist, new THREE.BoxGeometry(0.5, 0.04, 0.08), m.anodized, [0, -0.08, 0]);
   for (const s of [-1, 1]) {
@@ -612,10 +693,21 @@ export function createGantryBot(mats = {}) {
     piston.position.y = piston.scale.y/2;
     probe.visible = reading > .025;
     probe.scale.setScalar(probe.visible ? 1 : .0001);
-    ray.scale.y = hoist.position.y-.445;
-    ray.position.y = .012+ray.scale.y/2;
-    lime.emissiveIntensity = .55 + 1.5*reading;
-    target.scale.setScalar(1.35-.62*reading);
+    if (probe.visible) {
+      const sweep = .3*Math.sin(state.showTime*11)*(1-reading);
+      target.position.x = -.108+sweep;
+      target.position.z = .24+.054*Math.cos(state.showTime*6)*(1-reading);
+      target.scale.setScalar(1.38-.63*reading);
+      source.copy(emitter.position);
+      source.y += hoist.position.y;
+      aim.subVectors(target.position,source);
+      ray.scale.y = aim.length()-.077;
+      aim.normalize();
+      emitter.quaternion.setFromUnitVectors(down,aim);
+      ray.position.copy(source).addScaledVector(aim,.077+.5*ray.scale.y);
+      ray.quaternion.copy(emitter.quaternion);
+      halo.opacity = .1+.22*reading;
+    }
     coil.position.y = 1.9;
     coil.scale.y = 1.9 - hoist.position.y - 0.04;
     reflector.rotation.y = 4.0 * t;
@@ -887,13 +979,48 @@ export function createQuadrupoleBot(mats = {}) {
     arms.push(set);
   }
 
-  g.userData.rotors = addRotors(g, m, { y: 1.27, r0: 0.3, len: 0.42 });
+  // Four alternating RF lobes line up with the four trap rods. The small
+  // travelling charges follow the field from the ceramic base to the return.
+  const trap = new THREE.Group();
+  trap.name = 'rf-levitation';
+  g.add(trap);
+  const polarities = [glow(0x20ddff,2),glow(0xa066ff,2)];
+  const charges = [];
+  for(let i=0;i<4;i++) {
+    const a = (i+.5)*Math.PI/2;
+    const field = polarities[i%2];
+    const path = new THREE.CatmullRomCurve3(Array.from({length:29},(_,j) => {
+      const u = j/28;
+      const r = .212+.38*Math.sin(Math.PI*u);
+      const angle = a+.14*Math.sin(2*Math.PI*u);
+      return new THREE.Vector3(r*Math.cos(angle),.27-.248*u+.34*Math.sin(Math.PI*u)**2,r*Math.sin(angle));
+    }));
+    add(trap,new THREE.TubeGeometry(path,34,.009,6),field);
+    const spark = add(trap,new THREE.SphereGeometry(.031,10,8),m.ledWhite);
+    charges.push({path,spark});
+    add(trap,arcTorus(.266,.014,1.35,a),field,[0,.012,0]);
+  }
+  const returning = new THREE.Group();
+  trap.add(returning);
+  rim(returning,polarities[0],.323,.009,0,0,0,'y');
+  const arcs = new THREE.Group();
+  trap.add(arcs);
+  for (let i=0;i<4;i++) {
+    const points = [];
+    for(let j=0;j<=16;j++) {
+      const u=j/16, a=i*Math.PI/2+.24*Math.sin(33*u)*Math.sin(Math.PI*u);
+      const r=.266+.057*u+.041*Math.sin(49*u)*Math.sin(Math.PI*u);
+      points.push([r*Math.sin(a),-u,r*Math.cos(a)]);
+    }
+    tube(arcs,points,.011,polarities[i%2],28);
+  }
+  trap.traverse(o => { if(o.isMesh) o.userData.emitter = true; });
   // state.plug (0 to 1) lifts his hands to the jacks on his head; state.shock (0 to 1) is the jolt when
   // they click in (eyes wide, mouth an O, sparks); state.lost (0 to 1) is how far his particle has got
   // away from him (out of the front of the trap, and back); state.sad (0 to 1) his frown
   const mouthO = add(head, new THREE.TorusGeometry(0.035, 0.009, 5, 16), m.ledCyan, [0, 0.14, 0.21]);
   mouthO.visible = false;
-  const state = { rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
+  const state = { charge:0, gap:0, rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   // Quentin: ceramic feedthroughs, RF dial graduations and heat sinks.
   for (const x of [-.15,.15]) for (const z of [-.15,.15]) {
@@ -915,7 +1042,27 @@ export function createQuadrupoleBot(mats = {}) {
   for (let i=0;i<12;i++) add(dial,new THREE.BoxGeometry(.008,.005,.014),m.paper,
     [.055*Math.sin(i*TAU/12),-.023,.055*Math.cos(i*TAU/12)],[0,i*TAU/12,0]);
   return finish(g, 'Quentin', 1.9, (t) => {
-    const rf = Math.min(1, Math.max(0, state.rf));
+    trap.visible = state.charge>.02;
+    trap.scale.setScalar(trap.visible ? state.charge : .0001);
+    // Expand beneath the feet only as fast as the surface falls away.
+    trap.position.y = .27*(1-state.charge);
+    if (trap.visible) {
+      const depth = Math.min(.38,state.gap*.88);
+      const phase = t*2.15;
+      returning.position.y = .011-depth;
+      arcs.position.y = .012;
+      arcs.visible = depth>.02;
+      arcs.scale.y = depth;
+      arcs.rotation.y = phase+.055*Math.sin(31*phase);
+      polarities[0].emissiveIntensity = 1.9+1.12*Math.sin(phase*7);
+      polarities[1].emissiveIntensity = 3.8-polarities[0].emissiveIntensity;
+      for(let i=0;i<4;i++) {
+        const {path,spark} = charges[i];
+        const u=(phase+i*.25)%1;
+        path.getPoint(i%2 ? 1-u : u,spark.position);
+      }
+    }
+    const rf = Math.min(1, Math.max(0, state.rf + state.charge*.6));
     const plug = clamp01(state.plug), lost = clamp01(state.lost), sad = clamp01(state.sad), shock = clamp01(state.shock);
     // secular motion: a slow ellipse; micromotion: a fast jiggle that grows with the drive
     const jig = 0.006 + 0.016 * rf;
@@ -1034,30 +1181,45 @@ export function createSpiderBot(mats = {}) {
     filings.push(f);
   }
 
-  // The compass eye, on a short post at the front: a white dial in a brass bezel, a red and blue needle
-  const eyeC = [0, 0.9, 0.42];
-  rod(rig, [0, bodyY, 0.38], [0, 0.78, 0.4], 0.035, m.stainless, 10);
-  add(rig, new THREE.CylinderGeometry(0.16, 0.16, 0.05, 28), m.brass, eyeC, [Math.PI / 2, 0, 0]);
-  add(rig, new THREE.CircleGeometry(0.135, 28), m.paper, [eyeC[0], eyeC[1], eyeC[2] + 0.026]);
-  for (let k = 0; k < 8; k++) {
-    const a = (k / 8) * TAU;
-    add(rig, new THREE.BoxGeometry(0.008, k % 2 ? 0.02 : 0.035, 0.002), m.trim, [0.115 * Math.sin(a), eyeC[1] + 0.115 * Math.cos(a), eyeC[2] + 0.028], [0, 0, -a]);
-  }
-  add(rig, new THREE.TorusGeometry(0.145, 0.014, 4, 28), m.brass, [eyeC[0], eyeC[1], eyeC[2] + 0.03]);
-  add(rig, new THREE.CircleGeometry(0.14, 24), m.glass, [eyeC[0], eyeC[1], eyeC[2] + 0.04]);
-  const needle = new THREE.Group();
-  needle.position.set(eyeC[0], eyeC[1], eyeC[2] + 0.032);
-  rig.add(needle);
-  add(needle, new THREE.ConeGeometry(0.025, 0.11, 4), north, [0, 0.055, 0]);
-  add(needle, new THREE.ConeGeometry(0.025, 0.11, 4), south, [0, -0.055, 0], [0, 0, Math.PI]);
-  add(needle, new THREE.CylinderGeometry(0.016, 0.016, 0.012, 10), m.brass, [0, 0, 0.004], [Math.PI / 2, 0, 0]);
-
-  // A jewelled compass and polarity bands on the electromagnet.
-  rim(rig,m.stainless,.132,.004,0,.9,.45);
-  for (let j=0;j<32;j++) {
+  // An enamel compass face: the north pointer sits between the eyes and
+  // the south tip follows the scalloped lower edge of the smile.
+  rod(rig,[0,bodyY,.38],[0,.78,.4],.035,m.stainless,10);
+  const face = new THREE.Group();
+  face.name = 'compass-face';
+  face.position.set(0,.925,.446);
+  face.scale.setScalar(1.23);
+  rig.add(face);
+  add(face,new THREE.CylinderGeometry(.16,.16,.05,36),m.brass,null,[Math.PI/2,0,0]);
+  add(face,new THREE.CircleGeometry(.139,40),m.paper,[0,0,.026]);
+  rim(face,m.brass,.147,.014,0,0,.03);
+  rim(face,m.stainless,.132,.004,0,0,.031);
+  for(let j=0;j<32;j++) {
     const a = j*TAU/32;
-    if (j%4) bolt(rig,iron,.121*Math.sin(a),.9+.121*Math.cos(a),.443,.0038);
+    const r = j%4 ? .123 : .115;
+    add(face,new THREE.BoxGeometry(j%4?.004:.008,j%4?.009:.022,.003),
+      j===0?north:j===16?south:m.trim,[r*Math.sin(a),r*Math.cos(a),.029],[0,0,-a]);
   }
+  const compassEyes = [-1,1].map(side => {
+    const eye = new THREE.Group();
+    eye.name = 'compass-eye';
+    face.add(eye);
+    eye.position.set(side*.057,.018,.034);
+    add(eye,new THREE.SphereGeometry(.02,16,10),m.screen,null,null,[1,1.48,.5]);
+    add(eye,new THREE.CircleGeometry(.007,10),m.ledWhite,[-.006,.011,.01]);
+    add(face,new THREE.CircleGeometry(.013,12),std(0xff8996,.04,.46),[side*.078,-.021,.031],null,[1,.51,1]);
+    return eye;
+  });
+  const smile = tube(face,[[-.032,-.032,.036],[-.018,-.045,.036],[0,-.049,.036],
+    [.018,-.045,.036],[.032,-.032,.036]],.0058,m.screen,16);
+  smile.geometry.translate(0,.032,0);
+  smile.position.y = -.032;
+  const needle = new THREE.Group();
+  needle.name = 'north-pointer';
+  needle.position.z = .034;
+  face.add(needle);
+  add(needle,new THREE.ConeGeometry(.015,.095,4),north,[0,.048,0],null,[1,1,.29]);
+  add(needle,new THREE.ConeGeometry(.013,.031,4),south,[0,-.086,0],[0,0,Math.PI],[1,1,.28]);
+  bolt(needle,m.brass,0,0,.003,.012);
   for (const side of [-1,1]) for (let j=0;j<8;j++)
     rim(rig,j===0||j===7?iron:m.brass,.087,.007,side*.27,1.04+j*.027,0,'y');
 
@@ -1165,7 +1327,14 @@ export function createSpiderBot(mats = {}) {
       fl.rotation.set(0, 0, Math.atan2(ahead.y - pt.y, ahead.x - pt.x));
     }
     // the compass needle hunts round north and jitters while he walks
-    needle.rotation.z = .35*Math.sin(1.3*t) + .09*Math.sin(3.9*t-.5) + .25*state.walk*Math.sin(9*t);
+    needle.rotation.z = .29*Math.sin(1.3*t)+.06*Math.sin(3.9*t-.5)+.1*state.walk*Math.sin(9*t);
+    const open = lid(t,3.8,.29);
+    for(const eye of compassEyes) {
+      eye.scale.y = open*(1+.13*state.lev);
+      eye.position.x = Math.sign(eye.position.x)*.057-.011*needle.rotation.z;
+    }
+    smile.scale.y = .85+.55*state.lev;
+    face.rotation.z = -.075*Math.sin(1.9*t)*state.lev;
     // levitating: the loops reach down to the surface, pulse, and turn slowly; his own field glows hard
     const lev = Math.min(1, Math.max(0, state.lev));
     levRig.visible = lev > 0.01;
@@ -1204,22 +1373,28 @@ export function createTwinToneBot(mats = {}) {
   blueBeam.transparent = true;
   const g = new THREE.Group();
 
-  // Two wheels and an axle housing
-  for (const s of [-1, 1]) {
-    add(g, new THREE.CylinderGeometry(0.22, 0.22, 0.1, 20), m.rubber, [s * 0.36, 0.22, 0], [0, 0, Math.PI / 2]);
-    add(g, new THREE.CylinderGeometry(0.12, 0.12, 0.11, 14), s < 0 ? redShell : blueShell, [s * 0.365, 0.22, 0], [0, 0, Math.PI / 2]);
-    add(g, new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), m.stainless, [s * 0.375, 0.22, 0], [0, 0, Math.PI / 2]);
-  }
-  add(g, new THREE.BoxGeometry(0.56, 0.14, 0.3), m.anodized, [0, 0.28, 0]);
-  for (const side of [-1,1]) {
-    rim(g,m.stainless,.157,.012,side*.409,.22,0,'x');
-    rim(g,m.brass,.061,.008,side*.423,.22,0,'x');
-    for (let j=0;j<12;j++) {
-      const a=j*TAU/12;
-      add(g,new THREE.BoxGeometry(.01,.035,.014),m.anodizedRing,
-        [side*.412,.22+.186*Math.cos(a),.186*Math.sin(a)],[a,0,0]);
+  // A differential axle. The brass index lug makes the direction of roll legible.
+  const wheels = [-1,1].map(side => {
+    const wheel = new THREE.Group();
+    wheel.name = 'photon-wheel';
+    wheel.position.set(side*.36,.22,0);
+    g.add(wheel);
+    add(wheel,new THREE.CylinderGeometry(.22,.22,.1,32),m.rubber,null,[0,0,Math.PI/2]);
+    add(wheel,new THREE.CylinderGeometry(.12,.12,.11,20),side<0 ? redShell : blueShell,
+      [side*.005,0,0],[0,0,Math.PI/2]);
+    add(wheel,new THREE.CylinderGeometry(.04,.04,.12,8),m.stainless,[side*.015,0,0],[0,0,Math.PI/2]);
+    rim(wheel,m.stainless,.157,.012,side*.049,0,0,'x');
+    rim(wheel,m.brass,.061,.008,side*.063,0,0,'x');
+    for (let j=0;j<16;j++) {
+      const a=j*TAU/16;
+      add(wheel,new THREE.BoxGeometry(.012,.036,.018),j%8 ? m.anodizedRing : m.brass,
+        [side*.052,.186*Math.cos(a),.186*Math.sin(a)],[a,0,0]);
+      add(wheel,new THREE.BoxGeometry(.085,.01,.025),j%8 ? m.anodized : m.nickel,
+        [0,.215*Math.cos(a),.215*Math.sin(a)],[a,0,0]);
     }
-  }
+    return wheel;
+  });
+  add(g,new THREE.BoxGeometry(.56,.14,.3),m.anodized,[0,.28,0]);
   const nLower = g.children.length;   // the wheels and the axle housing; the rest turns as the top half
 
   // The shared lab coat, a split red/blue belt, and the entanglement display on the chest
@@ -1228,22 +1403,46 @@ export function createTwinToneBot(mats = {}) {
   add(g, new THREE.LatheGeometry(coatProfile, 48), m.coat);
   add(g, new THREE.CylinderGeometry(0.352, 0.352, 0.05, 20, 1, true, 0, Math.PI), blueShell, [0, 0.45, 0]);
   add(g, new THREE.CylinderGeometry(0.352, 0.352, 0.05, 20, 1, true, Math.PI, Math.PI), redShell, [0, 0.45, 0]);
-  add(g, new RoundedBoxGeometry(.34,.2,.05,2,.022), m.anodized, [0, 0.66, 0.31], [-0.06, 0, 0]);
-  add(g, new THREE.BoxGeometry(0.3, 0.16, 0.01), m.screen, [0, 0.66, 0.337], [-0.06, 0, 0]);
-  const bar = add(g, new THREE.BoxGeometry(0.24, 0.04, 0.006), glow(0xb04dff, 2.2), [-0.12, 0.69, 0.342], [-0.06, 0, 0]);
-  bar.geometry.translate(0.12, 0, 0);
-  for (let k = 0; k <= 4; k++) {
-    add(g, new THREE.BoxGeometry(0.004, 0.025, 0.004), m.paper, [-0.12 + 0.06 * k, 0.64, 0.343], [-0.06, 0, 0]);
+  // A dark optical window with two fibre loops. Opposite pulses meet at
+  // a faceted splitter. The lower bank still reads out entanglement.
+  const pink = glow(0xff174a,1.3), cyan = glow(0x108fff,1.4);
+  const windowFrame = new THREE.Group();
+  windowFrame.position.set(0,.672,.304);
+  windowFrame.rotation.x = -.07;
+  g.add(windowFrame);
+  add(windowFrame,new RoundedBoxGeometry(.514,.315,.094,3,.046),m.nickel);
+  add(windowFrame,new RoundedBoxGeometry(.482,.283,.052,3,.035),m.screen,[0,0,.03]);
+  const pulses = [];
+  for (const side of [-1,1]) {
+    const light = side<0 ? pink : cyan;
+    const orbit = new THREE.CatmullRomCurve3(Array.from({length:40},(_,i) => {
+      const a = i*TAU/40;
+      return new THREE.Vector3(side*(.098+.093*Math.cos(a)),.021+.075*Math.sin(a),
+        .077+.016*side*Math.cos(a));
+    }),true);
+    add(windowFrame,new THREE.TubeGeometry(orbit,48,.012,8,true),m.anodizedRing);
+    add(windowFrame,new THREE.TubeGeometry(orbit,48,.0065,6,true).translate(0,0,.009),light);
+    const pulse = add(windowFrame,new THREE.SphereGeometry(.02,12,8),m.ledWhite);
+    pulses.push({pulse,orbit});
+    // Jacketed feed lines run from the edge of the cavity to the shoulder.
+    const wire = [[side*.223,.648,.302],[side*.31,.702,.23],[side*.316,.842,.127],[side*.27,.913,.05]];
+    tube(g,wire,.019,m.anodized,18);
+    tube(g,wire.map(([x,y,z])=>[x,y,z+.016]),.008,light,18);
+    for(const y of [-.116,.116]) bolt(windowFrame,m.brass,side*.212,y,.058,.011);
+    for(let i=0;i<5;i++) {
+      const a=side*(1.09+.28*i);
+      add(g,new THREE.BoxGeometry(.021,.164,.014),i%2 ? light : m.nickel,
+        [.34*Math.sin(a),.661,.34*Math.cos(a)],[0,a,0]);
+    }
   }
-  for (const y of [0.52, 0.58]) add(g, new THREE.SphereGeometry(0.015, 8, 6), m.anodized, [0, y, 0.33]);
-
+  const splitter = add(windowFrame,new THREE.OctahedronGeometry(.034),glow(0xb678ff,1),[0,.021,.108]);
+  const bar = add(windowFrame,new THREE.BoxGeometry(.316,.012,.008),glow(0xb782ff,2),[-.158,-.093,.062]);
+  bar.geometry.translate(.158,0,0);
+  for(let i=0;i<13;i++) add(windowFrame,new THREE.BoxGeometry(.005,.015,.006),m.stainless,[-.158+i*.0263,-.115,.06]);
   rim(g,m.nickel,.347,.009,0,.413,0,'y');
   rim(g,m.nickel,.347,.009,0,.485,0,'y');
-  for (const side of [-1,1]) {
-    for (const y of [.59,.73]) bolt(g,m.nickel,side*.154,y,.338,.009);
-    for (let i=0;i<4;i++) add(g,new THREE.BoxGeometry(.052,.009,.017),m.anodizedRing,
-      [side*.21,.59+.033*i,.26],[0,side*.65,0]);
-  }
+  rim(g,m.anodized,.318,.023,0,.835,0,'y');
+  rim(g,m.brass,.271,.011,0,.885,0,'y');
   // Shoulder yoke and necks (from here to the cavity's beams, all on a swivel: see state.swap)
   const nSwivel = g.children.length;
   add(g, new RoundedBoxGeometry(.78,.07,.2,2,.022), m.stainless, [0, 0.96, 0]);
@@ -1354,13 +1553,29 @@ export function createTwinToneBot(mats = {}) {
   for (const c of g.children.slice(nLower)) upper.add(c);
   g.add(upper);
   // (no rotors: they travel by quantum jumps: see ux/robot.js)
-  const state = { beams: 0, entangle: 0.15, spin: 0, swap: 0, top: 1 };
+  const jump = quantumSparkle([0,.31,0],.85);
+  g.add(jump);
+  const state = { beams:0, entangle:.15, spin:0, swap:0, top:1, drive:0, steer:0, jump:0, pump:0 };
   // each head answers to its own name when the pointer is over it (ux/robot.js)
   g.userData.heads = [
     { name: 'Anti', object: antiHead, colour: '#ff5a64', note: 'the red one: red-detuned, anti-Stokes, cools (and freezes)' },
     { name: 'Stokes', object: stokesHead, colour: '#6f9bff', note: 'the blue one: blue-detuned, Stokes, heats (and melts)' },
   ];
   return finish(g, 'Anti & Stokes', 1.75, (t) => {
+    for (const wheel of wheels) wheel.rotation.x = (state.drive-wheel.position.x*state.steer)/.22;
+    const k = state.jump;
+    jump.userData.set(k < .5 ? k*2 : Math.max(.001,k*2-1),k<.5);
+    const pump = Math.max(state.beams,state.pump);
+    const phase = (t*.65)%1;
+    for (const {pulse,orbit} of pulses) {
+      orbit.getPoint(phase,pulse.position);
+      pulse.position.z += .014;
+    }
+    splitter.rotation.y = 3*t;
+    const coincidence = Math.pow(Math.sin(Math.PI*phase),24);
+    splitter.material.emissiveIntensity = .7+4*coincidence;
+    splitter.scale.setScalar(.78+.46*coincidence);
+    pink.emissiveIntensity = cyan.emissiveIntensity = .75+.5*pump+coincidence;
     const flare = .5+.5*Math.sin(6.7*t+.6*Math.sin(11*t));
     const heat = Math.abs(Math.sin(state.swap));
     fire.userData.burn(t,1,.4+.06*heat,.365+.075*flare+.05*heat);
@@ -1388,18 +1603,18 @@ export function createTwinToneBot(mats = {}) {
     const blinkS = lid(t,2.3,.75);
     for (const e of antiEyes) e.scale.y = blinkA;
     for (const e of stokesEyes) e.scale.y = blinkS;
-    redBeam.emissiveIntensity = 3.0 * state.beams;
-    blueBeam.emissiveIntensity = 3.0 * state.beams;
-    redBeam.opacity = blueBeam.opacity = Math.min(1, state.beams * 1.5);
-    for (const beam of beams) beam.visible = state.beams > 0.02;
-    bar.scale.x = Math.max(0.02, Math.min(1, state.entangle));
+    redBeam.emissiveIntensity = 3.0 * pump;
+    blueBeam.emissiveIntensity = 3.0 * pump;
+    redBeam.opacity = blueBeam.opacity = Math.min(1, pump * 1.5);
+    for (const beam of beams) beam.visible = pump > 0.02;
+    bar.scale.x = Math.max(0.02, Math.min(1, Math.max(state.entangle,state.pump*(.62+.35*coincidence))));
     upper.rotation.y = state.spin;
     // it shrinks to, and grows from, the top of the wheel housing (y = 0.32)
     const top = Math.max(1e-3, state.top ?? 1);
     upper.scale.setScalar(top);
-    upper.position.y = 0.32 * (1 - top);
+    upper.position.y = 1.12 * (1 - top);
     swivel.rotation.y = state.swap || 0;
-    for (const h of heads) h.rotation.y = -(state.swap || 0);
+    for (const h of heads) h.rotation.y -= state.swap;
   }, state);
 }
 
@@ -1562,8 +1777,17 @@ export function createNightOwlBot(mats = {}) {
   // Wide facial discs with radiating metal vanes. The brow follows the
   // optics, leaving the red annulus and dark focal spot unobstructed.
   const head = new THREE.Group();
-  head.position.y = 1.15;
-  g.add(head);
+  const neck = new THREE.Group();
+  neck.name = 'owl-gimbal';
+  neck.rotation.order = 'YXZ';
+  g.add(neck);
+  neck.add(head);
+  head.position.y = -.204;
+  const collar = new THREE.Group();
+  g.add(collar);
+  add(collar,new THREE.CylinderGeometry(.117,.128,1,20),m.anodizedRing);
+  for(let i=0;i<7;i++) rim(collar,i===1 ? m.brass : m.nickel,.123,.007,0,i*.135-.41,0,'y');
+  rim(g,m.brass,.127,.009,0,1.134,0,'y');
   add(head,new THREE.SphereGeometry(.27,40,24),navy,[0,.204,0],null,[1.15,.94,1]);
   for (const s of [-1,1]) {
     add(head,new THREE.SphereGeometry(.16,28,18),navyLight,[s*.128,.207,.147],null,[1,1.09,.65]);
@@ -1636,22 +1860,29 @@ export function createNightOwlBot(mats = {}) {
 
   // state.flap (0 to 1) beats the wings; state.spread (0 to 1) holds them out, as an owl glides
   // (no rotors: an owl flies on its wings)
-  // state.beat is the wingbeat's angular frequency (rad/s) and state.lift (0 to 1) how high a beat
-  // lifts the wings, for a slow, showy flap
-  const state = { flap: 0, spread: 0, turn: 0, phase: 0, core: 0, beat: 9, lift: 0 };
+  const state = {flap:0,spread:0,turn:0,phase:0,core:0,lift:0,showTime:0,invert:0,preen:0,nod:0};
   return finish(g, 'Nyx', 1.65, (t) => {
-    head.rotation.y = state.turn + 0.18 * Math.sin(0.45 * t);
-    head.rotation.z = 0.06 * Math.sin(0.7 * t + 1);
-    const beat = state.flap * (0.9 + 0.75 * Math.min(1, Math.max(0, state.lift))) * (0.5 + 0.5 * Math.sin((state.beat || 9) * t));
+    const {invert,preen,nod} = state;
+    const idle = (1-invert)*(1-preen);
+    // Roll about the centre of the facial discs, lifting the gimbal so
+    // the swept ear vanes clear the shoulders even upside down.
+    neck.position.y = 1.354+.227*Math.sin(invert*Math.PI*.72)+.046*preen-.035*nod;
+    collar.scale.y = neck.position.y-1.11;
+    collar.position.y = 1.11+collar.scale.y/2;
+    neck.rotation.y = state.turn+.18*Math.sin(.45*t)*idle+.82*preen+.15*nod;
+    neck.rotation.z = .06*Math.sin(.7*t+1)*idle+Math.PI*invert-.19*preen;
+    neck.rotation.x = idle*(.075*Math.sin(t*.95+.7)+.035*Math.sin(2.8*t))+.42*preen+.31*nod;
+    const phase = state.lift>0 ? (state.showTime-1.49)*2.12 : 9*t;
+    const beat = state.flap*(.9+.68*state.lift)*(.5+.5*Math.cos(phase));
     const spread = 1.25 * Math.min(1, Math.max(0, state.spread));
     wings.forEach((wing, i) => { wing.rotation.z = (i ? 1 : -1) * (Math.max(beat, spread) + 0.04 * Math.sin(1.3 * t)); });
     gratings.forEach((gr, i) => { gr.rotation.x = Math.PI * state.phase * (i ? 1 : -1); });
-    head.rotation.x = .075*Math.sin(t*.95+.7) + .035*Math.sin(2.8*t);
     wings.forEach((wing,i) => {
-      wing.rotation.x = .17*state.flap*Math.cos((state.beat||9)*t-.45);
+      wing.rotation.x = .17*state.flap*Math.sin(phase) - (i ? .66*preen : 0);
       wing.rotation.y = (i?1:-1)*(.09*state.spread+.04*Math.sin(1.7*t));
+      if(i) wing.rotation.z += .51*preen-.09*nod;
     });
-    const blink = lid(t,3.7,.17);
+    const blink = lid(t,3.7,.17)*(1-.8*nod);
     for (const eye of eyes) eye.scale.y = blink;
     // Demonstrate the phase change without washing out the dark central pupil.
     core.emissiveIntensity = .35 * state.core;

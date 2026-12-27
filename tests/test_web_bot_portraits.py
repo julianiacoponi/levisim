@@ -190,3 +190,81 @@ def test_ali_stops_to_measure_multiple_heights():
     """, scene=False)
     assert result['marks'] >= 6 and result['depths'] >= 3
     assert result['errors'] == 0
+
+
+def test_twins_roll_without_slipping_and_exchange_in_a_photon_burst():
+    result = harness.run('two_tone_entanglement', """
+    const S = await import(SHARED_DIR + 'robot_shelf.js');
+    const slot = S.createRobotShelf().userData.slots[LAB], bot = slot.robot;
+    const wheels = bot.getObjectsByProperty('name','photon-wheel');
+    const burst = bot.getObjectByName('quantum-sparkle');
+    out.wheels = wheels.length;
+    out.error = out.roll = out.bursts = 0;
+    let active = false;
+    for(let i=0;i<740;i++) {
+      const t=i/60;
+      S.showOff(slot,t);
+      bot.userData.tick(t);
+      const yaw = bot.rotation.y;
+      for(const wheel of wheels) {
+        const travel = wheel.rotation.x*.22 + wheel.position.x*yaw;
+        out.error = Math.max(out.error,Math.abs(travel-.43*yaw));
+        out.roll = Math.max(out.roll,Math.abs(wheel.rotation.x));
+      }
+      if (!active && burst.visible) out.bursts++;
+      active = burst.visible;
+      if (i===390) out.swapped = Math.abs(bot.getObjectByName('swivel').rotation.y-Math.PI)<.001;
+    }
+    out.parked = !active && bot.position.length()<.001 && bot.userData.state.top===1;
+    """, scene=False)
+    assert result['wheels'] == 2 and result['roll'] > 1
+    assert result['error'] < 1e-6
+    assert result['swapped'] and result['bursts'] == 2 and result['parked']
+
+
+def test_freida_tracks_the_moving_spot_with_the_driver_tip():
+    result = harness.run('free_space_tweezer', """
+    const S = await import(SHARED_DIR + 'robot_shelf.js');
+    const slot = S.createRobotShelf().userData.slots[LAB], bot = slot.robot;
+    const stylus = bot.getObjectByName('alignment-pointer');
+    const mark = bot.getObjectByName('beam-centroid');
+    const screen = bot.getObjectByName('beam-profiler');
+    const tip = new THREE.Vector3();
+    out.error = out.excursion = 0;
+    for (let i=0;i<=120;i++) {
+      const t=6.9+i/60;
+      S.showOff(slot,t);
+      bot.userData.tick(t);
+      screen.worldToLocal(stylus.localToWorld(tip.set(0,.26,0)));
+      tip.sub(mark.position);
+      out.error = Math.max(out.error,Math.hypot(tip.x,tip.y),Math.abs(tip.z-.028));
+      out.final = Math.hypot(mark.position.x,mark.position.y);
+      out.excursion = Math.max(out.excursion,out.final);
+    }
+    """, scene=False)
+    assert result['excursion'] > .06 and result['final'] < .001
+    assert result['error'] < 1e-6
+
+
+def test_owl_opening_beat_does_not_depend_on_time_since_page_load():
+    result = harness.run('dark_focus_tweezer', """
+    const S = await import(SHARED_DIR + 'robot_shelf.js');
+    const slot = S.createRobotShelf().userData.slots[LAB], bot = slot.robot;
+    const neck = bot.getObjectByName('owl-gimbal');
+    const wing = bot.children.find(c => c.position.x===.27 && c.position.y===1.04);
+    let last = 0;
+    out.speed = out.preen = out.inverted = 0;
+    for (let i=0;i<=1180;i++) {
+      const t=i/60;
+      S.showOff(slot,t,1-Math.exp(-10*t));
+      bot.userData.tick(t+837);
+      if (i<180) out.speed = Math.max(out.speed,60*Math.abs(wing.rotation.z-last));
+      last = wing.rotation.z;
+      out.inverted = Math.max(out.inverted,neck.rotation.z);
+      if (t>13) out.preen = Math.max(out.preen,Math.min(-wing.rotation.x,neck.rotation.x));
+    }
+    out.rest = Math.abs(neck.rotation.z);
+    """, scene=False)
+    assert .9 < result['speed'] < 2.5
+    assert result['inverted'] > 3.13 and result['preen'] > .6
+    assert result['rest'] < .07

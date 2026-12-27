@@ -273,8 +273,8 @@ function measure(rs, time) {
  *   Quentin  plugs his cable arms into his head, which loses him his particle; he looks sad, unplugs,
  *            and the particle zips back in
  *   Magnus   sticks his legs out of his body, then hovers on his field lines, as when he travels
- *   Anti & Stokes  apparate into their place, then spin their top half right round, now and again
- *   Nyx      a slow beat of the wings, held high, then the head turns slowly right round
+ *   Anti & Stokes  drive an arc, demonstrate a half spin and exchange places twice
+ *   Nyx      spread wings, turn, invert the face, then groom a wing
  */
 export function showOff(slot, p, level = 1) {
   const r = slot.robot, rs = r.userData.state || {};
@@ -283,15 +283,23 @@ export function showOff(slot, p, level = 1) {
   r.rotation.set(0, 0, 0);
   r.scale.setScalar(1);
   const on = p >= 0 && L > 0.001;
+  // Fade a completed turn to its nearest resting orientation. Interpolating
+  // a full 2π or 4π back to zero makes the outgoing portrait spin wildly.
+  const blendTurn = angle => angle - (1-L)*Math.atan2(Math.sin(angle),Math.cos(angle));
   switch (slot.key) {
     case 'goggleBot': {
-      const q = on ? p % 6.0 : -1;
+      const q = on ? p % 13 : -1;
       const roll = q >= 0 && q < 1.8 ? Math.sin(2 * Math.PI * q / 0.9) * Math.sin(Math.PI * q / 1.8) : 0;
       r.position.z = L * 0.3 * roll;
-      r.rotation.y = L * 2 * Math.PI * span(q, 1.9, 3.1);
+      r.rotation.y = blendTurn(2*Math.PI*span(q,1.9,3.1));
       rs.drive = r.position.z;
       // Keep the marked links in phase across full turns.
-      rs.steer = r.rotation.y + (on ? Math.floor(p/6)*2*Math.PI : 0);
+      rs.steer = r.rotation.y + (on ? Math.floor(p/13)*2*Math.PI : 0);
+      // Hold up the beam profiler, point at the drifting spot and centre it.
+      rs.present = L * hump(q,5.25,6.35,9.25,10.12);
+      rs.point = L * hump(q,5.84,6.88,8.94,9.68);
+      rs.align = span(q,7.46,8.69);
+      rs.scan = Math.min(3.43,Math.max(0,q-5.3));
       // Two burns, a short coast between them, then a soft touchdown.
       const hop = Math.sin(Math.PI * (q - 3.2) / .85);
       r.position.y = L * hump(q,3.2,3.26,4.84,4.9) * .42 * hop*hop;
@@ -300,16 +308,17 @@ export function showOff(slot, p, level = 1) {
       break;
     }
     case 'gantryBot': {
+      const q = on ? p % 19.5 : 0;
       rs.play = on ? L : 0;
-      measure(rs,on ? p : 0);
-      rs.showTime = on ? p : 0;
+      rs.showTime = Math.min(q,16);
+      measure(rs, q < 16 ? q : 0);
       rs.face = Math.floor(rs.showTime / 1.25) % 7;
       break;
     }
     case 'quadBot': {
       // up go the hands (1.4 s), click into the jacks: a jolt; the particle slips away; a sulk;
       // the hands come down and the particle zips back home
-      const q = on ? p % 7.6 : -1;
+      const q = on ? p % 9.7 : -1;
       rs.plug = L * hump(q, 0, 1.4, 4.4, 5.2);
       rs.shock = L * hump(q, 1.3, 1.42, 1.9, 2.4);
       rs.lost = L * (span(q, 1.7, 2.6) * (1 - span(q, 5.2, 5.45)));
@@ -320,7 +329,7 @@ export function showOff(slot, p, level = 1) {
       break;
     }
     case 'spiderBot': {
-      const q = on ? p % 6.4 : -1;
+      const q = on ? p % 9.35 : -1;
       // Energise the field while the last tripod is still supporting him.
       rs.splay = L * hump(q,.12,1.58,4.35,5.86);
       rs.lev = L * hump(q,.08,.84,5.18,5.94);
@@ -331,31 +340,36 @@ export function showOff(slot, p, level = 1) {
       break;
     }
     case 'twinToneBot': {
-      // a quantum jump into their own place: from nothing, twisting, with a pop
-      const a = on ? span(p, 0, 0.7) : 1;
-      const pop = on && p > 0.55 ? 1 + 0.18 * Math.sin(Math.PI * Math.min(1, Math.max(0, (p - 0.55) / 0.3))) : 1;
-      r.scale.setScalar(Math.max(1e-3, a * pop));
-      r.rotation.y = -3 * Math.PI * (1 - a);
-      // then, over and over: (1) the top half spins twice round, and the heads, carried round at
-      // half its rate like a spin-½, have swapped sides after one turn and are home only after two;
-      // (2) the top half alone vanishes and reappears with the heads swapped; (3) and again, home
-      const q = on && p > 1.0 ? (p - 1.0) % 8.4 : -1;
-      const theta = 4 * Math.PI * span(q, 0.2, 3.6);
-      const gone1 = hump(q, 4.2, 4.6, 4.6, 5.0), gone2 = hump(q, 6.4, 6.8, 6.8, 7.2);
-      const gone = Math.max(gone1, gone2);
-      const swapped = q >= 4.6 && q < 6.8;
-      rs.spin = L * (theta - 3 * Math.PI * gone);
-      rs.swap = L * (q < 3.8 ? theta / 2 : swapped ? Math.PI : 0);
-      rs.top = 1 - L * gone;
+      const q = on ? p % 12.6 : -1;
+      // Drive an arc, reverse through the centre, then return to the start.
+      // Both wheels roll without slipping, even when the axle changes heading.
+      const turn = L * (.63*hump(q,.12,1.27,1.38,2.52) - .59*hump(q,2.52,3.75,3.82,4.94));
+      const radius = .43;
+      r.position.set(radius*(1-Math.cos(turn)),0,radius*Math.sin(turn));
+      r.rotation.y = turn;
+      rs.drive = radius*turn;
+      rs.steer = turn;
+      const theta = 4*Math.PI*span(q,1.2,4.6);
+      rs.spin = blendTurn(theta);
+      // The spin-½ demonstration is followed by two short-range jumps.
+      const jump = q < 6.7 ? (q-4.91)/1.42 : (q-7.11)/1.42;
+      rs.jump = L>.5 && jump>0 && jump<1 ? jump : 0;
+      rs.top = 1 - L*hump(jump,.13,.46,.54,.87);
+      rs.swap = blendTurn(q < 4.9 ? theta/2 : q >= 5.62 && q < 7.82 ? Math.PI : 0);
+      rs.pump = L*hump(q,.16,.97,8.68,9.2);
       break;
     }
     case 'nightOwlBot': {
-      // Nyx stays on the perch: a slow beat of the wings held high, then the head turns right round
-      const q = on ? p % 6.8 : -1;
-      rs.flap = L * hump(q, 0, 0.25, 2.1, 2.5);
-      rs.beat = 9 - 4.8 * L;
+      const q = on ? p % 20 : -1;
+      // A single, unhurried opening beat uses local show time. Changing the
+      // blend weight never changes the phase of a running oscillator.
+      rs.flap = L*hump(q,.12,.94,2.08,2.98);
       rs.lift = L;
-      rs.turn = L * 2 * Math.PI * span(q, 2.7, 6.2);
+      rs.showTime = Math.max(0,q);
+      rs.turn = blendTurn(2*Math.PI*span(q,3.2,6.92));
+      rs.invert = L*hump(q,7.42,9.65,10.6,12.95);
+      rs.preen = L*hump(q,13.38,14.48,15.92,16.98);
+      rs.nod = rs.preen*(.5+.5*Math.cos((q-14.68)*7.4));
       break;
     }
     default: {
@@ -546,22 +560,31 @@ export function createRobotShelf(mats = {}) {
 /** Seconds that each way of travelling takes */
 export const TRAVEL_S = { parachute: 4.4, crane: 4.8, jiggle: 4.2, thread: 4.6, tunnel: 3.8, glide: 4.0, maglev: 4.6, swoop: 4.4, apparate: 3.6 };
 
-const smooth = (u) => { const v = Math.min(1, Math.max(0, u)); return v * v * (3 - 2 * v); };
+const smooth = ease;
+// Zero velocity and acceleration at both ends of a translation.
+function glide(u) {
+  const x = THREE.MathUtils.clamp(u,0,1);
+  return x*x*x*(10+x*(6*x-15));
+}
+
+export const BAY_FRACTION = .16;
+export function outsideBay(dock) {
+  const [x,y,z] = dock.pos;
+  return { ...dock, dock:false, pos:[x+2.5*Math.sin(dock.yaw),y+.045,z+2.5*Math.cos(dock.yaw)] };
+}
 const lerp = (a, b, u) => a + (b - a) * u;
 const lerpAngle = (a, b, u) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * u;
 
 /**
  * Where a robot is at fraction `u` (0 to 1) of a journey from `from` to `to` ({ pos, yaw, scale }),
  * travelling as `kind`: { pos, yaw, roll, scale, rotors, canopy, cables, cable, jiggle, flap, walk }.
- * Every robot flies on its little rotors: they unfold over the first eighth of the journey, spin
- * on the way, and fold away as it comes in to land, before the last tenth (rotors, 0 to 1). The way it travels keeps its
- * character on top of that:
- *   parachute  a hop up from the start, then down under a canopy as well (Freida)
- *   crane      up on two cables to the ceiling, across, and down (Ali)
- *   jiggle     an arc with a nervous jiggle of micromotion on it (Quentin)
- *   thread     along his own cable, strung from start to end, legs walking (Magnus)
- *   tunnel     an arc, with a quantum tunnel through the middle of it: gone, and back (Anti & Stokes)
- *   glide      a flapping glide (Nyx)
+ * The same poses are sampled for obstacle checks and used for rendering.
+ *   parachute  jet-assisted launch, canopy descent and braking burn (Freida)
+ *   crane      lift and swing on two cables (Ali)
+ *   jiggle     RF levitation with micromotion (Quentin)
+ *   maglev     staggered foot lift into the magnetic field (Magnus)
+ *   apparate   collapse and reappear on paired light pulses (Anti & Stokes)
+ *   swoop      wingbeats, glide and landing flare (Nyx)
  */
 export function travelPose(kind, from, to, u, route = null) {
   const t = Math.min(1, Math.max(0, u));
@@ -571,14 +594,13 @@ export function travelPose(kind, from, to, u, route = null) {
     const leaving = !!from.dock;
     const dock = leaving ? from : to;
     const step = leaving ? t : 1-t;
-    const outside = { ...dock, dock:false, pos: [...dock.pos] };
-    outside.pos[0] += 2.5*Math.sin(dock.yaw);
-    outside.pos[2] += 2.5*Math.cos(dock.yaw);
-    const duration = .16;
+    const outside = outsideBay(dock);
+    const duration = BAY_FRACTION;
     if (step <= duration) {
       const pose = travelPose(kind, outside, outside, 0);
-      const k = smooth(step/duration);
-      pose.pos = dock.pos.map((v,i) => lerp(v,outside.pos[i],k));
+      const k = glide(step/duration);
+      pose.pos = dock.pos.map((v,i) => i === 1 ? v : lerp(v,outside.pos[i],k));
+      if (kind === 'jiggle') pose.charge = smooth(step/.045);
       if (kind === 'maglev') {
         pose.pos[1] += .045*smooth((step-.035)/.04);
         return { ...pose, yaw:dock.yaw, inBay:true, lev:smooth(step/.03), splay:smooth(step/.06) };
@@ -586,7 +608,7 @@ export function travelPose(kind, from, to, u, route = null) {
       pose.pos[1] += .045*smooth(step/.04);
       return { ...pose, yaw:dock.yaw, rotors:0, cables:false, flap:0, lev:0, inBay:true };
     }
-    outside.pos[1] += .045;
+
     const f = (step-duration)/(1-duration);
     const pose = leaving ? travelPose(kind,outside,to,f,route) : travelPose(kind,from,outside,1-f,route);
     if (kind === 'maglev') {
@@ -594,11 +616,12 @@ export function travelPose(kind, from, to, u, route = null) {
       pose.splay = smooth((1-f)/.10);
       pose.lev = smooth((1-f)/.045);
     }
+    if (kind === 'jiggle') pose.charge = smooth((1-f)/.085);
     if (!leaving) pose.canopy *= smooth(f/.18);
     return pose;
   }
   // Leave and approach the table vertically, with yaw and tilt settled at contact.
-  const e = smooth((t-.13)/.74);
+  const e = glide((t-.085)/.83);
   const clear = smooth((t-.10)/.14) * smooth((.90-t)/.14);
   const [x0, y0, z0] = from.pos;
   const [x1, y1, z1] = to.pos;
@@ -612,40 +635,42 @@ export function travelPose(kind, from, to, u, route = null) {
   const tz = (h) => (1 - h) * (1 - h) * z0 + 2 * (1 - h) * h * cz + h * h * z1;
   const heading = Math.atan2(2 * (1 - e) * (cx - x0) + 2 * e * (x1 - cx), 2 * (1 - e) * (cz - z0) + 2 * e * (z1 - cz));
   const out = { pos: [tx(e), lerp(y0, y1, e), tz(e)], yaw: from.yaw, roll: 0,
-    scale: lerp(from.scale, to.scale, e), rotors: clear,
+    scale: lerp(from.scale, to.scale, e), rotors: 0,
     canopy: 0, cables: false, cable: false, jiggle: 0, flap: 0, walk: 0, spread: 0, pitch: 0, lev: 0, spook: 0 };
   // turn to face the way, and at the end the way the robot stands
   out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t-.10)/.16)), to.yaw, smooth((t-.74)/.16));
   const arc = Math.sin(Math.PI * smooth(t));
+  // Keep the crossing continuous through the apex. A separate lift curve
+  // lets the load settle vertically after lateral braking has finished.
+  const bank = Math.sin(2*Math.PI*t)*clear;
   if (kind === 'parachute') {
-    const apex = Math.max(y0, y1) + 4.0 + lift;
-    if (t < 0.35) {
-      const k = t / 0.35;
-      const h = 0.4 * smooth((k-.27)/.73);
-      out.pos = [tx(h), lerp(y0, apex, smooth(k)), tz(h)];
-    } else {
-      const k = (t - 0.35) / 0.65;
-      const h = 0.4 + 0.6 * smooth(k/.79);
-      out.pos = [tx(h), lerp(apex, y1, smooth(k)), tz(h)];
-      out.canopy = smooth((t-.35)/.08);
-      out.roll = .12 * Math.sin(9*t) * clear * out.canopy;
-    }
+    const apex = Math.max(y0,y1)+3.6+lift;
+    const rise = glide(t/.37);
+    const descent = smooth((t-.37)/.63);
+    out.pos[1] = lerp(lerp(y0,apex,rise),y1,descent);
+    out.canopy = smooth((t-.32)/.115);
+    out.pitch = .17*bank*(1-.5*out.canopy);
+    out.roll = .095*Math.sin(13*t)*clear*out.canopy;
   } else if (kind === 'crane') {
-    const high = 6.5 + lift;
-    const h = smooth((t - 0.3) / 0.4);
-    const y = t < 0.3 ? lerp(y0, high, smooth(t / 0.3)) : t < 0.7 ? high : lerp(high, y1, smooth((t - 0.7) / 0.3));
-    out.pos = [tx(h), y, tz(h)];
+    const high = 5.85+lift;
+    const h = glide((t-.18)/.64);
+    out.pos = [tx(h),lerp(lerp(y0,high,glide((t-.076)/.27)),y1,glide((t-.65)/.276)),tz(h)];
     out.cables = true;
-    // the rotors open only up high, for the crossing: the cables do the lifting and lowering
-    out.rotors = smooth((t - 0.22) / 0.1) * (1 - smooth((t - 0.62) / 0.1));
-    // a crane turns its load only up high: after the lift, and before it lowers it on to its place
-    out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t - 0.25) / 0.1)), to.yaw, smooth((t - 0.58) / 0.1));
+    // The hoist lags the trolley on acceleration, then swings through
+    // vertical on braking. The small residual swing dies before touchdown.
+    out.pitch = -.075*bank+.035*Math.sin(6*Math.PI*t)*clear;
+    out.yaw = lerpAngle(from.yaw,to.yaw,glide((t-.23)/.54));
   } else if (kind === 'jiggle') {
-    out.pos[1] += (2.5 + lift) * arc;
-    out.pos[0] += 0.07 * clear * Math.sin(41 * t);
-    out.pos[2] += 0.07 * clear * Math.cos(37 * t);
+    // A quadrupole field catches Quentin before the first lift. The
+    // micromotion rides on a slower, critically braked descent.
+    const altitude = glide(t/.265)*glide((1-t)/.29);
+    out.charge = smooth(t/.085)*smooth((1-t)/.085);
+    out.pos[1] += (3.2+lift)*altitude + .064*Math.sin(13*Math.PI*t)*clear;
+    out.pos[0] += .046*clear*Math.sin(41*t);
+    out.pos[2] += .035*clear*Math.cos(37*t);
     out.jiggle = clear;
-    out.roll = .07*clear*Math.sin(28*t);
+    out.roll = .038*clear*Math.sin(28*t);
+    out.pitch = .115*bank;
   } else if (kind === 'thread') {
     out.pos[1] += lift * arc;
     // a spider walks any way it likes: it turns little by little, not on the spot
@@ -660,14 +685,15 @@ export function travelPose(kind, from, to, u, route = null) {
     out.yaw += 4 * Math.PI * smooth((t - 0.36) / 0.28);
   } else if (kind === 'maglev') {
     // Magnus rises on his own field, floats across on it, and settles: no rotors
-    const bump = smooth((t-.085)/.13) * smooth((.915-t)/.13);
-    const h = smooth((t - 0.15) / 0.7);
+    const bump = glide((t-.077)/.185) * glide((.923-t)/.185);
+    const h = glide((t - 0.1) / 0.8);
     out.pos = [tx(h), lerp(y0, y1, h) + (1.5 + lift) * bump + 0.06 * Math.sin(7 * Math.PI * t) * bump, tz(h)];
     out.scale = lerp(from.scale, to.scale, h);
     out.rotors = 0;
     const edge = Math.min(t,1-t);
     out.lev = smooth(edge/.045);
     out.splay = smooth(edge/.10);
+    out.pitch = .066*bank;
     // he turns only once he is up and moving, and back to his stance before he settles
     out.yaw = lerpAngle(lerpAngle(from.yaw, heading, smooth((t - 0.15) / 0.15)), to.yaw, smooth((t - 0.68) / 0.12));
   } else if (kind === 'swoop') {
@@ -680,8 +706,8 @@ export function travelPose(kind, from, to, u, route = null) {
     out.flap = (1-smooth((t-.22)/.12)+smooth((t-.80)/.10))*smooth(t/.12)*smooth((1-t)/.12);
     out.spread = smooth((t-.18)/.16)*(1-.65*smooth((t-.54)/.16)) + .4*smooth((t-.79)/.09);
     out.spread *= smooth((1-t)/.13);
-    out.pitch = pitch*smooth((1-t)/.12);
-    out.pos[1] = lerp(y0,y1,e) + A*smooth(t/.28)*smooth((1-t)/.38) + .15*Math.sin(6*Math.PI*t)*clear;
+    out.pitch = pitch*clear;
+    out.pos[1] = lerp(y0,y1,e) + A*glide(t/.27)*glide((1-t)/.34) + .12*Math.sin(6*Math.PI*t)*clear;
     out.roll = 0.22 * Math.sin(2 * Math.PI * t) * smooth((t - 0.25) / 0.1) * (1 - smooth((t - 0.6) / 0.1));
     out.rotors = 0;
   } else if (kind === 'apparate') {
@@ -693,9 +719,12 @@ export function travelPose(kind, from, to, u, route = null) {
     const vanish = smooth((t - 0.16) / 0.2);
     const appear = smooth((t - 0.62) / 0.2);
     const k = gone ? appear : 1 - vanish;
-    out.scale = k * (gone ? to.scale : from.scale);
+    const scale = gone ? to.scale : from.scale;
+    out.scale = k * scale;
+    // Collapse about the cavity, then lower the wheels onto the surface.
+    out.pos[1] += scale*(.95*(1-k)+.13*Math.sin(Math.PI*k));
     // Turn only once the footprint fits inside the landing pad.
-    const spin = smooth((.62-k)/.62) * 3 * Math.PI;
+    const spin = smooth((.62-k)/.62) * Math.PI;
     out.yaw = gone ? to.yaw - spin : from.yaw + spin;
     out.spook = Math.max(Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.06) / 0.36))), Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.56) / 0.36))));
     out.rotors = 0;

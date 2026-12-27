@@ -48,11 +48,6 @@ export function detailRover(bot) {
       ring(bot,.063,.007,gold,side*.559,.17,z,yaw);
       part(bot,new T.CircleGeometry(.023,6),alloy,side*.582,.17,z,yaw);
     }
-    const elbow = side>0 ? [.43,.72,.24] : [-.45,.78,.22];
-    const wrist = side>0 ? [.36,.7,.48] : [-.38,.88,.42];
-    const route = [[side*.26,.93,-.04],[side*.46,.91,.08],elbow,wrist].map(v=>new T.Vector3(...v));
-    part(bot,new T.TubeGeometry(new T.CatmullRomCurve3(route),24,.012,8),gold,side*.04,0,0);
-    ring(bot,.052,.009,carbon,elbow[0]+side*.024,elbow[1],elbow[2],yaw);
   }
   for(let i=-3;i<=3;i++) part(bot,box(.012,.058,.012,.004),carbon,i*.024,.405,.402);
   if (typeof document === 'undefined') return;
