@@ -14,5 +14,10 @@ levisim-web                  # http://127.0.0.1:8765
 levisim-web --lab cavity     # open one lab directly
 ```
 
+To preview the Levibots, open `/free_space_tweezer/?ux=robot&bots` on the local server.
+Use the guide picker to switch labs. The preview warms up the renderer before takeoff
+and shows a live FPS counter. Click **levibots** during a flight to open the hangar
+after landing, or press Escape to cancel the request. Omit `&bots` for the regular lab.
+
 It adds the subpackage `levisim.web` to an installed `levisim` of the same version. Licence: GNU GPL
 v3.0 or later.

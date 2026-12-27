@@ -17,6 +17,7 @@ import {
   createOpticsMaterials,
   syncThemeBlending,
   wavelengthToLaserColors,
+  labPixelRatio,
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
@@ -62,7 +63,7 @@ export class CoherentScatteringCavityScene {
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(labPixelRatio(container));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
@@ -120,7 +121,7 @@ export class CoherentScatteringCavityScene {
     this._bindDiegeticControls();
 
     window.addEventListener('resize', () => this.resize());
-    this._animate();
+    if (!document.body?.hasAttribute?.('data-bots')) this._animate();
   }
 
   _buildLights() {

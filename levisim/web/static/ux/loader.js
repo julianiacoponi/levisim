@@ -115,9 +115,13 @@ export async function attachUX(lab, shown = null) {
     : { shown: shown.includes('all') ? all : shown.filter(n => UX_OPTIONS[n]), minimised: false };
   document.body.classList.add('ux-on');
   const attached = {};
-  for (const name of all) {
+  // Fetch together but attach in the normal order so panels see their dependencies.
+  if (lab.botPreview) choice.minimised = true;
+  const loaded = lab.botPreview && await Promise.allSettled(all.map(name => UX_OPTIONS[name].load()));
+  for (const [i, name] of all.entries()) {
     try {
-      const module = await UX_OPTIONS[name].load();
+      if (loaded && loaded[i].status === 'rejected') throw loaded[i].reason;
+      const module = loaded ? loaded[i].value : await UX_OPTIONS[name].load();
       attached[name] = module.attach(lab);
       // hidden at once unless it is to be shown, so that the column does not flash every panel
       // while the rest load

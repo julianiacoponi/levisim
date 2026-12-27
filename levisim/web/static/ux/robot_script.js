@@ -21,13 +21,14 @@ const n = (v, d = 3) => fmt(v, d);
 export const ROBOT_GUIDES = {
   free_space_tweezer: {
     robot: 'goggleBot',
+    hangar: { in: 'One sec! I’ve got a parachute to pack.', out: 'Nearly parked! Just lining up my tracks.' },
     name: 'Freida',
     accent: '#ff7a1a',
     tagline: 'alignment rover, laser goggles always on',
     bio: 'Tracked alignment rover in a lab coat. Never takes her goggles off, not even for photographs.',
     bench: { pos: [0.43, 10.03, 22.31], target: [0.50, 1.75, -0.95] },
     // on the right of the table, a size up from the front-of-table places (which are fallbacks)
-    spots: [{ x: 7.5, z: 1.5, yaw: -0.2, scale: 0.84 }, { x: -3.5, z: 4.75, yaw: 0.4, scale: 0.7 }, { x: -4.5, z: 4.5, yaw: 0, scale: 0.7 }],
+    spots: [{ x: 7.6, z: 2.32, yaw: -0.065, scale: 0.78 }, { x: -3.5, z: 4.75, yaw: 0.4, scale: 0.7 }, { x: -4.5, z: 4.5, yaw: 0, scale: 0.7 }],
     entrance: 'parachute',
     hello: 'Freida here: Free-space Freida, the postdocs call me. Sorry about the rotors and the parachute; I believe in belt and braces.',
     action: {
@@ -107,6 +108,7 @@ export const ROBOT_GUIDES = {
 
   coherent_scattering_cavity: {
     robot: 'gantryBot',
+    hangar: { in: 'One moment. Two millimetres lower… one…', out: 'Just a whisker to the left. Then I’m in!' },
     name: 'Ali',
     accent: '#f2b705',
     tagline: 'alignment crane, kinematic gripper, very steady hands',
@@ -186,6 +188,7 @@ export const ROBOT_GUIDES = {
 
   paul_trap: {
     robot: 'quadBot',
+    hangar: { in: 'Give me a second. I’m landing between jiggles.', out: 'Almost docked. Has anyone seen my particle?' },
     name: 'Quentin',
     accent: '#38e1ff',
     tagline: 'a linear Paul trap on legs: four golden rods and a particle of his own',
@@ -264,6 +267,7 @@ export const ROBOT_GUIDES = {
 
   magnetic_trap: {
     robot: 'spiderBot',
+    hangar: { in: 'Give me a second. I’ve got six feet to land!', out: 'One second. Six legs to tuck in.' },
     name: 'Magnus',
     accent: '#3dff7a',
     tagline: 'a walking horseshoe magnet: north arm red, south arm blue, compass for an eye',
@@ -349,6 +353,7 @@ export const ROBOT_GUIDES = {
 
   two_tone_entanglement: {
     robot: 'twinToneBot',
+    hangar: { in: 'Anti: “Nearly there.” Stokes: “Which one of us lands first?”', out: 'Anti: “One bay.” Stokes: “Two heads. We’ll fit!”' },
     name: 'Anti & Stokes',
     accent: '#b04dff',
     tagline: 'the sideband twins: Anti (red, cools) and Stokes (blue, squeezes)',
@@ -433,12 +438,13 @@ export const ROBOT_GUIDES = {
 
   dark_focus_tweezer: {
     robot: 'nightOwlBot',
+    hangar: { in: 'One wingbeat, please. I’ve got my perch in focus.', out: 'Hoo’s in a hurry? Just folding my wings.' },
     name: 'Nyx',
     accent: '#ff4d6d',
     tagline: 'night owl on a post: bottle-beam eyes, SLM wings',
     bio: 'Night owl on an optical post, with bottle-beam eyes and SLM wings. Does her best work in the dark.',
     bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: -6.5, z: 4.5, yaw: 1.1, scale: 1.438 }, { x: -5, z: 4.5, yaw: 0.8, scale: 1.15 }, { x: -5, z: 4, yaw: 0.8, scale: 1 }],
+    spots: [{ x: -6.5, z: 3.8, yaw: 1.1, scale: 1.438 }, { x: -5, z: 4.5, yaw: 0.8, scale: 1.15 }, { x: -5, z: 4, yaw: 0.8, scale: 1 }],
     entrance: 'swoop',
     hello: 'Hoo’s there? Only me: Nyx, night owl. I swooped in from the dark at the back of the room, and the lab keeps a perch for me under the table. Very discreet. Very owl.',
     action: {

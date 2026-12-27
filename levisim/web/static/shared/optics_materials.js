@@ -5,6 +5,14 @@
 import * as THREE from 'three';
 import { buildLabSurroundings, installRoomHooks } from './lab_room.js';
 
+// Bound the first drawing buffer too, before the preview has loaded its controls.
+export const GUIDE_PIXELS = 960000;
+export function labPixelRatio(container, budget = GUIDE_PIXELS) {
+  const pixels = Math.max(1, container.clientWidth * container.clientHeight);
+  const limit = document.body?.hasAttribute?.('data-bots') ? Math.sqrt(budget / pixels) : 2;
+  return Math.min(window.devicePixelRatio, limit);
+}
+
 /**
  * Generates procedural color, roughness, and bump CanvasTextures for a
  * black-anodized (or brushed stainless) optical breadboard with M6 tapped holes.
