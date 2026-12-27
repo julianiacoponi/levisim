@@ -73,9 +73,9 @@ class ForceElement(StateVersioned):
     - is_time_dependent [False]: True if `force` depends explicitly on t beyond switching on and off
       (a `PaulTrap`); `Trap.static_force` then uses the time-averaged `static_force`
     - noise_in_simulation [False]: True if the simulations without a cavity, `Trap.theory` and `Trap.T_eff`
-      add the element's `noise` as extra white force noise. A `PaulTrap` (electrode noise) and an
-      `EddyCurrentDamping` have it on; the photon recoil of a `Tweezer` is left out, with a
-      LevisimWarning where it matters, unless you set it to True
+      add the element's `noise` as extra white force noise. A `PaulTrap` (electrode noise), an
+      `EddyCurrentDamping` and a `VectorialTweezer` (photon recoil) have it on; the photon recoil of a
+      `Tweezer` is left out, with a LevisimWarning where it matters, unless you set it to True
 
     Every attribute assignment (``element.r0 = ...``) bumps the element's state version, which is
     what a `Trap` keys its cached stiffness on; assign an array attribute rather than changing it in

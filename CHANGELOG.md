@@ -40,7 +40,7 @@ platform for levitated optomechanics.
   Piotrowski 2023) with a phonon readout from the Lyapunov equation, first-author institutions and
   research groups in the papers library, lab logos and favicons, the g∧a logo and idents, and robot
   shows in the character select.
-- **Notebooks:** one reproduction notebook per paper (22 papers), linked from each paper in the web
+- **Notebooks:** one reproduction notebook per paper (23 papers), linked from each paper in the web
   labs' papers library and the landing page; animated GitHub-rendered showcases; and two Fortran
   notebooks beside `fortran/benchmark.ipynb`.
 - **Directional-noise analysis (`levisim.analysis.spectral_estimates`):** `block_spectra` (windowed
@@ -54,6 +54,14 @@ platform for levitated optomechanics.
   `docs/guide/measured_spectra.md`.
 - **Structured dark-focus trapping (`DarkFocusTweezer`):** optical bottle-beam potential, quartic
   anharmonic well analysis, non-Gaussian Boltzmann PDFs, and excess kurtosis.
+- **Radially and azimuthally polarised light:** `FocussingOptics(polarisation='radial')` and `'azimuthal'` give the
+  focal field of a doughnut beam (E, H, their gradient, Poynting vector and forces), and
+  `FocussingOptics.transmission` the part of the beam that passes the lens. The new force element
+  `VectorialTweezer` makes a trap of any `FocussingOptics`, linear light included: gradient force, radiation
+  pressure on request, and photon recoil, in `Trap`, `MultiTrap` and the simulations in free space. The force on a
+  small sphere agrees with the exact Lorenz-Mie one (see `docs/guide/vector_beams.md`). `FocalExpansion` and
+  `levisim.ga.tweezer_focus`, which describe linear polarisation, raise a `ValueError` for the new beams. Results
+  for linear light are unchanged.
 - **Modern Fortran 2008 C-ABI engine (`fortran/`):** double-precision multi-particle cavity QLT and
   free-space stochastic integrators with `ctypes` bindings (`levisim_fortran.py`) and self-tests.
 - **Streamlined 1.0 documentation & README:** consolidated Sphinx site into a flat researcher

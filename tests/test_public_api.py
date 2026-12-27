@@ -66,7 +66,7 @@ def test_constants_reexports_are_listed():
     'MultiTrap', 'Trap', 'Cavity', 'Bead', 'Gas', 'Tweezer', 'FocussingOptics', 'Kick',
     'Dimension', 'Simulation', 'FreeSpaceSimulation', 'CavitySimulation', 'RigidBodySimulation',
     'MultiParticleFreeSpaceSimulation', 'Experiment', 'Trace', 'logger', 'configure_logging', 'display_gif',
-    'PaulTrap', 'MagneticTrap', 'DarkFocusTweezer', 'OpticalBinding', 'MeissnerImagePlane',
+    'PaulTrap', 'MagneticTrap', 'DarkFocusTweezer', 'VectorialTweezer', 'OpticalBinding', 'MeissnerImagePlane',
     'NonlinearCavityModel', 'output_modes', 'quadrature_squeezing',
     'Sphere', 'Spheroid', 'Ellipsoid', 'Dumbbell', 'Material',
     'mie', 'materials', 'rotation', 'gas_damping', 'coherent_scattering',

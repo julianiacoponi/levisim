@@ -42,6 +42,7 @@ __all__ = [
     'Trap',
     'Tweezer',
     'UniformElectricField',
+    'VectorialTweezer',
     'coherent_scattering',
     'cross_check_kick_indices',
     'find_kicks',
@@ -92,3 +93,4 @@ from levisim.physics.shapes import Cylinder, Disk, Dumbbell, Ellipsoid, Rod, Sph
 from levisim.physics.tabulated import TabulatedParticle
 from levisim.physics.trap import MissingOpticalFieldError, Trap
 from levisim.physics.tweezer import Tweezer
+from levisim.physics.vectorial_tweezer import VectorialTweezer
