@@ -202,9 +202,8 @@ def test_landing_page_counts_six_labs():
     # the labs' own logo (levilabs, in the spectrum of the six labs) and its favicons
     for asset in ('./brand/levilabs_favicon.ico', './brand/levilabs_favicon.svg'):
         assert asset in page
-    # the logo is drawn inline: |levisim>, which becomes |levilabs> on hover (sim lifted away, labs lowered in)
-    assert page.count('class="lg-logo on-') == 2 and "logo.classList.add('play')" in page
-    assert '.play #lgd .lg-out {' in page and '.play #lgd .lg-in {' in page
+    # the logo is drawn inline: |levisim>, whose cursor types |levilabs> under the pointer (tests/test_web_round_i.py)
+    assert page.count('class="lg-logo on-') == 2 and page.count('a:is(:hover, :focus-visible) > #lg') > 2
 
 
 def test_papers_section_is_grouped_by_kind_without_the_first_author_year_note():
