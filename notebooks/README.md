@@ -8,7 +8,7 @@ Jupyter notebooks that use `levisim`, from short API tutorials and live GitHub-p
 | [`showcase/`](showcase/) | Eight fundamental-physics showcases, including **two live GitHub-playable animated GIF notebooks** (cavity hybridisation & impulse/cross-correlation force compass). Rendered in the docs gallery. | kept (light + inline GIFs) |
 | [`papers/`](papers/) | Twenty-three published experiments and proposals recomputed with `levisim`, grouped by topic (`cavity/`, `optics/`, `rotation/`, `binding/`, `paul/`, `magnetic/`, `gravity/`) and named `<year>_<first_author>_<title>_<journal>.ipynb`. Rendered in the docs gallery and linked directly from the 3D Web Labs Papers drawer/window. | kept (light) |
 | [`cavity/`](cavity/) | Two focused theory companions behind the multi-particle cavity closed form: `series/hybridisation_number_theory.ipynb` (OEIS/derangement counting) and `phases/zoo_of_phase_dependent_functions.ipynb` (outputs stripped). | light / stripped |
-| [`optics/`](optics/) | Streamlined single-particle Richards–Wolf focal-field companion (`focussing_optics_plots.ipynb`). | kept (light) |
+| [`optics/`](optics/) | Streamlined single-particle Richards–Wolf focal-field companion (`focussing_optics_plots.ipynb`), with radially and azimuthally polarised light. | kept (light) |
 | [`../fortran/`](../fortran/) | Three compiled Fortran engine notebooks: `benchmark.ipynb` (Fortran vs. NumPy/Numba), `high_throughput_phase_maps_and_ensembles.ipynb` (10,000-point stability map + $8\times 10^6$-step Monte Carlo ensemble), and `native_lfortran_demo.ipynb` (pure Fortran 2008 cells). | kept (light) |
 
 *(Older thesis-era exploratory drafts formerly under `notebooks/archive/` and redundant static scratchpads under `notebooks/cavity/` were retired for `1.0.0` and remain accessible in git history.)*
@@ -96,7 +96,7 @@ Run times were measured on a four-core Linux machine with `numba`; ✓ marks not
 | --- | --- | --- | --- |
 | [`cavity/series/hybridisation_number_theory`](cavity/series/hybridisation_number_theory.ipynb) | counting derangement power-series terms against closed forms & OEIS sequences | ~10 s | ✓ |
 | [`cavity/phases/zoo_of_phase_dependent_functions`](cavity/phases/zoo_of_phase_dependent_functions.ipynb) | compendium of scalar phase-dependent functions behind the closed form, all definitions checked against the determinant (outputs stripped) | ~2 min | |
-| [`optics/focussing_optics_plots`](optics/focussing_optics_plots.ipynb) | streamlined Richards–Wolf focal diffraction integrals, ellipticity vs. NA, 2D intensity maps, and gradient forces | ~3 s | ✓ |
+| [`optics/focussing_optics_plots`](optics/focussing_optics_plots.ipynb) | streamlined Richards–Wolf focal diffraction integrals, ellipticity vs. NA, 2D intensity maps, and gradient forces; radially and azimuthally polarised light, with a simulated trap | ~10 s | ✓ |
 | [`../fortran/benchmark`](../fortran/benchmark.ipynb) | `liblevisim_fortran` vs. NumPy (and optional Numba) across stochastic RK4/Heun and cavity QLT | ~30 s | ✓ (`fortran`) |
 | [`../fortran/high_throughput_phase_maps_and_ensembles`](../fortran/high_throughput_phase_maps_and_ensembles.ipynb) | 10,000-point 2D cavity stability phase diagram + 200-trajectory ($8\times 10^6$-step) Monte Carlo ensemble | ~5 s | ✓ (`fortran`) |
 | [`../fortran/native_lfortran_demo`](../fortran/native_lfortran_demo.ipynb) | native Fortran 2008 (`LFortran` / `gfortran`) notebook with GitHub/Sphinx Fortran syntax highlighting | ~1 s | ✓ (`fortran`) |

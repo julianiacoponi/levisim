@@ -29,7 +29,7 @@ flowchart TD
     subgraph PHYS["Single-Particle Physics  (levisim.physics)"]
         direction LR
         MAT["Material & Particle<br/>(Sphere/Bead, Spheroid,<br/>Ellipsoid, Dumbbell, Mie)"]:::physics
-        FIELDS["ForceElement Fields<br/>(Tweezer, DarkFocusTweezer,<br/>FocussingOptics, PaulTrap,<br/>MagneticTrap, Meissner, Gravity)"]:::physics
+        FIELDS["ForceElement Fields<br/>(Tweezer, VectorialTweezer,<br/>DarkFocusTweezer, PaulTrap,<br/>MagneticTrap, Meissner, Gravity)"]:::physics
         TRAP["Trap & Gas & Cavity<br/>(coherent_scattering,<br/>gas_damping, rotation)"]:::physics
         INTER["Pairwise Interactions<br/>(Coulomb, Gravity,<br/>Casimir, OpticalBinding)"]:::physics
         MAT --> TRAP

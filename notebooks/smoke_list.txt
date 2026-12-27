@@ -67,4 +67,4 @@ papers/magnetic/2020_vinante_meissner_levitated_micromagnet_prapplied.ipynb     
 
 # theory & optics companions
 cavity/series/hybridisation_number_theory.ipynb                                        180   # [9 s]
-optics/focussing_optics_plots.ipynb                                                    180   # [4 s]
+optics/focussing_optics_plots.ipynb                                                    180   # [10 s]

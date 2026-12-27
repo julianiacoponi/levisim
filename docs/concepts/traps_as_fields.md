@@ -48,13 +48,14 @@ Every element subclasses {class}`~levisim.physics.fields.base.ForceElement` and 
 | `damping_rates(particle)` | Linear damping rates $(\Gamma_x, \Gamma_y, \Gamma_z)$ giving $-\Gamma_j p_j$ | 2π·Hz |
 | `is_optical`, `is_time_dependent` | Flags for optical-field lookup and secular averaging | bool |
 | `simulation_group` | Kind of force: `'field'` (default), `'damping'`, `'kick'`, `'recoil'` or `'gravity'` ([below](#optical-only-quantities-and-time-domain-dispatch)) | str |
-| `noise_in_simulation` | Whether the simulations in free space, `Trap.theory` and `Trap.T_eff` add `noise`: yes for a `PaulTrap` and an `EddyCurrentDamping`; no for a `Tweezer`, whose photon recoil is left out, with a `LevisimWarning` where it matters, until you set this to `True` | bool |
+| `noise_in_simulation` | Whether the simulations in free space, `Trap.theory` and `Trap.T_eff` add `noise`: yes for a `PaulTrap`, an `EddyCurrentDamping` and a `VectorialTweezer`; no for a `Tweezer`, whose photon recoil is left out, with a `LevisimWarning` where it matters, until you set this to `True` | bool |
 
 ### Built-in force elements
 
 | Element | Force / potential | Stiffness | Noise |
 |---|---|---|---|
 | `Tweezer` | Gradient force $\tfrac{1}{4}\mathrm{Re}(\alpha_\text{eff})\nabla\lvert E\rvert^2$ | Analytic at focus, central diff. elsewhere | Photon recoil $S_j$ |
+| `VectorialTweezer(optics)` | Gradient force (and radiation pressure, if asked for) of the full focal field of a `FocussingOptics` with linear, radial or azimuthal polarisation, on a small sphere ([guide](../guide/vector_beams.md)) | Central differences | Photon recoil |
 | `DarkFocusTweezer` | Gradient force of an optical bottle beam ($l=0, p=0/1$ LG superposition) on a sphere with $n_p < n_m$, the light averaged over its volume; no radiation pressure ([guide](../guide/dark_focus.md)) | Analytic (radial: harmonic for a finite sphere, zero for a point dipole at $\theta = \pi$) | — |
 | `HarmonicPotential(K, centre)` | $-K(\mathbf r - \mathbf c)$ | $K$ | — |
 | `Gravity(g, direction)` | $m_n g\,\hat{\mathbf d}$ | 0 | — |
@@ -75,7 +76,8 @@ the weights $c_j$ are derived in [Particles, materials, and shapes](particles_an
 
 `MultiTrap` linearises the forces of all elements and takes their noise and friction as thermal baths next
 to that of the gas (`Dimension.Γ_gas`, `Dimension.element_heating_rate`, `Dimension.bath_phonons`): the
-electrode noise of a `PaulTrap`, the eddy currents of an `EddyCurrentDamping`. `Feedback` and the directed
+electrode noise of a `PaulTrap`, the eddy currents of an `EddyCurrentDamping`, the photon recoil of a
+`VectorialTweezer`. `Feedback` and the directed
 noise $\beta$ are no thermal baths. The linear theory leaves them out, also the default ones of the
 shorthand, and says so with a `LevisimWarning` if you ask for them in `trap_kwargs`; use
 `FreeSpaceSimulation`, or `simulate(model='nonlinear', feedback=True)` for the damping.
@@ -157,7 +159,7 @@ also when it is shorter than one. The `damping_rates` of an element damp the mom
 The compiled Numba kernel (`levisim.simulation.backends.numba_elements`) accelerates `Tweezer`,
 `PaulTrap`, `MagneticTrap` (analytic sources), `HarmonicPotential`, `UniformElectricField`,
 `Feedback`, `EddyCurrentDamping`, `Kick`, `PhotonRecoil`, and `Gravity`. Elements without a compiled
-kernel (e.g. `DarkFocusTweezer`, `MeissnerImagePlane`, `CallableField`, or custom subclasses), and
+kernel (e.g. `VectorialTweezer`, `DarkFocusTweezer`, `MeissnerImagePlane`, `CallableField`, or custom subclasses), and
 simulations, traps, tweezers and interactions of a subclass that replaces a force or another part of the time
 loop, automatically fall back to the NumPy loop under `backend='auto'` (see
 [Performance and Fortran](../guide/performance_and_fortran.md)). Element dispatch is frozen at the

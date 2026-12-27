@@ -6,8 +6,9 @@ a free-space optical tweezer (or any composable `Trap`), paired with `SpectralDe
 remains deprecated until 2.0.
 
 For related time-domain solvers, see `RigidBodySimulation` in [Rotation](../concepts/rotation.md),
-`MultiParticleFreeSpaceSimulation` in [Interactions](../concepts/interactions.md), and
-`DarkFocusTweezer` in [Dark-focus optical bottle traps](dark_focus.md).
+`MultiParticleFreeSpaceSimulation` in [Interactions](../concepts/interactions.md),
+`DarkFocusTweezer` in [Dark-focus optical bottle traps](dark_focus.md), and
+`VectorialTweezer` in [Radially and azimuthally polarised light](vector_beams.md).
 
 ## Physical model
 
