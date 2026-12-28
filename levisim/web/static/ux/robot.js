@@ -979,22 +979,29 @@ export function attach(lab) {
     robot.scale.setScalar(Math.max(0.001, pose.scale));
     rs.rotors = pose.rotors;
     if ('levReach' in rs) {
-      // The first part of the bay slide already extends beyond its lip.
-      // Land each field on the actual surface below the guide's centre.
       const [x,y,z] = pose.pos;
-      const front = (x-SHELF.centre[0])*Math.sin(SHELF.yaw) + (z-SHELF.centre[1])*Math.cos(SHELF.yaw);
-      const table = state.table;
-      const inset = table ? Math.min(x-table.min.x,table.max.x-x,z-table.min.z,table.max.z-z) : -1;
-      let ground = FLOOR_Y, radius = 2;
-      if (pose.inBay && front<=SHELF.depth/2) {
-        ground = (tr.dir==='in' ? tr.from : tr.to).pos[1];
-        radius = (SHELF.depth/2-front)/pose.scale;
-      } else if (inset>=0) {
-        ground = table.max.y;
-        radius = inset/pose.scale;
+      rs.levReach = Math.max(0,y-FLOOR_Y)/pose.scale;
+      rs.levRadius = 2;
+      if (pose.inBay) {
+        rs.levEdge = null;
+        const front = (x-SHELF.centre[0])*Math.sin(SHELF.yaw) + (z-SHELF.centre[1])*Math.cos(SHELF.yaw);
+        if (front<=SHELF.depth/2) {
+          const dock = tr.dir==='in' ? tr.from : tr.to;
+          rs.levReach = Math.max(0,y-dock.pos[1])/pose.scale;
+          rs.levRadius = Math.max(.12,(SHELF.depth/2-front)/pose.scale);
+        }
+      } else if (state.table) {
+        // Signed distance to the nearest lip and its inward normal, in guide
+        // units. The same positions produce the same split in either direction.
+        const {min,max} = state.table;
+        const left = x-min.x, right = max.x-x, back = z-min.z, front = max.z-z;
+        const inset = Math.min(left,right,back,front);
+        const edge = rs.levEdge ??= {};
+        edge.inset = inset/pose.scale;
+        edge.nx = inset===left ? 1 : inset===right ? -1 : 0;
+        edge.nz = edge.nx ? 0 : inset===back ? 1 : -1;
+        edge.reach = Math.max(0,y-max.y)/pose.scale;
       }
-      rs.levReach = Math.max(0,y-ground)/pose.scale;
-      rs.levRadius = Math.max(.12,radius);
       if ('charge' in rs) rs.charge = pose.charge || 0;
       else {
         rs.lev = pose.lev || 0;
@@ -1041,6 +1048,7 @@ export function attach(lab) {
       robot.rotation.set(0, tr.to.yaw, 0, 'YXZ');
       state.travel = null;
       clearJump();
+      if ('levReach' in rs) rs.levEdge = null;
       if ('lev' in rs) rs.lev = 0;
       if ('spread' in rs) rs.spread = 0;
       if (tr.dir === 'in') land(t);

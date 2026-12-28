@@ -203,6 +203,7 @@ export function buildShelfRobot(key, mats = {}) {
     robot.traverse(o => { if (o.material?.transmission) o.material.transmission = 0; });
   }
   robot.userData.baked = bakeStaticParts(robot);
+  robot.userData.levitation?.userData.prepareDesk();
   if (key === 'spiderBot') robot.userData.state.walk = 0;
   robot.userData.tick(0);
   return robot;

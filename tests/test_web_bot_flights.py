@@ -176,13 +176,16 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
     r.call();
     for (let dir=0;dir<2;dir++) {
       if (dir) r.sendHome();
-      const bot = s.robot, pad = bot.getObjectByName('pressure-wave');
-      const column = bot.getObjectByName('lift-column');
+      const bot = s.robot;
+      const fields = bot.userData.levitation.children.map(root => ({
+        root, pad:root.getObjectByName('pressure-wave'), column:root.getObjectByName('lift-column')
+      }));
       const dock = r.shelf.userData.placeOf(LAB);
       const tr = s.travel;
       const t0 = tr.t0;
       const start = shots.length;
       let floor = 0, desk = 0, shelf = 0, inFront = 0;
+      let overlap = 0, previous = dir ? 1 : 0, maxStep = 0;
       for(let i=1;i<200;i++) {
         tr.t0 = t0 - tr.T*i/200;
         r.frame();
@@ -201,23 +204,50 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
           floor++;
           if (z>5.4) inFront++;
         }
-        pad.getWorldPosition(contact);
-        if (!inBay) {
-          local.copy(contact).project(app.camera);
-          if (local.y < -.83 || Math.abs(local.x) > .95) out.offscreen++;
+        let power = 0, onDesk = 0;
+        for (const {root,pad,column} of fields) {
+          if (!root.visible) continue;
+          const {bend, power:light} = pad.material.uniforms;
+          power += light.value;
+          pad.getWorldPosition(contact);
+          pad.localToWorld(edge.set(.55,.2,0));
+          column.localToWorld(tip.set(bend.value.x,-1,bend.value.y));
+          const aboveDesk = !inBay && contact.y > FLOOR_Y/2;
+          const targetY = inBay ? dock.pos[1] : aboveDesk ? 0 : FLOOR_Y;
+          out.error = Math.max(out.error,Math.abs(contact.y-targetY),
+            Math.abs(edge.y-contact.y),tip.distanceTo(contact));
+          if (!inBay) {
+            local.copy(contact).project(app.camera);
+            if (local.y < -.83 || Math.abs(local.x) > .95) out.offscreen++;
+            if (aboveDesk) onDesk += light.value;
+            // Each whole ripple must stay on its own side of the front lip.
+            if (x < 0 && z > 4) {
+              const radius = pad.getWorldScale(local).x;
+              const clearance = aboveDesk ? 5.4-contact.z : contact.z-5.4;
+              out.error = Math.max(out.error,radius-clearance);
+            }
+          }
         }
-        pad.localToWorld(edge.set(.55,.2,0));
-        column.localToWorld(tip.set(0,-1,0));
-        out.error = Math.max(out.error,Math.abs(contact.y-surface),
-          Math.abs(edge.y-contact.y), Math.abs(contact.x-x), Math.abs(contact.z-z),tip.distanceTo(contact));
+        const rs = bot.userData.state;
+        out.error = Math.max(out.error,Math.abs(power-(rs.charge ?? rs.lev)));
+        const share = onDesk/power;
+        if (share>.05 && share<.95) overlap++;
+        const step = (share-previous)*(dir ? -1 : 1);
+        if (step < -.001) throw Error('field reversed while crossing the lip');
+        maxStep = Math.max(maxStep,step);
+        previous = share;
       }
-      out.trips.push([floor,desk,shelf,inFront,shots.length-start,shots[start],app.camera.position.toArray()]);
+      out.trips.push([floor,desk,shelf,inFront,shots.length-start,shots[start],app.camera.position.toArray(),
+        overlap,maxStep,previous]);
       tr.t0 = t0-tr.T-1;
       r.frame();
     }
     """)
     assert result['error'] < .02 and result['offscreen'] == 0, result
-    for floor, desk, shelf, in_front, count, shot, end in result['trips']:
+    for direction, trip in enumerate(result['trips']):
+        floor, desk, shelf, in_front, count, shot, end, overlap, max_step, final_share = trip
+        assert overlap >= 8 and max_step < .15, trip
+        assert final_share == 1 - direction
         assert min(floor, desk, shelf, in_front) > 0
         assert count == 1
         assert 24 < shot[0][2] < 27 and shot[1][1] < 2
