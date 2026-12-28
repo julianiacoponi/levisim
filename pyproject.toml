@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "levisim"
-version = "1.0.0rc1"
+version = "1.0.0"
 description = "A simulation platform for levitated-particle physics: optical, electric and magnetic traps, cavities, rotation, interactions and quantum states, by analytic theory and stochastic simulation, with interactive 3D web labs"
 readme = { file = "PYPI_README.md", content-type = "text/markdown" }
 authors = [
@@ -20,7 +20,7 @@ keywords = [
   "nanoparticles", "entanglement", "physics simulation",
 ]
 classifiers = [
-  "Development Status :: 4 - Beta",
+  "Development Status :: 5 - Production/Stable",
   "Intended Audience :: Science/Research",
   "Topic :: Scientific/Engineering :: Physics",
   "Operating System :: OS Independent",

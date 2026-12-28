@@ -6,8 +6,11 @@ releases.
 
 ## [Unreleased]
 
-Upcoming `1.0.0` stable release of `levisim` — a complete Python (and Fortran 2008) simulation
-platform for levitated optomechanics.
+## [1.0.0] - 2026-12-28
+
+The 1.0 release of `levisim`: a complete Python (and Fortran 2008) simulation
+platform for levitated optomechanics. The notes compare it with `1.0.0rc1`. If you come from 0.1.x, read the
+section on `1.0.0rc1` too, because its changed defaults change results of 0.1.x.
 
 ### Highlights since `1.0.0rc1`
 - **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite, compressed
@@ -30,7 +33,7 @@ platform for levitated optomechanics.
   Quantum Inf. 6, 12 (2020) in Cl(3, 2) and is tested against `MultiTrap` with `NewtonianGravity`.
   `libration.torque` now takes a typed response and field (with an optional wavenumber for the
   recoil torque); `algebra.I`, `relative` and `relative_wedge` are gone.
-- **Web labs, rounds H and I:** ground-state presets for the cavity lab (Delić 2020 and
+- **More for the web labs:** ground-state presets for the cavity lab (Delić 2020 and
   Piotrowski 2023) with a phonon readout from the Lyapunov equation, first-author institutions and
   research groups in the papers library, lab logos and favicons, the g∧a logo and idents, and robot
   shows in the character select.
@@ -111,7 +114,8 @@ of 615 passed every test before the audit, none does now. The sixteen issues hol
 - `SpectralDensityEstimate.fit_PSD` has lost `A0`, `ftol` and `maxfev`; `fit_params` has the white floor as a fourth
   entry; `Γ` is `Γfit`. Lines that the segments do not resolve give a warning and `None`.
 - `Experiment` takes the traces of `.bin` files as counts unless `volts_per_count` is given. `Experiment` and
-  `SpectralDensityEstimate` raise a `TypeError` for unknown keywords, like the other classes.
+  `SpectralDensityEstimate` raise a `TypeError` for unknown keywords. So do `Trap`, `Tweezer`, `Bead`, `Gas`,
+  `Cavity` and `MultiTrap`, which ignored them up to 1.0.0rc1.
 - Two `MagneticTrap` or two `EddyCurrentDamping` elements in one `Trap` raise a `ValueError`, since energy and
   friction are quadratic in the total field. Pass one element with the sum of the sources.
 - `brownian_bath=True` works with the three linear-amplifier methods. The other methods, and the functions that they
@@ -131,7 +135,11 @@ of 615 passed every test before the audit, none does now. The sixteen issues hol
 - Gone since 1.0.0rc1, before the audit: `levisim.core.elk` with the `elk` extra and the `levisim-logs` command,
   `levisim.core.testing`, `levisim.multiphysics.utils.comparison`, the stored pickles of the power series and
   `Trap.Sψψ`. `find_kicks` and its companions moved from `levisim.core.utils` to `levisim.physics.kick`.
-- The `fast` extra needs numba 0.60 or newer.
+- Fewer names at the top level since 1.0.0rc1: `from levisim import *` gives 166 of them instead of 335. Most of the
+  others are still in their modules, such as `two_tone_drive` in `levisim.multiphysics.two_tone`.
+- `pip install levisim` no longer installs sympy (the `notebooks` extra does), and the extras `notify` and `video` are
+  gone. The `fast` extra needs numba 0.60 or newer.
+- The web labs need the extra `labs`, and their command is `levisim-labs` instead of `levisim-web`.
 
 #### Fixed
 
@@ -247,7 +255,7 @@ line of your script. The new ones say when
 - **Non-spherical gas damping (#175):** honours `Gas(vth=...)`.
 - **Small correctness and docs fixes (#177):** among them a broken docs snippet and cross-reference,
   stale test-file names and notebook counts, agreeing notebook runtimes, the docs version read from
-  the package, and a `preferred-citation` in `CITATION.cff` (dated at the `1.0.0rc1` release).
+  the package, and a `preferred-citation` in `CITATION.cff`.
 
 ### Changed
 - **The web labs are an optional extra:** `pip install levisim` leaves out their 2.2 MB of pages and
@@ -257,9 +265,8 @@ line of your script. The new ones say when
   lists the files behind the extra as `levisim-labs`; they stay in this repository (`levisim/web/`)
   and are released together with levisim.
 - **README and metadata:** levisim is described as a simulation platform for levitated-particle
-  physics, with its origins in three levitated cavity optomechanics papers; the full-quality logo
-  animation is back; each lab's robot sticker is in the labs table; geometric algebra has its own
-  section.
+  physics, with its origins in three levitated cavity optomechanics papers; each lab's
+  robot sticker is in the labs table; geometric algebra has its own section.
 - **CI hardening (#176):** node calls in the tests time out (one shared `run_node` helper), every
   workflow job has a time limit, pushes run CI on `main` only, the full-optional job installs the
   pinned `three` package so the 3D scene tests run, the notebook lint runs on Python 3.13, and the

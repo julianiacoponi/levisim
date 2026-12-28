@@ -12,7 +12,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "levisim-labs"
-version = "1.0.0rc1"
+version = "1.0.0"
 description = "Interactive 3D web labs for levisim: Three.js benches for levitated-particle experiments, served locally with the Python library behind them"
 readme = { file = "README.md", content-type = "text/markdown" }
 authors = [
@@ -21,7 +21,7 @@ authors = [
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-dependencies = ["levisim==1.0.0rc1"]
+dependencies = ["levisim==1.0.0"]
 
 [project.scripts]
 levisim-labs = "levisim.web.server:main"

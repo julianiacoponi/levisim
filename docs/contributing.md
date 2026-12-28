@@ -39,14 +39,29 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
   `levisim/web/static/`; regenerate via `python docs/brand/make_brand_assets.py` (check with
   `--check`; see `docs/brand/README.md`).
 - **Release checklist:**
-  1. Bump `version` in `pyproject.toml`, `levisim/web/pyproject.toml` (the `levisim-labs`
-     distribution: its `version` and its `levisim==` pin), `levisim/__init__.py` and `CITATION.cff` (its top level and
-     `preferred-citation`, both with `date-released`; `docs/conf.py` reads the package's version),
-     and add a dated `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` (verified by
-     `tests/test_packaging.py`).
-  2. Merge to `main` and publish a GitHub Release tagged `vX.Y.Z`. `.github/workflows/release.yml`
+  1. On the day of the release, set `version` in `pyproject.toml`, `levisim/web/pyproject.toml` (the
+     labs behind `levisim[labs]`: its `version` and its `levisim==` pin), `levisim/__init__.py` and
+     `CITATION.cff` (its top level and `preferred-citation`, both with `date-released`), and put a
+     `## [X.Y.Z] - YYYY-MM-DD` heading below `## [Unreleased]` in `CHANGELOG.md`. `docs/conf.py` reads
+     the package's version. Reinstall, because the test reads the installed version, and check:
+
+     ```sh
+     pip install -e ".[dev]"
+     python -m pytest tests/test_packaging.py
+     ```
+  2. Merge to `main`. To rehearse, run the workflow by hand (*Actions → release → Run workflow*): it
+     uploads to TestPyPI, which takes each version once.
+  3. Publish a GitHub Release with the new tag `vX.Y.Z` on `main`. `.github/workflows/release.yml`
      builds and validates (`twine check --strict`) the sdist and wheel, installs each into a clean
-     environment and runs the fast test suite against it, and uploads to PyPI via Trusted Publishing.
+     environment and runs the fast test suite against it. Then it uploads to PyPI via Trusted
+     Publishing, first `levisim` and then `levisim-labs`, and waits for an approval before each. Give
+     the second right after the first: until `levisim-labs` is there, `pip install "levisim[labs]"`
+     falls back to an older levisim.
+  4. The first upload of a package needs a publisher on PyPI (the comment at the top of `release.yml`
+     has the values). If an upload fails, correct the cause and use *Re-run failed jobs* in the same
+     run. PyPI never takes a version twice: a release that is broken is yanked (both packages) and
+     replaced by the next patch version. If the code has to change before anything is uploaded, delete
+     the GitHub Release and also its tag (`git push origin --delete vX.Y.Z`), and publish again.
 
 ## Building these docs
 
