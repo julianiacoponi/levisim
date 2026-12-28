@@ -15,6 +15,7 @@ import {
   buildDarkroomBackdrop,
   buildDarkroomEnvironment,
   createOpticsMaterials,
+  labPixelRatio,
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
@@ -54,12 +55,12 @@ export class TwoToneEntanglementScene {
     this.callbacks = callbacks || {};
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(labPixelRatio(container));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -91,7 +92,7 @@ export class TwoToneEntanglementScene {
 
     this.currentParams = null;
     this.currentTelemetry = null;
-    this.clock = new THREE.Clock();
+    this.clock = new THREE.Timer();
 
     this._buildLights();
     this.backdrop = buildDarkroomBackdrop(this.scene);
@@ -99,7 +100,7 @@ export class TwoToneEntanglementScene {
     this._bindDiegeticControls();
 
     window.addEventListener('resize', () => this.resize());
-    this._animate();
+    if (!document.body?.hasAttribute?.('data-bots')) this._animate();
   }
 
   _buildLights() {
@@ -314,7 +315,7 @@ export class TwoToneEntanglementScene {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
-    const t = this.clock.getElapsedTime();
+    const t = this.clock.update().getElapsed();
     this.controls.update();
     this.diegetic.update();
 

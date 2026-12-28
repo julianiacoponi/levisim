@@ -57,14 +57,14 @@ export class DiegeticController {
   /**
    * Smoothly animates camera & OrbitControls target to a preset bookmark.
    */
-  flyTo(pos, target, durationMs = 700) {
+  flyTo(pos, target, durationMs = 700, { easeIn = false } = {}) {
     this.camAnim = {
       startPos: this.camera.position.clone(),
       endPos: new THREE.Vector3(...pos),
       startTarget: this.controls.target.clone(),
       endTarget: new THREE.Vector3(...target),
       t0: performance.now(),
-      duration: durationMs,
+      duration: durationMs, easeIn,
     };
   }
 
@@ -72,8 +72,9 @@ export class DiegeticController {
     if (!this.camAnim) return;
     const elapsed = performance.now() - this.camAnim.t0;
     const u = Math.min(1, elapsed / this.camAnim.duration);
-    // Cubic ease-out
-    const k = 1 - Math.pow(1 - u, 3);
+    // A follow shot comes to rest before handing off to the next view.
+    // Start from zero velocity there. Keep ordinary bookmarks responsive.
+    const k = this.camAnim.easeIn ? u*u*u*(10 + u*(6*u - 15)) : 1 - Math.pow(1 - u, 3);
     this.camera.position.lerpVectors(this.camAnim.startPos, this.camAnim.endPos, k);
     this.controls.target.lerpVectors(this.camAnim.startTarget, this.camAnim.endTarget, k);
     this.controls.update();

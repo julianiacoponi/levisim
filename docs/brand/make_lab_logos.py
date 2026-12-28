@@ -299,7 +299,7 @@ def wordmark(word, dark, title):
         B.WORD = keep
 
 
-# the themes in use (see THEMES; `--options DIR` draws them all side by side)
+# the themes in use (see THEMES)
 LABS_THEME = 'spectrum-across'    # levilabs
 BOTS_THEME = 'spectrum-word'      # levibots
 GA_THEME = 'ember-word'           # levirotor (kept for the record; the GA page wears |levig∧a>)
@@ -350,13 +350,12 @@ def main(argv):
         tone = 'dark' if dark else 'light'
         (brand / f'levilabs_logo_{tone}.svg').write_text(levilabs_svg(dark))
     (brand / 'levilabs_favicon.svg').write_text(favicon('rainbow'))
-    # the landing page's logo, inline (it animates on hover)
+    # the landing page's logo, inline (so that the page's own link plays it, in both themes)
     page = root / 'levisim' / 'web' / 'static' / 'index.html'
     html = page.read_text(encoding='utf-8')
     a, b = '<!-- levilabs-logo:start -->', '<!-- levilabs-logo:end -->'
     if a in html and b in html:
-        inline = (landing_logo_svg(True).replace('class="lg-logo"', 'class="lg-logo on-dark"', 1) + '\n'
-                  + landing_logo_svg(False).replace('class="lg-logo"', 'class="lg-logo on-light"', 1))
+        inline = f'{landing_logo_svg(True)}\n{landing_logo_svg(False)}'
         html = html[:html.index(a) + len(a)] + '\n' + inline + '\n          ' + html[html.index(b):]
         page.write_text(html, encoding='utf-8')
     try:
@@ -367,6 +366,12 @@ def main(argv):
 
 
 # ------------------------------------------------------------------ the landing page's logo: |levisim> becomes |levilabs>
+# What the pointer sets off [s after it arrives]: the cursor deletes m, i and s; 'levi' lights up from the l on; the
+# cursor types l, a, b and s. When the pointer leaves, all of it runs backwards, BACK times as fast.
+DELETE, LIGHT, TYPE, END, BACK = (0.08, 0.17, 0.26), 0.3, (0.56, 0.69, 0.81, 0.95), 1.02, 1.35
+BEAT = 1.0   # one flash of the cursor: half of it off, half of it on [s]
+
+
 def _geometry(word):
     keep = B.WORD
     B.WORD = word
@@ -379,126 +384,101 @@ def _geometry(word):
         B.WORD = keep
 
 
-def _part(svg, pattern):
-    m = re.search(pattern, svg, re.S)
-    return m.group(0) if m else ''
+def _parts(svg, ids):
+    """The beam, the light, the v and the pearls of a word mark, whose own ids begin with `ids`."""
+    group = lambda gid: re.search(rf'<g id="{gid}"[^>]*>(.*?)</g>\n', svg, re.S).group(1)
+    return dict(beam=re.search(rf'<g id="{ids}beam-layers"[^>]*>.*?</g>', svg, re.S).group(0).replace(f' id="{ids}beam-layers"', ''),
+                light=re.findall(r'<circle [^>]*/>', group('halos')), pearls=re.findall(r'<circle [^>]*/>', group('spheres')),
+                cone=re.search(r'<path id="cone"[^>]* d="([^"]+)"', svg).group(1),
+                cursor=re.search(r'<rect id="cursor" (.*?) fill=', svg).group(1),
+                defs=re.search(r'<defs>(.*?)</defs>', svg, re.S).group(1))
 
 
-def landing_logo_svg(dark=True, theme=None, pid=None):
-    """An inline <svg> that shows |levisim> and, on hover (class `.play` or :hover on its link), lifts 'sim' away
-    on red tweezer beams and lowers 'labs' in on beams of the labs' theme, as the idents do: the ket's > and the
-    cursor slide one letter right, and levisim's red laser in the v gives way to the labs' theme."""
-    pid = pid or ('lgd' if dark else 'lgl')
-    n_, X, Y, PPE = B.n, B.X, B.Y, B.PPE
-    fa, Ga, Ka = _geometry('levısım')
+def landing_logo_svg(dark=True):
+    """
+    An inline <svg> of |levisim>, whose cursor flashes three times and rests for three beats, over and over. While the
+    link around it has the pointer or the keyboard's focus, the cursor deletes 'sim' and types 'labs', every letter in
+    one of the labs' colours, and then goes on flashing.
+
+    It takes no script, and nothing in it moves (so it is the same for a visitor who asks for less motion): all the
+    letters are there from the start, and a cursor, with the ket's '>' behind it, for every step. A part appears (class
+    `lg-in`), disappears (`lg-out`) or changes colour (`lg-lit`) at its time `--go`, and changes back at its time
+    `--back`; so the pointer may come and go at any moment.
+    """
+    pid = 'lgd' if dark else 'lgl'
+    n_, X, Y = B.n, B.X, B.Y
+    _, Ga, Ka = _geometry('levısım')
     fb, Gb, Kb = _geometry('levılabs')
     view = B.crop(B.logo_extent(Gb, Kb), B.PAD_TIGHT)
-    A = str(B.logo_svg(Ga, Ka, dark=dark, view=view, title='levisim')).replace('lv-', f'{pid}a-')
-    Bs = themed(str(B.logo_svg(Gb, Kb, dark=dark, view=view, title='levilabs')), theme or LABS_THEME, dark=dark)
-    Bs = Bs.replace('lv-', f'{pid}b-')
-    defs = _part(A, r'<defs>.*?</defs>')[6:-7] + _part(Bs, r'<defs>.*?</defs>')[6:-7]
-    ink = B.SNOW if dark else B.INK
-    adv = fb.adv('m')
-    shift = PPE * adv  # one letter, in frame pixels
+    sim = str(B.logo_svg(Ga, Ka, dark=dark, view=view, title='levisim')).replace('lv-', f'{pid}a-')
+    labs = themed(str(B.logo_svg(Gb, Kb, dark=dark, view=view, title='levilabs')), LABS_THEME, dark=dark).replace('lv-', f'{pid}b-')
+    a, b = _parts(sim, f'{pid}a-'), _parts(labs, f'{pid}b-')   # levisim's and levilabs'
+    ink, adv = B.SNOW if dark else B.INK, B.PPE * fb.adv('m')
+    # the labs' spectrum across the word, as in `themed`, but one colour per letter
+    word = THEMES[LABS_THEME]['word']
+    at = (lambda t: smooth(word, t, 0.18)) if dark else (lambda t: _deepen(smooth(word, t), 0.28))
+    colours = [at((i + 0.5) / 8) for i in range(8)]
 
-    def glyph_paths(G, idx):
-        return B.path_d(G['glyphs'][idx]['path'])
+    def when(t, **more):
+        return 'style="' + ';'.join(f'--{k}:{v}' for k, v in dict(more, go=f'{t:.3g}s', back=f'{(END - t) / BACK:.3g}s').items()) + '"'
 
-    # the ket: its bar stays, its > slides
-    K = Ka
-    col = K['color_dark'] if dark else K['color']
-    (bx, b0), (_, b1) = K['bar']
-    c = K['chevron']
-    stroke = f'fill="none" stroke="{col}" stroke-width="{n_(K["lw"] * PPE)}" stroke-linejoin="miter" stroke-miterlimit="10"'
-    bar = f'<path d="M{n_(X(bx))} {n_(Y(b1))}V{n_(Y(b0))}" {stroke}/>'
-    chevron = (f'<path d="M{n_(X(c[0][0]))} {n_(Y(c[0][1]))}L{n_(X(c[1][0]))} {n_(Y(c[1][1]))}L{n_(X(c[2][0]))} '
-               f'{n_(Y(c[2][1]))}" {stroke}/>')
-    top = view[1] - 40
+    def part(cls, t, body, **more):
+        return f'<g class="lg-t lg-{cls}" {when(t, **more)}>{body}</g>'
 
-    def beam(x, colour, k):
-        """a tweezer beam down onto a letter (a soft vertical line, brightest at the letter)"""
-        g = f'{pid}-tw{k}'
-        defs_ = (f'<linearGradient id="{g}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{colour}" stop-opacity="0"/>'
-                 f'<stop offset="0.7" stop-color="{colour}" stop-opacity="0.55"/><stop offset="1" stop-color="{colour}" stop-opacity="0.9"/></linearGradient>')
-        y1 = Y(fb.xh * 0.5)
-        return defs_, (f'<rect class="lg-beam" x="{n_(x - 5)}" y="{n_(top - 260)}" width="10" height="{n_(y1 - top + 260)}" '
-                       f'fill="url(#{g})" filter="url(#{pid}-soft)"/>'
-                       f'<circle class="lg-beam" cx="{n_(x)}" cy="{n_(y1)}" r="16" fill="{colour}" opacity="0.35" filter="url(#{pid}-soft)"/>')
+    def letter(G, i, fill, more=''):
+        return f'<path{more} d="{B.path_d(G["glyphs"][i]["path"])}" fill="{fill}"/>'
 
-    extra_defs = f'<filter id="{pid}-soft" x="-200%" y="-20%" width="500%" height="140%"><feGaussianBlur stdDeviation="3"/></filter>'
-    # 'levi': the l, e and ı, in ink (levisim) and in the labs' letters (levilabs)
-    levi = ''.join(glyph_paths(Ga, i) for i in (0, 1, 3))
-    word_fill = f'url(#{pid}b-word)' if f'{pid}b-word' in Bs else ink
-    # the letters that leave: s, ı (with its pearl), m
-    outs = []
-    for k, i in enumerate((4, 5, 6)):
-        g = Ga['glyphs'][i]
-        e = g['path'].get_extents()
-        x = X(0.5 * (e.x0 + e.x1))
-        d_, b_ = beam(x, B.RED, f'a{k}')
-        extra_defs += d_
-        pearl = ''
-        if g['ch'] == 'ı':
-            dot = Ga['dots'][1]
-            pearl = (f'<circle cx="{n_(X(dot["x"]))}" cy="{n_(Y(dot["y"]))}" r="{n_(PPE * dot["glow_r"])}" fill="url(#{pid}a-halo)"/>'
-                     + B.sphere_svg(X(dot['x']), Y(dot['y']), PPE * dot['r'], f'{pid}a-pearl'))
-        outs.append(f'<g class="lg-out lg-o{k}">{b_}<path d="{glyph_paths(Ga, i)}" fill="{ink}"/>{pearl}</g>')
-    # the letters that arrive: l, a, b, s, in the labs' letters, on beams of the theme's colours
-    ins = []
-    pal = THEMES[theme or LABS_THEME].get('word') or THEMES[theme or LABS_THEME]['v']
-    for k, i in enumerate((4, 5, 6, 7)):
-        g = Gb['glyphs'][i]
-        e = g['path'].get_extents()
-        x = X(0.5 * (e.x0 + e.x1))
-        d_, b_ = beam(x, smooth(pal, (i - 0.5) / 8), f'b{k}')
-        extra_defs += d_
-        ins.append(f'<g class="lg-in lg-i{k}">{b_}<path d="{glyph_paths(Gb, i)}" fill="{word_fill}"/></g>')
-    # the light of each state: levisim's (red) and levilabs' (the theme), less the letters and the ket
-    def light(S, p):
-        parts = [_part(S, r'<g id="bloom">.*?</g>(?=\n<g id="halos">)'),
-                 _part(S, rf'<g id="{p}-beam-layers".*?</g>'), _part(S, r'<g id="underglow">.*?</g>'),
-                 _part(S, r'<g id="halos">.*?</g>')]
-        halos = parts[3]
-        if p == f'{pid}a':
-            # levisim: its second pearl's halo goes with the ı that leaves
-            hs = re.findall(r'<circle [^>]*/>', halos)
-            halos = '<g>' + ''.join(hs[:2]) + '</g>'
-        parts[3] = halos
-        cone = _part(S, r'<path id="cone"[^>]*/>').replace('id="cone" ', '')
-        sph = _part(S, r'<g id="spheres">.*?</g>')
-        circles = re.findall(r'<circle [^>]*/>', sph)
-        sph = '<g>' + ''.join(circles[:4]) + '</g>'   # the focus and the first pearl (edge + inner each)
-        return ''.join(parts) + cone + sph
-    cur_a = _part(A, r'<rect id="cursor"[^>]*/>').replace('id="cursor" ', '')
-    cur_b = _part(Bs, r'<rect id="cursor"[^>]*/>').replace('id="cursor" ', '')
-    vw, vh = view[2] - view[0], view[3] - view[1]
+    # 'levi' stays: its letters change colour one after another, and so does the light in the v and on the ı
+    def lit(i):
+        return letter(Ga, i, ink, f' class="lg-t lg-lit" {when(LIGHT + 0.05 * i, c=colours[i])}')
+
+    def relit(i, red, new):
+        t = LIGHT + 0.05 * i
+        return part('out', t, red, fade='.15s') + part('in', t, new, fade='.15s')
+
+    v = [f'{p["beam"]}{p["light"][0]}<path d="{p["cone"]}" fill="{fill}"/>'
+         for p, fill in ((a, f'url(#{pid}a-cone)'), (b, colours[2]))]
+    levi = (lit(0) + lit(1) + relit(2, *v) + ''.join(a['pearls'][:2])
+            + relit(3, a['light'][1], b['light'][1]) + lit(3) + ''.join(a['pearls'][2:4]))
+    # s, ı (with its pearl) and m go, the last one first; l, a, b and s come
+    gone = [letter(Ga, 4, ink), a['light'][2] + letter(Ga, 5, ink) + ''.join(a['pearls'][4:6]), letter(Ga, 6, ink)]
+    letters = (''.join(part('out', t, g) for t, g in zip(reversed(DELETE), gone))
+               + ''.join(part('in', t, letter(Gb, 4 + i, colours[4 + i])) for i, t in enumerate(TYPE)))
+    # the cursor and the ket's '>' at every step: (from when, how many letters further on than in |levisim>, colour)
+    steps = ([(0, 0, B.RED)] + [(t, -1 - i, B.RED) for i, t in enumerate(DELETE)] + [(LIGHT, -3, colours[4])]
+             + [(t, i - 2, c) for i, (t, c) in enumerate(zip(TYPE, [*colours[4:7], at(1)]))])
+    stroke = f'fill="none" stroke="{Ka["color_dark"] if dark else Ka["color"]}" stroke-width="{n_(Ka["lw"] * B.PPE)}" stroke-miterlimit="10"'
+    (bx, y0), (_, y1) = Ka['bar']
+    bar = f'<path d="M{n_(X(bx))} {n_(Y(y1))}V{n_(Y(y0))}" {stroke}/>'
+    chevron = f'<path d="M{"L".join(f"{n_(X(x))} {n_(Y(y))}" for x, y in Ka["chevron"])}" {stroke}/>'
+    cursors = ''
+    for k, (t, on, colour) in enumerate(steps):
+        flash = {0: ' class="lg-rest"', len(steps) - 1: ' class="lg-done"'}.get(k, '')
+        body = f'<g transform="translate({n_(on * adv)})"><rect{flash} {a["cursor"]} fill="{colour}"/>{chevron}</g>'
+        body = part('in', t, body) if k else body
+        cursors += part('out', steps[k + 1][0], body) if k + 1 < len(steps) else body
+    glow = re.search(r'<g id="bloom">(.*?</g>)</g>', labs, re.S).group(1)
+    glow = part('in', TYPE[-1], f'<g class="lg-done"><g opacity=".75">{glow}</g></g>')   # the light of the last cursor
+    drawing = f'{glow}{bar}{levi}{letters}{cursors}'.replace('xlink:href', 'href')
+    defs = ''.join(m.group(0) for m in re.finditer(r'<(\w+) id="([^"]+)"[^>]*?(?:/>|>.*?</\1>)', a['defs'] + b['defs'], re.S)
+                   if f'#{m.group(2)}' in drawing)
+    on = f'a:is(:hover, :focus-visible) > #{pid}'
     style = f'''<style>
 #{pid} {{ overflow: visible; }}
-#{pid} .lg-a, #{pid} .lg-b, #{pid} .lg-beam, #{pid} .lg-out, #{pid} .lg-in, #{pid} .lg-slide, #{pid} .lg-cur-a, #{pid} .lg-cur-b {{
-  transition: opacity .45s ease, transform .6s cubic-bezier(.5, 0, .3, 1); }}
-#{pid} .lg-b, #{pid} .lg-cur-b, #{pid} .lg-beam, #{pid} .lg-in {{ opacity: 0; }}
-#{pid} .lg-in {{ transform: translateY(-300px); }}
-.play #{pid} .lg-a, .play #{pid} .lg-cur-a {{ opacity: 0; transition-delay: .45s; transition-duration: .8s; }}
-.play #{pid} .lg-b, .play #{pid} .lg-cur-b {{ opacity: 1; transition-delay: .45s; transition-duration: .8s; }}
-.play #{pid} .lg-out .lg-beam {{ opacity: 1; transition-delay: 0s; }}
-.play #{pid} .lg-out {{ opacity: 0; transform: translateY(-300px); transition: transform .7s cubic-bezier(.55, 0, .7, .4), opacity .5s ease .25s; }}
-.play #{pid} .lg-o1 {{ transition-delay: .08s; }} .play #{pid} .lg-o2 {{ transition-delay: .16s; }}
-.play #{pid} .lg-in {{ opacity: 1; transform: translateY(0); transition: transform .75s cubic-bezier(.2, .7, .25, 1) .55s, opacity .3s ease .55s; }}
-.play #{pid} .lg-i1 {{ transition-delay: .63s; }} .play #{pid} .lg-i2 {{ transition-delay: .71s; }} .play #{pid} .lg-i3 {{ transition-delay: .79s; }}
-.play #{pid} .lg-in .lg-beam {{ opacity: 1; animation: {pid}-beam 1.9s ease forwards; }}
-@keyframes {pid}-beam {{ 0% {{ opacity: 0; }} 35% {{ opacity: 1; }} 70% {{ opacity: 1; }} 100% {{ opacity: 0; }} }}
-.play #{pid} .lg-slide {{ transform: translateX({n_(shift)}px); transition-delay: .4s; }}
-@media (prefers-reduced-motion: reduce) {{ #{pid} * {{ transition-duration: 0s !important; transition-delay: 0s !important; animation: none !important; }} }}
+#{pid} .lg-t {{ transition: opacity var(--fade, 0s) var(--back), fill .15s var(--back); }}
+{on} .lg-t {{ transition-delay: var(--go); }}
+#{pid} .lg-in, {on} .lg-out {{ opacity: 0; }}
+{on} .lg-in {{ opacity: 1; }}
+{on} .lg-lit {{ fill: var(--c); }}
+#{pid} .lg-rest {{ animation: {pid}-rest {6 * BEAT:g}s step-end {END / BACK + BEAT:.2g}s infinite; }}
+{on} .lg-rest {{ animation: none; }}
+{on} .lg-done {{ animation: {pid}-flash {BEAT:g}s step-end {END + BEAT / 2:.3g}s infinite; }}
+@keyframes {pid}-rest {{ 0%, 16.67%, 33.33% {{ opacity: 0; }} 8.33%, 25%, 41.67% {{ opacity: 1; }} }}
+@keyframes {pid}-flash {{ 0% {{ opacity: 0; }} 50% {{ opacity: 1; }} }}
 </style>'''
-    return (
-        f'<svg id="{pid}" class="lg-logo" xmlns="http://www.w3.org/2000/svg" viewBox="{n_(view[0])} {n_(view[1])} {n_(vw)} {n_(vh)}" '
-        f'role="img" aria-label="levisim, becoming levilabs">{style}<defs>{defs}{extra_defs}</defs>'
-        f'<g class="lg-a">{light(A, f"{pid}a")}<path d="{levi}" fill="{ink}"/></g>'
-        f'<g class="lg-b">{light(Bs, f"{pid}b")}<path d="{levi}" fill="{word_fill}"/></g>'
-        f'{bar}<g class="lg-slide">{chevron}<g class="lg-cur-a">{cur_a}</g></g><g class="lg-cur-b">{cur_b}</g>'
-        + ''.join(outs) + ''.join(ins) + '</svg>'
-    )
-
+    return (f'<svg id="{pid}" class="lg-logo on-{"dark" if dark else "light"}" xmlns="http://www.w3.org/2000/svg" '
+            f'viewBox="{n_(view[0])} {n_(view[1])} {n_(view[2] - view[0])} {n_(view[3] - view[1])}" '
+            f'role="img" aria-label="levisim, becoming levilabs">{style}<defs>{defs}</defs>{drawing}</svg>')
 
 
 # ------------------------------------------------------------------ |levig∧a>: the geometric-algebra visualisations

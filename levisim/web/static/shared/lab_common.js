@@ -9,6 +9,7 @@
  */
 import { applyLabThemeToScene } from './optics_materials.js';
 import { addResizeGrip, createFloatWindow, keepInViewport, makeDraggable, raiseWindow } from './float_window.js';
+import { startFpsMeter } from './fps_meter.js';
 import { installSubscripts } from './rich_text.js';
 import { REFERENCES, doiUrl, groupsFor, notebooksFor, referencesByKind } from './references.js';
 import { OVERVIEW_CAMERA } from './robot_shelf.js';
@@ -352,13 +353,30 @@ export function installStatusWindows(sceneApp) {
   // where the physics is computed is shown on the telemetry screens (this window and the sign), not
   // in the toolbar
   const badge = document.getElementById('engine-badge');
+  let fps = null;
   if (badge) {
     const row = document.createElement('div');
     row.className = 'status-engine';
     row.appendChild(badge);
+    // beside it, how often the 3D view is redrawn
+    fps = document.createElement('span');
+    fps.className = 'engine-badge fps-badge';
+    fps.title = 'Frame rate: how many times a second the 3D view is redrawn on this computer';
+    fps.textContent = '– fps';
+    row.appendChild(fps);
     screen.append(row);
   }
-  const engineRow = () => (badge ? [{ k: 'Physics', v: badge.textContent.replace(/^Physics:\s*/, ''), tone: badge.classList.contains('python') ? 'good' : '' }] : []);
+  const engineRow = () => (badge ? [{ k: 'Physics', v: `${badge.textContent.replace(/^Physics:\s*/, '')} · ${fps.textContent}`, tone: badge.classList.contains('python') ? 'good' : '' }] : []);
+
+  let onFps = null;
+  if (fps) {
+    startFpsMeter((rate) => {
+      const text = `${rate} fps`;
+      if (fps.textContent === text) return;
+      fps.textContent = text;
+      if (onFps) onFps();
+    });
+  }
 
   // the telemetry screen under the warning sign follows the readouts, whether the window is open or not
   if (sign && telemetryBox && typeof sign.userData.setTelemetry === 'function') {
@@ -374,6 +392,7 @@ export function installStatusWindows(sceneApp) {
       }).observe(telemetryBox, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
     }
     out.pushTelemetry = push;
+    onFps = push;
   }
 
   // the button joins the status cluster of the toolbar (with the engine badge)
@@ -663,6 +682,10 @@ export function trackToolbarHeight(root = document) {
   const update = () => {
     const r = bar.getBoundingClientRect();
     document.documentElement.style.setProperty('--topbar-bottom', `${Math.ceil(r.bottom)}px`);
+    // in a narrow window the last box can drop to a row of its own, where it keeps to the right
+    const groups = bar.querySelectorAll('.topbar-group');
+    const last = groups[groups.length - 1], before = groups[groups.length - 2];
+    if (before) bar.classList.toggle('wrapped', last.offsetTop >= before.offsetTop + before.offsetHeight);
   };
   update();
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(update).observe(bar);
@@ -867,6 +890,17 @@ export function initSharedLabChrome(sceneApp, {
       });
       head.appendChild(fold);
       sync();
+    }
+    // moved by its title bar, like every other box; a double click puts it back on the right
+    if (head) {
+      makeDraggable(drawer, head, {
+        keepSize: 'width',
+        fitHeight: true,
+        keepInView: true,
+        // it was as tall as the space between its top and bottom edges: the same height, unfolded
+        onStart: () => { if (!drawer.classList.contains('moved')) drawer.style.height = `${Math.max(240, window.innerHeight - toolbarBottom() - 24)}px`; },
+        onReset: () => {},
+      });
     }
   }
 

@@ -15,6 +15,7 @@ import {
   buildDarkroomEnvironment,
   createOpticsMaterials,
   wavelengthToLaserColors,
+  labPixelRatio,
 } from '../shared/optics_materials.js';
 import {
   createBeamSegment,
@@ -55,12 +56,12 @@ export class FreeSpaceTweezerScene {
       preserveDrawingBuffer: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(labPixelRatio(container));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -103,7 +104,7 @@ export class FreeSpaceTweezerScene {
     this.simState = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
     this.currentParams = null;
     this.currentTelemetry = null;
-    this.clock = new THREE.Clock();
+    this.clock = new THREE.Timer();
 
     this._buildLights();
     this.backdrop = buildDarkroomBackdrop(this.scene);
@@ -111,7 +112,7 @@ export class FreeSpaceTweezerScene {
     this._bindDiegeticControls();
 
     window.addEventListener('resize', () => this.resize());
-    this._animate();
+    if (!document.body?.hasAttribute?.('data-bots')) this._animate();
   }
 
   _buildLights() {
@@ -586,7 +587,7 @@ export class FreeSpaceTweezerScene {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
-    const dt = Math.min(0.04, this.clock.getDelta());
+    const dt = Math.min(0.04, this.clock.update().getDelta());
 
     this.controls.update();
     this.diegetic.update();

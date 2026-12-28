@@ -2,7 +2,7 @@
 // on the left of the window, with a Tools box at the top that shows or hides each panel, in two
 // groups, and minimises the whole column. Every lab opens with the column open and only the panels
 // marked defaultShown (the robot guide) shown; the visitor's toggles last until the page is left.
-import { dock, el } from './core.js';
+import { dock, el, makeUndockable } from './core.js';
 
 // The tool panels, in two groups: guides that lead the visitor through the lab (a tour, the robot,
 // missions to solve), and tools to explore the parameters and measure (a map of the operating
@@ -36,9 +36,9 @@ function addStylesheet() {
   document.head.appendChild(link);
 }
 
-/** The panel that option `name` put in the dock. */
+/** The panel that option `name` put in the dock (it may have been dragged out of it since). */
 function panelOf(name) {
-  return dock().querySelector(`.ux-panel[data-ux="${name}"]`);
+  return document.querySelector(`.ux-panel[data-ux="${name}"]`);
 }
 
 /** The Tools box: one toggle per panel, and a button that minimises the column to this box. */
@@ -78,6 +78,7 @@ function addTools(choice, attached) {
       if (on && attached[name] && typeof attached[name].shown === 'function') attached[name].shown();
     }
     dock().classList.toggle('minimised', Boolean(choice.minimised));
+    box.classList.toggle('minimised', Boolean(choice.minimised));
     fold.textContent = choice.minimised ? '+' : '–';
     fold.title = choice.minimised ? 'Show the tool panels' : 'Minimise the tool panels';
     window.dispatchEvent(new Event('resize'));   // the 3D view is centred in what the column leaves free
@@ -100,6 +101,7 @@ function addTools(choice, attached) {
     apply();
   });
   dock().prepend(box);
+  makeUndockable(box, head);
   return apply;
 }
 
@@ -115,9 +117,13 @@ export async function attachUX(lab, shown = null) {
     : { shown: shown.includes('all') ? all : shown.filter(n => UX_OPTIONS[n]), minimised: false };
   document.body.classList.add('ux-on');
   const attached = {};
-  for (const name of all) {
+  // Fetch together but attach in the normal order so panels see their dependencies.
+  if (lab.botPreview) choice.minimised = true;
+  const loaded = lab.botPreview && await Promise.allSettled(all.map(name => UX_OPTIONS[name].load()));
+  for (const [i, name] of all.entries()) {
     try {
-      const module = await UX_OPTIONS[name].load();
+      if (loaded && loaded[i].status === 'rejected') throw loaded[i].reason;
+      const module = loaded ? loaded[i].value : await UX_OPTIONS[name].load();
       attached[name] = module.attach(lab);
       // hidden at once unless it is to be shown, so that the column does not flash every panel
       // while the rest load

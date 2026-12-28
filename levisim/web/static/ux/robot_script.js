@@ -5,13 +5,12 @@
 // Subscripts are written as "Ω_x", "T_{eff,x}" or "G_+" and shown as real subscripts (rich_text.js).
 //
 //   robot      key of the builder in shared/lab_robots.js
-//   bench      the lab's bench camera (its 'bench' bookmark), from which the spot is checked
+//   bench      the lab's bench camera (its guide view), from which the spot is checked
 //   spots      [{ x, z, yaw, scale }]: free places on the table, best first; the guide takes the
 //              first one that is still clear of the experiment when it arrives (robot.js)
 //   bio        one line for the character select of the robot dock
 //   entrance   'parachute' | 'crane' | 'jiggle' | 'maglev' | 'apparate' | 'swoop' (or the older 'thread',
-//              'tunnel', 'glide'): how it travels (on its
-//              rotors, see shared/robot_shelf.js travelPose) between the dock and the bench
+//              'tunnel', 'glide'). See travelPose in shared/robot_shelf.js.
 //   action     { kind, look?, line }: the robot's job on arrival, and what it says while doing it
 //   steps      { title, preset?, set?, cam?, plots?, say(telemetry, params), quip, tryIt?, pose?, holds? }
 import { fmt } from './core.js';
@@ -21,15 +20,15 @@ const n = (v, d = 3) => fmt(v, d);
 export const ROBOT_GUIDES = {
   free_space_tweezer: {
     robot: 'goggleBot',
+    hangar: { in: 'One sec! I’ve got a parachute to pack.', out: 'Nearly parked! Just lining up my tracks.' },
     name: 'Freida',
     accent: '#ff7a1a',
     tagline: 'alignment rover, laser goggles always on',
     bio: 'Tracked alignment rover in a lab coat. Never takes her goggles off, not even for photographs.',
-    bench: { pos: [0.43, 10.03, 22.31], target: [0.50, 1.75, -0.95] },
-    // on the right of the table, a size up from the front-of-table places (which are fallbacks)
-    spots: [{ x: 7.5, z: 1.5, yaw: -0.2, scale: 0.84 }, { x: -3.5, z: 4.75, yaw: 0.4, scale: 0.7 }, { x: -4.5, z: 4.5, yaw: 0, scale: 0.7 }],
+    bench: { pos: [3.8, 15.2, 22.4], target: [-1.6, 1.4, 0] },
+    spots: [{ x: -7.38, z: 4.14, yaw: 0.35, scale: 1.12 }, { x: -7.2, z: 4.23, yaw: 0.35, scale: 1.02 }],
     entrance: 'parachute',
-    hello: 'Freida here: Free-space Freida, the postdocs call me. Sorry about the rotors and the parachute; I believe in belt and braces.',
+    hello: 'Freida here: Free-space Freida, the postdocs call me. Jets for takeoff, parachute for landing. I like a backup plan!',
     action: {
       kind: 'tweak',
       look: [-6.95, 1.7, -2.45],
@@ -107,13 +106,13 @@ export const ROBOT_GUIDES = {
 
   coherent_scattering_cavity: {
     robot: 'gantryBot',
+    hangar: { in: 'One moment. Two millimetres lower… one…', out: 'Just a whisker to the left. Then I’m in!' },
     name: 'Ali',
     accent: '#f2b705',
     tagline: 'alignment crane, kinematic gripper, very steady hands',
     bio: 'Gantry crane with a kinematic gripper. Ali is short for alignment, and he will tell you so.',
-    bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    // at 1.17 scale Ali stands a head taller than the beamsplitter cube on its post (2.33 to its top)
-    spots: [{ x: -6.5, z: 3.25, yaw: 1.571, scale: 1.17 }, { x: -6.5, z: 3, yaw: 1.571, scale: 1.17 }, { x: -6.5, z: 3.75, yaw: 1.27, scale: 0.9 }],
+    bench: { pos: [3.8, 15.2, 22.4], target: [-1.6, 1.4, 0] },
+    spots: [{ x: -7.49, z: 3.39, yaw: 1.35, scale: 1.14 }, { x: -7.35, z: 3.52, yaw: 1.35, scale: 1.02 }],
     entrance: 'crane',
     hello: 'Good afternoon! Ali, alignment crane: Ali for short, alignment for long. I came in over the ceiling; it’s where cranes go for a bit of peace.',
     action: {
@@ -186,12 +185,13 @@ export const ROBOT_GUIDES = {
 
   paul_trap: {
     robot: 'quadBot',
+    hangar: { in: 'Give me a second. I’m landing between jiggles.', out: 'Almost docked. Has anyone seen my particle?' },
     name: 'Quentin',
     accent: '#38e1ff',
     tagline: 'a linear Paul trap on legs: four golden rods and a particle of his own',
     bio: 'A linear Paul trap on legs. Four golden rods, a ring electrode for a belt, and a particle he never lets go of.',
-    bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 6, z: 1.75, yaw: -0.716, scale: 1.6 }, { x: 6.25, z: 1, yaw: -0.716, scale: 1.6 }, { x: 5, z: 1, yaw: -0.716, scale: 1.3 }, { x: 5.5, z: 0, yaw: -0.727, scale: 1.15 }],
+    bench: { pos: [3.8, 15.2, 22.4], target: [-1.6, 1.4, 0] },
+    spots: [{ x: -7.68, z: 4.38, yaw: 0.35, scale: 1.28 }, { x: -7.65, z: 4.56, yaw: 0.35, scale: 1.15 }],
     entrance: 'jiggle',
     hello: 'Quentin, at your service: Q to my friends, like the Mathieu parameter, which is no coincidence. Sorry about the jiggly landing; micromotion runs in the family.',
     action: {
@@ -264,12 +264,13 @@ export const ROBOT_GUIDES = {
 
   magnetic_trap: {
     robot: 'spiderBot',
+    hangar: { in: 'Give me a second. I’ve got six feet to land!', out: 'One second. Six legs to tuck in.' },
     name: 'Magnus',
     accent: '#3dff7a',
     tagline: 'a walking horseshoe magnet: north arm red, south arm blue, compass for an eye',
     bio: 'A horseshoe magnet on six optical-post legs, with a diamagnetic bead floating between his pole pieces and a compass for an eye.',
-    bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 6, z: 1, yaw: 0.089, scale: 1.17 }, { x: 6, z: 1.25, yaw: 0.089, scale: 1.17 }, { x: 5, z: 0.75, yaw: 0.089, scale: 0.9 }, { x: 5.5, z: -0.5, yaw: -0.317, scale: 0.9 }],
+    bench: { pos: [11.2, 16.6, 20.4], target: [-1.6, 1.4, 0] },
+    spots: [{ x: -7.5, z: 4.36, yaw: 0.1, scale: 0.84 }, { x: -7.56, z: 4.45, yaw: 0.12, scale: 0.76 }],
     entrance: 'maglev',
     hello: 'Magnus here! With a name like mine I was always going to end up in the magnetic-trap lab. I came over on my own field lines: no rotors, no wheels, just a little diamagnetism and a lot of confidence.',
     action: {
@@ -349,12 +350,13 @@ export const ROBOT_GUIDES = {
 
   two_tone_entanglement: {
     robot: 'twinToneBot',
+    hangar: { in: 'Anti: “Nearly there.” Stokes: “Which one of us lands first?”', out: 'Anti: “One bay.” Stokes: “Two heads. We’ll fit!”' },
     name: 'Anti & Stokes',
     accent: '#b04dff',
     tagline: 'the sideband twins: Anti (red, cools) and Stokes (blue, squeezes)',
     bio: 'Anti (frosty, calm, low energy) cools; Stokes (on fire, melting, high energy) squeezes: one body, two heads, and a chest bar that shows how entangled they are getting.',
-    bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: 6.25, z: 1, yaw: 0.3, scale: 1.56 }, { x: 6.25, z: 0.75, yaw: 0.3, scale: 1.56 }, { x: 5, z: 1, yaw: 0.3, scale: 1.2 }, { x: 5, z: 0.5, yaw: 0.3, scale: 1.2 }],
+    bench: { pos: [11.2, 16.6, 20.4], target: [-1.6, 1.4, 0] },
+    spots: [{ x: -8, z: 4.78, yaw: 0.07, scale: 0.87 }, { x: -8.1, z: 4.83, yaw: 0.07, scale: 0.78 }],
     entrance: 'apparate',
     hello: 'Anti: “We’re Anti and Stokes.” Stokes: “We tunnelled in!” Anti: “We used the door. He just likes saying that.” Stokes: “And yes: the red one is the cold one, and the blue one is the hot one.” Anti: “Everyone finds that confusing. Blame the spectroscopists.”',
     action: {
@@ -433,12 +435,13 @@ export const ROBOT_GUIDES = {
 
   dark_focus_tweezer: {
     robot: 'nightOwlBot',
+    hangar: { in: 'One wingbeat, please. I’ve got my perch in focus.', out: 'Hoo’s in a hurry? Just folding my wings.' },
     name: 'Nyx',
     accent: '#ff4d6d',
     tagline: 'night owl on a post: bottle-beam eyes, SLM wings',
     bio: 'Night owl on an optical post, with bottle-beam eyes and SLM wings. Does her best work in the dark.',
-    bench: { pos: [0.69, 9.94, 22.4], target: [0.40, 1.75, -0.80] },
-    spots: [{ x: -6.5, z: 4.5, yaw: 1.1, scale: 1.438 }, { x: -5, z: 4.5, yaw: 0.8, scale: 1.15 }, { x: -5, z: 4, yaw: 0.8, scale: 1 }],
+    bench: { pos: [3.8, 15.2, 22.4], target: [-1.6, 1.4, 0] },
+    spots: [{ x: -7.46, z: 4.04, yaw: 1.05, scale: 1.37 }, { x: -7.45, z: 4.14, yaw: 1.05, scale: 1.26 }],
     entrance: 'swoop',
     hello: 'Hoo’s there? Only me: Nyx, night owl. I swooped in from the dark at the back of the room, and the lab keeps a perch for me under the table. Very discreet. Very owl.',
     action: {

@@ -154,7 +154,11 @@ body.theme-light .pill-btn.warn { color: #ffffff; background: var(--crimson); bo
 }
 .drawer.collapsed { transform: translateX(calc(100% + 20px)); }
 /* minimised: the drawer folds to its title bar */
-.drawer.minimised { bottom: auto; }
+.drawer.minimised { bottom: auto; height: auto !important; }
+/* dragged by its title bar (float_window.js): it stays where it was put, so closing it hides it there */
+.drawer.moved { transform: none; transition: none; }
+.drawer.moved.collapsed { display: none; }
+.drag-handle { cursor: move; user-select: none; -webkit-user-select: none; }
 .drawer.minimised .drawer-body { display: none; }
 .drawer.minimised .drawer-header { border-bottom: none; }
 .drawer-fold {
@@ -326,7 +330,7 @@ body.theme-light .engine-badge.python { background: #fbf0dc; border-color: rgba(
     left: 8px; right: 8px; bottom: 8px;
     width: auto; max-height: 72vh;
   }
-  .plot-window {
+  .plot-window:not(.moved) {
     left: 8px !important; right: 8px; top: auto !important; bottom: 8px;
     width: auto !important; height: 46vh !important; resize: none;
   }
@@ -737,8 +741,10 @@ body.theme-light .status-screen {
 .collapsed > .papers-fold-head .papers-fold-caret { transform: rotate(-90deg); }
 .collapsed > .paper-timeline, .collapsed > .group-list { display: none; }
 .papers-kind-part.collapsed > .papers-kind-head, .papers-group.collapsed > .papers-group-title { margin-bottom: 2px; }
-.paper-timeline { position: relative; list-style: none; margin: 0; padding: 0 0 0 calc(3.9em + 12px); border-left: none; }
-.paper-timeline::before { content: ''; position: absolute; left: calc(3.9em - 1px); top: 0.5em; bottom: 0.5em; width: 2px; background: color-mix(in srgb, var(--kind, var(--border)) 70%, transparent); }
+.paper-timeline { position: relative; list-style: none; margin: 0; padding: 13px 0 0 calc(3.9em + 12px); border-left: none; }
+.paper-timeline::before { content: ''; position: absolute; left: calc(3.9em - 1px); top: 6px; bottom: 0.5em; width: 2px; background: color-mix(in srgb, var(--kind, var(--border)) 70%, transparent); }
+/* the newest paper is at the top: the line runs on past it to an arrowhead, for those still to come */
+.paper-timeline::after { content: ''; position: absolute; left: calc(3.9em - 5px); top: 0; width: 10px; height: 8px; background: var(--kind, var(--border)); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .paper-timeline .tl-item { position: relative; }
 .paper-timeline .tl-item::before {
   content: ''; position: absolute; left: calc(-12px - 4px); top: 0.55em; width: 8px; height: 8px; border-radius: 50%;
@@ -755,8 +761,9 @@ body.theme-light .status-screen {
 .tb-menu-header { padding: 8px 10px 3px; font: 700 calc(10px * var(--ui-text, 1)) var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--border); }
 .tb-menu-header:first-child { border-top: none; padding-top: 4px; }
 /* where the physics is computed, at the foot of the Status window's screen */
-.status-engine { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--st-rule); display: flex; justify-content: center; }
+.status-engine { gap: 8px; flex-wrap: wrap; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--st-rule); display: flex; justify-content: center; }
 .status-engine .engine-badge { white-space: nowrap; margin: 0; }
+.fps-badge { min-width: 6.5em; text-align: center; font-variant-numeric: tabular-nums; }
 .ctrl-linked[hidden] { display: none !important; }
 
 /* The door's timetable (shared/ga_timetable.js): a sheet of paper in a window, each row a link to a
@@ -790,7 +797,9 @@ body.theme-light .status-screen {
 @media (min-width: 901px) {
   .topbar { flex-wrap: wrap; row-gap: 6px; }
   .topbar > .topbar-group { flex: 0 0 auto; flex-wrap: nowrap; }
-  .topbar > .topbar-group:last-child { margin-left: auto; }
+  /* the levibots box takes an equal margin on each side: the exact centre of its gap */
+  .topbar > .topbar-bots { margin-left: auto; margin-right: auto; }
+  .topbar.wrapped > .topbar-group:last-child { margin-left: auto; }
 }
 .pill-btn.levibots-btn { padding: 2px 6px; line-height: 0; display: inline-flex; align-items: center; }
 .levibots-btn-logo { height: calc(19px * var(--ui-text, 1)); width: auto; display: block; }
@@ -806,3 +815,16 @@ body.theme-light .levibots-btn-logo.on-light { display: block; }
 body:not(.theme-light) .lab-nav-bothead { color: #eceef1; }
 /* a lab's state word in the reason (the two-tone lab: ENTANGLED in purple, SEPARABLE in orange) */
 .float-stability-detail.big { font-size: calc(16px * var(--ui-text, 1)); font-weight: 800; letter-spacing: 0.02em; }
+
+/* Match the opening view while the optional guide preview prepares its shaders. */
+#bot-poster {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden;
+  background: var(--bg); transition: opacity .15s;
+}
+#bot-poster img { width: 100%; height: 100%; object-fit: cover; }
+@media (orientation: portrait) {
+  #bot-poster img {
+    position: absolute; height: 100vw; top: calc(64% - 64vw);
+    mask-image: linear-gradient(transparent, black 7%, black 93%, transparent);
+  }
+}

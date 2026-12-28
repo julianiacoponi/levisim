@@ -91,8 +91,10 @@ Colours: ink `#2a2d32` (`#eceef1` on dark grounds), laser red `#e8452c`, ket gre
 
 ## The web labs and the geometric-algebra page
 
-- `make_lab_logos.py` draws `|levilabs⟩` (and the landing page's hover, `|levisim⟩` becoming
-  `|levilabs⟩`) and the labs' favicon; `--options DIR` draws every colour theme side by side.
+- `make_lab_logos.py` draws `|levilabs⟩` and the labs' favicon, and writes the landing page's logo into
+  `levisim/web/static/index.html`: `|levisim⟩`, whose cursor flashes three times and rests for three
+  beats, and which under the pointer deletes `sim` and types `labs`. The times are at the top of that
+  part of the script.
 - `make_levibots_logo.py` draws `|levibots⟩`.
 - `make_ga_logo.py` draws `|g∧a⟩` for the geometric-algebra page: g and a in Newsreader italic
   (`fonts/`, SIL Open Font Licence), the wedge levisim's own v turned round, in orange; the light

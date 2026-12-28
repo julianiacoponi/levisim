@@ -5,8 +5,10 @@ levibots box and the timetable.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 from conftest import NODE, node_json
@@ -18,12 +20,18 @@ needs_node = pytest.mark.skipif(NODE is None, reason='node is not installed')
 needs_three = pytest.mark.skipif(NODE is None or not (ROOT / 'node_modules' / 'three').exists(), reason='needs node and three')
 
 
-def test_logo_themes_blend_smoothly_in_oklab():
+@pytest.fixture(scope='module')
+def L():
+    """docs/brand/make_lab_logos.py"""
     sys.path.insert(0, str(ROOT / 'docs' / 'brand'))
     try:
-        import make_lab_logos as L
+        import make_lab_logos
     finally:
         sys.path.pop(0)
+    return make_lab_logos
+
+
+def test_logo_themes_blend_smoothly_in_oklab(L):
     pal = L.THEMES['soft-spectrum']['v']
     # the ends are the palette's own colours, and neighbouring samples change only a little
     assert L.smooth(pal, 0) == pal[0][1] and L.smooth(pal, 1) == pal[-1][1]
@@ -35,14 +43,75 @@ def test_logo_themes_blend_smoothly_in_oklab():
         assert 'url(#lv-cursor)' in svg and ('id="lv-bloom"' in svg) == (L.THEMES[theme]['bloom'] > 0), theme
 
 
-def test_landing_logo_lifts_sim_away_and_lowers_labs_in():
+def _landing_logo(pid):
+    """The landing page's logo as it stands in the page, for the dark ('lgd') or the light theme ('lgl')"""
     page = (STATIC / 'index.html').read_text(encoding='utf-8')
-    for pid in ('lgd', 'lgl'):
-        start = page.index(f'<svg id="{pid}"')
-        svg = page[start:page.index('</svg>', start)]
-        assert svg.count('class="lg-out ') == 3 and svg.count('class="lg-in ') == 4   # s ı m out; l a b s in
-        assert 'class="lg-slide"' in svg and f'.play #{pid} .lg-slide {{ transform: translateX(' in svg
-        assert 'prefers-reduced-motion' in svg
+    start = page.index(f'<svg id="{pid}"')
+    return page[start:page.index('</svg>', start) + len('</svg>')]
+
+
+def _shown(drawing, clock, way):
+    """
+    The letters, the cursors and the ket that are there `clock` seconds after the pointer has arrived (`way` '--go') or
+    left ('--back'), each as its extent in x
+    """
+    found = {'letters': [], 'cursors': [], 'ket': []}
+
+    def walk(el, dx):
+        kind = el.get('class', '')
+        if el.tag.endswith('}defs') or el.get('filter'):   # (the light of the last cursor is a blurred copy of it)
+            return
+        if 'lg-in' in kind or 'lg-out' in kind:
+            time = float(re.search(rf'{way}:([\d.]+)s', el.get('style')).group(1))
+            under_the_pointer = (clock >= time) == (way == '--go')
+            if under_the_pointer == ('lg-out' in kind):
+                return
+        moved = re.match(r'translate\((-?[\d.]+)\)', el.get('transform', ''))
+        dx += float(moved.group(1)) if moved else 0
+        if el.tag.endswith('}rect'):
+            found['cursors'].append((float(el.get('x')) + dx, float(el.get('x')) + float(el.get('width')) + dx))
+        elif el.tag.endswith('}path'):
+            x = [float(x) + dx for x in re.findall(r'(-?[\d.]+) -?[\d.]+', el.get('d'))]
+            found['ket' if el.get('fill') == 'none' else 'letters'].append((min(x), max(x)))
+        for child in el:
+            walk(child, dx)
+
+    walk(drawing, 0.0)
+    return found
+
+
+@pytest.mark.parametrize('pid', ['lgd', 'lgl'])
+def test_landing_logo_types_labs_with_one_cursor_right_behind_the_last_letter(L, pid):
+    svg = _landing_logo(pid)
+    assert L.B.same_drawing(svg, L.landing_logo_svg(dark=pid == 'lgd')), 'run: python docs/brand/make_lab_logos.py'
+    drawing = ElementTree.fromstring(svg)
+    counts = {}
+    for way in ('--go', '--back'):
+        counts[way] = []
+        for i in range(125):
+            now = _shown(drawing, 0.01 * i, way)
+            last = max(right for _, right in now['letters'])
+            (left, right), = now['cursors']
+            bar, chevron = sorted(now['ket'])
+            assert 0 < left - last < 40 and 30 < chevron[0] - right < 60 and bar[1] < min(now['letters'])[0], (way, i)
+            if counts[way][-1:] != [len(now['letters'])]:
+                counts[way].append(len(now['letters']))
+    # levisim, levisi, levis, levi, levil, levila, levilab, levilabs, and the same way back
+    assert counts['--go'] == [7, 6, 5, 4, 5, 6, 7, 8] == counts['--back'][::-1]
+
+
+@pytest.mark.parametrize('pid', ['lgd', 'lgl'])
+def test_landing_logo_cursor_flashes_three_times_and_rests_for_three_beats(pid):
+    svg = _landing_logo(pid)
+    length, wait = map(float, re.search(rf'animation: {pid}-rest ([\d.]+)s step-end ([\d.]+)s infinite', svg).groups())
+    frames = re.search(rf'@keyframes {pid}-rest {{ (.*?) {{ opacity: 0; }} (.*?) {{ opacity: 1; }} }}', svg).groups()
+    off, on = ([length * float(t) / 100 for t in part.replace('%', '').split(',')] for part in frames)
+    beat = length / 6
+    assert off == pytest.approx([0, beat, 2 * beat], abs=1e-3)
+    assert on == pytest.approx([beat / 2, 3 * beat / 2, 5 * beat / 2], abs=1e-3)
+    # not before 'sim' is typed back, and not under the pointer
+    assert wait > max(float(t) for t in re.findall(r'--back:([\d.]+)s', svg))
+    assert f'a:is(:hover, :focus-visible) > #{pid} .lg-rest {{ animation: none; }}' in svg
 
 
 @needs_three

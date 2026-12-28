@@ -5,6 +5,14 @@
 import * as THREE from 'three';
 import { buildLabSurroundings, installRoomHooks } from './lab_room.js';
 
+// Bound the first drawing buffer too, before the preview has loaded its controls.
+export const GUIDE_PIXELS = 960000;
+export function labPixelRatio(container, budget = GUIDE_PIXELS) {
+  const pixels = Math.max(1, container.clientWidth * container.clientHeight);
+  const limit = document.body?.hasAttribute?.('data-bots') ? Math.sqrt(budget / pixels) : 2;
+  return Math.min(window.devicePixelRatio, limit);
+}
+
 /**
  * Generates procedural color, roughness, and bump CanvasTextures for a
  * black-anodized (or brushed stainless) optical breadboard with M6 tapped holes.
@@ -273,7 +281,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       clearcoatRoughness: 0.02,
       iridescence: 0.65,
       iridescenceIOR: 1.38,
-      iridescenceThicknessRange: [180, 440],
+      iridescenceThicknessMinimum: 180, iridescenceThicknessMaximum: 440,
     }),
 
     // Curved cavity HR dielectric mirror coating
@@ -284,7 +292,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       clearcoat: 1.0,
       iridescence: 1.0,
       iridescenceIOR: 1.45,
-      iridescenceThicknessRange: [260, 520],
+      iridescenceThicknessMinimum: 260, iridescenceThicknessMaximum: 520,
     }),
 
     // Photorealistic N-BK7 Beam Splitter Cube glass (n = 1.517)
@@ -301,7 +309,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       clearcoatRoughness: 0.015,
       iridescence: 0.52,
       iridescenceIOR: 1.35,
-      iridescenceThicknessRange: [200, 390],
+      iridescenceThicknessMinimum: 200, iridescenceThicknessMaximum: 390,
     }),
 
     // Internal diagonal dielectric coating inside PBS / 50:50 cube
@@ -326,7 +334,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       thickness: 0.35,
       iridescence: 1.0,
       iridescenceIOR: 1.38,
-      iridescenceThicknessRange: [280, 480],
+      iridescenceThicknessMinimum: 280, iridescenceThicknessMaximum: 480,
     }),
     arLensEmerald: new THREE.MeshPhysicalMaterial({
       color: 0x34d399,
@@ -337,7 +345,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       thickness: 0.35,
       iridescence: 0.95,
       iridescenceIOR: 1.38,
-      iridescenceThicknessRange: [220, 400],
+      iridescenceThicknessMinimum: 220, iridescenceThicknessMaximum: 400,
     }),
 
     // Crystal sapphire vacuum viewport glass (Fresnel clearcoat so internal beams stay vivid)
@@ -352,7 +360,7 @@ export function createOpticsMaterials(repeatX = 3.6, repeatY = 2.2) {
       clearcoatRoughness: 0.02,
       iridescence: 0.85,
       iridescenceIOR: 1.76,
-      iridescenceThicknessRange: [220, 460],
+      iridescenceThicknessMinimum: 220, iridescenceThicknessMaximum: 460,
       side: THREE.DoubleSide,
     }),
 

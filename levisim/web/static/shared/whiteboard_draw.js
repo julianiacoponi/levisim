@@ -12,6 +12,7 @@
  * flies back to where the camera was. Strokes go straight onto the board's canvas texture, so they
  * show in 3D; pointer events cover mouse, pen and touch.
  */
+import { makeDraggable } from './float_window.js';
 import * as THREE from 'three';
 
 /** Pixels of the board's canvas (twice the printed drawing's 512 x 256, for crisp strokes). */
@@ -293,6 +294,9 @@ export class WhiteboardSession {
     tools.className = 'wb-tools';
     overlay.appendChild(tools);
     this.toolButtons = [];
+    if (tools.classList && tools.addEventListener) {   // the bar of markers is moved by its gaps and edges
+      makeDraggable(tools, tools, { raise: false, keepInView: false, onStart: () => { tools.style.transform = 'none'; }, onReset: () => { tools.style.transform = ''; } });
+    }
     const g1 = doc.createElement('div'); g1.className = 'wb-group'; tools.appendChild(g1);
     for (const m of MARKERS) {
       const el = button(doc, g1, { title: `${m.label} marker`, cls: 'swatch', data: { tool: 'pen', colour: m.id },

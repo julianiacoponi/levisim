@@ -578,7 +578,7 @@ export class PlotWorkspace {
     const win = { id, tabId, root, canvas, strip, settings, settingsOpen: false, hover: null, signature: '' };
     this.windows.set(id, win);
     addResizeGrip(root, { minWidth: 360, minHeight: 240 });
-    makeDraggable(root, bar);
+    makeDraggable(root, bar, { keepSize: 'both' });
 
     const fit = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
