@@ -42,7 +42,7 @@ def test_guide_clearance(lab):
       const kind = guide.entrance;
       out.errors = [];
       for (const [from,to] of [[dock,bench],[bench,dock]]) {
-        const route = S.planRoute(kind, from, to, solids, size);
+        const route = S.planRoute(kind, from, to, solids, size, layout.table);
         if (!route.clear) out.errors.push(S.journeyHits(kind, from, to, route, solids, size)[0]);
         // Both directions must start and finish at rest on the chosen surface.
         for (const [u,rest] of [[.0001,from],[.9999,to]]) {
@@ -146,13 +146,19 @@ def test_departure_retracts_the_interrupted_job(lab, joint):
 
 
 @pytest.mark.skipif(not harness.available(), reason='needs node and three')
-def test_magnus_web_reaches_the_floor_and_bench_in_both_directions():
-    result = harness.run('magnetic_trap', """
+@pytest.mark.parametrize('lab', ['magnetic_trap', 'paul_trap'])
+def test_field_reaches_each_surface_on_arrival_and_departure(lab):
+    result = harness.run(lab, """
     const R = await import(SHARED_DIR + '../ux/robot.js');
     const {FLOOR_Y} = await import(SHARED_DIR+'optics_bench.js');
+    const {SHELF} = await import(SHARED_DIR+'robot_shelf.js');
+    const {overviewZoom} = await import(SHARED_DIR+'bot_preview.js');
+    app.camera.zoom = overviewZoom(LAB,app.camera.aspect);
+    app.camera.updateProjectionMatrix();
     """ + ATTACH_GUIDE + """
     const s = r.state;
     const contact = new THREE.Vector3(), edge = new THREE.Vector3();
+    const tip = new THREE.Vector3(), local = new THREE.Vector3();
     // Hold the frame clock fixed while stepping the travel start time.
     Object.defineProperty(window.performance,'now',{value:()=>1000});
     const shots = [];
@@ -162,38 +168,57 @@ def test_magnus_web_reaches_the_floor_and_bench_in_both_directions():
       shots.push([pos,target]);
       app.camera.position.fromArray(pos);
       app.controls.target.fromArray(target);
+      app.camera.lookAt(app.controls.target);
+      app.camera.updateMatrixWorld();
     };
-    out.error = 0;
+    out.error = out.offscreen = 0;
     out.trips = [];
     r.call();
     for (let dir=0;dir<2;dir++) {
       if (dir) r.sendHome();
-      const bot = s.robot, pad = bot.getObjectByName('web-contact');
+      const bot = s.robot, pad = bot.getObjectByName('pressure-wave');
+      const column = bot.getObjectByName('lift-column');
+      const dock = r.shelf.userData.placeOf(LAB);
       const tr = s.travel;
       const t0 = tr.t0;
       const start = shots.length;
-      let floor = 0, desk = 0;
-      for(let i=0;i<80;i++) {
-        tr.t0 = t0 - tr.T*i/100;
+      let floor = 0, desk = 0, shelf = 0, inFront = 0;
+      for(let i=1;i<200;i++) {
+        tr.t0 = t0 - tr.T*i/200;
         r.frame();
-        if (i<26 || !bot.userData.levitation.visible) continue;
-        const {x,z} = bot.position;
+        const {x,y,z} = bot.position;
+        const inBay = Math.abs(r.shelf.worldToLocal(local.copy(bot.position)).z)<=SHELF.depth/2 &&
+          Math.abs(local.x)<=SHELF.width/2;
         const onTable = Math.abs(x)<=8.8 && Math.abs(z)<=5.4;
-        if (onTable) desk++;
-        else floor++;
+        const surface = inBay ? dock.pos[1] : onTable ? 0 : FLOOR_Y;
+        if (!bot.userData.levitation.visible) {
+          if (y-surface>.001) throw Error('unpowered flight');
+          continue;
+        }
+        if (inBay) shelf++;
+        else if (onTable) desk++;
+        else {
+          floor++;
+          if (z>5.4) inFront++;
+        }
         pad.getWorldPosition(contact);
-        pad.localToWorld(edge.set(.55,0,.2));
-        out.error = Math.max(out.error,Math.abs(contact.y-(onTable ? 0 : FLOOR_Y)),
-          Math.abs(edge.y-contact.y), Math.abs(contact.x-x), Math.abs(contact.z-z));
+        if (!inBay) {
+          local.copy(contact).project(app.camera);
+          if (local.y < -.83 || Math.abs(local.x) > .95) out.offscreen++;
+        }
+        pad.localToWorld(edge.set(.55,.2,0));
+        column.localToWorld(tip.set(0,-1,0));
+        out.error = Math.max(out.error,Math.abs(contact.y-surface),
+          Math.abs(edge.y-contact.y), Math.abs(contact.x-x), Math.abs(contact.z-z),tip.distanceTo(contact));
       }
-      out.trips.push([floor,desk,shots.length-start,shots[start],app.camera.position.toArray()]);
+      out.trips.push([floor,desk,shelf,inFront,shots.length-start,shots[start],app.camera.position.toArray()]);
       tr.t0 = t0-tr.T-1;
       r.frame();
     }
     """)
-    assert result['error'] < .02
-    for floor, desk, count, shot, end in result['trips']:
-        assert min(floor, desk) > 0
+    assert result['error'] < .02 and result['offscreen'] == 0, result
+    for floor, desk, shelf, in_front, count, shot, end in result['trips']:
+        assert min(floor, desk, shelf, in_front) > 0
         assert count == 1
-        assert shot == [[-15, 11, 26.8], [.7, 2.14, -.28]]
+        assert 24 < shot[0][2] < 27 and shot[1][1] < 2
         assert end == shot[0]

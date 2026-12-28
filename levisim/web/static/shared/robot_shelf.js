@@ -182,6 +182,8 @@ export function bakeStaticParts(robot) {
 /** Sets whether a robot casts and receives shadows (on in the experiment, off on the shelf). */
 export function setRobotShadows(robot, on) {
   robot.traverse((o) => { if (o.isMesh && !o.userData.emitter) { o.castShadow = on; o.receiveShadow = on; } });
+  // The projected field is light. Its batched filaments must never darken the desk.
+  if (on) robot.userData.levitation?.traverse(o => { o.castShadow = o.receiveShadow = false; });
 }
 
 /* ---------------------------------------------------------------------------------------------
@@ -247,7 +249,7 @@ const hump = (p, a, b, c, d) => span(p, a, b) * (1 - span(p, c, d));
 // [elapsed seconds, rail mark, probe depth, check again]
 const readings = [
   [0,0,0], [1.95,.79,.53], [3.42,.52,.65,true], [5.87,-.86,.42],
-  [7.6,-.4,.69,true], [9.84,.26,.56], [11.4,.88,.62], [14.1,-.71,.49,true], [16,0,.6],
+  [7.6,-.4,.69,true], [9.9,.26,.56], [11.4,.88,.62], [14.1,-.71,.49,true], [16,0,.6],
 ];
 function measure(rs, time) {
   const t = time % readings.at(-1)[0];
@@ -337,6 +339,7 @@ export function showOff(slot, p, level = 1) {
       r.position.y = hover * (0.45 + 0.04 * Math.sin(5 * p));
       r.rotation.y = hover * 0.5 * Math.sin(Math.PI * Math.min(1, Math.max(0, (q - 1.0) / 3.5)));
       rs.levReach = r.position.y;
+      rs.levRadius = 2;
       break;
     }
     case 'twinToneBot': {
@@ -602,7 +605,10 @@ export function travelPose(kind, from, to, u, route = null) {
       const pose = travelPose(kind, outside, outside, 0);
       const k = glide(step/duration);
       pose.pos = dock.pos.map((v,i) => i === 1 ? v : lerp(v,outside.pos[i],k));
-      if (kind === 'jiggle') pose.charge = smooth(step/.045);
+      if (kind === 'jiggle') {
+        pose.pos[1] += .045*smooth((step-.03)/.04);
+        return { ...pose, yaw:dock.yaw, inBay:true, charge:smooth(step/.03) };
+      }
       if (kind === 'maglev') {
         pose.pos[1] += .045*smooth((step-.035)/.04);
         return { ...pose, yaw:dock.yaw, inBay:true, lev:smooth(step/.03), splay:smooth(step/.06) };
@@ -618,7 +624,7 @@ export function travelPose(kind, from, to, u, route = null) {
       pose.splay = smooth((1-f)/.10);
       pose.lev = smooth((1-f)/.045);
     }
-    if (kind === 'jiggle') pose.charge = smooth((1-f)/.085);
+    if (kind === 'jiggle') pose.charge = smooth((1-f)/.05);
     if (!leaving) pose.canopy *= smooth(f/.18);
     return pose;
   }
@@ -665,8 +671,8 @@ export function travelPose(kind, from, to, u, route = null) {
   } else if (kind === 'jiggle') {
     // A quadrupole field catches Quentin before the first lift. The
     // micromotion rides on a slower, critically braked descent.
-    const altitude = glide(t/.265)*glide((1-t)/.29);
-    out.charge = smooth(t/.085)*smooth((1-t)/.085);
+    const altitude = glide((t-.05)/.215)*glide((.95-t)/.24);
+    out.charge = smooth(t/.05)*smooth((1-t)/.05);
     out.pos[1] += (3.2+lift)*altitude + .064*Math.sin(13*Math.PI*t)*clear;
     out.pos[0] += .046*clear*Math.sin(41*t);
     out.pos[2] += .035*clear*Math.cos(37*t);
@@ -779,7 +785,16 @@ export function poseBoxes(pose, size) {
 /** The solids that the robot meets at fraction u of the journey: [name, ...] (empty when clear). */
 export function routeHits(kind, from, to, route, solids, size, u) {
   const hits = [];
-  for (const a of poseBoxes(travelPose(kind, from, to, u, route), size)) {
+  const pose = travelPose(kind,from,to,u,route);
+  const boxes = poseBoxes(pose,size);
+  // A body can clear the chamber while its field runs straight through it.
+  // Reserve the entire column below each levitating guide.
+  if (pose.lev || pose.charge) {
+    const [x,y,z] = pose.pos;
+    const r = (pose.lev ? .88 : .56)*pose.scale + ROUTE_MARGIN;
+    boxes.push({min:[x-r,FLOOR_Y,z-r],max:[x+r,y,z+r]});
+  }
+  for (const a of boxes) {
     for (const b of solids) {
       if (a.max[0] > b.min[0] && a.min[0] < b.max[0] && a.max[1] > b.min[1] && a.min[1] < b.max[1] && a.max[2] > b.min[2] && a.min[2] < b.max[2]) hits.push(b.name || 'solid');
     }
@@ -803,7 +818,7 @@ export function journeyHits(kind, from, to, route, solids, size, { ends = 0 } = 
  * The cheapest clear route of a journey: { via, lift, clear }. via is null for the straight track;
  * when nothing tried is clear, the route that meets least is returned with clear = false.
  */
-export function planRoute(kind, from, to, solids, size) {
+export function planRoute(kind, from, to, solids, size, table = null) {
   const [x0, , z0] = from.pos;
   const [x1, , z1] = to.pos;
   const dx = x1 - x0, dz = z1 - z0;
@@ -813,6 +828,13 @@ export function planRoute(kind, from, to, solids, size) {
   const sides = [0, 1.5, -1.5, 3, -3, 4.5, -4.5, 6, -6];
   const lifts = kind === 'thread' ? [0, 0.5, 1] : [0, 1, 2, 3.5, 5];
   const tries = [];
+  // Swing the field around the front-right corner before approaching the
+  // pad. This leaves an unobstructed stretch of floor for the contact wave.
+  if (table && (kind==='maglev' || kind==='jiggle')) {
+    for (const offset of [.15,.8,1.5]) {
+      tries.push({via:[table.max.x+2,table.max.z+offset],lift:0,cost:offset});
+    }
+  }
   for (const d of sides) for (const lift of lifts) tries.push({ via: d ? [mx + d * nx, mz + d * nz] : null, lift, cost: Math.abs(d) + 1.2 * lift });
   tries.sort((a, b) => a.cost - b.cost);
   let best = null;

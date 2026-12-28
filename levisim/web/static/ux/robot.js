@@ -8,7 +8,7 @@ import { FLOOR_Y } from '../shared/optics_bench.js';
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
 import { photonTransfer, quantumSparkle } from '../shared/quantum_jump.js';
 export { quantumSparkle };
-import { BAY_FRACTION, outsideBay, LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, buildShelfRobot, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
+import { BAY_FRACTION, outsideBay, LAB_TITLES, ROBOT_NAMES, SHELF, SHELF_SLOTS, TRAVEL_S, buildShelfRobot, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
 import { richHTML } from '../shared/rich_text.js';
 
 // Lines with speakers ("Anti: “…” Stokes: “…”"): each speaker's line in their own colour, Anti in
@@ -910,7 +910,7 @@ export function attach(lab) {
     // round the monitor, the chamber and everything else in the way (see planRoute)
     if (!state.size) state.size = robotSize(state.robot);
     const solids = travelSolids(sceneApp, [shelf, state.robot, state.perchLift]);
-    const route = planRoute(kind,from,to,solids,state.size);
+    const route = planRoute(kind,from,to,solids,state.size,state.table);
     // Never fly through an obstacle when the route search fails.
     if (!route.clear) kind = 'apparate';
     state.travel = { dir, kind, from, to, route, t0: now(), T: TRAVEL_S[kind] + .65 };
@@ -952,8 +952,11 @@ export function attach(lab) {
       if (sceneApp.diegetic?.flyTo) {
         const {camera,diegetic} = sceneApp;
         const zoom = lab.fitGuideBench?.() ?? camera.zoom;
-        const pad = Math.min(1.3,Math.max(1,1.34*zoom/camera.aspect));
-        const target = [.7,2.14,-.28];
+        // Leave room above the preview toolbar for the ripple on the floor.
+        // Hold this same wide shot throughout the crossing.
+        const showFloor = lab.botPreview && 'levReach' in state.robot.userData.state;
+        const pad = Math.min(1.3,Math.max(showFloor ? .92 : 1,1.34*zoom/camera.aspect));
+        const target = [.7,showFloor ? 1.54 : 2.14,-.28];
         const pos = [-15,11,26.8].map((v,i)=>target[i]+(v-target[i])*pad);
         sceneApp.cameraTargetPos = null;
         diegetic.flyTo(pos,target,1150,{ easeIn: true });
@@ -975,22 +978,28 @@ export function attach(lab) {
     robot.rotation.set(pose.pitch || 0, pose.yaw, pose.roll, 'YXZ');
     robot.scale.setScalar(Math.max(0.001, pose.scale));
     rs.rotors = pose.rotors;
-    if ('charge' in rs) {
-      rs.charge = pose.charge || 0;
-      const dock = tr.dir === 'in' ? tr.from : tr.to;
-      rs.gap = Math.max(0,pose.pos[1] - (pose.inBay ? dock.pos[1] : 0))/Math.max(.05,pose.scale);
-    }
-    if ('lev' in rs) {
-      rs.lev = pose.lev || 0;
-      rs.splay = pose.splay || 0;
-      // Use this lab's actual tabletop. Outside its edges the web reaches
-      // the floor, except while sliding into or out of the hangar bay.
-      const table = state.table;
+    if ('levReach' in rs) {
+      // The first part of the bay slide already extends beyond its lip.
+      // Land each field on the actual surface below the guide's centre.
       const [x,y,z] = pose.pos;
-      const overTable = table && x>=table.min.x && x<=table.max.x && z>=table.min.z && z<=table.max.z;
-      const dock = tr.dir === 'in' ? tr.from : tr.to;
-      const ground = pose.inBay ? dock.pos[1] : overTable ? table.max.y : FLOOR_Y;
-      rs.levReach = Math.max(0,y-ground)/Math.max(.05,pose.scale);
+      const front = (x-SHELF.centre[0])*Math.sin(SHELF.yaw) + (z-SHELF.centre[1])*Math.cos(SHELF.yaw);
+      const table = state.table;
+      const inset = table ? Math.min(x-table.min.x,table.max.x-x,z-table.min.z,table.max.z-z) : -1;
+      let ground = FLOOR_Y, radius = 2;
+      if (pose.inBay && front<=SHELF.depth/2) {
+        ground = (tr.dir==='in' ? tr.from : tr.to).pos[1];
+        radius = (SHELF.depth/2-front)/pose.scale;
+      } else if (inset>=0) {
+        ground = table.max.y;
+        radius = inset/pose.scale;
+      }
+      rs.levReach = Math.max(0,y-ground)/pose.scale;
+      rs.levRadius = Math.max(.12,radius);
+      if ('charge' in rs) rs.charge = pose.charge || 0;
+      else {
+        rs.lev = pose.lev || 0;
+        rs.splay = pose.splay || 0;
+      }
     }
     if ('spread' in rs) rs.spread = pose.spread || 0;
     if (state.fx) {

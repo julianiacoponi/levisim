@@ -24,6 +24,7 @@ import * as THREE from 'three';
 import { thermalEffects } from './twin_thermal.js';
 import { quantumSparkle } from './quantum_jump.js';
 import { plume } from './robot_flame.js';
+import { liftField } from './levitation.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 // Soft eyelids with a longer opening stroke. Offset each character's cycle.
@@ -982,8 +983,9 @@ export function createQuadrupoleBot(mats = {}) {
 
   // Four alternating RF lobes line up with the four trap rods. The small
   // travelling charges follow the field from the ceramic base to the return.
+  const lift = liftField(g,true);
   const trap = new THREE.Group();
-  trap.name = 'rf-levitation';
+  trap.name = 'rf-coils';
   g.add(trap);
   const polarities = [glow(0x20ddff,2),glow(0xa066ff,2)];
   const charges = [];
@@ -1001,19 +1003,18 @@ export function createQuadrupoleBot(mats = {}) {
     charges.push({path,spark});
     add(trap,arcTorus(.266,.014,1.35,a),field,[0,.012,0]);
   }
-  const returning = new THREE.Group();
-  trap.add(returning);
-  rim(returning,polarities[0],.323,.009,0,0,0,'y');
-  const arcs = new THREE.Group();
-  trap.add(arcs);
+  // Four alternating arcs flare outwards from the coil. Their tips share
+  // the radius of the return electrode where it presses on the surface.
+  rim(lift.contact,lift.beam,.41,.012,0,0,0,'y');
   for (let i=0;i<4;i++) {
     const points = [];
-    for(let j=0;j<=16;j++) {
-      const u=j/16, a=i*Math.PI/2+.24*Math.sin(33*u)*Math.sin(Math.PI*u);
-      const r=.266+.057*u+.041*Math.sin(49*u)*Math.sin(Math.PI*u);
+    for(let j=0;j<=32;j++) {
+      const u=j/32, envelope=Math.sin(Math.PI*u);
+      const a=i*Math.PI/2+.24*Math.sin(33*u+i)*envelope;
+      const r=.266+.144*u+(.12+.049*Math.sin(49*u+i))*envelope;
       points.push([r*Math.sin(a),-u,r*Math.cos(a)]);
     }
-    tube(arcs,points,.011,polarities[i%2],28);
+    tube(lift.column,points,.016,lift.beam,48);
   }
   trap.traverse(o => { if(o.isMesh) o.userData.emitter = true; });
   // state.plug (0 to 1) lifts his hands to the jacks on his head; state.shock (0 to 1) is the jolt when
@@ -1021,7 +1022,7 @@ export function createQuadrupoleBot(mats = {}) {
   // away from him (out of the front of the trap, and back); state.sad (0 to 1) his frown
   const mouthO = add(head, new THREE.TorusGeometry(0.035, 0.009, 5, 16), m.ledCyan, [0, 0.14, 0.21]);
   mouthO.visible = false;
-  const state = { charge:0, gap:0, rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
+  const state = { charge:0, levReach:0, levRadius:2, rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   // Quentin: ceramic feedthroughs, RF dial graduations and heat sinks.
   for (const x of [-.15,.15]) for (const z of [-.15,.15]) {
@@ -1045,16 +1046,11 @@ export function createQuadrupoleBot(mats = {}) {
   return finish(g, 'Quentin', 1.9, (t) => {
     trap.visible = state.charge>.02;
     trap.scale.setScalar(trap.visible ? state.charge : .0001);
-    // Expand beneath the feet only as fast as the surface falls away.
     trap.position.y = .27*(1-state.charge);
+    const phase = t*2.15;
+    lift.update(t,state,state.charge,trap.position.y+.012*state.charge,
+      phase+.055*Math.sin(31*phase),state.charge);
     if (trap.visible) {
-      const depth = Math.min(.38,state.gap*.88);
-      const phase = t*2.15;
-      returning.position.y = .011-depth;
-      arcs.position.y = .012;
-      arcs.visible = depth>.02;
-      arcs.scale.y = depth;
-      arcs.rotation.y = phase+.055*Math.sin(31*phase);
       polarities[0].emissiveIntensity = 1.9+1.12*Math.sin(phase*7);
       polarities[1].emissiveIntensity = 3.8-polarities[0].emissiveIntensity;
       for(let i=0;i<4;i++) {
@@ -1304,21 +1300,9 @@ export function createSpiderBot(mats = {}) {
     legs.push({leg,knee,ankle,yaw:phi-Math.PI/2});
   });
 
-  // Levitation: glowing field lines that loop from his poles down to the surface below him and
-  // back up, the same green as his own, which he rides on to travel (no rotors: he is a magnet).
-  // state.lev (0 to 1) lights and fills them; state.levReach is how far below his feet the surface
-  // is, in his own units (the loops stretch down to it)
-  const levRig = new THREE.Group();
-  levRig.name = 'levitation';
-  // Keep the filaments green against bright walls. Only the pulse at the
-  // base adds light to the surface underneath.
-  const levMat = new THREE.MeshBasicMaterial({color:0x50ff94,transparent:true,opacity:0,
-    fog:false,depthWrite:false,toneMapped:false});
-  // Stretch the curved ribs and their scalloped cross-links, leaving the
-  // imprint on the ground flat even several metres above the room floor.
-  const web = new THREE.Group(), contact = new THREE.Group();
-  contact.name = 'web-contact';
-  levRig.add(web,contact);
+  // The ten strands descend from the belly into a rotating green web.
+  const lift = liftField(g,false);
+  const {column:web,contact,beam:levMat} = lift;
   const strands = 10;
   const node = (i,t) => {
     const a = TAU*i/strands;
@@ -1339,20 +1323,11 @@ export function createSpiderBot(mats = {}) {
     const foot = node(i,1);
     rod(contact,[0,0,0],[foot.x,0,foot.z],.008,levMat,5);
   }
-  const padMat = new THREE.MeshBasicMaterial({color:0x54ff9d,transparent:true,opacity:0,depthWrite:false,toneMapped:false,
-    blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
-  const pad = add(contact,new THREE.RingGeometry(.28,.39,36),padMat,null,[-Math.PI/2,0,0]);
   rim(contact,levMat,.16,.01,0,0,0,'y');
-  const emitterY = bodyY-.28;
-  levRig.position.y = emitterY;
-  levRig.visible = false;
-  levRig.scale.setScalar(1e-4);   // unlit, it shrinks to a point, so that it counts in no measure of his size
-  g.add(levRig);
-  g.userData.levitation = levRig;
 
   // A turn is a sequence of alternating tripods, indexed by progress
   // rather than elapsed wall time. Reversing the sequence retraces it.
-  const state = {walk:0, pivot:0, field:.6, lev:0, levReach:0, splay:0};
+  const state = {walk:0, pivot:0, field:.6, lev:0, levReach:0, levRadius:2, splay:0};
   const travelX = .245, travelZ = -.075;
   const stepCount = 10;
   const toe = new THREE.Vector3(), nextToe = new THREE.Vector3();
@@ -1425,22 +1400,8 @@ export function createSpiderBot(mats = {}) {
     face.rotation.z = -.075*Math.sin(1.9*t)*state.lev;
     // levitating: the loops reach down to the surface, pulse, and turn slowly; his own field glows hard
     const lev = Math.min(1, Math.max(0, state.lev));
-    levRig.visible = lev > 0.01;
-    if (!levRig.visible) levRig.scale.setScalar(1e-4);
-    else {
-      // Counter the body's pitch so the bottom of the field stays horizontal.
-      // Keep a small clearance above the lit surface to avoid z-fighting.
-      const pitch = g.rotation.x;
-      levRig.position.set(0,emitterY*Math.cos(pitch),-emitterY*Math.sin(pitch));
-      levRig.rotation.set(-pitch,.6*t,0,'XYZ');
-      const reach = emitterY + state.levReach - .014;
-      const width = 1+.08*Math.sin(5*t);
-      levRig.scale.set(width,1,width);
-      web.scale.y = reach;
-      contact.position.y = -reach;
-      levMat.opacity = lev * (.73+.23*Math.sin(11*t));
-      padMat.opacity = lev * (.35+.25*Math.sin(7*t+1));
-      pad.scale.setScalar(1+.36*Math.sin(5*t));
+    lift.update(t,state,lev,bodyY-.28,.6*t,1+.08*Math.sin(5*t));
+    if (lift.rig.visible) {
       field.emissiveIntensity += 2.2 * lev;
       halo.material.opacity = Math.min(0.6, halo.material.opacity + 0.3 * lev);
     }

@@ -8,6 +8,13 @@ const labs = {
   two_tone_entanglement: 'Anti & Stokes', dark_focus_tweezer: 'Nyx',
 };
 
+// The floor under a levitating guide needs extra space above the controls.
+// Widen the lens instead of backing the camera into the room's distance fog.
+export function overviewZoom(lab, aspect) {
+  return lab === 'magnetic_trap' || lab === 'paul_trap'
+    ? Math.min(.74, .6*aspect) : Math.min(1, aspect);
+}
+
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
 // A linked shader can still stall on the first actual draw. Let the GPU finish
@@ -109,7 +116,7 @@ export async function preview(handle) {
     const { clientWidth: w, clientHeight: h } = app.container;
     if (!w || !h) return;
     const amount = overview * Math.max(0, 1 - w / h);
-    camera.zoom = 1 - amount;
+    camera.zoom = 1 - overview*(1-overviewZoom(handle.key, w/h));
     if (amount) camera.setViewOffset(w, h, 0, -h * amount * .14, w, h);
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
@@ -160,7 +167,7 @@ export async function preview(handle) {
   handle.fitGuideBench = () => {
     if (auto) return;
     setOverview(1, 1050);
-    return Math.min(1, camera.aspect);
+    return overviewZoom(handle.key, camera.aspect);
   };
   overview = state.phase === 'travel-in' && window.__LEVISIM_OPENED_ON_OVERVIEW__ ? 1 : 0;
   function takeControl() {
