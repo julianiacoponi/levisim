@@ -815,3 +815,16 @@ body.theme-light .levibots-btn-logo.on-light { display: block; }
 body:not(.theme-light) .lab-nav-bothead { color: #eceef1; }
 /* a lab's state word in the reason (the two-tone lab: ENTANGLED in purple, SEPARABLE in orange) */
 .float-stability-detail.big { font-size: calc(16px * var(--ui-text, 1)); font-weight: 800; letter-spacing: 0.02em; }
+
+/* Match the opening view while the optional guide preview prepares its shaders. */
+#bot-poster {
+  position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden;
+  background: var(--bg); transition: opacity .15s;
+}
+#bot-poster img { width: 100%; height: 100%; object-fit: cover; }
+@media (orientation: portrait) {
+  #bot-poster img {
+    position: absolute; height: 100vw; top: calc(64% - 64vw);
+    mask-image: linear-gradient(transparent, black 7%, black 93%, transparent);
+  }
+}
