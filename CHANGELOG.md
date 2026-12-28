@@ -1,9 +1,8 @@
 # Changelog
 
 All notable changes to `levisim` are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/) (0.x and pre-releases such as 1.0.0rc1: the API may still change;
-from 1.0.0 the public API is stable within a major version).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The public API may still change between
+releases.
 
 ## [Unreleased]
 
@@ -272,8 +271,7 @@ The first release candidate of levisim 1.0 ("round 5"). levisim now simulates le
 beyond one bead in one optical tweezer: time-domain cavity simulations with output-light records,
 interactions between particles, Paul and magnetic traps and their hybrids with tweezers,
 non-spherical particles and materials, and rigid-body rotation. Install the pre-release with
-`pip install --pre levisim` (add `[fast]` for the compiled numba kernels). The public API may still
-change before 1.0.0; from 1.0.0 it follows semantic versioning.
+`pip install --pre levisim` (add `[fast]` for the compiled numba kernels).
 
 ### Changed defaults (results of 0.1.x change unless the opt-out is passed)
 - `MultiTrap(static_cavity_shifts=True)` with physical parameters (opt-in in 0.1.1): the trap
@@ -341,7 +339,7 @@ change before 1.0.0; from 1.0.0 it follows semantic versioning.
   general (also non-reciprocal) mechanical coupling matrices, `MultiParticleFreeSpaceSimulation`, and
   entanglement outputs (logarithmic negativity).
 - Materials and particles: `Material` and a cited materials library; `Particle` with `Sphere` (and
-  `Bead`, kept permanently), `Ellipsoid`, `Spheroid`, `Cylinder`/`Rod`/`Disk`, `Dumbbell`,
+  `Bead`), `Ellipsoid`, `Spheroid`, `Cylinder`/`Rod`/`Disk`, `Dumbbell`,
   `TabulatedParticle`; anisotropic polarisability tensors, orientation, gas damping for any convex
   shape (Martinetz 2018), optional Mie backend (`levisim[mie]`, which also installs numba).
   Refractive-index tables with interpolation (`RefractiveIndexTable`) for `SILICON`, `DIAMOND` and
