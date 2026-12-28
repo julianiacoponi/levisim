@@ -95,7 +95,7 @@ def test_plumage_and_expressions_survive_batching():
     }
     out.faces = faces.size;
     """, scene=False)
-    assert result == {'sheets': 4, 'faces': 7}
+    assert result == {'sheets': 6, 'faces': 7}  # body, wings, mask, two hinged ear tufts
 
 
 def test_tracks_match_the_floor_and_jets_stay_above_it():
@@ -199,12 +199,26 @@ def test_twins_roll_without_slipping_and_exchange_in_a_photon_burst():
     const wheels = bot.getObjectsByProperty('name','photon-wheel');
     const burst = bot.getObjectByName('quantum-sparkle');
     out.wheels = wheels.length;
+    const screen = bot.getObjectByName('entanglement-display');
+    const heads = bot.userData.heads.map(h=>h.object);
+    const packets = bot.getObjectsByProperty('name','exchange-photon');
+    out.screenDrift = out.signal = 0;
+    out.minHead = 1;
+    let rest;
     out.error = out.roll = out.bursts = 0;
     let active = false;
     for(let i=0;i<740;i++) {
       const t=i/60;
       S.showOff(slot,t);
       bot.userData.tick(t);
+      if (t>=5 && t<8.6) {
+        screen.updateWorldMatrix(true,false);
+        rest ??= screen.matrixWorld.clone();
+        const drift = screen.matrixWorld.elements.map((x,j)=>Math.abs(x-rest.elements[j]));
+        out.screenDrift = Math.max(out.screenDrift,...drift);
+        out.minHead = Math.min(out.minHead,Math.max(...heads.map(h=>h.scale.y)));
+        out.signal = Math.max(out.signal,packets[0].position.x-packets[1].position.x);
+      }
       const yaw = bot.rotation.y;
       for(const wheel of wheels) {
         const travel = wheel.rotation.x*.22 + wheel.position.x*yaw;
@@ -219,6 +233,7 @@ def test_twins_roll_without_slipping_and_exchange_in_a_photon_burst():
     """, scene=False)
     assert result['wheels'] == 2 and result['roll'] > 1
     assert result['error'] < 1e-6
+    assert result['screenDrift'] < 1e-6 and result['signal'] > .26 and result['minHead'] < .01
     assert result['swapped'] and result['bursts'] == 2 and result['parked']
 
 
@@ -251,6 +266,9 @@ def test_owl_opening_beat_does_not_depend_on_time_since_page_load():
     const S = await import(SHARED_DIR + 'robot_shelf.js');
     const slot = S.createRobotShelf().userData.slots[LAB], bot = slot.robot;
     const neck = bot.getObjectByName('owl-gimbal');
+    const plate = bot.getObjectByName('owl-faceplate');
+    const shell = bot.getObjectByName('owl-shell');
+    out.neckMotion = out.roll = 0;
     const wing = bot.children.find(c => c.position.x===.27 && c.position.y===1.04);
     let last = 0;
     out.speed = out.preen = out.inverted = 0;
@@ -260,11 +278,52 @@ def test_owl_opening_beat_does_not_depend_on_time_since_page_load():
       bot.userData.tick(t+837);
       if (i<180) out.speed = Math.max(out.speed,60*Math.abs(wing.rotation.z-last));
       last = wing.rotation.z;
-      out.inverted = Math.max(out.inverted,neck.rotation.z);
+      out.inverted = Math.max(out.inverted,-Math.cos(plate.rotation.z));
+      out.roll = Math.max(out.roll,plate.rotation.z);
+      out.neckMotion = Math.max(out.neckMotion,Math.abs(neck.position.y-1.354),
+        Math.abs(neck.rotation.z),Math.abs(shell.rotation.z));
       if (t>13) out.preen = Math.max(out.preen,Math.min(-wing.rotation.x,neck.rotation.x));
     }
     out.rest = Math.abs(neck.rotation.z);
     """, scene=False)
     assert .9 < result['speed'] < 2.5
-    assert result['inverted'] > 3.13 and result['preen'] > .6
+    assert result['roll'] > 6.27 and result['inverted'] > .99
+    assert result['neckMotion'] < .21 and result['preen'] > .6
     assert result['rest'] < .07
+
+
+def test_magnus_keeps_the_supporting_tripod_planted_on_the_bench():
+    result = harness.run('magnetic_trap', """
+    const S = await import(SHARED_DIR + 'robot_shelf.js');
+    const slot = S.createRobotShelf().userData.slots[LAB], bot = slot.robot;
+    const guide = (await import(SHARED_DIR+'../ux/robot_script.js')).ROBOT_GUIDES[LAB];
+    const spot = guide.spots[0], look = guide.action.look;
+    const feet = bot.getObjectsByProperty('name','spider-ankle');
+    const body = bot.getObjectByName('spider-body');
+    const state = bot.userData.state;
+    state.pivot = Math.atan2(look[0]-spot.x,look[2]-spot.z)-spot.yaw;
+    const last = new Map(), p = new THREE.Vector3();
+    out.slip = out.lift = out.travel = 0;
+    out.support = 6;
+    for(let i=0;i<=480;i++) {
+      state.walk = 1-Math.abs(1-i/240);
+      bot.userData.tick(i/120);
+      out.travel = Math.max(out.travel,body.position.length());
+      let planted = 0;
+      for(const foot of feet) {
+        bot.worldToLocal(foot.getWorldPosition(p));
+        p.y -= .07;
+        out.lift = Math.max(out.lift,p.y);
+        if(Math.abs(p.y)<1e-7) {
+          planted++;
+          if(last.has(foot)) out.slip = Math.max(out.slip,last.get(foot).distanceTo(p));
+          last.set(foot,p.clone());
+        } else last.delete(foot);
+      }
+      out.support = Math.min(out.support,planted);
+    }
+    out.home = body.position.length()+Math.abs(body.rotation.y);
+    """, scene=False)
+    assert result['support'] >= 3 and result['lift'] > .12
+    assert result['travel'] > .2 and result['home'] < 1e-6
+    assert result['slip'] < 1e-6

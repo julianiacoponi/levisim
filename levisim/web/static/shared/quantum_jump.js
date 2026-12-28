@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+export const PULSE_HEIGHT = 4.85;
+
 // Two photon colours, one draw per effect. The moving points are billboards
 // in world units so the same effect works in a portrait and across a lab.
 function photons(bridge) {
@@ -36,10 +38,11 @@ function photons(bridge) {
         #ifdef TRANSFER
           // The conjugate pulses follow the same lifted arc with opposite phase.
           float tail = i/112.;
-          float u = clamp(t*1.28-.28*tail,0.,1.);
+          float u = clamp(1.05*t-.24*tail,0.,1.);
+          u = u*u*u*(10.+u*(6.*u-15.));
           float a = u*tau*3.5;
           float width = .43*sin(3.141593*u)*signX;
-          center = end*u + vec3(0.,3.4*sin(3.141593*u),0.);
+          center = end*u + vec3(0.,${PULSE_HEIGHT}*sin(3.141593*u),0.);
           center += vec3(width*cos(a),width*sin(a),width*cos(a));
           strength = smoothstep(0.,.09,u)*(1.-smoothstep(.93,1.,u))*(1.-tail);
           size = .06+.42*pow(1.-tail,6.);

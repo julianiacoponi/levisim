@@ -104,7 +104,7 @@ export async function preview(handle) {
   // The widescreen overview crops off the hangar on phones. Frame the
   // whole route between the toolbar and the bottom controls on first arrival.
   let overview = 0;
-  let releaseTime;
+  let zoomMove = null;
   function frameOverview() {
     const { clientWidth: w, clientHeight: h } = app.container;
     if (!w || !h) return;
@@ -114,8 +114,9 @@ export async function preview(handle) {
     else camera.clearViewOffset();
     camera.updateProjectionMatrix();
   }
-  function releaseOverview() {
-    if (overview && releaseTime == null) releaseTime = performance.now();
+  function setOverview(to, duration = 850) {
+    if ((zoomMove?.to ?? overview) === to) return;
+    zoomMove = { from: overview, to, start: performance.now(), duration };
   }
   function resize() {
     backdropReady = false;
@@ -158,13 +159,17 @@ export async function preview(handle) {
   let auto = true;
   handle.fitGuideBench = () => {
     if (auto) return;
-    releaseTime = null;
-    overview = 1;
-    frameOverview();
+    setOverview(1, 1050);
+    return Math.min(1, camera.aspect);
   };
   overview = state.phase === 'travel-in' && window.__LEVISIM_OPENED_ON_OVERVIEW__ ? 1 : 0;
-  renderer.domElement.addEventListener('pointerdown', () => { auto = false; });
-  renderer.domElement.addEventListener('wheel', () => { auto = false; }, {passive:true});
+  function takeControl() {
+    auto = false;
+    zoomMove = null;
+    app.diegetic.camAnim = null;
+  }
+  renderer.domElement.addEventListener('pointerdown', takeControl);
+  renderer.domElement.addEventListener('wheel', takeControl, {passive:true});
   // Initial layout has settled, including the collapsed tool column.
   resize();
   const poster = document.getElementById('bot-poster');
@@ -207,10 +212,7 @@ export async function preview(handle) {
     if (robot.select.pending) auto = false;
     if (robot.select.open) {
       auto = false;
-      if (overview) {
-        overview = 0;
-        frameOverview();
-      }
+      setOverview(0);
     }
     robot.frame();
     update();
@@ -243,32 +245,32 @@ export async function preview(handle) {
     const angle = yaw + (handle.key === 'coherent_scattering_cavity' ? -.73 : .28);
     const d = Math.max(2.5, h * (handle.key === 'magnetic_trap' ? 2.85 : 2.55) / Math.min(1, camera.aspect));
     app.cameraTargetPos = null;
-    app.diegetic.flyTo([x + d*Math.sin(angle), h*.55 + d*.23, z + d*Math.cos(angle)], [x,h*.52,z], 800);
+    app.diegetic.flyTo([x + d*Math.sin(angle), h*.55 + d*.23, z + d*Math.cos(angle)], [x,h*.52,z], 850, { easeIn: true });
   };
-  detail.onclick = () => { releaseOverview(); closeUp(); };
+  detail.onclick = () => { setOverview(0); closeUp(); };
   bench.onclick = () => { auto = false; robot.showBench(); };
   flight.onclick = () => {
-    auto = false;
+    auto = state.phase === 'away';
     if (state.phase === 'landed') robot.sendHome();
     else robot.call();
   };
   let phase;
   function update() {
-    if (overview && releaseTime != null) {
-      const u = Math.min(1, (performance.now() - releaseTime) / 800);
-      overview = 1 - u*u*(3-2*u);
+    if (zoomMove) {
+      const { from, to, start, duration } = zoomMove;
+      const u = Math.min(1, (performance.now() - start) / duration);
+      overview = from + (to-from)*u*u*u*(10 + u*(6*u - 15));
       frameOverview();
+      if (u === 1) zoomMove = null;
     }
+    // Ease out of the phone overview with the camera, after retracting
+    // any tools. Orbit controls can cancel both parts of the move.
+    if (state.travel?.follow && !state.travel.park) setOverview(0, 1150);
     if (phase !== state.phase) {
       phase = state.phase;
       replay.disabled = detail.disabled = phase !== 'landed';
       flight.disabled = phase.startsWith('travel');
       flight.textContent = flight.disabled ? 'Flying…' : phase === 'away' ? 'Call' : 'Fly home';
-      if (phase.startsWith('travel')) {
-        releaseTime = null;
-        overview = 1;
-        frameOverview();
-      } else if (auto || robot.select.open) releaseOverview();
       if (phase === 'landed') {
         robot.bubble.querySelector('.ux-robot-close')?.click();
         if (auto) closeUp();

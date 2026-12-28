@@ -355,6 +355,7 @@ export function showOff(slot, p, level = 1) {
       const jump = q < 6.7 ? (q-4.91)/1.42 : (q-7.11)/1.42;
       rs.jump = L>.5 && jump>0 && jump<1 ? jump : 0;
       rs.top = 1 - L*hump(jump,.13,.46,.54,.87);
+      rs.exchange = L*hump(q,5.08,6.16,7.28,8.36);
       rs.swap = blendTurn(q < 4.9 ? theta/2 : q >= 5.62 && q < 7.82 ? Math.PI : 0);
       rs.pump = L*hump(q,.16,.97,8.68,9.2);
       break;
@@ -366,7 +367,7 @@ export function showOff(slot, p, level = 1) {
       rs.flap = L*hump(q,.12,.94,2.08,2.98);
       rs.lift = L;
       rs.showTime = Math.max(0,q);
-      rs.turn = blendTurn(2*Math.PI*span(q,3.2,6.92));
+      rs.turn = blendTurn(Math.PI*(span(q,3.2,4.91)+span(q,5.46,7.23)));
       rs.invert = L*hump(q,7.42,9.65,10.6,12.95);
       rs.preen = L*hump(q,13.38,14.48,15.92,16.98);
       rs.nod = rs.preen*(.5+.5*Math.cos((q-14.68)*7.4));

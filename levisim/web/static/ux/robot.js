@@ -8,6 +8,7 @@ import * as THREE from 'three';
 const TABLE_HALF = [8.2, 5.1];
 const ROOM_FLOOR = -4.2;
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
+import { planFlightCamera } from '../shared/flight_camera.js';
 import { photonTransfer, quantumSparkle } from '../shared/quantum_jump.js';
 export { quantumSparkle };
 import { BAY_FRACTION, outsideBay, LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, buildShelfRobot, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
@@ -795,18 +796,61 @@ export function attach(lab) {
 
   /* --- the job on the bench --- */
   function startJobMotion() { state.jobT0 = now(); }
+  // Both wheeled guides follow an axle arc. With radius in robot units
+  // the encoder distances used by wheels and treads stay independent of scale.
+  function rollOnBench(turn,radius) {
+    const {robot,spot} = state;
+    const rs = robot.userData.state;
+    const yaw = spot.yaw+turn;
+    robot.rotation.y = yaw;
+    robot.position.x = spot.x+spot.scale*radius*(Math.cos(spot.yaw)-Math.cos(yaw));
+    robot.position.z = spot.z+spot.scale*radius*(Math.sin(yaw)-Math.sin(spot.yaw));
+    rs.steer = turn;
+    rs.drive = radius*turn;
+  }
   function finishJobMotion() {
     if (!state.robot || state.jobT0 === null) return;
     const a = guide.action;
     const rs = state.robot.userData.state;
     state.robot.rotation.y = state.spot.yaw;
     if (a.kind === 'walk') rs.walk = 0;
-    if (a.kind === 'tweak') { rs.tweak = 0; rs.steer = 0; }
-    if (a.kind === 'lower') rs.lower = 0;
+    if (a.kind === 'tweak' || a.kind === 'tones') rollOnBench(0,0);
+    if (a.kind === 'tweak') rs.tweak = 0;
+    if (a.kind === 'lower') { rs.lower = 0; rs.reading = 0; }
     if (a.kind === 'rf') { rs.rf = 0.4; rs.show = 0; }
     if (a.kind === 'tones') { rs.beams = 1; rs.entangle = 0.8; }
-    if (a.kind === 'slm') { rs.turn = 0; rs.core = 0; rs.phase = 1; }
+    if (a.kind === 'slm') { rs.spread = 0; rs.turn = 0; rs.core = 0; rs.phase = 1; }
     state.jobT0 = null;
+  }
+  // A return request may arrive halfway through a job. Keep the current
+  // pose and retrace the same supported steps or wheel arc before liftoff.
+  function parkForDeparture() {
+    if (state.jobT0 === null) return null;
+    const rs = state.robot.userData.state;
+    const { walk, tweak, steer, lower, reading, rf, show, turn, spread, core, phase, beams, entangle } = rs;
+    switch (guide.action.kind) {
+      case 'walk':
+        return { duration: 1.48*walk, pose(k) { rs.walk = k*walk; } };
+      case 'tweak':
+        return { duration: .68, pose(k) { rollOnBench(k*steer,.105); rs.tweak = k*tweak; } };
+      case 'lower':
+        return { duration: .64, pose(k) { rs.lower = k*lower; rs.reading = k*k*reading; } };
+      case 'rf':
+        return { duration: .32, pose(k) { rs.rf = .4+k*(rf-.4); rs.show = k*show; } };
+      case 'tones':
+        return { duration: .36, pose(k) {
+          rollOnBench(k*steer,.21);
+          rs.beams = k*beams;
+          rs.entangle = .8+k*(entangle-.8);
+        } };
+      case 'slm':
+        return { duration: .59, pose(k) {
+          rs.turn = k*turn;
+          rs.spread = k*spread;
+          rs.core = k*core;
+          rs.phase = 1-k*(1-phase);
+        } };
+    }
   }
   function jobFrame(t) {
     const a = guide.action;
@@ -818,12 +862,15 @@ export function attach(lab) {
     const rs = robot.userData.state;
     const look = a.look ? Math.atan2(a.look[0] - s.x, a.look[2] - s.z) : s.yaw;
     if (a.kind === 'tweak') {
-      const turn = smooth(w / 0.8) * (1 - smooth((w - (T - 0.9)) / 0.8));
-      robot.rotation.y = lerpAngle(s.yaw, look, turn);
-      rs.steer = robot.rotation.y - s.yaw;
-      rs.tweak = smooth((w-.6)/.35)*smooth((T-w-.6)/.35);
+      const turn = smooth(w/1.26)*smooth((T-w)/1.26);
+      rollOnBench((lerpAngle(s.yaw,look,1)-s.yaw)*turn,.105);
+      rs.tweak = smooth((w-.85)/.48)*smooth((T-w-.85)/.48);
     } else if (a.kind === 'lower') {
-      rs.lower = smooth(w / 1.5) * (1 - smooth((w - (T - 1.5)) / 1.5));
+      // The crane parks the carriage, then lowers the gripper and checks
+      // the height with its side laser, leaving both columns planted.
+      rs.lower = smooth(w/1.54)*smooth((T-w)/1.54);
+      rs.reading = smooth((w-1.13)/.52)*smooth((T-w-1.07)/.48);
+      rs.showTime = w;
     } else if (a.kind === 'rf') {
       // the rf drive turns up (the rods glow, the particle jiggles harder, the smile grows), the
       // particle is lit for show, and the drive goes back to where it idles
@@ -831,10 +878,11 @@ export function attach(lab) {
       rs.rf = 0.4 + 0.6 * up;
       rs.show = smooth((w - 0.4) / 0.8) * (1 - smooth((w - (T - 0.8)) / 0.8));
     } else if (a.kind === 'walk') {
-      const turn = smooth(w / 1.8) * (1 - smooth((w - (T - 1.8)) / 1.8));
-      robot.rotation.y = lerpAngle(s.yaw, look, turn);
-      rs.walk = Math.sin(Math.PI*Math.min(1,Math.min(w,T-w)/1.8))**2;
+      rs.pivot = lerpAngle(s.yaw,look,1)-s.yaw;
+      rs.walk = Math.min(1,Math.min(w,T-w)/1.94);
     } else if (a.kind === 'tones') {
+      const turn = .235*Math.sin(2*Math.PI*w/T)*Math.sin(Math.PI*w/T);
+      rollOnBench(turn,.21);
       rs.beams = smooth(w / 1.0);
       rs.entangle = 0.8 * smooth(w / T);
     } else if (a.kind === 'slm') {
@@ -842,6 +890,7 @@ export function attach(lab) {
       // the phase through half a turn, and the centres of the eyes go dark as θ reaches 180°
       const turn = smooth(w / 1.0) * (1 - smooth((w - (T - 1.0)) / 1.0));
       rs.turn = lerpAngle(0, look - s.yaw, turn);
+      rs.spread = .29*turn;
       rs.phase = smooth((w - 1.0) / (T - 2.2));
       rs.core = 0.5 * (1 + Math.cos(Math.PI * rs.phase));
     }
@@ -863,10 +912,18 @@ export function attach(lab) {
     let kind = guide.entrance;
     // round the monitor, the chamber and everything else in the way (see planRoute)
     if (!state.size) state.size = robotSize(state.robot);
-    const route = planRoute(kind, from, to, travelSolids(sceneApp, [shelf, state.robot, state.perchLift]), state.size);
+    const solids = travelSolids(sceneApp, [shelf, state.robot, state.perchLift]);
+    const route = planRoute(kind,from,to,solids,state.size);
     // Never fly through an obstacle when the route search fails.
     if (!route.clear) kind = 'apparate';
     state.travel = { dir, kind, from, to, route, t0: now(), T: TRAVEL_S[kind] + .65 };
+    const {camera,controls,diegetic} = sceneApp;
+    if (camera && controls?.target) {
+      if (diegetic) diegetic.camAnim = null;
+      sceneApp.cameraTargetPos = null;
+      state.travel.follow = planFlightCamera(state.travel,state.size,solids,
+        camera.position,controls.target,lab.botPreview ? camera.aspect : camera.aspect/camera.zoom);
+    }
     state.props = travelProps(kind, state.robot.userData.height, state.robot.userData.backpack || null);
     state.robot.add(state.props);
     if (kind === 'thread') { state.cable = threadCable(kind, from, to, route); sceneApp.scene.add(state.cable); }
@@ -892,22 +949,27 @@ export function attach(lab) {
   sceneApp?.controls?.addEventListener?.('start',() => {
     if (!state.travel) return;
     state.benchOnLand = false;
-    state.travel.framed = true;
+    state.travel.follow = null;
     if (sceneApp.diegetic) sceneApp.diegetic.camAnim = null;
   });
   function travelFrame(t) {
     const tr = state.travel;
     const u = (t - tr.t0) / tr.T;
-    // Start on the first live frame, after preview warm-up. The overview's
-    // lower edge cuts through the front-left pad in the original framing.
-    if (!tr.framed) {
-      tr.framed = true;
-      if (sceneApp.diegetic?.flyTo) {
-        const aspect = sceneApp.camera.aspect;
-        const pad = Math.min(1.3,Math.max(1,1.34*sceneApp.camera.zoom/aspect));
-        const target = [.7,2.14,-.28];
-        const pos = [-15,11,26.8].map((v,i)=>target[i]+(v-target[i])*pad);
-        sceneApp.diegetic.flyTo(pos,target,1150);
+    if (tr.park) {
+      tr.park.pose(smooth((tr.t0-t)/tr.park.duration));
+      if (u < 0) return;
+      tr.park = null;
+    }
+    if (tr.follow) {
+      const {camera,controls,diegetic} = sceneApp;
+      if (diegetic?.camAnim || sceneApp.cameraTargetPos) {
+        // A bookmark picked during the trip also takes priority.
+        tr.follow = null;
+        state.benchOnLand = false;
+      } else {
+        tr.follow(u,camera.position,controls.target);
+        camera.lookAt(controls.target);
+        camera.updateMatrixWorld();
       }
     }
     const pose = travelPose(tr.kind, tr.from, tr.to, u, tr.route);
@@ -1108,12 +1170,19 @@ export function attach(lab) {
 
   function sendHome() {
     if (!state.robot || state.phase === 'travel-out' || !shelf) return;
+    const park = parkForDeparture();
     finishJobMotion();
     state.jobDue = false;
     closeBubble();
     const rs = state.robot.userData.state;
     if (guide.robot === 'twinToneBot') rs.beams = 0;
     startTravel('out', poseOf(state.robot), shelf.userData.placeOf(lab.key));
+    if (park?.duration) {
+      state.props.visible = false;
+      state.travel.park = park;
+      state.travel.t0 += park.duration;
+      park.pose(1);
+    }
     setStatus();
   }
 
@@ -1410,13 +1479,13 @@ export function attach(lab) {
   function showBench() {
     if (!guide || !sceneApp?.camera) return flyTo('bench');
     const {pos,target} = guide.bench;
-    lab.fitGuideBench?.();
-    const extra = Math.min(1.46,Math.max(1,1.36*sceneApp.camera.zoom/sceneApp.camera.aspect));
+    const zoom = lab.fitGuideBench?.() ?? sceneApp.camera.zoom;
+    const extra = Math.min(1.46,Math.max(1,1.36*zoom/sceneApp.camera.aspect));
     flyCamera(pos.map((v,i) => target[i]+(v-target[i])*extra),target);
   }
   function flyCamera(pos, target) {
     const d = sceneApp && sceneApp.diegetic;
-    if (d && typeof d.flyTo === 'function') { d.flyTo(pos, target, 900); return; }
+    if (d && typeof d.flyTo === 'function') { d.flyTo(pos, target, 1050, { easeIn: true }); return; }
     if (sceneApp && sceneApp.camera) {
       sceneApp.camera.position.fromArray(pos);
       if (sceneApp.controls && sceneApp.controls.target) { sceneApp.controls.target.fromArray(target); if (sceneApp.controls.update) sceneApp.controls.update(); }

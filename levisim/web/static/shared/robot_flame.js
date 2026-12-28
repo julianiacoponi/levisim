@@ -33,7 +33,18 @@ export function plume(kind, seed = 0) {
       }
       void main() {
         float x = 2.*vUv.x-1., y = vUv.y;
-        #if defined(FROST)
+        #if defined(STEAM)
+          // Expanding curls advected up from each warm vent.
+          float age = time*1.6;
+          float curl = noise(vec2(x*1.7,y*2.7-age));
+          float d = x + (.13+.29*y)*sin(9.*y-2.2*age) + (curl-.5)*.8*y;
+          vec2 flow = vec2(d*3.,y*4.-age);
+          float billow = noise(flow+curl*1.7)*.67 + .24*noise(flow*2.33) + .09*noise(flow*5.2);
+          float edge = 1.-smoothstep(.06,.27+.58*y,abs(d));
+          float wisps = smoothstep(.27,.74,billow)*edge;
+          vec3 color = mix(vec3(.41,.59,.78),vec3(.98,.98,1.),billow);
+          float alpha = .67*wisps*smoothstep(.0,.11,y)*(1.-smoothstep(.34,1.,y));
+        #elif defined(FROST)
           vec2 flow = vec2(3.2*x, 3.8*y-time*1.6);
           float drift = noise(flow*.75);
           float fog = noise(flow+drift) + .4*noise(flow*2.7-drift);
@@ -72,6 +83,7 @@ export function plume(kind, seed = 0) {
           float alpha = smoothstep(-.065,.025,heat) + .35*exp(-3.*r-2.*y);
           alpha *= smoothstep(0.,.07,y);
         #endif
+        #ifndef STEAM
         // Sparse glowing flecks advect in the same direction as the flow.
         vec2 cells = vec2(x*5., y*4.-time*3.4);
         float id = hash(floor(cells));
@@ -84,13 +96,14 @@ export function plume(kind, seed = 0) {
           color = mix(color,vec3(1.,.55,.062),ember);
         #endif
         alpha = min(1.,alpha+ember)*(1.-smoothstep(.76,1.,y));
+        #endif
         gl_FragColor = vec4(color, alpha * power);
         #include <colorspace_fragment>
       }`
   });
   material.forceSinglePass = true;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1,1).translate(0,.5,0),material);
-  mesh.name = { EXHAUST: 'jet-flame', HEAT: 'stokes-flame', FROST: 'anti-mist' }[kind];
+  mesh.name = { EXHAUST: 'jet-flame', HEAT: 'stokes-flame', FROST: 'anti-mist', STEAM:'steam' }[kind];
   mesh.userData.emitter = true;
   mesh.renderOrder = 2;
   mesh.userData.burn = (t, power, width, length) => {
