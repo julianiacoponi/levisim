@@ -159,6 +159,7 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
     const s = r.state;
     const contact = new THREE.Vector3(), edge = new THREE.Vector3();
     const tip = new THREE.Vector3(), local = new THREE.Vector3();
+    const sight = new THREE.Ray();
     // Hold the frame clock fixed while stepping the travel start time.
     Object.defineProperty(window.performance,'now',{value:()=>1000});
     const shots = [];
@@ -185,13 +186,14 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
       const t0 = tr.t0;
       const start = shots.length;
       let floor = 0, desk = 0, shelf = 0, inFront = 0;
-      let overlap = 0, previous = dir ? 1 : 0, maxStep = 0;
-      for(let i=1;i<200;i++) {
-        tr.t0 = t0 - tr.T*i/200;
+      let shelfOverlap = 0, deskOverlap = 0, previous = dir ? 1 : -1, maxStep = 0;
+      for(let i=1;i<400;i++) {
+        tr.t0 = t0 - tr.T*i/400;
         r.frame();
         const {x,y,z} = bot.position;
         const inBay = Math.abs(r.shelf.worldToLocal(local.copy(bot.position)).z)<=SHELF.depth/2 &&
           Math.abs(local.x)<=SHELF.width/2;
+        const nearShelf = Math.abs(local.x)<=SHELF.width/2 && Math.abs(local.z)<3.5;
         const onTable = Math.abs(x)<=8.8 && Math.abs(z)<=5.4;
         const surface = inBay ? dock.pos[1] : onTable ? 0 : FLOOR_Y;
         if (!bot.userData.levitation.visible) {
@@ -204,7 +206,7 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
           floor++;
           if (z>5.4) inFront++;
         }
-        let power = 0, onDesk = 0;
+        let power = 0, onDesk = 0, onShelf = 0;
         for (const {root,pad,column} of fields) {
           if (!root.visible) continue;
           const {bend, power:light} = pad.material.uniforms;
@@ -212,43 +214,56 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
           pad.getWorldPosition(contact);
           pad.localToWorld(edge.set(.55,.2,0));
           column.localToWorld(tip.set(bend.value.x,-1,bend.value.y));
-          const aboveDesk = !inBay && contact.y > FLOOR_Y/2;
-          const targetY = inBay ? dock.pos[1] : aboveDesk ? 0 : FLOOR_Y;
+          const upper = root.name==='upper-field';
+          const targetY = !upper ? FLOOR_Y : nearShelf ? dock.pos[1] : 0;
           out.error = Math.max(out.error,Math.abs(contact.y-targetY),
             Math.abs(edge.y-contact.y),tip.distanceTo(contact));
-          if (!inBay) {
-            local.copy(contact).project(app.camera);
-            if (local.y < -.83 || Math.abs(local.x) > .95) out.offscreen++;
-            if (aboveDesk) onDesk += light.value;
-            // Each whole ripple must stay on its own side of the front lip.
+          local.copy(contact).project(app.camera);
+          if (local.y < -.83 || Math.abs(local.x) > .95) out.offscreen++;
+          const radius = pad.getWorldScale(local).x;
+          // Neither impact should hang in space or extend through the cabinet.
+          if (nearShelf) {
+            if (upper) onShelf += light.value;
+            else {
+              sight.origin.copy(contact);
+              sight.direction.subVectors(app.camera.position,contact).normalize();
+              if (sight.intersectsBox(s.table)) throw Error('bench hides the floor below the shelf');
+            }
+            const front = r.shelf.worldToLocal(local.copy(contact)).z;
+            const clearance = (SHELF.depth/2-front)*(upper ? 1 : -1);
+            out.error = Math.max(out.error,radius-clearance);
+          } else {
+            if (upper) onDesk += light.value;
             if (x < 0 && z > 4) {
-              const radius = pad.getWorldScale(local).x;
-              const clearance = aboveDesk ? 5.4-contact.z : contact.z-5.4;
+              const clearance = upper ? 5.4-contact.z : contact.z-5.4;
               out.error = Math.max(out.error,radius-clearance);
             }
           }
         }
         const rs = bot.userData.state;
         out.error = Math.max(out.error,Math.abs(power-(rs.charge ?? rs.lev)));
-        const share = onDesk/power;
-        if (share>.05 && share<.95) overlap++;
+        // Signed share goes from -1 on the shelf through 0 on the floor
+        // to +1 on the desk. A snap or a reversal should fail either trip.
+        const share = (onDesk-onShelf)/power;
+        if (share<-.05 && share>-.95) shelfOverlap++;
+        if (share>.05 && share<.95) deskOverlap++;
         const step = (share-previous)*(dir ? -1 : 1);
         if (step < -.001) throw Error('field reversed while crossing the lip');
         maxStep = Math.max(maxStep,step);
         previous = share;
       }
       out.trips.push([floor,desk,shelf,inFront,shots.length-start,shots[start],app.camera.position.toArray(),
-        overlap,maxStep,previous]);
+        shelfOverlap,deskOverlap,maxStep,previous]);
       tr.t0 = t0-tr.T-1;
       r.frame();
     }
     """)
     assert result['error'] < .02 and result['offscreen'] == 0, result
     for direction, trip in enumerate(result['trips']):
-        floor, desk, shelf, in_front, count, shot, end, overlap, max_step, final_share = trip
-        assert overlap >= 8 and max_step < .15, trip
-        assert final_share == 1 - direction
+        floor, desk, shelf, in_front, count, shot, end, bay_steps, desk_steps, max_step, final_share = trip
+        assert min(bay_steps, desk_steps) >= 14 and max_step < .09, trip
+        assert final_share == 1 - 2*direction
         assert min(floor, desk, shelf, in_front) > 0
         assert count == 1
-        assert 24 < shot[0][2] < 27 and shot[1][1] < 2
+        assert 26 < shot[0][2] < 30 and shot[1][1] < 2
         assert end == shot[0]

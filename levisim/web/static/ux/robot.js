@@ -954,10 +954,14 @@ export function attach(lab) {
         const zoom = lab.fitGuideBench?.() ?? camera.zoom;
         // Leave room above the preview toolbar for the ripple on the floor.
         // Hold this same wide shot throughout the crossing.
-        const showFloor = lab.botPreview && 'levReach' in state.robot.userData.state;
+        const lift = 'levReach' in state.robot.userData.state;
+        const showFloor = lab.botPreview && lift;
         const pad = Math.min(1.3,Math.max(showFloor ? .92 : 1,1.34*zoom/camera.aspect));
-        const target = [.7,showFloor ? 1.54 : 2.14,-.28];
-        const pos = [-15,11,26.8].map((v,i)=>target[i]+(v-target[i])*pad);
+        // Look past the right corner of the bench so the book and desk
+        // don't hide the field's footprint below the hangar.
+        const target = lift ? [2.4,showFloor ? 1.54 : .87,-.28] : [.7,2.14,-.28];
+        const wide = lift ? [-6.4,11.4,29.8] : [-15,11,26.8];
+        const pos = wide.map((v,i)=>target[i]+(v-target[i])*pad);
         sceneApp.cameraTargetPos = null;
         diegetic.flyTo(pos,target,1150,{ easeIn: true });
         tr.overview = diegetic.camAnim;
@@ -981,27 +985,26 @@ export function attach(lab) {
     if ('levReach' in rs) {
       const [x,y,z] = pose.pos;
       rs.levReach = Math.max(0,y-FLOOR_Y)/pose.scale;
-      rs.levRadius = 2;
+      // Keep the lower projection on the floor. The higher one follows the
+      // shelf or the desk, with the inward edge normal expressed in world axes.
+      const edge = rs.levEdge ??= {};
       if (pose.inBay) {
-        rs.levEdge = null;
-        const front = (x-SHELF.centre[0])*Math.sin(SHELF.yaw) + (z-SHELF.centre[1])*Math.cos(SHELF.yaw);
-        if (front<=SHELF.depth/2) {
-          const dock = tr.dir==='in' ? tr.from : tr.to;
-          rs.levReach = Math.max(0,y-dock.pos[1])/pose.scale;
-          rs.levRadius = Math.max(.12,(SHELF.depth/2-front)/pose.scale);
-        }
+        const dock = tr.dir==='in' ? tr.from : tr.to;
+        edge.nx = -Math.sin(SHELF.yaw);
+        edge.nz = -Math.cos(SHELF.yaw);
+        edge.inset = (SHELF.depth/2+(x-SHELF.centre[0])*edge.nx+(z-SHELF.centre[1])*edge.nz)/pose.scale;
+        edge.reach = Math.max(0,y-dock.pos[1])/pose.scale;
+        edge.band = .4/pose.scale;
       } else if (state.table) {
-        // Signed distance to the nearest lip and its inward normal, in guide
-        // units. The same positions produce the same split in either direction.
         const {min,max} = state.table;
         const left = x-min.x, right = max.x-x, back = z-min.z, front = max.z-z;
         const inset = Math.min(left,right,back,front);
-        const edge = rs.levEdge ??= {};
         edge.inset = inset/pose.scale;
         edge.nx = inset===left ? 1 : inset===right ? -1 : 0;
         edge.nz = edge.nx ? 0 : inset===back ? 1 : -1;
         edge.reach = Math.max(0,y-max.y)/pose.scale;
-      }
+        edge.band = null;
+      } else rs.levEdge = null;
       if ('charge' in rs) rs.charge = pose.charge || 0;
       else {
         rs.lev = pose.lev || 0;

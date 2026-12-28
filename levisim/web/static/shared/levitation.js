@@ -21,6 +21,7 @@ export function liftField(robot, electric) {
   const uniforms = {
     phase: {value:0}, power: {value:0},
     bend: {value:new THREE.Vector2()}, bendEnd: {value:1},
+    strandRadius: {value:electric ? .026 : .01},
     tint: {value:new THREE.Color(electric ? 0x21deff : 0x50ff94)},
     alternate: {value:new THREE.Color(electric ? 0xa579ff : 0x50ff94)}
   };
@@ -28,12 +29,21 @@ export function liftField(robot, electric) {
     uniforms, transparent:true, depthWrite:false, toneMapped:false,
     vertexShader:`
       uniform vec2 bend;
-      uniform float bendEnd;
+      uniform float bendEnd, strandRadius;
       varying vec3 local;
       void main() {
         local = position;
         vec3 p = position;
-        p.xz += bend * smoothstep(.02, bendEnd, -p.y);
+        // Keep distant filaments legible in a wide or portrait view. Only
+        // widen across the strand, leaving its vertical endpoints fixed.
+        float scale = length(modelViewMatrix[0].xyz);
+        float span = -modelViewMatrix[3].z / max(.001, projectionMatrix[1][1]*scale);
+        p.xz += normal.xz * strandRadius * clamp(.08*span-1., 0., 1.5);
+        // Near a low shelf take the first few rings almost horizontally
+        // over the lip, then let the column drop on the far side.
+        float u = clamp(-p.y, 0., 1.);
+        p.xz += bend * smoothstep(.02, max(.16, bendEnd), u);
+        p.y += max(0., .16-bendEnd) * min(u/.16, (1.-u)/.84);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.);
       }`,
     fragmentShader:`
@@ -43,7 +53,7 @@ export function liftField(robot, electric) {
       void main() {
         float crest = pow(max(0.,cos(6.283185*(phase + local.y))),8.);
         vec3 hue = mix(tint,alternate,step(abs(local.z),abs(local.x)));
-        gl_FragColor = vec4(mix(hue,vec3(1.),.68*crest),power*(.72+.28*crest));
+        gl_FragColor = vec4(mix(hue,vec3(1.),.68*crest),power*(.86+.14*crest));
         #include <colorspace_fragment>
       }`
   });
@@ -68,7 +78,7 @@ export function liftField(robot, electric) {
         float glow = exp(-4.8*r*r);
         float fade = 1.-smoothstep(.76,1.,r);
         vec3 hue = mix(tint,alternate,smoothstep(-.13,.13,abs(p.x)-abs(p.y)));
-        float light = .48*glow + .98*ring + .55*hit*glow;
+        float light = .58*glow + .42*glow*glow*glow + .98*ring + .55*hit*glow;
         gl_FragColor = vec4(mix(hue,vec3(1.),.58*ring+.32*hit*glow),power*fade*min(1.,light));
         #include <colorspace_fragment>
       }`
@@ -85,20 +95,22 @@ export function liftField(robot, electric) {
 
   // Share the batched geometry and clock, but not the bend or power. Clone
   // before the lab adds picking references to the meshes' userData.
-  rig.userData.prepareDesk = () => {
+  rig.userData.prepareUpper = () => {
     const root = base.clone();
-    const deskBeam = beam.clone(), deskWave = pressure.clone();
-    deskWave.uniforms = deskBeam.uniforms;
-    deskBeam.uniforms.phase = uniforms.phase;
+    const upperBeam = beam.clone(), upperWave = pressure.clone();
+    upperWave.uniforms = upperBeam.uniforms;
+    upperBeam.uniforms.phase = uniforms.phase;
+    // The short projection must fit the exact width of its landing pad.
+    upperBeam.uniforms.strandRadius.value = 0;
     root.traverse(o => {
-      if (o.material === beam) o.material = deskBeam;
-      if (o.material === pressure) o.material = deskWave;
+      if (o.material === beam) o.material = upperBeam;
+      if (o.material === pressure) o.material = upperWave;
     });
-    root.name = 'desk-field';
+    root.name = 'upper-field';
     root.visible = false;
     rig.add(root);
     upper = {root, column:root.getObjectByName(column.name), contact:root.getObjectByName(contact.name),
-      pool:root.getObjectByName(pool.name), uniforms:deskBeam.uniforms};
+      pool:root.getObjectByName(pool.name), uniforms:upperBeam.uniforms};
   };
 
   function project(part, power, reach, width, clearance, shift=0, bendEnd=1) {
@@ -134,26 +146,26 @@ export function liftField(robot, electric) {
     const edge = state.levEdge;
     if (!edge) {
       if (upper) upper.root.visible = false;
-      const radius = Math.min(width,state.levRadius/(electric ? .42 : .60));
-      project(lower,strength,reach,radius,state.levRadius);
+      project(lower,strength,reach,width,2);
       return;
     }
 
     // Transfer power over one footprint. Never interpolate the contact height:
     // both rings must stay on their own surfaces, even when the guide banks.
-    const band = electric ? .42 : .78;
+    const band = edge.band ?? (electric ? .42 : .78);
     const mix = THREE.MathUtils.smoothstep(edge.inset,-band,band);
-    const deskReach = height+edge.reach-.012;
-    const deskWidth = width*(.4+.6*mix), floorWidth = width*(1-.6*mix);
-    const inside = Math.max(edge.inset,deskWidth*(electric ? .43 : .61));
-    const outside = Math.max(-edge.inset,floorWidth*(electric ? .56 : .84));
+    const upperReach = height+edge.reach-.012;
+    const upperWidth = width*(.4+.6*mix), floorWidth = width*(1-.6*mix);
+    const inside = Math.max(edge.inset,upperWidth*(electric ? .43 : .61));
+    const margin = floorWidth*(electric ? .60 : .88);
+    const outside = Math.max(-edge.inset,margin);
     // Express the fixed edge normal in the spinning field's frame.
     const c = Math.cos(yaw), s = Math.sin(yaw);
     inward.set(c*edge.nx-s*edge.nz,s*edge.nx+c*edge.nz);
-    // The lower strands must clear the lip before descending past the desk.
-    const bendEnd = THREE.MathUtils.clamp(.9*deskReach/reach,.03,1);
+    // Unfold the elbow as the whole field moves clear of the edge.
+    const bendEnd = THREE.MathUtils.clamp(.85*upperReach/reach + outside-margin,0,1);
     project(lower,strength*(1-mix),reach,floorWidth,outside,-outside-edge.inset,bendEnd);
-    project(upper,strength*mix,deskReach,deskWidth,inside,inside-edge.inset);
+    project(upper,strength*mix,upperReach,upperWidth,inside,inside-edge.inset);
   }
   return {rig,column,contact,beam,update};
 }

@@ -203,7 +203,7 @@ export function buildShelfRobot(key, mats = {}) {
     robot.traverse(o => { if (o.material?.transmission) o.material.transmission = 0; });
   }
   robot.userData.baked = bakeStaticParts(robot);
-  robot.userData.levitation?.userData.prepareDesk();
+  robot.userData.levitation?.userData.prepareUpper();
   if (key === 'spiderBot') robot.userData.state.walk = 0;
   robot.userData.tick(0);
   return robot;
@@ -340,7 +340,6 @@ export function showOff(slot, p, level = 1) {
       r.position.y = hover * (0.45 + 0.04 * Math.sin(5 * p));
       r.rotation.y = hover * 0.5 * Math.sin(Math.PI * Math.min(1, Math.max(0, (q - 1.0) / 3.5)));
       rs.levReach = r.position.y;
-      rs.levRadius = 2;
       break;
     }
     case 'twinToneBot': {
@@ -604,10 +603,16 @@ export function travelPose(kind, from, to, u, route = null) {
     const duration = BAY_FRACTION;
     if (step <= duration) {
       const pose = travelPose(kind, outside, outside, 0);
-      const k = glide(step/duration);
+      // Ease across the lip while both projections are lit. Accelerate
+      // into open space once the floor is carrying the guide's weight.
+      const slide = step/duration;
+      const k = kind==='jiggle' || kind==='maglev'
+        ? .32*glide(slide/.68) + .68*glide((slide-.39)/.61)
+        : glide(slide);
       pose.pos = dock.pos.map((v,i) => i === 1 ? v : lerp(v,outside.pos[i],k));
       if (kind === 'jiggle') {
-        pose.pos[1] += .045*smooth((step-.03)/.04);
+        // Get the coil clear of the pad before the field curls over its edge.
+        pose.pos[1] += .045*smooth((step-.018)/.024);
         return { ...pose, yaw:dock.yaw, inBay:true, charge:smooth(step/.03) };
       }
       if (kind === 'maglev') {

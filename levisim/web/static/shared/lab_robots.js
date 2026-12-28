@@ -1005,7 +1005,7 @@ export function createQuadrupoleBot(mats = {}) {
   }
   // Four alternating arcs flare outwards from the coil. Their tips share
   // the radius of the return electrode where it presses on the surface.
-  rim(lift.contact,lift.beam,.41,.012,0,0,0,'y');
+  rim(lift.contact,lift.beam,.41,.017,0,0,0,'y');
   for (let i=0;i<4;i++) {
     const points = [];
     for(let j=0;j<=32;j++) {
@@ -1014,7 +1014,11 @@ export function createQuadrupoleBot(mats = {}) {
       const r=.266+.144*u+(.12+.049*Math.sin(49*u+i))*envelope;
       points.push([r*Math.sin(a),-u,r*Math.cos(a)]);
     }
-    tube(lift.column,points,.016,lift.beam,48);
+    // Level cross-sections keep the four tips on the return electrode
+    // even when a short arc is stretched to span the full hangar height.
+    const arc = tube(lift.column,points,.026,lift.beam,48);
+    const {position,uv} = arc.geometry.attributes;
+    for (let j=0;j<position.count;j++) position.setY(j,-uv.getX(j));
   }
   trap.traverse(o => { if(o.isMesh) o.userData.emitter = true; });
   // state.plug (0 to 1) lifts his hands to the jacks on his head; state.shock (0 to 1) is the jolt when
@@ -1022,7 +1026,7 @@ export function createQuadrupoleBot(mats = {}) {
   // away from him (out of the front of the trap, and back); state.sad (0 to 1) his frown
   const mouthO = add(head, new THREE.TorusGeometry(0.035, 0.009, 5, 16), m.ledCyan, [0, 0.14, 0.21]);
   mouthO.visible = false;
-  const state = { charge:0, levReach:0, levRadius:2, rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
+  const state = { charge:0, levReach:0, rf: 0.4, show: 0, plug: 0, lost: 0, sad: 0, shock: 0 };
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   // Quentin: ceramic feedthroughs, RF dial graduations and heat sinks.
   for (const x of [-.15,.15]) for (const z of [-.15,.15]) {
@@ -1220,38 +1224,33 @@ export function createSpiderBot(mats = {}) {
   // with a slight delay, so a blink ripples out over the compass dial.
   const compassEyes = [];
   const onyx = new THREE.MeshPhysicalMaterial({color:0x02101b,roughness:.13,metalness:.28,clearcoat:1});
-  const iris = glow(0x10ac82,.52);
+  const iris = glow(0x28dba6,.66);
   for(const side of [-1,1]) {
-    for(const [x,y,r] of [[.046,.006,.029],[.089,.041,.013],[.059,.069,.015],[.027,.085,.011]]) {
+    for(const [x,y,r] of [[.047,.003,.035],[.094,.042,.011],[.063,.073,.013],[.028,.088,.010]]) {
       const eye = new THREE.Group();
       eye.name = 'compass-eye';
       eye.position.set(side*x,y,.035);
       face.add(eye);
       rim(eye,m.anodized,r,.003,0,0,0);
       add(eye,new THREE.SphereGeometry(r,16,12),onyx,null,null,[1,1,.68]);
-      rim(eye,iris,r*.69,.0019,0,0,r*.47);
-      add(eye,new THREE.CircleGeometry(r*.15,10),m.ledWhite,[-r*.29,r*.31,r*.65]);
       const primary = r>.02;
+      rim(eye,iris,r*.8,primary ? .0026 : .0015,0,0,r*.42);
+      add(eye,new THREE.CircleGeometry(r*(primary ? .225 : .16),12),m.ledWhite,[-r*.29,r*.31,r*.69]);
       if (primary) {
-        eye.rotation.z = side*.24;
-        // A sloping metal visor shades each of the two larger objectives.
-        rod(face,[side*.019,.022,.053],[side*.075,.039,.049],.006,m.anodized,8);
+        add(eye,new THREE.CircleGeometry(r*.096,8),m.ledWhite,[r*.34,-r*.19,r*.65]);
       }
-      compassEyes.push({eye,aspect:primary ? .78 : 1});
+      compassEyes.push(eye);
     }
-    // Short, hooked mandibles flank the grille.
-    const fang = new THREE.Group();
-    fang.position.set(side*.062,-.058,.039);
-    fang.rotation.z = -side*.43;
-    face.add(fang);
-    add(fang,new THREE.SphereGeometry(.014,10,8),m.brass);
-    tube(fang,[[0,0,0],[.008*side,-.018,.01],[-.008*side,-.041,.018]],.007,m.anodized,9,6);
-    add(fang,new THREE.ConeGeometry(.009,.034,7),m.nickel,[-side*.018,-.051,.018],[0,0,Math.PI-side*.8]);
+    // Rounded brass feelers on either side of the smiling grille.
+    const feeler = new THREE.Group();
+    feeler.position.set(side*.072,-.054,.039);
+    face.add(feeler);
+    add(feeler,new THREE.SphereGeometry(.012,10,8),m.brass);
+    tube(feeler,[[0,0,0],[-.003*side,-.014,.011],[-.016*side,-.024,.016]],.005,m.anodized,9,6);
+    add(feeler,new THREE.SphereGeometry(.007,10,8),m.nickel,[-side*.016,-.024,.016]);
   }
-  for(let i=-2; i<=2; i++) {
-    add(face,new THREE.BoxGeometry(.007,.018-.002*Math.abs(i),.006),
-      m.screen,[i*.011,-.043-.001*i*i,.031]);
-  }
+  tube(face,[[-.032,-.045,.033],[-.017,-.057,.033],[0,-.06,.033],
+    [.017,-.057,.033],[.032,-.045,.033]],.0055,m.screen,16,6);
   const needle = new THREE.Group();
   needle.name = 'north-pointer';
   needle.position.z = .044;
@@ -1327,7 +1326,7 @@ export function createSpiderBot(mats = {}) {
 
   // A turn is a sequence of alternating tripods, indexed by progress
   // rather than elapsed wall time. Reversing the sequence retraces it.
-  const state = {walk:0, pivot:0, field:.6, lev:0, levReach:0, levRadius:2, splay:0};
+  const state = {walk:0, pivot:0, field:.6, lev:0, levReach:0, splay:0};
   const travelX = .245, travelZ = -.075;
   const stepCount = 10;
   const toe = new THREE.Vector3(), nextToe = new THREE.Vector3();
@@ -1392,12 +1391,13 @@ export function createSpiderBot(mats = {}) {
     // the compass needle hunts round north and jitters while he walks
     needle.rotation.z = .17*Math.sin(1.3*t)+.038*Math.sin(3.9*t-.5)+.055*weight*Math.sin(9*t);
     for(let i=0;i<compassEyes.length;i++) {
-      const {eye,aspect} = compassEyes[i];
-      eye.scale.y = aspect*lid(t,3.8,.29-.035*(i%4));
+      compassEyes[i].scale.y = lid(t,3.8,.29-.035*(i%4));
     }
     iris.emissiveIntensity = .55+.72*state.lev+.22*Math.sin(3*t);
     filament.opacity = .58+.25*f;
-    face.rotation.z = -.075*Math.sin(1.9*t)*state.lev;
+    // A quick, inquisitive tilt follows the needle, then eases back to centre.
+    const peek = Math.pow(.5+.5*Math.sin(1.34*t-.6),5);
+    face.rotation.z = .19*peek-.075*Math.sin(1.9*t)*state.lev;
     // levitating: the loops reach down to the surface, pulse, and turn slowly; his own field glows hard
     const lev = Math.min(1, Math.max(0, state.lev));
     lift.update(t,state,lev,bodyY-.28,.6*t,1+.08*Math.sin(5*t));
