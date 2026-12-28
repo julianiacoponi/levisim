@@ -27,8 +27,8 @@ try:
     import numga  # noqa: F401
 except ImportError as error:  # pragma: no cover - exercised only without the optional dependency
     raise ImportError(
-        'levisim.ga needs numga (geometric algebra with extensors): pip install "levisim[ga]", '
-        'or pip install numga'
+        'levisim.ga needs numga (geometric algebra with extensors) and Python 3.11 or newer: '
+        'pip install "levisim[ga]", or pip install numga'
     ) from error
 
 from levisim.ga import (  # noqa: E402,F401

@@ -6,6 +6,7 @@ Runs purely with Python + Node.js (zero Three.js / npm install dependency).
 import json
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 from conftest import NODE, node_json, run_node
@@ -996,3 +997,16 @@ def test_lab_apps_fetch_race_guards_labels_and_schematic_zindex():
     assert df.count("hoverUnit: 'Hz'") >= 1 and df.count("hoverUnit: 'μm'") >= 3
     assert 'unconfined' in df
 
+
+def test_links_under_the_lab_titles_lead_to_sections_of_the_docs():
+    """A descriptor under a lab's title links to a page of the docs and, where it names one, to a heading of that page"""
+    docs = Path(__file__).resolve().parent.parent / 'docs'
+    if not docs.is_dir():
+        pytest.skip('docs/ not present (a run against an installed wheel)')
+    source = (STATIC_DIR / 'shared' / 'lab_common.js').read_text(encoding='utf-8')
+    links = re.findall(r"'((?:guide/|concepts/|interactive_labs)[^']*)'", source)
+    assert len(links) == 6
+    for link in links:
+        page, _, anchor = link.partition('#')
+        titles = re.findall(r'^#+ (.+)$', (docs / page).with_suffix('.md').read_text(encoding='utf-8'), re.M)
+        assert anchor in {'', *(re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') for title in titles)}, link

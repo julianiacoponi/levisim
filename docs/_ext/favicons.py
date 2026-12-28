@@ -8,7 +8,7 @@ The site is a project page (https://julianiacoponi.github.io/levisim/), so a bro
 - the Sphinx pages. The theme writes the link to ``html_favicon`` (the SVG); `add_icon_links` adds the
   ``.ico`` fallback for browsers without SVG favicons and the apple-touch icon;
 - the web labs, which ``docs/conf.py`` copies from ``levisim/web/static/`` into ``labs/``. They carry their
-  own links, relative to their own copies of the icons, because ``levisim-web`` serves the same files
+  own links, relative to their own copies of the icons, because ``levisim-labs`` serves the same files
   locally (``tests/test_brand.py`` fails if a lab page has none);
 - any other standalone HTML page that a build step writes. `link_standalone_pages` runs when the build has
   finished and gives every page that still has no icon link the three links, relative to that page.

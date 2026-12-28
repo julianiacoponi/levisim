@@ -14,7 +14,7 @@ platform for levitated optomechanics.
 - **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite, compressed
   animated ident (`levisim_idents.gif`), `docs/brand/make_brand_assets.py`, `docs/check_favicons.py`,
   and `tests/test_brand.py`.
-- **Six interactive 3D Three.js optical-bench web labs (`levisim-web` & GitHub Pages `/labs/`):**
+- **Six interactive 3D Three.js optical-bench web labs (`levisim-labs` & GitHub Pages `/labs/`):**
   Coherent-Scattering Cavity, Free-Space Optical Tweezer, Two-Tone Entanglement Cavity, Quadrupole
   Paul Trap, Diamagnetic Magnetic Trap (with Slezak 2018 & Hsu 2016 `MultipoleField` presets), and
   Structured Dark-Focus Tweezer (Almeida 2023 optical bottle beam). Includes free-arrangement plot
@@ -251,10 +251,12 @@ line of your script. The new ones say when
   the package, and a `preferred-citation` in `CITATION.cff` (dated at the `1.0.0rc1` release).
 
 ### Changed
-- **The web labs are their own distribution, `levisim-labs`** (built from `levisim/web/`), so
-  `pip install levisim` no longer carries 2.4 MB of web pages or the `levisim-web` command. Install
-  them with `pip install "levisim[labs]"`; the labs in the browser are unchanged. The release
-  workflow builds, tests and uploads both (`levisim-labs` needs its own trusted publisher on PyPI).
+- **The web labs are an optional extra:** `pip install levisim` leaves out their 2.2 MB of pages and
+  `pip install "levisim[labs]"` adds them, with the command `levisim-labs` (it was `levisim-web`). If
+  you update an older version, add `--upgrade`, or pip keeps the old one, which has no such extra. The
+  labs in the browser are unchanged. pip can only leave out what is in a package of its own, so PyPI
+  lists the files behind the extra as `levisim-labs`; they stay in this repository (`levisim/web/`)
+  and are released together with levisim.
 - **README and metadata:** levisim is described as a simulation platform for levitated-particle
   physics, with its origins in three levitated cavity optomechanics papers; the full-quality logo
   animation is back; each lab's robot sticker is in the labs table; geometric algebra has its own

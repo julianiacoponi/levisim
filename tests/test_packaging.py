@@ -29,6 +29,8 @@ def read_pyproject():
 def test_version_matches_pyproject():
     declared = read_pyproject()['project']['version']
     assert levisim.__version__ == declared
+    # what a clone that was never installed reports, and with it the documentation site
+    assert f"__version__ = '{declared}'\n" in (REPO_ROOT / 'levisim' / '__init__.py').read_text(encoding='utf-8')
 
 
 def read_labs_pyproject():
@@ -63,15 +65,55 @@ def test_levisim_labs_is_the_web_labs_at_the_same_version():
     assert labs['project']['name'] == 'levisim-labs'
     assert labs['project']['version'] == version
     assert labs['project']['dependencies'] == [f'levisim=={version}']
-    assert labs['project']['scripts'] == {'levisim-web': 'levisim.web.server:main'}
+    assert labs['project']['scripts'] == {'levisim-labs': 'levisim.web.server:main'}
     assert any('static/' in glob for glob in labs['tool']['setuptools']['package-data']['levisim.web'])
+    # the GPL goes with every package
+    assert (REPO_ROOT / 'levisim' / 'web' / 'LICENSE').read_bytes() == (REPO_ROOT / 'LICENSE').read_bytes()
 
 
 def test_elk_removed_from_pyproject():
     project = read_pyproject()['project']
     assert 'elk' not in project.get('optional-dependencies', {})
     assert 'levisim-logs' not in project.get('scripts', {})
-    assert 'levisim-web' not in project.get('scripts', {})   # it belongs to levisim-labs
+    assert 'levisim-labs' not in project.get('scripts', {})   # `pip install "levisim[labs]"` brings it
+
+
+def read_page(path):
+    page = REPO_ROOT / path
+    if not page.is_file():
+        pytest.skip(f'{path} not present (a run against an installed wheel)')
+    return page.read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize('path', ['README.md', 'PYPI_README.md', 'docs/getting_started.md'])
+def test_every_page_starts_with_the_same_install_lines(path):
+    """The first listings of a page install levisim, its compiled simulations and its web labs. They have no comments,
+    because zsh, the shell of macOS, takes a pasted # for an argument of pip"""
+    installation = read_page(path).split('\n## Quickstart\n')[0]
+    assert re.findall(r'```sh\n(.*?)```', installation, re.S)[:3] == [
+        'pip install levisim\n', 'pip install "levisim[fast]"\n', 'pip install "levisim[labs]"\nlevisim-labs\n']
+
+
+@pytest.mark.parametrize('path', ['README.md', 'docs/getting_started.md'])
+def test_every_extra_is_in_the_tables(path):
+    listed = re.findall(r'^\| `([a-z]+)` \|', read_page(path), re.M)
+    assert sorted(listed) == sorted(read_pyproject()['project']['optional-dependencies'])
+
+
+def test_numga_is_only_asked_for_where_it_installs():
+    """numga needs Python 3.11. Without a marker, pip on 3.10 goes back to levisim 0.1.1, which has no extra `ga`"""
+    extras = read_pyproject()['project']['optional-dependencies']
+    assert all(needed == "numga; python_version >= '3.11'" for extra in extras.values() for needed in extra if 'numga' in needed)
+
+
+def test_the_command_of_the_web_labs_has_one_name():
+    """`pip install "levisim[labs]"`, then `levisim-labs`: it was `levisim-web` before 1.0.0, which only the changelog says"""
+    read_page('levisim/web/server.py')
+    patterns = ['*.md', '*.toml', '*.json', 'docs/**/*.md', 'docs/**/*.py', 'levisim/web/*.py', 'levisim/web/*.md', 'levisim/web/*.toml', 'levisim/web/static/**/*.js',
+                'levisim/web/static/**/*.html', '.github/workflows/*.yml']
+    files = {path for pattern in patterns for path in REPO_ROOT.glob(pattern) if '_build' not in path.parts}
+    files.remove(REPO_ROOT / 'CHANGELOG.md')
+    assert not [str(path) for path in files if 'levisim-web' in path.read_text(encoding='utf-8')]
 
 
 def test_continuous_integration_tests_the_declared_versions():
@@ -123,7 +165,7 @@ def test_citation_and_changelog_agree_with_the_version():
     assert f'\n  version: {version}\n' in preferred
     assert f'\n  date-released: {released.group(1)}\n' in preferred
     changelog = changelog_path.read_text()
-    assert re.search(rf'^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$', changelog, re.M)
+    assert f'\n## [{version}] - {released.group(1)}\n' in changelog          # (the same day in both files)
 
 
 def test_shipped_optical_data_tables_exist():
@@ -144,10 +186,11 @@ def test_web_lab_assets_exist_where_levisim_labs_is_installed():
         assert (web_static / lab / 'index.html').is_file()
 
 
-def test_web_cli_help_runs():
-    """`levisim-web --help` exits cleanly without starting a server."""
+def test_web_cli_help_runs(capsys):
+    """`levisim-labs --help` names itself and exits cleanly without starting a server."""
     pytest.importorskip('levisim.web', reason='levisim-labs is not installed')
     from levisim.web.server import main as web_main
     with pytest.raises(SystemExit) as exc:
         web_main(['--help'])
     assert exc.value.code == 0
+    assert capsys.readouterr().out.startswith('usage: levisim-labs ')

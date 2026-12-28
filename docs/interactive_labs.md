@@ -5,23 +5,31 @@ motional and optical spectra directly on an in-lab RF spectrum analyser monitor.
 
 ## Launching locally or in the browser
 
-Run locally with the live Python `levisim` backend. The labs are a separate distribution,
-`levisim-labs`, so that the library itself stays small:
+To run the labs on your own computer, with the Python library computing behind them, install the
+`labs` extra (`pip install levisim` alone leaves them out) and start them with `levisim-labs`:
 
 ```sh
-pip install "levisim[labs]"      # from a clone: pip install -e . -e levisim/web
-levisim-web                      # http://127.0.0.1:8765/ (lab portal)
-levisim-web --lab cavity         # Coherent-Scattering Cavity Trap
-levisim-web --lab tweezer        # Free-Space Optical Tweezer
-levisim-web --lab two_tone       # Two-Tone Entanglement Cavity
-levisim-web --lab paul           # Quadrupole Paul Trap
-levisim-web --lab magnetic       # Diamagnetic Magnetic Trap
-levisim-web --lab dark_focus     # Structured Dark-Focus Tweezer
-python -m levisim.web --no-open  # serve without opening a browser tab
+pip install "levisim[labs]"
+levisim-labs
 ```
 
+This serves the lab portal at <http://127.0.0.1:8765/> and opens it in your browser. `--no-open` serves
+without opening it, and `--lab` opens one lab directly:
+
+| Command | Lab |
+|---|---|
+| `levisim-labs --lab cavity` | Coherent-Scattering Cavity Trap |
+| `levisim-labs --lab tweezer` | Free-Space Optical Tweezer |
+| `levisim-labs --lab two_tone` | Two-Tone Entanglement Cavity |
+| `levisim-labs --lab paul` | Quadrupole Paul Trap |
+| `levisim-labs --lab magnetic` | Diamagnetic Magnetic Trap |
+| `levisim-labs --lab dark_focus` | Structured Dark-Focus Tweezer |
+
+The pages load Three.js from the internet. To run them offline, pass a local copy of the `three` package
+with `--three-dir`. From a clone, `pip install -e . -e levisim/web` installs the library and the labs.
+
 In the browser, interactive previews run JavaScript ports of `levisim`'s physics engines; when
-served by `levisim-web`, the server synchronises exact Python calculations over
+served by `levisim-labs`, the server synchronises exact Python calculations over
 `/api/cavity/spectra`, `/api/tweezer/spectra`, `/api/tweezer/simulate`, `/api/paul/spectra`,
 `/api/magnetic/spectra`, `/api/two_tone/state`, and `/api/dark_focus/state`.
 

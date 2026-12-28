@@ -77,11 +77,11 @@ export const BRAND_LINKS = {
   QLT: 'concepts/calculation_methods.html',
   PaulTrap: API('levisim.physics.fields.electric', 'PaulTrap'),
   'Mathieu Floquet': 'guide/paul_traps.html#mathieu-parameters-and-stability',
-  Micromotion: 'guide/paul_traps.html#micromotion-sag-and-stray-fields',
+  Micromotion: 'guide/paul_traps.html#micromotion-sag-and-electrode-heating',
   MagneticTrap: API('levisim.physics.fields.magnetic', 'MagneticTrap'),
   'Two-Mode Squeezing': 'guide/two_tone_entanglement.html',
-  'Optical Bottle': 'interactive_labs.html#dark-focus-tweezer-lab',
-  'Non-Gaussian': 'interactive_labs.html#dark-focus-tweezer-lab',
+  'Optical Bottle': 'interactive_labs.html#structured-dark-focus-tweezer',
+  'Non-Gaussian': 'interactive_labs.html#structured-dark-focus-tweezer',
 };
 // descriptors that name an idea from a paper rather than from the docs
 const BRAND_PAPERS = { PPT: 'Simon 2000' };

@@ -1,5 +1,5 @@
 # Builds levisim's sdist and wheel, verifies tests pass, checks metadata, and publishes with PyPI
-# trusted publishing (no API token is stored anywhere). See docs/contributing.md, 'Releasing'.
+# trusted publishing (no API token is stored anywhere). See docs/contributing.md, 'Release checklist'.
 #
 # - Publishing a GitHub release whose tag is vX.Y.Z uploads to PyPI.
 # - Running the workflow by hand (Actions -> release -> Run workflow) uploads to TestPyPI.
@@ -7,10 +7,10 @@
 # One-time setup, on pypi.org and test.pypi.org (Account settings -> Publishing -> Add a new pending
 # publisher): project `levisim`, owner `julianiacoponi`, repository `levisim`, workflow
 # `release.yml`, environment `pypi` (TestPyPI: `testpypi`). Create the two environments under the
-# repository's Settings -> Environments (optionally requiring your approval before each run).
-# The web labs are a second project, `levisim-labs` (built from levisim/web/): add the same pending
-# publisher for it on both sites. It is uploaded after levisim, by its own jobs, so a missing
-# publisher for it cannot stop levisim's upload.
+# repository's Settings -> Environments (optionally requiring your approval before each upload).
+# The web labs, which `pip install "levisim[labs]"` adds, are a second project on PyPI, `levisim-labs`
+# (built from levisim/web/): add the same pending publisher for it on both sites. It is uploaded after
+# levisim, by its own jobs, so a missing publisher for it cannot stop levisim's upload.
 name: release
 
 on:
@@ -67,7 +67,7 @@ jobs:
           PY
           /tmp/venv/bin/pip install --no-deps "$GITHUB_WORKSPACE"/dist-labs/*.whl
           /tmp/venv/bin/python -c "from levisim.web.server import STATIC_DIR; assert (STATIC_DIR / 'index.html').is_file(), 'web static assets missing'"
-          /tmp/venv/bin/levisim-web --help > /dev/null
+          /tmp/venv/bin/levisim-labs --help > /dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: dist

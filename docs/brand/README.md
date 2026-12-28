@@ -20,11 +20,11 @@ The canonical set is in [`docs/_static/brand/`](../_static/brand/):
 | `favicon.ico` (16, 32 and 48 px) | fallback for browsers without SVG favicons; the 16 px image is drawn separately, with a wider cone and a larger sphere |
 | `apple-touch-icon.png` (180 px, opaque) | the icon iOS uses for a bookmark on the home screen |
 
-`levisim-web` serves the web labs from inside the installed package, which cannot read `docs/`. So
+`levisim-labs` serves the web labs from inside the installed package, which cannot read `docs/`. So
 `levisim/web/static/` holds byte-identical copies of five of these files, written by the same run
 of the script: `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` at its top level (which is
 also what makes `/favicon.ico` work on the local server), and the two full logos in `brand/`. They
-ship in the wheel through the `levisim.web` package-data globs in `pyproject.toml`.
+ship in the wheel through the package-data globs in `levisim/web/pyproject.toml`.
 
 [`logo_geometry.json`](logo_geometry.json) records where everything in the logo is: the box of each
 glyph, the polylines and stroke width of the ket, the cursor, the centres and radii of the spheres,
@@ -61,7 +61,7 @@ for `/favicon.ico` at the root of the host finds nothing, and every page needs i
 
 - **Sphinx pages** get them from `html_favicon` and from `docs/_ext/favicons.py`.
 - **Web lab pages** carry them in their `<head>`, relative to the page, so that they work both from
-  `levisim-web` and under `labs/` on the site. A page in a lab's own folder needs:
+  `levisim-labs` and under `labs/` on the site. A page in a lab's own folder needs:
 
   ```html
   <link rel="icon" href="../favicon.ico" sizes="16x16 32x32 48x48" />
