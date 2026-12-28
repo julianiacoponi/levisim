@@ -1,3 +1,5 @@
+import { makeDraggable } from '../shared/float_window.js';
+
 // Shared helpers of the UX options: reaching a lab's controls, reading its telemetry, and the dock
 // on the left of the window in which the options put their panels.
 
@@ -100,6 +102,31 @@ export function dock() {
   return node;
 }
 
+/**
+ * Lets a box of the dock be dragged out of the column by its title bar `head`: it leaves the column
+ * (the boxes under it close up) and floats over the page, in front of whatever it is dropped on; a
+ * double click on the bar puts it back in its place in the column.
+ */
+export function makeUndockable(root, head) {
+  let home = null;   // marks the box's place in the column while it is out of it
+  makeDraggable(root, head, {
+    fitHeight: true,
+    keepInView: true,
+    onStart: () => {
+      if (home) return;
+      home = document.createComment('undocked');
+      root.before(home);
+      document.body.appendChild(root);
+      root.classList.add('ux-floating');
+    },
+    onReset: () => {
+      root.classList.remove('ux-floating');
+      if (home) home.replaceWith(root);
+      home = null;
+    },
+  });
+}
+
 /** A titled, collapsible panel in the dock; returns { root, body }. */
 export function dockPanel({ id, title, tag = '' }) {
   const root = el('section', 'ux-panel');
@@ -118,6 +145,7 @@ export function dockPanel({ id, title, tag = '' }) {
     fold.textContent = folded ? '+' : '–';
   });
   dock().appendChild(root);
+  makeUndockable(root, head);
   window.dispatchEvent(new Event('resize'));   // the 3D view is centred in what the dock leaves free
   return { root, body };
 }

@@ -63,7 +63,7 @@ export class DarkFocusTweezerScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -107,7 +107,7 @@ export class DarkFocusTweezerScene {
     this.currentTelemetry = null;
     this.simPos = { x: 0, y: 0, z: 0 };
     this.dumbbellPhase = 0;
-    this.clock = new THREE.Clock();
+    this.clock = new THREE.Timer();
 
     this._buildLights();
     this.backdrop = buildDarkroomBackdrop(this.scene);
@@ -658,8 +658,8 @@ export class DarkFocusTweezerScene {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
-    const dt = Math.min(0.05, this.clock.getDelta());
-    const t = this.clock.elapsedTime;
+    const dt = Math.min(0.05, this.clock.update().getDelta());
+    const t = this.clock.getElapsed();
 
     // Camera bookmark fly-to interpolation
     if (this.cameraTargetPos && this.flyProgress < 1) {

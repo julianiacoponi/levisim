@@ -80,7 +80,7 @@ function papersSection() {
     if (!list.length) continue;
     const ys = list.map(paperYear);
     html += `      <details class="ref-group kind-${k.id}" open>
-      <summary class="ref-kind"><span class="paper-kind kind-${k.id}">${k.name}</span> <span class="ref-count">${list.length} papers · ${Math.max(...ys)}–${Math.min(...ys)}</span></summary>
+      <summary class="ref-kind"><span class="paper-kind kind-${k.id}">${k.name}</span> <span class="ref-count">${list.length} papers · ${Math.min(...ys)}–${Math.max(...ys)}</span></summary>
       <ol class="reflist timeline kind-${k.id}">
 ${list.map((r, i) => entry(r, i === 0 || paperYear(list[i - 1]) !== paperYear(r))).join('')}      </ol>
       </details>

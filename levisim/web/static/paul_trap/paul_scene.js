@@ -55,7 +55,7 @@ export class PaulTrapScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.14;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -87,7 +87,7 @@ export class PaulTrapScene {
 
     this.currentParams = null;
     this.currentTelemetry = null;
-    this.clock = new THREE.Clock();
+    this.clock = new THREE.Timer();
 
     this._buildLights();
     this.backdrop = buildDarkroomBackdrop(this.scene);
@@ -331,7 +331,7 @@ export class PaulTrapScene {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
-    const t = this.clock.getElapsedTime();
+    const t = this.clock.update().getElapsed();
     this.controls.update();
     this.diegetic.update();
 

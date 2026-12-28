@@ -67,7 +67,7 @@ export class CoherentScatteringCavityScene {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -111,7 +111,7 @@ export class CoherentScatteringCavityScene {
     this.currentParams = null;
     this.currentTelemetry = null;
     this.showModeVectors = true;
-    this.clock = new THREE.Clock();
+    this.clock = new THREE.Timer();
 
     this._buildLights();
     this.backdrop = buildDarkroomBackdrop(this.scene);
@@ -854,7 +854,7 @@ export class CoherentScatteringCavityScene {
 
   _animate() {
     requestAnimationFrame(() => this._animate());
-    const t = this.clock.getElapsedTime();
+    const t = this.clock.update().getElapsed();
     this.controls.update();
     this.diegetic.update();
     this._fadeTopLens();

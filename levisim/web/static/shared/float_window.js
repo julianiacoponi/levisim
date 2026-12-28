@@ -1,4 +1,5 @@
-// Floating windows of the web labs: a title bar to drag by, a grip to resize from, a minimise
+// Floating windows of the web labs: a title bar to drag by (makeDraggable, which also moves the
+// controls drawer, the tool panels and the robot's speech bubble), a grip to resize from, a minimise
 // button, and a position and size that stay inside the browser window when it changes size. Used
 // for the stability and telemetry pop-outs (lab_common.js), and the grip and the clamping also for
 // the plot windows (plot_workspace.js) and the schematic pop-out.
@@ -25,6 +26,7 @@ export function keepInViewport(root, { margin = 8, minWidth = 220, minHeight = 1
   if (!root || !root.isConnected || root.hidden) return;
   const vw = window.innerWidth, vh = window.innerHeight;
   const r = root.getBoundingClientRect();
+  if (!r.width) return;   // not shown (display: none): it has no place to correct
   if (r.width > vw - 2 * margin) root.style.width = `${Math.max(minWidth, vw - 2 * margin)}px`;
   if (root.style.height && r.height > vh - 2 * margin) root.style.height = `${Math.max(minHeight, vh - 2 * margin)}px`;
   const r2 = root.getBoundingClientRect();
@@ -36,36 +38,94 @@ export function keepInViewport(root, { margin = 8, minWidth = 220, minHeight = 1
   root.style.bottom = 'auto';
 }
 
-/** Makes `root` draggable by `handle` (buttons in the handle still work as buttons). */
-export function makeDraggable(root, handle, { onEnd = null } = {}) {
+// how far (px) the pointer moves before a press on a title bar becomes a drag
+const DRAG_THRESHOLD = 4;
+// what in a title bar keeps its own press: everything else in the bar (its text, its gaps) drags
+const NOT_A_HANDLE = 'button, select, input, textarea, a, label, summary';
+
+/**
+ * Makes `root` draggable by `handle`, its title bar: by the title's text and by any empty space of
+ * the bar, while its buttons still work as buttons. Until the pointer has moved a few pixels
+ * nothing changes, so a click on the bar leaves the box where the page put it.
+ *   onStart()   just before the box first moves in a drag (it may be moved in the document here)
+ *   onEnd()     after a drag
+ *   onReset()   a double click on the bar: put the box back where the page keeps it
+ *   keepSize    'width' | 'both': write the size it has now on it, for a box sized by the edges
+ *               (left and right, or top and bottom) that dragging takes away
+ *   fitHeight   keep it no taller than the space left under its top edge, so that a tall box dragged
+ *               down can still be scrolled to its end
+ *   keepInView  bring it back inside the window when the window changes size
+ *   raise       bring it in front of the other boxes
+ * A box that has been dragged carries the class `moved`.
+ */
+export function makeDraggable(root, handle, {
+  onStart = null, onEnd = null, onReset = null, keepSize = '', fitHeight = false, keepInView = false, raise = true,
+} = {}) {
   let drag = null;
+  const fit = () => {
+    if (fitHeight) root.style.maxHeight = `${Math.max(160, window.innerHeight - parseFloat(root.style.top) - 8)}px`;
+  };
+  handle.classList.add('drag-handle');
   handle.style.touchAction = 'none';
-  handle.addEventListener('pointerdown', (ev) => {
-    if (ev.target.closest('button, select, input, a')) return;
+  const begin = (ev) => {
     const r = root.getBoundingClientRect();
-    drag = { x: ev.clientX, y: ev.clientY, left: r.left, top: r.top };
+    drag.left = r.left;
+    drag.top = r.top;
+    drag.moving = true;
+    if (onStart) onStart();
+    if (keepSize) root.style.width = `${r.width}px`;
+    if (keepSize === 'both') root.style.height = `${r.height}px`;
+    root.classList.add('moved');
     root.style.left = `${r.left}px`;
     root.style.top = `${r.top}px`;
     root.style.right = 'auto';
     root.style.bottom = 'auto';
-    handle.setPointerCapture(ev.pointerId);
-    raiseWindow(root);
+    // onStart may have moved the box in the document, which drops the pointer capture
+    try { handle.setPointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
+    if (raise) raiseWindow(root);
+  };
+  handle.addEventListener('pointerdown', (ev) => {
+    if (ev.button || ev.target.closest(NOT_A_HANDLE)) return;
+    drag = { x: ev.clientX, y: ev.clientY, left: 0, top: 0, moving: false };
+    try { handle.setPointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
   });
   handle.addEventListener('pointermove', (ev) => {
     if (!drag) return;
-    const left = Math.max(-root.offsetWidth + 80, Math.min(window.innerWidth - 80, drag.left + ev.clientX - drag.x));
-    const top = Math.max(0, Math.min(window.innerHeight - 38, drag.top + ev.clientY - drag.y));
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (!drag.moving) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      begin(ev);
+    }
+    const left = Math.max(-root.offsetWidth + 80, Math.min(window.innerWidth - 80, drag.left + dx));
+    const top = Math.max(0, Math.min(window.innerHeight - 38, drag.top + dy));
     root.style.left = `${left}px`;
     root.style.top = `${top}px`;
+    fit();
   });
   const end = (ev) => {
     if (!drag) return;
+    const moved = drag.moving;
     drag = null;
     try { handle.releasePointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
-    if (onEnd) onEnd();
+    if (moved && onEnd) onEnd();
   };
   handle.addEventListener('pointerup', end);
   handle.addEventListener('pointercancel', end);
+  if (onReset) {
+    if (!handle.title) handle.title = 'Drag to move · double-click to put it back';
+    handle.addEventListener('dblclick', (ev) => {
+      if (ev.target.closest(NOT_A_HANDLE) || !root.classList.contains('moved')) return;
+      clearPlace(root);
+      onReset();
+    });
+  }
+  if (keepInView) window.addEventListener('resize', () => { if (root.classList.contains('moved')) { keepInViewport(root); fit(); } });
+}
+
+/** Forgets where a box was dragged to: its place and size come from the page's styles again. */
+export function clearPlace(root) {
+  root.classList.remove('moved');
+  for (const k of ['left', 'top', 'right', 'bottom', 'width', 'height', 'maxHeight', 'zIndex']) root.style[k] = '';
 }
 
 /**

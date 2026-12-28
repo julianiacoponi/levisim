@@ -11,6 +11,11 @@ Upcoming `1.0.0` stable release of `levisim` — a complete Python (and Fortran 
 platform for levitated optomechanics.
 
 ### Highlights since `1.0.0rc1`
+- **Web labs, boxes that move:** every box of a lab (controls, tools and each tool panel, the robot's speech bubble,
+  schematic, command palette, whiteboard markers, and the windows that already did) is dragged by its title bar, and a
+  double click puts a docked one back. Three.js r188; the frame rate beside "Physics: in browser" on the telemetry
+  window and the sign; on the landing page, timelines with an arrowhead and years from old to new, lab tags in their
+  lab's colour, a title whose letters swell under the pointer, and a logo whose cursor deletes `sim` and types `labs`.
 - **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite, compressed
   animated ident (`levisim_idents.gif`), `docs/brand/make_brand_assets.py`, `docs/check_favicons.py`,
   and `tests/test_brand.py`.
