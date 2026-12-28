@@ -367,7 +367,8 @@ export function showOff(slot, p, level = 1) {
       rs.flap = L*hump(q,.12,.94,2.08,2.98);
       rs.lift = L;
       rs.showTime = Math.max(0,q);
-      rs.turn = blendTurn(Math.PI*(span(q,3.2,4.91)+span(q,5.46,7.23)));
+      // A brisk full swivel, then one slow inversion of the eyes and ears.
+      rs.turn = blendTurn(2*Math.PI*span(q,3.2,6.32));
       rs.invert = L*hump(q,7.42,9.65,10.6,12.95);
       rs.preen = L*hump(q,13.38,14.48,15.92,16.98);
       rs.nod = rs.preen*(.5+.5*Math.cos((q-14.68)*7.4));

@@ -268,7 +268,8 @@ def test_owl_opening_beat_does_not_depend_on_time_since_page_load():
     const neck = bot.getObjectByName('owl-gimbal');
     const plate = bot.getObjectByName('owl-faceplate');
     const shell = bot.getObjectByName('owl-shell');
-    out.neckMotion = out.roll = 0;
+    out.neckMotion = out.roll = out.rollDistance = out.earlyRoll = 0;
+    let lastRoll = 0;
     const wing = bot.children.find(c => c.position.x===.27 && c.position.y===1.04);
     let last = 0;
     out.speed = out.preen = out.inverted = 0;
@@ -280,6 +281,11 @@ def test_owl_opening_beat_does_not_depend_on_time_since_page_load():
       last = wing.rotation.z;
       out.inverted = Math.max(out.inverted,-Math.cos(plate.rotation.z));
       out.roll = Math.max(out.roll,plate.rotation.z);
+      out.rollDistance += Math.abs(plate.rotation.z-lastRoll);
+      lastRoll = plate.rotation.z;
+      if (t<7.4) out.earlyRoll = Math.max(out.earlyRoll,Math.abs(plate.rotation.z));
+      if (i===286) out.back = Math.cos(neck.rotation.y);
+      if (i===390) out.turn = neck.rotation.y;
       out.neckMotion = Math.max(out.neckMotion,Math.abs(neck.position.y-1.354),
         Math.abs(neck.rotation.z),Math.abs(shell.rotation.z));
       if (t>13) out.preen = Math.max(out.preen,Math.min(-wing.rotation.x,neck.rotation.x));
@@ -287,7 +293,9 @@ def test_owl_opening_beat_does_not_depend_on_time_since_page_load():
     out.rest = Math.abs(neck.rotation.z);
     """, scene=False)
     assert .9 < result['speed'] < 2.5
-    assert result['roll'] > 6.27 and result['inverted'] > .99
+    assert result['back'] < -.98 and 6.15 < result['turn'] < 6.42
+    assert result['earlyRoll'] < 1e-6 and result['inverted'] > .99
+    assert 3.14 < result['roll'] < 3.15 and 6.28 < result['rollDistance'] < 6.29
     assert result['neckMotion'] < .21 and result['preen'] > .6
     assert result['rest'] < .07
 

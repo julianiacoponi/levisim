@@ -26,7 +26,6 @@ def test_guide_clearance(lab):
     const S = await import(SHARED_DIR + 'robot_shelf.js');
     const R = await import(SHARED_DIR + '../ux/robot.js');
     const guide = (await import(SHARED_DIR + '../ux/robot_script.js')).ROBOT_GUIDES[LAB];
-    const {planFlightCamera} = await import(SHARED_DIR+'flight_camera.js');
     const shelf = S.createRobotShelf(app.mats);
     app.scene.add(shelf);
     const dock = shelf.userData.placeOf(LAB);
@@ -45,12 +44,6 @@ def test_guide_clearance(lab):
       for (const [from,to] of [[dock,bench],[bench,dock]]) {
         const route = S.planRoute(kind, from, to, solids, size);
         if (!route.clear) out.errors.push(S.journeyHits(kind, from, to, route, solids, size)[0]);
-        const start = from.dock ? S.OVERVIEW_CAMERA : guide.bench;
-        const eye = new THREE.Vector3(...start.pos), aim = new THREE.Vector3(...start.target);
-        const follow = planFlightCamera({from,to,kind,route},size,solids,eye,aim,1.6);
-        const boxes = solids.map(s=>new THREE.Box3(new THREE.Vector3(...s.min),new THREE.Vector3(...s.max)));
-        const cameraRay = new THREE.Ray(), hitPoint = new THREE.Vector3();
-        const previous = eye.clone();
         // Both directions must start and finish at rest on the chosen surface.
         for (const [u,rest] of [[.0001,from],[.9999,to]]) {
           const p = S.travelPose(kind,from,to,u,route);
@@ -60,19 +53,6 @@ def test_guide_clearance(lab):
         }
         for (let i=0;i<=240;i++) {
           const p = S.travelPose(kind, from, to, i/240, route);
-          follow(i/240,eye,aim);
-          if (!Number.isFinite(eye.length()) || eye.distanceTo(previous)>1.3)
-            out.errors.push(['camera discontinuity',i]);
-          previous.copy(eye);
-          cameraRay.origin.copy(eye);
-          cameraRay.direction.subVectors(aim,eye).normalize();
-          const distance = eye.distanceTo(aim);
-          for (const box of boxes) {
-            if (box.distanceToPoint(eye)<.33) out.errors.push(['near plane',i]);
-            if (i>=80 && cameraRay.intersectBox(box,hitPoint) &&
-                hitPoint.distanceTo(eye)<distance-.2) out.errors.push(['obscured',i]);
-          }
-          if (i>=80 && kind!=='apparate' && distance>14) out.errors.push(['too far',i]);
           const end = from.dock ? i : 240-i;
           if (LAB==='paul_trap' && (p.rotors || bot.userData.rotorRig ||
               (i>60 && i<180 && !(p.charge>.99)))) out.errors.push(['rf',i]);
@@ -163,3 +143,57 @@ def test_departure_retracts_the_interrupted_job(lab, joint):
     assert 0 < abs(result['mid']) < abs(result['start'])
     assert abs(result['bench']) < 1e-6 and abs(result['end']) < 1e-6
     assert result['docked']
+
+
+@pytest.mark.skipif(not harness.available(), reason='needs node and three')
+def test_magnus_web_reaches_the_floor_and_bench_in_both_directions():
+    result = harness.run('magnetic_trap', """
+    const R = await import(SHARED_DIR + '../ux/robot.js');
+    const {FLOOR_Y} = await import(SHARED_DIR+'optics_bench.js');
+    """ + ATTACH_GUIDE + """
+    const s = r.state;
+    const contact = new THREE.Vector3(), edge = new THREE.Vector3();
+    // Hold the frame clock fixed while stepping the travel start time.
+    Object.defineProperty(window.performance,'now',{value:()=>1000});
+    const shots = [];
+    // Simulate arriving at each camera bookmark. During each crossing the
+    // camera should hold the wide view, independent of the guide's pose.
+    app.diegetic.flyTo = (pos,target) => {
+      shots.push([pos,target]);
+      app.camera.position.fromArray(pos);
+      app.controls.target.fromArray(target);
+    };
+    out.error = 0;
+    out.trips = [];
+    r.call();
+    for (let dir=0;dir<2;dir++) {
+      if (dir) r.sendHome();
+      const bot = s.robot, pad = bot.getObjectByName('web-contact');
+      const tr = s.travel;
+      const t0 = tr.t0;
+      const start = shots.length;
+      let floor = 0, desk = 0;
+      for(let i=0;i<80;i++) {
+        tr.t0 = t0 - tr.T*i/100;
+        r.frame();
+        if (i<26 || !bot.userData.levitation.visible) continue;
+        const {x,z} = bot.position;
+        const onTable = Math.abs(x)<=8.8 && Math.abs(z)<=5.4;
+        if (onTable) desk++;
+        else floor++;
+        pad.getWorldPosition(contact);
+        pad.localToWorld(edge.set(.55,0,.2));
+        out.error = Math.max(out.error,Math.abs(contact.y-(onTable ? 0 : FLOOR_Y)),
+          Math.abs(edge.y-contact.y), Math.abs(contact.x-x), Math.abs(contact.z-z));
+      }
+      out.trips.push([floor,desk,shots.length-start,shots[start],app.camera.position.toArray()]);
+      tr.t0 = t0-tr.T-1;
+      r.frame();
+    }
+    """)
+    assert result['error'] < .02
+    for floor, desk, count, shot, end in result['trips']:
+        assert min(floor, desk) > 0
+        assert count == 1
+        assert shot == [[-15, 11, 26.8], [.7, 2.14, -.28]]
+        assert end == shot[0]

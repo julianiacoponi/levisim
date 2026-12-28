@@ -4,11 +4,8 @@
 // step sets the lab up through the same helpers as the guided tour (preset, controls, plots, camera),
 // so the visitor sees what the robot is talking about. The scripts are in robot_script.js.
 import * as THREE from 'three';
-// the optical table's half width and half depth (shared/optics_bench.js: 16.4 by 10.2) and the floor
-const TABLE_HALF = [8.2, 5.1];
-const ROOM_FLOOR = -4.2;
+import { FLOOR_Y } from '../shared/optics_bench.js';
 import { LAB_ROBOT_FOR, buildOwlPerch, createRobotMaterials } from '../shared/lab_robots.js';
-import { planFlightCamera } from '../shared/flight_camera.js';
 import { photonTransfer, quantumSparkle } from '../shared/quantum_jump.js';
 export { quantumSparkle };
 import { BAY_FRACTION, outsideBay, LAB_TITLES, ROBOT_NAMES, SHELF_SLOTS, TRAVEL_S, buildShelfRobot, createRobotShelf, dockView, planRoute, shelfMenu, showOff, travelPose } from '../shared/robot_shelf.js';
@@ -511,7 +508,7 @@ export function attach(lab) {
 
   const sceneApp = lab.sceneApp;
   const state = {
-    robot: null, spot: null, report: null, phase: 'away', step: -1, open: false,
+    robot: null, spot: null, table: null, report: null, phase: 'away', step: -1, open: false,
     props: null, cable: null, raf: 0, mode: 'none', shown: false, travel: null, landedAt: 0, jobT0: null, jobDue: false, opening: null, size: null, benchOnLand: false,
   };
   // Keep animation time continuous across tab suspensions and shader compilation.
@@ -917,13 +914,6 @@ export function attach(lab) {
     // Never fly through an obstacle when the route search fails.
     if (!route.clear) kind = 'apparate';
     state.travel = { dir, kind, from, to, route, t0: now(), T: TRAVEL_S[kind] + .65 };
-    const {camera,controls,diegetic} = sceneApp;
-    if (camera && controls?.target) {
-      if (diegetic) diegetic.camAnim = null;
-      sceneApp.cameraTargetPos = null;
-      state.travel.follow = planFlightCamera(state.travel,state.size,solids,
-        camera.position,controls.target,lab.botPreview ? camera.aspect : camera.aspect/camera.zoom);
-    }
     state.props = travelProps(kind, state.robot.userData.height, state.robot.userData.backpack || null);
     state.robot.add(state.props);
     if (kind === 'thread') { state.cable = threadCable(kind, from, to, route); sceneApp.scene.add(state.cable); }
@@ -949,28 +939,34 @@ export function attach(lab) {
   sceneApp?.controls?.addEventListener?.('start',() => {
     if (!state.travel) return;
     state.benchOnLand = false;
-    state.travel.follow = null;
+    state.travel.framed = true;
     if (sceneApp.diegetic) sceneApp.diegetic.camAnim = null;
   });
   function travelFrame(t) {
     const tr = state.travel;
     const u = (t - tr.t0) / tr.T;
+    // Frame the hangar and the front-left pad together once, after warm-up.
+    // On departure pull back while the guide puts its tools away.
+    if (!tr.framed) {
+      tr.framed = true;
+      if (sceneApp.diegetic?.flyTo) {
+        const {camera,diegetic} = sceneApp;
+        const zoom = lab.fitGuideBench?.() ?? camera.zoom;
+        const pad = Math.min(1.3,Math.max(1,1.34*zoom/camera.aspect));
+        const target = [.7,2.14,-.28];
+        const pos = [-15,11,26.8].map((v,i)=>target[i]+(v-target[i])*pad);
+        sceneApp.cameraTargetPos = null;
+        diegetic.flyTo(pos,target,1150,{ easeIn: true });
+        tr.overview = diegetic.camAnim;
+      }
+    } else if (sceneApp.cameraTargetPos ||
+        (sceneApp.diegetic?.camAnim && sceneApp.diegetic.camAnim !== tr.overview)) {
+      state.benchOnLand = false;  // A bookmark picked during the trip wins.
+    }
     if (tr.park) {
       tr.park.pose(smooth((tr.t0-t)/tr.park.duration));
       if (u < 0) return;
       tr.park = null;
-    }
-    if (tr.follow) {
-      const {camera,controls,diegetic} = sceneApp;
-      if (diegetic?.camAnim || sceneApp.cameraTargetPos) {
-        // A bookmark picked during the trip also takes priority.
-        tr.follow = null;
-        state.benchOnLand = false;
-      } else {
-        tr.follow(u,camera.position,controls.target);
-        camera.lookAt(controls.target);
-        camera.updateMatrixWorld();
-      }
     }
     const pose = travelPose(tr.kind, tr.from, tr.to, u, tr.route);
     const robot = state.robot;
@@ -984,17 +980,17 @@ export function attach(lab) {
       const dock = tr.dir === 'in' ? tr.from : tr.to;
       rs.gap = Math.max(0,pose.pos[1] - (pose.inBay ? dock.pos[1] : 0))/Math.max(.05,pose.scale);
     }
-    // Magnus rides his field lines, which reach down to the lower of the two surfaces of the journey
     if ('lev' in rs) {
       rs.lev = pose.lev || 0;
       rs.splay = pose.splay || 0;
-      // over the table they reach down to its top; off it (leaving the dock, or coming back to it) they
-      // reach all the way down to the floor
-      const overTable = Math.abs(pose.pos[0]) < TABLE_HALF[0] && Math.abs(pose.pos[2]) < TABLE_HALF[1];
-      const benchEnd = tr.dir === 'in' ? tr.to : tr.from;
+      // Use this lab's actual tabletop. Outside its edges the web reaches
+      // the floor, except while sliding into or out of the hangar bay.
+      const table = state.table;
+      const [x,y,z] = pose.pos;
+      const overTable = table && x>=table.min.x && x<=table.max.x && z>=table.min.z && z<=table.max.z;
       const dock = tr.dir === 'in' ? tr.from : tr.to;
-      const ground = pose.inBay ? dock.pos[1] : overTable ? benchEnd.pos[1] : ROOM_FLOOR;
-      rs.levReach = Math.max(0, pose.pos[1] - ground) / Math.max(0.05, pose.scale);
+      const ground = pose.inBay ? dock.pos[1] : overTable ? table.max.y : FLOOR_Y;
+      rs.levReach = Math.max(0,y-ground)/Math.max(.05,pose.scale);
     }
     if ('spread' in rs) rs.spread = pose.spread || 0;
     if (state.fx) {
@@ -1148,6 +1144,7 @@ export function attach(lab) {
     const robot = state.robot;
     const layout = benchLayout(sceneApp, robot);
     const { spot, report } = chooseSpot(robot, guide.spots, layout, guide.bench);
+    state.table = layout?.table;
     state.spot = spot;
     state.report = report;
     if (!spot) {

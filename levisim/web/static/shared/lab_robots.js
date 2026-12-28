@@ -1203,8 +1203,7 @@ export function createSpiderBot(mats = {}) {
     filings.push(f);
   }
 
-  // An enamel compass face: the north pointer sits between the eyes and
-  // the south tip follows the scalloped lower edge of the smile.
+  // Enamel compass dial with a moving north pointer between the lenses.
   rod(rig,[0,bodyY,.38],[0,.78,.4],.035,m.stainless,10);
   const face = new THREE.Group();
   face.name = 'compass-face';
@@ -1212,7 +1211,7 @@ export function createSpiderBot(mats = {}) {
   face.scale.setScalar(1.32);
   rig.add(face);
   add(face,new THREE.CylinderGeometry(.16,.16,.05,36),m.brass,null,[Math.PI/2,0,0]);
-  add(face,new THREE.CircleGeometry(.139,40),std(0xb6dece,.21,.38),[0,0,.026]);
+  add(face,new THREE.CircleGeometry(.139,40),std(0x87b9ae,.29,.37),[0,0,.026]);
   rim(face,m.brass,.147,.014,0,0,.03);
   rim(face,m.stainless,.132,.004,0,0,.031);
   for(let j=0;j<32;j++) {
@@ -1227,7 +1226,7 @@ export function createSpiderBot(mats = {}) {
   const onyx = new THREE.MeshPhysicalMaterial({color:0x02101b,roughness:.13,metalness:.28,clearcoat:1});
   const iris = glow(0x10ac82,.52);
   for(const side of [-1,1]) {
-    for(const [x,y,r] of [[.046,.009,.031],[.087,.04,.013],[.057,.069,.015],[.027,.085,.011]]) {
+    for(const [x,y,r] of [[.046,.006,.029],[.089,.041,.013],[.059,.069,.015],[.027,.085,.011]]) {
       const eye = new THREE.Group();
       eye.name = 'compass-eye';
       eye.position.set(side*x,y,.035);
@@ -1235,23 +1234,28 @@ export function createSpiderBot(mats = {}) {
       rim(eye,m.anodized,r,.003,0,0,0);
       add(eye,new THREE.SphereGeometry(r,16,12),onyx,null,null,[1,1,.68]);
       rim(eye,iris,r*.69,.0019,0,0,r*.47);
-      add(eye,new THREE.CircleGeometry(r*.24,10),m.ledWhite,[-r*.29,r*.31,r*.65]);
-      add(eye,new THREE.CircleGeometry(r*.105,8),m.ledWhite,[r*.3,-r*.25,r*.65]);
-      compassEyes.push(eye);
+      add(eye,new THREE.CircleGeometry(r*.15,10),m.ledWhite,[-r*.29,r*.31,r*.65]);
+      const primary = r>.02;
+      if (primary) {
+        eye.rotation.z = side*.24;
+        // A sloping metal visor shades each of the two larger objectives.
+        rod(face,[side*.019,.022,.053],[side*.075,.039,.049],.006,m.anodized,8);
+      }
+      compassEyes.push({eye,aspect:primary ? .78 : 1});
     }
-    // A small smile between a pair of articulated brass palps.
+    // Short, hooked mandibles flank the grille.
     const fang = new THREE.Group();
     fang.position.set(side*.062,-.058,.039);
-    fang.rotation.z = -side*.34;
+    fang.rotation.z = -side*.43;
     face.add(fang);
     add(fang,new THREE.SphereGeometry(.014,10,8),m.brass);
     tube(fang,[[0,0,0],[.008*side,-.018,.01],[-.008*side,-.041,.018]],.007,m.anodized,9,6);
-    add(fang,new THREE.ConeGeometry(.008,.025,7),m.nickel,[-side*.015,-.047,.018],[0,0,Math.PI-side*.8]);
+    add(fang,new THREE.ConeGeometry(.009,.034,7),m.nickel,[-side*.018,-.051,.018],[0,0,Math.PI-side*.8]);
   }
-  const smile = tube(face,[[-.032,-.032,.036],[-.018,-.045,.036],[0,-.049,.036],
-    [.018,-.045,.036],[.032,-.032,.036]],.0058,m.screen,16);
-  smile.geometry.translate(0,.032,0);
-  smile.position.y = -.032;
+  for(let i=-2; i<=2; i++) {
+    add(face,new THREE.BoxGeometry(.007,.018-.002*Math.abs(i),.006),
+      m.screen,[i*.011,-.043-.001*i*i,.031]);
+  }
   const needle = new THREE.Group();
   needle.name = 'north-pointer';
   needle.position.z = .044;
@@ -1306,29 +1310,41 @@ export function createSpiderBot(mats = {}) {
   // is, in his own units (the loops stretch down to it)
   const levRig = new THREE.Group();
   levRig.name = 'levitation';
-  const levMat = new THREE.MeshBasicMaterial({ color: 0x5dff96, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+  // Keep the filaments green against bright walls. Only the pulse at the
+  // base adds light to the surface underneath.
+  const levMat = new THREE.MeshBasicMaterial({color:0x50ff94,transparent:true,opacity:0,
+    fog:false,depthWrite:false,toneMapped:false});
+  // Stretch the curved ribs and their scalloped cross-links, leaving the
+  // imprint on the ground flat even several metres above the room floor.
+  const web = new THREE.Group(), contact = new THREE.Group();
+  contact.name = 'web-contact';
+  levRig.add(web,contact);
   const strands = 10;
   const node = (i,t) => {
     const a = TAU*i/strands;
-    const r = .14+.63*Math.sin(t*1.52);
-    return new THREE.Vector3(r*Math.cos(a),-.965*t,r*Math.sin(a));
+    const r = .15+.64*Math.sin(t*2.39);
+    return new THREE.Vector3(r*Math.cos(a),-t,r*Math.sin(a));
   };
   for(let i=0;i<strands;i++) {
-    const points = [0,.25,.5,.75,1].map(t=>node(i,t));
-    add(levRig,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),12,.009,5),levMat);
-    for(const t of [.22,.48,.74,1]) {
+    const points = [0,.2,.4,.6,.8,1].map(t=>node(i,t));
+    add(web,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),20,.014,5),levMat);
+    for(const t of [.2,.4,.6,.8,1]) {
       const a = node(i,t), b = node(i+1,t);
       const mid = a.clone().lerp(b,.5);
       mid.x *= .84;
       mid.z *= .84;
       mid.y += .08*t;
-      add(levRig,new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a,mid,b),8,.006,4),levMat);
+      add(web,new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(a,mid,b),8,.007,4),levMat);
     }
+    const foot = node(i,1);
+    rod(contact,[0,0,0],[foot.x,0,foot.z],.008,levMat,5);
   }
-  const padMat = new THREE.MeshBasicMaterial({color:0x54ff9d,transparent:true,opacity:0,depthWrite:false,toneMapped:false});
-  const pad = rim(levRig,padMat,.18,.011,0,-.965,0,'y');
-  for(let i=0;i<strands;i++) rod(levRig,[0,-.965,0],node(i,1).toArray(),.005,levMat,5);
-  levRig.position.y = bodyY - 0.28;
+  const padMat = new THREE.MeshBasicMaterial({color:0x54ff9d,transparent:true,opacity:0,depthWrite:false,toneMapped:false,
+    blending:THREE.AdditiveBlending,side:THREE.DoubleSide});
+  const pad = add(contact,new THREE.RingGeometry(.28,.39,36),padMat,null,[-Math.PI/2,0,0]);
+  rim(contact,levMat,.16,.01,0,0,0,'y');
+  const emitterY = bodyY-.28;
+  levRig.position.y = emitterY;
   levRig.visible = false;
   levRig.scale.setScalar(1e-4);   // unlit, it shrinks to a point, so that it counts in no measure of his size
   g.add(levRig);
@@ -1401,23 +1417,30 @@ export function createSpiderBot(mats = {}) {
     // the compass needle hunts round north and jitters while he walks
     needle.rotation.z = .17*Math.sin(1.3*t)+.038*Math.sin(3.9*t-.5)+.055*weight*Math.sin(9*t);
     for(let i=0;i<compassEyes.length;i++) {
-      compassEyes[i].scale.y = lid(t,3.8,.29-.035*(i%4))*(1+.055*state.lev);
+      const {eye,aspect} = compassEyes[i];
+      eye.scale.y = aspect*lid(t,3.8,.29-.035*(i%4));
     }
     iris.emissiveIntensity = .55+.72*state.lev+.22*Math.sin(3*t);
     filament.opacity = .58+.25*f;
-    smile.scale.y = .85+.55*state.lev;
     face.rotation.z = -.075*Math.sin(1.9*t)*state.lev;
     // levitating: the loops reach down to the surface, pulse, and turn slowly; his own field glows hard
     const lev = Math.min(1, Math.max(0, state.lev));
     levRig.visible = lev > 0.01;
     if (!levRig.visible) levRig.scale.setScalar(1e-4);
     else {
-      const reach = bodyY-.28+Math.min(1.15,state.levReach);
-      levRig.scale.set(1, reach, 1);
-      levRig.rotation.y = .27*t;
-      levMat.opacity = lev * (0.55 + 0.3 * Math.sin(11 * t));
-      padMat.opacity = lev * (0.35 + 0.25 * Math.sin(7 * t + 1));
-      pad.scale.setScalar(1.9+.9*Math.sin(5*t));
+      // Counter the body's pitch so the bottom of the field stays horizontal.
+      // Keep a small clearance above the lit surface to avoid z-fighting.
+      const pitch = g.rotation.x;
+      levRig.position.set(0,emitterY*Math.cos(pitch),-emitterY*Math.sin(pitch));
+      levRig.rotation.set(-pitch,.6*t,0,'XYZ');
+      const reach = emitterY + state.levReach - .014;
+      const width = 1+.08*Math.sin(5*t);
+      levRig.scale.set(width,1,width);
+      web.scale.y = reach;
+      contact.position.y = -reach;
+      levMat.opacity = lev * (.73+.23*Math.sin(11*t));
+      padMat.opacity = lev * (.35+.25*Math.sin(7*t+1));
+      pad.scale.setScalar(1+.36*Math.sin(5*t));
       field.emissiveIntensity += 2.2 * lev;
       halo.material.opacity = Math.min(0.6, halo.material.opacity + 0.3 * lev);
     }
@@ -1940,15 +1963,14 @@ export function createNightOwlBot(mats = {}) {
   return finish(g, 'Nyx', 1.65, (t) => {
     const {invert,preen,nod} = state;
     const idle = (1-invert)*(1-preen);
-    const roll = (state.lift>0 ? state.turn : 0)+Math.PI*invert;
+    const roll = Math.PI*invert;
     mask.rotation.z = roll;
     // At the bottom of the sweep each ear hinges forward over the bib.
     for(let i=0;i<tufts.length;i++) {
       const angle = roll+(i?-1:1)*.84;
       tufts[i].rotation.x = 1.65*smoothstep((.12-Math.cos(angle))/.79);
     }
-    const look = state.lift>0 ? 0 : state.turn;
-    neck.rotation.y = look+.12*Math.sin(.45*t)*idle+.82*preen+.15*nod;
+    neck.rotation.y = state.turn+.12*Math.sin(.45*t)*idle+.82*preen+.15*nod;
     neck.rotation.z = .048*Math.sin(.7*t+1)*idle-.19*preen;
     neck.rotation.x = idle*(.055*Math.sin(t*.95+.7)+.025*Math.sin(2.8*t))+.36*preen+.27*nod;
     const phase = state.lift>0 ? (state.showTime-1.49)*2.12 : 9*t;

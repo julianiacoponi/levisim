@@ -250,7 +250,7 @@ export async function preview(handle) {
   detail.onclick = () => { setOverview(0); closeUp(); };
   bench.onclick = () => { auto = false; robot.showBench(); };
   flight.onclick = () => {
-    auto = state.phase === 'away';
+    auto = false;
     if (state.phase === 'landed') robot.sendHome();
     else robot.call();
   };
@@ -263,9 +263,6 @@ export async function preview(handle) {
       frameOverview();
       if (u === 1) zoomMove = null;
     }
-    // Ease out of the phone overview with the camera, after retracting
-    // any tools. Orbit controls can cancel both parts of the move.
-    if (state.travel?.follow && !state.travel.park) setOverview(0, 1150);
     if (phase !== state.phase) {
       phase = state.phase;
       replay.disabled = detail.disabled = phase !== 'landed';
@@ -273,7 +270,7 @@ export async function preview(handle) {
       flight.textContent = flight.disabled ? 'Flying…' : phase === 'away' ? 'Call' : 'Fly home';
       if (phase === 'landed') {
         robot.bubble.querySelector('.ux-robot-close')?.click();
-        if (auto) closeUp();
+        if (auto) { setOverview(0); closeUp(); }
         auto = false;
       }
     }
