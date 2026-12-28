@@ -1003,23 +1003,6 @@ export function createQuadrupoleBot(mats = {}) {
     charges.push({path,spark});
     add(trap,arcTorus(.266,.014,1.35,a),field,[0,.012,0]);
   }
-  // Four alternating arcs flare outwards from the coil. Their tips share
-  // the radius of the return electrode where it presses on the surface.
-  rim(lift.contact,lift.beam,.41,.017,0,0,0,'y');
-  for (let i=0;i<4;i++) {
-    const points = [];
-    for(let j=0;j<=32;j++) {
-      const u=j/32, envelope=Math.sin(Math.PI*u);
-      const a=i*Math.PI/2+.24*Math.sin(33*u+i)*envelope;
-      const r=.266+.144*u+(.12+.049*Math.sin(49*u+i))*envelope;
-      points.push([r*Math.sin(a),-u,r*Math.cos(a)]);
-    }
-    // Level cross-sections keep the four tips on the return electrode
-    // even when a short arc is stretched to span the full hangar height.
-    const arc = tube(lift.column,points,.026,lift.beam,48);
-    const {position,uv} = arc.geometry.attributes;
-    for (let j=0;j<position.count;j++) position.setY(j,-uv.getX(j));
-  }
   trap.traverse(o => { if(o.isMesh) o.userData.emitter = true; });
   // state.plug (0 to 1) lifts his hands to the jacks on his head; state.shock (0 to 1) is the jolt when
   // they click in (eyes wide, mouth an O, sparks); state.lost (0 to 1) is how far his particle has got

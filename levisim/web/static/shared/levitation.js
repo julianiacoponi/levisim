@@ -1,6 +1,19 @@
 import * as THREE from 'three';
+import { addDischarge } from './rf_discharge.js';
 
 const UP = new THREE.Vector3(0,1,0);
+
+const deflect = `
+  uniform vec2 bend;
+  uniform float bendEnd;
+  vec3 deflect(vec3 p) {
+    // Near a low shelf take the first few rings almost horizontally
+    // over the lip, then let the column drop on the far side.
+    float u = clamp(-p.y, 0., 1.);
+    p.xz += bend * smoothstep(.02, max(.16, bendEnd), u);
+    p.y += max(0., .16-bendEnd) * min(u/.16, (1.-u)/.84);
+    return p;
+  }`;
 
 // The filaments and their impact share a clock. A crest moves down the
 // column, hits the surface, then spreads out in a ring on that surface.
@@ -20,6 +33,7 @@ export function liftField(robot, electric) {
 
   const uniforms = {
     phase: {value:0}, power: {value:0},
+    seconds: {value:0}, footprint: {value:0}, gap: {value:0},
     bend: {value:new THREE.Vector2()}, bendEnd: {value:1},
     strandRadius: {value:electric ? .026 : .01},
     tint: {value:new THREE.Color(electric ? 0x21deff : 0x50ff94)},
@@ -28,8 +42,8 @@ export function liftField(robot, electric) {
   const beam = new THREE.ShaderMaterial({
     uniforms, transparent:true, depthWrite:false, toneMapped:false,
     vertexShader:`
-      uniform vec2 bend;
-      uniform float bendEnd, strandRadius;
+      ${deflect}
+      uniform float strandRadius;
       varying vec3 local;
       void main() {
         local = position;
@@ -39,11 +53,7 @@ export function liftField(robot, electric) {
         float scale = length(modelViewMatrix[0].xyz);
         float span = -modelViewMatrix[3].z / max(.001, projectionMatrix[1][1]*scale);
         p.xz += normal.xz * strandRadius * clamp(.08*span-1., 0., 1.5);
-        // Near a low shelf take the first few rings almost horizontally
-        // over the lip, then let the column drop on the far side.
-        float u = clamp(-p.y, 0., 1.);
-        p.xz += bend * smoothstep(.02, max(.16, bendEnd), u);
-        p.y += max(0., .16-bendEnd) * min(u/.16, (1.-u)/.84);
+        p = deflect(p);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p,1.);
       }`,
     fragmentShader:`
@@ -88,6 +98,7 @@ export function liftField(robot, electric) {
   pool.userData.emitter = true;
   pool.rotation.x = -Math.PI/2;
   contact.add(pool);
+  if (electric) addDischarge(column,contact,beam,deflect);
 
   const lower = {root:base, column, contact, pool, uniforms};
   const inward = new THREE.Vector2();
@@ -97,14 +108,15 @@ export function liftField(robot, electric) {
   // before the lab adds picking references to the meshes' userData.
   rig.userData.prepareUpper = () => {
     const root = base.clone();
-    const upperBeam = beam.clone(), upperWave = pressure.clone();
-    upperWave.uniforms = upperBeam.uniforms;
+    const upperBeam = beam.clone();
     upperBeam.uniforms.phase = uniforms.phase;
+    upperBeam.uniforms.seconds = uniforms.seconds;
     // The short projection must fit the exact width of its landing pad.
     upperBeam.uniforms.strandRadius.value = 0;
     root.traverse(o => {
-      if (o.material === beam) o.material = upperBeam;
-      if (o.material === pressure) o.material = upperWave;
+      if (!o.isMesh) return;
+      o.material = o.material === beam ? upperBeam : o.material.clone();
+      o.material.uniforms = upperBeam.uniforms;
     });
     root.name = 'upper-field';
     root.visible = false;
@@ -127,6 +139,8 @@ export function liftField(robot, electric) {
     column.scale.y = reach;
     contact.position.set(bend.x,-reach,bend.y);
     pool.scale.setScalar(Math.min(1.42,clearance/width));
+    uniforms.footprint.value = pool.scale.x;
+    uniforms.gap.value = reach;
   }
 
   function update(t, state, strength, height, spin, width) {
@@ -142,6 +156,7 @@ export function liftField(robot, electric) {
     const yaw = robot.rotation.y+spin;
     rig.rotateOnAxis(UP,yaw);
     uniforms.phase.value = (t*(electric ? 2.45 : 1.8))%1;
+    uniforms.seconds.value = t;
     const reach = height+state.levReach-.012;
     const edge = state.levEdge;
     if (!edge) {

@@ -179,7 +179,8 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
       if (dir) r.sendHome();
       const bot = s.robot;
       const fields = bot.userData.levitation.children.map(root => ({
-        root, pad:root.getObjectByName('pressure-wave'), column:root.getObjectByName('lift-column')
+        root, pad:root.getObjectByName('pressure-wave'), column:root.getObjectByName('lift-column'),
+        arcs:root.getObjectByName('rf-arcs'), sparks:root.getObjectByName('rf-sparks')
       }));
       const dock = r.shelf.userData.placeOf(LAB);
       const tr = s.travel;
@@ -207,9 +208,17 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
           if (z>5.4) inFront++;
         }
         let power = 0, onDesk = 0, onShelf = 0;
-        for (const {root,pad,column} of fields) {
+        for (const {root,pad,column,arcs,sparks} of fields) {
           if (!root.visible) continue;
-          const {bend, power:light} = pad.material.uniforms;
+          const uniforms = pad.material.uniforms;
+          const {bend, power:light} = uniforms;
+          if (LAB==='paul_trap') {
+            // Each burst travels with its own surface and shares the same
+            // power as the arc, even while both projections are visible.
+            if (sparks.parent!==pad.parent || sparks.material.uniforms!==uniforms ||
+                arcs.material.uniforms!==uniforms || uniforms.footprint.value!==pad.scale.x ||
+                uniforms.gap.value!==column.scale.y) throw Error('detached spark burst');
+          } else if (arcs || sparks) throw Error('electric discharge on Magnus');
           power += light.value;
           pad.getWorldPosition(contact);
           pad.localToWorld(edge.set(.55,.2,0));
@@ -267,3 +276,40 @@ def test_field_reaches_each_surface_on_arrival_and_departure(lab):
         assert count == 1
         assert 26 < shot[0][2] < 30 and shot[1][1] < 2
         assert end == shot[0]
+
+
+@pytest.mark.skipif(not harness.available(), reason='needs node and three')
+def test_quentin_forks_are_anchored_and_share_the_strike_clock():
+    result = harness.run('paul_trap', """
+    const S = await import(SHARED_DIR+'robot_shelf.js');
+    const bot = S.buildShelfRobot('quadBot');
+    const [floor,upper] = bot.getObjectsByProperty('name','rf-arcs');
+    const {position,channel,uv} = floor.geometry.attributes;
+    const stems = new Set(), tips = new Set();
+    out.forks = 0;
+    for (let i=0;i<position.count;i++) {
+      if (uv.getX(i)<0) continue;  // Each ribbon has two vertices per point.
+      const pole = channel.getX(i);
+      const key = [pole,position.getX(i),position.getY(i),position.getZ(i)].join(',');
+      if (channel.getY(i)===0) {
+        stems.add(key);
+        if (position.getY(i)===-1) tips.add(pole);
+      } else if (uv.getY(i)===0) {
+        if (!stems.has(key)) throw Error('fork detached from parent bolt');
+        out.forks++;
+      }
+    }
+    out.tips = tips.size;
+    out.shared = floor.geometry===upper.geometry;
+    bot.userData.state.charge = 1;
+    for (const t of [.1,.45,1.3]) {
+      bot.userData.tick(t);
+      if ([floor,upper].some(arc => arc.material.uniforms.seconds.value!==t))
+        throw Error('strike clocks drifted');
+    }
+    bot.userData.state.charge = 0;
+    bot.userData.tick(2);
+    out.off = !bot.userData.levitation.visible;
+    """, scene=False)
+    assert result['tips'] == 4 and result['forks'] >= 4
+    assert result['shared'] and result['off']
