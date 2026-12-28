@@ -591,7 +591,7 @@ export class FreeSpaceTweezerScene {
 
     this.controls.update();
     this.diegetic.update();
-    if (this.currentTelemetry && this.warningSign) this._updateSign(this.currentTelemetry, this.clock.elapsedTime);
+    if (this.currentTelemetry && this.warningSign) this._updateSign(this.currentTelemetry, this.clock.getElapsed());
 
     // Live exaggerated stochastic Langevin motion of the levitated silica nanosphere
     if (this.currentParams && this.currentTelemetry) {

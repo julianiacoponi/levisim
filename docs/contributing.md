@@ -50,7 +50,7 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
      python -m pytest tests/test_packaging.py
      ```
   2. Merge to `main`. To rehearse, run the workflow by hand (*Actions → release → Run workflow*): it
-     uploads to TestPyPI, which takes each version once.
+     uploads to TestPyPI, and leaves alone what TestPyPI already has of this version.
   3. Publish a GitHub Release with the new tag `vX.Y.Z` on `main`. `.github/workflows/release.yml`
      builds and validates (`twine check --strict`) the sdist and wheel, installs each into a clean
      environment and runs the fast test suite against it. Then it uploads to PyPI via Trusted

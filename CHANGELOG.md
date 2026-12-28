@@ -18,7 +18,10 @@ section on `1.0.0rc1` too, because its changed defaults change results of 0.1.x.
   double click puts a docked one back. Three.js r188; the frame rate beside "Physics: in browser" on the telemetry
   window and the sign; on the landing page, timelines with an arrowhead and years from old to new, lab tags in their
   lab's colour, a title whose letters swell under the pointer, and a logo whose cursor deletes `sim` and types `labs`.
-- **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite, compressed
+- **Web labs, new robot guides:** the six levibots have more detailed models and larger portraits that move, and their
+  flights between the hangar and the bench are shown in one wide view. They work at the bench with their own tools,
+  wheels, legs and force fields. A click on a levibot during a flight opens its portrait after the landing.
+- **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite,
   animated ident (`levisim_idents.gif`), `docs/brand/make_brand_assets.py`, `docs/check_favicons.py`,
   and `tests/test_brand.py`.
 - **Six interactive 3D Three.js optical-bench web labs (`levisim-labs` & GitHub Pages `/labs/`):**

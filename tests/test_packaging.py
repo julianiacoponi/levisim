@@ -113,7 +113,7 @@ def test_the_command_of_the_web_labs_has_one_name():
                 'levisim/web/static/**/*.html', '.github/workflows/*.yml']
     files = {path for pattern in patterns for path in REPO_ROOT.glob(pattern) if '_build' not in path.parts}
     files.remove(REPO_ROOT / 'CHANGELOG.md')
-    assert not [str(path) for path in files if 'levisim-web' in path.read_text(encoding='utf-8')]
+    assert not [str(path) for path in files if re.search(r'levisim-web|python -m levisim\.web', path.read_text(encoding='utf-8'))]
 
 
 def test_continuous_integration_tests_the_declared_versions():
