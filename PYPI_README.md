@@ -10,7 +10,7 @@
 
 ## Install
 
-One command installs the library, the 3D web labs, the Fortran engine and 21 notebooks (Python 3.10 or newer):
+One command installs the library, the 3D web labs, the source of the Fortran engine and 21 notebooks (Python 3.10 or newer):
 
 ```sh
 pip install levisim
@@ -22,7 +22,7 @@ Open the web labs in your browser:
 levisim-labs
 ```
 
-Copy the notebooks and the Fortran engine to a new folder, `levisim-examples`:
+Copy the notebooks and the Fortran source to a new folder, `levisim-examples`:
 
 ```sh
 levisim-examples
@@ -34,7 +34,7 @@ Add Numba for stochastic simulations that are up to 100 times faster:
 pip install "levisim[fast]"
 ```
 
-Extras combine, as in `pip install "levisim[fast,notebooks]"`. The others are `mie` (`miepython` exact Mie scattering), `ga` (`numga` geometric algebra, needs Python ≥ 3.11), `docs` and `dev`. To update an older version, add `--upgrade`. The library itself depends on `numpy>=2.0`, `scipy>=1.13`, `matplotlib>=3.8`, `loguru>=0.7` and `tqdm>=4.60`.
+Extras combine, as in `pip install "levisim[fast,notebooks]"`. The others are `mie` (`miepython` exact Mie scattering), `ga` (`numga` geometric algebra, needs Python ≥ 3.11), `docs` and `dev`. To update an older version, add `--upgrade`. Building the Fortran engine is optional and needs `gfortran` and LAPACK. The library itself depends on `numpy>=2.0`, `scipy>=1.13`, `matplotlib>=3.8`, `loguru>=0.7` and `tqdm>=4.60`.
 
 ## What it covers
 

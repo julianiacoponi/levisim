@@ -34,7 +34,7 @@
 
 ## Install
 
-One command installs the library, the 3D web labs, the Fortran engine and 21 notebooks (Python 3.10 or newer):
+One command installs the library, the 3D web labs, the source of the Fortran engine and 21 notebooks (Python 3.10 or newer):
 
 ```sh
 pip install levisim
@@ -46,7 +46,7 @@ Open the web labs in your browser:
 levisim-labs
 ```
 
-Copy the notebooks and the Fortran engine to a new folder, `levisim-examples`:
+Copy the notebooks and the Fortran source to a new folder, `levisim-examples`:
 
 ```sh
 levisim-examples
@@ -190,7 +190,7 @@ Explore the Three.js laboratories in your browser with **nothing to install** at
 
 To work on the code, `pip install -e ".[dev]"` in a clone gives an editable install with pytest & ruff.
 
-Of the notebooks, `levisim-examples` copies 21 to a new folder: the 6 tutorials, the 8 showcases, 5 on focal fields, dark-focus, Paul and magnetic traps and optical binding, and 2 on the Fortran engine. They come without their figures and draw them when you run them; `pip install "levisim[notebooks]"` brings Jupyter. All notebooks, with their figures, are in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html).
+Of the notebooks, `levisim-examples` copies 21 to a new folder: the 6 tutorials, the 8 showcases, 5 on focal fields, dark-focus, Paul and magnetic traps and optical binding, and 2 on the Fortran engine. They come without their figures and draw them when you run them; `pip install "levisim[fast,notebooks]"` brings Jupyter and Numba for them. All notebooks, with their figures, are in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html).
 
 An optional **Fortran 2008** C-ABI engine lives in [`fortran/`](fortran/README.md) (`make -C fortran` builds the shared library and CLI; `make -C fortran test` runs its self-tests). Note: avoid importing `levisim` from the parent folder of a git clone, where the repo directory shadows the package.
 

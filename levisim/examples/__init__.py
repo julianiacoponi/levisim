@@ -107,6 +107,6 @@ def main(argv=None):
         parser.error(str(error))
     sys.stdout.write(
         f'Copied {sum(name.endswith(".ipynb") for name in names)} notebooks and the Fortran engine to {Path(folder).resolve()}\n\n'
-        f'To open the notebooks:\n    pip install "levisim[notebooks]"\n    jupyter lab "{folder}"\n\n'
+        f'To open the notebooks:\n    pip install "levisim[fast,notebooks]"\n    jupyter lab "{folder}"\n\n'
         f'To build the Fortran engine (needs gfortran and LAPACK):\n    make -C "{folder}/fortran"\n')
     return 0

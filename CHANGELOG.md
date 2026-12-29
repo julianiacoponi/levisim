@@ -236,7 +236,7 @@ line of your script. The new ones say when
 - The tests refuse comparisons whose default absolute tolerance hides the result, and compare every control of the
   labs in both engines. CI runs all optional parts on Python 3.11 and 3.13 and allows no skipped test there. The
   release workflow can pass again: one of its tests read a file that no installed package has.
-- All 42 notebooks were checked, corrected and run again. CI compares what they print with the stored output
+- All notebooks were checked, corrected and run again. CI compares what they print with the stored output
   (`notebooks/check_outputs.py`; the zoo of phase-dependent functions is stored without output). Conclusions that
   rested on one random seed or a short run now have the statistics they need, numbers that change with the rounding of
   the processor (chaotic orbits) are no longer quoted as results, and differences from published numbers are stated
