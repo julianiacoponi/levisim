@@ -2,14 +2,14 @@
 The logo and the favicon: where they are linked, that they ship, and that the tracked files are current
 
 The brand files are drawn by ``docs/brand/make_brand_assets.py`` into ``docs/_static/brand/`` (the
-documentation site, the README and the PyPI page use them). ``levisim-web`` cannot read ``docs/``, so the
+documentation site, the README and the PyPI page use them). ``levisim-labs`` cannot read ``docs/``, so the
 package holds copies of the favicon and of the two full logos under ``levisim/web/static/``. These tests
 keep the two sets from drifting apart and the web labs from losing their favicon:
 
 - every page under ``levisim/web/static/`` links the favicon (a lab added later fails here until it does);
 - every file under ``levisim/web/static/`` is covered by the package-data globs, so it is in the wheel;
 - the copies are byte-identical to the canonical files, and the generator still draws the tracked SVGs;
-- ``levisim-web`` serves the icons, ``/favicon.ico`` included;
+- ``levisim-labs`` serves the icons, ``/favicon.ico`` included;
 - the helpers that ``docs/check_favicons.py`` and the docs build use find, and fix, a page without a link.
 """
 import importlib.util

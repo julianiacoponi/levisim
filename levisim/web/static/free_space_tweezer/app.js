@@ -512,7 +512,7 @@ function recomputeAndRender() {
   renderMonitor(spectra, simDots);
   updateTelemetryDOM(spectra.telemetry);
 
-  // If connected to local Python levisim-web server and enabled, verify/refresh via Python API
+  // If connected to local Python levisim-labs server and enabled, verify/refresh via Python API
   clearTimeout(pendingPythonTimer);
   if (fetchAbort) { fetchAbort.abort(); fetchAbort = null; }
   const mySeq = ++fetchSeq;
@@ -690,7 +690,7 @@ function initUI() {
     btnDrawer.classList.toggle('active', !collapsed);
   });
 
-  // Optional live Python stochastic Langevin simulation button (visible when levisim-web server is active)
+  // Optional live Python stochastic Langevin simulation button (visible when levisim-labs server is active)
   const rkBtn = document.getElementById('btn-run-rk');
   if (rkBtn) {
     const label = rkBtn.textContent;

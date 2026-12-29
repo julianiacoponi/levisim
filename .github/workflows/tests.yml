@@ -169,5 +169,5 @@ jobs:
           # then levisim-labs on top of it (--no-deps: its levisim is the wheel just installed)
           /tmp/venv/bin/pip install --no-deps "$GITHUB_WORKSPACE"/dist-labs/*.whl
           /tmp/venv/bin/python -c "from levisim.web.server import STATIC_DIR; assert (STATIC_DIR / 'index.html').is_file(), 'web static assets missing from the levisim-labs wheel'"
-          /tmp/venv/bin/levisim-web --help > /dev/null
+          /tmp/venv/bin/levisim-labs --help > /dev/null
           /tmp/venv/bin/pytest -q /tmp/wheel_tests/test_packaging.py /tmp/wheel_tests/test_web_free_space.py

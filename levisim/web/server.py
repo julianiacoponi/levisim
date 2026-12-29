@@ -3,9 +3,9 @@ Local HTTP server and JSON API for the interactive ``levisim`` Three.js web labs
 
 Launch from the command line via::
 
-    levisim-web                          # serves on http://127.0.0.1:8765 and opens browser
-    levisim-web --port 8080 --no-open    # serve without opening a browser tab
-    python -m levisim.web --lab tweezer  # open directly to the free-space tweezer lab
+    levisim-labs                          # serves on http://127.0.0.1:8765 and opens browser
+    levisim-labs --port 8080 --no-open    # serve without opening a browser tab
+    levisim-labs --lab tweezer            # open directly to the free-space tweezer lab
 
 Only the Python standard library is used for HTTP serving; physics calculations
 delegate directly to ``levisim.physics`` and ``levisim.analysis``.
@@ -1492,7 +1492,7 @@ def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
                 super().handle_one_request()
             except ConnectionError as error:
                 # a slider that has moved on, or a closed tab, cancels its request: not an error of the server
-                logger.debug('levisim-web {} - request cancelled: {}', self.address_string(), error)
+                logger.debug('levisim-labs {} - request cancelled: {}', self.address_string(), error)
                 self.close_connection = True
 
         def _send_json(self, status: int, payload: dict):
@@ -1535,7 +1535,7 @@ def _make_handler_class(static_dir: Path, three_dir: Path | None = None):
             self._respond('POST', raw_body)
 
         def log_message(self, format, *args):
-            logger.debug('levisim-web {} - ' + format, self.address_string(), *args)
+            logger.debug('levisim-labs {} - ' + format, self.address_string(), *args)
 
     return LevisimWebHandler
 
@@ -1596,22 +1596,22 @@ def serve(
     }.get(lab, '/')
     url = f'http://{actual_host}:{actual_port}{suffix}'
     logger.info('Serving levisim interactive web lab at {}', url)
-    sys.stdout.write(f'levisim-web running at {url}\nPress Ctrl+C to stop.\n')
+    sys.stdout.write(f'levisim-labs running at {url}\nPress Ctrl+C to stop.\n')
     sys.stdout.flush()
     if open_browser:
         webbrowser.open(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        logger.info('Stopping levisim-web server')
+        logger.info('Stopping levisim-labs server')
     finally:
         server.server_close()
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Command-line entry point for ``levisim-web``."""
+    """Command-line entry point for ``levisim-labs``."""
     parser = argparse.ArgumentParser(
-        prog='levisim-web',
+        prog='levisim-labs',
         description='Launch the interactive Three.js optical-bench labs backed by levisim.',
     )
     parser.add_argument('--host', default='127.0.0.1', help='Host interface to bind (default: 127.0.0.1)')

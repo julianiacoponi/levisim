@@ -5,13 +5,14 @@ benches (coherent-scattering cavity, free-space tweezer, two-tone entanglement, 
 trap, dark-focus tweezer) whose physics is levisim's.
 
 The labs run in the browser with nothing installed, at
-<https://julianiacoponi.github.io/levisim/labs/>. This package serves them locally, with the Python
-library computing behind them:
+<https://julianiacoponi.github.io/levisim/labs/>. To run them on your own computer, with the Python
+library computing behind them, install levisim with its `labs` extra, which brings this package.
+`levisim-labs` opens <http://127.0.0.1:8765> in your browser, and `levisim-labs --lab cavity` one lab
+directly:
 
 ```sh
 pip install "levisim[labs]"
-levisim-web                  # http://127.0.0.1:8765
-levisim-web --lab cavity     # open one lab directly
+levisim-labs
 ```
 
 To preview the Levibots, open `/free_space_tweezer/?ux=robot&bots` on the local server.

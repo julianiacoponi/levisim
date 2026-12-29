@@ -1,14 +1,16 @@
 # Changelog
 
 All notable changes to `levisim` are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/) (0.x and pre-releases such as 1.0.0rc1: the API may still change;
-from 1.0.0 the public API is stable within a major version).
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The public API may still change between
+releases.
 
 ## [Unreleased]
 
-Upcoming `1.0.0` stable release of `levisim` — a complete Python (and Fortran 2008) simulation
-platform for levitated optomechanics.
+## [1.0.0] - 2026-12-28
+
+The 1.0 release of `levisim`: a complete Python (and Fortran 2008) simulation
+platform for levitated optomechanics. The notes compare it with `1.0.0rc1`. If you come from 0.1.x, read the
+section on `1.0.0rc1` too, because its changed defaults change results of 0.1.x.
 
 ### Highlights since `1.0.0rc1`
 - **Web labs, boxes that move:** every box of a lab (controls, tools and each tool panel, the robot's speech bubble,
@@ -16,10 +18,13 @@ platform for levitated optomechanics.
   double click puts a docked one back. Three.js r188; the frame rate beside "Physics: in browser" on the telemetry
   window and the sign; on the landing page, timelines with an arrowhead and years from old to new, lab tags in their
   lab's colour, a title whose letters swell under the pointer, and a logo whose cursor deletes `sim` and types `labs`.
-- **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite, compressed
+- **Web labs, new robot guides:** the six levibots have more detailed models and larger portraits that move, and their
+  flights between the hangar and the bench are shown in one wide view. They work at the bench with their own tools,
+  wheels, legs and force fields. A click on a levibot during a flight opens its portrait after the landing.
+- **Brand identity & favicon:** added the `|levisim█⟩` SVG/PNG logos, favicon suite,
   animated ident (`levisim_idents.gif`), `docs/brand/make_brand_assets.py`, `docs/check_favicons.py`,
   and `tests/test_brand.py`.
-- **Six interactive 3D Three.js optical-bench web labs (`levisim-web` & GitHub Pages `/labs/`):**
+- **Six interactive 3D Three.js optical-bench web labs (`levisim-labs` & GitHub Pages `/labs/`):**
   Coherent-Scattering Cavity, Free-Space Optical Tweezer, Two-Tone Entanglement Cavity, Quadrupole
   Paul Trap, Diamagnetic Magnetic Trap (with Slezak 2018 & Hsu 2016 `MultipoleField` presets), and
   Structured Dark-Focus Tweezer (Almeida 2023 optical bottle beam). Includes free-arrangement plot
@@ -36,7 +41,7 @@ platform for levitated optomechanics.
   Quantum Inf. 6, 12 (2020) in Cl(3, 2) and is tested against `MultiTrap` with `NewtonianGravity`.
   `libration.torque` now takes a typed response and field (with an optional wavenumber for the
   recoil torque); `algebra.I`, `relative` and `relative_wedge` are gone.
-- **Web labs, rounds H and I:** ground-state presets for the cavity lab (Delić 2020 and
+- **More for the web labs:** ground-state presets for the cavity lab (Delić 2020 and
   Piotrowski 2023) with a phonon readout from the Lyapunov equation, first-author institutions and
   research groups in the papers library, lab logos and favicons, the g∧a logo and idents, and robot
   shows in the character select.
@@ -117,7 +122,8 @@ of 615 passed every test before the audit, none does now. The sixteen issues hol
 - `SpectralDensityEstimate.fit_PSD` has lost `A0`, `ftol` and `maxfev`; `fit_params` has the white floor as a fourth
   entry; `Γ` is `Γfit`. Lines that the segments do not resolve give a warning and `None`.
 - `Experiment` takes the traces of `.bin` files as counts unless `volts_per_count` is given. `Experiment` and
-  `SpectralDensityEstimate` raise a `TypeError` for unknown keywords, like the other classes.
+  `SpectralDensityEstimate` raise a `TypeError` for unknown keywords. So do `Trap`, `Tweezer`, `Bead`, `Gas`,
+  `Cavity` and `MultiTrap`, which ignored them up to 1.0.0rc1.
 - Two `MagneticTrap` or two `EddyCurrentDamping` elements in one `Trap` raise a `ValueError`, since energy and
   friction are quadratic in the total field. Pass one element with the sum of the sources.
 - `brownian_bath=True` works with the three linear-amplifier methods. The other methods, and the functions that they
@@ -137,7 +143,11 @@ of 615 passed every test before the audit, none does now. The sixteen issues hol
 - Gone since 1.0.0rc1, before the audit: `levisim.core.elk` with the `elk` extra and the `levisim-logs` command,
   `levisim.core.testing`, `levisim.multiphysics.utils.comparison`, the stored pickles of the power series and
   `Trap.Sψψ`. `find_kicks` and its companions moved from `levisim.core.utils` to `levisim.physics.kick`.
-- The `fast` extra needs numba 0.60 or newer.
+- Fewer names at the top level since 1.0.0rc1: `from levisim import *` gives 166 of them instead of 335. Most of the
+  others are still in their modules, such as `two_tone_drive` in `levisim.multiphysics.two_tone`.
+- `pip install levisim` no longer installs sympy (the `notebooks` extra does), and the extras `notify` and `video` are
+  gone. The `fast` extra needs numba 0.60 or newer.
+- The web labs need the extra `labs`, and their command is `levisim-labs` instead of `levisim-web`.
 
 #### Fixed
 
@@ -253,17 +263,18 @@ line of your script. The new ones say when
 - **Non-spherical gas damping (#175):** honours `Gas(vth=...)`.
 - **Small correctness and docs fixes (#177):** among them a broken docs snippet and cross-reference,
   stale test-file names and notebook counts, agreeing notebook runtimes, the docs version read from
-  the package, and a `preferred-citation` in `CITATION.cff` (dated at the `1.0.0rc1` release).
+  the package, and a `preferred-citation` in `CITATION.cff`.
 
 ### Changed
-- **The web labs are their own distribution, `levisim-labs`** (built from `levisim/web/`), so
-  `pip install levisim` no longer carries 2.4 MB of web pages or the `levisim-web` command. Install
-  them with `pip install "levisim[labs]"`; the labs in the browser are unchanged. The release
-  workflow builds, tests and uploads both (`levisim-labs` needs its own trusted publisher on PyPI).
+- **The web labs are an optional extra:** `pip install levisim` leaves out their 2.2 MB of pages and
+  `pip install "levisim[labs]"` adds them, with the command `levisim-labs` (it was `levisim-web`). If
+  you update an older version, add `--upgrade`, or pip keeps the old one, which has no such extra. The
+  labs in the browser are unchanged. pip can only leave out what is in a package of its own, so PyPI
+  lists the files behind the extra as `levisim-labs`; they stay in this repository (`levisim/web/`)
+  and are released together with levisim.
 - **README and metadata:** levisim is described as a simulation platform for levitated-particle
-  physics, with its origins in three levitated cavity optomechanics papers; the full-quality logo
-  animation is back; each lab's robot sticker is in the labs table; geometric algebra has its own
-  section.
+  physics, with its origins in three levitated cavity optomechanics papers; each lab's
+  robot sticker is in the labs table; geometric algebra has its own section.
 - **CI hardening (#176):** node calls in the tests time out (one shared `run_node` helper), every
   workflow job has a time limit, pushes run CI on `main` only, the full-optional job installs the
   pinned `three` package so the 3D scene tests run, the notebook lint runs on Python 3.13, and the
@@ -275,8 +286,7 @@ The first release candidate of levisim 1.0 ("round 5"). levisim now simulates le
 beyond one bead in one optical tweezer: time-domain cavity simulations with output-light records,
 interactions between particles, Paul and magnetic traps and their hybrids with tweezers,
 non-spherical particles and materials, and rigid-body rotation. Install the pre-release with
-`pip install --pre levisim` (add `[fast]` for the compiled numba kernels). The public API may still
-change before 1.0.0; from 1.0.0 it follows semantic versioning.
+`pip install --pre levisim` (add `[fast]` for the compiled numba kernels).
 
 ### Changed defaults (results of 0.1.x change unless the opt-out is passed)
 - `MultiTrap(static_cavity_shifts=True)` with physical parameters (opt-in in 0.1.1): the trap
@@ -344,7 +354,7 @@ change before 1.0.0; from 1.0.0 it follows semantic versioning.
   general (also non-reciprocal) mechanical coupling matrices, `MultiParticleFreeSpaceSimulation`, and
   entanglement outputs (logarithmic negativity).
 - Materials and particles: `Material` and a cited materials library; `Particle` with `Sphere` (and
-  `Bead`, kept permanently), `Ellipsoid`, `Spheroid`, `Cylinder`/`Rod`/`Disk`, `Dumbbell`,
+  `Bead`), `Ellipsoid`, `Spheroid`, `Cylinder`/`Rod`/`Disk`, `Dumbbell`,
   `TabulatedParticle`; anisotropic polarisability tensors, orientation, gas damping for any convex
   shape (Martinetz 2018), optional Mie backend (`levisim[mie]`, which also installs numba).
   Refractive-index tables with interpolation (`RefractiveIndexTable`) for `SILICON`, `DIAMOND` and

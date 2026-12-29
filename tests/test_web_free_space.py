@@ -807,3 +807,22 @@ def test_tweezer_blowout_no_crash_recoil_diffusion_and_step_rounding():
     )
     js_sde = node_json(step_script)
     assert js_sde['num_segments'] == py_sde.num_segments == 5
+
+
+def test_warning_light_pulses_while_the_particle_is_not_trapped():
+    """The lamp of the sign is red and pulses with the clock of the scene, through the lab's own animation loop"""
+    import web_scene_harness as harness
+    if not harness.available():
+        pytest.skip('node or the three package not available')
+    out = harness.run('free_space_tweezer', """
+        let now = 0;
+        Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, configurable: true });
+        app.warningSign.traverse(o => { if (o.isPointLight) out.lamp = o; });
+        const lamp = out.lamp; delete out.lamp;
+        app.currentTelemetry = { trapped: false }; app.currentParams = null;
+        out.intensity = [];
+        for (now of [5000, 5200, 5400, 5600]) { app._animate(); out.intensity.push(lamp.intensity); }
+        out.colour = lamp.color.getHex();
+    """)
+    assert out['colour'] == 0xff2a36
+    assert np.ptp(out['intensity']) > 1 and len({round(value, 6) for value in out['intensity']}) == 4

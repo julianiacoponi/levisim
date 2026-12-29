@@ -13,7 +13,7 @@ from importlib.metadata import PackageNotFoundError, version as _version
 try:
     __version__ = _version('levisim')
 except PackageNotFoundError:  # running from a clone that was never installed
-    __version__ = '1.0.0rc1'
+    __version__ = '1.0.0'
 
 
 # Curated public API: symbol -> (module_path, attribute_name_or_None_for_module)
