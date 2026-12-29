@@ -11,7 +11,7 @@ Usage (from the repo root)::
 
 The tracked files are listed in docs/brand/README.md: the canonical set in docs/_static/brand/ (the
 documentation site, the README and the PyPI page use them) and byte-identical copies of the favicon and the
-two full logos in levisim/web/static/ (what ``levisim-labs`` serves; they ship in its wheel).
+two full logos in levisim/web/static/ (what ``levisim-labs`` serves; they ship in the wheel).
 
 Needs matplotlib (glyph outlines of its bundled DejaVu Sans Mono Bold; numpy and fontTools come with it) for
 the SVGs and for ``--check``; writing the PNG and ICO files also needs cairosvg (SVG -> PNG) and pillow (ICO,
@@ -1171,7 +1171,7 @@ def save_png(img, path):
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SITE_DIR = REPO / 'docs' / '_static' / 'brand'  # canonical files: documentation site, README, PyPI page
-WEB_DIR = REPO / 'levisim' / 'web' / 'static'  # what `levisim-labs` serves; shipped in its wheel
+WEB_DIR = REPO / 'levisim' / 'web' / 'static'  # what `levisim-labs` serves; shipped in the wheel
 GEOMETRY_JSON = HERE / 'logo_geometry.json'  # where the ident animation reads the logo's geometry
 # canonical file in SITE_DIR -> its copy under WEB_DIR (kept byte-identical; tests/test_brand.py checks)
 WEB_COPIES = {

@@ -2,12 +2,14 @@
 Packaging: version consistency, PEP 561 py.typed marker, wheel package-data (including web static
 assets), and cached on-the-fly power-series generation (no shipped binary pickles).
 """
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 import levisim
+from levisim import examples
 from levisim.multiphysics.multitrap import MultiTrap
 from levisim.multiphysics.utils.shelf import OFF_NODE_toy_params_pairs
 
@@ -33,49 +35,25 @@ def test_version_matches_pyproject():
     assert f"__version__ = '{declared}'\n" in (REPO_ROOT / 'levisim' / '__init__.py').read_text(encoding='utf-8')
 
 
-def read_labs_pyproject():
-    """levisim/web/pyproject.toml, the `levisim-labs` distribution (skips where only the wheel is installed)"""
-    path = REPO_ROOT / 'levisim' / 'web' / 'pyproject.toml'
-    if not path.is_file():
-        pytest.skip('levisim/web/pyproject.toml not present (a run against an installed wheel)')
-    try:
-        import tomllib  # Python 3.11+
-    except ImportError:  # Python 3.10
-        tomllib = pytest.importorskip('tomli')
-    with open(path, 'rb') as file:
-        return tomllib.load(file)
-
-
-def test_package_data_includes_py_typed_and_no_web_labs_or_pickles():
+def test_one_package_has_everything():
+    """`pip install levisim` brings the web labs and the examples: no second package, no extra, no power-series pickles"""
     pyproject = read_pyproject()
     package_data = pyproject['tool']['setuptools']['package-data']
     assert 'py.typed' in package_data['levisim']
     assert (REPO_ROOT / 'levisim' / 'py.typed').is_file()
-    # the web labs are the separate distribution levisim-labs, so `pip install levisim` stays small
-    assert 'levisim.web' not in package_data
-    assert 'levisim.web*' in pyproject['tool']['setuptools']['packages']['find']['exclude']
-    assert pyproject['project']['optional-dependencies']['labs'] == ['levisim-labs']
+    assert any('static/' in glob for glob in package_data['levisim.web'])
+    assert 'exclude' not in pyproject['tool']['setuptools']['packages']['find']
+    assert not (REPO_ROOT / 'levisim' / 'web' / 'pyproject.toml').exists()
+    assert 'labs' not in pyproject['project']['optional-dependencies']
+    assert pyproject['project']['scripts'] == {'levisim-labs': 'levisim.web.server:main', 'levisim-examples': 'levisim.examples:main'}
     assert 'levisim.multiphysics' not in package_data
     assert not (REPO_ROOT / 'levisim' / 'multiphysics' / 'power_series_data').exists()
-
-
-def test_levisim_labs_is_the_web_labs_at_the_same_version():
-    labs = read_labs_pyproject()
-    version = read_pyproject()['project']['version']
-    assert labs['project']['name'] == 'levisim-labs'
-    assert labs['project']['version'] == version
-    assert labs['project']['dependencies'] == [f'levisim=={version}']
-    assert labs['project']['scripts'] == {'levisim-labs': 'levisim.web.server:main'}
-    assert any('static/' in glob for glob in labs['tool']['setuptools']['package-data']['levisim.web'])
-    # the GPL goes with every package
-    assert (REPO_ROOT / 'levisim' / 'web' / 'LICENSE').read_bytes() == (REPO_ROOT / 'LICENSE').read_bytes()
 
 
 def test_elk_removed_from_pyproject():
     project = read_pyproject()['project']
     assert 'elk' not in project.get('optional-dependencies', {})
     assert 'levisim-logs' not in project.get('scripts', {})
-    assert 'levisim-labs' not in project.get('scripts', {})   # `pip install "levisim[labs]"` brings it
 
 
 def read_page(path):
@@ -87,11 +65,11 @@ def read_page(path):
 
 @pytest.mark.parametrize('path', ['README.md', 'PYPI_README.md', 'docs/getting_started.md'])
 def test_every_page_starts_with_the_same_install_lines(path):
-    """The first listings of a page install levisim, its compiled simulations and its web labs. They have no comments,
-    because zsh, the shell of macOS, takes a pasted # for an argument of pip"""
+    """The first listings of a page install levisim, start its web labs, copy its examples and add Numba. They have no
+    comments, because zsh, the shell of macOS, takes a pasted # for an argument of pip"""
     installation = read_page(path).split('\n## Quickstart\n')[0]
-    assert re.findall(r'```sh\n(.*?)```', installation, re.S)[:3] == [
-        'pip install levisim\n', 'pip install "levisim[fast]"\n', 'pip install "levisim[labs]"\nlevisim-labs\n']
+    assert re.findall(r'```sh\n(.*?)```', installation, re.S)[:4] == [
+        'pip install levisim\n', 'levisim-labs\n', 'levisim-examples\n', 'pip install "levisim[fast]"\n']
 
 
 @pytest.mark.parametrize('path', ['README.md', 'docs/getting_started.md'])
@@ -107,9 +85,9 @@ def test_numga_is_only_asked_for_where_it_installs():
 
 
 def test_the_command_of_the_web_labs_has_one_name():
-    """`pip install "levisim[labs]"`, then `levisim-labs`: it was `levisim-web` before 1.0.0, which only the changelog says"""
+    """`levisim-labs`: it was `levisim-web` before 1.0.0, which only the changelog says"""
     read_page('levisim/web/server.py')
-    patterns = ['*.md', '*.toml', '*.json', 'docs/**/*.md', 'docs/**/*.py', 'levisim/web/*.py', 'levisim/web/*.md', 'levisim/web/*.toml', 'levisim/web/static/**/*.js',
+    patterns = ['*.md', '*.toml', '*.json', 'docs/**/*.md', 'docs/**/*.py', 'levisim/web/*.py', 'levisim/web/*.md', 'levisim/web/static/**/*.js',
                 'levisim/web/static/**/*.html', '.github/workflows/*.yml']
     files = {path for pattern in patterns for path in REPO_ROOT.glob(pattern) if '_build' not in path.parts}
     files.remove(REPO_ROOT / 'CHANGELOG.md')
@@ -177,9 +155,8 @@ def test_shipped_optical_data_tables_exist():
     assert len(csvs) >= 3, f'Expected optical_data/*.csv tables, found {csvs}'
 
 
-def test_web_lab_assets_exist_where_levisim_labs_is_installed():
-    """The web lab pages sit beside the server (in a clone, or with levisim-labs installed)."""
-    pytest.importorskip('levisim.web', reason='levisim-labs is not installed')
+def test_web_lab_assets_exist():
+    """The web lab pages sit beside the server, in a clone and in an installed levisim."""
     web_static = Path(levisim.__file__).resolve().parent / 'web' / 'static'
     assert (web_static / 'index.html').is_file()
     for lab in ('free_space_tweezer', 'coherent_scattering_cavity', 'paul_trap', 'magnetic_trap', 'two_tone_entanglement', 'dark_focus_tweezer'):
@@ -188,9 +165,47 @@ def test_web_lab_assets_exist_where_levisim_labs_is_installed():
 
 def test_web_cli_help_runs(capsys):
     """`levisim-labs --help` names itself and exits cleanly without starting a server."""
-    pytest.importorskip('levisim.web', reason='levisim-labs is not installed')
     from levisim.web.server import main as web_main
     with pytest.raises(SystemExit) as exc:
         web_main(['--help'])
     assert exc.value.code == 0
     assert capsys.readouterr().out.startswith('usage: levisim-labs ')
+
+
+def test_examples_are_complete_in_their_folder(tmp_path):
+    """
+    `levisim-examples` copies the notebooks without outputs. Their links lead to files of the copy, or to GitHub, and the
+    Fortran engine has every file that its Makefile names. The source is the clone, or the installed package
+    """
+    folder = tmp_path / 'examples'
+    names = examples.copy_examples(folder)
+    assert sorted(names) == sorted(path.relative_to(folder).as_posix() for path in folder.rglob('*') if path.is_file())
+    notebooks = [folder / name for name in names if name.endswith('.ipynb')]
+    assert len(notebooks) == 21 and sum('showcase' in path.parts for path in notebooks) == 8 and sum('tutorials' in path.parts for path in notebooks) == 6
+    for path in [*notebooks, folder / 'fortran' / 'README.md']:
+        text = path.read_text(encoding='utf-8')
+        if path.suffix == '.ipynb':
+            cells = json.loads(text)['cells']
+            assert not any(cell.get('outputs') or cell.get('execution_count') for cell in cells), path
+            text = '\n'.join(''.join(cell['source']) for cell in cells if cell['cell_type'] == 'markdown')
+        for target in re.findall(r'\]\(([^)#\s]+)', text):
+            if target.startswith('https://github.com/julianiacoponi/levisim/blob/main/') and (REPO_ROOT / 'docs').is_dir():
+                assert (REPO_ROOT / target.split('/blob/main/')[1]).exists(), (path.name, target)
+            elif '://' not in target:
+                assert (path.parent / target).exists(), (path.name, target)
+    makefile = (folder / 'fortran' / 'Makefile').read_text(encoding='utf-8')
+    assert all((folder / 'fortran' / name).is_file() for name in re.findall(r'\b(?:src|tests)/\w+\.f90', makefile))
+    assert (folder / 'fortran' / 'python' / 'levisim_fortran.py').is_file()
+
+
+def test_examples_command(tmp_path, monkeypatch, capsys):
+    """It names the folder and what it copied, and never writes into a folder that exists"""
+    monkeypatch.chdir(tmp_path)
+    assert examples.main([]) == 0
+    assert capsys.readouterr().out.startswith(f'Copied 21 notebooks and the Fortran engine to {(tmp_path / "levisim-examples").resolve()}\n')
+    for page in ('README.md', 'PYPI_README.md', 'docs/getting_started.md'):
+        if (REPO_ROOT / page).is_file():
+            assert 'the Fortran engine and 21 notebooks' in (REPO_ROOT / page).read_text(encoding='utf-8')
+    with pytest.raises(SystemExit) as exc:
+        examples.main([])
+    assert exc.value.code == 2 and 'levisim-examples exists already' in capsys.readouterr().err

@@ -5,11 +5,11 @@ motional and optical spectra directly on an in-lab RF spectrum analyser monitor.
 
 ## Launching locally or in the browser
 
-To run the labs on your own computer, with the Python library computing behind them, install the
-`labs` extra (`pip install levisim` alone leaves them out) and start them with `levisim-labs`:
+The labs come with levisim. `levisim-labs` runs them on your own computer, with the Python library
+computing behind them:
 
 ```sh
-pip install "levisim[labs]"
+pip install levisim
 levisim-labs
 ```
 
@@ -26,7 +26,7 @@ without opening it, and `--lab` opens one lab directly:
 | `levisim-labs --lab dark_focus` | Structured Dark-Focus Tweezer |
 
 The pages load Three.js from the internet. To run them offline, pass a local copy of the `three` package
-with `--three-dir`. From a clone, `pip install -e . -e levisim/web` installs the library and the labs.
+with `--three-dir`.
 
 In the browser, interactive previews run JavaScript ports of `levisim`'s physics engines; when
 served by `levisim-labs`, the server synchronises exact Python calculations over

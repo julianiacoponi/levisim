@@ -6,7 +6,7 @@ authors:
   - family-names: Iacoponi
     given-names: Julian
 version: 1.0.0
-date-released: 2026-12-28
+date-released: 2026-12-29
 license: GPL-3.0-or-later
 abstract: >-
   levisim simulates particles levitated in vacuum by optical, electric and magnetic traps, alone or
@@ -38,7 +38,7 @@ preferred-citation:
     - family-names: Iacoponi
       given-names: Julian
   version: 1.0.0
-  date-released: 2026-12-28
+  date-released: 2026-12-29
   license: GPL-3.0-or-later
   repository-code: "https://github.com/julianiacoponi/levisim"
   url: "https://julianiacoponi.github.io/levisim/"
