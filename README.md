@@ -34,26 +34,31 @@
 
 ## Install
 
-The library, on Python 3.10 or newer:
+One command installs the library, the 3D web labs, the source of the Fortran engine and 21 notebooks (Python 3.10 or newer):
 
 ```sh
 pip install levisim
 ```
 
-With compiled stochastic simulations (Numba, up to 100 times faster):
+Open the web labs in your browser:
+
+```sh
+levisim-labs
+```
+
+Copy the notebooks and the Fortran source to a new folder, `levisim-examples`:
+
+```sh
+levisim-examples
+```
+
+Add Numba for stochastic simulations that are up to 100 times faster:
 
 ```sh
 pip install "levisim[fast]"
 ```
 
-With the 3D web labs on your own computer:
-
-```sh
-pip install "levisim[labs]"
-levisim-labs
-```
-
-The labs also run [in your browser](https://julianiacoponi.github.io/levisim/labs/) with nothing installed. Extras combine, as in `pip install "levisim[fast,labs]"` ([all extras](#extras--backends)). To update an older version, add `--upgrade`.
+The labs also run [online](https://julianiacoponi.github.io/levisim/labs/) with nothing installed. Extras combine, as in `pip install "levisim[fast,notebooks]"` ([all extras](#extras--backends)). To update an older version, add `--upgrade`.
 
 ## Design philosophy
 
@@ -139,7 +144,7 @@ See [Getting started](https://julianiacoponi.github.io/levisim/getting_started.h
 
 ## <picture><source media="(prefers-color-scheme: dark)" srcset="levisim/web/static/brand/levilabs_logo_dark.svg"><img src="levisim/web/static/brand/levilabs_logo_light.svg" height="34" alt="levilabs" align="top"></picture> Interactive 3D web labs
 
-Explore the Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. To run them on your own computer, with the Python library computing behind them, `pip install "levisim[labs]"` and start `levisim-labs`:
+Explore the Three.js laboratories in your browser with **nothing to install** at **[julianiacoponi.github.io/levisim/labs/](https://julianiacoponi.github.io/levisim/labs/)**. They also come with `pip install levisim`: start them on your own computer, with the Python library computing behind them, with `levisim-labs`:
 
 [![The six levilabs: coherent-scattering cavity, free-space tweezer, two-tone entanglement, Paul trap, magnetic trap and dark-focus tweezer, each with its robot guide](docs/_static/brand/levilabs_banner.png)](https://julianiacoponi.github.io/levisim/labs/)
 
@@ -179,14 +184,13 @@ Explore the Three.js laboratories in your browser with **nothing to install** at
 | `fast` | `numba>=0.60` | Compiled JIT kernels for free-space, cavity, Paul, magnetic, and multi-particle SDEs |
 | `mie` | `miepython>=3.0` | Exact Mie scattering for spheres beyond the dipole limit (also pulls `numba`) |
 | `ga` | `numga` | The geometric-algebra subpackage `levisim.ga` (needs Python ≥ 3.11) |
-| `labs` | `levisim-labs` | The interactive 3D web labs, started with the command `levisim-labs` |
 | `notebooks` | `jupyterlab`, `ipykernel`, `nbclient`, `networkx`, `sympy` | Running the tutorial, showcase, and paper-reproduction notebooks |
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, `numga`, … | Building the Sphinx documentation site and interactive showcase plots (needs Python ≥ 3.11) |
 | `dev` | `pytest`, `pytest-xdist`, `ruff`, `nbstripout`, `pre-commit`, `build`, `twine` | Running the test suite, linter, and package builds |
 
 To work on the code, `pip install -e ".[dev]"` in a clone gives an editable install with pytest & ruff.
 
-The notebooks are not part of the install (they are 29 MB with their figures, many times the library): browse them in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html) or run them from a clone, with `pip install "levisim[notebooks]"` for what they need.
+Of the notebooks, `levisim-examples` copies 21 to a new folder: the 6 tutorials, the 8 showcases, 5 on focal fields, dark-focus, Paul and magnetic traps and optical binding, and 2 on the Fortran engine. They come without their figures and draw them when you run them; `pip install "levisim[fast,notebooks]"` brings Jupyter and Numba for them. All notebooks, with their figures, are in the [Notebook Gallery](https://julianiacoponi.github.io/levisim/notebooks.html).
 
 An optional **Fortran 2008** C-ABI engine lives in [`fortran/`](fortran/README.md) (`make -C fortran` builds the shared library and CLI; `make -C fortran test` runs its self-tests). Note: avoid importing `levisim` from the parent folder of a git clone, where the repo directory shadows the package.
 

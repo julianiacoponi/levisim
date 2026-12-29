@@ -6,7 +6,7 @@ releases.
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-28
+## [1.0.0] - 2026-12-29
 
 The 1.0 release of `levisim`: a complete Python (and Fortran 2008) simulation
 platform for levitated optomechanics. The notes compare it with `1.0.0rc1`. If you come from 0.1.x, read the
@@ -147,7 +147,7 @@ of 615 passed every test before the audit, none does now. The sixteen issues hol
   others are still in their modules, such as `two_tone_drive` in `levisim.multiphysics.two_tone`.
 - `pip install levisim` no longer installs sympy (the `notebooks` extra does), and the extras `notify` and `video` are
   gone. The `fast` extra needs numba 0.60 or newer.
-- The web labs need the extra `labs`, and their command is `levisim-labs` instead of `levisim-web`.
+- The command of the web labs is `levisim-labs` instead of `levisim-web`.
 
 #### Fixed
 
@@ -236,7 +236,7 @@ line of your script. The new ones say when
 - The tests refuse comparisons whose default absolute tolerance hides the result, and compare every control of the
   labs in both engines. CI runs all optional parts on Python 3.11 and 3.13 and allows no skipped test there. The
   release workflow can pass again: one of its tests read a file that no installed package has.
-- All 42 notebooks were checked, corrected and run again. CI compares what they print with the stored output
+- All notebooks were checked, corrected and run again. CI compares what they print with the stored output
   (`notebooks/check_outputs.py`; the zoo of phase-dependent functions is stored without output). Conclusions that
   rested on one random seed or a short run now have the statistics they need, numbers that change with the rounding of
   the processor (chaotic orbits) are no longer quoted as results, and differences from published numbers are stated
@@ -266,12 +266,11 @@ line of your script. The new ones say when
   the package, and a `preferred-citation` in `CITATION.cff`.
 
 ### Changed
-- **The web labs are an optional extra:** `pip install levisim` leaves out their 2.2 MB of pages and
-  `pip install "levisim[labs]"` adds them, with the command `levisim-labs` (it was `levisim-web`). If
-  you update an older version, add `--upgrade`, or pip keeps the old one, which has no such extra. The
-  labs in the browser are unchanged. pip can only leave out what is in a package of its own, so PyPI
-  lists the files behind the extra as `levisim-labs`; they stay in this repository (`levisim/web/`)
-  and are released together with levisim.
+- **More comes with `pip install levisim`:** the web labs, as before, now with the command `levisim-labs` (it was
+  `levisim-web`), and new the source of the Fortran engine and 21 notebooks (the tutorials, the showcases, 5 on
+  focal fields, dark-focus, Paul and magnetic traps and optical binding, and 2 on the Fortran engine).
+  `levisim-examples` copies them to a new folder. The notebooks come without their figures, which
+  they draw when they run, so that the download stays below 4 MB.
 - **README and metadata:** levisim is described as a simulation platform for levitated-particle
   physics, with its origins in three levitated cavity optomechanics papers; each lab's
   robot sticker is in the labs table; geometric algebra has its own section.

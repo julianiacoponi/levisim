@@ -33,7 +33,8 @@ random streams as NumPy, agreeing to floating-point round-off, and cache on disk
 
 The optional Fortran 2008 engine accelerates free-space trajectories (BAOAB, Kasdin RK4, Heun) and
 LAPACK analytic multi-particle cavity QLT spectra (`lam`, `hybrid`, and `ZGEEV` stability eigenvalues).
-Requires `gfortran` and LAPACK/BLAS (Apple Accelerate on macOS, `liblapack-dev` on Linux):
+Its source comes with levisim: `levisim-examples` copies it to a new folder `levisim-examples`, where the commands
+below work as in a clone. It requires `gfortran` and LAPACK/BLAS (Apple Accelerate on macOS, `liblapack-dev` on Linux):
 
 ```sh
 make -C fortran          # builds liblevisim_fortran.{dylib,so} and build/bin/levisim-fortran

@@ -15,7 +15,7 @@ can be read on GitHub without running them (notebook metadata `"keep_output": tr
 | [`06_parameter_sweeps`](06_parameter_sweeps.ipynb) | spectra and occupations against cavity detuning; spectra and stability against the tweezer phase of a second particle, with levisim's stability WARNING | ~5 s |
 
 Runtimes are rough figures for a laptop (the stored outputs took 2-17 s each to compute, plus a second or two to
-import levisim); on a busy machine they can be several times longer. Run the notebooks from a clone with
-`pip install -e .`, or with `PYTHONPATH` set to the repository root.
+import levisim); on a busy machine they can be several times longer. `levisim-examples` copies the
+notebooks to a new folder, and `pip install "levisim[fast,notebooks]"` brings Jupyter and Numba for them.
 
 The eight larger physics showcases (including two live GitHub-playable animated GIF notebooks) are in [`../showcase`](../showcase/README.md), and the 23 published paper reproductions are in [`../papers`](../papers/README.md).

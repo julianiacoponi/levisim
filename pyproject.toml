@@ -55,14 +55,17 @@ mie = ["miepython>=3.0"]
 # geometric algebra with extensors for levisim.ga (numga: MIT licence), see levisim/ga/README.md. numga needs
 # Python 3.11; without the marker, pip on Python 3.10 would install the old levisim 0.1.1, which has no such extra
 ga = ["numga; python_version >= '3.11'"]
-# the interactive 3D web labs, started with the command `levisim-labs` (see levisim/web/)
-labs = ["levisim-labs"]
 # running the notebooks in notebooks/
 notebooks = ["jupyterlab", "ipykernel", "nbclient", "networkx", "sympy>=1.12"]
 # building the documentation site (needs Python 3.11, as numga does)
 docs = ["sphinx>=7.2", "myst-parser>=3.0", "myst-nb>=1.0", "furo", "sphinx-copybutton", "sphinxcontrib-mermaid", "plotly>=5.0", "numba>=0.60", "numga; python_version >= '3.11'"]
 # running the test suite and the linter, and building releases
 dev = ["pytest>=8.2", "pytest-xdist", "ruff", "nbstripout", "pre-commit", "build", "twine"]
+
+[project.scripts]
+# the interactive 3D web labs in the browser, and a copy of the notebooks and the Fortran engine in a new folder
+levisim-labs = "levisim.web.server:main"
+levisim-examples = "levisim.examples:main"
 
 [project.urls]
 Homepage = "https://github.com/julianiacoponi/levisim"
@@ -71,23 +74,15 @@ Source = "https://github.com/julianiacoponi/levisim"
 Issues = "https://github.com/julianiacoponi/levisim/issues"
 Changelog = "https://github.com/julianiacoponi/levisim/blob/main/CHANGELOG.md"
 
-# An editable install then puts the clone itself on sys.path. The import hook that setuptools would use instead
-# is asked only after the namespace package `levisim` that an installed levisim-labs makes, so `import levisim`
-# found an empty module.
-[tool.setuptools]
-package-dir = { "" = "." }
-
 # NOTE: `packages = ["levisim"]` used to be set here, which shipped only the top-level directory
 # and none of the subpackages, so an installed `levisim` raised `ModuleNotFoundError: No module
 # named 'levisim.core'` on import. Automatic discovery picks up `levisim` and every subpackage.
 [tool.setuptools.packages.find]
-include = ["levisim*"]
-# `pip install levisim` leaves out the interactive web labs (levisim/web: a server and 2.2 MB of
-# Three.js pages). `pip install "levisim[labs]"` adds them, as the package `levisim-labs` that is
-# built from levisim/web/pyproject.toml; they also run in the browser with nothing installed
-exclude = ["levisim.web*"]
+include = ["levisim", "levisim.*"]    # (not the folder that `levisim-examples` makes)
 
-# optical refractive-index tables and the PEP 561 type marker
+# optical refractive-index tables, the PEP 561 type marker and the pages of the web labs (static/*.svg, *.ico, *.png are
+# the favicon; static/brand/ holds the logo of the lab portal). setup.py adds the notebooks and the Fortran engine
 [tool.setuptools.package-data]
 "levisim" = ["py.typed"]
 "levisim.physics" = ["optical_data/*.csv"]
+"levisim.web" = ["static/*.html", "static/*.svg", "static/*.ico", "static/*.png", "static/brand/*", "static/shared/*", "static/free_space_tweezer/*", "static/coherent_scattering_cavity/*", "static/paul_trap/*", "static/magnetic_trap/*", "static/two_tone_entanglement/*", "static/dark_focus_tweezer/*", "static/ux/*", "static/landing/*"]

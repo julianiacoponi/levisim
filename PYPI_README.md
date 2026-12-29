@@ -10,26 +10,31 @@
 
 ## Install
 
-The library, on Python 3.10 or newer:
+One command installs the library, the 3D web labs, the source of the Fortran engine and 21 notebooks (Python 3.10 or newer):
 
 ```sh
 pip install levisim
 ```
 
-With compiled stochastic simulations (Numba, up to 100 times faster):
+Open the web labs in your browser:
+
+```sh
+levisim-labs
+```
+
+Copy the notebooks and the Fortran source to a new folder, `levisim-examples`:
+
+```sh
+levisim-examples
+```
+
+Add Numba for stochastic simulations that are up to 100 times faster:
 
 ```sh
 pip install "levisim[fast]"
 ```
 
-With the 3D web labs on your own computer:
-
-```sh
-pip install "levisim[labs]"
-levisim-labs
-```
-
-Extras combine, as in `pip install "levisim[fast,labs]"`. The others are `mie` (`miepython` exact Mie scattering), `ga` (`numga` geometric algebra, needs Python ≥ 3.11), `notebooks`, `docs` and `dev`. To update an older version, add `--upgrade`. The library itself depends on `numpy>=2.0`, `scipy>=1.13`, `matplotlib>=3.8`, `loguru>=0.7` and `tqdm>=4.60`.
+Extras combine, as in `pip install "levisim[fast,notebooks]"`. The others are `mie` (`miepython` exact Mie scattering), `ga` (`numga` geometric algebra, needs Python ≥ 3.11), `docs` and `dev`. To update an older version, add `--upgrade`. Building the Fortran engine is optional and needs `gfortran` and LAPACK. The library itself depends on `numpy>=2.0`, `scipy>=1.13`, `matplotlib>=3.8`, `loguru>=0.7` and `tqdm>=4.60`.
 
 ## What it covers
 
@@ -39,7 +44,7 @@ It began as the code behind three papers in levitated cavity optomechanics (Phys
 - **Composable traps, shapes & interactions.** Combine `Tweezer` (Gaussian beam), `VectorialTweezer` (Richards–Wolf focus of linearly, radially or azimuthally polarised light), `DarkFocusTweezer` (optical bottle beam), `PaulTrap` (Mathieu stability & micromotion), `MagneticTrap` (diamagnetic multipoles & eddy damping), `MeissnerImagePlane`, `Gravity`, `Feedback`, non-spherical particles (`Spheroid`, `Ellipsoid`, `Cylinder`, `Dumbbell`, `TabulatedParticle`, Mie scattering), 6-DOF `RigidBodySimulation`, and pairwise `OpticalBinding`, `Coulomb`, `NewtonianGravity`, and `Casimir` interactions.
 - **Time-domain stochastic & nonlinear solvers.** `FreeSpaceSimulation`, exact linear and split-step nonlinear `CavitySimulation`, and `MultiParticleFreeSpaceSimulation`, accelerated by Numba JIT (`levisim[fast]`), with `SpectralDensityEstimate` and `SpectralDensityTheory` for their spectra, and an optional Fortran 2008 C-ABI engine.
 - **Quantum states & two-tone entanglement.** Van Loan / Lyapunov covariance, exact multi-tone Floquet drives (`multitone`, `two_tone`, `two_tone_traps`), quadrature squeezing, filtered propagating `output_modes`, and Gaussian-state PPT log-negativity (`gaussian_states`).
-- **Interactive 3D web labs & paper reproductions.** Three.js labs, live in the browser at <https://julianiacoponi.github.io/levisim/labs/> or on your own computer (`pip install "levisim[labs]"`, then `levisim-labs`), and published paper reproductions in the repository's notebook gallery.
+- **Interactive 3D web labs & paper reproductions.** Three.js labs, live in the browser at <https://julianiacoponi.github.io/levisim/labs/> or on your own computer with `levisim-labs`, and published paper reproductions in the repository's notebook gallery.
 - **Geometric algebra.** The optional `levisim.ga` subpackage restates eleven pieces of the physics with numga, with eleven interactive scenes at <https://julianiacoponi.github.io/levisim/ga/index.html>.
 
 ## Quickstart

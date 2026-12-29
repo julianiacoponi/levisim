@@ -24,7 +24,7 @@ The canonical set is in [`docs/_static/brand/`](../_static/brand/):
 `levisim/web/static/` holds byte-identical copies of five of these files, written by the same run
 of the script: `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` at its top level (which is
 also what makes `/favicon.ico` work on the local server), and the two full logos in `brand/`. They
-ship in the wheel through the package-data globs in `levisim/web/pyproject.toml`.
+ship in the wheel through the package-data globs in `pyproject.toml`.
 
 [`logo_geometry.json`](logo_geometry.json) records where everything in the logo is: the box of each
 glyph, the polylines and stroke width of the ket, the cursor, the centres and radii of the spheres,

@@ -2,30 +2,36 @@
 
 ## Installation
 
-The library, on Python 3.10 or newer:
+One command installs the library, the 3D web labs, the source of the Fortran engine and 21 notebooks (Python 3.10 or newer):
 
 ```sh
 pip install levisim
 ```
 
-With compiled stochastic simulations (Numba, up to 100 times faster):
+Open the web labs in your browser:
+
+```sh
+levisim-labs
+```
+
+Copy the notebooks and the Fortran source to a new folder, `levisim-examples`:
+
+```sh
+levisim-examples
+```
+
+Add Numba for stochastic simulations that are up to 100 times faster:
 
 ```sh
 pip install "levisim[fast]"
 ```
 
-With the 3D web labs on your own computer:
-
-```sh
-pip install "levisim[labs]"
-levisim-labs
-```
-
-The labs also run [in your browser](interactive_labs.md) with nothing installed. Extras combine, as in
-`pip install "levisim[fast,labs]"`. To update an older version, add `--upgrade`. The library itself
+The labs also run [online](interactive_labs.md) with nothing installed. Extras combine, as in
+`pip install "levisim[fast,notebooks]"`. To update an older version, add `--upgrade`. The library itself
 depends on `numpy>=2.0`, `scipy>=1.13`, `matplotlib>=3.8`, `loguru>=0.7` and `tqdm>=4.60`.
 
-For notebooks, tests, or editable development, install from a clone:
+`pip install "levisim[fast,notebooks]"` brings Jupyter and Numba for the copied notebooks. For all the
+notebooks, the tests, or editable development, install from a clone:
 
 ```sh
 git clone https://github.com/julianiacoponi/levisim.git
@@ -38,7 +44,6 @@ pip install -e ".[dev,notebooks]"
 | `fast` | `numba>=0.60` | Compiled JIT kernels for time-domain SDEs ([Performance & Fortran](guide/performance_and_fortran.md)) |
 | `mie` | `miepython>=3.0` | Exact Mie scattering for spheres (also pulls `numba`; pass `backend='numpy'` or `LEVISIM_DISABLE_NUMBA=1` to keep the NumPy reference loop) |
 | `ga` | `numga` | Geometric-algebra subpackage (`levisim.ga`) using extensors (needs Python ≥ 3.11) |
-| `labs` | `levisim-labs` | The [interactive 3D web labs](interactive_labs.md), started with the command `levisim-labs` |
 | `notebooks` | `jupyterlab`, `ipykernel`, `nbclient`, `networkx`, `sympy` | Running the tutorial, showcase, and paper notebooks |
 | `docs` | `sphinx`, `myst-nb`, `furo`, `plotly`, `numba`, … | Building this documentation site (needs Python ≥ 3.11) |
 | `dev` | `pytest`, `pytest-xdist`, `ruff`, `nbstripout`, `pre-commit`, `build`, `twine` | Running tests, linting, and packaging |
