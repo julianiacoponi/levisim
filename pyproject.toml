@@ -78,7 +78,7 @@ Changelog = "https://github.com/julianiacoponi/levisim/blob/main/CHANGELOG.md"
 # and none of the subpackages, so an installed `levisim` raised `ModuleNotFoundError: No module
 # named 'levisim.core'` on import. Automatic discovery picks up `levisim` and every subpackage.
 [tool.setuptools.packages.find]
-include = ["levisim*"]
+include = ["levisim", "levisim.*"]    # (not the folder that `levisim-examples` makes)
 
 # optical refractive-index tables, the PEP 561 type marker and the pages of the web labs (static/*.svg, *.ico, *.png are
 # the favicon; static/brand/ holds the logo of the lab portal). setup.py adds the notebooks and the Fortran engine
