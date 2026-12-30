@@ -1,7 +1,7 @@
 """Draw the design-philosophy diagram shown in the README and on docs/philosophy.md.
 
 A cavity on an optical table: physics is the table, verification and engineering are the two mirrors, and the mode they build
-between them holds the purpose. Writes docs/_static/brand/philosophy_light.png and philosophy_dark.png (2400 px wide) and their SVG
+between them holds the purpose. The screen on the table shows what comes out: a measured line, with its uncertainties. Writes docs/_static/brand/philosophy_light.png and philosophy_dark.png (2400 px wide) and their SVG
 sources beside this script's output. Needs the Inter font installed and a `google-chrome` on the PATH to render the PNGs.
 
 Run from anywhere: python docs/brand/make_philosophy_diagram.py
@@ -33,6 +33,39 @@ def text(x, y, s, size, fill, weight='500', extra='', fam=F):
     y0 = y - (len(lines) - 1) * size * 1.28 / 2
     return ''.join(f"<text x='{x}' y='{y0 + i * size * 1.28:.1f}' font-size='{size}' fill='{fill}' text-anchor='middle' font-weight='{weight}' "
                    f"dominant-baseline='central' font-family='{fam}' {extra}>{l}</text>" for i, l in enumerate(lines))
+
+
+def screen(key, t):
+    """The detector's screen on the table: a line with its band, and measured points with their error bars"""
+    x, y, w, h = 486, 352, 228, 104
+    dark = key == 'dark'
+    glass, ink, line = ('#0b1322', '#eef2f8', '#c3a6ff') if dark else ('#ffffff', '#151c28', '#7a4fd0')
+    b = (f"<ellipse cx='600' cy='489' rx='74' ry='9' fill='#000' opacity='{t['shadow'] * .7}' filter='url(#soft)'/>"
+         f"<path d='M 560 484 h 80 l -14 -12 h -52 Z' fill='url(#metalV)' stroke='{t['edge']}' stroke-width='.6'/>"
+         f"<rect x='589' y='{y + h - 2}' width='22' height='22' fill='url(#metalH)' stroke='{t['edge']}' stroke-width='.5'/>"
+         f"<rect x='{x}' y='{y}' width='{w}' height='{h}' rx='9' fill='url(#metalV)' stroke='{t['edge']}' filter='url(#shadow)'/>"
+         f"<rect x='{x + 7}' y='{y + 7}' width='{w - 14}' height='{h - 14}' rx='5' fill='{glass}'/>")
+    left, width, base, height = x + 14, w - 28, y + h - 18, h - 54
+
+    def at(u, v):
+        return f'{left + u * width:.1f} {base - v * height / 1.21:.1f}'
+
+    def peak(u):
+        return 1 / (1 + ((u - .5) / .085) ** 2)
+
+    us = [i / 120 for i in range(121)]
+    band = [at(u, peak(u) * 1.16 + .05) for u in us] + [at(u, max(0, peak(u) * .84 - .05)) for u in reversed(us)]
+    curve = [at(u, peak(u)) for u in us]
+    b += (f"<path d='M {' L '.join(band)} Z' fill='{line}' opacity='{.28 if dark else .2}'/>"
+          f"<path d='M {' L '.join(curve)}' fill='none' stroke='{line}' stroke-width='2.2'/>")
+    points = ((.06, .02), (.16, -.02), (.26, .03), (.35, -.03), (.42, .05), (.47, -.06),
+              (.53, .05), (.58, -.04), (.65, .03), (.74, -.02), (.84, .02), (.94, -.01))
+    for u, off in points:
+        v, e, col = peak(u) + off, .05 + .09 * peak(u), t['teal'] if u < .5 else t['orange']
+        cap = 2.5 / width
+        b += (f"<path d='M {at(u, v + e)} L {at(u, v - e)} M {at(u - cap, v + e)} L {at(u + cap, v + e)} M {at(u - cap, v - e)} L {at(u + cap, v - e)}' "
+              f"stroke='{col}' stroke-width='1.3'/><circle cx='{left + u * width:.1f}' cy='{base - v * height / 1.21:.1f}' r='2.4' fill='{col}'/>")
+    return b + text(600, y + 21, 'Uncertainty on every result', 13.5, ink, '600')
 
 
 def cavity(key):
@@ -109,6 +142,7 @@ def cavity(key):
     halo = f"stroke='{t['halo']}' stroke-width='7' stroke-linejoin='round' paint-order='stroke' stroke-opacity='.55'"
     b += text(600, cy - 4, 'Play, learn, research', 33, t['ink'], '700', f"letter-spacing='-0.6' {halo}", 'Inter Display, Inter')
     b += text(600, cy + 66, 'Take control at any layer', 18, t['violet'], '600', halo)
+    b += screen(key, t)
 
     # the two sets of principles, each wired to its mirror
     for x0, s, col, lab, items, mx in ((48, -1, t['teal'], 'Verification', V, xL - 58), (872, 1, t['orange'], 'Engineering', E, xR + 58)):
