@@ -6,6 +6,9 @@ releases.
 
 ## [Unreleased]
 
+- **Design philosophy:** "An uncertainty on every result" joins the text, and the picture shows it as a screen on the table (white in
+  the light version, dark in the dark one).
+
 ## [1.0.0] - 2026-12-29
 
 The 1.0 release of `levisim`: a complete Python (and Fortran 2008) simulation
