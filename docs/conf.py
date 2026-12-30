@@ -287,6 +287,18 @@ html_theme_options = {
     'dark_logo': 'brand/levisim_logo_sidebar_dark.svg',
     'sidebar_hide_name': True,
 }
+# Furo's own sidebar, less the two parts that only print on Read the Docs, and with a link to the
+# author's main site at its foot (docs/_templates/sidebar/jhi_site.html)
+html_sidebars = {
+    '**': [
+        'sidebar/brand.html',
+        'sidebar/search.html',
+        'sidebar/scroll-start.html',
+        'sidebar/navigation.html',
+        'sidebar/scroll-end.html',
+        'sidebar/jhi_site.html',
+    ],
+}
 copybutton_prompt_text = r'>>> |\.\.\. |\$ '
 copybutton_prompt_is_regexp = True
 
