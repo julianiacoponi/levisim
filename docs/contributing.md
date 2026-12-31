@@ -33,8 +33,8 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
 ## Commits, brand assets & releases
 
 - **Commits:** lowercase imperative subjects (`fix ...`, `add ...`) explaining what changed, why,
-  and how it was verified. Note LLM-assisted changes in the commit/PR description and
-  `DISCLAIMER.md` ([Provenance](provenance.md)).
+  and how it was verified. Commits and pull requests carry no credit to an AI model. Keep
+  `DISCLAIMER.md` ([Provenance](provenance.md)) up to date instead, which says what each model did.
 - **Brand assets:** never hand-edit SVGs/favicons under `docs/_static/brand/` or
   `levisim/web/static/`; regenerate via `python docs/brand/make_brand_assets.py` (check with
   `--check`; see `docs/brand/README.md`).
