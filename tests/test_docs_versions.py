@@ -117,6 +117,8 @@ def make_build(folder, version, head=lambda path: ''):
         '_modules/levisim/trap.html': sphinx_page('_modules/levisim/trap.html', LISTING),
         '_modules/levisim/examples.html': sphinx_page('_modules/levisim/examples.html', '<div id="main"></div>'),
     }
+    if version in ('1.0.0', '1.1.2'):
+        pages['guide/both.html'] = sphinx_page('guide/both.html')
     files = {path: text.replace('</head>', f'{head(path)}</head>') for path, text in pages.items()}
     files |= {
         'objects.inv': f'inventory of {version}', '_sources/index.md.txt': '', '_static/brand/film.gif': 'x' * 101_000,
@@ -264,6 +266,15 @@ def test_the_latest_release_is_at_the_root_and_every_other_version_in_its_folder
         assert (site / path.relative_to(builds['2.0.0'])).exists(), path
 
 
+def test_1_10_is_newer_than_1_9(script, builds, tmp_path):
+    for tag in ('v1.9.0', 'v1.10.0'):
+        git(script.REPO_ROOT, 'tag', tag)
+    script.assemble(tmp_path / 'site', {'1.0.0': builds['1.0.0'], '1.9.0': builds['1.1.2'], '1.10.0': builds['2.0.0']})
+    [page] = open_pages(tmp_path / 'site', '')
+    assert page['list'] == ['1.10 (latest)', '1.9', '1.0']
+    assert read(tmp_path / 'site', 'objects.inv') == 'inventory of 2.0.0', 'the docs given for 1.10.0 are at the root'
+
+
 @pytest.mark.parametrize(('folder', 'tag', 'line'), [('', 'v2.0.0', 4), ('1.1/', 'v1.1.2', 4), ('1.0/', 'v1.0.0', 1)])
 def test_links_to_the_code_lead_to_the_tag_of_the_release(site, folder, tag, line):
     at_tag = f'{REPO_URL}blob/{tag}/'
@@ -315,7 +326,8 @@ def test_an_older_version_is_kept_without_what_no_page_needs(site):
 # ----------------------------------------------------------------------------------------------
 # old addresses
 # ----------------------------------------------------------------------------------------------
-@pytest.mark.parametrize(('page', 'version'), [('guide/old.html', '1.0'), ('guide/first_name.html', '1.1')])
+@pytest.mark.parametrize(('page', 'version'), [
+    ('guide/old.html', '1.0'), ('guide/first_name.html', '1.1'), ('guide/both.html', '1.1')])
 def test_a_page_that_the_latest_release_lacks_forwards_to_the_newest_version_that_has_it(site, page, version):
     there = f'{SITE_URL}{version}/{page}'
     [forwarded] = open_pages(site, f'{page}?q=trap#title')
@@ -480,8 +492,10 @@ def test_a_page_that_the_chosen_version_lacks_leads_to_its_front_page(site, addr
 
 
 def test_an_older_version_says_that_a_newer_one_exists(site):
+    # the reader of the first page has gone to a heading since it was opened
     older, gone, in_development, latest = open_pages(
-        site, '1.0/guide/traps.html#title', '1.0/guide/old.html', 'dev/guide/traps.html', 'guide/traps.html')
+        site, ('1.0/guide/traps.html', 'location.hash = "#title"; all(".lvv-note a")[0].click()'), '1.0/guide/old.html',
+        'dev/guide/traps.html', 'guide/traps.html')
     assert older['notes'] == ['These docs describe levisim 1.0. Go to 2.0, the latest release.']
     assert older['links'] == {'Go to 2.0': f'{SITE_URL}guide/traps.html#title'}
     assert gone['notes'] == [
@@ -603,14 +617,23 @@ def test_the_one_known_broken_anchor_is_accepted(script, builds, tmp_path):
     assert (tmp_path / 'site/index.html').is_file()
 
 
+def size_of(folder):
+    """The size of all files in a folder [MB]"""
+    return sum(path.stat().st_size for path in folder.rglob('*') if path.is_file()) / 1e6
+
+
 def test_the_size_of_each_version_is_printed(assembled):
-    for name in ('dev', '2.0', '1.1', '1.0', 'all'):
-        assert re.search(rf'^{re.escape(name)} .* \d+\.\d MB$', assembled[1], re.M), assembled[1]
+    site, printed = assembled
+    sizes = {name: size_of(site / name) for name in ('dev', '1.1', '1.0')}
+    sizes |= {'2.0': size_of(site) - sum(sizes.values()), 'all': size_of(site)}
+    for name, size in sizes.items():
+        assert re.search(rf'^{re.escape(name)} .* {size:.1f} MB$', printed, re.M), printed
 
 
-def test_a_site_that_is_too_big_for_github_stops_the_run(script, builds, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(script, 'LIMIT_MB', 0.1)
-    with pytest.raises(SystemExit, match=r'bigger than 0\.1 MB'):
+def test_a_site_that_is_too_big_for_github_stops_the_run(script, builds, assembled, tmp_path, monkeypatch, capsys):
+    # so near to the size of the whole site that every version has to count
+    monkeypatch.setattr(script, 'LIMIT_MB', size_of(assembled[0]) - 0.001)
+    with pytest.raises(SystemExit, match='the site is bigger than'):
         script.assemble(tmp_path / 'site', builds)
     assert list(tmp_path.iterdir()) == []
     assert re.search(r'^1\.0 .* MB$', capsys.readouterr().out, re.M), 'the sizes say what takes the space'
@@ -680,6 +703,12 @@ def test_the_stored_docs_of_every_release_are_downloaded(script, github, builds,
     assert [path.name for path in tmp_path.iterdir()] == ['site']
 
 
+def test_a_failure_of_gh_stops_the_run(script, github, builds, tmp_path):
+    (github / 'programs/gh').write_text('#!/bin/sh\nexit 1\n', encoding='utf-8')
+    with pytest.raises(SystemExit, match='this command failed.* gh api --paginate'):
+        script.assemble(tmp_path / 'site', {'1.0.0': builds['1.0.0']}, stored=True)
+
+
 def test_without_gh_the_message_says_what_to_do_instead(script, builds, tmp_path, monkeypatch):
     (tmp_path / 'git').symlink_to(shutil.which('git'))
     monkeypatch.setenv('PATH', str(tmp_path))
@@ -693,6 +722,12 @@ def test_docs_given_by_hand_take_the_place_of_the_stored_ones(script, github, bu
     script.assemble(tmp_path / 'site', {'2.0.0': builds['2.0.0']}, stored=True)
     assert sorted(tag for tag, *_ in asked(github, 'release download')) == ['v1.0.0', 'v1.1.2']
     assert open_pages(tmp_path / 'site', '')[0]['list'] == ['2.0 (latest)', '1.1', '1.0']
+
+
+def test_1_1_10_is_newer_than_1_1_2(script, github, builds, tmp_path):
+    (github / 'v1.1.10').mkdir()
+    with pytest.raises(SystemExit, match=r'no docs are stored on GitHub for 1\.1\.10'):
+        script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
 
 
 def test_docs_that_a_later_patch_release_has_replaced_are_refused(script, github, builds, tmp_path):
@@ -824,6 +859,11 @@ def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_pa
     checkout('release', builds['2.0.0'])
     run('release.yml', 'docs', 'release')
     assert (tmp_path / 'release/docs/_build/site/dev/index.html').is_file(), 'docs.yml puts dev/ into the site too'
+    # a pre-release is packed too, and tried in no site
+    checkout('candidate', builds['2.0.0'])
+    (tmp_path / 'candidate/pyproject.toml').write_text('[project]\nversion = "2.1.0rc1"\n', encoding='utf-8')
+    run('release.yml', 'docs', 'candidate')
+    assert (tmp_path / 'candidate/docs-2.1.0rc1.tar.gz').is_file()
     assert asked(github, 'release upload') == asked(github, 'workflow run') == []
     # the release is out, and what it stored starts docs.yml
     git(origin, 'tag', 'v2.1.0')
@@ -834,5 +874,9 @@ def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_pa
     assert asked(github, 'workflow run') == [['docs.yml', '--ref', 'main']]
     checkout('main', builds['dev'])
     run('docs.yml', 'build', 'main')
-    [page] = open_pages(tmp_path / 'main/docs/_build/site', '')
+    # what is published, and not only after a push
+    jobs = jobs_of('docs.yml')
+    [upload] = [step for step in jobs['build']['steps'] if 'upload-pages-artifact' in step.get('uses', '')]
+    assert upload['if'] == jobs['deploy']['if'] == "github.ref == 'refs/heads/main'"
+    [page] = open_pages(tmp_path / 'main' / upload['with']['path'], '')
     assert page['list'] == ['in development', '2.1 (latest)', '2.0', '1.1', '1.0']
