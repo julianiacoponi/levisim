@@ -9,6 +9,7 @@ import re
 import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,28 +28,19 @@ def load_conf():
     return conf
 
 
-class App:
-    """Stands in for Sphinx: keeps what conf.py connects to its events, in the order in which Sphinx calls it"""
-
-    def __init__(self, conf):
-        self.connected = []
-        conf.setup(self)
-
-    def connect(self, event, handler, priority=500):
-        self.connected.append((priority, event, handler))
-
-    def handlers(self, event):
-        return [handler for _, name, handler in sorted(self.connected, key=lambda one: one[0]) if name == event]
-
-
 def icons(pagename, suffix):
     """{icon: address} at the top of a page, as the templates of furo make them from the context of the page"""
     conf = load_conf()
     theme = {'source_view_link': '', 'source_edit_link': '', 'top_of_page_buttons': '', **conf.html_theme_options}
     context = {f'theme_{name}': value for name, value in theme.items()}
     context['page_source_suffix'] = suffix
-    for handler in App(conf).handlers('html-page-context'):
-        handler(None, pagename, 'page.html', context, None)
+    # what conf.py connects to the events of Sphinx, in the order in which Sphinx calls it
+    handlers = []
+    conf.setup(SimpleNamespace(
+        connect=lambda event, handler, priority=500: handlers.append((priority, event, handler))))
+    for _, event, handler in sorted(handlers, key=lambda one: one[0]):
+        if event == 'html-page-context':
+            handler(None, pagename, 'page.html', context, None)
     if not context['page_source_suffix']:
         return {}
     buttons = context['theme_top_of_page_buttons']
