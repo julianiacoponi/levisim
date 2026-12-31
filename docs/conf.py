@@ -63,10 +63,13 @@ exclude_patterns = [
     '_build',
     '_generated',
     '_plot_data',
+    '_inventories',
     'requirements.txt',
     'check_sphinx_warnings.py',
     'check_rendered_maths.py',
     'check_favicons.py',
+    'assemble_site.py',
+    'version_picker.js',
     # the logo and favicon generator and its notes (the files it draws are in _static/brand/)
     'brand',
     # standalone HTML/JS/media geometric-algebra showcase copied by _copy_ga_pages
