@@ -6,6 +6,17 @@ removed from it before 2.0.
 
 ## [Unreleased]
 
+### Added
+- **Docs of every version:** <https://julianiacoponi.github.io/levisim/> now describes the release that pip installs,
+  and no longer the code on `main`. The docs of each older release, from 1.0 on, stay in a folder with its number
+  (`1.0/`), and those of `main` are in `dev/`. A switch in the sidebar leads to the same page of another version. In
+  the docs of a release, links to the code lead to the files of that release, and `[source]` to the line on GitHub.
+
+### Fixed
+- **Docs, icons at the top of a page:** "View this page" and "Edit this page" led nowhere on the pages of the API and
+  of the notebooks. They now lead to the module, or to the notebook. (#232)
+- **Docs build:** it no longer fails when the site of Python or NumPy cannot be reached. (#233)
+
 ## [1.0.0] - 2026-12-29
 
 The 1.0 release of `levisim`: a complete Python (and Fortran 2008) simulation
