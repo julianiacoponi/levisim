@@ -56,11 +56,11 @@ LEFT_OUT = ('_sources', '.doctrees', '.buildinfo')
 # [bytes] an older version and dev do without a brand file of this size that none of their pages shows
 BIG = 100_000
 
-# Addresses in full, in an attribute of a page or in a string of a script. The quote in front of them tells them from
-# the addresses in the text of a page, which stay as they are
+# addresses in full, in an attribute of a page or in a string of a script. The quote in front of them tells them from
+# the addresses in the text of a page, which stay as they are. In a listing of code, the quote follows a tag
 REST = r'''((?:/[^"'`?#]*)?)(?=["'`?#])'''
-TO_MAIN = re.compile(rf'''(?<=["'`]){re.escape(REPO_URL)}(blob|tree)/main{REST}''')
-TO_SITE = re.compile(rf'''(?<=["'`]){re.escape(SITE_URL.rstrip('/'))}{REST}''')
+TO_MAIN = re.compile(rf'''(?<!>.)(?<=["'`]){re.escape(REPO_URL)}(blob|tree)/main{REST}''')
+TO_SITE = re.compile(rf'''(?<!>.)(?<=["'`]){re.escape(SITE_URL.rstrip('/'))}{REST}''')
 # what Sphinx and furo write: [source], the eye and the pencil, and a canonical link if html_baseurl is set
 TO_LISTING = re.compile(r'(?<=href=")(?:\.\./)*_modules/([^"#]+)\.html(?:#([^"]*))?(?=")')
 ICON = re.compile(r'<div class="(view|edit)-this-page">.*?</div>', re.S)

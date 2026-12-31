@@ -63,13 +63,16 @@ SPHINX_PAGE = '''<!doctype html>
 <article role="main"><h1 id="title">{title}</h1>{body}</article>
 </body></html>
 '''
+# strings in a listing of code, as Sphinx writes them
+STRINGS = f'''<span class="s1">'{REPO_URL}blob/main/levisim/trap.py'</span>
+<span class="s1">'{SITE_URL}guide/traps.html'</span>'''
 TRAPS = f'''
 <a href="{REPO_URL}blob/main/levisim/trap.py">code</a>
 <a href="{REPO_URL}tree/main/notebooks">notebooks</a>
 <a href="{REPO_URL}blob/main/levisim/gone.py">gone</a>
 <a href="{SITE_URL}guide/traps.html#title">here</a>
 <a href="../_autosummary/levisim.trap.html#levisim.trap.Trap">Trap</a>
-<pre>&quot;{REPO_URL}blob/main/levisim/trap.py&quot;</pre>
+<pre>{STRINGS}</pre>
 '''
 API = '''
 <dt id="levisim.trap.Trap">Trap <a href="../_modules/levisim/trap.html#Trap">[source]</a></dt>
@@ -265,8 +268,7 @@ def test_links_to_the_code_lead_to_the_tag_of_the_release(site, folder, tag, lin
     assert traps['code'] == f'{at_tag}levisim/trap.py'
     assert traps['notebooks'] == f'{REPO_URL}tree/{tag}/notebooks'
     assert traps['gone'] == f'{REPO_URL}blob/main/levisim/gone.py', 'the release has no such file'
-    in_text = f'&quot;{REPO_URL}blob/main/levisim/trap.py&quot;'
-    assert in_text in read(site, f'{folder}guide/traps.html'), 'the text of a page was changed'
+    assert STRINGS in read(site, f'{folder}guide/traps.html'), 'the text of a page was changed'
     # [source] opens the line of the class or method, in a module and in a package
     source = re.findall(r'href="([^"]*)">\[source\]', read(site, f'{folder}_autosummary/levisim.trap.html'))
     assert source == [f'{at_tag}levisim/trap.py#L{line}', f'{at_tag}levisim/trap.py#L{line + 4}']
