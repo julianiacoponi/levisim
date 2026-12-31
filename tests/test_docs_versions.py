@@ -613,6 +613,13 @@ def test_docs_given_by_hand_take_the_place_of_the_stored_ones(script, github, bu
     assert open_pages(tmp_path / 'site', '')[0]['list'] == ['2.0 (latest)', '1.1', '1.0']
 
 
+def test_docs_that_a_later_patch_release_has_replaced_are_refused(script, github, builds, tmp_path):
+    """Else a correction of 1.1.2 would show in the preview, and never on the site"""
+    (github / 'v1.1.3').mkdir()
+    with pytest.raises(SystemExit, match=r'1\.1\.3 has taken the place of 1\.1\.2'):
+        script.assemble(tmp_path / 'site', {'1.1.2': builds['1.1.2']}, stored=True)
+
+
 def test_a_release_without_stored_docs_stops_the_run(script, github, builds, tmp_path):
     (github / 'v2.0.0/docs-2.0.0.tar.gz').rename(github / 'v2.0.0/docs-2.0.tar.gz')
     (github / 'v1.0.0/docs-1.0.0.tar.gz').unlink()

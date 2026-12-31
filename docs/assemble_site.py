@@ -205,6 +205,10 @@ def releases_to_download(given):
         files[release['tag'][1:]] = release['files']
     since_first = sorted((release for release in files if numbers(release) >= numbers(FIRST_RELEASE)), key=numbers)
     last = {minor(release): release for release in since_first}
+    for release in given:
+        newest = last.get(minor(release), release)
+        if numbers(newest) > numbers(release):
+            raise SystemExit(f'{newest} has taken the place of {release} on the site: give its docs instead')
     wanted = [release for name, release in last.items() if name not in map(minor, given)]
     missing = [release for release in wanted if stored_file(release) not in files[release]]
     if missing:
