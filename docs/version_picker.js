@@ -54,10 +54,12 @@
     .lvv-note { display: flow-root; margin: .8rem 0 1.2rem; padding: .6rem .9rem; font-size: .9rem;
       border-left: 4px solid var(--color-brand-primary); border-radius: .25rem;
       background: var(--color-background-secondary) }
-    .lvv-floating { position: fixed; z-index: 30; top: 66px; left: 50%; transform: translateX(-50%);
+    .lvv-floating { position: fixed; z-index: 19; top: 66px; left: 50%; transform: translateX(-50%);
       box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px); margin: 0; padding: 3px 40px 3px 14px;
       font: 13px/1.4 system-ui, sans-serif; border: 1px solid #5673a8; border-radius: 8px;
       background: #1b2740; color: #f2f5fb }
+    /* a menu of the geometric algebra page covers it, but not a panel of a lab */
+    .topbar ~ .lvv-floating { z-index: 30 }
     .lvv-floating a { color: #a9ccff }
     .lvv-floating button { all: unset; position: absolute; top: 0; right: 0; bottom: 0; width: 34px; text-align: center;
       font-size: 18px; cursor: pointer }
@@ -102,17 +104,14 @@
     document.body.append(box);
   }
 
+  const thisVersion = version === 'dev' ? 'in development' : version;
   if (version !== latest) {
     const isInLatest = withPage.includes(latest);
     const link = make('a', isInLatest ? `Go to ${latest}` : `the docs of ${latest}`, { href: addressIn(latest) });
     // the reader may have moved on the page since
     link.addEventListener('click', () => { link.href = addressIn(latest); });
-    const about = `levisim ${version === 'dev' ? 'as it is being developed' : version}. `;
-    note((sidebar ? 'These docs describe ' : 'This page belongs to ') + about, isInLatest ? '' : 'This page is not in ',
-      link, ', the latest release.');
+    note(`${sidebar ? 'These docs describe' : 'This page belongs to'} levisim ${thisVersion}. `,
+      isInLatest ? '' : 'This page is not in ', link, ', the latest release.');
   }
-  if (missing) {
-    const which = version === 'dev' ? 'in development' : version;
-    note(`"${missing}" is not in the docs of levisim ${which}. This is their front page.`);
-  }
+  if (missing) note(`"${missing}" is not in the docs of levisim ${thisVersion}. This is their front page.`);
 })();

@@ -444,7 +444,7 @@ def test_an_older_version_says_that_a_newer_one_exists(site):
         'These docs describe levisim 1.0. This page is not in the docs of 2.0, the latest release.']
     assert gone['links'] == {'the docs of 2.0': f'{SITE_URL}?missing=Old'}
     assert in_development['notes'] == [
-        'These docs describe levisim as it is being developed. Go to 2.0, the latest release.']
+        'These docs describe levisim in development. Go to 2.0, the latest release.']
     assert latest['notes'] == []
 
 
