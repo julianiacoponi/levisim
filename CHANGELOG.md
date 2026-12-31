@@ -14,7 +14,8 @@ removed from it before 2.0.
 
 ### Fixed
 - **Docs, icons at the top of a page:** "View this page" and "Edit this page" led nowhere on the pages of the API and
-  of the notebooks. They now lead to the module, or to the notebook. (#232)
+  of the notebooks. "View this page" now leads to the module, or to the notebook. "Edit this page" is only in the docs
+  in development, and not on the pages of notebooks. (#232)
 - **Docs build:** it no longer fails when the site of Python or NumPy cannot be reached. (#233)
 
 ## [1.0.0] - 2026-12-29
