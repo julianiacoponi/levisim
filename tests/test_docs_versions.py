@@ -446,6 +446,18 @@ def test_the_switch_stays_on_the_page_at_the_same_place(site):
     assert [page['chosen'] for page in pages] == ['2.0', '1.0', '1.1', '2.0', '2.0', 'dev', '2.0']
 
 
+def test_a_key_on_the_closed_list_opens_no_version_before_enter(site):
+    """Whoever types 1.0 passes 1.1, which begins with the same key"""
+    typed = '''const list = all('.lvv select')[0];
+        const press = (key) => list.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key }));
+        press('1'); choose('1.1'); press('.'); press('0'); choose('1.0'); '''
+    before_enter, with_enter, left = open_pages(site, *(
+        ('guide/traps.html', typed + last) for last in ('', "press('Enter')", "list.dispatchEvent(new Event('blur'))")))
+    assert before_enter['opened'] == []
+    assert with_enter['opened'] == [f'{SITE_URL}1.0/guide/traps.html']
+    assert (left['opened'], left['chosen']) == ([], '2.0'), 'the list names a version that is not open'
+
+
 @pytest.mark.parametrize(('address', 'act', 'folder', 'title', 'version'), [
     ('guide/second_name.html#title', 'choose("1.1")', '1.1/', 'Second name', '1.1'),
     ('1.0/guide/old.html', 'press("Latest (2.0)")', '', 'Old', '2.0'),

@@ -87,7 +87,18 @@
     }
     list.value = version;
     // the list goes back to this version first, because the back button of the browser shows the page as it was left
-    list.addEventListener('change', () => { const chosen = list.value; list.value = version; open(chosen); });
+    const choose = () => { const chosen = list.value; list.value = version; open(chosen); };
+    // each key changes a list that is closed, and whoever types 1.0 passes 1.1: after a key, Enter opens the version
+    let byKey = false;
+    for (const type of ['keydown', 'keypress']) {
+      list.addEventListener(type, event => {
+        byKey = true;
+        setTimeout(() => { byKey = false; }, 50);
+        if (event.key === 'Enter' && list.value !== version) { event.preventDefault(); choose(); }
+      });
+    }
+    list.addEventListener('change', () => { if (!byKey) choose(); });
+    list.addEventListener('blur', () => { list.value = version; });
     line.append(list);
     box.append(line);
     script.after(box);
