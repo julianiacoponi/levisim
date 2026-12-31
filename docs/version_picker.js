@@ -51,17 +51,18 @@
     .lvv label { display: flex; align-items: center; gap: .5rem; color: var(--color-foreground-secondary) }
     .lvv select { flex: 1; padding: .3rem .4rem; font: inherit; border: 1px solid var(--color-background-border);
       border-radius: .4rem; background: var(--color-background-primary); color: var(--color-foreground-primary) }
-    .lvv-note { display: flow-root; margin: 0 0 1.2rem; padding: .6rem .9rem; font-size: .9rem; border-radius: .25rem;
-      border-left: 4px solid var(--color-brand-primary); background: var(--color-background-secondary) }
-    .lvv-floating { position: fixed; z-index: 30; top: 68px; left: 50%; transform: translateX(-50%);
-      box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px); margin: 0; padding: 7px 40px 7px 14px;
+    .lvv-note { display: flow-root; margin: .8rem 0 1.2rem; padding: .6rem .9rem; font-size: .9rem;
+      border-left: 4px solid var(--color-brand-primary); border-radius: .25rem;
+      background: var(--color-background-secondary) }
+    .lvv-floating { position: fixed; z-index: 30; top: 66px; left: 50%; transform: translateX(-50%);
+      box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px); margin: 0; padding: 3px 40px 3px 14px;
       font: 13px/1.4 system-ui, sans-serif; border: 1px solid #5673a8; border-radius: 8px;
       background: #1b2740; color: #f2f5fb }
     .lvv-floating a { color: #a9ccff }
     .lvv-floating button { all: unset; position: absolute; top: 0; right: 0; bottom: 0; width: 34px; text-align: center;
       font-size: 18px; cursor: pointer }
     .lvv-floating button:focus-visible { outline: 2px solid #a9ccff; outline-offset: -4px }
-    @media (max-width: 1100px) { .lvv-floating { top: auto; bottom: 8px } }`));
+    @media (max-width: 1100px) { .lvv-floating { top: auto; bottom: 8px; padding-block: 7px } }`));
 
   if (sidebar) {
     const box = make('div', '', { class: 'lvv' });
