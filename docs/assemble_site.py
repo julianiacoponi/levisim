@@ -75,7 +75,8 @@ def output_of(*command):
     try:
         return subprocess.run(command, cwd=REPO_ROOT, check=True, stdout=subprocess.PIPE).stdout
     except FileNotFoundError:
-        raise SystemExit(f'{command[0]} is not installed, and the site cannot be assembled without it') from None
+        instead = ', or give X.Y.Z=FOLDER for each release instead of --stored' if command[0] == 'gh' else ''
+        raise SystemExit(f'{command[0]} is not installed: install it{instead}') from None
     except subprocess.CalledProcessError:
         raise SystemExit(f'this command failed, and its message is above: {" ".join(command)}') from None
 
@@ -175,8 +176,8 @@ def check(site, builds):
             raise SystemExit(f'{version} is older than {FIRST_RELEASE}, the first release whose docs are on the site: '
                              'leave it out')
         if not (folder / 'index.html').is_file():
-            raise SystemExit(f'{folder} has no index.html, so it does not hold the docs of {version}: build them '
-                             'first (docs/contributing.md says how)')
+            raise SystemExit(f'{folder} has no index.html at its top, so it does not hold the docs of {version}: '
+                             'build them, or pack them again if they are stored (docs/contributing.md says how)')
         if folder.resolve() in site.resolve().parents:
             raise SystemExit(f'{site} is inside {folder}, a build that goes into it: give another folder')
     releases = sorted(set(builds) - {'dev'}, key=numbers)
@@ -204,8 +205,9 @@ def releases_to_download(given):
         if release['draft'] or release['prerelease']:
             continue
         if not re.fullmatch(f'v{RELEASE}', release['tag']):
-            raise SystemExit(f'the release {release["tag"]} has no number X.Y.Z, so its docs have no place on the '
-                             'site: mark it as a pre-release on GitHub')
+            raise SystemExit(f'the tag {release["tag"]} is not of the form vX.Y.Z, so its docs have no place on the '
+                             'site: publish the release again with such a tag, or mark it as a pre-release if it is '
+                             'one')
         files[release['tag'][1:]] = release['files']
     since_first = sorted((release for release in files if numbers(release) >= numbers(FIRST_RELEASE)), key=numbers)
     last = {minor(release): release for release in since_first}

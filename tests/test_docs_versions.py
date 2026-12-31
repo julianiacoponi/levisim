@@ -624,7 +624,7 @@ github, (what, *arguments) = Path(__file__).parents[1], sys.argv[1:]
 with open(github / 'log.txt', 'a') as log:
     print(*sys.argv[1:], file=log)
 if what == 'api':
-    for release in github.glob('v*'):
+    for release in github.glob('[v0-9]*'):
         files = os.listdir(release)
         print(json.dumps({'tag': release.name, 'draft': 'draft' in files, 'prerelease': 'prerelease' in files,
                           'files': files}))
@@ -677,6 +677,13 @@ def test_the_stored_docs_of_every_release_are_downloaded(script, github, builds,
     assert [path.name for path in tmp_path.iterdir()] == ['site']
 
 
+def test_without_gh_the_message_says_what_to_do_instead(script, builds, tmp_path, monkeypatch):
+    (tmp_path / 'git').symlink_to(shutil.which('git'))
+    monkeypatch.setenv('PATH', str(tmp_path))
+    with pytest.raises(SystemExit, match=r'gh is not installed: .* give X\.Y\.Z=FOLDER for each release'):
+        script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
+
+
 def test_docs_given_by_hand_take_the_place_of_the_stored_ones(script, github, builds, tmp_path):
     """That is how a correction is previewed, and how a release is tried before its docs are stored"""
     (github / 'v2.0.0/docs-2.0.0.tar.gz').unlink()
@@ -701,6 +708,20 @@ def test_a_release_without_stored_docs_stops_the_run(script, github, builds, tmp
         assert f'gh release upload v{release} docs-{release}.tar.gz' in str(stopped.value)
     assert '1.1.2' not in str(stopped.value)
     assert (asked(github, 'release download'), list(tmp_path.iterdir())) == ([], [])
+
+
+def test_stored_docs_that_were_packed_with_their_folder_stop_the_run(script, github, builds, tmp_path):
+    with tarfile.open(github / 'v1.0.0/docs-1.0.0.tar.gz', 'w:gz') as archive:
+        archive.add(builds['1.0.0'], 'html')
+    with pytest.raises(SystemExit, match=r'no index\.html at its top, .* the docs of 1\.0\.0: .* pack them again'):
+        script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_release_whose_tag_lacks_the_v_is_not_called_a_pre_release(script, github, builds, tmp_path):
+    (github / '2.2.0').mkdir()
+    with pytest.raises(SystemExit, match=r'the tag 2\.2\.0 is not of the form vX\.Y\.Z, .* publish the release again'):
+        script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
 
 
 def test_a_release_with_another_kind_of_number_is_not_left_out_silently(script, github, builds, tmp_path):
