@@ -1,0 +1,117 @@
+/* The switch between the versions of the levisim docs: a button for the latest release and one for 1.0, a list of every
+   version, and a note at the top of each page that is not from the latest release.
+
+   assemble_site.py adds this script to every page, also to pages that were built before it existed. Its tag says all
+   that it needs: which version and page this is, which versions there are (the docs in development, then the releases
+   from new to old), and which of them have this page. */
+(() => {
+  const script = document.querySelector('script[data-with-page]'), { version, page } = script.dataset;
+  const versions = script.dataset.versions.split(' '), withPage = script.dataset.withPage.split(' ');
+  const latest = versions.find(name => name !== 'dev'), first = versions[versions.length - 1];
+  const root = new URL(script.dataset.root, location.href);
+  // the web labs and the geometric algebra page have a layout of their own, without a sidebar: they get the note only
+  const sidebar = document.querySelector('.sidebar-search-container, .sidebar-brand');
+
+  // A reader whose page the chosen version lacks comes to its front page with ?missing=<title of the page>. The note is
+  // for this visit: the title leaves the address, which the reader may copy or take to another version
+  const here = new URL(location.href), missing = here.searchParams.get('missing');
+  if (missing) { here.searchParams.delete('missing'); history.replaceState(null, '', here.href); }
+
+  /** The address of this page in another version, at the same place and with the same search, or else its front page */
+  function addressIn(name) {
+    const home = new URL(name === latest ? './' : `${name}/`, root);
+    if (withPage.includes(name)) return new URL(page, home).href + location.search + location.hash;
+    home.searchParams.set('missing', document.title.replace(/ - levisim$/, ''));
+    return home.href;
+  }
+
+  function open(name) {
+    if (name !== version) location.href = addressIn(name);
+  }
+
+  function make(tag, text, attributes = {}) {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    return element;
+  }
+
+  document.head.append(make('style', `
+    .lvv { margin: .4rem var(--sidebar-item-spacing-horizontal, 1rem) .8rem;
+      font-size: var(--sidebar-item-font-size, .85rem) }
+    .lvv-toggle { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: .45rem; overflow: hidden;
+      border: 1px solid var(--color-background-border); border-radius: .5rem }
+    .lvv button { all: unset; box-sizing: border-box; padding: .36rem .3rem; text-align: center; cursor: pointer;
+      color: var(--color-foreground-secondary) }
+    .lvv button:hover { background: var(--color-background-hover) }
+    .lvv button[aria-pressed=true] { font-weight: 600; background: var(--color-brand-primary);
+      color: var(--color-background-primary) }
+    .lvv button:focus-visible, .lvv select:focus-visible { outline: 2px solid var(--color-brand-primary);
+      outline-offset: -2px }
+    .lvv label { display: flex; align-items: center; gap: .5rem; color: var(--color-foreground-secondary) }
+    .lvv select { flex: 1; padding: .3rem .4rem; font: inherit; border: 1px solid var(--color-background-border);
+      border-radius: .4rem; background: var(--color-background-primary); color: var(--color-foreground-primary) }
+    .lvv-note { display: flow-root; margin: 0 0 1.2rem; padding: .6rem .9rem; font-size: .9rem; border-radius: .25rem;
+      border-left: 4px solid var(--color-brand-primary); background: var(--color-background-secondary) }
+    .lvv-floating { position: fixed; z-index: 30; top: 68px; left: 50%; transform: translateX(-50%);
+      box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px); margin: 0; padding: 7px 40px 7px 14px;
+      font: 13px/1.4 system-ui, sans-serif; border: 1px solid #5673a8; border-radius: 8px;
+      background: #1b2740; color: #f2f5fb }
+    .lvv-floating a { color: #a9ccff }
+    .lvv-floating button { all: unset; position: absolute; top: 0; right: 0; bottom: 0; width: 34px; text-align: center;
+      font-size: 18px; cursor: pointer }
+    .lvv-floating button:focus-visible { outline: 2px solid #a9ccff; outline-offset: -4px }
+    @media (max-width: 1100px) { .lvv-floating { top: auto; bottom: 8px } }`));
+
+  if (sidebar) {
+    const box = make('div', '', { class: 'lvv' });
+    if (latest !== first) {
+      const buttons = make('div', '', { class: 'lvv-toggle', role: 'group', 'aria-label': 'Version of the docs' });
+      for (const [name, text] of [[latest, `Latest (${latest})`], [first, first]]) {
+        const button = make('button', text, { type: 'button', 'aria-pressed': name === version });
+        button.addEventListener('click', () => open(name));
+        buttons.append(button);
+      }
+      box.append(buttons);
+    }
+    const list = make('select', ''), line = make('label', 'Version');
+    for (const name of versions) {
+      const text = name === 'dev' ? 'in development' : name === latest ? `${name} (latest)` : name;
+      list.append(make('option', text, { value: name }));
+    }
+    list.value = version;
+    // the list goes back to this version first, because the back button of the browser shows the page as it was left
+    list.addEventListener('change', () => { const chosen = list.value; list.value = version; open(chosen); });
+    line.append(list);
+    box.append(line);
+    sidebar.after(box);
+  }
+
+  /** Shows a line at the top of the page, or over a page that has a layout of its own, where it can be closed */
+  function note(...parts) {
+    const box = make('p', '', { class: sidebar ? 'lvv-note' : 'lvv-note lvv-floating' });
+    box.append(...parts);
+    if (sidebar) {
+      document.querySelector('article').prepend(box);
+      return;
+    }
+    const close = make('button', '×', { type: 'button', 'aria-label': 'Close this note' });
+    close.addEventListener('click', () => box.remove());
+    box.append(close);
+    document.body.append(box);
+  }
+
+  if (version !== latest) {
+    const isInLatest = withPage.includes(latest);
+    const link = make('a', isInLatest ? `Go to ${latest}` : `the docs of ${latest}`, { href: addressIn(latest) });
+    // the reader may have moved on the page since
+    link.addEventListener('click', () => { link.href = addressIn(latest); });
+    const about = `levisim ${version === 'dev' ? 'as it is being developed' : version}. `;
+    note((sidebar ? 'These docs describe ' : 'This page belongs to ') + about, isInLatest ? '' : 'This page is not in ',
+      link, ', the latest release.');
+  }
+  if (missing) {
+    const which = version === 'dev' ? 'in development' : version;
+    note(`"${missing}" is not in the docs of levisim ${which}. This is their front page.`);
+  }
+})();
