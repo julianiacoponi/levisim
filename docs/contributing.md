@@ -71,8 +71,17 @@ python docs/check_favicons.py docs/_build/html
 ```
 
 - Always pass `-d docs/_build/doctrees` so `.doctrees/` pickles are kept out of `docs/_build/html/`.
-- Set `LEVISIM_DOCS_OFFLINE=1` to skip intersphinx fetches, and `LEVISIM_DOCS_SKIP_INTERACTIVE=1`
-  for fast local builds without regenerating Plotly showcase figures.
+- Links to Python and NumPy need the lists of link targets that their sites publish. A build that
+  cannot reach a site uses the copy in `docs/_inventories/`, so its links stay and it still passes.
+  `LEVISIM_DOCS_OFFLINE=1` uses only the copies. Refresh them when a page needs a link target that is
+  newer than they are:
+
+  ```sh
+  curl -fsSL -o docs/_inventories/python.inv https://docs.python.org/3/objects.inv
+  curl -fsSL -o docs/_inventories/numpy.inv https://numpy.org/doc/stable/objects.inv
+  ```
+- `LEVISIM_DOCS_SKIP_INTERACTIVE=1` is for fast local builds: it does not regenerate the Plotly
+  showcase figures.
 - All three check scripts run in `.github/workflows/docs.yml` on every PR and deploy `docs/_build/html`
   (including the 6 web labs under `labs/`) to <https://julianiacoponi.github.io/levisim/> on push
   to `main`.

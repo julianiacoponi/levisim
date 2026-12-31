@@ -1,11 +1,13 @@
 """
 What docs/conf.py adds to a build of the documentation
 
-- the two icons at the top of a page lead to files that exist (issue #232).
+- the two icons at the top of a page lead to files that exist (issue #232);
+- a build that cannot reach the sites of Python and NumPy still has their link targets (issue #233).
 """
 import importlib.util
 import re
 import sys
+import zlib
 from pathlib import Path
 
 import pytest
@@ -72,3 +74,31 @@ def test_the_icons_of_a_page_lead_to_the_file_that_it_is_made_from(pagename, suf
         assert (REPO_ROOT / path).is_file(), f'{path} is not in the repository'
         assert path == source
     assert set(links) == shown
+
+
+# some that the pages of the API link to
+TARGETS = {
+    'python': [b'float py:class', b'dict py:class', b'pathlib.Path py:class'],
+    'numpy': [b'numpy.ndarray py:class'],
+}
+
+
+@pytest.mark.parametrize('offline', [False, True])
+def test_a_site_that_cannot_be_reached_has_a_stored_copy_of_its_link_targets(offline, monkeypatch):
+    if offline:
+        monkeypatch.setenv('LEVISIM_DOCS_OFFLINE', '1')
+    else:
+        monkeypatch.delenv('LEVISIM_DOCS_OFFLINE', raising=False)
+    conf = load_conf()
+    assert {'python', 'numpy'} <= set(conf.intersphinx_mapping), 'the links to these are lost'
+    for name, (site, places) in conf.intersphinx_mapping.items():
+        places = places if isinstance(places, tuple) else (places,)
+        stored = [place for place in places if place is not None]       # None is the list on the site itself
+        assert stored, f'nothing takes the place of {site} when it cannot be reached'
+        assert (None in places) is not offline
+        *header, targets = (DOCS / stored[0]).read_bytes().split(b'\n', 4)
+        assert header[0] == b'# Sphinx inventory version 2' and b'zlib' in header[3]
+        lines = zlib.decompress(targets).splitlines()
+        for target in TARGETS[name]:
+            assert any(line.startswith(target) for line in lines), target
+    assert conf.intersphinx_timeout <= 60, 'a site that never answers holds up the build for ever'

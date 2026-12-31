@@ -262,12 +262,15 @@ def rewrite_notebook_docs_links(notebook_json, notebook, target, docs_dir=REPO_R
     return json.dumps(nb, ensure_ascii=False, indent=1) if changed else notebook_json
 
 
-# set LEVISIM_DOCS_OFFLINE=1 to build without fetching the intersphinx inventories
-intersphinx_mapping = {} if os.environ.get('LEVISIM_DOCS_OFFLINE') else {
-    'python': ('https://docs.python.org/3', None),
-    'numpy': ('https://numpy.org/doc/stable/', None),
-    'scipy': ('https://docs.scipy.org/doc/scipy/', None),
+# The API pages link to the documentation of Python and NumPy, whose sites list their link targets in an inventory
+# (None). When a site cannot be reached, the build takes the copy in docs/_inventories/ instead, which
+# docs/contributing.md says how to refresh. Set LEVISIM_DOCS_OFFLINE=1 to use only the copies
+_PUBLISHED = () if os.environ.get('LEVISIM_DOCS_OFFLINE') else (None,)
+intersphinx_mapping = {
+    'python': ('https://docs.python.org/3', (*_PUBLISHED, '_inventories/python.inv')),
+    'numpy': ('https://numpy.org/doc/stable/', (*_PUBLISHED, '_inventories/numpy.inv')),
 }
+intersphinx_timeout = 20  # [s]
 
 # ----------------------------------------------------------------------------------------------
 # HTML
