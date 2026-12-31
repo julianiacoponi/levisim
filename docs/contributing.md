@@ -56,9 +56,15 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
      and validates (`twine check --strict`) the sdist and wheel, installs each into a clean environment
      and runs the fast test suite against it. It also builds and checks the docs, and tries them in the
      site. Then it waits for an approval and uploads to PyPI via Trusted Publishing.
-  4. After the upload, the workflow attaches the docs to the release (`docs-X.Y.Z.tar.gz`) and publishes
-     the site, where the new version is now the latest. Until then `docs.yml` stops on `main`, because the
-     release has no stored docs yet, and the site stays as it is.
+
+     Publish the next release only when the site shows this one, because two at once wait for each other's
+     docs, and neither is uploaded. If that has happened, delete the later one (its tag can stay), use
+     *Re-run failed jobs* for the other, and publish the later one again after it.
+  4. After the upload, the workflow attaches the docs to the release (`docs-X.Y.Z.tar.gz`) and starts
+     `docs.yml`, which publishes the site with the new version as the latest. Check that this run is green
+     too (*Actions → docs*), because the run of the release does not show it: if it failed, repair `main`,
+     or start `docs.yml` again. Before the upload `docs.yml` stops on `main`, because the release has no
+     stored docs yet, and the site stays as it is.
   5. If the upload fails, use *Re-run failed jobs* in the same run. PyPI never takes a version twice: a
      release that is broken is yanked and replaced by the next patch version. If the code has to change
      before anything is uploaded, delete the GitHub Release and also its tag
@@ -94,7 +100,7 @@ python docs/check_favicons.py docs/_build/html
 
 ## The docs of every version
 
-<https://julianiacoponi.github.io/levisim/> has the docs of the latest release at its root, those of each
+`https://julianiacoponi.github.io/levisim/` has the docs of the latest release at its root, those of each
 older one in a folder with its number (`1.0/` for the last 1.0.x), and those of `main` in `dev/`. A switch
 in the sidebar leads from a page to the same page of another version. A page that is new on `main` is only
 in `dev/` until the next release, and a link to it in the README leads nowhere until then.
@@ -130,8 +136,13 @@ cd ../levisim-1.0.0
 ```
 
 Correct the pages there, and on `main` too if they have the same mistake. Commit the correction and push the
-branch, because the next correction has to start from it and not from the tag. Run the commands of
-[Building these docs](#building-these-docs) in the new folder, and look at the result in the site:
+branch (`git push -u origin docs-1.0.0`). The next correction has to start from this branch and not from the
+tag: for that one, replace the second line above with
+`git worktree add -B docs-1.0.0 ../levisim-1.0.0 origin/docs-1.0.0`.
+
+Run the commands of [Building these docs](#building-these-docs) in the new folder, and in a new virtual
+environment without `levisim`, because `docs/conf.py` takes the version from the installed package. Then look
+at the result in the site:
 
 ```sh
 cd -
