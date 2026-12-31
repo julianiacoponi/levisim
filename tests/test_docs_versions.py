@@ -139,6 +139,9 @@ def script(tmp_path_factory):
     """docs/assemble_site.py, in a repository that has the tags of the invented releases"""
     if shutil.which('git') is None:
         pytest.skip('needs git')
+    # a hook or git rebase --exec names its own repository in these, and the commands below would write into it
+    for name in [name for name in os.environ if name.startswith('GIT_')]:
+        del os.environ[name]
     folder = tmp_path_factory.mktemp('repository')
     git(folder, 'init', '-q')
     for tag, files in FILES_AT_TAGS.items():
