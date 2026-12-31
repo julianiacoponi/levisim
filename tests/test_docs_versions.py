@@ -393,6 +393,33 @@ def test_a_page_names_at_most_one_canonical_address(script, tmp_path, has_baseur
 # ----------------------------------------------------------------------------------------------
 # the switch
 # ----------------------------------------------------------------------------------------------
+def test_nothing_moves_on_the_screen_when_the_switch_and_the_note_come_in(site):
+    """The switch is made before the browser reads what stands below it, and the note is a part of the page"""
+    def tag(page):
+        return re.search(r'<script\b[^>]*\bdata-with-page\b[^>]*>', page)
+
+    for folder in ('', '1.0/', 'dev/'):
+        page = read(site, f'{folder}guide/traps.html')
+        assert not re.search(r'\b(src|defer|async)\b', tag(page)[0]), 'the page may show before this script has run'
+        assert page.index('class="sidebar-brand"') < tag(page).start() < page.index('class="sidebar-search-container"')
+    # the note of a web lab lies over the lab, whose own scripts do not wait for it
+    assert re.search(r'\basync\b', tag(read(site, '1.0/labs/trap/index.html'))[0])
+
+
+def test_an_older_version_says_so_without_javascript_too(site):
+    def first_line(page):
+        line = re.search(r'<article\b[^>]*>(?:<p class="lvv-note">(.*?)</p>)?', read(site, page))[1]
+        return re.sub('<[^>]*>', '', line or '')
+
+    assert first_line('1.0/guide/traps.html') == 'These docs describe levisim 1.0. Go to 2.0, the latest release.'
+    assert first_line('1.0/guide/old.html') == (
+        'These docs describe levisim 1.0. This page is not in the docs of 2.0, the latest release.')
+    assert first_line('dev/index.html') == 'These docs describe levisim in development. Go to 2.0, the latest release.'
+    assert first_line('guide/traps.html') == ''
+    assert links(site, '1.0/guide/traps.html')['Go to 2.0'] == '../../guide/traps.html'
+    assert links(site, '1.0/guide/old.html')['the docs of 2.0'] == '../../'
+
+
 def test_the_switch_shows_the_versions_and_which_one_is_open(site):
     older, latest, first = open_pages(site, '1.1/guide/traps.html', 'guide/traps.html', '1.0/')
     assert older['list'] == ['in development', '2.0 (latest)', '1.1', '1.0']

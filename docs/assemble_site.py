@@ -13,7 +13,8 @@ The latest release is at the root of the site, so existing links keep working. E
 its number (1.0/, 1.1/, ...: the last patch release of each minor version), and main has dev/. Nothing is built
 again. The pages are adapted as they are copied:
 
-- every page gets docs/version_picker.js, the switch between the versions;
+- every page gets the switch between the versions (docs/version_picker.js), and one that is not from the latest
+  release a line at its top that says so;
 - in a release, links to the code lead to its tag, because main moves on. The pencil ("Edit this page") goes, and
   so does the eye ("View this page") where it leads to a file that the release does not have;
 - in an older version and in dev, links that name the site in full, as those of the web labs do, stay in that
@@ -64,6 +65,9 @@ TO_SITE = re.compile(rf'''(?<=["'`]){re.escape(SITE_URL.rstrip('/'))}{REST}''')
 TO_LISTING = re.compile(r'(?<=href=")(?:\.\./)*_modules/([^"#]+)\.html(?:#([^"]*))?(?=")')
 ICON = re.compile(r'<div class="(view|edit)-this-page">.*?</div>', re.S)
 CANONICAL = re.compile(r'<link rel="canonical"[^>]*>')
+# where the switch and the note about a newer version go. The web labs and the geometric algebra page have no sidebar
+SEARCH = re.compile(r'<form\b[^>]*\bsidebar-search-container\b')
+ARTICLE = re.compile(r'<article\b[^>]*>')
 
 
 def output_of(*command):
@@ -288,9 +292,30 @@ def adapted(text, path, version, versions):
     up = '../' * (version.home + path).count('/') or './'
     names = ' '.join(other.name for other in versions)
     with_page = ' '.join(other.name for other in versions if path in other.pages)
-    switch = (f'<script defer src="{up}{PICKER.name}" data-root="{up}" data-version="{version.name}" '
-              f'data-page="{relative_address(path)}" data-versions="{names}" data-with-page="{with_page}"></script>')
-    return text.replace('</head>', f'{canonical}{switch}</head>', 1)
+    data = (f'data-root="{up}" data-version="{version.name}" data-page="{relative_address(path)}" '
+            f'data-versions="{names}" data-with-page="{with_page}"')
+    if not SEARCH.search(text):
+        # a web lab, or the geometric algebra page: its note lies over the page, and nothing there waits for the script
+        picker = f'<script async src="{up}{PICKER.name}" {data}></script>'
+        return text.replace('</head>', f'{canonical}{picker}</head>', 1)
+    # the script stands in the sidebar, and makes the switch before the browser reads the list of pages below it. The
+    # note is a part of the page. So nothing moves once the page is on the screen, and the note needs no JavaScript
+    switch = f'<script {data}>{PICKER.read_text(encoding="utf-8")}</script>'
+    text = SEARCH.sub(lambda search: switch + search[0], text.replace('</head>', f'{canonical}</head>', 1), count=1)
+    return ARTICLE.sub(lambda start: start[0] + note(path, version, versions, up), text, count=1)
+
+
+def note(path, version, versions, up):
+    """The line at the top of a page that is not from the latest release; `up` leads from the page to the root"""
+    latest = next(other for other in versions if other.release)
+    if version is latest:
+        return ''
+    if path in latest.pages:
+        link = f'<a href="{up}{relative_address(path)}">Go to {latest.name}</a>'
+    else:
+        link = f'This page is not in <a href="{up}">the docs of {latest.name}</a>'
+    name = version.name if version.release else 'in development'
+    return f'<p class="lvv-note">These docs describe levisim {name}. {link}, the latest release.</p>'
 
 
 def add(version, versions, site):

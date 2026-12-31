@@ -1,16 +1,19 @@
 /* The switch between the versions of the levisim docs: a button for the latest release and one for 1.0, a list of every
    version, and a note at the top of each page that is not from the latest release.
 
-   assemble_site.py adds this script to every page, also to pages that were built before it existed. Its tag says all
-   that it needs: which version and page this is, which versions there are (the docs in development, then the releases
-   from new to old), and which of them have this page. */
+   assemble_site.py writes this script into every page, also into pages that were built before it existed. It stands in
+   the sidebar, above the list of pages, so that the switch is there when the page first shows. The note is in the page
+   already, and shows without JavaScript too. The web labs and the geometric algebra page load the script instead, and
+   get their note from it. Its tag says all that it needs: which version and page this is, which versions there are (the
+   docs in development, then the releases from new to old), and which of them have this page. */
 (() => {
   const script = document.querySelector('script[data-with-page]'), { version, page } = script.dataset;
   const versions = script.dataset.versions.split(' '), withPage = script.dataset.withPage.split(' ');
   const latest = versions.find(name => name !== 'dev'), first = versions[versions.length - 1];
   const root = new URL(script.dataset.root, location.href);
-  // the web labs and the geometric algebra page have a layout of their own, without a sidebar: they get the note only
-  const sidebar = document.querySelector('.sidebar-search-container, .sidebar-brand');
+  // the script stands in the sidebar, where the switch goes. The web labs and the geometric algebra page have a layout
+  // of their own and load it as a file: they get the note only
+  const inSidebar = !script.hasAttribute('src');
 
   // A reader whose page the chosen version lacks comes to its front page with ?missing=<title of the page>. The note is
   // for this visit: the title leaves the address, which the reader may copy or take to another version
@@ -66,7 +69,7 @@
     .lvv-floating button:focus-visible { outline: 2px solid #a9ccff; outline-offset: -4px }
     @media (max-width: 1100px) { .lvv-floating { top: auto; bottom: 8px; padding-block: 7px } }`));
 
-  if (sidebar) {
+  if (inSidebar) {
     const box = make('div', '', { class: 'lvv' });
     if (latest !== first) {
       const buttons = make('div', '', { class: 'lvv-toggle', role: 'group', 'aria-label': 'Version of the docs' });
@@ -87,14 +90,14 @@
     list.addEventListener('change', () => { const chosen = list.value; list.value = version; open(chosen); });
     line.append(list);
     box.append(line);
-    sidebar.after(box);
+    script.after(box);
   }
 
   /** Shows a line at the top of the page, or over a page that has a layout of its own, where it can be closed */
   function note(...parts) {
-    const box = make('p', '', { class: sidebar ? 'lvv-note' : 'lvv-note lvv-floating' });
+    const box = make('p', '', { class: inSidebar ? 'lvv-note' : 'lvv-note lvv-floating' });
     box.append(...parts);
-    if (sidebar) {
+    if (inSidebar) {
       document.querySelector('article').prepend(box);
       return;
     }
@@ -104,14 +107,23 @@
     document.body.append(box);
   }
 
-  const thisVersion = version === 'dev' ? 'in development' : version;
-  if (version !== latest) {
-    const isInLatest = withPage.includes(latest);
-    const link = make('a', isInLatest ? `Go to ${latest}` : `the docs of ${latest}`, { href: addressIn(latest) });
-    // the reader may have moved on the page since
-    link.addEventListener('click', () => { link.href = addressIn(latest); });
-    note(`${sidebar ? 'These docs describe' : 'This page belongs to'} levisim ${thisVersion}. `,
-      isInLatest ? '' : 'This page is not in ', link, ', the latest release.');
+  /** The notes, once the browser has read the page to its end */
+  function addNotes() {
+    const thisVersion = version === 'dev' ? 'in development' : version;
+    if (version !== latest) {
+      const isInLatest = withPage.includes(latest), written = document.querySelector('.lvv-note a');
+      const link = written || make('a', isInLatest ? `Go to ${latest}` : `the docs of ${latest}`);
+      // to the same place, with the same search. The reader may have moved on the page before the click
+      const keepPlace = () => { link.href = addressIn(latest); };
+      keepPlace();
+      link.addEventListener('click', keepPlace);
+      if (!written) {
+        note(`This page belongs to levisim ${thisVersion}. `, isInLatest ? '' : 'This page is not in ', link,
+          ', the latest release.');
+      }
+    }
+    if (missing) note(`"${missing}" is not in the docs of levisim ${thisVersion}. This is their front page.`);
   }
-  if (missing) note(`"${missing}" is not in the docs of levisim ${thisVersion}. This is their front page.`);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addNotes);
+  else addNotes();
 })();
