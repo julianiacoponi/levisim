@@ -128,7 +128,8 @@ jobs:
       - uses: ./.github/actions/build-docs
       - name: Pack the docs, and try them in the site
         # after the upload, docs.yml makes the site with these docs. What would stop it there has to show
-        # here: a broken link, a site that is too big, or an earlier release without stored docs
+        # here: a broken link, a site that is too big, or an earlier release without stored docs. These docs
+        # also stand in for those of main, which docs.yml puts into dev/
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -141,7 +142,7 @@ jobs:
           git fetch --depth 1 origin '+refs/tags/v*:refs/tags/v*'
           # a rehearsal runs before the version has a tag
           git rev-parse -q --verify "refs/tags/v${version}" || git tag "v${version}"
-          python docs/assemble_site.py docs/_build/site --stored "${version}=docs/_build/html"
+          python docs/assemble_site.py docs/_build/site --stored "${version}=docs/_build/html" dev=docs/_build/html
       - uses: actions/upload-artifact@v4
         with:
           name: docs

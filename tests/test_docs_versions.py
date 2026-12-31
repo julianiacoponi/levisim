@@ -767,6 +767,7 @@ def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_pa
     # the docs of the release are packed, and tried in a site, before anything is uploaded and before it has a tag here
     checkout('release', builds['2.0.0'])
     run('release.yml', 'docs', 'release')
+    assert (tmp_path / 'release/docs/_build/site/dev/index.html').is_file(), 'docs.yml puts dev/ into the site too'
     assert asked(github, 'release upload') == asked(github, 'workflow run') == []
     # the release is out, and what it stored starts docs.yml
     git(origin, 'tag', 'v2.1.0')
