@@ -715,6 +715,30 @@ def test_nothing_is_uploaded_before_the_docs_are_built_nor_shown_before_the_uplo
     assert '!github.event.release.prerelease' in jobs['publish-docs']['if']
 
 
+@pytest.mark.parametrize(('version', 'is_ticked', 'passes'), [
+    ('1.1.0', False, True), ('1.1.0', True, False), ('1.1.0rc1', True, True), ('1.1.0rc1', False, False)])
+def test_a_release_with_the_wrong_box_for_pre_releases_is_not_uploaded(
+        tmp_path, monkeypatch, version, is_ticked, passes):
+    """Else 1.1.0 would be on PyPI and never on the site, and 1.1.0rc1 would stop docs.yml"""
+    pytest.importorskip('tomllib')
+    if shutil.which('bash') is None:
+        pytest.skip('needs bash')
+    files = {'pyproject.toml': f'[project]\nversion = "{version}"\n', 'CHANGELOG.md': f'## [{version}] - 2027-01-15\n',
+             'CITATION.cff': f'version: {version}\ndate-released: 2027-01-15\n'}
+    for name, text in files.items():
+        (tmp_path / name).write_text(text, encoding='utf-8')
+    (tmp_path / 'python').symlink_to(sys.executable)
+    monkeypatch.setenv('PATH', f'{tmp_path}{os.pathsep}{os.environ["PATH"]}')
+    monkeypatch.setenv('GITHUB_REF_NAME', f'v{version}')
+    [check] = [step['run'] for step in jobs_of('release.yml')['build']['steps'] if 'CITATION.cff' in str(step)]
+    # what GitHub fills in before it runs the step
+    for name, value in {'event_name': 'release', 'event.release.prerelease': str(is_ticked).lower()}.items():
+        check = check.replace(f'${{{{ github.{name} }}}}', value)
+    done = subprocess.run(['bash', '-e', '-c', check], cwd=tmp_path, capture_output=True, text=True)
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+    assert passes or f'pre-release\' has to be {str(not is_ticked).lower()} for {version}' in done.stdout
+
+
 def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_path, monkeypatch):
     """The shell steps of the two workflows as GitHub runs them one after the other, for an invented release 2.1.0"""
     pytest.importorskip('tomllib')
