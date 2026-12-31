@@ -486,12 +486,13 @@ def test_wrong_input_stops_before_anything_is_written(script, builds, tmp_path, 
     assert [path.name for path in tmp_path.iterdir()] == ['empty']
 
 
-def test_a_folder_that_exists_is_not_overwritten(script, builds, tmp_path):
+def test_a_folder_that_exists_is_not_overwritten(script, github, builds, tmp_path):
     (tmp_path / 'site').mkdir()
     (tmp_path / 'site/mine.txt').write_text('mine', encoding='utf-8')
     with pytest.raises(SystemExit, match='site exists already'):
-        script.assemble(tmp_path / 'site', {'1.0.0': builds['1.0.0']})
+        script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
     assert [path.name for path in tmp_path.rglob('*')] == ['site', 'mine.txt']
+    assert not (github / 'log.txt').exists(), 'the stored docs were downloaded for nothing'
 
 
 def test_a_site_inside_one_of_its_builds_is_refused(script, builds, tmp_path):
