@@ -264,8 +264,9 @@ def adapted(text, path, version, versions):
         return f'{REPO_URL}{kind}/v{version.release}{rest}' if not known or known in version.code else match[0]
 
     def to_own_page(match):
-        known = fixed_part(match[1])
-        return f'{SITE_URL}{version.name}{match[1]}' if not known or known in version.files else match[0]
+        # also if this version no longer has the page, so that the check of the links finds it
+        names_version = fixed_part(match[1]).partition('/')[0] in {other.name for other in versions}
+        return match[0] if names_version else f'{SITE_URL}{version.name}{match[1]}'
 
     def to_code(match):
         return version.code_address(match[1], unquote(match[2] or '')) or match[0]
@@ -372,22 +373,28 @@ def add_forwarding_pages(releases, site):
 # checks of the finished site
 # ----------------------------------------------------------------------------------------------
 def broken_links(site):
-    """'page -> link' for each link from a page of the site to another one, or to a file, that leads nowhere"""
+    """
+    'page, page -> link' for each link from a page of the site to another one, or to a file, that leads nowhere
+
+    Links that a script writes are not seen. For the web labs, the tests compare them with the files in docs/.
+    """
     files = {path.relative_to(site).as_posix() for path in site.rglob('*') if path.is_file()}
     anchors, links = {}, {}
     for page in sorted(files):
         if not page.endswith('.html'):
             continue
         text = (site / page).read_text(encoding='utf-8')
-        text = re.sub(r'<script\b.*?</script>|<!--.*?-->', '', text, flags=re.S)
+        # the script itself is dropped, but not the address of its file
+        text = re.sub(r'(<script\b[^>]*>).*?</script>|<!--.*?-->', r'\1', text, flags=re.S)
         anchors[page] = {html.unescape(anchor) for anchor in re.findall(r'\s(?:id|name)="([^"]*)"', text)}
         for link in set(re.findall(r'\s(?:href|src|poster)="([^"]*)"', text)):
             # a link that is on many pages of a folder is looked at once
             seen_from = page if link[:1] in ('', '#', '?') else page.rpartition('/')[0]
-            links.setdefault((seen_from, link), page)
+            links.setdefault((seen_from, link), []).append(page)
 
     broken = []
-    for (_, link), page in links.items():
+    for (_, link), pages in links.items():
+        page = pages[0]
         address, _, anchor = urljoin(SITE_URL + quote(page), html.unescape(link)).partition('#')
         if not f'{address}/'.startswith(SITE_URL):
             continue
@@ -395,12 +402,14 @@ def broken_links(site):
         if path not in files:
             path = f'{path}/index.html'.lstrip('/')
         anchor = unquote(anchor)
-        has_anchor = not anchor or path not in anchors or anchor in anchors[path]
-        # The one known exception: Sphinx leaves Greek letters out of the anchor of a name such as Trap.Ωx, but not out
+        # a page without any anchor forwards to another one, and keeps the part after #
+        has_anchor = not anchor or not anchors.get(path) or anchor in anchors[path]
+        # the one known exception: Sphinx leaves Greek letters out of the anchor of a name such as Trap.Ωx, but not out
         # of the [docs] link to it in the listing of the code, which therefore opens the right page at its top
         is_known = '_modules/' in page and not anchor.isascii()
         if path not in files or not (has_anchor or is_known):
-            broken.append(f'{page} -> {html.unescape(link)}')
+            more = f', and {len(pages) - 5} more' if len(pages) > 5 else ''
+            broken.append(f'{", ".join(pages[:5])}{more} -> {html.unescape(link)}')
     return broken
 
 

@@ -3,6 +3,7 @@
 Runs purely with Python + Node.js (zero Three.js / npm install dependency).
 """
 
+import importlib
 import json
 import re
 import shutil
@@ -1010,3 +1011,7 @@ def test_links_under_the_lab_titles_lead_to_sections_of_the_docs():
         page, _, anchor = link.partition('#')
         titles = re.findall(r'^#+ (.+)$', (docs / page).with_suffix('.md').read_text(encoding='utf-8'), re.M)
         assert anchor in {'', *(re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-') for title in titles)}, link
+    classes = re.findall(r"API\('([\w.]+)', '(\w+)'\)", source)
+    assert len(classes) == 5
+    for module, name in classes:
+        assert getattr(importlib.import_module(module), name).__module__ == module, name

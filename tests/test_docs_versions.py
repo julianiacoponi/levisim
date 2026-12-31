@@ -541,11 +541,14 @@ def test_a_site_inside_one_of_its_builds_is_refused(script, builds, tmp_path):
     assert not (build / 'site').exists()
 
 
-@pytest.mark.parametrize('version', ['1.0.0', '2.0.0'])
+@pytest.mark.parametrize('version', ['1.0.0', '2.0.0', 'dev'])
 @pytest.mark.parametrize(('body', 'link'), [
     ('<a href="nowhere.html">x</a>', 'nowhere.html'),
     ('<a href="../index.html#nowhere">x</a>', '../index.html#nowhere'),
+    # only a listing of the code may miss a Greek anchor
+    ('<a href="../_autosummary/levisim.trap.html#Ωx">x</a>', '../_autosummary/levisim.trap.html#Ωx'),
     ('<img src="../_images/nowhere.png">', '../_images/nowhere.png'),
+    ('<script src="../_static/nowhere.js"></script>', '../_static/nowhere.js'),
     (f'<a href="{SITE_URL}guide/nowhere.html">x</a>', f'{SITE_URL}guide/nowhere.html'),
 ])
 def test_a_broken_link_stops_the_run_and_leaves_nothing_behind(script, builds, tmp_path, version, body, link):
@@ -553,9 +556,36 @@ def test_a_broken_link_stops_the_run_and_leaves_nothing_behind(script, builds, t
     (broken / 'guide/traps.html').write_text(sphinx_page('guide/traps.html', body), encoding='utf-8')
     with pytest.raises(SystemExit) as stopped:
         script.assemble(tmp_path / 'site', {**builds, version: broken})
-    page = 'guide/traps.html' if version == '2.0.0' else '1.0/guide/traps.html'
-    assert f'{page} -> {link}' in str(stopped.value)
+    folder = {'1.0.0': '1.0/', '2.0.0': '', 'dev': 'dev/'}[version]
+    # a link in full stays in its version
+    assert f'{folder}guide/traps.html -> {link.replace(SITE_URL, SITE_URL + folder)}' in str(stopped.value)
     assert [path.name for path in tmp_path.iterdir()] == ['broken']
+
+
+def test_every_page_with_a_broken_link_is_named(script, builds, tmp_path):
+    build = shutil.copytree(builds['2.0.0'], tmp_path / 'build')
+    for page in ('guide/second_name.html', 'guide/traps.html'):
+        (build / page).write_text(sphinx_page(page, '<a href="nowhere.html">x</a>'), encoding='utf-8')
+    with pytest.raises(SystemExit, match=r'guide/second_name\.html, guide/traps\.html -> nowhere\.html'):
+        script.assemble(tmp_path / 'site', {'2.0.0': build})
+
+
+def test_a_link_in_full_to_a_page_that_is_gone_from_dev_is_broken(script, builds, tmp_path):
+    """And does not lead to the docs of the latest release without a word"""
+    build = shutil.copytree(builds['dev'], tmp_path / 'build')
+    lab = STANDALONE_PAGE.replace('guide/traps.html', ONLY_IN['2.0.0'])
+    (build / 'labs/index.html').write_text(lab, encoding='utf-8')
+    with pytest.raises(SystemExit, match=r'dev/labs/index\.html -> \S*/dev/guide/second_name\.html'):
+        script.assemble(tmp_path / 'site', {'2.0.0': builds['2.0.0'], 'dev': build})
+
+
+def test_a_link_to_a_heading_with_the_number_of_the_latest_release_is_not_broken(script, builds, tmp_path):
+    """The page there forwards, and keeps the part after #"""
+    build = shutil.copytree(builds['dev'], tmp_path / 'build')
+    link = f'<a href="{SITE_URL}2.0/guide/traps.html#title">x</a>'
+    (build / 'guide/coming.html').write_text(sphinx_page('guide/coming.html', link), encoding='utf-8')
+    script.assemble(tmp_path / 'site', {'2.0.0': builds['2.0.0'], 'dev': build})
+    assert (tmp_path / 'site/index.html').is_file()
 
 
 def test_the_one_known_broken_anchor_is_accepted(script, builds, tmp_path):
