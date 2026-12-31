@@ -8,9 +8,11 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -542,71 +544,85 @@ def test_a_site_that_is_too_big_for_github_stops_the_run(script, builds, tmp_pat
 # ----------------------------------------------------------------------------------------------
 # the stored docs of the releases on GitHub
 # ----------------------------------------------------------------------------------------------
-def on_github(tag, *files, draft=False, prerelease=False):
-    return {'tag': tag, 'draft': draft, 'prerelease': prerelease, 'files': list(files)}
+GH = '''#!{python}
+# stands in for gh, the command line of GitHub. A release is a folder, which holds the files that are attached to it
+import json, os, shutil, sys
+from pathlib import Path
+github, (what, *arguments) = Path({github!r}), sys.argv[1:]
+with open(github / 'log.txt', 'a') as log:
+    print(*sys.argv[1:], file=log)
+if what == 'api':
+    for release in github.glob('v*'):
+        files = os.listdir(release)
+        print(json.dumps({{'tag': release.name, 'draft': 'draft' in files, 'prerelease': 'prerelease' in files,
+                          'files': files}}))
+elif what == 'release':
+    options = [arguments.index(argument) for argument in arguments if argument.startswith('--')]
+    action, tag, *files = arguments[:min(options)]
+    if action == 'download':
+        file, folder = (arguments[arguments.index(option) + 1] for option in ('--pattern', '--dir'))
+        shutil.copy(github / tag / file, folder)
+    for file in files:
+        shutil.copy(file, github / tag)
+'''
 
 
 @pytest.fixture
-def releases():
-    """The releases on GitHub by their tags. The docs of 1.1.1 are not needed, because 1.1.2 replaces them"""
-    return {release['tag']: release for release in [
-        on_github('v2.1.0', draft=True), on_github('v2.1.0rc1', prerelease=True),
-        on_github('v2.0.0', 'docs-2.0.0.tar.gz'), on_github('v1.1.2', 'docs-1.1.2.tar.gz'), on_github('v1.1.1'),
-        on_github('v1.0.0', 'docs-1.0.0.tar.gz'), on_github('v0.1.1'),
-    ]}
+def github(builds, tmp_path_factory, monkeypatch):
+    """The folder of the invented releases on GitHub, on which a small gh works"""
+    github = tmp_path_factory.mktemp('github')
+    # the docs of 1.1.1 are not needed, because 1.1.2 replaces them
+    for tag in ('v2.1.0', 'v2.1.0rc1', 'v2.0.0', 'v1.1.2', 'v1.1.1', 'v1.0.0', 'v0.1.1'):
+        (github / tag).mkdir()
+        if tag[1:] in builds:
+            with tarfile.open(github / tag / f'docs-{tag[1:]}.tar.gz', 'w:gz') as archive:
+                archive.add(builds[tag[1:]], '.')
+                archive.addfile(tarfile.TarInfo('./._index.html'))       # what tar adds on a Mac
+    (github / 'v2.1.0/draft').touch()
+    (github / 'v2.1.0rc1/prerelease').touch()
+    programs = github / 'programs'
+    programs.mkdir()
+    (programs / 'gh').write_text(GH.format(python=sys.executable, github=str(github)), encoding='utf-8')
+    (programs / 'gh').chmod(0o755)
+    monkeypatch.setenv('PATH', f'{programs}{os.pathsep}{os.environ["PATH"]}')
+    return github
 
 
-@pytest.fixture
-def downloaded(script, builds, releases, monkeypatch):
-    """The files that gh, the GitHub command line, was asked to download. An invented one stands in for it"""
-    files, real = [], script.output_of
-
-    def output_of(*command):
-        if command[0] != 'gh':
-            return real(*command)
-        if command[1] == 'api':
-            return '\n'.join(json.dumps(release) for release in releases.values()).encode()
-        assert command[1:3] == ('release', 'download')
-        file, folder = (command[command.index(option) + 1] for option in ('--pattern', '--dir'))
-        assert file in releases[command[3]]['files']
-        with tarfile.open(Path(folder) / file, 'w:gz') as archive:
-            archive.add(builds[command[3].removeprefix('v')], '.')
-            archive.addfile(tarfile.TarInfo('./._index.html'))       # what tar adds on a Mac
-        files.append(file)
-        return b''
-
-    monkeypatch.setattr(script, 'output_of', output_of)
-    return files
+def asked(github, command):
+    """What gh was asked for with a command, such as 'release download'"""
+    log = (github / 'log.txt').read_text(encoding='utf-8').splitlines()
+    return [line.removeprefix(command).split() for line in log if line.startswith(command)]
 
 
-def test_the_stored_docs_of_every_release_are_downloaded(script, downloaded, builds, tmp_path):
+def test_the_stored_docs_of_every_release_are_downloaded(script, github, builds, tmp_path):
     script.main([str(tmp_path / 'site'), '--stored', f'dev={builds["dev"]}'])
-    assert sorted(downloaded) == ['docs-1.0.0.tar.gz', 'docs-1.1.2.tar.gz', 'docs-2.0.0.tar.gz']
+    assert sorted(tag for tag, *_ in asked(github, 'release download')) == ['v1.0.0', 'v1.1.2', 'v2.0.0']
     assert open_pages(tmp_path / 'site', '')[0]['list'] == ['in development', '2.0 (latest)', '1.1', '1.0']
     assert not list(tmp_path.rglob('._*'))
     assert [path.name for path in tmp_path.iterdir()] == ['site']
 
 
-def test_docs_given_by_hand_take_the_place_of_the_stored_ones(script, downloaded, releases, builds, tmp_path):
+def test_docs_given_by_hand_take_the_place_of_the_stored_ones(script, github, builds, tmp_path):
     """That is how a correction is previewed, and how a release is tried before its docs are stored"""
-    releases['v2.0.0']['files'] = []
+    (github / 'v2.0.0/docs-2.0.0.tar.gz').unlink()
     script.assemble(tmp_path / 'site', {'2.0.0': builds['2.0.0']}, stored=True)
-    assert sorted(downloaded) == ['docs-1.0.0.tar.gz', 'docs-1.1.2.tar.gz']
+    assert sorted(tag for tag, *_ in asked(github, 'release download')) == ['v1.0.0', 'v1.1.2']
     assert open_pages(tmp_path / 'site', '')[0]['list'] == ['2.0 (latest)', '1.1', '1.0']
 
 
-def test_a_release_without_stored_docs_stops_the_run(script, downloaded, releases, builds, tmp_path):
-    releases['v2.0.0']['files'], releases['v1.0.0']['files'] = ['docs-2.0.tar.gz'], []
+def test_a_release_without_stored_docs_stops_the_run(script, github, builds, tmp_path):
+    (github / 'v2.0.0/docs-2.0.0.tar.gz').rename(github / 'v2.0.0/docs-2.0.tar.gz')
+    (github / 'v1.0.0/docs-1.0.0.tar.gz').unlink()
     with pytest.raises(SystemExit) as stopped:
         script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
     for release in ('2.0.0', '1.0.0'):
         assert f'gh release upload v{release} docs-{release}.tar.gz' in str(stopped.value)
     assert '1.1.2' not in str(stopped.value)
-    assert (downloaded, list(tmp_path.iterdir())) == ([], [])
+    assert (asked(github, 'release download'), list(tmp_path.iterdir())) == ([], [])
 
 
-def test_a_release_with_another_kind_of_number_is_not_left_out_silently(script, downloaded, releases, builds, tmp_path):
-    releases['v2.1.0rc1']['prerelease'] = False
+def test_a_release_with_another_kind_of_number_is_not_left_out_silently(script, github, builds, tmp_path):
+    (github / 'v2.1.0rc1/prerelease').unlink()
     with pytest.raises(SystemExit, match=r'v2\.1\.0rc1 .* mark it as a pre-release'):
         script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
 
@@ -618,3 +634,74 @@ def test_a_release_with_another_kind_of_number_is_not_left_out_silently(script, 
 def test_an_argument_that_cannot_be_read_stops_the_run(script, tmp_path, arguments, message):
     with pytest.raises(SystemExit, match=message):
         script.main([str(tmp_path / 'site'), *arguments])
+
+
+# ----------------------------------------------------------------------------------------------
+# the workflows
+# ----------------------------------------------------------------------------------------------
+def jobs_of(workflow):
+    yaml = pytest.importorskip('yaml')
+    return yaml.safe_load((REPO_ROOT / '.github/workflows' / workflow).read_text(encoding='utf-8'))['jobs']
+
+
+def test_the_docs_are_built_and_checked_in_one_place():
+    yaml = pytest.importorskip('yaml')
+    action = '.github/actions/build-docs'
+    for workflow, job in {'docs.yml': 'build', 'release.yml': 'docs'}.items():
+        assert f'./{action}' in [step.get('uses') for step in jobs_of(workflow)[job]['steps']]
+    for path in (REPO_ROOT / '.github/workflows').iterdir():
+        assert 'sphinx-build' not in path.read_text(encoding='utf-8'), path.name
+    steps = yaml.safe_load((REPO_ROOT / action / 'action.yml').read_text(encoding='utf-8'))['runs']['steps']
+    commands = [step['run'] for step in steps if 'run' in step]
+    checks = [f'python docs/{path.name}' for path in sorted((REPO_ROOT / 'docs').glob('check_*.py'))]
+    assert len(checks) >= 3
+    assert sorted(command.rpartition(' ')[0] for command in commands[-len(checks):]) == checks
+
+
+def test_nothing_is_uploaded_before_the_docs_are_built_nor_shown_before_the_upload():
+    jobs = jobs_of('release.yml')
+    assert 'docs' in jobs['publish-pypi']['needs']
+    assert set(jobs['publish-docs']['needs']) == {'docs', 'publish-pypi'}
+    assert '!github.event.release.prerelease' in jobs['publish-docs']['if']
+
+
+def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_path, monkeypatch):
+    """The shell steps of the two workflows as GitHub runs them one after the other, for an invented release 2.1.0"""
+    pytest.importorskip('tomllib')
+    if shutil.which('bash') is None:
+        pytest.skip('needs bash')
+    (github / 'programs/python').symlink_to(sys.executable)
+    monkeypatch.setenv('GITHUB_REF_NAME', 'v2.1.0')
+
+    def checkout(folder, build):
+        """What a job has when its docs are built: a clone without tags, and docs/_build/html"""
+        git(tmp_path, 'clone', '-q', '--depth', '1', '--no-tags', f'file://{origin}', folder)
+        for name in ('assemble_site.py', 'version_picker.js'):
+            shutil.copy(REPO_ROOT / 'docs' / name, tmp_path / folder / 'docs')
+        (tmp_path / folder / 'pyproject.toml').write_text('[project]\nversion = "2.1.0"\n', encoding='utf-8')
+        shutil.copytree(build, tmp_path / folder / 'docs/_build/html')
+
+    def run(workflow, job, folder):
+        for step in jobs_of(workflow)[job]['steps']:
+            if 'run' in step:
+                command = ['bash', '-e', '-c', step['run']]
+                done = subprocess.run(command, cwd=tmp_path / folder, capture_output=True, text=True)
+                assert done.returncode == 0, done.stdout + done.stderr
+
+    origin = tmp_path / 'origin'
+    git(tmp_path, 'clone', '-q', script.REPO_ROOT, origin)
+    # the docs of the release are packed, and tried in a site, before anything is uploaded and before it has a tag here
+    checkout('release', builds['2.0.0'])
+    run('release.yml', 'docs', 'release')
+    assert asked(github, 'release upload') == asked(github, 'workflow run') == []
+    # the release is out, and what it stored starts docs.yml
+    git(origin, 'tag', 'v2.1.0')
+    (github / 'v2.1.0/draft').unlink()
+    (tmp_path / 'downloaded').mkdir()
+    shutil.copy(tmp_path / 'release/docs-2.1.0.tar.gz', tmp_path / 'downloaded')
+    run('release.yml', 'publish-docs', 'downloaded')
+    assert asked(github, 'workflow run') == [['docs.yml', '--ref', 'main']]
+    checkout('main', builds['dev'])
+    run('docs.yml', 'build', 'main')
+    [page] = open_pages(tmp_path / 'main/docs/_build/site', '')
+    assert page['list'] == ['in development', '2.1 (latest)', '2.0', '1.1', '1.0']

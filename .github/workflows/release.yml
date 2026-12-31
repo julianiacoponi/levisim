@@ -1,7 +1,8 @@
-# Builds levisim's sdist and wheel, verifies tests pass, checks metadata, and publishes with PyPI
+# Builds levisim's sdist, wheel and docs, verifies tests pass, checks metadata, and publishes with PyPI
 # trusted publishing (no API token is stored anywhere). See docs/contributing.md, 'Release checklist'.
 #
-# - Publishing a GitHub release whose tag is vX.Y.Z uploads to PyPI.
+# - Publishing a GitHub release whose tag is vX.Y.Z uploads to PyPI. After that, the docs are attached to
+#   the release and shown on the site, unless it is a pre-release.
 # - Running the workflow by hand (Actions -> release -> Run workflow) uploads to TestPyPI. This can be
 #   repeated: files that TestPyPI already has are left alone.
 #
@@ -114,9 +115,38 @@ jobs:
           PY
           PYTHONPATH=/tmp/gate /tmp/venv/bin/pytest -p installed_levisim -o pythonpath= -m "not slow" -n auto
 
+  docs:
+    # built and checked before anything is uploaded, so that no version is on PyPI without docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build-docs
+      - name: Pack the docs, and try them in the site
+        # after the upload, docs.yml makes the site with these docs. What would stop it there has to show
+        # here: a broken link, a site that is too big, or an earlier release without stored docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          tar -czf "docs-${version}.tar.gz" -C docs/_build/html .
+          if [[ ! ${version} =~ ^[0-9.]+$ ]]; then
+            echo "${version} is a pre-release, which has no docs on the site"
+            exit
+          fi
+          git fetch --depth 1 origin '+refs/tags/v*:refs/tags/v*'
+          # a rehearsal runs before the version has a tag
+          git rev-parse -q --verify "refs/tags/v${version}" || git tag "v${version}"
+          python docs/assemble_site.py docs/_build/site --stored "${version}=docs/_build/html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs
+          path: docs-*.tar.gz
+          compression-level: 0
+
   publish-testpypi:
     if: github.event_name == 'workflow_dispatch'
-    needs: [test, build]
+    needs: [test, build, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -136,7 +166,7 @@ jobs:
 
   publish-pypi:
     if: github.event_name == 'release'
-    needs: [test, build]
+    needs: [test, build, docs]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -150,3 +180,24 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-docs:
+    # only now, so that the site never shows a version that pip cannot install
+    if: github.event_name == 'release' && !github.event.release.prerelease
+    needs: [docs, publish-pypi]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write    # to attach the docs to the release
+      actions: write     # to start docs.yml
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docs
+      - name: Attach the docs to the release, and publish the site with them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" docs-*.tar.gz --clobber
+          gh workflow run docs.yml --ref main
