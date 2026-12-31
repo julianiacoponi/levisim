@@ -265,7 +265,7 @@ def rewrite_notebook_docs_links(notebook_json, notebook, target, docs_dir=REPO_R
     return json.dumps(nb, ensure_ascii=False, indent=1) if changed else notebook_json
 
 
-# The API pages link to the documentation of Python and NumPy, whose sites list their link targets in an inventory
+# the API pages link to the documentation of Python and NumPy, whose sites list their link targets in an inventory
 # (None). When a site cannot be reached, the build takes the copy in docs/_inventories/ instead, which
 # docs/contributing.md says how to refresh. Set LEVISIM_DOCS_OFFLINE=1 to use only the copies
 _PUBLISHED = () if os.environ.get('LEVISIM_DOCS_OFFLINE') else (None,)

@@ -122,6 +122,7 @@ class Version:
 
     @cached_property
     def pages(self):
+        """The paths of all pages of the build"""
         return {path for path in self.files if path.endswith('.html')}
 
     @cached_property
@@ -476,6 +477,7 @@ def assemble(site, builds, stored=False):
 
 
 def main(arguments):
+    """Makes the site from the arguments of the command line"""
     parser = argparse.ArgumentParser(prog='assemble_site.py',
                                      description='Puts the docs of every version of levisim into one site')
     parser.add_argument('site', help='the folder to make')

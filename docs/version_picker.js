@@ -15,7 +15,7 @@
   // of their own and load it as a file: they get the note only
   const inSidebar = !script.hasAttribute('src');
 
-  // A reader whose page the chosen version lacks comes to its front page with ?missing=<title of the page>. The note is
+  // a reader whose page the chosen version lacks comes to its front page with ?missing=<title of the page>. The note is
   // for this visit: the title leaves the address, which the reader may copy or take to another version
   const here = new URL(location.href), missing = here.searchParams.get('missing');
   if (missing) { here.searchParams.delete('missing'); history.replaceState(null, '', here.href); }
