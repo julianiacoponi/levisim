@@ -1,8 +1,8 @@
 # Changelog
 
 All notable changes to `levisim` are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The public API may still change between
-releases.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Within 1.x the public API only grows: nothing is
+removed from it before 2.0.
 
 ## [Unreleased]
 
