@@ -367,6 +367,27 @@ def _build_notebook_gallery_hook(app):
     build_notebook_gallery()
 
 
+def _point_icons_to_the_source(app, pagename, templatename, context, doctree):
+    """
+    Points the two icons at the top of a generated page to the file that the page is made from
+
+    Furo takes every page for a file under docs/, but a page of the API comes from a module of levisim, and that of a
+    notebook from notebooks/. A notebook has the eye ("View this page") without the pencil ("Edit this page"), because
+    GitHub would open its JSON. The lists of notebooks have neither, because this file writes them.
+    """
+    folder, _, name = pagename.partition('/')
+    if folder not in ('_autosummary', '_notebooks'):
+        return
+    module = name.replace('.', '/')
+    paths = [f'notebooks/{name}.ipynb'] if folder == '_notebooks' else [f'{module}.py', f'{module}/__init__.py']
+    source = next((path for path in paths if (REPO_ROOT / path).is_file()), None)
+    repository, branch = html_theme_options['source_repository'], html_theme_options['source_branch']
+    context['theme_source_view_link'] = f'{repository}blob/{branch}/{source}'
+    context['theme_source_edit_link'] = f'{repository}edit/{branch}/{source}'
+    buttons = ['view'] if folder == '_notebooks' else ['view', 'edit']
+    context['theme_top_of_page_buttons'] = buttons if source else []
+
+
 def _copy_web_labs(app, exception):
     """Copies levisim/web/static into <outdir>/labs/ so GitHub Pages serves the Three.js labs"""
     if exception is not None or app.builder.format != 'html':
@@ -406,5 +427,6 @@ def setup(app):
     app.connect('include-read', _convert_include)
     app.connect('autodoc-process-docstring', _point_reexported_instances_to_their_docs)
     app.connect('autodoc-process-docstring', _keep_first_lines_whole, priority=400)         # before napoleon (500)
+    app.connect('html-page-context', _point_icons_to_the_source)
     app.connect('build-finished', _copy_web_labs)
     app.connect('build-finished', _copy_ga_pages)
