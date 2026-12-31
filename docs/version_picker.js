@@ -51,6 +51,8 @@
       color: var(--color-background-primary) }
     .lvv button:focus-visible, .lvv select:focus-visible { outline: 2px solid var(--color-brand-primary);
       outline-offset: -2px }
+    .lvv button[aria-pressed=true]:focus-visible { outline-color: var(--color-background-primary);
+      outline-offset: -4px }
     .lvv label { display: flex; align-items: center; gap: .5rem; color: var(--color-foreground-secondary) }
     .lvv select { flex: 1; padding: .3rem .4rem; font: inherit; border: 1px solid var(--color-background-border);
       border-radius: .4rem; background: var(--color-background-primary); color: var(--color-foreground-primary) }
@@ -67,7 +69,7 @@
     .lvv-floating button { all: unset; position: absolute; top: 0; right: 0; bottom: 0; width: 34px; text-align: center;
       font-size: 18px; cursor: pointer }
     .lvv-floating button:focus-visible { outline: 2px solid #a9ccff; outline-offset: -4px }
-    @media (max-width: 1100px) { .lvv-floating { top: auto; bottom: 8px; padding-block: 7px } }`));
+    @media (max-width: 1240px) { .lvv-floating { top: auto; bottom: 8px; padding-block: 7px } }`));
 
   if (inSidebar) {
     const box = make('div', '', { class: 'lvv' });
