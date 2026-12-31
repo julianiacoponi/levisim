@@ -544,18 +544,18 @@ def test_a_site_that_is_too_big_for_github_stops_the_run(script, builds, tmp_pat
 # ----------------------------------------------------------------------------------------------
 # the stored docs of the releases on GitHub
 # ----------------------------------------------------------------------------------------------
-GH = '''#!{python}
+GH = '''
 # stands in for gh, the command line of GitHub. A release is a folder, which holds the files that are attached to it
 import json, os, shutil, sys
 from pathlib import Path
-github, (what, *arguments) = Path({github!r}), sys.argv[1:]
+github, (what, *arguments) = Path(__file__).parents[1], sys.argv[1:]
 with open(github / 'log.txt', 'a') as log:
     print(*sys.argv[1:], file=log)
 if what == 'api':
     for release in github.glob('v*'):
         files = os.listdir(release)
-        print(json.dumps({{'tag': release.name, 'draft': 'draft' in files, 'prerelease': 'prerelease' in files,
-                          'files': files}}))
+        print(json.dumps({'tag': release.name, 'draft': 'draft' in files, 'prerelease': 'prerelease' in files,
+                          'files': files}))
 elif what == 'release':
     options = [arguments.index(argument) for argument in arguments if argument.startswith('--')]
     action, tag, *files = arguments[:min(options)]
@@ -582,9 +582,12 @@ def github(builds, tmp_path_factory, monkeypatch):
     (github / 'v2.1.0rc1/prerelease').touch()
     programs = github / 'programs'
     programs.mkdir()
-    (programs / 'gh').write_text(GH.format(python=sys.executable, github=str(github)), encoding='utf-8')
+    (programs / 'gh.py').write_text(GH, encoding='utf-8')
+    (programs / 'gh').write_text(f'#!/bin/sh\nexec "{sys.executable}" "{programs}/gh.py" "$@"\n', encoding='utf-8')
     (programs / 'gh').chmod(0o755)
     monkeypatch.setenv('PATH', f'{programs}{os.pathsep}{os.environ["PATH"]}')
+    # with this the real gh could neither read nor change anything, if a test ever reached it
+    monkeypatch.setenv('GH_TOKEN', 'none')
     return github
 
 
