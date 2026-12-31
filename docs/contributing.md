@@ -49,12 +49,17 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
      python -m pytest tests/test_packaging.py
      ```
   2. Merge to `main`. To rehearse, run the workflow by hand (*Actions → release → Run workflow*): it
-     uploads to TestPyPI, and leaves alone what TestPyPI already has of this version.
-  3. Publish a GitHub Release with the new tag `vX.Y.Z` on `main`. `.github/workflows/release.yml`
-     builds and validates (`twine check --strict`) the sdist and wheel, installs each into a clean
-     environment and runs the fast test suite against it. Then it waits for an approval and uploads to
-     PyPI via Trusted Publishing.
-  4. If the upload fails, use *Re-run failed jobs* in the same run. PyPI never takes a version twice: a
+     uploads to TestPyPI, and leaves alone what TestPyPI already has of this version. The site does not
+     change.
+  3. Publish a GitHub Release with the new tag `vX.Y.Z` on `main`. Tick *Set as a pre-release* for a
+     version such as `1.1.0rc1`, which gets no docs on the site. `.github/workflows/release.yml` builds
+     and validates (`twine check --strict`) the sdist and wheel, installs each into a clean environment
+     and runs the fast test suite against it. It also builds and checks the docs, and tries them in the
+     site. Then it waits for an approval and uploads to PyPI via Trusted Publishing.
+  4. After the upload, the workflow attaches the docs to the release (`docs-X.Y.Z.tar.gz`) and publishes
+     the site, where the new version is now the latest. Until then `docs.yml` stops on `main`, because the
+     release has no stored docs yet, and the site stays as it is.
+  5. If the upload fails, use *Re-run failed jobs* in the same run. PyPI never takes a version twice: a
      release that is broken is yanked and replaced by the next patch version. If the code has to change
      before anything is uploaded, delete the GitHub Release and also its tag
      (`git push origin --delete vX.Y.Z`), and publish again.
@@ -82,9 +87,64 @@ python docs/check_favicons.py docs/_build/html
   ```
 - `LEVISIM_DOCS_SKIP_INTERACTIVE=1` is for fast local builds: it does not regenerate the Plotly
   showcase figures.
-- All three check scripts run in `.github/workflows/docs.yml` on every PR and deploy `docs/_build/html`
-  (including the 6 web labs under `labs/`) to <https://julianiacoponi.github.io/levisim/> on push
-  to `main`.
+- `.github/actions/build-docs` runs these steps on every pull request, on `main` and before a release.
 - Common MyST/rST pitfalls caught by the checks: leave a blank line before `$$` display blocks,
   write `\lvert x \rvert` instead of `|` inside table math cells, and wrap inline `*` or trailing
   `_` in double backticks inside docstrings.
+
+## The docs of every version
+
+<https://julianiacoponi.github.io/levisim/> has the docs of the latest release at its root, those of each
+older one in a folder with its number (`1.0/` for the last 1.0.x), and those of `main` in `dev/`. A switch
+in the sidebar leads from a page to the same page of another version. A page that is new on `main` is only
+in `dev/` until the next release, and a link to it in the README leads nowhere until then.
+
+The docs of a release are built once, and stored on its page on GitHub as `docs-X.Y.Z.tar.gz`.
+`docs/assemble_site.py` puts the docs of all versions into one site, and says at its top what it changes in
+their pages. `docs.yml` does this on every push to `main` and publishes the site. If a release has no stored
+docs, if a link from one page to another is broken, or if the site has more than 950 MB (GitHub allows
+1 GB), it stops with a message, and the site stays as it is.
+
+To see the site with your changes in `dev/`, build the docs as above. Then, with
+[`gh`](https://cli.github.com), the GitHub command line, logged in:
+
+```sh
+git fetch --tags
+rm -rf docs/_build/site
+python docs/assemble_site.py docs/_build/site --stored dev=docs/_build/html
+python -m http.server --directory docs/_build/site
+```
+
+`--stored` downloads the docs of the releases. Without `gh`, give a folder for each release instead, such
+as `1.0.0=FOLDER`.
+
+### Correct the docs of a release
+
+The next patch release brings its own docs. To correct them without a release, build them again from the
+tag, here for 1.0.0:
+
+```sh
+git fetch --tags
+git worktree add -b docs-1.0.0 ../levisim-1.0.0 v1.0.0
+cd ../levisim-1.0.0
+```
+
+Correct the pages there, and on `main` too if they have the same mistake. Commit the correction and push the
+branch, because the next correction has to start from it and not from the tag. Run the commands of
+[Building these docs](#building-these-docs) in the new folder, and look at the result in the site:
+
+```sh
+cd -
+rm -rf docs/_build/site
+python docs/assemble_site.py docs/_build/site --stored 1.0.0=../levisim-1.0.0/docs/_build/html
+python -m http.server --directory docs/_build/site
+```
+
+Then replace the stored docs, and publish the site with them:
+
+```sh
+tar -czf docs/_build/docs-1.0.0.tar.gz -C ../levisim-1.0.0/docs/_build/html .
+gh release upload v1.0.0 docs/_build/docs-1.0.0.tar.gz --clobber
+gh workflow run docs.yml --ref main
+git worktree remove ../levisim-1.0.0
+```

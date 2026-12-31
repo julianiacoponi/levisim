@@ -33,8 +33,7 @@ served by `levisim-labs`, the server synchronises exact Python calculations over
 `/api/cavity/spectra`, `/api/tweezer/spectra`, `/api/tweezer/simulate`, `/api/paul/spectra`,
 `/api/magnetic/spectra`, `/api/two_tone/state`, and `/api/dark_focus/state`.
 
-Every documentation build also publishes the six browser-only labs directly on GitHub Pages
-(**zero installation**):
+The docs of each version also have its six labs, which run in the browser alone (**zero installation**):
 
 ```{raw} html
 <ul>
