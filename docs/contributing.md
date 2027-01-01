@@ -67,7 +67,8 @@ also runs `nbstripout`, trailing-whitespace checks, and YAML checks.
      stored docs yet, and the site stays as it is.
   5. If the upload fails, use *Re-run failed jobs* in the same run. PyPI never takes a version twice: a
      release that is broken is yanked and replaced by the next patch version. If the code has to change
-     before anything is uploaded, delete the GitHub Release and also its tag
+     before anything is uploaded, cancel the run if it still waits for the approval: given later, that would
+     still upload the old code. Delete the GitHub Release and also its tag
      (`git push origin --delete vX.Y.Z`), and publish again.
 
 ## Building these docs
@@ -126,8 +127,11 @@ as `1.0.0=FOLDER`.
 
 ### Correct the docs of a release
 
-The next patch release brings its own docs. To correct them without a release, build them again from the
-tag, here for 1.0.0:
+The next patch release brings its own docs. One of 1.0 starts from the tag `v1.0.0`, whose workflows do not
+store docs: bring those of `main` into its branch first, with
+`git checkout main -- .github docs/assemble_site.py docs/version_picker.js`.
+
+To correct the docs without a release, build them again from the tag, here for 1.0.0:
 
 ```sh
 git fetch --tags
@@ -141,8 +145,10 @@ tag: for that one, replace the second line above with
 `git worktree add -B docs-1.0.0 ../levisim-1.0.0 origin/docs-1.0.0`.
 
 Run the commands of [Building these docs](#building-these-docs) in the new folder, and in a new virtual
-environment without `levisim`, because `docs/conf.py` takes the version from the installed package. Then look
-at the result in the site:
+environment outside it and without `levisim`, because `docs/conf.py` takes the version from the installed
+package. The tag `v1.0.0` has no copies of the lists of link targets: build it with a connection and without
+`LEVISIM_DOCS_OFFLINE`, which leaves the links to Python and NumPy out there. Then look at the result in the
+site:
 
 ```sh
 cd -
