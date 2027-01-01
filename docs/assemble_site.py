@@ -13,15 +13,16 @@ The latest release is at the root of the site, so existing links keep working. E
 its number (1.0/, 1.1/, ...: the last patch release of each minor version), and main has dev/. Nothing is built
 again. The pages are adapted as they are copied:
 
-- every page gets the switch between the versions (docs/version_picker.js), and one that is not from the latest
-  release a line at its top that says so;
+- every page with a sidebar gets the switch between the versions (docs/version_picker.js), and every page that is not
+  from the latest release a line that says so;
 - in a release, links to the code lead to its tag, because main moves on. The pencil ("Edit this page") goes, and
   so does the eye ("View this page") where it leads to a file that the release does not have;
 - in an older version and in dev, links that name the site in full, as those of the web labs do, stay in that
   version, and a canonical link tells search engines which page to show instead: that of the latest release.
 
-Two kinds of addresses have a small page that forwards to another one: a page that only older versions have, and
-any page under the number of the latest release (2.0/guide/... while 2.0 is the latest).
+Three kinds of addresses have a small page that forwards to another one: a page that only older versions have, any
+page under the number of the latest release (2.0/guide/... while 2.0 is the latest), and a listing of the code in an
+older version, which forwards to the file on GitHub.
 
 The script stops, and leaves nothing behind, if its input is wrong, if a page has no place for the switch or the note,
 if a link from one page of the site to another is broken, or if the site is too big for GitHub Pages.
