@@ -146,6 +146,8 @@ def script(tmp_path_factory):
     # a hook or git rebase --exec names its own repository in these, and the commands below would write into it
     for name in [name for name in os.environ if name.startswith('GIT_')]:
         del os.environ[name]
+    # nor do the settings of whoever runs the tests count, such as signed tags: release.yml makes a tag too
+    os.environ['GIT_CONFIG_GLOBAL'] = os.devnull
     folder = tmp_path_factory.mktemp('repository')
     git(folder, 'init', '-q')
     for tag, files in FILES_AT_TAGS.items():
