@@ -634,6 +634,17 @@ def test_a_link_to_a_heading_with_the_number_of_the_latest_release_is_not_broken
     assert (tmp_path / 'site/index.html').is_file()
 
 
+@pytest.mark.parametrize('link', [f'{SITE_URL}2.0/guide/traps.html#nowhere', '../gone.html#nowhere'])
+def test_a_wrong_heading_behind_a_page_that_forwards_is_broken(script, builds, tmp_path, link):
+    """Else it shows only when the next release puts another page there"""
+    older, latest = (shutil.copytree(builds[version], tmp_path / version) for version in ('1.0.0', '2.0.0'))
+    (older / 'gone.html').write_text(sphinx_page('gone.html'), encoding='utf-8')
+    page = sphinx_page('guide/second_name.html', f'<a href="{link}">x</a>')
+    (latest / 'guide/second_name.html').write_text(page, encoding='utf-8')
+    with pytest.raises(SystemExit, match=re.escape(f'guide/second_name.html -> {link}')):
+        script.assemble(tmp_path / 'site', {'1.0.0': older, '2.0.0': latest})
+
+
 def test_html_that_a_page_shows_as_code_is_no_link(script, builds, tmp_path):
     """Its quotes stand in the page as they are"""
     build = shutil.copytree(builds['2.0.0'], tmp_path / 'build')

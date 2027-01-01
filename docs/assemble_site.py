@@ -355,8 +355,11 @@ def add(version, versions, site):
 
 
 def add_forwarding_pages(releases, site):
-    """Adds a page for each address that would otherwise lead nowhere"""
+    """Adds a page for each address that would otherwise lead nowhere, and returns {its path: the path of its target}"""
+    forwards = {}
+
     def add_page(path, target, reason):
+        forwards[path] = target
         target = relative_address(target)
         (site / path).parent.mkdir(parents=True, exist_ok=True)
         page = forwarding_page('../' * path.count('/') + target, SITE_URL + target, reason)
@@ -375,12 +378,13 @@ def add_forwarding_pages(releases, site):
     for path, version in last_with.items():
         add_page(path, version.home + path,
                  f'This page is not in the docs of levisim {latest.name}. It was last in those of {version.name}:')
+    return forwards
 
 
 # ----------------------------------------------------------------------------------------------
 # checks of the finished site
 # ----------------------------------------------------------------------------------------------
-def broken_links(site):
+def broken_links(site, forwards):
     """
     'page, page -> link' for each link from a page of the site to another one, or to a file, that leads nowhere
 
@@ -411,8 +415,8 @@ def broken_links(site):
         path = unquote(address.partition('?')[0]).removeprefix(SITE_URL.rstrip('/')).strip('/')
         if path not in files:
             path = f'{path}/index.html'.lstrip('/')
-        anchor = unquote(anchor)
-        # a page without any anchor forwards to another one, and keeps the part after #
+        # a page that forwards keeps the part after #. One without any anchor is a listing, which forwards to GitHub
+        path, anchor = forwards.get(path, path), unquote(anchor)
         has_anchor = not anchor or not anchors.get(path) or anchor in anchors[path]
         # the one known exception: Sphinx leaves Greek letters out of the anchor of a name such as Trap.Ωx, but not out
         # of the [docs] link to it in the listing of the code, which therefore opens the right page at its top
@@ -467,13 +471,13 @@ def assemble(site, builds, stored=False):
         draft = scratch / 'site'
         for version in versions:
             add(version, versions, draft)
-        add_forwarding_pages(releases, draft)
+        forwards = add_forwarding_pages(releases, draft)
         shutil.copyfile(PICKER, draft / PICKER.name)
 
         if print_sizes(versions, draft) > LIMIT_MB:
             raise SystemExit(f'the site is bigger than {LIMIT_MB} MB, and GitHub Pages publishes at most 1 GB: make '
                              'the docs smaller, or leave more out of the older versions in docs/assemble_site.py')
-        broken = broken_links(draft)
+        broken = broken_links(draft, forwards)
         if broken:
             raise SystemExit(f'{len(broken)} links from one page to another lead nowhere:\n    '
                              + '\n    '.join(broken[:50])
