@@ -200,18 +200,17 @@ def releases_to_download(given):
     These are the last patch releases of all minor versions since 1.0, without drafts and pre-releases. A number such as
     1.1.0 is no pre-release, whatever its box on GitHub says, which can be ticked at any time.
     """
-    listing = output_of('gh', 'api', '--paginate', f'repos/{REPOSITORY}/releases', '--jq',
-                        '.[] | {tag: .tag_name, draft, prerelease, files: [.assets[].name]}')
+    listing = output_of('gh', 'api', '--paginate', f'repos/{REPOSITORY}/releases', '--jq', '.[]')
     files = {}
-    for release in map(json.loads, listing.decode().splitlines()):
-        has_number = re.fullmatch(f'v{RELEASE}', release['tag'])
+    for release in map(json.loads, listing.splitlines()):
+        tag = release['tag_name']
+        has_number = re.fullmatch(f'v{RELEASE}', tag)
         if release['draft'] or release['prerelease'] and not has_number:
             continue
         if not has_number:
-            raise SystemExit(f'the tag {release["tag"]} is not of the form vX.Y.Z, so its docs have no place on the '
-                             'site: publish the release again with such a tag, or mark it as a pre-release if it is '
-                             'one')
-        files[release['tag'][1:]] = release['files']
+            raise SystemExit(f'the tag {tag} is not of the form vX.Y.Z, so its docs have no place on the site: publish '
+                             'the release again with such a tag, or mark it as a pre-release if it is one')
+        files[tag[1:]] = [file['name'] for file in release['assets']]
     since_first = sorted((release for release in files if numbers(release) >= numbers(FIRST_RELEASE)), key=numbers)
     last = {minor(release): release for release in since_first}
     for release in given:

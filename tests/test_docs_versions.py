@@ -696,11 +696,12 @@ from pathlib import Path
 github, (what, *arguments) = Path(__file__).parents[1], sys.argv[1:]
 with open(github / 'log.txt', 'a') as log:
     print(*sys.argv[1:], file=log)
-if what == 'api':
+if arguments == ['--paginate', 'repos/julianiacoponi/levisim/releases', '--jq', '.[]']:
     for release in github.glob('[v0-9]*'):
         files = os.listdir(release)
-        print(json.dumps({'tag': release.name, 'draft': 'draft' in files, 'prerelease': 'prerelease' in files,
-                          'files': files}))
+        print(json.dumps({'tag_name': release.name, 'name': 'levisim', 'draft': 'draft' in files,
+                          'prerelease': 'prerelease' in files,
+                          'assets': [{'name': file, 'label': ''} for file in files]}))
 elif what == 'release':
     options = [arguments.index(argument) for argument in arguments if argument.startswith('--')]
     action, tag, *files = arguments[:min(options)]
