@@ -394,6 +394,8 @@ def broken_links(site):
         text = (site / page).read_text(encoding='utf-8')
         # the script itself is dropped, but not the address of its file
         text = re.sub(r'(<script\b[^>]*>).*?</script>|<!--.*?-->', r'\1', text, flags=re.S)
+        # only what stands inside a tag counts: HTML that a page shows as code has its quotes too
+        text = ' '.join(re.findall(r'<[a-zA-Z](?:[^<>"]|"[^"]*")*>', text))
         anchors[page] = {html.unescape(anchor) for anchor in re.findall(r'\s(?:id|name)="([^"]*)"', text)}
         for link in set(re.findall(r'\s(?:href|src|poster)="([^"]*)"', text)):
             # a link that is on many pages of a folder is looked at once

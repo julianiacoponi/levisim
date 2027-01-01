@@ -634,6 +634,15 @@ def test_a_link_to_a_heading_with_the_number_of_the_latest_release_is_not_broken
     assert (tmp_path / 'site/index.html').is_file()
 
 
+def test_html_that_a_page_shows_as_code_is_no_link(script, builds, tmp_path):
+    """Its quotes stand in the page as they are"""
+    build = shutil.copytree(builds['2.0.0'], tmp_path / 'build')
+    code = '''<pre><span class="s1">'&lt;iframe width="900" src="my_lab.html"&gt;&lt;/iframe&gt;'</span></pre>'''
+    (build / 'guide/traps.html').write_text(sphinx_page('guide/traps.html', code), encoding='utf-8')
+    script.assemble(tmp_path / 'site', {'2.0.0': build})
+    assert (tmp_path / 'site/index.html').is_file()
+
+
 def test_the_one_known_broken_anchor_is_accepted(script, builds, tmp_path):
     """Sphinx leaves Greek letters out of an anchor, but not out of the [docs] link to it in a listing of the code"""
     build = shutil.copytree(builds['2.0.0'], tmp_path / 'build')
