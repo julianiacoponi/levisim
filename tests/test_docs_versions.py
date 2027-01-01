@@ -33,14 +33,16 @@ pytestmark = pytest.mark.skipif(not ASSEMBLE_SITE.is_file(), reason='needs docs/
 # invented versions
 # ----------------------------------------------------------------------------------------------
 TRAP = 'class Trap:\n    """A trap"""\n\n    @property\n    def Ωx(self):\n        return 1\n'
-# each release has the files of the one before, and these
+# each release has the files of the one before, and these. Of the pages in docs/guide/ it has only its own
 FILES_AT_TAGS = {
     'v1.0.0': {
         'levisim/trap.py': TRAP, 'levisim/examples/__init__.py': 'def main():\n    pass\n',
         'docs/index.md': '', 'docs/guide/traps.md': '', 'docs/guide/old.md': '', 'notebooks/tour.ipynb': '{}',
     },
-    'v1.1.2': {'levisim/trap.py': f'import math\n\n\n{TRAP}', 'docs/guide/first_name.md': ''},
-    'v2.0.0': {'docs/guide/second_name.md': ''},
+    'v1.1.2': {
+        'levisim/trap.py': f'import math\n\n\n{TRAP}', 'docs/guide/traps.md': '', 'docs/guide/first_name.md': '',
+    },
+    'v2.0.0': {'docs/guide/traps.md': '', 'docs/guide/second_name.md': ''},
 }
 # one page of each version that the others do not have
 ONLY_IN = {
@@ -147,6 +149,7 @@ def script(tmp_path_factory):
     folder = tmp_path_factory.mktemp('repository')
     git(folder, 'init', '-q')
     for tag, files in FILES_AT_TAGS.items():
+        shutil.rmtree(folder / 'docs/guide', ignore_errors=True)
         for path, text in files.items():
             (folder / path).parent.mkdir(parents=True, exist_ok=True)
             (folder / path).write_text(text, encoding='utf-8')
@@ -218,6 +221,8 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
     get search() { return at.search; }, replace: open,
   };
   globalThis.history = { replaceState: (state, title, to) => { at.href = new URL(to, at).href; } };
+  const later = [], wait = () => later.splice(0).forEach(run => run());       // for what happens after some time
+  globalThis.setTimeout = (run) => { later.push(run); };
   document.readyState = 'loading';
   for (const script of all('script')) {
     const source = script.getAttribute('src'), unread = [];
@@ -321,6 +326,9 @@ def test_a_release_has_no_pencil_and_no_eye_that_leads_nowhere(site, folder, tag
 
     at_tag = f'{REPO_URL}blob/{tag}/'
     assert icons('guide/traps.html') == [f'{at_tag}docs/guide/traps.md?plain=true']
+    # no other release has this page, so it takes the files at its own tag to keep the icon
+    own = ONLY_IN[tag[1:]]
+    assert icons(own) == [f'{at_tag}docs/{own.removesuffix(".html")}.md?plain=true']
     assert icons('_autosummary/levisim.examples.html') == [f'{at_tag}levisim/examples/__init__.py?plain=true']
     assert icons('_autosummary/levisim.trap.html') == [], 'docs/_autosummary/ is not in the repository'
     # what is left of an icon would take up space
@@ -481,11 +489,12 @@ def test_a_key_on_the_closed_list_opens_no_version_before_enter(site):
     typed = '''const list = all('.lvv select')[0];
         const press = (key) => list.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key }));
         press('1'); choose('1.1'); press('.'); press('0'); choose('1.0'); '''
-    before_enter, with_enter, left = open_pages(site, *(
-        ('guide/traps.html', typed + last) for last in ('', "press('Enter')", "list.dispatchEvent(new Event('blur'))")))
+    before_enter, with_enter, left, with_mouse = open_pages(site, *(('guide/traps.html', typed + last) for last in (
+        '', "press('Enter')", "list.dispatchEvent(new Event('blur'))", "wait(); choose('1.1')")))
     assert before_enter['opened'] == []
     assert with_enter['opened'] == [f'{SITE_URL}1.0/guide/traps.html']
     assert (left['opened'], left['chosen']) == ([], '2.0'), 'the list names a version that is not open'
+    assert with_mouse['opened'] == [f'{SITE_URL}1.1/guide/traps.html'], 'the key has an effect on a later choice'
 
 
 @pytest.mark.parametrize(('address', 'act', 'folder', 'title', 'version'), [
@@ -610,10 +619,13 @@ def test_a_page_without_a_place_for_the_switch_or_the_note_stops_the_run(script,
 
 def test_every_page_with_a_broken_link_is_named(script, builds, tmp_path):
     build = shutil.copytree(builds['2.0.0'], tmp_path / 'build')
-    for page in ('guide/second_name.html', 'guide/traps.html'):
-        (build / page).write_text(sphinx_page(page, '<a href="nowhere.html">x</a>'), encoding='utf-8')
-    with pytest.raises(SystemExit, match=r'guide/second_name\.html, guide/traps\.html -> nowhere\.html'):
+    # both pages also have a link to #here, and only the first has that place
+    for page, place in {'guide/second_name.html': 'here', 'guide/traps.html': 'there'}.items():
+        body = f'<a id="{place}" href="#here">x</a><a href="nowhere.html">x</a>'
+        (build / page).write_text(sphinx_page(page, body), encoding='utf-8')
+    with pytest.raises(SystemExit, match=r'guide/second_name\.html, guide/traps\.html -> nowhere\.html') as stopped:
         script.assemble(tmp_path / 'site', {'2.0.0': build})
+    assert ' guide/traps.html -> #here' in str(stopped.value)
 
 
 def test_a_link_in_full_to_a_page_that_is_gone_from_dev_is_broken(script, builds, tmp_path):
@@ -662,6 +674,10 @@ def test_the_one_known_broken_anchor_is_accepted(script, builds, tmp_path):
     (build / '_modules/levisim/trap.html').write_text(listing, encoding='utf-8')
     script.assemble(tmp_path / 'site', {'2.0.0': build})
     assert (tmp_path / 'site/index.html').is_file()
+    # any other anchor has to be there
+    (build / '_modules/levisim/trap.html').write_text(listing.replace('Trap.Ωx">[', 'Trap.x0">['), encoding='utf-8')
+    with pytest.raises(SystemExit, match=r'_modules/levisim/trap\.html -> \S+#levisim\.trap\.Trap\.x0'):
+        script.assemble(tmp_path / 'again', {'2.0.0': build})
 
 
 def size_of(folder):
@@ -801,6 +817,12 @@ def test_a_release_without_stored_docs_stops_the_run(script, github, builds, tmp
         assert f'gh release upload v{release} docs-{release}.tar.gz' in str(stopped.value)
     assert '1.1.2' not in str(stopped.value)
     assert (asked(github, 'release download'), list(tmp_path.iterdir())) == ([], [])
+
+
+def test_the_page_about_corrections_names_the_file_that_the_script_downloads(script):
+    """With another name, the corrected docs would be stored, and the site would go on with the old ones"""
+    commands = read(REPO_ROOT, 'docs/contributing.md').partition('### Correct the docs of a release')[2]
+    assert f'\ngh release upload v1.0.0 docs/_build/{script.stored_file("1.0.0")} --clobber\n' in commands
 
 
 def test_stored_docs_that_were_packed_with_their_folder_stop_the_run(script, github, builds, tmp_path):
