@@ -596,6 +596,18 @@ def test_a_broken_link_stops_the_run_and_leaves_nothing_behind(script, builds, t
     assert [path.name for path in tmp_path.iterdir()] == ['broken']
 
 
+@pytest.mark.parametrize(('old', 'new'), [
+    ('sidebar-search-container', 'another-name'), ('<article role="main">', '<main role="main">')])
+def test_a_page_without_a_place_for_the_switch_or_the_note_stops_the_run(script, builds, tmp_path, old, new):
+    """Else they would be gone without a word when furo or html_sidebars writes the pages in another way"""
+    build = shutil.copytree(builds['dev'], tmp_path / 'build')
+    page = read(build, 'guide/coming.html').replace(old, new)
+    (build / 'guide/coming.html').write_text(page, encoding='utf-8')
+    with pytest.raises(SystemExit, match=r'dev/guide/coming\.html has no search box or no article'):
+        script.assemble(tmp_path / 'site', {'2.0.0': builds['2.0.0'], 'dev': build})
+    assert [path.name for path in tmp_path.iterdir()] == ['build']
+
+
 def test_every_page_with_a_broken_link_is_named(script, builds, tmp_path):
     build = shutil.copytree(builds['2.0.0'], tmp_path / 'build')
     for page in ('guide/second_name.html', 'guide/traps.html'):

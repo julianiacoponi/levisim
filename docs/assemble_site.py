@@ -23,8 +23,8 @@ again. The pages are adapted as they are copied:
 Two kinds of addresses have a small page that forwards to another one: a page that only older versions have, and
 any page under the number of the latest release (2.0/guide/... while 2.0 is the latest).
 
-The script stops, and leaves nothing behind, if its input is wrong, if a link from one page of the site to another
-is broken, or if the site is too big for GitHub Pages.
+The script stops, and leaves nothing behind, if its input is wrong, if a page has no place for the switch or the note,
+if a link from one page of the site to another is broken, or if the site is too big for GitHub Pages.
 """
 import argparse
 import ast
@@ -65,7 +65,7 @@ TO_SITE = re.compile(rf'''(?<!>.)(?<=["'`]){re.escape(SITE_URL.rstrip('/'))}{RES
 TO_LISTING = re.compile(r'(?<=href=")(?:\.\./)*_modules/([^"#]+)\.html(?:#([^"]*))?(?=")')
 ICON = re.compile(r'<div class="(view|edit)-this-page">.*?</div>', re.S)
 CANONICAL = re.compile(r'<link rel="canonical"[^>]*>')
-# where the switch and the note about a newer version go. The web labs and the geometric algebra page have no sidebar
+# where the switch and the note about a newer version go, in the pages that Sphinx and furo write
 SEARCH = re.compile(r'<form\b[^>]*\bsidebar-search-container\b')
 ARTICLE = re.compile(r'<article\b[^>]*>')
 
@@ -298,10 +298,14 @@ def adapted(text, path, version, versions):
     with_page = ' '.join(other.name for other in versions if path in other.pages)
     data = (f'data-root="{up}" data-version="{version.name}" data-page="{relative_address(path)}" '
             f'data-versions="{names}" data-with-page="{with_page}"')
-    if not SEARCH.search(text):
+    if path.startswith(('labs/', 'ga/')):
         # a web lab, or the geometric algebra page: its note lies over the page, and nothing there waits for the script
         picker = f'<script async src="{up}{PICKER.name}" {data}></script>'
         return text.replace('</head>', f'{canonical}{picker}</head>', 1)
+    if not (SEARCH.search(text) and ARTICLE.search(text)):
+        raise SystemExit(f'{version.home}{path} has no search box or no article, and the switch and the note go in '
+                         'front of these: put them back (html_sidebars in docs/conf.py), or adapt SEARCH and ARTICLE '
+                         'in docs/assemble_site.py to what furo writes now')
     # the script stands in the sidebar, and makes the switch before the browser reads the list of pages below it. The
     # note is a part of the page. So nothing moves once the page is on the screen, and the note needs no JavaScript. It
     # stands in front of the article, because the search shows the text of the article under each result
