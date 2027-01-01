@@ -425,7 +425,8 @@ def test_nothing_moves_on_the_screen_when_the_switch_and_the_note_come_in(site):
 
 def test_an_older_version_says_so_without_javascript_too(site):
     def first_line(page):
-        line = re.search(r'<article\b[^>]*>(?:<p class="lvv-note">(.*?)</p>)?', read(site, page))[1]
+        # in front of the article, because the search shows the text of the article under each result
+        line = re.search(r'(?:<p class="lvv-note">(.*?)</p>)?<article\b', read(site, page))[1]
         return re.sub('<[^>]*>', '', line or '')
 
     assert first_line('1.0/guide/traps.html') == 'These docs describe levisim 1.0. Go to 2.0, the latest release.'

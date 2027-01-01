@@ -303,10 +303,11 @@ def adapted(text, path, version, versions):
         picker = f'<script async src="{up}{PICKER.name}" {data}></script>'
         return text.replace('</head>', f'{canonical}{picker}</head>', 1)
     # the script stands in the sidebar, and makes the switch before the browser reads the list of pages below it. The
-    # note is a part of the page. So nothing moves once the page is on the screen, and the note needs no JavaScript
+    # note is a part of the page. So nothing moves once the page is on the screen, and the note needs no JavaScript. It
+    # stands in front of the article, because the search shows the text of the article under each result
     switch = f'<script {data}>{PICKER.read_text(encoding="utf-8")}</script>'
     text = SEARCH.sub(lambda search: switch + search[0], text.replace('</head>', f'{canonical}</head>', 1), count=1)
-    return ARTICLE.sub(lambda start: start[0] + note(path, version, versions, up), text, count=1)
+    return ARTICLE.sub(lambda start: note(path, version, versions, up) + start[0], text, count=1)
 
 
 def note(path, version, versions, up):

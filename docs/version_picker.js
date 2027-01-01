@@ -56,7 +56,7 @@
     .lvv label { display: flex; align-items: center; gap: .5rem; color: var(--color-foreground-secondary) }
     .lvv select { flex: 1; padding: .3rem .4rem; font: inherit; border: 1px solid var(--color-background-border);
       border-radius: .4rem; background: var(--color-background-primary); color: var(--color-foreground-primary) }
-    .lvv-note { display: flow-root; margin: .8rem 0 1.2rem; padding: .6rem .9rem; font-size: .9rem;
+    .lvv-note { display: flow-root; margin: .8rem 0 1.2rem; padding: .6rem .9rem; font-size: .9rem; line-height: 1.5;
       border-left: 4px solid var(--color-brand-primary); border-radius: .25rem;
       background: var(--color-background-secondary) }
     .lvv-floating { position: fixed; z-index: 19; top: 66px; left: 50%; transform: translateX(-50%);
@@ -111,7 +111,7 @@
     const box = make('p', '', { class: inSidebar ? 'lvv-note' : 'lvv-note lvv-floating' });
     box.append(...parts);
     if (inSidebar) {
-      document.querySelector('article').prepend(box);
+      document.querySelector('.lvv-note, article').before(box);
       return;
     }
     const close = make('button', '×', { type: 'button', 'aria-label': 'Close this note' });
