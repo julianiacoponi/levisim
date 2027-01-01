@@ -856,6 +856,7 @@ def test_the_docs_are_built_and_checked_in_one_place():
 
 def test_nothing_is_uploaded_before_the_docs_are_built_nor_shown_before_the_upload():
     jobs = jobs_of('release.yml')
+    assert jobs['docs'].get('needs') == 'build', 'with a wrong tag, it would advise to attach the docs to that release'
     assert 'docs' in jobs['publish-pypi']['needs']
     assert set(jobs['publish-docs']['needs']) == {'docs', 'publish-pypi'}
     assert '!github.event.release.prerelease' in jobs['publish-docs']['if']
