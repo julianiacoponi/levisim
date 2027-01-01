@@ -887,24 +887,32 @@ def test_a_release_with_the_wrong_box_for_pre_releases_is_not_uploaded(
 
 
 def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_path, monkeypatch):
-    """The shell steps of the two workflows as GitHub runs them one after the other, for an invented release 2.1.0"""
+    """
+    The shell steps of the two workflows as GitHub runs them one after the other, for an invented release 2.1.0
+
+    The settings around the steps are compared too, because publish-docs first runs when the package is on PyPI.
+    """
     pytest.importorskip('tomllib')
     if shutil.which('bash') is None:
         pytest.skip('needs bash')
     (github / 'programs/python').symlink_to(sys.executable)
     monkeypatch.setenv('GITHUB_REF_NAME', 'v2.1.0')
 
-    def checkout(folder, build):
+    def checkout(folder, build, version='2.1.0'):
         """What a job has when its docs are built: a clone without tags, and docs/_build/html"""
         git(tmp_path, 'clone', '-q', '--depth', '1', '--no-tags', f'file://{origin}', folder)
         for name in ('assemble_site.py', 'version_picker.js'):
             shutil.copy(REPO_ROOT / 'docs' / name, tmp_path / folder / 'docs')
-        (tmp_path / folder / 'pyproject.toml').write_text('[project]\nversion = "2.1.0"\n', encoding='utf-8')
+        (tmp_path / folder / 'pyproject.toml').write_text(f'[project]\nversion = "{version}"\n', encoding='utf-8')
         shutil.copytree(build, tmp_path / folder / 'docs/_build/html')
 
     def run(workflow, job, folder):
         for step in jobs_of(workflow)[job]['steps']:
             if 'run' in step:
+                # gh takes the repository from a clone, which publish-docs does not have. The script names it itself
+                needed = ['GH_TOKEN'] if 'gh ' in step['run'] or '--stored' in step['run'] else []
+                needed += ['GH_REPO'] if 'gh ' in step['run'] else []
+                assert set(needed) <= set(step.get('env', {})), step['name']
                 command = ['bash', '-e', '-c', step['run']]
                 done = subprocess.run(command, cwd=tmp_path / folder, capture_output=True, text=True)
                 assert done.returncode == 0, done.stdout + done.stderr
@@ -916,23 +924,35 @@ def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_pa
     run('release.yml', 'docs', 'release')
     assert (tmp_path / 'release/docs/_build/site/dev/index.html').is_file(), 'docs.yml puts dev/ into the site too'
     # a pre-release is packed too, and tried in no site
-    checkout('candidate', builds['2.0.0'])
-    (tmp_path / 'candidate/pyproject.toml').write_text('[project]\nversion = "2.1.0rc1"\n', encoding='utf-8')
+    checkout('candidate', builds['2.0.0'], '2.1.0rc1')
     run('release.yml', 'docs', 'candidate')
     assert (tmp_path / 'candidate/docs-2.1.0rc1.tar.gz').is_file()
+    # a patch release takes the place of the one before it. This one has its tag, and is not in the list of GitHub yet
+    git(origin, 'tag', 'v2.0.1')
+    checkout('patch', builds['2.0.0'], '2.0.1')
+    run('release.yml', 'docs', 'patch')
+    assert (tmp_path / 'patch/docs/_build/site/index.html').is_file()
     assert asked(github, 'release upload') == asked(github, 'workflow run') == []
     # the release is out, and what it stored starts docs.yml
     git(origin, 'tag', 'v2.1.0')
     (github / 'v2.1.0/draft').unlink()
     (tmp_path / 'downloaded').mkdir()
-    shutil.copy(tmp_path / 'release/docs-2.1.0.tar.gz', tmp_path / 'downloaded')
+    jobs = jobs_of('release.yml')
+    [kept, fetched] = [step['with'] for job in ('docs', 'publish-docs') for step in jobs[job]['steps']
+                       if 'load-artifact' in step.get('uses', '')]
+    assert kept['name'] == fetched['name']
+    for file in (tmp_path / 'release').glob(kept['path']):
+        shutil.copy(file, tmp_path / 'downloaded')
+    assert jobs['publish-docs']['permissions'] == {'contents': 'write', 'actions': 'write'}
     run('release.yml', 'publish-docs', 'downloaded')
     assert asked(github, 'workflow run') == [['docs.yml', '--ref', 'main']]
     checkout('main', builds['dev'])
     run('docs.yml', 'build', 'main')
     # what is published, and not only after a push
     jobs = jobs_of('docs.yml')
-    [upload] = [step for step in jobs['build']['steps'] if 'upload-pages-artifact' in step.get('uses', '')]
-    assert upload['if'] == jobs['deploy']['if'] == "github.ref == 'refs/heads/main'"
+    [assemble, upload] = [step for step in jobs['build']['steps'] if 'docs/_build/site' in str(step)]
+    assert assemble['if'] == upload['if'] == jobs['deploy']['if'] == "github.ref == 'refs/heads/main'"
+    assert jobs['deploy']['needs'] == 'build'
+    assert '\n  workflow_dispatch:\n' in read(REPO_ROOT, '.github/workflows/docs.yml'), 'release.yml cannot start it'
     [page] = open_pages(tmp_path / 'main' / upload['with']['path'], '')
     assert page['list'] == ['in development', '2.1 (latest)', '2.0', '1.1', '1.0']
