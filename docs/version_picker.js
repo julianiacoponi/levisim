@@ -130,10 +130,10 @@
     if (version !== latest) {
       const isInLatest = withPage.includes(latest), written = document.querySelector('.lvv-note a');
       const link = written || make('a', isInLatest ? `Go to ${latest}` : `the docs of ${latest}`);
-      // to the same place, with the same search. The reader may have moved on the page before the click
+      // to the same place, with the same search, also when the reader has gone to another heading
       const keepPlace = () => { link.href = addressIn(latest); };
       keepPlace();
-      link.addEventListener('click', keepPlace);
+      addEventListener('hashchange', keepPlace);
       if (!written) {
         note(`This page belongs to levisim ${thisVersion}. `, isInLatest ? '' : 'This page is not in ', link,
           ', the latest release.');

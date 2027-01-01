@@ -214,7 +214,7 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
   document.title = /<title>([^<]*)/.exec(html)[1];
   globalThis.location = {
     get href() { return at.href; }, set href(to) { open(to); },
-    get hash() { return at.hash; }, set hash(to) { at.hash = to; },
+    get hash() { return at.hash; }, set hash(to) { at.hash = to; dispatchEvent(new Event('hashchange')); },
     get search() { return at.search; }, replace: open,
   };
   globalThis.history = { replaceState: (state, title, to) => { at.href = new URL(to, at).href; } };
@@ -506,10 +506,11 @@ def test_a_page_that_the_chosen_version_lacks_leads_to_its_front_page(site, addr
 
 
 def test_an_older_version_says_that_a_newer_one_exists(site):
-    # the reader of the first page has gone to a heading since it was opened
+    # the reader of the first page has gone to a heading since it was opened. The link has to know that before a click,
+    # because the middle button and "Copy link" send none
     older, gone, in_development, latest = open_pages(
-        site, ('1.0/guide/traps.html', 'location.hash = "#title"; all(".lvv-note a")[0].click()'), '1.0/guide/old.html',
-        'dev/guide/traps.html', 'guide/traps.html')
+        site, ('1.0/guide/traps.html', 'location.hash = "#title"'), '1.0/guide/old.html', 'dev/guide/traps.html',
+        'guide/traps.html')
     assert older['notes'] == ['These docs describe levisim 1.0. Go to 2.0, the latest release.']
     assert older['links'] == {'Go to 2.0': f'{SITE_URL}guide/traps.html#title'}
     assert gone['notes'] == [
