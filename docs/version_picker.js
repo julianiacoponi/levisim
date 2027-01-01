@@ -120,8 +120,12 @@
     document.body.append(box);
   }
 
-  /** The notes, once the browser has read the page to its end */
+  /** The notes, as soon as the article is there and before it shows. That of a lab waits for the end of the page */
   function addNotes() {
+    if (document.readyState === 'loading' && !(inSidebar && document.querySelector('article'))) {
+      requestAnimationFrame(addNotes);
+      return;
+    }
     const thisVersion = version === 'dev' ? 'in development' : version;
     if (version !== latest) {
       const isInLatest = withPage.includes(latest), written = document.querySelector('.lvv-note a');
@@ -137,6 +141,5 @@
     }
     if (missing) note(`"${missing}" is not in the docs of levisim ${thisVersion}. This is their front page.`);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addNotes);
-  else addNotes();
+  addNotes();
 })();

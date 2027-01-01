@@ -210,7 +210,7 @@ const choose = (version) => {
 process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
   const html = readFileSync(new URL(file), 'utf8'), at = new URL(address), opened = [];
   const open = (to) => { opened.push(new URL(to, at).href); };
-  installPage(html, { canvas: () => {} });
+  const page = installPage(html, { canvas: () => {} }), notes = () => all('.lvv-note').map(note => note.textContent);
   document.title = /<title>([^<]*)/.exec(html)[1];
   globalThis.location = {
     get href() { return at.href; }, set href(to) { open(to); },
@@ -218,18 +218,30 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
     get search() { return at.search; }, replace: open,
   };
   globalThis.history = { replaceState: (state, title, to) => { at.href = new URL(to, at).href; } };
+  document.readyState = 'loading';
   for (const script of all('script')) {
-    const source = script.getAttribute('src');
+    const source = script.getAttribute('src'), unread = [];
+    // a script that stands in the page runs before the browser has read what comes after it
+    for (let node = script; !source && node.parentElement; node = node.parentElement) {
+      const siblings = node.parentElement.childNodes;
+      unread.push([siblings, siblings.splice(siblings.indexOf(node) + 1)]);
+    }
     vm.runInThisContext(source ? readFileSync(new URL(source, file), 'utf8') : script.textContent);
+    unread.forEach(([siblings, rest]) => siblings.push(...rest));
   }
+  page.frames();
+  const atFirst = notes();      // when the page first shows, which may be long before its scripts are loaded
+  document.readyState = 'complete';
+  page.frames();
   eval(act);
   return {
     opened,
     address: at.href,
+    atFirst,
     chosen: all('.lvv select')[0]?.value,
     list: all('.lvv option').map(option => option.textContent),
     buttons: all('.lvv button').map(button => [button.textContent, button.getAttribute('aria-pressed')]),
-    notes: all('.lvv-note').map(note => note.textContent),
+    notes: notes(),
     links: Object.fromEntries(all('.lvv-note a').map(link => [link.textContent, link.href])),
   };
 })));
@@ -486,6 +498,7 @@ def test_a_page_that_the_chosen_version_lacks_leads_to_its_front_page(site, addr
     assert re.split('[?#]', target)[0] == folder
     front, left_again = open_pages(site, target, (target, 'choose("dev")'))
     assert front['notes'][0] == f'"{title}" is not in the docs of levisim {version}. This is their front page.'
+    assert front['atFirst'] == front['notes'], 'the note comes in later, and moves the page'
     # the reader neither copies the title with the address nor takes it to another version
     assert front['address'] == SITE_URL + folder
     assert not any('missing' in link for link in front['links'].values())
