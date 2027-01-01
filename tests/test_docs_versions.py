@@ -750,6 +750,13 @@ def test_the_stored_docs_of_every_release_are_downloaded(script, github, builds,
     assert [path.name for path in tmp_path.iterdir()] == ['site']
 
 
+def test_a_release_stays_on_the_site_when_it_is_marked_as_a_pre_release(script, github, builds, tmp_path):
+    """The box on GitHub can be ticked at any time. The number says what a release is, as in release.yml"""
+    (github / 'v2.0.0/prerelease').touch()
+    script.assemble(tmp_path / 'site', {'dev': builds['dev']}, stored=True)
+    assert open_pages(tmp_path / 'site', '')[0]['list'] == ['in development', '2.0 (latest)', '1.1', '1.0']
+
+
 def test_a_failure_of_gh_stops_the_run(script, github, builds, tmp_path):
     (github / 'programs/gh').write_text('#!/bin/sh\nexit 1\n', encoding='utf-8')
     with pytest.raises(SystemExit, match='this command failed.* gh api --paginate'):

@@ -197,15 +197,17 @@ def releases_to_download(given):
     """
     The releases whose stored docs the site needs besides those that are `given`
 
-    These are the last patch releases of all minor versions since 1.0, without drafts and pre-releases.
+    These are the last patch releases of all minor versions since 1.0, without drafts and pre-releases. A number such as
+    1.1.0 is no pre-release, whatever its box on GitHub says, which can be ticked at any time.
     """
     listing = output_of('gh', 'api', '--paginate', f'repos/{REPOSITORY}/releases', '--jq',
                         '.[] | {tag: .tag_name, draft, prerelease, files: [.assets[].name]}')
     files = {}
     for release in map(json.loads, listing.decode().splitlines()):
-        if release['draft'] or release['prerelease']:
+        has_number = re.fullmatch(f'v{RELEASE}', release['tag'])
+        if release['draft'] or release['prerelease'] and not has_number:
             continue
-        if not re.fullmatch(f'v{RELEASE}', release['tag']):
+        if not has_number:
             raise SystemExit(f'the tag {release["tag"]} is not of the form vX.Y.Z, so its docs have no place on the '
                              'site: publish the release again with such a tag, or mark it as a pre-release if it is '
                              'one')
