@@ -221,6 +221,7 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
   const open = (to) => { opened.push(new URL(to, at).href); };
   const page = installPage(html, { canvas: () => {} }), notes = () => all('.lvv-note').map(note => note.textContent);
   document.title = /<title>([^<]*)/.exec(html)[1];
+  document.documentElement.className = /<html class="([^"]*)"/.exec(html)?.[1] ?? '';
   globalThis.location = {
     get href() { return at.href; }, set href(to) { open(to); },
     get hash() { return at.hash; }, set hash(to) { at.hash = to; dispatchEvent(new Event('hashchange')); },
@@ -241,7 +242,8 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
     unread.forEach(([siblings, rest]) => siblings.push(...rest));
   }
   page.frames();
-  const atFirst = notes();      // when the page first shows, which may be long before its scripts are loaded
+  // when the page first shows, which may be long before its scripts are loaded
+  const atFirst = notes(), htmlClass = document.documentElement.className;
   document.readyState = 'complete';
   page.frames();
   eval(act);
@@ -249,6 +251,7 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
     opened,
     address: at.href,
     atFirst,
+    htmlClass,
     chosen: all('.lvv select')[0]?.value,
     list: all('.lvv option').map(option => option.textContent),
     buttons: all('.lvv button').map(button => [button.textContent, button.getAttribute('aria-pressed')]),
@@ -447,6 +450,9 @@ def test_nothing_moves_on_the_screen_when_the_switch_and_the_note_come_in(site):
         page = read(site, f'{folder}guide/traps.html')
         assert not re.search(r'\b(src|defer|async)\b', tag(page)[0]), 'the page may show before this script has run'
         assert page.index('class="sidebar-brand"') < tag(page).start() < page.index('class="sidebar-search-container"')
+    # with the class no-js, furo hides its button for light and dark until the page is read to its end. Then the button
+    # takes room from the note beside it, which may need one more line
+    assert [page['htmlClass'] for page in open_pages(site, 'guide/traps.html', 'dev/guide/coming.html')] == ['', '']
     # the note of a web lab lies over the lab, whose own scripts do not wait for it
     assert re.search(r'\basync\b', tag(read(site, '1.0/labs/trap/index.html'))[0])
 

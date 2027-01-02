@@ -7,6 +7,9 @@
    get their note from it. Its tag says all that it needs: which version and page this is, which versions there are (the
    docs in development, then the releases from new to old), and which of them have this page. */
 (() => {
+  // furo hides its button for light and dark with this class until the page is read to its end. The button then takes
+  // room from the note beside it, which could need one more line and move the page
+  document.documentElement.classList.remove('no-js');
   const script = document.querySelector('script[data-with-page]'), { version, page } = script.dataset;
   const versions = script.dataset.versions.split(' '), withPage = script.dataset.withPage.split(' ');
   const latest = versions.find(name => name !== 'dev'), first = versions[versions.length - 1];
