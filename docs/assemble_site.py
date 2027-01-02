@@ -390,7 +390,9 @@ def broken_links(site, forwards):
     """
     'page, page -> link' for each link from a page of the site to another one, or to a file, that leads nowhere
 
-    Links that a script writes are not seen. For the web labs, the tests compare them with the files in docs/.
+    It reads `href`, `src` and `poster` in double quotes, as Sphinx and the web labs write them, and addresses in full
+    that begin with https. Links that a script writes are not seen. For the web labs, the tests compare them with the
+    files in docs/.
     """
     files = {path.relative_to(site).as_posix() for path in site.rglob('*') if path.is_file()}
     anchors, links = {}, {}
