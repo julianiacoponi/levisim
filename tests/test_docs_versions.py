@@ -571,6 +571,13 @@ def test_the_standalone_pages_have_the_note_and_no_switch(site, page):
     assert closed['notes'] == latest['notes'] == []
 
 
+def test_the_style_has_the_rules_for_small_screens(site):
+    """In a browser, long names of API pages stay inside the note, and in a low window the whole menu scrolls"""
+    [page] = open_pages(site, 'guide/traps.html')
+    assert re.search(r'\.lvv-note {[^}]*overflow-wrap: anywhere', page['style'])
+    assert re.search(r'@media \(max-height: 28rem\) {\s*\.sidebar-sticky { overflow-y: auto }', page['style'])
+
+
 def test_with_one_release_there_is_a_list_and_no_button(script, builds, tmp_path):
     script.assemble(tmp_path / 'site', {'1.0.0': builds['1.0.0'], 'dev': builds['dev']})
     [page] = open_pages(tmp_path / 'site', ('guide/traps.html', 'choose("dev")'))

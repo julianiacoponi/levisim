@@ -60,8 +60,13 @@
     .lvv label { display: flex; align-items: center; gap: .5rem; color: var(--color-foreground-secondary) }
     .lvv select { flex: 1; padding: .3rem .4rem; font: inherit; border: 1px solid var(--color-background-border);
       border-radius: .4rem; background: var(--color-background-primary); color: var(--color-foreground-primary) }
+    /* in a low window, such as a phone on its side, the whole menu scrolls: the list of pages has no room there */
+    @media (max-height: 28rem) {
+      .sidebar-sticky { overflow-y: auto }
+      .sidebar-scroll { flex: none; overflow: visible }
+    }
     .lvv-note { display: flow-root; margin: .8rem 0 1.2rem; padding: .6rem .9rem; font-size: .9rem; line-height: 1.5;
-      border-left: 4px solid var(--color-brand-primary); border-radius: .25rem;
+      overflow-wrap: anywhere; border-left: 4px solid var(--color-brand-primary); border-radius: .25rem;
       background: var(--color-background-secondary) }
     .lvv-floating { position: fixed; z-index: 19; top: 66px; left: 50%; transform: translateX(-50%);
       box-sizing: border-box; width: max-content; max-width: calc(100vw - 16px); margin: 0; padding: 3px 40px 3px 14px;
