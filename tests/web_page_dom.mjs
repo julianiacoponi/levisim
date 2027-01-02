@@ -233,7 +233,7 @@ export function installPage(html, { canvas }) {
   };
   root.querySelectorAll('canvas').forEach(canvas);
   const document = {
-    documentElement: root, head: root.querySelector('head'), body: root.querySelector('body'), activeElement: null, fullscreenElement: null, hidden: false,
+    documentElement: root, head: root.querySelector('head'), get body() { return root.querySelector('body'); }, activeElement: null, fullscreenElement: null, hidden: false,
     createElement: create, createElementNS: (_, tag) => create(tag), createTextNode: (text) => new PageText(text),
     createDocumentFragment: () => new PageElement('fragment'),
     createTreeWalker: () => ({ nextNode: () => null }),      // used to set _{...} as subscripts: left as text here

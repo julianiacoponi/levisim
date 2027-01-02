@@ -61,8 +61,9 @@ def icons(pagename, suffix):
 ])
 def test_the_icons_of_a_page_lead_to_the_file_that_it_is_made_from(pagename, suffix, source, shown):
     links = icons(pagename, suffix)
-    for address in links.values():
-        path = re.fullmatch(r'https://github\.com/julianiacoponi/levisim/(?:blob|edit)/main/(.+)', address)[1]
+    for icon, address in links.items():
+        kind = {'view': 'blob', 'edit': 'edit'}[icon]
+        path = re.fullmatch(rf'https://github\.com/julianiacoponi/levisim/{kind}/main/(.+)', address)[1]
         assert (REPO_ROOT / path).is_file(), f'{path} is not in the repository'
         assert path == source
     assert set(links) == shown

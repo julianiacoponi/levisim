@@ -51,10 +51,10 @@ ONLY_IN = {
 }
 SPHINX_PAGE = '''<!doctype html>
 <html class="no-js" lang="en" data-content_root="{up}">
-<head><title>{title} - levisim</title></head>
+<head><title>{title} - levisim</title><script src="{up}_static/theme.js?v=1"></script></head>
 <body>
 <aside>
-  <a class="sidebar-brand" href="{up}index.html">levisim</a>
+  <a class="sidebar-brand" href="{up}index.html"><img src="{up}_static/brand/logo.png">levisim</a>
   <form class="sidebar-search-container" action="{up}search.html"></form>
 </aside>
 <div class="content-icon-container"><div class="view-this-page">
@@ -124,11 +124,14 @@ def make_build(folder, version, head=lambda path: ''):
     files = {path: text.replace('</head>', f'{head(path)}</head>') for path, text in pages.items()}
     files |= {
         'objects.inv': f'inventory of {version}', '_sources/index.md.txt': '', '_static/brand/film.gif': 'x' * 101_000,
+        '_static/theme.js': '',
         'labs/shared/links.js': f"const DOCS = '{SITE_URL}', code = (path) => `{REPO_URL}blob/main/${{path}}`;\n",
     }
     for path, text in files.items():
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
         (folder / path).write_text(text, encoding='utf-8')
+    # a big picture, which an older version keeps because its pages show it. It cannot be read as text
+    (folder / '_static/brand/logo.png').write_bytes(b'\x89PNG' + bytes(101_000))
     return folder
 
 
@@ -208,6 +211,7 @@ const all = (selector) => document.querySelectorAll(selector);
 const press = (text) => all('button').find(button => button.textContent === text).click();
 const choose = (version) => {
   const list = all('.lvv select')[0];
+  if (!list.options.some(option => option.value === version)) throw new Error(`the list has no entry ${version}`);
   list.value = version;
   list.dispatchEvent(new Event('change', { bubbles: true }));
 };
@@ -228,8 +232,8 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
   document.readyState = 'loading';
   for (const script of all('script')) {
     const source = script.getAttribute('src'), unread = [];
-    // a script that stands in the page runs before the browser has read what comes after it
-    for (let node = script; !source && node.parentElement; node = node.parentElement) {
+    // a script runs before the browser has read what comes after it: one in the page always, and one in a file may
+    for (let node = script; node.parentElement; node = node.parentElement) {
       const siblings = node.parentElement.childNodes;
       unread.push([siblings, siblings.splice(siblings.indexOf(node) + 1)]);
     }
@@ -249,6 +253,8 @@ process.stdout.write(JSON.stringify(visits.map(([file, address, act]) => {
     list: all('.lvv option').map(option => option.textContent),
     buttons: all('.lvv button').map(button => [button.textContent, button.getAttribute('aria-pressed')]),
     notes: notes(),
+    classes: all('.lvv-note').map(note => note.className),
+    style: all('style').map(style => style.textContent).join(''),
     links: Object.fromEntries(all('.lvv-note a').map(link => [link.textContent, link.href])),
   };
 })));
@@ -538,6 +544,10 @@ def test_the_standalone_pages_have_the_note_and_no_switch(site, page):
     assert older['notes'] == ['This page belongs to levisim 1.0. Go to 2.0, the latest release.×']
     assert older['links'] == {'Go to 2.0': f'{SITE_URL}{page}'}
     assert older['list'] == []
+    # without its place, the note lies behind the lab or below it. One missing brace is enough for that
+    assert older['classes'] == ['lvv-note lvv-floating']
+    assert re.search(r'\.lvv-floating {[^}]*position: fixed', older['style'])
+    assert older['style'].count('{') == older['style'].count('}')
     assert closed['notes'] == latest['notes'] == []
 
 
@@ -617,6 +627,13 @@ def test_a_page_without_a_place_for_the_switch_or_the_note_stops_the_run(script,
     with pytest.raises(SystemExit, match=r'dev/guide/coming\.html has no search box or no article'):
         script.assemble(tmp_path / 'site', {'2.0.0': builds['2.0.0'], 'dev': build})
     assert [path.name for path in tmp_path.iterdir()] == ['build']
+
+
+def test_a_link_is_looked_at_in_every_version_that_has_it(script, builds, tmp_path):
+    build = shutil.copytree(builds['dev'], tmp_path / 'build')
+    (build / '_autosummary/levisim.trap.html').unlink()
+    with pytest.raises(SystemExit, match=r'dev/guide/traps\.html -> \.\./_autosummary/levisim\.trap\.html'):
+        script.assemble(tmp_path / 'site', {**builds, 'dev': build})
 
 
 def test_every_page_with_a_broken_link_is_named(script, builds, tmp_path):
@@ -881,7 +898,7 @@ def test_the_docs_are_built_and_checked_in_one_place():
 def test_nothing_is_uploaded_before_the_docs_are_built_nor_shown_before_the_upload():
     jobs = jobs_of('release.yml')
     assert jobs['docs'].get('needs') == 'build', 'with a wrong tag, it would advise to attach the docs to that release'
-    assert 'docs' in jobs['publish-pypi']['needs']
+    assert set(jobs['publish-pypi']['needs']) == {'test', 'build', 'docs'}, 'an upload cannot be taken back'
     assert set(jobs['publish-docs']['needs']) == {'docs', 'publish-pypi'}
     assert '!github.event.release.prerelease' in jobs['publish-docs']['if']
 
@@ -977,6 +994,7 @@ def test_the_docs_of_a_new_release_reach_the_site(script, github, builds, tmp_pa
     [assemble, upload] = [step for step in jobs['build']['steps'] if 'docs/_build/site' in str(step)]
     assert assemble['if'] == upload['if'] == jobs['deploy']['if'] == "github.ref == 'refs/heads/main'"
     assert jobs['deploy']['needs'] == 'build'
-    assert '\n  workflow_dispatch:\n' in read(REPO_ROOT, '.github/workflows/docs.yml'), 'release.yml cannot start it'
+    triggers = '\non:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:\n'
+    assert triggers in read(REPO_ROOT, '.github/workflows/docs.yml'), 'release.yml starts it with the last of these'
     [page] = open_pages(tmp_path / 'main' / upload['with']['path'], '')
     assert page['list'] == ['in development', '2.1 (latest)', '2.0', '1.1', '1.0']
