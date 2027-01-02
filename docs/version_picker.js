@@ -24,7 +24,8 @@
   function addressIn(name) {
     const home = new URL(name === latest ? './' : `${name}/`, root);
     if (withPage.includes(name)) return new URL(page, home).href + location.search + location.hash;
-    home.searchParams.set('missing', document.title.replace(/ - levisim$/, ''));
+    // the note shows no maths, so a title with \(x\) goes there with a plain x
+    home.searchParams.set('missing', document.title.replace(/ - levisim$/, '').replace(/\\[()]/g, ''));
     return home.href;
   }
 
@@ -108,7 +109,8 @@
 
   /** Shows a line at the top of the page, or over a page that has a layout of its own, where it can be closed */
   function note(...parts) {
-    const box = make('p', '', { class: inSidebar ? 'lvv-note' : 'lvv-note lvv-floating' });
+    // MathJax leaves it alone, because the title of a missing page comes from the address, and TeX can hold a script
+    const box = make('p', '', { class: inSidebar ? 'lvv-note mathjax_ignore' : 'lvv-note lvv-floating' });
     box.append(...parts);
     if (inSidebar) {
       document.querySelector('.lvv-note, article').before(box);

@@ -516,10 +516,18 @@ def test_a_page_that_the_chosen_version_lacks_leads_to_its_front_page(site, addr
     front, left_again = open_pages(site, target, (target, 'choose("dev")'))
     assert front['notes'][0] == f'"{title}" is not in the docs of levisim {version}. This is their front page.'
     assert front['atFirst'] == front['notes'], 'the note comes in later, and moves the page'
+    # anybody can write an address with a text of their own, and MathJax would make a link or a script of the TeX in it
+    assert front['classes'][0] == 'lvv-note mathjax_ignore'
     # the reader neither copies the title with the address nor takes it to another version
     assert front['address'] == SITE_URL + folder
     assert not any('missing' in link for link in front['links'].values())
     assert left_again['opened'] == [f'{SITE_URL}dev/']
+
+
+def test_a_title_with_maths_is_named_without_its_marks(site):
+    act = r'document.title = "Motion along \\(x\\) - levisim"; choose("1.1")'
+    [page] = open_pages(site, ('guide/second_name.html', act))
+    assert page['opened'] == [f'{SITE_URL}1.1/?missing=Motion+along+x']
 
 
 def test_an_older_version_says_that_a_newer_one_exists(site):
