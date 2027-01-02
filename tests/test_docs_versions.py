@@ -871,6 +871,16 @@ def test_the_page_about_corrections_names_the_file_that_the_script_downloads(scr
     assert f'\ngh release upload v1.0.0 docs/_build/{script.stored_file("1.0.0")} --clobber\n' in commands
 
 
+def test_a_patch_release_of_1_0_keeps_its_own_tests_yml():
+    """A test of 1.0.0 compares it with pyproject.toml, and would stop the release once main tests other versions"""
+    [paths] = re.findall(r'^git checkout main -- (.+)$', read(REPO_ROOT, 'docs/contributing.md'), re.M)
+    needed = ['.github/actions/build-docs/action.yml', '.github/workflows/release.yml', 'docs/assemble_site.py',
+              'docs/version_picker.js']
+    brought = [file for file in [*needed, '.github/workflows/tests.yml']
+               if any(f'{file}/'.startswith(f'{path}/') for path in paths.split())]
+    assert brought == needed
+
+
 def test_stored_docs_that_were_packed_with_their_folder_stop_the_run(script, github, builds, tmp_path):
     with tarfile.open(github / 'v1.0.0/docs-1.0.0.tar.gz', 'w:gz') as archive:
         archive.add(builds['1.0.0'], 'html')
