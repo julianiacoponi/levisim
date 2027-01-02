@@ -488,8 +488,11 @@ def test_the_switch_stays_on_the_page_at_the_same_place(site):
     }
     pages = open_pages(site, *targets)
     assert [page['opened'] for page in pages] == [[SITE_URL + target] for target in targets.values()]
-    # after "back" the list has to name the version that is open
-    assert [page['chosen'] for page in pages] == ['2.0', '1.0', '1.1', '2.0', '2.0', 'dev', '2.0']
+    # the list shows the choice until the other page is there, which may take seconds. After "back" it has to name the
+    # version that is open
+    assert [page['chosen'] for page in pages] == ['2.0', '1.0', 'dev', '1.1', '1.1', '1.0', '1.0']
+    left = open_pages(site, *((address, f'{act}; dispatchEvent(new Event("pagehide"))') for address, act in targets))
+    assert [page['chosen'] for page in left] == ['2.0', '1.0', '1.1', '2.0', '2.0', 'dev', '2.0']
 
 
 def test_a_key_on_the_closed_list_opens_no_version_before_enter(site):
@@ -497,10 +500,13 @@ def test_a_key_on_the_closed_list_opens_no_version_before_enter(site):
     typed = '''const list = all('.lvv select')[0];
         const press = (key) => list.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true }), { key }));
         press('1'); choose('1.1'); press('.'); press('0'); choose('1.0'); '''
-    before_enter, with_enter, left, with_mouse = open_pages(site, *(('guide/traps.html', typed + last) for last in (
-        '', "press('Enter')", "list.dispatchEvent(new Event('blur'))", "wait(); choose('1.1')")))
+    before_enter, with_enter, loaded, left, with_mouse = open_pages(
+        site, *(('guide/traps.html', typed + last) for last in (
+            '', "press('Enter')", "dispatchEvent(new Event('pageshow')); press('Enter')",
+            "list.dispatchEvent(new Event('blur'))", "wait(); choose('1.1')")))
     assert before_enter['opened'] == []
     assert with_enter['opened'] == [f'{SITE_URL}1.0/guide/traps.html']
+    assert loaded['opened'] == with_enter['opened'], 'the end of the loading of the page takes the choice away'
     assert (left['opened'], left['chosen']) == ([], '2.0'), 'the list names a version that is not open'
     assert with_mouse['opened'] == [f'{SITE_URL}1.1/guide/traps.html'], 'the key has an effect on a later choice'
 

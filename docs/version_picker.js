@@ -89,8 +89,9 @@
       list.append(make('option', text, { value: name }));
     }
     list.value = version;
-    // the list goes back to this version first, because the back button of the browser shows the page as it was left
-    const choose = () => { const chosen = list.value; list.value = version; open(chosen); };
+    const choose = () => open(list.value);
+    // the list goes back to this version as the page is left, because the back button shows the page as it was then
+    addEventListener('pagehide', () => { list.value = version; });
     // each key changes a list that is closed, and whoever types 1.0 passes 1.1: after a key, Enter opens the version
     let byKey = false;
     for (const type of ['keydown', 'keypress']) {
